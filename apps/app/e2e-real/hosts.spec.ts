@@ -91,6 +91,71 @@ test.describe('hosts', () => {
     await expect(page.getByTestId(`host-${name}`)).toHaveCount(0)
   })
 
+  test('the card of a host with a runner adds an account, its budget and puts it on the runner', async ({
+    page,
+  }) => {
+    const runner = unique('box')
+    const account = unique('keys')
+    await page.goto('/en-US/runners')
+    await page.getByRole('button', { name: 'New runner' }).first().click()
+    const create = page.getByRole('dialog', { name: 'New runner' })
+    await create.getByLabel('Name').fill(runner)
+    // No other test adds an account of Antigravity, so the capacity starts without one.
+    await create.getByLabel('Slots for claude').fill('0')
+    await create.getByLabel('Slots for codex').fill('0')
+    await create.getByLabel('Slots for antigravity').fill('1')
+    const created = page.waitForResponse(
+      (response) => response.request().method() === 'POST' && response.url().endsWith('/runners'),
+    )
+    await create.getByRole('button', { name: 'Create runner' }).click()
+    const runnerId = (await (await created).json()).runner.id as string
+    await page
+      .getByRole('dialog', { name: 'Token of the new runner' })
+      .getByRole('button', { name: 'I have copied it' })
+      .click()
+
+    const name = unique('set-up')
+    await page.goto('/en-US/hosts')
+    await page.getByRole('button', { name: 'Add host' }).first().click()
+    const dialog = page.getByRole('dialog', { name: 'Add host' })
+    await dialog.getByLabel('Name').fill(name)
+    await dialog.getByLabel('Address').fill('host.example.com')
+    await dialog.getByRole('button', { name: 'Add host' }).click()
+    await page
+      .getByRole('dialog', { name: `Public key of ${name}` })
+      .getByRole('button', { name: 'Done' })
+      .click()
+    // No host of the stack can be set up over SSH: the list answers as if this one has the runner.
+    await page.route(/\/hosts(\?.*)?$/, async (route) => {
+      if (route.request().resourceType() === 'document') return route.continue()
+      const response = await route.fetch()
+      const list = await response.json()
+      for (const item of list.items) if (item.name === name) item.runner_id = runnerId
+      await route.fulfill({ response, json: list })
+    })
+    await page.reload()
+
+    const section = page.getByTestId(`host-${name}`).getByTestId('host-runner')
+    await expect(section.getByTestId('host-runner-verdict')).toHaveText('Not ready')
+    await expect(section).toContainText('The runner is not connected.')
+    const block = section.getByTestId('host-program-antigravity')
+    await block.getByLabel('Account name').fill(account)
+    await block.getByLabel('Kind').selectOption('api')
+    await block.getByLabel('Daily budget (USD)').fill('5')
+    await block.getByRole('button', { name: 'Save account' }).click()
+    await expect(block).toContainText(`Account: ${account}`)
+
+    await page.reload()
+    await section.getByTestId('host-program-antigravity').waitFor()
+    await expect(section).toContainText(`Account: ${account}`)
+    await expect(section).not.toContainText('Give the account a daily or a monthly budget.')
+    await page.unrouteAll({ behavior: 'wait' })
+    await page.goto('/en-US/providers')
+    await expect(
+      page.getByTestId(`provider-account-${account}`).getByTestId(`account-runner-${runner}`),
+    ).toBeVisible()
+  })
+
   test.describe('a refused operation', () => {
     // The test itself answers the operation with 409, and the browser logs it.
     test.use({ allowStatuses: [409] })

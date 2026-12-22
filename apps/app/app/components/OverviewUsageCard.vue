@@ -18,6 +18,7 @@ const badgeKey: Record<SignInBadge, string> = {
   signedInKey: 'runner.signIn.signedInKey',
   signedOut: 'runner.signIn.signedOut',
   unknown: 'runner.signIn.unknown',
+  checking: 'runner.signIn.badgeChecking',
 }
 
 const wide = computed(() => props.range === '1h' || props.range === '24h')

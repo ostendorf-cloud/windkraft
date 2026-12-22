@@ -7,7 +7,7 @@
 import { createServer } from 'node:http'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { components } from '@windkraft/api-client'
-import { createAdmin } from './mock-admin.ts'
+import { createAdmin, type HostScenario } from './mock-admin.ts'
 import { buildingInitiative, createInitiatives } from './mock-initiatives.ts'
 import { inRelease, publish, releaseDetail, releaseList } from './mock-releases.ts'
 import { createSessions, ids as sessionIds } from './mock-sessions.ts'
@@ -1103,6 +1103,22 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   if (url.pathname === '/__mock/empty' && method === 'POST') {
     admin.empty()
     noUsage = true
+    response.writeHead(204).end()
+    return
+  }
+  if (url.pathname === '/__mock/host-setup' && method === 'POST') {
+    const { input } = await readBody(request)
+    admin.setUpHost(input as unknown as HostScenario)
+    response.writeHead(204).end()
+    return
+  }
+  if (url.pathname === '/__mock/runner-answers' && method === 'POST') {
+    admin.runnerAnswers(url.searchParams.get('state') === 'signed_out' ? 'signed_out' : 'signed_in')
+    response.writeHead(204).end()
+    return
+  }
+  if (url.pathname === '/__mock/finish-sign-in' && method === 'POST') {
+    admin.finishSignIn()
     response.writeHead(204).end()
     return
   }

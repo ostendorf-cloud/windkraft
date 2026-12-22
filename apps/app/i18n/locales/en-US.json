@@ -843,7 +843,8 @@
       "againText": "The runner is signed in already. A new sign-in replaces the current one.",
       "how": "How to sign in",
       "check": "Check again",
-      "checking": "The runner reads the sign-in state again."
+      "checking": "The runner reads the sign-in state again.",
+      "badgeChecking": "Checking sign-in"
     },
     "delete": {
       "button": "Delete",
@@ -1026,10 +1027,7 @@
       "signingKeyHint": "An OpenSSH private key without a passphrase. Git signs commits with it.",
       "ghToken": "GitHub token",
       "ghTokenHint": "For gh and for git over HTTPS.",
-      "signInTitle": "Sign in to each agent on the host, as the user windkraft",
-      "copyCommand": "Copy command",
-      "signInAfter": "A signed-out program gets no run. Neither does one without an account on the page Providers. Change the slots on the",
-      "runnersLink": "Runners page"
+      "copyCommand": "Copy command"
     },
     "update": {
       "button": "Update"
@@ -1039,6 +1037,52 @@
       "title": "Remove the runner from {name}?",
       "text": "This stops the runner on {address} and deletes from the host: the user windkraft with its home /var/lib/windkraft (logins of the agents, tool caches, the work directory of every task), /etc/windkraft-runner, /opt/windkraft-runner and the systemd units windkraft-*. The runner is deleted and its token stops working. Its sessions and usage keep its name. windkraft cannot know before the removal how many tasks have work on this host that was never pushed: that work is deleted too. The step list names these tasks afterwards. Packages, apt repositories and the hardening stay. This cannot be undone.",
       "confirm": "Remove runner"
+    },
+    "runner": {
+      "title": "Accounts and sign-in",
+      "show": "Show details",
+      "hide": "Hide details",
+      "enable": "Enable runner",
+      "verdict": {
+        "ready": "Ready",
+        "readyWithNotes": "Ready, with notes",
+        "checking": "Checking",
+        "notReady": "Not ready"
+      },
+      "noPrograms": "The runner has no agent program. Run the setup again and choose one.",
+      "problems": "The runner reports problems:",
+      "checking": "The runner checks the sign-in",
+      "command": "Run this command on the host. Then choose Check again.",
+      "signInUnknown": "The runner cannot tell whether this program is signed in. Choose Check again, or start a task to try it.",
+      "privateOnly": "The account {account} serves private projects only. To let it serve public projects, edit it on the Providers page.",
+      "missing": {
+        "disabled": "The runner is disabled. Enable it so that it takes work.",
+        "disconnected": "The runner is not connected. Check that the host is on, then choose Run check.",
+        "notFound": "The runner did not find {program} on the host. Choose Update to install it again.",
+        "noSlots": "{program} has 0 slots. Give it at least 1 slot on the Runners page.",
+        "noAccount": "Choose an account for {program}, or add one.",
+        "signedOut": "{program} is not signed in on the host. Sign in below.",
+        "signInKind": "The sign-in on the host does not fit the kind of the account. Change the kind of the account on the Providers page, or sign in with a login of that kind.",
+        "billing_unknown": "Choose whether the account is a subscription or pays per use.",
+        "api_without_budget": "Give the account a daily or a monthly budget.",
+        "limit_pause": "The account is paused after a usage limit. Runs start again when the pause ends.",
+        "budget_spent": "The account spent its budget. Raise the budget in the settings, or wait for the next day or month.",
+        "below_reserve": "The account reached its reserve. Wait for the limit to reset, or lower the reserve on the Providers page."
+      },
+      "account": {
+        "label": "Account for {program}",
+        "choose": "Choose an account",
+        "new": "New account",
+        "current": "Account: {name}",
+        "change": "Change account",
+        "save": "Save account",
+        "saved": "The account is saved",
+        "budgetHint": "An account that pays per use starts no run without a budget. Enter a daily or a monthly amount, or both.",
+        "created": "The account {name} is added.",
+        "kindSaved": "The kind of {name} is saved.",
+        "budgetSaved": "The budget of {name} is saved.",
+        "failed": "Saving stopped: {reason}"
+      }
     }
   },
   "token": {

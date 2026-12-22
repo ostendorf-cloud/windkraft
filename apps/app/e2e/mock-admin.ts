@@ -73,6 +73,36 @@ function withSignIn(
 
 const page = <T>(items: T[]) => ({ items, next_cursor: null })
 
+/** The runner of the host vm-managed right after a setup, and the accounts there are. */
+export interface HostScenario {
+  accounts: {
+    name: string
+    provider: Schemas['AgentType']
+    billing?: Schemas['ProviderBilling']
+    /** Another runner that uses the account already. */
+    otherRunner?: string
+  }[]
+  capacity: { agent_type: Schemas['AgentType']; account: string | null }[]
+  /** Accounts that have a budget already. */
+  budgets?: string[]
+}
+
+const familyOf: Record<Schemas['AgentType'], Schemas['ProviderFamily']> = {
+  claude: 'anthropic',
+  codex: 'openai',
+  antigravity: 'google',
+  opencode: 'other',
+}
+
+const signInOf = (state: Schemas['RunnerSignInState'], checking = false): Schemas['RunnerSignIn'] => ({
+  state,
+  kind: state === 'signed_in' ? 'subscription' : null,
+  ends_at: null,
+  reason: state === 'signed_out' ? 'not_signed_in' : null,
+  checked_at: null,
+  checking,
+})
+
 export function createAdmin(seed: Seed) {
   let counter = 7000
   let projects: Schemas['Project'][] = []
@@ -98,6 +128,96 @@ export function createAdmin(seed: Seed) {
   let budgets: Schemas['Budget'][] = []
   let providerAccounts: Schemas['ProviderAccount'][] = []
   let hosts: Schemas['Host'][] = []
+  // In the scenario of a host setup an account that is put on the runner starts a check, as on the server.
+  let checksOnAttach = false
+
+  const budgetOf = (account: string, daily: number | null, monthly: number | null): Schemas['Budget'] => ({
+    account,
+    monthly_usd: monthly,
+    daily_usd: daily,
+    spent_usd: 0,
+    spent_today_usd: 0,
+    period_start: '2026-12-01T00:00:00Z',
+    day_start: '2026-12-21T00:00:00Z',
+    exceeded: false,
+  })
+
+  /** The reason that stops an account, as the server judges its kind and its budget. */
+  function blockOf(account: { name: string; billing: string }): Schemas['ProviderAccount']['blocked_by'] {
+    if (account.billing === 'unknown') return 'billing_unknown'
+    if (account.billing === 'api' && !budgets.some((budget) => budget.account === account.name))
+      return 'api_without_budget'
+    return null
+  }
+
+  function setUpHost(scenario: HostScenario) {
+    checksOnAttach = true
+    budgets = (scenario.budgets ?? []).map((account) => budgetOf(account, null, 50))
+    const host = runners[0]!
+    host.agent_types = scenario.capacity.map((item) => item.agent_type)
+    host.capacity = scenario.capacity.map((item) => ({ ...item, slots: 1, sign_in: signInOf('signed_out') }))
+    providerAccounts = scenario.accounts.map((item) => {
+      const account = { name: item.name, billing: item.billing ?? ('subscription' as const) }
+      const on = scenario.capacity.filter((capacity) => capacity.account === item.name)
+      const used: Schemas['ProviderAccountRunner'][] = on.map((capacity) => ({
+        runner_id: host.id,
+        runner_name: host.name,
+        agent_type: capacity.agent_type,
+        slots: 1,
+        sign_in: signInOf('signed_out'),
+        sign_in_command: 'claude auth login',
+      }))
+      if (item.otherRunner) {
+        used.push({
+          runner_id: id(31),
+          runner_name: item.otherRunner,
+          agent_type: item.provider,
+          slots: 1,
+          sign_in: signInOf('signed_in'),
+          sign_in_command: 'claude auth login',
+        })
+      }
+      return {
+        ...account,
+        family: familyOf[item.provider],
+        provider: item.provider,
+        reserve_percent: 20,
+        public_projects: false,
+        limits: [],
+        usage: { today_tokens: 0, week_tokens: 0 },
+        runners: used,
+        paused_until: null,
+        blocked_by: blockOf(account),
+      }
+    })
+  }
+
+  /** Stores the sign-in state of a capacity, on the runner and under its account. */
+  function report(host: Schemas['Runner'], agentType: Schemas['AgentType'], signIn: Schemas['RunnerSignIn']) {
+    const capacity = host.capacity.find((item) => item.agent_type === agentType)
+    if (capacity) capacity.sign_in = signIn
+    for (const account of providerAccounts) {
+      const on = account.runners.find((item) => item.runner_id === host.id && item.agent_type === agentType)
+      if (on) on.sign_in = signIn
+    }
+  }
+
+  /** The runner answers every check that runs. */
+  function runnerAnswers(state: Schemas['RunnerSignInState']) {
+    for (const host of runners) {
+      for (const capacity of host.capacity) {
+        if (capacity.sign_in.checking) report(host, capacity.agent_type, signInOf(state))
+      }
+    }
+  }
+
+  /** The person entered the code at the vendor. */
+  function finishSignIn() {
+    const last = signIns.at(-1)
+    if (!last) return
+    Object.assign(last, { state: 'succeeded', url: null, user_code: null })
+    report(runners[0]!, last.agent_type, signInOf('signed_in'))
+  }
 
   /** A host as added, and one that was set up: it has a pinned key and the seeded runner. */
   function seedHosts(): Schemas['Host'][] {
@@ -123,6 +243,7 @@ export function createAdmin(seed: Seed) {
 
   function reset() {
     counter = 7000
+    checksOnAttach = false
     hosts = seedHosts()
     projects = [structuredClone(seed.project)]
     workflows = [structuredClone(seed.workflow)]
@@ -757,6 +878,9 @@ export function createAdmin(seed: Seed) {
         day_start: '2026-12-21T00:00:00Z',
         exceeded: false,
       }))
+      for (const account of providerAccounts) {
+        if (account.blocked_by === 'api_without_budget') account.blocked_by = blockOf(account)
+      }
       return { status: 200, body: budgets }
     }
     if (path === '/v1/provider-accounts' && method === 'GET')
@@ -784,7 +908,6 @@ export function createAdmin(seed: Seed) {
       google: 'antigravity',
       other: 'opencode',
     }
-    const blockOf = (billing: string) => (billing === 'unknown' ? ('billing_unknown' as const) : null)
     if (path === '/v1/provider-accounts' && method === 'POST') {
       const body = input as unknown as Schemas['ProviderAccountWrite']
       if (providerAccounts.some((account) => account.name === body.name))
@@ -796,7 +919,7 @@ export function createAdmin(seed: Seed) {
         usage: { today_tokens: 0, week_tokens: 0 },
         runners: [],
         paused_until: null,
-        blocked_by: blockOf(body.billing),
+        blocked_by: body.billing === 'unknown' ? 'billing_unknown' : checksOnAttach ? blockOf(body) : null,
       }
       providerAccounts.push(created)
       return { status: 201, body: created }
@@ -808,7 +931,8 @@ export function createAdmin(seed: Seed) {
       const runnerId = accountPath[2]
       if (!runnerId && method === 'PATCH') {
         Object.assign(found, input as Schemas['ProviderAccountPatch'])
-        found.blocked_by = blockOf(found.billing)
+        found.blocked_by =
+          found.billing === 'unknown' ? 'billing_unknown' : checksOnAttach ? blockOf(found) : null
         return { status: 200, body: found }
       }
       if (!runnerId && method === 'DELETE') {
@@ -853,7 +977,12 @@ export function createAdmin(seed: Seed) {
                   : null,
           })
         }
-        return { status: 200, body: found.runners.find((r) => r.runner_id === runnerId) }
+        const onRunner = found.runners.find((r) => r.runner_id === runnerId)!
+        if (checksOnAttach) {
+          if (held) held.sign_in = signInOf(held.sign_in.state, true)
+          onRunner.sign_in = signInOf(onRunner.sign_in.state, true)
+        }
+        return { status: 200, body: onRunner }
       }
       if (runnerId && method === 'DELETE') {
         found.runners = found.runners.filter((r) => r.runner_id !== runnerId)
@@ -883,5 +1012,14 @@ export function createAdmin(seed: Seed) {
     hosts = []
   }
 
-  return { reset, route, bump, empty, lastWorkflow: () => lastWorkflow }
+  return {
+    reset,
+    route,
+    bump,
+    empty,
+    setUpHost,
+    runnerAnswers,
+    finishSignIn,
+    lastWorkflow: () => lastWorkflow,
+  }
 }

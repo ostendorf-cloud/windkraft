@@ -6,10 +6,12 @@ type SignIn = Schemas['RunnerSignIn']
 type AgentType = Schemas['AgentType']
 
 /** The badge of a capacity. `apiKey` is its own kind and never reads as a subscription. */
-export type SignInBadge = 'signedIn' | 'signedInKey' | 'signedOut' | 'unknown'
+export type SignInBadge = 'signedIn' | 'signedInKey' | 'signedOut' | 'unknown' | 'checking'
 
 export function signInBadge(signIn: SignIn | null | undefined): SignInBadge {
   if (!signIn) return 'unknown'
+  // The stored state is an old one until the runner answered.
+  if (signIn.checking) return 'checking'
   if (signIn.state === 'signed_out') return 'signedOut'
   if (signIn.state === 'signed_in') return signIn.kind === 'api_key' ? 'signedInKey' : 'signedIn'
   return 'unknown'
@@ -18,7 +20,7 @@ export function signInBadge(signIn: SignIn | null | undefined): SignInBadge {
 /** The badge variant: green is not part of the palette, so a good state is the neutral one. */
 export function signInVariant(badge: SignInBadge): 'secondary' | 'destructive' | 'outline' {
   if (badge === 'signedOut') return 'destructive'
-  if (badge === 'unknown') return 'outline'
+  if (badge === 'unknown' || badge === 'checking') return 'outline'
   return 'secondary'
 }
 
@@ -51,6 +53,15 @@ export function hostCommand(agentType: AgentType): string | null {
   if (agentType === 'claude') return 'claude auth login'
   if (agentType === 'antigravity') return 'agy login --no-browser'
   return null
+}
+
+/**
+ * The command on a host that windkraft set up, where the runner runs as the user windkraft. It equals the
+ * one of `SignInCommands` in `internal/hosts/setup/setup.go`.
+ */
+export function setupHostCommand(agentType: AgentType): string | null {
+  const command = hostCommand(agentType)
+  return command === null ? null : `sudo -u windkraft -i ${command}`
 }
 
 /** The state of a sign-in that is over. */

@@ -92,6 +92,7 @@ const badgeKey: Record<SignInBadge, string> = {
   signedInKey: 'runner.signIn.signedInKey',
   signedOut: 'runner.signIn.signedOut',
   unknown: 'runner.signIn.unknown',
+  checking: 'runner.signIn.badgeChecking',
 }
 </script>
 
@@ -151,7 +152,7 @@ const badgeKey: Record<SignInBadge, string> = {
               t(badgeKey[signInBadge(item.sign_in)])
             }}</UiBadge>
             <UiButton
-              v-if="signsInFromApp(item.agent_type) && runnerOf(item.runner_id)"
+              v-if="!item.sign_in.checking && signsInFromApp(item.agent_type) && runnerOf(item.runner_id)"
               variant="outline"
               size="sm"
               :disabled="!runnerOf(item.runner_id)?.connected"
@@ -170,7 +171,10 @@ const badgeKey: Record<SignInBadge, string> = {
           </div>
           <div
             v-if="
-              item.sign_in.state !== 'signed_in' && item.sign_in_command && !signsInFromApp(item.agent_type)
+              !item.sign_in.checking &&
+              item.sign_in.state !== 'signed_in' &&
+              item.sign_in_command &&
+              !signsInFromApp(item.agent_type)
             "
             class="flex min-w-0 items-center gap-2"
           >

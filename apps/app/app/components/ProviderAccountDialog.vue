@@ -13,7 +13,6 @@ const props = defineProps<{
 const open = defineModel<boolean>('open', { required: true })
 
 const { t } = useI18n()
-const label = useEnumLabel()
 const notify = useNotify()
 const mutations = useAdminMutations()
 const dialog = ref<{ focusInvalid: () => void } | null>(null)
@@ -29,20 +28,6 @@ watch(open, (isOpen) => {
   errors.value = {}
   failure.value = null
 })
-
-const billingOptions = computed(() =>
-  (['subscription', 'api'] as const).map((billing) => ({
-    value: billing,
-    label: label('provider.billing', billing),
-  })),
-)
-// An account made by a runner has unknown billing: it stays a choice until the person sets it.
-const billings = computed(() =>
-  values.value.billing === 'unknown'
-    ? [...billingOptions.value, { value: 'unknown', label: label('provider.billing', 'unknown') }]
-    : billingOptions.value,
-)
-const warns = computed(() => storedSignInWarning(props.provider, values.value.billing))
 
 function toggle(id: string, on: boolean) {
   values.value.runnerIds = on
@@ -161,48 +146,12 @@ async function replaceConfirmed() {
     @submit="submit"
   >
     <UiFieldGroup>
-      <TextField
-        v-if="!account"
-        v-model="values.name"
-        :label="t('providers.dialog.name')"
-        :hint="t('providers.dialog.nameHint')"
-        :error="errors.name"
-        :maxlength="60"
-        mono
-        required
+      <ProviderAccountFields
+        v-model:values="values"
+        :provider="provider"
+        :with-name="!account"
+        :errors="errors"
       />
-      <SelectField
-        v-model="values.billing"
-        :label="t('providers.dialog.kind')"
-        :hint="t('providers.dialog.kindHint')"
-        :options="billings"
-      />
-      <TextField
-        v-model="values.reserve"
-        :label="t('providers.dialog.reserve')"
-        :hint="t('providers.dialog.reserveHint')"
-        :error="errors.reserve"
-        type="number"
-        :min="0"
-        :max="90"
-      />
-      <UiField orientation="horizontal">
-        <UiCheckbox id="provider-public" v-model="values.publicProjects" />
-        <UiFieldContent>
-          <UiFieldLabel for="provider-public">{{ t('providers.dialog.publicProjects') }}</UiFieldLabel>
-          <UiFieldDescription>{{ t('providers.dialog.publicProjectsHint') }}</UiFieldDescription>
-          <p v-if="warns" class="text-sm text-muted-foreground" data-testid="provider-public-warning">
-            {{ t('providers.dialog.publicProjectsWarning') }}
-            <a
-              :href="codexPublicRepoWarningUrl"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="text-primary underline underline-offset-4"
-              >{{ t('providers.dialog.publicProjectsWarningSource') }}</a
-            >
-          </p>
-        </UiFieldContent>
-      </UiField>
       <UiFieldSet>
         <UiFieldLegend variant="label">{{ t('providers.dialog.runners') }}</UiFieldLegend>
         <UiFieldDescription>{{ t('providers.dialog.runnersHint') }}</UiFieldDescription>

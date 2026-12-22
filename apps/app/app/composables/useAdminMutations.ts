@@ -214,8 +214,8 @@ export function useAdminMutations() {
   const replaceBudgets = useMutation({
     mutation: async (budgets: Schemas['BudgetUpdate'][]) =>
       body(await $api.PUT('/budgets', { body: budgets })),
-    // A budget changes what the scheduler shows.
-    onSettled: () => refresh('budgets', 'scheduler'),
+    // A budget changes what the scheduler shows and what blocks an account.
+    onSettled: () => refresh('budgets', 'scheduler', 'provider-accounts'),
   })
 
   // An account changes what the scheduler can start and what a runner shows.

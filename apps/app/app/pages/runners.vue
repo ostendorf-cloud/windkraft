@@ -106,6 +106,7 @@ const badgeKey: Record<SignInBadge, string> = {
   signedInKey: 'runner.signIn.signedInKey',
   signedOut: 'runner.signIn.signedOut',
   unknown: 'runner.signIn.unknown',
+  checking: 'runner.signIn.badgeChecking',
 }
 
 async function check(runner: Runner) {
