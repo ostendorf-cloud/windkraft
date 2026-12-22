@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
-	"net/http"
 	"os"
 	"slices"
 	"strings"
@@ -34,7 +33,8 @@ import (
 )
 
 const (
-	latestRelease  = "https://github.com/ostendorf-cloud/windkraft/releases/latest"
+	// version is what the server and the runner of the test report. No release has it.
+	version        = "999.0.0"
 	runnerName     = "host-setup"
 	connectTimeout = 60 * time.Second
 	// noLogin is what the check of the runner says on a host without a GitHub token.
@@ -54,17 +54,6 @@ func TestSetupOfARealHost(t *testing.T) {
 	if token == "" && os.Getenv("CI") != "" {
 		t.Fatal("CI is set and GITHUB_TOKEN is not: the start of the runner service would go untested")
 	}
-	release := latestVersion(t)
-	// The note is part of the output of every run, so a red job explains itself.
-	limit := fmt.Sprintf("Known limit: the setup installs the released runner %s, not the one of this tree. A change that adds a key "+
-		"to config.yaml of the runner or raises the runner protocol fails here until the next release. An outage of an apt "+
-		"repository or of a download fails here too.", release)
-	t.Log(limit)
-	t.Cleanup(func() {
-		if t.Failed() {
-			t.Log(limit)
-		}
-	})
 	if token == "" {
 		t.Logf("GITHUB_TOKEN is not set: the check of the runner has to fail with %q, and the service start is not tested", noLogin)
 	}
@@ -99,7 +88,9 @@ func TestSetupOfARealHost(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	client, addr := startServer(t, release, "http://127.0.0.1:"+tunnelPort)
+	// Before the server starts, so that the address is restored after it stopped.
+	offerRunner(t, host, host.dial(t, testKey))
+	client, addr := startServer(t, "http://127.0.0.1:"+tunnelPort)
 	go forward(context.WithoutCancel(t.Context()), tunnel, addr)
 
 	created, err := client.CreateHost(t.Context(), gen.HostCreate{Name: "host-setup", Address: "127.0.0.1", Port: &host.port, LoginUser: loginUser, KeySource: gen.Generate})
@@ -133,7 +124,7 @@ func TestSetupOfARealHost(t *testing.T) {
 	}
 	expect(t, operate(t, client, created.Id, token, "first setup", setup))
 	if token != "" {
-		waitConnected(t, client, release)
+		waitConnected(t, client)
 	}
 
 	before := host.snapshot(t, token != "")
@@ -151,33 +142,9 @@ func TestSetupOfARealHost(t *testing.T) {
 	}
 }
 
-// latestVersion is the version of the latest release, without a leading v. The server of the test
-// reports it, because only the archives of a release that exists can be installed. The chart is no
-// source for it: the release pull request raises its version before the release exists.
-func latestVersion(t *testing.T) string {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodHead, latestRelease, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	resp, err := client.Do(req)
-	if err != nil {
-		t.Fatalf("read the latest release: %v", err)
-	}
-	_ = resp.Body.Close()
-	_, version, ok := strings.Cut(resp.Header.Get("Location"), "/releases/tag/v")
-	if !ok {
-		t.Fatalf("read the latest release: %s answered %s without a tag", latestRelease, resp.Status)
-	}
-	return version
-}
-
 // startServer starts the server stack in this process and returns a client with an API token and the
 // address it listens on. publicURL is what a runner connects to.
-func startServer(t *testing.T, version, publicURL string) (*windkraftcli.Client, string) {
+func startServer(t *testing.T, publicURL string) (*windkraftcli.Client, string) {
 	t.Helper()
 	pool, err := db.Connect(t.Context(), dbtest.NewMigrated(t))
 	if err != nil {
@@ -351,9 +318,9 @@ func failedAtRunnerCheck(t *testing.T, op gen.HostOperation) {
 	t.Fatal("the operation has no step runner-check")
 }
 
-// waitConnected waits until the runner of the host is connected with the release. A service that
-// systemd calls active may still stop a second later.
-func waitConnected(t *testing.T, client *windkraftcli.Client, release string) {
+// waitConnected waits until the runner of the host is connected with the version of the test. A
+// service that systemd calls active may still stop a second later.
+func waitConnected(t *testing.T, client *windkraftcli.Client) {
 	t.Helper()
 	deadline := time.Now().Add(connectTimeout)
 	for {
@@ -366,18 +333,18 @@ func waitConnected(t *testing.T, client *windkraftcli.Client, release string) {
 			if r.Name != runnerName {
 				continue
 			}
-			version := ""
+			got := ""
 			if r.Version != nil {
-				version = strings.TrimPrefix(*r.Version, "v")
+				got = strings.TrimPrefix(*r.Version, "v")
 			}
-			if r.Connected && version == release {
-				t.Logf("the runner is connected with the version %s", release)
+			if r.Connected && got == version {
+				t.Logf("the runner is connected with the version %s", version)
 				return
 			}
-			seen = fmt.Sprintf("connected %t, version %q", r.Connected, version)
+			seen = fmt.Sprintf("connected %t, version %q", r.Connected, got)
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("the runner did not connect with the version %s within %s: %s", release, connectTimeout, seen)
+			t.Fatalf("the runner did not connect with the version %s within %s: %s", version, connectTimeout, seen)
 		}
 		time.Sleep(time.Second)
 	}

@@ -228,6 +228,26 @@ func TestSetupThenRepeatChangesNothing(t *testing.T) {
 	}
 }
 
+// check:host-setup serves the runner itself, so this test holds the address and the file names that a
+// real server downloads.
+func TestSetupDownloadsTheRunnerOfItsRelease(t *testing.T) {
+	r := newRig(t, "1.2.3")
+	if steps, ok := r.run(baseBody()); !ok {
+		t.Fatalf("setup failed: %+v", failedStep(steps))
+	}
+	commands := strings.Join(r.fake.Applied(), "\n")
+	const base = "https://github.com/ostendorf-cloud/windkraft/releases/download/v1.2.3/"
+	for _, want := range []string{
+		base + "windkraft-runner_1.2.3_linux_amd64.tar.gz",
+		base + "windkraft-runner_1.2.3_checksums.txt",
+		"| sha256sum -c -",
+	} {
+		if !strings.Contains(commands, want) {
+			t.Errorf("no command of the setup holds %q", want)
+		}
+	}
+}
+
 func TestSetupSteps(t *testing.T) {
 	tests := []struct {
 		name    string

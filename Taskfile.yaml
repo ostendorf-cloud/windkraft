@@ -182,7 +182,7 @@ tasks:
       - go test -race -count=1 -tags e2e ./internal/e2e/...
 
   check:host-setup:
-    desc: The system check and the setup of a runner host against a real sshd on Ubuntu with systemd, with the real downloads. Needs a container engine that may run a privileged container, and network access.
+    desc: The system check and the setup of a runner host against a real sshd on Ubuntu with systemd, with the runner of this tree and the real downloads of the other programs. Needs a container engine that may run a privileged container, and network access.
     env:
       COMPOSE: "{{.COMPOSE}}"
     cmds:

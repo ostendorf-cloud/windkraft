@@ -4,6 +4,7 @@
 
 // Package hostsetup runs the system check and the setup of a runner host against a real sshd:
 // Ubuntu with systemd in a container, a login user that is not root, and the real downloads.
+// The runner is the one of this tree.
 package hostsetup
 
 import (
