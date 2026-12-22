@@ -74,7 +74,7 @@ var _ gen.StrictServerInterface = (*API)(nil)
 // function of the engine. Without them they answer 501 where they need them:
 // pass WithRunHandlers.
 func NewAPI(pool *pgxpool.Pool, authService *auth.Service, logger *slog.Logger, svc *engine.Service, opts ...APIOption) (*API, error) {
-	workflows, err := workflow.NewHandlers(pool, logger, svc.Bus(), svc.WorkflowReplaced)
+	workflows, err := workflow.NewHandlers(pool, logger, svc.Bus(), svc.WorkflowReplaced, svc.Release())
 	if err != nil {
 		return nil, fmt.Errorf("build workflow handlers: %w", err)
 	}

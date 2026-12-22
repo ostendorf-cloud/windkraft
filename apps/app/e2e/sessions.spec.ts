@@ -82,6 +82,23 @@ test.describe('sessions', () => {
   })
 })
 
+test.describe('the rules of a run', () => {
+  test('a run shows the workflow version and the release, an older one its skills commit', async ({
+    page,
+  }) => {
+    await page.goto(`/en-US/sessions/${liveSession}`)
+    await expect(page.getByText('Release 0.9.0')).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Workflow version 3' })).toHaveAttribute(
+      'href',
+      /\/en-US\/workflows\/0192f0a0-0000-7000-8000-000000000020$/,
+    )
+
+    await page.goto(`/en-US/sessions/${doneSession}`)
+    await expect(page.getByText('Rules: https://github.com/example/skills at 3f2a9c1')).toBeVisible()
+    await expect(page.getByText(/Release /)).toHaveCount(0)
+  })
+})
+
 test.describe('the terminal', () => {
   test('a finished run is read from its recording, in several steps, with colors', async ({ page }) => {
     await page.goto(`/en-US/sessions/${doneSession}`)

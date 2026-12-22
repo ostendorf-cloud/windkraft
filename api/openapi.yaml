@@ -725,7 +725,9 @@ paths:
       operationId: replaceWorkflow
       summary: Replace a workflow
       description: |
-        Replaces name and steps. A step keeps its identity through its `key`.
+        Replaces name, rules and steps. A step keeps its identity through its `key`.
+        On a built-in workflow only `run` and `fallbacks` of the agent steps may
+        differ: any other change answers `built_in_workflow`.
         A task that stands on a step whose key no longer exists moves to
         `needs_attention` with the reason `step_missing`. Send the `version` you
         read. The server answers `conflict` when the workflow changed in
@@ -2651,6 +2653,7 @@ components:
         - conflict
         - invalid_state
         - commits_may_be_lost
+        - built_in_workflow
         - payload_too_large
         - rate_limited
         - internal
@@ -2687,7 +2690,6 @@ components:
         - archived_project
         - invalid_repository_url
         - invalid_ref
-        - skills_incomplete
       example: unknown_step
 
     User:
@@ -2893,10 +2895,6 @@ components:
           maxLength: 40
           description: The key of a step, `next` for the step after this one, `done` or `canceled`.
           example: implement
-    SkillName:
-      type: string
-      pattern: "^[a-z0-9][a-z0-9-]{0,63}$"
-      example: windkraft-implement
     ResultSchema:
       type: string
       enum: [work, judgment]
@@ -2945,7 +2943,7 @@ components:
             level: when the level of a choice changes, a new session starts.
     AgentStep:
       type: object
-      description: At least one of `skills` and `instruction` is set.
+      required: [instruction]
       properties:
         run:
           allOf:
@@ -2967,20 +2965,14 @@ components:
           description: |
             The step judges the work of others, such as a review. With the setting `independent_family` on, it
             never runs on an account of a model family that wrote on the task in a step that is not independent.
-        skills:
-          type: array
-          maxItems: 20
-          uniqueItems: true
-          description: |
-            The skills that hold the rules of this step. The runner finds each one by name in the skills
-            repository of the installation, at its pin, and the brief lists the files. The core rules are
-            always loaded and are not named here.
-          items: { $ref: "#/components/schemas/SkillName" }
-          example: [windkraft-implement]
         instruction:
           type: string
+          minLength: 1
           maxLength: 20000
-          description: An own short instruction for this step, shown in the brief after the skills. The server adds the task, the comments and the result contract.
+          description: |
+            What the agent of this step is told to do. The server adds the rules of the workflow, the task, the
+            comments and the result contract.
+          example: Implement the plan in the description of the task.
         result_schema:
           allOf:
             - { $ref: "#/components/schemas/ResultSchema" }
@@ -3044,7 +3036,7 @@ components:
             it. Every other task enters it. Used for triage.
     Workflow:
       type: object
-      required: [id, name, version, steps, created_at, updated_at]
+      required: [id, name, version, rules, built_in, release, steps, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         name: { type: string, example: Default }
@@ -3052,6 +3044,19 @@ components:
           type: integer
           description: Counts up with every change.
           example: 3
+        rules:
+          type: string
+          description: The rules of every agent step of the workflow. The brief of a run starts with them.
+        built_in:
+          type: boolean
+          description: |
+            The workflow comes with the release. Its name, rules and steps are read only: a replace may change only
+            `run` and `fallbacks` of its agent steps.
+        release:
+          type: string
+          nullable: true
+          description: The version of the server a built-in workflow comes with. `null` for a workflow of a person.
+          example: 0.9.0
         steps:
           type: array
           items: { $ref: "#/components/schemas/Step" }
@@ -3062,6 +3067,10 @@ components:
       required: [name, steps]
       properties:
         name: { type: string, minLength: 1, maxLength: 100 }
+        rules:
+          type: string
+          maxLength: 20000
+          description: The rules of every agent step. Without it, the workflow takes the rules of the release.
         steps:
           type: array
           minItems: 1
@@ -3075,6 +3084,10 @@ components:
         version:
           type: integer
           description: The version that was read.
+        rules:
+          type: string
+          maxLength: 20000
+          description: The rules of every agent step. Without it, the workflow keeps its rules.
         steps:
           type: array
           minItems: 1
@@ -4251,14 +4264,33 @@ components:
         id: { type: string, format: uuid }
         session_id: { type: string, format: uuid }
         attempt: { type: integer, example: 1 }
+        workflow_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: The workflow of the run. `null` for a turn of an initiative, a sorting and older runs.
+        workflow_version:
+          type: integer
+          nullable: true
+          description: The version of the workflow when the run started. `null` like `workflow_id`.
+          example: 3
+        release:
+          type: string
+          nullable: true
+          description: The version of the server that wrote the brief. `null` for older runs.
+          example: 0.9.0
+        rules_hash:
+          type: string
+          nullable: true
+          description: The SHA-256 of the rules and the instruction in the brief, 64 hexadecimal characters. `null` for older runs.
         skills_repository_url:
           type: string
           nullable: true
-          description: The skills repository the run took its rules from. `null` for a run that started before the rules came from a skills repository.
+          description: The skills repository an older run took its rules from, from a release up to 0.8. `null` for every run since.
         skills_commit:
           type: string
           nullable: true
-          description: The commit of the skills repository the run used, 40 hexadecimal characters. `null` while the run did not start and for older runs.
+          description: The commit of the skills repository an older run used, 40 hexadecimal characters. `null` for every run since 0.8.
           example: 3f2a9c1d8e7b6a5f4c3d2e1f0a9b8c7d6e5f4a3b
         state: { $ref: "#/components/schemas/RunState" }
         outcome:
@@ -5108,7 +5140,7 @@ components:
           description: What to change and what was observed that speaks for it.
     Settings:
       type: object
-      required: [suggestion_projects, independent_family, skills]
+      required: [suggestion_projects, independent_family]
       properties:
         task_limits:
           allOf:
@@ -5117,16 +5149,6 @@ components:
         independent_family:
           type: boolean
           description: A step marked independent never runs on a model family that wrote on the task.
-        skills:
-          type: object
-          description: |
-            The skills repository that holds the rules of the agent steps, and the pin: a commit (40 hexadecimal
-            characters) or a tag. A branch is not accepted. Both are empty or both are set. While they are empty no
-            agent run starts.
-          required: [repository_url, ref]
-          properties:
-            repository_url: { type: string, maxLength: 500, example: "https://github.com/ostendorf-cloud/windkraft" }
-            ref: { type: string, maxLength: 200, example: v0.6.0 }
         suggestion_projects:
           type: object
           description: The project that receives the suggestions of a target. `null` keeps them as comments only.
@@ -5312,7 +5334,7 @@ components:
         carries `task_id`, `task_number`, `branch`, `branch_pushed`, `repository_url` and `default_branch`.
         A turn of an initiative carries `initiative_id` and none of them: the
         runner prepares an empty scratch directory without a repository.
-      required: [type, run_id, session_id, step_key, resume, agent_type, model, account, brief, timeout_seconds, cols, rows, skills]
+      required: [type, run_id, session_id, step_key, resume, agent_type, model, account, brief, timeout_seconds, cols, rows]
       properties:
         type: { type: string, enum: [start] }
         run_id: { type: string, format: uuid }
@@ -5341,16 +5363,6 @@ components:
         timeout_seconds: { type: integer }
         cols: { type: integer, example: 200 }
         rows: { type: integer, example: 50 }
-        skills:
-          type: object
-          description: Where the rules of the step are. The runner checks the repository out at the ref and resolves the names.
-          required: [repository_url, ref, names]
-          properties:
-            repository_url: { type: string }
-            ref: { type: string, description: A commit of 40 hexadecimal characters or a tag. }
-            names:
-              type: array
-              items: { $ref: "#/components/schemas/SkillName" }
         readonly_repositories:
           type: array
           maxItems: 100
@@ -5367,9 +5379,6 @@ components:
       properties:
         type: { type: string, enum: [started] }
         run_id: { type: string, format: uuid }
-        skills_commit:
-          type: string
-          description: The commit of the skills repository the runner resolved and the run uses.
     RunnerFinished:
       type: object
       required: [type, run_id, output_size]

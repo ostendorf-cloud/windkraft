@@ -224,15 +224,6 @@ func (s *Service) startSort(ctx context.Context, messageID, runnerID uuid.UUID, 
 		if msg.State != messagePending {
 			return errSkip
 		}
-		settings, err := q.GetSettings(ctx)
-		if err != nil {
-			return fmt.Errorf("load settings: %w", err)
-		}
-		if settings.SkillsRepositoryUrl == "" || settings.SkillsRef == "" {
-			return s.failSort(ctx, tx, msg, NoSkillsRepositoryDetail, nil)
-		}
-		source := SkillsSource{RepositoryURL: settings.SkillsRepositoryUrl, Ref: settings.SkillsRef, Names: []string{}}
-
 		in, err := s.sortInput(ctx, q, msg)
 		if err != nil {
 			return err
@@ -254,7 +245,13 @@ func (s *Service) startSort(ctx context.Context, messageID, runnerID uuid.UUID, 
 			return fmt.Errorf("next attempt: %w", err)
 		}
 		account, family := choice.account, choice.family
-		runID, err = q.InsertRun(ctx, sqlcgen.InsertRunParams{SessionID: sessionID, Attempt: next.Attempt, Account: &account, Family: &family, SkillsRepositoryUrl: &source.RepositoryURL})
+		full, hash, err := withReleaseRules(text)
+		if err != nil {
+			return err
+		}
+		runID, err = q.InsertRun(ctx, sqlcgen.InsertRunParams{
+			SessionID: sessionID, Attempt: next.Attempt, Account: &account, Family: &family, Release: s.release, RulesHash: hash,
+		})
 		if err != nil {
 			return fmt.Errorf("insert run: %w", err)
 		}
@@ -286,8 +283,8 @@ func (s *Service) startSort(ctx context.Context, messageID, runnerID uuid.UUID, 
 		}
 		start = RunStart{
 			RunID: runID, SessionID: sessionID, MessageID: msg.ID, StepKey: sortStepKey,
-			AgentType: choice.agentType, Model: choice.model, Thinking: choice.thinking, Account: choice.account, Brief: text,
-			TimeoutSeconds: sortTimeout, Cols: terminalCols, Rows: terminalRows, ReadToken: readToken, Skills: source,
+			AgentType: choice.agentType, Model: choice.model, Thinking: choice.thinking, Account: choice.account, Brief: full,
+			TimeoutSeconds: sortTimeout, Cols: terminalCols, Rows: terminalRows, ReadToken: readToken,
 		}
 		started = true
 		return nil

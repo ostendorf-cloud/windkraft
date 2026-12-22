@@ -223,9 +223,6 @@ type Prepared struct {
 	RunDir     string
 	BriefFile  string
 	ResultFile string
-	// SkillsDir is the read-only checkout of the skills repository of the
-	// run. Prepare leaves it empty: the runner sets it after the fetch.
-	SkillsDir string
 	// TempDir is the temporary folder of the agent, made right before it starts.
 	TempDir string
 }

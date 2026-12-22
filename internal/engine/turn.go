@@ -286,17 +286,6 @@ func (s *Service) startTurn(ctx context.Context, turnID, initiativeID, runnerID 
 			detail := "The initiative is " + row.State + "."
 			return s.finishTurn(ctx, tx, turn, row.ID, initiative.TurnFailed, &detail, nil)
 		}
-		// A turn loads the core rules of the skills repository like any run.
-		settings, err := q.GetSettings(ctx)
-		if err != nil {
-			return fmt.Errorf("load settings: %w", err)
-		}
-		if settings.SkillsRepositoryUrl == "" || settings.SkillsRef == "" {
-			detail := NoSkillsRepositoryDetail
-			return s.finishTurn(ctx, tx, turn, row.ID, initiative.TurnFailed, &detail, nil)
-		}
-		source := SkillsSource{RepositoryURL: settings.SkillsRepositoryUrl, Ref: settings.SkillsRef, Names: []string{}}
-
 		inputUntil, err := q.GetClockTimestamp(ctx)
 		if err != nil {
 			return fmt.Errorf("read the clock: %w", err)
@@ -323,7 +312,13 @@ func (s *Service) startTurn(ctx context.Context, turnID, initiativeID, runnerID 
 			return fmt.Errorf("next attempt: %w", err)
 		}
 		account, family := choice.account, choice.family
-		runID, err = q.InsertRun(ctx, sqlcgen.InsertRunParams{SessionID: sessionID, Attempt: next.Attempt, Account: &account, Family: &family, SkillsRepositoryUrl: &source.RepositoryURL})
+		full, hash, err := withReleaseRules(text)
+		if err != nil {
+			return err
+		}
+		runID, err = q.InsertRun(ctx, sqlcgen.InsertRunParams{
+			SessionID: sessionID, Attempt: next.Attempt, Account: &account, Family: &family, Release: s.release, RulesHash: hash,
+		})
 		if err != nil {
 			return fmt.Errorf("insert run: %w", err)
 		}
@@ -340,7 +335,7 @@ func (s *Service) startTurn(ctx context.Context, turnID, initiativeID, runnerID 
 			}
 			readToken = tok
 		}
-		size := int32(len(text)) //nolint:gosec // At most MaxTurnBytes.
+		size := int32(len(full)) //nolint:gosec // At most MaxTurnBytes and the rules.
 		if err := q.StartInitiativeTurn(ctx, sqlcgen.StartInitiativeTurnParams{
 			ID: turn.ID, RunID: &runID, InputUntil: &inputUntil, BriefBytes: &size,
 		}); err != nil {
@@ -349,7 +344,7 @@ func (s *Service) startTurn(ctx context.Context, turnID, initiativeID, runnerID 
 		tx.Publish(events.Event{Kind: events.KindRun, ID: runID})
 		tx.Publish(events.Event{Kind: events.KindInitiative, ID: row.ID})
 		if obs, ok := s.observer.(TurnObserver); ok {
-			n := len(text)
+			n := len(full)
 			tx.After(func(context.Context) { obs.TurnBrief(n) })
 		}
 		if s.observer != nil {
@@ -359,8 +354,8 @@ func (s *Service) startTurn(ctx context.Context, turnID, initiativeID, runnerID 
 		}
 		start = RunStart{
 			RunID: runID, SessionID: sessionID, InitiativeID: row.ID, StepKey: turnStepKey,
-			AgentType: choice.agentType, Model: choice.model, Thinking: choice.thinking, Account: choice.account, Brief: text,
-			TimeoutSeconds: turnTimeout, Cols: terminalCols, Rows: terminalRows, ReadToken: readToken, Skills: source,
+			AgentType: choice.agentType, Model: choice.model, Thinking: choice.thinking, Account: choice.account, Brief: full,
+			TimeoutSeconds: turnTimeout, Cols: terminalCols, Rows: terminalRows, ReadToken: readToken,
 		}
 		started = true
 		return nil

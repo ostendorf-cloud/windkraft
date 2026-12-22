@@ -399,7 +399,7 @@ func ValidateSetup(s *gen.HostSetup) []gen.FieldError {
 				bad(fmt.Sprintf("plugins[%d].marketplace", i), gen.InvalidFormat)
 			}
 			// A tag or a full commit, never a branch: the rule of decision 0001.
-			if len(p.Ref) > 100 || !wire.ValidSkillsRef(p.Ref) {
+			if len(p.Ref) > 100 || !wire.ValidPinnedRef(p.Ref) {
 				bad(fmt.Sprintf("plugins[%d].ref", i), gen.InvalidRef)
 			}
 			if len(p.Plugin) > maxRepository || !pluginID.MatchString(p.Plugin) {

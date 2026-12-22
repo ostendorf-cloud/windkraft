@@ -24,6 +24,7 @@ export const errorCodes = listOf<Schemas['ErrorCode']>({
   conflict: true,
   invalid_state: true,
   commits_may_be_lost: true,
+  built_in_workflow: true,
   payload_too_large: true,
   rate_limited: true,
   internal: true,
@@ -52,7 +53,6 @@ export const fieldErrorCodes = listOf<Schemas['FieldErrorCode']>({
   archived_project: true,
   invalid_repository_url: true,
   invalid_ref: true,
-  skills_incomplete: true,
 })
 
 export const agentTypes = listOf<Schemas['AgentType']>({

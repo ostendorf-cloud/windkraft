@@ -24,7 +24,7 @@ $$ SELECT now() + make_interval(mins => minutes) $$;
 CREATE FUNCTION pg_temp.hash(label text) RETURNS bytea LANGUAGE sql IMMUTABLE AS
 $$ SELECT sha256(convert_to(label, 'UTF8')) $$;
 
--- The two default workflows exist: `server demo-data` creates them first, like
+-- The two built-in workflows exist: `server demo-data` creates them first, like
 -- `server serve` does.
 
 -- People ---------------------------------------------------------------------------------------
@@ -538,3 +538,15 @@ SELECT l.account_id, l."window", LEAST(l.left_percent + s.n * 9, 100), l.resets_
        l.observed_at - make_interval(hours => s.n + 1), l.observed_at - make_interval(hours => s.n)
 FROM provider_account_limits l CROSS JOIN generate_series(0, 2) AS s(n)
 WHERE l.left_percent IS NOT NULL;
+
+-- Every run but the one of an older release records what it took its rules from:
+-- a run of a task the workflow of its project, every run the release and a hash.
+UPDATE runs SET release = '0.9.0', rules_hash = encode(pg_temp.hash('demo rules'), 'hex')
+WHERE skills_repository_url IS NULL AND started_at IS NOT NULL;
+
+UPDATE runs r SET workflow_id = w.id, workflow_version = w.version
+FROM sessions s
+JOIN tasks t ON t.id = s.task_id
+JOIN projects p ON p.id = t.project_id
+JOIN workflows w ON w.id = p.workflow_id
+WHERE r.session_id = s.id AND r.release IS NOT NULL;

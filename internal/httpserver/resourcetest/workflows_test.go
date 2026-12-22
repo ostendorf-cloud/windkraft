@@ -127,7 +127,7 @@ func TestWorkflowExportAndImport(t *testing.T) {
 	steps := []map[string]any{
 		{
 			"key": "triage", "name": "Triage", "type": "agent", "skip_for_user_tasks": true,
-			"agent":    map[string]any{"run": map[string]any{"provider": "claude", "model": "sonnet"}, "fallbacks": []map[string]any{{"provider": "codex"}}, "skills": []string{"windkraft-triage"}, "result_schema": "judgment", "instruction": "Line one.\nLine two.\n"},
+			"agent":    map[string]any{"run": map[string]any{"provider": "claude", "model": "sonnet"}, "fallbacks": []map[string]any{{"provider": "codex"}}, "result_schema": "judgment", "instruction": "Line one.\nLine two.\n"},
 			"outcomes": []map[string]any{{"key": "judged", "to": "next"}},
 		},
 		{
@@ -148,7 +148,7 @@ func TestWorkflowExportAndImport(t *testing.T) {
 		t.Fatalf("export = %d %q", rec.Code, rec.Header().Get("Content-Type"))
 	}
 	yaml := rec.Body.String()
-	if !strings.HasPrefix(yaml, "name: Export me\nsteps:\n") || !strings.Contains(yaml, "instruction: |") {
+	if !strings.HasPrefix(yaml, "name: Export me\nrules: |") || !strings.Contains(yaml, "instruction: |") {
 		t.Errorf("export is not readable:\n%s", yaml)
 	}
 	if strings.Index(yaml, "key: triage") > strings.Index(yaml, "name: Triage") {
@@ -162,11 +162,11 @@ func TestWorkflowExportAndImport(t *testing.T) {
 	if diff := cmp.Diff(original.Steps, imported.Steps); diff != "" {
 		t.Errorf("the imported steps differ from the exported ones (-original +imported):\n%s", diff)
 	}
-	if got := imported.Steps[0].Agent; got.Instruction == nil || *got.Instruction != "Line one.\nLine two.\n" || *got.ResultSchema != gen.Judgment {
+	if got := imported.Steps[0].Agent; got.Instruction != "Line one.\nLine two.\n" || *got.ResultSchema != gen.Judgment {
 		t.Errorf("agent = %+v", got)
 	}
-	if !strings.Contains(yaml, "skills:\n") || strings.Index(yaml, "skills:") > strings.Index(yaml, "instruction:") {
-		t.Errorf("skills do not come before the instruction:\n%s", yaml)
+	if imported.Rules != original.Rules || original.Rules == "" {
+		t.Errorf("rules = %q, want %q", imported.Rules, original.Rules)
 	}
 
 	expectProblem(t, e.do(http.MethodGet, "/workflows/"+uuid.NewString()+"/export", nil), http.StatusNotFound, gen.NotFound)

@@ -14,7 +14,6 @@ import {
   runnerValues,
   keepRuns,
   settingsBody,
-  skillsBody,
   storedSignInWarning,
   toggleRunner,
   validateProject,
@@ -133,34 +132,10 @@ describe('runners', () => {
 })
 
 describe('settingsBody', () => {
-  it('turns an empty choice into null and keeps the skills it is given', () => {
-    const skills = { repository_url: 'https://github.com/example/skills', ref: 'v1.0.0' }
-    expect(settingsBody({ tool: 'p1', prompt: '', skill: '' }, { skills })).toEqual({
+  it('turns an empty choice into null', () => {
+    expect(settingsBody({ tool: 'p1', prompt: '', skill: '' })).toEqual({
       independent_family: false,
       suggestion_projects: { tool: 'p1', prompt: null, skill: null },
-      skills,
-      default_run: null,
-      initiative_run: null,
-    })
-  })
-
-  it('sends no skills source when none is given', () => {
-    expect(settingsBody({ tool: '', prompt: '', skill: '' }).skills).toEqual({ repository_url: '', ref: '' })
-  })
-})
-
-describe('skillsBody', () => {
-  it('trims the address and the version and keeps the suggestions', () => {
-    const projects = { tool: 'p1', prompt: null, skill: null }
-    expect(
-      skillsBody(
-        { repository_url: ' https://github.com/example/skills ', ref: ' v1 ' },
-        { independent_family: true, suggestion_projects: projects },
-      ),
-    ).toEqual({
-      independent_family: true,
-      suggestion_projects: projects,
-      skills: { repository_url: 'https://github.com/example/skills', ref: 'v1' },
       default_run: null,
       initiative_run: null,
     })
@@ -276,18 +251,8 @@ describe('keepRuns', () => {
     expect(keepRuns({ initiative_turns: false }).default_run).toBeNull()
   })
 
-  it('is part of the body of the suggestions form and the skills form', () => {
+  it('is part of the body of the suggestions form', () => {
     const rest = { default_run: run, initiative_turns: true }
     expect(settingsBody({ tool: '', prompt: '', skill: '' }, rest).default_run).toEqual(run)
-    expect(
-      skillsBody(
-        { repository_url: '', ref: '' },
-        {
-          independent_family: false,
-          suggestion_projects: { tool: null, prompt: null, skill: null },
-          ...rest,
-        },
-      ).default_run,
-    ).toEqual(run)
   })
 })

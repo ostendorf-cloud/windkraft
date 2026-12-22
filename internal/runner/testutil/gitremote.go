@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -97,35 +96,6 @@ func seedRemote(t *testing.T, seedBase, hosted, owner, name string) string {
 	Git(t, seed, "commit", "--quiet", "-m", "chore: seed")
 	Git(t, seed, "push", "--quiet", bare, "main:main")
 	return bare
-}
-
-// AddSkillsRemote creates one more bare repository next to the one of
-// GitRemote, with the branch main, the given files in one commit and the tag
-// on it. It returns the commit. Call GitRemote first.
-func AddSkillsRemote(t *testing.T, owner, name, tag string, files map[string]string) string {
-	t.Helper()
-	config := os.Getenv("GIT_CONFIG_GLOBAL")
-	if config == "" {
-		t.Fatal("AddSkillsRemote needs GitRemote first")
-	}
-	base := t.TempDir()
-	hosted := filepath.ToSlash(filepath.Join(filepath.Dir(config), "hosted")) + "/"
-	bare := seedRemote(t, base, hosted, owner, name)
-	seed := filepath.Join(base, "seed")
-	for path, content := range files {
-		full := filepath.Join(seed, filepath.FromSlash(path))
-		if err := os.MkdirAll(filepath.Dir(full), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(full, []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	Git(t, seed, "add", "--all")
-	Git(t, seed, "commit", "--quiet", "-m", "feat: skills")
-	Git(t, seed, "tag", tag)
-	Git(t, seed, "push", "--quiet", bare, "main:main", "refs/tags/"+tag)
-	return strings.TrimSpace(Git(t, seed, "rev-parse", "HEAD"))
 }
 
 // RedirectGitHub adds to the global git configuration of the test a rule that

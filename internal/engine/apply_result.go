@@ -280,7 +280,7 @@ func (r *ReportsHandler) createAgentTask(ctx context.Context, tx *Tx, project, p
 	if err != nil {
 		return sqlcgen.Task{}, fmt.Errorf("load workflow: %w", err)
 	}
-	steps, err := workflow.Load(wf.Document)
+	_, steps, err := workflow.Load(wf.Document)
 	if err != nil {
 		return sqlcgen.Task{}, fmt.Errorf("load workflow %s: %w", wf.ID, err)
 	}

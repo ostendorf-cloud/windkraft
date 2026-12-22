@@ -4,19 +4,14 @@ package workflow
 
 import (
 	"bufio"
-	"context"
 	"crypto/sha256"
-	_ "embed" // The list of the default prompts of the releases is embedded.
+	_ "embed" // The lists of what the releases shipped are embedded.
 	"encoding/hex"
-	"fmt"
-	"log/slog"
+	"encoding/json"
 	"strings"
 	"sync"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-
-	"github.com/ostendorf-cloud/windkraft/internal/db"
-	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 )
 
 // legacyPrompts lists the SHA-256 of the default prompt of every step of every
@@ -27,62 +22,94 @@ import (
 //go:embed legacy_prompts.txt
 var legacyPrompts string
 
+// legacyStructures lists the SHA-256 of the structure of every default workflow
+// a release up to 0.8 shipped, one line each: the key of the built-in workflow,
+// a space and the hash. The test of the file computes them from the documents
+// in testdata/releases, which the releases wrote.
+//
+//go:embed legacy_structures.txt
+var legacyStructures string
+
 var (
-	legacyOnce   sync.Once
-	legacyHashes map[string]bool
+	legacyPromptSet    = sync.OnceValue(func() map[string]bool { return lineSet(legacyPrompts) })
+	legacyStructureSet = sync.OnceValue(func() map[string]bool { return lineSet(legacyStructures) })
 )
 
-func isDefaultPrompt(stepKey, prompt string) bool {
-	legacyOnce.Do(func() {
-		legacyHashes = map[string]bool{}
-		sc := bufio.NewScanner(strings.NewReader(legacyPrompts))
-		for sc.Scan() {
-			if line := strings.TrimSpace(sc.Text()); line != "" && !strings.HasPrefix(line, "#") {
-				legacyHashes[line] = true
-			}
+func lineSet(text string) map[string]bool {
+	set := map[string]bool{}
+	sc := bufio.NewScanner(strings.NewReader(text))
+	for sc.Scan() {
+		if line := strings.TrimSpace(sc.Text()); line != "" && !strings.HasPrefix(line, "#") {
+			set[line] = true
 		}
-	})
-	sum := sha256.Sum256([]byte(strings.TrimSpace(prompt)))
-	return legacyHashes[stepKey+" "+hex.EncodeToString(sum[:])]
+	}
+	return set
 }
 
-// ConvertStoredWorkflows rewrites every stored workflow below the current shape
-// in one transaction, so the database holds no document of an older shape and
-// no copy of a default prompt afterwards. It runs at every start and changes
-// nothing once every document has the current shape.
-func ConvertStoredWorkflows(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger) error {
-	return db.InTx(ctx, pool, func(q *sqlcgen.Queries) error {
-		if err := q.LockDefaults(ctx); err != nil {
-			return fmt.Errorf("lock the workflows: %w", err)
+func hashOf(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+func isDefaultPrompt(stepKey, prompt string) bool {
+	return legacyPromptSet()[stepKey+" "+hashOf([]byte(strings.TrimSpace(prompt)))]
+}
+
+// isReleaseHumanText reports whether a release shipped this instruction for the
+// human step with this key.
+func isReleaseHumanText(stepKey, text string) bool {
+	if stepKey == "answers" && text == "Answer the questions of the agent. A recommended answer is filled in: change it where you disagree." {
+		return true // Up to 0.2.
+	}
+	all, err := Builtins()
+	if err != nil {
+		return false
+	}
+	for _, s := range all[0].Steps {
+		if s.Key == stepKey && s.Human != nil && s.Human.Instruction != nil {
+			return *s.Human.Instruction == text
 		}
-		rows, err := q.ListWorkflowsForUpdate(ctx)
-		if err != nil {
-			return fmt.Errorf("list workflows: %w", err)
+	}
+	return false
+}
+
+// structureHash hashes everything about the steps but what runs them and the
+// instruction texts.
+func structureHash(steps []gen.Step) string {
+	type part struct {
+		Key          string        `json:"key"`
+		Name         string        `json:"name"`
+		Type         gen.StepType  `json:"type"`
+		Outcomes     []gen.Outcome `json:"outcomes"`
+		MaxVisits    *int          `json:"max_visits,omitempty"`
+		SkipUser     bool          `json:"skip_for_user_tasks,omitempty"`
+		Independent  bool          `json:"independent,omitempty"`
+		ResultSchema string        `json:"result_schema,omitempty"`
+		ReadOthers   bool          `json:"read_other_repositories,omitempty"`
+		Timeout      int           `json:"timeout_seconds,omitempty"`
+		HumanKind    string        `json:"kind,omitempty"`
+		SkipNoQ      bool          `json:"skip_without_questions,omitempty"`
+		Action       string        `json:"action,omitempty"`
+	}
+	set := func(b *bool) bool { return b != nil && *b }
+	var parts []part
+	for _, s := range Normalize(steps) {
+		p := part{Key: s.Key, Name: s.Name, Type: s.Type, Outcomes: s.Outcomes, MaxVisits: s.MaxVisits, SkipUser: set(s.SkipForUserTasks)}
+		if a := s.Agent; a != nil {
+			p.Independent, p.ReadOthers = set(a.Independent), set(a.ReadOtherRepositories)
+			p.ResultSchema, p.Timeout = string(*a.ResultSchema), *a.TimeoutSeconds
 		}
-		for _, w := range rows {
-			shape, err := ShapeOf(w.Document)
-			if err != nil {
-				return fmt.Errorf("workflow %s: %w", w.Name, err)
-			}
-			if shape >= CurrentShape {
-				continue
-			}
-			steps, kept, err := load(w.Document)
-			if err != nil {
-				return fmt.Errorf("convert workflow %s: %w", w.Name, err)
-			}
-			raw, err := Marshal(Normalize(steps))
-			if err != nil {
-				return err
-			}
-			if _, err := q.UpdateWorkflow(ctx, sqlcgen.UpdateWorkflowParams{ID: w.ID, Name: w.Name, Document: raw}); err != nil {
-				return fmt.Errorf("store workflow %s: %w", w.Name, err)
-			}
-			logger.InfoContext(ctx, "converted a workflow to the current shape", "workflow", w.Name, "from_shape", shape, "to_shape", CurrentShape)
-			for _, key := range kept {
-				logger.InfoContext(ctx, "kept the prompt of a step as its own instruction", "workflow", w.Name, "step", key)
-			}
+		if h := s.Human; h != nil {
+			p.HumanKind, p.SkipNoQ = string(h.Kind), set(h.SkipWithoutQuestions)
 		}
-		return nil
-	})
+		if c := s.Check; c != nil {
+			p.Action, p.Timeout = string(c.Action), *c.TimeoutSeconds
+		}
+		parts = append(parts, p)
+	}
+	data, err := json.Marshal(parts)
+	if err != nil {
+		return "" // Strings, numbers and booleans always encode.
+	}
+	return hashOf(data)
 }

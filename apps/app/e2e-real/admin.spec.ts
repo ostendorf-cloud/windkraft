@@ -79,7 +79,7 @@ test.describe('workflows', () => {
       '      run:',
       '        provider: claude',
       '        model: sonnet',
-      '      skills: [windkraft-implement]',
+      '      instruction: Implement the plan.',
       '    outcomes:',
       '      - key: implemented',
       '        to: done',
@@ -110,7 +110,24 @@ test.describe('workflows', () => {
     )
   })
 
-  test('an imported workflow shows read-only with its skills and is exported', async ({ page }) => {
+  test('the built-in workflow comes with the release and takes a run for a step', async ({ page }) => {
+    await page.goto('/en-US/workflows')
+    await page.getByRole('link', { name: /^Default/ }).click()
+    await expect(page.getByRole('heading', { name: 'Default', level: 1 })).toBeVisible()
+    await expect(page.getByText(/^Built in, /)).toBeVisible()
+    const flow = page.getByRole('region', { name: 'Flow' })
+    await flow.getByText('Rules of every step').click()
+    await expect(flow.getByTestId('workflow-rules')).toContainText('How you work')
+
+    await page.getByRole('button', { name: 'Change what runs Implement' }).click()
+    const dialog = page.getByRole('dialog', { name: 'What runs Implement' })
+    await dialog.getByRole('switch', { name: 'Use the default of the installation' }).click()
+    await dialog.getByLabel('Model').fill('sonnet')
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+  })
+
+  test('an imported workflow shows read-only with its instruction and is exported', async ({ page }) => {
     const name = unique('Imported')
     await page.goto('/en-US/workflows')
     expect((await importYaml(page, yaml(name))).status).toBe(201)
@@ -118,7 +135,8 @@ test.describe('workflows', () => {
     await page.getByRole('link', { name: new RegExp(name) }).click()
     await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible()
     const flow = page.getByRole('region', { name: 'Flow' })
-    await expect(flow).toContainText('windkraft-implement')
+    await flow.getByText('Instruction Implement', { exact: true }).click()
+    await expect(flow.getByText('Implement the plan.')).toBeVisible()
     await expect(flow).toContainText('Work: the agent may add tasks and suggestions')
     await expect(page.getByRole('button', { name: 'Save workflow' })).toHaveCount(0)
 
@@ -128,7 +146,7 @@ test.describe('workflows', () => {
     expect(file.suggestedFilename()).toMatch(/\.yaml$/)
     const text = await readFile(await file.path(), 'utf8')
     expect(text).toContain(name)
-    expect(text).toContain('windkraft-implement')
+    expect(text).toContain('Implement the plan.')
   })
 })
 

@@ -23,7 +23,7 @@ func (e *env) taskFlow() (gen.Workflow, gen.Project) {
 	steps := []map[string]any{
 		{
 			"key": "research", "name": "Research", "type": "agent",
-			"agent":    map[string]any{"skills": []string{"windkraft-plan"}},
+			"agent":    map[string]any{"instruction": "Plan it."},
 			"outcomes": []map[string]any{{"key": "questions", "to": "answers"}, {"key": "no_questions", "to": "approve"}},
 		},
 		{
@@ -39,7 +39,7 @@ func (e *env) taskFlow() (gen.Workflow, gen.Project) {
 		{"key": "ready", "name": "Ready", "type": "queue", "outcomes": []map[string]any{{"key": "go", "to": "next"}}},
 		{
 			"key": "build", "name": "Build", "type": "agent",
-			"agent":    map[string]any{"skills": []string{"windkraft-plan"}},
+			"agent":    map[string]any{"instruction": "Plan it."},
 			"outcomes": []map[string]any{{"key": "built", "to": "next"}},
 		},
 	}

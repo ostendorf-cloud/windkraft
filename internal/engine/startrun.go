@@ -4,8 +4,10 @@ package engine
 
 import (
 	"context"
-	"errors"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -17,6 +19,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/token"
+	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
 // defaultAgentTimeout is the timeout of an agent step that names none.
@@ -47,7 +50,7 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 		if err := holdRunner(ctx, q, runnerID); err != nil {
 			return err
 		}
-		row, snap, steps, err := tx.Snapshot(ctx, taskID, true)
+		row, snap, _, err := tx.Snapshot(ctx, taskID, true)
 		if err != nil {
 			return err
 		}
@@ -56,10 +59,6 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 		}
 		madeBinding = row.RunnerID == nil
 		startedAt := s.now()
-		source, err := skillsSourceOf(ctx, q, row, step)
-		if err != nil {
-			return err
-		}
 		session, err := q.GetAliveSession(ctx, sqlcgen.GetAliveSessionParams{TaskID: &taskID, StepKey: step.Key})
 		if err == nil && (session.RunnerID != runnerID || session.AgentType != choice.agentType || session.Account != choice.account || session.Model != choice.model || session.Thinking != choice.thinking) {
 			// The session lives on another runner, so its workspace is not here, or it
@@ -90,8 +89,32 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 		if err != nil {
 			return fmt.Errorf("next attempt: %w", err)
 		}
+		project, err := q.GetProject(ctx, row.ProjectID)
+		if err != nil {
+			return fmt.Errorf("load project: %w", err)
+		}
+		// The text of the brief and the record of the run come from one read
+		// of the workflow.
+		wf, err := q.GetWorkflow(ctx, project.WorkflowID)
+		if err != nil {
+			return fmt.Errorf("load workflow: %w", err)
+		}
+		rules, steps, err := workflow.Load(wf.Document)
+		if err != nil {
+			return fmt.Errorf("load workflow %s: %w", wf.ID, err)
+		}
+		i := slices.IndexFunc(steps, func(o gen.Step) bool { return o.Key == step.Key && o.Agent != nil })
+		if i < 0 {
+			return errSkip // The step left the workflow while the tick ran.
+		}
+		step = steps[i]
+
 		account, family := choice.account, choice.family
-		runID, err = q.InsertRun(ctx, sqlcgen.InsertRunParams{SessionID: sessionID, Attempt: next.Attempt, Account: &account, Family: &family, SkillsRepositoryUrl: &source.RepositoryURL})
+		hash := rulesHash(rules, instructionOf(step))
+		runID, err = q.InsertRun(ctx, sqlcgen.InsertRunParams{
+			SessionID: sessionID, Attempt: next.Attempt, Account: &account, Family: &family,
+			WorkflowID: &wf.ID, WorkflowVersion: &wf.Version, Release: s.release, RulesHash: hash,
+		})
 		if err != nil {
 			return fmt.Errorf("insert run: %w", err)
 		}
@@ -115,10 +138,6 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 		}
 		tx.Publish(events.Event{Kind: events.KindRun, ID: runID, TaskID: &taskID, ProjectID: &row.ProjectID})
 
-		project, err := q.GetProject(ctx, row.ProjectID)
-		if err != nil {
-			return fmt.Errorf("load project: %w", err)
-		}
 		var readonly []ReadonlyRepository
 		if step.Agent.ReadOtherRepositories != nil && *step.Agent.ReadOtherRepositories {
 			others, err := q.ListReadonlyRepositories(ctx, project.RepositoryUrl)
@@ -129,7 +148,7 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 				readonly = append(readonly, ReadonlyRepository{URL: o.RepositoryUrl, DefaultBranch: o.DefaultBranch})
 			}
 		}
-		text, err := s.buildBrief(ctx, q, row, project.DefaultBranch, readonly, step, steps, next.Runs > 0)
+		text, err := s.buildBrief(ctx, q, row, project.DefaultBranch, readonly, rules, step, steps, next.Runs > 0)
 		if err != nil {
 			return err
 		}
@@ -146,15 +165,12 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 			RunID: runID, SessionID: sessionID, TaskID: taskID, TaskNumber: row.Number, Branch: row.Branch, BranchPushed: row.BranchPushed, StepKey: step.Key,
 			Resume: next.Runs > 0, RepositoryURL: project.RepositoryUrl, DefaultBranch: project.DefaultBranch,
 			AgentType: choice.agentType, Model: choice.model, Thinking: choice.thinking, Account: choice.account, Brief: text, TimeoutSeconds: timeout,
-			Cols: terminalCols, Rows: terminalRows, ReadonlyRepositories: readonly, ReadToken: readToken, Skills: source,
+			Cols: terminalCols, Rows: terminalRows, ReadonlyRepositories: readonly, ReadToken: readToken,
 		}
 		return nil
 	})
 	if err == errSkip { //nolint:errorlint // The sentinel is returned as it is.
 		return nil
-	}
-	if errors.Is(err, errNoSkillsSource) {
-		return s.noSkillsSource(ctx, taskID)
 	}
 	if err != nil {
 		return err
@@ -165,45 +181,6 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 	}
 	if err := s.hub.StartRun(ctx, runnerID, start); err != nil {
 		return s.runNotSent(ctx, taskID, runID, madeBinding, err.Error())
-	}
-	return nil
-}
-
-// errNoSkillsSource stops the transaction of a start: no skills repository is
-// set, so the run would have no rules.
-var errNoSkillsSource = errors.New("no skills repository is set")
-
-// NoSkillsRepositoryDetail is what a task shows when its run cannot start
-// because the installation has no skills repository.
-const NoSkillsRepositoryDetail = "No skills repository is set. An administrator sets it in Settings."
-
-// skillsSourceOf returns the skills repository and the pin of a run: the
-// installation sets both, and the task may replace the pin.
-func skillsSourceOf(ctx context.Context, q *sqlcgen.Queries, task sqlcgen.Task, step gen.Step) (SkillsSource, error) {
-	settings, err := q.GetSettings(ctx)
-	if err != nil {
-		return SkillsSource{}, fmt.Errorf("load settings: %w", err)
-	}
-	ref := settings.SkillsRef
-	if task.SkillsRef != nil && *task.SkillsRef != "" {
-		ref = *task.SkillsRef
-	}
-	if settings.SkillsRepositoryUrl == "" || ref == "" {
-		return SkillsSource{}, errNoSkillsSource
-	}
-	names := []string{}
-	if step.Agent.Skills != nil {
-		names = append(names, *step.Agent.Skills...)
-	}
-	return SkillsSource{RepositoryURL: settings.SkillsRepositoryUrl, Ref: ref, Names: names}, nil
-}
-
-// noSkillsSource moves a task whose run cannot start for lack of a skills
-// repository to attention.
-func (s *Service) noSkillsSource(ctx context.Context, taskID uuid.UUID) error {
-	_, err := s.Apply(ctx, taskID, Command{Kind: CmdAttention, Reason: ReasonStepMissing, Detail: NoSkillsRepositoryDetail})
-	if err != nil && !isInvalidState(err) {
-		return fmt.Errorf("move task %s: %w", taskID, err)
 	}
 	return nil
 }
@@ -243,7 +220,7 @@ func (s *Service) runNotSent(ctx context.Context, taskID, runID uuid.UUID, unbin
 }
 
 // buildBrief writes the brief of a run from the task, its comments and the step.
-func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcgen.Task, defaultBranch string, readonly []ReadonlyRepository, step gen.Step, steps []gen.Step, resume bool) (string, error) {
+func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcgen.Task, defaultBranch string, readonly []ReadonlyRepository, rules string, step gen.Step, steps []gen.Step, resume bool) (string, error) {
 	rows, err := q.ListRecentComments(ctx, task.ID)
 	if err != nil {
 		return "", fmt.Errorf("list comments: %w", err)
@@ -251,7 +228,7 @@ func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcg
 	comments := commentsOf(rows)
 
 	in := brief.Input{
-		StepName: step.Name, StepKey: step.Key, Instruction: instructionOf(step), Outcomes: outcomesOf(steps, step),
+		StepName: step.Name, StepKey: step.Key, Rules: rules, Instruction: instructionOf(step), Outcomes: outcomesOf(steps, step),
 		TaskNumber: task.Number, Branch: task.Branch, Title: task.Title, Description: task.Description, AskLevel: task.AskLevel,
 		CreatedByAgent: task.CreatedBy == CreatorAgent, Comments: comments,
 		DefaultBranch: defaultBranch, PullRequestURL: deref(task.PullRequestUrl),
@@ -340,12 +317,30 @@ func outcomesOf(steps []gen.Step, step gen.Step) []brief.Outcome {
 	return out
 }
 
-// instructionOf returns the own instruction of an agent step, or "".
+// instructionOf returns the instruction of an agent step, or "".
 func instructionOf(step gen.Step) string {
-	if step.Agent == nil || step.Agent.Instruction == nil {
+	if step.Agent == nil {
 		return ""
 	}
-	return strings.TrimSpace(*step.Agent.Instruction)
+	return strings.TrimSpace(step.Agent.Instruction)
+}
+
+// rulesHash is what a run records of the text it was told: the SHA-256 of the
+// rules and, for a run of a step, the instruction.
+func rulesHash(rules, instruction string) string {
+	sum := sha256.Sum256([]byte(strings.TrimSpace(rules) + "\n\n" + instruction))
+	return hex.EncodeToString(sum[:])
+}
+
+// withReleaseRules puts the rules of the release in front of the input of a run
+// that has no workflow, and returns them with their hash. The bound of the
+// input counts without the rules.
+func withReleaseRules(input string) (string, string, error) {
+	rules, err := workflow.ReleaseRules()
+	if err != nil {
+		return "", "", err
+	}
+	return "# Rules\n\n" + strings.TrimSpace(rules) + "\n\n" + input, rulesHash(rules, ""), nil
 }
 
 // resultSchemaOf returns the result schema of an agent step. A step that names

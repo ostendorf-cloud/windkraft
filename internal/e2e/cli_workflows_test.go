@@ -62,6 +62,9 @@ func TestATokenChoosesWhatRunsAStep(t *testing.T) {
 		t.Fatal("the default workflow has no agent step")
 	}
 
+	if !before.BuiltIn {
+		t.Fatal("the default workflow is not built in: the test would not show that set-run works on one")
+	}
 	run := mustRun(t, "claude", "opus", "high")
 	if _, err := c.SetStepRun(ctx, workflow.DefaultWorkflowName, key, &run); err != nil {
 		t.Fatalf("SetStepRun: %v", err)
@@ -152,8 +155,8 @@ func TestATokenChoosesWhatRunsAStep(t *testing.T) {
 	if (start.InitiativeTurns == nil) != (end.InitiativeTurns == nil) || (start.InitiativeTurns != nil && *start.InitiativeTurns != *end.InitiativeTurns) {
 		t.Errorf("initiative_turns = %v, was %v", end.InitiativeTurns, start.InitiativeTurns)
 	}
-	a, _ := json.Marshal([]any{start.Skills, start.SuggestionProjects, start.IndependentFamily, start.TaskLimits})
-	b, _ := json.Marshal([]any{end.Skills, end.SuggestionProjects, end.IndependentFamily, end.TaskLimits})
+	a, _ := json.Marshal([]any{start.SuggestionProjects, start.IndependentFamily, start.TaskLimits})
+	b, _ := json.Marshal([]any{end.SuggestionProjects, end.IndependentFamily, end.TaskLimits})
 	if string(a) != string(b) {
 		t.Errorf("settings changed: %s, was %s", b, a)
 	}

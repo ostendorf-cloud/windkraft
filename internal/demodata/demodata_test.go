@@ -23,7 +23,7 @@ func TestMain(m *testing.M) {
 	os.Exit(dbtest.Run(m))
 }
 
-// newPool opens a migrated database that has the default workflows, like a server that started once.
+// newPool opens a migrated database that has the built-in workflows, like a server that started once.
 func newPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	ctx := t.Context()
@@ -32,8 +32,8 @@ func newPool(t *testing.T) *pgxpool.Pool {
 		t.Fatalf("connect: %v", err)
 	}
 	t.Cleanup(pool.Close)
-	if err := workflow.EnsureDefaults(ctx, pool, slog.New(slog.DiscardHandler)); err != nil {
-		t.Fatalf("ensure the defaults: %v", err)
+	if err := workflow.Install(ctx, pool, slog.New(slog.DiscardHandler)); err != nil {
+		t.Fatalf("install the workflows: %v", err)
 	}
 	return pool
 }

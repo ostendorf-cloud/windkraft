@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"regexp"
 	"slices"
@@ -21,8 +22,8 @@ import (
 
 // ExportYAML writes a workflow in the shape of WorkflowWrite, with the keys in
 // reading order and an instruction as a block of text.
-func ExportYAML(name string, steps []gen.Step) ([]byte, error) {
-	raw, err := json.Marshal(gen.WorkflowWrite{Name: name, Steps: steps})
+func ExportYAML(name, rules string, steps []gen.Step) ([]byte, error) {
+	raw, err := json.Marshal(gen.WorkflowWrite{Name: name, Rules: &rules, Steps: steps})
 	if err != nil {
 		return nil, err
 	}
@@ -47,8 +48,8 @@ func ExportYAML(name string, steps []gen.Step) ([]byte, error) {
 // keyOrder is the order of the keys of an exported mapping. Other keys follow
 // in alphabetical order.
 var keyOrder = []string{
-	"key", "name", "steps", "type", "agent", "human", "check", "run", "fallbacks", "provider", "account", "model", "independent", "kind", "action",
-	"skills", "result_schema", "instruction", "timeout_seconds", "read_other_repositories", "skip_without_questions", "skip_for_user_tasks",
+	"key", "name", "rules", "steps", "type", "agent", "human", "check", "run", "fallbacks", "provider", "account", "model", "independent", "kind", "action",
+	"result_schema", "instruction", "timeout_seconds", "read_other_repositories", "skip_without_questions", "skip_for_user_tasks",
 	"max_visits", "outcomes", "to",
 }
 
@@ -141,6 +142,11 @@ func ParseYAML(data []byte, schema *openapi3.SchemaRef) (gen.WorkflowWrite, erro
 	if err := json.Unmarshal(raw, &generic); err != nil {
 		return gen.WorkflowWrite{}, invalid("body", err)
 	}
+	// An export of a release up to 0.8 names skills. The answer names that
+	// field, not the instruction the step lacks because of it.
+	if field := skillsField(generic); field != "" {
+		return gen.WorkflowWrite{}, invalid(field, errors.New("a step names skills"))
+	}
 	if err := schema.Value.VisitJSON(generic, openapi3.MultiErrors(), openapi3.DisableSchemaErrorDetails()); err != nil {
 		fields := problem.Dedupe(problem.SchemaFields(err))
 		if len(fields) == 0 {
@@ -159,6 +165,20 @@ func ParseYAML(data []byte, schema *openapi3.SchemaRef) (gen.WorkflowWrite, erro
 		return gen.WorkflowWrite{}, invalid(field, err)
 	}
 	return out, nil
+}
+
+// skillsField returns the path of the first agent step that names skills.
+func skillsField(doc any) string {
+	object, _ := doc.(map[string]any)
+	steps, _ := object["steps"].([]any)
+	for i, s := range steps {
+		step, _ := s.(map[string]any)
+		agent, _ := step["agent"].(map[string]any)
+		if _, ok := agent["skills"]; ok {
+			return fmt.Sprintf("steps[%d].agent.skills", i)
+		}
+	}
+	return ""
 }
 
 func hasAlias(n *yaml.Node) bool {

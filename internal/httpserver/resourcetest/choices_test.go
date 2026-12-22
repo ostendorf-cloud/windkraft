@@ -28,7 +28,6 @@ func (e *schedEnv) defaultRun(run any) {
 	e.t.Helper()
 	decode[gen.Settings](e.t, e.do(http.MethodPut, "/settings", map[string]any{
 		"independent_family": false, "suggestion_projects": map[string]any{"tool": nil, "prompt": nil, "skill": nil},
-		"skills":      map[string]any{"repository_url": skillsRepository, "ref": skillsRef},
 		"default_run": run,
 	}), http.StatusOK)
 }
@@ -208,7 +207,6 @@ func TestAReplaceWithoutTheChoicesKeepsTheDefault(t *testing.T) {
 	// An older client that does not know the field replaces the settings.
 	body := map[string]any{
 		"independent_family": false, "suggestion_projects": map[string]any{"tool": nil, "prompt": nil, "skill": nil},
-		"skills": map[string]any{"repository_url": skillsRepository, "ref": skillsRef},
 	}
 	s := decode[gen.Settings](t, e.do(http.MethodPut, "/settings", body), http.StatusOK)
 	if c := choiceOf(t, s.DefaultRun); c == nil || c.Provider != gen.Codex {

@@ -60,9 +60,14 @@ async function exportYaml() {
         </NuxtLink>
       </UiButton>
     </div>
-    <h1 tabindex="-1" class="text-xl font-semibold outline-none">
-      {{ workflow?.name ?? t('nav.workflows') }}
-    </h1>
+    <div class="flex min-w-0 flex-wrap items-center gap-2">
+      <h1 tabindex="-1" class="min-w-0 text-xl font-semibold wrap-anywhere outline-none">
+        {{ workflow?.name ?? t('nav.workflows') }}
+      </h1>
+      <UiBadge v-if="workflow?.built_in" variant="secondary">
+        {{ t('workflows.builtIn', { release: workflow.release }) }}
+      </UiBadge>
+    </div>
     <div v-if="status === 'loading'" role="status" class="flex flex-col gap-3">
       <span class="sr-only">{{ t('states.loading') }}</span>
       <UiSkeleton class="h-10 w-1/2" />
@@ -78,7 +83,10 @@ async function exportYaml() {
       </UiAlertDescription>
     </UiAlert>
     <template v-else-if="workflow">
-      <p class="max-w-prose text-sm text-muted-foreground">{{ t('workflow.readOnly') }}</p>
+      <p v-if="workflow.built_in" class="max-w-prose text-sm text-muted-foreground">
+        {{ t('workflow.builtInHint') }}
+      </p>
+      <p v-else class="max-w-prose text-sm text-muted-foreground">{{ t('workflow.ownHint') }}</p>
       <div>
         <UiButton type="button" variant="outline" @click="exportYaml">
           <Download />
@@ -86,6 +94,7 @@ async function exportYaml() {
         </UiButton>
       </div>
       <WorkflowFlow
+        :rules="workflow.rules"
         :steps="workflow.steps"
         :default-run="settings.data.value?.default_run ?? null"
         @change-run="runStep = $event"

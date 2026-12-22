@@ -81,7 +81,6 @@ export function createAdmin(seed: Seed) {
   let settings: Schemas['Settings'] = {
     independent_family: false,
     suggestion_projects: { tool: null, prompt: null, skill: null },
-    skills: { repository_url: '', ref: '' },
   }
   // The last body of a workflow that the server accepted, so that a test can read what was sent.
   let lastWorkflow: unknown = null
@@ -108,7 +107,6 @@ export function createAdmin(seed: Seed) {
     settings = {
       independent_family: false,
       suggestion_projects: { tool: null, prompt: null, skill: null },
-      skills: { repository_url: '', ref: '' },
     }
     scheduler = {
       paused: false,
@@ -258,7 +256,6 @@ export function createAdmin(seed: Seed) {
         unknown(`${at}.agent`, agent, [
           'run',
           'fallbacks',
-          'skills',
           'result_schema',
           'instruction',
           'timeout_seconds',
@@ -408,13 +405,16 @@ export function createAdmin(seed: Seed) {
     if (path === '/v1/workflows' && method === 'GET') return { status: 200, body: page(workflows) }
     if (path === '/v1/workflows' && method === 'POST') {
       const body = input as unknown as Schemas['WorkflowWrite']
-      const errors = checkWorkflow(input, ['name', 'steps'])
+      const errors = checkWorkflow(input, ['name', 'rules', 'steps'])
       if (errors.length > 0) return invalid(errors)
       lastWorkflow = input
       const created = {
         id: next(),
         name: body.name,
         version: 1,
+        rules: body.rules ?? seed.workflow.rules,
+        built_in: false,
+        release: null,
         steps: withDefaults(body.steps),
         created_at: now(),
         updated_at: now(),
@@ -431,6 +431,9 @@ export function createAdmin(seed: Seed) {
         id: next(),
         name,
         version: 1,
+        rules: seed.workflow.rules,
+        built_in: false,
+        release: null,
         steps: structuredClone(seed.workflow.steps),
         created_at: now(),
         updated_at: now(),
@@ -449,11 +452,28 @@ export function createAdmin(seed: Seed) {
       if (method === 'PUT') {
         const body = input as unknown as Schemas['WorkflowReplace']
         if (body.version !== found.version) return problem(409, 'conflict')
-        const errors = checkWorkflow(input, ['name', 'version', 'steps'])
+        const errors = checkWorkflow(input, ['name', 'version', 'rules', 'steps'])
         if (errors.length > 0) return invalid(errors)
+        // A built-in workflow accepts another run and other fallbacks, and no other change.
+        const bare = (steps: Schemas['Step'][]) =>
+          JSON.stringify(
+            withDefaults(steps).map((step) => {
+              if (!step.agent) return step
+              const { run: _run, fallbacks: _fallbacks, ...agent } = step.agent
+              return { ...step, agent }
+            }),
+          )
+        if (
+          found.built_in &&
+          (body.name !== found.name ||
+            (body.rules !== undefined && body.rules !== found.rules) ||
+            bare(body.steps) !== bare(found.steps))
+        )
+          return problem(409, 'built_in_workflow')
         lastWorkflow = input
         Object.assign(found, {
           name: body.name,
+          rules: body.rules ?? found.rules,
           steps: withDefaults(body.steps),
           version: found.version + 1,
           updated_at: now(),
@@ -659,12 +679,6 @@ export function createAdmin(seed: Seed) {
         else if (found?.archived)
           errors.push({ field: `suggestion_projects.${target}`, code: 'archived_project' })
       }
-      const { repository_url: url, ref } = body.skills
-      if ((url === '') !== (ref === '')) errors.push({ field: 'skills.ref', code: 'skills_incomplete' })
-      else if (url !== '' && !/^https:\/\//.test(url))
-        errors.push({ field: 'skills.repository_url', code: 'invalid_repository_url' })
-      else if (ref !== '' && !/^([0-9a-f]{40}|v[0-9][A-Za-z0-9._-]*)$/.test(ref))
-        errors.push({ field: 'skills.ref', code: 'invalid_ref' })
       if (errors.length > 0) return invalid(errors)
       // A body without task_limits keeps the limits, as the server does. A missing choice or switch keeps its
       // value and null clears a choice.

@@ -71,10 +71,6 @@ func buildFakeAgent(t *testing.T) string {
 func TestRealRunnerAgainstTheHub(t *testing.T) {
 	e := newEnv(t)
 	testutil.GitRemote(t, "example", "shop")
-	skillsCommit := testutil.AddSkillsRemote(t, "example", "skills", "v1.0.0", map[string]string{
-		"skills/windkraft-core/SKILL.md":      "---\nname: windkraft-core\ndescription: Core.\n---\n\nThe core rules of the test.\n",
-		"skills/windkraft-implement/SKILL.md": "---\nname: windkraft-implement\ndescription: Implement.\n---\n\nImplement the plan.\n",
-	})
 	ws, err := workspace.New(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -111,16 +107,12 @@ func TestRealRunnerAgainstTheHub(t *testing.T) {
 		RunID: s.RunID, SessionID: s.SessionID, TaskID: s.TaskID, TaskNumber: s.Number, Branch: fmt.Sprintf("windkraft/%d", s.Number), StepKey: "implement",
 		RepositoryURL: "https://github.com/example/shop", DefaultBranch: "main", AgentType: "claude", Model: "sonnet",
 		Brief: "mode=ok\n", TimeoutSeconds: 60, Cols: 200, Rows: 50,
-		Skills: engine.SkillsSource{RepositoryURL: "https://github.com/example/skills", Ref: "v1.0.0", Names: []string{"windkraft-implement"}},
 	})
 	if err != nil {
 		t.Fatalf("StartRun: %v", err)
 	}
 	if got := recvWithin(t, e.reports.started, 30*time.Second, "RunStarted"); got != s.RunID {
 		t.Errorf("started = %v", got)
-	}
-	if got := e.reports.startedCommit(s.RunID); got != skillsCommit {
-		t.Errorf("the started frame carries the commit %q, want %q", got, skillsCommit)
 	}
 	call := recvWithin(t, e.reports.finished, 60*time.Second, "RunFinished")
 	if call.RunID != s.RunID || call.Info.Result == nil || !strings.Contains(*call.Info.Result, "all good") || call.Info.OutputSize == 0 {

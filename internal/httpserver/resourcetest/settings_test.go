@@ -4,25 +4,22 @@ package resourcetest
 
 import (
 	"net/http"
-	"slices"
 	"testing"
 
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
-	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
 func settingsBody(tool, prompt, skill any) map[string]any {
 	return settingsWith(map[string]any{"tool": tool, "prompt": prompt, "skill": skill})
 }
 
-// settingsWith is a body of the settings with the skills repository every test environment has.
+// settingsWith is a body of the settings.
 func settingsWith(projects map[string]any) map[string]any {
 	return map[string]any{
 		"independent_family":  false,
 		"suggestion_projects": projects,
-		"skills":              map[string]any{"repository_url": skillsRepository, "ref": skillsRef},
 	}
 }
 
@@ -77,40 +74,4 @@ func TestSettingsErrors(t *testing.T) {
 			t.Errorf("settings = %+v", got)
 		}
 	})
-}
-
-func TestDefaultsAreCreatedOnceAndPass(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t)
-	logger := nopLogger()
-
-	for range 2 {
-		if err := workflow.EnsureDefaults(t.Context(), e.pool, logger); err != nil {
-			t.Fatalf("EnsureDefaults: %v", err)
-		}
-	}
-	list := decode[gen.WorkflowList](t, e.do(http.MethodGet, "/workflows", nil), http.StatusOK)
-	if len(list.Items) != 2 ||
-		list.Items[0].Name != workflow.DefaultWorkflowName || len(list.Items[0].Steps) != 13 ||
-		list.Items[1].Name != workflow.WaitForMergeWorkflowName || len(list.Items[1].Steps) != 13 {
-		t.Fatalf("workflows = %+v", list.Items)
-	}
-
-	// A person can change the default: it stays changed at the next start.
-	w := list.Items[0]
-	steps := w.Steps[:2]
-	decode[gen.Workflow](t, e.do(http.MethodPut, "/workflows/"+w.Id.String(), map[string]any{"name": "mine", "version": w.Version, "steps": steps}), http.StatusOK)
-	if err := workflow.EnsureDefaults(t.Context(), e.pool, logger); err != nil {
-		t.Fatalf("EnsureDefaults: %v", err)
-	}
-	list = decode[gen.WorkflowList](t, e.do(http.MethodGet, "/workflows", nil), http.StatusOK)
-	// The order of the names depends on the collation of the database.
-	var names []string
-	for _, item := range list.Items {
-		names = append(names, item.Name)
-	}
-	slices.Sort(names)
-	if !slices.Equal(names, []string{"Wait for merge", "mine"}) {
-		t.Errorf("the defaults came back: %+v", list.Items)
-	}
 }

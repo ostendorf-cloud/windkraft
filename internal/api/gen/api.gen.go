@@ -222,6 +222,7 @@ func (e CommentKind) Valid() bool {
 
 // Defines values for ErrorCode.
 const (
+	BuiltInWorkflow   ErrorCode = "built_in_workflow"
 	CommitsMayBeLost  ErrorCode = "commits_may_be_lost"
 	Conflict          ErrorCode = "conflict"
 	Forbidden         ErrorCode = "forbidden"
@@ -241,6 +242,8 @@ const (
 // Valid indicates whether the value is a known member of the ErrorCode enum.
 func (e ErrorCode) Valid() bool {
 	switch e {
+	case BuiltInWorkflow:
+		return true
 	case CommitsMayBeLost:
 		return true
 	case Conflict:
@@ -291,7 +294,6 @@ const (
 	ProviderAccountMismatch FieldErrorCode = "provider_account_mismatch"
 	Required                FieldErrorCode = "required"
 	ReservedKey             FieldErrorCode = "reserved_key"
-	SkillsIncomplete        FieldErrorCode = "skills_incomplete"
 	TooLong                 FieldErrorCode = "too_long"
 	TooShort                FieldErrorCode = "too_short"
 	UnknownProject          FieldErrorCode = "unknown_project"
@@ -333,8 +335,6 @@ func (e FieldErrorCode) Valid() bool {
 	case Required:
 		return true
 	case ReservedKey:
-		return true
-	case SkillsIncomplete:
 		return true
 	case TooLong:
 		return true
@@ -1909,7 +1909,7 @@ type AgentResult struct {
 	Suggestions *[]Suggestion `json:"suggestions,omitempty"`
 }
 
-// AgentStep At least one of `skills` and `instruction` is set.
+// AgentStep defines model for AgentStep.
 type AgentStep struct {
 	// Fallbacks Choices the scheduler tries in this order when the account of `run` cannot take the run now: at its
 	// limit, below its reserve, paused, not signed in or not on a runner with a free slot. A fallback never
@@ -1923,8 +1923,12 @@ type AgentStep struct {
 	// never runs on an account of a model family that wrote on the task in a step that is not independent.
 	Independent *bool `json:"independent,omitempty"`
 
-	// Instruction An own short instruction for this step, shown in the brief after the skills. The server adds the task, the comments and the result contract.
-	Instruction *string `json:"instruction,omitempty"`
+	// Instruction What the agent of this step is told to do. The server adds the rules of the workflow, the task, the
+	// comments and the result contract.
+	//
+	//
+	// Example: Implement the plan in the description of the task.
+	Instruction string `json:"instruction"`
 
 	// ReadOtherRepositories The agent gets read-only copies of the repositories of all other projects that are not archived, as far as the runner allows them.
 	ReadOtherRepositories *bool         `json:"read_other_repositories,omitempty"`
@@ -1932,16 +1936,8 @@ type AgentStep struct {
 
 	// Run What runs the step. Without it, the step takes `default_run` of the settings, and without that any
 	// signed-in account of any provider with the default model of the program.
-	Run *RunChoice `json:"run,omitempty"`
-
-	// Skills The skills that hold the rules of this step. The runner finds each one by name in the skills
-	// repository of the installation, at its pin, and the brief lists the files. The core rules are
-	// always loaded and are not named here.
-	//
-	//
-	// Example: ["windkraft-implement"]
-	Skills         *[]SkillName `json:"skills,omitempty"`
-	TimeoutSeconds *int         `json:"timeout_seconds,omitempty"`
+	Run            *RunChoice `json:"run,omitempty"`
+	TimeoutSeconds *int       `json:"timeout_seconds,omitempty"`
 }
 
 // AgentType The agent program a runner starts.
@@ -3407,16 +3403,24 @@ type Run struct {
 	// Example: 48213
 	RecordingSize int64 `json:"recording_size"`
 
+	// Release The version of the server that wrote the brief. `null` for older runs.
+	//
+	// Example: 0.9.0
+	Release *string `json:"release"`
+
 	// Rows Example: 50
-	Rows      int                `json:"rows"`
+	Rows int `json:"rows"`
+
+	// RulesHash The SHA-256 of the rules and the instruction in the brief, 64 hexadecimal characters. `null` for older runs.
+	RulesHash *string            `json:"rules_hash"`
 	SessionId openapi_types.UUID `json:"session_id"`
 
-	// SkillsCommit The commit of the skills repository the run used, 40 hexadecimal characters. `null` while the run did not start and for older runs.
+	// SkillsCommit The commit of the skills repository an older run used, 40 hexadecimal characters. `null` for every run since 0.8.
 	//
 	// Example: 3f2a9c1d8e7b6a5f4c3d2e1f0a9b8c7d6e5f4a3b
 	SkillsCommit *string `json:"skills_commit"`
 
-	// SkillsRepositoryUrl The skills repository the run took its rules from. `null` for a run that started before the rules came from a skills repository.
+	// SkillsRepositoryUrl The skills repository an older run took its rules from, from a release up to 0.8. `null` for every run since.
 	SkillsRepositoryUrl *string    `json:"skills_repository_url"`
 	StartedAt           *time.Time `json:"started_at"`
 
@@ -3427,6 +3431,14 @@ type Run struct {
 
 	// Usage What the agent used in this run. `null` when the runner reported nothing, for example an agent type that exports no usage or a runner that does not collect it.
 	Usage *RunUsage `json:"usage"`
+
+	// WorkflowId The workflow of the run. `null` for a turn of an initiative, a sorting and older runs.
+	WorkflowId *openapi_types.UUID `json:"workflow_id"`
+
+	// WorkflowVersion The version of the workflow when the run started. `null` like `workflow_id`.
+	//
+	// Example: 3
+	WorkflowVersion *int `json:"workflow_version"`
 }
 
 // RunActivity defines model for RunActivity.
@@ -4167,15 +4179,6 @@ type RunnerStart struct {
 	RunId     openapi_types.UUID `json:"run_id"`
 	SessionId openapi_types.UUID `json:"session_id"`
 
-	// Skills Where the rules of the step are. The runner checks the repository out at the ref and resolves the names.
-	Skills struct {
-		Names []SkillName `json:"names"`
-
-		// Ref A commit of 40 hexadecimal characters or a tag.
-		Ref           string `json:"ref"`
-		RepositoryUrl string `json:"repository_url"`
-	} `json:"skills"`
-
 	// StepKey Stable identity of a step inside its workflow. `next`, `done`, `canceled` and `backlog` are reserved.
 	//
 	// Example: review
@@ -4192,10 +4195,7 @@ type RunnerStartType string
 // RunnerStarted defines model for RunnerStarted.
 type RunnerStarted struct {
 	RunId openapi_types.UUID `json:"run_id"`
-
-	// SkillsCommit The commit of the skills repository the runner resolved and the run uses.
-	SkillsCommit *string           `json:"skills_commit,omitempty"`
-	Type         RunnerStartedType `json:"type"`
+	Type  RunnerStartedType  `json:"type"`
 }
 
 // RunnerStartedType defines model for RunnerStarted.Type.
@@ -4357,17 +4357,6 @@ type Settings struct {
 	// field is missing.
 	InitiativeTurns *bool `json:"initiative_turns,omitempty"`
 
-	// Skills The skills repository that holds the rules of the agent steps, and the pin: a commit (40 hexadecimal
-	// characters) or a tag. A branch is not accepted. Both are empty or both are set. While they are empty no
-	// agent run starts.
-	Skills struct {
-		// Ref Example: v0.6.0
-		Ref string `json:"ref"`
-
-		// RepositoryUrl Example: https://github.com/ostendorf-cloud/windkraft
-		RepositoryUrl string `json:"repository_url"`
-	} `json:"skills"`
-
 	// SuggestionProjects The project that receives the suggestions of a target. `null` keeps them as comments only.
 	SuggestionProjects struct {
 		Prompt *openapi_types.UUID `json:"prompt"`
@@ -4416,12 +4405,8 @@ type SignInStart struct {
 	AgentType AgentType `json:"agent_type"`
 }
 
-// SkillName Example: windkraft-implement
-type SkillName = string
-
 // Step defines model for Step.
 type Step struct {
-	// Agent At least one of `skills` and `instruction` is set.
 	Agent *AgentStep `json:"agent,omitempty"`
 	Check *CheckStep `json:"check,omitempty"`
 	Human *HumanStep `json:"human,omitempty"`
@@ -5079,11 +5064,22 @@ type WebhookSecret struct {
 
 // Workflow defines model for Workflow.
 type Workflow struct {
+	// BuiltIn The workflow comes with the release. Its name, rules and steps are read only: a replace may change only
+	// `run` and `fallbacks` of its agent steps.
+	BuiltIn   bool               `json:"built_in"`
 	CreatedAt time.Time          `json:"created_at"`
 	Id        openapi_types.UUID `json:"id"`
 
 	// Name Example: Default
-	Name      string    `json:"name"`
+	Name string `json:"name"`
+
+	// Release The version of the server a built-in workflow comes with. `null` for a workflow of a person.
+	//
+	// Example: 0.9.0
+	Release *string `json:"release"`
+
+	// Rules The rules of every agent step of the workflow. The brief of a run starts with them.
+	Rules     string    `json:"rules"`
 	Steps     []Step    `json:"steps"`
 	UpdatedAt time.Time `json:"updated_at"`
 
@@ -5101,8 +5097,11 @@ type WorkflowList struct {
 
 // WorkflowReplace defines model for WorkflowReplace.
 type WorkflowReplace struct {
-	Name  string `json:"name"`
-	Steps []Step `json:"steps"`
+	Name string `json:"name"`
+
+	// Rules The rules of every agent step. Without it, the workflow keeps its rules.
+	Rules *string `json:"rules,omitempty"`
+	Steps []Step  `json:"steps"`
 
 	// Version The version that was read.
 	Version int `json:"version"`
@@ -5110,8 +5109,11 @@ type WorkflowReplace struct {
 
 // WorkflowWrite defines model for WorkflowWrite.
 type WorkflowWrite struct {
-	Name  string `json:"name"`
-	Steps []Step `json:"steps"`
+	Name string `json:"name"`
+
+	// Rules The rules of every agent step. Without it, the workflow takes the rules of the release.
+	Rules *string `json:"rules,omitempty"`
+	Steps []Step  `json:"steps"`
 }
 
 // ApiTokenId defines model for ApiTokenId.

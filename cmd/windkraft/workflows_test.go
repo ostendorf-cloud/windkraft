@@ -56,7 +56,7 @@ func workflowsServer(t *testing.T) (*workflowsFake, *httptest.Server) {
 			},
 		},
 		settings: `{"default_run":{"provider":"claude"},"initiative_run":null,"initiative_turns":true,"independent_family":false,` +
-			`"skills":{"repository_url":"","ref":""},"suggestion_projects":{"tool":null,"prompt":null,"skill":null}}`,
+			`"suggestion_projects":{"tool":null,"prompt":null,"skill":null}}`,
 	}
 	f, srv := newFake(t)
 	f.answer = func(rw http.ResponseWriter, r *http.Request) bool {

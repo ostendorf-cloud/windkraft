@@ -9,11 +9,11 @@ export interface FlowRow {
   name: string
   type: Schemas['StepType']
   outcomes: { key: string; label: string; special: boolean; back: boolean }[]
+  /** What the agent or the person of the step is told to do, empty without a text. */
+  instruction: string
   /** Only an agent step has these. */
   agent?: {
-    skills: string[]
     resultSchema: Schemas['ResultSchema']
-    instruction: string
     run: Schemas['RunChoice'] | null
     fallbacks: Schemas['RunChoice'][]
   }
@@ -55,11 +55,10 @@ export function describeFlow(steps: readonly Schemas['Step'][]): FlowRow[] {
       const label = special ? outcome.to : steps[target]?.name || outcome.to
       return { key: outcome.key, label, special, back: target !== undefined && target <= index }
     }),
+    instruction: step.agent?.instruction ?? step.human?.instruction ?? '',
     agent: step.agent
       ? {
-          skills: step.agent.skills ?? [],
           resultSchema: step.agent.result_schema ?? 'work',
-          instruction: step.agent.instruction ?? '',
           run: step.agent.run ?? null,
           fallbacks: step.agent.fallbacks ?? [],
         }

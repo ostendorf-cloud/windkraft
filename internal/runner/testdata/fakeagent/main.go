@@ -120,7 +120,6 @@ func main() {
 	} else {
 		fmt.Println("readonly-dir=none")
 	}
-	fmt.Printf("skills-dir=%s\n", os.Getenv("WINDKRAFT_SKILLS_DIR"))
 	fmt.Printf("otel-endpoint-set=%v\n", os.Getenv("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT") != "")
 	fmt.Printf("otel-inherited=%q\n", os.Getenv("OTEL_SERVICE_NAME"))
 	if export > 0 {

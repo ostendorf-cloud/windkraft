@@ -1,0 +1,287 @@
+{
+ "shape": 2,
+ "steps": [
+  {
+   "agent": {
+    "read_other_repositories": true,
+    "result_schema": "judgment",
+    "skills": [
+     "windkraft-triage"
+    ],
+    "timeout_seconds": 3600
+   },
+   "key": "triage",
+   "max_visits": null,
+   "name": "Triage",
+   "outcomes": [
+    {
+     "key": "judged",
+     "to": "next"
+    }
+   ],
+   "skip_for_user_tasks": true,
+   "type": "agent"
+  },
+  {
+   "human": {
+    "instruction": "Read the judgment of the agent. Approve the task to let it run, or reject it with a reason to cancel it.",
+    "kind": "approval",
+    "skip_without_questions": false
+   },
+   "key": "triage_approval",
+   "max_visits": null,
+   "name": "Triage approval",
+   "outcomes": [
+    {
+     "key": "approve",
+     "to": "next"
+    },
+    {
+     "key": "reject",
+     "to": "canceled"
+    }
+   ],
+   "skip_for_user_tasks": true,
+   "type": "human"
+  },
+  {
+   "agent": {
+    "read_other_repositories": true,
+    "result_schema": "work",
+    "skills": [
+     "windkraft-research"
+    ],
+    "timeout_seconds": 3600
+   },
+   "key": "research",
+   "max_visits": null,
+   "name": "Research",
+   "outcomes": [
+    {
+     "key": "questions",
+     "to": "answers"
+    },
+    {
+     "key": "no_questions",
+     "to": "plan"
+    }
+   ],
+   "skip_for_user_tasks": false,
+   "type": "agent"
+  },
+  {
+   "human": {
+    "instruction": "Answer the questions of the agent. The recommended answer is filled in or selected: change it where you disagree.",
+    "kind": "answers",
+    "skip_without_questions": true
+   },
+   "key": "answers",
+   "max_visits": null,
+   "name": "Answers",
+   "outcomes": [
+    {
+     "key": "answered",
+     "to": "next"
+    }
+   ],
+   "skip_for_user_tasks": false,
+   "type": "human"
+  },
+  {
+   "agent": {
+    "read_other_repositories": true,
+    "result_schema": "work",
+    "skills": [
+     "windkraft-plan"
+    ],
+    "timeout_seconds": 3600
+   },
+   "key": "plan",
+   "max_visits": null,
+   "name": "Plan",
+   "outcomes": [
+    {
+     "key": "planned",
+     "to": "next"
+    }
+   ],
+   "skip_for_user_tasks": false,
+   "type": "agent"
+  },
+  {
+   "human": {
+    "instruction": "Read the plan in the description. Approve it to let the agent implement it, or reject it with a comment to get a new plan.",
+    "kind": "approval",
+    "skip_without_questions": false
+   },
+   "key": "plan_approval",
+   "max_visits": null,
+   "name": "Plan approval",
+   "outcomes": [
+    {
+     "key": "approve",
+     "to": "next"
+    },
+    {
+     "key": "reject",
+     "to": "plan"
+    }
+   ],
+   "skip_for_user_tasks": false,
+   "type": "human"
+  },
+  {
+   "key": "ready",
+   "max_visits": null,
+   "name": "Ready",
+   "outcomes": [
+    {
+     "key": "ready",
+     "to": "next"
+    }
+   ],
+   "skip_for_user_tasks": false,
+   "type": "queue"
+  },
+  {
+   "agent": {
+    "read_other_repositories": true,
+    "result_schema": "work",
+    "skills": [
+     "windkraft-implement"
+    ],
+    "timeout_seconds": 3600
+   },
+   "key": "implement",
+   "max_visits": null,
+   "name": "Implement",
+   "outcomes": [
+    {
+     "key": "implemented",
+     "to": "next"
+    }
+   ],
+   "skip_for_user_tasks": false,
+   "type": "agent"
+  },
+  {
+   "agent": {
+    "independent": true,
+    "read_other_repositories": true,
+    "result_schema": "work",
+    "skills": [
+     "windkraft-review"
+    ],
+    "timeout_seconds": 3600
+   },
+   "key": "review",
+   "max_visits": 5,
+   "name": "Review",
+   "outcomes": [
+    {
+     "key": "approved",
+     "to": "next"
+    },
+    {
+     "key": "changes_requested",
+     "to": "implement"
+    }
+   ],
+   "skip_for_user_tasks": false,
+   "type": "agent"
+  },
+  {
+   "agent": {
+    "independent": true,
+    "read_other_repositories": true,
+    "result_schema": "work",
+    "skills": [
+     "windkraft-security"
+    ],
+    "timeout_seconds": 3600
+   },
+   "key": "security",
+   "max_visits": 3,
+   "name": "Security",
+   "outcomes": [
+    {
+     "key": "approved",
+     "to": "next"
+    },
+    {
+     "key": "changes_requested",
+     "to": "implement"
+    }
+   ],
+   "skip_for_user_tasks": false,
+   "type": "agent"
+  },
+  {
+   "agent": {
+    "read_other_repositories": false,
+    "result_schema": "work",
+    "skills": [
+     "windkraft-open-pr"
+    ],
+    "timeout_seconds": 3600
+   },
+   "key": "open_pr",
+   "max_visits": null,
+   "name": "Open PR",
+   "outcomes": [
+    {
+     "key": "opened",
+     "to": "next"
+    },
+    {
+     "key": "needs_work",
+     "to": "implement"
+    }
+   ],
+   "skip_for_user_tasks": false,
+   "type": "agent"
+  },
+  {
+   "check": {
+    "action": "wait_for_ci",
+    "timeout_seconds": 7200
+   },
+   "key": "ci",
+   "max_visits": null,
+   "name": "CI",
+   "outcomes": [
+    {
+     "key": "ok",
+     "to": "next"
+    },
+    {
+     "key": "failed",
+     "to": "implement"
+    }
+   ],
+   "skip_for_user_tasks": false,
+   "type": "check"
+  },
+  {
+   "check": {
+    "action": "merge_pull_request",
+    "timeout_seconds": 7200
+   },
+   "key": "merge",
+   "max_visits": null,
+   "name": "Merge",
+   "outcomes": [
+    {
+     "key": "ok",
+     "to": "next"
+    },
+    {
+     "key": "failed",
+     "to": "implement"
+    }
+   ],
+   "skip_for_user_tasks": false,
+   "type": "check"
+  }
+ ]
+}

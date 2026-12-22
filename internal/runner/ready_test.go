@@ -31,9 +31,12 @@ type gitHost struct {
 	status atomic.Int32
 }
 
-// breakRepository points the address of one repository at a server that
+// shopAddress is the repository of the project in these tests.
+const shopAddress = "https://github.com/example/shop"
+
+// breakRepository points the address of the repository at a server that
 // answers with status, and returns the repair.
-func breakRepository(t *testing.T, address string, status int) (repair func()) {
+func breakRepository(t *testing.T, status int) (repair func()) {
 	t.Helper()
 	h := &gitHost{}
 	h.status.Store(int32(status)) //nolint:gosec // an HTTP status
@@ -50,7 +53,7 @@ func breakRepository(t *testing.T, address string, status int) (repair func()) {
 		t.Fatal(err)
 	}
 	// git takes the longest prefix, so this rule wins over the one of GitRemote.
-	broken := string(original) + "\n[url \"" + h.srv.URL + "/\"]\n\tinsteadOf = " + address + "\n"
+	broken := string(original) + "\n[url \"" + h.srv.URL + "/\"]\n\tinsteadOf = " + shopAddress + "\n"
 	write := func(content string) {
 		// A rename, so git never reads half a file.
 		if err := workspace.WriteFileAtomic(config, []byte(content)); err != nil {
@@ -104,55 +107,47 @@ func awaitResult(t *testing.T, results chan bool, want bool) {
 }
 
 func TestAHostErrorRefusesTheRunAndTheRunnerIsReadyAfterTheRepair(t *testing.T) {
-	const (
-		shop   = "https://github.com/example/shop"
-		skills = "https://github.com/example/skills"
-	)
-	for _, tt := range []struct{ name, broken string }{{"the repository", shop}, {"the skills repository", skills}} {
-		t.Run(tt.name, func(t *testing.T) {
-			results := make(chan bool, 100)
-			g := newRig(t, checked(results))
-			repair := breakRepository(t, tt.broken, http.StatusUnauthorized)
-			start := newStart("mode=ok\n")
-			g.start()
-			g.srv.send(start)
+	results := make(chan bool, 100)
+	g := newRig(t, checked(results))
+	repair := breakRepository(t, http.StatusUnauthorized)
+	start := newStart("mode=ok\n")
+	g.start()
+	g.srv.send(start)
 
-			got := g.refusal(start)
-			want := &wire.HostFailure{Cause: gen.Login, RepositoryURL: tt.broken}
-			if got.Host == nil || *got.Host != *want {
-				t.Fatalf("refused frame = %+v, host %+v, want %+v", got, got.Host, want)
-			}
+	got := g.refusal(start)
+	want := &wire.HostFailure{Cause: gen.Login, RepositoryURL: shopAddress}
+	if got.Host == nil || *got.Host != *want {
+		t.Fatalf("refused frame = %+v, host %+v, want %+v", got, got.Host, want)
+	}
 
-			// A second start is refused at once, without a try.
-			second := newStart("mode=ok\n")
-			g.srv.send(second)
-			if got := g.refusal(second); got.Host == nil || got.Host.Cause != gen.Login {
-				t.Errorf("second refusal = %+v", got)
-			}
+	// A second start is refused at once, without a try.
+	second := newStart("mode=ok\n")
+	g.srv.send(second)
+	if got := g.refusal(second); got.Host == nil || got.Host.Cause != gen.Login {
+		t.Errorf("second refusal = %+v", got)
+	}
 
-			awaitResult(t, results, false)
-			g.srv.mu.Lock()
-			ready := g.srv.ready
-			g.srv.mu.Unlock()
-			if ready != 0 {
-				t.Fatal("ready before the read works")
-			}
-			repair()
-			awaitResult(t, results, true)
-			g.srv.waitFor("a ready frame", func() bool { return g.srv.ready == 1 })
+	awaitResult(t, results, false)
+	g.srv.mu.Lock()
+	ready := g.srv.ready
+	g.srv.mu.Unlock()
+	if ready != 0 {
+		t.Fatal("ready before the read works")
+	}
+	repair()
+	awaitResult(t, results, true)
+	g.srv.waitFor("a ready frame", func() bool { return g.srv.ready == 1 })
 
-			third := newStart("mode=ok\n", func(s *wire.Start) { s.TaskID = start.TaskID })
-			g.srv.send(third)
-			if fin := g.srv.waitFinished(third.RunID, 1); fin.Error != nil {
-				t.Errorf("a run after the repair failed: %s", *fin.Error)
-			}
-		})
+	third := newStart("mode=ok\n", func(s *wire.Start) { s.TaskID = start.TaskID })
+	g.srv.send(third)
+	if fin := g.srv.waitFinished(third.RunID, 1); fin.Error != nil {
+		t.Errorf("a run after the repair failed: %s", *fin.Error)
 	}
 }
 
 func TestAnErrorThatIsNotOfTheHostFailsTheRun(t *testing.T) {
 	g := newRig(t)
-	breakRepository(t, "https://github.com/example/shop", http.StatusServiceUnavailable)
+	breakRepository(t, http.StatusServiceUnavailable)
 	start, fin := runOne(t, g, "mode=ok\n")
 	if fin.Error == nil || !strings.Contains(*fin.Error, "503") {
 		t.Errorf("finished = %+v", fin)
@@ -168,7 +163,7 @@ func TestAnErrorThatIsNotOfTheHostFailsTheRun(t *testing.T) {
 func TestARestartedRunnerGoesOnFromTheWelcome(t *testing.T) {
 	results := make(chan bool, 100)
 	g := newRig(t, checked(results))
-	repair := breakRepository(t, "https://github.com/example/shop", http.StatusUnauthorized)
+	repair := breakRepository(t, http.StatusUnauthorized)
 	g.srv.notReady = &wire.NotReadyCheck{RepositoryURL: "https://github.com/example/shop"}
 	g.start()
 	awaitResult(t, results, false)
@@ -332,7 +327,7 @@ func TestCheckPushSeesABrokenPush(t *testing.T) {
 	if err := ws.CheckPush(t.Context(), url); err != nil {
 		t.Fatalf("with a working remote: %v", err)
 	}
-	breakRepository(t, url, http.StatusUnauthorized)
+	breakRepository(t, http.StatusUnauthorized)
 	if err := ws.CheckPush(t.Context(), url); workspace.HostCause(err) != gen.Login {
 		t.Errorf("error = %v, want one of the login", err)
 	}

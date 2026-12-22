@@ -74,7 +74,8 @@
       "rate_limited": "Zu viele Anfragen. Warte einen Moment und versuche es erneut.",
       "internal": "Auf dem Server ist ein Fehler aufgetreten. Versuche es später erneut.",
       "unknown": "Etwas ist schiefgelaufen. Versuche es später erneut.",
-      "commits_may_be_lost": "Arbeit einer Aufgabe kann verloren gehen. Bestätige, um fortzufahren."
+      "commits_may_be_lost": "Arbeit einer Aufgabe kann verloren gehen. Bestätige, um fortzufahren.",
+      "built_in_workflow": "Ein eingebauter Workflow ist schreibgeschützt. Nur was einen Schritt ausführt, lässt sich ändern."
     },
     "settings": {
       "title": "Die App kann nicht starten",
@@ -109,7 +110,6 @@
       "archived_project": "Das Projekt ist archiviert.",
       "invalid_repository_url": "Das ist keine gültige Adresse eines Repositorys.",
       "invalid_ref": "Nutze einen Tag oder die vollständige Commit-ID.",
-      "skills_incomplete": "Lege Adresse und Version fest, oder lasse beide leer.",
       "unknown_provider_account": "Das Konto existiert nicht.",
       "provider_account_mismatch": "Das Konto gehört nicht zu diesem Anbieter.",
       "invalid_model": "Der Modellname ist nicht gültig.",
@@ -423,7 +423,8 @@
       "wait_for_ci": "Auf CI warten",
       "merge_pull_request": "Pull Request mergen",
       "wait_for_merge": "Auf den Merge warten"
-    }
+    },
+    "builtIn": "Eingebaut, {release}"
   },
   "runners": {
     "state": {
@@ -614,20 +615,6 @@
         "gone": "der Webhook wurde ausgeschaltet oder gelöscht"
       }
     },
-    "skills": {
-      "title": "Skills-Repository",
-      "text": "Die Agent-Schritte holen ihre Regeln aus den Skills in diesem Repository, in der Version, die du festlegst. Ohne es startet kein Agent-Schritt, und die Aufgabe wartet auf dich.",
-      "repository": {
-        "label": "Adresse des Repositorys",
-        "hint": "Die Adresse eines Git-Repositorys mit den Skills, zum Beispiel https://github.com/example/skills. Der Runner muss es lesen können."
-      },
-      "ref": {
-        "label": "Version",
-        "hint": "Ein Tag oder die vollständige Commit-ID mit 40 Zeichen. Ein Branch-Name wird nicht angenommen, damit ein Lauf immer die Regeln nutzt, die du geprüft hast."
-      },
-      "save": "Repository speichern",
-      "done": "Skills-Repository gespeichert"
-    },
     "conversation": {
       "title": "Gespräch in Chats",
       "text": "Ein Agent dieser Installation kann die Nachrichten eines Chats beantworten und die Nachrichten der Startseite sortieren.",
@@ -721,12 +708,11 @@
   },
   "workflow": {
     "export": "Als YAML exportieren",
-    "readOnly": "Die Reihenfolge und die Regeln der Schritte kommen aus einer YAML-Datei. Exportiere sie, ändere sie und importiere sie dann über die API oder das Kommandozeilenwerkzeug. Was einen Agent-Schritt ausführt, änderst du hier. Agent-Schritte holen ihre Regeln aus dem Skills-Repository, das du in den Einstellungen festlegst.",
+    "builtInHint": "Dieser Workflow gehört zu windkraft und ändert sich mit jeder Version, deshalb ist er schreibgeschützt. Du kannst ändern, was einen Agent-Schritt ausführt. Für alles andere exportiere ihn als YAML, ändere die Datei und importiere sie über die API. So entsteht ein eigener Workflow.",
+    "ownHint": "Die Regeln und die Schritte dieses Workflows kommen aus einer YAML-Datei. Exportiere sie, ändere sie und importiere sie dann über die API. Was einen Agent-Schritt ausführt, änderst du hier.",
     "agent": {
-      "skills": "Skills",
-      "noSkills": "Keine",
       "resultSchema": "Ergebnis",
-      "instruction": "Eigene Anweisung",
+      "instruction": "Anweisung",
       "schema": {
         "work": "Arbeit: Der Agent darf Aufgaben und Vorschläge anlegen",
         "judgment": "Urteil: Der Agent entscheidet nur"
@@ -744,7 +730,8 @@
     "flow": {
       "title": "Ablauf",
       "leadsTo": "führt zu",
-      "back": "springt zurück"
+      "back": "springt zurück",
+      "rules": "Regeln für jeden Schritt"
     },
     "run": {
       "change": "Ändern, was läuft",
@@ -1073,7 +1060,9 @@
       "estimate": "Die Kosten sind eine Schätzung des Agents zum Listenpreis, keine Abrechnung. Bei einem Konto mit Abo fällt kein solcher Betrag an. Ein beendeter Agent hat seine letzten Requests unter Umständen nicht mehr gemeldet.",
       "incompleteDetail": "Nur {costed} von {requests} Requests melden Kosten, die Summe ist daher zu niedrig."
     },
-    "rules": "Regeln: {repository} bei {commit}"
+    "rules": "Regeln: {repository} bei {commit}",
+    "workflow": "Workflow-Version {version}",
+    "release": "Version {release}"
   },
   "terminal": {
     "title": "Terminal von Versuch {attempt}",

@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -58,7 +59,7 @@ func TestHello(t *testing.T) {
 	g.start()
 	g.srv.waitConns(1)
 	h := g.srv.current().hello
-	if h.Type != "hello" || h.Protocol != 2 || h.Version != "0.0.1-test" {
+	if h.Type != "hello" || h.Protocol != 3 || h.Version != "0.0.1-test" {
 		t.Fatalf("unexpected hello %+v", h)
 	}
 	if !slices.Equal(h.AgentTypes, []gen.AgentType{gen.Claude}) || !slices.Equal(h.Problems, []string{"gh is not logged in"}) {
@@ -258,7 +259,7 @@ func TestStartWithoutReadonlyRepositoriesHasNoReadonlyDir(t *testing.T) {
 		t.Fatal(*fin.Error)
 	}
 	out := g.srv.output(start.RunID)
-	if !strings.Contains(out, "readonly-dir=none") || strings.Count(out, "--add-dir") != 1 {
+	if !strings.Contains(out, "readonly-dir=none") || strings.Contains(out, "--add-dir") {
 		t.Errorf("the agent sees a read-only directory:\n%s", out)
 	}
 }
@@ -731,6 +732,25 @@ func TestCleanup(t *testing.T) {
 	other := uuid.New()
 	g.srv.send(wire.Cleanup{Type: wire.TypeCleanup, TaskID: other, TaskNumber: 99, Branch: "windkraft/99"})
 	g.srv.waitFor("second cleanup_finished", func() bool { return slices.Contains(g.srv.cleanupFinished, other) })
+}
+
+// A release up to 0.8 kept checkouts of a skills repository in the work
+// directory, with read-only files. A cleanup removes them.
+func TestCleanupRemovesTheOldSkillsDirectory(t *testing.T) {
+	g := newRig(t)
+	start, _ := runOne(t, g, "mode=ok\n")
+	old := filepath.Join(g.ws.Root(), "skills", "abc", "def")
+	if err := os.MkdirAll(old, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(old, "SKILL.md"), []byte("old"), 0o400); err != nil {
+		t.Fatal(err)
+	}
+	g.srv.send(wire.Cleanup{Type: wire.TypeCleanup, TaskID: start.TaskID, TaskNumber: start.TaskNumber, Branch: start.Branch})
+	g.srv.waitFor("cleanup_finished", func() bool { return slices.Contains(g.srv.cleanupFinished, start.TaskID) })
+	if _, err := os.Stat(filepath.Join(g.ws.Root(), "skills")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the old skills directory is still there: %v", err)
+	}
 }
 
 func TestCleanupStopsARunningRun(t *testing.T) {

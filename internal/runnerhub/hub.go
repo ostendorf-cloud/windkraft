@@ -263,10 +263,6 @@ func (h *Hub) sendJSON(runnerID uuid.UUID, frame any) error {
 
 // StartRun sends a start frame.
 func (h *Hub) StartRun(_ context.Context, runnerID uuid.UUID, s engine.RunStart) error {
-	names := s.Skills.Names
-	if names == nil {
-		names = []string{}
-	}
 	var readonly []wire.ReadonlyRepository
 	for _, r := range s.ReadonlyRepositories {
 		readonly = append(readonly, wire.ReadonlyRepository{RepositoryURL: r.URL, DefaultBranch: r.DefaultBranch})
@@ -278,7 +274,6 @@ func (h *Hub) StartRun(_ context.Context, runnerID uuid.UUID, s engine.RunStart)
 		AgentType: gen.AgentType(s.AgentType), Model: s.Model, Thinking: s.Thinking, Account: s.Account, Brief: s.Brief,
 		TimeoutSecs: int64(s.TimeoutSeconds), Cols: s.Cols, Rows: s.Rows,
 		ReadonlyRepositories: readonly, ReadToken: s.ReadToken,
-		Skills: wire.Skills{RepositoryURL: s.Skills.RepositoryURL, Ref: s.Skills.Ref, Names: names},
 	})
 }
 

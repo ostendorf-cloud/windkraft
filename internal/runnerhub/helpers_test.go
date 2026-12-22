@@ -154,8 +154,6 @@ type fakeReports struct {
 	// finishWaitsForContext makes RunFinished wait until its context ends.
 	finishWaitsForContext bool
 	order                 []string
-	// commits are the skills commits of the started frames.
-	commits map[uuid.UUID]string
 
 	hellos       chan engine.Hello
 	disconnected chan uuid.UUID
@@ -220,13 +218,7 @@ func (f *fakeReports) orderNow() []string {
 	return append([]string(nil), f.order...)
 }
 
-func (f *fakeReports) RunStarted(_ context.Context, id uuid.UUID, skillsCommit string) error {
-	f.mu.Lock()
-	if f.commits == nil {
-		f.commits = map[uuid.UUID]string{}
-	}
-	f.commits[id] = skillsCommit
-	f.mu.Unlock()
+func (f *fakeReports) RunStarted(_ context.Context, id uuid.UUID) error {
 	f.started <- id
 	return nil
 }
@@ -241,13 +233,6 @@ func (f *fakeReports) RunRefused(_ context.Context, runnerID, runID uuid.UUID, r
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return !f.refuseIgnored, nil
-}
-
-// startedCommit is the skills commit of the started frame of a run.
-func (f *fakeReports) startedCommit(id uuid.UUID) string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.commits[id]
 }
 
 func (f *fakeReports) RunFinished(ctx context.Context, id uuid.UUID, r engine.RunFinished) error {

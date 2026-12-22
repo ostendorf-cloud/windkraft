@@ -11,7 +11,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
@@ -182,16 +181,13 @@ func newWorldOf(t *testing.T, slots int, program gen.AgentType) *world {
 	w.pool = pool
 	w.user = auth.User{ID: uuid.New(), Login: "tester"}
 	w.exec(`INSERT INTO users (id, github_id, github_login, avatar_url, created_at, updated_at) VALUES ($1, 1, 'tester', 'https://example.com/a.png', now(), now())`, w.user.ID)
-	if err := workflow.EnsureDefaults(t.Context(), pool, w.logger); err != nil {
-		t.Fatalf("EnsureDefaults: %v", err)
+	if err := workflow.Install(t.Context(), pool, w.logger); err != nil {
+		t.Fatalf("Install: %v", err)
 	}
 
 	// The fake gh sets the git configuration first, the local remote overrides it.
 	w.ghDir = testutil.FakeGH(t, ghScript(openPR(), openPR(), openPR(), mergedPR()), false)
 	w.bare = testutil.GitRemote(t, "example", "shop")
-	// The rules come from the reference skill set of this repository, in a repository of its own.
-	testutil.AddSkillsRemote(t, "example", "skills", "v1.0.0", referenceSkills(t))
-	w.exec(`UPDATE settings SET skills_repository_url = 'https://github.com/example/skills', skills_ref = 'v1.0.0'`)
 	w.agentDir = t.TempDir()
 	t.Setenv("FAKE_AGENT_DIR", w.agentDir)
 	w.fakeBin = testutil.BuildTool(t, "fakeagent")
@@ -624,27 +620,4 @@ func (w *world) remoteBranches() []string {
 
 func (fakeAdapter) TelemetryEnv(endpoint string) []string {
 	return agent.Claude{}.TelemetryEnv(endpoint)
-}
-
-// referenceSkills reads the skills of this repository, by the path they have in a skills repository.
-func referenceSkills(t *testing.T) map[string]string {
-	t.Helper()
-	root := filepath.Join("..", "..", "skills")
-	files := map[string]string{}
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
-		}
-		data, err := os.ReadFile(path) //nolint:gosec // A file of the skills of this repository.
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(filepath.Dir(root), path)
-		files[filepath.ToSlash(rel)] = string(data)
-		return err
-	})
-	if err != nil || len(files) == 0 {
-		t.Fatalf("read the skills of the repository: %d files, %v", len(files), err)
-	}
-	return files
 }

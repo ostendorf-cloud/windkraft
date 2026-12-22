@@ -24,8 +24,8 @@ type walker struct {
 func newWalker(t *testing.T, createdByAgent bool) *walker {
 	t.Helper()
 	e := newSchedEnv(t)
-	if err := workflow.EnsureDefaults(t.Context(), e.pool, nopLogger()); err != nil {
-		t.Fatalf("EnsureDefaults: %v", err)
+	if err := workflow.Install(t.Context(), e.pool, nopLogger()); err != nil {
+		t.Fatalf("Install: %v", err)
 	}
 	list := decode[gen.WorkflowList](t, e.do(http.MethodGet, "/workflows", nil), http.StatusOK)
 	var defaultID uuid.UUID

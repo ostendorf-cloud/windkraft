@@ -187,7 +187,7 @@ func (s *Store) steps(ctx context.Context, cache map[uuid.UUID][]gen.Step, id uu
 	if err != nil {
 		return nil, fmt.Errorf("load workflow %s: %w", id, err)
 	}
-	steps, err := workflow.Load(wf.Document)
+	_, steps, err := workflow.Load(wf.Document)
 	if err != nil {
 		return nil, fmt.Errorf("load workflow %s: %w", id, err)
 	}

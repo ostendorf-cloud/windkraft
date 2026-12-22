@@ -159,10 +159,17 @@ export function createSessions(seed: { cookieName: string }) {
         exit_code: 2,
         ended_at: '2026-12-17T08:10:00Z',
       }),
-      [ids.liveRun]: run(ids.liveRun, 2, 'running', liveOutput.length),
+      [ids.liveRun]: run(ids.liveRun, 2, 'running', liveOutput.length, {
+        workflow_id: id(20),
+        workflow_version: 3,
+        release: '0.9.0',
+        rules_hash: 'a'.repeat(64),
+      }),
       [ids.doneRun]: run(ids.doneRun, 1, 'succeeded', finished.length, {
         outcome: 'changes_requested',
         exit_code: 0,
+        skills_repository_url: 'https://github.com/example/skills',
+        skills_commit: '3f2a9c1d8e7b6a5f4c3d2e1f0a9b8c7d6e5f4a3b',
         ended_at: '2026-12-17T08:20:00Z',
       }),
       [ids.expiredRun]: run(ids.expiredRun, 1, 'succeeded', 1200, { ended_at: '2026-12-01T08:20:00Z' }),

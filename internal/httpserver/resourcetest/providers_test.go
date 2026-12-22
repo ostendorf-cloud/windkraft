@@ -95,7 +95,6 @@ func (e *schedEnv) settings(independent bool) {
 	e.t.Helper()
 	decode[gen.Settings](e.t, e.do(http.MethodPut, "/settings", map[string]any{
 		"independent_family": independent, "suggestion_projects": map[string]any{"tool": nil, "prompt": nil, "skill": nil},
-		"skills": map[string]any{"repository_url": skillsRepository, "ref": skillsRef},
 	}), http.StatusOK)
 }
 
@@ -684,7 +683,7 @@ func TestAWorkflowStepTakesARunAndFallbacks(t *testing.T) {
 		expectField(t, p, "steps[0].agent.run.account", gen.ProviderAccountMismatch)
 		p = expectProblem(t, e.do(http.MethodPut, "/settings", map[string]any{
 			"independent_family": false, "suggestion_projects": map[string]any{"tool": nil, "prompt": nil, "skill": nil},
-			"skills": map[string]any{"repository_url": skillsRepository, "ref": skillsRef}, "default_run": choice,
+			"default_run": choice,
 		}), http.StatusBadRequest, gen.ValidationFailed)
 		expectField(t, p, "default_run.account", gen.ProviderAccountMismatch)
 	})
@@ -709,7 +708,7 @@ func TestAWorkflowStepTakesARunAndFallbacks(t *testing.T) {
 func TestTheDefaultWorkflowsNameNoVendor(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	if err := workflow.EnsureDefaults(t.Context(), e.pool, nopLogger()); err != nil {
+	if err := workflow.Install(t.Context(), e.pool, nopLogger()); err != nil {
 		t.Fatal(err)
 	}
 	list := decode[gen.WorkflowList](t, e.do(http.MethodGet, "/workflows", nil), http.StatusOK)

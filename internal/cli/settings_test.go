@@ -16,7 +16,6 @@ const settingsRead = `{
  "initiative_run": {"provider":"codex","model":"gpt-5"},
  "initiative_turns": true,
  "independent_family": true,
- "skills": {"repository_url":"https://example.com/skills","ref":"v1.2.3"},
  "suggestion_projects": {"tool":"0192f0a0-0000-7000-8000-000000000101","prompt":null,"skill":null},
  "task_limits": {"cost_usd": 5, "run_seconds": null, "runs": 12}
 }`
@@ -44,7 +43,6 @@ func checkPassedOn(t *testing.T, put map[string]json.RawMessage) {
 	t.Helper()
 	for k, want := range map[string]string{
 		"independent_family":  `true`,
-		"skills":              `{"ref":"v1.2.3","repository_url":"https://example.com/skills"}`,
 		"suggestion_projects": `{"prompt":null,"skill":null,"tool":"0192f0a0-0000-7000-8000-000000000101"}`,
 		"task_limits":         `{"cost_usd":5,"run_seconds":null,"runs":12}`,
 	} {
