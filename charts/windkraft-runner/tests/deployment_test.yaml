@@ -1,0 +1,151 @@
+# SPDX-License-Identifier: Elastic-2.0
+suite: the pod of the runner
+templates:
+  - templates/deployment.yaml
+values:
+  - ../ci/minimal-values.yaml
+release:
+  name: wk
+chart:
+  version: 9.9.9
+  appVersion: 9.9.9
+tests:
+  - it: is one pod that is replaced, never doubled
+    asserts:
+      - equal: { path: spec.replicas, value: 1 }
+      - equal: { path: spec.strategy.type, value: Recreate }
+      - equal: { path: spec.template.spec.terminationGracePeriodSeconds, value: 60 }
+      - equal: { path: 'spec.template.spec.containers[0].image', value: "ghcr.io/ostendorf-cloud/windkraft-runner:9.9.9" }
+
+  - it: mounts no service account token and no service links
+    asserts:
+      - equal: { path: spec.template.spec.automountServiceAccountToken, value: false }
+      - equal: { path: spec.template.spec.enableServiceLinks, value: false }
+
+  - it: passes the restricted level by default
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext
+          value: { fsGroup: 65532, fsGroupChangePolicy: OnRootMismatch, runAsGroup: 65532, runAsNonRoot: true, runAsUser: 65532, seccompProfile: { type: RuntimeDefault } }
+      - equal:
+          path: 'spec.template.spec.containers[0].securityContext'
+          value: { allowPrivilegeEscalation: false, capabilities: { drop: ["ALL"] }, readOnlyRootFilesystem: true }
+      - equal:
+          path: 'spec.template.spec.initContainers[0].securityContext'
+          value: { allowPrivilegeEscalation: false, capabilities: { drop: ["ALL"] }, readOnlyRootFilesystem: true }
+
+  - it: passes the security context values through with the hardening off
+    set:
+      hardeningEnabled: false
+      podSecurityContext: { fsGroup: 2000 }
+      securityContext: { runAsUser: 1000 }
+    asserts:
+      - equal: { path: spec.template.spec.securityContext, value: { fsGroup: 2000 } }
+      - equal: { path: 'spec.template.spec.containers[0].securityContext', value: { runAsUser: 1000 } }
+      - equal: { path: 'spec.template.spec.initContainers[0].securityContext', value: { runAsUser: 1000 } }
+
+  - it: sets no security context with the hardening off and no values
+    set:
+      hardeningEnabled: false
+    asserts:
+      - notExists: { path: spec.template.spec.securityContext }
+      - notExists: { path: 'spec.template.spec.containers[0].securityContext' }
+
+  - it: gives the runner the agent programs read-only and only the init container the whole volume
+    asserts:
+      - contains:
+          path: 'spec.template.spec.containers[0].volumeMounts'
+          content: { name: data, subPath: agents, mountPath: /opt/windkraft-runner/agents, readOnly: true }
+      - contains:
+          path: 'spec.template.spec.containers[0].volumeMounts'
+          content: { name: data, subPath: home, mountPath: /var/lib/windkraft-runner }
+      - notContains:
+          path: 'spec.template.spec.containers[0].volumeMounts'
+          content: { name: login, mountPath: /etc/windkraft-runner/login, readOnly: true }
+      - contains:
+          path: 'spec.template.spec.initContainers[0].volumeMounts'
+          content: { name: data, mountPath: /volume }
+
+  - it: keeps the logins of git and gh in memory
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content: { name: run, emptyDir: { medium: Memory, sizeLimit: 16Mi } }
+      - contains:
+          path: 'spec.template.spec.containers[0].env'
+          content: { name: GH_CONFIG_DIR, value: /run/windkraft/gh }
+      - contains:
+          path: 'spec.template.spec.containers[0].env'
+          content: { name: GIT_CONFIG_GLOBAL, value: /run/windkraft/gitconfig }
+
+  - it: takes every Secret by name only
+    set:
+      claudeTokenSecretName: claude
+      tokenSecretKey: runner
+    asserts:
+      - contains:
+          path: spec.template.spec.volumes
+          content: { name: login, secret: { secretName: runner-login, defaultMode: 288 } }
+      - contains:
+          path: spec.template.spec.volumes
+          content: { name: token, secret: { secretName: runner-token, defaultMode: 288, items: [{ key: runner, path: token }] } }
+      - contains:
+          path: 'spec.template.spec.containers[0].env'
+          content: { name: CLAUDE_CODE_OAUTH_TOKEN, valueFrom: { secretKeyRef: { name: claude, key: token } } }
+
+  - it: has no Claude token and no other agent by default
+    asserts:
+      - notContains: { path: 'spec.template.spec.containers[0].env', content: { name: CLAUDE_CODE_OAUTH_TOKEN }, any: true }
+      - notContains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_RUNNER_CODEX_BINARY }, any: true }
+      - notContains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_RUNNER_ALLOWED_REPOSITORIES }, any: true }
+      - equal: { path: 'spec.template.spec.initContainers[0].args', value: ["--codex=false", "--antigravity=false"] }
+
+  - it: installs and offers the chosen agents and limits the repositories
+    set:
+      codexEnabled: true
+      antigravityEnabled: true
+      allowedRepositories: ["octocat", "octocat/hello-world"]
+    asserts:
+      - equal: { path: 'spec.template.spec.initContainers[0].args', value: ["--codex=true", "--antigravity=true"] }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_RUNNER_CODEX_BINARY, value: codex } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_RUNNER_ANTIGRAVITY_BINARY, value: agy } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_RUNNER_ALLOWED_REPOSITORIES, value: "octocat,octocat/hello-world" } }
+
+  - it: sets the limits by default
+    asserts:
+      - equal: { path: 'spec.template.spec.containers[0].resources.limits.memory', value: 8Gi }
+      - equal: { path: 'spec.template.spec.containers[0].resources.limits["ephemeral-storage"]', value: 10Gi }
+
+  - it: takes the placement values
+    set:
+      nodeSelector: { disk: ssd }
+      tolerations: [{ key: agents, operator: Exists }]
+      runtimeClassName: gvisor
+    asserts:
+      - equal: { path: spec.template.spec.nodeSelector, value: { disk: ssd } }
+      - equal: { path: spec.template.spec.tolerations, value: [{ key: agents, operator: Exists }] }
+      - equal: { path: spec.template.spec.runtimeClassName, value: gvisor }
+
+  - it: needs the server address
+    set:
+      serverUrl: ""
+    asserts:
+      - failedTemplate: { errorMessage: set serverUrl }
+
+  - it: needs the token Secret
+    set:
+      tokenSecretName: ""
+    asserts:
+      - failedTemplate: { errorMessage: set tokenSecretName }
+
+  - it: needs the login Secret
+    set:
+      loginSecretName: ""
+    asserts:
+      - failedTemplate: { errorMessage: set loginSecretName }
+
+  - it: refuses a server address without https
+    set:
+      serverUrl: http://api.example.com
+    asserts:
+      - failedTemplate: {}

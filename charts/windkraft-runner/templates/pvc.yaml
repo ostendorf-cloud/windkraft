@@ -1,0 +1,22 @@
+{{- /* SPDX-License-Identifier: Elastic-2.0 */ -}}
+{{- if not .Values.persistenceExistingClaim }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "windkraft-runner.claimName" . }}
+  labels:
+    {{- include "windkraft-runner.labels" . | nindent 4 }}
+  annotations:
+    # The sign-ins are on this volume: an uninstall keeps it.
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: {{ .Values.persistenceSize | quote }}
+  {{- if eq .Values.persistenceStorageClass "-" }}
+  storageClassName: ""
+  {{- else if .Values.persistenceStorageClass }}
+  storageClassName: {{ .Values.persistenceStorageClass | quote }}
+  {{- end }}
+{{- end }}

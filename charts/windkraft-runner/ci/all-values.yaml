@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: Elastic-2.0
+# Every option on.
+serverUrl: "https://api.example.com"
+tokenSecretName: "runner-token"
+loginSecretName: "runner-login"
+claudeTokenSecretName: "runner-claude"
+codexEnabled: true
+antigravityEnabled: true
+allowedRepositories: ["octocat", "octocat/hello-world"]
+logLevel: "debug"
+extraEnv:
+  - name: TZ
+    value: "Europe/Berlin"
+imagePullSecrets:
+  - name: registry-pull
+imageDigest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+persistenceStorageClass: "fast"
+persistenceSize: "100Gi"
+networkPolicyBlockedCidrs: ["203.0.113.7/32"]
+networkPolicyExtraEgress:
+  - to:
+      - ipBlock:
+          cidr: 192.168.1.10/32
+    ports:
+      - port: 443
+        protocol: TCP
+serviceAccountAnnotations:
+  example.test/owner: ci
+podAnnotations:
+  example.test/note: ci
+podLabels:
+  team: ci
+nodeSelector:
+  kubernetes.io/os: linux
+tolerations:
+  - key: agents
+    operator: Exists
+affinity:
+  nodeAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 1
+        preference:
+          matchExpressions:
+            - key: agents
+              operator: Exists
+runtimeClassName: "gvisor"

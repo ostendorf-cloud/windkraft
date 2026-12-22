@@ -63,8 +63,8 @@ type loginFile struct {
 	refreshOnly bool
 }
 
-// publicLine is the line of allowed_signers for a private key.
-func publicLine(email, privateKey string) (string, error) {
+// PublicLine is the line of allowed_signers for a private key.
+func PublicLine(email, privateKey string) (string, error) {
 	k, err := ssh.ParseRawPrivateKey([]byte(privateKey))
 	if err != nil {
 		return "", errors.New("the signing key is not an OpenSSH private key without a passphrase")
@@ -112,13 +112,13 @@ func (st *state) gitParts() []loginFile {
 	}
 	var out []loginFile
 	if n := str(b.GitName); n != "" {
-		out = append(out, part(gitUserName, "[user]\n\tname = "+gitQuote(n)+"\n"))
+		out = append(out, part(gitUserName, GitUserName(n)))
 	}
 	if e := str(b.GitEmail); e != "" {
-		out = append(out, part(gitUserEmail, "[user]\n\temail = "+gitQuote(e)+"\n"))
+		out = append(out, part(gitUserEmail, GitUserEmail(e)))
 	}
 	if str(b.SigningKey) != "" {
-		out = append(out, part(gitSigning, fmt.Sprintf("[user]\n\tsigningkey = %s\n[gpg]\n\tformat = ssh\n[gpg \"ssh\"]\n\tallowedSignersFile = %s\n[commit]\n\tgpgsign = true\n", signingKeyPath, allowedSigners)))
+		out = append(out, part(gitSigning, GitSigning(signingKeyPath, allowedSigners)))
 	}
 	if str(b.GhToken) != "" {
 		out = append(out, credentialFile())
@@ -129,14 +129,7 @@ func (st *state) gitParts() []loginFile {
 // credentialFile is the git access to GitHub. It belongs to a GitHub token: the setup writes it
 // when the form gives one. A repeat without a token and an update only refresh a file that is there.
 func credentialFile() loginFile {
-	var s strings.Builder
-	// What `gh auth setup-git` writes, so a second run of it changes nothing.
-	for _, h := range []string{"https://github.com", "https://gist.github.com"} {
-		fmt.Fprintf(&s, "[credential %q]\n\thelper =\n\thelper = !/usr/bin/gh auth git-credential\n", h)
-	}
-	// The host has a login for HTTPS only, so an SSH address of GitHub is read over HTTPS too.
-	s.WriteString("[url \"https://github.com/\"]\n\tinsteadOf = git@github.com:\n\tinsteadOf = ssh://git@github.com/\n")
-	return loginFile{path: gitCredential, mode: "0600", owner: runnerUser, dirs: []string{homeDir + "/.config", homeDir + "/.config/git", gitIncludeDir}, content: []byte(s.String()), given: true}
+	return loginFile{path: gitCredential, mode: "0600", owner: runnerUser, dirs: []string{homeDir + "/.config", homeDir + "/.config/git", gitIncludeDir}, content: []byte(GitCredential()), given: true}
 }
 
 func gitQuote(s string) string {
@@ -214,7 +207,7 @@ func (st *state) loginFiles() ([]loginFile, error) {
 		files = append(files, f)
 	}
 	if key := str(b.SigningKey); key != "" {
-		line, err := publicLine(str(b.GitEmail), key)
+		line, err := PublicLine(str(b.GitEmail), key)
 		if err != nil {
 			return nil, err
 		}
@@ -225,7 +218,7 @@ func (st *state) loginFiles() ([]loginFile, error) {
 	if t := str(b.GhToken); t != "" {
 		files = append(files, loginFile{
 			path: ghHosts, mode: "0600", owner: runnerUser, dirs: []string{homeDir + "/.config", ghDir},
-			content: fmt.Appendf(nil, "github.com:\n    oauth_token: %s\n    git_protocol: https\n", t), given: true,
+			content: GhHosts(t), given: true,
 		})
 	}
 	settings, err := st.claudeSettingsContent()

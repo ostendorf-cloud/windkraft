@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: Elastic-2.0
+# The least an install needs. Everything else keeps its default.
+serverUrl: "https://api.example.com"
+tokenSecretName: "runner-token"
+loginSecretName: "runner-login"

@@ -3,8 +3,9 @@
 # The local environment. The credentials below are for local use only.
 # Ports are bound to 127.0.0.1: PostgreSQL 5432, API 8080, metrics 9090,
 # GitHub stand-in 8081, app 3000, docs 3100.
-# Runners are not part of this file: a runner needs the git, gh and agent logins
-# of the host. Run one on the host with `task dev:runner`.
+# `task up` starts no runner: a runner needs a token, the git, gh and agent logins
+# and an https address. Run one on the host with `task dev:runner`. The service
+# `runner` has a profile of its own and only builds the image of the chart.
 # Open the app at http://localhost:3000. Use localhost for the app and the API, so
 # the browser treats both as one site.
 #
@@ -115,6 +116,17 @@ services:
         condition: service_completed_successfully
       github-stub:
         condition: service_healthy
+
+  # Only for the build of the image, see the head of this file.
+  runner:
+    profiles: [runner]
+    image: windkraft-runner:local
+    build:
+      context: .
+      dockerfile: build/runner/Containerfile
+      args:
+        VERSION: ${VERSION:-dev}
+        REVISION: ${REVISION:-unknown}
 
   app:
     profiles: [app]

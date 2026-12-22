@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: Elastic-2.0
+# The container hardening switched off, with own security contexts.
+hardeningEnabled: false
+podSecurityContext:
+  fsGroup: 65532
+securityContext:
+  runAsNonRoot: true

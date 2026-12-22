@@ -1,0 +1,296 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package runnerpod
+
+import (
+	"archive/tar"
+	"compress/gzip"
+	"context"
+	"crypto/sha256"
+	"crypto/sha512"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"hash"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/ostendorf-cloud/windkraft/internal/hosts/setup"
+)
+
+// errChecksum is a download that is not the pinned one. A repeat does not help.
+var errChecksum = errors.New("the download does not match the pinned checksum")
+
+// program is an agent program the pod installs.
+type program struct {
+	// name is the directory below agents, binary the program and the name of the link.
+	name, version, binary string
+	// fetch puts the program into the directory, as the file binary.
+	fetch func(ctx context.Context, dir string) error
+}
+
+func (o PrepareOptions) programs() ([]program, error) {
+	claude, ok := o.Versions.Package(claudePackage)
+	if !ok {
+		return nil, fmt.Errorf("there is no pinned version of %s", claudePackage)
+	}
+	out := []program{{name: "claude", version: claude.Version, binary: "claude", fetch: func(ctx context.Context, dir string) error {
+		return o.fetchClaude(ctx, claude, dir)
+	}}}
+	for _, a := range []struct {
+		name string
+		on   bool
+	}{{"codex", o.Codex}, {"antigravity", o.Antigravity}} {
+		if !a.on {
+			continue
+		}
+		agent, ok := o.Versions.Agents[a.name]
+		if !ok {
+			return nil, fmt.Errorf("there is no pinned version of %s", a.name)
+		}
+		archive, ok := agent.Archives[o.Arch]
+		if !ok {
+			return nil, fmt.Errorf("there is no pinned download of %s for the architecture %s", a.name, o.Arch)
+		}
+		out = append(out, program{name: a.name, version: agent.Version, binary: agent.Binary, fetch: func(ctx context.Context, dir string) error {
+			return o.fetchArchive(ctx, agent, archive, dir)
+		}})
+	}
+	return out, nil
+}
+
+// removeDisabled removes the programs that are switched off, which an earlier
+// start may have installed.
+func (o PrepareOptions) removeDisabled(agents string) error {
+	for name, on := range map[string]bool{"codex": o.Codex, "antigravity": o.Antigravity} {
+		agent, ok := o.Versions.Agents[name]
+		if on || !ok {
+			continue
+		}
+		for _, path := range []string{filepath.Join(agents, "bin", agent.Binary), filepath.Join(agents, name)} {
+			if err := os.RemoveAll(path); err != nil {
+				return fmt.Errorf("remove %s, which is switched off: %w", name, err)
+			}
+		}
+	}
+	return nil
+}
+
+// install brings one program to its pinned version below agents and links it
+// in agents/bin. A version appears with one rename, so a broken download leaves
+// nothing half done.
+func (o PrepareOptions) install(ctx context.Context, agents string, p program) error {
+	log := logger(o.Log).With("program", p.name, "version", p.version)
+	home := filepath.Join(agents, p.name)
+	target := filepath.Join(home, p.version)
+	if err := os.MkdirAll(home, 0o755); err != nil { //nolint:gosec // the programs hold no secret
+		return fmt.Errorf("make %s: %w", home, err)
+	}
+	if isProgram(filepath.Join(target, p.binary)) {
+		log.Info("already installed")
+	} else {
+		// What an earlier start left behind.
+		if err := removeOthers(home, ""); err != nil {
+			return err
+		}
+		log.Info("downloading")
+		err := o.retry(ctx, func() error {
+			staging, err := os.MkdirTemp(home, ".partial-*")
+			if err != nil {
+				return err
+			}
+			defer func() { _ = os.RemoveAll(staging) }()
+			if err := p.fetch(ctx, staging); err != nil {
+				return err
+			}
+			if err := os.Chmod(staging, 0o755); err != nil { //nolint:gosec // the programs hold no secret
+				return err
+			}
+			if err := os.RemoveAll(target); err != nil {
+				return err
+			}
+			return os.Rename(staging, target)
+		})
+		if err != nil {
+			return fmt.Errorf("install %s %s: %w", p.name, p.version, err)
+		}
+		log.Info("installed")
+	}
+	if err := link(filepath.Join(agents, "bin"), p.binary, filepath.Join("..", p.name, p.version, p.binary)); err != nil {
+		return err
+	}
+	return removeOthers(home, p.version)
+}
+
+func isProgram(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0
+}
+
+// removeOthers removes every entry of a directory but the one to keep.
+func removeOthers(dir, keep string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return fmt.Errorf("list %s: %w", dir, err)
+	}
+	for _, e := range entries {
+		if e.Name() == keep {
+			continue
+		}
+		if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
+			return fmt.Errorf("remove an old version in %s: %w", dir, err)
+		}
+	}
+	return nil
+}
+
+// link points dir/name at the target, in one step. The target is relative: the
+// runner container mounts the programs at another path than the init container.
+func link(dir, name, target string) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil { //nolint:gosec // the programs hold no secret
+		return fmt.Errorf("make %s: %w", dir, err)
+	}
+	next := filepath.Join(dir, "."+name)
+	if err := os.Remove(next); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("link %s: %w", name, err)
+	}
+	if err := os.Symlink(target, next); err != nil {
+		return fmt.Errorf("link %s: %w", name, err)
+	}
+	if err := os.Rename(next, filepath.Join(dir, name)); err != nil {
+		return fmt.Errorf("link %s: %w", name, err)
+	}
+	return nil
+}
+
+// retry repeats a download for a while: a network policy can hold a new pod back
+// for some seconds.
+func (o PrepareOptions) retry(ctx context.Context, f func() error) error {
+	start := time.Now()
+	for {
+		err := f()
+		if err == nil || errors.Is(err, errChecksum) || time.Since(start) >= o.RetryFor {
+			return err
+		}
+		logger(o.Log).Warn("the download failed, trying again", "error", err.Error())
+		select {
+		case <-ctx.Done():
+			return errors.Join(err, ctx.Err())
+		case <-time.After(o.RetryPause):
+		}
+	}
+}
+
+// fetchClaude downloads the package of Claude Code with apt, which checks the
+// signature of the repository, and unpacks it. Neither needs root: lists and
+// cache are in a temporary folder.
+func (o PrepareOptions) fetchClaude(ctx context.Context, pkg setup.Package, dir string) error {
+	tmp, err := os.MkdirTemp("", "claude-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	state, cache, download := filepath.Join(tmp, "state"), filepath.Join(tmp, "cache"), filepath.Join(tmp, "download")
+	for _, d := range []string{filepath.Join(state, "lists", "partial"), filepath.Join(cache, "archives", "partial"), download} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			return err
+		}
+	}
+	root := o.Root
+	if root == "" {
+		root = "/"
+	}
+	options := []string{
+		"-o", "Dir::Etc::SourceList=" + sourcesPath(root, claudePackage),
+		"-o", "Dir::Etc::SourceParts=-",
+		"-o", "Dir::State=" + state,
+		"-o", "Dir::State::status=" + filepath.Join(root, "var/lib/dpkg/status"),
+		"-o", "Dir::Cache=" + cache,
+		"-o", "Debug::NoLocking=1",
+		// Without it a failed fetch of the lists is only a warning.
+		"-o", "APT::Update::Error-Mode=any",
+	}
+	if err := run(ctx, o.Run, download, "apt-get", append(options, "update")...); err != nil {
+		return err
+	}
+	if err := run(ctx, o.Run, download, "apt-get", append(options, "download", pkg.Name+"="+pkg.Version)...); err != nil {
+		return err
+	}
+	debs, err := filepath.Glob(filepath.Join(download, "*.deb"))
+	if err != nil || len(debs) != 1 {
+		return fmt.Errorf("apt-get downloaded %d packages, not one", len(debs))
+	}
+	// Unpack on the volume, beside the target.
+	unpacked := filepath.Join(dir, "package")
+	if err := run(ctx, o.Run, "", "dpkg-deb", "-x", debs[0], unpacked); err != nil {
+		return err
+	}
+	if err := os.Rename(filepath.Join(unpacked, "usr", "bin", "claude"), filepath.Join(dir, "claude")); err != nil {
+		return fmt.Errorf("the package has no program usr/bin/claude: %w", err)
+	}
+	return os.RemoveAll(unpacked)
+}
+
+// fetchArchive downloads a pinned archive, checks it and takes the program out.
+func (o PrepareOptions) fetchArchive(ctx context.Context, agent setup.Agent, a setup.Archive, dir string) error {
+	var h hash.Hash
+	switch agent.Hash {
+	case "sha256":
+		h = sha256.New()
+	case "sha512":
+		h = sha512.New()
+	default:
+		return fmt.Errorf("unknown hash %q", agent.Hash)
+	}
+	body, err := get(ctx, o.Client, a.URL)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = body.Close() }()
+	archive, err := os.CreateTemp("", "archive-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = errors.Join(archive.Close(), os.Remove(archive.Name())) }()
+	if _, err := io.Copy(io.MultiWriter(archive, h), body); err != nil {
+		return fmt.Errorf("download %s: %w", a.URL, err)
+	}
+	if hex.EncodeToString(h.Sum(nil)) != a.Sum {
+		return fmt.Errorf("%s: %w (%s)", a.URL, errChecksum, strings.ToUpper(agent.Hash))
+	}
+	if _, err := archive.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	return extract(archive, a.Member, filepath.Join(dir, agent.Binary))
+}
+
+// extract writes one file of a tar.gz as a program.
+func extract(archive io.Reader, member, target string) (err error) {
+	zipped, err := gzip.NewReader(archive)
+	if err != nil {
+		return fmt.Errorf("read the archive: %w", err)
+	}
+	files := tar.NewReader(zipped)
+	for {
+		h, err := files.Next()
+		if errors.Is(err, io.EOF) {
+			return fmt.Errorf("the archive has no file %s", member)
+		}
+		if err != nil {
+			return fmt.Errorf("read the archive: %w", err)
+		}
+		if h.Typeflag != tar.TypeReg || strings.TrimPrefix(h.Name, "./") != member {
+			continue
+		}
+		out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o755) //nolint:gosec // a path below the staging directory
+		if err != nil {
+			return err
+		}
+		_, cerr := io.Copy(out, files) //nolint:gosec // the archive has the pinned checksum
+		return errors.Join(cerr, out.Chmod(0o755), out.Close())
+	}
+}

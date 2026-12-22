@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Elastic-2.0
-"""The publish steps of a release: images, the binaries and the chart.
+"""The publish steps of a release: images, the binaries and the charts.
 
 The binaries are the runner and the command line tool `windkraft`. Each has its own
 archives, its own checksum file and its own signatures.
@@ -28,12 +28,12 @@ asset that is already on the release is not uploaded again.
 Usage:
     python scripts/release.py verify
     python scripts/release.py verify-release
-    python scripts/release.py [--publish] image api|app|docs
+    python scripts/release.py [--publish] image api|app|docs|landing|runner
     python scripts/release.py [--publish] runner
     python scripts/release.py runner-upload
     python scripts/release.py [--publish] cli
     python scripts/release.py cli-upload
-    python scripts/release.py [--publish] chart
+    python scripts/release.py [--publish] chart [windkraft|windkraft-runner]
     python scripts/release.py publish
     python scripts/release.py main-version
     python scripts/release.py [--publish] cleanup-main
@@ -74,7 +74,7 @@ RUNNER_PLATFORMS = (
     ("windows", "amd64"),
     ("windows", "arm64"),
 )
-IMAGES = ("api", "app", "docs", "landing")
+IMAGES = ("api", "app", "docs", "landing", "runner")
 
 
 @dataclass(frozen=True)
@@ -104,7 +104,15 @@ TAG_PATTERN = re.compile(r"v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)")
 MAIN_BUILD_PATTERN = re.compile(r"\d+\.\d+\.\d+-main\.\d+\.g[0-9a-f]{7}")
 PLAIN_VERSION_PATTERN = re.compile(r"(\d+)\.(\d+)\.(\d+)")
 # The packages a main build writes to, as the GitHub API names them, and how many builds stay.
-MAIN_BUILD_PACKAGES = ("windkraft-api", "windkraft-app", "charts/windkraft")
+MAIN_BUILD_PACKAGES = (
+    "windkraft-api",
+    "windkraft-app",
+    "windkraft-runner",
+    "charts/windkraft",
+    "charts/windkraft-runner",
+)
+# The charts, each in charts/<name>. The first one has been in every release.
+CHARTS = ("windkraft", "windkraft-runner")
 MAIN_BUILDS_KEPT = 5
 # cosign stores a signature as an OCI referrer. A registry without the referrers API, such as ghcr,
 # gets the fallback tag `sha256-<hex>` of the signed digest: an index that lists the bundle
@@ -562,7 +570,7 @@ def registry_env() -> dict[str, str]:
 
 
 def verify_tag(run: Runner, tag: str, check_release: bool = False) -> None:
-    """Before anything is built: the tag is on main and matches the chart.
+    """Before anything is built: the tag is on main and matches the charts.
 
     A manual run also looks for the release. A draft release is listed only to a token with push
     access, so a run that has just created the release does not look: it takes the tag from the
@@ -591,8 +599,13 @@ def verify_tag(run: Runner, tag: str, check_release: bool = False) -> None:
         )
         if tag not in listing.split():
             raise ValueError(f"there is no GitHub release for {tag}")
-    shown = run(["git", "show", f"refs/tags/{tag}:charts/windkraft/Chart.yaml"], None, None)
-    check_chart_versions(shown, version)
+    # A tag from before a chart existed is checked without it, so its publish can be repeated.
+    listing = run(["git", "ls-tree", "--name-only", f"refs/tags/{tag}", "charts/"], None, None)
+    present = {line.removeprefix("charts/") for line in listing.split()}
+    for name in CHARTS:
+        if name == CHARTS[0] or name in present:
+            shown = run(["git", "show", f"refs/tags/{tag}:charts/{name}/Chart.yaml"], None, None)
+            check_chart_versions(shown, version)
 
 
 def with_chart_version(text: str, version: str) -> str:
@@ -611,8 +624,9 @@ def release_chart(
     dist: Path = DIST,
     chart_file: Path = CHART_FILE,
     sleep: Callable[[float], None] = time.sleep,
+    name: str = "windkraft",
 ) -> None:
-    """Packages the chart and with publish pushes it as OCI and signs its digest.
+    """Packages a chart and with publish pushes it as OCI and signs its digest.
 
     A release chart must carry the version of the tag. A main build packages a copy of the chart
     with the version of the build in `version` and `appVersion`: the file in the repository stays
@@ -631,9 +645,9 @@ def release_chart(
         run(["helm", "package", str(chart_file.parent), "--destination", str(dist)], None, None)
     if not publish:
         return
-    reference = registry_path(owner, "charts", "windkraft")
+    reference = registry_path(owner, "charts", name)
     env = registry_env()
-    package = str(dist / f"windkraft-{version}.tgz")
+    package = str(dist / f"{name}-{version}.tgz")
     for attempt in range(1, CHART_PUSH_ATTEMPTS + 1):
         with tempfile.TemporaryDirectory() as tmp:
             pull = [
@@ -647,7 +661,7 @@ def release_chart(
             ]
             try:
                 output = lookup(
-                    run, pull, env, lambda: package_exists(run, owner, "charts/windkraft")
+                    run, pull, env, lambda: package_exists(run, owner, f"charts/{name}")
                 )
                 break
             except Missing:
@@ -844,7 +858,9 @@ def main(argv: list[str]) -> int:
         "cleanup-main",
     )
     for step in (*steps, "publish"):
-        sub.add_parser(step)
+        parsed = sub.add_parser(step)
+        if step == "chart":
+            parsed.add_argument("name", nargs="?", choices=CHARTS, default=CHARTS[0])
     args = parser.parse_args(argv[1:])
 
     env = os.environ
@@ -883,7 +899,15 @@ def main(argv: list[str]) -> int:
         elif args.step == "cli-upload":
             upload_cli(run, tag)
         elif args.step == "chart":
-            release_chart(run, build_version(env), owner, repository, args.publish)
+            release_chart(
+                run,
+                build_version(env),
+                owner,
+                repository,
+                args.publish,
+                chart_file=ROOT / "charts" / args.name / "Chart.yaml",
+                name=args.name,
+            )
         elif args.step == "main-version":
             version, revision = main_build_version(run, env)
             lines = f"version={version}\nrevision={revision}\n"

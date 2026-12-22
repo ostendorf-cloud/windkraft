@@ -1,0 +1,20 @@
+windkraft-runner {{ .Chart.AppVersion }} is installed as {{ .Release.Name }} in {{ .Release.Namespace }}.
+
+It connects to {{ .Values.serverUrl }}. The first start downloads the agent programs, which takes a while:
+  kubectl --namespace {{ .Release.Namespace }} rollout status deployment/{{ include "windkraft-runner.fullname" . }} --timeout=10m
+  kubectl --namespace {{ .Release.Namespace }} logs deployment/{{ include "windkraft-runner.fullname" . }} --container prepare
+  kubectl --namespace {{ .Release.Namespace }} logs deployment/{{ include "windkraft-runner.fullname" . }} --container runner
+
+The page Runners of the web app then shows the runner as connected.
+{{- if not .Values.claudeTokenSecretName }}
+
+Sign in to Claude Code inside the pod:
+  kubectl --namespace {{ .Release.Namespace }} exec -it deployment/{{ include "windkraft-runner.fullname" . }} --container runner -- claude auth login
+{{- end }}
+
+The pod reads a changed Secret only after a restart, which ends the live runs:
+  kubectl --namespace {{ .Release.Namespace }} rollout restart deployment/{{ include "windkraft-runner.fullname" . }}
+{{- if not .Values.networkPolicyEnabled }}
+
+The NetworkPolicy is off: agents can reach everything the cluster network reaches.
+{{- end }}
