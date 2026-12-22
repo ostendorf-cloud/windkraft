@@ -37,7 +37,8 @@ func TestDiffIdentityMigration(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := provider.Up(t.Context()); err != nil {
+	// Up to the last migration that still has a Down below it.
+	if _, err := provider.UpTo(t.Context(), 69); err != nil {
 		t.Fatal(err)
 	}
 	// A counter that existed holds no approval, so its step is reviewed again.

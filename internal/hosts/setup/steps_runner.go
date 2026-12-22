@@ -16,23 +16,6 @@ const (
 	configPath = configDir + "/config.yaml"
 )
 
-// slug makes an account label from a runner name.
-func slug(name string) string {
-	var b strings.Builder
-	for _, r := range strings.ToLower(name) {
-		switch {
-		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
-			b.WriteRune(r)
-		case b.Len() > 0:
-			b.WriteByte('-')
-		}
-	}
-	if s := strings.Trim(b.String(), "-"); s != "" {
-		return s
-	}
-	return "runner"
-}
-
 func (st *state) claudeSlots() int {
 	if st.body.ClaudeSlots != nil {
 		return *st.body.ClaudeSlots
@@ -107,7 +90,7 @@ func (st *state) registerApply(ctx context.Context) error {
 		capacity = append(capacity, hosts.Capacity{AgentType: gen.AgentType(a.name), Slots: 0})
 	}
 	res, err := st.s.opt.Registrar.Register(ctx, st.hostID, hosts.RegisterParams{
-		Name: st.body.RunnerName, Account: slug(st.body.RunnerName), Capacity: capacity,
+		Name: st.body.RunnerName, Capacity: capacity,
 	})
 	if err != nil {
 		return fmt.Errorf("register the runner: %w", err)

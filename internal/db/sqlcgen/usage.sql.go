@@ -14,13 +14,11 @@ import (
 )
 
 const accountCostSince = `-- name: AccountCostSince :many
-SELECT rn.account AS account, COALESCE(sum(r.usage_cost_micros), 0)::bigint AS cost_micros
+SELECT r.account::text AS account, COALESCE(sum(r.usage_cost_micros), 0)::bigint AS cost_micros
 FROM runs r
-JOIN sessions s ON s.id = r.session_id
-JOIN runners rn ON rn.id = s.runner_id
-WHERE r.ended_at >= $1::timestamptz AND r.usage_cost_micros IS NOT NULL
-GROUP BY rn.account
-ORDER BY rn.account
+WHERE r.ended_at >= $1::timestamptz AND r.usage_cost_micros IS NOT NULL AND r.account IS NOT NULL
+GROUP BY r.account
+ORDER BY r.account
 `
 
 type AccountCostSinceRow struct {
@@ -397,8 +395,7 @@ WHERE c.state = 'finished' AND c.outcome = 'ok' AND c.action IN ('merge_pull_req
   AND ($6::text IS NULL OR EXISTS (
         SELECT 1 FROM runs r
         JOIN sessions s ON s.id = r.session_id
-        JOIN runners rn ON rn.id = s.runner_id
-        WHERE s.task_id = c.task_id AND r.ended_at IS NOT NULL AND rn.account = $6))
+        WHERE s.task_id = c.task_id AND r.ended_at IS NOT NULL AND r.account = $6))
 GROUP BY 1, 2, 3
 ORDER BY 1, 3, 2
 `
@@ -467,8 +464,7 @@ WHERE c.state = 'finished' AND c.outcome = 'ok' AND c.action IN ('merge_pull_req
   AND ($5::text IS NULL OR EXISTS (
         SELECT 1 FROM runs r
         JOIN sessions s ON s.id = r.session_id
-        JOIN runners rn ON rn.id = s.runner_id
-        WHERE s.task_id = c.task_id AND r.ended_at IS NOT NULL AND rn.account = $5))
+        WHERE s.task_id = c.task_id AND r.ended_at IS NOT NULL AND r.account = $5))
 GROUP BY 1, 2, 3
 ORDER BY 1, 3, 2
 `
@@ -534,8 +530,7 @@ WHERE c.state = 'finished' AND c.outcome = 'ok' AND c.action IN ('merge_pull_req
   AND ($4::text IS NULL OR EXISTS (
         SELECT 1 FROM runs r
         JOIN sessions s ON s.id = r.session_id
-        JOIN runners rn ON rn.id = s.runner_id
-        WHERE s.task_id = c.task_id AND r.ended_at IS NOT NULL AND rn.account = $4))
+        WHERE s.task_id = c.task_id AND r.ended_at IS NOT NULL AND r.account = $4))
 `
 
 type MergedTotalParams struct {
@@ -560,19 +555,18 @@ func (q *Queries) MergedTotal(ctx context.Context, arg MergedTotalParams) (int64
 
 const runCountsForMetrics = `-- name: RunCountsForMetrics :many
 SELECT
-    p.name AS project,
-    rn.account AS account,
+    COALESCE(p.name, '')::text AS project,
+    COALESCE(r.account, '')::text AS account,
     s.agent_type AS agent_type,
     s.model AS model,
     r.state AS state,
     count(*)::bigint AS runs
 FROM runs r
 JOIN sessions s ON s.id = r.session_id
-JOIN tasks t ON t.id = s.task_id
-JOIN projects p ON p.id = t.project_id
-JOIN runners rn ON rn.id = s.runner_id
-GROUP BY p.name, rn.account, s.agent_type, s.model, r.state
-ORDER BY p.name, rn.account, s.agent_type, s.model, r.state
+LEFT JOIN tasks t ON t.id = s.task_id
+LEFT JOIN projects p ON p.id = t.project_id
+GROUP BY 1, 2, 3, 4, 5
+ORDER BY 1, 2, 3, 4, 5
 `
 
 type RunCountsForMetricsRow struct {
@@ -792,8 +786,8 @@ func (q *Queries) TaskUsageByStep(ctx context.Context, taskID *uuid.UUID) ([]Tas
 
 const usageMetrics = `-- name: UsageMetrics :many
 SELECT
-    p.name AS project,
-    rn.account AS account,
+    COALESCE(p.name, '')::text AS project,
+    COALESCE(r.account, '')::text AS account,
     s.agent_type AS agent_type,
     s.model AS model,
     COALESCE(sum(r.usage_input_tokens), 0)::bigint AS input_tokens,
@@ -804,12 +798,11 @@ SELECT
     COALESCE(sum(EXTRACT(EPOCH FROM (r.ended_at - r.started_at))) FILTER (WHERE r.started_at IS NOT NULL), 0)::float8 AS run_seconds
 FROM runs r
 JOIN sessions s ON s.id = r.session_id
-JOIN tasks t ON t.id = s.task_id
-JOIN projects p ON p.id = t.project_id
-JOIN runners rn ON rn.id = s.runner_id
+LEFT JOIN tasks t ON t.id = s.task_id
+LEFT JOIN projects p ON p.id = t.project_id
 WHERE r.ended_at IS NOT NULL
-GROUP BY p.name, rn.account, s.agent_type, s.model
-ORDER BY p.name, rn.account, s.agent_type, s.model
+GROUP BY 1, 2, 3, 4
+ORDER BY 1, 2, 3, 4
 `
 
 type UsageMetricsRow struct {
@@ -862,26 +855,26 @@ func (q *Queries) UsageMetrics(ctx context.Context) ([]UsageMetricsRow, error) {
 const usageReport = `-- name: UsageReport :many
 SELECT
     date_trunc('day', r.ended_at AT TIME ZONE 'UTC')::date AS day,
-    CASE $1::text
+    COALESCE(CASE $1::text
         WHEN 'project' THEN t.project_id::text
-        WHEN 'account' THEN rn.account
+        WHEN 'account' THEN r.account
         WHEN 'model' THEN s.model
         WHEN 'task' THEN t.id::text
         WHEN 'step' THEN COALESCE(s.step_key, '')
-        WHEN 'provider' THEN rn.account || '/' || s.agent_type
+        WHEN 'provider' THEN r.account || '/' || s.agent_type
         WHEN 'agent_type' THEN s.agent_type
         ELSE ''
-    END::text AS key,
-    CASE $1::text
+    END, '')::text AS key,
+    COALESCE(CASE $1::text
         WHEN 'project' THEN p.name
-        WHEN 'account' THEN rn.account
+        WHEN 'account' THEN r.account
         WHEN 'model' THEN s.model
         WHEN 'task' THEN '#' || t.number || ' ' || t.title
         WHEN 'step' THEN COALESCE(s.step_name, s.step_key, '')
-        WHEN 'provider' THEN rn.account || '/' || s.agent_type
+        WHEN 'provider' THEN r.account || '/' || s.agent_type
         WHEN 'agent_type' THEN s.agent_type
         ELSE ''
-    END::text AS label,
+    END, '')::text AS label,
     CASE WHEN $1::text IN ('account', 'provider') THEN COALESCE(pa.family, '') ELSE '' END::text AS account_family,
     count(*)::bigint AS runs,
     COALESCE(sum(r.usage_requests), 0)::bigint AS requests,
@@ -894,13 +887,12 @@ SELECT
     COALESCE(sum(EXTRACT(EPOCH FROM (r.ended_at - r.started_at))) FILTER (WHERE r.started_at IS NOT NULL), 0)::float8 AS run_seconds
 FROM runs r
 JOIN sessions s ON s.id = r.session_id
-JOIN tasks t ON t.id = s.task_id
-JOIN projects p ON p.id = t.project_id
-JOIN runners rn ON rn.id = s.runner_id
-LEFT JOIN provider_accounts pa ON pa.name = rn.account
+LEFT JOIN tasks t ON t.id = s.task_id
+LEFT JOIN projects p ON p.id = t.project_id
+LEFT JOIN provider_accounts pa ON pa.name = r.account
 WHERE r.ended_at >= $2::timestamptz AND r.ended_at < $3::timestamptz
   AND ($4::uuid IS NULL OR t.project_id = $4)
-  AND ($5::text IS NULL OR rn.account = $5)
+  AND ($5::text IS NULL OR r.account = $5)
 GROUP BY 1, 2, 3, 4
 ORDER BY 1, 3, 2
 `
@@ -933,6 +925,9 @@ type UsageReportRow struct {
 // group_by is ”, 'project', 'account', 'model', 'task', 'step', 'provider' or
 // 'agent_type'. The filters project_id and account narrow the runs. account_family
 // is the family of the account for the groups account and provider, else ”.
+// The account is the one of the run. A turn of a chat and the sorting of a
+// message have no project and no task. A missing project, task or account
+// gives the key and label ”.
 // A run that ended without usage counts as a run with its run time and no
 // tokens or cost, a live run has no day. The key of a project
 // is its id, with the current name as label. The key of a task is its id, with
@@ -982,26 +977,26 @@ func (q *Queries) UsageReport(ctx context.Context, arg UsageReportParams) ([]Usa
 const usageSeries = `-- name: UsageSeries :many
 SELECT
     date_bin($1::interval, r.ended_at, $2::timestamptz)::timestamptz AS bucket_start,
-    CASE $3::text
+    COALESCE(CASE $3::text
         WHEN 'project' THEN t.project_id::text
-        WHEN 'account' THEN rn.account
+        WHEN 'account' THEN r.account
         WHEN 'model' THEN s.model
         WHEN 'task' THEN t.id::text
         WHEN 'step' THEN COALESCE(s.step_key, '')
-        WHEN 'provider' THEN rn.account || '/' || s.agent_type
+        WHEN 'provider' THEN r.account || '/' || s.agent_type
         WHEN 'agent_type' THEN s.agent_type
         ELSE ''
-    END::text AS key,
-    CASE $3::text
+    END, '')::text AS key,
+    COALESCE(CASE $3::text
         WHEN 'project' THEN p.name
-        WHEN 'account' THEN rn.account
+        WHEN 'account' THEN r.account
         WHEN 'model' THEN s.model
         WHEN 'task' THEN '#' || t.number || ' ' || t.title
         WHEN 'step' THEN COALESCE(s.step_name, s.step_key, '')
-        WHEN 'provider' THEN rn.account || '/' || s.agent_type
+        WHEN 'provider' THEN r.account || '/' || s.agent_type
         WHEN 'agent_type' THEN s.agent_type
         ELSE ''
-    END::text AS label,
+    END, '')::text AS label,
     CASE WHEN $3::text IN ('account', 'provider') THEN COALESCE(pa.family, '') ELSE '' END::text AS account_family,
     count(*)::bigint AS runs,
     COALESCE(sum(r.usage_requests), 0)::bigint AS requests,
@@ -1014,13 +1009,12 @@ SELECT
     COALESCE(sum(EXTRACT(EPOCH FROM (r.ended_at - r.started_at))) FILTER (WHERE r.started_at IS NOT NULL), 0)::float8 AS run_seconds
 FROM runs r
 JOIN sessions s ON s.id = r.session_id
-JOIN tasks t ON t.id = s.task_id
-JOIN projects p ON p.id = t.project_id
-JOIN runners rn ON rn.id = s.runner_id
-LEFT JOIN provider_accounts pa ON pa.name = rn.account
+LEFT JOIN tasks t ON t.id = s.task_id
+LEFT JOIN projects p ON p.id = t.project_id
+LEFT JOIN provider_accounts pa ON pa.name = r.account
 WHERE r.ended_at >= $2::timestamptz AND r.ended_at < $4::timestamptz
   AND ($5::uuid IS NULL OR t.project_id = $5)
-  AND ($6::text IS NULL OR rn.account = $6)
+  AND ($6::text IS NULL OR r.account = $6)
 GROUP BY 1, 2, 3, 4
 ORDER BY 1, 3, 2
 `

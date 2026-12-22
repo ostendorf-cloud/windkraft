@@ -252,7 +252,10 @@ func (t *tick) load(ctx context.Context, q *sqlcgen.Queries) error {
 	for _, sl := range slots {
 		if rs := t.runners[sl.ID]; rs != nil {
 			rs.slots[sl.AgentType] = int(sl.Slots)
-			rs.accounts[sl.AgentType] = sl.Account
+			// A capacity without an account has no entry and takes no run.
+			if sl.Account != nil {
+				rs.accounts[sl.AgentType] = *sl.Account
+			}
 			rep := signInReport{state: sl.SignInState}
 			if sl.SignInKind != nil {
 				rep.kind = *sl.SignInKind
@@ -799,8 +802,10 @@ func (t *tick) best(opts []option) *option {
 }
 
 // shouldMove tells whether a waiting task bound to a runner may go to another
-// one: the runner has no eligible account for any choice of the step, and a
-// limit, a reserve or a spent budget is among the reasons.
+// one: the runner has no eligible account for any choice of the step, and
+// among the reasons is that it has no account for the program or another one
+// than the choice names, or one that Reason.movesTask names, such as a
+// limit, a reserve or a spent budget.
 func (t *tick) shouldMove(p *placement, bound *runnerState) bool {
 	if bound == nil {
 		return false
@@ -812,6 +817,10 @@ func (t *tick) shouldMove(p *placement, bound *runnerState) bool {
 		}
 		if !ref.takes(bound.accounts[ref.agentType]) {
 			moves = true // The runner holds another account than the choice names.
+			continue
+		}
+		if bound.accounts[ref.agentType] == "" {
+			moves = true // The runner has no account for the program: another one may.
 			continue
 		}
 		reason := t.reasonFor(p, bound, ref)

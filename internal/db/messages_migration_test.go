@@ -27,7 +27,7 @@ func TestSessionOwnerCheck(t *testing.T) {
 		`INSERT INTO tasks (project_id, title, state, created_by, created_by_user_id) SELECT p.id, 't', 'new', 'user', u.id FROM projects p, users u`,
 		`INSERT INTO initiatives (title, idea, state, created_by_user_id) SELECT 'i', 'idea', 'asking', id FROM users`,
 		`INSERT INTO messages (body, created_by_user_id) SELECT 'm', id FROM users`,
-		`INSERT INTO runners (name, account, token_hash) VALUES ('r', 'personal', decode(repeat('ab', 32), 'hex'))`,
+		`INSERT INTO runners (name, token_hash) VALUES ('r', decode(repeat('ab', 32), 'hex'))`,
 	} {
 		if _, err := conn.Exec(ctx, q); err != nil {
 			t.Fatalf("%s: %v", q, err)

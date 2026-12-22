@@ -65,8 +65,8 @@ function windowName(window: string): string {
           data-testid="usage-account"
         >
           <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-            <span class="min-w-0 font-medium wrap-anywhere">{{ row.name }}</span>
-            <span class="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <span class="min-w-0 font-medium wrap-anywhere">{{ row.name || t('usage.noAccount') }}</span>
+            <span v-if="row.name" class="flex items-center gap-1.5 text-xs text-muted-foreground">
               <span
                 class="inline-block size-2 rounded-full"
                 :style="{ backgroundColor: familyColor(row.family) }"
@@ -78,7 +78,7 @@ function windowName(window: string): string {
           <p class="text-sm text-muted-foreground tabular-nums">
             {{ t('usage.summary.line', { tokens: format.number(row.tokens), cost: format.cost(row.cost) }) }}
           </p>
-          <div class="flex flex-col gap-1" data-testid="usage-quota">
+          <div v-if="row.name" class="flex flex-col gap-1" data-testid="usage-quota">
             <template v-if="row.windows.length > 0">
               <div v-for="w in row.windows" :key="w.window" class="flex flex-col gap-1">
                 <span class="text-sm tabular-nums">

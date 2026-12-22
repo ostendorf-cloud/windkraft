@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { agentTypes, type Schemas } from '@windkraft/api-client'
 
-// Create or edit a runner: name, account label and the slots per agent type. A created runner
+// Create or edit a runner: name and the slots per agent type. A created runner
 // reports its token to the parent, which shows it once.
 const props = defineProps<{ runner?: Schemas['Runner'] }>()
 const open = defineModel<boolean>('open', { required: true })
@@ -18,7 +18,6 @@ function blank(): RunnerValues {
     ? runnerValues(props.runner)
     : {
         name: '',
-        account: '',
         enabled: true,
         readAccess: true,
         slots: emptySlots(),
@@ -84,15 +83,6 @@ async function submit() {
         :label="t('runner.field.name')"
         :error="errors.name"
         :maxlength="60"
-        required
-      />
-      <TextField
-        v-model="values.account"
-        :label="t('runner.field.account')"
-        :hint="t('runner.field.accountHint')"
-        :error="errors.account"
-        :maxlength="60"
-        mono
         required
       />
       <UiField orientation="horizontal">

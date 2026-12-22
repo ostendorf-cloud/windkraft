@@ -106,14 +106,17 @@ func TestHostSetupKeepsNoLogin(t *testing.T) {
 		slots[typ] = n
 	}
 	rows.Close()
-	// Each program has an account of its own, also with 0 slots.
+	// Without any account no program has one, and the setup makes none.
 	var accounts string
 	if err := e.pool.QueryRow(t.Context(), `SELECT string_agg(concat_ws(' ', c.agent_type, c.account, a.family), ', ' ORDER BY c.agent_type)
 		FROM runner_capacities c LEFT JOIN provider_accounts a ON a.name = c.account WHERE c.runner_id = $1`, *runnerID).Scan(&accounts); err != nil {
 		t.Fatal(err)
 	}
-	if want := "antigravity build-host-antigravity google, claude build-host anthropic, codex build-host-codex openai"; accounts != want {
+	if want := "antigravity, claude, codex"; accounts != want {
 		t.Errorf("accounts = %q, want %q", accounts, want)
+	}
+	if n := e.count("SELECT count(*) FROM provider_accounts"); n != 0 {
+		t.Errorf("provider accounts = %d, want none made", n)
 	}
 	if slots["claude"] != 1 || slots["codex"] != 0 || slots["antigravity"] != 0 || len(slots) != 3 {
 		t.Errorf("slots = %v", slots)
@@ -521,5 +524,22 @@ func TestRemoveRefusesTheOnlyRunnerOfAProject(t *testing.T) {
 	}
 	if len(fake.Applied()) != before || e.count(`SELECT count(*) FROM host_operations WHERE kind = 'remove'`) != 0 {
 		t.Error("the refusal changed something")
+	}
+}
+
+// A program with exactly one account gets it at the setup.
+func TestHostSetupGivesAProgramItsOnlyAccount(t *testing.T) {
+	t.Parallel()
+	e := newHostsEnv(t)
+	decode[gen.ProviderAccount](t, e.do(http.MethodPost, "/provider-accounts", providerBody("work", "anthropic", "subscription", 20)), http.StatusCreated)
+	hostID, _ := setupHost(t, e)
+	if done := e.startSetup(hostID, setupBody()); done.State != "succeeded" {
+		t.Fatalf("the setup failed: %+v", done.Steps)
+	}
+	if n := e.count("SELECT count(*) FROM runner_capacities WHERE agent_type = 'claude' AND account = 'work'"); n != 1 {
+		t.Errorf("Claude Code capacities on the account = %d, want 1", n)
+	}
+	if n := e.count("SELECT count(*) FROM provider_accounts"); n != 1 {
+		t.Errorf("provider accounts = %d, want 1", n)
 	}
 }

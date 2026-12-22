@@ -59,6 +59,9 @@ const cpuLabel = computed(() => {
 })
 
 const label = useEnumLabel()
+
+// A program without slots runs nothing here, so its account does not matter on this card.
+const used = computed(() => props.runner.capacity.filter((item) => item.slots > 0))
 </script>
 
 <template>
@@ -68,9 +71,9 @@ const label = useEnumLabel()
         {{ runner.name }}
         <UiBadge :variant="stateVariant">{{ stateLabel }}</UiBadge>
       </h3>
-      <UiCardDescription>{{ t('runners.account', { account: runner.account }) }}</UiCardDescription>
     </UiCardHeader>
     <UiCardContent class="flex flex-col gap-4">
+      <RunnerAccounts v-if="used.length > 0" :capacity="used" />
       <dl v-if="line" class="grid grid-cols-3 gap-2 text-sm">
         <div>
           <dt class="text-muted-foreground">{{ t('overview.hosts.cpu') }}</dt>

@@ -17,7 +17,7 @@ func seedRunner(t *testing.T, pool *pgxpool.Pool, name string) uuid.UUID {
 	t.Helper()
 	var id uuid.UUID
 	err := pool.QueryRow(t.Context(),
-		`INSERT INTO runners (name, account, enabled, token_hash) VALUES ($1, 'acc', true, sha256(convert_to($1::text, 'UTF8'))) RETURNING id`, name).Scan(&id)
+		`INSERT INTO runners (name, enabled, token_hash) VALUES ($1, true, sha256(convert_to($1::text, 'UTF8'))) RETURNING id`, name).Scan(&id)
 	if err != nil {
 		t.Fatalf("seed runner: %v", err)
 	}

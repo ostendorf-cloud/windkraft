@@ -46,11 +46,11 @@ func fakeRunner(id uuid.UUID, name string) gen.Runner {
 	version := "0.4.0"
 	cpu, memUsed, memTotal := 12.5, int64(3<<30), int64(16<<30)
 	return gen.Runner{
-		Id: id, Name: name, Account: "personal", Enabled: true, ReadAccess: true, Connected: true, Problems: []string{},
+		Id: id, Name: name, Enabled: true, ReadAccess: true, Connected: true, Problems: []string{},
 		Version: &version, LastSeenAt: &seen, CreatedAt: checkedOld, UpdatedAt: checkedOld,
 		Capacity: []gen.RunnerCapacityState{
-			{AgentType: gen.Claude, Slots: 2, Account: "claude-a", SignIn: gen.RunnerSignIn{State: gen.RunnerSignInStateSignedIn, CheckedAt: &checkedOld}},
-			{AgentType: gen.Codex, Slots: 1, Account: "codex-b", SignIn: gen.RunnerSignIn{State: gen.RunnerSignInStateSignedOut, Reason: ptr("not_signed_in"), CheckedAt: &checkedOld}},
+			{AgentType: gen.Claude, Slots: 2, Account: ptr("claude-a"), SignIn: gen.RunnerSignIn{State: gen.RunnerSignInStateSignedIn, CheckedAt: &checkedOld}},
+			{AgentType: gen.Codex, Slots: 1, Account: ptr("codex-b"), SignIn: gen.RunnerSignIn{State: gen.RunnerSignInStateSignedOut, Reason: ptr("not_signed_in"), CheckedAt: &checkedOld}},
 		},
 		Metrics: &gen.RunnerMetrics{SampledAt: seen, CpuPercent: &cpu, MemoryUsedBytes: &memUsed, MemoryTotalBytes: &memTotal},
 	}
@@ -95,7 +95,7 @@ func (r *runnersAPI) answer(w http.ResponseWriter, req *http.Request) bool {
 		var in gen.RunnerWrite
 		_ = json.Unmarshal([]byte(r.f.lastBody()), &in)
 		created := fakeRunner(uuid.New(), in.Name)
-		created.Account, created.Capacity = in.Account, nil
+		created.Capacity = nil
 		reply(201, gen.RunnerWithToken{Runner: created, Token: runnerToken})
 	case strings.HasPrefix(p, "/v1/runners/"):
 		rest := strings.TrimPrefix(p, "/v1/runners/")
@@ -121,7 +121,7 @@ func (r *runnersAPI) answer(w http.ResponseWriter, req *http.Request) bool {
 			var in gen.RunnerWrite
 			_ = json.Unmarshal([]byte(r.f.lastBody()), &in)
 			x := r.runners[i]
-			x.Name, x.Account, x.Enabled, x.ReadAccess = in.Name, in.Account, in.Enabled, in.ReadAccess
+			x.Name, x.Enabled, x.ReadAccess = in.Name, in.Enabled, in.ReadAccess
 			state := map[gen.AgentType]gen.RunnerCapacityState{}
 			for _, c := range x.Capacity {
 				state[c.AgentType] = c
@@ -130,9 +130,6 @@ func (r *runnersAPI) answer(w http.ResponseWriter, req *http.Request) bool {
 			for _, c := range in.Capacity {
 				s := state[c.AgentType]
 				s.AgentType, s.Slots = c.AgentType, c.Slots
-				if s.Account == "" {
-					s.Account = in.Account
-				}
 				x.Capacity = append(x.Capacity, s)
 			}
 			r.runners[i] = x
@@ -176,6 +173,30 @@ func (r *runnersAPI) posted(f *fakeServer, suffix string) int {
 	return n
 }
 
+func TestRunnersListShowsTheAccountOfEachAgentType(t *testing.T) {
+	t.Parallel()
+	api, _, env := newRunnersAPI(t)
+	account := "ultra"
+	signIn := gen.RunnerSignIn{State: gen.RunnerSignInStateUnknown}
+	api.runners[1].Capacity = []gen.RunnerCapacityState{
+		{AgentType: gen.Claude, Slots: 1, Account: &account, SignIn: signIn},
+		{AgentType: gen.Codex, Slots: 1, SignIn: signIn},
+	}
+	bare := fakeRunner(uuid.New(), "bare")
+	bare.Capacity = nil
+	api.runners = append(api.runners, bare)
+	res := run(t, env, "", "runners", "list")
+	lines := strings.Split(strings.TrimRight(res.out, "\n"), "\n")
+	if res.code != 0 || len(lines) != 4 {
+		t.Fatalf("list: %d %q", res.code, res.out)
+	}
+	for i, want := range []string{"claude=claude-a,codex=codex-b", "claude=ultra,codex=-", "-"} {
+		if f := strings.Fields(lines[i+1]); len(f) != 7 || f[5] != want {
+			t.Errorf("row %d: ACCOUNTS is not %q: %q", i+1, want, lines[i+1])
+		}
+	}
+}
+
 func TestRunnersListKeepsALongNameInItsRow(t *testing.T) {
 	t.Parallel()
 	api, _, env := newRunnersAPI(t)
@@ -195,12 +216,12 @@ func TestRunnersListKeepsALongNameInItsRow(t *testing.T) {
 	if strings.ContainsRune(res.out, 0x1b) {
 		t.Errorf("an escape reached the terminal: %q", res.out)
 	}
-	for _, want := range []string{"ID", "STATE", "CONNECTED", "SLOTS", "ACCOUNT", "PROBLEMS"} {
+	for _, want := range []string{"ID", "STATE", "CONNECTED", "SLOTS", "ACCOUNTS", "PROBLEMS"} {
 		if !strings.Contains(lines[0], want) {
 			t.Errorf("header lacks %s: %s", want, lines[0])
 		}
 	}
-	for _, want := range []string{workstationRunnerID.String(), "that-goes-on-and-on", "enabled", "yes", "1/3", "personal", "no GitHub login"} {
+	for _, want := range []string{workstationRunnerID.String(), "that-goes-on-and-on", "enabled", "yes", "1/3", "claude=claude-a,codex=codex-b", "no GitHub login"} {
 		if !strings.Contains(lines[1], want) {
 			t.Errorf("row 1 lacks %q: %s", want, lines[1])
 		}
@@ -269,7 +290,7 @@ func TestRunnersEnableAndDisableSendEnabled(t *testing.T) {
 	if res.code != 0 || res.out != "runner workstation disabled\n" {
 		t.Fatalf("disable: %d %q %q", res.code, res.out, res.errOut)
 	}
-	if !strings.Contains(f.lastBody(), `"enabled":false`) || !strings.Contains(f.lastBody(), `"read_access":true`) || !strings.Contains(f.lastBody(), `"account":"personal"`) {
+	if !strings.Contains(f.lastBody(), `"enabled":false`) || !strings.Contains(f.lastBody(), `"read_access":true`) || strings.Contains(f.lastBody(), `"account"`) {
 		t.Errorf("body = %s", f.lastBody())
 	}
 	if api.runners[0].Enabled {
@@ -290,18 +311,18 @@ func TestRunnersSetChangesOnlyWhatItNames(t *testing.T) {
 		t.Fatalf("code %d: %s", res.code, res.errOut)
 	}
 	x := api.runners[0]
-	if x.Name != "workstation" || x.Account != "personal" || !x.ReadAccess || !x.Enabled {
+	if x.Name != "workstation" || !x.ReadAccess || !x.Enabled {
 		t.Errorf("runner = %+v", x)
 	}
-	if len(x.Capacity) != 2 || x.Capacity[0].Slots != 5 || x.Capacity[0].Account != "claude-a" || x.Capacity[1].Slots != 1 || x.Capacity[1].Account != "codex-b" {
+	if len(x.Capacity) != 2 || x.Capacity[0].Slots != 5 || *x.Capacity[0].Account != "claude-a" || x.Capacity[1].Slots != 1 || *x.Capacity[1].Account != "codex-b" {
 		t.Errorf("capacity = %+v", x.Capacity)
 	}
-	res = run(t, env, "", "runners", "set", "workstation", "--slots", "codex=2,opencode=1", "--slots", "claude=0", "--account", "work")
+	res = run(t, env, "", "runners", "set", "workstation", "--slots", "codex=2,opencode=1", "--slots", "claude=0")
 	if res.code != 0 {
 		t.Fatalf("code %d: %s", res.code, res.errOut)
 	}
 	x = api.runners[0]
-	if x.Account != "work" || len(x.Capacity) != 3 || x.Capacity[0].Slots != 0 || x.Capacity[1].Slots != 2 || x.Capacity[2].AgentType != gen.Opencode {
+	if len(x.Capacity) != 3 || x.Capacity[0].Slots != 0 || x.Capacity[1].Slots != 2 || x.Capacity[2].AgentType != gen.Opencode {
 		t.Errorf("runner = %+v", x)
 	}
 }
@@ -313,13 +334,13 @@ func TestRunnersSetAndMetricsFailBeforeAnyRequest(t *testing.T) {
 		{"runners", "set", "workstation", "--slots", "gpt=1"},
 		{"runners", "set", "workstation", "--slots", "claude=51"},
 		{"runners", "set", "workstation", "--slots", "claude"},
-		{"runners", "set", "workstation", "--account", " "},
+		{"runners", "set", "workstation", "--account", "work"},
 		{"runners", "metrics", "workstation", "--range", "2d"},
 		{"runners", "check-sign-in", "workstation", "--program", "gpt"},
-		{"runners", "create", "--account", "a", "--runner-token-file", "x"},
-		{"runners", "create", "--name", "n", "--runner-token-file", "x"},
-		{"runners", "create", "--name", "n", "--account", "a"},
-		{"runners", "create", "--name", "n", "--account", "a", "--runner-token-file", "x", "--slots", "claude=99"},
+		{"runners", "create", "--runner-token-file", "x"},
+		{"runners", "create", "--name", "n", "--account", "a", "--runner-token-file", "x"},
+		{"runners", "create", "--name", "n"},
+		{"runners", "create", "--name", "n", "--runner-token-file", "x", "--slots", "claude=99"},
 		{"runners", "rotate-token", "workstation"},
 	} {
 		_, f, env := newRunnersAPI(t)
@@ -411,7 +432,7 @@ func TestRunnersCreateWritesTheTokenOnlyToTheFile(t *testing.T) {
 	t.Parallel()
 	api, f, env := newRunnersAPI(t)
 	path := filepath.Join(t.TempDir(), "runner.token")
-	res := run(t, env, "", "runners", "create", "--name", "build", "--account", "ci", "--runner-token-file", path, "--slots", "claude=2")
+	res := run(t, env, "", "runners", "create", "--name", "build", "--runner-token-file", path, "--slots", "claude=2")
 	if res.code != 0 {
 		t.Fatalf("code %d: %s", res.code, res.errOut)
 	}
@@ -429,12 +450,12 @@ func TestRunnersCreateWritesTheTokenOnlyToTheFile(t *testing.T) {
 			_ = json.Unmarshal([]byte(f.bodies[i]), &body)
 		}
 	}
-	if body.Name != "build" || body.Account != "ci" || !body.Enabled || !body.ReadAccess || len(body.Capacity) != 1 || body.Capacity[0].Slots != 2 {
+	if body.Name != "build" || !body.Enabled || !body.ReadAccess || len(body.Capacity) != 1 || body.Capacity[0].Slots != 2 {
 		t.Errorf("body = %+v", body)
 	}
 	// -o json prints the runner without the token.
 	path2 := filepath.Join(t.TempDir(), "second.token")
-	js := run(t, env, "", "runners", "create", "--name", "second", "--account", "ci", "--runner-token-file", path2, "-o", "json")
+	js := run(t, env, "", "runners", "create", "--name", "second", "--runner-token-file", path2, "-o", "json")
 	var got gen.Runner
 	if js.code != 0 || json.Unmarshal([]byte(js.out), &got) != nil || got.Name != "second" || strings.Contains(js.out+js.errOut, runnerToken) {
 		t.Errorf("json: %d %s %s", js.code, js.out, js.errOut)
@@ -450,7 +471,7 @@ func TestRunnersCreateRefusesAnExistingFileAndAMissingFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, path := range []string{existing, filepath.Join(t.TempDir(), "no-folder", "x")} {
-		res := run(t, env, "", "runners", "create", "--name", "n", "--account", "a", "--runner-token-file", path)
+		res := run(t, env, "", "runners", "create", "--name", "n", "--runner-token-file", path)
 		if res.code == 0 {
 			t.Errorf("%s: no error", path)
 		}
@@ -498,7 +519,7 @@ func TestRunnersCreateRemovesTheFileWhenTheCallFails(t *testing.T) {
 		return false
 	}
 	path := filepath.Join(t.TempDir(), "gone")
-	res := run(t, env, "", "runners", "create", "--name", "n", "--account", "a", "--runner-token-file", path)
+	res := run(t, env, "", "runners", "create", "--name", "n", "--runner-token-file", path)
 	if res.code == 0 {
 		t.Error("no error")
 	}

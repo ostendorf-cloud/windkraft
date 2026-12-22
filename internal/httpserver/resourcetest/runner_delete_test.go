@@ -80,7 +80,7 @@ func TestDeletedRunnerLeavesItsHistory(t *testing.T) {
 	if !slices.Equal(hub.dropped, []uuid.UUID{old}) {
 		t.Errorf("dropped = %v", hub.dropped)
 	}
-	if e.count("SELECT count(*) FROM runners WHERE id = $1 AND token_hash <> $2 AND deleted_at IS NOT NULL AND name = 'workstation' AND account = 'personal'", old, oldHash) != 1 ||
+	if e.count("SELECT count(*) FROM runners WHERE id = $1 AND token_hash <> $2 AND deleted_at IS NOT NULL AND name = 'workstation'", old, oldHash) != 1 ||
 		e.count("SELECT count(*) FROM runners WHERE token_hash = $1", oldHash) != 0 || token.Equal("", e.storedHash(old)) {
 		t.Error("the row, its name or its token is wrong")
 	}

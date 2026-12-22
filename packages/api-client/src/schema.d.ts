@@ -531,7 +531,7 @@ export interface paths {
         get: operations["getRunner"];
         /**
          * Change a runner
-         * @description Changes name, account, capacity and whether the runner takes new work. A disabled runner finishes its running runs.
+         * @description Changes name, capacity and whether the runner takes new work. A disabled runner finishes its running runs.
          */
         put: operations["replaceRunner"];
         post?: never;
@@ -1749,9 +1749,10 @@ export interface paths {
          *     run time and no tokens or cost. A run that did not end adds nothing. The model is the model the session was started with: the sums of a run cannot be split by the
          *     models that answered. The cost is an estimate at list price and may be partial, see `costed_requests`.
          *     `run_seconds` sums the time between start and end of the runs that started. The groups are `project`,
-         *     `account`, `model`, `task`, `step`, `provider`, which is the account and the agent type of the
-         *     runner, and `agent_type`, which is the agent program of the session. `project` and `account` narrow the
-         *     runs. `merged_pull_requests` counts the tasks whose pull request was merged in the range: see
+         *     `account`, `model`, `task`, `step`, `provider`, which is the account of the run and its agent type,
+         *     and `agent_type`, which is the agent program of the session. `project` and `account` narrow the
+         *     runs. A run of a chat or of the sorting of a message has no project and no task. A run without a
+         *     project, task or account has the key and label `""` in that group. `merged_pull_requests` counts the tasks whose pull request was merged in the range: see
          *     `UsageReport`. A range that is empty, longer than 366 days or malformed is answered with a problem.
          */
         get: operations["getUsage"];
@@ -1801,7 +1802,7 @@ export interface paths {
         /**
          * Replace the budgets of the accounts
          * @description Replaces the list. An account that is not in it has no budget afterwards. The scheduler starts no new
-         *     run on a runner of an account that spent its daily budget in the current UTC day or its monthly budget
+         *     run for an account that spent its daily budget in the current UTC day or its monthly budget
          *     in the current UTC month. A run that is running finishes. An account twice in the list, an account with
          *     neither a daily nor a monthly value or an amount that is not above zero is answered with a problem.
          */
@@ -2454,10 +2455,10 @@ export interface components {
         AgentType: "claude" | "codex" | "opencode" | "antigravity";
         /**
          * @description How many runs of one agent type the runner runs at once. The account of a capacity is not part of it: a
-         *     capacity that stays keeps its account, and a new capacity takes the account label of the runner, or an
-         *     account of its own, `<label>-<agent_type>`, when the label belongs to another program. A new capacity
-         *     with 0 slots is not stored. Set the account on the Providers page or with
-         *     `PUT /provider-accounts/{name}/runners/{runner_id}`.
+         *     capacity that has an account keeps it. A new capacity, and one without an account that is written again,
+         *     gets the only account of the family of its program. With none or several it has no account, and no run
+         *     starts on it. No account is created. A new capacity with 0 slots is not stored. Set the account on the
+         *     Providers page or with `PUT /provider-accounts/{name}/runners/{runner_id}`.
          */
         RunnerCapacity: {
             agent_type: components["schemas"]["AgentType"];
@@ -2498,8 +2499,11 @@ export interface components {
             agent_type: components["schemas"]["AgentType"];
             /** @example 2 */
             slots: number;
-            /** @example claude-a */
-            account: string;
+            /**
+             * @description `null` means no account, and no run starts.
+             * @example claude-a
+             */
+            account: string | null;
             sign_in: components["schemas"]["RunnerSignIn"];
         };
         SignInStart: {
@@ -2534,11 +2538,6 @@ export interface components {
             id: string;
             /** @example workstation */
             name: string;
-            /**
-             * @description A label for the agent login of the host. Runners with the same account share a usage limit.
-             * @example personal
-             */
-            account: string;
             enabled: boolean;
             /** @description Whether the runs of this runner get a read-only token for this API, in the variable WINDKRAFT_TOKEN. */
             read_access: boolean;
@@ -2638,7 +2637,6 @@ export interface components {
         };
         RunnerWrite: {
             name: string;
-            account: string;
             enabled: boolean;
             /** @description Whether the runs of this runner get a read-only token for this API, in the variable WINDKRAFT_TOKEN. */
             read_access: boolean;
@@ -3660,7 +3658,7 @@ export interface components {
             observed_at: string;
             unavailable: components["schemas"]["ProviderLimitUnavailable"] | null;
         };
-        /** @description The tokens the runs of the account used, input and output. */
+        /** @description The tokens the runs of the account used, of all four kinds, input, output, cache read and cache write. */
         ProviderAccountUsage: {
             /**
              * Format: int64
@@ -3771,8 +3769,8 @@ export interface components {
             until: string;
         };
         /**
-         * @description The dimension a report splits by. `provider` is the account and the agent type of the runner of the
-         *     session, such as `personal/claude`. `agent_type` is the agent program of the session: `claude`, `codex`,
+         * @description The dimension a report splits by. `provider` is the account of the run and its agent type, such as
+         *     `personal/claude`, and `""` for a run without an account. `agent_type` is the agent program of the session: `claude`, `codex`,
          *     `antigravity` or `opencode`.
          * @enum {string}
          */
@@ -3815,7 +3813,7 @@ export interface components {
              * @description The UTC day the runs ended.
              */
             day: string;
-            /** @description The project id, the account, the model, the task id, the step key or the provider. `null` without a group. */
+            /** @description The project id, the account, the model, the task id, the step key or the provider. `null` without a group, `""` for a run without a project, task or account. */
             key: string | null;
             /** @description The name of the project, `#number title` of a task, the name of a step, otherwise the same as `key`. */
             label: string | null;
@@ -7081,7 +7079,7 @@ export interface operations {
                 group_by?: components["schemas"]["UsageGroupBy"];
                 /** @description Only the runs of tasks of this project. */
                 project?: string;
-                /** @description Only the runs on runners with this provider account. */
+                /** @description Only the runs of this account. */
                 account?: string;
             };
             header?: never;
@@ -7114,7 +7112,7 @@ export interface operations {
                 group_by?: components["schemas"]["UsageGroupBy"];
                 /** @description Only the runs of tasks of this project. */
                 project?: string;
-                /** @description Only the runs on runners with this provider account. */
+                /** @description Only the runs of this account. */
                 account?: string;
             };
             header?: never;

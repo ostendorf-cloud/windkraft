@@ -55,7 +55,6 @@ export function projectBody(values: ProjectValues): Schemas['ProjectCreate'] {
 
 export interface RunnerValues {
   name: string
-  account: string
   enabled: boolean
   /** Whether the runs of the runner get a read-only token for the API. */
   readAccess: boolean
@@ -73,10 +72,6 @@ export function validateRunner(values: RunnerValues): FormErrors {
   const name = values.name.trim()
   if (name === '') errors.name = 'errors.field.required'
   else if (name.length > 60) errors.name = 'errors.field.too_long'
-  const account = values.account.trim()
-  if (account === '') errors.account = 'errors.field.required'
-  else if (account.length > 60) errors.account = 'errors.field.too_long'
-  else if (!accountPattern.test(account)) errors.account = 'errors.field.invalid_format'
   for (const [type, text] of Object.entries(values.slots)) {
     const slots = Number(text)
     if (text.trim() === '' || !Number.isInteger(slots) || slots < 0 || slots > 50) {
@@ -89,7 +84,6 @@ export function validateRunner(values: RunnerValues): FormErrors {
 export function runnerBody(values: RunnerValues): Schemas['RunnerWrite'] {
   return {
     name: values.name.trim(),
-    account: values.account.trim(),
     enabled: values.enabled,
     read_access: values.readAccess,
     capacity: agentTypes.map((type) => ({ agent_type: type, slots: Number(values.slots[type] ?? 0) })),
@@ -102,7 +96,6 @@ export function runnerValues(runner: Schemas['Runner']): RunnerValues {
   for (const item of runner.capacity) slots[item.agent_type] = String(item.slots)
   return {
     name: runner.name,
-    account: runner.account,
     enabled: runner.enabled,
     readAccess: runner.read_access,
     slots,

@@ -13,7 +13,6 @@ import (
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
-	"github.com/ostendorf-cloud/windkraft/internal/provider"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
@@ -45,13 +44,12 @@ func (e *schedEnv) runnerWith(name string, readAccess bool, caps ...capacity) uu
 		list = append(list, map[string]any{"agent_type": c.agentType, "slots": c.slots})
 		types = append(types, c.agentType)
 	}
-	body := map[string]any{"name": name, "account": caps[0].account, "enabled": true, "read_access": readAccess, "capacity": list}
+	body := map[string]any{"name": name, "enabled": true, "read_access": readAccess, "capacity": list}
 	id := decode[gen.RunnerWithToken](e.t, e.do(http.MethodPost, "/runners", body), http.StatusCreated).Runner.Id
 	e.exec("UPDATE runners SET last_seen_at = $1 WHERE id = $2", e.clock.Now(), id)
 	for _, c := range caps {
 		// The account of a capacity is set on the Providers page, not by the runner write.
-		e.exec("INSERT INTO provider_accounts (name, family) VALUES ($1, $2) ON CONFLICT (name) DO NOTHING", c.account, provider.DefaultFamily(c.agentType))
-		e.exec("UPDATE runner_capacities SET account = $3 WHERE runner_id = $1 AND agent_type = $2", id, c.agentType, c.account)
+		e.putAccount(id, c.agentType, c.account)
 		e.ready(c.account)
 	}
 	e.hub.connectTypes(id, types...)
@@ -320,6 +318,28 @@ func TestALimitPauseMovesAReadyTaskToAnotherRunner(t *testing.T) {
 	}
 }
 
+func TestARunnerWithoutAnAccountMovesAReadyTaskToAnotherRunner(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	w := e.workflow("flow", "build")
+	project := e.project("shop", w.Id)
+	bound := e.runnerWith("bound", true, capacity{"claude", "claude-a", 1})
+	other := e.runnerWith("other", true, capacity{"claude", "claude-b", 1})
+
+	task := e.started(project.Id)
+	e.exec("UPDATE tasks SET runner_id = $2 WHERE id = $1", task.Id, bound)
+	e.exec("UPDATE runner_capacities SET account = NULL WHERE runner_id = $1", bound)
+
+	e.tick()
+	if start := e.hub.lastStart(t); start.TaskID != task.Id || start.Resume {
+		t.Fatalf("start = %+v", start)
+	}
+	var runner uuid.UUID
+	if err := e.pool.QueryRow(t.Context(), "SELECT runner_id FROM tasks WHERE id = $1", task.Id).Scan(&runner); err != nil || runner != other {
+		t.Errorf("the task is on %v, want %v: %v", runner, other, err)
+	}
+}
+
 func TestAMoveNeverWidensTheReadAccessOrLeavesTheAllowedRunners(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
@@ -478,7 +498,7 @@ func TestAttachAndDetachPutAnAccountOnARunner(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
 	runner := decode[gen.RunnerWithToken](t, e.do(http.MethodPost, "/runners", map[string]any{
-		"name": "r1", "account": "host", "enabled": true, "read_access": true, "capacity": []map[string]any{{"agent_type": "claude", "slots": 2}},
+		"name": "r1", "enabled": true, "read_access": true, "capacity": []map[string]any{{"agent_type": "claude", "slots": 2}},
 	}), http.StatusCreated).Runner
 	for _, n := range []string{"claude-a", "claude-b"} {
 		decode[gen.ProviderAccount](t, e.do(http.MethodPost, "/provider-accounts", providerBody(n, "anthropic", "subscription", 20)), http.StatusCreated)
@@ -486,9 +506,8 @@ func TestAttachAndDetachPutAnAccountOnARunner(t *testing.T) {
 	decode[gen.ProviderAccount](t, e.do(http.MethodPost, "/provider-accounts", providerBody("codex-a", "openai", "subscription", 20)), http.StatusCreated)
 	url := func(name string) string { return "/provider-accounts/" + name + "/runners/" + runner.Id.String() }
 
-	// The runner has a Claude capacity with the account label of the runner: the first account replaces it on purpose.
-	expectProblem(t, e.do(http.MethodPut, url("claude-a"), nil), http.StatusConflict, gen.InvalidState)
-	got := decode[gen.ProviderAccountRunner](t, e.do(http.MethodPut, url("claude-a")+"?replace=true", nil), http.StatusOK)
+	// The Claude capacity has no account yet, so the first one replaces nothing.
+	got := decode[gen.ProviderAccountRunner](t, e.do(http.MethodPut, url("claude-a"), nil), http.StatusOK)
 	if got.RunnerId != runner.Id || got.RunnerName != "r1" || got.AgentType != gen.Claude || got.Slots != 2 ||
 		got.SignInCommand == nil || *got.SignInCommand != "claude auth login" || got.SignIn.State != gen.RunnerSignInStateUnknown {
 		t.Fatalf("attached = %+v, want the capacity with 2 slots, the command and an unknown sign-in", got)
@@ -510,14 +529,16 @@ func TestAttachAndDetachPutAnAccountOnARunner(t *testing.T) {
 	r := decode[gen.Runner](t, e.do(http.MethodGet, "/runners/"+runner.Id.String(), nil), http.StatusOK)
 	accounts := map[gen.AgentType]string{}
 	for _, c := range r.Capacity {
-		accounts[c.AgentType] = c.Account
+		if c.Account != nil {
+			accounts[c.AgentType] = *c.Account
+		}
 	}
 	if accounts[gen.Claude] != "claude-a" || accounts[gen.Codex] != "codex-a" {
 		t.Fatalf("capacity accounts = %v", accounts)
 	}
 	// A write of the runner keeps the accounts of the capacities that stay.
 	decode[gen.Runner](t, e.do(http.MethodPut, "/runners/"+runner.Id.String(), map[string]any{
-		"name": "r1", "account": "host", "enabled": true, "read_access": true,
+		"name": "r1", "enabled": true, "read_access": true,
 		"capacity": []map[string]any{{"agent_type": "claude", "slots": 3}, {"agent_type": "codex", "slots": 1}},
 	}), http.StatusOK)
 	if a := e.account("claude-a"); len(a.Runners) != 1 || a.Runners[0].Slots != 3 {
@@ -787,7 +808,7 @@ func TestEditingARunnerKeepsItsSignInState(t *testing.T) {
 
 	// More slots for claude and no capacity for codex any more.
 	body := map[string]any{
-		"name": "r1", "account": "claude-a", "enabled": true, "read_access": true,
+		"name": "r1", "enabled": true, "read_access": true,
 		"capacity": []map[string]any{{"agent_type": "claude", "slots": 3}},
 	}
 	got := decode[gen.Runner](t, e.do(http.MethodPut, "/runners/"+r1.String(), body), http.StatusOK)

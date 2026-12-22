@@ -212,9 +212,8 @@ type (
 		Range string `json:"range,omitempty" jsonschema:"1h, 24h, 7d, 30d or 365d; default 24h"`
 	}
 	runnerSetIn struct {
-		Ref     string         `json:"ref" jsonschema:"the ID or the name of the runner"`
-		Slots   map[string]int `json:"slots,omitempty" jsonschema:"slots by agent type, for example {\"claude\": 2}; 0 to 50; a type not named stays"`
-		Account string         `json:"account,omitempty" jsonschema:"the account label of the runner"`
+		Ref   string         `json:"ref" jsonschema:"the ID or the name of the runner"`
+		Slots map[string]int `json:"slots" jsonschema:"slots by agent type, for example {\"claude\": 2}; 0 to 50; a type not named stays"`
 	}
 	hostRefIn struct {
 		Ref string `json:"ref" jsonschema:"the ID or the name of the host"`
@@ -381,7 +380,7 @@ func (s *Server) addTools() {
 	add(s, "runner_show", "Show a runner and the work that runs on it now.", readOnly, s.runnerShow)
 	add(s, "runner_metrics", "Read the CPU, memory and disk of a runner over a range: 1h, 24h (default), 7d, 30d or 365d.", readOnly, s.runnerMetrics)
 	add(s, "runner_enable", "Enable a runner, so it gets work again. It reads the runner and writes it back: a change made in the web app at the same moment can be lost.", writes, s.runnerEnable)
-	add(s, "runner_set", "Set the slots of agent types and the account of a runner. What is not named stays. A new type with 0 slots is not added. A change made in the web app at the same moment can be lost.", writes, s.runnerSet)
+	add(s, "runner_set", "Set the slots of agent types of a runner. What is not named stays. The account of an agent type is set with attach_provider_account. A new type with 0 slots is not added. A change made in the web app at the same moment can be lost.", writes, s.runnerSet)
 	add(s, "runner_check_sign_in", "Ask a connected runner to check the sign-in of its agent programs. It does not wait: read the state later with runner_show.", writes, s.runnerCheckSignIn)
 	add(s, "runner_disable", "Disable a runner, so it gets no new work. Work that runs now finishes.", destructive, s.runnerDisable)
 	add(s, "runner_delete", "Delete a disabled runner: its registration, token, capacities and open sessions go, sessions and usage keep its name, and nothing on the machine changes. It cannot be undone. When commits that were never pushed could be lost, the answer lists the tasks: set discard_unpushed only after the person agreed.", destructive, s.runnerDelete)
@@ -1278,9 +1277,8 @@ func (s *Server) switchRunner(ctx context.Context, ref string, enabled bool) (an
 }
 
 func (s *Server) runnerSet(ctx context.Context, in runnerSetIn) (any, error) {
-	account := strings.TrimSpace(in.Account)
-	if len(in.Slots) == 0 && account == "" {
-		return nil, errors.New("give slots, account or both")
+	if len(in.Slots) == 0 {
+		return nil, errors.New("give slots")
 	}
 	types := make([]string, 0, len(in.Slots))
 	for t := range in.Slots {
@@ -1297,9 +1295,6 @@ func (s *Server) runnerSet(ctx context.Context, in runnerSetIn) (any, error) {
 	}
 	return s.c.ChangeRunner(ctx, in.Ref, func(w *gen.RunnerWrite) error {
 		cli.ApplySlots(w, set)
-		if account != "" {
-			w.Account = account
-		}
 		return nil
 	})
 }

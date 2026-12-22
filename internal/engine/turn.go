@@ -608,7 +608,7 @@ func (r *ReportsHandler) turnFinished(ctx context.Context, tx *Tx, run sqlcgen.G
 			return err
 		}
 		if f.usageLimit {
-			if err := r.pause(ctx, q, run.RunnerID, run.AgentType, fin.UsageLimitUntil); err != nil {
+			if err := r.pause(ctx, q, run, fin.UsageLimitUntil); err != nil {
 				return err
 			}
 			tx.Publish(events.Event{Kind: events.KindScheduler})

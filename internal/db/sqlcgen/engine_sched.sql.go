@@ -214,7 +214,8 @@ func (q *Queries) GetAliveSession(ctx context.Context, arg GetAliveSessionParams
 }
 
 const getCapacityAccount = `-- name: GetCapacityAccount :one
-SELECT account FROM runner_capacities WHERE runner_id = $1 AND agent_type = $2
+SELECT account::text AS account FROM runner_capacities
+WHERE runner_id = $1 AND agent_type = $2 AND account IS NOT NULL
 `
 
 type GetCapacityAccountParams struct {
@@ -222,6 +223,7 @@ type GetCapacityAccountParams struct {
 	AgentType string
 }
 
+// A capacity without an account gives no row.
 func (q *Queries) GetCapacityAccount(ctx context.Context, arg GetCapacityAccountParams) (string, error) {
 	row := q.db.QueryRow(ctx, getCapacityAccount, arg.RunnerID, arg.AgentType)
 	var account string
@@ -315,7 +317,7 @@ func (q *Queries) GetPushSubscription(ctx context.Context, id uuid.UUID) (GetPus
 }
 
 const getRunForUpdate = `-- name: GetRunForUpdate :one
-SELECT r.id, r.session_id, r.attempt, r.state, s.task_id, s.initiative_id, s.message_id, s.runner_id, s.step_key, s.agent_type, s.ended
+SELECT r.id, r.session_id, r.attempt, r.state, s.task_id, s.initiative_id, s.message_id, s.runner_id, s.step_key, s.agent_type, s.ended, r.account
 FROM runs r
 JOIN sessions s ON s.id = r.session_id
 WHERE r.id = $1
@@ -334,6 +336,7 @@ type GetRunForUpdateRow struct {
 	StepKey      string
 	AgentType    string
 	Ended        bool
+	Account      *string
 }
 
 func (q *Queries) GetRunForUpdate(ctx context.Context, id uuid.UUID) (GetRunForUpdateRow, error) {
@@ -351,6 +354,7 @@ func (q *Queries) GetRunForUpdate(ctx context.Context, id uuid.UUID) (GetRunForU
 		&i.StepKey,
 		&i.AgentType,
 		&i.Ended,
+		&i.Account,
 	)
 	return i, err
 }
@@ -812,13 +816,12 @@ func (q *Queries) ListRecentComments(ctx context.Context, taskID uuid.UUID) ([]L
 }
 
 const listRunnersForScheduling = `-- name: ListRunnersForScheduling :many
-SELECT id, account, enabled, last_seen_at, read_access, refused_until
+SELECT id, enabled, last_seen_at, read_access, refused_until
 FROM runners_public
 `
 
 type ListRunnersForSchedulingRow struct {
 	ID           uuid.UUID
-	Account      string
 	Enabled      bool
 	LastSeenAt   *time.Time
 	ReadAccess   bool
@@ -836,7 +839,6 @@ func (q *Queries) ListRunnersForScheduling(ctx context.Context) ([]ListRunnersFo
 		var i ListRunnersForSchedulingRow
 		if err := rows.Scan(
 			&i.ID,
-			&i.Account,
 			&i.Enabled,
 			&i.LastSeenAt,
 			&i.ReadAccess,

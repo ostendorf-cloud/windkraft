@@ -1295,7 +1295,7 @@ ORDER BY r.id, c.agent_type
 
 type ListRunnerSlotsRow struct {
 	ID          uuid.UUID
-	Account     string
+	Account     *string
 	Enabled     bool
 	AgentType   string
 	Slots       int32

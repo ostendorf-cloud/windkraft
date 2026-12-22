@@ -406,7 +406,6 @@ type RunRecording struct {
 type Runner struct {
 	ID            uuid.UUID
 	Name          string
-	Account       string
 	Enabled       bool
 	TokenHash     []byte
 	LastSeenAt    *time.Time
@@ -427,7 +426,7 @@ type RunnerCapacity struct {
 	Slots           int32
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
-	Account         string
+	Account         *string
 	SignInState     string
 	SignInKind      *string
 	SignInEndsAt    *time.Time
@@ -463,7 +462,6 @@ type RunnerSlotChange struct {
 type RunnersPublic struct {
 	ID            uuid.UUID
 	Name          string
-	Account       string
 	Enabled       bool
 	LastSeenAt    *time.Time
 	Version       *string

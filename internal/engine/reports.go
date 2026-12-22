@@ -330,7 +330,7 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, fin R
 			}
 			cmd := Command{Kind: CmdRunFailed, RunID: &runID, Detail: f.detail, UsageLimit: f.usageLimit}
 			if f.usageLimit {
-				if err := r.pause(ctx, q, run.RunnerID, run.AgentType, fin.UsageLimitUntil); err != nil {
+				if err := r.pause(ctx, q, run, fin.UsageLimitUntil); err != nil {
 					return err
 				}
 				tx.Publish(events.Event{Kind: events.KindScheduler})
@@ -449,12 +449,12 @@ func stepByKey(steps []gen.Step, key string) (gen.Step, bool) {
 	return steps[i], true
 }
 
-// pause pauses an agent type for the account of a runner until the reset time,
-// or for an hour when the agent named none.
-func (r *ReportsHandler) pause(ctx context.Context, q *sqlcgen.Queries, runnerID uuid.UUID, agentType string, until *time.Time) error {
-	account, err := q.GetCapacityAccount(ctx, sqlcgen.GetCapacityAccountParams{RunnerID: runnerID, AgentType: agentType})
-	if err != nil {
-		return fmt.Errorf("load runner account: %w", err)
+// pause pauses an agent type for the account of a run until the reset time, or
+// for an hour when the agent named none. The capacity may hold another account
+// by now. A run without an account pauses nothing.
+func (r *ReportsHandler) pause(ctx context.Context, q *sqlcgen.Queries, run sqlcgen.GetRunForUpdateRow, until *time.Time) error {
+	if run.Account == nil {
+		return nil
 	}
 	now := r.s.now()
 	at := now.Add(DefaultLimitPause)
@@ -464,7 +464,7 @@ func (r *ReportsHandler) pause(ctx context.Context, q *sqlcgen.Queries, runnerID
 	if longest := now.Add(MaxLimitPause); at.After(longest) {
 		at = longest
 	}
-	if err := q.UpsertLimitPause(ctx, sqlcgen.UpsertLimitPauseParams{Account: account, AgentType: agentType, PausedUntil: at}); err != nil {
+	if err := q.UpsertLimitPause(ctx, sqlcgen.UpsertLimitPauseParams{Account: *run.Account, AgentType: run.AgentType, PausedUntil: at}); err != nil {
 		return fmt.Errorf("store limit pause: %w", err)
 	}
 	return nil

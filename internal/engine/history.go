@@ -52,7 +52,7 @@ func (t *tick) waitReason(p *placement, runners []*runnerState) Reason {
 	for _, ref := range p.refs {
 		for _, r := range runners {
 			if _, has := r.slots[ref.agentType]; !has || !r.connected || !r.enabled || !r.types[ref.agentType] ||
-				!ref.takes(r.accounts[ref.agentType]) {
+				r.accounts[ref.agentType] == "" || !ref.takes(r.accounts[ref.agentType]) {
 				continue
 			}
 			reason := t.reasonFor(p, r, ref)

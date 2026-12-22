@@ -143,7 +143,6 @@ test.describe('runners', () => {
     await page.getByRole('button', { name: 'New runner' }).first().click()
     const dialog = page.getByRole('dialog', { name: 'New runner' })
     await dialog.getByLabel('Name').fill(name)
-    await dialog.getByLabel('Account', { exact: true }).fill('work')
     await dialog.getByLabel('Slots for claude').fill('2')
     await dialog.getByRole('button', { name: 'Create runner' }).click()
 
@@ -154,7 +153,7 @@ test.describe('runners', () => {
 
     await page.reload()
     const row = page.getByRole('listitem').filter({ hasText: name }).first()
-    await expect(row).toContainText('claude: 2 slots')
+    await expect(row).toContainText(/Claude Code:.*2 slots/)
     // The token is shown once. The server does not give it again.
     await expect(page.locator('input[value^="wkr_"]')).toHaveCount(0)
 

@@ -216,9 +216,8 @@ test.describe('runners', () => {
     await page.goto('/en-US/runners')
     await page.getByRole('button', { name: 'New runner' }).first().click()
     const dialog = page.getByRole('dialog', { name: 'New runner' })
-    await expect(dialog.getByText(/pause together when it hits a usage limit/)).toBeVisible()
     await dialog.getByLabel('Name').fill('build-box')
-    await dialog.getByLabel('Account', { exact: true }).fill('work')
+    await expect(dialog.getByLabel('Account', { exact: true })).toHaveCount(0)
     await dialog.getByLabel('Slots for claude').fill('3')
     await dialog.getByRole('button', { name: 'Create runner' }).click()
 
@@ -236,7 +235,13 @@ test.describe('runners', () => {
     // The search looks at real state: the cache of the runner list is in it.
     expect(state).toContain('workstation')
     await expect(page.getByText('build-box')).toBeVisible()
-    await expect(page.getByText('claude: 3 slots')).toBeVisible()
+    // There are two accounts of Claude Code, so the runner gets none and the card says where to put one.
+    const row = page.getByRole('listitem').filter({ hasText: 'build-box' }).first()
+    await expect(row).toContainText(/Claude Code:\s+no account, starts no run.*3 slots/)
+    await expect(row.getByRole('link', { name: 'Put one on in Providers' })).toHaveAttribute(
+      'href',
+      '/en-US/providers',
+    )
   })
 
   test('the token is replaced after a question and shows once', async ({ page }) => {

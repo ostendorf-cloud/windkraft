@@ -500,7 +500,7 @@ func (e *env) addRunner(name string, enabled bool) (uuid.UUID, string) {
 	if err != nil {
 		e.t.Fatalf("token: %v", err)
 	}
-	id := e.queryID(`INSERT INTO runners (name, account, enabled, token_hash) VALUES ($1, 'acc', $2, $3) RETURNING id`, name, enabled, hash)
+	id := e.queryID(`INSERT INTO runners (name, enabled, token_hash) VALUES ($1, $2, $3) RETURNING id`, name, enabled, hash)
 	return id, tok
 }
 

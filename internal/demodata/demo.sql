@@ -76,18 +76,20 @@ INSERT INTO limit_pauses (account, agent_type, paused_until) VALUES
 
 -- Runners and hosts ----------------------------------------------------------------------------------
 
-INSERT INTO runners (id, name, account, enabled, token_hash, last_seen_at, version, agent_types, problems, read_access, refused_reason, refused_until, created_at) VALUES
-(pg_temp.u(401), 'runner-berlin', 'team-anthropic', true, pg_temp.hash('demo runner 1'), pg_temp.ago(0), '0.7.1', '{claude,codex}', '{}', true, NULL, NULL, pg_temp.ago(60*24*30)),
-(pg_temp.u(402), 'runner-offline', 'team-openai', true, pg_temp.hash('demo runner 2'), pg_temp.ago(60*24*3), '0.7.0', '{codex}', '{"gh is not signed in on this host"}', true, NULL, NULL, pg_temp.ago(60*24*28)),
-(pg_temp.u(403), 'runner-refused', 'team-anthropic', true, pg_temp.hash('demo runner 3'), pg_temp.ago(4), '0.7.1', '{claude}', '{"git is older than 2.40","the work directory is on a full disk"}', true, 'preflight', pg_temp.ahead(25), pg_temp.ago(60*24*12)),
-(pg_temp.u(404), 'runner-signed-out', 'google-lab', true, pg_temp.hash('demo runner 4'), pg_temp.ago(1), '0.7.1', '{antigravity,opencode}', '{}', true, NULL, NULL, pg_temp.ago(60*24*9)),
-(pg_temp.u(405), 'runner-disabled-with-a-very-long-name-that-fills-the-field', 'local-models', false, pg_temp.hash('demo runner 5'), pg_temp.ago(60*24*14), '0.6.2', '{opencode}', '{}', false, NULL, NULL, pg_temp.ago(60*24*60));
+INSERT INTO runners (id, name, enabled, token_hash, last_seen_at, version, agent_types, problems, read_access, refused_reason, refused_until, created_at) VALUES
+(pg_temp.u(401), 'runner-berlin', true, pg_temp.hash('demo runner 1'), pg_temp.ago(0), '0.7.1', '{claude,codex}', '{}', true, NULL, NULL, pg_temp.ago(60*24*30)),
+(pg_temp.u(402), 'runner-offline', true, pg_temp.hash('demo runner 2'), pg_temp.ago(60*24*3), '0.7.0', '{codex}', '{"gh is not signed in on this host"}', true, NULL, NULL, pg_temp.ago(60*24*28)),
+(pg_temp.u(403), 'runner-refused', true, pg_temp.hash('demo runner 3'), pg_temp.ago(4), '0.7.1', '{claude}', '{"git is older than 2.40","the work directory is on a full disk"}', true, 'preflight', pg_temp.ahead(25), pg_temp.ago(60*24*12)),
+(pg_temp.u(404), 'runner-signed-out', true, pg_temp.hash('demo runner 4'), pg_temp.ago(1), '0.7.1', '{antigravity,opencode}', '{}', true, NULL, NULL, pg_temp.ago(60*24*9)),
+(pg_temp.u(405), 'runner-disabled-with-a-very-long-name-that-fills-the-field', false, pg_temp.hash('demo runner 5'), pg_temp.ago(60*24*14), '0.6.2', '{opencode}', '{}', false, NULL, NULL, pg_temp.ago(60*24*60));
 
 INSERT INTO runner_capacities (runner_id, agent_type, slots, account, sign_in_state, sign_in_kind, sign_in_ends_at, sign_in_reason, sign_in_checked_at) VALUES
 (pg_temp.u(401), 'claude', 3, 'team-anthropic', 'signed_in', 'subscription', pg_temp.ahead(60*24*20), NULL, pg_temp.ago(5)),
 (pg_temp.u(401), 'codex', 2, 'team-openai', 'signed_in', 'api_key', NULL, NULL, pg_temp.ago(5)),
 (pg_temp.u(402), 'codex', 1, 'team-openai', 'unknown', NULL, NULL, NULL, NULL),
 (pg_temp.u(403), 'claude', 2, 'team-anthropic', 'signed_in', 'subscription', pg_temp.ahead(60*24*3), NULL, pg_temp.ago(30)),
+-- A program without an account starts no run.
+(pg_temp.u(403), 'codex', 1, NULL, 'unknown', NULL, NULL, NULL, NULL),
 (pg_temp.u(404), 'antigravity', 2, 'google-lab', 'signed_out', 'subscription', pg_temp.ago(60*24), 'expired', pg_temp.ago(2)),
 (pg_temp.u(404), 'opencode', 1, 'local-models', 'signed_in', 'api_key', NULL, NULL, pg_temp.ago(2)),
 (pg_temp.u(405), 'opencode', 0, 'local-models', 'unknown', NULL, NULL, NULL, NULL);

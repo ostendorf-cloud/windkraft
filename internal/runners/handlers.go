@@ -8,7 +8,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -113,7 +112,7 @@ func toAPI(r sqlcgen.RunnersPublic, capacities []sqlcgen.RunnerCapacity, connect
 		refused = &gen.RunnerRefusal{Reason: *r.RefusedReason, Until: *r.RefusedUntil}
 	}
 	return gen.Runner{
-		Id: r.ID, Name: r.Name, Account: r.Account, Enabled: r.Enabled, ReadAccess: r.ReadAccess,
+		Id: r.ID, Name: r.Name, Enabled: r.Enabled, ReadAccess: r.ReadAccess,
 		Connected: connected, LastSeenAt: r.LastSeenAt, Version: r.Version,
 		AgentTypes: &types, Capacity: capacity, Problems: problems, Refused: refused, Metrics: metrics,
 		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
@@ -152,42 +151,43 @@ func validate(body *gen.RunnerWrite) error {
 	return nil
 }
 
-// writeCapacities stores the capacities of a runner. A capacity that stays keeps its account:
-// the account is set on the Providers page, not here. A capacity stays only when its account has a
-// row of the family of its program, otherwise it counts as new. A new capacity takes the account of
-// the runner, or when that account is of another family, the account of the runner with the agent
-// type appended. An account that has no row yet gets one with unknown billing, so the scheduler
-// parks it until an admin sets it. A new capacity with 0 slots is off and is left out, so that no
-// account is made for a program nobody uses, unless storeOff asks for it. The caller holds the lock
-// of the provider accounts.
-func writeCapacities(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, runnerAccount string, list []gen.RunnerCapacity, storeOff bool) error {
+// writeCapacities stores the capacities of a runner. A capacity keeps its account: the account is
+// set on the Providers page, not here. A capacity stays with its account only when that has a row of
+// the family of its program. A new capacity, and one without such an account, takes the only account
+// of the family of its program, and has no account when there is none or several. No account is made
+// here. A new capacity with 0 slots is off and is left out, unless storeOff asks for it. The caller
+// holds the lock of the provider accounts.
+func writeCapacities(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, list []gen.RunnerCapacity, storeOff bool) error {
 	types := make([]string, 0, len(list))
 	slots := make([]int32, 0, len(list))
+	// An empty account is stored as none.
 	accounts := make([]string, 0, len(list))
 	existing, err := q.ListRunnerCapacities(ctx, []uuid.UUID{id})
 	if err != nil {
 		return fmt.Errorf("list runner capacities: %w", err)
 	}
-	have := make(map[string]string, len(existing))
+	have := make(map[string]*string, len(existing))
 	for _, e := range existing {
 		have[e.AgentType] = e.Account
 	}
 	for _, c := range list {
 		agentType := string(c.AgentType)
-		account, kept := have[agentType]
-		if kept {
-			family, err := q.GetProviderAccountFamily(ctx, account)
+		stored, exists := have[agentType]
+		if !exists && c.Slots == 0 && !storeOff {
+			continue
+		}
+		account := ""
+		if stored != nil {
+			family, err := q.GetProviderAccountFamily(ctx, *stored)
 			if err != nil && !db.IsNoRows(err) {
 				return fmt.Errorf("get provider account: %w", err)
 			}
-			kept = err == nil && provider.Fits(agentType, family)
-		}
-		if !kept {
-			if c.Slots == 0 && !storeOff {
-				continue
+			if err == nil && provider.Fits(agentType, family) {
+				account = *stored
 			}
-			var err error
-			if account, err = newCapacityAccount(ctx, q, runnerAccount, agentType); err != nil {
+		}
+		if account == "" {
+			if account, err = onlyAccount(ctx, q, agentType); err != nil {
 				return err
 			}
 		}
@@ -205,25 +205,16 @@ func writeCapacities(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, runn
 	return nil
 }
 
-// newCapacityAccount returns the account of a new capacity and makes its row when there is none.
-func newCapacityAccount(ctx context.Context, q *sqlcgen.Queries, runnerAccount, agentType string) (string, error) {
-	account := runnerAccount
-	family, err := q.GetProviderAccountFamily(ctx, account)
-	switch {
-	case db.IsNoRows(err):
-	case err != nil:
-		return "", fmt.Errorf("get provider account: %w", err)
-	case !provider.Fits(agentType, family):
-		account = strings.TrimRight(runnerAccount[:min(len(runnerAccount), 60-len(agentType)-1)], "-._") + "-" + agentType
-		if family, err = q.GetProviderAccountFamily(ctx, account); err == nil && !provider.Fits(agentType, family) {
-			return "", problem.Invalid(problem.FieldWithDetail("account", gen.InvalidFormat,
-				fmt.Sprintf("The account %q has the family %s, which does not fit %s.", account, family, agentType)))
-		}
+// onlyAccount returns the account of the family of a program when there is exactly one, else "".
+func onlyAccount(ctx context.Context, q *sqlcgen.Queries, agentType string) (string, error) {
+	names, err := q.ListAccountNamesOfFamily(ctx, provider.DefaultFamily(agentType))
+	if err != nil {
+		return "", fmt.Errorf("list the accounts of %s: %w", agentType, err)
 	}
-	if err := q.EnsureProviderAccount(ctx, sqlcgen.EnsureProviderAccountParams{Name: account, Family: provider.DefaultFamily(agentType)}); err != nil {
-		return "", fmt.Errorf("make provider account: %w", err)
+	if len(names) != 1 {
+		return "", nil
 	}
-	return account, nil
+	return names[0], nil
 }
 
 // noStore marks an answer that carries a token: no cache may keep it.
@@ -302,11 +293,10 @@ func (h *Handlers) ListRunners(ctx context.Context, req gen.ListRunnersRequestOb
 // RegisterParams is what a new runner needs.
 type RegisterParams struct {
 	Name       string
-	Account    string
 	Enabled    bool
 	ReadAccess bool
 	Capacity   []gen.RunnerCapacity
-	// StoreOff stores a capacity with 0 slots too, with an account of its own. The setup of a host
+	// StoreOff stores a capacity with 0 slots too. The setup of a host
 	// sets it: the person chose the program and signs in to it before raising the slots.
 	StoreOff bool
 	// NewToken makes a token and its hash. It defaults to token.Generate.
@@ -329,12 +319,12 @@ func Register(ctx context.Context, q *sqlcgen.Queries, p RegisterParams) (uuid.U
 		return uuid.Nil, "", fmt.Errorf("lock provider accounts: %w", err)
 	}
 	id, err := q.CreateRunner(ctx, sqlcgen.CreateRunnerParams{
-		Name: p.Name, Account: p.Account, Enabled: p.Enabled, ReadAccess: p.ReadAccess, TokenHash: hash,
+		Name: p.Name, Enabled: p.Enabled, ReadAccess: p.ReadAccess, TokenHash: hash,
 	})
 	if err != nil {
 		return uuid.Nil, "", fmt.Errorf("create runner: %w", err)
 	}
-	if err := writeCapacities(ctx, q, id, p.Account, p.Capacity, p.StoreOff); err != nil {
+	if err := writeCapacities(ctx, q, id, p.Capacity, p.StoreOff); err != nil {
 		return uuid.Nil, "", err
 	}
 	return id, tok, nil
@@ -367,7 +357,7 @@ func (h *Handlers) CreateRunner(ctx context.Context, req gen.CreateRunnerRequest
 	var tok string
 	err := db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
 		id, t, err := Register(ctx, q, RegisterParams{
-			Name: req.Body.Name, Account: req.Body.Account, Enabled: req.Body.Enabled, ReadAccess: req.Body.ReadAccess,
+			Name: req.Body.Name, Enabled: req.Body.Enabled, ReadAccess: req.Body.ReadAccess,
 			Capacity: req.Body.Capacity, NewToken: h.newToken,
 		})
 		if err != nil {
@@ -393,7 +383,7 @@ func (h *Handlers) GetRunner(ctx context.Context, req gen.GetRunnerRequestObject
 	return gen.GetRunner200JSONResponse(out), nil
 }
 
-// ReplaceRunner changes name, account, capacity and enabled.
+// ReplaceRunner changes name, capacity and enabled.
 func (h *Handlers) ReplaceRunner(ctx context.Context, req gen.ReplaceRunnerRequestObject) (gen.ReplaceRunnerResponseObject, error) {
 	if err := validate(req.Body); err != nil {
 		return nil, err
@@ -405,7 +395,7 @@ func (h *Handlers) ReplaceRunner(ctx context.Context, req gen.ReplaceRunnerReque
 			return fmt.Errorf("lock provider accounts: %w", err)
 		}
 		id, err := q.UpdateRunner(ctx, sqlcgen.UpdateRunnerParams{
-			ID: req.RunnerId, Name: req.Body.Name, Account: req.Body.Account, Enabled: req.Body.Enabled, ReadAccess: req.Body.ReadAccess,
+			ID: req.RunnerId, Name: req.Body.Name, Enabled: req.Body.Enabled, ReadAccess: req.Body.ReadAccess,
 		})
 		if db.IsNoRows(err) {
 			return problem.ErrNotFound
@@ -413,7 +403,7 @@ func (h *Handlers) ReplaceRunner(ctx context.Context, req gen.ReplaceRunnerReque
 		if err != nil {
 			return fmt.Errorf("update runner: %w", err)
 		}
-		if err := writeCapacities(ctx, q, id, req.Body.Account, req.Body.Capacity, false); err != nil {
+		if err := writeCapacities(ctx, q, id, req.Body.Capacity, false); err != nil {
 			return err
 		}
 		out, err = h.read(ctx, q, id)

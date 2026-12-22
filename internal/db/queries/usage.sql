@@ -107,6 +107,9 @@ WHERE id IN (
 -- group_by is '', 'project', 'account', 'model', 'task', 'step', 'provider' or
 -- 'agent_type'. The filters project_id and account narrow the runs. account_family
 -- is the family of the account for the groups account and provider, else ''.
+-- The account is the one of the run. A turn of a chat and the sorting of a
+-- message have no project and no task. A missing project, task or account
+-- gives the key and label ''.
 -- A run that ended without usage counts as a run with its run time and no
 -- tokens or cost, a live run has no day. The key of a project
 -- is its id, with the current name as label. The key of a task is its id, with
@@ -116,26 +119,26 @@ WHERE id IN (
 -- name: UsageReport :many
 SELECT
     date_trunc('day', r.ended_at AT TIME ZONE 'UTC')::date AS day,
-    CASE @group_by::text
+    COALESCE(CASE @group_by::text
         WHEN 'project' THEN t.project_id::text
-        WHEN 'account' THEN rn.account
+        WHEN 'account' THEN r.account
         WHEN 'model' THEN s.model
         WHEN 'task' THEN t.id::text
         WHEN 'step' THEN COALESCE(s.step_key, '')
-        WHEN 'provider' THEN rn.account || '/' || s.agent_type
+        WHEN 'provider' THEN r.account || '/' || s.agent_type
         WHEN 'agent_type' THEN s.agent_type
         ELSE ''
-    END::text AS key,
-    CASE @group_by::text
+    END, '')::text AS key,
+    COALESCE(CASE @group_by::text
         WHEN 'project' THEN p.name
-        WHEN 'account' THEN rn.account
+        WHEN 'account' THEN r.account
         WHEN 'model' THEN s.model
         WHEN 'task' THEN '#' || t.number || ' ' || t.title
         WHEN 'step' THEN COALESCE(s.step_name, s.step_key, '')
-        WHEN 'provider' THEN rn.account || '/' || s.agent_type
+        WHEN 'provider' THEN r.account || '/' || s.agent_type
         WHEN 'agent_type' THEN s.agent_type
         ELSE ''
-    END::text AS label,
+    END, '')::text AS label,
     CASE WHEN @group_by::text IN ('account', 'provider') THEN COALESCE(pa.family, '') ELSE '' END::text AS account_family,
     count(*)::bigint AS runs,
     COALESCE(sum(r.usage_requests), 0)::bigint AS requests,
@@ -148,13 +151,12 @@ SELECT
     COALESCE(sum(EXTRACT(EPOCH FROM (r.ended_at - r.started_at))) FILTER (WHERE r.started_at IS NOT NULL), 0)::float8 AS run_seconds
 FROM runs r
 JOIN sessions s ON s.id = r.session_id
-JOIN tasks t ON t.id = s.task_id
-JOIN projects p ON p.id = t.project_id
-JOIN runners rn ON rn.id = s.runner_id
-LEFT JOIN provider_accounts pa ON pa.name = rn.account
+LEFT JOIN tasks t ON t.id = s.task_id
+LEFT JOIN projects p ON p.id = t.project_id
+LEFT JOIN provider_accounts pa ON pa.name = r.account
 WHERE r.ended_at >= @range_start::timestamptz AND r.ended_at < @range_end::timestamptz
   AND (sqlc.narg('project_id')::uuid IS NULL OR t.project_id = sqlc.narg('project_id'))
-  AND (sqlc.narg('account')::text IS NULL OR rn.account = sqlc.narg('account'))
+  AND (sqlc.narg('account')::text IS NULL OR r.account = sqlc.narg('account'))
 GROUP BY 1, 2, 3, 4
 ORDER BY 1, 3, 2;
 
@@ -164,26 +166,26 @@ ORDER BY 1, 3, 2;
 -- name: UsageSeries :many
 SELECT
     date_bin(@bucket::interval, r.ended_at, @range_start::timestamptz)::timestamptz AS bucket_start,
-    CASE @group_by::text
+    COALESCE(CASE @group_by::text
         WHEN 'project' THEN t.project_id::text
-        WHEN 'account' THEN rn.account
+        WHEN 'account' THEN r.account
         WHEN 'model' THEN s.model
         WHEN 'task' THEN t.id::text
         WHEN 'step' THEN COALESCE(s.step_key, '')
-        WHEN 'provider' THEN rn.account || '/' || s.agent_type
+        WHEN 'provider' THEN r.account || '/' || s.agent_type
         WHEN 'agent_type' THEN s.agent_type
         ELSE ''
-    END::text AS key,
-    CASE @group_by::text
+    END, '')::text AS key,
+    COALESCE(CASE @group_by::text
         WHEN 'project' THEN p.name
-        WHEN 'account' THEN rn.account
+        WHEN 'account' THEN r.account
         WHEN 'model' THEN s.model
         WHEN 'task' THEN '#' || t.number || ' ' || t.title
         WHEN 'step' THEN COALESCE(s.step_name, s.step_key, '')
-        WHEN 'provider' THEN rn.account || '/' || s.agent_type
+        WHEN 'provider' THEN r.account || '/' || s.agent_type
         WHEN 'agent_type' THEN s.agent_type
         ELSE ''
-    END::text AS label,
+    END, '')::text AS label,
     CASE WHEN @group_by::text IN ('account', 'provider') THEN COALESCE(pa.family, '') ELSE '' END::text AS account_family,
     count(*)::bigint AS runs,
     COALESCE(sum(r.usage_requests), 0)::bigint AS requests,
@@ -196,13 +198,12 @@ SELECT
     COALESCE(sum(EXTRACT(EPOCH FROM (r.ended_at - r.started_at))) FILTER (WHERE r.started_at IS NOT NULL), 0)::float8 AS run_seconds
 FROM runs r
 JOIN sessions s ON s.id = r.session_id
-JOIN tasks t ON t.id = s.task_id
-JOIN projects p ON p.id = t.project_id
-JOIN runners rn ON rn.id = s.runner_id
-LEFT JOIN provider_accounts pa ON pa.name = rn.account
+LEFT JOIN tasks t ON t.id = s.task_id
+LEFT JOIN projects p ON p.id = t.project_id
+LEFT JOIN provider_accounts pa ON pa.name = r.account
 WHERE r.ended_at >= @range_start::timestamptz AND r.ended_at < @range_end::timestamptz
   AND (sqlc.narg('project_id')::uuid IS NULL OR t.project_id = sqlc.narg('project_id'))
-  AND (sqlc.narg('account')::text IS NULL OR rn.account = sqlc.narg('account'))
+  AND (sqlc.narg('account')::text IS NULL OR r.account = sqlc.narg('account'))
 GROUP BY 1, 2, 3, 4
 ORDER BY 1, 3, 2;
 
@@ -226,8 +227,7 @@ WHERE c.state = 'finished' AND c.outcome = 'ok' AND c.action IN ('merge_pull_req
   AND (sqlc.narg('account')::text IS NULL OR EXISTS (
         SELECT 1 FROM runs r
         JOIN sessions s ON s.id = r.session_id
-        JOIN runners rn ON rn.id = s.runner_id
-        WHERE s.task_id = c.task_id AND r.ended_at IS NOT NULL AND rn.account = sqlc.narg('account')))
+        WHERE s.task_id = c.task_id AND r.ended_at IS NOT NULL AND r.account = sqlc.narg('account')))
 GROUP BY 1, 2, 3
 ORDER BY 1, 3, 2;
 
@@ -247,8 +247,7 @@ WHERE c.state = 'finished' AND c.outcome = 'ok' AND c.action IN ('merge_pull_req
   AND (sqlc.narg('account')::text IS NULL OR EXISTS (
         SELECT 1 FROM runs r
         JOIN sessions s ON s.id = r.session_id
-        JOIN runners rn ON rn.id = s.runner_id
-        WHERE s.task_id = c.task_id AND r.ended_at IS NOT NULL AND rn.account = sqlc.narg('account')))
+        WHERE s.task_id = c.task_id AND r.ended_at IS NOT NULL AND r.account = sqlc.narg('account')))
 GROUP BY 1, 2, 3
 ORDER BY 1, 3, 2;
 
@@ -263,8 +262,7 @@ WHERE c.state = 'finished' AND c.outcome = 'ok' AND c.action IN ('merge_pull_req
   AND (sqlc.narg('account')::text IS NULL OR EXISTS (
         SELECT 1 FROM runs r
         JOIN sessions s ON s.id = r.session_id
-        JOIN runners rn ON rn.id = s.runner_id
-        WHERE s.task_id = c.task_id AND r.ended_at IS NOT NULL AND rn.account = sqlc.narg('account')));
+        WHERE s.task_id = c.task_id AND r.ended_at IS NOT NULL AND r.account = sqlc.narg('account')));
 
 -- The sums of all ended runs of one task by the step of the session, with the
 -- runs that are live now. A run without usage counts as a run and adds no
@@ -305,8 +303,8 @@ WHERE s.task_id = @task_id;
 -- of the session.
 -- name: UsageMetrics :many
 SELECT
-    p.name AS project,
-    rn.account AS account,
+    COALESCE(p.name, '')::text AS project,
+    COALESCE(r.account, '')::text AS account,
     s.agent_type AS agent_type,
     s.model AS model,
     COALESCE(sum(r.usage_input_tokens), 0)::bigint AS input_tokens,
@@ -317,29 +315,27 @@ SELECT
     COALESCE(sum(EXTRACT(EPOCH FROM (r.ended_at - r.started_at))) FILTER (WHERE r.started_at IS NOT NULL), 0)::float8 AS run_seconds
 FROM runs r
 JOIN sessions s ON s.id = r.session_id
-JOIN tasks t ON t.id = s.task_id
-JOIN projects p ON p.id = t.project_id
-JOIN runners rn ON rn.id = s.runner_id
+LEFT JOIN tasks t ON t.id = s.task_id
+LEFT JOIN projects p ON p.id = t.project_id
 WHERE r.ended_at IS NOT NULL
-GROUP BY p.name, rn.account, s.agent_type, s.model
-ORDER BY p.name, rn.account, s.agent_type, s.model;
+GROUP BY 1, 2, 3, 4
+ORDER BY 1, 2, 3, 4;
 
 -- The runs by state, for the metrics.
 -- name: RunCountsForMetrics :many
 SELECT
-    p.name AS project,
-    rn.account AS account,
+    COALESCE(p.name, '')::text AS project,
+    COALESCE(r.account, '')::text AS account,
     s.agent_type AS agent_type,
     s.model AS model,
     r.state AS state,
     count(*)::bigint AS runs
 FROM runs r
 JOIN sessions s ON s.id = r.session_id
-JOIN tasks t ON t.id = s.task_id
-JOIN projects p ON p.id = t.project_id
-JOIN runners rn ON rn.id = s.runner_id
-GROUP BY p.name, rn.account, s.agent_type, s.model, r.state
-ORDER BY p.name, rn.account, s.agent_type, s.model, r.state;
+LEFT JOIN tasks t ON t.id = s.task_id
+LEFT JOIN projects p ON p.id = t.project_id
+GROUP BY 1, 2, 3, 4, 5
+ORDER BY 1, 2, 3, 4, 5;
 
 -- name: ListAccountBudgets :many
 SELECT account, monthly_cost_micros, daily_cost_micros, created_at, updated_at
@@ -358,13 +354,11 @@ FROM jsonb_to_recordset(@budgets::jsonb) AS b(account text, monthly_cost_micros 
 
 -- The estimated cost per account of the runs that ended since a time.
 -- name: AccountCostSince :many
-SELECT rn.account AS account, COALESCE(sum(r.usage_cost_micros), 0)::bigint AS cost_micros
+SELECT r.account::text AS account, COALESCE(sum(r.usage_cost_micros), 0)::bigint AS cost_micros
 FROM runs r
-JOIN sessions s ON s.id = r.session_id
-JOIN runners rn ON rn.id = s.runner_id
-WHERE r.ended_at >= @since::timestamptz AND r.usage_cost_micros IS NOT NULL
-GROUP BY rn.account
-ORDER BY rn.account;
+WHERE r.ended_at >= @since::timestamptz AND r.usage_cost_micros IS NOT NULL AND r.account IS NOT NULL
+GROUP BY r.account
+ORDER BY r.account;
 
 -- The number of tasks that stopped at a limit, by project, for the metrics.
 -- name: LimitReachedTasksByProject :many

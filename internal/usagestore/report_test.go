@@ -22,13 +22,13 @@ type world struct {
 	workflow uuid.UUID
 	projects map[string]uuid.UUID
 	tasks    map[string]uuid.UUID
-	runners  map[string]uuid.UUID
+	runner   uuid.UUID
 	attempt  int
 }
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	w := &world{t: t, pool: newPool(t), projects: map[string]uuid.UUID{}, tasks: map[string]uuid.UUID{}, runners: map[string]uuid.UUID{}}
+	w := &world{t: t, pool: newPool(t), projects: map[string]uuid.UUID{}, tasks: map[string]uuid.UUID{}}
 	w.workflow = w.insert(`INSERT INTO workflows (name, document) VALUES ('w', '{"shape":1,"steps":[{}]}') RETURNING id`)
 	return w
 }
@@ -78,8 +78,8 @@ func (w *world) run(s runSpec) {
 	if _, ok := w.tasks[s.task]; !ok {
 		w.tasks[s.task] = w.insert(`INSERT INTO tasks (project_id, title, state, created_by) VALUES ($1, $2, 'new', 'agent') RETURNING id`, w.projects[s.project], "Task "+s.task)
 	}
-	if _, ok := w.runners[s.account]; !ok {
-		w.runners[s.account] = w.insert(`INSERT INTO runners (name, account, enabled, token_hash) VALUES ($1::text, $1::text, true, sha256(convert_to($1::text, 'UTF8'))) RETURNING id`, s.account)
+	if w.runner == uuid.Nil {
+		w.runner = w.insert(`INSERT INTO runners (name, enabled, token_hash) VALUES ('box', true, sha256('box'::bytea)) RETURNING id`)
 	}
 	w.attempt++
 	stepKey, stepName := s.stepKey, s.stepName
@@ -91,7 +91,7 @@ func (w *world) run(s runSpec) {
 	}
 	session := w.insert(`INSERT INTO sessions (task_id, step_key, step_name, runner_id, account, agent_type, model, ended)
 		VALUES ($1, $2, $3, $4, 'p', $5, $6, $7) RETURNING id`,
-		w.tasks[s.task], stepKey, stepName, w.runners[s.account], s.agentType, s.model, s.stepKey != "")
+		w.tasks[s.task], stepKey, stepName, w.runner, s.agentType, s.model, s.stepKey != "")
 	var ended *time.Time
 	if s.state != "starting" && s.state != "running" {
 		ended = &s.endedAt
@@ -100,7 +100,8 @@ func (w *world) run(s runSpec) {
 	if !s.startedAt.IsZero() {
 		started = &s.startedAt
 	}
-	run := w.insert(`INSERT INTO runs (session_id, attempt, state, started_at, ended_at) VALUES ($1, 1, $2, $3, $4) RETURNING id`, session, s.state, started, ended)
+	// The account that did the work is the one of the run.
+	run := w.insert(`INSERT INTO runs (session_id, attempt, state, started_at, ended_at, account) VALUES ($1, 1, $2, $3, $4, NULLIF($5, '')) RETURNING id`, session, s.state, started, ended, s.account)
 	if u := s.usage; u != nil {
 		if _, err := w.pool.Exec(w.t.Context(), `UPDATE runs SET usage_requests = $2, usage_costed_requests = $3, usage_input_tokens = $4,
 			usage_output_tokens = $5, usage_cache_read_tokens = $6, usage_cache_creation_tokens = $7, usage_cost_micros = $8 WHERE id = $1`,
@@ -578,12 +579,12 @@ func TestSeries(t *testing.T) {
 
 func i32(n int32) *int32 { return &n }
 
-// check seeds a finished check of a task. The task and the runner of the
-// account must exist: seed a run first.
-func (w *world) check(task, account, action, outcome string, finishedAt time.Time) {
+// check seeds a finished check of a task. The task must exist and a run must
+// be seeded first.
+func (w *world) check(task, action, outcome string, finishedAt time.Time) {
 	w.t.Helper()
 	if _, err := w.pool.Exec(w.t.Context(), `INSERT INTO checks (task_id, runner_id, step_key, action, state, timeout_seconds, outcome, finished_at)
-		VALUES ($1, $2, 'merge', $3, 'finished', 60, $4, $5)`, w.tasks[task], w.runners[account], action, outcome, finishedAt); err != nil {
+		VALUES ($1, $2, 'merge', $3, 'finished', 60, $4, $5)`, w.tasks[task], w.runner, action, outcome, finishedAt); err != nil {
 		w.t.Fatalf("seed check: %v", err)
 	}
 }
@@ -679,11 +680,11 @@ func TestReportMergedPullRequests(t *testing.T) {
 	w.run(runSpec{project: "q", task: "two", account: "acc2", model: "m", endedAt: d1, usage: u(1, 10, 5, 100_000)})
 	// Task one has both merge checks on day 1: it counts once. Task two merged
 	// on day 2, which has no run. A failed check and a wait_for_ci do not count.
-	w.check("one", "acc1", "wait_for_merge", "ok", d1.Add(time.Hour))
-	w.check("one", "acc1", "merge_pull_request", "ok", d1.Add(2*time.Hour))
-	w.check("two", "acc2", "merge_pull_request", "ok", at(2026, 12, 2, 9, 0))
-	w.check("two", "acc2", "merge_pull_request", "failed", at(2026, 12, 1, 9, 0))
-	w.check("two", "acc2", "wait_for_ci", "ok", at(2026, 12, 1, 9, 0))
+	w.check("one", "wait_for_merge", "ok", d1.Add(time.Hour))
+	w.check("one", "merge_pull_request", "ok", d1.Add(2*time.Hour))
+	w.check("two", "merge_pull_request", "ok", at(2026, 12, 2, 9, 0))
+	w.check("two", "merge_pull_request", "failed", at(2026, 12, 1, 9, 0))
+	w.check("two", "wait_for_ci", "ok", at(2026, 12, 1, 9, 0))
 
 	merged := func(r usagestore.Row) int64 {
 		if r.Merged == nil {
@@ -725,7 +726,7 @@ func TestReportMergedPullRequests(t *testing.T) {
 		t.Errorf("account filter merged = %d, %v, want 1", rep.Merged, err)
 	}
 	// An account that never ran the task does not get its merge.
-	w.check("one", "acc1", "merge_pull_request", "ok", at(2026, 12, 3, 9, 0))
+	w.check("one", "merge_pull_request", "ok", at(2026, 12, 3, 9, 0))
 	rep, err = store.Report(t.Context(), day(12, 3), day(12, 4), usagestore.GroupNone, usagestore.Filter{Account: &acc2})
 	if err != nil || rep.Merged != 0 || len(rep.Rows) != 0 {
 		t.Errorf("foreign account = %+v, %v, want no merge", rep, err)
@@ -734,5 +735,57 @@ func TestReportMergedPullRequests(t *testing.T) {
 	ser, err := store.Series(t.Context(), at(2026, 12, 1, 0, 0), at(2026, 12, 3, 0, 0), usagestore.Bucket1d, usagestore.GroupNone, usagestore.Filter{})
 	if err != nil || ser.Merged != 2 || len(ser.Points) != 2 || ser.Points[1].Merged == nil || *ser.Points[1].Merged != 1 || ser.Points[1].Runs != 0 {
 		t.Errorf("series = %+v, %v, want a point for the merge on day 2", ser, err)
+	}
+}
+
+// A run without an account counts in the totals and as no account, and against no budget. A turn or
+// a sorting has no project, which is no error.
+func TestRunsWithoutAccountOrProject(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.run(runSpec{project: "alpha", account: "api", model: "m1", endedAt: at(2026, 12, 1, 10, 0), usage: u(1, 100, 50, 1_000_000)})
+	w.run(runSpec{project: "alpha", account: "", model: "m1", endedAt: at(2026, 12, 1, 11, 0), usage: u(1, 10, 5, 500_000)})
+	message := w.insert(`WITH m AS (INSERT INTO users (id, github_id, github_login, avatar_url, created_at, updated_at)
+			VALUES (uuidv7(), 1, 'octocat', 'https://example.com/a.png', now(), now()) RETURNING id)
+		INSERT INTO messages (body, created_by_user_id) SELECT 'm', id FROM m RETURNING id`)
+	session := w.insert(`INSERT INTO sessions (message_id, step_key, step_name, runner_id, account, agent_type, model)
+		VALUES ($1, 'sort', 'Sort', $2, 'api', 'claude', 'm1') RETURNING id`, message, w.runner)
+	w.insert(`INSERT INTO runs (session_id, attempt, state, ended_at, account, usage_cost_micros)
+		VALUES ($1, 1, 'succeeded', $2, 'api', 250000) RETURNING id`, session, at(2026, 12, 1, 12, 0))
+	store := usagestore.New(w.pool)
+	from, to := day(12, 1), day(12, 2)
+
+	for group, want := range map[usagestore.Group]map[string]int64{
+		usagestore.GroupNone:     {"": 1_750_000},
+		usagestore.GroupAccount:  {"api": 1_250_000, "": 500_000},
+		usagestore.GroupProvider: {"api/claude": 1_250_000, "": 500_000},
+		usagestore.GroupProject:  {w.projects["alpha"].String(): 1_500_000, "": 250_000},
+	} {
+		rep, err := store.Report(t.Context(), from, to, group, usagestore.Filter{})
+		if err != nil {
+			t.Fatalf("Report(%q): %v", group, err)
+		}
+		got := map[string]int64{}
+		for _, r := range rep.Rows {
+			got[r.Key] += r.CostMicros
+		}
+		if d := cmp.Diff(want, got); d != "" {
+			t.Errorf("by %q (-want +got):\n%s", group, d)
+		}
+		if _, err := store.Series(t.Context(), from, to, usagestore.Bucket1h, group, usagestore.Filter{}); err != nil {
+			t.Errorf("Series(%q): %v", group, err)
+		}
+	}
+	project := w.projects["alpha"]
+	rep, err := store.Report(t.Context(), from, to, usagestore.GroupNone, usagestore.Filter{ProjectID: &project})
+	if err != nil || rep.Totals.CostMicros != 1_500_000 {
+		t.Errorf("project filter = %+v, %v", rep.Totals, err)
+	}
+	if err := store.ReplaceBudgets(t.Context(), []usagestore.Budget{{Account: "api", MonthlyMicros: ptr(10_000_000)}}); err != nil {
+		t.Fatal(err)
+	}
+	budgets, err := store.Budgets(t.Context(), at(2026, 12, 1, 13, 0))
+	if err != nil || len(budgets) != 1 || budgets[0].SpentMicros != 1_250_000 {
+		t.Errorf("budgets = %+v, %v", budgets, err)
 	}
 }

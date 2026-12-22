@@ -105,7 +105,7 @@ export function runsByRunner(sessions: Schemas['Session'][]): Map<string, LiveRu
   return out
 }
 
-/** The tokens of one provider in the range. */
+/** The tokens of one account in the range. */
 export interface ProviderTokens {
   input: number
   output: number
@@ -113,12 +113,13 @@ export interface ProviderTokens {
   cacheWrite: number
 }
 
+type Account = Schemas['ProviderAccount']
+
 export interface ProviderCard {
-  /** The key of the usage API: the account and the agent type, `personal/claude`. */
-  key: string
-  label: string
+  /** The name of the account, empty for the runs without one. */
   account: string
-  agentType: string
+  /** The program of the account, or `null` when only the usage names it. */
+  agentType: Account['provider'] | null
   tokens: ProviderTokens
   /** All tokens of the range. */
   tokenTotal: number
@@ -131,45 +132,45 @@ export interface ProviderCard {
   budgetToday: number | null
   /** The part of the monthly budget spent this month, 0 and up, or `null` without a monthly budget. */
   budgetMonth: number | null
-  /** The end of the pause after a usage limit, or `null` when the provider is not paused. */
+  /** The end of the pause after a usage limit, or `null` when the account is not paused. */
   pausedUntil: string | null
+  /** The account as the server lists it, or `null` when only the usage names it. */
+  details: Account | null
 }
 
 const emptyTokens = (): ProviderTokens => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 })
 
-/** The account and the agent type of a key such as `personal/claude`. An account may hold a slash. */
-export function splitProviderKey(key: string): { account: string; agentType: string } {
-  const cut = key.lastIndexOf('/')
-  return cut < 0
-    ? { account: key, agentType: '' }
-    : { account: key.slice(0, cut), agentType: key.slice(cut + 1) }
+/** The title of a card: the name of the agent program and the account, such as `Codex: pro`. */
+export function accountTitle(
+  card: Pick<ProviderCard, 'account' | 'agentType'>,
+  t: (key: string) => string,
+): string {
+  if (card.account === '') return t('usage.noAccount')
+  return card.agentType === null ? card.account : `${t(`signIn.agent.${card.agentType}`)}: ${card.account}`
 }
 
 const percentOf = (spent: number, budget: number | null) =>
   budget !== null && budget > 0 ? (spent / budget) * 100 : null
 
 /**
- * One card per provider that has usage in the range, a budget or a pause, sorted by cost with the largest
- * first. The usage is grouped by `provider`. A budget belongs to an account and counts for each of its
- * providers; a pause belongs to an account and an agent type, as the key does.
+ * One card per account, also without usage, sorted by cost with the largest first and then by name. The usage
+ * is grouped by `account`. An account that only the usage names has a card too, and so have the runs without
+ * an account, when there are any. `accounts` is `null` while they cannot be read: the usage still shows.
  */
 export function providerCards(
   series: Schemas['UsageSeries'] | null | undefined,
+  accounts: Account[] | null | undefined,
   budgets: Schemas['Budget'][] | null | undefined,
-  scheduler: Pick<Schemas['Scheduler'], 'limit_pauses'> | null | undefined,
   now: number = Date.now(),
 ): ProviderCard[] {
   const cards = new Map<string, ProviderCard>()
   const requests = new Map<string, { requests: number; costed: number }>()
-  const card = (key: string, label: string | null): ProviderCard => {
-    let found = cards.get(key)
+  const card = (account: string): ProviderCard => {
+    let found = cards.get(account)
     if (!found) {
-      const { account, agentType } = splitProviderKey(key)
       found = {
-        key,
-        label: label ?? key,
         account,
-        agentType,
+        agentType: null,
         tokens: emptyTokens(),
         tokenTotal: 0,
         costUsd: 0,
@@ -178,15 +179,24 @@ export function providerCards(
         budgetToday: null,
         budgetMonth: null,
         pausedUntil: null,
+        details: null,
       }
-      cards.set(key, found)
+      cards.set(account, found)
     }
     return found
   }
 
+  for (const details of accounts ?? []) {
+    const found = card(details.name)
+    found.details = details
+    found.agentType = details.provider
+    const until = details.paused_until
+    if (until && new Date(until).getTime() > now) found.pausedUntil = until
+  }
+
   for (const point of series?.points ?? []) {
     if (point.key === null) continue
-    const found = card(point.key, point.label)
+    const found = card(point.key)
     found.tokens.input += point.input_tokens
     found.tokens.output += point.output_tokens
     found.tokens.cacheRead += point.cache_read_tokens
@@ -202,31 +212,21 @@ export function providerCards(
     })
   }
 
-  // A provider with a pause or a budget shows even without usage in the range.
-  for (const pause of scheduler?.limit_pauses ?? []) {
-    if (new Date(pause.paused_until).getTime() <= now) continue
-    const key = `${pause.account}/${pause.agent_type}`
-    const found = card(key, null)
-    if (found.pausedUntil === null || pause.paused_until > found.pausedUntil) {
-      found.pausedUntil = pause.paused_until
-    }
-  }
   for (const budget of budgets ?? []) {
-    const matching = [...cards.values()].filter((c) => c.account === budget.account)
-    for (const found of matching) {
-      found.budgetToday = percentOf(budget.spent_today_usd, budget.daily_usd)
-      found.budgetMonth = percentOf(budget.spent_usd, budget.monthly_usd)
-    }
+    const found = cards.get(budget.account)
+    if (!found) continue
+    found.budgetToday = percentOf(budget.spent_today_usd, budget.daily_usd)
+    found.budgetMonth = percentOf(budget.spent_usd, budget.monthly_usd)
   }
 
   for (const found of cards.values()) {
     found.tokenTotal =
       found.tokens.input + found.tokens.output + found.tokens.cacheRead + found.tokens.cacheWrite
-    const count = requests.get(found.key)
+    const count = requests.get(found.account)
     found.partial = count !== undefined && count.costed < count.requests
     found.points.sort((a, b) => a.x - b.x)
   }
-  return [...cards.values()].sort((a, b) => b.costUsd - a.costUsd || a.key.localeCompare(b.key))
+  return [...cards.values()].sort((a, b) => b.costUsd - a.costUsd || a.account.localeCompare(b.account))
 }
 
 /** The worst budget of a card, in percent: the larger of today and this month, or `null` without a budget. */

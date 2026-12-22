@@ -247,7 +247,7 @@ func TestSchedulerDisabledRunner(t *testing.T) {
 	waiting := e.started(project.Id)
 	e.exec("UPDATE tasks SET runner_id = $1 WHERE id = $2", runner, waiting.Id)
 
-	body := map[string]any{"name": "r1", "account": "a", "enabled": false, "read_access": true, "capacity": []map[string]any{{"agent_type": "claude", "slots": 1}}}
+	body := map[string]any{"name": "r1", "enabled": false, "read_access": true, "capacity": []map[string]any{{"agent_type": "claude", "slots": 1}}}
 	decode[gen.Runner](t, e.do(http.MethodPut, "/runners/"+runner.String(), body), http.StatusOK)
 	e.tick()
 	// A disabled runner finishes its running runs. A waiting task with no run
@@ -297,7 +297,7 @@ func (e *schedEnv) boundTask(project, runner uuid.UUID, lastRun string) gen.Task
 
 func (e *schedEnv) disableRunner(runner uuid.UUID) {
 	e.t.Helper()
-	body := map[string]any{"name": "r1", "account": "a", "enabled": false, "read_access": true, "capacity": []map[string]any{{"agent_type": "claude", "slots": 1}}}
+	body := map[string]any{"name": "r1", "enabled": false, "read_access": true, "capacity": []map[string]any{{"agent_type": "claude", "slots": 1}}}
 	decode[gen.Runner](e.t, e.do(http.MethodPut, "/runners/"+runner.String(), body), http.StatusOK)
 }
 

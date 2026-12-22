@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-// The numbers at a glance: the agents and, per provider, the tokens, the cost, the budget and a pause.
+// The numbers at a glance: the agents and, per account, the tokens, the cost, the budget and a pause.
 defineProps<{
   cards: ProviderCard[]
   counts: AgentCounts & { done: number }
@@ -46,8 +46,13 @@ const localePath = useLocalePath()
     </dl>
 
     <ul v-if="cards.length > 0" class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-      <li v-for="card in cards" :key="card.key" class="rounded-lg border p-3" data-testid="provider-tile">
-        <p class="font-medium break-words">{{ card.label }}</p>
+      <li
+        v-for="card in cards"
+        :key="card.account"
+        class="min-w-0 rounded-lg border p-3"
+        data-testid="provider-tile"
+      >
+        <p class="font-medium wrap-anywhere">{{ accountTitle(card, t) }}</p>
         <p class="text-sm tabular-nums">
           {{ t('overview.stats.tokens', { tokens: format.number(card.tokenTotal) }) }}
           ·

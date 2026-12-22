@@ -25,14 +25,13 @@ func (q *Queries) CountHostsOfRunner(ctx context.Context, runnerID uuid.UUID) (i
 
 const createRunner = `-- name: CreateRunner :one
 
-INSERT INTO runners (name, account, enabled, read_access, token_hash)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO runners (name, enabled, read_access, token_hash)
+VALUES ($1, $2, $3, $4)
 RETURNING id
 `
 
 type CreateRunnerParams struct {
 	Name       string
-	Account    string
 	Enabled    bool
 	ReadAccess bool
 	TokenHash  []byte
@@ -42,7 +41,6 @@ type CreateRunnerParams struct {
 func (q *Queries) CreateRunner(ctx context.Context, arg CreateRunnerParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, createRunner,
 		arg.Name,
-		arg.Account,
 		arg.Enabled,
 		arg.ReadAccess,
 		arg.TokenHash,
@@ -149,7 +147,7 @@ func (q *Queries) ExistingRunnerIDs(ctx context.Context, ids []uuid.UUID) ([]uui
 }
 
 const getRunner = `-- name: GetRunner :one
-SELECT id, name, account, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at, read_access, refused_reason, refused_until
+SELECT id, name, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at, read_access, refused_reason, refused_until
 FROM runners_public
 WHERE id = $1
 `
@@ -160,7 +158,6 @@ func (q *Queries) GetRunner(ctx context.Context, id uuid.UUID) (RunnersPublic, e
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
-		&i.Account,
 		&i.Enabled,
 		&i.LastSeenAt,
 		&i.Version,
@@ -176,7 +173,7 @@ func (q *Queries) GetRunner(ctx context.Context, id uuid.UUID) (RunnersPublic, e
 }
 
 const getRunnerByTokenHash = `-- name: GetRunnerByTokenHash :one
-SELECT id, name, account, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at, read_access
+SELECT id, name, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at, read_access
 FROM runners
 WHERE token_hash = $1 AND deleted_at IS NULL
 `
@@ -184,7 +181,6 @@ WHERE token_hash = $1 AND deleted_at IS NULL
 type GetRunnerByTokenHashRow struct {
 	ID         uuid.UUID
 	Name       string
-	Account    string
 	Enabled    bool
 	LastSeenAt *time.Time
 	Version    *string
@@ -202,7 +198,6 @@ func (q *Queries) GetRunnerByTokenHash(ctx context.Context, tokenHash []byte) (G
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
-		&i.Account,
 		&i.Enabled,
 		&i.LastSeenAt,
 		&i.Version,
@@ -240,7 +235,7 @@ func (q *Queries) GetRunnerName(ctx context.Context, id uuid.UUID) (string, erro
 
 const insertRunnerCapacities = `-- name: InsertRunnerCapacities :exec
 INSERT INTO runner_capacities (runner_id, agent_type, slots, account)
-SELECT $1::uuid, unnest($2::text[]), unnest($3::int[]), unnest($4::text[])
+SELECT $1::uuid, unnest($2::text[]), unnest($3::int[]), NULLIF(unnest($4::text[]), '')
 ON CONFLICT (runner_id, agent_type) DO UPDATE
 SET slots = EXCLUDED.slots, account = EXCLUDED.account, updated_at = now()
 `
@@ -302,7 +297,7 @@ type ListRunnerCapacitiesRow struct {
 	RunnerID        uuid.UUID
 	AgentType       string
 	Slots           int32
-	Account         string
+	Account         *string
 	SignInState     string
 	SignInKind      *string
 	SignInEndsAt    *time.Time
@@ -341,7 +336,7 @@ func (q *Queries) ListRunnerCapacities(ctx context.Context, runnerIds []uuid.UUI
 }
 
 const listRunners = `-- name: ListRunners :many
-SELECT id, name, account, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at, read_access, refused_reason, refused_until
+SELECT id, name, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at, read_access, refused_reason, refused_until
 FROM runners_public
 WHERE (name, id) > ($1::text, $2::uuid)
 ORDER BY name, id
@@ -366,7 +361,6 @@ func (q *Queries) ListRunners(ctx context.Context, arg ListRunnersParams) ([]Run
 		if err := rows.Scan(
 			&i.ID,
 			&i.Name,
-			&i.Account,
 			&i.Enabled,
 			&i.LastSeenAt,
 			&i.Version,
@@ -672,14 +666,13 @@ func (q *Queries) ShareRunnerIDs(ctx context.Context, ids []uuid.UUID) ([]uuid.U
 
 const updateRunner = `-- name: UpdateRunner :one
 UPDATE runners
-SET name = $1, account = $2, enabled = $3, read_access = $4, updated_at = now()
-WHERE id = $5 AND deleted_at IS NULL
+SET name = $1, enabled = $2, read_access = $3, updated_at = now()
+WHERE id = $4 AND deleted_at IS NULL
 RETURNING id
 `
 
 type UpdateRunnerParams struct {
 	Name       string
-	Account    string
 	Enabled    bool
 	ReadAccess bool
 	ID         uuid.UUID
@@ -688,7 +681,6 @@ type UpdateRunnerParams struct {
 func (q *Queries) UpdateRunner(ctx context.Context, arg UpdateRunnerParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, updateRunner,
 		arg.Name,
-		arg.Account,
 		arg.Enabled,
 		arg.ReadAccess,
 		arg.ID,

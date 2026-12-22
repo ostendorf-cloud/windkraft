@@ -184,7 +184,7 @@ function retry() {
           :caption="t('usage.projects.caption')"
           :name-header="t('usage.column.project')"
           :lines="projectLines"
-          :empty-name="t('usage.noStep')"
+          :empty-name="t('usage.noProject')"
         />
       </div>
     </template>

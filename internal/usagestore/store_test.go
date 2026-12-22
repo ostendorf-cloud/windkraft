@@ -35,7 +35,7 @@ func seedRun(t *testing.T, pool *pgxpool.Pool) uuid.UUID {
 		return id
 	}
 	wf := insert(`INSERT INTO workflows (name, document) VALUES ('w', '{"shape":1,"steps":[{}]}') RETURNING id`)
-	runner := insert(`INSERT INTO runners (name, account, enabled, token_hash) VALUES ('r', 'acc', true, sha256('x'::bytea)) RETURNING id`)
+	runner := insert(`INSERT INTO runners (name, enabled, token_hash) VALUES ('r', true, sha256('x'::bytea)) RETURNING id`)
 	project := insert(`INSERT INTO projects (name, repository_url, workflow_id) VALUES ('p', 'https://github.com/o/r', $1) RETURNING id`, wf)
 	task := insert(`INSERT INTO tasks (project_id, title, state, created_by) VALUES ($1, 'A task', 'new', 'agent') RETURNING id`, project)
 	session := insert(`INSERT INTO sessions (task_id, step_key, step_name, runner_id, account, agent_type, model)

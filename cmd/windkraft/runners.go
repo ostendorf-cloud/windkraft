@@ -27,7 +27,7 @@ func (a *app) runnersCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "runners",
 		Short: "List, show and change runners, read their metrics, create and delete them",
-		Long: "A runner is a host that runs agents. These commands list the runners, show one, switch one on or off, set its slots and account, read its metrics, ask it to check its sign-in, create one, make a new token and delete one.\n" +
+		Long: "A runner is a host that runs agents. These commands list the runners, show one, switch one on or off, set its slots, read its metrics, ask it to check its sign-in, create one, make a new token and delete one.\n" +
 			"A runner is named by its ID or its name. Starting, following and canceling the sign-in of an agent program in a browser stay in the web app.",
 		Args: cobra.NoArgs,
 		RunE: helpRun,
@@ -40,8 +40,8 @@ func (a *app) runnersCommand() *cobra.Command {
 func (a *app) runnersList() *cobra.Command {
 	return &cobra.Command{
 		Use:   "list",
-		Short: "List the runners with their state, slots, account and problems",
-		Long: "Lists the runners with their ID, name, whether they are enabled, whether they are connected, the slots in use and in all, the account and what they found missing on their host.\n" +
+		Short: "List the runners with their state, slots, accounts and problems",
+		Long: "Lists the runners with their ID, name, whether they are enabled, whether they are connected, the slots in use and in all, the account of each agent type and what they found missing on their host.\n" +
 			"-o json prints the runners as the API returns them.",
 		Example: "  windkraft runners list\n  windkraft runners list -o json",
 		Args:    cobra.NoArgs,
@@ -67,14 +67,31 @@ func (a *app) runnersList() *cobra.Command {
 			}
 			used := cli.RunningSlots(sessions)
 			w := a.table()
-			_, _ = fmt.Fprintln(w, "ID\tNAME\tSTATE\tCONNECTED\tSLOTS\tACCOUNT\tPROBLEMS")
+			_, _ = fmt.Fprintln(w, "ID\tNAME\tSTATE\tCONNECTED\tSLOTS\tACCOUNTS\tPROBLEMS")
 			for _, r := range runners {
 				_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%d/%d\t%s\t%s\n", r.Id, oneLine(r.Name), enabledText(r.Enabled), yesNo(r.Connected),
-					used[r.Id], cli.TotalSlots(r), oneLine(r.Account), problemsText(r.Problems))
+					used[r.Id], cli.TotalSlots(r), accountsText(r.Capacity), problemsText(r.Problems))
 			}
 			return w.Flush()
 		},
 	}
+}
+
+// accountsText is the account of each agent type, such as claude=ultra,codex=-, where - is a type without an
+// account. A runner without capacities shows a single -.
+func accountsText(capacity []gen.RunnerCapacityState) string {
+	var parts []string
+	for _, c := range capacity {
+		account := "-"
+		if c.Account != nil {
+			account = oneLine(*c.Account)
+		}
+		parts = append(parts, oneLine(string(c.AgentType))+"="+account)
+	}
+	if len(parts) == 0 {
+		return "-"
+	}
+	return strings.Join(parts, ",")
 }
 
 func enabledText(enabled bool) string {
@@ -155,7 +172,6 @@ func (a *app) printRunner(r gen.Runner, used int) {
 	row("state", enabledText(r.Enabled))
 	row("connected", yesNo(r.Connected))
 	row("slots", fmt.Sprintf("%d/%d", used, cli.TotalSlots(r)))
-	row("account", oneLine(r.Account))
 	row("read access", yesNo(r.ReadAccess))
 	row("problems", problemsText(r.Problems))
 	if r.Version != nil {
@@ -196,7 +212,7 @@ func (a *app) printSignIn(out io.Writer, capacity []gen.RunnerCapacityState) {
 		if c.SignIn.Kind != nil {
 			kind = oneLine(string(*c.SignIn.Kind))
 		}
-		_, _ = fmt.Fprintf(w, "%s\t%d\t%s\t%s\t%s\t%s\t%s\t%s\n", oneLine(string(c.AgentType)), c.Slots, oneLine(c.Account),
+		_, _ = fmt.Fprintf(w, "%s\t%d\t%s\t%s\t%s\t%s\t%s\t%s\n", oneLine(string(c.AgentType)), c.Slots, dash(c.Account),
 			oneLine(string(c.SignIn.State)), kind, dash(c.SignIn.Reason), timeText(c.SignIn.EndsAt), timeText(c.SignIn.CheckedAt))
 	}
 	_ = w.Flush()
@@ -289,32 +305,25 @@ func (a *app) runnersSwitch(enable bool) *cobra.Command {
 }
 
 func (a *app) runnersSet() *cobra.Command {
-	var (
-		slots   []string
-		account string
-	)
+	var slots []string
 	cmd := &cobra.Command{
-		Use:   "set <id|name> [--slots <type>=<n> …] [--account <label>]",
-		Short: "Set the slots of agent types and the account of a runner",
-		Long: "Sets the slots of agent types, the account label of the runner, or both. --slots repeats and takes a comma list. A type the runner has gets its slots changed, a new type is added unless its number is 0. The number is 0 to " + fmt.Sprint(cli.MaxSlots) + ". The agent types are " + agentTypesText() + ". The account an agent type signs in with is set with `windkraft providers attach`, not here.\n" +
-			"The name, whether it is enabled, whether its runs read, and every capacity you do not name stay as they are. Give at least one flag.\n" +
+		Use:   "set <id|name> --slots <type>=<n> …",
+		Short: "Set the slots of agent types of a runner",
+		Long: "Sets the slots of agent types of a runner. --slots repeats and takes a comma list. A type the runner has gets its slots changed, a new type is added unless its number is 0. The number is 0 to " + fmt.Sprint(cli.MaxSlots) + ". The agent types are " + agentTypesText() + ". The account an agent type signs in with is set with `windkraft providers attach`, not here.\n" +
+			"The name, whether it is enabled, whether its runs read, and every capacity you do not name stay as they are.\n" +
 			raceNote + "\n-o json prints the runner as the API returns it.",
-		Example: "  windkraft runners set workstation --slots claude=3\n  windkraft runners set workstation --slots claude=2,codex=1 --account personal",
+		Example: "  windkraft runners set workstation --slots claude=3\n  windkraft runners set workstation --slots claude=2,codex=1",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			f := cmd.Flags()
-			if !f.Changed("slots") && !f.Changed("account") {
-				return usagef("give --slots, --account or both")
+			if !cmd.Flags().Changed("slots") {
+				return usagef("give --slots")
 			}
 			set, err := cli.ParseSlots(slots)
 			if err != nil {
 				return usageError{err}
 			}
-			if f.Changed("slots") && len(set) == 0 {
+			if len(set) == 0 {
 				return usagef("--slots is empty: use <agent type>=<number>")
-			}
-			if f.Changed("account") && strings.TrimSpace(account) == "" {
-				return usagef("--account is empty")
 			}
 			c, err := a.client()
 			if err != nil {
@@ -322,9 +331,6 @@ func (a *app) runnersSet() *cobra.Command {
 			}
 			r, err := c.ChangeRunner(cmd.Context(), args[0], func(w *gen.RunnerWrite) error {
 				cli.ApplySlots(w, set)
-				if f.Changed("account") {
-					w.Account = strings.TrimSpace(account)
-				}
 				return nil
 			})
 			if err != nil {
@@ -339,7 +345,6 @@ func (a *app) runnersSet() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringArrayVar(&slots, "slots", nil, "slots of an agent type as <type>=<n>; repeat or comma-separate for more; a new type with 0 is not added")
-	cmd.Flags().StringVar(&account, "account", "", "the account label of the runner")
 	return cmd
 }
 
@@ -562,23 +567,21 @@ func answeredAll(r gen.Runner, asked []gen.AgentType, before map[gen.AgentType]*
 
 func (a *app) runnersCreate() *cobra.Command {
 	var (
-		name, account, tokenFile string
-		slots                    []string
+		name, tokenFile string
+		slots           []string
 	)
 	cmd := &cobra.Command{
-		Use:   "create --name <name> --account <label> --runner-token-file <path> [--slots <type>=<n> …]",
+		Use:   "create --name <name> --runner-token-file <path> [--slots <type>=<n> …]",
 		Short: "Create a runner and write its token to a file",
-		Long: "Creates a runner that is enabled and whose runs get a read-only token, as the web app does. The runner needs the token to connect.\n" +
+		Long: "Creates a runner that is enabled and whose runs get a read-only token, as the web app does. An agent type gets the only account of its program. With none or several it has no account and starts no run: put one on with `windkraft providers attach`. The runner needs the token to connect.\n" +
 			"The token is written only to the file, with mode 0600, and never printed. The file must not exist, and its folder must: an existing file is refused before the request. The file is the runner's token, not the API token that --token-file names.\n" +
 			"-o json prints the runner without the token.",
-		Example: "  windkraft runners create --name workstation --account personal --runner-token-file ~/.config/windkraft-runner/token --slots claude=2,codex=1",
+		Example: "  windkraft runners create --name workstation --runner-token-file ~/.config/windkraft-runner/token --slots claude=2,codex=1",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			switch {
 			case strings.TrimSpace(name) == "":
 				return usagef("--name is required")
-			case strings.TrimSpace(account) == "":
-				return usagef("--account is required")
 			case strings.TrimSpace(tokenFile) == "":
 				return usagef("--runner-token-file is required")
 			}
@@ -586,7 +589,7 @@ func (a *app) runnersCreate() *cobra.Command {
 			if err != nil {
 				return usageError{err}
 			}
-			in := gen.RunnerWrite{Name: strings.TrimSpace(name), Account: strings.TrimSpace(account), Enabled: true, ReadAccess: true, Capacity: []gen.RunnerCapacity{}}
+			in := gen.RunnerWrite{Name: strings.TrimSpace(name), Enabled: true, ReadAccess: true, Capacity: []gen.RunnerCapacity{}}
 			cli.ApplySlots(&in, set)
 			c, err := a.client()
 			if err != nil {
@@ -597,7 +600,6 @@ func (a *app) runnersCreate() *cobra.Command {
 	}
 	f := cmd.Flags()
 	f.StringVar(&name, "name", "", "the name of the runner (required)")
-	f.StringVar(&account, "account", "", "the account label of the runner (required)")
 	f.StringVar(&tokenFile, "runner-token-file", "", "the file for the token of the runner, made with mode 0600 (required)")
 	f.StringArrayVar(&slots, "slots", nil, "slots of an agent type as <type>=<n>; repeat or comma-separate for more; a new type with 0 is not added")
 	return cmd
