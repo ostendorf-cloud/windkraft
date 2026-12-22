@@ -106,6 +106,42 @@ func TestCheckRunsAndAnswers(t *testing.T) {
 	}
 }
 
+func mustJSON(v any) string {
+	b, _ := json.Marshal(v)
+	return string(b)
+}
+
+func TestCheckSendsTheNamesOfRepeatedChecks(t *testing.T) {
+	g := newRig(t)
+	const sha = "0123456789abcdef0123456789abcdef01234567"
+	list := func(bucket string) ghStep {
+		return ghStep{Stdout: mustJSON([]map[string]string{{"name": strings.Repeat("n", 300), "bucket": bucket, "link": "https://github.com/example/shop/actions/runs/11/job/1"}})}
+	}
+	runs := func(attempt int, conclusion string) ghStep {
+		return ghStep{Stdout: mustJSON(map[string]any{"workflow_runs": []map[string]any{{"id": 11, "run_attempt": attempt, "status": "completed", "conclusion": conclusion}}})}
+	}
+	testutil.FakeGH(t, map[string][]ghStep{
+		"view":   {{Stdout: mustJSON(map[string]string{"state": "OPEN", "headRefOid": sha})}},
+		"checks": {list("fail"), list("pass")},
+		"runs":   {runs(1, "failure"), runs(2, "success")},
+		"rerun":  {{}},
+	}, true)
+	g.start()
+	check := newCheck(gen.WaitForCi, "https://github.com/example/shop/pull/5")
+	g.srv.send(check)
+	if got := g.srv.waitCheck(check.CheckID); got.Outcome != wire.OutcomeOK || !strings.HasPrefix(got.Detail, "Failed first and passed on the repeat: nnn") {
+		t.Fatalf("got %+v", got)
+	}
+	g.srv.mu.Lock()
+	defer g.srv.mu.Unlock()
+	if len(g.srv.checkRepeats) != 1 {
+		t.Fatalf("frames = %+v", g.srv.checkRepeats)
+	}
+	if f := g.srv.checkRepeats[0]; f.CheckID != check.CheckID || len(f.Checks) != 1 || len(f.Checks[0]) != wire.MaxRepeatCheckName {
+		t.Fatalf("frame = %+v", f)
+	}
+}
+
 func TestCheckRefusesForeignPullRequest(t *testing.T) {
 	g := newRig(t)
 	dir := testutil.FakeGH(t, prState("OPEN"), true)

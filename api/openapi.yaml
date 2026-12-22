@@ -2393,7 +2393,10 @@ paths:
         A check takes no slot and is idempotent. The server sends a pending
         check again when the hello does not list it, and `RunnerCheckCancel` to
         end one. Before it acts, the runner refuses a pull request that is not
-        in the `repository_url` of the check frame.
+        in the `repository_url` of the check frame. Failed checks run again
+        once per head commit: meanwhile the check stays pending and the runner
+        sends `RunnerCheckRepeat` with their names, and with none when the
+        repeat ends without an answer.
 
         Sign-in state: the runner sends `RunnerSignInStatus` after the hello, every 10 minutes, after a sign-in, after
         a run stopped at a login screen and when the server sends `RunnerSignInCheck`. An older runner sends none and
@@ -3409,6 +3412,11 @@ components:
             description:
               type: string
               description: Markdown. A plan step replaces it with the plan.
+            repeating_checks:
+              type: array
+              nullable: true
+              items: { type: string }
+              description: The checks that failed and run again now. `null` when no repeat runs.
             branch:
               type: string
               maxLength: 60
@@ -5213,6 +5221,17 @@ components:
           type: string
           maxLength: 20000
           description: What failed, for example the names of the red checks. Becomes a comment on the task.
+    RunnerCheckRepeat:
+      type: object
+      required: [type, check_id, checks]
+      properties:
+        type: { type: string, enum: [check_repeat] }
+        check_id: { type: string, format: uuid }
+        checks:
+          type: array
+          maxItems: 100
+          items: { type: string, maxLength: 200 }
+          description: The failed checks that run again now. Empty when no repeat runs.
     RunnerCheckCancel:
       type: object
       required: [type, check_id]

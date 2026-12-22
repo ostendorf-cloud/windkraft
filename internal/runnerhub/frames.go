@@ -63,6 +63,8 @@ func parseFrame(data []byte) (any, error) {
 		target = &wire.Finished{}
 	case wire.TypeCheckFinished:
 		target = &wire.CheckFinished{}
+	case wire.TypeCheckRepeat:
+		target = &wire.CheckRepeat{}
 	case wire.TypeCleanupFinished:
 		target = &wire.CleanupFinished{}
 	case wire.TypeSignInStatus:
@@ -229,6 +231,25 @@ func normalizeCheckFinished(f *wire.CheckFinished) bool {
 		f.Detail = "the runner reported an unknown outcome. " + f.Detail
 	}
 	f.Detail = clean(f.Detail, maxDetailLength)
+	return true
+}
+
+// normalizeCheckRepeat bounds the names of a check_repeat frame and drops the
+// empty ones. It returns false for a frame that names no check.
+func normalizeCheckRepeat(f *wire.CheckRepeat) bool {
+	if f.CheckID == uuid.Nil {
+		return false
+	}
+	var names []string
+	for _, name := range f.Checks {
+		if len(names) == wire.MaxRepeatChecks {
+			break
+		}
+		if name = clean(name, wire.MaxRepeatCheckName); name != "" {
+			names = append(names, name)
+		}
+	}
+	f.Checks = names
 	return true
 }
 

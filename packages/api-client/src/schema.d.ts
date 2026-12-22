@@ -1995,7 +1995,10 @@ export interface paths {
          *     A check takes no slot and is idempotent. The server sends a pending
          *     check again when the hello does not list it, and `RunnerCheckCancel` to
          *     end one. Before it acts, the runner refuses a pull request that is not
-         *     in the `repository_url` of the check frame.
+         *     in the `repository_url` of the check frame. Failed checks run again
+         *     once per head commit: meanwhile the check stays pending and the runner
+         *     sends `RunnerCheckRepeat` with their names, and with none when the
+         *     repeat ends without an answer.
          *
          *     Sign-in state: the runner sends `RunnerSignInStatus` after the hello, every 10 minutes, after a sign-in, after
          *     a run stopped at a login screen and when the server sends `RunnerSignInCheck`. An older runner sends none and
@@ -2784,6 +2787,8 @@ export interface components {
         Task: components["schemas"]["TaskSummary"] & {
             /** @description Markdown. A plan step replaces it with the plan. */
             description: string;
+            /** @description The checks that failed and run again now. `null` when no repeat runs. */
+            repeating_checks?: string[] | null;
             /**
              * @description The git branch of the task. A new task starts as `windkraft/<task number>`.
              *     The plan step proposes a name like `feat/usage-through-opentelemetry`, and
@@ -4483,6 +4488,14 @@ export interface components {
             outcome: components["schemas"]["RunnerCheckOutcome"];
             /** @description What failed, for example the names of the red checks. Becomes a comment on the task. */
             detail?: string;
+        };
+        RunnerCheckRepeat: {
+            /** @enum {string} */
+            type: "check_repeat";
+            /** Format: uuid */
+            check_id: string;
+            /** @description The failed checks that run again now. Empty when no repeat runs. */
+            checks: string[];
         };
         RunnerCheckCancel: {
             /** @enum {string} */

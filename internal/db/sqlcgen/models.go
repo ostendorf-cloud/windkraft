@@ -32,19 +32,20 @@ type ApiToken struct {
 }
 
 type Check struct {
-	ID             uuid.UUID
-	TaskID         uuid.UUID
-	RunnerID       uuid.UUID
-	StepKey        string
-	Action         string
-	State          string
-	TimeoutSeconds int32
-	Outcome        *string
-	Detail         *string
-	FinishedAt     *time.Time
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
-	SentAt         *time.Time
+	ID              uuid.UUID
+	TaskID          uuid.UUID
+	RunnerID        uuid.UUID
+	StepKey         string
+	Action          string
+	State           string
+	TimeoutSeconds  int32
+	Outcome         *string
+	Detail          *string
+	FinishedAt      *time.Time
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	SentAt          *time.Time
+	RepeatingChecks []string
 }
 
 type Comment struct {

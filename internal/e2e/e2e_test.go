@@ -7,6 +7,7 @@ package e2e
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -23,6 +24,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 )
 
@@ -305,6 +307,61 @@ func TestDefaultWorkflowOfAPerson(t *testing.T) {
 	w.eventually("the events of the walk", func() bool {
 		return ev.has("task") && ev.has("run") && ev.has("session") && ev.has("comment") && ev.has("inbox")
 	})
+}
+
+// A failed check runs again once: the task stays in CI, shows the check that
+// runs again and goes on when it passes.
+func TestCIRepeatsAFailedCheckBeforeTheTaskGoesBack(t *testing.T) {
+	w := newWorld(t, 2)
+	const sha = "0123456789abcdef0123456789abcdef01234567"
+	pr := func(state string) ghStep {
+		b, _ := json.Marshal(map[string]string{"state": state, "headRefOid": sha, "body": "Why.", "title": "feat: x"})
+		return ghStep{Stdout: string(b)}
+	}
+	list := func(bucket string) ghStep {
+		return ghStep{Stdout: `[{"name":"build","bucket":"` + bucket + `","link":"https://github.com/example/shop/actions/runs/11/job/1"}]`}
+	}
+	runs := func(attempt int, conclusion string) ghStep {
+		return ghStep{Stdout: fmt.Sprintf(`{"workflow_runs":[{"id":11,"run_attempt":%d,"status":"completed","conclusion":%q}]}`, attempt, conclusion)}
+	}
+	script := ghScript(pr("OPEN"))
+	script.Checks = []ghStep{list("fail"), list("pending")}
+	script.Runs = []ghStep{runs(1, "failure")}
+	script.Rerun = []ghStep{{}}
+	testutil.WriteGHScript(t, w.ghDir, script)
+	w.script(
+		ok(result("no_questions", "Nothing to ask.")), ok(planResult),
+		ok(result("implemented", "Built it.")), ok(result("approved", "Fine.")),
+		ok(result("approved", "No findings.")), ok(openedResult),
+	)
+
+	task := w.newTask("Add cursor pagination")
+	w.respond(w.waitAt(task.Id, "plan_approval", "waiting_for_person"), map[string]any{"outcome": "approve"})
+	w.eventually("the task shows the repeated check", func() bool {
+		got := w.task(task.Id)
+		return stepOf(got) == "ci" && got.RepeatingChecks != nil && slices.Equal(*got.RepeatingChecks, []string{"build"})
+	})
+
+	script.View = []ghStep{pr("OPEN"), pr("MERGED")}
+	script.Checks = []ghStep{list("pass")}
+	script.Runs = []ghStep{runs(2, "success")}
+	testutil.WriteGHScript(t, w.ghDir, script)
+
+	got := w.waitState(task.Id, "done")
+	if got.RepeatingChecks != nil {
+		t.Errorf("a finished task repeats %q", *got.RepeatingChecks)
+	}
+	if n := w.starts(); n != 6 {
+		t.Errorf("agent starts = %d, want 6: the repeat starts no agent", n)
+	}
+	if !slices.ContainsFunc(w.comments(task.Id), func(c gen.Comment) bool {
+		return strings.Contains(c.Body, "Failed first and passed on the repeat: build.")
+	}) {
+		t.Errorf("no comment names the repeated check: %+v", w.comments(task.Id))
+	}
+	if n := strings.Count(w.ghCalls(), "rerun-failed-jobs"); n != 1 {
+		t.Errorf("%d repeats", n)
+	}
 }
 
 func TestATaskOfAnAgentGoesThroughTriage(t *testing.T) {
