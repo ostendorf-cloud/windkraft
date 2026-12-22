@@ -56,6 +56,8 @@ Each check is its own task named `check:<name>`. CI runs one job per check, name
 
 `check:web-e2e-real` runs the static build of the web app in Chromium against the real server (`bin/server`), with PostgreSQL through Compose and the real GitHub sign-in through the GitHub stand-in (`bin/githubstub`). It covers the smoke path and the admin views, so it tests the contract between app and API. It needs Compose and starts its own project with a fresh database, which it removes at the end. It uses free ports on 127.0.0.1 for the app, the API, the stand-in and the metrics, and for PostgreSQL, so it runs next to `task dev`. `check:web-e2e` and `check:landing-e2e` pick free ports too, so the suites of several worktrees run side by side. The specs are in `apps/app/e2e-real`. The mock suite `check:web-e2e` stays for edge cases the real server cannot produce on demand, such as conflicts and errors of the server, and for the landing page screenshots. Run the real suite alone with `task check:web-e2e-real`.
 
+In CI, `chart-install`, `image-run` and `image-build` read the layers of the app, documentation and landing images from the cache of GitHub Actions through `compose.cache.yaml`. Only `image-build` writes it, through `compose.cache-write.yaml`. A pull request reads the cache of `main` and its own. Every push to `main` has a run of its own.
+
 ## Commits and pull requests
 
 - Conventional Commit: `type(scope): subject`, at most 72 characters.

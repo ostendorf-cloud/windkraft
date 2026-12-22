@@ -47,11 +47,16 @@ jobs:
   chart-install:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Reads the layer cache of the web images, which image-build writes.
+    env:
+      COMPOSE: docker compose --file compose.yaml --file compose.cache.yaml
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      # Gives the run step the address and the token of the Actions cache.
+      - uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0
       - run: task check:chart-install
 
   chart-kubeconform:
@@ -364,11 +369,16 @@ jobs:
   image-build:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Reads the layer cache of the web images. Only this job writes it.
+    env:
+      COMPOSE: docker compose --file compose.yaml --file compose.cache.yaml --file compose.cache-write.yaml
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      # Gives the run step the address and the token of the Actions cache.
+      - uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0
       - run: task check:image-build
 
   seo:
@@ -384,11 +394,16 @@ jobs:
   image-run:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Reads the layer cache of the web images, which image-build writes.
+    env:
+      COMPOSE: docker compose --file compose.yaml --file compose.cache.yaml
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      # Gives the run step the address and the token of the Actions cache.
+      - uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0
       - run: task check:image-run
 
   # The runner builds for all six targets of a release. Two of them are not run in CI: arm64 of
