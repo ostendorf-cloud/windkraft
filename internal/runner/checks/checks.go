@@ -121,6 +121,10 @@ const pushedDuringChecksDetail = "somebody else pushed to the branch of the pull
 
 const noChecksDetail = "no checks reported after the grace period. The repository has no CI for this pull request. Set allow_merge_without_checks on the runner (--allow-merge-without-checks) to accept a pull request without checks."
 
+// disableTimeout limits the calls that turn auto-merge off after a merge that
+// did not end ok. The runner waits 30 seconds for its checks at shutdown.
+const disableTimeout = 15 * time.Second
+
 // DefaultOptions are the values of production.
 func DefaultOptions() Options {
 	return Options{Poll: 15 * time.Second, NoChecksGrace: 90 * time.Second, MaxErrors: 5}
@@ -177,6 +181,9 @@ func (c *Checker) Run(ctx context.Context, req Request) (Result, error) {
 		res, _ = c.waitForChecks(runCtx, pr, req.OnRepeat)
 	case gen.MergePullRequest:
 		res = c.merge(runCtx, pr, req.Rebase, req.OnRepeat)
+		if res.Outcome != wire.OutcomeOK {
+			res = c.disableAutoMerge(ctx, pr, res)
+		}
 	case gen.WaitForMerge:
 		res = c.waitForMerge(runCtx, pr)
 	default:
@@ -222,6 +229,61 @@ func (c *Checker) view(ctx context.Context, pr PullRequest) (prState, error) {
 		return prState{}, fmt.Errorf("read gh pr view: %w", err)
 	}
 	return st, nil
+}
+
+// mergeState is what GitHub says about whether a pull request can be merged.
+type mergeState struct {
+	State     string `json:"state"`
+	Mergeable string `json:"mergeable"`
+	// Status is the reason behind Mergeable, such as BLOCKED or BEHIND.
+	Status string `json:"mergeStateStatus"`
+	// AutoMerge is set while GitHub is to merge the pull request on its own.
+	AutoMerge *struct{} `json:"autoMergeRequest"`
+}
+
+// mergeState is its own read, so that view does not depend on its fields.
+func (c *Checker) mergeState(ctx context.Context, pr PullRequest) (mergeState, error) {
+	out, err := c.Exec(ctx, "gh", "pr", "view", pr.URL(), "--json", "state,mergeable,mergeStateStatus,autoMergeRequest")
+	if err != nil {
+		return mergeState{}, err
+	}
+	if out.ExitCode != 0 {
+		return mergeState{}, ghError("gh pr view", out)
+	}
+	var st mergeState
+	if err := json.Unmarshal([]byte(out.Stdout), &st); err != nil {
+		return mergeState{}, fmt.Errorf("read gh pr view: %w", err)
+	}
+	if st.State == "" {
+		return mergeState{}, errors.New("read gh pr view: the answer holds no state")
+	}
+	return st, nil
+}
+
+// disableAutoMerge turns auto-merge off after a merge that did not end ok, so
+// GitHub does not merge the pull request later on its own. It adds what it did
+// to the detail and keeps the outcome. ctx may have ended already.
+func (c *Checker) disableAutoMerge(ctx context.Context, pr PullRequest, res Result) Result {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), disableTimeout)
+	defer cancel()
+	line := ""
+	switch st, err := c.mergeState(ctx, pr); {
+	case err != nil:
+		line = "Auto-merge may still be on: " + err.Error()
+	case st.State != "OPEN" || st.AutoMerge == nil:
+		return res
+	default:
+		out, err := c.Exec(ctx, "gh", "pr", "merge", pr.URL(), "--disable-auto")
+		if err == nil && out.ExitCode != 0 {
+			err = ghError("gh pr merge --disable-auto", out)
+		}
+		line = "Auto-merge was on and is now off."
+		if err != nil {
+			line = "Auto-merge is still on: " + err.Error()
+		}
+	}
+	res.Detail = strings.TrimPrefix(res.Detail+"\n"+line, "\n")
+	return res
 }
 
 type check struct {
@@ -741,6 +803,48 @@ func (c *Checker) queueState(ctx context.Context, pr PullRequest, base string) (
 	return q, nil
 }
 
+// outsideQueue answers for a pull request that the merge command left or that a
+// queue removed, with no reason to show for it. It puts line in front of what
+// GitHub says about the merge state. GitHub computes mergeable again after the
+// base branch moved, so an UNKNOWN is looked at again. A result without an
+// outcome means that ctx ended.
+func (c *Checker) outsideQueue(ctx context.Context, pr PullRequest, line string) Result {
+	var st mergeState
+	var err error
+	for look := 1; ; look++ {
+		var next mergeState
+		next, err = c.mergeState(ctx, pr)
+		if ctx.Err() != nil {
+			return Result{Detail: line}
+		}
+		if err == nil {
+			st = next
+			if st.State != "OPEN" || st.Mergeable != "UNKNOWN" {
+				break
+			}
+		}
+		if look >= c.maxErrors() {
+			break
+		}
+		if !sleep(ctx, c.Opts.Poll) {
+			return Result{Detail: line}
+		}
+	}
+	switch {
+	case st.State == "MERGED":
+		return Result{Outcome: wire.OutcomeOK, Detail: alreadyMergedDetail}
+	case st.State == "CLOSED":
+		return Result{Outcome: wire.OutcomeFailed, Detail: "pull request was closed without a merge"}
+	case st.State == "":
+		line += " The merge state could not be read: " + err.Error()
+	case st.Mergeable == "CONFLICTING":
+		line += " " + conflictDetail
+	default:
+		line += " GitHub reports it as " + st.Mergeable + ", merge state " + st.Status + "."
+	}
+	return Result{Outcome: wire.OutcomeFailed, Detail: line}
+}
+
 // mergeByQueue merges through the merge queue of the base branch. When the
 // queue removes the pull request although no step failed, the same head goes
 // into the queue once more. The detail then tells what happened, one line per
@@ -748,6 +852,21 @@ func (c *Checker) queueState(ctx context.Context, pr PullRequest, base string) (
 func (c *Checker) mergeByQueue(ctx context.Context, pr PullRequest, st prState, before queue, onRepeat func([]string)) Result {
 	var history []string
 	second := false
+	// finish puts the lines of the history in front of the last result.
+	finish := func(res Result) Result {
+		if len(history) == 0 {
+			return res
+		}
+		lines := history
+		if res.Detail != "" {
+			lines = append(lines, res.Detail)
+		}
+		if res.Outcome == wire.OutcomeOK && res.Detail != alreadyMergedDetail {
+			lines = append(lines, "The merge queue merged it.")
+		}
+		res.Detail = strings.Join(lines, "\n")
+		return res
+	}
 	for {
 		res, removed := c.queueOnce(ctx, pr, st, before, onRepeat, func() {
 			if second {
@@ -755,25 +874,17 @@ func (c *Checker) mergeByQueue(ctx context.Context, pr PullRequest, st prState, 
 			}
 		})
 		if removed == nil {
-			if len(history) == 0 {
-				return res
-			}
-			if res.Detail != "" {
-				history = append(history, res.Detail)
-			}
-			if res.Outcome == wire.OutcomeOK && res.Detail != alreadyMergedDetail {
-				history = append(history, "The merge queue merged it.")
-			}
-			res.Detail = strings.Join(history, "\n")
-			return res
+			return finish(res)
 		}
 
-		line := "The merge queue removed the pull request; GitHub named no reason."
-		class, job := removalUnknown, ""
-		if removed.Removals > before.Removals {
-			line = "The merge queue removed the pull request: " + removed.Reason + "."
-			class, job = c.classifyRemoval(ctx, pr, *removed)
+		if removed.Removals <= before.Removals {
+			return finish(c.outsideQueue(ctx, pr, "The pull request is not in the merge queue, and GitHub shows no removal."))
 		}
+		if removed.Reason == "" {
+			return finish(c.outsideQueue(ctx, pr, "The merge queue removed the pull request; GitHub named no reason."))
+		}
+		line := "The merge queue removed the pull request: " + removed.Reason + "."
+		class, job := c.classifyRemoval(ctx, pr, *removed)
 		if job != "" {
 			line += " " + job
 		}
