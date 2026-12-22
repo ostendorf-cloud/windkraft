@@ -5682,7 +5682,8 @@ type GetProjectBoardParams struct {
 	// the description, as a part of a word and without regard to case. `%`, `_`
 	// and `\` are ordinary characters. When the whole text is a number, such as
 	// `1005` or `#1005`, the task with this number matches too. A blank text is
-	// no search. Tasks of every state are found unless `state` narrows them.
+	// no search. Tasks of every state are found unless `state` or `step_status`
+	// narrows them.
 	Q *Search `form:"q,omitempty" json:"q,omitempty"`
 
 	// Release Only the tasks of this release: `released_in` is the release, or it is
@@ -5814,7 +5815,8 @@ type ListTasksParams struct {
 	// the description, as a part of a word and without regard to case. `%`, `_`
 	// and `\` are ordinary characters. When the whole text is a number, such as
 	// `1005` or `#1005`, the task with this number matches too. A blank text is
-	// no search. Tasks of every state are found unless `state` narrows them.
+	// no search. Tasks of every state are found unless `state` or `step_status`
+	// narrows them.
 	Q         *Search             `form:"q,omitempty" json:"q,omitempty"`
 	ProjectId *openapi_types.UUID `form:"project_id,omitempty" json:"project_id,omitempty"`
 

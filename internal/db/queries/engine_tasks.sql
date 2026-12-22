@@ -106,6 +106,7 @@ FROM found
 JOIN tasks ON tasks.id = found.id
 WHERE (sqlc.narg('project_id')::uuid IS NULL OR tasks.project_id = sqlc.narg('project_id'))
   AND (cardinality(@states::text[]) = 0 OR tasks.state = ANY(@states::text[]))
+  AND (cardinality(@step_statuses::text[]) = 0 OR tasks.step_status = ANY(@step_statuses::text[]))
   AND (sqlc.narg('step_key')::text IS NULL OR tasks.step_key = sqlc.narg('step_key'))
   AND (sqlc.narg('priority')::text IS NULL OR tasks.priority = sqlc.narg('priority'))
   AND (sqlc.narg('initiative_id')::uuid IS NULL OR tasks.initiative_id = sqlc.narg('initiative_id'))
@@ -137,6 +138,7 @@ FROM found
 JOIN tasks ON tasks.id = found.id
 WHERE ((sqlc.narg('project_id')::uuid IS NULL OR tasks.project_id = sqlc.narg('project_id'))
   AND (cardinality(@states::text[]) = 0 OR tasks.state = ANY(@states::text[]))
+  AND (cardinality(@step_statuses::text[]) = 0 OR tasks.step_status = ANY(@step_statuses::text[]))
   AND (sqlc.narg('step_key')::text IS NULL OR tasks.step_key = sqlc.narg('step_key'))
   AND (sqlc.narg('priority')::text IS NULL OR tasks.priority = sqlc.narg('priority'))
   AND (sqlc.narg('initiative_id')::uuid IS NULL OR tasks.initiative_id = sqlc.narg('initiative_id'))

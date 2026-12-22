@@ -110,7 +110,7 @@ func (h *Handlers) searchTasks(ctx context.Context, s *search, f sqlcgen.ListTas
 	}
 	q := sqlcgen.New(h.svc.Pool())
 	found, err := q.SearchTasks(ctx, sqlcgen.SearchTasksParams{
-		ProjectID: f.ProjectID, States: f.States, StepKey: f.StepKey, Priority: f.Priority,
+		ProjectID: f.ProjectID, States: f.States, StepStatuses: f.StepStatuses, StepKey: f.StepKey, Priority: f.Priority,
 		InitiativeID: f.InitiativeID, Release: f.Release,
 		HasCursor: f.HasCursor, AfterRank: rank, AfterID: f.AfterID, PageSize: f.PageSize,
 		Number: s.number, Words: s.words, Longest: s.longest, Rest: s.rest,
@@ -134,9 +134,9 @@ func (h *Handlers) searchTasks(ctx context.Context, s *search, f sqlcgen.ListTas
 	}
 	hidden := 0
 	// Without a filter nothing is hidden, and nothing needs counting.
-	if f.ProjectID != nil || len(f.States) > 0 || f.StepKey != nil || f.Priority != nil || f.InitiativeID != nil || f.Release != nil {
+	if f.ProjectID != nil || len(f.States) > 0 || len(f.StepStatuses) > 0 || f.StepKey != nil || f.Priority != nil || f.InitiativeID != nil || f.Release != nil {
 		n, err := q.CountHiddenMatches(ctx, sqlcgen.CountHiddenMatchesParams{
-			ProjectID: f.ProjectID, States: f.States, StepKey: f.StepKey, Priority: f.Priority,
+			ProjectID: f.ProjectID, States: f.States, StepStatuses: f.StepStatuses, StepKey: f.StepKey, Priority: f.Priority,
 			InitiativeID: f.InitiativeID, Release: f.Release,
 			Number: s.number, Longest: s.longest, Rest: s.rest,
 		})

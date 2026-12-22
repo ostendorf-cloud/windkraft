@@ -254,32 +254,34 @@ const countHiddenMatches = `-- name: CountHiddenMatches :one
 WITH found AS MATERIALIZED (
     SELECT s.task_id AS id
     FROM task_search s
-    WHERE s.body LIKE lower($7::text)
-      AND s.body LIKE ALL (string_to_array(lower(array_to_string($8::text[], E'\n')), E'\n'))
+    WHERE s.body LIKE lower($8::text)
+      AND s.body LIKE ALL (string_to_array(lower(array_to_string($9::text[], E'\n')), E'\n'))
     UNION
     SELECT n.id
     FROM tasks n
-    WHERE n.number = $9::bigint
+    WHERE n.number = $10::bigint
 )
 SELECT count(*)
 FROM found
 JOIN tasks ON tasks.id = found.id
 WHERE (($1::uuid IS NULL OR tasks.project_id = $1)
   AND (cardinality($2::text[]) = 0 OR tasks.state = ANY($2::text[]))
-  AND ($3::text IS NULL OR tasks.step_key = $3)
-  AND ($4::text IS NULL OR tasks.priority = $4)
-  AND ($5::uuid IS NULL OR tasks.initiative_id = $5)
-  AND ($6::text IS NULL
-       OR released_in = $6::text
-       OR (target_release = $6::text
+  AND (cardinality($3::text[]) = 0 OR tasks.step_status = ANY($3::text[]))
+  AND ($4::text IS NULL OR tasks.step_key = $4)
+  AND ($5::text IS NULL OR tasks.priority = $5)
+  AND ($6::uuid IS NULL OR tasks.initiative_id = $6)
+  AND ($7::text IS NULL
+       OR released_in = $7::text
+       OR (target_release = $7::text
            AND (released_in IS NULL OR NOT EXISTS (
                SELECT 1 FROM project_releases r
-               WHERE r.project_id = tasks.project_id AND r.version = $6::text))))) IS NOT TRUE
+               WHERE r.project_id = tasks.project_id AND r.version = $7::text))))) IS NOT TRUE
 `
 
 type CountHiddenMatchesParams struct {
 	ProjectID    *uuid.UUID
 	States       []string
+	StepStatuses []string
 	StepKey      *string
 	Priority     *string
 	InitiativeID *uuid.UUID
@@ -294,6 +296,7 @@ func (q *Queries) CountHiddenMatches(ctx context.Context, arg CountHiddenMatches
 	row := q.db.QueryRow(ctx, countHiddenMatches,
 		arg.ProjectID,
 		arg.States,
+		arg.StepStatuses,
 		arg.StepKey,
 		arg.Priority,
 		arg.InitiativeID,
@@ -2007,40 +2010,42 @@ const searchTasks = `-- name: SearchTasks :many
 WITH found AS MATERIALIZED (
     SELECT n.id, 0::int AS match_rank
     FROM tasks n
-    WHERE n.number = $11::bigint
+    WHERE n.number = $12::bigint
     UNION ALL
     SELECT s.task_id,
-           CASE WHEN lower(t.title) LIKE ALL (string_to_array(lower(array_to_string($12::text[], E'\n')), E'\n'))
+           CASE WHEN lower(t.title) LIKE ALL (string_to_array(lower(array_to_string($13::text[], E'\n')), E'\n'))
                 THEN 1 ELSE 2 END
     FROM task_search s
     JOIN tasks t ON t.id = s.task_id
-    WHERE s.body LIKE lower($13::text)
-      AND s.body LIKE ALL (string_to_array(lower(array_to_string($14::text[], E'\n')), E'\n'))
-      AND t.number IS DISTINCT FROM $11::bigint
+    WHERE s.body LIKE lower($14::text)
+      AND s.body LIKE ALL (string_to_array(lower(array_to_string($15::text[], E'\n')), E'\n'))
+      AND t.number IS DISTINCT FROM $12::bigint
 )
 SELECT tasks.id, tasks.number, tasks.project_id, tasks.title, tasks.description, tasks.priority, tasks.state, tasks.step_key, tasks.step_status, tasks.step_entered_at, tasks.entry_step_key, tasks.pull_request_url, tasks.attention_reason, tasks.attention_detail, tasks.runner_id, tasks.created_by, tasks.created_by_user_id, tasks.parent_task_id, tasks.suggestion_target, tasks.deferred_state, tasks.deferred_step_status, tasks.priority_rank, tasks.attention_at, tasks.state_changed_at, tasks.created_at, tasks.updated_at, tasks.current_run_id, tasks.kept_questions, tasks.done_acknowledged_at, tasks.ask_level, tasks.initiative_id, tasks.limit_cost_micros, tasks.limit_runs, tasks.limit_run_seconds, tasks.attention_audience, tasks.escalation_reason, tasks.branch, tasks.branch_pushed, tasks.target_release, tasks.released_in, tasks.workflow_revision_id, found.match_rank
 FROM found
 JOIN tasks ON tasks.id = found.id
 WHERE ($1::uuid IS NULL OR tasks.project_id = $1)
   AND (cardinality($2::text[]) = 0 OR tasks.state = ANY($2::text[]))
-  AND ($3::text IS NULL OR tasks.step_key = $3)
-  AND ($4::text IS NULL OR tasks.priority = $4)
-  AND ($5::uuid IS NULL OR tasks.initiative_id = $5)
-  AND ($6::text IS NULL
-       OR released_in = $6::text
-       OR (target_release = $6::text
+  AND (cardinality($3::text[]) = 0 OR tasks.step_status = ANY($3::text[]))
+  AND ($4::text IS NULL OR tasks.step_key = $4)
+  AND ($5::text IS NULL OR tasks.priority = $5)
+  AND ($6::uuid IS NULL OR tasks.initiative_id = $6)
+  AND ($7::text IS NULL
+       OR released_in = $7::text
+       OR (target_release = $7::text
            AND (released_in IS NULL OR NOT EXISTS (
                SELECT 1 FROM project_releases r
-               WHERE r.project_id = tasks.project_id AND r.version = $6::text))))
-  AND (NOT $7::boolean OR found.match_rank > $8::int
-       OR (found.match_rank = $8::int AND tasks.id < $9::uuid))
+               WHERE r.project_id = tasks.project_id AND r.version = $7::text))))
+  AND (NOT $8::boolean OR found.match_rank > $9::int
+       OR (found.match_rank = $9::int AND tasks.id < $10::uuid))
 ORDER BY found.match_rank, tasks.id DESC
-LIMIT $10::int
+LIMIT $11::int
 `
 
 type SearchTasksParams struct {
 	ProjectID    *uuid.UUID
 	States       []string
+	StepStatuses []string
 	StepKey      *string
 	Priority     *string
 	InitiativeID *uuid.UUID
@@ -2068,6 +2073,7 @@ func (q *Queries) SearchTasks(ctx context.Context, arg SearchTasksParams) ([]Sea
 	rows, err := q.db.Query(ctx, searchTasks,
 		arg.ProjectID,
 		arg.States,
+		arg.StepStatuses,
 		arg.StepKey,
 		arg.Priority,
 		arg.InitiativeID,

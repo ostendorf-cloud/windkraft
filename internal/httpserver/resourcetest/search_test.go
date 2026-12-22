@@ -146,6 +146,8 @@ func TestSearchTasksFilters(t *testing.T) {
 		{"&project_id=" + other.Id.String(), []string{"kite elsewhere"}},
 		{"&state=canceled", []string{"kite canceled"}},
 		{"&state=new,active", []string{"kite elsewhere", "kite planned", "kite active", "kite new"}},
+		// The tasks without a step status count as hidden too.
+		{"&step_status=waiting", []string{"kite active"}},
 		// The tasks without a step count as hidden too.
 		{"&step_key=research", []string{"kite active"}},
 		{"&priority=urgent", []string{"kite planned"}},

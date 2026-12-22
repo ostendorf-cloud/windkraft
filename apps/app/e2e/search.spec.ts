@@ -114,3 +114,12 @@ test('a long search stays inside a phone, in German', async ({ page }) => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
   }
 })
+
+test('the Running filter combines with a search', async ({ page }) => {
+  await page.goto('/en-US/tasks?state=running&q=the')
+  await expect(row(page, 'Add cursor pagination')).toBeVisible()
+  await expect(row(page, 'Unblock the build')).toBeHidden()
+  await page.getByRole('button', { name: 'Show them' }).click()
+  await expect(page).not.toHaveURL(/state=/)
+  await expect(row(page, 'Unblock the build')).toBeVisible()
+})

@@ -5219,7 +5219,8 @@ export interface components {
          *     the description, as a part of a word and without regard to case. `%`, `_`
          *     and `\` are ordinary characters. When the whole text is a number, such as
          *     `1005` or `#1005`, the task with this number matches too. A blank text is
-         *     no search. Tasks of every state are found unless `state` narrows them.
+         *     no search. Tasks of every state are found unless `state` or `step_status`
+         *     narrows them.
          */
         Search: string;
         /** @description Page size. */
@@ -5639,7 +5640,8 @@ export interface operations {
                  *     the description, as a part of a word and without regard to case. `%`, `_`
                  *     and `\` are ordinary characters. When the whole text is a number, such as
                  *     `1005` or `#1005`, the task with this number matches too. A blank text is
-                 *     no search. Tasks of every state are found unless `state` narrows them.
+                 *     no search. Tasks of every state are found unless `state` or `step_status`
+                 *     narrows them.
                  */
                 q?: components["parameters"]["Search"];
                 /**
@@ -6509,7 +6511,8 @@ export interface operations {
                  *     the description, as a part of a word and without regard to case. `%`, `_`
                  *     and `\` are ordinary characters. When the whole text is a number, such as
                  *     `1005` or `#1005`, the task with this number matches too. A blank text is
-                 *     no search. Tasks of every state are found unless `state` narrows them.
+                 *     no search. Tasks of every state are found unless `state` or `step_status`
+                 *     narrows them.
                  */
                 q?: components["parameters"]["Search"];
                 project_id?: string;
