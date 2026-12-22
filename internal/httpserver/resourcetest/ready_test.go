@@ -110,6 +110,26 @@ func TestARunnerThatIsNotReadyTakesNoWorkAndTheTasksWait(t *testing.T) {
 	}
 }
 
+func TestAWaitingTaskAlertsOnceAlsoWhenItsRunnerWasNotReadyInBetween(t *testing.T) {
+	t.Parallel()
+	e := newAlarmEnv(t, 15*time.Minute)
+	w := e.workflow("flow", "build")
+	project := e.project("shop", w.Id)
+	runner := e.runnerOf("box", "a", 1, true)
+	e.started(project.Id)
+	e.started(project.Id)
+	e.tickOnly() // The one slot is taken, the second task waits.
+	e.clock.Advance(16 * time.Minute)
+	e.tickOnly()
+	e.expect("task_waiting_too_long/firing")
+
+	e.exec("UPDATE runners SET not_ready_cause = 'login', not_ready_reason = 'r', not_ready_since = now() WHERE id = $1", runner)
+	e.tickOnly()
+	e.exec("UPDATE runners SET not_ready_cause = NULL, not_ready_reason = NULL, not_ready_since = NULL WHERE id = $1", runner)
+	e.tickOnly()
+	e.expect("task_waiting_too_long/firing")
+}
+
 func TestAnotherRunnerTakesTheTasksOfOneThatIsNotReady(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)

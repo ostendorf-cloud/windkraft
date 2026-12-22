@@ -68,10 +68,14 @@ func (t *tick) alarms(ctx context.Context, q *sqlcgen.Queries) error {
 		if err != nil {
 			return err
 		}
+		key := waitKey{task: r.ID, entered: r.StepEnteredAt.UnixMicro()}
 		if held {
+			// The stay goes on: a task alerted before does not alert again.
+			if s.alarms.waiting[key] {
+				seen[key] = true
+			}
 			continue
 		}
-		key := waitKey{task: r.ID, entered: r.StepEnteredAt.UnixMicro()}
 		seen[key] = s.alarms.waiting[key]
 		if s.alarms.waiting[key] {
 			continue
