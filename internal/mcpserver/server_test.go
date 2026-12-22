@@ -24,6 +24,7 @@ import (
 var (
 	taskID   = uuid.MustParse("0192f0a0-0000-7000-8000-000000000042")
 	iniID    = uuid.MustParse("0192f0a0-0000-7000-8000-000000000107")
+	msgID    = uuid.MustParse("0192f0a0-0000-7000-8000-0000000000bb")
 	reqID    = uuid.MustParse("0192f0a0-0000-7000-8000-0000000000aa")
 	runnerID = uuid.MustParse("0192f0a0-0000-7000-8000-0000000000c1")
 	at       = time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
@@ -34,6 +35,7 @@ var wantTools = []string{
 	"status", "projects_list", "project_show",
 	"list_provider_accounts", "add_provider_account", "update_provider_account", "remove_provider_account", "attach_provider_account", "detach_provider_account",
 	"initiatives_list", "initiative_show", "initiative_create", "initiative_save_round", "initiative_answer", "initiative_request_changes", "initiative_cancel",
+	"send_message", "list_messages",
 	"tasks_list", "task_show", "task_create", "task_respond", "task_comment", "task_move", "task_rebind", "task_escalate", "task_retry", "task_cancel", "task_update", "task_park", "task_start",
 	"runs_list", "run_show", "run_recording", "run_stop",
 	"runners_list", "runner_show", "runner_metrics", "runner_enable", "runner_set", "runner_check_sign_in", "runner_disable",
@@ -137,6 +139,10 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(204)
 	case strings.HasPrefix(p, "/v1/provider-accounts/") && r.Method == http.MethodPatch:
 		reply(200, providerAccount())
+	case p == "/v1/messages" && r.Method == http.MethodGet:
+		reply(200, gen.MessageList{Items: []gen.Message{{Id: msgID, Body: "Fix it", State: gen.MessageStatePending, CreatedAt: at, UpdatedAt: at}}})
+	case p == "/v1/messages":
+		reply(201, gen.Message{Id: msgID, Body: "Fix it", State: gen.MessageStatePending, CreatedAt: at, UpdatedAt: at})
 	case p == "/v1/projects":
 		items := []gen.Project{{Id: uuid.New(), Name: "shop", RunnerIds: []uuid.UUID{}}}
 		if r.URL.Query().Get("archived") == "true" {
@@ -205,7 +211,7 @@ func TestToolList(t *testing.T) {
 			t.Errorf("tool %s offers approval", tool.Name)
 		}
 		switch tool.Name {
-		case "status", "projects_list", "project_show", "list_provider_accounts", "initiatives_list", "initiative_show", "tasks_list", "task_show", "runs_list", "run_show", "run_recording", "runners_list", "runner_show", "runner_metrics":
+		case "status", "projects_list", "project_show", "list_provider_accounts", "initiatives_list", "initiative_show", "tasks_list", "task_show", "runs_list", "run_show", "run_recording", "runners_list", "runner_show", "runner_metrics", "list_messages":
 			if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
 				t.Errorf("%s is not read only", tool.Name)
 			}
@@ -703,5 +709,38 @@ func TestTaskShowCarriesTheRunner(t *testing.T) {
 	f.taskRunner = false
 	if res := callTool(t, cs, "task_show", map[string]any{"ref": taskID.String()}); strings.Contains(text(res), `"runner"`) {
 		t.Errorf("a runner without a runner: %s", text(res))
+	}
+}
+
+func TestSendMessageAndListMessages(t *testing.T) {
+	f := &fakeAPI{}
+	cs := connect(t, f)
+	res := callTool(t, cs, "send_message", map[string]any{"text": "  Fix it  "})
+	if res.IsError {
+		t.Fatal(text(res))
+	}
+	c := f.last()
+	if c.method != http.MethodPost || c.path != "/v1/messages" || !strings.Contains(c.body, `"body":"Fix it"`) {
+		t.Errorf("call = %+v", c)
+	}
+	if !strings.Contains(text(res), msgID.String()) || !strings.Contains(text(res), `"pending"`) {
+		t.Errorf("result = %s", text(res))
+	}
+	if res := callTool(t, cs, "send_message", map[string]any{"text": " "}); !res.IsError {
+		t.Error("an empty message was sent")
+	}
+
+	res = callTool(t, cs, "list_messages", map[string]any{"limit": 5})
+	if res.IsError {
+		t.Fatal(text(res))
+	}
+	if c := f.last(); c.method != http.MethodGet || c.path != "/v1/messages" || c.query != "limit=5" {
+		t.Errorf("call = %+v", c)
+	}
+	if !strings.Contains(text(res), "Fix it") {
+		t.Errorf("result = %s", text(res))
+	}
+	if res := callTool(t, cs, "list_messages", map[string]any{"limit": -1}); !res.IsError {
+		t.Error("a negative limit was taken")
 	}
 }

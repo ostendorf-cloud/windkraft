@@ -87,10 +87,12 @@ function runState(session: Session): string {
             </UiItemMedia>
             <UiItemContent class="min-w-0">
               <UiItemTitle class="w-full min-w-0 items-start">
-                <span class="shrink-0 tabular-nums text-muted-foreground"
+                <span v-if="!session.message_id" class="shrink-0 tabular-nums text-muted-foreground"
                   >#{{ session.task_number ?? session.initiative_number }}</span
                 >
-                <span class="min-w-0 wrap-anywhere">{{ session.task_title ?? session.step_name }}</span>
+                <span class="min-w-0 wrap-anywhere">{{
+                  session.message_id ? t('session.sorting') : (session.task_title ?? session.step_name)
+                }}</span>
               </UiItemTitle>
               <UiItemDescription>
                 {{ session.step_name }} · {{ session.agent_profile }} · {{ session.model }}

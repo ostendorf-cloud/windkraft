@@ -28,6 +28,7 @@ const (
 	KindWorkflow   Kind = "workflow"
 	KindProject    Kind = "project"
 	KindInitiative Kind = "initiative"
+	KindMessage    Kind = "message"
 	KindResync     Kind = "resync"
 )
 

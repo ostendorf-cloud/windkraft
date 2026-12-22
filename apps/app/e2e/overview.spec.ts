@@ -23,6 +23,40 @@ test('the root shows the overview and does not redirect', async ({ page }) => {
   )
 })
 
+test('the message field is off without an agent profile for chats', async ({ page }) => {
+  await page.goto('/en-US')
+  await expect(page.getByLabel('What should happen?')).toBeDisabled()
+  await expect(page.getByText('Set an agent profile for chats in the settings.')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Open the settings' })).toBeVisible()
+})
+
+test('the sorting of a message on a host has no number and links to its session', async ({ page }) => {
+  await page.route(`${apiOrigin}/v1/sessions?*`, async (route) => {
+    const response = await route.fetch()
+    const body = await response.json()
+    const live = body.items[0]
+    body.items.unshift({
+      ...live,
+      id: '0192f0a0-0000-7000-8000-0000000005ee',
+      task_id: null,
+      task_number: null,
+      task_title: null,
+      message_id: '0192f0a0-0000-7000-8000-0000000012ee',
+      step_key: 'sort',
+      step_name: 'Sort',
+    })
+    await route.fulfill({ response, json: body })
+  })
+  await page.goto('/en-US')
+  const row = page
+    .getByTestId('overview-host')
+    .first()
+    .getByRole('link', { name: /Sorting a message/ })
+  await expect(row).toBeVisible()
+  await expect(row).not.toContainText('#0')
+  await expect(row).toHaveAttribute('href', '/en-US/sessions/0192f0a0-0000-7000-8000-0000000005ee')
+})
+
 test('the status line is on every page', async ({ page }) => {
   await page.goto('/en-US/tasks')
   const line = page.getByTestId('status-line')

@@ -464,3 +464,36 @@ INSERT INTO initiative_turns (initiative_id, trigger, state, run_id, input_until
 (pg_temp.u(707), 'created', 'failed', pg_temp.u(625), NULL, 3900, 'The agent program could not start: the binary claude was not found in the path of the runner.', NULL, 3, pg_temp.ago(60*24*2 + 25)),
 (pg_temp.u(703), 'changes_requested', 'succeeded', NULL, NULL, 3000, NULL, 'Version 1 stays as it is.', 1, pg_temp.ago(60*24*3)),
 (pg_temp.u(708), 'retry', 'failed', NULL, NULL, NULL, 'The initiative was canceled while the turn waited.', NULL, 1, pg_temp.ago(60*24*7));
+
+-- The messages of the start page and their sorting ------------------------------------------------------------------------------
+
+INSERT INTO messages (id, body, created_by_user_id, state, attempts, action, task_id, initiative_id, comment, failure_detail, created_at, updated_at) VALUES
+(pg_temp.u(1201), 'The footer shows the year 2025. Please fix it.', pg_temp.u(101), 'pending', 0, NULL, NULL, NULL, NULL, NULL, pg_temp.ago(1), pg_temp.ago(1)),
+(pg_temp.u(1202), 'Show the cost of a task in its row of the list.', pg_temp.u(101), 'running', 1, NULL, NULL, NULL, NULL, NULL, pg_temp.ago(3), pg_temp.ago(2)),
+(pg_temp.u(1203), 'Fix the typo in the README: "recieve" must be "receive".', pg_temp.u(101), 'sorted', 1, 'task', pg_temp.u(304), NULL, 'A small change in one file, filed as a task of the project demo-api.', NULL, pg_temp.ago(40), pg_temp.ago(38)),
+(pg_temp.u(1204), 'I want a message on my phone when a task needs me.', pg_temp.u(101), 'sorted', 1, 'chat', NULL, pg_temp.u(701), 'This needs questions first, so I opened a chat.', NULL, pg_temp.ago(60*3 + 2), pg_temp.ago(60*3)),
+(pg_temp.u(1205), 'Can the file also carry the number of runs per project?', pg_temp.u(102), 'sorted', 1, 'continue', NULL, pg_temp.u(702), 'This belongs to the open chat about the export of the usage.', NULL, pg_temp.ago(60*22 + 2), pg_temp.ago(60*22)),
+(pg_temp.u(1206), 'Mach die Karte schneller: Straßennamen, Öffnungszeiten, Überschriften.', pg_temp.u(103), 'failed', 2, NULL, NULL, NULL, NULL, 'The agent ended without a result file.', pg_temp.ago(60*5), pg_temp.ago(60*5 - 10)),
+(pg_temp.u(1207), 'Do something about it.', pg_temp.u(104), 'failed', 1, NULL, NULL, NULL, 'I cannot tell what "it" is. Please say which page or task you mean.', 'The agent could not sort the message.', pg_temp.ago(60*6), pg_temp.ago(60*6 - 5));
+
+INSERT INTO sessions (id, message_id, step_key, step_name, runner_id, agent_profile, agent_type, model, arguments, ended, agent_session_id, created_at) VALUES
+(pg_temp.u(530), pg_temp.u(1202), 'sort', 'Sort', pg_temp.u(401), 'claude-sonnet', 'claude', 'sonnet', '{}', false, NULL, pg_temp.ago(2)),
+(pg_temp.u(531), pg_temp.u(1203), 'sort', 'Sort', pg_temp.u(401), 'claude-sonnet', 'claude', 'sonnet', '{}', true, NULL, pg_temp.ago(40)),
+(pg_temp.u(532), pg_temp.u(1204), 'sort', 'Sort', pg_temp.u(401), 'claude-sonnet', 'claude', 'sonnet', '{}', true, NULL, pg_temp.ago(60*3 + 1)),
+(pg_temp.u(533), pg_temp.u(1205), 'sort', 'Sort', pg_temp.u(401), 'claude-sonnet', 'claude', 'sonnet', '{}', true, NULL, pg_temp.ago(60*22 + 1)),
+(pg_temp.u(534), pg_temp.u(1206), 'sort', 'Sort', pg_temp.u(404), 'claude-sonnet', 'claude', 'sonnet', '{}', true, NULL, pg_temp.ago(60*5)),
+(pg_temp.u(535), pg_temp.u(1207), 'sort', 'Sort', pg_temp.u(401), 'claude-sonnet', 'claude', 'sonnet', '{}', true, NULL, pg_temp.ago(60*6));
+
+INSERT INTO runs (id, session_id, attempt, state, outcome, failure, failure_detail, exit_code, started_at, ended_at, created_at, finished_received_at,
+  usage_requests, usage_costed_requests, usage_input_tokens, usage_output_tokens, usage_cache_read_tokens, usage_cache_creation_tokens, usage_cost_micros, usage_models, account, family, skills_repository_url, skills_commit) VALUES
+(pg_temp.u(630), pg_temp.u(530), 1, 'running', NULL, NULL, NULL, NULL, pg_temp.ago(2), NULL, pg_temp.ago(2), NULL, 1, 1, 3000, 200, 0, 0, 20000, '{claude-sonnet-5-5}', 'team-anthropic', 'anthropic', NULL, NULL),
+(pg_temp.u(631), pg_temp.u(531), 1, 'succeeded', 'task', NULL, NULL, 0, pg_temp.ago(39), pg_temp.ago(38), pg_temp.ago(40), pg_temp.ago(38), 2, 2, 4000, 300, 0, 0, 30000, '{claude-sonnet-5-5}', 'team-anthropic', 'anthropic', NULL, NULL),
+(pg_temp.u(632), pg_temp.u(532), 1, 'succeeded', 'chat', NULL, NULL, 0, pg_temp.ago(60*3 + 1), pg_temp.ago(60*3), pg_temp.ago(60*3 + 1), pg_temp.ago(60*3), 2, 2, 4200, 350, 0, 0, 32000, '{claude-sonnet-5-5}', 'team-anthropic', 'anthropic', NULL, NULL),
+(pg_temp.u(633), pg_temp.u(533), 1, 'succeeded', 'continue', NULL, NULL, 0, pg_temp.ago(60*22 + 1), pg_temp.ago(60*22), pg_temp.ago(60*22 + 1), pg_temp.ago(60*22), 2, 2, 4400, 250, 0, 0, 31000, '{claude-sonnet-5-5}', 'team-anthropic', 'anthropic', NULL, NULL),
+(pg_temp.u(634), pg_temp.u(534), 1, 'failed', NULL, 'no_result', 'The agent ended without a result file.', 0, pg_temp.ago(60*5), pg_temp.ago(60*5 - 4), pg_temp.ago(60*5), pg_temp.ago(60*5 - 4), 1, 1, 3000, 100, 0, 0, 15000, '{claude-sonnet-5-5}', 'team-anthropic', 'anthropic', NULL, NULL),
+(pg_temp.u(635), pg_temp.u(535), 1, 'succeeded', 'blocked', NULL, NULL, 0, pg_temp.ago(60*6), pg_temp.ago(60*6 - 5), pg_temp.ago(60*6), pg_temp.ago(60*6 - 5), 1, 1, 2800, 150, 0, 0, 14000, '{claude-sonnet-5-5}', 'team-anthropic', 'anthropic', NULL, NULL);
+
+UPDATE messages m SET run_id = r.id FROM (VALUES
+  (pg_temp.u(1202), pg_temp.u(630)), (pg_temp.u(1203), pg_temp.u(631)), (pg_temp.u(1204), pg_temp.u(632)),
+  (pg_temp.u(1205), pg_temp.u(633)), (pg_temp.u(1206), pg_temp.u(634)), (pg_temp.u(1207), pg_temp.u(635))
+) AS r (message_id, id) WHERE m.id = r.message_id;

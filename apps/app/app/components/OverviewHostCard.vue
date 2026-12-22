@@ -10,6 +10,13 @@ const props = defineProps<{
   compact: boolean
 }>()
 
+// The sorting of a message has no page of its own: its link is the session.
+const runPath: Record<LiveRun['kind'], string> = {
+  task: 'tasks',
+  initiative: 'initiatives',
+  sort: 'sessions',
+}
+
 const { t, locale } = useI18n()
 const format = useFormat()
 const localePath = useLocalePath()
@@ -102,11 +109,15 @@ const label = useEnumLabel()
         <ul v-else class="flex flex-col gap-2">
           <li v-for="run in runs" :key="run.sessionId">
             <UiItem as-child variant="outline" size="sm">
-              <NuxtLink :to="localePath(`/${run.kind === 'task' ? 'tasks' : 'initiatives'}/${run.targetId}`)">
+              <NuxtLink :to="localePath(`/${runPath[run.kind]}/${run.targetId}`)">
                 <UiItemContent class="min-w-0">
                   <UiItemTitle class="w-full min-w-0 items-start">
-                    <span class="shrink-0 tabular-nums text-muted-foreground">#{{ run.number }}</span>
-                    <span class="min-w-0 wrap-anywhere">{{ run.title }}</span>
+                    <span v-if="run.number !== null" class="shrink-0 tabular-nums text-muted-foreground"
+                      >#{{ run.number }}</span
+                    >
+                    <span class="min-w-0 wrap-anywhere">{{
+                      run.kind === 'sort' ? t('overview.hosts.sorting') : run.title
+                    }}</span>
                   </UiItemTitle>
                   <UiItemDescription>
                     {{

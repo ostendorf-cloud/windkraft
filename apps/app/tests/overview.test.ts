@@ -69,6 +69,7 @@ function session(id: string, runner: string, runs: Schemas['Run'][], ended = fal
     task_title: `Title ${id}`,
     initiative_id: null,
     initiative_number: null,
+    message_id: null,
     step_key: 'implement',
     step_name: 'Implement',
     runner_id: runner,
@@ -119,11 +120,27 @@ describe('runsByRunner', () => {
       task_title: null,
       initiative_id: 'init-1',
       initiative_number: 4,
+      message_id: null,
     }
     expect(runsByRunner([turn]).get('r1')?.[0]).toMatchObject({
       kind: 'initiative',
       targetId: 'init-1',
       number: 4,
+    })
+  })
+
+  it('links the sorting of a message to its session and gives it no number', () => {
+    const sort: Schemas['Session'] = {
+      ...session('s', 'r1', [run('running')]),
+      task_id: null,
+      task_number: null,
+      task_title: null,
+      message_id: 'message-1',
+    }
+    expect(runsByRunner([sort]).get('r1')?.[0]).toMatchObject({
+      kind: 'sort',
+      targetId: 's',
+      number: null,
     })
   })
 

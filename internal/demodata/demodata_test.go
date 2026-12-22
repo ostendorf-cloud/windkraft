@@ -143,6 +143,14 @@ func TestLoadCoversEveryState(t *testing.T) {
 			[]string{"answered", "changes_requested", "created", "message", "retry"},
 		},
 		{
+			"message state", "SELECT DISTINCT state FROM messages ORDER BY 1",
+			[]string{"failed", "pending", "running", "sorted"},
+		},
+		{
+			"message action", "SELECT DISTINCT action FROM messages WHERE action IS NOT NULL ORDER BY 1",
+			[]string{"chat", "continue", "task"},
+		},
+		{
 			"initiative state", "SELECT DISTINCT state FROM initiatives ORDER BY 1",
 			[]string{"approved", "asking", "building", "canceled", "concept_ready", "failed", "live", "waiting_for_owner"},
 		},

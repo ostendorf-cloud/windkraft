@@ -78,6 +78,15 @@ export function useInitiativesQuery(filters: MaybeRefOrGetter<InitiativeFilters>
   )
 }
 
+/** The newest messages of the signed-in person, newest first. A `message` event reads them again. */
+export function useMessagesQuery(limit = 5) {
+  const { $api } = useNuxtApp()
+  return useQuery({
+    key: () => ['messages', limit],
+    query: async ({ signal }) => body(await $api.GET('/messages', { params: { query: { limit } }, signal })),
+  })
+}
+
 export function useInitiativeQuery(id: MaybeRefOrGetter<string | null>) {
   const { $api } = useNuxtApp()
   return useQuery({

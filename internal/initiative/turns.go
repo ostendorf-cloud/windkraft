@@ -6,6 +6,8 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/google/uuid"
+
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
@@ -60,20 +62,28 @@ func (h *Handlers) PostInitiativeMessage(ctx context.Context, req gen.PostInitia
 	}
 	body := req.Body.Body
 	out, err := h.act(ctx, req.InitiativeId, func(q *sqlcgen.Queries, row sqlcgen.Initiative) error {
-		if Final(State(row.State)) {
-			return problem.InvalidState("The initiative is " + row.State + ", so this action is not valid")
-		}
-		if _, err := q.InsertInitiativeMessage(ctx, sqlcgen.InsertInitiativeMessageParams{
-			InitiativeID: row.ID, Body: body, CreatedByUserID: user,
-		}); err != nil {
-			return fmt.Errorf("insert message: %w", err)
-		}
-		return enqueueTurn(ctx, q, row, TriggerMessage)
+		return AddMessage(ctx, q, row, user, body)
 	})
 	if err != nil {
 		return nil, err
 	}
 	return gen.PostInitiativeMessage201JSONResponse(out), nil
+}
+
+// AddMessage stores a free message of a person on an initiative and queues a
+// turn, in the transaction of the caller, which holds the lock of the row. It
+// answers invalid_state for a final initiative. The caller publishes the change
+// after the commit.
+func AddMessage(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Initiative, user uuid.UUID, body string) error {
+	if Final(State(row.State)) {
+		return problem.InvalidState("The initiative is " + row.State + ", so this action is not valid")
+	}
+	if _, err := q.InsertInitiativeMessage(ctx, sqlcgen.InsertInitiativeMessageParams{
+		InitiativeID: row.ID, Body: body, CreatedByUserID: user,
+	}); err != nil {
+		return fmt.Errorf("insert message: %w", err)
+	}
+	return enqueueTurn(ctx, q, row, TriggerMessage)
 }
 
 // RetryInitiativeTurn queues a new turn when the newest turn failed.

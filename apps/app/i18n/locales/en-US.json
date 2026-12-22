@@ -16,7 +16,7 @@
     "inboxCount": "{count} item waits for you | {count} items wait for you",
     "sidebar": "Sidebar",
     "usage": "Usage",
-    "initiatives": "Initiatives",
+    "initiatives": "Chat",
     "hosts": "Hosts",
     "overview": "Overview",
     "providers": "Providers"
@@ -1020,6 +1020,7 @@
   },
   "session": {
     "openTask": "Open the task",
+    "sorting": "Sorting a message",
     "runs": "Runs",
     "noRuns": "This session has not started a run yet. The run shows up here when a runner picks it up.",
     "attempt": "Attempt {attempt}",
@@ -1205,8 +1206,8 @@
     }
   },
   "initiatives": {
-    "title": "Initiatives",
-    "number": "Initiative #{number}",
+    "title": "Chats",
+    "number": "Chat #{number}",
     "state": {
       "asking": "Asking",
       "concept_ready": "Concept ready",
@@ -1220,21 +1221,21 @@
     "updated": "Updated {time}",
     "filter": "State",
     "empty": {
-      "title": "No initiatives yet",
-      "text": "An initiative starts with an idea. The agent asks questions and writes a concept that you approve once."
+      "title": "No chats yet",
+      "text": "A chat starts with an idea. The agent asks questions and writes a concept that you approve once."
     },
     "create": {
       "button": "New idea",
       "title": "New idea",
       "description": "Describe what you want in your own words. The agent asks questions and then writes a concept for you to approve. The idea cannot be changed afterwards.",
-      "submit": "Start initiative",
-      "done": "Initiative started"
+      "submit": "Start chat",
+      "done": "Chat started"
     },
     "field": {
       "title": "Title",
       "idea": "Idea"
     },
-    "back": "All initiatives",
+    "back": "All chats",
     "idea": "Idea",
     "timeline": "Conversation",
     "round": "Round {number}",
@@ -1286,16 +1287,35 @@
       "empty": "None"
     },
     "cancel": {
-      "button": "Cancel initiative",
-      "title": "Cancel initiative #{number}?",
-      "description": "The initiative ends without a result. Tasks that exist keep their state, and you cannot reopen it.",
-      "confirm": "Cancel initiative",
-      "keep": "Keep initiative",
-      "done": "Initiative canceled"
+      "button": "Cancel chat",
+      "title": "Cancel chat #{number}?",
+      "description": "The chat ends without a result. Tasks that exist keep their state, and you cannot reopen it.",
+      "confirm": "Cancel chat",
+      "keep": "Keep chat",
+      "done": "Chat canceled"
     },
     "notFound": {
-      "title": "Initiative not found",
+      "title": "Chat not found",
       "text": "It does not exist or you may not read it."
+    }
+  },
+  "messages": {
+    "label": "What should happen?",
+    "hint": "Ctrl+Enter sends. windkraft sorts the message into a task or a chat.",
+    "send": "Send",
+    "sending": "Sending",
+    "off": "Set an agent profile for chats in the settings.",
+    "offLink": "Open the settings",
+    "results": "Your latest messages",
+    "sorting": "sorting ...",
+    "failed": "Sorting failed.",
+    "retry": "Try again",
+    "task": "Task #{number}",
+    "chat": "Chat #{number}",
+    "result": {
+      "task": "New task:",
+      "chat": "New chat:",
+      "continue": "Added to"
     }
   },
   "provider": {
@@ -1365,6 +1385,7 @@
         "action": "Open the runners"
       },
       "noRuns": "No run on this host",
+      "sorting": "Sorting a message",
       "runs": "Runs on this host",
       "history": "History of {name}: CPU {cpu}",
       "cpu": "CPU",

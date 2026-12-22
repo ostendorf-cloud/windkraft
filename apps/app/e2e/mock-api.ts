@@ -680,6 +680,8 @@ function route(
     for (const t of state.tasks) if (t.state === 'done') state.seen.add(t.id)
     return { status: 204 }
   }
+  if (path === '/v1/messages' && method === 'GET')
+    return { status: 200, body: { items: [], next_cursor: null } }
   const initiativeAnswer = initiatives.route(method, path, input, url.searchParams)
   if (initiativeAnswer) return initiativeAnswer
   const adminAnswer = admin.route(method, path, url, input, raw)

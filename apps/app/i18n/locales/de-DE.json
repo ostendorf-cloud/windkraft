@@ -16,7 +16,7 @@
     "inboxCount": "{count} Eintrag wartet auf dich | {count} Einträge warten auf dich",
     "sidebar": "Seitenleiste",
     "usage": "Verbrauch",
-    "initiatives": "Vorhaben",
+    "initiatives": "Chat",
     "hosts": "Hosts",
     "overview": "Übersicht",
     "providers": "Anbieter"
@@ -1020,6 +1020,7 @@
   },
   "session": {
     "openTask": "Aufgabe öffnen",
+    "sorting": "Nachricht wird einsortiert",
     "runs": "Läufe",
     "noRuns": "Diese Sitzung hat noch keinen Lauf gestartet. Der Lauf erscheint hier, sobald ein Runner ihn übernimmt.",
     "attempt": "Versuch {attempt}",
@@ -1205,8 +1206,8 @@
     }
   },
   "initiatives": {
-    "title": "Vorhaben",
-    "number": "Vorhaben #{number}",
+    "title": "Chats",
+    "number": "Chat #{number}",
     "state": {
       "asking": "Fragen",
       "concept_ready": "Konzept bereit",
@@ -1220,21 +1221,21 @@
     "updated": "Aktualisiert {time}",
     "filter": "Status",
     "empty": {
-      "title": "Noch keine Vorhaben",
-      "text": "Ein Vorhaben beginnt mit einer Idee. Der Agent stellt Fragen und schreibt ein Konzept, das du einmal freigibst."
+      "title": "Noch keine Chats",
+      "text": "Ein Chat beginnt mit einer Idee. Der Agent stellt Fragen und schreibt ein Konzept, das du einmal freigibst."
     },
     "create": {
       "button": "Neue Idee",
       "title": "Neue Idee",
       "description": "Beschreibe in eigenen Worten, was du willst. Der Agent stellt Fragen und schreibt dann ein Konzept zur Freigabe. Die Idee lässt sich danach nicht mehr ändern.",
-      "submit": "Vorhaben starten",
-      "done": "Vorhaben gestartet"
+      "submit": "Chat starten",
+      "done": "Chat gestartet"
     },
     "field": {
       "title": "Titel",
       "idea": "Idee"
     },
-    "back": "Alle Vorhaben",
+    "back": "Alle Chats",
     "idea": "Idee",
     "timeline": "Verlauf",
     "round": "Runde {number}",
@@ -1286,16 +1287,35 @@
       "empty": "Keine"
     },
     "cancel": {
-      "button": "Vorhaben abbrechen",
-      "title": "Vorhaben #{number} abbrechen?",
-      "description": "Das Vorhaben endet ohne Ergebnis. Bestehende Aufgaben behalten ihren Status, und du kannst es nicht wieder öffnen.",
-      "confirm": "Vorhaben abbrechen",
-      "keep": "Vorhaben behalten",
-      "done": "Vorhaben abgebrochen"
+      "button": "Chat abbrechen",
+      "title": "Chat #{number} abbrechen?",
+      "description": "Der Chat endet ohne Ergebnis. Bestehende Aufgaben behalten ihren Status, und du kannst ihn nicht wieder öffnen.",
+      "confirm": "Chat abbrechen",
+      "keep": "Chat behalten",
+      "done": "Chat abgebrochen"
     },
     "notFound": {
-      "title": "Vorhaben nicht gefunden",
+      "title": "Chat nicht gefunden",
       "text": "Es existiert nicht oder du darfst es nicht lesen."
+    }
+  },
+  "messages": {
+    "label": "Was soll passieren?",
+    "hint": "Strg+Eingabe sendet. windkraft sortiert die Nachricht in eine Aufgabe oder einen Chat ein.",
+    "send": "Senden",
+    "sending": "Wird gesendet",
+    "off": "Lege in den Einstellungen ein Agentenprofil für Chats fest.",
+    "offLink": "Einstellungen öffnen",
+    "results": "Deine letzten Nachrichten",
+    "sorting": "wird sortiert ...",
+    "failed": "Das Sortieren ist fehlgeschlagen.",
+    "retry": "Erneut versuchen",
+    "task": "Aufgabe #{number}",
+    "chat": "Chat #{number}",
+    "result": {
+      "task": "Neue Aufgabe:",
+      "chat": "Neuer Chat:",
+      "continue": "Hinzugefügt zu"
     }
   },
   "provider": {
@@ -1365,6 +1385,7 @@
         "action": "Runner öffnen"
       },
       "noRuns": "Kein Lauf auf diesem Host",
+      "sorting": "Nachricht wird einsortiert",
       "runs": "Läufe auf diesem Host",
       "history": "Verlauf von {name}: CPU {cpu}",
       "cpu": "CPU",

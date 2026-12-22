@@ -60,10 +60,11 @@ export function seriesWindow(
 /** One run that is live on a host. */
 export interface LiveRun {
   sessionId: string
-  /** The link of the run: a task, or an initiative for a turn. */
-  kind: 'task' | 'initiative'
+  /** The link of the run: a task, an initiative for a turn, or the session for the sorting of a message. */
+  kind: 'task' | 'initiative' | 'sort'
   targetId: string
-  number: number
+  /** Null for the sorting of a message: it has no number. */
+  number: number | null
   title: string
   stepName: string
   agentType: Schemas['AgentType']
@@ -76,12 +77,13 @@ function liveRunOf(session: Schemas['Session']): LiveRun | null {
   if (session.ended) return null
   const run = session.runs.at(-1)
   if (!run || (run.state !== 'starting' && run.state !== 'running')) return null
-  const isTurn = session.task_id === null
+  const isSort = session.message_id !== null
+  const isTurn = !isSort && session.task_id === null
   return {
     sessionId: session.id,
-    kind: isTurn ? 'initiative' : 'task',
-    targetId: (isTurn ? session.initiative_id : session.task_id) ?? '',
-    number: (isTurn ? session.initiative_number : session.task_number) ?? 0,
+    kind: isSort ? 'sort' : isTurn ? 'initiative' : 'task',
+    targetId: (isSort ? session.id : isTurn ? session.initiative_id : session.task_id) ?? '',
+    number: isSort ? null : ((isTurn ? session.initiative_number : session.task_number) ?? 0),
     title: session.task_title ?? '',
     stepName: session.step_name,
     agentType: session.agent_type,

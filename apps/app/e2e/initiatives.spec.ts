@@ -19,7 +19,7 @@ async function sent(request: import('@playwright/test').APIRequestContext) {
 test.describe('initiatives', () => {
   test('the list shows the initiatives and filters by state', async ({ page }) => {
     await page.goto('/en-US/initiatives')
-    await expect(page.getByRole('heading', { name: 'Initiatives', level: 1 })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Chats', level: 1 })).toBeVisible()
     await expect(page.getByRole('link', { name: /Pay by invoice/ })).toBeVisible()
     await expect(page.getByRole('link', { name: /Export orders/ })).toBeVisible()
     await page.getByLabel('State').selectOption('building')
@@ -31,11 +31,11 @@ test.describe('initiatives', () => {
   test('an idea is started and its view opens', async ({ page, request }) => {
     await page.goto('/en-US/initiatives')
     await page.getByRole('button', { name: 'New idea' }).click()
-    await page.getByRole('button', { name: 'Start initiative' }).click()
+    await page.getByRole('button', { name: 'Start chat' }).click()
     await expect(page.getByText('This field is required.').first()).toBeVisible()
     await page.getByRole('textbox', { name: 'Title' }).fill('Send receipts')
     await page.getByRole('textbox', { name: 'Idea' }).fill('E-mail a receipt after every payment.')
-    await page.getByRole('button', { name: 'Start initiative' }).click()
+    await page.getByRole('button', { name: 'Start chat' }).click()
     await expect(page.getByRole('heading', { name: 'Send receipts', level: 1 })).toBeVisible()
     await expect(page).toHaveURL(/\/initiatives\/[0-9a-f-]+$/)
     await expect(page.getByText('E-mail a receipt after every payment.')).toBeVisible()
@@ -147,19 +147,19 @@ test.describe('initiatives', () => {
   test('an initiative is canceled after a confirmation', async ({ page }) => {
     await page.goto(`/en-US/initiatives/${initiativeId(1)}`)
     const main = page.locator('#main')
-    await main.getByRole('button', { name: 'Cancel initiative' }).click()
-    await page.getByRole('button', { name: 'Keep initiative' }).click()
+    await main.getByRole('button', { name: 'Cancel chat' }).click()
+    await page.getByRole('button', { name: 'Keep chat' }).click()
     await expect(page.getByRole('alertdialog')).toHaveCount(0)
-    await expect(page.getByText('Initiative canceled')).toHaveCount(0)
-    await main.getByRole('button', { name: 'Cancel initiative' }).click()
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel initiative' }).click()
-    await expect(page.getByText('Initiative canceled')).toBeVisible()
-    await expect(main.getByRole('button', { name: 'Cancel initiative' })).toHaveCount(0)
+    await expect(page.getByText('Chat canceled')).toHaveCount(0)
+    await main.getByRole('button', { name: 'Cancel chat' }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel chat' }).click()
+    await expect(page.getByText('Chat canceled')).toBeVisible()
+    await expect(main.getByRole('button', { name: 'Cancel chat' })).toHaveCount(0)
   })
 
   test('an unknown initiative shows the not found state', async ({ page }) => {
     await page.goto(`/en-US/initiatives/${initiativeId(99)}`)
-    await expect(page.getByText('Initiative not found')).toBeVisible()
+    await expect(page.getByText('Chat not found')).toBeVisible()
   })
 
   test('the view updates when the agent saves a round', async ({ page, request }) => {

@@ -167,7 +167,7 @@ func (s *Service) Tick(ctx context.Context) error {
 	}
 	t.limits = limitsOfSettings(settings)
 	t.independentFamily = settings.IndependentFamily
-	for _, step := range []func(context.Context, *sqlcgen.Queries) error{t.startNew, t.placeWaiting, t.placeTurns, t.openChecks, t.sendChecks, t.alarms} {
+	for _, step := range []func(context.Context, *sqlcgen.Queries) error{t.startNew, t.placeWaiting, t.placeTurns, t.placeSorts, t.openChecks, t.sendChecks, t.alarms} {
 		if err := step(ctx, q); err != nil {
 			errs = append(errs, err)
 		}
@@ -450,6 +450,9 @@ func (s *Service) LoseRun(ctx context.Context, runID uuid.UUID, detail string, n
 		}
 		if run.InitiativeID != nil {
 			return s.loseTurnRun(ctx, tx, run, detail, noRepeat)
+		}
+		if run.MessageID != nil {
+			return s.loseSortRun(ctx, tx, run, detail, noRepeat)
 		}
 		if run.TaskID == nil {
 			return nil

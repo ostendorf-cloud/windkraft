@@ -247,6 +247,22 @@ type LoginAttempt struct {
 	UpdatedAt    time.Time
 }
 
+type Message struct {
+	ID              uuid.UUID
+	Body            string
+	CreatedByUserID uuid.UUID
+	State           string
+	RunID           *uuid.UUID
+	Attempts        int32
+	Action          *string
+	TaskID          *uuid.UUID
+	InitiativeID    *uuid.UUID
+	Comment         *string
+	FailureDetail   *string
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+}
+
 type Notification struct {
 	ID         uuid.UUID
 	Kind       string
@@ -450,6 +466,7 @@ type Session struct {
 	UpdatedAt      time.Time
 	AgentSessionID *string
 	InitiativeID   *uuid.UUID
+	MessageID      *uuid.UUID
 }
 
 type Setting struct {

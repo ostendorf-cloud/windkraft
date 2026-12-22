@@ -47,6 +47,9 @@ var commands = map[string]string{
 	"answerInitiativeRound":    "initiatives answer",
 	"requestInitiativeChanges": "initiatives request-changes",
 	"cancelInitiative":         "initiatives cancel",
+	"postMessage":              "send",
+	"listMessages":             "messages",
+	"getMessage":               "send",
 	"listSessions":             "runs list",
 	"getSession":               "runs recording",
 	"getRunRecording":          "runs recording",
@@ -132,6 +135,7 @@ var exceptions = map[string]string{
 	"replaceWorkflow":        "#145",
 	"exportWorkflow":         "#149",
 	"postInitiativeMessage":  "#737",
+	"retryMessage":           "`windkraft send` posts the text of a failed message again",
 }
 
 // operations reads the operation IDs of the API description.

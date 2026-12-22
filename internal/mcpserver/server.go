@@ -102,6 +102,12 @@ type (
 	refIn struct {
 		Ref string `json:"ref" jsonschema:"the ID or the number, such as 12 or #12"`
 	}
+	sendMessageIn struct {
+		Text string `json:"text" jsonschema:"what should happen, in the words of the person"`
+	}
+	messagesListIn struct {
+		Limit int `json:"limit,omitempty" jsonschema:"most messages, default 50"`
+	}
 	initiativeShowIn struct {
 		Ref       string `json:"ref" jsonschema:"the ID or the number, such as 12 or #12"`
 		AllRounds bool   `json:"all_rounds,omitempty" jsonschema:"all rounds, not only the latest"`
@@ -255,6 +261,8 @@ func (s *Server) addTools() {
 	add(s, "remove_provider_account", "Remove a provider account that no runner uses.", destructive, s.providerRemove)
 	add(s, "attach_provider_account", "Put a provider account on a runner. A runner holds one account per program.", writes, s.providerAttach)
 	add(s, "detach_provider_account", "Take a provider account off a runner.", destructive, s.providerDetach)
+	add(s, "send_message", "Send a message that windkraft sorts in one short agent run: a small, clear change or bug becomes a task that starts at once, a new subject opens a chat, a message that fits an open chat is added to it. Returns the message with its ID at once; list_messages shows what became of it.", writes, s.sendMessage)
+	add(s, "list_messages", "List the messages of the signed-in person, newest first, with what the sorting did with each.", readOnly, s.listMessages)
 
 	add(s, "tasks_list", "List tasks, newest first, or with attention the tasks that wait for a person.", readOnly, s.tasksList)
 	add(s, "task_show", "Show a task with its request, actions and, on demand, comments.", readOnly, s.taskShow)
@@ -349,6 +357,26 @@ func limitOf(n int) (int, error) {
 		return 0, fmt.Errorf("limit is %d: use 1 or more", n)
 	}
 	return n, nil
+}
+
+func (s *Server) sendMessage(ctx context.Context, in sendMessageIn) (any, error) {
+	text := strings.TrimSpace(in.Text)
+	if text == "" {
+		return nil, errors.New("text is required")
+	}
+	return s.c.PostMessage(ctx, text)
+}
+
+func (s *Server) listMessages(ctx context.Context, in messagesListIn) (any, error) {
+	limit, err := limitOf(in.Limit)
+	if err != nil {
+		return nil, err
+	}
+	list, err := s.c.ListMessages(ctx, limit)
+	if list == nil {
+		list = []gen.Message{}
+	}
+	return list, err
 }
 
 func (s *Server) initiativesList(ctx context.Context, in initiativesListIn) (any, error) {

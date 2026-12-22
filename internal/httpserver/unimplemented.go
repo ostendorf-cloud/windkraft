@@ -326,6 +326,22 @@ func (unimplemented) CancelInitiative(context.Context, gen.CancelInitiativeReque
 	return nil, ErrNotImplemented
 }
 
+func (unimplemented) PostMessage(context.Context, gen.PostMessageRequestObject) (gen.PostMessageResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) ListMessages(context.Context, gen.ListMessagesRequestObject) (gen.ListMessagesResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) GetMessage(context.Context, gen.GetMessageRequestObject) (gen.GetMessageResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) RetryMessage(context.Context, gen.RetryMessageRequestObject) (gen.RetryMessageResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
 func (unimplemented) GetMyNotifications(context.Context, gen.GetMyNotificationsRequestObject) (gen.GetMyNotificationsResponseObject, error) {
 	return nil, ErrNotImplemented
 }

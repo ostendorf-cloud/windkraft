@@ -82,7 +82,7 @@ func (q *Queries) GetRun(ctx context.Context, id uuid.UUID) (GetRunRow, error) {
 }
 
 const getSessionWithTask = `-- name: GetSessionWithTask :one
-SELECT s.id, s.task_id, t.number AS task_number, t.title AS task_title, s.initiative_id, i.number AS initiative_number,
+SELECT s.id, s.task_id, t.number AS task_number, t.title AS task_title, s.initiative_id, i.number AS initiative_number, s.message_id,
        s.step_key, s.step_name, s.runner_id, s.agent_profile, s.agent_type, s.model, s.ended, s.created_at, s.updated_at
 FROM sessions s
 LEFT JOIN tasks t ON t.id = s.task_id
@@ -97,6 +97,7 @@ type GetSessionWithTaskRow struct {
 	TaskTitle        *string
 	InitiativeID     *uuid.UUID
 	InitiativeNumber *int64
+	MessageID        *uuid.UUID
 	StepKey          string
 	StepName         string
 	RunnerID         uuid.UUID
@@ -118,6 +119,7 @@ func (q *Queries) GetSessionWithTask(ctx context.Context, id uuid.UUID) (GetSess
 		&i.TaskTitle,
 		&i.InitiativeID,
 		&i.InitiativeNumber,
+		&i.MessageID,
 		&i.StepKey,
 		&i.StepName,
 		&i.RunnerID,
@@ -217,7 +219,7 @@ func (q *Queries) ListRunsOfSessions(ctx context.Context, sessionIds []uuid.UUID
 
 const listSessions = `-- name: ListSessions :many
 
-SELECT s.id, s.task_id, t.number AS task_number, t.title AS task_title, s.initiative_id, i.number AS initiative_number,
+SELECT s.id, s.task_id, t.number AS task_number, t.title AS task_title, s.initiative_id, i.number AS initiative_number, s.message_id,
        s.step_key, s.step_name, s.runner_id, s.agent_profile, s.agent_type, s.model, s.ended, s.created_at, s.updated_at
 FROM sessions s
 LEFT JOIN tasks t ON t.id = s.task_id
@@ -248,6 +250,7 @@ type ListSessionsRow struct {
 	TaskTitle        *string
 	InitiativeID     *uuid.UUID
 	InitiativeNumber *int64
+	MessageID        *uuid.UUID
 	StepKey          string
 	StepName         string
 	RunnerID         uuid.UUID
@@ -285,6 +288,7 @@ func (q *Queries) ListSessions(ctx context.Context, arg ListSessionsParams) ([]L
 			&i.TaskTitle,
 			&i.InitiativeID,
 			&i.InitiativeNumber,
+			&i.MessageID,
 			&i.StepKey,
 			&i.StepName,
 			&i.RunnerID,

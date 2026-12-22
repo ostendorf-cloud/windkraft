@@ -90,6 +90,11 @@ function selectNext(audience?: string) {
         </div>
       </header>
 
+      <section class="flex flex-col gap-3">
+        <MessageField />
+        <MessageResults />
+      </section>
+
       <div class="grid items-start gap-8 md:grid-cols-2">
         <div class="flex min-w-0 flex-col gap-4">
           <OverviewNeedsYou :selected="selected" />
