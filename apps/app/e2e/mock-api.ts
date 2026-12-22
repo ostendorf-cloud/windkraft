@@ -555,6 +555,7 @@ function fresh(): State {
       system(7, '#7: Split the importer', 'task_created'),
       system(8, 'skill: #8 in shop-api: Add a lint rule', 'suggestion_task'),
       system(9, 'A hint about naming.', 'suggestion_note'),
+      system(14, '#3: Plan the export', 'likely_duplicate'),
       system(10, 'The provider account "claude-opus" does not exist.', 'needs_attention.step_missing'),
       system(
         12,
@@ -982,9 +983,15 @@ function route(
     })
     const refused = setLinks(created, (input.blocked_by as string[] | undefined) ?? [])
     if (refused) return refused
+    // The server compares titles by trigrams. The mock names an open task with the same title.
+    const open = ['new', 'backlog', 'active', 'needs_attention']
+    const same = state.tasks.find((t) => t.title === created.title && open.includes(t.state))
     state.nextNumber += 1
     state.tasks.unshift(created)
-    return { status: 201, body: view(created) }
+    if (!same) return { status: 201, body: view(created) }
+    const { id: sameId, number, project_id, title, state: sameState } = same
+    const likely_duplicate = { id: sameId, number, project_id, title, state: sameState }
+    return { status: 201, body: { ...view(created), likely_duplicate } }
   }
 
   const one = /^\/v1\/tasks\/([^/]+)(?:\/([a-z-]+))?$/.exec(path)

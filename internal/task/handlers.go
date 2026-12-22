@@ -96,13 +96,34 @@ func (h *Handlers) CreateTask(ctx context.Context, req gen.CreateTaskRequestObje
 		if err != nil {
 			return err
 		}
-		out, err = load(ctx, tx.Queries(), row.ID)
+		if out, err = load(ctx, tx.Queries(), row.ID); err != nil {
+			return err
+		}
+		// A hint only: the task is created either way.
+		out.LikelyDuplicate, err = engine.LikelyDuplicate(ctx, tx.Queries(), row.Title, row.ProjectID, row.ID)
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
 	return gen.CreateTask201JSONResponse(out), nil
+}
+
+// ListSimilarTasks returns the open tasks with a title similar to the one asked.
+func (h *Handlers) ListSimilarTasks(ctx context.Context, req gen.ListSimilarTasksRequestObject) (gen.ListSimilarTasksResponseObject, error) {
+	q := sqlcgen.New(h.svc.Pool())
+	if id := req.Params.ProjectId; id != nil {
+		if _, err := q.GetProject(ctx, *id); db.IsNoRows(err) {
+			return nil, problem.Invalid(problem.Field("project_id", gen.UnknownProject))
+		} else if err != nil {
+			return nil, fmt.Errorf("load project: %w", err)
+		}
+	}
+	items, err := engine.SimilarOpenTasks(ctx, q, req.Params.Title, req.Params.ProjectId)
+	if err != nil {
+		return nil, err
+	}
+	return gen.ListSimilarTasks200JSONResponse{Items: items}, nil
 }
 
 // checkBranch checks the branch name a person gave: its form, the default

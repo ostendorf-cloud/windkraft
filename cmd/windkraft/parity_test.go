@@ -26,6 +26,7 @@ var commands = map[string]string{
 	"updateProject":            "projects update",
 	"listTasks":                "tasks list",
 	"createTask":               "tasks create",
+	"listSimilarTasks":         "tasks similar",
 	"getTask":                  "tasks show",
 	"updateTask":               "tasks update",
 	"respondToTask":            "tasks respond",

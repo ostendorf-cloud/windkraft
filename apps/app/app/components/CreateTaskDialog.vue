@@ -79,10 +79,20 @@ async function submit() {
     const task = await mutations.create.mutateAsync(buildTaskCreate(values.value))
     createTask.open.value = false
     values.value = blank()
-    notify.success(t('task.create.done', { number: task.number }), {
-      label: t('task.create.open'),
-      onClick: () => void navigateTo(localePath(`/tasks/${task.id}`)),
-    })
+    // With a likely duplicate the message names it, and its button opens that task.
+    const duplicate = task.likely_duplicate
+    const shown = duplicate ?? task
+    notify.success(
+      duplicate
+        ? t('task.create.duplicate', { number: task.number, duplicate: duplicate.number })
+        : t('task.create.done', { number: task.number }),
+      {
+        label: duplicate
+          ? t('task.create.openDuplicate', { number: duplicate.number })
+          : t('task.create.open'),
+        onClick: () => void navigateTo(localePath(`/tasks/${shown.id}`)),
+      },
+    )
   } catch (error) {
     const result = describeFailure(error)
     errors.value = result.fields

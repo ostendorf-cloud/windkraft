@@ -19,6 +19,7 @@ export const codesWithDetail: readonly string[] = [
   'dependency_ignored',
   'started_anyway',
   'secret_caught',
+  'likely_duplicate',
 ]
 
 const attentionPrefix = 'needs_attention.'

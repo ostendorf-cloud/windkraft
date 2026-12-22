@@ -247,6 +247,18 @@ func (c *Client) CreateTask(ctx context.Context, in gen.TaskCreate) (gen.Task, e
 	return out, err
 }
 
+// SimilarTasks returns the open tasks with a title similar to title, the most
+// alike first. A nil project means every project.
+func (c *Client) SimilarTasks(ctx context.Context, title string, project *uuid.UUID) ([]gen.SimilarTask, error) {
+	query := url.Values{"title": {title}}
+	if project != nil {
+		query.Set("project_id", project.String())
+	}
+	var out gen.SimilarTaskList
+	err := c.do(ctx, http.MethodGet, "/tasks/similar", query, nil, &out)
+	return out.Items, err
+}
+
 // GetTask returns one task by its ID.
 func (c *Client) GetTask(ctx context.Context, id uuid.UUID) (gen.Task, error) {
 	var out gen.Task

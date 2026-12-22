@@ -96,6 +96,7 @@ var runReadRoutes = map[string]bool{
 	"GET " + apiBasePath + "/runners":                                    true,
 	"GET " + apiBasePath + "/runners/{runner_id}":                        true,
 	"GET " + apiBasePath + "/tasks":                                      true,
+	"GET " + apiBasePath + "/tasks/similar":                              true,
 	"GET " + apiBasePath + "/tasks/{task_id}":                            true,
 	"GET " + apiBasePath + "/tasks/{task_id}/comments":                   true,
 	"GET " + apiBasePath + "/inbox":                                      true,

@@ -310,6 +310,26 @@ func (q *Queries) CountLiveRunsByAgentType(ctx context.Context) ([]CountLiveRuns
 	return items, nil
 }
 
+const countOpenProjectTasks = `-- name: CountOpenProjectTasks :one
+SELECT count(*)::bigint
+FROM tasks
+WHERE project_id = $1
+  AND id <> $2
+  AND state IN ('active', 'needs_attention')
+`
+
+type CountOpenProjectTasksParams struct {
+	ProjectID uuid.UUID
+	ExcludeID uuid.UUID
+}
+
+func (q *Queries) CountOpenProjectTasks(ctx context.Context, arg CountOpenProjectTasksParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countOpenProjectTasks, arg.ProjectID, arg.ExcludeID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countRunningTasks = `-- name: CountRunningTasks :one
 SELECT count(*) FROM tasks WHERE state = 'active' AND step_status IN ('running', 'checking')
 `
@@ -1303,6 +1323,162 @@ func (q *Queries) ListInboxDone(ctx context.Context, arg ListInboxDoneParams) ([
 			&i.ReleasedIn,
 			&i.ProjectName,
 			&i.DoneAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOpenProjectTasks = `-- name: ListOpenProjectTasks :many
+SELECT number, title, state, step_key, step_status, pull_request_url, branch
+FROM tasks
+WHERE project_id = $1
+  AND id <> $2
+  AND state IN ('active', 'needs_attention')
+ORDER BY state_changed_at DESC, id DESC
+LIMIT $3
+`
+
+type ListOpenProjectTasksParams struct {
+	ProjectID uuid.UUID
+	ExcludeID uuid.UUID
+	MaxRows   int32
+}
+
+type ListOpenProjectTasksRow struct {
+	Number         int64
+	Title          string
+	State          string
+	StepKey        *string
+	StepStatus     *string
+	PullRequestUrl *string
+	Branch         string
+}
+
+// The other tasks of a project that are being worked on, for the brief.
+func (q *Queries) ListOpenProjectTasks(ctx context.Context, arg ListOpenProjectTasksParams) ([]ListOpenProjectTasksRow, error) {
+	rows, err := q.db.Query(ctx, listOpenProjectTasks, arg.ProjectID, arg.ExcludeID, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOpenProjectTasksRow{}
+	for rows.Next() {
+		var i ListOpenProjectTasksRow
+		if err := rows.Scan(
+			&i.Number,
+			&i.Title,
+			&i.State,
+			&i.StepKey,
+			&i.StepStatus,
+			&i.PullRequestUrl,
+			&i.Branch,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOpenTaskTitles = `-- name: ListOpenTaskTitles :many
+SELECT t.id, t.number, t.project_id, t.title, t.state, t.step_key, t.pull_request_url
+FROM tasks t
+JOIN projects p ON p.id = t.project_id
+WHERE NOT p.archived
+  AND t.state IN ('new', 'backlog', 'active', 'needs_attention')
+  AND ($1::uuid IS NULL OR t.project_id = $1::uuid)
+  AND t.id <> ALL($2::uuid[])
+`
+
+type ListOpenTaskTitlesParams struct {
+	ProjectID  *uuid.UUID
+	ExcludeIds []uuid.UUID
+}
+
+type ListOpenTaskTitlesRow struct {
+	ID             uuid.UUID
+	Number         int64
+	ProjectID      uuid.UUID
+	Title          string
+	State          string
+	StepKey        *string
+	PullRequestUrl *string
+}
+
+// The open tasks whose titles a new title is compared with. A nil project
+// means every project. @exclude_ids must not be NULL.
+func (q *Queries) ListOpenTaskTitles(ctx context.Context, arg ListOpenTaskTitlesParams) ([]ListOpenTaskTitlesRow, error) {
+	rows, err := q.db.Query(ctx, listOpenTaskTitles, arg.ProjectID, arg.ExcludeIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOpenTaskTitlesRow{}
+	for rows.Next() {
+		var i ListOpenTaskTitlesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Number,
+			&i.ProjectID,
+			&i.Title,
+			&i.State,
+			&i.StepKey,
+			&i.PullRequestUrl,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRecentlyDoneProjectTasks = `-- name: ListRecentlyDoneProjectTasks :many
+SELECT number, title, pull_request_url, state_changed_at
+FROM tasks
+WHERE project_id = $1
+  AND state = 'done'
+ORDER BY state_changed_at DESC, id DESC
+LIMIT $2
+`
+
+type ListRecentlyDoneProjectTasksParams struct {
+	ProjectID uuid.UUID
+	MaxRows   int32
+}
+
+type ListRecentlyDoneProjectTasksRow struct {
+	Number         int64
+	Title          string
+	PullRequestUrl *string
+	StateChangedAt time.Time
+}
+
+func (q *Queries) ListRecentlyDoneProjectTasks(ctx context.Context, arg ListRecentlyDoneProjectTasksParams) ([]ListRecentlyDoneProjectTasksRow, error) {
+	rows, err := q.db.Query(ctx, listRecentlyDoneProjectTasks, arg.ProjectID, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRecentlyDoneProjectTasksRow{}
+	for rows.Next() {
+		var i ListRecentlyDoneProjectTasksRow
+		if err := rows.Scan(
+			&i.Number,
+			&i.Title,
+			&i.PullRequestUrl,
+			&i.StateChangedAt,
 		); err != nil {
 			return nil, err
 		}

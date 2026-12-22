@@ -37,6 +37,12 @@ const (
 	MaxQuestionChars = 30000
 	// MaxDescriptionChars cuts the description.
 	MaxDescriptionChars = 60000
+	// MaxOtherTasks is how many other open tasks of the project the brief lists.
+	MaxOtherTasks = 10
+	// MaxMergedTasks is how many recently merged tasks the brief lists.
+	MaxMergedTasks = 5
+	// MaxTaskTitleChars cuts the title of another task.
+	MaxTaskTitleChars = 120
 )
 
 // Outcome is an outcome of the step and where it leads.
@@ -112,6 +118,19 @@ type Dependency struct {
 	Waived bool
 }
 
+// TaskLine is another task of the project, shown as one line.
+type TaskLine struct {
+	Number int64
+	Title  string
+	// Step is the name of the step, Status the state of the task in it, for
+	// example "waiting for a person" or "needs attention".
+	Step, Status   string
+	Branch         string
+	PullRequestURL string
+	// At is when the task reached its state. Only merged tasks show it.
+	At time.Time
+}
+
 // Input is what the brief is built from.
 type Input struct {
 	StepName string
@@ -164,6 +183,15 @@ type Input struct {
 	// ReadonlyRepositories are the URLs of the repositories of other projects
 	// the agent may read. Empty when the step gets none.
 	ReadonlyRepositories []string
+	// OtherTasks are the other open tasks of the project, newest first, at most
+	// MaxOtherTasks. OtherTasksLeftOut counts those that did not fit.
+	OtherTasks        []TaskLine
+	OtherTasksLeftOut int
+	// RecentlyMerged are the newest done tasks of the project, at most
+	// MaxMergedTasks.
+	RecentlyMerged []TaskLine
+	// ProjectID is the project of the task, for the lookup of similar tasks.
+	ProjectID string
 	// Resume is true when the agent continues an earlier session of this step.
 	Resume bool
 }
@@ -222,6 +250,8 @@ func prepare(in Input) view {
 	in.Title = oneLine(in.Title)
 	in.StepName = oneLine(in.StepName)
 	in.Rules = strings.TrimSpace(in.Rules)
+	in.OtherTasks = taskLines(in.OtherTasks)
+	in.RecentlyMerged = taskLines(in.RecentlyMerged)
 	v := view{Input: in, Description: cut(in.Description, MaxDescriptionChars), IsWork: in.ResultSchema != "judgment"}
 	switch {
 	case in.SuggestionTarget != "" && in.ParentNumber > 0:
@@ -381,6 +411,23 @@ func questionText(q Question) string {
 	add(strings.Join(recommendation, "\n"))
 	return strings.Join(parts, "\n\n")
 }
+
+// taskLines makes every field of the lines safe for one line of the brief.
+func taskLines(in []TaskLine) []TaskLine {
+	out := make([]TaskLine, len(in))
+	for i, t := range in {
+		t.Title = cut(oneLine(t.Title), MaxTaskTitleChars)
+		t.Step = oneLine(t.Step)
+		t.Status = oneLine(t.Status)
+		t.Branch = oneLine(t.Branch)
+		t.PullRequestURL = oneLine(t.PullRequestURL)
+		out[i] = t
+	}
+	return out
+}
+
+// Day is the time of the line in the form of the brief.
+func (t TaskLine) Day() string { return t.At.UTC().Format("2006-01-02 15:04") }
 
 func headerOf(c Comment) string {
 	var parts []string

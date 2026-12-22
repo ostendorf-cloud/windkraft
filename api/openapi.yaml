@@ -1328,6 +1328,36 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Task" }
         default: { $ref: "#/components/responses/Problem" }
+  /tasks/similar:
+    get:
+      tags: [tasks]
+      operationId: listSimilarTasks
+      summary: List open tasks with a similar title
+      description: |
+        Returns at most 5 open tasks whose title is similar to `title`, the most
+        alike first, then the newest. Open tasks are in state `new`, `backlog`,
+        `active` or `needs_attention`. Tasks of archived projects do not count.
+        Only titles are compared. Ask before you create a task.
+      parameters:
+        - name: title
+          in: query
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 200 }
+        - name: project_id
+          in: query
+          description: Only tasks of this project. Without it, all projects.
+          schema: { type: string, format: uuid }
+      security:
+        - session: []
+        - token: []
+        - run: []
+      responses:
+        "200":
+          description: The similar tasks.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SimilarTaskList" }
+        default: { $ref: "#/components/responses/Problem" }
   /tasks/target-release:
     post:
       tags: [tasks]
@@ -3879,7 +3909,37 @@ components:
                 - { $ref: "#/components/schemas/TaskLimits" }
               description: The limits of this task. `null` values use the default of the settings.
             limits_effective: { $ref: "#/components/schemas/TaskLimitsEffective" }
+            likely_duplicate:
+              allOf:
+                - { $ref: "#/components/schemas/SimilarTask" }
+              description: |
+                An open task of the project with a similar title. Only the
+                answer of `createTask` sets it. The task is created either way.
             created_at: { type: string, format: date-time }
+    SimilarTask:
+      type: object
+      description: An open task with a similar title.
+      required: [id, number, project_id, title, state]
+      properties:
+        id: { type: string, format: uuid }
+        number: { type: integer, example: 42 }
+        project_id: { type: string, format: uuid }
+        title: { type: string }
+        state: { $ref: "#/components/schemas/TaskState" }
+        step_key:
+          allOf:
+            - { $ref: "#/components/schemas/StepKey" }
+          type: string
+          nullable: true
+        pull_request_url: { type: string, format: uri, nullable: true }
+    SimilarTaskList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 5
+          items: { $ref: "#/components/schemas/SimilarTask" }
     TaskCreate:
       type: object
       required: [project_id, title]

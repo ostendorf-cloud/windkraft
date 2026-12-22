@@ -36,7 +36,7 @@ var wantTools = []string{
 	"list_provider_accounts", "add_provider_account", "update_provider_account", "remove_provider_account", "attach_provider_account", "detach_provider_account",
 	"initiatives_list", "initiative_show", "initiative_create", "initiative_save_round", "initiative_answer", "initiative_request_changes", "initiative_cancel",
 	"send_message", "list_messages",
-	"tasks_list", "tasks_done", "task_show", "task_create", "task_respond", "task_comment", "task_move", "task_rebind", "task_escalate", "task_retry", "task_cancel", "task_update", "task_park", "task_start", "task_start_anyway",
+	"tasks_list", "tasks_done", "task_show", "tasks_similar", "task_create", "task_respond", "task_comment", "task_move", "task_rebind", "task_escalate", "task_retry", "task_cancel", "task_update", "task_park", "task_start", "task_start_anyway",
 	"runs_list", "run_show", "run_recording", "run_stop", "runs_activity", "runs_endings",
 	"releases_list", "release_show", "task_set_target_release", "release_publish",
 	"runners_list", "runner_show", "runner_metrics", "runner_enable", "runner_set", "runner_check_sign_in", "runner_disable", "runner_delete",
@@ -138,6 +138,12 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 		reply(201, ini)
 	case strings.HasPrefix(p, "/v1/initiatives/"):
 		reply(200, ini)
+	case p == "/v1/tasks/similar":
+		reply(200, gen.SimilarTaskList{Items: []gen.SimilarTask{{Id: taskID, Number: 42, Title: "Plan", State: gen.TaskStateBacklog}}})
+	case p == "/v1/tasks" && r.Method == http.MethodPost:
+		created := task
+		created.LikelyDuplicate = &gen.SimilarTask{Id: taskID, Number: 7, Title: "Plan the work", State: gen.TaskStateBacklog}
+		reply(201, created)
 	case p == "/v1/tasks" && r.Method == http.MethodGet:
 		reply(200, gen.TaskList{Items: []gen.TaskSummary{{Id: taskID, Number: 42, Title: "Plan"}}})
 	case strings.HasPrefix(p, "/v1/tasks/") && strings.HasSuffix(p, "/comments"):
@@ -270,7 +276,7 @@ func TestToolList(t *testing.T) {
 			t.Errorf("tool %s offers approval", tool.Name)
 		}
 		switch tool.Name {
-		case "status", "projects_list", "project_show", "list_provider_accounts", "initiatives_list", "initiative_show", "tasks_list", "tasks_done", "task_show", "runs_list", "runs_activity", "runs_endings", "run_show", "run_recording", "runners_list", "runner_show", "runner_metrics", "list_messages", "hosts_list", "host_show", "host_operation_show", "workflows_list", "workflow_show", "workflow_compare", "default_run_show":
+		case "status", "projects_list", "project_show", "list_provider_accounts", "initiatives_list", "initiative_show", "tasks_list", "tasks_similar", "tasks_done", "task_show", "runs_list", "runs_activity", "runs_endings", "run_show", "run_recording", "runners_list", "runner_show", "runner_metrics", "list_messages", "hosts_list", "host_show", "host_operation_show", "workflows_list", "workflow_show", "workflow_compare", "default_run_show":
 			if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
 				t.Errorf("%s is not read only", tool.Name)
 			}
@@ -1167,5 +1173,24 @@ func TestRunnerDeleteNamesTheTasksAtRisk(t *testing.T) {
 	}
 	if len(query) != 2 || query[1] != "DELETE discard_unpushed=true" {
 		t.Errorf("requests = %q", query)
+	}
+}
+
+func TestTasksSimilarAndTheLikelyDuplicateOfTaskCreate(t *testing.T) {
+	f := &fakeAPI{}
+	cs := connect(t, f)
+	res := callTool(t, cs, "tasks_similar", map[string]any{"title": " Plan ", "project": "shop"})
+	if res.IsError || !strings.Contains(text(res), `"number":42`) {
+		t.Fatalf("tasks_similar = %s", text(res))
+	}
+	if c := f.last(); c.path != "/v1/tasks/similar" || !strings.Contains(c.query, "title=Plan&") && !strings.HasSuffix(c.query, "title=Plan") || !strings.Contains(c.query, "project_id=") {
+		t.Errorf("call = %+v", c)
+	}
+	if res := callTool(t, cs, "tasks_similar", map[string]any{"title": "  "}); !res.IsError {
+		t.Error("a blank title was accepted")
+	}
+	res = callTool(t, cs, "task_create", map[string]any{"project": "shop", "title": "Plan"})
+	if res.IsError || !strings.Contains(text(res), `"likely_duplicate":{`) || !strings.Contains(text(res), `"number":7`) {
+		t.Errorf("task_create = %s", text(res))
 	}
 }

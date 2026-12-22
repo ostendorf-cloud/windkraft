@@ -4671,6 +4671,28 @@ type SignInStart struct {
 	AgentType AgentType `json:"agent_type"`
 }
 
+// SimilarTask An open task with a similar title.
+type SimilarTask struct {
+	Id openapi_types.UUID `json:"id"`
+
+	// Number Example: 42
+	Number         int                `json:"number"`
+	ProjectId      openapi_types.UUID `json:"project_id"`
+	PullRequestUrl *string            `json:"pull_request_url"`
+
+	// State See "Life of a task" in the description of the API.
+	//
+	// Example: active
+	State   TaskState `json:"state"`
+	StepKey *StepKey  `json:"step_key"`
+	Title   string    `json:"title"`
+}
+
+// SimilarTaskList defines model for SimilarTaskList.
+type SimilarTaskList struct {
+	Items []SimilarTask `json:"items"`
+}
+
 // Step defines model for Step.
 type Step struct {
 	Agent *AgentStep `json:"agent,omitempty"`
@@ -4814,6 +4836,10 @@ type Task struct {
 
 	// InitiativeId The initiative the task belongs to, or `null`.
 	InitiativeId *openapi_types.UUID `json:"initiative_id"`
+
+	// LikelyDuplicate An open task of the project with a similar title. Only the
+	// answer of `createTask` sets it. The task is created either way.
+	LikelyDuplicate *SimilarTask `json:"likely_duplicate,omitempty"`
 
 	// Limits The limits of this task. `null` values use the default of the settings.
 	Limits *TaskLimits `json:"limits,omitempty"`
@@ -5782,6 +5808,14 @@ type ListTasksParams struct {
 	Q *string `form:"q,omitempty" json:"q,omitempty"`
 }
 
+// ListSimilarTasksParams defines parameters for ListSimilarTasks.
+type ListSimilarTasksParams struct {
+	Title string `form:"title" json:"title"`
+
+	// ProjectId Only tasks of this project. Without it, all projects.
+	ProjectId *openapi_types.UUID `form:"project_id,omitempty" json:"project_id,omitempty"`
+}
+
 // ListCommentsParams defines parameters for ListComments.
 type ListCommentsParams struct {
 	// Limit Page size.
@@ -6197,6 +6231,9 @@ type ServerInterface interface {
 	// CreateTask Create a task
 	// (POST /tasks)
 	CreateTask(w http.ResponseWriter, r *http.Request)
+	// ListSimilarTasks List open tasks with a similar title
+	// (GET /tasks/similar)
+	ListSimilarTasks(w http.ResponseWriter, r *http.Request, params ListSimilarTasksParams)
 	// SetTargetRelease Set or clear the target release of tasks
 	// (POST /tasks/target-release)
 	SetTargetRelease(w http.ResponseWriter, r *http.Request)
@@ -8818,6 +8855,52 @@ func (siw *ServerInterfaceWrapper) CreateTask(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// ListSimilarTasks operation middleware
+func (siw *ServerInterfaceWrapper) ListSimilarTasks(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListSimilarTasksParams
+
+	// ------------- Required query parameter "title" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "title", r.URL.Query(), &params.Title, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "title"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "title", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "project_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "project_id", r.URL.Query(), &params.ProjectId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "project_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project_id", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListSimilarTasks(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SetTargetRelease operation middleware
 func (siw *ServerInterfaceWrapper) SetTargetRelease(w http.ResponseWriter, r *http.Request) {
 
@@ -9872,6 +9955,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/hosts/{host_id}/operations/{operation_id}", wrapper.GetHostOperation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/tasks", wrapper.ListTasks)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks", wrapper.CreateTask)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/tasks/similar", wrapper.ListSimilarTasks)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks/target-release", wrapper.SetTargetRelease)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/tasks/{task_id}", wrapper.GetTask)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/tasks/{task_id}", wrapper.UpdateTask)
@@ -13198,6 +13282,45 @@ func (response CreateTaskdefaultApplicationProblemPlusJSONResponse) VisitCreateT
 	return err
 }
 
+type ListSimilarTasksRequestObject struct {
+	Params ListSimilarTasksParams
+}
+
+type ListSimilarTasksResponseObject interface {
+	VisitListSimilarTasksResponse(w http.ResponseWriter) error
+}
+
+type ListSimilarTasks200JSONResponse SimilarTaskList
+
+func (response ListSimilarTasks200JSONResponse) VisitListSimilarTasksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSimilarTasksdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListSimilarTasksdefaultApplicationProblemPlusJSONResponse) VisitListSimilarTasksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SetTargetReleaseRequestObject struct {
 	Body *SetTargetReleaseJSONRequestBody
 }
@@ -14539,6 +14662,9 @@ type StrictServerInterface interface {
 	// CreateTask Create a task
 	// (POST /tasks)
 	CreateTask(ctx context.Context, request CreateTaskRequestObject) (CreateTaskResponseObject, error)
+	// ListSimilarTasks List open tasks with a similar title
+	// (GET /tasks/similar)
+	ListSimilarTasks(ctx context.Context, request ListSimilarTasksRequestObject) (ListSimilarTasksResponseObject, error)
 	// SetTargetRelease Set or clear the target release of tasks
 	// (POST /tasks/target-release)
 	SetTargetRelease(ctx context.Context, request SetTargetReleaseRequestObject) (SetTargetReleaseResponseObject, error)
@@ -16917,6 +17043,32 @@ func (sh *strictHandler) CreateTask(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CreateTaskResponseObject); ok {
 		if err := validResponse.VisitCreateTaskResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListSimilarTasks operation middleware
+func (sh *strictHandler) ListSimilarTasks(w http.ResponseWriter, r *http.Request, params ListSimilarTasksParams) {
+	var request ListSimilarTasksRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListSimilarTasks(ctx, request.(ListSimilarTasksRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListSimilarTasks")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListSimilarTasksResponseObject); ok {
+		if err := validResponse.VisitListSimilarTasksResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

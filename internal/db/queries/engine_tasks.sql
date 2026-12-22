@@ -359,3 +359,39 @@ WHERE t.project_id = @project_id AND t.state = 'active' AND t.step_key = ANY(@st
   AND s.step ->> 'key' = t.step_key
 ORDER BY t.step_key, r.created_at DESC, r.id DESC
 LIMIT 100;
+
+-- name: ListOpenProjectTasks :many
+-- The other tasks of a project that are being worked on, for the brief.
+SELECT number, title, state, step_key, step_status, pull_request_url, branch
+FROM tasks
+WHERE project_id = @project_id
+  AND id <> @exclude_id
+  AND state IN ('active', 'needs_attention')
+ORDER BY state_changed_at DESC, id DESC
+LIMIT @max_rows;
+
+-- name: CountOpenProjectTasks :one
+SELECT count(*)::bigint
+FROM tasks
+WHERE project_id = @project_id
+  AND id <> @exclude_id
+  AND state IN ('active', 'needs_attention');
+
+-- name: ListRecentlyDoneProjectTasks :many
+SELECT number, title, pull_request_url, state_changed_at
+FROM tasks
+WHERE project_id = @project_id
+  AND state = 'done'
+ORDER BY state_changed_at DESC, id DESC
+LIMIT @max_rows;
+
+-- name: ListOpenTaskTitles :many
+-- The open tasks whose titles a new title is compared with. A nil project
+-- means every project. @exclude_ids must not be NULL.
+SELECT t.id, t.number, t.project_id, t.title, t.state, t.step_key, t.pull_request_url
+FROM tasks t
+JOIN projects p ON p.id = t.project_id
+WHERE NOT p.archived
+  AND t.state IN ('new', 'backlog', 'active', 'needs_attention')
+  AND (sqlc.narg('project_id')::uuid IS NULL OR t.project_id = sqlc.narg('project_id')::uuid)
+  AND t.id <> ALL(@exclude_ids::uuid[]);

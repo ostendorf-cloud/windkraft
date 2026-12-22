@@ -331,6 +331,7 @@ const (
 	CodeWorkIgnored     = "work_ignored"
 	CodeTaskCreated     = "task_created"
 	CodeSuggestionTask  = "suggestion_task"
+	CodeLikelyDuplicate = "likely_duplicate"
 	CodeSuggestionNote  = "suggestion_note"
 	CodeBranchNamed     = "branch_named"
 	CodeBranchKept      = "branch_kept"

@@ -136,6 +136,12 @@ func (f *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 			page.NextCursor = &next
 		}
 		reply(http.StatusOK, page)
+	case r.Method == http.MethodGet && r.URL.Path == "/v1/tasks/similar":
+		items := []gen.SimilarTask{}
+		if r.URL.Query().Get("title") == "Add cursor pagination" {
+			items = append(items, gen.SimilarTask{Number: 922, Title: "Add cursor\x1b[31m pagination", State: gen.TaskStateBacklog})
+		}
+		reply(http.StatusOK, gen.SimilarTaskList{Items: items})
 	case f.steer(w, r, buf.Bytes(), reply):
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1/tasks/"):
 		id, err := uuid.Parse(strings.TrimPrefix(r.URL.Path, "/v1/tasks/"))
@@ -736,5 +742,44 @@ func TestContextEndsTheCall(t *testing.T) {
 	code := execute(ctx, []string{"projects", "list"}, strings.NewReader(""), &out, &errOut, func(k string) (string, bool) { v, ok := env[k]; return v, ok })
 	if code != exitFailed {
 		t.Errorf("code = %d, stderr = %q", code, errOut.String())
+	}
+}
+
+func TestTasksSimilar(t *testing.T) {
+	t.Parallel()
+	f, srv := newFake(t)
+	r := run(t, envFor(srv), "", "tasks", "similar", "--project", "Blog", "Add cursor pagination")
+	if r.code != 0 || !strings.Contains(r.out, "#922") || !strings.Contains(r.out, "backlog") || strings.Contains(r.out, "\x1b") {
+		t.Errorf("similar = %d %q %q", r.code, r.out, r.errOut)
+	}
+	if q := f.last().URL.Query(); q.Get("title") != "Add cursor pagination" || q.Get("project_id") == "" {
+		t.Errorf("query = %v", q)
+	}
+	r = run(t, envFor(srv), "", "tasks", "similar", "Something else")
+	if r.code != 0 || r.out != "No open task has a similar title.\n" || f.last().URL.Query().Has("project_id") {
+		t.Errorf("similar without a match = %d %q %q", r.code, r.out, r.errOut)
+	}
+	r = run(t, envFor(srv), "", "tasks", "similar", "Something else", "--output", "json")
+	if r.code != 0 || strings.TrimSpace(r.out) != "[]" {
+		t.Errorf("json = %d %q", r.code, r.out)
+	}
+	if r := run(t, envFor(srv), "", "tasks", "similar"); r.code != exitUsage {
+		t.Errorf("without a title = %d %q", r.code, r.errOut)
+	}
+}
+
+func TestTasksCreateNamesALikelyDuplicate(t *testing.T) {
+	t.Parallel()
+	f, srv := newFake(t)
+	f.edit = func(task *gen.Task) {
+		task.LikelyDuplicate = &gen.SimilarTask{Number: 922, Title: "Add cursor pagination", State: gen.TaskStateBacklog}
+	}
+	r := run(t, envFor(srv), "", "tasks", "create", "--project", "Blog", "--title", "x")
+	if r.code != 0 || !strings.Contains(r.out, "Likely duplicate of #922: Add cursor pagination\n") {
+		t.Errorf("create = %d %q %q", r.code, r.out, r.errOut)
+	}
+	r = run(t, envFor(srv), "", "tasks", "create", "--project", "Blog", "--title", "x", "--output", "json")
+	if !strings.Contains(r.out, `"likely_duplicate"`) {
+		t.Errorf("json = %q", r.out)
 	}
 }
