@@ -113,10 +113,11 @@ func (st *state) listPlugins() []gen.HostSetupPlugin {
 
 // listWork is what the list still needs on the host.
 type listWork struct {
+	// repin are plugins whose marketplace is at another ref and can be removed.
 	install, repin []gen.HostSetupPlugin
-	// uninstall are plugins the list brought and no longer has.
+	// uninstall are plugins the list brought, no longer has and the host still has.
 	uninstall []string
-	// kept are reasons a plugin stays at another ref than the list names.
+	// kept says which plugins cannot be brought to what the list names, and why.
 	kept []string
 }
 
@@ -147,23 +148,43 @@ func (st *state) listPending(ctx context.Context) (listWork, error) {
 		return out, err
 	}
 	names := map[string]bool{}
+	// A marketplace is at one ref: the first plugin of the list that names it decides.
+	first := map[string]string{}
 	for _, p := range wanted {
 		names[p.Plugin] = true
-		market := marketplaceName(p.Plugin)
+		market, want := marketplaceName(p.Plugin), str(p.Ref)
+		if _, seen := first[market]; !seen {
+			first[market] = want
+		}
 		m, known := markets[market]
-		ref := m.Source.Ref
+		have := m.Source.Ref
+		installed := userInstalled(f, p.Plugin)
+		if installed && !slices.Contains(st.sync.installed, p.Plugin) {
+			continue
+		}
+		moves := known && have != want
+		var reason string
 		switch {
-		case !userInstalled(f, p.Plugin):
-			out.install = append(out.install, p)
-		case !slices.Contains(st.sync.installed, p.Plugin) || !known || ref == str(p.Ref):
-		case st.foreignUser(f, market):
-			out.kept = append(out.kept, fmt.Sprintf("%s stays at %s: another plugin uses its marketplace", p.Plugin, refName(ref)))
-		default:
+		case first[market] != want:
+			reason = "the list names its marketplace at another ref first"
+		case moves && st.foreignUser(f, market):
+			reason = "another plugin uses its marketplace"
+		case moves:
 			out.repin = append(out.repin, p)
+		case !installed:
+			out.install = append(out.install, p)
+		}
+		switch {
+		case reason == "":
+		case !installed:
+			out.kept = append(out.kept, fmt.Sprintf("%s is not installed: %s", p.Plugin, reason))
+		case moves:
+			out.kept = append(out.kept, fmt.Sprintf("%s stays at %s: %s", p.Plugin, refName(have), reason))
 		}
 	}
+	// What the host no longer has needs no uninstall: sent forgets it.
 	for _, id := range st.sync.installed {
-		if !names[id] {
+		if !names[id] && userInstalled(f, id) {
 			out.uninstall = append(out.uninstall, id)
 		}
 	}
@@ -221,21 +242,20 @@ func (st *state) listCheck(ctx context.Context) (bool, string, error) {
 	if len(problems) > 0 {
 		return false, strings.Join(problems, "; ") + ".", nil
 	}
-	msg := "The plugins of the list are on the host (already done)."
 	if len(work.kept) > 0 {
-		msg += " " + strings.Join(work.kept, "; ") + "."
+		return true, "The plugins of the list are on the host, except: " + strings.Join(work.kept, "; ") + ".", nil
 	}
-	return true, msg, nil
+	return true, "The plugins of the list are on the host (already done).", nil
 }
 
-// claude runs a plugin command as the runner user. An answer that says the thing is there already
-// is a success.
+// claude runs a plugin command as the runner user. An answer that holds done, when done is set,
+// says the thing is there already and is a success.
 func (st *state) claude(ctx context.Context, what, cmd, done string) error {
 	res, err := st.h.user(ctx, "claude plugin "+cmd)
 	if err != nil {
 		return err
 	}
-	if res.ExitCode != 0 && !strings.Contains(strings.ToLower(st.h.output(res)), done) {
+	if res.ExitCode != 0 && (done == "" || !strings.Contains(strings.ToLower(st.h.output(res)), done)) {
 		return fmt.Errorf("%s failed (exit %d): %s", what, res.ExitCode, st.h.output(res))
 	}
 	return nil
@@ -246,8 +266,9 @@ func (st *state) listApply(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	add := slices.Concat(work.repin, work.install)
 	// Noted before the install: an install that stops halfway is still one of the list.
-	for _, p := range work.install {
+	for _, p := range add {
 		if !slices.Contains(st.sync.installed, p.Plugin) {
 			st.sync.installed = append(st.sync.installed, p.Plugin)
 		}
@@ -257,7 +278,7 @@ func (st *state) listApply(ctx context.Context) error {
 		return err
 	}
 	for _, id := range work.uninstall {
-		if err := st.claude(ctx, "uninstall "+id, "uninstall "+hosts.Quote(id)+" --scope user", "not installed"); err != nil {
+		if err := st.claude(ctx, "uninstall "+id, "uninstall "+hosts.Quote(id)+" --scope user", ""); err != nil {
 			return err
 		}
 		st.sync.installed = slices.DeleteFunc(st.sync.installed, func(v string) bool { return v == id })
@@ -265,12 +286,18 @@ func (st *state) listApply(ctx context.Context) error {
 			return err
 		}
 	}
+	// A new ref: take the marketplace away, which uninstalls its plugins, then add them again.
+	removed := map[string]bool{}
 	for _, p := range work.repin {
-		// A failure here is not final: the add and the install below say what is wrong.
-		_, _ = st.h.user(ctx, "claude plugin uninstall "+hosts.Quote(p.Plugin)+" --scope user")
-		_, _ = st.h.user(ctx, "claude plugin marketplace remove "+hosts.Quote(marketplaceName(p.Plugin)))
+		market := marketplaceName(p.Plugin)
+		if removed[market] {
+			continue
+		}
+		removed[market] = true
+		// A failure here is not final: the add below says what is wrong.
+		_, _ = st.h.user(ctx, "claude plugin marketplace remove "+hosts.Quote(market))
 	}
-	for _, p := range append(work.repin, work.install...) {
+	for _, p := range add {
 		source := p.Marketplace
 		if ref := str(p.Ref); ref != "" {
 			source += "#" + ref

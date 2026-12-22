@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"unicode/utf8"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
@@ -37,10 +38,11 @@ func HasControl(s string) bool {
 	return false
 }
 
-// CheckLine checks a value that must stay on one line, within its length.
+// CheckLine checks a value that must stay on one line, within its length in characters, as the
+// contract and the database count it.
 func CheckLine(v string, limit int) (gen.FieldErrorCode, bool) {
 	switch {
-	case len(v) > limit:
+	case utf8.RuneCountInString(v) > limit:
 		return gen.TooLong, false
 	case HasControl(v):
 		return gen.InvalidFormat, false

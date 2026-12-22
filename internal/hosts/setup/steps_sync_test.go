@@ -390,3 +390,111 @@ func TestLoginCheck(t *testing.T) {
 		t.Error("a set up host has no login")
 	}
 }
+
+func pinned(ref string, ids ...string) []gen.HostSetupPlugin {
+	out := listOf(ids...)
+	for i := range out {
+		out[i].Ref = ptr(ref)
+	}
+	return out
+}
+
+// listRig is a host that was set up with a list of plugins.
+func listRig(t *testing.T, list []gen.HostSetupPlugin) *rig {
+	t.Helper()
+	r := newRig(t, "0.7.1")
+	r.store = fullStore(t)
+	r.store.Plugins = list
+	r.mustSetUp(baseBody())
+	return r
+}
+
+// toList changes the list, runs logins and checks that a second run changes nothing.
+func (r *rig) toList(list []gen.HostSetupPlugin) []gen.HostStep {
+	r.t.Helper()
+	r.change(func(l *runnerlogin.Login, _ int64) { l.Plugins = list })
+	steps := r.mustLogin()
+	if got := r.changedBy(func() { r.mustLogin() }); len(got) != 0 {
+		r.t.Errorf("a second run changed the host: %v", got)
+	}
+	return steps
+}
+
+// wantPlugins checks which of the plugins are installed, and what the list owns.
+func (r *rig) wantPlugins(installed []string, noted ...string) {
+	r.t.Helper()
+	for _, id := range []string{"one@skills", "two@skills", "hand@skills"} {
+		if got, want := strings.Contains(r.fake.Installed, `"`+id+`"`), slices.Contains(installed, id); got != want {
+			r.t.Errorf("%s installed = %v, want %v", id, got, want)
+		}
+	}
+	got := slices.Sorted(slices.Values(r.reg.loginPlugins))
+	if !slices.Equal(got, noted) {
+		r.t.Errorf("noted %v, want %v", got, noted)
+	}
+}
+
+func TestAFailedInstallCanBeTakenOffTheList(t *testing.T) {
+	t.Parallel()
+	r := listRig(t, listOf())
+	r.change(func(l *runnerlogin.Login, _ int64) { l.Plugins = listOf("one@skills") })
+	r.fake.FailPlugin = "not found in marketplace"
+	if _, ok := r.login(); ok {
+		t.Fatal("the failed install passed")
+	}
+	r.fake.FailPlugin = ""
+	r.toList(listOf())
+	r.wantPlugins(nil)
+}
+
+func TestAPluginUninstalledByHandCanBeTakenOffTheList(t *testing.T) {
+	t.Parallel()
+	r := listRig(t, listOf("one@skills"))
+	r.fake.Installed = `{"version":2,"plugins":{}}`
+	r.toList(listOf())
+	r.wantPlugins(nil)
+}
+
+func TestAnotherPluginAtANewRef(t *testing.T) {
+	t.Parallel()
+	r := listRig(t, pinned("v1.0.0", "one@skills"))
+	r.toList(pinned("v2.0.0", "two@skills"))
+	r.wantPlugins([]string{"two@skills"}, "two@skills")
+	if got := r.fake.Marketplaces["skills"]; got != "v2.0.0" {
+		t.Errorf("marketplace at %q", got)
+	}
+}
+
+func TestANewRefOfTheList(t *testing.T) {
+	t.Parallel()
+	r := listRig(t, pinned("v1.0.0", "one@skills", "two@skills"))
+	r.toList(pinned("v2.0.0", "one@skills", "two@skills"))
+	r.wantPlugins([]string{"one@skills", "two@skills"}, "one@skills", "two@skills")
+	if got := r.fake.Marketplaces["skills"]; got != "v2.0.0" {
+		t.Errorf("marketplace at %q", got)
+	}
+}
+
+func TestAForeignPluginKeepsItsMarketplace(t *testing.T) {
+	t.Parallel()
+	r := listRig(t, pinned("v1.0.0", "one@skills"))
+	r.fake.Installed = strings.Replace(r.fake.Installed, `"plugins":{`, `"plugins":{"hand@skills":[{"scope":"user"}],`, 1)
+	steps := r.toList(pinned("v2.0.0", "one@skills", "two@skills"))
+	r.wantPlugins([]string{"one@skills", "hand@skills"}, "one@skills")
+	msg := step(steps, "plugins").Message
+	for _, want := range []string{`one@skills stays at "v1.0.0"`, "two@skills is not installed", "another plugin uses its marketplace"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("the message lacks %q: %s", want, msg)
+		}
+	}
+}
+
+func TestTwoRefsOfOneMarketplace(t *testing.T) {
+	t.Parallel()
+	r := listRig(t, pinned("v1.0.0", "one@skills"))
+	steps := r.toList(append(pinned("v1.0.0", "one@skills"), pinned("v2.0.0", "two@skills")...))
+	r.wantPlugins([]string{"one@skills"}, "one@skills")
+	if msg := step(steps, "plugins").Message; !strings.Contains(msg, "two@skills is not installed") {
+		t.Errorf("message: %s", msg)
+	}
+}

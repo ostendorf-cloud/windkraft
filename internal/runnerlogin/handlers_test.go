@@ -221,3 +221,18 @@ func TestAnotherMasterKeyAndNone(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckLineCountsCharacters(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		value string
+		ok    bool
+	}{
+		"at the limit, two bytes each": {strings.Repeat("ü", runnerlogin.MaxShort), true},
+		"one character too long":       {strings.Repeat("ü", runnerlogin.MaxShort+1), false},
+	} {
+		if _, ok := runnerlogin.CheckLine(tt.value, runnerlogin.MaxShort); ok != tt.ok {
+			t.Errorf("%s: ok = %v, want %v", name, ok, tt.ok)
+		}
+	}
+}
