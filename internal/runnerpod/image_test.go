@@ -59,7 +59,7 @@ func TestImage(t *testing.T) {
 	}
 	gh, _ := v.Package("gh")
 	mise, _ := v.Package("mise")
-	for _, want := range []string{"gh=" + gh.Version, "mise=" + mise.Version, "git", "libnss3", "libasound2t64", "tini", "openssh-client"} {
+	for _, want := range []string{"gh=" + gh.Version, "mise=" + mise.Version, "git", "fonts-dejavu-core", "libnss3", "libasound2t64", "tini", "openssh-client"} {
 		if !slices.Contains(installed, want) {
 			t.Errorf("not installed: %s", want)
 		}

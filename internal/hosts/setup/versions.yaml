@@ -60,8 +60,12 @@ distribution:
 # The libraries of Chromium (what `playwright install-deps chromium` installs),
 # for the browser checks of the repositories. Debian 13, Ubuntu 24.04 and 26.04 use the
 # names some packages got for the 64 bit time_t (the suffix t64).
+# fonts-dejavu-core is not from `playwright install-deps`: it is there so that
+# text has the same widths as on the Ubuntu runners of GitHub, and it brings
+# DejaVu Sans Mono on every supported release.
 chromium:
   common:
+    - fonts-dejavu-core
     - fonts-liberation
     - libcairo2
     - libdbus-1-3
