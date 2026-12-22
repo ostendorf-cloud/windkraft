@@ -82,10 +82,12 @@ type server struct {
 	offline  bool
 	rejected int
 	// notReady is what the welcome says the server holds of the runner.
-	notReady        *wire.NotReadyCheck
-	frames          []string // started and finished frames in the order they arrived
-	checkFinished   []wire.CheckFinished
-	checkRepeats    []wire.CheckRepeat
+	notReady      *wire.NotReadyCheck
+	frames        []string // started and finished frames in the order they arrived
+	checkFinished []wire.CheckFinished
+	checkRepeats  []wire.CheckRepeat
+	// checkLimits holds the check_limits of the last heartbeat.
+	checkLimits     []wire.CheckLimit
 	cleanupFinished []uuid.UUID
 	signInStatuses  []wire.SignInStatus
 	signInPrompts   []wire.SignInPrompt
@@ -226,6 +228,9 @@ func (s *server) receive(c *conn, typ websocket.MessageType, raw []byte) {
 	defer s.broadcast()
 	switch head.Type {
 	case wire.TypeHeartbeat:
+		var f wire.Heartbeat
+		_ = json.Unmarshal(raw, &f)
+		s.checkLimits = f.CheckLimits
 		s.heartbeats++
 	case wire.TypeStarted:
 		var f wire.Started

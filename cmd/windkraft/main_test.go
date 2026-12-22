@@ -548,6 +548,18 @@ func TestTasksList(t *testing.T) {
 	}
 }
 
+func TestTasksShowNamesAWaitingCheck(t *testing.T) {
+	t.Parallel()
+	f, srv := newFake(t)
+	until := time.Date(2026, 12, 22, 12, 10, 0, 0, time.FixedZone("", 3600))
+	f.edit = func(task *gen.Task) { task.CheckLimitedUntil = &until }
+
+	r := run(t, envFor(srv), "", "tasks", "show", "42")
+	if r.code != 0 || !strings.Contains(r.out, "check waits:") || !strings.Contains(r.out, "for the API limit of GitHub until 2026-12-22T11:10:00Z") {
+		t.Errorf("show = %d:\n%s%s", r.code, r.out, r.errOut)
+	}
+}
+
 func TestTasksShow(t *testing.T) {
 	t.Parallel()
 	_, srv := newFake(t)

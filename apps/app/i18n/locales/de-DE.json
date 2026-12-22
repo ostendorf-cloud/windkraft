@@ -288,6 +288,7 @@
     "openTerminal": "Terminal öffnen",
     "repeatingChecks": "Fehlgeschlagene Checks laufen noch einmal: {checks}",
     "waitingBlocked": "Diese Konten nehmen jetzt keinen Lauf: {accounts}. Unter Einstellungen, Anbieter-Konten, lässt sich das ändern.",
+    "checkLimited": "Das API-Limit von GitHub ist erreicht. Der Check läuft um {time} von selbst weiter.",
     "systemComment": {
       "usage_limit": "Der Lauf wurde an einem Nutzungslimit angehalten. Er startet nach der Pause neu.",
       "run_repeated": "Der Lauf ist fehlgeschlagen und wird einmal wiederholt.",

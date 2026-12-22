@@ -3773,6 +3773,17 @@ type RunnerCheckFinished struct {
 // RunnerCheckFinishedType defines model for RunnerCheckFinished.Type.
 type RunnerCheckFinishedType string
 
+// RunnerCheckLimit defines model for RunnerCheckLimit.
+type RunnerCheckLimit struct {
+	CheckId openapi_types.UUID `json:"check_id"`
+
+	// Until The time the wait ends. The server drops an entry more than 24 hours ahead.
+	Until time.Time `json:"until"`
+
+	// WaitedSeconds The sum of all waits of the check so far, with the one that runs now up to `until`. It extends the deadline of the check by at most 6 hours.
+	WaitedSeconds int `json:"waited_seconds"`
+}
+
 // RunnerCheckOutcome `timeout` and `error` move the task to `needs_attention`.
 type RunnerCheckOutcome string
 
@@ -3853,6 +3864,9 @@ type RunnerFinishedAckType string
 
 // RunnerHeartbeat defines model for RunnerHeartbeat.
 type RunnerHeartbeat struct {
+	// CheckLimits The checks that wait for the API limit of GitHub now. An older runner does not send them, an older server ignores them. A pending check of the runner that is not listed waits no longer.
+	CheckLimits *[]RunnerCheckLimit `json:"check_limits,omitempty"`
+
 	// Metrics One sample of the host of a runner. A value the runner could not read is absent, never 0. An older runner does not send `metrics`, an older server ignores it. The server drops a value outside its limits.
 	Metrics *RunnerMetricsSample `json:"metrics,omitempty"`
 	Type    RunnerHeartbeatType  `json:"type"`
@@ -4548,8 +4562,11 @@ type Task struct {
 	Branch string `json:"branch"`
 
 	// BranchPushed The branch reached the remote. The name cannot change any more.
-	BranchPushed bool      `json:"branch_pushed"`
-	CreatedAt    time.Time `json:"created_at"`
+	BranchPushed bool `json:"branch_pushed"`
+
+	// CheckLimitedUntil The check of this step waits for the API limit of GitHub until this time.
+	CheckLimitedUntil *time.Time `json:"check_limited_until"`
+	CreatedAt         time.Time  `json:"created_at"`
 
 	// CreatedBy `user`: a person. `agent`: an agent step of another task, through
 	// `new_tasks` or `suggestions`. Connectors to other systems follow.

@@ -252,6 +252,9 @@ const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
           >
             {{ t('task.repeatingChecks', { checks: repeatingChecks }) }}
           </dd>
+          <dd v-if="task.check_limited_until" class="col-start-2 text-sm text-muted-foreground" role="status">
+            {{ t('task.checkLimited', { time: format.time(task.check_limited_until) }) }}
+          </dd>
         </template>
         <dt class="text-muted-foreground">
           <label for="task-priority">{{ t('task.field.priority') }}</label>

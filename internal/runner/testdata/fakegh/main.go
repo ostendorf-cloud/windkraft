@@ -55,6 +55,8 @@ type state struct {
 	Run      []step `json:"run"`
 	Rerun    []step `json:"rerun"`
 	NoBucket bool   `json:"no_bucket"`
+	// RateLimit answers gh api rate_limit.
+	RateLimit []step `json:"rate_limit"`
 	// HeadRepo and HeadRef name a bare repository and a ref in it. The commit
 	// of the ref replaces headPlaceholder in an answer.
 	HeadRepo string `json:"head_repo"`
@@ -120,6 +122,8 @@ func main() {
 		switch {
 		case slices.Contains(args, "PATCH"):
 			args = []string{"api", "edit"}
+		case path == "rate_limit":
+			args = []string{"api", "rate_limit"}
 		case path == "graphql":
 			args = []string{"api", "graphql"}
 		case strings.Contains(path, "/compare/"):
@@ -183,6 +187,8 @@ func main() {
 		list = &st.Edit
 	case "graphql":
 		list = &st.Graphql
+	case "rate_limit":
+		list = &st.RateLimit
 	case "compare":
 		list = &st.Compare
 	case "view":

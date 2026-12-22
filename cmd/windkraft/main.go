@@ -509,6 +509,9 @@ func (a *app) printTask(t gen.Task, runner *cli.TaskRunner) {
 	if t.EscalationReason != nil {
 		row("escalation:", oneLine(*t.EscalationReason))
 	}
+	if t.CheckLimitedUntil != nil {
+		row("check waits:", "for the API limit of GitHub until "+t.CheckLimitedUntil.UTC().Format(time.RFC3339))
+	}
 	if t.AttentionReason != nil {
 		row("attention reason:", oneLine(string(*t.AttentionReason)))
 	}

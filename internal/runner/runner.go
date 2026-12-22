@@ -218,7 +218,7 @@ type Runner struct {
 
 	mu        sync.Mutex
 	runs      map[uuid.UUID]*run
-	checkJobs map[uuid.UUID]context.CancelFunc
+	checkJobs map[uuid.UUID]*checkJob
 	outbox    []outFrame
 	cur       *session
 	accepting bool
@@ -245,7 +245,7 @@ func New(o Options) *Runner {
 		sampler: metrics.New(root, time.Now(), o.Logger),
 		o:       o, adapters: adapters, log: o.Logger,
 		workCtx: workCtx, cancelWork: cancel,
-		runs: map[uuid.UUID]*run{}, checkJobs: map[uuid.UUID]context.CancelFunc{},
+		runs: map[uuid.UUID]*run{}, checkJobs: map[uuid.UUID]*checkJob{},
 		accepting: true, cleaning: map[uuid.UUID]bool{},
 		signIn: signInState{sessions: map[gen.AgentType]*signInSession{}},
 		ready:  newReadiness(),
@@ -316,8 +316,8 @@ func (r *Runner) shutdown(stopLoop context.CancelFunc) {
 	for _, run := range r.runs {
 		run.requestStop(stopShutdown)
 	}
-	for _, cancel := range r.checkJobs {
-		cancel()
+	for _, job := range r.checkJobs {
+		job.cancel()
 	}
 	r.mu.Unlock()
 	r.cancelSignIns()
@@ -520,7 +520,7 @@ func (r *Runner) heartbeat(ctx context.Context, s *session, seconds int, stop co
 		case <-t.C:
 		}
 		// A failed sample never stops the heartbeat: without one it is a plain heartbeat.
-		hb, err := wire.Marshal(wire.Heartbeat{Type: wire.TypeHeartbeat, Metrics: r.sampler.Sample(), Limits: r.limits(ctx)})
+		hb, err := wire.Marshal(wire.Heartbeat{Type: wire.TypeHeartbeat, Metrics: r.sampler.Sample(), Limits: r.limits(ctx), CheckLimits: r.checkLimits()})
 		if err != nil {
 			hb, _ = wire.Marshal(wire.Heartbeat{Type: wire.TypeHeartbeat})
 		}
@@ -808,7 +808,7 @@ func (r *Runner) handleCheck(_ context.Context, f *wire.Check) { //nolint:contex
 		return
 	}
 	ctx, cancel := context.WithCancel(r.workCtx)
-	r.checkJobs[f.CheckID] = cancel
+	r.checkJobs[f.CheckID] = &checkJob{cancel: cancel}
 	r.jobs.Add(1)
 	r.mu.Unlock()
 
@@ -818,6 +818,7 @@ func (r *Runner) handleCheck(_ context.Context, f *wire.Check) { //nolint:contex
 		res, err := r.o.Checker.Run(ctx, checks.Request{
 			Action: f.Action, RepositoryURL: f.RepositoryURL, PullRequestURL: f.PullRequestURL,
 			Timeout: time.Duration(f.TimeoutSecs) * time.Second,
+			OnLimit: func(until time.Time) { r.checkLimit(f.CheckID, until) },
 			Rebase: func(ctx context.Context, branch, base, headSHA string) (string, error) {
 				return r.o.Workspace.RebaseBranch(ctx, workspace.RebaseInput{
 					TaskID: f.TaskID, RepositoryURL: f.RepositoryURL, Branch: branch, Base: base, Head: headSHA,
@@ -845,10 +846,10 @@ func (r *Runner) handleCheck(_ context.Context, f *wire.Check) { //nolint:contex
 
 func (r *Runner) handleCheckCancel(f *wire.CheckCancel) {
 	r.mu.Lock()
-	cancel := r.checkJobs[f.CheckID]
+	job := r.checkJobs[f.CheckID]
 	r.mu.Unlock()
-	if cancel != nil {
-		cancel()
+	if job != nil {
+		job.cancel()
 	}
 }
 

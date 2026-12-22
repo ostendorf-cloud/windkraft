@@ -145,6 +145,11 @@ SELECT id
 FROM checks
 WHERE task_id = @task_id AND state = 'pending';
 
+-- name: GetCheckLimit :one
+SELECT limited_until
+FROM checks
+WHERE task_id = @task_id AND state = 'pending' AND limited_until > now();
+
 -- name: CancelCheck :exec
 UPDATE checks
 SET state = 'canceled', updated_at = now()

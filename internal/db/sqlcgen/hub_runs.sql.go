@@ -12,6 +12,39 @@ import (
 	"github.com/google/uuid"
 )
 
+const clearCheckLimits = `-- name: ClearCheckLimits :many
+UPDATE checks
+SET limited_until = NULL, updated_at = now()
+WHERE runner_id = $1 AND state = 'pending' AND limited_until IS NOT NULL AND NOT (id = ANY($2::uuid[]))
+RETURNING task_id
+`
+
+type ClearCheckLimitsParams struct {
+	RunnerID uuid.UUID
+	Keep     []uuid.UUID
+}
+
+// The checks of the runner that wait no longer: all pending ones but keep.
+func (q *Queries) ClearCheckLimits(ctx context.Context, arg ClearCheckLimitsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, clearCheckLimits, arg.RunnerID, arg.Keep)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var task_id uuid.UUID
+		if err := rows.Scan(&task_id); err != nil {
+			return nil, err
+		}
+		items = append(items, task_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countLiveWorkOfRunner = `-- name: CountLiveWorkOfRunner :one
 SELECT (SELECT count(*) FROM runs r JOIN sessions s ON s.id = r.session_id
         WHERE s.runner_id = $1 AND r.state IN ('starting', 'running'))
@@ -218,6 +251,41 @@ type MarkRunFinishedReceivedParams struct {
 func (q *Queries) MarkRunFinishedReceived(ctx context.Context, arg MarkRunFinishedReceivedParams) error {
 	_, err := q.db.Exec(ctx, markRunFinishedReceived, arg.Now, arg.ID)
 	return err
+}
+
+const setCheckLimit = `-- name: SetCheckLimit :one
+UPDATE checks c
+SET limited_until = $1::timestamptz, limit_waited_seconds = GREATEST(c.limit_waited_seconds, $2::int), updated_at = now()
+FROM (SELECT o.id, o.limited_until FROM checks o WHERE o.id = $4 FOR UPDATE) old
+WHERE c.id = old.id AND c.runner_id = $3 AND c.state = 'pending'
+RETURNING c.task_id, (old.limited_until IS DISTINCT FROM c.limited_until)::boolean AS changed
+`
+
+type SetCheckLimitParams struct {
+	Until         time.Time
+	WaitedSeconds int32
+	RunnerID      uuid.UUID
+	ID            uuid.UUID
+}
+
+type SetCheckLimitRow struct {
+	TaskID  uuid.UUID
+	Changed bool
+}
+
+// A waiting check of this runner. Another runner and a finished check change
+// nothing. The waited time never shrinks. changed tells that the time it waits
+// until is new.
+func (q *Queries) SetCheckLimit(ctx context.Context, arg SetCheckLimitParams) (SetCheckLimitRow, error) {
+	row := q.db.QueryRow(ctx, setCheckLimit,
+		arg.Until,
+		arg.WaitedSeconds,
+		arg.RunnerID,
+		arg.ID,
+	)
+	var i SetCheckLimitRow
+	err := row.Scan(&i.TaskID, &i.Changed)
+	return i, err
 }
 
 const setRunReadToken = `-- name: SetRunReadToken :exec

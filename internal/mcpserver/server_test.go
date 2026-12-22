@@ -52,6 +52,8 @@ type fakeAPI struct {
 	calls []call
 	// problem answers every call of the path with a problem.
 	problem map[string]gen.ErrorCode
+	// checkLimitedUntil is when the check of the task goes on.
+	checkLimitedUntil *time.Time
 	// taskRunner binds the task to the runner.
 	taskRunner bool
 	// repeating are the checks the task repeats.
@@ -146,6 +148,7 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 		if f.repeating != nil {
 			task.RepeatingChecks = &f.repeating
 		}
+		task.CheckLimitedUntil = f.checkLimitedUntil
 		reply(200, task)
 	case p == "/v1/workflows":
 		reply(200, gen.WorkflowList{Items: []gen.Workflow{testWorkflow()}})
@@ -790,6 +793,15 @@ func TestRunnerShowMetricsAndCheck(t *testing.T) {
 	res = callTool(t, cs, "runners_list", map[string]any{})
 	if res.IsError || !strings.Contains(text(res), `"workstation"`) {
 		t.Errorf("list: %s", text(res))
+	}
+}
+
+func TestTaskShowCarriesTheWaitOfACheck(t *testing.T) {
+	until := time.Date(2026, 12, 22, 11, 10, 0, 0, time.UTC)
+	cs := connect(t, &fakeAPI{checkLimitedUntil: &until})
+	res := callTool(t, cs, "task_show", map[string]any{"ref": taskID.String()})
+	if res.IsError || !strings.Contains(text(res), `"check_limited_until":"2026-12-22T11:10:00Z"`) {
+		t.Errorf("task_show: %s", text(res))
 	}
 }
 

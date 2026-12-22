@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"regexp"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -95,14 +96,25 @@ func (c *capped) Write(p []byte) (int, error) {
 
 // Options tune the waiting of a checker.
 type Options struct {
-	// Poll is the pause between two looks at GitHub.
+	// Poll is the first pause between two looks at GitHub.
 	Poll time.Duration
+	// PollMax is the longest pause while nothing changes. 0 keeps the pause at Poll.
+	PollMax time.Duration
 	// NoChecksGrace is how long a pull request without any check is waited for.
 	NoChecksGrace time.Duration
 	// AllowMergeWithoutChecks lets merge_pull_request merge a pull request that has no check.
 	AllowMergeWithoutChecks bool
 	// MaxErrors is the number of failed looks in a row that end a wait with the outcome error.
 	MaxErrors int
+	// LimitMinWait is the shortest wait for a time GitHub names for its API
+	// limit, and LimitJitter the most that is added to it at random.
+	LimitMinWait, LimitJitter time.Duration
+	// LimitBackoff is the first wait when GitHub names no time. It doubles up
+	// to LimitBackoffMax. 0 means 1 and 15 minutes.
+	LimitBackoff, LimitBackoffMax time.Duration
+	// LimitMaxWait is how much waiting for the limit does not count toward the
+	// timeout of a check. 0 means 6 hours.
+	LimitMaxWait time.Duration
 }
 
 // noChecksDetail is the detail of the answer for a pull request without any
@@ -115,7 +127,7 @@ const conflictDetail = "The pull request conflicts with its base branch, so GitH
 
 const alreadyMergedDetail = "pull request is already merged"
 
-const foreignHeadDetail = "somebody else pushed to the branch of the pull request after the rebase"
+const foreignHeadDetail = "somebody else pushed to the branch of the pull request while the runner was merging it"
 
 const pushedDuringChecksDetail = "somebody else pushed to the branch of the pull request while its checks ran"
 
@@ -127,13 +139,22 @@ const disableTimeout = 15 * time.Second
 
 // DefaultOptions are the values of production.
 func DefaultOptions() Options {
-	return Options{Poll: 15 * time.Second, NoChecksGrace: 90 * time.Second, MaxErrors: 5}
+	return Options{
+		Poll: 15 * time.Second, PollMax: 2 * time.Minute, NoChecksGrace: 90 * time.Second, MaxErrors: 5,
+		LimitMinWait: 10 * time.Second, LimitJitter: 30 * time.Second,
+		LimitBackoff: time.Minute, LimitBackoffMax: 15 * time.Minute, LimitMaxWait: 6 * time.Hour,
+	}
 }
 
 // Checker runs check actions.
 type Checker struct {
 	Exec Exec
 	Opts Options
+
+	// limit is set on the copy of the checker that runs one check.
+	limit *limiter
+	// kept is what the running merge remembers across its passes.
+	kept *mergeMemory
 }
 
 // Request is one check.
@@ -151,6 +172,10 @@ type Request struct {
 	// starts, and with none when the head commit changes during the repeat. It
 	// may be nil.
 	OnRepeat func(names []string)
+	// OnLimit is called when the check starts to wait for the API limit of
+	// GitHub, with the time the wait ends, and with the zero time when the wait
+	// is over. It may be nil.
+	OnLimit func(until time.Time)
 }
 
 // Rebase is the rebase of a branch that is behind its base.
@@ -172,8 +197,13 @@ func (c *Checker) Run(ctx context.Context, req Request) (Result, error) {
 	if req.Timeout <= 0 {
 		return Result{Outcome: wire.OutcomeError, Detail: "timeout is not positive"}, nil
 	}
-	runCtx, cancel := context.WithTimeout(ctx, req.Timeout)
+	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	limit := &limiter{opts: c.Opts, exec: c.Exec, onLimit: req.OnLimit}
+	limit.startTimeout(req.Timeout, cancel)
+	defer limit.stop()
+	// Every call of gh of this check goes through the limiter.
+	c = &Checker{Exec: limit.run, Opts: c.Opts, limit: limit}
 
 	var res Result
 	switch req.Action {
@@ -195,6 +225,9 @@ func (c *Checker) Run(ctx context.Context, req Request) (Result, error) {
 	if runCtx.Err() != nil && res.Outcome == "" {
 		// A result without an outcome holds what happened until then.
 		detail := fmt.Sprintf("no result after %s", req.Timeout)
+		if limit.exhausted() {
+			detail += fmt.Sprintf(", not counting %s of waiting for the API limit of GitHub", limit.maxWait())
+		}
 		if res.Detail != "" {
 			detail = res.Detail + "\n" + detail
 		}
@@ -215,6 +248,9 @@ type prState struct {
 	HeadRef string `json:"headRefName"`
 	Title   string `json:"title"`
 }
+
+// seen is what a look at the pull request compares with the look before.
+func (st prState) seen() string { return st.State + " " + st.HeadSHA + " " + st.Mergeable }
 
 func (c *Checker) view(ctx context.Context, pr PullRequest) (prState, error) {
 	out, err := c.Exec(ctx, "gh", "pr", "view", pr.URL(), "--json", "state,headRefOid,body,mergeable,baseRefName,headRefName,title")
@@ -262,12 +298,17 @@ func (c *Checker) mergeState(ctx context.Context, pr PullRequest) (mergeState, e
 
 // disableAutoMerge turns auto-merge off after a merge that did not end ok, so
 // GitHub does not merge the pull request later on its own. It adds what it did
-// to the detail and keeps the outcome. ctx may have ended already.
+// to the detail and keeps the outcome. ctx may have ended already, and a wait for
+// the API limit of GitHub does not fit in the time it has: it waits for none.
 func (c *Checker) disableAutoMerge(ctx context.Context, pr PullRequest, res Result) Result {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), disableTimeout)
 	defer cancel()
+	c.limit.ended = true
+	const atLimit = "Auto-merge may still be on because of the API limit of GitHub."
 	line := ""
 	switch st, err := c.mergeState(ctx, pr); {
+	case errors.Is(err, errAtLimit):
+		line = atLimit
 	case err != nil:
 		line = "Auto-merge may still be on: " + err.Error()
 	case st.State != "OPEN" || st.AutoMerge == nil:
@@ -278,7 +319,10 @@ func (c *Checker) disableAutoMerge(ctx context.Context, pr PullRequest, res Resu
 			err = ghError("gh pr merge --disable-auto", out)
 		}
 		line = "Auto-merge was on and is now off."
-		if err != nil {
+		switch {
+		case errors.Is(err, errAtLimit):
+			line = atLimit
+		case err != nil:
 			line = "Auto-merge is still on: " + err.Error()
 		}
 	}
@@ -306,6 +350,8 @@ type verdict struct {
 	total int
 	// source is where the list came from: sourceGH or sourceREST.
 	source string
+	// seen holds the sorted names and buckets of the checks.
+	seen string
 }
 
 const (
@@ -348,6 +394,12 @@ func (c *Checker) verdict(ctx context.Context, pr PullRequest, headSHA string) (
 		}
 	}
 	slices.SortStableFunc(v.red, func(a, b redCheck) int { return strings.Compare(a.name, b.name) })
+	seen := make([]string, len(list))
+	for i, ch := range list {
+		seen[i] = ch.Name + "\x00" + ch.Bucket
+	}
+	sort.Strings(seen)
+	v.seen = strings.Join(seen, "\x00")
 	return v, nil
 }
 
@@ -564,10 +616,12 @@ func (c *Checker) api(ctx context.Context, into any, path string) error {
 // checks passed.
 func (c *Checker) waitForChecks(ctx context.Context, pr PullRequest, onRepeat func([]string)) (Result, string) {
 	w := &repeatWait{onRepeat: onRepeat}
-	started := time.Now()
+	grace := c.startGrace()
+	pause := c.pauses()
 	failures := 0
 	for {
-		res, done, err := c.ciStep(ctx, pr, &started, w)
+		var wait time.Duration
+		res, done, look, err := c.ciStep(ctx, pr, &grace, w)
 		switch {
 		case ctx.Err() != nil:
 			return Result{}, ""
@@ -576,68 +630,114 @@ func (c *Checker) waitForChecks(ctx context.Context, pr PullRequest, onRepeat fu
 			if failures >= c.maxErrors() {
 				return Result{Outcome: wire.OutcomeError, Detail: err.Error()}, ""
 			}
+			wait = pause.failed()
 		case done:
 			return res, w.head
 		default:
 			failures = 0
+			wait = pause.next(look.seen)
+			// A request of the repeat that did not work is a failed look.
+			if w.postErrors > 0 || w.readErrors > 0 {
+				wait = pause.failed()
+			}
+			if look.graceLeft > 0 {
+				wait = min(wait, look.graceLeft)
+			}
 		}
-		if !sleep(ctx, c.Opts.Poll) {
+		if !sleep(ctx, wait) {
 			return Result{}, ""
 		}
 	}
 }
 
-// ciStep is one look of waitForChecks. started is the begin of the grace period
-// of a head commit without checks.
-func (c *Checker) ciStep(ctx context.Context, pr PullRequest, started *time.Time, w *repeatWait) (res Result, done bool, err error) {
+// grace measures the grace period of a pull request without checks. A wait for
+// the API limit of GitHub does not count.
+type grace struct {
+	limit   *limiter
+	started time.Time
+	waited  time.Duration
+}
+
+func (c *Checker) startGrace() grace {
+	g := grace{limit: c.limit, started: time.Now()}
+	if c.limit != nil {
+		g.waited = c.limit.waited
+	}
+	return g
+}
+
+func (g grace) elapsed() time.Duration {
+	d := time.Since(g.started)
+	if g.limit != nil {
+		d -= g.limit.waited - g.waited
+	}
+	return d
+}
+
+// ciLook is what one look of waitForChecks saw.
+type ciLook struct {
+	seen string
+	// graceLeft is set while a pull request has no check: the next look is not
+	// later than the end of the grace period.
+	graceLeft time.Duration
+}
+
+// ciStep is one look of waitForChecks. period is the grace period of a head
+// commit without checks.
+func (c *Checker) ciStep(ctx context.Context, pr PullRequest, period *grace, w *repeatWait) (res Result, done bool, look ciLook, err error) {
 	st, err := c.view(ctx, pr)
 	if err != nil {
-		return Result{}, false, err
+		return Result{}, false, look, err
 	}
 	switch st.State {
 	case "MERGED":
-		return Result{Outcome: wire.OutcomeOK, Detail: alreadyMergedDetail}, true, nil
+		return Result{Outcome: wire.OutcomeOK, Detail: alreadyMergedDetail}, true, look, nil
 	case "CLOSED":
-		return Result{Outcome: wire.OutcomeFailed, Detail: "pull request is closed"}, true, nil
+		return Result{Outcome: wire.OutcomeFailed, Detail: "pull request is closed"}, true, look, nil
 	}
 	if st.Mergeable == "CONFLICTING" {
-		return Result{Outcome: wire.OutcomeFailed, Detail: conflictDetail}, true, nil
+		return Result{Outcome: wire.OutcomeFailed, Detail: conflictDetail}, true, look, nil
 	}
 	if st.HeadSHA != w.head {
 		if w.head != "" {
-			*started = time.Now()
+			*period = c.startGrace()
 		}
 		w.reset(st.HeadSHA)
 	}
 	// A request that did not arrive is repeated even while other runs go on.
 	if len(w.todo) > 0 {
 		res, done = c.requestRepeat(ctx, pr, w)
-		return res, done, nil
+		return res, done, look, nil
 	}
 	v, err := c.verdict(ctx, pr, st.HeadSHA)
 	if err != nil {
-		return Result{}, false, err
+		return Result{}, false, look, err
 	}
+	look.seen = st.seen() + " " + v.seen
 	switch {
 	case v.total == 0:
-		if time.Since(*started) >= c.Opts.NoChecksGrace {
+		waited := period.elapsed()
+		if waited >= c.Opts.NoChecksGrace {
 			if c.Opts.AllowMergeWithoutChecks {
-				return Result{Outcome: wire.OutcomeOK, Detail: "the pull request has no checks"}, true, nil
+				return Result{Outcome: wire.OutcomeOK, Detail: "the pull request has no checks"}, true, look, nil
 			}
-			return Result{Outcome: wire.OutcomeError, Detail: noChecksDetail}, true, nil
+			return Result{Outcome: wire.OutcomeError, Detail: noChecksDetail}, true, look, nil
 		}
-		return Result{}, false, nil
+		look.graceLeft = c.Opts.NoChecksGrace - waited
+		return Result{}, false, look, nil
 	case v.pending:
-		return Result{}, false, nil
+		return Result{}, false, look, nil
 	default:
 		res, done = c.settle(ctx, pr, st, v, w)
-		return res, done, nil
+		return res, done, look, nil
 	}
 }
 
 func (c *Checker) waitForMerge(ctx context.Context, pr PullRequest) Result {
+	pause := c.pauses()
 	failures := 0
 	for {
+		var wait time.Duration
 		st, err := c.view(ctx, pr)
 		switch {
 		case ctx.Err() != nil:
@@ -647,20 +747,76 @@ func (c *Checker) waitForMerge(ctx context.Context, pr PullRequest) Result {
 			if failures >= c.maxErrors() {
 				return Result{Outcome: wire.OutcomeError, Detail: err.Error()}
 			}
+			wait = pause.failed()
 		case st.State == "MERGED":
 			return Result{Outcome: wire.OutcomeOK}
 		case st.State == "CLOSED":
 			return Result{Outcome: wire.OutcomeFailed, Detail: "pull request was closed without a merge"}
 		default:
 			failures = 0
+			wait = pause.next(st.seen())
 		}
-		if !sleep(ctx, c.Opts.Poll) {
+		if !sleep(ctx, wait) {
 			return Result{}
 		}
 	}
 }
 
+// merge merges the pull request. When the API limit of GitHub delayed the
+// merge, it starts again from the top.
 func (c *Checker) merge(ctx context.Context, pr PullRequest, rebase Rebase, onRepeat func([]string)) Result {
+	before := ""
+	c.kept = &mergeMemory{}
+	for {
+		c.limit.startPass()
+		c.kept.reported = false
+		res := c.mergePass(ctx, pr, rebase, onRepeat, before)
+		if ctx.Err() != nil || !c.limit.restart {
+			// A pass that ended before the queue still tells about the removals.
+			if !c.kept.reported {
+				res = c.kept.report(res)
+			}
+			return res
+		}
+		before = c.limit.head
+	}
+}
+
+// mergeMemory is what a merge knows that outlives a pass, so that a merge that
+// starts again forgets neither a repeat nor a removal from the merge queue, and
+// does not queue the same head a third time.
+type mergeMemory struct {
+	// repeated is the text of the newest repeat.
+	repeated string
+	// history holds one line per event of the merge queue.
+	history []string
+	// second tells that the second try in the queue started.
+	second bool
+	// reported tells that the result of the pass holds the history.
+	reported bool
+}
+
+// report puts the events of the merge queue in front of the result.
+func (m *mergeMemory) report(res Result) Result {
+	m.reported = true
+	if len(m.history) == 0 {
+		return res
+	}
+	lines := slices.Clone(m.history)
+	if res.Detail != "" {
+		lines = append(lines, res.Detail)
+	}
+	if res.Outcome == wire.OutcomeOK && res.Detail != alreadyMergedDetail {
+		lines = append(lines, "The merge queue merged it.")
+	}
+	res.Detail = strings.Join(lines, "\n")
+	return res
+}
+
+// mergePass is one pass of a merge. before is the head commit of the pass
+// before, and empty in the first pass. A later pass waits for pending checks and
+// takes no other head.
+func (c *Checker) mergePass(ctx context.Context, pr PullRequest, rebase Rebase, onRepeat func([]string), before string) Result {
 	st, err := c.view(ctx, pr)
 	if err != nil {
 		return failure(ctx, err)
@@ -674,28 +830,39 @@ func (c *Checker) merge(ctx context.Context, pr PullRequest, rebase Rebase, onRe
 	if st.HeadSHA == "" {
 		return Result{Outcome: wire.OutcomeError, Detail: "GitHub did not name the head commit"}
 	}
-	v, err := c.verdictAfterGrace(ctx, pr, st.HeadSHA)
-	if err != nil {
-		return failure(ctx, err)
-	}
-	if v.total == 0 && !c.Opts.AllowMergeWithoutChecks {
-		return Result{Outcome: wire.OutcomeError, Detail: noChecksDetail}
-	}
-	// repeated is the text of a repeat during the wait for pending checks.
-	repeated := ""
-	if v.pending {
-		// What follows must hold for the pull request as it is after the wait.
-		// The wait ends ok only when no check is red, also because a failed one
-		// passed on its repeat. A check that is red here, with none pending, is
-		// not repeated.
-		fresh, text, res, done := c.waitForChecksOf(ctx, pr, st.HeadSHA, pushedDuringChecksDetail, onRepeat)
+	if before == "" {
+		v, err := c.verdictAfterGrace(ctx, pr, st.HeadSHA)
+		if err != nil {
+			return failure(ctx, err)
+		}
+		if v.total == 0 && !c.Opts.AllowMergeWithoutChecks {
+			return Result{Outcome: wire.OutcomeError, Detail: noChecksDetail}
+		}
+		if v.pending {
+			// What follows must hold for the pull request as it is after the wait.
+			// The wait ends ok only when no check is red, also because a failed one
+			// passed on its repeat. A check that is red here, with none pending, is
+			// not repeated.
+			fresh, _, res, done := c.waitForChecksOf(ctx, pr, st.HeadSHA, pushedDuringChecksDetail, onRepeat)
+			if done {
+				return res
+			}
+			st = fresh
+		} else if len(v.red) > 0 {
+			return Result{Outcome: wire.OutcomeFailed, Detail: c.redFailure(ctx, pr, st, v)}
+		}
+	} else {
+		if st.HeadSHA != before {
+			return Result{Outcome: wire.OutcomeFailed, Detail: foreignHeadDetail}
+		}
+		fresh, _, res, done := c.waitForChecksOf(ctx, pr, before, foreignHeadDetail, onRepeat)
 		if done {
 			return res
 		}
-		st, repeated = fresh, text
-	} else if len(v.red) > 0 {
-		return Result{Outcome: wire.OutcomeFailed, Detail: c.redFailure(ctx, pr, st, v)}
+		st = fresh
 	}
+	// repeated is the text of a repeat before the merge, also of an earlier pass.
+	repeated := c.kept.repeated
 	if problem := TitleProblem(st.Title); problem != "" {
 		return Result{Outcome: wire.OutcomeError, Detail: problem}
 	}
@@ -708,7 +875,7 @@ func (c *Checker) merge(ctx context.Context, pr PullRequest, rebase Rebase, onRe
 		res := c.mergeByQueue(ctx, pr, st, q, onRepeat)
 		// The wait after an edit of the text looks at the same head commit, so
 		// its text can name the repeat already.
-		if strings.HasPrefix(res.Detail, passedOnRepeat) {
+		if strings.Contains(res.Detail, passedOnRepeat) {
 			return res
 		}
 		return withRepeat(res, repeated)
@@ -725,6 +892,9 @@ type queue struct {
 	State string
 	// InQueue tells that the pull request has an entry in the queue.
 	InQueue bool
+	// EntryState and Position are the state and the place of the entry.
+	EntryState string
+	Position   int
 	// Removals is the number of times a queue removed the pull request.
 	// It is filteredCount: totalCount also counts every other event.
 	Removals int
@@ -740,7 +910,7 @@ const queueQuery = `query($owner:String!,$name:String!,$number:Int!,$branch:Stri
     mergeQueue(branch:$branch){ id }
     pullRequest(number:$number){
       state
-      mergeQueueEntry{ state }
+      mergeQueueEntry{ state position }
       timelineItems(itemTypes:[REMOVED_FROM_MERGE_QUEUE_EVENT], last:1){
         filteredCount
         nodes{ ... on RemovedFromMergeQueueEvent{ reason beforeCommit{ oid } } }
@@ -765,9 +935,12 @@ func (c *Checker) queueState(ctx context.Context, pr PullRequest, base string) (
 			Repository *struct {
 				MergeQueue  *struct{} `json:"mergeQueue"`
 				PullRequest *struct {
-					State           string    `json:"state"`
-					MergeQueueEntry *struct{} `json:"mergeQueueEntry"`
-					TimelineItems   struct {
+					State           string `json:"state"`
+					MergeQueueEntry *struct {
+						State    string `json:"state"`
+						Position int    `json:"position"`
+					} `json:"mergeQueueEntry"`
+					TimelineItems struct {
 						FilteredCount int `json:"filteredCount"`
 						Nodes         []struct {
 							Reason       string `json:"reason"`
@@ -799,6 +972,9 @@ func (c *Checker) queueState(ctx context.Context, pr PullRequest, base string) (
 		if last.BeforeCommit != nil {
 			q.BeforeCommit = last.BeforeCommit.OID
 		}
+	}
+	if entry := repo.PullRequest.MergeQueueEntry; entry != nil {
+		q.EntryState, q.Position = entry.State, entry.Position
 	}
 	return q, nil
 }
@@ -850,56 +1026,38 @@ func (c *Checker) outsideQueue(ctx context.Context, pr PullRequest, line string)
 // into the queue once more. The detail then tells what happened, one line per
 // event.
 func (c *Checker) mergeByQueue(ctx context.Context, pr PullRequest, st prState, before queue, onRepeat func([]string)) Result {
-	var history []string
-	second := false
-	// finish puts the lines of the history in front of the last result.
-	finish := func(res Result) Result {
-		if len(history) == 0 {
-			return res
-		}
-		lines := history
-		if res.Detail != "" {
-			lines = append(lines, res.Detail)
-		}
-		if res.Outcome == wire.OutcomeOK && res.Detail != alreadyMergedDetail {
-			lines = append(lines, "The merge queue merged it.")
-		}
-		res.Detail = strings.Join(lines, "\n")
-		return res
-	}
 	for {
 		res, removed := c.queueOnce(ctx, pr, st, before, onRepeat, func() {
-			if second {
-				history = append(history, "The same head went into the queue a second time.")
+			if c.kept.second {
+				c.kept.history = append(c.kept.history, "The same head went into the queue a second time.")
 			}
 		})
 		if removed == nil {
-			return finish(res)
+			return c.kept.report(res)
 		}
 
 		if removed.Removals <= before.Removals {
-			return finish(c.outsideQueue(ctx, pr, "The pull request is not in the merge queue, and GitHub shows no removal."))
+			return c.kept.report(c.outsideQueue(ctx, pr, "The pull request is not in the merge queue, and GitHub shows no removal."))
 		}
 		if removed.Reason == "" {
-			return finish(c.outsideQueue(ctx, pr, "The merge queue removed the pull request; GitHub named no reason."))
+			return c.kept.report(c.outsideQueue(ctx, pr, "The merge queue removed the pull request; GitHub named no reason."))
 		}
 		line := "The merge queue removed the pull request: " + removed.Reason + "."
 		class, job := c.classifyRemoval(ctx, pr, *removed)
 		if job != "" {
 			line += " " + job
 		}
-		history = append(history, line)
-		detail := strings.Join(history, "\n")
+		c.kept.history = append(c.kept.history, line)
 		switch {
 		case ctx.Err() != nil:
-			return Result{Detail: detail}
+			return c.kept.report(Result{})
 		case class != removalInterrupted:
-			return Result{Outcome: wire.OutcomeFailed, Detail: detail}
-		case second:
+			return c.kept.report(Result{Outcome: wire.OutcomeFailed})
+		case c.kept.second:
 			// No test failed twice: an agent has nothing to fix.
-			return Result{Outcome: wire.OutcomeError, Detail: detail}
+			return c.kept.report(Result{Outcome: wire.OutcomeError})
 		}
-		second = true
+		c.kept.second = true
 		// The first removal must not count for the second try.
 		before = *removed
 	}
@@ -920,6 +1078,7 @@ func (c *Checker) mergeByQueue(ctx context.Context, pr PullRequest, st prState, 
 func (c *Checker) queueOnce(ctx context.Context, pr PullRequest, st prState, before queue, onRepeat func([]string), queued func()) (Result, *queue) {
 	// repeated is the text of a repeat during the wait after an edit.
 	repeated := ""
+	c.limit.head = st.HeadSHA
 	if !before.InQueue {
 		res, done := c.signOffText(ctx, pr, onRepeat)
 		if done {
@@ -939,11 +1098,18 @@ func (c *Checker) queueOnce(ctx context.Context, pr PullRequest, st prState, bef
 		return Result{Outcome: wire.OutcomeError, Detail: ghError("gh pr merge", out).Error()}, nil
 	}
 	queued()
+	pause := c.pauses()
 	failures := 0
 	// outside tells that the last look found the open pull request without an entry.
 	outside := false
 	for {
+		var wait time.Duration
 		q, err := c.queueState(ctx, pr, st.BaseRef)
+		if err == nil {
+			wait = pause.next(fmt.Sprintf("%s %t %s %d %d %s", q.State, q.InQueue, q.EntryState, q.Position, q.Removals, q.Reason))
+		} else {
+			wait = pause.failed()
+		}
 		switch {
 		case ctx.Err() != nil:
 			return Result{}, nil
@@ -965,7 +1131,7 @@ func (c *Checker) queueOnce(ctx context.Context, pr PullRequest, st prState, bef
 		default:
 			return Result{}, &q
 		}
-		if !sleep(ctx, c.Opts.Poll) {
+		if !sleep(ctx, wait) {
 			return Result{}, nil
 		}
 	}
@@ -1026,6 +1192,8 @@ func (c *Checker) signOffText(ctx context.Context, pr PullRequest, onRepeat func
 	// Only the text of a repeat belongs to the result of the merge.
 	if !strings.HasPrefix(res.Detail, passedOnRepeat) {
 		res.Detail = ""
+	} else {
+		c.kept.repeated = res.Detail
 	}
 	return res, false
 }
@@ -1093,6 +1261,7 @@ func (c *Checker) waitForChecksOf(ctx context.Context, pr PullRequest, headSHA, 
 	// Only the text of a repeat belongs to the result of the merge.
 	if strings.HasPrefix(res.Detail, passedOnRepeat) {
 		repeated = res.Detail
+		c.kept.repeated = repeated
 	}
 	st, err := c.view(ctx, pr)
 	if err != nil {
@@ -1132,8 +1301,10 @@ func (c *Checker) behindBy(ctx context.Context, pr PullRequest, base, headSHA st
 // request in place of oldSHA. It returns done with a result when the wait ended
 // without it, also when somebody else pushed a third commit.
 func (c *Checker) waitForNewHead(ctx context.Context, pr PullRequest, oldSHA, newSHA string) (Result, bool) {
+	pause := c.pauses()
 	failures := 0
 	for {
+		var wait time.Duration
 		st, err := c.view(ctx, pr)
 		switch {
 		case ctx.Err() != nil:
@@ -1143,6 +1314,7 @@ func (c *Checker) waitForNewHead(ctx context.Context, pr PullRequest, oldSHA, ne
 			if failures >= c.maxErrors() {
 				return Result{Outcome: wire.OutcomeError, Detail: err.Error()}, true
 			}
+			wait = pause.failed()
 		case st.State == "MERGED":
 			return Result{Outcome: wire.OutcomeOK, Detail: alreadyMergedDetail}, true
 		case st.State == "CLOSED":
@@ -1153,8 +1325,9 @@ func (c *Checker) waitForNewHead(ctx context.Context, pr PullRequest, oldSHA, ne
 			return Result{Outcome: wire.OutcomeFailed, Detail: foreignHeadDetail}, true
 		default:
 			failures = 0
+			wait = pause.next(st.seen())
 		}
-		if !sleep(ctx, c.Opts.Poll) {
+		if !sleep(ctx, wait) {
 			return Result{}, true
 		}
 	}
@@ -1162,6 +1335,7 @@ func (c *Checker) waitForNewHead(ctx context.Context, pr PullRequest, oldSHA, ne
 
 // squashMerge squash merges the pull request at its head with the sign-off of the host.
 func (c *Checker) squashMerge(ctx context.Context, pr PullRequest, st prState) Result {
+	c.limit.head = st.HeadSHA
 	signoff, err := c.signoff(ctx)
 	if err != nil {
 		return failure(ctx, err)
@@ -1191,13 +1365,15 @@ func (c *Checker) squashMerge(ctx context.Context, pr PullRequest, st prState) R
 // verdictAfterGrace reads the checks. A pull request without any check is
 // looked at again until the grace period ended, like in wait_for_ci.
 func (c *Checker) verdictAfterGrace(ctx context.Context, pr PullRequest, headSHA string) (verdict, error) {
-	started := time.Now()
+	grace := c.startGrace()
+	pause := c.pauses()
 	for {
 		v, err := c.verdict(ctx, pr, headSHA)
-		if err != nil || v.total > 0 || time.Since(started) >= c.Opts.NoChecksGrace {
+		left := c.Opts.NoChecksGrace - grace.elapsed()
+		if err != nil || v.total > 0 || left <= 0 {
 			return v, err
 		}
-		if !sleep(ctx, c.Opts.Poll) {
+		if !sleep(ctx, min(pause.next(v.seen), left)) {
 			return v, ctx.Err()
 		}
 	}

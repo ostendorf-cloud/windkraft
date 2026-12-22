@@ -12,6 +12,23 @@ SELECT id, runner_id, task_id
 FROM checks
 WHERE id = @id;
 
+-- A waiting check of this runner. Another runner and a finished check change
+-- nothing. The waited time never shrinks. changed tells that the time it waits
+-- until is new.
+-- name: SetCheckLimit :one
+UPDATE checks c
+SET limited_until = @until::timestamptz, limit_waited_seconds = GREATEST(c.limit_waited_seconds, @waited_seconds::int), updated_at = now()
+FROM (SELECT o.id, o.limited_until FROM checks o WHERE o.id = @id FOR UPDATE) old
+WHERE c.id = old.id AND c.runner_id = @runner_id AND c.state = 'pending'
+RETURNING c.task_id, (old.limited_until IS DISTINCT FROM c.limited_until)::boolean AS changed;
+
+-- The checks of the runner that wait no longer: all pending ones but keep.
+-- name: ClearCheckLimits :many
+UPDATE checks
+SET limited_until = NULL, updated_at = now()
+WHERE runner_id = @runner_id AND state = 'pending' AND limited_until IS NOT NULL AND NOT (id = ANY(@keep::uuid[]))
+RETURNING task_id;
+
 -- The size only grows: a late update of another connection never shrinks it.
 -- name: UpdateRunRecordingSize :exec
 UPDATE runs

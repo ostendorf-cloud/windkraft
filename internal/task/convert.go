@@ -182,6 +182,13 @@ func load(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (gen.Task, erro
 			RunnerId: r.ID, Name: r.Name, Cause: gen.RunnerNotReadyCause(*r.NotReadyCause), Reason: *r.NotReadyReason, Since: *r.NotReadySince,
 		})
 	}
+	if t.State == engine.StateActive && t.StepStatus != nil && *t.StepStatus == string(gen.StepStatusChecking) {
+		until, err := q.GetCheckLimit(ctx, t.ID)
+		if err != nil && !db.IsNoRows(err) {
+			return gen.Task{}, fmt.Errorf("read the wait of the check: %w", err)
+		}
+		out.CheckLimitedUntil = until
+	}
 	settings, err := q.GetSettings(ctx)
 	if err != nil {
 		return gen.Task{}, fmt.Errorf("read settings: %w", err)

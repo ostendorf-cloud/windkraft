@@ -11,6 +11,11 @@ export function useFormat() {
     )
   }
 
+  function time(value: string | null | undefined): string {
+    if (!value) return ''
+    return new Intl.DateTimeFormat(locale.value, { timeStyle: 'short' }).format(new Date(value))
+  }
+
   function date(value: string | null | undefined): string {
     if (!value) return ''
     return new Intl.DateTimeFormat(locale.value, {
@@ -112,5 +117,5 @@ export function useFormat() {
     }).format(value)
   }
 
-  return { dateTime, date, relative, number, bytes, cost, duration, gigabytes, percent, compact, share }
+  return { dateTime, time, date, relative, number, bytes, cost, duration, gigabytes, percent, compact, share }
 }

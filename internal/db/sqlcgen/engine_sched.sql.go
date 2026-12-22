@@ -715,7 +715,7 @@ func (q *Queries) ListNotReadyRunnersOfTask(ctx context.Context, taskID uuid.UUI
 
 const listOverdueChecks = `-- name: ListOverdueChecks :many
 SELECT id FROM checks
-WHERE state = 'pending' AND created_at + make_interval(secs => timeout_seconds) + make_interval(secs => $1::int) < now()
+WHERE state = 'pending' AND created_at + make_interval(secs => timeout_seconds) + make_interval(secs => limit_waited_seconds) + make_interval(secs => $1::int) < now()
 LIMIT $2::int
 `
 
@@ -724,6 +724,7 @@ type ListOverdueChecksParams struct {
 	PageSize      int32
 }
 
+// The time a check waited for the API limit of GitHub extends its deadline.
 func (q *Queries) ListOverdueChecks(ctx context.Context, arg ListOverdueChecksParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, listOverdueChecks, arg.MarginSeconds, arg.PageSize)
 	if err != nil {
