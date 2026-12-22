@@ -67,6 +67,10 @@ TESTDATA = ROOT / "internal" / "runner" / "agent" / "testdata"
 
 PROMPT = "Reply with the word ready and stop."
 
+# agy replaces its own file with a newer release unless this is exactly "true". Every program
+# gets it: the others do not read it.
+NO_UPDATE = {"AGY_CLI_DISABLE_AUTO_UPDATE": "true"}
+
 AUTOMATIC = ("version", "help", "signed-out", "headless-signed-out")
 HEADLESS = {
     "headless-signed-out": False,
@@ -302,7 +306,12 @@ def prompt_args(agent: Agent) -> list[str]:
 def program_version(agent: Agent) -> str:
     """Returns the first line of the version output of the program."""
     result = subprocess.run(
-        [agent.binary, *agent.version_args], capture_output=True, text=True, timeout=30, check=False
+        [agent.binary, *agent.version_args],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+        env=dict(os.environ, **NO_UPDATE),
     )
     return (
         (result.stdout or result.stderr).strip().splitlines()[0] if result.returncode == 0 else ""
@@ -335,7 +344,7 @@ def record(agent: Agent, case: str, signed_in: bool, out_dir: Path, assume_yes: 
     with tempfile.TemporaryDirectory(prefix="windkraft-fixture-") as tmp:
         work = Path(tmp, "work")
         work.mkdir()
-        env = dict(os.environ, TERM="xterm-256color")
+        env = dict(os.environ, TERM="xterm-256color", **NO_UPDATE)
         home = os.environ.get("HOME", "")
         if not guided:
             # A fresh HOME is empty: nothing of a sign-in is read, nothing of it is written.

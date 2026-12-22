@@ -1,3 +1,7 @@
+[env]
+# agy replaces its own file with a newer release unless this is exactly "true" ("1" does not work).
+AGY_CLI_DISABLE_AUTO_UPDATE = "true"
+
 [tools]
 "github:kirchDev/gitignore-sync" = "0.13.0"
 node = "26.15.0"
@@ -24,7 +28,8 @@ gh = "2.107.0"
 
 # The Antigravity CLI is a native binary that Google publishes as a versioned archive with a SHA-512 sum.
 # Its installer script installs the latest version, so the archive of the pinned version is named here.
-# A newer build replaces itself in the background: set the program of the runner to this one.
+# The program replaces itself with a newer release in the background unless AGY_CLI_DISABLE_AUTO_UPDATE
+# is "true", see [env]. The runner does not set it: set the program of the runner to this one.
 [tools."http:agy"]
 version = "1.6.1"
 rename_exe = "agy"

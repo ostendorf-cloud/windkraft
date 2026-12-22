@@ -101,6 +101,31 @@ class RecordTest(unittest.TestCase):
             self.assertEqual(meta["version"], "codex-cli 9.9.9")
             self.assertEqual(meta["home"], "empty")
 
+    def test_every_start_of_agy_turns_its_self_update_off(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bin_dir = Path(tmp, "bin")
+            bin_dir.mkdir()
+            fake_program(
+                bin_dir,
+                "agy",
+                'if [ "$1" = "--version" ]; then echo "$AGY_CLI_DISABLE_AUTO_UPDATE"; exit 0; fi\n'
+                'echo "no update: $AGY_CLI_DISABLE_AUTO_UPDATE"\n',
+            )
+            env = dict(os.environ, PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+            # mise.toml sets it for the whole repository: only the recorder may set it here.
+            env.pop("AGY_CLI_DISABLE_AUTO_UPDATE", None)
+            with mock.patch.dict(os.environ, env, clear=True):
+                path = recorder.record(
+                    recorder.AGENTS["antigravity"],
+                    "signed-out",
+                    False,
+                    Path(tmp, "out"),
+                    assume_yes=True,
+                )
+            self.assertIn(b"no update: true", path.read_bytes())
+            meta = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
+            self.assertEqual(meta["version"], "true")
+
     def test_a_guided_case_needs_a_signed_in_host(self):
         with self.assertRaises(SystemExit) as raised:
             recorder.record(recorder.AGENTS["codex"], "quota-end", False, Path("unused"), True)
