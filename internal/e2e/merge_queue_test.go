@@ -25,7 +25,8 @@ func TestAnInterruptedMergeQueueCheckIsTriedAgain(t *testing.T) {
 	script.Graphql = []ghStep{queue("OPEN", none), queue("OPEN", removed), queue("OPEN", removed), queue("MERGED", removed)}
 	script.Runs = []ghStep{{Stdout: `{"workflow_runs":[{"id":11,"workflow_id":1,"event":"merge_group","run_number":1,"status":"completed","conclusion":"failure"}]}`}}
 	// The values of conclusion are the ones GitHub sends.
-	script.Jobs = []ghStep{{Stdout: `{"total_count":1,"jobs":[{"id":22,"name":"e2e","status":"completed","conclusion":"cancelled","steps":[{"conclusion":"cancelled"}]}]}`}} // spelling-ok: the values GitHub sends
+	script.Jobs = []ghStep{{Stdout: `{"total_count":2,"jobs":[{"id":22,"name":"e2e","status":"completed","conclusion":"cancelled","steps":[{"conclusion":"cancelled"}]},` + // spelling-ok: the values GitHub sends
+		`{"id":23,"name":"web","status":"completed","conclusion":"cancelled","steps":[{"conclusion":"cancelled"}]}]}`}} // spelling-ok: the values GitHub sends
 	testutil.WriteGHScript(t, w.ghDir, script)
 	w.script(
 		ok(result("no_questions", "Nothing to ask.")), ok(planResult),
@@ -42,7 +43,10 @@ func TestAnInterruptedMergeQueueCheckIsTriedAgain(t *testing.T) {
 		all.WriteString(c.Body + "\n")
 	}
 	for _, want := range []string{
-		"https://github.com/example/shop/actions/runs/11/job/22",
+		"https://github.com/example/shop/actions/runs/11/job/22\n",
+		"https://github.com/example/shop/actions/runs/11/job/23\n",
+		// The whole line: a run link is also the start of its job links.
+		"\n- Merge queue run: https://github.com/example/shop/actions/runs/11\n",
 		"The same head went into the queue a second time.",
 		"The merge queue merged it.",
 	} {

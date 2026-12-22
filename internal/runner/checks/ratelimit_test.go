@@ -381,7 +381,7 @@ func TestMergeAfterALimitKeepsTheTriesOfTheQueue(t *testing.T) {
 		detailSuffix string
 	}{
 		// The first try, the refused second one and the second one.
-		"a second removal ends the check": {[]step{view("OPEN", "a", "")}, wire.OutcomeError, 3, 2, "job/100"},
+		"a second removal ends the check": {[]step{view("OPEN", "a", "")}, wire.OutcomeError, 3, 2, "actions/runs/11"},
 		"another head after the wait": {
 			[]step{view("OPEN", "a", ""), view("OPEN", "b", "")},
 			wire.OutcomeFailed, 2, 1, "while the runner was merging it",
