@@ -891,7 +891,7 @@ func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adap
 
 	cmd := exec.CommandContext(ctx, command.Path, command.Args...) //nolint:gosec // the program comes from the adapter, the arguments passed the allow list
 	cmd.Dir = prep.Worktree
-	cmd.Env = agentEnv(os.Environ(), prep, r.o.ServerURL, f.ReadToken, f.RunID)
+	cmd.Env = agentEnv(r.o.Workspace.BaseEnv(), prep, r.o.ServerURL, f.ReadToken, f.RunID)
 	done := func() {}
 	if r.o.Usage {
 		sink, err := startUsageSink(ctx, run.runDir(), run.log)
@@ -901,7 +901,7 @@ func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adap
 		} else {
 			done = func() { sink.Close(ctx, r.o.UsageGrace) }
 			if env := adapter.TelemetryEnv(sink.Endpoint()); len(env) > 0 {
-				cmd.Env = agentEnv(os.Environ(), prep, r.o.ServerURL, f.ReadToken, f.RunID, env...)
+				cmd.Env = agentEnv(r.o.Workspace.BaseEnv(), prep, r.o.ServerURL, f.ReadToken, f.RunID, env...)
 			}
 		}
 	}
@@ -926,7 +926,7 @@ func (r *Runner) runAgent(ctx context.Context, run *run, f *wire.Start, adapter 
 	}
 	cmd, endUsage := r.agentCommand(ctx, run, f, adapter, prep, command)
 	defer endUsage()
-	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: uint16(f.Rows), Cols: uint16(f.Cols)}) //nolint:gosec // validated to 1..1000
+	ptmx, tty, err := startTerminal(cmd, &pty.Winsize{Rows: uint16(f.Rows), Cols: uint16(f.Cols)}) //nolint:gosec // validated to 1..1000
 	if err != nil {
 		return outcome{}, nil, fmt.Errorf("start the agent: %w", err)
 	}
@@ -977,6 +977,7 @@ func (r *Runner) runAgent(ctx context.Context, run *run, f *wire.Start, adapter 
 	close(stopKeys) // before the terminal is closed: no key is written to a closed terminal
 
 	killGroup(cmd.Process.Pid) // stragglers of the process group
+	_ = tty.Close()            // the agent ended: the read gets the rest of the output and then ends
 	select {
 	case <-readerDone:
 	case <-time.After(2 * time.Second):

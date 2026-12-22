@@ -21,6 +21,7 @@ import (
 )
 
 func TestFailingPreflightRefusesTheRun(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		option rigOption
@@ -87,6 +88,7 @@ func TestFailingPreflightRefusesTheRun(t *testing.T) {
 }
 
 func TestPassingPreflightStartsTheRun(t *testing.T) {
+	t.Parallel()
 	var hostChecks, repository atomic.Int32
 	g := newRig(t, func(o *runner.Options) {
 		o.HostPreflight = func(context.Context, agent.Adapter, string) []string { hostChecks.Add(1); return nil }
@@ -109,6 +111,7 @@ func TestPassingPreflightStartsTheRun(t *testing.T) {
 }
 
 func TestStopDuringThePreflightEndsTheRunAsStopped(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		option func(entered chan<- struct{}) rigOption

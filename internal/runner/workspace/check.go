@@ -48,7 +48,7 @@ func (w *Workspace) CheckPush(ctx context.Context, url string) error {
 	if _, err := os.Stat(filepath.Join(repoDir, "HEAD")); err != nil {
 		return nil //nolint:nilerr // No clone, so there is no push to repeat.
 	}
-	out, err := runGit(ctx, gitQuickTimeout, repoDir, "for-each-ref", nil, nil,
+	out, err := runGit(ctx, gitQuickTimeout, w.BaseEnv(), repoDir, "for-each-ref", nil, nil,
 		[]string{"for-each-ref", "--count=1", "--format=%(objectname)", "refs/remotes/origin"})
 	if err != nil {
 		return err
@@ -57,7 +57,7 @@ func (w *Workspace) CheckPush(ctx context.Context, url string) error {
 	if commit == "" {
 		return nil
 	}
-	_, err = runGit(ctx, gitPushTimeout, repoDir, "push", nil, nil,
+	_, err = runGit(ctx, gitPushTimeout, w.BaseEnv(), repoDir, "push", nil, nil,
 		[]string{"push", "--quiet", "--dry-run", "--", "origin", commit + ":refs/heads/windkraft-preflight-" + uuid.NewString()})
 	return err
 }

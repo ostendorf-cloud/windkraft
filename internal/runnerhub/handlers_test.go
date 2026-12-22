@@ -47,6 +47,7 @@ func (e *env) get(path string, withSession bool) (*reply, []byte) {
 }
 
 func TestRecordingDownload(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	s := e.seedRun(e.runnerID, "running")
 	e.append(s.RunID, 0, []byte("0123456789"))
@@ -76,6 +77,7 @@ func TestRecordingDownload(t *testing.T) {
 }
 
 func TestLargeRecordingDownload(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	s := e.seedRun(e.runnerID, "succeeded")
 	chunk := make([]byte, 64<<10)
@@ -94,6 +96,7 @@ func TestLargeRecordingDownload(t *testing.T) {
 }
 
 func TestRetentionDeletesOldRecordings(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	s := e.seedRun(e.runnerID, "running")
 	c, _ := e.connect(wire.Hello{Version: "1"})
@@ -137,6 +140,7 @@ func TestRetentionDeletesOldRecordings(t *testing.T) {
 }
 
 func TestTerminalWebsocket(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	s := e.seedRun(e.runnerID, "running")
 	e.append(s.RunID, 0, []byte("0123456789"))
@@ -229,6 +233,7 @@ func TestTerminalWebsocket(t *testing.T) {
 }
 
 func TestSessionsAndRuns(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	other, _ := e.addRunner("other", true)
 	a := e.seedRun(e.runnerID, "running")
@@ -309,6 +314,7 @@ func TestSessionsAndRuns(t *testing.T) {
 }
 
 func TestStopRun(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	s := e.seedRun(e.runnerID, "running")
 	post := func(id uuid.UUID) int {
@@ -337,6 +343,7 @@ func TestStopRun(t *testing.T) {
 }
 
 func TestTerminalEndsAtShutdown(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	s := e.seedRun(e.runnerID, "running")
 	ws := dialOK(t, e.wsURL("/v1/runs/"+s.RunID.String()+"/terminal"),

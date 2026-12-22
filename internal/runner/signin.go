@@ -200,11 +200,12 @@ func (r *Runner) runSignIn(ctx context.Context, sess *signInSession, starter age
 	command := starter.SignInCommand()
 	cmd := exec.CommandContext(ctx, command.Path, command.Args...) //nolint:gosec // the program comes from the adapter, the arguments are fixed
 	cmd.Env = r.signInEnv()
-	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: 40, Cols: 120})
+	ptmx, tty, err := startTerminal(cmd, &pty.Winsize{Rows: 40, Cols: 120})
 	if err != nil {
 		return wire.SignInFailed, "start_failed"
 	}
 	defer func() { _ = ptmx.Close() }()
+	defer func() { _ = tty.Close() }() // a second close after the one below is harmless
 	pid := cmd.Process.Pid
 	defer killGroup(pid)
 
@@ -258,6 +259,7 @@ func (r *Runner) runSignIn(ctx context.Context, sess *signInSession, starter age
 			}
 		case <-exited:
 			// The command may end right after it printed: read what is left once.
+			_ = tty.Close()
 			select {
 			case <-readerDone:
 			case <-time.After(time.Second):

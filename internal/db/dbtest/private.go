@@ -54,7 +54,8 @@ func startPrivate(ctx context.Context, engine string) (*instance, error) {
 	}
 	// pg_ctl hands the options to a shell. Without -l the server inherits the
 	// output pipe and CombinedOutput does not return.
-	options := "-c listen_addresses='' -k " + shellQuote(dir) + " -p " + privatePort + " -c fsync=off"
+	options := "-c listen_addresses='' -k " + shellQuote(dir) + " -p " + privatePort +
+		" -c fsync=off -c synchronous_commit=off -c full_page_writes=off"
 	out, err = exec.CommandContext(ctx, pgCtl, "-D", data, "-w", "-l", log, "-o", options, "start").CombinedOutput() //nolint:gosec // See above.
 	if err != nil {
 		serverLog, _ := os.ReadFile(log) //nolint:gosec // The file is in the directory made above.

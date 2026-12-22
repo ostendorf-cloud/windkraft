@@ -109,6 +109,7 @@ func openPool(t *testing.T) *pgxpool.Pool {
 }
 
 func TestAPITokens(t *testing.T) {
+	t.Parallel()
 	pool := openPool(t)
 
 	// The subtests share one database and run one after the other.
@@ -388,6 +389,7 @@ func (e *signInEnv) svcUser() (auth.User, error) {
 }
 
 func TestAuthenticateToken(t *testing.T) {
+	t.Parallel()
 	pool := openPool(t)
 
 	t.Run("expiry, owner and last use", func(t *testing.T) {

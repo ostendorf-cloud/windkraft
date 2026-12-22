@@ -55,6 +55,7 @@ func (c *client) reportSignIn(e *env, entries ...wire.SignInStatusEntry) {
 }
 
 func TestSignInStatusIsStoredAndPublished(t *testing.T) {
+	t.Parallel()
 	e, c := signInEnv(t)
 	before := e.bus.count(events.KindRunner, e.runnerID)
 	if state, _, _, _, checked := e.signInRow("codex"); state != "unknown" || checked != nil {
@@ -112,6 +113,7 @@ func (e *env) advanceAlive(c *client, d time.Duration) {
 }
 
 func TestSignInFlow(t *testing.T) {
+	t.Parallel()
 	e, c := signInEnv(t)
 	c.reportSignIn(e, wire.SignInStatusEntry{AgentType: gen.Codex, State: wire.SignedOut, Reason: "not_signed_in"})
 
@@ -152,6 +154,7 @@ func TestSignInFlow(t *testing.T) {
 }
 
 func TestSignInPromptThatDoesNotFitEndsTheSignIn(t *testing.T) {
+	t.Parallel()
 	for name, p := range map[string]wire.SignInPrompt{
 		"other host": {URL: "https://evil.example/codex/device", UserCode: testCode},
 		"bad code":   {URL: testLink, UserCode: "do-not-trust-me"},
@@ -179,6 +182,7 @@ func TestSignInPromptThatDoesNotFitEndsTheSignIn(t *testing.T) {
 }
 
 func TestSignInOfAnotherRunnerIsIgnored(t *testing.T) {
+	t.Parallel()
 	e, c := signInEnv(t)
 	c.reportSignIn(e, wire.SignInStatusEntry{AgentType: gen.Codex, State: wire.SignedOut})
 	other, _ := e.addRunner("r2", true)
@@ -202,6 +206,7 @@ func TestSignInOfAnotherRunnerIsIgnored(t *testing.T) {
 }
 
 func TestSignInCancel(t *testing.T) {
+	t.Parallel()
 	e, c := signInEnv(t)
 	c.reportSignIn(e, wire.SignInStatusEntry{AgentType: gen.Codex, State: wire.SignedOut})
 	s, _ := e.hub.StartSignIn(e.runnerID, gen.Codex)
@@ -223,6 +228,7 @@ func TestSignInCancel(t *testing.T) {
 }
 
 func TestSignInExpiresAfterFifteenMinutes(t *testing.T) {
+	t.Parallel()
 	e, c := signInEnv(t)
 	c.reportSignIn(e, wire.SignInStatusEntry{AgentType: gen.Codex, State: wire.SignedOut})
 	s, _ := e.hub.StartSignIn(e.runnerID, gen.Codex)
@@ -250,6 +256,7 @@ func TestSignInExpiresAfterFifteenMinutes(t *testing.T) {
 }
 
 func TestSignInEndsWhenTheRunnerDisconnects(t *testing.T) {
+	t.Parallel()
 	e, c := signInEnv(t)
 	c.reportSignIn(e, wire.SignInStatusEntry{AgentType: gen.Codex, State: wire.SignedOut})
 	s, _ := e.hub.StartSignIn(e.runnerID, gen.Codex)
@@ -279,6 +286,7 @@ func TestSignInEndsWhenTheRunnerDisconnects(t *testing.T) {
 }
 
 func TestSignInStartIsRefused(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.exec(`INSERT INTO provider_accounts (name, family) VALUES ('acc', 'openai')`)
 	e.exec(`INSERT INTO runner_capacities (runner_id, agent_type, slots, account) VALUES ($1, 'codex', 1, 'acc')`, e.runnerID)
@@ -309,6 +317,7 @@ func TestSignInStartIsRefused(t *testing.T) {
 
 // TestSignInLinkAndCodeLeaveNoTrace: the code is in no column of any table and in no log line.
 func TestSignInLinkAndCodeLeaveNoTrace(t *testing.T) {
+	t.Parallel()
 	e, c := signInEnv(t)
 	c.reportSignIn(e, wire.SignInStatusEntry{AgentType: gen.Codex, State: wire.SignedOut, Reason: "not_signed_in"})
 	s, _ := e.hub.StartSignIn(e.runnerID, gen.Codex)
@@ -382,6 +391,7 @@ func (e *env) do(method, path, body string, withRun string) (int, http.Header, [
 }
 
 func TestSignInAPI(t *testing.T) {
+	t.Parallel()
 	e, c := signInEnv(t)
 	base := "/v1/runners/" + e.runnerID.String()
 	c.reportSignIn(e,
@@ -462,6 +472,7 @@ func TestSignInAPI(t *testing.T) {
 }
 
 func TestSignInAPIRefusals(t *testing.T) {
+	t.Parallel()
 	e, c := signInEnv(t)
 	base := "/v1/runners/" + e.runnerID.String()
 	c.reportSignIn(e, wire.SignInStatusEntry{AgentType: gen.Codex, State: wire.SignedOut})
@@ -489,6 +500,7 @@ func TestSignInAPIRefusals(t *testing.T) {
 }
 
 func TestSignedInGaugeShowsOnlyAKnownStateOfAConnectedRunner(t *testing.T) {
+	t.Parallel()
 	e, c := signInEnv(t)
 	col := runnerhub.NewMetricsCollector(e.hub)
 	c.reportSignIn(e,

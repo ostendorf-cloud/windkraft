@@ -20,6 +20,7 @@ import (
 )
 
 func TestTokenCheck(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	disabledID, disabledToken := e.addRunner("off", false)
 	_ = disabledID
@@ -91,6 +92,7 @@ func (e *env) hubLimiterReset(t *testing.T) {
 }
 
 func TestFailedTokensAreRateLimited(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	status := func() int {
 		req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, e.srv.URL+"/v1/runner/connect", nil)
@@ -123,6 +125,7 @@ func TestFailedTokensAreRateLimited(t *testing.T) {
 }
 
 func TestHelloAndWelcome(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	s := e.seedRun(e.runnerID, "running")
 	other, _ := e.addRunner("other", true)
@@ -175,6 +178,7 @@ func TestHelloAndWelcome(t *testing.T) {
 }
 
 func TestOldProtocolAndBadHello(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	for name, tt := range map[string]struct {
 		hello wire.Hello
@@ -202,6 +206,7 @@ func TestOldProtocolAndBadHello(t *testing.T) {
 // A hello with odd values is cleaned, not refused: the runner would only
 // reconnect and send it again.
 func TestOddHelloIsCleanedNotRefused(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	good := e.seedRun(e.runnerID, "running")
 	_, welcome := e.connect(wire.Hello{
@@ -225,6 +230,7 @@ func TestOddHelloIsCleanedNotRefused(t *testing.T) {
 }
 
 func TestNewerConnectionReplacesTheOlder(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	first, _ := e.connect(wire.Hello{Version: "1"})
 	recv(t, e.reports.hellos, "first hello")
@@ -247,6 +253,7 @@ func TestNewerConnectionReplacesTheOlder(t *testing.T) {
 }
 
 func TestHeartbeatTimeout(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c, _ := e.connect(wire.Hello{Version: "1"})
 	recv(t, e.reports.hellos, "hello")
@@ -269,6 +276,7 @@ func TestHeartbeatTimeout(t *testing.T) {
 }
 
 func TestRunWithOutput(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	s := e.seedRun(e.runnerID, "starting")
 	c, _ := e.connect(wire.Hello{Version: "1"})
@@ -344,6 +352,7 @@ func TestRunWithOutput(t *testing.T) {
 }
 
 func TestRunEventsAtMostOncePerSecond(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	s := e.seedRun(e.runnerID, "running")
 	c, _ := e.connect(wire.Hello{Version: "1"})
@@ -370,6 +379,7 @@ func TestRunEventsAtMostOncePerSecond(t *testing.T) {
 }
 
 func TestOutputOfAnotherRunnerIsDropped(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	other, _ := e.addRunner("other", true)
 	foreign := e.seedRun(other, "running")
@@ -388,6 +398,7 @@ func TestOutputOfAnotherRunnerIsDropped(t *testing.T) {
 }
 
 func TestReconnectInTheMiddleOfOutput(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	s := e.seedRun(e.runnerID, "running")
 	c, _ := e.connect(wire.Hello{Version: "1"})
@@ -417,6 +428,7 @@ func TestReconnectInTheMiddleOfOutput(t *testing.T) {
 }
 
 func TestGapIsAnsweredWith4004(t *testing.T) {
+	t.Parallel()
 	t.Run("a gap in the output", func(t *testing.T) {
 		e := newEnv(t)
 		s := e.seedRun(e.runnerID, "running")
@@ -444,6 +456,7 @@ func TestGapIsAnsweredWith4004(t *testing.T) {
 }
 
 func TestFinishedIsRepeatedUntilAcknowledged(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	s := e.seedRun(e.runnerID, "running")
 	e.reports.setFinishErr(errTest)
@@ -478,6 +491,7 @@ func TestFinishedIsRepeatedUntilAcknowledged(t *testing.T) {
 }
 
 func TestFinishedOfAnUnknownRunIsAcknowledged(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c, _ := e.connect(wire.Hello{Version: "1"})
 	recv(t, e.reports.hellos, "hello")
@@ -494,6 +508,7 @@ func TestFinishedOfAnUnknownRunIsAcknowledged(t *testing.T) {
 // reconnect: the content of the frame is never a reason to close, it is
 // cleaned and handed to the engine, and the frame is acknowledged.
 func TestFinishedWithOddContentIsCleanedAndAcknowledged(t *testing.T) {
+	t.Parallel()
 	bigExit := 1 << 20
 	nul := "text\x00with a NUL"
 	bad := "{\"outcome\":\"done\"}\x00"
@@ -586,6 +601,7 @@ func TestFinishedWithOddContentIsCleanedAndAcknowledged(t *testing.T) {
 }
 
 func TestChecks(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	s := e.seedRun(e.runnerID, "running")
 	check := e.queryID(`INSERT INTO checks (task_id, runner_id, step_key, action, timeout_seconds) VALUES ($1, $2, 'ci', 'wait_for_ci', 60) RETURNING id`, s.TaskID, e.runnerID)
@@ -683,6 +699,7 @@ func must[T any](v T, err error) T {
 }
 
 func TestCleanupIsRepeatedUntilConfirmed(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	task := uuid.New()
 	// Asked while the runner is away: nothing to send, the hub remembers it.
@@ -735,6 +752,7 @@ func (c *client) nextWithin(d time.Duration) (any, error) {
 }
 
 func TestUnknownFramesAreIgnored(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c, _ := e.connect(wire.Hello{Version: "1"})
 	recv(t, e.reports.hellos, "hello")
@@ -747,6 +765,7 @@ func TestUnknownFramesAreIgnored(t *testing.T) {
 }
 
 func TestShutdownClosesTheConnection(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c, _ := e.connect(wire.Hello{Version: "1"})
 	recv(t, e.reports.hellos, "hello")

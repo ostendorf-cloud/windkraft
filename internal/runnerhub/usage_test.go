@@ -63,6 +63,7 @@ func finish(t *testing.T, e *env, c *client, f wire.Finished) {
 }
 
 func TestFinishedWithUsageStoresTheSumsAndTheRequests(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	s := e.seedRun(e.runnerID, "running")
 	c, _ := e.connect(wire.Hello{Version: "1"})
@@ -110,6 +111,7 @@ func TestFinishedWithUsageStoresTheSumsAndTheRequests(t *testing.T) {
 }
 
 func TestFinishedWithoutUsageLeavesItNull(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	s := e.seedRun(e.runnerID, "running")
 	c, _ := e.connect(wire.Hello{Version: "1"})
@@ -122,6 +124,7 @@ func TestFinishedWithoutUsageLeavesItNull(t *testing.T) {
 }
 
 func TestFinishedWithInvalidUsageStillFinishesTheRun(t *testing.T) {
+	t.Parallel()
 	tooMany := make([]string, usage.MaxModels+10)
 	for i := range tooMany {
 		tooMany[i] = "m"
@@ -159,6 +162,7 @@ func TestFinishedWithInvalidUsageStillFinishesTheRun(t *testing.T) {
 }
 
 func TestFinishedWithTooManyModelsAndEventsIsCut(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	s := e.seedRun(e.runnerID, "running")
 	c, _ := e.connect(wire.Hello{Version: "1"})
@@ -174,6 +178,7 @@ func TestFinishedWithTooManyModelsAndEventsIsCut(t *testing.T) {
 }
 
 func TestExpireUsageDeletesOldRequestsAndKeepsTheSums(t *testing.T) {
+	t.Parallel()
 	e := newEnvWith(t, 0, func(o *runnerhub.Options) { o.UsageRetention = 48 * time.Hour })
 	s := e.seedRun(e.runnerID, "running")
 	c, _ := e.connect(wire.Hello{Version: "1"})

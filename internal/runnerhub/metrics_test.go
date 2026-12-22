@@ -42,6 +42,7 @@ func goodMetrics() *wire.Metrics {
 }
 
 func TestHeartbeatMetricsStoreOneSampleAMinute(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c, _ := e.connect(wire.Hello{Version: "1"})
 	recv(t, e.reports.hellos, "hello")
@@ -80,6 +81,7 @@ func TestHeartbeatMetricsStoreOneSampleAMinute(t *testing.T) {
 }
 
 func TestMetricsAreGoneAfterDisconnectAndTheHistoryStays(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c, _ := e.connect(wire.Hello{Version: "1"})
 	recv(t, e.reports.hellos, "hello")
@@ -98,6 +100,7 @@ func TestMetricsAreGoneAfterDisconnectAndTheHistoryStays(t *testing.T) {
 }
 
 func TestHeartbeatWithoutOrWithBadMetricsStillWorks(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c, _ := e.connect(wire.Hello{Version: "1"})
 	recv(t, e.reports.hellos, "hello")
@@ -128,6 +131,7 @@ func TestHeartbeatWithoutOrWithBadMetricsStillWorks(t *testing.T) {
 }
 
 func TestExpireUsageDeletesOldSamples(t *testing.T) {
+	t.Parallel()
 	e := newEnvWith(t, 0, func(o *runnerhub.Options) { o.UsageRetention = 48 * time.Hour })
 	c, _ := e.connect(wire.Hello{Version: "1"})
 	recv(t, e.reports.hellos, "hello")
@@ -145,6 +149,7 @@ func TestExpireUsageDeletesOldSamples(t *testing.T) {
 }
 
 func TestMetricsCollectorGivesGaugesWithLabels(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c, _ := e.connect(wire.Hello{Version: "1"})
 	recv(t, e.reports.hellos, "hello")
@@ -180,6 +185,7 @@ windkraft_runner_uptime_seconds{runner="r1",runner_id="` + id + `"} 90
 }
 
 func TestRunnerAPIShowsTheLatestMetricsOnlyWhileConnected(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	path := "/v1/runners/" + e.runnerID.String()
 	runner := func() gen.Runner {
@@ -215,6 +221,7 @@ func TestRunnerAPIShowsTheLatestMetricsOnlyWhileConnected(t *testing.T) {
 }
 
 func TestRunnerMetricsSeriesEndpoint(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	base := "/v1/runners/" + e.runnerID.String() + "/metrics"
 	now := time.Now().UTC()

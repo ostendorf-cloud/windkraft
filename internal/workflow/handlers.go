@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"slices"
+	"sync"
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/google/uuid"
@@ -26,6 +27,10 @@ import (
 // maxImportBytes is the size of a YAML import, as the contract says.
 const maxImportBytes = 262144
 
+// contract is parsed once per process. It is the copy of this package: the
+// request validation of the server changes its own.
+var contract = sync.OnceValues(gen.GetSpec)
+
 // Handlers implements the workflow operations of the contract.
 type Handlers struct {
 	pool   *pgxpool.Pool
@@ -41,7 +46,7 @@ type Handlers struct {
 
 // NewHandlers returns the handlers on a pool.
 func NewHandlers(pool *pgxpool.Pool, logger *slog.Logger, bus events.Bus, onReplaced func(context.Context, uuid.UUID) error, release string) (*Handlers, error) {
-	spec, err := gen.GetSpec()
+	spec, err := contract()
 	if err != nil {
 		return nil, fmt.Errorf("load the contract: %w", err)
 	}

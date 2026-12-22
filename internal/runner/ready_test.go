@@ -36,7 +36,7 @@ const shopAddress = "https://github.com/example/shop"
 
 // breakRepository points the address of the repository at a server that
 // answers with status, and returns the repair.
-func breakRepository(t *testing.T, status int) (repair func()) {
+func breakRepository(t *testing.T, config string, status int) (repair func()) {
 	t.Helper()
 	h := &gitHost{}
 	h.status.Store(int32(status)) //nolint:gosec // an HTTP status
@@ -47,7 +47,6 @@ func breakRepository(t *testing.T, status int) (repair func()) {
 		w.WriteHeader(int(h.status.Load()))
 	}))
 	t.Cleanup(h.srv.Close)
-	config := os.Getenv("GIT_CONFIG_GLOBAL")
 	original, err := os.ReadFile(config) //nolint:gosec // the configuration of the test
 	if err != nil {
 		t.Fatal(err)
@@ -109,7 +108,7 @@ func awaitResult(t *testing.T, results chan bool, want bool) {
 func TestAHostErrorRefusesTheRunAndTheRunnerIsReadyAfterTheRepair(t *testing.T) {
 	results := make(chan bool, 100)
 	g := newRig(t, checked(results))
-	repair := breakRepository(t, http.StatusUnauthorized)
+	repair := breakRepository(t, g.gitConfig(), http.StatusUnauthorized)
 	start := newStart("mode=ok\n")
 	g.start()
 	g.srv.send(start)
@@ -147,7 +146,7 @@ func TestAHostErrorRefusesTheRunAndTheRunnerIsReadyAfterTheRepair(t *testing.T) 
 
 func TestAnErrorThatIsNotOfTheHostFailsTheRun(t *testing.T) {
 	g := newRig(t)
-	breakRepository(t, http.StatusServiceUnavailable)
+	breakRepository(t, g.gitConfig(), http.StatusServiceUnavailable)
 	start, fin := runOne(t, g, "mode=ok\n")
 	if fin.Error == nil || !strings.Contains(*fin.Error, "503") {
 		t.Errorf("finished = %+v", fin)
@@ -163,7 +162,7 @@ func TestAnErrorThatIsNotOfTheHostFailsTheRun(t *testing.T) {
 func TestARestartedRunnerGoesOnFromTheWelcome(t *testing.T) {
 	results := make(chan bool, 100)
 	g := newRig(t, checked(results))
-	repair := breakRepository(t, http.StatusUnauthorized)
+	repair := breakRepository(t, g.gitConfig(), http.StatusUnauthorized)
 	g.srv.notReady = &wire.NotReadyCheck{RepositoryURL: "https://github.com/example/shop"}
 	g.start()
 	awaitResult(t, results, false)
@@ -327,7 +326,7 @@ func TestCheckPushSeesABrokenPush(t *testing.T) {
 	if err := ws.CheckPush(t.Context(), url); err != nil {
 		t.Fatalf("with a working remote: %v", err)
 	}
-	breakRepository(t, http.StatusUnauthorized)
+	breakRepository(t, os.Getenv("GIT_CONFIG_GLOBAL"), http.StatusUnauthorized)
 	if err := ws.CheckPush(t.Context(), url); workspace.HostCause(err) != gen.Login {
 		t.Errorf("error = %v, want one of the login", err)
 	}

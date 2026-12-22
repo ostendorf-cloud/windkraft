@@ -22,10 +22,10 @@ import (
 func TestCheckMergeRebasesAndSigns(t *testing.T) {
 	g := newRig(t)
 	// The fake gh brings a git configuration of its own: the one of the remote
-	// stays in place, with a signing key.
-	config := os.Getenv("GIT_CONFIG_GLOBAL")
+	// goes back in place for the whole process, with a signing key, because gh
+	// and the helpers of this test run git too.
 	dir := testutil.FakeGH(t, map[string]any{}, false)
-	t.Setenv("GIT_CONFIG_GLOBAL", config)
+	g.setGitEnv()
 	testutil.SignWith(t, testutil.SigningKey(t, t.TempDir()))
 
 	taskID := uuid.New()

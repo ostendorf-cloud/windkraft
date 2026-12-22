@@ -13,6 +13,11 @@
 // PostgreSQL for the whole test binary, migrates a template database once and
 // hands every test its own copy of it through NewMigrated. A test that needs
 // an empty database, or a package without TestMain, uses New.
+//
+// A PostgreSQL that this package starts lives no longer than its test binary,
+// so its durability is off: a commit does not wait for the disk. compose.yaml
+// keeps the defaults, because `task dev` and `task up` use it too. A server
+// from outside keeps its settings.
 package dbtest
 
 import (
@@ -212,7 +217,34 @@ func startCompose(ctx context.Context, compose []string) (*instance, error) {
 		p.down(ctx)
 		return nil, err
 	}
+	if err := inst.dropDurability(ctx); err != nil {
+		inst.stop(ctx)
+		return nil, err
+	}
 	return inst, nil
+}
+
+// dropDurability turns off what only protects the data against a crash, on a
+// server that runs already. All three settings take effect on a reload. It is
+// for the server of Compose only: one from outside keeps its settings.
+func (i *instance) dropDurability(ctx context.Context) error {
+	admin, err := pgx.Connect(ctx, i.admin.String())
+	if err != nil {
+		return fmt.Errorf("connect: %w", err)
+	}
+	defer func() { _ = admin.Close(ctx) }()
+	// ALTER SYSTEM refuses a transaction block, so each statement goes alone.
+	for _, stmt := range []string{
+		"ALTER SYSTEM SET fsync = off",
+		"ALTER SYSTEM SET synchronous_commit = off",
+		"ALTER SYSTEM SET full_page_writes = off",
+		"SELECT pg_reload_conf()",
+	} {
+		if _, err := admin.Exec(ctx, stmt); err != nil {
+			return fmt.Errorf("%s: %w", stmt, err)
+		}
+	}
+	return nil
 }
 
 func (p *composeProject) run(ctx context.Context, args ...string) ([]byte, error) {
