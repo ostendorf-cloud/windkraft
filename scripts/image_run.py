@@ -12,6 +12,10 @@ stops everything and removes the volumes. It runs next to `task dev` and
 (`ERR_NETWORK_CHANGED`) and the only other findings are timeouts of the checks, up to three
 runs in all.
 
+Before the first browser starts, the check waits until no IPv6 address of the host is pending.
+A new container gives its host interface an address that stays tentative for a moment, and
+Chromium drops the requests that wait for a connection when the address becomes valid.
+
 Usage:
     python scripts/image_run.py "<compose command>"
 """
@@ -34,6 +38,12 @@ from dataclasses import dataclass, field
 TIMEOUT_SECONDS = 180.0
 INTERVAL_SECONDS = 2.0
 BROWSER_ATTEMPTS = 3
+NETWORK_TIMEOUT_SECONDS = 10.0
+NETWORK_INTERVAL_SECONDS = 0.2
+# The IPv6 addresses of the host, on Linux. The flags of an address are the fifth column.
+ADDRESSES_FILE = "/proc/net/if_inet6"
+ADDRESS_TENTATIVE = 0x40
+ADDRESS_DUPLICATE = 0x08
 NETWORK_CHANGED = "image-csp: console error: Failed to load resource: net::ERR_NETWORK_CHANGED"
 CHECK_TIMEOUT = re.compile(r"image-csp: [^:]+: (?:locator|page)\.\w+: Timeout \d+ms exceeded\.")
 PAGE_TEXT = "image-csp:   page text:"
@@ -49,6 +59,30 @@ def free_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.bind(("127.0.0.1", 0))
         return int(sock.getsockname()[1])
+
+
+def address_pending(if_inet6: str) -> bool:
+    """Tells whether the text of /proc/net/if_inet6 has an address that is not ready yet.
+
+    An address whose duplicate check failed stays tentative forever, so it does not count.
+    """
+    for line in if_inet6.splitlines():
+        columns = line.split()
+        if len(columns) < 5:
+            continue
+        flags = int(columns[4], 16)
+        if flags & ADDRESS_TENTATIVE and not flags & ADDRESS_DUPLICATE:
+            return True
+    return False
+
+
+def network_settled(path: str = ADDRESSES_FILE) -> bool:
+    """Tells whether no address of the host is pending. Without the file there is none."""
+    try:
+        with open(path, encoding="ascii") as file:
+            return not address_pending(file.read())
+    except FileNotFoundError:
+        return True
 
 
 def broken_by_network_change(stderr: str) -> bool:
@@ -295,6 +329,8 @@ class Steps:
     landing_ready: Callable[[], bool] = field(default=lambda: True)
     # Loads the landing page in a browser. True when it saw no policy violation.
     landing_browser: Callable[[], bool] = field(default=lambda: True)
+    # No address of the host is pending, so a browser can start.
+    network_settled: Callable[[], bool] = field(default=lambda: True)
 
 
 def check_image(
@@ -323,6 +359,15 @@ def check_image(
             print("image_run: the landing page did not answer as it should", file=sys.stderr)
             steps.logs()
             return 1
+        if not wait_until(
+            steps.network_settled,
+            NETWORK_TIMEOUT_SECONDS,
+            NETWORK_INTERVAL_SECONDS,
+            clock,
+            sleep,
+        ):
+            # An interface that has nothing to do with the check must not fail it.
+            print("image_run: an address of the host is still pending, going on", file=sys.stderr)
         if not steps.browser():
             print("image_run: the browser found a problem with the app", file=sys.stderr)
             steps.logs()
@@ -480,6 +525,7 @@ def real_steps(compose: str) -> Steps:
         docs_browser=docs_browser,
         landing_ready=landing_ready,
         landing_browser=landing_browser,
+        network_settled=network_settled,
         logs=lambda: subprocess.run([*base, "logs"], check=False, env=env),
         down=lambda: subprocess.run([*base, "down", "--volumes"], check=False, env=env),
     )

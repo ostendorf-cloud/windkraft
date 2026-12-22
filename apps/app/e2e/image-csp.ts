@@ -20,6 +20,28 @@ if (!appUrl) {
 
 const problems: string[] = []
 
+// What the page shows and where it is, for the report. It never throws.
+async function pageText(page: Page): Promise<string> {
+  try {
+    const text = (await page.locator('body').innerText({ timeout: 5000 })).replace(/\s+/g, ' ').trim()
+    return `  page text: ${text.slice(0, 300) || '(empty)'} (${page.url()})`
+  } catch (error) {
+    return `  page text: not readable, ${(error as Error).message.split('\n')[0]} (${page.url()})`
+  }
+}
+
+// Runs a probe and reports its failure. True when it passed.
+async function check(page: Page, label: string, probe: () => Promise<unknown>): Promise<boolean> {
+  try {
+    await probe()
+    return true
+  } catch (error) {
+    problems.push(`${label}: ${(error as Error).message.split('\n')[0]}`)
+    problems.push(await pageText(page))
+    return false
+  }
+}
+
 // The app may live below a path. The paths below are paths of the app.
 const base = new URL(appUrl).pathname.replace(/\/+$/, '')
 const at = (path: string) => new URL(base + path, appUrl).href
@@ -113,7 +135,7 @@ const project = {
   updated_at: '2026-12-01T10:00:00Z',
 }
 
-async function signedIn(page: Page, appUrl: string, apiOrigin: string, problems: string[]) {
+async function signedIn(page: Page, appUrl: string, apiOrigin: string) {
   await page.route(`${apiOrigin}/**`, async (route) => {
     const request = route.request()
     const url = new URL(request.url())
@@ -194,22 +216,12 @@ async function signedIn(page: Page, appUrl: string, apiOrigin: string, problems:
   })
 
   await page.goto(at('/en-US/tasks'), { waitUntil: 'networkidle' })
-  const check = async (label: string, probe: () => Promise<unknown>) => {
-    try {
-      await probe()
-    } catch (error) {
-      problems.push(`${label}: ${(error as Error).message.split('\n')[0]}`)
-      problems.push(
-        `  page text: ${(await page.locator('body').innerText()).replace(/\s+/g, ' ').slice(0, 300)}`,
-      )
-    }
-  }
-  await check('the page with a person signed in', () =>
+  await check(page, 'the page with a person signed in', () =>
     page.getByRole('button', { name: 'Account menu' }).waitFor({ timeout: 10000 }),
   )
 
   // A menu.
-  await check('the menu', async () => {
+  await check(page, 'the menu', async () => {
     await page.getByRole('button', { name: 'Account menu' }).click()
     await page.getByRole('menuitem', { name: 'Settings' }).waitFor({ timeout: 5000 })
     await page.keyboard.press('Escape')
@@ -217,17 +229,17 @@ async function signedIn(page: Page, appUrl: string, apiOrigin: string, problems:
   })
   // A dialog, and a toast from the answer of the API.
   const dialog = page.getByRole('dialog', { name: 'New task' })
-  await check('the dialog', async () => {
+  await check(page, 'the dialog', async () => {
     await page.getByRole('button', { name: 'New task' }).first().click()
     await dialog.waitFor({ timeout: 5000 })
   })
-  await check('the toast', async () => {
+  await check(page, 'the toast', async () => {
     await dialog.getByLabel('Title').fill('Check the policy')
     await dialog.getByRole('button', { name: 'Create task' }).click()
     await page.locator('[data-sonner-toast]').first().waitFor({ timeout: 5000 })
   })
   // The terminal, with the recording of a finished run and with the websocket of a live one.
-  await check('the terminal of a finished run', async () => {
+  await check(page, 'the terminal of a finished run', async () => {
     run.state = 'succeeded'
     session.ended = true
     await page.goto(at(`/en-US/sessions/${session.id}`), { waitUntil: 'networkidle' })
@@ -236,7 +248,7 @@ async function signedIn(page: Page, appUrl: string, apiOrigin: string, problems:
       .getByText('green')
       .waitFor({ timeout: 5000 })
   })
-  await check('the terminal of a live run', async () => {
+  await check(page, 'the terminal of a live run', async () => {
     run.state = 'running'
     session.ended = false
     await page.goto(at(`/en-US/sessions/${session.id}`), { waitUntil: 'networkidle' })
@@ -247,13 +259,13 @@ async function signedIn(page: Page, appUrl: string, apiOrigin: string, problems:
     await page.getByText('Finished').first().waitFor({ timeout: 5000 })
   })
   // The charts of the metrics of a runner are drawn as SVG: a chart library would write a <style> element.
-  await check('the metrics charts', async () => {
+  await check(page, 'the metrics charts', async () => {
     await page.goto(at('/en-US/runners'), { waitUntil: 'networkidle' })
     await page.getByRole('button', { name: 'Metrics' }).click()
     await page.getByTestId('runner-metrics-charts').waitFor({ timeout: 5000 })
   })
   // The service worker of web push is allowed by the policy.
-  await check('the service worker', async () => {
+  await check(page, 'the service worker', async () => {
     const scope = await page.evaluate(async (worker) => {
       const registration = await navigator.serviceWorker.register(worker)
       await navigator.serviceWorker.ready
@@ -264,8 +276,9 @@ async function signedIn(page: Page, appUrl: string, apiOrigin: string, problems:
 }
 
 const browser = await chromium.launch()
+let page: Page | undefined
 try {
-  const page = await browser.newPage()
+  page = await browser.newPage()
   const config = await (await page.request.get(at('/config.json'))).json()
   const apiOrigin = new URL(config.api_url).origin
 
@@ -289,39 +302,50 @@ try {
   // in, because a crawler that obeys Disallow never reads noindex.
   if (response?.headers()['x-robots-tag'] !== 'noindex, nofollow')
     problems.push('X-Robots-Tag is not noindex')
-  const robotsMeta = await page.locator('meta[name="robots"]').getAttribute('content')
-  if (!robotsMeta?.includes('noindex')) problems.push('the page has no robots meta tag with noindex')
-  const robots = await page.request.get(at('/robots.txt'))
-  if ((await robots.text()).includes('Disallow: /'))
-    problems.push('robots.txt disallows the app, which hides noindex')
-  // The favicon link carries the base path of the layout and the file is served as SVG.
-  const iconHref = await page.locator('link[rel="icon"]').first().getAttribute('href')
-  if (!iconHref) {
-    problems.push('the page has no icon link')
-  } else {
-    const iconUrl = new URL(iconHref, page.url())
-    if (!iconUrl.href.startsWith(at('/')))
-      problems.push(`the icon link ${iconHref} is not below the base of the app`)
-    const icon = await page.request.get(iconUrl.href)
-    if (icon.status() !== 200 || !(icon.headers()['content-type'] ?? '').includes('image/svg+xml'))
-      problems.push(
-        `the icon answered ${icon.status()} ${icon.headers()['content-type']}, not 200 image/svg+xml`,
-      )
-  }
   const header = response?.headers()['content-security-policy'] ?? ''
   if (!header.includes("script-src 'self' 'sha256-")) problems.push('the policy has no script hashes')
 
-  // The links to the imprint and the privacy policy come from config.json of the running image.
-  for (const href of [process.env.IMPRINT_URL, process.env.PRIVACY_URL]) {
-    if (!href) continue
-    await page
-      .locator(`a[href="${href}"][rel="noopener noreferrer"][target="_blank"]`)
-      .first()
-      .waitFor({ timeout: 10_000 })
-      .catch(() => problems.push(`the login page has no link to ${href}`))
-  }
+  // The app adds the icon link and the legal links with JavaScript. Without its start the checks
+  // below would only repeat the same fault.
+  const iconLink = page.locator('link[rel="icon"]').first()
+  const started = await check(page, 'the login page', () =>
+    iconLink.waitFor({ state: 'attached', timeout: 10_000 }),
+  )
+  if (started) {
+    const robotsMeta = await page.locator('meta[name="robots"]').getAttribute('content')
+    if (!robotsMeta?.includes('noindex')) problems.push('the page has no robots meta tag with noindex')
+    const robots = await page.request.get(at('/robots.txt'))
+    if ((await robots.text()).includes('Disallow: /'))
+      problems.push('robots.txt disallows the app, which hides noindex')
+    // The favicon link carries the base path of the layout and the file is served as SVG.
+    const iconHref = await iconLink.getAttribute('href')
+    if (!iconHref) {
+      problems.push('the page has no icon link')
+    } else {
+      const iconUrl = new URL(iconHref, page.url())
+      if (!iconUrl.href.startsWith(at('/')))
+        problems.push(`the icon link ${iconHref} is not below the base of the app`)
+      const icon = await page.request.get(iconUrl.href)
+      if (icon.status() !== 200 || !(icon.headers()['content-type'] ?? '').includes('image/svg+xml'))
+        problems.push(
+          `the icon answered ${icon.status()} ${icon.headers()['content-type']}, not 200 image/svg+xml`,
+        )
+    }
+    // The links to the imprint and the privacy policy come from config.json of the running image.
+    for (const href of [process.env.IMPRINT_URL, process.env.PRIVACY_URL]) {
+      if (!href) continue
+      await page
+        .locator(`a[href="${href}"][rel="noopener noreferrer"][target="_blank"]`)
+        .first()
+        .waitFor({ timeout: 10_000 })
+        .catch(() => problems.push(`the login page has no link to ${href}`))
+    }
 
-  await signedIn(page, appUrl, apiOrigin, problems)
+    await signedIn(page, appUrl, apiOrigin)
+  }
+} catch (error) {
+  problems.push(`the check failed: ${(error as Error).message.split('\n')[0]}`)
+  if (page) problems.push(await pageText(page))
 } finally {
   await browser.close()
 }
