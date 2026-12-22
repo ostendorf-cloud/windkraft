@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-import { installCommands, installWays } from '../../shared/install'
+import { defaultWay, installCommands, installWays } from '../../shared/install'
 
 // A select for the way to run windkraft and the command of that way, with a copy button. The
 // choice is shared with the setup section further down.
@@ -14,6 +14,20 @@ const names = {
 } as const
 const selected = computed({ get: () => way.value, set: (value: string) => chooseWay(value) })
 const id = useId()
+
+// The prerendered select takes a choice before the page is hydrated. That change reaches no
+// listener, and hydration sets the select back to the state. So the choice is read before and
+// applied after mount: a state that differs during hydration would not match the HTML.
+const nuxtApp = useNuxtApp()
+let early: string | undefined
+onBeforeMount(() => {
+  if (!nuxtApp.isHydrating) return
+  const select = document.getElementById(id)
+  if (select instanceof HTMLSelectElement && select.value !== defaultWay) early = select.value
+})
+onMounted(() => {
+  if (early) chooseWay(early)
+})
 </script>
 
 <template>
