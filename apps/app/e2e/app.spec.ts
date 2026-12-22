@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 import AxeBuilder from '@axe-core/playwright'
-import { apiOrigin, expect, signIn, taskId, test } from './fixtures'
+import { apiOrigin, expect, expectFormFits, signIn, taskId, test } from './fixtures'
 
 test.describe('without a session', () => {
   test.use({ allowStatuses: [401] })
@@ -541,6 +541,22 @@ test.describe('with a session', () => {
       )
       expect(overflow).toBeLessThanOrEqual(0)
     })
+  }
+
+  for (const [locale, decideAll] of [
+    ['en-US', 'Decide all open questions'],
+    ['de-DE', 'Alle offenen Fragen selbst entscheiden'],
+  ] as const) {
+    for (const [view, path] of [
+      ['task page', `/tasks/${taskId(4)}`],
+      ['inbox', `/inbox?task=${taskId(4)}`],
+    ] as const) {
+      test(`the question form of the ${view} fits 320 px, in ${locale}`, async ({ page }) => {
+        await page.setViewportSize({ width: 320, height: 740 })
+        await page.goto(`/${locale}${path}`)
+        await expectFormFits(page, decideAll)
+      })
+    }
   }
 
   test('the phone navigation opens as a sheet and closes with Escape', async ({ page }) => {

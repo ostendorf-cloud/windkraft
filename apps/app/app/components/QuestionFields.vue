@@ -105,7 +105,7 @@ function useAllRecommendations() {
           </UiFieldContent>
         </UiField>
       </UiField>
-      <UiFieldSet v-else :data-invalid="!!errors[question.id]">
+      <UiFieldSet v-else class="min-w-0" :data-invalid="!!errors[question.id]">
         <UiFieldLegend variant="label">{{ question.title }}</UiFieldLegend>
         <MarkdownText :source="question.body" />
         <QuestionRecommendation

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 import AxeBuilder from '@axe-core/playwright'
-import { apiOrigin, expect, signIn, taskId, test } from './fixtures'
+import { apiOrigin, expect, expectFormFits, signIn, taskId, test } from './fixtures'
 import { initiativeId } from './mock-initiatives'
 
 test.use({ allowStatuses: [404, 409, 422] })
@@ -209,3 +209,14 @@ test.describe('on a phone', () => {
     await expect(approve).toBeInViewport()
   })
 })
+
+for (const [locale, decideAll] of [
+  ['en-US', 'Decide all open'],
+  ['de-DE', 'Alle offenen selbst entscheiden lassen'],
+] as const) {
+  test(`the question form of an initiative fits 320 px, in ${locale}`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 740 })
+    await page.goto(`/${locale}/initiatives/${initiativeId(1)}`)
+    await expectFormFits(page, decideAll)
+  })
+}

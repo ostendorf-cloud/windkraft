@@ -143,6 +143,7 @@ async function send(outcome: string, decideAll = false) {
             v-if="request.kind === 'answers' && can('answered')"
             type="button"
             variant="outline"
+            class="h-auto min-h-9 max-w-full py-1.5 whitespace-normal"
             :disabled="busy"
             @click="send('answered', true)"
           >

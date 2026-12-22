@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-import { expect, test as base, type BrowserContext } from '@playwright/test'
+import { expect, test as base, type BrowserContext, type Page } from '@playwright/test'
 
 // The config of the suite sets E2E_API_URL to the free port it picked.
 export const apiOrigin = process.env.E2E_API_URL!
@@ -10,6 +10,19 @@ export const taskId = (n: number) => `0192f0a0-0000-7000-8000-${String(100 + n).
 
 export function signIn(context: BrowserContext) {
   return context.addCookies([{ name: 'mock_session', value: '1', url: apiOrigin }])
+}
+
+/**
+ * Neither the form with the button `label` nor the page scrolls sideways. The card can hide an
+ * overflow of the form from the page, so both are measured.
+ */
+export async function expectFormFits(page: Page, label: string) {
+  const button = page.getByRole('button', { name: label, exact: true })
+  await expect(button).toBeVisible()
+  const overflow = await button.evaluate((element) =>
+    [element.closest('form')!, document.documentElement].map((box) => box.scrollWidth - box.clientWidth),
+  )
+  expect(overflow).toEqual([0, 0])
 }
 
 interface Options {
