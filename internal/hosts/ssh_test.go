@@ -56,6 +56,23 @@ func TestDialPinsAndRefuses(t *testing.T) {
 	}
 }
 
+// The file of a plugin marketplace is read whole, and it can be some hundred KB.
+func TestRunKeepsALargeOutput(t *testing.T) {
+	t.Parallel()
+	client := hoststest.NewSigner(t)
+	out := strings.Repeat("x", 200_000)
+	host := hoststest.Start(t, client.PublicKey(), map[string]hoststest.Answer{"cat file": {Out: out}})
+	r, err := hosts.Dial(t.Context(), hosts.DialConfig{Address: host.Addr, Port: host.Port, User: "root", Signer: client, Pinned: host.HostKeyLine()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Close() }()
+	res, err := r.Run(t.Context(), "cat file", nil)
+	if err != nil || res.Stdout != out {
+		t.Errorf("Run = %d bytes, %v, want %d", len(res.Stdout), err, len(out))
+	}
+}
+
 func TestDialRefusedLogin(t *testing.T) {
 	t.Parallel()
 	host := hoststest.Start(t, hoststest.NewSigner(t).PublicKey(), nil)
