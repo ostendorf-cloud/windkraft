@@ -322,9 +322,12 @@ func (q *Queries) CountRunningTasks(ctx context.Context) (int64, error) {
 }
 
 const countWaitingTasks = `-- name: CountWaitingTasks :one
-SELECT count(*) FROM tasks WHERE state = 'active' AND step_status = 'waiting'
+SELECT count(*) FROM tasks
+WHERE state = 'active' AND step_status = 'waiting'
+  AND NOT EXISTS (SELECT 1 FROM held_tasks h WHERE h.task_id = tasks.id)
 `
 
+// A task held by a dependency does not wait for a runner.
 func (q *Queries) CountWaitingTasks(ctx context.Context) (int64, error) {
 	row := q.db.QueryRow(ctx, countWaitingTasks)
 	var count int64
@@ -602,9 +605,10 @@ SELECT id, number, project_id, title, description, priority, state, step_key, st
        current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, escalation_reason, branch, branch_pushed, target_release, released_in
 FROM tasks
 WHERE id = $1
-FOR UPDATE
+FOR NO KEY UPDATE
 `
 
+// NO KEY: a new dependency takes a key share lock on the other task.
 func (q *Queries) GetTaskForUpdate(ctx context.Context, id uuid.UUID) (Task, error) {
 	row := q.db.QueryRow(ctx, getTaskForUpdate, id)
 	var i Task
@@ -1370,9 +1374,12 @@ WHERE ($1::uuid IS NULL OR project_id = $1)
            AND (released_in IS NULL OR NOT EXISTS (
                SELECT 1 FROM project_releases r
                WHERE r.project_id = tasks.project_id AND r.version = $7::text))))
-  AND (NOT $8::boolean OR id < $9::uuid)
+  AND ($8::text IS NULL
+       OR strpos(lower(title), lower($8::text)) > 0
+       OR number = $9::bigint)
+  AND (NOT $10::boolean OR id < $11::uuid)
 ORDER BY id DESC
-LIMIT $10::int
+LIMIT $12::int
 `
 
 type ListTasksParams struct {
@@ -1383,6 +1390,8 @@ type ListTasksParams struct {
 	Priority     *string
 	InitiativeID *uuid.UUID
 	Release      *string
+	Search       *string
+	SearchNumber *int64
 	HasCursor    bool
 	AfterID      uuid.UUID
 	PageSize     int32
@@ -1397,6 +1406,8 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]Task, e
 		arg.Priority,
 		arg.InitiativeID,
 		arg.Release,
+		arg.Search,
+		arg.SearchNumber,
 		arg.HasCursor,
 		arg.AfterID,
 		arg.PageSize,

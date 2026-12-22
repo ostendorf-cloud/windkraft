@@ -68,8 +68,9 @@ func summary(t sqlcgen.Task) gen.TaskSummary {
 	return s
 }
 
-// full converts a task row to the full form. pending is the open request.
-func full(t sqlcgen.Task, pending *gen.HumanRequest) gen.Task {
+// full converts a task row to the full form. pending is the open request, held
+// says whether a dependency holds the task.
+func full(t sqlcgen.Task, pending *gen.HumanRequest, held bool) gen.Task {
 	out := gen.Task{
 		Id: t.ID, Number: int(t.Number), ProjectId: t.ProjectID, Title: t.Title, Description: t.Description, AskLevel: gen.AskLevel(t.AskLevel),
 		Priority: gen.Priority(t.Priority), State: gen.TaskState(t.State), StepKey: t.StepKey,
@@ -81,7 +82,10 @@ func full(t sqlcgen.Task, pending *gen.HumanRequest) gen.Task {
 		ParentTaskId: t.ParentTaskID, PendingRequest: pending, Branch: t.Branch, BranchPushed: t.BranchPushed,
 		AttentionAudience: audienceOf(t.State, t.StepStatus, t.AttentionAudience),
 		RunnersNotReady:   []gen.TaskRunnerNotReady{},
-		Actions:           engine.Actions(engine.Task{State: t.State, StepStatus: t.StepStatus, AttentionAudience: gen.AttentionAudience(t.AttentionAudience)}),
+		Actions: engine.Actions(engine.Task{
+			State: t.State, StepStatus: t.StepStatus, Held: held,
+			AttentionReason: t.AttentionReason, AttentionAudience: gen.AttentionAudience(t.AttentionAudience),
+		}),
 	}
 	if out.AttentionAudience != nil {
 		out.EscalationReason = t.EscalationReason
@@ -153,7 +157,14 @@ func load(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (gen.Task, erro
 	if err != nil {
 		return gen.Task{}, err
 	}
-	out := full(t, pending)
+	held, err := q.IsTaskHeld(ctx, t.ID)
+	if err != nil {
+		return gen.Task{}, fmt.Errorf("read whether the task is held: %w", err)
+	}
+	out := full(t, pending, held)
+	if err := fillDependencies(ctx, q, &out); err != nil {
+		return gen.Task{}, err
+	}
 	if t.RunnerID != nil {
 		name, err := q.GetRunnerName(ctx, *t.RunnerID)
 		if err != nil {

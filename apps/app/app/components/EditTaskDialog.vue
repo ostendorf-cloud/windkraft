@@ -3,7 +3,7 @@
 import { CircleAlert } from '@lucide/vue'
 import type { Schemas } from '@windkraft/api-client'
 
-// "Edit task": title and description. The input stays when the request fails.
+// "Edit task": title, description, branch, dependencies and limits. The input stays when the request fails.
 const props = defineProps<{ task: Schemas['Task'] }>()
 const open = defineModel<boolean>('open', { required: true })
 
@@ -34,6 +34,7 @@ const limitHints = computed(() => {
 })
 const errors = ref<FormErrors>({})
 const failure = ref<string | null>(null)
+const detail = ref<string>()
 const busy = ref(false)
 
 // On an error the focus goes to the first field that is wrong.
@@ -52,6 +53,7 @@ function fromTask(): TaskFormValues {
     branch: props.task.branch,
     backlog: false,
     target_release: '',
+    blocked_by: taskPicks(props.task.blocked_by),
   }
 }
 
@@ -67,6 +69,7 @@ watch(open, (isOpen) => {
 
 async function submit() {
   failure.value = null
+  detail.value = undefined
   errors.value = validateTaskForm(
     { ...values.value, branch: branchChange(props.task, values.value.branch) ?? '' },
     false,
@@ -87,6 +90,7 @@ async function submit() {
         ask_level: values.value.ask_level,
         branch: branchChange(props.task, values.value.branch),
         limits: parsed.body,
+        blocked_by: dependencyChange(props.task, values.value.blocked_by),
       },
     })
     open.value = false
@@ -99,6 +103,7 @@ async function submit() {
       errors.value = { ...errors.value, branch: 'task.form.branchConflict' }
     }
     failure.value = t(result.messageKey)
+    detail.value = dependencyDetail(error)
     await focusInvalid()
   } finally {
     busy.value = false
@@ -127,6 +132,8 @@ async function submit() {
           :show-backlog="false"
           :branch-lock="task.branch_pushed ? 'pushed' : task.current_run_id ? 'run' : undefined"
           :errors="errors"
+          :task-id="task.id"
+          :dependency-detail="detail"
         />
         <fieldset class="flex flex-col gap-2">
           <legend class="text-sm font-medium">{{ t('limits.title') }}</legend>

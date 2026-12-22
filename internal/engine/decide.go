@@ -45,6 +45,8 @@ const (
 	ReasonAgentBlocked = "agent_blocked"
 	// ReasonLimitReached stops a task that used its cost, run or run time limit.
 	ReasonLimitReached = "limit_reached"
+	// ReasonDependencyCanceled stops a held task whose dependency was canceled.
+	ReasonDependencyCanceled = "dependency_canceled"
 )
 
 // Who created a task.
@@ -102,6 +104,12 @@ type Task struct {
 	OpenRequestID *uuid.UUID
 	// PendingCheckID is the check that waits for the runner, if any.
 	PendingCheckID *uuid.UUID
+
+	// Dependencies are the links that are not waived to tasks that are not done.
+	Dependencies []Dependency
+	// Held says that a dependency holds the task on its queue step. Only
+	// Actions reads it, the transitions work it out from the steps.
+	Held bool
 }
 
 // Approval is what a judging step approved.
@@ -155,6 +163,7 @@ const (
 	CmdOpenCheck       CommandKind = "open_check"       // the scheduler opens the check of a step
 	CmdAttention       CommandKind = "attention"        // needs attention for a given reason
 	CmdEscalate        CommandKind = "escalate"         // Send an operator item to the owner.
+	CmdStartAnyway     CommandKind = "start_anyway"     // waive the open dependencies
 	CmdWorkflowChanged CommandKind = "workflow_changed" // the steps of the workflow changed
 )
 
@@ -166,6 +175,8 @@ type Command struct {
 	NewID func() uuid.UUID
 	// UserID is the person behind the command, if any.
 	UserID *uuid.UUID
+	// Person is the login of the person who starts a task anyway.
+	Person string
 
 	// StepKey: the step to move to.
 	StepKey string
@@ -244,6 +255,8 @@ type Effects struct {
 	// SetQuestions replaces the kept questions. Nil leaves them, an empty
 	// list drops them.
 	SetQuestions *[]gen.Question
+	// WaiveDependencies marks the open links of the task as waived.
+	WaiveDependencies bool
 	// Comments are written on the task, in order.
 	Comments []NewComment
 	// Inbox is set when the task has a new item for the inbox.
@@ -311,6 +324,11 @@ const (
 	// one that runs again because the diff changed after it approved.
 	CodeApprovalKept     = "approval_kept"
 	CodeApprovalOutdated = "approval_outdated"
+	// CodeDependencyAdded and CodeDependencyIgnored note the links an agent
+	// result asked for, CodeStartedAnyway the links a person waived.
+	CodeDependencyAdded   = "dependency_added"
+	CodeDependencyIgnored = "dependency_ignored"
+	CodeStartedAnyway     = "started_anyway"
 )
 
 // Decide is the one transition function of a task. It applies the rules of
@@ -378,6 +396,8 @@ func (d *decision) run() error {
 		return d.escalate()
 	case CmdWorkflowChanged:
 		return d.workflowChanged()
+	case CmdStartAnyway:
+		return d.startAnyway()
 	}
 	return fmt.Errorf("unknown command %q", d.c.Kind)
 }
@@ -395,8 +415,14 @@ func Actions(t Task) []gen.TaskAction {
 		if t.StepStatus != nil && *t.StepStatus == StatusWaitingForPerson {
 			actions = append([]gen.TaskAction{gen.Respond}, actions...)
 		}
+		if t.Held {
+			actions = append([]gen.TaskAction{gen.StartAnyway}, actions...)
+		}
 	case StateNeedsAttention:
 		actions = []gen.TaskAction{gen.Retry, gen.Move, gen.Rebind, gen.Defer, gen.Cancel}
+		if t.AttentionReason != nil && *t.AttentionReason == ReasonDependencyCanceled {
+			actions = append([]gen.TaskAction{gen.StartAnyway}, actions...)
+		}
 	default:
 		return []gen.TaskAction{}
 	}
@@ -625,6 +651,12 @@ func (d *decision) enterStep(idx int, count, byOutcome bool) {
 			d.t.StepStatus = str(StatusWaiting)
 			return
 		case gen.StepTypeQueue:
+			// The gate: a queue step keeps a task with open dependencies, also
+			// before a step that is no agent step.
+			if len(d.t.Dependencies) > 0 {
+				d.t.StepStatus = str(StatusWaiting)
+				return
+			}
 			to := s.Outcomes[0].To
 			if next, ok := EffectiveNext(d.steps, idx, to, d.t.CreatedBy); ok && next >= 0 && d.steps[next].Type == gen.StepTypeAgent {
 				d.t.StepStatus = str(StatusWaiting)
@@ -929,10 +961,54 @@ func (d *decision) rebind() error {
 	return nil
 }
 
+// heldBy reports whether a dependency holds the task on a queue step.
+func (t Task) heldBy(steps []gen.Step) bool {
+	if t.State != StateActive || t.StepKey == nil || deref(t.StepStatus) != StatusWaiting || len(t.Dependencies) == 0 {
+		return false
+	}
+	i := slices.IndexFunc(steps, func(s gen.Step) bool { return s.Key == *t.StepKey })
+	return i >= 0 && steps[i].Type == gen.StepTypeQueue
+}
+
+// startAnyway waives the open dependencies of a task: of a held one, which goes
+// on, and of one that needs attention because a dependency was canceled, which
+// also runs its step again.
+func (d *decision) startAnyway() error {
+	canceled := d.t.State == StateNeedsAttention && deref(d.t.AttentionReason) == ReasonDependencyCanceled
+	if !canceled && !d.t.heldBy(d.steps) {
+		return d.invalid("No dependency holds the task")
+	}
+	idx, ok := d.currentStep()
+	if !ok {
+		return d.invalid("The step does not exist any more: move the task to another step")
+	}
+	numbers := make([]string, 0, len(d.t.Dependencies))
+	for _, dep := range d.t.Dependencies {
+		numbers = append(numbers, fmt.Sprintf("#%d", dep.Number))
+	}
+	d.fx.WaiveDependencies = true
+	// A system note names no user, so the person is part of its text.
+	body := strings.Join(numbers, ", ")
+	if d.c.Person != "" {
+		body += " (" + d.c.Person + ")"
+	}
+	d.system(CodeStartedAnyway, body)
+	d.t.Dependencies = nil
+	d.unboundCheck = true
+	if canceled {
+		d.leaveStep()
+		d.resetCounters(d.steps[idx].Key)
+		d.enter(idx, true)
+		return nil
+	}
+	d.enter(idx, false)
+	return nil
+}
+
 // runnerLostHint tells a person what to do with a task of a gone runner.
 const runnerLostHint = "Move the task to another runner (`windkraft tasks rebind` or Move to another runner). Commits of the last run that were not pushed are lost."
 
-// releaseRunner frees a task that waits on an agent step from its gone runner.
+// releaseRunner frees a task that waits on an agent or queue step from its gone runner.
 // The scheduler chooses another runner. The caller has checked that the last
 // run pushed the branch.
 func (d *decision) releaseRunner() error {
@@ -940,8 +1016,8 @@ func (d *decision) releaseRunner() error {
 		return err
 	}
 	idx, ok := d.currentStep()
-	if !ok || d.steps[idx].Agent == nil || d.t.StepStatus == nil || *d.t.StepStatus != StatusWaiting || d.t.RunnerID == nil {
-		return d.invalid("The task does not wait on an agent step with a runner")
+	if !ok || (d.steps[idx].Agent == nil && d.steps[idx].Type != gen.StepTypeQueue) || d.t.StepStatus == nil || *d.t.StepStatus != StatusWaiting || d.t.RunnerID == nil {
+		return d.invalid("The task does not wait on an agent or queue step with a runner")
 	}
 	old := *d.t.RunnerID
 	d.fx.EndSessions = true
@@ -1150,7 +1226,8 @@ func (d *decision) outcome() error {
 		// The check has ended: leaving the step must not cancel it.
 		d.t.PendingCheckID = nil
 	case gen.StepTypeQueue:
-		if status != StatusWaiting {
+		// A dependency added during a pass of the scheduler still holds.
+		if status != StatusWaiting || len(d.t.Dependencies) > 0 {
 			return nil
 		}
 	case gen.StepTypeHuman:

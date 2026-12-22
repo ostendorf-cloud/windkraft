@@ -113,7 +113,10 @@
       "unknown_provider_account": "Das Konto existiert nicht.",
       "provider_account_mismatch": "Das Konto gehört nicht zu diesem Anbieter.",
       "invalid_model": "Der Modellname ist nicht gültig.",
-      "invalid_thinking": "Die Denkstufe gibt es für diesen Provider und dieses Modell nicht."
+      "invalid_thinking": "Die Denkstufe gibt es für diesen Provider und dieses Modell nicht.",
+      "unknown_task": "Die Aufgabe existiert nicht.",
+      "task_canceled": "Diese Aufgabe wurde abgebrochen. Wähle eine andere.",
+      "dependency_cycle": "Diese Aufgaben würden aufeinander warten."
     }
   },
   "filters": {
@@ -154,7 +157,8 @@
       "check_timeout": "Eine Prüfung hat ihr Zeitlimit erreicht.",
       "check_error": "Eine Prüfung konnte nicht ausgeführt werden.",
       "agent_blocked": "Der Agent kommt nicht weiter. Eine Person muss handeln.",
-      "limit_reached": "Die Aufgabe hat ein Limit erreicht. Erhöhe das Limit und starte dann neu."
+      "limit_reached": "Die Aufgabe hat ein Limit erreicht. Erhöhe das Limit und starte dann neu.",
+      "dependency_canceled": "Eine Aufgabe, auf die diese wartet, wurde abgebrochen. Entferne die Abhängigkeit und versuche es erneut, oder starte trotzdem."
     },
     "comment": {
       "title": "Kommentare",
@@ -264,7 +268,8 @@
       "reason": "Grund",
       "moved": "Aufgabe verschoben",
       "rebound": "Aufgabe an den Runner gebunden",
-      "canceled": "Aufgabe abgebrochen"
+      "canceled": "Aufgabe abgebrochen",
+      "startAnyway": "Trotzdem starten"
     },
     "move": {
       "title": "Aufgabe verschieben",
@@ -302,7 +307,10 @@
       "branch_kept": "Das Ergebnis hat einen Branch-Namen vorgeschlagen. Der Branch liegt schon auf dem Remote und behält seinen Namen.",
       "approval_kept": "Die Freigabe dieses Schritts gilt weiter, er läuft nicht erneut: Der von Hand geschriebene Teil der Änderung ist gleich geblieben.",
       "approval_outdated": "Der von Hand geschriebene Teil der Änderung hat sich nach der Freigabe geändert. Er wird erneut geprüft.",
-      "runner_deleted": "Der Runner der Aufgabe wurde gelöscht. Die Aufgabe läuft auf einem anderen Runner weiter."
+      "runner_deleted": "Der Runner der Aufgabe wurde gelöscht. Die Aufgabe läuft auf einem anderen Runner weiter.",
+      "dependency_added": "Der Agent hat eine Abhängigkeit von dieser Aufgabe vorgeschlagen:",
+      "dependency_ignored": "Eine vorgeschlagene Abhängigkeit wurde nicht übernommen:",
+      "started_anyway": "Trotzdem gestartet, obwohl diese Aufgaben nicht erledigt waren:"
     },
     "usage": {
       "title": "Verbrauch",
@@ -1746,6 +1754,26 @@
       "title": "{count} Lauf erreichte das Zeitlimit seines Schritts | {count} Läufe erreichten das Zeitlimit ihres Schritts",
       "newest": "Die {count} neuesten stehen in der Liste.",
       "ran": "nach {duration}"
+    }
+  },
+  "dependencies": {
+    "title": "Abhängigkeiten",
+    "waitsFor": "Wartet auf",
+    "beforeThat": "Davor:",
+    "blocks": "Blockiert",
+    "byAgent": "Von einem Agenten vorgeschlagen",
+    "waived": "Trotzdem gestartet",
+    "held": "Startet von selbst, wenn diese Aufgaben erledigt sind.",
+    "startedAnyway": "Die Aufgabe wartet nicht mehr",
+    "removed": "Abhängigkeit entfernt",
+    "remove": "Abhängigkeit von Aufgabe {number} entfernen",
+    "row": "Wartet auf {numbers}",
+    "field": {
+      "label": "Wartet auf",
+      "chosen": "Ausgewählte Aufgaben",
+      "search": "Nach Nummer oder Titel suchen",
+      "none": "Keine offene Aufgabe passt.",
+      "hint": "Wähle die Aufgaben, die zuerst erledigt sein müssen. Diese Aufgabe wartet dann vor der Umsetzung und startet von selbst. Bleibt das Feld leer, wartet sie auf keine Aufgabe."
     }
   }
 }

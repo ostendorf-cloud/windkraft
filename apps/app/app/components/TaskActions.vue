@@ -70,6 +70,9 @@ const rebind = () =>
     t('task.action.rebound'),
     true,
   )
+// A held task has this button next to the tasks it waits for.
+const startAnyway = () =>
+  run(() => mutations.startAnyway.mutateAsync(id.value), t('dependencies.startedAnyway'), false)
 // The dialog closes by itself. A failure shows as a toast, there is no input to keep.
 const cancel = () => run(() => mutations.cancel.mutateAsync(id.value), t('task.action.canceled'), false)
 </script>
@@ -81,6 +84,15 @@ const cancel = () => run(() => mutations.cancel.mutateAsync(id.value), t('task.a
     </UiButton>
     <UiButton v-if="has('activate')" variant="outline" size="sm" :disabled="busy" @click="activate">
       {{ t('task.action.activate') }}
+    </UiButton>
+    <UiButton
+      v-if="has('start_anyway') && task.state !== 'active'"
+      variant="outline"
+      size="sm"
+      :disabled="busy"
+      @click="startAnyway"
+    >
+      {{ t('task.action.startAnyway') }}
     </UiButton>
     <UiButton v-if="has('retry')" variant="outline" size="sm" :disabled="busy" @click="retry">
       {{ t('task.action.retry') }}

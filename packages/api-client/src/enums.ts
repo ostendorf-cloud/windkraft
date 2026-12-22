@@ -53,6 +53,9 @@ export const fieldErrorCodes = listOf<Schemas['FieldErrorCode']>({
   archived_project: true,
   invalid_repository_url: true,
   invalid_ref: true,
+  unknown_task: true,
+  task_canceled: true,
+  dependency_cycle: true,
 })
 
 export const agentTypes = listOf<Schemas['AgentType']>({
@@ -121,6 +124,7 @@ export const attentionReasons = listOf<Schemas['AttentionReason']>({
   check_error: true,
   agent_blocked: true,
   limit_reached: true,
+  dependency_canceled: true,
 })
 
 export const commentKinds = listOf<Schemas['CommentKind']>({

@@ -60,15 +60,12 @@ func (t *tick) alarms(ctx context.Context, q *sqlcgen.Queries) error {
 	}
 	seen := make(map[waitKey]bool, len(rows))
 	for _, r := range rows {
-		if r.StepEnteredAt == nil {
-			continue
-		}
 		// The operator heard about the runner already: one message, not one per task.
 		held, err := t.heldByNotReady(ctx, q, r.ProjectID, r.RunnerID)
 		if err != nil {
 			return err
 		}
-		key := waitKey{task: r.ID, entered: r.StepEnteredAt.UnixMicro()}
+		key := waitKey{task: r.ID, entered: r.WaitingSince.UnixMicro()}
 		if held {
 			// The stay goes on: a task alerted before does not alert again.
 			if s.alarms.waiting[key] {
@@ -82,7 +79,7 @@ func (t *tick) alarms(ctx context.Context, q *sqlcgen.Queries) error {
 		}
 		seen[key] = true
 		id, project := r.ID, r.ProjectID
-		waited := t.now.Sub(*r.StepEnteredAt).Round(time.Minute)
+		waited := t.now.Sub(r.WaitingSince).Round(time.Minute)
 		s.alerter.Alert(ctx, Alert{
 			Event: AlertTaskWaitingTooLong, Status: AlertFiring, Severity: SeverityWarning,
 			Message: fmt.Sprintf("Task #%d has waited %s for a runner.", r.Number, waited),

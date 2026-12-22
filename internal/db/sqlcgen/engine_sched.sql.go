@@ -673,6 +673,7 @@ JOIN runners_public r ON r.not_ready_since IS NOT NULL AND (
         OR EXISTS (SELECT 1 FROM project_runners p WHERE p.project_id = t.project_id AND p.runner_id = r.id)))
 )
 WHERE t.id = $1 AND t.state = 'active' AND t.step_status = 'waiting'
+  AND NOT EXISTS (SELECT 1 FROM held_tasks h WHERE h.task_id = t.id)
 ORDER BY r.name, r.id
 LIMIT 100
 `
@@ -686,7 +687,8 @@ type ListNotReadyRunnersOfTaskRow struct {
 }
 
 // The runners that are not ready and that a waiting task waits for: its own
-// one, or while it is unbound the enabled ones its project allows.
+// one, or while it is unbound the enabled ones its project allows. A task held
+// by a dependency waits for no runner.
 func (q *Queries) ListNotReadyRunnersOfTask(ctx context.Context, taskID uuid.UUID) ([]ListNotReadyRunnersOfTaskRow, error) {
 	rows, err := q.db.Query(ctx, listNotReadyRunnersOfTask, taskID)
 	if err != nil {

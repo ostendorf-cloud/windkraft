@@ -71,7 +71,9 @@ func (h *Handlers) ListTasks(ctx context.Context, req gen.ListTasksRequestObject
 		pr := string(*req.Params.Priority)
 		p.Priority = &pr
 	}
-	rows, err := sqlcgen.New(h.svc.Pool()).ListTasks(ctx, p)
+	p.Search, p.SearchNumber = search(req.Params.Q)
+	q := sqlcgen.New(h.svc.Pool())
+	rows, err := q.ListTasks(ctx, p)
 	if err != nil {
 		return nil, fmt.Errorf("list tasks: %w", err)
 	}
@@ -79,6 +81,9 @@ func (h *Handlers) ListTasks(ctx context.Context, req gen.ListTasksRequestObject
 	items := make([]gen.TaskSummary, 0, len(rows))
 	for _, r := range rows {
 		items = append(items, summary(r))
+	}
+	if err := attachDependencies(ctx, q, refs(items)...); err != nil {
+		return nil, err
 	}
 	return gen.ListTasks200JSONResponse{Items: items, NextCursor: next}, nil
 }
@@ -181,6 +186,11 @@ func Create(ctx context.Context, tx *engine.Tx, user *uuid.UUID, body gen.TaskCr
 		return sqlcgen.Task{}, err
 	}
 	tx.TaskCreated(row)
+	if body.BlockedBy != nil {
+		if err := setDependencies(ctx, tx, row, *body.BlockedBy); err != nil {
+			return sqlcgen.Task{}, err
+		}
+	}
 	return row, nil
 }
 
@@ -216,7 +226,7 @@ func (h *Handlers) GetTask(ctx context.Context, req gen.GetTaskRequestObject) (g
 	return gen.GetTask200JSONResponse(out), nil
 }
 
-// UpdateTask changes title, description or priority.
+// UpdateTask changes title, description, priority and dependencies.
 func (h *Handlers) UpdateTask(ctx context.Context, req gen.UpdateTaskRequestObject) (gen.UpdateTaskResponseObject, error) {
 	var out gen.Task
 	err := h.svc.Do(ctx, func(tx *engine.Tx) error {
@@ -278,6 +288,11 @@ func (h *Handlers) UpdateTask(ctx context.Context, req gen.UpdateTaskRequestObje
 		}
 		if err := q.UpdateTaskFields(ctx, p); err != nil {
 			return fmt.Errorf("update task: %w", err)
+		}
+		if req.Body != nil && req.Body.BlockedBy != nil {
+			if err := setDependencies(ctx, tx, row, *req.Body.BlockedBy); err != nil {
+				return err
+			}
 		}
 		tx.TaskChanged(row)
 		out, err = load(ctx, q, row.ID)
@@ -348,6 +363,18 @@ func (h *Handlers) EscalateTask(ctx context.Context, req gen.EscalateTaskRequest
 		return nil, err
 	}
 	return gen.EscalateTask200JSONResponse(t), nil
+}
+
+// StartTaskAnyway waives the open dependencies of a task.
+func (h *Handlers) StartTaskAnyway(ctx context.Context, req gen.StartTaskAnywayRequestObject) (gen.StartTaskAnywayResponseObject, error) {
+	u, _ := auth.UserFrom(ctx)
+	t, err := h.act(ctx, req.TaskId, func(*engine.Tx, sqlcgen.Task, engine.Task, []gen.Step) (engine.Command, error) {
+		return engine.Command{Kind: engine.CmdStartAnyway, Person: u.Login}, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return gen.StartTaskAnyway200JSONResponse(t), nil
 }
 
 // RetryTask runs the current step again.

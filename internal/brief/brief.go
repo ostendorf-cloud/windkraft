@@ -67,6 +67,16 @@ type ReturnReason struct {
 	Repeated string
 }
 
+// Dependency is a task the task depends on.
+type Dependency struct {
+	Number         int64
+	Title          string
+	State          string
+	PullRequestURL string
+	// Waived means a person started the task although it was not done.
+	Waived bool
+}
+
 // Input is what the brief is built from.
 type Input struct {
 	StepName string
@@ -99,6 +109,9 @@ type Input struct {
 	// Return is why the step runs again, when another step sent the task back.
 	// It does not depend on Resume: a fresh session needs it too.
 	Return *ReturnReason
+
+	// Dependencies are the tasks the task depends on.
+	Dependencies []Dependency
 
 	// Comments are the comments of the task, oldest first.
 	Comments []Comment
@@ -163,6 +176,13 @@ func prepare(in Input) view {
 	case in.CreatedByAgent:
 		v.Origin = "Created by an agent."
 	}
+
+	deps := make([]Dependency, len(in.Dependencies))
+	for i, d := range in.Dependencies {
+		d.Title = oneLine(d.Title)
+		deps[i] = d
+	}
+	v.Dependencies = deps
 
 	if in.Return != nil {
 		r := *in.Return

@@ -23,6 +23,12 @@ const suggestion = computed(() =>
     : null,
 )
 const priority = computed(() => enumLabel('task.priority', props.task.priority))
+const waits = computed(() => {
+  const value = waitingFor(props.task)
+  if (!value) return null
+  const text = t('dependencies.row', { numbers: value.numbers })
+  return value.more > 0 ? `${text} +${value.more}` : text
+})
 const release = computed(() => {
   const value = taskRelease(props.task)
   return value === nextRelease ? t('releases.next') : value
@@ -43,6 +49,8 @@ const release = computed(() => {
         <UiItemDescription v-if="projectName || note">
           {{ [projectName, note].filter(Boolean).join(' · ') }}
         </UiItemDescription>
+        <!-- Plain text: the row is a link already, the links are on the page of the task. -->
+        <UiItemDescription v-if="waits">{{ waits }}</UiItemDescription>
       </UiItemContent>
       <UiItemActions class="max-w-full flex-wrap justify-end">
         <span class="text-sm text-muted-foreground">{{ priority }}</span>

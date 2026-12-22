@@ -67,6 +67,7 @@ describe('the task form', () => {
     branch: '',
     backlog: false,
     target_release: '',
+    blocked_by: [],
   }
   it('sends a release only when one is planned', () => {
     expect(buildTaskCreate(values)).not.toHaveProperty('target_release')

@@ -183,6 +183,13 @@ func (h *Handlers) ListInbox(ctx context.Context, req gen.ListInboxRequestObject
 		}
 		items = append(items, item)
 	}
+	tasks := make([]*gen.TaskSummary, 0, len(items))
+	for i := range items {
+		tasks = append(tasks, &items[i].Task)
+	}
+	if err := attachDependencies(ctx, q, tasks...); err != nil {
+		return nil, err
+	}
 	return gen.ListInbox200JSONResponse{Items: items, NextCursor: next, Total: int(total)}, nil
 }
 
@@ -234,6 +241,13 @@ func (h *Handlers) ListInboxDone(ctx context.Context, req gen.ListInboxDoneReque
 				TargetRelease: r.TargetRelease, ReleasedIn: r.ReleasedIn,
 			},
 		})
+	}
+	tasks := make([]*gen.TaskSummary, 0, len(items))
+	for i := range items {
+		tasks = append(tasks, &items[i].Task)
+	}
+	if err := attachDependencies(ctx, q, tasks...); err != nil {
+		return nil, err
 	}
 	return gen.ListInboxDone200JSONResponse{Items: items, NextCursor: next, Total: int(total)}, nil
 }
@@ -288,6 +302,14 @@ func (h *Handlers) GetProjectBoard(ctx context.Context, req gen.GetProjectBoardR
 		return nil, fmt.Errorf("list board tasks: %w", err)
 	}
 
+	summaries := make([]gen.TaskSummary, 0, len(tasks))
+	for _, r := range tasks {
+		summaries = append(summaries, boardSummary(r))
+	}
+	if err := attachDependencies(ctx, q, refs(summaries)...); err != nil {
+		return nil, err
+	}
+
 	type key struct{ state, step string }
 	count := map[key]int{}
 	for _, c := range counts {
@@ -298,12 +320,12 @@ func (h *Handlers) GetProjectBoard(ctx context.Context, req gen.GetProjectBoardR
 		count[key{c.State, step}] += int(c.Tasks)
 	}
 	byColumn := map[key][]gen.TaskSummary{}
-	for _, r := range tasks {
+	for i, r := range tasks {
 		step := ""
 		if r.State == engine.StateActive && r.StepKey != nil {
 			step = *r.StepKey
 		}
-		byColumn[key{r.State, step}] = append(byColumn[key{r.State, step}], boardSummary(r))
+		byColumn[key{r.State, step}] = append(byColumn[key{r.State, step}], summaries[i])
 	}
 
 	column := func(kind gen.BoardColumnKind, k key, id string, name *string, stepType *gen.StepType) gen.BoardColumn {

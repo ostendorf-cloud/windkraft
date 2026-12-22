@@ -110,6 +110,8 @@ type tick struct {
 	accounts map[string]AccountInfo
 	// independentFamily is the setting of the same name.
 	independentFamily bool
+	// held are the tasks a dependency holds in this pass.
+	held map[uuid.UUID]bool
 	// private caches whether a project is private.
 	private map[uuid.UUID]bool
 	// writers caches the writer families of a task per step key.
@@ -185,7 +187,7 @@ func (s *Service) Tick(ctx context.Context) error {
 	if t.defaultRun, err = workflow.ChoiceFromJSON(settings.DefaultRun); err != nil {
 		return errors.Join(append(errs, err)...)
 	}
-	for _, step := range []func(context.Context, *sqlcgen.Queries) error{t.startNew, t.placeWaiting, t.placeTurns, t.placeSorts, t.openChecks, t.sendChecks, t.alarms} {
+	for _, step := range []func(context.Context, *sqlcgen.Queries) error{t.startNew, t.holds, t.placeWaiting, t.placeTurns, t.placeSorts, t.openChecks, t.sendChecks, t.alarms} {
 		if err := step(ctx, q); err != nil {
 			errs = append(errs, err)
 		}
@@ -926,7 +928,7 @@ func (t *tick) candidates(ctx context.Context, q *sqlcgen.Queries, project uuid.
 }
 
 func (t *tick) place(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWaitingTasksRow) error {
-	if w.StepKey == nil {
+	if w.StepKey == nil || t.held[w.ID] {
 		return nil
 	}
 	steps, err := t.stepsOf(ctx, q, w.WorkflowID)

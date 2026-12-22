@@ -255,6 +255,15 @@ func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcg
 			return "", fmt.Errorf("load parent task: %w", err)
 		}
 	}
+	deps, err := q.ListDependenciesOfTasks(ctx, []uuid.UUID{task.ID})
+	if err != nil {
+		return "", fmt.Errorf("list dependencies: %w", err)
+	}
+	for _, d := range deps {
+		in.Dependencies = append(in.Dependencies, brief.Dependency{
+			Number: d.Number, Title: d.Title, State: d.State, PullRequestURL: deref(d.PullRequestUrl), Waived: d.Waived,
+		})
+	}
 	return brief.Build(in)
 }
 

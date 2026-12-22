@@ -69,7 +69,7 @@ SELECT id, project_id
 FROM tasks
 WHERE id = ANY(@task_ids::uuid[])
 ORDER BY id
-FOR UPDATE;
+FOR NO KEY UPDATE;
 
 -- name: SetTargetRelease :exec
 UPDATE tasks SET target_release = sqlc.narg('target_release')::text, updated_at = now()
@@ -104,7 +104,7 @@ FROM tasks
 WHERE project_id = @project_id
   AND (target_release IS NOT NULL OR (state = 'done' AND released_in IS NULL))
 ORDER BY id
-FOR UPDATE;
+FOR NO KEY UPDATE;
 
 -- name: MoveNextToVersion :many
 UPDATE tasks SET target_release = @version::text, updated_at = now()

@@ -28,6 +28,7 @@ const values: TaskFormValues = {
   branch: '',
   backlog: false,
   target_release: '',
+  blocked_by: [],
 }
 
 describe('validateTaskForm', () => {

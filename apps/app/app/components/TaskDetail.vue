@@ -52,10 +52,14 @@ const suggestion = computed(() =>
 )
 const running = computed(() => task.value?.step_status === 'running')
 // A step that waits may wait for a slot, or because no account may take it. The accounts that
-// take no run name the second cause; only a waiting step asks for them.
-const providers = useProviderAccountsQuery(() => task.value?.step_status === 'waiting')
+// take no run name the second cause; only a waiting step asks for them. A task a dependency holds
+// waits for neither.
+const waitsForSlot = computed(
+  () => task.value?.step_status === 'waiting' && !task.value.actions.includes('start_anyway'),
+)
+const providers = useProviderAccountsQuery(() => waitsForSlot.value)
 const blockedAccounts = computed(() => {
-  if (task.value?.step_status !== 'waiting') return ''
+  if (!waitsForSlot.value) return ''
   return (providers.data.value?.items ?? [])
     .filter((account) => account.blocked_by)
     .map((account) => `${account.name} (${label('provider.blocked', account.blocked_by ?? '')})`)
@@ -328,6 +332,12 @@ const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
         <UiAlertTitle>{{ label('task.attention', task.attention_reason) }}</UiAlertTitle>
         <UiAlertDescription v-if="task.attention_detail">{{ task.attention_detail }}</UiAlertDescription>
       </UiAlert>
+
+      <TaskDependencies
+        :key="`dependencies-${task.id}`"
+        :task="task"
+        :level="variant === 'page' ? 'h2' : 'h3'"
+      />
 
       <TaskActions :key="task.id" :task="task" :workflow="workflow.data.value" />
 

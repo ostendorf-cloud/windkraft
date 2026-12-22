@@ -61,5 +61,5 @@ Choose exactly one:
 
 # Result
 Write a JSON file at the path in $WINDKRAFT_RESULT_FILE when you are done. Nothing else counts.
-Fields: `outcome` (required, one of the outcomes above), `comment` (required, Markdown, at most 20000 characters, for the person who reads the task), and when your step asks for it: `description`, `questions` (a list of `id`, `title`, `body`, `kind`, which is `text`, `single` or `multiple`, `options`, a list of objects with `label` and an optional `description`, `recommended_options`, a list of labels, and `recommended`) and `pull_request_url`.
+Fields: `outcome` (required, one of the outcomes above), `comment` (required, Markdown, at most 20000 characters, for the person who reads the task), and when your step asks for it: `description`, `questions` (a list of `id`, `title`, `body`, `kind`, which is `text`, `single` or `multiple`, `options`, a list of objects with `label` and an optional `description`, `recommended_options`, a list of labels, and `recommended`), `pull_request_url` and `blocked_by` (task numbers this task waits for).
 Example: {"outcome":"implemented","comment":"What I did and found."}

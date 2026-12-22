@@ -439,6 +439,9 @@ function task(n: number, title: string, extra: Partial<Schemas['Task']>): Schema
     target_release: null,
     released_in: null,
     runners_not_ready: [],
+    blocked_by: [],
+    blocking: [],
+    blocked_by_indirect: [],
     actions: ['defer', 'cancel'],
     updated_at: '2026-12-17T09:00:00Z',
     created_at: '2026-12-16T09:00:00Z',
@@ -596,8 +599,82 @@ const admin = createAdmin({
 const streams = new Set<ServerResponse>()
 
 const summary = (t: Schemas['Task']): Schemas['TaskSummary'] => {
-  const { description: _d, actions: _a, pending_request: _p, created_at: _c, ...short } = t
+  const { description: _d, actions: _a, pending_request: _p, created_at: _c, ...rest } = view(t)
+  const { blocking: _b, blocked_by_indirect: _i, ...short } = rest
   return short
+}
+
+// A link as the API shows it, with the other task as it is now.
+const link = (
+  t: Schemas['Task'],
+  by: Schemas['TaskCreator'],
+  waived: boolean,
+): Schemas['TaskDependency'] => ({
+  id: t.id,
+  number: t.number,
+  project_id: t.project_id,
+  title: t.title,
+  state: t.state,
+  pull_request_url: t.pull_request_url ?? null,
+  created_by: by,
+  waived,
+})
+
+// The task with the links in both directions and the open tasks behind the direct ones.
+function view(t: Schemas['Task']): Schemas['Task'] {
+  const current = (l: Schemas['TaskDependency']) => {
+    const other = findTask(l.id)
+    return other ? link(other, l.created_by, l.waived) : l
+  }
+  const open = (task: Schemas['Task']) =>
+    task.blocked_by.map(current).filter((l) => !l.waived && l.state !== 'done')
+  const seen = new Set(open(t).map((l) => l.id))
+  const behind: Schemas['TaskDependency'][] = []
+  const queue = [...seen]
+  for (let next = queue.shift(); next; next = queue.shift()) {
+    const other = findTask(next)
+    for (const l of other ? open(other) : []) {
+      if (seen.has(l.id)) continue
+      seen.add(l.id)
+      behind.push(l)
+      queue.push(l.id)
+    }
+  }
+  return {
+    ...t,
+    blocked_by: t.blocked_by.map(current),
+    blocked_by_indirect: behind,
+    blocking: state.tasks.flatMap((other) =>
+      other.blocked_by.filter((l) => l.id === t.id).map((l) => link(other, l.created_by, l.waived)),
+    ),
+  }
+}
+
+// Replaces the links of a task, or refuses them: a canceled or unknown task, or a cycle.
+function setLinks(t: Schemas['Task'], ids: string[]): Answer | null {
+  const refuse = (code: Schemas['FieldErrorCode'], detail: string) =>
+    problem(400, 'validation_failed', [{ field: 'blocked_by', code, detail }])
+  const links: Schemas['TaskDependency'][] = []
+  for (const other of ids) {
+    const found = findTask(other)
+    if (!found) return refuse('unknown_task', other)
+    if (found.state === 'canceled') return refuse('task_canceled', `#${found.number}`)
+    const paths = [[found]]
+    for (let path = paths.shift(); path; path = paths.shift()) {
+      const last = path.at(-1)!
+      if (last.id === t.id) {
+        return refuse('dependency_cycle', [t, ...path].map((item) => `#${item.number}`).join(' → '))
+      }
+      for (const l of last.blocked_by) {
+        const next = findTask(l.id)
+        if (next && !path.includes(next)) paths.push([...path, next])
+      }
+    }
+    links.push(t.blocked_by.find((l) => l.id === other) ?? link(found, 'user', false))
+  }
+  t.blocked_by = links
+  if (links.length === 0) t.actions = t.actions.filter((a) => a !== 'start_anyway')
+  return null
 }
 const page = <T>(items: T[], extra: Record<string, unknown> = {}) => ({ items, next_cursor: null, ...extra })
 const waiting = () => state.tasks.filter((t) => t.pending_request || t.state === 'needs_attention')
@@ -685,9 +762,15 @@ function respond(t: Schemas['Task'], input: Schemas['HumanResponse']): Answer {
 }
 
 function act(t: Schemas['Task'], action: string, input: Record<string, unknown>): Answer {
-  if (!t.actions.includes(action as Schemas['TaskAction'])) return problem(409, 'invalid_state')
+  if (!t.actions.includes(action.replace('-', '_') as Schemas['TaskAction'])) {
+    return problem(409, 'invalid_state')
+  }
   t.updated_at = new Date().toISOString()
   switch (action) {
+    case 'start-anyway':
+      t.blocked_by = t.blocked_by.map((l) => ({ ...l, waived: true }))
+      t.actions = ['defer', 'cancel']
+      break
     case 'escalate':
       t.attention_audience = 'owner'
       t.escalation_reason = String(input.reason)
@@ -727,7 +810,7 @@ function act(t: Schemas['Task'], action: string, input: Record<string, unknown>)
       t.actions = ['defer', 'cancel']
       break
   }
-  return { status: 200, body: t }
+  return { status: 200, body: view(t) }
 }
 
 function route(
@@ -854,8 +937,10 @@ function route(
     const initiative = url.searchParams.get('initiative_id')
     const release = url.searchParams.get('release')
     const steps = url.searchParams.get('step_status')?.split(',')
+    const q = url.searchParams.get('q')?.toLowerCase()
     const items = state.tasks
       .filter((t) => !steps || steps.includes(t.step_status ?? ''))
+      .filter((t) => !q || t.title.toLowerCase().includes(q) || String(t.number) === q.replace(/^#/, ''))
       .filter((t) => !release || inRelease(t, state.published, release))
       .filter((t) => !wanted || wanted.includes(t.state))
       .filter((t) => !initiative || t.initiative_id === initiative)
@@ -877,22 +962,29 @@ function route(
       state: input.state === 'backlog' ? 'backlog' : 'new',
       actions: input.state === 'backlog' ? ['activate', 'cancel'] : ['defer', 'cancel'],
     })
+    const refused = setLinks(created, (input.blocked_by as string[] | undefined) ?? [])
+    if (refused) return refused
     state.nextNumber += 1
     state.tasks.unshift(created)
-    return { status: 201, body: created }
+    return { status: 201, body: view(created) }
   }
 
-  const one = /^\/v1\/tasks\/([^/]+)(?:\/([a-z]+))?$/.exec(path)
+  const one = /^\/v1\/tasks\/([^/]+)(?:\/([a-z-]+))?$/.exec(path)
   if (one) {
     const found = findTask(one[1] ?? '')
     if (!found) return problem(404, 'not_found')
     const action = one[2]
-    if (!action && method === 'GET') return { status: 200, body: found }
+    if (!action && method === 'GET') return { status: 200, body: view(found) }
     if (!action && method === 'PATCH') {
       if (input.title === 'Break the server') return problem(500, 'internal')
       if (input.title === '') return problem(422, 'validation_failed', [{ field: 'title', code: 'required' }])
-      Object.assign(found, input)
-      return { status: 200, body: found }
+      const { blocked_by, ...changes } = input
+      if (blocked_by) {
+        const refused = setLinks(found, blocked_by as string[])
+        if (refused) return refused
+      }
+      Object.assign(found, changes)
+      return { status: 200, body: view(found) }
     }
     if (action === 'respond') return respond(found, input as unknown as Schemas['HumanResponse'])
     if (action === 'comments') {
@@ -1043,6 +1135,24 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   if (stepStatus && method === 'POST') {
     const found = findTask(stepStatus[1] ?? '')
     if (found) found.step_status = stepStatus[2] as Schemas['StepStatus']
+    response.writeHead(204).end()
+    return
+  }
+  // A dependency holds task `held` on a queue step: it waits for the tasks `by`, one of them
+  // proposed by an agent.
+  const hold = /^\/__mock\/hold\/([^/]+)$/.exec(url.pathname)
+  if (hold && method === 'POST') {
+    const found = findTask(hold[1] ?? '')
+    const by = (url.searchParams.get('by') ?? '').split(',').flatMap((other) => findTask(other) ?? [])
+    if (found) {
+      Object.assign(found, {
+        step_key: 'ready',
+        step_status: 'waiting',
+        current_run_id: null,
+        actions: ['start_anyway', 'defer', 'cancel'],
+        blocked_by: by.map((other, index) => link(other, index === 0 ? 'agent' : 'user', false)),
+      })
+    }
     response.writeHead(204).end()
     return
   }

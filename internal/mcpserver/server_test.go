@@ -36,7 +36,7 @@ var wantTools = []string{
 	"list_provider_accounts", "add_provider_account", "update_provider_account", "remove_provider_account", "attach_provider_account", "detach_provider_account",
 	"initiatives_list", "initiative_show", "initiative_create", "initiative_save_round", "initiative_answer", "initiative_request_changes", "initiative_cancel",
 	"send_message", "list_messages",
-	"tasks_list", "tasks_done", "task_show", "task_create", "task_respond", "task_comment", "task_move", "task_rebind", "task_escalate", "task_retry", "task_cancel", "task_update", "task_park", "task_start",
+	"tasks_list", "tasks_done", "task_show", "task_create", "task_respond", "task_comment", "task_move", "task_rebind", "task_escalate", "task_retry", "task_cancel", "task_update", "task_park", "task_start", "task_start_anyway",
 	"runs_list", "run_show", "run_recording", "run_stop", "runs_activity", "runs_endings",
 	"releases_list", "release_show", "task_set_target_release", "release_publish",
 	"runners_list", "runner_show", "runner_metrics", "runner_enable", "runner_set", "runner_check_sign_in", "runner_disable", "runner_delete",
@@ -428,7 +428,7 @@ func TestAttentionAudience(t *testing.T) {
 func TestTaskActionsHitTheirPaths(t *testing.T) {
 	f := &fakeAPI{}
 	cs := connect(t, f)
-	for tool, path := range map[string]string{"task_retry": "retry", "task_cancel": "cancel", "task_park": "defer", "task_start": "activate"} {
+	for tool, path := range map[string]string{"task_retry": "retry", "task_cancel": "cancel", "task_park": "defer", "task_start": "activate", "task_start_anyway": "start-anyway"} {
 		if res := callTool(t, cs, tool, map[string]any{"ref": taskID.String()}); res.IsError {
 			t.Fatalf("%s: %s", tool, text(res))
 		}

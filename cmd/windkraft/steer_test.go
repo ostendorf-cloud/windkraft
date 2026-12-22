@@ -98,12 +98,12 @@ func (f *fakeServer) steer(w http.ResponseWriter, r *http.Request, body []byte, 
 		var in gen.CommentCreate
 		_ = json.Unmarshal(body, &in)
 		reply(http.StatusCreated, gen.Comment{Id: commentID, TaskId: id, Body: in.Body, Kind: "comment", CreatedAt: created})
-	case r.Method == http.MethodPost && (action == "respond" || action == "move" || action == "rebind" || action == "retry" || action == "cancel" || action == "escalate"):
+	case r.Method == http.MethodPost && (action == "respond" || action == "move" || action == "rebind" || action == "retry" || action == "cancel" || action == "escalate" || action == "start-anyway"):
 		t := f.full(*found)
 		switch action {
 		case "cancel":
 			t.State = gen.TaskStateCanceled
-		case "retry", "move", "rebind":
+		case "retry", "move", "rebind", "start-anyway":
 			t.State = gen.TaskStateActive
 			step := "implement"
 			t.StepKey = &step
@@ -793,7 +793,7 @@ func TestTasksUpdateRefusals(t *testing.T) {
 		args    []string
 		wantErr string
 	}{
-		{"no flag", []string{"42"}, "give --priority, --title, --description or --description-file"},
+		{"no flag", []string{"42"}, "give --priority, --title, --description, --description-file, --blocked-by or --remove-blocked-by"},
 		{"title with two refs", []string{"11", "12", "--title", "x"}, "one task at a time"},
 		{"description with two refs", []string{"11", "12", "--description", "x"}, "one task at a time"},
 		{"description file with two refs", []string{"11", "12", "--description-file", "-"}, "one task at a time"},

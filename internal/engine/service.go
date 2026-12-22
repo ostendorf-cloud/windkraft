@@ -300,6 +300,13 @@ func (t *Tx) Snapshot(ctx context.Context, taskID uuid.UUID, lock bool) (sqlcgen
 	} else if !db.IsNoRows(err) {
 		return row, Task{}, nil, fmt.Errorf("load check: %w", err)
 	}
+	open, err := t.q.ListOpenDependencies(ctx, taskID)
+	if err != nil {
+		return row, Task{}, nil, fmt.Errorf("load dependencies: %w", err)
+	}
+	for _, d := range open {
+		snap.Dependencies = append(snap.Dependencies, Dependency{ID: d.ID, Number: d.Number, State: d.State})
+	}
 	return row, snap, steps, nil
 }
 
@@ -399,6 +406,11 @@ func (t *Tx) save(ctx context.Context, row sqlcgen.Task, c Change) error {
 			resolution, d := *closed.Resolution, max(closed.ClosedAt.Sub(closed.CreatedAt), 0)
 			obs := t.s.observer
 			t.After(func(context.Context) { obs.PersonWaitEnded(resolution, d) })
+		}
+	}
+	if fx.WaiveDependencies {
+		if err := t.q.WaiveDependencies(ctx, task.ID); err != nil {
+			return fmt.Errorf("waive dependencies: %w", err)
 		}
 	}
 	if fx.CancelCheck != nil {
@@ -586,6 +598,11 @@ func (t *Tx) publishChange(ctx context.Context, title string, before Task, c Cha
 	// A finished task joins the section "Done" of the inbox.
 	if inInbox(before) || inInbox(c.Task) || done {
 		t.Publish(events.Event{Kind: events.KindInbox, ID: tid, TaskID: &tid, ProjectID: &pid})
+	}
+	if before.State != c.Task.State {
+		if err := t.publishDependents(ctx, tid); err != nil {
+			return err
+		}
 	}
 	if err := t.notifyChange(ctx, title, c, done); err != nil {
 		return err

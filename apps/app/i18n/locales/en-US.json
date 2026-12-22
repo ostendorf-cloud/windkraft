@@ -113,7 +113,10 @@
       "unknown_provider_account": "The account does not exist.",
       "provider_account_mismatch": "The account does not belong to this provider.",
       "invalid_model": "The model name is not valid.",
-      "invalid_thinking": "The thinking level is not available for this provider and model."
+      "invalid_thinking": "The thinking level is not available for this provider and model.",
+      "unknown_task": "The task does not exist.",
+      "task_canceled": "This task was canceled. Choose another one.",
+      "dependency_cycle": "These tasks would wait for each other."
     }
   },
   "filters": {
@@ -154,7 +157,8 @@
       "check_timeout": "A check ran into its timeout.",
       "check_error": "A check could not run.",
       "agent_blocked": "The agent cannot go on. A person must act.",
-      "limit_reached": "The task reached a limit. Raise the limit, then retry."
+      "limit_reached": "The task reached a limit. Raise the limit, then retry.",
+      "dependency_canceled": "A task this one waits for was canceled. Remove the dependency and retry, or start anyway."
     },
     "comment": {
       "title": "Comments",
@@ -264,7 +268,8 @@
       "reason": "Reason",
       "moved": "Task moved",
       "rebound": "Task bound to the runner",
-      "canceled": "Task canceled"
+      "canceled": "Task canceled",
+      "startAnyway": "Start anyway"
     },
     "move": {
       "title": "Move the task",
@@ -302,7 +307,10 @@
       "branch_kept": "The result proposed a branch name. The branch is on the remote already, so it keeps its name.",
       "approval_kept": "The step keeps its approval and does not run: the hand-written change of the branch is unchanged.",
       "approval_outdated": "The hand-written change of the branch changed after it was approved. It is reviewed again.",
-      "runner_deleted": "The runner of the task was deleted. The task continues on another runner."
+      "runner_deleted": "The runner of the task was deleted. The task continues on another runner.",
+      "dependency_added": "The agent proposed a dependency on this task:",
+      "dependency_ignored": "A proposed dependency was not added:",
+      "started_anyway": "Started anyway, although these tasks were not done:"
     },
     "usage": {
       "title": "Usage",
@@ -1746,6 +1754,26 @@
       "title": "{count} run hit the time limit of its step | {count} runs hit the time limit of their step",
       "newest": "The {count} newest are listed.",
       "ran": "after {duration}"
+    }
+  },
+  "dependencies": {
+    "title": "Dependencies",
+    "waitsFor": "Waits for",
+    "beforeThat": "Before that:",
+    "blocks": "Blocks",
+    "byAgent": "Proposed by an agent",
+    "waived": "Started anyway",
+    "held": "Starts by itself when these tasks are done.",
+    "startedAnyway": "The task no longer waits",
+    "removed": "Dependency removed",
+    "remove": "Remove the dependency on task {number}",
+    "row": "Waits for {numbers}",
+    "field": {
+      "label": "Waits for",
+      "chosen": "Chosen tasks",
+      "search": "Search by number or title",
+      "none": "No open task matches.",
+      "hint": "Choose the tasks that have to be done first. This task then waits before it is implemented and starts by itself. Leave it empty and it waits for no task."
     }
   }
 }

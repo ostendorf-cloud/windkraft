@@ -65,6 +65,10 @@ type Comment struct {
 	Code      *string
 }
 
+type HeldTask struct {
+	TaskID uuid.UUID
+}
+
 type Host struct {
 	ID                   uuid.UUID
 	Name                 string
@@ -565,6 +569,15 @@ type Task struct {
 	BranchPushed       bool
 	TargetRelease      *string
 	ReleasedIn         *string
+}
+
+type TaskDependency struct {
+	TaskID      uuid.UUID
+	BlockedByID uuid.UUID
+	CreatedBy   string
+	WaivedAt    *time.Time
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }
 
 type TaskStay struct {

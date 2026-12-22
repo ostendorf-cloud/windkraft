@@ -47,7 +47,8 @@ steps:
         1. Read the task title and description. Read the brief for where the task came from: the number of the parent task and, for a suggestion, its target (`tool`, `prompt` or `skill`). Read the comment on the parent task when there is one. Judge the origin as part of the task: a suggestion needs a concrete observation behind it.
         2. Look at the repository: does the described problem exist? Is the work already done, already planned or already covered by an open pull request or issue you can see locally? Is it specific enough to plan?
         3. Judge three things: is it a real need, is it in scope for this project, is it clear enough to start.
-        4. Write your judgment in the comment: one short verdict, then the reasons with the evidence you found (files, lines, commands you ran). Say what is missing when it is unclear.
+        4. When another open task must be merged before this one can be done, return its number in `blocked_by` and say why in the comment. The task then waits for it before it is implemented.
+        5. Write your judgment in the comment: one short verdict, then the reasons with the evidence you found (files, lines, commands you ran). Say what is missing when it is unclear.
 
         ## Outcome
 
@@ -132,8 +133,9 @@ steps:
         4. Structure the plan: the goal in one or two sentences, what is out of scope, the changes in the order of work with the files they touch, the tests that prove the result, the documentation that changes, and how a reviewer sees that it works. The plan ends with the section **Assumptions**.
         5. When the repository names what belongs to a feature (for example in `AGENTS.md`), go through that list and say for each entry what changes or why nothing does.
         6. Name the branch of the task in the `branch` field of the result: `<type>/<short-slug>`. The type is the conventional commit type of the change (`feat`, `fix`, `chore`, `docs`, `refactor`, `test`, `ci`, `build`, `perf`, `style` or `revert`). The slug has lower case letters, digits and single hyphens, and the whole name has at most 60 characters. Check that `git ls-remote --heads origin <name>` prints nothing. The server ignores the field once the branch is on the remote.
-        7. A task gives one pull request, from the branch of the task. Never plan a second branch or pull request, even when the task, an answer or a rejection asks for one. When the work needs more, plan the part that must come first and return each further part in `new_tasks`. Its description stands on its own, names this task, says what it needs from the pull request of this task and whether that one must be merged first. List the titles of the further tasks in the plan under **Out of scope**. The server creates them before the plan is approved: when you plan again, do not return a listed task a second time, keep it in the list, and name in your comment each one that no longer fits, so that a person can cancel it.
-        8. Keep it small. Plan the simplest change that meets the task and fits the conventions of the repository. Do not plan work the task does not ask for.
+        7. A task gives one pull request, from the branch of the task. Never plan a second branch or pull request, even when the task, an answer or a rejection asks for one. When the work needs more, plan the part that must come first and return each further part in `new_tasks`. Its description stands on its own, names this task, says what it needs from the pull request of this task and whether that one must be merged first. When a further part needs the pull request of this task merged first, name the number of this task in its `blocked_by`. List the titles of the further tasks in the plan under **Out of scope**. The server creates them before the plan is approved: when you plan again, do not return a listed task a second time, keep it in the list, and name in your comment each one that no longer fits, so that a person can cancel it.
+        8. When another open task must be merged before this plan can be implemented, return its number in `blocked_by` and say why in the comment. Do not add a task that only touches the same files.
+        9. Keep it small. Plan the simplest change that meets the task and fits the conventions of the repository. Do not plan work the task does not ask for.
 
         ## Comment
 
@@ -178,12 +180,13 @@ steps:
         ## Do
 
         1. Read the description, which holds the approved plan, and all comments. When you come back to this step, read the last review or security comment and the red checks first: they say what to fix. Fix every finding that is right. When a finding is wrong, say why in your comment and do not change the code for it. When the brief has the section "Why this step runs again", that result is the work of this run. Fix each item that is right and commit. Answer each item that is wrong in your comment. When no item needs a change, for example a check was red because of a flaky test or an outage, end with `blocked`, answer each item and say why no commit cures it, so that a person can retry the check: the server does not accept `implemented` without a new commit after a return. "Nothing new from people" is never a reason to end without work.
-        2. Read the conventions of the repository (see below) before you write code.
-        3. Make the change in small commits that each build and pass the checks. Write the tests with the code. A fix brings a test that fails without it.
-        4. When the branch conflicts with the default branch or the default branch moved on, rebase as the conventions below say. Never merge the default branch into the task branch. On a return that only asks for a rebase, rebase and generate again, and change nothing else: the server keeps the approvals while the change written by hand is the same.
-        5. Run the checks of the repository and fix what they report.
-        6. Do not open a pull request here. A later step does that.
-        7. Describe a security finding only in the task comment. Never put how it can be used into a commit message, a code comment, the pull request or an issue.
+        2. When the brief has the section "Tasks this task depends on", check the plan against their changes on the default branch first and name in your comment what differs.
+        3. Read the conventions of the repository (see below) before you write code.
+        4. Make the change in small commits that each build and pass the checks. Write the tests with the code. A fix brings a test that fails without it.
+        5. When the branch conflicts with the default branch or the default branch moved on, rebase as the conventions below say. Never merge the default branch into the task branch. On a return that only asks for a rebase, rebase and generate again, and change nothing else: the server keeps the approvals while the change written by hand is the same.
+        6. Run the checks of the repository and fix what they report.
+        7. Do not open a pull request here. A later step does that.
+        8. Describe a security finding only in the task comment. Never put how it can be used into a commit message, a code comment, the pull request or an issue.
 
         ## Comment
 

@@ -102,15 +102,16 @@ func (e AttentionAudience) Valid() bool {
 
 // Defines values for AttentionReason.
 const (
-	AttentionReasonAgentBlocked AttentionReason = "agent_blocked"
-	AttentionReasonCheckError   AttentionReason = "check_error"
-	AttentionReasonCheckTimeout AttentionReason = "check_timeout"
-	AttentionReasonLimitReached AttentionReason = "limit_reached"
-	AttentionReasonRunFailed    AttentionReason = "run_failed"
-	AttentionReasonRunnerLost   AttentionReason = "runner_lost"
-	AttentionReasonStepMissing  AttentionReason = "step_missing"
-	AttentionReasonStopped      AttentionReason = "stopped"
-	AttentionReasonVisitLimit   AttentionReason = "visit_limit"
+	AttentionReasonAgentBlocked       AttentionReason = "agent_blocked"
+	AttentionReasonCheckError         AttentionReason = "check_error"
+	AttentionReasonCheckTimeout       AttentionReason = "check_timeout"
+	AttentionReasonDependencyCanceled AttentionReason = "dependency_canceled"
+	AttentionReasonLimitReached       AttentionReason = "limit_reached"
+	AttentionReasonRunFailed          AttentionReason = "run_failed"
+	AttentionReasonRunnerLost         AttentionReason = "runner_lost"
+	AttentionReasonStepMissing        AttentionReason = "step_missing"
+	AttentionReasonStopped            AttentionReason = "stopped"
+	AttentionReasonVisitLimit         AttentionReason = "visit_limit"
 )
 
 // Valid indicates whether the value is a known member of the AttentionReason enum.
@@ -121,6 +122,8 @@ func (e AttentionReason) Valid() bool {
 	case AttentionReasonCheckError:
 		return true
 	case AttentionReasonCheckTimeout:
+		return true
+	case AttentionReasonDependencyCanceled:
 		return true
 	case AttentionReasonLimitReached:
 		return true
@@ -280,6 +283,7 @@ func (e ErrorCode) Valid() bool {
 // Defines values for FieldErrorCode.
 const (
 	ArchivedProject         FieldErrorCode = "archived_project"
+	DependencyCycle         FieldErrorCode = "dependency_cycle"
 	InUse                   FieldErrorCode = "in_use"
 	InvalidFormat           FieldErrorCode = "invalid_format"
 	InvalidModel            FieldErrorCode = "invalid_model"
@@ -294,12 +298,14 @@ const (
 	ProviderAccountMismatch FieldErrorCode = "provider_account_mismatch"
 	Required                FieldErrorCode = "required"
 	ReservedKey             FieldErrorCode = "reserved_key"
+	TaskCanceled            FieldErrorCode = "task_canceled"
 	TooLong                 FieldErrorCode = "too_long"
 	TooShort                FieldErrorCode = "too_short"
 	UnknownProject          FieldErrorCode = "unknown_project"
 	UnknownProviderAccount  FieldErrorCode = "unknown_provider_account"
 	UnknownRunner           FieldErrorCode = "unknown_runner"
 	UnknownStep             FieldErrorCode = "unknown_step"
+	UnknownTask             FieldErrorCode = "unknown_task"
 	UnknownWorkflow         FieldErrorCode = "unknown_workflow"
 )
 
@@ -307,6 +313,8 @@ const (
 func (e FieldErrorCode) Valid() bool {
 	switch e {
 	case ArchivedProject:
+		return true
+	case DependencyCycle:
 		return true
 	case InUse:
 		return true
@@ -336,6 +344,8 @@ func (e FieldErrorCode) Valid() bool {
 		return true
 	case ReservedKey:
 		return true
+	case TaskCanceled:
+		return true
 	case TooLong:
 		return true
 	case TooShort:
@@ -347,6 +357,8 @@ func (e FieldErrorCode) Valid() bool {
 	case UnknownRunner:
 		return true
 	case UnknownStep:
+		return true
+	case UnknownTask:
 		return true
 	case UnknownWorkflow:
 		return true
@@ -1536,14 +1548,15 @@ func (e SuggestionTarget) Valid() bool {
 
 // Defines values for TaskAction.
 const (
-	Activate TaskAction = "activate"
-	Cancel   TaskAction = "cancel"
-	Defer    TaskAction = "defer"
-	Escalate TaskAction = "escalate"
-	Move     TaskAction = "move"
-	Rebind   TaskAction = "rebind"
-	Respond  TaskAction = "respond"
-	Retry    TaskAction = "retry"
+	Activate    TaskAction = "activate"
+	Cancel      TaskAction = "cancel"
+	Defer       TaskAction = "defer"
+	Escalate    TaskAction = "escalate"
+	Move        TaskAction = "move"
+	Rebind      TaskAction = "rebind"
+	Respond     TaskAction = "respond"
+	Retry       TaskAction = "retry"
+	StartAnyway TaskAction = "start_anyway"
 )
 
 // Valid indicates whether the value is a known member of the TaskAction enum.
@@ -1564,6 +1577,8 @@ func (e TaskAction) Valid() bool {
 	case Respond:
 		return true
 	case Retry:
+		return true
+	case StartAnyway:
 		return true
 	default:
 		return false
@@ -1876,6 +1891,10 @@ func (e GetUsageSeriesParamsBucket) Valid() bool {
 // AgentResult What an agent writes at the end of a step. The server validates it. A
 // missing or invalid result fails the run.
 type AgentResult struct {
+	// BlockedBy Numbers of tasks that must be `done` before this task goes on. They
+	// are added to the task. Every result schema may name them.
+	BlockedBy *[]int `json:"blocked_by,omitempty"`
+
 	// Branch A name for the branch of the task, `<type>/<short-slug>` with the type of the
 	// conventional commit of the change, for example `feat/cursor-pagination`.
 	// Only the plan step uses it. The result is invalid when the name has another
@@ -2051,6 +2070,7 @@ type AttentionAudience string
 
 // AttentionReason Why a task is in `needs_attention`. `limit_reached`: the task used its cost, run or run time limit, see
 // `limits_effective`. Raise the limit of the task or the default in the settings, then retry.
+// `dependency_canceled`: a task it depends on was canceled. Remove the dependency and retry, or start anyway.
 type AttentionReason string
 
 // Board defines model for Board.
@@ -2889,7 +2909,12 @@ type MessageState string
 
 // NewTask defines model for NewTask.
 type NewTask struct {
-	Description *string `json:"description,omitempty"`
+	// BlockedBy Numbers of tasks the new task depends on. The number of the current task is allowed.
+	BlockedBy *[]int `json:"blocked_by,omitempty"`
+
+	// BlockedByNew Positions in `new_tasks`, counted from 0, of the new tasks this one depends on.
+	BlockedByNew *[]int  `json:"blocked_by_new,omitempty"`
+	Description  *string `json:"description,omitempty"`
 
 	// Priority Example: normal
 	Priority *Priority `json:"priority,omitempty"`
@@ -4552,6 +4577,16 @@ type Task struct {
 	AttentionDetail   *string            `json:"attention_detail"`
 	AttentionReason   *AttentionReason   `json:"attention_reason"`
 
+	// BlockedBy The tasks this task depends on, by number. Empty without dependencies.
+	BlockedBy []TaskDependency `json:"blocked_by"`
+
+	// BlockedByIndirect The open tasks behind the direct dependencies, nearest first, at
+	// most 50.
+	BlockedByIndirect []TaskDependency `json:"blocked_by_indirect"`
+
+	// Blocking The tasks that depend on this task, by number.
+	Blocking []TaskDependency `json:"blocking"`
+
 	// Branch The git branch of the task. A new task starts as `windkraft/<task number>`.
 	// The plan step proposes a name like `feat/usage-through-opentelemetry`, and
 	// a person may set one. It changes only while `branch_pushed` is `false`.
@@ -4666,6 +4701,10 @@ type TaskCreate struct {
 	// AskLevel Absent takes the `default_ask_level` of the project.
 	AskLevel *AskLevel `json:"ask_level,omitempty"`
 
+	// BlockedBy The tasks this task depends on. A canceled or unknown task and a
+	// cycle are refused.
+	BlockedBy *TaskDependencyIds `json:"blocked_by,omitempty"`
+
 	// Branch The branch of the task, `<type>/<slug>`. The type is one of `feat`, `fix`,
 	// `chore`, `docs`, `refactor`, `test`, `ci`, `build`, `perf`, `style` and `revert`.
 	// The slug has lower case letters, digits and single hyphens. It must not be
@@ -4700,6 +4739,31 @@ type TaskCreateState string
 // TaskCreator `user`: a person. `agent`: an agent step of another task, through
 // `new_tasks` or `suggestions`. Connectors to other systems follow.
 type TaskCreator string
+
+// TaskDependency One task of a dependency. The task that depends on it starts by itself
+// when it is `done`.
+type TaskDependency struct {
+	// CreatedBy Who made the link. `agent` is a proposal of an agent, which holds like every link.
+	CreatedBy TaskCreator        `json:"created_by"`
+	Id        openapi_types.UUID `json:"id"`
+
+	// Number Example: 41
+	Number         int                `json:"number"`
+	ProjectId      openapi_types.UUID `json:"project_id"`
+	PullRequestUrl *string            `json:"pull_request_url"`
+
+	// State See "Life of a task" in the description of the API.
+	//
+	// Example: active
+	State TaskState `json:"state"`
+	Title string    `json:"title"`
+
+	// Waived A person started the task anyway. The link holds nothing.
+	Waived bool `json:"waived"`
+}
+
+// TaskDependencyIds defines model for TaskDependencyIds.
+type TaskDependencyIds = []openapi_types.UUID
 
 // TaskEscalate defines model for TaskEscalate.
 type TaskEscalate struct {
@@ -4778,6 +4842,9 @@ type TaskSummary struct {
 	AttentionAudience *AttentionAudience `json:"attention_audience,omitempty"`
 	AttentionReason   *AttentionReason   `json:"attention_reason"`
 
+	// BlockedBy The tasks this task depends on, by number. Empty without dependencies.
+	BlockedBy []TaskDependency `json:"blocked_by"`
+
 	// CreatedBy `user`: a person. `agent`: an agent step of another task, through
 	// `new_tasks` or `suggestions`. Connectors to other systems follow.
 	CreatedBy TaskCreator `json:"created_by"`
@@ -4840,6 +4907,10 @@ type TaskUpdate struct {
 	//
 	// Example: everything
 	AskLevel *AskLevel `json:"ask_level,omitempty"`
+
+	// BlockedBy Replaces the dependencies of the task. Absent keeps them. A link
+	// that stays keeps its author and its waiver.
+	BlockedBy *TaskDependencyIds `json:"blocked_by,omitempty"`
 
 	// Branch The branch of the task, `<type>/<slug>`. The type is one of `feat`, `fix`,
 	// `chore`, `docs`, `refactor`, `test`, `ci`, `build`, `perf`, `style` and `revert`.
@@ -5429,6 +5500,9 @@ type ListTasksParams struct {
 	// the `target_release` and the task has no `released_in` or the release
 	// is not published in its project.
 	Release *TargetRelease `form:"release,omitempty" json:"release,omitempty"`
+
+	// Q A task number with or without `#`, or a part of the title.
+	Q *string `form:"q,omitempty" json:"q,omitempty"`
 }
 
 // ListCommentsParams defines parameters for ListComments.
@@ -5885,6 +5959,9 @@ type ServerInterface interface {
 	// RetryTask Run the current step again
 	// (POST /tasks/{task_id}/retry)
 	RetryTask(w http.ResponseWriter, r *http.Request, taskId TaskId)
+	// StartTaskAnyway Start a task although its dependencies are open
+	// (POST /tasks/{task_id}/start-anyway)
+	StartTaskAnyway(w http.ResponseWriter, r *http.Request, taskId TaskId)
 	// GetTaskUsage Get the usage of a task
 	// (GET /tasks/{task_id}/usage)
 	GetTaskUsage(w http.ResponseWriter, r *http.Request, taskId TaskId)
@@ -8411,6 +8488,19 @@ func (siw *ServerInterfaceWrapper) ListTasks(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListTasks(w, r, params)
 	}))
@@ -8808,6 +8898,32 @@ func (siw *ServerInterfaceWrapper) RetryTask(w http.ResponseWriter, r *http.Requ
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RetryTask(w, r, taskId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// StartTaskAnyway operation middleware
+func (siw *ServerInterfaceWrapper) StartTaskAnyway(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "task_id" -------------
+	var taskId TaskId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "task_id", r.PathValue("task_id"), &taskId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "task_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StartTaskAnyway(w, r, taskId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -9355,6 +9471,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks/{task_id}/defer", wrapper.DeferTask)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks/{task_id}/activate", wrapper.ActivateTask)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks/{task_id}/escalate", wrapper.EscalateTask)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks/{task_id}/start-anyway", wrapper.StartTaskAnyway)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks/{task_id}/retry", wrapper.RetryTask)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks/{task_id}/move", wrapper.MoveTask)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks/{task_id}/rebind", wrapper.RebindTask)
@@ -13219,6 +13336,45 @@ func (response RetryTaskdefaultApplicationProblemPlusJSONResponse) VisitRetryTas
 	return err
 }
 
+type StartTaskAnywayRequestObject struct {
+	TaskId TaskId `json:"task_id"`
+}
+
+type StartTaskAnywayResponseObject interface {
+	VisitStartTaskAnywayResponse(w http.ResponseWriter) error
+}
+
+type StartTaskAnyway200JSONResponse Task
+
+func (response StartTaskAnyway200JSONResponse) VisitStartTaskAnywayResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartTaskAnywaydefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response StartTaskAnywaydefaultApplicationProblemPlusJSONResponse) VisitStartTaskAnywayResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetTaskUsageRequestObject struct {
 	TaskId TaskId `json:"task_id"`
 }
@@ -13864,6 +14020,9 @@ type StrictServerInterface interface {
 	// RetryTask Run the current step again
 	// (POST /tasks/{task_id}/retry)
 	RetryTask(ctx context.Context, request RetryTaskRequestObject) (RetryTaskResponseObject, error)
+	// StartTaskAnyway Start a task although its dependencies are open
+	// (POST /tasks/{task_id}/start-anyway)
+	StartTaskAnyway(ctx context.Context, request StartTaskAnywayRequestObject) (StartTaskAnywayResponseObject, error)
 	// GetTaskUsage Get the usage of a task
 	// (GET /tasks/{task_id}/usage)
 	GetTaskUsage(ctx context.Context, request GetTaskUsageRequestObject) (GetTaskUsageResponseObject, error)
@@ -16597,6 +16756,32 @@ func (sh *strictHandler) RetryTask(w http.ResponseWriter, r *http.Request, taskI
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RetryTaskResponseObject); ok {
 		if err := validResponse.VisitRetryTaskResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// StartTaskAnyway operation middleware
+func (sh *strictHandler) StartTaskAnyway(w http.ResponseWriter, r *http.Request, taskId TaskId) {
+	var request StartTaskAnywayRequestObject
+
+	request.TaskId = taskId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.StartTaskAnyway(ctx, request.(StartTaskAnywayRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StartTaskAnyway")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(StartTaskAnywayResponseObject); ok {
+		if err := validResponse.VisitStartTaskAnywayResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

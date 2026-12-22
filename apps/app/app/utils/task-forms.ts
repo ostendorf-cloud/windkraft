@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 import type { Schemas } from '@windkraft/api-client'
+import type { TaskPick } from './dependencies'
 import { parseRelease } from './releases'
 
 // The rules of the task forms. Components show the result and send the request.
@@ -27,6 +28,8 @@ export interface TaskFormValues {
   backlog: boolean
   /** Empty plans no release. */
   target_release: string
+  /** The tasks that have to be done first. */
+  blocked_by: TaskPick[]
 }
 
 /** Field path to message key. Empty when the form is valid. */
@@ -67,6 +70,7 @@ export function buildTaskCreate(values: TaskFormValues): Schemas['TaskCreate'] {
   if (branch !== '') body.branch = branch
   const release = parseRelease(values.target_release)
   if (release) body.target_release = release
+  if (values.blocked_by.length > 0) body.blocked_by = values.blocked_by.map((pick) => pick.id)
   return body
 }
 
