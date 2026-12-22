@@ -154,7 +154,7 @@ func (st *state) runnerCheckApply(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	cmd := fmt.Sprintf("env PATH=%s MISE_TRUSTED_CONFIG_PATHS=%s %s/current/windkraft-runner check --config %s", runnerPath, workDir, optDir, configPath)
+	cmd := fmt.Sprintf("env PATH=%s MISE_TRUSTED_CONFIG_PATHS=%s %s/current/windkraft-runner check --config %s", runnerPath, miseTrusted, optDir, configPath)
 	res, err := st.h.sudo(ctx, asUser(cmd), nil)
 	if err != nil {
 		return err

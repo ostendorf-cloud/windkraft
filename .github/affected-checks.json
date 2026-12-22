@@ -144,6 +144,7 @@
     "docs/04.reference/6.errors.md",
     "docs/02.guides/3.run-a-runner.md",
     "docs/de/02.guides/3.run-a-runner.md",
+    "build/runner/Containerfile",
     "skills/**"
   ],
   "go-test-macos": [

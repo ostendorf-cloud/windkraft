@@ -218,7 +218,7 @@ RestrictSUIDSGID=true
 
 [Install]
 WantedBy=multi-user.target
-`, runnerUser, claudeEnvPath, miseEnvPath, runnerPath, workDir, optDir, configPath, homeDir)
+`, runnerUser, claudeEnvPath, miseEnvPath, runnerPath, miseTrusted, optDir, configPath, homeDir)
 	userService := func(description, command string) string {
 		return fmt.Sprintf("[Unit]\nDescription=%s\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=oneshot\nUser=%s\nEnvironment=HOME=%s\nEnvironment=PATH=%s\nExecStart=/bin/sh -c %s\n", description, runnerUser, homeDir, runnerPath, hosts.Quote(command))
 	}
