@@ -1,0 +1,149 @@
+<!-- SPDX-License-Identifier: Elastic-2.0 -->
+<script setup lang="ts">
+// Values over time as stacked bars, drawn as plain SVG (the policy of the app forbids a chart library,
+// see RunnerMetricsChart). The legend names the colors and a table for screen readers has the same
+// numbers. An optional dashed line with a label stands across the bars.
+const props = defineProps<{
+  buckets: StackBucket[]
+  /** The series from the bottom of the stack. `legend` is the text of the legend when it says more than the name. */
+  series: readonly { key: string; label: string; color: string; legend?: string }[]
+  /** Names the test ids: `<name>-chart` and `<name>-legend`. */
+  name: string
+  chartLabel: string
+  caption: string
+  /** The time of a bucket, for the axis and the table. */
+  timeLabel: (at: number) => string
+  /** A value in the table. */
+  format: (value: number) => string
+  /** A value at the y axis. */
+  formatTick: (value: number) => string
+  top?: number | null
+  line?: { value: number; label: string } | null
+  /** The text a pointer shows on one part of a bar. */
+  tip?: (bucket: number, series: string) => string
+  /** More columns of the table, after the series. */
+  columns?: readonly { label: string; value: (bucket: number) => string }[]
+}>()
+
+const { t } = useI18n()
+const box = chartBox
+
+const bars = computed(() =>
+  stackedBars(
+    props.buckets,
+    props.series.map((s) => s.key),
+    props.top ?? null,
+    props.line?.value ?? null,
+  ),
+)
+const colors = computed(() => Object.fromEntries(props.series.map((s) => [s.key, s.color])))
+</script>
+
+<template>
+  <svg
+    :viewBox="`0 0 ${box.width} ${box.height}`"
+    class="h-48 w-full"
+    role="img"
+    :aria-label="chartLabel"
+    focusable="false"
+    :data-testid="`${name}-chart`"
+  >
+    <g class="text-xs">
+      <template v-for="tick in bars.yTicks" :key="`y${tick.y}`">
+        <line
+          :x1="box.left"
+          :x2="box.width - box.right"
+          :y1="tick.y"
+          :y2="tick.y"
+          class="stroke-border"
+          stroke-width="1"
+        />
+        <text :x="box.left - 6" :y="tick.y + 4" text-anchor="end" class="fill-muted-foreground">
+          {{ formatTick(tick.value) }}
+        </text>
+      </template>
+      <text
+        v-for="(tick, i) in bars.xTicks"
+        :key="`x${tick.x}`"
+        :x="tick.x"
+        :y="box.height - 6"
+        :text-anchor="
+          i === 0 && bars.xTicks.length > 1
+            ? 'start'
+            : i === bars.xTicks.length - 1 && i > 0
+              ? 'end'
+              : 'middle'
+        "
+        class="fill-muted-foreground"
+      >
+        {{ timeLabel(tick.at) }}
+      </text>
+    </g>
+    <rect
+      v-for="rect in bars.rects"
+      :key="`${rect.bucket}${rect.series}`"
+      :x="rect.x"
+      :y="rect.y"
+      :width="rect.width"
+      :height="rect.height"
+      :fill="colors[rect.series]"
+    >
+      <title v-if="tip">{{ tip(rect.bucket, rect.series) }}</title>
+    </rect>
+    <g v-if="line && bars.lineY !== null" class="text-xs" :data-testid="`${name}-line`">
+      <line
+        :x1="box.left"
+        :x2="box.width - box.right"
+        :y1="bars.lineY"
+        :y2="bars.lineY"
+        class="stroke-foreground"
+        stroke-width="1.5"
+        stroke-dasharray="6 4"
+      />
+      <text
+        :x="box.width - box.right"
+        :y="Math.max(bars.lineY - 4, 10)"
+        text-anchor="end"
+        class="fill-foreground stroke-card"
+        paint-order="stroke"
+        stroke-width="3"
+      >
+        {{ line.label }}
+      </text>
+    </g>
+  </svg>
+  <ul class="flex flex-wrap gap-x-4 gap-y-1 text-sm" :data-testid="`${name}-legend`">
+    <li v-for="s in series" :key="s.key" class="flex min-w-0 items-center gap-2">
+      <span
+        class="inline-block size-3 shrink-0 rounded-sm"
+        :style="{ backgroundColor: s.color }"
+        aria-hidden="true"
+      />
+      <span class="min-w-0 [overflow-wrap:anywhere]">{{ s.legend ?? s.label }}</span>
+    </li>
+  </ul>
+  <!-- The table sits in a box that clips it, so its wide content adds nothing to the width of the page. -->
+  <div class="sr-only">
+    <table>
+      <caption>
+        {{
+          caption
+        }}
+      </caption>
+      <thead>
+        <tr>
+          <th scope="col">{{ t('usage.column.time') }}</th>
+          <th v-for="s in series" :key="s.key" scope="col">{{ s.label }}</th>
+          <th v-for="c in columns ?? []" :key="c.label" scope="col">{{ c.label }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr v-for="(bucket, i) in buckets" :key="bucket.at">
+          <th scope="row">{{ timeLabel(bucket.at) }}</th>
+          <td v-for="s in series" :key="s.key">{{ format(bucket.values[s.key] ?? 0) }}</td>
+          <td v-for="c in columns ?? []" :key="c.label">{{ c.value(i) }}</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</template>

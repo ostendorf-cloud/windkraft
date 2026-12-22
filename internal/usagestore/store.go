@@ -99,9 +99,10 @@ func (s *Store) RecordRun(ctx context.Context, runID uuid.UUID, r usage.Report) 
 	})
 }
 
-// Expire deletes the requests and the samples of runners that happened before
-// a time, and returns how many rows it deleted in all. The sums at the runs
-// stay.
+// Expire deletes the requests, the samples of runners and the history that are
+// older than a time, and returns how many rows it deleted in all. The sums at
+// the runs stay, and so do the open stays of tasks and the newest slots of each
+// runner: they are the current value.
 func (s *Store) Expire(ctx context.Context, before time.Time) (int64, error) {
 	var total int64
 	for {
@@ -115,7 +116,40 @@ func (s *Store) Expire(ctx context.Context, before time.Time) (int64, error) {
 		}
 	}
 	n, err := s.expireSamples(ctx, before)
+	total += n
+	if err != nil {
+		return total, err
+	}
+	n, err = s.expireHistory(ctx, before)
 	return total + n, err
+}
+
+func (s *Store) expireHistory(ctx context.Context, before time.Time) (int64, error) {
+	deletes := []func() (int64, error){
+		func() (int64, error) {
+			return s.q.ExpireTaskStays(ctx, sqlcgen.ExpireTaskStaysParams{Before: before, PageSize: expirePage})
+		},
+		func() (int64, error) {
+			return s.q.ExpireSlotChanges(ctx, sqlcgen.ExpireSlotChangesParams{Before: before, PageSize: expirePage})
+		},
+		func() (int64, error) {
+			return s.q.ExpireLimitReadings(ctx, sqlcgen.ExpireLimitReadingsParams{Before: before, PageSize: expirePage})
+		},
+	}
+	var total int64
+	for _, del := range deletes {
+		for {
+			n, err := del()
+			if err != nil {
+				return total, fmt.Errorf("delete expired history: %w", err)
+			}
+			total += n
+			if n < expirePage {
+				break
+			}
+		}
+	}
+	return total, nil
 }
 
 // Totals returns the sums of the stored requests of a run. A run without

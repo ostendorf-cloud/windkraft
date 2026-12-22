@@ -20,7 +20,8 @@
     "hosts": "Hosts",
     "overview": "Overview",
     "providers": "Providers",
-    "releases": "Releases"
+    "releases": "Releases",
+    "activity": "Activity"
   },
   "preferences": {
     "language": "Language",
@@ -1652,6 +1653,73 @@
       "finished": "Finished tasks record it as their release. Unfinished ones wait for your decision.",
       "undo": "This cannot be undone.",
       "done": "Version {version} marked as published"
+    }
+  },
+  "activity": {
+    "text": "How many runs worked at the same time, and how they ended. Every run counts, also turns of a chat and the sorting of messages. A project filter leaves those two out. Times and days are in UTC.",
+    "rangeLabel": "Range",
+    "from": "From",
+    "to": "To (included)",
+    "range": {
+      "24h": "24 hours",
+      "7d": "7 days",
+      "30d": "30 days",
+      "90d": "90 days",
+      "custom": "Custom"
+    },
+    "projectLabel": "Project",
+    "allProjects": "All projects",
+    "accountLabel": "Account",
+    "allAccounts": "All accounts",
+    "runnerLabel": "Runner",
+    "allRunners": "All runners",
+    "invalidRange": "The range must have at least one day and at most 366 days.",
+    "partial": "A part of the page could not be loaded. The other parts show what they have.",
+    "empty": {
+      "title": "No activity yet",
+      "text": "A run appears here as soon as it starts.",
+      "live": "No run was live in this range.",
+      "ended": "No run ended in this range."
+    },
+    "noAccount": "No account",
+    "chat": "Chat",
+    "sorting": "Sorting",
+    "other": "Other",
+    "live": {
+      "title": "Runs at the same time",
+      "text": "Each bar is the average number of runs that were live in its stretch of time. Point at a bar to see the most at one moment.",
+      "split": "Split by",
+      "by": {
+        "runner": "Runner",
+        "account": "Account",
+        "step": "Step"
+      },
+      "slots": "Slots today: {count}",
+      "chartLabel": "Stacked bars of the runs live at the same time, at most {peak} at once",
+      "caption": "Runs at the same time, average per stretch of time, and the most at one moment",
+      "average": "All runs, average",
+      "peak": "All runs, most at once",
+      "tipGroup": "{name}: {average} on average, at most {peak}",
+      "tipFolded": "{name}: {average} on average",
+      "tipAll": "All runs: {average} on average, at most {peak}"
+    },
+    "endings": {
+      "title": "How runs ended",
+      "text": "The runs that ended in each stretch of time. Sent back means the outcome leads to an earlier step of the workflow. Other means stopped, at a usage limit or blocked.",
+      "chartLabel": "Stacked bars of {count} ended runs by ending",
+      "caption": "Ended runs by ending and time",
+      "legend": "{name}: {count}",
+      "done": "Done",
+      "sentBack": "Sent back",
+      "failed": "Failed",
+      "timeout": "Timeout",
+      "other": "Other",
+      "tip": "{name}: {count}"
+    },
+    "timeouts": {
+      "title": "{count} run hit the time limit of its step | {count} runs hit the time limit of their step",
+      "newest": "The {count} newest are listed.",
+      "ran": "after {duration}"
     }
   }
 }

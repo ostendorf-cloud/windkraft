@@ -292,6 +292,9 @@ func (r *ReportsHandler) createAgentTask(ctx context.Context, tx *Tx, project, p
 	if err != nil {
 		return sqlcgen.Task{}, fmt.Errorf("insert task: %w", err)
 	}
+	if err := tx.RecordStay(ctx, row.ID); err != nil {
+		return sqlcgen.Task{}, err
+	}
 	tx.TaskCreated(row)
 	return row, nil
 }

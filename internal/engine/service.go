@@ -362,6 +362,9 @@ func (t *Tx) save(ctx context.Context, row sqlcgen.Task, c Change) error {
 	}); err != nil {
 		return fmt.Errorf("save task: %w", err)
 	}
+	if err := t.RecordStay(ctx, task.ID); err != nil {
+		return err
+	}
 	if err := t.saveCounters(ctx, task); err != nil {
 		return err
 	}
@@ -652,6 +655,9 @@ func (s *Service) CreateTask(ctx context.Context, p sqlcgen.InsertTaskParams) (s
 		out, err = tx.q.InsertTask(ctx, p)
 		if err != nil {
 			return fmt.Errorf("insert task: %w", err)
+		}
+		if err := tx.RecordStay(ctx, out.ID); err != nil {
+			return err
 		}
 		pid, tid := out.ProjectID, out.ID
 		tx.Publish(events.Event{Kind: events.KindTask, ID: tid, TaskID: &tid, ProjectID: &pid})

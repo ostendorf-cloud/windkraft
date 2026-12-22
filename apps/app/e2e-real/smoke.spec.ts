@@ -54,6 +54,17 @@ test.describe('with the real sign-in', () => {
     await expect(detail.getByText(comment)).toBeVisible()
   })
 
+  test('the Activity page reads both run reports', async ({ page }) => {
+    await signIn(page)
+    await page.goto('/en-US/activity')
+    await expect(page.getByRole('heading', { name: 'Activity', level: 1 })).toBeVisible()
+    await expect(page.getByTestId('activity-live')).toContainText(
+      /No run was live in this range\.|Slots today|Runner/,
+    )
+    await expect(page.getByTestId('activity-endings')).toBeVisible()
+    await expect(page.getByRole('alert')).toHaveCount(0)
+  })
+
   test('signing out ends the session, also after a reload', async ({ page }) => {
     await signIn(page)
     await page.getByRole('button', { name: /Account menu/ }).click()

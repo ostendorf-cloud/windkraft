@@ -70,6 +70,14 @@ func (unimplemented) GetUsageSeries(context.Context, gen.GetUsageSeriesRequestOb
 	return nil, ErrNotImplemented
 }
 
+func (unimplemented) GetRunActivity(context.Context, gen.GetRunActivityRequestObject) (gen.GetRunActivityResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) GetRunEndings(context.Context, gen.GetRunEndingsRequestObject) (gen.GetRunEndingsResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
 func (unimplemented) GetTaskUsage(context.Context, gen.GetTaskUsageRequestObject) (gen.GetTaskUsageResponseObject, error) {
 	return nil, ErrNotImplemented
 }

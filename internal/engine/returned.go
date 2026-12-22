@@ -18,6 +18,21 @@ type Return struct {
 	Repeated string        // detail of the newest run_repeated note after it, if any
 }
 
+// EarlierTarget returns the step an outcome of the step from leads back to: a
+// step that stands before it in the workflow. It is false for every other
+// target, also for a step or an outcome the workflow lacks.
+func EarlierTarget(steps []gen.Step, from, outcome string) (string, bool) {
+	i := slices.IndexFunc(steps, func(s gen.Step) bool { return s.Key == from })
+	if i < 0 {
+		return "", false
+	}
+	target := outcomeTo(steps[i], outcome)
+	if !slices.ContainsFunc(steps[:i], func(s gen.Step) bool { return s.Key == target }) {
+		return "", false
+	}
+	return target, true
+}
+
 // returnOf finds why the step stepKey runs again. It reads only the outcome
 // targets of the workflow, so a custom workflow works the same.
 //
@@ -38,11 +53,10 @@ func returnOf(comments []brief.Comment, steps []gen.Step, stepKey string) (Retur
 		return Return{}, false
 	}
 	c := comments[last]
-	from := slices.IndexFunc(steps, func(s gen.Step) bool { return s.Key == c.StepKey })
-	to := slices.IndexFunc(steps, func(s gen.Step) bool { return s.Key == stepKey })
-	if from < 0 || to < 0 || to >= from || outcomeTo(steps[from], c.Outcome) != stepKey {
+	if target, back := EarlierTarget(steps, c.StepKey, c.Outcome); !back || target != stepKey {
 		return Return{}, false
 	}
+	from := slices.IndexFunc(steps, func(s gen.Step) bool { return s.Key == c.StepKey })
 	r := Return{Comment: c, FromType: steps[from].Type, From: steps[from]}
 	for _, n := range comments[last+1:] {
 		if n.Kind == "system" && n.Code == CodeRunRepeated && n.StepKey == stepKey {

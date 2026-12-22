@@ -88,24 +88,28 @@ export interface StackedBars {
   xTicks: { x: number; at: number }[]
   /** The width of one bar. */
   barWidth: number
+  /** The height of the line in the drawing, `null` without one. */
+  lineY: number | null
 }
 
 /**
  * The bars of a stacked chart: for each bucket one rectangle per series that has a value, from the
  * bottom up in the order of `series`. `top` is a fixed top of the axis or `null` to fit the data. A
- * bucket is one slot of the same width, so a gap in time shows as the slots the buckets are in.
+ * bucket is one slot of the same width, so a gap in time shows as the slots the buckets are in. `line`
+ * is a value to draw across the chart, or `null`; the axis reaches at least to it.
  */
 export function stackedBars(
   buckets: StackBucket[],
   series: readonly string[],
   top: number | null,
+  line: number | null = null,
 ): StackedBars {
   const { width, height, left, right, top: padTop, bottom } = chartBox
   const plotWidth = width - left - right
   const plotHeight = height - padTop - bottom
   const round = (n: number) => Math.round(n * 10) / 10
   const totals = buckets.map((b) => series.reduce((sum, key) => sum + Math.max(0, b.values[key] ?? 0), 0))
-  const largest = Math.max(0, ...totals)
+  const largest = Math.max(0, line ?? 0, ...totals)
   const yMax = top !== null && top > 0 ? Math.max(top, largest) : largest > 0 ? largest * 1.1 : 1
   const slot = buckets.length > 0 ? plotWidth / buckets.length : plotWidth
   const barWidth = round(Math.max(1, slot * 0.8))
@@ -137,7 +141,8 @@ export function stackedBars(
   const picks =
     buckets.length === 0 ? [] : [...new Set([0, Math.floor((buckets.length - 1) / 2), buckets.length - 1])]
   const xTicks = picks.map((i) => ({ x: center(i), at: at(i).at }))
-  return { rects, yMax, yTicks, xTicks, barWidth }
+  const lineY = line === null ? null : round(padTop + plotHeight - (line / yMax) * plotHeight)
+  return { rects, yMax, yTicks, xTicks, barWidth, lineY }
 }
 
 /** One item of a bar list: a key and a value. */

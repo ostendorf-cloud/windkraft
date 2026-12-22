@@ -519,6 +519,62 @@ export function useUsageSeriesQuery(
   })
 }
 
+/** What a run report asks: the range with its bucket and the filters. */
+export interface RunReportQuery {
+  from: string
+  to: string
+  bucket: Schemas['RunActivity']['bucket']
+  project?: string | null
+  account?: string | null
+  runner?: string | null
+}
+
+const runReportQuery = (q: RunReportQuery) => ({
+  from: q.from,
+  to: q.to,
+  bucket: q.bucket,
+  ...filterQuery(q),
+  ...(q.runner ? { runner: q.runner } : {}),
+})
+
+/** How many runs were live over time. Under `runs`, so the events of a run read it again. */
+export function useRunActivityQuery(
+  query: MaybeRefOrGetter<RunReportQuery & { group: Schemas['RunGroupBy'] }>,
+  enabled: MaybeRefOrGetter<boolean> = true,
+) {
+  const { $api } = useNuxtApp()
+  return useQuery<Schemas['RunActivity']>({
+    key: () => ['runs', 'activity', toValue(query)],
+    enabled: () => toValue(enabled),
+    // The range moves with every new bucket: the answer on the screen stays until the next one is there.
+    placeholderData: (previous) => previous,
+    query: async ({ signal }) => {
+      const q = toValue(query)
+      return body(
+        await $api.GET('/runs/activity', {
+          params: { query: { ...runReportQuery(q), group_by: q.group } },
+          signal,
+        }),
+      )
+    },
+  })
+}
+
+/** How runs ended over time, with the newest ones that hit their time limit. */
+export function useRunEndingsQuery(
+  query: MaybeRefOrGetter<RunReportQuery>,
+  enabled: MaybeRefOrGetter<boolean> = true,
+) {
+  const { $api } = useNuxtApp()
+  return useQuery<Schemas['RunEndings']>({
+    key: () => ['runs', 'endings', toValue(query)],
+    enabled: () => toValue(enabled),
+    placeholderData: (previous) => previous,
+    query: async ({ signal }) =>
+      body(await $api.GET('/runs/endings', { params: { query: runReportQuery(toValue(query)) }, signal })),
+  })
+}
+
 /** The usage of the runs of one task by step. */
 export function useTaskUsageQuery(id: MaybeRefOrGetter<string>) {
   const { $api } = useNuxtApp()
