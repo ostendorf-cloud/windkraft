@@ -289,7 +289,9 @@
       "suggestion_task": "A suggestion became a task.",
       "suggestion_note": "A suggestion stays as a note.",
       "branch_named": "The branch of the task got its name.",
-      "branch_kept": "The result proposed a branch name. The branch is on the remote already, so it keeps its name."
+      "branch_kept": "The result proposed a branch name. The branch is on the remote already, so it keeps its name.",
+      "approval_kept": "The step keeps its approval and does not run: the hand-written change of the branch is unchanged.",
+      "approval_outdated": "The hand-written change of the branch changed after it was approved. It is reviewed again."
     },
     "usage": {
       "title": "Usage",

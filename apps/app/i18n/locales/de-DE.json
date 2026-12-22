@@ -289,7 +289,9 @@
       "suggestion_task": "Ein Vorschlag wurde zu einer Aufgabe.",
       "suggestion_note": "Ein Vorschlag bleibt als Notiz.",
       "branch_named": "Der Branch der Aufgabe hat seinen Namen bekommen.",
-      "branch_kept": "Das Ergebnis hat einen Branch-Namen vorgeschlagen. Der Branch liegt schon auf dem Remote und behält seinen Namen."
+      "branch_kept": "Das Ergebnis hat einen Branch-Namen vorgeschlagen. Der Branch liegt schon auf dem Remote und behält seinen Namen.",
+      "approval_kept": "Die Freigabe dieses Schritts gilt weiter, er läuft nicht erneut: Der von Hand geschriebene Teil der Änderung ist gleich geblieben.",
+      "approval_outdated": "Der von Hand geschriebene Teil der Änderung hat sich nach der Freigabe geändert. Er wird erneut geprüft."
     },
     "usage": {
       "title": "Verbrauch",

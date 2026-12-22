@@ -51,6 +51,15 @@ describe('systemCommentView', () => {
     ).toEqual({ key: 'task.systemComment.runner_released', detail: null })
   })
 
+  it.each(['approval_kept', 'approval_outdated'])('has a sentence of its own for %s', (code) => {
+    expect(
+      systemCommentView(
+        { kind: 'system', code, body: 'Review keeps its approval.' },
+        has(`task.systemComment.${code}`),
+      ),
+    ).toEqual({ key: `task.systemComment.${code}`, detail: null })
+  })
+
   it('takes the sentence of the reason for an attention and the body as its detail', () => {
     const known = has('task.attention.run_failed')
     expect(
