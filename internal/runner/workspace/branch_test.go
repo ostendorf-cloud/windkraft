@@ -275,13 +275,16 @@ func headOf(t *testing.T, dir string) string {
 	return strings.TrimSpace(testutil.Git(t, dir, "rev-parse", "HEAD"))
 }
 
-func TestPrepareMovesOnlyAnEmptyUnpushedBranchToTheDefaultBranch(t *testing.T) {
+func TestPrepareMovesOnlyAnEmptyBranchToTheDefaultBranch(t *testing.T) {
 	const branch = "windkraft/40"
 	commit := func(t *testing.T, worktree string) {
 		testutil.Git(t, worktree, "commit", "--quiet", "--allow-empty", "-m", "feat: own")
 	}
 	push := func(t *testing.T, worktree string) {
 		commit(t, worktree)
+		testutil.Git(t, worktree, "push", "--quiet", "origin", branch)
+	}
+	pushEmpty := func(t *testing.T, worktree string) {
 		testutil.Git(t, worktree, "push", "--quiet", "origin", branch)
 	}
 	tests := []struct {
@@ -300,11 +303,17 @@ func TestPrepareMovesOnlyAnEmptyUnpushedBranchToTheDefaultBranch(t *testing.T) {
 		{name: "own commit", between: commit},
 		{name: "pushed, the server knows", between: push, pushed: true},
 		{name: "pushed, the server does not know", between: push},
-		// The remote has no such branch any more, for example after a merge.
-		{name: "pushed, gone from the remote", pushed: true},
-		{name: "empty, on the remote", between: func(t *testing.T, worktree string) {
-			testutil.Git(t, worktree, "push", "--quiet", "origin", branch)
-		}},
+		{name: "own commit on the remote, local branch reset to before it", between: func(t *testing.T, worktree string) {
+			push(t, worktree)
+			testutil.Git(t, worktree, "reset", "--quiet", "--hard", "HEAD~1")
+		}, pushed: true},
+		// The server may name a branch as pushed that the remote does not have.
+		{name: "empty, gone from the remote", moved: true, pushed: true},
+		{name: "empty, gone from the remote, worktree removed", moved: true, pushed: true, remove: true},
+		{name: "own commit, gone from the remote", between: commit, pushed: true},
+		{name: "empty, on the remote", moved: true, between: pushEmpty},
+		{name: "empty, on the remote, the server knows", moved: true, between: pushEmpty, pushed: true},
+		{name: "empty, on the remote, worktree removed", moved: true, between: pushEmpty, pushed: true, remove: true},
 		{name: "detached HEAD", between: func(t *testing.T, worktree string) {
 			testutil.Git(t, worktree, "checkout", "--quiet", "--detach")
 		}},
@@ -363,12 +372,15 @@ func TestPrepareKeepsLeftoverFilesWhenItMovesTheBranch(t *testing.T) {
 		incoming string
 		// ignored is a pattern git ignores in the worktree.
 		ignored string
-		moved   bool
+		// onRemote pushes the empty branch after the first run.
+		onRemote bool
+		moved    bool
 	}{
 		{name: "unrelated files", left: map[string]string{"README.md": "changed\n", "note.txt": "note\n"}, incoming: "new.txt", moved: true},
 		{name: "modified file in the way", left: map[string]string{"README.md": "changed\n"}, incoming: "README.md"},
 		{name: "untracked file in the way", left: map[string]string{"new.txt": "mine\n"}, incoming: "new.txt"},
 		{name: "ignored file in the way", left: map[string]string{"local.env": "mine\n"}, incoming: "local.env", ignored: "*.env"},
+		{name: "empty on the remote, file in the way", left: map[string]string{"new.txt": "mine\n"}, incoming: "new.txt", onRemote: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -381,6 +393,9 @@ func TestPrepareKeepsLeftoverFilesWhenItMovesTheBranch(t *testing.T) {
 				t.Fatal(err)
 			}
 			before := headOf(t, p.Worktree)
+			if tt.onRemote {
+				testutil.Git(t, p.Worktree, "push", "--quiet", "origin", "windkraft/41")
+			}
 			writeAll(t, p.Worktree, tt.left)
 			if tt.ignored != "" {
 				dir := strings.TrimSpace(testutil.Git(t, p.Worktree, "rev-parse", "--git-common-dir"))
@@ -401,6 +416,66 @@ func TestPrepareKeepsLeftoverFilesWhenItMovesTheBranch(t *testing.T) {
 			}
 			if (p.StaleBase == "") != tt.moved {
 				t.Errorf("StaleBase %q, moved %v", p.StaleBase, tt.moved)
+			}
+			for name, content := range tt.left {
+				got, err := os.ReadFile(filepath.Join(p.Worktree, name)) //nolint:gosec // a path of the test
+				if err != nil || string(got) != content {
+					t.Errorf("%s holds %q, %v, want %q", name, got, err, content)
+				}
+			}
+		})
+	}
+}
+
+func TestPrepareTakesACommitPushedToTheOldRemoteBranchOfAMovedEmptyBranch(t *testing.T) {
+	const branch = "windkraft/42"
+	tests := []struct {
+		name string
+		// left are the files the second run leaves uncommitted.
+		left map[string]string
+	}{
+		{name: "clean worktree"},
+		{name: "uncommitted change", left: map[string]string{"README.md": "changed\n"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			remote := testutil.GitRemote(t, "example", "shop")
+			ws := newWorkspace(t)
+			ctx := context.Background()
+			taskID := uuid.New()
+			p, err := ws.Prepare(ctx, named(taskID, 42, branch, false))
+			if err != nil {
+				t.Fatal(err)
+			}
+			testutil.Git(t, p.Worktree, "push", "--quiet", "origin", branch)
+			main := pushMain(t, remote, "new.txt", "new\n")
+			p, err = ws.Prepare(ctx, named(taskID, 42, branch, true))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := headOf(t, p.Worktree); got != main {
+				t.Fatalf("setup: HEAD %s, want %s", got, main)
+			}
+			writeAll(t, p.Worktree, tt.left)
+
+			// Somebody else commits on the old remote branch: the two sides diverge.
+			other := filepath.Join(t.TempDir(), "other")
+			testutil.Git(t, ".", "clone", "--quiet", "--branch", branch, remote, other)
+			testutil.Git(t, other, "commit", "--quiet", "--allow-empty", "-m", "feat: theirs")
+			testutil.Git(t, other, "push", "--quiet", "origin", branch)
+
+			_, err = ws.Prepare(ctx, named(taskID, 42, branch, true))
+			want := headOf(t, other)
+			if tt.left != nil {
+				want = main
+				if err == nil || !strings.Contains(err.Error(), "not committed") {
+					t.Errorf("error %v", err)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if got := headOf(t, p.Worktree); got != want {
+				t.Errorf("HEAD %s, want %s", got, want)
 			}
 			for name, content := range tt.left {
 				got, err := os.ReadFile(filepath.Join(p.Worktree, name)) //nolint:gosec // a path of the test
