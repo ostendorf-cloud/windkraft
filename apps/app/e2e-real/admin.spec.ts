@@ -277,6 +277,49 @@ test.describe('what blocks runs', () => {
   })
 })
 
+test.describe('accounts of a runner', () => {
+  test('two accounts of one program get their own slots on a runner', async ({ page }) => {
+    const runner = unique('box')
+    await page.goto('/en-US/runners')
+    await page.getByRole('button', { name: 'New runner' }).first().click()
+    const dialog = page.getByRole('dialog', { name: 'New runner' })
+    await dialog.getByLabel('Name').fill(runner)
+    await dialog.getByLabel('Slots for claude').fill('1')
+    await dialog.getByRole('button', { name: 'Create runner' }).click()
+    await page
+      .getByRole('dialog', { name: 'Token of the new runner' })
+      .getByRole('button', { name: 'I have copied it' })
+      .click()
+
+    const accounts = [unique('claude'), unique('claude')]
+    for (const account of accounts) {
+      await page.goto('/en-US/providers')
+      const card = page.getByTestId('provider-claude')
+      await card.getByRole('button', { name: /Add account/ }).click()
+      const add = page.getByRole('dialog', { name: 'Add an account for Claude Code' })
+      await add.getByLabel('Account name').fill(account)
+      await add.getByRole('checkbox', { name: runner }).check()
+      await add.getByRole('button', { name: 'Add account' }).click()
+      await expect(page.getByText('Account added')).toBeVisible()
+    }
+
+    await page.goto('/en-US/runners')
+    const row = page.getByRole('listitem').filter({ hasText: runner }).first()
+    await row.getByRole('button', { name: `Actions for ${runner}` }).click()
+    await page.getByRole('menuitem', { name: 'Edit' }).click()
+    const form = page.getByRole('dialog', { name: 'Edit runner' })
+    await form.getByLabel(`Slots for claude, account ${accounts[1]}`).fill('3')
+    await form.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByText('Runner saved')).toBeVisible()
+
+    await page.reload()
+    await row.getByRole('button', { name: `Actions for ${runner}` }).click()
+    await page.getByRole('menuitem', { name: 'Edit' }).click()
+    await expect(form.getByLabel(`Slots for claude, account ${accounts[0]}`)).toHaveValue('1')
+    await expect(form.getByLabel(`Slots for claude, account ${accounts[1]}`)).toHaveValue('3')
+  })
+})
+
 test.describe('settings', () => {
   test('the project for suggestions is kept by the server', async ({ page }) => {
     const name = unique('ideas')
