@@ -4,6 +4,7 @@ package secrets
 
 import (
 	"encoding/json"
+	"maps"
 	"strings"
 	"testing"
 )
@@ -214,4 +215,29 @@ func FuzzFilterCuts(f *testing.F) {
 			t.Errorf("cut at %d and %d: %q, whole %q", a, b, got, whole)
 		}
 	})
+}
+
+func TestFilterNeverReleasesMoreThanAShortEndOfASecretPrintedSlowly(t *testing.T) {
+	t.Parallel()
+	known := "value-of-the-runner-token-0123456789abcd"
+	set := NewSet([]Known{{Value: known, Source: RunnerToken}})
+	secrets := map[string]string{"runner token": known, "private key": pem(pemBody)}
+	maps.Copy(secrets, samples)
+	for kind, v := range secrets {
+		for _, size := range []int{1, 3, 7} {
+			// A silence follows every piece, so the filter is asked to release each time.
+			f := set.Filter()
+			var out []byte
+			text := "x " + v + " y"
+			for i := 0; i < len(text); i += size {
+				got, _ := f.Write([]byte(text[i:min(i+size, len(text))]))
+				out = append(append(out, got...), f.Release()...)
+			}
+			rest, _ := f.Flush()
+			shown, after, found := strings.Cut(string(append(out, rest...)), "[secret removed: "+kind+"]")
+			if !found || after != " y" || !strings.HasPrefix(shown, "x ") || !strings.HasPrefix(v, shown[2:]) || len(shown[2:]) >= ShortEnd {
+				t.Errorf("%s in pieces of %d: %q then %q", kind, size, shown, after)
+			}
+		}
+	}
 }

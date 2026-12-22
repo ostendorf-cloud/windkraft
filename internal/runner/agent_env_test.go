@@ -3,6 +3,10 @@
 package runner
 
 import (
+	"bytes"
+	"context"
+	"errors"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
@@ -174,5 +178,24 @@ func TestAgentEnvNamesTheTemporaryFolderOfTheRunAndNothingElse(t *testing.T) {
 	want := []string{"CLAUDE_CODE_TMPDIR=/work/tmp/1", "TMPDIR=/work/tmp/1"}
 	if !slices.Equal(got, want) {
 		t.Errorf("temporary folder entries = %v, want %v", got, want)
+	}
+}
+
+func TestAnUnreadableLoginOfGhIsSaidOncePerChange(t *testing.T) {
+	t.Parallel()
+	var log bytes.Buffer
+	fail := true
+	r := New(Options{Logger: slog.New(slog.NewTextHandler(&log, nil)), GitHubToken: func(context.Context) (string, error) {
+		if fail {
+			return "", errors.New("not logged in")
+		}
+		return "", nil
+	}})
+	for _, f := range []bool{true, true, false, true, true} {
+		fail = f
+		r.secretSet(context.Background(), "")
+	}
+	if n := strings.Count(log.String(), "the login of gh cannot be read"); n != 2 {
+		t.Errorf("warned %d times, want 2:\n%s", n, log.String())
 	}
 }

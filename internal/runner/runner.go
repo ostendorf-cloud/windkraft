@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -235,6 +236,8 @@ type Runner struct {
 	sampler   *metrics.Sampler
 	signIn    signInState
 	ready     *readiness
+	// ghUnread is set while the login of gh cannot be read.
+	ghUnread atomic.Bool
 }
 
 // New creates a runner.

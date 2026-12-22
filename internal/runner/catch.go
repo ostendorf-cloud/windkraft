@@ -48,8 +48,12 @@ func (r *Runner) secretSet(ctx context.Context, readToken string) *secrets.Set {
 	ctx, cancel := context.WithTimeout(ctx, ghTokenTimeout)
 	defer cancel()
 	if token, err := r.o.GitHubToken(ctx); err != nil {
-		r.log.Warn("the login of gh cannot be read, only the patterns find its token", "error", err)
+		// Said once, and again only after the login could be read in between.
+		if !r.ghUnread.Swap(true) {
+			r.log.Warn("the login of gh cannot be read, only the patterns find its token", "error", err)
+		}
 	} else {
+		r.ghUnread.Store(false)
 		known = append(known, secrets.Known{Value: token, Source: secrets.GitHubLogin})
 	}
 	return secrets.NewSet(known)
@@ -130,7 +134,7 @@ func (u *run) flushLocked() ([]secrets.Match, error) {
 // armReleaseLocked releases a short held end when no byte follows for a while.
 func (u *run) armReleaseLocked() {
 	u.releaseSeq++
-	if held := u.filter.Held(); held == 0 || held >= secrets.ShortEnd {
+	if !u.filter.Releasable() {
 		return
 	}
 	seq := u.releaseSeq
