@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -34,12 +35,14 @@ type state struct {
 	Commit    []step `json:"commit"`
 	Statuses  []step `json:"statuses"`
 	Repo      []step `json:"repo"`
-	// Graphql answers gh api graphql, Compare a gh api path with /compare/ and
-	// Update gh pr update-branch.
+	// Graphql answers gh api graphql and Compare a gh api path with /compare/.
 	Graphql  []step `json:"graphql"`
 	Compare  []step `json:"compare"`
-	Update   []step `json:"update"`
 	NoBucket bool   `json:"no_bucket"`
+	// HeadRepo and HeadRef name a bare repository and a ref in it. The commit
+	// of the ref replaces headPlaceholder in an answer.
+	HeadRepo string `json:"head_repo"`
+	HeadRef  string `json:"head_ref"`
 }
 
 func main() {
@@ -122,8 +125,6 @@ func main() {
 		list = &st.Graphql
 	case "compare":
 		list = &st.Compare
-	case "update-branch":
-		list = &st.Update
 	case "view":
 		list = &st.View
 	case "merge":
@@ -153,10 +154,21 @@ func main() {
 			os.Exit(99)
 		}
 	}
+	if st.HeadRepo != "" && strings.Contains(s.Stdout, headPlaceholder) {
+		out, err := exec.Command("git", "--git-dir="+st.HeadRepo, "rev-parse", "--verify", st.HeadRef).Output() //nolint:gosec,noctx // a test program with a repository of the test
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(99)
+		}
+		s.Stdout = strings.ReplaceAll(s.Stdout, headPlaceholder, strings.TrimSpace(string(out)))
+	}
 	fmt.Fprint(os.Stdout, s.Stdout)
 	fmt.Fprint(os.Stderr, s.Stderr)
 	os.Exit(s.Exit)
 }
+
+// headPlaceholder stands for the head commit of HeadRef in an answer.
+const headPlaceholder = "@HEAD@"
 
 // isCommitPath tells a path that ends in /commits/<ref> with no further segment.
 func isCommitPath(path string) bool {
