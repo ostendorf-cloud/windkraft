@@ -206,3 +206,13 @@ func TestPushFailsWhenTheCheckFails(t *testing.T) {
 		t.Fatal("the push went through without the check")
 	}
 }
+
+func TestPushReadsARootCommitWithAnySettingOfGit(t *testing.T) {
+	b := newBranch(t)
+	testutil.Git(t, b.worktree, "config", "log.showRoot", "false")
+	// A task branch with a history of its own: its first commit has no parent.
+	testutil.Git(t, b.worktree, "switch", "--quiet", "--orphan", "fresh")
+	b.commit("feat: start over", map[string]string{"a.txt": fakeToken + "\n"})
+	testutil.Git(t, b.worktree, "branch", "--quiet", "-M", branchOf(8))
+	one(t, b.push(), "a.txt", secrets.Pattern)
+}

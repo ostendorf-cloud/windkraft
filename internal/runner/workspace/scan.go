@@ -76,7 +76,7 @@ func (w *Workspace) scanPush(ctx context.Context, worktree, ref, defaultBranch s
 	// the repository: no external diff, no text conversion, fixed prefixes, and
 	// every file read as text.
 	args := []string{
-		"--no-replace-objects", "-c", "core.quotePath=false", "-c", "log.showSignature=false",
+		"--no-replace-objects", "-c", "core.quotePath=false", "-c", "log.showSignature=false", "-c", "log.showRoot=true",
 		"log", "--no-color", "--no-decorate", "--no-notes", "--no-show-signature", "--encoding=UTF-8",
 		"--format=%x00%H%x00%B%x00", "--patch", "--text", "--no-ext-diff", "--no-textconv", "--no-relative",
 		"--find-renames", "--unified=0", "--inter-hunk-context=0", "--submodule=short", "--diff-merges=remerge",
