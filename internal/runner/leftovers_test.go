@@ -107,6 +107,22 @@ func leftoverPID(t *testing.T, dir string) int {
 	return pid
 }
 
+// pidLines returns the lines of the log that carry the field pid=<pid> as a
+// whole field, so pid=12 does not match pid=123.
+func pidLines(log string, pid int) []string {
+	field := "pid=" + strconv.Itoa(pid)
+	var out []string
+	for _, line := range strings.Split(log, "\n") {
+		for _, f := range strings.Fields(line) {
+			if f == field {
+				out = append(out, line)
+				break
+			}
+		}
+	}
+	return out
+}
+
 func TestLeftoverOfARunEndsWithItsResult(t *testing.T) {
 	g, logs, dir := leftoverRig(t, "detach")
 	other := startLinger(t, uuid.New(), false)
@@ -122,12 +138,16 @@ func TestLeftoverOfARunEndsWithItsResult(t *testing.T) {
 		t.Errorf("the process %d of another run was ended", other)
 	}
 	log := logs.String()
-	for _, want := range []string{"ended a process the run left behind", "name=fakeagent", "pid=" + strconv.Itoa(pid), "age=", "signal=SIGTERM"} {
-		if !strings.Contains(log, want) {
-			t.Errorf("the log lacks %q:\n%s", want, log)
+	lines := pidLines(log, pid)
+	if len(lines) != 1 {
+		t.Fatalf("want one log line for pid %d, got %d:\n%s", pid, len(lines), log)
+	}
+	for _, want := range []string{"ended a process the run left behind", "name=fakeagent", "age=", "signal=SIGTERM"} {
+		if !strings.Contains(lines[0], want) {
+			t.Errorf("the line of pid %d lacks %q:\n%s", pid, want, log)
 		}
 	}
-	if strings.Contains(log, "pid="+strconv.Itoa(other)) {
+	if len(pidLines(log, other)) != 0 {
 		t.Errorf("the log names the process of another run:\n%s", log)
 	}
 }
@@ -143,8 +163,13 @@ func TestLeftoverThatIgnoresSIGTERMEndsWithSIGKILL(t *testing.T) {
 	if alive(pid) {
 		t.Errorf("the process %d survived", pid)
 	}
-	if log := logs.String(); !strings.Contains(log, "signal=SIGKILL") || strings.Contains(log, "signal=SIGTERM") {
-		t.Errorf("the log must say SIGKILL once:\n%s", log)
+	log := logs.String()
+	lines := pidLines(log, pid)
+	if len(lines) != 1 {
+		t.Fatalf("want one log line for pid %d, got %d:\n%s", pid, len(lines), log)
+	}
+	if !strings.Contains(lines[0], "name=fakeagent") || !strings.Contains(lines[0], "signal=SIGKILL") || strings.Contains(lines[0], "signal=SIGTERM") {
+		t.Errorf("the line of pid %d must say SIGKILL only:\n%s", pid, log)
 	}
 }
 
@@ -192,8 +217,10 @@ func TestLeftoverEndsAfterAStopAndATimeout(t *testing.T) {
 			if alive(pid) {
 				t.Errorf("the process %d the run left behind still lives", pid)
 			}
-			if log := logs.String(); !strings.Contains(log, "ended a process the run left behind") {
-				t.Errorf("the log lacks the line:\n%s", log)
+			log := logs.String()
+			lines := pidLines(log, pid)
+			if len(lines) != 1 || !strings.Contains(lines[0], "ended a process the run left behind") {
+				t.Errorf("want one line for pid %d with the message:\n%s", pid, log)
 			}
 		})
 	}
