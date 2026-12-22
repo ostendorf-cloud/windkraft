@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os/exec"
@@ -92,19 +93,36 @@ func (c Claude) Command(spec Spec) (Command, error) {
 	} else {
 		args = append(args, "--session-id", spec.SessionID)
 	}
-	if c.StatusLineCommand != "" {
-		settings, err := StatusLineSettings(c.StatusLineCommand)
-		if err != nil {
-			return Command{}, fmt.Errorf("status line settings: %w", err)
-		}
-		args = append(args, "--settings", settings)
+	settings, err := claudeSettings(c.StatusLineCommand)
+	if err != nil {
+		return Command{}, fmt.Errorf("settings: %w", err)
 	}
+	args = append(args, "--settings", settings)
 	prompt := Prompt
 	if spec.Resume {
 		prompt = ResumePrompt
 	}
 	args = append(args, "--", prompt)
 	return Command{Path: c.Binary, Args: args}, nil
+}
+
+// claudeSettings is the JSON for the option --settings of Claude Code.
+//
+// attribution is always empty, which hides the lines: Claude Code otherwise tells the agent to
+// name itself in commit messages and pull request descriptions, and the built-in workflows forbid
+// that. The option wins over the settings of the user.
+//
+// A command that is not empty is set as the status line command. Claude Code runs it after each
+// answer and hands it a JSON with the session on stdin. That JSON is where the program shows the
+// limits of the plan, so the command is the runner itself, which keeps the JSON in a file.
+// command is a shell line.
+func claudeSettings(command string) (string, error) {
+	settings := map[string]any{"attribution": map[string]any{"commit": "", "pr": ""}}
+	if command != "" {
+		settings["statusLine"] = map[string]any{"type": "command", "command": command}
+	}
+	b, err := json.Marshal(settings)
+	return string(b), err
 }
 
 // DetectUsageLimit reads the tail of the output.
