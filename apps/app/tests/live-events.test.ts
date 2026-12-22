@@ -70,6 +70,10 @@ function setup() {
 }
 
 describe('queryKeysForEvent', () => {
+  it('reads the scheduler again for a task: a check starts and ends without a run event', () => {
+    expect(queryKeysForEvent('task')).toContain('scheduler')
+  })
+
   it('names the query roots of every event', () => {
     // `resync` means everything and names no family.
     for (const name of eventNames.filter((item) => item !== 'resync')) {

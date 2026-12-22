@@ -4,7 +4,7 @@ import { computed, reactive, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { pickViewStatus, useQueryParam } from '../app/composables/useViewState'
 import { useFormat } from '../app/composables/useFormat'
-import { statesForFilter } from '../app/composables/useTaskFilters'
+import { statesForFilter, stepStatusesForFilter } from '../app/composables/useTaskFilters'
 
 // The composables use the auto-imports of Nuxt. The test provides what they name.
 beforeEach(() => {
@@ -29,6 +29,19 @@ describe('statesForFilter', () => {
   it('ignores an unknown value and none', () => {
     expect(statesForFilter('nope')).toBeUndefined()
     expect(statesForFilter(null)).toBeUndefined()
+  })
+})
+
+describe('stepStatusesForFilter', () => {
+  it('maps running to a live run or check, and waiting to a wait for a slot', () => {
+    expect(stepStatusesForFilter('running')).toEqual(['running', 'checking'])
+    expect(stepStatusesForFilter('waiting')).toEqual(['waiting'])
+    expect(statesForFilter('running')).toBeUndefined()
+  })
+
+  it('ignores every other value', () => {
+    expect(stepStatusesForFilter('active')).toBeUndefined()
+    expect(stepStatusesForFilter(null)).toBeUndefined()
   })
 })
 

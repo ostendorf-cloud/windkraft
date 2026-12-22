@@ -122,7 +122,9 @@
     "state": "State",
     "priority": "Priority",
     "project": "Project",
-    "release": "Release"
+    "release": "Release",
+    "running": "Running",
+    "waitingForSlot": "Waiting for a slot"
   },
   "task": {
     "state": {
@@ -348,7 +350,8 @@
     "empty": {
       "title": "No tasks found",
       "text": "Nothing here yet, or no task matches the filters. To add one, choose a project and describe the work. An agent starts on it at the first step of the workflow."
-    }
+    },
+    "waitingForSlot": "{count} task waits for a slot in all projects | {count} tasks wait for a slot in all projects"
   },
   "sessions": {
     "scope": {
@@ -1464,7 +1467,9 @@
     "working": "Work in progress",
     "paused": "paused until {time}",
     "limit": "{percent}, {time}",
-    "unavailable": "n/a"
+    "unavailable": "n/a",
+    "running": "{count} running | {count} running",
+    "runningLabel": "{count} running, show tasks | {count} running, show tasks"
   },
   "signIn": {
     "agent": {

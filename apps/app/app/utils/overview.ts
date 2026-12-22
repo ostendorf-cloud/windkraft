@@ -251,7 +251,17 @@ export function agentCounts(
   }
 }
 
-/** The left side of the status line: the count of what needs the person only when it is above zero, and whether work is in progress. */
-export function statusLineLeft(counts: AgentCounts): { needYou: number | null; working: boolean } {
-  return { needYou: counts.waiting > 0 ? counts.waiting : null, working: counts.working > 0 }
+/**
+ * The left side of the status line: the count of what needs the person only when it is above zero, the count
+ * of running tasks, also at zero and `null` until the scheduler answered, and whether work is in progress.
+ */
+export function statusLineLeft(
+  counts: AgentCounts,
+  runningTasks?: number,
+): { needYou: number | null; running: number | null; working: boolean } {
+  return {
+    needYou: counts.waiting > 0 ? counts.waiting : null,
+    running: runningTasks ?? null,
+    working: counts.working > 0,
+  }
 }
