@@ -83,6 +83,11 @@ INSERT INTO runners (id, name, enabled, token_hash, last_seen_at, version, agent
 (pg_temp.u(404), 'runner-signed-out', true, pg_temp.hash('demo runner 4'), pg_temp.ago(1), '0.7.1', '{antigravity,opencode}', '{}', true, NULL, NULL, pg_temp.ago(60*24*9)),
 (pg_temp.u(405), 'runner-disabled-with-a-very-long-name-that-fills-the-field', false, pg_temp.hash('demo runner 5'), pg_temp.ago(60*24*14), '0.6.2', '{opencode}', '{}', false, NULL, NULL, pg_temp.ago(60*24*60));
 
+-- A runner whose host cannot prepare a run: it takes no work until its own check passes.
+INSERT INTO runners (id, name, enabled, token_hash, last_seen_at, version, agent_types, problems, read_access, created_at, not_ready_cause, not_ready_reason, not_ready_since, not_ready_repository_url) VALUES
+(pg_temp.u(406), 'runner-not-ready', true, pg_temp.hash('demo runner 6'), pg_temp.ago(0), '0.7.1', '{claude}', '{}', true, pg_temp.ago(60*24*8), 'login',
+ E'git fetch failed: fatal: could not read Username for ''https://github.com'': terminal prompts disabled', pg_temp.ago(35), 'https://github.com/example-org/shop-frontend');
+
 INSERT INTO runner_capacities (runner_id, agent_type, slots, account, sign_in_state, sign_in_kind, sign_in_ends_at, sign_in_reason, sign_in_checked_at) VALUES
 (pg_temp.u(401), 'claude', 3, 'team-anthropic', 'signed_in', 'subscription', pg_temp.ahead(60*24*20), NULL, pg_temp.ago(5)),
 (pg_temp.u(401), 'codex', 2, 'team-openai', 'signed_in', 'api_key', NULL, NULL, pg_temp.ago(5)),
@@ -92,7 +97,8 @@ INSERT INTO runner_capacities (runner_id, agent_type, slots, account, sign_in_st
 (pg_temp.u(403), 'codex', 1, NULL, 'unknown', NULL, NULL, NULL, NULL),
 (pg_temp.u(404), 'antigravity', 2, 'google-lab', 'signed_out', 'subscription', pg_temp.ago(60*24), 'expired', pg_temp.ago(2)),
 (pg_temp.u(404), 'opencode', 1, 'local-models', 'signed_in', 'api_key', NULL, NULL, pg_temp.ago(2)),
-(pg_temp.u(405), 'opencode', 0, 'local-models', 'unknown', NULL, NULL, NULL, NULL);
+(pg_temp.u(405), 'opencode', 0, 'local-models', 'unknown', NULL, NULL, NULL, NULL),
+(pg_temp.u(406), 'claude', 2, 'team-anthropic', 'signed_in', 'subscription', pg_temp.ahead(60*24*20), NULL, pg_temp.ago(5));
 
 INSERT INTO runner_samples (runner_id, sampled_at, cpu_percent, memory_used_bytes, memory_total_bytes, disk_used_bytes, disk_total_bytes, uptime_seconds)
 SELECT pg_temp.u(r.id), pg_temp.ago(s.n * 5), r.cpu + (s.n % 7) * 4, r.mem + s.n * 20000000, 17179869184, r.disk + s.n * 5000000, 214748364800, r.up - s.n * 300
@@ -151,7 +157,7 @@ INSERT INTO projects (id, name, repository_url, workflow_id, archived, default_a
 
 INSERT INTO project_runners (project_id, runner_id) VALUES
 (pg_temp.u(201), pg_temp.u(401)), (pg_temp.u(201), pg_temp.u(403)),
-(pg_temp.u(202), pg_temp.u(401)),
+(pg_temp.u(202), pg_temp.u(401)), (pg_temp.u(202), pg_temp.u(406)),
 (pg_temp.u(203), pg_temp.u(401)), (pg_temp.u(203), pg_temp.u(404)),
 (pg_temp.u(204), pg_temp.u(402));
 
@@ -233,6 +239,10 @@ INSERT INTO tasks (id, project_id, title, description, priority, state, step_key
 (pg_temp.u(310), pg_temp.u(201), 'Show the version of the runner in the list', 'The list shows the name and the account only.', 'normal', 'active', 'ci', 'checking', pg_temp.ago(14), 'research', pg_temp.u(401), 'user', pg_temp.u(103), pg_temp.ago(14), pg_temp.ago(60*30), pg_temp.ago(14), 'everything', NULL),
 (pg_temp.u(328), pg_temp.u(202), 'Replace the cart icon', 'The new icon is in the design file.', 'normal', 'active', 'wait_for_merge', 'checking', pg_temp.ago(60*20), 'research', pg_temp.u(401), 'user', pg_temp.u(102), pg_temp.ago(60*20), pg_temp.ago(60*24*3), pg_temp.ago(60*20), 'owner_decisions', NULL),
 (pg_temp.u(331), pg_temp.u(203), 'Straßennamen mit Umlauten richtig sortieren', 'Ä, Ö und Ü gehören zu A, O und U. Das ß wie ss. Die Sortierung soll in der Datenbank passieren.', 'normal', 'active', 'review', 'running', pg_temp.ago(7), 'research', pg_temp.u(404), 'user', pg_temp.u(103), pg_temp.ago(7), pg_temp.ago(60*24*2), pg_temp.ago(7), 'everything', NULL);
+
+-- A task that waits for its runner, which is not ready.
+INSERT INTO tasks (id, project_id, title, description, priority, state, step_key, step_status, step_entered_at, entry_step_key, runner_id, created_by, created_by_user_id, state_changed_at, created_at, updated_at) VALUES
+(pg_temp.u(342), pg_temp.u(202), 'Show the delivery date in the cart', 'The cart names the day the parcel arrives.', 'normal', 'active', 'implement', 'waiting', pg_temp.ago(30), 'research', pg_temp.u(406), 'user', pg_temp.u(102), pg_temp.ago(30), pg_temp.ago(60*2), pg_temp.ago(30));
 
 -- Tasks that need attention: every reason.
 INSERT INTO tasks (id, project_id, title, description, priority, state, step_key, entry_step_key, runner_id, created_by, created_by_user_id, attention_reason, attention_detail, attention_at, state_changed_at, created_at, updated_at) VALUES
