@@ -171,6 +171,7 @@ func TestHelloAndWelcome(t *testing.T) {
 	if n := e.bus.count(events.KindRunner, e.runnerID); n == 0 {
 		t.Error("no runner event")
 	}
+	e.waitReady()
 	if got := e.hub.Connected(); len(got) != 1 || got[0].ID != e.runnerID || !slices.Equal(got[0].AgentTypes, []string{"claude", "codex", "opencode"}) {
 		t.Errorf("Connected = %+v", got)
 	}
@@ -241,6 +242,7 @@ func TestNewerConnectionReplacesTheOlder(t *testing.T) {
 		t.Errorf("close code of the older connection = %d, want %d", got, wire.CloseReplaced)
 	}
 	noRecv(t, e.reports.disconnected, "RunnerDisconnected for the replaced connection")
+	e.waitReady()
 	if got := e.hub.Connected(); len(got) != 1 {
 		t.Errorf("Connected = %+v", got)
 	}
@@ -282,6 +284,7 @@ func TestRunWithOutput(t *testing.T) {
 	c, _ := e.connect(wire.Hello{Version: "1"})
 	recv(t, e.reports.hellos, "hello")
 
+	e.waitReady()
 	err := e.hub.StartRun(t.Context(), e.runnerID, engine.RunStart{ //nolint:gosec // A made-up token of a test.
 		RunID: s.RunID, SessionID: s.SessionID, TaskID: s.TaskID, TaskNumber: s.Number, Branch: "feat/in-the-frame", BranchPushed: true, StepKey: "implement",
 		RepositoryURL: "https://github.com/o/r", DefaultBranch: "main", AgentType: "claude", Model: "m",
@@ -759,6 +762,7 @@ func TestUnknownFramesAreIgnored(t *testing.T) {
 	c.sendJSON(map[string]any{"type": "from_the_future", "x": 1})
 	c.sendJSON(wire.Heartbeat{Type: wire.TypeHeartbeat})
 	noRecv(t, e.reports.disconnected, "a disconnect after an unknown frame")
+	e.waitReady()
 	if len(e.hub.Connected()) != 1 {
 		t.Error("the runner was dropped")
 	}

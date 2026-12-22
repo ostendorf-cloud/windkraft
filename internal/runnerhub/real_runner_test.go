@@ -108,6 +108,7 @@ func TestRealRunnerAgainstTheHub(t *testing.T) {
 	}
 
 	s := e.seedRun(e.runnerID, "starting")
+	e.waitReady()
 	err = e.hub.StartRun(t.Context(), e.runnerID, engine.RunStart{
 		RunID: s.RunID, SessionID: s.SessionID, TaskID: s.TaskID, TaskNumber: s.Number, Branch: fmt.Sprintf("windkraft/%d", s.Number), StepKey: "implement",
 		RepositoryURL: "https://github.com/example/shop", DefaultBranch: "main", AgentType: "claude", Model: "sonnet",

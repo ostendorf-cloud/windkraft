@@ -520,7 +520,7 @@ func TestRunnerConnectedReconciles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunnerConnected: %v", err)
 	}
-	// The run the runner does not list is lost and counts as a failed run: it repeats.
+	// The run the runner does not list is lost: an interruption, so the task waits again.
 	if st, status := e.state(lostTask.Id); st != "active" || status != "waiting" {
 		t.Errorf("task of the lost run = %s/%s", st, status)
 	}
@@ -529,10 +529,11 @@ func TestRunnerConnectedReconciles(t *testing.T) {
 	if state != "lost" {
 		t.Errorf("lost run state = %s", state)
 	}
-	var failures int
-	_ = e.pool.QueryRow(t.Context(), "SELECT failures FROM task_step_counters WHERE task_id = $1", lostTask.Id).Scan(&failures)
-	if failures != 1 {
-		t.Errorf("failures = %d", failures)
+	if failures, interruptions := e.counted(lostTask.Id); failures != 0 || interruptions != 1 {
+		t.Errorf("failures = %d, interruptions = %d, want 0 and 1", failures, interruptions)
+	}
+	if len(rec.LostRuns) != 1 || rec.LostRuns[0] != lost.RunID {
+		t.Errorf("lost runs = %v, want %s", rec.LostRuns, lost.RunID)
 	}
 	if len(rec.StopRuns) != 1 || rec.StopRuns[0] != unwanted {
 		t.Errorf("stop runs = %v", rec.StopRuns)

@@ -123,6 +123,8 @@ type Reports interface {
 	// CheckRepeating is called for a check_repeat frame: the failed checks of
 	// a pending check run again, or with no name none does any more.
 	CheckRepeating(ctx context.Context, checkID uuid.UUID, names []string) error
+	// Wake is called when a connection became ready for runs.
+	Wake()
 	// CleanupFinished is called for a cleanup_finished frame.
 	CleanupFinished(ctx context.Context, runnerID, taskID uuid.UUID) error
 }
@@ -151,6 +153,7 @@ type Hello struct {
 // Reconcile is the answer to a hello.
 type Reconcile struct {
 	StopRuns     []uuid.UUID  // runs the runner has and the server no longer wants
+	LostRuns     []uuid.UUID  // runs the runner does not list: no start of them may follow
 	ResendChecks []CheckStart // pending checks the runner does not list
 	CleanupTasks []CleanupTask
 }
@@ -164,10 +167,12 @@ type CleanupTask struct {
 
 // RunFinished is the finished frame of a run.
 type RunFinished struct {
-	ExitCode        *int
-	OutputSize      int64
-	TimedOut        bool
-	Stopped         bool
+	ExitCode   *int
+	OutputSize int64
+	TimedOut   bool
+	Stopped    bool
+	// Interrupted tells that the runner shut down or restarted during the run.
+	Interrupted     bool
 	UsageLimit      bool
 	UsageLimitUntil *time.Time
 	Result          *string // raw content of the result file

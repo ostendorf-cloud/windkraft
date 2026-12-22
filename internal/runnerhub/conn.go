@@ -67,6 +67,11 @@ type conn struct {
 	agentTypes []string
 	// reportsSignIn is set once the runner sent a sign_in_status. Only such a runner gets sign_in frames.
 	reportsSignIn atomic.Bool
+	// ready is set once the engine compared the hello. Only then is the
+	// connection used for runs.
+	ready atomic.Bool
+	// lost are the runs the comparison lost. It is written before ready is set.
+	lost map[uuid.UUID]bool
 
 	closeOnce sync.Once
 	closing   atomic.Bool
@@ -388,7 +393,9 @@ func (c *conn) ownedRun(runID uuid.UUID) (*owned, error) {
 	return nil, nil //nolint:nilnil // Not this runner's run.
 }
 
-// connect makes the connection visible to the engine and acts on its answer.
+// connect registers the connection, asks the engine about the hello and acts on
+// its answer. Runs go out on the connection only after that: a run started
+// before the comparison would be missing from the hello and count as lost.
 // The lock of the runner keeps "arrived" and "left" in the order they happened:
 // the engine never hears about the end of an older connection after the start
 // of a newer one.
@@ -443,6 +450,15 @@ func (c *conn) connect(ctx context.Context, hello helloContent) bool {
 	for _, ch := range rec.ResendChecks {
 		_ = c.sendJSON(checkFrame(ch))
 	}
+	c.lost = make(map[uuid.UUID]bool, len(rec.LostRuns))
+	for _, id := range rec.LostRuns {
+		c.lost[id] = true
+	}
+	// Ready comes after the frames above, so a start never overtakes them.
+	defer func() {
+		c.ready.Store(true)
+		h.reports.Wake()
+	}()
 	for _, t := range rec.CleanupTasks {
 		h.mu.Lock()
 		if h.cleanups[c.runnerID] == nil {
@@ -995,7 +1011,7 @@ func (c *conn) onFinished(ctx context.Context, f *wire.Finished) bool {
 	c.recordUsage(ctx, f)
 
 	err = h.reports.RunFinished(ctx, f.RunID, engine.RunFinished{
-		ExitCode: f.ExitCode, OutputSize: f.OutputSize, TimedOut: f.TimedOut, Stopped: f.Stopped,
+		ExitCode: f.ExitCode, OutputSize: f.OutputSize, TimedOut: f.TimedOut, Stopped: f.Stopped, Interrupted: f.Interrupted,
 		UsageLimit: f.UsageLimit, UsageLimitUntil: usageLimitUntil(f), Result: f.Result, Error: f.Error,
 		BranchMoved: f.BranchMoved, Pushed: f.Pushed, DiffIdentity: f.DiffIdentity,
 	})

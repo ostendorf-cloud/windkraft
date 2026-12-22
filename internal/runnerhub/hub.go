@@ -198,12 +198,15 @@ func OriginPatterns(origins []string) []string {
 	return out
 }
 
-// Connected lists the runners with a live connection.
+// Connected lists the runners with a live connection whose hello was compared.
 func (h *Hub) Connected() []engine.ConnectedRunner {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	out := make([]engine.ConnectedRunner, 0, len(h.conns))
 	for id, c := range h.conns {
+		if !c.ready.Load() {
+			continue
+		}
 		out = append(out, engine.ConnectedRunner{ID: id, AgentTypes: append([]string(nil), c.agentTypes...)})
 	}
 	return out
@@ -261,13 +264,18 @@ func (h *Hub) sendJSON(runnerID uuid.UUID, frame any) error {
 	return c.sendJSON(frame)
 }
 
-// StartRun sends a start frame.
+// StartRun sends a start frame. It is engine.ErrRunnerGone while the hello of
+// the connection is not compared yet, and for a run the comparison lost.
 func (h *Hub) StartRun(_ context.Context, runnerID uuid.UUID, s engine.RunStart) error {
+	c := h.conn(runnerID)
+	if c == nil || !c.ready.Load() || c.lost[s.RunID] {
+		return engine.ErrRunnerGone
+	}
 	var readonly []wire.ReadonlyRepository
 	for _, r := range s.ReadonlyRepositories {
 		readonly = append(readonly, wire.ReadonlyRepository{RepositoryURL: r.URL, DefaultBranch: r.DefaultBranch})
 	}
-	return h.sendJSON(runnerID, wire.Start{
+	return c.sendJSON(wire.Start{
 		Type: wire.TypeStart, RunID: s.RunID, SessionID: s.SessionID, TaskID: s.TaskID, TaskNumber: s.TaskNumber, Branch: s.Branch, BranchPushed: s.BranchPushed,
 		InitiativeID: scratchKey(s),
 		StepKey:      s.StepKey, Resume: s.Resume, RepositoryURL: s.RepositoryURL, DefaultBranch: s.DefaultBranch,
