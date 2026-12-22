@@ -333,7 +333,7 @@ func TestPrepareDownloads(t *testing.T) {
 
 func TestPrepareLoginKeys(t *testing.T) {
 	t.Parallel()
-	for _, key := range []string{"git-name", "git-email", "gh-token"} {
+	for _, key := range []string{"git-name", "git-email", "gh-token", "signing-key"} {
 		t.Run("missing "+key, func(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t)
@@ -349,20 +349,6 @@ func TestPrepareLoginKeys(t *testing.T) {
 			}
 		})
 	}
-	t.Run("no signing key means no signing", func(t *testing.T) {
-		t.Parallel()
-		f := newFixture(t)
-		if err := os.Remove(filepath.Join(f.options.LoginDir, "signing-key")); err != nil {
-			t.Fatal(err)
-		}
-		f.prepare(t)
-		if got := read(t, f.options.RunDir, "gitconfig"); strings.Contains(got, "gpgsign") {
-			t.Errorf("gitconfig signs: %q", got)
-		}
-		if _, err := os.Stat(filepath.Join(f.options.RunDir, "signing_key")); err == nil {
-			t.Error("there is a signing key")
-		}
-	})
 	t.Run("a key that cannot be read as a key is not printed", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)

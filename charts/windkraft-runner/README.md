@@ -43,7 +43,7 @@ Kubernetes: `>=1.30.0-0`
 | imageRepository | string | `"ghcr.io/ostendorf-cloud/windkraft-runner"` | Repository of the runner image. |
 | imageTag | string | `""` | Tag of the runner image. Empty means the `appVersion` of the chart. |
 | logLevel | string | `"info"` | Log level of the runner: `debug`, `info`, `warn` or `error`. |
-| loginSecretName | string | `""` | Required. Name of the existing Secret with the logins of git and GitHub. It has the keys `git-name`, `git-email`, `gh-token` and, to sign commits, `signing-key` (an OpenSSH private key without a passphrase). The chart never takes a value. |
+| loginSecretName | string | `""` | Required. Name of the existing Secret with the logins of git and GitHub. It has the keys `git-name`, `git-email`, `gh-token` and `signing-key`, all required. `signing-key` is an OpenSSH private key without a passphrase. The chart never takes a value. |
 | nameOverride | string | `""` | Replaces the chart name in resource names. |
 | networkPolicyBlockedCidrs | list | `[]` | More IPv4 ranges the pod may not reach, beside the private, shared, loopback, link-local and multicast ones, for example the public address of your home as `203.0.113.7/32`. |
 | networkPolicyEnabled | bool | `true` | Create the NetworkPolicy of the pod. Nothing comes in. Out go DNS to the cluster DNS and public IPv4 addresses. It only works with a network plugin that enforces NetworkPolicy. |

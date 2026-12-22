@@ -60,19 +60,19 @@ type login struct {
 // readLogin reads the keys of the Secret. An error names keys, never a value.
 func readLogin(dir string) (login, error) {
 	var errs []error
-	read := func(key string, required bool) string {
+	read := func(key string) string {
 		data, err := os.ReadFile(filepath.Join(dir, key)) //nolint:gosec // a fixed key below the mount of the Secret
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			errs = append(errs, fmt.Errorf("read the key %s of the login Secret: %w", key, err))
 			return ""
 		}
 		value := strings.TrimSpace(string(data))
-		if value == "" && required {
+		if value == "" {
 			errs = append(errs, fmt.Errorf("the login Secret has no key %s, or it is empty", key))
 		}
 		return value
 	}
-	l := login{name: read(keyGitName, true), email: read(keyGitEmail, true), token: read(keyGhToken, true), signingKey: read(keySigningKey, false)}
+	l := login{name: read(keyGitName), email: read(keyGitEmail), token: read(keyGhToken), signingKey: read(keySigningKey)}
 	// A line break or a space would change the YAML of gh.
 	if strings.ContainsAny(l.token, " \t\r\n") {
 		errs = append(errs, fmt.Errorf("the key %s of the login Secret holds white space", keyGhToken))
@@ -82,19 +82,18 @@ func readLogin(dir string) (login, error) {
 
 // writeLogins writes the files of git and gh, with the content a host setup writes.
 func writeLogins(dir string, l login) error {
-	gitconfig := "# Written by runner-pod when the pod starts.\n" + setup.GitUserName(l.name) + setup.GitUserEmail(l.email) + setup.GitCredential()
-	files := map[string][]byte{filepath.Join("gh", "hosts.yml"): setup.GhHosts(l.token)}
-	if l.signingKey != "" {
-		line, err := setup.PublicLine(l.email, l.signingKey)
-		if err != nil {
-			return fmt.Errorf("the key %s of the login Secret: %w", keySigningKey, err)
-		}
-		key, signers := filepath.Join(dir, "signing_key"), filepath.Join(dir, "allowed_signers")
-		gitconfig += setup.GitSigning(key, signers)
-		files["signing_key"] = []byte(l.signingKey + "\n")
-		files["allowed_signers"] = []byte(line)
+	line, err := setup.PublicLine(l.email, l.signingKey)
+	if err != nil {
+		return fmt.Errorf("the key %s of the login Secret: %w", keySigningKey, err)
 	}
-	files["gitconfig"] = []byte(gitconfig)
+	key, signers := filepath.Join(dir, "signing_key"), filepath.Join(dir, "allowed_signers")
+	gitconfig := "# Written by runner-pod when the pod starts.\n" + setup.GitUserName(l.name) + setup.GitUserEmail(l.email) + setup.GitCredential() + setup.GitSigning(key, signers)
+	files := map[string][]byte{
+		filepath.Join("gh", "hosts.yml"): setup.GhHosts(l.token),
+		"gitconfig":                      []byte(gitconfig),
+		"signing_key":                    []byte(l.signingKey + "\n"),
+		"allowed_signers":                []byte(line),
+	}
 	if err := os.MkdirAll(filepath.Join(dir, "gh"), 0o700); err != nil {
 		return fmt.Errorf("make the folder of the logins: %w", err)
 	}
@@ -173,7 +172,7 @@ func Prepare(ctx context.Context, o PrepareOptions) error {
 	if err := writeLogins(o.RunDir, l); err != nil {
 		return err
 	}
-	logger(o.Log).Info("logins written", "signing", l.signingKey != "")
+	logger(o.Log).Info("logins written")
 	// Before the downloads: it makes room for them.
 	if err := o.removeDisabled(agents); err != nil {
 		return err
