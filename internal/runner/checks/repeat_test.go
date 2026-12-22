@@ -528,3 +528,129 @@ func TestMergeRepeatsFailedChecksAfterTheRebase(t *testing.T) {
 		}
 	})
 }
+
+func TestMergeRepeatsFailedChecksDuringTheWait(t *testing.T) {
+	const text = "Failed first and passed on the repeat: build."
+	pending := look{buildGoing, nil}
+	redNextToPending := look{[]ghCheck{{"build", "fail", 11}, {"lint", "pending", 12}}, nil}
+	head, merged := view("OPEN", headSHA, "Why."), view("MERGED", headSHA, "")
+
+	// told holds the calls of OnRepeat of the last merge.
+	var told []string
+	merge := func(t *testing.T, s script, rebase checks.Rebase) (checks.Result, [][]string) {
+		t.Helper()
+		told = nil
+		dir := fakeGH(t, s, true)
+		res, err := newChecker().Run(t.Context(), checks.Request{
+			Action: gen.MergePullRequest, RepositoryURL: repoURL, PullRequestURL: prURL, Timeout: 20 * time.Second,
+			Rebase:   rebase,
+			OnRepeat: func(names []string) { told = append(told, strings.Join(names, ",")) },
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res, calls(t, dir)
+	}
+	pinned := func(t *testing.T, all [][]string) {
+		t.Helper()
+		if call := findCall(all, "pr merge"); !strings.Contains(strings.Join(call, "\x00"), "--match-head-commit\x00"+headSHA) {
+			t.Fatalf("merge call %q", call)
+		}
+	}
+
+	for name, looks := range map[string][]look{
+		"pending, then red":        {pending, firstRed, inRepeat, passedAgain},
+		"red next to pending":      {redNextToPending, firstRed, inRepeat, passedAgain},
+		"the repeat takes a while": {pending, firstRed, firstRed, inRepeat, passedAgain},
+	} {
+		t.Run(name+", repeated, green: direct", func(t *testing.T) {
+			s := scriptOf(false, looks...)
+			// Start, the looks of the wait and the look after it, after merge.
+			s.View = append(slices.Repeat([]step{head}, len(looks)+1), merged)
+			res, all := merge(t, s, nil)
+			if res.Outcome != wire.OutcomeOK || res.Detail != text {
+				t.Fatalf("got %+v", res)
+			}
+			if got := posts(all); !slices.Equal(got, []string{rerunPath(11)}) {
+				t.Fatalf("POST calls %q", got)
+			}
+			if !slices.Equal(told, []string{"build"}) {
+				t.Fatalf("told %q", told)
+			}
+			pinned(t, all)
+		})
+	}
+	t.Run("repeated, green: queue", func(t *testing.T) {
+		s := scriptOf(false, pending, firstRed, inRepeat, passedAgain)
+		s.Graphql = []step{queueStep(true, "OPEN", false, 0, ""), queueStep(true, "MERGED", false, 0, "")}
+		res, all := merge(t, s, nil)
+		if res.Outcome != wire.OutcomeOK || res.Detail != text {
+			t.Fatalf("got %+v", res)
+		}
+		pinned(t, all)
+	})
+	// The wait after the edit of the text looks at the same head commit again.
+	for name, jobs := range map[string][]step{
+		"both waits name the repeat":      {jobsStep("build", "failure", "lint", "success")},
+		"only the first wait can name it": {{Stderr: "HTTP 404", Exit: 1}},
+	} {
+		t.Run("repeated, then the text is signed off: "+name, func(t *testing.T) {
+			s := scriptOf(false, pending, firstRed, inRepeat, passedAgain, passedAgain)
+			s.Jobs = jobs
+			s.Repo, s.Edit = []step{{Stdout: "PR_BODY\n"}}, []step{{}}
+			s.Graphql = []step{queueStep(true, "OPEN", false, 0, ""), queueStep(true, "MERGED", false, 0, "")}
+			res, all := merge(t, s, nil)
+			if res.Outcome != wire.OutcomeOK || res.Detail != text {
+				t.Fatalf("got %+v", res)
+			}
+			if findCall(all, "PATCH") == nil {
+				t.Fatal("the text was not edited")
+			}
+			pinned(t, all)
+		})
+	}
+	t.Run("repeated, still red", func(t *testing.T) {
+		res, all := merge(t, scriptOf(false, pending, firstRed, inRepeat, redAgain), nil)
+		if res.Outcome != wire.OutcomeFailed || res.Detail != "Checks failed: build. They were repeated once for this commit." {
+			t.Fatalf("got %+v", res)
+		}
+		if call := findCall(all, "pr merge"); call != nil {
+			t.Fatalf("merge call %q", call)
+		}
+	})
+	t.Run("red at the start with none pending is not repeated", func(t *testing.T) {
+		res, all := merge(t, scriptOf(false, firstRed, passedAgain), nil)
+		if res.Outcome != wire.OutcomeFailed || len(posts(all)) != 0 || findCall(all, "pr merge") != nil {
+			t.Fatalf("got %+v", res)
+		}
+	})
+	t.Run("another head was tested", func(t *testing.T) {
+		s := scriptOf(false, pending, look{buildGreen, []ghRun{pass(11, 1)}})
+		// The push is taken back before the look after the wait.
+		s.View = []step{head, view("OPEN", otherSHA, ""), head}
+		res, all := merge(t, s, nil)
+		if res.Outcome != wire.OutcomeFailed || res.Detail != "somebody else pushed to the branch of the pull request while its checks ran" {
+			t.Fatalf("got %+v", res)
+		}
+		if call := findCall(all, "pr merge"); call != nil {
+			t.Fatalf("merge call %q", call)
+		}
+	})
+	t.Run("both waits of a merge after a rebase repeat", func(t *testing.T) {
+		const oldSHA = "1111111111111111111111111111111111111111"
+		old := view("OPEN", oldSHA, "")
+		s := scriptOf(false, pending, firstRed, inRepeat, passedAgain, firstRed, inRepeat, passedAgain)
+		s.Compare = behind()
+		// Start, three looks and the read after them, the new head, three
+		// looks and the read after them, after merge.
+		s.View = append(slices.Repeat([]step{old}, 5), append(slices.Repeat([]step{head}, 5), merged)...)
+		res, all := merge(t, s, (&rebaser{head: headSHA}).rebase)
+		if res.Outcome != wire.OutcomeOK || res.Detail != text+" "+text {
+			t.Fatalf("got %+v", res)
+		}
+		if got := posts(all); len(got) != 2 {
+			t.Fatalf("POST calls %q", got)
+		}
+		pinned(t, all)
+	})
+}

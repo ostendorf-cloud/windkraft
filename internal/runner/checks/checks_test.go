@@ -511,16 +511,6 @@ func TestMergePullRequest(t *testing.T) {
 			t.Fatal("merge called with a red check")
 		}
 	})
-	t.Run("pending check blocks the merge", func(t *testing.T) {
-		dir := fakeGH(t, script{View: []step{view("OPEN", "abc", "")}, Checks: []step{list("build", "pending")}}, true)
-		res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
-		if res.Outcome != wire.OutcomeFailed || !strings.Contains(res.Detail, "checks of the head commit have not finished") {
-			t.Fatalf("got %+v", res)
-		}
-		if hasMergeCall(calls(t, dir)) {
-			t.Fatal("merge called with a pending check")
-		}
-	})
 	t.Run("refuses a red check outside the required ones", func(t *testing.T) {
 		dir := fakeGH(t, script{View: []step{view("OPEN", "abc", "")}, Checks: []step{list("build", "pass", "web-e2e-real", "fail")}}, true)
 		res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
@@ -587,6 +577,59 @@ func TestMergePullRequest(t *testing.T) {
 			t.Fatal("merge called without identity")
 		}
 	})
+}
+
+func TestMergeWaitsForPendingChecks(t *testing.T) {
+	open, merged := view("OPEN", "abc", ""), view("MERGED", "abc", "")
+	badTitle, _ := json.Marshal(map[string]string{"state": "OPEN", "headRefOid": "abc", "baseRefName": "main", "title": "feat: x (#584)"})
+	pending := list("build", "pending")
+	passed := []step{pending, list("build", "pass")}
+	tests := []struct {
+		name string
+		// view is: merge start, the looks of the wait, the look after it.
+		view    []step
+		checks  []step
+		timeout time.Duration
+		outcome string
+		detail  string
+		merges  bool
+	}{
+		{name: "then passed", view: []step{open, open, open, merged}, checks: passed, outcome: wire.OutcomeOK, merges: true},
+		{name: "then red", view: []step{open}, checks: []step{pending, list("build", "fail")}, outcome: wire.OutcomeFailed, detail: "Checks failed: build"},
+		{
+			name: "red next to pending", view: []step{open},
+			checks:  []step{list("build", "fail", "lint", "pending"), list("build", "fail", "lint", "fail")},
+			outcome: wire.OutcomeFailed, detail: "Checks failed: build, lint",
+		},
+		{name: "never finished", view: []step{open}, checks: []step{pending}, timeout: 300 * time.Millisecond, outcome: wire.OutcomeTimeout, detail: "no result after"},
+		{
+			name: "another head after the wait", view: []step{open, open, view("OPEN", "third", "")}, checks: passed,
+			outcome: wire.OutcomeFailed, detail: "somebody else pushed to the branch of the pull request while its checks ran",
+		},
+		{name: "merged by somebody during the wait", view: []step{open, merged}, checks: passed, outcome: wire.OutcomeOK, detail: "already merged"},
+		{name: "closed during the wait", view: []step{open, view("CLOSED", "abc", "")}, checks: passed, outcome: wire.OutcomeFailed, detail: "pull request is closed"},
+		{name: "a forbidden title during the wait", view: []step{open, open, {Stdout: string(badTitle)}}, checks: passed, outcome: wire.OutcomeError, detail: `never holds "#<digits>"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := fakeGH(t, script{View: tt.view, Checks: tt.checks, Merge: []step{{}}}, true)
+			timeout := tt.timeout
+			if timeout == 0 {
+				timeout = 5 * time.Second
+			}
+			res := run(t, newChecker(), gen.MergePullRequest, timeout)
+			if res.Outcome != tt.outcome || !strings.Contains(res.Detail, tt.detail) {
+				t.Fatalf("got %+v", res)
+			}
+			merge := strings.Join(findCall(calls(t, dir), "pr merge"), "\x00")
+			switch {
+			case !tt.merges && merge != "":
+				t.Errorf("merge call %q", merge)
+			case tt.merges && !strings.Contains(merge, "--match-head-commit\x00abc"):
+				t.Errorf("merge call %q", merge)
+			}
+		})
+	}
 }
 
 func TestWaitForMerge(t *testing.T) {
@@ -729,6 +772,29 @@ func TestMergeWithQueue(t *testing.T) {
 		if findCall(all, "compare") != nil || findCall(all, "pr update") != nil {
 			t.Error("a queue pull request was compared or rebased")
 		}
+	})
+	t.Run("pending checks are waited for before the queue", func(t *testing.T) {
+		dir := fakeGH(t, script{
+			View: []step{view("OPEN", "abc", "")}, Checks: []step{list("c", "pending"), list("c", "pending"), list("c", "pass")}, Merge: []step{{}},
+			Graphql: []step{queueStep(true, "OPEN", false, 0, ""), queueStep(true, "MERGED", false, 0, "")},
+		}, true)
+		res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
+		if res.Outcome != wire.OutcomeOK {
+			t.Fatalf("got %+v", res)
+		}
+		var looks int
+		for _, c := range calls(t, dir) {
+			switch line := strings.Join(c, " "); {
+			case strings.HasPrefix(line, "pr checks") && !strings.Contains(line, "--help"):
+				looks++
+			case strings.HasPrefix(line, "pr merge"):
+				if looks != 3 {
+					t.Fatalf("queued after %d looks at the checks, want 3", looks)
+				}
+				return
+			}
+		}
+		t.Fatal("no merge call")
 	})
 	t.Run("removed with a reason", func(t *testing.T) {
 		fakeGH(t, script{
@@ -1178,6 +1244,43 @@ func TestMergeWithRebase(t *testing.T) {
 			}
 		})
 	}
+	t.Run("behind with pending checks: wait, then rebase", func(t *testing.T) {
+		dir := fakeGH(t, script{
+			// merge start, the wait and the look after it, the new head, its
+			// wait and the look after it, after merge.
+			View: []step{
+				view("OPEN", "old", ""), view("OPEN", "old", ""), view("OPEN", "old", ""), view("OPEN", "new", ""),
+				view("OPEN", "new", ""), view("OPEN", "new", ""), view("MERGED", "new", ""),
+			},
+			Checks: []step{list("c", "pending"), list("c", "pass")}, Merge: []step{{}}, Compare: behind(),
+		}, true)
+		var passed bool
+		req := checks.Request{
+			Action: gen.MergePullRequest, RepositoryURL: repoURL, PullRequestURL: prURL, Timeout: 5 * time.Second,
+			Rebase: func(context.Context, string, string, string) (string, error) {
+				// The second look at the checks is the one that passed.
+				looks := 0
+				for _, c := range calls(t, dir) {
+					if line := strings.Join(c, " "); strings.HasPrefix(line, "pr checks") && !strings.Contains(line, "--help") {
+						looks++
+					}
+				}
+				passed = looks == 2
+				return "new", nil
+			},
+		}
+		res, err := newChecker().Run(t.Context(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Outcome != wire.OutcomeOK || !passed {
+			t.Fatalf("got %+v, rebase after the checks passed: %v", res, passed)
+		}
+		merge := strings.Join(findCall(calls(t, dir), "pr merge"), "\x00")
+		if !strings.Contains(merge, "--match-head-commit\x00new") {
+			t.Errorf("merge call %q", merge)
+		}
+	})
 	t.Run("the compare fails", func(t *testing.T) {
 		dir := fakeGH(t, script{
 			View: []step{view("OPEN", "old", "")}, Checks: []step{list("c", "pass")}, Merge: []step{{}},
