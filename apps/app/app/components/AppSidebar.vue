@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
 import {
+  Activity,
   ChartColumn,
   Columns3,
   Folder,
@@ -34,6 +35,7 @@ const items = [
   { to: '/runners', icon: Server, labelKey: 'nav.runners' },
   { to: '/providers', icon: Plug, labelKey: 'nav.providers' },
   { to: '/hosts', icon: HardDrive, labelKey: 'nav.hosts' },
+  { to: '/activity', icon: Activity, labelKey: 'nav.activity' },
   { to: '/usage', icon: ChartColumn, labelKey: 'nav.usage' },
 ]
 

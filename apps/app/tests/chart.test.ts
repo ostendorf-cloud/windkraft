@@ -95,3 +95,19 @@ describe('segments', () => {
     expect(segments([{ key: 'a', value: 0 }])).toEqual([])
   })
 })
+
+describe('a line across the stacked bars', () => {
+  const buckets = [{ at: 0, values: { a: 2 } }]
+
+  it('reaches into the axis when it is above the bars', () => {
+    const bars = stackedBars(buckets, ['a'], null, 6)
+    expect(bars.yMax).toBeGreaterThanOrEqual(6)
+    expect(bars.lineY).not.toBeNull()
+    expect(bars.lineY!).toBeLessThan(bars.rects[0]!.y)
+    expect(bars.lineY!).toBeGreaterThanOrEqual(chartBox.top)
+  })
+
+  it('is absent without a value', () => {
+    expect(stackedBars(buckets, ['a'], null).lineY).toBeNull()
+  })
+})

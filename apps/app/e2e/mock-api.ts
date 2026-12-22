@@ -226,6 +226,88 @@ const usageFacts: UsageFact[] = [
   },
 ]
 
+/**
+ * The bodies of `/v1/runs/activity` and `/v1/runs/endings`: runs in the three buckets before the last one
+ * of the range, and one run that hit its time limit.
+ */
+function runReportBody(url: URL): Schemas['RunActivity'] | Schemas['RunEndings'] {
+  const from = url.searchParams.get('from')!
+  const to = url.searchParams.get('to')!
+  const bucket = (url.searchParams.get('bucket') ?? '1h') as Schemas['RunActivity']['bucket']
+  const size = { '5m': 300_000, '15m': 900_000, '1h': 3_600_000, '6h': 21_600_000, '1d': 86_400_000 }[bucket]
+  const starts = [4, 3, 2].map((back) => new Date(Date.parse(to) - back * size).toISOString())
+  const none = noUsage || url.searchParams.get('account') === 'team'
+  if (url.pathname === '/v1/runs/endings') {
+    const counts = { done: 3, sent_back: 1, failed: 0, timeout: 0, other: 0 }
+    const slow = { ...counts, done: 1, sent_back: 0, failed: 1, timeout: 1, other: 1 }
+    const points = none
+      ? []
+      : [
+          { start: starts[0]!, ...counts },
+          { start: starts[2]!, ...slow },
+        ]
+    return {
+      from,
+      to,
+      bucket,
+      points,
+      totals: none
+        ? { done: 0, sent_back: 0, failed: 0, timeout: 0, other: 0 }
+        : { done: 4, sent_back: 1, failed: 1, timeout: 1, other: 1 },
+      timeouts: none
+        ? []
+        : [
+            {
+              run_id: sessionIds.failedRun,
+              session_id: sessionIds.liveSession,
+              task_number: 1,
+              task_title: 'Add cursor pagination',
+              step_key: 'build',
+              step_name: 'Build',
+              runner_id: runner.id,
+              runner_name: runner.name,
+              ended_at: starts[2]!,
+              run_seconds: 3600,
+            },
+          ],
+    }
+  }
+  const group = (url.searchParams.get('group_by') ?? 'runner') as Schemas['RunGroupBy']
+  const keys: [string, string][] = {
+    runner: [
+      [runner.id, runner.name],
+      ['0192f0a0-0000-7000-8000-0000000009ff', 'laptop'],
+    ] as [string, string][],
+    account: [
+      ['personal', 'personal'],
+      ['', ''],
+    ] as [string, string][],
+    step: [
+      ['build', 'Build'],
+      ['@chat', 'Conversation'],
+    ] as [string, string][],
+  }[group]
+  const load = (start: string, average: number, peak: number) => ({
+    start,
+    run_seconds: (average * size) / 1000,
+    average,
+    peak,
+  })
+  return {
+    from,
+    to,
+    bucket,
+    group_by: group,
+    buckets: none ? [] : starts.map((start) => load(start, 2, 3)),
+    points: none
+      ? []
+      : starts.flatMap((start) => [
+          { ...load(start, 1.5, 2), key: keys[0]![0], label: keys[0]![1] },
+          { ...load(start, 0.5, 1), key: keys[1]![0], label: keys[1]![1] },
+        ]),
+  }
+}
+
 /** The body of `/v1/usage/series` or `/v1/usage`. The provider group keeps the one provider of the overview. */
 function usageBody(url: URL, series: boolean): Schemas['UsageSeries'] | Schemas['UsageReport'] {
   const group = url.searchParams.get('group_by') ?? ''
@@ -731,6 +813,9 @@ function route(
   // `account` work on the facts below, so the usage page shows models, agent programs and accounts.
   if ((path === '/v1/usage/series' || path === '/v1/usage') && method === 'GET') {
     return { status: 200, body: usageBody(url, path === '/v1/usage/series') }
+  }
+  if ((path === '/v1/runs/activity' || path === '/v1/runs/endings') && method === 'GET') {
+    return { status: 200, body: runReportBody(url) }
   }
   if (path === '/v1/scheduler') {
     return {

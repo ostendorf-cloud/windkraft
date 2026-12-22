@@ -72,6 +72,22 @@
   --family-openai: oklch(0.55 0.13 155);
   --family-google: oklch(0.52 0.15 265);
   --family-unknown: oklch(0.6 0.01 250);
+
+  /* The data colors of the activity page: seven groups in a fixed order with "Other" in gray, and the
+     endings of a run. Every chart has a legend and a table next to the colors. */
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --series-5: #ee7fac;
+  --series-6: #008a17;
+  --series-7: #6a4ce2;
+  --series-other: oklch(0.6 0.01 250);
+  --ending-done: #008a17;
+  --ending-sent-back: #257de0;
+  --ending-failed: #ec4647;
+  --ending-timeout: #6a4ce2;
+  --ending-other: oklch(0.6 0.01 250);
 }
 
 .dark {
@@ -113,6 +129,19 @@
   --family-openai: oklch(0.75 0.13 155);
   --family-google: oklch(0.74 0.13 265);
   --family-unknown: oklch(0.68 0.01 250);
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --series-4: #d28e05;
+  --series-5: #e24d8b;
+  --series-6: #0aac23;
+  --series-7: #9887ef;
+  --series-other: oklch(0.68 0.01 250);
+  --ending-done: #0aac23;
+  --ending-sent-back: #338ced;
+  --ending-failed: #eb6263;
+  --ending-timeout: #9887ef;
+  --ending-other: oklch(0.68 0.01 250);
 }
 
 /* The rotor mark turns slowly while a task or a session runs. It stands still for a person who

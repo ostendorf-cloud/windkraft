@@ -23,6 +23,7 @@ const keysByEvent: Record<EventName, readonly string[]> = {
     'releases',
     'initiative-tasks',
     'usage',
+    'runs',
     'budgets',
     'scheduler',
     'provider-accounts',

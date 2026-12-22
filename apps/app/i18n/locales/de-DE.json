@@ -20,7 +20,8 @@
     "hosts": "Hosts",
     "overview": "Übersicht",
     "providers": "Anbieter",
-    "releases": "Releases"
+    "releases": "Releases",
+    "activity": "Aktivität"
   },
   "preferences": {
     "language": "Sprache",
@@ -1652,6 +1653,73 @@
       "finished": "Fertige Aufgaben halten sie als ihr Release fest. Unfertige warten auf deine Entscheidung.",
       "undo": "Das lässt sich nicht rückgängig machen.",
       "done": "Version {version} als veröffentlicht markiert"
+    }
+  },
+  "activity": {
+    "text": "Wie viele Läufe gleichzeitig arbeiteten und wie sie endeten. Jeder Lauf zählt, auch Runden eines Chats und das Einsortieren von Nachrichten; ein Projektfilter lässt diese beiden weg. Zeiten und Tage sind in UTC.",
+    "rangeLabel": "Zeitraum",
+    "from": "Von",
+    "to": "Bis (einschließlich)",
+    "range": {
+      "24h": "24 Stunden",
+      "7d": "7 Tage",
+      "30d": "30 Tage",
+      "90d": "90 Tage",
+      "custom": "Eigener Zeitraum"
+    },
+    "projectLabel": "Projekt",
+    "allProjects": "Alle Projekte",
+    "accountLabel": "Account",
+    "allAccounts": "Alle Accounts",
+    "runnerLabel": "Runner",
+    "allRunners": "Alle Runner",
+    "invalidRange": "Der Zeitraum muss mindestens einen Tag und höchstens 366 Tage haben.",
+    "partial": "Ein Teil der Seite ließ sich nicht laden. Die anderen Teile zeigen, was sie haben.",
+    "empty": {
+      "title": "Noch keine Aktivität",
+      "text": "Ein Lauf erscheint hier, sobald er startet.",
+      "live": "In diesem Zeitraum lief kein Lauf.",
+      "ended": "In diesem Zeitraum endete kein Lauf."
+    },
+    "noAccount": "Kein Account",
+    "chat": "Chat",
+    "sorting": "Einsortieren",
+    "other": "Sonstige",
+    "live": {
+      "title": "Läufe zur gleichen Zeit",
+      "text": "Jeder Balken ist die durchschnittliche Zahl der Läufe, die in seinem Abschnitt liefen. Zeige auf einen Balken, um die höchste Zahl in einem Moment zu sehen.",
+      "split": "Aufteilen nach",
+      "by": {
+        "runner": "Runner",
+        "account": "Account",
+        "step": "Schritt"
+      },
+      "slots": "Slots heute: {count}",
+      "chartLabel": "Gestapelte Balken der gleichzeitig laufenden Läufe, höchstens {peak} auf einmal",
+      "caption": "Läufe zur gleichen Zeit, Durchschnitt je Abschnitt und höchste Zahl in einem Moment",
+      "average": "Alle Läufe, Durchschnitt",
+      "peak": "Alle Läufe, höchstens gleichzeitig",
+      "tipGroup": "{name}: im Schnitt {average}, höchstens {peak}",
+      "tipFolded": "{name}: im Schnitt {average}",
+      "tipAll": "Alle Läufe: im Schnitt {average}, höchstens {peak}"
+    },
+    "endings": {
+      "title": "Wie Läufe endeten",
+      "text": "Die Läufe, die in jedem Abschnitt endeten. Zurückgeschickt heißt: Das Ergebnis führt zu einem früheren Schritt des Workflows. Sonstige sind angehalten, an einem Nutzungslimit oder blockiert.",
+      "chartLabel": "Gestapelte Balken von {count} beendeten Läufen nach Ende",
+      "caption": "Beendete Läufe nach Ende und Zeit",
+      "legend": "{name}: {count}",
+      "done": "Fertig",
+      "sentBack": "Zurückgeschickt",
+      "failed": "Fehlgeschlagen",
+      "timeout": "Zeitlimit",
+      "other": "Sonstige",
+      "tip": "{name}: {count}"
+    },
+    "timeouts": {
+      "title": "{count} Lauf erreichte das Zeitlimit seines Schritts | {count} Läufe erreichten das Zeitlimit ihres Schritts",
+      "newest": "Die {count} neuesten stehen in der Liste.",
+      "ran": "nach {duration}"
     }
   }
 }
