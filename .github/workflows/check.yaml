@@ -843,6 +843,27 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
 
+  # A breaking change brings a note in upgrade-notes/. A pull request is read by its title and body,
+  # which become the squash commit, and the merge queue by the commits of its group. Both are
+  # untrusted text, so they reach the script only through the environment. A push has neither.
+  upgrade-notes:
+    needs: affected
+    if: ${{ !cancelled() && github.event_name != 'push' && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'upgrade-notes')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - run: task check:upgrade-notes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+
   # The one job without a task: see the skill code-scanning. The job is skipped for the merge
   # queue, because that event has no pull request data. A skipped required check counts as passed.
   dependency-review:

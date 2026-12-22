@@ -85,6 +85,16 @@ In CI, `go-test`, `go-e2e`, `go-lint` and `runner-cross` each restore their own 
 - Pull requests are squash merged.
 - No `#<n>` and no number in brackets in a commit subject or a pull request title. The squash merge adds the number of the pull request.
 
+## Upgrade notes
+
+A change that needs an action from the person who runs windkraft brings a note in [`upgrade-notes/`](upgrade-notes/README.md), also when it is not breaking. The note says what to do, where, and what happens otherwise. It is one new file per change.
+
+A breaking change must add a note. Breaking is what release-me reads as breaking: `!` before the colon of the subject, a line that starts with `BREAKING CHANGE:` or `BREAKING-CHANGE:`, or a line with `!` in a `release-me` block. When nobody has to do anything, the note has one line, `**Do:** Nothing. <why>`.
+
+`check:upgrade-notes` reads the title and the body of the pull request, which become the squash commit, and in the merge queue each commit on its own. On your machine it reads the commits of `origin/main..HEAD`. An edit of a title or body alone starts no run, so the merge queue reads them again.
+
+`task release:upgrade-notes` prints the section "After the upgrade" of the next release. The workflow `release` puts it above the changelog when it publishes the release. `CHANGELOG.md` and the release pull request do not show it.
+
 ## Releases
 
 Releases are cut with `release-me`. It keeps one release pull request open with the next version and the changelog. Merging that pull request tags the commit and creates the release as a draft. The workflow `release` then publishes, for that tag:

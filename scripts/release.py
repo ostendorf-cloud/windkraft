@@ -61,6 +61,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import quote
 
+import upgrade_notes
+
 ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
 CHART_FILE = ROOT / "charts" / "windkraft" / "Chart.yaml"
@@ -539,10 +541,24 @@ def upload_cli(run: Runner, tag: str, dist: Path = DIST) -> list[str]:
     return upload_binary(run, CLI, tag, dist)
 
 
-def publish_release(run: Runner, tag: str) -> None:
-    """Makes the draft release public once every asset is there. Does nothing to a public one."""
+def publish_release(run: Runner, tag: str, root: Path = ROOT) -> None:
+    """Makes the draft release public once every asset is there, with the upgrade notes on top.
+
+    One edit sets the notes and publishes, so nobody sees the release without them. A release
+    that has the section already, or gets none, keeps its body. A failure leaves the draft.
+    """
     version_from_tag(tag)
-    run(["gh", "release", "edit", tag, "--draft=false"], None, None)
+    answer = run(["gh", "release", "view", tag, "--json", "body"], None, None)
+    body = json.loads(answer)["body"]
+    section = upgrade_notes.render(root, tag)
+    edit = ["gh", "release", "edit", tag, "--draft=false"]
+    if not section or upgrade_notes.MARKER in body:
+        run(edit, None, None)
+        return
+    with tempfile.TemporaryDirectory() as directory:
+        notes = Path(directory) / "notes.md"
+        notes.write_text(f"{section}\n{body}", encoding="utf-8")
+        run([*edit, "--notes-file", str(notes)], None, None)
 
 
 def chart_versions(text: str) -> tuple[str, str]:

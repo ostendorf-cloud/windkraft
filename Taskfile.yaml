@@ -26,6 +26,7 @@ tasks:
       - check:runner-smoke
       - check:scripts-test
       - check:spelling
+      - check:upgrade-notes
       - check:wording
       - check:api-lint
       - check:chart-docs
@@ -271,6 +272,14 @@ tasks:
     cmds:
       - python scripts/check_spelling.py
 
+  check:upgrade-notes:
+    desc: The upgrade notes have their format and a breaking change adds one, by default origin/main to HEAD
+    vars:
+      BASE: '{{.BASE | default "origin/main"}}'
+      HEAD: '{{.HEAD | default "HEAD"}}'
+    cmds:
+      - python scripts/upgrade_notes.py check "{{.BASE}}" "{{.HEAD}}"
+
   check:wording:
     desc: Markdown and locale files have none of the patterns of generated prose that a script finds, in English and German. A line with wording-ok and a reason is exempt, the paths in scripts/check_wording.py are not read
     cmds:
@@ -453,6 +462,11 @@ tasks:
     cmds:
       - release-me next
       - release-me changelog
+
+  release:upgrade-notes:
+    desc: Print the section "After the upgrade" that the next release would get. Writes nothing
+    cmds:
+      - python scripts/upgrade_notes.py render HEAD
 
   release:verify:
     desc: Check that RELEASE_TAG is on main and matches the version of the charts. Runs only in the release workflow.
