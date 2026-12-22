@@ -116,6 +116,8 @@ const alreadyMergedDetail = "pull request is already merged"
 
 const foreignHeadDetail = "somebody else pushed to the branch of the pull request after the rebase"
 
+const pushedDuringChecksDetail = "somebody else pushed to the branch of the pull request while its checks ran"
+
 const noChecksDetail = "no checks reported after the grace period. The repository has no CI for this pull request. Set allow_merge_without_checks on the runner (--allow-merge-without-checks) to accept a pull request without checks."
 
 // DefaultOptions are the values of production.
@@ -605,10 +607,19 @@ func (c *Checker) merge(ctx context.Context, pr PullRequest, rebase Rebase, onRe
 	if v.total == 0 && !c.Opts.AllowMergeWithoutChecks {
 		return Result{Outcome: wire.OutcomeError, Detail: noChecksDetail}
 	}
+	// repeated is the text of a repeat during the wait for pending checks.
+	repeated := ""
 	if v.pending {
-		return Result{Outcome: wire.OutcomeFailed, Detail: "checks of the head commit have not finished"}
-	}
-	if len(v.red) > 0 {
+		// What follows must hold for the pull request as it is after the wait.
+		// The wait ends ok only when no check is red, also because a failed one
+		// passed on its repeat. A check that is red here, with none pending, is
+		// not repeated.
+		fresh, text, res, done := c.waitForChecksOf(ctx, pr, st.HeadSHA, pushedDuringChecksDetail, onRepeat)
+		if done {
+			return res
+		}
+		st, repeated = fresh, text
+	} else if len(v.red) > 0 {
 		return Result{Outcome: wire.OutcomeFailed, Detail: c.redFailure(ctx, pr, st, v)}
 	}
 	if problem := TitleProblem(st.Title); problem != "" {
@@ -620,9 +631,15 @@ func (c *Checker) merge(ctx context.Context, pr PullRequest, rebase Rebase, onRe
 		return failure(ctx, err)
 	}
 	if q.Exists {
-		return c.mergeByQueue(ctx, pr, st, q, onRepeat)
+		res := c.mergeByQueue(ctx, pr, st, q, onRepeat)
+		// The wait after an edit of the text looks at the same head commit, so
+		// its text can name the repeat already.
+		if strings.HasPrefix(res.Detail, passedOnRepeat) {
+			return res
+		}
+		return withRepeat(res, repeated)
 	}
-	return c.mergeDirect(ctx, pr, st, rebase, onRepeat)
+	return withRepeat(c.mergeDirect(ctx, pr, st, rebase, onRepeat), repeated)
 }
 
 // queue is what GitHub says about the merge queue of a base branch and about
@@ -831,7 +848,7 @@ func (c *Checker) signOffText(ctx context.Context, pr PullRequest, onRepeat func
 // of a rebase it makes. The merge is pinned to the pushed commit, and only when
 // it is the commit whose checks passed.
 func (c *Checker) mergeDirect(ctx context.Context, pr PullRequest, st prState, rebase Rebase, onRepeat func([]string)) Result {
-	// repeated is the text of a repeat during the wait.
+	// repeated is the text of a repeat during the wait after the rebase.
 	repeated := ""
 	behind, err := c.behindBy(ctx, pr, st.BaseRef, st.HeadSHA)
 	if err != nil {
@@ -857,36 +874,53 @@ func (c *Checker) mergeDirect(ctx context.Context, pr PullRequest, st prState, r
 		if res, done := c.waitForNewHead(ctx, pr, st.HeadSHA, pushed); done {
 			return res
 		}
-		res, tested := c.waitForChecks(ctx, pr, onRepeat)
-		if res.Outcome != wire.OutcomeOK || res.Detail == alreadyMergedDetail {
+		fresh, text, res, done := c.waitForChecksOf(ctx, pr, pushed, foreignHeadDetail, onRepeat)
+		if done {
 			return res
 		}
-		// Only the text of a repeat belongs to the result of the merge.
-		if strings.HasPrefix(res.Detail, passedOnRepeat) {
-			repeated = res.Detail
-		}
-		st, err = c.view(ctx, pr)
-		if err != nil {
-			return failure(ctx, err)
-		}
-		switch st.State {
-		case "MERGED":
-			return Result{Outcome: wire.OutcomeOK, Detail: alreadyMergedDetail}
-		case "CLOSED":
-			return Result{Outcome: wire.OutcomeFailed, Detail: "pull request is closed"}
-		}
-		if tested == "" {
-			return Result{Outcome: wire.OutcomeError, Detail: "GitHub did not name the head commit"}
-		}
-		if tested != pushed || st.HeadSHA != pushed {
-			return Result{Outcome: wire.OutcomeFailed, Detail: foreignHeadDetail}
-		}
+		st, repeated = fresh, text
 	}
-	res := c.squashMerge(ctx, pr, st)
+	return withRepeat(c.squashMerge(ctx, pr, st), repeated)
+}
+
+// withRepeat puts the text of a repeat in front of the detail of a merge that
+// ended ok.
+func withRepeat(res Result, repeated string) Result {
 	if res.Outcome == wire.OutcomeOK && repeated != "" {
 		res.Detail = strings.TrimSpace(repeated + " " + res.Detail)
 	}
 	return res
+}
+
+// waitForChecksOf waits for the checks of headSHA and looks at the pull request
+// again. It returns done with a result when the pull request must not be merged:
+// the checks did not end ok, it is merged or closed, or the checked or the
+// current head is no longer headSHA, which is answered with foreignDetail.
+// repeated is the text of checks that passed on their repeat.
+func (c *Checker) waitForChecksOf(ctx context.Context, pr PullRequest, headSHA, foreignDetail string, onRepeat func([]string)) (st prState, repeated string, res Result, done bool) {
+	res, tested := c.waitForChecks(ctx, pr, onRepeat)
+	if res.Outcome != wire.OutcomeOK || res.Detail == alreadyMergedDetail {
+		return prState{}, "", res, true
+	}
+	// Only the text of a repeat belongs to the result of the merge.
+	if strings.HasPrefix(res.Detail, passedOnRepeat) {
+		repeated = res.Detail
+	}
+	st, err := c.view(ctx, pr)
+	if err != nil {
+		return prState{}, "", failure(ctx, err), true
+	}
+	switch {
+	case st.State == "MERGED":
+		return prState{}, "", Result{Outcome: wire.OutcomeOK, Detail: alreadyMergedDetail}, true
+	case st.State == "CLOSED":
+		return prState{}, "", Result{Outcome: wire.OutcomeFailed, Detail: "pull request is closed"}, true
+	case tested == "":
+		return prState{}, "", Result{Outcome: wire.OutcomeError, Detail: "GitHub did not name the head commit"}, true
+	case tested != headSHA || st.HeadSHA != headSHA:
+		return prState{}, "", Result{Outcome: wire.OutcomeFailed, Detail: foreignDetail}, true
+	}
+	return st, repeated, Result{}, false
 }
 
 // behindBy tells by how many commits the head is behind the base branch.
