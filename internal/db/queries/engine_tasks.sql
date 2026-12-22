@@ -278,7 +278,7 @@ CROSS JOIN LATERAL (
     ORDER BY priority_rank, id
     LIMIT 50
 ) t
-ORDER BY t.state, t.step_key, t.priority_rank, t.id;
+ORDER BY cols.col_state, cols.col_step, t.priority_rank, t.id;
 
 -- name: SetSchedulerPaused :exec
 UPDATE settings SET scheduler_paused = @paused, updated_at = now() WHERE singleton;

@@ -330,6 +330,39 @@ func TestBoard(t *testing.T) {
 	expectProblem(t, e.do(http.MethodGet, "/projects/"+uuid.NewString()+"/board", nil), http.StatusNotFound, gen.NotFound)
 }
 
+func TestBoardOrder(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	_, project := e.taskFlow()
+
+	for _, state := range []string{"needs_attention", "done", "canceled"} {
+		create := func(priority, step string) uuid.UUID {
+			id := e.task(project.Id, state, step)
+			e.exec("UPDATE tasks SET priority = $2 WHERE id = $1", id, priority)
+			return id
+		}
+		// The order of creation differs from the order of the priorities and of the steps.
+		low := create("low", "build")
+		normalFirst := create("normal", "build")
+		normalSecond := create("normal", "research")
+		normalThird := create("normal", "build")
+		urgent := create("urgent", "")
+
+		board := decode[gen.Board](t, e.do(http.MethodGet, "/projects/"+project.Id.String()+"/board", nil), http.StatusOK)
+		i := slices.IndexFunc(board.Columns, func(c gen.BoardColumn) bool { return c.Key == state })
+		if i < 0 {
+			t.Fatalf("no column %s", state)
+		}
+		var got []uuid.UUID
+		for _, task := range board.Columns[i].Tasks {
+			got = append(got, task.Id)
+		}
+		if want := []uuid.UUID{urgent, normalFirst, normalSecond, normalThird, low}; !slices.Equal(got, want) {
+			t.Errorf("%s order = %v, want %v", state, got, want)
+		}
+	}
+}
+
 func TestScheduler(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
