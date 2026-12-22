@@ -28,9 +28,13 @@ var statusStates = []gen.InitiativeState{
 // Status is the short answer to "what needs me?". It holds counts and short
 // items, never a description or a round.
 type Status struct {
-	NeedsYou    StatusNeedsYou     `json:"needs_you"`
-	DoneUnseen  StatusDone         `json:"done_unseen"`
-	Initiatives []StatusInitiative `json:"initiatives"`
+	NeedsYou StatusNeedsYou `json:"needs_you"`
+	// Running are the active tasks with a running run or check.
+	Running int `json:"running"`
+	// WaitingForSlot are the active tasks that wait for a free slot.
+	WaitingForSlot int                `json:"waiting_for_slot"`
+	DoneUnseen     StatusDone         `json:"done_unseen"`
+	Initiatives    []StatusInitiative `json:"initiatives"`
 }
 
 // StatusNeedsYou are the tasks that wait for a person.
@@ -75,8 +79,8 @@ type StatusInitiative struct {
 	StateChangedAt  time.Time `json:"state_changed_at"`
 }
 
-// Status asks the server three small questions, one after the other: the
-// inbox, the finished tasks and the initiatives in an open state.
+// Status asks the server four small questions, one after the other: the
+// inbox, the finished tasks, the initiatives in an open state and the scheduler.
 func (c *Client) Status(ctx context.Context) (Status, error) {
 	out := Status{
 		NeedsYou:    StatusNeedsYou{Items: []StatusNeedsItem{}},
@@ -123,5 +127,10 @@ func (c *Client) Status(ctx context.Context) (Status, error) {
 			CurrentVersion: i.CurrentVersion, ApprovedVersion: i.ApprovedVersion, StateChangedAt: i.StateChangedAt,
 		})
 	}
+	var scheduler gen.Scheduler
+	if err := c.do(ctx, http.MethodGet, "/scheduler", nil, nil, &scheduler); err != nil {
+		return Status{}, err
+	}
+	out.Running, out.WaitingForSlot = scheduler.RunningTasks, scheduler.Waiting
 	return out, nil
 }

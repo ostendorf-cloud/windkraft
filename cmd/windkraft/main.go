@@ -295,6 +295,7 @@ func (a *app) tasksList() *cobra.Command {
 	var (
 		project   string
 		states    []string
+		statuses  []string
 		limit     int
 		attention string
 		release   string
@@ -305,6 +306,7 @@ func (a *app) tasksList() *cobra.Command {
 		Long: "Lists tasks, newest first.\n" +
 			"With --attention it lists the tasks that wait for a person across all projects instead: the highest priority first, the longest waiting first.",
 		Example: "  windkraft tasks list --project shop-api --state active\n" +
+			"  windkraft tasks list --step-status running,checking\n" +
 			"  windkraft tasks list --attention operator",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -324,6 +326,9 @@ func (a *app) tasksList() *cobra.Command {
 				if len(states) > 0 {
 					return usagef("--attention cannot be combined with --state")
 				}
+				if len(statuses) > 0 {
+					return usagef("--attention cannot be combined with --step-status")
+				}
 				if release != "" {
 					return usagef("--attention cannot be combined with --release")
 				}
@@ -339,6 +344,13 @@ func (a *app) tasksList() *cobra.Command {
 					return err
 				}
 				filter.States = append(filter.States, state)
+			}
+			for _, s := range statuses {
+				status, err := cli.ParseStepStatus(s)
+				if err != nil {
+					return usagef("--step-status: %v", err)
+				}
+				filter.StepStatuses = append(filter.StepStatuses, status)
 			}
 			if release != "" {
 				v, err := cli.ParseRelease(release)
@@ -379,6 +391,7 @@ func (a *app) tasksList() *cobra.Command {
 	f := cmd.Flags()
 	f.StringVar(&project, "project", "", "only tasks of this project, by name or ID")
 	f.StringSliceVar(&states, "state", nil, "only tasks in these states, comma separated: backlog, new, active, needs_attention, done, canceled")
+	f.StringSliceVar(&statuses, "step-status", nil, "only active tasks with these step statuses, comma separated: waiting, running, waiting_for_person, checking")
 	f.IntVar(&limit, "limit", 50, "most tasks to list")
 	f.StringVar(&release, "release", "", "only tasks of this release: next or a version such as 0.9.0")
 	f.StringVar(&attention, "attention", "", "list inbox items for owner, operator or all")

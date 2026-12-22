@@ -136,11 +136,12 @@ type (
 		Comment string `json:"comment" jsonschema:"what to change in the latest concept"`
 	}
 	tasksListIn struct {
-		Project   string   `json:"project,omitempty" jsonschema:"name or ID of a project"`
-		States    []string `json:"states,omitempty" jsonschema:"only these states: backlog, new, active, needs_attention, done, canceled"`
-		Attention any      `json:"attention,omitempty" jsonschema:"list inbox items for owner, operator or all"`
-		Limit     int      `json:"limit,omitempty" jsonschema:"most tasks, default 50"`
-		Release   string   `json:"release,omitempty" jsonschema:"only tasks of this release: next or a version such as 0.9.0"`
+		Project      string   `json:"project,omitempty" jsonschema:"name or ID of a project"`
+		States       []string `json:"states,omitempty" jsonschema:"only these states: backlog, new, active, needs_attention, done, canceled"`
+		StepStatuses []string `json:"step_statuses,omitempty" jsonschema:"only active tasks with these step statuses: waiting, running, waiting_for_person, checking"`
+		Attention    any      `json:"attention,omitempty" jsonschema:"list inbox items for owner, operator or all"`
+		Limit        int      `json:"limit,omitempty" jsonschema:"most tasks, default 50"`
+		Release      string   `json:"release,omitempty" jsonschema:"only tasks of this release: next or a version such as 0.9.0"`
 	}
 	taskShowIn struct {
 		Ref      string `json:"ref" jsonschema:"the ID or the number, such as 42 or #42"`
@@ -322,7 +323,7 @@ type saveRoundConcept struct {
 }
 
 func (s *Server) addTools() {
-	add(s, "status", "What needs a person: waiting tasks, finished tasks not seen yet and open initiatives, as counts and short items.", readOnly, s.status)
+	add(s, "status", "What needs a person: waiting tasks, finished tasks not seen yet and open initiatives, as counts and short items, and the number of tasks that run and that wait for a slot.", readOnly, s.status)
 	add(s, "projects_list", "List the projects with ID and name.", readOnly, s.projectsList)
 	add(s, "project_show", "Show a project: repository, default branch, workflow, runners, visibility, default ask level and whether it is archived.", readOnly, s.projectShow)
 
@@ -636,6 +637,9 @@ func (s *Server) tasksList(ctx context.Context, in tasksListIn) (any, error) {
 		if len(in.States) > 0 {
 			return nil, errors.New("attention cannot be combined with states")
 		}
+		if len(in.StepStatuses) > 0 {
+			return nil, errors.New("attention cannot be combined with step_statuses")
+		}
 		if in.Release != "" {
 			return nil, errors.New("attention cannot be combined with release")
 		}
@@ -653,6 +657,13 @@ func (s *Server) tasksList(ctx context.Context, in tasksListIn) (any, error) {
 			return nil, fmt.Errorf("%q is not a state of a task", v)
 		}
 		filter.States = append(filter.States, st)
+	}
+	for _, v := range in.StepStatuses {
+		st, err := cli.ParseStepStatus(v)
+		if err != nil {
+			return nil, err
+		}
+		filter.StepStatuses = append(filter.StepStatuses, st)
 	}
 	list, err := s.c.ListTasks(ctx, filter, limit)
 	if list == nil {

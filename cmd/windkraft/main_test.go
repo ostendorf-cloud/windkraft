@@ -520,6 +520,12 @@ func TestTasksList(t *testing.T) {
 			t.Errorf("state = %q", got)
 		}
 	})
+	t.Run("step statuses", func(t *testing.T) {
+		r := run(t, envFor(srv), "", "tasks", "list", "--step-status", "running,checking", "--limit", "1")
+		if got := f.last().URL.Query().Get("step_status"); r.code != 0 || got != "running,checking" {
+			t.Errorf("code = %d, step_status = %q: %s", r.code, got, r.errOut)
+		}
+	})
 	t.Run("empty", func(t *testing.T) {
 		f2, srv2 := newFake(t)
 		f2.tasks = nil
@@ -529,8 +535,10 @@ func TestTasksList(t *testing.T) {
 		}
 	})
 	for name, args := range map[string][]string{
-		"bad state":  {"--state", "waiting"},
-		"zero limit": {"--limit", "0"},
+		"bad state":                  {"--state", "waiting"},
+		"bad step status":            {"--step-status", "busy"},
+		"step status with attention": {"--step-status", "running", "--attention"},
+		"zero limit":                 {"--limit", "0"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if r := run(t, envFor(srv), "", append([]string{"tasks", "list"}, args...)...); r.code != exitUsage {

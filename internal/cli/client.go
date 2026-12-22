@@ -167,6 +167,8 @@ func problemOf(status int, data []byte) error {
 type TaskFilter struct {
 	ProjectID *uuid.UUID
 	States    []gen.TaskState
+	// StepStatuses narrows active tasks by what happens in their step.
+	StepStatuses []gen.StepStatus
 	// Release is next or a version, or empty for every task.
 	Release string
 }
@@ -183,6 +185,13 @@ func (f TaskFilter) query(limit int, cursor string) url.Values {
 		}
 		q.Set("state", strings.Join(states, ","))
 	}
+	if len(f.StepStatuses) > 0 {
+		statuses := make([]string, len(f.StepStatuses))
+		for i, s := range f.StepStatuses {
+			statuses[i] = string(s)
+		}
+		q.Set("step_status", strings.Join(statuses, ","))
+	}
 	if f.Release != "" {
 		q.Set("release", f.Release)
 	}
@@ -190,6 +199,16 @@ func (f TaskFilter) query(limit int, cursor string) url.Values {
 		q.Set("cursor", cursor)
 	}
 	return q
+}
+
+// ParseStepStatus reads one step status of a task.
+func ParseStepStatus(v string) (gen.StepStatus, error) {
+	switch s := gen.StepStatus(strings.ToLower(strings.TrimSpace(v))); s {
+	case gen.StepStatusWaiting, gen.StepStatusRunning, gen.StepStatusWaitingForPerson, gen.StepStatusChecking:
+		return s, nil
+	default:
+		return "", fmt.Errorf("%q is not a step status: use waiting, running, waiting_for_person or checking", v)
+	}
 }
 
 // ListTasks returns at most limit tasks, newest first.

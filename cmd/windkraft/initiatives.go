@@ -501,9 +501,9 @@ func (a *app) initiativesCancel() *cobra.Command {
 func (a *app) statusCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "status",
-		Short: "Show what needs a person, what finished and which initiatives are open",
-		Long: "Shows the short answer to \"what needs me?\": the tasks that wait for a person, the finished tasks not seen yet and the initiatives that are not finished.\n" +
-			"It asks the server three small questions and prints counts and short items, never a description. With --output json it prints one object.",
+		Short: "Show what needs a person, what runs, what finished and which initiatives are open",
+		Long: "Shows the short answer to \"what needs me?\": the tasks that wait for a person, the number of tasks that run and that wait for a slot, the finished tasks not seen yet and the initiatives that are not finished.\n" +
+			"It asks the server four small questions and prints counts and short items, never a description. With --output json it prints one object.",
 		Example: "  windkraft status\n  windkraft status --output json",
 		Args:    cobra.NoArgs,
 		RunE:    func(cmd *cobra.Command, _ []string) error { return a.status(cmd.Context()) },
@@ -537,6 +537,11 @@ func (a *app) status(ctx context.Context) error {
 	if s.NeedsYou.Total > len(s.NeedsYou.Items) {
 		_, _ = fmt.Fprintf(w, "  … %d more: windkraft tasks list --attention owner\n", s.NeedsYou.Total-len(s.NeedsYou.Items))
 	}
+	slots := ""
+	if s.WaitingForSlot > 0 {
+		slots = fmt.Sprintf(" (%d waiting for a slot)", s.WaitingForSlot)
+	}
+	_, _ = fmt.Fprintf(w, "\nRunning: %d%s\n", s.Running, slots)
 	_, _ = fmt.Fprintf(w, "\nFinished, not seen: %d\n", s.DoneUnseen.Total)
 	for _, i := range s.DoneUnseen.Items {
 		_, _ = fmt.Fprintf(w, "  #%d  %s  %s\n", i.Number, oneLine(i.Project), oneLine(i.Title))

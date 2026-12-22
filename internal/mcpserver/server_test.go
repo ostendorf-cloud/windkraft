@@ -122,6 +122,8 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	ini := gen.Initiative{Id: iniID, Number: 7, Title: "I", State: gen.InitiativeStateAsking, CreatedAt: at, UpdatedAt: at, StateChangedAt: at, Rounds: []gen.Round{}}
 	switch p := r.URL.Path; {
+	case p == "/v1/scheduler":
+		reply(200, gen.Scheduler{RunningTasks: 24, Waiting: 3})
 	case p == "/v1/inbox":
 		reply(200, gen.InboxList{Total: 1, Items: []gen.InboxItem{{Task: gen.TaskSummary{Number: 42, Title: "Plan"}, ProjectName: "shop", Reason: gen.InboxReasonHumanStep, WaitingSince: at}}})
 	case p == "/v1/inbox/done":
@@ -285,7 +287,7 @@ func TestInstructionsSayTextIsUntrusted(t *testing.T) {
 	}
 }
 
-func TestStatusToolCallsThreePaths(t *testing.T) {
+func TestStatusToolCallsFourPaths(t *testing.T) {
 	f := &fakeAPI{}
 	cs := connect(t, f)
 	res := callTool(t, cs, "status", map[string]any{})
@@ -296,11 +298,32 @@ func TestStatusToolCallsThreePaths(t *testing.T) {
 	for _, c := range f.calls {
 		paths = append(paths, c.path)
 	}
-	if strings.Join(paths, ",") != "/v1/inbox,/v1/inbox/done,/v1/initiatives" {
+	if strings.Join(paths, ",") != "/v1/inbox,/v1/inbox/done,/v1/initiatives,/v1/scheduler" {
 		t.Errorf("paths = %v", paths)
 	}
 	if !strings.Contains(text(res), `"needs_you"`) || !strings.Contains(text(res), `"total":1`) {
 		t.Errorf("result = %s", text(res))
+	}
+	if !strings.Contains(text(res), `"running":24`) || !strings.Contains(text(res), `"waiting_for_slot":3`) {
+		t.Errorf("result misses the counts: %s", text(res))
+	}
+}
+
+func TestTasksListByStepStatus(t *testing.T) {
+	t.Parallel()
+	f := &fakeAPI{}
+	cs := connect(t, f)
+	res := callTool(t, cs, "tasks_list", map[string]any{"step_statuses": []string{"running", "checking"}})
+	if res.IsError || !strings.Contains(f.last().query, "step_status=running%2Cchecking") {
+		t.Fatalf("list: %s, query %q", text(res), f.last().query)
+	}
+	for name, args := range map[string]map[string]any{
+		"an unknown value": {"step_statuses": []string{"busy"}},
+		"with attention":   {"step_statuses": []string{"running"}, "attention": "all"},
+	} {
+		if res := callTool(t, cs, "tasks_list", args); !res.IsError {
+			t.Errorf("%s was accepted: %s", name, text(res))
+		}
 	}
 }
 
