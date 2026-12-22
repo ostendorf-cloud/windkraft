@@ -4,6 +4,7 @@ package hosts
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
@@ -15,9 +16,14 @@ type Session struct {
 	Remote Remote
 }
 
+// alreadyDone is how a check words that nothing was to apply. The checks use
+// this exact text, with the space before it, so that Run can remove it.
+const alreadyDone = " (already done)"
+
 // Step is one unit of an operation. Check says whether it is done. A step with
 // an Apply that is not done runs Apply and checks again. A step without Apply
-// that is not done fails.
+// that is not done fails. The check after Apply words its message like a check
+// that found the step done, so Run removes alreadyDone from it.
 type Step struct {
 	// Key is the stable name of the step. The web app shows a text for it.
 	Key string
@@ -27,6 +33,9 @@ type Step struct {
 	Check func(ctx context.Context, s *Session) (ok bool, message string, err error)
 	// Apply makes the step true. It is nil for the steps of a check.
 	Apply func(ctx context.Context, s *Session) error
+	// KeepMessage says that Apply writes the message itself, so Run leaves it as
+	// it is.
+	KeepMessage bool
 }
 
 // Run runs the steps in order and stops at the first failure. It calls report
@@ -80,6 +89,9 @@ func runStep(ctx context.Context, st Step, s *Session) (bool, string) {
 	ok, msg, err = st.Check(ctx, s)
 	if err != nil {
 		return false, "The step could not run: " + err.Error()
+	}
+	if ok && !st.KeepMessage {
+		msg = strings.ReplaceAll(msg, alreadyDone, "")
 	}
 	return ok, msg
 }

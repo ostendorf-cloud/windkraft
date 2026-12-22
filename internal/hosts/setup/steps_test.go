@@ -200,6 +200,16 @@ func failedStep(steps []gen.HostStep) gen.HostStep {
 	return gen.HostStep{}
 }
 
+// notSaidAlreadyDone is for an operation on a host where every step had something to apply.
+func notSaidAlreadyDone(t *testing.T, steps []gen.HostStep) {
+	t.Helper()
+	for _, s := range steps {
+		if strings.Contains(s.Message, "already done") {
+			t.Errorf("step %s did its work and says: %q", s.Key, s.Message)
+		}
+	}
+}
+
 func TestSetupThenRepeatChangesNothing(t *testing.T) {
 	r := newRig(t, "0.7.1")
 	body := baseBody()
@@ -208,6 +218,7 @@ func TestSetupThenRepeatChangesNothing(t *testing.T) {
 	if !ok {
 		t.Fatalf("setup failed: %+v", failedStep(steps))
 	}
+	notSaidAlreadyDone(t, steps)
 	if r.reg.calls != 1 {
 		t.Errorf("registrations = %d, want 1", r.reg.calls)
 	}

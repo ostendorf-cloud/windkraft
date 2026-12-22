@@ -112,6 +112,11 @@ func TestUpdateBumpsOnlyWhatChanged(t *testing.T) {
 	if !r.fake.HasPackage("gh") {
 		t.Error("gh is gone")
 	}
+	for _, key := range []string{"packages", "agents"} {
+		if m := step(steps, key).Message; strings.Contains(m, "already done") {
+			t.Errorf("step %s applied a change and says: %q", key, m)
+		}
+	}
 	for _, key := range []string{"runner-binary", "restart", "runner-check"} {
 		if m := step(steps, key).Message; !strings.Contains(m, "already done") {
 			t.Errorf("step %s applied without a change: %q", key, m)
@@ -465,6 +470,7 @@ func TestRemoveDeletesTheRunnerAndKeepsThePackages(t *testing.T) {
 	if !ok {
 		t.Fatalf("remove failed: %+v", failedStep(steps))
 	}
+	notSaidAlreadyDone(t, steps)
 	if r.fake.UserExists {
 		t.Error("the user is still there")
 	}

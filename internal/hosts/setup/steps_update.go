@@ -66,7 +66,7 @@ func (s *Setup) UpdateSteps(t hosts.Target, hostID uuid.UUID) ([]hosts.Step, err
 		st.step("git-access", st.gitAccessCheck, st.gitAccessApply),
 		st.step("runner-unit", st.runnerUnitCheck, st.runnerUnitApply),
 		st.step("restart", st.restartCheck, st.restartApply),
-		st.step("runner-check", st.runnerCheckCheck, st.runnerCheckApply),
+		st.runnerCheckStep(),
 		st.step("enable", st.enableCheck, st.enableApply),
 	}
 	for _, a := range after {

@@ -43,9 +43,9 @@ const (
 
 // unchanging are the steps that change nothing on the host, so a repeat does not say "already done"
 // for them: the system check, the plugins (none are chosen) and the sign-in hint. Every other step,
-// a new one too, has to say it. The message alone does not prove that a step wrote nothing: a step
-// that applies its change again reports the check that follows, which says the same. The snapshots
-// of the files show that.
+// a new one too, has to say it. A step that applied a change does not say it, so this also proves
+// that the second setup applied nothing, except runner-check: its apply runs every time. The
+// snapshots show that the files stayed as they were.
 var unchanging = []string{"connect", "privileges", "os", "arch", "systemd", "disk", "plugins", "sign-in"}
 
 // TestSetupOfARealHost checks a host, sets it up, waits for its runner and sets it up again.
