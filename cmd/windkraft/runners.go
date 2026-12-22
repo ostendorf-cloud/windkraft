@@ -69,7 +69,7 @@ func (a *app) runnersList() *cobra.Command {
 			w := a.table()
 			_, _ = fmt.Fprintln(w, "ID\tNAME\tSTATE\tCONNECTED\tSLOTS\tACCOUNTS\tPROBLEMS")
 			for _, r := range runners {
-				_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%d/%d\t%s\t%s\n", r.Id, oneLine(r.Name), enabledText(r.Enabled), yesNo(r.Connected),
+				_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%d/%d\t%s\t%s\n", r.Id, oneLine(r.Name), runnerState(r), yesNo(r.Connected),
 					used[r.Id], cli.TotalSlots(r), accountsText(r.Capacity), problemsText(r.Problems))
 			}
 			return w.Flush()
@@ -101,6 +101,14 @@ func enabledText(enabled bool) string {
 	return "disabled"
 }
 
+// runnerState is the state of a runner in one word.
+func runnerState(r gen.Runner) string {
+	if r.Enabled && r.NotReady != nil {
+		return "not ready"
+	}
+	return enabledText(r.Enabled)
+}
+
 func yesNo(b bool) string {
 	if b {
 		return "yes"
@@ -130,7 +138,7 @@ func (a *app) runnersShow() *cobra.Command {
 	return &cobra.Command{
 		Use:   "show <id|name>",
 		Short: "Show a runner: state, metrics, capacities, sign-in and running work",
-		Long: "Shows what list shows, plus the version, when the runner was last seen, why it refuses work and until when, the latest sample of its host, one row per agent type with its slots, account and sign-in state, and the work that runs on it now.\n" +
+		Long: "Shows what list shows, plus the version, when the runner was last seen, why it refuses work and until when, why it is not ready and what to do, the latest sample of its host, one row per agent type with its slots, account and sign-in state, and the work that runs on it now.\n" +
 			"The sign-in state is the one the runner reported. A state other than signed_in is fixed on the runner page of the web app.\n" +
 			"-o json prints the runner as the API returns it.",
 		Example: "  windkraft runners show workstation\n  windkraft runners show workstation -o json",
@@ -169,7 +177,7 @@ func (a *app) printRunner(r gen.Runner, used int) {
 	row := func(k, v string) { _, _ = fmt.Fprintf(w, "%s\t%s\n", k, v) }
 	row("ID", r.Id.String())
 	row("name", oneLine(r.Name))
-	row("state", enabledText(r.Enabled))
+	row("state", runnerState(r))
 	row("connected", yesNo(r.Connected))
 	row("slots", fmt.Sprintf("%d/%d", used, cli.TotalSlots(r)))
 	row("read access", yesNo(r.ReadAccess))
@@ -180,6 +188,12 @@ func (a *app) printRunner(r gen.Runner, used int) {
 		row("version", "-")
 	}
 	row("last seen", timeText(r.LastSeenAt))
+	if n := r.NotReady; n != nil {
+		row("cause", oneLine(string(n.Cause)))
+		row("reason", oneLine(n.Reason))
+		row("not ready since", n.Since.UTC().Format(time.RFC3339))
+		row("what to do", cli.NotReadyAdvice(n.Cause))
+	}
 	if r.Refused != nil {
 		row("refuses work", fmt.Sprintf("%s, until %s", oneLine(r.Refused.Reason), r.Refused.Until.UTC().Format(time.RFC3339)))
 	} else {

@@ -601,3 +601,29 @@ func TestRunnersDelete(t *testing.T) {
 		t.Fatalf("json: %d %s %s", res.code, res.out, res.errOut)
 	}
 }
+
+func TestARunnerThatIsNotReadyShowsWhyAndWhatToDo(t *testing.T) {
+	t.Parallel()
+	api, f, env := newRunnersAPI(t)
+	since := checkedOld.Add(time.Hour)
+	api.runners[0].NotReady = &gen.RunnerNotReady{Cause: gen.HostKey, Reason: "Host key\nverification failed", Since: since}
+
+	list := run(t, env, "", "runners", "list")
+	if !strings.Contains(list.out, "not ready") {
+		t.Errorf("list: %s", list.out)
+	}
+	show := run(t, env, "", "runners", "show", "workstation")
+	for _, want := range []string{"not ready", "host_key", "Host key verification failed", "2026-12-21T10:00:00Z", "known_hosts", "every minute"} {
+		if !strings.Contains(show.out, want) {
+			t.Errorf("show lacks %q:\n%s", want, show.out)
+		}
+	}
+
+	f.edit = func(task *gen.Task) {
+		task.RunnersNotReady = []gen.TaskRunnerNotReady{{RunnerId: workstationRunnerID, Name: "workstation", Cause: gen.Network, Reason: "no route", Since: since}}
+	}
+	task := run(t, env, "", "tasks", "show", "42")
+	if !strings.Contains(task.out, "waiting for:") || !strings.Contains(task.out, "runner workstation, not ready (network): no route") {
+		t.Errorf("tasks show:\n%s%s", task.out, task.errOut)
+	}
+}

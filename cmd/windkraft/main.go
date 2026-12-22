@@ -475,6 +475,9 @@ func (a *app) printTask(t gen.Task, runner *cli.TaskRunner) {
 		}
 		row("runner:", text)
 	}
+	for _, r := range t.RunnersNotReady {
+		row("waiting for:", fmt.Sprintf("runner %s, not ready (%s): %s", oneLine(r.Name), oneLine(string(r.Cause)), oneLine(r.Reason)))
+	}
 	row("ask level:", string(t.AskLevel))
 	if t.BranchPushed {
 		row("branch:", t.Branch)
