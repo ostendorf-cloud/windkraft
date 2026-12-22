@@ -27,12 +27,12 @@ func (a *app) initiativesCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "initiatives",
 		Short: "Work with initiatives",
-		Long: "Initiatives turn an idea into an approved concept. These commands list them, show them, file them and talk about them: they save and answer rounds, ask for changes and cancel.\n" +
+		Long: "Initiatives turn an idea into an approved concept. These commands list them, show them, file them and talk about them: they save and answer rounds, ask for changes, retry a failed turn and cancel.\n" +
 			"There is no command to approve a concept: a person approves it in the web app.",
 		Args: cobra.NoArgs,
 		RunE: helpRun,
 	}
-	cmd.AddCommand(a.initiativesList(), a.initiativesShow(), a.initiativesCreate(), a.initiativesSaveRound(), a.initiativesAnswer(), a.initiativesRequestChanges(), a.initiativesCancel())
+	cmd.AddCommand(a.initiativesList(), a.initiativesShow(), a.initiativesCreate(), a.initiativesSaveRound(), a.initiativesAnswer(), a.initiativesRequestChanges(), a.initiativesRetryTurn(), a.initiativesCancel())
 	return cmd
 }
 

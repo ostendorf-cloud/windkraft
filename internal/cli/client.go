@@ -363,6 +363,16 @@ func (c *Client) RetryTask(ctx context.Context, id uuid.UUID) (gen.Task, error) 
 	return out, err
 }
 
+// AcknowledgeTask marks a finished task as seen. The call is idempotent.
+func (c *Client) AcknowledgeTask(ctx context.Context, id uuid.UUID) error {
+	return c.do(ctx, http.MethodPost, "/tasks/"+id.String()+"/acknowledge", nil, nil, nil)
+}
+
+// AcknowledgeAllInboxDone marks all finished tasks as seen.
+func (c *Client) AcknowledgeAllInboxDone(ctx context.Context) error {
+	return c.do(ctx, http.MethodPost, "/inbox/done/acknowledge", nil, nil, nil)
+}
+
 // CancelTask cancels a task.
 func (c *Client) CancelTask(ctx context.Context, id uuid.UUID) (gen.Task, error) {
 	var out gen.Task

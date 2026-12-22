@@ -172,6 +172,9 @@ type (
 		Ref    string `json:"ref" jsonschema:"the ID or the number of the task"`
 		Runner string `json:"runner,omitempty" jsonschema:"the ID or the exact name of the runner; leave it out to let the scheduler choose"`
 	}
+	doneListIn struct {
+		Limit int `json:"limit,omitempty" jsonschema:"most finished tasks to list, default 50"`
+	}
 	runsListIn struct {
 		Task    string `json:"task,omitempty" jsonschema:"the ID or the number of a task; without it the runs of all tasks"`
 		Running bool   `json:"running,omitempty" jsonschema:"only work that is running now"`
@@ -265,6 +268,7 @@ func (s *Server) addTools() {
 	add(s, "list_messages", "List the messages of the signed-in person, newest first, with what the sorting did with each.", readOnly, s.listMessages)
 
 	add(s, "tasks_list", "List tasks, newest first, or with attention the tasks that wait for a person.", readOnly, s.tasksList)
+	add(s, "tasks_done", "List the finished tasks that the person has not seen yet, newest first, with the number of all of them.", readOnly, s.tasksDone)
 	add(s, "task_show", "Show a task with its request, actions and, on demand, comments.", readOnly, s.taskShow)
 	add(s, "task_create", "Create a task in a project.", writes, s.taskCreate)
 	add(s, "task_respond", "Answer the human step a task waits on: approve or reject a plan, or answer questions.", writes, s.taskRespond)
@@ -801,6 +805,26 @@ func (s *Server) taskUpdate(ctx context.Context, in taskUpdateIn) (any, error) {
 		body.Priority = &p
 	}
 	return s.change(ctx, in.Ref, func(ctx context.Context, id uuid.UUID) (gen.Task, error) { return s.c.UpdateTask(ctx, id, body) })
+}
+
+type doneList struct {
+	Items []gen.InboxDoneItem `json:"items"`
+	Total int                 `json:"total"`
+}
+
+func (s *Server) tasksDone(ctx context.Context, in doneListIn) (any, error) {
+	limit, err := limitOf(in.Limit)
+	if err != nil {
+		return nil, err
+	}
+	items, total, err := s.c.ListInboxDone(ctx, limit)
+	if err != nil {
+		return nil, err
+	}
+	if items == nil {
+		items = []gen.InboxDoneItem{}
+	}
+	return doneList{Items: items, Total: total}, nil
 }
 
 // --- runs ---

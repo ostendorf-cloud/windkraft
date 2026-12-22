@@ -36,7 +36,7 @@ var wantTools = []string{
 	"list_provider_accounts", "add_provider_account", "update_provider_account", "remove_provider_account", "attach_provider_account", "detach_provider_account",
 	"initiatives_list", "initiative_show", "initiative_create", "initiative_save_round", "initiative_answer", "initiative_request_changes", "initiative_cancel",
 	"send_message", "list_messages",
-	"tasks_list", "task_show", "task_create", "task_respond", "task_comment", "task_move", "task_rebind", "task_escalate", "task_retry", "task_cancel", "task_update", "task_park", "task_start",
+	"tasks_list", "tasks_done", "task_show", "task_create", "task_respond", "task_comment", "task_move", "task_rebind", "task_escalate", "task_retry", "task_cancel", "task_update", "task_park", "task_start",
 	"runs_list", "run_show", "run_recording", "run_stop",
 	"runners_list", "runner_show", "runner_metrics", "runner_enable", "runner_set", "runner_check_sign_in", "runner_disable",
 }
@@ -105,7 +105,7 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 	case p == "/v1/inbox":
 		reply(200, gen.InboxList{Total: 1, Items: []gen.InboxItem{{Task: gen.TaskSummary{Number: 42, Title: "Plan"}, ProjectName: "shop", Reason: gen.InboxReasonHumanStep, WaitingSince: at}}})
 	case p == "/v1/inbox/done":
-		reply(200, gen.InboxDoneList{Items: []gen.InboxDoneItem{}})
+		reply(200, gen.InboxDoneList{Total: 4, Items: []gen.InboxDoneItem{{Task: gen.TaskSummary{Number: 40, Title: "Done one"}, ProjectName: "shop", DoneAt: at}}})
 	case p == "/v1/initiatives" && r.Method == http.MethodGet:
 		reply(200, gen.InitiativeList{Items: []gen.InitiativeSummary{{Id: iniID, Number: 7, Title: "I", State: gen.InitiativeStateAsking, StateChangedAt: at}}})
 	case p == "/v1/initiatives":
@@ -211,7 +211,7 @@ func TestToolList(t *testing.T) {
 			t.Errorf("tool %s offers approval", tool.Name)
 		}
 		switch tool.Name {
-		case "status", "projects_list", "project_show", "list_provider_accounts", "initiatives_list", "initiative_show", "tasks_list", "task_show", "runs_list", "run_show", "run_recording", "runners_list", "runner_show", "runner_metrics", "list_messages":
+		case "status", "projects_list", "project_show", "list_provider_accounts", "initiatives_list", "initiative_show", "tasks_list", "tasks_done", "task_show", "runs_list", "run_show", "run_recording", "runners_list", "runner_show", "runner_metrics", "list_messages":
 			if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
 				t.Errorf("%s is not read only", tool.Name)
 			}
@@ -413,6 +413,38 @@ func TestProjectShowFindsAnArchivedProjectByName(t *testing.T) {
 	}
 	if res := callTool(t, cs, "project_show", map[string]any{"ref": "missing"}); !res.IsError {
 		t.Error("an unknown name is an error")
+	}
+}
+
+func TestTasksDoneToolReadsTheUnseenFinishedTasks(t *testing.T) {
+	f := &fakeAPI{}
+	cs := connect(t, f)
+	res := callTool(t, cs, "tasks_done", map[string]any{"limit": 1})
+	if res.IsError {
+		t.Fatal(text(res))
+	}
+	var out doneList
+	if err := json.Unmarshal([]byte(text(res)), &out); err != nil || out.Total != 4 || len(out.Items) != 1 || out.Items[0].Task.Number != 40 {
+		t.Fatalf("result = %s, %v", text(res), err)
+	}
+	if c := f.last(); c.method != http.MethodGet || c.path != "/v1/inbox/done" || !strings.Contains(c.query, "limit=1") {
+		t.Errorf("call = %+v", c)
+	}
+	if res := callTool(t, cs, "tasks_done", map[string]any{"limit": -1}); !res.IsError {
+		t.Error("a negative limit is an error")
+	}
+}
+
+func TestNoToolAcknowledgesOrRetriesATurn(t *testing.T) {
+	cs := connect(t, &fakeAPI{})
+	list, err := cs.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range list.Tools {
+		if n := strings.ToLower(tool.Name); strings.Contains(n, "acknowledge") || strings.Contains(n, "retry_turn") {
+			t.Errorf("tool %s exists", tool.Name)
+		}
 	}
 }
 
