@@ -89,6 +89,31 @@ func TestSortBriefStaysBoundedWhateverTheInputIs(t *testing.T) {
 	}
 }
 
+// Escaping the markers makes a text longer, so the cuts have to count the
+// escaped text.
+func TestSortBriefStaysBoundedWithManyBrackets(t *testing.T) {
+	t.Parallel()
+	for n := 3; n <= 10; n++ {
+		t.Run(fmt.Sprint(n), func(t *testing.T) {
+			t.Parallel()
+			big := strings.Repeat(strings.Repeat("<", n)+" "+strings.Repeat(">", n)+" ", 5000)
+			in := brief.SortInput{Message: big}
+			for i := range 50 {
+				in.Projects = append(in.Projects, brief.SortProject{ID: fmt.Sprint(i), Name: big, RepositoryURL: big})
+				in.Chats = append(in.Chats, brief.SortChat{Number: int64(i), Title: big, State: "asking", Idea: big})
+			}
+			got, err := brief.BuildSort(in)
+			if err != nil {
+				t.Fatalf("BuildSort: %v", err)
+			}
+			if len(got) > brief.MaxSortBytes {
+				t.Errorf("the brief has %d bytes, the bound is %d", len(got), brief.MaxSortBytes)
+			}
+			assertMarkersPair(t, got)
+		})
+	}
+}
+
 func TestSortBriefRefusesAnInputOverTheBound(t *testing.T) {
 	restore := brief.LowerSortLimit(500)
 	defer restore()

@@ -122,16 +122,16 @@ type turnView struct {
 }
 
 // BuildTurn writes the brief of a turn. Every section has its own cut, marked
-// "[cut]". It returns ErrOverBound when the whole text still exceeds MaxTurnBytes.
+// "[cut]", and is cut after its markers are escaped. It returns ErrOverBound when the whole text still exceeds MaxTurnBytes.
 func BuildTurn(in TurnInput) (string, error) {
 	v := turnView{
 		Number:       in.Number,
-		Idea:         cutBytes(oneLine(in.Title)+"\n\n"+in.Idea, MaxTurnIdeaBytes),
-		Concept:      cutBytes(turnConcept(in), MaxTurnConceptBytes),
-		WorkingState: cutBytes(orNone(in.WorkingState, "Empty: this is the first turn."), MaxTurnStateBytes),
-		Decisions:    cutBytes(turnDecisions(in.Decisions), MaxTurnDecisionBytes),
-		Lookup:       cutBytes(turnLookup(in), MaxTurnLookupBytes),
-		Newest:       cutBytes(turnNewest(in), MaxTurnNewestBytes),
+		Idea:         cutBytes(data(oneLine(in.Title)+"\n\n"+in.Idea), MaxTurnIdeaBytes),
+		Concept:      cutBytes(data(turnConcept(in)), MaxTurnConceptBytes),
+		WorkingState: cutBytes(data(orNone(in.WorkingState, "Empty: this is the first turn.")), MaxTurnStateBytes),
+		Decisions:    cutBytes(data(turnDecisions(in.Decisions)), MaxTurnDecisionBytes),
+		Lookup:       cutBytes(data(turnLookup(in)), MaxTurnLookupBytes),
+		Newest:       cutBytes(data(turnNewest(in)), MaxTurnNewestBytes),
 		Trigger:      oneLine(in.Trigger),
 	}
 	var b bytes.Buffer
@@ -222,23 +222,23 @@ func turnNewest(in TurnInput) string {
 	if len(in.Answers) > 0 {
 		fmt.Fprintf(&head, "\nAnswers to your questions of round %d:\n", in.AnswerRound)
 		for _, a := range in.Answers {
-			fmt.Fprintf(&head, "- Question: %s\n", cutBytes(oneLine(a.Title+" "+a.Body), maxTurnQuestionBytes))
+			fmt.Fprintf(&head, "- Question: %s\n", cutBytes(data(oneLine(a.Title+" "+a.Body)), maxTurnQuestionBytes))
 			switch {
 			case a.DecideYourself:
 				head.WriteString("  Answer: the person leaves it to you (decide yourself).\n")
 			case len(a.Selected) > 0:
-				fmt.Fprintf(&head, "  Answer: %s\n", cutBytes(oneLine(strings.Join(a.Selected, "; ")+" "+a.Answer), maxTurnAnswerBytes))
+				fmt.Fprintf(&head, "  Answer: %s\n", cutBytes(data(oneLine(strings.Join(a.Selected, "; ")+" "+a.Answer)), maxTurnAnswerBytes))
 			default:
-				fmt.Fprintf(&head, "  Answer: %s\n", cutBytes(oneLine(a.Answer), maxTurnAnswerBytes))
+				fmt.Fprintf(&head, "  Answer: %s\n", cutBytes(data(oneLine(a.Answer)), maxTurnAnswerBytes))
 			}
 		}
 	}
 	if strings.TrimSpace(in.ChangeRequest) != "" {
-		head.WriteString("\nThe person asks for changes to the concept:\n" + cutBytes(in.ChangeRequest, maxTurnMessageBytes) + "\n")
+		head.WriteString("\nThe person asks for changes to the concept:\n" + cutBytes(data(in.ChangeRequest), maxTurnMessageBytes) + "\n")
 	}
 	var msgs []string
 	for _, m := range in.Messages {
-		msgs = append(msgs, fmt.Sprintf("Message of %s, %s:\n%s\n", oneLine(m.User), m.At.UTC().Format("2006-01-02 15:04"), cutBytes(m.Body, maxTurnMessageBytes)))
+		msgs = append(msgs, fmt.Sprintf("Message of %s, %s:\n%s\n", data(oneLine(m.User)), m.At.UTC().Format("2006-01-02 15:04"), cutBytes(data(m.Body), maxTurnMessageBytes)))
 	}
 	room := MaxTurnNewestBytes - head.Len() - 200
 	keep := len(msgs)
