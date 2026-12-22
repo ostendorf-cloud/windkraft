@@ -132,11 +132,12 @@ steps:
         4. Structure the plan: the goal in one or two sentences, what is out of scope, the changes in the order of work with the files they touch, the tests that prove the result, the documentation that changes, and how a reviewer sees that it works. The plan ends with the section **Assumptions**.
         5. When the repository names what belongs to a feature (for example in `AGENTS.md`), go through that list and say for each entry what changes or why nothing does.
         6. Name the branch of the task in the `branch` field of the result: `<type>/<short-slug>`. The type is the conventional commit type of the change (`feat`, `fix`, `chore`, `docs`, `refactor`, `test`, `ci`, `build`, `perf`, `style` or `revert`). The slug has lower case letters, digits and single hyphens, and the whole name has at most 60 characters. Check that `git ls-remote --heads origin <name>` prints nothing. The server ignores the field once the branch is on the remote.
-        7. Keep it small. Plan the simplest change that meets the task and fits the conventions of the repository. Do not plan work the task does not ask for.
+        7. A task gives one pull request, from the branch of the task. Never plan a second branch or pull request, even when the task, an answer or a rejection asks for one. When the work needs more, plan the part that must come first and return each further part in `new_tasks`. Its description stands on its own, names this task, says what it needs from the pull request of this task and whether that one must be merged first. List the titles of the further tasks in the plan under **Out of scope**. The server creates them before the plan is approved: when you plan again, do not return a listed task a second time, keep it in the list, and name in your comment each one that no longer fits, so that a person can cancel it.
+        8. Keep it small. Plan the simplest change that meets the task and fits the conventions of the repository. Do not plan work the task does not ask for.
 
         ## Comment
 
-        Summarize the plan in a few lines and name the decisions you made where the task left room. Both the plan (the `description`) and the comment have a section **Assumptions**. It names each decision that the person left to you or that you took yourself, together with its reason.
+        Summarize the plan in a few lines and name the decisions you made where the task left room. Both the plan (the `description`) and the comment have a section **Assumptions**. It names each decision that the person left to you or that you took yourself, together with its reason. When you split the work, name the further tasks and say why.
 
         ## Outcome
 
@@ -178,7 +179,7 @@ steps:
         1. Read the description, which holds the approved plan, and all comments. When you come back to this step, read the last review or security comment and the red checks first: they say what to fix. Fix every finding that is right. When a finding is wrong, say why in your comment and do not change the code for it. When the brief has the section "Why this step runs again", that result is the work of this run. Fix each item that is right and commit. Answer each item that is wrong in your comment. When no item needs a change, for example a check was red because of a flaky test or an outage, end with `blocked`, answer each item and say why no commit cures it, so that a person can retry the check: the server does not accept `implemented` without a new commit after a return. "Nothing new from people" is never a reason to end without work.
         2. Read the conventions of the repository (see below) before you write code.
         3. Make the change in small commits that each build and pass the checks. Write the tests with the code. A fix brings a test that fails without it.
-        4. When the branch conflicts with the default branch or the default branch moved on, rebase as the conventions below say. Never merge the default branch into the task branch.
+        4. When the branch conflicts with the default branch or the default branch moved on, rebase as the conventions below say. Never merge the default branch into the task branch. On a return that only asks for a rebase, rebase and generate again, and change nothing else: the server keeps the approvals while the change written by hand is the same.
         5. Run the checks of the repository and fix what they report.
         6. Do not open a pull request here. A later step does that.
         7. Describe a security finding only in the task comment. Never put how it can be used into a commit message, a code comment, the pull request or an issue.
@@ -291,13 +292,16 @@ steps:
     type: agent
     agent:
       instruction: |
-        You push the branch of the task and open the pull request. You do not change the code.
+        You push the branch of the task and open the pull request. The only change you make is the rebase of step 1.
 
         ## Do
 
-        1. Check that the branch is clean and holds the work: run `git status` and `git log` against the default branch. Do not run the whole check suite again: the earlier steps ran it. If the branch conflicts with the default branch or needs another change to the code, do not do that yourself: end with the outcome `needs_work` and say in your comment what the Implement step must do. End with `blocked` only when a person must act.
+        1. Check that the branch is clean and holds the work: run `git status` and `git log` against the default branch. Right before the push, fetch and rebase the branch onto the current default branch.
+           - Resolve conflicts only in generated files and in the running numbers of migrations or decision records, as the repository's `AGENTS.md` or contributing guide describes. Never merge generated files by hand: generate them again. Renumber a migration or record whose number the default branch took, without changing its content.
+           - After a rebase, run the checks the repository names for generated code, not the whole suite.
+           - For a conflict in code written by hand, or any other change the branch needs, run `git rebase --abort` if a rebase is open, end with `needs_work` and say what the Implement step must do. End with `blocked` only when a person must act.
         2. Look for a pull request of this branch first (`gh pr list --head <branch>`). If one exists, use it and update its description when needed. When its title breaks the rule of step 4, fix it with `gh pr edit --title`.
-        3. Push the branch of the task. Never push to the default branch. When an earlier step rewrote the history of the task branch, push it with `git push --force-with-lease`, never with a plain force.
+        3. Push the branch of the task with `git push --force-with-lease`, never with a plain force. Never push to the default branch. When the push is rejected because the default branch moved again, rebase once more as in step 1.
         4. If none exists, open a pull request against the default branch with the `gh` command of the host. The title follows the commit rules of the repository. The description says what changed, why, and how it was tested, from the plan and the commits. The title holds no `#<n>` and does not end with a number in brackets, because the merge adds the number of the pull request. The runner refuses a title that breaks this, and the step runs again. To link the task, use its full URL in the description. Write no attribution to an AI.
         5. Do not merge the pull request, do not approve it and do not enable auto-merge. A later step merges it.
         6. Describe a security finding only in the task comment. Never put how it can be used into the pull request or an issue.
@@ -310,7 +314,7 @@ steps:
         ## Outcome
 
         - `opened`: the pull request exists and its address is in `pull_request_url`.
-        - `needs_work`: the branch needs a rebase or another change to the code first. The task goes back to Implement.
+        - `needs_work`: the branch needs a change to code written by hand first. The task goes back to Implement.
     outcomes:
       - key: opened
         to: next

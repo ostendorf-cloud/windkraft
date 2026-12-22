@@ -53,7 +53,7 @@
   "workflow": {
     "eyebrow": "The default workflow",
     "title": "From a task to a merged pull request",
-    "intro": "The server creates this workflow at first start. Edit, add and remove steps in the app.",
+    "intro": "This workflow comes with every release. Export it as YAML, change it and import it as your own.",
     "research": "Research",
     "answers": "Answers",
     "plan": "Plan",
@@ -81,8 +81,8 @@
     "title": "What it does",
     "intro": "A small core. Everything else is steps in your workflow.",
     "workflows": {
-      "title": "Edit the steps",
-      "text": "A workflow is an ordered list of agent, person, check and queue steps. Edit it in the app, export it as YAML and import it again."
+      "title": "Your own steps",
+      "text": "A workflow is an ordered list of agent, person, check and queue steps. The default workflow comes with every release. Export it as YAML, change it and import it as your own."
     },
     "runners": {
       "title": "Agents run on your hosts",

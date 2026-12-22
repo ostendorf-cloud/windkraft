@@ -1,10 +1,9 @@
 # SPDX-License-Identifier: Elastic-2.0
 """Writes the hashes of the default prompts that releases of windkraft shipped.
 
-Before the rules came from a skills repository, the default workflow held the text of each
-step as a prompt. A stored workflow that still holds one of these texts is converted to the
-skill of its step. The server finds the text by its SHA-256, so no copy of it stays in the
-code or in the database.
+Up to 0.5 the default workflow held the text of each step as a prompt. A stored workflow that
+still holds one of these texts is converted to the instruction of the built-in step. The server
+finds the text by its SHA-256, so no copy of it stays in the code or in the database.
 
 The prompt of a step was built from the files in `internal/workflow/defaults/` of a ref:
 the file of the step, then `common` and `suggestions` for a step that creates work or only
