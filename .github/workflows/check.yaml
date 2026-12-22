@@ -2,6 +2,11 @@
 #
 # One job per check, named like the check. Each job runs exactly one task,
 # the same one a person runs locally.
+#
+# On a pull request, the job affected lists the checks that the changed files can affect, and a
+# check job that is not in the list is skipped. A push to main and a merge queue run run every
+# check, and so does every run in which the job affected does not succeed: a plain `needs` would
+# skip the checks then, and a skipped check counts as passed.
 name: check
 
 on:
@@ -24,7 +29,31 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # The one job that runs no task: it lists the checks that the changed files can affect, from
+  # .github/affected-checks.json.
+  affected:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      checks: ${{ steps.affected.outputs.checks }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: python
+      - id: affected
+        run: python scripts/affected_checks.py --base "$BASE" --head "$HEAD" --event "$EVENT"
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT: ${{ github.event_name }}
+
   api-lint:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'api-lint')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -35,6 +64,8 @@ jobs:
       - run: task check:api-lint
 
   chart-docs:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'chart-docs')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -45,6 +76,8 @@ jobs:
       - run: task check:chart-docs
 
   chart-install:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'chart-install')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # Reads the layer cache of the web images, which image-build writes.
@@ -60,6 +93,8 @@ jobs:
       - run: task check:chart-install
 
   runner-chart-install:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'runner-chart-install')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -70,6 +105,8 @@ jobs:
       - run: task check:runner-chart-install
 
   chart-kubeconform:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'chart-kubeconform')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -80,6 +117,8 @@ jobs:
       - run: task check:chart-kubeconform
 
   chart-lint:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'chart-lint')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -90,6 +129,8 @@ jobs:
       - run: task check:chart-lint
 
   chart-unittest:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'chart-unittest')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -100,6 +141,8 @@ jobs:
       - run: task check:chart-unittest
 
   docs-build:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'docs-build')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -110,6 +153,8 @@ jobs:
       - run: task check:docs-build
 
   docs-i18n:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'docs-i18n')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -120,6 +165,8 @@ jobs:
       - run: task check:docs-i18n
 
   docs-lint:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'docs-lint')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -130,6 +177,8 @@ jobs:
       - run: task check:docs-lint
 
   docs-links:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'docs-links')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -140,6 +189,8 @@ jobs:
       - run: task check:docs-links
 
   docs-test:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'docs-test')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -150,6 +201,8 @@ jobs:
       - run: task check:docs-test
 
   docs-typecheck:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'docs-typecheck')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -160,6 +213,8 @@ jobs:
       - run: task check:docs-typecheck
 
   landing-build:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'landing-build')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -170,6 +225,8 @@ jobs:
       - run: task check:landing-build
 
   landing-e2e:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'landing-e2e')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -180,6 +237,8 @@ jobs:
       - run: task check:landing-e2e
 
   landing-i18n:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'landing-i18n')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -190,6 +249,8 @@ jobs:
       - run: task check:landing-i18n
 
   landing-lint:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'landing-lint')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -200,6 +261,8 @@ jobs:
       - run: task check:landing-lint
 
   landing-test:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'landing-test')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -210,6 +273,8 @@ jobs:
       - run: task check:landing-test
 
   landing-typecheck:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'landing-typecheck')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -220,6 +285,8 @@ jobs:
       - run: task check:landing-typecheck
 
   scripts-lint:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'scripts-lint')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -230,6 +297,8 @@ jobs:
       - run: task check:scripts-lint
 
   scripts-test:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'scripts-test')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -240,6 +309,8 @@ jobs:
       - run: task check:scripts-test
 
   spelling:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'spelling')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -250,6 +321,8 @@ jobs:
       - run: task check:spelling
 
   wording:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'wording')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -260,6 +333,8 @@ jobs:
       - run: task check:wording
 
   fuzz:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'fuzz')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -270,6 +345,8 @@ jobs:
       - run: task check:fuzz
 
   go-e2e:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'go-e2e')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -282,6 +359,8 @@ jobs:
   # Not a required status of main: it installs the released runner, not the one of the pull request,
   # and it downloads from repositories that can have an outage. See CONTRIBUTING.md.
   host-setup:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'host-setup')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -297,6 +376,8 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
 
   go-lint:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'go-lint')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -307,6 +388,8 @@ jobs:
       - run: task check:go-lint
 
   go-test:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'go-test')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -320,6 +403,8 @@ jobs:
   # covers Linux. The race detector needs a C compiler, which the hosted images bring. Tests that
   # need a pseudo terminal do not run on Windows. The mise action installs only the tools of the task.
   go-test-macos:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'go-test-macos')) }}
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
@@ -332,6 +417,8 @@ jobs:
       - run: task check:go-test-runner
 
   go-test-windows:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'go-test-windows')) }}
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -344,6 +431,8 @@ jobs:
       - run: task check:go-test-runner
 
   go-vuln:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'go-vuln')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -354,6 +443,8 @@ jobs:
       - run: task check:go-vuln
 
   generate:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'generate')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -364,6 +455,8 @@ jobs:
       - run: task check:generate
 
   gitignore:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'gitignore')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -374,6 +467,8 @@ jobs:
       - run: task check:gitignore
 
   license-headers:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'license-headers')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -384,6 +479,8 @@ jobs:
       - run: task check:license-headers
 
   license-spdx:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'license-spdx')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -394,6 +491,8 @@ jobs:
       - run: task check:license-spdx
 
   image-build:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'image-build')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # Reads the layer cache of the web images. Only this job writes it.
@@ -409,6 +508,8 @@ jobs:
       - run: task check:image-build
 
   seo:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'seo')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -419,6 +520,8 @@ jobs:
       - run: task check:seo
 
   image-run:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'image-run')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # Reads the layer cache of the web images, which image-build writes.
@@ -436,6 +539,8 @@ jobs:
   # The runner builds for all six targets of a release. Two of them are not run in CI: arm64 of
   # Windows and amd64 of macOS have no hosted runner that this repository uses.
   runner-cross:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'runner-cross')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -449,6 +554,8 @@ jobs:
 
   # The binary built from this checkout starts on each system a release ships for.
   runner-smoke-ubuntu:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'runner-smoke-ubuntu')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -461,6 +568,8 @@ jobs:
       - run: task check:runner-smoke
 
   runner-smoke-macos:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'runner-smoke-macos')) }}
     runs-on: macos-latest
     timeout-minutes: 10
     steps:
@@ -473,6 +582,8 @@ jobs:
       - run: task check:runner-smoke
 
   runner-smoke-windows:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'runner-smoke-windows')) }}
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
@@ -485,6 +596,8 @@ jobs:
       - run: task check:runner-smoke
 
   web-lint:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'web-lint')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -495,6 +608,8 @@ jobs:
       - run: task check:web-lint
 
   web-format:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'web-format')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -505,6 +620,8 @@ jobs:
       - run: task check:web-format
 
   web-typecheck:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'web-typecheck')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -515,6 +632,8 @@ jobs:
       - run: task check:web-typecheck
 
   web-test:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'web-test')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -525,6 +644,8 @@ jobs:
       - run: task check:web-test
 
   web-build:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'web-build')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -535,6 +656,8 @@ jobs:
       - run: task check:web-build
 
   web-generate:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'web-generate')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -545,6 +668,8 @@ jobs:
       - run: task check:web-generate
 
   web-i18n:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'web-i18n')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -555,6 +680,8 @@ jobs:
       - run: task check:web-i18n
 
   web-e2e:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'web-e2e')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -565,6 +692,8 @@ jobs:
       - run: task check:web-e2e
 
   web-e2e-real:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'web-e2e-real')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -578,6 +707,8 @@ jobs:
   # needs no history. On a push to the default branch and for a merge queue run the script passes
   # without a request: the commits were already checked on the pull request.
   commit-signatures:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'commit-signatures')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -596,7 +727,8 @@ jobs:
   # checkout, so it needs the whole history and no token. The job is skipped for the merge queue,
   # because that event has no pull request data. A skipped required check counts as passed.
   commit-signoff:
-    if: github.event_name == 'pull_request'
+    needs: affected
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'commit-signoff')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -614,7 +746,8 @@ jobs:
   # The job is skipped for the merge queue, because that event has no pull request data. A skipped
   # required check counts as passed.
   commit-subjects:
-    if: github.event_name == 'pull_request'
+    needs: affected
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'commit-subjects')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -631,7 +764,8 @@ jobs:
   # The one job without a task: see the skill code-scanning. The job is skipped for the merge
   # queue, because that event has no pull request data. A skipped required check counts as passed.
   dependency-review:
-    if: github.event_name == 'pull_request'
+    needs: affected
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'dependency-review')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

@@ -48,7 +48,11 @@ Accepting the trust dialog of the agent loads the settings and hooks of a reposi
 task check
 ```
 
-Each check is its own task named `check:<name>`. CI runs one job per check, named like the check. Each job is a required status of `main`, except `host-setup`. The jobs of `check` and `codeql` also run for the merge queue of `main`. `commit-signoff`, `commit-subjects` and `dependency-review` are skipped there, because they read the pull request.
+Each check is its own task named `check:<name>`. CI runs one job per check, named like the check. Each check job is a required status of `main`, except `host-setup`. The jobs of `check` and `codeql` also run for the merge queue of `main`. `commit-signoff`, `commit-subjects` and `dependency-review` are skipped there, because they read the pull request.
+
+A pull request runs only the checks its changed files can affect, and the other jobs are skipped, which counts as passed. A push to `main` and the merge queue run every check. The first job, `affected`, makes the list with `scripts/affected_checks.py` from `.github/affected-checks.json`. When it fails, every check runs. `task check` on your machine always runs everything.
+
+A new check needs its job, the `if` of the other jobs with its own name and its entry in `.github/affected-checks.json`. A check that starts to read another path needs that path in the map. When in doubt, add the path: an extra run costs minutes, a missed one removes the pull request from the merge queue. `check:scripts-test` fails when a job and the map do not agree, when a path of the map matches no file and when an image copies a file the map misses.
 
 `check:gitignore` fails when the `.gitignore` differs from the stacks in its managed region. `task gitignore:sync` renders the region again after a tool update. Add own lines below the region, with a comment that says why.
 
