@@ -36,14 +36,14 @@ func projectsServer(t *testing.T, active, archived []gen.Project) (*Client, *[]s
 				return
 			}
 		}
-		writeProblem(w, http.StatusNotFound)
+		writeProblem(w, http.StatusNotFound, gen.NotFound)
 	})
 }
 
-func writeProblem(w http.ResponseWriter, status int) {
+func writeProblem(w http.ResponseWriter, status int, code gen.ErrorCode) {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(gen.Problem{Type: "about:blank", Title: "not found", Status: status, Code: gen.NotFound})
+	_ = json.NewEncoder(w).Encode(gen.Problem{Type: "about:blank", Title: "problem", Status: status, Code: code})
 }
 
 func TestFindAnyProject(t *testing.T) {
