@@ -31,6 +31,9 @@ type Host struct {
 	Enabled bool
 	Active  bool
 
+	// NeedReload makes systemd say that a unit changed since it read it, until the next reload.
+	NeedReload bool
+
 	UserExists bool
 	Groups     string
 	Sudoers    string
@@ -459,8 +462,16 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 			return hoststest.Answer{Out: "enabled\nenabled\nenabled\n"}
 		}
 		return hoststest.Answer{Out: "disabled\ndisabled\ndisabled\n", Code: 1}
+	case strings.HasPrefix(cmd, "systemctl show --property NeedDaemonReload"):
+		if f.NeedReload {
+			return hoststest.Answer{Out: "yes\n"}
+		}
+		return hoststest.Answer{Out: "no\n"}
 	case cmd == "systemctl daemon-reload", strings.HasPrefix(cmd, "systemctl try-restart"):
 		mutate()
+		if cmd == "systemctl daemon-reload" {
+			f.NeedReload = false
+		}
 		return ok
 	case strings.HasPrefix(cmd, "systemctl enable --now windkraft-runner"):
 		mutate()

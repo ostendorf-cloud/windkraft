@@ -206,6 +206,7 @@ Environment=MISE_TRUSTED_CONFIG_PATHS=%[5]s
 ExecStart=%[6]s/current/windkraft-runner run --config %[7]s
 Restart=on-failure
 RestartSec=5
+OOMPolicy=continue
 TimeoutStopSec=60
 NoNewPrivileges=true
 PrivateTmp=true

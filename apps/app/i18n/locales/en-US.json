@@ -968,7 +968,8 @@
         "packages": "Update the packages",
         "agents": "Update the agents",
         "runner-binary": "Update the runner",
-        "git-access": "Update the Git access to GitHub"
+        "git-access": "Update the Git access to GitHub",
+        "runner-unit": "Update the service of the runner"
       },
       "remove": {
         "idle": "Disable the runner (no run may be active)",
