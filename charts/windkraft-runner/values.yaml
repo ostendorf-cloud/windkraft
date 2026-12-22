@@ -1,0 +1,93 @@
+# SPDX-License-Identifier: Elastic-2.0
+
+# -- Replaces the chart name in resource names.
+nameOverride: ""
+# -- Replaces the whole resource name prefix.
+fullnameOverride: ""
+# -- Names of existing image pull Secrets, for example `[{name: registry-pull}]`.
+imagePullSecrets: []
+
+# -- Repository of the runner image.
+imageRepository: "ghcr.io/ostendorf-cloud/windkraft-runner"
+# -- Tag of the runner image. Empty means the `appVersion` of the chart.
+imageTag: ""
+# -- Digest of the runner image, for example `sha256:...`. It replaces the tag.
+imageDigest: ""
+# -- Pull policy of the runner image.
+imagePullPolicy: "IfNotPresent"
+
+# -- Required. Address of the windkraft API, for example `https://api.example.com` (`WINDKRAFT_RUNNER_SERVER`). It must use https.
+serverUrl: ""
+# -- Required. Name of the existing Secret that holds the token of the runner, from "New runner" in the web app.
+tokenSecretName: ""
+# -- Key in that Secret.
+tokenSecretKey: "token"
+# -- Required. Name of the existing Secret with the logins of git and GitHub. It has the keys `git-name`, `git-email`, `gh-token` and, to sign commits, `signing-key` (an OpenSSH private key without a passphrase). The chart never takes a value.
+loginSecretName: ""
+# -- Name of an existing Secret with a token of Claude Code from `claude setup-token`. It becomes `CLAUDE_CODE_OAUTH_TOKEN`. Empty means you sign in inside the pod.
+claudeTokenSecretName: ""
+# -- Key in that Secret.
+claudeTokenSecretKey: "token"
+
+# -- Download Codex at the start and offer it to runs. Claude Code is always installed.
+codexEnabled: false
+# -- Download Antigravity at the start and offer it to runs.
+antigravityEnabled: false
+
+# -- Repositories the runner serves, as `owner` or `owner/repository` (`WINDKRAFT_RUNNER_ALLOWED_REPOSITORIES`). Empty means every repository.
+allowedRepositories: []
+# -- Log level of the runner: `debug`, `info`, `warn` or `error`.
+logLevel: "info"
+# -- More environment variables of the runner, in the form of a container `env` list. An entry may use `valueFrom`. Agents see them too, except the ones that start with `WINDKRAFT_`.
+extraEnv: []
+
+# -- Size of the claim the chart creates. It holds the home of the runner (work directory, mise tools, sign-ins) and the agent programs.
+persistenceSize: "50Gi"
+# -- Storage class of the claim the chart creates. Empty uses the default class, `"-"` sets an empty class.
+persistenceStorageClass: ""
+# -- Name of an existing claim. Empty makes the chart create one, which stays after an uninstall.
+persistenceExistingClaim: ""
+
+# -- Resources of the runner and of the container that prepares the pod. The limits count for all runs together. Set them to fit the slots of the runner.
+resources:
+  requests:
+    cpu: "1"
+    memory: "4Gi"
+  limits:
+    cpu: "4"
+    memory: "8Gi"
+    ephemeral-storage: "10Gi"
+# -- Size limit of the temporary folder `/tmp`, which counts against the temporary disk.
+tmpSize: "8Gi"
+
+# -- Create the NetworkPolicy of the pod. Nothing comes in. Out go DNS to the cluster DNS and public IPv4 addresses. It only works with a network plugin that enforces NetworkPolicy.
+networkPolicyEnabled: true
+# -- More IPv4 ranges the pod may not reach, beside the private, shared, loopback, link-local and multicast ones, for example the public address of your home as `203.0.113.7/32`.
+networkPolicyBlockedCidrs: []
+# -- More egress rules, in the form of a NetworkPolicy `egress` list, for example for a server with a private address or a DNS cache on the node.
+networkPolicyExtraEgress: []
+
+# -- Create a ServiceAccount for the runner. It has no rights and its token is never mounted.
+serviceAccountCreate: true
+# -- Name of the ServiceAccount. Empty means the name of the release.
+serviceAccountName: ""
+# -- Annotations of the ServiceAccount.
+serviceAccountAnnotations: {}
+# -- Annotations of the pod.
+podAnnotations: {}
+# -- Labels of the pod.
+podLabels: {}
+# -- Harden the pod and its containers: non-root user 65532, read-only root file system, no privilege escalation, all capabilities dropped, seccomp `RuntimeDefault`. With `false` the chart sets only `podSecurityContext` and `securityContext`.
+hardeningEnabled: true
+# -- Security context of the pod. Used only with `hardeningEnabled: false`.
+podSecurityContext: {}
+# -- Security context of both containers. Used only with `hardeningEnabled: false`.
+securityContext: {}
+# -- Node selector of the pod.
+nodeSelector: {}
+# -- Tolerations of the pod.
+tolerations: []
+# -- Affinity of the pod.
+affinity: {}
+# -- RuntimeClass of the pod, for example one with a stronger wall around it. Empty uses the default of the cluster.
+runtimeClassName: ""

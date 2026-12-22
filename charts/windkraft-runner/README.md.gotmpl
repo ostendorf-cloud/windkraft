@@ -1,0 +1,25 @@
+{{ template "chart.header" . }}
+
+{{ template "chart.description" . }}
+
+{{- /* The version is not part of this file: a release changes it, and the file would go stale. */}}
+
+{{ template "chart.homepageLine" . }}
+
+How to install it: [Run a runner in Kubernetes](https://github.com/ostendorf-cloud/windkraft/blob/main/docs/02.guides/13.run-a-runner-in-kubernetes.md).
+
+Three values are required: `serverUrl`, `tokenSecretName` and `loginSecretName`. The chart takes the names of existing Secrets, never a value.
+
+```sh
+helm install runner oci://ghcr.io/ostendorf-cloud/charts/windkraft-runner \
+  --namespace windkraft-runner \
+  --set serverUrl=https://api.example.com \
+  --set tokenSecretName=runner-token \
+  --set loginSecretName=runner-login
+```
+
+{{ template "chart.sourcesSection" . }}
+
+{{ template "chart.requirementsSection" . }}
+
+{{ template "chart.valuesSection" . }}

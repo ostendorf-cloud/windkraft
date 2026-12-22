@@ -1,0 +1,52 @@
+{{- /* SPDX-License-Identifier: Elastic-2.0 */ -}}
+{{- if .Values.networkPolicyEnabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "windkraft-runner.fullname" . }}
+  labels:
+    {{- include "windkraft-runner.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "windkraft-runner.selectorLabels" . | nindent 6 }}
+  # No ingress rule: nothing comes in.
+  policyTypes:
+    - Ingress
+    - Egress
+  egress:
+    - ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+      to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+    # Public IPv4 only. There is no IPv6 rule: devices at home often have public IPv6
+    # addresses that no list of private ranges covers.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              # Private.
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              # Shared address space.
+              - 100.64.0.0/10
+              # Loopback, link-local and multicast.
+              - 127.0.0.0/8
+              - 169.254.0.0/16
+              - 224.0.0.0/4
+              {{- range .Values.networkPolicyBlockedCidrs }}
+              - {{ . }}
+              {{- end }}
+    {{- with .Values.networkPolicyExtraEgress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}

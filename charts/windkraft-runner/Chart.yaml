@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Elastic-2.0
+apiVersion: v2
+name: windkraft-runner
+description: A windkraft runner inside a Kubernetes cluster, one pod that connects out to the server.
+type: application
+# The release sets version and appVersion to the release version.
+version: 0.8.0
+appVersion: "0.8.0"
+kubeVersion: ">=1.30.0-0"
+home: https://github.com/ostendorf-cloud/windkraft
+sources:
+  - https://github.com/ostendorf-cloud/windkraft
+keywords:
+  - windkraft
+  - runner

@@ -1,0 +1,68 @@
+# windkraft-runner
+
+A windkraft runner inside a Kubernetes cluster, one pod that connects out to the server.
+
+**Homepage:** <https://github.com/ostendorf-cloud/windkraft>
+
+How to install it: [Run a runner in Kubernetes](https://github.com/ostendorf-cloud/windkraft/blob/main/docs/02.guides/13.run-a-runner-in-kubernetes.md).
+
+Three values are required: `serverUrl`, `tokenSecretName` and `loginSecretName`. The chart takes the names of existing Secrets, never a value.
+
+```sh
+helm install runner oci://ghcr.io/ostendorf-cloud/charts/windkraft-runner \
+  --namespace windkraft-runner \
+  --set serverUrl=https://api.example.com \
+  --set tokenSecretName=runner-token \
+  --set loginSecretName=runner-login
+```
+
+## Source Code
+
+* <https://github.com/ostendorf-cloud/windkraft>
+
+## Requirements
+
+Kubernetes: `>=1.30.0-0`
+
+## Values
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| affinity | object | `{}` | Affinity of the pod. |
+| allowedRepositories | list | `[]` | Repositories the runner serves, as `owner` or `owner/repository` (`WINDKRAFT_RUNNER_ALLOWED_REPOSITORIES`). Empty means every repository. |
+| antigravityEnabled | bool | `false` | Download Antigravity at the start and offer it to runs. |
+| claudeTokenSecretKey | string | `"token"` | Key in that Secret. |
+| claudeTokenSecretName | string | `""` | Name of an existing Secret with a token of Claude Code from `claude setup-token`. It becomes `CLAUDE_CODE_OAUTH_TOKEN`. Empty means you sign in inside the pod. |
+| codexEnabled | bool | `false` | Download Codex at the start and offer it to runs. Claude Code is always installed. |
+| extraEnv | list | `[]` | More environment variables of the runner, in the form of a container `env` list. An entry may use `valueFrom`. Agents see them too, except the ones that start with `WINDKRAFT_`. |
+| fullnameOverride | string | `""` | Replaces the whole resource name prefix. |
+| hardeningEnabled | bool | `true` | Harden the pod and its containers: non-root user 65532, read-only root file system, no privilege escalation, all capabilities dropped, seccomp `RuntimeDefault`. With `false` the chart sets only `podSecurityContext` and `securityContext`. |
+| imageDigest | string | `""` | Digest of the runner image, for example `sha256:...`. It replaces the tag. |
+| imagePullPolicy | string | `"IfNotPresent"` | Pull policy of the runner image. |
+| imagePullSecrets | list | `[]` | Names of existing image pull Secrets, for example `[{name: registry-pull}]`. |
+| imageRepository | string | `"ghcr.io/ostendorf-cloud/windkraft-runner"` | Repository of the runner image. |
+| imageTag | string | `""` | Tag of the runner image. Empty means the `appVersion` of the chart. |
+| logLevel | string | `"info"` | Log level of the runner: `debug`, `info`, `warn` or `error`. |
+| loginSecretName | string | `""` | Required. Name of the existing Secret with the logins of git and GitHub. It has the keys `git-name`, `git-email`, `gh-token` and, to sign commits, `signing-key` (an OpenSSH private key without a passphrase). The chart never takes a value. |
+| nameOverride | string | `""` | Replaces the chart name in resource names. |
+| networkPolicyBlockedCidrs | list | `[]` | More IPv4 ranges the pod may not reach, beside the private, shared, loopback, link-local and multicast ones, for example the public address of your home as `203.0.113.7/32`. |
+| networkPolicyEnabled | bool | `true` | Create the NetworkPolicy of the pod. Nothing comes in. Out go DNS to the cluster DNS and public IPv4 addresses. It only works with a network plugin that enforces NetworkPolicy. |
+| networkPolicyExtraEgress | list | `[]` | More egress rules, in the form of a NetworkPolicy `egress` list, for example for a server with a private address or a DNS cache on the node. |
+| nodeSelector | object | `{}` | Node selector of the pod. |
+| persistenceExistingClaim | string | `""` | Name of an existing claim. Empty makes the chart create one, which stays after an uninstall. |
+| persistenceSize | string | `"50Gi"` | Size of the claim the chart creates. It holds the home of the runner (work directory, mise tools, sign-ins) and the agent programs. |
+| persistenceStorageClass | string | `""` | Storage class of the claim the chart creates. Empty uses the default class, `"-"` sets an empty class. |
+| podAnnotations | object | `{}` | Annotations of the pod. |
+| podLabels | object | `{}` | Labels of the pod. |
+| podSecurityContext | object | `{}` | Security context of the pod. Used only with `hardeningEnabled: false`. |
+| resources | object | `{"limits":{"cpu":"4","ephemeral-storage":"10Gi","memory":"8Gi"},"requests":{"cpu":"1","memory":"4Gi"}}` | Resources of the runner and of the container that prepares the pod. The limits count for all runs together. Set them to fit the slots of the runner. |
+| runtimeClassName | string | `""` | RuntimeClass of the pod, for example one with a stronger wall around it. Empty uses the default of the cluster. |
+| securityContext | object | `{}` | Security context of both containers. Used only with `hardeningEnabled: false`. |
+| serverUrl | string | `""` | Required. Address of the windkraft API, for example `https://api.example.com` (`WINDKRAFT_RUNNER_SERVER`). It must use https. |
+| serviceAccountAnnotations | object | `{}` | Annotations of the ServiceAccount. |
+| serviceAccountCreate | bool | `true` | Create a ServiceAccount for the runner. It has no rights and its token is never mounted. |
+| serviceAccountName | string | `""` | Name of the ServiceAccount. Empty means the name of the release. |
+| tmpSize | string | `"8Gi"` | Size limit of the temporary folder `/tmp`, which counts against the temporary disk. |
+| tokenSecretKey | string | `"token"` | Key in that Secret. |
+| tokenSecretName | string | `""` | Required. Name of the existing Secret that holds the token of the runner, from "New runner" in the web app. |
+| tolerations | list | `[]` | Tolerations of the pod. |

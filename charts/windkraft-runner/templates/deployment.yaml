@@ -1,0 +1,167 @@
+{{- /* SPDX-License-Identifier: Elastic-2.0 */ -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "windkraft-runner.fullname" . }}
+  labels:
+    {{- include "windkraft-runner.labels" . | nindent 4 }}
+spec:
+  # One replica and Recreate: a second pod with the same token would push the first one off the server.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "windkraft-runner.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      labels:
+        {{- include "windkraft-runner.labels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "windkraft-runner.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # As long as the systemd unit of a host waits.
+      terminationGracePeriodSeconds: 60
+      {{- with .Values.runtimeClassName }}
+      runtimeClassName: {{ . | quote }}
+      {{- end }}
+      {{- with include "windkraft-runner.podSecurityContext" . }}
+      securityContext:
+        {{- . | nindent 8 }}
+      {{- end }}
+      initContainers:
+        - name: prepare
+          image: {{ include "windkraft-runner.image" . | quote }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          {{- with include "windkraft-runner.securityContext" . }}
+          securityContext:
+            {{- . | nindent 12 }}
+          {{- end }}
+          command: ["/usr/local/bin/runner-pod", "prepare"]
+          args:
+            - --codex={{ .Values.codexEnabled }}
+            - --antigravity={{ .Values.antigravityEnabled }}
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: data
+              mountPath: /volume
+            - name: login
+              mountPath: /etc/windkraft-runner/login
+              readOnly: true
+            - name: run
+              mountPath: /run/windkraft
+            - name: tmp
+              mountPath: /tmp
+      containers:
+        - name: runner
+          image: {{ include "windkraft-runner.image" . | quote }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          {{- with include "windkraft-runner.securityContext" . }}
+          securityContext:
+            {{- . | nindent 12 }}
+          {{- end }}
+          env:
+            - name: WINDKRAFT_RUNNER_SERVER
+              value: {{ required "set serverUrl" .Values.serverUrl | quote }}
+            - name: WINDKRAFT_RUNNER_TOKEN_FILE
+              value: /etc/windkraft-runner/token/token
+            - name: WINDKRAFT_RUNNER_WORK_DIR
+              value: /var/lib/windkraft-runner/work
+            - name: WINDKRAFT_RUNNER_LOG_LEVEL
+              value: {{ .Values.logLevel | quote }}
+            {{- with .Values.allowedRepositories }}
+            - name: WINDKRAFT_RUNNER_ALLOWED_REPOSITORIES
+              value: {{ join "," . | quote }}
+            {{- end }}
+            {{- if .Values.codexEnabled }}
+            - name: WINDKRAFT_RUNNER_CODEX_BINARY
+              value: codex
+            {{- end }}
+            {{- if .Values.antigravityEnabled }}
+            - name: WINDKRAFT_RUNNER_ANTIGRAVITY_BINARY
+              value: agy
+            {{- end }}
+            # The logins of git and gh are in memory only, never on the volume.
+            - name: GH_CONFIG_DIR
+              value: /run/windkraft/gh
+            - name: GIT_CONFIG_GLOBAL
+              value: /run/windkraft/gitconfig
+            {{- with .Values.claudeTokenSecretName }}
+            - name: CLAUDE_CODE_OAUTH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . }}
+                  key: {{ $.Values.claudeTokenSecretKey }}
+            {{- end }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: data
+              subPath: home
+              mountPath: /var/lib/windkraft-runner
+            # Read-only, so an agent cannot replace a program and no program updates itself.
+            - name: data
+              subPath: agents
+              mountPath: /opt/windkraft-runner/agents
+              readOnly: true
+            - name: run
+              mountPath: /run/windkraft
+            - name: tmp
+              mountPath: /tmp
+            - name: token
+              mountPath: /etc/windkraft-runner/token
+              readOnly: true
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ include "windkraft-runner.claimName" . }}
+        - name: login
+          secret:
+            secretName: {{ required "set loginSecretName" .Values.loginSecretName }}
+            defaultMode: 0440
+        - name: token
+          secret:
+            secretName: {{ required "set tokenSecretName" .Values.tokenSecretName }}
+            defaultMode: 0440
+            items:
+              - key: {{ .Values.tokenSecretKey }}
+                path: token
+        - name: run
+          emptyDir:
+            medium: Memory
+            sizeLimit: 16Mi
+        - name: tmp
+          emptyDir:
+            sizeLimit: {{ .Values.tmpSize }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
