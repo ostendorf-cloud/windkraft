@@ -88,6 +88,20 @@ func TestCheckRootNeedsNoSudo(t *testing.T) {
 	}
 }
 
+func TestCheckSupportedUbuntu(t *testing.T) {
+	t.Parallel()
+	for _, version := range []string{"22.04", "24.04", "26.04"} {
+		t.Run(version, func(t *testing.T) {
+			t.Parallel()
+			a := goodAnswers()
+			a["cat /etc/os-release"] = hoststest.Answer{Out: "ID=ubuntu\nVERSION_ID=\"" + version + "\"\n"}
+			if steps, ok, _ := runCheck(t, "admin", "host", a); !ok {
+				t.Errorf("ubuntu %s failed: %s", version, states(steps))
+			}
+		})
+	}
+}
+
 func TestCheckFailures(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -100,6 +114,9 @@ func TestCheckFailures(t *testing.T) {
 		{"old debian", func(a map[string]hoststest.Answer) {
 			a["cat /etc/os-release"] = hoststest.Answer{Out: "PRETTY_NAME=\"Debian GNU/Linux 11\"\nID=debian\nVERSION_ID=\"11\"\n"}
 		}, "os", "not supported"},
+		{"interim ubuntu", func(a map[string]hoststest.Answer) {
+			a["cat /etc/os-release"] = hoststest.Answer{Out: "PRETTY_NAME=\"Ubuntu 25.10\"\nID=ubuntu\nVERSION_ID=\"25.10\"\n"}
+		}, "os", "Ubuntu 22.04, 24.04 or 26.04"},
 		{"alpine", func(a map[string]hoststest.Answer) {
 			a["cat /etc/os-release"] = hoststest.Answer{Out: "ID=alpine\nVERSION_ID=3.20\n"}
 		}, "os", "not supported"},
