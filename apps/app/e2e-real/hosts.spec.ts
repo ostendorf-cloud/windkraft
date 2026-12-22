@@ -1,6 +1,28 @@
 // SPDX-License-Identifier: Elastic-2.0
 
+import type { Page } from '@playwright/test'
+
 import { expect, test, unique } from './fixtures'
+
+/** Creates a runner through the dialog of the Runners page and returns its ID. */
+async function createRunner(page: Page, name: string, slots: Record<string, number> = {}): Promise<string> {
+  await page.goto('/en-US/runners')
+  await page.getByRole('button', { name: 'New runner' }).first().click()
+  const dialog = page.getByRole('dialog', { name: 'New runner' })
+  await dialog.getByLabel('Name').fill(name)
+  for (const [program, count] of Object.entries(slots))
+    await dialog.getByLabel(`Slots for ${program}`).fill(String(count))
+  const created = page.waitForResponse(
+    (response) => response.request().method() === 'POST' && response.url().endsWith('/runners'),
+  )
+  await dialog.getByRole('button', { name: 'Create runner' }).click()
+  const id = (await (await created).json()).runner.id as string
+  await page
+    .getByRole('dialog', { name: 'Token of the new runner' })
+    .getByRole('button', { name: 'I have copied it' })
+    .click()
+  return id
+}
 
 test.describe('hosts', () => {
   test('a host is added, shows its public key and fails the check at the connection', async ({ page }) => {
@@ -96,23 +118,8 @@ test.describe('hosts', () => {
   }) => {
     const runner = unique('box')
     const account = unique('keys')
-    await page.goto('/en-US/runners')
-    await page.getByRole('button', { name: 'New runner' }).first().click()
-    const create = page.getByRole('dialog', { name: 'New runner' })
-    await create.getByLabel('Name').fill(runner)
     // No other test adds an account of Antigravity, so the capacity starts without one.
-    await create.getByLabel('Slots for claude').fill('0')
-    await create.getByLabel('Slots for codex').fill('0')
-    await create.getByLabel('Slots for antigravity').fill('1')
-    const created = page.waitForResponse(
-      (response) => response.request().method() === 'POST' && response.url().endsWith('/runners'),
-    )
-    await create.getByRole('button', { name: 'Create runner' }).click()
-    const runnerId = (await (await created).json()).runner.id as string
-    await page
-      .getByRole('dialog', { name: 'Token of the new runner' })
-      .getByRole('button', { name: 'I have copied it' })
-      .click()
+    const runnerId = await createRunner(page, runner, { claude: 0, codex: 0, antigravity: 1 })
 
     const name = unique('set-up')
     await page.goto('/en-US/hosts')
@@ -164,6 +171,8 @@ test.describe('hosts', () => {
       page,
     }) => {
       const name = unique('host')
+      // The card of a host with a runner reads that runner, so it has to exist.
+      const runnerId = await createRunner(page, unique('box'))
       await page.goto('/en-US/hosts')
       await page.getByRole('button', { name: 'Add host' }).first().click()
       const dialog = page.getByRole('dialog', { name: 'Add host' })
@@ -184,8 +193,7 @@ test.describe('hosts', () => {
         if (route.request().resourceType() === 'document') return route.continue()
         const response = await route.fetch()
         const list = await response.json()
-        for (const item of list.items)
-          if (item.name === name) item.runner_id = '0197a2d4-0000-7000-8000-000000000001'
+        for (const item of list.items) if (item.name === name) item.runner_id = runnerId
         await route.fulfill({ response, json: list })
       })
       await page.route(/\/hosts\/[^/]+\/operations$/, async (route) => {
@@ -198,6 +206,7 @@ test.describe('hosts', () => {
       await page.reload()
       const again = page.getByTestId(`host-${name}`)
       await expect(again.getByRole('button', { name: 'Update' })).toBeVisible()
+      await expect(again.getByTestId('host-runner-verdict')).toHaveText('Not ready')
       await again.getByRole('button', { name: 'Remove runner' }).click()
       const confirm = page.getByRole('alertdialog', { name: `Remove the runner from ${name}?` })
       await expect(confirm).toContainText('/var/lib/windkraft')
