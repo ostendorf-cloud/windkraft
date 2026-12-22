@@ -153,10 +153,12 @@ func main() {
 		if err := os.WriteFile(filepath.Join(cwd, "config.txt"), []byte("token "+leaked+"\n"), 0o600); err != nil {
 			os.Exit(5)
 		}
-		add := exec.Command("git", "add", "config.txt")
-		add.Dir = cwd
-		if out, err := add.CombinedOutput(); err != nil {
-			fmt.Printf("add failed: %v %s\n", err, out)
+		if isRepositoryRoot(cwd) {
+			add := exec.Command("git", "add", "config.txt")
+			add.Dir = cwd
+			if out, err := add.CombinedOutput(); err != nil {
+				fmt.Printf("add failed: %v %s\n", err, out)
+			}
 		}
 		commit(cwd)
 		writeResult(resultPath, `{"outcome":"done","comment":"committed"}`)
@@ -446,7 +448,18 @@ func nextEntry(dir string, brief []byte) entry {
 	return e
 }
 
+// isRepositoryRoot reports whether dir is the root of a clone or of a worktree. Elsewhere git
+// would look in the parent folders and write to a repository around the temporary folder.
+func isRepositoryRoot(dir string) bool {
+	_, err := os.Lstat(filepath.Join(dir, ".git"))
+	return err == nil
+}
+
+// commit makes an empty commit in dir, and does nothing when dir is not the root of a repository.
 func commit(dir string) {
+	if !isRepositoryRoot(dir) {
+		return
+	}
 	cmd := exec.Command("git", "commit", "--quiet", "--allow-empty", "-m", "feat: work of the fake agent")
 	cmd.Dir = dir
 	if out, err := cmd.CombinedOutput(); err != nil {
