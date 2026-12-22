@@ -152,6 +152,25 @@ func TestRebaseBranchSignsAndPushes(t *testing.T) {
 	}
 }
 
+// A secret the agent pushed itself does not go out again with the signed commits.
+func TestRebaseBranchRefusesASecretInACommit(t *testing.T) {
+	r := newRebaseRig(t)
+	r.commit(r.worktree, "key.txt", "ghp_"+strings.Repeat("a1B2", 9)+"\n")
+	testutil.Git(t, r.worktree, "push", "--quiet", "origin", branchOf(7))
+	r.head = r.rev(r.remote, branchOf(7))
+	r.moveBase("base.txt", "base\n")
+
+	_, err := r.rebase()
+	var refused *workspace.SecretError
+	if !errors.As(err, &refused) || len(refused.Findings) != 1 || !refused.Findings[0].Published || refused.Findings[0].Commit != r.head {
+		t.Fatalf("got %v, want one finding in the pushed head", err)
+	}
+	if got := r.rev(r.remote, branchOf(7)); got != r.head {
+		t.Errorf("the remote moved from %s to %s", r.head, got)
+	}
+	r.noCheckout()
+}
+
 func TestRebaseBranchRefusesAndChangesNothing(t *testing.T) {
 	tests := []struct {
 		name  string

@@ -16,6 +16,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ostendorf-cloud/windkraft/internal/runner/secrets"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 )
 
@@ -215,6 +216,8 @@ type RebaseInput struct {
 	Base          string
 	// Head is the commit the branch must be at on the remote.
 	Head string
+	// Secrets is what the push check searches for beside the patterns.
+	Secrets *secrets.Set
 }
 
 // RebaseBranch rebases the branch of a task onto its base, signs and signs off
@@ -223,7 +226,8 @@ type RebaseInput struct {
 // the new head. ErrConflict tells that the branch does not apply to the base.
 //
 // Uncommitted changes and commits that are not pushed are never discarded: they
-// end the call before anything is pushed.
+// end the call before anything is pushed. A secret in a commit of the branch
+// ends it too, with a *SecretError, like Push.
 func (w *Workspace) RebaseBranch(ctx context.Context, in RebaseInput) (string, error) {
 	repo, err := wire.ParseRepository(in.RepositoryURL)
 	if err != nil {
@@ -291,6 +295,11 @@ func (w *Workspace) RebaseBranch(ctx context.Context, in RebaseInput) (string, e
 	if hasLocal && !w.isAncestor(ctx, repoDir, local, remote) &&
 		(w.isAncestor(ctx, repoDir, remote, local) || w.git(ctx, gitQuickTimeout, repoDir, "diff", "--quiet", local, remote) != nil) {
 		return "", fmt.Errorf("the branch %s holds commits that are not pushed", in.Branch)
+	}
+	// The push below sends the changes of these commits again. They are read
+	// before the rebase, so a finding names a commit the agent knows.
+	if err := w.scanPush(ctx, repoDir, in.Head, in.Base, in.Secrets); err != nil {
+		return "", err
 	}
 
 	head, err := w.rebase(ctx, repoDir, taskDir, in.Head, base, true)

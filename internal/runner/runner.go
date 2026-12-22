@@ -846,6 +846,7 @@ func (r *Runner) handleCheck(_ context.Context, f *wire.Check) { //nolint:contex
 			Rebase: func(ctx context.Context, branch, base, headSHA string) (string, error) {
 				return r.o.Workspace.RebaseBranch(ctx, workspace.RebaseInput{
 					TaskID: f.TaskID, RepositoryURL: f.RepositoryURL, Branch: branch, Base: base, Head: headSHA,
+					Secrets: r.secretSet(ctx, ""),
 				})
 			},
 			OnRepeat: func(names []string) {
