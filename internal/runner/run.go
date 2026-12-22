@@ -643,7 +643,7 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 	if prep.ReadonlyDir != "" {
 		addDirs = append(addDirs, prep.ReadonlyDir)
 	}
-	spec := agent.Spec{Model: f.Model, SessionID: uuid.NewString(), AddDirs: addDirs}
+	spec := agent.Spec{Model: f.Model, Thinking: f.Thinking, SessionID: uuid.NewString(), AddDirs: addDirs}
 	headless, isHeadless := adapter.(agent.Headless)
 	// A headless agent resumes with the ID it reported itself. Another agent resumes only when it takes the
 	// session ID of the runner, the others start fresh with the full prompt.
@@ -666,7 +666,7 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 	out, ps, err := r.launch(ctx, run, f, adapter, prep, spec, prior)
 	if err == nil && spec.Resume && r.resumeFailed(run, out, ps, prep, r.o.Now().Sub(began)) {
 		run.log.Warn("the resumed agent session ended at once without a result, starting a fresh session")
-		spec = agent.Spec{Model: f.Model, SessionID: uuid.NewString(), AddDirs: addDirs}
+		spec = agent.Spec{Model: f.Model, Thinking: f.Thinking, SessionID: uuid.NewString(), AddDirs: addDirs}
 		out, ps, err = r.launch(ctx, run, f, adapter, prep, spec, nil)
 	}
 	if err != nil {

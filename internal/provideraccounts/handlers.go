@@ -193,7 +193,7 @@ func (h *Handlers) ListProviderAccounts(ctx context.Context, _ gen.ListProviderA
 	if err != nil {
 		return nil, err
 	}
-	return gen.ListProviderAccounts200JSONResponse{Items: out, KnownModels: provider.AllKnownModels()}, nil
+	return gen.ListProviderAccounts200JSONResponse{Items: out, KnownModels: provider.AllKnownModels(), ThinkingLevels: thinkingLevelsOf()}, nil
 }
 
 // one returns a single account by name.
@@ -480,4 +480,18 @@ func (h *Handlers) tokensSince(ctx context.Context, q *sqlcgen.Queries, since ti
 		out[r.Account] = r.Tokens
 	}
 	return out, nil
+}
+
+// thinkingLevelsOf returns the thinking levels of every agent type for the API.
+func thinkingLevelsOf() map[string][]gen.ThinkingLevel {
+	all := provider.AllThinkingLevels()
+	out := make(map[string][]gen.ThinkingLevel, len(all))
+	for k, levels := range all {
+		list := make([]gen.ThinkingLevel, 0, len(levels))
+		for _, l := range levels {
+			list = append(list, gen.ThinkingLevel(l))
+		}
+		out[k] = list
+	}
+	return out
 }

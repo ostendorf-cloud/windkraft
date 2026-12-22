@@ -22,12 +22,13 @@ import (
 // defaultAgentTimeout is the timeout of an agent step that names none.
 const defaultAgentTimeout = 3600
 
-// startChoice is what the scheduler chose for a run: the agent type and the
-// model of the choice, and the account and its model family, which the run
-// records. An empty model is the default of the program.
+// startChoice is what the scheduler chose for a run: the agent type, the model
+// and the thinking level of the choice, and the account and its model family,
+// which the run records. An empty model or level is the default of the program.
 type startChoice struct {
 	agentType string
 	model     string
+	thinking  string
 	account   string
 	family    string
 }
@@ -57,9 +58,9 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 			return err
 		}
 		session, err := q.GetAliveSession(ctx, sqlcgen.GetAliveSessionParams{TaskID: &taskID, StepKey: step.Key})
-		if err == nil && (session.RunnerID != runnerID || session.AgentType != choice.agentType || session.Account != choice.account || session.Model != choice.model) {
+		if err == nil && (session.RunnerID != runnerID || session.AgentType != choice.agentType || session.Account != choice.account || session.Model != choice.model || session.Thinking != choice.thinking) {
 			// The session lives on another runner, so its workspace is not here, or it
-			// ran on another program, account or model, which cannot continue it.
+			// ran on another program, account, model or thinking level, which cannot continue it.
 			if err := q.EndSession(ctx, session.ID); err != nil {
 				return fmt.Errorf("end session: %w", err)
 			}
@@ -72,7 +73,7 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 		case db.IsNoRows(err):
 			sessionID, err = q.InsertSession(ctx, sqlcgen.InsertSessionParams{
 				TaskID: &taskID, StepKey: step.Key, StepName: step.Name, RunnerID: runnerID,
-				Account: choice.account, AgentType: choice.agentType, Model: choice.model,
+				Account: choice.account, AgentType: choice.agentType, Model: choice.model, Thinking: choice.thinking,
 			})
 			if err != nil {
 				return fmt.Errorf("insert session: %w", err)
@@ -141,7 +142,7 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 		start = RunStart{
 			RunID: runID, SessionID: sessionID, TaskID: taskID, TaskNumber: row.Number, Branch: row.Branch, BranchPushed: row.BranchPushed, StepKey: step.Key,
 			Resume: next.Runs > 0, RepositoryURL: project.RepositoryUrl, DefaultBranch: project.DefaultBranch,
-			AgentType: choice.agentType, Model: choice.model, Account: choice.account, Brief: text, TimeoutSeconds: timeout,
+			AgentType: choice.agentType, Model: choice.model, Thinking: choice.thinking, Account: choice.account, Brief: text, TimeoutSeconds: timeout,
 			Cols: terminalCols, Rows: terminalRows, ReadonlyRepositories: readonly, ReadToken: readToken, Skills: source,
 		}
 		return nil

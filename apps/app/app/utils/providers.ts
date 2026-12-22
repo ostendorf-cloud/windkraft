@@ -140,7 +140,23 @@ export function isReplaceConflict(error: unknown): boolean {
   return error instanceof ApiError && error.code === 'invalid_state'
 }
 
-/** What ran a session, for a line of text: program, account and model. A default model is left out. */
-export function sessionAgent(session: Pick<Schemas['Session'], 'agent_type' | 'account' | 'model'>): string {
-  return [session.agent_type, session.account, session.model].filter((part) => part !== '').join(' · ')
+/** The line for a thinking level, such as "High thinking", or nothing for the default level. */
+export function thinkingLine(
+  t: (key: string, params?: Record<string, unknown>) => string,
+  level: string,
+): string {
+  return level === '' ? '' : t('runChoice.thinking.line', { level: t(`runChoice.thinking.${level}`) })
+}
+
+/**
+ * What ran a session, for a line of text: program, account, model and the label of the thinking level. A
+ * default model and a default level are left out.
+ */
+export function sessionAgent(
+  session: Pick<Schemas['Session'], 'agent_type' | 'account' | 'model'>,
+  thinking = '',
+): string {
+  return [session.agent_type, session.account, session.model, thinking]
+    .filter((part) => part !== '')
+    .join(' · ')
 }

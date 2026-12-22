@@ -97,7 +97,7 @@ func TestMessageIsSortedIntoATaskThatStartsAtOnce(t *testing.T) {
 		t.Fatalf("sorted message = %+v", got)
 	}
 	task := e.getTask(*got.TaskId)
-	if task.ProjectId != e.project.Id || task.State != "new" || task.Priority != gen.High || task.CreatedBy != gen.TaskCreatorUser || task.Description != "Fix it." {
+	if task.ProjectId != e.project.Id || task.State != "new" || task.Priority != gen.PriorityHigh || task.CreatedBy != gen.TaskCreatorUser || task.Description != "Fix it." {
 		t.Errorf("task = %+v", task)
 	}
 	var author uuid.UUID

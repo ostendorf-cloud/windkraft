@@ -125,6 +125,32 @@ func TestValidate(t *testing.T) {
 			[]gen.Step{withRun(agent("a", "next"), gen.RunChoice{Provider: gen.Claude, Model: ptr(strings.Repeat("a", 81))})},
 			[]gen.FieldError{fe("steps[0].agent.run.model", gen.InvalidModel)},
 		},
+		{"a thinking level", []gen.Step{withRun(agent("a", "next"), gen.RunChoice{Provider: gen.Claude, Thinking: ptr(gen.ThinkingLevelHigh)})}, nil},
+		{"a thinking level on a model of antigravity without one", []gen.Step{withRun(agent("a", "next"), gen.RunChoice{Provider: gen.Antigravity, Model: ptr("gemini-4-neon"), Thinking: ptr(gen.ThinkingLevelLow)})}, nil},
+		{
+			"an unknown thinking level",
+			[]gen.Step{withRun(agent("a", "next"), gen.RunChoice{Provider: gen.Claude, Thinking: ptr(gen.ThinkingLevel("max"))})},
+			[]gen.FieldError{fe("steps[0].agent.run.thinking", gen.InvalidThinking)},
+		},
+		{
+			"a thinking level on opencode",
+			[]gen.Step{withRun(agent("a", "next"), gen.RunChoice{Provider: gen.Opencode, Thinking: ptr(gen.ThinkingLevelHigh)})},
+			[]gen.FieldError{fe("steps[0].agent.run.thinking", gen.InvalidThinking)},
+		},
+		{
+			"a thinking level on a model of antigravity that has one in its name",
+			[]gen.Step{withRun(agent("a", "next"), gen.RunChoice{Provider: gen.Antigravity, Model: ptr("gemini-4-neon-high"), Thinking: ptr(gen.ThinkingLevelLow)})},
+			[]gen.FieldError{fe("steps[0].agent.run.thinking", gen.InvalidThinking)},
+		},
+		{
+			"a thinking level of a fallback",
+			[]gen.Step{func() gen.Step {
+				s := agent("a", "next")
+				s.Agent.Fallbacks = &[]gen.RunChoice{{Provider: gen.Opencode, Thinking: ptr(gen.ThinkingLevelLow)}}
+				return s
+			}()},
+			[]gen.FieldError{fe("steps[0].agent.fallbacks[0].thinking", gen.InvalidThinking)},
+		},
 		{"three fallbacks", []gen.Step{withFallbacks(agent("a", "next"), 3)}, nil},
 		{"four fallbacks", []gen.Step{withFallbacks(agent("a", "next"), 4)}, []gen.FieldError{fe("steps[0].agent.fallbacks", gen.OutOfRange)}},
 		{"fallback with an unknown account", []gen.Step{func() gen.Step {

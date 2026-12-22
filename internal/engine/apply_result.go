@@ -189,7 +189,7 @@ func (r *ReportsHandler) createWork(ctx context.Context, tx *Tx, parent sqlcgen.
 
 	if res.NewTasks != nil {
 		for _, n := range *res.NewTasks {
-			priority := string(gen.Normal)
+			priority := string(gen.PriorityNormal)
 			if n.Priority != nil {
 				priority = string(*n.Priority)
 			}
@@ -231,7 +231,7 @@ func (r *ReportsHandler) createWork(ctx context.Context, tx *Tx, parent sqlcgen.
 				return fmt.Errorf("load suggestion project: %w", err)
 			}
 			if err == nil && !project.Archived {
-				created, err := r.createAgentTask(ctx, tx, project.ID, parent.ID, sg.Title, sg.Description, string(gen.Normal), &target)
+				created, err := r.createAgentTask(ctx, tx, project.ID, parent.ID, sg.Title, sg.Description, string(gen.PriorityNormal), &target)
 				if err != nil {
 					return err
 				}

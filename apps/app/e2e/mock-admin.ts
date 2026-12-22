@@ -266,6 +266,9 @@ export function createAdmin(seed: Seed) {
         for (const [field, choice] of choices) {
           if (choice.model && !/^[A-Za-z0-9][A-Za-z0-9._:/[\]-]{0,79}$/.test(choice.model))
             bad(`${field}.model`, 'invalid_model')
+          const levels = choice.provider === 'opencode' ? [] : ['low', 'medium', 'high']
+          if (choice.thinking !== undefined && !levels.includes(choice.thinking))
+            bad(`${field}.thinking`, 'invalid_thinking')
           if (choice.account) {
             const found = providerAccounts.find((account) => account.name === choice.account)
             if (!found) bad(`${field}.account`, 'unknown_provider_account')
@@ -665,6 +668,12 @@ export function createAdmin(seed: Seed) {
             claude: ['opus', 'sonnet', 'haiku'],
             codex: ['gpt-5.5', 'gpt-5.4'],
             antigravity: [],
+            opencode: [],
+          },
+          thinking_levels: {
+            claude: ['low', 'medium', 'high'],
+            codex: ['low', 'medium', 'high'],
+            antigravity: ['low', 'medium', 'high'],
             opencode: [],
           },
         } satisfies Schemas['ProviderAccountList'],

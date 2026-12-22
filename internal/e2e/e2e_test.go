@@ -330,7 +330,7 @@ func TestATaskOfAnAgentGoesThroughTriage(t *testing.T) {
 		}
 		return child.Id != uuid.Nil
 	})
-	if child.CreatedBy != gen.TaskCreator("agent") || child.Priority != gen.High {
+	if child.CreatedBy != gen.TaskCreator("agent") || child.Priority != gen.PriorityHigh {
 		t.Errorf("child = %+v", child)
 	}
 	got := w.waitAt(child.Id, "triage_approval", "waiting_for_person")

@@ -45,6 +45,9 @@ const rows = computed(() => describeFlow(props.steps))
                 <span v-else-if="line.via === 'default'" class="text-muted-foreground">{{
                   t('runChoice.defaultModel')
                 }}</span>
+                <span v-if="line.choice.thinking" data-testid="step-thinking">{{
+                  thinkingLine(t, line.choice.thinking)
+                }}</span>
               </template>
             </span>
             <UiButton

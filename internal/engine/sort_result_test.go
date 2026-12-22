@@ -78,7 +78,7 @@ func TestParseSortResultKeepsTheFieldsOfTheOutcome(t *testing.T) {
 		t.Fatalf("ParseSortResult: %v", err)
 	}
 	if got.ProjectId == nil || *got.ProjectId != project || got.Title == nil || *got.Title != "T" || got.Description == nil || *got.Description != "D" ||
-		got.Priority == nil || *got.Priority != gen.Urgent || got.Comment != "Why." {
+		got.Priority == nil || *got.Priority != gen.PriorityUrgent || got.Comment != "Why." {
 		t.Errorf("result = %+v", got)
 	}
 }

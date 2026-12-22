@@ -3,6 +3,7 @@
 package provider_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/ostendorf-cloud/windkraft/internal/provider"
@@ -68,5 +69,59 @@ func TestKnownModelsReturnsACopy(t *testing.T) {
 	got[0] = "changed"
 	if provider.KnownModels("claude")[0] == "changed" {
 		t.Fatal("the list of the package was changed through the copy")
+	}
+}
+
+func TestThinkingLevels(t *testing.T) {
+	t.Parallel()
+	three := []string{"low", "medium", "high"}
+	tests := []struct {
+		agentType, model string
+		want             []string
+	}{
+		{"claude", "", three},
+		{"claude", "opus", three},
+		{"codex", "gpt-5.5", three},
+		{"antigravity", "", three},
+		{"antigravity", "gemini-4-neon", three},
+		{"antigravity", "gemini-4-neon-high", nil},
+		{"antigravity", "gemini-4-neon-xhigh", nil},
+		{"antigravity", "claude-opus-5-5-max", nil},
+		{"antigravity", "gemini-3.1-pro-low", nil},
+		{"opencode", "", nil},
+		{"opencode", "anthropic/claude-opus-5-5", nil},
+		{"unknown", "", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.agentType+"/"+tt.model, func(t *testing.T) {
+			t.Parallel()
+			got := provider.ThinkingLevels(tt.agentType, tt.model)
+			if len(got) != len(tt.want) || (len(got) > 0 && !slices.Equal(got, tt.want)) {
+				t.Fatalf("ThinkingLevels(%q, %q) = %v, want %v", tt.agentType, tt.model, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestKnownModelsOfClaudeAndCodexHaveTheThreeLevels(t *testing.T) {
+	t.Parallel()
+	for _, agentType := range []string{"claude", "codex"} {
+		for _, model := range provider.KnownModels(agentType) {
+			if got := provider.ThinkingLevels(agentType, model); !slices.Equal(got, []string{"low", "medium", "high"}) {
+				t.Errorf("%s %s has the levels %v", agentType, model, got)
+			}
+		}
+	}
+}
+
+func TestThinkingLevelsReturnsACopy(t *testing.T) {
+	t.Parallel()
+	got := provider.ThinkingLevels("claude", "")
+	got[0] = "changed"
+	if provider.ThinkingLevels("claude", "")[0] == "changed" || provider.AllThinkingLevels()["claude"][0] == "changed" {
+		t.Fatal("the table was changed through the result")
+	}
+	if levels, ok := provider.AllThinkingLevels()["opencode"]; !ok || len(levels) != 0 {
+		t.Errorf("opencode = %v, %v, want an empty list", levels, ok)
 	}
 }

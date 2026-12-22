@@ -62,6 +62,51 @@ func antigravityModels() []string {
 	return out
 }
 
+// thinkingLevels are the thinking levels a choice may name, per agent type. A
+// level passes to the program as the level of the same name.
+//
+// Sources, per program, checked with the versions pinned in mise.toml:
+//   - Claude Code 2.1.345: `--effort <level>` takes low, medium, high, xhigh and
+//     max.
+//   - Codex 0.179.0: `-c model_reasoning_effort=<level>`, the only switch that
+//     `codex exec --help` names. `codex debug models` lists low, medium and high
+//     for every model in knownModels.
+//   - Antigravity agy 1.6.1: `--effort <level>` takes none, low, medium, high,
+//     xhigh and max.
+//   - OpenCode: no switch is checked for the pinned version, so it has none.
+//
+// The contract stops at high: the higher levels of the programs stay out.
+var thinkingLevels = map[string][]string{
+	"claude":      {"low", "medium", "high"},
+	"codex":       {"low", "medium", "high"},
+	"antigravity": {"low", "medium", "high"},
+	"opencode":    {},
+}
+
+// levelSuffix matches a model name that already ends in a level.
+var levelSuffix = regexp.MustCompile(`-(low|medium|high|xhigh|max)$`)
+
+// ThinkingLevels returns the thinking levels a choice with this agent type and
+// model may name. The list is a copy. Antigravity models whose name ends in a
+// level have none: the name is the switch there, and a second one would
+// contradict it.
+func ThinkingLevels(agentType, model string) []string {
+	if agentType == "antigravity" && levelSuffix.MatchString(strings.ToLower(strings.TrimSpace(model))) {
+		return []string{}
+	}
+	return append([]string{}, thinkingLevels[agentType]...)
+}
+
+// AllThinkingLevels returns the thinking levels of every agent type, for a
+// choice without a model.
+func AllThinkingLevels() map[string][]string {
+	out := make(map[string][]string, len(thinkingLevels))
+	for k := range thinkingLevels {
+		out[k] = ThinkingLevels(k, "")
+	}
+	return out
+}
+
 // KnownModels returns the model names offered for an agent type. The list is
 // a copy. An agent type without a list gets an empty one.
 func KnownModels(agentType string) []string {

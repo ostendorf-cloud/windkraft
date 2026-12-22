@@ -7,6 +7,7 @@ import { familyOfProvider } from './providers'
 type Choice = Schemas['RunChoice']
 type AgentType = Schemas['AgentType']
 type Account = Schemas['ProviderAccount']
+type ThinkingLevel = Schemas['ThinkingLevel']
 
 /** The most fallbacks a step can have. */
 export const maxFallbacks = 3
@@ -14,11 +15,29 @@ export const maxFallbacks = 3
 /** The pattern of the contract for a model name. */
 export const modelPattern = /^[A-Za-z0-9][A-Za-z0-9._:/[\]-]{0,79}$/
 
-/** One choice as the form holds it: empty `account` means any account, empty `model` the default model. */
+/** One choice as the form holds it: empty `account` means any account, empty `model` the default model, empty `thinking` the default level. */
 export interface ChoiceValues {
   provider: AgentType
   account: string
   model: string
+  thinking: ThinkingLevel | ''
+}
+
+/** The levels the server offers per agent type, as `GET /provider-accounts` lists them. */
+export type ThinkingLevels = Record<string, ThinkingLevel[]>
+
+/** The levels of a provider. A program without levels, or one the server does not list, has none. */
+export function levelsOf(levels: ThinkingLevels, provider: AgentType): ThinkingLevel[] {
+  return levels[provider] ?? []
+}
+
+/** The level of a choice after the provider changed: it stays when the new provider offers it. */
+export function thinkingAfterProvider(
+  levels: ThinkingLevels,
+  provider: AgentType,
+  current: ThinkingLevel | '',
+): ThinkingLevel | '' {
+  return current !== '' && levelsOf(levels, provider).includes(current) ? current : ''
 }
 
 /** A run and its fallbacks as the form holds them. `run` is `null` when the step takes the default. */
@@ -28,7 +47,12 @@ export interface StepRunValues {
 }
 
 export function choiceValues(choice: Choice): ChoiceValues {
-  return { provider: choice.provider, account: choice.account ?? '', model: choice.model ?? '' }
+  return {
+    provider: choice.provider,
+    account: choice.account ?? '',
+    model: choice.model ?? '',
+    thinking: choice.thinking ?? '',
+  }
 }
 
 export function stepRunValues(
@@ -40,11 +64,16 @@ export function stepRunValues(
   }
 }
 
-/** The body of a choice: an empty account or model is left out. */
+/** The body of a choice: an empty account, model or thinking level is left out. */
 export function choiceBody(values: ChoiceValues): Choice {
   const account = values.account.trim()
   const model = values.model.trim()
-  return { provider: values.provider, ...(account ? { account } : {}), ...(model ? { model } : {}) }
+  return {
+    provider: values.provider,
+    ...(account ? { account } : {}),
+    ...(model ? { model } : {}),
+    ...(values.thinking ? { thinking: values.thinking } : {}),
+  }
 }
 
 /** The agent of a step with the run and the fallbacks of the form. Fallbacks need a run to follow. */
@@ -58,7 +87,7 @@ export function applyStepRun(agent: Schemas['AgentStep'], values: StepRunValues)
   }
 }
 
-/** The errors of one choice, keyed by `${prefix}.model` and `${prefix}.account`. */
+/** The errors of one choice, keyed by `${prefix}.model` and `${prefix}.account`. The server answers for the thinking level. */
 export function validateChoice(
   prefix: string,
   values: ChoiceValues,

@@ -53,6 +53,9 @@ type Spec struct {
 	// Model is the model name of the choice. Empty is the default of the program,
 	// and the adapter passes no --model then.
 	Model string
+	// Thinking is the thinking level of the choice: low, medium or high. Empty is
+	// the default of the program, and the adapter passes no level then.
+	Thinking string
 	// SessionID is the session ID the agent program uses. It is a UUID.
 	SessionID string
 	// Resume continues the session instead of creating it.
@@ -197,6 +200,26 @@ func versionMessage(name, verified, output string) string {
 		return ""
 	}
 	return fmt.Sprintf("%s%s is version %s, windkraft was verified with %s", WarningPrefix, name, found, verified)
+}
+
+// effortArgs is the option that sets the thinking level of Claude Code and
+// Antigravity, or nothing for the default of the program. Both take the levels
+// of the contract under their own names.
+func effortArgs(level string) []string {
+	if level == "" {
+		return nil
+	}
+	return []string{"--effort", level}
+}
+
+// reasoningArgs is the option that sets the thinking level of Codex, or nothing
+// for the default of the program. Codex 0.179.0 has no flag of its own: `codex
+// exec --help` names the config key model_reasoning_effort, and -c sets it.
+func reasoningArgs(level string) []string {
+	if level == "" {
+		return nil
+	}
+	return []string{"-c", "model_reasoning_effort=" + level}
 }
 
 // modelArgs is the option that selects the model, or nothing for the default of

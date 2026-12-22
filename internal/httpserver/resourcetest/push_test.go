@@ -173,8 +173,15 @@ func TestPushForANewInboxItemAndExpiredSubscriptions(t *testing.T) {
 	second := e.started(project.Id)
 	e.outcome(second.Id, engine.Command{Kind: engine.CmdOutcome, Outcome: "no_questions"})
 	service.waitCount(t, 2)
+	// The server removes the subscription after it read the answer, so the request arrives first.
 	var n int
-	if err := e.pool.QueryRow(t.Context(), "SELECT count(*) FROM push_subscriptions").Scan(&n); err != nil || n != 0 {
+	var err error
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if err = e.pool.QueryRow(t.Context(), "SELECT count(*) FROM push_subscriptions").Scan(&n); err != nil || n == 0 {
+			break
+		}
+	}
+	if err != nil || n != 0 {
 		t.Errorf("expired subscriptions left: %d, %v", n, err)
 	}
 	// And no more pushes follow.

@@ -58,7 +58,7 @@ func project(id uuid.UUID, name string) gen.Project {
 
 func summary(n int, id uuid.UUID, title string) gen.TaskSummary {
 	return gen.TaskSummary{
-		Id: id, Number: n, ProjectId: shopID, Title: title, Priority: gen.Normal,
+		Id: id, Number: n, ProjectId: shopID, Title: title, Priority: gen.PriorityNormal,
 		State: gen.TaskStateNew, CreatedBy: "user", UpdatedAt: created,
 	}
 }
@@ -385,7 +385,7 @@ func TestTasksCreate(t *testing.T) {
 			}
 		}},
 		{"priority and backlog", "", []string{"--project", "shop-api", "--title", "  x  ", "--priority", "High", "--backlog"}, func(t *testing.T, in gen.TaskCreate) {
-			if in.Priority == nil || *in.Priority != gen.High || in.State == nil || *in.State != "backlog" || in.Title != "x" {
+			if in.Priority == nil || *in.Priority != gen.PriorityHigh || in.State == nil || *in.State != "backlog" || in.Title != "x" {
 				t.Errorf("body = %+v", in)
 			}
 		}},

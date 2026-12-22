@@ -242,7 +242,7 @@ func (a *app) descriptionText(description, file string) (string, error) {
 
 func parsePriority(v string) (gen.Priority, error) {
 	switch p := gen.Priority(strings.ToLower(strings.TrimSpace(v))); p {
-	case gen.Urgent, gen.High, gen.Normal, gen.Low:
+	case gen.PriorityUrgent, gen.PriorityHigh, gen.PriorityNormal, gen.PriorityLow:
 		return p, nil
 	default:
 		return "", usagef("--priority is %q: use urgent, high, normal or low", v)

@@ -2416,6 +2416,7 @@ components:
         - unknown_provider_account
         - provider_account_mismatch
         - invalid_model
+        - invalid_thinking
         - unknown_runner
         - unknown_workflow
         - reserved_key
@@ -2643,11 +2644,18 @@ components:
       description: |
         The result the agent of a step may return. `work` allows a description, questions, a pull request, new
         tasks and suggestions. `judgment` allows no new tasks and no suggestions.
+    ThinkingLevel:
+      type: string
+      enum: [low, medium, high]
+      description: |
+        How much the program thinks before it answers. Each level is passed to the program as its own level of
+        the same name. A choice without a level uses the default of the program.
+      example: high
     RunChoice:
       type: object
       required: [provider]
       description: |
-        What runs a step: the agent program and, optionally, the account and the model. The server resolves it
+        What runs a step: the agent program and, optionally, the account, the model and the thinking level. The server resolves it
         against the accounts on the runners when the step starts.
       properties:
         provider: { $ref: "#/components/schemas/AgentType" }
@@ -2669,6 +2677,13 @@ components:
             `GET /provider-accounts` lists the names the programs offer, and any other name that fits the
             pattern is accepted.
           example: opus
+        thinking:
+          allOf:
+            - { $ref: "#/components/schemas/ThinkingLevel" }
+          description: |
+            The thinking level the program starts with. Without it, the program uses its own default.
+            `thinking_levels` of `GET /provider-accounts` lists the levels per provider. A session belongs to one
+            level: when the level of a choice changes, a new session starts.
     AgentStep:
       type: object
       description: At least one of `skills` and `instruction` is set.
@@ -3873,7 +3888,7 @@ components:
       description: |
         One agent session per task and step. Sessions end when the task is done, canceled or rebound.
         A session of an initiative is one turn of its conversation: it has no task. A session of a message is the sorting of that message: it has neither a task nor an initiative.
-      required: [id, task_id, task_number, task_title, initiative_id, initiative_number, message_id, step_key, step_name, runner_id, account, agent_type, model, runs, ended, created_at, updated_at]
+      required: [id, task_id, task_number, task_title, initiative_id, initiative_number, message_id, step_key, step_name, runner_id, account, agent_type, model, thinking, runs, ended, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         task_id: { type: string, format: uuid, nullable: true, description: The task of the session. `null` for a turn of an initiative and for the sorting of a message. }
@@ -3888,6 +3903,7 @@ components:
         account: { type: string, description: The provider account the session runs on. Empty for a session from before accounts., example: claude-a }
         agent_type: { $ref: "#/components/schemas/AgentType" }
         model: { type: string, description: The model the session started with. Empty for the default of the program. }
+        thinking: { type: string, description: The thinking level the session started with. Empty for the default of the program., example: high }
         runs:
           type: array
           items: { $ref: "#/components/schemas/Run" }
@@ -4017,11 +4033,21 @@ components:
           example: claude /login
     ProviderAccountList:
       type: object
-      required: [items, known_models]
+      required: [items, known_models, thinking_levels]
       properties:
         items:
           type: array
           items: { $ref: "#/components/schemas/ProviderAccount" }
+        thinking_levels:
+          type: object
+          description: |
+            The thinking levels each agent program takes, keyed by agent type. A program without levels has an
+            empty list. A model of Antigravity whose name ends in a level takes none, because the name is the
+            switch there: the server answers `invalid_thinking` for it.
+          additionalProperties:
+            type: array
+            items: { $ref: "#/components/schemas/ThinkingLevel" }
+          example: { claude: [low, medium, high], opencode: [] }
         known_models:
           type: object
           description: |

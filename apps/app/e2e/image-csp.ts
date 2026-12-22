@@ -57,6 +57,7 @@ const session = {
   account: 'personal',
   agent_type: 'claude',
   model: 'sonnet',
+  thinking: '',
   runs: [run],
   ended: false,
   created_at: '2026-12-17T08:00:00Z',

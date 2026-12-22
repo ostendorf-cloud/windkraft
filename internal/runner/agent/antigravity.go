@@ -80,6 +80,7 @@ func (a Antigravity) HeadlessCommand(spec Spec) (Command, error) {
 	}
 	args := []string{"--output-format", "stream-json", "--no-server", "--dangerously-skip-permissions"}
 	args = append(args, modelArgs(spec.Model)...)
+	args = append(args, effortArgs(spec.Thinking)...)
 	for _, dir := range spec.AddDirs {
 		args = append(args, "--add-dir", dir)
 	}
@@ -174,6 +175,7 @@ func (Antigravity) ReadEvent(line []byte, now time.Time) Event {
 // is ignored.
 func (a Antigravity) Command(spec Spec) (Command, error) {
 	args := append([]string{"--dangerously-skip-permissions", "--no-server"}, modelArgs(spec.Model)...)
+	args = append(args, effortArgs(spec.Thinking)...)
 	for _, dir := range spec.AddDirs {
 		args = append(args, "--add-dir", dir)
 	}

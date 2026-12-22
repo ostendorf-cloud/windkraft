@@ -263,3 +263,24 @@ func TestRunsHelpHasExamples(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentLineShowsTheThinkingLevelOnlyWhenSet(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		s    gen.Session
+		want string
+	}{
+		{"default level", gen.Session{AgentType: gen.Claude, Account: "claude-a", Model: "opus"}, "claude, claude-a, opus"},
+		{"a level", gen.Session{AgentType: gen.Claude, Account: "claude-a", Model: "opus", Thinking: "high"}, "claude, claude-a, opus, high thinking"},
+		{"a level with the default model", gen.Session{AgentType: gen.Codex, Thinking: "low"}, "codex, default model, low thinking"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := agentLine(tt.s); got != tt.want {
+				t.Errorf("agentLine = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

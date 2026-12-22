@@ -109,7 +109,8 @@
       "skills_incomplete": "Set both the address and the version, or leave both empty.",
       "unknown_provider_account": "The account does not exist.",
       "provider_account_mismatch": "The account does not belong to this provider.",
-      "invalid_model": "The model name is not valid."
+      "invalid_model": "The model name is not valid.",
+      "invalid_thinking": "The thinking level is not available for this provider and model."
     }
   },
   "filters": {
@@ -1560,6 +1561,14 @@
     "account": "Account",
     "anyAccount": "Any account of this provider",
     "model": "Model",
-    "defaultModel": "Default model of the program"
+    "defaultModel": "Default model of the program",
+    "thinking": {
+      "label": "Thinking",
+      "default": "Default",
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High",
+      "line": "{level} thinking"
+    }
   }
 }

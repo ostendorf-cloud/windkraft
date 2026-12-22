@@ -283,7 +283,7 @@ func (s *Service) startSort(ctx context.Context, messageID, runnerID uuid.UUID, 
 		}
 		start = RunStart{
 			RunID: runID, SessionID: sessionID, MessageID: msg.ID, StepKey: sortStepKey,
-			AgentType: choice.agentType, Model: choice.model, Account: choice.account, Brief: text,
+			AgentType: choice.agentType, Model: choice.model, Thinking: choice.thinking, Account: choice.account, Brief: text,
 			TimeoutSeconds: sortTimeout, Cols: terminalCols, Rows: terminalRows, ReadToken: readToken, Skills: source,
 		}
 		started = true
@@ -310,7 +310,7 @@ func (s *Service) sortSession(ctx context.Context, tx *Tx, messageID, runnerID u
 	q := tx.Queries()
 	alive, err := q.GetAliveMessageSession(ctx, sqlcgen.GetAliveMessageSessionParams{MessageID: &messageID, StepKey: sortStepKey})
 	switch {
-	case err == nil && alive.RunnerID == runnerID && alive.AgentType == choice.agentType && alive.Account == choice.account && alive.Model == choice.model:
+	case err == nil && alive.RunnerID == runnerID && alive.AgentType == choice.agentType && alive.Account == choice.account && alive.Model == choice.model && alive.Thinking == choice.thinking:
 		return alive.ID, nil
 	case err == nil:
 		if err := q.EndSession(ctx, alive.ID); err != nil {
@@ -321,7 +321,7 @@ func (s *Service) sortSession(ctx context.Context, tx *Tx, messageID, runnerID u
 	}
 	id, err := q.InsertMessageSession(ctx, sqlcgen.InsertMessageSessionParams{
 		MessageID: &messageID, StepKey: sortStepKey, StepName: sortStepName, RunnerID: runnerID,
-		Account: choice.account, AgentType: choice.agentType, Model: choice.model,
+		Account: choice.account, AgentType: choice.agentType, Model: choice.model, Thinking: choice.thinking,
 	})
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("insert session: %w", err)

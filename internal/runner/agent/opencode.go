@@ -54,6 +54,8 @@ func (OpenCode) Resumable() bool { return false }
 // unattended run never waits for a person. --standalone keeps it out of the
 // shared background service: that service would keep the environment of the
 // first run. The model is passed on as the choice holds it, as provider/model.
+// No thinking level is passed: no switch is verified for the pinned version, so
+// spec.Thinking is ignored and the server offers no level for OpenCode.
 // `--` ends the options. The session ID of the spec is not used and Resume is ignored.
 func (o OpenCode) Command(spec Spec) (Command, error) {
 	args := append([]string{"run", "--standalone", "--auto"}, modelArgs(spec.Model)...)

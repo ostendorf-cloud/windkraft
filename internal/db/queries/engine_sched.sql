@@ -91,13 +91,13 @@ SET state = 'finished', outcome = @outcome, detail = @detail, finished_at = now(
 WHERE id = @id AND state = 'pending';
 
 -- name: GetAliveSession :one
-SELECT id, task_id, step_key, step_name, runner_id, account, agent_type, model, ended, agent_session_id
+SELECT id, task_id, step_key, step_name, runner_id, account, agent_type, model, thinking, ended, agent_session_id
 FROM sessions
 WHERE task_id = @task_id AND step_key = @step_key AND NOT ended;
 
 -- name: InsertSession :one
-INSERT INTO sessions (task_id, step_key, step_name, runner_id, account, agent_type, model)
-VALUES (@task_id, @step_key, @step_name, @runner_id, @account, @agent_type, @model)
+INSERT INTO sessions (task_id, step_key, step_name, runner_id, account, agent_type, model, thinking)
+VALUES (@task_id, @step_key, @step_name, @runner_id, @account, @agent_type, @model, @thinking)
 RETURNING id;
 
 -- name: NextAttempt :one

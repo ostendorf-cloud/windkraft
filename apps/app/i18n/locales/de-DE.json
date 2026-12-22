@@ -109,7 +109,8 @@
       "skills_incomplete": "Lege Adresse und Version fest, oder lasse beide leer.",
       "unknown_provider_account": "Das Konto existiert nicht.",
       "provider_account_mismatch": "Das Konto gehört nicht zu diesem Anbieter.",
-      "invalid_model": "Der Modellname ist nicht gültig."
+      "invalid_model": "Der Modellname ist nicht gültig.",
+      "invalid_thinking": "Die Denkstufe gibt es für diesen Provider und dieses Modell nicht."
     }
   },
   "filters": {
@@ -1560,6 +1561,14 @@
     "account": "Konto",
     "anyAccount": "Beliebiges Konto dieses Anbieters",
     "model": "Modell",
-    "defaultModel": "Standardmodell des Programms"
+    "defaultModel": "Standardmodell des Programms",
+    "thinking": {
+      "label": "Denken",
+      "default": "Standard",
+      "low": "Niedrig",
+      "medium": "Mittel",
+      "high": "Hoch",
+      "line": "Denken: {level}"
+    }
   }
 }

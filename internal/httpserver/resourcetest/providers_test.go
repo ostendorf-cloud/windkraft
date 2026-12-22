@@ -619,6 +619,27 @@ func TestAWorkflowStepTakesARunAndFallbacks(t *testing.T) {
 			t.Errorf("fallbacks = %+v", a.Fallbacks)
 		}
 	})
+	t.Run("a thinking level round-trips", func(t *testing.T) {
+		w := decode[gen.Workflow](t, post(choiceStep("build",
+			map[string]any{"provider": "claude", "model": "opus", "thinking": "high"},
+			map[string]any{"provider": "codex", "thinking": "low"})), http.StatusCreated)
+		a := w.Steps[0].Agent
+		if a.Run == nil || a.Run.Thinking == nil || *a.Run.Thinking != gen.ThinkingLevelHigh {
+			t.Errorf("run = %+v", a.Run)
+		}
+		if a.Fallbacks == nil || (*a.Fallbacks)[0].Thinking == nil || *(*a.Fallbacks)[0].Thinking != gen.ThinkingLevelLow {
+			t.Errorf("fallbacks = %+v", a.Fallbacks)
+		}
+	})
+	t.Run("a thinking level outside the enum of the contract", func(t *testing.T) {
+		// The schema refuses it before the provider is asked, so the error names the run.
+		p := expectProblem(t, post(choiceStep("build", map[string]any{"provider": "claude", "thinking": "max"})), http.StatusBadRequest, gen.ValidationFailed)
+		expectField(t, p, "steps[0].agent.run", gen.InvalidFormat)
+	})
+	t.Run("a thinking level on opencode", func(t *testing.T) {
+		p := expectProblem(t, post(choiceStep("build", map[string]any{"provider": "opencode", "thinking": "high"})), http.StatusBadRequest, gen.ValidationFailed)
+		expectField(t, p, "steps[0].agent.run.thinking", gen.InvalidThinking)
+	})
 	t.Run("an account that does not exist", func(t *testing.T) {
 		p := expectProblem(t, post(choiceStep("build", map[string]any{"provider": "claude", "account": "ghost"})), http.StatusBadRequest, gen.ValidationFailed)
 		expectField(t, p, "steps[0].agent.run.account", gen.UnknownProviderAccount)

@@ -675,7 +675,7 @@ func (s *Server) taskCreate(ctx context.Context, in taskCreateIn) (any, error) {
 
 func priority(v string) (gen.Priority, error) {
 	switch p := gen.Priority(v); p {
-	case gen.Urgent, gen.High, gen.Normal, gen.Low:
+	case gen.PriorityUrgent, gen.PriorityHigh, gen.PriorityNormal, gen.PriorityLow:
 		return p, nil
 	}
 	return "", fmt.Errorf("priority is %q: use urgent, high, normal or low", v)
