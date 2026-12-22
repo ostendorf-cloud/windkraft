@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"sync"
 	"time"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
@@ -28,6 +29,21 @@ const (
 
 // routePattern is the form of a route: a method, a space and an absolute path.
 var routePattern = regexp.MustCompile(`^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) /[^\s]*$`)
+
+// requestValidation is built once per process: parsing the contract is the
+// expensive part of New, and the middleware only reads its copy of it.
+// Validation changes that copy, so nothing else may use it.
+var requestValidation = sync.OnceValues(func() (Middleware, error) {
+	spec, err := gen.GetSpec()
+	if err != nil {
+		return nil, fmt.Errorf("load the embedded contract: %w", err)
+	}
+	validate, err := validationMiddleware(spec)
+	if err != nil {
+		return nil, fmt.Errorf("build the request validation: %w", err)
+	}
+	return validate, nil
+})
 
 // Route is a handler mounted by hand under a method and path pattern, for
 // example "GET /v1/runner/connect".
@@ -124,13 +140,9 @@ func New(opts Options) (http.Handler, error) {
 		}
 	}
 
-	spec, err := gen.GetSpec()
+	validate, err := requestValidation()
 	if err != nil {
-		return nil, fmt.Errorf("load the embedded contract: %w", err)
-	}
-	validate, err := validationMiddleware(spec)
-	if err != nil {
-		return nil, fmt.Errorf("build the request validation: %w", err)
+		return nil, err
 	}
 
 	mux := http.NewServeMux()
