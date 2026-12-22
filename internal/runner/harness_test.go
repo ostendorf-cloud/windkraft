@@ -30,7 +30,10 @@ import (
 
 func TestMain(m *testing.M) { testutil.Main(m) }
 
-const testToken = "test-token-value"
+const (
+	testToken = "test-token-value"
+	ghLogin   = "value-of-the-gh-login-of-the-test"
+)
 
 // fakeAdapter starts the fake agent program. The brief picks its mode.
 type fakeAdapter struct {
@@ -43,6 +46,7 @@ func (fakeAdapter) Type() gen.AgentType  { return gen.Claude }
 func (fakeAdapter) Probe() error         { return nil }
 func (a fakeAdapter) Resumable() bool    { return !a.fresh }
 func (fakeAdapter) PluginBinary() string { return "claude" }
+func (fakeAdapter) EnvVars() []string    { return agent.Claude{}.EnvVars() }
 func (a fakeAdapter) Command(spec agent.Spec) (agent.Command, error) {
 	args := []string{"--model", spec.Model, "--session", spec.SessionID, fmt.Sprintf("--resume=%v", spec.Resume)}
 	for _, dir := range spec.AddDirs {
@@ -92,6 +96,7 @@ type server struct {
 	signInStatuses  []wire.SignInStatus
 	signInPrompts   []wire.SignInPrompt
 	signInFinished  []wire.SignInFinished
+	caught          []wire.SecretCaught
 	heartbeats      int
 	badToken        int
 	// onOutput runs after bytes of a run arrived, with the connection that got them.
@@ -239,6 +244,11 @@ func (s *server) receive(c *conn, typ websocket.MessageType, raw []byte) {
 		s.frames = append(s.frames, "started "+f.RunID.String())
 	case wire.TypeReady:
 		s.ready++
+	case wire.TypeSecretCaught:
+		var f wire.SecretCaught
+		_ = json.Unmarshal(raw, &f)
+		s.caught = append(s.caught, f)
+		s.frames = append(s.frames, "secret_caught "+f.RunID.String())
 	case wire.TypeRefused:
 		var f wire.Refused
 		_ = json.Unmarshal(raw, &f)
@@ -406,11 +416,15 @@ func newRig(t *testing.T, opts ...rigOption) *rig {
 	o := runner.Options{
 		ConnectURL: g.srv.url(), Token: "", Version: "0.0.1-test", Workspace: ws,
 		Adapters: []agent.Adapter{fakeAdapter{bin: testutil.BuildTool(t, "fakeagent")}},
+		// The variables of the fake agent are none of the list every agent gets.
+		AgentEnv: []string{"FAKE_AGENT_DIR", "FAKE_GH_DIR", "FAKE_LINGER_IGNORE_TERM", "FAKE_PLUGIN_LIST"},
 		Checker:  &checks.Checker{Exec: checks.OSExec(t.TempDir()), Opts: checks.Options{Poll: 20 * time.Millisecond, NoChecksGrace: 50 * time.Millisecond, MaxErrors: 3}},
 		Settle:   400 * time.Millisecond, TermGrace: 600 * time.Millisecond, ShutdownGrace: 10 * time.Second,
 		QuietLimit: 300 * time.Millisecond, BackoffMin: 20 * time.Millisecond, BackoffMax: 100 * time.Millisecond,
 	}
 	o.Token = config.Secret(testToken)
+	// The login of gh of the host never enters a test.
+	o.GitHubToken = func(context.Context) (string, error) { return ghLogin, nil }
 	for _, opt := range opts {
 		opt(&o)
 	}

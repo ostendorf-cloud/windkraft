@@ -108,6 +108,8 @@ func (a *app) command() *cobra.Command {
 
 	f.StringSliceVar(&a.flags.RequiredPlugins, "required-plugin", nil, "plugin the host must have loaded before a run starts, name@marketplace or name@marketplace:version, repeatable (env "+config.Prefix+"REQUIRED_PLUGINS)")
 
+	f.StringSliceVar(&a.flags.AgentEnv, "agent-env", nil, "name of a variable an agent gets besides the ones every agent gets, repeatable (env "+config.Prefix+"AGENT_ENV)")
+
 	f.IntVar(&a.flags.MaxOutputMiB, "max-output-mib", 0, "most terminal output a run keeps, default 256 (env "+config.Prefix+"MAX_OUTPUT_MIB)")
 
 	checkCmd := &cobra.Command{
@@ -185,7 +187,7 @@ func (a *app) run(cmd *cobra.Command, _ []string) error {
 	exec := checks.OSExec(cfg.WorkDir)
 	pre := preflight{required: cfg.RequiredPlugins, exec: exec, install: checks.OSExecTimeout(cfg.WorkDir, host.MiseTimeout)}
 	r := runner.New(runner.Options{
-		ConnectURL: url, ServerURL: strings.TrimRight(cfg.ServerURL, "/"), Token: cfg.Token, Policy: cfg.Policy, SpoolLimit: int64(cfg.MaxOutputMiB) << 20, Version: version, Workspace: ws, Adapters: adapters, Usage: cfg.Usage, RequireEnabledPlugins: cfg.RequireEnabledPlugins,
+		ConnectURL: url, AgentEnv: cfg.AgentEnv, ServerURL: strings.TrimRight(cfg.ServerURL, "/"), Token: cfg.Token, Policy: cfg.Policy, SpoolLimit: int64(cfg.MaxOutputMiB) << 20, Version: version, Workspace: ws, Adapters: adapters, Usage: cfg.Usage, RequireEnabledPlugins: cfg.RequireEnabledPlugins,
 		Checker: &checks.Checker{Exec: exec, Opts: checksOptions(cfg)},
 		HostProblems: func(ctx context.Context) []string {
 			return append(host.Problems(ctx, exec), pre.helloProblems(ctx, adapters)...)

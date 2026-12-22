@@ -105,8 +105,9 @@ func (a fakeAdapter) Type() gen.AgentType {
 	}
 	return a.agentType
 }
-func (fakeAdapter) Probe() error    { return nil }
-func (fakeAdapter) Resumable() bool { return true }
+func (fakeAdapter) Probe() error      { return nil }
+func (fakeAdapter) Resumable() bool   { return true }
+func (fakeAdapter) EnvVars() []string { return agent.Claude{}.EnvVars() }
 func (a fakeAdapter) Command(spec agent.Spec) (agent.Command, error) {
 	return agent.Command{Path: a.bin, Args: []string{"--model", spec.Model, "--session", spec.SessionID, fmt.Sprintf("--resume=%v", spec.Resume)}}, nil
 }
@@ -384,6 +385,9 @@ func (w *world) startRunner(token string) {
 	r := runner.New(runner.Options{
 		ConnectURL: "ws://" + w.addr + "/v1/runner/connect", Token: rconfig.Secret(token), Version: "0.0.1-e2e", Workspace: ws,
 		Adapters: []agent.Adapter{fakeAdapter{bin: w.fakeBin, agentType: w.program}},
+		AgentEnv: []string{"FAKE_AGENT_DIR"},
+		// The login of gh of the host never enters a test.
+		GitHubToken: func(context.Context) (string, error) { return ghLogin, nil },
 		Checker: &checks.Checker{
 			Exec: checks.OSExec(w.t.TempDir()),
 			Opts: checks.Options{Poll: 20 * time.Millisecond, NoChecksGrace: 50 * time.Millisecond, MaxErrors: 3},

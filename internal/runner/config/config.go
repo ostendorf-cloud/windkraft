@@ -71,6 +71,9 @@ type Config struct {
 	RequiredPlugins []PluginRequirement
 	// Policy holds the repository list.
 	Policy wire.Policy
+	// AgentEnv names variables of the environment of the runner an agent gets
+	// besides the ones every agent gets.
+	AgentEnv []string
 }
 
 // PluginRequirement is a plugin the host must have loaded: name@marketplace,
@@ -111,7 +114,7 @@ type Sources struct {
 	OpenCodeBinary    string
 	AntigravityBinary string
 	// AllowedRepositories and RequiredPlugins are lists from the command line.
-	AllowedRepositories, RequiredPlugins []string
+	AllowedRepositories, RequiredPlugins, AgentEnv []string
 	// AllowMergeWithoutChecks is nil when the flag is not given: a flag wins over the environment, the environment over the file.
 	AllowMergeWithoutChecks *bool
 	// Usage is nil when the flag is not given.
@@ -145,6 +148,8 @@ type File struct {
 	RequiredPlugins []string `yaml:"required_plugins"`
 	// MaxOutputMiB limits the terminal output a run keeps.
 	MaxOutputMiB int `yaml:"max_output_mib"`
+	// AgentEnv are names of variables an agent gets besides the ones every agent gets.
+	AgentEnv []string `yaml:"agent_env"`
 }
 
 // Lookup reads one environment variable. os.LookupEnv is the production value.
@@ -205,6 +210,14 @@ func Resolve(flags Sources, file File, lookup Lookup) (Config, error) {
 		errs = append(errs, err)
 	}
 	cfg.RequiredPlugins = required
+
+	agentEnv, _ := lookup(Prefix + "AGENT_ENV")
+	cfg.AgentEnv = list(flags.AgentEnv, agentEnv, file.AgentEnv)
+	for _, name := range cfg.AgentEnv {
+		if err := checkAgentEnv(name); err != nil {
+			errs = append(errs, err)
+		}
+	}
 
 	cfg.MaxOutputMiB = 256
 	if text := env("MAX_OUTPUT_MIB"); flags.MaxOutputMiB == 0 && text != "" {
@@ -300,6 +313,20 @@ func Resolve(flags Sources, file File, lookup Lookup) (Config, error) {
 		return Config{}, errors.Join(errs...)
 	}
 	return cfg, nil
+}
+
+var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// checkAgentEnv refuses a name that is none, and a variable the runner sets
+// itself or keeps from every agent.
+func checkAgentEnv(name string) error {
+	switch {
+	case !envName.MatchString(name):
+		return fmt.Errorf("agent env %q is not the name of a variable: letters, digits and underscores, no digit first", name)
+	case strings.HasPrefix(name, "WINDKRAFT_") || name == "WK_RUN_ID" || name == "TERM":
+		return fmt.Errorf("agent env %s is set by the runner and cannot be named", name)
+	}
+	return nil
 }
 
 // AllowedRepositories returns the repositories the runner serves, from the

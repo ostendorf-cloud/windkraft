@@ -28,15 +28,12 @@ const signInScreenLimit = 64 << 10
 // statusEnv is the environment of a status command and of a sign-in: the one
 // of an agent run without the files of a run, so the command sees the same
 // configuration directories and key variables as a run does.
-func statusEnv() []string {
-	kept := make([]string, 0, 64)
-	for _, kv := range os.Environ() {
-		if strings.HasPrefix(kv, "TERM=") || strings.HasPrefix(kv, agent.EnvBriefFile+"=") || strings.HasPrefix(kv, agent.EnvResultFile+"=") ||
-			strings.HasPrefix(kv, agent.EnvReadonlyDir+"=") || strings.HasPrefix(kv, agent.EnvServerURL+"=") || strings.HasPrefix(kv, agent.EnvServer+"=") ||
-			strings.HasPrefix(kv, agent.EnvTokenFile+"=") || strings.HasPrefix(kv, agent.EnvToken+"=") {
-			continue
+func statusEnv(base []string, allow envAllow) []string {
+	var kept []string
+	for _, kv := range base {
+		if name, _, ok := strings.Cut(kv, "="); ok && allow.allows(name) {
+			kept = append(kept, kv)
 		}
-		kept = append(kept, kv)
 	}
 	return config.ChildEnv(kept, "TERM=xterm-256color")
 }
@@ -57,17 +54,16 @@ type signInSession struct {
 	why string
 }
 
-func (r *Runner) signInEnv() []string {
+func (r *Runner) signInEnv(a agent.Adapter) []string {
 	if r.o.SignInEnv != nil {
 		return r.o.SignInEnv()
 	}
-	return statusEnv()
+	return statusEnv(os.Environ(), r.envAllow(a))
 }
 
 // collectSignIn runs the status command of every agent type of the host.
 func (r *Runner) collectSignIn(ctx context.Context) wire.SignInStatus {
 	frame := wire.SignInStatus{Type: wire.TypeSignInStatus, Statuses: []wire.SignInStatusEntry{}}
-	env := r.signInEnv()
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	for _, a := range r.o.Adapters {
@@ -76,7 +72,7 @@ func (r *Runner) collectSignIn(ctx context.Context) wire.SignInStatus {
 			continue
 		}
 		wg.Go(func() {
-			st := rep.SignInStatus(ctx, env)
+			st := rep.SignInStatus(ctx, r.signInEnv(a))
 			entry := wire.SignInStatusEntry{AgentType: a.Type(), State: st.State, Kind: st.Kind, EndsAt: st.EndsAt, Reason: st.Reason}
 			mu.Lock()
 			frame.Statuses = append(frame.Statuses, entry)
@@ -184,7 +180,7 @@ func (r *Runner) handleSignInStart(f *wire.SignInStart) { //nolint:contextcheck 
 	go func() {
 		defer r.jobs.Done()
 		defer cancel()
-		outcome, reason := r.runSignIn(ctx, sess, starter)
+		outcome, reason := r.runSignIn(ctx, sess, r.adapters[f.AgentType], starter)
 		r.signIn.mu.Lock()
 		delete(r.signIn.sessions, f.AgentType)
 		r.signIn.mu.Unlock()
@@ -196,10 +192,10 @@ func (r *Runner) handleSignInStart(f *wire.SignInStart) { //nolint:contextcheck 
 
 // runSignIn runs the sign-in command in a terminal and sends the prompt when it
 // shows. It never logs the screen and drops it once link and code are read.
-func (r *Runner) runSignIn(ctx context.Context, sess *signInSession, starter agent.SignInStarter) (outcome, reason string) {
+func (r *Runner) runSignIn(ctx context.Context, sess *signInSession, a agent.Adapter, starter agent.SignInStarter) (outcome, reason string) {
 	command := starter.SignInCommand()
 	cmd := exec.CommandContext(ctx, command.Path, command.Args...) //nolint:gosec // the program comes from the adapter, the arguments are fixed
-	cmd.Env = r.signInEnv()
+	cmd.Env = r.signInEnv(a)
 	ptmx, tty, err := startTerminal(cmd, &pty.Winsize{Rows: 40, Cols: 120})
 	if err != nil {
 		return wire.SignInFailed, "start_failed"

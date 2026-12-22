@@ -50,6 +50,10 @@ func (o OpenCode) Probe() error {
 // Resumable is false: OpenCode picks the session ID itself.
 func (OpenCode) Resumable() bool { return false }
 
+// EnvVars are the variables of OpenCode. The key of a model provider has any
+// name, so a person names it in the settings of the runner.
+func (OpenCode) EnvVars() []string { return []string{"OPENCODE_*"} }
+
 // Command builds a run that approves the permissions itself, so that an
 // unattended run never waits for a person. --standalone keeps it out of the
 // shared background service: that service would keep the environment of the

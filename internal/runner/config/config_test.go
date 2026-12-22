@@ -397,3 +397,32 @@ func TestLoadFileTellsAMissingClaudeBinaryFromAnEmptyOne(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentEnvFromFlagEnvironmentAndFile(t *testing.T) {
+	t.Parallel()
+	base := map[string]string{"WINDKRAFT_RUNNER_SERVER": "https://a.example.com", "WINDKRAFT_RUNNER_TOKEN": "x"}
+	with := map[string]string{"WINDKRAFT_RUNNER_SERVER": "https://a.example.com", "WINDKRAFT_RUNNER_TOKEN": "x", "WINDKRAFT_RUNNER_AGENT_ENV": "FROM_ENV, SECOND"}
+	file, err := config.LoadFile(writeFile(t, "config.yaml", "agent_env:\n  - FROM_FILE\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		flags []string
+		env   map[string]string
+		want  []string
+	}{
+		"file":                  {env: base, want: []string{"FROM_FILE"}},
+		"environment over file": {env: with, want: []string{"FROM_ENV", "SECOND"}},
+		"flag over environment": {flags: []string{"FROM_FLAG"}, env: with, want: []string{"FROM_FLAG"}},
+	} {
+		cfg, err := config.Resolve(config.Sources{AgentEnv: c.flags}, file, lookup(c.env))
+		if err != nil || !slices.Equal(cfg.AgentEnv, c.want) {
+			t.Errorf("%s: %v %v, want %v", name, cfg.AgentEnv, err, c.want)
+		}
+	}
+	for _, bad := range []string{"WINDKRAFT_TOKEN", "WINDKRAFT_RUNNER_TOKEN", "WK_RUN_ID", "TERM", "1A", "A=B", "A*", "A B"} {
+		if _, err := config.Resolve(config.Sources{AgentEnv: []string{bad}}, config.File{}, lookup(base)); err == nil || !strings.Contains(err.Error(), "agent env") {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+}

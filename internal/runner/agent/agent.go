@@ -91,6 +91,10 @@ type Adapter interface {
 	Type() gen.AgentType
 	// Probe checks that the program is present. The error text is a problem of the hello.
 	Probe() error
+	// EnvVars names the variables of the environment of the runner this program
+	// reads, its login above all. A name that ends in * is a prefix. No other
+	// program gets them.
+	EnvVars() []string
 	// Command builds the command of a start. The prompt tells the agent to read the brief and write the result.
 	Command(spec Spec) (Command, error)
 	// Resumable tells that the agent continues a session with the session ID the

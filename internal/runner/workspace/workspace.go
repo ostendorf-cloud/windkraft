@@ -38,6 +38,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/runner/config"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/secrets"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 )
 
@@ -614,7 +615,10 @@ func (w *Workspace) startFromDefault(ctx context.Context, worktree string, in Pr
 // branch is not pushed: it carries no work, and the name may still change. An
 // empty defaultBranch, which an older meta file leaves, always pushes. Push
 // reports whether the branch is on the remote after the call.
-func (w *Workspace) Push(ctx context.Context, taskID uuid.UUID, branch, defaultBranch string) (bool, error) {
+//
+// Before it pushes, it reads the commits of the branch for secrets: a
+// *SecretError refuses the push, and so does a check that fails.
+func (w *Workspace) Push(ctx context.Context, taskID uuid.UUID, branch, defaultBranch string, set *secrets.Set) (bool, error) {
 	if !wire.ValidTaskBranch(branch) || (defaultBranch != "" && !wire.ValidBranch(defaultBranch)) {
 		return false, errors.New("branch name is not valid")
 	}
@@ -629,6 +633,9 @@ func (w *Workspace) Push(ctx context.Context, taskID uuid.UUID, branch, defaultB
 		if err == nil && strings.TrimSpace(out) == "0" {
 			return false, nil
 		}
+	}
+	if err := w.scanPush(ctx, worktree, ref, defaultBranch, set); err != nil {
+		return false, err
 	}
 	if err := w.git(ctx, gitPushTimeout, worktree, "push", "--quiet", "--force-with-lease", "--", "origin", ref+":"+ref); err != nil {
 		return false, err
@@ -1032,6 +1039,7 @@ var gitFlags = map[string]bool{
 	"--detach": true, "--heads": true, "--no-tags": true, "--no-track": true, "--force": true, "--force-with-lease": true, "-b": true, "-D": true, "--": true,
 	"--signoff": true, "--gpg-sign": true, "--no-gpg-sign": true, "--force-rebase": true, "--unmerged": true,
 	"--name-only": true, "--no-renames": true, "--diff-filter=A": true, "--others": true, "--get": true, "--symref": true, "-z": true,
+	"--count=1": true, "--contains": true,
 }
 
 // leasePattern is the lease of a push that names the commit the remote branch

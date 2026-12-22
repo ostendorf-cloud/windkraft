@@ -27,6 +27,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/config"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/plugins"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/secrets"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 )
@@ -85,12 +86,18 @@ type run struct {
 	// before the agent starts.
 	oomKills uint64
 	oomKnown bool
+
+	secrets    *secrets.Set    // what is replaced in the texts of the run
+	filter     *secrets.Filter // replaces it in the output, before the spool
+	releaseSeq int             // counts the writes, so an older release does nothing
+	reported   map[secrets.Match]bool
+	onCatch    func(place string, m secrets.Match)
 }
 
 func newRun(id, taskID, sessionID uuid.UUID, number int64, limit int64, log *slog.Logger) *run {
 	return &run{
-		limit: limit,
-		id:    id, taskID: taskID, sessionID: sessionID, taskNumber: number,
+		limit: limit, filter: (*secrets.Set)(nil).Filter(), // the patterns, until useSecrets
+		id: id, taskID: taskID, sessionID: sessionID, taskNumber: number,
 		log:    log.With("run_id", id, "task_id", taskID),
 		stopCh: make(chan struct{}), doneCh: make(chan struct{}), changed: make(chan struct{}),
 	}
@@ -137,19 +144,37 @@ func (u *run) setDir(dir string) error {
 	return nil
 }
 
-// appendOutput writes terminal bytes to the spool and tells the pumps. It keeps
-// the spool and the size in step: a write that fails or would pass the limit
-// leaves the spool as it was, so no offset ever shifts. The first failure ends
-// the run.
+// appendOutput replaces the secrets in terminal bytes, writes them to the spool
+// and tells the pumps. Size and offsets count the bytes after the replacement.
+// An end that can be the start of a secret stays held until more follows or the
+// output ends.
 func (u *run) appendOutput(p []byte, now time.Time) error {
 	u.mu.Lock()
-	defer u.mu.Unlock()
 	if u.failure != "" {
+		u.mu.Unlock()
 		return nil // the run is ending, the bytes are dropped
 	}
 	if u.spool == nil {
+		defer u.mu.Unlock()
 		return u.failLocked("the run has no spool")
 	}
+	out, found := u.filter.Write(p)
+	u.lastOutput = now
+	var err error
+	if len(out) > 0 {
+		err = u.storeLocked(out)
+	}
+	u.armReleaseLocked()
+	u.mu.Unlock()
+	u.caught(wire.PlaceOutput, found)
+	return err
+}
+
+// storeLocked writes bytes to the spool. It keeps
+// the spool and the size in step: a write that fails or would pass the limit
+// leaves the spool as it was, so no offset ever shifts. The first failure ends
+// the run.
+func (u *run) storeLocked(p []byte) error {
 	if u.size+int64(len(p)) > u.limit {
 		return u.failLocked(fmt.Sprintf("the terminal output is larger than the limit of %d MiB", u.limit>>20))
 	}
@@ -168,7 +193,6 @@ func (u *run) appendOutput(p []byte, now time.Time) error {
 	if len(u.tail) > 2*tailSize {
 		u.tail = append([]byte(nil), u.tail[len(u.tail)-tailSize:]...)
 	}
-	u.lastOutput = now
 	u.broadcastLocked()
 	return nil
 }
@@ -280,6 +304,10 @@ func (u *run) finish(f wire.Finished) {
 	}
 	f.Type = wire.TypeFinished
 	f.RunID = u.id
+	// The output ended before: this only keeps the size right when it did not.
+	if _, err := u.flushLocked(); err != nil {
+		u.log.Error("spool output", "error", err)
+	}
 	f.OutputSize = u.size
 	if f.Usage == nil && u.dir != "" {
 		f.Usage = readUsage(u.dir)
@@ -378,6 +406,7 @@ func (r *Runner) recoverRuns(ctx context.Context) {
 	for _, ref := range refs {
 		run := newRun(ref.RunID, ref.TaskID, uuid.Nil, 0, r.o.SpoolLimit, r.log)
 		run.initiativeID = ref.InitiativeID
+		r.reportCatches(run)
 		run.dir = ref.Dir
 		if st, err := os.Stat(filepath.Join(ref.Dir, spoolName)); err == nil {
 			run.size = st.Size()
@@ -406,6 +435,7 @@ func (r *Runner) recoverRuns(ctx context.Context) {
 }
 
 func (r *Runner) finishRecovered(ctx context.Context, run *run, ref workspace.RunRef) {
+	run.useSecrets(r.secretSet(ctx, ""))
 	msg := "the runner restarted while the run was active"
 	result, valid, rerr := readResult(filepath.Join(ref.Dir, workspace.ResultFile))
 	if rerr != nil {
@@ -414,28 +444,32 @@ func (r *Runner) finishRecovered(ctx context.Context, run *run, ref workspace.Ru
 	if valid && ref.InitiativeID != uuid.Nil {
 		// A turn of an initiative has no branch to push.
 		r.log.Warn("run ended with the runner and left a result", "run_id", ref.RunID)
-		run.finish(wire.Finished{Result: result})
+		redacted := run.redact(wire.PlaceResult, *result)
+		run.finish(wire.Finished{Result: &redacted})
 		return
 	}
 	if valid {
+		redacted := run.redact(wire.PlaceResult, *result)
 		branch, base, known := r.o.Workspace.TaskBranch(ref.TaskID)
 		if !known {
 			msg += "; the branch of the task is unknown, it was not pushed"
 		} else {
 			pushCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
-			pushed, err := r.o.Workspace.Push(pushCtx, ref.TaskID, branch, base)
+			pushed, err := r.o.Workspace.Push(pushCtx, ref.TaskID, branch, base, run.secretSet())
 			cancel()
 			if ctx.Err() != nil {
 				return // shut down: the next start recovers the run again
 			}
 			if err == nil {
 				r.log.Warn("run ended with the runner and left a result", "run_id", ref.RunID)
-				run.finish(wire.Finished{Result: result, Pushed: &pushed})
+				run.finish(wire.Finished{Result: &redacted, Pushed: &pushed})
 				return
 			}
+			reportCommitSecrets(run, err)
 			msg += fmt.Sprintf("; push the branch %s: %v", branch, err)
 		}
 	}
+	msg = run.redact(wire.PlaceError, msg)
 	run.finish(wire.Finished{Error: &msg})
 	r.log.Warn("run ended with the runner", "run_id", ref.RunID)
 }
@@ -542,6 +576,7 @@ func (r *Runner) handleStart(_ context.Context, f *wire.Start) {
 	}
 	run := newRun(f.RunID, f.TaskID, f.SessionID, f.TaskNumber, r.o.SpoolLimit, r.log)
 	run.initiativeID = f.InitiativeID
+	r.reportCatches(run)
 	if f.InitiativeID != uuid.Nil {
 		run.log = run.log.With("initiative_id", f.InitiativeID)
 	}
@@ -561,10 +596,11 @@ func (r *Runner) handleStart(_ context.Context, f *wire.Start) {
 // execute prepares, runs and reports one run.
 func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 	fail := func(format string, args ...any) {
-		msg := clip(fmt.Sprintf(format, args...), 4000)
+		msg := clip(run.redact(wire.PlaceError, fmt.Sprintf(format, args...)), 4000)
 		run.log.Error("run failed before the agent ran", "error", msg)
 		run.finish(wire.Finished{Error: &msg})
 	}
+	run.useSecrets(r.secretSet(ctx, f.ReadToken))
 	var dir string
 	var err error
 	if f.InitiativeID != uuid.Nil {
@@ -735,7 +771,7 @@ func (r *Runner) failPreparation(run *run, f failure, msg string) {
 		r.refuse(run, []string{msg}, f)
 		return
 	}
-	msg = clip(msg, 4000)
+	msg = clip(run.redact(wire.PlaceError, msg), 4000)
 	run.log.Error("run failed before the agent ran", "error", msg)
 	run.finish(wire.Finished{Error: &msg})
 }
@@ -747,7 +783,7 @@ func (r *Runner) failPreparation(run *run, f failure, msg string) {
 // the task. A frame lost with the connection is fine: the server loses a run
 // that stays starting too long.
 func (r *Runner) refuse(run *run, problems []string, f failure) {
-	reason := clip(strings.Join(problems, "; "), wire.MaxRefusedReason)
+	reason := clip(run.redact(wire.PlaceError, strings.Join(problems, "; ")), wire.MaxRefusedReason)
 	run.log.Warn("refused the run", "reason", reason, "cause", f.cause)
 	if !run.refuse() {
 		return
@@ -875,6 +911,7 @@ func (r *Runner) launch(ctx context.Context, run *run, f *wire.Start, adapter ag
 	// Deferred calls run last first: no process of the run writes there when the folder goes.
 	defer r.removeTemp(run)
 	defer r.endLeftovers(run.log, run.id)
+	defer run.flushOutput() // the agent ended, and with it its output
 	if h, ok := adapter.(agent.Headless); ok {
 		return r.runHeadless(ctx, run, f, adapter, h, prep, spec, prior)
 	}
@@ -891,7 +928,8 @@ func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adap
 
 	cmd := exec.CommandContext(ctx, command.Path, command.Args...) //nolint:gosec // the program comes from the adapter, the arguments passed the allow list
 	cmd.Dir = prep.Worktree
-	cmd.Env = agentEnv(r.o.Workspace.BaseEnv(), prep, r.o.ServerURL, f.ReadToken, f.RunID)
+	allow := r.envAllow(adapter)
+	cmd.Env = agentEnv(r.o.Workspace.BaseEnv(), allow, prep, r.o.ServerURL, f.ReadToken, f.RunID)
 	done := func() {}
 	if r.o.Usage {
 		sink, err := startUsageSink(ctx, run.runDir(), run.log)
@@ -901,7 +939,7 @@ func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adap
 		} else {
 			done = func() { sink.Close(ctx, r.o.UsageGrace) }
 			if env := adapter.TelemetryEnv(sink.Endpoint()); len(env) > 0 {
-				cmd.Env = agentEnv(r.o.Workspace.BaseEnv(), prep, r.o.ServerURL, f.ReadToken, f.RunID, env...)
+				cmd.Env = agentEnv(r.o.Workspace.BaseEnv(), allow, prep, r.o.ServerURL, f.ReadToken, f.RunID, env...)
 			}
 		}
 	}
@@ -1203,6 +1241,10 @@ func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, ps *os.Pro
 	}
 
 	result, valid, rerr := readResult(prep.ResultFile)
+	if result != nil {
+		redacted := run.redact(wire.PlaceResult, *result)
+		result = &redacted
+	}
 	var problems []string
 	if out.shutdown {
 		problems = append(problems, "the runner shut down")
@@ -1241,10 +1283,11 @@ func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, ps *os.Pro
 			fin.DiffIdentity = &id
 		}
 		pushCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
-		pushed, err := r.o.Workspace.Push(pushCtx, f.TaskID, f.Branch, f.DefaultBranch)
+		pushed, err := r.o.Workspace.Push(pushCtx, f.TaskID, f.Branch, f.DefaultBranch, run.secretSet())
 		cancel()
 		fin.Pushed = &pushed
 		if err != nil {
+			reportCommitSecrets(run, err)
 			problems = append(problems, fmt.Sprintf("push the branch %s: %v", f.Branch, err))
 			result = nil
 		} else if problem := r.pullRequestTitleProblem(ctx, f, result); problem != "" {
@@ -1267,7 +1310,7 @@ func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, ps *os.Pro
 		}
 	}
 	if len(problems) > 0 {
-		msg := clip(strings.Join(problems, "; "), 4000)
+		msg := clip(run.redact(wire.PlaceError, strings.Join(problems, "; ")), 4000)
 		fin.Error = &msg
 	}
 	run.log.Info("run ended", "timed_out", fin.TimedOut, "stopped", fin.Stopped, "valid_result", valid, "usage_limit", fin.UsageLimit)
@@ -1344,21 +1387,21 @@ func (r *Runner) removeTemp(run *run) {
 	}
 }
 
-// agentEnv is the environment of the agent: the one of the runner without its
-// own settings, plus the two files of the run, the marker of the run (endLeftovers
-// finds the processes of the run by it), its temporary folder, a terminal type and the switch that
-// keeps agy from updating itself. A run with a read token also gets the server
-// URL and the token. Values of the same names in the environment of the runner
-// never reach the agent.
+// agentEnv is the environment of the agent: of the one of the runner only the
+// variables allow names, plus the two files of the run, the marker of the run
+// (endLeftovers finds the processes of the run by it), its temporary folder, a
+// terminal type and the switch that keeps agy from updating itself. A run with a
+// read token also gets the server URL and the token. Values of the same names in
+// the environment of the runner never reach the agent.
 //
 // With telemetry, the variables of the adapter come last and the telemetry
 // variables the runner inherited are removed first, so the agent exports to
 // the runner and nowhere else.
-func agentEnv(base []string, prep workspace.Prepared, serverURL, readToken string, runID uuid.UUID, telemetry ...string) []string {
-	kept := make([]string, 0, len(base))
+func agentEnv(base []string, allow envAllow, prep workspace.Prepared, serverURL, readToken string, runID uuid.UUID, telemetry ...string) []string {
+	var kept []string
 	for _, kv := range base {
-		if strings.HasPrefix(kv, agent.EnvBriefFile+"=") || strings.HasPrefix(kv, agent.EnvResultFile+"=") || strings.HasPrefix(kv, agent.EnvReadonlyDir+"=") || strings.HasPrefix(kv, "TERM=") ||
-			strings.HasPrefix(kv, agent.EnvServerURL+"=") || strings.HasPrefix(kv, agent.EnvServer+"=") || strings.HasPrefix(kv, agent.EnvTokenFile+"=") || strings.HasPrefix(kv, agent.EnvToken+"=") || strings.HasPrefix(kv, agent.EnvRunMarker+"=") || strings.HasPrefix(kv, agent.EnvAgyNoUpdate+"=") {
+		// The entry of agy is set below, so an inherited value is replaced.
+		if name, _, ok := strings.Cut(kv, "="); !ok || name == agent.EnvAgyNoUpdate || !allow.allows(name) {
 			continue
 		}
 		if prep.TempDir != "" && (strings.HasPrefix(kv, envTempDir+"=") || strings.HasPrefix(kv, envClaudeTempDir+"=")) {
@@ -1397,4 +1440,18 @@ func isTelemetryVar(kv string) bool {
 		}
 	}
 	return false
+}
+
+// reportCommitSecrets tells the server about the logins a refused push found. A
+// commit that only matches a pattern says nothing: the agent repairs it.
+func reportCommitSecrets(u *run, err error) {
+	var refused *workspace.SecretError
+	if !errors.As(err, &refused) {
+		return
+	}
+	for _, f := range refused.Findings {
+		if f.Match.Source != secrets.Pattern {
+			u.caught(wire.PlaceCommit, []secrets.Match{f.Match})
+		}
+	}
 }

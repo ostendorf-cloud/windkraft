@@ -53,6 +53,9 @@ func (a Antigravity) Probe() error {
 // hand it one. It resumes through Headless.ResumeWith with the ID of the result line.
 func (Antigravity) Resumable() bool { return false }
 
+// EnvVars are the variables of Antigravity.
+func (Antigravity) EnvVars() []string { return []string{"GEMINI_*", "GOOGLE_API_KEY", "AGY_*"} }
+
 // VerifiedVersion is the agy version the options and the sign-in screen were observed with.
 func (Antigravity) VerifiedVersion() string { return "1.6.1" }
 

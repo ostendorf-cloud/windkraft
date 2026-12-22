@@ -50,6 +50,10 @@ func (Claude) Type() gen.AgentType { return gen.Claude }
 // Resumable is true: Claude Code continues the session with the ID the runner chose.
 func (Claude) Resumable() bool { return true }
 
+// EnvVars are the variables of Claude Code. The runner drops the telemetry ones
+// when it collects usage itself.
+func (Claude) EnvVars() []string { return []string{"ANTHROPIC_*", "CLAUDE_*", "OTEL_*"} }
+
 // Program is the program name or path.
 func (c Claude) Program() string { return c.Binary }
 

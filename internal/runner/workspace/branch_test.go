@@ -39,7 +39,7 @@ func TestPushSkipsAnEmptyBranchAndPushesOneWithWork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pushed, err := ws.Push(ctx, taskID, "windkraft/21", "main")
+	pushed, err := ws.Push(ctx, taskID, "windkraft/21", "main", nil)
 	if err != nil || pushed {
 		t.Fatalf("an empty branch: pushed %v, error %v", pushed, err)
 	}
@@ -48,7 +48,7 @@ func TestPushSkipsAnEmptyBranchAndPushesOneWithWork(t *testing.T) {
 	}
 
 	testutil.Git(t, p.Worktree, "commit", "--quiet", "--allow-empty", "-m", "feat: work")
-	pushed, err = ws.Push(ctx, taskID, "windkraft/21", "main")
+	pushed, err = ws.Push(ctx, taskID, "windkraft/21", "main", nil)
 	if err != nil || !pushed {
 		t.Fatalf("a branch with a commit: pushed %v, error %v", pushed, err)
 	}
@@ -56,7 +56,7 @@ func TestPushSkipsAnEmptyBranchAndPushesOneWithWork(t *testing.T) {
 		t.Fatalf("remote branch has %q", got)
 	}
 	// Once it is on the remote, a branch without new commits is pushed again.
-	pushed, err = ws.Push(ctx, taskID, "windkraft/21", "main")
+	pushed, err = ws.Push(ctx, taskID, "windkraft/21", "main", nil)
 	if err != nil || !pushed {
 		t.Fatalf("a branch on the remote: pushed %v, error %v", pushed, err)
 	}
@@ -71,7 +71,7 @@ func TestPushWithoutADefaultBranchPushes(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A meta file of an older runner has no default branch.
-	pushed, err := ws.Push(ctx, taskID, "windkraft/22", "")
+	pushed, err := ws.Push(ctx, taskID, "windkraft/22", "", nil)
 	if err != nil || !pushed {
 		t.Fatalf("pushed %v, error %v", pushed, err)
 	}
@@ -88,7 +88,7 @@ func TestPushRefusesAnInvalidBranch(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, branch := range []string{"main", "--force", "feat/Upper", ""} {
-		if _, err := ws.Push(context.Background(), taskID, branch, "main"); err == nil {
+		if _, err := ws.Push(context.Background(), taskID, branch, "main", nil); err == nil {
 			t.Errorf("the branch %q was accepted", branch)
 		}
 	}
@@ -127,7 +127,7 @@ func TestARenameBetweenTwoRunsMovesTheLocalBranchAndTheMeta(t *testing.T) {
 		t.Fatalf("meta: %q %q %v", branch, base, ok)
 	}
 
-	pushed, err := ws.Push(ctx, taskID, "feat/some-change", "main")
+	pushed, err := ws.Push(ctx, taskID, "feat/some-change", "main", nil)
 	if err != nil || !pushed {
 		t.Fatalf("pushed %v, error %v", pushed, err)
 	}
@@ -169,7 +169,7 @@ func TestAForeignRemoteBranchWithTheNameOfAnUnpushedTaskFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	testutil.Git(t, pp.Worktree, "commit", "--quiet", "--allow-empty", "-m", "feat: of somebody else")
-	if pushed, err := other.Push(ctx, otherID, "feat/foreign", "main"); err != nil || !pushed {
+	if pushed, err := other.Push(ctx, otherID, "feat/foreign", "main", nil); err != nil || !pushed {
 		t.Fatalf("pushed %v, error %v", pushed, err)
 	}
 	if out := testutil.Git(t, remote, "branch", "--list", "feat/foreign"); strings.TrimSpace(out) == "" {
@@ -196,7 +196,7 @@ func TestATaskKeepsItsOwnPushedBranchWhenTheServerNeverLearnedOfThePush(t *testi
 		t.Fatal(err)
 	}
 	testutil.Git(t, p.Worktree, "commit", "--quiet", "--allow-empty", "-m", "feat: own")
-	if pushed, err := ws.Push(ctx, taskID, "feat/own", "main"); err != nil || !pushed {
+	if pushed, err := ws.Push(ctx, taskID, "feat/own", "main", nil); err != nil || !pushed {
 		t.Fatalf("pushed %v, error %v", pushed, err)
 	}
 	if _, err := ws.Prepare(ctx, named(taskID, 30, "feat/own", false)); err != nil {
