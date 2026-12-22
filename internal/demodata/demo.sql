@@ -83,6 +83,10 @@ INSERT INTO runners (id, name, enabled, token_hash, last_seen_at, version, agent
 (pg_temp.u(404), 'runner-signed-out', true, pg_temp.hash('demo runner 4'), pg_temp.ago(1), '0.7.1', '{antigravity,opencode}', '{}', true, NULL, NULL, pg_temp.ago(60*24*9)),
 (pg_temp.u(405), 'runner-disabled-with-a-very-long-name-that-fills-the-field', false, pg_temp.hash('demo runner 5'), pg_temp.ago(60*24*14), '0.6.2', '{opencode}', '{}', false, NULL, NULL, pg_temp.ago(60*24*60));
 
+-- A runner right after the setup of its host: nobody is signed in yet, and Codex has no account.
+INSERT INTO runners (id, name, enabled, token_hash, last_seen_at, version, agent_types, problems, read_access, created_at) VALUES
+(pg_temp.u(407), 'runner-new', true, pg_temp.hash('demo runner 7'), pg_temp.ago(0), '0.7.1', '{claude,codex}', '{}', true, pg_temp.ago(20));
+
 -- A runner whose host cannot prepare a run: it takes no work until its own check passes.
 INSERT INTO runners (id, name, enabled, token_hash, last_seen_at, version, agent_types, problems, read_access, created_at, not_ready_cause, not_ready_reason, not_ready_since, not_ready_repository_url) VALUES
 (pg_temp.u(406), 'runner-not-ready', true, pg_temp.hash('demo runner 6'), pg_temp.ago(0), '0.7.1', '{claude}', '{}', true, pg_temp.ago(60*24*8), 'login',
@@ -98,7 +102,9 @@ INSERT INTO runner_capacities (runner_id, agent_type, slots, account, sign_in_st
 (pg_temp.u(404), 'antigravity', 2, 'google-lab', 'signed_out', 'subscription', pg_temp.ago(60*24), 'expired', pg_temp.ago(2)),
 (pg_temp.u(404), 'opencode', 1, 'local-models', 'signed_in', 'api_key', NULL, NULL, pg_temp.ago(2)),
 (pg_temp.u(405), 'opencode', 0, 'local-models', 'unknown', NULL, NULL, NULL, NULL),
-(pg_temp.u(406), 'claude', 2, 'team-anthropic', 'signed_in', 'subscription', pg_temp.ahead(60*24*20), NULL, pg_temp.ago(5));
+(pg_temp.u(406), 'claude', 2, 'team-anthropic', 'signed_in', 'subscription', pg_temp.ahead(60*24*20), NULL, pg_temp.ago(5)),
+(pg_temp.u(407), 'claude', 1, 'team-anthropic', 'signed_out', NULL, NULL, NULL, pg_temp.ago(1)),
+(pg_temp.u(407), 'codex', 1, NULL, 'signed_out', NULL, NULL, NULL, pg_temp.ago(1));
 
 INSERT INTO runner_samples (runner_id, sampled_at, cpu_percent, memory_used_bytes, memory_total_bytes, disk_used_bytes, disk_total_bytes, uptime_seconds)
 SELECT pg_temp.u(r.id), pg_temp.ago(s.n * 5), r.cpu + (s.n % 7) * 4, r.mem + s.n * 20000000, 17179869184, r.disk + s.n * 5000000, 214748364800, r.up - s.n * 300
@@ -111,7 +117,13 @@ INSERT INTO hosts (id, name, address, port, login_user, public_key, private_key_
 (pg_temp.u(1001), 'build-01', 'build-01.example.com', 22, 'windkraft', 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAADemoKeyNotReal01 windkraft-demo', pg_temp.hash('demo host key 1'), 1, 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAADemoHostKeyNotReal1', NULL, pg_temp.u(401)),
 (pg_temp.u(1002), 'build-02-new', '203.0.113.20', 22, 'windkraft', 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAADemoKeyNotReal02 windkraft-demo', pg_temp.hash('demo host key 2'), 1, NULL, 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAADemoHostKeyNotReal2', NULL),
 (pg_temp.u(1003), 'mac-mini', 'mac-mini.example.com', 2222, 'builder', 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAADemoKeyNotReal03 windkraft-demo', pg_temp.hash('demo host key 3'), 2, 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAADemoHostKeyNotReal3', NULL, pg_temp.u(404)),
-(pg_temp.u(1004), 'edge-ipv6', '2001:db8::10', 22, 'ci_user', 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAADemoKeyNotReal04 windkraft-demo', pg_temp.hash('demo host key 4'), 1, 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAADemoHostKeyNotReal4', NULL, NULL);
+(pg_temp.u(1004), 'edge-ipv6', '2001:db8::10', 22, 'ci_user', 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAADemoKeyNotReal04 windkraft-demo', pg_temp.hash('demo host key 4'), 1, 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAADemoHostKeyNotReal4', NULL, NULL),
+(pg_temp.u(1005), 'build-03', 'build-03.example.com', 22, 'windkraft', 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAADemoKeyNotReal05 windkraft-demo', pg_temp.hash('demo host key 5'), 1, 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAADemoHostKeyNotReal5', NULL, pg_temp.u(407));
+
+INSERT INTO host_operations (host_id, kind, state, steps, started_by, started_at, ended_at) VALUES
+(pg_temp.u(1005), 'setup', 'succeeded', '[
+ {"key":"connect","state":"succeeded","message":"Connected to build-03.example.com:22 as windkraft. The host key matches the pinned one.","started_at":null,"ended_at":null},
+ {"key":"sign-in","state":"succeeded","message":"Choose the account of each agent and sign in on the page Hosts, in the section Accounts and sign-in of this host. A signed-out agent gets no run, and neither does one without an account. The commands to sign in on the host, as the user windkraft:\nclaude: sudo -u windkraft -i claude auth login\ncodex: sudo -u windkraft -i codex login --device-auth","started_at":null,"ended_at":null}]'::jsonb, pg_temp.u(101), pg_temp.ago(20), pg_temp.ago(14));
 
 INSERT INTO host_operations (host_id, kind, state, steps, started_by, started_at, ended_at) VALUES
 (pg_temp.u(1001), 'check', 'succeeded', '[
