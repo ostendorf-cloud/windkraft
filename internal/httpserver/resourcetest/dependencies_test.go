@@ -318,6 +318,26 @@ func TestAnOpenDependencyDoesNotRestartTheWait(t *testing.T) {
 	a.expect("task_waiting_too_long/firing")
 }
 
+// The history names the dependency as the reason of a held task, also after the
+// task waited for something else.
+func TestHistoryNamesTheDependencyAsTheReasonOfAWait(t *testing.T) {
+	t.Parallel()
+	g := newGated(t)
+	g.runnerOf("r1", "a", 0, true)
+	dep := g.dependency("library")
+	task := g.waiting("app")
+	g.tick()
+	g.wantStays(task.Id, "new//", "active/waiting/no_runner*")
+
+	g.link(task.Id, dep.Id)
+	g.tick()
+	g.wantStays(task.Id, "new//", "active/waiting/no_runner", "active/waiting/dependency*")
+
+	g.complete(dep)
+	g.tick()
+	g.wantStays(task.Id, "new//", "active/waiting/no_runner", "active/waiting/dependency", "active/waiting/no_runner*")
+}
+
 func TestDependencyLinks(t *testing.T) {
 	t.Parallel()
 	g := newGated(t)

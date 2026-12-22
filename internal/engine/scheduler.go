@@ -928,7 +928,11 @@ func (t *tick) candidates(ctx context.Context, q *sqlcgen.Queries, project uuid.
 }
 
 func (t *tick) place(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWaitingTasksRow) error {
-	if w.StepKey == nil || t.held[w.ID] {
+	if w.StepKey == nil {
+		return nil
+	}
+	if t.held[w.ID] {
+		t.noteWait(w, waitDependency)
 		return nil
 	}
 	steps, err := t.stepsOf(ctx, q, w.WorkflowID)
