@@ -345,6 +345,31 @@ func builtin(t *testing.T, key string) workflow.Builtin {
 	return workflow.Builtin{}
 }
 
+func TestTheBuiltinStepsNeverAssumeAMotive(t *testing.T) {
+	t.Parallel()
+
+	const rule = "Never write a reason or a motive of a person that they did not give"
+	wants := map[string][]string{
+		"research": {rule, "at every ask level"},
+		"plan":     {rule},
+	}
+	for _, key := range []string{workflow.BuiltinDefault, workflow.BuiltinWaitForMerge} {
+		instructions := map[string]string{}
+		for _, s := range builtin(t, key).Steps {
+			if s.Type == gen.StepTypeAgent {
+				instructions[s.Key] = s.Agent.Instruction
+			}
+		}
+		for step, texts := range wants {
+			for _, want := range texts {
+				if !strings.Contains(instructions[step], want) {
+					t.Errorf("the step %s of %s lacks %q", step, key, want)
+				}
+			}
+		}
+	}
+}
+
 func TestTheBuiltinTextsSaySeriousThings(t *testing.T) {
 	t.Parallel()
 
