@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
-	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/runner"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
@@ -180,12 +179,14 @@ func TestRealRunnerReportsAWaitForTheLimit(t *testing.T) {
 			{"stderr": "GraphQL: API rate limit already exceeded for user ID 1", "exit": 1},
 			{"stdout": `{"state":"MERGED"}`},
 		},
-		"rate_limit": []map[string]any{{"stdout": fmt.Sprintf(`{"resources":{"graphql":{"remaining":0,"reset":%d}}}`, time.Now().Add(5*time.Second).Unix())}},
+		"rate_limit": []map[string]any{{"stdout": `{"resources":{"graphql":{"remaining":0,"reset":1}}}`}},
 	}, false)
+	// The reset above is over, so LimitMinWait alone sets the length of the wait. It must last several
+	// heartbeats and must not depend on how long the runner takes to start.
 	r := runner.New(runner.Options{
 		ConnectURL: e.wsURL("/v1/runner/connect"), Token: config.Secret(e.token), Version: "0.0.1-test", Workspace: ws,
 		Adapters:   []agent.Adapter{fakeAdapter{bin: buildFakeAgent(t)}},
-		Checker:    &checks.Checker{Exec: checks.OSExec(t.TempDir()), Opts: checks.Options{Poll: 20 * time.Millisecond, MaxErrors: 3}},
+		Checker:    &checks.Checker{Exec: checks.OSExec(t.TempDir()), Opts: checks.Options{Poll: 20 * time.Millisecond, MaxErrors: 3, LimitMinWait: 5 * time.Second}},
 		BackoffMin: 20 * time.Millisecond, BackoffMax: 100 * time.Millisecond, ShutdownGrace: 10 * time.Second,
 	})
 	ctx, cancel := context.WithCancel(t.Context())
@@ -211,7 +212,7 @@ func TestRealRunnerReportsAWaitForTheLimit(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatal("the wait did not reach the database")
 		}
-		if err := e.pool.QueryRow(t.Context(), "SELECT limit_waited_seconds FROM checks WHERE id = $1 AND limited_until IS NOT NULL", check).Scan(&waited); err != nil && !db.IsNoRows(err) {
+		if err := e.pool.QueryRow(t.Context(), "SELECT limit_waited_seconds FROM checks WHERE id = $1", check).Scan(&waited); err != nil {
 			t.Fatal(err)
 		}
 		time.Sleep(100 * time.Millisecond)
