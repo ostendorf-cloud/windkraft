@@ -8,7 +8,8 @@ containers, until `/readyz` answers on the host and until the app answers
 Chromium loads the login page without a policy violation. It does the same for the
 documentation site and the landing page, which are static sites in the mode `site`. Then it
 stops everything and removes the volumes. It runs next to `task dev` and
-`task up`. A browser load that fails only with `ERR_NETWORK_CHANGED` is repeated, up to three
+`task up`. A browser load is repeated when the network of the host changed
+(`ERR_NETWORK_CHANGED`) and the only other findings are timeouts of the checks, up to three
 runs in all.
 
 Usage:
@@ -19,6 +20,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shlex
 import socket
 import subprocess
@@ -33,6 +35,8 @@ TIMEOUT_SECONDS = 180.0
 INTERVAL_SECONDS = 2.0
 BROWSER_ATTEMPTS = 3
 NETWORK_CHANGED = "image-csp: console error: Failed to load resource: net::ERR_NETWORK_CHANGED"
+CHECK_TIMEOUT = re.compile(r"image-csp: [^:]+: (?:locator|page)\.\w+: Timeout \d+ms exceeded\.")
+PAGE_TEXT = "image-csp:   page text:"
 
 
 def compose_command(compose: str, project: str) -> list[str]:
@@ -47,13 +51,19 @@ def free_port() -> int:
         return int(sock.getsockname()[1])
 
 
-def only_network_changed(stderr: str) -> bool:
-    """Tells whether the browser script reported the change of the network and nothing else.
+def broken_by_network_change(stderr: str) -> bool:
+    """Tells whether a change of the network can explain all findings of the browser script.
 
-    Only the lines of the script count, pnpm writes lines of its own.
+    One line has to be the network message, and every other line of the script has to be a
+    check timeout or its page text. A timeout without the network message is a finding of
+    its own. Only the lines of the script count, pnpm writes lines of its own.
     """
-    lines = [line.strip() for line in stderr.splitlines() if line.startswith("image-csp: ")]
-    return bool(lines) and all(line == NETWORK_CHANGED for line in lines)
+    lines = [line.rstrip() for line in stderr.splitlines()]
+    found = [line for line in lines if line.startswith("image-csp: ")]
+    return NETWORK_CHANGED in found and all(
+        line == NETWORK_CHANGED or CHECK_TIMEOUT.fullmatch(line) or line.startswith(PAGE_TEXT)
+        for line in found
+    )
 
 
 def run_browser(
@@ -62,9 +72,10 @@ def run_browser(
     attempts: int = BROWSER_ATTEMPTS,
     run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
 ) -> bool:
-    """Runs a browser script and repeats it when only the network of the host changed.
+    """Runs a browser script and repeats it when a change of the network broke the load.
 
-    Every other finding fails at once. A repeated run has to pass completely.
+    See broken_by_network_change for what counts as such a load. Any other finding fails at
+    once. A repeated run has to pass completely.
     """
     for attempt in range(1, attempts + 1):
         result = run(command, check=False, env=env, stderr=subprocess.PIPE, text=True)
@@ -72,7 +83,7 @@ def run_browser(
         sys.stderr.write(stderr)
         if result.returncode == 0:
             return True
-        if attempt == attempts or not only_network_changed(stderr):
+        if attempt == attempts or not broken_by_network_change(stderr):
             return False
         print(
             "image_run: the network of the host changed during the page load, "
