@@ -1107,6 +1107,51 @@ test.describe('the stored GitHub login', () => {
     await expect(card.getByTestId('login-git_name')).toContainText('Not stored')
   })
 
+  test.describe('with a failing list of hosts', () => {
+    test.use({ allowStatuses: [404, 409, 422, 500] })
+
+    test('a dialog names no hosts until it has read all of them', async ({ page }) => {
+      const card = await store(page)
+      let fail = true
+      let release = () => {}
+      const secondPage = new Promise<void>((resolve) => (release = resolve))
+      await page.route(/\/v1\/hosts(\?|$)/, async (route) => {
+        if (fail) return route.fulfill({ status: 500, json: { code: 'internal' } })
+        const next = new URL(route.request().url()).searchParams.has('cursor')
+        if (next) await secondPage
+        const name = next ? 'host-two' : 'host-one'
+        await route.fulfill({
+          json: {
+            items: [{ id: name, name, login_state: 'current' }],
+            next_cursor: next ? null : 'more',
+          },
+        })
+      })
+      await page.reload()
+
+      await card.getByRole('button', { name: 'Clear GitHub token' }).click()
+      const clear = page.getByRole('alertdialog', { name: 'Clear GitHub token?' })
+      await expect(clear).toContainText('The hosts could not be read')
+      await expect(clear.getByRole('button', { name: 'Clear' })).toBeDisabled()
+      await clear.getByRole('button', { name: 'Cancel' }).click()
+
+      await card.getByRole('button', { name: 'Delete login' }).click()
+      const remove = page.getByRole('alertdialog', { name: 'Delete the stored login?' })
+      await expect(remove.getByRole('button', { name: 'Delete login' })).toBeDisabled()
+      await remove.getByRole('button', { name: 'Cancel' }).click()
+
+      // Opening again reads again. The second page is still missing.
+      fail = false
+      await card.getByRole('button', { name: 'Change' }).click()
+      const change = page.getByRole('dialog', { name: 'Change the GitHub login' })
+      await expect(change).toContainText('The hosts are still being read')
+      await expect(change.getByRole('button', { name: 'Save' })).toBeDisabled()
+      release()
+      await expect(change.getByTestId('login-affected-hosts')).toContainText('host-one, host-two')
+      await expect(change.getByRole('button', { name: 'Save' })).toBeEnabled()
+    })
+  })
+
   for (const scheme of ['light', 'dark'] as const) {
     test(`the card in German at phone width, ${scheme}, is accessible and keeps long text inside`, async ({
       page,

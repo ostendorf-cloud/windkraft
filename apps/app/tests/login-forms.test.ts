@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   loginBody,
+  hostsRead,
   loginHosts,
   loginValues,
   parsePlugins,
@@ -60,6 +61,13 @@ describe('the form of the stored login', () => {
       plugins: 'errors.field.invalid_format',
       signing_key: 'errors.field.required',
     })
+  })
+
+  it('knows the hosts only once every page was read', () => {
+    expect(hostsRead('pending', false)).toBe('loading')
+    expect(hostsRead('success', true)).toBe('loading')
+    expect(hostsRead('error', true)).toBe('failed')
+    expect(hostsRead('success', false)).toBe('ready')
   })
 
   it('names the hosts that get a change and warns before a setup', () => {

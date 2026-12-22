@@ -686,6 +686,10 @@
       "deleted": "Login gelöscht",
       "deleteText": "Diese Hosts behalten ihre Kopie, und erst das Widerrufen des Tokens bei GitHub beendet seinen Zugriff: {hosts}.",
       "deleteNoHosts": "Kein Host hat ein Login von windkraft, auf keinem Host bleibt also etwas.",
+      "hostsUnknown": {
+        "loading": "Die Hosts werden noch gelesen. Warte, bevor du bestätigst.",
+        "failed": "Die Hosts konnten nicht gelesen werden, daher ist unbekannt, welche Hosts das betrifft. Schließe diesen Dialog und öffne ihn erneut."
+      },
       "saved": "Login gespeichert",
       "privateKey": "Privater Schlüssel",
       "privateKeyHint": "Ein privater OpenSSH-Schlüssel ohne Passphrase. Git signiert Commits damit.",

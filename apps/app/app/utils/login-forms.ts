@@ -83,6 +83,14 @@ export function loginHas(stored: Schemas['RunnerLogin'], field: (typeof loginFie
   return !!stored[field]
 }
 
+/** What the app knows of the hosts a change reaches: only `ready` names them all. */
+export type HostsRead = 'loading' | 'failed' | 'ready'
+
+export function hostsRead(status: 'pending' | 'success' | 'error', hasNextPage: boolean): HostsRead {
+  if (status === 'error') return 'failed'
+  return status === 'success' && !hasNextPage ? 'ready' : 'loading'
+}
+
 /** The hosts windkraft wrote a login to: a change of the store goes to them. */
 export function loginHosts(hosts: readonly Schemas['Host'][]): Schemas['Host'][] {
   return hosts.filter((host) => host.login_state !== 'none')

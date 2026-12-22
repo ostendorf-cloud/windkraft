@@ -8,7 +8,8 @@ const { t } = useI18n()
 const notify = useNotify()
 const mutations = useAdminMutations()
 const login = useRunnerLoginQuery()
-const { items: allHosts } = useAllHostsQuery()
+const { query: hostsQuery, items: allHosts } = useAllHostsQuery()
+const hostsState = computed(() => hostsRead(hostsQuery.status.value, hostsQuery.hasNextPage.value))
 
 // The server answers 409 while it has no master key.
 const off = computed(() => login.error.value instanceof ApiError && login.error.value.code === 'conflict')
@@ -25,6 +26,20 @@ const clearOpen = computed({
     if (!value) clearing.value = null
   },
 })
+
+// Opening a dialog again is the retry of a failed read.
+watch(
+  () => editing.value || deleting.value || clearing.value !== null,
+  (opened) => {
+    if (opened && hostsState.value === 'failed') void hostsQuery.refetch()
+  },
+)
+
+/** The text of a dialog that asks first. It never says that no host is affected before it knows. */
+function question(some: string, none: string): string {
+  if (hostsState.value !== 'ready') return t(`settings.runnerLogin.hostsUnknown.${hostsState.value}`)
+  return affected.value.length > 0 ? t(some, { hosts: names.value }) : t(none)
+}
 
 const anyStored = computed(() => {
   const stored = login.data.value
@@ -150,6 +165,7 @@ async function copy(text: string) {
       v-model:open="editing"
       :stored="login.data.value"
       :hosts="affected"
+      :hosts-state="hostsState"
     />
     <ConfirmDialog
       v-model:open="clearOpen"
@@ -158,11 +174,8 @@ async function copy(text: string) {
           field: clearing ? t(`settings.runnerLogin.field.${clearing}`) : '',
         })
       "
-      :description="
-        affected.length > 0
-          ? t('settings.runnerLogin.clearText', { hosts: names })
-          : t('settings.runnerLogin.clearNoHosts')
-      "
+      :description="question('settings.runnerLogin.clearText', 'settings.runnerLogin.clearNoHosts')"
+      :busy="hostsState !== 'ready'"
       :confirm-label="t('settings.runnerLogin.clear')"
       :cancel-label="t('dialog.cancel')"
       @confirm="clearing && clear(clearing)"
@@ -170,11 +183,8 @@ async function copy(text: string) {
     <ConfirmDialog
       v-model:open="deleting"
       :title="t('settings.runnerLogin.deleteTitle')"
-      :description="
-        affected.length > 0
-          ? t('settings.runnerLogin.deleteText', { hosts: names })
-          : t('settings.runnerLogin.deleteNoHosts')
-      "
+      :description="question('settings.runnerLogin.deleteText', 'settings.runnerLogin.deleteNoHosts')"
+      :busy="hostsState !== 'ready'"
       :confirm-label="t('settings.runnerLogin.delete')"
       :cancel-label="t('dialog.cancel')"
       @confirm="remove"

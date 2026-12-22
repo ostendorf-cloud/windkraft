@@ -686,6 +686,10 @@
       "deleted": "Login deleted",
       "deleteText": "These hosts keep their copy, and only revoking the token at GitHub ends its access: {hosts}.",
       "deleteNoHosts": "No host has a login from windkraft, so nothing stays on a host.",
+      "hostsUnknown": {
+        "loading": "The hosts are still being read. Wait before you confirm.",
+        "failed": "The hosts could not be read, so it is unknown which hosts this reaches. Close this dialog and open it again."
+      },
       "saved": "Login saved",
       "privateKey": "Private key",
       "privateKeyHint": "An OpenSSH private key without a passphrase. Git signs commits with it.",

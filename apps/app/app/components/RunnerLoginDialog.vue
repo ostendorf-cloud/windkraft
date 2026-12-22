@@ -4,7 +4,11 @@ import type { Schemas } from '@windkraft/api-client'
 
 // Change the stored GitHub login. The token and the key live in this dialog only and are cleared
 // when it closes. The dialog names the hosts the change goes to before it saves.
-const props = defineProps<{ stored: Schemas['RunnerLogin']; hosts: Schemas['Host'][] }>()
+const props = defineProps<{
+  stored: Schemas['RunnerLogin']
+  hosts: Schemas['Host'][]
+  hostsState: HostsRead
+}>()
 const open = defineModel<boolean>('open', { required: true })
 
 const { t } = useI18n()
@@ -36,6 +40,8 @@ const sources = computed(() =>
 )
 
 async function submit() {
+  // The Enter key submits too: nothing is saved before the dialog can name the hosts.
+  if (props.hostsState !== 'ready') return
   failure.value = null
   errors.value = validateLogin(values.value)
   if (Object.keys(errors.value).length > 0) {
@@ -70,12 +76,20 @@ async function submit() {
     :title="t('settings.runnerLogin.dialog.title')"
     :description="t('settings.runnerLogin.dialog.description')"
     :submit-label="t('settings.runnerLogin.dialog.submit')"
-    :busy="busy"
+    :busy="busy || hostsState !== 'ready'"
     :failure="failure"
     @submit="submit"
   >
     <UiFieldGroup>
-      <UiAlert v-if="hosts.length > 0" role="note" data-testid="login-affected-hosts">
+      <UiAlert
+        v-if="hostsState !== 'ready'"
+        :role="hostsState === 'failed' ? 'alert' : 'status'"
+        :variant="hostsState === 'failed' ? 'destructive' : 'default'"
+        data-testid="login-hosts-unknown"
+      >
+        <UiAlertDescription>{{ t(`settings.runnerLogin.hostsUnknown.${hostsState}`) }}</UiAlertDescription>
+      </UiAlert>
+      <UiAlert v-else-if="hosts.length > 0" role="note" data-testid="login-affected-hosts">
         <UiAlertDescription class="wrap-anywhere">
           {{ t('settings.runnerLogin.dialog.hosts', { hosts: hosts.map((h) => h.name).join(', ') }) }}
         </UiAlertDescription>
