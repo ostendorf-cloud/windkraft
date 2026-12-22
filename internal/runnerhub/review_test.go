@@ -123,9 +123,12 @@ func TestHelloMayTakeHalfAMinute(t *testing.T) {
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
+	// The dial can return before the hub armed the watchdog for the hello.
+	e.clock.waitTimer(t, runnerhub.HelloTimeout)
 	e.clock.Advance(61 * time.Second)
-	if _, err := silent.next(); err == nil {
-		t.Error("a silent connection stayed")
+	// The read ends with its own deadline when the hub keeps the connection.
+	if _, err := silent.next(); err == nil || errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("a silent connection stayed: %v", err)
 	}
 }
 
@@ -182,13 +185,15 @@ func TestWatchdogWaitsForTheEngine(t *testing.T) {
 	recv(t, e.reports.hellos, "hello")
 
 	exit := 0
+	noRecv(t, e.handled, "a handled frame before the finished frame")
 	c.sendJSON(wire.Finished{Type: wire.TypeFinished, RunID: s.RunID, ExitCode: &exit})
 	recv(t, e.reports.finished, "RunFinished")
 	e.clock.Advance(3 * time.Minute) // The engine takes its time.
 	noRecv(t, e.reports.disconnected, "a disconnect while the engine works")
 	close(gate)
 	expect[*wire.FinishedAck](c)
-	// The watchdog is armed again afterwards.
+	// The watchdog is armed again afterwards, which can be later than the ack.
+	recv(t, e.handled, "the finished frame to be handled")
 	e.clock.Advance(46 * time.Second)
 	recv(t, e.reports.disconnected, "the disconnect of a silent runner")
 }

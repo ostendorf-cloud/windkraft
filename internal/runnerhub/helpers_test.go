@@ -50,6 +50,7 @@ type fakeClock struct {
 
 type fakeTimer struct {
 	at time.Time
+	d  time.Duration
 	fn func()
 }
 
@@ -68,7 +69,7 @@ func (c *fakeClock) AfterFunc(d time.Duration, f func()) func() bool {
 	defer c.mu.Unlock()
 	c.next++
 	id := c.next
-	c.timers[id] = &fakeTimer{at: c.now.Add(d), fn: f}
+	c.timers[id] = &fakeTimer{at: c.now.Add(d), d: d, fn: f}
 	return func() bool {
 		c.mu.Lock()
 		defer c.mu.Unlock()
@@ -93,6 +94,29 @@ func (c *fakeClock) Advance(d time.Duration) {
 	for _, f := range due {
 		f()
 	}
+}
+
+// waitTimer waits until a timer of the duration d is pending.
+func (c *fakeClock) waitTimer(t *testing.T, d time.Duration) {
+	t.Helper()
+	pending := func() bool {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		for _, timer := range c.timers {
+			if timer.d == d {
+				return true
+			}
+		}
+		return false
+	}
+	deadline := time.Now().Add(wait)
+	for time.Now().Before(deadline) {
+		if pending() {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("no timer of %s was armed", d)
 }
 
 // finishedCall is a call of Reports.RunFinished.
