@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-import { expect, test as base, type Page } from '@playwright/test'
+import { expect, test as base, type BrowserContext, type Page } from '@playwright/test'
 
 let counter = 0
 
@@ -10,7 +10,11 @@ export function unique(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}${counter}`
 }
 
-/** The real sign-in: to the GitHub stand-in and back through the callback of the server. */
+/**
+ * The real sign-in: to the GitHub stand-in and back through the callback of the server.
+ * Tests start signed in, so only the tests about the sign-in call it: the server limits
+ * sign-ins per minute and client address (`loginRateLimit`).
+ */
 export async function signIn(page: Page): Promise<void> {
   await page.goto('/en-US/login')
   await page.getByRole('button', { name: 'Sign in with GitHub' }).click()
@@ -55,10 +59,36 @@ interface Options {
   allowStatuses: number[]
 }
 
+/** For `test.use({ storageState: signedOut })`: the test starts without a session. */
+export const signedOut = { cookies: [], origins: [] }
+
+type StorageState = Awaited<ReturnType<BrowserContext['storageState']>>
+
+interface WorkerFixtures {
+  /** The cookies and storage of one sign-in, shared by the tests of the worker. */
+  signedInState: StorageState
+}
+
 // A test fails on a console error or an error of the page. The server is the real one, so
 // nothing resets it and no cookie is faked.
-export const test = base.extend<Options>({
+export const test = base.extend<Options, WorkerFixtures>({
   allowStatuses: [[], { option: true }],
+  signedInState: [
+    async ({ browser }, use, workerInfo) => {
+      // `baseURL` belongs to a test, so a worker reads it from the project. The empty
+      // `storageState` keeps this context from asking for the fixture that it provides.
+      const context = await browser.newContext({
+        baseURL: workerInfo.project.use.baseURL,
+        storageState: undefined,
+      })
+      await signIn(await context.newPage())
+      const state = await context.storageState()
+      await context.close()
+      await use(state)
+    },
+    { scope: 'worker' },
+  ],
+  storageState: async ({ signedInState }, use) => use(signedInState),
   page: async ({ page, allowStatuses }, use) => {
     const problems: string[] = []
     page.on('console', (message) => {

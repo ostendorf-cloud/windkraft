@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-import { createProject, createTask, expect, expectUser, signIn, test, unique } from './fixtures'
+import { createProject, createTask, expect, expectUser, signedOut, signIn, test, unique } from './fixtures'
 
 test.describe('without a session', () => {
-  test.use({ allowStatuses: [401] })
+  test.use({ storageState: signedOut, allowStatuses: [401] })
 
   test('a page goes to the login page and keeps the way back', async ({ page }) => {
     await page.goto('/en-US/tasks')
@@ -14,7 +14,8 @@ test.describe('without a session', () => {
 
 test.describe('with the real sign-in', () => {
   // The session ends in one test, and the app then asks the server once more and gets 401.
-  test.use({ allowStatuses: [401] })
+  // Signing out of the shared session would end it for every later test.
+  test.use({ storageState: signedOut, allowStatuses: [401] })
 
   test('signing in through the GitHub stand-in leads into the app as octocat', async ({ page, context }) => {
     await signIn(page)
@@ -27,8 +28,21 @@ test.describe('with the real sign-in', () => {
     await expectUser(page, 'octocat')
   })
 
-  test('a task is created, changed and kept by the server', async ({ page }) => {
+  test('signing out ends the session, also after a reload', async ({ page }) => {
     await signIn(page)
+    await page.getByRole('button', { name: /Account menu/ }).click()
+    await page.getByRole('menuitem', { name: 'Sign out' }).click()
+    await expect(page).toHaveURL(/\/en-US\/login/)
+    await page.reload()
+    await expect(page).toHaveURL(/\/en-US\/login/)
+    await expect(page.getByRole('button', { name: 'Sign in with GitHub' })).toBeVisible()
+    await page.goto('/en-US/tasks')
+    await expect(page).toHaveURL(/\/en-US\/login/)
+  })
+})
+
+test.describe('with a session', () => {
+  test('a task is created, changed and kept by the server', async ({ page }) => {
     const project = unique('shop')
     const title = unique('Export orders')
     await createProject(page, project)
@@ -55,7 +69,6 @@ test.describe('with the real sign-in', () => {
   })
 
   test('the Activity page reads both run reports', async ({ page }) => {
-    await signIn(page)
     await page.goto('/en-US/activity')
     await expect(page.getByRole('heading', { name: 'Activity', level: 1 })).toBeVisible()
     await expect(page.getByTestId('activity-live')).toContainText(
@@ -63,17 +76,5 @@ test.describe('with the real sign-in', () => {
     )
     await expect(page.getByTestId('activity-endings')).toBeVisible()
     await expect(page.getByRole('alert')).toHaveCount(0)
-  })
-
-  test('signing out ends the session, also after a reload', async ({ page }) => {
-    await signIn(page)
-    await page.getByRole('button', { name: /Account menu/ }).click()
-    await page.getByRole('menuitem', { name: 'Sign out' }).click()
-    await expect(page).toHaveURL(/\/en-US\/login/)
-    await page.reload()
-    await expect(page).toHaveURL(/\/en-US\/login/)
-    await expect(page.getByRole('button', { name: 'Sign in with GitHub' })).toBeVisible()
-    await page.goto('/en-US/tasks')
-    await expect(page).toHaveURL(/\/en-US\/login/)
   })
 })

@@ -1,15 +1,11 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-import { createProject, expect, signIn, test, unique } from './fixtures'
+import { createProject, expect, test, unique } from './fixtures'
 
 test.describe('releases', () => {
-  // The first request of the sign-in page has no session yet.
-  test.use({ allowStatuses: [401] })
-
   test('a task is planned for a release, the release is published and the rest moves to next', async ({
     page,
   }) => {
-    await signIn(page)
     const project = unique('releases')
     const title = unique('Export orders')
     await createProject(page, project)
