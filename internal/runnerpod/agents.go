@@ -40,13 +40,16 @@ type program struct {
 }
 
 func (o PrepareOptions) programs() ([]program, error) {
-	claude, ok := o.Versions.Package(claudePackage)
-	if !ok {
-		return nil, fmt.Errorf("there is no pinned version of %s", claudePackage)
+	var out []program
+	if o.Claude {
+		claude, ok := o.Versions.Package(claudePackage)
+		if !ok {
+			return nil, fmt.Errorf("there is no pinned version of %s", claudePackage)
+		}
+		out = append(out, program{name: "claude", version: claude.Version, binary: "claude", files: []string{"claude"}, fetch: func(ctx context.Context, dir string) error {
+			return o.fetchClaude(ctx, claude, dir)
+		}})
 	}
-	out := []program{{name: "claude", version: claude.Version, binary: "claude", files: []string{"claude"}, fetch: func(ctx context.Context, dir string) error {
-		return o.fetchClaude(ctx, claude, dir)
-	}}}
 	for _, a := range []struct {
 		name string
 		on   bool
@@ -72,12 +75,19 @@ func (o PrepareOptions) programs() ([]program, error) {
 // removeDisabled removes the programs that are switched off, which an earlier
 // start may have installed.
 func (o PrepareOptions) removeDisabled(agents string) error {
+	// binaries maps the directory of each program that is off to the name of its link.
+	binaries := map[string]string{}
+	// Claude Code is a package, so Versions.Agents does not name it.
+	if !o.Claude {
+		binaries["claude"] = "claude"
+	}
 	for name, on := range map[string]bool{"codex": o.Codex, "antigravity": o.Antigravity} {
-		agent, ok := o.Versions.Agents[name]
-		if on || !ok {
-			continue
+		if agent, ok := o.Versions.Agents[name]; ok && !on {
+			binaries[name] = agent.Binary
 		}
-		for _, path := range []string{filepath.Join(agents, "bin", agent.Binary), filepath.Join(agents, name)} {
+	}
+	for name, binary := range binaries {
+		for _, path := range []string{filepath.Join(agents, "bin", binary), filepath.Join(agents, name)} {
 			if err := os.RemoveAll(path); err != nil {
 				return fmt.Errorf("remove %s, which is switched off: %w", name, err)
 			}

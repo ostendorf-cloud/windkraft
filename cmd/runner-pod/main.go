@@ -79,6 +79,7 @@ func execute(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	f.StringVar(&o.Home, "home", "/var/lib/windkraft-runner", "the home of the runner in the runner container")
 	f.StringVar(&o.LoginDir, "login-dir", "/etc/windkraft-runner/login", "where the login Secret is mounted")
 	f.StringVar(&o.RunDir, "run-dir", "/run/windkraft", "the folder in memory for the login files")
+	f.BoolVar(&o.Claude, "claude", true, "install Claude Code")
 	f.BoolVar(&o.Codex, "codex", false, "install Codex")
 	f.BoolVar(&o.Antigravity, "antigravity", false, "install Antigravity")
 
