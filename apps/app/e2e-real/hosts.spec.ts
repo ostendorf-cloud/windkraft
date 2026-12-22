@@ -1,13 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-import { expect, signIn, test, unique } from './fixtures'
-
-// The first load of a page asks for the session and gets 401, as in the other specs.
-test.use({ allowStatuses: [401] })
-
-test.beforeEach(async ({ page }) => {
-  await signIn(page)
-})
+import { expect, test, unique } from './fixtures'
 
 test.describe('hosts', () => {
   test('a host is added, shows its public key and fails the check at the connection', async ({ page }) => {
@@ -91,7 +84,7 @@ test.describe('hosts', () => {
 
   test.describe('a refused operation', () => {
     // The test itself answers the operation with 409, and the browser logs it.
-    test.use({ allowStatuses: [401, 409] })
+    test.use({ allowStatuses: [409] })
 
     test('Update and Remove runner show on a host that was set up, and Remove runner asks first', async ({
       page,

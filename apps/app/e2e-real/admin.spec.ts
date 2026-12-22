@@ -2,14 +2,10 @@
 
 import { readFile } from 'node:fs/promises'
 import type { Page } from '@playwright/test'
-import { createProject, createTask, expect, signIn, test, unique } from './fixtures'
+import { createProject, createTask, expect, test, unique } from './fixtures'
 
-// The server answers 400 (a field error), 401 and 409 on purpose. The browser logs them.
-test.use({ allowStatuses: [400, 401, 409] })
-
-test.beforeEach(async ({ page }) => {
-  await signIn(page)
-})
+// The server answers 400 (a field error) and 409 on purpose. The browser logs them.
+test.use({ allowStatuses: [400, 409] })
 
 test.describe('projects', () => {
   test('a project is created, edited, archived and restored', async ({ page }) => {
