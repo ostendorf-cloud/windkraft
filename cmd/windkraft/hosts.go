@@ -534,10 +534,11 @@ func (a *app) waitHostOperation(ctx context.Context, c *cli.Client, host gen.Hos
 	if a.output == "json" {
 		onStep = nil
 	}
-	op, err := c.WaitHostOperation(ctx, host.Id, op.Id, hostPoll, onStep)
+	started := op.Id
+	op, err := c.WaitHostOperation(ctx, host.Id, started, hostPoll, onStep)
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
-			return fmt.Errorf("stopped waiting: the operation keeps running on the server, read it with `windkraft hosts operation show %s %s`", host.Id, op.Id)
+			return fmt.Errorf("stopped waiting: the operation keeps running on the server, read it with `windkraft hosts operation show %s %s`", host.Id, started)
 		}
 		return err
 	}

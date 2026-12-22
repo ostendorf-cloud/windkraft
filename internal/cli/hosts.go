@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
@@ -184,10 +185,12 @@ func (c *Client) WaitHostOperation(ctx context.Context, hostID, opID uuid.UUID, 
 	last := map[string]seen{}
 	var op gen.HostOperation
 	for {
-		var err error
-		if op, err = c.GetHostOperation(ctx, hostID, opID); err != nil {
+		// A failed read keeps the last operation that was read.
+		read, err := c.GetHostOperation(ctx, hostID, opID)
+		if err != nil {
 			return op, err
 		}
+		op = read
 		for _, s := range op.Steps {
 			now := seen{s.State, s.Message}
 			if prev, ok := last[s.Key]; ok && prev == now {
@@ -229,6 +232,12 @@ func ReadPrivateKeyFile(path string) (string, error) {
 func readLimited(path string, limit int) ([]byte, error) {
 	f, err := os.Open(path) //nolint:gosec // The person names the path.
 	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, errors.New("does not exist")
+		}
+		if errors.Is(err, fs.ErrPermission) {
+			return nil, errors.New("is not readable: permission denied")
+		}
 		return nil, errors.New("cannot be read")
 	}
 	defer func() { _ = f.Close() }()

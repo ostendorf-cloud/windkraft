@@ -295,3 +295,35 @@ func TestWaitHostOperationStopsOnCancel(t *testing.T) {
 		t.Fatal("WaitHostOperation did not stop")
 	}
 }
+
+func TestWaitHostOperationKeepsTheLastOperationWhenARequestIsCanceled(t *testing.T) {
+	var mu sync.Mutex
+	n := 0
+	c, _ := newClient(t, func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		n++
+		first := n == 1
+		mu.Unlock()
+		if first {
+			_ = json.NewEncoder(w).Encode(gen.HostOperation{Id: id(2), HostId: id(1), State: gen.HostOperationStateRunning, Steps: []gen.HostStep{}})
+			return
+		}
+		<-r.Context().Done()
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		cancel()
+	}()
+	op, err := c.WaitHostOperation(ctx, id(1), id(2), time.Millisecond, nil)
+	if err == nil || op.Id != id(2) {
+		t.Errorf("WaitHostOperation = %v, %v: want the operation read before the cancel", op.Id, err)
+	}
+}
+
+func TestReadPrivateKeyFileSaysWhyItFails(t *testing.T) {
+	_, err := ReadPrivateKeyFile(filepath.Join(t.TempDir(), "none"))
+	if err == nil || !strings.Contains(err.Error(), "does not exist") {
+		t.Errorf("err = %v", err)
+	}
+}

@@ -3,6 +3,8 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -522,5 +524,25 @@ func TestHostsOperationShowCallsThePathWithBothIDs(t *testing.T) {
 	var got gen.HostOperation
 	if res := run(t, env, "", "hosts", "operation", "show", "build-01", operationID.String(), "-o", "json"); json.Unmarshal([]byte(res.out), &got) != nil || got.Id != operationID {
 		t.Errorf("json = %s", res.out)
+	}
+}
+
+func TestHostsOperationWaitCanceledNamesTheOperation(t *testing.T) {
+	t.Parallel()
+	api, env := newHostsAPI(t)
+	api.polls = [][]gen.HostStep{{step("connect", gen.HostStepStateRunning, "")}}
+	api.final = gen.HostOperationStateRunning
+	var out, errOut bytes.Buffer
+	ctx, cancel := context.WithCancel(t.Context())
+	go func() {
+		for api.f.count() < 4 {
+			time.Sleep(time.Millisecond)
+		}
+		cancel()
+	}()
+	lookup := func(k string) (string, bool) { v, ok := env[k]; return v, ok }
+	code := execute(ctx, []string{"hosts", "operation", "build-01", "check", "--wait"}, strings.NewReader(""), &out, &errOut, lookup)
+	if code != 1 || !strings.Contains(errOut.String(), "operation show "+buildHostID.String()+" "+operationID.String()) {
+		t.Errorf("code %d, stderr %q", code, errOut.String())
 	}
 }
