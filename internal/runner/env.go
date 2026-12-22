@@ -56,6 +56,12 @@ func (e envAllow) allows(name string) bool {
 	return matches(e.own, name)
 }
 
+// AgentGets reports whether a variable of the runner reaches an agent of this
+// program without being named in the settings. The host setup is tested with it.
+func AgentGets(a agent.Adapter, name string) bool {
+	return envAllow{own: a.EnvVars()}.allows(name)
+}
+
 func matches(patterns []string, name string) bool {
 	return slices.ContainsFunc(patterns, func(p string) bool {
 		if prefix, ok := strings.CutSuffix(p, "*"); ok {
