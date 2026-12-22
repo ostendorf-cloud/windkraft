@@ -13,6 +13,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -126,6 +127,7 @@ func main() {
 		exportUsage(export)
 	}
 	emitEvents(events)
+	useTempDir(brief)
 
 	switch mode {
 	case "ok":
@@ -240,6 +242,38 @@ func main() {
 	default:
 		fmt.Println("unknown mode")
 		os.Exit(4)
+	}
+}
+
+// useTempDir prints the temporary folder of the run. The brief line "tmp=write" makes it leave a
+// file and a read-only folder there, as a Go module cache has them, and "tmplink=<path>" a symbolic
+// link to the path.
+func useTempDir(brief []byte) {
+	dir := os.Getenv("TMPDIR")
+	info, err := os.Stat(dir)
+	fmt.Printf("tmpdir=%s\nclaude-tmpdir=%s\ntmpdir-exists=%v\n", dir, os.Getenv("CLAUDE_CODE_TMPDIR"), err == nil && info.IsDir())
+	entries, _ := os.ReadDir(dir)
+	fmt.Printf("tmpdir-entries=%d\n", len(entries))
+	for _, line := range strings.Split(string(brief), "\n") {
+		if strings.TrimSpace(line) == "tmp=write" {
+			locked := filepath.Join(dir, "cache", "mod")
+			err := errors.Join(
+				os.MkdirAll(locked, 0o700),
+				os.WriteFile(filepath.Join(locked, "file"), []byte("x"), 0o400),
+				os.Chmod(locked, 0o500),
+				os.Chmod(filepath.Dir(locked), 0o500),
+			)
+			if err != nil {
+				fmt.Println("cannot write to the temporary folder:", err)
+				os.Exit(5)
+			}
+		}
+		if target, ok := strings.CutPrefix(line, "tmplink="); ok {
+			if err := os.Symlink(strings.TrimSpace(target), filepath.Join(dir, "link")); err != nil {
+				fmt.Println("cannot link:", err)
+				os.Exit(5)
+			}
+		}
 	}
 }
 

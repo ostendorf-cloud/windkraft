@@ -94,3 +94,20 @@ func TestAgentEnvKeepsAgyFromUpdatingItself(t *testing.T) {
 		})
 	}
 }
+
+func TestAgentEnvNamesTheTemporaryFolderOfTheRunAndNothingElse(t *testing.T) {
+	t.Parallel()
+	base := []string{"PATH=/bin", "TMPDIR=/inherited", "CLAUDE_CODE_TMPDIR=/inherited"}
+	env := agentEnv(base, workspace.Prepared{BriefFile: "/b", ResultFile: "/r", TempDir: "/work/tmp/1"}, "", "", uuid.Nil)
+	var got []string
+	for _, kv := range env {
+		if strings.HasPrefix(kv, "TMPDIR=") || strings.HasPrefix(kv, "CLAUDE_CODE_TMPDIR=") {
+			got = append(got, kv)
+		}
+	}
+	slices.Sort(got)
+	want := []string{"CLAUDE_CODE_TMPDIR=/work/tmp/1", "TMPDIR=/work/tmp/1"}
+	if !slices.Equal(got, want) {
+		t.Errorf("temporary folder entries = %v, want %v", got, want)
+	}
+}

@@ -10,6 +10,7 @@
 //	<root>/tasks/<task id>/sessions/<id>     agent session ID of a windkraft session
 //	<root>/tasks/<task id>/sessions/<id>.usage  the token totals of that agent session
 //	<root>/tasks/<task id>/runs/<run id>/    brief.md, result.json, spool and state of one run
+//	<root>/tmp/<end of the run id>/          temporary folder of a run while its agent works
 //
 // Every path is built from a UUID, a number or a key derived from a validated
 // repository URL, and is checked to stay inside the root.
@@ -225,6 +226,8 @@ type Prepared struct {
 	// SkillsDir is the read-only checkout of the skills repository of the
 	// run. Prepare leaves it empty: the runner sets it after the fetch.
 	SkillsDir string
+	// TempDir is the temporary folder of the agent, made right before it starts.
+	TempDir string
 }
 
 // Prepare fetches the repository, creates the worktree of the task on its
