@@ -68,3 +68,16 @@ func HostCauseOfText(stderr string) gen.RunnerNotReadyCause {
 	}
 	return ""
 }
+
+// errNoAnswer marks a git call in which git gave no answer: it could not
+// start, its context ended or a signal ended it.
+var errNoAnswer = errors.New("git gave no answer")
+
+// noAnswer adds the mark to an error and keeps its text.
+type noAnswer struct{ error }
+
+func (e noAnswer) Unwrap() []error { return []error{errNoAnswer, e.error} }
+
+// NoAnswer reports whether git gave no answer, so the error says nothing about
+// the repository or the host.
+func NoAnswer(err error) bool { return errors.Is(err, errNoAnswer) }
