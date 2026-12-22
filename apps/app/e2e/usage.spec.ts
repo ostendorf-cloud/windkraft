@@ -45,7 +45,7 @@ test('the summary, the models and the yield of the range', async ({ page }) => {
 test('the limits block shows the windows of each account', async ({ page }) => {
   await page.goto('/en-US/usage')
   const accounts = page.getByTestId('usage-account')
-  await expect(accounts).toHaveCount(2)
+  await expect(accounts).toHaveCount(3)
   await expect(accounts.filter({ hasText: 'team' }).getByTestId('usage-quota')).toContainText(
     '5 hours: 35% left',
   )

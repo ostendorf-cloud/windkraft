@@ -84,6 +84,27 @@ test('the status line shows the limit and lists the windows on a tap', async ({ 
   await expect(page.getByRole('dialog')).toContainText('personal')
 })
 
+for (const scheme of ['light', 'dark'] as const) {
+  test(`an account without a five hour limit shows its weekly limit, ${scheme}, at phone width`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: scheme })
+    await page.setViewportSize({ width: 360, height: 800 })
+    // Without the other account of Claude Code, the weekly limit is the tightest one.
+    expect((await page.request.delete(`${apiOrigin}/v1/provider-accounts/personal`)).status()).toBe(204)
+    await page.goto('/en-US/providers')
+    const account = page.getByTestId('provider-claude').getByTestId('provider-account-weekly')
+    await expect(account).toContainText('Week')
+    await expect(account).toContainText('75% left')
+    await expect(account).not.toContainText('5 hours')
+    await expect(account).not.toContainText('n/a')
+    const item = page.getByTestId('status-line').getByTestId('status-claude')
+    await expect(item).toContainText(/75\s?%/)
+    await expect(item).not.toContainText('n/a')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false)
+  })
+}
+
 test('the page has no horizontal scroll on a phone and no axe finding', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 })
   await page.goto('/en-US/providers')

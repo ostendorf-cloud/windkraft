@@ -49,6 +49,11 @@ describe('tightestLimit', () => {
     expect(tightestLimit([limit(), tight], now)).toBe(tight)
   })
 
+  it('takes the only limit of an account with just a weekly window', () => {
+    const week = limit({ window: 'week', left_percent: 59 })
+    expect(tightestLimit([week], now)).toBe(week)
+  })
+
   it('skips a limit without a value and one that reset since', () => {
     expect(
       tightestLimit(
@@ -78,6 +83,25 @@ describe('providerStatuses', () => {
       ['codex', 'limit', 90],
     ])
     expect(items[0]?.until).toBe(later)
+  })
+
+  it('shows an account with only a weekly limit by that limit, not as unavailable', () => {
+    const [item] = providerStatuses([account({ limits: [limit({ window: 'week', left_percent: 59 })] })], now)
+    expect(item).toMatchObject({ kind: 'limit', leftPercent: 59, reason: null })
+  })
+
+  it('picks the lower value when one account has only a weekly limit', () => {
+    const [item] = providerStatuses(
+      [
+        account({
+          name: 'a',
+          limits: [limit({ left_percent: 62 }), limit({ window: 'week', left_percent: 90 })],
+        }),
+        account({ name: 'b', limits: [limit({ window: 'week', left_percent: 41 })] }),
+      ],
+      now,
+    )
+    expect(item).toMatchObject({ kind: 'limit', leftPercent: 41 })
   })
 
   it('shows a paused account as paused with its time', () => {

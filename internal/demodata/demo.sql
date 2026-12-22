@@ -59,7 +59,6 @@ INSERT INTO provider_accounts (name, family, billing, extra_usage, reserve_perce
 INSERT INTO provider_account_limits (account_id, "window", left_percent, resets_at, observed_at, unavailable)
 SELECT a.id, l.w, l.left_percent, l.resets_at, l.observed_at, l.unavailable
 FROM (VALUES
-('team-anthropic', 'five_hour', 64, pg_temp.ahead(130), pg_temp.ago(1), NULL),
 ('team-anthropic', 'week', 81, pg_temp.ahead(60*50), pg_temp.ago(1), NULL),
 ('team-anthropic', 'model:opus', 42, pg_temp.ahead(60*50), pg_temp.ago(1), NULL),
 ('team-openai', 'five_hour', NULL, NULL, pg_temp.ago(20), 'api_key'),

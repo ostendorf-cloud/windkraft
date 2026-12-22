@@ -157,6 +157,28 @@ export function createAdmin(seed: Seed) {
         blocked_by: 'billing_unknown',
       },
       {
+        // An account whose plan reported no five hour window: it shows only the weekly limit.
+        name: 'weekly',
+        family: 'anthropic',
+        billing: 'unknown',
+        provider: 'claude',
+        reserve_percent: 20,
+        public_projects: true,
+        limits: [
+          {
+            window: 'week',
+            left_percent: 75,
+            resets_at: inHours(50),
+            observed_at: inHours(0),
+            unavailable: null,
+          },
+        ],
+        usage: { today_tokens: 0, week_tokens: 0 },
+        runners: [],
+        paused_until: null,
+        blocked_by: 'billing_unknown',
+      },
+      {
         name: 'team',
         family: 'openai',
         billing: 'api',

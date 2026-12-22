@@ -71,26 +71,40 @@ func TestParseClaudeStatusLine(t *testing.T) {
 		now  time.Time
 		want []view
 	}{
-		{"the file: both windows and the weekly limit of Opus", string(read(t, "claude-status-line.json")), before, []view{
+		{"the recording: only the weekly limit", string(read(t, "claude-status-line.json")), before, []view{
+			{"week", 59, "", 1798340400},
+		}},
+		{"a weekly limit that reset since is not reported", string(read(t, "claude-status-line.json")), time.Unix(1798340400, 0), []view{
+			{"week", -1, "not_reported", 0},
+		}},
+		{"the constructed file: both windows and the weekly limit of Opus", string(read(t, "claude-status-line-constructed.json")), before, []view{
 			{"five_hour", 62, "", 1797887400}, {"week", 41, "", 1798340400}, {"model:opus", 18, "", 1798340400},
 		}},
-		{"a window that reset since the file was written is not reported", string(read(t, "claude-status-line.json")), time.Unix(1797887500, 0), []view{
+		{"a window that reset since the file was written is not reported", string(read(t, "claude-status-line-constructed.json")), time.Unix(1797887500, 0), []view{
 			{"five_hour", -1, "not_reported", 0}, {"week", 41, "", 1798340400}, {"model:opus", 18, "", 1798340400},
+		}},
+		{"rate_limits null", `{"rate_limits":null}`, before, []view{{"five_hour", -1, "not_reported", 0}, {"week", -1, "not_reported", 0}}},
+		{"rate_limits empty", `{"rate_limits":{}}`, before, []view{{"five_hour", -1, "not_reported", 0}, {"week", -1, "not_reported", 0}}},
+		{"only seven_day leaves out the five hour window", `{"rate_limits":{"seven_day":{"used_percentage":10,"resets_at":1798340400}}}`, before, []view{
+			{"week", 90, "", 1798340400},
+		}},
+		{"a model limit alone leaves out both main windows", `{"rate_limits":{"seven_day_opus":{"used_percentage":10,"resets_at":1798340400}}}`, before, []view{
+			{"model:opus", 90, "", 1798340400},
 		}},
 		{"a JSON without limits, as an API key shows it", `{"session_id":"x","model":{"id":"m"}}`, before, []view{
 			{"five_hour", -1, "not_reported", 0}, {"week", -1, "not_reported", 0},
 		}},
 		{"only the five hour window", `{"rate_limits":{"five_hour":{"used_percentage":100,"resets_at":1797887400}}}`, before, []view{
-			{"five_hour", 0, "", 1797887400}, {"week", -1, "not_reported", 0},
+			{"five_hour", 0, "", 1797887400},
 		}},
 		{"a window without a value", `{"rate_limits":{"five_hour":{"resets_at":1797887400},"seven_day":{"used_percentage":-3}}}`, before, []view{
 			{"five_hour", -1, "not_reported", 0}, {"week", -1, "not_reported", 0},
 		}},
 		{"a used share above 100 leaves nothing", `{"rate_limits":{"five_hour":{"used_percentage":140,"resets_at":1797887400}}}`, before, []view{
-			{"five_hour", 0, "", 1797887400}, {"week", -1, "not_reported", 0},
+			{"five_hour", 0, "", 1797887400},
 		}},
 		{"a reset time as text", `{"rate_limits":{"five_hour":{"used_percentage":10,"resets_at":"2026-12-21T22:30:00Z"}}}`, time.Date(2026, 12, 21, 21, 0, 0, 0, time.UTC), []view{
-			{"five_hour", 90, "", time.Date(2026, 12, 21, 22, 30, 0, 0, time.UTC).Unix()}, {"week", -1, "not_reported", 0},
+			{"five_hour", 90, "", time.Date(2026, 12, 21, 22, 30, 0, 0, time.UTC).Unix()},
 		}},
 		{"not JSON", `not json`, before, []view{{"five_hour", -1, "read_failed", 0}, {"week", -1, "read_failed", 0}}},
 	}
@@ -157,9 +171,15 @@ func answerTo(t *testing.T, name string) []agent.Limit {
 
 func TestParseCodexRateLimits(t *testing.T) {
 	t.Parallel()
-	t.Run("a signed-in exchange: windows by length and a model of its own", func(t *testing.T) {
+	t.Run("the recorded answer of a signed-in host, after a notification", func(t *testing.T) {
 		t.Parallel()
 		same(t, answerTo(t, "codex-rate-limits.jsonl"), []view{
+			{"five_hour", 73, "", 1797894000}, {"week", 39, "", 1798340400},
+		})
+	})
+	t.Run("a constructed answer: windows by length and a bucket with a name of its own", func(t *testing.T) {
+		t.Parallel()
+		same(t, answerTo(t, "codex-rate-limits-named-bucket.jsonl"), []view{
 			{"five_hour", 73, "", 1797894000}, {"week", 39, "", 1798340400}, {"model:GPT-5.3-Codex-Spark", 10, "", 1798340400},
 		})
 	})
