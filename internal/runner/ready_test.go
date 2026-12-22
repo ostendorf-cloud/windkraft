@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -19,6 +20,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/runner"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/host"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
@@ -181,11 +183,11 @@ func TestAProblemOfTheHostPreflightMakesTheRunnerNotReady(t *testing.T) {
 	broken.Store(true)
 	results := make(chan bool, 100)
 	g := newRig(t, checked(results), func(o *runner.Options) {
-		o.HostPreflight = func(context.Context, agent.Adapter, string) []string {
+		o.HostPreflight = func(context.Context, agent.Adapter, string) host.Result {
 			if broken.Load() {
-				return []string{"git cannot sign a commit"}
+				return host.Result{Problems: []string{"git cannot sign a commit"}}
 			}
-			return nil
+			return host.Result{}
 		}
 	})
 	start := newStart("mode=ok\n")
@@ -218,7 +220,7 @@ func TestARunnerThatPassedItsCheckOfflineRefusesNothingAfterItSaidReady(t *testi
 				}
 			}
 		}
-		o.HostPreflight = func(ctx context.Context, _ agent.Adapter, _ string) []string {
+		o.HostPreflight = func(ctx context.Context, _ agent.Adapter, _ string) host.Result {
 			if hold.Load() {
 				select {
 				case <-release:
@@ -226,10 +228,10 @@ func TestARunnerThatPassedItsCheckOfflineRefusesNothingAfterItSaidReady(t *testi
 				}
 			}
 			if broken.Load() {
-				return []string{"git cannot sign a commit"}
+				return host.Result{Problems: []string{"git cannot sign a commit"}}
 			}
 			passed.Store(true)
-			return nil
+			return host.Result{}
 		}
 	})
 	g.start()
@@ -330,4 +332,67 @@ func TestCheckPushSeesABrokenPush(t *testing.T) {
 	if err := ws.CheckPush(t.Context(), url); workspace.HostCause(err) != gen.Login {
 		t.Errorf("error = %v, want one of the login", err)
 	}
+}
+
+// codexAdapter is the fake agent as the type codex.
+type codexAdapter struct{ fakeAdapter }
+
+func (codexAdapter) Type() gen.AgentType { return gen.Codex }
+
+// codexWithoutItsSecondProgram adds a Codex that lacks codex-code-mode-host and
+// runs the real host preflight. Only the programs it calls are fakes.
+func codexWithoutItsSecondProgram(t *testing.T) rigOption {
+	t.Helper()
+	codex := filepath.Join(t.TempDir(), "codex")
+	if err := os.WriteFile(codex, []byte("\x7fELF program"), 0o700); err != nil { //nolint:gosec // a program of the test
+		t.Fatal(err)
+	}
+	exec := func(context.Context, string, ...string) (checks.Output, error) {
+		return checks.Output{Stdout: "codex-cli 0.179.0"}, nil
+	}
+	return func(o *runner.Options) {
+		o.Adapters = append(o.Adapters, codexAdapter{o.Adapters[0].(fakeAdapter)})
+		o.HostPreflight = func(ctx context.Context, a agent.Adapter, dir string) host.Result {
+			in := host.Input{Agents: []host.Agent{{Type: string(a.Type()), Program: "claude"}}, Dir: dir}
+			if a.Type() == gen.Codex {
+				in.Agents[0].Program = codex
+			}
+			return host.Preflight(ctx, exec, in)
+		}
+	}
+}
+
+func codexStart() wire.Start {
+	return newStart("mode=ok\n", func(s *wire.Start) { s.AgentType = gen.Codex })
+}
+
+func TestARefusedCodexRunLeavesTheRunnerReady(t *testing.T) {
+	g := newRig(t, codexWithoutItsSecondProgram(t))
+	start := codexStart()
+	g.start()
+	g.srv.send(start)
+	got := g.refusal(start)
+	if got.Host != nil || !strings.Contains(got.Reason, "codex-code-mode-host is missing") {
+		t.Fatalf("refused frame = %+v, host %+v, want a refusal without a cause", got, got.Host)
+	}
+	next := newStart("mode=ok\n")
+	g.srv.send(next)
+	if fin := g.srv.waitFinished(next.RunID, 1); fin.Error != nil {
+		t.Errorf("a run of Claude Code failed: %s", *fin.Error)
+	}
+}
+
+func TestARunnerGetsReadyAlthoughCodexLacksItsSecondProgram(t *testing.T) {
+	results := make(chan bool, 100)
+	g := newRig(t, checked(results), codexWithoutItsSecondProgram(t))
+	repair := breakRepository(t, g.gitConfig(), http.StatusUnauthorized)
+	start := newStart("mode=ok\n")
+	g.start()
+	g.srv.send(start)
+	if got := g.refusal(start); got.Host == nil || got.Host.Cause != gen.Login {
+		t.Fatalf("refused frame = %+v, host %+v", got, got.Host)
+	}
+	repair()
+	awaitResult(t, results, true)
+	g.srv.waitFor("a ready frame", func() bool { return g.srv.ready == 1 })
 }

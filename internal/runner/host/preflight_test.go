@@ -146,7 +146,7 @@ func TestHostPreflight(t *testing.T) {
 			if tt.name == "plugins are not checked for an agent that loads none" {
 				in.Agents[0].PluginProgram = ""
 			}
-			got := host.Preflight(t.Context(), s.exec, in)
+			got := host.Preflight(t.Context(), s.exec, in).All()
 			if len(got) != len(tt.want) {
 				t.Fatalf("got %q, want %q", got, tt.want)
 			}

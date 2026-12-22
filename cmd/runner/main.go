@@ -301,7 +301,7 @@ func agentsOf(adapters []agent.Adapter) []host.Agent {
 }
 
 // host is the check before the workspace of a run is prepared.
-func (p preflight) host(ctx context.Context, adapter agent.Adapter, runDir string) []string {
+func (p preflight) host(ctx context.Context, adapter agent.Adapter, runDir string) host.Result {
 	return host.Preflight(ctx, p.exec, host.Input{Agents: agentsOf([]agent.Adapter{adapter}), Required: p.required, Dir: runDir})
 }
 
@@ -331,7 +331,7 @@ func found(adapters []agent.Adapter) []host.Agent {
 
 // preflightProblems are the problems of the host preflight without a run.
 func (p preflight) preflightProblems(ctx context.Context, adapters []agent.Adapter) []string {
-	return host.Preflight(ctx, p.exec, host.Input{Agents: found(adapters), Required: p.required})
+	return host.Preflight(ctx, p.exec, host.Input{Agents: found(adapters), Required: p.required}).All()
 }
 
 // signInProblems name the agents that report to be signed out.

@@ -96,7 +96,12 @@ func TestPreflightCodeModeHost(t *testing.T) {
 			}
 			s := hostScript()
 			s.answers[program+" --version"] = checks.Output{Stdout: version + "\n"}
-			got := host.Preflight(t.Context(), s.exec, host.Input{Agents: []host.Agent{{Type: "codex", Program: program}}, Dir: t.TempDir()})
+			found := host.Preflight(t.Context(), s.exec, host.Input{Agents: []host.Agent{{Type: "codex", Program: program}}, Dir: t.TempDir()})
+			// A missing second program stops only Codex runs.
+			if len(found.Problems) != 0 {
+				t.Fatalf("problems of the host = %q, want none", found.Problems)
+			}
+			got := found.AgentOnly
 			if !tt.missing {
 				if len(got) != 0 {
 					t.Fatalf("problems = %q, want none", got)

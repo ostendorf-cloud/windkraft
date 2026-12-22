@@ -217,8 +217,8 @@ func (r *Runner) preflightProblem(ctx context.Context, failed map[gen.AgentType]
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	for _, a := range adapters {
-		if problems := r.o.HostPreflight(ctx, a, dir); len(problems) > 0 {
-			return problems[0]
+		if found := r.o.HostPreflight(ctx, a, dir); len(found.Problems) > 0 {
+			return found.Problems[0]
 		}
 	}
 	return ""

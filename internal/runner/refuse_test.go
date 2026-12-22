@@ -32,8 +32,8 @@ func TestFailingPreflightRefusesTheRun(t *testing.T) {
 		{
 			name: "host",
 			option: func(o *runner.Options) {
-				o.HostPreflight = func(context.Context, agent.Adapter, string) []string {
-					return []string{"the required plugin skills@market is not loaded", "git cannot sign a commit"}
+				o.HostPreflight = func(context.Context, agent.Adapter, string) host.Result {
+					return host.Result{Problems: []string{"the required plugin skills@market is not loaded", "git cannot sign a commit"}}
 				}
 			},
 			want: "the required plugin skills@market is not loaded; git cannot sign a commit",
@@ -51,8 +51,8 @@ func TestFailingPreflightRefusesTheRun(t *testing.T) {
 		{
 			name: "reason is clipped",
 			option: func(o *runner.Options) {
-				o.HostPreflight = func(context.Context, agent.Adapter, string) []string {
-					return []string{strings.Repeat("x", 5000)}
+				o.HostPreflight = func(context.Context, agent.Adapter, string) host.Result {
+					return host.Result{Problems: []string{strings.Repeat("x", 5000)}}
 				}
 			},
 			want: strings.Repeat("x", wire.MaxRefusedReason),
@@ -91,7 +91,7 @@ func TestPassingPreflightStartsTheRun(t *testing.T) {
 	t.Parallel()
 	var hostChecks, repository atomic.Int32
 	g := newRig(t, func(o *runner.Options) {
-		o.HostPreflight = func(context.Context, agent.Adapter, string) []string { hostChecks.Add(1); return nil }
+		o.HostPreflight = func(context.Context, agent.Adapter, string) host.Result { hostChecks.Add(1); return host.Result{} }
 		o.RepositoryPreflight = func(_ context.Context, worktree string, _ uuid.UUID) host.RepositoryResult {
 			repository.Add(1)
 			if _, err := os.Stat(worktree); err != nil {
@@ -118,10 +118,10 @@ func TestStopDuringThePreflightEndsTheRunAsStopped(t *testing.T) {
 	}{
 		{"host", func(entered chan<- struct{}) rigOption {
 			return func(o *runner.Options) {
-				o.HostPreflight = func(ctx context.Context, _ agent.Adapter, _ string) []string {
+				o.HostPreflight = func(ctx context.Context, _ agent.Adapter, _ string) host.Result {
 					close(entered)
 					<-ctx.Done() // a long check ends with the stop
-					return nil
+					return host.Result{}
 				}
 			}
 		}},
