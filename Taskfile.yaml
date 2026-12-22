@@ -141,6 +141,7 @@ tasks:
       - oapi-codegen -config api/oapi-codegen.yaml -o "{{.TMP}}/api.gen.go" api/openapi.yaml
       - git diff --no-index --exit-code -- internal/api/gen/api.gen.go "{{.TMP}}/api.gen.go"
       - sqlc diff
+      - python scripts/check_sqlc_files.py
 
   check:gitignore:
     desc: The .gitignore matches the stacks of its managed region
