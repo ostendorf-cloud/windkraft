@@ -1655,6 +1655,19 @@
     }
   },
   "overview": {
+    "blockers": {
+      "title": "Läufe sind blockiert",
+      "failed": "Was Läufe blockiert, konnte nicht gelesen werden.",
+      "billingUnknown": "Die Abrechnung des Kontos {account} ist unbekannt. Wähle, ob es ein Abonnement ist oder nach Verbrauch abrechnet.",
+      "apiWithoutBudget": "Das Konto {account} rechnet nach Verbrauch ab und hat kein Budget. Gib ihm ein Tages- oder Monatsbudget.",
+      "capacityWithoutAccount": "Der Runner {runner} hat kein Konto für {program}. Weise ihm ein Konto zu.",
+      "runnerNotReady": "Der Runner {runner} ist nicht bereit. {advice}",
+      "runnerOutdated": "Der Runner {runner} (Version {version}) ist älter als der Server. Installiere auf seinem Host den Runner aus dem Release des Servers.",
+      "runnerOutdatedNoVersion": "Der Runner {runner} ist älter als der Server. Installiere auf seinem Host den Runner aus dem Release des Servers.",
+      "openProviders": "Zu den Anbietern",
+      "openRunners": "Zu den Runnern",
+      "openSettings": "Zu den Einstellungen"
+    },
     "title": "Übersicht",
     "rangeLabel": "Zeitraum",
     "range": {

@@ -84,7 +84,7 @@ func TestFindInitiative(t *testing.T) {
 	}
 }
 
-func TestStatusAsksFiveSmallQuestions(t *testing.T) {
+func TestStatusAsksSixSmallQuestions(t *testing.T) {
 	at := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
 	c, seen := newClient(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -101,6 +101,9 @@ func TestStatusAsksFiveSmallQuestions(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(gen.Scheduler{RunningTasks: 24, Waiting: 3})
 		case "/v1/instance":
 			_ = json.NewEncoder(w).Encode(gen.Instance{})
+		case "/v1/run-blockers":
+			account := "claude-a"
+			_ = json.NewEncoder(w).Encode(gen.RunBlockerList{Items: []gen.RunBlocker{{Kind: gen.RunBlockerKindBillingUnknown, Account: &account}}})
 		default:
 			t.Errorf("unexpected %s", r.URL.Path)
 		}
@@ -115,6 +118,7 @@ func TestStatusAsksFiveSmallQuestions(t *testing.T) {
 		"/v1/initiatives?limit=20&state=asking&state=concept_ready&state=waiting_for_owner&state=building",
 		"/v1/scheduler?",
 		"/v1/instance?",
+		"/v1/run-blockers?",
 	}
 	if strings.Join(*seen, "\n") != strings.Join(want, "\n") {
 		t.Errorf("requests\n%s\nwant\n%s", strings.Join(*seen, "\n"), strings.Join(want, "\n"))
@@ -123,6 +127,9 @@ func TestStatusAsksFiveSmallQuestions(t *testing.T) {
 		t.Errorf("status = %+v", s)
 	}
 	raw, _ := json.Marshal(s)
+	if !strings.Contains(string(raw), `"blockers":[{"account":"claude-a","kind":"billing_unknown"}]`) {
+		t.Errorf("status misses what blocks runs: %s", raw)
+	}
 	if !strings.Contains(string(raw), `"running":24`) || !strings.Contains(string(raw), `"waiting_for_slot":3`) {
 		t.Errorf("status misses the counts: %s", raw)
 	}
@@ -166,6 +173,24 @@ func TestStatusInstance(t *testing.T) {
 				t.Errorf("json = %s", raw)
 			}
 		})
+	}
+}
+
+// A newer command line tool can meet a server without the list of what blocks runs.
+func TestStatusOfAnOlderServerLeavesTheBlockersOut(t *testing.T) {
+	c, _ := newClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/run-blockers" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(`{}`))
+	})
+	s, err := c.Status(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ := json.Marshal(s); s.Blockers != nil || strings.Contains(string(raw), "blockers") {
+		t.Errorf("status = %s", raw)
 	}
 }
 

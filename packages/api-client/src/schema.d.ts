@@ -2027,6 +2027,29 @@ export interface paths {
         patch: operations["updateScheduler"];
         trace?: never;
     };
+    "/run-blockers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List what blocks runs
+         * @description Returns what a person must change before runs start where they are meant to. Only enabled runners and
+         *     their capacities with more than 0 slots count. The entries are in the order of the values of
+         *     `kind`, then by name. A runner that is older than the server is not listed as not ready as well.
+         *     The list does not hold signed-out programs, limit pauses, spent budgets or a paused scheduler.
+         */
+        get: operations["listRunBlockers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/usage": {
         parameters: {
             query?: never;
@@ -4858,6 +4881,33 @@ export interface components {
             waiting: number;
             /** @description Active tasks with a running run or check. Runs of initiatives and messages do not count. */
             running_tasks: number;
+        };
+        RunBlockerList: {
+            items: components["schemas"]["RunBlocker"][];
+        };
+        /**
+         * @description `billing_unknown`: an account on a runner has unknown billing. `api_without_budget`: an account is
+         *     billed by API and has no budget. `capacity_without_account`: a capacity has no account.
+         *     `runner_not_ready`: the host of a runner cannot prepare runs. `runner_outdated`: the server refuses
+         *     the runner because it is older.
+         * @enum {string}
+         */
+        RunBlockerKind: "billing_unknown" | "api_without_budget" | "capacity_without_account" | "runner_not_ready" | "runner_outdated";
+        RunBlocker: {
+            kind: components["schemas"]["RunBlockerKind"];
+            /** @description The account, for `billing_unknown` and `api_without_budget`. */
+            account?: string;
+            /**
+             * Format: uuid
+             * @description The runner, for the kinds about one.
+             */
+            runner_id?: string;
+            /** @description The name of the runner. */
+            runner_name?: string;
+            agent_type?: components["schemas"]["AgentType"];
+            not_ready?: components["schemas"]["RunnerNotReady"];
+            /** @description The version of an outdated runner, empty when it sent none. */
+            version?: string;
         };
         SchedulerUpdate: {
             paused: boolean;
@@ -8332,6 +8382,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Scheduler"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listRunBlockers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The entries, empty when nothing blocks. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunBlockerList"];
                 };
             };
             default: components["responses"]["Problem"];

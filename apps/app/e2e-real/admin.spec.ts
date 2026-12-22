@@ -221,6 +221,62 @@ test.describe('runners', () => {
   })
 })
 
+test.describe('what blocks runs', () => {
+  test('an account with unknown billing is named until its billing is set', async ({ page }) => {
+    const account = unique('unbilled')
+    const call = (method: string, path: string, body?: unknown) =>
+      page.evaluate(
+        async ([api, m, p, b]) => {
+          const response = await fetch(`${api}/v1${p}`, {
+            method: m,
+            credentials: 'include',
+            headers: b ? { 'Content-Type': 'application/json' } : {},
+            body: b || undefined,
+          })
+          const text = await response.text()
+          return { status: response.status, body: text ? JSON.parse(text) : null }
+        },
+        [apiUrl, method, path, body ? JSON.stringify(body) : ''] as const,
+      )
+    await page.goto('/en-US')
+
+    const created = await call('POST', '/runners', {
+      name: unique('blocked'),
+      enabled: true,
+      read_access: true,
+      capacity: [{ agent_type: 'claude', slots: 1 }],
+    })
+    expect(created.status).toBe(201)
+    const runner = created.body.runner.id as string
+    const write = { family: 'anthropic', reserve_percent: 0, public_projects: false }
+    expect(
+      (await call('POST', '/provider-accounts', { name: account, billing: 'unknown', ...write })).status,
+    ).toBe(201)
+    expect((await call('PUT', `/provider-accounts/${account}/runners/${runner}?replace=true`)).status).toBe(
+      200,
+    )
+
+    const entry = page.getByTestId('overview-blockers').getByRole('listitem').filter({ hasText: account })
+    await expect(entry).toBeVisible()
+    // The entry goes without a reload.
+    expect((await call('PATCH', `/provider-accounts/${account}`, { billing: 'subscription' })).status).toBe(
+      200,
+    )
+    await expect(entry).toHaveCount(0)
+
+    // The other tests share the database.
+    const replaced = await call('PUT', `/runners/${runner}`, {
+      name: created.body.runner.name,
+      enabled: false,
+      read_access: true,
+      capacity: [{ agent_type: 'claude', slots: 1 }],
+    })
+    expect(replaced.status).toBe(200)
+    expect((await call('DELETE', `/runners/${runner}`)).status).toBe(204)
+    expect((await call('DELETE', `/provider-accounts/${account}`)).status).toBe(204)
+  })
+})
+
 test.describe('settings', () => {
   test('the project for suggestions is kept by the server', async ({ page }) => {
     const name = unique('ideas')

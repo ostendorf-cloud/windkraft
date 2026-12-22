@@ -204,6 +204,52 @@ func TestOldProtocolAndBadHello(t *testing.T) {
 	}
 }
 
+func TestAnOlderRunnerIsStoredAsOutdated(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	refuse := func(protocol int, version string) {
+		t.Helper()
+		c, _, err := e.dial(e.token)
+		if err != nil {
+			t.Fatalf("dial: %v", err)
+		}
+		c.sendJSON(wire.Hello{Type: wire.TypeHello, Protocol: protocol, Version: version})
+		if got := c.closeCode(); got != wire.CloseProtocol {
+			t.Fatalf("close code = %d, want %d", got, wire.CloseProtocol)
+		}
+	}
+	state := func() (since, seen *time.Time, version *string) {
+		t.Helper()
+		if err := e.pool.QueryRow(t.Context(), `SELECT outdated_since, last_seen_at, version FROM runners WHERE id = $1`, e.runnerID).
+			Scan(&since, &seen, &version); err != nil {
+			t.Fatalf("read runner: %v", err)
+		}
+		return since, seen, version
+	}
+	events := func() int { return e.bus.count(events.KindRunner, e.runnerID) }
+
+	refuse(wire.Protocol+1, "9.0.0")
+	if since, _, _ := state(); since != nil || events() != 0 {
+		t.Fatalf("a newer runner: since %v, %d events", since, events())
+	}
+	refuse(2, "0.5.0\x00")
+	first, seen, version := state()
+	if first == nil || seen != nil || version == nil || *version != "0.5.0" || events() != 1 {
+		t.Fatalf("an older runner: %v %v %v, %d events", first, seen, version, events())
+	}
+	// A service manager restarts the runner again and again: the state stays and nothing is told.
+	e.clock.Advance(2 * time.Minute)
+	refuse(2, "0.5.0")
+	if since, _, _ := state(); since == nil || !since.Equal(*first) || events() != 1 {
+		t.Fatalf("a second refusal: since %v, %d events", since, events())
+	}
+	e.connect(wire.Hello{Version: "1.0.0"})
+	recv(t, e.reports.hellos, "hello")
+	if since, _, _ := state(); since != nil {
+		t.Errorf("after a valid hello: since %v", since)
+	}
+}
+
 // A hello with odd values is cleaned, not refused: the runner would only
 // reconnect and send it again.
 func TestOddHelloIsCleanedNotRefused(t *testing.T) {

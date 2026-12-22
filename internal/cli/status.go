@@ -4,6 +4,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -30,7 +31,10 @@ var statusStates = []gen.InitiativeState{
 type Status struct {
 	// Instance is the label of the server, left out without one.
 	Instance *StatusInstance `json:"instance,omitempty"`
-	NeedsYou StatusNeedsYou  `json:"needs_you"`
+	// Blockers is what a person must change before runs start. A server older than the list
+	// leaves it out.
+	Blockers *[]gen.RunBlocker `json:"blockers,omitempty"`
+	NeedsYou StatusNeedsYou    `json:"needs_you"`
 	// Running are the active tasks with a running run or check.
 	Running int `json:"running"`
 	// WaitingForSlot are the active tasks that wait for a free slot.
@@ -101,9 +105,9 @@ type StatusInitiative struct {
 	StateChangedAt  time.Time `json:"state_changed_at"`
 }
 
-// Status asks the server five small questions, one after the other: the
-// inbox, the finished tasks, the initiatives in an open state, the scheduler
-// and the label of the instance.
+// Status asks the server six small questions, one after the other: the inbox, the finished
+// tasks, the initiatives in an open state, the scheduler, the label of the instance and what
+// blocks runs.
 func (c *Client) Status(ctx context.Context) (Status, error) {
 	out := Status{
 		NeedsYou:    StatusNeedsYou{Items: []StatusNeedsItem{}},
@@ -156,5 +160,14 @@ func (c *Client) Status(ctx context.Context) (Status, error) {
 	}
 	out.Running, out.WaitingForSlot = scheduler.RunningTasks, scheduler.Waiting
 	out.Instance = c.instance(ctx)
+	var blockers gen.RunBlockerList
+	var problem *ProblemError
+	switch err := c.do(ctx, http.MethodGet, "/run-blockers", nil, nil, &blockers); {
+	case err == nil:
+		out.Blockers = &blockers.Items
+	// A newer command line tool can meet an older server, which does not know the list.
+	case !errors.As(err, &problem) || problem.Status != http.StatusNotFound:
+		return Status{}, err
+	}
 	return out, nil
 }

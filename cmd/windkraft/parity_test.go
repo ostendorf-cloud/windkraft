@@ -43,6 +43,7 @@ var commands = map[string]string{
 	"listInbox":                "tasks list",
 	"getScheduler":             "status",
 	"getInstance":              "status",
+	"listRunBlockers":          "status",
 	"listInboxDone":            "tasks done",
 	"acknowledgeTask":          "tasks acknowledge",
 	"acknowledgeAllInboxDone":  "tasks acknowledge",

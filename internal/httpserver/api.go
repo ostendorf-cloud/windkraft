@@ -12,6 +12,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/activity"
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/auth"
+	"github.com/ostendorf-cloud/windkraft/internal/blockers"
 	"github.com/ostendorf-cloud/windkraft/internal/config"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts"
@@ -47,6 +48,7 @@ type (
 	providerHandlers   = provideraccounts.Handlers
 	pushHandlers       = push.Service
 	notifyHandlers     = notify.Handlers
+	blockerHandlers    = blockers.Handlers
 )
 
 // API implements the operations of the contract. The handlers of the domains
@@ -69,6 +71,7 @@ type API struct {
 	*providerHandlers
 	*pushHandlers
 	*notifyHandlers
+	*blockerHandlers
 	Server
 }
 
@@ -101,6 +104,7 @@ func NewAPI(pool *pgxpool.Pool, authService *auth.Service, logger *slog.Logger, 
 		providerHandlers:   provideraccounts.NewHandlers(pool, svc.Bus(), nil),
 		pushHandlers:       push.New(push.Options{Pool: pool, Logger: logger}),
 		notifyHandlers:     notify.NewHandlers(pool),
+		blockerHandlers:    blockers.NewHandlers(pool),
 		Server:             Server{Auth: authService},
 	}
 	api.runnerHandlers.SetDeleter(svc)

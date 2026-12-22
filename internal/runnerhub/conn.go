@@ -287,10 +287,29 @@ func (c *conn) readHello() (helloContent, bool) {
 		return helloContent{}, false
 	}
 	if hello.Protocol != wire.Protocol {
+		if hello.Protocol < wire.Protocol {
+			c.markOutdated(clean(hello.Version, maxVersionLength))
+		}
 		c.closeNow(websocket.StatusCode(wire.CloseProtocol), "the protocol is not supported")
 		return helloContent{}, false
 	}
 	return readHelloContent(hello), true
+}
+
+// markOutdated stores that the server refuses this runner because it is older, so the app can name
+// it. A service manager restarts such a runner again and again, and every event makes all open
+// pages read again, so only a change publishes one. A failure is logged: the connection closes all
+// the same.
+func (c *conn) markOutdated(version string) {
+	h := c.h
+	changed, err := h.q.MarkRunnerOutdated(c.ctx, sqlcgen.MarkRunnerOutdatedParams{ID: c.runnerID, Version: version, SeenAt: h.clock.Now()})
+	if err != nil {
+		h.log.ErrorContext(c.ctx, "store the outdated state of a runner failed", "runner_id", c.runnerID, "error", err)
+		return
+	}
+	if changed {
+		h.publish(events.KindRunner, c.runnerID, nil)
+	}
 }
 
 // admit stores the hello of the runner and queues the welcome.

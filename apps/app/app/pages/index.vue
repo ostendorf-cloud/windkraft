@@ -92,6 +92,8 @@ function selectNext(audience?: string) {
         </div>
       </header>
 
+      <OverviewBlockers />
+
       <section class="flex flex-col gap-3">
         <MessageField />
         <MessageResults />

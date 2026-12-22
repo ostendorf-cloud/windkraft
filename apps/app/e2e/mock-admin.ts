@@ -1093,6 +1093,8 @@ export function createAdmin(seed: Seed) {
         return { status: 204, body: null }
       }
     }
+    // Nothing blocks runs here. A test about the banner answers this path itself.
+    if (path === '/v1/run-blockers' && method === 'GET') return { status: 200, body: { items: [] } }
     if (path === '/v1/scheduler' && method === 'GET') return { status: 200, body: scheduler }
     if (path === '/v1/scheduler' && method === 'PATCH') {
       scheduler = { ...scheduler, paused: (input as Schemas['SchedulerUpdate']).paused }
