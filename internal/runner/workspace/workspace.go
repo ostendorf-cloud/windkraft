@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -889,12 +890,19 @@ func gitOutput(ctx context.Context, timeout time.Duration, dir string, args ...s
 			return "", fmt.Errorf("git %s: refused an argument that could be read as an option", args[0])
 		}
 	}
+	return runGit(ctx, timeout, dir, args[0], nil, nil, args)
+}
+
+// runGit runs git with the limits and the environment of the runner. name is
+// what an error calls the command. The caller vouches for every argument.
+func runGit(ctx context.Context, timeout time.Duration, dir, name string, stdin io.Reader, env, args []string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", args...) //nolint:gosec // fixed program, argument list, values validated by the caller
 	cmd.Dir = dir
+	cmd.Stdin = stdin
 	cmd.WaitDelay = 5 * time.Second
-	cmd.Env = config.ChildEnv(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=true", "LC_ALL=C")
+	cmd.Env = config.ChildEnv(os.Environ(), append([]string{"GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=true", "LC_ALL=C"}, env...)...)
 	if _, set := os.LookupEnv("GIT_SSH_COMMAND"); !set {
 		cmd.Env = append(cmd.Env, "GIT_SSH_COMMAND=ssh -oBatchMode=yes")
 	}
@@ -903,9 +911,9 @@ func gitOutput(ctx context.Context, timeout time.Duration, dir string, args ...s
 	if err := cmd.Run(); err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {
-			return "", fmt.Errorf("git %s: %w: %s", args[0], err, truncate(strings.TrimSpace(stderr.String()), 1000))
+			return "", fmt.Errorf("git %s: %w: %s", name, err, truncate(strings.TrimSpace(stderr.String()), 1000))
 		}
-		return "", fmt.Errorf("git %s: %w", args[0], err)
+		return "", fmt.Errorf("git %s: %w", name, err)
 	}
 	return stdout.String(), nil
 }

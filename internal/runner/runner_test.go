@@ -195,6 +195,31 @@ func TestFinishedCountsUnpushedCommitsOfAnEarlierRunAsMoved(t *testing.T) {
 	}
 }
 
+func TestFinishedCarriesTheDiffIdentity(t *testing.T) {
+	g := newRig(t)
+	_, fin := runOne(t, g, "mode=ok\n")
+	if fin.DiffIdentity == nil || !strings.HasPrefix(*fin.DiffIdentity, "v1:") {
+		t.Fatalf("diff_identity = %v", fin.DiffIdentity)
+	}
+}
+
+func TestFinishedLeavesOutADiffIdentityItCannotCompute(t *testing.T) {
+	g := newRig(t)
+	// A worktree off its branch cannot say what the push sends.
+	first, _ := runOne(t, g, "mode=ok\n")
+	worktree, err := g.ws.WorktreeDir(first.TaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.Git(t, worktree, "checkout", "--quiet", "--detach", "HEAD~1")
+	second := newStart("mode=ok_no_commit\n", func(s *wire.Start) { s.TaskID = first.TaskID })
+	g.srv.send(second)
+	fin := g.srv.waitFinished(second.RunID, 1)
+	if fin.Result == nil || fin.DiffIdentity != nil {
+		t.Fatalf("result %v, diff_identity %v, want a result without identity", fin.Result, fin.DiffIdentity)
+	}
+}
+
 func TestStartWithReadonlyRepositoriesSkipsThoseThePolicyDoesNotAllow(t *testing.T) {
 	g := newRig(t, func(o *runner.Options) {
 		o.Policy = wire.Policy{Repositories: []string{"example/shop", "example/billing"}}
