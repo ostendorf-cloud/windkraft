@@ -5,7 +5,7 @@ generate:
   models: true
   std-http-server: true
   strict-server: true
-  embedded-spec: true
+  embedded-spec: false
 output-options:
   # Keep the schemas no operation names, like AgentResult and the frames of the runner.
   skip-prune: true

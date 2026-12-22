@@ -26,6 +26,7 @@
     "packages/**",
     "docs/**",
     "api/openapi.yaml",
+    "api/*.go",
     "build/**",
     "compose.yaml",
     "compose.cache.yaml",
@@ -107,7 +108,9 @@
     "cmd/**",
     "internal/**",
     "go.mod",
-    "go.sum"
+    "go.sum",
+    "api/openapi.yaml",
+    "api/*.go"
   ],
   "generate": [
     "api/**",
@@ -124,6 +127,8 @@
     "internal/**",
     "go.mod",
     "go.sum",
+    "api/openapi.yaml",
+    "api/*.go",
     "compose.yaml",
     "skills/**"
   ],
@@ -132,6 +137,8 @@
     "internal/**",
     "go.mod",
     "go.sum",
+    "api/openapi.yaml",
+    "api/*.go",
     ".golangci.yaml"
   ],
   "go-test": [
@@ -141,6 +148,7 @@
     "go.sum",
     "compose.yaml",
     "api/openapi.yaml",
+    "api/*.go",
     "docs/04.reference/6.errors.md",
     "docs/02.guides/3.run-a-runner.md",
     "docs/de/02.guides/3.run-a-runner.md",
@@ -150,6 +158,7 @@
   "go-test-macos": [
     "go.mod",
     "go.sum",
+    "api/*",
     "cmd/runner/**",
     "internal/runner/**",
     "internal/api/gen/**",
@@ -174,19 +183,25 @@
     "cmd/**",
     "internal/**",
     "go.mod",
-    "go.sum"
+    "go.sum",
+    "api/openapi.yaml",
+    "api/*.go"
   ],
   "go-vuln": [
     "cmd/**",
     "internal/**",
     "go.mod",
-    "go.sum"
+    "go.sum",
+    "api/openapi.yaml",
+    "api/*.go"
   ],
   "host-setup": [
     "cmd/**",
     "internal/**",
     "go.mod",
     "go.sum",
+    "api/openapi.yaml",
+    "api/*.go",
     "compose.yaml"
   ],
   "image-build": [
@@ -202,6 +217,7 @@
     "packages/**",
     "docs/**",
     "api/openapi.yaml",
+    "api/*.go",
     "build/**",
     "compose.yaml",
     "compose.cache.yaml",
@@ -221,6 +237,7 @@
     "packages/**",
     "docs/**",
     "api/openapi.yaml",
+    "api/*.go",
     "build/**",
     "compose.yaml",
     "compose.cache.yaml",
@@ -296,6 +313,8 @@
     "internal/**",
     "go.mod",
     "go.sum",
+    "api/openapi.yaml",
+    "api/*.go",
     "build/**",
     "charts/**",
     "compose.yaml",
@@ -307,11 +326,14 @@
     "cmd/**",
     "internal/**",
     "go.mod",
-    "go.sum"
+    "go.sum",
+    "api/openapi.yaml",
+    "api/*.go"
   ],
   "runner-smoke-macos": [
     "go.mod",
     "go.sum",
+    "api/*",
     "scripts/check_runner_smoke.py",
     "cmd/runner/**",
     "cmd/windkraft/**",
@@ -327,6 +349,8 @@
     "internal/**",
     "go.mod",
     "go.sum",
+    "api/openapi.yaml",
+    "api/*.go",
     "scripts/check_runner_smoke.py"
   ],
   "runner-smoke-windows": [
@@ -334,6 +358,8 @@
     "internal/**",
     "go.mod",
     "go.sum",
+    "api/openapi.yaml",
+    "api/*.go",
     "scripts/check_runner_smoke.py"
   ],
   "scripts-lint": [
@@ -387,6 +413,8 @@
     "internal/**",
     "go.mod",
     "go.sum",
+    "api/openapi.yaml",
+    "api/*.go",
     "compose.yaml",
     "scripts/run_with_limit.py"
   ],
