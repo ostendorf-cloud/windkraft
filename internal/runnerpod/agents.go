@@ -14,8 +14,10 @@ import (
 	"hash"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -29,7 +31,9 @@ var errChecksum = errors.New("the download does not match the pinned checksum")
 type program struct {
 	// name is the directory below agents, binary the program and the name of the link.
 	name, version, binary string
-	// fetch puts the program into the directory, as the file binary.
+	// files are the files the program needs, binary among them.
+	files []string
+	// fetch puts the files into the directory.
 	fetch func(ctx context.Context, dir string) error
 }
 
@@ -38,7 +42,7 @@ func (o PrepareOptions) programs() ([]program, error) {
 	if !ok {
 		return nil, fmt.Errorf("there is no pinned version of %s", claudePackage)
 	}
-	out := []program{{name: "claude", version: claude.Version, binary: "claude", fetch: func(ctx context.Context, dir string) error {
+	out := []program{{name: "claude", version: claude.Version, binary: "claude", files: []string{"claude"}, fetch: func(ctx context.Context, dir string) error {
 		return o.fetchClaude(ctx, claude, dir)
 	}}}
 	for _, a := range []struct {
@@ -56,7 +60,7 @@ func (o PrepareOptions) programs() ([]program, error) {
 		if !ok {
 			return nil, fmt.Errorf("there is no pinned download of %s for the architecture %s", a.name, o.Arch)
 		}
-		out = append(out, program{name: a.name, version: agent.Version, binary: agent.Binary, fetch: func(ctx context.Context, dir string) error {
+		out = append(out, program{name: a.name, version: agent.Version, binary: agent.Binary, files: slices.Sorted(maps.Keys(agent.Files)), fetch: func(ctx context.Context, dir string) error {
 			return o.fetchArchive(ctx, agent, archive, dir)
 		}})
 	}
@@ -90,7 +94,7 @@ func (o PrepareOptions) install(ctx context.Context, agents string, p program) e
 	if err := os.MkdirAll(home, 0o755); err != nil { //nolint:gosec // the programs hold no secret
 		return fmt.Errorf("make %s: %w", home, err)
 	}
-	if isProgram(filepath.Join(target, p.binary)) {
+	if isComplete(target, p.files) {
 		log.Info("already installed")
 	} else {
 		// What an earlier start left behind.
@@ -124,6 +128,11 @@ func (o PrepareOptions) install(ctx context.Context, agents string, p program) e
 		return err
 	}
 	return removeOthers(home, p.version)
+}
+
+// isComplete reports whether the directory holds every file as a program.
+func isComplete(dir string, files []string) bool {
+	return !slices.ContainsFunc(files, func(name string) bool { return !isProgram(filepath.Join(dir, name)) })
 }
 
 func isProgram(path string) bool {
@@ -235,7 +244,7 @@ func (o PrepareOptions) fetchClaude(ctx context.Context, pkg setup.Package, dir 
 	return os.RemoveAll(unpacked)
 }
 
-// fetchArchive downloads a pinned archive, checks it and takes the program out.
+// fetchArchive downloads a pinned archive, checks it and takes the files out.
 func (o PrepareOptions) fetchArchive(ctx context.Context, agent setup.Agent, a setup.Archive, dir string) error {
 	var h hash.Hash
 	switch agent.Hash {
@@ -265,32 +274,48 @@ func (o PrepareOptions) fetchArchive(ctx context.Context, agent setup.Agent, a s
 	if _, err := archive.Seek(0, io.SeekStart); err != nil {
 		return err
 	}
-	return extract(archive, a.Member, filepath.Join(dir, agent.Binary))
+	targets := map[string]string{}
+	for name, member := range agent.Files {
+		targets[member] = filepath.Join(dir, name)
+	}
+	return extract(archive, targets)
 }
 
-// extract writes one file of a tar.gz as a program.
-func extract(archive io.Reader, member, target string) (err error) {
+// extract writes files of a tar.gz as programs, in one pass. targets maps the
+// path of each file in the archive to where it goes.
+func extract(archive io.Reader, targets map[string]string) error {
 	zipped, err := gzip.NewReader(archive)
 	if err != nil {
 		return fmt.Errorf("read the archive: %w", err)
 	}
 	files := tar.NewReader(zipped)
-	for {
+	missing := maps.Clone(targets)
+	for len(missing) > 0 {
 		h, err := files.Next()
 		if errors.Is(err, io.EOF) {
-			return fmt.Errorf("the archive has no file %s", member)
+			return fmt.Errorf("the archive has no file %s", slices.Sorted(maps.Keys(missing))[0])
 		}
 		if err != nil {
 			return fmt.Errorf("read the archive: %w", err)
 		}
-		if h.Typeflag != tar.TypeReg || strings.TrimPrefix(h.Name, "./") != member {
+		member := strings.TrimPrefix(h.Name, "./")
+		target, wanted := missing[member]
+		if h.Typeflag != tar.TypeReg || !wanted {
 			continue
 		}
-		out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o755) //nolint:gosec // a path below the staging directory
-		if err != nil {
+		if err := writeProgram(target, files); err != nil {
 			return err
 		}
-		_, cerr := io.Copy(out, files) //nolint:gosec // the archive has the pinned checksum
-		return errors.Join(cerr, out.Chmod(0o755), out.Close())
+		delete(missing, member)
 	}
+	return nil
+}
+
+func writeProgram(target string, content io.Reader) error {
+	out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o755) //nolint:gosec // a path below the staging directory
+	if err != nil {
+		return err
+	}
+	_, cerr := io.Copy(out, content) //nolint:gosec // the archive has the pinned checksum
+	return errors.Join(cerr, out.Chmod(0o755), out.Close())
 }

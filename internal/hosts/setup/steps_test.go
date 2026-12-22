@@ -218,6 +218,11 @@ func TestSetupThenRepeatChangesNothing(t *testing.T) {
 	if !r.fake.Active || !r.fake.Enabled {
 		t.Error("the service is not enabled and started")
 	}
+	for _, file := range []string{"codex", "codex-code-mode-host"} {
+		if path := codexDir(t) + "/" + file; !r.fake.Exists(path) {
+			t.Errorf("%s was not installed", path)
+		}
+	}
 	before := len(r.fake.Applied())
 	steps, ok = r.run(body)
 	if !ok {

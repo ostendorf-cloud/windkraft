@@ -122,6 +122,44 @@ func TestUpdateBumpsOnlyWhatChanged(t *testing.T) {
 	}
 }
 
+// codexDir is the folder of the pinned Codex on a host.
+func codexDir(t *testing.T) string {
+	t.Helper()
+	v, err := setup.LoadVersions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return "/opt/windkraft-runner/agents/codex/" + v.Agents["codex"].Version
+}
+
+// A host that an earlier release set up has the pinned Codex without its second program.
+func TestUpdateRepairsACodexWithoutItsSecondProgram(t *testing.T) {
+	r := newRig(t, "0.7.1")
+	r.setUp()
+	missing := codexDir(t) + "/codex-code-mode-host"
+	r.fake.Remove(missing)
+	r.reg.enabled = true
+	var steps []gen.HostStep
+	got := changes(t, r, func() {
+		var ok bool
+		if steps, ok = r.update(t.Context()); !ok {
+			t.Fatalf("update failed: %+v", failedStep(steps))
+		}
+	})
+	if !r.fake.Exists(missing) {
+		t.Errorf("the update did not install %s: %v", missing, got)
+	}
+	got = changes(t, r, func() {
+		var ok bool
+		if steps, ok = r.update(t.Context()); !ok {
+			t.Fatalf("second update failed: %+v", failedStep(steps))
+		}
+	})
+	if m := step(steps, "agents").Message; !strings.Contains(m, "already done") {
+		t.Errorf("agents on the second update: %q, commands = %v", m, got)
+	}
+}
+
 func TestUpdateToANewReleaseRestartsTheService(t *testing.T) {
 	r := newRig(t, "0.7.1")
 	r.setUp()

@@ -36,15 +36,16 @@ type Package struct {
 type Archive struct {
 	URL string `yaml:"url"`
 	Sum string `yaml:"sum"`
-	// Member is the file of the archive that holds the program.
-	Member string `yaml:"member"`
 }
 
 // Agent is an agent program from its vendor.
 type Agent struct {
 	Version string `yaml:"version"`
-	// Binary is the name of the link in /usr/local/bin.
+	// Binary is the name of the link in /usr/local/bin. It is a key of Files.
 	Binary string `yaml:"binary"`
+	// Files maps the name of each installed file to its path in the archive,
+	// which is the same for every architecture.
+	Files map[string]string `yaml:"files"`
 	// Hash is sha256 or sha512.
 	Hash string `yaml:"hash"`
 	// Archives maps amd64 or arm64 to the download.

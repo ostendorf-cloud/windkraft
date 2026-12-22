@@ -51,7 +51,8 @@ type Input struct {
 	Dir string
 }
 
-// Preflight checks the host before a run: every agent program runs, every
+// Preflight checks the host before a run: every agent program runs, Codex has
+// the program it needs for shell commands, every
 // required plugin is loaded and git can sign a commit. It returns one sentence
 // per problem. An empty list means the run may start.
 func Preflight(ctx context.Context, run checks.Exec, in Input) []string {
@@ -66,6 +67,10 @@ func Preflight(ctx context.Context, run checks.Exec, in Input) []string {
 			problems = append(problems, fmt.Sprintf("the agent program %s does not run: %v", a.Program, err))
 		case out.ExitCode != 0:
 			problems = append(problems, fmt.Sprintf("the agent program %s does not run: --version exited with code %d%s", a.Program, out.ExitCode, tail(out.Stderr)))
+		case a.Type == "codex":
+			if p := codeModeHostProblem(a.Program, out.Stdout); p != "" {
+				problems = append(problems, p)
+			}
 		}
 	}
 	problems = append(problems, requiredPlugins(ctx, run, in)...)

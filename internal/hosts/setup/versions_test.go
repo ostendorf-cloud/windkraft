@@ -56,10 +56,25 @@ func TestVersionsFile(t *testing.T) {
 			}
 			for _, arch := range []string{"amd64", "arm64"} {
 				ar, ok := a.Archives[arch]
-				if !ok || !strings.HasPrefix(ar.URL, "https://") || ar.Member == "" || !hex(size).MatchString(ar.Sum) {
+				if !ok || !strings.HasPrefix(ar.URL, "https://") || !hex(size).MatchString(ar.Sum) {
 					t.Errorf("%s %s: %+v", name, arch, ar)
 				}
 			}
+		}
+	})
+	t.Run("agents name the files they install", func(t *testing.T) {
+		for name, a := range v.Agents {
+			if _, ok := a.Files[a.Binary]; !ok {
+				t.Errorf("%s: the binary %q is not among the files %v", name, a.Binary, a.Files)
+			}
+			for file, member := range a.Files {
+				if strings.Contains(file, "/") || member == "" {
+					t.Errorf("%s: file %q from %q", name, file, member)
+				}
+			}
+		}
+		if got := v.Agents["codex"].Files["codex-code-mode-host"]; got != "bin/codex-code-mode-host" {
+			t.Errorf("codex-code-mode-host comes from %q", got)
 		}
 	})
 	t.Run("chromium names follow the release", func(t *testing.T) {

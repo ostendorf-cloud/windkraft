@@ -5,6 +5,8 @@ package setup
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/ostendorf-cloud/windkraft/internal/hosts"
@@ -20,6 +22,9 @@ func (a chosenAgent) dir() string    { return agentsDir + "/" + a.name + "/" + a
 func (a chosenAgent) target() string { return a.dir() + "/" + a.Binary }
 func (a chosenAgent) link() string   { return "/usr/local/bin/" + a.Binary }
 
+// files are the names of the installed files, sorted so that the scripts are stable.
+func (a chosenAgent) files() []string { return slices.Sorted(maps.Keys(a.Files)) }
+
 func (st *state) chosenAgents() []chosenAgent {
 	var out []chosenAgent
 	if st.body.Agents.Codex != nil && *st.body.Agents.Codex {
@@ -31,9 +36,14 @@ func (st *state) chosenAgents() []chosenAgent {
 	return out
 }
 
-// agentInstalled reports whether the agent is installed at its pinned version and linked.
+// agentInstalled reports whether every file of the agent is installed at its pinned version and the program is linked.
 func (st *state) agentInstalled(ctx context.Context, a chosenAgent) (bool, error) {
-	res, err := st.h.sudo(ctx, fmt.Sprintf(`test -x %s && [ "$(readlink %s)" = %s ]`, hosts.Quote(a.target()), hosts.Quote(a.link()), hosts.Quote(a.target())), nil)
+	var test strings.Builder
+	for _, name := range a.files() {
+		fmt.Fprintf(&test, "test -x %s && ", hosts.Quote(a.dir()+"/"+name))
+	}
+	fmt.Fprintf(&test, `[ "$(readlink %s)" = %s ]`, hosts.Quote(a.link()), hosts.Quote(a.target()))
+	res, err := st.h.sudo(ctx, test.String(), nil)
 	if err != nil {
 		return false, err
 	}
@@ -74,17 +84,22 @@ func (st *state) agentsApply(ctx context.Context) error {
 		if !ok {
 			return fmt.Errorf("there is no pinned download of %s for the architecture %s", a.name, st.arch)
 		}
+		var members, installs strings.Builder
+		for _, name := range a.files() {
+			member := hosts.Quote(a.Files[name])
+			members.WriteString(" " + member)
+			fmt.Fprintf(&installs, "install -m 0755 -o root -g root \"$tmp\"/%s %s\n", member, hosts.Quote(a.dir()+"/"+name))
+		}
 		script := fmt.Sprintf(`set -eu
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 curl -fsSL --proto '=https' --retry 3 -o "$tmp/archive.tar.gz" %[1]s
 echo %[2]s"  $tmp/archive.tar.gz" | %[3]ssum -c - >/dev/null 2>&1 || exit %[4]d
-tar -xzf "$tmp/archive.tar.gz" -C "$tmp" %[5]s
+tar -xzf "$tmp/archive.tar.gz" -C "$tmp"%[5]s
 install -d -m 0755 -o root -g root %[6]s %[7]s %[8]s
-install -m 0755 -o root -g root "$tmp"/%[5]s %[9]s
-ln -sfn %[9]s %[10]s
-`, hosts.Quote(ar.URL), ar.Sum, a.Hash, exitBadChecksum, hosts.Quote(ar.Member),
-			agentsDir, agentsDir+"/"+a.name, hosts.Quote(a.dir()), hosts.Quote(a.target()), hosts.Quote(a.link()))
+%[9]sln -sfn %[10]s %[11]s
+`, hosts.Quote(ar.URL), ar.Sum, a.Hash, exitBadChecksum, members.String(),
+			agentsDir, agentsDir+"/"+a.name, hosts.Quote(a.dir()), installs.String(), hosts.Quote(a.target()), hosts.Quote(a.link()))
 		res, err := st.h.sudo(ctx, script, nil)
 		if err != nil {
 			return err

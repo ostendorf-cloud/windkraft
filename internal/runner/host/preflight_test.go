@@ -352,3 +352,106 @@ func TestPreflightLimitsFitInTheStartingTimeout(t *testing.T) {
 			host.HostTimeout, host.RepositoryTimeout, margin, total, engine.StartingTimeout)
 	}
 }
+
+// installCodex writes files into a folder: a native program starts as an ELF
+// file does, and the mode says whether it can be run.
+func installCodex(t *testing.T, dir, name, content string, mode os.FileMode) string {
+	t.Helper()
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, []byte(content), mode); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestPreflightCodeModeHost(t *testing.T) {
+	t.Parallel()
+	const native, wrapper = "\x7fELF program", "#!/bin/sh\nexec codex\n"
+	const second = "codex-code-mode-host"
+	tests := []struct {
+		name string
+		// files installs into dir and returns the program the runner is configured with.
+		files   func(t *testing.T, dir string) string
+		version string
+		missing bool
+	}{
+		{name: "both files", files: func(t *testing.T, dir string) string {
+			installCodex(t, dir, second, native, 0o700)
+			return installCodex(t, dir, "codex", native, 0o700)
+		}},
+		{name: "the second file is missing", missing: true, files: func(t *testing.T, dir string) string {
+			return installCodex(t, dir, "codex", native, 0o700)
+		}},
+		{name: "a newer version", version: "codex-cli 1.0.0", missing: true, files: func(t *testing.T, dir string) string {
+			return installCodex(t, dir, "codex", native, 0o700)
+		}},
+		{name: "the name of a release asset", missing: true, files: func(t *testing.T, dir string) string {
+			return installCodex(t, dir, "codex-x86_64-unknown-linux-musl", native, 0o700)
+		}},
+		{name: "the second file cannot be run", missing: true, files: func(t *testing.T, dir string) string {
+			installCodex(t, dir, second, native, 0o600)
+			return installCodex(t, dir, "codex", native, 0o700)
+		}},
+		{name: "a link to the program is followed", missing: true, files: func(t *testing.T, dir string) string {
+			link := filepath.Join(t.TempDir(), "codex")
+			if err := os.Symlink(installCodex(t, dir, "codex", native, 0o700), link); err != nil {
+				t.Fatal(err)
+			}
+			return link
+		}},
+		{name: "a script", files: func(t *testing.T, dir string) string {
+			return installCodex(t, dir, "codex", wrapper, 0o700)
+		}},
+		{name: "a link to another program", files: func(t *testing.T, dir string) string {
+			link := filepath.Join(dir, "codex")
+			if err := os.Symlink(installCodex(t, dir, "mise", native, 0o700), link); err != nil {
+				t.Fatal(err)
+			}
+			return link
+		}},
+		{name: "an older version", version: "codex-cli 0.178.9", files: func(t *testing.T, dir string) string {
+			return installCodex(t, dir, "codex", native, 0o700)
+		}},
+		{name: "a version that cannot be read", version: "codex", files: func(t *testing.T, dir string) string {
+			return installCodex(t, dir, "codex", native, 0o700)
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			// The temporary directory can lie behind a link, and the text names the resolved folder.
+			dir, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			program := tt.files(t, dir)
+			version := tt.version
+			if version == "" {
+				version = "codex-cli 0.179.0"
+			}
+			s := hostScript()
+			s.answers[program+" --version"] = checks.Output{Stdout: version + "\n"}
+			got := host.Preflight(t.Context(), s.exec, host.Input{Agents: []host.Agent{{Type: "codex", Program: program}}, Dir: t.TempDir()})
+			if !tt.missing {
+				if len(got) != 0 {
+					t.Fatalf("problems = %q, want none", got)
+				}
+				return
+			}
+			if len(got) != 1 {
+				t.Fatalf("problems = %q, want one", got)
+			}
+			number := strings.TrimPrefix(version, "codex-cli ")
+			for _, want := range []string{
+				"cannot run shell commands: " + filepath.Join(dir, second) + " is missing",
+				"Run Update for a host that windkraft set up",
+				"/releases/download/rust-v" + number + "/codex-package-",
+				"-C '" + dir + "' --strip-components=1 --no-same-owner bin/" + second,
+			} {
+				if !strings.Contains(got[0], want) {
+					t.Errorf("problem = %q, want it to hold %q", got[0], want)
+				}
+			}
+		})
+	}
+}
