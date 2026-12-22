@@ -1556,6 +1556,7 @@ func TestMergeOutsideTheQueue(t *testing.T) {
 		{"unknown until the looks end", outside, []step{unknown}, wire.OutcomeFailed, []string{"reports it as UNKNOWN, merge state UNKNOWN."}, 4},
 		{"a failed read, then a conflict", outside, []step{broken, conflicting}, wire.OutcomeFailed, []string{conflict}, 3},
 		{"the state cannot be read", outside, []step{broken}, wire.OutcomeFailed, []string{notQueuedLine + " The merge state could not be read: ", "boom"}, 4},
+		{"an answer without a state", outside, []step{{Stdout: "{}"}}, wire.OutcomeFailed, []string{notQueuedLine + " The merge state could not be read: ", "holds no state"}, 4},
 		{"removed without a reason", queueStep(true, "OPEN", false, 1, ""), []step{blocked}, wire.OutcomeFailed, []string{unnamed + " GitHub reports it as MERGEABLE, merge state BLOCKED."}, 2},
 		{"merged meanwhile", outside, []step{mergeStateStep("MERGED", "UNKNOWN", "UNKNOWN", false)}, wire.OutcomeOK, []string{"already merged"}, 1},
 		{"closed meanwhile", outside, []step{mergeStateStep("CLOSED", "UNKNOWN", "UNKNOWN", false)}, wire.OutcomeFailed, []string{"closed without a merge"}, 2},
@@ -1583,6 +1584,18 @@ func TestMergeOutsideTheQueue(t *testing.T) {
 			}
 		})
 	}
+	t.Run("timeout during the looks at UNKNOWN", func(t *testing.T) {
+		fakeGH(t, script{
+			View: []step{view("OPEN", "abc", "")}, Checks: []step{list("c", "pass")}, Merge: []step{{}},
+			Graphql: []step{outside}, MergeState: []step{unknown},
+		}, true)
+		c := newChecker()
+		c.Opts.Poll, c.Opts.MaxErrors = 20*time.Millisecond, 1_000_000
+		res := run(t, c, gen.MergePullRequest, 2*time.Second)
+		if res.Outcome != wire.OutcomeTimeout || res.Detail != notQueuedLine+"\nno result after 2s" {
+			t.Fatalf("got %+v", res)
+		}
+	})
 	t.Run("a conflict after the second try keeps the earlier lines", func(t *testing.T) {
 		first := removedStep(1, "failed_checks", baseSHA)
 		fakeGH(t, script{
@@ -1623,6 +1636,11 @@ func TestMergeTurnsAutoMergeOff(t *testing.T) {
 		{"after red checks", func(s *script) { s.Checks = []step{list("c", "fail")} }, 5 * time.Second, wire.OutcomeFailed, off, 1},
 		{"turning it off fails", func(s *script) { s.DisableAuto = []step{{Stderr: "HTTP 502", Exit: 1}} }, 5 * time.Second, wire.OutcomeFailed, "Auto-merge is still on: gh pr merge --disable-auto failed with exit code 1: HTTP 502", 1},
 		{"the read fails", func(s *script) { s.MergeState = []step{{Stderr: "boom", Exit: 1}} }, 5 * time.Second, wire.OutcomeFailed, "Auto-merge may still be on: gh pr view", 0},
+		{"an answer without a state", func(s *script) { s.MergeState = []step{{Stdout: "{}"}} }, 5 * time.Second, wire.OutcomeFailed, "Auto-merge may still be on: read gh pr view: the answer holds no state", 0},
+		{"set on a closed pull request", func(s *script) {
+			s.Graphql = []step{outside}
+			s.MergeState = []step{mergeStateStep("CLOSED", "UNKNOWN", "UNKNOWN", true)}
+		}, 5 * time.Second, wire.OutcomeFailed, "closed without a merge", 0},
 		{"not set", func(s *script) { s.MergeState = nil }, 5 * time.Second, wire.OutcomeFailed, "not merged", 0},
 		{"merged", func(s *script) { s.Graphql = []step{outside, queueStep(true, "MERGED", false, 0, "")} }, 5 * time.Second, wire.OutcomeOK, "", 0},
 	}

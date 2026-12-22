@@ -254,6 +254,9 @@ func (c *Checker) mergeState(ctx context.Context, pr PullRequest) (mergeState, e
 	if err := json.Unmarshal([]byte(out.Stdout), &st); err != nil {
 		return mergeState{}, fmt.Errorf("read gh pr view: %w", err)
 	}
+	if st.State == "" {
+		return mergeState{}, errors.New("read gh pr view: the answer holds no state")
+	}
 	return st, nil
 }
 
