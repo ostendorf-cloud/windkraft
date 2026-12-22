@@ -77,6 +77,9 @@ func New(o Options) *Sender {
 	}
 	if s.client == nil {
 		s.client = &http.Client{
+			// Closing the idle connections of the shared transport, as
+			// httptest.Server.Close does, can break a post of this sender.
+			Transport:     http.DefaultTransport.(*http.Transport).Clone(),
 			Timeout:       requestTimeout,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		}
