@@ -160,6 +160,7 @@ type fakeReports struct {
 	started      chan uuid.UUID
 	refused      chan refusedCall
 	ready        chan uuid.UUID
+	caught       chan caughtCall
 	// refuseIgnored makes RunRefused answer that the frame changed nothing.
 	refuseIgnored   bool
 	finished        chan finishedCall
@@ -170,7 +171,7 @@ type fakeReports struct {
 
 func newFakeReports() *fakeReports {
 	return &fakeReports{
-		hellos: make(chan engine.Hello, 64), disconnected: make(chan uuid.UUID, 64), started: make(chan uuid.UUID, 64), refused: make(chan refusedCall, 64), ready: make(chan uuid.UUID, 64),
+		hellos: make(chan engine.Hello, 64), disconnected: make(chan uuid.UUID, 64), started: make(chan uuid.UUID, 64), refused: make(chan refusedCall, 64), ready: make(chan uuid.UUID, 64), caught: make(chan caughtCall, 64),
 		finished: make(chan finishedCall, 64), checksFinished: make(chan checkCall, 64), checksRepeating: make(chan repeatCall, 64), cleanupFinished: make(chan cleanupCall, 64),
 	}
 }
@@ -233,6 +234,17 @@ func (f *fakeReports) RunRefused(_ context.Context, runnerID, runID uuid.UUID, r
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return !f.refuseIgnored, nil
+}
+
+func (f *fakeReports) SecretCaught(_ context.Context, runnerID, runID uuid.UUID, c engine.SecretCatch) error {
+	f.caught <- caughtCall{runnerID, runID, c}
+	return nil
+}
+
+// caughtCall is one call of SecretCaught.
+type caughtCall struct {
+	RunnerID, RunID uuid.UUID
+	Catch           engine.SecretCatch
 }
 
 func (f *fakeReports) RunFinished(ctx context.Context, id uuid.UUID, r engine.RunFinished) error {

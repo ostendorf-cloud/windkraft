@@ -132,3 +132,29 @@ func TestReturnOf(t *testing.T) {
 		})
 	}
 }
+
+func TestLastRunError(t *testing.T) {
+	t.Parallel()
+	result := func(key string) brief.Comment { return brief.Comment{Kind: "result", StepKey: key, Body: "Done."} }
+	note := func(code, body string) brief.Comment {
+		return brief.Comment{Kind: "system", Code: code, StepKey: "implement", Body: body}
+	}
+	repeated, failed := note(CodeRunRepeated, "first"), note(CodeAttentionPrefix+ReasonRunFailed, "second")
+	person := brief.Comment{Kind: "comment", Body: "Please hurry."}
+	for name, c := range map[string]struct {
+		comments []brief.Comment
+		want     string
+	}{
+		"a repeat":                    {[]brief.Comment{result("plan"), repeated, person}, "first"},
+		"a retry after two failures":  {[]brief.Comment{repeated, failed, person}, "second"},
+		"a result followed":           {[]brief.Comment{repeated, result("implement")}, ""},
+		"the note of another step":    {[]brief.Comment{{Kind: "system", Code: CodeRunRepeated, StepKey: "plan", Body: "x"}}, ""},
+		"another note":                {[]brief.Comment{note("branch_named", "x")}, ""},
+		"no comment":                  {nil, ""},
+		"a later note of another run": {[]brief.Comment{repeated, note("branch_named", "x")}, "first"},
+	} {
+		if got := lastRunError(c.comments, "implement"); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+}

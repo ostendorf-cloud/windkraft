@@ -57,6 +57,9 @@ type Options struct {
 	HubClock          runnerhub.Clock
 	HeartbeatInterval time.Duration
 	HeartbeatTimeout  time.Duration
+	// WebhookClient calls the webhooks of users. The default reaches public
+	// addresses only; a test sets one that reaches its receiver.
+	WebhookClient *http.Client
 }
 
 // App is the built server.
@@ -103,7 +106,7 @@ func New(o Options) (*App, error) {
 	pushService := push.New(push.Options{
 		Pool: o.Pool, PublicKey: cfg.VAPID.PublicKey, PrivateKey: cfg.VAPID.PrivateKey.Reveal(), Subject: cfg.VAPID.Subject, Logger: o.Logger,
 	})
-	channels := map[string]notify.Channel{notify.ChannelWebhook: notify.NewWebhook(o.Pool, nil, o.Logger)}
+	channels := map[string]notify.Channel{notify.ChannelWebhook: notify.NewWebhook(o.Pool, o.WebhookClient, o.Logger)}
 	if pushService.Enabled() {
 		channels[notify.ChannelPush] = pushService
 	}

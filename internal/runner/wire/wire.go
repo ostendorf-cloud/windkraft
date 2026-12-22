@@ -58,6 +58,7 @@ const (
 	TypeStarted         = "started"
 	TypeRefused         = "refused"
 	TypeReady           = "ready"
+	TypeSecretCaught    = "secret_caught"
 	TypeFinished        = "finished"
 	TypeFinishedAck     = "finished_ack"
 	TypeStop            = "stop"
@@ -305,6 +306,28 @@ func ValidRepositoryAddress(raw string) bool {
 type Ready struct {
 	Type string `json:"type"`
 }
+
+// SecretCaught tells that the runner found a secret in a text of a run and
+// removed it, or refused to push it. It never holds the value. It is sent once
+// per run and login. A server that does not know the frame ignores it.
+type SecretCaught struct {
+	Type  string    `json:"type"`
+	RunID uuid.UUID `json:"run_id"`
+	// Place is where it was found: one of the Place constants.
+	Place string `json:"place"`
+	// Source is where the value comes from: one of the Source constants.
+	Source string `json:"source"`
+	// Name is the variable, or the kind of token of a pattern. It is empty for a login the source names.
+	Name string `json:"name"`
+}
+
+// The places a secret is found in.
+const (
+	PlaceOutput = "output"
+	PlaceResult = "result"
+	PlaceError  = "error"
+	PlaceCommit = "commit"
+)
 
 // MaxRefusedReason is the longest reason of a refused frame, in characters.
 const MaxRefusedReason = 2000

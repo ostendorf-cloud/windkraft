@@ -105,8 +105,9 @@ func (a fakeAdapter) Type() gen.AgentType {
 	}
 	return a.agentType
 }
-func (fakeAdapter) Probe() error    { return nil }
-func (fakeAdapter) Resumable() bool { return true }
+func (fakeAdapter) Probe() error      { return nil }
+func (fakeAdapter) Resumable() bool   { return true }
+func (fakeAdapter) EnvVars() []string { return agent.Claude{}.EnvVars() }
 func (a fakeAdapter) Command(spec agent.Spec) (agent.Command, error) {
 	return agent.Command{Path: a.bin, Args: []string{"--model", spec.Model, "--session", spec.SessionID, fmt.Sprintf("--resume=%v", spec.Resume)}}, nil
 }
@@ -124,6 +125,9 @@ type server struct {
 	cancel context.CancelFunc
 	done   chan error
 }
+
+// ghLogin is what the runner takes for the login of gh of its host.
+const ghLogin = "value-of-the-gh-login-of-the-test"
 
 // world is the whole system of one test.
 type world struct {
@@ -153,6 +157,9 @@ type world struct {
 	settle time.Duration
 
 	run *runnerProc
+
+	// webhook receives the webhooks of the person.
+	webhook *receiver
 }
 
 // runnerProc is one start of the real runner.
@@ -193,6 +200,9 @@ func newWorldOf(t *testing.T, slots int, program gen.AgentType) *world {
 	w.fakeBin = testutil.BuildTool(t, "fakeagent")
 	w.workDir = t.TempDir()
 	w.dataDir = t.TempDir()
+
+	w.webhook = newReceiver(t)
+	w.exec(`INSERT INTO user_webhooks (user_id, url, secret, enabled) VALUES ($1, $2, 's', true)`, w.user.ID, w.webhook.srv.URL)
 
 	w.startServer("127.0.0.1:0")
 
@@ -265,7 +275,7 @@ func (w *world) startServer(addr string) {
 	w.tokens = tokens
 	a, err := app.New(app.Options{
 		Config: cfg, Pool: w.pool, Logger: w.logger, Auth: tokens, Sessions: allowAll{user: w.user}, Lifecycle: lifecycle,
-		Now: w.clock.Now, Tick: 50 * time.Millisecond,
+		Now: w.clock.Now, Tick: 50 * time.Millisecond, WebhookClient: w.webhook.srv.Client(),
 	})
 	if err != nil {
 		w.t.Fatalf("app.New: %v", err)
@@ -384,6 +394,9 @@ func (w *world) startRunner(token string) {
 	r := runner.New(runner.Options{
 		ConnectURL: "ws://" + w.addr + "/v1/runner/connect", Token: rconfig.Secret(token), Version: "0.0.1-e2e", Workspace: ws,
 		Adapters: []agent.Adapter{fakeAdapter{bin: w.fakeBin, agentType: w.program}},
+		AgentEnv: []string{"FAKE_AGENT_DIR"},
+		// The login of gh of the host never enters a test.
+		GitHubToken: func(context.Context) (string, error) { return ghLogin, nil },
 		Checker: &checks.Checker{
 			Exec: checks.OSExec(w.t.TempDir()),
 			Opts: checks.Options{Poll: 20 * time.Millisecond, NoChecksGrace: 50 * time.Millisecond, MaxErrors: 3},

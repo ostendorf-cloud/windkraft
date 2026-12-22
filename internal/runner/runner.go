@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -57,6 +58,11 @@ type Options struct {
 	Workspace *workspace.Workspace
 	// Adapters are the agent programs this runner can start.
 	Adapters []agent.Adapter
+	// AgentEnv names variables of the environment of the runner an agent gets
+	// besides the ones every agent gets.
+	AgentEnv []string
+	// GitHubToken reads the login of gh, to find it in the texts of a run. Default "gh auth token".
+	GitHubToken func(ctx context.Context) (string, error)
 	// Policy limits the repositories.
 	Policy wire.Policy
 	// Checker runs the built-in checks.
@@ -190,6 +196,9 @@ func (o *Options) defaults() {
 	if o.SignInPromptWait <= 0 {
 		o.SignInPromptWait = 30 * time.Second
 	}
+	if o.GitHubToken == nil {
+		o.GitHubToken = ghAuthToken
+	}
 	if o.Logger == nil {
 		o.Logger = slog.New(slog.DiscardHandler)
 	}
@@ -227,6 +236,8 @@ type Runner struct {
 	sampler   *metrics.Sampler
 	signIn    signInState
 	ready     *readiness
+	// ghUnread is set while the login of gh cannot be read.
+	ghUnread atomic.Bool
 }
 
 // New creates a runner.
@@ -285,6 +296,7 @@ func Probe(ctx context.Context, adapters []agent.Adapter, hostProblems func(cont
 // and closes the connection. It returns nil after a shutdown and one of the
 // Err values when the server refused the runner.
 func (r *Runner) Run(ctx context.Context) error {
+	r.logWithheld(os.Environ())
 	r.recoverRuns(r.workCtx) //nolint:contextcheck // recovered runs belong to the runner, not to its caller
 
 	loopCtx, stopLoop := context.WithCancel(context.WithoutCancel(ctx))
@@ -556,7 +568,19 @@ func (r *Runner) limits(ctx context.Context) map[string][]wire.Limit {
 }
 
 func (r *Runner) buildHello(ctx context.Context) wire.Hello {
-	types, problems := Probe(ctx, r.o.Adapters, r.o.HostProblems)
+	var hostProblems func(context.Context) []string
+	if r.o.HostProblems != nil {
+		// Replaced before Probe cuts them, so no half of a secret stays.
+		hostProblems = func(ctx context.Context) []string {
+			found := r.o.HostProblems(ctx)
+			set := r.secretSet(ctx, "")
+			for i, p := range found {
+				found[i], _ = set.Redact(p)
+			}
+			return found
+		}
+	}
+	types, problems := Probe(ctx, r.o.Adapters, hostProblems)
 	h := wire.Hello{
 		Type: wire.TypeHello, Protocol: wire.Protocol, Version: clip(r.o.Version, 40),
 		AgentTypes: types, Problems: problems,
@@ -822,6 +846,7 @@ func (r *Runner) handleCheck(_ context.Context, f *wire.Check) { //nolint:contex
 			Rebase: func(ctx context.Context, branch, base, headSHA string) (string, error) {
 				return r.o.Workspace.RebaseBranch(ctx, workspace.RebaseInput{
 					TaskID: f.TaskID, RepositoryURL: f.RepositoryURL, Branch: branch, Base: base, Head: headSHA,
+					Secrets: r.secretSet(ctx, ""),
 				})
 			},
 			OnRepeat: func(names []string) {
@@ -830,6 +855,7 @@ func (r *Runner) handleCheck(_ context.Context, f *wire.Check) { //nolint:contex
 			},
 		})
 		if err == nil {
+			res.Detail, _ = r.secretSet(ctx, "").Redact(res.Detail)
 			r.log.Info("check finished", "check_id", f.CheckID, "action", f.Action, "outcome", res.Outcome)
 			r.emit(wire.CheckFinished{Type: wire.TypeCheckFinished, CheckID: f.CheckID, Outcome: res.Outcome, Detail: clip(res.Detail, 20000)}, f.CheckID)
 		} else {

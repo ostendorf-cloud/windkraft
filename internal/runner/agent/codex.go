@@ -53,6 +53,9 @@ func (c Codex) Probe() error {
 // hand it one. It resumes through Headless.ResumeWith with the ID of the stream.
 func (Codex) Resumable() bool { return false }
 
+// EnvVars are the variables of Codex.
+func (Codex) EnvVars() []string { return []string{"OPENAI_*", "CODEX_*"} }
+
 // sessionIDPattern is what a session ID of an agent may look like when the runner
 // keeps it: a bounded token that does not start with a dash, never a path or an option.
 var sessionIDPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]{0,127}$`)

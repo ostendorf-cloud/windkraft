@@ -30,7 +30,7 @@ WITH due AS (
     RETURNING d.id, d.notification_id, d.user_id, d.channel, d.push_subscription_id, d.attempts
 )
 SELECT c.id, c.notification_id, c.user_id, c.channel, c.push_subscription_id, c.attempts,
-       n.kind, n.reason, n.task_id, n.project_id, n.task_number, n.runner_id, n.title, n.created_at AS occurred_at
+       n.kind, n.reason, n.task_id, n.project_id, n.task_number, n.runner_id, n.title, n.secret, n.created_at AS occurred_at
 FROM claimed c
 JOIN notifications n ON n.id = c.notification_id
 ORDER BY c.id
@@ -55,6 +55,7 @@ type ClaimDeliveriesRow struct {
 	TaskNumber         *int64
 	RunnerID           *uuid.UUID
 	Title              string
+	Secret             []byte
 	OccurredAt         time.Time
 }
 
@@ -83,6 +84,7 @@ func (q *Queries) ClaimDeliveries(ctx context.Context, arg ClaimDeliveriesParams
 			&i.TaskNumber,
 			&i.RunnerID,
 			&i.Title,
+			&i.Secret,
 			&i.OccurredAt,
 		); err != nil {
 			return nil, err
@@ -203,8 +205,8 @@ func (q *Queries) GetUserWebhook(ctx context.Context, userID uuid.UUID) (GetUser
 
 const insertNotification = `-- name: InsertNotification :one
 
-INSERT INTO notifications (kind, reason, task_id, project_id, task_number, title, created_at, audience)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+INSERT INTO notifications (kind, reason, task_id, project_id, task_number, title, created_at, audience, secret)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 RETURNING id
 `
 
@@ -217,6 +219,7 @@ type InsertNotificationParams struct {
 	Title      string
 	CreatedAt  time.Time
 	Audience   string
+	Secret     []byte
 }
 
 // SPDX-License-Identifier: Elastic-2.0
@@ -230,6 +233,7 @@ func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotification
 		arg.Title,
 		arg.CreatedAt,
 		arg.Audience,
+		arg.Secret,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)

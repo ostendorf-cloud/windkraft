@@ -266,3 +266,15 @@ FROM tasks t
 WHERE t.state = 'active' AND t.step_status = 'checking'
   AND NOT EXISTS (SELECT 1 FROM checks c WHERE c.task_id = t.id AND c.state = 'pending')
 LIMIT @page_size::int;
+
+-- name: SecretCommentExists :one
+SELECT EXISTS (
+    SELECT 1 FROM comments WHERE run_id = @run_id AND code = 'secret_caught' AND body = @body
+);
+
+-- name: SecretNotificationExists :one
+SELECT EXISTS (
+    SELECT 1 FROM notifications
+    WHERE reason = 'secret_caught' AND secret ->> 'run_id' = @run_id::text
+      AND secret ->> 'source' = @source::text AND secret ->> 'name' = @name::text
+);

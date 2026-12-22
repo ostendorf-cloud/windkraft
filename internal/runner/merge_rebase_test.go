@@ -42,7 +42,7 @@ func TestCheckMergeRebasesAndSigns(t *testing.T) {
 	}
 	testutil.Git(t, p.Worktree, "add", "feature.txt")
 	testutil.Git(t, p.Worktree, "commit", "--quiet", "-m", "feat: feature")
-	if _, err := g.ws.Push(t.Context(), taskID, "windkraft/7", "main"); err != nil {
+	if _, err := g.ws.Push(t.Context(), taskID, "windkraft/7", "main", nil); err != nil {
 		t.Fatal(err)
 	}
 	old := strings.TrimSpace(testutil.Git(t, g.remote, "rev-parse", "windkraft/7"))

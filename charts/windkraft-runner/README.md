@@ -34,7 +34,7 @@ Kubernetes: `>=1.30.0-0`
 | claudeTokenSecretKey | string | `"token"` | Key in that Secret. |
 | claudeTokenSecretName | string | `""` | Name of an existing Secret with a token of Claude Code from `claude setup-token`. It becomes `CLAUDE_CODE_OAUTH_TOKEN`. Empty means you sign in inside the pod. |
 | codexEnabled | bool | `false` | Download Codex at the start and offer it to runs. Claude Code is always installed. |
-| extraEnv | list | `[]` | More environment variables of the runner, in the form of a container `env` list. An entry may use `valueFrom`. Agents see them too, except the ones that start with `WINDKRAFT_`. |
+| extraEnv | list | `[]` | More environment variables of the runner, in the form of a container `env` list. An entry may use `valueFrom`. An agent gets only the variables on the list of the runner: name any other one in an entry `WINDKRAFT_RUNNER_AGENT_ENV`, comma separated. |
 | fullnameOverride | string | `""` | Replaces the whole resource name prefix. |
 | hardeningEnabled | bool | `true` | Harden the pod and its containers: non-root user 65532, read-only root file system, no privilege escalation, all capabilities dropped, seccomp `RuntimeDefault`. With `false` the chart sets only `podSecurityContext` and `securityContext`. |
 | imageDigest | string | `""` | Digest of the runner image, for example `sha256:...`. It replaces the tag. |

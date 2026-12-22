@@ -241,6 +241,8 @@ func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcg
 		if ret.FromType == gen.StepTypeCheck {
 			in.Return.PullRequestURL = in.PullRequestURL
 		}
+	} else {
+		in.LastError = lastRunError(comments, step.Key)
 	}
 	for _, r := range readonly {
 		in.ReadonlyRepositories = append(in.ReadonlyRepositories, r.URL)

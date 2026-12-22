@@ -118,7 +118,7 @@ func TestAgentEnvWithAReadToken(t *testing.T) {
 		"PATH=/usr/bin", "TERM=dumb", "WINDKRAFT_RUNNER_TOKEN=secret",
 		agent.EnvServerURL + "=https://inherited.example.com", agent.EnvServer + "=https://inherited.example.com", agent.EnvToken + "=wkt_inherited", agent.EnvTokenFile + "=/home/me/personal-token",
 	}
-	env := agentEnv(base, prep, "https://api.example.com", "wkt_run", uuid.Nil)
+	env := agentEnv(base, claudeAllow, prep, "https://api.example.com", "wkt_run", uuid.Nil)
 
 	for name, want := range map[string]string{
 		agent.EnvServerURL: "https://api.example.com", agent.EnvServer: "https://api.example.com", agent.EnvToken: "wkt_run",
@@ -143,7 +143,7 @@ func TestAgentEnvWithoutAReadTokenSetsNeitherVariable(t *testing.T) {
 	t.Parallel()
 	prep := workspace.Prepared{BriefFile: "/run/brief.md", ResultFile: "/run/result.json"}
 	base := []string{"PATH=/usr/bin", agent.EnvServerURL + "=https://inherited.example.com", agent.EnvServer + "=https://inherited.example.com", agent.EnvToken + "=wkt_inherited", agent.EnvTokenFile + "=/home/me/personal-token"}
-	env := agentEnv(base, prep, "https://api.example.com", "", uuid.Nil)
+	env := agentEnv(base, claudeAllow, prep, "https://api.example.com", "", uuid.Nil)
 
 	for _, name := range []string{agent.EnvServerURL, agent.EnvServer, agent.EnvToken, agent.EnvTokenFile} {
 		if got, n := envValue(env, name); n != 0 {

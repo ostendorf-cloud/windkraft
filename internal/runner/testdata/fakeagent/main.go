@@ -65,6 +65,7 @@ func main() {
 		os.Exit(3)
 	}
 	mode, gate, dialogs, export, events := "ok", "", "", 0, ""
+	leaked := ""
 	for _, line := range strings.Split(string(brief), "\n") {
 		if v, ok := strings.CutPrefix(line, "mode="); ok {
 			mode = strings.TrimSpace(v)
@@ -77,6 +78,10 @@ func main() {
 		}
 		if v, ok := strings.CutPrefix(line, "export="); ok {
 			export, _ = strconv.Atoi(strings.TrimSpace(v))
+		}
+		// "leak=<part> <part>" is a secret the modes "leak" and "leak_commit" let slip.
+		if v, ok := strings.CutPrefix(line, "leak="); ok {
+			leaked = strings.Join(strings.Fields(v), "")
 		}
 		if v, ok := strings.CutPrefix(line, "gate="); ok {
 			gate = strings.TrimSpace(v)
@@ -135,6 +140,26 @@ func main() {
 			scripted = `{"outcome":"done","comment":"all good"}`
 		}
 		writeResult(resultPath, scripted)
+	case "leak":
+		// Prints its environment, the secret and the read token of the run, and puts the secret into the result.
+		for _, kv := range os.Environ() {
+			name, _, _ := strings.Cut(kv, "=")
+			fmt.Println("env " + name)
+		}
+		fmt.Printf("token %s read %s\n", leaked, os.Getenv("WINDKRAFT_TOKEN"))
+		commit(cwd)
+		writeResult(resultPath, `{"outcome":"done","comment":"the token is `+leaked+`"}`)
+	case "leak_commit":
+		if err := os.WriteFile(filepath.Join(cwd, "config.txt"), []byte("token "+leaked+"\n"), 0o600); err != nil {
+			os.Exit(5)
+		}
+		add := exec.Command("git", "add", "config.txt")
+		add.Dir = cwd
+		if out, err := add.CombinedOutput(); err != nil {
+			fmt.Printf("add failed: %v %s\n", err, out)
+		}
+		commit(cwd)
+		writeResult(resultPath, `{"outcome":"done","comment":"committed"}`)
 	case "ok_no_commit":
 		// Ends like "ok" but leaves the branch where it was.
 		if scripted == "" {

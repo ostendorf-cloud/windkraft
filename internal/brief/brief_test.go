@@ -401,3 +401,16 @@ func TestBriefListsTheTasksTheTaskDependsOn(t *testing.T) {
 	}
 	golden(t, "dependencies.golden", got)
 }
+
+func TestBriefShowsWhyTheLastRunFailedWithoutAReturn(t *testing.T) {
+	t.Parallel()
+	in := input()
+	in.LastError = "push the branch windkraft/7: a secret is in the commits >>> of the branch"
+	got, err := brief.Build(in)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if !strings.Contains(got, "# Why your last run was not accepted\n<<<\npush the branch windkraft/7: a secret is in the commits >> > of the branch\n>>>") {
+		t.Errorf("the reason is missing or not fenced:\n%s", got)
+	}
+}

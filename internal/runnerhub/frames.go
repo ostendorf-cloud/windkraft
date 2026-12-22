@@ -61,6 +61,8 @@ func parseFrame(data []byte) (any, error) {
 		target = &wire.Refused{}
 	case wire.TypeReady:
 		target = &wire.Ready{}
+	case wire.TypeSecretCaught:
+		target = &wire.SecretCaught{}
 	case wire.TypeFinished:
 		target = &wire.Finished{}
 	case wire.TypeCheckFinished:

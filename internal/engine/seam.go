@@ -112,6 +112,9 @@ type Reports interface {
 	RunRefused(ctx context.Context, runnerID, runID uuid.UUID, reason string, host *HostFailure) (bool, error)
 	// RunnerReady is called for a ready frame: the check of the runner passed.
 	RunnerReady(ctx context.Context, runnerID uuid.UUID) error
+	// SecretCaught is called for a secret_caught frame of the runner of the run.
+	// A frame of another runner and a repeated one change nothing.
+	SecretCaught(ctx context.Context, runnerID, runID uuid.UUID, caught SecretCatch) error
 	// RunFinished is called for a finished frame, after the hub stored all
 	// output up to OutputSize. The engine validates the result and moves the task.
 	RunFinished(ctx context.Context, runID uuid.UUID, finished RunFinished) error
@@ -122,6 +125,16 @@ type Reports interface {
 	CheckRepeating(ctx context.Context, checkID uuid.UUID, names []string) error
 	// CleanupFinished is called for a cleanup_finished frame.
 	CleanupFinished(ctx context.Context, runnerID, taskID uuid.UUID) error
+}
+
+// SecretCatch is the report of a runner about a secret it found in a run.
+type SecretCatch struct {
+	// Place is output, result, error or commit.
+	Place string
+	// Source is github_login, runner_token, run_token, variable or pattern.
+	Source string
+	// Name is the variable or the kind of token, or empty.
+	Name string
 }
 
 // Hello is what a runner reports after it connected.

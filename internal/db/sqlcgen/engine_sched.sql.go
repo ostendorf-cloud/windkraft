@@ -1188,6 +1188,45 @@ func (q *Queries) NextAttempt(ctx context.Context, sessionID uuid.UUID) (NextAtt
 	return i, err
 }
 
+const secretCommentExists = `-- name: SecretCommentExists :one
+SELECT EXISTS (
+    SELECT 1 FROM comments WHERE run_id = $1 AND code = 'secret_caught' AND body = $2
+)
+`
+
+type SecretCommentExistsParams struct {
+	RunID *uuid.UUID
+	Body  string
+}
+
+func (q *Queries) SecretCommentExists(ctx context.Context, arg SecretCommentExistsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, secretCommentExists, arg.RunID, arg.Body)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const secretNotificationExists = `-- name: SecretNotificationExists :one
+SELECT EXISTS (
+    SELECT 1 FROM notifications
+    WHERE reason = 'secret_caught' AND secret ->> 'run_id' = $1::text
+      AND secret ->> 'source' = $2::text AND secret ->> 'name' = $3::text
+)
+`
+
+type SecretNotificationExistsParams struct {
+	RunID  string
+	Source string
+	Name   string
+}
+
+func (q *Queries) SecretNotificationExists(ctx context.Context, arg SecretNotificationExistsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, secretNotificationExists, arg.RunID, arg.Source, arg.Name)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const taskHasStartedRun = `-- name: TaskHasStartedRun :one
 SELECT EXISTS (
     SELECT 1 FROM runs r JOIN sessions s ON s.id = r.session_id

@@ -3,6 +3,10 @@
 package runner
 
 import (
+	"bytes"
+	"context"
+	"errors"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
@@ -13,10 +17,75 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 )
 
+// claudeAllow is what a runner without extra names and without usage collection hands Claude Code.
+var claudeAllow = envAllow{own: agent.Claude{}.EnvVars()}
+
+func TestAgentEnvKeepsOnlyAllowedVariables(t *testing.T) {
+	t.Parallel()
+	passes := []string{
+		"PATH=/bin", "HOME=/home/x", "USER=x", "LC_ALL=C", "XDG_CONFIG_HOME=/c", "https_proxy=http://proxy", "SSL_CERT_FILE=/ca",
+		"MISE_DATA_DIR=/mise", "GIT_CONFIG_GLOBAL=/g", "SSH_AUTH_SOCK=/sock", "GH_CONFIG_DIR=/gh", "ANTHROPIC_API_KEY=a", "CLAUDE_CONFIG_DIR=/claude",
+		"DATABASE_URL=named",
+	}
+	stays := []string{
+		"MISE_GITHUB_TOKEN=m", "GITHUB_TOKEN=g", "GH_TOKEN=g", "OPENAI_API_KEY=o", "CODEX_HOME=/codex", "GEMINI_API_KEY=g",
+		"SOMETHING_ELSE=1", "GOPATH=/go", "DATABASE_URL_2=not-named",
+	}
+	allow := envAllow{own: agent.Claude{}.EnvVars(), extra: []string{"DATABASE_URL"}}
+	env := agentEnv(append(slices.Clone(passes), stays...), allow, workspace.Prepared{}, "", "", uuid.Nil)
+	for _, want := range passes {
+		if !slices.Contains(env, want) {
+			t.Errorf("%q did not reach the agent", want)
+		}
+	}
+	for _, gone := range stays {
+		if slices.Contains(env, gone) {
+			t.Errorf("%q reached the agent", gone)
+		}
+	}
+}
+
+func TestEveryProgramGetsItsOwnLoginOnly(t *testing.T) {
+	t.Parallel()
+	base := []string{"ANTHROPIC_API_KEY=1", "OPENAI_API_KEY=2", "CODEX_HOME=3", "GEMINI_API_KEY=4", "GOOGLE_API_KEY=5", "AGY_HOME=6", "OPENCODE_CONFIG=7", "OTEL_SERVICE_NAME=8"}
+	for _, c := range []struct {
+		program agent.Adapter
+		want    []string
+	}{
+		{agent.Claude{}, []string{"ANTHROPIC_API_KEY=1", "OTEL_SERVICE_NAME=8"}},
+		{agent.Codex{}, []string{"OPENAI_API_KEY=2", "CODEX_HOME=3"}},
+		{agent.Antigravity{}, []string{"GEMINI_API_KEY=4", "GOOGLE_API_KEY=5", "AGY_HOME=6"}},
+		{agent.OpenCode{}, []string{"OPENCODE_CONFIG=7"}},
+	} {
+		got := statusEnv(base, envAllow{own: c.program.EnvVars()})
+		if want := slices.Concat(c.want, []string{"TERM=xterm-256color"}); !slices.Equal(got, want) {
+			t.Errorf("%s: %v, want %v", c.program.Type(), got, want)
+		}
+	}
+}
+
+// The status and sign-in calls of agy use this environment and must not update it.
+func TestStatusEnvKeepsAgyFromUpdatingItself(t *testing.T) {
+	t.Parallel()
+	entry := agent.EnvAgyNoUpdate + "=" + agent.AgyNoUpdateValue
+	if got := statusEnv([]string{entry}, claudeAllow); !slices.Contains(got, entry) {
+		t.Errorf("%q is missing from %v", entry, got)
+	}
+}
+
+func TestWithheldNamesTheVariablesNoAgentGets(t *testing.T) {
+	t.Parallel()
+	r := New(Options{Adapters: []agent.Adapter{agent.Claude{}, agent.Codex{}}, AgentEnv: []string{"NAMED"}})
+	got := r.withheld([]string{"PATH=/bin", "ANTHROPIC_API_KEY=1", "OPENAI_API_KEY=2", "NAMED=3", "AGY_CLI_DISABLE_AUTO_UPDATE=true", "GOPATH=/go", "MISE_GITHUB_TOKEN=4", "WINDKRAFT_RUNNER_TOKEN=5"})
+	if want := []string{"GOPATH", "MISE_GITHUB_TOKEN"}; !slices.Equal(got, want) {
+		t.Errorf("withheld = %v, want %v", got, want)
+	}
+}
+
 func TestAgentEnvKeepsTheEnvironmentWithoutUsageCollection(t *testing.T) {
 	t.Parallel()
 	base := []string{"PATH=/bin", "OTEL_SERVICE_NAME=mine", "CLAUDE_CODE_ENABLE_TELEMETRY=1", "WINDKRAFT_RUNNER_TOKEN=secret", "TERM=dumb"}
-	env := agentEnv(base, workspace.Prepared{BriefFile: "/b", ResultFile: "/r"}, "", "", uuid.Nil)
+	env := agentEnv(base, claudeAllow, workspace.Prepared{BriefFile: "/b", ResultFile: "/r"}, "", "", uuid.Nil)
 	for _, want := range []string{"PATH=/bin", "OTEL_SERVICE_NAME=mine", "CLAUDE_CODE_ENABLE_TELEMETRY=1", "TERM=xterm-256color", "WINDKRAFT_BRIEF_FILE=/b"} {
 		if !slices.Contains(env, want) {
 			t.Errorf("%q is missing from %v", want, env)
@@ -35,7 +104,7 @@ func TestAgentEnvReplacesTheTelemetrySettingsWithUsageCollection(t *testing.T) {
 		"PATH=/bin", "OTEL_SERVICE_NAME=mine", "OTEL_EXPORTER_OTLP_ENDPOINT=https://collector.example", "OTEL_LOG_USER_PROMPTS=1",
 		"OTEL_LOG_TOOL_DETAILS=1", "CLAUDE_CODE_ENABLE_TELEMETRY=0", "HOME=/home/x",
 	}
-	env := agentEnv(base, workspace.Prepared{BriefFile: "/b", ResultFile: "/r"}, "", "", uuid.Nil, agent.Claude{}.TelemetryEnv("http://127.0.0.1:1/t/v1/logs")...)
+	env := agentEnv(base, claudeAllow, workspace.Prepared{BriefFile: "/b", ResultFile: "/r"}, "", "", uuid.Nil, agent.Claude{}.TelemetryEnv("http://127.0.0.1:1/t/v1/logs")...)
 	for _, kv := range env {
 		for _, gone := range []string{"OTEL_SERVICE_NAME", "OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_LOG_USER_PROMPTS", "OTEL_LOG_TOOL_DETAILS", "CLAUDE_CODE_ENABLE_TELEMETRY=0"} {
 			if strings.HasPrefix(kv, gone) {
@@ -54,7 +123,7 @@ func TestAgentEnvHoldsTheMarkerOfTheRunOnce(t *testing.T) {
 	t.Parallel()
 	id := uuid.New()
 	base := []string{"PATH=/bin", "WK_RUN_ID=" + uuid.NewString(), "WINDKRAFT_RUNNER_TOKEN=secret"}
-	env := agentEnv(base, workspace.Prepared{BriefFile: "/b", ResultFile: "/r"}, "", "", id, agent.Claude{}.TelemetryEnv("http://127.0.0.1:1/t/v1/logs")...)
+	env := agentEnv(base, claudeAllow, workspace.Prepared{BriefFile: "/b", ResultFile: "/r"}, "", "", id, agent.Claude{}.TelemetryEnv("http://127.0.0.1:1/t/v1/logs")...)
 	var got []string
 	for _, kv := range env {
 		if strings.HasPrefix(kv, agent.EnvRunMarker+"=") {
@@ -81,7 +150,7 @@ func TestAgentEnvKeepsAgyFromUpdatingItself(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			env := agentEnv(tt.base, workspace.Prepared{BriefFile: "/b", ResultFile: "/r"}, "", "", uuid.Nil)
+			env := agentEnv(tt.base, claudeAllow, workspace.Prepared{BriefFile: "/b", ResultFile: "/r"}, "", "", uuid.Nil)
 			var got []string
 			for _, kv := range env {
 				if strings.HasPrefix(kv, agent.EnvAgyNoUpdate+"=") {
@@ -98,7 +167,7 @@ func TestAgentEnvKeepsAgyFromUpdatingItself(t *testing.T) {
 func TestAgentEnvNamesTheTemporaryFolderOfTheRunAndNothingElse(t *testing.T) {
 	t.Parallel()
 	base := []string{"PATH=/bin", "TMPDIR=/inherited", "CLAUDE_CODE_TMPDIR=/inherited"}
-	env := agentEnv(base, workspace.Prepared{BriefFile: "/b", ResultFile: "/r", TempDir: "/work/tmp/1"}, "", "", uuid.Nil)
+	env := agentEnv(base, claudeAllow, workspace.Prepared{BriefFile: "/b", ResultFile: "/r", TempDir: "/work/tmp/1"}, "", "", uuid.Nil)
 	var got []string
 	for _, kv := range env {
 		if strings.HasPrefix(kv, "TMPDIR=") || strings.HasPrefix(kv, "CLAUDE_CODE_TMPDIR=") {
@@ -109,5 +178,24 @@ func TestAgentEnvNamesTheTemporaryFolderOfTheRunAndNothingElse(t *testing.T) {
 	want := []string{"CLAUDE_CODE_TMPDIR=/work/tmp/1", "TMPDIR=/work/tmp/1"}
 	if !slices.Equal(got, want) {
 		t.Errorf("temporary folder entries = %v, want %v", got, want)
+	}
+}
+
+func TestAnUnreadableLoginOfGhIsSaidOncePerChange(t *testing.T) {
+	t.Parallel()
+	var log bytes.Buffer
+	fail := true
+	r := New(Options{Logger: slog.New(slog.NewTextHandler(&log, nil)), GitHubToken: func(context.Context) (string, error) {
+		if fail {
+			return "", errors.New("not logged in")
+		}
+		return "", nil
+	}})
+	for _, f := range []bool{true, true, false, true, true} {
+		fail = f
+		r.secretSet(context.Background(), "")
+	}
+	if n := strings.Count(log.String(), "the login of gh cannot be read"); n != 2 {
+		t.Errorf("warned %d times, want 2:\n%s", n, log.String())
 	}
 }

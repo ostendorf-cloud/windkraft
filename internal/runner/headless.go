@@ -100,7 +100,9 @@ func (r *Runner) spoolLines(run *run, pipe io.Reader, mu *sync.Mutex, onLine fun
 			}
 			mu.Unlock()
 			if !over && onLine != nil {
-				onLine(line)
+				// What is read from the line is kept and sent on, so it is clean.
+				clean, _ := run.secretSet().Redact(string(line))
+				onLine([]byte(clean))
 			}
 			line, over = line[:0], false
 		}

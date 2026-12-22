@@ -2507,7 +2507,8 @@ paths:
         want any more gets `RunnerStop`. A run the server believed running and
         the hello does not list is `lost`. A lost run counts as a failed run:
         it is repeated once, a second loss or failure moves the task to
-        `needs_attention`.
+        `needs_attention`. When the runner finds a secret in a run it sends
+        `RunnerSecretCaught` at once, before the frame that ends the run.
 
         The runner sends `finished` after the last output frame. When the
         server received fewer bytes than `output_size`, it closes the
@@ -4278,7 +4279,7 @@ components:
           nullable: true
           description: |
             The stable code of a `system` comment, for example `run_repeated` or
-            `needs_attention.run_failed`. The web app translates it and shows `body`
+            `needs_attention.run_failed` or `secret_caught`. The web app translates it and shows `body`
             as the detail. `null` for every other kind.
         body: { type: string, description: Markdown. }
         created_at: { type: string, format: date-time }
@@ -4308,7 +4309,26 @@ components:
         Why a notification was sent. `human_step` and `needs_attention` are
         the reasons of `InboxReason`. `done`: the task is done.
         `runner_not_ready`: a runner cannot prepare runs. It is about no task.
-      enum: [human_step, needs_attention, done, runner_not_ready]
+        `secret_caught`: a runner found a secret in a run; see `secret`.
+      enum: [human_step, needs_attention, done, runner_not_ready, secret_caught]
+    NotificationSecret:
+      type: object
+      description: The secret a runner caught. It names the login to replace and never holds the value.
+      required: [source, name, runner]
+      properties:
+        source:
+          type: string
+          enum: [github_login, runner_token, variable, pattern]
+          description: >-
+            `github_login`: the login of `gh` on the runner. `runner_token`: the token of the runner.
+            `variable`: a variable of the runner. `pattern`: something that looks like a token, from a login
+            windkraft does not know.
+        name:
+          type: string
+          maxLength: 100
+          description: The name of the variable, or the kind of token of a `pattern`. Empty for the other sources.
+          example: DB_PASSWORD
+        runner: { type: string, description: The name of the runner., example: build-01 }
     InboxItem:
       type: object
       required: [task, project_name, reason, audience, waiting_since]
@@ -4975,13 +4995,22 @@ components:
       description: The JSON body of a web push. The service worker builds the text from `reason` in the locale of the subscription.
       required: [title, reason, locale]
       properties:
-        task_id: { type: string, format: uuid, description: Absent for `runner_not_ready`. }
-        task_number: { type: integer, description: Absent for `runner_not_ready`. }
-        title: { type: string, maxLength: 200, description: "The title of the task, or for `runner_not_ready` the name of the runner." }
+        task_id:
+          type: string
+          format: uuid
+          description: Absent for `runner_not_ready`, and for `secret_caught` of a run without a task.
+        task_number: { type: integer, description: Absent when `task_id` is. }
+        title:
+          type: string
+          maxLength: 200
+          description: >-
+            The title of the task, or for `runner_not_ready` the name of the runner. Empty for `secret_caught`
+            of a run without a task.
         reason: { $ref: "#/components/schemas/NotificationReason" }
         runner_id: { type: string, format: uuid, description: Present only for `runner_not_ready`. }
         cause: { $ref: "#/components/schemas/RunnerNotReadyCause" }
         locale: { type: string }
+        secret: { $ref: "#/components/schemas/NotificationSecret" }
 
     Webhook:
       type: object
@@ -5037,7 +5066,7 @@ components:
         and `X-Windkraft-Signature` (`sha256=` and the hex HMAC-SHA256 of the body
         under the secret). A delivery arrives at least once: drop a repeated
         `X-Windkraft-Delivery`.
-      required: [id, event, reason, task, occurred_at]
+      required: [id, event, reason, task, secret, occurred_at]
       properties:
         id: { type: string, format: uuid, description: The ID of the notification. }
         event:
@@ -5046,10 +5075,19 @@ components:
         reason:
           type: string
           nullable: true
-          enum: [human_step, needs_attention, null]
-          description: Why the task needs a person. `null` for `task.done`.
+          enum: [human_step, needs_attention, secret_caught, null]
+          description: >-
+            Why a person is needed. `null` for `task.done`. `secret_caught` comes with the event
+            `task.needs_person`, also for a run without a task.
+        secret:
+          nullable: true
+          description: Set for `secret_caught`, `null` otherwise.
+          allOf:
+            - $ref: "#/components/schemas/NotificationSecret"
         task:
           type: object
+          nullable: true
+          description: "`null` for `secret_caught` of a run without a task, such as a turn of a chat."
           required: [id, number, project_id, title]
           properties:
             id: { type: string, format: uuid }
@@ -5612,6 +5650,19 @@ components:
       description: The check of the host passed. The server gives the runner runs again.
       properties:
         type: { type: string, enum: [ready] }
+    RunnerSecretCaught:
+      type: object
+      required: [type, run_id, place, source, name]
+      description: >-
+        The runner found a secret in a text of a run and removed it, or refused to push it. It never holds
+        the value. It is sent once per run and login. The server writes a comment on the task and, except for
+        the token of a run, notifies the owner. A server that does not know the frame ignores it.
+      properties:
+        type: { type: string, enum: [secret_caught] }
+        run_id: { type: string, format: uuid }
+        place: { type: string, enum: [output, result, error, commit] }
+        source: { type: string, enum: [github_login, runner_token, run_token, variable, pattern] }
+        name: { type: string, maxLength: 100, description: "The variable or the kind of token, or empty." }
     RunnerFinishedAck:
       type: object
       required: [type, run_id]

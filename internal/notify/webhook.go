@@ -12,8 +12,10 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
@@ -100,21 +102,33 @@ func Body(notificationID string, n engine.Notification) ([]byte, error) {
 		Title     string `json:"title"`
 	}
 	type payload struct {
-		ID         string  `json:"id"`
-		Event      string  `json:"event"`
-		Reason     *string `json:"reason"`
-		Task       taskRef `json:"task"`
-		OccurredAt string  `json:"occurred_at"`
+		ID         string                  `json:"id"`
+		Event      string                  `json:"event"`
+		Reason     *string                 `json:"reason"`
+		Task       *taskRef                `json:"task"`
+		Secret     *gen.NotificationSecret `json:"secret"`
+		OccurredAt string                  `json:"occurred_at"`
 	}
 	p := payload{
 		ID: notificationID, Event: "task." + string(n.Kind),
-		Task:       taskRef{ID: n.TaskID.String(), Number: n.TaskNumber, ProjectID: n.ProjectID.String(), Title: n.Title},
+		Secret:     Secret(n),
 		OccurredAt: n.OccurredAt.UTC().Format("2006-01-02T15:04:05.999999999Z07:00"),
 	}
 	if n.Reason != "" {
 		p.Reason = &n.Reason
 	}
+	if n.TaskID != uuid.Nil {
+		p.Task = &taskRef{ID: n.TaskID.String(), Number: n.TaskNumber, ProjectID: n.ProjectID.String(), Title: n.Title}
+	}
 	return json.Marshal(p)
+}
+
+// Secret is the field `secret` of both payloads: null unless a secret was caught.
+func Secret(n engine.Notification) *gen.NotificationSecret {
+	if n.Secret == nil {
+		return nil
+	}
+	return &gen.NotificationSecret{Source: gen.NotificationSecretSource(n.Secret.Source), Name: n.Secret.Name, Runner: n.Secret.Runner}
 }
 
 // hostOf returns the host of a URL, for the log. It is empty when the URL does not parse.
