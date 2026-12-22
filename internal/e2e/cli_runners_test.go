@@ -6,7 +6,10 @@ package e2e
 
 import (
 	"errors"
+	"net/http"
 	"testing"
+
+	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	windkraftcli "github.com/ostendorf-cloud/windkraft/internal/cli"
@@ -68,7 +71,7 @@ func TestATokenDisablesAndEnablesARunner(t *testing.T) {
 }
 
 // TestATokenDeletesARunner deletes a connected runner the way `windkraft runners delete` does: it
-// is refused while enabled, then it is gone and its connection ends.
+// is refused while enabled, and while work of a task may exist only there until that is confirmed.
 func TestATokenDeletesARunner(t *testing.T) {
 	w := newWorld(t, 1)
 	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "cli", nil)
@@ -76,6 +79,21 @@ func TestATokenDeletesARunner(t *testing.T) {
 		t.Fatalf("CreateAPIToken: %v", err)
 	}
 	c := windkraftcli.NewClient(windkraftcli.Config{Server: "http://" + w.addr, Token: windkraftcli.Secret(secret)}, "e2e")
+
+	// A stopped run leaves a task whose work may exist only on the runner.
+	w.script(agentEntry{Mode: "hang"})
+	task := w.newTask("Stopped")
+	var run uuid.UUID
+	w.eventually("a running run", func() bool {
+		got := w.task(task.Id)
+		if got.CurrentRunId == nil || w.starts() == 0 {
+			return false
+		}
+		run = *got.CurrentRunId
+		return true
+	})
+	post[gen.Run](w, "/runs/"+run.String()+"/stop", nil, http.StatusOK)
+	w.waitState(task.Id, "needs_attention")
 
 	var problem *windkraftcli.ProblemError
 	if err := c.DeleteRunner(t.Context(), w.runner.Id, false); !errors.As(err, &problem) || problem.Code != gen.InvalidState {
@@ -87,8 +105,35 @@ func TestATokenDeletesARunner(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("disable: %v", err)
 	}
-	if err := c.DeleteRunner(t.Context(), w.runner.Id, false); err != nil {
+	err = c.DeleteRunner(t.Context(), w.runner.Id, false)
+	if !errors.As(err, &problem) || problem.Code != gen.CommitsMayBeLost || len(problem.Tasks) != 1 || problem.Tasks[0].Id != task.Id {
+		t.Fatalf("delete with work at risk = %v", err)
+	}
+	// Without an upgrade the server does not connect the runner, it only checks the token.
+	connect := func() int {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+w.addr+"/v1/runner/connect", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+w.token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+	if got := connect(); got == http.StatusUnauthorized {
+		t.Fatalf("the token is refused before the delete: %d", got)
+	}
+	if err := c.DeleteRunner(t.Context(), w.runner.Id, true); err != nil {
 		t.Fatalf("delete: %v", err)
+	}
+	if got := connect(); got != http.StatusUnauthorized {
+		t.Errorf("connect with the token of the deleted runner = %d, want 401", got)
+	}
+	if got := w.task(task.Id); got.RunnerId != nil {
+		t.Errorf("the task is still bound to %v", got.RunnerId)
 	}
 	runners, err := c.ListRunners(t.Context())
 	if err != nil || len(runners) != 0 {
