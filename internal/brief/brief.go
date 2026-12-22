@@ -109,6 +109,9 @@ type Input struct {
 	// Return is why the step runs again, when another step sent the task back.
 	// It does not depend on Resume: a fresh session needs it too.
 	Return *ReturnReason
+	// LastError is why the last run of this step failed, when no other step
+	// sent the task back: a repeat, or a Retry by a person.
+	LastError string
 
 	// Dependencies are the tasks the task depends on.
 	Dependencies []Dependency
@@ -192,6 +195,8 @@ func prepare(in Input) view {
 		r.Repeated = cut(r.Repeated, MaxCommentChars)
 		v.Back = &r
 	}
+
+	v.LastError = cut(in.LastError, MaxCommentChars)
 
 	// The time of the last result of this step, to mark the comments of people.
 	var lastResult time.Time

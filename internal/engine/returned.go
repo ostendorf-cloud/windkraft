@@ -15,7 +15,24 @@ type Return struct {
 	Comment  brief.Comment // the result or answer that sent the task back
 	FromType gen.StepType  // type of the sending step
 	From     gen.Step      // the sending step
-	Repeated string        // detail of the newest run_repeated note after it, if any
+	Repeated string        // why the last run of the step failed after it, if it did
+}
+
+// lastRunError is why the last run of a step failed: the detail of the newest
+// note about a failed run of the step that no result or answer follows. It is
+// the note of a repeat, or the one of the second failure, after which a person
+// chose Retry. It is empty when the last run did not fail.
+func lastRunError(comments []brief.Comment, stepKey string) string {
+	for i := len(comments) - 1; i >= 0; i-- {
+		c := comments[i]
+		if (c.Kind == "result" || c.Kind == "response") && c.StepKey != "" {
+			return ""
+		}
+		if c.Kind == "system" && c.StepKey == stepKey && (c.Code == CodeRunRepeated || c.Code == CodeAttentionPrefix+ReasonRunFailed) {
+			return c.Body
+		}
+	}
+	return ""
 }
 
 // EarlierTarget returns the step an outcome of the step from leads back to: a
@@ -57,11 +74,5 @@ func returnOf(comments []brief.Comment, steps []gen.Step, stepKey string) (Retur
 		return Return{}, false
 	}
 	from := slices.IndexFunc(steps, func(s gen.Step) bool { return s.Key == c.StepKey })
-	r := Return{Comment: c, FromType: steps[from].Type, From: steps[from]}
-	for _, n := range comments[last+1:] {
-		if n.Kind == "system" && n.Code == CodeRunRepeated && n.StepKey == stepKey {
-			r.Repeated = n.Body
-		}
-	}
-	return r, true
+	return Return{Comment: c, FromType: steps[from].Type, From: steps[from], Repeated: lastRunError(comments, stepKey)}, true
 }

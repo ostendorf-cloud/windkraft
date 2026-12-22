@@ -35,7 +35,12 @@ The step {{.StepName}} sent the task back with the outcome `{{.Outcome}}`{{if no
 >>>
 {{if .PullRequestURL}}The checks of the pull request: {{.PullRequestURL}}/checks
 {{end}}{{if .Repeated}}Your last run was not accepted: <<<{{data .Repeated}}>>>
-{{end}}{{end}}{{if eq .AskLevel "owner_decisions"}}
+{{end}}{{end}}{{with .LastError}}
+# Why your last run was not accepted
+<<<
+{{data .}}
+>>>
+{{end}}{{if eq .AskLevel "owner_decisions"}}
 # How much you ask
 The person asks you to ask only what is a decision of the owner: scope, cost, a public interface, or something that cannot be undone. Look for every other answer first in the repository, its conventions and the earlier comments. Decide the rest yourself and list each such decision with its reason under the heading "Assumptions" in your comment.
 {{end}}{{if .ReadonlyRepositories}}
