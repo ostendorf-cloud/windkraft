@@ -125,6 +125,17 @@ INSERT INTO host_operations (host_id, kind, state, steps, started_by, started_at
  {"key":"connect","state":"succeeded","message":"Connected to build-03.example.com:22 as windkraft. The host key matches the pinned one.","started_at":null,"ended_at":null},
  {"key":"sign-in","state":"succeeded","message":"Choose the account of each agent and sign in on the page Hosts, in the section Accounts and sign-in of this host. A signed-out agent gets no run, and neither does one without an account. The commands to sign in on the host, as the user windkraft:\nclaude: sudo -u windkraft -i claude auth login\ncodex: sudo -u windkraft -i codex login --device-auth","started_at":null,"ended_at":null}]'::jsonb, pg_temp.u(101), pg_temp.ago(20), pg_temp.ago(14));
 
+-- The stored GitHub login. The secrets are no ciphertexts of any key, so nothing can be sent.
+UPDATE runner_login SET version = 4, git_name = 'Windkraft Demo Bot', git_email = 'demo_bot@example.com',
+    gh_token_ciphertext = pg_temp.hash('demo gh token'), signing_key_ciphertext = pg_temp.hash('demo signing key'),
+    signing_public_key = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAADemoSigningKeyNotReal windkraft',
+    plugins = '[{"marketplace":"example-org/skills","plugin":"example@skills","ref":"v1.0.0"}]'::jsonb,
+    git_name_version = 1, git_email_version = 1, plugins_version = 2, signing_key_version = 3, gh_token_version = 4,
+    updated_at = pg_temp.ago(60*2);
+-- build-01 has the current login, mac-mini one that is out of date, the other hosts none.
+UPDATE hosts SET login_version = 4, has_login = true WHERE id = pg_temp.u(1001);
+UPDATE hosts SET login_version = 2, has_login = true WHERE id = pg_temp.u(1003);
+
 INSERT INTO host_operations (host_id, kind, state, steps, started_by, started_at, ended_at) VALUES
 (pg_temp.u(1001), 'check', 'succeeded', '[
  {"key":"connect","state":"succeeded","message":"Connected to build-01.example.com:22 as windkraft. The host key matches the pinned one.","started_at":null,"ended_at":null},
