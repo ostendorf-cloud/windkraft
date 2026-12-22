@@ -30,10 +30,10 @@ test.describe('sessions', () => {
     await expect(running).toContainText('High thinking')
     await expect(page.getByRole('link', { name: /Fix login redirect/ })).not.toContainText('thinking')
 
-    await page.getByLabel('Show').selectOption('running')
+    await page.getByLabel('Show', { exact: true }).selectOption('running')
     await expect(page).toHaveURL(/scope=running/)
     await expect(page.getByRole('link', { name: /Fix login redirect/ })).toBeHidden()
-    await page.getByLabel('Show').selectOption('all')
+    await page.getByLabel('Show', { exact: true }).selectOption('all')
 
     await page.getByLabel('Runner').selectOption({ label: 'workstation' })
     await expect(page).toHaveURL(/runner=/)
@@ -194,7 +194,7 @@ test.describe('the terminal', () => {
     await expect(page.getByRole('status').filter({ hasText: 'Live' })).toBeVisible()
     const open = async () => ((await (await request.get(control('sockets'))).json()) as { open: number }).open
     await expect.poll(open).toBe(1)
-    await page.getByRole('link', { name: 'Tasks' }).click()
+    await page.getByRole('link', { name: 'Tasks', exact: true }).click()
     await expect.poll(open).toBe(0)
   })
 })

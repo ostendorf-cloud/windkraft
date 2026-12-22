@@ -122,7 +122,9 @@
     "state": "Status",
     "priority": "Priorität",
     "project": "Projekt",
-    "release": "Release"
+    "release": "Release",
+    "running": "Läuft",
+    "waitingForSlot": "Wartet auf einen Slot"
   },
   "task": {
     "state": {
@@ -348,7 +350,8 @@
     "empty": {
       "title": "Keine Aufgaben gefunden",
       "text": "Noch nichts da, oder keine Aufgabe passt zu den Filtern. Um eine anzulegen, wähle ein Projekt und beschreibe die Arbeit. Ein Agent beginnt damit am ersten Schritt des Workflows."
-    }
+    },
+    "waitingForSlot": "{count} Aufgabe wartet in allen Projekten auf einen Slot | {count} Aufgaben warten in allen Projekten auf einen Slot"
   },
   "sessions": {
     "scope": {
@@ -1464,7 +1467,9 @@
     "working": "Arbeit läuft",
     "paused": "pausiert bis {time}",
     "limit": "{percent}, {time}",
-    "unavailable": "k. A."
+    "unavailable": "k. A.",
+    "running": "{count} läuft | {count} laufen",
+    "runningLabel": "{count} läuft, Aufgaben anzeigen | {count} laufen, Aufgaben anzeigen"
   },
   "signIn": {
     "agent": {

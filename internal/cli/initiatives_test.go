@@ -83,7 +83,7 @@ func TestFindInitiative(t *testing.T) {
 	}
 }
 
-func TestStatusAsksThreeSmallQuestions(t *testing.T) {
+func TestStatusAsksFourSmallQuestions(t *testing.T) {
 	at := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
 	c, seen := newClient(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -96,6 +96,8 @@ func TestStatusAsksThreeSmallQuestions(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(gen.InboxDoneList{Total: 2, Items: []gen.InboxDoneItem{{Task: gen.TaskSummary{Number: 4, Title: "D"}, ProjectName: "p", DoneAt: at}}})
 		case "/v1/initiatives":
 			_ = json.NewEncoder(w).Encode(gen.InitiativeList{Items: []gen.InitiativeSummary{{Number: 1, Title: "I", State: gen.InitiativeStateAsking}}})
+		case "/v1/scheduler":
+			_ = json.NewEncoder(w).Encode(gen.Scheduler{RunningTasks: 24, Waiting: 3})
 		default:
 			t.Errorf("unexpected %s", r.URL.Path)
 		}
@@ -108,6 +110,7 @@ func TestStatusAsksThreeSmallQuestions(t *testing.T) {
 		"/v1/inbox?audience=owner&limit=10",
 		"/v1/inbox/done?limit=5",
 		"/v1/initiatives?limit=20&state=asking&state=concept_ready&state=waiting_for_owner&state=building",
+		"/v1/scheduler?",
 	}
 	if strings.Join(*seen, "\n") != strings.Join(want, "\n") {
 		t.Errorf("requests\n%s\nwant\n%s", strings.Join(*seen, "\n"), strings.Join(want, "\n"))
@@ -116,6 +119,9 @@ func TestStatusAsksThreeSmallQuestions(t *testing.T) {
 		t.Errorf("status = %+v", s)
 	}
 	raw, _ := json.Marshal(s)
+	if !strings.Contains(string(raw), `"running":24`) || !strings.Contains(string(raw), `"waiting_for_slot":3`) {
+		t.Errorf("status misses the counts: %s", raw)
+	}
 	for _, bad := range []string{"description", "rounds", "idea"} {
 		if strings.Contains(string(raw), bad) {
 			t.Errorf("status holds %q: %s", bad, raw)

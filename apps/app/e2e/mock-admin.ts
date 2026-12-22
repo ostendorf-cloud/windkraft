@@ -93,6 +93,7 @@ export function createAdmin(seed: Seed) {
     limit_pauses: [],
     budget_stops: [],
     waiting: 0,
+    running_tasks: 0,
   }
   let budgets: Schemas['Budget'][] = []
   let providerAccounts: Schemas['ProviderAccount'][] = []
@@ -116,6 +117,7 @@ export function createAdmin(seed: Seed) {
       limit_pauses: [{ account: 'personal', agent_type: 'claude', paused_until: '2026-12-17T18:00:00Z' }],
       budget_stops: [],
       waiting: 0,
+      running_tasks: 0,
     }
     budgets = []
     providerAccounts = [

@@ -114,7 +114,7 @@ test.describe('projects', () => {
     await row.getByRole('button', { name: 'Archive' }).click()
     await page.getByRole('alertdialog').getByRole('button', { name: 'Archive project' }).click()
     await expect(page.getByText('Project archived')).toBeVisible()
-    await page.getByLabel('Show').selectOption('archived')
+    await page.getByLabel('Show', { exact: true }).selectOption('archived')
     await expect(page).toHaveURL(/scope=archived/)
     await page.getByRole('button', { name: 'Restore' }).click()
     await expect(page.getByText('Project restored')).toBeVisible()

@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-// The line at the top of every page. Left: what needs the person, only when something does, and a dot while
-// work is in progress. Right: per provider the limit with the least left and when it resets. The spending
-// budget is never shown here.
+// The line at the top of every page. Left: what needs the person, only when something does, how many tasks
+// are running, and a dot while work is in progress. Right: per provider the limit with the least left and
+// when it resets. The spending budget is never shown here.
 const { t } = useI18n()
 const format = useFormat()
 const localePath = useLocalePath()
@@ -22,7 +22,9 @@ onMounted(() => {
 })
 onBeforeUnmount(() => clearInterval(timer))
 
-const left = computed(() => statusLineLeft(agentCounts(waiting.data.value, scheduler.data.value)))
+const left = computed(() =>
+  statusLineLeft(agentCounts(waiting.data.value, scheduler.data.value), scheduler.data.value?.running_tasks),
+)
 const statuses = computed(() => providerStatuses(accounts.data.value?.items, now.value))
 
 function text(status: ProviderStatus): string {
@@ -46,9 +48,18 @@ function text(status: ProviderStatus): string {
       <NuxtLink
         v-if="left.needYou !== null"
         :to="localePath('/inbox')"
-        class="font-medium underline-offset-4 hover:underline"
+        class="inline-flex min-h-6 items-center whitespace-nowrap font-medium underline-offset-4 hover:underline"
       >
         {{ t('statusLine.needYou', { count: left.needYou ?? 0 }, left.needYou ?? 0) }}
+      </NuxtLink>
+      <NuxtLink
+        v-if="left.running !== null"
+        :to="localePath({ path: '/tasks', query: { state: runningTaskFilter } })"
+        class="inline-flex min-h-6 items-center whitespace-nowrap tabular-nums text-muted-foreground underline-offset-4 hover:underline"
+        :aria-label="t('statusLine.runningLabel', { count: left.running ?? 0 }, left.running ?? 0)"
+        data-testid="status-running"
+      >
+        {{ t('statusLine.running', { count: left.running ?? 0 }, left.running ?? 0) }}
       </NuxtLink>
       <span
         v-if="left.working"

@@ -323,11 +323,17 @@ func TestStatus(t *testing.T) {
 			return s
 		}(), ProjectName: "Blog", Reason: gen.InboxReasonNeedsAttention, WaitingSince: created},
 	}
+	waitingForSlot := 3
 	prev := f.answer
 	f.answer = func(w http.ResponseWriter, r *http.Request) bool {
 		if r.Method == http.MethodGet && r.URL.Path == "/v1/inbox/done" {
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(gen.InboxDoneList{Total: 6, Items: []gen.InboxDoneItem{{Task: summary(40, uuid.New(), "Done one"), ProjectName: "shop-api", DoneAt: created}}})
+			return true
+		}
+		if r.Method == http.MethodGet && r.URL.Path == "/v1/scheduler" {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(gen.Scheduler{RunningTasks: 24, Waiting: waitingForSlot})
 			return true
 		}
 		return prev(w, r)
@@ -336,7 +342,7 @@ func TestStatus(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("exit %d: %s", r.code, r.errOut)
 	}
-	for _, want := range []string{"Needs you: 2", "#42  shop-api  human_step/approval  Plan the thing", "needs_attention/agent_blocked", "Finished, not seen: 6", "Done one", "Initiatives open: 2"} {
+	for _, want := range []string{"Needs you: 2", "Running: 24 (3 waiting for a slot)\n", "#42  shop-api  human_step/approval  Plan the thing", "needs_attention/agent_blocked", "Finished, not seen: 6", "Done one", "Initiatives open: 2"} {
 		if !strings.Contains(r.out, want) {
 			t.Errorf("status misses %q:\n%s", want, r.out)
 		}
@@ -347,6 +353,9 @@ func TestStatus(t *testing.T) {
 	paths := map[string]string{}
 	for _, req := range f.requests {
 		paths[req.URL.Path] = req.URL.RawQuery
+	}
+	if q, asked := paths["/v1/scheduler"]; !asked || q != "" {
+		t.Errorf("scheduler query = %q, asked %v", q, asked)
 	}
 	if q := paths["/v1/inbox"]; q != "audience=owner&limit=10" {
 		t.Errorf("inbox query = %q", q)
@@ -364,14 +373,22 @@ func TestStatus(t *testing.T) {
 			Total int               `json:"total"`
 			Items []json.RawMessage `json:"items"`
 		} `json:"needs_you"`
-		DoneUnseen  struct{ Total int } `json:"done_unseen"`
-		Initiatives []map[string]any    `json:"initiatives"`
+		Running        int                 `json:"running"`
+		WaitingForSlot int                 `json:"waiting_for_slot"`
+		DoneUnseen     struct{ Total int } `json:"done_unseen"`
+		Initiatives    []map[string]any    `json:"initiatives"`
 	}
-	if err := json.Unmarshal([]byte(r.out), &s); err != nil || s.NeedsYou.Total != 2 || len(s.NeedsYou.Items) != 2 || s.DoneUnseen.Total != 6 || len(s.Initiatives) != 2 {
+	if err := json.Unmarshal([]byte(r.out), &s); err != nil || s.NeedsYou.Total != 2 || len(s.NeedsYou.Items) != 2 || s.DoneUnseen.Total != 6 || s.Running != 24 || s.WaitingForSlot != 3 || len(s.Initiatives) != 2 {
 		t.Fatalf("json status: %v, %+v", err, s)
 	}
 	if strings.Contains(r.out, "description") || strings.Contains(r.out, "rounds") || strings.Contains(r.out, "idea") {
 		t.Errorf("status holds more than counts and short items:\n%s", r.out)
+	}
+
+	waitingForSlot = 0
+	r = run(t, envFor(srv), "", "status")
+	if !strings.Contains(r.out, "Running: 24\n") || strings.Contains(r.out, "waiting for a slot") {
+		t.Errorf("status with no waiting task:\n%s", r.out)
 	}
 }
 

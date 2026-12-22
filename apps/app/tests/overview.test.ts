@@ -351,12 +351,18 @@ describe('agentCounts', () => {
 
 describe('statusLineLeft', () => {
   it('shows what needs the person only when there is something', () => {
-    expect(statusLineLeft({ waiting: 0, working: 0 })).toEqual({ needYou: null, working: false })
-    expect(statusLineLeft({ waiting: 2, working: 0 })).toEqual({ needYou: 2, working: false })
+    expect(statusLineLeft({ waiting: 0, working: 0 })).toMatchObject({ needYou: null, working: false })
+    expect(statusLineLeft({ waiting: 2, working: 0 })).toMatchObject({ needYou: 2, working: false })
   })
 
   it('shows the dot while any run is running, whatever the count of the person', () => {
-    expect(statusLineLeft({ waiting: 0, working: 1 })).toEqual({ needYou: null, working: true })
-    expect(statusLineLeft({ waiting: 3, working: 4 })).toEqual({ needYou: 3, working: true })
+    expect(statusLineLeft({ waiting: 0, working: 1 })).toMatchObject({ needYou: null, working: true })
+    expect(statusLineLeft({ waiting: 3, working: 4 })).toMatchObject({ needYou: 3, working: true })
+  })
+
+  it('shows the running tasks also at zero, and nothing before the scheduler answered', () => {
+    const counts = { waiting: 0, working: 0 }
+    expect(statusLineLeft(counts).running).toBeNull()
+    for (const n of [0, 1, 24]) expect(statusLineLeft(counts, n).running).toBe(n)
   })
 })

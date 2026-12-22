@@ -73,9 +73,65 @@ func TestSchedulerStartsRunsInTheOrderOfTheContract(t *testing.T) {
 		t.Error("a task that ran before did not resume its session")
 	}
 	scheduler := decode[gen.Scheduler](t, e.do(http.MethodGet, "/scheduler", nil), http.StatusOK)
-	if scheduler.AgentTypes[0].Slots != 3 || scheduler.AgentTypes[0].Running != 3 || scheduler.Waiting != 2 {
+	if scheduler.AgentTypes[0].Slots != 3 || scheduler.AgentTypes[0].Running != 3 || scheduler.Waiting != 2 || scheduler.RunningTasks != 3 {
 		t.Errorf("scheduler = %+v", scheduler)
 	}
+}
+
+func TestRunningTasksAndTheStepStatusFilter(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	w := e.workflow("flow", "build")
+	project := e.project("shop", w.Id)
+	other := e.project("other", w.Id)
+	task := func(projectID uuid.UUID, title, status string) uuid.UUID {
+		id := e.newTask(projectID, title).Id
+		e.apply(id, engine.Command{Kind: engine.CmdStart})
+		e.exec("UPDATE tasks SET step_status = $2 WHERE id = $1", id, status)
+		return id
+	}
+	running := task(project.Id, "running", "running")
+	checking := task(project.Id, "checking", "checking")
+	task(project.Id, "waiting", "waiting")
+	task(project.Id, "with a person", "waiting_for_person")
+	elsewhere := task(other.Id, "running elsewhere", "running")
+
+	// A run that is no run of a task does not count.
+	e.runnerOf("r1", "personal", 3, true)
+	i := decode[gen.Initiative](t, e.do(http.MethodPost, "/initiatives", map[string]any{"title": "idea", "idea": "Pay by invoice."}), http.StatusCreated)
+	e.exec(`WITH s AS (
+			INSERT INTO sessions (initiative_id, step_key, step_name, runner_id, account, agent_type, model)
+			SELECT $1, 'concept', 'Concept', id, 'personal', 'claude', '' FROM runners LIMIT 1 RETURNING id)
+		INSERT INTO runs (session_id, attempt, state, started_at) SELECT id, 1, 'running', now() FROM s`, i.Id)
+
+	scheduler := decode[gen.Scheduler](t, e.do(http.MethodGet, "/scheduler", nil), http.StatusOK)
+	if scheduler.RunningTasks != 3 || scheduler.Waiting != 1 {
+		t.Errorf("running tasks = %d, waiting = %d, want 3 and 1", scheduler.RunningTasks, scheduler.Waiting)
+	}
+
+	list := func(query string) ([]uuid.UUID, *string) {
+		out := decode[gen.TaskList](t, e.do(http.MethodGet, "/tasks?"+query, nil), http.StatusOK)
+		ids := []uuid.UUID{}
+		for _, it := range out.Items {
+			ids = append(ids, it.Id)
+		}
+		return ids, out.NextCursor
+	}
+	filter := "step_status=running,checking"
+	if got, _ := list(filter); !slices.Equal(got, []uuid.UUID{elsewhere, checking, running}) {
+		t.Errorf("%s = %v", filter, got)
+	}
+	if got, _ := list(filter + "&project_id=" + project.Id.String()); !slices.Equal(got, []uuid.UUID{checking, running}) {
+		t.Errorf("one project = %v", got)
+	}
+	first, cursor := list(filter + "&limit=2")
+	if len(first) != 2 || cursor == nil {
+		t.Fatalf("first page = %v, cursor %v", first, cursor)
+	}
+	if rest, _ := list(filter + "&limit=2&cursor=" + *cursor); !slices.Equal(rest, []uuid.UUID{running}) {
+		t.Errorf("second page = %v", rest)
+	}
+	expectProblem(t, e.do(http.MethodGet, "/tasks?step_status=busy", nil), http.StatusBadRequest, gen.ValidationFailed)
 }
 
 func TestSchedulerPause(t *testing.T) {

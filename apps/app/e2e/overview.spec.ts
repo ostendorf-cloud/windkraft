@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 import AxeBuilder from '@axe-core/playwright'
-import type { Route } from '@playwright/test'
+import type { APIRequestContext, Page, Route } from '@playwright/test'
 import { apiOrigin, expect, signIn, taskId, test } from './fixtures'
 
 test.beforeEach(async ({ page: _page, context }) => {
@@ -217,6 +217,105 @@ test('on a phone needs you comes first and the page does not scroll sideways', a
   )
   expect(overflow).toBeLessThanOrEqual(0)
 })
+
+// The providers of the status line are list items too: a task row is one that opens a task.
+const taskRows = (page: Page) =>
+  page
+    .getByRole('main')
+    .getByRole('listitem')
+    .filter({ has: page.locator('a[href*="task="]') })
+
+const setStatus = (request: APIRequestContext, n: number, status: string) =>
+  request.post(`${apiOrigin}/__mock/step-status/${taskId(n)}/${status}`)
+
+test('the status line counts the running tasks and leads to exactly them', async ({ page, request }) => {
+  await setStatus(request, 3, 'checking')
+  await page.goto('/en-US/inbox')
+  const running = page.getByTestId('status-running')
+  await expect(running).toHaveText('2 running')
+  await expect(running).toHaveAccessibleName('2 running, show tasks')
+  await running.click()
+  await expect(page).toHaveURL(/\/tasks\?state=running/)
+  await expect(page.getByLabel('State')).toHaveValue('running')
+  const rows = taskRows(page)
+  await expect(rows).toHaveCount(2)
+  await expect(rows.filter({ hasText: 'Add cursor pagination' })).toHaveCount(1)
+  await expect(rows.filter({ hasText: 'Plan the export' })).toHaveCount(1)
+})
+
+test('the number of running tasks follows a task event without a reload', async ({ page, request }) => {
+  await page.goto('/en-US/inbox')
+  const running = page.getByTestId('status-running')
+  await expect(running).toHaveText('1 running')
+  await expect
+    .poll(async () => (await (await request.get(`${apiOrigin}/__mock/streams`)).json()).open)
+    .toBeGreaterThan(0)
+  await setStatus(request, 1, 'waiting_for_person')
+  await request.post(`${apiOrigin}/__mock/emit/task`)
+  await expect(running).toHaveText('0 running')
+  await expect(running).toHaveClass(/text-muted-foreground/)
+})
+
+test('a line on the running tasks leads to the tasks that wait for a slot', async ({ page, request }) => {
+  await setStatus(request, 3, 'waiting')
+  await page.goto('/en-US/tasks?state=running')
+  await page.getByRole('link', { name: '1 task waits for a slot in all projects' }).click()
+  await expect(page).toHaveURL(/state=waiting/)
+  await expect(page.getByLabel('State')).toHaveValue('waiting')
+  const rows = taskRows(page)
+  await expect(rows).toHaveCount(1)
+  await expect(rows).toContainText('Plan the export')
+})
+
+test('a waiting task does not move the filters', async ({ page, request }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const select = page.getByLabel('State')
+  await page.goto('/en-US/tasks?state=running')
+  await expect(page.getByTestId('status-running')).toBeVisible()
+  await expect(taskRows(page)).toHaveCount(1)
+  const without = await select.boundingBox()
+  await setStatus(request, 3, 'waiting')
+  await page.reload()
+  await expect(page.getByRole('link', { name: /waits for a slot/ })).toBeVisible()
+  await expect(taskRows(page)).toHaveCount(1)
+  expect(await select.boundingBox()).toEqual(without)
+})
+
+test('the German status line says one runs and two run', async ({ page, request }) => {
+  await page.goto('/de-DE/inbox')
+  const running = page.getByTestId('status-running')
+  await expect(running).toHaveText('1 läuft')
+  await setStatus(request, 3, 'running')
+  await page.reload()
+  await expect(running).toHaveText('2 laufen')
+})
+
+test('on a small phone both counts share a line, what needs the person first', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.goto('/de-DE/tasks')
+  const line = page.getByTestId('status-line')
+  const need = await line.getByRole('link', { name: /brauchen dich/ }).boundingBox()
+  const running = await line.getByTestId('status-running').boundingBox()
+  expect(running!.y).toBe(need!.y)
+  expect(running!.height).toBe(need!.height)
+  expect(need!.x).toBeLessThan(running!.x)
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  )
+  expect(overflow).toBeLessThanOrEqual(0)
+})
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`the running tasks and the waiting line pass axe in ${scheme}`, async ({ page, request }) => {
+    await setStatus(request, 3, 'waiting')
+    await page.emulateMedia({ colorScheme: scheme })
+    await page.goto('/en-US/tasks?state=running')
+    await expect(page.getByRole('link', { name: /waits for a slot/ })).toBeVisible()
+    await expect(page.getByTestId('status-running')).toBeVisible()
+    const result = await new AxeBuilder({ page }).analyze()
+    expect(result.violations).toEqual([])
+  })
+}
 
 const longWords = 'A very long title that keeps going and going '.repeat(5).trim()
 const noSpaces = 'x'.repeat(150)

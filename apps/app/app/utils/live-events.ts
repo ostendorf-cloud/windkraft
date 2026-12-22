@@ -10,7 +10,8 @@ export type EventName = (typeof eventNames)[number]
  * names, so an event invalidates a whole family of queries by prefix.
  */
 const keysByEvent: Record<EventName, readonly string[]> = {
-  task: ['tasks', 'task', 'inbox', 'board', 'initiative-tasks', 'releases'],
+  // A check starts and ends with a task event and no run event, and the scheduler counts it.
+  task: ['tasks', 'task', 'inbox', 'board', 'initiative-tasks', 'releases', 'scheduler'],
   comment: ['task'],
   session: ['sessions', 'session'],
   run: [

@@ -35,7 +35,7 @@ test.describe('projects', () => {
     await page.reload()
     await expect(page.getByText(name)).toHaveCount(0)
 
-    await page.getByLabel('Show').selectOption('archived')
+    await page.getByLabel('Show', { exact: true }).selectOption('archived')
     await expect(page).toHaveURL(/scope=archived/)
     await page
       .getByRole('listitem')

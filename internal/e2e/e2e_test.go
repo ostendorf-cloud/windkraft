@@ -444,6 +444,9 @@ func TestStopThroughTheAPI(t *testing.T) {
 		}
 		return run != uuid.Nil
 	})
+	if n := get[gen.Scheduler](w, "/scheduler").RunningTasks; n != 1 {
+		t.Errorf("running tasks while the run is alive = %d, want 1", n)
+	}
 	// The first output of the agent has arrived.
 	w.eventually("output of the run", func() bool {
 		for _, s := range w.sessions(task.Id) {
@@ -460,6 +463,9 @@ func TestStopThroughTheAPI(t *testing.T) {
 	got := w.waitState(task.Id, "needs_attention")
 	if got.AttentionReason == nil || *got.AttentionReason != gen.AttentionReason("stopped") {
 		t.Fatalf("task = %+v", got)
+	}
+	if n := get[gen.Scheduler](w, "/scheduler").RunningTasks; n != 0 {
+		t.Errorf("running tasks after the run ended = %d, want 0", n)
 	}
 	var state string
 	if err := w.pool.QueryRow(t.Context(), "SELECT state FROM runs WHERE id = $1", run).Scan(&state); err != nil || state != "stopped" {
