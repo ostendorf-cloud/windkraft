@@ -49,6 +49,8 @@ const (
 	gitFetchTimeout = 10 * time.Minute
 	gitPushTimeout  = 2 * time.Minute
 	gitQuickTimeout = 30 * time.Second
+	// A rebase signs every commit it makes, which takes longer than a quick call.
+	gitRebaseTimeout = 2 * time.Minute
 )
 
 // ErrOutside is returned when a path would leave the work directory.
@@ -343,7 +345,7 @@ func (w *Workspace) prepareOwn(ctx context.Context, in PrepareInput, repo wire.R
 		if err := w.addWorktree(ctx, repoDir, worktree, in); err != nil {
 			return Prepared{}, err
 		}
-	} else if err := syncWithRemote(ctx, worktree, in.Branch); err != nil {
+	} else if err := w.syncWithRemote(ctx, repoDir, taskDir, worktree, in.Branch, in.DefaultBranch); err != nil {
 		return Prepared{}, err
 	}
 	if err := os.MkdirAll(runDir, 0o700); err != nil {
@@ -494,28 +496,47 @@ func refExists(ctx context.Context, dir, ref string) bool {
 //   - The local branch is part of the remote one: the worktree moves forward.
 //   - Both have commits the other lacks, with the same files: the remote one is
 //     a rewrite of the same work, and the worktree takes it.
-//   - Both have commits the other lacks, with different files: nobody can tell
-//     which side to keep, so the run fails and names both.
-func syncWithRemote(ctx context.Context, worktree, branch string) error {
+//   - Both have commits the other lacks, with different files, and the local
+//     commits give the files of the remote branch once they are applied to the
+//     newer commit of the default branch it starts from: somebody rebased the
+//     same work, and the worktree takes it. Unsigned commits are signed again.
+//   - Any other difference: nobody can tell which side to keep, so the run
+//     fails and names both.
+//
+// The worktree never moves over changes that are not committed, or over an
+// untracked file at a path the new commit writes.
+func (w *Workspace) syncWithRemote(ctx context.Context, repoDir, taskDir, worktree, branch, defaultBranch string) error {
 	local, remote := "refs/heads/"+branch, "refs/remotes/origin/"+branch
 	if !refExists(ctx, worktree, remote) || !refExists(ctx, worktree, local) {
 		return nil
 	}
 	contains := func(whole, part string) bool {
-		return git(ctx, gitQuickTimeout, worktree, "merge-base", "--is-ancestor", part, whole) == nil
+		return isAncestor(ctx, worktree, part, whole)
 	}
 	if contains(local, remote) {
 		return nil
 	}
-	sameFiles := git(ctx, gitQuickTimeout, worktree, "diff", "--quiet", local, remote) == nil
-	if !contains(remote, local) && !sameFiles {
-		return fmt.Errorf("the branch %s changed on the remote, and the worktree of the task holds other commits that are not pushed: "+
-			"a person must decide which side to keep, push that side to the branch and remove the other", branch)
+	target := remote
+	var rebased string
+	if !contains(remote, local) && git(ctx, gitQuickTimeout, worktree, "diff", "--quiet", local, remote) != nil {
+		var err error
+		rebased, err = w.rebasedElsewhere(ctx, repoDir, taskDir, local, remote, defaultBranch)
+		if err != nil {
+			return err
+		}
+		if rebased == "" {
+			return fmt.Errorf("the branch %s changed on the remote, and the worktree of the task holds other commits that are not pushed: "+
+				"a person must decide which side to keep, push that side to the branch and remove the other", branch)
+		}
+		target = rebased
 	}
 	if err := git(ctx, gitQuickTimeout, worktree, "diff", "--quiet", "HEAD"); err != nil {
 		return fmt.Errorf("the branch %s changed on the remote, and the worktree of the task holds changes that are not committed", branch)
 	}
-	return git(ctx, gitQuickTimeout, worktree, "reset", "--hard", "--quiet", remote)
+	if err := refuseOverwrite(ctx, worktree, target); err != nil {
+		return err
+	}
+	return git(ctx, gitQuickTimeout, worktree, "reset", "--hard", "--quiet", target)
 }
 
 // Push pushes the branch of a task to the remote. The branch belongs to the
@@ -923,7 +944,13 @@ var gitFlags = map[string]bool{
 	"--bare": true, "--quiet": true, "--prune": true, "--verify": true,
 	"--hard": true, "--is-ancestor": true, "--count": true, "-m": true,
 	"--detach": true, "--heads": true, "--no-tags": true, "--no-track": true, "--force": true, "--force-with-lease": true, "-b": true, "-D": true, "--": true,
+	"--signoff": true, "--gpg-sign": true, "--no-gpg-sign": true, "--force-rebase": true, "--unmerged": true,
+	"--name-only": true, "--no-renames": true, "--diff-filter=A": true, "--others": true, "--get": true, "--symref": true, "-z": true,
 }
+
+// leasePattern is the lease of a push that names the commit the remote branch
+// must still be at.
+var leasePattern = regexp.MustCompile(`^--force-with-lease=refs/heads/[^:]+:[0-9a-f]{40}$`)
 
 // safeGitArg refuses a value that git would read as an option, unless it is one
 // of the options of this package, and refuses control characters.
@@ -931,7 +958,7 @@ func safeGitArg(a string) bool {
 	if strings.ContainsAny(a, "\x00\r\n") {
 		return false
 	}
-	return !strings.HasPrefix(a, "-") || gitFlags[a]
+	return !strings.HasPrefix(a, "-") || gitFlags[a] || leasePattern.MatchString(a)
 }
 
 func truncate(s string, n int) string {

@@ -17,6 +17,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 )
 
 func TestMain(m *testing.M) { testutil.Main(m) }
@@ -94,7 +95,6 @@ type script struct {
 	Statuses  []step `json:"statuses"`
 	Graphql   []step `json:"graphql"`
 	Compare   []step `json:"compare"`
-	Update    []step `json:"update"`
 }
 
 // fakeGH installs the fake gh. A script without a graphql step has no merge
@@ -140,7 +140,7 @@ func hasMergeCall(all [][]string) bool {
 }
 
 func view(state, sha, body string) step {
-	b, _ := json.Marshal(map[string]string{"state": state, "headRefOid": sha, "body": body, "baseRefName": "main", "title": "feat: x"})
+	b, _ := json.Marshal(map[string]string{"state": state, "headRefOid": sha, "body": body, "baseRefName": "main", "headRefName": "windkraft/1", "title": "feat: x"})
 	return step{Stdout: string(b)}
 }
 
@@ -647,7 +647,7 @@ func TestMergeWithQueue(t *testing.T) {
 				t.Errorf("merge call holds %q: %q", bad, merge)
 			}
 		}
-		if findCall(all, "compare") != nil || findCall(all, "update-branch") != nil {
+		if findCall(all, "compare") != nil || findCall(all, "pr update") != nil {
 			t.Error("a queue pull request was compared or rebased")
 		}
 	})
@@ -722,75 +722,107 @@ func TestMergeWithQueue(t *testing.T) {
 	})
 }
 
+// rebaser stands in for the rebase of the runner and records its calls.
+type rebaser struct {
+	head  string
+	err   error
+	calls []string
+}
+
+func (r *rebaser) rebase(_ context.Context, branch, base, headSHA string) (string, error) {
+	r.calls = append(r.calls, branch+" "+base+" "+headSHA)
+	return r.head, r.err
+}
+
 func TestMergeWithRebase(t *testing.T) {
-	t.Run("behind: rebase, wait for the new head and its checks, squash", func(t *testing.T) {
-		dir := fakeGH(t, script{
-			// merge start, poll (old head), poll (new head), checks of the new head
-			// (pending, then pass), re-read, after merge.
-			View: []step{
-				view("OPEN", "old", ""), view("OPEN", "old", ""), view("OPEN", "new", ""),
-				view("OPEN", "new", ""), view("OPEN", "new", ""), view("OPEN", "new", "Why."), view("MERGED", "new", ""),
+	green := []step{list("c", "pass")}
+	tests := []struct {
+		name    string
+		script  script
+		rebase  *rebaser
+		outcome string
+		detail  string
+		// pinned is the head the squash merge names, empty when there is none.
+		pinned string
+	}{
+		{
+			name: "behind: rebase, wait for the new head and its checks, squash",
+			script: script{
+				// merge start, poll (old head), poll (new head), checks of the new
+				// head (pending, then pass), re-read, after merge.
+				View: []step{
+					view("OPEN", "old", ""), view("OPEN", "old", ""), view("OPEN", "new", ""),
+					view("OPEN", "new", ""), view("OPEN", "new", ""), view("OPEN", "new", "Why."), view("MERGED", "new", ""),
+				},
+				Checks: []step{list("c", "pass"), list("c", "pending"), list("c", "pass")},
 			},
-			Checks: []step{list("c", "pass"), list("c", "pending"), list("c", "pass")},
-			Merge:  []step{{}}, Graphql: noQueue(), Compare: behind(), Update: []step{{}},
-		}, true)
-		res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
-		if res.Outcome != wire.OutcomeOK {
-			t.Fatalf("got %+v", res)
-		}
-		all := calls(t, dir)
-		if findCall(all, "update-branch", "--rebase", prURL) == nil {
-			t.Fatal("no update-branch --rebase call")
-		}
-		afterUpdate, checkCalls := false, 0
-		for _, c := range all {
-			joined := strings.Join(c, " ")
-			switch {
-			case strings.Contains(joined, "update-branch"):
-				afterUpdate = true
-			case afterUpdate && strings.Contains(joined, "pr checks"):
-				checkCalls++
+			rebase: &rebaser{head: "new"}, outcome: wire.OutcomeOK, pinned: "new",
+		},
+		{
+			name:   "a conflict",
+			script: script{View: []step{view("OPEN", "old", "")}, Checks: green},
+			rebase: &rebaser{err: workspace.ErrConflict}, outcome: wire.OutcomeFailed, detail: "conflicts with its base branch",
+		},
+		{
+			name:   "another error",
+			script: script{View: []step{view("OPEN", "old", "")}, Checks: green},
+			rebase: &rebaser{err: errors.New("gpg failed to sign the data")}, outcome: wire.OutcomeError, detail: "gpg failed to sign the data",
+		},
+		{
+			name:   "the new head turns red",
+			script: script{View: []step{view("OPEN", "old", ""), view("OPEN", "new", "")}, Checks: []step{list("c", "pass"), list("c", "fail")}},
+			rebase: &rebaser{head: "new"}, outcome: wire.OutcomeFailed, detail: "Checks failed: c",
+		},
+		{
+			name:   "somebody else pushed instead",
+			script: script{View: []step{view("OPEN", "old", ""), view("OPEN", "third", "")}, Checks: green},
+			rebase: &rebaser{head: "new"}, outcome: wire.OutcomeFailed, detail: "somebody else pushed",
+		},
+		{
+			name: "somebody else pushed during the checks",
+			script: script{
+				View:   []step{view("OPEN", "old", ""), view("OPEN", "new", ""), view("OPEN", "new", ""), view("OPEN", "third", "")},
+				Checks: green,
+			},
+			rebase: &rebaser{head: "new"}, outcome: wire.OutcomeFailed, detail: "somebody else pushed",
+		},
+		{
+			name:    "no rebase function",
+			script:  script{View: []step{view("OPEN", "old", "")}, Checks: green},
+			outcome: wire.OutcomeError, detail: "cannot rebase",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.script.Merge, tt.script.Compare = []step{{}}, behind()
+			dir := fakeGH(t, tt.script, true)
+			req := checks.Request{Action: gen.MergePullRequest, RepositoryURL: repoURL, PullRequestURL: prURL, Timeout: 5 * time.Second}
+			if tt.rebase != nil {
+				req.Rebase = tt.rebase.rebase
 			}
-		}
-		if checkCalls != 2 {
-			t.Fatalf("%d pr checks calls after update-branch, want 2", checkCalls)
-		}
-		merge := strings.Join(findCall(all, "pr merge"), "\x00")
-		if !strings.Contains(merge, "--squash") || !strings.Contains(merge, "--match-head-commit\x00new") {
-			t.Fatalf("merge call %q", merge)
-		}
-	})
-	t.Run("update fails with a conflict", func(t *testing.T) {
-		dir := fakeGH(t, script{
-			View: []step{view("OPEN", "old", "")}, Checks: []step{list("c", "pass")}, Merge: []step{{}},
-			Graphql: noQueue(), Compare: behind(), Update: []step{{Stderr: "Merge Conflict while rebasing", Exit: 1}},
-		}, true)
-		res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
-		if res.Outcome != wire.OutcomeFailed || !strings.Contains(res.Detail, "conflicts with its base branch") || hasMergeCall(calls(t, dir)) {
-			t.Fatalf("got %+v", res)
-		}
-	})
-	t.Run("update fails otherwise", func(t *testing.T) {
-		dir := fakeGH(t, script{
-			View: []step{view("OPEN", "old", "")}, Checks: []step{list("c", "pass")}, Merge: []step{{}},
-			Graphql: noQueue(), Compare: behind(), Update: []step{{Stderr: "HTTP 502", Exit: 1}},
-		}, true)
-		res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
-		if res.Outcome != wire.OutcomeError || !strings.Contains(res.Detail, "HTTP 502") || hasMergeCall(calls(t, dir)) {
-			t.Fatalf("got %+v", res)
-		}
-	})
-	t.Run("the new head turns red", func(t *testing.T) {
-		dir := fakeGH(t, script{
-			View:   []step{view("OPEN", "old", ""), view("OPEN", "new", "")},
-			Checks: []step{list("c", "pass"), list("c", "fail")},
-			Merge:  []step{{}}, Graphql: noQueue(), Compare: behind(), Update: []step{{}},
-		}, true)
-		res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
-		if res.Outcome != wire.OutcomeFailed || !strings.Contains(res.Detail, "Checks failed: c") || hasMergeCall(calls(t, dir)) {
-			t.Fatalf("got %+v", res)
-		}
-	})
+			res, err := newChecker().Run(t.Context(), req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Outcome != tt.outcome || !strings.Contains(res.Detail, tt.detail) {
+				t.Fatalf("got %+v", res)
+			}
+			if tt.rebase != nil && !slices.Equal(tt.rebase.calls, []string{"windkraft/1 main old"}) {
+				t.Errorf("rebase calls %q", tt.rebase.calls)
+			}
+			all := calls(t, dir)
+			if findCall(all, "pr update") != nil {
+				t.Error("GitHub was asked to rebase")
+			}
+			merge := strings.Join(findCall(all, "pr merge"), "\x00")
+			switch {
+			case tt.pinned == "" && merge != "":
+				t.Errorf("merge call %q", merge)
+			case tt.pinned != "" && (!strings.Contains(merge, "--squash") || !strings.Contains(merge, "--match-head-commit\x00"+tt.pinned)):
+				t.Errorf("merge call %q", merge)
+			}
+		})
+	}
 	t.Run("the compare fails", func(t *testing.T) {
 		dir := fakeGH(t, script{
 			View: []step{view("OPEN", "old", "")}, Checks: []step{list("c", "pass")}, Merge: []step{{}},

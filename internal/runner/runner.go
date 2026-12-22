@@ -775,6 +775,11 @@ func (r *Runner) handleCheck(_ context.Context, f *wire.Check) { //nolint:contex
 		res, err := r.o.Checker.Run(ctx, checks.Request{
 			Action: f.Action, RepositoryURL: f.RepositoryURL, PullRequestURL: f.PullRequestURL,
 			Timeout: time.Duration(f.TimeoutSecs) * time.Second,
+			Rebase: func(ctx context.Context, branch, base, headSHA string) (string, error) {
+				return r.o.Workspace.RebaseBranch(ctx, workspace.RebaseInput{
+					TaskID: f.TaskID, RepositoryURL: f.RepositoryURL, Branch: branch, Base: base, Head: headSHA,
+				})
+			},
 		})
 		if err == nil {
 			r.log.Info("check finished", "check_id", f.CheckID, "action", f.Action, "outcome", res.Outcome)

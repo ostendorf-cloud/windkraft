@@ -20,6 +20,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/config"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 )
 
 // callTimeout limits every single call of gh or git.
@@ -114,6 +115,8 @@ const conflictDetail = "The pull request conflicts with its base branch, so GitH
 
 const alreadyMergedDetail = "pull request is already merged"
 
+const foreignHeadDetail = "somebody else pushed to the branch of the pull request after the rebase"
+
 const noChecksDetail = "no checks reported after the grace period. The repository has no CI for this pull request. Set allow_merge_without_checks on the runner (--allow-merge-without-checks) to accept a pull request without checks."
 
 // DefaultOptions are the values of production.
@@ -133,7 +136,15 @@ type Request struct {
 	RepositoryURL  string
 	PullRequestURL string
 	Timeout        time.Duration
+	// Rebase rebases the branch of the pull request onto its base on the
+	// runner, signs the commits and pushes them while the branch is at headSHA.
+	// It returns the new head. MergePullRequest needs it for a branch that is
+	// behind.
+	Rebase Rebase
 }
+
+// Rebase is the rebase of a branch that is behind its base.
+type Rebase func(ctx context.Context, branch, base, headSHA string) (newSHA string, err error)
 
 // Result is the answer of a check.
 type Result struct {
@@ -159,7 +170,7 @@ func (c *Checker) Run(ctx context.Context, req Request) (Result, error) {
 	case gen.WaitForCi:
 		res = c.waitForCI(runCtx, pr)
 	case gen.MergePullRequest:
-		res = c.merge(runCtx, pr)
+		res = c.merge(runCtx, pr, req.Rebase)
 	case gen.WaitForMerge:
 		res = c.waitForMerge(runCtx, pr)
 	default:
@@ -182,11 +193,13 @@ type prState struct {
 	Mergeable string `json:"mergeable"`
 	// BaseRef is the name of the branch the pull request merges into.
 	BaseRef string `json:"baseRefName"`
+	// HeadRef is the name of the branch of the pull request.
+	HeadRef string `json:"headRefName"`
 	Title   string `json:"title"`
 }
 
 func (c *Checker) view(ctx context.Context, pr PullRequest) (prState, error) {
-	out, err := c.Exec(ctx, "gh", "pr", "view", pr.URL(), "--json", "state,headRefOid,body,mergeable,baseRefName,title")
+	out, err := c.Exec(ctx, "gh", "pr", "view", pr.URL(), "--json", "state,headRefOid,body,mergeable,baseRefName,headRefName,title")
 	if err != nil {
 		return prState{}, err
 	}
@@ -544,7 +557,7 @@ func (c *Checker) waitForMerge(ctx context.Context, pr PullRequest) Result {
 	}
 }
 
-func (c *Checker) merge(ctx context.Context, pr PullRequest) Result {
+func (c *Checker) merge(ctx context.Context, pr PullRequest, rebase Rebase) Result {
 	st, err := c.view(ctx, pr)
 	if err != nil {
 		return failure(ctx, err)
@@ -582,7 +595,7 @@ func (c *Checker) merge(ctx context.Context, pr PullRequest) Result {
 	if q.Exists {
 		return c.mergeByQueue(ctx, pr, st, q)
 	}
-	return c.mergeDirect(ctx, pr, st)
+	return c.mergeDirect(ctx, pr, st, rebase)
 }
 
 // queue is what GitHub says about the merge queue of a base branch and about
@@ -706,9 +719,10 @@ func (c *Checker) mergeByQueue(ctx context.Context, pr PullRequest, st prState, 
 }
 
 // mergeDirect squash merges a pull request whose base branch has no merge
-// queue. A branch that is behind its base is rebased by GitHub first, and the
-// checks of the new head are waited for.
-func (c *Checker) mergeDirect(ctx context.Context, pr PullRequest, st prState) Result {
+// queue. A branch that is behind its base is rebased on the runner first, and
+// the checks of the new head are waited for. GitHub would not sign the commits
+// of a rebase it makes.
+func (c *Checker) mergeDirect(ctx context.Context, pr PullRequest, st prState, rebase Rebase) Result {
 	behind, err := c.behindBy(ctx, pr, st.BaseRef, st.HeadSHA)
 	if err != nil {
 		return failure(ctx, err)
@@ -717,17 +731,20 @@ func (c *Checker) mergeDirect(ctx context.Context, pr PullRequest, st prState) R
 		if st.Mergeable == "CONFLICTING" {
 			return Result{Outcome: wire.OutcomeFailed, Detail: conflictDetail}
 		}
-		out, err := c.Exec(ctx, "gh", "pr", "update-branch", pr.URL(), "--rebase")
+		if rebase == nil {
+			return Result{Outcome: wire.OutcomeError, Detail: "the branch is behind its base and this runner cannot rebase it"}
+		}
+		if st.HeadRef == "" {
+			return Result{Outcome: wire.OutcomeError, Detail: "GitHub did not name the head branch"}
+		}
+		pushed, err := rebase(ctx, st.HeadRef, st.BaseRef, st.HeadSHA)
+		if errors.Is(err, workspace.ErrConflict) {
+			return Result{Outcome: wire.OutcomeFailed, Detail: conflictDetail}
+		}
 		if err != nil {
-			return failure(ctx, err)
+			return failure(ctx, fmt.Errorf("rebase the branch: %w", err))
 		}
-		if out.ExitCode != 0 {
-			if strings.Contains(strings.ToLower(out.Stderr+out.Stdout), "conflict") {
-				return Result{Outcome: wire.OutcomeFailed, Detail: conflictDetail}
-			}
-			return Result{Outcome: wire.OutcomeError, Detail: ghError("gh pr update-branch", out).Error()}
-		}
-		if res, done := c.waitForNewHead(ctx, pr, st.HeadSHA); done {
+		if res, done := c.waitForNewHead(ctx, pr, st.HeadSHA, pushed); done {
 			return res
 		}
 		res := c.waitForChecks(ctx, pr)
@@ -746,6 +763,9 @@ func (c *Checker) mergeDirect(ctx context.Context, pr PullRequest, st prState) R
 		}
 		if st.HeadSHA == "" {
 			return Result{Outcome: wire.OutcomeError, Detail: "GitHub did not name the head commit"}
+		}
+		if st.HeadSHA != pushed {
+			return Result{Outcome: wire.OutcomeFailed, Detail: foreignHeadDetail}
 		}
 	}
 	return c.squashMerge(ctx, pr, st)
@@ -768,9 +788,10 @@ func (c *Checker) behindBy(ctx context.Context, pr PullRequest, base, headSHA st
 	return n, nil
 }
 
-// waitForNewHead waits until the head of the pull request is not oldSHA any
-// more. It returns done with a result when the wait ended without a new head.
-func (c *Checker) waitForNewHead(ctx context.Context, pr PullRequest, oldSHA string) (Result, bool) {
+// waitForNewHead waits until GitHub shows newSHA as the head of the pull
+// request in place of oldSHA. It returns done with a result when the wait ended
+// without it, also when somebody else pushed a third commit.
+func (c *Checker) waitForNewHead(ctx context.Context, pr PullRequest, oldSHA, newSHA string) (Result, bool) {
 	failures := 0
 	for {
 		st, err := c.view(ctx, pr)
@@ -786,8 +807,10 @@ func (c *Checker) waitForNewHead(ctx context.Context, pr PullRequest, oldSHA str
 			return Result{Outcome: wire.OutcomeOK, Detail: alreadyMergedDetail}, true
 		case st.State == "CLOSED":
 			return Result{Outcome: wire.OutcomeFailed, Detail: "pull request is closed"}, true
-		case st.HeadSHA != "" && st.HeadSHA != oldSHA:
+		case st.HeadSHA == newSHA:
 			return Result{}, false
+		case st.HeadSHA != "" && st.HeadSHA != oldSHA:
+			return Result{Outcome: wire.OutcomeFailed, Detail: foreignHeadDetail}, true
 		default:
 			failures = 0
 		}

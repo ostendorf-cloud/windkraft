@@ -20,6 +20,11 @@ func TestSafeGitArg(t *testing.T) {
 		{"--upload-pack=touch x", false},
 		{"-c", false},
 		{"--exec=x", false},
+		{"--force-with-lease=refs/heads/windkraft/12:0123456789012345678901234567890123456789", true},
+		{"--force-with-lease=refs/heads/windkraft/12", false},
+		{"--force-with-lease=refs/heads/windkraft/12:main", false},
+		{"--gpg-sign=x", false},
+		{"--exec", false},
 		{"a\nb", false},
 		{"a\x00b", false},
 	}
