@@ -258,11 +258,22 @@ func TestPruneForgetsTheLockOfADeletedRunner(t *testing.T) {
 		t.Error("the lock of a runner that exists was dropped")
 	}
 	e.exec(`DELETE FROM runners WHERE id = $1`, e.runnerID)
-	if err := e.hub.PruneCleanups(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if got := e.hub.TrackedRunners(); got != 0 {
-		t.Errorf("locks = %d, want 0", got)
+	// unregister reports the disconnect while it still holds the lock of the
+	// runner, so a first pass can find the lock taken and keeps it. A later
+	// pass drops it.
+	deadline := time.Now().Add(wait)
+	for {
+		if err := e.hub.PruneCleanups(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		got := e.hub.TrackedRunners()
+		if got == 0 {
+			return
+		}
+		if !time.Now().Before(deadline) {
+			t.Fatalf("locks = %d, want 0", got)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 
