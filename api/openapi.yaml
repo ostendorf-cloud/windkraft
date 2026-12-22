@@ -824,7 +824,7 @@ paths:
       tags: [runners]
       operationId: replaceRunner
       summary: Change a runner
-      description: Changes name, capacity and whether the runner takes new work. A disabled runner finishes its running runs.
+      description: Changes name, capacity and whether the runner takes new work. A disabled runner finishes its running runs. When the change adds a capacity or gives one an account, a connected runner is asked for its sign-in, and `sign_in.checking` is true until it answers.
       requestBody:
         required: true
         content:
@@ -2385,7 +2385,8 @@ paths:
         Sets the account of the capacity of the runner for the agent type of the account, and creates that
         capacity with 1 slot when the runner has none. A capacity that holds another account is refused with a
         conflict unless `replace` is true, because a host keeps one login per agent type. The answer holds the
-        sign-in state and the command to sign in on the host.
+        sign-in state and the command to sign in on the host. A connected runner is asked for its sign-in at
+        once, and `sign_in.checking` is true until it answers.
       parameters:
         - name: replace
           in: query
@@ -3179,8 +3180,12 @@ components:
         What the runner reported about the login of the agent program on its host. `unknown` while the runner
         reports nothing, for an older runner and for a program without a login of its own. No credential is part
         of it.
-      required: [state, kind, ends_at, reason, checked_at]
+      required: [state, kind, ends_at, reason, checked_at, checking]
       properties:
+        checking:
+          type: boolean
+          example: false
+          description: Read only. The server asked the runner for this state and waits for the answer, at most 75 seconds. The other fields hold what was stored before.
         state: { $ref: "#/components/schemas/RunnerSignInState" }
         kind:
           allOf:

@@ -20,18 +20,59 @@ import (
 // SignInHub is what the sign-in operations need of the runner hub. A hub that does
 // not implement it has no sign-in: the operations answer 422.
 type SignInHub interface {
-	RequestSignInCheck(runnerID uuid.UUID) error
+	SignInChecker
 	StartSignIn(runnerID uuid.UUID, agentType gen.AgentType) (runnerhub.SignIn, error)
 	GetSignIn(runnerID, id uuid.UUID) (runnerhub.SignIn, bool)
 	CancelSignIn(runnerID, id uuid.UUID) (runnerhub.SignIn, bool)
+}
+
+// SignInChecker asks a runner for its sign-in state and tells whether the answer is still out.
+type SignInChecker interface {
+	RequestSignInCheck(runnerID uuid.UUID) error
+	SignInChecking(runnerID uuid.UUID) bool
+}
+
+// checking tells whether the server waits for the sign-in state of a runner.
+func (h *Handlers) checking(id uuid.UUID) bool {
+	hub, ok := h.hub.(SignInChecker)
+	return ok && hub.SignInChecking(id)
+}
+
+// askSignIn asks a runner for its sign-in state and marks it in the answer. A runner that is not
+// connected, or too old to report, cannot be asked: it reports when it connects.
+func (h *Handlers) askSignIn(out *gen.Runner) {
+	hub, ok := h.hub.(SignInChecker)
+	if !ok {
+		return
+	}
+	_ = hub.RequestSignInCheck(out.Id)
+	checking := hub.SignInChecking(out.Id)
+	for i := range out.Capacity {
+		out.Capacity[i].SignIn.Checking = checking
+	}
+}
+
+// gainedAccount tells whether a capacity is new or has an account it did not have before.
+func gainedAccount(before []sqlcgen.RunnerCapacity, after []gen.RunnerCapacityState) bool {
+	had := make(map[string]*string, len(before))
+	for _, c := range before {
+		had[c.AgentType] = c.Account
+	}
+	for _, c := range after {
+		account, exists := had[string(c.AgentType)]
+		if !exists || (c.Account != nil && (account == nil || *account != *c.Account)) {
+			return true
+		}
+	}
+	return false
 }
 
 // noStoreValue is the Cache-Control of every sign-in answer: a link and a code are never cached.
 var noStoreValue = "no-store"
 
 // signInToAPI maps the stored sign-in state of a capacity.
-func signInToAPI(c sqlcgen.RunnerCapacity) gen.RunnerSignIn {
-	out := gen.RunnerSignIn{State: gen.RunnerSignInState(c.SignInState), EndsAt: c.SignInEndsAt, Reason: c.SignInReason, CheckedAt: c.SignInCheckedAt}
+func signInToAPI(c sqlcgen.RunnerCapacity, checking bool) gen.RunnerSignIn {
+	out := gen.RunnerSignIn{State: gen.RunnerSignInState(c.SignInState), EndsAt: c.SignInEndsAt, Reason: c.SignInReason, CheckedAt: c.SignInCheckedAt, Checking: checking}
 	if c.SignInKind != nil {
 		k := gen.RunnerSignInKind(*c.SignInKind)
 		out.Kind = &k

@@ -4229,6 +4229,11 @@ type RunnerSignIn struct {
 	// CheckedAt When the server received the state.
 	CheckedAt *time.Time `json:"checked_at"`
 
+	// Checking Read only. The server asked the runner for this state and waits for the answer, at most 75 seconds. The other fields hold what was stored before.
+	//
+	// Example: false
+	Checking bool `json:"checking"`
+
 	// EndsAt When the sign-in ends, when the program says so.
 	EndsAt *time.Time        `json:"ends_at"`
 	Kind   *RunnerSignInKind `json:"kind"`

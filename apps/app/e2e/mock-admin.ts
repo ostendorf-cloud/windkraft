@@ -66,6 +66,7 @@ function withSignIn(
       ends_at: null,
       reason: null,
       checked_at: null,
+      checking: false,
     },
   }))
 }
@@ -842,6 +843,7 @@ export function createAdmin(seed: Seed) {
               ends_at: null,
               reason: 'not_signed_in',
               checked_at: null,
+              checking: false,
             },
             sign_in_command:
               found.provider === 'claude'

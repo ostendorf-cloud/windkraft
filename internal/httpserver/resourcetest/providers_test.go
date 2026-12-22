@@ -5,9 +5,12 @@ package resourcetest
 import (
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
 
 	"github.com/google/uuid"
 
@@ -828,5 +831,94 @@ func TestEditingARunnerKeepsItsSignInState(t *testing.T) {
 		if c.AgentType == gen.Codex && c.SignIn.State != gen.RunnerSignInStateUnknown {
 			t.Errorf("codex after it came back = %+v", c.SignIn)
 		}
+	}
+}
+
+// newSignInEnv is a server whose handlers know the fake hub.
+func newSignInEnv(t *testing.T) *schedEnv {
+	t.Helper()
+	hub, clk := newFakeHub(), newClock()
+	return &schedEnv{env: newEnvOptions(t, hub, clk.Now, nil, nil, httpserver.WithRunnerHub(&apiHub{fakeHub: hub})), hub: hub, clock: clk}
+}
+
+func TestAttachingAnAccountAsksAConnectedRunnerForItsSignIn(t *testing.T) {
+	t.Parallel()
+	e := newSignInEnv(t)
+	runner := decode[gen.RunnerWithToken](t, e.do(http.MethodPost, "/runners", map[string]any{
+		"name": "r1", "enabled": true, "read_access": true, "capacity": []map[string]any{{"agent_type": "claude", "slots": 1}},
+	}), http.StatusCreated).Runner
+	for _, n := range []string{"claude-a", "claude-b"} {
+		decode[gen.ProviderAccount](t, e.do(http.MethodPost, "/provider-accounts", providerBody(n, "anthropic", "subscription", 20)), http.StatusCreated)
+	}
+	attach := func(name string) gen.ProviderAccountRunner {
+		t.Helper()
+		return decode[gen.ProviderAccountRunner](t, e.do(http.MethodPut, "/provider-accounts/"+name+"/runners/"+runner.Id.String()+"?replace=true", nil), http.StatusOK)
+	}
+
+	if got := attach("claude-a"); got.SignIn.Checking || len(e.hub.takeSignInAsked()) != 0 {
+		t.Fatalf("a runner without a connection: %+v, want no check", got.SignIn)
+	}
+
+	e.hub.connect(runner.Id)
+	if got := attach("claude-b"); !got.SignIn.Checking {
+		t.Fatalf("sign-in = %+v, want a running check", got.SignIn)
+	}
+	// Every answer says so until the runner reported.
+	if a := e.account("claude-b"); !a.Runners[0].SignIn.Checking {
+		t.Fatalf("account = %+v, want a running check", a.Runners[0].SignIn)
+	}
+	if r := decode[gen.Runner](t, e.do(http.MethodGet, "/runners/"+runner.Id.String(), nil), http.StatusOK); !r.Capacity[0].SignIn.Checking {
+		t.Fatalf("runner = %+v, want a running check", r.Capacity[0].SignIn)
+	}
+	list := decode[gen.RunnerList](t, e.do(http.MethodGet, "/runners", nil), http.StatusOK)
+	if !list.Items[0].Capacity[0].SignIn.Checking {
+		t.Fatalf("list = %+v, want a running check", list.Items[0].Capacity[0].SignIn)
+	}
+	if asked := e.hub.takeSignInAsked(); !slices.Equal(asked, []uuid.UUID{runner.Id}) {
+		t.Fatalf("asked = %v, want the runner once", asked)
+	}
+
+	// An attach that is refused asks nothing.
+	expectProblem(t, e.do(http.MethodPut, "/provider-accounts/claude-a/runners/"+runner.Id.String(), nil), http.StatusConflict, gen.InvalidState)
+	if asked := e.hub.takeSignInAsked(); len(asked) != 0 {
+		t.Fatalf("a refused attach asked %v", asked)
+	}
+
+	// A runner that is too old to report cannot be asked.
+	e.hub.oldRunners = true
+	if got := attach("claude-a"); got.SignIn.Checking {
+		t.Fatalf("an old runner: %+v, want no check", got.SignIn)
+	}
+}
+
+func TestChangingARunnerAsksForTheSignInOfANewCapacity(t *testing.T) {
+	t.Parallel()
+	e := newSignInEnv(t)
+	runner := decode[gen.RunnerWithToken](t, e.do(http.MethodPost, "/runners", map[string]any{
+		"name": "r1", "enabled": true, "read_access": true, "capacity": []map[string]any{{"agent_type": "claude", "slots": 1}},
+	}), http.StatusCreated).Runner
+	e.hub.connect(runner.Id)
+	replace := func(name string, types ...string) gen.Runner {
+		t.Helper()
+		capacity := []map[string]any{}
+		for _, ty := range types {
+			capacity = append(capacity, map[string]any{"agent_type": ty, "slots": 1})
+		}
+		return decode[gen.Runner](t, e.do(http.MethodPut, "/runners/"+runner.Id.String(), map[string]any{
+			"name": name, "enabled": true, "read_access": true, "capacity": capacity,
+		}), http.StatusOK)
+	}
+
+	if r := replace("renamed", "claude"); r.Capacity[0].SignIn.Checking || len(e.hub.takeSignInAsked()) != 0 {
+		t.Fatalf("a change of the name: %+v, want no check", r.Capacity)
+	}
+	r := replace("renamed", "claude", "codex")
+	for _, c := range r.Capacity {
+		if !c.SignIn.Checking {
+			t.Fatalf("a new capacity: %+v, want a running check", r.Capacity)
+		}
+	}
+	if asked := e.hub.takeSignInAsked(); !slices.Equal(asked, []uuid.UUID{runner.Id}) {
+		t.Fatalf("asked = %v, want the runner once", asked)
 	}
 }

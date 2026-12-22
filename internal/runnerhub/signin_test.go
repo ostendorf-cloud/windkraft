@@ -534,3 +534,76 @@ windkraft_runner_signed_in{agent_type="claude",runner="r1"} 1
 		t.Errorf("series after the disconnect = %d, want 0", n)
 	}
 }
+
+func TestSignInCheckEndsWithTheAnswer(t *testing.T) {
+	t.Parallel()
+	e, c := signInEnv(t)
+	report := wire.SignInStatusEntry{AgentType: gen.Codex, State: wire.SignedIn, Kind: wire.KindSubscription}
+	if err := e.hub.RequestSignInCheck(e.runnerID); !errors.Is(err, runnerhub.ErrSignInUnsupported) || e.hub.SignInChecking(e.runnerID) {
+		t.Fatalf("a runner that never reported: %v, checking %v", err, e.hub.SignInChecking(e.runnerID))
+	}
+	c.reportSignIn(e, report)
+
+	before := e.bus.count(events.KindRunner, e.runnerID)
+	if err := e.hub.RequestSignInCheck(e.runnerID); err != nil {
+		t.Fatal(err)
+	}
+	expect[*wire.SignInCheck](c)
+	if !e.hub.SignInChecking(e.runnerID) {
+		t.Fatal("no check runs after the request")
+	}
+	if got := e.bus.count(events.KindRunner, e.runnerID); got != before+1 {
+		t.Fatalf("runner events after the request: %d, want %d", got, before+1)
+	}
+
+	// The answer equals the last report, and clients still wait for it.
+	c.reportSignIn(e, report)
+	if e.hub.SignInChecking(e.runnerID) {
+		t.Fatal("the check runs on after the answer")
+	}
+	if got := e.bus.count(events.KindRunner, e.runnerID); got != before+2 {
+		t.Fatalf("runner events after the answer: %d, want %d", got, before+2)
+	}
+
+	// A periodic report that equals the last one is still no news.
+	c.reportSignIn(e, report)
+	if got := e.bus.count(events.KindRunner, e.runnerID); got != before+2 {
+		t.Fatalf("an unchanged report published an event: %d, want %d", got, before+2)
+	}
+}
+
+func TestSignInCheckEndsWithoutAnAnswer(t *testing.T) {
+	t.Parallel()
+	e, c := signInEnv(t)
+	c.reportSignIn(e, wire.SignInStatusEntry{AgentType: gen.Codex, State: wire.SignedOut, Reason: "not_signed_in"})
+
+	if err := e.hub.RequestSignInCheck(e.runnerID); err != nil {
+		t.Fatal(err)
+	}
+	e.advanceAlive(c, 60*time.Second)
+	// A second request starts the wait again.
+	if err := e.hub.RequestSignInCheck(e.runnerID); err != nil {
+		t.Fatal(err)
+	}
+	e.advanceAlive(c, 60*time.Second)
+	if !e.hub.SignInChecking(e.runnerID) {
+		t.Fatal("the first request ended the second one")
+	}
+	before := e.bus.count(events.KindRunner, e.runnerID)
+	e.advanceAlive(c, 15*time.Second)
+	if e.hub.SignInChecking(e.runnerID) {
+		t.Fatal("the check runs on after 75 seconds")
+	}
+	if got := e.bus.count(events.KindRunner, e.runnerID); got != before+1 {
+		t.Fatalf("runner events after the limit: %d, want %d", got, before+1)
+	}
+
+	if err := e.hub.RequestSignInCheck(e.runnerID); err != nil {
+		t.Fatal(err)
+	}
+	_ = c.ws.CloseNow()
+	recv(t, e.reports.disconnected, "the disconnect")
+	if e.hub.SignInChecking(e.runnerID) {
+		t.Fatal("the check runs on after the runner disconnected")
+	}
+}

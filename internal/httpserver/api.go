@@ -107,9 +107,15 @@ func NewAPI(pool *pgxpool.Pool, authService *auth.Service, logger *slog.Logger, 
 type APIOption func(*API)
 
 // WithRunnerHub gives the runner handlers the hub: it tells which runners are
-// connected and ends the connection of a runner whose token was rotated.
+// connected and ends the connection of a runner whose token was rotated. A hub
+// that checks sign-ins serves the provider accounts too.
 func WithRunnerHub(h runners.Hub) APIOption {
-	return func(a *API) { a.runnerHandlers.SetHub(h) }
+	return func(a *API) {
+		a.runnerHandlers.SetHub(h)
+		if c, ok := h.(provideraccounts.RunnerHub); ok {
+			a.SetRunnerHub(c)
+		}
+	}
 }
 
 // WithHostsKey turns the hosts feature on with the master key that

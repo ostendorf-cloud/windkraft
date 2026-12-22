@@ -118,6 +118,7 @@ const runner = {
         ends_at: '2027-03-01T00:00:00Z',
         reason: null,
         checked_at: '2026-12-17T09:00:00Z',
+        checking: false,
       },
     },
     {
@@ -130,6 +131,7 @@ const runner = {
         ends_at: null,
         reason: 'not_signed_in',
         checked_at: '2026-12-17T09:00:00Z',
+        checking: false,
       },
     },
     {
@@ -142,6 +144,7 @@ const runner = {
         ends_at: null,
         reason: null,
         checked_at: '2026-12-17T09:00:00Z',
+        checking: false,
       },
     },
   ],

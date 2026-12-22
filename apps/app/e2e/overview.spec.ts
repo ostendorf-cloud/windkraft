@@ -102,7 +102,7 @@ test('an account card shows its limits and its sign-in on each runner', async ({
         runner_name: 'workstation',
         agent_type: 'claude',
         slots: 2,
-        sign_in: { state: 'signed_in', kind: 'subscription', ends_at: null, reason: null, checked_at: null },
+        sign_in: { state: 'signed_in', kind: 'subscription', ends_at: null, reason: null, checked_at: null, checking: false },
         sign_in_command: null,
       },
     ]

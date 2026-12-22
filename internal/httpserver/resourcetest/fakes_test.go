@@ -15,6 +15,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/provider"
+	"github.com/ostendorf-cloud/windkraft/internal/runnerhub"
 )
 
 // fakeHub is the runner hub of the tests. It records what the engine sends.
@@ -36,9 +37,46 @@ type fakeHub struct {
 	cleanups []uuid.UUID
 	// cleanupBranches is the branch each cleanup named.
 	cleanupBranches map[uuid.UUID]string
+	// oldRunners report no sign-in state, so they cannot be asked for it.
+	oldRunners bool
+	// signInAsked are the runners asked for their sign-in, checking those that did not answer.
+	signInAsked []uuid.UUID
+	checking    map[uuid.UUID]bool
 }
 
-func newFakeHub() *fakeHub { return &fakeHub{connected: map[uuid.UUID][]string{}} }
+func newFakeHub() *fakeHub {
+	return &fakeHub{connected: map[uuid.UUID][]string{}, checking: map[uuid.UUID]bool{}}
+}
+
+func (h *fakeHub) RequestSignInCheck(id uuid.UUID) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if _, ok := h.connected[id]; !ok {
+		return engine.ErrRunnerGone
+	}
+	if h.oldRunners {
+		return runnerhub.ErrSignInUnsupported
+	}
+	h.signInAsked = append(h.signInAsked, id)
+	h.checking[id] = true
+	return nil
+}
+
+func (h *fakeHub) SignInChecking(id uuid.UUID) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.checking[id]
+}
+
+// takeSignInAsked returns the runners asked for their sign-in since the last call, and answers
+// every check.
+func (h *fakeHub) takeSignInAsked() []uuid.UUID {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	asked := h.signInAsked
+	h.signInAsked, h.checking = nil, map[uuid.UUID]bool{}
+	return asked
+}
 
 func (h *fakeHub) connect(id uuid.UUID) {
 	h.mu.Lock()

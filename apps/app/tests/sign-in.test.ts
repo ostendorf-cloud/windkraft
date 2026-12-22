@@ -21,6 +21,7 @@ const base: Schemas['RunnerSignIn'] = {
   ends_at: null,
   reason: null,
   checked_at: '2026-12-21T12:00:00Z',
+  checking: false,
 }
 
 describe('signInBadge', () => {

@@ -533,7 +533,7 @@ export interface paths {
         get: operations["getRunner"];
         /**
          * Change a runner
-         * @description Changes name, capacity and whether the runner takes new work. A disabled runner finishes its running runs.
+         * @description Changes name, capacity and whether the runner takes new work. A disabled runner finishes its running runs. When the change adds a capacity or gives one an account, a connected runner is asked for its sign-in, and `sign_in.checking` is true until it answers.
          */
         put: operations["replaceRunner"];
         post?: never;
@@ -1914,7 +1914,8 @@ export interface paths {
          * @description Sets the account of the capacity of the runner for the agent type of the account, and creates that
          *     capacity with 1 slot when the runner has none. A capacity that holds another account is refused with a
          *     conflict unless `replace` is true, because a host keeps one login per agent type. The answer holds the
-         *     sign-in state and the command to sign in on the host.
+         *     sign-in state and the command to sign in on the host. A connected runner is asked for its sign-in at
+         *     once, and `sign_in.checking` is true until it answers.
          */
         put: operations["attachProviderAccount"];
         post?: never;
@@ -2525,6 +2526,11 @@ export interface components {
          *     of it.
          */
         RunnerSignIn: {
+            /**
+             * @description Read only. The server asked the runner for this state and waits for the answer, at most 75 seconds. The other fields hold what was stored before.
+             * @example false
+             */
+            checking: boolean;
             state: components["schemas"]["RunnerSignInState"];
             kind: components["schemas"]["RunnerSignInKind"] | null;
             /**
