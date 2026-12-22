@@ -47,7 +47,7 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 	var madeBinding bool
 	err := s.Do(ctx, func(tx *Tx) error {
 		q := tx.Queries()
-		if err := holdRunner(ctx, q, runnerID); err != nil {
+		if err := holdRunnerForRun(ctx, q, runnerID, s.now()); err != nil {
 			return err
 		}
 		row, snap, _, err := tx.Snapshot(ctx, taskID, true)

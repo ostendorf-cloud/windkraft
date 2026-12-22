@@ -169,9 +169,10 @@ func (r *Runner) checkReady(ctx context.Context) {
 	}
 }
 
-// hostProblem returns the first error of the host the check finds, or "". An
-// error that is not one of the host counts as passed: a deleted repository must
-// not keep the runner out for good.
+// hostProblem returns the first error of the host the check finds, or "". A git
+// call without an answer counts as one: it shows nothing. Every other error
+// that is not one of the host counts as passed: a deleted repository must not
+// keep the runner out for good.
 func (r *Runner) hostProblem(ctx context.Context, repositories map[string]bool, failed map[gen.AgentType]bool) string {
 	if err := r.o.Workspace.CheckWrite(); err != nil {
 		return err.Error()
@@ -180,17 +181,22 @@ func (r *Runner) hostProblem(ctx context.Context, repositories map[string]bool, 
 		return problem
 	}
 	for _, url := range slices.Sorted(maps.Keys(repositories)) {
-		if err := workspace.ReadBranches(ctx, url); workspace.HostCause(err) != "" {
+		if err := workspace.ReadBranches(ctx, url); notPassed(err) {
 			return err.Error()
 		}
 		if !repositories[url] {
 			continue
 		}
-		if err := r.o.Workspace.CheckPush(ctx, url); workspace.HostCause(err) != "" {
+		if err := r.o.Workspace.CheckPush(ctx, url); notPassed(err) {
 			return err.Error()
 		}
 	}
 	return ""
+}
+
+// notPassed reports whether a git call of the check did not pass.
+func notPassed(err error) bool {
+	return workspace.HostCause(err) != "" || workspace.NoAnswer(err)
 }
 
 // preflightProblem runs the host preflight for every agent program the host

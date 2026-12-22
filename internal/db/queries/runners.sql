@@ -88,7 +88,8 @@ FOR SHARE;
 
 -- name: ShareRunner :one
 -- Held by everything that starts work on a runner, before it locks the task.
-SELECT enabled FROM runners WHERE id = @id AND deleted_at IS NULL FOR SHARE;
+-- The lock waits for a refusal that is committing, so the row is the newest one.
+SELECT enabled, not_ready_since, refused_until FROM runners WHERE id = @id AND deleted_at IS NULL FOR SHARE;
 
 -- name: LockRunnerDeletes :exec
 -- One delete at a time, so two of them cannot empty the list of a project together.

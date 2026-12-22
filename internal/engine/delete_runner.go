@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -201,14 +202,30 @@ func (t *tick) repairRunners(ctx context.Context, q *sqlcgen.Queries) error {
 
 // holdRunner keeps the runner from being deleted or disabled until the
 // transaction ends. It is the first statement of everything that starts work on
-// a runner, and answers errSkip when the runner takes none.
+// a runner, and answers errSkip when the runner takes none. It reads the runner
+// again: a tick may have loaded it before a refusal made it not ready.
 func holdRunner(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) error {
-	enabled, err := q.ShareRunner(ctx, id)
-	if db.IsNoRows(err) || (err == nil && !enabled) {
+	_, err := shareRunner(ctx, q, id)
+	return err
+}
+
+// holdRunnerForRun is holdRunner for the start of an agent run. It also answers
+// errSkip while the hold-off after a refusal lasts. A check opens in that time.
+func holdRunnerForRun(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, now time.Time) error {
+	runner, err := shareRunner(ctx, q, id)
+	if err == nil && runner.RefusedUntil != nil && runner.RefusedUntil.After(now) {
 		return errSkip
 	}
-	if err != nil {
-		return fmt.Errorf("hold runner: %w", err)
+	return err
+}
+
+func shareRunner(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (sqlcgen.ShareRunnerRow, error) {
+	runner, err := q.ShareRunner(ctx, id)
+	if db.IsNoRows(err) || (err == nil && (!runner.Enabled || runner.NotReadySince != nil)) {
+		return runner, errSkip
 	}
-	return nil
+	if err != nil {
+		return runner, fmt.Errorf("hold runner: %w", err)
+	}
+	return runner, nil
 }

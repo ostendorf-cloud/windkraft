@@ -971,9 +971,14 @@ func runGit(ctx context.Context, timeout time.Duration, dir, name string, stdin 
 	if err := cmd.Run(); err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {
-			return "", &gitError{name: name, err: err, stderr: stderr.String()}
+			failed := &gitError{name: name, err: err, stderr: stderr.String()}
+			// The context counts too: on Windows a killed process has an exit code.
+			if ctx.Err() != nil || !exit.Exited() {
+				return "", noAnswer{failed}
+			}
+			return "", failed
 		}
-		return "", fmt.Errorf("git %s: %w", name, err)
+		return "", noAnswer{fmt.Errorf("git %s: %w", name, err)}
 	}
 	return stdout.String(), nil
 }
