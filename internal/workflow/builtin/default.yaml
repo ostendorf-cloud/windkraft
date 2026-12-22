@@ -171,6 +171,7 @@ steps:
     name: Implement
     type: agent
     agent:
+      timeout_seconds: 10800
       instruction: |
         You implement the plan in the description of the task. You work in the workspace of the task, on its branch.
 
@@ -208,6 +209,7 @@ steps:
     name: Review
     type: agent
     agent:
+      timeout_seconds: 7200
       independent: true
       instruction: |
         You review the change on the branch of the task like a careful maintainer who did not write it.

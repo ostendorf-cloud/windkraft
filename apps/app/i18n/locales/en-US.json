@@ -75,7 +75,7 @@
       "internal": "The server had an error. Try again later.",
       "unknown": "Something went wrong. Try again later.",
       "commits_may_be_lost": "Work of a task may be lost. Confirm to continue.",
-      "built_in_workflow": "A built-in workflow is read only. Only what runs a step can change."
+      "built_in_workflow": "A built-in workflow is read only. Only what runs a step and its time limit can change."
     },
     "settings": {
       "title": "The app cannot start",
@@ -708,7 +708,7 @@
   },
   "workflow": {
     "export": "Export as YAML",
-    "builtInHint": "This workflow comes with windkraft and changes with every release, so it is read only. You can change what runs an agent step. To change anything else, export it as YAML, change the file and import it with the API. That makes a workflow of your own.",
+    "builtInHint": "This workflow comes with windkraft and changes with every release, so it is read only. You can change what runs an agent step, and with the API its time limit. To change anything else, export it as YAML, change the file and import it with the API. That makes a workflow of your own.",
     "ownHint": "The rules and the steps of this workflow come from a YAML file. Export it, change it, then import it with the API. What runs an agent step you can change here.",
     "agent": {
       "resultSchema": "Result",

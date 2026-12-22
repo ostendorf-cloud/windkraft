@@ -26,15 +26,23 @@ type document struct {
 	Shape int             `json:"shape"`
 	Rules string          `json:"rules"`
 	Steps json.RawMessage `json:"steps"`
+	// ReleaseTimeouts is in the document of a built-in workflow only: the time
+	// limit of each agent step, by key, as the release wrote it. A stored limit
+	// that differs was set by a person.
+	ReleaseTimeouts map[string]int `json:"release_timeouts,omitempty"`
 }
 
 // Marshal writes the rules and the steps as the document the database stores.
 func Marshal(rules string, steps []gen.Step) ([]byte, error) {
+	return marshal(rules, steps, nil)
+}
+
+func marshal(rules string, steps []gen.Step, releaseTimeouts map[string]int) ([]byte, error) {
 	raw, err := json.Marshal(steps)
 	if err != nil {
 		return nil, fmt.Errorf("encode steps: %w", err)
 	}
-	return json.Marshal(document{Shape: CurrentShape, Rules: rules, Steps: raw})
+	return json.Marshal(document{Shape: CurrentShape, Rules: rules, Steps: raw, ReleaseTimeouts: releaseTimeouts})
 }
 
 // ShapeOf returns the shape a stored document has.
@@ -59,6 +67,8 @@ type stored struct {
 	shape int
 	rules string
 	steps []gen.Step
+	// releaseTimeouts is empty for a workflow of a person and for an older shape.
+	releaseTimeouts map[string]int
 	// own are the keys of the steps of an older shape that had a text or skills
 	// of their own.
 	own []string
@@ -72,7 +82,7 @@ func load(raw []byte) (stored, error) {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return stored{}, fmt.Errorf("read workflow document: %w", err)
 	}
-	out := stored{shape: doc.Shape, rules: doc.Rules}
+	out := stored{shape: doc.Shape, rules: doc.Rules, releaseTimeouts: doc.ReleaseTimeouts}
 	switch doc.Shape {
 	case CurrentShape:
 		// Lenient: a field this program does not know is ignored, so a newer

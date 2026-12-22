@@ -117,6 +117,39 @@ func TestANextReleaseReachesTheBuiltinAndKeepsTheChoices(t *testing.T) {
 	}
 }
 
+func TestATimeLimitSetOnABuiltinSurvivesAStart(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	w := e.builtins()[workflow.DefaultWorkflowName]
+	index := func(key string) int {
+		return slices.IndexFunc(w.Steps, func(s gen.Step) bool { return s.Key == key })
+	}
+	implement, review := index("implement"), index("review")
+	if *w.Steps[implement].Agent.TimeoutSeconds != 10800 || *w.Steps[review].Agent.TimeoutSeconds != 7200 {
+		t.Fatalf("limits of the release = %d, %d", *w.Steps[implement].Agent.TimeoutSeconds, *w.Steps[review].Agent.TimeoutSeconds)
+	}
+
+	body := replaceBody(w)
+	// The default of the contract is a choice too when the release says more.
+	own := 3600
+	body.Steps[implement].Agent.TimeoutSeconds = &own
+	changed := decode[gen.Workflow](t, e.do(http.MethodPut, "/workflows/"+w.Id.String(), body), http.StatusOK)
+
+	got := e.builtins()[workflow.DefaultWorkflowName]
+	if got.Version != changed.Version || *got.Steps[implement].Agent.TimeoutSeconds != own {
+		t.Errorf("after a start: version %d, implement %d", got.Version, *got.Steps[implement].Agent.TimeoutSeconds)
+	}
+
+	// The row of an earlier release, which shipped another limit for review:
+	// that one was not set by a person and follows the release.
+	e.exec(`UPDATE workflows SET document = jsonb_set(jsonb_set(document, '{release_timeouts,review}', '900'),
+		'{steps,8,agent,timeout_seconds}', '900') WHERE id = $1`, w.Id)
+	got = e.builtins()[workflow.DefaultWorkflowName]
+	if *got.Steps[review].Agent.TimeoutSeconds != 7200 || *got.Steps[implement].Agent.TimeoutSeconds != own {
+		t.Errorf("review = %d, implement = %d", *got.Steps[review].Agent.TimeoutSeconds, *got.Steps[implement].Agent.TimeoutSeconds)
+	}
+}
+
 func TestRulesLeftOutOnCreateAndOnReplace(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)

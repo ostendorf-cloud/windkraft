@@ -73,8 +73,8 @@ func isReleaseHumanText(stepKey, text string) bool {
 	return false
 }
 
-// structureHash hashes everything about the steps but what runs them and the
-// instruction texts.
+// structureHash hashes everything about the steps but the instruction texts and
+// the run settings of agent steps: what runs them and their time limit.
 func structureHash(steps []gen.Step) string {
 	type part struct {
 		Key          string        `json:"key"`
@@ -97,7 +97,7 @@ func structureHash(steps []gen.Step) string {
 		p := part{Key: s.Key, Name: s.Name, Type: s.Type, Outcomes: s.Outcomes, MaxVisits: s.MaxVisits, SkipUser: set(s.SkipForUserTasks)}
 		if a := s.Agent; a != nil {
 			p.Independent, p.ReadOthers = set(a.Independent), set(a.ReadOtherRepositories)
-			p.ResultSchema, p.Timeout = string(*a.ResultSchema), *a.TimeoutSeconds
+			p.ResultSchema = string(*a.ResultSchema)
 		}
 		if h := s.Human; h != nil {
 			p.HumanKind, p.SkipNoQ = string(h.Kind), set(h.SkipWithoutQuestions)

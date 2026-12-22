@@ -454,12 +454,12 @@ export function createAdmin(seed: Seed) {
         if (body.version !== found.version) return problem(409, 'conflict')
         const errors = checkWorkflow(input, ['name', 'version', 'rules', 'steps'])
         if (errors.length > 0) return invalid(errors)
-        // A built-in workflow accepts another run and other fallbacks, and no other change.
+        // A built-in workflow accepts other run settings, and no other change.
         const bare = (steps: Schemas['Step'][]) =>
           JSON.stringify(
             withDefaults(steps).map((step) => {
               if (!step.agent) return step
-              const { run: _run, fallbacks: _fallbacks, ...agent } = step.agent
+              const { run: _run, fallbacks: _fallbacks, timeout_seconds: _limit, ...agent } = step.agent
               return { ...step, agent }
             }),
           )

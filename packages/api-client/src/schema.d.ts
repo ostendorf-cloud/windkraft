@@ -456,8 +456,8 @@ export interface paths {
         /**
          * Replace a workflow
          * @description Replaces name, rules and steps. A step keeps its identity through its `key`.
-         *     On a built-in workflow only `run` and `fallbacks` of the agent steps may
-         *     differ: any other change answers `built_in_workflow`.
+         *     On a built-in workflow only `run`, `fallbacks` and `timeout_seconds` of
+         *     the agent steps may differ: any other change answers `built_in_workflow`.
          *     A task that stands on a step whose key no longer exists moves to
          *     `needs_attention` with the reason `step_missing`. Send the `version` you
          *     read. The server answers `conflict` when the workflow changed in
@@ -2431,7 +2431,7 @@ export interface components {
             rules: string;
             /**
              * @description The workflow comes with the release. Its name, rules and steps are read only: a replace may change only
-             *     `run` and `fallbacks` of its agent steps.
+             *     `run`, `fallbacks` and `timeout_seconds` of its agent steps.
              */
             built_in: boolean;
             /**
@@ -3456,10 +3456,10 @@ export interface components {
             release?: string | null;
             /** @description The SHA-256 of the rules and the instruction in the brief, 64 hexadecimal characters. `null` for older runs. */
             rules_hash?: string | null;
-            /** @description The skills repository an older run took its rules from, from a release up to 0.8. `null` for every run since. */
+            /** @description The skills repository an older run took its rules from, from a release up to 0.8. `null` for every run of a release after 0.8. */
             skills_repository_url?: string | null;
             /**
-             * @description The commit of the skills repository an older run used, 40 hexadecimal characters. `null` for every run since 0.8.
+             * @description The commit of the skills repository an older run used, 40 hexadecimal characters. `null` for every run of a release after 0.8.
              * @example 3f2a9c1d8e7b6a5f4c3d2e1f0a9b8c7d6e5f4a3b
              */
             skills_commit?: string | null;

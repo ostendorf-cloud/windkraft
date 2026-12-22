@@ -89,17 +89,17 @@ func ownName(ctx context.Context, q *sqlcgen.Queries, name string) (string, erro
 }
 
 // errBuiltIn refuses a change of a built-in workflow.
-var errBuiltIn = &problem.Error{Code: gen.BuiltInWorkflow, Title: "A built-in workflow is read only: only what runs a step can change"}
+var errBuiltIn = &problem.Error{Code: gen.BuiltInWorkflow, Title: "A built-in workflow is read only: only what runs a step and its time limit can change"}
 
-// sameButRuns reports whether two lists of steps differ in nothing but run and
-// fallbacks of their agent steps.
-func sameButRuns(a, b []gen.Step) (bool, error) {
+// sameButRunSettings reports whether two lists of steps differ in nothing but
+// run, fallbacks and time limit of their agent steps.
+func sameButRunSettings(a, b []gen.Step) (bool, error) {
 	bare := func(steps []gen.Step) ([]byte, error) {
 		out := Normalize(steps)
 		for i := range out {
 			if out[i].Agent != nil {
 				agent := *out[i].Agent
-				agent.Run, agent.Fallbacks = nil, nil
+				agent.Run, agent.Fallbacks, agent.TimeoutSeconds = nil, nil, nil
 				if agent.Independent != nil && !*agent.Independent {
 					agent.Independent = nil
 				}
@@ -241,29 +241,30 @@ func (h *Handlers) ReplaceWorkflow(ctx context.Context, req gen.ReplaceWorkflowR
 		if int(current.Version) != req.Body.Version {
 			return problem.Conflict("The workflow changed since you read it")
 		}
-		rules, have, err := Load(current.Document)
+		doc, err := load(current.Document)
 		if err != nil {
 			return fmt.Errorf("load workflow %s: %w", current.ID, err)
 		}
 		name := req.Body.Name
 		if current.Builtin != nil {
-			same, err := sameButRuns(have, steps)
+			same, err := sameButRunSettings(doc.steps, steps)
 			if err != nil {
 				return err
 			}
-			if !same || name != current.Name || (req.Body.Rules != nil && *req.Body.Rules != rules) {
+			if !same || name != current.Name || (req.Body.Rules != nil && *req.Body.Rules != doc.rules) {
 				return errBuiltIn
 			}
 		} else if name, err = ownName(ctx, q, name); err != nil {
 			return err
 		}
+		rules := doc.rules
 		if req.Body.Rules != nil {
 			rules = *req.Body.Rules
 		}
 		if err := check(ctx, q, steps); err != nil {
 			return err
 		}
-		raw, err := Marshal(rules, steps)
+		raw, err := marshal(rules, steps, doc.releaseTimeouts)
 		if err != nil {
 			return err
 		}

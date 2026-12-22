@@ -3415,12 +3415,12 @@ type Run struct {
 	RulesHash *string            `json:"rules_hash"`
 	SessionId openapi_types.UUID `json:"session_id"`
 
-	// SkillsCommit The commit of the skills repository an older run used, 40 hexadecimal characters. `null` for every run since 0.8.
+	// SkillsCommit The commit of the skills repository an older run used, 40 hexadecimal characters. `null` for every run of a release after 0.8.
 	//
 	// Example: 3f2a9c1d8e7b6a5f4c3d2e1f0a9b8c7d6e5f4a3b
 	SkillsCommit *string `json:"skills_commit"`
 
-	// SkillsRepositoryUrl The skills repository an older run took its rules from, from a release up to 0.8. `null` for every run since.
+	// SkillsRepositoryUrl The skills repository an older run took its rules from, from a release up to 0.8. `null` for every run of a release after 0.8.
 	SkillsRepositoryUrl *string    `json:"skills_repository_url"`
 	StartedAt           *time.Time `json:"started_at"`
 
@@ -5065,7 +5065,7 @@ type WebhookSecret struct {
 // Workflow defines model for Workflow.
 type Workflow struct {
 	// BuiltIn The workflow comes with the release. Its name, rules and steps are read only: a replace may change only
-	// `run` and `fallbacks` of its agent steps.
+	// `run`, `fallbacks` and `timeout_seconds` of its agent steps.
 	BuiltIn   bool               `json:"built_in"`
 	CreatedAt time.Time          `json:"created_at"`
 	Id        openapi_types.UUID `json:"id"`

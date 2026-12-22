@@ -75,7 +75,7 @@
       "internal": "Auf dem Server ist ein Fehler aufgetreten. Versuche es später erneut.",
       "unknown": "Etwas ist schiefgelaufen. Versuche es später erneut.",
       "commits_may_be_lost": "Arbeit einer Aufgabe kann verloren gehen. Bestätige, um fortzufahren.",
-      "built_in_workflow": "Ein eingebauter Workflow ist schreibgeschützt. Nur was einen Schritt ausführt, lässt sich ändern."
+      "built_in_workflow": "Ein eingebauter Workflow ist schreibgeschützt. Nur was einen Schritt ausführt und sein Zeitlimit lassen sich ändern."
     },
     "settings": {
       "title": "Die App kann nicht starten",
@@ -708,7 +708,7 @@
   },
   "workflow": {
     "export": "Als YAML exportieren",
-    "builtInHint": "Dieser Workflow gehört zu windkraft und ändert sich mit jeder Version, deshalb ist er schreibgeschützt. Du kannst ändern, was einen Agent-Schritt ausführt. Für alles andere exportiere ihn als YAML, ändere die Datei und importiere sie über die API. So entsteht ein eigener Workflow.",
+    "builtInHint": "Dieser Workflow gehört zu windkraft und ändert sich mit jeder Version, deshalb ist er schreibgeschützt. Du kannst ändern, was einen Agent-Schritt ausführt, und über die API sein Zeitlimit. Für alles andere exportiere ihn als YAML, ändere die Datei und importiere sie über die API. So entsteht ein eigener Workflow.",
     "ownHint": "Die Regeln und die Schritte dieses Workflows kommen aus einer YAML-Datei. Exportiere sie, ändere sie und importiere sie dann über die API. Was einen Agent-Schritt ausführt, änderst du hier.",
     "agent": {
       "resultSchema": "Ergebnis",

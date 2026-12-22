@@ -26,7 +26,7 @@ import (
 //  3. Every other workflow stays the person's own. One with the name of a
 //     built-in workflow is renamed.
 //  4. The built-in workflows get the rules and steps of this release. What runs
-//     a step stays.
+//     a step and a time limit a person set stay.
 func Install(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger) error {
 	releases, err := Builtins()
 	if err != nil {
@@ -174,7 +174,7 @@ func (in *install) keep(ctx context.Context, releases []Builtin) error {
 func (in *install) sync(ctx context.Context, b Builtin) error {
 	row := in.builtin(b.Key)
 	if row == nil {
-		raw, err := Marshal(b.Rules, b.Steps)
+		raw, err := marshal(b.Rules, b.Steps, agentTimeouts(b.Steps))
 		if err != nil {
 			return err
 		}
@@ -184,15 +184,15 @@ func (in *install) sync(ctx context.Context, b Builtin) error {
 		in.logger.InfoContext(ctx, "created a built-in workflow", "workflow", b.Name)
 		return nil
 	}
-	steps, gone := withRunsOf(b.Steps, row.doc.steps)
+	steps, gone := withRunSettingsOf(b.Steps, row.doc.steps, row.doc.releaseTimeouts)
 	for _, key := range gone {
 		in.logger.WarnContext(ctx, "the release has no step of this key any more, what was set to run it is dropped", "workflow", b.Name, "step", key)
 	}
-	want, err := Marshal(b.Rules, steps)
+	want, err := marshal(b.Rules, steps, agentTimeouts(b.Steps))
 	if err != nil {
 		return err
 	}
-	have, err := Marshal(row.doc.rules, Normalize(row.doc.steps))
+	have, err := marshal(row.doc.rules, Normalize(row.doc.steps), row.doc.releaseTimeouts)
 	if err != nil {
 		return err
 	}
@@ -206,14 +206,35 @@ func (in *install) sync(ctx context.Context, b Builtin) error {
 	return nil
 }
 
-// withRunsOf returns the steps of a release with run and fallbacks of the
-// stored steps, by key, and the keys of the stored steps with a choice that the
-// release has no agent step for.
-func withRunsOf(release, have []gen.Step) ([]gen.Step, []string) {
+// agentTimeouts returns the time limit of each agent step by key.
+func agentTimeouts(steps []gen.Step) map[string]int {
+	out := map[string]int{}
+	for _, s := range steps {
+		if s.Agent != nil && s.Agent.TimeoutSeconds != nil {
+			out[s.Key] = *s.Agent.TimeoutSeconds
+		}
+	}
+	return out
+}
+
+// withRunSettingsOf returns the steps of a release with the run settings a
+// person chose on the stored steps, by key: run, fallbacks and a time limit
+// that differs from the one the stored row got from its release. A release up
+// to 0.8 gave every agent step the default of the contract. It also returns the
+// keys of the stored steps with a setting that the release has no agent step for.
+func withRunSettingsOf(release, have []gen.Step, shipped map[string]int) ([]gen.Step, []string) {
 	out := slices.Clone(release)
 	var gone []string
 	for _, s := range have {
-		if s.Agent == nil || (s.Agent.Run == nil && s.Agent.Fallbacks == nil) {
+		if s.Agent == nil {
+			continue
+		}
+		base, ok := shipped[s.Key]
+		if !ok {
+			base = defaultAgentTimeout
+		}
+		ownLimit := s.Agent.TimeoutSeconds != nil && *s.Agent.TimeoutSeconds != base
+		if s.Agent.Run == nil && s.Agent.Fallbacks == nil && !ownLimit {
 			continue
 		}
 		i := slices.IndexFunc(out, func(o gen.Step) bool { return o.Key == s.Key && o.Agent != nil })
@@ -223,6 +244,9 @@ func withRunsOf(release, have []gen.Step) ([]gen.Step, []string) {
 		}
 		a := *out[i].Agent
 		a.Run, a.Fallbacks = s.Agent.Run, s.Agent.Fallbacks
+		if ownLimit {
+			a.TimeoutSeconds = s.Agent.TimeoutSeconds
+		}
 		out[i].Agent = &a
 	}
 	return out, gone

@@ -17,7 +17,7 @@ Record 0001 put the rules of the agent steps into a skills repository that each 
 
 ## Decision
 
-The built-in workflows are files in the server, `internal/workflow/builtin/`. They hold `rules` for the whole workflow and the full `instruction` of every agent step. They are read only and their version is the release. `run` and `fallbacks` of their steps are set per installation and survive upgrades. A person changes anything else in a copy. No setting names a skills repository. Conventions of a repository live in the repository or in plugins of the agent program.
+The built-in workflows are files in the server, `internal/workflow/builtin/`. They hold `rules` for the whole workflow and the full `instruction` of every agent step. They are read only and their version is the release. `run`, `fallbacks` and `timeout_seconds` of their agent steps are set per installation and survive upgrades. The stored row records the time limits its release shipped, so a limit nobody changed follows the next release. A person changes anything else in a copy. No setting names a skills repository. Conventions of a repository live in the repository or in plugins of the agent program.
 
 This supersedes two points of 0001: the skills repository, and the removal of the editor, which returns for own workflows. One point of 0001 stays: every run records its rules, now as workflow, version, release and a hash of the text.
 

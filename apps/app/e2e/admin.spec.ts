@@ -130,7 +130,11 @@ test.describe('workflows', () => {
     await page.getByRole('link', { name: /Default/ }).click()
     await expect(page.getByRole('heading', { name: 'Default', level: 1 })).toBeVisible()
     await expect(page.getByText('Built in, 0.9.0')).toBeVisible()
-    await expect(page.getByText('so it is read only. You can change what runs an agent step.')).toBeVisible()
+    await expect(
+      page.getByText(
+        'so it is read only. You can change what runs an agent step, and with the API its time limit.',
+      ),
+    ).toBeVisible()
     await expect(page.getByLabel('Name', { exact: true })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Save workflow' })).toHaveCount(0)
 

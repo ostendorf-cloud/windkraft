@@ -157,9 +157,9 @@ func TestUpgradeKeepsAChangedStructureAsItsOwn(t *testing.T) {
 				step["outcomes"].([]any)[1].(map[string]any)["to"] = "canceled"
 			}
 		},
-		"a timeout": func(key string, step map[string]any) {
-			if key == "implement" {
-				step["agent"].(map[string]any)["timeout_seconds"] = 7200
+		"the timeout of a check": func(key string, step map[string]any) {
+			if key == "ci" {
+				step["check"].(map[string]any)["timeout_seconds"] = 3600
 			}
 		},
 	} {
@@ -178,6 +178,30 @@ func TestUpgradeKeepsAChangedStructureAsItsOwn(t *testing.T) {
 				t.Errorf("built-in = %+v", b)
 			}
 		})
+	}
+}
+
+func TestUpgradeAdoptsADefaultWithOwnTimeLimits(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	own := map[string]int{"plan": 1800, "implement": 14400}
+	id := e.seedWorkflow(workflow.DefaultWorkflowName, released(t, "v0.2.0-default", func(key string, step map[string]any) {
+		if limit, ok := own[key]; ok {
+			step["agent"].(map[string]any)["timeout_seconds"] = limit
+		}
+	}))
+
+	all := e.builtins()
+	w := all[workflow.DefaultWorkflowName]
+	if len(all) != 2 || w.Id != id || !w.BuiltIn {
+		t.Fatalf("workflows = %+v", all)
+	}
+	// An own limit stays, a step on the default of the contract takes the one of the release.
+	want := map[string]int{"plan": 1800, "implement": 14400, "review": 7200, "security": 3600}
+	for _, s := range w.Steps {
+		if limit, ok := want[s.Key]; ok && *s.Agent.TimeoutSeconds != limit {
+			t.Errorf("%s: timeout = %d, want %d", s.Key, *s.Agent.TimeoutSeconds, limit)
+		}
 	}
 }
 
