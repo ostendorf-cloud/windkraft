@@ -40,6 +40,8 @@ var wantTools = []string{
 	"runs_list", "run_show", "run_recording", "run_stop",
 	"runners_list", "runner_show", "runner_metrics", "runner_enable", "runner_set", "runner_check_sign_in", "runner_disable",
 	"hosts_list", "host_show", "host_operation_show",
+	"workflows_list", "workflow_show", "workflow_set_run", "workflow_set_fallbacks", "workflow_clear_run",
+	"default_run_show", "default_run_set", "default_run_clear",
 }
 
 type call struct{ method, path, query, body string }
@@ -53,6 +55,20 @@ type fakeAPI struct {
 	taskRunner bool
 	// recording is the terminal output of the run.
 	recording []byte
+}
+
+var workflowID = uuid.MustParse("0192f0a0-0000-7000-8000-0000000000d1")
+
+const settingsJSON = `{"default_run":{"provider":"claude"},"initiative_run":{"provider":"codex"},"initiative_turns":true,"independent_family":true,` +
+	`"skills":{"repository_url":"https://example.com/s","ref":"v1"},"suggestion_projects":{"tool":null,"prompt":null,"skill":null},"task_limits":{"cost_usd":5,"run_seconds":null,"runs":null}}`
+
+func testWorkflow() gen.Workflow {
+	opus := "opus"
+	fallbacks := []gen.RunChoice{{Provider: gen.Codex}}
+	return gen.Workflow{Id: workflowID, Name: "Default", Version: 3, Steps: []gen.Step{
+		{Key: "review", Name: "Review", Type: "agent", Agent: &gen.AgentStep{Run: &gen.RunChoice{Provider: gen.Claude, Model: &opus}, Fallbacks: &fallbacks}},
+		{Key: "approve", Name: "Approve", Type: "human", Human: &gen.HumanStep{Kind: gen.Approval}},
+	}}
 }
 
 var projectID = uuid.MustParse("0192f0a0-0000-7000-8000-0000000000f1")
@@ -122,6 +138,13 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 			task.RunnerId = &runnerID
 		}
 		reply(200, task)
+	case p == "/v1/workflows":
+		reply(200, gen.WorkflowList{Items: []gen.Workflow{testWorkflow()}})
+	case p == "/v1/workflows/"+workflowID.String():
+		reply(200, testWorkflow())
+	case p == "/v1/settings":
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(settingsJSON))
 	case p == "/v1/hosts":
 		reply(200, gen.HostList{Items: []gen.Host{testHost()}})
 	case p == "/v1/hosts/"+hostID.String():
@@ -221,11 +244,11 @@ func TestToolList(t *testing.T) {
 			t.Errorf("tool %s offers approval", tool.Name)
 		}
 		switch tool.Name {
-		case "status", "projects_list", "project_show", "list_provider_accounts", "initiatives_list", "initiative_show", "tasks_list", "tasks_done", "task_show", "runs_list", "run_show", "run_recording", "runners_list", "runner_show", "runner_metrics", "list_messages", "hosts_list", "host_show", "host_operation_show":
+		case "status", "projects_list", "project_show", "list_provider_accounts", "initiatives_list", "initiative_show", "tasks_list", "tasks_done", "task_show", "runs_list", "run_show", "run_recording", "runners_list", "runner_show", "runner_metrics", "list_messages", "hosts_list", "host_show", "host_operation_show", "workflows_list", "workflow_show", "default_run_show":
 			if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
 				t.Errorf("%s is not read only", tool.Name)
 			}
-		case "task_cancel", "initiative_cancel", "run_stop", "remove_provider_account", "detach_provider_account", "runner_disable":
+		case "task_cancel", "initiative_cancel", "run_stop", "remove_provider_account", "detach_provider_account", "runner_disable", "workflow_clear_run", "default_run_clear":
 			if tool.Annotations == nil || tool.Annotations.DestructiveHint == nil || !*tool.Annotations.DestructiveHint {
 				t.Errorf("%s is not destructive", tool.Name)
 			}
@@ -832,5 +855,164 @@ func TestHostToolsReadAndHaveNoWriteCounterpart(t *testing.T) {
 		if strings.Contains(tool.Name, "host") && (tool.Annotations == nil || !tool.Annotations.ReadOnlyHint) {
 			t.Errorf("the host tool %s is not read only", tool.Name)
 		}
+	}
+}
+
+func TestWorkflowTools(t *testing.T) {
+	f := &fakeAPI{}
+	cs := connect(t, f)
+	for tool, args := range map[string]map[string]any{"workflows_list": {}, "workflow_show": {"ref": "default"}} {
+		res := callTool(t, cs, tool, args)
+		if res.IsError || !strings.Contains(text(res), "Default") {
+			t.Errorf("%s: %v %s", tool, res.IsError, text(res))
+		}
+	}
+	if res := callTool(t, cs, "workflows_list", map[string]any{}); !strings.Contains(text(res), `"steps":2`) {
+		t.Errorf("list = %s", text(res))
+	}
+	if res := callTool(t, cs, "workflow_show", map[string]any{"ref": "default"}); !strings.Contains(text(res), `"model":"opus"`) {
+		t.Errorf("show = %s", text(res))
+	}
+}
+
+func putOf(t *testing.T, f *fakeAPI) gen.WorkflowReplace {
+	t.Helper()
+	c := f.last()
+	if c.method != http.MethodPut || c.path != "/v1/workflows/"+workflowID.String() {
+		t.Fatalf("call = %+v", c)
+	}
+	var in gen.WorkflowReplace
+	if err := json.Unmarshal([]byte(c.body), &in); err != nil {
+		t.Fatal(err)
+	}
+	return in
+}
+
+func TestWorkflowSetRunSendsWhatTheCLISends(t *testing.T) {
+	f := &fakeAPI{}
+	cs := connect(t, f)
+	res := callTool(t, cs, "workflow_set_run", map[string]any{"workflow": "Default", "step": "review", "provider": "codex", "thinking": "high"})
+	if res.IsError {
+		t.Fatal(text(res))
+	}
+	got := putOf(t, f)
+
+	// The same change through the client of the command line.
+	g := &fakeAPI{}
+	api := httptest.NewServer(http.HandlerFunc(g.serve))
+	t.Cleanup(api.Close)
+	run, _ := cli.RunChoiceOf("codex", "", "", "high")
+	if _, err := cli.NewClient(cli.Config{Server: api.URL, Token: "wkp_x"}, "test").SetStepRun(t.Context(), "Default", "review", &run); err != nil {
+		t.Fatal(err)
+	}
+	if want := g.last().body; strings.TrimSpace(f.last().body) != strings.TrimSpace(want) {
+		t.Errorf("MCP sends\n%s\nCLI sends\n%s", f.last().body, want)
+	}
+	if got.Version != 3 || got.Steps[0].Agent.Run.Provider != gen.Codex || got.Steps[0].Agent.Fallbacks == nil || len(got.Steps) != 2 {
+		t.Errorf("PUT = %s", f.last().body)
+	}
+
+	for _, args := range []map[string]any{
+		{"workflow": "Default", "step": "approve", "provider": "claude"},
+		{"workflow": "Default", "step": "nope", "provider": "claude"},
+		{"workflow": "Default", "step": "review", "provider": "gpt"},
+		{"workflow": "Default", "step": "review"},
+	} {
+		before := len(f.calls)
+		res := callTool(t, cs, "workflow_set_run", args)
+		if !res.IsError || (len(f.calls) > before && f.calls[len(f.calls)-1].method == http.MethodPut) {
+			t.Errorf("%v: error %v", args, res.IsError)
+		}
+	}
+}
+
+func TestWorkflowSetFallbacksAndClearRun(t *testing.T) {
+	f := &fakeAPI{}
+	cs := connect(t, f)
+	fb := func(p, m string) map[string]any { return map[string]any{"provider": p, "model": m} }
+	res := callTool(t, cs, "workflow_set_fallbacks", map[string]any{"workflow": "Default", "step": "review", "fallbacks": []any{fb("claude", "sonnet"), fb("opencode", "a/b:c")}})
+	if res.IsError {
+		t.Fatal(text(res))
+	}
+	list := *putOf(t, f).Steps[0].Agent.Fallbacks
+	if len(list) != 2 || list[0].Provider != gen.Claude || *list[1].Model != "a/b:c" {
+		t.Errorf("fallbacks = %+v", list)
+	}
+	if a := putOf(t, f).Steps[0].Agent; a.Run == nil {
+		t.Error("the run is gone")
+	}
+
+	// An empty list removes them; a missing list and a fourth are errors without a PUT.
+	if res := callTool(t, cs, "workflow_set_fallbacks", map[string]any{"workflow": "Default", "step": "review", "fallbacks": []any{}}); res.IsError {
+		t.Fatal(text(res))
+	}
+	if a := putOf(t, f).Steps[0].Agent; a.Fallbacks != nil {
+		t.Errorf("fallbacks = %+v", a.Fallbacks)
+	}
+	puts := len(f.calls)
+	four := []any{fb("claude", ""), fb("claude", ""), fb("claude", ""), fb("claude", "")}
+	for _, args := range []map[string]any{
+		{"workflow": "Default", "step": "review"},
+		{"workflow": "Default", "step": "review", "fallbacks": four},
+	} {
+		if res := callTool(t, cs, "workflow_set_fallbacks", args); !res.IsError || len(f.calls) != puts {
+			t.Errorf("%v: error %v, %d calls", args, res.IsError, len(f.calls)-puts)
+		}
+	}
+
+	if res := callTool(t, cs, "workflow_clear_run", map[string]any{"workflow": "Default", "step": "review"}); res.IsError {
+		t.Fatal(text(res))
+	}
+	if a := putOf(t, f).Steps[0].Agent; a.Run != nil || a.Fallbacks == nil {
+		t.Errorf("agent = %+v", a)
+	}
+}
+
+func TestDefaultRunTools(t *testing.T) {
+	f := &fakeAPI{}
+	cs := connect(t, f)
+	res := callTool(t, cs, "default_run_show", map[string]any{})
+	if res.IsError || !strings.Contains(text(res), `"default_run":{"provider":"claude"}`) || !strings.Contains(text(res), `"initiative_turns":true`) {
+		t.Errorf("show = %v %s", res.IsError, text(res))
+	}
+
+	body := func() map[string]json.RawMessage {
+		c := f.last()
+		if c.method != http.MethodPut || c.path != "/v1/settings" {
+			t.Fatalf("call = %+v", c)
+		}
+		var m map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(c.body), &m); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	if res := callTool(t, cs, "default_run_set", map[string]any{"provider": "claude", "model": "opus", "thinking": "high"}); res.IsError {
+		t.Fatal(text(res))
+	}
+	m := body()
+	if string(m["default_run"]) != `{"model":"opus","provider":"claude","thinking":"high"}` || m["initiative_run"] != nil || m["initiative_turns"] != nil || m["skills"] == nil || m["task_limits"] == nil {
+		t.Errorf("PUT = %s", f.last().body)
+	}
+	if res := callTool(t, cs, "default_run_set", map[string]any{"provider": "codex", "initiative": true}); res.IsError {
+		t.Fatal(text(res))
+	}
+	if m := body(); string(m["initiative_run"]) != `{"provider":"codex"}` || m["default_run"] != nil {
+		t.Errorf("PUT = %s", f.last().body)
+	}
+	if res := callTool(t, cs, "default_run_clear", map[string]any{}); res.IsError {
+		t.Fatal(text(res))
+	}
+	if m := body(); string(m["default_run"]) != "null" || m["initiative_run"] != nil {
+		t.Errorf("PUT = %s", f.last().body)
+	}
+	if res := callTool(t, cs, "default_run_clear", map[string]any{"initiative": true}); res.IsError {
+		t.Fatal(text(res))
+	}
+	if m := body(); string(m["initiative_run"]) != "null" || m["default_run"] != nil {
+		t.Errorf("PUT = %s", f.last().body)
+	}
+	if res := callTool(t, cs, "default_run_set", map[string]any{"provider": "gpt"}); !res.IsError {
+		t.Error("an unknown provider is accepted")
 	}
 }

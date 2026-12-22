@@ -234,6 +234,36 @@ type (
 		Name   string `json:"name" jsonschema:"the name of the account"`
 		Runner string `json:"runner" jsonschema:"the name or the ID of the runner"`
 	}
+	runChoiceIn struct {
+		Provider string `json:"provider" jsonschema:"the agent program: claude, codex, antigravity or opencode"`
+		Account  string `json:"account,omitempty" jsonschema:"the provider account; without it any account of the provider"`
+		Model    string `json:"model,omitempty" jsonschema:"the model; without it the program's own default"`
+		Thinking string `json:"thinking,omitempty" jsonschema:"the thinking level, such as low, medium or high; the server checks it for the provider"`
+	}
+	workflowRefIn struct {
+		Ref string `json:"ref" jsonschema:"the ID or the name of the workflow"`
+	}
+	workflowSetRunIn struct {
+		Workflow string `json:"workflow" jsonschema:"the ID or the name of the workflow"`
+		Step     string `json:"step" jsonschema:"the key of an agent step"`
+		runChoiceIn
+	}
+	workflowSetFallbacksIn struct {
+		Workflow  string         `json:"workflow" jsonschema:"the ID or the name of the workflow"`
+		Step      string         `json:"step" jsonschema:"the key of an agent step"`
+		Fallbacks *[]runChoiceIn `json:"fallbacks" jsonschema:"the fallbacks in the order they are tried, at most 3; required: an empty list removes them all"`
+	}
+	workflowStepIn struct {
+		Workflow string `json:"workflow" jsonschema:"the ID or the name of the workflow"`
+		Step     string `json:"step" jsonschema:"the key of an agent step"`
+	}
+	defaultRunSetIn struct {
+		Initiative bool `json:"initiative,omitempty" jsonschema:"change initiative_run, the run of the turns of initiatives, instead of default_run"`
+		runChoiceIn
+	}
+	defaultRunClearIn struct {
+		Initiative bool `json:"initiative,omitempty" jsonschema:"clear initiative_run, the run of the turns of initiatives, instead of default_run"`
+	}
 	taskUpdateIn struct {
 		Ref         string  `json:"ref" jsonschema:"the ID or the number of the task"`
 		Title       *string `json:"title,omitempty"`
@@ -271,6 +301,14 @@ func (s *Server) addTools() {
 	add(s, "remove_provider_account", "Remove a provider account that no runner uses.", destructive, s.providerRemove)
 	add(s, "attach_provider_account", "Put a provider account on a runner. A runner holds one account per program.", writes, s.providerAttach)
 	add(s, "detach_provider_account", "Take a provider account off a runner.", destructive, s.providerDetach)
+	add(s, "workflows_list", "List the workflows with ID, name, version and the number of steps.", readOnly, s.workflowsList)
+	add(s, "workflow_show", "Show a workflow with its steps. An agent step shows its run choice (provider, account, model, thinking level) and its fallbacks; a step without a run choice takes default_run.", readOnly, s.workflowShow)
+	add(s, "workflow_set_run", "Choose what runs an agent step: provider, and optionally account, model and thinking level. The fallbacks stay. It reads the workflow and writes it back: a change made at the same moment answers conflict.", writes, s.workflowSetRun)
+	add(s, "workflow_set_fallbacks", "Replace the fallbacks of an agent step, at most 3, in the order they are tried. An empty list removes them. The run choice stays.", writes, s.workflowSetFallbacks)
+	add(s, "workflow_clear_run", "Remove the run choice of an agent step, so it takes default_run. The fallbacks stay.", destructive, s.workflowClearRun)
+	add(s, "default_run_show", "Show default_run, initiative_run and whether an agent of the installation runs the turns of initiatives.", readOnly, s.defaultRunShow)
+	add(s, "default_run_set", "Set default_run, what runs a step without a run choice of its own, or with initiative true initiative_run. The other choice and the switch for the turns of initiatives stay.", writes, s.defaultRunSet)
+	add(s, "default_run_clear", "Clear default_run, or with initiative true initiative_run. A step without a run choice then takes any signed-in account.", destructive, s.defaultRunClear)
 	add(s, "send_message", "Send a message that windkraft sorts in one short agent run: a small, clear change or bug becomes a task that starts at once, a new subject opens a chat, a message that fits an open chat is added to it. Returns the message with its ID at once; list_messages shows what became of it.", writes, s.sendMessage)
 	add(s, "list_messages", "List the messages of the signed-in person, newest first, with what the sorting did with each.", readOnly, s.listMessages)
 
@@ -1196,4 +1234,107 @@ func (s *Server) runnerCheckSignIn(ctx context.Context, in runnerRefIn) (any, er
 		return nil, err
 	}
 	return s.c.GetRunner(ctx, r.Id)
+}
+
+func (r runChoiceIn) choice() (gen.RunChoice, error) {
+	return cli.RunChoiceOf(strings.TrimSpace(r.Provider), r.Account, r.Model, r.Thinking)
+}
+
+func (s *Server) workflowsList(ctx context.Context, _ noInput) (any, error) {
+	list, err := s.c.ListWorkflows(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]map[string]any, 0, len(list))
+	for _, w := range list {
+		out = append(out, map[string]any{"id": w.Id, "name": w.Name, "version": w.Version, "steps": len(w.Steps)})
+	}
+	return out, nil
+}
+
+func (s *Server) workflowShow(ctx context.Context, in workflowRefIn) (any, error) {
+	return s.c.ResolveWorkflow(ctx, in.Ref)
+}
+
+func (s *Server) workflowSetRun(ctx context.Context, in workflowSetRunIn) (any, error) {
+	run, err := in.choice()
+	if err != nil {
+		return nil, err
+	}
+	return s.c.SetStepRun(ctx, in.Workflow, in.Step, &run)
+}
+
+func (s *Server) workflowSetFallbacks(ctx context.Context, in workflowSetFallbacksIn) (any, error) {
+	if in.Fallbacks == nil {
+		return nil, errors.New("give fallbacks: a list of at most 3, or an empty list to remove them all")
+	}
+	if len(*in.Fallbacks) > cli.MaxFallbacks {
+		return nil, fmt.Errorf("a step takes at most %d fallbacks, not %d", cli.MaxFallbacks, len(*in.Fallbacks))
+	}
+	list := make([]gen.RunChoice, 0, len(*in.Fallbacks))
+	for _, f := range *in.Fallbacks {
+		c, err := f.choice()
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, c)
+	}
+	return s.c.SetStepFallbacks(ctx, in.Workflow, in.Step, list)
+}
+
+func (s *Server) workflowClearRun(ctx context.Context, in workflowStepIn) (any, error) {
+	return s.c.ClearStepRun(ctx, in.Workflow, in.Step)
+}
+
+// defaultRuns is the answer of the tools of default_run.
+type defaultRuns struct {
+	DefaultRun      *gen.RunChoice `json:"default_run"`
+	InitiativeRun   *gen.RunChoice `json:"initiative_run"`
+	InitiativeTurns bool           `json:"initiative_turns"`
+}
+
+func defaultRunsOf(st gen.Settings) (any, error) {
+	def, err := cli.RunOf(st.DefaultRun)
+	if err != nil {
+		return nil, err
+	}
+	ini, err := cli.RunOf(st.InitiativeRun)
+	if err != nil {
+		return nil, err
+	}
+	return defaultRuns{def, ini, st.InitiativeTurns != nil && *st.InitiativeTurns}, nil
+}
+
+func (s *Server) defaultRunShow(ctx context.Context, _ noInput) (any, error) {
+	st, err := s.c.GetSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return defaultRunsOf(st)
+}
+
+func (s *Server) changeRuns(ctx context.Context, initiative bool, change cli.RunChange) (any, error) {
+	var def, ini cli.RunChange
+	if initiative {
+		ini = change
+	} else {
+		def = change
+	}
+	st, err := s.c.SetRuns(ctx, def, ini)
+	if err != nil {
+		return nil, err
+	}
+	return defaultRunsOf(st)
+}
+
+func (s *Server) defaultRunSet(ctx context.Context, in defaultRunSetIn) (any, error) {
+	run, err := in.choice()
+	if err != nil {
+		return nil, err
+	}
+	return s.changeRuns(ctx, in.Initiative, cli.RunChange{Set: &run})
+}
+
+func (s *Server) defaultRunClear(ctx context.Context, in defaultRunClearIn) (any, error) {
+	return s.changeRuns(ctx, in.Initiative, cli.RunChange{Clear: true})
 }
