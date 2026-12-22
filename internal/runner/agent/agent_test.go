@@ -17,6 +17,7 @@ func TestClaudeCommand(t *testing.T) {
 	t.Parallel()
 	id := uuid.NewString()
 	c := agent.Claude{Binary: "claude"}
+	const noAttribution = `{"attribution":{"commit":"","pr":""}}`
 	tests := []struct {
 		name string
 		spec agent.Spec
@@ -25,23 +26,23 @@ func TestClaudeCommand(t *testing.T) {
 		{
 			name: "first run",
 			spec: agent.Spec{Model: "sonnet", SessionID: id},
-			want: []string{"--model", "sonnet", "--permission-mode", "bypassPermissions", "--session-id", id, "--", agent.Prompt},
+			want: []string{"--model", "sonnet", "--permission-mode", "bypassPermissions", "--session-id", id, "--settings", noAttribution, "--", agent.Prompt},
 		},
 		{
 			// No --add-dir: it brings a dialog at every start, and the mode reads the directory anyway.
 			name: "further directories are not passed",
 			spec: agent.Spec{Model: "sonnet", SessionID: id, AddDirs: []string{"/work/tasks/t/readonly", "/work/skills/abc"}},
-			want: []string{"--model", "sonnet", "--permission-mode", "bypassPermissions", "--session-id", id, "--", agent.Prompt},
+			want: []string{"--model", "sonnet", "--permission-mode", "bypassPermissions", "--session-id", id, "--settings", noAttribution, "--", agent.Prompt},
 		},
 		{
 			name: "the default model passes no --model",
 			spec: agent.Spec{SessionID: id},
-			want: []string{"--permission-mode", "bypassPermissions", "--session-id", id, "--", agent.Prompt},
+			want: []string{"--permission-mode", "bypassPermissions", "--session-id", id, "--settings", noAttribution, "--", agent.Prompt},
 		},
 		{
 			name: "resume",
 			spec: agent.Spec{Model: "opus", SessionID: id, Resume: true},
-			want: []string{"--model", "opus", "--permission-mode", "bypassPermissions", "--resume", id, "--", agent.ResumePrompt},
+			want: []string{"--model", "opus", "--permission-mode", "bypassPermissions", "--resume", id, "--settings", noAttribution, "--", agent.ResumePrompt},
 		},
 	}
 	for _, tt := range tests {

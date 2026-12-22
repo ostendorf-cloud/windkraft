@@ -145,13 +145,14 @@ func TestClaudeCommandSetsTheStatusLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	joined := strings.Join(got.Args, "\x00")
-	want := "--settings\x00" + `{"statusLine":{"command":"'/bin/runner' status-line --out '/w/s.json'","type":"command"}}`
+	want := "--settings\x00" + `{"attribution":{"commit":"","pr":""},"statusLine":{"command":"'/bin/runner' status-line --out '/w/s.json'","type":"command"}}`
 	if !strings.Contains(joined, want) {
 		t.Fatalf("args = %q, want them to hold %q", got.Args, want)
 	}
 	plain, _ := agent.Claude{Binary: "claude"}.Command(agent.Spec{Model: "m", SessionID: "6f1c3a52-0d5e-4f0a-9a43-1d4d5b2f7e10"})
-	if strings.Contains(strings.Join(plain.Args, " "), "--settings") {
-		t.Fatalf("a Claude without a status line sets %q", plain.Args)
+	only := "--settings\x00" + `{"attribution":{"commit":"","pr":""}}` + "\x00--\x00"
+	if !strings.Contains(strings.Join(plain.Args, "\x00"), only) {
+		t.Fatalf("args of a Claude without a status line = %q, want them to hold %q", plain.Args, only)
 	}
 }
 

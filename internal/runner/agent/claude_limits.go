@@ -18,15 +18,6 @@ import (
 // maxStatusLine is the most bytes of a status line file the runner reads.
 const maxStatusLine = 1 << 20
 
-// StatusLineSettings is the JSON for the option --settings of Claude Code: it sets a status
-// line command. Claude Code runs the command after each answer and hands it a JSON with the
-// session on stdin. That JSON is where the program shows the limits of the plan, so the command
-// is the runner itself, which keeps the JSON in a file. command is a shell line.
-func StatusLineSettings(command string) (string, error) {
-	b, err := json.Marshal(map[string]any{"statusLine": map[string]any{"type": "command", "command": command}})
-	return string(b), err
-}
-
 // Limits reads the last status line JSON of Claude Code. Without one, which is the case until
 // a run reported, both main windows are not reported. A reading whose rate_limits lacks a main
 // window leaves that window out: the account did not report it.
