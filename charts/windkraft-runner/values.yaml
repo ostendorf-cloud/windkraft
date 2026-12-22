@@ -22,7 +22,7 @@ serverUrl: ""
 tokenSecretName: ""
 # -- Key in that Secret.
 tokenSecretKey: "token"
-# -- Required. Name of the existing Secret with the logins of git and GitHub. It has the keys `git-name`, `git-email`, `gh-token` and, to sign commits, `signing-key` (an OpenSSH private key without a passphrase). The chart never takes a value.
+# -- Required. Name of the existing Secret with the logins of git and GitHub. It has the keys `git-name`, `git-email`, `gh-token` and `signing-key`, all required. `signing-key` is an OpenSSH private key without a passphrase. The chart never takes a value.
 loginSecretName: ""
 # -- Name of an existing Secret with a token of Claude Code from `claude setup-token`. It becomes `CLAUDE_CODE_OAUTH_TOKEN`. Empty means you sign in inside the pod.
 claudeTokenSecretName: ""
