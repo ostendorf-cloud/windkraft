@@ -337,6 +337,18 @@ type ProviderAccountLimit struct {
 	UpdatedAt   time.Time
 }
 
+type ProviderLimitReading struct {
+	ID              uuid.UUID
+	AccountID       uuid.UUID
+	Window          string
+	LeftPercent     int32
+	ResetsAt        *time.Time
+	FirstObservedAt time.Time
+	LastObservedAt  time.Time
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+}
+
 type PushSubscription struct {
 	ID        uuid.UUID
 	UserID    uuid.UUID
@@ -437,6 +449,17 @@ type RunnerSample struct {
 	UpdatedAt        time.Time
 }
 
+type RunnerSlotChange struct {
+	ID        uuid.UUID
+	RunnerID  uuid.UUID
+	AgentType string
+	Slots     int32
+	Enabled   bool
+	ChangedAt time.Time
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
 type RunnersPublic struct {
 	ID            uuid.UUID
 	Name          string
@@ -532,6 +555,20 @@ type Task struct {
 	BranchPushed       bool
 	TargetRelease      *string
 	ReleasedIn         *string
+}
+
+type TaskStay struct {
+	ID         uuid.UUID
+	TaskID     uuid.UUID
+	State      string
+	StepKey    *string
+	StepStatus *string
+	Audience   string
+	Reason     string
+	StartedAt  time.Time
+	EndedAt    *time.Time
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
 }
 
 type TaskStepCounter struct {

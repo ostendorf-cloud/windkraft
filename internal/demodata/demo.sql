@@ -502,3 +502,26 @@ UPDATE messages m SET run_id = r.id FROM (VALUES
   (pg_temp.u(1202), pg_temp.u(630)), (pg_temp.u(1203), pg_temp.u(631)), (pg_temp.u(1204), pg_temp.u(632)),
   (pg_temp.u(1205), pg_temp.u(633)), (pg_temp.u(1206), pg_temp.u(634)), (pg_temp.u(1207), pg_temp.u(635))
 ) AS r (message_id, id) WHERE m.id = r.message_id;
+
+-- The history of the work ----------------------------------------------------------------------------------------
+
+-- One open stay for every task that is not done or canceled, and the stays a waiting task had before.
+INSERT INTO task_stays (task_id, state, step_key, step_status, audience, reason, started_at)
+SELECT id, state, step_key, step_status,
+       CASE WHEN state = 'needs_attention' THEN attention_audience ELSE '' END,
+       CASE WHEN step_status = 'waiting' THEN 'no_slot' ELSE '' END, state_changed_at
+FROM tasks WHERE state NOT IN ('done', 'canceled');
+INSERT INTO task_stays (task_id, state, step_key, step_status, reason, started_at, ended_at) VALUES
+(pg_temp.u(306), 'new', NULL, NULL, '', pg_temp.ago(60*2), pg_temp.ago(60)),
+(pg_temp.u(306), 'active', 'implement', 'waiting', 'scheduler_paused', pg_temp.ago(60), pg_temp.ago(40)),
+(pg_temp.u(306), 'active', 'implement', 'waiting', 'no_slot', pg_temp.ago(40), pg_temp.ago(20));
+
+INSERT INTO runner_slot_changes (runner_id, agent_type, slots, enabled, changed_at)
+SELECT c.runner_id, c.agent_type, c.slots, r.enabled, r.created_at
+FROM runner_capacities c JOIN runners r ON r.id = c.runner_id;
+
+INSERT INTO provider_limit_readings (account_id, "window", left_percent, resets_at, first_observed_at, last_observed_at)
+SELECT l.account_id, l."window", LEAST(l.left_percent + s.n * 9, 100), l.resets_at,
+       l.observed_at - make_interval(hours => s.n + 1), l.observed_at - make_interval(hours => s.n)
+FROM provider_account_limits l CROSS JOIN generate_series(0, 2) AS s(n)
+WHERE l.left_percent IS NOT NULL;

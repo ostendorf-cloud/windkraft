@@ -116,6 +116,8 @@ type tick struct {
 	allowed map[uuid.UUID][]uuid.UUID
 	// defaultRun is the default of the installation, nil when there is none.
 	defaultRun *gen.RunChoice
+	// waits is why each waiting task the tick looked at got no run.
+	waits map[uuid.UUID]wait
 }
 
 // Tick makes one pass: it repairs tasks on removed steps, deals with runners
@@ -141,7 +143,7 @@ func (s *Service) Tick(ctx context.Context) error {
 
 	t := &tick{
 		s: s, now: s.now(), steps: map[uuid.UUID][]gen.Step{}, allowed: map[uuid.UUID][]uuid.UUID{},
-		private: map[uuid.UUID]bool{}, writers: map[uuid.UUID][]stepFamily{},
+		private: map[uuid.UUID]bool{}, writers: map[uuid.UUID][]stepFamily{}, waits: map[uuid.UUID]wait{},
 	}
 	q := sqlcgen.New(s.pool)
 
@@ -161,12 +163,19 @@ func (s *Service) Tick(ctx context.Context) error {
 	if err := t.deadlines(ctx, q); err != nil {
 		errs = append(errs, err)
 	}
+	// The history never stops the placing of runs: a failure to write it is logged.
+	if err := q.RecordSlotChanges(ctx); err != nil {
+		s.logger.ErrorContext(ctx, "record the slots", "error", err)
+	}
 
 	settings, err := q.GetSettings(ctx)
 	if err != nil {
 		return errors.Join(append(errs, fmt.Errorf("read settings: %w", err))...)
 	}
 	if settings.SchedulerPaused {
+		if err := s.recordPause(ctx); err != nil {
+			s.logger.ErrorContext(ctx, "record the pause", "error", err)
+		}
 		return errors.Join(errs...)
 	}
 	t.limits = limitsOfSettings(settings)
@@ -178,6 +187,9 @@ func (s *Service) Tick(ctx context.Context) error {
 		if err := step(ctx, q); err != nil {
 			errs = append(errs, err)
 		}
+	}
+	if err := s.recordWaits(ctx, t.waits); err != nil {
+		s.logger.ErrorContext(ctx, "record the waits", "error", err)
 	}
 	return errors.Join(errs...)
 }
@@ -810,7 +822,8 @@ func (t *tick) shouldMove(p *placement, bound *runnerState) bool {
 // choose picks where a task at an agent step starts: on its bound runner, or
 // on the allowed runner by the order of bestOption. A waiting task whose bound
 // runner has no eligible account moves to another allowed runner that reads no
-// more than the bound one. It returns nil when nothing can take the run now.
+// more than the bound one. It returns nil when nothing can take the run now,
+// and notes why.
 func (t *tick) choose(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWaitingTasksRow, step gen.Step, steps []gen.Step) (*option, error) {
 	p, err := t.newPlacement(ctx, q, w, step, steps)
 	if err != nil || p == nil {
@@ -819,12 +832,14 @@ func (t *tick) choose(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWai
 	if w.RunnerID != nil {
 		bound := t.runners[*w.RunnerID]
 		if bound == nil {
+			t.noteWait(w, waitNoRunner)
 			return nil, nil
 		}
 		if opt := t.best(t.optionsOn(p, []*runnerState{bound})); opt != nil {
 			return opt, nil
 		}
 		if !t.shouldMove(p, bound) {
+			t.noteWait(w, t.waitReason(p, []*runnerState{bound}))
 			return nil, nil
 		}
 		others, err := t.candidates(ctx, q, w.ProjectID, func(r *runnerState) bool {
@@ -835,6 +850,7 @@ func (t *tick) choose(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWai
 		}
 		opt := t.best(t.optionsOn(p, others))
 		if opt == nil {
+			t.noteWait(w, t.waitReason(p, append(others, bound)))
 			return nil, nil
 		}
 		moved, err := q.UnbindWaitingTask(ctx, sqlcgen.UnbindWaitingTaskParams{ID: w.ID, RunnerID: &bound.id})
@@ -851,7 +867,18 @@ func (t *tick) choose(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWai
 	if err != nil {
 		return nil, err
 	}
-	return t.best(t.optionsOn(p, cands)), nil
+	opt := t.best(t.optionsOn(p, cands))
+	if opt == nil {
+		t.noteWait(w, t.waitReason(p, cands))
+	}
+	return opt, nil
+}
+
+// noteWait keeps why a task got no run, for the history.
+func (t *tick) noteWait(w sqlcgen.ListWaitingTasksRow, reason Reason) {
+	if w.StepKey != nil {
+		t.waits[w.ID] = wait{stepKey: *w.StepKey, reason: reason}
+	}
 }
 
 // candidates lists the runners the project allows that pass the filter.

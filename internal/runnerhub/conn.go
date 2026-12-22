@@ -667,6 +667,10 @@ func (c *conn) takeLimits(readings map[string][]wire.Limit) {
 			h.log.WarnContext(c.hctx, "could not store the limits", "runner_id", c.runnerID, "error", err)
 			continue
 		}
+		// The history is not critical for the connection: a failure is logged.
+		if err := h.recordReadings(c.hctx, account); err != nil {
+			h.log.WarnContext(c.hctx, "could not record the limits", "runner_id", c.runnerID, "error", err)
+		}
 		if err := h.q.DeleteStaleProviderLimits(c.hctx, sqlcgen.DeleteStaleProviderLimitsParams{Name: account, Windows: windows, OlderThan: now.Add(-engine.QuotaMaxAge)}); err != nil {
 			h.log.WarnContext(c.hctx, "could not drop old limits", "runner_id", c.runnerID, "error", err)
 		}
@@ -674,6 +678,24 @@ func (c *conn) takeLimits(readings map[string][]wire.Limit) {
 			h.publish(events.KindRunner, c.runnerID, nil)
 		}
 	}
+}
+
+// recordReadings keeps the history of the limits of an account: the stored
+// values move the newest reading while they hold and add one when they change.
+func (h *Hub) recordReadings(ctx context.Context, account string) error {
+	maxAge := int32(engine.QuotaMaxAge.Seconds())
+	return db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
+		if err := q.LockAccountForReadings(ctx, account); err != nil {
+			return fmt.Errorf("lock the account: %w", err)
+		}
+		if err := q.ExtendLimitReadings(ctx, sqlcgen.ExtendLimitReadingsParams{Name: account, MaxAgeSeconds: maxAge}); err != nil {
+			return fmt.Errorf("extend the readings: %w", err)
+		}
+		if err := q.InsertLimitReadings(ctx, sqlcgen.InsertLimitReadingsParams{Name: account, MaxAgeSeconds: maxAge}); err != nil {
+			return fmt.Errorf("add the readings: %w", err)
+		}
+		return nil
+	})
 }
 
 // takeMetrics keeps the latest sample of the host in memory and stores one
