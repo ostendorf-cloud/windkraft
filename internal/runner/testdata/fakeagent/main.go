@@ -443,7 +443,13 @@ func detach() {
 		os.Exit(5)
 	}
 	path := filepath.Join(os.Getenv("FAKE_AGENT_DIR"), "leftover.pid")
-	if err := os.WriteFile(path, []byte(strconv.Itoa(cmd.Process.Pid)), 0o600); err != nil {
+	// A test waits for the file and reads it at once: rename it into place, so it is never empty.
+	tmp := path + ".tmp"
+	err := os.WriteFile(tmp, []byte(strconv.Itoa(cmd.Process.Pid)), 0o600)
+	if err == nil {
+		err = os.Rename(tmp, path)
+	}
+	if err != nil {
 		fmt.Println("cannot write the PID:", err)
 		os.Exit(5)
 	}
