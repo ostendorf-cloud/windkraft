@@ -61,6 +61,7 @@ describe('bodies', () => {
       port: 22,
       login_user: 'root',
       public_key: 'ssh-ed25519 AAA windkraft',
+      login_state: 'none' as const,
       created_at: '',
       updated_at: '',
     }
@@ -110,26 +111,19 @@ describe('setup form', () => {
       claude_slots: '0',
       codex_slots: '99',
       antigravity_slots: '1.5',
-      signing_key: 'garbage',
     })
     expect(errors).toEqual({
       claude_slots: 'errors.field.out_of_range',
       antigravity_slots: 'errors.field.out_of_range',
-      signing_key: 'errors.field.invalid_format',
     })
   })
 
-  it('sends only the logins that were typed', () => {
-    const body = setupBody({ ...setupValues({ codex: true }), gh_token: ' ghp_x ' })
-    expect(body).toEqual({
-      agents: { claude: false, codex: true, antigravity: false },
-      codex_slots: 1,
-      gh_token: 'ghp_x',
-    })
+  it('sends no login: the server takes the stored one', () => {
+    expect(Object.keys(setupBody(setupValues({ codex: true }))).sort()).toEqual(['agents', 'codex_slots'])
   })
 
   it('maps a field of the server to a field of the form', () => {
-    expect(setupFieldName('setup.signing_key')).toBe('signing_key')
+    expect(setupFieldName('setup.runner_name')).toBe('runner_name')
     expect(setupFieldName('setup.codex_slots')).toBe('codex_slots')
   })
 })

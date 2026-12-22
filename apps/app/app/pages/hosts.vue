@@ -99,6 +99,14 @@ async function update(host: Host) {
   }
 }
 
+async function sendLogin(host: Host) {
+  try {
+    await mutations.startHostOperation.mutateAsync({ id: host.id, kind: 'logins' })
+  } catch (error) {
+    notify.failure(error)
+  }
+}
+
 async function removeRunner(host: Host) {
   try {
     await mutations.startHostOperation.mutateAsync({ id: host.id, kind: 'remove' })
@@ -197,6 +205,15 @@ async function remove(host: Host) {
               <span class="font-mono break-all">{{ host.host_key_fingerprint }}</span>
             </p>
             <p v-else class="text-sm text-muted-foreground">{{ t('host.hostKey.none') }}</p>
+            <UiAlert v-if="host.login_state === 'outdated'" role="note" data-testid="host-login-outdated">
+              <UiAlertTitle>{{ t('host.login.outdatedTitle') }}</UiAlertTitle>
+              <UiAlertDescription>
+                <p>{{ t('host.login.outdatedText') }}</p>
+                <UiButton size="sm" class="mt-3" :disabled="running(host)" @click="sendLogin(host)">{{
+                  t('host.login.send')
+                }}</UiButton>
+              </UiAlertDescription>
+            </UiAlert>
             <HostOperation v-if="host.last_operation" :operation="host.last_operation" />
             <p v-else class="text-sm text-muted-foreground">{{ t('host.operation.none') }}</p>
             <HostRunner v-if="settledRunner(host)" :runner-id="settledRunner(host)!" />

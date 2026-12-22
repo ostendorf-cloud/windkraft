@@ -657,6 +657,49 @@
       "ownHint": "Without it the conversation runs on the default of the installation.",
       "save": "Save the conversation",
       "done": "Conversation saved"
+    },
+    "runnerLogin": {
+      "title": "GitHub login of the runner hosts",
+      "text": "windkraft stores one GitHub login, encrypted, and writes it to the hosts it sets up. A runner you installed by hand keeps the logins of its machine.",
+      "tokenAdvice": "Use a token that is limited to the repositories the runners need. It reaches every host, and an agent on a host can read it.",
+      "field": {
+        "git_name": "Git name",
+        "git_email": "Git email",
+        "gh_token": "GitHub token",
+        "signing_key": "Signing key"
+      },
+      "stored": "Stored. It is never shown again.",
+      "notStored": "Not stored",
+      "signingHint": "Add this public key to GitHub as a signing key.",
+      "plugins": "Plugins",
+      "noPlugins": "None",
+      "pluginsHint": "Claude Code plugins for every host, one per line: owner/repository plugin{'@'}marketplace ref. The ref is optional.",
+      "change": "Change",
+      "clear": "Clear",
+      "clearLabel": "Clear {field}",
+      "cleared": "Cleared",
+      "clearTitle": "Clear {field}?",
+      "clearText": "These hosts lose it, and runs there fail until a new one is stored: {hosts}.",
+      "clearNoHosts": "No host has a login from windkraft yet.",
+      "delete": "Delete login",
+      "deleteTitle": "Delete the stored login?",
+      "deleted": "Login deleted",
+      "deleteText": "These hosts keep their copy, and only revoking the token at GitHub ends its access: {hosts}.",
+      "deleteNoHosts": "No host has a login from windkraft, so nothing stays on a host.",
+      "saved": "Login saved",
+      "privateKey": "Private key",
+      "privateKeyHint": "An OpenSSH private key without a passphrase. Git signs commits with it.",
+      "keySource": {
+        "keep": "Leave as it is",
+        "generate": "Generate a new key",
+        "paste": "Paste a private key"
+      },
+      "dialog": {
+        "title": "Change the GitHub login",
+        "description": "An empty field stays as it is.",
+        "submit": "Save",
+        "hosts": "These hosts get the change now, and a login entered there by hand is overwritten: {hosts}."
+      }
     }
   },
   "a11y": {
@@ -1081,7 +1124,8 @@
         "check": "Check",
         "setup": "Setup",
         "update": "Update",
-        "remove": "Removal"
+        "remove": "Removal",
+        "logins": "Login"
       },
       "state": {
         "running": "Running",
@@ -1141,7 +1185,8 @@
         "files": "Delete /opt/windkraft-runner and the links into it",
         "registration": "Cut off the registration of the runner",
         "packages-stay": "What stays on the host"
-      }
+      },
+      "login": "Look for a login"
     },
     "setup": {
       "button": "Set up",
@@ -1160,14 +1205,12 @@
       "slots": "Slots for {agent}",
       "slotsHint": "Choose how many runs of this program work on this host at once.",
       "loginsTitle": "Logins for the runner user",
-      "loginsNotice": "windkraft sends these once to the host and does not keep them. If you leave a field empty, the host keeps what it has.",
-      "gitName": "Git name",
-      "gitEmail": "Git email",
-      "signingKey": "Signing key",
-      "signingKeyHint": "An OpenSSH private key without a passphrase. Git signs commits with it.",
-      "ghToken": "GitHub token",
-      "ghTokenHint": "For gh and for git over HTTPS.",
-      "copyCommand": "Copy command"
+      "copyCommand": "Copy command",
+      "loginsStored": "The setup writes the stored login to the host: {fields}.",
+      "loginsNone": "No login is stored.",
+      "missingTitle": "The setup will fail at the check of the runner",
+      "missingText": "The stored login lacks a value and the host is not known to have one.",
+      "settingsLink": "Store it in Settings"
     },
     "update": {
       "button": "Update"
@@ -1177,6 +1220,11 @@
       "title": "Remove the runner from {name}?",
       "text": "This stops the runner on {address} and deletes from the host: the user windkraft with its home /var/lib/windkraft (logins of the agents, tool caches, the work directory of every task), /etc/windkraft-runner, /opt/windkraft-runner and the systemd units windkraft-*. The runner is deleted and its token stops working. Its sessions and usage keep its name. windkraft cannot know before the removal how many tasks have work on this host that was never pushed: that work is deleted too. The step list names these tasks afterwards. Packages, apt repositories and the hardening stay. This cannot be undone.",
       "confirm": "Remove runner"
+    },
+    "login": {
+      "outdatedTitle": "Login out of date",
+      "outdatedText": "The stored login or its plugins changed after this host was last written.",
+      "send": "Send login"
     },
     "runner": {
       "title": "Accounts and sign-in",

@@ -414,6 +414,31 @@ export function useHostListQuery() {
   )
 }
 
+/** Every host, all pages: the dialogs of the stored login name the hosts a change reaches. */
+export function useAllHostsQuery() {
+  const { $api } = useNuxtApp()
+  return useCursorList<Schemas['Host'], Schemas['HostList']>(
+    () => ['hosts', 'all'],
+    async (cursor, signal) =>
+      body(
+        await $api.GET('/hosts', {
+          params: { query: { limit: 200, ...(cursor ? { cursor } : {}) } },
+          signal,
+        }),
+      ),
+    { all: true },
+  )
+}
+
+/** The stored GitHub login, without its secrets. */
+export function useRunnerLoginQuery() {
+  const { $api } = useNuxtApp()
+  return useQuery({
+    key: ['runner-login'],
+    query: async ({ signal }) => body(await $api.GET('/runner-login', { signal })),
+  })
+}
+
 /** The samples of the host of a runner in buckets. Runner events refresh it: the key starts with `runners`. */
 export function useRunnerMetricsQuery(
   id: MaybeRefOrGetter<string | null>,

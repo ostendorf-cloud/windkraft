@@ -218,6 +218,7 @@ export function createAdmin(seed: Seed) {
     Object.assign(last, { state: 'succeeded', url: null, user_code: null })
     report(runners[0]!, last.agent_type, signInOf('signed_in'))
   }
+  let runnerLogin: Schemas['RunnerLogin'] = { gh_token_set: false, plugins: [] }
 
   /** A host as added, and one that was set up: it has a pinned key and the seeded runner. */
   function seedHosts(): Schemas['Host'][] {
@@ -225,6 +226,7 @@ export function createAdmin(seed: Seed) {
       port: 22,
       login_user: 'root',
       public_key: 'ssh-ed25519 AAAA windkraft',
+      login_state: 'none' as const,
       created_at: '2026-12-20T10:00:00Z',
       updated_at: '2026-12-20T10:00:00Z',
     }
@@ -245,6 +247,7 @@ export function createAdmin(seed: Seed) {
     counter = 7000
     checksOnAttach = false
     hosts = seedHosts()
+    runnerLogin = { gh_token_set: false, plugins: [] }
     projects = [structuredClone(seed.project)]
     workflows = [structuredClone(seed.workflow)]
     runners = [structuredClone(seed.runner)]
@@ -705,6 +708,30 @@ export function createAdmin(seed: Seed) {
         })
         return { status: 200, body: found }
       }
+    }
+
+    // The stored login. A change reaches the hosts that hold one.
+    if (path === '/v1/runner-login') {
+      if (method === 'PATCH') {
+        const change = input as unknown as Schemas['RunnerLoginUpdate']
+        if (change.git_name) runnerLogin.git_name = change.git_name
+        if (change.git_email) runnerLogin.git_email = change.git_email
+        if (change.gh_token) runnerLogin.gh_token_set = true
+        if (change.signing_key_source) runnerLogin.signing_public_key = 'ssh-ed25519 AAAAstored windkraft'
+        if (change.plugins) runnerLogin.plugins = change.plugins
+        for (const field of change.clear ?? []) {
+          if (field === 'gh_token') runnerLogin.gh_token_set = false
+          else if (field === 'signing_key') delete runnerLogin.signing_public_key
+          else if (field === 'git_name') delete runnerLogin.git_name
+          else delete runnerLogin.git_email
+        }
+        for (const host of hosts) if (host.login_state !== 'none') host.login_state = 'outdated'
+      }
+      if (method === 'DELETE') {
+        runnerLogin = { gh_token_set: false, plugins: runnerLogin.plugins }
+        return { status: 204 }
+      }
+      return { status: 200, body: runnerLogin }
     }
 
     // Hosts

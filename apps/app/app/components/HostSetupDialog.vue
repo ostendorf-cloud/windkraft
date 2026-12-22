@@ -2,12 +2,19 @@
 <script setup lang="ts">
 import type { Schemas } from '@windkraft/api-client'
 
-// Set up a host as a runner. The logins go to the server once and the server keeps none of them: the
-// values live in this dialog only and are cleared when it closes.
+// Set up a host as a runner. The git login comes from the store of the settings: the dialog says
+// which one, and warns when the setup will lack one.
 const props = defineProps<{ host: Schemas['Host'] }>()
 const open = defineModel<boolean>('open', { required: true })
 
 const { t } = useI18n()
+const localePath = useLocalePath()
+const login = useRunnerLoginQuery()
+const lacksLogin = computed(() => !!login.data.value && setupLacksLogin(login.data.value, props.host))
+const storedFields = computed(() => {
+  const stored = login.data.value
+  return stored ? loginFields.filter((field) => loginHas(stored, field)) : []
+})
 const notify = useNotify()
 const mutations = useAdminMutations()
 const dialog = ref<{ focusInvalid: () => void } | null>(null)
@@ -27,7 +34,7 @@ let preselected = false
 watch(
   open,
   () => {
-    // Whatever the person typed, a login or not, does not stay after the dialog closes.
+    // A dialog that opens again starts empty.
     values.value = setupValues()
     errors.value = {}
     failure.value = null
@@ -110,26 +117,23 @@ async function submit() {
 
       <p class="text-sm font-medium">{{ t('host.setup.loginsTitle') }}</p>
       <p class="text-sm text-muted-foreground" data-testid="setup-logins-notice">
-        {{ t('host.setup.loginsNotice') }}
+        {{
+          storedFields.length > 0
+            ? t('host.setup.loginsStored', {
+                fields: storedFields.map((f) => t(`settings.runnerLogin.field.${f}`)).join(', '),
+              })
+            : t('host.setup.loginsNone')
+        }}
       </p>
-      <TextField v-model="values.git_name" :label="t('host.setup.gitName')" :maxlength="200" />
-      <TextField v-model="values.git_email" :label="t('host.setup.gitEmail')" :maxlength="200" />
-      <TextAreaField
-        v-model="values.signing_key"
-        :label="t('host.setup.signingKey')"
-        :hint="t('host.setup.signingKeyHint')"
-        :error="errors.signing_key"
-        :maxlength="16384"
-        :rows="4"
-        mono
-      />
-      <TextField
-        v-model="values.gh_token"
-        type="password"
-        :label="t('host.setup.ghToken')"
-        :hint="t('host.setup.ghTokenHint')"
-        :maxlength="1000"
-      />
+      <UiAlert v-if="lacksLogin" role="note" data-testid="setup-login-missing">
+        <UiAlertTitle>{{ t('host.setup.missingTitle') }}</UiAlertTitle>
+        <UiAlertDescription>
+          <p>{{ t('host.setup.missingText') }}</p>
+          <NuxtLink class="underline" :to="localePath('/settings')">{{
+            t('host.setup.settingsLink')
+          }}</NuxtLink>
+        </UiAlertDescription>
+      </UiAlert>
     </UiFieldGroup>
   </FormDialog>
 </template>

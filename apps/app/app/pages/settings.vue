@@ -19,6 +19,7 @@ const session = useSessionStore()
       <SettingsSuggestions />
       <SettingsConversation />
       <SettingsScheduler />
+      <SettingsRunnerLogin />
       <SettingsTaskLimits />
       <SettingsBudgets />
       <SettingsNotifications />

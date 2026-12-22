@@ -657,6 +657,49 @@
       "ownHint": "Ohne sie läuft das Gespräch auf dem Standard der Installation.",
       "save": "Gespräch speichern",
       "done": "Gespräch gespeichert"
+    },
+    "runnerLogin": {
+      "title": "GitHub-Login der Runner-Hosts",
+      "text": "windkraft speichert ein GitHub-Login verschlüsselt und schreibt es auf die Hosts, die es einrichtet. Ein von Hand installierter Runner behält die Zugangsdaten seines Rechners.",
+      "tokenAdvice": "Nimm ein Token, das auf die Repositories begrenzt ist, die die Runner brauchen. Es erreicht jeden Host, und ein Agent auf einem Host kann es lesen.",
+      "field": {
+        "git_name": "Git-Name",
+        "git_email": "Git-E-Mail",
+        "gh_token": "GitHub-Token",
+        "signing_key": "Signierschlüssel"
+      },
+      "stored": "Gespeichert. Es wird nie wieder angezeigt.",
+      "notStored": "Nicht gespeichert",
+      "signingHint": "Trage diesen öffentlichen Schlüssel bei GitHub als Signierschlüssel ein.",
+      "plugins": "Plugins",
+      "noPlugins": "Keine",
+      "pluginsHint": "Claude-Code-Plugins für jeden Host, eines je Zeile: owner/repository plugin{'@'}marketplace ref. Die Ref ist optional.",
+      "change": "Ändern",
+      "clear": "Leeren",
+      "clearLabel": "{field} leeren",
+      "cleared": "Geleert",
+      "clearTitle": "{field} leeren?",
+      "clearText": "Diese Hosts verlieren den Wert, und Läufe dort schlagen fehl, bis ein neuer gespeichert ist: {hosts}.",
+      "clearNoHosts": "Noch kein Host hat ein Login von windkraft.",
+      "delete": "Login löschen",
+      "deleteTitle": "Das gespeicherte Login löschen?",
+      "deleted": "Login gelöscht",
+      "deleteText": "Diese Hosts behalten ihre Kopie, und erst das Widerrufen des Tokens bei GitHub beendet seinen Zugriff: {hosts}.",
+      "deleteNoHosts": "Kein Host hat ein Login von windkraft, auf keinem Host bleibt also etwas.",
+      "saved": "Login gespeichert",
+      "privateKey": "Privater Schlüssel",
+      "privateKeyHint": "Ein privater OpenSSH-Schlüssel ohne Passphrase. Git signiert Commits damit.",
+      "keySource": {
+        "keep": "So lassen",
+        "generate": "Neuen Schlüssel erzeugen",
+        "paste": "Privaten Schlüssel einfügen"
+      },
+      "dialog": {
+        "title": "GitHub-Login ändern",
+        "description": "Ein leeres Feld bleibt, wie es ist.",
+        "submit": "Speichern",
+        "hosts": "Diese Hosts bekommen die Änderung jetzt, und ein dort von Hand eingetragenes Login wird überschrieben: {hosts}."
+      }
     }
   },
   "a11y": {
@@ -1081,7 +1124,8 @@
         "check": "Prüfung",
         "setup": "Einrichtung",
         "update": "Aktualisierung",
-        "remove": "Entfernung"
+        "remove": "Entfernung",
+        "logins": "Login"
       },
       "state": {
         "running": "Läuft",
@@ -1141,7 +1185,8 @@
         "files": "/opt/windkraft-runner und die Links dorthin löschen",
         "registration": "Registrierung des Runners abschneiden",
         "packages-stay": "Was auf dem Host bleibt"
-      }
+      },
+      "login": "Nach einem Login suchen"
     },
     "setup": {
       "button": "Einrichten",
@@ -1160,14 +1205,12 @@
       "slots": "Slots für {agent}",
       "slotsHint": "Wähle, wie viele Läufe dieses Programms auf diesem Host gleichzeitig arbeiten.",
       "loginsTitle": "Zugangsdaten für den Runner-Benutzer",
-      "loginsNotice": "windkraft sendet sie einmal an den Host und speichert sie nicht. Lässt du ein Feld leer, behält der Host seinen Stand.",
-      "gitName": "Git-Name",
-      "gitEmail": "Git-E-Mail",
-      "signingKey": "Signierschlüssel",
-      "signingKeyHint": "Ein privater OpenSSH-Schlüssel ohne Passphrase. Git signiert Commits damit.",
-      "ghToken": "GitHub-Token",
-      "ghTokenHint": "Für gh und für git über HTTPS.",
-      "copyCommand": "Befehl kopieren"
+      "copyCommand": "Befehl kopieren",
+      "loginsStored": "Die Einrichtung schreibt das gespeicherte Login auf den Host: {fields}.",
+      "loginsNone": "Kein Login ist gespeichert.",
+      "missingTitle": "Die Einrichtung wird an der Prüfung des Runners scheitern",
+      "missingText": "Dem gespeicherten Login fehlt ein Wert, und für den Host ist keiner bekannt.",
+      "settingsLink": "In den Einstellungen speichern"
     },
     "update": {
       "button": "Aktualisieren"
@@ -1177,6 +1220,11 @@
       "title": "Runner von {name} entfernen?",
       "text": "Das stoppt den Runner auf {address} und löscht auf dem Host: den Benutzer windkraft mit seinem Home /var/lib/windkraft (Zugangsdaten der Agents, Tool-Caches, das Arbeitsverzeichnis jeder Aufgabe), /etc/windkraft-runner, /opt/windkraft-runner und die systemd-Units windkraft-*. Der Runner wird gelöscht und sein Token funktioniert nicht mehr. Seine Sitzungen und sein Verbrauch behalten seinen Namen. windkraft kann vor dem Entfernen nicht wissen, bei wie vielen Aufgaben auf diesem Host Arbeit liegt, die nie gepusht wurde: Auch diese Arbeit wird gelöscht. Die Schrittliste nennt diese Aufgaben danach. Pakete, apt-Repositories und die Härtung bleiben. Das lässt sich nicht rückgängig machen.",
       "confirm": "Runner entfernen"
+    },
+    "login": {
+      "outdatedTitle": "Login veraltet",
+      "outdatedText": "Das gespeicherte Login oder seine Plugins wurden geändert, nachdem dieser Host zuletzt geschrieben wurde.",
+      "send": "Login senden"
     },
     "runner": {
       "title": "Konten und Anmeldung",
