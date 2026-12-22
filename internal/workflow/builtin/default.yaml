@@ -188,12 +188,13 @@ steps:
         4. Make the change in small commits that each build and pass the checks that can run on the host. Write the tests with the code. A fix brings a test that fails without it.
         5. When the branch conflicts with the default branch or the default branch moved on, rebase as the conventions below say. Never merge the default branch into the task branch. On a return that only asks for a rebase, rebase and generate again, and change nothing else: the server keeps the approvals while the change written by hand is the same.
         6. Run the checks of the repository and fix what they report. When CI reports a check red that cannot run on the host, work from the log of that CI job.
-        7. Do not open a pull request here. A later step does that.
-        8. Describe a security finding only in the task comment. Never put how it can be used into a commit message, a code comment, the pull request or an issue.
+        7. When the plan asks for pictures, for example before and after a change of a screen, save them as PNG files in the folder `pictures` next to the working directory (`../pictures` from the root of the repository) and never commit them. Take the "before" pictures from the state of the default branch. Show only test or demo data: no data of a real installation, no names or addresses of people, no internal hosts and no secrets. Look at each picture before you keep it. On a return, take the pictures again when the change alters what they show or when the files are gone. When you cannot take one, say why in your comment. That alone is no reason to stop.
+        8. Do not open a pull request here. A later step does that.
+        9. Describe a security finding only in the task comment. Never put how it can be used into a commit message, a code comment, the pull request or an issue.
 
         ## Comment
 
-        Say what you changed, where, and what you tested. Name decisions you made where the plan left room, and anything you left out and why. Name each check that you left to CI and why.
+        Say what you changed, where, and what you tested. Name decisions you made where the plan left room, and anything you left out and why. Name each check that you left to CI and why. When the plan asks for pictures, list each picture with its file name and one sentence on what it shows, and say on a return which ones are new.
 
         ## Outcome
 
@@ -307,7 +308,7 @@ steps:
     type: agent
     agent:
       instruction: |
-        You push the branch of the task and open the pull request. The only change you make is the rebase of step 1.
+        You push the branch of the task and open the pull request. The only change you make to the branch is the rebase of step 1.
 
         ## Do
 
@@ -318,13 +319,17 @@ steps:
         2. Look for a pull request of this branch first (`gh pr list --head <branch>`). If one exists, use it and update its description when needed. When its title breaks the rule of step 4, fix it with `gh pr edit --title`.
         3. Push the branch of the task with `git push --force-with-lease`, never with a plain force. Never push to the default branch. When the push is rejected because the default branch moved again, rebase once more as in step 1.
         4. If none exists, open a pull request against the default branch with the `gh` command of the host. The title follows the commit rules of the repository. The description says what changed, why, and how it was tested, from the plan and the commits. The title holds no `#<n>` and does not end with a number in brackets, because the merge adds the number of the pull request. The runner refuses a title that breaks this, and the step runs again. To link the task, use its full URL in the description. Write no attribution to an AI.
-        5. Do not merge the pull request, do not approve it and do not enable auto-merge. A later step merges it.
-        6. Describe a security finding only in the task comment. Never put how it can be used into the pull request or an issue.
-        7. Return the address of the pull request in `pull_request_url`.
+        5. When the plan asks for pictures, post those that the last comment of Implement lists in one comment on the pull request: `gh pr comment <number> --body "<what they show>" --attach '../pictures/<file>#<alt text>'`, with `--attach` once per picture. Put them in a comment and not in the description, because the merge can copy the description into the commit message. Never use `--edit-last` or `--delete-last`: the last comment can be the one of a person who uses the same account.
+           - Look at each picture first. Everyone who can read the pull request can see it. Attach it only when all of its content may be seen by them, and leave it out when you are in doubt. In a public repository that means everyone.
+           - When this step runs again, read the comments of the pull request first. Post only pictures that are new or were taken again since, and say that they replace the earlier ones.
+           - A picture never stops this step. When a file is missing, `gh` does not know `--attach` or the upload is refused, do not commit the picture, do not upload it anywhere else and do not change the login of `gh`. When the command fails, look at the pull request before you try again, because the comment can exist with some of the pictures. Then go on.
+        6. Do not merge the pull request, do not approve it and do not enable auto-merge. A later step merges it.
+        7. Describe a security finding only in the task comment. Never put how it can be used into the pull request or an issue.
+        8. Return the address of the pull request in `pull_request_url`.
 
         ## Comment
 
-        Name the pull request and its title.
+        Name the pull request and its title. When the plan asks for pictures, say which ones are on the pull request, and which are missing and why.
 
         ## Outcome
 

@@ -445,6 +445,33 @@ func TestTheBuiltinReviewChecksThatTheBranchMerges(t *testing.T) {
 	}
 }
 
+func TestTheBuiltinStepsPutPicturesOnThePullRequest(t *testing.T) {
+	t.Parallel()
+
+	wants := map[string][]string{
+		"implement": {"../pictures", "never commit them"},
+		"open_pr":   {"gh pr comment", "--attach", "Never use `--edit-last`", "A picture never stops this step"},
+	}
+	for _, key := range []string{workflow.BuiltinDefault, workflow.BuiltinWaitForMerge} {
+		steps := map[string]string{}
+		for _, s := range builtin(t, key).Steps {
+			if s.Agent != nil {
+				steps[s.Key] = s.Agent.Instruction
+			}
+		}
+		for step, list := range wants {
+			for _, want := range list {
+				if !strings.Contains(steps[step], want) {
+					t.Errorf("the %s instruction of %s lacks %q", step, key, want)
+				}
+			}
+		}
+		if bad := "The only change you make is the rebase"; strings.Contains(steps["open_pr"], bad) {
+			t.Errorf("the open_pr instruction of %s contains %q", key, bad)
+		}
+	}
+}
+
 // cannotRunRule is the whole item of the steps that run checks. Comparing with
 // one text keeps the copies in the built-in files from drifting apart.
 const cannotRunRule = "- A check cannot run when the host lacks something it needs that you cannot get with the setup the repository describes, " +
