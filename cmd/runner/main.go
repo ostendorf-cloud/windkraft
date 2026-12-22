@@ -160,6 +160,9 @@ func (a *app) run(cmd *cobra.Command, _ []string) error {
 		return a.fail(err)
 	}
 	config.ScrubEnvironment() // the token must not reach git, gh or an agent
+	if err := keepAgyVersion(); err != nil {
+		return a.fail(err)
+	}
 	logger := slog.New(slog.NewJSONHandler(a.stdout, &slog.HandlerOptions{Level: cfg.LogLevel}))
 	url, err := cfg.ConnectURL()
 	if err != nil {
@@ -205,6 +208,9 @@ func (a *app) run(cmd *cobra.Command, _ []string) error {
 }
 
 func (a *app) check(cmd *cobra.Command, _ []string) error {
+	if err := keepAgyVersion(); err != nil {
+		return a.fail(err)
+	}
 	file, err := a.file()
 	if err != nil {
 		return a.fail(err)
@@ -255,6 +261,15 @@ func (a *app) check(cmd *cobra.Command, _ []string) error {
 	}
 	if len(problems) > 0 {
 		return exitError{code: 1}
+	}
+	return nil
+}
+
+// keepAgyVersion turns the self-update of agy off in the environment of the runner, so every
+// program the runner starts inherits it.
+func keepAgyVersion() error {
+	if err := os.Setenv(agent.EnvAgyNoUpdate, agent.AgyNoUpdateValue); err != nil {
+		return fmt.Errorf("turn off the self-update of agy: %w", err)
 	}
 	return nil
 }

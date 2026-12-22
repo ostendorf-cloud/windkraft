@@ -32,7 +32,7 @@ gh = "2.107.0"
 # The Antigravity CLI is a native binary that Google publishes as a versioned archive with a SHA-512 sum.
 # Its installer script installs the latest version, so the archive of the pinned version is named here.
 # The program replaces itself with a newer release in the background unless AGY_CLI_DISABLE_AUTO_UPDATE
-# is "true", see [env]. The runner does not set it: set the program of the runner to this one.
+# is "true", see [env]. The runner sets it too, for every agent session and its own calls.
 [tools."http:agy"]
 version = "1.6.1"
 rename_exe = "agy"

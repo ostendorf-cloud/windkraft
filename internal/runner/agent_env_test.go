@@ -68,3 +68,29 @@ func TestAgentEnvHoldsTheMarkerOfTheRunOnce(t *testing.T) {
 		t.Errorf("marker entries = %v, want exactly WK_RUN_ID=%s", got, id)
 	}
 }
+
+func TestAgentEnvKeepsAgyFromUpdatingItself(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		base []string
+	}{
+		{name: "not set on the host", base: []string{"PATH=/bin"}},
+		{name: "another value on the host", base: []string{"PATH=/bin", "AGY_CLI_DISABLE_AUTO_UPDATE=false"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			env := agentEnv(tt.base, workspace.Prepared{BriefFile: "/b", ResultFile: "/r"}, "", "", uuid.Nil)
+			var got []string
+			for _, kv := range env {
+				if strings.HasPrefix(kv, agent.EnvAgyNoUpdate+"=") {
+					got = append(got, kv)
+				}
+			}
+			if want := []string{"AGY_CLI_DISABLE_AUTO_UPDATE=true"}; !slices.Equal(got, want) {
+				t.Errorf("entries = %v, want %v", got, want)
+			}
+		})
+	}
+}
