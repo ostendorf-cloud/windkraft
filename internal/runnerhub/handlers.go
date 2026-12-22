@@ -119,6 +119,7 @@ type sessionRow struct {
 	Account          string
 	AgentType        string
 	Model            string
+	Thinking         string
 	Ended            bool
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
@@ -132,7 +133,7 @@ func sessionToAPI(s sessionRow, runs []gen.Run) gen.Session {
 		Id: s.ID, TaskId: s.TaskID, TaskNumber: intOf(s.TaskNumber), TaskTitle: s.TaskTitle,
 		InitiativeId: s.InitiativeID, InitiativeNumber: intOf(s.InitiativeNumber), MessageId: s.MessageID,
 		StepKey: s.StepKey, StepName: s.StepName, RunnerId: s.RunnerID, Account: s.Account,
-		AgentType: gen.AgentType(s.AgentType), Model: s.Model, Runs: runs, Ended: s.Ended,
+		AgentType: gen.AgentType(s.AgentType), Model: s.Model, Thinking: s.Thinking, Runs: runs, Ended: s.Ended,
 		CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt,
 	}
 }

@@ -187,6 +187,9 @@ type Start struct {
 	AgentType     gen.AgentType `json:"agent_type"`
 	// Model is the model to start the program with. Empty is its default.
 	Model string `json:"model"`
+	// Thinking is the thinking level to start the program with: low, medium or
+	// high. Empty is its default.
+	Thinking string `json:"thinking"`
 	// Account is the provider account the run uses.
 	Account     string `json:"account"`
 	Brief       string `json:"brief"`
@@ -524,6 +527,9 @@ func (s *Start) Validate(policy Policy) error {
 	}
 	if s.Model != "" && !modelPattern.MatchString(s.Model) {
 		errs = append(errs, errors.New("model does not match the pattern"))
+	}
+	if s.Thinking != "" && !slices.Contains([]string{"low", "medium", "high"}, s.Thinking) {
+		errs = append(errs, errors.New("thinking is not low, medium or high"))
 	}
 	if len(s.Brief) > 1<<20 || strings.ContainsRune(s.Brief, 0) {
 		errs = append(errs, errors.New("brief is too long or holds a NUL byte"))

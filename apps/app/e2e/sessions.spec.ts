@@ -27,6 +27,9 @@ test.describe('sessions', () => {
       page.getByRole('link', { name: /Fix login redirect/ }).locator('svg.rotor-turning'),
     ).toHaveCount(0)
 
+    await expect(running).toContainText('High thinking')
+    await expect(page.getByRole('link', { name: /Fix login redirect/ })).not.toContainText('thinking')
+
     await page.getByLabel('Show').selectOption('running')
     await expect(page).toHaveURL(/scope=running/)
     await expect(page.getByRole('link', { name: /Fix login redirect/ })).toBeHidden()

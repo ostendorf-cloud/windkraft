@@ -78,7 +78,8 @@ func (c Claude) Command(spec Spec) (Command, error) {
 	// directory brings a dialog at each start of a session, with "No, exit"
 	// selected and a wording that changes with the directory. That dialog stopped
 	// every run of two releases. The start watch still knows it, as a second net.
-	args := append(modelArgs(spec.Model), "--permission-mode", "bypassPermissions")
+	args := append(modelArgs(spec.Model), effortArgs(spec.Thinking)...)
+	args = append(args, "--permission-mode", "bypassPermissions")
 	if spec.Resume {
 		args = append(args, "--resume", spec.SessionID)
 	} else {

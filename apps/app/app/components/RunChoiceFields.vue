@@ -9,6 +9,7 @@ const props = defineProps<{
   prefix: string
   accounts: readonly Schemas['ProviderAccount'][]
   knownModels: Record<string, string[]>
+  thinkingLevels: ThinkingLevels
   errors: FormErrors
 }>()
 const model = defineModel<ChoiceValues>({ required: true })
@@ -24,7 +25,12 @@ const provider = computed({
     const next = value as Schemas['AgentType']
     // An account of another family does not fit the new provider.
     const keeps = accountsFor(next, props.accounts).some((account) => account.name === model.value.account)
-    model.value = { ...model.value, provider: next, account: keeps ? model.value.account : '' }
+    model.value = {
+      ...model.value,
+      provider: next,
+      account: keeps ? model.value.account : '',
+      thinking: thinkingAfterProvider(props.thinkingLevels, next, model.value.thinking),
+    }
   },
 })
 const account = computed({
@@ -41,11 +47,22 @@ const accountOptions = computed(() => [
   })),
 ])
 const suggestions = computed(() => props.knownModels[model.value.provider] ?? [])
+const levels = computed(() => levelsOf(props.thinkingLevels, model.value.provider))
+const thinkingOptions = computed(() => [
+  { value: '', label: t('runChoice.thinking.default') },
+  ...levels.value.map((level) => ({ value: level, label: t(`runChoice.thinking.${level}`) })),
+])
+const thinking = computed({
+  get: () => model.value.thinking,
+  set: (value: string) => {
+    model.value = { ...model.value, thinking: value as ChoiceValues['thinking'] }
+  },
+})
 const modelError = computed(() => props.errors[`${props.prefix}.model`])
 </script>
 
 <template>
-  <div class="grid gap-3 sm:grid-cols-3">
+  <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
     <SelectField
       v-model="provider"
       :label="t('runChoice.provider')"
@@ -76,5 +93,12 @@ const modelError = computed(() => props.errors[`${props.prefix}.model`])
       </datalist>
       <UiFieldError :errors="modelError ? [t(modelError)] : []" />
     </UiField>
+    <SelectField
+      v-if="levels.length > 0"
+      v-model="thinking"
+      :label="t('runChoice.thinking.label')"
+      :options="thinkingOptions"
+      :error="errors[`${prefix}.thinking`]"
+    />
   </div>
 </template>

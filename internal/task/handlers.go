@@ -143,7 +143,7 @@ func Create(ctx context.Context, tx *engine.Tx, user *uuid.UUID, body gen.TaskCr
 	if body.State != nil {
 		requested = string(*body.State)
 	}
-	priority := string(gen.Normal)
+	priority := string(gen.PriorityNormal)
 	if body.Priority != nil {
 		priority = string(*body.Priority)
 	}

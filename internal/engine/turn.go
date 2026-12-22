@@ -250,7 +250,7 @@ func (c *chatSlots) take(t *tick) *option {
 }
 
 func (c *chatSlots) choice(t *tick, opt *option) startChoice {
-	return startChoice{agentType: opt.agentType, model: opt.model, account: opt.account, family: t.accounts[opt.account].Family}
+	return startChoice{agentType: opt.agentType, model: opt.model, thinking: opt.thinking, account: opt.account, family: t.accounts[opt.account].Family}
 }
 
 // startTurn starts the run of a pending turn: it builds the input from the
@@ -356,7 +356,7 @@ func (s *Service) startTurn(ctx context.Context, turnID, initiativeID, runnerID 
 		}
 		start = RunStart{
 			RunID: runID, SessionID: sessionID, InitiativeID: row.ID, StepKey: turnStepKey,
-			AgentType: choice.agentType, Model: choice.model, Account: choice.account, Brief: text,
+			AgentType: choice.agentType, Model: choice.model, Thinking: choice.thinking, Account: choice.account, Brief: text,
 			TimeoutSeconds: turnTimeout, Cols: terminalCols, Rows: terminalRows, ReadToken: readToken, Skills: source,
 		}
 		started = true
@@ -388,7 +388,7 @@ func (s *Service) turnSession(ctx context.Context, tx *Tx, initiativeID, runnerI
 	q := tx.Queries()
 	alive, err := q.GetAliveInitiativeSession(ctx, sqlcgen.GetAliveInitiativeSessionParams{InitiativeID: &initiativeID, StepKey: turnStepKey})
 	switch {
-	case err == nil && alive.RunnerID == runnerID && alive.AgentType == choice.agentType && alive.Account == choice.account && alive.Model == choice.model:
+	case err == nil && alive.RunnerID == runnerID && alive.AgentType == choice.agentType && alive.Account == choice.account && alive.Model == choice.model && alive.Thinking == choice.thinking:
 		return alive.ID, nil
 	case err == nil:
 		if err := q.EndSession(ctx, alive.ID); err != nil {
@@ -399,7 +399,7 @@ func (s *Service) turnSession(ctx context.Context, tx *Tx, initiativeID, runnerI
 	}
 	id, err := q.InsertInitiativeSession(ctx, sqlcgen.InsertInitiativeSessionParams{
 		InitiativeID: &initiativeID, StepKey: turnStepKey, StepName: turnStepName, RunnerID: runnerID,
-		Account: choice.account, AgentType: choice.agentType, Model: choice.model,
+		Account: choice.account, AgentType: choice.agentType, Model: choice.model, Thinking: choice.thinking,
 	})
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("insert session: %w", err)

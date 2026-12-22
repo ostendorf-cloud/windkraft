@@ -15,6 +15,7 @@ const dialog = ref<{ focusInvalid: () => void } | null>(null)
 const providers = useProviderAccountsQuery()
 const accounts = computed(() => providers.data.value?.items ?? [])
 const knownModels = computed(() => providers.data.value?.known_models ?? {})
+const thinkingLevels = computed(() => providers.data.value?.thinking_levels ?? {})
 
 const step = computed(() => props.workflow.steps.find((item) => item.key === props.stepKey))
 const values = ref<StepRunValues>(stepRunValues(step.value?.agent))
@@ -30,7 +31,7 @@ watch(open, (isOpen) => {
 })
 
 function blank(): ChoiceValues {
-  return { provider: 'claude', account: '', model: '' }
+  return { provider: 'claude', account: '', model: '', thinking: '' }
 }
 const useDefault = computed({
   get: () => values.value.run === null,
@@ -104,6 +105,7 @@ async function submit() {
             prefix="run"
             :accounts="accounts"
             :known-models="knownModels"
+            :thinking-levels="thinkingLevels"
             :errors="errors"
           />
         </UiFieldSet>
@@ -123,6 +125,7 @@ async function submit() {
                 :prefix="`fallbacks[${index}]`"
                 :accounts="accounts"
                 :known-models="knownModels"
+                :thinking-levels="thinkingLevels"
                 :errors="errors"
               />
               <div class="flex flex-wrap gap-2">

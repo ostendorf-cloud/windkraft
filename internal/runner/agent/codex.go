@@ -76,6 +76,8 @@ func (c Codex) HeadlessCommand(spec Spec) (Command, error) {
 	}
 	args = append(args, "--json", "--skip-git-repo-check")
 	args = append(args, modelArgs(spec.Model)...)
+	// A resumed session has the level it started with: a changed level ends the session.
+	args = append(args, reasoningArgs(spec.Thinking)...)
 	if !spec.Resume {
 		for _, dir := range spec.AddDirs {
 			args = append(args, "--add-dir", dir)
@@ -160,6 +162,7 @@ func (Codex) ReadEvent(line []byte, now time.Time) Event {
 // never read as a value. The session ID of the spec is not used and Resume is ignored.
 func (c Codex) Command(spec Spec) (Command, error) {
 	args := append([]string{"--no-daemon"}, modelArgs(spec.Model)...)
+	args = append(args, reasoningArgs(spec.Thinking)...)
 	for _, dir := range spec.AddDirs {
 		args = append(args, "--add-dir", dir)
 	}

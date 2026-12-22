@@ -123,3 +123,51 @@ func jsonEqual(a, b any) bool {
 	y, errB := json.Marshal(b)
 	return errA == nil && errB == nil && string(x) == string(y)
 }
+
+// TestSessionThinkingMigrationGivesTheDefaultAndChecksTheLevels migrates to the version before the
+// column, seeds a session, and checks that it has the default level and that the column takes no other level.
+func TestSessionThinkingMigrationGivesTheDefaultAndChecksTheLevels(t *testing.T) {
+	t.Parallel()
+	conn, err := sql.Open("pgx", dbtest.New(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, conn, os.DirFS("migrations"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(t.Context(), 65); err != nil {
+		t.Fatalf("migrate to 65: %v", err)
+	}
+	for _, q := range []string{
+		`INSERT INTO workflows (name, document) VALUES ('flow', '{"name":"flow","steps":[]}'::jsonb)`,
+		`INSERT INTO runners (name, account, enabled, token_hash) VALUES ('r', 'work', true, sha256('r'::bytea))`,
+		`INSERT INTO projects (name, repository_url, workflow_id) SELECT 'shop', 'https://github.com/example/shop', id FROM workflows`,
+		`INSERT INTO tasks (project_id, title, state, step_key, step_status, created_by) SELECT id, 't', 'active', 'a', 'waiting', 'agent' FROM projects`,
+		`INSERT INTO sessions (task_id, step_key, step_name, runner_id, agent_type, model)
+		 SELECT t.id, 'a', 'A', r.id, 'claude', 'opus' FROM tasks t, runners r`,
+	} {
+		if _, err := conn.ExecContext(t.Context(), q); err != nil {
+			t.Fatalf("seed %q: %v", q, err)
+		}
+	}
+	if _, err := provider.Up(t.Context()); err != nil {
+		t.Fatalf("migrate up: %v", err)
+	}
+
+	var level string
+	if err := conn.QueryRowContext(t.Context(), `SELECT thinking FROM sessions`).Scan(&level); err != nil || level != "" {
+		t.Errorf("thinking of an existing session = %q, %v, want the default", level, err)
+	}
+	for _, ok := range []string{"", "low", "medium", "high"} {
+		if _, err := conn.ExecContext(t.Context(), `UPDATE sessions SET thinking = $1`, ok); err != nil {
+			t.Errorf("thinking %q is refused: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"max", "xhigh", "none", "High"} {
+		if _, err := conn.ExecContext(t.Context(), `UPDATE sessions SET thinking = $1`, bad); err == nil {
+			t.Errorf("thinking %q is accepted", bad)
+		}
+	}
+}

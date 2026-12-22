@@ -98,7 +98,7 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	task := gen.Task{
-		Id: taskID, Number: 42, Title: "Plan", State: gen.TaskStateActive, Priority: gen.Normal, CreatedAt: at, UpdatedAt: at, Actions: []gen.TaskAction{},
+		Id: taskID, Number: 42, Title: "Plan", State: gen.TaskStateActive, Priority: gen.PriorityNormal, CreatedAt: at, UpdatedAt: at, Actions: []gen.TaskAction{},
 		PendingRequest: &gen.HumanRequest{Id: reqID, Kind: gen.Approval, Outcomes: []string{"approve", "reject"}},
 	}
 	ini := gen.Initiative{Id: iniID, Number: 7, Title: "I", State: gen.InitiativeStateAsking, CreatedAt: at, UpdatedAt: at, StateChangedAt: at, Rounds: []gen.Round{}}

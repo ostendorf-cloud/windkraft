@@ -189,6 +189,7 @@ export function createSessions(seed: { cookieName: string }) {
       account: 'personal',
       agent_type: 'claude',
       model: 'sonnet',
+      thinking: '',
     } as const
     if (sessionId === ids.liveSession) {
       return {
@@ -202,6 +203,7 @@ export function createSessions(seed: { cookieName: string }) {
         step_key: 'implement',
         step_name: 'Implement',
         ...common,
+        thinking: 'high',
         runs: [runs[ids.failedRun]!, runs[ids.liveRun]!],
         ended: false,
         created_at: '2026-12-17T08:00:00Z',

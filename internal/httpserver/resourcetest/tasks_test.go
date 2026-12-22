@@ -87,7 +87,7 @@ func TestCreateTask(t *testing.T) {
 	created := decode[gen.Task](t, e.do(http.MethodPost, "/tasks", map[string]any{
 		"project_id": project.Id, "title": "Add paging", "description": "Please.", "priority": "high",
 	}), http.StatusCreated)
-	if created.State != gen.TaskState("new") || created.Priority != gen.High || created.Description != "Please." ||
+	if created.State != gen.TaskState("new") || created.Priority != gen.PriorityHigh || created.Description != "Please." ||
 		created.CreatedBy != gen.TaskCreator("user") || created.Number < 1 || len(created.Actions) != 2 {
 		t.Errorf("created = %+v", created)
 	}
@@ -266,7 +266,7 @@ func TestUpdateTask(t *testing.T) {
 	task := e.newTask(project.Id, "Old")
 
 	updated := decode[gen.Task](t, e.do(http.MethodPatch, "/tasks/"+task.Id.String(), map[string]any{"title": "New", "description": "Text"}), http.StatusOK)
-	if updated.Title != "New" || updated.Description != "Text" || updated.Priority != gen.Normal {
+	if updated.Title != "New" || updated.Description != "Text" || updated.Priority != gen.PriorityNormal {
 		t.Errorf("updated = %+v", updated)
 	}
 	expectProblem(t, e.do(http.MethodPatch, "/tasks/"+task.Id.String(), map[string]any{"title": ""}), http.StatusBadRequest, gen.ValidationFailed)

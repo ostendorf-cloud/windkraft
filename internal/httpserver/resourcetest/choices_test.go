@@ -4,6 +4,7 @@ package resourcetest
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -185,6 +186,21 @@ func TestTheAccountListCarriesTheKnownModels(t *testing.T) {
 	}
 }
 
+func TestTheAccountListCarriesTheThinkingLevels(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	list := decode[gen.ProviderAccountList](t, e.do(http.MethodGet, "/provider-accounts", nil), http.StatusOK)
+	want := []gen.ThinkingLevel{gen.ThinkingLevelLow, gen.ThinkingLevelMedium, gen.ThinkingLevelHigh}
+	for _, p := range []string{"claude", "codex", "antigravity"} {
+		if !slices.Equal(list.ThinkingLevels[p], want) {
+			t.Errorf("levels of %s = %v, want %v", p, list.ThinkingLevels[p], want)
+		}
+	}
+	if levels, ok := list.ThinkingLevels["opencode"]; !ok || len(levels) != 0 {
+		t.Errorf("levels of opencode = %v, %v, want an empty list", levels, ok)
+	}
+}
+
 func TestAReplaceWithoutTheChoicesKeepsTheDefault(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
@@ -262,5 +278,135 @@ func TestARunOnAFallbackCountsAgainstTheLimitsOfTheTask(t *testing.T) {
 	got := e.getTask(task.Id)
 	if len(e.hub.starts) != 0 || got.State != gen.TaskStateNeedsAttention || got.AttentionReason == nil || *got.AttentionReason != gen.AttentionReasonLimitReached {
 		t.Errorf("task = %s %v, starts = %d, want limit_reached and no start on either choice", got.State, got.AttentionReason, len(e.hub.starts))
+	}
+}
+
+// sessionThinking seeds a session of the task on the runner that already ran once, at a thinking level.
+func (e *schedEnv) sessionThinking(task, runner uuid.UUID, thinking string) {
+	e.t.Helper()
+	e.exec(`WITH s AS (
+			INSERT INTO sessions (task_id, step_key, step_name, runner_id, account, agent_type, model, thinking)
+			VALUES ($1, 'build', 'build', $2, 'claude-a', 'claude', 'opus', $3) RETURNING id)
+		INSERT INTO runs (session_id, attempt, state, started_at, ended_at) SELECT id, 1, 'succeeded', now(), now() FROM s`, task, runner, thinking)
+}
+
+func (e *schedEnv) sessionsOf(task uuid.UUID) (alive int, thinking []string) {
+	e.t.Helper()
+	rows, err := e.pool.Query(e.t.Context(), `SELECT thinking, NOT ended FROM sessions WHERE task_id = $1 ORDER BY created_at, id`, task)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var level string
+		var isAlive bool
+		if err := rows.Scan(&level, &isAlive); err != nil {
+			e.t.Fatal(err)
+		}
+		thinking = append(thinking, level)
+		if isAlive {
+			alive++
+		}
+	}
+	return alive, thinking
+}
+
+func TestAnotherThinkingLevelEndsTheSessionAndStartsANewOne(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	project := e.choiceFlow(map[string]any{"provider": "claude", "model": "opus", "thinking": "high"})
+	runner := e.runnerWith("claude-host", true, capacity{"claude", "claude-a", 1})
+	task := e.started(project.Id)
+	e.sessionThinking(task.Id, runner, "low")
+
+	e.tick()
+
+	got := e.lastStart()
+	if got.Resume || got.Thinking != "high" {
+		t.Errorf("start = resume %v, thinking %q, want a new session at high", got.Resume, got.Thinking)
+	}
+	if alive, levels := e.sessionsOf(task.Id); alive != 1 || !slices.Equal(levels, []string{"low", "high"}) {
+		t.Errorf("sessions = %v with %d alive, want the low one ended and a high one alive", levels, alive)
+	}
+}
+
+func TestTheSameThinkingLevelResumesTheSession(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	project := e.choiceFlow(map[string]any{"provider": "claude", "model": "opus", "thinking": "high"})
+	runner := e.runnerWith("claude-host", true, capacity{"claude", "claude-a", 1})
+	task := e.started(project.Id)
+	e.sessionThinking(task.Id, runner, "high")
+
+	e.tick()
+
+	if got := e.lastStart(); !got.Resume || got.Thinking != "high" {
+		t.Errorf("start = resume %v, thinking %q, want the session resumed at high", got.Resume, got.Thinking)
+	}
+	if alive, levels := e.sessionsOf(task.Id); alive != 1 || len(levels) != 1 {
+		t.Errorf("sessions = %v with %d alive, want one", levels, alive)
+	}
+}
+
+func TestNoThinkingLevelIsAnotherLevelThanHigh(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	project := e.choiceFlow(map[string]any{"provider": "claude", "model": "opus"})
+	runner := e.runnerWith("claude-host", true, capacity{"claude", "claude-a", 1})
+	task := e.started(project.Id)
+	e.sessionThinking(task.Id, runner, "high")
+
+	e.tick()
+
+	if got := e.lastStart(); got.Resume || got.Thinking != "" {
+		t.Errorf("start = resume %v, thinking %q, want a new session at the default", got.Resume, got.Thinking)
+	}
+}
+
+func TestAFallbackStartsItsOwnSessionAtItsOwnLevel(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	project := e.choiceFlow(map[string]any{"provider": "claude", "model": "opus", "thinking": "high"},
+		map[string]any{"provider": "codex", "model": "gpt-5.5", "thinking": "low"})
+	e.runnerWith("claude-host", true, capacity{"claude", "claude-a", 1})
+	e.runnerWith("codex-host", true, capacity{"codex", "codex-a", 1})
+	e.exec("INSERT INTO limit_pauses (account, agent_type, paused_until) VALUES ('claude-a', 'claude', $1)", e.clock.Now().Add(time.Hour))
+
+	e.started(project.Id)
+	e.tick()
+
+	if got := e.lastStart(); got.AgentType != "codex" || got.Thinking != "low" {
+		t.Errorf("start = %s at %q, want codex at low", got.AgentType, got.Thinking)
+	}
+}
+
+func TestAStepWithFallbacksButNoRunTriesAnyProviderFirst(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	project := e.choiceFlow(nil, map[string]any{"provider": "codex", "model": "gpt-5.5"})
+	e.runnerWith("claude-host", true, capacity{"claude", "claude-a", 1})
+	e.runnerWith("codex-host", true, capacity{"codex", "codex-a", 1})
+	e.quota("claude-a", 90)
+	e.quota("codex-a", 10)
+
+	e.started(project.Id)
+	e.tick()
+
+	if got := e.lastStart(); got.AgentType != "claude" || got.Model != "" {
+		t.Errorf("start = %s/%q, want claude with the default model: any provider comes before the fallback", got.AgentType, got.Model)
+	}
+}
+
+func TestAStepWithFallbacksButNoRunUsesTheFallbackWhenNoOtherProviderCan(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	project := e.choiceFlow(nil, map[string]any{"provider": "codex", "model": "gpt-5.5"})
+	e.runnerWith("codex-host", true, capacity{"codex", "codex-a", 1})
+
+	e.started(project.Id)
+	e.tick()
+
+	if got := e.lastStart(); got.AgentType != "codex" {
+		t.Errorf("start = %s, want codex", got.AgentType)
 	}
 }

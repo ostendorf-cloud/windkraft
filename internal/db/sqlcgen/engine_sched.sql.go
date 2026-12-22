@@ -168,7 +168,7 @@ func (q *Queries) FinishCheck(ctx context.Context, arg FinishCheckParams) error 
 }
 
 const getAliveSession = `-- name: GetAliveSession :one
-SELECT id, task_id, step_key, step_name, runner_id, account, agent_type, model, ended, agent_session_id
+SELECT id, task_id, step_key, step_name, runner_id, account, agent_type, model, thinking, ended, agent_session_id
 FROM sessions
 WHERE task_id = $1 AND step_key = $2 AND NOT ended
 `
@@ -187,6 +187,7 @@ type GetAliveSessionRow struct {
 	Account        string
 	AgentType      string
 	Model          string
+	Thinking       string
 	Ended          bool
 	AgentSessionID *string
 }
@@ -203,6 +204,7 @@ func (q *Queries) GetAliveSession(ctx context.Context, arg GetAliveSessionParams
 		&i.Account,
 		&i.AgentType,
 		&i.Model,
+		&i.Thinking,
 		&i.Ended,
 		&i.AgentSessionID,
 	)
@@ -430,8 +432,8 @@ func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) (uuid.UUID
 }
 
 const insertSession = `-- name: InsertSession :one
-INSERT INTO sessions (task_id, step_key, step_name, runner_id, account, agent_type, model)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO sessions (task_id, step_key, step_name, runner_id, account, agent_type, model, thinking)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 RETURNING id
 `
 
@@ -443,6 +445,7 @@ type InsertSessionParams struct {
 	Account   string
 	AgentType string
 	Model     string
+	Thinking  string
 }
 
 func (q *Queries) InsertSession(ctx context.Context, arg InsertSessionParams) (uuid.UUID, error) {
@@ -454,6 +457,7 @@ func (q *Queries) InsertSession(ctx context.Context, arg InsertSessionParams) (u
 		arg.Account,
 		arg.AgentType,
 		arg.Model,
+		arg.Thinking,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)

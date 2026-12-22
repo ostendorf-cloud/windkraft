@@ -456,6 +456,7 @@ type Session struct {
 	InitiativeID   *uuid.UUID
 	MessageID      *uuid.UUID
 	Account        string
+	Thinking       string
 }
 
 type Setting struct {

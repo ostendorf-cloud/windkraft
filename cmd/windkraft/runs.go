@@ -407,7 +407,8 @@ func (a *app) runsStop() *cobra.Command {
 	}
 }
 
-// agentLine names what ran a session: the program, the account and the model.
+// agentLine names what ran a session: the program, the account, the model and,
+// when it is not the default, the thinking level.
 func agentLine(s gen.Session) string {
 	model := s.Model
 	if model == "" {
@@ -417,5 +418,9 @@ func agentLine(s gen.Session) string {
 	if s.Account != "" {
 		parts = append(parts, s.Account)
 	}
-	return strings.Join(append(parts, model), ", ")
+	parts = append(parts, model)
+	if s.Thinking != "" {
+		parts = append(parts, s.Thinking+" thinking")
+	}
+	return strings.Join(parts, ", ")
 }

@@ -9,6 +9,7 @@ const settings = useSettingsQuery()
 const providers = useProviderAccountsQuery()
 const accounts = computed(() => providers.data.value?.items ?? [])
 const knownModels = computed(() => providers.data.value?.known_models ?? {})
+const thinkingLevels = computed(() => providers.data.value?.thinking_levels ?? {})
 
 const choice = ref<ChoiceValues | null>(null)
 const errors = ref<FormErrors>({})
@@ -30,7 +31,7 @@ const none = computed({
   get: () => choice.value === null,
   set: (value: boolean) => {
     touched.value = true
-    choice.value = value ? null : { provider: 'claude', account: '', model: '' }
+    choice.value = value ? null : { provider: 'claude', account: '', model: '', thinking: '' }
   },
 })
 
@@ -88,6 +89,7 @@ async function save() {
           prefix="default_run"
           :accounts="accounts"
           :known-models="knownModels"
+          :thinking-levels="thinkingLevels"
           :errors="errors"
           @update:model-value="touched = true"
         />

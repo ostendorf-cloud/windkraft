@@ -293,7 +293,7 @@ func TestResultCreatesTasksAndSuggestions(t *testing.T) {
 	}
 	separate := byTitle["Separate work"]
 	// The flow has no triage approval, so a task of an agent starts in the backlog.
-	if separate.CreatedBy != gen.TaskCreator("agent") || separate.State != gen.TaskState("backlog") || separate.Priority != gen.High || separate.ProjectId != project.Id {
+	if separate.CreatedBy != gen.TaskCreator("agent") || separate.State != gen.TaskState("backlog") || separate.Priority != gen.PriorityHigh || separate.ProjectId != project.Id {
 		t.Errorf("new task = %+v", separate)
 	}
 	full := e.getTask(separate.Id)
@@ -301,7 +301,7 @@ func TestResultCreatesTasksAndSuggestions(t *testing.T) {
 		t.Errorf("new task = %+v", full)
 	}
 	sugg := byTitle["Better retries"]
-	if sugg.ProjectId != other.Id || sugg.SuggestionTarget == nil || *sugg.SuggestionTarget != gen.SuggestionTarget("tool") || sugg.Priority != gen.Normal {
+	if sugg.ProjectId != other.Id || sugg.SuggestionTarget == nil || *sugg.SuggestionTarget != gen.SuggestionTarget("tool") || sugg.Priority != gen.PriorityNormal {
 		t.Errorf("suggestion task = %+v", sugg)
 	}
 	if _, ok := byTitle["Clearer prompt"]; ok {

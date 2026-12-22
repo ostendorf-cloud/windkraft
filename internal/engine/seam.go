@@ -58,6 +58,8 @@ type RunStart struct {
 	DefaultBranch string
 	AgentType     string
 	Model         string
+	// Thinking is the thinking level of the choice. Empty is the default of the program.
+	Thinking string
 	// Account is the provider account of the run.
 	Account        string
 	Brief          string

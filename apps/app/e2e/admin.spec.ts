@@ -540,6 +540,32 @@ test.describe('settings', () => {
     expect(overflow).toBeLessThanOrEqual(0)
   })
 
+  test('a choice gets a thinking level, and OpenCode has none', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 })
+    await page.goto(`/en-US/workflows/${defaultWorkflow}`)
+    await page.getByRole('button', { name: 'Change what runs Plan' }).click()
+    const dialog = page.getByRole('dialog', { name: 'What runs Plan' })
+    const thinking = dialog.getByLabel('Thinking')
+    await expect(thinking).toHaveValue('')
+    await expect(thinking.locator('option').first()).toHaveText('Default')
+    await thinking.selectOption({ label: 'High' })
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+    await expect(page.getByTestId('step-thinking').first()).toHaveText('High thinking')
+
+    await page.getByRole('button', { name: 'Change what runs Plan' }).click()
+    await expect(dialog.getByLabel('Thinking')).toHaveValue('high')
+    await dialog.getByLabel('Provider').selectOption({ label: 'OpenCode' })
+    await expect(dialog.getByLabel('Thinking')).toHaveCount(0)
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+    await expect(page.getByTestId('step-thinking')).toHaveCount(0)
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    )
+    expect(overflow).toBeLessThanOrEqual(0)
+  })
+
   test('a step without a run says that it takes the default, in German too', async ({ page }) => {
     await page.goto(`/de-DE/workflows/${defaultWorkflow}`)
     await page.getByRole('button', { name: 'Ändern, was läuft Plan' }).click()

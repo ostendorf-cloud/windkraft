@@ -564,10 +564,10 @@ func (t *tick) allowedRunners(ctx context.Context, q *sqlcgen.Queries, project u
 type stepFamily struct{ stepKey, family string }
 
 // choiceRef is one choice of a step: the agent type that runs it, the account
-// it names (empty for any account of the type) and the model (empty for the
-// default of the program).
+// it names (empty for any account of the type), the model and the thinking
+// level (both empty for the default of the program).
 type choiceRef struct {
-	agentType, account, model string
+	agentType, account, model, thinking string
 	// rank is the place of the choice in the order of preference. The refs of
 	// one step that have the same rank compete by quota alone.
 	rank int
@@ -578,6 +578,7 @@ type choiceRef struct {
 type option struct {
 	r         *runnerState
 	model     string
+	thinking  string
 	rank      int
 	agentType string
 	account   string
@@ -598,21 +599,37 @@ var anyProvider = []string{"claude", "codex", "antigravity", "opencode"}
 
 // refsOf resolves the choices of a step in order of preference: the run of the
 // step or the default of the installation, then the fallbacks. Without both,
-// every provider, any account, the default model of the program. A choice that
+// every provider, any account, the default model of the program, and then the
+// fallbacks. A choice that
 // names an account that does not exist is left out. It returns the name of the
 // first such account when none is left.
 func (t *tick) refsOf(step gen.Step) (refs []choiceRef, missing string) {
 	var choices []gen.RunChoice
+	hasFirst := true
 	switch {
 	case step.Agent != nil && step.Agent.Run != nil:
 		choices = append(choices, *step.Agent.Run)
 	case t.defaultRun != nil:
 		choices = append(choices, *t.defaultRun)
+	default:
+		hasFirst = false
 	}
+	var fallbacks []gen.RunChoice
 	if step.Agent != nil && step.Agent.Fallbacks != nil {
-		choices = append(choices, *step.Agent.Fallbacks...)
+		fallbacks = *step.Agent.Fallbacks
 	}
-	return t.refsOfChoices(choices)
+	if hasFirst || len(fallbacks) == 0 {
+		return t.refsOfChoices(append(choices, fallbacks...))
+	}
+	// No run and no default: any signed-in provider comes first, then the
+	// fallbacks in their order.
+	refs, _ = t.refsOfChoices(nil)
+	rest, missing := t.refsOfChoices(fallbacks)
+	for _, r := range rest {
+		r.rank++
+		refs = append(refs, r)
+	}
+	return refs, missing
 }
 
 // refsOfChoices turns choices into refs. An empty list is every provider.
@@ -636,6 +653,9 @@ func (t *tick) refsOfChoices(choices []gen.RunChoice) (refs []choiceRef, missing
 		}
 		if c.Model != nil {
 			ref.model = *c.Model
+		}
+		if c.Thinking != nil {
+			ref.thinking = string(*c.Thinking)
 		}
 		refs = append(refs, ref)
 	}
@@ -729,7 +749,7 @@ func (t *tick) optionsOn(p *placement, runners []*runnerState) []option {
 			if q := t.accounts[account].Quota(t.now); q != nil {
 				quota = *q
 			}
-			out = append(out, option{r: r, model: ref.model, rank: ref.rank, agentType: ref.agentType, account: account, quota: quota})
+			out = append(out, option{r: r, model: ref.model, thinking: ref.thinking, rank: ref.rank, agentType: ref.agentType, account: account, quota: quota})
 		}
 	}
 	return out
@@ -876,7 +896,7 @@ func (t *tick) place(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWait
 			return err
 		}
 		opt.r.busy[opt.agentType]++
-		if err := t.s.startRun(ctx, w.ID, opt.r.id, step, startChoice{agentType: opt.agentType, model: opt.model, account: opt.account, family: t.accounts[opt.account].Family}); err != nil {
+		if err := t.s.startRun(ctx, w.ID, opt.r.id, step, startChoice{agentType: opt.agentType, model: opt.model, thinking: opt.thinking, account: opt.account, family: t.accounts[opt.account].Family}); err != nil {
 			opt.r.busy[opt.agentType]--
 			return fmt.Errorf("start run of task %d: %w", w.Number, err)
 		}

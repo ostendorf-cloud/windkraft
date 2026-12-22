@@ -117,6 +117,15 @@ func ValidateChoice(field string, c gen.RunChoice) []gen.FieldError {
 	if c.Account != nil && !accountName.MatchString(*c.Account) {
 		errs = append(errs, problem.Field(field+".account", gen.InvalidFormat))
 	}
+	if c.Thinking != nil {
+		model := ""
+		if c.Model != nil {
+			model = *c.Model
+		}
+		if !slices.Contains(provider.ThinkingLevels(string(c.Provider), model), string(*c.Thinking)) {
+			errs = append(errs, problem.Field(field+".thinking", gen.InvalidThinking))
+		}
+	}
 	return errs
 }
 

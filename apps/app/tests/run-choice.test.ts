@@ -6,12 +6,14 @@ import {
   accountsFor,
   applyStepRun,
   choiceBody,
+  choiceValues,
+  thinkingAfterProvider,
   maxFallbacks,
   moveEntry,
   stepRunValues,
   validateStepRun,
 } from '../app/utils/run-choice'
-import { sessionAgent } from '../app/utils/providers'
+import { sessionAgent, thinkingLine } from '../app/utils/providers'
 
 const accounts = [
   { name: 'work', provider: 'claude' },
@@ -20,8 +22,10 @@ const accounts = [
 
 describe('choiceBody', () => {
   it('leaves out an empty account and an empty model', () => {
-    expect(choiceBody({ provider: 'claude', account: '', model: ' ' })).toEqual({ provider: 'claude' })
-    expect(choiceBody({ provider: 'codex', account: 'team', model: ' gpt-5.5 ' })).toEqual({
+    expect(choiceBody({ provider: 'claude', account: '', model: ' ', thinking: '' })).toEqual({
+      provider: 'claude',
+    })
+    expect(choiceBody({ provider: 'codex', account: 'team', model: ' gpt-5.5 ', thinking: '' })).toEqual({
       provider: 'codex',
       account: 'team',
       model: 'gpt-5.5',
@@ -44,7 +48,10 @@ describe('applyStepRun', () => {
 
   it('without a run the step takes the default, and fallbacks go with the run', () => {
     expect(
-      applyStepRun(agent, { run: null, fallbacks: [{ provider: 'codex', account: '', model: '' }] }),
+      applyStepRun(agent, {
+        run: null,
+        fallbacks: [{ provider: 'codex', account: '', model: '', thinking: '' }],
+      }),
     ).toEqual({
       skills: [],
     })
@@ -52,7 +59,7 @@ describe('applyStepRun', () => {
 })
 
 describe('validateStepRun', () => {
-  const choice = { provider: 'claude', account: '', model: '' } as const
+  const choice = { provider: 'claude', account: '', model: '', thinking: '' } as const
 
   it('accepts any account and the default model', () => {
     expect(validateStepRun({ run: choice, fallbacks: [] }, accounts)).toEqual({})
@@ -67,7 +74,7 @@ describe('validateStepRun', () => {
     const errors = validateStepRun(
       {
         run: { ...choice, account: 'ghost' },
-        fallbacks: [{ provider: 'codex', account: 'work', model: '' }],
+        fallbacks: [{ provider: 'codex', account: 'work', model: '', thinking: '' }],
       },
       accounts,
     )
@@ -77,7 +84,10 @@ describe('validateStepRun', () => {
 
   it('lets opencode take an account of any family', () => {
     expect(
-      validateStepRun({ run: { provider: 'opencode', account: 'work', model: '' }, fallbacks: [] }, accounts),
+      validateStepRun(
+        { run: { provider: 'opencode', account: 'work', model: '', thinking: '' }, fallbacks: [] },
+        accounts,
+      ),
     ).toEqual({})
   })
 
@@ -111,6 +121,49 @@ describe('sessionAgent', () => {
     expect(sessionAgent({ agent_type: 'claude', account: 'work', model: '' })).toBe('claude · work')
     expect(sessionAgent({ agent_type: 'codex', account: 'team', model: 'gpt-5.5' })).toBe(
       'codex · team · gpt-5.5',
+    )
+  })
+})
+
+describe('the thinking level of a choice', () => {
+  const levels = {
+    claude: ['low', 'medium', 'high'],
+    opencode: [],
+  } as Record<string, Schemas['ThinkingLevel'][]>
+
+  it('is read from the body, and an absent level is the default', () => {
+    expect(choiceValues({ provider: 'claude', thinking: 'high' }).thinking).toBe('high')
+    expect(choiceValues({ provider: 'claude' }).thinking).toBe('')
+  })
+
+  it('goes into the body, and the default is left out', () => {
+    expect(choiceBody({ provider: 'claude', account: '', model: '', thinking: 'medium' })).toEqual({
+      provider: 'claude',
+      thinking: 'medium',
+    })
+    expect(choiceBody({ provider: 'claude', account: '', model: '', thinking: '' })).toEqual({
+      provider: 'claude',
+    })
+  })
+
+  it('survives the round trip of a step', () => {
+    const agent = { run: { provider: 'claude', thinking: 'low' } } as unknown as Schemas['AgentStep']
+    expect(applyStepRun(agent, stepRunValues(agent)).run).toEqual({ provider: 'claude', thinking: 'low' })
+  })
+
+  it('stays when the new provider offers it and is reset when it does not', () => {
+    expect(thinkingAfterProvider(levels, 'claude', 'high')).toBe('high')
+    expect(thinkingAfterProvider(levels, 'opencode', 'high')).toBe('')
+    expect(thinkingAfterProvider(levels, 'codex', 'high')).toBe('')
+    expect(thinkingAfterProvider(levels, 'claude', '')).toBe('')
+  })
+
+  it('shows on a session line only when it is set', () => {
+    const t = (key: string, params?: Record<string, unknown>) => `${key}:${JSON.stringify(params ?? {})}`
+    expect(thinkingLine(t, '')).toBe('')
+    expect(thinkingLine(t, 'high')).toContain('runChoice.thinking.line')
+    expect(sessionAgent({ agent_type: 'claude', account: 'work', model: 'opus' }, 'High thinking')).toBe(
+      'claude · work · opus · High thinking',
     )
   })
 })

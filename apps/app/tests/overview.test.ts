@@ -76,6 +76,7 @@ function session(id: string, runner: string, runs: Schemas['Run'][], ended = fal
     account: 'personal',
     agent_type: 'claude',
     model: 'sonnet',
+    thinking: '',
     runs,
     ended,
     created_at: '2026-12-21T10:00:00Z',

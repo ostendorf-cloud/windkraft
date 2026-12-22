@@ -1933,7 +1933,7 @@ export interface components {
          * @example unknown_step
          * @enum {string}
          */
-        FieldErrorCode: "required" | "invalid_format" | "too_long" | "too_short" | "out_of_range" | "not_unique" | "unknown_step" | "unknown_provider_account" | "provider_account_mismatch" | "invalid_model" | "unknown_runner" | "unknown_workflow" | "reserved_key" | "outcomes_do_not_fit" | "not_a_queue_step" | "not_in_repository" | "in_use" | "unknown_project" | "archived_project" | "invalid_repository_url" | "invalid_ref" | "skills_incomplete";
+        FieldErrorCode: "required" | "invalid_format" | "too_long" | "too_short" | "out_of_range" | "not_unique" | "unknown_step" | "unknown_provider_account" | "provider_account_mismatch" | "invalid_model" | "invalid_thinking" | "unknown_runner" | "unknown_workflow" | "reserved_key" | "outcomes_do_not_fit" | "not_a_queue_step" | "not_in_repository" | "in_use" | "unknown_project" | "archived_project" | "invalid_repository_url" | "invalid_ref" | "skills_incomplete";
         User: {
             /** Format: uuid */
             id: string;
@@ -2125,7 +2125,14 @@ export interface components {
          */
         ResultSchema: "work" | "judgment";
         /**
-         * @description What runs a step: the agent program and, optionally, the account and the model. The server resolves it
+         * @description How much the program thinks before it answers. Each level is passed to the program as its own level of
+         *     the same name. A choice without a level uses the default of the program.
+         * @example high
+         * @enum {string}
+         */
+        ThinkingLevel: "low" | "medium" | "high";
+        /**
+         * @description What runs a step: the agent program and, optionally, the account, the model and the thinking level. The server resolves it
          *     against the accounts on the runners when the step starts.
          */
         RunChoice: {
@@ -2143,6 +2150,12 @@ export interface components {
              * @example opus
              */
             model?: string;
+            /**
+             * @description The thinking level the program starts with. Without it, the program uses its own default.
+             *     `thinking_levels` of `GET /provider-accounts` lists the levels per provider. A session belongs to one
+             *     level: when the level of a choice changes, a new session starts.
+             */
+            thinking?: components["schemas"]["ThinkingLevel"];
         };
         /** @description At least one of `skills` and `instruction` is set. */
         AgentStep: {
@@ -3251,6 +3264,11 @@ export interface components {
             agent_type: components["schemas"]["AgentType"];
             /** @description The model the session started with. Empty for the default of the program. */
             model: string;
+            /**
+             * @description The thinking level the session started with. Empty for the default of the program.
+             * @example high
+             */
+            thinking: string;
             runs: components["schemas"]["Run"][];
             ended: boolean;
             /** Format: date-time */
@@ -3417,6 +3435,22 @@ export interface components {
         };
         ProviderAccountList: {
             items: components["schemas"]["ProviderAccount"][];
+            /**
+             * @description The thinking levels each agent program takes, keyed by agent type. A program without levels has an
+             *     empty list. A model of Antigravity whose name ends in a level takes none, because the name is the
+             *     switch there: the server answers `invalid_thinking` for it.
+             * @example {
+             *       "claude": [
+             *         "low",
+             *         "medium",
+             *         "high"
+             *       ],
+             *       "opencode": []
+             *     }
+             */
+            thinking_levels: {
+                [key: string]: components["schemas"]["ThinkingLevel"][];
+            };
             /**
              * @description The model names each agent program offers, for a choice in the app, keyed by agent type. A step
              *     accepts any other name that fits the pattern of `RunChoice`.

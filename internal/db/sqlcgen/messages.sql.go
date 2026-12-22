@@ -30,7 +30,7 @@ func (q *Queries) FailMessage(ctx context.Context, arg FailMessageParams) error 
 }
 
 const getAliveMessageSession = `-- name: GetAliveMessageSession :one
-SELECT id, runner_id, account, agent_type, model
+SELECT id, runner_id, account, agent_type, model, thinking
 FROM sessions
 WHERE message_id = $1 AND step_key = $2 AND NOT ended
 `
@@ -46,6 +46,7 @@ type GetAliveMessageSessionRow struct {
 	Account   string
 	AgentType string
 	Model     string
+	Thinking  string
 }
 
 func (q *Queries) GetAliveMessageSession(ctx context.Context, arg GetAliveMessageSessionParams) (GetAliveMessageSessionRow, error) {
@@ -57,6 +58,7 @@ func (q *Queries) GetAliveMessageSession(ctx context.Context, arg GetAliveMessag
 		&i.Account,
 		&i.AgentType,
 		&i.Model,
+		&i.Thinking,
 	)
 	return i, err
 }
@@ -199,8 +201,8 @@ func (q *Queries) InsertMessage(ctx context.Context, arg InsertMessageParams) (u
 }
 
 const insertMessageSession = `-- name: InsertMessageSession :one
-INSERT INTO sessions (message_id, step_key, step_name, runner_id, account, agent_type, model)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO sessions (message_id, step_key, step_name, runner_id, account, agent_type, model, thinking)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 RETURNING id
 `
 
@@ -212,6 +214,7 @@ type InsertMessageSessionParams struct {
 	Account   string
 	AgentType string
 	Model     string
+	Thinking  string
 }
 
 func (q *Queries) InsertMessageSession(ctx context.Context, arg InsertMessageSessionParams) (uuid.UUID, error) {
@@ -223,6 +226,7 @@ func (q *Queries) InsertMessageSession(ctx context.Context, arg InsertMessageSes
 		arg.Account,
 		arg.AgentType,
 		arg.Model,
+		arg.Thinking,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)
