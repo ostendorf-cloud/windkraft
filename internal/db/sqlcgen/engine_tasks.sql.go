@@ -963,15 +963,17 @@ func (q *Queries) ListComments(ctx context.Context, arg ListCommentsParams) ([]L
 }
 
 const listCounters = `-- name: ListCounters :many
-SELECT step_key, visits, failures
+SELECT step_key, visits, failures, approval_identity, approval_outcome
 FROM task_step_counters
 WHERE task_id = $1
 `
 
 type ListCountersRow struct {
-	StepKey  string
-	Visits   int32
-	Failures int32
+	StepKey          string
+	Visits           int32
+	Failures         int32
+	ApprovalIdentity *string
+	ApprovalOutcome  *string
 }
 
 func (q *Queries) ListCounters(ctx context.Context, taskID uuid.UUID) ([]ListCountersRow, error) {
@@ -983,7 +985,13 @@ func (q *Queries) ListCounters(ctx context.Context, taskID uuid.UUID) ([]ListCou
 	items := []ListCountersRow{}
 	for rows.Next() {
 		var i ListCountersRow
-		if err := rows.Scan(&i.StepKey, &i.Visits, &i.Failures); err != nil {
+		if err := rows.Scan(
+			&i.StepKey,
+			&i.Visits,
+			&i.Failures,
+			&i.ApprovalIdentity,
+			&i.ApprovalOutcome,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1559,17 +1567,22 @@ func (q *Queries) UpdateTaskFields(ctx context.Context, arg UpdateTaskFieldsPara
 }
 
 const upsertCounters = `-- name: UpsertCounters :exec
-INSERT INTO task_step_counters (task_id, step_key, visits, failures)
-SELECT $1::uuid, unnest($2::text[]), unnest($3::int[]), unnest($4::int[])
+INSERT INTO task_step_counters (task_id, step_key, visits, failures, approval_identity, approval_outcome)
+SELECT $1::uuid, unnest($2::text[]), unnest($3::int[]), unnest($4::int[]),
+       -- An empty text is a step without an approval.
+       NULLIF(unnest($5::text[]), ''), NULLIF(unnest($6::text[]), '')
 ON CONFLICT (task_id, step_key) DO UPDATE
-SET visits = EXCLUDED.visits, failures = EXCLUDED.failures, updated_at = now()
+SET visits = EXCLUDED.visits, failures = EXCLUDED.failures, approval_identity = EXCLUDED.approval_identity,
+    approval_outcome = EXCLUDED.approval_outcome, updated_at = now()
 `
 
 type UpsertCountersParams struct {
-	TaskID   uuid.UUID
-	StepKeys []string
-	Visits   []int32
-	Failures []int32
+	TaskID             uuid.UUID
+	StepKeys           []string
+	Visits             []int32
+	Failures           []int32
+	ApprovalIdentities []string
+	ApprovalOutcomes   []string
 }
 
 func (q *Queries) UpsertCounters(ctx context.Context, arg UpsertCountersParams) error {
@@ -1578,6 +1591,8 @@ func (q *Queries) UpsertCounters(ctx context.Context, arg UpsertCountersParams) 
 		arg.StepKeys,
 		arg.Visits,
 		arg.Failures,
+		arg.ApprovalIdentities,
+		arg.ApprovalOutcomes,
 	)
 	return err
 }

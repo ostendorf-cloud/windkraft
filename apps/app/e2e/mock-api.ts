@@ -487,6 +487,16 @@ function fresh(): State {
       system(8, 'skill: #8 in shop-api: Add a lint rule', 'suggestion_task'),
       system(9, 'A hint about naming.', 'suggestion_note'),
       system(10, 'The provider account "claude-opus" does not exist.', 'needs_attention.step_missing'),
+      system(
+        12,
+        'Review keeps its approval: the hand-written change of the branch is unchanged.',
+        'approval_kept',
+      ),
+      system(
+        13,
+        'The hand-written change of the branch changed after it was approved. It is reviewed again, starting at Review.',
+        'approval_outdated',
+      ),
     ],
   }
   // Four tasks belong to the initiative that is being built: one runs, two wait (one on a

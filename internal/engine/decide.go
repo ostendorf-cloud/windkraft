@@ -4,6 +4,7 @@ package engine
 
 import (
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -90,6 +91,9 @@ type Task struct {
 	// Visits and Failures count per step key.
 	Visits   map[string]int
 	Failures map[string]int
+	// Approvals are the approvals of judging steps per step key, each with the
+	// identity of the diff it saw.
+	Approvals map[string]Approval
 	// QuestionCount is how many questions the last agent step kept.
 	QuestionCount int
 	// Questions are those questions, for the comment of the answers.
@@ -100,10 +104,21 @@ type Task struct {
 	PendingCheckID *uuid.UUID
 }
 
+// Approval is what a judging step approved.
+type Approval struct {
+	// Identity is the identity of the hand-written diff the step approved.
+	Identity string
+	// Outcome is the outcome the step gave.
+	Outcome string
+}
+
 // Clone returns a copy whose maps can change without touching the original.
 func (t Task) Clone() Task {
 	t.Visits = copyCounts(t.Visits)
 	t.Failures = copyCounts(t.Failures)
+	approvals := make(map[string]Approval, len(t.Approvals)+1)
+	maps.Copy(approvals, t.Approvals)
+	t.Approvals = approvals
 	return t
 }
 
@@ -169,6 +184,9 @@ type Command struct {
 	CheckID        *uuid.UUID
 	Questions      []gen.Question
 	PullRequestURL *string
+	// DiffIdentity is the identity of the hand-written diff of the branch after
+	// the run of an agent step. Empty when the runner reported none.
+	DiffIdentity string
 
 	// Reason and Detail: why a task needs attention, or why a run failed.
 	Reason string
@@ -282,6 +300,10 @@ const (
 	CodeSuggestionNote  = "suggestion_note"
 	CodeBranchNamed     = "branch_named"
 	CodeBranchKept      = "branch_kept"
+	// CodeApprovalKept notes a judging step that was skipped, CodeApprovalOutdated
+	// one that runs again because the diff changed after it approved.
+	CodeApprovalKept     = "approval_kept"
+	CodeApprovalOutdated = "approval_outdated"
 )
 
 // Decide is the one transition function of a task. It applies the rules of
@@ -552,6 +574,13 @@ func EffectiveNext(steps []gen.Step, idx int, to, createdBy string) (int, bool) 
 // the type of the step needs. count is false when the task returns to its step
 // without a new visit. Entering a step clears its failure count.
 func (d *decision) enter(idx int, count bool) {
+	d.enterStep(idx, count, false)
+}
+
+// enterStep is enter. byOutcome marks a task that reaches the step through the
+// outcome of another step: only then a judging step may keep its approval and
+// not run.
+func (d *decision) enterStep(idx int, count, byOutcome bool) {
 	for {
 		if idx >= len(d.steps) {
 			d.finish(StateDone)
@@ -565,6 +594,9 @@ func (d *decision) enter(idx int, count bool) {
 
 		d.t.StepKey = str(s.Key)
 		delete(d.t.Failures, s.Key)
+		if byOutcome && d.keepApproval(idx) {
+			return
+		}
 		if count {
 			d.t.Visits[s.Key]++
 			if s.MaxVisits != nil && d.t.Visits[s.Key] > *s.MaxVisits {
@@ -630,7 +662,7 @@ func (d *decision) follow(idx int, to string) {
 	case next == -2:
 		d.finish(StateCanceled)
 	default:
-		d.enter(next, true)
+		d.enterStep(next, true, true)
 	}
 }
 
@@ -832,6 +864,7 @@ func (d *decision) cancel() error {
 func (d *decision) resetCounters(key string) {
 	delete(d.t.Visits, key)
 	delete(d.t.Failures, key)
+	delete(d.t.Approvals, key)
 }
 
 func (d *decision) retry() error {
@@ -1098,10 +1131,17 @@ func (d *decision) outcome() error {
 		})
 	}
 	if blocked {
+		delete(d.t.Approvals, s.Key)
 		return d.attention(ReasonAgentBlocked, d.c.Comment)
 	}
 	if s.Type == gen.StepTypeAgent {
 		delete(d.t.Failures, s.Key) // The step succeeded.
+		if judges(s) {
+			d.recordApproval(idx, key)
+		} else if first, ok := d.outdatedApproval(idx, outcomeTo(s, key)); ok {
+			d.reviewAgain(first)
+			return nil
+		}
 		d.keepQuestions(idx, outcomeTo(s, key))
 	}
 	d.leaveStep()

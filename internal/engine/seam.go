@@ -164,6 +164,9 @@ type RunFinished struct {
 	// Pushed tells whether the branch of the task is on the remote after the
 	// run. Nil counts as pushed.
 	Pushed *bool
+	// DiffIdentity is the identity of the hand-written diff of the branch. Nil
+	// when the runner did not say.
+	DiffIdentity *string
 }
 
 // RefusalHoldOff is how long the scheduler gives a runner no run after it

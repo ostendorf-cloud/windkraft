@@ -11,3 +11,17 @@
 
 # Recordings of the output of a terminal: the bytes stay as they were, line ends included.
 internal/runner/agent/testdata/**/*.bin binary
+
+# How a path counts in the identity of the diff of a task branch: a review is not repeated
+# while only generated files or the numbers of added numbered files changed. windkraft reads
+# these attributes from the default branch only. Mark a path as generated only when a required
+# CI check compares it with the output of its generator.
+# check:generate
+internal/api/gen/api.gen.go        windkraft-generated
+internal/db/sqlcgen/**             windkraft-generated
+# check:web-generate
+packages/api-client/src/schema.d.ts windkraft-generated
+apps/app/public/push-texts.json    windkraft-generated
+# A running number starts the name.
+internal/db/migrations/*.sql       windkraft-numbered
+decisions/*.md                     windkraft-numbered

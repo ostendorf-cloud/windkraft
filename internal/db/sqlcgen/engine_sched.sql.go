@@ -84,8 +84,8 @@ func (q *Queries) DeletePushSubscriptionByID(ctx context.Context, id uuid.UUID) 
 const endRun = `-- name: EndRun :one
 UPDATE runs
 SET state = $1, outcome = $2, failure = $3, failure_detail = $4,
-    exit_code = $5, read_token_hash = NULL, ended_at = now(), updated_at = now()
-WHERE runs.id = $6 AND runs.state IN ('starting', 'running')
+    exit_code = $5, diff_identity = $6, read_token_hash = NULL, ended_at = now(), updated_at = now()
+WHERE runs.id = $7 AND runs.state IN ('starting', 'running')
 RETURNING state, failure, created_at, started_at, ended_at,
           (SELECT s.agent_type FROM sessions s WHERE s.id = runs.session_id)::text AS agent_type
 `
@@ -96,6 +96,7 @@ type EndRunParams struct {
 	Failure       *string
 	FailureDetail *string
 	ExitCode      *int32
+	DiffIdentity  *string
 	ID            uuid.UUID
 }
 
@@ -115,6 +116,7 @@ func (q *Queries) EndRun(ctx context.Context, arg EndRunParams) (EndRunRow, erro
 		arg.Failure,
 		arg.FailureDetail,
 		arg.ExitCode,
+		arg.DiffIdentity,
 		arg.ID,
 	)
 	var i EndRunRow

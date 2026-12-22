@@ -110,9 +110,9 @@ func chooseBranch(ctx context.Context, q *sqlcgen.Queries, task sqlcgen.Task, pr
 // applyResult applies a valid result of an agent step: the description, the
 // kept questions and the pull request, the new tasks and the suggestions, and
 // the move of the task. A blocked result carries only its comment.
-func (r *ReportsHandler) applyResult(ctx context.Context, tx *Tx, row sqlcgen.Task, snap Task, steps []gen.Step, step gen.Step, runID uuid.UUID, pushed bool, res gen.AgentResult) error {
+func (r *ReportsHandler) applyResult(ctx context.Context, tx *Tx, row sqlcgen.Task, snap Task, steps []gen.Step, step gen.Step, runID uuid.UUID, pushed bool, identity string, res gen.AgentResult) error {
 	q := tx.Queries()
-	cmd := Command{Kind: CmdOutcome, Outcome: res.Outcome, Comment: res.Comment, RunID: &runID}
+	cmd := Command{Kind: CmdOutcome, Outcome: res.Outcome, Comment: res.Comment, RunID: &runID, DiffIdentity: identity}
 
 	if res.Outcome != workflow.BlockedOutcome {
 		if res.Branch != nil && *res.Branch != row.Branch {

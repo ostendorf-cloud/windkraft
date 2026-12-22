@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -276,9 +277,10 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, fin R
 		current := snap.State == StateActive && snap.CurrentRunID != nil && *snap.CurrentRunID == runID
 		tx.Publish(events.Event{Kind: events.KindRun, ID: runID, TaskID: &taskID, ProjectID: &row.ProjectID})
 		exit := toInt32(fin.ExitCode)
+		identity := diffIdentity(fin)
 
 		end := func(state string, outcome *string, f *failure) error {
-			p := sqlcgen.EndRunParams{ID: runID, State: state, Outcome: outcome, ExitCode: exit}
+			p := sqlcgen.EndRunParams{ID: runID, State: state, Outcome: outcome, ExitCode: exit, DiffIdentity: identity}
 			if f != nil {
 				p.FailureDetail = &f.detail
 				if state == "failed" {
@@ -365,7 +367,7 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, fin R
 				return fmt.Errorf("mark the branch as pushed: %w", err)
 			}
 		}
-		return r.applyResult(ctx, tx, row, snap, steps, step, runID, pushed, result)
+		return r.applyResult(ctx, tx, row, snap, steps, step, runID, pushed, deref(identity), result)
 	})
 }
 
@@ -405,6 +407,19 @@ func toInt32(p *int) *int32 {
 	}
 	v := int32(*p) //nolint:gosec // An exit code fits.
 	return &v
+}
+
+// identityForm is the form of an identity of the runner: a version and a SHA-256.
+var identityForm = regexp.MustCompile(`^v1:[0-9a-f]{64}$`)
+
+// diffIdentity returns the identity of a finished run, or nil when the runner
+// said none or one of another form. No identity means that a judging step runs
+// again.
+func diffIdentity(fin RunFinished) *string {
+	if fin.DiffIdentity == nil || !identityForm.MatchString(*fin.DiffIdentity) {
+		return nil
+	}
+	return fin.DiffIdentity
 }
 
 // classify says why a finished run has no usable result, or nil when it has one.

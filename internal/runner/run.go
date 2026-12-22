@@ -1228,6 +1228,12 @@ func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, ps *os.Pro
 		}
 	}
 	if valid && f.InitiativeID == uuid.Nil {
+		// Before the push, so it describes the tip that is pushed.
+		if id, err := r.o.Workspace.DiffIdentity(ctx, f.TaskID, f.Branch, f.DefaultBranch); err != nil {
+			run.log.Warn("identify the diff of the task branch, a review runs again", "error", err)
+		} else {
+			fin.DiffIdentity = &id
+		}
 		pushCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 		pushed, err := r.o.Workspace.Push(pushCtx, f.TaskID, f.Branch, f.DefaultBranch)
 		cancel()

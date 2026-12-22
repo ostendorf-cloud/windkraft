@@ -378,12 +378,16 @@ test.describe('system comments with a code', () => {
     await expect(item('The step of the task no longer exists.')).toContainText(
       'The provider account "claude-opus" does not exist.',
     )
+    await expect(item('The step keeps its approval and does not run')).not.toContainText('Review keeps')
+    await expect(item('changed after it was approved. It is reviewed again.')).toHaveCount(1)
   })
 
   test('the same texts exist in German', async ({ page }) => {
     await page.goto(`/de-DE/tasks/${taskId(1)}`)
     await expect(page.getByText('Der Lauf ist fehlgeschlagen und wird einmal wiederholt.')).toBeVisible()
     await expect(page.getByText('Das Ergebnis hat eine neue Aufgabe angelegt.')).toBeVisible()
+    await expect(page.getByText('Die Freigabe dieses Schritts gilt weiter')).toBeVisible()
+    await expect(page.getByText('Er wird erneut geprüft.')).toBeVisible()
     await expect(
       page.getByText(
         'Sein letzter Lauf hat den Branch gepusht, darum läuft die Aufgabe auf einem anderen Runner weiter.',

@@ -75,15 +75,18 @@ ORDER BY id DESC
 LIMIT @page_size::int;
 
 -- name: ListCounters :many
-SELECT step_key, visits, failures
+SELECT step_key, visits, failures, approval_identity, approval_outcome
 FROM task_step_counters
 WHERE task_id = @task_id;
 
 -- name: UpsertCounters :exec
-INSERT INTO task_step_counters (task_id, step_key, visits, failures)
-SELECT @task_id::uuid, unnest(@step_keys::text[]), unnest(@visits::int[]), unnest(@failures::int[])
+INSERT INTO task_step_counters (task_id, step_key, visits, failures, approval_identity, approval_outcome)
+SELECT @task_id::uuid, unnest(@step_keys::text[]), unnest(@visits::int[]), unnest(@failures::int[]),
+       -- An empty text is a step without an approval.
+       NULLIF(unnest(@approval_identities::text[]), ''), NULLIF(unnest(@approval_outcomes::text[]), '')
 ON CONFLICT (task_id, step_key) DO UPDATE
-SET visits = EXCLUDED.visits, failures = EXCLUDED.failures, updated_at = now();
+SET visits = EXCLUDED.visits, failures = EXCLUDED.failures, approval_identity = EXCLUDED.approval_identity,
+    approval_outcome = EXCLUDED.approval_outcome, updated_at = now();
 
 -- name: DeleteCountersExcept :exec
 DELETE FROM task_step_counters
