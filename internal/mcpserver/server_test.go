@@ -39,6 +39,7 @@ var wantTools = []string{
 	"tasks_list", "tasks_done", "task_show", "task_create", "task_respond", "task_comment", "task_move", "task_rebind", "task_escalate", "task_retry", "task_cancel", "task_update", "task_park", "task_start",
 	"runs_list", "run_show", "run_recording", "run_stop",
 	"runners_list", "runner_show", "runner_metrics", "runner_enable", "runner_set", "runner_check_sign_in", "runner_disable",
+	"hosts_list", "host_show", "host_operation_show",
 }
 
 type call struct{ method, path, query, body string }
@@ -121,6 +122,15 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 			task.RunnerId = &runnerID
 		}
 		reply(200, task)
+	case p == "/v1/hosts":
+		reply(200, gen.HostList{Items: []gen.Host{testHost()}})
+	case p == "/v1/hosts/"+hostID.String():
+		reply(200, testHost())
+	case p == "/v1/hosts/"+hostID.String()+"/operations/"+hostOpID.String():
+		reply(200, gen.HostOperation{
+			Id: hostOpID, HostId: hostID, Kind: gen.HostOperationKindCheck, State: gen.HostOperationStateSucceeded, StartedAt: at,
+			Steps: []gen.HostStep{{Key: "connect", State: gen.HostStepStateSucceeded, Message: "connected"}},
+		})
 	case p == "/v1/runners":
 		reply(200, gen.RunnerList{Items: []gen.Runner{testRunner()}})
 	case strings.HasPrefix(p, "/v1/runners/"+runnerID.String()+"/metrics"):
@@ -211,7 +221,7 @@ func TestToolList(t *testing.T) {
 			t.Errorf("tool %s offers approval", tool.Name)
 		}
 		switch tool.Name {
-		case "status", "projects_list", "project_show", "list_provider_accounts", "initiatives_list", "initiative_show", "tasks_list", "tasks_done", "task_show", "runs_list", "run_show", "run_recording", "runners_list", "runner_show", "runner_metrics", "list_messages":
+		case "status", "projects_list", "project_show", "list_provider_accounts", "initiatives_list", "initiative_show", "tasks_list", "tasks_done", "task_show", "runs_list", "run_show", "run_recording", "runners_list", "runner_show", "runner_metrics", "list_messages", "hosts_list", "host_show", "host_operation_show":
 			if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
 				t.Errorf("%s is not read only", tool.Name)
 			}
@@ -774,5 +784,53 @@ func TestSendMessageAndListMessages(t *testing.T) {
 	}
 	if res := callTool(t, cs, "list_messages", map[string]any{"limit": -1}); !res.IsError {
 		t.Error("a negative limit was taken")
+	}
+}
+
+var (
+	hostID   = uuid.MustParse("0192f0a0-0000-7000-8000-0000000000f7")
+	hostOpID = uuid.MustParse("0192f0a0-0000-7000-8000-0000000000f8")
+)
+
+func testHost() gen.Host {
+	fp := "SHA256:pinned"
+	return gen.Host{Id: hostID, Name: "build-01", Address: "build.example.com", Port: 22, LoginUser: "admin", PublicKey: "ssh-ed25519 AAAA windkraft", HostKeyFingerprint: &fp, CreatedAt: at, UpdatedAt: at}
+}
+
+func TestHostToolsReadAndHaveNoWriteCounterpart(t *testing.T) {
+	f := &fakeAPI{}
+	cs := connect(t, f)
+	res := callTool(t, cs, "hosts_list", map[string]any{})
+	if res.IsError || !strings.Contains(text(res), `"build-01"`) || !strings.Contains(text(res), `"public_key"`) || !strings.Contains(text(res), "SHA256:pinned") {
+		t.Errorf("hosts_list: %v %s", res.IsError, text(res))
+	}
+	for _, ref := range []string{"build-01", hostID.String()} {
+		res = callTool(t, cs, "host_show", map[string]any{"ref": ref})
+		if res.IsError || !strings.Contains(text(res), hostID.String()) {
+			t.Errorf("host_show %s: %v %s", ref, res.IsError, text(res))
+		}
+	}
+	res = callTool(t, cs, "host_operation_show", map[string]any{"host": "build-01", "operation": hostOpID.String()})
+	if res.IsError || !strings.Contains(text(res), `"connected"`) || f.last().path != "/v1/hosts/"+hostID.String()+"/operations/"+hostOpID.String() {
+		t.Errorf("host_operation_show: %v %s %+v", res.IsError, text(res), f.last())
+	}
+	for _, args := range []map[string]any{{"host": "build-01", "operation": "nope"}, {"host": "nobody", "operation": hostOpID.String()}} {
+		if res := callTool(t, cs, "host_operation_show", args); !res.IsError {
+			t.Errorf("%v passed", args)
+		}
+	}
+	for _, c := range f.calls {
+		if c.method != http.MethodGet {
+			t.Errorf("a host tool wrote: %+v", c)
+		}
+	}
+	tools, err := cs.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range tools.Tools {
+		if strings.Contains(tool.Name, "host") && (tool.Annotations == nil || !tool.Annotations.ReadOnlyHint) {
+			t.Errorf("the host tool %s is not read only", tool.Name)
+		}
 	}
 }
