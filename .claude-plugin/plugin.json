@@ -1,0 +1,13 @@
+{
+  "name": "windkraft",
+  "description": "Skills for windkraft: use the command windkraft, and plan, file and check tasks as an orchestrator",
+  "author": {
+    "name": "ostendorf-cloud"
+  },
+  "repository": "https://github.com/ostendorf-cloud/windkraft",
+  "license": "Elastic-2.0",
+  "skills": [
+    "./skills/windkraft",
+    "./skills/orchestrator"
+  ]
+}
