@@ -57,6 +57,8 @@ var commands = map[string]string{
 	"getSession":               "runs recording",
 	"getRunRecording":          "runs recording",
 	"stopRun":                  "runs stop",
+	"getRunActivity":           "runs activity",
+	"getRunEndings":            "runs endings",
 	"listProviderAccounts":     "providers list",
 	"createProviderAccount":    "providers add",
 	"updateProviderAccount":    "providers edit",

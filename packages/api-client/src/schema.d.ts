@@ -1642,6 +1642,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/runs/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Report how many runs were live over time
+         * @description A run is live from its creation, when it takes its slot, to its end, or until now. Every run counts,
+         *     also turns of a chat and sortings of messages. The buckets start at `from`. A bucket in which no run
+         *     was live has no point. The range is at most 366 days with at most 1000 buckets.
+         */
+        get: operations["getRunActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/runs/endings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Report how runs ended over time
+         * @description Counts the runs that ended in the range by how they ended. Each run is in exactly one of `done`,
+         *     `sent_back`, `failed`, `timeout` and `other`. The buckets start at `from`. A bucket without an ended
+         *     run has no point. The range is at most 366 days with at most 1000 buckets.
+         */
+        get: operations["getRunEndings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/settings": {
         parameters: {
             query?: never;
@@ -3811,6 +3855,126 @@ export interface components {
              *     on that account.
              */
             merged_pull_requests: number;
+        };
+        /**
+         * @description `runner` splits by the runner of the session, `account` by the provider account of the run and `step`
+         *     by the kind of work: the key of the workflow step, `@chat` for a turn of a chat and `@sort` for the
+         *     sorting of a message.
+         * @enum {string}
+         */
+        RunGroupBy: "runner" | "account" | "step";
+        RunLoad: {
+            /**
+             * Format: date-time
+             * @description The start of the bucket.
+             */
+            start: string;
+            /**
+             * Format: double
+             * @description The time the runs were live in the bucket, added up.
+             */
+            run_seconds: number;
+            /**
+             * Format: double
+             * @description `run_seconds` divided by the length of the bucket, the number of runs live at the same time on
+             *     average. A bucket that is not over divides by the time that has passed.
+             */
+            average: number;
+            /** @description The most runs that were live at the same moment in the bucket. */
+            peak: number;
+        };
+        RunActivityPoint: components["schemas"]["RunLoad"] & {
+            /**
+             * @description The ID of the runner, the name of the account, the step key, `@chat` or `@sort`. Empty for a run
+             *     without an account.
+             */
+            key: string;
+            /** @description The name of the runner, of the account or of the step. Empty for a run without an account. */
+            label: string;
+        };
+        RunActivity: {
+            /** Format: date-time */
+            from: string;
+            /** Format: date-time */
+            to: string;
+            /** @enum {string} */
+            bucket: "5m" | "15m" | "1h" | "6h" | "1d";
+            group_by: components["schemas"]["RunGroupBy"];
+            /** @description Each bucket over all groups. The averages of the groups add up to it, the peaks need not. */
+            buckets: components["schemas"]["RunLoad"][];
+            /** @description Each bucket split by the group. */
+            points: components["schemas"]["RunActivityPoint"][];
+        };
+        RunEndingCounts: {
+            /**
+             * Format: int64
+             * @description Succeeded, and the task or the conversation went on.
+             */
+            done: number;
+            /**
+             * Format: int64
+             * @description Succeeded with an outcome that leads to an earlier step of the workflow of the project.
+             */
+            sent_back: number;
+            /**
+             * Format: int64
+             * @description Failed or lost, apart from the time limit and a usage limit.
+             */
+            failed: number;
+            /**
+             * Format: int64
+             * @description Hit the time limit of the step.
+             */
+            timeout: number;
+            /**
+             * Format: int64
+             * @description Stopped, hit a usage limit or ended with the outcome `blocked`.
+             */
+            other: number;
+        };
+        RunEndingPoint: components["schemas"]["RunEndingCounts"] & {
+            /**
+             * Format: date-time
+             * @description The start of the bucket.
+             */
+            start: string;
+        };
+        TimedOutRun: {
+            /** Format: uuid */
+            run_id: string;
+            /** Format: uuid */
+            session_id: string;
+            /**
+             * Format: int64
+             * @description `null` for a run without a task.
+             */
+            task_number: number | null;
+            task_title: string | null;
+            /** @description As in the group `step` of the activity. */
+            step_key: string;
+            step_name: string;
+            /** Format: uuid */
+            runner_id: string;
+            runner_name: string;
+            /** Format: date-time */
+            ended_at: string;
+            /**
+             * Format: double
+             * @description How long the run was live.
+             */
+            run_seconds: number;
+        };
+        RunEndings: {
+            /** Format: date-time */
+            from: string;
+            /** Format: date-time */
+            to: string;
+            /** @enum {string} */
+            bucket: "5m" | "15m" | "1h" | "6h" | "1d";
+            points: components["schemas"]["RunEndingPoint"][];
+            totals: components["schemas"]["RunEndingCounts"];
+            /** @description The newest runs that hit their time limit, at most 20. `totals.timeout` counts them all. */
+            timeouts: components["schemas"]["TimedOutRun"][];
         };
         UsageSeriesPoint: components["schemas"]["UsageSums"] & {
             /**
@@ -6742,6 +6906,74 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getRunActivity: {
+        parameters: {
+            query: {
+                from: string;
+                /** @description The end of the range, exclusive. */
+                to: string;
+                /** @description The size of a bucket. Default is `1h`. */
+                bucket?: "5m" | "15m" | "1h" | "6h" | "1d";
+                /** @description Split each bucket by this dimension. Default is `runner`. */
+                group_by?: components["schemas"]["RunGroupBy"];
+                /** @description Only the runs of tasks of this project. Turns of a chat and sortings of messages have no project. */
+                project?: string;
+                /** @description Only the runs of this provider account. */
+                account?: string;
+                /** @description Only the runs of sessions on this runner. */
+                runner?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The live runs over time. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunActivity"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getRunEndings: {
+        parameters: {
+            query: {
+                from: string;
+                /** @description The end of the range, exclusive. */
+                to: string;
+                /** @description The size of a bucket. Default is `1h`. */
+                bucket?: "5m" | "15m" | "1h" | "6h" | "1d";
+                /** @description Only the runs of tasks of this project. Turns of a chat and sortings of messages have no project. */
+                project?: string;
+                /** @description Only the runs of this provider account. */
+                account?: string;
+                /** @description Only the runs of sessions on this runner. */
+                runner?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The endings over time, the totals and the newest runs that hit their time limit. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunEndings"];
+                };
             };
             default: components["responses"]["Problem"];
         };

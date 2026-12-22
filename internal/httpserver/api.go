@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/ostendorf-cloud/windkraft/internal/activity"
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/auth"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
@@ -35,6 +36,7 @@ type (
 	runnerHandlers     = runners.Handlers
 	hostHandlers       = hosts.Handlers
 	runHandlers        = runnerhub.Handlers
+	activityHandlers   = activity.Handlers
 	settingsHandlers   = settings.Handlers
 	taskHandlers       = task.Handlers
 	usageHandlers      = usagestore.Handlers
@@ -54,6 +56,7 @@ type API struct {
 	*runnerHandlers
 	*hostHandlers
 	*runHandlers
+	*activityHandlers
 	*settingsHandlers
 	*taskHandlers
 	*usageHandlers
@@ -83,6 +86,7 @@ func NewAPI(pool *pgxpool.Pool, authService *auth.Service, logger *slog.Logger, 
 		projectHandlers:    project.NewHandlers(pool, logger, svc.Bus(), svc.ProjectSwitched),
 		runnerHandlers:     runners.NewHandlers(pool, svc.Bus()),
 		hostHandlers:       hosts.NewHandlers(pool, svc.Bus(), logger, nil),
+		activityHandlers:   activity.NewHandlers(activity.New(pool), nil),
 		settingsHandlers:   settings.NewHandlers(pool),
 		taskHandlers:       task.NewHandlers(svc),
 		usageHandlers:      usagestore.NewHandlers(usagestore.New(pool), nil),
