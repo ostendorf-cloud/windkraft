@@ -10,6 +10,7 @@
 !apps
 !docs
 !api/openapi.yaml
+!api/spec.go
 !build/*/static-server.yaml
 !packages
 **/.env*

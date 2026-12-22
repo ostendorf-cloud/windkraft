@@ -367,7 +367,26 @@ class Repository(unittest.TestCase):
                 "image-build",
             ],
             "skills/README.md": ["go-test", "go-e2e"],
-            "api/openapi.yaml": ["go-test", "generate", "web-generate", "docs-build"],
+            "api/openapi.yaml": [
+                "go-test",
+                "generate",
+                "web-generate",
+                "docs-build",
+                # The binaries embed the document.
+                "go-e2e",
+                "go-lint",
+                "runner-cross",
+                "web-e2e-real",
+                "image-build",
+            ],
+            "api/spec.go": [
+                "go-test",
+                "go-e2e",
+                "go-lint",
+                "runner-cross",
+                "web-e2e-real",
+                "image-build",
+            ],
             "scripts/run_with_limit.py": [
                 "web-e2e",
                 "web-e2e-real",
