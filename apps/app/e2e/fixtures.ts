@@ -69,6 +69,10 @@ export const test = base.extend<Options>({
     })
     page.on('pageerror', (error) => problems.push(error.message))
     await use(page)
+    // A request can still be in a route handler here. Its error would hit another test or get
+    // lost, so the test waits for it. A handler that never answers must therefore be on the
+    // `context`: this wait leaves those routes alone.
+    await page.unrouteAll({ behavior: 'wait' })
     expect(problems).toEqual([])
   },
 })
