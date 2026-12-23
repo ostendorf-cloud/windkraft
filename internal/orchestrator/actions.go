@@ -457,6 +457,28 @@ type titleValue struct {
 	Title string `json:"title"`
 }
 
+// errPassesPerson refuses a move that would do what a person decides, under the
+// key of the runs.
+var errPassesPerson = closed("The move passes a step that a person decides on. Answer that step, or a person moves the task.")
+
+// checkMove refuses a move past a human step: it would be a second action under
+// the key of the first.
+func checkMove(ctx context.Context, tx *engine.Tx, row sqlcgen.Task, to string) error {
+	// Elsewhere the engine refuses every move.
+	if row.State != engine.StateNeedsAttention {
+		return nil
+	}
+	_, snap, steps, err := tx.Snapshot(ctx, row.ID, false)
+	if err != nil {
+		return err
+	}
+	m := engine.Move{CreatedBy: snap.CreatedBy, Questions: snap.QuestionCount, Entry: snap.EntryStepKey, From: snap.StepKey, To: to}
+	if m.PassesPerson(steps) {
+		return errPassesPerson
+	}
+	return nil
+}
+
 // planTask plans the actions on one task that change its place.
 func (g *Gate) planTask(ctx context.Context, tx *engine.Tx, a Action) (plan, error) {
 	row, err := lockTask(ctx, tx.Queries(), a.TaskID)
@@ -487,6 +509,9 @@ func (g *Gate) planTask(ctx context.Context, tx *engine.Tx, a Action) (plan, err
 	case opMoveTask:
 		body, err := bodyOf[gen.TaskMove](a)
 		if err != nil {
+			return plan{}, err
+		}
+		if err := checkMove(ctx, tx, row, body.StepKey); err != nil {
 			return plan{}, err
 		}
 		prepare = task.PrepareMove(ctx, body)

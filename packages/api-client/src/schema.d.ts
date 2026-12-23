@@ -1395,6 +1395,7 @@ export interface paths {
          *     the failure count and the visit count of that step. A move past a step
          *     with `person_only`, from that step or an earlier one to a later one,
          *     needs a session: an API token is answered with `session_required`.
+         *     The orchestrator gets `403` when the move would get the task past a step that waits for a person, or take it off one.
          */
         post: operations["moveTask"];
         delete?: never;
