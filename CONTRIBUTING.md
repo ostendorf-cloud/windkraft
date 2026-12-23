@@ -81,6 +81,8 @@ A new check needs its job, the `if` of the other jobs with its own name and its 
 
 `check:go-e2e` runs the real server, the real runner and a fake agent from a new task to done in one test binary (`internal/e2e`, build tag `e2e`). It needs PostgreSQL and `git`. The agent and `gh` are fakes. Run it alone with `task check:go-e2e`.
 
+The tests of the box around an agent need Linux, bubblewrap and user namespaces. A host without them skips these tests, CI fails on them.
+
 `check:go-test`, `check:go-e2e` and `check:web-e2e-real` start PostgreSQL through Compose when the container engine, the program named first in `COMPOSE` (default `podman`, for `web-e2e-real` without `task` `docker`), is installed. Otherwise they start a private PostgreSQL from `mise install` in a temporary directory and remove it afterwards. PostgreSQL refuses to run as root, so the private server needs an ordinary user.
 
 Set `WINDKRAFT_TEST_DATABASE_URL` to a `postgres://` URL to use a server from outside for the two Go checks, `check:go-test` and `check:go-e2e`, instead. Its user needs `CREATEDB`. An interrupted run can leave databases named `t_*` and `windkraft_template_*` on that server.

@@ -7,6 +7,8 @@ import {
   parseSettings,
   runnerGuideUrl,
   sourceRunnerGuideUrl,
+  sourceUpgradeGuideUrl,
+  upgradeGuideUrl,
 } from '../app/utils/runtime-settings'
 
 describe('parseSettings', () => {
@@ -37,6 +39,8 @@ describe('docs_url', () => {
   it('points the guide at the source on GitHub until it is set, then at the site', () => {
     expect(runnerGuideUrl(null)).toBe(sourceRunnerGuideUrl)
     expect(runnerGuideUrl('https://docs.example.com')).toBe('https://docs.example.com/guides/run-a-runner')
+    expect(upgradeGuideUrl(null)).toBe(sourceUpgradeGuideUrl)
+    expect(upgradeGuideUrl('https://docs.example.com')).toBe('https://docs.example.com/operations/upgrade')
   })
 
   it('takes a docs address from the settings, without a trailing slash', () => {

@@ -10,9 +10,9 @@ import (
 	"io"
 	"log/slog"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -24,8 +24,10 @@ import (
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/boundary"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/config"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/host"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/plugins"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/secrets"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
@@ -468,6 +470,18 @@ func (r *Runner) recoverRuns(ctx context.Context) {
 		ids = append(ids, ref.RunID)
 	}
 	r.endLeftovers(r.log, ids...)
+	// No box lives now: what a crash left in the homes goes, also in those of
+	// tasks that never run again.
+	for _, id := range r.o.Workspace.Tasks() {
+		if dir, err := r.o.Workspace.TaskDir(id); err == nil {
+			removeCopies(filepath.Join(dir, "home"), r.log)
+		}
+	}
+	for _, ref := range refs {
+		if ref.InitiativeID != uuid.Nil {
+			removeCopies(filepath.Join(ref.Dir, "home"), r.log)
+		}
+	}
 	r.warnLongTempDir()
 	r.sweepTemp()
 	for _, ref := range refs {
@@ -507,7 +521,11 @@ func (r *Runner) recoverRuns(ctx context.Context) {
 func (r *Runner) finishRecovered(ctx context.Context, run *run, ref workspace.RunRef) {
 	run.useSecrets(r.secretSet(ctx, ""))
 	msg := "the runner restarted while the run was active"
-	result, valid, rerr := readResult(filepath.Join(ref.Dir, workspace.ResultFile))
+	resultFile := filepath.Join(ref.Dir, workspace.OutDir, workspace.ResultFile)
+	if _, err := os.Lstat(resultFile); err != nil {
+		resultFile = filepath.Join(ref.Dir, workspace.ResultFile) // a run of an earlier release
+	}
+	result, valid, rerr := readResult(resultFile)
 	if rerr != nil {
 		msg += "; " + rerr.Error()
 	}
@@ -745,6 +763,13 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start, earlier [
 		case <-prepCtx.Done():
 		}
 	}()
+	if problems := r.probeBox(prepCtx, adapter); len(problems) > 0 {
+		if r.finishStopped(run) {
+			return
+		}
+		r.refuse(run, problems, failure{cause: gen.Preflight, agent: f.AgentType})
+		return
+	}
 	if r.o.HostPreflight != nil {
 		found := r.o.HostPreflight(prepCtx, adapter, dir)
 		if r.finishStopped(run) {
@@ -777,13 +802,49 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start, earlier [
 		return
 	}
 
+	box, err := r.newRunBox(prepCtx, run, f, adapter, prep)
+	if r.finishStopped(run) {
+		r.closeBox(run, box)
+		return
+	}
+	if err != nil {
+		r.refuse(run, []string{"prepare the box of the agent: " + err.Error()}, failure{cause: gen.Preflight, agent: f.AgentType})
+		return
+	}
+	defer r.closeBox(run, box)
+	if box != nil && box.statusFile != "" {
+		if claude, ok := adapter.(agent.Claude); ok {
+			inside := filepath.Join(box.realHome, ".windkraft", "status-line.json")
+			adapter = claude.WithStatusLineFile(inside)
+		}
+	}
+	// The status line calls the runner, which may lie elsewhere in the box.
+	if box != nil && box.runnerAt != "" {
+		if claude, ok := adapter.(agent.Claude); ok {
+			claude.StatusLineCommand = strings.ReplaceAll(claude.StatusLineCommand, box.runnerFrom, box.runnerAt)
+			adapter = claude
+		}
+	}
 	if r.o.RepositoryPreflight != nil && f.InitiativeID == uuid.Nil { // A scratch directory has no repository.
-		result := r.o.RepositoryPreflight(prepCtx, prep.Worktree, f.RunID)
+		checkout := host.Checkout{Worktree: prep.Worktree, Mirror: prep.Mirror, Ref: prep.Ref, RunID: f.RunID.String()}
+		if box != nil {
+			checkout.Install = box.exec(r.o.Workspace.BaseEnv(), prep.Worktree, host.MiseTimeout)
+		}
+		result := r.o.RepositoryPreflight(prepCtx, checkout)
 		if r.finishStopped(run) {
 			return
 		}
 		if len(result.Problems) > 0 {
 			r.refuse(run, result.Problems, failure{cause: result.Cause, repository: f.RepositoryURL, push: result.Push})
+			return
+		}
+	}
+	if f.InitiativeID == uuid.Nil {
+		if err := box.pullLFS(prepCtx, r.o.Workspace.BaseEnv(), prep.Worktree); err != nil {
+			if r.finishStopped(run) {
+				return
+			}
+			fail("fetch the files of Git LFS: %v", err)
 			return
 		}
 	}
@@ -804,7 +865,7 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start, earlier [
 	if prep.StaleBase != "" {
 		run.log.Warn("the empty task branch stays on an old commit of the default branch", "reason", prep.StaleBase)
 	}
-	if err := r.checkPlugins(ctx, run, adapter, prep); err != nil {
+	if err := r.checkPlugins(ctx, run, adapter, prep, box); err != nil {
 		fail("%v", err)
 		return
 	}
@@ -834,11 +895,11 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start, earlier [
 	}
 	run.oomKills, run.oomKnown = r.o.OOMKills()
 	began := r.o.Now()
-	out, ps, err := r.launch(ctx, run, f, adapter, prep, spec, prior)
+	out, ps, err := r.launch(ctx, run, f, adapter, prep, box, spec, prior)
 	if err == nil && spec.Resume && r.resumeFailed(run, out, ps, prep, r.o.Now().Sub(began)) {
 		run.log.Warn("the resumed agent session ended at once without a result, starting a fresh session")
 		spec = agent.Spec{Model: f.Model, Thinking: f.Thinking, SessionID: uuid.NewString(), AddDirs: addDirs}
-		out, ps, err = r.launch(ctx, run, f, adapter, prep, spec, nil)
+		out, ps, err = r.launch(ctx, run, f, adapter, prep, box, spec, nil)
 	}
 	if err != nil {
 		fail("%v", err)
@@ -942,7 +1003,7 @@ type pluginLister interface{ PluginBinary() string }
 // the host has, logs both, and adds one line to the brief when a plugin of the
 // repository is loaded. A missing plugin is a warning, or an error when the
 // runner requires enabled plugins.
-func (r *Runner) checkPlugins(ctx context.Context, run *run, adapter agent.Adapter, prep workspace.Prepared) error {
+func (r *Runner) checkPlugins(ctx context.Context, run *run, adapter agent.Adapter, prep workspace.Prepared, box *runBox) error {
 	lister, ok := adapter.(pluginLister)
 	if !ok {
 		return nil
@@ -959,7 +1020,12 @@ func (r *Runner) checkPlugins(ctx context.Context, run *run, adapter agent.Adapt
 	if newExec == nil {
 		newExec = checks.OSExec
 	}
-	loaded, err := plugins.Loaded(ctx, newExec(prep.Worktree), lister.PluginBinary(), prep.Worktree)
+	exec := newExec(prep.Worktree)
+	if box != nil && r.o.PluginExec == nil {
+		// The program reads what the repository says, so it runs in the box.
+		exec = box.exec(loginEnv(adapter, r.o.Workspace.BaseEnv()), prep.Worktree, time.Minute)
+	}
+	loaded, err := plugins.Loaded(ctx, exec, lister.PluginBinary(), prep.Worktree)
 	if err != nil {
 		run.log.Warn("the loaded plugins cannot be listed", "error", err, "enabled", enabled)
 		if r.o.RequireEnabledPlugins {
@@ -1030,35 +1096,68 @@ func (r *Runner) resumeFailed(run *run, out outcome, ps *os.ProcessState, prep w
 // Whatever way the agent ends, the processes the run left behind end before launch returns, so
 // the run is reported and its directory removed only after them. The temporary folder of the run
 // is made empty before the start and removed after those processes ended.
-func (r *Runner) launch(ctx context.Context, run *run, f *wire.Start, adapter agent.Adapter, prep workspace.Prepared, spec agent.Spec, prior *workspace.UsageTotal) (outcome, *os.ProcessState, error) {
+func (r *Runner) launch(ctx context.Context, run *run, f *wire.Start, adapter agent.Adapter, prep workspace.Prepared, box *runBox, spec agent.Spec, prior *workspace.UsageTotal) (outcome, *os.ProcessState, error) {
 	r.sweepTemp()
 	tmp, err := r.o.Workspace.CreateTempDir(run.id)
 	if err != nil {
 		return outcome{}, nil, fmt.Errorf("create the temporary folder of the run: %w", err)
 	}
 	prep.TempDir = tmp
+	var inBox *runBox
+	if box != nil {
+		// The box of this start: its temporary folder, the signing socket in it
+		// and the renewed logins that are copied back while it runs.
+		started := *box
+		started.box.Write = append(slices.Clone(box.box.Write), tmp)
+		if box.signer != nil {
+			socket := filepath.Join(tmp, "sign")
+			stop, err := box.signer.Serve(ctx, socket)
+			if err != nil {
+				return outcome{}, nil, fmt.Errorf("serve the signing key: %w", err)
+			}
+			defer stop()
+			started.env = append(slices.Clone(box.env), "SSH_AUTH_SOCK="+socket)
+		}
+		inBox = &started
+		done := make(chan struct{})
+		var watch sync.WaitGroup
+		watch.Add(1)
+		go func() {
+			defer watch.Done()
+			tick := time.NewTicker(time.Second)
+			defer tick.Stop()
+			for {
+				select {
+				case <-done:
+					return
+				case <-tick.C:
+					r.logins.sync(box.logins)
+				}
+			}
+		}()
+		defer watch.Wait()
+		defer close(done)
+	}
 	// Deferred calls run last first: no process of the run writes there when the folder goes.
 	defer r.removeTemp(run)
 	defer r.endLeftovers(run.log, run.id)
 	defer run.flushOutput() // the agent ended, and with it its output
 	if h, ok := adapter.(agent.Headless); ok {
-		return r.runHeadless(ctx, run, f, adapter, h, prep, spec, prior)
+		return r.runHeadless(ctx, run, f, adapter, h, prep, inBox, spec, prior)
 	}
-	return r.runAgent(ctx, run, f, adapter, prep, spec)
+	return r.runAgent(ctx, run, f, adapter, prep, inBox, spec)
 }
 
 // agentCommand builds the process of a start for both ways: it removes the result
 // file of an earlier attempt, sets the directory and the environment, and starts
 // the receiver of the usage export when the runner collects usage. The returned
 // function ends the receiver.
-func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adapter agent.Adapter, prep workspace.Prepared, command agent.Command) (*exec.Cmd, func()) {
+func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adapter agent.Adapter, prep workspace.Prepared, box *runBox, command agent.Command) (*boundary.Command, func(), error) {
 	// A result file of an earlier attempt of this run must not count for the next.
 	_ = os.Remove(prep.ResultFile)
 
-	cmd := exec.CommandContext(ctx, command.Path, command.Args...) //nolint:gosec // the program comes from the adapter, the arguments passed the allow list
-	cmd.Dir = prep.Worktree
 	allow := r.envAllow(adapter)
-	cmd.Env = loginEnv(adapter, agentEnv(r.o.Workspace.BaseEnv(), allow, prep, r.o.ServerURL, f.ReadToken, f.RunID))
+	env := loginEnv(adapter, agentEnv(r.o.Workspace.BaseEnv(), allow, prep, r.o.ServerURL, f.ReadToken, f.RunID))
 	done := func() {}
 	if r.o.Usage {
 		sink, err := startUsageSink(ctx, run.runDir(), run.log)
@@ -1067,16 +1166,35 @@ func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adap
 			run.log.Warn("the agent runs without usage collection", "error", err.Error())
 		} else {
 			done = func() { sink.Close(ctx, r.o.UsageGrace) }
-			if env := adapter.TelemetryEnv(sink.Endpoint()); len(env) > 0 {
-				cmd.Env = loginEnv(adapter, agentEnv(r.o.Workspace.BaseEnv(), allow, prep, r.o.ServerURL, f.ReadToken, f.RunID, env...))
+			if telemetry := adapter.TelemetryEnv(sink.Endpoint()); len(telemetry) > 0 {
+				env = loginEnv(adapter, agentEnv(r.o.Workspace.BaseEnv(), allow, prep, r.o.ServerURL, f.ReadToken, f.RunID, telemetry...))
 			}
 		}
 	}
-	return cmd, done
+	var cmd *boundary.Command
+	var err error
+	if box != nil {
+		// The program of the command, where the adapter names another one.
+		program := *box
+		program.addAgent(ctx, r.o.Workspace.BaseEnv(), command.Path)
+		if err = program.mountPoints(); err != nil {
+			done()
+			return nil, nil, fmt.Errorf("prepare the box of the agent: %w", err)
+		}
+		box = &program
+		cmd, err = box.command(ctx, prep.Worktree, env, command.Path, command.Args...)
+	} else {
+		cmd, err = boundary.None{}.Command(ctx, boundary.Box{Dir: prep.Worktree, Env: env}, command.Path, command.Args...)
+	}
+	if err != nil {
+		done()
+		return nil, nil, fmt.Errorf("build the box of the agent: %w", err)
+	}
+	return cmd, done, nil
 }
 
 // announceStart logs the start and sends the started frame once per run.
-func (r *Runner) announceStart(run *run, f *wire.Start, cmd *exec.Cmd, spec agent.Spec) {
+func (r *Runner) announceStart(run *run, f *wire.Start, cmd *boundary.Command, spec agent.Spec) {
 	run.log.Info("agent started", "pid", cmd.Process.Pid, "step_key", f.StepKey, "resume", spec.Resume)
 	if run.markStartedOnce() {
 		r.emit(wire.Started{Type: wire.TypeStarted, RunID: f.RunID}, uuid.Nil)
@@ -1086,14 +1204,24 @@ func (r *Runner) announceStart(run *run, f *wire.Start, cmd *exec.Cmd, spec agen
 // runAgent starts the agent in a pseudo terminal, copies its output to the spool
 // and waits for its end. The first call of a run announces the start. The
 // context ends only after the runs ended, so the monitor stops the agent first.
-func (r *Runner) runAgent(ctx context.Context, run *run, f *wire.Start, adapter agent.Adapter, prep workspace.Prepared, spec agent.Spec) (outcome, *os.ProcessState, error) {
+func (r *Runner) runAgent(ctx context.Context, run *run, f *wire.Start, adapter agent.Adapter, prep workspace.Prepared, box *runBox, spec agent.Spec) (outcome, *os.ProcessState, error) {
 	command, err := adapter.Command(spec)
 	if err != nil {
 		return outcome{}, nil, fmt.Errorf("build the agent command: %w", err)
 	}
-	cmd, endUsage := r.agentCommand(ctx, run, f, adapter, prep, command)
+	if box != nil {
+		terminal := *box
+		terminal.box.Terminal = true
+		box = &terminal
+	}
+	cmd, endUsage, err := r.agentCommand(ctx, run, f, adapter, prep, box, command)
+	if err != nil {
+		return outcome{}, nil, err
+	}
 	defer endUsage()
-	ptmx, tty, err := startTerminal(cmd, &pty.Winsize{Rows: uint16(f.Rows), Cols: uint16(f.Cols)}) //nolint:gosec // validated to 1..1000
+	defer cmd.Close()
+	ptmx, tty, err := startTerminal(cmd.Cmd, &pty.Winsize{Rows: uint16(f.Rows), Cols: uint16(f.Cols)}) //nolint:gosec // validated to 1..1000
+	cmd.Started()
 	if err != nil {
 		return outcome{}, nil, fmt.Errorf("start the agent: %w", err)
 	}
@@ -1143,8 +1271,8 @@ func (r *Runner) runAgent(ctx context.Context, run *run, f *wire.Start, adapter 
 	out := r.monitor(run, f, adapter, cmd, exitCh, prep, send)
 	close(stopKeys) // before the terminal is closed: no key is written to a closed terminal
 
-	killGroup(cmd.Process.Pid) // stragglers of the process group
-	_ = tty.Close()            // the agent ended: the read gets the rest of the output and then ends
+	cmd.Close()     // stragglers of the process group, or of the box
+	_ = tty.Close() // the agent ended: the read gets the rest of the output and then ends
 	select {
 	case <-readerDone:
 	case <-time.After(2 * time.Second):
@@ -1259,7 +1387,7 @@ type outcome struct {
 }
 
 // monitor waits for the end of the agent and ends it when it must.
-func (r *Runner) monitor(run *run, f *wire.Start, adapter agent.Adapter, cmd *exec.Cmd, exitCh <-chan struct{}, prep workspace.Prepared, send func([]agent.KeyStep)) outcome {
+func (r *Runner) monitor(run *run, f *wire.Start, adapter agent.Adapter, cmd *boundary.Command, exitCh <-chan struct{}, prep workspace.Prepared, send func([]agent.KeyStep)) outcome {
 	var out outcome
 	sw := startupWatch{active: true, began: r.o.Now(), answered: map[string]bool{}}
 	timeout := time.NewTimer(time.Duration(f.TimeoutSecs) * time.Second)
@@ -1348,16 +1476,16 @@ func (w *resultWatch) check(now time.Time, settle time.Duration) resultState {
 	return resultPresent
 }
 
-// terminate ends the agent gracefully: SIGTERM to its process group, SIGKILL after the grace period.
-func (r *Runner) terminate(cmd *exec.Cmd, exitCh <-chan struct{}) {
-	pid := cmd.Process.Pid
-	terminateGroup(pid)
+// terminate ends the agent gracefully: SIGTERM to it, and after the grace period
+// SIGKILL to everything it started.
+func (r *Runner) terminate(cmd *boundary.Command, exitCh <-chan struct{}) {
+	cmd.Terminate()
 	select {
 	case <-exitCh:
 		return
 	case <-time.After(r.o.TermGrace):
 	}
-	killGroup(pid)
+	cmd.Close()
 	<-exitCh
 }
 

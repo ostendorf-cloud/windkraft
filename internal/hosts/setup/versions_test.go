@@ -4,6 +4,7 @@ package setup
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -149,4 +150,16 @@ func contains(l []string, s string) bool {
 
 func itoa(n int) string {
 	return map[int]string{64: "64", 128: "128"}[n]
+}
+
+// The runner of a host and the one of the image build the box of an agent with bwrap.
+func TestBubblewrapIsAPackageOfTheDistribution(t *testing.T) {
+	t.Parallel()
+	v, err := LoadVersions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(v.Distribution, "bubblewrap") {
+		t.Errorf("distribution = %v", v.Distribution)
+	}
 }

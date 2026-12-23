@@ -13,6 +13,7 @@ UPDATE runners
 SET version = @version, agent_types = @agent_types::text[], problems = @problems::text[],
     last_seen_at = @seen_at::timestamptz, updated_at = @seen_at::timestamptz,
     refused_reason = NULL, refused_until = NULL, outdated_since = NULL,
+    boundary_state = sqlc.narg('boundary_state'), boundary_reason = sqlc.narg('boundary_reason'),
     -- Only a runner that checks its host itself can end the state "not ready".
     not_ready_cause = CASE WHEN @ready_check::boolean THEN not_ready_cause END,
     not_ready_reason = CASE WHEN @ready_check::boolean THEN not_ready_reason END,

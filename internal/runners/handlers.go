@@ -126,8 +126,13 @@ func toAPI(r sqlcgen.RunnersPublic, capacities []sqlcgen.RunnerCapacity, connect
 	if r.NotReadyCause != nil && r.NotReadyReason != nil && r.NotReadySince != nil {
 		notReady = &gen.RunnerNotReady{Cause: gen.RunnerNotReadyCause(*r.NotReadyCause), Reason: *r.NotReadyReason, Since: *r.NotReadySince}
 	}
+	var box *gen.RunnerBoundary
+	if r.BoundaryState != nil {
+		box = &gen.RunnerBoundary{State: gen.RunnerBoundaryState(*r.BoundaryState), Reason: r.BoundaryReason}
+	}
 	return gen.Runner{
-		Id: r.ID, Name: r.Name, Enabled: r.Enabled, ReadAccess: r.ReadAccess, Priority: int(r.Priority),
+		Boundary: box,
+		Id:       r.ID, Name: r.Name, Enabled: r.Enabled, ReadAccess: r.ReadAccess, Priority: int(r.Priority),
 		Connected: connected, LastSeenAt: r.LastSeenAt, Version: r.Version,
 		AgentTypes: &types, Capacity: capacity, Problems: problems, Refused: refused, NotReady: notReady, Metrics: metrics,
 		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,

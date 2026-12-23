@@ -4284,8 +4284,29 @@ components:
             - { $ref: "#/components/schemas/RunnerMetrics" }
           nullable: true
           description: The latest sample of the host. `null` while the runner is not connected or has not sent one.
+        boundary:
+          allOf:
+            - { $ref: "#/components/schemas/RunnerBoundary" }
+          description: >-
+            Whether the agents of the runner run in a box, as its last connection said. Absent for a
+            runner that never said it: one of an earlier release, or one that never connected.
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    RunnerBoundary:
+      type: object
+      description: The box that keeps agents away from the logins of the runner.
+      required: [state]
+      properties:
+        state:
+          type: string
+          description: |
+            `active`: every agent runs in a box. `off`: the operator allows runs without a box, so
+            agents can read the logins of the runner. `unavailable`: no box can be built and the
+            runner refuses runs.
+          enum: [active, "off", unavailable]
+        reason:
+          type: string
+          description: Why no box can be built. Absent while `state` is `active`.
     RunnerRefusal:
       type: object
       description: >-

@@ -202,9 +202,6 @@ func notPassed(err error) bool {
 // preflightProblem runs the host preflight for every agent program the host
 // has and for every one whose run it refused.
 func (r *Runner) preflightProblem(ctx context.Context, failed map[gen.AgentType]bool) string {
-	if r.o.HostPreflight == nil {
-		return ""
-	}
 	var adapters []agent.Adapter
 	for _, a := range r.o.Adapters {
 		if failed[a.Type()] || a.Probe() == nil {
@@ -216,7 +213,16 @@ func (r *Runner) preflightProblem(ctx context.Context, failed map[gen.AgentType]
 		return err.Error()
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
+	if err := r.sandbox.Probe(ctx); err != nil {
+		return err.Error()
+	}
 	for _, a := range adapters {
+		if problems := r.probeBox(ctx, a); len(problems) > 0 {
+			return problems[0]
+		}
+		if r.o.HostPreflight == nil {
+			continue
+		}
 		if found := r.o.HostPreflight(ctx, a, dir); len(found.Problems) > 0 {
 			return found.Problems[0]
 		}

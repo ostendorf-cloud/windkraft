@@ -101,6 +101,12 @@ spec:
             - name: WINDKRAFT_RUNNER_ANTIGRAVITY_BINARY
               value: agy
             {{- end }}
+            # A runner starts every agent in a box of its own, which an unprivileged pod normally cannot
+            # build: it may not make the namespaces. Without this setting the runner refuses every run.
+            # So an agent runs beside the runner, as the same user, and can read the logins of the pod:
+            # the token of the runner, the GitHub token, the signing key and the sign-ins of the agents.
+            - name: WINDKRAFT_RUNNER_ALLOW_WITHOUT_BOUNDARY
+              value: "true"
             # The logins of git and gh are in memory only, never on the volume.
             - name: GH_CONFIG_DIR
               value: /run/windkraft/gh

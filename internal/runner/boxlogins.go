@@ -1,0 +1,256 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package runner
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"sync"
+	"syscall"
+
+	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
+)
+
+// maxLoginFile is the most bytes of a login file the runner copies.
+const maxLoginFile = 1 << 20
+
+// copiedFile names what the runner copied into the home beside it. It lies
+// outside every box.
+const copiedFile = "copied.json"
+
+// noteCopies records the files the runner is about to copy into a home, so it
+// finds them again after a crash.
+func noteCopies(home string, names []string) error {
+	data, err := json.Marshal(names)
+	if err != nil {
+		return err
+	}
+	return workspace.WriteFileAtomic(filepath.Join(filepath.Dir(home), copiedFile), data)
+}
+
+// removeCopies removes from a home what the runner copied into it, for whatever
+// program and account: a runner that crashed left it there, and a later run must
+// not read it. Nothing is copied back to the host. No box may use the home.
+func removeCopies(home string, log *slog.Logger) {
+	data, err := os.ReadFile(filepath.Join(filepath.Dir(home), copiedFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	var names []string
+	if err == nil {
+		err = json.Unmarshal(data, &names)
+	}
+	var root *os.Root
+	if err == nil {
+		root, err = os.OpenRoot(home)
+	}
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			log.Warn("the copies in the home of a task are not removed", "home", home, "error", err)
+		}
+		return
+	}
+	defer func() { _ = root.Close() }()
+	for _, name := range names {
+		// The second one is what a crash in the middle of writeInside leaves.
+		for _, file := range []string{name, name + ".windkraft"} {
+			if err := root.Remove(file); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				log.Warn("remove a copy from the home of a task", "home", home, "error", err)
+			}
+		}
+	}
+}
+
+// Login files are copied into the home of a task at the start of a run and
+// removed at its end. A directory shared by the runs would let one leave hooks
+// for the next, and a file mounted alone cannot be replaced by a rename, which
+// is how some programs store a renewed login.
+
+// loginFile is one login file of a run.
+type loginFile struct {
+	host string // the file of the runner user
+	name string // the file in the home of the task, relative to it
+}
+
+// loginBox is the login files of one live run.
+type loginBox struct {
+	home  string
+	files []loginFile
+	seen  map[string][sha256.Size]byte // by name: what the box or the host held last
+	log   *slog.Logger
+}
+
+// logins copies renewed logins from a box back to the host and to the other
+// boxes that hold the same file.
+type logins struct {
+	mu   sync.Mutex
+	live map[*loginBox]bool
+}
+
+// add copies the logins of the host into the home of a task.
+func (l *logins) add(home string, files []loginFile, log *slog.Logger) (*loginBox, error) {
+	box := &loginBox{home: home, files: files, seen: map[string][sha256.Size]byte{}, log: log}
+	root, err := os.OpenRoot(home)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, f := range files {
+		data, err := os.ReadFile(f.host)
+		if errors.Is(err, fs.ErrNotExist) {
+			_ = root.Remove(f.name)
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("read the login file %s: %w", f.host, err)
+		}
+		if err := writeInside(root, f.name, data); err != nil {
+			return nil, fmt.Errorf("copy the login file %s: %w", f.host, err)
+		}
+		box.seen[f.name] = sha256.Sum256(data)
+	}
+	if l.live == nil {
+		l.live = map[*loginBox]bool{}
+	}
+	l.live[box] = true
+	return box, nil
+}
+
+// sync copies what the program of a box renewed to the host and the other boxes.
+func (l *logins) sync(box *loginBox) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.syncLocked(box)
+}
+
+func (l *logins) syncLocked(box *loginBox) {
+	root, err := os.OpenRoot(box.home)
+	if err != nil {
+		return
+	}
+	defer func() { _ = root.Close() }()
+	for _, f := range box.files {
+		data, err := readLogin(root, f.name)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			box.log.Warn("a login file of the box is not copied back", "file", f.host, "error", err)
+			continue
+		}
+		sum := sha256.Sum256(data)
+		if old, ok := box.seen[f.name]; ok && old == sum {
+			continue
+		}
+		box.seen[f.name] = sum
+		// A login the host does not have is one the agent made up.
+		if _, err := os.Stat(f.host); err != nil {
+			continue
+		}
+		if err := workspace.WriteFileAtomic(f.host, data); err != nil {
+			box.log.Warn("a renewed login is not stored", "file", f.host, "error", err)
+			continue
+		}
+		box.log.Info("a renewed login is stored", "file", f.host)
+		for other := range l.live {
+			if other != box {
+				other.take(f.host, data)
+			}
+		}
+	}
+}
+
+// take gives a box a login another box renewed.
+func (b *loginBox) take(host string, data []byte) {
+	root, err := os.OpenRoot(b.home)
+	if err != nil {
+		return
+	}
+	defer func() { _ = root.Close() }()
+	for _, f := range b.files {
+		if f.host != host {
+			continue
+		}
+		if err := writeInside(root, f.name, data); err != nil {
+			b.log.Warn("a renewed login does not reach the box", "file", host, "error", err)
+			continue
+		}
+		b.seen[f.name] = sha256.Sum256(data)
+	}
+}
+
+// remove copies a last renewal back and removes the logins from the home.
+func (l *logins) remove(box *loginBox) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.syncLocked(box)
+	delete(l.live, box)
+	root, err := os.OpenRoot(box.home)
+	if err != nil {
+		return
+	}
+	defer func() { _ = root.Close() }()
+	for _, f := range box.files {
+		if err := root.Remove(f.name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			box.log.Warn("remove a login file from the home of the task", "error", err)
+		}
+	}
+}
+
+// readLogin reads a login file an agent could write: a regular file of limited
+// size that holds JSON. A link never leads out of the home.
+func readLogin(root *os.Root, name string) ([]byte, error) {
+	st, err := root.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !st.Mode().IsRegular() {
+		return nil, errors.New("it is not a regular file")
+	}
+	if st.Size() > maxLoginFile {
+		return nil, errors.New("it is larger than 1 MiB")
+	}
+	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	data, err := io.ReadAll(io.LimitReader(f, maxLoginFile+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxLoginFile || !json.Valid(data) {
+		return nil, errors.New("it is not valid JSON of at most 1 MiB")
+	}
+	return data, nil
+}
+
+// writeInside replaces a file below a root an agent writes. It follows no link
+// out of the root and never writes through one: the file is made anew.
+func writeInside(root *os.Root, name string, data []byte) error {
+	if dir := filepath.Dir(name); dir != "." {
+		if err := root.MkdirAll(dir, 0o700); err != nil {
+			return err
+		}
+	}
+	tmp := name + ".windkraft"
+	_ = root.Remove(tmp)
+	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	_, werr := f.Write(data)
+	if err := errors.Join(werr, f.Close()); err != nil {
+		return err
+	}
+	return root.Rename(tmp, name)
+}

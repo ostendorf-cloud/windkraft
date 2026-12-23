@@ -70,3 +70,33 @@ func TestTheDefaultLoginKeepsItsEnvironment(t *testing.T) {
 		t.Errorf("env = %v, want %v", got, env)
 	}
 }
+
+// The box of a run mounts what BoxFiles names: for a further account its own
+// login, and with it what it links from the default directory.
+func TestBoxFilesOfAFurtherAccount(t *testing.T) {
+	t.Parallel()
+	home := filepath.FromSlash("/home/u")
+	env := func(string) string { return "" }
+	for _, tc := range []struct {
+		adapter Boxed
+		login   string
+		shared  string
+	}{
+		{Claude{Dir: filepath.Join(home, "work")}, ".credentials.json", ".claude/settings.json"},
+		{Codex{Dir: filepath.Join(home, "work")}, "auth.json", ".codex/config.toml"},
+	} {
+		files := tc.adapter.BoxFiles(home, env)
+		dir := filepath.Join(home, "work")
+		if want := []string{filepath.Join(dir, tc.login)}; !slices.Equal(files.Login, want) {
+			t.Errorf("login = %v, want %v", files.Login, want)
+		}
+		if !slices.Equal(files.State, []string{dir}) {
+			t.Errorf("state = %v, want %s", files.State, dir)
+		}
+		for _, path := range []string{filepath.Join(dir, filepath.Base(tc.shared)), filepath.Join(home, filepath.FromSlash(tc.shared))} {
+			if !slices.Contains(files.Read, path) {
+				t.Errorf("read = %v, want %s in it", files.Read, path)
+			}
+		}
+	}
+}

@@ -42,7 +42,7 @@ func (a *app) runnersList() *cobra.Command {
 	return &cobra.Command{
 		Use:   "list",
 		Short: "List the runners with their state, slots, accounts and problems",
-		Long: "Lists the runners with their ID, name, whether they are enabled, whether they are connected, the slots in use and in all, the runner priority, the accounts of each agent type and what they found missing on their host.\n" +
+		Long: "Lists the runners with their ID, name, whether they are enabled, whether they are connected, the state of the box agents run in (active, off, unavailable, or - for a runner that never said it), the slots in use and in all, the runner priority, the accounts of each agent type and what they found missing on their host.\n" +
 			"-o json prints the runners as the API returns them.",
 		Example: "  windkraft runners list\n  windkraft runners list -o json",
 		Args:    cobra.NoArgs,
@@ -68,10 +68,10 @@ func (a *app) runnersList() *cobra.Command {
 			}
 			used := cli.RunningSlots(sessions)
 			w := a.table()
-			_, _ = fmt.Fprintln(w, "ID\tNAME\tSTATE\tCONNECTED\tSLOTS\tPRIORITY\tACCOUNTS\tPROBLEMS")
+			_, _ = fmt.Fprintln(w, "ID\tNAME\tSTATE\tCONNECTED\tBOX\tSLOTS\tPRIORITY\tACCOUNTS\tPROBLEMS")
 			for _, r := range runners {
-				_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%d/%d\t%d\t%s\t%s\n", r.Id, oneLine(r.Name), runnerState(r), yesNo(r.Connected),
-					used[r.Id], cli.TotalSlots(r), r.Priority, accountsText(r.Capacity), problemsText(r.Problems))
+				_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%d/%d\t%d\t%s\t%s\n", r.Id, oneLine(r.Name), runnerState(r), yesNo(r.Connected),
+					oneLine(cli.BoxState(r)), used[r.Id], cli.TotalSlots(r), r.Priority, accountsText(r.Capacity), problemsText(r.Problems))
 			}
 			return w.Flush()
 		},
@@ -139,7 +139,7 @@ func (a *app) runnersShow() *cobra.Command {
 	return &cobra.Command{
 		Use:   "show <id|name>",
 		Short: "Show a runner: state, metrics, capacities, sign-in and running work",
-		Long: "Shows what list shows, plus the version, when the runner was last seen, why it refuses work and until when, why it is not ready and what to do, the latest sample of its host, one row per account with its agent type, slots and sign-in state, and the work that runs on it now.\n" +
+		Long: "Shows what list shows, plus the version, when the runner was last seen, why it refuses work and until when, why it is not ready and what to do, the box its agents run in with the reason when there is none, the latest sample of its host, one row per account with its agent type, slots and sign-in state, and the work that runs on it now.\n" +
 			"The sign-in state is the one the runner reported. A state other than signed_in is fixed on the runner page of the web app.\n" +
 			"-o json prints the runner as the API returns it.",
 		Example: "  windkraft runners show workstation\n  windkraft runners show workstation -o json",
@@ -183,6 +183,13 @@ func (a *app) printRunner(r gen.Runner, used int) {
 	row("slots", fmt.Sprintf("%d/%d", used, cli.TotalSlots(r)))
 	row("priority", strconv.Itoa(r.Priority))
 	row("read access", yesNo(r.ReadAccess))
+	row("box", oneLine(cli.BoxState(r)))
+	if b := r.Boundary; b != nil && b.Reason != nil {
+		row("box reason", oneLine(*b.Reason))
+	}
+	if advice := cli.BoxAdvice(r); advice != "" {
+		row("about the box", advice)
+	}
 	row("problems", problemsText(r.Problems))
 	if r.Version != nil {
 		row("version", oneLine(*r.Version))

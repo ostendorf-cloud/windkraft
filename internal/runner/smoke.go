@@ -95,6 +95,10 @@ func Smoke(ctx context.Context, o Options, adapter agent.Adapter, limit time.Dur
 	if ctx.Err() != nil {
 		return problem("interrupted")
 	}
+	// The smoke run starts its agent in the box of a real run, or not at all.
+	if err := r.sandbox.Probe(ctx); err != nil {
+		return problem("agents cannot run in a box: " + err.Error())
+	}
 	// The launcher gets a context that does not end: only a stop ends the process group of the
 	// agent and what it left behind in order.
 	stop := context.AfterFunc(ctx, func() { run.requestStop(stopShutdown) })
@@ -106,7 +110,19 @@ func Smoke(ctx context.Context, o Options, adapter agent.Adapter, limit time.Dur
 	}
 	// No model, no thinking level and no further directories: each can open a dialog.
 	spec := agent.Spec{SessionID: uuid.NewString()}
-	out, _, startErr := r.launch(context.WithoutCancel(ctx), run, f, adapter, prep, spec, nil)
+	box, err := r.newRunBox(ctx, run, f, adapter, prep)
+	if err != nil {
+		return problem("prepare the box of the agent: " + err.Error())
+	}
+	defer r.closeBox(run, box) // stores a renewed login back before the directory goes
+	if box != nil {
+		// The file the agent has to read lies beside its work.
+		box.box.Read = append(box.box.Read, filepath.Dir(skill))
+		if err := box.mountPoints(); err != nil {
+			return problem("prepare the box of the agent: " + err.Error())
+		}
+	}
+	out, _, startErr := r.launch(context.WithoutCancel(ctx), run, f, adapter, prep, box, spec, nil)
 
 	why := r.smokeVerdict(context.WithoutCancel(ctx), run, out, startErr, prep, token, limit, ctx.Err() != nil)
 	// The smoke run needs python3, and an agent can work the number out without it.

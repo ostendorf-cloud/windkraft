@@ -53,7 +53,7 @@ func TestAShutdownAfterAValidResultIsNoInterruption(t *testing.T) {
 	start := newStart("mode=result_hang\n")
 	g.srv.send(start)
 	running(g, start)
-	result := filepath.Join(mustRunDir(t, g, start), "result.json")
+	result := filepath.Join(mustRunDir(t, g, start), "out", "result.json")
 	g.srv.waitFor("the started frame", func() bool { return g.srv.started[start.RunID] == 1 })
 	deadline := time.Now().Add(20 * time.Second)
 	for {

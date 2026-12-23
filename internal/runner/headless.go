@@ -8,12 +8,12 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/boundary"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 	usagepkg "github.com/ostendorf-cloud/windkraft/internal/usage"
@@ -153,13 +153,17 @@ func usageSince(total usagepkg.Event, thread string, resumed bool, prior *worksp
 // failure the agent reported, or the end of the turn: after that the agent gets the
 // settle time to finish the result file, then it is terminated, because a program
 // may stay alive after its last event. The first call of a run announces the start.
-func (r *Runner) runHeadless(ctx context.Context, run *run, f *wire.Start, adapter agent.Adapter, h agent.Headless, prep workspace.Prepared, spec agent.Spec, prior *workspace.UsageTotal) (outcome, *os.ProcessState, error) {
+func (r *Runner) runHeadless(ctx context.Context, run *run, f *wire.Start, adapter agent.Adapter, h agent.Headless, prep workspace.Prepared, box *runBox, spec agent.Spec, prior *workspace.UsageTotal) (outcome, *os.ProcessState, error) {
 	command, err := h.HeadlessCommand(spec)
 	if err != nil {
 		return outcome{}, nil, fmt.Errorf("build the agent command: %w", err)
 	}
-	cmd, endUsage := r.agentCommand(ctx, run, f, adapter, prep, command)
+	cmd, endUsage, err := r.agentCommand(ctx, run, f, adapter, prep, box, command)
+	if err != nil {
+		return outcome{}, nil, err
+	}
 	defer endUsage()
+	defer cmd.Close()
 	var usage *usageLog
 	if r.o.Usage {
 		if usage, err = openUsageLog(run.runDir(), run.log); err != nil {
@@ -172,7 +176,7 @@ func (r *Runner) runHeadless(ctx context.Context, run *run, f *wire.Start, adapt
 
 	// A nil standard input is the null device: the program reads the end of the file at once.
 	cmd.Stdin = nil
-	ownProcessGroup(cmd)
+	ownProcessGroup(cmd.Cmd)
 	outR, outW, err := os.Pipe()
 	if err != nil {
 		return outcome{}, nil, fmt.Errorf("start the agent: %w", err)
@@ -184,6 +188,7 @@ func (r *Runner) runHeadless(ctx context.Context, run *run, f *wire.Start, adapt
 	}
 	cmd.Stdout, cmd.Stderr = outW, errW
 	err = cmd.Start()
+	cmd.Started()
 	// The child has its ends now.
 	_, _ = outW.Close(), errW.Close()
 	if err != nil {
@@ -252,7 +257,7 @@ func (r *Runner) runHeadless(ctx context.Context, run *run, f *wire.Start, adapt
 
 	out := r.monitorHeadless(run, f, cmd, exitCh, prep, &st)
 
-	killGroup(cmd.Process.Pid) // stragglers of the process group
+	cmd.Close() // stragglers of the process group, or of the box
 	readersDone := make(chan struct{})
 	go func() {
 		readers.Wait()
@@ -280,7 +285,7 @@ func (r *Runner) runHeadless(ctx context.Context, run *run, f *wire.Start, adapt
 }
 
 // monitorHeadless waits for the end of a headless agent and ends it when it must.
-func (r *Runner) monitorHeadless(run *run, f *wire.Start, cmd *exec.Cmd, exitCh <-chan struct{}, prep workspace.Prepared, st *stream) outcome {
+func (r *Runner) monitorHeadless(run *run, f *wire.Start, cmd *boundary.Command, exitCh <-chan struct{}, prep workspace.Prepared, st *stream) outcome {
 	var out outcome
 	timeout := time.NewTimer(time.Duration(f.TimeoutSecs) * time.Second)
 	defer timeout.Stop()

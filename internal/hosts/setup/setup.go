@@ -76,6 +76,8 @@ type state struct {
 	disabledByDrain, drained, reenabled bool
 	// sync is what the operation takes from the stored login.
 	sync storeSync
+	// boxApplied is set once the box step did what it can for the box.
+	boxApplied bool
 	// unitChanged is set from the write of the unit of the runner until the restart.
 	unitChanged bool
 	// Remove: set once the registration was cut off.
@@ -96,6 +98,7 @@ func (s *Setup) Steps(t ops.Target, hostID uuid.UUID, body gen.HostSetup, login 
 		st.step("user", st.userCheck, st.userApply),
 		st.step("apt-repositories", st.reposCheck, st.reposApply),
 		st.step("packages", st.packagesCheck, st.packagesApply),
+		st.step("box", st.boxCheck, st.boxApply),
 		// A host is secured before a login or a token reaches it.
 		st.step("security-updates", st.updatesCheck, st.updatesApply),
 		st.step("firewall", st.firewallCheck, st.firewallApply),

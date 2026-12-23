@@ -18,6 +18,10 @@ helm install windkraft-runner oci://ghcr.io/ostendorf-cloud/charts/windkraft-run
   --set loginSecretName=runner-login
 ```
 
+## No box around an agent
+
+On a Linux host the runner starts each agent in a box, away from the logins of the runner. An unprivileged pod normally cannot create the namespaces a box needs, so the chart sets `WINDKRAFT_RUNNER_ALLOW_WITHOUT_BOUNDARY` to `true`. An agent therefore can read the logins of the pod: the token of the runner, the GitHub token, the signing key and the sign-ins of the agent programs. Give the runner only logins and repositories that you trust every task with.
+
 {{ template "chart.sourcesSection" . }}
 
 {{ template "chart.requirementsSection" . }}

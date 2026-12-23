@@ -201,7 +201,7 @@ func TestPushReadsWhatAMergeAdded(t *testing.T) {
 func TestPushFailsWhenTheCheckFails(t *testing.T) {
 	b := newBranch(t)
 	b.commit("feat: add", map[string]string{"a.txt": "a\n"})
-	testutil.Git(t, b.worktree, "config", "diff.orderFile", "/does/not/exist")
+	testutil.Git(t, filepath.Join(b.ws.Root(), "mirrors", "example__shop"), "config", "diff.orderFile", "/does/not/exist")
 	if _, err := b.ws.Push(context.Background(), b.id, branchOf(8), "main", nil); err == nil {
 		t.Fatal("the push went through without the check")
 	}

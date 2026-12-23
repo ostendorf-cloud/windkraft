@@ -4,6 +4,7 @@ package setup
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -47,20 +48,12 @@ func (st *state) repositoryList(ctx context.Context) ([]string, error) {
 	if st.body.AllowedRepositories != nil {
 		return *st.body.AllowedRepositories, nil
 	}
-	states, err := st.h.fileStates(ctx, configPath)
-	if err != nil {
-		return nil, err
-	}
-	if _, in := states[configPath]; !in {
-		return nil, nil
-	}
-	res, err := st.h.run(ctx, "read the configuration of the runner", "cat "+ops.Quote(configPath))
-	if err != nil {
-		return nil, err
-	}
-	var file config.File
-	if err := yaml.Unmarshal([]byte(res.Stdout), &file); err != nil {
+	file, err := st.fileConfig(ctx)
+	if errors.Is(err, errBrokenConfig) {
 		return nil, fmt.Errorf("%s cannot be read, so its list of allowed repositories would be lost. Repair the file, or set the host up with allowed_repositories: %w", configPath, err)
+	}
+	if err != nil {
+		return nil, err
 	}
 	for _, r := range file.AllowedRepositories {
 		if !ops.ValidRepository(r) {
@@ -68,6 +61,39 @@ func (st *state) repositoryList(ctx context.Context) ([]string, error) {
 		}
 	}
 	return file.AllowedRepositories, nil
+}
+
+// errBrokenConfig is a config.yaml of the host that is not YAML.
+var errBrokenConfig = errors.New("it is not valid YAML")
+
+// fileConfig is config.yaml as the host has it. A missing file is an empty one.
+func (st *state) fileConfig(ctx context.Context) (config.File, error) {
+	var file config.File
+	states, err := st.h.fileStates(ctx, configPath)
+	if err != nil {
+		return file, err
+	}
+	if _, in := states[configPath]; !in {
+		return file, nil
+	}
+	res, err := st.h.run(ctx, "read the configuration of the runner", "cat "+ops.Quote(configPath))
+	if err != nil {
+		return file, err
+	}
+	if err := yaml.Unmarshal([]byte(res.Stdout), &file); err != nil {
+		return config.File{}, fmt.Errorf("%w: %w", errBrokenConfig, err)
+	}
+	return file, nil
+}
+
+// allowsWithoutBox reports whether config.yaml of the host allows work without a box. The setup
+// never turns it on and keeps it when a person did. A broken file allows nothing.
+func (st *state) allowsWithoutBox(ctx context.Context) (bool, error) {
+	file, err := st.fileConfig(ctx)
+	if errors.Is(err, errBrokenConfig) {
+		return false, nil
+	}
+	return file.AllowWithoutBoundary, err
 }
 
 // maxNamed is how many repositories a message names.
@@ -102,7 +128,7 @@ func (st *state) pluginIDs() []string {
 }
 
 // config is config.yaml of the runner. It holds no secret.
-func (st *state) config(repositories []string) []byte {
+func (st *state) config(repositories []string, withoutBox bool) []byte {
 	var b strings.Builder
 	fmt.Fprintf(&b, "server: %s\ntoken_file: %s\nwork_dir: %s\n", st.s.opt.ServerURL, tokenPath, workDir)
 	if len(repositories) > 0 {
@@ -110,6 +136,9 @@ func (st *state) config(repositories []string) []byte {
 		for _, r := range repositories {
 			fmt.Fprintf(&b, "  - %s\n", r)
 		}
+	}
+	if withoutBox {
+		b.WriteString("allow_without_boundary: true\n")
 	}
 	// An empty value turns Claude Code off: without the key the runner looks for claude.
 	if claudeChosen(st.body.Agents) {
@@ -153,7 +182,11 @@ func (st *state) registerCheck(ctx context.Context) (bool, string, error) {
 	if err != nil {
 		return false, "", err
 	}
-	if sums[configPath] != sum(st.config(repositories)) || states[configPath] != "640 root:"+runnerUser {
+	withoutBox, err := st.allowsWithoutBox(ctx)
+	if err != nil {
+		return false, "", err
+	}
+	if sums[configPath] != sum(st.config(repositories, withoutBox)) || states[configPath] != "640 root:"+runnerUser {
 		return false, "The configuration of the runner is missing or differs.", nil
 	}
 	return true, "The runner is registered and configured (already done). " + repositoryNote(repositories), nil
@@ -162,6 +195,10 @@ func (st *state) registerCheck(ctx context.Context) (bool, string, error) {
 func (st *state) registerApply(ctx context.Context) error {
 	// Read before anything changes: a list that cannot be kept stops the step here.
 	repositories, err := st.repositoryList(ctx)
+	if err != nil {
+		return err
+	}
+	withoutBox, err := st.allowsWithoutBox(ctx)
 	if err != nil {
 		return err
 	}
@@ -185,7 +222,7 @@ func (st *state) registerApply(ctx context.Context) error {
 		return fmt.Errorf("the runner %s is registered, but its token could not be written: %w", st.runnerName(), err)
 	}
 	st.h.secrets = append(st.h.secrets, st.token)
-	if err := st.h.writeFile(ctx, configPath, "0640", "root", runnerUser, st.config(repositories)); err != nil {
+	if err := st.h.writeFile(ctx, configPath, "0640", "root", runnerUser, st.config(repositories, withoutBox)); err != nil {
 		return fmt.Errorf("the runner %s is registered, but its configuration could not be written: %w", st.runnerName(), err)
 	}
 	// A running service holds the old token after a rotation. A unit that does not exist yet needs no restart.

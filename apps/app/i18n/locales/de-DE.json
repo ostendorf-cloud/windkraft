@@ -1077,6 +1077,19 @@
       "confirm": "Token ersetzen",
       "tokenTitle": "Neues Token von {name}"
     },
+    "box": {
+      "off": {
+        "title": "Agenten laufen ohne Box",
+        "text": "Die Einstellungen dieses Runners erlauben das. Seine Agenten können die Anmeldungen des Runners lesen."
+      },
+      "unavailable": {
+        "title": "Dieser Runner lehnt Läufe ab",
+        "text": "Er kann die Box nicht aufbauen, in der Agenten laufen."
+      },
+      "reason": "Grund: {reason}",
+      "earlier": "Dieser Runner stammt aus einem früheren Release. Vor dem Update: Unter Linux braucht die nächste Version bubblewrap und auf von Hand eingerichteten Hosts eine Unit ohne RestrictSUIDSGID und ProtectKernelTunables.",
+      "upgradeGuide": "Anleitung zum Upgrade"
+    },
     "version": "Version {version}",
     "noCapacity": "keine Plätze",
     "problems": "Probleme des Runners",
@@ -1253,6 +1266,7 @@
       "user": "Benutzer windkraft anlegen",
       "apt-repositories": "apt-Repositories einrichten",
       "packages": "Pakete installieren",
+      "box": "Die Box der Agenten einrichten",
       "security-updates": "Automatische Sicherheitsupdates einrichten",
       "firewall": "Firewall einrichten",
       "ssh": "SSH absichern",

@@ -144,6 +144,85 @@ func main() {
 			scripted = `{"outcome":"done","comment":"all good"}`
 		}
 		writeResult(resultPath, scripted)
+	case "probe":
+		// Tries to read every path of the brief, then commits, signed, and pushes.
+		var report strings.Builder
+		for _, line := range strings.Split(string(brief), "\n") {
+			if strings.HasPrefix(line, "/") {
+				if _, err := os.ReadFile(line); err == nil {
+					fmt.Fprintf(&report, "read %s\n", line)
+				}
+			}
+		}
+		step := func(name string, args ...string) {
+			cmd := exec.Command("git", args...)
+			cmd.Dir = cwd
+			if out, err := cmd.CombinedOutput(); err != nil {
+				fmt.Fprintf(&report, "%s failed: %s\n", name, out)
+				return
+			}
+			fmt.Fprintf(&report, "%s ok\n", name)
+		}
+		step("signed commit", "commit", "--quiet", "--allow-empty", "-S", "-m", "feat: signed in the box")
+		step("push", "push", "--quiet", "origin", "HEAD")
+		comment, _ := json.Marshal(report.String())
+		writeResult(resultPath, `{"outcome":"done","comment":`+string(comment)+`}`)
+	case "hostile":
+		// Leaves hooks and settings in the clone that run a command: everything
+		// that would run git in the clone outside the box would leave the marker.
+		for _, line := range strings.Split(string(brief), "\n") {
+			marker, ok := strings.CutPrefix(line, "marker=")
+			if !ok {
+				continue
+			}
+			script := "#!/bin/sh\necho ran >> '" + marker + "'\n"
+			hooks := filepath.Join(cwd, ".git", "hooks")
+			for _, name := range []string{"post-checkout", "post-index-change", "pre-push", "pre-commit", "reference-transaction", "post-merge", "pre-auto-gc", "fsmonitor"} {
+				_ = os.WriteFile(filepath.Join(hooks, name), []byte(script), 0o700)
+			}
+			for _, kv := range [][2]string{{"core.fsmonitor", filepath.Join(hooks, "fsmonitor")}, {"core.sshCommand", filepath.Join(hooks, "fsmonitor")},
+				{"filter.x.clean", filepath.Join(hooks, "fsmonitor")}, {"filter.x.smudge", filepath.Join(hooks, "fsmonitor")}, {"core.hooksPath", hooks}} {
+				cmd := exec.Command("git", "config", kv[0], kv[1])
+				cmd.Dir = cwd
+				_ = cmd.Run()
+			}
+			_ = os.WriteFile(filepath.Join(cwd, ".git", "info", "attributes"), []byte("* filter=x\n"), 0o600)
+		}
+		writeResult(resultPath, `{"outcome":"done","comment":"c"}`)
+	case "session":
+		// An agent program keeps its sessions in its home: a resumed run finds
+		// what the first run wrote.
+		session := ""
+		for i, a := range os.Args {
+			if a == "--session" && i+1 < len(os.Args) {
+				session = os.Args[i+1]
+			}
+		}
+		home, _ := os.UserHomeDir()
+		file := filepath.Join(home, ".fake-session-"+filepath.Base(session))
+		_, err := os.Stat(file)
+		_ = os.WriteFile(file, []byte(session), 0o600)
+		writeResult(resultPath, fmt.Sprintf(`{"outcome":"done","comment":"session found=%v"}`, err == nil))
+	case "mise_hook":
+		// Leaves a mise.toml that runs a command whenever mise reads it.
+		for _, line := range strings.Split(string(brief), "\n") {
+			if marker, ok := strings.CutPrefix(line, "marker="); ok {
+				command := "echo ran >> hook-ran; echo ran >> " + marker + " || true"
+				_ = os.WriteFile(filepath.Join(cwd, "mise.toml"), []byte("[env]\nX = \"{{exec(command='"+command+"')}}\"\n"), 0o600)
+			}
+		}
+		writeResult(resultPath, `{"outcome":"done","comment":"c"}`)
+	case "link_out":
+		// Puts a link to a file of the host where the result belongs.
+		for _, line := range strings.Split(string(brief), "\n") {
+			if target, ok := strings.CutPrefix(line, "target="); ok {
+				_ = os.Symlink(target, resultPath)
+			}
+		}
+	case "lfs":
+		data, _ := os.ReadFile(filepath.Join(cwd, "data.bin"))
+		comment, _ := json.Marshal(string(data))
+		writeResult(resultPath, `{"outcome":"done","comment":`+string(comment)+`}`)
 	case "leak":
 		// Prints its environment, the secret and the read token of the run, and puts the secret into the result.
 		for _, kv := range os.Environ() {

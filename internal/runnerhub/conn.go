@@ -354,6 +354,7 @@ func (c *conn) admit(hello helloContent) bool {
 	}
 	if err := h.q.UpdateRunnerHello(ctx, sqlcgen.UpdateRunnerHelloParams{
 		ID: c.runnerID, Version: &hello.Version, AgentTypes: types, Problems: problems, SeenAt: h.clock.Now(), ReadyCheck: hello.ReadyCheck,
+		BoundaryState: hello.BoundaryState, BoundaryReason: hello.BoundaryReason,
 	}); err != nil {
 		h.log.ErrorContext(ctx, "store the hello of a runner failed", "runner_id", c.runnerID, "error", err)
 		c.closeNow(websocket.StatusInternalError, "the server failed")

@@ -263,7 +263,7 @@ func TestRebaseBranchRunsNoHook(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			r := newRebaseRig(t)
 			r.moveBase("base.txt", "base\n")
-			hook := filepath.Join(r.ws.Root(), "repos", "example__shop", "hooks", name)
+			hook := filepath.Join(r.ws.Root(), "mirrors", "example__shop", "hooks", name)
 			if err := os.MkdirAll(filepath.Dir(hook), 0o700); err != nil {
 				t.Fatal(err)
 			}
@@ -352,7 +352,7 @@ func (r *rebaseRig) writeUntracked(name string, ignored bool) string {
 		r.t.Fatal(err)
 	}
 	if ignored {
-		exclude := filepath.Join(r.ws.Root(), "repos", "example__shop", "info", "exclude")
+		exclude := filepath.Join(r.ws.Root(), "mirrors", "example__shop", "info", "exclude")
 		if err := os.MkdirAll(filepath.Dir(exclude), 0o700); err != nil {
 			r.t.Fatal(err)
 		}

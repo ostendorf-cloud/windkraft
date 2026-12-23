@@ -576,7 +576,7 @@ func TestARunnerRestartInTheMiddleOfARunKeepsTheResult(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.eventually("the result file", func() bool {
-		st, err := os.Stat(filepath.Join(runDir, workspace.ResultFile))
+		st, err := os.Stat(filepath.Join(runDir, workspace.OutDir, workspace.ResultFile))
 		return err == nil && st.Size() > 0
 	})
 

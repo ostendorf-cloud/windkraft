@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -36,11 +37,37 @@ func (p Plugin) Label() string {
 	return p.ID + "@" + p.Version
 }
 
+// maxSettings is the most bytes of the settings of a repository that are read.
+const maxSettings = 1 << 20
+
+// readInside reads a regular file below dir. An agent writes the directory, so a
+// link never leads out of it and a pipe never blocks.
+func readInside(dir, name string) ([]byte, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	st, err := root.Stat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !st.Mode().IsRegular() || st.Size() > maxSettings {
+		return nil, errors.New("not a regular file of at most 1 MiB")
+	}
+	f, err := root.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	return io.ReadAll(io.LimitReader(f, maxSettings))
+}
+
 // Enabled returns the plugins the repository in dir enables in the committed
 // .claude/settings.json, sorted. Only entries with the value true count. A
 // missing file or key gives an empty list.
 func Enabled(dir string) ([]string, error) {
-	data, err := os.ReadFile(filepath.Join(dir, ".claude", "settings.json")) //nolint:gosec // a fixed path in the worktree
+	data, err := readInside(dir, filepath.Join(".claude", "settings.json"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}

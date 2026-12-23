@@ -111,6 +111,7 @@ const runner = {
   priority: 0,
   connected: true,
   last_seen_at: '2026-12-17T09:00:00Z',
+  boundary: { state: 'active' },
   capacity: [
     {
       agent_type: 'claude',

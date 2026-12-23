@@ -1,0 +1,133 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+//go:build !windows
+
+package runner
+
+import (
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
+)
+
+func TestARenewedLoginReachesTheHostAndTheOtherBoxes(t *testing.T) {
+	t.Parallel()
+	hostDir := t.TempDir()
+	host := filepath.Join(hostDir, "auth.json")
+	put := func(path, data string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(path string) string {
+		data, err := os.ReadFile(path) //nolint:gosec // a file of the test
+		if err != nil {
+			return ""
+		}
+		return string(data)
+	}
+	put(host, `{"token":"one"}`)
+	var all logins
+	homes := []string{t.TempDir(), t.TempDir()}
+	var boxes []*loginBox
+	for _, home := range homes {
+		box, err := all.add(home, []loginFile{{host: host, name: "auth.json"}}, slog.New(slog.DiscardHandler))
+		if err != nil {
+			t.Fatal(err)
+		}
+		boxes = append(boxes, box)
+	}
+	first, second := filepath.Join(homes[0], "auth.json"), filepath.Join(homes[1], "auth.json")
+
+	put(first, `{"token":"two"}`)
+	all.sync(boxes[0])
+	if read(host) != `{"token":"two"}` || read(second) != `{"token":"two"}` {
+		t.Fatalf("host %q, other box %q", read(host), read(second))
+	}
+
+	secret := filepath.Join(hostDir, "secret")
+	put(secret, `{"token":"secret"}`)
+	for name, plant := range map[string]func(){
+		"a link":      func() { _ = os.Remove(first); _ = os.Symlink(secret, first) },
+		"a large one": func() { _ = os.Remove(first); put(first, `"`+strings.Repeat("a", maxLoginFile)+`"`) },
+		"broken JSON": func() { _ = os.Remove(first); put(first, `{"token":`) },
+	} {
+		plant()
+		all.sync(boxes[0])
+		if read(host) != `{"token":"two"}` || read(second) != `{"token":"two"}` {
+			t.Errorf("%s was copied: host %q, other box %q", name, read(host), read(second))
+		}
+	}
+
+	for _, box := range boxes {
+		all.remove(box)
+	}
+	for _, path := range []string{first, second} {
+		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+			t.Errorf("the login stays in the home: %v", err)
+		}
+	}
+	if read(secret) != `{"token":"secret"}` || read(host) != `{"token":"two"}` {
+		t.Errorf("secret %q, host %q", read(secret), read(host))
+	}
+}
+
+func TestAStartingRunnerRemovesTheCopiesACrashLeft(t *testing.T) {
+	t.Parallel()
+	ws, err := workspace.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(t.TempDir(), "auth.json")
+	put := func(path string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(outside)
+	// A task that never runs again, and a turn that was running.
+	task := filepath.Join(ws.Root(), "tasks", uuid.NewString(), "home")
+	turn := filepath.Join(ws.Root(), "initiatives", uuid.NewString(), "runs", uuid.NewString(), "home")
+	gone := []string{filepath.Join(task, ".codex", "auth.json"), filepath.Join(task, ".codex", "auth.json.windkraft"), filepath.Join(turn, ".codex", "auth.json")}
+	for _, path := range gone {
+		put(path)
+	}
+	kept := filepath.Join(task, "work.txt")
+	put(kept)
+	// The agent replaced a directory with a link that leads out of its home.
+	if err := os.Symlink(filepath.Dir(outside), filepath.Join(task, "out")); err != nil {
+		t.Fatal(err)
+	}
+	for home, names := range map[string][]string{task: {".codex/auth.json", "out/auth.json"}, turn: {".codex/auth.json"}} {
+		if err := noteCopies(home, names); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	r := New(Options{Workspace: ws})
+	r.recoverRuns(t.Context())
+	// The recovery of the turn writes into its run directory in the background.
+	r.jobs.Wait()
+
+	for _, path := range gone {
+		if _, err := os.Lstat(path); err == nil {
+			t.Errorf("%s is still there", path)
+		}
+	}
+	for _, path := range []string{kept, outside} {
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("%s: %v", path, err)
+		}
+	}
+}

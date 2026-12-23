@@ -481,6 +481,8 @@ type Runner struct {
 	NotReadyPush          *bool
 	OutdatedSince         *time.Time
 	Priority              int32
+	BoundaryState         *string
+	BoundaryReason        *string
 }
 
 type RunnerCapacity struct {
@@ -559,6 +561,8 @@ type RunnersPublic struct {
 	NotReadyReason *string
 	NotReadySince  *time.Time
 	Priority       int32
+	BoundaryState  *string
+	BoundaryReason *string
 }
 
 type Session struct {

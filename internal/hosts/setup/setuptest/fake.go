@@ -130,6 +130,17 @@ type Host struct {
 	RebootRequired bool
 	// TableLoaded says that the table of windkraft is loaded.
 	TableLoaded bool
+	// UsernsRestricted is the sysctl of Ubuntu that keeps programs without an AppArmor profile
+	// from making user namespaces.
+	UsernsRestricted bool
+	// Profiles are the AppArmor profiles the kernel has loaded.
+	Profiles map[string]bool
+	// StockOff says that the link which turns the stock profile of bwrap off is there.
+	StockOff bool
+	// ProfileLoadFails makes apparmor_parser refuse the profile of windkraft.
+	ProfileLoadFails bool
+	// BoxFails is what bwrap reports when a test box cannot start for a reason of the host.
+	BoxFails string
 	// Undo maps a timer that is running to the command it runs.
 	Undo    map[string]string
 	backups map[string]File
@@ -165,6 +176,7 @@ func New() *Host {
 		},
 		SshdWins: map[string]bool{}, Passwd: "root:x:0:0:root:/root:/bin/bash\ndaemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin\n",
 		Keys: map[string]string{}, KeyReads: map[string]hoststest.Answer{}, SudoLists: map[string]hoststest.Answer{}, SudoUsers: map[string]bool{}, Undo: map[string]string{}, backups: map[string]File{}, units: map[string]bool{},
+		Profiles:  map[string]bool{},
 		OSRelease: "PRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\nID=debian\nVERSION_ID=\"13\"\n",
 	}
 }
@@ -277,6 +289,9 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 	}
 	mutate := func() { f.applied = append(f.applied, cmd) }
 	f.stdin = stdin
+	if answer, known := f.box(cmd, mutate); known {
+		return answer
+	}
 	if answer, known := f.hardening(cmd, mutate); known {
 		return answer
 	}
@@ -730,6 +745,63 @@ func (f *Host) editInstalled(edit func(map[string]json.RawMessage)) {
 	f.Installed = string(out)
 }
 
+const (
+	// StockProfile is the profile of the apparmor package for bwrap.
+	StockProfile = "/etc/apparmor.d/bwrap-userns-restrict"
+	ownProfile   = "/etc/apparmor.d/windkraft-bwrap"
+)
+
+// box answers the commands of the box of the agents. A test box starts only when the host would
+// let it: bwrap is there, no line of the hardening is in the way and AppArmor allows it.
+func (f *Host) box(cmd string, mutate func()) (hoststest.Answer, bool) {
+	ok := hoststest.Answer{}
+	_, stock := f.Files[StockProfile]
+	switch {
+	case strings.Contains(cmd, "apparmor_restrict_unprivileged_userns"):
+		state := "not-loaded"
+		switch {
+		case !f.UsernsRestricted:
+			state = "not-needed"
+		case stock && (!f.StockOff || f.Profiles["bwrap"]):
+			state = "stock-active"
+		case f.Profiles["windkraft-bwrap"]:
+			state = "loaded"
+		}
+		return hoststest.Answer{Out: state + "\n"}, true
+	case strings.HasPrefix(cmd, "set -e\nif [ -e "+StockProfile):
+		mutate()
+		if stock {
+			f.StockOff = true
+			delete(f.Profiles, "bwrap")
+		}
+		if f.ProfileLoadFails {
+			delete(f.Files, ownProfile)
+			if stock {
+				f.StockOff, f.Profiles["bwrap"] = false, true
+			}
+			return hoststest.Answer{Code: 1, Out: "AppArmor parser error"}, true
+		}
+		f.Profiles["windkraft-bwrap"] = true
+		return ok, true
+	case strings.HasPrefix(cmd, "systemd-run ") && strings.Contains(cmd, "/usr/bin/bwrap "):
+		fail := func(msg string) (hoststest.Answer, bool) { return hoststest.Answer{Code: 1, Out: msg}, true }
+		switch {
+		case f.pkgs["bubblewrap"] == "":
+			return fail("Failed to find executable /usr/bin/bwrap: No such file or directory")
+		case strings.Contains(cmd, "RestrictSUIDSGID=true"):
+			return fail("bwrap: Creating new namespace failed: Function not implemented")
+		case strings.Contains(cmd, "ProtectKernelTunables=true"):
+			return fail("bwrap: Can't mount proc on /newroot/proc: Operation not permitted")
+		case f.UsernsRestricted && !f.Profiles["windkraft-bwrap"]:
+			return fail("bwrap: setting up uid map: Permission denied")
+		case f.BoxFails != "":
+			return fail(f.BoxFails)
+		}
+		return ok, true
+	}
+	return ok, false
+}
+
 // sshd are the effective settings: the file of windkraft wins, unless another setting does.
 func (f *Host) sshd() string {
 	got := map[string][]string{}
@@ -1046,11 +1118,25 @@ func (f *Host) Unhold(name string) {
 	delete(f.held, name)
 }
 
+// Hold puts an apt hold on a package, as an operator does.
+func (f *Host) Hold(name string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.held[name] = true
+}
+
 // PackageVersion is the installed version of a package, empty when it is not installed.
 func (f *Host) PackageVersion(name string) string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.pkgs[name]
+}
+
+// RemovePackage takes a package off the host, without a command.
+func (f *Host) RemovePackage(name string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.pkgs, name)
 }
 
 // HasPackage reports whether a package is installed.

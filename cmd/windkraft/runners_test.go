@@ -234,7 +234,7 @@ func TestRunnersListKeepsALongNameInItsRow(t *testing.T) {
 	if strings.ContainsRune(res.out, 0x1b) {
 		t.Errorf("an escape reached the terminal: %q", res.out)
 	}
-	for _, want := range []string{"ID", "STATE", "CONNECTED", "SLOTS", "ACCOUNTS", "PROBLEMS"} {
+	for _, want := range []string{"ID", "STATE", "CONNECTED", "BOX", "SLOTS", "ACCOUNTS", "PROBLEMS"} {
 		if !strings.Contains(lines[0], want) {
 			t.Errorf("header lacks %s: %s", want, lines[0])
 		}
@@ -838,5 +838,48 @@ func TestRunnersCreateSendsTheRunnerPriorityOnlyWhenItIsGiven(t *testing.T) {
 		if got := lastWrite(t, f).Priority; !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("%v: priority = %v, want %v", tc.args, got, tc.want)
 		}
+	}
+}
+
+func TestRunnersShowTheBox(t *testing.T) {
+	t.Parallel()
+	version := "0.7.1"
+	reason := "bubblewrap (bwrap) is\nnot installed"
+	for _, c := range []struct {
+		name     string
+		version  *string
+		boundary *gen.RunnerBoundary
+		column   string
+		show     []string
+		without  []string
+	}{
+		{"active", &version, &gen.RunnerBoundary{State: gen.RunnerBoundaryStateActive}, "active", []string{"box"}, []string{"about the box", "box reason"}},
+		{"off", &version, &gen.RunnerBoundary{State: gen.RunnerBoundaryStateOff, Reason: &reason}, "off", []string{"can read the logins", "bubblewrap (bwrap) is not installed"}, nil},
+		{"unavailable", &version, &gen.RunnerBoundary{State: gen.RunnerBoundaryStateUnavailable, Reason: &reason}, "unavailable", []string{"refuses runs", "bubblewrap (bwrap) is not installed"}, nil},
+		{"earlier release", &version, nil, "-", []string{"earlier release", "RestrictSUIDSGID"}, []string{"box reason"}},
+		{"never connected", nil, nil, "-", []string{"box"}, []string{"earlier release"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			api, _, env := newRunnersAPI(t)
+			api.runners[0].Version, api.runners[0].Boundary = c.version, c.boundary
+
+			list := run(t, env, "", "runners", "list")
+			lines := strings.Split(strings.TrimRight(list.out, "\n"), "\n")
+			if f := strings.Fields(lines[1]); list.code != 0 || len(f) < 5 || f[4] != c.column {
+				t.Errorf("list: BOX is not %q: %s", c.column, list.out)
+			}
+			show := run(t, env, "", "runners", "show", "workstation")
+			for _, want := range c.show {
+				if !strings.Contains(show.out, want) {
+					t.Errorf("show lacks %q:\n%s", want, show.out)
+				}
+			}
+			for _, not := range c.without {
+				if strings.Contains(show.out, not) {
+					t.Errorf("show has %q:\n%s", not, show.out)
+				}
+			}
+		})
 	}
 }

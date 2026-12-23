@@ -198,22 +198,25 @@ UPDATE runners
 SET version = $1, agent_types = $2::text[], problems = $3::text[],
     last_seen_at = $4::timestamptz, updated_at = $4::timestamptz,
     refused_reason = NULL, refused_until = NULL, outdated_since = NULL,
+    boundary_state = $5, boundary_reason = $6,
     -- Only a runner that checks its host itself can end the state "not ready".
-    not_ready_cause = CASE WHEN $5::boolean THEN not_ready_cause END,
-    not_ready_reason = CASE WHEN $5::boolean THEN not_ready_reason END,
-    not_ready_since = CASE WHEN $5::boolean THEN not_ready_since END,
-    not_ready_repository_url = CASE WHEN $5::boolean THEN not_ready_repository_url END,
-    not_ready_push = CASE WHEN $5::boolean THEN not_ready_push END
-WHERE id = $6
+    not_ready_cause = CASE WHEN $7::boolean THEN not_ready_cause END,
+    not_ready_reason = CASE WHEN $7::boolean THEN not_ready_reason END,
+    not_ready_since = CASE WHEN $7::boolean THEN not_ready_since END,
+    not_ready_repository_url = CASE WHEN $7::boolean THEN not_ready_repository_url END,
+    not_ready_push = CASE WHEN $7::boolean THEN not_ready_push END
+WHERE id = $8
 `
 
 type UpdateRunnerHelloParams struct {
-	Version    *string
-	AgentTypes []string
-	Problems   []string
-	SeenAt     time.Time
-	ReadyCheck bool
-	ID         uuid.UUID
+	Version        *string
+	AgentTypes     []string
+	Problems       []string
+	SeenAt         time.Time
+	BoundaryState  *string
+	BoundaryReason *string
+	ReadyCheck     bool
+	ID             uuid.UUID
 }
 
 func (q *Queries) UpdateRunnerHello(ctx context.Context, arg UpdateRunnerHelloParams) error {
@@ -222,6 +225,8 @@ func (q *Queries) UpdateRunnerHello(ctx context.Context, arg UpdateRunnerHelloPa
 		arg.AgentTypes,
 		arg.Problems,
 		arg.SeenAt,
+		arg.BoundaryState,
+		arg.BoundaryReason,
 		arg.ReadyCheck,
 		arg.ID,
 	)

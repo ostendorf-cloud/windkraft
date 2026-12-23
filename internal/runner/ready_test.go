@@ -298,7 +298,7 @@ func TestARepositoryProblemWithACauseNamesThePush(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			g := newRig(t, func(o *runner.Options) {
-				o.RepositoryPreflight = func(context.Context, string, uuid.UUID) host.RepositoryResult { return tt.result }
+				o.RepositoryPreflight = func(context.Context, host.Checkout) host.RepositoryResult { return tt.result }
 			})
 			start := newStart("mode=ok\n")
 			g.start()

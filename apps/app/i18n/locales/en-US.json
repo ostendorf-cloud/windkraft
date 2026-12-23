@@ -1077,6 +1077,19 @@
       "confirm": "Replace token",
       "tokenTitle": "New token of {name}"
     },
+    "box": {
+      "off": {
+        "title": "Agents run without a box",
+        "text": "The settings of this runner allow it. Its agents can read the logins of the runner."
+      },
+      "unavailable": {
+        "title": "This runner refuses runs",
+        "text": "It cannot build the box that agents run in."
+      },
+      "reason": "Reason: {reason}",
+      "earlier": "This runner is of an earlier release. Before you update it: on Linux the next version needs bubblewrap and, on a host set up by hand, a unit without RestrictSUIDSGID and ProtectKernelTunables.",
+      "upgradeGuide": "Upgrade guide"
+    },
     "version": "Version {version}",
     "noCapacity": "no slots",
     "problems": "Problems of the runner",
@@ -1253,6 +1266,7 @@
       "user": "Create the user windkraft",
       "apt-repositories": "Add the apt repositories",
       "packages": "Install the packages",
+      "box": "Set up the box of the agents",
       "security-updates": "Set up automatic security updates",
       "firewall": "Set up the firewall",
       "ssh": "Harden SSH",

@@ -116,7 +116,7 @@ func (w *Workspace) hooklessGit(ctx context.Context, timeout time.Duration, dir 
 			return fmt.Errorf("git %s: refused an argument that could be read as an option", args[0])
 		}
 	}
-	_, err := runGit(ctx, timeout, w.BaseEnv(), dir, args[0], nil, nil, slices.Concat(rebaseOptions, args))
+	_, err := w.run(ctx, timeout, dir, args[0], nil, nil, slices.Concat(rebaseOptions, args))
 	return err
 }
 
@@ -258,6 +258,17 @@ func (w *Workspace) RebaseBranch(ctx context.Context, in RebaseInput) (string, e
 	if err := w.ensureClone(ctx, repoDir, in.RepositoryURL); err != nil {
 		return "", err
 	}
+	worktree := filepath.Join(taskDir, "worktree")
+	if m, ok := w.readMeta(taskDir); ok && m.Repository == repo.Key() {
+		if err := w.prepareClone(ctx, m, repoDir, worktree, in.RepositoryURL); err != nil {
+			return "", err
+		}
+		if isClone(worktree) {
+			if err := w.syncRefs(ctx, repoDir, worktree); err != nil {
+				return "", err
+			}
+		}
+	}
 	// A runner without a record of the task asks the remote. The base of the
 	// pull request says nothing about which branch is the default one.
 	if defaultBranch == "" {
@@ -273,9 +284,7 @@ func (w *Workspace) RebaseBranch(ctx context.Context, in RebaseInput) (string, e
 		return "", fmt.Errorf("the branch %s changed on the remote: it is not at %s any more", in.Branch, in.Head)
 	}
 	local := "refs/heads/" + in.Branch
-	worktree := filepath.Join(taskDir, "worktree")
-	_, statErr := os.Stat(filepath.Join(worktree, ".git"))
-	hasWorktree := statErr == nil
+	hasWorktree := isClone(worktree)
 	hasLocal := w.refExists(ctx, repoDir, local)
 	if hasWorktree {
 		// The reset after the push moves whatever the worktree has checked out.
@@ -323,7 +332,8 @@ func (w *Workspace) RebaseBranch(ctx context.Context, in RebaseInput) (string, e
 	}
 	switch {
 	case hasWorktree:
-		err = w.git(ctx, gitQuickTimeout, worktree, "reset", "--hard", "--quiet", head)
+		err = errors.Join(w.recordPush(ctx, worktree, in.Branch, head),
+			w.git(ctx, gitQuickTimeout, worktree, "reset", "--hard", "--quiet", head))
 	case hasLocal:
 		err = w.git(ctx, gitQuickTimeout, repoDir, "update-ref", "--", local, head)
 	}
