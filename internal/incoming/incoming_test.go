@@ -236,6 +236,7 @@ func TestStatusOf(t *testing.T) {
 		{"new", sqlcgen.Task{State: "new"}, incoming.StatusStarted},
 		{"running", sqlcgen.Task{State: "active", StepStatus: str("running")}, incoming.StatusStarted},
 		{"waiting for person", sqlcgen.Task{State: "active", StepStatus: str("waiting_for_person")}, incoming.StatusWaiting},
+		{"backlog", sqlcgen.Task{State: "backlog"}, incoming.StatusWaiting},
 		{"needs attention", sqlcgen.Task{State: "needs_attention"}, incoming.StatusWaiting},
 		{"pull request", sqlcgen.Task{State: "active", StepStatus: str("running"), PullRequestUrl: str("https://github.com/o/r/pull/1")}, incoming.StatusPullRequest},
 		{"waiting beats pull request", sqlcgen.Task{State: "active", StepStatus: str("waiting_for_person"), PullRequestUrl: str("https://github.com/o/r/pull/1")}, incoming.StatusWaiting},

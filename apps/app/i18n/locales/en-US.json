@@ -2251,7 +2251,7 @@
   },
   "source": {
     "title": "Sources",
-    "text": "Where new issues come from: a GitHub repository or a Linear team. An issue becomes an item under Incoming. A rule starts a task by itself or lets the item wait for you. windkraft writes one status comment on the issue and edits it as the task moves.",
+    "text": "Where new issues come from: a GitHub repository or a Linear team. An issue becomes an item under Incoming. A rule starts a task by itself or lets the item wait for you. Without a triage approval in the workflow, a task that a rule starts waits in the backlog. windkraft writes one status comment on the issue and edits it as the task moves.",
     "empty": "No source yet. Add a repository or a team to get its issues.",
     "noKinds": "No source kind is set up on this server. An operator sets the credentials of the GitHub App or of Linear first.",
     "list": "Sources",

@@ -42,7 +42,7 @@ func StatusOf(t sqlcgen.Task) string {
 		return StatusDone
 	case t.State == engine.StateCanceled:
 		return StatusCanceled
-	case t.State == engine.StateNeedsAttention, t.StepStatus != nil && *t.StepStatus == "waiting_for_person":
+	case t.State == engine.StateNeedsAttention, t.State == engine.StateBacklog, t.StepStatus != nil && *t.StepStatus == "waiting_for_person":
 		return StatusWaiting
 	case t.PullRequestUrl != nil && *t.PullRequestUrl != "":
 		return StatusPullRequest

@@ -17,7 +17,8 @@ func (a *app) sourcesCommand() *cobra.Command {
 		Use:   "sources",
 		Short: "Work with the sources of incoming issues",
 		Long: "A source is the issues of one GitHub repository or of one Linear team. An issue of a source becomes an incoming item.\n" +
-			"A rule starts a task by itself when the issue has one of the labels or its author is in the list. Without a rule every item waits.",
+			"A rule starts a task by itself when the issue has one of the labels or its author is in the list. Without a rule every item waits.\n" +
+			"The task of a rule waits in the backlog unless the workflow of the project has a triage approval.",
 		Args: cobra.NoArgs,
 		RunE: helpRun,
 	}

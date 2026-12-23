@@ -13,6 +13,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
+	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
 // startOrKeep starts an item by the rule. An archived project keeps the item
@@ -29,9 +30,11 @@ func (s *Service) startOrKeep(ctx context.Context, tx *engine.Tx, src sqlcgen.So
 	return start(ctx, tx, src, item, by)
 }
 
-// start turns an item into a task in state new, in the project of the source,
-// and marks the item as started. A person who accepted it is the creator of
-// the task. An item that started by itself has the creator source.
+// start turns an item into a task in the project of the source and marks the
+// item as started. A person who accepted it is the creator of the task, which
+// is new. An item that started by itself has the creator source. Its task waits
+// in the backlog unless the workflow has a triage approval, so the text of a
+// stranger never runs unseen.
 func start(ctx context.Context, tx *engine.Tx, src sqlcgen.Source, item sqlcgen.IncomingItem, by *uuid.UUID) (sqlcgen.IncomingItem, error) {
 	q := tx.Queries()
 	locked, err := q.GetProjectForShareTask(ctx, src.ProjectID)
@@ -55,9 +58,18 @@ func start(ctx context.Context, tx *engine.Tx, src sqlcgen.Source, item sqlcgen.
 	if by != nil {
 		createdBy = engine.CreatorUser
 	}
+	project, err := q.GetProject(ctx, src.ProjectID)
+	if err != nil {
+		return item, fmt.Errorf("load project: %w", err)
+	}
+	// The task is new, so it takes the newest revision.
+	version, err := workflow.Newest(ctx, q, project.WorkflowID)
+	if err != nil {
+		return item, err
+	}
 	row, err := q.InsertTask(ctx, sqlcgen.InsertTaskParams{
 		ProjectID: src.ProjectID, Title: title, Description: Description(item), Priority: "normal",
-		State: engine.StateNew, CreatedBy: createdBy, CreatedByUserID: by,
+		State: engine.InitialState(createdBy, "", version.Steps), CreatedBy: createdBy, CreatedByUserID: by,
 	})
 	if err != nil {
 		return item, fmt.Errorf("insert task: %w", err)

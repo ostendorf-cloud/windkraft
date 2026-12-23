@@ -201,7 +201,7 @@ func (e *incomingEnv) githubHookOf(event, action, node, author string, labels ..
 // source creates a GitHub source for the project "web" and returns it.
 func (e *incomingEnv) githubSource(labels ...string) (gen.Source, gen.Project) {
 	e.t.Helper()
-	wf := e.workflow("wf", "work")
+	wf := e.triagedWorkflow("wf")
 	proj := e.project("web", wf.Id)
 	body := map[string]any{"kind": "github", "name": "Web issues", "repository": "Example/Web"}
 	if len(labels) > 0 {
@@ -212,6 +212,64 @@ func (e *incomingEnv) githubSource(labels ...string) (gen.Source, gen.Project) {
 		e.t.Fatalf("the source goes to project %s, want the one with the same repository", src.ProjectId)
 	}
 	return src, proj
+}
+
+// triagedWorkflow creates a workflow with a triage approval: the tasks that a
+// rule starts are new in it.
+func (e *incomingEnv) triagedWorkflow(name string) gen.Workflow {
+	e.t.Helper()
+	steps := []map[string]any{{
+		"key": "approve", "name": "Approve", "type": "human", "human": map[string]any{"kind": "approval"},
+		"skip_for_user_tasks": true, "outcomes": []map[string]any{{"key": "approve", "to": "next"}, {"key": "reject", "to": "canceled"}},
+	}, agentStep("work")}
+	return decode[gen.Workflow](e.t, e.do(http.MethodPost, "/workflows", map[string]any{"name": name, "steps": steps}), http.StatusCreated)
+}
+
+// Without a triage approval, the task of a rule waits in the backlog, so no
+// text of a stranger runs unseen. A person who starts an item has seen it.
+func TestIncomingTaskWaitsForAPerson(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name            string
+		triaged, byRule bool
+		want            string
+	}{
+		{"rule without triage approval", false, true, "backlog"},
+		{"rule with triage approval", true, true, "new"},
+		{"person without triage approval", false, false, "new"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := newIncomingEnv(t, incomingOptions{github: true})
+			wf := e.workflow("wf", "work")
+			if tt.triaged {
+				wf = e.triagedWorkflow("triaged")
+			}
+			e.project("web", wf.Id)
+			decode[gen.Source](t, e.do(http.MethodPost, "/sources", map[string]any{
+				"kind": "github", "name": "Web issues", "repository": "example/web", "start_labels": []string{"windkraft"},
+			}), http.StatusCreated)
+
+			if tt.byRule {
+				e.githubHook("issues", "opened", "windkraft")
+			} else {
+				e.githubHook("issues", "opened")
+				items := e.items("waiting").Items
+				if len(items) != 1 {
+					t.Fatalf("%d waiting items, want 1", len(items))
+				}
+				decode[gen.IncomingItem](t, e.do(http.MethodPost, "/incoming/"+items[0].Id.String()+"/accept", nil), http.StatusOK)
+			}
+
+			var state string
+			if err := e.pool.QueryRow(t.Context(), `SELECT state FROM tasks`).Scan(&state); err != nil {
+				t.Fatalf("one task expected: %v", err)
+			}
+			if state != tt.want {
+				t.Errorf("state = %s, want %s", state, tt.want)
+			}
+		})
+	}
 }
 
 func (e *incomingEnv) items(state string) gen.IncomingItemList {
@@ -552,7 +610,7 @@ func TestIncomingReconcileCatchesUpAReport(t *testing.T) {
 func TestIncomingLinear(t *testing.T) {
 	t.Parallel()
 	e := newIncomingEnv(t, incomingOptions{linear: true})
-	wf := e.workflow("wf", "work")
+	wf := e.triagedWorkflow("wf")
 	proj := e.project("web", wf.Id)
 	decode[gen.Source](t, e.do(http.MethodPost, "/sources", map[string]any{
 		"kind": "linear", "name": "Eng", "team_id": "team-1", "project_id": proj.Id, "start_labels": []string{"windkraft"},

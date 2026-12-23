@@ -2251,7 +2251,7 @@
   },
   "source": {
     "title": "Quellen",
-    "text": "Woher neue Issues kommen: ein GitHub-Repository oder ein Linear-Team. Ein Issue wird zu einem Eintrag im Eingang. Eine Regel startet eine Aufgabe von selbst oder lässt den Eintrag auf dich warten. windkraft schreibt einen Status-Kommentar ans Issue und ändert ihn, wenn sich die Aufgabe bewegt.",
+    "text": "Woher neue Issues kommen: ein GitHub-Repository oder ein Linear-Team. Ein Issue wird zu einem Eintrag im Eingang. Eine Regel startet eine Aufgabe von selbst oder lässt den Eintrag auf dich warten. Ohne Triage-Freigabe im Workflow liegt die Aufgabe einer Regel im Backlog. windkraft schreibt einen Status-Kommentar ans Issue und ändert ihn, wenn sich die Aufgabe bewegt.",
     "empty": "Noch keine Quelle. Füge ein Repository oder ein Team hinzu, um dessen Issues zu bekommen.",
     "noKinds": "Auf diesem Server ist keine Art von Quelle eingerichtet. Ein Betreiber muss zuerst die Zugangsdaten der GitHub App oder von Linear setzen.",
     "list": "Quellen",
