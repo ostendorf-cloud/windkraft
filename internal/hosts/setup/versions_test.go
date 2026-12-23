@@ -6,7 +6,35 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
 )
+
+// A host gets the pinned program and warns when its adapter was verified with
+// another version, so a pin moves only together with VerifiedVersion.
+func TestPinsMatchTheVerifiedVersions(t *testing.T) {
+	v, err := LoadVersions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	claude, _ := v.Package(claudePackage)
+	// The Debian revision follows the last hyphen.
+	claudeVersion, _, _ := strings.Cut(claude.Version, "-")
+	for _, tt := range []struct {
+		name, pin string
+		adapter   interface{ VerifiedVersion() string }
+	}{
+		{"claude", claudeVersion, agent.Claude{}},
+		{"codex", strings.TrimPrefix(v.Agents["codex"].Version, "rust-v"), agent.Codex{}},
+		{"antigravity", v.Agents["antigravity"].Version, agent.Antigravity{}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if want := tt.adapter.VerifiedVersion(); tt.pin != want {
+				t.Errorf("versions.yaml pins %s, the adapter is verified with %s: run \"Checks for a new version\" in docs/04.reference/9.agent-programs.md and move both together", tt.pin, want)
+			}
+		})
+	}
+}
 
 func TestVersionsFile(t *testing.T) {
 	v, err := LoadVersions()

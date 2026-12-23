@@ -9,6 +9,16 @@
       "groupName": "minor and patch updates"
     },
     {
+      "description": "A new Claude Code waits for the checks of its adapter, so it has a group of its own and holds back no other update.",
+      "matchPackageNames": ["claude-code"],
+      "groupName": "claude code"
+    },
+    {
+      "description": "A new Codex waits for the checks of its adapter, so it has a group of its own and holds back no other update.",
+      "matchPackageNames": ["openai/codex", "@openai/codex"],
+      "groupName": "codex"
+    },
+    {
       "description": "Codex releases are tagged rust-v<semver>. Skip the pre-release tags.",
       "matchPackageNames": [
         "openai/codex"
