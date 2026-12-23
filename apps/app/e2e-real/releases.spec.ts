@@ -39,6 +39,8 @@ test.describe('releases', () => {
 
     // The answer comes from the server, not from the cache of the app.
     await page.getByRole('link', { name: 'All releases' }).click()
+    // The open release still names the project: the filter changes only once the list is there.
+    await expect(page).toHaveURL(/\/releases$/)
     // Other tests may have a Next too.
     await page.getByRole('combobox', { name: 'Project' }).selectOption({ label: project })
     await page.getByRole('link', { name: 'Next', exact: true }).click()
