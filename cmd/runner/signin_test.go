@@ -20,8 +20,10 @@ func TestSignInRunsTheProgramWithTheLoginDirectoryOfTheAccount(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("OPENAI_API_KEY", "sk-of-the-runner")
+	t.Setenv(config.Prefix+"TOKEN", "token-of-the-runner")
+	t.Setenv(config.Prefix+"SERVER", "https://windkraft.example")
 	program := filepath.Join(t.TempDir(), "codex")
-	script := "#!/bin/sh\necho \"args=$* home=$CODEX_HOME key=${OPENAI_API_KEY:-none}\"\nexit ${FAKE_EXIT:-0}\n"
+	script := "#!/bin/sh\necho \"args=$* home=$CODEX_HOME key=${OPENAI_API_KEY:-none} runner=$(env | grep -c ^WINDKRAFT_RUNNER_)\"\nexit ${FAKE_EXIT:-0}\n"
 	if err := os.WriteFile(program, []byte(script), 0o700); err != nil { //nolint:gosec // a test program
 		t.Fatal(err)
 	}
@@ -39,7 +41,7 @@ func TestSignInRunsTheProgramWithTheLoginDirectoryOfTheAccount(t *testing.T) {
 
 	code, out := run("sign-in", "codex", "work-2")
 	dir := filepath.Join(home, ".windkraft-accounts", "codex", "work-2")
-	want := "args=login --device-auth home=" + dir + " key=none"
+	want := "args=login --device-auth home=" + dir + " key=none runner=0"
 	if code != 0 || !strings.Contains(out, want) {
 		t.Fatalf("exit %d, output %q, want %q", code, out, want)
 	}

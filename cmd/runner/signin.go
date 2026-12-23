@@ -72,7 +72,7 @@ func (a *app) signIn(cmd *cobra.Command, args []string) error {
 	signal.Notify(interrupts, os.Interrupt)
 	defer signal.Stop(interrupts)
 	run := exec.CommandContext(context.WithoutCancel(cmd.Context()), command.Path, command.Args...) //nolint:gosec // The program is the one of the settings.
-	run.Env = os.Environ()
+	run.Env = config.ChildEnv(os.Environ())                                                         // The token of the runner stays here.
 	if l, ok := login.(agent.LoginEnv); ok {
 		run.Env = l.LoginEnv(run.Env)
 	}
