@@ -125,7 +125,7 @@ async function setArchived(project: Schemas['Project'], value: boolean) {
               @lift="lifting = project"
             />
           </UiItemContent>
-          <UiItemActions>
+          <UiItemActions class="flex-wrap">
             <UiButton as-child variant="outline" size="sm">
               <NuxtLink :to="{ path: localePath('/board'), query: { project: project.id } }">
                 {{ t('projects.openBoard') }}

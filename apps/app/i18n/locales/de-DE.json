@@ -892,7 +892,7 @@
       "held": "Merges sind seit {time} angehalten, weil ein Check des Standard-Branches fehlgeschlagen ist.",
       "lifted": "Die Sperre wurde um {time} aufgehoben. Merges laufen weiter, eine neue Sperre beginnt, wenn ein anderer Check fehlschlägt oder einer fehlschlägt, nachdem der Branch grün war.",
       "redChecks": "Fehlgeschlagene Checks",
-      "repair": "Reparatur-Aufgabe {number}",
+      "repair": "Reparaturaufgabe {number}",
       "lift": "Sperre aufheben",
       "liftTitle": "Sperre von {name} aufheben?",
       "liftText": "Merges laufen weiter, obwohl der Standard-Branch rot ist. Für diese Sperre lässt sich das nicht zurücknehmen.",
