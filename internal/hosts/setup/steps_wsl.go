@@ -4,6 +4,7 @@ package setup
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/ops"
@@ -28,6 +29,53 @@ func wslStaleScript(config, proc string) string {
 // the distribution.
 func WSLStep() ops.Step {
 	return ops.Step{Key: "wsl", Check: wslCheck}
+}
+
+// clockUndo gives systemd-timesyncd back the clock that the step wsl-clock took from it.
+const clockUndo = "sudo systemctl unmask systemd-timesyncd.service && sudo systemctl start systemd-timesyncd.service"
+
+// wslClockCheck and wslClockApply leave the clock of a WSL 2 distribution to WSL. All
+// distributions share one kernel clock. WSL runs chronyd, which sets it from the clock of Windows,
+// and systemd-timesyncd in the distribution sets it too, so the clock jumps back and forth:
+// https://github.com/microsoft/WSL/issues/42426. WSL masks the unit itself from 3.1.0 on, so the
+// step can go once that is the oldest version of WSL that windkraft supports.
+//
+// The check reads LoadState: it is "masked" for every kind of mask, also one that lasts only until
+// the next start.
+func (st *state) wslClockCheck(ctx context.Context) (bool, string, error) {
+	res, err := st.h.run(ctx, "read the state of systemd-timesyncd", "systemctl show --property LoadState --property ActiveState systemd-timesyncd.service")
+	if err != nil {
+		return false, "", err
+	}
+	unit := map[string]string{}
+	for line := range strings.SplitSeq(res.Stdout, "\n") {
+		if k, v, ok := strings.Cut(strings.TrimSpace(line), "="); ok {
+			unit[k] = v
+		}
+	}
+	load, active := unit["LoadState"], unit["ActiveState"]
+	switch {
+	case load == "":
+		return false, "", errors.New("systemd did not say whether it has systemd-timesyncd")
+	case load == "not-found":
+		return true, "systemd-timesyncd is not installed, so nothing was changed.", nil
+	case load == "masked" && (active == "inactive" || active == "failed"):
+		return true, "systemd-timesyncd is masked, so only WSL sets the clock, from the clock of Windows (already done). To undo it: " + clockUndo, nil
+	}
+	// Without this device the chronyd of WSL does not start, so a mask would leave no time sync.
+	res, err = st.h.sudo(ctx, "test -e /dev/ptp0", nil)
+	if err != nil {
+		return false, "", err
+	}
+	if res.ExitCode != 0 {
+		return true, "Not changed: /dev/ptp0 is missing, so WSL cannot set the clock itself and systemd-timesyncd stays as it is.", nil
+	}
+	return false, "systemd-timesyncd is not masked and stopped.", nil
+}
+
+func (st *state) wslClockApply(ctx context.Context) error {
+	_, err := st.h.run(ctx, "mask systemd-timesyncd", "systemctl mask --now systemd-timesyncd.service")
+	return err
 }
 
 const msgWSLRestart = " Restart the distribution in Windows with `wsl --terminate <name>`, start it again and run this once more."

@@ -85,7 +85,7 @@ func (s *Setup) Steps(t ops.Target, hostID uuid.UUID, body gen.HostSetup, login 
 	st.useStore(login)
 	steps := ops.CheckSteps(t)
 	if t.WSL {
-		steps = append(steps, WSLStep())
+		steps = append(steps, WSLStep(), st.step("wsl-clock", st.wslClockCheck, st.wslClockApply))
 	}
 	steps = append(steps,
 		st.step("user", st.userCheck, st.userApply),

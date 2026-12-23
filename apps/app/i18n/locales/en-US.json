@@ -1275,6 +1275,7 @@
       "connectService": "Connection to the machine",
       "host-service": "Update the service on the machine",
       "wsl": "Keep Windows out of reach",
+      "wsl-clock": "Leave the clock to Windows",
       "ssh-key": "Remove the SSH key of windkraft",
       "ssh-data": "Delete the stored SSH data",
       "move": {

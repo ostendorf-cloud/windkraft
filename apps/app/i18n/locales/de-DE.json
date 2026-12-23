@@ -1275,6 +1275,7 @@
       "connectService": "Verbindung zur Maschine",
       "host-service": "Dienst auf der Maschine aktualisieren",
       "wsl": "Windows unerreichbar halten",
+      "wsl-clock": "Uhr Windows überlassen",
       "ssh-key": "SSH-Schlüssel von windkraft entfernen",
       "ssh-data": "Gespeicherte SSH-Daten löschen",
       "move": {

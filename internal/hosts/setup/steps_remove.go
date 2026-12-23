@@ -490,6 +490,9 @@ func (st *state) packagesStayCheck(context.Context) (bool, string, error) {
 	fmt.Fprintf(&b, "- security updates: rm %s\n", aptSecurityPath)
 	fmt.Fprintf(&b, "- firewall: systemctl disable --now windkraft-firewall.service, then rm %s %s\n", firewallPath, firewallUnitPath)
 	fmt.Fprintf(&b, "- SSH: rm %s, then systemctl reload ssh\n", sshdPath)
+	if st.target.WSL {
+		fmt.Fprintf(&b, "- clock, if systemd-timesyncd is masked: %s\n", clockUndo)
+	}
 	if st.local() {
 		b.WriteString("The service of windkraft and the host record stay: set the host up again, or delete it in the list of hosts and run `sudo /opt/windkraft-host/current/windkraft-runner host-service uninstall` on the machine.")
 	} else {
