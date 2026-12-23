@@ -209,6 +209,58 @@ func TestRepairTaskIsSharedAndFiledAgain(t *testing.T) {
 	}
 }
 
+func TestOneOpenRepairTaskAfterTheStateIsForgotten(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	project := e.project("shop", e.holdFlow().Id)
+	repairs := func() int { return e.count(`SELECT count(*) FROM tasks WHERE created_by = 'system'`) }
+	patch := func(branch string) gen.Project {
+		return decode[gen.Project](t, e.do(http.MethodPatch, "/projects/"+project.Id.String(), map[string]any{"default_branch": branch}), http.StatusOK)
+	}
+	e.look(project, "aaaaaaa", "failure")
+	first := e.repairTaskID(project)
+
+	// Another default branch and back.
+	patch("develop")
+	project = patch("main")
+	e.look(project, "bbbbbbb", "failure")
+	if repairs() != 1 || e.repairTaskID(project) != first {
+		t.Fatalf("repair tasks = %d after the branch changed and back", repairs())
+	}
+	// A start without the App.
+	if err := e.svc.ForgetDefaultBranches(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	e.look(project, "ccccccc", "failure")
+	if repairs() != 1 || e.repairTaskID(project) != first {
+		t.Fatalf("repair tasks = %d after the state was forgotten", repairs())
+	}
+	// The task filed for main is not taken for another branch.
+	project = patch("develop")
+	e.look(project, "ddddddd", "failure")
+	if repairs() != 2 || e.repairTaskID(project) == first {
+		t.Fatalf("repair tasks = %d, want one of its own for develop", repairs())
+	}
+}
+
+func TestLiftedHoldFilesNoFurtherRepairTask(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	project := e.project("shop", e.holdFlow().Id)
+	e.look(project, "aaaaaaa", "failure")
+	decode[gen.Project](t, e.do(http.MethodPost, "/projects/"+project.Id.String()+"/lift-merge-hold", nil), http.StatusOK)
+	e.apply(e.repairTaskID(project), engine.Command{Kind: engine.CmdCancel, UserID: &e.user.ID})
+	for _, head := range []string{"bbbbbbb", "ccccccc", "ddddddd"} {
+		e.look(project, head, "failure")
+	}
+	if n := e.count(`SELECT count(*) FROM tasks WHERE created_by = 'system'`); n != 1 {
+		t.Errorf("repair tasks = %d, want 1", n)
+	}
+	if n := e.count(`SELECT count(*) FROM notifications WHERE reason = 'default_branch_red'`); n != 1 {
+		t.Errorf("notifications = %d, want 1", n)
+	}
+}
+
 func TestLiftMergeHold(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)

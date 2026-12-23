@@ -37,10 +37,10 @@ func TestDecideBranch(t *testing.T) {
 		held       bool
 		lifted     bool
 		started    bool
-		need, file bool
+		file       bool
 	}{
-		{name: "a failed run while others run is red", look: look("aaaaaaa", run("test", "failure"), run("build", "")), state: BranchRed, held: true, started: true, need: true, file: true},
-		{name: "every other conclusion fails", look: look("aaaaaaa", run("test", "timed_out")), state: BranchRed, held: true, started: true, need: true, file: true},
+		{name: "a failed run while others run is red", look: look("aaaaaaa", run("test", "failure"), run("build", "")), state: BranchRed, held: true, started: true, file: true},
+		{name: "every other conclusion fails", look: look("aaaaaaa", run("test", "timed_out")), state: BranchRed, held: true, started: true, file: true},
 		{name: "running is pending without a hold", look: look("aaaaaaa", run("test", ""), run("build", "success")), state: BranchPending},
 		{name: "running keeps a hold", status: held, look: look("bbbbbbb", run("test", "")), repairOpen: true, state: BranchPending, held: true},
 		{name: "running files nothing", status: held, look: look("bbbbbbb", run("test", "")), state: BranchPending, held: true},
@@ -49,10 +49,12 @@ func TestDecideBranch(t *testing.T) {
 		{name: "no access ends the hold", status: held, look: BranchLook{NoAccess: true}, state: BranchNoAccess},
 		{name: "an error keeps the state and the hold", status: held, look: BranchLook{Error: "GitHub does not answer"}, state: BranchRed, held: true},
 		{name: "the same check after a lift", status: lifted, look: look("bbbbbbb", run("test", "failure")), repairOpen: true, state: BranchRed, held: true, lifted: true},
+		{name: "a lifted hold files nothing for a new commit", status: lifted, look: look("bbbbbbb", run("test", "failure")), state: BranchRed, held: true, lifted: true},
+		{name: "another check after a lift files again", status: lifted, look: look("bbbbbbb", run("lint", "failure")), state: BranchRed, held: true, started: true, file: true},
 		{name: "another check after a lift", status: lifted, look: look("bbbbbbb", run("test", "failure"), run("lint", "failure")), repairOpen: true, state: BranchRed, held: true, started: true},
 		{name: "an open repair task stays", status: held, look: look("bbbbbbb", run("test", "failure")), repairOpen: true, state: BranchRed, held: true},
-		{name: "a closed repair task does not come back for its commit", status: held, look: look("aaaaaaa", run("test", "failure")), state: BranchRed, held: true, need: true},
-		{name: "a repair that did not help is followed by a new one", status: held, look: look("bbbbbbb", run("test", "failure")), state: BranchRed, held: true, need: true, file: true},
+		{name: "a closed repair task does not come back for its commit", status: held, look: look("aaaaaaa", run("test", "failure")), state: BranchRed, held: true},
+		{name: "a repair that did not help is followed by a new one", status: held, look: look("bbbbbbb", run("test", "failure")), state: BranchRed, held: true, file: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -60,8 +62,8 @@ func TestDecideBranch(t *testing.T) {
 			d := DecideBranch(tt.status, tt.look, tt.repairOpen, now)
 			s := d.Status
 			if s.State != tt.state || (s.HeldSince != nil) != tt.held || (s.LiftedAt != nil) != tt.lifted ||
-				d.HoldStarted != tt.started || d.NeedRepair != tt.need || d.MayFile != tt.file {
-				t.Errorf("state=%s held=%v lifted=%v started=%v need=%v file=%v", s.State, s.HeldSince != nil, s.LiftedAt != nil, d.HoldStarted, d.NeedRepair, d.MayFile)
+				d.HoldStarted != tt.started || d.MayFile != tt.file {
+				t.Errorf("state=%s held=%v lifted=%v started=%v file=%v", s.State, s.HeldSince != nil, s.LiftedAt != nil, d.HoldStarted, d.MayFile)
 			}
 		})
 	}

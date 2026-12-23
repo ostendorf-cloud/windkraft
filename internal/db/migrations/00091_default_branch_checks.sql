@@ -25,6 +25,19 @@ CREATE TABLE default_branch_checks (
 CREATE INDEX default_branch_checks_lifted_by_user_id_idx ON default_branch_checks (lifted_by_user_id);
 CREATE INDEX default_branch_checks_repair_task_id_idx ON default_branch_checks (repair_task_id);
 
+-- The repair tasks and the repository and branch each was filed for. It is kept
+-- apart from the checks of a project, whose row is deleted when the project
+-- names another branch, so an open repair task is always found again.
+CREATE TABLE repair_tasks (
+    task_id    uuid        PRIMARY KEY REFERENCES tasks (id) ON DELETE CASCADE,
+    -- "owner/name@branch", owner and name in lower case.
+    branch_key text        NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX repair_tasks_branch_key_idx ON repair_tasks (branch_key);
+
 -- The one definition of which tasks have their merge held: the project has a
 -- hold that is not lifted, and the task is not its repair task.
 CREATE VIEW merge_held_tasks AS
@@ -56,6 +69,7 @@ ALTER TABLE notifications
 
 DROP VIEW merge_held_tasks;
 DROP TABLE default_branch_checks;
+DROP TABLE repair_tasks;
 
 DELETE FROM tasks WHERE created_by = 'system';
 

@@ -477,6 +477,13 @@ type PushSubscription struct {
 	UpdatedAt time.Time
 }
 
+type RepairTask struct {
+	TaskID    uuid.UUID
+	BranchKey string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
 type Run struct {
 	ID                       uuid.UUID
 	SessionID                uuid.UUID

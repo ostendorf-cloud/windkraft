@@ -41,16 +41,18 @@ ORDER BY id;
 -- One look at a time decides about the repair task of a repository and branch.
 SELECT pg_advisory_xact_lock(hashtextextended(@branch_key::text, 0));
 
--- name: ListOpenRepairTasks :many
-SELECT p.id AS project_id, p.repository_url, t.id AS task_id
-FROM default_branch_checks d
-JOIN projects p ON p.id = d.project_id
-JOIN tasks t ON t.id = d.repair_task_id
-WHERE p.default_branch = @default_branch AND t.state NOT IN ('done', 'canceled')
-ORDER BY t.number;
+-- name: InsertRepairTask :exec
+INSERT INTO repair_tasks (task_id, branch_key) VALUES (@task_id, @branch_key);
 
--- name: IsTaskOpen :one
-SELECT EXISTS (SELECT 1 FROM tasks WHERE id = @id AND state NOT IN ('done', 'canceled'));
+-- name: ListOpenRepairTasks :many
+-- With what the project of each task names now: a task of a project that moved
+-- to another branch repairs that branch no longer.
+SELECT r.task_id, p.repository_url, p.default_branch
+FROM repair_tasks r
+JOIN tasks t ON t.id = r.task_id
+JOIN projects p ON p.id = t.project_id
+WHERE r.branch_key = @branch_key AND t.state NOT IN ('done', 'canceled')
+ORDER BY t.number;
 
 -- name: ListHeldMergeChecks :many
 SELECT c.id, c.task_id, c.runner_id

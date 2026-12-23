@@ -299,7 +299,9 @@ INSERT INTO tasks (id, project_id, title, description, priority, state, step_key
 -- The default branch of one project is red: its merges are held, and windkraft filed the repair
 -- task. A server without a GitHub App forgets this row when it starts.
 INSERT INTO tasks (id, project_id, title, description, priority, state, created_by, state_changed_at, created_at, updated_at) VALUES
-(pg_temp.u(345), pg_temp.u(203), 'Repair the default branch main: test is red', E'The default branch `main` is red. windkraft holds the merges of the project until it is green again.\n\nRed checks:\n\n- `test`', 'high', 'new', 'system', pg_temp.ago(50), pg_temp.ago(50), pg_temp.ago(50));
+(pg_temp.u(345), pg_temp.u(203), 'Repair the default branch main: test is red', E'The default branch `main` is red. windkraft holds the merges of the project until it is green again.\n\nRed checks:\n\n- `test`', 'urgent', 'new', 'system', pg_temp.ago(50), pg_temp.ago(50), pg_temp.ago(50));
+
+INSERT INTO repair_tasks (task_id, branch_key) VALUES (pg_temp.u(345), 'example-org/ueberwachung@main');
 
 INSERT INTO default_branch_checks (project_id, state, head_sha, red_checks, checked_at, held_since, repair_task_id, repair_head_sha) VALUES
 (pg_temp.u(203), 'red', '1f0c9d4e7a2b5c8d9e0f1a2b3c4d5e6f7a8b9c0d', '[{"name": "test", "url": "https://github.com/example-org/ueberwachung/actions"}]', pg_temp.ago(1), pg_temp.ago(50), pg_temp.u(345), '1f0c9d4e7a2b5c8d9e0f1a2b3c4d5e6f7a8b9c0d');

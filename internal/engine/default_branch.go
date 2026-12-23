@@ -88,14 +88,13 @@ type BranchDecision struct {
 	Status BranchStatus
 	// HoldStarted says that a new hold began.
 	HoldStarted bool
-	// NeedRepair says that the hold has no open repair task: take the open one
-	// of the same repository and branch, or file one when MayFile.
-	NeedRepair bool
-	MayFile    bool
+	// MayFile says that a red branch with no open repair task gets a new one.
+	MayFile bool
 }
 
-// DecideBranch applies a look to the stored state. repairOpen says whether the
-// repair task of the state is open. It never touches the database.
+// DecideBranch applies a look to the stored state. repairOpen says whether a
+// repair task of the repository and branch is open. It never touches the
+// database.
 func DecideBranch(s BranchStatus, look BranchLook, repairOpen bool, now time.Time) BranchDecision {
 	s.CheckedAt = now
 	if look.Error != "" {
@@ -138,9 +137,9 @@ func DecideBranch(s BranchStatus, look BranchLook, repairOpen bool, now time.Tim
 		s.HeldSince = &now
 		s.LiftedAt, s.LiftedByUserID, s.LiftedChecks = nil, nil, nil
 	}
-	d.NeedRepair = !repairOpen
 	// A closed repair task does not come back for the same commit of one hold.
-	d.MayFile = d.NeedRepair && (d.HoldStarted || look.HeadSHA != s.RepairHeadSHA)
+	// A lifted hold files none: the person who lifted it lets the merges go on.
+	d.MayFile = !repairOpen && s.LiftedAt == nil && (d.HoldStarted || look.HeadSHA != s.RepairHeadSHA)
 	if d.HoldStarted && repairOpen {
 		s.RepairHeadSHA = look.HeadSHA
 	}
@@ -224,27 +223,22 @@ func (s *Service) DefaultBranchSeen(ctx context.Context, projectID uuid.UUID, lo
 		if err != nil {
 			return err
 		}
-		repairOpen := false
-		if old.RepairTaskID != nil {
-			if repairOpen, err = q.IsTaskOpen(ctx, *old.RepairTaskID); err != nil {
-				return fmt.Errorf("look at the repair task: %w", err)
-			}
+		open, err := openRepairTask(ctx, q, key)
+		if err != nil {
+			return err
 		}
-		d := DecideBranch(old, look, repairOpen, s.now())
+		d := DecideBranch(old, look, open != nil, s.now())
 		next, filed := d.Status, false
-		if d.NeedRepair {
-			id, err := openRepairTask(ctx, q, key, project.DefaultBranch)
-			if err != nil {
-				return err
-			}
-			if id == nil && d.MayFile {
-				row, err := tx.createRepairTask(ctx, project, next)
+		if look.Error == "" && next.State == BranchRed {
+			id := open
+			if d.MayFile {
+				row, err := tx.createRepairTask(ctx, project, key, next)
 				if err != nil {
 					return err
 				}
 				id, filed = &row.ID, true
 			}
-			if id != nil {
+			if id != nil && (next.RepairTaskID == nil || *next.RepairTaskID != *id) {
 				next.RepairTaskID, next.RepairHeadSHA = id, next.HeadSHA
 			}
 		}
@@ -327,15 +321,15 @@ func (t *Tx) saveBranchStatus(ctx context.Context, projectID uuid.UUID, s Branch
 	return nil
 }
 
-// openRepairTask returns the open repair task of a project with this
-// repository and branch, or nil.
-func openRepairTask(ctx context.Context, q *sqlcgen.Queries, key, branch string) (*uuid.UUID, error) {
-	rows, err := q.ListOpenRepairTasks(ctx, branch)
+// openRepairTask returns the open repair task of this repository and branch, or
+// nil.
+func openRepairTask(ctx context.Context, q *sqlcgen.Queries, key string) (*uuid.UUID, error) {
+	rows, err := q.ListOpenRepairTasks(ctx, key)
 	if err != nil {
 		return nil, fmt.Errorf("list the repair tasks: %w", err)
 	}
 	for _, r := range rows {
-		if branchKey(r.RepositoryUrl, branch) == key {
+		if branchKey(r.RepositoryUrl, r.DefaultBranch) == key {
 			return &r.TaskID, nil
 		}
 	}
@@ -343,7 +337,7 @@ func openRepairTask(ctx context.Context, q *sqlcgen.Queries, key, branch string)
 }
 
 // createRepairTask files the urgent task that makes the default branch green.
-func (t *Tx) createRepairTask(ctx context.Context, p sqlcgen.Project, s BranchStatus) (sqlcgen.Task, error) {
+func (t *Tx) createRepairTask(ctx context.Context, p sqlcgen.Project, key string, s BranchStatus) (sqlcgen.Task, error) {
 	version, err := workflow.Newest(ctx, t.q, p.WorkflowID)
 	if err != nil {
 		return sqlcgen.Task{}, err
@@ -355,6 +349,9 @@ func (t *Tx) createRepairTask(ctx context.Context, p sqlcgen.Project, s BranchSt
 	})
 	if err != nil {
 		return sqlcgen.Task{}, fmt.Errorf("insert the repair task: %w", err)
+	}
+	if err := t.q.InsertRepairTask(ctx, sqlcgen.InsertRepairTaskParams{TaskID: row.ID, BranchKey: key}); err != nil {
+		return sqlcgen.Task{}, fmt.Errorf("store the repair task: %w", err)
 	}
 	if err := t.RecordStay(ctx, row.ID); err != nil {
 		return sqlcgen.Task{}, err

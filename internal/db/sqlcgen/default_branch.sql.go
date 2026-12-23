@@ -85,15 +85,18 @@ func (q *Queries) InsertDefaultBranchCheck(ctx context.Context, projectID uuid.U
 	return err
 }
 
-const isTaskOpen = `-- name: IsTaskOpen :one
-SELECT EXISTS (SELECT 1 FROM tasks WHERE id = $1 AND state NOT IN ('done', 'canceled'))
+const insertRepairTask = `-- name: InsertRepairTask :exec
+INSERT INTO repair_tasks (task_id, branch_key) VALUES ($1, $2)
 `
 
-func (q *Queries) IsTaskOpen(ctx context.Context, id uuid.UUID) (bool, error) {
-	row := q.db.QueryRow(ctx, isTaskOpen, id)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
+type InsertRepairTaskParams struct {
+	TaskID    uuid.UUID
+	BranchKey string
+}
+
+func (q *Queries) InsertRepairTask(ctx context.Context, arg InsertRepairTaskParams) error {
+	_, err := q.db.Exec(ctx, insertRepairTask, arg.TaskID, arg.BranchKey)
+	return err
 }
 
 const listDefaultBranchChecks = `-- name: ListDefaultBranchChecks :many
@@ -183,22 +186,24 @@ func (q *Queries) ListHeldMergeChecks(ctx context.Context) ([]ListHeldMergeCheck
 }
 
 const listOpenRepairTasks = `-- name: ListOpenRepairTasks :many
-SELECT p.id AS project_id, p.repository_url, t.id AS task_id
-FROM default_branch_checks d
-JOIN projects p ON p.id = d.project_id
-JOIN tasks t ON t.id = d.repair_task_id
-WHERE p.default_branch = $1 AND t.state NOT IN ('done', 'canceled')
+SELECT r.task_id, p.repository_url, p.default_branch
+FROM repair_tasks r
+JOIN tasks t ON t.id = r.task_id
+JOIN projects p ON p.id = t.project_id
+WHERE r.branch_key = $1 AND t.state NOT IN ('done', 'canceled')
 ORDER BY t.number
 `
 
 type ListOpenRepairTasksRow struct {
-	ProjectID     uuid.UUID
-	RepositoryUrl string
 	TaskID        uuid.UUID
+	RepositoryUrl string
+	DefaultBranch string
 }
 
-func (q *Queries) ListOpenRepairTasks(ctx context.Context, defaultBranch string) ([]ListOpenRepairTasksRow, error) {
-	rows, err := q.db.Query(ctx, listOpenRepairTasks, defaultBranch)
+// With what the project of each task names now: a task of a project that moved
+// to another branch repairs that branch no longer.
+func (q *Queries) ListOpenRepairTasks(ctx context.Context, branchKey string) ([]ListOpenRepairTasksRow, error) {
+	rows, err := q.db.Query(ctx, listOpenRepairTasks, branchKey)
 	if err != nil {
 		return nil, err
 	}
@@ -206,7 +211,7 @@ func (q *Queries) ListOpenRepairTasks(ctx context.Context, defaultBranch string)
 	items := []ListOpenRepairTasksRow{}
 	for rows.Next() {
 		var i ListOpenRepairTasksRow
-		if err := rows.Scan(&i.ProjectID, &i.RepositoryUrl, &i.TaskID); err != nil {
+		if err := rows.Scan(&i.TaskID, &i.RepositoryUrl, &i.DefaultBranch); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
