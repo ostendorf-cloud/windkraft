@@ -118,10 +118,18 @@ func title(t string) string {
 }
 
 // payloadOf is the body of a push. A message about a runner has no task: its
-// title is the name of the runner.
-func payloadOf(n engine.Notification, locale string) gen.PushPayload {
+// title is the name of the runner. A push for several notifications names one
+// of them and leads to none.
+func payloadOf(m notify.Message, locale string) gen.PushPayload {
+	n := m.Notification
 	p := gen.PushPayload{Title: title(n.Title), Reason: reasonOf(n), Locale: locale, Secret: notify.Secret(n)}
+	if n.Level != "" {
+		level := gen.NotificationLevel(n.Level)
+		p.Level = &level
+	}
 	switch {
+	case m.Count > 1:
+		p.Reason, p.Count, p.Secret = gen.NotificationReasonGrouped, &m.Count, nil
 	case n.Kind == engine.NotifyRunnerNotReady:
 		cause := gen.RunnerNotReadyCause(n.Reason)
 		p.RunnerId, p.Cause = &n.RunnerID, &cause
@@ -150,7 +158,7 @@ func reasonOf(n engine.Notification) gen.NotificationReason {
 
 // Send pushes a notification to the subscription of a delivery. A
 // subscription the push service reports as gone (404 or 410) is removed.
-func (s *Service) Send(ctx context.Context, d notify.Delivery, n engine.Notification) notify.Result {
+func (s *Service) Send(ctx context.Context, d notify.Delivery, m notify.Message) notify.Result {
 	if !s.Enabled() {
 		return notify.Result{Gone: true, Detail: "push is off"}
 	}
@@ -166,15 +174,19 @@ func (s *Service) Send(ctx context.Context, d notify.Delivery, n engine.Notifica
 		s.logger.ErrorContext(ctx, "push: load subscription", "subscription_id", *d.PushSubscriptionID, "error", err)
 		return notify.Result{Retry: true, Detail: "database error"}
 	}
-	payload, err := json.Marshal(payloadOf(n, sub.Locale))
+	payload, err := json.Marshal(payloadOf(m, sub.Locale))
 	if err != nil {
 		return notify.Result{Detail: "encode the payload"}
+	}
+	urgency := webpush.UrgencyNormal
+	if m.Level == engine.LevelUrgent {
+		urgency = webpush.UrgencyHigh
 	}
 	resp, err := webpush.SendNotificationWithContext(ctx, payload, &webpush.Subscription{
 		Endpoint: sub.Endpoint, Keys: webpush.Keys{Auth: sub.Auth, P256dh: sub.P256dh},
 	}, &webpush.Options{
 		HTTPClient: s.client, Subscriber: s.subject, VAPIDPublicKey: s.public, VAPIDPrivateKey: s.private,
-		TTL: 24 * 3600, Urgency: webpush.UrgencyNormal,
+		TTL: 24 * 3600, Urgency: urgency,
 	})
 	if err != nil {
 		// The error can name the endpoint: log the ID of the subscription only.

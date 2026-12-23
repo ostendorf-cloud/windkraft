@@ -145,6 +145,7 @@ export const notificationReasons = listOf<Schemas['NotificationReason']>({
   done: true,
   runner_not_ready: true,
   secret_caught: true,
+  grouped: true,
 })
 
 export const runnerNotReadyCauses = listOf<Schemas['RunnerNotReadyCause']>({

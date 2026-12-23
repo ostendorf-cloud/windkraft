@@ -7,6 +7,16 @@
 // caused it. One worker then makes a delivery for each channel of each user
 // and sends it. The state of a delivery is in the database, so a failed send
 // is tried again, also after a restart. Delivery is at least once.
+//
+// The webhook sends at once. A push follows the level of the item: a normal one
+// is not pushed, an urgent one goes out at once, and every other one waits for
+// Release, which holds it back while the person is away or in quiet hours,
+// drops what was answered and bundles what came within 5 minutes of a push.
+//
+// A further channel needs four things: a sender in Options.Channels, its value
+// in the check of notification_deliveries.channel, its own expand query next to
+// ExpandPushDeliveries, and released_at left null for everything but urgent.
+// Release then handles it like push.
 package notify
 
 import (
@@ -45,6 +55,14 @@ type Delivery struct {
 	Attempt int
 }
 
+// Message is what a channel sends.
+type Message struct {
+	engine.Notification
+	// Count is how many notifications the message stands for: 1, or more when
+	// others were merged into it. Notification is then one of them.
+	Count int
+}
+
 // Result is what a channel reports about one send.
 type Result struct {
 	// OK: the receiver took the message.
@@ -60,7 +78,7 @@ type Result struct {
 
 // Channel sends a delivery. A channel must not block longer than its context.
 type Channel interface {
-	Send(ctx context.Context, d Delivery, n engine.Notification) Result
+	Send(ctx context.Context, d Delivery, m Message) Result
 }
 
 // Defaults of the worker.
@@ -79,6 +97,14 @@ const (
 	passTimeout     = 5 * time.Minute
 	maxDetail       = 200
 	maxTitle        = 200
+
+	// bundleWindow is the shortest time between two pushes to a person that are
+	// not urgent. What comes in between goes out as one.
+	bundleWindow = 5 * time.Minute
+	// maxUrgent is how many notifications of the installation are urgent within
+	// urgentWindow at most. The others become important.
+	maxUrgent    = 3
+	urgentWindow = 24 * time.Hour
 )
 
 // DefaultBackoff is the wait after the first, second and further failed sends.
@@ -157,9 +183,13 @@ func (s *Service) Notify(ctx context.Context, tx *sqlcgen.Queries, n engine.Noti
 		}
 		return nil
 	}
+	var level *string
+	if n.Level != "" {
+		level = ptr(string(n.Level))
+	}
 	p := sqlcgen.InsertNotificationParams{
-		Audience: string(n.Audience),
-		Kind:     string(n.Kind), Reason: reason,
+		Level: level, Audience: string(n.Audience),
+		Kind: string(n.Kind), Reason: reason,
 		Title: n.Title, CreatedAt: n.OccurredAt,
 	}
 	if n.TaskID != uuid.Nil {
@@ -241,14 +271,18 @@ func (s *Service) work(ctx context.Context) {
 	}
 }
 
-// pass makes the deliveries of new notifications, sends what is due and
-// removes what is old.
+// pass makes the deliveries of new notifications, releases the pushes whose
+// turn came, sends what is due and removes what is old.
 func (s *Service) pass(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, passTimeout)
 	defer cancel()
 	if err := s.Expand(ctx); err != nil {
 		s.logger.ErrorContext(ctx, "notify: expand", "error", err)
 		return
+	}
+	if err := s.Release(ctx); err != nil {
+		// What is released already, and every webhook, still goes out.
+		s.logger.ErrorContext(ctx, "notify: release", "error", err)
 	}
 	for ctx.Err() == nil {
 		n, err := s.SendDue(ctx)
@@ -272,7 +306,7 @@ func (s *Service) pass(ctx context.Context) {
 
 // Expand makes the deliveries of the notifications that have none yet: one for
 // each push subscription and one for each enabled webhook. Running it twice
-// makes each delivery once.
+// makes each delivery once. It applies the daily limit of urgent ones first.
 func (s *Service) Expand(ctx context.Context) error {
 	for {
 		var count int
@@ -285,6 +319,9 @@ func (s *Service) Expand(ctx context.Context) error {
 			count = len(ids)
 			if count == 0 {
 				return nil
+			}
+			if err := limitUrgent(ctx, q, ids, now); err != nil {
+				return err
 			}
 			if _, ok := s.channels[ChannelPush]; ok {
 				if err := q.ExpandPushDeliveries(ctx, sqlcgen.ExpandPushDeliveriesParams{At: now, Ids: ids}); err != nil {
@@ -310,8 +347,88 @@ func (s *Service) Expand(ctx context.Context) error {
 	}
 }
 
-// SendDue claims the deliveries that are due, sends them and records the
-// results. It returns how many it claimed.
+// limitUrgent keeps the oldest urgent notifications of the batch urgent while
+// the limit has room, and makes the others important.
+func limitUrgent(ctx context.Context, q *sqlcgen.Queries, ids []uuid.UUID, now time.Time) error {
+	urgent, err := q.HasUrgent(ctx, ids)
+	if err != nil {
+		return fmt.Errorf("look for urgent notifications: %w", err)
+	}
+	if !urgent {
+		return nil
+	}
+	// Held until the transaction ends: another server counts after this one.
+	if err := q.LockUrgentLimit(ctx); err != nil {
+		return fmt.Errorf("lock the urgent limit: %w", err)
+	}
+	used, err := q.CountUrgent(ctx, now.Add(-urgentWindow))
+	if err != nil {
+		return fmt.Errorf("count urgent notifications: %w", err)
+	}
+	keep := int32(max(0, maxUrgent-used)) //nolint:gosec // At most maxUrgent.
+	if err := q.DemoteUrgent(ctx, sqlcgen.DemoteUrgentParams{Ids: ids, Keep: keep}); err != nil {
+		return fmt.Errorf("demote urgent notifications: %w", err)
+	}
+	return nil
+}
+
+// Release gives the pushes that wait and are due their turn, one person at a
+// time. It skips what is not needed any more, holds back what a person who is
+// away or in quiet hours would get, keeps 5 minutes between two pushes and
+// merges what came in between.
+func (s *Service) Release(ctx context.Context) error {
+	now := s.now()
+	users, err := sqlcgen.New(s.pool).ListUsersToRelease(ctx, now)
+	if err != nil {
+		return fmt.Errorf("list users: %w", err)
+	}
+	for _, user := range users {
+		err := db.InTx(ctx, s.pool, func(q *sqlcgen.Queries) error { return s.releaseUser(ctx, q, user, now) })
+		if err != nil {
+			return fmt.Errorf("release the pushes of user %s: %w", user, err)
+		}
+	}
+	return nil
+}
+
+func (s *Service) releaseUser(ctx context.Context, q *sqlcgen.Queries, user uuid.UUID, now time.Time) error {
+	row, err := q.LockUserToRelease(ctx, user)
+	if db.IsNoRows(err) {
+		return nil // Another server has it.
+	}
+	if err != nil {
+		return fmt.Errorf("lock user: %w", err)
+	}
+	if err := q.SkipDeliveries(ctx, sqlcgen.SkipDeliveriesParams{UserID: user, At: now}); err != nil {
+		return fmt.Errorf("skip deliveries: %w", err)
+	}
+	// Nothing is moved, so a changed setting counts from the next pass.
+	if row.AwayUntil != nil && now.Before(*row.AwayUntil) {
+		return nil
+	}
+	if row.QuietFrom != nil && row.QuietTo != nil && row.QuietTimeZone != nil {
+		zone, err := time.LoadLocation(*row.QuietTimeZone)
+		if err != nil {
+			s.logger.WarnContext(ctx, "notify: unknown time zone, quiet hours are ignored", "user_id", user, "time_zone", *row.QuietTimeZone)
+		} else if quiet(now, int(*row.QuietFrom), int(*row.QuietTo), zone) {
+			return nil
+		}
+	}
+	recent, err := q.ReleasedSince(ctx, sqlcgen.ReleasedSinceParams{UserID: user, Since: now.Add(-bundleWindow)})
+	if err != nil {
+		return fmt.Errorf("look for the last push: %w", err)
+	}
+	if recent {
+		return nil
+	}
+	if err := q.ReleaseDeliveries(ctx, sqlcgen.ReleaseDeliveriesParams{UserID: user, At: now}); err != nil {
+		return fmt.Errorf("release deliveries: %w", err)
+	}
+	return nil
+}
+
+// SendDue claims the released deliveries that are due, sends them and records
+// the results. It returns how many it claimed.
 func (s *Service) SendDue(ctx context.Context) (int, error) {
 	q := sqlcgen.New(s.pool)
 	rows, err := q.ClaimDeliveries(ctx, sqlcgen.ClaimDeliveriesParams{ClaimedAt: s.now(), MaxRows: batchSize})
@@ -350,20 +467,23 @@ func (s *Service) deliver(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.C
 	if row.Reason != nil {
 		n.Reason = *row.Reason
 	}
+	n.Level = engine.Level(deref(row.Level))
 	var res Result
 	if ch, ok := s.channels[row.Channel]; ok {
-		res = ch.Send(ctx, d, n)
+		res = ch.Send(ctx, d, Message{Notification: n, Count: 1 + int(row.Merged)})
 	} else {
 		res = Result{Gone: true, Detail: "channel off"}
 	}
-	if err := s.record(ctx, q, d, res); err != nil {
+	// A push that is not urgent is checked again before the next try.
+	recheck := d.Channel != ChannelWebhook && n.Level != engine.LevelUrgent
+	if err := s.record(ctx, q, d, recheck, res); err != nil {
 		// The lease runs out and the delivery is sent again.
 		s.logger.ErrorContext(ctx, "notify: record the result", "delivery_id", d.ID, "error", err)
 	}
 }
 
 // record saves what a send came to.
-func (s *Service) record(ctx context.Context, q *sqlcgen.Queries, d Delivery, res Result) error {
+func (s *Service) record(ctx context.Context, q *sqlcgen.Queries, d Delivery, recheck bool, res Result) error {
 	detail := cut(res.Detail, maxDetail)
 	switch {
 	case res.OK:
@@ -372,6 +492,9 @@ func (s *Service) record(ctx context.Context, q *sqlcgen.Queries, d Delivery, re
 		return q.MarkFailed(ctx, sqlcgen.MarkFailedParams{ID: d.ID, LastError: ptr("gone")})
 	case res.Retry && d.Attempt < MaxAttempts:
 		wait := s.backoff[min(d.Attempt-1, len(s.backoff)-1)]
+		if recheck {
+			return q.MarkRetryUnreleased(ctx, sqlcgen.MarkRetryUnreleasedParams{ID: d.ID, NextAttemptAt: s.now().Add(wait), LastError: &detail})
+		}
 		return q.MarkRetry(ctx, sqlcgen.MarkRetryParams{ID: d.ID, NextAttemptAt: s.now().Add(wait), LastError: &detail})
 	default:
 		s.logger.WarnContext(ctx, "notify: giving up", "delivery_id", d.ID, "channel", d.Channel, "user_id", d.UserID, "attempts", d.Attempt)

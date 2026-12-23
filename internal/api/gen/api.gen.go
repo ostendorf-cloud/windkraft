@@ -730,9 +730,31 @@ func (e MessageState) Valid() bool {
 	}
 }
 
+// Defines values for NotificationLevel.
+const (
+	NotificationLevelImportant NotificationLevel = "important"
+	NotificationLevelNormal    NotificationLevel = "normal"
+	NotificationLevelUrgent    NotificationLevel = "urgent"
+)
+
+// Valid indicates whether the value is a known member of the NotificationLevel enum.
+func (e NotificationLevel) Valid() bool {
+	switch e {
+	case NotificationLevelImportant:
+		return true
+	case NotificationLevelNormal:
+		return true
+	case NotificationLevelUrgent:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for NotificationReason.
 const (
 	NotificationReasonDone           NotificationReason = "done"
+	NotificationReasonGrouped        NotificationReason = "grouped"
 	NotificationReasonHumanStep      NotificationReason = "human_step"
 	NotificationReasonNeedsAttention NotificationReason = "needs_attention"
 	NotificationReasonRunnerNotReady NotificationReason = "runner_not_ready"
@@ -743,6 +765,8 @@ const (
 func (e NotificationReason) Valid() bool {
 	switch e {
 	case NotificationReasonDone:
+		return true
+	case NotificationReasonGrouped:
 		return true
 	case NotificationReasonHumanStep:
 		return true
@@ -793,6 +817,30 @@ func (e NotificationWebhookPayloadEvent) Valid() bool {
 	case TaskDone:
 		return true
 	case TaskNeedsPerson:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for NotificationWebhookPayloadLevel.
+const (
+	NotificationWebhookPayloadLevelImportant   NotificationWebhookPayloadLevel = "important"
+	NotificationWebhookPayloadLevelLessThannil NotificationWebhookPayloadLevel = "<nil>"
+	NotificationWebhookPayloadLevelNormal      NotificationWebhookPayloadLevel = "normal"
+	NotificationWebhookPayloadLevelUrgent      NotificationWebhookPayloadLevel = "urgent"
+)
+
+// Valid indicates whether the value is a known member of the NotificationWebhookPayloadLevel enum.
+func (e NotificationWebhookPayloadLevel) Valid() bool {
+	switch e {
+	case NotificationWebhookPayloadLevelImportant:
+		return true
+	case NotificationWebhookPayloadLevelLessThannil:
+		return true
+	case NotificationWebhookPayloadLevelNormal:
+		return true
+	case NotificationWebhookPayloadLevelUrgent:
 		return true
 	default:
 		return false
@@ -3635,15 +3683,29 @@ type NewTask struct {
 	Title   string  `json:"title"`
 }
 
+// NotificationLevel How urgent an item is that needs a person. `normal`: it waits in the
+// inbox and nothing is pushed. `important`: it is pushed after 2 minutes,
+// unless it is answered by then. `urgent`: it is pushed at once, also in
+// quiet hours and during an absence.
+type NotificationLevel string
+
 // NotificationPreferences defines model for NotificationPreferences.
 type NotificationPreferences struct {
+	// AwayUntil Until then only urgent messages are pushed. It must be in the future when it is set. A time that has passed reads as `null`.
+	AwayUntil *time.Time `json:"away_until"`
+
+	// IncludeOperator Whether items of the operator are sent too, on both channels.
 	IncludeOperator bool `json:"include_operator"`
+
+	// QuietHours The hours of every day in which only urgent messages are pushed, or `null` for none. The webhook is not held back.
+	QuietHours *QuietHours `json:"quiet_hours"`
 }
 
 // NotificationReason Why a notification was sent. `human_step` and `needs_attention` are
 // the reasons of `InboxReason`. `done`: the task is done.
 // `runner_not_ready`: a runner cannot prepare runs. It is about no task.
 // `secret_caught`: a runner found a secret in a run; see `secret`.
+// `grouped`: one push that stands for several notifications, see `count`.
 type NotificationReason string
 
 // NotificationSecret The secret a runner caught. It names the login to replace and never holds the value.
@@ -3675,8 +3737,11 @@ type NotificationWebhookPayload struct {
 	Event NotificationWebhookPayloadEvent `json:"event"`
 
 	// Id The ID of the notification.
-	Id         openapi_types.UUID `json:"id"`
-	OccurredAt time.Time          `json:"occurred_at"`
+	Id openapi_types.UUID `json:"id"`
+
+	// Level How urgent the item is, see `NotificationLevel`. `null` for `task.done`. The webhook is called at once for every level.
+	Level      *NotificationWebhookPayloadLevel `json:"level"`
+	OccurredAt time.Time                        `json:"occurred_at"`
 
 	// Reason Why a person is needed. `null` for `task.done`. `secret_caught` comes with the event `task.needs_person`, also for a run without a task.
 	Reason *NotificationWebhookPayloadReason `json:"reason"`
@@ -3695,6 +3760,9 @@ type NotificationWebhookPayload struct {
 
 // NotificationWebhookPayloadEvent defines model for NotificationWebhookPayload.Event.
 type NotificationWebhookPayloadEvent string
+
+// NotificationWebhookPayloadLevel How urgent the item is, see `NotificationLevel`. `null` for `task.done`. The webhook is called at once for every level.
+type NotificationWebhookPayloadLevel string
 
 // NotificationWebhookPayloadReason Why a person is needed. `null` for `task.done`. `secret_caught` comes with the event `task.needs_person`, also for a run without a task.
 type NotificationWebhookPayloadReason string
@@ -3996,13 +4064,23 @@ type PushPayload struct {
 	// host cannot be reached. `disk`: the disk is full, read-only or broken.
 	// `preflight`: the check of the host failed (agent program, required
 	// plugin or commit signing).
-	Cause  *RunnerNotReadyCause `json:"cause,omitempty"`
-	Locale string               `json:"locale"`
+	Cause *RunnerNotReadyCause `json:"cause,omitempty"`
+
+	// Count Present only for the reason `grouped`: how many notifications the push stands for. `title` is then the title of one of them, and `task_id`, `task_number`, `runner_id` and `cause` are absent.
+	Count *int `json:"count,omitempty"`
+
+	// Level How urgent an item is that needs a person. `normal`: it waits in the
+	// inbox and nothing is pushed. `important`: it is pushed after 2 minutes,
+	// unless it is answered by then. `urgent`: it is pushed at once, also in
+	// quiet hours and during an absence.
+	Level  *NotificationLevel `json:"level,omitempty"`
+	Locale string             `json:"locale"`
 
 	// Reason Why a notification was sent. `human_step` and `needs_attention` are
 	// the reasons of `InboxReason`. `done`: the task is done.
 	// `runner_not_ready`: a runner cannot prepare runs. It is about no task.
 	// `secret_caught`: a runner found a secret in a run; see `secret`.
+	// `grouped`: one push that stands for several notifications, see `count`.
 	Reason NotificationReason `json:"reason"`
 
 	// RunnerId Present only for `runner_not_ready`.
@@ -4076,6 +4154,24 @@ type QuestionOption struct {
 
 	// Label Example: Cursor
 	Label string `json:"label"`
+}
+
+// QuietHours One range of the day, in a time zone. It runs over midnight when `from` is later than `to`.
+type QuietHours struct {
+	// From The start as `HH:MM`, different from `to`.
+	//
+	// Example: 22:00
+	From string `json:"from"`
+
+	// TimeZone The IANA name of the time zone.
+	//
+	// Example: Europe/Berlin
+	TimeZone string `json:"time_zone"`
+
+	// To The end as `HH:MM`. It is no longer quiet at this minute.
+	//
+	// Example: 07:00
+	To string `json:"to"`
 }
 
 // Release defines model for Release.
@@ -7144,7 +7240,7 @@ type ServerInterface interface {
 	// GetMyNotifications Read my notification preferences
 	// (GET /me/notifications)
 	GetMyNotifications(w http.ResponseWriter, r *http.Request)
-	// PutMyNotifications Choose whether to receive operator notifications too
+	// PutMyNotifications Set how the signed-in user is notified
 	// (PUT /me/notifications)
 	PutMyNotifications(w http.ResponseWriter, r *http.Request)
 	// ListAPITokens List the API tokens of the signed-in user
@@ -16967,7 +17063,7 @@ type StrictServerInterface interface {
 	// GetMyNotifications Read my notification preferences
 	// (GET /me/notifications)
 	GetMyNotifications(ctx context.Context, request GetMyNotificationsRequestObject) (GetMyNotificationsResponseObject, error)
-	// PutMyNotifications Choose whether to receive operator notifications too
+	// PutMyNotifications Set how the signed-in user is notified
 	// (PUT /me/notifications)
 	PutMyNotifications(ctx context.Context, request PutMyNotificationsRequestObject) (PutMyNotificationsResponseObject, error)
 	// ListAPITokens List the API tokens of the signed-in user

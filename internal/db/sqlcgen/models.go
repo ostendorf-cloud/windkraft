@@ -297,6 +297,7 @@ type Notification struct {
 	Audience   string
 	RunnerID   *uuid.UUID
 	Secret     []byte
+	Level      *string
 }
 
 type NotificationDelivery struct {
@@ -313,6 +314,8 @@ type NotificationDelivery struct {
 	DeliveredAt        *time.Time
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
+	ReleasedAt         *time.Time
+	MergedInto         *uuid.UUID
 }
 
 type Project struct {
@@ -716,6 +719,10 @@ type User struct {
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
 	NotifyOperator bool
+	QuietFrom      *int16
+	QuietTo        *int16
+	QuietTimeZone  *string
+	AwayUntil      *time.Time
 }
 
 type UserWebhook struct {

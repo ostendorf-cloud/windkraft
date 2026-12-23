@@ -398,12 +398,15 @@ paths:
     put:
       tags: [notifications]
       operationId: putMyNotifications
-      summary: Choose whether to receive operator notifications too
-      description: The default includes owner items and completed tasks.
+      summary: Set how the signed-in user is notified
+      description: |
+        Replaces all three values: whether operator items are included, the
+        quiet hours and the absence. The default includes owner items and
+        completed tasks, has no quiet hours and no absence.
       security:
         - session: []
       requestBody:
-        description: The preference for both channels.
+        description: The preferences.
         required: true
         content:
           application/json:
@@ -4153,9 +4156,37 @@ components:
         reason: { type: string, minLength: 1, maxLength: 500 }
     NotificationPreferences:
       type: object
-      required: [include_operator]
+      required: [include_operator, quiet_hours, away_until]
       properties:
-        include_operator: { type: boolean }
+        include_operator: { type: boolean, description: "Whether items of the operator are sent too, on both channels." }
+        quiet_hours:
+          nullable: true
+          description: The hours of every day in which only urgent messages are pushed, or `null` for none. The webhook is not held back.
+          allOf:
+            - $ref: "#/components/schemas/QuietHours"
+        away_until:
+          type: string
+          format: date-time
+          nullable: true
+          description: >-
+            Until then only urgent messages are pushed. It must be in the future when it is set. A time that has
+            passed reads as `null`.
+    QuietHours:
+      type: object
+      description: One range of the day, in a time zone. It runs over midnight when `from` is later than `to`.
+      required: [from, to, time_zone]
+      properties:
+        from: { type: string, description: "The start as `HH:MM`, different from `to`.", example: "22:00" }
+        to: { type: string, description: "The end as `HH:MM`. It is no longer quiet at this minute.", example: "07:00" }
+        time_zone: { type: string, description: "The IANA name of the time zone.", example: Europe/Berlin }
+    NotificationLevel:
+      type: string
+      description: |
+        How urgent an item is that needs a person. `normal`: it waits in the
+        inbox and nothing is pushed. `important`: it is pushed after 2 minutes,
+        unless it is answered by then. `urgent`: it is pushed at once, also in
+        quiet hours and during an absence.
+      enum: [normal, important, urgent]
     AttentionAudience:
       type: string
       enum: [owner, operator]
@@ -5159,7 +5190,8 @@ components:
         the reasons of `InboxReason`. `done`: the task is done.
         `runner_not_ready`: a runner cannot prepare runs. It is about no task.
         `secret_caught`: a runner found a secret in a run; see `secret`.
-      enum: [human_step, needs_attention, done, runner_not_ready, secret_caught]
+        `grouped`: one push that stands for several notifications, see `count`.
+      enum: [human_step, needs_attention, done, runner_not_ready, secret_caught, grouped]
     NotificationSecret:
       type: object
       description: The secret a runner caught. It names the login to replace and never holds the value.
@@ -6075,6 +6107,13 @@ components:
         cause: { $ref: "#/components/schemas/RunnerNotReadyCause" }
         locale: { type: string }
         secret: { $ref: "#/components/schemas/NotificationSecret" }
+        level: { $ref: "#/components/schemas/NotificationLevel" }
+        count:
+          type: integer
+          minimum: 2
+          description: >-
+            Present only for the reason `grouped`: how many notifications the push stands for. `title` is then the
+            title of one of them, and `task_id`, `task_number`, `runner_id` and `cause` are absent.
 
     Webhook:
       type: object
@@ -6130,7 +6169,7 @@ components:
         and `X-Windkraft-Signature` (`sha256=` and the hex HMAC-SHA256 of the body
         under the secret). A delivery arrives at least once: drop a repeated
         `X-Windkraft-Delivery`.
-      required: [id, event, reason, task, secret, occurred_at]
+      required: [id, event, reason, level, task, secret, occurred_at]
       properties:
         id: { type: string, format: uuid, description: The ID of the notification. }
         event:
@@ -6143,6 +6182,13 @@ components:
           description: >-
             Why a person is needed. `null` for `task.done`. `secret_caught` comes with the event
             `task.needs_person`, also for a run without a task.
+        level:
+          type: string
+          nullable: true
+          enum: [normal, important, urgent, null]
+          description: >-
+            How urgent the item is, see `NotificationLevel`. `null` for `task.done`. The webhook is called at once for
+            every level.
         secret:
           nullable: true
           description: Set for `secret_caught`, `null` otherwise.

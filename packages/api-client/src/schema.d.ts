@@ -176,8 +176,10 @@ export interface paths {
          */
         get: operations["getMyNotifications"];
         /**
-         * Choose whether to receive operator notifications too
-         * @description The default includes owner items and completed tasks.
+         * Set how the signed-in user is notified
+         * @description Replaces all three values: whether operator items are included, the
+         *     quiet hours and the absence. The default includes owner items and
+         *     completed tasks, has no quiet hours and no absence.
          */
         put: operations["putMyNotifications"];
         post?: never;
@@ -3361,8 +3363,42 @@ export interface components {
             reason: string;
         };
         NotificationPreferences: {
+            /** @description Whether items of the operator are sent too, on both channels. */
             include_operator: boolean;
+            /** @description The hours of every day in which only urgent messages are pushed, or `null` for none. The webhook is not held back. */
+            quiet_hours: components["schemas"]["QuietHours"] | null;
+            /**
+             * Format: date-time
+             * @description Until then only urgent messages are pushed. It must be in the future when it is set. A time that has passed reads as `null`.
+             */
+            away_until: string | null;
         };
+        /** @description One range of the day, in a time zone. It runs over midnight when `from` is later than `to`. */
+        QuietHours: {
+            /**
+             * @description The start as `HH:MM`, different from `to`.
+             * @example 22:00
+             */
+            from: string;
+            /**
+             * @description The end as `HH:MM`. It is no longer quiet at this minute.
+             * @example 07:00
+             */
+            to: string;
+            /**
+             * @description The IANA name of the time zone.
+             * @example Europe/Berlin
+             */
+            time_zone: string;
+        };
+        /**
+         * @description How urgent an item is that needs a person. `normal`: it waits in the
+         *     inbox and nothing is pushed. `important`: it is pushed after 2 minutes,
+         *     unless it is answered by then. `urgent`: it is pushed at once, also in
+         *     quiet hours and during an absence.
+         * @enum {string}
+         */
+        NotificationLevel: "normal" | "important" | "urgent";
         /** @enum {string} */
         AttentionAudience: "owner" | "operator";
         /**
@@ -4157,9 +4193,10 @@ export interface components {
          *     the reasons of `InboxReason`. `done`: the task is done.
          *     `runner_not_ready`: a runner cannot prepare runs. It is about no task.
          *     `secret_caught`: a runner found a secret in a run; see `secret`.
+         *     `grouped`: one push that stands for several notifications, see `count`.
          * @enum {string}
          */
-        NotificationReason: "human_step" | "needs_attention" | "done" | "runner_not_ready" | "secret_caught";
+        NotificationReason: "human_step" | "needs_attention" | "done" | "runner_not_ready" | "secret_caught" | "grouped";
         /** @description The secret a runner caught. It names the login to replace and never holds the value. */
         NotificationSecret: {
             /**
@@ -5240,6 +5277,9 @@ export interface components {
             cause?: components["schemas"]["RunnerNotReadyCause"];
             locale: string;
             secret?: components["schemas"]["NotificationSecret"];
+            level?: components["schemas"]["NotificationLevel"];
+            /** @description Present only for the reason `grouped`: how many notifications the push stands for. `title` is then the title of one of them, and `task_id`, `task_number`, `runner_id` and `cause` are absent. */
+            count?: number;
         };
         /** @description The webhook of a user, without its secret. */
         Webhook: {
@@ -5299,6 +5339,11 @@ export interface components {
              * @enum {string|null}
              */
             reason: "human_step" | "needs_attention" | "secret_caught" | null;
+            /**
+             * @description How urgent the item is, see `NotificationLevel`. `null` for `task.done`. The webhook is called at once for every level.
+             * @enum {string|null}
+             */
+            level: "normal" | "important" | "urgent" | null;
             /** @description Set for `secret_caught`, `null` otherwise. */
             secret: components["schemas"]["NotificationSecret"] | null;
             /** @description `null` for `secret_caught` of a run without a task, such as a turn of a chat. */
@@ -6371,7 +6416,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description The preference for both channels. */
+        /** @description The preferences. */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["NotificationPreferences"];

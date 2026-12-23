@@ -695,6 +695,26 @@
         "dismiss": "Ich habe es kopiert",
         "waiting": "wartet auf den Versand.",
         "gone": "der Webhook wurde ausgeschaltet oder gelöscht"
+      },
+      "held": "Während der Ruhezeiten und deiner Abwesenheit werden nur dringende Nachrichten gepusht. Der Webhook wird nicht zurückgehalten.",
+      "quiet": {
+        "title": "Ruhezeiten",
+        "from": "Von",
+        "to": "Bis",
+        "zone": "Zeitzone: {zone}",
+        "zoneChanges": "Beim Speichern wird die Zeitzone dieses Browsers übernommen: {zone}.",
+        "save": "Ruhezeiten speichern",
+        "saved": "Ruhezeiten gespeichert",
+        "invalid": "Wähle zwei verschiedene Zeiten."
+      },
+      "away": {
+        "until": "Abwesend bis",
+        "save": "Abwesenheit speichern",
+        "end": "Abwesenheit beenden",
+        "active": "Du bist bis {time} abwesend.",
+        "saved": "Abwesenheit gespeichert",
+        "ended": "Abwesenheit beendet",
+        "invalid": "Wähle einen Zeitpunkt in der Zukunft."
       }
     },
     "conversation": {
@@ -1395,7 +1415,8 @@
       "unsupported": "Dieser Browser kann keine Push-Benachrichtigungen anzeigen.",
       "unconfigured": "Dieser Server verschickt keine Push-Benachrichtigungen. Wer windkraft betreibt, muss sie einrichten.",
       "denied": "Benachrichtigungen sind für diese Seite in den Einstellungen des Browsers blockiert.",
-      "failed": "Die Einstellung ließ sich nicht ändern. Versuche es erneut."
+      "failed": "Die Einstellung ließ sich nicht ändern. Versuche es erneut.",
+      "install": "Füge windkraft auf dem iPhone oder iPad zum Home-Bildschirm hinzu und öffne es von dort, um Benachrichtigungen zu erhalten."
     },
     "reason": {
       "human_step": "Aufgabe {number} wartet auf deine Antwort",
@@ -1407,7 +1428,8 @@
       "secret_github_login": "Geheimnis abgefangen: ersetze den GitHub-Login von {runner}",
       "secret_runner_token": "Geheimnis abgefangen: ersetze das Runner-Token von {runner}",
       "secret_variable": "Geheimnis abgefangen: ersetze {name} auf {runner}",
-      "secret_pattern": "Geheimnis auf {runner} abgefangen: {name}, aus einem Login, den windkraft nicht kennt"
+      "secret_pattern": "Geheimnis auf {runner} abgefangen: {name}, aus einem Login, den windkraft nicht kennt",
+      "grouped": "{count} neue Benachrichtigungen"
     },
     "cause": {
       "login": "Git-Anmeldung fehlgeschlagen",
@@ -1415,6 +1437,10 @@
       "network": "Git-Host nicht erreichbar",
       "disk": "Festplatte nicht beschreibbar",
       "preflight": "Prüfung des Hosts fehlgeschlagen"
+    },
+    "message": {
+      "urgent": "Dringend: {text}",
+      "grouped_body": "{title} und {more} weitere"
     }
   },
   "usage": {

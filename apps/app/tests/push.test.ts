@@ -14,6 +14,12 @@ import {
   subscriptionBody,
   writeStored,
 } from '../app/utils/push'
+import {
+  awayFromInput,
+  isQuietRange,
+  runningAbsence,
+  toLocalInput,
+} from '../app/utils/notification-preferences'
 import { forgetSubscription, reconcileSubscription } from '../app/utils/push-device'
 import { needsResync, queryKeysForEvents } from '../app/utils/live-events'
 
@@ -30,7 +36,7 @@ const worker = sandbox.module.exports as unknown as {
     base?: string,
   ) => {
     title: string
-    options: { tag: string; data: { url: string } }
+    options: { tag: string; data: { url: string }; renotify?: boolean; requireInteraction?: boolean }
   }
   taskPath: (address: string) => string | null
   findTaskWindow: (windows: { url: string }[], address: string) => { url: string } | null
@@ -38,7 +44,17 @@ const worker = sandbox.module.exports as unknown as {
     payload: Record<string, unknown>,
     texts: Record<string, { reasons: Record<string, string> }>,
     base?: string,
-  ) => { title: string; options: { body: string; tag: string; data: { url: string }; lang: string } }
+  ) => {
+    title: string
+    options: {
+      body: string
+      tag: string
+      data: { url: string }
+      lang: string
+      renotify?: boolean
+      requireInteraction?: boolean
+    }
+  }
 }
 const texts = require('../public/push-texts.json') as Record<
   string,
@@ -79,6 +95,39 @@ describe('pushState', () => {
     expect(pushState({ ...ok, permission: 'denied' }, 'key', false)).toBe('denied')
     expect(pushState(ok, 'key', false)).toBe('off')
     expect(pushState({ ...ok, permission: 'granted' }, 'key', true)).toBe('on')
+  })
+
+  it('asks for the Home Screen on an iPhone that has no push in the browser', () => {
+    const none = { ...ok, hasPushManager: false, hasNotification: false }
+    expect(pushState({ ...none, standalone: false }, null, false)).toBe('install')
+    // On the Home Screen already, or no iPhone: there is nothing to add.
+    expect(pushState({ ...none, standalone: true }, null, false)).toBe('unsupported')
+    expect(pushState(none, null, false)).toBe('unsupported')
+    expect(pushState({ ...ok, standalone: false }, 'key', false)).toBe('off')
+  })
+})
+
+describe('quiet hours and the absence', () => {
+  const now = Date.parse('2026-12-23T12:00:00Z')
+
+  it('needs two different times', () => {
+    expect(isQuietRange('22:00', '07:00')).toBe(true)
+    expect(isQuietRange('07:00', '07:00')).toBe(false)
+    expect(isQuietRange('', '07:00')).toBe(false)
+  })
+
+  it('takes an end in the future only', () => {
+    const later = toLocalInput('2026-12-24T08:30:00Z')
+    expect(awayFromInput(later, now)).toBe('2026-12-24T08:30:00.000Z')
+    expect(awayFromInput(toLocalInput('2026-12-23T11:00:00Z'), now)).toBeNull()
+    expect(awayFromInput('', now)).toBeNull()
+    expect(toLocalInput(null)).toBe('')
+  })
+
+  it('drops an absence that is over, so that the next save is not refused', () => {
+    expect(runningAbsence('2026-12-23T13:00:00Z', now)).toBe('2026-12-23T13:00:00Z')
+    expect(runningAbsence('2026-12-23T12:00:00Z', now)).toBeNull()
+    expect(runningAbsence(null, now)).toBeNull()
   })
 })
 
@@ -217,6 +266,37 @@ describe('the service worker', () => {
       expect(alone.title).toContain(want)
       expect(alone.options.data.url).toBe(`/app/${locale}`)
     }
+  })
+
+  it.each([
+    ['en-US', '3 new notifications', 'Fix the login and 2 more'],
+    ['de-DE', '3 neue Benachrichtigungen', 'Fix the login und 2 weitere'],
+  ])('shows several items as one that leads to the inbox, in %s', (locale, title, body) => {
+    const grouped = { title: 'Fix the login', reason: 'grouped', count: 3, level: 'important', locale }
+    const note = worker.buildNotification(grouped, texts, '/app/')
+    expect(note.title).toBe(title)
+    expect(note.options).toMatchObject({
+      body,
+      tag: 'grouped',
+      renotify: true,
+      data: { url: `/app/${locale}/inbox` },
+    })
+    expect(note.options.requireInteraction).toBeUndefined()
+    // Without the texts it still leads to the inbox.
+    expect(worker.buildNotification(grouped, {}, '/app/').options.data.url).toBe(`/app/${locale}/inbox`)
+  })
+
+  it.each([
+    ['en-US', 'Urgent: Task 42 waits for your answer'],
+    ['de-DE', 'Dringend: Aufgabe 42 wartet auf deine Antwort'],
+  ])('marks an urgent one and keeps it on the screen, in %s', (locale, title) => {
+    const note = worker.buildNotification({ ...payload, level: 'urgent', locale }, texts)
+    expect(note.title).toBe(title)
+    expect(note.options).toMatchObject({ tag: 'task-t1', renotify: true, requireInteraction: true })
+    expect(note.options.data.url).toBe(`/${locale}/tasks/t1`)
+    const important = worker.buildNotification({ ...payload, level: 'important', locale }, texts)
+    expect(important.options.renotify).toBeUndefined()
+    expect(important.options.requireInteraction).toBeUndefined()
   })
 
   it('fills named placeholders and leaves unknown ones', () => {

@@ -871,6 +871,40 @@ test.describe('settings', () => {
     await expect(option).toBeChecked()
   })
 
+  test('quiet hours and "Away until" are saved, stay after a reload and can be ended', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 })
+    await page.goto('/en-US/settings')
+    const quiet = page.getByRole('switch', { name: 'Quiet hours' })
+    await expect(quiet).not.toBeChecked()
+    await quiet.click()
+    await expect(page.getByLabel('From')).toHaveValue('22:00')
+    await page.getByLabel('From').fill('21:30')
+    await page.getByRole('button', { name: 'Save quiet hours' }).click()
+    await expect(page.getByText('Quiet hours saved').first()).toBeVisible()
+
+    const zone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone)
+    await page.getByLabel('Away until').fill('2099-01-02T08:30')
+    await page.getByRole('button', { name: 'Save absence' }).click()
+    await expect(page.getByText('You are away until')).toBeVisible()
+
+    await page.reload()
+    await expect(quiet).toBeChecked()
+    await expect(page.getByLabel('From')).toHaveValue('21:30')
+    await expect(page.getByLabel('To', { exact: true })).toHaveValue('07:00')
+    await expect(page.getByText(`Time zone: ${zone}`)).toBeVisible()
+    await expect(page.getByLabel('Away until')).toHaveValue('2099-01-02T08:30')
+    const width = await page.evaluate(() => document.documentElement.scrollWidth)
+    expect(width).toBeLessThanOrEqual(360)
+
+    await page.getByRole('button', { name: 'End absence' }).click()
+    await expect(page.getByText('You are away until')).toBeHidden()
+    await quiet.click()
+    await expect(page.getByLabel('From')).toBeHidden()
+    await page.reload()
+    await expect(quiet).not.toBeChecked()
+    await expect(page.getByLabel('Away until')).toHaveValue('')
+  })
+
   test('the webhook is created, shows its secret once, gets a new secret and is deleted', async ({
     page,
   }) => {

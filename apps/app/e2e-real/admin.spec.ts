@@ -344,3 +344,20 @@ test.describe('settings', () => {
     await expect(page.getByTestId('default-run').getByLabel('Model')).toHaveValue('gpt-5.5')
   })
 })
+
+test.describe('notifications', () => {
+  test('quiet hours are stored by the server', async ({ page }) => {
+    await page.goto('/en-US/settings')
+    const quiet = page.getByRole('switch', { name: 'Quiet hours' })
+    await quiet.click()
+    await page.getByLabel('From').fill('23:15')
+    await page.getByRole('button', { name: 'Save quiet hours' }).click()
+    await expect(page.getByText('Quiet hours saved').first()).toBeVisible()
+    await page.reload()
+    await expect(quiet).toBeChecked()
+    await expect(page.getByLabel('From')).toHaveValue('23:15')
+    // The account is shared by the tests of the worker: leave it as it was.
+    await quiet.click()
+    await expect(page.getByLabel('From')).toBeHidden()
+  })
+})

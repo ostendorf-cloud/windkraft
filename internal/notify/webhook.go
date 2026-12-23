@@ -48,7 +48,7 @@ func NewWebhook(pool *pgxpool.Pool, client *http.Client, logger *slog.Logger) *W
 }
 
 // Send posts the notification to the URL of the user.
-func (w *Webhook) Send(ctx context.Context, d Delivery, n engine.Notification) Result {
+func (w *Webhook) Send(ctx context.Context, d Delivery, m Message) Result {
 	hook, err := sqlcgen.New(w.pool).GetUserWebhook(ctx, d.UserID)
 	if db.IsNoRows(err) || (err == nil && !hook.Enabled) {
 		return Result{Gone: true}
@@ -57,7 +57,7 @@ func (w *Webhook) Send(ctx context.Context, d Delivery, n engine.Notification) R
 		w.logger.ErrorContext(ctx, "webhook: load the webhook", "user_id", d.UserID, "error", err)
 		return Result{Retry: true, Detail: "database error"}
 	}
-	body, err := Body(d.NotificationID.String(), n)
+	body, err := Body(d.NotificationID.String(), m.Notification)
 	if err != nil {
 		return Result{Detail: "encode the body"}
 	}
@@ -105,6 +105,7 @@ func Body(notificationID string, n engine.Notification) ([]byte, error) {
 		ID         string                  `json:"id"`
 		Event      string                  `json:"event"`
 		Reason     *string                 `json:"reason"`
+		Level      *engine.Level           `json:"level"`
 		Task       *taskRef                `json:"task"`
 		Secret     *gen.NotificationSecret `json:"secret"`
 		OccurredAt string                  `json:"occurred_at"`
@@ -116,6 +117,9 @@ func Body(notificationID string, n engine.Notification) ([]byte, error) {
 	}
 	if n.Reason != "" {
 		p.Reason = &n.Reason
+	}
+	if n.Level != "" {
+		p.Level = &n.Level
 	}
 	if n.TaskID != uuid.Nil {
 		p.Task = &taskRef{ID: n.TaskID.String(), Number: n.TaskNumber, ProjectID: n.ProjectID.String(), Title: n.Title}

@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -26,13 +27,14 @@ import (
 // maxURL is the longest webhook URL.
 const maxURL = 2000
 
-// Handlers serve the webhook of the signed-in user.
+// Handlers serve the notification settings and the webhook of the signed-in user.
 type Handlers struct {
 	pool *pgxpool.Pool
+	now  func() time.Time
 }
 
 // NewHandlers returns the handlers of the webhook routes.
-func NewHandlers(pool *pgxpool.Pool) *Handlers { return &Handlers{pool: pool} }
+func NewHandlers(pool *pgxpool.Pool) *Handlers { return &Handlers{pool: pool, now: time.Now} }
 
 // sessionUser returns the user of the request when it came with a session. A
 // token must not redirect the notifications of its owner.
@@ -98,20 +100,28 @@ func (h *Handlers) load(ctx context.Context, q *sqlcgen.Queries, userID uuid.UUI
 	return out, nil
 }
 
-// GetMyNotifications reads the preference for both delivery channels.
+// GetMyNotifications reads how the user is notified. An absence that is over
+// reads as none.
 func (h *Handlers) GetMyNotifications(ctx context.Context, _ gen.GetMyNotificationsRequestObject) (gen.GetMyNotificationsResponseObject, error) {
 	id, err := sessionUser(ctx)
 	if err != nil {
 		return nil, err
 	}
-	include, err := sqlcgen.New(h.pool).GetNotifyOperator(ctx, id)
+	row, err := sqlcgen.New(h.pool).GetNotificationPreferences(ctx, id)
 	if err != nil {
 		return nil, wrap(err)
 	}
-	return gen.GetMyNotifications200JSONResponse{IncludeOperator: include}, nil
+	out := gen.NotificationPreferences{IncludeOperator: row.NotifyOperator}
+	if row.QuietFrom != nil && row.QuietTo != nil && row.QuietTimeZone != nil {
+		out.QuietHours = &gen.QuietHours{From: clockTime(*row.QuietFrom), To: clockTime(*row.QuietTo), TimeZone: *row.QuietTimeZone}
+	}
+	if row.AwayUntil != nil && row.AwayUntil.After(h.now()) {
+		out.AwayUntil = row.AwayUntil
+	}
+	return gen.GetMyNotifications200JSONResponse(out), nil
 }
 
-// PutMyNotifications sets the preference for both delivery channels.
+// PutMyNotifications replaces how the user is notified.
 func (h *Handlers) PutMyNotifications(ctx context.Context, req gen.PutMyNotificationsRequestObject) (gen.PutMyNotificationsResponseObject, error) {
 	id, err := sessionUser(ctx)
 	if err != nil {
@@ -120,11 +130,51 @@ func (h *Handlers) PutMyNotifications(ctx context.Context, req gen.PutMyNotifica
 	if req.Body == nil {
 		return nil, problem.Invalid(problem.Field("include_operator", gen.Required))
 	}
-	if err := sqlcgen.New(h.pool).SetNotifyOperator(ctx, sqlcgen.SetNotifyOperatorParams{ID: id, NotifyOperator: req.Body.IncludeOperator}); err != nil {
+	p := sqlcgen.SetNotificationPreferencesParams{ID: id, NotifyOperator: req.Body.IncludeOperator}
+	var fields []gen.FieldError
+	if hours := req.Body.QuietHours; hours != nil {
+		from, fromOK := minuteOfDay(hours.From)
+		if !fromOK {
+			fields = append(fields, problem.FieldWithDetail("quiet_hours.from", gen.InvalidFormat, "the time must be HH:MM"))
+		}
+		to, toOK := minuteOfDay(hours.To)
+		if !toOK {
+			fields = append(fields, problem.FieldWithDetail("quiet_hours.to", gen.InvalidFormat, "the time must be HH:MM"))
+		} else if fromOK && from == to {
+			fields = append(fields, problem.FieldWithDetail("quiet_hours.to", gen.InvalidFormat, "the end must differ from the start"))
+		}
+		// "Local" is the zone of the server, which is none of the person.
+		if _, err := time.LoadLocation(hours.TimeZone); err != nil || hours.TimeZone == "" || hours.TimeZone == "Local" {
+			fields = append(fields, problem.FieldWithDetail("quiet_hours.time_zone", gen.InvalidFormat, "unknown time zone"))
+		}
+		p.QuietFrom, p.QuietTo, p.QuietTimeZone = &from, &to, &hours.TimeZone
+	}
+	if until := req.Body.AwayUntil; until != nil {
+		if !until.After(h.now()) {
+			fields = append(fields, problem.FieldWithDetail("away_until", gen.InvalidFormat, "the time must be in the future"))
+		}
+		p.AwayUntil = until
+	}
+	if len(fields) > 0 {
+		return nil, problem.Invalid(fields...)
+	}
+	if err := sqlcgen.New(h.pool).SetNotificationPreferences(ctx, p); err != nil {
 		return nil, wrap(err)
 	}
 	return gen.PutMyNotifications204Response{}, nil
 }
+
+// minuteOfDay reads a time written as HH:MM.
+func minuteOfDay(value string) (int16, bool) {
+	t, err := time.Parse("15:04", value)
+	if err != nil || len(value) != len("15:04") {
+		return 0, false
+	}
+	return int16(t.Hour()*60 + t.Minute()), true //nolint:gosec // At most 1439.
+}
+
+// clockTime writes a minute of the day as HH:MM.
+func clockTime(minute int16) string { return fmt.Sprintf("%02d:%02d", minute/60, minute%60) }
 
 // GetMyWebhook returns the webhook of the user, without its secret.
 func (h *Handlers) GetMyWebhook(ctx context.Context, _ gen.GetMyWebhookRequestObject) (gen.GetMyWebhookResponseObject, error) {

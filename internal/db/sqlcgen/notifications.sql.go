@@ -17,7 +17,7 @@ WITH due AS (
     SELECT d.id FROM notification_deliveries d
     JOIN notifications n ON n.id = d.notification_id
     JOIN users u ON u.id = d.user_id
-    WHERE d.status = 'pending' AND d.next_attempt_at <= $1
+    WHERE d.status = 'pending' AND d.released_at IS NOT NULL AND d.next_attempt_at <= $1
       AND (n.kind = 'done' OR n.audience = 'owner' OR u.notify_operator)
     ORDER BY d.next_attempt_at
     LIMIT $2
@@ -30,7 +30,8 @@ WITH due AS (
     RETURNING d.id, d.notification_id, d.user_id, d.channel, d.push_subscription_id, d.attempts
 )
 SELECT c.id, c.notification_id, c.user_id, c.channel, c.push_subscription_id, c.attempts,
-       n.kind, n.reason, n.task_id, n.project_id, n.task_number, n.runner_id, n.title, n.secret, n.created_at AS occurred_at
+       n.kind, n.reason, n.task_id, n.project_id, n.task_number, n.runner_id, n.title, n.secret, n.created_at AS occurred_at,
+       n.level, (SELECT count(*) FROM notification_deliveries m WHERE m.merged_into = c.id AND m.status = 'merged') AS merged
 FROM claimed c
 JOIN notifications n ON n.id = c.notification_id
 ORDER BY c.id
@@ -57,6 +58,8 @@ type ClaimDeliveriesRow struct {
 	Title              string
 	Secret             []byte
 	OccurredAt         time.Time
+	Level              *string
+	Merged             int64
 }
 
 // The claim is a lease: the delivery is due again after two minutes, so a
@@ -86,6 +89,8 @@ func (q *Queries) ClaimDeliveries(ctx context.Context, arg ClaimDeliveriesParams
 			&i.Title,
 			&i.Secret,
 			&i.OccurredAt,
+			&i.Level,
+			&i.Merged,
 		); err != nil {
 			return nil, err
 		}
@@ -95,6 +100,17 @@ func (q *Queries) ClaimDeliveries(ctx context.Context, arg ClaimDeliveriesParams
 		return nil, err
 	}
 	return items, nil
+}
+
+const countUrgent = `-- name: CountUrgent :one
+SELECT count(*) FROM notifications WHERE level = 'urgent' AND expanded_at > $1::timestamptz
+`
+
+func (q *Queries) CountUrgent(ctx context.Context, since time.Time) (int64, error) {
+	row := q.db.QueryRow(ctx, countUrgent, since)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const deleteOldNotifications = `-- name: DeleteOldNotifications :execrows
@@ -121,14 +137,39 @@ func (q *Queries) DeleteUserWebhook(ctx context.Context, userID uuid.UUID) (int6
 	return result.RowsAffected(), nil
 }
 
+const demoteUrgent = `-- name: DemoteUrgent :exec
+UPDATE notifications SET level = 'important', updated_at = now()
+WHERE id IN (
+    SELECT u.id FROM notifications u
+    WHERE u.id = ANY($1::uuid[]) AND u.level = 'urgent'
+    ORDER BY u.created_at, u.id
+    OFFSET $2::int
+)
+`
+
+type DemoteUrgentParams struct {
+	Ids  []uuid.UUID
+	Keep int32
+}
+
+// The urgent notifications of the batch beyond the oldest @keep become important.
+func (q *Queries) DemoteUrgent(ctx context.Context, arg DemoteUrgentParams) error {
+	_, err := q.db.Exec(ctx, demoteUrgent, arg.Ids, arg.Keep)
+	return err
+}
+
 const expandPushDeliveries = `-- name: ExpandPushDeliveries :exec
-INSERT INTO notification_deliveries (notification_id, user_id, channel, push_subscription_id, next_attempt_at, created_at)
-SELECT n.id, s.user_id, 'push', s.id, $1, $1
+INSERT INTO notification_deliveries (notification_id, user_id, channel, push_subscription_id, next_attempt_at, released_at, created_at)
+SELECT n.id, s.user_id, 'push', s.id,
+       CASE WHEN n.level = 'important' THEN n.created_at + interval '2 minutes' ELSE $1::timestamptz END,
+       CASE WHEN n.level = 'urgent' THEN $1::timestamptz END,
+       $1::timestamptz
 FROM notifications n
 CROSS JOIN push_subscriptions s
 JOIN users u ON u.id = s.user_id
 WHERE n.id = ANY($2::uuid[])
   AND (n.kind = 'done' OR n.audience = 'owner' OR u.notify_operator)
+  AND n.level IS DISTINCT FROM 'normal'
 ON CONFLICT DO NOTHING
 `
 
@@ -137,14 +178,16 @@ type ExpandPushDeliveriesParams struct {
 	Ids []uuid.UUID
 }
 
+// A normal item is not pushed. An urgent one is released at once, every other
+// one waits for ReleaseDeliveries, an important one not before 2 minutes passed.
 func (q *Queries) ExpandPushDeliveries(ctx context.Context, arg ExpandPushDeliveriesParams) error {
 	_, err := q.db.Exec(ctx, expandPushDeliveries, arg.At, arg.Ids)
 	return err
 }
 
 const expandWebhookDeliveries = `-- name: ExpandWebhookDeliveries :exec
-INSERT INTO notification_deliveries (notification_id, user_id, channel, next_attempt_at, created_at)
-SELECT n.id, w.user_id, 'webhook', $1, $1
+INSERT INTO notification_deliveries (notification_id, user_id, channel, next_attempt_at, released_at, created_at)
+SELECT n.id, w.user_id, 'webhook', $1::timestamptz, $1::timestamptz, $1::timestamptz
 FROM notifications n
 CROSS JOIN user_webhooks w
 JOIN users u ON u.id = w.user_id
@@ -165,15 +208,29 @@ func (q *Queries) ExpandWebhookDeliveries(ctx context.Context, arg ExpandWebhook
 	return err
 }
 
-const getNotifyOperator = `-- name: GetNotifyOperator :one
-SELECT notify_operator FROM users WHERE id = $1
+const getNotificationPreferences = `-- name: GetNotificationPreferences :one
+SELECT notify_operator, quiet_from, quiet_to, quiet_time_zone, away_until FROM users WHERE id = $1
 `
 
-func (q *Queries) GetNotifyOperator(ctx context.Context, id uuid.UUID) (bool, error) {
-	row := q.db.QueryRow(ctx, getNotifyOperator, id)
-	var notify_operator bool
-	err := row.Scan(&notify_operator)
-	return notify_operator, err
+type GetNotificationPreferencesRow struct {
+	NotifyOperator bool
+	QuietFrom      *int16
+	QuietTo        *int16
+	QuietTimeZone  *string
+	AwayUntil      *time.Time
+}
+
+func (q *Queries) GetNotificationPreferences(ctx context.Context, id uuid.UUID) (GetNotificationPreferencesRow, error) {
+	row := q.db.QueryRow(ctx, getNotificationPreferences, id)
+	var i GetNotificationPreferencesRow
+	err := row.Scan(
+		&i.NotifyOperator,
+		&i.QuietFrom,
+		&i.QuietTo,
+		&i.QuietTimeZone,
+		&i.AwayUntil,
+	)
+	return i, err
 }
 
 const getUserWebhook = `-- name: GetUserWebhook :one
@@ -203,10 +260,21 @@ func (q *Queries) GetUserWebhook(ctx context.Context, userID uuid.UUID) (GetUser
 	return i, err
 }
 
+const hasUrgent = `-- name: HasUrgent :one
+SELECT EXISTS (SELECT 1 FROM notifications WHERE id = ANY($1::uuid[]) AND level = 'urgent')
+`
+
+func (q *Queries) HasUrgent(ctx context.Context, ids []uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, hasUrgent, ids)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const insertNotification = `-- name: InsertNotification :one
 
-INSERT INTO notifications (kind, reason, task_id, project_id, task_number, title, created_at, audience, secret)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+INSERT INTO notifications (kind, reason, task_id, project_id, task_number, title, created_at, audience, secret, level)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 RETURNING id
 `
 
@@ -220,6 +288,7 @@ type InsertNotificationParams struct {
 	CreatedAt  time.Time
 	Audience   string
 	Secret     []byte
+	Level      *string
 }
 
 // SPDX-License-Identifier: Elastic-2.0
@@ -234,6 +303,7 @@ func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotification
 		arg.CreatedAt,
 		arg.Audience,
 		arg.Secret,
+		arg.Level,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)
@@ -311,6 +381,35 @@ func (q *Queries) LatestWebhookDelivery(ctx context.Context, userID uuid.UUID) (
 	return i, err
 }
 
+const listUsersToRelease = `-- name: ListUsersToRelease :many
+SELECT DISTINCT d.user_id FROM notification_deliveries d
+JOIN notifications n ON n.id = d.notification_id
+JOIN users u ON u.id = d.user_id
+WHERE d.status = 'pending' AND d.released_at IS NULL AND d.channel <> 'webhook' AND d.next_attempt_at <= $1
+  AND (n.kind = 'done' OR n.audience = 'owner' OR u.notify_operator)
+`
+
+// The users with a delivery that waits for its turn and is due.
+func (q *Queries) ListUsersToRelease(ctx context.Context, at time.Time) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listUsersToRelease, at)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var user_id uuid.UUID
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockUnexpandedNotifications = `-- name: LockUnexpandedNotifications :many
 SELECT id FROM notifications
 WHERE expanded_at IS NULL
@@ -339,6 +438,42 @@ func (q *Queries) LockUnexpandedNotifications(ctx context.Context, maxRows int32
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockUrgentLimit = `-- name: LockUrgentLimit :exec
+SELECT pg_advisory_xact_lock(hashtext('notification_urgent'))
+`
+
+// Serializes the expansion of urgent notifications, so that two servers
+// together keep the daily limit.
+func (q *Queries) LockUrgentLimit(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockUrgentLimit)
+	return err
+}
+
+const lockUserToRelease = `-- name: LockUserToRelease :one
+SELECT quiet_from, quiet_to, quiet_time_zone, away_until FROM users WHERE id = $1 FOR NO KEY UPDATE SKIP LOCKED
+`
+
+type LockUserToReleaseRow struct {
+	QuietFrom     *int16
+	QuietTo       *int16
+	QuietTimeZone *string
+	AwayUntil     *time.Time
+}
+
+// The row stays locked until the transaction ends, so two servers do not
+// release the deliveries of one user at the same time.
+func (q *Queries) LockUserToRelease(ctx context.Context, id uuid.UUID) (LockUserToReleaseRow, error) {
+	row := q.db.QueryRow(ctx, lockUserToRelease, id)
+	var i LockUserToReleaseRow
+	err := row.Scan(
+		&i.QuietFrom,
+		&i.QuietTo,
+		&i.QuietTimeZone,
+		&i.AwayUntil,
+	)
+	return i, err
 }
 
 const markDelivered = `-- name: MarkDelivered :exec
@@ -404,6 +539,94 @@ func (q *Queries) MarkRetry(ctx context.Context, arg MarkRetryParams) error {
 	return err
 }
 
+const markRetryUnreleased = `-- name: MarkRetryUnreleased :exec
+WITH leader AS (
+    UPDATE notification_deliveries
+    SET released_at = NULL, next_attempt_at = $1, last_error = $2, updated_at = now()
+    WHERE notification_deliveries.id = $3
+    RETURNING notification_deliveries.id, notification_deliveries.attempts, notification_deliveries.next_attempt_at
+)
+UPDATE notification_deliveries d
+SET status = 'pending', merged_into = NULL, next_attempt_at = leader.next_attempt_at, attempts = leader.attempts, updated_at = now()
+FROM leader
+WHERE d.merged_into = leader.id AND d.status = 'merged'
+`
+
+type MarkRetryUnreleasedParams struct {
+	NextAttemptAt time.Time
+	LastError     *string
+	ID            uuid.UUID
+}
+
+// A push that is not urgent waits for its turn again, and what was merged into
+// it with it: the next release checks what is still open.
+func (q *Queries) MarkRetryUnreleased(ctx context.Context, arg MarkRetryUnreleasedParams) error {
+	_, err := q.db.Exec(ctx, markRetryUnreleased, arg.NextAttemptAt, arg.LastError, arg.ID)
+	return err
+}
+
+const releaseDeliveries = `-- name: ReleaseDeliveries :exec
+WITH due AS (
+    SELECT d.id, d.channel, d.push_subscription_id, n.audience, n.created_at,
+           n.reason IS NOT DISTINCT FROM 'secret_caught' AS alone
+    FROM notification_deliveries d
+    JOIN notifications n ON n.id = d.notification_id
+    JOIN users u ON u.id = d.user_id
+    WHERE d.user_id = $2 AND d.status = 'pending' AND d.released_at IS NULL AND d.channel <> 'webhook'
+      AND d.next_attempt_at <= $1::timestamptz
+      AND (n.kind = 'done' OR n.audience = 'owner' OR u.notify_operator)
+    FOR UPDATE OF d
+), ranked AS (
+    SELECT id, alone, first_value(id) OVER (
+        PARTITION BY channel, push_subscription_id, alone
+        ORDER BY (audience = 'owner') DESC, created_at DESC, id DESC
+    ) AS leader
+    FROM due
+)
+UPDATE notification_deliveries d
+SET released_at = CASE WHEN r.alone OR r.id = r.leader THEN $1::timestamptz END,
+    status = CASE WHEN r.alone OR r.id = r.leader THEN 'pending' ELSE 'merged' END,
+    merged_into = CASE WHEN r.alone OR r.id = r.leader THEN NULL ELSE r.leader END,
+    updated_at = now()
+FROM ranked r
+WHERE d.id = r.id
+`
+
+type ReleaseDeliveriesParams struct {
+	At     time.Time
+	UserID uuid.UUID
+}
+
+// Releases what is due for one user: one delivery per destination leads, and
+// the others are merged into it. The leader is for the owner when one is, then
+// it is the newest. A caught secret always goes out on its own.
+func (q *Queries) ReleaseDeliveries(ctx context.Context, arg ReleaseDeliveriesParams) error {
+	_, err := q.db.Exec(ctx, releaseDeliveries, arg.At, arg.UserID)
+	return err
+}
+
+const releasedSince = `-- name: ReleasedSince :one
+SELECT EXISTS (
+    SELECT 1 FROM notification_deliveries d
+    JOIN notifications n ON n.id = d.notification_id
+    WHERE d.user_id = $1 AND d.channel <> 'webhook' AND d.released_at > $2::timestamptz
+      AND n.level IS DISTINCT FROM 'urgent'
+)
+`
+
+type ReleasedSinceParams struct {
+	UserID uuid.UUID
+	Since  time.Time
+}
+
+// When a push of this user that was not urgent was last released.
+func (q *Queries) ReleasedSince(ctx context.Context, arg ReleasedSinceParams) (bool, error) {
+	row := q.db.QueryRow(ctx, releasedSince, arg.UserID, arg.Since)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const rotateUserWebhookSecret = `-- name: RotateUserWebhookSecret :execrows
 UPDATE user_webhooks SET secret = $1, updated_at = now() WHERE user_id = $2
 `
@@ -421,17 +644,66 @@ func (q *Queries) RotateUserWebhookSecret(ctx context.Context, arg RotateUserWeb
 	return result.RowsAffected(), nil
 }
 
-const setNotifyOperator = `-- name: SetNotifyOperator :exec
-UPDATE users SET notify_operator = $1 WHERE id = $2
+const setNotificationPreferences = `-- name: SetNotificationPreferences :exec
+UPDATE users
+SET notify_operator = $1, quiet_from = $2, quiet_to = $3,
+    quiet_time_zone = $4, away_until = $5, updated_at = now()
+WHERE id = $6
 `
 
-type SetNotifyOperatorParams struct {
+type SetNotificationPreferencesParams struct {
 	NotifyOperator bool
+	QuietFrom      *int16
+	QuietTo        *int16
+	QuietTimeZone  *string
+	AwayUntil      *time.Time
 	ID             uuid.UUID
 }
 
-func (q *Queries) SetNotifyOperator(ctx context.Context, arg SetNotifyOperatorParams) error {
-	_, err := q.db.Exec(ctx, setNotifyOperator, arg.NotifyOperator, arg.ID)
+func (q *Queries) SetNotificationPreferences(ctx context.Context, arg SetNotificationPreferencesParams) error {
+	_, err := q.db.Exec(ctx, setNotificationPreferences,
+		arg.NotifyOperator,
+		arg.QuietFrom,
+		arg.QuietTo,
+		arg.QuietTimeZone,
+		arg.AwayUntil,
+		arg.ID,
+	)
+	return err
+}
+
+const skipDeliveries = `-- name: SkipDeliveries :exec
+UPDATE notification_deliveries d
+SET status = 'skipped', updated_at = now()
+FROM notifications n
+WHERE n.id = d.notification_id AND d.user_id = $1
+  AND d.status = 'pending' AND d.released_at IS NULL AND d.channel <> 'webhook' AND d.next_attempt_at <= $2
+  AND (
+    (d.channel = 'push' AND d.push_subscription_id IS NULL)
+    OR (n.reason IN ('human_step', 'needs_attention') AND (
+      NOT EXISTS (
+        SELECT 1 FROM tasks t
+        WHERE t.id = n.task_id
+          AND (t.state = 'needs_attention' OR (t.state = 'active' AND t.step_status = 'waiting_for_person'))
+      )
+      OR EXISTS (
+        SELECT 1 FROM notifications newer
+        WHERE newer.task_id = n.task_id AND newer.reason IN ('human_step', 'needs_attention')
+          AND (newer.created_at, newer.id) > (n.created_at, n.id)
+      )
+    ))
+  )
+`
+
+type SkipDeliveriesParams struct {
+	UserID uuid.UUID
+	At     time.Time
+}
+
+// A push that nobody needs any more: its subscription is gone, or its item does
+// not wait for a person any more, or a newer notification stands for it.
+func (q *Queries) SkipDeliveries(ctx context.Context, arg SkipDeliveriesParams) error {
+	_, err := q.db.Exec(ctx, skipDeliveries, arg.UserID, arg.At)
 	return err
 }
 

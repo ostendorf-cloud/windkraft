@@ -19,6 +19,8 @@ const hint = computed(() => {
   switch (push.state.value) {
     case 'unsupported':
       return t('push.hint.unsupported')
+    case 'install':
+      return t('push.hint.install')
     case 'unconfigured':
       return t('push.hint.unconfigured')
     case 'denied':

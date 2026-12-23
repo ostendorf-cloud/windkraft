@@ -29,6 +29,8 @@ export function subscriptionBody(
 export type PushState =
   /** This browser cannot do web push. */
   | 'unsupported'
+  /** An iPhone or iPad gives web push only to an app on the Home Screen, and this one is not. */
+  | 'install'
   /** The API has no key, so the server does not send push. */
   | 'unconfigured'
   /** The person said no to notifications in the browser. */
@@ -41,11 +43,15 @@ export interface PushEnvironment {
   hasPushManager: boolean
   hasNotification: boolean
   permission: NotificationPermission | 'unavailable'
+  /** `navigator.standalone`, which only Safari on an iPhone or iPad has. */
+  standalone?: boolean
 }
 
 /** What the setting shows, from what the browser can do, what the API offers and what is subscribed. */
 export function pushState(env: PushEnvironment, key: string | null, subscribed: boolean): PushState {
-  if (!env.hasServiceWorker || !env.hasPushManager || !env.hasNotification) return 'unsupported'
+  if (!env.hasServiceWorker || !env.hasPushManager || !env.hasNotification) {
+    return env.standalone === false ? 'install' : 'unsupported'
+  }
   if (!key) return 'unconfigured'
   if (env.permission === 'denied') return 'denied'
   return subscribed ? 'on' : 'off'

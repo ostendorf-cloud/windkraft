@@ -48,6 +48,20 @@ const (
 	ReasonSecretCaught = "secret_caught"
 )
 
+// Level says how urgent an item is that needs a person. It decides when the
+// item is pushed. The kinds that need nobody to act have none.
+type Level string
+
+// The levels of urgency.
+const (
+	// LevelNormal waits in the inbox and is not pushed.
+	LevelNormal Level = "normal"
+	// LevelImportant is pushed after a short wait, unless it is answered by then.
+	LevelImportant Level = "important"
+	// LevelUrgent is pushed at once.
+	LevelUrgent Level = "urgent"
+)
+
 // CaughtSecret names a secret a runner caught. It never holds the value.
 type CaughtSecret struct {
 	Source string `json:"source"`
@@ -65,6 +79,8 @@ type Notification struct {
 	// NotifyNeedsPerson and empty for the other kinds.
 	Reason   string
 	Audience gen.AttentionAudience
+	// Level is set for NotifyNeedsPerson and empty for the other kinds.
+	Level Level
 	// RunnerID is set for NotifyRunnerNotReady only, which has no task and no project.
 	RunnerID   uuid.UUID
 	TaskID     uuid.UUID
@@ -653,7 +669,7 @@ func (t *Tx) notifyChange(ctx context.Context, title string, c Change, done bool
 	}
 	if c.Effects.Inbox {
 		n.Audience = c.Task.AttentionAudience
-		n.Kind, n.Reason = NotifyNeedsPerson, ReasonHumanStep
+		n.Kind, n.Reason, n.Level = NotifyNeedsPerson, ReasonHumanStep, LevelImportant
 		if c.Task.State == StateNeedsAttention {
 			n.Reason = ReasonNeedsAttention
 		}
@@ -662,7 +678,7 @@ func (t *Tx) notifyChange(ctx context.Context, title string, c Change, done bool
 		}
 	}
 	if done {
-		n.Kind, n.Reason = NotifyDone, ""
+		n.Kind, n.Reason, n.Level = NotifyDone, "", ""
 		if err := t.s.notify.Notify(ctx, t.q, n); err != nil {
 			return fmt.Errorf("store the notification: %w", err)
 		}
