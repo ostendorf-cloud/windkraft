@@ -809,10 +809,10 @@ func TestServerErrors(t *testing.T) {
 		}
 	})
 	t.Run("server down", func(t *testing.T) {
-		closed := httptest.NewServer(http.NotFoundHandler())
-		env := envFor(closed)
-		closed.Close()
-		r := run(t, env, "", "projects", "list")
+		// The server keeps its port, so no other process can answer on it.
+		down := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }))
+		t.Cleanup(down.Close)
+		r := run(t, envFor(down), "", "projects", "list")
 		if r.code != exitFailed || !strings.Contains(r.errOut, "call the server") || strings.Contains(r.errOut, secret) {
 			t.Errorf("code = %d, stderr = %q", r.code, r.errOut)
 		}

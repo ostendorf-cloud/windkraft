@@ -253,13 +253,21 @@ func TestOffWithoutURL(t *testing.T) {
 
 func TestURLIsNeverLogged(t *testing.T) {
 	t.Parallel()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) }))
+	// Instead of closing, the server keeps its port and drops the request, so no other process can answer on it.
+	var down atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if down.Load() {
+			panic(http.ErrAbortHandler)
+		}
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	t.Cleanup(srv.Close)
 	url := srv.URL + "/hook/SECRETPATH?token=SECRETQUERY"
 	logs := &syncBuffer{}
 	s := newSender(t, url, "", logs)
 	s.Alert(t.Context(), sample())
 	waitFor(t, "the warning", func() bool { return strings.Contains(logs.String(), "not delivered") })
-	srv.Close()
+	down.Store(true)
 	// A request that fails on the network quotes the URL in the client error.
 	s.Alert(t.Context(), sample())
 	waitFor(t, "two warnings", func() bool { return strings.Count(logs.String(), "not delivered") >= 2 })

@@ -94,13 +94,13 @@ func TestHealthcheck(t *testing.T) {
 			t.Error("Healthcheck succeeded on a 503")
 		}
 	})
-	t.Run("nothing listens", func(t *testing.T) {
+	t.Run("no answer", func(t *testing.T) {
 		t.Parallel()
-		srv := httptest.NewServer(http.NotFoundHandler())
-		addr := strings.TrimPrefix(srv.URL, "http://")
-		srv.Close()
-		if err := httpserver.Healthcheck(t.Context(), addr); err == nil {
-			t.Error("Healthcheck succeeded with no server")
+		// The server keeps its port, so no other process can answer on it.
+		srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }))
+		t.Cleanup(srv.Close)
+		if err := httpserver.Healthcheck(t.Context(), strings.TrimPrefix(srv.URL, "http://")); err == nil {
+			t.Error("Healthcheck succeeded without an answer")
 		}
 	})
 	t.Run("bad address", func(t *testing.T) {

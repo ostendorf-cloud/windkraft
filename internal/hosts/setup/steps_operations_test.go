@@ -638,7 +638,17 @@ func TestRemoveOfAnUnreachableHostChangesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.port = l.Addr().(*net.TCPAddr).Port
-	_ = l.Close()
+	// The listener keeps the port and drops every connection, so no other process can answer on it.
+	t.Cleanup(func() { _ = l.Close() })
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			_ = c.Close()
+		}
+	}()
 	var steps []gen.HostStep
 	var ok bool
 	got := changes(t, r, func() { steps, ok = r.remove() })
