@@ -15,12 +15,16 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
 )
 
+// stayOrder sorts the stays of one task, oldest first. After a step back of the
+// clock they can start at the same time, and the open one is the last.
+const stayOrder = " ORDER BY started_at, ended_at NULLS LAST, id"
+
 // stays reads the history of a task, oldest first, each stay as
 // "state/step status/reason", an open one with a star.
 func (e *env) stays(task uuid.UUID) []string {
 	e.t.Helper()
 	return e.strings(`SELECT state || '/' || COALESCE(step_status, '') || '/' || reason || CASE WHEN ended_at IS NULL THEN '*' ELSE '' END
-		FROM task_stays WHERE task_id = $1 ORDER BY started_at, id`, task)
+		FROM task_stays WHERE task_id = $1`+stayOrder, task)
 }
 
 func (e *env) strings(sql string, args ...any) []string {
@@ -308,11 +312,30 @@ func TestAStayNeverEndsBeforeItBegan(t *testing.T) {
 	}
 }
 
+// The open stay has the lower id and the start of the ended one, as after a step
+// back of the clock.
+func TestStaysReadTheOpenStayLastWhenTheClockStepsBack(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	w := e.workflow("flow", "build")
+	project := e.project("shop", w.Id)
+	task := e.newTask(project.Id, "t")
+	e.exec("DELETE FROM task_stays")
+	e.exec(`INSERT INTO task_stays (id, task_id, state, step_key, step_status, audience, started_at, ended_at)
+		VALUES ('00000000-0000-7000-8000-000000000001', $1, 'active', 'build', 'waiting_for_person', 'owner', now(), NULL),
+		       ('00000000-0000-7000-8000-000000000002', $1, 'active', 'build', 'waiting_for_person', 'operator', now(), now())`, task.Id)
+
+	e.wantStays(task.Id, "active/waiting_for_person/", "active/waiting_for_person/*")
+	if got, want := e.audiences(task.Id), []string{"build operator", "build owner*"}; !slices.Equal(got, want) {
+		t.Errorf("audiences = %q, want %q", got, want)
+	}
+}
+
 // audiences reads who had to act in the stays of a task, oldest first.
 func (e *env) audiences(task uuid.UUID) []string {
 	e.t.Helper()
 	return e.strings(`SELECT step_key || ' ' || audience || CASE WHEN ended_at IS NULL THEN '*' ELSE '' END
-		FROM task_stays WHERE task_id = $1 AND (step_status = 'waiting_for_person' OR state = 'needs_attention') ORDER BY started_at, id`, task)
+		FROM task_stays WHERE task_id = $1 AND (step_status = 'waiting_for_person' OR state = 'needs_attention')`+stayOrder, task)
 }
 
 func TestStaysNameWhoAPersonStepWaitsFor(t *testing.T) {

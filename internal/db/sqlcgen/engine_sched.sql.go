@@ -496,7 +496,7 @@ SELECT r.failure, s.runner_id FROM runs r
 JOIN sessions s ON s.id = r.session_id
 WHERE s.task_id = $1 AND s.step_key = $2
   AND r.state IN ('succeeded', 'failed') AND r.failure IS DISTINCT FROM 'usage_limit'
-ORDER BY r.created_at DESC, r.id DESC
+ORDER BY r.write_order DESC, r.created_at DESC, r.id DESC
 LIMIT 1
 `
 

@@ -256,6 +256,21 @@ func TestWaits(t *testing.T) {
 	}
 }
 
+// After a step back of the clock, stays start at the same time and their ids do
+// not tell which came last. The open one did.
+func TestAnOpenWaitStaysOneWaitWhenTheClockStepsBack(t *testing.T) {
+	w := newWorld(t)
+	task := w.newTask("active", w.project)
+	// The open stay is written first, so it has the lower id.
+	w.waiting(task, "no_slot", 100, -1)
+	w.waiting(task, "no_runner", 100, 100)
+
+	got := w.taskActivity(300, taskSpan(0, 300))
+	if s := waits(got.Waits.Runner); s != "n=0 median=- slow=- open=1 oldest=200" {
+		t.Errorf("waits: %s", s)
+	}
+}
+
 func TestStartToDoneAndDays(t *testing.T) {
 	w := newWorld(t)
 	done := func(state string, changed string) uuid.UUID {

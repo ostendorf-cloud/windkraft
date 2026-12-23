@@ -945,7 +945,7 @@ WHERE s.task_id IN (
         SELECT w.task_id FROM task_stays w WHERE w.ended_at > $1::timestamptz
     )
   AND ($2::uuid IS NULL OR t.project_id = $2)
-ORDER BY s.task_id, s.started_at, s.id
+ORDER BY s.task_id, s.started_at, s.ended_at NULLS LAST, s.id
 `
 
 type ListStaysSinceParams struct {
@@ -965,6 +965,8 @@ type ListStaysSinceRow struct {
 
 // Every stay of the tasks that have an open stay or one that ended after
 // range_start, so that a visit that began before the range is read whole.
+// After a step back of the clock, stays of a task can start at the same time,
+// and the open one is the last.
 func (q *Queries) ListStaysSince(ctx context.Context, arg ListStaysSinceParams) ([]ListStaysSinceRow, error) {
 	rows, err := q.db.Query(ctx, listStaysSince, arg.RangeStart, arg.ProjectID)
 	if err != nil {

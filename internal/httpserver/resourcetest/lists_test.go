@@ -97,6 +97,10 @@ func TestInbox(t *testing.T) {
 	attention := e.started(project.Id)
 	e.apply(attention.Id, engine.Command{Kind: engine.CmdAttention, Reason: "run_failed"})
 	e.started(project.Id)
+	// The longest waiting is a time, and the clock can step back between two tasks.
+	for id, minutes := range map[uuid.UUID]int{normalOld.Id: 2, normalNew.Id: 1} {
+		e.exec("UPDATE tasks SET step_entered_at = now() - make_interval(mins => $2) WHERE id = $1", id, minutes)
+	}
 
 	var order []uuid.UUID
 	cursor := ""
