@@ -22,7 +22,7 @@
 
 ## ✨ Why windkraft
 
-You create a task with a description. windkraft moves it through a workflow of steps. An agent step starts a Claude Code session on a runner and a human step waits for you in the inbox. A check step waits for CI or merges the pull request.
+You create a task with a description. windkraft moves it through a workflow of steps. An agent step starts an agent session on a runner and a human step waits for you in the inbox. A check step waits for CI or merges the pull request.
 
 The default workflow researches the task, asks you questions, writes a plan and waits for your approval. Then it implements, reviews, checks security, opens the pull request, waits for CI and merges. You answer questions and approve the plan. The rest runs without you.
 
@@ -37,14 +37,14 @@ The default workflow researches the task, asks you questions, writes a plan and 
 - The GitHub Copilot cloud agent works in the background and opens pull requests in a GitHub-hosted environment ([documentation](https://docs.github.com/en/copilot/concepts/agents/coding-agent/about-coding-agent)). It fits when you already use Copilot and want to run nothing yourself.
 - OpenHands is a self-hosted control center for coding agents under the MIT license. It runs its own agent and others such as Claude Code ([repository](https://github.com/All-Hands-AI/OpenHands)). It fits when you want an open source license.
 
-windkraft adds a workflow with human steps, one queue across your runners and checks that merge for you. Version 0.1.0 runs Claude Code only. The [comparison](https://docs.windkraft.dev/getting-started/comparison) covers Kandev too, with a source for every cell.
+windkraft adds a workflow with human steps, one queue across your runners and checks that merge for you. The runner starts Claude Code by default, and Codex, Antigravity and OpenCode when you set their program. [Agent programs](https://docs.windkraft.dev/reference/agent-programs) says what is verified for each. The [comparison](https://docs.windkraft.dev/getting-started/comparison) covers Kandev too, with a source for every cell.
 
 ## 📋 What you need
 
 - A Kubernetes cluster, version 1.30 or newer, and Helm 3.14 or newer, for the server and the web app.
 - PostgreSQL 18 or newer, reachable from the cluster.
 - A GitHub OAuth App for the sign-in. windkraft has no passwords.
-- A host or a Kubernetes pod for each runner. A host runs Linux or macOS, with `git`, the GitHub CLI `gh` and the Claude Code CLI, each logged in as the user who runs the runner. On Windows the runner starts only inside WSL 2, see [Run a runner on Windows](https://docs.windkraft.dev/guides/run-a-runner-on-windows).
+- A host or a Kubernetes pod for each runner. A host runs Linux or macOS, with `git`, the GitHub CLI `gh` and the CLI of at least one agent program, Claude Code by default, each logged in as the user who runs the runner. On Windows the runner starts only inside WSL 2, see [Run a runner on Windows](https://docs.windkraft.dev/guides/run-a-runner-on-windows).
 
 The agent runs without permission prompts and with the rights of the runner user. Read the [security model](https://docs.windkraft.dev/concepts/security-model) before you give a runner access to real repositories.
 
