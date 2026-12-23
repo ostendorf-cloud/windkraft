@@ -695,6 +695,26 @@
         "dismiss": "I have copied it",
         "waiting": "waits to be sent.",
         "gone": "the webhook was turned off or deleted"
+      },
+      "held": "During quiet hours and while you are away, only urgent messages are pushed. The webhook is not held back.",
+      "quiet": {
+        "title": "Quiet hours",
+        "from": "From",
+        "to": "To",
+        "zone": "Time zone: {zone}",
+        "zoneChanges": "Saving changes it to the time zone of this browser: {zone}.",
+        "save": "Save quiet hours",
+        "saved": "Quiet hours saved",
+        "invalid": "Choose two different times."
+      },
+      "away": {
+        "until": "Away until",
+        "save": "Save absence",
+        "end": "End absence",
+        "active": "You are away until {time}.",
+        "saved": "Absence saved",
+        "ended": "Absence ended",
+        "invalid": "Choose a time in the future."
       }
     },
     "conversation": {
@@ -1395,7 +1415,8 @@
       "unsupported": "This browser cannot show push notifications.",
       "unconfigured": "This server does not send push notifications. Whoever runs windkraft has to set them up.",
       "denied": "Notifications are blocked for this site in the settings of the browser.",
-      "failed": "The setting could not be changed. Try again."
+      "failed": "The setting could not be changed. Try again.",
+      "install": "On an iPhone or iPad, add windkraft to the Home Screen and open it from there to get notifications."
     },
     "reason": {
       "human_step": "Task {number} waits for your answer",
@@ -1407,7 +1428,8 @@
       "secret_github_login": "Secret caught: replace the GitHub login of {runner}",
       "secret_runner_token": "Secret caught: replace the runner token of {runner}",
       "secret_variable": "Secret caught: replace {name} on {runner}",
-      "secret_pattern": "Secret caught on {runner}: {name}, from a login windkraft does not know"
+      "secret_pattern": "Secret caught on {runner}: {name}, from a login windkraft does not know",
+      "grouped": "{count} new notifications"
     },
     "cause": {
       "login": "git sign-in failed",
@@ -1415,6 +1437,10 @@
       "network": "Git host unreachable",
       "disk": "disk not writable",
       "preflight": "check of the host failed"
+    },
+    "message": {
+      "urgent": "Urgent: {text}",
+      "grouped_body": "{title} and {more} more"
     }
   },
   "usage": {

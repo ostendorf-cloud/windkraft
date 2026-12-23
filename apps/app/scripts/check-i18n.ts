@@ -92,6 +92,7 @@ const usage = findUsage(
 // The service worker uses these through the generated push-texts.json.
 usage.prefixes.add('push.reason.')
 usage.prefixes.add('push.cause.')
+usage.prefixes.add('push.message.')
 const findings: Finding[] = [
   ...compareLocales(
     source,

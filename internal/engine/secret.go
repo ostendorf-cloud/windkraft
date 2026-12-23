@@ -50,7 +50,7 @@ func (r *ReportsHandler) SecretCaught(ctx context.Context, runnerID, runID uuid.
 			return fmt.Errorf("load the runner: %w", err)
 		}
 		n := Notification{
-			Kind: NotifyNeedsPerson, Reason: ReasonSecretCaught, Audience: gen.AttentionAudienceOwner, OccurredAt: s.now(),
+			Kind: NotifyNeedsPerson, Reason: ReasonSecretCaught, Audience: gen.AttentionAudienceOwner, Level: LevelUrgent, OccurredAt: s.now(),
 			Secret: &CaughtSecret{Source: caught.Source, Name: caught.Name, Runner: runner, RunID: runID},
 		}
 		if run.TaskID != nil {

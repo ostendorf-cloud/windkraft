@@ -72,7 +72,7 @@ func (r *receiver) client() *http.Client {
 func send(t *testing.T, w *world, client *http.Client, url string, d notify.Delivery, n engine.Notification) notify.Result {
 	t.Helper()
 	w.exec(`UPDATE user_webhooks SET url = $2 WHERE user_id = $1`, d.UserID, url)
-	return notify.NewWebhook(w.pool, client, nil).Send(t.Context(), d, n)
+	return notify.NewWebhook(w.pool, client, nil).Send(t.Context(), d, notify.Message{Notification: n, Count: 1})
 }
 
 func webhookWorld(t *testing.T) (*world, notify.Delivery, engine.Notification) {
@@ -82,7 +82,7 @@ func webhookWorld(t *testing.T) (*world, notify.Delivery, engine.Notification) {
 	w.webhook(user, true)
 	d := notify.Delivery{ID: uuid.New(), NotificationID: uuid.New(), UserID: user, Channel: notify.ChannelWebhook, Attempt: 1}
 	n := engine.Notification{
-		Kind: engine.NotifyNeedsPerson, Reason: engine.ReasonHumanStep, TaskID: w.task, ProjectID: w.project, TaskNumber: 12,
+		Kind: engine.NotifyNeedsPerson, Reason: engine.ReasonHumanStep, Level: engine.LevelImportant, TaskID: w.task, ProjectID: w.project, TaskNumber: 12,
 		Title: "Add a login", OccurredAt: time.Date(2026, 12, 21, 12, 30, 0, 0, time.UTC),
 	}
 	return w, d, n
@@ -122,7 +122,7 @@ func TestWebhookSendsASignedJSONBody(t *testing.T) {
 	}
 	task, _ := body["task"].(map[string]any)
 	want := map[string]any{
-		"id": d.NotificationID.String(), "event": "task.needs_person", "reason": "human_step", "occurred_at": "2026-12-21T12:30:00Z",
+		"id": d.NotificationID.String(), "event": "task.needs_person", "reason": "human_step", "level": "important", "occurred_at": "2026-12-21T12:30:00Z",
 	}
 	for k, v := range want {
 		if body[k] != v {
@@ -143,7 +143,7 @@ func TestWebhookSendsASignedJSONBody(t *testing.T) {
 func TestWebhookBodyOfADoneTask(t *testing.T) {
 	t.Parallel()
 	w, d, n := webhookWorld(t)
-	n.Kind, n.Reason = engine.NotifyDone, ""
+	n.Kind, n.Reason, n.Level = engine.NotifyDone, "", ""
 	rcv := newReceiver(t, http.StatusOK)
 	if res := send(t, w, rcv.client(), rcv.srv.URL, d, n); !res.OK {
 		t.Fatalf("result = %+v", res)
@@ -155,8 +155,10 @@ func TestWebhookBodyOfADoneTask(t *testing.T) {
 	if err := json.Unmarshal(rcv.hits[0].body, &body); err != nil || body.Event != "task.done" || body.Reason != nil {
 		t.Errorf("body = %+v, %v\n%s", body, err, rcv.hits[0].body)
 	}
-	if !strings.Contains(string(rcv.hits[0].body), `"reason":null`) {
-		t.Errorf("reason is not null: %s", rcv.hits[0].body)
+	for _, field := range []string{`"reason":null`, `"level":null`} {
+		if !strings.Contains(string(rcv.hits[0].body), field) {
+			t.Errorf("the body has no %s: %s", field, rcv.hits[0].body)
+		}
 	}
 }
 
@@ -224,11 +226,11 @@ func TestWebhookOfAUserWithoutOneIsGone(t *testing.T) {
 	w, d, n := webhookWorld(t)
 	ch := notify.NewWebhook(w.pool, nil, nil)
 	w.exec(`UPDATE user_webhooks SET enabled = false`)
-	if res := ch.Send(t.Context(), d, n); !res.Gone {
+	if res := ch.Send(t.Context(), d, notify.Message{Notification: n, Count: 1}); !res.Gone {
 		t.Errorf("disabled: result = %+v", res)
 	}
 	w.exec(`DELETE FROM user_webhooks`)
-	if res := ch.Send(t.Context(), d, n); !res.Gone {
+	if res := ch.Send(t.Context(), d, notify.Message{Notification: n, Count: 1}); !res.Gone {
 		t.Errorf("deleted: result = %+v", res)
 	}
 }

@@ -29,14 +29,14 @@ type fake struct {
 	mu      sync.Mutex
 	results []notify.Result
 	calls   []notify.Delivery
-	notes   []engine.Notification
+	notes   []notify.Message
 }
 
-func (f *fake) Send(_ context.Context, d notify.Delivery, n engine.Notification) notify.Result {
+func (f *fake) Send(_ context.Context, d notify.Delivery, m notify.Message) notify.Result {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, d)
-	f.notes = append(f.notes, n)
+	f.notes = append(f.notes, m)
 	i := min(len(f.calls)-1, len(f.results)-1)
 	return f.results[i]
 }
@@ -140,7 +140,7 @@ func (w *world) notification(s *notify.Service, kind engine.NotificationKind, at
 	n := engine.Notification{Kind: kind, TaskID: w.task, ProjectID: w.project, TaskNumber: 7, Title: "A task", OccurredAt: at}
 	if kind == engine.NotifyNeedsPerson {
 		n.Audience = "owner"
-		n.Reason = engine.ReasonHumanStep
+		n.Reason, n.Level = engine.ReasonHumanStep, engine.LevelImportant
 	}
 	if err := s.Notify(w.t.Context(), sqlcgen.New(w.pool), n); err != nil {
 		w.t.Fatalf("Notify: %v", err)
@@ -513,6 +513,9 @@ func TestADeliveryOfAnUnknownChannelFails(t *testing.T) {
 	if err := both.Expand(t.Context()); err != nil {
 		t.Fatal(err)
 	}
+	if err := both.Release(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	// Push is switched off after the delivery was made.
 	off := notify.New(notify.Options{Pool: w.pool, Channels: map[string]notify.Channel{}, Logger: slog.New(slog.DiscardHandler), Now: w.clock.now})
 	if _, err := off.SendDue(t.Context()); err != nil {
@@ -549,6 +552,9 @@ func TestARunnerThatIsNotReadyIsPushedToOperatorsOnly(t *testing.T) {
 	if total, push := w.count("SELECT count(*) FROM notification_deliveries"), w.count(`SELECT count(*) FROM notification_deliveries d
 		JOIN users u ON d.user_id = u.id WHERE u.notify_operator AND d.channel = 'push'`); total != 1 || push != 1 {
 		t.Fatalf("deliveries = %d, pushes to the operator = %d", total, push)
+	}
+	if err := s.Release(t.Context()); err != nil {
+		t.Fatal(err)
 	}
 	if sent, err := s.SendDue(t.Context()); err != nil || sent != 1 {
 		t.Fatalf("SendDue = %d, %v", sent, err)

@@ -126,51 +126,73 @@ function useAllRecommendations() {
           :aria-describedby="errors[question.id] ? `answer-${question.id}-error` : undefined"
           @update:model-value="setSingle(question.id, String($event))"
         >
-          <UiField
+          <!-- The whole option is the label, so it can be tapped anywhere. -->
+          <UiFieldLabel
             v-for="(option, index) in question.options ?? []"
             :key="option.label"
-            orientation="horizontal"
+            :for="`answer-${question.id}-${index}`"
+            class="min-h-11 min-w-0 cursor-pointer"
           >
-            <UiRadioGroupItem
-              :id="`answer-${question.id}-${index}`"
-              :value="option.label"
-              :aria-invalid="!!errors[question.id]"
-            />
-            <UiFieldContent>
-              <UiFieldLabel :for="`answer-${question.id}-${index}`">
-                {{ option.label }}
-                <UiBadge v-if="question.recommended_options?.includes(option.label)" variant="secondary">
-                  {{ t('respond.recommendedBadge') }}
-                </UiBadge>
-              </UiFieldLabel>
-              <UiFieldDescription v-if="option.description">{{ option.description }}</UiFieldDescription>
-            </UiFieldContent>
-          </UiField>
+            <UiField orientation="horizontal" class="min-w-0">
+              <UiRadioGroupItem
+                :id="`answer-${question.id}-${index}`"
+                :value="option.label"
+                :aria-invalid="!!errors[question.id]"
+                :aria-labelledby="`answer-${question.id}-${index}-label`"
+                :aria-describedby="option.description ? `answer-${question.id}-${index}-text` : undefined"
+              />
+              <UiFieldContent class="min-w-0 wrap-anywhere">
+                <UiFieldTitle :id="`answer-${question.id}-${index}-label`" class="w-auto flex-wrap">
+                  {{ option.label }}
+                  <UiBadge v-if="question.recommended_options?.includes(option.label)" variant="secondary">
+                    {{ t('respond.recommendedBadge') }}
+                  </UiBadge>
+                </UiFieldTitle>
+                <UiFieldDescription v-if="option.description" :id="`answer-${question.id}-${index}-text`">{{
+                  option.description
+                }}</UiFieldDescription>
+              </UiFieldContent>
+            </UiField>
+          </UiFieldLabel>
         </UiRadioGroup>
         <div v-else class="grid gap-3">
-          <UiField
+          <!-- The whole option is the label, so it can be tapped anywhere. -->
+          <UiFieldLabel
             v-for="(option, index) in question.options ?? []"
             :key="option.label"
-            orientation="horizontal"
+            :for="`answer-${question.id}-${index}`"
+            class="min-h-11 min-w-0 cursor-pointer"
           >
-            <UiCheckbox
-              :id="`answer-${question.id}-${index}`"
-              :model-value="valueOf(question.id).selected.includes(option.label)"
-              :disabled="decided(question.id)"
-              :aria-invalid="!!errors[question.id]"
-              :aria-describedby="errors[question.id] ? `answer-${question.id}-error` : undefined"
-              @update:model-value="toggle(question.id, option.label, $event)"
-            />
-            <UiFieldContent>
-              <UiFieldLabel :for="`answer-${question.id}-${index}`">
-                {{ option.label }}
-                <UiBadge v-if="question.recommended_options?.includes(option.label)" variant="secondary">
-                  {{ t('respond.recommendedBadge') }}
-                </UiBadge>
-              </UiFieldLabel>
-              <UiFieldDescription v-if="option.description">{{ option.description }}</UiFieldDescription>
-            </UiFieldContent>
-          </UiField>
+            <UiField orientation="horizontal" class="min-w-0">
+              <UiCheckbox
+                :id="`answer-${question.id}-${index}`"
+                :model-value="valueOf(question.id).selected.includes(option.label)"
+                :disabled="decided(question.id)"
+                :aria-invalid="!!errors[question.id]"
+                :aria-labelledby="`answer-${question.id}-${index}-label`"
+                :aria-describedby="
+                  [
+                    option.description ? `answer-${question.id}-${index}-text` : '',
+                    errors[question.id] ? `answer-${question.id}-error` : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ') || undefined
+                "
+                @update:model-value="toggle(question.id, option.label, $event)"
+              />
+              <UiFieldContent class="min-w-0 wrap-anywhere">
+                <UiFieldTitle :id="`answer-${question.id}-${index}-label`" class="w-auto flex-wrap">
+                  {{ option.label }}
+                  <UiBadge v-if="question.recommended_options?.includes(option.label)" variant="secondary">
+                    {{ t('respond.recommendedBadge') }}
+                  </UiBadge>
+                </UiFieldTitle>
+                <UiFieldDescription v-if="option.description" :id="`answer-${question.id}-${index}-text`">{{
+                  option.description
+                }}</UiFieldDescription>
+              </UiFieldContent>
+            </UiField>
+          </UiFieldLabel>
         </div>
         <UiFieldError
           :id="`answer-${question.id}-error`"

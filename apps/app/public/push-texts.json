@@ -10,7 +10,8 @@
       "secret_github_login": "Geheimnis abgefangen: ersetze den GitHub-Login von {runner}",
       "secret_runner_token": "Geheimnis abgefangen: ersetze das Runner-Token von {runner}",
       "secret_variable": "Geheimnis abgefangen: ersetze {name} auf {runner}",
-      "secret_pattern": "Geheimnis auf {runner} abgefangen: {name}, aus einem Login, den windkraft nicht kennt"
+      "secret_pattern": "Geheimnis auf {runner} abgefangen: {name}, aus einem Login, den windkraft nicht kennt",
+      "grouped": "{count} neue Benachrichtigungen"
     },
     "causes": {
       "login": "Git-Anmeldung fehlgeschlagen",
@@ -18,6 +19,10 @@
       "network": "Git-Host nicht erreichbar",
       "disk": "Festplatte nicht beschreibbar",
       "preflight": "Prüfung des Hosts fehlgeschlagen"
+    },
+    "messages": {
+      "urgent": "Dringend: {text}",
+      "grouped_body": "{title} und {more} weitere"
     }
   },
   "en-US": {
@@ -31,7 +36,8 @@
       "secret_github_login": "Secret caught: replace the GitHub login of {runner}",
       "secret_runner_token": "Secret caught: replace the runner token of {runner}",
       "secret_variable": "Secret caught: replace {name} on {runner}",
-      "secret_pattern": "Secret caught on {runner}: {name}, from a login windkraft does not know"
+      "secret_pattern": "Secret caught on {runner}: {name}, from a login windkraft does not know",
+      "grouped": "{count} new notifications"
     },
     "causes": {
       "login": "git sign-in failed",
@@ -39,6 +45,10 @@
       "network": "Git host unreachable",
       "disk": "disk not writable",
       "preflight": "check of the host failed"
+    },
+    "messages": {
+      "urgent": "Urgent: {text}",
+      "grouped_body": "{title} and {more} more"
     }
   }
 }

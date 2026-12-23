@@ -36,14 +36,16 @@ type pushService struct {
 	mu       sync.Mutex
 	status   int
 	requests int
+	urgency  string
 	srv      *httptest.Server
 }
 
 func newPushService(t *testing.T, status int) *pushService {
 	t.Helper()
 	p := &pushService{status: status}
-	p.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	p.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p.mu.Lock()
+		p.urgency = r.Header.Get("Urgency")
 		p.requests++
 		p.mu.Unlock()
 		w.WriteHeader(p.status)
@@ -111,6 +113,43 @@ func (f *fixture) subscriptions(t *testing.T) int {
 
 var task = engine.Notification{Kind: engine.NotifyNeedsPerson, Reason: engine.ReasonHumanStep, TaskID: uuid.New(), TaskNumber: 3, Title: "A task"}
 
+func message(n engine.Notification) notify.Message {
+	return notify.Message{Notification: n, Count: 1}
+}
+
+func TestSendSetsTheUrgency(t *testing.T) {
+	t.Parallel()
+	for level, want := range map[engine.Level]string{engine.LevelUrgent: "high", engine.LevelImportant: "normal", "": "normal"} {
+		f := newFixture(t, http.StatusCreated)
+		n := task
+		n.Level = level
+		if got := f.service.Send(t.Context(), f.delivery(), message(n)); !got.OK {
+			t.Fatalf("result = %+v", got)
+		}
+		if f.push.urgency != want {
+			t.Errorf("level %q: urgency = %q, want %q", level, f.push.urgency, want)
+		}
+	}
+}
+
+func TestGroupedPayload(t *testing.T) {
+	t.Parallel()
+	n := engine.Notification{
+		Kind: engine.NotifyNeedsPerson, Reason: engine.ReasonHumanStep, Level: engine.LevelImportant,
+		TaskID: uuid.New(), TaskNumber: 3, Title: "A task",
+	}
+	got, err := json.Marshal(payloadOf(notify.Message{Notification: n, Count: 3}, "de"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// It stands for several items, so it names no task to open.
+	const want = `{"title":"A task","reason":"grouped","locale":"de","level":"important","count":3}`
+	var g, w map[string]any
+	if json.Unmarshal(got, &g) != nil || json.Unmarshal([]byte(want), &w) != nil || !reflect.DeepEqual(g, w) {
+		t.Errorf("payload = %s, want %s", got, want)
+	}
+}
+
 func TestSend(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -131,7 +170,7 @@ func TestSend(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t, tt.status)
-			got := f.service.Send(t.Context(), f.delivery(), task)
+			got := f.service.Send(t.Context(), f.delivery(), message(task))
 			if got != tt.want {
 				t.Errorf("result = %+v, want %+v", got, tt.want)
 			}
@@ -155,11 +194,11 @@ func TestSendWithoutASubscriptionIsGone(t *testing.T) {
 	if _, err := f.pool.Exec(t.Context(), `DELETE FROM push_subscriptions`); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.service.Send(t.Context(), d, task); !got.Gone {
+	if got := f.service.Send(t.Context(), d, message(task)); !got.Gone {
 		t.Errorf("deleted subscription: result = %+v", got)
 	}
 	d.PushSubscriptionID = nil
-	if got := f.service.Send(t.Context(), d, task); !got.Gone {
+	if got := f.service.Send(t.Context(), d, message(task)); !got.Gone {
 		t.Errorf("no subscription ID: result = %+v", got)
 	}
 	if f.push.requests != 0 {
@@ -171,7 +210,7 @@ func TestSendWhilePushIsOffIsGone(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, http.StatusCreated)
 	off := New(Options{Pool: f.pool, Logger: slog.New(slog.DiscardHandler)})
-	if got := off.Send(t.Context(), f.delivery(), task); !got.Gone || f.push.requests != 0 {
+	if got := off.Send(t.Context(), f.delivery(), message(task)); !got.Gone || f.push.requests != 0 {
 		t.Errorf("result = %+v, requests = %d", got, f.push.requests)
 	}
 }
@@ -224,7 +263,7 @@ func TestPayload(t *testing.T) {
 		},
 	}
 	for _, tt := range tests {
-		got, err := json.Marshal(payloadOf(tt.n, "de"))
+		got, err := json.Marshal(payloadOf(message(tt.n), "de"))
 		if err != nil {
 			t.Fatal(err)
 		}

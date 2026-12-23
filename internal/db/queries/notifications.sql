@@ -1,8 +1,8 @@
 -- SPDX-License-Identifier: Elastic-2.0
 
 -- name: InsertNotification :one
-INSERT INTO notifications (kind, reason, task_id, project_id, task_number, title, created_at, audience, secret)
-VALUES (@kind, sqlc.narg('reason'), sqlc.narg('task_id'), sqlc.narg('project_id'), sqlc.narg('task_number'), @title, @created_at, @audience, sqlc.narg('secret'))
+INSERT INTO notifications (kind, reason, task_id, project_id, task_number, title, created_at, audience, secret, level)
+VALUES (@kind, sqlc.narg('reason'), sqlc.narg('task_id'), sqlc.narg('project_id'), sqlc.narg('task_number'), @title, @created_at, @audience, sqlc.narg('secret'), sqlc.narg('level'))
 RETURNING id;
 
 -- A message about a runner, for operators. Its title is the name of the runner
@@ -10,12 +10,6 @@ RETURNING id;
 -- name: InsertRunnerNotification :exec
 INSERT INTO notifications (kind, reason, runner_id, title, created_at, audience)
 VALUES ('runner_not_ready', @cause::text, @runner_id::uuid, @title, @created_at, 'operator');
-
--- name: GetNotifyOperator :one
-SELECT notify_operator FROM users WHERE id = @id;
-
--- name: SetNotifyOperator :exec
-UPDATE users SET notify_operator = @notify_operator WHERE id = @id;
 
 -- name: LockUnexpandedNotifications :many
 -- The rows stay locked until the transaction ends, so two servers do not
@@ -26,19 +20,46 @@ ORDER BY created_at
 LIMIT @max_rows
 FOR UPDATE SKIP LOCKED;
 
+-- Serializes the expansion of urgent notifications, so that two servers
+-- together keep the daily limit.
+-- name: LockUrgentLimit :exec
+SELECT pg_advisory_xact_lock(hashtext('notification_urgent'));
+
+-- name: CountUrgent :one
+SELECT count(*) FROM notifications WHERE level = 'urgent' AND expanded_at > sqlc.arg(since)::timestamptz;
+
+-- The urgent notifications of the batch beyond the oldest @keep become important.
+-- name: DemoteUrgent :exec
+UPDATE notifications SET level = 'important', updated_at = now()
+WHERE id IN (
+    SELECT u.id FROM notifications u
+    WHERE u.id = ANY(@ids::uuid[]) AND u.level = 'urgent'
+    ORDER BY u.created_at, u.id
+    OFFSET sqlc.arg(keep)::int
+);
+
+-- name: HasUrgent :one
+SELECT EXISTS (SELECT 1 FROM notifications WHERE id = ANY(@ids::uuid[]) AND level = 'urgent');
+
+-- A normal item is not pushed. An urgent one is released at once, every other
+-- one waits for ReleaseDeliveries, an important one not before 2 minutes passed.
 -- name: ExpandPushDeliveries :exec
-INSERT INTO notification_deliveries (notification_id, user_id, channel, push_subscription_id, next_attempt_at, created_at)
-SELECT n.id, s.user_id, 'push', s.id, @at, @at
+INSERT INTO notification_deliveries (notification_id, user_id, channel, push_subscription_id, next_attempt_at, released_at, created_at)
+SELECT n.id, s.user_id, 'push', s.id,
+       CASE WHEN n.level = 'important' THEN n.created_at + interval '2 minutes' ELSE sqlc.arg(at)::timestamptz END,
+       CASE WHEN n.level = 'urgent' THEN sqlc.arg(at)::timestamptz END,
+       sqlc.arg(at)::timestamptz
 FROM notifications n
 CROSS JOIN push_subscriptions s
 JOIN users u ON u.id = s.user_id
 WHERE n.id = ANY(@ids::uuid[])
   AND (n.kind = 'done' OR n.audience = 'owner' OR u.notify_operator)
+  AND n.level IS DISTINCT FROM 'normal'
 ON CONFLICT DO NOTHING;
 
 -- name: ExpandWebhookDeliveries :exec
-INSERT INTO notification_deliveries (notification_id, user_id, channel, next_attempt_at, created_at)
-SELECT n.id, w.user_id, 'webhook', @at, @at
+INSERT INTO notification_deliveries (notification_id, user_id, channel, next_attempt_at, released_at, created_at)
+SELECT n.id, w.user_id, 'webhook', sqlc.arg(at)::timestamptz, sqlc.arg(at)::timestamptz, sqlc.arg(at)::timestamptz
 FROM notifications n
 CROSS JOIN user_webhooks w
 JOIN users u ON u.id = w.user_id
@@ -51,6 +72,81 @@ ON CONFLICT DO NOTHING;
 -- name: MarkNotificationsExpanded :exec
 UPDATE notifications SET expanded_at = @at, updated_at = now() WHERE id = ANY(@ids::uuid[]);
 
+-- The users with a delivery that waits for its turn and is due.
+-- name: ListUsersToRelease :many
+SELECT DISTINCT d.user_id FROM notification_deliveries d
+JOIN notifications n ON n.id = d.notification_id
+JOIN users u ON u.id = d.user_id
+WHERE d.status = 'pending' AND d.released_at IS NULL AND d.channel <> 'webhook' AND d.next_attempt_at <= sqlc.arg(at)
+  AND (n.kind = 'done' OR n.audience = 'owner' OR u.notify_operator);
+
+-- The row stays locked until the transaction ends, so two servers do not
+-- release the deliveries of one user at the same time.
+-- name: LockUserToRelease :one
+SELECT quiet_from, quiet_to, quiet_time_zone, away_until FROM users WHERE id = @id FOR NO KEY UPDATE SKIP LOCKED;
+
+-- A push that nobody needs any more: its subscription is gone, or its item does
+-- not wait for a person any more, or a newer notification stands for it.
+-- name: SkipDeliveries :exec
+UPDATE notification_deliveries d
+SET status = 'skipped', updated_at = now()
+FROM notifications n
+WHERE n.id = d.notification_id AND d.user_id = @user_id
+  AND d.status = 'pending' AND d.released_at IS NULL AND d.channel <> 'webhook' AND d.next_attempt_at <= sqlc.arg(at)
+  AND (
+    (d.channel = 'push' AND d.push_subscription_id IS NULL)
+    OR (n.reason IN ('human_step', 'needs_attention') AND (
+      NOT EXISTS (
+        SELECT 1 FROM tasks t
+        WHERE t.id = n.task_id
+          AND (t.state = 'needs_attention' OR (t.state = 'active' AND t.step_status = 'waiting_for_person'))
+      )
+      OR EXISTS (
+        SELECT 1 FROM notifications newer
+        WHERE newer.task_id = n.task_id AND newer.reason IN ('human_step', 'needs_attention')
+          AND (newer.created_at, newer.id) > (n.created_at, n.id)
+      )
+    ))
+  );
+
+-- When a push of this user that was not urgent was last released.
+-- name: ReleasedSince :one
+SELECT EXISTS (
+    SELECT 1 FROM notification_deliveries d
+    JOIN notifications n ON n.id = d.notification_id
+    WHERE d.user_id = @user_id AND d.channel <> 'webhook' AND d.released_at > sqlc.arg(since)::timestamptz
+      AND n.level IS DISTINCT FROM 'urgent'
+);
+
+-- Releases what is due for one user: one delivery per destination leads, and
+-- the others are merged into it. The leader is for the owner when one is, then
+-- it is the newest. A caught secret always goes out on its own.
+-- name: ReleaseDeliveries :exec
+WITH due AS (
+    SELECT d.id, d.channel, d.push_subscription_id, n.audience, n.created_at,
+           n.reason IS NOT DISTINCT FROM 'secret_caught' AS alone
+    FROM notification_deliveries d
+    JOIN notifications n ON n.id = d.notification_id
+    JOIN users u ON u.id = d.user_id
+    WHERE d.user_id = @user_id AND d.status = 'pending' AND d.released_at IS NULL AND d.channel <> 'webhook'
+      AND d.next_attempt_at <= sqlc.arg(at)::timestamptz
+      AND (n.kind = 'done' OR n.audience = 'owner' OR u.notify_operator)
+    FOR UPDATE OF d
+), ranked AS (
+    SELECT id, alone, first_value(id) OVER (
+        PARTITION BY channel, push_subscription_id, alone
+        ORDER BY (audience = 'owner') DESC, created_at DESC, id DESC
+    ) AS leader
+    FROM due
+)
+UPDATE notification_deliveries d
+SET released_at = CASE WHEN r.alone OR r.id = r.leader THEN sqlc.arg(at)::timestamptz END,
+    status = CASE WHEN r.alone OR r.id = r.leader THEN 'pending' ELSE 'merged' END,
+    merged_into = CASE WHEN r.alone OR r.id = r.leader THEN NULL ELSE r.leader END,
+    updated_at = now()
+FROM ranked r
+WHERE d.id = r.id;
+
 -- name: ClaimDeliveries :many
 -- The claim is a lease: the delivery is due again after two minutes, so a
 -- server that dies in the middle of a send loses nothing.
@@ -58,7 +154,7 @@ WITH due AS (
     SELECT d.id FROM notification_deliveries d
     JOIN notifications n ON n.id = d.notification_id
     JOIN users u ON u.id = d.user_id
-    WHERE d.status = 'pending' AND d.next_attempt_at <= sqlc.arg(claimed_at)
+    WHERE d.status = 'pending' AND d.released_at IS NOT NULL AND d.next_attempt_at <= sqlc.arg(claimed_at)
       AND (n.kind = 'done' OR n.audience = 'owner' OR u.notify_operator)
     ORDER BY d.next_attempt_at
     LIMIT @max_rows
@@ -71,7 +167,8 @@ WITH due AS (
     RETURNING d.id, d.notification_id, d.user_id, d.channel, d.push_subscription_id, d.attempts
 )
 SELECT c.id, c.notification_id, c.user_id, c.channel, c.push_subscription_id, c.attempts,
-       n.kind, n.reason, n.task_id, n.project_id, n.task_number, n.runner_id, n.title, n.secret, n.created_at AS occurred_at
+       n.kind, n.reason, n.task_id, n.project_id, n.task_number, n.runner_id, n.title, n.secret, n.created_at AS occurred_at,
+       n.level, (SELECT count(*) FROM notification_deliveries m WHERE m.merged_into = c.id AND m.status = 'merged') AS merged
 FROM claimed c
 JOIN notifications n ON n.id = c.notification_id
 ORDER BY c.id;
@@ -86,6 +183,20 @@ UPDATE notification_deliveries
 SET next_attempt_at = @next_attempt_at, last_error = @last_error, updated_at = now()
 WHERE id = @id;
 
+-- A push that is not urgent waits for its turn again, and what was merged into
+-- it with it: the next release checks what is still open.
+-- name: MarkRetryUnreleased :exec
+WITH leader AS (
+    UPDATE notification_deliveries
+    SET released_at = NULL, next_attempt_at = @next_attempt_at, last_error = @last_error, updated_at = now()
+    WHERE notification_deliveries.id = @id
+    RETURNING notification_deliveries.id, notification_deliveries.attempts, notification_deliveries.next_attempt_at
+)
+UPDATE notification_deliveries d
+SET status = 'pending', merged_into = NULL, next_attempt_at = leader.next_attempt_at, attempts = leader.attempts, updated_at = now()
+FROM leader
+WHERE d.merged_into = leader.id AND d.status = 'merged';
+
 -- name: MarkFailed :exec
 UPDATE notification_deliveries
 SET status = 'failed', last_error = @last_error, updated_at = now()
@@ -93,6 +204,15 @@ WHERE id = @id;
 
 -- name: DeleteOldNotifications :execrows
 DELETE FROM notifications WHERE created_at < @before;
+
+-- name: GetNotificationPreferences :one
+SELECT notify_operator, quiet_from, quiet_to, quiet_time_zone, away_until FROM users WHERE id = @id;
+
+-- name: SetNotificationPreferences :exec
+UPDATE users
+SET notify_operator = @notify_operator, quiet_from = sqlc.narg('quiet_from'), quiet_to = sqlc.narg('quiet_to'),
+    quiet_time_zone = sqlc.narg('quiet_time_zone'), away_until = sqlc.narg('away_until'), updated_at = now()
+WHERE id = @id;
 
 -- name: GetUserWebhook :one
 SELECT user_id, url, secret, enabled, created_at, updated_at FROM user_webhooks WHERE user_id = @user_id;

@@ -20,6 +20,7 @@ export function usePush() {
     hasPushManager: 'PushManager' in window,
     hasNotification: 'Notification' in window,
     permission: 'Notification' in window ? Notification.permission : 'unavailable',
+    standalone: (navigator as Navigator & { standalone?: boolean }).standalone,
   })
 
   async function registration(): Promise<ServiceWorkerRegistration> {
@@ -44,7 +45,7 @@ export function usePush() {
   async function refresh() {
     const env = environment()
     if (!env.hasServiceWorker || !env.hasPushManager || !env.hasNotification) {
-      state.value = 'unsupported'
+      state.value = pushState(env, null, false)
       return
     }
     key = await loadKey()

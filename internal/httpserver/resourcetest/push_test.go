@@ -65,6 +65,23 @@ func (p *pushService) waitCount(t *testing.T, n int) {
 	}
 }
 
+// pushNow gives the pushes that wait for their turn that turn: it waits until
+// their deliveries exist, ends the wait and the 5 minutes since the last push,
+// and wakes the worker.
+func (e *env) pushNow() {
+	e.t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for e.count(`SELECT count(*) FROM notifications WHERE expanded_at IS NULL`) > 0 {
+		if time.Now().After(deadline) {
+			e.t.Fatal("the notifications were not expanded")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	e.exec(`UPDATE notification_deliveries SET released_at = released_at - interval '1 hour'`)
+	e.exec(`UPDATE notification_deliveries SET next_attempt_at = now() - interval '1 second' WHERE status = 'pending' AND released_at IS NULL`)
+	e.notifier.Wake()
+}
+
 // subscription makes the keys a browser would send.
 func subscriptionKeys(t *testing.T) (p256dh, auth string) {
 	t.Helper()
@@ -155,6 +172,9 @@ func TestPushForANewInboxItemAndExpiredSubscriptions(t *testing.T) {
 	// A task that waits on a person is a new inbox item.
 	task := e.started(project.Id)
 	e.outcome(task.Id, engine.Command{Kind: engine.CmdOutcome, Outcome: "no_questions"})
+	// A question is important: nothing is pushed before its wait is over.
+	service.waitCount(t, 0)
+	e.pushNow()
 	service.waitCount(t, 1)
 	req := service.requests[0]
 	if req.Method != http.MethodPost || !strings.HasPrefix(req.Header.Get("Authorization"), "vapid ") ||
@@ -172,6 +192,7 @@ func TestPushForANewInboxItemAndExpiredSubscriptions(t *testing.T) {
 	service.mu.Unlock()
 	second := e.started(project.Id)
 	e.outcome(second.Id, engine.Command{Kind: engine.CmdOutcome, Outcome: "no_questions"})
+	e.pushNow()
 	service.waitCount(t, 2)
 	// The server removes the subscription after it read the answer, so the request arrives first.
 	var n int
@@ -187,6 +208,7 @@ func TestPushForANewInboxItemAndExpiredSubscriptions(t *testing.T) {
 	// And no more pushes follow.
 	third := e.started(project.Id)
 	e.outcome(third.Id, engine.Command{Kind: engine.CmdOutcome, Outcome: "no_questions"})
+	e.pushNow()
 	service.waitCount(t, 2)
 }
 
@@ -200,6 +222,7 @@ func TestPushRefusedByTheServiceKeepsTheSubscription(t *testing.T) {
 
 	task := e.started(project.Id)
 	e.outcome(task.Id, engine.Command{Kind: engine.CmdOutcome, Outcome: "no_questions"})
+	e.pushNow()
 	service.waitCount(t, 1)
 	// The claim alone already sets the status and the attempts, so wait until
 	// the answer is stored.

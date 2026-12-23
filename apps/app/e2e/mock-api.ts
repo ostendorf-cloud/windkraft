@@ -170,6 +170,8 @@ const runner = {
 
 interface State {
   notifyOperator: boolean
+  quietHours: unknown
+  awayUntil: unknown
   tasks: Schemas['Task'][]
   comments: Record<string, Schemas['Comment'][]>
   /** The ids of the finished tasks that a person marked as seen. */
@@ -689,6 +691,8 @@ function fresh(): State {
     nextNumber: 7,
     nextId: 5000,
     notifyOperator: false,
+    quietHours: null,
+    awayUntil: null,
   }
 }
 
@@ -1022,9 +1026,18 @@ function route(
   if (path === '/v1/me/notifications') {
     if (method === 'PUT') {
       state.notifyOperator = input.include_operator === true
+      state.quietHours = input.quiet_hours ?? null
+      state.awayUntil = input.away_until ?? null
       return { status: 204 }
     }
-    return { status: 200, body: { include_operator: state.notifyOperator } }
+    return {
+      status: 200,
+      body: {
+        include_operator: state.notifyOperator,
+        quiet_hours: state.quietHours,
+        away_until: state.awayUntil,
+      },
+    }
   }
   if (path === '/v1/inbox') return { status: 200, body: inbox(url.searchParams.get('audience')) }
   if (path === '/v1/inbox/done' && method === 'GET') return { status: 200, body: inboxDone() }

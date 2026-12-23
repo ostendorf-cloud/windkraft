@@ -29,11 +29,12 @@ type storedNotification struct {
 	TaskID     uuid.UUID
 	TaskNumber int64
 	Title      string
+	Level      *string
 }
 
 func (e *env) notifications() []storedNotification {
 	e.t.Helper()
-	rows, err := e.pool.Query(e.t.Context(), `SELECT kind, reason, task_id, task_number, title FROM notifications ORDER BY created_at, id`)
+	rows, err := e.pool.Query(e.t.Context(), `SELECT kind, reason, task_id, task_number, title, level FROM notifications ORDER BY created_at, id`)
 	if err != nil {
 		e.t.Fatalf("query notifications: %v", err)
 	}
@@ -41,7 +42,7 @@ func (e *env) notifications() []storedNotification {
 	var out []storedNotification
 	for rows.Next() {
 		var n storedNotification
-		if err := rows.Scan(&n.Kind, &n.Reason, &n.TaskID, &n.TaskNumber, &n.Title); err != nil {
+		if err := rows.Scan(&n.Kind, &n.Reason, &n.TaskID, &n.TaskNumber, &n.Title, &n.Level); err != nil {
 			e.t.Fatalf("scan notification: %v", err)
 		}
 		out = append(out, n)
@@ -64,6 +65,70 @@ func TestNotificationPreference(t *testing.T) {
 		if rec.Code != http.StatusNoContent || get() != include {
 			t.Fatalf("include_operator = %t: %d %s", include, rec.Code, rec.Body.String())
 		}
+	}
+}
+
+func TestQuietHoursAndAwayUntil(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	const path = "/me/notifications"
+	get := func() gen.NotificationPreferences {
+		return decode[gen.NotificationPreferences](t, e.do(http.MethodGet, path, nil), http.StatusOK)
+	}
+	if body := e.do(http.MethodGet, path, nil).Body.String(); !strings.Contains(body, `"quiet_hours":null`) || !strings.Contains(body, `"away_until":null`) {
+		t.Fatalf("defaults = %s", body)
+	}
+	until := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
+	want := gen.NotificationPreferences{
+		IncludeOperator: true, AwayUntil: &until,
+		QuietHours: &gen.QuietHours{From: "22:00", To: "07:05", TimeZone: "Europe/Berlin"},
+	}
+	if rec := e.do(http.MethodPut, path, want); rec.Code != http.StatusNoContent {
+		t.Fatalf("put = %d %s", rec.Code, rec.Body)
+	}
+	got := get()
+	if !got.IncludeOperator || got.QuietHours == nil || *got.QuietHours != *want.QuietHours || got.AwayUntil == nil || !got.AwayUntil.Equal(until) {
+		t.Fatalf("saved = %+v", got)
+	}
+
+	hours := func(from, to, zone string) map[string]any {
+		return map[string]any{"from": from, "to": to, "time_zone": zone}
+	}
+	for name, c := range map[string]struct {
+		hours, away any
+		field       string
+	}{
+		"a wrong start":      {hours("7:00", "08:00", "UTC"), nil, "quiet_hours.from"},
+		"a wrong end":        {hours("07:00", "24:00", "UTC"), nil, "quiet_hours.to"},
+		"equal times":        {hours("07:00", "07:00", "UTC"), nil, "quiet_hours.to"},
+		"an unknown zone":    {hours("07:00", "08:00", "Mars/Olympus"), nil, "quiet_hours.time_zone"},
+		"no zone":            {hours("07:00", "08:00", ""), nil, "quiet_hours.time_zone"},
+		"the zone Local":     {hours("07:00", "08:00", "Local"), nil, "quiet_hours.time_zone"},
+		"a time in the past": {nil, time.Now().Add(-time.Minute).UTC().Format(time.RFC3339), "away_until"},
+	} {
+		rec := e.do(http.MethodPut, path, map[string]any{"include_operator": false, "quiet_hours": c.hours, "away_until": c.away})
+		p := expectProblem(t, rec, http.StatusBadRequest, gen.ValidationFailed)
+		if p.Errors == nil || len(*p.Errors) != 1 || (*p.Errors)[0].Field != c.field {
+			t.Errorf("%s: errors = %s, want one on %s", name, rec.Body, c.field)
+		}
+	}
+	// Nothing of a refused call is stored.
+	if got := get(); !got.IncludeOperator || got.QuietHours == nil || got.AwayUntil == nil {
+		t.Fatalf("after the refused calls = %+v", got)
+	}
+	// All three values are required.
+	expectProblem(t, e.do(http.MethodPut, path, map[string]any{"include_operator": true}), http.StatusBadRequest, gen.ValidationFailed)
+
+	// An absence that is over reads as none, and both can be ended.
+	e.exec(`UPDATE users SET away_until = now() - interval '1 minute'`)
+	if got := get(); got.AwayUntil != nil {
+		t.Errorf("a past absence = %v", got.AwayUntil)
+	}
+	if rec := e.do(http.MethodPut, path, gen.NotificationPreferences{}); rec.Code != http.StatusNoContent {
+		t.Fatalf("end = %d %s", rec.Code, rec.Body)
+	}
+	if got := get(); got.QuietHours != nil || got.AwayUntil != nil || got.IncludeOperator {
+		t.Errorf("ended = %+v", got)
 	}
 }
 
@@ -172,6 +237,10 @@ func TestNotificationsFollowTheTransitions(t *testing.T) {
 					reason := ""
 					if n.Reason != nil {
 						reason = *n.Reason
+					}
+					// A question and a fault are important, a done task has no level.
+					if wantLevel := n.Kind == "needs_person"; (n.Level != nil) != wantLevel || (n.Level != nil && *n.Level != "important") {
+						t.Errorf("after step %d: notification %d has the level %v", i+1, j, n.Level)
 					}
 					if n.Kind != w.kind || reason != w.reason || n.TaskID != task || n.Title != "task" || n.TaskNumber < 1 {
 						t.Errorf("after step %d: notification %d = %+v, want %+v for task %s", i+1, j, n, w, task)
@@ -422,7 +491,7 @@ func TestWebhookNeedsASession(t *testing.T) {
 		body         any
 	}{
 		"preferences": {http.MethodGet, "/me/notifications", nil},
-		"opt in":      {http.MethodPut, "/me/notifications", map[string]any{"include_operator": true}},
+		"opt in":      {http.MethodPut, "/me/notifications", map[string]any{"include_operator": true, "quiet_hours": nil, "away_until": nil}},
 		"get":         {http.MethodGet, "/me/webhook", nil},
 		"put":         {http.MethodPut, "/me/webhook", map[string]any{"url": "https://evil.example.com/x", "enabled": true}},
 		"rotate":      {http.MethodPost, "/me/webhook/secret", nil},

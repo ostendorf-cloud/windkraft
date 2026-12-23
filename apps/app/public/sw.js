@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 // The service worker of windkraft. It does one thing: it shows a notification for a web push and opens the
-// task or the runners when the person clicks it. It tracks nothing and sends nothing. The only request it makes is the one
+// task, the inbox or the runners when the person clicks it. It tracks nothing and sends nothing. The only request it makes is the one
 // for push-texts.json, the texts of the notification in each language. That file is generated from the
 // message files of the app by `task generate:web-push`.
 
@@ -21,7 +21,10 @@ function fill(text, values) {
 /**
  * The notification for a payload of the API (`PushPayload`): the title says what is wanted, the body is
  * the title of the task, or the name of the runner for a message about a runner. `texts` maps a locale to
- * `{ reasons: { <reason>: <text> }, causes: { <cause>: <text> } }`.
+ * `{ reasons: { <reason>: <text> }, causes: { <cause>: <text> }, messages: { <name>: <text> } }`.
+ *
+ * A push for several notifications (`grouped`) says how many, names one of them and leads to the inbox. An
+ * urgent one says so, stays until the person acts on it and sounds again when it replaces another.
  */
 function buildNotification(payload, texts, base = '/') {
   const target = targetOf(payload)
@@ -36,30 +39,50 @@ function buildNotification(payload, texts, base = '/') {
     ? reasons['secret_' + secret.source] || reasons.secret_caught || ''
     : reasons[payload.reason] || (payload.task_id ? reasons.fallback : '') || ''
   if (!text) return fallbackNotification(payload, base)
+  const messages = of('messages')
+  const urgent = payload.level === 'urgent'
+  const grouped = payload.reason === 'grouped'
+  const title = fill(
+    text,
+    secret
+      ? { name: secret.name, runner: secret.runner }
+      : {
+          number: payload.task_number,
+          count: payload.count,
+          cause: of('causes')[payload.cause] || payload.cause,
+        },
+  )
+  const name = String(payload.title || '')
   return {
-    title: fill(
-      text,
-      secret
-        ? { name: secret.name, runner: secret.runner }
-        : { number: payload.task_number, cause: of('causes')[payload.cause] || payload.cause },
-    ),
+    title: urgent && messages.urgent ? fill(messages.urgent, { text: title }) : title,
     options: {
-      body: String(payload.title || ''),
+      body:
+        grouped && messages.grouped_body
+          ? fill(messages.grouped_body, { title: name, more: payload.count - 1 })
+          : name,
       // One notification per task or runner: a newer one replaces an older one.
       tag: target.tag,
       data: { url: base + locale + target.path },
       lang: locale,
+      ...loudness(payload),
     },
   }
 }
 
+/** How a notification makes itself heard. An urgent one also stays until the person acts on it. */
+function loudness(payload) {
+  if (payload.level === 'urgent') return { renotify: true, requireInteraction: true }
+  return payload.reason === 'grouped' ? { renotify: true } : {}
+}
+
 /**
- * What a payload is about: a caught secret, a task or a runner, or null. A caught secret has a tag of its
+ * What a payload is about: several items, a caught secret, a task or a runner, or null. A caught secret has a tag of its
  * own per login, so nothing about the task hides it. A run of a chat or of the sorting has no task, and the
  * click then opens the start page.
  */
 function targetOf(payload) {
   if (!payload) return null
+  if (payload.reason === 'grouped') return { tag: 'grouped', path: '/inbox' }
   const task = payload.task_id ? '/tasks/' + payload.task_id : ''
   const secret = payload.secret
   if (secret) return { tag: ['secret', secret.runner, secret.source, secret.name].join('-'), path: task }
@@ -82,6 +105,7 @@ function fallbackNotification(payload, base = '/') {
       tag: target ? target.tag : 'windkraft',
       data: { url: target ? base + locale + target.path : base },
       lang: locale,
+      ...(target ? loudness(payload) : {}),
     },
   }
 }

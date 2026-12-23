@@ -547,6 +547,7 @@ INSERT INTO notifications (id, kind, reason, task_id, project_id, task_number, t
 (pg_temp.u(1105), 'done', NULL, pg_temp.u(321), pg_temp.u(201), (SELECT number FROM tasks WHERE id = pg_temp.u(321)), 'Add the field `closed_at` to the task list', pg_temp.ago(60*24*5), NULL);
 
 UPDATE notifications SET audience = 'owner' WHERE id IN (pg_temp.u(1101), pg_temp.u(1102), pg_temp.u(1104));
+UPDATE notifications SET level = 'important' WHERE kind = 'needs_person';
 
 INSERT INTO notification_deliveries (notification_id, user_id, channel, push_subscription_id, status, attempts, next_attempt_at, last_attempt_at, last_error, delivered_at) VALUES
 (pg_temp.u(1101), pg_temp.u(101), 'push', pg_temp.u(121), 'delivered', 1, pg_temp.ago(179), pg_temp.ago(179), NULL, pg_temp.ago(179)),
@@ -555,6 +556,8 @@ INSERT INTO notification_deliveries (notification_id, user_id, channel, push_sub
 (pg_temp.u(1103), pg_temp.u(101), 'push', pg_temp.u(121), 'pending', 2, pg_temp.ahead(3), pg_temp.ago(1), 'The push service did not answer in time.', NULL),
 (pg_temp.u(1103), pg_temp.u(101), 'webhook', NULL, 'failed', 3, pg_temp.ago(60*3), pg_temp.ago(60*3 + 30), 'The webhook answered 500.', NULL),
 (pg_temp.u(1104), pg_temp.u(101), 'push', pg_temp.u(121), 'delivered', 1, pg_temp.ago(60*24*2), pg_temp.ago(60*24*2), NULL, pg_temp.ago(60*24*2));
+-- Each of them had its turn.
+UPDATE notification_deliveries SET released_at = created_at;
 
 -- The turns of the initiatives ---------------------------------------------------------------------------------------------------
 
