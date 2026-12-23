@@ -101,7 +101,7 @@ func NewHandlers(pool *pgxpool.Pool, bus events.Bus) *Handlers {
 	return &Handlers{pool: pool, bus: bus, usage: usagestore.New(pool), newToken: token.Generate}
 }
 
-func toAPI(r sqlcgen.RunnersPublic, capacities []sqlcgen.RunnerCapacity, connected bool, metrics *gen.RunnerMetrics, checking bool) gen.Runner {
+func toAPI(r sqlcgen.RunnersPublic, capacities []sqlcgen.RunnerCapacity, connected bool, metrics *gen.RunnerMetrics, checking bool, work sqlcgen.CountLiveWorkByRunnerRow) gen.Runner {
 	types := make([]gen.AgentType, 0, len(r.AgentTypes))
 	for _, t := range r.AgentTypes {
 		types = append(types, gen.AgentType(t))
@@ -133,7 +133,7 @@ func toAPI(r sqlcgen.RunnersPublic, capacities []sqlcgen.RunnerCapacity, connect
 	return gen.Runner{
 		Boundary: box,
 		Id:       r.ID, Name: r.Name, Enabled: r.Enabled, ReadAccess: r.ReadAccess, Priority: int(r.Priority),
-		Connected: connected, LastSeenAt: r.LastSeenAt, Version: r.Version,
+		Connected: connected, LiveRuns: int(work.LiveRuns), LiveChecks: int(work.LiveChecks), LastSeenAt: r.LastSeenAt, Version: r.Version,
 		AgentTypes: &types, Capacity: capacity, Problems: problems, Refused: refused, NotReady: notReady, Metrics: metrics,
 		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 	}
@@ -151,6 +151,19 @@ func capacities(ctx context.Context, q *sqlcgen.Queries, ids []uuid.UUID) (map[u
 			RunnerID: r.RunnerID, AgentType: r.AgentType, Slots: r.Slots, Account: r.Account, Login: r.Login,
 			SignInState: r.SignInState, SignInKind: r.SignInKind, SignInEndsAt: r.SignInEndsAt, SignInReason: r.SignInReason, SignInCheckedAt: r.SignInCheckedAt,
 		})
+	}
+	return out, nil
+}
+
+// liveWork counts the work runners have left, by runner.
+func liveWork(ctx context.Context, q *sqlcgen.Queries, ids []uuid.UUID) (map[uuid.UUID]sqlcgen.CountLiveWorkByRunnerRow, error) {
+	rows, err := q.CountLiveWorkByRunner(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("count the live work of runners: %w", err)
+	}
+	out := make(map[uuid.UUID]sqlcgen.CountLiveWorkByRunnerRow, len(rows))
+	for _, r := range rows {
+		out[r.ID] = r
 	}
 	return out, nil
 }
@@ -378,7 +391,11 @@ func (h *Handlers) read(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (
 	if err != nil {
 		return gen.Runner{}, err
 	}
-	return toAPI(row, caps[id], h.connected()[id], h.metrics(id), h.checking(id)), nil
+	work, err := liveWork(ctx, q, []uuid.UUID{id})
+	if err != nil {
+		return gen.Runner{}, err
+	}
+	return toAPI(row, caps[id], h.connected()[id], h.metrics(id), h.checking(id), work[id]), nil
 }
 
 // ListRunners returns a page of runners ordered by name.
@@ -403,6 +420,10 @@ func (h *Handlers) ListRunners(ctx context.Context, req gen.ListRunnersRequestOb
 	if err != nil {
 		return nil, err
 	}
+	work, err := liveWork(ctx, q, ids)
+	if err != nil {
+		return nil, err
+	}
 	items := make([]gen.Runner, 0, len(rows))
 	live := h.connected()
 	for _, r := range rows {
@@ -410,7 +431,7 @@ func (h *Handlers) ListRunners(ctx context.Context, req gen.ListRunnersRequestOb
 		if live[r.ID] {
 			m = h.metrics(r.ID)
 		}
-		items = append(items, toAPI(r, caps[r.ID], live[r.ID], m, h.checking(r.ID)))
+		items = append(items, toAPI(r, caps[r.ID], live[r.ID], m, h.checking(r.ID), work[r.ID]))
 	}
 	return gen.ListRunners200JSONResponse{Items: items, NextCursor: next}, nil
 }

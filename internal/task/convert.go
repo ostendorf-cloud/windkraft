@@ -194,6 +194,9 @@ func load(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (gen.Task, erro
 			out.RepeatingChecks = &names
 		}
 	}
+	if out.WaitsForPausedRunner, err = q.TaskWaitsForPausedRunner(ctx, t.ID); err != nil {
+		return gen.Task{}, fmt.Errorf("read whether the task waits for a paused runner: %w", err)
+	}
 	waiting, err := q.ListNotReadyRunnersOfTask(ctx, t.ID)
 	if err != nil {
 		return gen.Task{}, fmt.Errorf("list runners that are not ready: %w", err)

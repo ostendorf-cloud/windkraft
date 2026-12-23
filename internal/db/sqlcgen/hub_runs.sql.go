@@ -45,6 +45,44 @@ func (q *Queries) ClearCheckLimits(ctx context.Context, arg ClearCheckLimitsPara
 	return items, nil
 }
 
+const countLiveWorkByRunner = `-- name: CountLiveWorkByRunner :many
+SELECT n.id,
+       (SELECT count(*) FROM runs r JOIN sessions s ON s.id = r.session_id
+        WHERE s.runner_id = n.id AND r.state IN ('starting', 'running')) AS live_runs,
+       (SELECT count(*) FROM checks c
+        WHERE c.runner_id = n.id AND c.state = 'pending' AND c.sent_at IS NOT NULL) AS live_checks
+FROM runners n
+WHERE n.id = ANY($1::uuid[])
+`
+
+type CountLiveWorkByRunnerRow struct {
+	ID         uuid.UUID
+	LiveRuns   int64
+	LiveChecks int64
+}
+
+// The work a runner has left: runs that live and checks it got and has not
+// answered. A check that was not sent starts only once the runner is enabled.
+func (q *Queries) CountLiveWorkByRunner(ctx context.Context, runnerIds []uuid.UUID) ([]CountLiveWorkByRunnerRow, error) {
+	rows, err := q.db.Query(ctx, countLiveWorkByRunner, runnerIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountLiveWorkByRunnerRow{}
+	for rows.Next() {
+		var i CountLiveWorkByRunnerRow
+		if err := rows.Scan(&i.ID, &i.LiveRuns, &i.LiveChecks); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countLiveWorkOfRunner = `-- name: CountLiveWorkOfRunner :one
 SELECT (SELECT count(*) FROM runs r JOIN sessions s ON s.id = r.session_id
         WHERE s.runner_id = $1 AND r.state IN ('starting', 'running'))

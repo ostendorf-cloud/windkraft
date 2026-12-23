@@ -2270,6 +2270,34 @@ func (q *Queries) TaskBranchTaken(ctx context.Context, arg TaskBranchTakenParams
 	return exists, err
 }
 
+const taskWaitsForPausedRunner = `-- name: TaskWaitsForPausedRunner :one
+SELECT (
+    EXISTS (SELECT 1 FROM waiting_tasks w WHERE w.task_id = t.id AND w.paused)
+    OR (t.state = 'active' AND t.step_status = 'checking'
+        AND CASE WHEN t.runner_id IS NOT NULL
+            THEN EXISTS (SELECT 1 FROM runners r WHERE r.id = t.runner_id AND r.deleted_at IS NULL AND NOT r.enabled)
+                 AND NOT EXISTS (SELECT 1 FROM checks c WHERE c.task_id = t.id AND c.state = 'pending' AND c.sent_at IS NOT NULL)
+            ELSE coalesce((SELECT NOT bool_or(r.enabled)
+                           FROM runners r
+                           WHERE r.deleted_at IS NULL
+                             AND (NOT EXISTS (SELECT 1 FROM project_runners pr WHERE pr.project_id = t.project_id)
+                                  OR EXISTS (SELECT 1 FROM project_runners pr WHERE pr.project_id = t.project_id AND pr.runner_id = r.id))),
+                          false)
+        END)
+)::boolean AS paused
+FROM tasks t
+WHERE t.id = $1
+`
+
+// Whether a task waits only for paused runners: as waiting_tasks says while it
+// waits, and on a check step while its runner is paused and got no check of it.
+func (q *Queries) TaskWaitsForPausedRunner(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, taskWaitsForPausedRunner, id)
+	var paused bool
+	err := row.Scan(&paused)
+	return paused, err
+}
+
 const updateTaskFields = `-- name: UpdateTaskFields :exec
 UPDATE tasks
 SET title = $1, description = $2, priority = $3, ask_level = $4,

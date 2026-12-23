@@ -295,3 +295,37 @@ windkraft_message_sorts_started_total 3
 		t.Error(err)
 	}
 }
+
+func TestOldestWaitLeavesOutPausedTasksAndCountsFromTheResume(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	runner := f.runner(false)
+	task := f.task("active", "waiting", "", 2*time.Hour)
+	f.exec(`UPDATE tasks SET runner_id = $1 WHERE id = $2`, runner, task)
+	reg := gather(t, metrics.NewDomain(nil), f, 0)
+	waiting := func() float64 {
+		t.Helper()
+		families, err := reg.Gather()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, mf := range families {
+			if mf.GetName() != "windkraft_oldest_waiting_task_age_seconds" {
+				continue
+			}
+			for _, m := range mf.GetMetric() {
+				if m.GetLabel()[0].GetValue() == "waiting" {
+					return m.GetGauge().GetValue()
+				}
+			}
+		}
+		return -1
+	}
+	if a := waiting(); a != 0 {
+		t.Errorf("age while only a paused task waits = %v, want 0", a)
+	}
+	f.exec(`UPDATE runners SET enabled = true, resumed_at = now() - interval '5 minutes' WHERE id = $1`, runner)
+	if a := waiting(); a < 300 || a > 360 {
+		t.Errorf("age after the resume = %v, want about 300", a)
+	}
+}

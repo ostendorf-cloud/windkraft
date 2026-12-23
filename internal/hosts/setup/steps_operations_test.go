@@ -230,7 +230,7 @@ func TestUpdateThatWaitsTooLongEnablesTheRunnerAgain(t *testing.T) {
 	var steps []gen.HostStep
 	got := changes(t, r, func() { steps, _ = r.update(t.Context()) })
 	f := failedStep(steps)
-	if f.Key != "drain" || !strings.Contains(f.Message, "A run is still active on the runner. Disable the runner on the Runners page, wait until its runs have ended, run Update, then enable it again.") {
+	if f.Key != "drain" || !strings.Contains(f.Message, "A run is still active on the runner. Pause the runner on the Runners page, wait until its runs have ended, run Update, then resume it.") {
 		t.Errorf("failed step = %+v", f)
 	}
 	if !r.reg.enabled || !slices.Equal(r.reg.setEnabled, []bool{false, true}) {

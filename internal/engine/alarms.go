@@ -43,7 +43,10 @@ type alarmState struct {
 }
 
 // alarms checks the thresholds: no runner connected and a task that waits too
-// long for a runner. It runs only while the scheduler is not paused.
+// long for a runner. It runs only while the scheduler is not paused. A planned
+// pause of a runner raises neither: noRunnerAlarm counts only enabled runners,
+// and ListLongWaitingTasks leaves out what only paused runners could take and
+// counts the wait from the resume.
 func (t *tick) alarms(ctx context.Context, q *sqlcgen.Queries) error {
 	s := t.s
 	if s.alerter == nil {

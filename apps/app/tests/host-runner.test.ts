@@ -60,6 +60,8 @@ function runner(over: Partial<Runner> = {}): Runner {
     read_access: true,
     priority: 0,
     connected: true,
+    live_runs: 0,
+    live_checks: 0,
     agent_types: ['claude', 'codex', 'opencode'],
     capacity: [capacity()],
     problems: [],

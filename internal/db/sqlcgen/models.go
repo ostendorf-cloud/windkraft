@@ -557,6 +557,7 @@ type Runner struct {
 	NotReadyPush          *bool
 	OutdatedSince         *time.Time
 	Priority              int32
+	ResumedAt             *time.Time
 	BoundaryState         *string
 	BoundaryReason        *string
 }
@@ -833,6 +834,12 @@ type UserWebhook struct {
 	Enabled   bool
 	CreatedAt time.Time
 	UpdatedAt time.Time
+}
+
+type WaitingTask struct {
+	TaskID       uuid.UUID
+	WaitingSince time.Time
+	Paused       bool
 }
 
 type WebSession struct {

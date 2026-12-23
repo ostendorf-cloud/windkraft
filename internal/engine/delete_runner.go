@@ -116,7 +116,7 @@ func (t *Tx) deleteRunner(ctx context.Context, id uuid.UUID, discardUnpushed, of
 				"or delete the host record when the machine cannot be reached.")
 		}
 		if runner.Enabled {
-			return refuse("The runner is enabled. Disable it first.")
+			return refuse("The runner is not paused. Pause it first.")
 		}
 	}
 	live, err := q.ListLiveRunsOfRunner(ctx, id)

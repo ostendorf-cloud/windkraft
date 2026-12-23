@@ -3747,7 +3747,12 @@ export interface components {
             id: string;
             /** @example workstation */
             name: string;
+            /** @description `false` pauses the runner. It gets no new work, running work finishes, and a task that cannot leave it safely waits until it is enabled again. When `enabled` is `false` and `live_runs` and `live_checks` are both 0, the machine can be switched off. */
             enabled: boolean;
+            /** @description The runs that are starting or running on the runner. */
+            live_runs: number;
+            /** @description The checks the runner got and has not answered. */
+            live_checks: number;
             /** @description Whether the runs of this runner get a read-only token for this API, in the variable WINDKRAFT_TOKEN. */
             read_access: boolean;
             /** @description The runner priority. When several runners could take a run, the one with the higher number gets it. */
@@ -4159,6 +4164,8 @@ export interface components {
         };
         TaskDependencyIds: string[];
         Task: components["schemas"]["TaskSummary"] & {
+            /** @description Whether the task waits only for runners that are paused. It goes on when one of them is enabled again. */
+            waits_for_paused_runner: boolean;
             /** @description The description cannot change, because the task stands on a step only a person approves. */
             description_locked: boolean;
             /** @description Why the task was canceled, when a person said so or Triage closed it as a duplicate. */

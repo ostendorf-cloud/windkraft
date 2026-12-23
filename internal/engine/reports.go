@@ -82,7 +82,8 @@ func (r *ReportsHandler) RunnerConnected(ctx context.Context, runnerID uuid.UUID
 		}
 	}
 
-	// Pending checks the runner does not list are sent again.
+	// Pending checks the runner does not list are sent again. A paused runner
+	// gets no check for the first time: sendChecks sends it after the resume.
 	checks, err := q.ListPendingChecksOfRunner(ctx, runnerID)
 	if err != nil {
 		return out, fmt.Errorf("list pending checks: %w", err)

@@ -3,6 +3,7 @@
 package resourcetest
 
 import (
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -402,10 +403,10 @@ func TestSchedulerKeepsATaskWhoseLastRunDidNotSucceed(t *testing.T) {
 			e := newSchedEnv(t)
 			w := e.workflow("flow", "build")
 			project := e.project("shop", w.Id)
-			first := e.runnerOf("r1", "a", 1, true)
+			first := e.runnerOf("r1", "a", 1, false)
 			task := e.boundTask(project.Id, first, last)
 
-			e.disableRunner(first)
+			e.clock.Advance(engine.RunnerGoneAfter + time.Minute)
 			e.runnerOf("r2", "b", 1, true)
 			e.tick()
 			e.tick()
@@ -423,42 +424,86 @@ func TestSchedulerKeepsATaskWhoseLastRunDidNotSucceed(t *testing.T) {
 	}
 }
 
+// A paused runner keeps what it cannot hand over safely, also when its account is at a limit and
+// another runner could take the task.
+func TestSchedulerKeepsATaskOfAPausedRunner(t *testing.T) {
+	t.Parallel()
+	for _, last := range []string{"failed", "stopped", "lost"} {
+		for _, limited := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, limited %v", last, limited), func(t *testing.T) {
+				t.Parallel()
+				e := newSchedEnv(t)
+				w := e.workflow("flow", "build")
+				project := e.project("shop", w.Id)
+				first := e.runnerOf("r1", "a", 1, true)
+				task := e.boundTask(project.Id, first, last)
+				if limited {
+					e.exec("INSERT INTO limit_pauses (account, agent_type, paused_until) VALUES ('a', 'claude', $1)", e.clock.Now().Add(time.Hour))
+				}
+
+				e.disableRunner(first)
+				e.runnerOf("r2", "b", 1, true)
+				e.tick()
+				e.tick()
+				if st, status := e.state(task.Id); st != "active" || status != "waiting" {
+					t.Fatalf("task = %s/%s", st, status)
+				}
+				if got := e.runnerOfTask(task.Id); got == nil || *got != first || e.releasedNotes(task.Id) != 0 || len(e.hub.started()) != 0 {
+					t.Errorf("runner %v, released %d times, starts %v", got, e.releasedNotes(task.Id), e.hub.started())
+				}
+			})
+		}
+	}
+}
+
 func TestSchedulerNeverWidensReadAccessOnRelease(t *testing.T) {
 	t.Parallel()
-	e := newSchedEnv(t)
-	w := e.workflow("flow", "build")
-	project := e.project("shop", w.Id)
-	first := e.runnerOf("r1", "a", 1, false)
-	e.exec("UPDATE runners SET read_access = false WHERE id = $1", first)
-	task := e.boundTask(project.Id, first, "succeeded")
+	for _, paused := range []bool{false, true} {
+		t.Run(fmt.Sprintf("paused %v", paused), func(t *testing.T) {
+			t.Parallel()
+			e := newSchedEnv(t)
+			w := e.workflow("flow", "build")
+			project := e.project("shop", w.Id)
+			first := e.runnerOf("r1", "a", 1, false)
+			e.exec("UPDATE runners SET read_access = false WHERE id = $1", first)
+			task := e.boundTask(project.Id, first, "succeeded")
 
-	e.clock.Advance(engine.RunnerGoneAfter + time.Minute)
-	e.runnerOf("r2", "b", 1, true)
-	e.tick()
-	e.tick()
-	got := e.getTask(task.Id)
-	if got.State != gen.TaskState("needs_attention") || got.AttentionReason == nil || *got.AttentionReason != gen.AttentionReason("runner_lost") {
-		t.Fatalf("task = %+v", got)
-	}
-	if n := e.releasedNotes(task.Id); n != 0 || len(e.hub.started()) != 0 {
-		t.Errorf("released %d times, starts %v", n, e.hub.started())
+			if paused {
+				e.exec("UPDATE runners SET enabled = false WHERE id = $1", first)
+			} else {
+				e.clock.Advance(engine.RunnerGoneAfter + time.Minute)
+			}
+			e.runnerOf("r2", "b", 1, true)
+			e.tick()
+			e.tick()
+			got := e.getTask(task.Id)
+			if paused {
+				if st, status := e.state(task.Id); st != "active" || status != "waiting" {
+					t.Fatalf("task = %s/%s", st, status)
+				}
+			} else if got.State != gen.TaskState("needs_attention") || got.AttentionReason == nil || *got.AttentionReason != gen.AttentionReason("runner_lost") {
+				t.Fatalf("task = %+v", got)
+			}
+			if n := e.releasedNotes(task.Id); n != 0 || len(e.hub.started()) != 0 {
+				t.Errorf("released %d times, starts %v", n, e.hub.started())
+			}
+		})
 	}
 }
 
 func TestSchedulerKeepsACheckOnItsRunner(t *testing.T) {
 	t.Parallel()
-	e := newSchedEnv(t)
-	w := e.workflow("flow", "build")
-	project := e.project("shop", w.Id)
-	runner := e.runnerOf("r1", "a", 1, true)
-	task := e.boundTask(project.Id, runner, "succeeded")
-	e.exec("UPDATE tasks SET step_status = 'checking' WHERE id = $1", task.Id)
-
-	e.disableRunner(runner)
+	e, runner, task := pausedBeforeCheck(t)
+	if st, status := e.state(task); st != "active" || status != "checking" || e.releasedNotes(task) != 0 {
+		t.Fatalf("task = %s/%s", st, status)
+	}
+	if got := e.runnerOfTask(task); got == nil || *got != runner || len(e.hub.checks) != 0 {
+		t.Fatalf("runner %v, checks sent %d", got, len(e.hub.checks))
+	}
+	e.resumeRunner(runner)
 	e.tick()
-	got := e.getTask(task.Id)
-	if got.State != gen.TaskState("needs_attention") || got.AttentionReason == nil || *got.AttentionReason != gen.AttentionReason("runner_lost") || e.releasedNotes(task.Id) != 0 {
-		t.Errorf("task = %+v", got)
+	if len(e.hub.checks) != 1 {
+		t.Errorf("checks sent after the resume = %d, want 1", len(e.hub.checks))
 	}
 }
 

@@ -94,6 +94,8 @@ const runner = {
   read_access: true,
   priority: 0,
   connected: true,
+  live_runs: 0,
+  live_checks: 0,
   last_seen_at: '2026-12-17T09:00:00Z',
   capacity: [],
   problems: [],

@@ -526,3 +526,23 @@ WHERE NOT p.archived
        OR (@closed::boolean AND EXISTS (SELECT 1 FROM tasks_taking_reports r WHERE r.task_id = t.id)))
   AND (sqlc.narg('project_id')::uuid IS NULL OR t.project_id = sqlc.narg('project_id')::uuid)
   AND t.id <> ALL(@exclude_ids::uuid[]);
+
+-- Whether a task waits only for paused runners: as waiting_tasks says while it
+-- waits, and on a check step while its runner is paused and got no check of it.
+-- name: TaskWaitsForPausedRunner :one
+SELECT (
+    EXISTS (SELECT 1 FROM waiting_tasks w WHERE w.task_id = t.id AND w.paused)
+    OR (t.state = 'active' AND t.step_status = 'checking'
+        AND CASE WHEN t.runner_id IS NOT NULL
+            THEN EXISTS (SELECT 1 FROM runners r WHERE r.id = t.runner_id AND r.deleted_at IS NULL AND NOT r.enabled)
+                 AND NOT EXISTS (SELECT 1 FROM checks c WHERE c.task_id = t.id AND c.state = 'pending' AND c.sent_at IS NOT NULL)
+            ELSE coalesce((SELECT NOT bool_or(r.enabled)
+                           FROM runners r
+                           WHERE r.deleted_at IS NULL
+                             AND (NOT EXISTS (SELECT 1 FROM project_runners pr WHERE pr.project_id = t.project_id)
+                                  OR EXISTS (SELECT 1 FROM project_runners pr WHERE pr.project_id = t.project_id AND pr.runner_id = r.id))),
+                          false)
+        END)
+)::boolean AS paused
+FROM tasks t
+WHERE t.id = @id;

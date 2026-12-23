@@ -41,9 +41,13 @@ WHERE state = 'starting' AND created_at < now() - make_interval(secs => @timeout
 LIMIT @page_size::int;
 
 -- The time a check waited for the API limit of GitHub extends its deadline.
+-- A check that was not sent waits while its runner is paused, and its time
+-- starts again at the resume.
 -- name: ListOverdueChecks :many
-SELECT id FROM checks
-WHERE state = 'pending' AND created_at + make_interval(secs => timeout_seconds) + make_interval(secs => limit_waited_seconds) + make_interval(secs => @margin_seconds::int) < now()
+SELECT c.id FROM checks c
+JOIN runners r ON r.id = c.runner_id
+WHERE c.state = 'pending' AND (c.sent_at IS NOT NULL OR r.enabled OR r.deleted_at IS NOT NULL)
+  AND greatest(c.created_at, r.resumed_at) + make_interval(secs => c.timeout_seconds) + make_interval(secs => c.limit_waited_seconds) + make_interval(secs => @margin_seconds::int) < now()
 LIMIT @page_size::int;
 
 -- name: EndSessionOfRunIfUnstarted :exec
@@ -74,6 +78,7 @@ WHERE c.state = 'pending' AND c.sent_at IS NULL
 ORDER BY c.id;
 
 -- name: ListPendingChecksOfRunner :many
+-- A paused runner gets again only what it was sent before.
 SELECT c.id, c.task_id, c.runner_id, c.action, c.timeout_seconds, t.pull_request_url, p.repository_url
 FROM checks c
 JOIN tasks t ON t.id = c.task_id
@@ -81,6 +86,7 @@ JOIN projects p ON p.id = t.project_id
 WHERE c.state = 'pending' AND c.runner_id = @runner_id
   -- A held merge waits for the default branch.
   AND NOT (c.action = 'merge_pull_request' AND EXISTS (SELECT 1 FROM merge_held_tasks h WHERE h.task_id = c.task_id))
+  AND (c.sent_at IS NOT NULL OR EXISTS (SELECT 1 FROM runners r WHERE r.id = c.runner_id AND r.enabled))
 ORDER BY c.id;
 
 -- name: MarkCheckSent :exec
