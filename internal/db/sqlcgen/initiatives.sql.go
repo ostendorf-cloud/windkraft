@@ -44,7 +44,7 @@ func (q *Queries) AnswerInitiativeQuestions(ctx context.Context, arg AnswerIniti
 
 const answerInitiativeRound = `-- name: AnswerInitiativeRound :exec
 UPDATE initiative_rounds
-SET decide_all_open = $1, answered_at = clock_timestamp(), answered_by_user_id = $2, updated_at = clock_timestamp()
+SET decide_all_open = $1, answered_at = clock_timestamp(), answered_by_user_id = $2, input_order = nextval('write_order'), updated_at = clock_timestamp()
 WHERE id = $3
 `
 
@@ -616,7 +616,7 @@ func (q *Queries) SetInitiativeApproval(ctx context.Context, arg SetInitiativeAp
 
 const setInitiativeChangeRequest = `-- name: SetInitiativeChangeRequest :exec
 UPDATE initiative_rounds
-SET change_request = $1, change_requested_at = clock_timestamp(), updated_at = clock_timestamp()
+SET change_request = $1, change_requested_at = clock_timestamp(), input_order = nextval('write_order'), updated_at = clock_timestamp()
 WHERE id = $2
 `
 

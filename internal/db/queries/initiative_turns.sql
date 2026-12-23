@@ -3,27 +3,32 @@
 -- name: InsertInitiativeMessage :one
 INSERT INTO initiative_messages (initiative_id, body, created_by_user_id)
 VALUES (@initiative_id, @body, @created_by_user_id)
-RETURNING id, initiative_id, body, created_by_user_id, created_at, updated_at;
+RETURNING id, initiative_id, body, created_by_user_id, created_at, updated_at, write_order;
 
 -- name: ListInitiativeMessages :many
--- The newest 200 messages for people, oldest first.
+-- The newest 200 messages for people, oldest first. The write order says which
+-- is newer. Messages from before the upgrade all have 0 and go by their time.
 SELECT id, body, created_by_user_id, created_at
 FROM (
-    SELECT m.id, m.body, m.created_by_user_id, m.created_at
+    SELECT m.id, m.body, m.created_by_user_id, m.created_at, m.write_order
     FROM initiative_messages m
     WHERE m.initiative_id = @initiative_id
-    ORDER BY m.created_at DESC, m.id DESC
+    ORDER BY m.write_order DESC, m.created_at DESC, m.id DESC
     LIMIT 200
 ) newest
-ORDER BY created_at, id;
+ORDER BY write_order, created_at, id;
 
 -- name: ListInitiativeMessagesSince :many
--- The newest messages a turn has not read yet, newest first.
+-- The newest messages a turn has not read yet, newest first: those after the
+-- input mark in the write order. While the mark is 0, a message from before the
+-- upgrade is unread when it is newer than since.
 SELECT m.id, m.body, m.created_by_user_id, u.github_login AS user_login, m.created_at
 FROM initiative_messages m
 JOIN users u ON u.id = m.created_by_user_id
-WHERE m.initiative_id = @initiative_id AND m.created_at > @since::timestamptz
-ORDER BY m.created_at DESC, m.id DESC
+WHERE m.initiative_id = @initiative_id
+  AND (m.write_order > @input_order::bigint
+       OR (m.write_order = 0 AND @input_order::bigint = 0 AND m.created_at > @since::timestamptz))
+ORDER BY m.write_order DESC, m.created_at DESC, m.id DESC
 LIMIT @page_size::int;
 
 -- name: InsertPendingInitiativeTurn :execrows
@@ -38,37 +43,40 @@ SELECT t.id, t.initiative_id, t.trigger, t.run_id, t.created_at
 FROM initiative_turns t
 WHERE t.state = 'pending'
   AND NOT EXISTS (SELECT 1 FROM initiative_turns r WHERE r.initiative_id = t.initiative_id AND r.state = 'running')
-ORDER BY t.id
+ORDER BY t.write_order, t.id
 LIMIT @page_size::int;
 
 -- name: GetInitiativeTurnForUpdate :one
-SELECT id, initiative_id, trigger, state, run_id, input_until, brief_bytes, failure_detail, comment, attempts, created_at, updated_at
+SELECT id, initiative_id, trigger, state, run_id, input_until, brief_bytes, failure_detail, comment, attempts, created_at, updated_at, write_order, input_order
 FROM initiative_turns
 WHERE id = @id
 FOR UPDATE;
 
 -- name: GetInitiativeTurnOfRunForUpdate :one
-SELECT id, initiative_id, trigger, state, run_id, input_until, brief_bytes, failure_detail, comment, attempts, created_at, updated_at
+SELECT id, initiative_id, trigger, state, run_id, input_until, brief_bytes, failure_detail, comment, attempts, created_at, updated_at, write_order, input_order
 FROM initiative_turns
 WHERE run_id = @run_id
 FOR UPDATE;
 
 -- name: GetLastInitiativeTurn :one
-SELECT id, initiative_id, trigger, state, run_id, input_until, brief_bytes, failure_detail, comment, attempts, created_at, updated_at
+SELECT id, initiative_id, trigger, state, run_id, input_until, brief_bytes, failure_detail, comment, attempts, created_at, updated_at, write_order, input_order
 FROM initiative_turns
 WHERE initiative_id = @initiative_id
-ORDER BY id DESC
+ORDER BY write_order DESC, id DESC
 LIMIT 1;
 
--- name: GetInputUntilOfInitiative :one
--- What the newest successful turn covered. The epoch before the first one.
-SELECT COALESCE(max(input_until), 'epoch'::timestamptz)::timestamptz AS input_until
+-- name: GetInputMarkOfInitiative :one
+-- What the successful turns have read: input_order in the write order, and
+-- input_until for input from before the upgrade. 0 and the epoch without one.
+SELECT COALESCE(max(input_order), 0)::bigint AS input_order,
+       COALESCE(max(input_until), 'epoch'::timestamptz)::timestamptz AS input_until
 FROM initiative_turns
 WHERE initiative_id = @initiative_id AND state = 'succeeded';
 
 -- name: StartInitiativeTurn :exec
 UPDATE initiative_turns
-SET state = 'running', run_id = @run_id, input_until = @input_until, brief_bytes = @brief_bytes,
+SET state = 'running', run_id = @run_id, input_until = @input_until, input_order = nextval('write_order'),
+    brief_bytes = @brief_bytes,
     failure_detail = NULL, attempts = attempts + 1, updated_at = now()
 WHERE id = @id AND state = 'pending';
 
@@ -111,7 +119,7 @@ LEFT JOIN LATERAL (
     WHERE x.session_id = r.session_id
 ) u ON true
 WHERE t.initiative_id = @initiative_id
-ORDER BY t.id DESC
+ORDER BY t.write_order DESC, t.id DESC
 LIMIT 20;
 
 
@@ -137,7 +145,7 @@ SELECT EXISTS (SELECT 1 FROM projects WHERE NOT archived AND NOT private) AS fou
 -- name: GetLastAnsweredInitiativeRound :one
 -- The newest round that carries input for a turn: answered questions, or a change request.
 SELECT r.id, r.number, r.version_id, v.version AS concept_version, r.change_request, r.change_requested_at,
-       r.decide_all_open, r.answered_at
+       r.decide_all_open, r.answered_at, r.input_order
 FROM initiative_rounds r
 LEFT JOIN initiative_versions v ON v.id = r.version_id
 WHERE r.initiative_id = @initiative_id
@@ -175,6 +183,6 @@ SELECT count(*) FROM runs WHERE session_id = @session_id;
 SELECT clock_timestamp()::timestamptz AS now;
 
 -- name: GetInitiativeTurn :one
-SELECT id, initiative_id, trigger, state, run_id, input_until, brief_bytes, failure_detail, comment, attempts, created_at, updated_at
+SELECT id, initiative_id, trigger, state, run_id, input_until, brief_bytes, failure_detail, comment, attempts, created_at, updated_at, write_order, input_order
 FROM initiative_turns
 WHERE id = @id;

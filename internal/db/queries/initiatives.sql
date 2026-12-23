@@ -132,12 +132,12 @@ WHERE q.round_id = @round_id AND q.question_id = t.question_id;
 
 -- name: AnswerInitiativeRound :exec
 UPDATE initiative_rounds
-SET decide_all_open = @decide_all_open, answered_at = clock_timestamp(), answered_by_user_id = @answered_by_user_id, updated_at = clock_timestamp()
+SET decide_all_open = @decide_all_open, answered_at = clock_timestamp(), answered_by_user_id = @answered_by_user_id, input_order = nextval('write_order'), updated_at = clock_timestamp()
 WHERE id = @id;
 
 -- name: SetInitiativeChangeRequest :exec
 UPDATE initiative_rounds
-SET change_request = @change_request, change_requested_at = clock_timestamp(), updated_at = clock_timestamp()
+SET change_request = @change_request, change_requested_at = clock_timestamp(), input_order = nextval('write_order'), updated_at = clock_timestamp()
 WHERE id = @id;
 
 -- name: SetInitiativeWorkingState :exec
