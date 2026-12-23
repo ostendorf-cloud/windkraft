@@ -586,7 +586,7 @@ func TestTheTokenOfTheOrchestratorEnrollsNoHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	req.Header.Set("Authorization", "Bearer "+e.orchestratorToken())
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := e.client.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}

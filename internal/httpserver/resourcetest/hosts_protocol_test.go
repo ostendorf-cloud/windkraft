@@ -28,7 +28,7 @@ type peer struct {
 func (e *commandEnv) dial(token string) *peer {
 	e.t.Helper()
 	ws, resp, err := websocket.Dial(e.t.Context(), "ws"+strings.TrimPrefix(e.url, "http")+"/v1/runner/connect",
-		&websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + token}}})
+		&websocket.DialOptions{HTTPClient: e.client, HTTPHeader: http.Header{"Authorization": {"Bearer " + token}}})
 	if resp != nil && resp.Body != nil {
 		_ = resp.Body.Close()
 	}
@@ -234,7 +234,8 @@ func TestAConnectionWithAWithdrawnTokenIsClosed(t *testing.T) {
 		e.api.Hosts().ServeHost(r.Context(), created.Id, []byte("the token before"), ws)
 	}))
 	t.Cleanup(server.Close)
-	ws, resp, err := websocket.Dial(t.Context(), "ws"+strings.TrimPrefix(server.URL, "http"), nil)
+	ws, resp, err := websocket.Dial(t.Context(), "ws"+strings.TrimPrefix(server.URL, "http"),
+		&websocket.DialOptions{HTTPClient: server.Client()})
 	if resp != nil && resp.Body != nil {
 		_ = resp.Body.Close()
 	}

@@ -166,6 +166,7 @@ type signInEnv struct {
 	logs    *syncBuffer
 	cfg     config.Auth
 	svc     *auth.Service
+	github  *http.Client // The client of the service under test for the stand-in.
 }
 
 type envOptions struct {
@@ -211,8 +212,14 @@ func newSignInEnv(t *testing.T, pool *pgxpool.Pool, o envOptions) *signInEnv {
 	if o.failTouch {
 		database = failTouchDB{pool}
 	}
+	// The defaults of auth.New, on the transport of the stand-in.
+	github := &http.Client{
+		Transport:     stubSrv.Client().Transport,
+		Timeout:       10 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
 	svc, err := auth.New(auth.Options{
-		Config: cfg, Origin: webOrigin, DB: database, Now: clock.Now,
+		Config: cfg, Origin: webOrigin, DB: database, Now: clock.Now, HTTPClient: github,
 		Logger: slog.New(slog.NewJSONHandler(logs, nil)),
 	})
 	if err != nil {
@@ -235,13 +242,14 @@ func newSignInEnv(t *testing.T, pool *pgxpool.Pool, o envOptions) *signInEnv {
 	}
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
-	return &signInEnv{t: t, pool: pool, stub: stub, stubURL: stubSrv.URL, srv: srv, clock: clock, logs: logs, cfg: cfg, svc: svc}
+	return &signInEnv{t: t, pool: pool, stub: stub, stubURL: stubSrv.URL, srv: srv, clock: clock, logs: logs, cfg: cfg, svc: svc, github: github}
 }
 
 func (e *signInEnv) newBrowser() *browser {
 	return &browser{
 		t: e.t, base: e.srv.URL, cookies: map[string]*http.Cookie{},
 		client: &http.Client{
+			Transport:     e.srv.Client().Transport,
 			Timeout:       10 * time.Second,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
@@ -1224,7 +1232,7 @@ func newSignInEnvOn(t *testing.T, e *signInEnv, o envOptions) *signInEnv {
 	t.Helper()
 	cfg := e.cfg
 	cfg.AllowedLogins = o.logins
-	svc, err := auth.New(auth.Options{Config: cfg, Origin: webOrigin, DB: e.pool, Now: e.clock.Now})
+	svc, err := auth.New(auth.Options{Config: cfg, Origin: webOrigin, DB: e.pool, Now: e.clock.Now, HTTPClient: e.github})
 	if err != nil {
 		t.Fatalf("auth.New: %v", err)
 	}

@@ -117,6 +117,14 @@ func decodeProblem(t *testing.T, rec *httptest.ResponseRecorder) gen.Problem {
 	return p
 }
 
+// newClient returns a client with a transport of its own, for a server that has no Client method.
+func newClient(t *testing.T) *http.Client {
+	t.Helper()
+	transport := &http.Transport{}
+	t.Cleanup(transport.CloseIdleConnections)
+	return &http.Client{Transport: transport}
+}
+
 func nopLogger() *slog.Logger { return slog.New(slog.DiscardHandler) }
 
 // recv waits for a value, but never longer than waitLimit.

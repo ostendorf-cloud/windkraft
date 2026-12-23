@@ -52,7 +52,7 @@ func (e *signInEnv) call(cookie *http.Cookie, bearer, method, path string, body 
 	if bearer != "" {
 		req.Header.Set("Authorization", "Bearer "+bearer)
 	}
-	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+	resp, err := (&http.Client{Transport: e.srv.Client().Transport, Timeout: 10 * time.Second}).Do(req)
 	if err != nil {
 		e.t.Fatalf("%s %s: %v", method, path, err)
 	}
@@ -255,7 +255,7 @@ func TestAPITokens(t *testing.T) {
 				t.Fatalf("build request: %v", err)
 			}
 			req.Header.Set("Authorization", header)
-			resp, err := http.DefaultClient.Do(req)
+			resp, err := e.srv.Client().Do(req)
 			if err != nil {
 				t.Fatalf("%s: %v", name, err)
 			}
