@@ -128,6 +128,9 @@ type Task struct {
 	OpenRequestID *uuid.UUID
 	// PendingCheckID is the check that waits for the runner, if any.
 	PendingCheckID *uuid.UUID
+	// OnPausedRunner says that the runner of the task is paused and got no
+	// pending check of it.
+	OnPausedRunner bool
 
 	// Dependencies are the links that are not waived to tasks that are not done.
 	Dependencies []Dependency
@@ -494,6 +497,9 @@ func Actions(t Task) []gen.TaskAction {
 		return []gen.TaskAction{gen.Activate, gen.Cancel}
 	case StateActive:
 		actions = []gen.TaskAction{gen.Defer, gen.Cancel}
+		if t.canLeavePausedRunner() {
+			actions = append([]gen.TaskAction{gen.Rebind}, actions...)
+		}
 		if t.StepStatus != nil && *t.StepStatus == StatusWaitingForPerson {
 			actions = append([]gen.TaskAction{gen.Respond}, actions...)
 		}
@@ -514,6 +520,13 @@ func Actions(t Task) []gen.TaskAction {
 		actions = append(actions, gen.Escalate)
 	}
 	return actions
+}
+
+// canLeavePausedRunner reports whether a person may move an active task off its
+// paused runner: it waits for a run, or for a check the runner never got.
+func (t Task) canLeavePausedRunner() bool {
+	status := deref(t.StepStatus)
+	return t.State == StateActive && t.OnPausedRunner && (status == StatusWaiting || status == StatusChecking)
 }
 
 func (t Task) canEscalate() bool {
@@ -1136,9 +1149,12 @@ func PassesPersonStep(steps []gen.Step, current *string, target string) bool {
 }
 
 func (d *decision) rebind() error {
-	if err := d.require(StateNeedsAttention); err != nil {
-		return err
+	if !d.t.canLeavePausedRunner() {
+		if err := d.require(StateNeedsAttention); err != nil {
+			return err
+		}
 	}
+	d.t.OnPausedRunner = false
 	idx, ok := d.currentStep()
 	if !ok {
 		return d.invalid("The step does not exist any more: move the task to another step")

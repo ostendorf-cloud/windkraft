@@ -2270,6 +2270,25 @@ func (q *Queries) TaskBranchTaken(ctx context.Context, arg TaskBranchTakenParams
 	return exists, err
 }
 
+const taskCanLeavePausedRunner = `-- name: TaskCanLeavePausedRunner :one
+SELECT EXISTS (
+    SELECT 1
+    FROM tasks t
+    JOIN runners r ON r.id = t.runner_id
+    WHERE t.id = $1 AND r.deleted_at IS NULL AND NOT r.enabled
+      AND NOT EXISTS (SELECT 1 FROM checks c WHERE c.task_id = t.id AND c.state = 'pending' AND c.sent_at IS NOT NULL)
+)::boolean AS can_leave
+`
+
+// Whether the runner of a task is paused and got no pending check of it, so
+// that a person may move the task while it waits.
+func (q *Queries) TaskCanLeavePausedRunner(ctx context.Context, taskID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, taskCanLeavePausedRunner, taskID)
+	var can_leave bool
+	err := row.Scan(&can_leave)
+	return can_leave, err
+}
+
 const taskWaitsForPausedRunner = `-- name: TaskWaitsForPausedRunner :one
 SELECT (
     EXISTS (SELECT 1 FROM waiting_tasks w WHERE w.task_id = t.id AND w.paused)

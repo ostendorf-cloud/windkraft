@@ -4,6 +4,8 @@ package resourcetest
 
 import (
 	"net/http"
+	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -297,4 +299,79 @@ func TestAPauseSendsNoNeedsAttentionAlert(t *testing.T) {
 			e.expect()
 		})
 	}
+}
+
+// rebind asks to move a task to a runner, as a person does.
+func (e *schedEnv) rebind(task, runner uuid.UUID) *httptest.ResponseRecorder {
+	e.t.Helper()
+	return e.do(http.MethodPost, "/tasks/"+task.String()+"/rebind", map[string]any{"runner_id": runner})
+}
+
+func TestAPersonMovesAWaitingTaskOffAPausedRunner(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	w := e.workflow("flow", "build")
+	project := e.project("shop", w.Id)
+	runner := e.runnerOf("r1", "a", 1, true)
+	task := e.started(project.Id)
+	e.tick()
+	e.switchRunner(runner, false)
+	if actions := e.getTask(task.Id).Actions; slices.Contains(actions, gen.Rebind) {
+		t.Errorf("a running task offers %v", actions)
+	}
+	decode[gen.Problem](t, e.rebind(task.Id, runner), http.StatusConflict)
+
+	// The run fails, so the scheduler may not release the task.
+	e.finishRun(e.hub.lastStart(t).RunID, `not a result`)
+	e.tick()
+	got := e.getTask(task.Id)
+	if got.State != "active" || got.RunnerId == nil || *got.RunnerId != runner || !slices.Contains(got.Actions, gen.Rebind) {
+		t.Fatalf("waiting task = %s, runner %v, actions %v", got.State, got.RunnerId, got.Actions)
+	}
+
+	other := e.runnerOf("r2", "b", 1, true)
+	moved := decode[gen.Task](t, e.rebind(task.Id, other), http.StatusOK)
+	if moved.RunnerId == nil || *moved.RunnerId != other || moved.WaitsForPausedRunner {
+		t.Errorf("moved task: runner %v, waits %v", moved.RunnerId, moved.WaitsForPausedRunner)
+	}
+}
+
+func TestAPersonMovesATaskWithAnUnsentCheckOffAPausedRunner(t *testing.T) {
+	t.Parallel()
+	e, runner, task := pausedBeforeCheck(t)
+	if actions := e.getTask(task).Actions; !slices.Contains(actions, gen.Rebind) {
+		t.Fatalf("actions = %v", actions)
+	}
+	other := e.runnerOf("r2", "b", 1, true)
+	moved := decode[gen.Task](t, e.rebind(task, other), http.StatusOK)
+	if moved.RunnerId == nil || *moved.RunnerId != other {
+		t.Fatalf("moved task runs on %v", moved.RunnerId)
+	}
+	e.tick()
+	if len(e.hub.checks) != 1 {
+		t.Fatalf("checks sent = %d, want the one of the new runner", len(e.hub.checks))
+	}
+	var onOld int
+	if err := e.pool.QueryRow(t.Context(), "SELECT count(*) FROM checks WHERE runner_id = $1 AND state <> 'canceled'", runner).Scan(&onOld); err != nil {
+		t.Fatal(err)
+	}
+	if onOld != 0 {
+		t.Errorf("checks left on the paused runner = %d", onOld)
+	}
+}
+
+func TestATaskWithASentCheckStaysOnItsPausedRunner(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	project := e.project("shop", e.checkFlow().Id)
+	runner := e.runnerOf("r1", "a", 1, true)
+	task := e.started(project.Id)
+	e.tick()
+	e.finishRun(e.hub.lastStart(t).RunID, prResult)
+	e.tick()
+	e.switchRunner(runner, false)
+	if actions := e.getTask(task.Id).Actions; slices.Contains(actions, gen.Rebind) {
+		t.Errorf("a task whose check runs offers %v", actions)
+	}
+	decode[gen.Problem](t, e.rebind(task.Id, runner), http.StatusConflict)
 }

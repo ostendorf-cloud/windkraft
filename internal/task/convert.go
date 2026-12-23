@@ -69,8 +69,9 @@ func summary(t sqlcgen.Task) gen.TaskSummary {
 }
 
 // full converts a task row to the full form. pending is the open request, held
-// says whether a dependency holds the task.
-func full(t sqlcgen.Task, pending *gen.HumanRequest, held bool) gen.Task {
+// says whether a dependency holds the task, paused whether a person may move it
+// off its paused runner.
+func full(t sqlcgen.Task, pending *gen.HumanRequest, held, paused bool) gen.Task {
 	out := gen.Task{
 		Id: t.ID, Number: int(t.Number), ProjectId: t.ProjectID, Title: t.Title, Description: t.Description, AskLevel: gen.AskLevel(t.AskLevel),
 		Priority: gen.Priority(t.Priority), State: gen.TaskState(t.State), StepKey: t.StepKey,
@@ -84,7 +85,7 @@ func full(t sqlcgen.Task, pending *gen.HumanRequest, held bool) gen.Task {
 		RunnersNotReady:   []gen.TaskRunnerNotReady{},
 		CancelReason:      (*gen.CancelReason)(t.CancelReason),
 		Actions: engine.Actions(engine.Task{
-			State: t.State, StepStatus: t.StepStatus, Held: held,
+			State: t.State, StepStatus: t.StepStatus, Held: held, OnPausedRunner: paused,
 			AttentionReason: t.AttentionReason, AttentionAudience: gen.AttentionAudience(t.AttentionAudience),
 		}),
 	}
@@ -162,7 +163,11 @@ func load(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (gen.Task, erro
 	if err != nil {
 		return gen.Task{}, fmt.Errorf("read whether the task is held: %w", err)
 	}
-	out := full(t, pending, held)
+	paused, err := q.TaskCanLeavePausedRunner(ctx, t.ID)
+	if err != nil {
+		return gen.Task{}, fmt.Errorf("read whether the task can leave a paused runner: %w", err)
+	}
+	out := full(t, pending, held, paused)
 	if err := fillDependencies(ctx, q, &out); err != nil {
 		return gen.Task{}, err
 	}

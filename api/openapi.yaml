@@ -44,7 +44,7 @@ info:
     |---|---|
     | `new` | defer, cancel |
     | `backlog` | activate, cancel |
-    | `active` | defer, cancel, and respond while `step_status` is `waiting_for_person` |
+    | `active` | defer, cancel, respond while `step_status` is `waiting_for_person`, and rebind while the task waits for its paused runner |
     | `needs_attention` | retry, move, rebind, defer, cancel |
     | `canceled` | reopen |
     | `done` | none |
@@ -155,7 +155,11 @@ info:
     A runner without a heartbeat for 45 seconds is disconnected. After 15
     minutes its runs are `lost` and their tasks move to `needs_attention` with
     the reason `runner_lost`. The same happens to a bound task without a live
-    run when its runner is disabled or was disconnected for 15 minutes. A task
+    run when its enabled runner was disconnected for 15 minutes, unless it can
+    be released to another runner without losing work. A disabled runner is
+    paused: a bound task that cannot be released that way stays where it is and
+    goes on once the runner is enabled. A person may `rebind` it while it waits
+    for a run or for a check the runner was not sent. A task
     with `runner_lost` continues by itself on its step once its runner is
     connected and enabled. `retry` waits for the bound runner.
 
@@ -1915,7 +1919,9 @@ paths:
       operationId: rebindTask
       summary: Move a task to another runner
       description: |
-        Valid in `needs_attention`. Ends the sessions of the task and removes
+        Valid in `needs_attention`, and in `active` while the bound runner is
+        disabled and the task waits for a run or for a check the runner was not
+        sent. That check is canceled. Ends the sessions of the task and removes
         the binding. The task returns to its step. The scheduler binds it to the
         given runner, or to any allowed runner when none is given. The new
         runner works from the pushed branch.

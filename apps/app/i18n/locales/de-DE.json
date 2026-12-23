@@ -381,7 +381,7 @@
     "mergeHeldProject": "Projekt anzeigen",
     "createdBySystem": "Von windkraft angelegt",
     "runnerPaused": {
-      "text": "Wartet auf einen pausierten Runner. Sie geht weiter, wenn der Runner fortgesetzt wird.",
+      "text": "Die Aufgabe wartet auf einen pausierten Runner. Sie geht weiter, wenn der Runner fortgesetzt wird.",
       "link": "Runner öffnen"
     }
   },

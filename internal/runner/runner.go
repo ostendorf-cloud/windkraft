@@ -36,7 +36,7 @@ import (
 // Errors that end the runner.
 var (
 	// ErrDisabled is returned when the server closed the connection with 4001.
-	ErrDisabled = errors.New("the server disabled this runner (close code 4001): enable it in the web app")
+	ErrDisabled = errors.New("the server disabled this runner (close code 4001): resume it in the web app")
 	// ErrProtocol is returned when the server closed the connection with 4002.
 	ErrProtocol = errors.New("the server refuses this protocol version (close code 4002): update the runner")
 	// ErrReplaced is returned when the server closed the connection with 4003.

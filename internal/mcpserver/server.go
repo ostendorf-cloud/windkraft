@@ -486,7 +486,7 @@ func (s *Server) addTools() {
 	add(s, "task_respond", "Answer the human step a task waits on: approve or reject a plan, or answer questions. A concept is approved in the web app: the server refuses a token on a step only a person approves.", writes, s.taskRespond)
 	add(s, "task_comment", "Write a comment on a task.", writes, s.taskComment)
 	add(s, "task_move", "Move a task that needs attention to a step.", writes, s.taskMove)
-	add(s, "task_rebind", "Move a task that needs attention to another runner. Commits of the last run that were not pushed are lost.", writes, s.taskRebind)
+	add(s, "task_rebind", "Move a task that needs attention, or one that waits for its paused runner, to another runner. Commits of the last run that were not pushed are lost.", writes, s.taskRebind)
 	add(s, "task_escalate", "Send an operator inbox item to the owner.", writes, s.taskEscalate)
 	add(s, "task_retry", "Run the step of a task that needs attention again.", writes, s.taskRetry)
 	add(s, "task_cancel", "Cancel a task, optionally with the reason duplicate or not_wanted.", destructive, s.taskCancel)

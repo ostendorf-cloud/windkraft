@@ -229,6 +229,17 @@ SELECT id
 FROM checks
 WHERE task_id = @task_id AND state = 'pending';
 
+-- Whether the runner of a task is paused and got no pending check of it, so
+-- that a person may move the task while it waits.
+-- name: TaskCanLeavePausedRunner :one
+SELECT EXISTS (
+    SELECT 1
+    FROM tasks t
+    JOIN runners r ON r.id = t.runner_id
+    WHERE t.id = @task_id AND r.deleted_at IS NULL AND NOT r.enabled
+      AND NOT EXISTS (SELECT 1 FROM checks c WHERE c.task_id = t.id AND c.state = 'pending' AND c.sent_at IS NOT NULL)
+)::boolean AS can_leave;
+
 -- name: GetCheckLimit :one
 SELECT limited_until
 FROM checks

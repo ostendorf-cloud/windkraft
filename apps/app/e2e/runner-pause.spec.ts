@@ -45,7 +45,8 @@ const cases = [
     runs: 'Wird pausiert, noch 2 Läufe',
     check: 'Wird pausiert, noch 1 Prüfung',
     done: 'Pausiert: Die Maschine kann ausgeschaltet werden',
-    notice: 'Wartet auf einen pausierten Runner. Sie geht weiter, wenn der Runner fortgesetzt wird.',
+    notice:
+      'Die Aufgabe wartet auf einen pausierten Runner. Sie geht weiter, wenn der Runner fortgesetzt wird.',
     link: 'Runner öffnen',
   },
 ]

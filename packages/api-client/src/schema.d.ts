@@ -1442,7 +1442,9 @@ export interface paths {
         put?: never;
         /**
          * Move a task to another runner
-         * @description Valid in `needs_attention`. Ends the sessions of the task and removes
+         * @description Valid in `needs_attention`, and in `active` while the bound runner is
+         *     disabled and the task waits for a run or for a check the runner was not
+         *     sent. That check is canceled. Ends the sessions of the task and removes
          *     the binding. The task returns to its step. The scheduler binds it to the
          *     given runner, or to any allowed runner when none is given. The new
          *     runner works from the pushed branch.
