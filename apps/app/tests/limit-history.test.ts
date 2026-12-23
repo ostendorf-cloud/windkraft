@@ -3,6 +3,7 @@
 import type { Schemas } from '@windkraft/api-client'
 import { describe, expect, it } from 'vitest'
 import {
+  chartAxis,
   chosenAccounts,
   evenUse,
   fiveHourRange,
@@ -70,6 +71,22 @@ describe('the ranges of the charts', () => {
     const limits = [limit(10, 2 * day), limit(10, 5 * day), limit(10, -day), undefined]
     expect(weekAxisEnd({ from: now - weekMs, to: now }, limits, now)).toBe(now + 5 * day)
     expect(weekAxisEnd({ from: now - weekMs, to: now - day }, limits, now)).toBe(now - day)
+  })
+})
+
+describe('the axis', () => {
+  const asked = { from: now - day, to: now }
+
+  it('holds the lines of the range before while the next one loads', () => {
+    expect(chartAxis(asked, { from: now - 30 * day, to: now }, [], now)).toEqual({
+      from: now - 30 * day,
+      to: now,
+    })
+    expect(chartAxis(asked, null, [], now)).toEqual(asked)
+  })
+
+  it('reaches on to the coming reset', () => {
+    expect(chartAxis(asked, asked, [limit(10, day)], now)).toEqual({ from: now - day, to: now + day })
   })
 })
 

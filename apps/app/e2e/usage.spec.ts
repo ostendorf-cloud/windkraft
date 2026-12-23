@@ -74,13 +74,44 @@ test('the two limit charts show the lines, the resets, even use and a forecast',
   await expect(fiveHour.getByTestId('limit-reset')).toHaveCount(1)
   await expect(fiveHour.getByTestId('limit-even')).toHaveCount(0)
   await expect(fiveHour).toContainText('The chart shows the last 7 days of the range.')
+})
 
-  // The marker reads the values at the newest time that has one.
-  const chart = week.getByTestId('usage-week-chart')
-  await chart.focus()
-  await page.keyboard.press('Home')
+test('the marker of the week chart reads the value of its time', async ({ page }) => {
+  await page.goto('/en-US/usage?range=7d')
+  const week = page.getByTestId('usage-week')
+  await week.getByTestId('usage-week-chart').focus()
+  // The third step of 6 hours lies between 160 and 140 hours ago, where 40 percent were left.
+  for (const key of ['Home', 'ArrowRight', 'ArrowRight']) await page.keyboard.press(key)
   await expect(week.getByTestId('usage-week-marker')).toBeAttached()
-  await expect(week.getByTestId('usage-week-legend')).toContainText('personal:')
+  await expect(week.getByTestId('usage-week-legend')).toContainText('personal: 40%')
+})
+
+test('a page that stays open moves on with its ranges', async ({ page }) => {
+  await page.clock.install()
+  let hold = false
+  let release = () => {}
+  const released = new Promise<void>((resolve) => (release = resolve))
+  const ends: string[] = []
+  await page.route(/\/v1\/(usage|activity\/limits)/, async (route) => {
+    const url = new URL(route.request().url())
+    if (url.searchParams.get('window') === 'week') ends.push(url.searchParams.get('to')!)
+    if (hold) await released
+    await route.fallback()
+  })
+  await page.goto('/en-US/usage?range=24h')
+  const week = page.getByTestId('usage-week')
+  await expect(week.getByTestId('limit-even')).toHaveCount(1)
+  await expect(page.getByTestId('usage-total-tokens')).toBeVisible()
+  const first = ends[0]!
+
+  hold = true
+  await page.clock.fastForward('01:05:00')
+  await expect.poll(() => ends.some((to) => to > first)).toBe(true)
+  // The numbers and the line of even use stay while the next bucket loads.
+  await expect(page.getByTestId('usage-total-tokens')).toBeVisible()
+  await expect(week.getByTestId('limit-even')).toHaveCount(1)
+  release()
+  await expect(week.getByTestId('limit-even')).toHaveCount(1)
 })
 
 test('the forecast says when a week runs out, and a week that was not reported has words only', async ({
@@ -297,6 +328,21 @@ test.describe('with a failing section', () => {
       'The history of the limit could not be loaded.',
     )
     await expect(page.getByTestId('usage-five-hour-chart')).toBeVisible()
+  })
+
+  test('accounts that could not be loaded are named, and nothing is said about them', async ({ page }) => {
+    await page.route(/\/v1\/provider-accounts$/, (route) =>
+      route.fulfill({ status: 500, contentType: 'application/problem+json', body: '{"code":"internal"}' }),
+    )
+    await page.goto('/en-US/usage')
+    const week = page.getByTestId('usage-week')
+    await expect(week).toContainText('The accounts could not be loaded')
+    await expect(week.getByTestId('limit-line')).toHaveCount(1)
+    await expect(week.getByTestId('usage-week-forecasts')).toHaveCount(0)
+
+    await page.goto('/en-US/usage?account=team')
+    await expect(week).toContainText('The accounts could not be loaded')
+    await expect(week).not.toContainText('No account reports this limit.')
   })
 
   test('a failed section shows one alert and the rest stays', async ({ page }) => {

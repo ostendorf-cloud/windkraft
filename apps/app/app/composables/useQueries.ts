@@ -591,9 +591,10 @@ export function useUsageQuery(
   enabled: MaybeRefOrGetter<boolean> = true,
 ) {
   const { $api } = useNuxtApp()
-  return useQuery({
+  return useQuery<Schemas['UsageReport']>({
     key: () => ['usage', 'report', toValue(range)],
     enabled: () => toValue(enabled),
+    placeholderData: (previous) => previous,
     query: async ({ signal }) => {
       const { from, to, group, ...filters } = toValue(range)
       return body(
@@ -626,9 +627,10 @@ export function useUsageSeriesQuery(
   enabled: MaybeRefOrGetter<boolean> = true,
 ) {
   const { $api } = useNuxtApp()
-  return useQuery({
+  return useQuery<Schemas['UsageSeries']>({
     key: () => ['usage', 'series', toValue(window)],
     enabled: () => toValue(enabled),
+    placeholderData: (previous) => previous,
     query: async ({ signal }) => {
       const { from, to, bucket, group, ...filters } = toValue(window)
       return body(

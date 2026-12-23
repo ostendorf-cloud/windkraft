@@ -169,6 +169,20 @@ export function weekAxisEnd(range: TimeSpan, limits: readonly (Limit | undefined
 }
 
 /**
+ * The axis of a chart. While the next range loads, the lines are those of the answer before, so the axis
+ * starts where that answer starts and no line leaves it.
+ */
+export function chartAxis(
+  asked: TimeSpan,
+  answered: TimeSpan | null,
+  limits: readonly (Limit | undefined)[],
+  now: number,
+): TimeSpan {
+  const drawn = answered ?? asked
+  return { from: drawn.from, to: Math.max(drawn.to, weekAxisEnd(asked, limits, now)) }
+}
+
+/**
  * The times the marker and the table read: the centers of equal steps over the axis, 15 minutes up to 1
  * day, 1 hour up to 8 days, 6 hours up to 31 days, else 1 day. `end` is where the last step ends.
  */

@@ -8,8 +8,11 @@ const props = defineProps<{
   range: UsageRange
   /** The range is one of the fixed ones, not two dates. */
   preset: boolean
+  /** The time of the page, the one its ranges count back from. */
+  now: number
   /** The accounts of the server, or `null` while they are not there. */
   accounts: Schemas['ProviderAccount'][] | null
+  accountsFailed: boolean
   /** The history of each window, `null` while it is not there. */
   week: Schemas['LimitActivity'] | null
   fiveHour: Schemas['LimitActivity'] | null
@@ -23,7 +26,7 @@ const { t } = useI18n()
 const format = useFormat()
 
 const view = computed(() => {
-  const now = Date.now()
+  const now = props.now
   const histories = {
     week: historyOf(props.week, 'week', props.only),
     five_hour: historyOf(props.fiveHour, 'five_hour', props.only),
@@ -37,17 +40,14 @@ const view = computed(() => {
     const history = histories[window]
     const drawn = shown.filter((name) => history.has(name))
     const week = window === 'week'
-    const chosen = week ? weekRange(props.range, props.preset) : fiveHourRange(props.range)
-    const range = week
-      ? {
-          from: chosen.from,
-          to: weekAxisEnd(
-            chosen,
-            drawn.map((name) => limitOf(name, window)),
-            now,
-          ),
-        }
-      : chosen
+    const asked = week ? weekRange(props.range, props.preset) : fiveHourRange(props.range)
+    const answer = week ? props.week : props.fiveHour
+    const range = chartAxis(
+      asked,
+      answer ? { from: Date.parse(answer.from), to: Date.parse(answer.to) } : null,
+      week ? drawn.map((name) => limitOf(name, window)) : [],
+      now,
+    )
     return {
       window,
       key: week ? 'week' : 'fiveHour',
@@ -62,14 +62,16 @@ const view = computed(() => {
         color: `var(--series-${shown.indexOf(name) + 1})`,
         spans: history.get(name)!,
         resets: resetMarks(history.get(name)!, now),
-        even: week ? evenUse(limitOf(name, window), chosen, now) : null,
+        even: week ? evenUse(limitOf(name, window), asked, now) : null,
       })),
       missing: accounts
         .filter((a) => !history.has(a.name))
         .map((a) => ({ account: a.name, reason: missingReason(limitOf(a.name, window)) })),
-      forecasts: week
-        ? drawn.map((name) => ({ account: name, ...forecast(limitOf(name, window), now) }))
-        : [],
+      // Without the accounts there is no reading to judge by.
+      forecasts:
+        week && props.accounts
+          ? drawn.map((name) => ({ account: name, ...forecast(limitOf(name, window), now) }))
+          : [],
     }
   }
   return { cards: [card('week'), card('five_hour')], hidden }
@@ -138,8 +140,11 @@ function missingText(item: { account: string; reason: MissingReason }): string {
             {{ missingText(item) }}
           </li>
         </ul>
+        <p v-if="!accounts && accountsFailed" class="text-sm text-destructive">
+          {{ t('usage.limits.accountsFailed') }}
+        </p>
         <p
-          v-if="card.series.length === 0 && card.missing.length === 0"
+          v-if="accounts && card.series.length === 0 && card.missing.length === 0"
           class="text-sm text-muted-foreground"
           role="status"
         >

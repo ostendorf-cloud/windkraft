@@ -62,6 +62,13 @@ const projectsUsage = useUsageSection(range, filters, 'project')
 const accountsUsage = useUsageSection(range, filters, 'account')
 const sections = [total, models, agentTypes, steps, projectsUsage, accountsUsage]
 
+// A range ends with the bucket that runs now, so the page moves on and reads the next one when it ends.
+let timer: ReturnType<typeof setInterval> | undefined
+onMounted(() => {
+  timer = setInterval(() => (now.value = new Date()), 60_000)
+})
+onUnmounted(() => clearInterval(timer))
+
 // The history of the limits has ranges of its own: the week chart shows at least a week.
 function limitQuery(window: LimitWindowName, rangeOf: (range: UsageRange) => TimeSpan) {
   return useLimitActivityQuery(
@@ -188,7 +195,9 @@ function retry() {
       <UsageLimits
         :range="range"
         :preset="preset !== 'custom'"
+        :now="now.getTime()"
         :accounts="accounts.data.value?.items ?? null"
+        :accounts-failed="accounts.status.value === 'error'"
         :week="weekLimits.data.value ?? null"
         :five-hour="fiveHourLimits.data.value ?? null"
         :week-failed="weekLimits.status.value === 'error'"

@@ -1648,6 +1648,7 @@
       "unavailable": "{account}: {reason}",
       "hidden": "{count} more account is not shown. | {count} more accounts are not shown.",
       "none": "No account reports this limit.",
+      "accountsFailed": "The accounts could not be loaded, so the forecasts and the accounts without a value are missing.",
       "failed": "The history of the limit could not be loaded."
     },
     "accounts": {

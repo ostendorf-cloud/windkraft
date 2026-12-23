@@ -1624,17 +1624,17 @@
     "limits": {
       "week": {
         "title": "Wochenlimit",
-        "text": "Was vom Wochenlimit jedes Kontos übrig ist. Ein Limit gehört zu einem Konto, deshalb gilt der Projektfilter hier nicht. Ein Messwert gilt bis zu 6 Stunden, eine längere Zeit ohne Wert ist eine Lücke.",
+        "text": "Was vom Wochenlimit jedes Accounts übrig ist. Ein Limit gehört zu einem Account, deshalb gilt der Projektfilter hier nicht. Ein Messwert gilt bis zu 6 Stunden, eine längere Zeit ohne Wert ist eine Lücke.",
         "explain": "Die dünne Linie zeigt gleichmäßigen Verbrauch: von 100 Prozent am Beginn der Woche bis 0 beim Zurücksetzen. Die Prognose nimmt den durchschnittlichen Verbrauch seit Beginn der Woche und führt ihn gleichmäßig fort.",
-        "chartLabel": "Verbleibende Prozent des Wochenlimits jedes Kontos im Zeitverlauf",
-        "caption": "Verbleibende Prozent des Wochenlimits nach Konto und Zeit"
+        "chartLabel": "Verbleibende Prozent des Wochenlimits jedes Accounts im Zeitverlauf",
+        "caption": "Verbleibende Prozent des Wochenlimits nach Account und Zeit"
       },
       "fiveHour": {
         "title": "Fünf-Stunden-Limit",
-        "text": "Was vom Fünf-Stunden-Limit jedes Kontos übrig ist. Ein Limit gehört zu einem Konto, deshalb gilt der Projektfilter hier nicht. Ein Messwert gilt bis zu 6 Stunden, eine längere Zeit ohne Wert ist eine Lücke.",
+        "text": "Was vom Fünf-Stunden-Limit jedes Accounts übrig ist. Ein Limit gehört zu einem Account, deshalb gilt der Projektfilter hier nicht. Ein Messwert gilt bis zu 6 Stunden, eine längere Zeit ohne Wert ist eine Lücke.",
         "cut": "Das Diagramm zeigt die letzten 7 Tage des Zeitraums.",
-        "chartLabel": "Verbleibende Prozent des Fünf-Stunden-Limits jedes Kontos im Zeitverlauf",
-        "caption": "Verbleibende Prozent des Fünf-Stunden-Limits nach Konto und Zeit"
+        "chartLabel": "Verbleibende Prozent des Fünf-Stunden-Limits jedes Accounts im Zeitverlauf",
+        "caption": "Verbleibende Prozent des Fünf-Stunden-Limits nach Account und Zeit"
       },
       "forecast": {
         "runsOut": "{account}: Bei diesem Tempo ist es am {time} aufgebraucht, vor dem Zurücksetzen am {reset}.",
@@ -1646,8 +1646,9 @@
       "notListed": "{account}: nicht verfügbar: Das Programm meldet für dieses Fenster keinen Wert",
       "noneInRange": "{account}: kein Wert in diesem Zeitraum",
       "unavailable": "{account}: {reason}",
-      "hidden": "{count} weiteres Konto wird nicht angezeigt. | {count} weitere Konten werden nicht angezeigt.",
-      "none": "Kein Konto meldet dieses Limit.",
+      "hidden": "{count} weiterer Account wird nicht angezeigt. | {count} weitere Accounts werden nicht angezeigt.",
+      "none": "Kein Account meldet dieses Limit.",
+      "accountsFailed": "Die Accounts konnten nicht geladen werden, deshalb fehlen die Prognosen und die Accounts ohne Wert.",
       "failed": "Der Verlauf des Limits konnte nicht geladen werden."
     },
     "accounts": {
