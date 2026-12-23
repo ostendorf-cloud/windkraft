@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
 import type { components } from '@windkraft/api-client'
-import { apiOrigin, expect, signIn, taskId, test } from './fixtures'
+import { accessibilityFindings, apiOrigin, expect, signIn, taskId, test } from './fixtures'
 
 type Schemas = components['schemas']
 
@@ -212,8 +211,7 @@ test.describe('a red default branch', () => {
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
       )
       expect(overflow).toBeLessThanOrEqual(0)
-      const result = await new AxeBuilder({ page }).analyze()
-      expect(result.violations.map((v) => v.id)).toEqual([])
+      expect(await accessibilityFindings(page)).toEqual([])
     })
   }
 })
@@ -293,8 +291,7 @@ test.describe('workflows', () => {
           () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
         )
         expect(overflow).toBeLessThanOrEqual(0)
-        const result = await new AxeBuilder({ page }).analyze()
-        expect(result.violations.map((v) => v.id)).toEqual([])
+        expect(await accessibilityFindings(page)).toEqual([])
       })
     }
   }
@@ -500,12 +497,7 @@ test.describe('the workflow editor', () => {
           }
           if (path === 'compare') await expect(page.locator('[data-kind="added"]')).toBeVisible()
           expect(await overflowOf(page), path).toBeLessThanOrEqual(0)
-          await page.addStyleTag({ content: '*, *::before, *::after { transition: none !important }' })
-          const result = await new AxeBuilder({ page }).analyze()
-          expect(
-            result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`),
-            path,
-          ).toEqual([])
+          expect(await accessibilityFindings(page), path).toEqual([])
         }
       })
     }
@@ -799,12 +791,7 @@ test.describe('runners', () => {
     expect(await page.locator('style').count()).toBe(styles)
     await dialog.getByLabel('Range').selectOption('7d')
     await expect(dialog.getByTestId('runner-metrics-cpu')).toBeVisible()
-    // The dialog fades in. The colors are final after that.
-    await page.waitForTimeout(500)
-    const result = await new AxeBuilder({ page }).analyze()
-    expect(
-      result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`),
-    ).toEqual([])
+    expect(await accessibilityFindings(page)).toEqual([])
     await page.keyboard.press('Escape')
     await expect(page.getByRole('button', { name: 'Actions for workstation' })).toBeFocused()
   })
@@ -834,11 +821,7 @@ test.describe('runners', () => {
     await expect(dialog.getByTestId('sign-in-code')).toHaveValue('WXYZ-12345')
     await expect(dialog.getByText('only valid for the login you just started here')).toBeVisible()
     await expect(dialog.getByTestId('sign-in-left')).toContainText('minutes')
-    await page.waitForTimeout(500)
-    const result = await new AxeBuilder({ page }).analyze()
-    expect(
-      result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`),
-    ).toEqual([])
+    expect(await accessibilityFindings(page)).toEqual([])
 
     // Cancel ends the sign-in. Neither the page nor the state of the app keeps the code.
     await dialog.getByRole('button', { name: 'Cancel' }).click()
@@ -1296,16 +1279,6 @@ test.describe('accessibility of the admin views', () => {
     ['providers', '/en-US/providers'],
   ] as const
 
-  /**
-   * What axe finds on the settled page. A control that fades from disabled to enabled has colors in
-   * between that fail the contrast. Without transitions every control has its final colors at once.
-   */
-  async function findings(page: Page): Promise<string[]> {
-    await page.addStyleTag({ content: '*, *::before, *::after { transition: none !important }' })
-    const result = await new AxeBuilder({ page }).analyze()
-    return result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)
-  }
-
   for (const scheme of ['light', 'dark'] as const) {
     for (const [name, path] of views) {
       test(`${name} has no finding in ${scheme} mode`, async ({ page }) => {
@@ -1320,7 +1293,7 @@ test.describe('accessibility of the admin views', () => {
           await expect(page.getByRole('button', { name: 'Save the default' })).toBeEnabled()
         if (name === 'settings')
           await expect(page.getByRole('button', { name: 'Save the conversation' })).toBeEnabled()
-        expect(await findings(page)).toEqual([])
+        expect(await accessibilityFindings(page)).toEqual([])
       })
     }
   }
@@ -1352,7 +1325,7 @@ test.describe('accessibility of the admin views', () => {
     }))
     release()
     expect(await fade.evaluate(({ paused }) => paused)).toBeGreaterThan(0)
-    expect(await findings(page)).toEqual([])
+    expect(await accessibilityFindings(page)).toEqual([])
   })
 
   for (const scheme of ['light', 'dark'] as const) {
@@ -1364,13 +1337,11 @@ test.describe('accessibility of the admin views', () => {
       await page.goto('/en-US/runners')
       await page.getByRole('button', { name: 'Show details' }).click()
       await expect(page.getByTestId('runner-details')).toBeVisible()
-      expect(await findings(page)).toEqual([])
+      expect(await accessibilityFindings(page)).toEqual([])
       await page.getByRole('button', { name: 'Actions for workstation' }).click()
       await expect(page.getByRole('menu')).toBeVisible()
-      await page.waitForTimeout(500)
       // The open menu hides the rest of the page from assistive technology: only the menu is read.
-      const result = await new AxeBuilder({ page }).include('[role="menu"]').analyze()
-      expect(result.violations.map((v) => v.id)).toEqual([])
+      expect(await accessibilityFindings(page, '[role="menu"]')).toEqual([])
     })
   }
 
@@ -1378,12 +1349,7 @@ test.describe('accessibility of the admin views', () => {
     await page.goto('/en-US/projects')
     await page.getByRole('button', { name: 'New project' }).first().click()
     await expect(page.getByRole('dialog', { name: 'New project' })).toBeVisible()
-    // The dialog fades in. The colors are final after that.
-    await page.waitForTimeout(500)
-    const result = await new AxeBuilder({ page }).analyze()
-    expect(
-      result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`),
-    ).toEqual([])
+    expect(await accessibilityFindings(page)).toEqual([])
   })
 })
 
@@ -1544,8 +1510,7 @@ test.describe('hosts', () => {
         .getByTestId('host-command')
         .evaluate((element) => element.scrollWidth - element.clientWidth)
       expect(overflow).toBeLessThanOrEqual(0)
-      const scan = await new AxeBuilder({ page }).include('[role="dialog"]').analyze()
-      expect(scan.violations).toEqual([])
+      expect(await accessibilityFindings(page, '[role="dialog"]')).toEqual([])
     })
   }
 
@@ -1617,8 +1582,7 @@ test.describe('hosts', () => {
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
       )
       expect(overflow).toBeLessThanOrEqual(0)
-      const scan = await new AxeBuilder({ page }).include('[role="dialog"]').analyze()
-      expect(scan.violations).toEqual([])
+      expect(await accessibilityFindings(page, '[role="dialog"]')).toEqual([])
     })
   }
 })
@@ -1726,8 +1690,7 @@ test.describe('the stored GitHub login', () => {
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
       )
       expect(overflow).toBeLessThanOrEqual(0)
-      const scan = await new AxeBuilder({ page }).include('[data-testid="runner-login"]').analyze()
-      expect(scan.violations).toEqual([])
+      expect(await accessibilityFindings(page, '[data-testid="runner-login"]')).toEqual([])
     })
   }
 })

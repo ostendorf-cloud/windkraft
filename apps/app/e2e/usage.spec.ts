@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-import AxeBuilder from '@axe-core/playwright'
-import { expect, signIn, test } from './fixtures'
+import { accessibilityFindings, expect, signIn, test } from './fixtures'
 
 const projectId = '0192f0a0-0000-7000-8000-000000000010'
 
@@ -310,10 +309,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect(page.getByTestId('usage-tokens-chart')).toBeVisible()
     await expect(page.getByTestId('usage-week-chart')).toBeVisible()
     await expect(page.getByTestId('usage-five-hour-chart')).toBeVisible()
-    const result = await new AxeBuilder({ page }).analyze()
-    expect(
-      result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`),
-    ).toEqual([])
+    expect(await accessibilityFindings(page)).toEqual([])
   })
 }
 

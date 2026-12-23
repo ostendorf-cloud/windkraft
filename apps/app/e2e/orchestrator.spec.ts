@@ -1,15 +1,11 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-import AxeBuilder from '@axe-core/playwright'
-import { apiOrigin, expect, signIn, test } from './fixtures'
+import { accessibilityFindings, apiOrigin, expect, signIn, test } from './fixtures'
 import { longTitle } from './mock-orchestrator.ts'
 
 test.beforeEach(async ({ page: _page, context }) => {
   await signIn(context)
 })
-
-const axe = async (page: import('@playwright/test').Page) =>
-  (await new AxeBuilder({ page }).analyze()).violations.map((v) => v.id)
 
 test.describe('the settings', () => {
   // The mock has no webhook, so the settings page logs its 404.
@@ -22,7 +18,7 @@ test.describe('the settings', () => {
     await request.post(`${apiOrigin}/__mock/orchestrator-off`)
     await page.goto('/en-US/orchestrator')
     await expect(page.getByText('The orchestrator is off.')).toBeVisible()
-    expect(await axe(page)).toEqual([])
+    expect(await accessibilityFindings(page)).toEqual([])
     await page.getByRole('link', { name: 'Open settings' }).click()
 
     await page.getByLabel('Mode').selectOption('external')
@@ -33,10 +29,8 @@ test.describe('the settings', () => {
     await page.getByLabel('Approve plans and send them back').selectOption('ask')
     await expect(page.getByLabel('Approve plans and send them back')).toHaveValue('ask')
     await expect(page.getByText('Ask first, fixed')).toBeVisible()
-    // A dialog that closes and a toast that fades have no full contrast on their way.
     await expect(page.getByRole('dialog')).toHaveCount(0)
-    await expect(page.locator('[data-sonner-toast]')).toHaveCount(0, { timeout: 10_000 })
-    expect(await axe(page)).toEqual([])
+    expect(await accessibilityFindings(page)).toEqual([])
   })
 })
 
@@ -49,7 +43,7 @@ test('a person accepts a proposal and takes an action back', async ({ page, requ
   const proposals = page.getByRole('region', { name: 'Waiting for you' })
   await expect(proposals).toContainText('runs: 20')
   await expect(proposals).toContainText('<b>Not markup</b>')
-  expect(await axe(page)).toEqual([])
+  expect(await accessibilityFindings(page)).toEqual([])
   await proposals.getByRole('button', { name: 'Accept proposal' }).click()
   await expect(proposals).toHaveCount(0)
 
@@ -82,7 +76,7 @@ test('a long title stays inside the page on a phone, in both languages', async (
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     )
     expect(overflow).toBe(0)
-    expect(await axe(page)).toEqual([])
+    expect(await accessibilityFindings(page)).toEqual([])
   }
 })
 
@@ -93,12 +87,10 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.goto('/en-US/orchestrator')
     await expect(page.getByRole('region', { name: 'Waiting for you' })).toBeVisible()
     await expect(page.locator('html')).toHaveClass(scheme === 'dark' ? /dark/ : /^(?!.*dark)/)
-    expect(await axe(page)).toEqual([])
+    expect(await accessibilityFindings(page)).toEqual([])
     await page.getByRole('button', { name: 'Decline proposal' }).click()
     const dialog = page.getByRole('dialog')
     await expect(dialog).toBeVisible()
-    // A dialog that opens has no full contrast on its way.
-    await dialog.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)))
-    expect(await axe(page)).toEqual([])
+    expect(await accessibilityFindings(page)).toEqual([])
   })
 }

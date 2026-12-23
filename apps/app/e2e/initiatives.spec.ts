@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-import AxeBuilder from '@axe-core/playwright'
-import { apiOrigin, expect, expectFormFits, signIn, taskId, test } from './fixtures'
+import { accessibilityFindings, apiOrigin, expect, expectFormFits, signIn, taskId, test } from './fixtures'
 import { initiativeId } from './mock-initiatives'
 
 test.use({ allowStatuses: [404, 409, 422] })
@@ -181,8 +180,7 @@ test.describe('initiatives', () => {
     ]) {
       await page.goto(`/en-US${path}`)
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
-      const result = await new AxeBuilder({ page }).analyze()
-      expect(result.violations.map((v) => v.id)).toEqual([])
+      expect(await accessibilityFindings(page)).toEqual([])
     }
   })
 })

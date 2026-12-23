@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-import AxeBuilder from '@axe-core/playwright'
-import { apiOrigin, expect, expectFormFits, signIn, taskId, test } from './fixtures'
+import { accessibilityFindings, apiOrigin, expect, expectFormFits, signIn, taskId, test } from './fixtures'
 
 test.describe('without a session', () => {
   test.use({ allowStatuses: [401] })
@@ -50,8 +49,7 @@ test.describe('without a session', () => {
         await expect(link).toHaveAttribute('target', '_blank')
         await expect(link).toHaveAttribute('rel', 'noopener noreferrer')
       }
-      const result = await new AxeBuilder({ page }).analyze()
-      expect(result.violations.map((v) => v.id)).toEqual([])
+      expect(await accessibilityFindings(page)).toEqual([])
     })
   }
 
@@ -761,7 +759,7 @@ test.describe('with a session', () => {
         const inner = (await part.boundingBox())!
         expect(inner.x + inner.width).toBeLessThanOrEqual(box.x + box.width + 0.5)
       }
-      expect((await new AxeBuilder({ page }).analyze()).violations.map((v) => v.id)).toEqual([])
+      expect(await accessibilityFindings(page)).toEqual([])
       await row.click()
       await expect(page.getByRole('article')).toContainText(long)
       expect(await overflow()).toBe(0)
@@ -891,10 +889,7 @@ test.describe('accessibility', () => {
         if (path.includes('inbox'))
           await expect(page.getByRole('button', { name: 'Send answers' })).toBeVisible()
         if (path.endsWith('/board')) await expect(page.getByRole('region', { name: 'Plan' })).toBeVisible()
-        const result = await new AxeBuilder({ page }).analyze()
-        expect(
-          result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`),
-        ).toEqual([])
+        expect(await accessibilityFindings(page)).toEqual([])
       })
     }
   }

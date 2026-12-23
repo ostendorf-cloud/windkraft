@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-import AxeBuilder from '@axe-core/playwright'
 import type { APIRequestContext, Page } from '@playwright/test'
-import { apiOrigin, expect, signIn, test } from './fixtures'
+import { accessibilityFindings, apiOrigin, expect, signIn, test } from './fixtures'
 
 const phone = { width: 360, height: 740 }
 const longLabel = 'W'.repeat(20)
@@ -26,11 +25,6 @@ async function expectBadgeFits(page: Page) {
   expect(overflow).toEqual([0, 0, 0])
 }
 
-async function expectAccessible(page: Page) {
-  const result = await new AxeBuilder({ page }).analyze()
-  expect(result.violations.map((v) => v.id)).toEqual([])
-}
-
 test.describe('without a session', () => {
   test.use({ allowStatuses: [401] })
 
@@ -41,7 +35,7 @@ test.describe('without a session', () => {
     await expect(badge).toHaveText('stage')
     await expect(badge).toHaveCSS('background-color', 'rgb(249, 115, 22)')
     await expect(page).toHaveTitle('stage · Sign in - windkraft')
-    await expectAccessible(page)
+    expect(await accessibilityFindings(page)).toEqual([])
   })
 
   test('an older server that answers 401 leaves the sign-in page where it is', async ({ page, request }) => {

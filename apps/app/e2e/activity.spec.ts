@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-import AxeBuilder from '@axe-core/playwright'
-import { apiOrigin, expect, signIn, taskId, test } from './fixtures'
+import { accessibilityFindings, apiOrigin, expect, signIn, taskId, test } from './fixtures'
 
 test.beforeEach(async ({ page: _page, context }) => {
   await signIn(context)
@@ -159,10 +158,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme })
     await page.goto('/en-US/activity')
     await expect(page.getByTestId('activity-endings-chart')).toBeVisible()
-    const result = await new AxeBuilder({ page }).analyze()
-    expect(
-      result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`),
-    ).toEqual([])
+    expect(await accessibilityFindings(page)).toEqual([])
   })
 }
 
@@ -375,10 +371,7 @@ for (const scheme of ['light', 'dark'] as const) {
     ] as const) {
       await page.goto(path)
       await expect(page.getByTestId(ready)).toBeVisible()
-      const result = await new AxeBuilder({ page }).analyze()
-      expect(
-        result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`),
-      ).toEqual([])
+      expect(await accessibilityFindings(page)).toEqual([])
     }
   })
 }
@@ -505,10 +498,7 @@ test.describe('the view Hold-ups', () => {
       await page.emulateMedia({ colorScheme: scheme })
       await page.goto('/en-US/activity?view=hold-ups')
       await expect(page.getByTestId('activity-days-chart')).toBeVisible()
-      const result = await new AxeBuilder({ page }).analyze()
-      expect(
-        result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`),
-      ).toEqual([])
+      expect(await accessibilityFindings(page)).toEqual([])
     })
   }
 

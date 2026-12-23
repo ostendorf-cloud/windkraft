@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-import AxeBuilder from '@axe-core/playwright'
-import { apiOrigin, expect, signIn, test } from './fixtures'
+import { accessibilityFindings, apiOrigin, expect, signIn, test } from './fixtures'
 
 // Putting an account of a program with one login on a runner that holds another one answers 409 first; the
 // page then asks to replace it. The mock answers a refused name with 422.
@@ -116,7 +115,7 @@ for (const view of [
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     )
     expect(overflow).toBeLessThanOrEqual(0)
-    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+    expect(await accessibilityFindings(page)).toEqual([])
   })
 }
 
@@ -203,8 +202,7 @@ test('the page has no horizontal scroll on a phone and no axe finding', async ({
   await expect(page.getByTestId('provider-claude')).toBeVisible()
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)
   expect(overflow).toBe(false)
-  const results = await new AxeBuilder({ page }).analyze()
-  expect(results.violations).toEqual([])
+  expect(await accessibilityFindings(page)).toEqual([])
 })
 
 test('a wide font does not push the page sideways on a phone', async ({ page }) => {
@@ -269,5 +267,42 @@ test('a long name is given in German, dark, at phone width', async ({ page }) =>
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   )
   expect(overflow).toBeLessThanOrEqual(0)
-  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+  expect(await accessibilityFindings(page)).toEqual([])
 })
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`a toast that is still fading in has no finding in ${scheme} mode`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme })
+    await page.setViewportSize({ width: 320, height: 800 })
+    await page.goto('/de-DE/providers')
+    // Slow enough to hold the fade. `:where` keeps the rank low, so the style of the scan wins.
+    await page.addStyleTag({
+      content:
+        ':where([data-sonner-toast], [data-sonner-toast] *) { transition: opacity 60s linear !important }',
+    })
+    await page
+      .getByTestId('provider-account-personal')
+      .getByRole('button', { name: 'Bearbeiten', exact: true })
+      .click()
+    const dialog = page.getByRole('dialog', { name: 'Konto personal ändern' })
+    await dialog.getByLabel('Kontoname').fill('ultra')
+    await dialog.getByRole('button', { name: 'Speichern' }).click()
+    const toast = page.locator('[data-sonner-toast]')
+    await expect(toast).toBeVisible()
+    // A third of the way in, whatever the speed of the host. The toast leaves after about 4 s.
+    await expect
+      .poll(() =>
+        toast.evaluate((element) => {
+          const fades = element.getAnimations()
+          for (const fade of fades) {
+            fade.pause()
+            fade.currentTime = 20_000
+          }
+          return fades.length
+        }),
+      )
+      .toBeGreaterThan(0)
+    expect(Number(await toast.evaluate((element) => getComputedStyle(element).opacity))).toBeLessThan(1)
+    expect(await accessibilityFindings(page)).toEqual([])
+  })
+}

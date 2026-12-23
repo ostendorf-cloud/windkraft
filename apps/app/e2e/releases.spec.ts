@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-import AxeBuilder from '@axe-core/playwright'
-import { apiOrigin, expect, signIn, taskId, test } from './fixtures'
+import { accessibilityFindings, apiOrigin, expect, signIn, taskId, test } from './fixtures'
 
 const shop = '0192f0a0-0000-7000-8000-000000000010'
 const addFirst = async (request: import('@playwright/test').APIRequestContext, name = 'api-docs') =>
@@ -11,9 +10,6 @@ test.beforeEach(async ({ page: _page, context, request }) => {
   await signIn(context)
   await request.post(`${apiOrigin}/__mock/releases`)
 })
-
-const axe = async (page: import('@playwright/test').Page) =>
-  (await new AxeBuilder({ page }).analyze()).violations.map((v) => v.id)
 
 // The first project of the list has no release: the page does not fall back to it.
 test('the page opens with the releases of all projects', async ({ page, request }) => {
@@ -27,7 +23,7 @@ test('the page opens with the releases of all projects', async ({ page, request 
   await expect(page.getByRole('combobox', { name: 'Project' })).toHaveValue('')
   await expect(page.getByText('Archived projects are not listed.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Mark as published' })).toHaveCount(0)
-  expect(await axe(page)).toEqual([])
+  expect(await accessibilityFindings(page)).toEqual([])
 
   await page.getByRole('link', { name: 'shop-api · Release 0.10.0' }).click()
   await expect(page).toHaveURL(new RegExp(`project=${shop}&release=0\\.10\\.0`))
@@ -50,7 +46,7 @@ test('the filter narrows the page to one project and back to all', async ({ page
   await filter.selectOption({ label: 'api-docs' })
   await expect(page).toHaveURL(new RegExp(`project=${docs.id}`))
   await expect(page.getByText('No releases in api-docs')).toBeVisible()
-  expect(await axe(page)).toEqual([])
+  expect(await accessibilityFindings(page)).toEqual([])
   await page.getByRole('button', { name: 'Show all projects' }).click()
   await expect(filter).toHaveValue('')
   await expect(page.getByRole('link', { name: 'shop-api · Next' })).toBeVisible()
@@ -104,7 +100,7 @@ test('a long project name breaks inside its card on a phone, in German and dark'
   const box = (await link.boundingBox())!
   expect(box.x + box.width).toBeLessThanOrEqual(360)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
-  expect(await axe(page)).toEqual([])
+  expect(await accessibilityFindings(page)).toEqual([])
 })
 
 test('a long project name breaks in the empty text of a chosen project on a phone', async ({
@@ -121,7 +117,7 @@ test('a long project name breaks in the empty text of a chosen project on a phon
   expect(box.x).toBeGreaterThanOrEqual(0)
   expect(box.x + box.width).toBeLessThanOrEqual(360)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
-  expect(await axe(page)).toEqual([])
+  expect(await accessibilityFindings(page)).toEqual([])
 })
 
 test('the releases of a project with their progress, and one release by its groups', async ({ page }) => {
@@ -132,7 +128,7 @@ test('the releases of a project with their progress, and one release by its grou
     /^Release 0\.10\.0/,
     /^Release 0\.9\.0/,
   ])
-  expect(await axe(page)).toEqual([])
+  expect(await accessibilityFindings(page)).toEqual([])
 
   await page.getByRole('link', { name: 'Release 0.10.0' }).click()
   await expect(page).toHaveURL(/release=0\.10\.0/)
@@ -143,7 +139,7 @@ test('the releases of a project with their progress, and one release by its grou
   await expect(page.getByRole('region', { name: 'Done' })).toContainText('0.9.0')
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Release 0.10.0', level: 1 })).toBeVisible()
-  expect(await axe(page)).toEqual([])
+  expect(await accessibilityFindings(page)).toEqual([])
 })
 
 test('a published release shows what needs a decision and moves it to next', async ({ page }) => {
@@ -154,7 +150,7 @@ test('a published release shows what needs a decision and moves it to next', asy
   await expect(toNext).toBeDisabled()
   await page.getByRole('checkbox', { name: 'Choose task 2' }).check()
   await expect(page.getByText('1 task chosen')).toBeVisible()
-  expect(await axe(page)).toEqual([])
+  expect(await accessibilityFindings(page)).toEqual([])
   await toNext.click()
   await expect(page.getByRole('heading', { name: 'Needs a decision' })).toHaveCount(0)
 })
@@ -184,7 +180,7 @@ test('mark as published asks for the version and says what happens', async ({ pa
   await dialog.getByRole('button', { name: 'Mark as published' }).click()
   await expect(dialog.getByText('Write the version as three numbers')).toBeVisible()
   await dialog.getByRole('textbox', { name: 'Version' }).fill('v0.10.0')
-  expect(await axe(page)).toEqual([])
+  expect(await accessibilityFindings(page)).toEqual([])
   await dialog.getByRole('button', { name: 'Mark as published' }).click()
   await expect(dialog).toBeHidden()
   await expect(page).toHaveURL(/release=0\.10\.0/)
@@ -211,7 +207,7 @@ test('the task list selects tasks and sets their release, and filters by it', as
   await page.getByRole('checkbox', { name: 'Choose task 1' }).check()
   await expect(page.getByText('2 tasks chosen')).toBeVisible()
   await page.getByRole('combobox', { name: 'Release', exact: true }).selectOption('next')
-  expect(await axe(page)).toEqual([])
+  expect(await accessibilityFindings(page)).toEqual([])
   await page.getByRole('button', { name: 'Set release' }).click()
   await expect(page.getByText('0 tasks chosen')).toBeVisible()
 
@@ -262,7 +258,7 @@ test('a long title stays inside its row on a phone, in German and dark', async (
     const box = (await row.boundingBox())!
     expect(box.x + box.width).toBeLessThanOrEqual(360)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
-    expect(await axe(page)).toEqual([])
+    expect(await accessibilityFindings(page)).toEqual([])
   }
 })
 

@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
-import { apiOrigin, expect, signIn, taskId, test } from './fixtures'
+import { accessibilityFindings, apiOrigin, expect, signIn, taskId, test } from './fixtures'
 
 test.beforeEach(async ({ context }) => {
   await signIn(context)
@@ -30,8 +29,7 @@ test('a task is made to wait for another one in the dialog, and the link is remo
 
   const links = page.getByRole('list', { name: 'Waits for' })
   await expect(links.getByRole('link', { name: /Fix login redirect/ })).toBeVisible()
-  const result = await new AxeBuilder({ page }).analyze()
-  expect(result.violations.map((v) => v.id)).toEqual([])
+  expect(await accessibilityFindings(page)).toEqual([])
 
   // The page of the other task names this one.
   await links.getByRole('link', { name: /Fix login redirect/ }).click()

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-import AxeBuilder from '@axe-core/playwright'
-import { expect, signIn, test } from './fixtures'
+import { accessibilityFindings, expect, signIn, test } from './fixtures'
 
 // The server answers 409 and 422 on purpose. The browser logs them.
 test.use({ allowStatuses: [409, 422] })
@@ -23,8 +22,7 @@ test.describe('incoming', () => {
       'href',
       'https://github.com/example/shop-api/issues/1',
     )
-    const results = await new AxeBuilder({ page }).analyze()
-    expect(results.violations).toEqual([])
+    expect(await accessibilityFindings(page)).toEqual([])
   })
 
   test('start and ignore decide an item', async ({ page }) => {
