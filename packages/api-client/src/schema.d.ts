@@ -7180,11 +7180,8 @@ export interface operations {
             query?: {
                 /** @description Page size. */
                 limit?: components["parameters"]["Limit"];
-                /**
-                 * @description The `next_cursor` of the page before. It holds the name of a
-                 *     project, so it is longer than the cursor of other lists.
-                 */
-                cursor?: string;
+                /** @description The `next_cursor` of the page before. */
+                cursor?: components["parameters"]["Cursor"];
             };
             header?: never;
             path?: never;

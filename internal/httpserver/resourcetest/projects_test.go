@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -195,6 +196,54 @@ func TestPaginationAfterANameWithTheReplacementCharacter(t *testing.T) {
 	})
 	if count != 2 || !slices.Equal(got, []string{name, name, name}) {
 		t.Errorf("pages = %d, names = %q", count, got)
+	}
+}
+
+// The cursor holds the name of the last item of a page, and JSON writes "&" as
+// six bytes: the server must accept the longest cursor it hands out.
+func TestPaginationAfterALongestName(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		list       string
+		nameLength int
+		body       func(e *env, name string) map[string]any
+	}{
+		{"projects", 100, func(e *env, name string) map[string]any {
+			return map[string]any{
+				"name": name, "repository_url": "https://github.com/example/longest-name",
+				"workflow_id": e.base().Id, "private": true,
+			}
+		}},
+		{"runners", 60, func(_ *env, name string) map[string]any { return runnerBody(name) }},
+	} {
+		t.Run(tc.list, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			// Equal names: page 1 ends with a longest one in every collation.
+			name := strings.Repeat("&", tc.nameLength)
+			body := tc.body(e, name)
+			for range 3 {
+				if rec := e.do(http.MethodPost, "/"+tc.list, body); rec.Code != http.StatusCreated {
+					t.Fatalf("create: status = %d: %s", rec.Code, rec.Body.String())
+				}
+			}
+			count, got := pages(t, e, "/"+tc.list, func(rec *httptest.ResponseRecorder) ([]string, *string) {
+				list := decode[struct {
+					Items []struct {
+						Name string `json:"name"`
+					} `json:"items"`
+					NextCursor *string `json:"next_cursor"`
+				}](t, rec, http.StatusOK)
+				out := make([]string, 0, len(list.Items))
+				for _, item := range list.Items {
+					out = append(out, item.Name)
+				}
+				return out, list.NextCursor
+			})
+			if count != 2 || !slices.Equal(got, []string{name, name, name}) {
+				t.Errorf("pages = %d, names = %v", count, got)
+			}
+		})
 	}
 }
 

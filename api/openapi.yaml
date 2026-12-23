@@ -629,12 +629,7 @@ paths:
         name, project ID and version.
       parameters:
         - { $ref: "#/components/parameters/Limit" }
-        - name: cursor
-          in: query
-          description: |
-            The `next_cursor` of the page before. It holds the name of a
-            project, so it is longer than the cursor of other lists.
-          schema: { type: string, maxLength: 1200 }
+        - { $ref: "#/components/parameters/Cursor" }
       security:
         - session: []
         - token: []
@@ -3467,7 +3462,7 @@ components:
       name: cursor
       in: query
       description: The `next_cursor` of the page before.
-      schema: { type: string, maxLength: 512 }
+      schema: { type: string, maxLength: 1200 }
     SourceId:
       name: source_id
       in: path
