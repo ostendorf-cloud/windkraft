@@ -323,22 +323,18 @@ test.describe('priority groups', () => {
           () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
         )
         expect(overflow).toBeLessThanOrEqual(0)
-        const result = await new AxeBuilder({ page }).analyze()
-        expect(result.violations.map((v) => v.id)).toEqual([])
+        expect(await accessibilityFindings(page)).toEqual([])
 
         // The dialog that asks before a removal names the group in its title.
         const remove = locale === 'de-DE' ? `${word} entfernen` : `Remove ${word}`
         await page.getByRole('button', { name: remove }).click()
         const dialog = page.getByRole('alertdialog')
         await expect(dialog).toBeVisible()
-        // The dialog fades in. Until that ends, axe reads its texts with too little contrast.
-        await dialog.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)))
         expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0)
         for (const button of await dialog.getByRole('button').all()) {
           await expect(button).toBeInViewport({ ratio: 1 })
         }
-        const open = await new AxeBuilder({ page }).analyze()
-        expect(open.violations.map((v) => v.id)).toEqual([])
+        expect(await accessibilityFindings(page)).toEqual([])
       })
     }
   }
