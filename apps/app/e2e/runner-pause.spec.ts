@@ -3,6 +3,8 @@
 import type { Page } from '@playwright/test'
 import { apiOrigin, expect, signIn, taskId, test } from './fixtures'
 
+test.use({ liveEvents: true })
+
 const name = `build-${'x'.repeat(100)}`
 
 // The mock has no runs that end: the work left is set on the way to the app.

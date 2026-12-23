@@ -66,59 +66,65 @@ test('a program with one login asks before its account is replaced', async ({ pa
   ).toHaveCount(0)
 })
 
-// One runner with two Codex accounts: each has its own line, slots and sign-in.
-for (const view of [
-  { locale: 'en-US', scheme: 'light', width: 1280 },
-  { locale: 'de-DE', scheme: 'dark', width: 320 },
-] as const) {
-  test(`two accounts of one program on a runner, ${view.locale} at ${view.width} px`, async ({
-    page,
-    request,
-  }) => {
-    const english = view.locale === 'en-US'
-    // A name that cannot break, as long as a name may be.
-    const second = 'b'.repeat(60)
-    await page.emulateMedia({ colorScheme: view.scheme })
-    await page.setViewportSize({ width: view.width, height: 800 })
-    await page.goto(`/${view.locale}/providers`)
-    const card = page.getByTestId('provider-codex')
-    await card.getByRole('button', { name: english ? /Add account/ : /Konto hinzufügen/ }).click()
-    const dialog = page.getByRole('dialog')
-    await dialog.getByLabel(english ? 'Account name' : 'Kontoname').fill(second)
-    await dialog.getByRole('checkbox', { name: 'workstation' }).check()
-    await dialog.getByRole('button', { name: english ? 'Add account' : 'Konto hinzufügen' }).click()
-    await expect(card.getByTestId(`provider-account-${second}`)).toContainText('workstation')
+test.describe('with live events', () => {
+  test.use({ liveEvents: true })
 
-    // The second account signs in by itself: the first one keeps its login.
-    const onRunner = card.getByTestId(`provider-account-${second}`).getByTestId('account-runner-workstation')
-    await onRunner.getByRole('button', { name: english ? 'Sign in' : 'Anmelden', exact: true }).click()
-    const signingIn = page.getByRole('dialog')
-    await expect(signingIn).toContainText(second)
-    await expect(signingIn.getByTestId('sign-in-code')).toBeVisible()
-    await request.post(`${apiOrigin}/__mock/finish-sign-in`)
-    await request.post(`${apiOrigin}/__mock/emit/runner`)
-    await expect(signingIn).toHaveCount(0)
-    await expect(onRunner).toContainText(english ? 'Signed in' : 'Angemeldet')
+  // One runner with two Codex accounts: each has its own line, slots and sign-in.
+  for (const view of [
+    { locale: 'en-US', scheme: 'light', width: 1280 },
+    { locale: 'de-DE', scheme: 'dark', width: 320 },
+  ] as const) {
+    test(`two accounts of one program on a runner, ${view.locale} at ${view.width} px`, async ({
+      page,
+      request,
+    }) => {
+      const english = view.locale === 'en-US'
+      // A name that cannot break, as long as a name may be.
+      const second = 'b'.repeat(60)
+      await page.emulateMedia({ colorScheme: view.scheme })
+      await page.setViewportSize({ width: view.width, height: 800 })
+      await page.goto(`/${view.locale}/providers`)
+      const card = page.getByTestId('provider-codex')
+      await card.getByRole('button', { name: english ? /Add account/ : /Konto hinzufügen/ }).click()
+      const dialog = page.getByRole('dialog')
+      await dialog.getByLabel(english ? 'Account name' : 'Kontoname').fill(second)
+      await dialog.getByRole('checkbox', { name: 'workstation' }).check()
+      await dialog.getByRole('button', { name: english ? 'Add account' : 'Konto hinzufügen' }).click()
+      await expect(card.getByTestId(`provider-account-${second}`)).toContainText('workstation')
 
-    await page.goto(`/${view.locale}/runners`)
-    await expect(page.getByTestId(`sign-in-codex-${second}`)).toBeVisible()
-    await expect(page.getByTestId('sign-in-codex-team')).toBeVisible()
-    await page
-      .getByRole('button', { name: english ? 'Actions for workstation' : 'Aktionen für workstation' })
-      .click()
-    await page.getByRole('menuitem', { name: english ? 'Edit' : 'Bearbeiten', exact: true }).click()
-    const form = page.getByRole('dialog')
-    const account = english ? 'account' : 'Konto'
-    const slots = english ? 'Slots for codex' : 'Plätze für codex'
-    await expect(form.getByLabel(`${slots}, ${account} team`)).toHaveValue('1')
-    await form.getByLabel(`${slots}, ${account} ${second}`).fill('3')
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-    )
-    expect(overflow).toBeLessThanOrEqual(0)
-    expect(await accessibilityFindings(page)).toEqual([])
-  })
-}
+      // The second account signs in by itself: the first one keeps its login.
+      const onRunner = card
+        .getByTestId(`provider-account-${second}`)
+        .getByTestId('account-runner-workstation')
+      await onRunner.getByRole('button', { name: english ? 'Sign in' : 'Anmelden', exact: true }).click()
+      const signingIn = page.getByRole('dialog')
+      await expect(signingIn).toContainText(second)
+      await expect(signingIn.getByTestId('sign-in-code')).toBeVisible()
+      await request.post(`${apiOrigin}/__mock/finish-sign-in`)
+      await request.post(`${apiOrigin}/__mock/emit/runner`)
+      await expect(signingIn).toHaveCount(0)
+      await expect(onRunner).toContainText(english ? 'Signed in' : 'Angemeldet')
+
+      await page.goto(`/${view.locale}/runners`)
+      await expect(page.getByTestId(`sign-in-codex-${second}`)).toBeVisible()
+      await expect(page.getByTestId('sign-in-codex-team')).toBeVisible()
+      await page
+        .getByRole('button', { name: english ? 'Actions for workstation' : 'Aktionen für workstation' })
+        .click()
+      await page.getByRole('menuitem', { name: english ? 'Edit' : 'Bearbeiten', exact: true }).click()
+      const form = page.getByRole('dialog')
+      const account = english ? 'account' : 'Konto'
+      const slots = english ? 'Slots for codex' : 'Plätze für codex'
+      await expect(form.getByLabel(`${slots}, ${account} team`)).toHaveValue('1')
+      await form.getByLabel(`${slots}, ${account} ${second}`).fill('3')
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      )
+      expect(overflow).toBeLessThanOrEqual(0)
+      expect(await accessibilityFindings(page)).toEqual([])
+    })
+  }
+})
 
 test('a new runner gets the only account of a program and is listed once under it', async ({ page }) => {
   await page.goto('/en-US/runners')

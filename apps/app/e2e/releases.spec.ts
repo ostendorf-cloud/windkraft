@@ -262,15 +262,19 @@ test('a long title stays inside its row on a phone, in German and dark', async (
   }
 })
 
-test('a live event keeps the version a person is typing in the task', async ({ page, request }) => {
-  await page.goto(`/en-US/tasks/${taskId(4)}`)
-  await page.getByRole('combobox', { name: 'Planned release' }).selectOption({ label: 'Another version…' })
-  const version = page.getByRole('textbox', { name: 'Version' })
-  await version.fill('1.2')
-  const reread = page.waitForResponse((response) => response.url().endsWith(`/tasks/${taskId(4)}`))
-  await request.post(`${apiOrigin}/__mock/emit/task`)
-  await (await reread).finished()
-  // The page has to draw the answer before the field can lose its text.
-  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
-  await expect(version).toHaveValue('1.2')
+test.describe('with live events', () => {
+  test.use({ liveEvents: true })
+
+  test('a live event keeps the version a person is typing in the task', async ({ page, request }) => {
+    await page.goto(`/en-US/tasks/${taskId(4)}`)
+    await page.getByRole('combobox', { name: 'Planned release' }).selectOption({ label: 'Another version…' })
+    const version = page.getByRole('textbox', { name: 'Version' })
+    await version.fill('1.2')
+    const reread = page.waitForResponse((response) => response.url().endsWith(`/tasks/${taskId(4)}`))
+    await request.post(`${apiOrigin}/__mock/emit/task`)
+    await (await reread).finished()
+    // The page has to draw the answer before the field can lose its text.
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+    await expect(version).toHaveValue('1.2')
+  })
 })

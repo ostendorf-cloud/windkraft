@@ -816,20 +816,27 @@ test.describe('runners', () => {
     await expect(create).toBeFocused()
   })
 
-  test('the focus stays in the row when Check again leaves it', async ({ page, request }) => {
-    // The mock API keeps the state: the list says that the check runs, as the server does.
-    let checking = false
-    await changeRunners(page, (runner) => {
-      runner.capacity[1]!.sign_in.checking = checking
+  test.describe('with live events', () => {
+    test.use({ liveEvents: true })
+
+    test('the focus stays in the row when Check again leaves it', async ({ page, request }) => {
+      // The mock API keeps the state: the list says that the check runs, as the server does.
+      let checking = false
+      await changeRunners(page, (runner) => {
+        runner.capacity[1]!.sign_in.checking = checking
+      })
+      await page.goto('/en-US/runners')
+      const row = page.getByTestId('runner-program-codex')
+      await row.getByRole('button', { name: 'Check again' }).focus()
+      // The check runs only after the app asked for it: a read before that keeps the button.
+      const asked = page.waitForResponse((response) => response.url().endsWith('/sign-in-check'))
+      await page.keyboard.press('Enter')
+      await asked
+      checking = true
+      await request.post(`${apiOrigin}/__mock/emit/runner`)
+      await expect(row.getByRole('button', { name: 'Check again' })).toHaveCount(0)
+      await expect(row.getByTestId('runner-sign-in')).toBeFocused()
     })
-    await page.goto('/en-US/runners')
-    const row = page.getByTestId('runner-program-codex')
-    await row.getByRole('button', { name: 'Check again' }).focus()
-    checking = true
-    await page.keyboard.press('Enter')
-    await request.post(`${apiOrigin}/__mock/emit/runner`)
-    await expect(row.getByRole('button', { name: 'Check again' })).toHaveCount(0)
-    await expect(row.getByTestId('runner-sign-in')).toBeFocused()
   })
 
   test('a runner is paused and resumed', async ({ page }) => {

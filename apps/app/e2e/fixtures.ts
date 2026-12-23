@@ -46,13 +46,21 @@ export async function accessibilityFindings(page: Page, include?: string): Promi
 interface Options {
   /** HTTP statuses that a test provokes on purpose. The browser logs them as console errors. */
   allowStatuses: number[]
+  /**
+   * Whether the event stream of the app opens. The app reads everything again when it does, which can
+   * overtake a test that changed the mock, so only a test about events opens it.
+   */
+  liveEvents: boolean
 }
 
 // Every test starts from the same data, and fails on a console error or an error of the page.
 export const test = base.extend<Options>({
   allowStatuses: [[], { option: true }],
-  page: async ({ page, request, allowStatuses }, use) => {
+  liveEvents: [false, { option: true }],
+  page: async ({ context, page, request, allowStatuses, liveEvents }, use) => {
     await request.post(`${apiOrigin}/__mock/reset`)
+    // Never answered: the stream stays "connecting", so it neither opens nor fails.
+    if (!liveEvents) await context.route('**/v1/events', () => {})
     const problems: string[] = []
     page.on('console', (message) => {
       if (message.type() !== 'error') return

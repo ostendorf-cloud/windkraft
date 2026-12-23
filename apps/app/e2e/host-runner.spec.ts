@@ -27,40 +27,101 @@ function section(page: Page) {
   return page.getByTestId('host-vm-managed').getByTestId('host-runner')
 }
 
-test('without an account a new one is added, Codex signs in and the runner is ready', async ({
-  page,
-  request,
-}) => {
-  await setUpHost(request, { accounts: [], capacity: [{ agent_type: 'codex', account: null }] })
-  await page.goto('/en-US/hosts')
-  const runner = section(page)
-  const codex = runner.getByTestId('host-program-codex')
-  await expect(runner.getByTestId('host-runner-verdict')).toHaveText('Not ready')
-  await expect(codex).toContainText('Choose an account for Codex, or add one.')
-  await expect(codex.getByLabel('Account for Codex')).toHaveValue('+new')
-  await expect(codex.getByLabel('Account name')).toHaveValue('')
-  await codex.getByLabel('Account name').fill('chatgpt')
-  await codex.getByRole('button', { name: 'Save account' }).click()
+test.describe('with live events', () => {
+  test.use({ liveEvents: true })
 
-  await expect(runner.getByTestId('host-runner-verdict')).toHaveText('Checking')
-  await expect(codex).toContainText('The runner checks the sign-in')
-  await expect(codex.getByRole('button', { name: 'Sign in' })).toHaveCount(0)
-  await atTheRunner(request, 'runner-answers?state=signed_out')
+  test('without an account a new one is added, Codex signs in and the runner is ready', async ({
+    page,
+    request,
+  }) => {
+    await setUpHost(request, { accounts: [], capacity: [{ agent_type: 'codex', account: null }] })
+    await page.goto('/en-US/hosts')
+    const runner = section(page)
+    const codex = runner.getByTestId('host-program-codex')
+    await expect(runner.getByTestId('host-runner-verdict')).toHaveText('Not ready')
+    await expect(codex).toContainText('Choose an account for Codex, or add one.')
+    await expect(codex.getByLabel('Account for Codex')).toHaveValue('+new')
+    await expect(codex.getByLabel('Account name')).toHaveValue('')
+    await codex.getByLabel('Account name').fill('chatgpt')
+    await codex.getByRole('button', { name: 'Save account' }).click()
 
-  await codex.getByRole('button', { name: 'Sign in', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: 'Sign in to Codex on workstation' })
-  await expect(dialog.getByTestId('sign-in-code')).toBeVisible()
-  await atTheRunner(request, 'finish-sign-in')
-  await expect(dialog).toHaveCount(0)
-  await expect(runner.getByTestId('host-runner-verdict')).toHaveText('Ready')
+    await expect(runner.getByTestId('host-runner-verdict')).toHaveText('Checking')
+    await expect(codex).toContainText('The runner checks the sign-in')
+    await expect(codex.getByRole('button', { name: 'Sign in' })).toHaveCount(0)
+    await atTheRunner(request, 'runner-answers?state=signed_out')
 
-  await page.reload()
-  await expect(runner.getByTestId('host-runner-verdict')).toHaveText('Ready')
-  // A ready runner starts closed.
-  await expect(codex).toBeHidden()
-  await runner.getByRole('button', { name: 'Show details' }).click()
-  await expect(codex).toContainText('Account: chatgpt')
-  await expect(codex.getByRole('button', { name: 'Sign in again' })).toBeVisible()
+    await codex.getByRole('button', { name: 'Sign in', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Sign in to Codex on workstation' })
+    await expect(dialog.getByTestId('sign-in-code')).toBeVisible()
+    await atTheRunner(request, 'finish-sign-in')
+    await expect(dialog).toHaveCount(0)
+    await expect(runner.getByTestId('host-runner-verdict')).toHaveText('Ready')
+
+    await page.reload()
+    await expect(runner.getByTestId('host-runner-verdict')).toHaveText('Ready')
+    // A ready runner starts closed.
+    await expect(codex).toBeHidden()
+    await runner.getByRole('button', { name: 'Show details' }).click()
+    await expect(codex).toContainText('Account: chatgpt')
+    await expect(codex.getByRole('button', { name: 'Sign in again' })).toBeVisible()
+  })
+
+  test('replacing an account asks first, and the check shows until the runner answers', async ({
+    page,
+    request,
+  }) => {
+    await setUpHost(request, {
+      accounts: [
+        { name: 'first', provider: 'claude' },
+        { name: 'second', provider: 'claude' },
+      ],
+      capacity: [{ agent_type: 'claude', account: 'first' }],
+    })
+    await page.goto('/en-US/hosts')
+    const claude = section(page).getByTestId('host-program-claude')
+    await claude.getByRole('button', { name: 'Change account' }).click()
+    await claude.getByLabel('Account for Claude Code').selectOption('second')
+    await claude.getByRole('button', { name: 'Save account' }).click()
+    const replace = page.getByRole('alertdialog', { name: 'Replace the account on workstation?' })
+    await expect(replace).toContainText('second replaces it')
+    await replace.getByRole('button', { name: 'Replace account' }).click()
+
+    await expect(claude.getByTestId('host-program-sign-in')).toHaveText('Checking sign-in')
+    await expect(claude).toContainText('The runner checks the sign-in')
+    await expect(claude).not.toContainText('claude auth login')
+
+    await page.goto('/en-US/providers')
+    const onRunner = page.getByTestId('provider-account-second').getByTestId('account-runner-workstation')
+    await expect(onRunner).toContainText('Checking sign-in')
+    await expect(onRunner.getByTestId('sign-in-command-workstation')).toHaveCount(0)
+    await atTheRunner(request, 'runner-answers')
+    await expect(onRunner).toContainText('Signed in')
+
+    await page.goto('/en-US/hosts')
+    await expect(section(page).getByTestId('host-runner-verdict')).toHaveText('Ready')
+  })
+
+  test('a further account is added beside the one a program has', async ({ page, request }) => {
+    await setUpHost(request, {
+      accounts: [{ name: 'first', provider: 'claude' }],
+      capacity: [{ agent_type: 'claude', account: 'first' }],
+    })
+    await page.goto('/en-US/hosts')
+    const runner = section(page)
+    await runner.getByRole('button', { name: 'Add another account for Claude Code' }).click()
+    const form = runner.getByTestId('host-add-account-claude')
+    await form.getByLabel('Account name').fill('second')
+    await form.getByRole('button', { name: 'Save account' }).click()
+
+    await expect(runner.getByTestId('host-program-claude-first')).toContainText('Claude Code: first')
+    const second = runner.getByTestId('host-program-claude-second')
+    await expect(second).toBeVisible()
+    await atTheRunner(request, 'runner-answers?state=signed_out')
+    await expect(second).toContainText('sudo -u windkraft -i windkraft-runner sign-in claude second')
+    // With several accounts the block keeps its account.
+    await expect(second.getByRole('button', { name: 'Change account' })).toHaveCount(0)
+    await expect(form).toHaveCount(0)
+  })
 })
 
 test('the only account is on the runner, so the person only signs in', async ({ page, request }) => {
@@ -127,41 +188,6 @@ test('an account that pays per use gets a budget, and the other budgets stay', a
   await expect(claude).not.toContainText('Give the account a daily or a monthly budget.')
 })
 
-test('replacing an account asks first, and the check shows until the runner answers', async ({
-  page,
-  request,
-}) => {
-  await setUpHost(request, {
-    accounts: [
-      { name: 'first', provider: 'claude' },
-      { name: 'second', provider: 'claude' },
-    ],
-    capacity: [{ agent_type: 'claude', account: 'first' }],
-  })
-  await page.goto('/en-US/hosts')
-  const claude = section(page).getByTestId('host-program-claude')
-  await claude.getByRole('button', { name: 'Change account' }).click()
-  await claude.getByLabel('Account for Claude Code').selectOption('second')
-  await claude.getByRole('button', { name: 'Save account' }).click()
-  const replace = page.getByRole('alertdialog', { name: 'Replace the account on workstation?' })
-  await expect(replace).toContainText('second replaces it')
-  await replace.getByRole('button', { name: 'Replace account' }).click()
-
-  await expect(claude.getByTestId('host-program-sign-in')).toHaveText('Checking sign-in')
-  await expect(claude).toContainText('The runner checks the sign-in')
-  await expect(claude).not.toContainText('claude auth login')
-
-  await page.goto('/en-US/providers')
-  const onRunner = page.getByTestId('provider-account-second').getByTestId('account-runner-workstation')
-  await expect(onRunner).toContainText('Checking sign-in')
-  await expect(onRunner.getByTestId('sign-in-command-workstation')).toHaveCount(0)
-  await atTheRunner(request, 'runner-answers')
-  await expect(onRunner).toContainText('Signed in')
-
-  await page.goto('/en-US/hosts')
-  await expect(section(page).getByTestId('host-runner-verdict')).toHaveText('Ready')
-})
-
 test('a save that stops after the account was added goes on without a second one', async ({
   page,
   request,
@@ -216,28 +242,6 @@ test('the section in German, dark, at phone width fits a long account name', asy
   )
   expect(overflow).toEqual([0, 0])
   expect(await accessibilityFindings(page, '[data-testid="host-vm-managed"]')).toEqual([])
-})
-
-test('a further account is added beside the one a program has', async ({ page, request }) => {
-  await setUpHost(request, {
-    accounts: [{ name: 'first', provider: 'claude' }],
-    capacity: [{ agent_type: 'claude', account: 'first' }],
-  })
-  await page.goto('/en-US/hosts')
-  const runner = section(page)
-  await runner.getByRole('button', { name: 'Add another account for Claude Code' }).click()
-  const form = runner.getByTestId('host-add-account-claude')
-  await form.getByLabel('Account name').fill('second')
-  await form.getByRole('button', { name: 'Save account' }).click()
-
-  await expect(runner.getByTestId('host-program-claude-first')).toContainText('Claude Code: first')
-  const second = runner.getByTestId('host-program-claude-second')
-  await expect(second).toBeVisible()
-  await atTheRunner(request, 'runner-answers?state=signed_out')
-  await expect(second).toContainText('sudo -u windkraft -i windkraft-runner sign-in claude second')
-  // With several accounts the block keeps its account.
-  await expect(second.getByRole('button', { name: 'Change account' })).toHaveCount(0)
-  await expect(form).toHaveCount(0)
 })
 
 test('two accounts of one program show in German, dark, at phone width, each with its own command', async ({
