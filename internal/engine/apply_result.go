@@ -6,8 +6,11 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -19,6 +22,9 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
+
+// plannedOutcome is the outcome with which a Plan step hands its plan over.
+const plannedOutcome = "planned"
 
 // unknownOutcomeDetail says which outcome a result named and which the step
 // takes, so a person sees what went wrong without the result file. The outcome
@@ -78,6 +84,31 @@ func checkBranch(name, defaultBranch string) string {
 			shown, strings.Join(wire.TaskBranchTypes, ", "), wire.MaxTaskBranch)
 	}
 	return ""
+}
+
+// checkPlanBranch refuses a plan that leaves the task without a speaking
+// branch name: the outcome is planned, the result has no branch, the task still
+// has a windkraft/ name and that branch is not pushed. raw is the result as the
+// agent wrote it: a field that looks like a misspelled branch is named, never
+// its value.
+func checkPlanBranch(res gen.AgentResult, raw, branch string, pushed bool) error {
+	if res.Outcome != plannedOutcome || res.Branch != nil || pushed || !strings.HasPrefix(branch, "windkraft/") {
+		return nil
+	}
+	detail := "The outcome planned needs the field branch, a name for the branch of the task of the form <type>/<slug>, for example feat/cursor-pagination."
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &fields); err == nil {
+		for _, name := range slices.Sorted(maps.Keys(fields)) {
+			if strings.Contains(strings.ToLower(name), "branch") {
+				if r := []rune(name); len(r) > 40 {
+					name = string(r[:40]) + "..."
+				}
+				detail += fmt.Sprintf(" The result has the field %q instead, which the server does not read.", name)
+				break
+			}
+		}
+	}
+	return &errInvalidResult{detail + " Write the whole result again with it."}
 }
 
 // chooseBranch names the branch of a task after the proposal of an agent. When

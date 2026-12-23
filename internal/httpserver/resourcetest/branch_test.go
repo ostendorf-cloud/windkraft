@@ -272,3 +272,98 @@ func TestTheBranchDoesNotChangeWhileARunUsesIt(t *testing.T) {
 		t.Errorf("task %+v", got)
 	}
 }
+
+// planRun walks a new task to the run of its Plan step. Research leaves the
+// branch unpushed.
+func planRun(t *testing.T) (*walker, engine.RunStart) {
+	t.Helper()
+	w := newWalker(t, false)
+	w.settle()
+	research := w.e.hub.lastStart(t)
+	w.e.finishWith(research.RunID, okResult("no_questions"), new(false))
+	w.settle()
+	start := w.e.hub.lastStart(t)
+	if start.StepKey != "plan" {
+		t.Fatalf("the last run is of step %q, want plan", start.StepKey)
+	}
+	return w, start
+}
+
+func TestAPlanWithoutABranchNameIsRefused(t *testing.T) {
+	t.Parallel()
+	const (
+		unnamed  = `{"outcome":"planned","comment":"c","description":"## Plan"}`
+		misnamed = `{"outcome":"planned","comment":"c","description":"## Plan","branch_name":"feat/some-change"}`
+		named    = `{"outcome":"planned","comment":"c","description":"## Plan","branch":"feat/some-change"}`
+	)
+	for name, c := range map[string]struct {
+		result  string
+		pushed  *bool
+		byHand  string
+		refused bool
+		mention string
+	}{
+		"no branch":                {result: unnamed, pushed: new(false), refused: true, mention: "needs the field branch"},
+		"branch under another key": {result: misnamed, pushed: new(false), refused: true, mention: `the field "branch_name"`},
+		"the branch is pushed":     {result: unnamed, pushed: new(true)},
+		"the runner says nothing":  {result: unnamed},
+		"a person named it":        {result: unnamed, pushed: new(false), byHand: "feat/by-a-person"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w, start := planRun(t)
+			if c.byHand != "" {
+				// The API keeps the name while a run uses it.
+				w.e.exec("UPDATE tasks SET branch = $2 WHERE id = $1", w.task, c.byHand)
+			}
+			before := w.e.getTask(w.task)
+			w.e.finishWith(start.RunID, c.result, c.pushed)
+
+			if !c.refused {
+				if got := w.at("plan_approval", "waiting_for_person"); got.Branch != before.Branch {
+					t.Errorf("branch %q, want %q", got.Branch, before.Branch)
+				}
+				return
+			}
+			var state, failure string
+			if err := w.e.pool.QueryRow(t.Context(), "SELECT state, coalesce(failure, '') FROM runs WHERE id = $1", start.RunID).Scan(&state, &failure); err != nil {
+				t.Fatal(err)
+			}
+			if state != "failed" || failure != "invalid_result" {
+				t.Errorf("run %s %s, want failed invalid_result", state, failure)
+			}
+			if got := w.e.getTask(w.task); got.Description != before.Description {
+				t.Errorf("the refused plan replaced the description: %q", got.Description)
+			}
+
+			w.settle()
+			again := w.e.hub.lastStart(t)
+			if again.RunID == start.RunID || !again.Resume {
+				t.Fatalf("no second run that resumes the session: resume %v", again.Resume)
+			}
+			for _, want := range []string{"Why your last run was not accepted", c.mention} {
+				if !strings.Contains(again.Brief, want) {
+					t.Errorf("the brief of the second run lacks %q", want)
+				}
+			}
+			w.e.finishWith(again.RunID, named, new(false))
+			if got := w.at("plan_approval", "waiting_for_person"); got.Branch != "feat/some-change" {
+				t.Errorf("branch %q after the second result", got.Branch)
+			}
+		})
+	}
+}
+
+func TestASecondPlanWithoutABranchNameNeedsAttention(t *testing.T) {
+	t.Parallel()
+	w, start := planRun(t)
+	w.e.finishWith(start.RunID, okResult("planned"), new(false))
+	w.settle()
+	again := w.e.hub.lastStart(t)
+	w.e.finishWith(again.RunID, okResult("planned"), new(false))
+
+	got := w.e.getTask(w.task)
+	if got.State != gen.TaskStateNeedsAttention || got.AttentionReason == nil || *got.AttentionReason != "run_failed" {
+		t.Fatalf("the task is %s (%v), want needs_attention with run_failed", got.State, got.AttentionReason)
+	}
+}

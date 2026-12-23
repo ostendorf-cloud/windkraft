@@ -2514,7 +2514,9 @@ type AgentResult struct {
 
 	// Branch A name for the branch of the task, `<type>/<short-slug>` with the type of the
 	// conventional commit of the change, for example `feat/cursor-pagination`.
-	// Only the plan step uses it. The result is invalid when the name has another
+	// Only the plan step uses it. The outcome `planned` needs the field while the
+	// task has its temporary branch `windkraft/<task number>` and that branch is
+	// not pushed: the result is invalid without it. The result is also invalid when the name has another
 	// form, starts with `windkraft/` or is the default branch of the project. When
 	// another task of the project has the name, the server adds `-` and four
 	// random hexadecimal characters. After the branch was pushed, the field is

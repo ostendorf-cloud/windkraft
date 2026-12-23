@@ -33,6 +33,7 @@ const (
 
 	questionsResult = `{"outcome":"questions","comment":"One question.","questions":[{"id":"q1","title":"Paging","body":"Which kind?","recommended":"cursor"}]}`
 	planResult      = `{"outcome":"planned","comment":"Plan ready.","description":"## Plan\n\n1. Add the cursor."}`
+	namedPlanResult = `{"outcome":"planned","comment":"Plan ready.","description":"## Plan\n\n1. Add the cursor.","branch":"feat/some-change"}`
 	openedResult    = `{"outcome":"opened","comment":"Opened.","pull_request_url":"` + pullRequest + `"}`
 )
 
@@ -160,9 +161,8 @@ func (w *world) recording(run uuid.UUID) string {
 func TestThePlanNamesTheBranchAndImplementPushesIt(t *testing.T) {
 	w := newWorld(t, 2)
 	noQuestions := `{"outcome":"no_questions","comment":"Nothing to ask."}`
-	named := `{"outcome":"planned","comment":"Plan ready.","description":"## Plan\n\n1. Add the cursor.","branch":"feat/some-change"}`
 	w.script(
-		agentEntry{Mode: "ok_no_commit", Result: noQuestions}, agentEntry{Mode: "ok_no_commit", Result: named},
+		agentEntry{Mode: "ok_no_commit", Result: noQuestions}, agentEntry{Mode: "ok_no_commit", Result: namedPlanResult},
 		ok(result("implemented", "Built it.")), ok(result("approved", "Fine.")),
 		ok(result("approved", "No findings.")), ok(openedResult),
 	)

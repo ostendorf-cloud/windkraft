@@ -24,7 +24,7 @@ func TestATaskWaitsForATaskOfAnotherProject(t *testing.T) {
 		ok(result("implemented", "Built it.")), ok(result("approved", "Fine.")),
 		ok(result("approved", "No findings.")), ok(openedResult),
 	}
-	w.script(agentEntry{Mode: "ok_no_commit", Result: noQuestions}, agentEntry{Mode: "ok_no_commit", Result: planResult})
+	w.script(agentEntry{Mode: "ok_no_commit", Result: noQuestions}, agentEntry{Mode: "ok_no_commit", Result: namedPlanResult})
 
 	lib := post[gen.Project](w, "/projects", map[string]any{"name": "lib", "repository_url": repoURL, "workflow_id": w.project.WorkflowId}, http.StatusCreated)
 	a := post[gen.Task](w, "/tasks", map[string]any{"project_id": lib.Id, "title": "Change the library", "state": "backlog", "entry_step_key": "ready"}, http.StatusCreated)

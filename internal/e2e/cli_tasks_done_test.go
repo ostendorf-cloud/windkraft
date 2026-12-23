@@ -17,7 +17,7 @@ import (
 func TestATokenAcknowledgesAFinishedTask(t *testing.T) {
 	w := newWorld(t, 2)
 	noQuestions := `{"outcome":"no_questions","comment":"Nothing to ask."}`
-	planned := `{"outcome":"planned","comment":"Plan ready.","description":"## Plan\n\n1. Do it."}`
+	planned := `{"outcome":"planned","comment":"Plan ready.","description":"## Plan\n\n1. Do it.","branch":"feat/some-change"}`
 	w.script(
 		agentEntry{Mode: "ok_no_commit", Result: noQuestions}, agentEntry{Mode: "ok_no_commit", Result: planned},
 		ok(result("implemented", "Built it.")), ok(result("approved", "Fine.")),
