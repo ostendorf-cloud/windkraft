@@ -90,7 +90,7 @@
     },
     "inbox": {
       "title": "Ein Posteingang für alles, was dich braucht",
-      "text": "Fragen, Plan-Freigaben und Aufgaben, die Aufmerksamkeit brauchen, warten dort. Du gibst frei, antwortest oder schickst eine Aufgabe zurück. Web Push ist optional. Neue Issues aus GitHub oder Linear starten nach einer Regel eine Aufgabe oder warten auf dich."
+      "text": "Fragen, Plan-Freigaben und Aufgaben, die Aufmerksamkeit brauchen, warten dort. Du gibst frei, antwortest oder schickst eine Aufgabe zurück. Mit Web Push erreicht eine Frage dein Telefon, und Ruhezeiten halten sie zurück. Neue Issues aus GitHub oder Linear starten nach einer Regel eine Aufgabe oder warten auf dich."
     },
     "terminal": {
       "title": "Eine Sitzung live ansehen",
