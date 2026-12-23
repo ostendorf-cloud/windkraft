@@ -44,7 +44,7 @@ func TestDecideBranch(t *testing.T) {
 		{name: "running is pending without a hold", look: look("aaaaaaa", run("test", ""), run("build", "success")), state: BranchPending},
 		{name: "running keeps a hold", status: held, look: look("bbbbbbb", run("test", "")), repairOpen: true, state: BranchPending, held: true},
 		{name: "running files nothing", status: held, look: look("bbbbbbb", run("test", "")), state: BranchPending, held: true},
-		{name: "all completed and none failed is green", status: lifted, look: look("bbbbbbb", run("a", "success"), run("b", "neutral"), run("c", "skipped"), run("d", "cancelled")), state: BranchGreen}, //nolint:misspell // The conclusion of GitHub.
+		{name: "all completed and none failed is green", status: lifted, look: look("bbbbbbb", run("a", "success"), run("b", "neutral"), run("c", "skipped"), run("d", "cancelled")), state: BranchGreen}, //nolint:misspell // spelling-ok: the conclusion GitHub sends
 		{name: "no run changes nothing about the hold", status: held, look: look("bbbbbbb"), repairOpen: true, state: BranchUnknown, held: true},
 		{name: "no access ends the hold", status: held, look: BranchLook{NoAccess: true}, state: BranchNoAccess},
 		{name: "an error keeps the state and the hold", status: held, look: BranchLook{Error: "GitHub does not answer"}, state: BranchRed, held: true},

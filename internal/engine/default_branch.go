@@ -160,7 +160,7 @@ func splitChecks(runs []BranchCheckRun) (red []RedCheck, running bool) {
 			continue
 		}
 		switch r.Conclusion {
-		case "success", "neutral", "skipped", "cancelled": //nolint:misspell // The conclusion of GitHub.
+		case "success", "neutral", "skipped", "cancelled": //nolint:misspell // spelling-ok: the conclusion GitHub sends
 			continue
 		}
 		c := RedCheck{Name: cutText(r.Name, maxCheckName)}
