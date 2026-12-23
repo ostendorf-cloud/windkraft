@@ -15,7 +15,7 @@ import (
 // detailMarkers are the texts that begin an event of a detail.
 var detailMarkers = []string{
 	wire.CheckDetailFailed, wire.CheckDetailPassedOnRepeat, wire.CheckDetailAlsoPassed,
-	wire.CheckDetailRemoved, wire.CheckDetailConflict,
+	wire.CheckDetailRemoved, wire.CheckDetailRemovedV08, wire.CheckDetailConflict,
 }
 
 func TestParseCheckDetail(t *testing.T) {
@@ -80,8 +80,12 @@ func TestParseCheckDetail(t *testing.T) {
 		// A job can be named like a marker. The two markers then share a space.
 		"a red check named like a marker": {"Checks failed: Passed on the repeat: x", red("Passed on the repeat: x")},
 		"queue: a reason like a marker":   {removed + "Passed on the repeat: x", wire.CheckDetail{Reason: "other"}},
-		"an unknown text":                 {"pull request is closed", wire.CheckDetail{Reason: "other"}},
-		"nothing":                         {"", wire.CheckDetail{Reason: "other"}},
+		// A v0.8.0 runner writes its own wording, without a dot after the reason.
+		"queue of v0.8.0: failed checks": {"the merge queue removed the pull request: failed_checks", wire.CheckDetail{Reason: "red_check"}},
+		"queue of v0.8.0: conflict":      {"the merge queue removed the pull request: merge_conflict", wire.CheckDetail{Reason: "conflict"}},
+		"queue of v0.8.0: no reason":     {"the merge queue removed the pull request; GitHub named no reason", wire.CheckDetail{Reason: "other"}},
+		"an unknown text":                {"pull request is closed", wire.CheckDetail{Reason: "other"}},
+		"nothing":                        {"", wire.CheckDetail{Reason: "other"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if diff := cmp.Diff(tc.want, wire.ParseCheckDetail(tc.detail)); diff != "" {

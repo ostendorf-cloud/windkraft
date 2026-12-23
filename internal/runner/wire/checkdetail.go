@@ -32,6 +32,9 @@ const (
 	// CheckDetailRemoved begins the line of a removal from the merge queue. The
 	// reason of GitHub and a dot follow.
 	CheckDetailRemoved = "The merge queue removed the pull request: "
+	// CheckDetailRemovedV08 is the wording of v0.8.0 runners. No dot follows
+	// the reason.
+	CheckDetailRemovedV08 = "the merge queue removed the pull request: "
 )
 
 // The reasons a check detail names.
@@ -57,7 +60,8 @@ const MaxCheckNames = 100
 
 // detailMarkers are the texts that begin an event of a detail.
 var detailMarkers = []string{
-	CheckDetailFailed, CheckDetailConflict, CheckDetailRemoved, CheckDetailPassedOnRepeat, CheckDetailAlsoPassed,
+	CheckDetailFailed, CheckDetailConflict, CheckDetailRemoved, CheckDetailRemovedV08,
+	CheckDetailPassedOnRepeat, CheckDetailAlsoPassed,
 }
 
 // ParseCheckDetail reads the detail of a finished check. A detail can hold
@@ -89,9 +93,9 @@ func ParseCheckDetail(detail string) CheckDetail {
 			}
 		case CheckDetailConflict:
 			out.Reason = CheckReasonConflict
-		case CheckDetailRemoved:
+		case CheckDetailRemoved, CheckDetailRemovedV08:
 			reason, _, _ := strings.Cut(rest, ".")
-			switch strings.ToLower(reason) {
+			switch strings.ToLower(strings.TrimSpace(reason)) {
 			case "merge_conflict":
 				out.Reason = CheckReasonConflict
 			case "failed_checks":
