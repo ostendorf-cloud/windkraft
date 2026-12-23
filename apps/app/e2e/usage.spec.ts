@@ -274,7 +274,16 @@ test('long unbroken names stay inside their rows at phone width', async ({ page 
   })
   await page.setViewportSize({ width: 360, height: 800 })
   await page.goto('/en-US/usage')
-  await expect(page.getByTestId('usage-account').first()).toBeVisible()
+  // Each section has its own request, so the page is measured only after all of them are there.
+  for (const group of ['model', 'step', 'project'])
+    await expect(page.getByText(long(group), { exact: true }).first()).toBeVisible()
+  await expect(page.getByTestId('usage-agents').getByRole('listitem')).toHaveCount(2)
+  // The account card shows without its usage first, with 0 tokens.
+  const account = page.getByTestId('usage-account').filter({ hasText: long('account') })
+  await expect(account).toContainText(/[1-9][\d,]* tokens/)
+  // These lists need the history of the limit and the accounts.
+  for (const card of ['usage-week', 'usage-five-hour'])
+    await expect(page.getByTestId(`${card}-missing`)).toContainText(long('account'))
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   )
@@ -286,8 +295,6 @@ test('long unbroken names stay inside their rows at phone width', async ({ page 
     const box = await name.boundingBox()
     expect(box!.x + box!.width).toBeLessThanOrEqual(360)
   }
-  await expect(page.getByTestId('usage-week-missing')).toContainText(long('account'))
-  const account = page.getByTestId('usage-account').first()
   const box = await account.boundingBox()
   const name = await account.getByText(long('account')).boundingBox()
   expect(name!.x + name!.width).toBeLessThanOrEqual(box!.x + box!.width + 1)
