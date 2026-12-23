@@ -581,7 +581,6 @@ func TestTheBuiltinReviewChecksThatTheBranchMerges(t *testing.T) {
 func TestTheBuiltinStepsPutPicturesOnThePullRequest(t *testing.T) {
 	t.Parallel()
 
-	// Security only reads here, so it has no rebase of its own.
 	wants := map[string][]string{
 		"implement": {"../pictures", "never commit them"},
 		"open_pr":   {"gh pr comment", "--attach", "Never use `--edit-last`", "A picture never stops this step"},
