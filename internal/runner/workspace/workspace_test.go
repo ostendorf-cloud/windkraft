@@ -19,7 +19,21 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 )
 
-func TestMain(m *testing.M) { testutil.Main(m) }
+// TestMain gives git of this process a configuration without an identity that
+// allows no protocol. The tests run in parallel and each hands the variables of
+// its own host to every git call. A call that forgets them does not read the
+// configuration of the machine or reach GitHub: where it needs an identity or a
+// remote, it fails.
+func TestMain(m *testing.M) {
+	config, err := filepath.Abs(filepath.Join("testdata", "gitconfig"))
+	if err == nil {
+		err = errors.Join(os.Setenv("GIT_CONFIG_GLOBAL", config), os.Setenv("GIT_CONFIG_NOSYSTEM", "1"))
+	}
+	if err != nil {
+		panic(err)
+	}
+	testutil.Main(m)
+}
 
 const repoURL = "https://github.com/example/shop"
 
@@ -40,18 +54,15 @@ func push(ctx context.Context, ws *workspace.Workspace, taskID uuid.UUID, number
 }
 
 func TestPrepareCreatesBranchFromDefault(t *testing.T) {
-	remote := testutil.GitRemote(t, "example", "shop")
-	_ = remote
-	ws, err := workspace.New(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	t.Parallel()
+	h := newHost(t)
+	ws := h.workspace(t)
 	taskID := uuid.New()
 	p, err := ws.Prepare(context.Background(), input(taskID, 12))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.TrimSpace(testutil.Git(t, p.Worktree, "rev-parse", "--abbrev-ref", "HEAD")); got != "windkraft/12" {
+	if got := strings.TrimSpace(h.git(t, p.Worktree, "rev-parse", "--abbrev-ref", "HEAD")); got != "windkraft/12" {
 		t.Fatalf("branch %q", got)
 	}
 	if _, err := os.Stat(filepath.Join(p.Worktree, "README.md")); err != nil {
@@ -84,11 +95,9 @@ func TestPrepareCreatesBranchFromDefault(t *testing.T) {
 }
 
 func TestHeadIsTheTipOfTheWorktree(t *testing.T) {
-	testutil.GitRemote(t, "example", "shop")
-	ws, err := workspace.New(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	t.Parallel()
+	h := newHost(t)
+	ws := h.workspace(t)
 	ctx := context.Background()
 	taskID := uuid.New()
 	p, err := ws.Prepare(ctx, input(taskID, 3))
@@ -102,61 +111,60 @@ func TestHeadIsTheTipOfTheWorktree(t *testing.T) {
 	if again, err := ws.Head(ctx, taskID); err != nil || again != before {
 		t.Fatalf("Head without a commit = %q, %v, want %q", again, err, before)
 	}
-	testutil.Git(t, p.Worktree, "commit", "--quiet", "--allow-empty", "-m", "feat: work")
+	h.git(t, p.Worktree, "commit", "--quiet", "--allow-empty", "-m", "feat: work")
 	after, err := ws.Head(ctx, taskID)
-	if err != nil || after == before || after != strings.TrimSpace(testutil.Git(t, p.Worktree, "rev-parse", "HEAD")) {
+	if err != nil || after == before || after != strings.TrimSpace(h.git(t, p.Worktree, "rev-parse", "HEAD")) {
 		t.Fatalf("Head after a commit = %q, %v, before %q", after, err, before)
 	}
 }
 
 func TestUnpushedSeesCommitsThatTheRemoteBranchLacks(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
-		setup func(t *testing.T, ws *workspace.Workspace, taskID uuid.UUID, worktree string)
+		setup func(t *testing.T, h *host, ws *workspace.Workspace, taskID uuid.UUID, worktree string)
 		want  bool
 	}{
-		{"a fresh branch", func(*testing.T, *workspace.Workspace, uuid.UUID, string) {}, false},
-		{"a commit on a branch the remote lacks", func(t *testing.T, _ *workspace.Workspace, _ uuid.UUID, wt string) {
-			testutil.Git(t, wt, "commit", "--quiet", "--allow-empty", "-m", "feat: work")
+		{"a fresh branch", func(*testing.T, *host, *workspace.Workspace, uuid.UUID, string) {}, false},
+		{"a commit on a branch the remote lacks", func(t *testing.T, h *host, _ *workspace.Workspace, _ uuid.UUID, wt string) {
+			h.git(t, wt, "commit", "--quiet", "--allow-empty", "-m", "feat: work")
 		}, true},
-		{"a pushed branch", func(t *testing.T, ws *workspace.Workspace, id uuid.UUID, wt string) {
-			testutil.Git(t, wt, "commit", "--quiet", "--allow-empty", "-m", "feat: work")
+		{"a pushed branch", func(t *testing.T, h *host, ws *workspace.Workspace, id uuid.UUID, wt string) {
+			h.git(t, wt, "commit", "--quiet", "--allow-empty", "-m", "feat: work")
 			if _, err := ws.Push(context.Background(), id, branchOf(3), "main", nil); err != nil {
 				t.Fatal(err)
 			}
 		}, false},
-		{"a pushed branch and one more commit", func(t *testing.T, ws *workspace.Workspace, id uuid.UUID, wt string) {
-			testutil.Git(t, wt, "commit", "--quiet", "--allow-empty", "-m", "feat: work")
+		{"a pushed branch and one more commit", func(t *testing.T, h *host, ws *workspace.Workspace, id uuid.UUID, wt string) {
+			h.git(t, wt, "commit", "--quiet", "--allow-empty", "-m", "feat: work")
 			if _, err := ws.Push(context.Background(), id, branchOf(3), "main", nil); err != nil {
 				t.Fatal(err)
 			}
-			testutil.Git(t, wt, "commit", "--quiet", "--allow-empty", "-m", "feat: more")
+			h.git(t, wt, "commit", "--quiet", "--allow-empty", "-m", "feat: more")
 		}, true},
-		{"an empty branch on the remote, moved to a newer default branch", func(t *testing.T, _ *workspace.Workspace, _ uuid.UUID, wt string) {
-			testutil.Git(t, wt, "push", "--quiet", "origin", branchOf(3))
-			testutil.Git(t, wt, "commit", "--quiet", "--allow-empty", "-m", "chore: move main")
-			testutil.Git(t, wt, "push", "--quiet", "origin", "HEAD:main")
+		{"an empty branch on the remote, moved to a newer default branch", func(t *testing.T, h *host, _ *workspace.Workspace, _ uuid.UUID, wt string) {
+			h.git(t, wt, "push", "--quiet", "origin", branchOf(3))
+			h.git(t, wt, "commit", "--quiet", "--allow-empty", "-m", "chore: move main")
+			h.git(t, wt, "push", "--quiet", "origin", "HEAD:main")
 		}, false},
-		{"commits on the remote, local branch reset to the default branch", func(t *testing.T, _ *workspace.Workspace, _ uuid.UUID, wt string) {
-			testutil.Git(t, wt, "commit", "--quiet", "--allow-empty", "-m", "feat: work")
-			testutil.Git(t, wt, "push", "--quiet", "origin", branchOf(3))
-			testutil.Git(t, wt, "reset", "--quiet", "--hard", "origin/main")
+		{"commits on the remote, local branch reset to the default branch", func(t *testing.T, h *host, _ *workspace.Workspace, _ uuid.UUID, wt string) {
+			h.git(t, wt, "commit", "--quiet", "--allow-empty", "-m", "feat: work")
+			h.git(t, wt, "push", "--quiet", "origin", branchOf(3))
+			h.git(t, wt, "reset", "--quiet", "--hard", "origin/main")
 		}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			testutil.GitRemote(t, "example", "shop")
-			ws, err := workspace.New(t.TempDir())
-			if err != nil {
-				t.Fatal(err)
-			}
+			t.Parallel()
+			h := newHost(t)
+			ws := h.workspace(t)
 			ctx := context.Background()
 			taskID := uuid.New()
 			p, err := ws.Prepare(ctx, input(taskID, 3))
 			if err != nil {
 				t.Fatal(err)
 			}
-			tt.setup(t, ws, taskID, p.Worktree)
+			tt.setup(t, h, ws, taskID, p.Worktree)
 			got, err := ws.Unpushed(ctx, taskID, branchOf(3), "main")
 			if err != nil || got != tt.want {
 				t.Fatalf("Unpushed = %v, %v, want %v", got, err, tt.want)
@@ -166,116 +174,102 @@ func TestUnpushedSeesCommitsThatTheRemoteBranchLacks(t *testing.T) {
 }
 
 func TestPushAndFetchExistingBranch(t *testing.T) {
-	remote := testutil.GitRemote(t, "example", "shop")
-	ws, err := workspace.New(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	t.Parallel()
+	h := newHost(t)
+	ws := h.workspace(t)
 	ctx := context.Background()
 	taskID := uuid.New()
 	p, err := ws.Prepare(ctx, input(taskID, 3))
 	if err != nil {
 		t.Fatal(err)
 	}
-	testutil.Git(t, p.Worktree, "commit", "--quiet", "--allow-empty", "-m", "feat: work")
+	h.git(t, p.Worktree, "commit", "--quiet", "--allow-empty", "-m", "feat: work")
 	if err := push(ctx, ws, taskID, 3); err != nil {
 		t.Fatal(err)
 	}
-	if got := testutil.Git(t, remote, "log", "--format=%s", "-1", "windkraft/3"); strings.TrimSpace(got) != "feat: work" {
+	if got := h.git(t, h.remote, "log", "--format=%s", "-1", "windkraft/3"); strings.TrimSpace(got) != "feat: work" {
 		t.Fatalf("remote branch has %q", got)
 	}
 
 	// Another runner (rebind) fetches the branch from the remote.
-	other, err := workspace.New(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	other := h.workspace(t)
 	p2, err := other.Prepare(ctx, input(uuid.New(), 3))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := testutil.Git(t, p2.Worktree, "log", "--format=%s", "-1"); strings.TrimSpace(got) != "feat: work" {
+	if got := h.git(t, p2.Worktree, "log", "--format=%s", "-1"); strings.TrimSpace(got) != "feat: work" {
 		t.Fatalf("fetched branch has %q", got)
 	}
 }
 
 func TestPushReplacesARewrittenBranchButNotTheWorkOfSomebodyElse(t *testing.T) {
-	remote := testutil.GitRemote(t, "example", "shop")
-	ws, err := workspace.New(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	t.Parallel()
+	h := newHost(t)
+	ws := h.workspace(t)
 	ctx := context.Background()
 	taskID := uuid.New()
 	p, err := ws.Prepare(ctx, input(taskID, 5))
 	if err != nil {
 		t.Fatal(err)
 	}
-	testutil.Git(t, p.Worktree, "commit", "--quiet", "--allow-empty", "-m", "style: work")
+	h.git(t, p.Worktree, "commit", "--quiet", "--allow-empty", "-m", "style: work")
 	if err := push(ctx, ws, taskID, 5); err != nil {
 		t.Fatal(err)
 	}
 
 	// The agent rewords its commit: the branch no longer contains the remote one.
-	testutil.Git(t, p.Worktree, "commit", "--quiet", "--amend", "--allow-empty", "-m", "fix: work")
+	h.git(t, p.Worktree, "commit", "--quiet", "--amend", "--allow-empty", "-m", "fix: work")
 	if err := push(ctx, ws, taskID, 5); err != nil {
 		t.Fatalf("push of the rewritten branch: %v", err)
 	}
-	if got := testutil.Git(t, remote, "log", "--format=%s", "-1", "windkraft/5"); strings.TrimSpace(got) != "fix: work" {
+	if got := h.git(t, h.remote, "log", "--format=%s", "-1", "windkraft/5"); strings.TrimSpace(got) != "fix: work" {
 		t.Fatalf("remote branch has %q", got)
 	}
 
 	// Somebody else pushes to the branch. The runner has not seen that commit, so its
 	// next rewritten push must not remove it.
-	other, err := workspace.New(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	other := h.workspace(t)
 	otherID := uuid.New()
 	p2, err := other.Prepare(ctx, input(otherID, 5))
 	if err != nil {
 		t.Fatal(err)
 	}
-	testutil.Git(t, p2.Worktree, "commit", "--quiet", "--allow-empty", "-m", "feat: of somebody else")
+	h.git(t, p2.Worktree, "commit", "--quiet", "--allow-empty", "-m", "feat: of somebody else")
 	if err := push(ctx, other, otherID, 5); err != nil {
 		t.Fatal(err)
 	}
-	testutil.Git(t, p.Worktree, "commit", "--quiet", "--amend", "--allow-empty", "-m", "fix: work again")
+	h.git(t, p.Worktree, "commit", "--quiet", "--amend", "--allow-empty", "-m", "fix: work again")
 	if err := push(ctx, ws, taskID, 5); err == nil {
 		t.Fatal("the push removed a commit the runner had not seen")
 	}
-	if got := testutil.Git(t, remote, "log", "--format=%s", "-1", "windkraft/5"); strings.TrimSpace(got) != "feat: of somebody else" {
+	if got := h.git(t, h.remote, "log", "--format=%s", "-1", "windkraft/5"); strings.TrimSpace(got) != "feat: of somebody else" {
 		t.Fatalf("remote branch has %q", got)
 	}
 }
 
 func TestFetchKeepsUnpushedWork(t *testing.T) {
-	testutil.GitRemote(t, "example", "shop")
-	ws, err := workspace.New(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	t.Parallel()
+	h := newHost(t)
+	ws := h.workspace(t)
 	ctx := context.Background()
 	taskID := uuid.New()
 	p, err := ws.Prepare(ctx, input(taskID, 4))
 	if err != nil {
 		t.Fatal(err)
 	}
-	testutil.Git(t, p.Worktree, "commit", "--quiet", "--allow-empty", "-m", "feat: local only")
+	h.git(t, p.Worktree, "commit", "--quiet", "--allow-empty", "-m", "feat: local only")
 	if _, err := ws.Prepare(ctx, input(taskID, 4)); err != nil {
 		t.Fatal(err)
 	}
-	if got := testutil.Git(t, p.Worktree, "log", "--format=%s", "-1"); strings.TrimSpace(got) != "feat: local only" {
+	if got := h.git(t, p.Worktree, "log", "--format=%s", "-1"); strings.TrimSpace(got) != "feat: local only" {
 		t.Fatalf("local commit lost: %q", got)
 	}
 }
 
 func TestCleanup(t *testing.T) {
-	testutil.GitRemote(t, "example", "shop")
-	ws, err := workspace.New(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	t.Parallel()
+	h := newHost(t)
+	ws := h.workspace(t)
 	ctx := context.Background()
 	taskID := uuid.New()
 	p, err := ws.Prepare(ctx, input(taskID, 5))
@@ -297,7 +291,7 @@ func TestCleanup(t *testing.T) {
 		t.Fatal("task still listed")
 	}
 	repo := filepath.Join(ws.Root(), "mirrors", "example__shop")
-	if out := testutil.Git(t, repo, "branch", "--list", "windkraft/5"); strings.TrimSpace(out) != "" {
+	if out := h.git(t, repo, "branch", "--list", "windkraft/5"); strings.TrimSpace(out) != "" {
 		t.Fatalf("local branch kept: %q", out)
 	}
 	// Idempotent.
@@ -307,11 +301,9 @@ func TestCleanup(t *testing.T) {
 }
 
 func TestPrepareErrors(t *testing.T) {
-	testutil.GitRemote(t, "example", "shop")
-	ws, err := workspace.New(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	t.Parallel()
+	h := newHost(t)
+	ws := h.workspace(t)
 	tests := []struct {
 		name   string
 		mutate func(*workspace.PrepareInput)
@@ -325,6 +317,7 @@ func TestPrepareErrors(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			in := input(uuid.New(), 9)
 			tt.mutate(&in)
 			if _, err := ws.Prepare(context.Background(), in); err == nil {
@@ -332,16 +325,18 @@ func TestPrepareErrors(t *testing.T) {
 			}
 		})
 	}
-	// Nothing leaked outside the root.
-	entries, err := os.ReadDir(filepath.Dir(ws.Root()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, e := range entries {
-		if e.Name() == ".." {
-			t.Fatal("escaped")
+	// Nothing leaked outside the root, after the last of the parallel cases.
+	t.Cleanup(func() {
+		entries, err := os.ReadDir(filepath.Dir(ws.Root()))
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
+		for _, e := range entries {
+			if e.Name() == ".." {
+				t.Fatal("escaped")
+			}
+		}
+	})
 }
 
 func TestSafeJoin(t *testing.T) {
@@ -466,13 +461,11 @@ func readonlyRepos(names ...string) []wire.ReadonlyRepository {
 }
 
 func TestPrepareChecksOutReadonlyRepositories(t *testing.T) {
-	testutil.GitRemote(t, "example", "shop")
-	billing := testutil.AddGitRemote(t, "example", "billing")
-	testutil.AddGitRemote(t, "example", "web")
-	ws, err := workspace.New(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	t.Parallel()
+	h := newHost(t)
+	billing := testutil.AddGitRemoteEnv(t, h.env, "example", "billing")
+	testutil.AddGitRemoteEnv(t, h.env, "example", "web")
+	ws := h.workspace(t)
 	ctx := context.Background()
 	taskID := uuid.New()
 	in := input(taskID, 7)
@@ -504,19 +497,19 @@ func TestPrepareChecksOutReadonlyRepositories(t *testing.T) {
 	if err != nil || !strings.Contains(string(data), "example/billing") {
 		t.Fatalf("README %q %v", data, err)
 	}
-	if got := strings.TrimSpace(testutil.Git(t, dir, "rev-parse", "--abbrev-ref", "HEAD")); got != "HEAD" {
+	if got := strings.TrimSpace(h.git(t, dir, "rev-parse", "--abbrev-ref", "HEAD")); got != "HEAD" {
 		t.Fatalf("checkout is not detached: %q", got)
 	}
 
 	// A new commit in the remote shows up in the next run.
 	seed := t.TempDir()
-	testutil.Git(t, seed, "clone", "--quiet", billing, ".")
+	h.git(t, seed, "clone", "--quiet", billing, ".")
 	if err := os.WriteFile(filepath.Join(seed, "NEW.md"), []byte("new\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	testutil.Git(t, seed, "add", "NEW.md")
-	testutil.Git(t, seed, "commit", "--quiet", "-m", "feat: new")
-	testutil.Git(t, seed, "push", "--quiet", "origin", "main")
+	h.git(t, seed, "add", "NEW.md")
+	h.git(t, seed, "commit", "--quiet", "-m", "feat: new")
+	h.git(t, seed, "push", "--quiet", "origin", "main")
 	in2 := input(taskID, 7)
 	in2.Readonly = readonlyRepos("billing")
 	if _, err := ws.Prepare(ctx, in2); err != nil {
@@ -536,7 +529,7 @@ func TestPrepareChecksOutReadonlyRepositories(t *testing.T) {
 		t.Fatal("the read-only directory is still there")
 	}
 	for _, key := range []string{"example__billing", "example__web", "example__shop"} {
-		list := testutil.Git(t, filepath.Join(ws.Root(), "mirrors", key), "worktree", "list")
+		list := h.git(t, filepath.Join(ws.Root(), "mirrors", key), "worktree", "list")
 		if strings.Count(strings.TrimSpace(list), "\n") != 0 {
 			t.Fatalf("worktrees of %s remain:\n%s", key, list)
 		}
@@ -544,12 +537,10 @@ func TestPrepareChecksOutReadonlyRepositories(t *testing.T) {
 }
 
 func TestPrepareSkipsAReadonlyRepositoryThatFails(t *testing.T) {
-	testutil.GitRemote(t, "example", "shop")
-	testutil.AddGitRemote(t, "example", "billing")
-	ws, err := workspace.New(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	t.Parallel()
+	h := newHost(t)
+	testutil.AddGitRemoteEnv(t, h.env, "example", "billing")
+	ws := h.workspace(t)
 	in := input(uuid.New(), 8)
 	in.Readonly = append(readonlyRepos("missing"), wire.ReadonlyRepository{RepositoryURL: "https://github.com/example/billing", DefaultBranch: "develop"})
 	p, err := ws.Prepare(context.Background(), in)
@@ -568,11 +559,9 @@ func TestPrepareSkipsAReadonlyRepositoryThatFails(t *testing.T) {
 }
 
 func TestPrepareWithoutReadonlyRepositoriesHasNoReadonlyDir(t *testing.T) {
-	testutil.GitRemote(t, "example", "shop")
-	ws, err := workspace.New(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	t.Parallel()
+	h := newHost(t)
+	ws := h.workspace(t)
 	p, err := ws.Prepare(context.Background(), input(uuid.New(), 9))
 	if err != nil {
 		t.Fatal(err)
@@ -585,33 +574,30 @@ func TestPrepareWithoutReadonlyRepositoriesHasNoReadonlyDir(t *testing.T) {
 // A person rewrites or extends the branch of a task on the remote. The next run
 // must start from that state, or the push after the run would undo it.
 func TestPrepareTakesTheRemoteBranchWhenSomebodyElseChangedIt(t *testing.T) {
-	remote := testutil.GitRemote(t, "example", "shop")
+	t.Parallel()
+	h := newHost(t)
 	ctx := context.Background()
 	subject := func(t *testing.T, dir string) string {
 		t.Helper()
-		return strings.TrimSpace(testutil.Git(t, dir, "log", "--format=%s", "-1"))
+		return strings.TrimSpace(h.git(t, dir, "log", "--format=%s", "-1"))
 	}
 	// start gives a runner whose task branch is pushed, and a second workspace that
 	// plays the person with the same branch checked out.
 	start := func(t *testing.T, number int64) (ws *workspace.Workspace, taskID uuid.UUID, p workspace.Prepared, person *workspace.Workspace, personID uuid.UUID, pp workspace.Prepared) {
 		t.Helper()
-		ws, err := workspace.New(t.TempDir())
+		ws = h.workspace(t)
+		taskID = uuid.New()
+		p, err := ws.Prepare(ctx, input(taskID, number))
 		if err != nil {
 			t.Fatal(err)
 		}
-		taskID = uuid.New()
-		if p, err = ws.Prepare(ctx, input(taskID, number)); err != nil {
-			t.Fatal(err)
-		}
 		write(t, filepath.Join(p.Worktree, "work.txt"), "work")
-		testutil.Git(t, p.Worktree, "add", "work.txt")
-		testutil.Git(t, p.Worktree, "commit", "--quiet", "-m", "style: work")
+		h.git(t, p.Worktree, "add", "work.txt")
+		h.git(t, p.Worktree, "commit", "--quiet", "-m", "style: work")
 		if err := push(ctx, ws, taskID, number); err != nil {
 			t.Fatal(err)
 		}
-		if person, err = workspace.New(t.TempDir()); err != nil {
-			t.Fatal(err)
-		}
+		person = h.workspace(t)
 		personID = uuid.New()
 		if pp, err = person.Prepare(ctx, input(personID, number)); err != nil {
 			t.Fatal(err)
@@ -621,7 +607,7 @@ func TestPrepareTakesTheRemoteBranchWhenSomebodyElseChangedIt(t *testing.T) {
 
 	t.Run("a rewrite with the same files replaces the local commits", func(t *testing.T) {
 		ws, taskID, p, person, personID, pp := start(t, 11)
-		testutil.Git(t, pp.Worktree, "commit", "--quiet", "--amend", "-m", "fix: work")
+		h.git(t, pp.Worktree, "commit", "--quiet", "--amend", "-m", "fix: work")
 		if err := push(ctx, person, personID, 11); err != nil {
 			t.Fatal(err)
 		}
@@ -635,14 +621,14 @@ func TestPrepareTakesTheRemoteBranchWhenSomebodyElseChangedIt(t *testing.T) {
 		if err := push(ctx, ws, taskID, 11); err != nil {
 			t.Fatal(err)
 		}
-		if got := strings.TrimSpace(testutil.Git(t, remote, "log", "--format=%s", "-1", "windkraft/11")); got != "fix: work" {
+		if got := strings.TrimSpace(h.git(t, h.remote, "log", "--format=%s", "-1", "windkraft/11")); got != "fix: work" {
 			t.Fatalf("the remote has %q", got)
 		}
 	})
 
 	t.Run("a new commit on the remote moves the worktree forward", func(t *testing.T) {
 		ws, taskID, p, person, personID, pp := start(t, 12)
-		testutil.Git(t, pp.Worktree, "commit", "--quiet", "--allow-empty", "-m", "fix: of a person")
+		h.git(t, pp.Worktree, "commit", "--quiet", "--allow-empty", "-m", "fix: of a person")
 		if err := push(ctx, person, personID, 12); err != nil {
 			t.Fatal(err)
 		}
@@ -657,13 +643,13 @@ func TestPrepareTakesTheRemoteBranchWhenSomebodyElseChangedIt(t *testing.T) {
 	t.Run("other files on both sides fail the run and keep both", func(t *testing.T) {
 		ws, taskID, p, person, personID, pp := start(t, 13)
 		write(t, filepath.Join(pp.Worktree, "work.txt"), "work of a person")
-		testutil.Git(t, pp.Worktree, "commit", "--quiet", "--all", "--amend", "-m", "fix: work of a person")
+		h.git(t, pp.Worktree, "commit", "--quiet", "--all", "--amend", "-m", "fix: work of a person")
 		if err := push(ctx, person, personID, 13); err != nil {
 			t.Fatal(err)
 		}
 		write(t, filepath.Join(p.Worktree, "local.txt"), "local")
-		testutil.Git(t, p.Worktree, "add", "local.txt")
-		testutil.Git(t, p.Worktree, "commit", "--quiet", "-m", "feat: local only")
+		h.git(t, p.Worktree, "add", "local.txt")
+		h.git(t, p.Worktree, "commit", "--quiet", "-m", "feat: local only")
 		_, err := ws.Prepare(ctx, input(taskID, 13))
 		if err == nil || !strings.Contains(err.Error(), "changed on the remote") {
 			t.Fatalf("got %v", err)
@@ -682,6 +668,7 @@ func write(t *testing.T, path, content string) {
 }
 
 func TestPrepareScratchMakesAnEmptyDirectoryWithoutGit(t *testing.T) {
+	t.Parallel()
 	ws, err := workspace.New(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -719,6 +706,7 @@ func TestPrepareScratchMakesAnEmptyDirectoryWithoutGit(t *testing.T) {
 }
 
 func TestRunsFindsTheRunsOfInitiativesAndRemoveTakesThemAway(t *testing.T) {
+	t.Parallel()
 	ws, err := workspace.New(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -756,6 +744,7 @@ func TestRunsFindsTheRunsOfInitiativesAndRemoveTakesThemAway(t *testing.T) {
 	}
 }
 
+// Not parallel: ReadBranches reads the environment of this process.
 func TestReadBranches(t *testing.T) {
 	t.Setenv("GIT_SSH_COMMAND", "false")
 	testutil.GitRemote(t, "acme", "shop")

@@ -11,7 +11,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 )
 
@@ -21,6 +20,7 @@ const code = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\neleven\
 // branch that marks generated and numbered paths.
 type identified struct {
 	t        *testing.T
+	host     *host
 	ws       *workspace.Workspace
 	taskID   uuid.UUID
 	worktree string
@@ -29,10 +29,10 @@ type identified struct {
 
 func newIdentified(t *testing.T) *identified {
 	t.Helper()
-	remote := testutil.GitRemote(t, "example", "shop")
+	h := newHost(t)
 	other := filepath.Join(t.TempDir(), "other")
-	testutil.Git(t, filepath.Dir(other), "clone", "--quiet", remote, other)
-	i := &identified{t: t, ws: newWorkspace(t), taskID: uuid.New(), other: other}
+	h.git(t, filepath.Dir(other), "clone", "--quiet", h.remote, other)
+	i := &identified{t: t, host: h, ws: h.workspace(t), taskID: uuid.New(), other: other}
 	i.moveMain(map[string]string{
 		".gitattributes": "gen/** windkraft-generated\nmigrations/*.sql windkraft-numbered\n",
 		"code.txt":       code, "other.txt": "x\n", "gen/out.txt": "1\n", "migrations/00001_a.sql": "a\n",
@@ -62,16 +62,16 @@ func writeAll(t *testing.T, dir string, files map[string]string) {
 func (i *identified) moveMain(files map[string]string) {
 	i.t.Helper()
 	writeAll(i.t, i.other, files)
-	testutil.Git(i.t, i.other, "add", "-A")
-	testutil.Git(i.t, i.other, "commit", "--quiet", "-m", "chore: move main")
-	testutil.Git(i.t, i.other, "push", "--quiet", "origin", "HEAD:main")
+	i.host.git(i.t, i.other, "add", "-A")
+	i.host.git(i.t, i.other, "commit", "--quiet", "-m", "chore: move main")
+	i.host.git(i.t, i.other, "push", "--quiet", "origin", "HEAD:main")
 }
 
 func (i *identified) commit(files map[string]string) {
 	i.t.Helper()
 	writeAll(i.t, i.worktree, files)
-	testutil.Git(i.t, i.worktree, "add", "-A")
-	testutil.Git(i.t, i.worktree, "commit", "--quiet", "-m", "feat: work")
+	i.host.git(i.t, i.worktree, "add", "-A")
+	i.host.git(i.t, i.worktree, "commit", "--quiet", "-m", "feat: work")
 }
 
 func (i *identified) identity() string {
@@ -87,6 +87,7 @@ func (i *identified) identity() string {
 }
 
 func TestDiffIdentity(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		// change changes the branch or the default branch.
@@ -95,18 +96,18 @@ func TestDiffIdentity(t *testing.T) {
 	}{
 		{"a rebase onto a default branch that changed other files", func(i *identified) {
 			i.moveMain(map[string]string{"other.txt": "y\n"})
-			testutil.Git(i.t, i.worktree, "fetch", "--quiet", "origin")
-			testutil.Git(i.t, i.worktree, "rebase", "--quiet", "origin/main")
+			i.host.git(i.t, i.worktree, "fetch", "--quiet", "origin")
+			i.host.git(i.t, i.worktree, "rebase", "--quiet", "origin/main")
 		}, true},
 		{"a rebase that moves the lines of a hunk", func(i *identified) {
 			i.moveMain(map[string]string{"code.txt": "zero\nzero\nzero\n" + code})
-			testutil.Git(i.t, i.worktree, "fetch", "--quiet", "origin")
-			testutil.Git(i.t, i.worktree, "rebase", "--quiet", "origin/main")
+			i.host.git(i.t, i.worktree, "fetch", "--quiet", "origin")
+			i.host.git(i.t, i.worktree, "rebase", "--quiet", "origin/main")
 		}, true},
 		{"a rebase onto a change of the context of a hunk", func(i *identified) {
 			i.moveMain(map[string]string{"code.txt": strings.Replace(code, "five", "FIVE", 1)})
-			testutil.Git(i.t, i.worktree, "fetch", "--quiet", "origin")
-			testutil.Git(i.t, i.worktree, "rebase", "--quiet", "-X", "theirs", "origin/main")
+			i.host.git(i.t, i.worktree, "fetch", "--quiet", "origin")
+			i.host.git(i.t, i.worktree, "rebase", "--quiet", "-X", "theirs", "origin/main")
 		}, false},
 		{"a default branch that moved without a rebase", func(i *identified) {
 			i.moveMain(map[string]string{"other.txt": "y\n"})
@@ -118,8 +119,8 @@ func TestDiffIdentity(t *testing.T) {
 			i.commit(map[string]string{"code.txt": strings.Replace(code, "six", "SIX ", 1)})
 		}, false},
 		{"a new mode", func(i *identified) {
-			testutil.Git(i.t, i.worktree, "update-index", "--chmod=+x", "other.txt")
-			testutil.Git(i.t, i.worktree, "commit", "--quiet", "-m", "feat: mode")
+			i.host.git(i.t, i.worktree, "update-index", "--chmod=+x", "other.txt")
+			i.host.git(i.t, i.worktree, "commit", "--quiet", "-m", "feat: mode")
 		}, false},
 		{"a new empty file", func(i *identified) { i.commit(map[string]string{"empty": ""}) }, false},
 		{"a new binary file", func(i *identified) { i.commit(map[string]string{"b.bin": "\x00\x01"}) }, false},
@@ -128,28 +129,29 @@ func TestDiffIdentity(t *testing.T) {
 		}, false},
 		{"a generated path only", func(i *identified) { i.commit(map[string]string{"gen/out.txt": "2\n"}) }, true},
 		{"a generated path that becomes executable", func(i *identified) {
-			testutil.Git(i.t, i.worktree, "update-index", "--chmod=+x", "gen/out.txt")
-			testutil.Git(i.t, i.worktree, "commit", "--quiet", "-m", "feat: mode")
+			i.host.git(i.t, i.worktree, "update-index", "--chmod=+x", "gen/out.txt")
+			i.host.git(i.t, i.worktree, "commit", "--quiet", "-m", "feat: mode")
 		}, false},
 		{"a numbered file with another number", func(i *identified) {
-			testutil.Git(i.t, i.worktree, "mv", "migrations/00007_x.sql", "migrations/00008_x.sql")
-			testutil.Git(i.t, i.worktree, "commit", "--quiet", "-m", "feat: renumber")
+			i.host.git(i.t, i.worktree, "mv", "migrations/00007_x.sql", "migrations/00008_x.sql")
+			i.host.git(i.t, i.worktree, "commit", "--quiet", "-m", "feat: renumber")
 		}, true},
 		{"a numbered file with another number and other content", func(i *identified) {
-			testutil.Git(i.t, i.worktree, "rm", "--quiet", "migrations/00007_x.sql")
+			i.host.git(i.t, i.worktree, "rm", "--quiet", "migrations/00007_x.sql")
 			i.commit(map[string]string{"migrations/00008_x.sql": "drop\n"})
 		}, false},
 		{"a numbered file with another name after the number", func(i *identified) {
-			testutil.Git(i.t, i.worktree, "mv", "migrations/00007_x.sql", "migrations/00007_y.sql")
-			testutil.Git(i.t, i.worktree, "commit", "--quiet", "-m", "feat: rename")
+			i.host.git(i.t, i.worktree, "mv", "migrations/00007_x.sql", "migrations/00007_y.sql")
+			i.host.git(i.t, i.worktree, "commit", "--quiet", "-m", "feat: rename")
 		}, false},
 		{"a numbered file without a number", func(i *identified) {
-			testutil.Git(i.t, i.worktree, "mv", "migrations/00007_x.sql", "migrations/N_x.sql")
-			testutil.Git(i.t, i.worktree, "commit", "--quiet", "-m", "feat: rename")
+			i.host.git(i.t, i.worktree, "mv", "migrations/00007_x.sql", "migrations/N_x.sql")
+			i.host.git(i.t, i.worktree, "commit", "--quiet", "-m", "feat: rename")
 		}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			i := newIdentified(t)
 			before := i.identity()
 			tt.change(i)
@@ -163,6 +165,7 @@ func TestDiffIdentity(t *testing.T) {
 // A change of a numbered file that exists on the default branch counts as
 // written by hand: another number is not ignored there.
 func TestDiffIdentityReadsAModifiedNumberedFileAsHandWritten(t *testing.T) {
+	t.Parallel()
 	i := newIdentified(t)
 	before := i.identity()
 	i.commit(map[string]string{"migrations/00001_a.sql": "b\n"})
@@ -174,6 +177,7 @@ func TestDiffIdentityReadsAModifiedNumberedFileAsHandWritten(t *testing.T) {
 // The branch cannot take a path out of the identity, neither with its own
 // .gitattributes nor with one that hides the diff.
 func TestDiffIdentityIgnoresTheAttributesOfTheBranch(t *testing.T) {
+	t.Parallel()
 	i := newIdentified(t)
 	i.commit(map[string]string{".gitattributes": "code.txt windkraft-generated -diff\n"})
 	before := i.identity()
@@ -184,8 +188,9 @@ func TestDiffIdentityIgnoresTheAttributesOfTheBranch(t *testing.T) {
 }
 
 func TestDiffIdentityOfABranchWithoutHandWrittenWork(t *testing.T) {
+	t.Parallel()
 	i := newIdentified(t)
-	testutil.Git(t, i.worktree, "reset", "--quiet", "--hard", "origin/main")
+	i.host.git(t, i.worktree, "reset", "--quiet", "--hard", "origin/main")
 	empty := i.identity()
 	i.commit(map[string]string{"gen/out.txt": "2\n"})
 	// sha256 of empty input
@@ -196,20 +201,21 @@ func TestDiffIdentityOfABranchWithoutHandWrittenWork(t *testing.T) {
 }
 
 func TestDiffIdentityFails(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		spoil func(i *identified)
 	}{
 		{"a failed fetch", func(i *identified) {
-			testutil.Git(i.t, filepath.Join(i.ws.Root(), "mirrors", "example__shop"), "remote", "set-url", "origin", filepath.Join(i.other, "no-such-repository"))
+			i.host.git(i.t, filepath.Join(i.ws.Root(), "mirrors", "example__shop"), "remote", "set-url", "origin", filepath.Join(i.other, "no-such-repository"))
 		}},
 		{"no merge base", func(i *identified) {
-			testutil.Git(i.t, i.other, "checkout", "--quiet", "--orphan", "new-root")
-			testutil.Git(i.t, i.other, "commit", "--quiet", "-m", "chore: another history")
-			testutil.Git(i.t, i.other, "push", "--quiet", "--force", "origin", "HEAD:main")
+			i.host.git(i.t, i.other, "checkout", "--quiet", "--orphan", "new-root")
+			i.host.git(i.t, i.other, "commit", "--quiet", "-m", "chore: another history")
+			i.host.git(i.t, i.other, "push", "--quiet", "--force", "origin", "HEAD:main")
 		}},
 		{"a worktree that does not stand on the branch", func(i *identified) {
-			testutil.Git(i.t, i.worktree, "checkout", "--quiet", "--detach", "HEAD~1")
+			i.host.git(i.t, i.worktree, "checkout", "--quiet", "--detach", "HEAD~1")
 		}},
 		{"attributes of the clone itself", func(i *identified) {
 			dir := filepath.Join(i.ws.Root(), "mirrors", "example__shop")
@@ -218,6 +224,7 @@ func TestDiffIdentityFails(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			i := newIdentified(t)
 			tt.spoil(i)
 			if id, err := i.ws.DiffIdentity(context.Background(), i.taskID, branchOf(7), "main"); err == nil {
@@ -231,11 +238,12 @@ func TestDiffIdentityFails(t *testing.T) {
 // NUL byte, and the path of a binary or empty file that follows a binary one.
 // Such a change gives another identity or none.
 func TestDiffIdentitySeesWhatPatchIDSkips(t *testing.T) {
+	t.Parallel()
 	// git takes a file for text when its first NUL byte stands after 8000 bytes.
 	long := strings.Repeat("line\n", 2000)
 	rename := func(i *identified, from, to string) {
-		testutil.Git(i.t, i.worktree, "mv", from, to)
-		testutil.Git(i.t, i.worktree, "commit", "--quiet", "-m", "feat: rename")
+		i.host.git(i.t, i.worktree, "mv", from, to)
+		i.host.git(i.t, i.worktree, "commit", "--quiet", "-m", "feat: rename")
 	}
 	tests := []struct {
 		name   string
@@ -269,6 +277,7 @@ func TestDiffIdentitySeesWhatPatchIDSkips(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			i := newIdentified(t)
 			i.commit(tt.before)
 			identity := func() (string, error) {
@@ -297,11 +306,12 @@ func handlers(read, del string) string {
 func (i *identified) onMain(files map[string]string) {
 	i.t.Helper()
 	i.moveMain(files)
-	testutil.Git(i.t, i.worktree, "fetch", "--quiet", "origin")
-	testutil.Git(i.t, i.worktree, "rebase", "--quiet", "origin/main")
+	i.host.git(i.t, i.worktree, "fetch", "--quiet", "origin")
+	i.host.git(i.t, i.worktree, "rebase", "--quiet", "origin/main")
 }
 
 func TestDiffIdentityKnowsWhichOfTheSamePlacesChanged(t *testing.T) {
+	t.Parallel()
 	const guard = "\tif !isAdmin() { return }\n"
 	i := newIdentified(t)
 	i.onMain(map[string]string{"h.go": handlers("", "")})
@@ -321,6 +331,7 @@ func TestDiffIdentityKnowsWhichOfTheSamePlacesChanged(t *testing.T) {
 // git patch-id adds up the files and drops the name of a binary file that
 // follows one, so the content of binary files has to be tied to their names.
 func TestDiffIdentityTiesTheContentOfABinaryFileToItsName(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		name, attributes, ext, prefix string
 	}{
@@ -328,6 +339,7 @@ func TestDiffIdentityTiesTheContentOfABinaryFileToItsName(t *testing.T) {
 		{name: "source files that the branch shows as binary", attributes: "*.go -diff\n", ext: ".go", prefix: "package "},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			i := newIdentified(t)
 			files := func(second, third string) map[string]string {
 				return map[string]string{"a" + tt.ext: tt.prefix + "a", "b" + tt.ext: tt.prefix + second, "c" + tt.ext: tt.prefix + third}
@@ -348,6 +360,7 @@ func TestDiffIdentityTiesTheContentOfABinaryFileToItsName(t *testing.T) {
 // Changes whose old lines are read back from the file: each gives an identity
 // that stays the same when it is computed again.
 func TestDiffIdentityReadsEveryKindOfChange(t *testing.T) {
+	t.Parallel()
 	for name, change := range map[string]func(i *identified){
 		"the last line without a newline": func(i *identified) { i.commit(map[string]string{"code.txt": code + "end"}) },
 		"a newline added at the end": func(i *identified) {
@@ -359,19 +372,20 @@ func TestDiffIdentityReadsEveryKindOfChange(t *testing.T) {
 			i.commit(map[string]string{"w.txt": "a\r\n\r\n\nc\r\n"})
 		},
 		"a removed file": func(i *identified) {
-			testutil.Git(i.t, i.worktree, "rm", "--quiet", "other.txt")
-			testutil.Git(i.t, i.worktree, "commit", "--quiet", "-m", "feat: remove")
+			i.host.git(i.t, i.worktree, "rm", "--quiet", "other.txt")
+			i.host.git(i.t, i.worktree, "commit", "--quiet", "-m", "feat: remove")
 		},
 		"a file that becomes a link": func(i *identified) {
-			blob := strings.TrimSpace(testutil.Git(i.t, i.worktree, "rev-parse", "HEAD:other.txt"))
-			testutil.Git(i.t, i.worktree, "update-index", "--cacheinfo", "120000,"+blob+",other.txt")
-			testutil.Git(i.t, i.worktree, "commit", "--quiet", "-m", "feat: link")
+			blob := strings.TrimSpace(i.host.git(i.t, i.worktree, "rev-parse", "HEAD:other.txt"))
+			i.host.git(i.t, i.worktree, "update-index", "--cacheinfo", "120000,"+blob+",other.txt")
+			i.host.git(i.t, i.worktree, "commit", "--quiet", "-m", "feat: link")
 		},
 		"lines that look like headers": func(i *identified) {
 			i.commit(map[string]string{"code.txt": "@@ -1 +1 @@\nGIT binary patch\ndiff --git a/x b/x\n-- \n"})
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			i := newIdentified(t)
 			before := i.identity()
 			change(i)

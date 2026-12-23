@@ -12,8 +12,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/runner/boundary"
-	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
-	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 )
 
 // readsToo is a box that reads one more directory, as every box reads /etc.
@@ -27,9 +25,9 @@ func (r readsToo) Command(ctx context.Context, box boundary.Box, path string, ar
 	return r.Boundary.Command(ctx, box, path, args...)
 }
 
-// What git runs for a clone gets no file the runner hides and no network. Not
-// parallel: GitRemote sets the configuration of git for the process.
+// What git runs for a clone gets no file the runner hides and no network.
 func TestTheGitOfACloneSeesNoHiddenFileAndNoNetwork(t *testing.T) {
+	t.Parallel()
 	sandbox := boundary.New()
 	if err := sandbox.Probe(t.Context()); err != nil {
 		if os.Getenv("CI") != "" {
@@ -37,11 +35,8 @@ func TestTheGitOfACloneSeesNoHiddenFileAndNoNetwork(t *testing.T) {
 		}
 		t.Skipf("no box on this host: %v", err)
 	}
-	remote := testutil.GitRemote(t, "example", "shop")
-	ws, err := workspace.New(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	h := newHost(t)
+	ws := h.workspace(t)
 	system := t.TempDir()
 	if err := os.Mkdir(filepath.Join(system, "secrets"), 0o700); err != nil {
 		t.Fatal(err)
@@ -66,15 +61,15 @@ func TestTheGitOfACloneSeesNoHiddenFileAndNoNetwork(t *testing.T) {
 	if err := os.WriteFile(filter, []byte(script), 0o700); err != nil { //nolint:gosec // a filter must run
 		t.Fatal(err)
 	}
-	testutil.Git(t, p.Worktree, "config", "filter.x.clean", filter)
-	testutil.Git(t, p.Worktree, "config", "filter.x.smudge", filter)
+	h.git(t, p.Worktree, "config", "filter.x.clean", filter)
+	h.git(t, p.Worktree, "config", "filter.x.smudge", filter)
 	write(t, filepath.Join(p.Worktree, ".git", "info", "attributes"), "* filter=x\n")
 	// The default branch moves on, so the next run checks files out in the clone.
 	other := filepath.Join(t.TempDir(), "other")
-	testutil.Git(t, ws.Root(), "clone", "--quiet", remote, other)
+	h.git(t, ws.Root(), "clone", "--quiet", h.remote, other)
 	write(t, filepath.Join(other, "README.md"), "moved on\n")
-	testutil.Git(t, other, "commit", "--quiet", "-am", "docs: move on")
-	testutil.Git(t, other, "push", "--quiet", "origin", "main")
+	h.git(t, other, "commit", "--quiet", "-am", "docs: move on")
+	h.git(t, other, "push", "--quiet", "origin", "main")
 
 	next := input(taskID, 7)
 	next.BranchPushed = false
