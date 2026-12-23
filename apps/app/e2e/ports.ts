@@ -12,7 +12,8 @@ import { spawnSync } from 'node:child_process'
 //
 // A config cannot wait, so the probing is synchronous: one child process listens on all the
 // sockets at once (so the ports differ), prints them as JSON and exits. A port can be taken
-// between that exit and the bind of the server; that short race is accepted.
+// between that exit and the bind of the server; e2e/repeat-start.ts then starts the command again,
+// which picks new ports.
 const probe = `
 import { createServer } from 'node:net'
 const count = Number(process.argv[1])

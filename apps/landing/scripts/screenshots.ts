@@ -57,9 +57,27 @@ async function showcase(context: BrowserContext, locale: string) {
 }
 
 const children: ChildProcess[] = []
+let stopping = false
 
+function stop() {
+  stopping = true
+  for (const child of children) child.kill()
+}
+
+// A server says on stderr why it stopped. A taken port shows there, and e2e/repeat-start.ts of
+// the app then runs this script again.
 function start(script: string, env: Record<string, string>) {
-  const child = spawn('node', [script], { cwd: appDir, env: { ...process.env, ...env }, stdio: 'ignore' })
+  const child = spawn('node', [script], {
+    cwd: appDir,
+    env: { ...process.env, ...env },
+    stdio: ['ignore', 'ignore', 'inherit'],
+  })
+  child.once('exit', (code, signal) => {
+    if (stopping) return
+    console.error(`${script} stopped (${signal ?? code})`)
+    stop()
+    process.exit(1)
+  })
   children.push(child)
 }
 
@@ -134,5 +152,5 @@ try {
     await browser.close()
   }
 } finally {
-  for (const child of children) child.kill()
+  stop()
 }

@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+// The server of the fixture suite. REPEAT_CASE says how its start goes.
+import { writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { join } from 'node:path'
+
+const port = Number(process.env.E2E_REPEAT_PORT)
+
+function listen(): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const server = createServer((_request, response) => response.end('ok'))
+    server.once('error', reject)
+    server.listen(port, '127.0.0.1', () => resolve())
+  })
+}
+
+// True on the first start of this run only.
+function first(): boolean {
+  try {
+    writeFileSync(join(process.env.REPEAT_DIR!, 'started'), '', { flag: 'wx' })
+    return true
+  } catch {
+    return false
+  }
+}
+
+if (process.env.REPEAT_CASE === 'other-failure') throw new Error('the server is broken')
+// Takes the port before it binds it, as another process could.
+if (process.env.REPEAT_CASE === 'taken-once' && first()) await listen()
+await listen()
