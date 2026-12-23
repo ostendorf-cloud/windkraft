@@ -2105,6 +2105,13 @@
       "noneHint": "A step then takes the account with the most quota left, of any provider.",
       "save": "Save the default",
       "done": "Default saved"
+    },
+    "pace": {
+      "week": "At this pace used up on {day} at {time}, {gap} before the reset",
+      "fiveHour": "At this pace used up at {time}, {gap} before the reset",
+      "lasts": "At this pace it lasts until the reset",
+      "usedUp": "Used up until the reset",
+      "tooEarly": "Too early to say whether it lasts"
     }
   },
   "runChoice": {

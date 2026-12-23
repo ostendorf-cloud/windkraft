@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 import type { Schemas } from '@windkraft/api-client'
+import { currentReset, weekMs, type LimitWindowName } from './limit-pace'
 import type { UsageRange } from './usage-report'
 
 // The calculation of the two limit charts of the usage page: what was left of the weekly and of the five
@@ -8,17 +9,9 @@ import type { UsageRange } from './usage-report'
 
 type Limit = Schemas['ProviderLimit']
 
-export type LimitWindowName = 'week' | 'five_hour'
-
 const minuteMs = 60 * 1000
 const hourMs = 60 * minuteMs
 const dayMs = 24 * hourMs
-/** The programs report only the end of a week. */
-export const weekMs = 7 * dayMs
-/** A reading older than this says nothing about now, as for the server. */
-const maxAgeMs = 6 * hourMs
-/** Before this much of a week has passed, one percent would give a wild date. */
-const earliestForecastMs = 12 * hourMs
 /** At most this many accounts have a line: there are as many colors. */
 export const maxLimitLines = 7
 
@@ -119,37 +112,6 @@ export function resetMarks(spans: readonly LimitSpan[], now: number): { at: numb
     if (at === null || at > now || (next && next.from < at)) return []
     return [{ at, left: span.left }]
   })
-}
-
-export type Forecast =
-  | { kind: 'runsOut'; at: number; resetsAt: number }
-  | { kind: 'lasts'; resetsAt: number }
-  | { kind: 'usedUp'; resetsAt: number }
-  | { kind: 'tooEarly' }
-  | { kind: 'none' }
-
-/** The reset of the week that runs now, or `null` when it is not known or more than 7 days ahead. */
-function currentReset(limit: Limit | undefined, now: number): number | null {
-  if (!limit?.resets_at) return null
-  const at = Date.parse(limit.resets_at)
-  return at > now && at - now <= weekMs ? at : null
-}
-
-/**
- * Whether the week lasts, from the last reading: the average use since the week began, carried on evenly.
- */
-export function forecast(limit: Limit | undefined, now: number): Forecast {
-  const resetsAt = currentReset(limit, now)
-  const left = limit?.left_percent
-  if (!limit || resetsAt === null || left === null || left === undefined) return { kind: 'none' }
-  const observed = Date.parse(limit.observed_at)
-  if (now - observed > maxAgeMs) return { kind: 'none' }
-  if (left === 0) return { kind: 'usedUp', resetsAt }
-  const elapsed = observed - (resetsAt - weekMs)
-  if (elapsed < earliestForecastMs) return { kind: 'tooEarly' }
-  const used = 100 - left
-  const at = used > 0 ? observed + (left * elapsed) / used : Infinity
-  return at < resetsAt ? { kind: 'runsOut', at, resetsAt } : { kind: 'lasts', resetsAt }
 }
 
 /**

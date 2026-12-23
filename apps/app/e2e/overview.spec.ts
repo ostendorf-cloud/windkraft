@@ -2,6 +2,7 @@
 
 import type { APIRequestContext, Page, Route } from '@playwright/test'
 import { accessibilityFindings, apiOrigin, expect, signIn, taskId, test } from './fixtures'
+import { account, fourProducts, useAccounts } from './provider-limits'
 
 test.beforeEach(async ({ page: _page, context }) => {
   await signIn(context)
@@ -79,6 +80,124 @@ test('the status line is on every page', async ({ page }) => {
   await expect(line).not.toContainText('done')
   await expect(line).not.toContainText('budget')
 })
+
+const products = ['Claude', 'Codex', 'Antigravity', 'OpenCode']
+
+/** The images of a product in the status line that are shown, with the file each one loads. */
+const shownLogos = (page: Page, provider: string) =>
+  page
+    .getByTestId(`status-${provider}`)
+    .locator('img')
+    .evaluateAll((images) =>
+      (images as HTMLImageElement[])
+        .filter((image) => getComputedStyle(image).display !== 'none')
+        .map((image) => ({ file: image.src.split('/').pop(), loaded: image.naturalWidth > 0 })),
+    )
+
+test('the status line shows the logo of each product, named for screen readers', async ({ page }) => {
+  await useAccounts(page, fourProducts())
+  await page.goto('/en-US/tasks')
+  const line = page.getByTestId('status-line')
+  for (const name of products) {
+    const item = line.getByTestId(`status-${name.toLowerCase()}`)
+    await expect(item.getByRole('img', { name, exact: true })).toBeVisible()
+    await expect(item.getByRole('img')).toHaveCount(1)
+    await expect.poll(async () => (await shownLogos(page, name.toLowerCase()))[0]?.loaded).toBe(true)
+    await expect(line.getByText(name, { exact: true })).toHaveCount(0)
+  }
+  await line.getByTestId('status-codex').click()
+  await expect(page.getByRole('dialog').getByText('Codex', { exact: true })).toBeVisible()
+})
+
+for (const [chosen, system] of [
+  ['dark', 'light'],
+  ['light', 'dark'],
+] as const) {
+  test(`the logos follow the ${chosen} theme of the app, not the ${system} one of the system`, async ({
+    page,
+  }) => {
+    await useAccounts(page, fourProducts())
+    await page.emulateMedia({ colorScheme: system })
+    await page.addInitScript((mode) => localStorage.setItem('ui-color-mode', mode), chosen)
+    await page.goto('/en-US/tasks')
+    for (const provider of ['codex', 'opencode']) {
+      await expect
+        .poll(() => shownLogos(page, provider))
+        .toEqual([{ file: `${provider}-${chosen}.svg`, loaded: true }])
+    }
+  })
+}
+
+test('the status line colors the pace and says it in words', async ({ page }) => {
+  await useAccounts(page, fourProducts())
+  await page.goto('/en-US/tasks')
+  const line = page.getByTestId('status-line')
+  const claude = line.getByTestId('status-claude')
+  await expect(claude.getByText(/40\s?%, 3\s?d/)).toHaveCSS('color', 'oklch(0.5 0.19 27)')
+  await expect(claude).toHaveAccessibleName(
+    /^Claude 40\s?%, 3\s?d claude-main, Week, At this pace used up on \w+ at .+, 1 day before the reset$/,
+  )
+  const codex = line.getByTestId('status-codex')
+  await expect(codex.getByText(/27\s?%/)).toHaveCSS('color', 'rgb(138, 97, 0)')
+  await expect(codex).toHaveAccessibleName(/At this pace used up on \w+ at .+, \d+ hours before the reset$/)
+  const antigravity = line.getByTestId('status-antigravity')
+  await expect(antigravity.getByText(/90\s?%/)).toHaveCSS('color', 'oklch(0.21 0.005 250)')
+  await expect(antigravity).toHaveAccessibleName(/At this pace it lasts until the reset$/)
+  await codex.click()
+  await expect(page.getByRole('dialog')).toContainText('At this pace used up on')
+})
+
+test('the status line says the pace in German', async ({ page }) => {
+  await useAccounts(page, fourProducts())
+  await page.goto('/de-DE/tasks')
+  const claude = page.getByTestId('status-line').getByTestId('status-claude')
+  await expect(claude).toHaveAccessibleName(
+    /Bei diesem Tempo am \S+ um \d\d:\d\d aufgebraucht, 1 Tag vor dem Zurücksetzen$/,
+  )
+  await claude.click()
+  await expect(page.getByRole('dialog')).toContainText('vor dem Zurücksetzen')
+})
+
+for (const locale of ['en-US', 'de-DE']) {
+  test(`three products fit in one row of a small phone, ${locale}`, async ({ page }) => {
+    await useAccounts(page, fourProducts().slice(0, 3))
+    await page.setViewportSize({ width: 360, height: 800 })
+    await page.goto(`/${locale}/tasks`)
+    const line = page.getByTestId('status-line')
+    await expect(line.getByTestId('status-antigravity')).toContainText(/90\s?%, 3/)
+    const tops = await Promise.all(
+      ['claude', 'codex', 'antigravity'].map(
+        async (provider) => (await line.getByTestId(`status-${provider}`).boundingBox())!.y,
+      ),
+    )
+    expect(new Set(tops).size).toBe(1)
+  })
+}
+
+test('a fourth product does not push a small phone sideways', async ({ page }) => {
+  await useAccounts(page, fourProducts())
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.goto('/de-DE/tasks')
+  await expect(page.getByTestId('status-opencode')).toBeVisible()
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+  ).toBeLessThanOrEqual(0)
+})
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`the colored limits and their popover pass axe in ${scheme}`, async ({ page }) => {
+    await useAccounts(page, [account('claude', [fourProducts()[0]!.limits[0]!]), fourProducts()[1]!])
+    await page.emulateMedia({ colorScheme: scheme })
+    await page.goto('/en-US/tasks')
+    for (const provider of ['claude', 'codex']) {
+      await page.getByTestId(`status-${provider}`).click()
+      await expect(page.getByRole('dialog')).toContainText('At this pace')
+      expect(await accessibilityFindings(page)).toEqual([])
+      await page.keyboard.press('Escape')
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+    }
+  })
+}
 
 test('the overview shows the runs of a host and the usage of each account', async ({ page }) => {
   await page.goto('/en-US')

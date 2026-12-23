@@ -138,6 +138,21 @@ const project = {
   updated_at: '2026-12-01T10:00:00Z',
 }
 
+// One account of each product, so that the status line shows every logo.
+const accounts = ['claude', 'codex', 'antigravity', 'opencode'].map((provider) => ({
+  name: provider,
+  family: 'other',
+  provider,
+  billing: 'subscription',
+  reserve_percent: 20,
+  public_projects: true,
+  limits: [],
+  usage: { today_tokens: 0, week_tokens: 0 },
+  runners: [],
+  paused_until: null,
+  blocked_by: null,
+}))
+
 async function signedIn(page: Page, appUrl: string, apiOrigin: string) {
   await page.route(`${apiOrigin}/**`, async (route) => {
     const request = route.request()
@@ -170,6 +185,7 @@ async function signedIn(page: Page, appUrl: string, apiOrigin: string) {
     if (path === '/v1/projects') return answer({ items: [project], next_cursor: null })
     if (path === '/v1/sessions') return answer({ items: [session], next_cursor: null })
     if (path === `/v1/sessions/${session.id}`) return answer(session)
+    if (path === '/v1/provider-accounts') return answer({ items: accounts, next_cursor: null })
     if (path === '/v1/runners') return answer({ items: [runner], next_cursor: null })
     if (path === `/v1/runners/${runner.id}/metrics`) return answer(metricsSeries)
     if (path === `/v1/runs/${run.id}/recording`) {
@@ -223,6 +239,18 @@ async function signedIn(page: Page, appUrl: string, apiOrigin: string) {
     page.getByRole('button', { name: 'Account menu' }).waitFor({ timeout: 10000 }),
   )
 
+  // The logos of the status line load from the app itself, also below a path.
+  await check(page, 'the logos of the providers', async () => {
+    await page.getByTestId('status-opencode').waitFor({ timeout: 5000 })
+    await page.waitForFunction(
+      () => {
+        const images = [...document.querySelectorAll<HTMLImageElement>('[data-testid="status-line"] img')]
+        return images.length === 6 && images.every((image) => image.complete && image.naturalWidth > 0)
+      },
+      undefined,
+      { timeout: 5000 },
+    )
+  })
   // A menu.
   await check(page, 'the menu', async () => {
     await page.getByRole('button', { name: 'Account menu' }).click()

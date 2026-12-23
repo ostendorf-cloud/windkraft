@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 import { accessibilityFindings, apiOrigin, expect, signIn, test } from './fixtures'
+import { account, green, red, useAccounts, yellow } from './provider-limits'
 
 // Putting an account of a program with one login on a runner that holds another one answers 409 first; the
 // page then asks to replace it. The mock answers a refused name with 422.
@@ -164,6 +165,43 @@ test('the independent review setting is saved', async ({ page }) => {
   await expect(page.getByText('Setting saved')).toBeVisible()
   await page.reload()
   await expect(page.getByLabel('Independent review')).toBeChecked()
+})
+
+test('the limits of the page and the overview have the color and the sentence of the pace', async ({
+  page,
+}) => {
+  await useAccounts(page, [
+    account('claude', [red()]),
+    account('codex', [yellow()]),
+    // Below the reserve, but it lasts.
+    account('antigravity', [green()], 95),
+  ])
+  for (const [path, testId] of [
+    ['/en-US/providers', 'provider-account-'],
+    ['/en-US', 'overview-usage-card'],
+  ] as const) {
+    await page.goto(path)
+    const card = (provider: string) =>
+      testId === 'overview-usage-card'
+        ? page.getByTestId(testId).filter({ hasText: `${provider}-main` })
+        : page.getByTestId(`${testId}${provider}-main`)
+    await expect(card('claude').getByText('40% left')).toHaveCSS('color', 'oklch(0.5 0.19 27)')
+    await expect(card('claude')).toContainText('1 day before the reset')
+    await expect(card('codex').getByText('27% left')).toHaveCSS('color', 'rgb(138, 97, 0)')
+    await expect(card('codex')).toContainText('hours before the reset')
+    const calm = card('antigravity')
+    await expect(calm).toContainText('below the reserve of 95%')
+    await expect(calm).toContainText('At this pace it lasts until the reset')
+    await expect(calm.getByText('90% left')).toHaveCSS('color', 'oklch(0.21 0.005 250)')
+    await expect(calm.getByRole('progressbar').locator('> div')).not.toHaveCSS(
+      'background-color',
+      'oklch(0.5 0.19 27)',
+    )
+    await expect(card('claude').getByRole('progressbar').locator('> div')).toHaveCSS(
+      'background-color',
+      'oklch(0.5 0.19 27)',
+    )
+  }
 })
 
 test('the status line shows the limit and lists the windows on a tap', async ({ page }) => {

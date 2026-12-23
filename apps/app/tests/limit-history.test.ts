@@ -7,7 +7,6 @@ import {
   chosenAccounts,
   evenUse,
   fiveHourRange,
-  forecast,
   historyOf,
   lineParts,
   missingReason,
@@ -15,10 +14,10 @@ import {
   timeGrid,
   valueAt,
   weekAxisEnd,
-  weekMs,
   weekRange,
   type LimitSpan,
 } from '../app/utils/limit-history'
+import { weekMs } from '../app/utils/limit-pace'
 
 const hour = 60 * 60 * 1000
 const day = 24 * hour
@@ -143,46 +142,6 @@ describe('the resets', () => {
     expect(resetMarks([span(0, 10, 70, 100)], 50)).toEqual([])
     expect(resetMarks([span(0, 10, 70, 100), span(10, 20, 100, 900)], 500)).toEqual([])
     expect(resetMarks([span(0, 10, 70)], 500)).toEqual([])
-  })
-})
-
-describe('the forecast', () => {
-  // The week began 3.5 days ago: its reset is 3.5 days ahead.
-  const half = weekMs / 2
-
-  it('runs out before the reset at more than even use', () => {
-    expect(forecast(limit(20, half), now)).toEqual({
-      kind: 'runsOut',
-      at: now + half / 4,
-      resetsAt: now + half,
-    })
-  })
-
-  it('lasts at even use or less, and with nothing used', () => {
-    for (const left of [50, 90, 100]) {
-      expect(forecast(limit(left, half), now)).toEqual({ kind: 'lasts', resetsAt: now + half })
-    }
-  })
-
-  it('says when the week is used up', () => {
-    expect(forecast(limit(0, half), now)).toEqual({ kind: 'usedUp', resetsAt: now + half })
-  })
-
-  it('waits for 12 hours of the week, counted from the reading', () => {
-    expect(forecast(limit(99, weekMs - 11 * hour), now)).toEqual({ kind: 'tooEarly' })
-    expect(forecast(limit(100, weekMs - 11 * hour), now)).toEqual({ kind: 'tooEarly' })
-    expect(forecast(limit(99, weekMs - 12 * hour), now).kind).toBe('lasts')
-  })
-
-  it.each([
-    ['no limit', undefined],
-    ['no value', limit(null, half, 0, 'not_reported')],
-    ['no reset time', limit(50, null)],
-    ['a reset that passed', limit(50, -hour)],
-    ['an old reading', limit(50, half, 7 * hour)],
-    ['a reset more than 7 days ahead', limit(50, weekMs + hour)],
-  ])('gives none with %s', (_, value) => {
-    expect(forecast(value, now)).toEqual({ kind: 'none' })
   })
 })
 

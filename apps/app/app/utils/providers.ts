@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 import { ApiError, type Schemas } from '@windkraft/api-client'
+import { limitOutlook, type Forecast, type Pace } from './limit-pace'
 
 type Account = Schemas['ProviderAccount']
 type Limit = Schemas['ProviderLimit']
@@ -15,11 +16,6 @@ export const familyOfProvider: Record<AgentType, Schemas['ProviderFamily']> = {
   codex: 'openai',
   antigravity: 'google',
   opencode: 'other',
-}
-
-/** The first letter of the product name, for the badge that stands in for a vendor mark. */
-export function logoInitial(name: string): string {
-  return name.trim().charAt(0).toUpperCase()
 }
 
 /** The accounts of each program, each program once, in the order of the page. Programs without an account have an empty list. */
@@ -45,12 +41,37 @@ export function limitCounts(limit: Limit, now: number = Date.now()): boolean {
   return !limit.resets_at || new Date(limit.resets_at).getTime() > now
 }
 
-/** The limit with the least left among those that count, or `null` when none counts. */
-export function tightestLimit(limits: readonly Limit[], now: number = Date.now()): Limit | null {
-  let found: Limit | null = null
+/** The order of the paces: the limit that will not last comes first. */
+const paceRank: Record<Pace, number> = { early: 0, soon: 1 }
+
+/** Whether the first limit is shown before the second: red before yellow before no color, then the lower rest. */
+function tighter(a: ShownLimit, b: ShownLimit): boolean {
+  const byPace = (a.pace ? paceRank[a.pace] : 2) - (b.pace ? paceRank[b.pace] : 2)
+  return byPace !== 0 ? byPace < 0 : (a.limit.left_percent ?? 100) < (b.limit.left_percent ?? 100)
+}
+
+/** A limit with its forecast. */
+export interface ShownLimit {
+  limit: Limit
+  forecast: Forecast
+  pace: Pace | null
+}
+
+/**
+ * The limit to show among those that count, by pace and then by the least left, or `null` when none counts.
+ * Of two equal ones the first stays.
+ */
+export function tightestLimit(
+  limits: readonly Limit[],
+  provider: AgentType,
+  now: number = Date.now(),
+): ShownLimit | null {
+  let found: ShownLimit | null = null
   for (const limit of limits) {
     if (!limitCounts(limit, now)) continue
-    if (found === null || (limit.left_percent ?? 100) < (found.left_percent ?? 100)) found = limit
+    const { forecast, pace } = limitOutlook(limit, provider, now)
+    const next = { limit, forecast, pace }
+    if (found === null || tighter(next, found)) found = next
   }
   return found
 }
@@ -69,10 +90,12 @@ export function pausedUntil(account: Pick<Account, 'paused_until'>, now: number 
 /** What the status line shows of one program. */
 export interface ProviderStatus {
   provider: AgentType
-  /** `limit`: the tightest limit; `paused`: every account is paused; `unavailable`: nothing can be read. */
+  /** `limit`: one limit, see `tightestLimit`; `paused`: every account is paused; `unavailable`: nothing can be read. */
   kind: 'limit' | 'paused' | 'unavailable'
   leftPercent: number | null
-  /** When the tightest limit resets, or the end of the pause. */
+  /** The limit that is shown with its account and forecast, for `limit`. */
+  shown: (ShownLimit & { account: Account }) | null
+  /** When the shown limit resets, or the end of the pause. */
   until: string | null
   /** The fixed reason a limit has no value, for `unavailable`. */
   reason: Schemas['ProviderLimitUnavailable'] | null
@@ -81,7 +104,7 @@ export interface ProviderStatus {
 
 /**
  * One item per program that has an account. A program whose accounts are all paused shows the pause, the
- * earliest end. Else it shows the limit with the least left across its accounts that are not paused. Where no
+ * earliest end. Else it shows one limit of its accounts that are not paused, see `tightestLimit`. Where no
  * limit has a value, it shows that and the reason of the first limit. The budget is never shown in its place.
  */
 export function providerStatuses(
@@ -94,21 +117,30 @@ export function providerStatuses(
     const pauses = own.map((account) => pausedUntil(account, now))
     if (pauses.every((until) => until !== null)) {
       const earliest = [...(pauses as string[])].sort()[0] ?? null
-      out.push({ provider, kind: 'paused', leftPercent: null, until: earliest, reason: null, accounts: own })
+      out.push({
+        provider,
+        kind: 'paused',
+        leftPercent: null,
+        shown: null,
+        until: earliest,
+        reason: null,
+        accounts: own,
+      })
       continue
     }
-    let best: Limit | null = null
+    let best: (ShownLimit & { account: Account }) | null = null
     for (const [index, account] of own.entries()) {
       if (pauses[index] !== null) continue
-      const limit = tightestLimit(account.limits, now)
-      if (limit && (best === null || (limit.left_percent ?? 100) < (best.left_percent ?? 100))) best = limit
+      const found = tightestLimit(account.limits, provider, now)
+      if (found && (best === null || tighter(found, best))) best = { ...found, account }
     }
     if (best) {
       out.push({
         provider,
         kind: 'limit',
-        leftPercent: best.left_percent,
-        until: best.resets_at,
+        leftPercent: best.limit.left_percent,
+        shown: best,
+        until: best.limit.resets_at,
         reason: null,
         accounts: own,
       })
@@ -117,7 +149,15 @@ export function providerStatuses(
     const reason =
       own.flatMap((account) => account.limits).find((limit) => limit.unavailable)?.unavailable ??
       'not_reported'
-    out.push({ provider, kind: 'unavailable', leftPercent: null, until: null, reason, accounts: own })
+    out.push({
+      provider,
+      kind: 'unavailable',
+      leftPercent: null,
+      shown: null,
+      until: null,
+      reason,
+      accounts: own,
+    })
   }
   return out
 }

@@ -24,6 +24,8 @@
   --accent: oklch(0.955 0.004 250);
   --accent-foreground: oklch(0.21 0.005 250);
   --destructive: oklch(0.5 0.19 27);
+  /* Yellow of a limit that runs out shortly before its reset. 5.5:1 on white. */
+  --pace-soon: #8a6100;
 
   --border: oklch(0.92 0.003 250);
   --input: oklch(0.62 0.01 250);
@@ -120,6 +122,7 @@
   --accent: oklch(0.3 0.006 250);
   --accent-foreground: oklch(0.96 0.003 250);
   --destructive: oklch(0.7 0.16 25);
+  --pace-soon: #f2cc60;
 
   --border: oklch(0.3 0.005 250);
   --input: oklch(0.56 0.01 250);

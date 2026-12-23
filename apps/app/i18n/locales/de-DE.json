@@ -2105,6 +2105,13 @@
       "noneHint": "Ein Schritt nimmt dann das Konto mit dem meisten Kontingent, bei jedem Anbieter.",
       "save": "Standard speichern",
       "done": "Standard gespeichert"
+    },
+    "pace": {
+      "week": "Bei diesem Tempo am {day} um {time} aufgebraucht, {gap} vor dem Zurücksetzen",
+      "fiveHour": "Bei diesem Tempo um {time} aufgebraucht, {gap} vor dem Zurücksetzen",
+      "lasts": "Bei diesem Tempo reicht es bis zum Zurücksetzen",
+      "usedUp": "Bis zum Zurücksetzen aufgebraucht",
+      "tooEarly": "Zu früh, um zu sagen, ob es reicht"
     }
   },
   "runChoice": {
