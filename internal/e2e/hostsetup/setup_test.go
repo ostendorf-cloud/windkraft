@@ -148,6 +148,7 @@ func TestSetupOfARealHost(t *testing.T) {
 	}
 
 	// After the snapshots: mise writes into the home of the runner user.
+	host.findsPinnedPrograms(t)
 	host.installsFromPyPI(t, token)
 
 	// Last, because the host takes no SSH operation after it.

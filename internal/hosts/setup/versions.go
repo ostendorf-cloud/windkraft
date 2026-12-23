@@ -41,7 +41,7 @@ type Archive struct {
 	Dir string `yaml:"dir"`
 }
 
-// Agent is a program from its vendor: an agent program, or uv.
+// Agent is a program from its vendor: an agent program, uv, mise or gh.
 type Agent struct {
 	Version string `yaml:"version"`
 	// Binary is the name of the link in /usr/local/bin. It is a key of Files.
@@ -65,7 +65,9 @@ type Versions struct {
 		Plain  []string `yaml:"plain"`
 		T64    []string `yaml:"t64"`
 	} `yaml:"chromium"`
-	UV Agent `yaml:"uv"`
+	UV   Agent `yaml:"uv"`
+	Mise Agent `yaml:"mise"`
+	Gh   Agent `yaml:"gh"`
 	// Cosign is one program, not an archive.
 	Cosign Agent            `yaml:"cosign"`
 	Agents map[string]Agent `yaml:"agents"`

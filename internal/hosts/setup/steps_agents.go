@@ -13,7 +13,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/ops"
 )
 
-// download is a program from its vendor that the setup unpacks: an agent program or uv.
+// download is a program from its vendor that the setup unpacks: an agent program, uv, mise or gh.
 type download struct {
 	name string
 	// home holds one folder per version.
@@ -34,6 +34,14 @@ func (st *state) agent(name string) download {
 
 func (st *state) uv() download {
 	return download{name: "uv", home: optDir + "/uv", Agent: st.s.v.UV}
+}
+
+func (st *state) mise() download {
+	return download{name: "mise", home: optDir + "/mise", Agent: st.s.v.Mise}
+}
+
+func (st *state) gh() download {
+	return download{name: "gh", home: optDir + "/gh", Agent: st.s.v.Gh}
 }
 
 func (st *state) chosenAgents() []download {
@@ -103,20 +111,19 @@ install -d -m 0755 -o root -g root %[6]s %[7]s %[8]s
 	return fmt.Errorf("install %s failed (exit %d): %s", d.name, res.ExitCode, st.h.output(res))
 }
 
-func (st *state) uvCheck(ctx context.Context) (bool, string, error) {
-	uv := st.uv()
-	in, err := st.programInstalled(ctx, uv)
-	if err != nil {
-		return false, "", err
+// programStep installs one program that every host gets: uv, mise or gh.
+func (st *state) programStep(d download) ops.Step {
+	check := func(ctx context.Context) (bool, string, error) {
+		in, err := st.programInstalled(ctx, d)
+		if err != nil {
+			return false, "", err
+		}
+		if !in {
+			return false, d.name + " " + d.Version + " is not installed yet.", nil
+		}
+		return true, d.name + " " + d.Version + " is installed, owned by root (already done).", nil
 	}
-	if !in {
-		return false, "uv " + uv.Version + " is not installed yet.", nil
-	}
-	return true, "uv " + uv.Version + " is installed, owned by root (already done).", nil
-}
-
-func (st *state) uvApply(ctx context.Context) error {
-	return st.install(ctx, st.uv())
+	return st.step(d.name, check, func(ctx context.Context) error { return st.install(ctx, d) })
 }
 
 func (st *state) agentsCheck(ctx context.Context) (bool, string, error) {

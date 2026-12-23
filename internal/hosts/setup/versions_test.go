@@ -44,8 +44,8 @@ func TestVersionsFile(t *testing.T) {
 	}
 	hex := func(n int) *regexp.Regexp { return regexp.MustCompile(`^[0-9a-f]{` + itoa(n) + `}$`) }
 	t.Run("keys", func(t *testing.T) {
-		if len(v.Repositories) != 3 {
-			t.Fatalf("repositories = %d, want 3", len(v.Repositories))
+		if len(v.Repositories) != 1 || v.Repositories[0].Name != claudeRepository {
+			t.Fatalf("repositories = %d, want the one of Claude Code", len(v.Repositories))
 		}
 		for _, r := range v.Repositories {
 			if !strings.HasPrefix(r.URI, "https://") || !strings.HasPrefix(r.KeyURL, "https://") || r.Suite == "" || r.Component == "" {
@@ -63,13 +63,14 @@ func TestVersionsFile(t *testing.T) {
 		}
 	})
 	t.Run("third party packages are exact", func(t *testing.T) {
-		for _, name := range []string{"claude-code", "gh", "mise"} {
-			p, ok := v.Package(name)
-			if !ok || !regexp.MustCompile(`^\d[\w.+~-]*$`).MatchString(p.Version) {
-				t.Errorf("%s: version %q is not exact", name, p.Version)
-			}
+		if len(v.Packages) != 1 {
+			t.Fatalf("packages = %v, want claude-code only", v.Packages)
 		}
-		if p, _ := v.Package("claude-code"); p.Version < "2.1.354" {
+		p, ok := v.Package("claude-code")
+		if !ok || !regexp.MustCompile(`^\d[\w.+~-]*$`).MatchString(p.Version) {
+			t.Errorf("claude-code: version %q is not exact", p.Version)
+		}
+		if p.Version < "2.1.354" {
 			t.Errorf("claude-code %s is older than 2.1.354", p.Version)
 		}
 	})
@@ -91,14 +92,20 @@ func TestVersionsFile(t *testing.T) {
 			}
 		}
 	})
-	t.Run("uv is pinned for both architectures", func(t *testing.T) {
-		if !regexp.MustCompile(`^\d+\.\d+\.\d+$`).MatchString(v.UV.Version) || v.UV.Binary != "uv" || v.UV.Files["uv"] != "uv" || v.UV.Hash != "sha256" {
-			t.Fatalf("uv: %+v", v.UV)
-		}
-		for _, arch := range []string{"amd64", "arm64"} {
-			ar, ok := v.UV.Archives[arch]
-			if !ok || !strings.HasPrefix(ar.URL, "https://") || !strings.Contains(ar.URL, "/"+v.UV.Version+"/") || ar.Dir == "" || !hex(64).MatchString(ar.Sum) {
-				t.Errorf("uv %s: %+v", arch, ar)
+	t.Run("uv, mise and gh are pinned for both architectures", func(t *testing.T) {
+		for name, a := range map[string]Agent{"uv": v.UV, "mise": v.Mise, "gh": v.Gh} {
+			if !regexp.MustCompile(`^v?\d+\.\d+\.\d+$`).MatchString(a.Version) || a.Binary != name || a.Files[name] == "" || a.Hash != "sha256" {
+				t.Fatalf("%s: %+v", name, a)
+			}
+			for _, arch := range []string{"amd64", "arm64"} {
+				ar, ok := a.Archives[arch]
+				if !ok || !strings.HasPrefix(ar.URL, "https://") || !strings.Contains(ar.URL, "/"+a.Version+"/") || ar.Dir == "" || !hex(64).MatchString(ar.Sum) {
+					t.Errorf("%s %s: %+v", name, arch, ar)
+				}
+				// The folder of gh names its version, so it moves with the pin.
+				if name == "gh" && ar.Dir != "gh_"+strings.TrimPrefix(a.Version, "v")+"_linux_"+arch {
+					t.Errorf("gh %s: dir %q", arch, ar.Dir)
+				}
 			}
 		}
 	})

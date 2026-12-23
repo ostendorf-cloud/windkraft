@@ -1328,6 +1328,8 @@
       "firewall": "Set up the firewall",
       "ssh": "Harden SSH",
       "uv": "Install uv",
+      "mise": "Install mise",
+      "gh": "Install the GitHub CLI",
       "agents": "Install Codex and Antigravity",
       "runner-binary": "Install the runner",
       "register": "Register the runner",
@@ -1345,6 +1347,8 @@
       "update": {
         "packages": "Update the packages",
         "uv": "Update uv",
+        "mise": "Update mise",
+        "gh": "Update the GitHub CLI",
         "agents": "Update the agents",
         "runner-binary": "Update the runner",
         "git-access": "Update the Git access to GitHub",
