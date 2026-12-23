@@ -13,7 +13,7 @@ test('the root shows the overview and does not redirect', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Overview', level: 1 })).toBeVisible()
   await expect(page).not.toHaveURL(/inbox/)
   await expect(page.getByRole('heading', { name: 'Needs you (2)', level: 2 })).toBeVisible()
-  await expect(page.getByText('Operator tasks (2)')).toBeVisible()
+  await expect(page.getByText('With the orchestrator (2)')).toBeVisible()
   await expect(page.getByTestId('overview-needs-you')).not.toContainText('Fix login redirect')
   await expect(page.getByRole('heading', { name: 'Runners', level: 2 })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Accounts', level: 2 })).toBeVisible()
@@ -21,6 +21,19 @@ test('the root shows the overview and does not redirect', async ({ page }) => {
     'aria-current',
     'page',
   )
+})
+
+test('the overview shows both lists, and one with the orchestrator off', async ({ page, request }) => {
+  await page.goto('/de-DE')
+  await expect(page.getByRole('heading', { name: 'Braucht dich (2)', level: 2 })).toBeVisible()
+  await page.getByText('Beim Orchestrator (2)').click()
+  await expect(page.getByRole('link', { name: /Fix login redirect/ })).toContainText('Ein Lauf ist zweimal')
+
+  await request.post(`${apiOrigin}/__mock/orchestrator-off`)
+  await page.goto('/en-US')
+  await expect(page.getByRole('heading', { name: 'Needs you (4)', level: 2 })).toBeVisible()
+  await expect(page.getByTestId('overview-needs-you')).toContainText('Fix login redirect')
+  await expect(page.getByText(/With the orchestrator/)).toHaveCount(0)
 })
 
 test('the message field is off while the conversation is off', async ({ page }) => {

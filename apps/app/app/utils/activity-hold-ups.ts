@@ -12,7 +12,7 @@ export type Finding = Schemas['ActivityFinding']
 
 /** The kinds of open tasks in the order of the stack from the bottom, with the token of their color. */
 export const taskKinds: readonly { key: TaskKind; color: string }[] = (
-  ['running', 'checking', 'runner', 'limit', 'dependency', 'owner', 'operator'] as const
+  ['running', 'checking', 'runner', 'limit', 'dependency', 'person', 'orchestrator'] as const
 )
   .map((key, i) => ({ key: key as TaskKind, color: `var(--series-${i + 1})` }))
   .concat({ key: 'other', color: 'var(--series-other)' })

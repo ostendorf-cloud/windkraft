@@ -28,7 +28,7 @@ export const operationKeys: Record<string, string> = {
   updateTask: 'orchestrator.operation.updateTask',
   setTargetRelease: 'orchestrator.operation.setTargetRelease',
   respondToTask: 'orchestrator.operation.respondToTask',
-  escalateTask: 'orchestrator.operation.escalateTask',
+  passOnTask: 'orchestrator.operation.passOnTask',
   cancelTask: 'orchestrator.operation.cancelTask',
   retryTask: 'orchestrator.operation.retryTask',
   moveTask: 'orchestrator.operation.moveTask',

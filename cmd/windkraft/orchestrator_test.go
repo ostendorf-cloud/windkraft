@@ -99,9 +99,9 @@ func TestTheReasonsOfACancel(t *testing.T) {
 	}
 }
 
-// The text of an escalation is its log reason too, on one line, unless
+// The text passed on with an item is its log reason too, on one line, unless
 // --log-reason names another.
-func TestTheLogReasonOfAnEscalation(t *testing.T) {
+func TestTheLogReasonOfAPassOn(t *testing.T) {
 	t.Parallel()
 	f, _, orchestrator, _, header := newLogReasonFake(t)
 
@@ -113,7 +113,7 @@ func TestTheLogReasonOfAnEscalation(t *testing.T) {
 		{[]string{"--reason", "Sign in\non the host."}, "Sign in on the host.", `{"reason":"Sign in\non the host."}`},
 		{[]string{"--reason", "Sign in on the host.", "--log-reason", "Only the owner can."}, "Only the owner can.", `{"reason":"Sign in on the host."}`},
 	} {
-		r := run(t, orchestrator, "", append([]string{"tasks", "escalate", "42"}, c.flags...)...)
+		r := run(t, orchestrator, "", append([]string{"tasks", "pass-on", "42"}, c.flags...)...)
 		if r.code != 0 {
 			t.Fatalf("%q: %d %q", c.flags, r.code, r.errOut)
 		}

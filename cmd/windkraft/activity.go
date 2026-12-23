@@ -194,8 +194,8 @@ func (a *app) activityToday() *cobra.Command {
 			row("  for a runner", out.Waiting.Runner)
 			row("  at a limit", out.Waiting.Limit)
 			row("  for another task", out.Waiting.Dependency)
-			row("  for the owner", out.Waiting.Owner)
-			row("  for the operator", out.Waiting.Operator)
+			row("  for a person", out.Waiting.Person)
+			row("  for the orchestrator", out.Waiting.Orchestrator)
 			row("  other", out.Waiting.Other)
 			row("Backlog", out.Backlog)
 			row("Done today", out.Closed.Done)
@@ -218,8 +218,8 @@ var taskKinds = []struct {
 	{gen.TaskActivityKindRunner, "RUNNER"},
 	{gen.TaskActivityKindLimit, "LIMIT"},
 	{gen.TaskActivityKindDependency, "DEPENDENCY"},
-	{gen.TaskActivityKindOwner, "OWNER"},
-	{gen.TaskActivityKindOperator, "OPERATOR"},
+	{gen.TaskActivityKindPerson, "PERSON"},
+	{gen.TaskActivityKindOrchestrator, "ORCHESTRATOR"},
 	{gen.TaskActivityKindOther, "OTHER"},
 }
 
@@ -289,8 +289,8 @@ func (a *app) activityTasks() *cobra.Command {
 				_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%d\t%d\t%s\n", name, cli.Duration(x.MedianSeconds), cli.Duration(x.SlowestTenthSeconds), x.Count, x.Open, cli.Duration(x.OldestOpenSeconds))
 			}
 			row("Runner", out.Waits.Runner)
-			row("Owner", out.Waits.Owner)
-			row("Operator", out.Waits.Operator)
+			row("Person", out.Waits.Person)
+			row("Orchestrator", out.Waits.Orchestrator)
 			d := out.StartToDone
 			_, _ = fmt.Fprintf(w, "Start to done\t%s\t%s\t%d\t-\t-\n", cli.Duration(d.MedianSeconds), cli.Duration(d.SlowestTenthSeconds), d.Count)
 			if err := w.Flush(); err != nil {

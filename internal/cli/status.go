@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 )
 
@@ -63,22 +65,70 @@ func (c *Client) instance(ctx context.Context) *StatusInstance {
 	return out
 }
 
-// StatusNeedsYou are the tasks that wait for a person.
+// StatusNeedsYou is what waits for a person.
 type StatusNeedsYou struct {
 	Total int               `json:"total"`
 	Items []StatusNeedsItem `json:"items"`
 }
 
-// StatusNeedsItem is one task that waits for a person.
+// StatusNeedsItem is one item of the inbox: a waiting task or an open proposal
+// of the orchestrator.
 type StatusNeedsItem struct {
-	Audience         gen.AttentionAudience `json:"audience"`
-	EscalationReason *string               `json:"escalation_reason,omitempty"`
-	Number           int                   `json:"number"`
-	Title            string                `json:"title"`
-	Project          string                `json:"project"`
-	Reason           string                `json:"reason"`
-	HumanKind        string                `json:"human_kind,omitempty"`
-	WaitingSince     time.Time             `json:"waiting_since"`
+	Audience gen.AttentionAudience `json:"audience"`
+	// PersonReason says why the item needs a person, and PassedOnReason what
+	// the one who passed it on wrote.
+	PersonReason   *gen.PersonReason `json:"person_reason,omitempty"`
+	PassedOnReason *string           `json:"passed_on_reason,omitempty"`
+	// Number, Title and Project are empty for a proposal without a task.
+	Number       int       `json:"number,omitempty"`
+	Title        string    `json:"title,omitempty"`
+	Project      string    `json:"project,omitempty"`
+	Reason       string    `json:"reason"`
+	HumanKind    string    `json:"human_kind,omitempty"`
+	WaitingSince time.Time `json:"waiting_since"`
+	// Proposal is set for a proposal of the orchestrator.
+	Proposal *StatusProposal `json:"proposal,omitempty"`
+	// OpenProposals counts the proposals the row of a task stands for.
+	OpenProposals int `json:"open_proposals,omitempty"`
+}
+
+// StatusProposal is what the orchestrator proposes.
+type StatusProposal struct {
+	ID        uuid.UUID `json:"id"`
+	Operation string    `json:"operation"`
+	// Reason is the text of the orchestrator.
+	Reason string `json:"reason"`
+	Note   string `json:"note"`
+}
+
+// ProposalNote says where a proposal is decided.
+const ProposalNote = "Only the web app can accept or decline a proposal."
+
+// NeedsItem is the short form of an item of the inbox.
+func NeedsItem(i gen.InboxItem) StatusNeedsItem {
+	out := StatusNeedsItem{Audience: i.Audience, Reason: string(i.Reason), WaitingSince: i.WaitingSince}
+	if i.Task != nil {
+		out.Number, out.Title = i.Task.Number, i.Task.Title
+	}
+	if i.ProjectName != nil {
+		out.Project = *i.ProjectName
+	}
+	if p := i.Proposal; p != nil {
+		out.Proposal = &StatusProposal{ID: p.Id, Operation: p.Operation, Reason: p.Reason, Note: ProposalNote}
+		return out
+	}
+	out.OpenProposals = i.OpenProposals
+	if i.Task == nil {
+		return out
+	}
+	out.PersonReason, out.PassedOnReason = i.Task.PersonReason, i.Task.PassedOnReason
+	switch {
+	case i.HumanKind != nil:
+		out.HumanKind = string(*i.HumanKind)
+	case i.Reason == gen.InboxReasonNeedsAttention && i.Task.AttentionReason != nil:
+		out.Reason += "/" + string(*i.Task.AttentionReason)
+	}
+	return out
 }
 
 // StatusDone are the finished tasks the person has not seen.
@@ -115,23 +165,12 @@ func (c *Client) Status(ctx context.Context) (Status, error) {
 		Initiatives: []StatusInitiative{},
 	}
 	var inbox gen.InboxList
-	if err := c.do(ctx, http.MethodGet, "/inbox", url.Values{"limit": {strconv.Itoa(statusInbox)}, "audience": {"owner"}}, nil, &inbox); err != nil {
+	if err := c.do(ctx, http.MethodGet, "/inbox", url.Values{"limit": {strconv.Itoa(statusInbox)}, "audience": {"person"}}, nil, &inbox); err != nil {
 		return Status{}, err
 	}
 	out.NeedsYou.Total = inbox.Total
 	for _, i := range inbox.Items {
-		item := StatusNeedsItem{
-			Audience: i.Audience, EscalationReason: i.Task.EscalationReason,
-			Number: i.Task.Number, Title: i.Task.Title, Project: i.ProjectName,
-			Reason: string(i.Reason), WaitingSince: i.WaitingSince,
-		}
-		switch {
-		case i.HumanKind != nil:
-			item.HumanKind = string(*i.HumanKind)
-		case i.Reason == gen.InboxReasonNeedsAttention && i.Task.AttentionReason != nil:
-			item.Reason += "/" + string(*i.Task.AttentionReason)
-		}
-		out.NeedsYou.Items = append(out.NeedsYou.Items, item)
+		out.NeedsYou.Items = append(out.NeedsYou.Items, NeedsItem(i))
 	}
 	var done gen.InboxDoneList
 	if err := c.do(ctx, http.MethodGet, "/inbox/done", url.Values{"limit": {strconv.Itoa(statusDone)}}, nil, &done); err != nil {

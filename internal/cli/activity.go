@@ -233,10 +233,10 @@ func findingSentence(f gen.ActivityFinding) string {
 			s += fmt.Sprintf(" The lowest quota was %d%% left on the account %s.", *f.LeftPercent, *f.Account)
 		}
 		return s
-	case gen.ActivityFindingKeyOwner:
-		return person("the owner")
-	case gen.ActivityFindingKeyOperator:
-		return person("the operator")
+	case gen.ActivityFindingKeyPerson:
+		return person("a person")
+	case gen.ActivityFindingKeyOrchestrator:
+		return person("the orchestrator")
 	case gen.ActivityFindingKeyDependency:
 		return fmt.Sprintf("Tasks waited %s for other tasks (%s of the held time).", held, share)
 	case gen.ActivityFindingKeyPaused:

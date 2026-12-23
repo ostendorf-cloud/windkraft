@@ -17,7 +17,9 @@ test.describe('the settings', () => {
 
   test('without an action the page says that the orchestrator is off and leads to the settings', async ({
     page,
+    request,
   }) => {
+    await request.post(`${apiOrigin}/__mock/orchestrator-off`)
     await page.goto('/en-US/orchestrator')
     await expect(page.getByText('The orchestrator is off.')).toBeVisible()
     expect(await axe(page)).toEqual([])

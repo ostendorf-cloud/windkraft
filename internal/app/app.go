@@ -32,6 +32,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/message"
 	domainmetrics "github.com/ostendorf-cloud/windkraft/internal/metrics"
 	"github.com/ostendorf-cloud/windkraft/internal/notify"
+	"github.com/ostendorf-cloud/windkraft/internal/orchestrator"
 	"github.com/ostendorf-cloud/windkraft/internal/push"
 	"github.com/ostendorf-cloud/windkraft/internal/runnerhub"
 )
@@ -140,7 +141,7 @@ func New(o Options) (*App, error) {
 	}
 	engineService := engine.NewService(engine.Options{
 		Release: o.Version, AppURL: appURL, Pool: o.Pool, Bus: bus, Notify: notifier, Observe: domain, Alert: alerter,
-		AlertWaitThreshold: cfg.Alert.WaitThreshold, Logger: o.Logger, Now: o.Now,
+		AlertWaitThreshold: cfg.Alert.WaitThreshold, Logger: o.Logger, Now: o.Now, Standing: orchestrator.ReadStanding,
 	})
 	hub, err := runnerhub.New(runnerhub.Options{
 		Pool: o.Pool, Reports: engineService.Reports(), Store: store, Bus: bus, Logger: o.Logger, Clock: o.HubClock,

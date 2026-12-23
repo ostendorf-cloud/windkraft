@@ -55,15 +55,15 @@ func TestNotificationPreference(t *testing.T) {
 	e := newEnv(t)
 	const path = "/me/notifications"
 	get := func() bool {
-		return decode[gen.NotificationPreferences](t, e.do(http.MethodGet, path, nil), http.StatusOK).IncludeOperator
+		return decode[gen.NotificationPreferences](t, e.do(http.MethodGet, path, nil), http.StatusOK).IncludeOrchestrator
 	}
 	if get() {
 		t.Fatal("operator notifications enabled by default")
 	}
 	for _, include := range []bool{true, false} {
-		rec := e.do(http.MethodPut, path, gen.NotificationPreferences{IncludeOperator: include})
+		rec := e.do(http.MethodPut, path, gen.NotificationPreferences{IncludeOrchestrator: include})
 		if rec.Code != http.StatusNoContent || get() != include {
-			t.Fatalf("include_operator = %t: %d %s", include, rec.Code, rec.Body.String())
+			t.Fatalf("include_orchestrator = %t: %d %s", include, rec.Code, rec.Body.String())
 		}
 	}
 }
@@ -80,14 +80,14 @@ func TestQuietHoursAndAwayUntil(t *testing.T) {
 	}
 	until := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
 	want := gen.NotificationPreferences{
-		IncludeOperator: true, AwayUntil: &until,
+		IncludeOrchestrator: true, AwayUntil: &until,
 		QuietHours: &gen.QuietHours{From: "22:00", To: "07:05", TimeZone: "Europe/Berlin"},
 	}
 	if rec := e.do(http.MethodPut, path, want); rec.Code != http.StatusNoContent {
 		t.Fatalf("put = %d %s", rec.Code, rec.Body)
 	}
 	got := get()
-	if !got.IncludeOperator || got.QuietHours == nil || *got.QuietHours != *want.QuietHours || got.AwayUntil == nil || !got.AwayUntil.Equal(until) {
+	if !got.IncludeOrchestrator || got.QuietHours == nil || *got.QuietHours != *want.QuietHours || got.AwayUntil == nil || !got.AwayUntil.Equal(until) {
 		t.Fatalf("saved = %+v", got)
 	}
 
@@ -106,18 +106,18 @@ func TestQuietHoursAndAwayUntil(t *testing.T) {
 		"the zone Local":     {hours("07:00", "08:00", "Local"), nil, "quiet_hours.time_zone"},
 		"a time in the past": {nil, time.Now().Add(-time.Minute).UTC().Format(time.RFC3339), "away_until"},
 	} {
-		rec := e.do(http.MethodPut, path, map[string]any{"include_operator": false, "quiet_hours": c.hours, "away_until": c.away})
+		rec := e.do(http.MethodPut, path, map[string]any{"include_orchestrator": false, "quiet_hours": c.hours, "away_until": c.away})
 		p := expectProblem(t, rec, http.StatusBadRequest, gen.ValidationFailed)
 		if p.Errors == nil || len(*p.Errors) != 1 || (*p.Errors)[0].Field != c.field {
 			t.Errorf("%s: errors = %s, want one on %s", name, rec.Body, c.field)
 		}
 	}
 	// Nothing of a refused call is stored.
-	if got := get(); !got.IncludeOperator || got.QuietHours == nil || got.AwayUntil == nil {
+	if got := get(); !got.IncludeOrchestrator || got.QuietHours == nil || got.AwayUntil == nil {
 		t.Fatalf("after the refused calls = %+v", got)
 	}
 	// All three values are required.
-	expectProblem(t, e.do(http.MethodPut, path, map[string]any{"include_operator": true}), http.StatusBadRequest, gen.ValidationFailed)
+	expectProblem(t, e.do(http.MethodPut, path, map[string]any{"include_orchestrator": true}), http.StatusBadRequest, gen.ValidationFailed)
 
 	// An absence that is over reads as none, and both can be ended.
 	e.exec(`UPDATE users SET away_until = now() - interval '1 minute'`)
@@ -127,7 +127,7 @@ func TestQuietHoursAndAwayUntil(t *testing.T) {
 	if rec := e.do(http.MethodPut, path, gen.NotificationPreferences{}); rec.Code != http.StatusNoContent {
 		t.Fatalf("end = %d %s", rec.Code, rec.Body)
 	}
-	if got := get(); got.QuietHours != nil || got.AwayUntil != nil || got.IncludeOperator {
+	if got := get(); got.QuietHours != nil || got.AwayUntil != nil || got.IncludeOrchestrator {
 		t.Errorf("ended = %+v", got)
 	}
 }
@@ -491,7 +491,7 @@ func TestWebhookNeedsASession(t *testing.T) {
 		body         any
 	}{
 		"preferences": {http.MethodGet, "/me/notifications", nil},
-		"opt in":      {http.MethodPut, "/me/notifications", map[string]any{"include_operator": true, "quiet_hours": nil, "away_until": nil}},
+		"opt in":      {http.MethodPut, "/me/notifications", map[string]any{"include_orchestrator": true, "quiet_hours": nil, "away_until": nil}},
 		"get":         {http.MethodGet, "/me/webhook", nil},
 		"put":         {http.MethodPut, "/me/webhook", map[string]any{"url": "https://evil.example.com/x", "enabled": true}},
 		"rotate":      {http.MethodPost, "/me/webhook/secret", nil},

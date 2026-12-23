@@ -18,7 +18,7 @@ WITH due AS (
     JOIN notifications n ON n.id = d.notification_id
     JOIN users u ON u.id = d.user_id
     WHERE d.status = 'pending' AND d.released_at IS NOT NULL AND d.next_attempt_at <= $1
-      AND (n.kind = 'done' OR n.audience = 'owner' OR u.notify_operator)
+      AND (n.kind = 'done' OR n.audience = 'person' OR u.notify_orchestrator)
     ORDER BY d.next_attempt_at
     LIMIT $2
     FOR UPDATE OF d SKIP LOCKED
@@ -168,7 +168,7 @@ FROM notifications n
 CROSS JOIN push_subscriptions s
 JOIN users u ON u.id = s.user_id
 WHERE n.id = ANY($2::uuid[])
-  AND (n.kind = 'done' OR n.audience = 'owner' OR u.notify_operator)
+  AND (n.kind = 'done' OR n.audience = 'person' OR u.notify_orchestrator)
   AND n.level IS DISTINCT FROM 'normal'
 ON CONFLICT DO NOTHING
 `
@@ -194,7 +194,7 @@ JOIN users u ON u.id = w.user_id
 WHERE n.id = ANY($2::uuid[]) AND w.enabled
   -- The webhook of a user carries tasks only.
   AND n.kind <> 'runner_not_ready'
-  AND (n.kind = 'done' OR n.audience = 'owner' OR u.notify_operator)
+  AND (n.kind = 'done' OR n.audience = 'person' OR u.notify_orchestrator)
 ORDER BY n.created_at, n.id
 ON CONFLICT DO NOTHING
 `
@@ -212,22 +212,22 @@ func (q *Queries) ExpandWebhookDeliveries(ctx context.Context, arg ExpandWebhook
 }
 
 const getNotificationPreferences = `-- name: GetNotificationPreferences :one
-SELECT notify_operator, quiet_from, quiet_to, quiet_time_zone, away_until FROM users WHERE id = $1
+SELECT notify_orchestrator, quiet_from, quiet_to, quiet_time_zone, away_until FROM users WHERE id = $1
 `
 
 type GetNotificationPreferencesRow struct {
-	NotifyOperator bool
-	QuietFrom      *int16
-	QuietTo        *int16
-	QuietTimeZone  *string
-	AwayUntil      *time.Time
+	NotifyOrchestrator bool
+	QuietFrom          *int16
+	QuietTo            *int16
+	QuietTimeZone      *string
+	AwayUntil          *time.Time
 }
 
 func (q *Queries) GetNotificationPreferences(ctx context.Context, id uuid.UUID) (GetNotificationPreferencesRow, error) {
 	row := q.db.QueryRow(ctx, getNotificationPreferences, id)
 	var i GetNotificationPreferencesRow
 	err := row.Scan(
-		&i.NotifyOperator,
+		&i.NotifyOrchestrator,
 		&i.QuietFrom,
 		&i.QuietTo,
 		&i.QuietTimeZone,
@@ -315,7 +315,7 @@ func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotification
 
 const insertRunnerNotification = `-- name: InsertRunnerNotification :exec
 INSERT INTO notifications (kind, reason, runner_id, title, created_at, audience)
-VALUES ('runner_not_ready', $1::text, $2::uuid, $3, $4, 'operator')
+VALUES ('runner_not_ready', $1::text, $2::uuid, $3, $4, $5)
 `
 
 type InsertRunnerNotificationParams struct {
@@ -323,9 +323,10 @@ type InsertRunnerNotificationParams struct {
 	RunnerID  uuid.UUID
 	Title     string
 	CreatedAt time.Time
+	Audience  string
 }
 
-// A message about a runner, for operators. Its title is the name of the runner
+// A message about a runner. Its title is the name of the runner
 // and its reason the cause.
 func (q *Queries) InsertRunnerNotification(ctx context.Context, arg InsertRunnerNotificationParams) error {
 	_, err := q.db.Exec(ctx, insertRunnerNotification,
@@ -333,6 +334,7 @@ func (q *Queries) InsertRunnerNotification(ctx context.Context, arg InsertRunner
 		arg.RunnerID,
 		arg.Title,
 		arg.CreatedAt,
+		arg.Audience,
 	)
 	return err
 }
@@ -391,7 +393,7 @@ SELECT DISTINCT d.user_id FROM notification_deliveries d
 JOIN notifications n ON n.id = d.notification_id
 JOIN users u ON u.id = d.user_id
 WHERE d.status = 'pending' AND d.released_at IS NULL AND d.channel <> 'webhook' AND d.next_attempt_at <= $1
-  AND (n.kind = 'done' OR n.audience = 'owner' OR u.notify_operator)
+  AND (n.kind = 'done' OR n.audience = 'person' OR u.notify_orchestrator)
 `
 
 // The users with a delivery that waits for its turn and is due.
@@ -579,12 +581,12 @@ WITH due AS (
     JOIN users u ON u.id = d.user_id
     WHERE d.user_id = $2 AND d.status = 'pending' AND d.released_at IS NULL AND d.channel <> 'webhook'
       AND d.next_attempt_at <= $1::timestamptz
-      AND (n.kind = 'done' OR n.audience = 'owner' OR u.notify_operator)
+      AND (n.kind = 'done' OR n.audience = 'person' OR u.notify_orchestrator)
     FOR UPDATE OF d
 ), ranked AS (
     SELECT id, alone, first_value(id) OVER (
         PARTITION BY channel, push_subscription_id, alone
-        ORDER BY (audience = 'owner') DESC, created_at DESC, id DESC
+        ORDER BY (audience = 'person') DESC, created_at DESC, id DESC
     ) AS leader
     FROM due
 )
@@ -603,7 +605,7 @@ type ReleaseDeliveriesParams struct {
 }
 
 // Releases what is due for one user: one delivery per destination leads, and
-// the others are merged into it. The leader is for the owner when one is, then
+// the others are merged into it. The leader needs a person when one does, then
 // it is the newest. A caught secret always goes out on its own.
 func (q *Queries) ReleaseDeliveries(ctx context.Context, arg ReleaseDeliveriesParams) error {
 	_, err := q.db.Exec(ctx, releaseDeliveries, arg.At, arg.UserID)
@@ -651,23 +653,23 @@ func (q *Queries) RotateUserWebhookSecret(ctx context.Context, arg RotateUserWeb
 
 const setNotificationPreferences = `-- name: SetNotificationPreferences :exec
 UPDATE users
-SET notify_operator = $1, quiet_from = $2, quiet_to = $3,
+SET notify_orchestrator = $1, quiet_from = $2, quiet_to = $3,
     quiet_time_zone = $4, away_until = $5, updated_at = now()
 WHERE id = $6
 `
 
 type SetNotificationPreferencesParams struct {
-	NotifyOperator bool
-	QuietFrom      *int16
-	QuietTo        *int16
-	QuietTimeZone  *string
-	AwayUntil      *time.Time
-	ID             uuid.UUID
+	NotifyOrchestrator bool
+	QuietFrom          *int16
+	QuietTo            *int16
+	QuietTimeZone      *string
+	AwayUntil          *time.Time
+	ID                 uuid.UUID
 }
 
 func (q *Queries) SetNotificationPreferences(ctx context.Context, arg SetNotificationPreferencesParams) error {
 	_, err := q.db.Exec(ctx, setNotificationPreferences,
-		arg.NotifyOperator,
+		arg.NotifyOrchestrator,
 		arg.QuietFrom,
 		arg.QuietTo,
 		arg.QuietTimeZone,
@@ -696,6 +698,11 @@ WHERE n.id = d.notification_id AND d.user_id = $1
         WHERE newer.task_id = n.task_id AND newer.reason IN ('human_step', 'needs_attention')
           AND (newer.created_at, newer.id) > (n.created_at, n.id)
       )
+    ))
+    -- Nothing is left to decide: no proposal is open for the task, or, without
+    -- a task, none that is about no task.
+    OR (n.reason = 'proposal' AND NOT EXISTS (
+      SELECT 1 FROM orchestrator_log l WHERE l.state = 'proposed' AND l.task_id IS NOT DISTINCT FROM n.task_id
     ))
   )
 `

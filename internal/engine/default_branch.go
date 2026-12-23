@@ -394,7 +394,7 @@ func (t *Tx) notifyRed(ctx context.Context, repairTaskID uuid.UUID) error {
 		return fmt.Errorf("load the repair task: %w", err)
 	}
 	if err := t.s.notify.Notify(ctx, t.q, Notification{
-		Kind: NotifyNeedsPerson, Reason: ReasonDefaultBranchRed, Audience: gen.AttentionAudienceOwner, Level: LevelImportant,
+		Kind: NotifyNeedsPerson, Reason: ReasonDefaultBranchRed, Audience: gen.AttentionAudiencePerson, Level: LevelImportant,
 		TaskID: row.ID, ProjectID: row.ProjectID, TaskNumber: row.Number, Title: cutTitle(row.Title), OccurredAt: t.s.now(),
 	}); err != nil {
 		return fmt.Errorf("store the notification: %w", err)

@@ -50,7 +50,7 @@ info:
     | `done` | none |
 
     `Task.actions` lists the actions valid now. An action in another state is
-    answered with `invalid_state`. Operator inbox items also allow `escalate`.
+    answered with `invalid_state`. Items that wait with the orchestrator also allow `pass_on`.
 
     Every task starts by itself. A task a person created never enters a step
     with `skip_for_user_tasks`, whatever leads there: it goes on to the step
@@ -406,9 +406,10 @@ paths:
       operationId: putMyNotifications
       summary: Set how the signed-in user is notified
       description: |
-        Replaces all three values: whether operator items are included, the
-        quiet hours and the absence. The default includes owner items and
-        completed tasks, has no quiet hours and no absence.
+        Replaces all three values: whether what waits with the orchestrator is
+        included, the quiet hours and the absence. The default includes what
+        needs a person and completed tasks, has no quiet hours and no absence.
+        While the orchestrator is off, everything needs a person.
       security:
         - session: []
       requestBody:
@@ -1799,14 +1800,16 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Task" }
         default: { $ref: "#/components/responses/Problem" }
-  /tasks/{task_id}/escalate:
+  /tasks/{task_id}/pass-on:
     parameters:
       - { $ref: "#/components/parameters/TaskId" }
     post:
       tags: [tasks]
-      operationId: escalateTask
-      summary: Send an operator inbox item to the owner
-      description: Keeps the current step, reason and open request. Only operator items allow this action.
+      operationId: passOnTask
+      summary: Pass an item of the orchestrator to a person
+      description: |
+        Keeps the current step, reason and open request. Only items that wait
+        with the orchestrator allow this action.
       security:
         - session: []
         - token: []
@@ -1814,11 +1817,11 @@ paths:
       parameters:
         - { $ref: "#/components/parameters/OrchestratorReason" }
       requestBody:
-        description: What the owner needs to decide or do.
+        description: What the person needs to decide or do.
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/TaskEscalate" }
+            schema: { $ref: "#/components/schemas/TaskPassOn" }
       responses:
         "200":
           description: The task.
@@ -2377,17 +2380,21 @@ paths:
     get:
       tags: [inbox]
       operationId: listInbox
-      summary: List what waits for a person
+      summary: List what waits for a person or the orchestrator
       description: |
         Returns the tasks that wait on a human step, the tasks in
-        `needs_attention`.
+        `needs_attention` and the open proposals of the orchestrator.
         Highest priority first, then longest waiting. `total` is the number of
-        matching items. An omitted audience includes both. Finished tasks stand
-        under `/inbox/done`.
+        matching items. An omitted audience includes both. `audience` says who
+        acts next: `person` or `orchestrator`. Proposals wait for a person. A
+        proposal on a task that waits for a person already adds no item: the
+        item of the task counts it in `open_proposals`. A request with the
+        token of a run gets no proposals. Finished tasks stand under
+        `/inbox/done`.
       parameters:
         - name: audience
           in: query
-          schema: { type: string, enum: [owner, operator, all] }
+          schema: { type: string, enum: [person, orchestrator, all] }
         - { $ref: "#/components/parameters/Limit" }
         - { $ref: "#/components/parameters/Cursor" }
       security:
@@ -3300,8 +3307,8 @@ paths:
       summary: Subscribe this browser to web push
       description: |
         Stores the subscription of the browser. The server sends a `PushPayload`
-        for owner items and completed tasks. Users can opt into operator items
-        under `/me/notifications`. The same endpoint twice is one subscription.
+        for items that need a person and completed tasks. Users can opt into what
+        waits with the orchestrator under `/me/notifications`. The same endpoint twice is one subscription.
       requestBody:
         required: true
         content:
@@ -5058,17 +5065,17 @@ components:
       enum: [waiting, running, waiting_for_person, checking]
     TaskAction:
       type: string
-      enum: [respond, defer, activate, retry, move, rebind, cancel, escalate, start_anyway, reopen]
-    TaskEscalate:
+      enum: [respond, defer, activate, retry, move, rebind, cancel, pass_on, start_anyway, reopen]
+    TaskPassOn:
       type: object
       required: [reason]
       properties:
         reason: { type: string, minLength: 1, maxLength: 500 }
     NotificationPreferences:
       type: object
-      required: [include_operator, quiet_hours, away_until]
+      required: [include_orchestrator, quiet_hours, away_until]
       properties:
-        include_operator: { type: boolean, description: "Whether items of the operator are sent too, on both channels." }
+        include_orchestrator: { type: boolean, description: "Whether what waits with the orchestrator, and runners that are not ready, are sent too, on both channels." }
         quiet_hours:
           nullable: true
           description: The hours of every day in which only urgent messages are pushed, or `null` for none. The webhook is not held back.
@@ -5099,7 +5106,19 @@ components:
       enum: [normal, important, urgent]
     AttentionAudience:
       type: string
-      enum: [owner, operator]
+      description: Who acts next on a waiting item.
+      enum: [person, orchestrator]
+      x-enum-varnames: [AttentionAudiencePerson, AttentionAudienceOrchestrator]
+    PersonReason:
+      type: string
+      description: |
+        Why a waiting item needs a person. `passed_on`: it was passed on, see
+        `passed_on_reason`. `action`: only a person does the work of the step.
+        `person_only`: only a signed-in person approves the step. `limit`: the
+        task used a limit. `authority`: the authority of the orchestrator asks
+        first or forbids it. Null while the orchestrator is off.
+      enum: [passed_on, action, person_only, limit, authority]
+      x-enum-varnames: [PersonReasonPassedOn, PersonReasonAction, PersonReasonPersonOnly, PersonReasonLimit, PersonReasonAuthority]
     AttentionReason:
       type: string
       description: |
@@ -5269,7 +5288,12 @@ components:
           nullable: true
           description: Set when the task came from a suggestion of an agent.
         attention_audience: { $ref: "#/components/schemas/AttentionAudience" }
-        escalation_reason: { type: string }
+        person_reason:
+          allOf:
+            - { $ref: "#/components/schemas/PersonReason" }
+          type: string
+          nullable: true
+        passed_on_reason: { type: string, description: "What the person needs to decide or do, as the one who passed the item on wrote it." }
         attention_reason:
           allOf:
             - { $ref: "#/components/schemas/AttentionReason" }
@@ -6140,7 +6164,8 @@ components:
       description: |
         `human_step`: read the task for its `pending_request`.
         `needs_attention`: see `task.attention_reason`.
-      enum: [human_step, needs_attention]
+        `proposal`: the orchestrator proposes an action, see `proposal`.
+      enum: [human_step, needs_attention, proposal]
     NotificationReason:
       type: string
       description: |
@@ -6148,10 +6173,11 @@ components:
         the reasons of `InboxReason`. `done`: the task is done.
         `runner_not_ready`: a runner cannot prepare runs. It is about no task.
         `secret_caught`: a runner found a secret in a run; see `secret`.
+        `proposal`: the orchestrator proposes an action. It may be about no task.
         `grouped`: one push that stands for several notifications, see `count`.
         `default_branch_red`: the merges of a project are held; the task is the
         repair task.
-      enum: [human_step, needs_attention, done, runner_not_ready, secret_caught, grouped, default_branch_red]
+      enum: [human_step, needs_attention, done, runner_not_ready, secret_caught, proposal, grouped, default_branch_red]
     NotificationSecret:
       type: object
       description: The secret a runner caught. It names the login to replace and never holds the value.
@@ -6172,11 +6198,31 @@ components:
         runner: { type: string, description: The name of the runner., example: build-01 }
     InboxItem:
       type: object
-      required: [task, project_name, reason, audience, waiting_since]
+      required: [id, kind, task, project_name, reason, audience, waiting_since, proposal, open_proposals]
       properties:
+        id: { type: string, format: uuid, description: "The ID of the task, or of the entry of a proposal." }
+        kind:
+          type: string
+          enum: [task, proposal]
+          x-enum-varnames: [InboxKindTask, InboxKindProposal]
         audience: { $ref: "#/components/schemas/AttentionAudience" }
-        task: { $ref: "#/components/schemas/TaskSummary" }
-        project_name: { type: string }
+        task:
+          allOf:
+            - { $ref: "#/components/schemas/TaskSummary" }
+          type: object
+          nullable: true
+          description: Null for a proposal without a task.
+        project_name: { type: string, nullable: true }
+        proposal:
+          allOf:
+            - { $ref: "#/components/schemas/OrchestratorLogEntry" }
+          type: object
+          nullable: true
+          description: Set for the kind `proposal`.
+        open_proposals:
+          type: integer
+          minimum: 0
+          description: How many open proposals this item stands for.
         reason: { $ref: "#/components/schemas/InboxReason" }
         human_kind:
           allOf:
@@ -6600,22 +6646,22 @@ components:
             on that account.
     TaskActivityKind:
       type: string
-      enum: [running, checking, runner, limit, dependency, owner, operator, other]
-      x-enum-varnames: [TaskActivityKindRunning, TaskActivityKindChecking, TaskActivityKindRunner, TaskActivityKindLimit, TaskActivityKindDependency, TaskActivityKindOwner, TaskActivityKindOperator, TaskActivityKindOther]
+      enum: [running, checking, runner, limit, dependency, person, orchestrator, other]
+      x-enum-varnames: [TaskActivityKindRunning, TaskActivityKindChecking, TaskActivityKindRunner, TaskActivityKindLimit, TaskActivityKindDependency, TaskActivityKindPerson, TaskActivityKindOrchestrator, TaskActivityKindOther]
       description: |
         The one kind of an open task at a moment. `runner` waits for a slot or a runner, `limit` for quota or
-        budget, `dependency` for another task, `owner` and `operator` for that person. `other` is everything
+        budget, `dependency` for another task, `person` and `orchestrator` for who acts next. `other` is everything
         else; `reason` names it.
     ActivityWaitingCounts:
       type: object
-      required: [total, runner, limit, dependency, owner, operator, other]
+      required: [total, runner, limit, dependency, person, orchestrator, other]
       properties:
         total: { type: integer, format: int64 }
         runner: { type: integer, format: int64 }
         limit: { type: integer, format: int64 }
         dependency: { type: integer, format: int64 }
-        owner: { type: integer, format: int64 }
-        operator: { type: integer, format: int64 }
+        person: { type: integer, format: int64 }
+        orchestrator: { type: integer, format: int64 }
         other: { type: integer, format: int64 }
     ActivityClosedCounts:
       type: object
@@ -6691,11 +6737,11 @@ components:
           items: { $ref: "#/components/schemas/TaskActivityPoint" }
         waits:
           type: object
-          required: [runner, owner, operator]
+          required: [runner, person, orchestrator]
           properties:
             runner: { $ref: "#/components/schemas/ActivityWaits" }
-            owner: { $ref: "#/components/schemas/ActivityWaits" }
-            operator: { $ref: "#/components/schemas/ActivityWaits" }
+            person: { $ref: "#/components/schemas/ActivityWaits" }
+            orchestrator: { $ref: "#/components/schemas/ActivityWaits" }
         start_to_done: { $ref: "#/components/schemas/ActivityDurations" }
         days:
           type: array
@@ -6753,8 +6799,8 @@ components:
           items: { $ref: "#/components/schemas/AccountQuota" }
     ActivityFindingKey:
       type: string
-      enum: [too_little_history, more_slots, slots_full_host_busy, slots_full_host_unknown, runner_missing, limit, owner, operator, dependency, paused, little_work, not_recorded, nothing_stands_out]
-      x-enum-varnames: [ActivityFindingKeyTooLittleHistory, ActivityFindingKeyMoreSlots, ActivityFindingKeySlotsFullHostBusy, ActivityFindingKeySlotsFullHostUnknown, ActivityFindingKeyRunnerMissing, ActivityFindingKeyLimit, ActivityFindingKeyOwner, ActivityFindingKeyOperator, ActivityFindingKeyDependency, ActivityFindingKeyPaused, ActivityFindingKeyLittleWork, ActivityFindingKeyNotRecorded, ActivityFindingKeyNothingStandsOut]
+      enum: [too_little_history, more_slots, slots_full_host_busy, slots_full_host_unknown, runner_missing, limit, person, orchestrator, dependency, paused, little_work, not_recorded, nothing_stands_out]
+      x-enum-varnames: [ActivityFindingKeyTooLittleHistory, ActivityFindingKeyMoreSlots, ActivityFindingKeySlotsFullHostBusy, ActivityFindingKeySlotsFullHostUnknown, ActivityFindingKeyRunnerMissing, ActivityFindingKeyLimit, ActivityFindingKeyPerson, ActivityFindingKeyOrchestrator, ActivityFindingKeyDependency, ActivityFindingKeyPaused, ActivityFindingKeyLittleWork, ActivityFindingKeyNotRecorded, ActivityFindingKeyNothingStandsOut]
     ActivityFinding:
       type: object
       required: [key]
@@ -7263,14 +7309,14 @@ components:
         task_id:
           type: string
           format: uuid
-          description: Absent for `runner_not_ready`, and for `secret_caught` of a run without a task.
+          description: Absent for `runner_not_ready`, and for `secret_caught` of a run and `proposal` of an action without a task.
         task_number: { type: integer, description: Absent when `task_id` is. }
         title:
           type: string
           maxLength: 200
           description: >-
             The title of the task, or for `runner_not_ready` the name of the runner. Empty for `secret_caught`
-            of a run without a task.
+            of a run and for `proposal` of an action without a task.
         reason: { $ref: "#/components/schemas/NotificationReason" }
         runner_id: { type: string, format: uuid, description: Present only for `runner_not_ready`. }
         cause: { $ref: "#/components/schemas/RunnerNotReadyCause" }
@@ -7347,11 +7393,12 @@ components:
         reason:
           type: string
           nullable: true
-          enum: [human_step, needs_attention, secret_caught, default_branch_red, null]
+          enum: [human_step, needs_attention, secret_caught, proposal, default_branch_red, null]
           description: >-
             Why a person is needed. `null` for `task.done`. `secret_caught` comes with the event
-            `task.needs_person`, also for a run without a task. `default_branch_red` comes with
-            `task.needs_person` and the repair task.
+            `task.needs_person`, also for a run without a task. `proposal` comes with the same event, also
+            for an action without a task. `default_branch_red` comes with `task.needs_person` and the
+            repair task.
         level:
           type: string
           nullable: true
@@ -7367,7 +7414,7 @@ components:
         task:
           type: object
           nullable: true
-          description: "`null` for `secret_caught` of a run without a task, such as a turn of a chat."
+          description: "`null` for `secret_caught` of a run without a task, such as a turn of a chat, and for `proposal` of an action without a task."
           required: [id, number, project_id, title]
           properties:
             id: { type: string, format: uuid }
@@ -8198,7 +8245,7 @@ components:
       description: >-
         The runner found a secret in a text of a run and removed it, or refused to push it. It never holds
         the value. It is sent once per run and login. The server writes a comment on the task and, except for
-        the token of a run, notifies the owner. A server that does not know the frame ignores it.
+        the token of a run, notifies a person. A server that does not know the frame ignores it.
       properties:
         type: { type: string, enum: [secret_caught] }
         run_id: { type: string, format: uuid }

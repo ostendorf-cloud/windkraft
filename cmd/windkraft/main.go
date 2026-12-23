@@ -114,7 +114,7 @@ func (a *app) command() *cobra.Command {
 	f.StringVarP(&a.output, "output", "o", "text", "output format: text or json")
 
 	tasks := &cobra.Command{Use: "tasks", Short: "Work with tasks", Args: cobra.NoArgs, RunE: helpRun}
-	tasks.AddCommand(a.tasksCreate(), a.tasksSimilar(), a.tasksList(), a.tasksShow(), a.tasksRespond(), a.tasksComment(), a.tasksMove(), a.tasksRebind(), a.tasksEscalate(), a.tasksRetry(), a.tasksCancel(), a.tasksReopen(), a.tasksStartAnyway(), a.tasksUpdate(), a.tasksPark(), a.tasksStart(), a.tasksAcknowledge(), a.tasksDone(), a.tasksTarget(), a.tasksRounds())
+	tasks.AddCommand(a.tasksCreate(), a.tasksSimilar(), a.tasksList(), a.tasksShow(), a.tasksRespond(), a.tasksComment(), a.tasksMove(), a.tasksRebind(), a.tasksPassOn(), a.tasksRetry(), a.tasksCancel(), a.tasksReopen(), a.tasksStartAnyway(), a.tasksUpdate(), a.tasksPark(), a.tasksStart(), a.tasksAcknowledge(), a.tasksDone(), a.tasksTarget(), a.tasksRounds())
 
 	root.AddCommand(a.projectsCommand(), tasks, a.initiativesCommand(), a.sendCommand(), a.messagesCommand(), a.runsCommand(), a.activityCommand(), a.runnersCommand(), a.providersCommand(), a.workflowsCommand(), a.hostsCommand(), a.runnerLoginCommand(), a.releasesCommand(), a.orchestratorCommand(), a.sourcesCommand(), a.incomingCommand(), a.statusCommand(), a.mcpCommand(), &cobra.Command{
 		Use:   "version",
@@ -398,11 +398,11 @@ func (a *app) tasksList() *cobra.Command {
 		Long: "Lists tasks, newest first.\n" +
 			"With --search it lists the tasks that have every word in their title or description, without regard to case, in every state unless --state narrows them. " +
 			"A number such as 42 or #42 also finds that task. The task with the number comes first, then the tasks with all words in the title, then the rest, each group newest first.\n" +
-			"With --attention it lists the tasks that wait for a person across all projects instead: the highest priority first, the longest waiting first.",
+			"With --attention it lists what waits, tasks and open proposals of the orchestrator, across all projects instead: the highest priority first, the longest waiting first.",
 		Example: "  windkraft tasks list --project shop-api --state active\n" +
 			"  windkraft tasks list --step-status running,checking\n" +
 			"  windkraft tasks list --search \"login timeout\"\n" +
-			"  windkraft tasks list --attention operator",
+			"  windkraft tasks list --attention person",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if limit < 1 {
@@ -416,7 +416,7 @@ func (a *app) tasksList() *cobra.Command {
 					return usagef("use one audience")
 				}
 				if !gen.ListInboxParamsAudience(attention).Valid() {
-					return usagef("--attention needs owner, operator or all")
+					return usagef("--attention needs person, orchestrator or all")
 				}
 				if len(states) > 0 {
 					return usagef("--attention cannot be combined with --state")
@@ -493,7 +493,7 @@ func (a *app) tasksList() *cobra.Command {
 	f.IntVar(&limit, "limit", 50, "most tasks to list")
 	f.StringVar(&release, "release", "", "only tasks of this release: next or a version such as 0.9.0")
 	f.StringVar(&search, "search", "", "only tasks with these words in the title or description, or with this number")
-	f.StringVar(&attention, "attention", "", "list inbox items for owner, operator or all")
+	f.StringVar(&attention, "attention", "", "list inbox items for person, orchestrator or all")
 	f.Lookup("attention").NoOptDefVal = "all"
 	return cmd
 }
@@ -630,8 +630,11 @@ func (a *app) printTask(t gen.Task, runner *cli.TaskRunner) {
 	if t.AttentionAudience != nil {
 		row("audience:", string(*t.AttentionAudience))
 	}
-	if t.EscalationReason != nil {
-		row("escalation:", oneLine(*t.EscalationReason))
+	if t.PersonReason != nil {
+		row("needs a person:", string(*t.PersonReason))
+	}
+	if t.PassedOnReason != nil {
+		row("passed on:", oneLine(*t.PassedOnReason))
 	}
 	if t.CheckLimitedUntil != nil {
 		row("check waits:", "for the API limit of GitHub until "+t.CheckLimitedUntil.UTC().Format(time.RFC3339))

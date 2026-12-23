@@ -142,6 +142,11 @@ func (h *Handlers) UpdateOrchestrator(ctx context.Context, req gen.UpdateOrchest
 	if err != nil {
 		return nil, err
 	}
+	// What the orchestrator may not keep any more goes to a person at once. A
+	// failure here is caught up by the next tick of the scheduler.
+	if err := h.gate.svc.Reassign(context.WithoutCancel(ctx)); err != nil {
+		h.gate.logger.ErrorContext(ctx, "move the items of the orchestrator", "error", err)
+	}
 	return gen.UpdateOrchestrator200JSONResponse(out), nil
 }
 

@@ -25,7 +25,7 @@ func activityAPI(t *testing.T) map[string]string {
 		var answer any
 		switch req.URL.Path {
 		case "/v1/activity/today":
-			answer = gen.ActivityToday{Date: openapi_types.Date{Time: at}, TimeZone: req.URL.Query().Get("time_zone"), Open: 5, Running: 2, Waiting: gen.ActivityWaitingCounts{Total: 3, Owner: 3}}
+			answer = gen.ActivityToday{Date: openapi_types.Date{Time: at}, TimeZone: req.URL.Query().Get("time_zone"), Open: 5, Running: 2, Waiting: gen.ActivityWaitingCounts{Total: 3, Person: 3}}
 		case "/v1/activity/tasks":
 			answer = gen.TaskActivity{
 				RecordedFrom: &at, TimeZone: "UTC",
@@ -56,7 +56,7 @@ func activityAPI(t *testing.T) map[string]string {
 func TestActivityCommands(t *testing.T) {
 	env := activityAPI(t)
 	for args, want := range map[string][]string{
-		"activity today --time-zone Europe/Berlin": {"2026-12-21 (Europe/Berlin)", "Open", "for the owner", "Canceled today"},
+		"activity today --time-zone Europe/Berlin": {"2026-12-21 (Europe/Berlin)", "Open", "for a person", "Canceled today"},
 		"activity tasks --range 7d":                {"Recorded since 2026-12-21 10:00", "RUNNER", "1.25", "Start to done", "OPENED", "not known"},
 		"activity resources":                       {"station", "12%", "-", "claude-a", "30%", "week"},
 		"activity reading":                         {"- Tasks waited 2 h at a limit (50% of the held time). The lowest quota was 30% left on the account claude-a."},

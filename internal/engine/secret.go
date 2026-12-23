@@ -25,7 +25,7 @@ const (
 	sourceVariable    = "variable"
 )
 
-// SecretCaught writes the comment on the task of the run and tells the owner
+// SecretCaught writes the comment on the task of the run and tells a person
 // which login to replace. The token of a run ends with the run, so it needs no
 // notification: nobody has anything to do. A run of a chat or of the sorting
 // has no task, and gets the notification alone. The state of the task does not
@@ -50,7 +50,7 @@ func (r *ReportsHandler) SecretCaught(ctx context.Context, runnerID, runID uuid.
 			return fmt.Errorf("load the runner: %w", err)
 		}
 		n := Notification{
-			Kind: NotifyNeedsPerson, Reason: ReasonSecretCaught, Audience: gen.AttentionAudienceOwner, Level: LevelUrgent, OccurredAt: s.now(),
+			Kind: NotifyNeedsPerson, Reason: ReasonSecretCaught, Audience: gen.AttentionAudiencePerson, Level: LevelUrgent, OccurredAt: s.now(),
 			Secret: &CaughtSecret{Source: caught.Source, Name: caught.Name, Runner: runner, RunID: runID},
 		}
 		if run.TaskID != nil {

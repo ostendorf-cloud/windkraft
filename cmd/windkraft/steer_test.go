@@ -98,7 +98,7 @@ func (f *fakeServer) steer(w http.ResponseWriter, r *http.Request, body []byte, 
 		var in gen.CommentCreate
 		_ = json.Unmarshal(body, &in)
 		reply(http.StatusCreated, gen.Comment{Id: commentID, TaskId: id, Body: in.Body, Kind: "comment", CreatedAt: created})
-	case r.Method == http.MethodPost && (action == "respond" || action == "move" || action == "rebind" || action == "retry" || action == "cancel" || action == "escalate" || action == "start-anyway" || action == "reopen"):
+	case r.Method == http.MethodPost && (action == "respond" || action == "move" || action == "rebind" || action == "retry" || action == "cancel" || action == "pass-on" || action == "start-anyway" || action == "reopen"):
 		t := f.full(*found)
 		switch action {
 		case "cancel":
@@ -563,18 +563,22 @@ func expectInvalidState(t *testing.T, f *fakeServer, srv *httptest.Server, args 
 	}
 }
 
-func TestTasksEscalate(t *testing.T) {
+func TestTasksPassOn(t *testing.T) {
 	t.Parallel()
 	f, srv := newFake(t)
-	r := run(t, envFor(srv), "", "tasks", "escalate", "42", "--reason", "Sign in.")
-	if r.code != 0 || !strings.Contains(r.out, "Escalated task #42") {
+	r := run(t, envFor(srv), "", "tasks", "pass-on", "42", "--reason", "Sign in.")
+	if r.code != 0 || !strings.Contains(r.out, "Passed on task #42") {
 		t.Fatalf("exit %d: %s %s", r.code, r.out, r.errOut)
 	}
-	if method, path := lastRequestOf(t, f); method != http.MethodPost || path != "/v1/tasks/"+task42.String()+"/escalate" ||
+	if method, path := lastRequestOf(t, f); method != http.MethodPost || path != "/v1/tasks/"+task42.String()+"/pass-on" ||
 		!strings.Contains(f.lastBody(), `"reason":"Sign in."`) {
 		t.Errorf("request = %s %s %q", method, path, f.lastBody())
 	}
-	expectInvalidState(t, f, srv, "escalate", "--reason", "Sign in.")
+	expectInvalidState(t, f, srv, "pass-on", "--reason", "Sign in.")
+	// The old command is gone.
+	if old := run(t, envFor(srv), "", "tasks", "escalate", "42"); old.code != exitUsage || !strings.Contains(old.errOut, "unknown command") {
+		t.Errorf("old command: exit %d: %s", old.code, old.errOut)
+	}
 }
 
 func TestTasksRetry(t *testing.T) {
@@ -618,15 +622,15 @@ func inboxItem(n int, project string, projectID uuid.UUID, reason gen.InboxReaso
 		a := gen.AttentionReason("run_failed")
 		s.AttentionReason = &a
 	}
-	return gen.InboxItem{Task: s, ProjectName: project, Reason: reason, HumanKind: kind, WaitingSince: created.Add(time.Duration(n) * time.Minute)}
+	return gen.InboxItem{Task: &s, ProjectName: &project, Reason: reason, HumanKind: kind, WaitingSince: created.Add(time.Duration(n) * time.Minute)}
 }
 
 func TestInvalidAttentionAudience(t *testing.T) {
 	t.Parallel()
 	for _, args := range [][]string{
 		{"list", "--attention", "bad"},
-		{"list", "--attention", "owner", "--state", "active"},
-		{"escalate", "42", "--reason", "  "},
+		{"list", "--attention", "person", "--state", "active"},
+		{"pass-on", "42", "--reason", "  "},
 	} {
 		if r := run(t, nil, "", append([]string{"tasks"}, args...)...); r.code != exitUsage {
 			t.Fatalf("%v: exit %d: %s", args, r.code, r.errOut)
@@ -675,7 +679,7 @@ func TestTasksListAttention(t *testing.T) {
 	if r := run(t, envFor(srv), "", "tasks", "list", "--attention", "--state", "active"); r.code != exitUsage {
 		t.Errorf("with --state = %d: %s", r.code, r.errOut)
 	}
-	for _, audience := range []string{"owner", "operator", "all"} {
+	for _, audience := range []string{"person", "orchestrator", "all"} {
 		r = run(t, envFor(srv), "", "tasks", "list", "--attention", audience)
 		if r.code != 0 || f.requests[len(f.requests)-1].URL.Query().Get("audience") != audience {
 			t.Fatalf("list %s: %s", audience, r.errOut)

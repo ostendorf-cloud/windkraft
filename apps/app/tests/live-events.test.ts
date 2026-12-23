@@ -86,6 +86,7 @@ describe('queryKeysForEvent', () => {
       expect(queryKeysForEvent(name).length).toBeGreaterThan(0)
     }
     expect(queryKeysForEvent('task')).toContain('tasks')
+    expect(queryKeysForEvent('orchestrator')).toContain('inbox')
     expect(queryKeysForEvent('runner')).toEqual(['runners', 'provider-accounts', 'run-blockers', 'task'])
   })
 

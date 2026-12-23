@@ -8,14 +8,13 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
 )
 
 // setNotReady stores that the host of a runner cannot prepare runs. Only the
-// change from ready to not ready tells the operator: later refusals change
+// change from ready to not ready tells anybody: later refusals change
 // nothing here.
 func (s *Service) setNotReady(ctx context.Context, tx *Tx, runnerID uuid.UUID, host HostFailure, reason string) error {
 	q := tx.Queries()
@@ -37,8 +36,12 @@ func (s *Service) setNotReady(ctx context.Context, tx *Tx, runnerID uuid.UUID, h
 		return fmt.Errorf("mark runner not ready: %w", err)
 	}
 	if s.notify != nil {
+		standing, err := tx.standing(ctx)
+		if err != nil {
+			return err
+		}
 		n := Notification{
-			Kind: NotifyRunnerNotReady, Reason: string(host.Cause), Audience: gen.AttentionAudienceOperator,
+			Kind: NotifyRunnerNotReady, Reason: string(host.Cause), Audience: standing.audience(),
 			RunnerID: runnerID, Title: runner.Name, OccurredAt: now,
 		}
 		if err := s.notify.Notify(ctx, q, n); err != nil {

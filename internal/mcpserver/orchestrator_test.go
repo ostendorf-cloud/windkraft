@@ -70,7 +70,7 @@ func TestTheReasonAndAProposal(t *testing.T) {
 	if _, failed := call("task_cancel", map[string]any{"ref": ref, "reason": "duplicate"}); !failed {
 		t.Error("the cancel reason does not replace the log reason")
 	}
-	if _, failed := call("task_escalate", map[string]any{"ref": ref, "reason": "Decide\nthe scope."}); failed {
+	if _, failed := call("task_pass_on", map[string]any{"ref": ref, "reason": "Decide\nthe scope."}); failed {
 		t.Error("an escalation needs no second reason")
 	}
 	call("task_cancel", map[string]any{"ref": ref, "log_reason": "Filed twice.", "reason": "duplicate"})

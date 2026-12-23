@@ -69,7 +69,7 @@ func (w *levelWorld) answer(task uuid.UUID) {
 func (w *levelWorld) item(task uuid.UUID, level engine.Level, title string) {
 	w.t.Helper()
 	w.store(engine.Notification{
-		Kind: engine.NotifyNeedsPerson, Reason: engine.ReasonNeedsAttention, Level: level, Audience: "owner",
+		Kind: engine.NotifyNeedsPerson, Reason: engine.ReasonNeedsAttention, Level: level, Audience: "person",
 		TaskID: task, ProjectID: w.project, TaskNumber: 7, Title: title, OccurredAt: w.clock.now(),
 	})
 }
@@ -77,7 +77,7 @@ func (w *levelWorld) item(task uuid.UUID, level engine.Level, title string) {
 func (w *levelWorld) caughtSecret() {
 	w.t.Helper()
 	w.store(engine.Notification{
-		Kind: engine.NotifyNeedsPerson, Reason: engine.ReasonSecretCaught, Level: engine.LevelUrgent, Audience: "owner",
+		Kind: engine.NotifyNeedsPerson, Reason: engine.ReasonSecretCaught, Level: engine.LevelUrgent, Audience: "person",
 		Secret: &engine.CaughtSecret{Source: "pattern", Name: "npm token", Runner: "build-01"}, OccurredAt: w.clock.now(),
 	})
 }
@@ -230,8 +230,8 @@ func TestQuietHoursAndAnAbsenceHoldBackAllButUrgent(t *testing.T) {
 	t.Parallel()
 	// The clock starts at 12:00 UTC.
 	for name, setting := range map[string]string{
-		"quiet hours": `UPDATE users SET quiet_from = 660, quiet_to = 780, quiet_time_zone = 'UTC', notify_operator = true`,
-		"away":        `UPDATE users SET away_until = '2026-12-21 13:00:00+00', notify_operator = true`,
+		"quiet hours": `UPDATE users SET quiet_from = 660, quiet_to = 780, quiet_time_zone = 'UTC', notify_orchestrator = true`,
+		"away":        `UPDATE users SET away_until = '2026-12-21 13:00:00+00', notify_orchestrator = true`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -243,7 +243,7 @@ func TestQuietHoursAndAnAbsenceHoldBackAllButUrgent(t *testing.T) {
 			w.item(w.waiting(), engine.LevelImportant, "open")
 			w.store(engine.Notification{Kind: engine.NotifyDone, TaskID: w.task, ProjectID: w.project, TaskNumber: 1, Title: "done", OccurredAt: w.clock.now()})
 			runner := w.insert(`INSERT INTO runners (id, name, token_hash) VALUES (uuidv7(), 'box', sha256('box')) RETURNING id`)
-			w.store(engine.Notification{Kind: engine.NotifyRunnerNotReady, Reason: "login", Audience: "operator", RunnerID: runner, Title: "box", OccurredAt: w.clock.now()})
+			w.store(engine.Notification{Kind: engine.NotifyRunnerNotReady, Reason: "login", Audience: "orchestrator", RunnerID: runner, Title: "box", OccurredAt: w.clock.now()})
 			w.item(w.waiting(), engine.LevelUrgent, "urgent")
 
 			if got := w.after(0); len(got) != 1 || got[0].Title != "urgent" {

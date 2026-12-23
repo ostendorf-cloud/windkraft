@@ -112,7 +112,7 @@ describe('inViewerZone', () => {
 
 describe('findingValues', () => {
   it('turns shares into percent and names what is missing', () => {
-    const values = findingValues({ key: 'owner', share: 0.5, held_seconds: 60 }, format)
+    const values = findingValues({ key: 'person', share: 0.5, held_seconds: 60 }, format)
     expect(values).toMatchObject({ share: '50%', held: '60s', median: 'not known', quota: '' })
   })
 })

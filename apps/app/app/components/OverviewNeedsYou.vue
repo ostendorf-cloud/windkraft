@@ -4,20 +4,12 @@
 const props = withDefaults(defineProps<{ selected: string | null; limit?: number }>(), { limit: 10 })
 
 const { t } = useI18n()
-const label = useEnumLabel()
 const localePath = useLocalePath()
 
 const { query, items, total } = useInboxQuery()
 const status = useViewState(query, () => items.value.length)
 const shown = computed(() => items.value.slice(0, props.limit))
 const hidden = computed(() => Math.max(0, total.value - shown.value.length))
-
-function reason(item: (typeof items.value)[number]): string {
-  if (item.task.escalation_reason) return item.task.escalation_reason
-  const parts = [label('inbox.reason', item.reason)]
-  if (item.human_kind) parts.push(label('human.kind', item.human_kind))
-  return parts.join(' · ')
-}
 </script>
 
 <template>
@@ -32,13 +24,8 @@ function reason(item: (typeof items.value)[number]): string {
     @retry="query.refetch()"
   >
     <ul class="flex flex-col gap-2" data-testid="overview-needs-you">
-      <li v-for="item in shown" :key="item.task.id">
-        <TaskRow
-          :task="item.task"
-          :selected="selected === item.task.id"
-          :project-name="item.project_name"
-          :note="reason(item)"
-        />
+      <li v-for="item in shown" :key="item.id">
+        <InboxRow :item="item" :selected="selected" />
       </li>
     </ul>
     <UiButton as-child variant="outline" size="sm" class="self-start">

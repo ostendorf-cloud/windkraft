@@ -173,11 +173,11 @@ func (s *Service) Notify(ctx context.Context, tx *sqlcgen.Queries, n engine.Noti
 		reason = &n.Reason
 	}
 	if n.Kind == engine.NotifyDone {
-		n.Audience = gen.AttentionAudienceOwner
+		n.Audience = gen.AttentionAudiencePerson
 	}
 	if n.Kind == engine.NotifyRunnerNotReady {
 		if err := tx.InsertRunnerNotification(ctx, sqlcgen.InsertRunnerNotificationParams{
-			Cause: n.Reason, RunnerID: n.RunnerID, Title: cut(n.Title, maxTitle), CreatedAt: n.OccurredAt,
+			Cause: n.Reason, RunnerID: n.RunnerID, Title: cut(n.Title, maxTitle), CreatedAt: n.OccurredAt, Audience: string(n.Audience),
 		}); err != nil {
 			return fmt.Errorf("insert runner notification: %w", err)
 		}

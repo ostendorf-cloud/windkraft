@@ -535,18 +535,38 @@ func (a *app) status(ctx context.Context) error {
 		_, _ = fmt.Fprintln(w)
 	}
 	_, _ = fmt.Fprintf(w, "Needs you: %d\n", s.NeedsYou.Total)
+	proposals := false
 	for _, i := range s.NeedsYou.Items {
+		if p := i.Proposal; p != nil {
+			proposals = true
+			task := "(no task)"
+			if i.Number > 0 {
+				task = fmt.Sprintf("#%d  %s  %s", i.Number, oneLine(i.Project), oneLine(i.Title))
+			}
+			_, _ = fmt.Fprintf(w, "  proposal %s  %s: %s  %s\n", p.ID, oneLine(p.Operation), oneLine(p.Reason), task)
+			continue
+		}
 		reason := i.Reason
 		if i.HumanKind != "" {
 			reason += "/" + i.HumanKind
 		}
-		if i.EscalationReason != nil {
-			reason += ": " + *i.EscalationReason
+		if i.PersonReason != nil {
+			reason += " (" + string(*i.PersonReason) + ")"
+		}
+		if i.PassedOnReason != nil {
+			reason += ": " + *i.PassedOnReason
+		}
+		if i.OpenProposals > 0 {
+			proposals = true
+			reason += fmt.Sprintf(" [%d proposed by the orchestrator]", i.OpenProposals)
 		}
 		_, _ = fmt.Fprintf(w, "  #%d  %s  %s  %s\n", i.Number, oneLine(i.Project), oneLine(reason), oneLine(i.Title))
 	}
+	if proposals {
+		_, _ = fmt.Fprintf(w, "  %s\n", cli.ProposalNote)
+	}
 	if s.NeedsYou.Total > len(s.NeedsYou.Items) {
-		_, _ = fmt.Fprintf(w, "  … %d more: windkraft tasks list --attention owner\n", s.NeedsYou.Total-len(s.NeedsYou.Items))
+		_, _ = fmt.Fprintf(w, "  … %d more: windkraft tasks list --attention person\n", s.NeedsYou.Total-len(s.NeedsYou.Items))
 	}
 	slots := ""
 	if s.WaitingForSlot > 0 {

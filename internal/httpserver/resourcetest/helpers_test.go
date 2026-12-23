@@ -27,6 +27,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
 	"github.com/ostendorf-cloud/windkraft/internal/message"
 	"github.com/ostendorf-cloud/windkraft/internal/notify"
+	"github.com/ostendorf-cloud/windkraft/internal/orchestrator"
 	"github.com/ostendorf-cloud/windkraft/internal/push"
 )
 
@@ -136,7 +137,7 @@ func newEnvNotify(t *testing.T, hub engine.Hub, clock func() time.Time, pushOpti
 		defer cancel()
 		notifier.Close(ctx)
 	})
-	engineOptions := engine.Options{Pool: pool, Bus: bus, Hub: hub, Now: clock, Notify: notifier, Logger: logger}
+	engineOptions := engine.Options{Pool: pool, Bus: bus, Hub: hub, Now: clock, Notify: notifier, Logger: logger, Standing: orchestrator.ReadStanding}
 	if change != nil {
 		change(&engineOptions)
 	}

@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/auth"
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
@@ -131,8 +132,8 @@ func inboxCursor(c page.Cursor) (int16, time.Time, uuid.UUID, error) {
 	return int16(r), at, c.ID, nil
 }
 
-// ListInbox returns what waits for a person: highest priority first, then the
-// longest waiting.
+// ListInbox returns what waits for a person or the orchestrator, tasks and open
+// proposals: highest priority first, then the longest waiting.
 func (h *Handlers) ListInbox(ctx context.Context, req gen.ListInboxRequestObject) (gen.ListInboxResponseObject, error) {
 	cursor, err := page.Decode(req.Params.Cursor)
 	if err != nil {
@@ -148,58 +149,164 @@ func (h *Handlers) ListInbox(ctx context.Context, req gen.ListInboxRequestObject
 	if req.Params.Audience != nil {
 		audience = *req.Params.Audience
 	}
-	rows, err := q.ListInbox(ctx, sqlcgen.ListInboxParams{Audience: string(audience), AfterRank: rank, AfterSince: since, AfterID: id, PageSize: page.Fetch(size)})
+	// The token of a run reads no log of the orchestrator, so no proposal.
+	_, run := auth.RunIDFrom(ctx)
+	proposals := h.proposals != nil && !run
+	keys, err := q.ListInbox(ctx, sqlcgen.ListInboxParams{
+		Audience: string(audience), Proposals: proposals, AfterRank: rank, AfterSince: since, AfterID: id, PageSize: page.Fetch(size),
+	})
 	if err != nil {
 		return nil, fmt.Errorf("list inbox: %w", err)
 	}
-	total, err := q.CountInbox(ctx, string(audience))
+	total, err := q.CountInbox(ctx, sqlcgen.CountInboxParams{Audience: string(audience), Proposals: proposals})
 	if err != nil {
 		return nil, fmt.Errorf("count inbox: %w", err)
 	}
-	rows, next := page.Cut(rows, size, func(r sqlcgen.ListInboxRow) page.Cursor {
-		rank := int16(2)
-		if r.PriorityRank != nil {
-			rank = *r.PriorityRank
-		}
-		return page.Cursor{ID: r.ID, Name: fmt.Sprintf("%d|%s", rank, r.WaitingSince.UTC().Format(time.RFC3339Nano))}
+	keys, next := page.Cut(keys, size, func(r sqlcgen.ListInboxRow) page.Cursor {
+		return page.Cursor{ID: r.ID, Name: fmt.Sprintf("%d|%s", r.Rank, r.Since.UTC().Format(time.RFC3339Nano))}
 	})
-	items := make([]gen.InboxItem, 0, len(rows))
-	for _, r := range rows {
-		item := gen.InboxItem{
-			Audience:    gen.AttentionAudience(r.AttentionAudience),
-			ProjectName: r.ProjectName, WaitingSince: r.WaitingSince,
-			Task: gen.TaskSummary{
-				AttentionAudience: audienceOf(r.State, r.StepStatus, r.AttentionAudience), EscalationReason: r.EscalationReason,
-				Id: r.ID, Number: int(r.Number), ProjectId: r.ProjectID, Title: r.Title, Priority: gen.Priority(r.Priority),
-				State: gen.TaskState(r.State), StepKey: r.StepKey, StepStatus: stepStatusOf(r.StepStatus),
-				CurrentRunId: r.CurrentRunID, SuggestionTarget: suggestionOf(r.SuggestionTarget), RunnerId: r.RunnerID,
-				CreatedBy: gen.TaskCreator(r.CreatedBy), InitiativeId: r.InitiativeID, UpdatedAt: r.UpdatedAt,
-				TargetRelease: r.TargetRelease, ReleasedIn: r.ReleasedIn,
-			},
-		}
-		if r.State == engine.StateNeedsAttention {
-			item.Reason = gen.InboxReasonNeedsAttention
-			if r.AttentionReason != nil {
-				a := gen.AttentionReason(*r.AttentionReason)
-				item.Task.AttentionReason = &a
-			}
+	items, err := h.inboxItems(ctx, q, keys, proposals)
+	if err != nil {
+		return nil, err
+	}
+	return gen.ListInbox200JSONResponse{Items: items, NextCursor: next, Total: int(total)}, nil
+}
+
+// inboxItems reads what the keys of a page name, in their order. What left the
+// inbox since is left out.
+func (h *Handlers) inboxItems(ctx context.Context, q *sqlcgen.Queries, keys []sqlcgen.ListInboxRow, proposals bool) ([]gen.InboxItem, error) {
+	var taskIDs, entryIDs []uuid.UUID
+	for _, k := range keys {
+		if gen.InboxItemKind(k.Kind) == gen.InboxKindProposal {
+			entryIDs = append(entryIDs, k.ID)
 		} else {
-			item.Reason = gen.InboxReasonHumanStep
-			if r.HumanKind != nil {
-				k := gen.HumanKind(*r.HumanKind)
-				item.HumanKind = &k
+			taskIDs = append(taskIDs, k.ID)
+		}
+	}
+	entries := map[uuid.UUID]gen.OrchestratorLogEntry{}
+	if len(entryIDs) > 0 {
+		var err error
+		if entries, err = h.proposals.Proposals(ctx, q, entryIDs); err != nil {
+			return nil, err
+		}
+		for _, e := range entries {
+			if e.Task != nil {
+				taskIDs = append(taskIDs, e.Task.Id)
+			}
+		}
+	}
+	waiting, err := q.ListInboxTasks(ctx, sqlcgen.ListInboxTasksParams{Proposals: proposals, Ids: taskIDs})
+	if err != nil {
+		return nil, fmt.Errorf("list the tasks of the inbox: %w", err)
+	}
+	byID := make(map[uuid.UUID]gen.InboxItem, len(waiting))
+	for _, r := range waiting {
+		byID[r.ID] = inboxTask(r)
+	}
+	// The task of a proposal may run, so it is not among the waiting ones.
+	rest, err := proposalTasks(ctx, q, entries, byID)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]gen.InboxItem, 0, len(keys))
+	for _, k := range keys {
+		if gen.InboxItemKind(k.Kind) != gen.InboxKindProposal {
+			if item, ok := byID[k.ID]; ok {
+				items = append(items, item)
+			}
+			continue
+		}
+		e, ok := entries[k.ID]
+		if !ok || e.State != gen.EntryProposed {
+			continue
+		}
+		item := gen.InboxItem{
+			Id: e.Id, Kind: gen.InboxKindProposal, Reason: gen.InboxReasonProposal, Audience: gen.AttentionAudiencePerson,
+			WaitingSince: e.CreatedAt, Proposal: &e, OpenProposals: 1,
+		}
+		if e.Task != nil {
+			if of, ok := byID[e.Task.Id]; ok {
+				item.Task, item.ProjectName = of.Task, of.ProjectName
+			} else if of, ok := rest[e.Task.Id]; ok {
+				item.Task, item.ProjectName = of.Task, of.ProjectName
 			}
 		}
 		items = append(items, item)
 	}
-	tasks := make([]*gen.TaskSummary, 0, len(items))
+	var summaries []*gen.TaskSummary
 	for i := range items {
-		tasks = append(tasks, &items[i].Task)
+		if items[i].Task != nil {
+			// Two rows may name one task: each gets its own copy.
+			t := *items[i].Task
+			items[i].Task = &t
+			summaries = append(summaries, &t)
+		}
 	}
-	if err := attachLinks(ctx, q, tasks...); err != nil {
+	if err := attachLinks(ctx, q, summaries...); err != nil {
 		return nil, err
 	}
-	return gen.ListInbox200JSONResponse{Items: items, NextCursor: next, Total: int(total)}, nil
+	return items, nil
+}
+
+// proposalTasks reads the tasks of the proposals that do not wait themselves.
+func proposalTasks(ctx context.Context, q *sqlcgen.Queries, entries map[uuid.UUID]gen.OrchestratorLogEntry, waiting map[uuid.UUID]gen.InboxItem) (map[uuid.UUID]gen.InboxItem, error) {
+	var ids []uuid.UUID
+	for _, e := range entries {
+		if e.Task == nil {
+			continue
+		}
+		if _, ok := waiting[e.Task.Id]; !ok {
+			ids = append(ids, e.Task.Id)
+		}
+	}
+	out := map[uuid.UUID]gen.InboxItem{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := q.ListTasksByIDs(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("list the tasks of the proposals: %w", err)
+	}
+	for _, r := range rows {
+		project, err := q.GetProject(ctx, r.ProjectID)
+		if err != nil {
+			return nil, fmt.Errorf("load project: %w", err)
+		}
+		sum := summary(r)
+		out[r.ID] = gen.InboxItem{Task: &sum, ProjectName: &project.Name}
+	}
+	return out, nil
+}
+
+// inboxTask is the item of a waiting task.
+func inboxTask(r sqlcgen.ListInboxTasksRow) gen.InboxItem {
+	summary := gen.TaskSummary{
+		AttentionAudience: audienceOf(r.State, r.StepStatus, r.AttentionAudience),
+		PassedOnReason:    r.PassedOnReason, PersonReason: personReasonOf(r.PersonReason),
+		Id: r.ID, Number: int(r.Number), ProjectId: r.ProjectID, Title: r.Title, Priority: gen.Priority(r.Priority),
+		State: gen.TaskState(r.State), StepKey: r.StepKey, StepStatus: stepStatusOf(r.StepStatus),
+		CurrentRunId: r.CurrentRunID, SuggestionTarget: suggestionOf(r.SuggestionTarget), RunnerId: r.RunnerID,
+		CreatedBy: gen.TaskCreator(r.CreatedBy), InitiativeId: r.InitiativeID, UpdatedAt: r.UpdatedAt,
+		TargetRelease: r.TargetRelease, ReleasedIn: r.ReleasedIn,
+	}
+	item := gen.InboxItem{
+		Id: r.ID, Kind: gen.InboxKindTask, Audience: gen.AttentionAudience(r.AttentionAudience),
+		ProjectName: &r.ProjectName, WaitingSince: r.WaitingSince, Task: &summary, OpenProposals: int(r.OpenProposals),
+	}
+	if r.State == engine.StateNeedsAttention {
+		item.Reason = gen.InboxReasonNeedsAttention
+		if r.AttentionReason != nil {
+			a := gen.AttentionReason(*r.AttentionReason)
+			summary.AttentionReason = &a
+		}
+	} else {
+		item.Reason = gen.InboxReasonHumanStep
+		if r.HumanKind != nil {
+			k := gen.HumanKind(*r.HumanKind)
+			item.HumanKind = &k
+		}
+	}
+	return item
 }
 
 // doneCursor reads the position after the last item of a page of finished tasks.
@@ -353,7 +460,7 @@ func (s *search) readBoard(ctx context.Context, q *sqlcgen.Queries, projectID uu
 			ID: r.ID, Number: r.Number, ProjectID: r.ProjectID, Title: r.Title, Priority: r.Priority, State: r.State,
 			StepKey: r.StepKey, StepStatus: r.StepStatus, CurrentRunID: r.CurrentRunID, SuggestionTarget: r.SuggestionTarget,
 			AttentionReason: r.AttentionReason, RunnerID: r.RunnerID, CreatedBy: r.CreatedBy, InitiativeID: r.InitiativeID,
-			UpdatedAt: r.UpdatedAt, AttentionAudience: r.AttentionAudience, EscalationReason: r.EscalationReason,
+			UpdatedAt: r.UpdatedAt, AttentionAudience: r.AttentionAudience, PassedOnReason: r.PassedOnReason, PersonReason: r.PersonReason,
 			TargetRelease: r.TargetRelease, ReleasedIn: r.ReleasedIn,
 		}))
 	}
@@ -458,7 +565,7 @@ func boardSummary(r sqlcgen.BoardTasksRow) gen.TaskSummary {
 		TargetRelease: r.TargetRelease, ReleasedIn: r.ReleasedIn,
 	}
 	if s.AttentionAudience != nil {
-		s.EscalationReason = r.EscalationReason
+		s.PassedOnReason, s.PersonReason = r.PassedOnReason, personReasonOf(r.PersonReason)
 	}
 	if r.State == engine.StateNeedsAttention && r.AttentionReason != nil {
 		a := gen.AttentionReason(*r.AttentionReason)

@@ -5,6 +5,7 @@
 package e2e
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -46,4 +47,35 @@ func TestTheOrchestratorApprovesAPlanOnTheCommandLine(t *testing.T) {
 	post[gen.OrchestratorLogEntry](w, "/orchestrator/log/"+entries[0].Id.String()+"/take-back", gen.OrchestratorTakeBackRequest{Comment: &comment}, http.StatusOK)
 	w.waitAt(task.Id, "plan", "running")
 	w.eventually("the brief of the new plan run", func() bool { return w.starts() >= 4 && strings.Contains(w.brief(4), comment) })
+}
+
+// TestTheOrchestratorPassesAPlanToAPerson passes a plan approval on with the
+// token of the orchestrator: it then needs a person, with the reason.
+func TestTheOrchestratorPassesAPlanToAPerson(t *testing.T) {
+	w := newWorld(t, 1)
+	w.script(ok(questionsResult), ok(planResult))
+	mode := gen.ModeExternal
+	if status, data := w.do(http.MethodPatch, "/orchestrator", gen.OrchestratorUpdate{Mode: &mode}); status != http.StatusOK {
+		t.Fatalf("turn on: %d %s", status, data)
+	}
+	secret := post[gen.OrchestratorTokenCreated](w, "/orchestrator/token", nil, http.StatusCreated).Token
+	task := w.newTask("Add cursor pagination")
+	got := w.waitAt(task.Id, "answers", "waiting_for_person")
+	w.respond(got, map[string]any{"outcome": "answered", "answers": []map[string]any{{"question_id": "q1", "answer": "cursor"}}})
+	w.waitAt(task.Id, "plan_approval", "waiting_for_person")
+
+	c := windkraftcli.NewClient(windkraftcli.Config{Server: "http://" + w.addr, Token: windkraftcli.Secret(secret)}, "e2e").WithReason("The cost is high.")
+	if _, err := c.PassOnTask(t.Context(), task.Id, "Decide the cost."); err != nil {
+		t.Fatalf("PassOnTask: %v", err)
+	}
+	status, data := w.do(http.MethodGet, "/inbox?audience=person", nil)
+	var inbox gen.InboxList
+	if err := json.Unmarshal(data, &inbox); err != nil || status != http.StatusOK || len(inbox.Items) != 1 {
+		t.Fatalf("inbox = %d %s", status, data)
+	}
+	item := inbox.Items[0]
+	if item.Task == nil || item.Task.Id != task.Id || item.Task.PersonReason == nil || *item.Task.PersonReason != gen.PersonReasonPassedOn ||
+		item.Task.PassedOnReason == nil || *item.Task.PassedOnReason != "Decide the cost." {
+		t.Errorf("item = %s", data)
+	}
 }

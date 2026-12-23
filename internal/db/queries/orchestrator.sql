@@ -63,6 +63,21 @@ LEFT JOIN tasks t ON t.id = l.task_id
 LEFT JOIN users u ON u.id = l.decided_by
 WHERE l.id = @id;
 
+-- name: ListOrchestratorEntriesByIDs :many
+SELECT sqlc.embed(l), t.number AS task_number, t.title AS task_title, t.project_id AS task_project_id, t.state AS task_state,
+       u.github_login AS decider_login, u.name AS decider_name, u.avatar_url AS decider_avatar_url
+FROM orchestrator_log l
+LEFT JOIN tasks t ON t.id = l.task_id
+LEFT JOIN users u ON u.id = l.decided_by
+WHERE l.id = ANY(@ids::uuid[]);
+
+-- The task a proposal is about, for its notification.
+-- name: GetProposalTask :one
+SELECT t.id, t.project_id, t.number, t.title,
+       COALESCE((t.state = 'needs_attention' OR (t.state = 'active' AND t.step_status = 'waiting_for_person'))
+                AND t.attention_audience = 'person', false)::boolean AS waits_for_person
+FROM tasks t WHERE t.id = @id;
+
 -- name: LockOrchestratorEntry :one
 SELECT id FROM orchestrator_log WHERE id = @id FOR UPDATE;
 

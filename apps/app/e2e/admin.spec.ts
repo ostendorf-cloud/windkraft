@@ -982,15 +982,27 @@ test.describe('runners', () => {
 })
 
 test.describe('settings', () => {
-  test('operator notifications require an explicit choice', async ({ page }) => {
+  test('notifications about the orchestrator require an explicit choice', async ({ page }) => {
     await page.goto('/en-US/settings')
-    const option = page.getByRole('switch', { name: 'Also notify me about operator tasks' })
+    const option = page.getByRole('switch', { name: 'Also notify me about what is with the orchestrator' })
     await expect(option).toBeEnabled()
     await expect(option).not.toBeChecked()
     await option.click()
     await expect(option).toBeChecked()
     await page.reload()
     await expect(option).toBeChecked()
+  })
+
+  test('with the orchestrator off there is no switch for what is with it', async ({ page, request }) => {
+    await request.post(`${apiOrigin}/__mock/orchestrator-off`)
+    for (const [locale, quiet, name] of [
+      ['en-US', 'Quiet hours', 'Also notify me about what is with the orchestrator'],
+      ['de-DE', 'Ruhezeiten', 'Mich auch über das benachrichtigen'],
+    ] as const) {
+      await page.goto(`/${locale}/settings`)
+      await expect(page.getByRole('switch', { name: quiet })).toBeVisible()
+      await expect(page.getByRole('switch', { name })).toHaveCount(0)
+    }
   })
 
   test('quiet hours and "Away until" are saved, stay after a reload and can be ended', async ({ page }) => {
@@ -1046,13 +1058,15 @@ test.describe('settings', () => {
     await page.goto('/en-US/settings')
     await page.getByRole('switch', { name: 'Quiet hours' }).click()
     await page.getByLabel('From').fill('20:15')
-    const operator = page.getByRole('switch', { name: 'Also notify me about operator tasks' })
+    const withOrchestrator = page.getByRole('switch', {
+      name: 'Also notify me about what is with the orchestrator',
+    })
     const reread = page.waitForResponse(
       (r) => r.url().endsWith('/me/notifications') && r.request().method() === 'GET',
     )
-    await operator.click()
+    await withOrchestrator.click()
     await reread
-    await expect(operator).toBeChecked()
+    await expect(withOrchestrator).toBeChecked()
     await expect(page.getByLabel('From')).toHaveValue('20:15')
   })
 

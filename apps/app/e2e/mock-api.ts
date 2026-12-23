@@ -174,7 +174,7 @@ const runner = {
 } satisfies Schemas['Runner']
 
 interface State {
-  notifyOperator: boolean
+  notifyOrchestrator: boolean
   quietHours: unknown
   awayUntil: unknown
   tasks: Schemas['Task'][]
@@ -265,7 +265,7 @@ function activityBody(
       open: 7,
       backlog: 3,
       running: 2,
-      waiting: { total: 5, runner: 2, limit: 0, dependency: 1, owner: 1, operator: 0, other: 1 },
+      waiting: { total: 5, runner: 2, limit: 0, dependency: 1, person: 1, orchestrator: 0, other: 1 },
       closed: { done: 4, canceled: 1 },
     }
   }
@@ -278,7 +278,7 @@ function activityBody(
       recorded_from: from,
       findings: [
         { key: 'more_slots', full_share: 0.8, median_seconds: 720, waits: 9, held_seconds: 7200 },
-        { key: 'owner', held_seconds: 3600, share: 0.5, median_seconds: 600, slowest_tenth_seconds: 1200 },
+        { key: 'person', held_seconds: 3600, share: 0.5, median_seconds: 600, slowest_tenth_seconds: 1200 },
       ],
     }
   }
@@ -325,7 +325,7 @@ function activityBody(
       { start, kind: 'runner' as const, reason: 'no_slot', average: 2 },
       { start, kind: 'other' as const, reason: 'scheduler_paused', average: 1 },
     ]),
-    waits: { runner: waits, owner: waits, operator: { count: 0, open: 0 } },
+    waits: { runner: waits, person: waits, orchestrator: { count: 0, open: 0 } },
     start_to_done: { count: 2, median_seconds: 3600, slowest_tenth_seconds: 7200 },
     days: [{ date: from.slice(0, 10), opened: 3, done: 2, canceled: 1 }],
   }
@@ -577,7 +577,7 @@ function fresh(): State {
       created_by: 'agent',
       attention_reason: 'run_failed',
       attention_detail: 'The agent exited with code 2.',
-      actions: ['retry', 'move', 'rebind', 'defer', 'cancel', 'escalate'],
+      actions: ['retry', 'move', 'rebind', 'defer', 'cancel', 'pass_on'],
     }),
     task(3, 'Plan the export', {
       step_key: 'plan_approval',
@@ -623,7 +623,7 @@ function fresh(): State {
       attention_reason: 'agent_blocked',
       attention_detail:
         'The **tests** need a database that this machine does not have: postgres://user:password@database.internal.example.com:5432/windkraft_test?sslmode=disable&application_name=windkraft-agent',
-      actions: ['retry', 'move', 'rebind', 'defer', 'cancel', 'escalate'],
+      actions: ['retry', 'move', 'rebind', 'defer', 'cancel', 'pass_on'],
     }),
     task(6, 'Ship the release', { state: 'done', actions: [] }),
     task(8, 'Update the changelog', { state: 'done', actions: [] }),
@@ -701,7 +701,7 @@ function fresh(): State {
     seen: new Set<string>(),
     nextNumber: 7,
     nextId: 5000,
-    notifyOperator: false,
+    notifyOrchestrator: false,
     quietHours: null,
     awayUntil: null,
   }
@@ -871,15 +871,46 @@ function searchTasks(tasks: Schemas['Task'][], q: string): Schemas['Task'][] {
 const page = <T>(items: T[], extra: Record<string, unknown> = {}) => ({ items, next_cursor: null, ...extra })
 const waiting = () => state.tasks.filter((t) => t.pending_request || t.state === 'needs_attention')
 
+/** As the server: with the orchestrator off everything waits for a person. */
 function inbox(audience: string | null): Schemas['InboxList'] {
-  const all = waiting().map((t) => ({
-    audience: t.attention_audience ?? (t.pending_request ? 'owner' : 'operator'),
-    task: summary(t),
-    project_name: project.name,
-    reason: t.pending_request ? 'human_step' : 'needs_attention',
-    human_kind: t.pending_request?.kind ?? null,
-    waiting_since: '2026-12-17T08:00:00Z',
-  })) satisfies Schemas['InboxItem'][]
+  const open = orchestrator.proposals()
+  const rows: Schemas['InboxItem'][] = waiting().map((t) => {
+    const next = orchestrator.isOff()
+      ? 'person'
+      : (t.attention_audience ?? (t.pending_request ? 'person' : 'orchestrator'))
+    return {
+      id: t.id,
+      kind: 'task',
+      audience: next,
+      task: summary(t),
+      project_name: project.name,
+      proposal: null,
+      open_proposals: open.filter((p) => p.task?.id === t.id).length,
+      reason: t.pending_request ? 'human_step' : 'needs_attention',
+      human_kind: t.pending_request?.kind ?? null,
+      waiting_since: '2026-12-17T08:00:00Z',
+    }
+  })
+  // A proposal on a task that waits for a person adds no item of its own.
+  const counted = new Set(rows.filter((row) => row.audience === 'person').map((row) => row.id))
+  const proposed: Schemas['InboxItem'][] = open
+    .filter((p) => !p.task || !counted.has(p.task.id))
+    .map((p) => {
+      const t = p.task ? findTask(p.task.id) : undefined
+      return {
+        id: p.id,
+        kind: 'proposal',
+        audience: 'person',
+        task: t ? summary(t) : null,
+        project_name: t ? project.name : null,
+        proposal: p,
+        open_proposals: 1,
+        reason: 'proposal',
+        human_kind: null,
+        waiting_since: p.created_at,
+      }
+    })
+  const all = [...rows, ...proposed]
   const items = all.filter((item) => !audience || audience === 'all' || item.audience === audience)
   return { items, next_cursor: null, total: items.length }
 }
@@ -1065,10 +1096,11 @@ function act(t: Schemas['Task'], action: string, input: Record<string, unknown>)
       t.blocked_by = t.blocked_by.map((l) => ({ ...l, waived: true }))
       t.actions = ['defer', 'cancel']
       break
-    case 'escalate':
-      t.attention_audience = 'owner'
-      t.escalation_reason = String(input.reason)
-      t.actions = t.actions.filter((a) => a !== 'escalate')
+    case 'pass-on':
+      t.attention_audience = 'person'
+      t.person_reason = 'passed_on'
+      t.passed_on_reason = String(input.reason)
+      t.actions = t.actions.filter((a) => a !== 'pass_on')
       break
     case 'reopen': {
       const original = t.duplicate_of ? findTask(t.duplicate_of.id) : undefined
@@ -1141,7 +1173,7 @@ function route(
     }
   if (path === '/v1/me/notifications') {
     if (method === 'PUT') {
-      state.notifyOperator = input.include_operator === true
+      state.notifyOrchestrator = input.include_orchestrator === true
       state.quietHours = input.quiet_hours ?? null
       state.awayUntil = input.away_until ?? null
       return { status: 204 }
@@ -1149,7 +1181,7 @@ function route(
     return {
       status: 200,
       body: {
-        include_operator: state.notifyOperator,
+        include_orchestrator: state.notifyOrchestrator,
         quiet_hours: state.quietHours,
         away_until: state.awayUntil,
       },
@@ -1504,6 +1536,21 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   }
   if (url.pathname === '/__mock/orchestrator' && method === 'POST') {
     orchestrator.fill()
+    response.writeHead(204).end()
+    return
+  }
+  if (url.pathname === '/__mock/orchestrator-off' && method === 'POST') {
+    orchestrator.off()
+    response.writeHead(204).end()
+    return
+  }
+  // A proposal on the task `?task=<number>`, or one about no task.
+  if (url.pathname === '/__mock/propose' && method === 'POST') {
+    const found = state.tasks.find((t) => t.number === Number(url.searchParams.get('task')))
+    orchestrator.propose(
+      found ? { id: found.id, number: found.number, project_id: found.project_id, title: found.title } : null,
+      url.searchParams.get('reason') ?? 'The limit is too low.',
+    )
     response.writeHead(204).end()
     return
   }

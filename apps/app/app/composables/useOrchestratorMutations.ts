@@ -24,7 +24,8 @@ export function useOrchestratorMutations() {
   const update = useMutation({
     mutation: async (changes: Schemas['OrchestratorUpdate']) =>
       body(await $api.PATCH('/orchestrator', { body: changes })),
-    onSettled: () => refresh(),
+    // The mode decides which list of the inbox an item stands in.
+    onSettled: () => refresh('inbox'),
   })
 
   // The token is returned once. It goes to the caller and is kept nowhere else.

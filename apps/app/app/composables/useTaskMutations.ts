@@ -135,10 +135,10 @@ export function useTaskMutations() {
     onSettled: refresh,
   })
 
-  const escalate = useMutation({
+  const passOn = useMutation({
     mutation: async (input: { id: string; reason: string }) =>
       body(
-        await $api.POST('/tasks/{task_id}/escalate', {
+        await $api.POST('/tasks/{task_id}/pass-on', {
           params: { path: { task_id: input.id } },
           body: { reason: input.reason },
         }),
@@ -206,7 +206,7 @@ export function useTaskMutations() {
     reopen: plain('reopen'),
     acknowledge,
     acknowledgeAll,
-    escalate,
+    passOn,
     move,
     rebind,
     respond,

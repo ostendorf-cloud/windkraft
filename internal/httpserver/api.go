@@ -124,6 +124,7 @@ func NewAPI(pool *pgxpool.Pool, authService *auth.Service, logger *slog.Logger, 
 	api.gate = orchestrator.NewGate(svc, workflows, api, api, logger)
 	api.orchestratorHandlers = orchestrator.NewHandlers(api.gate)
 	api.SetDefaultBranch(svc.LiftMergeHold, svc.BranchChanged)
+	api.SetProposals(api.gate)
 	api.runnerHandlers.SetDeleter(svc)
 	api.hostHandlers.SetDeleter(svc)
 	api.SetLoginStore(api.loginHandlers)

@@ -68,7 +68,7 @@ test.describe('without a session', () => {
     await page.goto('/en-US/login')
     await page.getByRole('button', { name: 'Sign in with GitHub' }).click()
     await expect(page).toHaveURL(/\/en-US\/inbox/)
-    await expect(page.getByRole('heading', { name: 'Inbox (2)', level: 1 })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Needs you (2)', level: 1 })).toBeVisible()
   })
 
   test('the language switch on the login page keeps the page', async ({ page }) => {
@@ -672,27 +672,105 @@ test.describe('with a session', () => {
     await expect(page.getByLabel('2 items wait for you')).toBeVisible()
   })
 
-  test('operator tasks stay collapsed until opened and can go to the owner', async ({ page }) => {
+  test('what is with the orchestrator stays collapsed and can be passed to a person', async ({ page }) => {
     await page.goto('/en-US/inbox')
     const item = page.getByRole('link', { name: /Fix login redirect/ })
-    await expect(page.getByText('Operator tasks (2)')).toBeVisible()
+    await expect(page.getByText('With the orchestrator (2)')).toBeVisible()
     await expect(item).toBeHidden()
-    await page.getByText('Operator tasks (2)').click()
+    await page.getByText('With the orchestrator (2)').click()
+    // The row says what it waits for: the fault.
+    await expect(item).toContainText('A run failed twice.')
     await item.click()
-    await page.getByRole('button', { name: 'Send to owner' }).click()
+    await page.getByRole('button', { name: 'Pass to a person' }).click()
     const dialog = page.getByRole('dialog')
-    const send = dialog.getByRole('button', { name: 'Send to owner' })
+    const send = dialog.getByRole('button', { name: 'Pass to a person' })
     await expect(send).toBeDisabled()
     await dialog.getByLabel('Reason').fill('Sign in on the runner.')
     await send.click()
-    await expect(page.getByRole('heading', { name: 'Inbox (3)' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Needs you (3)' })).toBeVisible()
     await expect(item).toContainText('Sign in on the runner.')
-    await expect(page.getByText('Operator tasks (1)')).toBeVisible()
+    await expect(page.getByText('With the orchestrator (1)')).toBeVisible()
   })
+
+  test('with the orchestrator off there is one list, faults included', async ({ page, request }) => {
+    await request.post(`${apiOrigin}/__mock/orchestrator-off`)
+    for (const [locale, needs, other] of [
+      ['en-US', 'Needs you (4)', /With the orchestrator/],
+      ['de-DE', 'Braucht dich (4)', /Beim Orchestrator/],
+    ] as const) {
+      await page.goto(`/${locale}/inbox`)
+      await expect(page.getByRole('heading', { name: needs, level: 1 })).toBeVisible()
+      await expect(page.getByRole('link', { name: /Fix login redirect/ })).toBeVisible()
+      await expect(page.getByText(other)).toHaveCount(0)
+    }
+  })
+
+  test('a proposal is accepted from the inbox and the next item is selected', async ({ page, request }) => {
+    await request.post(`${apiOrigin}/__mock/propose?task=1&reason=The+limit+is+too+low.`)
+    await request.post(`${apiOrigin}/__mock/propose?reason=A+budget+runs+out.`)
+    await page.goto('/en-US/inbox')
+    await expect(page.getByRole('heading', { name: 'Needs you (4)', level: 1 })).toBeVisible()
+    await expect(page.getByLabel('4 items wait for you')).toBeVisible()
+    const row = page.getByRole('link', { name: /The limit is too low/ })
+    await expect(row).toContainText('The orchestrator proposes: Change a task')
+    await expect(row).toContainText('#1 Add cursor pagination')
+    await row.click()
+    const detail = page.getByRole('region', { name: 'Proposal of the orchestrator' })
+    await expect(detail.getByRole('button', { name: 'Decline proposal' })).toBeVisible()
+    await detail.getByRole('button', { name: 'Accept proposal' }).click()
+    await expect(page.getByRole('heading', { name: 'Needs you (3)', level: 1 })).toBeVisible()
+    await expect(page).toHaveURL(/proposal=/)
+    await expect(detail).toContainText('A budget runs out.')
+  })
+
+  test('a task with a proposal says so and offers the decision above its form', async ({ page, request }) => {
+    await request.post(`${apiOrigin}/__mock/propose?task=3`)
+    await page.goto('/en-US/inbox')
+    // The entry of the proposal links its task too: the row is the item of the list.
+    const row = page
+      .getByRole('main')
+      .getByRole('listitem')
+      .getByRole('link', { name: /Plan the export/ })
+    await expect(row).toContainText('The orchestrator proposes something')
+    await row.click()
+    const proposals = page.getByRole('region', { name: 'Waiting for you' })
+    await proposals.getByRole('button', { name: 'Decline proposal' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Decline proposal' }).click()
+    await expect(proposals).toHaveCount(0)
+    await expect(row).not.toContainText('The orchestrator proposes something')
+  })
+
+  for (const [locale, heading, proposes] of [
+    ['en-US', 'Needs you (3)', 'The orchestrator proposes: Change a task'],
+    ['de-DE', 'Braucht dich (3)', 'Der Orchestrator schlägt vor: Aufgabe ändern'],
+  ] as const) {
+    test(`long titles and reasons stay in their row on a phone (${locale})`, async ({ page, request }) => {
+      const long = 'Unbroken'.repeat(24)
+      await request.post(`${apiOrigin}/__mock/propose?reason=${long}`)
+      await page.emulateMedia({ colorScheme: locale === 'de-DE' ? 'dark' : 'light' })
+      await page.setViewportSize({ width: 360, height: 740 })
+      await page.goto(`/${locale}/inbox`)
+      await expect(page.getByRole('heading', { name: heading, level: 1 })).toBeVisible()
+      const row = page.getByRole('link', { name: new RegExp(long) })
+      await expect(row).toContainText(proposes)
+      const overflow = () =>
+        page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+      expect(await overflow()).toBe(0)
+      const box = (await row.boundingBox())!
+      for (const part of await row.locator('[data-slot=item-description]').all()) {
+        const inner = (await part.boundingBox())!
+        expect(inner.x + inner.width).toBeLessThanOrEqual(box.x + box.width + 0.5)
+      }
+      expect((await new AxeBuilder({ page }).analyze()).violations.map((v) => v.id)).toEqual([])
+      await row.click()
+      await expect(page.getByRole('article')).toContainText(long)
+      expect(await overflow()).toBe(0)
+    })
+  }
 
   test('the inbox lists the finished tasks apart from the waiting ones', async ({ page }) => {
     await page.goto('/en-US/inbox')
-    await expect(page.getByRole('heading', { name: 'Inbox (2)', level: 1 })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Needs you (2)', level: 1 })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Done (2)', level: 2 })).toBeVisible()
     const done = page.getByRole('region', { name: 'Done (2)' })
     await expect(done.getByRole('link')).toHaveText([/Update the changelog/, /Ship the release/])
@@ -706,7 +784,7 @@ test.describe('with a session', () => {
     await expect(page.getByRole('heading', { name: 'Done (1)', level: 2 })).toBeVisible()
     await expect(page.getByRole('link', { name: /Update the changelog/ })).toBeHidden()
     await expect(page.getByRole('link', { name: /Ship the release/ })).toBeVisible()
-    await expect(page.getByRole('heading', { name: 'Inbox (2)', level: 1 })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Needs you (2)', level: 1 })).toBeVisible()
   })
 
   test('all finished tasks are marked as seen at once', async ({ page }) => {
@@ -714,7 +792,7 @@ test.describe('with a session', () => {
     await page.getByRole('button', { name: 'Mark all as seen' }).click()
     await expect(page.getByRole('heading', { name: /^Done/, level: 2 })).toBeHidden()
     await expect(page.getByRole('link', { name: /Ship the release/ })).toBeHidden()
-    await expect(page.getByRole('heading', { name: 'Inbox (2)', level: 1 })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Needs you (2)', level: 1 })).toBeVisible()
   })
 
   test('the board shows the columns of the project', async ({ page }) => {

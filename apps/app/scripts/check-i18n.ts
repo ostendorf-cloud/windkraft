@@ -37,6 +37,7 @@ const families: Family[] = [
   { prefix: 'errors.code', values: contract.errorCodes, extra: ['unknown'] },
   { prefix: 'errors.field', values: contract.fieldErrorCodes, extra: ['unknown'] },
   { prefix: 'inbox.reason', values: contract.inboxReasons },
+  { prefix: 'inbox.personReason', values: contract.personReasons },
   // The texts of the push notification. The service worker reads them from public/push-texts.json.
   // A caught secret has one more text per source of the secret.
   {

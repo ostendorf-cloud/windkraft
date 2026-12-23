@@ -90,7 +90,7 @@
     },
     "inbox": {
       "title": "One inbox for what needs you",
-      "text": "Questions, plan approvals and tasks that need attention wait there. You approve, answer or send a task back. With web push on, a question reaches your phone, and quiet hours hold it back. New issues from GitHub or Linear can start a task by a rule, or wait for you."
+      "text": "Questions, plan approvals and tasks that need attention wait there. With an orchestrator, only what needs a person stands in your list. You approve, answer or send a task back. With web push on, a question reaches your phone, and quiet hours hold it back. New issues from GitHub or Linear can start a task by a rule, or wait for you."
     },
     "terminal": {
       "title": "Watch a session live",

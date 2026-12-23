@@ -728,7 +728,7 @@ type Task struct {
 	LimitRuns          *int32
 	LimitRunSeconds    *int32
 	AttentionAudience  string
-	EscalationReason   *string
+	PassedOnReason     *string
 	Branch             string
 	BranchPushed       bool
 	TargetRelease      *string
@@ -736,6 +736,7 @@ type Task struct {
 	WorkflowRevisionID *uuid.UUID
 	WorkflowID         *uuid.UUID
 	CancelReason       *string
+	PersonReason       *string
 }
 
 type TaskDependency struct {
@@ -812,18 +813,18 @@ type UsageEvent struct {
 }
 
 type User struct {
-	ID             uuid.UUID
-	GithubID       int64
-	GithubLogin    string
-	Name           *string
-	AvatarUrl      string
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
-	NotifyOperator bool
-	QuietFrom      *int16
-	QuietTo        *int16
-	QuietTimeZone  *string
-	AwayUntil      *time.Time
+	ID                 uuid.UUID
+	GithubID           int64
+	GithubLogin        string
+	Name               *string
+	AvatarUrl          string
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+	NotifyOrchestrator bool
+	QuietFrom          *int16
+	QuietTo            *int16
+	QuietTimeZone      *string
+	AwayUntil          *time.Time
 }
 
 type UserWebhook struct {

@@ -86,10 +86,10 @@ func TestReadThresholds(t *testing.T) {
 		"runner missing below": {reason("no_runner", RunnerMissingShare-step), one(nothing)},
 		"limit":                {held(gen.TaskActivityKindLimit, LimitShare), one(gen.ActivityFindingKeyLimit)},
 		"limit below":          {held(gen.TaskActivityKindLimit, LimitShare-step), one(nothing)},
-		"owner":                {held(gen.TaskActivityKindOwner, OwnerShare), one(gen.ActivityFindingKeyOwner)},
-		"owner below":          {held(gen.TaskActivityKindOwner, OwnerShare-step), one(nothing)},
-		"operator":             {held(gen.TaskActivityKindOperator, OperatorShare), one(gen.ActivityFindingKeyOperator)},
-		"operator below":       {held(gen.TaskActivityKindOperator, OperatorShare-step), one(nothing)},
+		"owner":                {held(gen.TaskActivityKindPerson, PersonShare), one(gen.ActivityFindingKeyPerson)},
+		"owner below":          {held(gen.TaskActivityKindPerson, PersonShare-step), one(nothing)},
+		"operator":             {held(gen.TaskActivityKindOrchestrator, OrchestratorShare), one(gen.ActivityFindingKeyOrchestrator)},
+		"operator below":       {held(gen.TaskActivityKindOrchestrator, OrchestratorShare-step), one(nothing)},
 		"dependency":           {held(gen.TaskActivityKindDependency, DependencyShare), one(gen.ActivityFindingKeyDependency)},
 		"dependency below":     {held(gen.TaskActivityKindDependency, DependencyShare-step), one(nothing)},
 		"paused":               {reason("scheduler_paused", PausedShare), one(gen.ActivityFindingKeyPaused)},
@@ -109,7 +109,7 @@ func TestReadThresholds(t *testing.T) {
 		}(), one(nothing)},
 		"too little held time": {func() Numbers {
 			n := quiet()
-			n.Held[gen.TaskActivityKindOwner] = MinHeld - tick
+			n.Held[gen.TaskActivityKindPerson] = MinHeld - tick
 			return n
 		}(), one(nothing)},
 
@@ -145,10 +145,10 @@ func TestReadOrdersByHeldTime(t *testing.T) {
 	n.Unrecorded = 80 * time.Hour
 	n.Held[gen.TaskActivityKindOther] = 0
 	n.Held[gen.TaskActivityKindDependency] = 30 * time.Hour
-	n.Held[gen.TaskActivityKindOwner] = 50 * time.Hour
+	n.Held[gen.TaskActivityKindPerson] = 50 * time.Hour
 	n.Reasons["scheduler_paused"] = 10 * time.Hour
 	want := []gen.ActivityFindingKey{
-		gen.ActivityFindingKeyOwner, gen.ActivityFindingKeyDependency, gen.ActivityFindingKeyPaused, gen.ActivityFindingKeyNotRecorded,
+		gen.ActivityFindingKeyPerson, gen.ActivityFindingKeyDependency, gen.ActivityFindingKeyPaused, gen.ActivityFindingKeyNotRecorded,
 	}
 	if diff := cmp.Diff(want, keys(Read(n))); diff != "" {
 		t.Errorf("order (-want +got):\n%s", diff)

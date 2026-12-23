@@ -317,12 +317,12 @@ func TestStatus(t *testing.T) {
 	human := gen.HumanKind("approval")
 	reason := gen.AttentionReason("agent_blocked")
 	f.inbox = []gen.InboxItem{
-		{Task: summary(42, task42, "Plan the thing"), ProjectName: "shop-api", Reason: gen.InboxReasonHumanStep, HumanKind: &human, WaitingSince: created},
-		{Task: func() gen.TaskSummary {
+		{Task: new(summary(42, task42, "Plan the thing")), ProjectName: new("shop-api"), Reason: gen.InboxReasonHumanStep, HumanKind: &human, WaitingSince: created},
+		{Task: func() *gen.TaskSummary {
 			s := summary(41, uuid.New(), "Stuck\x1b[2J")
 			s.AttentionReason = &reason
-			return s
-		}(), ProjectName: "Blog", Reason: gen.InboxReasonNeedsAttention, WaitingSince: created},
+			return &s
+		}(), ProjectName: new("Blog"), Reason: gen.InboxReasonNeedsAttention, WaitingSince: created},
 	}
 	waitingForSlot := 3
 	prev := f.answer
@@ -386,7 +386,7 @@ func TestStatus(t *testing.T) {
 	if q, asked := paths["/v1/scheduler"]; !asked || q != "" {
 		t.Errorf("scheduler query = %q, asked %v", q, asked)
 	}
-	if q := paths["/v1/inbox"]; q != "audience=owner&limit=10" {
+	if q := paths["/v1/inbox"]; q != "audience=person&limit=10" {
 		t.Errorf("inbox query = %q", q)
 	}
 	if q := paths["/v1/inbox/done"]; q != "limit=5" {

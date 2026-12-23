@@ -99,12 +99,14 @@ type Task struct {
 	PullRequestURL *string
 	CurrentRunID   *uuid.UUID
 
-	AttentionReason    *string
-	AttentionDetail    *string
-	AttentionAt        *time.Time
-	AttentionAudience  gen.AttentionAudience
-	EscalationReason   *string
-	InitiativeApproved bool
+	AttentionReason *string
+	AttentionDetail *string
+	AttentionAt     *time.Time
+	// AttentionAudience is who acts next on a waiting item, PersonReason why it
+	// needs a person and PassedOnReason what the one who passed it on wrote.
+	AttentionAudience gen.AttentionAudience
+	PersonReason      *gen.PersonReason
+	PassedOnReason    *string
 
 	DeferredState      *string
 	DeferredStepStatus *string
@@ -191,7 +193,8 @@ const (
 	CmdRunnerReturned  CommandKind = "runner_returned"  // the lost runner of a task is back
 	CmdOpenCheck       CommandKind = "open_check"       // the scheduler opens the check of a step
 	CmdAttention       CommandKind = "attention"        // needs attention for a given reason
-	CmdEscalate        CommandKind = "escalate"         // Send an operator item to the owner.
+	CmdPassOn          CommandKind = "pass_on"          // pass an item of the orchestrator to a person
+	CmdReassign        CommandKind = "reassign"         // the orchestrator may not keep the item any more
 	CmdStartAnyway     CommandKind = "start_anyway"     // waive the open dependencies
 	CmdReopen          CommandKind = "reopen"           // start a canceled task again
 	CmdTakeBack        CommandKind = "take_back"        // undo an approval or answer of the orchestrator
@@ -204,6 +207,8 @@ type Command struct {
 	Now  time.Time
 	// NewID makes the IDs of requests and checks the command creates.
 	NewID func() uuid.UUID
+	// Standing is what the orchestrator may do now. It decides who acts next.
+	Standing Standing
 	// UserID is the person behind the command, if any.
 	UserID *uuid.UUID
 	// Orchestrator marks a command of the orchestrator: what it writes names the
@@ -408,6 +413,8 @@ const (
 	// took its place when a person took an action of the orchestrator back.
 	CodeRestoredAs   = "restored_as"
 	CodeRestoredFrom = "restored_from"
+	// CodePassedOn notes that an item went from the orchestrator to a person.
+	CodePassedOn = "passed_on"
 )
 
 // Decide is the one transition function of a task. It applies the rules of
@@ -473,8 +480,10 @@ func (d *decision) run() error {
 		return d.openCheckCommand()
 	case CmdAttention:
 		return d.attention(d.c.Reason, d.c.Detail)
-	case CmdEscalate:
-		return d.escalate()
+	case CmdPassOn:
+		return d.passOn()
+	case CmdReassign:
+		return d.reassign()
 	case CmdWorkflowChanged:
 		return d.workflowChanged()
 	case CmdStartAnyway:
@@ -516,8 +525,8 @@ func Actions(t Task) []gen.TaskAction {
 	default:
 		return []gen.TaskAction{}
 	}
-	if t.canEscalate() {
-		actions = append(actions, gen.Escalate)
+	if t.canPassOn() {
+		actions = append(actions, gen.PassOn)
 	}
 	return actions
 }
@@ -529,13 +538,13 @@ func (t Task) canLeavePausedRunner() bool {
 	return t.State == StateActive && t.OnPausedRunner && (status == StatusWaiting || status == StatusChecking)
 }
 
-func (t Task) canEscalate() bool {
-	return inInbox(t) && t.AttentionAudience == gen.AttentionAudienceOperator
+func (t Task) canPassOn() bool {
+	return inInbox(t) && t.AttentionAudience == gen.AttentionAudienceOrchestrator
 }
 
-func (d *decision) escalate() error {
-	if !d.t.canEscalate() {
-		return d.invalid("Only operator inbox items can go to the owner")
+func (d *decision) passOn() error {
+	if !d.t.canPassOn() {
+		return d.invalid("Only items that wait with the orchestrator can be passed on")
 	}
 	reason := strings.TrimSpace(d.c.Reason)
 	if reason == "" {
@@ -544,10 +553,11 @@ func (d *decision) escalate() error {
 	if utf8.RuneCountInString(reason) > 500 {
 		return problem.Invalid(problem.Field("reason", gen.TooLong))
 	}
-	d.t.AttentionAudience = gen.AttentionAudienceOwner
-	d.t.EscalationReason = &reason
+	d.t.PassedOnReason = &reason
+	passedOn := gen.PersonReasonPassedOn
+	d.t.AttentionAudience, d.t.PersonReason = gen.AttentionAudiencePerson, &passedOn
 	d.fx.Inbox = true
-	d.system("escalated", reason)
+	d.system(CodePassedOn, reason)
 	return nil
 }
 
@@ -647,7 +657,7 @@ func (d *decision) clearInterruptions() {
 func (d *decision) finish(state string) {
 	d.leaveStep()
 	d.setState(state)
-	d.t.EscalationReason = nil
+	d.t.PassedOnReason, d.t.PersonReason = nil, nil
 	d.t.AttentionReason, d.t.AttentionDetail, d.t.AttentionAt = nil, nil, nil
 	d.t.DeferredState, d.t.DeferredStepStatus = nil, nil
 	d.fx.EndSessions = true
@@ -665,11 +675,8 @@ func (d *decision) attention(reason, detail string) error {
 	d.leaveStep()
 	d.setState(StateNeedsAttention)
 	d.t.AttentionReason = &reason
-	d.t.EscalationReason = nil
-	d.t.AttentionAudience = gen.AttentionAudienceOperator
-	if reason == ReasonLimitReached {
-		d.t.AttentionAudience = gen.AttentionAudienceOwner
-	}
+	d.t.PassedOnReason = nil
+	d.place(nil, reason)
 	if detail == "" {
 		d.t.AttentionDetail = nil
 	} else {
@@ -766,7 +773,7 @@ func (d *decision) enterStep(idx int, count, byOutcome bool) {
 		d.t.StepEntered = &now
 		d.setState(StateActive)
 		d.t.AttentionReason, d.t.AttentionDetail, d.t.AttentionAt = nil, nil, nil
-		d.t.EscalationReason = nil
+		d.t.PassedOnReason, d.t.PersonReason = nil, nil
 
 		switch s.Type {
 		case gen.StepTypeAgent:
@@ -852,18 +859,7 @@ func (d *decision) openRequest(s gen.Step) {
 	d.fx.OpenRequest = req
 	d.t.OpenRequestID = &req.ID
 	d.t.StepStatus = str(StatusWaitingForPerson)
-	d.t.AttentionAudience = gen.AttentionAudienceOperator
-	switch h.Kind {
-	case gen.Answers, gen.Approval, gen.Action:
-		triage := s.SkipForUserTasks != nil && *s.SkipForUserTasks
-		// A step only a person answers is never one of the operator.
-		if !triage && (h.Kind != gen.Approval || !d.t.InitiativeApproved || workflow.PersonOnly(s)) {
-			d.t.AttentionAudience = gen.AttentionAudienceOwner
-		}
-	}
-	if d.t.EscalationReason != nil {
-		d.t.AttentionAudience = gen.AttentionAudienceOwner
-	}
+	d.place(&s, "")
 	d.fx.Inbox = true
 }
 
@@ -1626,7 +1622,7 @@ func (d *decision) runnerReturned() error {
 		return d.invalid("The task does not wait for this runner")
 	}
 	d.t.AttentionReason, d.t.AttentionDetail, d.t.AttentionAt = nil, nil, nil
-	d.t.EscalationReason = nil
+	d.t.PassedOnReason, d.t.PersonReason = nil, nil
 	d.fx.Inbox = true
 	d.system(CodeRunnerReturned, "The runner of the task is back. The task continues.")
 	idx, ok := d.currentStep()

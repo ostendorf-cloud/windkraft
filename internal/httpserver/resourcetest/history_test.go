@@ -341,22 +341,23 @@ func (e *env) audiences(task uuid.UUID) []string {
 func TestStaysNameWhoAPersonStepWaitsFor(t *testing.T) {
 	t.Parallel()
 	w := newWalker(t, true)
+	w.e.orchestratorToken()
 	w.agentStep("triage", okResult("judged"))
 	w.at("triage_approval", "waiting_for_person")
-	want := []string{"triage_approval operator*"}
+	want := []string{"triage_approval orchestrator*"}
 	if got := w.e.audiences(w.task); !slices.Equal(got, want) {
-		t.Errorf("stays of the operator = %q, want %q", got, want)
+		t.Errorf("stays of the orchestrator = %q, want %q", got, want)
 	}
 
-	// Sent to the owner, the wait of the owner begins.
-	decode[gen.Task](t, w.e.do(http.MethodPost, "/tasks/"+w.task.String()+"/escalate", map[string]any{"reason": "Yours."}), http.StatusOK)
-	want = []string{"triage_approval operator", "triage_approval owner*"}
+	// Passed to a person, the wait of the person begins.
+	decode[gen.Task](t, w.e.do(http.MethodPost, "/tasks/"+w.task.String()+"/pass-on", map[string]any{"reason": "Yours."}), http.StatusOK)
+	want = []string{"triage_approval orchestrator", "triage_approval person*"}
 	if got := w.e.audiences(w.task); !slices.Equal(got, want) {
-		t.Errorf("stays after the escalation = %q, want %q", got, want)
+		t.Errorf("stays after passing on = %q, want %q", got, want)
 	}
 }
 
-func TestStaysNameTheOwnerAtAPlanApproval(t *testing.T) {
+func TestStaysNameThePersonAtAPlanApproval(t *testing.T) {
 	t.Parallel()
 	w := newWalker(t, false)
 	w.settle()
@@ -364,7 +365,7 @@ func TestStaysNameTheOwnerAtAPlanApproval(t *testing.T) {
 	w.agentStep("plan", `{"outcome":"planned","comment":"Plan ready.","description":"## Plan"}`)
 	w.at("plan_approval", "waiting_for_person")
 	got := w.e.audiences(w.task)
-	if len(got) != 1 || got[0] != "plan_approval owner*" {
+	if len(got) != 1 || got[0] != "plan_approval person*" {
 		t.Errorf("stays = %q", got)
 	}
 }

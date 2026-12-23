@@ -27,9 +27,9 @@ const (
 	ActivityFindingKeyMoreSlots            ActivityFindingKey = "more_slots"
 	ActivityFindingKeyNotRecorded          ActivityFindingKey = "not_recorded"
 	ActivityFindingKeyNothingStandsOut     ActivityFindingKey = "nothing_stands_out"
-	ActivityFindingKeyOperator             ActivityFindingKey = "operator"
-	ActivityFindingKeyOwner                ActivityFindingKey = "owner"
+	ActivityFindingKeyOrchestrator         ActivityFindingKey = "orchestrator"
 	ActivityFindingKeyPaused               ActivityFindingKey = "paused"
+	ActivityFindingKeyPerson               ActivityFindingKey = "person"
 	ActivityFindingKeyRunnerMissing        ActivityFindingKey = "runner_missing"
 	ActivityFindingKeySlotsFullHostBusy    ActivityFindingKey = "slots_full_host_busy"
 	ActivityFindingKeySlotsFullHostUnknown ActivityFindingKey = "slots_full_host_unknown"
@@ -51,11 +51,11 @@ func (e ActivityFindingKey) Valid() bool {
 		return true
 	case ActivityFindingKeyNothingStandsOut:
 		return true
-	case ActivityFindingKeyOperator:
-		return true
-	case ActivityFindingKeyOwner:
+	case ActivityFindingKeyOrchestrator:
 		return true
 	case ActivityFindingKeyPaused:
+		return true
+	case ActivityFindingKeyPerson:
 		return true
 	case ActivityFindingKeyRunnerMissing:
 		return true
@@ -153,16 +153,16 @@ func (e AskLevel) Valid() bool {
 
 // Defines values for AttentionAudience.
 const (
-	AttentionAudienceOperator AttentionAudience = "operator"
-	AttentionAudienceOwner    AttentionAudience = "owner"
+	AttentionAudienceOrchestrator AttentionAudience = "orchestrator"
+	AttentionAudiencePerson       AttentionAudience = "person"
 )
 
 // Valid indicates whether the value is a known member of the AttentionAudience enum.
 func (e AttentionAudience) Valid() bool {
 	switch e {
-	case AttentionAudienceOperator:
+	case AttentionAudienceOrchestrator:
 		return true
-	case AttentionAudienceOwner:
+	case AttentionAudiencePerson:
 		return true
 	default:
 		return false
@@ -679,10 +679,29 @@ func (e HumanKind) Valid() bool {
 	}
 }
 
+// Defines values for InboxItemKind.
+const (
+	InboxKindProposal InboxItemKind = "proposal"
+	InboxKindTask     InboxItemKind = "task"
+)
+
+// Valid indicates whether the value is a known member of the InboxItemKind enum.
+func (e InboxItemKind) Valid() bool {
+	switch e {
+	case InboxKindProposal:
+		return true
+	case InboxKindTask:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for InboxReason.
 const (
 	InboxReasonHumanStep      InboxReason = "human_step"
 	InboxReasonNeedsAttention InboxReason = "needs_attention"
+	InboxReasonProposal       InboxReason = "proposal"
 )
 
 // Valid indicates whether the value is a known member of the InboxReason enum.
@@ -691,6 +710,8 @@ func (e InboxReason) Valid() bool {
 	case InboxReasonHumanStep:
 		return true
 	case InboxReasonNeedsAttention:
+		return true
+	case InboxReasonProposal:
 		return true
 	default:
 		return false
@@ -884,6 +905,7 @@ const (
 	NotificationReasonGrouped          NotificationReason = "grouped"
 	NotificationReasonHumanStep        NotificationReason = "human_step"
 	NotificationReasonNeedsAttention   NotificationReason = "needs_attention"
+	NotificationReasonProposal         NotificationReason = "proposal"
 	NotificationReasonRunnerNotReady   NotificationReason = "runner_not_ready"
 	NotificationReasonSecretCaught     NotificationReason = "secret_caught"
 )
@@ -900,6 +922,8 @@ func (e NotificationReason) Valid() bool {
 	case NotificationReasonHumanStep:
 		return true
 	case NotificationReasonNeedsAttention:
+		return true
+	case NotificationReasonProposal:
 		return true
 	case NotificationReasonRunnerNotReady:
 		return true
@@ -982,6 +1006,7 @@ const (
 	NotificationWebhookPayloadReasonHumanStep        NotificationWebhookPayloadReason = "human_step"
 	NotificationWebhookPayloadReasonLessThannil      NotificationWebhookPayloadReason = "<nil>"
 	NotificationWebhookPayloadReasonNeedsAttention   NotificationWebhookPayloadReason = "needs_attention"
+	NotificationWebhookPayloadReasonProposal         NotificationWebhookPayloadReason = "proposal"
 	NotificationWebhookPayloadReasonSecretCaught     NotificationWebhookPayloadReason = "secret_caught"
 )
 
@@ -995,6 +1020,8 @@ func (e NotificationWebhookPayloadReason) Valid() bool {
 	case NotificationWebhookPayloadReasonLessThannil:
 		return true
 	case NotificationWebhookPayloadReasonNeedsAttention:
+		return true
+	case NotificationWebhookPayloadReasonProposal:
 		return true
 	case NotificationWebhookPayloadReasonSecretCaught:
 		return true
@@ -1159,6 +1186,33 @@ func (e OrchestratorTakeBackReason) Valid() bool {
 	case TakeBackTaskFinished:
 		return true
 	case TakeBackTaskInBacklog:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PersonReason.
+const (
+	PersonReasonAction     PersonReason = "action"
+	PersonReasonAuthority  PersonReason = "authority"
+	PersonReasonLimit      PersonReason = "limit"
+	PersonReasonPassedOn   PersonReason = "passed_on"
+	PersonReasonPersonOnly PersonReason = "person_only"
+)
+
+// Valid indicates whether the value is a known member of the PersonReason enum.
+func (e PersonReason) Valid() bool {
+	switch e {
+	case PersonReasonAction:
+		return true
+	case PersonReasonAuthority:
+		return true
+	case PersonReasonLimit:
+		return true
+	case PersonReasonPassedOn:
+		return true
+	case PersonReasonPersonOnly:
 		return true
 	default:
 		return false
@@ -2337,8 +2391,8 @@ const (
 	Activate    TaskAction = "activate"
 	Cancel      TaskAction = "cancel"
 	Defer       TaskAction = "defer"
-	Escalate    TaskAction = "escalate"
 	Move        TaskAction = "move"
+	PassOn      TaskAction = "pass_on"
 	Rebind      TaskAction = "rebind"
 	Reopen      TaskAction = "reopen"
 	Respond     TaskAction = "respond"
@@ -2355,9 +2409,9 @@ func (e TaskAction) Valid() bool {
 		return true
 	case Defer:
 		return true
-	case Escalate:
-		return true
 	case Move:
+		return true
+	case PassOn:
 		return true
 	case Rebind:
 		return true
@@ -2403,14 +2457,14 @@ func (e TaskActivityBucket) Valid() bool {
 
 // Defines values for TaskActivityKind.
 const (
-	TaskActivityKindChecking   TaskActivityKind = "checking"
-	TaskActivityKindDependency TaskActivityKind = "dependency"
-	TaskActivityKindLimit      TaskActivityKind = "limit"
-	TaskActivityKindOperator   TaskActivityKind = "operator"
-	TaskActivityKindOther      TaskActivityKind = "other"
-	TaskActivityKindOwner      TaskActivityKind = "owner"
-	TaskActivityKindRunner     TaskActivityKind = "runner"
-	TaskActivityKindRunning    TaskActivityKind = "running"
+	TaskActivityKindChecking     TaskActivityKind = "checking"
+	TaskActivityKindDependency   TaskActivityKind = "dependency"
+	TaskActivityKindLimit        TaskActivityKind = "limit"
+	TaskActivityKindOrchestrator TaskActivityKind = "orchestrator"
+	TaskActivityKindOther        TaskActivityKind = "other"
+	TaskActivityKindPerson       TaskActivityKind = "person"
+	TaskActivityKindRunner       TaskActivityKind = "runner"
+	TaskActivityKindRunning      TaskActivityKind = "running"
 )
 
 // Valid indicates whether the value is a known member of the TaskActivityKind enum.
@@ -2422,11 +2476,11 @@ func (e TaskActivityKind) Valid() bool {
 		return true
 	case TaskActivityKindLimit:
 		return true
-	case TaskActivityKindOperator:
+	case TaskActivityKindOrchestrator:
 		return true
 	case TaskActivityKindOther:
 		return true
-	case TaskActivityKindOwner:
+	case TaskActivityKindPerson:
 		return true
 	case TaskActivityKindRunner:
 		return true
@@ -2715,9 +2769,9 @@ func (e GetTaskActivityParamsBucket) Valid() bool {
 
 // Defines values for ListInboxParamsAudience.
 const (
-	ListInboxParamsAudienceAll      ListInboxParamsAudience = "all"
-	ListInboxParamsAudienceOperator ListInboxParamsAudience = "operator"
-	ListInboxParamsAudienceOwner    ListInboxParamsAudience = "owner"
+	ListInboxParamsAudienceAll          ListInboxParamsAudience = "all"
+	ListInboxParamsAudienceOrchestrator ListInboxParamsAudience = "orchestrator"
+	ListInboxParamsAudiencePerson       ListInboxParamsAudience = "person"
 )
 
 // Valid indicates whether the value is a known member of the ListInboxParamsAudience enum.
@@ -2725,9 +2779,9 @@ func (e ListInboxParamsAudience) Valid() bool {
 	switch e {
 	case ListInboxParamsAudienceAll:
 		return true
-	case ListInboxParamsAudienceOperator:
+	case ListInboxParamsAudienceOrchestrator:
 		return true
-	case ListInboxParamsAudienceOwner:
+	case ListInboxParamsAudiencePerson:
 		return true
 	default:
 		return false
@@ -2938,13 +2992,13 @@ type ActivityToday struct {
 
 // ActivityWaitingCounts defines model for ActivityWaitingCounts.
 type ActivityWaitingCounts struct {
-	Dependency int64 `json:"dependency"`
-	Limit      int64 `json:"limit"`
-	Operator   int64 `json:"operator"`
-	Other      int64 `json:"other"`
-	Owner      int64 `json:"owner"`
-	Runner     int64 `json:"runner"`
-	Total      int64 `json:"total"`
+	Dependency   int64 `json:"dependency"`
+	Limit        int64 `json:"limit"`
+	Orchestrator int64 `json:"orchestrator"`
+	Other        int64 `json:"other"`
+	Person       int64 `json:"person"`
+	Runner       int64 `json:"runner"`
+	Total        int64 `json:"total"`
 }
 
 // ActivityWaits defines model for ActivityWaits.
@@ -3162,7 +3216,7 @@ type ApproveInitiative struct {
 // Example: everything
 type AskLevel string
 
-// AttentionAudience defines model for AttentionAudience.
+// AttentionAudience Who acts next on a waiting item.
 type AttentionAudience string
 
 // AttentionReason Why a task is in `needs_attention`. `limit_reached`: the task used its cost, run or run time limit, see
@@ -3836,18 +3890,33 @@ type InboxDoneList struct {
 
 // InboxItem defines model for InboxItem.
 type InboxItem struct {
-	Audience    AttentionAudience `json:"audience"`
-	HumanKind   *HumanKind        `json:"human_kind"`
-	ProjectName string            `json:"project_name"`
+	// Audience Who acts next on a waiting item.
+	Audience  AttentionAudience `json:"audience"`
+	HumanKind *HumanKind        `json:"human_kind"`
+
+	// Id The ID of the task, or of the entry of a proposal.
+	Id   openapi_types.UUID `json:"id"`
+	Kind InboxItemKind      `json:"kind"`
+
+	// OpenProposals How many open proposals this item stands for.
+	OpenProposals int     `json:"open_proposals"`
+	ProjectName   *string `json:"project_name"`
+
+	// Proposal Set for the kind `proposal`.
+	Proposal *OrchestratorLogEntry `json:"proposal"`
 
 	// Reason `human_step`: read the task for its `pending_request`.
 	// `needs_attention`: see `task.attention_reason`.
+	// `proposal`: the orchestrator proposes an action, see `proposal`.
 	Reason InboxReason `json:"reason"`
 
-	// Task The short form of a task, for lists, the inbox and the board.
-	Task         TaskSummary `json:"task"`
-	WaitingSince time.Time   `json:"waiting_since"`
+	// Task Null for a proposal without a task.
+	Task         *TaskSummary `json:"task"`
+	WaitingSince time.Time    `json:"waiting_since"`
 }
+
+// InboxItemKind defines model for InboxItem.Kind.
+type InboxItemKind string
 
 // InboxList defines model for InboxList.
 type InboxList struct {
@@ -3860,6 +3929,7 @@ type InboxList struct {
 
 // InboxReason `human_step`: read the task for its `pending_request`.
 // `needs_attention`: see `task.attention_reason`.
+// `proposal`: the orchestrator proposes an action, see `proposal`.
 type InboxReason string
 
 // IncomingItem One issue of a source. The text is untrusted data. A client shows it as plain text.
@@ -4245,8 +4315,8 @@ type NotificationPreferences struct {
 	// AwayUntil Until then only urgent messages are pushed. It must be in the future when it is set. A time that has passed reads as `null`.
 	AwayUntil *time.Time `json:"away_until"`
 
-	// IncludeOperator Whether items of the operator are sent too, on both channels.
-	IncludeOperator bool `json:"include_operator"`
+	// IncludeOrchestrator Whether what waits with the orchestrator, and runners that are not ready, are sent too, on both channels.
+	IncludeOrchestrator bool `json:"include_orchestrator"`
 
 	// QuietHours The hours of every day in which only urgent messages are pushed, or `null` for none. The webhook is not held back.
 	QuietHours *QuietHours `json:"quiet_hours"`
@@ -4256,6 +4326,7 @@ type NotificationPreferences struct {
 // the reasons of `InboxReason`. `done`: the task is done.
 // `runner_not_ready`: a runner cannot prepare runs. It is about no task.
 // `secret_caught`: a runner found a secret in a run; see `secret`.
+// `proposal`: the orchestrator proposes an action. It may be about no task.
 // `grouped`: one push that stands for several notifications, see `count`.
 // `default_branch_red`: the merges of a project are held; the task is the
 // repair task.
@@ -4296,13 +4367,13 @@ type NotificationWebhookPayload struct {
 	Level      *NotificationWebhookPayloadLevel `json:"level"`
 	OccurredAt time.Time                        `json:"occurred_at"`
 
-	// Reason Why a person is needed. `null` for `task.done`. `secret_caught` comes with the event `task.needs_person`, also for a run without a task. `default_branch_red` comes with `task.needs_person` and the repair task.
+	// Reason Why a person is needed. `null` for `task.done`. `secret_caught` comes with the event `task.needs_person`, also for a run without a task. `proposal` comes with the same event, also for an action without a task. `default_branch_red` comes with `task.needs_person` and the repair task.
 	Reason *NotificationWebhookPayloadReason `json:"reason"`
 
 	// Secret Set for `secret_caught`, `null` otherwise.
 	Secret *NotificationSecret `json:"secret"`
 
-	// Task `null` for `secret_caught` of a run without a task, such as a turn of a chat.
+	// Task `null` for `secret_caught` of a run without a task, such as a turn of a chat, and for `proposal` of an action without a task.
 	Task *struct {
 		Id        openapi_types.UUID `json:"id"`
 		Number    int64              `json:"number"`
@@ -4317,7 +4388,7 @@ type NotificationWebhookPayloadEvent string
 // NotificationWebhookPayloadLevel How urgent the item is, see `NotificationLevel`. `null` for `task.done`. The webhook is called at once for every level.
 type NotificationWebhookPayloadLevel string
 
-// NotificationWebhookPayloadReason Why a person is needed. `null` for `task.done`. `secret_caught` comes with the event `task.needs_person`, also for a run without a task. `default_branch_red` comes with `task.needs_person` and the repair task.
+// NotificationWebhookPayloadReason Why a person is needed. `null` for `task.done`. `secret_caught` comes with the event `task.needs_person`, also for a run without a task. `proposal` comes with the same event, also for an action without a task. `default_branch_red` comes with `task.needs_person` and the repair task.
 type NotificationWebhookPayloadReason string
 
 // Orchestrator defines model for Orchestrator.
@@ -4523,6 +4594,13 @@ type Outcome struct {
 	// Example: implement
 	To string `json:"to"`
 }
+
+// PersonReason Why a waiting item needs a person. `passed_on`: it was passed on, see
+// `passed_on_reason`. `action`: only a person does the work of the step.
+// `person_only`: only a signed-in person approves the step. `limit`: the
+// task used a limit. `authority`: the authority of the orchestrator asks
+// first or forbids it. Null while the orchestrator is off.
+type PersonReason string
 
 // Priority Example: normal
 type Priority string
@@ -4854,6 +4932,7 @@ type PushPayload struct {
 	// the reasons of `InboxReason`. `done`: the task is done.
 	// `runner_not_ready`: a runner cannot prepare runs. It is about no task.
 	// `secret_caught`: a runner found a secret in a run; see `secret`.
+	// `proposal`: the orchestrator proposes an action. It may be about no task.
 	// `grouped`: one push that stands for several notifications, see `count`.
 	// `default_branch_red`: the merges of a project are held; the task is the
 	// repair task.
@@ -4865,13 +4944,13 @@ type PushPayload struct {
 	// Secret The secret a runner caught. It names the login to replace and never holds the value.
 	Secret *NotificationSecret `json:"secret,omitempty"`
 
-	// TaskId Absent for `runner_not_ready`, and for `secret_caught` of a run without a task.
+	// TaskId Absent for `runner_not_ready`, and for `secret_caught` of a run and `proposal` of an action without a task.
 	TaskId *openapi_types.UUID `json:"task_id,omitempty"`
 
 	// TaskNumber Absent when `task_id` is.
 	TaskNumber *int `json:"task_number,omitempty"`
 
-	// Title The title of the task, or for `runner_not_ready` the name of the runner. Empty for `secret_caught` of a run without a task.
+	// Title The title of the task, or for `runner_not_ready` the name of the runner. Empty for `secret_caught` of a run and for `proposal` of an action without a task.
 	Title string `json:"title"`
 }
 
@@ -5943,7 +6022,7 @@ type RunnerRunReport struct {
 // RunnerRunReportState `finished`: the runner holds a finished frame the server did not confirm yet.
 type RunnerRunReportState string
 
-// RunnerSecretCaught The runner found a secret in a text of a run and removed it, or refused to push it. It never holds the value. It is sent once per run and login. The server writes a comment on the task and, except for the token of a run, notifies the owner. A server that does not know the frame ignores it.
+// RunnerSecretCaught The runner found a secret in a text of a run and removed it, or refused to push it. It never holds the value. It is sent once per run and login. The server writes a comment on the task and, except for the token of a run, notifies a person. A server that does not know the frame ignores it.
 type RunnerSecretCaught struct {
 	// Name The variable or the kind of token, or empty.
 	Name   string                   `json:"name"`
@@ -6677,7 +6756,9 @@ type Task struct {
 	//
 	//
 	// Example: everything
-	AskLevel          AskLevel           `json:"ask_level"`
+	AskLevel AskLevel `json:"ask_level"`
+
+	// AttentionAudience Who acts next on a waiting item.
 	AttentionAudience *AttentionAudience `json:"attention_audience,omitempty"`
 	AttentionDetail   *string            `json:"attention_detail"`
 	AttentionReason   *AttentionReason   `json:"attention_reason"`
@@ -6731,9 +6812,8 @@ type Task struct {
 	DuplicateOf *TaskReference `json:"duplicate_of"`
 
 	// EntryStepKey Where the task enters the workflow. `null` is the first step.
-	EntryStepKey     *StepKey           `json:"entry_step_key"`
-	EscalationReason *string            `json:"escalation_reason,omitempty"`
-	Id               openapi_types.UUID `json:"id"`
+	EntryStepKey *StepKey           `json:"entry_step_key"`
+	Id           openapi_types.UUID `json:"id"`
 
 	// InitiativeId The initiative the task belongs to, or `null`.
 	InitiativeId *openapi_types.UUID `json:"initiative_id"`
@@ -6757,8 +6837,12 @@ type Task struct {
 	Number int `json:"number"`
 
 	// ParentTaskId The task whose agent step created this one.
-	ParentTaskId   *openapi_types.UUID `json:"parent_task_id"`
-	PendingRequest *HumanRequest       `json:"pending_request"`
+	ParentTaskId *openapi_types.UUID `json:"parent_task_id"`
+
+	// PassedOnReason What the person needs to decide or do, as the one who passed the item on wrote it.
+	PassedOnReason *string       `json:"passed_on_reason,omitempty"`
+	PendingRequest *HumanRequest `json:"pending_request"`
+	PersonReason   *PersonReason `json:"person_reason"`
 
 	// Priority Example: normal
 	Priority       Priority           `json:"priority"`
@@ -6845,9 +6929,9 @@ type TaskActivity struct {
 	TimeZone     string            `json:"time_zone"`
 	To           time.Time         `json:"to"`
 	Waits        struct {
-		Operator ActivityWaits `json:"operator"`
-		Owner    ActivityWaits `json:"owner"`
-		Runner   ActivityWaits `json:"runner"`
+		Orchestrator ActivityWaits `json:"orchestrator"`
+		Person       ActivityWaits `json:"person"`
+		Runner       ActivityWaits `json:"runner"`
 	} `json:"waits"`
 }
 
@@ -6855,7 +6939,7 @@ type TaskActivity struct {
 type TaskActivityBucket string
 
 // TaskActivityKind The one kind of an open task at a moment. `runner` waits for a slot or a runner, `limit` for quota or
-// budget, `dependency` for another task, `owner` and `operator` for that person. `other` is everything
+// budget, `dependency` for another task, `person` and `orchestrator` for who acts next. `other` is everything
 // else; `reason` names it.
 type TaskActivityKind string
 
@@ -6865,7 +6949,7 @@ type TaskActivityPoint struct {
 	Average float64 `json:"average"`
 
 	// Kind The one kind of an open task at a moment. `runner` waits for a slot or a runner, `limit` for quota or
-	// budget, `dependency` for another task, `owner` and `operator` for that person. `other` is everything
+	// budget, `dependency` for another task, `person` and `orchestrator` for who acts next. `other` is everything
 	// else; `reason` names it.
 	Kind TaskActivityKind `json:"kind"`
 
@@ -6970,11 +7054,6 @@ type TaskDependency struct {
 // TaskDependencyIds defines model for TaskDependencyIds.
 type TaskDependencyIds = []openapi_types.UUID
 
-// TaskEscalate defines model for TaskEscalate.
-type TaskEscalate struct {
-	Reason string `json:"reason"`
-}
-
 // TaskLimits The limits of a task. A task that reaches one stops at the next step boundary with the attention reason
 // `limit_reached`. The cost is the estimate at list price and counts only runs that report usage.
 // On a task, `null` means "use the default of the settings". In the settings, `null` means no limit.
@@ -7021,6 +7100,11 @@ type TaskMove struct {
 	//
 	// Example: review
 	StepKey StepKey `json:"step_key"`
+}
+
+// TaskPassOn defines model for TaskPassOn.
+type TaskPassOn struct {
+	Reason string `json:"reason"`
 }
 
 // TaskRebind defines model for TaskRebind.
@@ -7125,6 +7209,7 @@ type TaskState string
 
 // TaskSummary The short form of a task, for lists, the inbox and the board.
 type TaskSummary struct {
+	// AttentionAudience Who acts next on a waiting item.
 	AttentionAudience *AttentionAudience `json:"attention_audience,omitempty"`
 	AttentionReason   *AttentionReason   `json:"attention_reason"`
 
@@ -7139,9 +7224,8 @@ type TaskSummary struct {
 	CreatedBy TaskCreator `json:"created_by"`
 
 	// CurrentRunId The live run, for the link to the terminal.
-	CurrentRunId     *openapi_types.UUID `json:"current_run_id"`
-	EscalationReason *string             `json:"escalation_reason,omitempty"`
-	Id               openapi_types.UUID  `json:"id"`
+	CurrentRunId *openapi_types.UUID `json:"current_run_id"`
+	Id           openapi_types.UUID  `json:"id"`
 
 	// InitiativeId The initiative the task belongs to, or `null`.
 	InitiativeId *openapi_types.UUID `json:"initiative_id"`
@@ -7150,6 +7234,10 @@ type TaskSummary struct {
 	//
 	// Example: 42
 	Number int `json:"number"`
+
+	// PassedOnReason What the person needs to decide or do, as the one who passed the item on wrote it.
+	PassedOnReason *string       `json:"passed_on_reason,omitempty"`
+	PersonReason   *PersonReason `json:"person_reason"`
 
 	// Priority Example: normal
 	Priority  Priority           `json:"priority"`
@@ -8127,15 +8215,15 @@ type CreateCommentParams struct {
 	WindkraftLogReason *OrchestratorReason `json:"Windkraft-Log-Reason,omitempty"`
 }
 
-// EscalateTaskParams defines parameters for EscalateTask.
-type EscalateTaskParams struct {
+// MoveTaskParams defines parameters for MoveTask.
+type MoveTaskParams struct {
 	// WindkraftLogReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
 	// orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
 	WindkraftLogReason *OrchestratorReason `json:"Windkraft-Log-Reason,omitempty"`
 }
 
-// MoveTaskParams defines parameters for MoveTask.
-type MoveTaskParams struct {
+// PassOnTaskParams defines parameters for PassOnTask.
+type PassOnTaskParams struct {
 	// WindkraftLogReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
 	// orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
 	WindkraftLogReason *OrchestratorReason `json:"Windkraft-Log-Reason,omitempty"`
@@ -8337,11 +8425,11 @@ type CancelTaskJSONRequestBody = TaskCancel
 // CreateCommentJSONRequestBody defines body for CreateComment for application/json ContentType.
 type CreateCommentJSONRequestBody = CommentCreate
 
-// EscalateTaskJSONRequestBody defines body for EscalateTask for application/json ContentType.
-type EscalateTaskJSONRequestBody = TaskEscalate
-
 // MoveTaskJSONRequestBody defines body for MoveTask for application/json ContentType.
 type MoveTaskJSONRequestBody = TaskMove
+
+// PassOnTaskJSONRequestBody defines body for PassOnTask for application/json ContentType.
+type PassOnTaskJSONRequestBody = TaskPassOn
 
 // RebindTaskJSONRequestBody defines body for RebindTask for application/json ContentType.
 type RebindTaskJSONRequestBody = TaskRebind
@@ -8423,7 +8511,7 @@ type ServerInterface interface {
 	// GetHostOperation Get an operation of a host
 	// (GET /hosts/{host_id}/operations/{operation_id})
 	GetHostOperation(w http.ResponseWriter, r *http.Request, hostId HostId, operationId openapi_types.UUID)
-	// ListInbox List what waits for a person
+	// ListInbox List what waits for a person or the orchestrator
 	// (GET /inbox)
 	ListInbox(w http.ResponseWriter, r *http.Request, params ListInboxParams)
 	// ListInboxDone List the finished tasks nobody marked as seen
@@ -8729,12 +8817,12 @@ type ServerInterface interface {
 	// DeferTask Move a task to the backlog
 	// (POST /tasks/{task_id}/defer)
 	DeferTask(w http.ResponseWriter, r *http.Request, taskId TaskId)
-	// EscalateTask Send an operator inbox item to the owner
-	// (POST /tasks/{task_id}/escalate)
-	EscalateTask(w http.ResponseWriter, r *http.Request, taskId TaskId, params EscalateTaskParams)
 	// MoveTask Put a task on another step
 	// (POST /tasks/{task_id}/move)
 	MoveTask(w http.ResponseWriter, r *http.Request, taskId TaskId, params MoveTaskParams)
+	// PassOnTask Pass an item of the orchestrator to a person
+	// (POST /tasks/{task_id}/pass-on)
+	PassOnTask(w http.ResponseWriter, r *http.Request, taskId TaskId, params PassOnTaskParams)
 	// RebindTask Move a task to another runner
 	// (POST /tasks/{task_id}/rebind)
 	RebindTask(w http.ResponseWriter, r *http.Request, taskId TaskId, params RebindTaskParams)
@@ -13003,56 +13091,6 @@ func (siw *ServerInterfaceWrapper) DeferTask(w http.ResponseWriter, r *http.Requ
 	handler.ServeHTTP(w, r)
 }
 
-// EscalateTask operation middleware
-func (siw *ServerInterfaceWrapper) EscalateTask(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "task_id" -------------
-	var taskId TaskId
-
-	err = runtime.BindStyledParameterWithOptions("simple", "task_id", r.PathValue("task_id"), &taskId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "task_id", Err: err})
-		return
-	}
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params EscalateTaskParams
-
-	headers := r.Header
-
-	// ------------- Optional header parameter "Windkraft-Log-Reason" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Log-Reason")]; found {
-		var WindkraftLogReason OrchestratorReason
-		n := len(valueList)
-		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Log-Reason", Count: n})
-			return
-		}
-
-		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Log-Reason", valueList[0], &WindkraftLogReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
-		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Log-Reason", Err: err})
-			return
-		}
-
-		params.WindkraftLogReason = &WindkraftLogReason
-
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.EscalateTask(w, r, taskId, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
 // MoveTask operation middleware
 func (siw *ServerInterfaceWrapper) MoveTask(w http.ResponseWriter, r *http.Request) {
 
@@ -13094,6 +13132,56 @@ func (siw *ServerInterfaceWrapper) MoveTask(w http.ResponseWriter, r *http.Reque
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.MoveTask(w, r, taskId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PassOnTask operation middleware
+func (siw *ServerInterfaceWrapper) PassOnTask(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "task_id" -------------
+	var taskId TaskId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "task_id", r.PathValue("task_id"), &taskId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "task_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PassOnTaskParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Windkraft-Log-Reason" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Log-Reason")]; found {
+		var WindkraftLogReason OrchestratorReason
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Log-Reason", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Log-Reason", valueList[0], &WindkraftLogReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Log-Reason", Err: err})
+			return
+		}
+
+		params.WindkraftLogReason = &WindkraftLogReason
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PassOnTask(w, r, taskId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -14044,7 +14132,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks/{task_id}/respond", wrapper.RespondToTask)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks/{task_id}/defer", wrapper.DeferTask)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks/{task_id}/activate", wrapper.ActivateTask)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks/{task_id}/escalate", wrapper.EscalateTask)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks/{task_id}/pass-on", wrapper.PassOnTask)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks/{task_id}/start-anyway", wrapper.StartTaskAnyway)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks/{task_id}/retry", wrapper.RetryTask)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks/{task_id}/move", wrapper.MoveTask)
@@ -19126,63 +19214,6 @@ func (response DeferTaskdefaultApplicationProblemPlusJSONResponse) VisitDeferTas
 	return err
 }
 
-type EscalateTaskRequestObject struct {
-	TaskId TaskId `json:"task_id"`
-	Params EscalateTaskParams
-	Body   *EscalateTaskJSONRequestBody
-}
-
-type EscalateTaskResponseObject interface {
-	VisitEscalateTaskResponse(w http.ResponseWriter) error
-}
-
-type EscalateTask200JSONResponse Task
-
-func (response EscalateTask200JSONResponse) VisitEscalateTaskResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type EscalateTask202JSONResponse struct {
-	OrchestratorProposedJSONResponse
-}
-
-func (response EscalateTask202JSONResponse) VisitEscalateTaskResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.OrchestratorProposedJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(202)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type EscalateTaskdefaultApplicationProblemPlusJSONResponse struct {
-	Body       Problem
-	StatusCode int
-}
-
-func (response EscalateTaskdefaultApplicationProblemPlusJSONResponse) VisitEscalateTaskResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type MoveTaskRequestObject struct {
 	TaskId TaskId `json:"task_id"`
 	Params MoveTaskParams
@@ -19229,6 +19260,63 @@ type MoveTaskdefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response MoveTaskdefaultApplicationProblemPlusJSONResponse) VisitMoveTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PassOnTaskRequestObject struct {
+	TaskId TaskId `json:"task_id"`
+	Params PassOnTaskParams
+	Body   *PassOnTaskJSONRequestBody
+}
+
+type PassOnTaskResponseObject interface {
+	VisitPassOnTaskResponse(w http.ResponseWriter) error
+}
+
+type PassOnTask200JSONResponse Task
+
+func (response PassOnTask200JSONResponse) VisitPassOnTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PassOnTask202JSONResponse struct {
+	OrchestratorProposedJSONResponse
+}
+
+func (response PassOnTask202JSONResponse) VisitPassOnTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.OrchestratorProposedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PassOnTaskdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response PassOnTaskdefaultApplicationProblemPlusJSONResponse) VisitPassOnTaskResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -20136,7 +20224,7 @@ type StrictServerInterface interface {
 	// GetHostOperation Get an operation of a host
 	// (GET /hosts/{host_id}/operations/{operation_id})
 	GetHostOperation(ctx context.Context, request GetHostOperationRequestObject) (GetHostOperationResponseObject, error)
-	// ListInbox List what waits for a person
+	// ListInbox List what waits for a person or the orchestrator
 	// (GET /inbox)
 	ListInbox(ctx context.Context, request ListInboxRequestObject) (ListInboxResponseObject, error)
 	// ListInboxDone List the finished tasks nobody marked as seen
@@ -20442,12 +20530,12 @@ type StrictServerInterface interface {
 	// DeferTask Move a task to the backlog
 	// (POST /tasks/{task_id}/defer)
 	DeferTask(ctx context.Context, request DeferTaskRequestObject) (DeferTaskResponseObject, error)
-	// EscalateTask Send an operator inbox item to the owner
-	// (POST /tasks/{task_id}/escalate)
-	EscalateTask(ctx context.Context, request EscalateTaskRequestObject) (EscalateTaskResponseObject, error)
 	// MoveTask Put a task on another step
 	// (POST /tasks/{task_id}/move)
 	MoveTask(ctx context.Context, request MoveTaskRequestObject) (MoveTaskResponseObject, error)
+	// PassOnTask Pass an item of the orchestrator to a person
+	// (POST /tasks/{task_id}/pass-on)
+	PassOnTask(ctx context.Context, request PassOnTaskRequestObject) (PassOnTaskResponseObject, error)
 	// RebindTask Move a task to another runner
 	// (POST /tasks/{task_id}/rebind)
 	RebindTask(ctx context.Context, request RebindTaskRequestObject) (RebindTaskResponseObject, error)
@@ -23962,40 +24050,6 @@ func (sh *strictHandler) DeferTask(w http.ResponseWriter, r *http.Request, taskI
 	}
 }
 
-// EscalateTask operation middleware
-func (sh *strictHandler) EscalateTask(w http.ResponseWriter, r *http.Request, taskId TaskId, params EscalateTaskParams) {
-	var request EscalateTaskRequestObject
-
-	request.TaskId = taskId
-	request.Params = params
-
-	var body EscalateTaskJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.EscalateTask(ctx, request.(EscalateTaskRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "EscalateTask")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(EscalateTaskResponseObject); ok {
-		if err := validResponse.VisitEscalateTaskResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
 // MoveTask operation middleware
 func (sh *strictHandler) MoveTask(w http.ResponseWriter, r *http.Request, taskId TaskId, params MoveTaskParams) {
 	var request MoveTaskRequestObject
@@ -24023,6 +24077,40 @@ func (sh *strictHandler) MoveTask(w http.ResponseWriter, r *http.Request, taskId
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(MoveTaskResponseObject); ok {
 		if err := validResponse.VisitMoveTaskResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PassOnTask operation middleware
+func (sh *strictHandler) PassOnTask(w http.ResponseWriter, r *http.Request, taskId TaskId, params PassOnTaskParams) {
+	var request PassOnTaskRequestObject
+
+	request.TaskId = taskId
+	request.Params = params
+
+	var body PassOnTaskJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PassOnTask(ctx, request.(PassOnTaskRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PassOnTask")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PassOnTaskResponseObject); ok {
+		if err := validResponse.VisitPassOnTaskResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

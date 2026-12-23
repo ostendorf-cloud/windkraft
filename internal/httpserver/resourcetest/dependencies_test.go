@@ -475,7 +475,7 @@ func TestEveryTaskSummaryShowsItsDependencies(t *testing.T) {
 	g.exec("UPDATE tasks SET state = 'needs_attention', attention_reason = 'stopped' WHERE id = $1", task.Id)
 	var inbox []gen.TaskSummary
 	for _, i := range decode[gen.InboxList](t, g.do(http.MethodGet, "/inbox", nil), http.StatusOK).Items {
-		inbox = append(inbox, i.Task)
+		inbox = append(inbox, *i.Task)
 	}
 	check("inbox", inbox)
 	g.complete(task)

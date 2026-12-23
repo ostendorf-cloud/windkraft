@@ -76,7 +76,7 @@ func TestACaughtSecretWritesACommentAndTellsTheOwner(t *testing.T) {
 	if body := w.text(`SELECT body FROM comments`); !strings.Contains(body, "GitHub login of the runner build-01") {
 		t.Errorf("comment = %q", body)
 	}
-	if n := w.count(`SELECT count(*) FROM notifications WHERE reason = 'secret_caught' AND audience = 'owner' AND level = 'urgent' AND task_id IS NOT NULL`); n != 1 {
+	if n := w.count(`SELECT count(*) FROM notifications WHERE reason = 'secret_caught' AND audience = 'person' AND level = 'urgent' AND task_id IS NOT NULL`); n != 1 {
 		t.Errorf("notifications = %d, want 1", n)
 	}
 	if state := w.text(`SELECT state FROM tasks`); state != "new" {
