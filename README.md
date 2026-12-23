@@ -28,7 +28,7 @@ The default workflow researches the task, asks you questions, writes a plan and 
 
 - A runner is one binary on a machine or in a cluster of yours. It uses the `git`, `gh` and agent logins found there, and windkraft stores no agent logins. One command turns a machine into a host, also behind a router. For the hosts it sets up it can store one GitHub login, encrypted.
 - The steps, what runs each of them and their prompts live in the database. You edit them in the web app and export them as YAML.
-- Each runner has slots per agent type. The scheduler orders tasks by four priorities and pauses the runners of one agent account when it hits a usage limit.
+- Each runner has slots per agent type. The scheduler orders tasks by their priority and the priority group of their project, and pauses the runners of one agent account when it hits a usage limit.
 - You host the API server, PostgreSQL 18 or newer and the web app yourself, with a Helm chart. The code is source available under the Elastic License 2.0, not open source.
 
 ### Next to other tools
