@@ -400,6 +400,23 @@ func TestThePlanStepRebasesAndNeverMerges(t *testing.T) {
 	}
 }
 
+func TestThePlanStepRecordsATemporaryChangeAsCode(t *testing.T) {
+	t.Parallel()
+
+	const rule = "write that change into the plan as a code block"
+	for _, key := range []string{workflow.BuiltinDefault, workflow.BuiltinWaitForMerge} {
+		var instruction string
+		for _, s := range builtin(t, key).Steps {
+			if s.Key == "plan" && s.Type == gen.StepTypeAgent {
+				instruction = s.Agent.Instruction
+			}
+		}
+		if !strings.Contains(instruction, rule) {
+			t.Errorf("the step plan of %s lacks %q", key, rule)
+		}
+	}
+}
+
 func TestTheBuiltinStepsCiteOnlyTasksThatExist(t *testing.T) {
 	t.Parallel()
 
