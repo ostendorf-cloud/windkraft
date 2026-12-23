@@ -243,7 +243,7 @@ func TestCodexHeadlessResumeFixtureCountsTheWholeThread(t *testing.T) {
 		t.Fatal("the usage is not marked as a total")
 	}
 	f, r := first.Usage[0], resumed.Usage[0]
-	if f.InputTokens != 6138 || f.CacheReadTokens != 11264 || f.OutputTokens != 5 || r.InputTokens != 6160 || r.CacheReadTokens != 28663 || r.OutputTokens != 10 {
+	if f.InputTokens != 1511 || f.CacheReadTokens != 9472 || f.OutputTokens != 5 || r.InputTokens != 2155 || r.CacheReadTokens != 20452 || r.OutputTokens != 10 {
 		t.Fatalf("first %+v, resumed %+v", f, r)
 	}
 	if got := sessionOf(t, "headless-run"); got == "" || got != sessionOf(t, "headless-resume") {

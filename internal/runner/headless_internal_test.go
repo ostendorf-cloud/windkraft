@@ -3,11 +3,50 @@
 package runner
 
 import (
+	"bytes"
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
+	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 	"github.com/ostendorf-cloud/windkraft/internal/usage"
 )
+
+// A resumed Codex session reports the tokens of the whole thread. The two
+// recordings belong to one thread, so the run of the resume reports the
+// difference between them and not the total.
+func TestUsageSinceOfTheRecordedCodexResume(t *testing.T) {
+	t.Parallel()
+	read := func(name string) (thread string, total usage.Event) {
+		data, err := os.ReadFile(filepath.Join("agent", "testdata", "codex", name+".bin")) //nolint:gosec // the path is built from the names of the test
+		if err != nil {
+			t.Fatal(err)
+		}
+		for line := range bytes.SplitSeq(data, []byte("\n")) {
+			e := agent.Codex{}.ReadEvent(line, time.Now())
+			if e.SessionID != "" {
+				thread = e.SessionID
+			}
+			if len(e.Usage) > 0 {
+				total = e.Usage[0]
+			}
+		}
+		return thread, total
+	}
+	thread, first := read("headless-run")
+	resumedThread, total := read("headless-resume")
+	got, known := usageSince(total, resumedThread, true, &workspace.UsageTotal{
+		AgentSession: thread, InputTokens: first.InputTokens, OutputTokens: first.OutputTokens,
+		CacheReadTokens: first.CacheReadTokens, CacheCreationTokens: first.CacheCreationTokens,
+	})
+	// The session file of Codex names the same numbers for the last turn: 11624
+	// input tokens, 10980 of them cached, and 5 output tokens.
+	if !known || got.InputTokens != 644 || got.CacheReadTokens != 10980 || got.OutputTokens != 5 || got.CacheCreationTokens != 0 {
+		t.Fatalf("got %+v %v", got, known)
+	}
+}
 
 func TestUsageSince(t *testing.T) {
 	t.Parallel()
