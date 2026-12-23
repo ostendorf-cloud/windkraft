@@ -489,6 +489,43 @@ func TestTheBuiltinStepsPutPicturesOnThePullRequest(t *testing.T) {
 	}
 }
 
+func TestTheBuiltinStepsProveACheckOnADraftPullRequest(t *testing.T) {
+	t.Parallel()
+
+	wants := map[string][]string{
+		"plan": {"draft pull request", "Name the check as the CI names it"},
+		"implement": {
+			"Do not open a pull request here", "the approved plan names a check", "gh pr create --draft",
+			"Do not push before it has finished", "Never end this step with that commit on the branch",
+			"A skipped or canceled check is no proof",
+		},
+		"open_pr": {"gh pr ready"},
+	}
+	for _, key := range []string{workflow.BuiltinDefault, workflow.BuiltinWaitForMerge} {
+		seen := 0
+		for _, s := range builtin(t, key).Steps {
+			if s.Type != gen.StepTypeAgent {
+				continue
+			}
+			p := s.Agent.Instruction
+			if _, ok := wants[s.Key]; ok {
+				seen++
+			}
+			for _, want := range wants[s.Key] {
+				if !strings.Contains(p, want) {
+					t.Errorf("the %s instruction of %s lacks %q", s.Key, key, want)
+				}
+			}
+			if (s.Key == "review" || s.Key == "security") && strings.Contains(p, "--draft") {
+				t.Errorf("the %s instruction of %s contains %q", s.Key, key, "--draft")
+			}
+		}
+		if seen != len(wants) {
+			t.Errorf("%s has %d of the steps %d", key, seen, len(wants))
+		}
+	}
+}
+
 // cannotRunRule is the whole item of the steps that run checks. Comparing with
 // one text keeps the copies in the built-in files from drifting apart.
 const cannotRunRule = "- A check cannot run when the host lacks something it needs that you cannot get with the setup the repository describes, " +
