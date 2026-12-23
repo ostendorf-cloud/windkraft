@@ -359,8 +359,9 @@ type Finished struct {
 	// it, an older server ignores it, and a recovered run leaves it out.
 	BranchMoved *bool `json:"branch_moved,omitempty"`
 	// MovedTipPushed is true when the tip moved as BranchMoved says and the
-	// remote branch holds that tip after the run. An older runner does not send
-	// it, an older server ignores it, and a recovered run leaves it out.
+	// remote branch holds that tip after the run. A recovered run says it too. It
+	// is left out when the tip at the start of the run is unknown. An older runner
+	// does not send it, an older server ignores it.
 	MovedTipPushed *bool `json:"moved_tip_pushed,omitempty"`
 	// Interrupted tells that the runner shut down or restarted and the run left
 	// no valid result. An older runner does not send it, an older server ignores it.

@@ -13,7 +13,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -946,6 +948,121 @@ func TestRestartWithAValidResultReportsItAndPushesTheBranch(t *testing.T) {
 	if got := g.git(g.remote, "log", "--format=%s", "-1", "windkraft/11"); strings.TrimSpace(got) != "feat: before the restart" {
 		t.Fatalf("branch not pushed: %q", got)
 	}
+}
+
+// The process of the runner ends after the agent did and before the frame of the
+// run is kept: the next process recovers the run.
+func TestARecoveredRunSaysWhetherTheRemoteHoldsTheMovedTip(t *testing.T) {
+	t.Parallel()
+	commit := func(g *rig, worktree string) {
+		g.git(worktree, "commit", "--quiet", "--allow-empty", "-m", "feat: work of the run")
+	}
+	remove := func(t *testing.T, path string) {
+		t.Helper()
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	yes, no := true, false
+	tests := []struct {
+		name            string
+		brief           string
+		setup           func(t *testing.T, g *rig, dir, worktree string)
+		want            *bool
+		wantInterrupted bool
+		wantError       string
+	}{
+		{
+			name: "a pushed fix without a result", brief: "mode=ok\n",
+			setup: func(t *testing.T, _ *rig, dir, _ string) { remove(t, filepath.Join(dir, workspace.ResultFile)) },
+			want:  &yes, wantInterrupted: true, wantError: "the runner restarted",
+		},
+		{
+			name: "a valid result whose commit the runner pushes", brief: "mode=ok_no_commit\n",
+			setup: func(_ *testing.T, g *rig, _, worktree string) { commit(g, worktree) },
+			want:  &yes,
+		},
+		{
+			name: "an unpushed commit of an earlier run", brief: "mode=ok_no_commit\n",
+			setup: func(t *testing.T, g *rig, dir, worktree string) {
+				commit(g, worktree)
+				head := strings.TrimSpace(g.git(worktree, "rev-parse", "HEAD"))
+				if err := os.WriteFile(filepath.Join(dir, "run.json"), []byte(`{"start_head":"`+head+`"}`), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			},
+			want: &yes,
+		},
+		{
+			name: "no new commit", brief: "mode=ok_no_commit\n",
+			setup: func(*testing.T, *rig, string, string) {},
+			want:  &no,
+		},
+		{
+			name: "a push the remote refuses", brief: "mode=ok\n",
+			setup: func(t *testing.T, g *rig, _, worktree string) {
+				commit(g, worktree)
+				hook := filepath.Join(g.remote, "hooks", "pre-receive")
+				if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil { //nolint:gosec // a hook has to run
+					t.Fatal(err)
+				}
+			},
+			want: &no, wantError: "push the branch",
+		},
+		{
+			name: "no start tip", brief: "mode=ok\n",
+			setup: func(t *testing.T, _ *rig, dir, _ string) { remove(t, filepath.Join(dir, "run.json")) },
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			g := newRig(t)
+			start, _ := runOne(t, g, tt.brief)
+			if err := g.stop(); err != nil {
+				t.Fatal(err)
+			}
+			dir, err := g.ws.RunDir(start.TaskID, start.RunID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			worktree, err := g.ws.WorktreeDir(start.TaskID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			remove(t, filepath.Join(dir, "finished.json"))
+			if err := os.Remove(filepath.Join(dir, "acked")); err != nil && !errors.Is(err, os.ErrNotExist) {
+				t.Fatal(err)
+			}
+			tt.setup(t, g, dir, worktree)
+
+			next := newRig(t, func(o *runner.Options) { o.Workspace = g.ws })
+			next.start()
+			fin := next.srv.waitFinished(start.RunID, 1)
+			if !reflect.DeepEqual(fin.MovedTipPushed, tt.want) {
+				t.Errorf("moved_tip_pushed = %s, want %s", optionalBool(fin.MovedTipPushed), optionalBool(tt.want))
+			}
+			if fin.BranchMoved != nil {
+				t.Errorf("branch_moved = %v, want it left out", *fin.BranchMoved)
+			}
+			if fin.Interrupted != tt.wantInterrupted {
+				t.Errorf("interrupted = %v, want %v", fin.Interrupted, tt.wantInterrupted)
+			}
+			switch {
+			case tt.wantError == "" && (fin.Error != nil || fin.Result == nil):
+				t.Errorf("got %+v, want a result and no error", fin)
+			case tt.wantError != "" && (fin.Error == nil || !strings.Contains(*fin.Error, tt.wantError)):
+				t.Errorf("error = %v, want %q", fin.Error, tt.wantError)
+			}
+		})
+	}
+}
+
+func optionalBool(b *bool) string {
+	if b == nil {
+		return "absent"
+	}
+	return strconv.FormatBool(*b)
 }
 
 func TestStartupDialogsAreAnswered(t *testing.T) {

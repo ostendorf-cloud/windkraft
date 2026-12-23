@@ -52,6 +52,7 @@ const (
 	spoolName    = "output.spool"
 	finishedName = "finished.json"
 	ackedName    = "acked"
+	runMetaName  = "run.json"
 	tailSize     = 16 << 10
 )
 
@@ -389,6 +390,70 @@ func (u *run) ack() error {
 	return errors.Join(errs...)
 }
 
+// runMeta is what a later process of the runner needs to know about a run.
+type runMeta struct {
+	StartHead string `json:"start_head"` // as run.startHead
+}
+
+// writeRunMeta keeps the metadata of a run in its directory.
+func writeRunMeta(dir string, m runMeta) error {
+	data, err := json.Marshal(m)
+	if err != nil {
+		return err
+	}
+	return workspace.WriteFileAtomic(filepath.Join(dir, runMetaName), data)
+}
+
+// readStartHead returns the start tip kept for a run, or "" when there is none:
+// an older runner kept none, and a restart can come before it is written.
+func readStartHead(log *slog.Logger, dir string) string {
+	data, err := os.ReadFile(filepath.Join(dir, runMetaName)) //nolint:gosec // the path comes from the work directory
+	var m runMeta
+	if err == nil {
+		err = json.Unmarshal(data, &m)
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		log.Warn("read the start tip of the run", "error", err)
+	}
+	return m.StartHead
+}
+
+// tipMoved tells whether the run moved the tip of the task branch, or returns
+// nil when that cannot be said. Ask before the push: commits of an earlier run
+// that were never pushed count as moved.
+func (r *Runner) tipMoved(ctx context.Context, run *run, taskID uuid.UUID, startHead, branch, base string) *bool {
+	if startHead == "" {
+		return nil
+	}
+	head, err := r.o.Workspace.Head(ctx, taskID)
+	if err != nil {
+		run.log.Warn("read the tip of the task branch", "error", err)
+		return nil
+	}
+	moved := head != startHead
+	if unpushed, err := r.o.Workspace.Unpushed(ctx, taskID, branch, base); err != nil {
+		run.log.Warn("look for unpushed commits of the task branch", "error", err)
+	} else if unpushed {
+		moved = true
+	}
+	return &moved
+}
+
+// movedTipPushed tells whether the tip moved as tipMoved says and the remote
+// holds it, or returns nil when that cannot be said. Ask after the push.
+func (r *Runner) movedTipPushed(ctx context.Context, run *run, taskID uuid.UUID, moved *bool, branch, base string) *bool {
+	if moved == nil {
+		return nil
+	}
+	unpushed, err := r.o.Workspace.Unpushed(ctx, taskID, branch, base)
+	if err != nil {
+		run.log.Warn("look whether the tip of the task branch is on the remote", "error", err)
+		return nil
+	}
+	pushed := *moved && !unpushed
+	return &pushed
+}
+
 // recoverRuns reads the run directories of earlier processes. A run without a
 // finished frame was running when the process ended. When it left a valid
 // result file, it is reported with that result and its branch is pushed.
@@ -453,9 +518,17 @@ func (r *Runner) finishRecovered(ctx context.Context, run *run, ref workspace.Ru
 		run.finish(wire.Finished{Result: &redacted})
 		return
 	}
+	var branch, base string
+	var known bool
+	// moved stays nil for a turn and without a known branch or start tip.
+	var moved *bool
+	if ref.InitiativeID == uuid.Nil {
+		if branch, base, known = r.o.Workspace.TaskBranch(ref.TaskID); known {
+			moved = r.tipMoved(ctx, run, ref.TaskID, readStartHead(run.log, ref.Dir), branch, base)
+		}
+	}
 	if valid {
 		redacted := run.redact(wire.PlaceResult, *result)
-		branch, base, known := r.o.Workspace.TaskBranch(ref.TaskID)
 		if !known {
 			msg += "; the branch of the task is unknown, it was not pushed"
 		} else {
@@ -466,8 +539,12 @@ func (r *Runner) finishRecovered(ctx context.Context, run *run, ref workspace.Ru
 				return // shut down: the next start recovers the run again
 			}
 			if err == nil {
+				tipPushed := r.movedTipPushed(ctx, run, ref.TaskID, moved, branch, base)
+				if ctx.Err() != nil {
+					return // as above
+				}
 				r.log.Warn("run ended with the runner and left a result", "run_id", ref.RunID)
-				run.finish(wire.Finished{Result: &redacted, Pushed: &pushed})
+				run.finish(wire.Finished{Result: &redacted, Pushed: &pushed, MovedTipPushed: tipPushed})
 				return
 			}
 			reportCommitSecrets(run, err)
@@ -475,8 +552,12 @@ func (r *Runner) finishRecovered(ctx context.Context, run *run, ref workspace.Ru
 		}
 	}
 	msg = run.redact(wire.PlaceError, msg)
+	tipPushed := r.movedTipPushed(ctx, run, ref.TaskID, moved, branch, base)
+	if ref.InitiativeID == uuid.Nil && ctx.Err() != nil {
+		return // a git read may have ended with the shutdown: the next start recovers the run again
+	}
 	// A valid result whose push failed is a failure of the run, not an interruption.
-	r.finishWithoutResult(ctx, run, wire.Finished{Error: &msg, Interrupted: !valid})
+	r.finishWithoutResult(ctx, run, wire.Finished{Error: &msg, Interrupted: !valid, MovedTipPushed: tipPushed})
 	r.log.Warn("run ended with the runner", "run_id", ref.RunID)
 }
 
@@ -711,6 +792,9 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start, earlier [
 			run.log.Warn("read the tip of the task branch", "error", err)
 		} else {
 			run.startHead = head
+			if err := writeRunMeta(dir, runMeta{StartHead: head}); err != nil {
+				run.log.Warn("keep the start tip of the run on disk", "error", err)
+			}
 		}
 	}
 
@@ -1308,20 +1392,7 @@ func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, ps *os.Pro
 	if out.exitNote != "" && !valid {
 		problems = append(problems, out.exitNote)
 	}
-	if run.startHead != "" {
-		if head, err := r.o.Workspace.Head(ctx, f.TaskID); err != nil {
-			run.log.Warn("read the tip of the task branch", "error", err)
-		} else {
-			moved := head != run.startHead
-			// Commits of an earlier run that were never pushed count as moved.
-			if unpushed, err := r.o.Workspace.Unpushed(ctx, f.TaskID, f.Branch, f.DefaultBranch); err != nil {
-				run.log.Warn("look for unpushed commits of the task branch", "error", err)
-			} else if unpushed {
-				moved = true
-			}
-			fin.BranchMoved = &moved
-		}
-	}
+	fin.BranchMoved = r.tipMoved(ctx, run, f.TaskID, run.startHead, f.Branch, f.DefaultBranch)
 	if valid && f.InitiativeID == uuid.Nil {
 		// Before the push, so it describes the tip that is pushed.
 		if id, err := r.o.Workspace.DiffIdentity(ctx, f.TaskID, f.Branch, f.DefaultBranch); err != nil {
@@ -1345,14 +1416,7 @@ func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, ps *os.Pro
 	fin.Result = result
 	// After the push, and for every ended run: the agent may have pushed the
 	// branch itself before its run failed.
-	if fin.BranchMoved != nil {
-		if unpushed, err := r.o.Workspace.Unpushed(ctx, f.TaskID, f.Branch, f.DefaultBranch); err != nil {
-			run.log.Warn("look whether the tip of the task branch is on the remote", "error", err)
-		} else {
-			pushed := *fin.BranchMoved && !unpushed
-			fin.MovedTipPushed = &pushed
-		}
-	}
+	fin.MovedTipPushed = r.movedTipPushed(ctx, run, f.TaskID, fin.BranchMoved, f.Branch, f.DefaultBranch)
 
 	// Only what the monitor saw while the agent ran counts. An agent that
 	// timed out, was stopped, crashed or was shut down is never read for a limit.
