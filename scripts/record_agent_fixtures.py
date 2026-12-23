@@ -71,6 +71,9 @@ PROMPT = "Reply with the word ready and stop."
 # gets it: the others do not read it.
 NO_UPDATE = {"AGY_CLI_DISABLE_AUTO_UPDATE": "true"}
 
+# How long a program that closed its terminal gets to end before it is killed.
+EXIT_GRACE_SECONDS = 1.0
+
 AUTOMATIC = ("version", "help", "signed-out", "headless-signed-out")
 HEADLESS = {
     "headless-signed-out": False,
@@ -203,6 +206,9 @@ def run_in_terminal(
 
     With relay the keys of the person go to the program and its output goes to the
     screen of the person. Without it the program runs for at most `seconds`.
+
+    The exit code is None when the program was killed: it was still running at the
+    time limit, or EXIT_GRACE_SECONDS after it closed the terminal.
     """
     pid, fd = pty.fork()
     if pid == 0:
@@ -216,6 +222,7 @@ def run_in_terminal(
         saved = termios.tcgetattr(sys.stdin.fileno())
         tty.setraw(sys.stdin.fileno())
     code = None
+    closed = False
     try:
         while relay or time.monotonic() < deadline:
             watched = [fd, sys.stdin.fileno()] if relay else [fd]
@@ -224,8 +231,10 @@ def run_in_terminal(
                 try:
                     chunk = os.read(fd, 65536)
                 except OSError:
+                    closed = True
                     break
                 if not chunk:
+                    closed = True
                     break
                 out += chunk
                 if relay:
@@ -236,6 +245,12 @@ def run_in_terminal(
         if saved is not None:
             termios.tcsetattr(sys.stdin.fileno(), termios.TCSADRAIN, saved)
         done, status = os.waitpid(pid, os.WNOHANG)
+        if done == 0 and closed:
+            # The terminal closes before the program can be reaped.
+            grace = time.monotonic() + EXIT_GRACE_SECONDS
+            while done == 0 and time.monotonic() < grace:
+                time.sleep(0.01)
+                done, status = os.waitpid(pid, os.WNOHANG)
         if done == 0:
             with contextlib.suppress(ProcessLookupError):
                 os.kill(pid, signal.SIGKILL)

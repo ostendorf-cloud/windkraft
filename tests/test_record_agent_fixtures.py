@@ -174,6 +174,29 @@ class AntigravityHeadlessTest(unittest.TestCase):
         self.assertEqual(recorder.AGENTS["codex"].home_dirs, (".codex",))
 
 
+class RunInTerminalTest(unittest.TestCase):
+    """The exit code of a program around the moment it closes the terminal."""
+
+    CLOSE = "exec </dev/null >/dev/null 2>&1"
+
+    def run_sh(self, script: str, seconds: float) -> tuple[bytes, int | None]:
+        with tempfile.TemporaryDirectory() as tmp:
+            return recorder.run_in_terminal(["sh", "-c", script], dict(os.environ), tmp, seconds)
+
+    def test_a_program_that_ends_after_it_closed_the_terminal_keeps_its_exit_code(self):
+        out, code = self.run_sh(f"echo 1.0; {self.CLOSE}; sleep 0.2; exit 0", 8)
+        self.assertIn(b"1.0", out)
+        self.assertEqual(code, 0)
+
+    def test_a_program_still_running_at_the_time_limit_has_no_exit_code(self):
+        _, code = self.run_sh("echo up; exec sleep 30", 0.5)
+        self.assertIsNone(code)
+
+    def test_a_program_that_closed_the_terminal_and_keeps_running_has_no_exit_code(self):
+        _, code = self.run_sh(f"echo up; {self.CLOSE}; exec sleep 30", 8)
+        self.assertIsNone(code)
+
+
 class CommittedFixturesTest(unittest.TestCase):
     def test_no_committed_fixture_holds_a_token_or_an_email_address(self):
         files = sorted(recorder.TESTDATA.glob("*/*.bin"))
