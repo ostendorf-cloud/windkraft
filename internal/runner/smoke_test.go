@@ -1,0 +1,161 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+//go:build !windows
+
+// No agent starts on Windows.
+
+package runner_test
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/ostendorf-cloud/windkraft/internal/runner"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
+)
+
+// smokeRig returns the options of a smoke run with the fake agent, which takes its one start from
+// a queue in the returned directory.
+func smokeRig(t *testing.T, mode, output string) (runner.Options, fakeAdapter, string) {
+	t.Helper()
+	dir := t.TempDir()
+	queue := mustJSON([]map[string]string{{"mode": mode, "output": output}})
+	if err := os.WriteFile(filepath.Join(dir, "queue.json"), []byte(queue), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ws, err := workspace.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws.Environ = func() []string { return append(os.Environ(), "FAKE_AGENT_DIR="+dir) }
+	options := runner.Options{
+		Workspace: ws, AgentEnv: []string{"FAKE_AGENT_DIR"}, TermGrace: time.Second,
+		GitHubToken: func(context.Context) (string, error) { return ghLogin, nil },
+	}
+	adapter := fakeAdapter{bin: testutil.BuildTool(t, "fakeagent")}
+	options.Adapters = append(options.Adapters, adapter)
+	return options, adapter, dir
+}
+
+// agentPID waits for the PID of the fake agent in the mode "hang".
+func agentPID(t *testing.T, dir string) int {
+	t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
+		if data, err := os.ReadFile(filepath.Join(dir, "agent.pid")); err == nil { //nolint:gosec // a file of this test
+			pid, err := strconv.Atoi(string(data))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return pid
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Error("the agent did not start")
+	return 0
+}
+
+func gone(pid int) bool { return errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) }
+
+func TestSmokePasses(t *testing.T) {
+	t.Parallel()
+	options, adapter, _ := smokeRig(t, "smoke", "")
+	if res := runner.Smoke(t.Context(), options, adapter, time.Minute); res != (runner.SmokeResult{}) {
+		t.Fatalf("problem %q\n%s", res.Problem, res.Screen)
+	}
+}
+
+func TestSmokeEndsAnAgentAtTheLimit(t *testing.T) {
+	t.Parallel()
+	options, adapter, dir := smokeRig(t, "hang", "")
+	res := runner.Smoke(t.Context(), options, adapter, time.Second)
+	if res.Problem != "no result within the limit of 1s" {
+		t.Errorf("problem %q", res.Problem)
+	}
+	if pid := agentPID(t, dir); !gone(pid) {
+		t.Errorf("the agent %d still runs", pid)
+	}
+}
+
+func TestSmokeEndsTheAgentOfACanceledContext(t *testing.T) {
+	t.Parallel()
+	options, adapter, dir := smokeRig(t, "hang", "")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	pid := make(chan int, 1)
+	go func() {
+		pid <- agentPID(t, dir)
+		cancel()
+	}()
+	res := runner.Smoke(ctx, options, adapter, time.Minute)
+	if res.Problem != "interrupted" {
+		t.Errorf("problem %q", res.Problem)
+	}
+	if p := <-pid; !gone(p) {
+		t.Errorf("the agent %d still runs", p)
+	}
+}
+
+func TestSmokeScreenHoldsNoSecret(t *testing.T) {
+	const planted = "value-of-a-secret-of-the-smoke-test"
+	t.Setenv("SMOKE_TEST_API_KEY", planted)
+	options, adapter, _ := smokeRig(t, "noresult", "the key is "+planted)
+	res := runner.Smoke(t.Context(), options, adapter, time.Minute)
+	if res.Problem != "the agent wrote no result file" {
+		t.Errorf("problem %q", res.Problem)
+	}
+	if !strings.Contains(res.Screen, "the key is ") || strings.Contains(res.Screen, planted) {
+		t.Errorf("screen:\n%s", res.Screen)
+	}
+}
+
+func TestSmokeBriefNamesNeitherTheTokenNorTheAnswer(t *testing.T) {
+	t.Parallel()
+	options, adapter, dir := smokeRig(t, "noresult", "")
+	runner.Smoke(t.Context(), options, adapter, time.Minute)
+	data, err := os.ReadFile(filepath.Join(dir, "brief-1.txt")) //nolint:gosec // a file of this test
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The path of the file the agent reads holds random IDs.
+	var brief strings.Builder
+	for i, part := range strings.Split(string(data), "`") {
+		if !strings.HasSuffix(part, "SKILL.md") {
+			brief.WriteString(part)
+		} else if i%2 != 1 {
+			t.Errorf("the path is not quoted: %q", part)
+		}
+	}
+	for _, not := range []string{"42", "smoke-"} {
+		if strings.Contains(brief.String(), not) {
+			t.Errorf("the brief holds %q:\n%s", not, brief.String())
+		}
+	}
+}
+
+// An agent can work the number out without python3, so the missing program fails the run.
+func TestSmokeNamesAMissingPython(t *testing.T) {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	if err := os.Symlink(git, filepath.Join(bin, "git")); err != nil {
+		t.Fatal(err)
+	}
+	options, adapter, _ := smokeRig(t, "smoke", "") // built before the PATH changes
+	t.Setenv("PATH", bin)
+	res := runner.Smoke(t.Context(), options, adapter, time.Minute)
+	if !strings.HasPrefix(res.Problem, "python3 is not found") || !strings.Contains(res.Screen, "agent start mode=smoke") {
+		t.Errorf("problem %q\n%s", res.Problem, res.Screen)
+	}
+}

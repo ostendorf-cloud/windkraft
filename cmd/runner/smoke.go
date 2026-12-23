@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package main
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/ostendorf-cloud/windkraft/internal/runner"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
+)
+
+// smokeLimit is how long the smoke run of one agent program may take.
+const smokeLimit = 3 * time.Minute
+
+// smokeSettings are the settings only check --run reads.
+type smokeSettings struct {
+	workDir  string
+	agentEnv []string
+}
+
+// smokeRuns starts every agent program that was found once, one after another, and returns a
+// problem for each that did not pass. It puts the last output of such a run into screens,
+// under its problem.
+//
+// It works in a root of its own below the work directory and removes it at the end, so a
+// running runner is never touched: a start removes the temporary folders of its root. The root
+// is below the work directory, because the trust dialog of Claude Code is accepted there.
+func (a *app) smokeRuns(ctx context.Context, s smokeSettings, adapters []agent.Adapter, screens map[string]string) []string {
+	ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+
+	fail := func(err error) []string { return []string{"the smoke run cannot start: " + err.Error()} }
+	if err := os.MkdirAll(s.workDir, 0o700); err != nil {
+		return fail(err)
+	}
+	root, err := os.MkdirTemp(s.workDir, "smoke-")
+	if err != nil {
+		return fail(err)
+	}
+	defer func() {
+		if err := os.RemoveAll(root); err != nil {
+			_, _ = fmt.Fprintln(a.stderr, "warning: remove the directory of the smoke run:", err)
+		}
+	}()
+	ws, err := workspace.New(root)
+	if err != nil {
+		return fail(err)
+	}
+	// No usage and no status line: the files of the service stay as they are.
+	options := runner.Options{Workspace: ws, Adapters: adapters, AgentEnv: s.agentEnv, Usage: false, Logger: slog.New(slog.DiscardHandler)}
+
+	var problems []string
+	for _, ad := range adapters {
+		if ad.Probe() != nil {
+			continue
+		}
+		if ctx.Err() != nil {
+			return append(problems, "the smoke run was interrupted before every agent program was started")
+		}
+		_, _ = fmt.Fprintf(a.stdout, "smoke run of %s started, it can take %d minutes\n", ad.Type(), int(smokeLimit.Minutes()))
+		res := runner.Smoke(ctx, options, ad, smokeLimit)
+		if res.Problem == "" {
+			_, _ = fmt.Fprintf(a.stdout, "smoke run of %s passed\n", ad.Type())
+			continue
+		}
+		problem := fmt.Sprintf("smoke run of %s failed: %s", ad.Type(), res.Problem)
+		problems = append(problems, problem)
+		screens[problem] = res.Screen
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	return problems
+}
