@@ -352,13 +352,14 @@ func (r *rebaseRig) writeUntracked(name string, ignored bool) string {
 		r.t.Fatal(err)
 	}
 	if ignored {
-		exclude := filepath.Join(r.ws.Root(), "mirrors", "example__shop", "info", "exclude")
+		exclude := filepath.Join(r.worktree, ".git", "info", "exclude")
 		if err := os.MkdirAll(filepath.Dir(exclude), 0o700); err != nil {
 			r.t.Fatal(err)
 		}
 		if err := os.WriteFile(exclude, []byte(name+"\n"), 0o600); err != nil {
 			r.t.Fatal(err)
 		}
+		testutil.Git(r.t, r.worktree, "check-ignore", "--quiet", name)
 	}
 	return path
 }
