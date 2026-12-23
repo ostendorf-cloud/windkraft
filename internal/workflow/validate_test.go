@@ -289,6 +289,7 @@ func TestDefaultWorkflowIsValidAndComplete(t *testing.T) {
 		"security":        {"approved": "next", "changes_requested": "implement"},
 		"ci":              {"ok": "next", "failed": "implement"},
 		"plan_approval":   {"approve": "next", "reject": "plan"},
+		"triage":          {"judged": "next", "duplicate": "canceled"},
 		"triage_approval": {"approve": "next", "reject": "canceled"},
 	} {
 		got := map[string]string{}
