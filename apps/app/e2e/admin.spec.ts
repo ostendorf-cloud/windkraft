@@ -1325,6 +1325,47 @@ test.describe('hosts', () => {
     expect(overflow).toBeLessThanOrEqual(0)
   })
 
+  test('a smoke run keeps the lines of its message apart at phone width', async ({ page }) => {
+    const lines = [
+      'warning: smoke run of codex failed: the agent wrote no result file',
+      `  ${'x'.repeat(80)}`,
+      'The service keeps running.',
+    ]
+    const host = {
+      id: '0192f0a0-0000-7000-8000-000000000005',
+      name: 'smoked',
+      connection: 'command',
+      address: null,
+      port: null,
+      login_user: null,
+      public_key: null,
+      login_state: 'none',
+      connected: true,
+      created_at: '2026-12-20T10:00:00Z',
+      updated_at: '2026-12-20T10:00:00Z',
+      last_operation: {
+        id: '0192f0a0-0000-7000-8000-000000000006',
+        host_id: '0192f0a0-0000-7000-8000-000000000005',
+        kind: 'update',
+        state: 'running',
+        steps: [{ key: 'smoke-run', state: 'succeeded', message: lines.join('\n') }],
+        started_at: '2026-12-20T10:00:00Z',
+      },
+    }
+    await page.route(/\/v1\/hosts(\?|$)/, (route) => route.fulfill({ json: { items: [host] } }))
+    await page.setViewportSize({ width: 375, height: 800 })
+    await page.goto('/en-US/hosts')
+    const step = page.getByTestId('host-step-smoke-run')
+    await expect(step).toContainText('Try each agent program')
+    // innerText holds the line breaks the browser draws.
+    const shown = await step.getByText('The service keeps running.').innerText()
+    expect(shown.split('\n').map((line) => line.trim())).toEqual(lines.map((line) => line.trim()))
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    )
+    expect(overflow).toBeLessThanOrEqual(0)
+  })
+
   test('a move shows that it runs through the service, not over SSH', async ({ page }) => {
     const step = { key: 'connect', state: 'succeeded', message: 'The machine is connected.' }
     const host = {

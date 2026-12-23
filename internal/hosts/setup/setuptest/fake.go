@@ -50,6 +50,9 @@ type Host struct {
 	CheckFails             string
 	// CheckOutput is what a check of the runner prints when it passes.
 	CheckOutput string
+	// SmokeExit, SmokeOutput and SmokeError are how the smoke run of the agent programs ends.
+	SmokeExit               int
+	SmokeOutput, SmokeError string
 	// FailPlugin makes the install of a plugin fail with this output.
 	FailPlugin string
 	// Installed is the content of installed_plugins.json.
@@ -653,6 +656,8 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 			f.remove(p)
 		}
 		return ok
+	case strings.Contains(cmd, "windkraft-runner check --run"):
+		return hoststest.Answer{Code: f.SmokeExit, Out: f.SmokeOutput, Err: f.SmokeError}
 	case strings.Contains(cmd, "windkraft-runner check"):
 		if f.CheckFails != "" {
 			return hoststest.Answer{Code: 1, Out: f.CheckFails}

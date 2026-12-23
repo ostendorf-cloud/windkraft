@@ -57,6 +57,7 @@ distribution:
   - gpg
   - libc6-dev
   - make
+  - python3
   - unzip
 
 # The libraries of Chromium (what `playwright install-deps chromium` installs),

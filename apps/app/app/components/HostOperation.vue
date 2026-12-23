@@ -74,7 +74,10 @@ function seconds(step: Schemas['HostStep']): string {
             {{ label(step.key) }}
             <span class="sr-only">: {{ t(`host.step.state.${step.state}`) }}</span>
           </p>
-          <p v-if="step.message" class="break-words text-muted-foreground">{{ step.message }}</p>
+          <!-- A message can have several lines, such as warnings with the screen of a program. -->
+          <p v-if="step.message" class="break-words whitespace-pre-line text-muted-foreground">
+            {{ step.message }}
+          </p>
         </div>
         <span v-if="seconds(step)" class="shrink-0 text-muted-foreground tabular-nums">{{
           seconds(step)

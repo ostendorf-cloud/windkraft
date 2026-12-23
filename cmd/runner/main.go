@@ -78,7 +78,9 @@ type app struct {
 	repositoryDir string
 	// smoke is the flag --run of check.
 	smoke bool
-	flags config.Sources
+	// signedInOnly is the flag --signed-in-only of check.
+	signedInOnly bool
+	flags        config.Sources
 }
 
 func (a *app) command() *cobra.Command {
@@ -122,6 +124,7 @@ func (a *app) command() *cobra.Command {
 	}
 	checkCmd.Flags().StringVar(&a.repositoryDir, "repository-dir", "", "a clone of a repository: also verify that the plugins it enables are loaded")
 	checkCmd.Flags().BoolVar(&a.smoke, "run", false, "also start every agent program that was found once and check that it can work, which spends quota")
+	checkCmd.Flags().BoolVar(&a.signedInOnly, "signed-in-only", false, "with --run, leave out an agent program that says it is not signed in")
 	root.AddCommand(&cobra.Command{
 		Use:   "run",
 		Short: "Connect to the server and run work (the default)",
@@ -214,6 +217,9 @@ func (a *app) run(cmd *cobra.Command, _ []string) error {
 }
 
 func (a *app) check(cmd *cobra.Command, _ []string) error {
+	if a.signedInOnly && !a.smoke {
+		return errors.New("--signed-in-only works only together with --run")
+	}
 	if a.smoke {
 		if err := runner.PlatformProblem(); err != nil {
 			return a.fail(err)
@@ -232,7 +238,7 @@ func (a *app) check(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return a.fail(err)
 	}
-	var smoke smokeSettings
+	smoke := smokeSettings{signedInOnly: a.signedInOnly}
 	if a.smoke {
 		if smoke.workDir, err = config.ResolveWorkDir(a.flags, file, a.lookup); err != nil {
 			return a.fail(err)

@@ -126,6 +126,19 @@ func Smoke(ctx context.Context, o Options, adapter agent.Adapter, limit time.Dur
 	return res
 }
 
+// SignedOut reports whether the program of an adapter says that nobody is signed in, asked with
+// the environment of a run. A program that cannot say, or whose status command fails, counts as
+// signed in: a broken program must not hide behind it.
+func SignedOut(ctx context.Context, o Options, adapter agent.Adapter) bool {
+	reporter, ok := adapter.(agent.SignInReporter)
+	if !ok {
+		return false
+	}
+	r := New(o)
+	defer r.cancelWork()
+	return reporter.SignInStatus(ctx, r.signInEnv(adapter)).State == agent.StateSignedOut
+}
+
 // writeSmokeSkill writes the file the agent has to read, with a random token, and returns it.
 func writeSmokeSkill(path string) (string, error) {
 	random := make([]byte, 8)

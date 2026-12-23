@@ -27,7 +27,7 @@ type drainConfig struct {
 	reserve time.Duration
 }
 
-var defaultDrain = drainConfig{poll: 15 * time.Second, max: 20 * time.Minute, reserve: 15 * time.Minute}
+var defaultDrain = drainConfig{poll: 15 * time.Second, max: 20 * time.Minute, reserve: 26 * time.Minute}
 
 // budget is how long the wait may last: the longest wait, but never so long that less than
 // reserve is left of the time limit of ctx.
@@ -46,7 +46,8 @@ const msgRunStillActive = "A run is still active on the runner. Disable the runn
 
 // UpdateSteps returns the steps that bring a host that was set up from here to the versions of this
 // server: the system check, the guard, then the packages, uv, the agents, the runner binary, the git
-// access to GitHub and the unit of the runner. It changes neither the configuration nor the other
+// access to GitHub and the unit of the runner, the restart, the check of the runner, the enable and
+// the smoke run of the agent programs. It changes neither the configuration nor the other
 // units, and no drop-in. Of the logins it rewrites only the git credential file, when the setup had
 // written one.
 // When the host is out of date, login holds the store and the update brings the host to it.
@@ -81,7 +82,8 @@ func (s *Setup) UpdateSteps(t ops.Target, hostID uuid.UUID, login *ops.HostLogin
 	for _, a := range after {
 		steps = append(steps, runnerStaysDisabled(a))
 	}
-	return steps, nil
+	// After enable, so that no work waits for it, and without the note: the runner is enabled.
+	return append(steps, st.smokeRunStep()), nil
 }
 
 // runnerStaysDisabled adds the note to every way a step can fail.

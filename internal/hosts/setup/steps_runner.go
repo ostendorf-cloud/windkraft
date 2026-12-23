@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"go.yaml.in/yaml/v4"
 
@@ -258,4 +259,174 @@ func (st *state) runnerCheckApply(ctx context.Context) error {
 	}
 	st.checked, st.checkNote = true, note
 	return nil
+}
+
+// --- smoke run ---
+
+// smokeConfig is how long the smoke run of the agent programs may take.
+type smokeConfig struct {
+	// program is the time for each chosen program, extra the time for what runs before them.
+	program, extra time.Duration
+	// grace is how much longer windkraft waits than systemd, so that systemd ends the run first.
+	grace time.Duration
+	// now is the clock that tells whether the time limit ended the run.
+	now func() time.Time
+}
+
+var defaultSmoke = smokeConfig{program: 3 * time.Minute, extra: time.Minute, grace: time.Minute, now: time.Now}
+
+// smokeRunStep keeps the message of its check, as runnerCheckStep does.
+func (st *state) smokeRunStep() ops.Step {
+	s := st.step("smoke-run", st.smokeRunCheck, st.smokeRunApply)
+	s.KeepMessage = true
+	return s
+}
+
+func (st *state) smokeRunCheck(context.Context) (bool, string, error) {
+	if st.smokeNote != "" {
+		return true, st.smokeNote, nil
+	}
+	return false, "The smoke run did not run yet.", nil
+}
+
+// smokeRunCommand starts the check with the smoke run in a unit of its own, with the user, the
+// environment and the restrictions of the service. systemd reads the environment files itself, so
+// no login gets into a command line, and ends the agents after limit, also when the connection of
+// windkraft is gone.
+func smokeRunCommand(limit time.Duration) string {
+	cmd := []string{"systemd-run", "--quiet", "--collect", "--wait", "--pipe"}
+	properties := append(serviceEnvironment(), serviceRestrictions()...)
+	properties = append(properties, fmt.Sprintf("RuntimeMaxSec=%d", int(limit.Seconds())), "TimeoutStopSec=30")
+	for _, p := range properties {
+		cmd = append(cmd, "--property="+ops.Quote(p))
+	}
+	cmd = append(cmd, optDir+"/current/windkraft-runner", "check", "--run", "--signed-in-only", "--config", configPath)
+	return strings.Join(cmd, " ")
+}
+
+// smokeRunApply starts every chosen agent program once. A failure is a warning in the message:
+// the step fails only when the time of the whole operation has ended.
+func (st *state) smokeRunApply(ctx context.Context) error {
+	programs := len(st.chosenAgents())
+	if claudeChosen(st.body.Agents) {
+		programs++
+	}
+	if programs == 0 {
+		st.smokeNote = "There is no agent program, so no smoke run ran."
+		return nil
+	}
+	cfg := st.s.smoke
+	limit := time.Duration(programs)*cfg.program + cfg.extra
+	cctx, cancel := context.WithTimeout(ctx, limit+cfg.grace)
+	defer cancel()
+	start := cfg.now()
+	res, err := st.h.sudo(cctx, smokeRunCommand(limit), nil)
+	if ctx.Err() != nil {
+		return fmt.Errorf("the smoke run was stopped: %w", ctx.Err())
+	}
+	st.smokeNote = st.h.smokeMessage(res, err, limit, cfg.now().Sub(start) >= limit)
+	return nil
+}
+
+const (
+	// smokeScreen is how many screen lines of a failed program a message keeps.
+	smokeScreen = 5
+	// smokeProblemRunes and smokeLineRunes cut a problem line and a screen line.
+	smokeProblemRunes = 200
+	smokeLineRunes    = 80
+)
+
+// smokeReport is what check --run printed about the smoke run.
+type smokeReport struct {
+	// passed counts the programs that passed, leftOut names the ones that are not signed in.
+	passed  int
+	leftOut []string
+	// warnings hold a line for each problem, each followed by the last screen lines of its program.
+	warnings []string
+	// old says that the runner does not know a flag of the command.
+	old bool
+}
+
+// readSmokeReport reads the output of check --run. The screen lines of a problem are the indented
+// lines below it.
+func readSmokeReport(out string) smokeReport {
+	var r smokeReport
+	var screen []string
+	inProblem := false
+	flush := func() {
+		r.warnings = append(r.warnings, screen[max(0, len(screen)-smokeScreen):]...)
+		screen, inProblem = nil, false
+	}
+	for line := range strings.SplitSeq(out, "\n") {
+		if inProblem && strings.HasPrefix(line, "  ") {
+			screen = append(screen, "  "+clip(line[2:], smokeLineRunes))
+			continue
+		}
+		flush()
+		if problem, ok := strings.CutPrefix(line, "problem: "); ok {
+			r.warnings = append(r.warnings, clip("warning: "+problem, smokeProblemRunes))
+			inProblem = true
+			continue
+		}
+		if strings.HasPrefix(line, "error: unknown flag:") {
+			r.old = true
+		}
+		rest, ok := strings.CutPrefix(line, "smoke run of ")
+		if !ok {
+			continue
+		}
+		if name, ok := strings.CutSuffix(rest, " left out: it is not signed in"); ok {
+			r.leftOut = append(r.leftOut, name)
+		} else if strings.HasSuffix(rest, " passed") {
+			r.passed++
+		}
+	}
+	flush()
+	return r
+}
+
+// clip cuts a text after n characters.
+func clip(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n])
+	}
+	return s
+}
+
+// smokeMessage is the message of the step for how the command ended. It reads the whole output
+// and not only the end that other messages keep, which would drop the problem lines.
+func (h host) smokeMessage(res ops.Result, err error, limit time.Duration, timedOut bool) string {
+	out := h.hide(res.Stderr + "\n" + res.Stdout)
+	r := readSmokeReport(out)
+	leftOut := ""
+	if len(r.leftOut) > 0 {
+		leftOut = "Not tried, because not signed in: " + strings.Join(r.leftOut, ", ") +
+			`. Sign in, then run Update, or "windkraft-runner check --run" on the host as the user ` + runnerUser + "."
+	}
+	var lines []string
+	switch {
+	case err == nil && res.ExitCode == 0:
+		switch {
+		case leftOut == "":
+			return "Each agent program passed its smoke run."
+		case r.passed == 0:
+			return leftOut
+		}
+		return "The other agent programs passed their smoke run.\n" + leftOut
+	case timedOut:
+		lines = append([]string{fmt.Sprintf("warning: the smoke run took longer than %d minutes", int(limit.Minutes()))}, r.warnings...)
+	case err != nil:
+		lines = []string{"warning: the smoke run could not run: " + tail(h.hide(err.Error()))}
+	case len(r.warnings) > 0:
+		lines = r.warnings
+	case r.old:
+		return "The installed runner has no smoke run yet, so none ran."
+	default:
+		lines = []string{"warning: the smoke run could not run: " + tail(out)}
+	}
+	if leftOut != "" {
+		lines = append(lines, leftOut)
+	}
+	lines = append(lines, `The service keeps running. Fix the cause, then run "windkraft-runner check --run" as the user `+runnerUser+", or run Update.")
+	return strings.Join(lines, "\n")
 }

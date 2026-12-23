@@ -70,7 +70,7 @@ func TestSecondSetupRunsNothingThatChanges(t *testing.T) {
 	}
 	for _, s := range steps {
 		switch s.Key {
-		case "connect", "privileges", "os", "arch", "systemd", "disk", "plugins", "sign-in":
+		case "connect", "privileges", "os", "arch", "systemd", "disk", "plugins", "sign-in", "smoke-run":
 			continue
 		}
 		if !strings.Contains(s.Message, "already done") {
