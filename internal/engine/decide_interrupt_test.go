@@ -131,6 +131,41 @@ func TestRunnerReturned(t *testing.T) {
 			if (ch.Effects.OpenCheck != nil) != (status == "checking") {
 				t.Errorf("check = %+v", ch.Effects.OpenCheck)
 			}
+			if ch.Effects.Inbox {
+				t.Error("a task that continues has no new item for the inbox")
+			}
+		})
+	}
+	withoutPullRequest := waiting("ci", engine.ReasonRunnerLost)
+	withoutPullRequest.PullRequestURL = nil
+	for name, tc := range map[string]struct {
+		task          engine.Task
+		state, reason string
+	}{
+		"human step":                 {waiting("plan_ok", engine.ReasonRunnerLost), "active", ""},
+		"step not in the workflow":   {waiting("gone", engine.ReasonRunnerLost), "needs_attention", engine.ReasonStepMissing},
+		"check without pull request": {withoutPullRequest, "needs_attention", engine.ReasonCheckError},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ch := decide(t, tc.task, flow(), returned(runner))
+			got := ch.Task
+			reason := ""
+			if got.AttentionReason != nil {
+				reason = *got.AttentionReason
+			}
+			if got.State != tc.state || reason != tc.reason {
+				t.Errorf("task = %+v, want %s %s", got, tc.state, tc.reason)
+			}
+			if tc.state == "active" {
+				at(t, ch, "plan_ok", "waiting_for_person")
+				if ch.Effects.OpenRequest == nil {
+					t.Error("no new request")
+				}
+			}
+			if !ch.Effects.Inbox {
+				t.Error("a task that needs a person has no new item for the inbox")
+			}
 		})
 	}
 	for name, tc := range map[string]struct {
