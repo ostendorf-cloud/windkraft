@@ -389,6 +389,9 @@ func loadToken(direct, file string) (Secret, error) {
 	return Secret(token), nil
 }
 
+// ValidateServerURL refuses a server URL over which a token would travel in clear text.
+func ValidateServerURL(raw string) error { return validateServerURL(raw) }
+
 func validateServerURL(raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" {
