@@ -98,7 +98,7 @@
     },
     "triage": {
       "title": "Triage für Aufgaben von Agenten",
-      "text": "Im Standard-Workflow beurteilt ein Agent eine solche Aufgabe, und du gibst sie frei, bevor sie läuft. Agenten können auch Änderungen an windkraft selbst vorschlagen. Jeder Vorschlag wird zu einer Aufgabe."
+      "text": "Im Standard-Workflow beurteilt ein Agent eine solche Aufgabe, und du gibst sie frei, bevor sie läuft. Agenten können auch Änderungen an windkraft selbst vorschlagen. Jeder Vorschlag wird zu einer Aufgabe. Eine Wiederholung wird geschlossen und beim Original gezählt."
     },
     "scheduler": {
       "title": "Prioritäten und Limits",
