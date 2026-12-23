@@ -336,6 +336,49 @@ test.describe('what blocks runs', () => {
       await remove(page, created)
     }
   })
+
+  test('the metrics of a deleted runner are not read again', async ({ page }) => {
+    const account = unique('unbilled')
+    const created: { runner?: Runner; account?: string } = {}
+    let release = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await page.goto('/en-US')
+    try {
+      await block(page, account, created)
+      const { id, name } = created.runner!
+      const metrics = `/v1/runners/${id}/metrics`
+
+      // Installed only now: the stream of the first page is not held.
+      await page.route('**/v1/events', async (route) => {
+        await held
+        await route.continue()
+      })
+      const firstRead = page.waitForResponse((response) => new URL(response.url()).pathname === metrics)
+      await page.reload()
+      await (await firstRead).finished()
+      const card = page.getByTestId('overview-host').filter({ hasText: name })
+      await expect(card).toBeVisible()
+
+      // Without the stream the page does not learn of the delete.
+      await remove(page, created)
+      created.runner = undefined
+      created.account = undefined
+
+      const reads: string[] = []
+      page.on('request', (request) => {
+        if (new URL(request.url()).pathname === metrics) reads.push(request.url())
+      })
+      // The open of the stream reads everything again.
+      release()
+      await expect(card).toHaveCount(0)
+      expect(reads).toEqual([])
+    } finally {
+      release()
+      await remove(page, created)
+    }
+  })
 })
 
 test.describe('accounts of a runner', () => {

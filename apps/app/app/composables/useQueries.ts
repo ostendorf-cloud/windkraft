@@ -497,7 +497,11 @@ export function useRunnerLoginQuery() {
   })
 }
 
-/** The samples of the host of a runner in buckets. Runner events refresh it: the key starts with `runners`. */
+/**
+ * The samples of the host of a runner in buckets. Runner events refresh it: the key starts with `runners`.
+ * A read waits for a read of the runner list that is in flight: the metrics of a deleted runner
+ * answer 404, and its card is there until the new list arrives.
+ */
 export function useRunnerMetricsQuery(
   id: MaybeRefOrGetter<string | null>,
   range: MaybeRefOrGetter<MetricsRange>,
@@ -506,13 +510,23 @@ export function useRunnerMetricsQuery(
   return useQuery({
     key: () => ['runners', toValue(id), 'metrics', toValue(range)],
     enabled: () => toValue(id) !== null,
-    query: async ({ signal }) =>
-      body(
+    query: async ({ signal, queryCache }) => {
+      // One invalidation starts all its reads in the same tick, in any order.
+      await Promise.resolve()
+      const list = queryCache.get(['runners'])?.pending
+      if (list) {
+        await list.refreshCall.catch(() => {})
+        // The card of a runner that is gone unmounts now, and that aborts this read.
+        await nextTick()
+      }
+      signal.throwIfAborted()
+      return body(
         await $api.GET('/runners/{runner_id}/metrics', {
           params: { path: { runner_id: toValue(id) ?? '' }, query: { range: toValue(range) } },
           signal,
         }),
-      ),
+      )
+    },
   })
 }
 
