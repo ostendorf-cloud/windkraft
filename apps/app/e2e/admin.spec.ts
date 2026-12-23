@@ -331,6 +331,8 @@ test.describe('priority groups', () => {
         await page.getByRole('button', { name: remove }).click()
         const dialog = page.getByRole('alertdialog')
         await expect(dialog).toBeVisible()
+        // The dialog fades in. Until that ends, axe reads its texts with too little contrast.
+        await dialog.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)))
         expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0)
         for (const button of await dialog.getByRole('button').all()) {
           await expect(button).toBeInViewport({ ratio: 1 })
