@@ -55,14 +55,6 @@ func TestAFurtherAccountGetsNoLoginVariableOfTheService(t *testing.T) {
 	}
 }
 
-// An access token is no API key: the kind of the default login keeps its meaning.
-func TestTheKeyVariablesOfCodexStayTheTwoKeys(t *testing.T) {
-	t.Parallel()
-	if want := []string{"OPENAI_API_KEY", "CODEX_API_KEY"}; !slices.Equal(codexKeys, want) {
-		t.Errorf("codexKeys = %v, want %v", codexKeys, want)
-	}
-}
-
 func TestTheDefaultLoginKeepsItsEnvironment(t *testing.T) {
 	t.Parallel()
 	env := []string{"ANTHROPIC_CONFIG_DIR=/profiles", "CLAUDE_SECURESTORAGE_CONFIG_DIR=/store"}

@@ -96,22 +96,25 @@ func valueEnv(env []string, ok func(value string) bool, names ...string) bool {
 
 // statusResult is the outcome of a status command.
 type statusResult struct {
-	out      []byte
+	out []byte
+	// errOut is standard error. It can hold a masked key: it stays in memory and is never logged,
+	// returned or put into an error.
+	errOut   []byte
 	exit     int
 	timedOut bool
 	failed   bool // the command did not start or ended in a way that says nothing
 }
 
 // runStatus runs a status command with the given environment and the timeout
-// of a status. The output stays in memory.
+// of a status. Both outputs stay in memory.
 func runStatus(ctx context.Context, env []string, path string, args ...string) statusResult {
 	cctx, cancel := context.WithTimeout(ctx, SignInTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(cctx, path, args...) //nolint:gosec // The program is the one of the adapter and the arguments are fixed.
 	cmd.Env = env
 	cmd.WaitDelay = waitDelay
-	var out bytes.Buffer
-	cmd.Stdout = &out
+	var out, errOut bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errOut
 	err := cmd.Run()
 	if cctx.Err() != nil {
 		return statusResult{timedOut: true}
@@ -119,12 +122,22 @@ func runStatus(ctx context.Context, env []string, path string, args ...string) s
 	var exitErr *exec.ExitError
 	switch {
 	case err == nil:
-		return statusResult{out: out.Bytes()}
+		return statusResult{out: out.Bytes(), errOut: errOut.Bytes()}
 	case errors.As(err, &exitErr) && exitErr.ExitCode() >= 0:
-		return statusResult{out: out.Bytes(), exit: exitErr.ExitCode()}
+		return statusResult{out: out.Bytes(), errOut: errOut.Bytes(), exit: exitErr.ExitCode()}
 	default:
 		return statusResult{failed: true}
 	}
+}
+
+// errLine tells whether a line of standard error starts with prefix.
+func (r statusResult) errLine(prefix string) bool {
+	for line := range bytes.Lines(r.errOut) {
+		if bytes.HasPrefix(line, []byte(prefix)) {
+			return true
+		}
+	}
+	return false
 }
 
 // failedStatus is the status for a command that gave no usable answer.
@@ -192,13 +205,21 @@ func (c Claude) SignInStatus(ctx context.Context, env []string) SignInStatus {
 	return ParseClaudeStatus(r.out)
 }
 
-// codexKeys are the variables that hand Codex an API key.
-var codexKeys = []string{"OPENAI_API_KEY", "CODEX_API_KEY"}
+// codexKey is the variable whose API key `codex exec` uses, before any stored login. It does not use
+// OPENAI_API_KEY (checked with Codex CLI 0.179.0).
+const codexKey = "CODEX_API_KEY"
 
-// SignInStatus runs `codex login status`. It ignores the key variables, so the
-// adapter looks for them itself and reports the kind api_key.
+// SignInStatus runs `codex login status`. The command ignores codexKey, so the adapter looks for it
+// itself. It writes its answer to standard error: a stored API key shows only there. With codexKey
+// set, exit 1 counts as signed in only for `Not logged in`, because Codex also exits 1 when it
+// cannot start or cannot load its configuration.
 func (c Codex) SignInStatus(ctx context.Context, env []string) SignInStatus {
-	return runStatus(ctx, env, c.Binary, "login", "status").exitStatus(presentEnv(env, codexKeys...))
+	r := runStatus(ctx, env, c.Binary, "login", "status")
+	keyed := presentEnv(env, codexKey)
+	if keyed && r.exit == 1 && r.errLine("Not logged in") {
+		return SignInStatus{State: StateSignedIn, Kind: KindAPIKey}
+	}
+	return r.exitStatus(keyed || r.errLine("API key configured"))
 }
 
 // agyKeys are the variables that make agy use a key instead of a login.

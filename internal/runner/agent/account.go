@@ -54,12 +54,13 @@ var claudeLoginVars = []string{
 	"CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_GATEWAY_AUTH", "CLAUDE_CODE_USE_MANTLE", "CLAUDE_CODE_USE_VERTEX",
 }
 
-// codexLoginVars are the same for Codex: the keys, an access token and workload identity. They are
-// not codexKeys, which also tell that the default login uses an API key.
-var codexLoginVars = append([]string{
-	"CODEX_ACCESS_TOKEN", "OPENAI_FEDERATION_RULE_ID", "OPENAI_IDENTITY_TOKEN_FILE",
-	"OPENAI_IDENTITY_TOKEN_SOURCE", "OPENAI_SPIFFE_AUDIENCE", "OPENAI_WORKLOAD_IDENTITY_CONTEXT",
-}, codexKeys...)
+// codexLoginVars are the same for Codex: the keys, an access token and workload identity.
+// OPENAI_API_KEY is one of them although `codex exec` does not use it for its default login.
+var codexLoginVars = []string{
+	codexKey, "OPENAI_API_KEY", "CODEX_ACCESS_TOKEN", "OPENAI_FEDERATION_RULE_ID",
+	"OPENAI_IDENTITY_TOKEN_FILE", "OPENAI_IDENTITY_TOKEN_SOURCE", "OPENAI_SPIFFE_AUDIENCE",
+	"OPENAI_WORKLOAD_IDENTITY_CONTEXT",
+}
 
 // ForLogin returns Claude Code with the login in dir. The status line of the
 // account has a file of its own, so the limits of two accounts stay apart.
