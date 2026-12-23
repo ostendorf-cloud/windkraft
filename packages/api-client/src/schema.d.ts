@@ -307,6 +307,85 @@ export interface paths {
         patch: operations["updateProject"];
         trace?: never;
     };
+    "/priority-groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the priority groups
+         * @description Returns every priority group in its order. The list has no paging, because there are at most 50.
+         */
+        get: operations["listPriorityGroups"];
+        put?: never;
+        /**
+         * Create a priority group
+         * @description The new group is the last one. There are at most 50 groups, one more is
+         *     refused with `invalid_state`. A name in use answers `validation_failed`
+         *     with `not_unique` on `name`.
+         */
+        post: operations["createPriorityGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/priority-groups/{priority_group_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                priority_group_id: components["parameters"]["PriorityGroupId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a priority group
+         * @description Also with projects in it. They are then without a group and count as in
+         *     the last one, and the groups behind move one number up.
+         */
+        delete: operations["deletePriorityGroup"];
+        options?: never;
+        head?: never;
+        /**
+         * Change a priority group
+         * @description Changes the name, the position or both. The other groups move up or down,
+         *     so the numbers stay 1 to n. A position outside 1 to n answers
+         *     `validation_failed` with `out_of_range` on `position`.
+         */
+        patch: operations["updatePriorityGroup"];
+        trace?: never;
+    };
+    "/projects/{project_id}/priority-group": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set the priority group of a project
+         * @description Puts the project into the group, or takes it out with `null`. A project
+         *     is in at most one group. An unknown group answers `validation_failed` on
+         *     `priority_group_id`.
+         */
+        put: operations["setProjectPriorityGroup"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/projects/{project_id}/lift-merge-hold": {
         parameters: {
             query?: never;
@@ -1880,7 +1959,12 @@ export interface paths {
          * List what waits for a person or the orchestrator
          * @description Returns the tasks that wait on a human step, the tasks in
          *     `needs_attention` and the open proposals of the orchestrator.
-         *     Highest priority first, then longest waiting. `total` is the number of
+         *     Ordered by the place from the priority group of the project and the
+         *     priority of the task, then longest waiting. A task with the priority
+         *     `urgent` stands first. A proposal stands with its task, and one without a
+         *     task as a task with the priority `normal` of a project without a group.
+         *     Without priority groups the order is the priority, then longest waiting.
+         *     `total` is the number of
          *     matching items. An omitted audience includes both. `audience` says who
          *     acts next: `person` or `orchestrator`. Proposals wait for a person. A
          *     proposal on a task that waits for a person already adds no item: the
@@ -3222,7 +3306,7 @@ export interface components {
          * @example unknown_step
          * @enum {string}
          */
-        FieldErrorCode: "required" | "invalid_format" | "too_long" | "too_short" | "out_of_range" | "not_unique" | "unknown_step" | "unknown_provider_account" | "name_in_history" | "provider_account_mismatch" | "invalid_model" | "invalid_thinking" | "unknown_runner" | "unknown_workflow" | "reserved_key" | "outcomes_do_not_fit" | "not_a_queue_step" | "not_in_repository" | "in_use" | "unknown_project" | "archived_project" | "invalid_repository_url" | "invalid_ref" | "unknown_task" | "task_canceled" | "dependency_cycle";
+        FieldErrorCode: "required" | "invalid_format" | "too_long" | "too_short" | "out_of_range" | "not_unique" | "unknown_step" | "unknown_provider_account" | "name_in_history" | "provider_account_mismatch" | "invalid_model" | "invalid_thinking" | "unknown_runner" | "unknown_workflow" | "unknown_priority_group" | "reserved_key" | "outcomes_do_not_fit" | "not_a_queue_step" | "not_in_repository" | "in_use" | "unknown_project" | "archived_project" | "invalid_repository_url" | "invalid_ref" | "unknown_task" | "task_canceled" | "dependency_cycle";
         User: {
             /** Format: uuid */
             id: string;
@@ -3317,6 +3401,11 @@ export interface components {
             /** @description The level a new task of the project starts with. Changing it does not change existing tasks. */
             default_ask_level: components["schemas"]["AskLevel"];
             push_rule: components["schemas"]["PushRule"];
+            /**
+             * Format: uuid
+             * @description The priority group of the project. `null` without one of its own.
+             */
+            priority_group_id: string | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -3392,6 +3481,56 @@ export interface components {
             require_signature: boolean;
             /** @default [] */
             blocked_paths: string[];
+        };
+        PriorityGroup: {
+            /** Format: uuid */
+            id: string;
+            /** @example Customer work */
+            name: string;
+            /**
+             * @description The number of the group, its place in the list.
+             * @example 1
+             */
+            position: number;
+            /**
+             * @description The projects of the group that are not archived.
+             * @example 2
+             */
+            project_count: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        PriorityGroupList: {
+            items: components["schemas"]["PriorityGroup"][];
+        };
+        PriorityGroupCreate: {
+            /** @example Customer work */
+            name: string;
+        };
+        PriorityGroupUpdate: {
+            /** @example Customer work */
+            name?: string;
+            /** @example 1 */
+            position?: number;
+        };
+        ProjectPriorityGroup: {
+            /**
+             * Format: uuid
+             * @description `null` takes the project out of its group.
+             */
+            priority_group_id: string | null;
+        };
+        /** @description The priority group a task counts in. */
+        PriorityGroupPlace: {
+            /** @example 3 */
+            number: number;
+            /**
+             * @description `null` when the project has no group of its own and counts as in the last one.
+             * @example Customer work
+             */
+            name: string | null;
         };
         ProjectCreate: {
             name: string;
@@ -4197,6 +4336,8 @@ export interface components {
             /** @example Add cursor pagination to the order list */
             title: string;
             priority: components["schemas"]["Priority"];
+            /** @description The priority group of the project of the task. `null` while there are no priority groups. */
+            priority_group: components["schemas"]["PriorityGroupPlace"] | null;
             state: components["schemas"]["TaskState"];
             /** @description The step the task stands on, or stood on when it left `active`. */
             step_key?: (string & components["schemas"]["StepKey"]) | null;
@@ -7321,6 +7462,7 @@ export interface components {
         IncomingItemId: string;
         ApiTokenId: string;
         ProjectId: string;
+        PriorityGroupId: string;
         WorkflowId: string;
         ProviderAccountName: string;
         HostId: string;
@@ -7730,6 +7872,176 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ProjectUpdate"];
+            };
+        };
+        responses: {
+            /** @description The project. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listPriorityGroups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The groups. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "id": "01972f3a-8c1e-7b30-9f51-2d6f4a1c9e07",
+                     *           "name": "Customer work",
+                     *           "position": 1,
+                     *           "project_count": 2,
+                     *           "created_at": "2026-01-05T09:00:00Z",
+                     *           "updated_at": "2026-01-05T09:00:00Z"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PriorityGroupList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createPriorityGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "name": "Customer work"
+                 *     }
+                 */
+                "application/json": components["schemas"]["PriorityGroupCreate"];
+            };
+        };
+        responses: {
+            /** @description The group. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "01972f3a-8c1e-7b30-9f51-2d6f4a1c9e07",
+                     *       "name": "Customer work",
+                     *       "position": 1,
+                     *       "project_count": 2,
+                     *       "created_at": "2026-01-05T09:00:00Z",
+                     *       "updated_at": "2026-01-05T09:00:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PriorityGroup"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    deletePriorityGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                priority_group_id: components["parameters"]["PriorityGroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The group is deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    updatePriorityGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                priority_group_id: components["parameters"]["PriorityGroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "position": 1
+                 *     }
+                 */
+                "application/json": components["schemas"]["PriorityGroupUpdate"];
+            };
+        };
+        responses: {
+            /** @description The group. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "01972f3a-8c1e-7b30-9f51-2d6f4a1c9e07",
+                     *       "name": "Customer work",
+                     *       "position": 1,
+                     *       "project_count": 2,
+                     *       "created_at": "2026-01-05T09:00:00Z",
+                     *       "updated_at": "2026-01-05T09:00:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PriorityGroup"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    setProjectPriorityGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "priority_group_id": "01972f3a-8c1e-7b30-9f51-2d6f4a1c9e07"
+                 *     }
+                 */
+                "application/json": components["schemas"]["ProjectPriorityGroup"];
             };
         };
         responses: {

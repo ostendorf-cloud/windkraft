@@ -64,6 +64,39 @@ test.describe('projects', () => {
   })
 })
 
+test.describe('priority groups', () => {
+  test('a group is created, a project is put into it and a task shows its place', async ({ page }) => {
+    const project = unique('grouped')
+    const title = unique('Placed task')
+    const group = unique('Customer work')
+    await createProject(page, project)
+    await createTask(page, project, title)
+
+    await page.goto('/en-US/projects')
+    const section = page.getByRole('region', { name: 'Priority groups' })
+    await section.getByRole('button', { name: 'Add group' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Add group' })
+    await dialog.getByLabel('Name').fill(group)
+    await dialog.getByRole('button', { name: 'Add group' }).click()
+    await expect(dialog).toBeHidden()
+    const row = page.getByRole('listitem').filter({ hasText: project }).first()
+    await row.getByLabel('Priority group', { exact: true }).selectOption({ label: group })
+    await expect(page.getByText('Priority group changed')).toBeVisible()
+
+    await page.goto('/en-US/tasks')
+    const task = page.getByRole('link', { name: new RegExp(title) })
+    await expect(task).toContainText('Group 1, Normal')
+    await task.click()
+    await expect(page.getByTestId('task-place')).toHaveText('Group 1, Normal')
+
+    // The other tests share the database: without groups the rows show the priority alone again.
+    await page.goto('/en-US/projects')
+    await section.getByRole('button', { name: `Remove ${group}` }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Remove group' }).click()
+    await expect(section.getByText('Without priority groups')).toBeVisible()
+  })
+})
+
 // The real server of this suite, see playwright.real.config.ts.
 const apiUrl = process.env.E2E_API_URL!
 

@@ -513,8 +513,8 @@ func (c *Client) ActivateTask(ctx context.Context, id uuid.UUID) (gen.Task, erro
 	return out, err
 }
 
-// ListInbox returns at most limit tasks that wait for a person, across all
-// projects, highest priority first and longest waiting first.
+// ListInbox returns at most limit items that wait for a person or the
+// orchestrator, across all projects, in the order of the server.
 func (c *Client) ListInbox(ctx context.Context, limit int, audience string) ([]gen.InboxItem, error) {
 	var out []gen.InboxItem
 	cursor := ""

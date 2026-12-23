@@ -107,7 +107,7 @@ func toAPI(p sqlcgen.Project, runnerIDs []uuid.UUID) gen.Project {
 	return gen.Project{
 		Id: p.ID, Name: p.Name, RepositoryUrl: p.RepositoryUrl, DefaultBranch: p.DefaultBranch,
 		WorkflowId: p.WorkflowID, RunnerIds: runnerIDs, Archived: p.Archived, Private: p.Private, DefaultAskLevel: gen.AskLevel(p.DefaultAskLevel),
-		PushRule: pushRuleOf(p.PushRule), CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt,
+		PriorityGroupId: p.PriorityGroupID, PushRule: pushRuleOf(p.PushRule), CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt,
 	}
 }
 

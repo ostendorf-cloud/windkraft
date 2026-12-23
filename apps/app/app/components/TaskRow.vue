@@ -24,7 +24,7 @@ const suggestion = computed(() =>
     ? t('task.suggestion', { target: enumLabel('task.suggestionTarget', props.task.suggestion_target) })
     : null,
 )
-const priority = computed(() => enumLabel('task.priority', props.task.priority))
+const priority = computed(() => priorityPlace(props.task, (value) => enumLabel('task.priority', value), t))
 const waits = computed(() => {
   const value = waitingFor(props.task)
   if (!value) return null

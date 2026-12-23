@@ -121,7 +121,8 @@
       "invalid_thinking": "Die Denkstufe gibt es für diesen Provider und dieses Modell nicht.",
       "unknown_task": "Die Aufgabe existiert nicht.",
       "task_canceled": "Diese Aufgabe wurde abgebrochen. Wähle eine andere.",
-      "dependency_cycle": "Diese Aufgaben würden aufeinander warten."
+      "dependency_cycle": "Diese Aufgaben würden aufeinander warten.",
+      "unknown_priority_group": "Die Prioritätsgruppe existiert nicht."
     }
   },
   "filters": {
@@ -2804,5 +2805,33 @@
       "canceledTask": "Im Backlog entsteht eine neue Aufgabe mit demselben Inhalt. Die abgebrochene bleibt abgebrochen.",
       "values": "Die Werte von vor der Handlung kommen zurück, außer jemand hat sie seitdem geändert."
     }
+  },
+  "priorityGroup": {
+    "title": "Prioritätsgruppen",
+    "none": "Ohne Prioritätsgruppen legt allein die Priorität einer Aufgabe die Reihenfolge über alle Projekte fest.",
+    "hint": "Aufgaben von Projekten in Gruppe 1 starten zuerst. Hoch rückt eine Aufgabe eine Gruppe vor, Niedrig eine zurück, und die Priorität Dringend kommt vor jeder Gruppe. Projekte ohne Gruppe zählen wie in der letzten Gruppe.",
+    "projects": "{count} Projekt | {count} Projekte",
+    "add": "Gruppe hinzufügen",
+    "addText": "Die neue Gruppe ist die letzte.",
+    "added": "Prioritätsgruppe hinzugefügt",
+    "name": "Name",
+    "save": "Speichern",
+    "rename": "{name} umbenennen",
+    "renameTitle": "Prioritätsgruppe umbenennen",
+    "renameText": "Die Projekte bleiben in der Gruppe.",
+    "renamed": "Prioritätsgruppe umbenannt",
+    "moveUp": "{name} nach oben",
+    "moveDown": "{name} nach unten",
+    "remove": "{name} entfernen",
+    "removeTitle": "{name} entfernen?",
+    "removeText": "Ihre Projekte bleiben. Sie zählen dann wie in der letzten Gruppe.",
+    "removeConfirm": "Gruppe entfernen",
+    "removed": "Prioritätsgruppe entfernt",
+    "field": "Prioritätsgruppe",
+    "noGroup": "Keine Gruppe",
+    "changed": "Prioritätsgruppe geändert",
+    "place": "Gruppe {number}, {priority}",
+    "placeWithoutGroup": "{place}. Das Projekt hat keine Gruppe und zählt wie in der letzten.",
+    "urgent": "Die Priorität Dringend kommt vor jeder Prioritätsgruppe."
   }
 }

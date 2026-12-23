@@ -216,6 +216,77 @@ test.describe('a red default branch', () => {
   }
 })
 
+test.describe('priority groups', () => {
+  test('groups are added, renamed, moved and removed, and a project moves into one', async ({ page }) => {
+    await page.goto('/en-US/projects')
+    const section = page.getByRole('region', { name: 'Priority groups' })
+    await expect(section.getByText('Without priority groups')).toBeVisible()
+    await expect(page.getByLabel('Priority group', { exact: true })).toHaveCount(0)
+
+    for (const name of ['Customer work', 'Internal tools']) {
+      await section.getByRole('button', { name: 'Add group' }).click()
+      const dialog = page.getByRole('dialog', { name: 'Add group' })
+      await dialog.getByLabel('Name').fill(name)
+      await dialog.getByRole('button', { name: 'Add group' }).click()
+      await expect(dialog).toBeHidden()
+    }
+    const rows = section.getByRole('listitem')
+    await expect(rows).toHaveCount(2)
+    await expect(section.getByText('Projects without a group count as in the last group.')).toBeVisible()
+
+    await section.getByRole('button', { name: 'Move Internal tools up' }).click()
+    await expect(rows.first()).toContainText('Internal tools')
+    await expect(section.getByRole('button', { name: 'Move Internal tools down' })).toBeFocused()
+
+    await section.getByRole('button', { name: 'Rename Customer work' }).click()
+    const rename = page.getByRole('dialog', { name: 'Rename priority group' })
+    await rename.getByLabel('Name').fill('Internal tools')
+    await rename.getByRole('button', { name: 'Save' }).click()
+    await expect(rename.getByText('This value is already in use.')).toBeVisible()
+    await rename.getByLabel('Name').fill('Clients')
+    await rename.getByRole('button', { name: 'Save' }).click()
+    await expect(rows.nth(1)).toContainText('Clients')
+
+    const select = page.getByLabel('Priority group', { exact: true })
+    await select.selectOption({ label: 'Clients' })
+    await expect(rows.nth(1)).toContainText('1 project')
+
+    await section.getByRole('button', { name: 'Remove Clients' }).click()
+    const confirm = page.getByRole('alertdialog', { name: 'Remove Clients?' })
+    await expect(confirm).toContainText('count as in the last group')
+    await confirm.getByRole('button', { name: 'Remove group' }).click()
+    await expect(rows).toHaveCount(1)
+    await expect(select).toHaveValue('')
+  })
+
+  for (const scheme of ['light', 'dark'] as const) {
+    for (const locale of ['en-US', 'de-DE']) {
+      test(`a long group name stays inside at phone width, ${locale} in ${scheme} mode`, async ({ page }) => {
+        const word = 'unbroken'.repeat(12)
+        const created = await (
+          await page.request.post(`${apiOrigin}/v1/priority-groups`, { data: { name: word } })
+        ).json()
+        await page.request.put(
+          `${apiOrigin}/v1/projects/0192f0a0-0000-7000-8000-000000000010/priority-group`,
+          {
+            data: { priority_group_id: created.id },
+          },
+        )
+        await page.emulateMedia({ colorScheme: scheme })
+        await page.setViewportSize({ width: 360, height: 740 })
+        await page.goto(`/${locale}/projects`)
+        await expect(page.getByRole('listitem').filter({ hasText: word }).first()).toBeVisible()
+        const overflow = await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        )
+        expect(overflow).toBeLessThanOrEqual(0)
+        const result = await new AxeBuilder({ page }).analyze()
+        expect(result.violations.map((v) => v.id)).toEqual([])
+      })
+    }
+  }
+})
+
 test.describe('workflows', () => {
   test('a built-in workflow says so, shows its release and keeps its texts closed at first', async ({
     page,

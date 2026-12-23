@@ -61,7 +61,7 @@ func TestReadTokenOpensTheListedReadRoutes(t *testing.T) {
 	h := readHandler(t, &readAuth{good: goodReadToken, run: uuid.New()})
 	id := uuid.NewString()
 	for _, path := range []string{
-		"/v1/projects", "/v1/projects/" + id, "/v1/projects/" + id + "/board",
+		"/v1/priority-groups", "/v1/projects", "/v1/projects/" + id, "/v1/projects/" + id + "/board",
 		"/v1/workflows", "/v1/workflows/" + id, "/v1/workflows/" + id + "/export",
 		"/v1/runners", "/v1/runners/" + id,
 		"/v1/tasks", "/v1/tasks/similar?title=x", "/v1/tasks/" + id, "/v1/tasks/" + id + "/comments",
@@ -94,6 +94,10 @@ func TestReadTokenRefusesWritesAndClosedRoutes(t *testing.T) {
 		{http.MethodPost, "/v1/projects/" + id + "/releases/0.9.0/publish"},
 		{http.MethodPost, "/v1/tasks/" + id + "/comments"},
 		{http.MethodPatch, "/v1/tasks/" + id},
+		{http.MethodPost, "/v1/priority-groups"},
+		{http.MethodPatch, "/v1/priority-groups/" + id},
+		{http.MethodDelete, "/v1/priority-groups/" + id},
+		{http.MethodPut, "/v1/projects/" + id + "/priority-group"},
 		{http.MethodPut, "/v1/runners/" + id},
 		{http.MethodDelete, "/v1/projects/" + id},
 		{http.MethodPost, "/v1/runners/" + id + "/rotate-token"},

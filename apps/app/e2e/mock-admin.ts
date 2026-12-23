@@ -149,6 +149,8 @@ function conceptWorkflow(base: Schemas['Workflow']): Schemas['Workflow'] {
 export function createAdmin(seed: Seed) {
   let counter = 7000
   let projects: Schemas['Project'][] = []
+  // The priority groups in their order. The position and the count are computed for each answer.
+  let priorityGroups: { id: string; name: string }[] = []
   let workflows: Schemas['Workflow'][] = []
   let runners: Schemas['Runner'][] = []
   let signIns: Schemas['SignIn'][] = []
@@ -313,6 +315,7 @@ export function createAdmin(seed: Seed) {
     hosts = seedHosts()
     runnerLogin = { gh_token_set: false, plugins: [] }
     projects = [structuredClone(seed.project)]
+    priorityGroups = []
     workflows = [structuredClone(seed.workflow), conceptWorkflow(seed.workflow)]
     runners = [structuredClone(seed.runner)]
     signIns = []
@@ -594,6 +597,58 @@ export function createAdmin(seed: Seed) {
     }))
   }
 
+  function groupAnswer(group: { id: string; name: string }): Schemas['PriorityGroup'] {
+    return {
+      ...group,
+      position: priorityGroups.indexOf(group) + 1,
+      project_count: projects.filter((p) => !p.archived && p.priority_group_id === group.id).length,
+      created_at: '2026-12-01T10:00:00Z',
+      updated_at: '2026-12-01T10:00:00Z',
+    }
+  }
+
+  function priorityGroupRoute(method: string, path: string, input: Record<string, unknown>): Answer | null {
+    const taken = (name: unknown, own?: string) => priorityGroups.some((g) => g.name === name && g.id !== own)
+    if (path === '/v1/priority-groups' && method === 'GET') {
+      return { status: 200, body: { items: priorityGroups.map(groupAnswer) } }
+    }
+    if (path === '/v1/priority-groups' && method === 'POST') {
+      const { name } = input as Schemas['PriorityGroupCreate']
+      if (taken(name)) return invalid([{ field: 'name', code: 'not_unique' }])
+      const group = { id: id(counter++), name }
+      priorityGroups.push(group)
+      return { status: 201, body: groupAnswer(group) }
+    }
+    const one = /^\/v1\/priority-groups\/([^/]+)$/.exec(path)
+    if (one) {
+      const group = priorityGroups.find((g) => g.id === one[1])
+      if (!group) return problem(404, 'not_found')
+      if (method === 'DELETE') {
+        priorityGroups = priorityGroups.filter((g) => g !== group)
+        for (const p of projects) if (p.priority_group_id === group.id) p.priority_group_id = null
+        return { status: 204 }
+      }
+      const changes = input as Schemas['PriorityGroupUpdate']
+      if (changes.name !== undefined) {
+        if (taken(changes.name, group.id)) return invalid([{ field: 'name', code: 'not_unique' }])
+        group.name = changes.name
+      }
+      if (changes.position !== undefined) {
+        priorityGroups = priorityGroups.filter((g) => g !== group)
+        priorityGroups.splice(changes.position - 1, 0, group)
+      }
+      return { status: 200, body: groupAnswer(group) }
+    }
+    const member = /^\/v1\/projects\/([^/]+)\/priority-group$/.exec(path)
+    if (member && method === 'PUT') {
+      const found = projects.find((p) => p.id === member[1])
+      if (!found) return problem(404, 'not_found')
+      found.priority_group_id = (input as Schemas['ProjectPriorityGroup']).priority_group_id
+      return { status: 200, body: found }
+    }
+    return null
+  }
+
   function route(
     method: string,
     path: string,
@@ -601,6 +656,8 @@ export function createAdmin(seed: Seed) {
     input: Record<string, unknown>,
     raw: string,
   ): Answer | null {
+    const grouped = priorityGroupRoute(method, path, input)
+    if (grouped) return grouped
     // Projects
     if (path === '/v1/projects' && method === 'GET') {
       const archived = url.searchParams.get('archived') === 'true'
@@ -628,6 +685,7 @@ export function createAdmin(seed: Seed) {
         archived: false,
         default_ask_level: body.default_ask_level ?? 'everything',
         private: body.private ?? false,
+        priority_group_id: null,
         push_rule: {
           require_signoff: body.push_rule?.require_signoff ?? false,
           require_signature: body.push_rule?.require_signature ?? false,

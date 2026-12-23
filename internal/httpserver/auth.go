@@ -89,6 +89,7 @@ type RunReadAuthenticator interface {
 // the router matched. A route that is not here is closed to the token, also a
 // route added later.
 var runReadRoutes = map[string]bool{
+	"GET " + apiBasePath + "/priority-groups":                            true,
 	"GET " + apiBasePath + "/projects":                                   true,
 	"GET " + apiBasePath + "/projects/{project_id}":                      true,
 	"GET " + apiBasePath + "/projects/{project_id}/board":                true,

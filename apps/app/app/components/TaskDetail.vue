@@ -114,6 +114,15 @@ const priorityModel = computed({
   },
 })
 
+// With priority groups the page says where the task stands, and why when the project has no group.
+const place = computed(() => {
+  const current = task.value
+  if (!current?.priority_group) return null
+  if (current.priority === 'urgent') return t('priorityGroup.urgent')
+  const text = priorityPlace(current, (value) => label('task.priority', value), t)
+  return current.priority_group.name === null ? t('priorityGroup.placeWithoutGroup', { place: text }) : text
+})
+
 const releases = useReleaseListQuery(() => task.value?.project_id ?? null)
 const versions = computed(() => versionsOf(releases.items.value))
 const releaseModel = ref('')
@@ -329,6 +338,9 @@ const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
               {{ label('task.priority', priority) }}
             </UiNativeSelectOption>
           </UiNativeSelect>
+        </dd>
+        <dd v-if="place" class="col-start-2 text-sm text-muted-foreground" data-testid="task-place">
+          {{ place }}
         </dd>
         <dt class="self-start pt-2 text-muted-foreground">{{ t('task.field.release') }}</dt>
         <dd class="flex min-w-0 flex-col items-start gap-1">

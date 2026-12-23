@@ -5,6 +5,7 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -33,6 +34,7 @@ var (
 // wantTools is the exact tool list. It has no tool that approves.
 var wantTools = []string{
 	"status", "projects_list", "project_show",
+	"priority_groups_list", "priority_group_create", "priority_group_update", "priority_group_delete", "project_set_priority_group",
 	"list_provider_accounts", "add_provider_account", "update_provider_account", "remove_provider_account", "attach_provider_account", "detach_provider_account",
 	"initiatives_list", "initiative_show", "initiative_create", "initiative_save_round", "initiative_answer", "initiative_request_changes", "initiative_cancel",
 	"send_message", "list_messages",
@@ -306,11 +308,11 @@ func TestToolList(t *testing.T) {
 			t.Errorf("tool %s offers approval", tool.Name)
 		}
 		switch tool.Name {
-		case "status", "projects_list", "project_show", "list_provider_accounts", "initiatives_list", "initiative_show", "tasks_list", "tasks_similar", "tasks_done", "task_show", "runs_list", "runs_activity", "runs_endings", "activity_today", "activity_tasks", "activity_resources", "activity_limits", "activity_reading", "run_show", "run_recording", "runners_list", "runner_show", "runner_metrics", "list_messages", "hosts_list", "host_show", "host_operation_show", "runner_login_show", "workflows_list", "workflow_show", "workflow_compare", "default_run_show", "runs_statistics", "runs_statistics_tasks", "task_rounds", "orchestrator_show", "orchestrator_log":
+		case "status", "projects_list", "project_show", "priority_groups_list", "list_provider_accounts", "initiatives_list", "initiative_show", "tasks_list", "tasks_similar", "tasks_done", "task_show", "runs_list", "runs_activity", "runs_endings", "activity_today", "activity_tasks", "activity_resources", "activity_limits", "activity_reading", "run_show", "run_recording", "runners_list", "runner_show", "runner_metrics", "list_messages", "hosts_list", "host_show", "host_operation_show", "runner_login_show", "workflows_list", "workflow_show", "workflow_compare", "default_run_show", "runs_statistics", "runs_statistics_tasks", "task_rounds", "orchestrator_show", "orchestrator_log":
 			if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
 				t.Errorf("%s is not read only", tool.Name)
 			}
-		case "task_cancel", "initiative_cancel", "run_stop", "remove_provider_account", "detach_provider_account", "runner_disable", "runner_delete", "workflow_clear_run", "workflow_delete", "default_run_clear":
+		case "task_cancel", "priority_group_delete", "initiative_cancel", "run_stop", "remove_provider_account", "detach_provider_account", "runner_disable", "runner_delete", "workflow_clear_run", "workflow_delete", "default_run_clear":
 			if tool.Annotations == nil || tool.Annotations.DestructiveHint == nil || !*tool.Annotations.DestructiveHint {
 				t.Errorf("%s is not destructive", tool.Name)
 			}
@@ -1376,5 +1378,70 @@ func TestStatisticsAndCancelReasons(t *testing.T) {
 	callTool(t, cs, "task_rounds", map[string]any{"ref": taskID.String()})
 	if c := f.last(); c.method != http.MethodGet || c.path != "/v1/tasks/"+taskID.String()+"/rounds" {
 		t.Errorf("rounds call = %+v", c)
+	}
+}
+
+func TestPriorityGroupTools(t *testing.T) {
+	groupID := uuid.MustParse("0192f0a0-0000-7000-8000-0000000000b1")
+	projectID := uuid.MustParse("0192f0a0-0000-7000-8000-0000000000b2")
+	group := gen.PriorityGroup{Id: groupID, Name: "Customer work", Position: 1, ProjectCount: 2}
+	var writes []string
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			body, _ := io.ReadAll(r.Body)
+			writes = append(writes, r.Method+" "+r.URL.Path+" "+strings.TrimSpace(string(body)))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		var out any = group
+		switch {
+		case r.Method == http.MethodDelete:
+			w.WriteHeader(http.StatusNoContent)
+			return
+		case r.URL.Path == "/v1/priority-groups" && r.Method == http.MethodGet:
+			out = gen.PriorityGroupList{Items: []gen.PriorityGroup{group}}
+		case r.URL.Path == "/v1/priority-groups":
+			w.WriteHeader(http.StatusCreated)
+		case r.URL.Path == "/v1/projects":
+			out = gen.ProjectList{Items: []gen.Project{{Id: projectID, Name: "shop", RunnerIds: []uuid.UUID{}}}}
+		case strings.HasSuffix(r.URL.Path, "/priority-group"):
+			out = gen.Project{Id: projectID, Name: "shop", RunnerIds: []uuid.UUID{}}
+		}
+		_ = json.NewEncoder(w).Encode(out)
+	}))
+	t.Cleanup(api.Close)
+	cs := connectTo(t, api.URL)
+
+	id, set := groupID.String(), "PUT /v1/projects/"+projectID.String()+"/priority-group "
+	for _, tc := range []struct {
+		tool  string
+		args  map[string]any
+		write string
+		out   string
+	}{
+		{"priority_groups_list", map[string]any{}, "", `"project_count":2`},
+		{"priority_group_create", map[string]any{"name": "Customer work"}, `POST /v1/priority-groups {"name":"Customer work"}`, `"position":1`},
+		{"priority_group_update", map[string]any{"ref": "Customer work", "position": 1}, "PATCH /v1/priority-groups/" + id + ` {"position":1}`, `"position":1`},
+		{"priority_group_delete", map[string]any{"ref": id}, "DELETE /v1/priority-groups/" + id + " ", `"projects_without_group":2`},
+		{"project_set_priority_group", map[string]any{"ref": "shop", "group": "customer work"}, set + `{"priority_group_id":"` + id + `"}`, `"name":"shop"`},
+		{"project_set_priority_group", map[string]any{"ref": "shop"}, set + `{"priority_group_id":null}`, `"name":"shop"`},
+	} {
+		writes = nil
+		res := callTool(t, cs, tc.tool, tc.args)
+		if res.IsError || !strings.Contains(text(res), tc.out) {
+			t.Errorf("%s %v = %s, want %s", tc.tool, tc.args, text(res), tc.out)
+		}
+		if got := strings.Join(writes, "\n"); got != tc.write {
+			t.Errorf("%s %v wrote %q, want %q", tc.tool, tc.args, got, tc.write)
+		}
+	}
+	for tool, args := range map[string]map[string]any{
+		"priority_group_update": {"ref": "Customer work"},
+		"priority_group_delete": {"ref": "nobody"},
+		"priority_group_create": {"name": " "},
+	} {
+		writes = nil
+		if res := callTool(t, cs, tool, args); !res.IsError || len(writes) != 0 {
+			t.Errorf("%s %v = %s, wrote %v", tool, args, text(res), writes)
+		}
 	}
 }

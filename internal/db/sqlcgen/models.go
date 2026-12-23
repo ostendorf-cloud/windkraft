@@ -407,6 +407,14 @@ type OrchestratorLog struct {
 	UpdatedAt  time.Time
 }
 
+type PriorityGroup struct {
+	ID        uuid.UUID
+	Name      string
+	Position  int32
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
 type Project struct {
 	ID              uuid.UUID
 	Name            string
@@ -418,7 +426,15 @@ type Project struct {
 	UpdatedAt       time.Time
 	DefaultAskLevel string
 	Private         bool
+	PriorityGroupID *uuid.UUID
 	PushRule        []byte
+}
+
+type ProjectGroupNumber struct {
+	ProjectID   uuid.UUID
+	GroupNumber int32
+	GroupName   *string
+	HasGroups   bool
 }
 
 type ProjectRelease struct {

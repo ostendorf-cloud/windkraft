@@ -45,6 +45,7 @@ export const fieldErrorCodes = listOf<Schemas['FieldErrorCode']>({
   invalid_thinking: true,
   unknown_runner: true,
   unknown_workflow: true,
+  unknown_priority_group: true,
   reserved_key: true,
   outcomes_do_not_fit: true,
   not_a_queue_step: true,

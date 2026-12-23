@@ -301,23 +301,29 @@ WHERE r.id = @run_id;
 -- orchestrator in one order. A proposal on a task that waits for a person
 -- already adds no row: the row of the task stands for it.
 -- name: ListInbox :many
-SELECT items.kind::text AS kind, items.id::uuid AS id, items.rank::smallint AS rank, items.since::timestamptz AS since
+SELECT items.kind::text AS kind, items.id::uuid AS id, items.place::int AS place, items.since::timestamptz AS since
 FROM (
-    SELECT 'task' AS kind, t.id, COALESCE(t.priority_rank, 2) AS rank,
+    SELECT 'task' AS kind, t.id,
+           (CASE WHEN t.priority_rank = 0 THEN -1 ELSE g.group_number + t.priority_rank - 2 END)::int AS place,
            COALESCE(t.attention_at, t.step_entered_at, t.updated_at) AS since
     FROM tasks t
+    JOIN project_group_numbers g ON g.project_id = t.project_id
     WHERE (t.state = 'needs_attention' OR (t.state = 'active' AND t.step_status = 'waiting_for_person'))
       AND (@audience::text = 'all' OR t.attention_audience = @audience)
     UNION ALL
-    SELECT 'proposal', l.id, COALESCE(t.priority_rank, 2), l.created_at
+    SELECT 'proposal', l.id,
+           (CASE WHEN t.priority_rank = 0 THEN -1
+                 ELSE COALESCE(g.group_number, (SELECT max(position) FROM priority_groups), 1) + COALESCE(t.priority_rank, 2) - 2 END)::int,
+           l.created_at
     FROM orchestrator_log l
     LEFT JOIN tasks t ON t.id = l.task_id
+    LEFT JOIN project_group_numbers g ON g.project_id = t.project_id
     WHERE l.state = 'proposed' AND @proposals::boolean AND @audience::text IN ('all', 'person')
       AND NOT COALESCE((t.state = 'needs_attention' OR (t.state = 'active' AND t.step_status = 'waiting_for_person'))
                        AND t.attention_audience = 'person', false)
 ) items
-WHERE (items.rank, items.since, items.id) > (@after_rank::smallint, @after_since::timestamptz, @after_id::uuid)
-ORDER BY items.rank, items.since, items.id
+WHERE (items.place, items.since, items.id) > (@after_place::int, @after_since::timestamptz, @after_id::uuid)
+ORDER BY items.place, items.since, items.id
 LIMIT @page_size::int;
 
 -- name: CountInbox :one

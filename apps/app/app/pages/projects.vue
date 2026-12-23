@@ -24,6 +24,11 @@ const scopeOptions = computed(() => [
 
 const { query, items } = useProjectListQuery(archived)
 const workflows = useWorkflowListQuery()
+const groups = usePriorityGroupsQuery()
+const groupOptions = computed(() => [
+  { value: '', label: t('priorityGroup.noGroup') },
+  ...(groups.data.value ?? []).map((group) => ({ value: group.id, label: group.name })),
+])
 const status = useViewState(query, () => items.value.length)
 const workflowNames = computed(() => new Map(workflows.items.value.map((w) => [w.id, w.name])))
 
@@ -65,6 +70,15 @@ async function lift(project: Schemas['Project']) {
   }
 }
 
+async function setGroup(project: Schemas['Project'], group: string) {
+  try {
+    await mutations.setProjectPriorityGroup.mutateAsync({ id: project.id, group: group || null })
+    notify.success(t('priorityGroup.changed'))
+  } catch (error) {
+    notify.failure(error)
+  }
+}
+
 async function setArchived(project: Schemas['Project'], value: boolean) {
   busy.value = true
   try {
@@ -103,6 +117,7 @@ async function setArchived(project: Schemas['Project'], value: boolean) {
         {{ t('project.create.button') }}
       </UiButton>
     </template>
+    <PriorityGroups v-if="!archived" />
     <ul class="flex flex-col gap-2">
       <li v-for="project in items" :key="project.id">
         <UiItem variant="outline" size="sm">
@@ -125,6 +140,14 @@ async function setArchived(project: Schemas['Project'], value: boolean) {
               @lift="lifting = project"
             />
           </UiItemContent>
+          <FilterSelect
+            v-if="!project.archived && groupOptions.length > 1"
+            :model-value="project.priority_group_id ?? ''"
+            :label="t('priorityGroup.field')"
+            :options="groupOptions"
+            class="w-full min-w-0 sm:w-56"
+            @update:model-value="setGroup(project, $event)"
+          />
           <UiItemActions class="flex-wrap">
             <UiButton as-child variant="outline" size="sm">
               <NuxtLink :to="{ path: localePath('/board'), query: { project: project.id } }">

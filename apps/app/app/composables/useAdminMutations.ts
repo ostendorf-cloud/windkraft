@@ -43,6 +43,45 @@ export function useAdminMutations() {
     onSettled: () => refresh('projects', 'tasks', 'task'),
   })
 
+  // The group of a project is part of the place of its tasks, so the lists of tasks reload too.
+  const groupsChanged = () => refresh('projects', 'board', 'tasks', 'task', 'inbox')
+
+  const createPriorityGroup = useMutation({
+    mutation: async (name: string) => body(await $api.POST('/priority-groups', { body: { name } })),
+    onSettled: groupsChanged,
+  })
+
+  const updatePriorityGroup = useMutation({
+    mutation: async (input: { id: string; changes: Schemas['PriorityGroupUpdate'] }) =>
+      body(
+        await $api.PATCH('/priority-groups/{priority_group_id}', {
+          params: { path: { priority_group_id: input.id } },
+          body: input.changes,
+        }),
+      ),
+    onSettled: groupsChanged,
+  })
+
+  const deletePriorityGroup = useMutation({
+    mutation: async (id: string) => {
+      await $api.DELETE('/priority-groups/{priority_group_id}', {
+        params: { path: { priority_group_id: id } },
+      })
+    },
+    onSettled: groupsChanged,
+  })
+
+  const setProjectPriorityGroup = useMutation({
+    mutation: async (input: { id: string; group: string | null }) =>
+      body(
+        await $api.PUT('/projects/{project_id}/priority-group', {
+          params: { path: { project_id: input.id } },
+          body: { priority_group_id: input.group },
+        }),
+      ),
+    onSettled: groupsChanged,
+  })
+
   const replaceWorkflow = useMutation({
     mutation: async (input: { id: string; workflow: Schemas['WorkflowReplace'] }) =>
       body(
@@ -353,6 +392,10 @@ export function useAdminMutations() {
     createProject,
     updateProject,
     liftMergeHold,
+    createPriorityGroup,
+    updatePriorityGroup,
+    deletePriorityGroup,
+    setProjectPriorityGroup,
     createRunner,
     replaceRunner,
     deleteRunner,

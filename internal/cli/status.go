@@ -80,12 +80,16 @@ type StatusNeedsItem struct {
 	PersonReason   *gen.PersonReason `json:"person_reason,omitempty"`
 	PassedOnReason *string           `json:"passed_on_reason,omitempty"`
 	// Number, Title and Project are empty for a proposal without a task.
-	Number       int       `json:"number,omitempty"`
-	Title        string    `json:"title,omitempty"`
-	Project      string    `json:"project,omitempty"`
-	Reason       string    `json:"reason"`
-	HumanKind    string    `json:"human_kind,omitempty"`
-	WaitingSince time.Time `json:"waiting_since"`
+	Number  int    `json:"number,omitempty"`
+	Title   string `json:"title,omitempty"`
+	Project string `json:"project,omitempty"`
+	// Priority and PriorityGroup of the task explain the place in the order. The
+	// group is null without priority groups and without a task.
+	Priority      gen.Priority            `json:"priority,omitempty"`
+	PriorityGroup *gen.PriorityGroupPlace `json:"priority_group"`
+	Reason        string                  `json:"reason"`
+	HumanKind     string                  `json:"human_kind,omitempty"`
+	WaitingSince  time.Time               `json:"waiting_since"`
 	// Proposal is set for a proposal of the orchestrator.
 	Proposal *StatusProposal `json:"proposal,omitempty"`
 	// OpenProposals counts the proposals the row of a task stands for.
@@ -109,6 +113,7 @@ func NeedsItem(i gen.InboxItem) StatusNeedsItem {
 	out := StatusNeedsItem{Audience: i.Audience, Reason: string(i.Reason), WaitingSince: i.WaitingSince}
 	if i.Task != nil {
 		out.Number, out.Title = i.Task.Number, i.Task.Title
+		out.Priority, out.PriorityGroup = i.Task.Priority, i.Task.PriorityGroup
 	}
 	if i.ProjectName != nil {
 		out.Project = *i.ProjectName

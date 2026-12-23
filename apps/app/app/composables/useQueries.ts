@@ -418,6 +418,15 @@ export function useProjectListQuery(archived: MaybeRefOrGetter<boolean>) {
   )
 }
 
+/** Every priority group in its order. The key starts with `projects`, so that a project event reads it again. */
+export function usePriorityGroupsQuery() {
+  const { $api } = useNuxtApp()
+  return useQuery({
+    key: () => ['projects', 'priority-groups'],
+    query: async ({ signal }) => body(await $api.GET('/priority-groups', { signal })).items,
+  })
+}
+
 export function useWorkflowListQuery() {
   const { $api } = useNuxtApp()
   return useCursorList<Schemas['Workflow'], Schemas['WorkflowList']>(

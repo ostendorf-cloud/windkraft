@@ -137,6 +137,26 @@ func (unimplemented) ListInbox(context.Context, gen.ListInboxRequestObject) (gen
 	return nil, ErrNotImplemented
 }
 
+func (unimplemented) ListPriorityGroups(context.Context, gen.ListPriorityGroupsRequestObject) (gen.ListPriorityGroupsResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) CreatePriorityGroup(context.Context, gen.CreatePriorityGroupRequestObject) (gen.CreatePriorityGroupResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) UpdatePriorityGroup(context.Context, gen.UpdatePriorityGroupRequestObject) (gen.UpdatePriorityGroupResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) DeletePriorityGroup(context.Context, gen.DeletePriorityGroupRequestObject) (gen.DeletePriorityGroupResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) SetProjectPriorityGroup(context.Context, gen.SetProjectPriorityGroupRequestObject) (gen.SetProjectPriorityGroupResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
 func (unimplemented) ListProjects(context.Context, gen.ListProjectsRequestObject) (gen.ListProjectsResponseObject, error) {
 	return nil, ErrNotImplemented
 }

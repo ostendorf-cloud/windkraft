@@ -1208,22 +1208,24 @@ WITH w AS (
     SELECT t.id, t.number, t.project_id, t.runner_id, t.step_key, t.priority_rank, t.created_at, t.created_by,
            t.limit_cost_micros, t.limit_runs, t.limit_run_seconds,
            NOT EXISTS (SELECT 1 FROM sessions s WHERE s.task_id = t.id) AS not_ran,
+           (CASE WHEN t.priority_rank = 0 THEN -1 ELSE g.group_number + t.priority_rank - 2 END)::int AS place,
            COALESCE(t.workflow_revision_id, pw.revision_id) AS revision_id
     FROM tasks t
     JOIN projects p ON p.id = t.project_id
     JOIN workflows pw ON pw.id = COALESCE(t.workflow_id, p.workflow_id)
+    JOIN project_group_numbers g ON g.project_id = t.project_id
     WHERE t.state = 'active' AND t.step_status = 'waiting'
 )
-SELECT id, number, project_id, runner_id, step_key, priority_rank, created_at, created_by, not_ran, revision_id,
+SELECT id, number, project_id, runner_id, step_key, place, created_at, created_by, not_ran, revision_id,
        limit_cost_micros, limit_runs, limit_run_seconds
 FROM w
-WHERE (priority_rank, not_ran, created_at, id) > ($1::smallint, $2::boolean, $3::timestamptz, $4::uuid)
-ORDER BY priority_rank, not_ran, created_at, id
+WHERE (place, not_ran, created_at, id) > ($1::int, $2::boolean, $3::timestamptz, $4::uuid)
+ORDER BY place, not_ran, created_at, id
 LIMIT $5::int
 `
 
 type ListWaitingTasksParams struct {
-	AfterRank    int16
+	AfterPlace   int32
 	AfterNotRan  bool
 	AfterCreated time.Time
 	AfterID      uuid.UUID
@@ -1236,7 +1238,7 @@ type ListWaitingTasksRow struct {
 	ProjectID       uuid.UUID
 	RunnerID        *uuid.UUID
 	StepKey         *string
-	PriorityRank    *int16
+	Place           int32
 	CreatedAt       time.Time
 	CreatedBy       string
 	NotRan          bool
@@ -1247,10 +1249,12 @@ type ListWaitingTasksRow struct {
 }
 
 // A page of the waiting tasks in the order of the contract, after the task the
-// cursor names. Tasks that ran before come first (not_ran is false for them).
+// cursor names. The place comes from the group of the project and the priority
+// of the task, lower first, and an urgent task stands before every group. At the
+// same place, tasks that ran before come first (not_ran is false for them).
 func (q *Queries) ListWaitingTasks(ctx context.Context, arg ListWaitingTasksParams) ([]ListWaitingTasksRow, error) {
 	rows, err := q.db.Query(ctx, listWaitingTasks,
-		arg.AfterRank,
+		arg.AfterPlace,
 		arg.AfterNotRan,
 		arg.AfterCreated,
 		arg.AfterID,
@@ -1269,7 +1273,7 @@ func (q *Queries) ListWaitingTasks(ctx context.Context, arg ListWaitingTasksPara
 			&i.ProjectID,
 			&i.RunnerID,
 			&i.StepKey,
-			&i.PriorityRank,
+			&i.Place,
 			&i.CreatedAt,
 			&i.CreatedBy,
 			&i.NotRan,

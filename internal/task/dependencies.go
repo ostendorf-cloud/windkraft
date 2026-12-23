@@ -51,13 +51,38 @@ func attachLinks(ctx context.Context, q *sqlcgen.Queries, summaries ...*gen.Task
 	for _, r := range rows {
 		byTask[r.TaskID] = append(byTask[r.TaskID], dependencyOf(r.ID, r.Number, r.ProjectID, r.Title, r.State, r.PullRequestUrl, r.CreatedBy, r.Waived))
 	}
+	projects := make([]uuid.UUID, 0, len(summaries))
 	for _, s := range summaries {
+		projects = append(projects, s.ProjectId)
+	}
+	groups, err := priorityGroupsOf(ctx, q, projects)
+	if err != nil {
+		return err
+	}
+	for _, s := range summaries {
+		s.PriorityGroup = groups[s.ProjectId]
 		s.ReportCount = 1 + reported[s.Id]
 		if d := byTask[s.Id]; d != nil {
 			s.BlockedBy = d
 		}
 	}
 	return nil
+}
+
+// priorityGroupsOf returns the priority group each of the projects counts in.
+// Without any group there is none, so the map is empty.
+func priorityGroupsOf(ctx context.Context, q *sqlcgen.Queries, projects []uuid.UUID) (map[uuid.UUID]*gen.PriorityGroupPlace, error) {
+	rows, err := q.ListProjectGroupNumbers(ctx, projects)
+	if err != nil {
+		return nil, fmt.Errorf("list the priority groups of projects: %w", err)
+	}
+	out := map[uuid.UUID]*gen.PriorityGroupPlace{}
+	for _, r := range rows {
+		if r.HasGroups {
+			out[r.ProjectID] = &gen.PriorityGroupPlace{Number: int(r.GroupNumber), Name: r.GroupName}
+		}
+	}
+	return out, nil
 }
 
 // refs returns a pointer to each summary of the lists.
@@ -75,6 +100,11 @@ func refs(lists ...[]gen.TaskSummary) []*gen.TaskSummary {
 // directions, and the open chain behind it.
 func fillDependencies(ctx context.Context, q *sqlcgen.Queries, out *gen.Task) error {
 	out.BlockedBy, out.Blocking, out.BlockedByIndirect = []gen.TaskDependency{}, []gen.TaskDependency{}, []gen.TaskDependency{}
+	groups, err := priorityGroupsOf(ctx, q, []uuid.UUID{out.ProjectId})
+	if err != nil {
+		return err
+	}
+	out.PriorityGroup = groups[out.ProjectId]
 	before, err := q.ListDependenciesOfTasks(ctx, []uuid.UUID{out.Id})
 	if err != nil {
 		return fmt.Errorf("list dependencies: %w", err)

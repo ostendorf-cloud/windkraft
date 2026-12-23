@@ -121,7 +121,8 @@
       "invalid_thinking": "The thinking level is not available for this provider and model.",
       "unknown_task": "The task does not exist.",
       "task_canceled": "This task was canceled. Choose another one.",
-      "dependency_cycle": "These tasks would wait for each other."
+      "dependency_cycle": "These tasks would wait for each other.",
+      "unknown_priority_group": "The priority group does not exist."
     }
   },
   "filters": {
@@ -2804,5 +2805,33 @@
       "canceledTask": "A new task with the same content is created in the backlog. The canceled one stays canceled.",
       "values": "The values from before the action return, unless somebody changed them since."
     }
+  },
+  "priorityGroup": {
+    "title": "Priority groups",
+    "none": "Without priority groups, the priority of a task alone sets the order across projects.",
+    "hint": "Tasks of projects in group 1 start first. High moves a task one group forward, Low one group back, and the priority Urgent comes before every group. Projects without a group count as in the last group.",
+    "projects": "{count} project | {count} projects",
+    "add": "Add group",
+    "addText": "The new group is the last one.",
+    "added": "Priority group added",
+    "name": "Name",
+    "save": "Save",
+    "rename": "Rename {name}",
+    "renameTitle": "Rename priority group",
+    "renameText": "The projects stay in the group.",
+    "renamed": "Priority group renamed",
+    "moveUp": "Move {name} up",
+    "moveDown": "Move {name} down",
+    "remove": "Remove {name}",
+    "removeTitle": "Remove {name}?",
+    "removeText": "Its projects stay. They then count as in the last group.",
+    "removeConfirm": "Remove group",
+    "removed": "Priority group removed",
+    "field": "Priority group",
+    "noGroup": "No group",
+    "changed": "Priority group changed",
+    "place": "Group {number}, {priority}",
+    "placeWithoutGroup": "{place}. The project has no group and counts as in the last one.",
+    "urgent": "The priority Urgent comes before every priority group."
   }
 }

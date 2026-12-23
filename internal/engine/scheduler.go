@@ -632,12 +632,13 @@ func (t *tick) startNew(ctx context.Context, q *sqlcgen.Queries) error {
 	return errors.Join(errs...)
 }
 
-// placeWaiting walks the waiting tasks in the order of the contract: priority,
-// then tasks that already ran, then age. It starts runs and releases queues.
+// placeWaiting walks the waiting tasks in the order of the contract: the place
+// from the priority group of the project and the priority of the task, then
+// tasks that already ran, then age. It starts runs and releases queues.
 func (t *tick) placeWaiting(ctx context.Context, q *sqlcgen.Queries) error {
 	var errs []error
 	cursor := sqlcgen.ListWaitingTasksParams{
-		AfterRank: -1, AfterNotRan: false, AfterCreated: time.Time{}, AfterID: uuid.Nil, PageSize: batch,
+		AfterPlace: -2, AfterNotRan: false, AfterCreated: time.Time{}, AfterID: uuid.Nil, PageSize: batch,
 	}
 	// Page on until the list ends or no runner has a free slot: tasks that
 	// cannot be placed now must not hide the ones behind them.
@@ -655,11 +656,7 @@ func (t *tick) placeWaiting(ctx context.Context, q *sqlcgen.Queries) error {
 			break
 		}
 		last := rows[len(rows)-1]
-		rank := int16(0)
-		if last.PriorityRank != nil {
-			rank = *last.PriorityRank
-		}
-		cursor.AfterRank, cursor.AfterNotRan, cursor.AfterCreated, cursor.AfterID = rank, last.NotRan, last.CreatedAt, last.ID
+		cursor.AfterPlace, cursor.AfterNotRan, cursor.AfterCreated, cursor.AfterID = last.Place, last.NotRan, last.CreatedAt, last.ID
 	}
 	return errors.Join(errs...)
 }
