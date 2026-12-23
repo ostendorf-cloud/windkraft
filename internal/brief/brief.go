@@ -14,6 +14,7 @@ import (
 	"strings"
 	"text/template"
 	"time"
+	"unicode/utf8"
 )
 
 //go:embed brief.tmpl
@@ -26,9 +27,12 @@ const (
 	// FullResults is how many of the newest results appear in full. Older
 	// results shrink to one line.
 	FullResults = 4
-	// MaxCommentChars cuts one result or comment. It does not cut an answer of
-	// a person.
+	// MaxCommentChars cuts one comment of a person and each error text of the
+	// last run. It does not cut an answer of a person.
 	MaxCommentChars = 6000
+	// MaxResultChars cuts one result. It equals the most characters a result
+	// comment may have, so a valid result is never cut.
+	MaxResultChars = 20000
 	// MaxHumanChars is the total size of the comments of people. The oldest
 	// are left out when it is exceeded. Answers do not count and always stay.
 	MaxHumanChars = 30000
@@ -287,7 +291,7 @@ func prepare(in Input) view {
 		r := *in.Return
 		r.StepName = oneLine(r.StepName)
 		r.Outcome = oneLine(r.Outcome)
-		r.Body = cut(r.Body, MaxCommentChars)
+		r.Body = cut(r.Body, MaxResultChars)
 		r.Repeated = cut(r.Repeated, MaxCommentChars)
 		v.Back = &r
 	}
@@ -317,7 +321,7 @@ func prepare(in Input) view {
 			v.History = append(v.History, line{Header: head + ": " + oneLine(firstLine(c.Body, 120))})
 			continue
 		}
-		v.History = append(v.History, line{Header: head, Body: cut(c.Body, MaxCommentChars)})
+		v.History = append(v.History, line{Header: head, Body: cut(c.Body, MaxResultChars)})
 	}
 
 	// Comments and answers of people. An answer is a decision the agent must
@@ -491,19 +495,20 @@ func firstLine(s string, limit int) string {
 	return cut(s, limit)
 }
 
+// cut shortens s to limit characters (runes) and marks the cut.
 func cut(s string, limit int) string {
-	if len(s) <= limit {
+	if utf8.RuneCountInString(s) <= limit {
 		return s
 	}
-	// Cut on a rune boundary.
-	cutAt := limit
-	for cutAt > 0 && !isRuneStart(s[cutAt]) {
-		cutAt--
+	n := 0
+	for i := range s {
+		if n == limit {
+			return s[:i] + " [cut]"
+		}
+		n++
 	}
-	return s[:cutAt] + " [cut]"
+	return s
 }
-
-func isRuneStart(b byte) bool { return b&0xC0 != 0x80 }
 
 // data wraps untrusted text so that it cannot close its own block: every run
 // of 3 or more "<" or ">" is split by spaces into groups of at most 2, so no

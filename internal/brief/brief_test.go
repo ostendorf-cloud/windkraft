@@ -238,7 +238,7 @@ func TestHistoryIsBounded(t *testing.T) {
 func TestLongTextIsCutOnARuneBoundary(t *testing.T) {
 	t.Parallel()
 	in := input()
-	in.Description = strings.Repeat("é", brief.MaxDescriptionChars)
+	in.Description = strings.Repeat("é", brief.MaxDescriptionChars+1)
 	got, err := brief.Build(in)
 	if err != nil {
 		t.Fatalf("Build: %v", err)
@@ -734,5 +734,60 @@ func TestBriefNamesTheTimeLimit(t *testing.T) {
 		if line := "\nTime limit of this run: " + want + ". "; !strings.Contains(got, line) {
 			t.Errorf("%d s: the brief lacks %q:\n%s", seconds, line, got)
 		}
+	}
+}
+
+func TestResultsAreNotCut(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		comment brief.Comment
+		body    string
+		cut     bool
+	}{
+		{"result at the limit", brief.Comment{Kind: "result", StepName: "R", Outcome: "ok", At: at}, strings.Repeat("ä", brief.MaxResultChars), false},
+		{"result above the limit", brief.Comment{Kind: "result", StepName: "R", Outcome: "ok", At: at}, strings.Repeat("ä", brief.MaxResultChars+1), true},
+		{"comment of a person above the limit", brief.Comment{Kind: "comment", User: "p", At: at}, strings.Repeat("ä", brief.MaxCommentChars+1), true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			in := input()
+			tt.comment.Body = tt.body
+			in.Comments = []brief.Comment{tt.comment}
+			got, err := brief.Build(in)
+			if err != nil {
+				t.Fatalf("Build: %v", err)
+			}
+			whole := strings.Contains(got, "\n"+tt.body+"\n")
+			if tt.cut && (whole || !strings.Contains(got, " [cut]")) {
+				t.Error("the text was not cut")
+			}
+			if !tt.cut && (!whole || strings.Contains(got, "[cut]")) {
+				t.Error("the text was cut")
+			}
+		})
+	}
+}
+
+func TestResultLimitMatchesTheContract(t *testing.T) {
+	t.Parallel()
+	got, err := brief.Build(input())
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if want := fmt.Sprintf("at most %d characters", brief.MaxResultChars); !strings.Contains(got, want) {
+		t.Errorf("the brief does not contain %q", want)
+	}
+}
+
+func TestReturnedResultIsNotCut(t *testing.T) {
+	t.Parallel()
+	body := strings.Repeat("ä", brief.MaxResultChars)
+	got := build(t, returnInput(brief.ReturnReason{StepName: "Review", Outcome: "changes_requested", Body: body, At: at}))
+	_, section, found := strings.Cut(got, "# Why this step runs again")
+	section, _, _ = strings.Cut(section, "\n# ")
+	if !found || !strings.Contains(section, "\n"+body+"\n") {
+		t.Error("the result that sent the task back is not whole")
 	}
 }

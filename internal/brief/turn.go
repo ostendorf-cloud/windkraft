@@ -264,4 +264,16 @@ func turnNewest(in TurnInput) string {
 }
 
 // cutBytes cuts a text to at most limit bytes on a rune boundary and marks the cut.
-func cutBytes(s string, limit int) string { return cut(s, limit) }
+func cutBytes(s string, limit int) string {
+	if len(s) <= limit {
+		return s
+	}
+	// Cut on a rune boundary.
+	cutAt := limit
+	for cutAt > 0 && !isRuneStart(s[cutAt]) {
+		cutAt--
+	}
+	return s[:cutAt] + " [cut]"
+}
+
+func isRuneStart(b byte) bool { return b&0xC0 != 0x80 }
