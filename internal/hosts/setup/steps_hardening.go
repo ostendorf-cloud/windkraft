@@ -397,6 +397,10 @@ type sshPlan struct {
 	open string
 	// matchFile is a file of the settings of sshd that has a Match block.
 	matchFile string
+	// noWayIn says that no key of a person was found that gives a way in, or that it could not be
+	// read. accounts is then what each account gave.
+	noWayIn  bool
+	accounts []account
 }
 
 // accessKeys says who can get in besides windkraft.
@@ -405,6 +409,56 @@ type accessKeys struct {
 	root, sudoer bool
 	// unknown says why it cannot be determined.
 	unknown string
+	// accounts is what each account with a login shell gave.
+	accounts []account
+}
+
+// account is what the search for keys found for one account.
+type account struct {
+	name string
+	// skipped: root cannot log in with a key, so its files were not read.
+	skipped bool
+	// read is the number of keys in its files, count how many of them let a person in.
+	read, count int
+	// sudo is "yes" or "no", and empty when sudo was not asked or did not answer.
+	sudo string
+	// writable are its key files that others can write, which are not read.
+	writable []string
+	// keysFailed and sudoFailed say how the read of the keys or the question to sudo failed.
+	keysFailed, sudoFailed string
+}
+
+func (a account) failed() bool { return a.keysFailed != "" || a.sudoFailed != "" }
+
+func (a account) String() string {
+	var parts []string
+	switch {
+	case a.skipped:
+		parts = []string{"not looked at, root login is off"}
+	case a.keysFailed != "":
+		parts = []string{"keys not read, " + a.keysFailed}
+	case a.read == 0:
+		parts = []string{"no key"}
+	default:
+		noun, verb := "keys", "count"
+		if a.read == 1 {
+			noun = "key"
+		}
+		if a.count == 1 {
+			verb = "counts"
+		}
+		parts = []string{fmt.Sprintf("%d %s", a.read, noun), fmt.Sprintf("%d %s", a.count, verb)}
+	}
+	switch {
+	case a.sudo != "":
+		parts = append(parts, "sudo "+a.sudo)
+	case a.sudoFailed != "":
+		parts = append(parts, "sudo not known, "+a.sudoFailed)
+	}
+	if len(a.writable) > 0 {
+		parts = append(parts, "others can write "+strings.Join(a.writable, " and "))
+	}
+	return a.name + " (" + strings.Join(parts, ", ") + ")"
 }
 
 // usableKey reports whether a line of authorized_keys lets a person in who holds another key than
@@ -446,6 +500,87 @@ func keyFiles(patterns []string, name, home string) []string {
 	return out
 }
 
+// writableMarker starts the line that the key script prints for a file that others can write.
+const writableMarker = "windkraft: others can write "
+
+// keyScript prints the content of each of the key files of one account. sshd ignores keys that
+// others can write, so such a file is named instead of read. A file that does not exist is
+// skipped. When a file cannot be checked or read, the script ends at once with an error.
+func keyScript(files []string, home string) string {
+	quoted := make([]string, len(files))
+	for i, file := range files {
+		quoted[i] = hosts.Quote(file)
+	}
+	return fmt.Sprintf(`for f in %s; do if [ -f "$f" ]; then w=$(find -H %s "$(dirname "$f")" "$f" -maxdepth 0 -perm /022) || exit; if [ -z "$w" ]; then cat "$f" || exit; echo; else printf '%%s%%s\n' %s "$f"; fi; fi; done`,
+		strings.Join(quoted, " "), hosts.Quote(home), hosts.Quote(writableMarker))
+}
+
+// maxFailure is how much of the output of a failed command goes into the list of the accounts.
+const maxFailure = 200
+
+// failureText is the exit code and the end of the output of a failed command, on one line.
+func (h host) failureText(res hosts.Result) string {
+	out := []rune(strings.Join(strings.Fields(h.output(res)), " "))
+	if len(out) > maxFailure {
+		out = append([]rune("…"), out[len(out)-maxFailure:]...)
+	}
+	if len(out) == 0 {
+		return fmt.Sprintf("exit %d", res.ExitCode)
+	}
+	return fmt.Sprintf("exit %d: %s", res.ExitCode, string(out))
+}
+
+// readKeys adds to a what the key files of an account hold. authority is true when one of them
+// trusts a certificate authority.
+func (st *state) readKeys(ctx context.Context, a *account, files []string, home string, own []byte) (authority bool, err error) {
+	res, err := st.h.sudo(ctx, keyScript(files, home), nil)
+	if err != nil {
+		return false, err
+	}
+	if res.ExitCode != 0 {
+		// Without the standard output: it may hold keys.
+		a.keysFailed = st.h.failureText(hosts.Result{ExitCode: res.ExitCode, Stderr: res.Stderr})
+		return false, nil
+	}
+	for l := range strings.SplitSeq(res.Stdout, "\n") {
+		l = strings.TrimSpace(l)
+		if file, ok := strings.CutPrefix(l, writableMarker); ok && slices.Contains(files, file) {
+			a.writable = append(a.writable, file)
+			continue
+		}
+		if _, _, _, _, err := ssh.ParseAuthorizedKey([]byte(l)); err != nil {
+			continue
+		}
+		a.read++
+		usable, ca := usableKey(l, own)
+		if ca {
+			return true, nil
+		}
+		if usable {
+			a.count++
+		}
+	}
+	return false, nil
+}
+
+// askSudo adds to a whether the account can use sudo.
+func (st *state) askSudo(ctx context.Context, a *account) error {
+	res, err := st.h.sudo(ctx, "LC_ALL=C sudo -n -l -U "+hosts.Quote(a.name), nil)
+	if err != nil {
+		return err
+	}
+	switch {
+	case res.ExitCode == 0 && strings.Contains(res.Stdout, "may run the following"):
+		a.sudo = "yes"
+	// Releases of sudo may differ in the exit code of this answer.
+	case strings.Contains(res.Stdout+res.Stderr, "is not allowed to run sudo"):
+		a.sudo = "no"
+	default:
+		a.sudoFailed = st.h.failureText(res)
+	}
+	return nil
+}
+
 // otherKeys counts the accounts with a login shell, without the runner user, that hold a key
 // other than the one of windkraft. rootCounts is false while root cannot log in with a key.
 func (st *state) otherKeys(ctx context.Context, settings map[string][]string, rootCounts bool) (accessKeys, error) {
@@ -484,48 +619,36 @@ func (st *state) otherKeys(ctx context.Context, settings map[string][]string, ro
 			continue
 		}
 		if uid == "0" && !rootCounts {
+			out.accounts = append(out.accounts, account{name: name, skipped: true})
 			continue
 		}
 		files := keyFiles(settings["authorizedkeysfile"], name, home)
 		if len(files) == 0 {
 			continue
 		}
-		quoted := make([]string, len(files))
-		for i, file := range files {
-			quoted[i] = hosts.Quote(file)
-		}
-		// sshd ignores keys that others can write, so they do not count.
-		keys, err := st.h.sudo(ctx, fmt.Sprintf(`for f in %s; do if [ -f "$f" ] && [ -z "$(find -H %s "$(dirname "$f")" "$f" -maxdepth 0 -perm /022)" ]; then cat "$f"; echo; fi; done`,
-			strings.Join(quoted, " "), hosts.Quote(home)), nil)
+		a := account{name: name}
+		authority, err := st.readKeys(ctx, &a, files, home, own)
 		if err != nil {
 			return out, err
 		}
-		found := false
-		for l := range strings.SplitSeq(keys.Stdout, "\n") {
-			usable, authority := usableKey(strings.TrimSpace(l), own)
-			if authority {
-				out.unknown = "the account " + name + " trusts a certificate authority"
-				return out, nil
-			}
-			found = found || usable
-		}
-		if !found {
-			continue
-		}
-		if uid == "0" {
-			out.root = true
-			continue
+		if authority {
+			out.unknown = "the account " + name + " trusts a certificate authority"
+			return out, nil
 		}
 		// The root login user needs no sudo: any key is a way in then.
-		if st.h.r.Root() {
+		if uid != "0" && a.read > 0 && !st.h.r.Root() {
+			if err := st.askSudo(ctx, &a); err != nil {
+				return out, err
+			}
+		}
+		out.accounts = append(out.accounts, a)
+		switch {
+		case a.count == 0:
+		case uid == "0":
+			out.root = true
+		case st.h.r.Root() || a.sudo == "yes":
 			out.sudoer = true
-			continue
 		}
-		sudo, err := st.h.sudo(ctx, "LC_ALL=C sudo -n -l -U "+hosts.Quote(name), nil)
-		if err != nil {
-			return out, err
-		}
-		out.sudoer = out.sudoer || strings.Contains(sudo.Stdout, "may run the following")
 	}
 	return out, nil
 }
@@ -585,7 +708,12 @@ func (st *state) planSSH(ctx context.Context) (sshPlan, map[string][]string, err
 	case !st.h.r.Root() && keys.root:
 		return sshPlan{passwordsOff: true, root: "prohibit-password"}, settings, nil
 	}
-	return sshPlan{open: "windkraft found no SSH key besides its own that gives you a way in"}, settings, nil
+	// A failure matters only here: a key that was found is a way in whatever else failed.
+	open := "windkraft found no SSH key besides its own that gives you a way in"
+	if slices.ContainsFunc(keys.accounts, account.failed) {
+		open = "windkraft cannot tell who else can log in, because reading the keys or asking sudo failed"
+	}
+	return sshPlan{open: open, noWayIn: true, accounts: keys.accounts}, settings, nil
 }
 
 func first(settings map[string][]string, key string) string {
@@ -618,6 +746,33 @@ func (p sshPlan) overridden(settings map[string][]string) []string {
 	return out
 }
 
+// maxAccounts is how many accounts the message of the step lists.
+const maxAccounts = 10
+
+// lookedAt says what each account gave, those with a finding first.
+func lookedAt(accounts []account) string {
+	if len(accounts) == 0 {
+		return ""
+	}
+	var found, rest []string
+	for _, a := range accounts {
+		if a.read > 0 || a.failed() || len(a.writable) > 0 {
+			found = append(found, a.String())
+		} else {
+			rest = append(rest, a.String())
+		}
+	}
+	list := slices.Concat(found, rest)
+	if more := len(list) - maxAccounts; more > 0 {
+		list = append(list[:maxAccounts], fmt.Sprintf("%d more", more))
+	}
+	last := len(list) - 1
+	if last == 0 {
+		return " It looked at " + list[0] + "."
+	}
+	return " It looked at " + strings.Join(list[:last], ", ") + " and " + list[last] + "."
+}
+
 // openSSH says what is still open when nothing is turned off.
 func openSSH(plan sshPlan, settings map[string][]string) string {
 	on := func(key string) string {
@@ -634,8 +789,12 @@ func openSSH(plan sshPlan, settings map[string][]string) string {
 		return fmt.Sprintf("Password login and root login stay as they are: %s has a Match block, which can change the settings of sshd for one user or address, so windkraft cannot tell what applies. Outside of such a block, password login is %s and PermitRootLogin is %s. To let windkraft close them, remove every Match block, then run Set up again.",
 			plan.matchFile, on("passwordauthentication"), root)
 	}
-	return fmt.Sprintf("Password login and root login stay as they are: %s. Password login is %s and PermitRootLogin is %s. To close them, add your key to ~/.ssh/authorized_keys of root or of an account that can use sudo, then run Set up again.",
-		plan.open, on("passwordauthentication"), root)
+	own := ""
+	if plan.noWayIn {
+		own = " The key windkraft logs in with does not count, also when you pasted it."
+	}
+	return fmt.Sprintf("Password login and root login stay as they are: %s.%s Password login is %s and PermitRootLogin is %s.%s To close them, add your key to ~/.ssh/authorized_keys of root or of an account that can use sudo, then run Set up again.",
+		plan.open, lookedAt(plan.accounts), on("passwordauthentication"), root, own)
 }
 
 func (st *state) sshCheck(ctx context.Context) (bool, string, error) {

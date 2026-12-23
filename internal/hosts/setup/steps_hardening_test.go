@@ -4,6 +4,7 @@ package setup_test
 
 import (
 	"cmp"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/hoststest"
+	"github.com/ostendorf-cloud/windkraft/internal/hosts/setup"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/setup/setuptest"
 )
 
@@ -111,6 +113,26 @@ func TestHardeningTurnsOffOnlyWhatCannotLockAnyoneOut(t *testing.T) {
 		},
 		{name: "root logs in with the only key", login: "root", want: "stay as they are"},
 		{
+			name: "the keys of an account cannot be read", login: "admin", want: "windkraft cannot tell who else can log in",
+			prepare: func(_ *testing.T, r *rig) {
+				r.fake.KeyReads[adminKeys] = hoststest.Answer{Code: 1, Err: "cat: Input/output error"}
+			},
+		},
+		{
+			name: "sudo says no with an error code", login: "admin", want: "plain (1 key, 1 counts, sudo no)",
+			prepare: func(t *testing.T, r *rig) {
+				r.fake.Keys[plainKeys] = publicKeyLine(t)
+				r.fake.SudoLists["plain"] = hoststest.Answer{Code: 1, Out: "User plain is not allowed to run sudo on host.\n"}
+			},
+		},
+		{
+			name: "a failure beside a key that is a way in", login: "admin", root: "no", want: "Root login is off",
+			prepare: func(t *testing.T, r *rig) {
+				r.fake.Keys[adminKeys] = publicKeyLine(t)
+				r.fake.KeyReads[plainKeys] = hoststest.Answer{Code: 1, Err: "cat: Input/output error"}
+			},
+		},
+		{
 			// sshd -T does not show what the block asks of one account.
 			name: "a Match block that asks an account for more than a key", login: "admin", want: "/etc/ssh/sshd_config.d/50-bob.conf has a Match block",
 			prepare: func(t *testing.T, r *rig) {
@@ -149,6 +171,103 @@ func TestHardeningTurnsOffOnlyWhatCannotLockAnyoneOut(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The state of a host that cloud-init set up: the key of the owner and then the one of windkraft
+// on the account windkraft logs in with, and an empty file of root.
+func TestHardeningClosesRootLoginBesideTheKeyOfTheOwner(t *testing.T) {
+	r := newRig(t, "0.7.1")
+	accounts(r.fake)
+	r.user = "admin"
+	own := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(r.client.PublicKey())))
+	r.fake.Keys[adminKeys], r.fake.Keys[rootKeys] = publicKeyLine(t)+" owner@example.com\n"+own, ""
+	r.fake.Sshd["permitrootlogin"] = []string{"yes"}
+	steps, ok := r.run(baseBody())
+	if !ok {
+		t.Fatalf("setup failed: %+v", failedStep(steps))
+	}
+	if got := r.fake.Content(sshdFile); !strings.Contains(got, "PermitRootLogin no\n") {
+		t.Errorf("file = %q", got)
+	}
+	if m := step(steps, "ssh").Message; !strings.Contains(m, "Root login is off") {
+		t.Errorf("message = %q", m)
+	}
+}
+
+func TestTheSSHStepSaysWhatEachAccountGave(t *testing.T) {
+	run := func(t *testing.T, prepare func(r *rig)) string {
+		t.Helper()
+		r := newRig(t, "0.7.1")
+		accounts(r.fake)
+		r.user = "admin"
+		prepare(r)
+		steps, ok := r.run(baseBody())
+		if !ok {
+			t.Fatalf("setup failed: %+v", failedStep(steps))
+		}
+		if got := r.fake.Content(sshdFile); got != "" {
+			t.Errorf("a file was written: %q", got)
+		}
+		return step(steps, "ssh").Message
+	}
+	check := func(t *testing.T, message string, want, not []string) {
+		t.Helper()
+		for _, w := range want {
+			if !strings.Contains(message, w) {
+				t.Errorf("message = %q, want %q", message, w)
+			}
+		}
+		for _, n := range not {
+			if strings.Contains(message, n) {
+				t.Errorf("message = %q, must not hold %q", message, n)
+			}
+		}
+	}
+
+	t.Run("only the key of windkraft", func(t *testing.T) {
+		var key string
+		message := run(t, func(r *rig) {
+			key = strings.Fields(string(ssh.MarshalAuthorizedKey(r.client.PublicKey())))[1]
+			r.fake.Keys[adminKeys] = "ssh-ed25519 " + key + " secret-comment"
+		})
+		check(t, message,
+			[]string{"found no SSH key", "It looked at admin (1 key, 0 count, sudo yes), root (no key) and plain (no key).", "also when you pasted it"},
+			[]string{key, "secret-comment"})
+	})
+	t.Run("a read that fails", func(t *testing.T) {
+		line := publicKeyLine(t) + " secret-comment"
+		message := run(t, func(r *rig) {
+			// The script may have printed keys before it failed.
+			r.fake.KeyReads[adminKeys] = hoststest.Answer{Code: 1, Out: line + "\n", Err: "cat: " + strings.Repeat("x", 500) + " Input/output error"}
+		})
+		check(t, message,
+			[]string{"admin (keys not read, exit 1: …", "Input/output error)"},
+			[]string{"found no SSH key", strings.Fields(line)[1], "secret-comment", strings.Repeat("x", 200)})
+	})
+	t.Run("sudo does not answer", func(t *testing.T) {
+		message := run(t, func(r *rig) {
+			r.fake.Keys[adminKeys] = publicKeyLine(t)
+			r.fake.SudoLists["admin"] = hoststest.Answer{Code: 1, Err: "sudo: unable to resolve"}
+		})
+		check(t, message,
+			[]string{"windkraft cannot tell who else can log in", "admin (1 key, 1 counts, sudo not known, exit 1: sudo: unable to resolve)"},
+			[]string{"found no SSH key"})
+	})
+	t.Run("a file that others can write", func(t *testing.T) {
+		message := run(t, func(r *rig) {
+			r.fake.KeyReads[adminKeys] = hoststest.Answer{Out: setup.WritableMarker + adminKeys + "\n"}
+		})
+		check(t, message, []string{"admin (no key, others can write " + adminKeys + ")"}, nil)
+	})
+	t.Run("many accounts", func(t *testing.T) {
+		message := run(t, func(r *rig) {
+			for i := range 12 {
+				r.fake.Passwd += fmt.Sprintf("user%[1]d:x:%[2]d:%[2]d::/home/user%[1]d:/bin/bash\n", i, 2000+i)
+			}
+			r.fake.Keys["/home/user11/.ssh/authorized_keys"] = publicKeyLine(t)
+		})
+		check(t, message, []string{"It looked at user11 (1 key, 1 counts, sudo no), root (no key)", " and 5 more."}, []string{"user10 "})
+	})
 }
 
 // A Match block can leave passwords on for some logins while sshd -T shows them off.

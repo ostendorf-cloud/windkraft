@@ -18,7 +18,9 @@ import (
 
 // Answer is the canned result of a command on the fake host.
 type Answer struct {
-	Out  string
+	Out string
+	// Err is what the command writes to its standard error.
+	Err  string
 	Code int
 }
 
@@ -188,6 +190,7 @@ func (f *Host) session(ch ssh.Channel, reqs <-chan *ssh.Request) {
 			a = Answer{Code: 127}
 		}
 		_, _ = ch.Write([]byte(a.Out))
+		_, _ = ch.Stderr().Write([]byte(a.Err))
 		_, _ = ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Code uint32 }{uint32(a.Code)})) //nolint:gosec // A small test code.
 		return
 	}
