@@ -319,3 +319,7 @@ SELECT EXISTS (
     WHERE reason = 'secret_caught' AND secret ->> 'run_id' = @run_id::text
       AND secret ->> 'source' = @source::text AND secret ->> 'name' = @name::text
 );
+
+-- name: LockSchedulerTick :exec
+-- Holds the lock of the tick until the transaction ends.
+SELECT pg_advisory_xact_lock(@key::bigint);

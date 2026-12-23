@@ -2772,8 +2772,15 @@ paths:
       operationId: updateProviderAccount
       summary: Change a provider account
       description: |
-        Changes the fields that are sent. The name never changes. The family must still fit every agent type of
-        a runner that uses the account, also one with 0 slots.
+        Changes the fields that are sent. The family must still fit every agent type of a runner that uses the
+        account, also one with 0 slots.
+
+        A `name` other than the current one renames the account. Usage, limits, budgets, pauses, runners,
+        sign-in state, workflows and settings follow in one step, running work goes on, and the old path answers
+        404 afterwards. Text written before keeps the old name, and the login directory on a host keeps the
+        first one. A name of another account is refused with `not_unique`, and a name that no account has but
+        that earlier runs, sessions, budgets or runners still use with `name_in_history`. A conflict says that
+        the account was in use at the same moment and nothing changed: try again.
       requestBody:
         required: true
         content:
@@ -3371,6 +3378,7 @@ components:
         - not_unique
         - unknown_step
         - unknown_provider_account
+        - name_in_history
         - provider_account_mismatch
         - invalid_model
         - invalid_thinking
@@ -5456,6 +5464,7 @@ components:
       type: object
       description: The fields to change. A field that is absent stays.
       properties:
+        name: { type: string, minLength: 1, maxLength: 60, pattern: "^[a-z0-9][a-z0-9._-]*$", example: claude-b, description: A new name of the account. }
         family: { $ref: "#/components/schemas/ProviderFamily" }
         billing: { $ref: "#/components/schemas/ProviderBilling" }
         reserve_percent: { type: integer, minimum: 0, maximum: 90 }

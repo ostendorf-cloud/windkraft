@@ -48,8 +48,8 @@ func TestAccountLoginMigrationKeepsDataOnTheDefaultLogin(t *testing.T) {
 	} {
 		exec(q)
 	}
-	if _, err := provider.Up(t.Context()); err != nil {
-		t.Fatalf("migrate up: %v", err)
+	if _, err := provider.UpTo(t.Context(), 86); err != nil {
+		t.Fatalf("migrate to 86: %v", err)
 	}
 	var got string
 	if err := conn.QueryRowContext(t.Context(), `SELECT concat_ws(' ',
@@ -71,5 +71,20 @@ func TestAccountLoginMigrationKeepsDataOnTheDefaultLogin(t *testing.T) {
 		if _, err := conn.ExecContext(t.Context(), q); err == nil {
 			t.Errorf("accepted: %s", q)
 		}
+	}
+
+	// Later an account can be renamed: its login directory keeps the first name.
+	if _, err := provider.Up(t.Context()); err != nil {
+		t.Fatalf("migrate up: %v", err)
+	}
+	exec(`UPDATE provider_accounts SET name = 'ultra' WHERE name = 'max'`)
+	exec(`UPDATE runner_capacities SET account = 'ultra' WHERE account = 'max'`)
+	exec(`INSERT INTO provider_accounts (name, family) VALUES ('max', 'openai')`)
+	if err := conn.QueryRowContext(t.Context(),
+		`SELECT string_agg(name || ':' || login_name, ',' ORDER BY name) FROM provider_accounts`).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if want := "max:max-2,pro:pro,ultra:max"; got != want {
+		t.Errorf("login names = %q, want %q", got, want)
 	}
 }

@@ -297,7 +297,12 @@ export function useAdminMutations() {
           body: input.changes,
         }),
       ),
-    onSettled: refreshAccounts,
+    onSettled: (_data, _error, input) => {
+      refreshAccounts()
+      // A rename changes the name everywhere it is shown.
+      if (input.changes.name)
+        refresh('runs', 'task', 'sessions', 'workflows', 'settings', 'budgets', 'usage', 'activity')
+    },
   })
 
   const deleteProviderAccount = useMutation({

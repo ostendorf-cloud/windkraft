@@ -374,6 +374,10 @@ func (s *Store) ReplaceBudgets(ctx context.Context, budgets []Budget) error {
 		return fmt.Errorf("encode the budgets: %w", err)
 	}
 	return db.InTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
+		// A rename of an account waits, or waits for this list.
+		if err := q.LockProviderAccounts(ctx); err != nil {
+			return fmt.Errorf("lock provider accounts: %w", err)
+		}
 		if err := q.DeleteAccountBudgets(ctx); err != nil {
 			return fmt.Errorf("delete the budgets: %w", err)
 		}

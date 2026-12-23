@@ -78,6 +78,10 @@ func (h *Handlers) ReplaceSettings(ctx context.Context, req gen.ReplaceSettingsR
 				ids = append(ids, *n.id)
 			}
 		}
+		// A rename of an account waits, so that no old name is stored.
+		if err := q.LockProviderAccounts(ctx); err != nil {
+			return fmt.Errorf("lock provider accounts: %w", err)
+		}
 		current, err := q.GetSettingsForShare(ctx)
 		if err != nil {
 			return fmt.Errorf("read settings: %w", err)

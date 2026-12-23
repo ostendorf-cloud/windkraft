@@ -2223,8 +2223,15 @@ export interface paths {
         head?: never;
         /**
          * Change a provider account
-         * @description Changes the fields that are sent. The name never changes. The family must still fit every agent type of
-         *     a runner that uses the account, also one with 0 slots.
+         * @description Changes the fields that are sent. The family must still fit every agent type of a runner that uses the
+         *     account, also one with 0 slots.
+         *
+         *     A `name` other than the current one renames the account. Usage, limits, budgets, pauses, runners,
+         *     sign-in state, workflows and settings follow in one step, running work goes on, and the old path answers
+         *     404 afterwards. Text written before keeps the old name, and the login directory on a host keeps the
+         *     first one. A name of another account is refused with `not_unique`, and a name that no account has but
+         *     that earlier runs, sessions, budgets or runners still use with `name_in_history`. A conflict says that
+         *     the account was in use at the same moment and nothing changed: try again.
          */
         patch: operations["updateProviderAccount"];
         trace?: never;
@@ -2669,7 +2676,7 @@ export interface components {
          * @example unknown_step
          * @enum {string}
          */
-        FieldErrorCode: "required" | "invalid_format" | "too_long" | "too_short" | "out_of_range" | "not_unique" | "unknown_step" | "unknown_provider_account" | "provider_account_mismatch" | "invalid_model" | "invalid_thinking" | "unknown_runner" | "unknown_workflow" | "reserved_key" | "outcomes_do_not_fit" | "not_a_queue_step" | "not_in_repository" | "in_use" | "unknown_project" | "archived_project" | "invalid_repository_url" | "invalid_ref" | "unknown_task" | "task_canceled" | "dependency_cycle";
+        FieldErrorCode: "required" | "invalid_format" | "too_long" | "too_short" | "out_of_range" | "not_unique" | "unknown_step" | "unknown_provider_account" | "name_in_history" | "provider_account_mismatch" | "invalid_model" | "invalid_thinking" | "unknown_runner" | "unknown_workflow" | "reserved_key" | "outcomes_do_not_fit" | "not_a_queue_step" | "not_in_repository" | "in_use" | "unknown_project" | "archived_project" | "invalid_repository_url" | "invalid_ref" | "unknown_task" | "task_canceled" | "dependency_cycle";
         User: {
             /** Format: uuid */
             id: string;
@@ -4531,6 +4538,11 @@ export interface components {
         };
         /** @description The fields to change. A field that is absent stays. */
         ProviderAccountPatch: {
+            /**
+             * @description A new name of the account.
+             * @example claude-b
+             */
+            name?: string;
             family?: components["schemas"]["ProviderFamily"];
             billing?: components["schemas"]["ProviderBilling"];
             reserve_percent?: number;

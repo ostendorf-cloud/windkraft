@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
@@ -26,6 +27,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/provider"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
+	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
 // outdated tells whether a runner is connected and cannot use a further account.
@@ -304,11 +306,22 @@ func (h *Handlers) CreateProviderAccount(ctx context.Context, req gen.CreateProv
 	return gen.CreateProviderAccount201JSONResponse(out), nil
 }
 
-// UpdateProviderAccount changes the fields that are sent.
+// UpdateProviderAccount changes the fields that are sent. A new name moves
+// everything that names the account to it, in the same transaction.
 func (h *Handlers) UpdateProviderAccount(ctx context.Context, req gen.UpdateProviderAccountRequestObject) (gen.UpdateProviderAccountResponseObject, error) {
 	body := *req.Body
-	var out gen.ProviderAccount
+	name := req.Name
+	if body.Name != nil {
+		name = *body.Name
+	}
+	renamed := name != req.Name
 	err := db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
+		if renamed {
+			// A tick that already chose the old name would write a run under it.
+			if err := engine.LockTick(ctx, q); err != nil {
+				return err
+			}
+		}
 		if err := q.LockProviderAccounts(ctx); err != nil {
 			return fmt.Errorf("lock provider accounts: %w", err)
 		}
@@ -323,6 +336,11 @@ func (h *Handlers) UpdateProviderAccount(ctx context.Context, req gen.UpdateProv
 			Name: cur.Name, Family: cur.Family, Billing: cur.Billing, ReservePercent: cur.ReservePercent, PublicProjects: cur.PublicProjects,
 		}
 		var fields []gen.FieldError
+		if renamed {
+			if fields, err = checkNewName(ctx, q, name); err != nil {
+				return err
+			}
+		}
 		if body.Family != nil {
 			p.Family = string(*body.Family)
 		}
@@ -348,17 +366,97 @@ func (h *Handlers) UpdateProviderAccount(ctx context.Context, req gen.UpdateProv
 		if len(fields) > 0 {
 			return problem.Invalid(fields...)
 		}
+		if renamed {
+			if err := rename(ctx, q, cur.Name, name); err != nil {
+				return err
+			}
+			p.Name = name
+		}
 		if err := q.UpdateProviderAccount(ctx, p); err != nil {
 			return fmt.Errorf("update provider account: %w", err)
 		}
-		out, err = h.one(ctx, q, cur.Name)
-		return err
+		return nil
 	})
+	var pgErr *pgconn.PgError
+	if renamed && errors.As(err, &pgErr) && pgErr.Code == deadlockDetected {
+		return nil, problem.Conflict("The account was in use at the same moment and nothing was changed. Try again")
+	}
 	if err != nil {
 		return nil, err
 	}
-	h.bus.Publish(events.Event{Kind: events.KindRunner})
+	// Read after the commit: the budgets are read outside of the transaction.
+	out, err := h.one(ctx, sqlcgen.New(h.pool), name)
+	if err != nil {
+		return nil, err
+	}
+	if renamed {
+		// Workflows, settings, budgets and usage changed too.
+		h.bus.Publish(events.Event{Kind: events.KindResync})
+	} else {
+		h.bus.Publish(events.Event{Kind: events.KindRunner})
+	}
 	return gen.UpdateProviderAccount200JSONResponse(out), nil
+}
+
+// deadlockDetected is the SQLSTATE of a transaction that PostgreSQL ended to resolve a deadlock.
+const deadlockDetected = "40P01"
+
+// checkNewName returns the field errors of a new name of an account.
+func checkNewName(ctx context.Context, q *sqlcgen.Queries, name string) ([]gen.FieldError, error) {
+	if _, err := q.GetProviderAccount(ctx, name); err == nil {
+		return []gen.FieldError{problem.Field("name", gen.NotUnique)}, nil
+	} else if !db.IsNoRows(err) {
+		return nil, fmt.Errorf("get provider account: %w", err)
+	}
+	used, err := q.AccountNameInHistory(ctx, name)
+	if err != nil {
+		return nil, fmt.Errorf("look up the name in the records: %w", err)
+	}
+	if used {
+		return []gen.FieldError{problem.FieldWithDetail("name", gen.NameInHistory,
+			fmt.Sprintf("No account is called %s, but earlier runs, sessions, budgets or runners still use the name. Choose another one.", name))}, nil
+	}
+	return nil, nil
+}
+
+// rename moves everything that names an account to its new name. Runs come
+// first: a report locks its run before anything else, so it ends before the
+// rename or reads the new name.
+func rename(ctx context.Context, q *sqlcgen.Queries, from, to string) error {
+	steps := []struct {
+		what string
+		run  func() error
+	}{
+		{"the runs", func() error {
+			return q.RenameRunsAccount(ctx, sqlcgen.RenameRunsAccountParams{OldName: from, NewName: to})
+		}},
+		{"the sessions", func() error {
+			return q.RenameSessionsAccount(ctx, sqlcgen.RenameSessionsAccountParams{OldName: from, NewName: to})
+		}},
+		{"the pauses left under the new name", func() error { return q.DeleteLimitPausesOfAccount(ctx, to) }},
+		{"the pauses", func() error {
+			return q.RenameLimitPausesAccount(ctx, sqlcgen.RenameLimitPausesAccountParams{OldName: from, NewName: to})
+		}},
+		{"the budget", func() error {
+			return q.RenameBudgetAccount(ctx, sqlcgen.RenameBudgetAccountParams{OldName: from, NewName: to})
+		}},
+		{"the runners", func() error {
+			return q.RenameCapacitiesAccount(ctx, sqlcgen.RenameCapacitiesAccountParams{OldName: from, NewName: to})
+		}},
+		{"the workflows", func() error { return workflow.RenameAccount(ctx, q, from, to) }},
+		{"the settings", func() error {
+			return q.RenameSettingsAccount(ctx, sqlcgen.RenameSettingsAccountParams{OldName: from, NewName: to})
+		}},
+		{"the account", func() error {
+			return q.RenameProviderAccount(ctx, sqlcgen.RenameProviderAccountParams{OldName: from, NewName: to})
+		}},
+	}
+	for _, s := range steps {
+		if err := s.run(); err != nil {
+			return fmt.Errorf("rename %s: %w", s.what, err)
+		}
+	}
+	return nil
 }
 
 // DeleteProviderAccount removes an account that no runner capacity uses.
@@ -441,7 +539,7 @@ func (h *Handlers) AttachProviderAccount(ctx context.Context, req gen.AttachProv
 		if len(ids) == 0 {
 			return problem.ErrNotFound
 		}
-		if err := h.attach(ctx, q, req.RunnerId, provider.AgentType(acc.Family), acc.Name, replace); err != nil {
+		if err := h.attach(ctx, q, req.RunnerId, provider.AgentType(acc.Family), acc.Name, acc.LoginName, replace); err != nil {
 			return err
 		}
 		out, err = h.runnerOf(ctx, q, acc.Name, req.RunnerId)
@@ -463,10 +561,10 @@ func (h *Handlers) AttachProviderAccount(ctx context.Context, req gen.AttachProv
 }
 
 // attach puts an account on a runner. The first account of an agent type takes the default login of
-// the program, every further one a login directory of its own, named like the account. With replace
+// the program, every further one a login directory of its own, named after the first name of the account. With replace
 // the account takes the default login from the one that holds it. When none holds it, it replaces the
 // only account of the program on the runner.
-func (h *Handlers) attach(ctx context.Context, q *sqlcgen.Queries, runnerID uuid.UUID, agentType, account string, replace bool) error {
+func (h *Handlers) attach(ctx context.Context, q *sqlcgen.Queries, runnerID uuid.UUID, agentType, account, loginName string, replace bool) error {
 	rows, err := q.ListTypeCapacities(ctx, sqlcgen.ListTypeCapacitiesParams{RunnerID: runnerID, AgentType: agentType})
 	if err != nil {
 		return fmt.Errorf("list the accounts of the runner: %w", err)
@@ -518,7 +616,7 @@ func (h *Handlers) attach(ctx context.Context, q *sqlcgen.Queries, runnerID uuid
 	case h.outdated(runnerID):
 		return problem.InvalidState("The runner is too old for a second account. Update the runner first")
 	default:
-		login = account
+		login = loginName
 	}
 	if moved == nil {
 		if err := roomForAccount(ctx, q, runnerID); err != nil {

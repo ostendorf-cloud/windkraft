@@ -1134,7 +1134,22 @@ export function createAdmin(seed: Seed) {
       if (!found) return problem(404, 'not_found')
       const runnerId = accountPath[2]
       if (!runnerId && method === 'PATCH') {
-        Object.assign(found, input as Schemas['ProviderAccountPatch'])
+        const changes = input as Schemas['ProviderAccountPatch']
+        const from = found.name
+        const to = changes.name ?? from
+        if (to !== from) {
+          if (providerAccounts.some((account) => account.name === to))
+            return invalid([{ field: 'name', code: 'not_unique' }])
+          // The name of an account that was removed and that old runs still use.
+          if (to === 'retired') return invalid([{ field: 'name', code: 'name_in_history' }])
+          for (const host of runners)
+            for (const capacity of host.capacity) if (capacity.account === from) capacity.account = to
+          for (const budget of budgets) if (budget.account === from) budget.account = to
+          for (const step of workflows.flatMap((workflow) => workflow.steps))
+            for (const choice of [step.agent?.run, ...(step.agent?.fallbacks ?? [])])
+              if (choice?.account === from) choice.account = to
+        }
+        Object.assign(found, changes)
         found.blocked_by =
           found.billing === 'unknown' ? 'billing_unknown' : checksOnAttach ? blockOf(found) : null
         return { status: 200, body: found }

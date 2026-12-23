@@ -181,11 +181,17 @@ describe('provider accounts', () => {
       public_projects: false,
     })
     expect(providerCreateBody('codex', { ...values, runnerIds: [] }).family).toBe('openai')
-    expect(providerPatchBody({ ...values, runnerIds: [], reserve: ' 35 ' })).toEqual({
+    expect(providerPatchBody({ ...values, runnerIds: [], reserve: ' 35 ' }, values.name)).toEqual({
       billing: 'subscription',
       reserve_percent: 35,
       public_projects: false,
     })
+  })
+
+  it('sends the name of an account only when it changes', () => {
+    const values = { ...providerValues(), name: ' ultra ' }
+    expect(providerPatchBody(values, 'claude')).toMatchObject({ name: 'ultra' })
+    expect(providerPatchBody(values, 'ultra')).not.toHaveProperty('name')
   })
 
   it('reads an account back into the form', () => {

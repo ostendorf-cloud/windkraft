@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	windkraftcli "github.com/ostendorf-cloud/windkraft/internal/cli"
 )
 
 // One runner with two accounts of Claude Code and one slot each runs two tasks at once, one on each
@@ -59,6 +60,37 @@ func TestTwoAccountsOnOneRunnerRunOneTaskEach(t *testing.T) {
 	slices.Sort(logins)
 	if want := []string{"", "second"}; !slices.Equal(logins, want) {
 		t.Errorf("logins = %q, want %q", logins, want)
+	}
+}
+
+// A rename of the account of a running task goes through: the run ends and counts under the new name.
+func TestRenamingTheAccountOfARunningTask(t *testing.T) {
+	w := newWorld(t, 1)
+	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "cli", nil)
+	if err != nil {
+		t.Fatalf("CreateAPIToken: %v", err)
+	}
+	c := windkraftcli.NewClient(windkraftcli.Config{Server: "http://" + w.addr, Token: windkraftcli.Secret(secret)}, "e2e")
+	w.script(agentEntry{Mode: "gate_ok", Result: questionsResult})
+	task := w.newTask("Add cursor pagination")
+	w.eventually("a start", func() bool { return w.starts() == 1 })
+
+	name := "ultra"
+	if _, err := c.UpdateProviderAccount(t.Context(), "personal", gen.ProviderAccountPatch{Name: &name}); err != nil {
+		t.Fatalf("rename: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(w.agentDir, "gate"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.waitAt(task.Id, "answers", "waiting_for_person")
+
+	sessions := w.sessions(task.Id)
+	if len(sessions) != 1 || sessions[0].Account != name {
+		t.Errorf("sessions = %+v", sessions)
+	}
+	capacity := get[gen.Runner](w, "/runners/"+w.runner.Id.String()).Capacity
+	if len(capacity) != 1 || capacity[0].Account == nil || *capacity[0].Account != name {
+		t.Errorf("capacity = %+v", capacity)
 	}
 }
 

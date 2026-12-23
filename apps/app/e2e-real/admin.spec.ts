@@ -320,6 +320,70 @@ test.describe('accounts of a runner', () => {
   })
 })
 
+test.describe('renaming an account', () => {
+  test('a workflow that names the account shows its new name', async ({ page }) => {
+    const account = unique('old')
+    const renamed = unique('new')
+    const workflow = unique('flow')
+    const post = (path: string, body: unknown) =>
+      page.evaluate(
+        async ([url, b]) => {
+          const response = await fetch(url, {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: b,
+          })
+          return { status: response.status, body: await response.json() }
+        },
+        [`${apiUrl}/v1${path}`, JSON.stringify(body)] as const,
+      )
+    await page.goto('/en-US')
+    expect(
+      (
+        await post('/provider-accounts', {
+          name: account,
+          family: 'anthropic',
+          billing: 'subscription',
+          reserve_percent: 0,
+          public_projects: false,
+        })
+      ).status,
+    ).toBe(201)
+    const created = await post('/workflows', {
+      name: workflow,
+      steps: [
+        {
+          key: 'build',
+          name: 'Build',
+          type: 'agent',
+          agent: { run: { provider: 'claude', account }, instruction: 'Build it.' },
+          outcomes: [{ key: 'ok', to: 'next' }],
+        },
+      ],
+    })
+    expect(created.status).toBe(201)
+
+    await page.goto('/en-US/providers')
+    await page
+      .getByTestId(`provider-account-${account}`)
+      .getByRole('button', { name: 'Edit', exact: true })
+      .click()
+    const dialog = page.getByRole('dialog', { name: `Change the account ${account}` })
+    await dialog.getByLabel('Account name').fill(renamed)
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByTestId(`provider-account-${renamed}`)).toBeVisible()
+
+    const read = await page.evaluate(
+      async (url) => (await fetch(url, { credentials: 'include' })).json(),
+      `${apiUrl}/v1/workflows/${created.body.id}`,
+    )
+    expect(read.steps[0].agent.run.account).toBe(renamed)
+    await page.goto(`/en-US/workflows/${created.body.id}`)
+    await expect(page.getByText(renamed).first()).toBeVisible()
+  })
+})
+
 test.describe('settings', () => {
   test('the project for suggestions is kept by the server', async ({ page }) => {
     const name = unique('ideas')

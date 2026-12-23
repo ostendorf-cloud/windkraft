@@ -35,8 +35,10 @@ function toggle(id: string, on: boolean) {
     : values.value.runnerIds.filter((item) => item !== id)
 }
 
-// The account exists once it was created, also when a runner could not take it: saving again changes it.
-const createdName = ref<string | null>(null)
+// The name the account has since this dialog saved it, also when a runner could not take it: it was created
+// or renamed, and saving again changes it under this name.
+const savedName = ref<string | null>(null)
+const currentName = computed(() => savedName.value ?? props.account?.name ?? null)
 // The runners that hold another account of this program. They are replaced only after a confirm.
 const conflicts = ref<string[]>([])
 const replaceOpen = computed({
@@ -49,7 +51,7 @@ const runnerNames = (ids: readonly string[]) =>
   ids.map((id) => props.runners.find((runner) => runner.id === id)?.name ?? id).join(', ')
 
 watch(open, (isOpen) => {
-  if (isOpen) createdName.value = null
+  if (isOpen) savedName.value = null
 })
 
 async function attachAll(name: string, ids: readonly string[], replace: boolean): Promise<string[]> {
@@ -79,26 +81,28 @@ async function attachAll(name: string, ids: readonly string[], replace: boolean)
 function finish() {
   notify.success(props.account ? t('providers.dialog.edited') : t('providers.dialog.created'))
   open.value = false
-  createdName.value = null
+  savedName.value = null
 }
 
 async function submit() {
   failure.value = null
-  const existing = props.account?.name ?? createdName.value
-  errors.value = validateProvider(values.value, existing ? [] : props.names)
+  const existing = currentName.value
+  const taken = props.names.filter((item) => item !== existing)
+  errors.value = validateProvider(values.value, taken)
   if (Object.keys(errors.value).length > 0) {
     dialog.value?.focusInvalid()
     return
   }
   busy.value = true
   try {
-    const name = existing ?? values.value.name.trim()
+    const name = values.value.name.trim()
     if (existing) {
-      await mutations.updateProviderAccount.mutateAsync({ name, changes: providerPatchBody(values.value) })
+      const changes = providerPatchBody(values.value, existing)
+      await mutations.updateProviderAccount.mutateAsync({ name: existing, changes })
     } else {
       await mutations.createProviderAccount.mutateAsync(providerCreateBody(props.provider, values.value))
-      createdName.value = name
     }
+    savedName.value = name
     const change = runnerChanges(
       props.account?.runners.map((runner) => runner.runner_id) ?? [],
       values.value.runnerIds,
@@ -120,7 +124,7 @@ async function submit() {
 }
 
 async function replaceConfirmed() {
-  const name = props.account?.name ?? createdName.value
+  const name = currentName.value
   if (!name) return
   const ids = [...conflicts.value]
   busy.value = true
@@ -139,7 +143,7 @@ async function replaceConfirmed() {
     v-model:open="open"
     :title="
       account
-        ? t('providers.dialog.editTitle', { name: account.name })
+        ? t('providers.dialog.editTitle', { name: currentName })
         : t('providers.dialog.addTitle', { program: t(`signIn.agent.${provider}`) })
     "
     :description="t('providers.dialog.description', { program: t(`signIn.agent.${provider}`) })"
@@ -152,7 +156,8 @@ async function replaceConfirmed() {
       <ProviderAccountFields
         v-model:values="values"
         :provider="provider"
-        :with-name="!account"
+        with-name
+        :renames="!!account"
         :errors="errors"
       />
       <UiFieldSet>
@@ -178,7 +183,7 @@ async function replaceConfirmed() {
     :description="
       t('providers.dialog.replaceText', {
         runners: runnerNames(conflicts),
-        account: account?.name ?? createdName ?? values.name.trim(),
+        account: currentName ?? values.name.trim(),
       })
     "
     :confirm-label="t('providers.account.replace')"

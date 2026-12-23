@@ -500,6 +500,42 @@ func (q *Queries) LockDefaults(ctx context.Context) error {
 	return err
 }
 
+const lockRunSettingsNamingAccount = `-- name: LockRunSettingsNamingAccount :many
+SELECT id, run_settings
+FROM workflows
+WHERE jsonb_path_exists(run_settings, '$.*.run ? (@.account == $account)', jsonb_build_object('account', $1::text))
+   OR jsonb_path_exists(run_settings, '$.*.fallbacks[*] ? (@.account == $account)', jsonb_build_object('account', $1::text))
+ORDER BY id
+FOR UPDATE
+`
+
+type LockRunSettingsNamingAccountRow struct {
+	ID          uuid.UUID
+	RunSettings []byte
+}
+
+// Every workflow that names the account, deleted ones and steps of older
+// revisions included: a task may still be pinned to them.
+func (q *Queries) LockRunSettingsNamingAccount(ctx context.Context, account string) ([]LockRunSettingsNamingAccountRow, error) {
+	rows, err := q.db.Query(ctx, lockRunSettingsNamingAccount, account)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LockRunSettingsNamingAccountRow{}
+	for rows.Next() {
+		var i LockRunSettingsNamingAccountRow
+		if err := rows.Scan(&i.ID, &i.RunSettings); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockWorkflow = `-- name: LockWorkflow :one
 SELECT id, version, builtin FROM workflows WHERE id = $1 AND deleted_at IS NULL FOR UPDATE
 `
@@ -563,6 +599,24 @@ type PinTaskRevisionParams struct {
 
 func (q *Queries) PinTaskRevision(ctx context.Context, arg PinTaskRevisionParams) error {
 	_, err := q.db.Exec(ctx, pinTaskRevision, arg.RevisionID, arg.TaskID)
+	return err
+}
+
+const setRunSettings = `-- name: SetRunSettings :exec
+UPDATE workflows w
+SET run_settings = s.run_settings::jsonb, version = w.version + 1, updated_at = now()
+FROM (SELECT unnest($1::uuid[]) AS id, unnest($2::text[]) AS run_settings) s
+WHERE w.id = s.id
+`
+
+type SetRunSettingsParams struct {
+	Ids         []uuid.UUID
+	RunSettings []string
+}
+
+// The version counts up, so that an editor opened before gets a conflict.
+func (q *Queries) SetRunSettings(ctx context.Context, arg SetRunSettingsParams) error {
+	_, err := q.db.Exec(ctx, setRunSettings, arg.Ids, arg.RunSettings)
 	return err
 }
 
