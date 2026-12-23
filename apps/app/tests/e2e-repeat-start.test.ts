@@ -80,7 +80,7 @@ function run(
 // Another process of the host can take a port for real during a case, and the wrapper then rightly
 // starts again. So a case checks that nothing is repeated after the event it is about.
 function repeatedAfter(output: string, event: string): boolean {
-  const at = output.lastIndexOf(event)
+  const at = output.indexOf(event)
   if (at < 0) throw new Error(`the output does not have "${event}"`)
   return output.slice(at).match(repeat) !== null
 }
