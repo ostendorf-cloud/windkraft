@@ -48,6 +48,10 @@ type state struct {
 	// Graphql answers gh api graphql and Compare a gh api path with /compare/.
 	Graphql []step `json:"graphql"`
 	Compare []step `json:"compare"`
+	// Rules answers a gh api path with /rules/branches/ and Branch one with
+	// /branches/. Without them, a branch requires no check.
+	Rules  []step `json:"rules"`
+	Branch []step `json:"branch"`
 	// Jobs answers a gh api path that ends in /jobs, Run one workflow run and
 	// Rerun the request to run failed jobs again. Without Runs, a commit has no
 	// workflow run.
@@ -126,6 +130,10 @@ func main() {
 			args = []string{"api", "rate_limit"}
 		case path == "graphql":
 			args = []string{"api", "graphql"}
+		case strings.Contains(path, "/rules/branches/"):
+			args = []string{"api", "rules"}
+		case strings.Contains(path, "/branches/"):
+			args = []string{"api", "branch"}
 		case strings.Contains(path, "/compare/"):
 			args = []string{"api", "compare"}
 		case strings.HasSuffix(path, "/rerun-failed-jobs"):
@@ -163,6 +171,18 @@ func main() {
 		list = &st.DisableAuto
 	case "auth":
 		list = &st.Auth
+	case "rules":
+		if len(st.Rules) == 0 {
+			fmt.Print(`[]`)
+			return
+		}
+		list = &st.Rules
+	case "branch":
+		if len(st.Branch) == 0 {
+			fmt.Print(`{}`)
+			return
+		}
+		list = &st.Branch
 	case "jobs":
 		list = &st.Jobs
 	case "run":

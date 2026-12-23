@@ -102,6 +102,8 @@ type script struct {
 	Rerun     []step `json:"rerun"`
 	Repo      []step `json:"repo"`
 	Edit      []step `json:"edit"`
+	Rules     []step `json:"rules,omitempty"`
+	Branch    []step `json:"branch,omitempty"`
 
 	MergeState  []step `json:"merge_state"`
 	DisableAuto []step `json:"disable_auto"`
@@ -1535,7 +1537,8 @@ func TestChecksThroughRESTForAFineGrainedToken(t *testing.T) {
 		if res := run(t, newChecker(), gen.WaitForCi, 5*time.Second); res.Outcome != wire.OutcomeOK {
 			t.Fatalf("got %+v", res)
 		}
-		if n := apiCalls(calls(t, dir)); n != 1 {
+		// The workflow runs and the two sources of the required checks.
+		if n := apiCalls(calls(t, dir)); n != 3 {
 			t.Fatalf("%d gh api calls", n)
 		}
 	})

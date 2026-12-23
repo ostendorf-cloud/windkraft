@@ -11,10 +11,12 @@ import (
 
 // FakeGH puts the fake gh of internal/runner/testdata/fakegh first on PATH. The
 // script is JSON with the lists view, required, checks, merge, auth, runs,
-// statuses, repo, edit, graphql and compare, and the strings head_repo and
+// statuses, repo, edit, graphql, compare, rules and branch, and the strings head_repo and
 // head_ref whose commit replaces @HEAD@ in an answer: gh api with PATCH answers
 // from edit, gh api graphql from graphql, gh api with a path that contains
-// /compare/ from compare, a path with /actions/runs from runs (no run without
+// /compare/ from compare, a path that contains /rules/branches/ from rules (no
+// rule without one), another with /branches/ from branch (no protection without
+// one), a path with /actions/runs from runs (no run without
 // one), one workflow run from run, a path that ends in /jobs from jobs or in
 // /rerun-failed-jobs from rerun, a path that ends in /status from statuses and
 // any other path from repo. Each

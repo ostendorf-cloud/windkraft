@@ -143,7 +143,8 @@ func (w *repeatWait) announce() {
 	w.onRepeat(slices.Clone(w.names))
 }
 
-// settle answers for a list of checks without a pending one. It looks at the
+// settle answers for a list of checks without a pending one, and with a red one
+// when a required check is missing. It looks at the
 // workflow runs of the head commit before it believes the list.
 func (c *Checker) settle(ctx context.Context, pr PullRequest, st prState, v verdict, w *repeatWait) (Result, bool) {
 	failed := func(detail string) (Result, bool) {
@@ -206,6 +207,11 @@ func (c *Checker) settle(ctx context.Context, pr PullRequest, st prState, v verd
 		if len(w.names) > 0 {
 			w.announce()
 		}
+		return Result{}, false
+	}
+	// A required check can still report while a run of the commit goes on. Once
+	// all ended it may never come, and the red checks get their answer.
+	if len(v.missing) > 0 && slices.ContainsFunc(body.WorkflowRuns, func(r workflowRun) bool { return r.Status != "completed" }) {
 		return Result{}, false
 	}
 
