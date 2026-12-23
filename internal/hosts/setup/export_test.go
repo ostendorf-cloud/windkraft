@@ -44,6 +44,15 @@ func (s *Setup) BumpVersions() {
 	s.v.Agents["codex"] = a
 }
 
+// BumpClaude moves the pin of Claude Code, as a new release of windkraft does.
+func (s *Setup) BumpClaude() {
+	for i := range s.v.Packages {
+		if s.v.Packages[i].Name == claudePackage {
+			s.v.Packages[i].Version = "99.0.0-1"
+		}
+	}
+}
+
 // Options is what the server brings to a setup, for a test that builds a second Setup.
 func (s *Setup) Options() Options { return s.opt }
 

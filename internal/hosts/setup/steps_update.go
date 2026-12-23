@@ -165,7 +165,7 @@ func (st *state) hasClaude(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return strings.HasPrefix(res.Stdout, "ii"), nil
+	return installedState(res.Stdout), nil
 }
 
 // --- drain ---

@@ -25,7 +25,8 @@ var (
 	// subdirectories." between the path and that sentence.
 	addDirDialog = regexp.MustCompile(`adding a new directory: (.+?) this (?:directory is part of the repository at|session hasn't worked here before).*?yes, add it(?: enter to confirm . esc to cancel)?`)
 	// The first-start theme picker: "Let's get started. Choose the text style that looks best
-	// with your terminal". "Auto (match terminal)" is preselected. It has no confirm hint.
+	// with your terminal". "Auto (match terminal)" is preselected. 2.1.354 ends it with "enter to
+	// continue", which is not one of the confirm hints of waiting.
 	themeDialog = regexp.MustCompile(`let's get started.*choose the text style`)
 	// The login screens: "Select login method" of a fresh config, and the footer of a session
 	// without a login ("Not logged in . Please run /login", the dot stands for a middle dot).

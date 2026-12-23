@@ -35,6 +35,8 @@ repositories:
 
 # Packages of third party repositories, each at an exact version.
 packages:
+  # The version of Claude Code moves together with VerifiedVersion of the adapter in
+  # internal/runner/agent: a test compares them.
   # renovate: datasource=deb depName=claude-code registryUrl=https://downloads.claude.ai/claude-code/apt/latest?suite=latest&components=main&binaryArch=amd64
   - { name: claude-code, version: "2.1.354-1" }
   # renovate: datasource=deb depName=gh registryUrl=https://cli.github.com/packages?suite=stable&components=main&binaryArch=amd64
@@ -118,6 +120,8 @@ uv:
 # Agent programs from the vendor, unpacked into /opt/windkraft-runner/agents.
 agents:
   codex:
+    # The version of Codex moves together with VerifiedVersion of the adapter in
+    # internal/runner/agent: a test compares them.
     # renovate: datasource=github-releases depName=openai/codex
     version: "rust-v0.179.0"
     binary: codex
@@ -136,7 +140,8 @@ agents:
   antigravity:
     # Moves by hand: Google publishes no feed Renovate reads. The manifests are
     # https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_{amd64,arm64}.json
-    # 1.6.1 is the version the adapter of the runner is verified with.
+    # The version of agy moves together with VerifiedVersion of the adapter in
+    # internal/runner/agent: a test compares them.
     version: "1.6.1"
     binary: agy
     files:

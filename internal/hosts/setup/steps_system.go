@@ -29,6 +29,12 @@ const (
 	claudeRepository = "claude-code"
 )
 
+// installedState reports whether a dpkg state (db:Status-Abbrev) is one of an installed
+// package: "ii", or "hi" for one that is held.
+func installedState(abbrev string) bool {
+	return strings.HasPrefix(abbrev, "ii") || strings.HasPrefix(abbrev, "hi")
+}
+
 // --- user ---
 
 type wantDir struct{ path, mode, owner, group string }
@@ -310,9 +316,11 @@ func (st *state) packagesCheck(ctx context.Context) (bool, string, error) {
 		return false, "", err
 	}
 	have := map[string]string{}
+	held := map[string]bool{}
 	for line := range strings.SplitSeq(res.Stdout, "\n") {
-		if f := strings.Split(line, "\t"); len(f) == 3 && strings.HasPrefix(f[2], "ii") {
+		if f := strings.Split(line, "\t"); len(f) == 3 && installedState(f[2]) {
 			have[f[0]] = f[1]
+			held[f[0]] = strings.HasPrefix(f[2], "h")
 		}
 	}
 	var missing []string
@@ -324,6 +332,9 @@ func (st *state) packagesCheck(ctx context.Context) (bool, string, error) {
 	if len(missing) > 0 {
 		return false, "Missing or at another version: " + strings.Join(missing, ", ") + ".", nil
 	}
+	if claudeChosen(st.body.Agents) && !held[claudePackage] {
+		return false, "The package " + claudePackage + " is not held, so an upgrade by hand would move it.", nil
+	}
 	return true, fmt.Sprintf("%d packages are installed, the ones of third parties at their pinned version (already done).", len(want)), nil
 }
 
@@ -332,13 +343,23 @@ func (st *state) packagesApply(ctx context.Context) error {
 		return err
 	}
 	args := make([]string, 0, 32)
+	claude := false
 	for _, w := range st.wantedPackages() {
+		claude = claude || w.name == claudePackage
 		a := w.name
 		if w.version != "" {
 			a += "=" + w.version
 		}
 		args = append(args, hosts.Quote(a))
 	}
-	_, err := st.h.run(ctx, "install the packages", aptGet+"install -y --no-install-recommends --allow-downgrades "+strings.Join(args, " "))
+	// apt refuses to change a held package with -y alone, and Claude Code is held below.
+	if _, err := st.h.run(ctx, "install the packages", aptGet+"install -y --no-install-recommends --allow-downgrades --allow-change-held-packages "+strings.Join(args, " ")); err != nil {
+		return err
+	}
+	if !claude {
+		return nil
+	}
+	// The adapter of the runner is verified with the pinned version, so only a setup moves it.
+	_, err := st.h.run(ctx, "hold Claude Code", "apt-mark hold "+claudePackage)
 	return err
 }

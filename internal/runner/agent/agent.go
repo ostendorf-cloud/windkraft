@@ -45,6 +45,12 @@ const (
 	EnvAgyNoUpdate = "AGY_CLI_DISABLE_AUTO_UPDATE"
 	// AgyNoUpdateValue is the only value agy accepts for EnvAgyNoUpdate: "1" does not work.
 	AgyNoUpdateValue = "true"
+	// EnvClaudeNoUpdate keeps Claude Code at its installed version where it was installed with
+	// the installer of Anthropic, which updates itself. The package of apt does not. The runner
+	// sets it to ClaudeNoUpdateValue for every agent session and for its own calls.
+	EnvClaudeNoUpdate = "DISABLE_AUTOUPDATER"
+	// ClaudeNoUpdateValue turns the self-update off.
+	ClaudeNoUpdateValue = "1"
 )
 
 // EnvTelemetryPrefixes name the variables of the agent that carry telemetry

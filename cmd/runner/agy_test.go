@@ -43,7 +43,10 @@ func TestCheckStartsAgyWithoutSelfUpdate(t *testing.T) {
 	}
 }
 
-func TestRunTurnsOffTheSelfUpdateOfAgy(t *testing.T) {
+func TestRunTurnsOffTheSelfUpdates(t *testing.T) {
+	// Another value of the host is replaced.
+	t.Setenv(agent.EnvAgyNoUpdate, "false")
+	t.Setenv(agent.EnvClaudeNoUpdate, "0")
 	file := filepath.Join(t.TempDir(), "file")
 	if err := os.WriteFile(file, nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -60,5 +63,8 @@ func TestRunTurnsOffTheSelfUpdateOfAgy(t *testing.T) {
 	}
 	if got := os.Getenv(agent.EnvAgyNoUpdate); got != "true" {
 		t.Errorf("%s = %q, want %q", agent.EnvAgyNoUpdate, got, "true")
+	}
+	if got := os.Getenv(agent.EnvClaudeNoUpdate); got != "1" {
+		t.Errorf("%s = %q, want %q", agent.EnvClaudeNoUpdate, got, "1")
 	}
 }

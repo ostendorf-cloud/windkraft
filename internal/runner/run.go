@@ -1442,7 +1442,7 @@ func (r *Runner) removeTemp(run *run) {
 // agentEnv is the environment of the agent: of the one of the runner only the
 // variables allow names, plus the two files of the run, the marker of the run
 // (endLeftovers finds the processes of the run by it), its temporary folder, a
-// terminal type and the switch that keeps agy from updating itself. A run with a
+// terminal type and the switches that keep agy and Claude Code from updating themselves. A run with a
 // read token also gets the server URL and the token. Values of the same names in
 // the environment of the runner never reach the agent.
 //
@@ -1452,8 +1452,8 @@ func (r *Runner) removeTemp(run *run) {
 func agentEnv(base []string, allow envAllow, prep workspace.Prepared, serverURL, readToken string, runID uuid.UUID, telemetry ...string) []string {
 	var kept []string
 	for _, kv := range base {
-		// The entry of agy is set below, so an inherited value is replaced.
-		if name, _, ok := strings.Cut(kv, "="); !ok || name == agent.EnvAgyNoUpdate || !allow.allows(name) {
+		// The switches against self-updates are set below, so an inherited value is replaced.
+		if name, _, ok := strings.Cut(kv, "="); !ok || name == agent.EnvAgyNoUpdate || name == agent.EnvClaudeNoUpdate || !allow.allows(name) {
 			continue
 		}
 		if prep.TempDir != "" && (strings.HasPrefix(kv, envTempDir+"=") || strings.HasPrefix(kv, envClaudeTempDir+"=")) {
@@ -1469,8 +1469,9 @@ func agentEnv(base []string, allow envAllow, prep workspace.Prepared, serverURL,
 		agent.EnvBriefFile + "=" + prep.BriefFile,
 		agent.EnvResultFile + "=" + prep.ResultFile,
 		agent.EnvRunMarker + "=" + runID.String(),
-		// For every agent type: a session of any agent may start agy.
+		// For every agent type: a session of any agent may start agy or Claude Code.
 		agent.EnvAgyNoUpdate + "=" + agent.AgyNoUpdateValue,
+		agent.EnvClaudeNoUpdate + "=" + agent.ClaudeNoUpdateValue,
 	}
 	if prep.TempDir != "" {
 		extra = append(extra, envTempDir+"="+prep.TempDir, envClaudeTempDir+"="+prep.TempDir)

@@ -21,7 +21,7 @@ var models = buildModels()
 // the app shows them. The API accepts any other name that fits its pattern.
 //
 // Sources, per program:
-//   - Claude Code 2.1.345: the aliases its `--model` help names (fable, opus,
+//   - Claude Code 2.1.354: the aliases its `--model` help names (fable, opus,
 //     sonnet) and haiku.
 //   - Codex 0.179.0: the slugs with the visibility "list" of `codex debug
 //     models`, in its own priority order.
@@ -66,7 +66,7 @@ func antigravityModels() []string {
 // level passes to the program as the level of the same name.
 //
 // Sources, per program, checked with the versions pinned in mise.toml:
-//   - Claude Code 2.1.345: `--effort <level>` takes low, medium, high, xhigh and
+//   - Claude Code 2.1.354: `--effort <level>` takes low, medium, high, xhigh and
 //     max.
 //   - Codex 0.179.0: `-c model_reasoning_effort=<level>`, the only switch that
 //     `codex exec --help` names. `codex debug models` lists low, medium and high

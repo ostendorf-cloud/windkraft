@@ -30,6 +30,8 @@ type Host struct {
 	// targets are the programs that exist and can be run.
 	targets map[string]bool
 	pkgs    map[string]string
+	// held are the packages with an apt hold.
+	held    map[string]bool
 	Enabled bool
 	Active  bool
 
@@ -131,7 +133,7 @@ type File struct {
 //nolint:gosec // The keys are sshd settings and file names, not credentials.
 func New() *Host {
 	return &Host{
-		Files: map[string]File{}, Marketplaces: map[string]string{}, MarketRepos: map[string]string{}, catalogFiles: map[string]string{}, marketSources: map[string]string{}, Symlinks: map[string]string{}, dirs: map[string]string{}, links: map[string]string{}, targets: map[string]bool{}, pkgs: map[string]string{},
+		Files: map[string]File{}, Marketplaces: map[string]string{}, MarketRepos: map[string]string{}, catalogFiles: map[string]string{}, marketSources: map[string]string{}, Symlinks: map[string]string{}, dirs: map[string]string{}, links: map[string]string{}, targets: map[string]bool{}, pkgs: map[string]string{}, held: map[string]bool{},
 		Groups: "windkraft", Arch: "x86_64",
 		SSHConnection: "203.0.113.5 50000 10.0.0.2 22",
 		Sshd: map[string][]string{
@@ -358,8 +360,23 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 			if ver == "" {
 				ver = "1"
 			}
+			if f.held[name] && f.pkgs[name] != ver {
+				if !strings.Contains(cmd, " --allow-change-held-packages ") {
+					return hoststest.Answer{Code: 100}
+				}
+				// A changed package loses its hold here, so that a test sees the setup set it again.
+				delete(f.held, name)
+			}
 			f.pkgs[name] = ver
 		}
+		return ok
+	case strings.HasPrefix(cmd, "apt-mark hold "):
+		mutate()
+		name := strings.TrimPrefix(cmd, "apt-mark hold ")
+		if _, in := f.pkgs[name]; !in {
+			return hoststest.Answer{Code: 100}
+		}
+		f.held[name] = true
 		return ok
 	case strings.Contains(cmd, "Timeout=300 update"):
 		mutate()
@@ -371,7 +388,7 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 				break
 			}
 			if v, in := f.pkgs[n]; in {
-				fmt.Fprintf(&b, "%s\t%s\tii \n", n, v)
+				fmt.Fprintf(&b, "%s\t%s\t%s \n", n, v, f.state(n))
 			}
 		}
 		return hoststest.Answer{Out: b.String()}
@@ -800,8 +817,9 @@ func (f *Host) hardening(cmd string, mutate func()) (hoststest.Answer, bool) {
 		}
 		return hoststest.Answer{Code: 1}, true
 	case strings.HasPrefix(cmd, "dpkg-query -W -f='${db:Status-Abbrev}' "):
-		if _, in := f.pkgs[strings.Fields(cmd[len("dpkg-query -W -f='${db:Status-Abbrev}' "):])[0]]; in {
-			return hoststest.Answer{Out: "ii "}, true
+		name := strings.Fields(cmd[len("dpkg-query -W -f='${db:Status-Abbrev}' "):])[0]
+		if _, in := f.pkgs[name]; in {
+			return hoststest.Answer{Out: f.state(name) + " "}, true
 		}
 		return ok, true
 	}
@@ -914,6 +932,35 @@ func (f *Host) Remove(path string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.remove(path)
+}
+
+// state is the dpkg state of an installed package. The caller holds the lock.
+func (f *Host) state(name string) string {
+	if f.held[name] {
+		return "hi"
+	}
+	return "ii"
+}
+
+// Held reports whether a package has an apt hold.
+func (f *Host) Held(name string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.held[name]
+}
+
+// Unhold takes the apt hold of a package away, as on a host set up before windkraft held it.
+func (f *Host) Unhold(name string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.held, name)
+}
+
+// PackageVersion is the installed version of a package, empty when it is not installed.
+func (f *Host) PackageVersion(name string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.pkgs[name]
 }
 
 // HasPackage reports whether a package is installed.
