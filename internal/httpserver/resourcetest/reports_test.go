@@ -116,6 +116,7 @@ func TestRunFinishedFailuresRepeatOnceThenNeedAttention(t *testing.T) {
 		{"not valid JSON", engine.RunFinished{ExitCode: &zero, Result: ptr("not json")}, "invalid_result"},
 		{"a result of the wrong shape", engine.RunFinished{ExitCode: &zero, Result: ptr(`{"comment":"no outcome"}`)}, "invalid_result"},
 		{"an outcome the step lacks", engine.RunFinished{ExitCode: &zero, Result: ptr(okResult("nonsense"))}, "invalid_result"},
+		{"a placeholder comment", engine.RunFinished{ExitCode: &zero, Result: ptr(`{"outcome":"no_questions","comment":"PLACEHOLDER"}`)}, "invalid_result"},
 		{"a too long comment", engine.RunFinished{ExitCode: &zero, Result: ptr(`{"outcome":"no_questions","comment":"` + strings.Repeat("x", 20001) + `"}`)}, "invalid_result"},
 		{"a pull request of another repository", engine.RunFinished{ExitCode: &zero, Result: ptr(`{"outcome":"no_questions","comment":"x","pull_request_url":"https://github.com/other/repo/pull/1"}`)}, "invalid_result"},
 		{"a pull request that is no pull request", engine.RunFinished{ExitCode: &zero, Result: ptr(`{"outcome":"no_questions","comment":"x","pull_request_url":"https://github.com/example/shop/issues/1"}`)}, "invalid_result"},

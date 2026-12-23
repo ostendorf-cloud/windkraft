@@ -3,6 +3,7 @@
 package engine_test
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -85,6 +86,48 @@ func TestParseResultOfBlockedReadsOnlyTheComment(t *testing.T) {
 	}
 	if got.Outcome != "blocked" || got.Comment != "No access." || got.Questions != nil || got.NewTasks != nil {
 		t.Errorf("result = %+v", got)
+	}
+}
+
+func TestParseResultRefusesACommentThatSaysNothing(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, outcome, comment string
+		refused                bool
+	}{
+		{"empty", "ok", "", true},
+		{"spaces and line breaks", "ok", "  \n\t\n ", true},
+		{"placeholder", "ok", "PLACEHOLDER", true},
+		{"todo", "ok", "todo", true},
+		{"tbd with a full stop and spaces", "ok", " TBD. ", true},
+		{"todo with an ellipsis", "ok", "TODO…", true},
+		{"a space before the punctuation", "ok", "Todo !..", true},
+		{"a blocked result", "blocked", "PLACEHOLDER", true},
+		{"a sentence that starts with a filler word", "ok", "TODO: ask for access", false},
+		{"a sentence that holds a filler word", "ok", "Replaced the placeholder text.", false},
+		{"a short comment", "ok", "ok", false},
+		{"done", "ok", "done", false},
+		{"punctuation only", "ok", "...", false},
+		{"a comment with whitespace around it", "ok", "\n No access. \n", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			raw, err := json.Marshal(map[string]string{"outcome": tt.outcome, "comment": tt.comment})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := engine.ParseResult(string(raw))
+			if tt.refused {
+				if err == nil || !strings.Contains(err.Error(), "comment of the result") {
+					t.Errorf("ParseResult error = %v, want it to speak of the comment", err)
+				}
+				return
+			}
+			if err != nil || got.Comment != tt.comment {
+				t.Errorf("ParseResult = %q, %v, want the comment %q unchanged", got.Comment, err, tt.comment)
+			}
+		})
 	}
 }
 

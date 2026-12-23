@@ -5402,7 +5402,11 @@ export interface components {
              * @example changes_requested
              */
             outcome: string;
-            /** @description Markdown. Becomes a comment on the task. */
+            /**
+             * @description Markdown. Becomes a comment on the task. A comment that is empty,
+             *     only whitespace or only `PLACEHOLDER`, `TODO` or `TBD` fails the
+             *     run. Case and a trailing `.`, `!` or `…` do not count.
+             */
             comment: string;
             /** @description Replaces the description of the task, for example with the plan. */
             description?: string;
