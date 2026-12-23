@@ -4,10 +4,7 @@ package hosts
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"regexp"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -16,67 +13,13 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
+	"github.com/ostendorf-cloud/windkraft/internal/hosts/ops"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
-	"github.com/ostendorf-cloud/windkraft/internal/runnerlogin"
 	"github.com/ostendorf-cloud/windkraft/internal/runners"
 )
 
 // setupTimeout is how long a setup may run: apt and the downloads take longer than a check.
 const setupTimeout = 45 * time.Minute
-
-// Capacity is the slots of one agent type of a runner.
-type Capacity struct {
-	AgentType gen.AgentType
-	Slots     int
-}
-
-// RegisterParams is what the setup tells the registrar about the runner.
-type RegisterParams struct {
-	Name     string
-	Capacity []Capacity
-}
-
-// Registration is the runner of a host with a fresh token.
-type Registration struct {
-	RunnerID uuid.UUID
-	// Token is shown to the setup once. Keep it out of every message.
-	Token string
-	// Created is false when the runner of the host existed and only its token changed.
-	Created bool
-}
-
-// Registrar makes the runner of a host, or rotates the token of the one it has, and controls it.
-type Registrar interface {
-	// HasRunner reports whether the host still points to a runner. A runner deleted in the app
-	// leaves the host without one.
-	HasRunner(ctx context.Context, hostID uuid.UUID) (bool, error)
-	Register(ctx context.Context, hostID uuid.UUID, p RegisterParams) (Registration, error)
-	// Enabled reports whether the runner of the host is enabled. It is false without a runner.
-	Enabled(ctx context.Context, hostID uuid.UUID) (bool, error)
-	// SetEnabled enables or disables the runner of the host and returns what it was. A host
-	// without a runner changes nothing and returns false.
-	SetEnabled(ctx context.Context, hostID uuid.UUID, enabled bool) (was bool, err error)
-	// LiveRuns counts the runs that are starting or running on the runner of the host.
-	LiveRuns(ctx context.Context, hostID uuid.UUID) (int, error)
-	// CutOff deletes the runner of the host, ends its connection and takes it from the host.
-	// Without a runner it does nothing.
-	CutOff(ctx context.Context, hostID uuid.UUID) error
-	// RunnerOwnsToken reports whether the hash is the token hash of the runner of the host.
-	RunnerOwnsToken(ctx context.Context, hostID uuid.UUID, tokenHash []byte) (bool, error)
-	// TaskNumbers returns the number of each task that exists.
-	TaskNumbers(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]int64, error)
-	// LoginStarting is called before the first login file is written: from then on the host
-	// holds a login.
-	LoginStarting(ctx context.Context, hostID uuid.UUID) error
-	// LoginSent keeps the version of the store the host was brought to.
-	LoginSent(ctx context.Context, hostID uuid.UUID, version int64) error
-	// SetLoginPlugins keeps the plugins installed from the list of the store.
-	SetLoginPlugins(ctx context.Context, hostID uuid.UUID, plugins []string) error
-	// SetHasLogin keeps whether the runner user has a complete login.
-	SetHasLogin(ctx context.Context, hostID uuid.UUID, has bool) error
-	// LoginRemoved forgets the login of a host whose runner was removed.
-	LoginRemoved(ctx context.Context, hostID uuid.UUID) error
-}
 
 // Dropper ends the live connection of a runner. The runner hub is one.
 type Dropper interface{ Drop(runnerID uuid.UUID) }
@@ -96,14 +39,14 @@ func (h *Handlers) SetHub(d Dropper) { h.hub = d }
 // SetupSteps builds the steps of the operations on a host. The package setup implements it: it
 // imports this package, so the handlers get it by a setter.
 type SetupSteps interface {
-	Steps(t Target, hostID uuid.UUID, body gen.HostSetup, login HostLogin) ([]Step, error)
+	Steps(t ops.Target, hostID uuid.UUID, body gen.HostSetup, login HostLogin) ([]Step, error)
 	// UpdateSteps builds the steps that bring a host that was set up from here to the current
 	// versions. login is nil unless the host is out of date.
-	UpdateSteps(t Target, hostID uuid.UUID, login *HostLogin) ([]Step, error)
+	UpdateSteps(t ops.Target, hostID uuid.UUID, login *HostLogin) ([]Step, error)
 	// LoginSteps builds the steps that write the stored login to a host.
-	LoginSteps(t Target, hostID uuid.UUID, login HostLogin) ([]Step, error)
+	LoginSteps(t ops.Target, hostID uuid.UUID, login HostLogin) ([]Step, error)
 	// RemoveSteps builds the steps that take the runner from a host that was set up from here.
-	RemoveSteps(t Target, hostID uuid.UUID) ([]Step, error)
+	RemoveSteps(t ops.Target, hostID uuid.UUID) ([]Step, error)
 	// LoginCheckStep is the step of a check that looks whether the runner user has a login.
 	LoginCheckStep(hostID uuid.UUID) Step
 }
@@ -303,140 +246,4 @@ func (r registrar) TaskNumbers(ctx context.Context, ids []uuid.UUID) (map[uuid.U
 func isNotFound(err error) bool {
 	pe, ok := err.(*problem.Error) //nolint:errorlint // problem.ErrNotFound is returned as is.
 	return ok && pe.Code == problem.ErrNotFound.Code
-}
-
-var (
-	envLine      = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=.*$`)
-	repositoryID = regexp.MustCompile(`^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)?$`)
-)
-
-// The bounds of the contract. The server has no request validator, so they are checked here.
-const (
-	maxRunnerName   = 60
-	maxRepositories = 100
-	maxRepository   = 140
-	maxEnv          = 8192
-	maxJSON         = 65536
-)
-
-// ValidRepository reports whether a string can be an entry of the list of allowed repositories.
-func ValidRepository(r string) bool { return len(r) <= maxRepository && repositoryID.MatchString(r) }
-
-// ValidateSetup checks the form of a setup. A field error names the field and
-// never holds a value, because the logins in it are secrets.
-func ValidateSetup(s *gen.HostSetup) []gen.FieldError {
-	var out []gen.FieldError
-	bad := func(field string, code gen.FieldErrorCode) { out = append(out, problem.Field("setup."+field, code)) }
-	// line checks a value that must stay on one line, within its length.
-	line := func(field string, v *string, limit int) {
-		if v == nil {
-			return
-		}
-		if code, ok := runnerlogin.CheckLine(*v, limit); !ok {
-			bad(field, code)
-		}
-	}
-	// A missing name means the name of the host. A given one must be a name.
-	if n := s.RunnerName; n != nil {
-		switch {
-		case strings.TrimSpace(*n) == "":
-			bad("runner_name", gen.Required)
-		case len(*n) > maxRunnerName:
-			bad("runner_name", gen.TooLong)
-		case runnerlogin.HasControl(*n):
-			bad("runner_name", gen.InvalidFormat)
-		}
-	}
-	if list := s.AllowedRepositories; list != nil {
-		if len(*list) > maxRepositories {
-			bad("allowed_repositories", gen.TooLong)
-		}
-		for i, r := range *list {
-			if !ValidRepository(r) {
-				bad(fmt.Sprintf("allowed_repositories[%d]", i), gen.InvalidFormat)
-			}
-		}
-	}
-	for _, f := range []struct {
-		name  string
-		slots *int
-	}{{"claude_slots", s.ClaudeSlots}, {"codex_slots", s.CodexSlots}, {"antigravity_slots", s.AntigravitySlots}} {
-		if f.slots != nil && (*f.slots < 1 || *f.slots > 50) {
-			bad(f.name, gen.OutOfRange)
-		}
-	}
-	line("git_name", s.GitName, runnerlogin.MaxShort)
-	line("git_email", s.GitEmail, runnerlogin.MaxShort)
-	line("gh_token", s.GhToken, runnerlogin.MaxToken)
-	for _, f := range []struct {
-		name string
-		v    *string
-		max  int
-	}{{"claude_env", s.ClaudeEnv, maxEnv}, {"mise_env", s.MiseEnv, maxEnv}} {
-		if f.v == nil {
-			continue
-		}
-		if len(*f.v) > f.max {
-			bad(f.name, gen.TooLong)
-			continue
-		}
-		for l := range strings.SplitSeq(*f.v, "\n") {
-			if l = strings.TrimSpace(l); l != "" && !strings.HasPrefix(l, "#") && (!envLine.MatchString(l) || runnerlogin.HasControl(l)) {
-				bad(f.name, gen.InvalidFormat)
-				break
-			}
-		}
-	}
-	for _, f := range []struct {
-		name string
-		v    *string
-	}{{"claude_settings", s.ClaudeSettings}, {"claude_json", s.ClaudeJson}} {
-		if f.v == nil || strings.TrimSpace(*f.v) == "" {
-			continue
-		}
-		var m map[string]any
-		switch {
-		case len(*f.v) > maxJSON:
-			bad(f.name, gen.TooLong)
-		case json.Unmarshal([]byte(*f.v), &m) != nil || m == nil:
-			bad(f.name, gen.InvalidFormat)
-		}
-	}
-	if s.SigningKey != nil && strings.TrimSpace(*s.SigningKey) != "" {
-		if f := runnerlogin.SigningKeyError("setup.signing_key", *s.SigningKey); f != nil {
-			out = append(out, *f)
-		}
-	}
-	if s.Plugins != nil {
-		out = append(out, runnerlogin.PluginErrors("setup.plugins", *s.Plugins)...)
-	}
-	return out
-}
-
-// signInSeparator splits the agent type from its command in a line of the sign-in message.
-const signInSeparator = ": "
-
-// SignInMessage is the message of the sign-in step: one command per agent.
-func SignInMessage(list []gen.HostSignIn) string {
-	if len(list) == 0 {
-		return "No agent program was chosen, so there is nothing to sign in to."
-	}
-	var b strings.Builder
-	b.WriteString("Choose the account of each agent and sign in on the page Hosts, in the section Accounts and sign-in of this host. A signed-out agent gets no run, and neither does one without an account. The commands to sign in on the host, as the user windkraft:\n")
-	for _, s := range list {
-		fmt.Fprintf(&b, "%s%s%s\n", s.AgentType, signInSeparator, s.Command)
-	}
-	return strings.TrimSpace(b.String())
-}
-
-// SignInFromMessage reads the commands back from the message of the sign-in step.
-func SignInFromMessage(msg string) []gen.HostSignIn {
-	var out []gen.HostSignIn
-	for line := range strings.SplitSeq(msg, "\n") {
-		t, cmd, ok := strings.Cut(line, signInSeparator)
-		if ok && (t == "claude" || t == "codex" || t == "antigravity") {
-			out = append(out, gen.HostSignIn{AgentType: gen.AgentType(t), Command: cmd})
-		}
-	}
-	return out
 }

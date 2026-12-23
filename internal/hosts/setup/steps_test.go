@@ -19,6 +19,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/hoststest"
+	"github.com/ostendorf-cloud/windkraft/internal/hosts/ops"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/setup"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/setup/setuptest"
 	"github.com/ostendorf-cloud/windkraft/internal/runnerlogin"
@@ -180,7 +181,7 @@ func newRig(t *testing.T, version string) *rig {
 // run runs a setup and returns its steps.
 func (r *rig) run(body gen.HostSetup) ([]gen.HostStep, bool) {
 	r.t.Helper()
-	return r.runOp(r.t.Context(), func(t hosts.Target, id uuid.UUID) ([]hosts.Step, error) {
+	return r.runOp(r.t.Context(), func(t ops.Target, id uuid.UUID) ([]hosts.Step, error) {
 		return r.setup.Steps(t, id, body, r.hostLogin())
 	})
 }
@@ -188,7 +189,7 @@ func (r *rig) run(body gen.HostSetup) ([]gen.HostStep, bool) {
 // update runs an update.
 func (r *rig) update(ctx context.Context) ([]gen.HostStep, bool) {
 	r.t.Helper()
-	return r.runOp(ctx, func(t hosts.Target, id uuid.UUID) ([]hosts.Step, error) { return r.setup.UpdateSteps(t, id, nil) })
+	return r.runOp(ctx, func(t ops.Target, id uuid.UUID) ([]hosts.Step, error) { return r.setup.UpdateSteps(t, id, nil) })
 }
 
 // remove runs a remove.
@@ -198,13 +199,13 @@ func (r *rig) remove() ([]gen.HostStep, bool) {
 }
 
 // hostID is the host of the rig: the same one in every operation.
-func (r *rig) runOp(ctx context.Context, build func(hosts.Target, uuid.UUID) ([]hosts.Step, error)) ([]gen.HostStep, bool) {
+func (r *rig) runOp(ctx context.Context, build func(ops.Target, uuid.UUID) ([]hosts.Step, error)) ([]gen.HostStep, bool) {
 	r.t.Helper()
 	target := hosts.Target{
 		Dial:  hosts.DialConfig{Address: r.host.Addr, Port: cmp.Or(r.port, r.host.Port), User: cmp.Or(r.user, "root"), Signer: r.client, Pinned: r.host.HostKeyLine()},
 		Store: memStore{},
 	}
-	steps, err := build(target, r.hostID)
+	steps, err := build(target.Ops(), r.hostID)
 	if err != nil {
 		r.t.Fatal(err)
 	}

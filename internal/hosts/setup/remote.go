@@ -10,7 +10,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/ostendorf-cloud/windkraft/internal/hosts"
+	"github.com/ostendorf-cloud/windkraft/internal/hosts/ops"
 )
 
 // The user of the runner and the places of the setup on the host.
@@ -33,13 +33,13 @@ const maxMessage = 1500
 // a command line: a secret travels as the standard input of writeFile, whose
 // script keeps it in a temporary file of the host until it is moved to its place.
 type host struct {
-	r hosts.Remote
+	r ops.Remote
 	// secrets are the values of the logins. An output that holds one is hidden before it reaches a message.
 	secrets []string
 }
 
 // sudo runs a shell command as root.
-func (h host) sudo(ctx context.Context, cmd string, stdin []byte) (hosts.Result, error) {
+func (h host) sudo(ctx context.Context, cmd string, stdin []byte) (ops.Result, error) {
 	return h.r.Sudo(ctx, cmd, stdin)
 }
 
@@ -49,16 +49,16 @@ func asUser(cmd string) string { return asUserIn(runnerUser, homeDir, cmd) }
 // asUserIn wraps a shell command so that it runs as a user, with a home and in it. Without the
 // change of the folder it would start in the one of the login user, which the user may not read.
 func asUserIn(user, home, cmd string) string {
-	return "runuser -u " + user + " -- env -C " + home + " HOME=" + home + " sh -c " + hosts.Quote(cmd)
+	return "runuser -u " + user + " -- env -C " + home + " HOME=" + home + " sh -c " + ops.Quote(cmd)
 }
 
 // user runs a shell command as the runner user.
-func (h host) user(ctx context.Context, cmd string) (hosts.Result, error) {
+func (h host) user(ctx context.Context, cmd string) (ops.Result, error) {
 	return h.sudo(ctx, asUser(cmd), nil)
 }
 
 // run runs a command as root and turns a failure into an error that names what failed.
-func (h host) run(ctx context.Context, what, cmd string) (hosts.Result, error) {
+func (h host) run(ctx context.Context, what, cmd string) (ops.Result, error) {
 	res, err := h.sudo(ctx, cmd, nil)
 	if err != nil {
 		return res, err
@@ -70,7 +70,7 @@ func (h host) run(ctx context.Context, what, cmd string) (hosts.Result, error) {
 }
 
 // output is the tail of what a command printed, without logins.
-func (h host) output(res hosts.Result) string {
+func (h host) output(res ops.Result) string {
 	s := strings.TrimSpace(res.Stderr + "\n" + res.Stdout)
 	for _, secret := range h.secrets {
 		if secret != "" {
@@ -107,7 +107,7 @@ trap 'exit 1' HUP INT TERM
 cat > "$t"
 [ "$(wc -c < "$t")" -eq %d ] || { echo 'the content did not arrive completely' >&2; exit 1; }
 %schmod %s "$t"
-mv -fT "$t" %s`, hosts.Quote(path.Dir(dst)+"/.windkraft.XXXXXX"), size, chown, mode, hosts.Quote(dst))
+mv -fT "$t" %s`, ops.Quote(path.Dir(dst)+"/.windkraft.XXXXXX"), size, chown, mode, ops.Quote(dst))
 }
 
 // writeFile writes a file, with the content on the standard input of writeScript. Every secret
@@ -134,18 +134,18 @@ func (h host) writeFile(ctx context.Context, path, mode, owner, group string, co
 // user and replaces a link in its place.
 func (h host) ensureDir(ctx context.Context, path, mode, owner, group string) error {
 	if inHome(path) {
-		q := hosts.Quote(path)
+		q := ops.Quote(path)
 		_, err := h.run(ctx, "make "+path, asUser(fmt.Sprintf("if [ -L %[1]s ]; then rm -f %[1]s; fi; install -d -m %[2]s %[1]s", q, mode)))
 		return err
 	}
-	_, err := h.run(ctx, "make "+path, fmt.Sprintf("install -d -m %s -o %s -g %s %s", mode, owner, group, hosts.Quote(path)))
+	_, err := h.run(ctx, "make "+path, fmt.Sprintf("install -d -m %s -o %s -g %s %s", mode, owner, group, ops.Quote(path)))
 	return err
 }
 
 // fixMode sets the mode of a file inside the home as the runner user. A link is replaced by the
 // caller, never changed.
 func (h host) fixMode(ctx context.Context, path, mode string) error {
-	_, err := h.run(ctx, "fix "+path, asUser(fmt.Sprintf("chmod %s %s", mode, hosts.Quote(path))))
+	_, err := h.run(ctx, "fix "+path, asUser(fmt.Sprintf("chmod %s %s", mode, ops.Quote(path))))
 	return err
 }
 
@@ -158,7 +158,7 @@ func sum(content []byte) string {
 // holds reports whether a file has exactly this content. The content goes over the standard input
 // and the host compares it, so it is not hashed. A missing file holds nothing.
 func (h host) holds(ctx context.Context, path string, content []byte) (bool, error) {
-	res, err := h.sudo(ctx, "cmp -s - "+hosts.Quote(path), content)
+	res, err := h.sudo(ctx, "cmp -s - "+ops.Quote(path), content)
 	if err != nil {
 		return false, err
 	}
@@ -170,7 +170,7 @@ func (h host) holds(ctx context.Context, path string, content []byte) (bool, err
 func (h host) fileStates(ctx context.Context, paths ...string) (map[string]string, error) {
 	quoted := make([]string, len(paths))
 	for i, p := range paths {
-		quoted[i] = hosts.Quote(p)
+		quoted[i] = ops.Quote(p)
 	}
 	res, err := h.sudo(ctx, "stat -c '%n|%a|%U|%G|%F' "+strings.Join(quoted, " ")+" 2>/dev/null; true", nil)
 	if err != nil {
@@ -194,7 +194,7 @@ func (h host) fileStates(ctx context.Context, paths ...string) (map[string]strin
 func (h host) fileSums(ctx context.Context, paths ...string) (map[string]string, error) {
 	quoted := make([]string, len(paths))
 	for i, p := range paths {
-		quoted[i] = hosts.Quote(p)
+		quoted[i] = ops.Quote(p)
 	}
 	res, err := h.sudo(ctx, "sha256sum "+strings.Join(quoted, " ")+" 2>/dev/null; true", nil)
 	if err != nil {

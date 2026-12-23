@@ -24,16 +24,6 @@ type LoginStore interface {
 // SetLoginStore sets the store of the login. Call it before the handlers serve.
 func (h *Handlers) SetLoginStore(s LoginStore) { h.logins = s }
 
-// HostLogin is the stored login and what one host has of it, when an operation starts.
-type HostLogin struct {
-	Login runnerlogin.Login
-	// Version is the version of the store the host was last brought to, nil while no login was
-	// written there.
-	Version *int64
-	// Installed are the plugins that were installed on the host from the list of the store.
-	Installed []string
-}
-
 // loginOf is the stored login for the host of a row. Without a store it is empty.
 func (h *Handlers) loginOf(ctx context.Context, row sqlcgen.GetHostRow) (HostLogin, error) {
 	out := HostLogin{Version: row.LoginVersion}

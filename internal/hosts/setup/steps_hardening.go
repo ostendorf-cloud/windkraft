@@ -15,7 +15,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/ostendorf-cloud/windkraft/internal/hosts"
+	"github.com/ostendorf-cloud/windkraft/internal/hosts/ops"
 )
 
 // The files of the hardening. They are not below configDir: a removal of the runner keeps them.
@@ -57,7 +57,7 @@ func (st *state) guarded(ctx context.Context, name, file, after, absent string, 
 	unit := "windkraft-undo-" + name
 	if _, err := st.h.run(ctx, "start the timer that undoes the change", fmt.Sprintf(
 		"systemctl stop %[1]s.timer %[1]s.service 2>/dev/null; systemctl reset-failed %[1]s.timer %[1]s.service 2>/dev/null; systemd-run --quiet --collect --unit=%[1]s --on-active=%[2]d --timer-property=AccuracySec=1s /bin/sh -c %[3]s",
-		unit, undoAfterSeconds, hosts.Quote(undo))); err != nil {
+		unit, undoAfterSeconds, ops.Quote(undo))); err != nil {
 		return err
 	}
 	err := apply(ctx)
@@ -101,35 +101,17 @@ func (st *state) reconnect(ctx context.Context) error {
 	cfg := st.s.reconnect
 	ctx, cancel := context.WithTimeout(ctx, cfg.limit)
 	defer cancel()
-	err := errors.New("a new SSH connection to the host was not tried")
+	err := errors.New("a new connection to the host was not tried")
 	for wait := cfg.settle; ; wait = cfg.pause {
 		select {
 		case <-ctx.Done():
 			return err
 		case <-time.After(wait):
 		}
-		if err = st.connectOnce(ctx); err == nil {
+		if err = st.target.Prove(ctx, cfg.attempt); err == nil {
 			return nil
 		}
 	}
-}
-
-func (st *state) connectOnce(ctx context.Context) error {
-	target := st.dial
-	target.Timeout = st.s.reconnect.attempt
-	r, err := hosts.Dial(ctx, target)
-	if err != nil {
-		return fmt.Errorf("a new SSH connection to the host does not work after the change: %w", err)
-	}
-	defer func() { _ = r.Close() }()
-	res, err := r.Run(ctx, "true", nil)
-	if err != nil {
-		return fmt.Errorf("a new SSH connection to the host does not work after the change: %w", err)
-	}
-	if res.ExitCode != 0 {
-		return fmt.Errorf("a new SSH connection to the host cannot run a command (exit %d)", res.ExitCode)
-	}
-	return nil
 }
 
 // --- security updates ---
@@ -509,17 +491,17 @@ const writableMarker = "windkraft: others can write "
 func keyScript(files []string, home string) string {
 	quoted := make([]string, len(files))
 	for i, file := range files {
-		quoted[i] = hosts.Quote(file)
+		quoted[i] = ops.Quote(file)
 	}
 	return fmt.Sprintf(`for f in %s; do if [ -f "$f" ]; then w=$(find -H %s "$(dirname "$f")" "$f" -maxdepth 0 -perm /022) || exit; if [ -z "$w" ]; then cat "$f" || exit; echo; else printf '%%s%%s\n' %s "$f"; fi; fi; done`,
-		strings.Join(quoted, " "), hosts.Quote(home), hosts.Quote(writableMarker))
+		strings.Join(quoted, " "), ops.Quote(home), ops.Quote(writableMarker))
 }
 
 // maxFailure is how much of the output of a failed command goes into the list of the accounts.
 const maxFailure = 200
 
 // failureText is the exit code and the end of the output of a failed command, on one line.
-func (h host) failureText(res hosts.Result) string {
+func (h host) failureText(res ops.Result) string {
 	out := []rune(strings.Join(strings.Fields(h.output(res)), " "))
 	if len(out) > maxFailure {
 		out = append([]rune("…"), out[len(out)-maxFailure:]...)
@@ -539,7 +521,7 @@ func (st *state) readKeys(ctx context.Context, a *account, files []string, home 
 	}
 	if res.ExitCode != 0 {
 		// Without the standard output: it may hold keys.
-		a.keysFailed = st.h.failureText(hosts.Result{ExitCode: res.ExitCode, Stderr: res.Stderr})
+		a.keysFailed = st.h.failureText(ops.Result{ExitCode: res.ExitCode, Stderr: res.Stderr})
 		return false, nil
 	}
 	for l := range strings.SplitSeq(res.Stdout, "\n") {
@@ -565,7 +547,7 @@ func (st *state) readKeys(ctx context.Context, a *account, files []string, home 
 
 // askSudo adds to a whether the account can use sudo.
 func (st *state) askSudo(ctx context.Context, a *account) error {
-	res, err := st.h.sudo(ctx, "LC_ALL=C sudo -n -l -U "+hosts.Quote(a.name), nil)
+	res, err := st.h.sudo(ctx, "LC_ALL=C sudo -n -l -U "+ops.Quote(a.name), nil)
 	if err != nil {
 		return err
 	}
@@ -606,7 +588,7 @@ func (st *state) otherKeys(ctx context.Context, settings map[string][]string, ro
 	if err != nil {
 		return out, err
 	}
-	own := st.dial.Signer.PublicKey().Marshal()
+	own := st.target.OwnKey
 	for line := range strings.SplitSeq(res.Stdout, "\n") {
 		f := strings.Split(strings.TrimSpace(line), ":")
 		if len(f) != 7 || f[0] == runnerUser {
@@ -677,7 +659,7 @@ func matchScript(main string) string {
   done
 }
 [ -r %[2]s ] || exit 1
-s %[2]s 0`, hosts.Quote(path.Dir(main)), hosts.Quote(main))
+s %[2]s 0`, ops.Quote(path.Dir(main)), ops.Quote(main))
 }
 
 // planSSH decides what can be turned off without locking anyone out.

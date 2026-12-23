@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/ostendorf-cloud/windkraft/internal/hosts"
+	"github.com/ostendorf-cloud/windkraft/internal/hosts/ops"
 )
 
 // download is a program from its vendor that the setup unpacks: an agent program or uv.
@@ -51,9 +51,9 @@ func (st *state) chosenAgents() []download {
 func (st *state) programInstalled(ctx context.Context, d download) (bool, error) {
 	var test strings.Builder
 	for _, name := range d.files() {
-		fmt.Fprintf(&test, "test -x %s && ", hosts.Quote(d.dir()+"/"+name))
+		fmt.Fprintf(&test, "test -x %s && ", ops.Quote(d.dir()+"/"+name))
 	}
-	fmt.Fprintf(&test, `[ "$(readlink %s)" = %s ]`, hosts.Quote(d.link()), hosts.Quote(d.target()))
+	fmt.Fprintf(&test, `[ "$(readlink %s)" = %s ]`, ops.Quote(d.link()), ops.Quote(d.target()))
 	res, err := st.h.sudo(ctx, test.String(), nil)
 	if err != nil {
 		return false, err
@@ -76,9 +76,9 @@ func (st *state) install(ctx context.Context, d download) error {
 	}
 	var members, installs strings.Builder
 	for _, name := range d.files() {
-		member := hosts.Quote(path.Join(ar.Dir, d.Files[name]))
+		member := ops.Quote(path.Join(ar.Dir, d.Files[name]))
 		members.WriteString(" " + member)
-		fmt.Fprintf(&installs, "install -m 0755 -o root -g root \"$tmp\"/%s %s\n", member, hosts.Quote(d.dir()+"/"+name))
+		fmt.Fprintf(&installs, "install -m 0755 -o root -g root \"$tmp\"/%s %s\n", member, ops.Quote(d.dir()+"/"+name))
 	}
 	script := fmt.Sprintf(`set -eu
 tmp=$(mktemp -d)
@@ -88,8 +88,8 @@ echo %[2]s"  $tmp/archive.tar.gz" | %[3]ssum -c - >/dev/null 2>&1 || exit %[4]d
 tar -xzf "$tmp/archive.tar.gz" -C "$tmp"%[5]s
 install -d -m 0755 -o root -g root %[6]s %[7]s %[8]s
 %[9]sln -sfn %[10]s %[11]s
-`, hosts.Quote(ar.URL), ar.Sum, d.Hash, exitBadChecksum, members.String(),
-		hosts.Quote(path.Dir(d.home)), hosts.Quote(d.home), hosts.Quote(d.dir()), installs.String(), hosts.Quote(d.target()), hosts.Quote(d.link()))
+`, ops.Quote(ar.URL), ar.Sum, d.Hash, exitBadChecksum, members.String(),
+		ops.Quote(path.Dir(d.home)), ops.Quote(d.home), ops.Quote(d.dir()), installs.String(), ops.Quote(d.target()), ops.Quote(d.link()))
 	res, err := st.h.sudo(ctx, script, nil)
 	if err != nil {
 		return err
@@ -174,7 +174,7 @@ func (st *state) binaryCheck(ctx context.Context) (bool, string, error) {
 	if res.ExitCode != 0 {
 		return false, "The runner " + v + " is not installed yet.", nil
 	}
-	res, err = st.h.sudo(ctx, "readlink "+hosts.Quote(runnerLink), nil)
+	res, err = st.h.sudo(ctx, "readlink "+ops.Quote(runnerLink), nil)
 	if err != nil {
 		return false, "", err
 	}
@@ -207,7 +207,7 @@ install -d -m 0755 -o root -g root %[6]s
 install -m 0755 -o root -g root windkraft-runner %[7]s
 ln -sfn %[6]s %[8]s
 ln -sfn %[8]s/windkraft-runner %[9]s
-`, hosts.Quote(base+archive), hosts.Quote(base+sums), archive, sums, exitBadChecksum, optDir+"/"+v, bin, current, runnerLink)
+`, ops.Quote(base+archive), ops.Quote(base+sums), archive, sums, exitBadChecksum, optDir+"/"+v, bin, current, runnerLink)
 	res, err := st.h.sudo(ctx, script, nil)
 	if err != nil {
 		return err

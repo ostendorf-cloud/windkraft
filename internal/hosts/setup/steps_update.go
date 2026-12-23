@@ -13,7 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/ostendorf-cloud/windkraft/internal/hosts"
+	"github.com/ostendorf-cloud/windkraft/internal/hosts/ops"
 )
 
 // drainConfig is how long an update waits for the runs of the runner to end. The wait leaves
@@ -50,20 +50,20 @@ const msgRunStillActive = "A run is still active on the runner. Disable the runn
 // units, and no drop-in. Of the logins it rewrites only the git credential file, when the setup had
 // written one.
 // When the host is out of date, login holds the store and the update brings the host to it.
-func (s *Setup) UpdateSteps(t hosts.Target, hostID uuid.UUID, login *hosts.HostLogin) ([]hosts.Step, error) {
-	st := &state{s: s, hostID: hostID, version: strings.TrimPrefix(s.opt.Version, "v")}
+func (s *Setup) UpdateSteps(t ops.Target, hostID uuid.UUID, login *ops.HostLogin) ([]ops.Step, error) {
+	st := &state{s: s, hostID: hostID, target: t, version: strings.TrimPrefix(s.opt.Version, "v")}
 	if login != nil {
 		st.sync.gitOnly = true
 		st.useStore(*login)
 	}
-	steps := hosts.CheckSteps(t)
+	steps := ops.CheckSteps(t)
 	steps = append(steps,
 		st.guardStep(true),
 		st.step("installed", st.installedCheck, nil),
 		st.step("drain", st.drainCheck, st.drainApply),
 	)
 	// From here on the runner is disabled: a step that fails says so.
-	after := []hosts.Step{
+	after := []ops.Step{
 		st.step("packages", st.packagesCheck, st.updatePackagesApply),
 		st.step("uv", st.uvCheck, st.uvApply),
 		st.step("agents", st.agentsCheck, st.agentsApply),
@@ -85,10 +85,10 @@ func (s *Setup) UpdateSteps(t hosts.Target, hostID uuid.UUID, login *hosts.HostL
 }
 
 // runnerStaysDisabled adds the note to every way a step can fail.
-func runnerStaysDisabled(s hosts.Step) hosts.Step {
-	note := " " + hosts.RunnerStaysDisabled
+func runnerStaysDisabled(s ops.Step) ops.Step {
+	note := " " + ops.RunnerStaysDisabled
 	check, apply := s.Check, s.Apply
-	s.Check = func(ctx context.Context, sess *hosts.Session) (bool, string, error) {
+	s.Check = func(ctx context.Context, sess *ops.Session) (bool, string, error) {
 		ok, msg, err := check(ctx, sess)
 		switch {
 		case err != nil:
@@ -100,7 +100,7 @@ func runnerStaysDisabled(s hosts.Step) hosts.Step {
 		return ok, msg, nil
 	}
 	if apply != nil {
-		s.Apply = func(ctx context.Context, sess *hosts.Session) error {
+		s.Apply = func(ctx context.Context, sess *ops.Session) error {
 			if err := apply(ctx, sess); err != nil {
 				return errors.New(err.Error() + note)
 			}
@@ -147,7 +147,7 @@ func (st *state) installedCheck(ctx context.Context) (bool, string, error) {
 	if claude {
 		names = append([]string{"claude"}, names...)
 	}
-	res, err := st.h.sudo(ctx, "readlink "+hosts.Quote(currentLink), nil)
+	res, err := st.h.sudo(ctx, "readlink "+ops.Quote(currentLink), nil)
 	if err != nil {
 		return false, "", err
 	}
@@ -217,7 +217,7 @@ func (st *state) giveUp(parent context.Context, cause error) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), 10*time.Second)
 	defer cancel()
 	if _, err := st.s.opt.Registrar.SetEnabled(ctx, st.hostID, true); err != nil {
-		return fmt.Errorf("%w. The runner could not be enabled again (%w). %s", cause, err, hosts.RunnerStaysDisabled)
+		return fmt.Errorf("%w. The runner could not be enabled again (%w). %s", cause, err, ops.RunnerStaysDisabled)
 	}
 	st.disabledByDrain = false
 	return cause

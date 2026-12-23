@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/ostendorf-cloud/windkraft/internal/hosts"
+	"github.com/ostendorf-cloud/windkraft/internal/hosts/ops"
 )
 
 // Exit codes of the scripts that verify a download.
@@ -169,8 +169,8 @@ const aptConflict = "Conflicting values set for option Signed-By"
 func (st *state) sourcesProblem(ctx context.Context) (string, error) {
 	var write, uris strings.Builder
 	for _, r := range st.repositories() {
-		fmt.Fprintf(&write, "printf '%%s' %s >\"$tmp\"/%s\n", hosts.Quote(string(r.sources())), hosts.Quote(path.Base(r.sourcesPath())))
-		uris.WriteString(" -e " + hosts.Quote(r.URI))
+		fmt.Fprintf(&write, "printf '%%s' %s >\"$tmp\"/%s\n", ops.Quote(string(r.sources())), ops.Quote(path.Base(r.sourcesPath())))
+		uris.WriteString(" -e " + ops.Quote(r.URI))
 	}
 	script := fmt.Sprintf(`set -eu
 tmp=$(mktemp -d)
@@ -186,7 +186,7 @@ for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.l
   if [ -f "$f" ] && grep -qF%s -- "$f"; then printf '%%s\n' "$f"; fi
 done
 exit %d
-`, write.String(), hosts.Quote(aptConflict), uris.String(), exitSourceConflict)
+`, write.String(), ops.Quote(aptConflict), uris.String(), exitSourceConflict)
 	res, err := st.h.sudo(ctx, script, nil)
 	if err != nil {
 		return "", err
@@ -207,7 +207,7 @@ exit %d
 			apt = append(apt, line)
 		}
 	}
-	says := st.h.output(hosts.Result{Stdout: strings.Join(apt, "\n")})
+	says := st.h.output(ops.Result{Stdout: strings.Join(apt, "\n")})
 	if len(files) == 0 {
 		return "Two apt sources of one repository use different key files, so apt reads no source at all. Remove one of the entries, then run the setup again. apt says: " + says, nil
 	}
@@ -259,7 +259,7 @@ curl -fsSL --proto '=https' --retry 3 -o "$tmp" %s
 echo %s"  $tmp" | sha256sum -c - >/dev/null 2>&1 || exit %d
 gpg --show-keys --with-colons "$tmp" 2>/dev/null | grep -q '^fpr:::::::::%s:' || exit %d
 install -m 0644 -o root -g root "$tmp" %s
-`, hosts.Quote(r.KeyURL), r.KeySHA256, exitBadChecksum, r.KeyFingerprint, exitBadFingerprint, hosts.Quote(r.KeyPath))
+`, ops.Quote(r.KeyURL), r.KeySHA256, exitBadChecksum, r.KeyFingerprint, exitBadFingerprint, ops.Quote(r.KeyPath))
 		res, err := st.h.sudo(ctx, script, nil)
 		if err != nil {
 			return err
@@ -350,7 +350,7 @@ func (st *state) packagesApply(ctx context.Context) error {
 		if w.version != "" {
 			a += "=" + w.version
 		}
-		args = append(args, hosts.Quote(a))
+		args = append(args, ops.Quote(a))
 	}
 	// apt refuses to change a held package with -y alone, and Claude Code is held below.
 	if _, err := st.h.run(ctx, "install the packages", aptGet+"install -y --no-install-recommends --allow-downgrades --allow-change-held-packages "+strings.Join(args, " ")); err != nil {

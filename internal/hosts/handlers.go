@@ -128,9 +128,6 @@ func interruptedSteps(raw []byte, kind string) ([]gen.HostStep, error) {
 	return steps, nil
 }
 
-// RunnerStaysDisabled ends the message of a step of an update that failed after the runner was disabled.
-const RunnerStaysDisabled = "The runner stays disabled. Enable it on the Runners page once the host works."
-
 // runnerMayBeDisabled reports whether an update was interrupted after its drain began and before
 // it enabled the runner again: the runner may be disabled, and nobody else knows.
 func runnerMayBeDisabled(steps []gen.HostStep) bool {
@@ -522,12 +519,8 @@ func (h *Handlers) GetHostOperation(ctx context.Context, req gen.GetHostOperatio
 	return gen.GetHostOperation200JSONResponse(out), nil
 }
 
-// Messages of the refusals of update and remove.
-const (
-	msgNotSetUpHere = "This host was not set up from windkraft, so windkraft does not update or remove anything on it."
-	// MsgRunActive is the refusal while a run is active. The step idle of a remove uses it too.
-	MsgRunActive = "A run is active on the runner of this host. Disable the runner on the Runners page, wait until its runs have ended, then remove it."
-)
+// msgNotSetUpHere refuses an update or a remove on a host this server did not set up.
+const msgNotSetUpHere = "This host was not set up from windkraft, so windkraft does not update or remove anything on it."
 
 // StartHostOperation starts a check, a setup, an update, a login or a remove in the background.
 func (h *Handlers) StartHostOperation(ctx context.Context, req gen.StartHostOperationRequestObject) (gen.StartHostOperationResponseObject, error) {
@@ -613,7 +606,7 @@ func (h *Handlers) start(ctx context.Context, hostID uuid.UUID, kind gen.HostOpe
 		if login, err = h.loginOf(ctx, row); err != nil {
 			return none, err
 		}
-		steps, err = h.setup.Steps(target, hostID, body, login)
+		steps, err = h.setup.Steps(target.Ops(), hostID, body, login)
 	case gen.HostOperationKindUpdate:
 		var login *HostLogin
 		if row.LoginState == string(gen.Outdated) {
@@ -623,7 +616,7 @@ func (h *Handlers) start(ctx context.Context, hostID uuid.UUID, kind gen.HostOpe
 			}
 			login = &of
 		}
-		steps, err = h.setup.UpdateSteps(target, hostID, login)
+		steps, err = h.setup.UpdateSteps(target.Ops(), hostID, login)
 	case gen.HostOperationKindLogins:
 		if row.LoginState == string(gen.None) {
 			return none, problem.Conflict("windkraft has written no login to this host: set it up first")
@@ -633,9 +626,9 @@ func (h *Handlers) start(ctx context.Context, hostID uuid.UUID, kind gen.HostOpe
 		if login, err = h.loginOf(ctx, row); err != nil {
 			return none, err
 		}
-		steps, err = h.setup.LoginSteps(target, hostID, login)
+		steps, err = h.setup.LoginSteps(target.Ops(), hostID, login)
 	case gen.HostOperationKindRemove:
-		steps, err = h.setup.RemoveSteps(target, hostID)
+		steps, err = h.setup.RemoveSteps(target.Ops(), hostID)
 	}
 	if err != nil {
 		return none, fmt.Errorf("build %s steps: %w", kind, err)
