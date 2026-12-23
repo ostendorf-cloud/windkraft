@@ -89,10 +89,37 @@ func (f fakeRemote) Sudo(ctx context.Context, command string, stdin []byte) (ops
 func (fakeRemote) Root() bool   { return true }
 func (fakeRemote) Close() error { return nil }
 
+// endsInAnHour accepts a minute more than the hour a command is valid, because the
+// wall clock can step back between the reading of the server and the check.
+func endsInAnHour(ends, now time.Time) bool {
+	return ends.Sub(now) <= time.Hour+time.Minute
+}
+
+func TestEndsInAnHour(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, time.January, 2, 3, 4, 5, 0, time.UTC)
+	for _, c := range []struct {
+		name string
+		left time.Duration
+		want bool
+	}{
+		{"the clock did not move", time.Hour, true},
+		{"the clock stepped back a few seconds", time.Hour + 5*time.Second, true},
+		{"a clearly longer validity", 2 * time.Hour, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			if got := endsInAnHour(now.Add(c.left), now); got != c.want {
+				t.Errorf("endsInAnHour with %s left = %t, want %t", c.left, got, c.want)
+			}
+		})
+	}
+}
+
 func (e *commandEnv) newCommand(hostID uuid.UUID) string {
 	e.t.Helper()
 	c := decode[gen.HostCommand](e.t, e.do(http.MethodPost, "/hosts/"+hostID.String()+"/command", nil), http.StatusCreated)
-	if !strings.HasPrefix(c.Command, "curl -fsSL "+e.url+"/v1/host-install | sudo sh -s -- --token wke_") || time.Until(c.ExpiresAt) > time.Hour {
+	if !strings.HasPrefix(c.Command, "curl -fsSL "+e.url+"/v1/host-install | sudo sh -s -- --token wke_") || !endsInAnHour(c.ExpiresAt, time.Now()) {
 		e.t.Fatalf("command = %+v", c)
 	}
 	_, tok, _ := strings.Cut(c.Command, "--token ")
