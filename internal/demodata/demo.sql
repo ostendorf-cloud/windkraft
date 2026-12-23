@@ -5,7 +5,7 @@
 --
 -- The ids are made by pg_temp.u(n): the same n gives the same id. The ranges are only for reading:
 --   users 1xx, projects 2xx, tasks 3xx, runners 4xx, sessions 5xx, runs 6xx, initiatives 7xx,
---   human requests 8xx, checks 9xx, hosts 10xx.
+--   human requests 8xx, checks 9xx, hosts 10xx, sources and incoming items 11xx.
 -- Logins have an underscore, which GitHub does not allow, so no real account can be one of them.
 -- Hosts use example.com and the documentation addresses of RFC 5737 and RFC 3849.
 -- Session recordings are files, not rows: the run pages show their empty state.
@@ -364,6 +364,17 @@ INSERT INTO task_step_counters (task_id, step_key, visits, failures) VALUES
 (pg_temp.u(312), 'implement', 2, 1),
 (pg_temp.u(321), 'research', 1, 0), (pg_temp.u(321), 'plan', 1, 0), (pg_temp.u(321), 'implement', 2, 0), (pg_temp.u(321), 'review', 1, 0), (pg_temp.u(321), 'ci', 2, 1),
 (pg_temp.u(306), 'implement', 1, 0);
+
+-- Sources of incoming issues and their items ------------------------------------------------------
+
+INSERT INTO sources (id, kind, name, external_key, project_id, start_labels, start_authors, enabled, reconciled_at, created_at, updated_at) VALUES
+(pg_temp.u(1101), 'github', 'Demo API issues', 'example-org/demo-api', pg_temp.u(201), '{agent}', '{demo_anna}', true, pg_temp.ago(5), pg_temp.ago(60*24*20), pg_temp.ago(5)),
+(pg_temp.u(1102), 'linear', 'Shop team, switched off', 'demo-team-shop', pg_temp.u(202), '{}', '{}', false, NULL, pg_temp.ago(60*24*15), pg_temp.ago(60*24*3));
+
+INSERT INTO incoming_items (id, source_id, kind, external_id, number_label, url, title, body, author, labels, state, task_id, decided_by_user_id, created_at, updated_at) VALUES
+(pg_temp.u(1111), pg_temp.u(1101), 'github', 'demo-issue-1', '#41', 'https://github.com/example-org/demo-api/issues/41', 'The export times out for large accounts', 'The download stops after 30 seconds.', 'demo_guest', '{bug}', 'waiting', NULL, NULL, pg_temp.ago(90), pg_temp.ago(90)),
+(pg_temp.u(1112), pg_temp.u(1101), 'github', 'demo-issue-2', '#38', 'https://github.com/example-org/demo-api/issues/38', 'Fix the typo in the README', 'The word "recieve" in the first paragraph.', 'demo_ben', '{}', 'started', pg_temp.u(304), pg_temp.u(101), pg_temp.ago(45), pg_temp.ago(40)),
+(pg_temp.u(1113), pg_temp.u(1101), 'github', 'demo-issue-3', '#35', 'https://github.com/example-org/demo-api/issues/35', 'Question about the license', 'Which license applies to the client?', 'demo_guest', '{question}', 'ignored', NULL, pg_temp.u(102), pg_temp.ago(60*24*2), pg_temp.ago(60*24));
 
 -- Sessions and runs ------------------------------------------------------------------------------------------------
 

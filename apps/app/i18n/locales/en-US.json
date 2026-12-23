@@ -21,7 +21,9 @@
     "overview": "Overview",
     "providers": "Providers",
     "releases": "Releases",
-    "activity": "Activity"
+    "activity": "Activity",
+    "incoming": "Incoming",
+    "incomingCount": "{count} issue waits for a decision | {count} issues wait for a decision"
   },
   "preferences": {
     "language": "Language",
@@ -2212,5 +2214,101 @@
     "duplicateOf": "Duplicate of",
     "count": "Reported {count} times",
     "closed": "Closed as duplicate"
+  },
+  "incoming": {
+    "titleWithCount": "Incoming ({count} waiting)",
+    "by": "by {author}",
+    "labels": "Labels of the issue",
+    "start": "Start",
+    "ignore": "Ignore",
+    "startLabel": "Start a task for {title}",
+    "ignoreLabel": "Ignore {title}",
+    "openTask": "Open the task",
+    "openIssue": "Open the issue",
+    "newTab": "(opens in a new tab)",
+    "accepted": "Task created",
+    "ignored": "Issue ignored",
+    "state": {
+      "waiting": "Waiting",
+      "started": "Started",
+      "ignored": "Ignored"
+    },
+    "empty": {
+      "action": "Go to the sources",
+      "waiting": {
+        "title": "Nothing waits for you",
+        "text": "New issues of your sources show up here when no rule starts them by itself. Add a source in the settings."
+      },
+      "started": {
+        "title": "No issue started yet",
+        "text": "An issue that started a task shows up here, with a link to the task."
+      },
+      "ignored": {
+        "title": "No issue ignored",
+        "text": "An issue you ignored, or one that was closed while it waited, shows up here."
+      }
+    }
+  },
+  "source": {
+    "title": "Sources",
+    "text": "Where new issues come from: a GitHub repository or a Linear team. An issue becomes an item under Incoming. A rule starts a task by itself or lets the item wait for you. Without a triage approval in the workflow, a task that a rule starts waits in the backlog. windkraft writes one status comment on the issue and edits it as the task moves.",
+    "empty": "No source yet. Add a repository or a team to get its issues.",
+    "noKinds": "No source kind is set up on this server. An operator sets the credentials of the GitHub App or of Linear first.",
+    "list": "Sources",
+    "new": "Add a source",
+    "off": "Off",
+    "switchOff": "Switch off",
+    "switchOn": "Switch on",
+    "remove": "Delete",
+    "editLabel": "Edit {name}",
+    "toggleLabel": "Switch {name} on or off",
+    "removeLabel": "Delete {name}",
+    "removeTitle": "Delete {name}?",
+    "removeText": "A source with items cannot be deleted. Switch it off instead.",
+    "removed": "Source deleted",
+    "disabled": "Source switched off",
+    "enabledDone": "Source switched on",
+    "kind": {
+      "github": "GitHub repository",
+      "linear": "Linear team"
+    },
+    "rule": {
+      "title": "Starts by itself",
+      "labels": "label: {list}",
+      "authors": "author: {list}",
+      "waits": "never, every issue waits for you"
+    },
+    "create": {
+      "title": "Add a source",
+      "description": "Choose where issues come from and which issues start a task by themselves.",
+      "submit": "Add",
+      "done": "Source added"
+    },
+    "edit": {
+      "open": "Edit",
+      "title": "Edit the source",
+      "description": "Change the rule or the project. The kind and the place stay.",
+      "submit": "Save",
+      "done": "Source saved"
+    },
+    "field": {
+      "kind": "Kind",
+      "name": "Name",
+      "repository": "Repository",
+      "repositoryHint": "Written as owner/name. The GitHub App must be installed on it.",
+      "team": "Linear team ID",
+      "teamHint": "The ID of the team, not its key.",
+      "linearProject": "Linear project ID",
+      "linearProjectHint": "Optional. Leave it empty for every project of the team.",
+      "project": "Project",
+      "projectHint": "The project that tasks of this source go to.",
+      "projectByRepository": "The project with this repository",
+      "labels": "Labels that start a task",
+      "labelsHint": "One per line or separated by commas. Leave empty to let every issue wait for you.",
+      "authors": "Authors that start a task",
+      "authorsHintGithub": "GitHub logins, one per line or separated by commas.",
+      "authorsHintLinear": "Email addresses of Linear users, one per line or separated by commas.",
+      "enabled": "Read this source"
+    }
   }
 }

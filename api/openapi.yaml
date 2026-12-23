@@ -225,6 +225,8 @@ tags:
     description: Web push subscriptions of the browser.
   - name: notifications
     description: The channels a user gets notifications through, besides web push.
+  - name: incoming
+    description: Sources of issues, the items they bring in and the hooks they call.
   - name: events
     description: Live updates for the web app.
   - name: runner
@@ -2864,6 +2866,190 @@ paths:
         "204": { description: Removed. }
         default: { $ref: "#/components/responses/Problem" }
 
+  /sources:
+    get:
+      tags: [incoming]
+      operationId: listSources
+      summary: List the sources of issues
+      description: |
+        Returns the sources, ordered by name, and the kinds this installation
+        has credentials for. A kind without credentials is off and cannot be
+        added.
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+      responses:
+        "200":
+          description: A page of sources.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SourceList" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [incoming]
+      operationId: createSource
+      summary: Add a source
+      description: |
+        Adds one GitHub repository or one Linear team. For GitHub the project
+        defaults to the project whose repository is the same. A source waits
+        for a person unless `start_labels` or `start_authors` say otherwise.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SourceCreate" }
+      responses:
+        "201":
+          description: The source.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Source" }
+        default: { $ref: "#/components/responses/Problem" }
+  /sources/{source_id}:
+    parameters:
+      - { $ref: "#/components/parameters/SourceId" }
+    get:
+      tags: [incoming]
+      operationId: getSource
+      summary: Get a source
+      responses:
+        "200":
+          description: The source.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Source" }
+        default: { $ref: "#/components/responses/Problem" }
+    patch:
+      tags: [incoming]
+      operationId: updateSource
+      summary: Change a source
+      description: Changes the fields that are sent. The kind never changes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SourceUpdate" }
+      responses:
+        "200":
+          description: The source.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Source" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [incoming]
+      operationId: deleteSource
+      summary: Delete a source
+      description: |
+        Deletes a source that has no items. A source with items is answered with
+        `conflict`: switch it off with `enabled` `false` instead.
+      responses:
+        "204": { description: The source is deleted. }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /incoming:
+    get:
+      tags: [incoming]
+      operationId: listIncomingItems
+      summary: List incoming items
+      description: |
+        Returns the items of all sources, newest first, with the number of
+        items that wait for a person.
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+        - name: state
+          in: query
+          schema: { $ref: "#/components/schemas/IncomingState" }
+      responses:
+        "200":
+          description: A page of items.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IncomingItemList" }
+        default: { $ref: "#/components/responses/Problem" }
+  /incoming/{item_id}/accept:
+    parameters:
+      - { $ref: "#/components/parameters/IncomingItemId" }
+    post:
+      tags: [incoming]
+      operationId: acceptIncomingItem
+      summary: Start the task of a waiting item
+      description: |
+        Creates a task in state `new` in the project of the source. The task has
+        `created_by` `user` with the person. Only a session may call it: a call
+        with a token is answered with `session_required`. An item that is not
+        waiting is answered with `invalid_state`.
+      security:
+        - session: []
+      responses:
+        "200":
+          description: The item, now started.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IncomingItem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /incoming/{item_id}/ignore:
+    parameters:
+      - { $ref: "#/components/parameters/IncomingItemId" }
+    post:
+      tags: [incoming]
+      operationId: ignoreIncomingItem
+      summary: Ignore a waiting item
+      description: |
+        Only a session may call it: a call with a token is answered with
+        `session_required`. An item that is not waiting is answered with
+        `invalid_state`.
+      security:
+        - session: []
+      responses:
+        "200":
+          description: The item, now ignored.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IncomingItem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /hooks/github:
+    post:
+      tags: [incoming]
+      operationId: receiveGitHubHook
+      summary: Deliveries of the GitHub App
+      description: |
+        The webhook URL of the GitHub App, with the event `issues`. It needs no
+        session: the body is checked against `X-Hub-Signature-256` before it is
+        read. It answers 204 when the delivery was handled or ignored, 401 for
+        a wrong signature, 404 when GitHub issues are off, 413 for a body over
+        1 MiB and 429 when a client sends too many. The server mounts it by hand.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "204": { description: Handled or ignored. }
+        default: { $ref: "#/components/responses/Problem" }
+  /hooks/linear:
+    post:
+      tags: [incoming]
+      operationId: receiveLinearHook
+      summary: Deliveries of the Linear webhook
+      description: |
+        The webhook URL of the Linear webhook, with the resource Issues. It needs
+        no session: the body is checked against `Linear-Signature` and its
+        `webhookTimestamp` must be at most 60 seconds off. The answers are those
+        of the GitHub hook. The server mounts it by hand.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "204": { description: Handled or ignored. }
+        default: { $ref: "#/components/responses/Problem" }
+
   /events:
     get:
       tags: [events]
@@ -2872,7 +3058,7 @@ paths:
       description: |
         A stream of server-sent events. The event name says what changed:
         `task`, `comment`, `session`, `run`, `runner`, `host`, `scheduler`, `inbox`,
-        `workflow`, `project`, `initiative`, `message`. A `host` event has the ID of the host and means that the host or one of its operations changed. The data is an `Event`. The web app then reads
+        `workflow`, `project`, `initiative`, `message`, `incoming`. A `host` event has the ID of the host and means that the host or one of its operations changed. The data is an `Event`. The web app then reads
         the object again. The event `resync` has an empty object as data: the
         client was too slow and lost events, so it reloads everything it shows. The stream sends a comment line every 20 seconds.
         After a reconnect the client reads everything again. There is no replay.
@@ -3014,6 +3200,16 @@ components:
       in: query
       description: The `next_cursor` of the page before.
       schema: { type: string, maxLength: 512 }
+    SourceId:
+      name: source_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    IncomingItemId:
+      name: item_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
     ApiTokenId:
       name: token_id
       in: path
@@ -3951,9 +4147,10 @@ components:
     TaskCreator:
       type: string
       description: |
-        `user`: a person. `agent`: an agent step of another task, through
-        `new_tasks` or `suggestions`. Connectors to other systems follow.
-      enum: [user, agent]
+        `user`: a person, also one who accepted an incoming item. `agent`: an
+        agent step of another task, through `new_tasks` or `suggestions`.
+        `source`: an incoming item whose rule started it by itself.
+      enum: [user, agent, source]
     QuestionKind:
       type: string
       description: |
@@ -6156,6 +6353,126 @@ components:
           type: array
           description: After a successful setup, the command of each chosen agent to sign in on the host.
           items: { $ref: "#/components/schemas/HostSignIn" }
+
+    SourceKind:
+      type: string
+      description: |
+        `github`: the issues of one repository, through a GitHub App. `linear`:
+        the issues of one team, through an API key.
+      enum: [github, linear]
+    IncomingState:
+      type: string
+      description: |
+        `waiting`: a person decides. `started`: a task exists. `ignored`: nobody
+        works on it, also an issue that was closed while it waited.
+      enum: [waiting, started, ignored]
+    Source:
+      type: object
+      required: [id, kind, name, repository, team_id, linear_project_id, project_id, start_labels, start_authors, enabled, reconciled_at, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: "#/components/schemas/SourceKind" }
+        name: { type: string, minLength: 1, maxLength: 100 }
+        repository: { type: string, nullable: true, example: octo/repo, description: "`owner/repo` of a GitHub source, otherwise `null`." }
+        team_id: { type: string, nullable: true, description: "The Linear team of a Linear source." }
+        linear_project_id: { type: string, nullable: true, description: "The Linear project the source is narrowed to, if any." }
+        project_id: { type: string, format: uuid, description: "The project that tasks of this source go to." }
+        start_labels:
+          type: array
+          maxItems: 50
+          items: { type: string, minLength: 1, maxLength: 200 }
+        start_authors:
+          type: array
+          maxItems: 50
+          description: GitHub logins or Linear emails.
+          items: { type: string, minLength: 1, maxLength: 200 }
+        enabled: { type: boolean }
+        reconciled_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    SourceCreate:
+      type: object
+      required: [kind, name]
+      description: |
+        A GitHub source needs `repository`. A Linear source needs `team_id` and
+        may name `linear_project_id`. A GitHub source without `project_id` goes
+        to the project with the same repository.
+      properties:
+        kind: { $ref: "#/components/schemas/SourceKind" }
+        name: { type: string, minLength: 1, maxLength: 100 }
+        repository: { type: string, maxLength: 200, example: octo/repo }
+        team_id: { type: string, maxLength: 100 }
+        linear_project_id: { type: string, maxLength: 100 }
+        project_id: { type: string, format: uuid }
+        start_labels:
+          type: array
+          maxItems: 50
+          items: { type: string, minLength: 1, maxLength: 200 }
+        start_authors:
+          type: array
+          maxItems: 50
+          items: { type: string, minLength: 1, maxLength: 200 }
+        enabled: { type: boolean, default: true }
+    SourceUpdate:
+      type: object
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        repository: { type: string, maxLength: 200 }
+        team_id: { type: string, maxLength: 100 }
+        linear_project_id: { type: string, maxLength: 100, description: "An empty string takes the narrowing to one project away. Omitting the field keeps it." }
+        project_id: { type: string, format: uuid }
+        start_labels:
+          type: array
+          maxItems: 50
+          items: { type: string, minLength: 1, maxLength: 200 }
+        start_authors:
+          type: array
+          maxItems: 50
+          items: { type: string, minLength: 1, maxLength: 200 }
+        enabled: { type: boolean }
+    SourceList:
+      type: object
+      required: [items, next_cursor, available_kinds]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Source" }
+        next_cursor: { type: string, nullable: true }
+        available_kinds:
+          type: array
+          description: The kinds this installation has credentials for.
+          items: { $ref: "#/components/schemas/SourceKind" }
+    IncomingItem:
+      type: object
+      description: One issue of a source. The text is untrusted data. A client shows it as plain text.
+      required: [id, source_id, source_name, kind, number_label, url, title, body, author, labels, state, task_id, decided_by_user_id, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        source_id: { type: string, format: uuid }
+        source_name: { type: string }
+        kind: { $ref: "#/components/schemas/SourceKind" }
+        number_label: { type: string, example: "ENG-12" }
+        url: { type: string }
+        title: { type: string }
+        body: { type: string }
+        author: { type: string }
+        labels:
+          type: array
+          items: { type: string }
+        state: { $ref: "#/components/schemas/IncomingState" }
+        task_id: { type: string, format: uuid, nullable: true }
+        decided_by_user_id: { type: string, format: uuid, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    IncomingItemList:
+      type: object
+      required: [items, next_cursor, waiting_count]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/IncomingItem" }
+        next_cursor: { type: string, nullable: true }
+        waiting_count: { type: integer, description: "How many items wait for a person, whatever the filter." }
 
     Event:
       type: object

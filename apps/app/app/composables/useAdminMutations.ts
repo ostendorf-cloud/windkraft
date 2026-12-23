@@ -221,6 +221,42 @@ export function useAdminMutations() {
     onSettled: () => refresh('api-tokens'),
   })
 
+  const createSource = useMutation({
+    mutation: async (input: Schemas['SourceCreate']) => body(await $api.POST('/sources', { body: input })),
+    onSettled: () => refresh('sources'),
+  })
+
+  const updateSource = useMutation({
+    mutation: async (input: { id: string; changes: Schemas['SourceUpdate'] }) =>
+      body(
+        await $api.PATCH('/sources/{source_id}', {
+          params: { path: { source_id: input.id } },
+          body: input.changes,
+        }),
+      ),
+    onSettled: () => refresh('sources'),
+  })
+
+  const deleteSource = useMutation({
+    mutation: async (id: string) => {
+      await $api.DELETE('/sources/{source_id}', { params: { path: { source_id: id } } })
+    },
+    onSettled: () => refresh('sources'),
+  })
+
+  /** Starts the task of a waiting item. The task shows up in the task lists and on the board. */
+  const acceptIncoming = useMutation({
+    mutation: async (id: string) =>
+      body(await $api.POST('/incoming/{item_id}/accept', { params: { path: { item_id: id } } })),
+    onSettled: () => refresh('incoming', 'tasks', 'board', 'inbox'),
+  })
+
+  const ignoreIncoming = useMutation({
+    mutation: async (id: string) =>
+      body(await $api.POST('/incoming/{item_id}/ignore', { params: { path: { item_id: id } } })),
+    onSettled: () => refresh('incoming'),
+  })
+
   const stopRun = useMutation({
     mutation: async (runId: string) =>
       body(await $api.POST('/runs/{run_id}/stop', { params: { path: { run_id: runId } } })),
@@ -314,6 +350,11 @@ export function useAdminMutations() {
     deleteRunnerLogin,
     createApiToken,
     deleteApiToken,
+    createSource,
+    updateSource,
+    deleteSource,
+    acceptIncoming,
+    ignoreIncoming,
     replaceSettings,
     replaceWorkflow,
     copyWorkflow,

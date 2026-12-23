@@ -3,9 +3,11 @@
 package githubstub_test
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/ostendorf-cloud/windkraft/internal/githubstub"
@@ -66,5 +68,21 @@ func TestAuthorizeRefusesOtherURIs(t *testing.T) {
 				t.Errorf("status = %d, location = %q, want an error without a redirect", status, location)
 			}
 		})
+	}
+}
+
+func TestCommentsOfTheAppAreListed(t *testing.T) {
+	t.Parallel()
+	stub := githubstub.New(githubstub.Config{ClientID: "id", ClientSecret: "secret", RedirectURI: callback})
+	srv := httptest.NewServer(stub.Handler())
+	t.Cleanup(srv.Close)
+	resp, err := http.Get(srv.URL + "/stub/comments") //nolint:noctx // A test against a local server.
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK || strings.TrimSpace(string(body)) != "[]" {
+		t.Errorf("answer = %d %q, want 200 and an empty list", resp.StatusCode, body)
 	}
 }

@@ -100,6 +100,9 @@ type Config struct {
 	DemoData bool
 	// Instance holds the label a person tells this installation apart by.
 	Instance Instance
+	// Incoming holds the credentials of the sources issues come from. A kind
+	// is off without them.
+	Incoming Incoming
 }
 
 // Lookup reads one environment variable. os.LookupEnv is the production value.
@@ -143,6 +146,7 @@ func Load(lookup Lookup) (Config, error) {
 	cfg.VAPID = loadVAPID(&r)
 	cfg.Alert = loadAlert(&r)
 	cfg.Hosts = loadHosts(&r)
+	cfg.Incoming = loadIncoming(&r)
 	cfg.Auth = loadAuth(&r)
 	cfg.Auth.check(&r, cfg.AllowedOrigins)
 	cfg.Recordings = loadRecordings(&r)

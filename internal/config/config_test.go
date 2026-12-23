@@ -48,6 +48,10 @@ func TestLoadDefaults(t *testing.T) {
 		Recordings:   config.Recordings{Retention: config.DefaultRecordingRetention},
 		Usage:        config.Usage{Retention: config.DefaultUsageRetention},
 		Alert:        config.Alert{WaitThreshold: config.DefaultAlertWaitThreshold},
+		Incoming: config.Incoming{
+			GitHub: config.GitHubApp{APIURL: config.DefaultGitHubAPIURL},
+			Linear: config.Linear{APIURL: config.DefaultLinearAPIURL},
+		},
 		Auth: config.Auth{ //nolint:gosec // The URLs are public endpoints, not credentials.
 			SessionLifetime:    config.DefaultSessionLifetime,
 			SessionIdleTimeout: config.DefaultSessionIdleTimeout,

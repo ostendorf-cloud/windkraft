@@ -53,6 +53,8 @@ const (
 const (
 	CreatorUser  = "user"
 	CreatorAgent = "agent"
+	// CreatorSource marks a task that an incoming item started by itself.
+	CreatorSource = "source"
 )
 
 // maxFailures is how many failed runs of one step end the repeat: the first

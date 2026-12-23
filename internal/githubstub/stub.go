@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 // Package githubstub imitates the three endpoints of GitHub that the sign-in
-// uses, so a person can sign in during local development without a GitHub
+// uses and the endpoints of a GitHub App for issues, so a person can sign in during local development without a GitHub
 // App, and the tests can run the whole flow over real HTTP. It approves every
 // sign-in as one configured test user. It is not secure and never part of a
 // release.
@@ -58,6 +58,7 @@ type Stub struct {
 	codes      map[string]grant
 	tokens     map[string]User
 	authorized int
+	app        appState
 }
 
 // New returns a Stub.
@@ -96,6 +97,7 @@ func (s *Stub) Handler() http.Handler {
 	mux.HandleFunc("GET /login/oauth/authorize", s.authorize)
 	mux.HandleFunc("POST /login/oauth/access_token", s.token)
 	mux.HandleFunc("GET /user", s.userInfo)
+	s.registerApp(mux)
 	return mux
 }
 

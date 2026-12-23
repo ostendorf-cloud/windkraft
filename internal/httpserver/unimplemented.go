@@ -480,3 +480,35 @@ func (unimplemented) UpdateRunnerLogin(context.Context, gen.UpdateRunnerLoginReq
 func (unimplemented) DeleteRunnerLogin(context.Context, gen.DeleteRunnerLoginRequestObject) (gen.DeleteRunnerLoginResponseObject, error) {
 	return nil, ErrNotImplemented
 }
+
+func (unimplemented) AcceptIncomingItem(context.Context, gen.AcceptIncomingItemRequestObject) (gen.AcceptIncomingItemResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) IgnoreIncomingItem(context.Context, gen.IgnoreIncomingItemRequestObject) (gen.IgnoreIncomingItemResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) ListIncomingItems(context.Context, gen.ListIncomingItemsRequestObject) (gen.ListIncomingItemsResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) ListSources(context.Context, gen.ListSourcesRequestObject) (gen.ListSourcesResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) CreateSource(context.Context, gen.CreateSourceRequestObject) (gen.CreateSourceResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) GetSource(context.Context, gen.GetSourceRequestObject) (gen.GetSourceResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) UpdateSource(context.Context, gen.UpdateSourceRequestObject) (gen.UpdateSourceResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) DeleteSource(context.Context, gen.DeleteSourceRequestObject) (gen.DeleteSourceResponseObject, error) {
+	return nil, ErrNotImplemented
+}

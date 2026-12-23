@@ -30,6 +30,10 @@ api:
   imageDigest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
   githubClientId: "client-id"
   githubClientSecretName: "windkraft-github"
+  githubAppId: "123456"
+  githubAppSecretName: "windkraft-github-app"
+  githubApiUrl: "https://ghes.example.com/api/v3"
+  linearSecretName: "windkraft-linear"
   databaseUrlSecretName: "windkraft-database"
   hostsSecretName: "windkraft-hosts"
   allowedLogins: ["octocat", "hubot"]

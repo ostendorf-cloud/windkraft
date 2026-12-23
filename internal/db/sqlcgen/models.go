@@ -131,6 +131,26 @@ type HumanRequestQuestion struct {
 	RecommendedOptions []string
 }
 
+type IncomingItem struct {
+	ID              uuid.UUID
+	SourceID        uuid.UUID
+	Kind            string
+	ExternalID      string
+	NumberLabel     string
+	Url             string
+	Title           string
+	Body            string
+	Author          string
+	Labels          []string
+	State           string
+	TaskID          *uuid.UUID
+	DecidedByUserID *uuid.UUID
+	StatusCommentID *string
+	ReportedStatus  *string
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+}
+
 type Initiative struct {
 	ID               uuid.UUID
 	Number           int64
@@ -552,6 +572,20 @@ type Setting struct {
 	DefaultRun              []byte
 	InitiativeTurns         bool
 	InitiativeRun           []byte
+}
+
+type Source struct {
+	ID           uuid.UUID
+	Kind         string
+	Name         string
+	ExternalKey  string
+	ProjectID    uuid.UUID
+	StartLabels  []string
+	StartAuthors []string
+	Enabled      bool
+	ReconciledAt *time.Time
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
 }
 
 type Task struct {

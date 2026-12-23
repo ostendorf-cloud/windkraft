@@ -24,7 +24,7 @@ import (
 )
 
 // handByHand are the operations the server mounts by hand later.
-var handByHand = []string{"watchRunTerminal", "connectRunner", "watchEvents"}
+var handByHand = []string{"watchRunTerminal", "connectRunner", "watchEvents", "receiveGitHubHook", "receiveLinearHook"}
 
 var pathParam = regexp.MustCompile(`\{[^}]+\}`)
 

@@ -571,6 +571,27 @@ func (e InboxReason) Valid() bool {
 	}
 }
 
+// Defines values for IncomingState.
+const (
+	IncomingStateIgnored IncomingState = "ignored"
+	IncomingStateStarted IncomingState = "started"
+	IncomingStateWaiting IncomingState = "waiting"
+)
+
+// Valid indicates whether the value is a known member of the IncomingState enum.
+func (e IncomingState) Valid() bool {
+	switch e {
+	case IncomingStateIgnored:
+		return true
+	case IncomingStateStarted:
+		return true
+	case IncomingStateWaiting:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for InitiativeState.
 const (
 	InitiativeStateApproved        InitiativeState = "approved"
@@ -1701,13 +1722,13 @@ func (e RunnerStartType) Valid() bool {
 
 // Defines values for RunnerStartedType.
 const (
-	Started RunnerStartedType = "started"
+	RunnerStartedTypeStarted RunnerStartedType = "started"
 )
 
 // Valid indicates whether the value is a known member of the RunnerStartedType enum.
 func (e RunnerStartedType) Valid() bool {
 	switch e {
-	case Started:
+	case RunnerStartedTypeStarted:
 		return true
 	default:
 		return false
@@ -1768,6 +1789,24 @@ func (e SignInProgress) Valid() bool {
 	case SignInProgressSucceeded:
 		return true
 	case SignInProgressWaiting:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SourceKind.
+const (
+	Github SourceKind = "github"
+	Linear SourceKind = "linear"
+)
+
+// Valid indicates whether the value is a known member of the SourceKind enum.
+func (e SourceKind) Valid() bool {
+	switch e {
+	case Github:
+		return true
+	case Linear:
 		return true
 	default:
 		return false
@@ -1968,14 +2007,17 @@ func (e TaskCreateState) Valid() bool {
 
 // Defines values for TaskCreator.
 const (
-	TaskCreatorAgent TaskCreator = "agent"
-	TaskCreatorUser  TaskCreator = "user"
+	TaskCreatorAgent  TaskCreator = "agent"
+	TaskCreatorSource TaskCreator = "source"
+	TaskCreatorUser   TaskCreator = "user"
 )
 
 // Valid indicates whether the value is a known member of the TaskCreator enum.
 func (e TaskCreator) Valid() bool {
 	switch e {
 	case TaskCreatorAgent:
+		return true
+	case TaskCreatorSource:
 		return true
 	case TaskCreatorUser:
 		return true
@@ -3221,6 +3263,46 @@ type InboxList struct {
 // InboxReason `human_step`: read the task for its `pending_request`.
 // `needs_attention`: see `task.attention_reason`.
 type InboxReason string
+
+// IncomingItem One issue of a source. The text is untrusted data. A client shows it as plain text.
+type IncomingItem struct {
+	Author          string              `json:"author"`
+	Body            string              `json:"body"`
+	CreatedAt       time.Time           `json:"created_at"`
+	DecidedByUserId *openapi_types.UUID `json:"decided_by_user_id"`
+	Id              openapi_types.UUID  `json:"id"`
+
+	// Kind `github`: the issues of one repository, through a GitHub App. `linear`:
+	// the issues of one team, through an API key.
+	Kind   SourceKind `json:"kind"`
+	Labels []string   `json:"labels"`
+
+	// NumberLabel Example: ENG-12
+	NumberLabel string             `json:"number_label"`
+	SourceId    openapi_types.UUID `json:"source_id"`
+	SourceName  string             `json:"source_name"`
+
+	// State `waiting`: a person decides. `started`: a task exists. `ignored`: nobody
+	// works on it, also an issue that was closed while it waited.
+	State     IncomingState       `json:"state"`
+	TaskId    *openapi_types.UUID `json:"task_id"`
+	Title     string              `json:"title"`
+	UpdatedAt time.Time           `json:"updated_at"`
+	Url       string              `json:"url"`
+}
+
+// IncomingItemList defines model for IncomingItemList.
+type IncomingItemList struct {
+	Items      []IncomingItem `json:"items"`
+	NextCursor *string        `json:"next_cursor"`
+
+	// WaitingCount How many items wait for a person, whatever the filter.
+	WaitingCount int `json:"waiting_count"`
+}
+
+// IncomingState `waiting`: a person decides. `started`: a task exists. `ignored`: nobody
+// works on it, also an issue that was closed while it waited.
+type IncomingState string
 
 // Initiative defines model for Initiative.
 type Initiative struct {
@@ -5344,6 +5426,84 @@ type SimilarTaskList struct {
 	Items []SimilarTask `json:"items"`
 }
 
+// Source defines model for Source.
+type Source struct {
+	CreatedAt time.Time          `json:"created_at"`
+	Enabled   bool               `json:"enabled"`
+	Id        openapi_types.UUID `json:"id"`
+
+	// Kind `github`: the issues of one repository, through a GitHub App. `linear`:
+	// the issues of one team, through an API key.
+	Kind SourceKind `json:"kind"`
+
+	// LinearProjectId The Linear project the source is narrowed to, if any.
+	LinearProjectId *string `json:"linear_project_id"`
+	Name            string  `json:"name"`
+
+	// ProjectId The project that tasks of this source go to.
+	ProjectId    openapi_types.UUID `json:"project_id"`
+	ReconciledAt *time.Time         `json:"reconciled_at"`
+
+	// Repository `owner/repo` of a GitHub source, otherwise `null`.
+	//
+	// Example: octo/repo
+	Repository *string `json:"repository"`
+
+	// StartAuthors GitHub logins or Linear emails.
+	StartAuthors []string `json:"start_authors"`
+	StartLabels  []string `json:"start_labels"`
+
+	// TeamId The Linear team of a Linear source.
+	TeamId    *string   `json:"team_id"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// SourceCreate A GitHub source needs `repository`. A Linear source needs `team_id` and
+// may name `linear_project_id`. A GitHub source without `project_id` goes
+// to the project with the same repository.
+type SourceCreate struct {
+	Enabled *bool `json:"enabled,omitempty"`
+
+	// Kind `github`: the issues of one repository, through a GitHub App. `linear`:
+	// the issues of one team, through an API key.
+	Kind            SourceKind          `json:"kind"`
+	LinearProjectId *string             `json:"linear_project_id,omitempty"`
+	Name            string              `json:"name"`
+	ProjectId       *openapi_types.UUID `json:"project_id,omitempty"`
+
+	// Repository Example: octo/repo
+	Repository   *string   `json:"repository,omitempty"`
+	StartAuthors *[]string `json:"start_authors,omitempty"`
+	StartLabels  *[]string `json:"start_labels,omitempty"`
+	TeamId       *string   `json:"team_id,omitempty"`
+}
+
+// SourceKind `github`: the issues of one repository, through a GitHub App. `linear`:
+// the issues of one team, through an API key.
+type SourceKind string
+
+// SourceList defines model for SourceList.
+type SourceList struct {
+	// AvailableKinds The kinds this installation has credentials for.
+	AvailableKinds []SourceKind `json:"available_kinds"`
+	Items          []Source     `json:"items"`
+	NextCursor     *string      `json:"next_cursor"`
+}
+
+// SourceUpdate defines model for SourceUpdate.
+type SourceUpdate struct {
+	Enabled *bool `json:"enabled,omitempty"`
+
+	// LinearProjectId An empty string takes the narrowing to one project away. Omitting the field keeps it.
+	LinearProjectId *string             `json:"linear_project_id,omitempty"`
+	Name            *string             `json:"name,omitempty"`
+	ProjectId       *openapi_types.UUID `json:"project_id,omitempty"`
+	Repository      *string             `json:"repository,omitempty"`
+	StartAuthors    *[]string           `json:"start_authors,omitempty"`
+	StartLabels     *[]string           `json:"start_labels,omitempty"`
+	TeamId          *string             `json:"team_id,omitempty"`
+}
+
 // Step defines model for Step.
 type Step struct {
 	Agent *AgentStep `json:"agent,omitempty"`
@@ -5470,8 +5630,9 @@ type Task struct {
 	CheckLimitedUntil *time.Time `json:"check_limited_until"`
 	CreatedAt         time.Time  `json:"created_at"`
 
-	// CreatedBy `user`: a person. `agent`: an agent step of another task, through
-	// `new_tasks` or `suggestions`. Connectors to other systems follow.
+	// CreatedBy `user`: a person, also one who accepted an incoming item. `agent`: an
+	// agent step of another task, through `new_tasks` or `suggestions`.
+	// `source`: an incoming item whose rule started it by itself.
 	CreatedBy TaskCreator `json:"created_by"`
 
 	// CurrentRunId The live run, for the link to the terminal.
@@ -5675,8 +5836,9 @@ type TaskCreate struct {
 // TaskCreateState defines model for TaskCreate.State.
 type TaskCreateState string
 
-// TaskCreator `user`: a person. `agent`: an agent step of another task, through
-// `new_tasks` or `suggestions`. Connectors to other systems follow.
+// TaskCreator `user`: a person, also one who accepted an incoming item. `agent`: an
+// agent step of another task, through `new_tasks` or `suggestions`.
+// `source`: an incoming item whose rule started it by itself.
 type TaskCreator string
 
 // TaskDependency One task of a dependency. The task that depends on it starts by itself
@@ -5825,8 +5987,9 @@ type TaskSummary struct {
 	// BlockedBy The tasks this task depends on, by number. Empty without dependencies.
 	BlockedBy []TaskDependency `json:"blocked_by"`
 
-	// CreatedBy `user`: a person. `agent`: an agent step of another task, through
-	// `new_tasks` or `suggestions`. Connectors to other systems follow.
+	// CreatedBy `user`: a person, also one who accepted an incoming item. `agent`: an
+	// agent step of another task, through `new_tasks` or `suggestions`.
+	// `source`: an incoming item whose rule started it by itself.
 	CreatedBy TaskCreator `json:"created_by"`
 
 	// CurrentRunId The live run, for the link to the terminal.
@@ -6304,6 +6467,9 @@ type Cursor = string
 // HostId defines model for HostId.
 type HostId = openapi_types.UUID
 
+// IncomingItemId defines model for IncomingItemId.
+type IncomingItemId = openapi_types.UUID
+
 // InitiativeId defines model for InitiativeId.
 type InitiativeId = openapi_types.UUID
 
@@ -6333,6 +6499,9 @@ type SessionId = openapi_types.UUID
 
 // SignInId defines model for SignInId.
 type SignInId = openapi_types.UUID
+
+// SourceId defines model for SourceId.
+type SourceId = openapi_types.UUID
 
 // TaskId defines model for TaskId.
 type TaskId = openapi_types.UUID
@@ -6444,6 +6613,16 @@ type ListInboxDoneParams struct {
 
 	// Cursor The `next_cursor` of the page before.
 	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// ListIncomingItemsParams defines parameters for ListIncomingItems.
+type ListIncomingItemsParams struct {
+	// Limit Page size.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor The `next_cursor` of the page before.
+	Cursor *Cursor        `form:"cursor,omitempty" json:"cursor,omitempty"`
+	State  *IncomingState `form:"state,omitempty" json:"state,omitempty"`
 }
 
 // ListInitiativesParams defines parameters for ListInitiatives.
@@ -6602,6 +6781,15 @@ type ListSessionsParams struct {
 
 	// ProjectId Only sessions that have this project among their `projects`. An unknown ID gives an empty page.
 	ProjectId *openapi_types.UUID `form:"project_id,omitempty" json:"project_id,omitempty"`
+}
+
+// ListSourcesParams defines parameters for ListSources.
+type ListSourcesParams struct {
+	// Limit Page size.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor The `next_cursor` of the page before.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
 // ListTasksParams defines parameters for ListTasks.
@@ -6789,6 +6977,12 @@ type UpdateSchedulerJSONRequestBody = SchedulerUpdate
 // ReplaceSettingsJSONRequestBody defines body for ReplaceSettings for application/json ContentType.
 type ReplaceSettingsJSONRequestBody = Settings
 
+// CreateSourceJSONRequestBody defines body for CreateSource for application/json ContentType.
+type CreateSourceJSONRequestBody = SourceCreate
+
+// UpdateSourceJSONRequestBody defines body for UpdateSource for application/json ContentType.
+type UpdateSourceJSONRequestBody = SourceUpdate
+
 // CreateTaskJSONRequestBody defines body for CreateTask for application/json ContentType.
 type CreateTaskJSONRequestBody = TaskCreate
 
@@ -6887,6 +7081,15 @@ type ServerInterface interface {
 	// AcknowledgeAllInboxDone Mark all finished tasks as seen
 	// (POST /inbox/done/acknowledge)
 	AcknowledgeAllInboxDone(w http.ResponseWriter, r *http.Request)
+	// ListIncomingItems List incoming items
+	// (GET /incoming)
+	ListIncomingItems(w http.ResponseWriter, r *http.Request, params ListIncomingItemsParams)
+	// AcceptIncomingItem Start the task of a waiting item
+	// (POST /incoming/{item_id}/accept)
+	AcceptIncomingItem(w http.ResponseWriter, r *http.Request, itemId IncomingItemId)
+	// IgnoreIncomingItem Ignore a waiting item
+	// (POST /incoming/{item_id}/ignore)
+	IgnoreIncomingItem(w http.ResponseWriter, r *http.Request, itemId IncomingItemId)
 	// ListInitiatives List initiatives
 	// (GET /initiatives)
 	ListInitiatives(w http.ResponseWriter, r *http.Request, params ListInitiativesParams)
@@ -7088,6 +7291,21 @@ type ServerInterface interface {
 	// ReplaceSettings Replace the settings of the instance
 	// (PUT /settings)
 	ReplaceSettings(w http.ResponseWriter, r *http.Request)
+	// ListSources List the sources of issues
+	// (GET /sources)
+	ListSources(w http.ResponseWriter, r *http.Request, params ListSourcesParams)
+	// CreateSource Add a source
+	// (POST /sources)
+	CreateSource(w http.ResponseWriter, r *http.Request)
+	// DeleteSource Delete a source
+	// (DELETE /sources/{source_id})
+	DeleteSource(w http.ResponseWriter, r *http.Request, sourceId SourceId)
+	// GetSource Get a source
+	// (GET /sources/{source_id})
+	GetSource(w http.ResponseWriter, r *http.Request, sourceId SourceId)
+	// UpdateSource Change a source
+	// (PATCH /sources/{source_id})
+	UpdateSource(w http.ResponseWriter, r *http.Request, sourceId SourceId)
 	// ListTasks List tasks
 	// (GET /tasks)
 	ListTasks(w http.ResponseWriter, r *http.Request, params ListTasksParams)
@@ -7952,6 +8170,117 @@ func (siw *ServerInterfaceWrapper) AcknowledgeAllInboxDone(w http.ResponseWriter
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AcknowledgeAllInboxDone(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListIncomingItems operation middleware
+func (siw *ServerInterfaceWrapper) ListIncomingItems(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListIncomingItemsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "state" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "state", r.URL.Query(), &params.State, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "state"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "state", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListIncomingItems(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AcceptIncomingItem operation middleware
+func (siw *ServerInterfaceWrapper) AcceptIncomingItem(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "item_id" -------------
+	var itemId IncomingItemId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "item_id", r.PathValue("item_id"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "item_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AcceptIncomingItem(w, r, itemId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// IgnoreIncomingItem operation middleware
+func (siw *ServerInterfaceWrapper) IgnoreIncomingItem(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "item_id" -------------
+	var itemId IncomingItemId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "item_id", r.PathValue("item_id"), &itemId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "item_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.IgnoreIncomingItem(w, r, itemId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -9902,6 +10231,144 @@ func (siw *ServerInterfaceWrapper) ReplaceSettings(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// ListSources operation middleware
+func (siw *ServerInterfaceWrapper) ListSources(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListSourcesParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListSources(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateSource operation middleware
+func (siw *ServerInterfaceWrapper) CreateSource(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateSource(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteSource operation middleware
+func (siw *ServerInterfaceWrapper) DeleteSource(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "source_id" -------------
+	var sourceId SourceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "source_id", r.PathValue("source_id"), &sourceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "source_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteSource(w, r, sourceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetSource operation middleware
+func (siw *ServerInterfaceWrapper) GetSource(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "source_id" -------------
+	var sourceId SourceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "source_id", r.PathValue("source_id"), &sourceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "source_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSource(w, r, sourceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateSource operation middleware
+func (siw *ServerInterfaceWrapper) UpdateSource(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "source_id" -------------
+	var sourceId SourceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "source_id", r.PathValue("source_id"), &sourceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "source_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateSource(w, r, sourceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListTasks operation middleware
 func (siw *ServerInterfaceWrapper) ListTasks(w http.ResponseWriter, r *http.Request) {
 
@@ -11272,6 +11739,14 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/push/config", wrapper.GetPushConfig)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/push/subscriptions", wrapper.CreatePushSubscription)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/push/subscriptions/{push_subscription_id}", wrapper.DeletePushSubscription)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/sources", wrapper.ListSources)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/sources", wrapper.CreateSource)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/sources/{source_id}", wrapper.DeleteSource)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/sources/{source_id}", wrapper.GetSource)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/sources/{source_id}", wrapper.UpdateSource)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/incoming", wrapper.ListIncomingItems)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/incoming/{item_id}/accept", wrapper.AcceptIncomingItem)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/incoming/{item_id}/ignore", wrapper.IgnoreIncomingItem)
 
 	return m
 }
@@ -12085,6 +12560,123 @@ type AcknowledgeAllInboxDonedefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response AcknowledgeAllInboxDonedefaultApplicationProblemPlusJSONResponse) VisitAcknowledgeAllInboxDoneResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListIncomingItemsRequestObject struct {
+	Params ListIncomingItemsParams
+}
+
+type ListIncomingItemsResponseObject interface {
+	VisitListIncomingItemsResponse(w http.ResponseWriter) error
+}
+
+type ListIncomingItems200JSONResponse IncomingItemList
+
+func (response ListIncomingItems200JSONResponse) VisitListIncomingItemsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListIncomingItemsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListIncomingItemsdefaultApplicationProblemPlusJSONResponse) VisitListIncomingItemsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AcceptIncomingItemRequestObject struct {
+	ItemId IncomingItemId `json:"item_id"`
+}
+
+type AcceptIncomingItemResponseObject interface {
+	VisitAcceptIncomingItemResponse(w http.ResponseWriter) error
+}
+
+type AcceptIncomingItem200JSONResponse IncomingItem
+
+func (response AcceptIncomingItem200JSONResponse) VisitAcceptIncomingItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AcceptIncomingItemdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response AcceptIncomingItemdefaultApplicationProblemPlusJSONResponse) VisitAcceptIncomingItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type IgnoreIncomingItemRequestObject struct {
+	ItemId IncomingItemId `json:"item_id"`
+}
+
+type IgnoreIncomingItemResponseObject interface {
+	VisitIgnoreIncomingItemResponse(w http.ResponseWriter) error
+}
+
+type IgnoreIncomingItem200JSONResponse IncomingItem
+
+func (response IgnoreIncomingItem200JSONResponse) VisitIgnoreIncomingItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type IgnoreIncomingItemdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response IgnoreIncomingItemdefaultApplicationProblemPlusJSONResponse) VisitIgnoreIncomingItemResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -14805,6 +15397,196 @@ func (response ReplaceSettingsdefaultApplicationProblemPlusJSONResponse) VisitRe
 	return err
 }
 
+type ListSourcesRequestObject struct {
+	Params ListSourcesParams
+}
+
+type ListSourcesResponseObject interface {
+	VisitListSourcesResponse(w http.ResponseWriter) error
+}
+
+type ListSources200JSONResponse SourceList
+
+func (response ListSources200JSONResponse) VisitListSourcesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSourcesdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListSourcesdefaultApplicationProblemPlusJSONResponse) VisitListSourcesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSourceRequestObject struct {
+	Body *CreateSourceJSONRequestBody
+}
+
+type CreateSourceResponseObject interface {
+	VisitCreateSourceResponse(w http.ResponseWriter) error
+}
+
+type CreateSource201JSONResponse Source
+
+func (response CreateSource201JSONResponse) VisitCreateSourceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSourcedefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response CreateSourcedefaultApplicationProblemPlusJSONResponse) VisitCreateSourceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteSourceRequestObject struct {
+	SourceId SourceId `json:"source_id"`
+}
+
+type DeleteSourceResponseObject interface {
+	VisitDeleteSourceResponse(w http.ResponseWriter) error
+}
+
+type DeleteSource204Response struct {
+}
+
+func (response DeleteSource204Response) VisitDeleteSourceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteSourcedefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response DeleteSourcedefaultApplicationProblemPlusJSONResponse) VisitDeleteSourceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSourceRequestObject struct {
+	SourceId SourceId `json:"source_id"`
+}
+
+type GetSourceResponseObject interface {
+	VisitGetSourceResponse(w http.ResponseWriter) error
+}
+
+type GetSource200JSONResponse Source
+
+func (response GetSource200JSONResponse) VisitGetSourceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSourcedefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetSourcedefaultApplicationProblemPlusJSONResponse) VisitGetSourceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateSourceRequestObject struct {
+	SourceId SourceId `json:"source_id"`
+	Body     *UpdateSourceJSONRequestBody
+}
+
+type UpdateSourceResponseObject interface {
+	VisitUpdateSourceResponse(w http.ResponseWriter) error
+}
+
+type UpdateSource200JSONResponse Source
+
+func (response UpdateSource200JSONResponse) VisitUpdateSourceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateSourcedefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response UpdateSourcedefaultApplicationProblemPlusJSONResponse) VisitUpdateSourceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListTasksRequestObject struct {
 	Params ListTasksParams
 }
@@ -16122,6 +16904,15 @@ type StrictServerInterface interface {
 	// AcknowledgeAllInboxDone Mark all finished tasks as seen
 	// (POST /inbox/done/acknowledge)
 	AcknowledgeAllInboxDone(ctx context.Context, request AcknowledgeAllInboxDoneRequestObject) (AcknowledgeAllInboxDoneResponseObject, error)
+	// ListIncomingItems List incoming items
+	// (GET /incoming)
+	ListIncomingItems(ctx context.Context, request ListIncomingItemsRequestObject) (ListIncomingItemsResponseObject, error)
+	// AcceptIncomingItem Start the task of a waiting item
+	// (POST /incoming/{item_id}/accept)
+	AcceptIncomingItem(ctx context.Context, request AcceptIncomingItemRequestObject) (AcceptIncomingItemResponseObject, error)
+	// IgnoreIncomingItem Ignore a waiting item
+	// (POST /incoming/{item_id}/ignore)
+	IgnoreIncomingItem(ctx context.Context, request IgnoreIncomingItemRequestObject) (IgnoreIncomingItemResponseObject, error)
 	// ListInitiatives List initiatives
 	// (GET /initiatives)
 	ListInitiatives(ctx context.Context, request ListInitiativesRequestObject) (ListInitiativesResponseObject, error)
@@ -16323,6 +17114,21 @@ type StrictServerInterface interface {
 	// ReplaceSettings Replace the settings of the instance
 	// (PUT /settings)
 	ReplaceSettings(ctx context.Context, request ReplaceSettingsRequestObject) (ReplaceSettingsResponseObject, error)
+	// ListSources List the sources of issues
+	// (GET /sources)
+	ListSources(ctx context.Context, request ListSourcesRequestObject) (ListSourcesResponseObject, error)
+	// CreateSource Add a source
+	// (POST /sources)
+	CreateSource(ctx context.Context, request CreateSourceRequestObject) (CreateSourceResponseObject, error)
+	// DeleteSource Delete a source
+	// (DELETE /sources/{source_id})
+	DeleteSource(ctx context.Context, request DeleteSourceRequestObject) (DeleteSourceResponseObject, error)
+	// GetSource Get a source
+	// (GET /sources/{source_id})
+	GetSource(ctx context.Context, request GetSourceRequestObject) (GetSourceResponseObject, error)
+	// UpdateSource Change a source
+	// (PATCH /sources/{source_id})
+	UpdateSource(ctx context.Context, request UpdateSourceRequestObject) (UpdateSourceResponseObject, error)
 	// ListTasks List tasks
 	// (GET /tasks)
 	ListTasks(ctx context.Context, request ListTasksRequestObject) (ListTasksResponseObject, error)
@@ -17028,6 +17834,84 @@ func (sh *strictHandler) AcknowledgeAllInboxDone(w http.ResponseWriter, r *http.
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(AcknowledgeAllInboxDoneResponseObject); ok {
 		if err := validResponse.VisitAcknowledgeAllInboxDoneResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListIncomingItems operation middleware
+func (sh *strictHandler) ListIncomingItems(w http.ResponseWriter, r *http.Request, params ListIncomingItemsParams) {
+	var request ListIncomingItemsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListIncomingItems(ctx, request.(ListIncomingItemsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListIncomingItems")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListIncomingItemsResponseObject); ok {
+		if err := validResponse.VisitListIncomingItemsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AcceptIncomingItem operation middleware
+func (sh *strictHandler) AcceptIncomingItem(w http.ResponseWriter, r *http.Request, itemId IncomingItemId) {
+	var request AcceptIncomingItemRequestObject
+
+	request.ItemId = itemId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AcceptIncomingItem(ctx, request.(AcceptIncomingItemRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AcceptIncomingItem")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AcceptIncomingItemResponseObject); ok {
+		if err := validResponse.VisitAcceptIncomingItemResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// IgnoreIncomingItem operation middleware
+func (sh *strictHandler) IgnoreIncomingItem(w http.ResponseWriter, r *http.Request, itemId IncomingItemId) {
+	var request IgnoreIncomingItemRequestObject
+
+	request.ItemId = itemId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.IgnoreIncomingItem(ctx, request.(IgnoreIncomingItemRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "IgnoreIncomingItem")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(IgnoreIncomingItemResponseObject); ok {
+		if err := validResponse.VisitIgnoreIncomingItemResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -18887,6 +19771,148 @@ func (sh *strictHandler) ReplaceSettings(w http.ResponseWriter, r *http.Request)
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ReplaceSettingsResponseObject); ok {
 		if err := validResponse.VisitReplaceSettingsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListSources operation middleware
+func (sh *strictHandler) ListSources(w http.ResponseWriter, r *http.Request, params ListSourcesParams) {
+	var request ListSourcesRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListSources(ctx, request.(ListSourcesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListSources")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListSourcesResponseObject); ok {
+		if err := validResponse.VisitListSourcesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateSource operation middleware
+func (sh *strictHandler) CreateSource(w http.ResponseWriter, r *http.Request) {
+	var request CreateSourceRequestObject
+
+	var body CreateSourceJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateSource(ctx, request.(CreateSourceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateSource")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateSourceResponseObject); ok {
+		if err := validResponse.VisitCreateSourceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteSource operation middleware
+func (sh *strictHandler) DeleteSource(w http.ResponseWriter, r *http.Request, sourceId SourceId) {
+	var request DeleteSourceRequestObject
+
+	request.SourceId = sourceId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteSource(ctx, request.(DeleteSourceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteSource")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteSourceResponseObject); ok {
+		if err := validResponse.VisitDeleteSourceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetSource operation middleware
+func (sh *strictHandler) GetSource(w http.ResponseWriter, r *http.Request, sourceId SourceId) {
+	var request GetSourceRequestObject
+
+	request.SourceId = sourceId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetSource(ctx, request.(GetSourceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSource")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetSourceResponseObject); ok {
+		if err := validResponse.VisitGetSourceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateSource operation middleware
+func (sh *strictHandler) UpdateSource(w http.ResponseWriter, r *http.Request, sourceId SourceId) {
+	var request UpdateSourceRequestObject
+
+	request.SourceId = sourceId
+
+	var body UpdateSourceJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateSource(ctx, request.(UpdateSourceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateSource")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateSourceResponseObject); ok {
+		if err := validResponse.VisitUpdateSourceResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

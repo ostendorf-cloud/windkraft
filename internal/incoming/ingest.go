@@ -1,0 +1,290 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package incoming
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+
+	"github.com/ostendorf-cloud/windkraft/internal/db"
+	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
+	"github.com/ostendorf-cloud/windkraft/internal/engine"
+	"github.com/ostendorf-cloud/windkraft/internal/events"
+)
+
+// Options are the inputs of a Service.
+type Options struct {
+	Engine   *engine.Service
+	Adapters []Adapter
+	Logger   *slog.Logger
+	Observer Observer
+	Now      func() time.Time
+	// Backoff is the wait before the second and the third attempt to write to
+	// an issue. The default is 1 s and 5 s.
+	Backoff []time.Duration
+}
+
+// Service ingests issues and reports their state.
+type Service struct {
+	eng      *engine.Service
+	adapters map[string]Adapter
+	logger   *slog.Logger
+	obs      Observer
+	now      func() time.Time
+	backoff  []time.Duration
+
+	reports reporter
+}
+
+// New returns a Service. Start the reporter and the reconcile loop with Run.
+func New(o Options) *Service {
+	s := &Service{
+		eng: o.Engine, adapters: map[string]Adapter{}, logger: o.Logger, obs: o.Observer,
+		now: o.Now, backoff: o.Backoff,
+	}
+	if s.logger == nil {
+		s.logger = slog.Default()
+	}
+	if s.obs == nil {
+		s.obs = noObserver{}
+	}
+	if s.now == nil {
+		s.now = time.Now
+	}
+	if s.backoff == nil {
+		s.backoff = []time.Duration{time.Second, 5 * time.Second}
+	}
+	for _, a := range o.Adapters {
+		s.adapters[a.Kind()] = a
+	}
+	s.reports.init()
+	return s
+}
+
+// Adapter returns the adapter of a kind. A kind without credentials has none.
+func (s *Service) Adapter(kind string) (Adapter, bool) {
+	a, ok := s.adapters[kind]
+	return a, ok
+}
+
+// Kinds returns the kinds that are on.
+func (s *Service) Kinds() []string {
+	var out []string
+	for _, k := range []string{KindGitHub, KindLinear} {
+		if _, ok := s.adapters[k]; ok {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// Observe counts a delivery of a kind.
+func (s *Service) Observe(kind, result string) { s.obs.Delivery(kind, result) }
+
+// Ingest feeds issues of one kind into the items. A webhook and the reconcile
+// job both call it. Every issue is its own transaction, so one broken issue
+// does not hold back the rest. The first error is returned after all issues
+// were tried.
+func (s *Service) Ingest(ctx context.Context, kind string, issues []Issue) error {
+	var errs []error
+	for _, is := range issues {
+		result, err := s.ingestOne(ctx, kind, is)
+		if err != nil {
+			result = "error"
+			errs = append(errs, err)
+		}
+		s.obs.Delivery(kind, result)
+	}
+	return errors.Join(errs...)
+}
+
+// candidateKeys lists the keys of the sources an issue may belong to, the
+// narrowest first.
+func candidateKeys(is Issue) []string {
+	if is.ProjectKey != "" {
+		return []string{is.SourceKey + "/" + is.ProjectKey, is.SourceKey}
+	}
+	return []string{is.SourceKey}
+}
+
+func (s *Service) ingestOne(ctx context.Context, kind string, is Issue) (string, error) {
+	if is.ExternalID == "" || is.SourceKey == "" {
+		return "ignored", nil
+	}
+	result := "ignored"
+	err := s.eng.Do(ctx, func(tx *engine.Tx) error {
+		result = "ignored"
+		q := tx.Queries()
+		// The item an issue already has decides the source: an issue that moves
+		// into the scope of another source gets no second item.
+		known, err := q.FindIncomingItemForUpdate(ctx, sqlcgen.FindIncomingItemForUpdateParams{Kind: kind, ExternalID: is.ExternalID})
+		exists := err == nil
+		if err != nil && !db.IsNoRows(err) {
+			return fmt.Errorf("find item: %w", err)
+		}
+		src, found, err := findSource(ctx, q, kind, is)
+		if err != nil {
+			return err
+		}
+		// A rule starts an issue only while an enabled source covers it.
+		covered := found && src.Enabled
+		if exists && (!found || src.ID != known.SourceID) {
+			if src, err = q.GetSource(ctx, known.SourceID); err != nil {
+				return fmt.Errorf("load source: %w", err)
+			}
+			found = true
+		}
+		// A closed issue of an unknown item is nothing to keep.
+		if !found || !src.Enabled || (!exists && !is.Open) {
+			return nil
+		}
+		item, err := q.UpsertIncomingItem(ctx, upsertParams(src, is))
+		if err != nil {
+			return fmt.Errorf("upsert item: %w", err)
+		}
+		// A delivery at the same time may have made the item through another source.
+		if item.SourceID != src.ID {
+			if src, err = q.GetSource(ctx, item.SourceID); err != nil {
+				return fmt.Errorf("load source: %w", err)
+			}
+		}
+		result = "ok"
+		switch {
+		case item.State != StateWaiting:
+		case !is.Open:
+			if item, err = q.SetIncomingItemIgnored(ctx, sqlcgen.SetIncomingItemIgnoredParams{ID: item.ID}); err != nil {
+				return fmt.Errorf("ignore item: %w", err)
+			}
+		case covered && src.Enabled && Matches(src, item):
+			if _, err := s.startOrKeep(ctx, tx, src, item, nil); err != nil {
+				return err
+			}
+		}
+		tx.Publish(events.Event{Kind: events.KindIncoming, ID: item.ID})
+		return nil
+	})
+	return result, err
+}
+
+func findSource(ctx context.Context, q *sqlcgen.Queries, kind string, is Issue) (sqlcgen.Source, bool, error) {
+	for _, key := range candidateKeys(is) {
+		src, err := q.FindSource(ctx, sqlcgen.FindSourceParams{Kind: kind, ExternalKey: key})
+		if err == nil {
+			return src, true, nil
+		}
+		if !db.IsNoRows(err) {
+			return sqlcgen.Source{}, false, fmt.Errorf("find source: %w", err)
+		}
+	}
+	return sqlcgen.Source{}, false, nil
+}
+
+func upsertParams(src sqlcgen.Source, is Issue) sqlcgen.UpsertIncomingItemParams {
+	labels := make([]string, 0, len(is.Labels))
+	for _, l := range is.Labels {
+		labels = append(labels, clean(l, 200))
+	}
+	return sqlcgen.UpsertIncomingItemParams{
+		SourceID: src.ID, Kind: src.Kind, ExternalID: clean(is.ExternalID, 200), NumberLabel: clean(is.NumberLabel, 100),
+		Url: clean(is.URL, 2000), Title: clean(is.Title, 1000), Body: cleanBytes(is.Body, MaxBodyBytes),
+		Author: clean(is.Author, 200), Labels: labels,
+	}
+}
+
+// clean drops what PostgreSQL refuses in text and cuts to n characters.
+func clean(s string, n int) string {
+	s = strings.ToValidUTF8(strings.ReplaceAll(s, "\x00", ""), "")
+	if utf8.RuneCountInString(s) > n {
+		s = string([]rune(s)[:n])
+	}
+	return s
+}
+
+// cleanBytes cuts to n bytes at a character boundary.
+func cleanBytes(s string, n int) string {
+	s = strings.ToValidUTF8(strings.ReplaceAll(s, "\x00", ""), "")
+	if len(s) <= n {
+		return s
+	}
+	s = s[:n]
+	for !utf8.ValidString(s) {
+		s = s[:len(s)-1]
+	}
+	return s
+}
+
+// Matches reports whether the rule of the source starts the item by itself:
+// it has one of the labels or its author is in the list. Empty lists never
+// match, so every item waits.
+func Matches(src sqlcgen.Source, item sqlcgen.IncomingItem) bool {
+	for _, want := range src.StartLabels {
+		for _, have := range item.Labels {
+			if strings.EqualFold(strings.TrimSpace(want), have) {
+				return true
+			}
+		}
+	}
+	for _, want := range src.StartAuthors {
+		if item.Author != "" && strings.EqualFold(strings.TrimSpace(want), item.Author) {
+			return true
+		}
+	}
+	return false
+}
+
+// Accept starts the task of a waiting item for a person.
+func (s *Service) Accept(ctx context.Context, itemID, userID uuid.UUID) (sqlcgen.IncomingItem, error) {
+	var out sqlcgen.IncomingItem
+	err := s.eng.Do(ctx, func(tx *engine.Tx) error {
+		q := tx.Queries()
+		item, err := q.GetIncomingItemForUpdate(ctx, itemID)
+		if err != nil {
+			return err
+		}
+		if item.State != StateWaiting {
+			return ErrNotWaiting
+		}
+		src, err := q.GetSource(ctx, item.SourceID)
+		if err != nil {
+			return fmt.Errorf("load source: %w", err)
+		}
+		out, err = start(ctx, tx, src, item, &userID)
+		return err
+	})
+	return out, err
+}
+
+// Ignore marks a waiting item as ignored.
+func (s *Service) Ignore(ctx context.Context, itemID, userID uuid.UUID) (sqlcgen.IncomingItem, error) {
+	var out sqlcgen.IncomingItem
+	err := s.eng.Do(ctx, func(tx *engine.Tx) error {
+		q := tx.Queries()
+		item, err := q.GetIncomingItemForUpdate(ctx, itemID)
+		if err != nil {
+			return err
+		}
+		if item.State != StateWaiting {
+			return ErrNotWaiting
+		}
+		out, err = q.SetIncomingItemIgnored(ctx, sqlcgen.SetIncomingItemIgnoredParams{ID: item.ID, DecidedByUserID: &userID})
+		if err != nil {
+			return fmt.Errorf("ignore item: %w", err)
+		}
+		tx.Publish(events.Event{Kind: events.KindIncoming, ID: out.ID})
+		return nil
+	})
+	return out, err
+}
+
+// ErrNotWaiting is the error of Accept and Ignore for an item that is decided.
+var ErrNotWaiting = errors.New("incoming: the item is not waiting")
+
+// ErrProjectArchived is the error of Accept for a source whose project is archived.
+var ErrProjectArchived = errors.New("incoming: the project of the source is archived")

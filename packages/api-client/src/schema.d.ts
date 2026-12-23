@@ -2315,6 +2315,179 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the sources of issues
+         * @description Returns the sources, ordered by name, and the kinds this installation
+         *     has credentials for. A kind without credentials is off and cannot be
+         *     added.
+         */
+        get: operations["listSources"];
+        put?: never;
+        /**
+         * Add a source
+         * @description Adds one GitHub repository or one Linear team. For GitHub the project
+         *     defaults to the project whose repository is the same. A source waits
+         *     for a person unless `start_labels` or `start_authors` say otherwise.
+         */
+        post: operations["createSource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sources/{source_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: components["parameters"]["SourceId"];
+            };
+            cookie?: never;
+        };
+        /** Get a source */
+        get: operations["getSource"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete a source
+         * @description Deletes a source that has no items. A source with items is answered with
+         *     `conflict`: switch it off with `enabled` `false` instead.
+         */
+        delete: operations["deleteSource"];
+        options?: never;
+        head?: never;
+        /**
+         * Change a source
+         * @description Changes the fields that are sent. The kind never changes.
+         */
+        patch: operations["updateSource"];
+        trace?: never;
+    };
+    "/incoming": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List incoming items
+         * @description Returns the items of all sources, newest first, with the number of
+         *     items that wait for a person.
+         */
+        get: operations["listIncomingItems"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/incoming/{item_id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: components["parameters"]["IncomingItemId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start the task of a waiting item
+         * @description Creates a task in state `new` in the project of the source. The task has
+         *     `created_by` `user` with the person. Only a session may call it: a call
+         *     with a token is answered with `session_required`. An item that is not
+         *     waiting is answered with `invalid_state`.
+         */
+        post: operations["acceptIncomingItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/incoming/{item_id}/ignore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: components["parameters"]["IncomingItemId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ignore a waiting item
+         * @description Only a session may call it: a call with a token is answered with
+         *     `session_required`. An item that is not waiting is answered with
+         *     `invalid_state`.
+         */
+        post: operations["ignoreIncomingItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hooks/github": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Deliveries of the GitHub App
+         * @description The webhook URL of the GitHub App, with the event `issues`. It needs no
+         *     session: the body is checked against `X-Hub-Signature-256` before it is
+         *     read. It answers 204 when the delivery was handled or ignored, 401 for
+         *     a wrong signature, 404 when GitHub issues are off, 413 for a body over
+         *     1 MiB and 429 when a client sends too many. The server mounts it by hand.
+         */
+        post: operations["receiveGitHubHook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hooks/linear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Deliveries of the Linear webhook
+         * @description The webhook URL of the Linear webhook, with the resource Issues. It needs
+         *     no session: the body is checked against `Linear-Signature` and its
+         *     `webhookTimestamp` must be at most 60 seconds off. The answers are those
+         *     of the GitHub hook. The server mounts it by hand.
+         */
+        post: operations["receiveLinearHook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/events": {
         parameters: {
             query?: never;
@@ -2326,7 +2499,7 @@ export interface paths {
          * Live updates
          * @description A stream of server-sent events. The event name says what changed:
          *     `task`, `comment`, `session`, `run`, `runner`, `host`, `scheduler`, `inbox`,
-         *     `workflow`, `project`, `initiative`, `message`. A `host` event has the ID of the host and means that the host or one of its operations changed. The data is an `Event`. The web app then reads
+         *     `workflow`, `project`, `initiative`, `message`, `incoming`. A `host` event has the ID of the host and means that the host or one of its operations changed. The data is an `Event`. The web app then reads
          *     the object again. The event `resync` has an empty object as data: the
          *     client was too slow and lost events, so it reloads everything it shows. The stream sends a comment line every 20 seconds.
          *     After a reconnect the client reads everything again. There is no replay.
@@ -3181,11 +3354,12 @@ export interface components {
          */
         AttentionReason: "run_failed" | "visit_limit" | "step_missing" | "stopped" | "runner_lost" | "check_timeout" | "check_error" | "agent_blocked" | "limit_reached" | "dependency_canceled";
         /**
-         * @description `user`: a person. `agent`: an agent step of another task, through
-         *     `new_tasks` or `suggestions`. Connectors to other systems follow.
+         * @description `user`: a person, also one who accepted an incoming item. `agent`: an
+         *     agent step of another task, through `new_tasks` or `suggestions`.
+         *     `source`: an incoming item whose rule started it by itself.
          * @enum {string}
          */
-        TaskCreator: "user" | "agent";
+        TaskCreator: "user" | "agent" | "source";
         /**
          * @description How the person answers. `text`: free text. `single`: pick one option.
          *     `multiple`: pick one or more options. A question without a kind is `text`.
@@ -5322,6 +5496,116 @@ export interface components {
             /** @description After a successful setup, the command of each chosen agent to sign in on the host. */
             sign_in?: components["schemas"]["HostSignIn"][];
         };
+        /**
+         * @description `github`: the issues of one repository, through a GitHub App. `linear`:
+         *     the issues of one team, through an API key.
+         * @enum {string}
+         */
+        SourceKind: "github" | "linear";
+        /**
+         * @description `waiting`: a person decides. `started`: a task exists. `ignored`: nobody
+         *     works on it, also an issue that was closed while it waited.
+         * @enum {string}
+         */
+        IncomingState: "waiting" | "started" | "ignored";
+        Source: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["SourceKind"];
+            name: string;
+            /**
+             * @description `owner/repo` of a GitHub source, otherwise `null`.
+             * @example octo/repo
+             */
+            repository: string | null;
+            /** @description The Linear team of a Linear source. */
+            team_id: string | null;
+            /** @description The Linear project the source is narrowed to, if any. */
+            linear_project_id: string | null;
+            /**
+             * Format: uuid
+             * @description The project that tasks of this source go to.
+             */
+            project_id: string;
+            start_labels: string[];
+            /** @description GitHub logins or Linear emails. */
+            start_authors: string[];
+            enabled: boolean;
+            /** Format: date-time */
+            reconciled_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        /**
+         * @description A GitHub source needs `repository`. A Linear source needs `team_id` and
+         *     may name `linear_project_id`. A GitHub source without `project_id` goes
+         *     to the project with the same repository.
+         */
+        SourceCreate: {
+            kind: components["schemas"]["SourceKind"];
+            name: string;
+            /** @example octo/repo */
+            repository?: string;
+            team_id?: string;
+            linear_project_id?: string;
+            /** Format: uuid */
+            project_id?: string;
+            start_labels?: string[];
+            start_authors?: string[];
+            /** @default true */
+            enabled: boolean;
+        };
+        SourceUpdate: {
+            name?: string;
+            repository?: string;
+            team_id?: string;
+            /** @description An empty string takes the narrowing to one project away. Omitting the field keeps it. */
+            linear_project_id?: string;
+            /** Format: uuid */
+            project_id?: string;
+            start_labels?: string[];
+            start_authors?: string[];
+            enabled?: boolean;
+        };
+        SourceList: {
+            items: components["schemas"]["Source"][];
+            next_cursor: string | null;
+            /** @description The kinds this installation has credentials for. */
+            available_kinds: components["schemas"]["SourceKind"][];
+        };
+        /** @description One issue of a source. The text is untrusted data. A client shows it as plain text. */
+        IncomingItem: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            source_id: string;
+            source_name: string;
+            kind: components["schemas"]["SourceKind"];
+            /** @example ENG-12 */
+            number_label: string;
+            url: string;
+            title: string;
+            body: string;
+            author: string;
+            labels: string[];
+            state: components["schemas"]["IncomingState"];
+            /** Format: uuid */
+            task_id: string | null;
+            /** Format: uuid */
+            decided_by_user_id: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        IncomingItemList: {
+            items: components["schemas"]["IncomingItem"][];
+            next_cursor: string | null;
+            /** @description How many items wait for a person, whatever the filter. */
+            waiting_count: number;
+        };
         Event: {
             /**
              * Format: uuid
@@ -5835,6 +6119,8 @@ export interface components {
         Limit: number;
         /** @description The `next_cursor` of the page before. */
         Cursor: string;
+        SourceId: string;
+        IncomingItemId: string;
         ApiTokenId: string;
         ProjectId: string;
         WorkflowId: string;
@@ -8883,6 +9169,247 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listSources: {
+        parameters: {
+            query?: {
+                /** @description Page size. */
+                limit?: components["parameters"]["Limit"];
+                /** @description The `next_cursor` of the page before. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of sources. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SourceCreate"];
+            };
+        };
+        responses: {
+            /** @description The source. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Source"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: components["parameters"]["SourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The source. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Source"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: components["parameters"]["SourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The source is deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    updateSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: components["parameters"]["SourceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SourceUpdate"];
+            };
+        };
+        responses: {
+            /** @description The source. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Source"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listIncomingItems: {
+        parameters: {
+            query?: {
+                /** @description Page size. */
+                limit?: components["parameters"]["Limit"];
+                /** @description The `next_cursor` of the page before. */
+                cursor?: components["parameters"]["Cursor"];
+                state?: components["schemas"]["IncomingState"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of items. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncomingItemList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    acceptIncomingItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: components["parameters"]["IncomingItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The item, now started. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncomingItem"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    ignoreIncomingItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: components["parameters"]["IncomingItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The item, now ignored. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncomingItem"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    receiveGitHubHook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Handled or ignored. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    receiveLinearHook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Handled or ignored. */
             204: {
                 headers: {
                     [name: string]: unknown;

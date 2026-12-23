@@ -29,6 +29,7 @@ const (
 	KindProject    Kind = "project"
 	KindInitiative Kind = "initiative"
 	KindMessage    Kind = "message"
+	KindIncoming   Kind = "incoming"
 	KindResync     Kind = "resync"
 )
 

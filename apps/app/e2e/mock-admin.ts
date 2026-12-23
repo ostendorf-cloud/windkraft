@@ -280,6 +280,8 @@ export function createAdmin(seed: Seed) {
       },
     ]
   }
+  let sources: Schemas['Source'][] = []
+  let incoming: Schemas['IncomingItem'][] = []
 
   function reset() {
     counter = 7000
@@ -385,6 +387,32 @@ export function createAdmin(seed: Seed) {
         blocked_by: 'api_without_budget',
       },
     ]
+    sources = []
+    incoming = [
+      incomingItem(1, 'Crash on login <b>now</b>', 'waiting'),
+      incomingItem(2, 'Add a dark mode', 'waiting'),
+      incomingItem(3, 'Update the docs', 'started'),
+    ]
+  }
+
+  function incomingItem(n: number, title: string, state: Schemas['IncomingState']): Schemas['IncomingItem'] {
+    return {
+      id: id(900 + n),
+      source_id: id(890),
+      source_name: 'Shop issues',
+      kind: 'github',
+      number_label: `#${n}`,
+      url: `https://github.com/example/shop-api/issues/${n}`,
+      title,
+      body: n === 1 ? 'It crashes. <script>alert(1)</script>' : 'Please.',
+      author: 'octocat',
+      labels: ['bug'],
+      state,
+      task_id: state === 'started' ? id(950) : null,
+      decided_by_user_id: null,
+      created_at: '2026-12-01T10:00:00Z',
+      updated_at: '2026-12-01T10:00:00Z',
+    }
   }
   reset()
 
@@ -1165,6 +1193,69 @@ export function createAdmin(seed: Seed) {
     }
     // Nothing blocks runs here. A test about the banner answers this path itself.
     if (path === '/v1/run-blockers' && method === 'GET') return { status: 200, body: { items: [] } }
+
+    // Sources and incoming items
+    if (path === '/v1/sources' && method === 'GET')
+      return { status: 200, body: { ...page(sources), available_kinds: ['github', 'linear'] } }
+    if (path === '/v1/sources' && method === 'POST') {
+      const body = input as unknown as Schemas['SourceCreate']
+      const errors: Schemas['FieldError'][] = []
+      if (
+        body.kind === 'github' &&
+        !/^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9._-]+$/.test(body.repository ?? '')
+      )
+        errors.push({ field: 'repository', code: 'invalid_format' })
+      if (body.kind === 'github' && sources.some((item) => item.repository === body.repository))
+        errors.push({ field: 'repository', code: 'not_unique' })
+      if (errors.length > 0) return invalid(errors)
+      const created: Schemas['Source'] = {
+        id: next(),
+        kind: body.kind,
+        name: body.name,
+        repository: body.repository ?? null,
+        team_id: body.team_id ?? null,
+        linear_project_id: body.linear_project_id || null,
+        project_id: body.project_id ?? projects[0]?.id ?? id(1),
+        start_labels: body.start_labels ?? [],
+        start_authors: body.start_authors ?? [],
+        enabled: body.enabled ?? true,
+        reconciled_at: null,
+        created_at: now(),
+        updated_at: now(),
+      }
+      sources.push(created)
+      return { status: 201, body: created }
+    }
+    const source = /^\/v1\/sources\/([^/]+)$/.exec(path)
+    if (source) {
+      const found = sources.find((item) => item.id === source[1])
+      if (!found) return problem(404, 'not_found')
+      if (method === 'PATCH') {
+        Object.assign(found, input, { updated_at: now() })
+        return { status: 200, body: found }
+      }
+      if (method === 'DELETE') {
+        sources = sources.filter((item) => item.id !== found.id)
+        return { status: 204 }
+      }
+    }
+    if (path === '/v1/incoming' && method === 'GET') {
+      const state = url.searchParams.get('state')
+      const items = incoming.filter((item) => !state || item.state === state)
+      return {
+        status: 200,
+        body: { ...page(items), waiting_count: incoming.filter((item) => item.state === 'waiting').length },
+      }
+    }
+    const decision = /^\/v1\/incoming\/([^/]+)\/(accept|ignore)$/.exec(path)
+    if (decision && method === 'POST') {
+      const found = incoming.find((item) => item.id === decision[1])
+      if (!found) return problem(404, 'not_found')
+      if (found.state !== 'waiting') return problem(409, 'invalid_state')
+      found.state = decision[2] === 'accept' ? 'started' : 'ignored'
+      if (decision[2] === 'accept') found.task_id = id(950)
+      return { status: 200, body: found }
+    }
     if (path === '/v1/scheduler' && method === 'GET') return { status: 200, body: scheduler }
     if (path === '/v1/scheduler' && method === 'PATCH') {
       scheduler = { ...scheduler, paused: (input as Schemas['SchedulerUpdate']).paused }
@@ -1186,6 +1277,8 @@ export function createAdmin(seed: Seed) {
     runners = []
     providerAccounts = []
     hosts = []
+    sources = []
+    incoming = []
   }
 
   return {

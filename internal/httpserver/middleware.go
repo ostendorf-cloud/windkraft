@@ -361,6 +361,10 @@ func originMiddleware(origins []string, route func(*http.Request) string) Middle
 }
 
 func needsOrigin(r *http.Request, pattern string) bool {
+	// A webhook comes from a server, not a browser. Its signature is the proof.
+	if isHookPattern(pattern) {
+		return false
+	}
 	switch r.Method {
 	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
 		// A request with an Authorization header is not one a browser sends by

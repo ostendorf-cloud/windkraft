@@ -245,6 +245,15 @@ func (s *Service) runNotSent(ctx context.Context, taskID, runID uuid.UUID, unbin
 // with a locale, and the server does not know the language of a reader.
 const appLocale = "en-US"
 
+// TaskURL is the address of a task in the web app, empty when the server has no
+// address of the web app.
+func (s *Service) TaskURL(id uuid.UUID) string {
+	if s.appURL == "" {
+		return ""
+	}
+	return s.appURL + "/" + appLocale + "/tasks/" + id.String()
+}
+
 // buildBrief writes the brief of a run from the task, its comments and the step.
 func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcgen.Task, defaultBranch string, readonly []ReadonlyRepository, rules string, step gen.Step, steps []gen.Step, resume bool, runnerID uuid.UUID, timeout int) (string, error) {
 	rows, err := q.ListRecentComments(ctx, task.ID)
@@ -280,9 +289,7 @@ func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcg
 	case !db.IsNoRows(err):
 		return "", fmt.Errorf("load the last finished run of the step: %w", err)
 	}
-	if s.appURL != "" {
-		in.TaskURL = s.appURL + "/" + appLocale + "/tasks/" + task.ID.String()
-	}
+	in.TaskURL = s.TaskURL(task.ID)
 	if ret, ok := returnOf(comments, steps, step.Key); ok {
 		in.Return = &brief.ReturnReason{
 			StepName: ret.From.Name, Outcome: ret.Comment.Outcome, Body: ret.Comment.Body, At: ret.Comment.At, Repeated: ret.Repeated,

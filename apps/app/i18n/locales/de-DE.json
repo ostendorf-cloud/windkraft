@@ -21,7 +21,9 @@
     "overview": "Übersicht",
     "providers": "Anbieter",
     "releases": "Releases",
-    "activity": "Aktivität"
+    "activity": "Aktivität",
+    "incoming": "Eingang",
+    "incomingCount": "{count} Issue wartet auf eine Entscheidung | {count} Issues warten auf eine Entscheidung"
   },
   "preferences": {
     "language": "Sprache",
@@ -2212,5 +2214,101 @@
     "duplicateOf": "Duplikat von",
     "count": "{count}-mal gemeldet",
     "closed": "Als Duplikat geschlossen"
+  },
+  "incoming": {
+    "titleWithCount": "Eingang ({count} wartend)",
+    "by": "von {author}",
+    "labels": "Labels des Issues",
+    "start": "Starten",
+    "ignore": "Ignorieren",
+    "startLabel": "Eine Aufgabe für {title} starten",
+    "ignoreLabel": "{title} ignorieren",
+    "openTask": "Aufgabe öffnen",
+    "openIssue": "Issue öffnen",
+    "newTab": "(öffnet in einem neuen Tab)",
+    "accepted": "Aufgabe angelegt",
+    "ignored": "Issue ignoriert",
+    "state": {
+      "waiting": "Wartet",
+      "started": "Gestartet",
+      "ignored": "Ignoriert"
+    },
+    "empty": {
+      "action": "Zu den Quellen",
+      "waiting": {
+        "title": "Nichts wartet auf dich",
+        "text": "Neue Issues deiner Quellen erscheinen hier, wenn keine Regel sie von selbst startet. Lege in den Einstellungen eine Quelle an."
+      },
+      "started": {
+        "title": "Noch kein Issue gestartet",
+        "text": "Ein Issue, das eine Aufgabe gestartet hat, erscheint hier mit einem Link zur Aufgabe."
+      },
+      "ignored": {
+        "title": "Kein Issue ignoriert",
+        "text": "Ein Issue, das du ignoriert hast oder das geschlossen wurde, während es wartete, erscheint hier."
+      }
+    }
+  },
+  "source": {
+    "title": "Quellen",
+    "text": "Woher neue Issues kommen: ein GitHub-Repository oder ein Linear-Team. Ein Issue wird zu einem Eintrag im Eingang. Eine Regel startet eine Aufgabe von selbst oder lässt den Eintrag auf dich warten. Ohne Triage-Freigabe im Workflow liegt die Aufgabe einer Regel im Backlog. windkraft schreibt einen Status-Kommentar ans Issue und ändert ihn, wenn sich die Aufgabe bewegt.",
+    "empty": "Noch keine Quelle. Füge ein Repository oder ein Team hinzu, um dessen Issues zu bekommen.",
+    "noKinds": "Auf diesem Server ist keine Art von Quelle eingerichtet. Ein Betreiber muss zuerst die Zugangsdaten der GitHub App oder von Linear setzen.",
+    "list": "Quellen",
+    "new": "Quelle hinzufügen",
+    "off": "Aus",
+    "switchOff": "Ausschalten",
+    "switchOn": "Einschalten",
+    "remove": "Löschen",
+    "editLabel": "{name} bearbeiten",
+    "toggleLabel": "{name} ein- oder ausschalten",
+    "removeLabel": "{name} löschen",
+    "removeTitle": "{name} löschen?",
+    "removeText": "Eine Quelle mit Einträgen lässt sich nicht löschen. Schalte sie stattdessen aus.",
+    "removed": "Quelle gelöscht",
+    "disabled": "Quelle ausgeschaltet",
+    "enabledDone": "Quelle eingeschaltet",
+    "kind": {
+      "github": "GitHub-Repository",
+      "linear": "Linear-Team"
+    },
+    "rule": {
+      "title": "Startet von selbst",
+      "labels": "Label: {list}",
+      "authors": "Autor: {list}",
+      "waits": "nie, jedes Issue wartet auf dich"
+    },
+    "create": {
+      "title": "Quelle hinzufügen",
+      "description": "Wähle, woher Issues kommen und welche Issues von selbst eine Aufgabe starten.",
+      "submit": "Hinzufügen",
+      "done": "Quelle hinzugefügt"
+    },
+    "edit": {
+      "open": "Bearbeiten",
+      "title": "Quelle bearbeiten",
+      "description": "Ändere die Regel oder das Projekt. Art und Ort bleiben.",
+      "submit": "Speichern",
+      "done": "Quelle gespeichert"
+    },
+    "field": {
+      "kind": "Art",
+      "name": "Name",
+      "repository": "Repository",
+      "repositoryHint": "Als Besitzer/Name geschrieben. Die GitHub App muss darauf installiert sein.",
+      "team": "Linear-Team-ID",
+      "teamHint": "Die ID des Teams, nicht sein Kürzel.",
+      "linearProject": "Linear-Projekt-ID",
+      "linearProjectHint": "Optional. Leer lassen für alle Projekte des Teams.",
+      "project": "Projekt",
+      "projectHint": "Das Projekt, in dem die Aufgaben dieser Quelle landen.",
+      "projectByRepository": "Das Projekt mit diesem Repository",
+      "labels": "Labels, die eine Aufgabe starten",
+      "labelsHint": "Eins pro Zeile oder durch Kommas getrennt. Leer lassen, damit jedes Issue auf dich wartet.",
+      "authors": "Autoren, die eine Aufgabe starten",
+      "authorsHintGithub": "GitHub-Logins, einer pro Zeile oder durch Kommas getrennt.",
+      "authorsHintLinear": "E-Mail-Adressen von Linear-Nutzern, eine pro Zeile oder durch Kommas getrennt.",
+      "enabled": "Diese Quelle lesen"
+    }
   }
 }

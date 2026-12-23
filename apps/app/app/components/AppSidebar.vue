@@ -2,6 +2,7 @@
 <script setup lang="ts">
 import {
   Activity,
+  ArrowDownToLine,
   ChartColumn,
   Columns3,
   Folder,
@@ -21,11 +22,13 @@ const { t } = useI18n()
 const route = useRoute()
 const localePath = useLocalePath()
 const inboxCount = useInboxCountQuery()
+const incomingCount = useIncomingCountQuery()
 
 const items = [
   { to: '/', icon: LayoutDashboard, labelKey: 'nav.overview' },
   { to: '/initiatives', icon: Lightbulb, labelKey: 'nav.initiatives' },
   { to: '/inbox', icon: Inbox, labelKey: 'nav.inbox' },
+  { to: '/incoming', icon: ArrowDownToLine, labelKey: 'nav.incoming' },
   { to: '/tasks', icon: ListChecks, labelKey: 'nav.tasks' },
   { to: '/board', icon: Columns3, labelKey: 'nav.board' },
   { to: '/releases', icon: Milestone, labelKey: 'nav.releases' },
@@ -74,6 +77,18 @@ function active(path: string): boolean {
                   "
                 >
                   {{ inboxCount.data.value }}
+                </UiSidebarMenuBadge>
+                <UiSidebarMenuBadge
+                  v-if="item.to === '/incoming' && (incomingCount.data.value ?? 0) > 0"
+                  :aria-label="
+                    t(
+                      'nav.incomingCount',
+                      { count: incomingCount.data.value ?? 0 },
+                      incomingCount.data.value ?? 0,
+                    )
+                  "
+                >
+                  {{ incomingCount.data.value }}
                 </UiSidebarMenuBadge>
               </UiSidebarMenuItem>
             </UiSidebarMenu>

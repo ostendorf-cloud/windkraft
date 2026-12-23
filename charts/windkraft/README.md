@@ -47,6 +47,11 @@ Kubernetes: `>=1.30.0-0`
 | api.extraEnv | list | `[]` | More environment variables of the server, in the form of a container `env` list. An entry may use `valueFrom`. |
 | api.extraVolumeMounts | list | `[]` | More volume mounts of the API container. |
 | api.extraVolumes | list | `[]` | More volumes of the API pod, for example a Secret that holds a file for a `_FILE` setting. |
+| api.githubApiUrl | string | `""` | Base URL of the GitHub API, for GitHub Enterprise Server (`WINDKRAFT_GITHUB_API_URL`). Empty means `https://api.github.com`. |
+| api.githubAppId | string | `""` | ID of the GitHub App that reads issues (`WINDKRAFT_GITHUB_APP_ID`). It is not the OAuth App of the sign-in. Empty switches GitHub issues off. Set `githubAppSecretName` with it. |
+| api.githubAppPrivateKeyKey | string | `"private-key"` | Key in that Secret for the PEM private key (`WINDKRAFT_GITHUB_APP_PRIVATE_KEY`). |
+| api.githubAppSecretName | string | `""` | Name of the existing Secret that holds the private key of the GitHub App and the secret of its webhook. |
+| api.githubAppWebhookSecretKey | string | `"webhook-secret"` | Key in that Secret for the webhook secret (`WINDKRAFT_GITHUB_WEBHOOK_SECRET`). |
 | api.githubClientId | string | `""` | Client ID of the GitHub OAuth App (`WINDKRAFT_GITHUB_CLIENT_ID`). |
 | api.githubClientSecretKey | string | `"client-secret"` | Key in that Secret. |
 | api.githubClientSecretName | string | `""` | Name of the existing Secret that holds the client secret of the GitHub OAuth App. |
@@ -64,6 +69,9 @@ Kubernetes: `>=1.30.0-0`
 | api.ingressTlsSecret | string | `""` | Name of the TLS Secret of the API host. Empty adds no TLS block. |
 | api.instanceColor | string | `""` | Color of the label: `gray`, `blue`, `green`, `yellow`, `orange`, `red` or `purple` (`WINDKRAFT_INSTANCE_COLOR`). Empty means `gray`. It needs `instanceLabel`. |
 | api.instanceLabel | string | `""` | Short label of this installation, for example `stage`, at most 20 characters (`WINDKRAFT_INSTANCE_LABEL`). The web app and `windkraft status` show it. Anyone who reaches the API can read it. Empty shows none. |
+| api.linearApiKeyKey | string | `"api-key"` | Key in that Secret for the API key (`WINDKRAFT_LINEAR_API_KEY`). |
+| api.linearSecretName | string | `""` | Name of the existing Secret that holds the Linear API key and the secret of the Linear webhook. Empty switches Linear issues off. |
+| api.linearWebhookSecretKey | string | `"webhook-secret"` | Key in that Secret for the webhook secret (`WINDKRAFT_LINEAR_WEBHOOK_SECRET`). |
 | api.logLevel | string | `"info"` | Log level: `debug`, `info`, `warn` or `error` (`WINDKRAFT_LOG_LEVEL`). |
 | api.migrationDeadlineSeconds | int | `240` |  |
 | api.nodeSelector | object | `{}` | Node selector of the API pods. |

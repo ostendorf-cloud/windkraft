@@ -14,3 +14,6 @@ output-options:
     - watchRunTerminal
     - connectRunner
     - watchEvents
+    # The webhooks of GitHub and Linear need the raw body for the signature.
+    - receiveGitHubHook
+    - receiveLinearHook
