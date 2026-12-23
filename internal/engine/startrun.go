@@ -404,7 +404,7 @@ func statusText(state, stepStatus string) string {
 func commentsOf(rows []sqlcgen.ListRecentCommentsRow) []brief.Comment {
 	comments := make([]brief.Comment, 0, len(rows))
 	for _, r := range rows {
-		c := brief.Comment{Kind: r.Kind, Body: r.Body, At: r.CreatedAt, ByOrchestrator: r.ByOrchestrator}
+		c := brief.Comment{ID: r.ID, Kind: r.Kind, Body: r.Body, At: r.CreatedAt, ByOrchestrator: r.ByOrchestrator}
 		if r.Code != nil {
 			c.Code = *r.Code
 		}

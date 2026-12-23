@@ -413,7 +413,7 @@ func checkBranchMoved(ctx context.Context, q *sqlcgen.Queries, taskID uuid.UUID,
 		return nil
 	}
 	// The current run has not ended yet, so it never counts itself.
-	pushed, err := q.StepPushedSince(ctx, sqlcgen.StepPushedSinceParams{TaskID: taskID, StepKey: step.Key, Since: ret.Comment.At})
+	pushed, err := q.StepPushedSince(ctx, sqlcgen.StepPushedSinceParams{TaskID: taskID, StepKey: step.Key, CommentID: ret.Comment.ID})
 	if err != nil {
 		return fmt.Errorf("look for a pushed change of the step: %w", err)
 	}

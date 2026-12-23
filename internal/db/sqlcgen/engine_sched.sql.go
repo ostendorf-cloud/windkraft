@@ -944,7 +944,7 @@ SELECT c.id, c.kind, c.code, c.step_key, c.step_name, c.outcome, c.body, c.creat
 FROM comments c
 LEFT JOIN users u ON u.id = c.user_id
 WHERE c.task_id = $1
-ORDER BY c.id
+ORDER BY c.write_order, c.id
 `
 
 type ListRecentCommentsRow struct {
@@ -1384,20 +1384,25 @@ SELECT EXISTS (
     SELECT 1
     FROM runs r
     JOIN sessions s ON s.id = r.session_id
-    WHERE s.task_id = $1::uuid AND s.step_key = $2 AND r.moved_tip_pushed AND r.created_at >= $3
+    JOIN comments c ON c.id = $1 AND c.task_id = s.task_id
+    WHERE s.task_id = $2::uuid AND s.step_key = $3 AND r.moved_tip_pushed
+      AND (r.write_order > c.write_order
+           OR (r.write_order = 0 AND c.write_order = 0 AND r.created_at >= c.created_at))
 )
 `
 
 type StepPushedSinceParams struct {
-	TaskID  uuid.UUID
-	StepKey string
-	Since   time.Time
+	CommentID uuid.UUID
+	TaskID    uuid.UUID
+	StepKey   string
 }
 
-// Whether a run of a step that started at or after a time moved the tip of the
-// task branch and left that tip on the remote.
+// Whether a run of a step that was written after a comment of the task moved the
+// tip of the task branch and left that tip on the remote. The write order
+// decides, because the clock can step back. Only when both rows are from before
+// the write order, the times decide.
 func (q *Queries) StepPushedSince(ctx context.Context, arg StepPushedSinceParams) (bool, error) {
-	row := q.db.QueryRow(ctx, stepPushedSince, arg.TaskID, arg.StepKey, arg.Since)
+	row := q.db.QueryRow(ctx, stepPushedSince, arg.CommentID, arg.TaskID, arg.StepKey)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err

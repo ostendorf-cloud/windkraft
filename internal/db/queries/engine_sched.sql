@@ -135,13 +135,18 @@ RETURNING state, failure, created_at, started_at, ended_at,
           (SELECT s.agent_type FROM sessions s WHERE s.id = runs.session_id)::text AS agent_type;
 
 -- name: StepPushedSince :one
--- Whether a run of a step that started at or after a time moved the tip of the
--- task branch and left that tip on the remote.
+-- Whether a run of a step that was written after a comment of the task moved the
+-- tip of the task branch and left that tip on the remote. The write order
+-- decides, because the clock can step back. Only when both rows are from before
+-- the write order, the times decide.
 SELECT EXISTS (
     SELECT 1
     FROM runs r
     JOIN sessions s ON s.id = r.session_id
-    WHERE s.task_id = @task_id::uuid AND s.step_key = @step_key AND r.moved_tip_pushed AND r.created_at >= @since
+    JOIN comments c ON c.id = @comment_id AND c.task_id = s.task_id
+    WHERE s.task_id = @task_id::uuid AND s.step_key = @step_key AND r.moved_tip_pushed
+      AND (r.write_order > c.write_order
+           OR (r.write_order = 0 AND c.write_order = 0 AND r.created_at >= c.created_at))
 );
 
 -- name: GetRunnerReadAccess :one
@@ -270,7 +275,7 @@ SELECT c.id, c.kind, c.code, c.step_key, c.step_name, c.outcome, c.body, c.creat
 FROM comments c
 LEFT JOIN users u ON u.id = c.user_id
 WHERE c.task_id = @task_id
-ORDER BY c.id;
+ORDER BY c.write_order, c.id;
 
 -- The questions of the rounds of a task that a person answered, oldest round
 -- first. The brief shows them next to the answers.
