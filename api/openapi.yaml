@@ -163,7 +163,6 @@ info:
     to zero. A refused run changes nothing.
 
     A runner without a heartbeat for 45 seconds is disconnected. After 15
-    A runner without a heartbeat for 45 seconds is disconnected. After 15
     minutes its runs are `lost`. A bound task of an enabled runner that was
     disconnected for 15 minutes loses that runner: it waits again, unbound,
     and another runner takes it from the pushed branch, when the branch is
