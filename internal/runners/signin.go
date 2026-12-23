@@ -5,6 +5,7 @@ package runners
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/google/uuid"
@@ -21,7 +22,7 @@ import (
 // not implement it has no sign-in: the operations answer 422.
 type SignInHub interface {
 	SignInChecker
-	StartSignIn(runnerID uuid.UUID, agentType gen.AgentType) (runnerhub.SignIn, error)
+	StartSignIn(runnerID uuid.UUID, agentType gen.AgentType, account, login string) (runnerhub.SignIn, error)
 	GetSignIn(runnerID, id uuid.UUID) (runnerhub.SignIn, bool)
 	CancelSignIn(runnerID, id uuid.UUID) (runnerhub.SignIn, bool)
 }
@@ -54,13 +55,12 @@ func (h *Handlers) askSignIn(out *gen.Runner) {
 
 // gainedAccount tells whether a capacity is new or has an account it did not have before.
 func gainedAccount(before []sqlcgen.RunnerCapacity, after []gen.RunnerCapacityState) bool {
-	had := make(map[string]*string, len(before))
+	had := make(map[string]bool, len(before))
 	for _, c := range before {
-		had[c.AgentType] = c.Account
+		had[c.AgentType+"/"+deref(c.Account)] = true
 	}
 	for _, c := range after {
-		account, exists := had[string(c.AgentType)]
-		if !exists || (c.Account != nil && (account == nil || *account != *c.Account)) {
+		if !had[string(c.AgentType)+"/"+deref(c.Account)] {
 			return true
 		}
 	}
@@ -81,7 +81,7 @@ func signInToAPI(c sqlcgen.RunnerCapacity, checking bool) gen.RunnerSignIn {
 }
 
 func signInToResponse(s runnerhub.SignIn) gen.SignIn {
-	out := gen.SignIn{Id: s.ID, AgentType: s.AgentType, State: gen.SignInProgress(s.State), ExpiresAt: s.ExpiresAt}
+	out := gen.SignIn{Id: s.ID, AgentType: s.AgentType, Account: s.Account, State: gen.SignInProgress(s.State), ExpiresAt: s.ExpiresAt}
 	if s.URL != "" {
 		out.Url = &s.URL
 	}
@@ -124,7 +124,7 @@ func mapSignInError(err error) error {
 	case errors.Is(err, engine.ErrRunnerGone):
 		return problem.Conflict("The runner is not connected")
 	case errors.Is(err, runnerhub.ErrSignInBusy):
-		return problem.Conflict("A sign-in of this agent type runs already")
+		return problem.Conflict("A sign-in of this account runs already")
 	case errors.Is(err, runnerhub.ErrSignInUnsupported):
 		return errNoSignIn("Only Codex signs in from the app, and only on a runner that reports its sign-in state. Run the sign-in command of the program on the host.")
 	}
@@ -146,6 +146,24 @@ func (h *Handlers) CheckRunnerSignIn(ctx context.Context, req gen.CheckRunnerSig
 	return gen.CheckRunnerSignIn202Response{Headers: gen.CheckRunnerSignIn202ResponseHeaders{CacheControl: &noStoreValue}}, nil
 }
 
+// signInAccount finds the account a sign-in is for and its login directory. Without a name it is
+// the account with the default login, which may be none.
+func (h *Handlers) signInAccount(ctx context.Context, runnerID uuid.UUID, body *gen.SignInStart) (account, login string, err error) {
+	rows, err := sqlcgen.New(h.pool).ListTypeCapacities(ctx, sqlcgen.ListTypeCapacitiesParams{RunnerID: runnerID, AgentType: string(body.AgentType)})
+	if err != nil {
+		return "", "", fmt.Errorf("list the accounts of the runner: %w", err)
+	}
+	for _, r := range rows {
+		if (body.Account == nil && r.Login == "") || (body.Account != nil && deref(r.Account) == *body.Account) {
+			return deref(r.Account), r.Login, nil
+		}
+	}
+	if body.Account != nil {
+		return "", "", errNoSignIn("The runner does not have this account.")
+	}
+	return "", "", nil
+}
+
 // StartRunnerSignIn starts the sign-in of an agent program on the host of a runner.
 func (h *Handlers) StartRunnerSignIn(ctx context.Context, req gen.StartRunnerSignInRequestObject) (gen.StartRunnerSignInResponseObject, error) {
 	if err := h.requireRunner(ctx, req.RunnerId); err != nil {
@@ -155,7 +173,11 @@ func (h *Handlers) StartRunnerSignIn(ctx context.Context, req gen.StartRunnerSig
 	if err != nil {
 		return nil, err
 	}
-	s, err := hub.StartSignIn(req.RunnerId, req.Body.AgentType)
+	account, login, err := h.signInAccount(ctx, req.RunnerId, req.Body)
+	if err != nil {
+		return nil, err
+	}
+	s, err := hub.StartSignIn(req.RunnerId, req.Body.AgentType, account, login)
 	if err != nil {
 		return nil, mapSignInError(err)
 	}

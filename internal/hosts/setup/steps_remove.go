@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/hex"
 	"fmt"
+	"path"
 	"regexp"
 	"sort"
 	"strconv"
@@ -393,11 +394,11 @@ func (st *state) agentBinaries() []string {
 	return out
 }
 
-// linksIntoOpt lists the links of the agents and of uv in /usr/local/bin that point into the folder of
+// linksIntoOpt lists the links of the runner, of the agents and of uv in /usr/local/bin that point into the folder of
 // the runner. A link of another target, or a file that is no link, is not ours.
 func (st *state) linksIntoOpt(ctx context.Context) ([]string, error) {
 	var out []string
-	for _, b := range append(st.agentBinaries(), st.s.v.UV.Binary) {
+	for _, b := range append(st.agentBinaries(), st.s.v.UV.Binary, path.Base(runnerLink)) {
 		link := binDir + "/" + b
 		res, err := st.h.sudo(ctx, "readlink "+hosts.Quote(link), nil)
 		if err != nil {
@@ -425,7 +426,7 @@ func (st *state) removeFilesCheck(ctx context.Context) (bool, string, error) {
 	if len(links) > 0 {
 		return false, "Links into " + optDir + " are still in " + binDir + ": " + strings.Join(links, ", ") + ".", nil
 	}
-	return true, optDir + " and the links of the agents and of uv are gone (already done).", nil
+	return true, optDir + " and the links of the runner, the agents and uv are gone (already done).", nil
 }
 
 func (st *state) removeFilesApply(ctx context.Context) error {

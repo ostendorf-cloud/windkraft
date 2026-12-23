@@ -418,11 +418,11 @@ ORDER BY state, column_step, place;
 UPDATE settings SET scheduler_paused = @paused, updated_at = now() WHERE singleton;
 
 -- name: ListRunnerSlots :many
-SELECT r.id, c.account, r.enabled, c.agent_type, c.slots, c.sign_in_state, c.sign_in_kind
+SELECT r.id, c.account, c.login, r.enabled, c.agent_type, c.slots, c.sign_in_state, c.sign_in_kind
 FROM runners r
 JOIN runner_capacities c ON c.runner_id = r.id
 WHERE r.deleted_at IS NULL
-ORDER BY r.id, c.agent_type;
+ORDER BY r.id, c.agent_type, c.login, c.account;
 
 -- name: CountLiveRunsByAgentType :many
 SELECT s.agent_type, count(*) AS running

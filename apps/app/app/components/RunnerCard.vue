@@ -15,8 +15,8 @@ const emit = defineEmits<{
   /** A choice of the menu that opens a dialog, with the button of the menu for the focus afterwards. */
   dialog: [kind: 'metrics' | 'edit' | 'rotate' | 'remove', opener: HTMLElement]
   check: []
-  signIn: [agentType: Schemas['AgentType'], state: Schemas['RunnerSignIn']['state']]
-  help: [agentType: Schemas['AgentType']]
+  signIn: [row: ProgramRow]
+  help: [row: ProgramRow]
 }>()
 
 const { t } = useI18n()
@@ -87,7 +87,7 @@ const uptime = computed(() => props.runner.metrics?.uptime_seconds ?? null)
 const laterEnds = computed(() =>
   rows.value.flatMap((row) => {
     const end = signInEnd(row.signIn)
-    return end && !end.warn ? [{ key: row.key, agentType: row.agentType, at: end.at }] : []
+    return end && !end.warn ? [{ row, at: end.at }] : []
   }),
 )
 const hasDetails = computed(
@@ -199,7 +199,7 @@ function closed() {
           :key="row.key"
           :row="row"
           :connected="runner.connected"
-          @sign-in="(agentType, state) => emit('signIn', agentType, state)"
+          @sign-in="emit('signIn', $event)"
           @help="emit('help', $event)"
           @check="emit('check')"
         />
@@ -236,8 +236,10 @@ function closed() {
           data-testid="runner-details"
         >
           <p v-if="uptime !== null">{{ t('runners.details.uptime', { time: format.duration(uptime) }) }}</p>
-          <p v-for="end in laterEnds" :key="end.key">
-            {{ t(`signIn.agent.${end.agentType}`) }}:
+          <p v-for="end in laterEnds" :key="end.row.key">
+            {{ t(`signIn.agent.${end.row.agentType}`)
+            }}<template v-if="end.row.several"> {{ end.row.account }}</template
+            >:
             {{ t('runner.signIn.ends', { date: format.date(end.at) }) }}
           </p>
           <template v-if="runner.not_ready">

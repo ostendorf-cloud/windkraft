@@ -68,6 +68,7 @@ const (
 	TypeCheckRepeat     = "check_repeat"
 	TypeCleanup         = "cleanup"
 	TypeCleanupFinished = "cleanup_finished"
+	TypeAccounts        = "accounts"
 
 	// Sign-in frames. The runner sends the status, the prompt and the end of a
 	// sign-in. The server sends the check, the start and the cancel.
@@ -106,6 +107,8 @@ type Hello struct {
 	// ReadyCheck says that this runner checks its host itself and sends a ready
 	// frame. Without it the server ends the state "not ready" at the hello.
 	ReadyCheck bool `json:"ready_check,omitempty"`
+	// Features name what the runner can do beyond the protocol version.
+	Features []string `json:"features,omitempty"`
 }
 
 // RunReport is a run of the hello.
@@ -151,6 +154,8 @@ type Heartbeat struct {
 	// CheckLimits lists each check that waits for the API limit of GitHub now.
 	// An older runner does not send them, an older server ignores them.
 	CheckLimits []CheckLimit `json:"check_limits,omitempty"`
+	// AccountLimits are the limits of the further accounts.
+	AccountLimits []AccountLimits `json:"account_limits,omitempty"`
 }
 
 // CheckLimit is the wait of one check for the API limit of GitHub.
@@ -221,7 +226,9 @@ type Start struct {
 	// high. Empty is its default.
 	Thinking string `json:"thinking"`
 	// Account is the provider account the run uses.
-	Account     string `json:"account"`
+	Account string `json:"account"`
+	// Login is the login directory of the account. Empty is the default login of the program.
+	Login       string `json:"login,omitempty"`
 	Brief       string `json:"brief"`
 	TimeoutSecs int64  `json:"timeout_seconds"`
 	Cols        int    `json:"cols"`
@@ -454,7 +461,7 @@ var ErrUnknownType = errors.New("unknown frame type")
 
 // Parse decodes a JSON frame sent by the server into a pointer to its struct.
 // The pointer type is Welcome, Start, Stop, FinishedAck, Check, CheckCancel,
-// Cleanup, SignInCheck, SignInStart or SignInCancel. A frame of another known type is ErrUnknownType too, because the
+// Cleanup, SignInCheck, SignInStart, SignInCancel or Accounts. A frame of another known type is ErrUnknownType too, because the
 // server never sends it.
 func Parse(data []byte) (any, error) {
 	if len(data) > MaxTextFrame {
@@ -488,6 +495,8 @@ func Parse(data []byte) (any, error) {
 		target = &SignInStart{}
 	case TypeSignInCancel:
 		target = &SignInCancel{}
+	case TypeAccounts:
+		target = &Accounts{}
 	default:
 		return nil, fmt.Errorf("%w: %q", ErrUnknownType, head.Type)
 	}
@@ -600,6 +609,9 @@ func (s *Start) Validate(policy Policy) error {
 		if !ValidBranch(s.DefaultBranch) {
 			errs = append(errs, errors.New("default_branch is not a valid branch name"))
 		}
+	}
+	if s.Login != "" && !ValidLogin(s.Login) {
+		errs = append(errs, errors.New("login does not match the pattern"))
 	}
 	if s.Model != "" && !modelPattern.MatchString(s.Model) {
 		errs = append(errs, errors.New("model does not match the pattern"))

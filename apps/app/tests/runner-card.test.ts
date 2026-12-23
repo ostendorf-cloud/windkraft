@@ -22,6 +22,7 @@ const item = (over: Partial<Capacity> = {}): Capacity => ({
   agent_type: 'claude',
   slots: 2,
   account: 'personal',
+  sign_in_command: 'claude auth login',
   sign_in: signIn(),
   ...over,
 })
@@ -66,6 +67,7 @@ describe('programRows', () => {
       ['claude:personal', 0],
       ['claude:work', 1],
     ])
+    expect(rows.map((row) => row.id)).toEqual(['claude-personal', 'claude-work'])
   })
 })
 

@@ -17,6 +17,11 @@ export function signInBadge(signIn: SignIn | null | undefined): SignInBadge {
   return 'unknown'
 }
 
+/** A further account on a runner that is too old to use it: signing in there does not help. */
+export function runnerOutdated(signIn: SignIn | null | undefined): boolean {
+  return signIn?.reason === 'runner_outdated'
+}
+
 /** The badge variant: green is not part of the palette, so a good state is the neutral one. */
 export function signInVariant(badge: SignInBadge): 'secondary' | 'destructive' | 'outline' {
   if (badge === 'signedOut') return 'destructive'
@@ -48,6 +53,11 @@ export function signsInFromApp(agentType: AgentType): boolean {
   return appSignIn.includes(agentType)
 }
 
+/** A runner can hold several accounts of these programs, each with a login of its own. */
+export function severalAccounts(agentType: AgentType): boolean {
+  return agentType === 'claude' || agentType === 'codex'
+}
+
 /** The command the person runs on the host, as the user of the runner. `null` for a program without a login. */
 export function hostCommand(agentType: AgentType): string | null {
   if (agentType === 'claude') return 'claude auth login'
@@ -56,12 +66,11 @@ export function hostCommand(agentType: AgentType): string | null {
 }
 
 /**
- * The command on a host that windkraft set up, where the runner runs as the user windkraft. It equals the
- * one of `SignInCommands` in `internal/hosts/setup/setup.go`.
+ * A command on a host that windkraft set up, where the runner runs as the user windkraft. For the default
+ * login it equals the one of `SignInCommands` in `internal/hosts/setup/setup.go`.
  */
-export function setupHostCommand(agentType: AgentType): string | null {
-  const command = hostCommand(agentType)
-  return command === null ? null : `sudo -u windkraft -i ${command}`
+export function setupHostCommand(command: string | null | undefined): string | null {
+  return command ? `sudo -u windkraft -i ${command}` : null
 }
 
 /** The state of a sign-in that is over. */

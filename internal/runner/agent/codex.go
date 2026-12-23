@@ -33,6 +33,8 @@ import (
 type Codex struct {
 	// Binary is the program name or path.
 	Binary string
+	// Dir is the login directory of the account. Empty is the default login.
+	Dir string
 }
 
 // Type returns the agent type.

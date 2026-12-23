@@ -1012,7 +1012,8 @@
       "slotsFor": "Slots for {type}",
       "enabled": "Enabled",
       "readAccess": "Read access for agents",
-      "readAccessHint": "Runs on this runner can read tasks, comments, projects and workflows of windkraft."
+      "readAccessHint": "Runs on this runner can read tasks, comments, projects and workflows of windkraft.",
+      "slotsForAccount": "Slots for {type}, account {account}"
     },
     "enable": {
       "done": "Runner enabled"
@@ -1069,7 +1070,8 @@
       "how": "How to sign in",
       "check": "Check again",
       "checking": "The runner reads the sign-in state again.",
-      "badgeChecking": "Checking sign-in"
+      "badgeChecking": "Checking sign-in",
+      "outdated": "The runner is too old to use this account. Update the runner."
     },
     "delete": {
       "button": "Delete",
@@ -1312,7 +1314,8 @@
         "created": "The account {name} is added.",
         "kindSaved": "The kind of {name} is saved.",
         "budgetSaved": "The budget of {name} is saved.",
-        "failed": "Saving stopped: {reason}"
+        "failed": "Saving stopped: {reason}",
+        "addAnother": "Add another account for {program}"
       }
     }
   },
@@ -1793,11 +1796,13 @@
     "help": {
       "title": "Sign in to {agent} on {runner}",
       "description": "Run this command on the computer of the runner, as the user that runs the runner. Then choose Check again.",
-      "why": "{agent} asks you to paste a code back into the program. windkraft relays no code, so this sign-in happens on the computer itself."
-    }
+      "why": "{agent} asks you to paste a code back into the program. windkraft relays no code, so this sign-in happens on the computer itself.",
+      "titleAccount": "Sign in the account {account} of {agent} on {runner}"
+    },
+    "titleAccount": "Sign in the account {account} of {agent} on {runner}"
   },
   "providers": {
-    "intro": "Add the accounts of each agent program, put them on runners and see their limits. A runner holds one login per program, so two accounts of one provider run on two runners.",
+    "intro": "Add the accounts of each agent program, put them on runners and see their limits. A runner can hold several accounts of Claude Code and Codex, and one of Antigravity and of OpenCode.",
     "name": {
       "claude": "Claude",
       "codex": "Codex",
@@ -1849,7 +1854,8 @@
       "replace": "Replace account",
       "removeTitle": "Remove the account {name}?",
       "removeText": "It leaves {count} runner and its limits are forgotten. Runs that already started finish. | It leaves {count} runners and its limits are forgotten. Runs that already started finish.",
-      "removed": "The account {name} is removed"
+      "removed": "The account {name} is removed",
+      "runnerOutdated": "The runner is too old for a second account. Update the runner, then put the account on it again."
     },
     "limit": {
       "five_hour": "5 hours",

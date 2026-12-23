@@ -43,6 +43,11 @@ type Claude struct {
 	StatusLineCommand string
 	// StatusLineFile is the file that command writes the JSON to, and Limits reads.
 	StatusLineFile string
+	// StatusLineFor gives the two fields above for an account whose login is in a
+	// directory. Nil leaves such an account without limits.
+	StatusLineFor func(dir string) (command, file string)
+	// Dir is the login directory of the account. Empty is the default login.
+	Dir string
 }
 
 // Type returns the agent type.

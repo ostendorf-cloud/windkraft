@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-import { agentTypes, type Schemas } from '@windkraft/api-client'
+import type { Schemas } from '@windkraft/api-client'
 
 // Create or edit a runner: name and the slots per agent type. A created runner
 // reports its token to the parent, which shows it once.
@@ -25,6 +25,7 @@ function blank(): RunnerValues {
 }
 
 const values = ref<RunnerValues>(blank())
+const fields = computed(() => values.value.fields ?? slotFields())
 const errors = ref<FormErrors>({})
 const failure = ref<string | null>(null)
 const busy = ref(false)
@@ -96,15 +97,24 @@ async function submit() {
         <UiFieldLegend variant="label">{{ t('runner.field.slots') }}</UiFieldLegend>
         <UiFieldDescription>{{ t('runner.field.slotsHint') }}</UiFieldDescription>
         <TextField
-          v-for="(type, index) in agentTypes"
-          :key="type"
-          :model-value="values.slots[type] ?? ''"
+          v-for="(field, index) in fields"
+          :key="field.key"
+          :model-value="values.slots[field.key] ?? ''"
           type="number"
-          :label="t('runner.field.slotsFor', { type })"
-          :error="errors[`capacity.${type}`] ?? errors[`capacity[${index}].slots`]"
+          class="wrap-anywhere"
+          :label="
+            field.account
+              ? t('runner.field.slotsForAccount', { type: field.type, account: field.account })
+              : t('runner.field.slotsFor', { type: field.type })
+          "
+          :error="
+            errors[`capacity.${field.key}`] ??
+            errors[`capacity[${index}].slots`] ??
+            errors[`capacity[${index}].account`]
+          "
           :min="0"
           :max="50"
-          @update:model-value="values.slots[type] = $event"
+          @update:model-value="values.slots[field.key] = $event"
         />
       </UiFieldSet>
     </UiFieldGroup>

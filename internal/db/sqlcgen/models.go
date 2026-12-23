@@ -453,6 +453,7 @@ type RunnerCapacity struct {
 	SignInEndsAt    *time.Time
 	SignInReason    *string
 	SignInCheckedAt *time.Time
+	Login           string
 }
 
 type RunnerLogin struct {
@@ -533,6 +534,7 @@ type Session struct {
 	MessageID      *uuid.UUID
 	Account        string
 	Thinking       string
+	Login          string
 }
 
 type Setting struct {

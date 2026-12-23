@@ -5,18 +5,30 @@ import type { Schemas } from '@windkraft/api-client'
 
 // Claude Code and Antigravity ask for a code that the person pastes back into the program. That code would
 // have to pass through windkraft, so these programs sign in on the host: this dialog shows the command.
-const props = defineProps<{ runner: Schemas['Runner']; agentType: Schemas['AgentType'] }>()
+const props = defineProps<{
+  runner: Schemas['Runner']
+  agentType: Schemas['AgentType']
+  account?: string | null
+  /** The command of the server for this account. Without one, the one of the default login. */
+  command?: string | null
+}>()
 const open = defineModel<boolean>('open', { required: true })
 const emit = defineEmits<{ check: [] }>()
 
 const { t } = useI18n()
 const notify = useNotify()
-const command = computed(() => hostCommand(props.agentType) ?? '')
+const shown = computed(() => props.command ?? hostCommand(props.agentType) ?? '')
 const agentName = computed(() => t(`signIn.agent.${props.agentType}`))
+// The account is named when the runner has several of the program.
+const title = computed(() => {
+  const params = { agent: agentName.value, runner: props.runner.name, account: props.account }
+  const several = props.runner.capacity.filter((item) => item.agent_type === props.agentType).length > 1
+  return several && props.account ? t('signIn.help.titleAccount', params) : t('signIn.help.title', params)
+})
 
 async function copy() {
   try {
-    await navigator.clipboard.writeText(command.value)
+    await navigator.clipboard.writeText(shown.value)
     notify.success(t('signIn.copied'))
   } catch {
     notify.error(t('signIn.copyFailed'))
@@ -33,13 +45,13 @@ function check() {
   <UiDialog v-model:open="open">
     <UiDialogContent class="sm:max-w-xl">
       <UiDialogHeader>
-        <UiDialogTitle>{{ t('signIn.help.title', { agent: agentName, runner: runner.name }) }}</UiDialogTitle>
+        <UiDialogTitle class="wrap-anywhere">{{ title }}</UiDialogTitle>
         <UiDialogDescription>{{ t('signIn.help.description', { agent: agentName }) }}</UiDialogDescription>
       </UiDialogHeader>
       <div class="flex gap-2">
         <pre
           class="min-w-0 flex-1 overflow-x-auto rounded-md bg-muted p-3 font-mono text-sm"
-        ><code data-testid="sign-in-command">{{ command }}</code></pre>
+        ><code data-testid="sign-in-command">{{ shown }}</code></pre>
         <UiButton type="button" variant="outline" @click="copy">
           <Copy />
           {{ t('signIn.copy') }}

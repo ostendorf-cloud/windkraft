@@ -21,8 +21,8 @@ var (
 	// ErrSignInUnsupported is returned when the agent type has no sign-in from the app, or the
 	// runner does not report sign-in state and has none.
 	ErrSignInUnsupported = errors.New("the runner has no sign-in from the app for this agent type")
-	// ErrSignInBusy is returned when a sign-in of the agent type runs on the runner.
-	ErrSignInBusy = errors.New("a sign-in of this agent type runs already")
+	// ErrSignInBusy is returned when a sign-in of the account runs on the runner.
+	ErrSignInBusy = errors.New("a sign-in of this account runs already")
 )
 
 // Sign-in states.
@@ -46,6 +46,9 @@ type SignIn struct {
 	ID        uuid.UUID
 	RunnerID  uuid.UUID
 	AgentType gen.AgentType
+	// Account is the account that signs in, and Login its login directory, empty for the default login.
+	Account   string
+	Login     string
 	State     string
 	URL       string
 	UserCode  string
@@ -67,8 +70,10 @@ type signInSession struct {
 
 // signInStatuses is the sign-in state a connected runner reported.
 type signInStatuses struct {
-	name    string
-	entries map[string]wire.SignInStatusEntry
+	name string
+	// entries and accounts are keyed by "agent type/login".
+	entries  map[string]wire.SignInStatusEntry
+	accounts map[string]string
 }
 
 // signInCheckLimit is how long the hub waits for the answer to a sign-in check. A status command
@@ -79,6 +84,8 @@ const signInCheckLimit = 75 * time.Second
 type signInCheck struct {
 	stopExpiry func() bool
 }
+
+func loginKey(agentType, login string) string { return agentType + "/" + login }
 
 // signInStore holds the sign-ins in memory. The lock of the hub guards it.
 type signInStore struct {
@@ -147,8 +154,8 @@ func (h *Hub) expireSignInCheck(runnerID uuid.UUID, check *signInCheck) {
 	h.publish(events.KindRunner, runnerID, nil)
 }
 
-// StartSignIn starts the sign-in of an agent type on a runner.
-func (h *Hub) StartSignIn(runnerID uuid.UUID, agentType gen.AgentType) (SignIn, error) {
+// StartSignIn starts the sign-in of one login of an agent type on a runner.
+func (h *Hub) StartSignIn(runnerID uuid.UUID, agentType gen.AgentType, account, login string) (SignIn, error) {
 	if !wire.HasWebSignIn(agentType) {
 		return SignIn{}, ErrSignInUnsupported
 	}
@@ -156,16 +163,16 @@ func (h *Hub) StartSignIn(runnerID uuid.UUID, agentType gen.AgentType) (SignIn, 
 	if c == nil {
 		return SignIn{}, engine.ErrRunnerGone
 	}
-	if !c.reportsSignIn.Load() || !slices.Contains(c.agentTypes, string(agentType)) {
+	if !c.reportsSignIn.Load() || !slices.Contains(c.agentTypes, string(agentType)) || (login != "" && !c.accounts) {
 		return SignIn{}, ErrSignInUnsupported
 	}
 	now := h.clock.Now()
 	sess := &signInSession{SignIn: SignIn{
-		ID: uuid.New(), RunnerID: runnerID, AgentType: agentType, State: SignInStarting, ExpiresAt: now.Add(wire.SignInLimit),
+		ID: uuid.New(), RunnerID: runnerID, AgentType: agentType, Account: account, Login: login, State: SignInStarting, ExpiresAt: now.Add(wire.SignInLimit),
 	}}
 	h.mu.Lock()
 	for _, other := range h.signIns.sessions {
-		if other.RunnerID == runnerID && other.AgentType == agentType && other.active() {
+		if other.RunnerID == runnerID && other.AgentType == agentType && other.Login == login && other.active() {
 			h.mu.Unlock()
 			return SignIn{}, ErrSignInBusy
 		}
@@ -174,7 +181,11 @@ func (h *Hub) StartSignIn(runnerID uuid.UUID, agentType gen.AgentType) (SignIn, 
 	sess.stopExpiry = h.clock.AfterFunc(wire.SignInLimit, func() { h.expireSignIn(sess.ID) })
 	view := sess.SignIn
 	h.mu.Unlock()
-	if err := c.sendJSON(wire.SignInStart{Type: wire.TypeSignInStart, SignInID: sess.ID, AgentType: agentType}); err != nil {
+	if login != "" {
+		// The runner reports the state of an account only when it knows it.
+		c.syncAccounts(c.hctx)
+	}
+	if err := c.sendJSON(wire.SignInStart{Type: wire.TypeSignInStart, SignInID: sess.ID, AgentType: agentType, Login: login}); err != nil {
 		h.mu.Lock()
 		sess.stopExpiry()
 		delete(h.signIns.sessions, sess.ID)
@@ -275,10 +286,14 @@ func (c *conn) onSignInStatus(f *wire.SignInStatus) bool {
 	c.reportsSignIn.Store(true)
 	now := h.clock.Now()
 	reported := make([]string, 0, len(entries))
-	byType := make(map[string]wire.SignInStatusEntry, len(entries))
+	byLogin := make(map[string]wire.SignInStatusEntry, len(entries))
 	for _, e := range entries {
-		reported = append(reported, string(e.AgentType))
-		byType[string(e.AgentType)] = e
+		if e.Login != "" && !c.accounts {
+			continue
+		}
+		key := loginKey(string(e.AgentType), e.Login)
+		reported = append(reported, key)
+		byLogin[key] = e
 		var kind, reason *string
 		if e.Kind != "" {
 			kind = &e.Kind
@@ -292,7 +307,7 @@ func (c *conn) onSignInStatus(f *wire.SignInStatus) bool {
 			ends = &t
 		}
 		err := h.q.SetCapacitySignIn(c.hctx, sqlcgen.SetCapacitySignInParams{
-			RunnerID: c.runnerID, AgentType: string(e.AgentType), State: e.State, Kind: kind, EndsAt: ends, Reason: reason, CheckedAt: &now,
+			RunnerID: c.runnerID, AgentType: string(e.AgentType), Login: e.Login, State: e.State, Kind: kind, EndsAt: ends, Reason: reason, CheckedAt: &now,
 		})
 		if err != nil {
 			h.log.WarnContext(c.hctx, "could not store a sign-in state", "runner_id", c.runnerID, "agent_type", string(e.AgentType), "error", err)
@@ -301,6 +316,17 @@ func (c *conn) onSignInStatus(f *wire.SignInStatus) bool {
 	if err := h.q.ResetCapacitySignIn(c.hctx, sqlcgen.ResetCapacitySignInParams{RunnerID: c.runnerID, Reported: reported}); err != nil {
 		h.log.WarnContext(c.hctx, "could not reset the sign-in state", "runner_id", c.runnerID, "error", err)
 	}
+	c.markAccountsOutdated(c.hctx)
+	accounts := map[string]string{}
+	rows, err := h.q.ListRunnerCapacities(c.hctx, []uuid.UUID{c.runnerID})
+	if err != nil {
+		h.log.WarnContext(c.hctx, "could not read the accounts of a runner", "runner_id", c.runnerID, "error", err)
+	}
+	for _, r := range rows {
+		if r.Account != nil {
+			accounts[loginKey(r.AgentType, r.Login)] = *r.Account
+		}
+	}
 	h.mu.Lock()
 	var before map[string]wire.SignInStatusEntry
 	if cur, ok := h.signIns.statuses[c.runnerID]; ok {
@@ -308,13 +334,13 @@ func (c *conn) onSignInStatus(f *wire.SignInStatus) bool {
 	}
 	requested := false
 	if h.conns[c.runnerID] == c {
-		h.signIns.statuses[c.runnerID] = signInStatuses{name: c.name, entries: byType}
+		h.signIns.statuses[c.runnerID] = signInStatuses{name: c.name, entries: byLogin, accounts: accounts}
 		requested = h.endSignInCheckLocked(c.runnerID)
 	}
 	h.mu.Unlock()
 	// The answer to a check is news also when it equals the last report: clients wait for it, and
 	// a replaced account reset the stored state.
-	if requested || !sameSignIn(before, byType) {
+	if requested || !sameSignIn(before, byLogin) {
 		h.publish(events.KindRunner, c.runnerID, nil)
 	}
 	return true
@@ -386,9 +412,21 @@ func (h *Hub) SignInStatuses() []SignInStatusRow {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	var out []SignInStatusRow
+	seen := map[SignInStatusRow]bool{}
 	for _, s := range h.signIns.statuses {
-		for _, e := range s.entries {
-			out = append(out, SignInStatusRow{Runner: s.name, AgentType: string(e.AgentType), State: e.State})
+		for key, e := range s.entries {
+			account, known := s.accounts[key]
+			if !known && e.Login != "" {
+				continue // The account is off the runner.
+			}
+			// The gauge takes one series for each runner, program and account.
+			series := SignInStatusRow{Runner: s.name, AgentType: string(e.AgentType), Account: account}
+			if seen[series] {
+				continue
+			}
+			seen[series] = true
+			series.State = e.State
+			out = append(out, series)
 		}
 	}
 	return out
@@ -398,7 +436,9 @@ func (h *Hub) SignInStatuses() []SignInStatusRow {
 type SignInStatusRow struct {
 	Runner    string
 	AgentType string
-	State     string
+	// Account is empty for a default login without an account.
+	Account string
+	State   string
 }
 
 func (s *signInStore) init() {

@@ -68,7 +68,7 @@ func (q *Queries) FinishInitiativeTurn(ctx context.Context, arg FinishInitiative
 }
 
 const getAliveInitiativeSession = `-- name: GetAliveInitiativeSession :one
-SELECT id, runner_id, account, agent_type, model, thinking
+SELECT id, runner_id, account, login, agent_type, model, thinking
 FROM sessions
 WHERE initiative_id = $1 AND step_key = $2 AND NOT ended
 `
@@ -82,6 +82,7 @@ type GetAliveInitiativeSessionRow struct {
 	ID        uuid.UUID
 	RunnerID  uuid.UUID
 	Account   string
+	Login     string
 	AgentType string
 	Model     string
 	Thinking  string
@@ -94,6 +95,7 @@ func (q *Queries) GetAliveInitiativeSession(ctx context.Context, arg GetAliveIni
 		&i.ID,
 		&i.RunnerID,
 		&i.Account,
+		&i.Login,
 		&i.AgentType,
 		&i.Model,
 		&i.Thinking,
@@ -330,8 +332,8 @@ func (q *Queries) InsertInitiativeMessage(ctx context.Context, arg InsertInitiat
 }
 
 const insertInitiativeSession = `-- name: InsertInitiativeSession :one
-INSERT INTO sessions (initiative_id, step_key, step_name, runner_id, account, agent_type, model, thinking)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+INSERT INTO sessions (initiative_id, step_key, step_name, runner_id, account, login, agent_type, model, thinking)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 RETURNING id
 `
 
@@ -341,6 +343,7 @@ type InsertInitiativeSessionParams struct {
 	StepName     string
 	RunnerID     uuid.UUID
 	Account      string
+	Login        string
 	AgentType    string
 	Model        string
 	Thinking     string
@@ -353,6 +356,7 @@ func (q *Queries) InsertInitiativeSession(ctx context.Context, arg InsertInitiat
 		arg.StepName,
 		arg.RunnerID,
 		arg.Account,
+		arg.Login,
 		arg.AgentType,
 		arg.Model,
 		arg.Thinking,

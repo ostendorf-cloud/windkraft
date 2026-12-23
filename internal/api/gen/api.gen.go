@@ -1150,6 +1150,21 @@ func (e RunState) Valid() bool {
 	}
 }
 
+// Defines values for RunnerAccountsType.
+const (
+	Accounts RunnerAccountsType = "accounts"
+)
+
+// Valid indicates whether the value is a known member of the RunnerAccountsType enum.
+func (e RunnerAccountsType) Valid() bool {
+	switch e {
+	case Accounts:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for RunnerCheckType.
 const (
 	RunnerCheckTypeCheck RunnerCheckType = "check"
@@ -3796,7 +3811,7 @@ type ProviderAccountRunner struct {
 
 	// SignInCommand The command to run on the host to sign in. `null` for a program that has none.
 	//
-	// Example: claude /login
+	// Example: claude auth login
 	SignInCommand *string `json:"sign_in_command"`
 	Slots         int     `json:"slots"`
 }
@@ -4403,12 +4418,34 @@ type Runner struct {
 	Version *string `json:"version"`
 }
 
-// RunnerCapacity How many runs of one agent type the runner runs at once. The account of a capacity is not part of it: a
+// RunnerAccounts The further accounts the runner has, so it can report their sign-in state and limits.
+type RunnerAccounts struct {
+	Accounts []struct {
+		// AgentType The agent program a runner starts.
+		//
+		// Example: claude
+		AgentType AgentType `json:"agent_type"`
+		Login     string    `json:"login"`
+	} `json:"accounts"`
+	Type RunnerAccountsType `json:"type"`
+}
+
+// RunnerAccountsType defines model for RunnerAccounts.Type.
+type RunnerAccountsType string
+
+// RunnerCapacity How many runs of one account the runner runs at once. The account of a capacity is not part of it: a
 // capacity that has an account keeps it. A new capacity, and one without an account that is written again,
 // gets the only account of the family of its program. With none or several it has no account, and no run
-// starts on it. No account is created. A new capacity with 0 slots is not stored. Set the account on the
-// Providers page or with `PUT /provider-accounts/{name}/runners/{runner_id}`.
+// starts on it. No account is created. A new capacity with 0 slots is not stored. Accounts are put on and
+// replaced on the Providers page or with `PUT /provider-accounts/{name}/runners/{runner_id}`. A runner can
+// hold several accounts of Claude Code and of Codex: `account` then says which one is meant. An entry
+// without it means the only account of that agent type. When the runner has several, the answer is `422`
+// and names them, so a client that does not know of them cannot remove one by accident. An account the
+// runner does not have is a `422` too.
 type RunnerCapacity struct {
+	// Account Example: claude-a
+	Account *string `json:"account,omitempty"`
+
 	// AgentType The agent program a runner starts.
 	//
 	// Example: claude
@@ -4434,6 +4471,11 @@ type RunnerCapacityState struct {
 	// reports nothing, for an older runner and for a program without a login of its own. No credential is part
 	// of it.
 	SignIn RunnerSignIn `json:"sign_in"`
+
+	// SignInCommand The command to run on the host to sign this account in. `null` for a program that has none.
+	//
+	// Example: windkraft-runner sign-in claude work-2
+	SignInCommand *string `json:"sign_in_command"`
 
 	// Slots Example: 2
 	Slots int `json:"slots"`
@@ -4486,6 +4528,15 @@ type RunnerCheckFinishedType string
 
 // RunnerCheckLimit defines model for RunnerCheckLimit.
 type RunnerCheckLimit struct {
+	// AccountLimits The limits of the further accounts, one entry for each login.
+	AccountLimits *[]struct {
+		// AgentType The agent program a runner starts.
+		//
+		// Example: claude
+		AgentType AgentType        `json:"agent_type"`
+		Limits    []map[string]any `json:"limits"`
+		Login     string           `json:"login"`
+	} `json:"account_limits,omitempty"`
 	CheckId openapi_types.UUID `json:"check_id"`
 
 	// Until The time the wait ends. The server drops an entry more than 24 hours ahead.
@@ -4595,8 +4646,12 @@ type RunnerHello struct {
 	AgentTypes []AgentType `json:"agent_types"`
 
 	// Checks The checks that are alive on the runner.
-	Checks   []openapi_types.UUID `json:"checks"`
-	Problems []string             `json:"problems"`
+	Checks []openapi_types.UUID `json:"checks"`
+
+	// Features What the runner can do beyond the protocol version. `accounts`: it can use further accounts of one
+	// program, each with a login directory of its own.
+	Features *[]string `json:"features,omitempty"`
+	Problems []string  `json:"problems"`
 
 	// Protocol Example: 1
 	Protocol int `json:"protocol"`
@@ -4857,7 +4912,7 @@ type RunnerSignIn struct {
 	EndsAt *time.Time        `json:"ends_at"`
 	Kind   *RunnerSignInKind `json:"kind"`
 
-	// Reason A fixed code that says why the state is not `signed_in`, such as `not_signed_in`, `status_failed` or `status_timeout`.
+	// Reason A fixed code that says why the state is not `signed_in`, such as `not_signed_in`, `status_failed`, `status_timeout` or `runner_outdated`. `runner_outdated` means the runner is too old to use a further account.
 	Reason *string           `json:"reason"`
 	State  RunnerSignInState `json:"state"`
 }
@@ -4916,9 +4971,12 @@ type RunnerSignInStart struct {
 	// AgentType The agent program a runner starts.
 	//
 	// Example: claude
-	AgentType AgentType             `json:"agent_type"`
-	SignInId  openapi_types.UUID    `json:"sign_in_id"`
-	Type      RunnerSignInStartType `json:"type"`
+	AgentType AgentType `json:"agent_type"`
+
+	// Login Absent for the default login.
+	Login    *string               `json:"login,omitempty"`
+	SignInId openapi_types.UUID    `json:"sign_in_id"`
+	Type     RunnerSignInStartType `json:"type"`
 }
 
 // RunnerSignInStartType defines model for RunnerSignInStart.Type.
@@ -4939,6 +4997,9 @@ type RunnerSignInStatus struct {
 		// Kind `subscription`: the program is signed in with a subscription. `api_key`: the host sets an API key in its
 		// environment, which is its own kind and never stands in for a subscription.
 		Kind *RunnerSignInKind `json:"kind,omitempty"`
+
+		// Login Absent for the default login.
+		Login *string `json:"login,omitempty"`
 
 		// Reason A fixed code: not_signed_in, status_failed, status_timeout or no_sign_in.
 		Reason *string           `json:"reason,omitempty"`
@@ -4976,6 +5037,9 @@ type RunnerStart struct {
 	Cols          int                 `json:"cols"`
 	DefaultBranch *string             `json:"default_branch,omitempty"`
 	InitiativeId  *openapi_types.UUID `json:"initiative_id,omitempty"`
+
+	// Login The login directory of the account. Absent for the default login.
+	Login *string `json:"login,omitempty"`
 
 	// Model The model to start the program with. Empty for the default of the program.
 	Model string `json:"model"`
@@ -5210,6 +5274,9 @@ type Settings struct {
 
 // SignIn A sign-in to an agent program that the runner runs on its host. It lives in the memory of the server.
 type SignIn struct {
+	// Account The account that signs in. Empty when the runner has none for the default login.
+	Account string `json:"account"`
+
 	// AgentType The agent program a runner starts.
 	//
 	// Example: claude
@@ -5239,6 +5306,9 @@ type SignInProgress string
 
 // SignInStart defines model for SignInStart.
 type SignInStart struct {
+	// Account The account to sign in. Without it, the account with the default login of the program.
+	Account *string `json:"account,omitempty"`
+
 	// AgentType The agent program a runner starts.
 	//
 	// Example: claude
@@ -6427,7 +6497,7 @@ type ListReleasesParams struct {
 
 // AttachProviderAccountParams defines parameters for AttachProviderAccount.
 type AttachProviderAccountParams struct {
-	// Replace Replace the account the capacity holds now.
+	// Replace Replace the account that uses the default login of the program. When no account uses it, replace the only account of the program on the runner.
 	Replace *bool `form:"replace,omitempty" json:"replace,omitempty"`
 }
 

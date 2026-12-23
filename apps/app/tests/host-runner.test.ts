@@ -23,6 +23,7 @@ function capacity(over: Partial<Capacity> = {}, signIn: Partial<Schemas['RunnerS
     agent_type: 'claude',
     slots: 1,
     account: 'claude-a',
+    sign_in_command: 'claude auth login',
     sign_in: {
       state: 'signed_in',
       kind: 'subscription',

@@ -82,6 +82,12 @@ type conn struct {
 	wdStop    func() bool
 	// sampledAt is when the handler last stored a sample of the host.
 	sampledAt time.Time
+	// accounts tells that the runner can use further accounts. It is set from the hello, before
+	// the connection is visible.
+	accounts bool
+	// accountsMu guards sentAccounts, the list of the last accounts frame.
+	accountsMu   sync.Mutex
+	sentAccounts []wire.AccountRef
 	// lastLimits is the values of the limits last reported per agent type, as JSON.
 	lastLimits map[string]string
 	// checkLimited tells that the database may hold a waiting check of this
@@ -238,6 +244,7 @@ func (c *conn) serve(ctx context.Context) {
 	}
 	c.disarm()
 	c.agentTypes = hello.AgentTypes
+	c.accounts = hello.Accounts
 
 	// Order of the first steps: store the hello, answer with the welcome, then
 	// become visible to the engine and let it decide.
@@ -460,6 +467,8 @@ func (c *conn) connect(ctx context.Context, hello helloContent) bool {
 		c.fail(websocket.StatusInternalError, "the server failed")
 		return false
 	}
+	c.syncAccounts(cctx)
+	c.markAccountsOutdated(cctx)
 	for taskID, ref := range pending {
 		_ = c.sendJSON(ref.frame(taskID))
 	}
@@ -620,8 +629,10 @@ func (c *conn) onHeartbeat(f *wire.Heartbeat) bool {
 		c.closeNow(websocket.StatusPolicyViolation, "the token of the runner changed")
 		return false
 	}
+	// The accounts may have changed without a call of SyncAccounts, for example with the runner.
+	c.syncAccounts(c.hctx)
 	c.takeMetrics(f.Metrics)
-	c.takeLimits(f.Limits)
+	c.takeLimits(f)
 	c.takeCheckLimits(f.CheckLimits)
 	return true
 }
@@ -692,51 +703,62 @@ func limitsChanged(last map[string]string, agentType string, rows []limitRow) bo
 	return true
 }
 
-// takeLimits stores the limits of the runner on the provider account of each reported agent type. An
+// takeLimits stores the limits of a heartbeat: the ones of the default logins and the ones of the
+// further accounts.
+func (c *conn) takeLimits(f *wire.Heartbeat) {
+	for agentType, list := range f.Limits {
+		c.takeLoginLimits(agentType, "", list)
+	}
+	for i, a := range f.AccountLimits {
+		if i >= wire.MaxAccounts {
+			break
+		}
+		if wire.ValidLogin(a.Login) {
+			c.takeLoginLimits(string(a.AgentType), a.Login, a.Limits)
+		}
+	}
+}
+
+// takeLoginLimits stores the limits of one login on its provider account. An
 // unknown agent type and a type without a capacity are dropped. The readings of an account replace the
 // ones before. A failure is logged: the limits are not critical for the connection.
-func (c *conn) takeLimits(readings map[string][]wire.Limit) {
-	if len(readings) == 0 {
-		return
-	}
+func (c *conn) takeLoginLimits(agentType, login string, list []wire.Limit) {
 	h := c.h
 	now := h.clock.Now()
-	for agentType, list := range readings {
-		if !gen.AgentType(agentType).Valid() {
-			continue
-		}
-		rows := cleanLimits(list, now)
-		if len(rows) == 0 {
-			continue
-		}
-		account, err := h.q.GetCapacityAccount(c.hctx, sqlcgen.GetCapacityAccountParams{RunnerID: c.runnerID, AgentType: agentType})
-		if err != nil {
-			continue // the runner has no capacity of this type
-		}
-		raw, err := json.Marshal(rows)
-		if err != nil {
-			continue
-		}
-		windows := make([]string, 0, len(rows))
-		for _, r := range rows {
-			windows = append(windows, r.Window)
-		}
-		// Only a change tells the app to read again: the observation time moves at every heartbeat.
-		changed := limitsChanged(c.lastLimits, agentType, rows)
-		if err := h.q.UpsertProviderLimits(c.hctx, sqlcgen.UpsertProviderLimitsParams{Name: account, Limits: raw, MaxAgeSeconds: int32(engine.QuotaMaxAge.Seconds())}); err != nil {
-			h.log.WarnContext(c.hctx, "could not store the limits", "runner_id", c.runnerID, "error", err)
-			continue
-		}
-		// The history is not critical for the connection: a failure is logged.
-		if err := h.recordReadings(c.hctx, account); err != nil {
-			h.log.WarnContext(c.hctx, "could not record the limits", "runner_id", c.runnerID, "error", err)
-		}
-		if err := h.q.DeleteStaleProviderLimits(c.hctx, sqlcgen.DeleteStaleProviderLimitsParams{Name: account, Windows: windows, OlderThan: now.Add(-engine.QuotaMaxAge)}); err != nil {
-			h.log.WarnContext(c.hctx, "could not drop old limits", "runner_id", c.runnerID, "error", err)
-		}
-		if changed {
-			h.publish(events.KindRunner, c.runnerID, nil)
-		}
+	if !gen.AgentType(agentType).Valid() {
+		return
+	}
+	rows := cleanLimits(list, now)
+	if len(rows) == 0 {
+		return
+	}
+	account, err := h.q.GetCapacityAccount(c.hctx, sqlcgen.GetCapacityAccountParams{RunnerID: c.runnerID, AgentType: agentType, Login: login})
+	if err != nil {
+		return // the runner has no capacity of this login
+	}
+	raw, err := json.Marshal(rows)
+	if err != nil {
+		return
+	}
+	windows := make([]string, 0, len(rows))
+	for _, r := range rows {
+		windows = append(windows, r.Window)
+	}
+	// Only a change tells the app to read again: the observation time moves at every heartbeat.
+	changed := limitsChanged(c.lastLimits, agentType+"/"+login, rows)
+	if err := h.q.UpsertProviderLimits(c.hctx, sqlcgen.UpsertProviderLimitsParams{Name: account, Limits: raw, MaxAgeSeconds: int32(engine.QuotaMaxAge.Seconds())}); err != nil {
+		h.log.WarnContext(c.hctx, "could not store the limits", "runner_id", c.runnerID, "error", err)
+		return
+	}
+	// The history is not critical for the connection: a failure is logged.
+	if err := h.recordReadings(c.hctx, account); err != nil {
+		h.log.WarnContext(c.hctx, "could not record the limits", "runner_id", c.runnerID, "error", err)
+	}
+	if err := h.q.DeleteStaleProviderLimits(c.hctx, sqlcgen.DeleteStaleProviderLimitsParams{Name: account, Windows: windows, OlderThan: now.Add(-engine.QuotaMaxAge)}); err != nil {
+		h.log.WarnContext(c.hctx, "could not drop old limits", "runner_id", c.runnerID, "error", err)
+	}
+	if changed {
+		h.publish(events.KindRunner, c.runnerID, nil)
 	}
 }
 

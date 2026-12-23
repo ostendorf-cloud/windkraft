@@ -30,20 +30,28 @@ WHERE id = @id AND deleted_at IS NULL
 RETURNING id;
 
 -- name: DeleteRunnerCapacities :exec
--- Removes the capacities that are not in the list. A capacity that stays keeps its sign-in state.
-DELETE FROM runner_capacities WHERE runner_id = @runner_id AND NOT (agent_type = ANY(@keep::text[]));
+-- Removes the capacities that are not in the list of "agent type/account". A capacity that
+-- stays keeps its sign-in state.
+DELETE FROM runner_capacities WHERE runner_id = @runner_id AND NOT ((agent_type || '/' || COALESCE(account, '')) = ANY(@keep::text[]));
 
 -- name: InsertRunnerCapacities :exec
-INSERT INTO runner_capacities (runner_id, agent_type, slots, account)
-SELECT @runner_id::uuid, unnest(@agent_types::text[]), unnest(@slots::int[]), NULLIF(unnest(@accounts::text[]), '')
-ON CONFLICT (runner_id, agent_type) DO UPDATE
-SET slots = EXCLUDED.slots, account = EXCLUDED.account, updated_at = now();
+-- A capacity that exists keeps its login and its sign-in state. An empty account is stored as none.
+INSERT INTO runner_capacities (runner_id, agent_type, slots, account, login)
+SELECT @runner_id::uuid, unnest(@agent_types::text[]), unnest(@slots::int[]), NULLIF(unnest(@accounts::text[]), ''), unnest(@logins::text[])
+ON CONFLICT (runner_id, agent_type, account) DO UPDATE
+SET slots = EXCLUDED.slots, updated_at = now();
+
+-- name: SetDefaultCapacityAccount :exec
+-- The account of the default login changes and the sign-in state stays. An empty account is none.
+UPDATE runner_capacities
+SET account = NULLIF(@account::text, ''), updated_at = now()
+WHERE runner_id = @runner_id AND agent_type = @agent_type AND login = '';
 
 -- name: ListRunnerCapacities :many
-SELECT runner_id, agent_type, slots, account, sign_in_state, sign_in_kind, sign_in_ends_at, sign_in_reason, sign_in_checked_at
+SELECT runner_id, agent_type, slots, account, login, sign_in_state, sign_in_kind, sign_in_ends_at, sign_in_reason, sign_in_checked_at
 FROM runner_capacities
 WHERE runner_id = ANY(@runner_ids::uuid[])
-ORDER BY runner_id, agent_type;
+ORDER BY runner_id, agent_type, login, account;
 
 -- name: ExistingRunnerIDs :many
 SELECT id
@@ -57,16 +65,28 @@ FROM runners
 WHERE token_hash = @token_hash AND deleted_at IS NULL;
 
 -- name: SetCapacitySignIn :exec
--- The sign-in state a runner reported for one agent type. Nothing else is stored of it.
+-- The sign-in state a runner reported for one login of an agent type. Nothing else is stored of it.
 UPDATE runner_capacities
 SET sign_in_state = @state, sign_in_kind = @kind, sign_in_ends_at = @ends_at, sign_in_reason = @reason, sign_in_checked_at = @checked_at
-WHERE runner_id = @runner_id AND agent_type = @agent_type;
+WHERE runner_id = @runner_id AND agent_type = @agent_type AND login = @login;
 
 -- name: ResetCapacitySignIn :exec
 -- A runner that does not report keeps no old state.
 UPDATE runner_capacities
 SET sign_in_state = 'unknown', sign_in_kind = NULL, sign_in_ends_at = NULL, sign_in_reason = NULL, sign_in_checked_at = NULL
-WHERE runner_id = @runner_id AND NOT (agent_type = ANY(@reported::text[]));
+WHERE runner_id = @runner_id AND NOT ((agent_type || '/' || login) = ANY(@reported::text[]));
+
+-- name: MarkCapacitiesOutdated :execrows
+-- A runner that cannot use a further login says nothing about it: the state names why.
+UPDATE runner_capacities
+SET sign_in_state = 'unknown', sign_in_kind = NULL, sign_in_ends_at = NULL, sign_in_reason = 'runner_outdated', sign_in_checked_at = @checked_at
+WHERE runner_id = @runner_id AND login <> '' AND sign_in_reason IS DISTINCT FROM 'runner_outdated';
+
+-- name: ListFurtherAccounts :many
+-- The accounts of a runner that have a login of their own.
+SELECT agent_type, login FROM runner_capacities
+WHERE runner_id = @runner_id AND login <> ''
+ORDER BY agent_type, login;
 
 -- name: GetRunnerEnabled :one
 SELECT enabled FROM runners WHERE id = @id AND deleted_at IS NULL FOR UPDATE;

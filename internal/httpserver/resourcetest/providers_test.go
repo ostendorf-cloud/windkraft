@@ -516,8 +516,6 @@ func TestAttachAndDetachPutAnAccountOnARunner(t *testing.T) {
 	}
 	// The same account again changes nothing and needs no replace.
 	decode[gen.ProviderAccountRunner](t, e.do(http.MethodPut, url("claude-a"), nil), http.StatusOK)
-	// Another account of the same agent type needs a replace.
-	expectProblem(t, e.do(http.MethodPut, url("claude-b"), nil), http.StatusConflict, gen.InvalidState)
 
 	// An account of another agent type creates the capacity with one slot.
 	got = decode[gen.ProviderAccountRunner](t, e.do(http.MethodPut, url("codex-a"), nil), http.StatusOK)
@@ -878,8 +876,10 @@ func TestAttachingAnAccountAsksAConnectedRunnerForItsSignIn(t *testing.T) {
 		t.Fatalf("asked = %v, want the runner once", asked)
 	}
 
-	// An attach that is refused asks nothing.
+	// An attach that is refused asks nothing. A runner that is too old takes no second account.
+	e.hub.outdated[runner.Id] = true
 	expectProblem(t, e.do(http.MethodPut, "/provider-accounts/claude-a/runners/"+runner.Id.String(), nil), http.StatusConflict, gen.InvalidState)
+	delete(e.hub.outdated, runner.Id)
 	if asked := e.hub.takeSignInAsked(); len(asked) != 0 {
 		t.Fatalf("a refused attach asked %v", asked)
 	}

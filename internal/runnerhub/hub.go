@@ -207,7 +207,7 @@ func (h *Hub) Connected() []engine.ConnectedRunner {
 		if !c.ready.Load() {
 			continue
 		}
-		out = append(out, engine.ConnectedRunner{ID: id, AgentTypes: append([]string(nil), c.agentTypes...)})
+		out = append(out, engine.ConnectedRunner{ID: id, AgentTypes: append([]string(nil), c.agentTypes...), Accounts: c.accounts})
 	}
 	return out
 }
@@ -271,6 +271,10 @@ func (h *Hub) StartRun(_ context.Context, runnerID uuid.UUID, s engine.RunStart)
 	if c == nil || !c.ready.Load() || c.lost[s.RunID] {
 		return engine.ErrRunnerGone
 	}
+	// A runner that cannot use further accounts would run this one on the default login.
+	if s.Login != "" && !c.accounts {
+		return errRunnerOutdated
+	}
 	var readonly []wire.ReadonlyRepository
 	for _, r := range s.ReadonlyRepositories {
 		readonly = append(readonly, wire.ReadonlyRepository{RepositoryURL: r.URL, DefaultBranch: r.DefaultBranch})
@@ -279,7 +283,7 @@ func (h *Hub) StartRun(_ context.Context, runnerID uuid.UUID, s engine.RunStart)
 		Type: wire.TypeStart, RunID: s.RunID, SessionID: s.SessionID, TaskID: s.TaskID, TaskNumber: s.TaskNumber, Branch: s.Branch, BranchPushed: s.BranchPushed,
 		InitiativeID: scratchKey(s),
 		StepKey:      s.StepKey, Resume: s.Resume, RepositoryURL: s.RepositoryURL, DefaultBranch: s.DefaultBranch,
-		AgentType: gen.AgentType(s.AgentType), Model: s.Model, Thinking: s.Thinking, Account: s.Account, Brief: s.Brief,
+		AgentType: gen.AgentType(s.AgentType), Model: s.Model, Thinking: s.Thinking, Account: s.Account, Login: s.Login, Brief: s.Brief,
 		TimeoutSecs: int64(s.TimeoutSeconds), Cols: s.Cols, Rows: s.Rows,
 		ReadonlyRepositories: readonly, ReadToken: s.ReadToken,
 	})

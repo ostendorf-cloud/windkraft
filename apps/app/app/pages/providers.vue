@@ -26,7 +26,7 @@ type AgentType = Schemas['AgentType']
 const adding = ref<AgentType | null>(null)
 const editing = ref<Account | null>(null)
 const removing = ref<Account | null>(null)
-const signingIn = ref<{ runner: Schemas['Runner']; agentType: AgentType } | null>(null)
+const signingIn = ref<{ runner: Schemas['Runner']; agentType: AgentType; account: string } | null>(null)
 const dialogOpen = computed({
   get: () => adding.value !== null || editing.value !== null,
   set: (value: boolean) => {
@@ -111,7 +111,7 @@ async function setIndependent(value: boolean) {
         @add="adding = card.provider"
         @edit="editing = $event"
         @remove="removing = $event"
-        @sign-in="(runner, agentType) => (signingIn = { runner, agentType })"
+        @sign-in="(runner, agentType, account) => (signingIn = { runner, agentType, account })"
       />
       <UiCard data-testid="provider-api-keys">
         <UiCardHeader>
@@ -147,10 +147,11 @@ async function setIndependent(value: boolean) {
       />
       <SignInDialog
         v-if="signingIn"
-        :key="`${signingIn.runner.id}-${signingIn.agentType}`"
+        :key="`${signingIn.runner.id}-${signingIn.agentType}-${signingIn.account}`"
         v-model:open="signInOpen"
         :runner="signingIn.runner"
         :agent-type="signingIn.agentType"
+        :account="signingIn.account"
       />
     </template>
   </ViewFrame>

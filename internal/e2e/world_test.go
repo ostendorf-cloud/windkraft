@@ -97,7 +97,17 @@ type fakeAdapter struct {
 	bin string
 	// agentType is the program the fake stands for. Empty is claude.
 	agentType gen.AgentType
+	// login is the login directory of an account beside the default one.
+	login string
 }
+
+// ForLogin and LoginEnv make the fake a program with several accounts.
+func (a fakeAdapter) ForLogin(dir string) agent.Adapter {
+	a.login = filepath.Base(dir)
+	return a
+}
+
+func (a fakeAdapter) LoginEnv(env []string) []string { return env }
 
 func (a fakeAdapter) Type() gen.AgentType {
 	if a.agentType == "" {
@@ -109,7 +119,7 @@ func (fakeAdapter) Probe() error      { return nil }
 func (fakeAdapter) Resumable() bool   { return true }
 func (fakeAdapter) EnvVars() []string { return agent.Claude{}.EnvVars() }
 func (a fakeAdapter) Command(spec agent.Spec) (agent.Command, error) {
-	return agent.Command{Path: a.bin, Args: []string{"--model", spec.Model, "--session", spec.SessionID, fmt.Sprintf("--resume=%v", spec.Resume)}}, nil
+	return agent.Command{Path: a.bin, Args: []string{"--model", spec.Model, "--session", spec.SessionID, fmt.Sprintf("--resume=%v", spec.Resume), "--login=" + a.login}}, nil
 }
 
 func (fakeAdapter) Limits(context.Context) []agent.Limit { return nil }
@@ -395,6 +405,7 @@ func (w *world) startRunner(token string) {
 		w.t.Fatal(err)
 	}
 	r := runner.New(runner.Options{
+		Home:       w.t.TempDir(),
 		ConnectURL: "ws://" + w.addr + "/v1/runner/connect", Token: rconfig.Secret(token), Version: "0.0.1-e2e", Workspace: ws,
 		Adapters: []agent.Adapter{fakeAdapter{bin: w.fakeBin, agentType: w.program}},
 		AgentEnv: []string{"FAKE_AGENT_DIR"},

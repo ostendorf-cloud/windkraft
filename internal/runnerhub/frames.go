@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -108,13 +109,14 @@ type helloContent struct {
 	Checks     []uuid.UUID
 	Workspaces []uuid.UUID
 	ReadyCheck bool
+	Accounts   bool
 }
 
 // readHelloContent keeps what is usable in a hello: texts are cleaned and cut,
 // lists are cut, entries that make no sense are left out, and agent types are
 // filtered to the ones this server knows, without duplicates.
 func readHelloContent(h *wire.Hello) helloContent {
-	out := helloContent{Version: clean(h.Version, maxVersionLength), ReadyCheck: h.ReadyCheck}
+	out := helloContent{Version: clean(h.Version, maxVersionLength), ReadyCheck: h.ReadyCheck, Accounts: slices.Contains(h.Features, wire.FeatureAccounts)}
 	for _, p := range h.Problems {
 		if len(out.Problems) == maxProblems {
 			break

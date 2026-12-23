@@ -75,12 +75,12 @@ SET state = 'pending', failure_detail = NULL, comment = NULL, attempts = 0, upda
 WHERE id = @id AND state = 'failed';
 
 -- name: InsertMessageSession :one
-INSERT INTO sessions (message_id, step_key, step_name, runner_id, account, agent_type, model, thinking)
-VALUES (@message_id, @step_key, @step_name, @runner_id, @account, @agent_type, @model, @thinking)
+INSERT INTO sessions (message_id, step_key, step_name, runner_id, account, login, agent_type, model, thinking)
+VALUES (@message_id, @step_key, @step_name, @runner_id, @account, @login, @agent_type, @model, @thinking)
 RETURNING id;
 
 -- name: GetAliveMessageSession :one
-SELECT id, runner_id, account, agent_type, model, thinking
+SELECT id, runner_id, account, login, agent_type, model, thinking
 FROM sessions
 WHERE message_id = @message_id AND step_key = @step_key AND NOT ended;
 

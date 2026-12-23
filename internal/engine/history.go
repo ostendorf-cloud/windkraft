@@ -54,24 +54,29 @@ func (t *tick) waitReason(p *placement, runners []*runnerState) Reason {
 	var ofAccount Reason
 	for _, ref := range p.refs {
 		for _, r := range runners {
-			if _, has := r.slots[ref.agentType]; !has || !r.connected || !r.enabled || !r.types[ref.agentType] ||
-				r.accounts[ref.agentType] == "" || !ref.takes(r.accounts[ref.agentType]) {
+			if !r.connected || !r.enabled || !r.types[ref.agentType] {
 				continue
 			}
-			reason := t.reasonFor(p, r, ref)
-			switch {
-			case reason != "":
-				// The refs stand in the order of the choices, so the first choice decides.
-				if ofAccount == "" {
-					ofAccount = reason
+			for _, c := range r.capacities {
+				// An account of its own login needs a runner that can use one.
+				if c.agentType != ref.agentType || c.account == "" || !ref.takes(c.account) || (c.login != "" && !r.further) {
+					continue
 				}
-			case r.notReady:
-				notReady = true
-			case r.refusedUntil != nil && r.refusedUntil.After(t.now):
-				refused = true
-			default:
-				// An account could take the run, so only a slot is missing.
-				return waitNoSlot
+				reason := t.reasonFor(p, c)
+				switch {
+				case reason != "":
+					// The refs stand in the order of the choices, so the first choice decides.
+					if ofAccount == "" {
+						ofAccount = reason
+					}
+				case r.notReady:
+					notReady = true
+				case r.refusedUntil != nil && r.refusedUntil.After(t.now):
+					refused = true
+				default:
+					// An account could take the run, so only a slot is missing.
+					return waitNoSlot
+				}
 			}
 		}
 	}

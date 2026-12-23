@@ -42,6 +42,14 @@ interface Seed {
   openTasks: () => boolean
 }
 
+/** The command of the server that signs an account in on the host: a further one has a login of its own. */
+function commandOf(type: Schemas['AgentType'], further: string | null = null): string | null {
+  if (further) return `windkraft-runner sign-in ${type} ${further}`
+  if (type === 'claude') return 'claude auth login'
+  if (type === 'codex') return 'codex login --device-auth'
+  return type === 'antigravity' ? 'agy login --no-browser' : null
+}
+
 /**
  * A capacity as the server returns it: a new one has not been checked yet and gets the account of its
  * program when there is only one, an old one keeps its account and sign-in, and a new one with 0 slots is
@@ -57,18 +65,24 @@ function withSignIn(
     return fitting.length === 1 ? fitting[0]!.name : null
   }
   const stored = items.filter((item) => item.slots > 0 || known.some((k) => k.agent_type === item.agent_type))
-  return stored.map((item) => ({
-    ...item,
-    account: known.find((k) => k.agent_type === item.agent_type)?.account ?? onlyOf(item.agent_type),
-    sign_in: known.find((k) => k.agent_type === item.agent_type)?.sign_in ?? {
-      state: 'unknown',
-      kind: null,
-      ends_at: null,
-      reason: null,
-      checked_at: null,
-      checking: false,
-    },
-  }))
+  return stored.map((item) => {
+    const before = known.find(
+      (k) => k.agent_type === item.agent_type && (!item.account || k.account === item.account),
+    )
+    return {
+      ...item,
+      account: before?.account ?? onlyOf(item.agent_type),
+      sign_in: before?.sign_in ?? {
+        state: 'unknown',
+        kind: null,
+        ends_at: null,
+        reason: null,
+        checked_at: null,
+        checking: false,
+      },
+      sign_in_command: before ? before.sign_in_command : commandOf(item.agent_type),
+    }
+  })
 }
 
 const page = <T>(items: T[]) => ({ items, next_cursor: null })
@@ -82,7 +96,14 @@ export interface HostScenario {
     /** Another runner that uses the account already. */
     otherRunner?: string
   }[]
-  capacity: { agent_type: Schemas['AgentType']; account: string | null }[]
+  capacity: {
+    agent_type: Schemas['AgentType']
+    account: string | null
+    /** A further account, with a login of its own. */
+    further?: boolean
+    /** A further account on a runner that is too old to use it. */
+    outdated?: boolean
+  }[]
   /** Accounts that have a budget already. */
   budgets?: string[]
 }
@@ -155,7 +176,17 @@ export function createAdmin(seed: Seed) {
     budgets = (scenario.budgets ?? []).map((account) => budgetOf(account, null, 50))
     const host = runners[0]!
     host.agent_types = scenario.capacity.map((item) => item.agent_type)
-    host.capacity = scenario.capacity.map((item) => ({ ...item, slots: 1, sign_in: signInOf('signed_out') }))
+    const signInFor = (item: HostScenario['capacity'][number]): Schemas['RunnerSignIn'] =>
+      item.outdated ? { ...signInOf('unknown'), reason: 'runner_outdated' } : signInOf('signed_out')
+    const commandFor = (item: HostScenario['capacity'][number]) =>
+      commandOf(item.agent_type, item.further ? item.account : null)
+    host.capacity = scenario.capacity.map((item) => ({
+      agent_type: item.agent_type,
+      account: item.account,
+      slots: 1,
+      sign_in: signInFor(item),
+      sign_in_command: commandFor(item),
+    }))
     providerAccounts = scenario.accounts.map((item) => {
       const account = { name: item.name, billing: item.billing ?? ('subscription' as const) }
       const on = scenario.capacity.filter((capacity) => capacity.account === item.name)
@@ -164,8 +195,8 @@ export function createAdmin(seed: Seed) {
         runner_name: host.name,
         agent_type: capacity.agent_type,
         slots: 1,
-        sign_in: signInOf('signed_out'),
-        sign_in_command: 'claude auth login',
+        sign_in: signInFor(capacity),
+        sign_in_command: commandFor(capacity),
       }))
       if (item.otherRunner) {
         used.push({
@@ -193,10 +224,17 @@ export function createAdmin(seed: Seed) {
   }
 
   /** Stores the sign-in state of a capacity, on the runner and under its account. */
-  function report(host: Schemas['Runner'], agentType: Schemas['AgentType'], signIn: Schemas['RunnerSignIn']) {
-    const capacity = host.capacity.find((item) => item.agent_type === agentType)
-    if (capacity) capacity.sign_in = signIn
+  function report(
+    host: Schemas['Runner'],
+    agentType: Schemas['AgentType'],
+    signIn: Schemas['RunnerSignIn'],
+    name?: string | null,
+  ) {
+    for (const capacity of host.capacity) {
+      if (capacity.agent_type === agentType && (!name || capacity.account === name)) capacity.sign_in = signIn
+    }
     for (const account of providerAccounts) {
+      if (name && account.name !== name) continue
       const on = account.runners.find((item) => item.runner_id === host.id && item.agent_type === agentType)
       if (on) on.sign_in = signIn
     }
@@ -206,7 +244,7 @@ export function createAdmin(seed: Seed) {
   function runnerAnswers(state: Schemas['RunnerSignInState']) {
     for (const host of runners) {
       for (const capacity of host.capacity) {
-        if (capacity.sign_in.checking) report(host, capacity.agent_type, signInOf(state))
+        if (capacity.sign_in.checking) report(host, capacity.agent_type, signInOf(state), capacity.account)
       }
     }
   }
@@ -216,7 +254,7 @@ export function createAdmin(seed: Seed) {
     const last = signIns.at(-1)
     if (!last) return
     Object.assign(last, { state: 'succeeded', url: null, user_code: null })
-    report(runners[0]!, last.agent_type, signInOf('signed_in'))
+    report(runners[0]!, last.agent_type, signInOf('signed_in'), last.account || null)
   }
   let runnerLogin: Schemas['RunnerLogin'] = { gh_token_set: false, plugins: [] }
 
@@ -864,6 +902,7 @@ export function createAdmin(seed: Seed) {
       const created = {
         id: next(),
         agent_type: body.agent_type,
+        account: body.account ?? '',
         state: 'waiting',
         url: 'https://auth.openai.com/codex/device',
         user_code: 'WXYZ-12345',
@@ -1053,12 +1092,43 @@ export function createAdmin(seed: Seed) {
             account.provider === found.provider &&
             account.runners.some((r) => r.runner_id === runnerId),
         )
-        // The capacity of the runner holds another account already.
-        const held = host.capacity.find((capacity) => capacity.agent_type === found.provider)
+        const replace = url.searchParams.get('replace') === 'true'
+        const ofProgram = host.capacity.filter((capacity) => capacity.agent_type === found.provider)
+        // The capacity of the default login.
+        let held = ofProgram.find((capacity) => !capacity.sign_in_command?.startsWith('windkraft-runner'))
+        // Without a default login, replacing takes the place of the only account of the program.
+        if (replace && !held && ofProgram.length === 1) {
+          held = ofProgram[0]!
+          const replaced = held.account
+          for (const account of providerAccounts) {
+            if (account.name === replaced && account !== found) {
+              account.runners = account.runners.filter((r) => r.runner_id !== runnerId)
+            }
+          }
+          held.sign_in_command = commandOf(found.provider)
+        }
         const holdsOther = other !== undefined || (!!held?.account && held.account !== found.name)
-        if (holdsOther && url.searchParams.get('replace') !== 'true') return problem(409, 'invalid_state')
-        if (other) other.runners = other.runners.filter((r) => r.runner_id !== runnerId)
-        if (held) held.account = found.name
+        // Claude Code and Codex take a further account beside the others. The other programs hold one.
+        const several = found.provider === 'claude' || found.provider === 'codex'
+        let further: string | null = null
+        if (holdsOther && !replace && !several) return problem(409, 'invalid_state')
+        if (holdsOther && !replace) {
+          further = found.name
+          held = ofProgram.find((capacity) => capacity.account === found.name)
+          if (!held) {
+            held = {
+              agent_type: found.provider,
+              slots: 1,
+              account: found.name,
+              sign_in: signInOf('signed_out'),
+              sign_in_command: commandOf(found.provider, found.name),
+            }
+            host.capacity.push(held)
+          }
+        } else {
+          if (other) other.runners = other.runners.filter((r) => r.runner_id !== runnerId)
+          if (held) held.account = found.name
+        }
         if (!found.runners.some((r) => r.runner_id === runnerId)) {
           found.runners.push({
             runner_id: host.id,
@@ -1073,12 +1143,7 @@ export function createAdmin(seed: Seed) {
               checked_at: null,
               checking: false,
             },
-            sign_in_command:
-              found.provider === 'claude'
-                ? 'claude auth login'
-                : found.provider === 'codex'
-                  ? 'codex login --device-auth'
-                  : null,
+            sign_in_command: commandOf(found.provider, further),
           })
         }
         const onRunner = found.runners.find((r) => r.runner_id === runnerId)!
@@ -1089,6 +1154,11 @@ export function createAdmin(seed: Seed) {
         return { status: 200, body: onRunner }
       }
       if (runnerId && method === 'DELETE') {
+        const host = runners.find((item) => item.id === runnerId)
+        if (host) {
+          const several = host.capacity.filter((c) => c.agent_type === found.provider).length > 1
+          if (several) host.capacity = host.capacity.filter((c) => c.account !== found.name)
+        }
         found.runners = found.runners.filter((r) => r.runner_id !== runnerId)
         return { status: 204, body: null }
       }

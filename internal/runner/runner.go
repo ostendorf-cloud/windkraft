@@ -58,6 +58,9 @@ type Options struct {
 	Workspace *workspace.Workspace
 	// Adapters are the agent programs this runner can start.
 	Adapters []agent.Adapter
+	// Home is the home directory that holds the logins of further accounts. Default: the one
+	// of the user.
+	Home string
 	// AgentEnv names variables of the environment of the runner an agent gets
 	// besides the ones every agent gets.
 	AgentEnv []string
@@ -140,6 +143,9 @@ type Options struct {
 }
 
 func (o *Options) defaults() {
+	if o.Home == "" {
+		o.Home = homeDir()
+	}
 	if o.ReadyInterval <= 0 {
 		o.ReadyInterval = DefaultReadyInterval
 	}
@@ -242,6 +248,7 @@ type Runner struct {
 	jobs      sync.WaitGroup
 	sampler   *metrics.Sampler
 	signIn    signInState
+	further   furtherAccounts
 	ready     *readiness
 	// ghUnread is set while the login of gh cannot be read.
 	ghUnread atomic.Bool
@@ -265,7 +272,7 @@ func New(o Options) *Runner {
 		workCtx: workCtx, cancelWork: cancel,
 		runs: map[uuid.UUID]*run{}, checkJobs: map[uuid.UUID]*checkJob{},
 		accepting: true, cleaning: map[uuid.UUID]bool{},
-		signIn: signInState{sessions: map[gen.AgentType]*signInSession{}},
+		signIn: signInState{sessions: map[signInKey]*signInSession{}},
 		ready:  newReadiness(),
 	}
 }
@@ -558,7 +565,8 @@ func (r *Runner) heartbeat(ctx context.Context, s *session, seconds int, stop co
 		case <-t.C:
 		}
 		// A failed sample never stops the heartbeat: without one it is a plain heartbeat.
-		hb, err := wire.Marshal(wire.Heartbeat{Type: wire.TypeHeartbeat, Metrics: r.sampler.Sample(), Limits: r.limits(ctx), CheckLimits: r.checkLimits()})
+		limits, accountLimits := r.limits(ctx)
+		hb, err := wire.Marshal(wire.Heartbeat{Type: wire.TypeHeartbeat, Metrics: r.sampler.Sample(), Limits: limits, AccountLimits: accountLimits, CheckLimits: r.checkLimits()})
 		if err != nil {
 			hb, _ = wire.Marshal(wire.Heartbeat{Type: wire.TypeHeartbeat})
 		}
@@ -576,21 +584,6 @@ func (r *Runner) heartbeat(ctx context.Context, s *session, seconds int, stop co
 			return
 		}
 	}
-}
-
-// limits returns the limits the adapters read from their programs, per agent type. An adapter
-// that reads none is absent.
-func (r *Runner) limits(ctx context.Context) map[string][]wire.Limit {
-	var out map[string][]wire.Limit
-	for _, a := range r.o.Adapters {
-		if l := a.Limits(ctx); len(l) > 0 {
-			if out == nil {
-				out = map[string][]wire.Limit{}
-			}
-			out[string(a.Type())] = l
-		}
-	}
-	return out
 }
 
 func (r *Runner) buildHello(ctx context.Context) wire.Hello {
@@ -611,7 +604,7 @@ func (r *Runner) buildHello(ctx context.Context) wire.Hello {
 		Type: wire.TypeHello, Protocol: wire.Protocol, Version: clip(r.o.Version, 40),
 		AgentTypes: types, Problems: problems,
 		Runs: []wire.RunReport{}, Checks: []uuid.UUID{}, Workspaces: []uuid.UUID{},
-		ReadyCheck: true,
+		ReadyCheck: true, Features: []string{wire.FeatureAccounts},
 	}
 	r.mu.Lock()
 	for _, run := range r.runs {
@@ -734,6 +727,8 @@ func (r *Runner) dispatch(ctx context.Context, raw []byte) {
 		r.handleCheckCancel(f)
 	case *wire.Cleanup:
 		r.handleCleanup(f)
+	case *wire.Accounts:
+		r.handleAccounts(f) //nolint:contextcheck // the check of the sign-ins belongs to the runner
 	case *wire.SignInCheck:
 		r.checkSignIn()
 	case *wire.SignInStart:

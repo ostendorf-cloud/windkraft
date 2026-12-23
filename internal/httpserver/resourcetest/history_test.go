@@ -189,6 +189,22 @@ func TestSlotsAreRecordedWhenTheyChange(t *testing.T) {
 	step("DELETE FROM runner_capacities", "2 true", "3 true", "3 false", "0 false")
 }
 
+// The history holds the slots of a program, so the slots of its accounts are added up.
+func TestSlotsOfSeveralAccountsAreRecordedAsOneProgram(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	runner := e.runnerWith("r1", true, capacity{"claude", "claude-a", 2})
+	e.secondAccount(runner)
+	for range 3 {
+		e.clock.Advance(time.Second)
+		e.tick()
+	}
+	got := e.strings("SELECT slots || ' ' || enabled FROM runner_slot_changes WHERE runner_id = $1 ORDER BY changed_at, id", runner)
+	if want := []string{"3 true"}; !slices.Equal(got, want) {
+		t.Errorf("slots = %q, want %q", got, want)
+	}
+}
+
 func TestExpiryKeepsOpenStaysAndCurrentSlots(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)

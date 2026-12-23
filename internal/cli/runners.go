@@ -40,7 +40,8 @@ func (c *Client) ReplaceRunner(ctx context.Context, id uuid.UUID, in gen.RunnerW
 }
 
 // RunnerWrite copies the fields of a read runner that a write takes: the name, whether it is
-// enabled, whether its runs read, and every capacity with its slots.
+// enabled, whether its runs read, and every capacity with its slots. A capacity names its account
+// only when its agent type has several, so that the server knows which one is meant.
 func RunnerWrite(r gen.Runner) gen.RunnerWrite {
 	w := gen.RunnerWrite{
 		Name:       r.Name,
@@ -48,10 +49,18 @@ func RunnerWrite(r gen.Runner) gen.RunnerWrite {
 		ReadAccess: r.ReadAccess,
 		Capacity:   make([]gen.RunnerCapacity, 0, len(r.Capacity)),
 	}
+	count := map[gen.AgentType]int{}
+	for _, c := range r.Capacity {
+		count[c.AgentType]++
+	}
 	for _, c := range r.Capacity {
 		// A capacity that stays keeps its account on the server: the account of an agent type is set with
 		// `providers attach`.
-		w.Capacity = append(w.Capacity, gen.RunnerCapacity{AgentType: c.AgentType, Slots: c.Slots})
+		entry := gen.RunnerCapacity{AgentType: c.AgentType, Slots: c.Slots}
+		if count[c.AgentType] > 1 {
+			entry.Account = c.Account
+		}
+		w.Capacity = append(w.Capacity, entry)
 	}
 	return w
 }
@@ -152,17 +161,20 @@ func (t *TokenFile) Write(token string) error {
 // maxRunningSessions is the most running sessions the client reads to count the slots in use.
 const maxRunningSessions = 1000
 
-// SlotSetting is the number of slots of one agent type.
+// SlotSetting is the number of slots of one agent type, or of one of its accounts.
 type SlotSetting struct {
 	AgentType gen.AgentType
-	Slots     int
+	// Account is empty for the only account of the agent type.
+	Account string
+	Slots   int
 }
 
-// ParseSlots reads settings such as claude=2. A value may hold a comma list. An unknown agent type,
-// a number outside 0 to 50 and a type twice are errors.
+// ParseSlots reads settings such as claude=2 and codex:work-2=1. A value may hold a comma list. An
+// unknown agent type, a number outside 0 to 50 and the same type or account twice are errors. So is a
+// type that is named both with and without an account.
 func ParseSlots(values []string) ([]SlotSetting, error) {
 	var out []SlotSetting
-	seen := map[gen.AgentType]bool{}
+	seen := map[gen.AgentType]map[string]bool{}
 	for _, v := range values {
 		for _, part := range strings.Split(v, ",") {
 			part = strings.TrimSpace(part)
@@ -173,6 +185,8 @@ func ParseSlots(values []string) ([]SlotSetting, error) {
 			if !ok {
 				return nil, fmt.Errorf("the slots %q are not <agent type>=<number>, for example claude=2", part)
 			}
+			name, account, hasAccount := strings.Cut(name, ":")
+			account = strings.TrimSpace(account)
 			t := gen.AgentType(strings.TrimSpace(name))
 			if !t.Valid() {
 				return nil, fmt.Errorf("the agent type %q is unknown: use %s", t, agentTypeList())
@@ -181,11 +195,22 @@ func ParseSlots(values []string) ([]SlotSetting, error) {
 			if err != nil || slots < 0 || slots > MaxSlots {
 				return nil, fmt.Errorf("the slots of %s are %q: use a whole number from 0 to %d", t, n, MaxSlots)
 			}
-			if seen[t] {
-				return nil, fmt.Errorf("the agent type %s is named twice", t)
+			if hasAccount && account == "" {
+				return nil, fmt.Errorf("the slots %q name no account: write %s=<number> or %s:<account>=<number>", part, t, t)
 			}
-			seen[t] = true
-			out = append(out, SlotSetting{AgentType: t, Slots: slots})
+			if seen[t] == nil {
+				seen[t] = map[string]bool{}
+			}
+			switch {
+			case seen[t][account] && account == "":
+				return nil, fmt.Errorf("the agent type %s is named twice", t)
+			case seen[t][account]:
+				return nil, fmt.Errorf("the account %s of %s is named twice", account, t)
+			case len(seen[t]) > 0 && (account == "" || seen[t][""]):
+				return nil, fmt.Errorf("the agent type %s is named with and without an account", t)
+			}
+			seen[t][account] = true
+			out = append(out, SlotSetting{AgentType: t, Account: account, Slots: slots})
 		}
 	}
 	return out, nil
@@ -202,21 +227,53 @@ func agentTypeList() string {
 	return strings.Join(names, ", ")
 }
 
-// ApplySlots sets the slots of the named agent types. A type the runner has changes its slots and
-// keeps its account, a new type is appended. Every other capacity stays as it is.
-func ApplySlots(w *gen.RunnerWrite, set []SlotSetting) {
+// ApplySlots sets the slots of the named agent types and accounts. A capacity the runner has changes
+// its slots and keeps its account, a new one is appended. Every other capacity stays as it is. A type
+// without an account is an error when the runner has several accounts of it.
+func ApplySlots(w *gen.RunnerWrite, set []SlotSetting) error {
 	for _, s := range set {
-		found := false
+		var ofType []int
 		for i := range w.Capacity {
 			if w.Capacity[i].AgentType == s.AgentType {
-				w.Capacity[i].Slots = s.Slots
-				found = true
+				ofType = append(ofType, i)
 			}
 		}
-		if !found {
+		if s.Account == "" {
+			if len(ofType) > 1 {
+				names := make([]string, 0, len(ofType))
+				for _, i := range ofType {
+					if a := w.Capacity[i].Account; a != nil {
+						names = append(names, *a)
+					}
+				}
+				return fmt.Errorf("the runner has several accounts of %s: %s. Name one, such as %s:%s=%d",
+					s.AgentType, strings.Join(names, ", "), s.AgentType, names[0], s.Slots)
+			}
+			if len(ofType) == 1 {
+				w.Capacity[ofType[0]].Slots = s.Slots
+				continue
+			}
 			w.Capacity = append(w.Capacity, gen.RunnerCapacity{AgentType: s.AgentType, Slots: s.Slots})
+			continue
 		}
+		account := s.Account
+		i := slices.IndexFunc(w.Capacity, func(c gen.RunnerCapacity) bool {
+			return c.AgentType == s.AgentType && c.Account != nil && *c.Account == account
+		})
+		switch {
+		case i >= 0:
+		case len(ofType) == 1 && w.Capacity[ofType[0]].Account == nil:
+			// The only capacity of the type is written without its account. The server checks the name.
+			i = ofType[0]
+			w.Capacity[i].Account = &account
+		default:
+			// The server refuses an account the runner does not have.
+			w.Capacity = append(w.Capacity, gen.RunnerCapacity{AgentType: s.AgentType, Account: &account})
+			i = len(w.Capacity) - 1
+		}
+		w.Capacity[i].Slots = s.Slots
 	}
+	return nil
 }
 
 // ParseMetricsRange checks a range of the metrics. An empty text is the default, 24h.

@@ -637,9 +637,9 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start, earlier [
 		fail("invalid start frame: %v", err)
 		return
 	}
-	adapter, ok := r.adapters[f.AgentType]
-	if !ok {
-		fail("agent type %s is not available on this runner", f.AgentType)
+	adapter, err := r.adapterFor(f.AgentType, f.Login)
+	if err != nil {
+		fail("%v", err)
 		return
 	}
 	// An earlier run of the task may still be ending, for example one the server
@@ -974,7 +974,7 @@ func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adap
 	cmd := exec.CommandContext(ctx, command.Path, command.Args...) //nolint:gosec // the program comes from the adapter, the arguments passed the allow list
 	cmd.Dir = prep.Worktree
 	allow := r.envAllow(adapter)
-	cmd.Env = agentEnv(r.o.Workspace.BaseEnv(), allow, prep, r.o.ServerURL, f.ReadToken, f.RunID)
+	cmd.Env = loginEnv(adapter, agentEnv(r.o.Workspace.BaseEnv(), allow, prep, r.o.ServerURL, f.ReadToken, f.RunID))
 	done := func() {}
 	if r.o.Usage {
 		sink, err := startUsageSink(ctx, run.runDir(), run.log)
@@ -984,7 +984,7 @@ func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adap
 		} else {
 			done = func() { sink.Close(ctx, r.o.UsageGrace) }
 			if env := adapter.TelemetryEnv(sink.Endpoint()); len(env) > 0 {
-				cmd.Env = agentEnv(r.o.Workspace.BaseEnv(), allow, prep, r.o.ServerURL, f.ReadToken, f.RunID, env...)
+				cmd.Env = loginEnv(adapter, agentEnv(r.o.Workspace.BaseEnv(), allow, prep, r.o.ServerURL, f.ReadToken, f.RunID, env...))
 			}
 		}
 	}

@@ -476,7 +476,7 @@ func TestRemoveDeletesTheRunnerAndKeepsThePackages(t *testing.T) {
 	}
 	for _, p := range []string{
 		"/var/lib/windkraft", "/var/lib/windkraft/work", "/etc/windkraft-runner", "/etc/windkraft-runner/config.yaml", "/etc/windkraft-runner/token",
-		"/opt/windkraft-runner", "/opt/windkraft-runner/current", "/usr/local/bin/codex", "/usr/local/bin/agy", "/usr/local/bin/uv",
+		"/opt/windkraft-runner", "/opt/windkraft-runner/current", "/usr/local/bin/codex", "/usr/local/bin/agy", "/usr/local/bin/uv", "/usr/local/bin/windkraft-runner",
 		"/etc/systemd/system/windkraft-runner.service", "/etc/systemd/system/windkraft-plugins-update.service", "/etc/systemd/system/windkraft-plugins-update.timer",
 		"/etc/systemd/system/windkraft-mise-prune.service", "/etc/systemd/system/windkraft-mise-prune.timer",
 	} {
@@ -520,6 +520,7 @@ func TestRemoveIsPathSafe(t *testing.T) {
 		"rm -f -- '/usr/local/bin/codex'",
 		"rm -f -- '/usr/local/bin/agy'",
 		"rm -f -- '/usr/local/bin/uv'",
+		"rm -f -- '/usr/local/bin/windkraft-runner'",
 		"rm -f -- '/etc/systemd/system/windkraft-runner.service' '/opt/windkraft-runner/plugins-update' '/etc/systemd/system/windkraft-plugins-update.service' '/etc/systemd/system/windkraft-plugins-update.timer' '/etc/systemd/system/windkraft-mise-prune.service' '/etc/systemd/system/windkraft-mise-prune.timer'",
 		"userdel -r windkraft",
 		"systemctl disable --now windkraft-runner.service windkraft-plugins-update.timer windkraft-mise-prune.timer",
@@ -749,5 +750,23 @@ func TestUpdateCheckThatErrorsDoesNotApplyAndSaysTheRunnerStaysDisabled(t *testi
 		if strings.Contains(c, "apt-get") {
 			t.Errorf("the apply ran after a failed check: %s", c)
 		}
+	}
+}
+
+// A person signs a further account in with windkraft-runner, so the setup puts it on the PATH, and
+// a host that was set up before gets the link with the next update.
+func TestSetupPutsTheRunnerOnThePath(t *testing.T) {
+	r := newRig(t, "0.7.1")
+	r.setUp()
+	const link = "/usr/local/bin/windkraft-runner"
+	if !r.fake.Exists(link) {
+		t.Fatal("the setup made no link")
+	}
+	r.fake.Remove(link)
+	if steps, ok := r.update(t.Context()); !ok {
+		t.Fatalf("update failed: %+v", failedStep(steps))
+	}
+	if !r.fake.Exists(link) {
+		t.Error("the update did not make the missing link")
 	}
 }

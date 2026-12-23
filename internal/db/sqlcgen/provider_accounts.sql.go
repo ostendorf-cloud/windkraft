@@ -83,16 +83,17 @@ func (q *Queries) CreateProviderAccount(ctx context.Context, arg CreateProviderA
 }
 
 const deleteCapacity = `-- name: DeleteCapacity :exec
-DELETE FROM runner_capacities WHERE runner_id = $1 AND agent_type = $2
+DELETE FROM runner_capacities WHERE runner_id = $1 AND agent_type = $2 AND account = $3::text
 `
 
 type DeleteCapacityParams struct {
 	RunnerID  uuid.UUID
 	AgentType string
+	Account   string
 }
 
 func (q *Queries) DeleteCapacity(ctx context.Context, arg DeleteCapacityParams) error {
-	_, err := q.db.Exec(ctx, deleteCapacity, arg.RunnerID, arg.AgentType)
+	_, err := q.db.Exec(ctx, deleteCapacity, arg.RunnerID, arg.AgentType, arg.Account)
 	return err
 }
 
@@ -124,26 +125,21 @@ func (q *Queries) DeleteStaleProviderLimits(ctx context.Context, arg DeleteStale
 	return err
 }
 
-const getCapacity = `-- name: GetCapacity :one
-SELECT agent_type, slots, account FROM runner_capacities WHERE runner_id = $1 AND agent_type = $2
+const ensureCapacitySlot = `-- name: EnsureCapacitySlot :exec
+UPDATE runner_capacities
+SET slots = GREATEST(slots, 1), updated_at = now()
+WHERE runner_id = $1 AND agent_type = $2 AND account = $3::text
 `
 
-type GetCapacityParams struct {
+type EnsureCapacitySlotParams struct {
 	RunnerID  uuid.UUID
 	AgentType string
+	Account   string
 }
 
-type GetCapacityRow struct {
-	AgentType string
-	Slots     int32
-	Account   *string
-}
-
-func (q *Queries) GetCapacity(ctx context.Context, arg GetCapacityParams) (GetCapacityRow, error) {
-	row := q.db.QueryRow(ctx, getCapacity, arg.RunnerID, arg.AgentType)
-	var i GetCapacityRow
-	err := row.Scan(&i.AgentType, &i.Slots, &i.Account)
-	return i, err
+func (q *Queries) EnsureCapacitySlot(ctx context.Context, arg EnsureCapacitySlotParams) error {
+	_, err := q.db.Exec(ctx, ensureCapacitySlot, arg.RunnerID, arg.AgentType, arg.Account)
+	return err
 }
 
 const getProviderAccount = `-- name: GetProviderAccount :one
@@ -186,6 +182,30 @@ func (q *Queries) GetProviderAccountFamily(ctx context.Context, name string) (st
 	var family string
 	err := row.Scan(&family)
 	return family, err
+}
+
+const insertCapacity = `-- name: InsertCapacity :exec
+INSERT INTO runner_capacities (runner_id, agent_type, slots, account, login)
+VALUES ($1, $2, $3, $4::text, $5)
+`
+
+type InsertCapacityParams struct {
+	RunnerID  uuid.UUID
+	AgentType string
+	Slots     int32
+	Account   string
+	Login     string
+}
+
+func (q *Queries) InsertCapacity(ctx context.Context, arg InsertCapacityParams) error {
+	_, err := q.db.Exec(ctx, insertCapacity,
+		arg.RunnerID,
+		arg.AgentType,
+		arg.Slots,
+		arg.Account,
+		arg.Login,
+	)
+	return err
 }
 
 const listAccountFamilies = `-- name: ListAccountFamilies :many
@@ -267,7 +287,7 @@ func (q *Queries) ListAccountNamesOfFamily(ctx context.Context, family string) (
 }
 
 const listAccountRunners = `-- name: ListAccountRunners :many
-SELECT c.account::text AS account, c.runner_id, r.name AS runner_name, c.agent_type, c.slots,
+SELECT c.account::text AS account, c.login, c.runner_id, r.name AS runner_name, c.agent_type, c.slots,
        c.sign_in_state, c.sign_in_kind, c.sign_in_ends_at, c.sign_in_reason, c.sign_in_checked_at
 FROM runner_capacities c
 JOIN runners r ON r.id = c.runner_id
@@ -277,6 +297,7 @@ ORDER BY c.account, r.name, c.agent_type
 
 type ListAccountRunnersRow struct {
 	Account         string
+	Login           string
 	RunnerID        uuid.UUID
 	RunnerName      string
 	AgentType       string
@@ -300,6 +321,7 @@ func (q *Queries) ListAccountRunners(ctx context.Context) ([]ListAccountRunnersR
 		var i ListAccountRunnersRow
 		if err := rows.Scan(
 			&i.Account,
+			&i.Login,
 			&i.RunnerID,
 			&i.RunnerName,
 			&i.AgentType,
@@ -440,6 +462,44 @@ func (q *Queries) ListProviderLimits(ctx context.Context) ([]ListProviderLimitsR
 	return items, nil
 }
 
+const listTypeCapacities = `-- name: ListTypeCapacities :many
+SELECT account, login, slots FROM runner_capacities
+WHERE runner_id = $1 AND agent_type = $2
+ORDER BY login, account
+`
+
+type ListTypeCapacitiesParams struct {
+	RunnerID  uuid.UUID
+	AgentType string
+}
+
+type ListTypeCapacitiesRow struct {
+	Account *string
+	Login   string
+	Slots   int32
+}
+
+// The accounts of one agent type on a runner, the default login first.
+func (q *Queries) ListTypeCapacities(ctx context.Context, arg ListTypeCapacitiesParams) ([]ListTypeCapacitiesRow, error) {
+	rows, err := q.db.Query(ctx, listTypeCapacities, arg.RunnerID, arg.AgentType)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTypeCapacitiesRow{}
+	for rows.Next() {
+		var i ListTypeCapacitiesRow
+		if err := rows.Scan(&i.Account, &i.Login, &i.Slots); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listWorkflowsNamingAccount = `-- name: ListWorkflowsNamingAccount :many
 SELECT w.name
 FROM workflows w
@@ -489,25 +549,47 @@ func (q *Queries) LockProviderAccounts(ctx context.Context) error {
 	return err
 }
 
-const setCapacityAccount = `-- name: SetCapacityAccount :exec
-INSERT INTO runner_capacities (runner_id, agent_type, slots, account)
-VALUES ($1, $2, 1, $3)
-ON CONFLICT (runner_id, agent_type) DO UPDATE
-SET account = EXCLUDED.account,
-    slots = GREATEST(runner_capacities.slots, 1),
-    -- A capacity without an account keeps its sign-in state: the login on the host is the same.
-    sign_in_state = CASE WHEN COALESCE(runner_capacities.account, EXCLUDED.account) = EXCLUDED.account THEN runner_capacities.sign_in_state ELSE 'unknown' END,
+const replaceDefaultCapacityAccount = `-- name: ReplaceDefaultCapacityAccount :exec
+UPDATE runner_capacities
+SET account = $1::text, slots = GREATEST(slots, 1),
+    sign_in_state = CASE WHEN COALESCE(account, $1::text) = $1::text THEN sign_in_state ELSE 'unknown' END,
     updated_at = now()
+WHERE runner_id = $2 AND agent_type = $3 AND login = ''
 `
 
-type SetCapacityAccountParams struct {
+type ReplaceDefaultCapacityAccountParams struct {
+	Account   string
 	RunnerID  uuid.UUID
 	AgentType string
-	Account   *string
 }
 
-func (q *Queries) SetCapacityAccount(ctx context.Context, arg SetCapacityAccountParams) error {
-	_, err := q.db.Exec(ctx, setCapacityAccount, arg.RunnerID, arg.AgentType, arg.Account)
+// Another account takes the default login. A capacity without an account keeps its sign-in state:
+// the login on the host is the same.
+func (q *Queries) ReplaceDefaultCapacityAccount(ctx context.Context, arg ReplaceDefaultCapacityAccountParams) error {
+	_, err := q.db.Exec(ctx, replaceDefaultCapacityAccount, arg.Account, arg.RunnerID, arg.AgentType)
+	return err
+}
+
+const setCapacitySlots = `-- name: SetCapacitySlots :exec
+UPDATE runner_capacities
+SET slots = $1, updated_at = now()
+WHERE runner_id = $2 AND agent_type = $3 AND account = $4::text
+`
+
+type SetCapacitySlotsParams struct {
+	Slots     int32
+	RunnerID  uuid.UUID
+	AgentType string
+	Account   string
+}
+
+func (q *Queries) SetCapacitySlots(ctx context.Context, arg SetCapacitySlotsParams) error {
+	_, err := q.db.Exec(ctx, setCapacitySlots,
+		arg.Slots,
+		arg.RunnerID,
+		arg.AgentType,
+		arg.Account,
+	)
 	return err
 }
 

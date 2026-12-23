@@ -43,8 +43,8 @@ var SignInReasons = []string{
 
 // Limits of the sign-in frames.
 const (
-	// MaxSignInStatuses is how many agent types a status frame lists at most.
-	MaxSignInStatuses = 20
+	// MaxSignInStatuses is how many logins a status frame lists at most: the default ones and the further accounts.
+	MaxSignInStatuses = MaxAccounts + 20
 	// MaxSignInURL is the longest link of a prompt.
 	MaxSignInURL = 500
 	// SignInLimit is how long a sign-in lasts at most.
@@ -66,10 +66,12 @@ func HasWebSignIn(t gen.AgentType) bool { _, ok := SignInURLHosts[t]; return ok 
 // SignInStatusEntry is the sign-in state of one agent type.
 type SignInStatusEntry struct {
 	AgentType gen.AgentType `json:"agent_type"`
-	State     string        `json:"state"`
-	Kind      string        `json:"kind,omitempty"`
-	EndsAt    *time.Time    `json:"ends_at,omitempty"`
-	Reason    string        `json:"reason,omitempty"`
+	// Login is empty for the default login.
+	Login  string     `json:"login,omitempty"`
+	State  string     `json:"state"`
+	Kind   string     `json:"kind,omitempty"`
+	EndsAt *time.Time `json:"ends_at,omitempty"`
+	Reason string     `json:"reason,omitempty"`
 }
 
 // SignInStatus reports the sign-in state of every agent type of the runner.
@@ -108,6 +110,8 @@ type SignInStart struct {
 	Type      string        `json:"type"`
 	SignInID  uuid.UUID     `json:"sign_in_id"`
 	AgentType gen.AgentType `json:"agent_type"`
+	// Login is empty for the default login.
+	Login string `json:"login,omitempty"`
 }
 
 // SignInCancel ends a sign-in.
@@ -123,6 +127,9 @@ func (e SignInStatusEntry) Validate() error {
 	var errs []error
 	if !e.AgentType.Valid() {
 		errs = append(errs, fmt.Errorf("unknown agent type %q", e.AgentType))
+	}
+	if e.Login != "" && !ValidLogin(e.Login) {
+		errs = append(errs, errors.New("login does not match the pattern"))
 	}
 	if e.State != SignedIn && e.State != SignedOut && e.State != Unknown {
 		errs = append(errs, errors.New("state is not signed_in, signed_out or unknown"))
@@ -140,7 +147,7 @@ func (e SignInStatusEntry) Validate() error {
 // entries that pass: see Valid.
 func (s *SignInStatus) Validate() error {
 	if len(s.Statuses) > MaxSignInStatuses {
-		return fmt.Errorf("sign_in_status lists more than %d agent types", MaxSignInStatuses)
+		return fmt.Errorf("sign_in_status lists more than %d logins", MaxSignInStatuses)
 	}
 	var errs []error
 	for i, e := range s.Statuses {
@@ -151,14 +158,14 @@ func (s *SignInStatus) Validate() error {
 	return errors.Join(errs...)
 }
 
-// Valid returns the entries of a status frame that pass, at most one per agent type.
+// Valid returns the entries of a status frame that pass, at most one per agent type and login.
 func (s *SignInStatus) Valid() []SignInStatusEntry {
 	var out []SignInStatusEntry
 	for i, e := range s.Statuses {
 		if i >= MaxSignInStatuses {
 			break
 		}
-		if e.Validate() != nil || slices.ContainsFunc(out, func(o SignInStatusEntry) bool { return o.AgentType == e.AgentType }) {
+		if e.Validate() != nil || slices.ContainsFunc(out, func(o SignInStatusEntry) bool { return o.AgentType == e.AgentType && o.Login == e.Login }) {
 			continue
 		}
 		out = append(out, e)
@@ -222,6 +229,9 @@ func (s *SignInStart) Validate() error {
 	var errs []error
 	if s.SignInID == uuid.Nil {
 		errs = append(errs, errors.New("sign_in_id is required"))
+	}
+	if s.Login != "" && !ValidLogin(s.Login) {
+		errs = append(errs, errors.New("login does not match the pattern"))
 	}
 	if !HasWebSignIn(s.AgentType) {
 		errs = append(errs, fmt.Errorf("agent type %q has no sign-in from the app", s.AgentType))

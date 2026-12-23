@@ -1057,10 +1057,11 @@ paths:
         `codex login --device-auth`. The answer is the sign-in in the state `starting`. The link and the one-time
         code appear in it, in the state `waiting`, once the program printed them: read the sign-in again or wait
         for the runner event. The person enters the code at the vendor, nothing goes back through the server.
+        With `account` the sign-in is the one of that account of the runner, else of the default login.
         The server keeps the link and the code in memory for at most 15 minutes. They are never stored or logged.
         Only Codex has a sign-in from the app. The answer is `409` when the runner is not connected or a sign-in
-        of this agent type runs, and `422` when the agent type has no sign-in from the app or the runner does not
-        have the agent program or does not report sign-in state.
+        of this account runs, and `422` when the agent type has no sign-in from the app, the runner does not
+        have the agent program or the account or does not report sign-in state.
       requestBody:
         required: true
         content:
@@ -2783,15 +2784,18 @@ paths:
       operationId: attachProviderAccount
       summary: Put an account on a runner
       description: |
-        Sets the account of the capacity of the runner for the agent type of the account, and creates that
-        capacity with 1 slot when the runner has none. A capacity that holds another account is refused with a
-        conflict unless `replace` is true, because a host keeps one login per agent type. The answer holds the
-        sign-in state and the command to sign in on the host. A connected runner is asked for its sign-in at
-        once, and `sign_in.checking` is true until it answers.
+        Puts the account on the runner for the agent type of the account, with 1 slot when it is new. A runner can
+        hold several accounts of Claude Code and of Codex: the account is added beside the others. The first one of a
+        program uses its default login, every further one a login directory of its own on the host. For Antigravity
+        and OpenCode a runner holds one account, and a second one is a conflict unless `replace` is true. With
+        `replace` the account takes the place of the account with the default login. A further account on a connected
+        runner that is too old for it is a conflict. The answer holds the sign-in state and the command to sign in on
+        the host. A
+        connected runner is asked for its sign-in at once, and `sign_in.checking` is true until it answers.
       parameters:
         - name: replace
           in: query
-          description: Replace the account the capacity holds now.
+          description: Replace the account that uses the default login of the program. When no account uses it, replace the only account of the program on the runner.
           schema: { type: boolean, default: false }
       responses:
         "200":
@@ -2804,7 +2808,9 @@ paths:
       tags: [scheduler]
       operationId: detachProviderAccount
       summary: Take an account off a runner
-      description: Removes the capacity of the runner that holds the account. A running run of it finishes.
+      description: |
+        Removes the capacity of the runner that holds the account. The other accounts stay. A running run of it
+        finishes. The login stays on the host.
       responses:
         "204": { description: The account is off the runner. }
         default: { $ref: "#/components/responses/Problem" }
@@ -2955,6 +2961,11 @@ paths:
         Clean-up: the server sends `RunnerCleanup` when a task is done,
         canceled or rebound, also for a workspace of the hello that belongs to
         such a task. The runner answers `RunnerCleanupFinished`.
+
+        Several accounts of one program: a frame names a login. Without `login` it means the default login of the
+        program, any other value is the name of an account with a login directory of its own on the host. A runner
+        that can use one says so with the feature `accounts` in its hello. The server sends it `RunnerAccounts`
+        after the welcome and after each change, and it never sends a frame with a `login` to another runner.
       security:
         - runner: []
       responses:
@@ -3662,15 +3673,20 @@ components:
     RunnerCapacity:
       type: object
       description: |
-        How many runs of one agent type the runner runs at once. The account of a capacity is not part of it: a
+        How many runs of one account the runner runs at once. The account of a capacity is not part of it: a
         capacity that has an account keeps it. A new capacity, and one without an account that is written again,
         gets the only account of the family of its program. With none or several it has no account, and no run
-        starts on it. No account is created. A new capacity with 0 slots is not stored. Set the account on the
-        Providers page or with `PUT /provider-accounts/{name}/runners/{runner_id}`.
+        starts on it. No account is created. A new capacity with 0 slots is not stored. Accounts are put on and
+        replaced on the Providers page or with `PUT /provider-accounts/{name}/runners/{runner_id}`. A runner can
+        hold several accounts of Claude Code and of Codex: `account` then says which one is meant. An entry
+        without it means the only account of that agent type. When the runner has several, the answer is `422`
+        and names them, so a client that does not know of them cannot remove one by accident. An account the
+        runner does not have is a `422` too.
       required: [agent_type, slots]
       properties:
         agent_type: { $ref: "#/components/schemas/AgentType" }
         slots: { type: integer, minimum: 0, maximum: 50, example: 2 }
+        account: { type: string, maxLength: 60, pattern: "^[a-z0-9][a-z0-9._-]*$", example: claude-a }
     RunnerSignInState:
       type: string
       enum: [signed_in, signed_out, unknown]
@@ -3701,22 +3717,32 @@ components:
         reason:
           type: string
           nullable: true
-          description: A fixed code that says why the state is not `signed_in`, such as `not_signed_in`, `status_failed` or `status_timeout`.
+          description: A fixed code that says why the state is not `signed_in`, such as `not_signed_in`, `status_failed`, `status_timeout` or `runner_outdated`. `runner_outdated` means the runner is too old to use a further account.
         checked_at: { type: string, format: date-time, nullable: true, description: When the server received the state. }
     RunnerCapacityState:
       type: object
       description: A capacity of a runner with the sign-in state of its host. Read only.
-      required: [agent_type, slots, account, sign_in]
+      required: [agent_type, slots, account, sign_in, sign_in_command]
       properties:
         agent_type: { $ref: "#/components/schemas/AgentType" }
         slots: { type: integer, minimum: 0, maximum: 50, example: 2 }
         account: { type: string, nullable: true, example: claude-a, description: "`null` means no account, and no run starts." }
         sign_in: { $ref: "#/components/schemas/RunnerSignIn" }
+        sign_in_command:
+          type: string
+          nullable: true
+          description: The command to run on the host to sign this account in. `null` for a program that has none.
+          example: windkraft-runner sign-in claude work-2
     SignInStart:
       type: object
       required: [agent_type]
       properties:
         agent_type: { $ref: "#/components/schemas/AgentType" }
+        account:
+          type: string
+          maxLength: 60
+          pattern: "^[a-z0-9][a-z0-9._-]*$"
+          description: The account to sign in. Without it, the account with the default login of the program.
     SignInProgress:
       type: string
       description: |
@@ -3726,10 +3752,11 @@ components:
     SignIn:
       type: object
       description: A sign-in to an agent program that the runner runs on its host. It lives in the memory of the server.
-      required: [id, agent_type, state, url, user_code, expires_at, reason]
+      required: [id, agent_type, account, state, url, user_code, expires_at, reason]
       properties:
         id: { type: string, format: uuid }
         agent_type: { $ref: "#/components/schemas/AgentType" }
+        account: { type: string, description: "The account that signs in. Empty when the runner has none for the default login." }
         state: { $ref: "#/components/schemas/SignInProgress" }
         url: { type: string, nullable: true, description: "The link of the vendor. Set while the state is `waiting`." }
         user_code:
@@ -3866,7 +3893,7 @@ components:
           description: Whether the runs of this runner get a read-only token for this API, in the variable WINDKRAFT_TOKEN.
         capacity:
           type: array
-          maxItems: 10
+          maxItems: 100
           items: { $ref: "#/components/schemas/RunnerCapacity" }
     RunnerWithToken:
       type: object
@@ -5216,7 +5243,7 @@ components:
           type: string
           nullable: true
           description: The command to run on the host to sign in. `null` for a program that has none.
-          example: claude /login
+          example: claude auth login
     ProviderAccountList:
       type: object
       required: [items, known_models, thinking_levels]
@@ -6341,6 +6368,13 @@ components:
         ready_check:
           type: boolean
           description: This runner checks its host itself and sends `RunnerReady`. Without it the server clears `not_ready`.
+        features:
+          type: array
+          maxItems: 20
+          description: |
+            What the runner can do beyond the protocol version. `accounts`: it can use further accounts of one
+            program, each with a login directory of its own.
+          items: { type: string, maxLength: 40 }
     RunnerRunOffset:
       type: object
       required: [run_id, received_offset]
@@ -6393,6 +6427,20 @@ components:
           description: >-
             The sum of all waits of the check so far, with the one that runs now up to `until`. It extends the
             deadline of the check by at most 6 hours.
+        account_limits:
+          type: array
+          maxItems: 100
+          description: The limits of the further accounts, one entry for each login.
+          items:
+            type: object
+            required: [login, agent_type, limits]
+            properties:
+              login: { type: string, maxLength: 60 }
+              agent_type: { $ref: "#/components/schemas/AgentType" }
+              limits:
+                type: array
+                maxItems: 24
+                items: { type: object }
     RunnerMetricsSample:
       type: object
       description: >-
@@ -6436,6 +6484,7 @@ components:
         agent_type: { $ref: "#/components/schemas/AgentType" }
         model: { type: string, description: The model to start the program with. Empty for the default of the program. }
         account: { type: string, description: The provider account the run uses. }
+        login: { type: string, description: The login directory of the account. Absent for the default login. }
         brief:
           type: string
           description: The full text of the brief.
@@ -6608,12 +6657,13 @@ components:
         type: { type: string, enum: [sign_in_status] }
         statuses:
           type: array
-          maxItems: 20
+          maxItems: 120
           items:
             type: object
             required: [agent_type, state]
             properties:
               agent_type: { $ref: "#/components/schemas/AgentType" }
+              login: { type: string, maxLength: 60, description: Absent for the default login. }
               state: { $ref: "#/components/schemas/RunnerSignInState" }
               kind: { $ref: "#/components/schemas/RunnerSignInKind" }
               ends_at: { type: string, format: date-time }
@@ -6648,6 +6698,7 @@ components:
         type: { type: string, enum: [sign_in_start] }
         sign_in_id: { type: string, format: uuid }
         agent_type: { $ref: "#/components/schemas/AgentType" }
+        login: { type: string, maxLength: 60, description: Absent for the default login. }
     RunnerSignInCancel:
       type: object
       required: [type, sign_in_id]
@@ -6662,6 +6713,21 @@ components:
         task_id: { type: string, format: uuid }
         task_number: { type: integer }
         branch: { type: string, description: "The branch of the task. It is deleted with the workspace." }
+    RunnerAccounts:
+      type: object
+      description: The further accounts the runner has, so it can report their sign-in state and limits.
+      required: [type, accounts]
+      properties:
+        type: { type: string, enum: [accounts] }
+        accounts:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            required: [agent_type, login]
+            properties:
+              agent_type: { $ref: "#/components/schemas/AgentType" }
+              login: { type: string, maxLength: 60 }
     RunnerCleanupFinished:
       type: object
       required: [type, task_id]

@@ -52,6 +52,8 @@ INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth, locale) VAL
 INSERT INTO provider_accounts (name, family, billing, extra_usage, reserve_percent, public_projects) VALUES
 ('team-anthropic', 'anthropic', 'subscription', true, 20, true),
 ('team-openai', 'openai', 'api', false, 10, true),
+('second-anthropic', 'anthropic', 'subscription', false, 20, false),
+('second-openai', 'openai', 'subscription', false, 20, false),
 ('google-lab', 'google', 'unknown', false, 35, false),
 ('local-models', 'other', 'unknown', false, 0, true);
 
@@ -105,6 +107,12 @@ INSERT INTO runner_capacities (runner_id, agent_type, slots, account, sign_in_st
 (pg_temp.u(406), 'claude', 2, 'team-anthropic', 'signed_in', 'subscription', pg_temp.ahead(60*24*20), NULL, pg_temp.ago(5)),
 (pg_temp.u(407), 'claude', 1, 'team-anthropic', 'signed_out', NULL, NULL, NULL, pg_temp.ago(1)),
 (pg_temp.u(407), 'codex', 1, NULL, 'signed_out', NULL, NULL, NULL, pg_temp.ago(1));
+
+-- A second account of Claude Code and of Codex on one runner, each with a login of its own. The one of
+-- Codex is not signed in yet.
+INSERT INTO runner_capacities (runner_id, agent_type, slots, account, login, sign_in_state, sign_in_kind, sign_in_ends_at, sign_in_reason, sign_in_checked_at) VALUES
+(pg_temp.u(401), 'claude', 1, 'second-anthropic', 'second-anthropic', 'signed_in', 'subscription', pg_temp.ahead(60*24*40), NULL, pg_temp.ago(5)),
+(pg_temp.u(401), 'codex', 1, 'second-openai', 'second-openai', 'signed_out', NULL, NULL, 'not_signed_in', pg_temp.ago(5));
 
 INSERT INTO runner_samples (runner_id, sampled_at, cpu_percent, memory_used_bytes, memory_total_bytes, disk_used_bytes, disk_total_bytes, uptime_seconds)
 SELECT pg_temp.u(r.id), pg_temp.ago(s.n * 5), r.cpu + (s.n % 7) * 4, r.mem + (s.n % 24) * 20000000, 17179869184, r.disk + s.n * 5000000, 214748364800, r.up - s.n * 300
@@ -607,14 +615,15 @@ FROM (VALUES
 UPDATE task_stays SET created_at = (SELECT min(started_at) FROM task_stays);
 
 INSERT INTO runner_slot_changes (runner_id, agent_type, slots, enabled, changed_at)
-SELECT c.runner_id, c.agent_type, c.slots, r.enabled, r.created_at
+SELECT c.runner_id, c.agent_type, SUM(c.slots), r.enabled, r.created_at
 FROM runner_capacities c JOIN runners r ON r.id = c.runner_id
-WHERE c.runner_id <> pg_temp.u(401);
+WHERE c.runner_id <> pg_temp.u(401)
+GROUP BY c.runner_id, c.agent_type, r.enabled, r.created_at;
 
 -- One change of slots: the first runner got more of them ten hours ago.
 INSERT INTO runner_slot_changes (runner_id, agent_type, slots, enabled, changed_at)
 SELECT c.runner_id, c.agent_type, v.slots, r.enabled, v.changed_at
-FROM runner_capacities c
+FROM (SELECT runner_id, agent_type, SUM(slots) AS slots FROM runner_capacities GROUP BY runner_id, agent_type) c
 JOIN runners r ON r.id = c.runner_id
 CROSS JOIN LATERAL (VALUES (LEAST(c.slots, 1), r.created_at), (c.slots, pg_temp.ago(60*10))) AS v(slots, changed_at)
 WHERE c.runner_id = pg_temp.u(401);

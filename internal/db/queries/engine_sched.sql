@@ -8,11 +8,11 @@ SELECT id, enabled, last_seen_at, read_access, refused_until, not_ready_since
 FROM runners_public;
 
 -- name: CountLiveRunsByRunner :many
-SELECT s.runner_id, s.agent_type, count(*) AS running
+SELECT s.runner_id, s.agent_type, s.account, count(*) AS running
 FROM runs r
 JOIN sessions s ON s.id = r.session_id
 WHERE r.state IN ('starting', 'running')
-GROUP BY s.runner_id, s.agent_type;
+GROUP BY s.runner_id, s.agent_type, s.account;
 
 -- name: ListWaitingTasks :many
 -- A page of the waiting tasks in the order of the contract, after the task the
@@ -93,13 +93,13 @@ SET state = 'finished', outcome = @outcome, detail = @detail, finished_at = now(
 WHERE id = @id AND state = 'pending';
 
 -- name: GetAliveSession :one
-SELECT id, task_id, step_key, step_name, runner_id, account, agent_type, model, thinking, ended, agent_session_id
+SELECT id, task_id, step_key, step_name, runner_id, account, login, agent_type, model, thinking, ended, agent_session_id
 FROM sessions
 WHERE task_id = @task_id AND step_key = @step_key AND NOT ended;
 
 -- name: InsertSession :one
-INSERT INTO sessions (task_id, step_key, step_name, runner_id, account, agent_type, model, thinking)
-VALUES (@task_id, @step_key, @step_name, @runner_id, @account, @agent_type, @model, @thinking)
+INSERT INTO sessions (task_id, step_key, step_name, runner_id, account, login, agent_type, model, thinking)
+VALUES (@task_id, @step_key, @step_name, @runner_id, @account, @login, @agent_type, @model, @thinking)
 RETURNING id;
 
 -- name: NextAttempt :one
@@ -163,7 +163,7 @@ DELETE FROM limit_pauses WHERE paused_until <= @now::timestamptz;
 -- name: GetCapacityAccount :one
 -- A capacity without an account gives no row.
 SELECT account::text AS account FROM runner_capacities
-WHERE runner_id = @runner_id AND agent_type = @agent_type AND account IS NOT NULL;
+WHERE runner_id = @runner_id AND agent_type = @agent_type AND login = @login AND account IS NOT NULL;
 
 -- name: ListWriterFamilies :many
 -- The families that wrote on a task, with the step of each run. The workflow

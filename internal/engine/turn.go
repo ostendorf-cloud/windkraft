@@ -187,8 +187,8 @@ func (t *tick) placeTurns(ctx context.Context, q *sqlcgen.Queries) error {
 		if opt == nil {
 			break // No runner has a free slot and an eligible account now.
 		}
-		if err := t.s.startTurn(ctx, turn.ID, turn.InitiativeID, opt.r.id, c.choice(t, opt)); err != nil {
-			opt.r.busy[opt.agentType]--
+		if err := t.s.startTurn(ctx, turn.ID, turn.InitiativeID, opt.r.id, t.startChoiceOf(opt)); err != nil {
+			opt.c.busy--
 			errs = append(errs, fmt.Errorf("start turn %s: %w", turn.ID, err))
 		}
 	}
@@ -244,13 +244,17 @@ func (t *tick) chatSlots(ctx context.Context, q *sqlcgen.Queries) (*chatSlots, e
 func (c *chatSlots) take(t *tick) *option {
 	opt := t.best(t.optionsOn(c.p, c.runners))
 	if opt != nil {
-		opt.r.busy[opt.agentType]++
+		opt.c.busy++
 	}
 	return opt
 }
 
-func (c *chatSlots) choice(t *tick, opt *option) startChoice {
-	return startChoice{agentType: opt.agentType, model: opt.model, thinking: opt.thinking, account: opt.account, family: t.accounts[opt.account].Family}
+// startChoiceOf is what a run records of the option the scheduler took.
+func (t *tick) startChoiceOf(opt *option) startChoice {
+	return startChoice{
+		agentType: opt.agentType, model: opt.model, thinking: opt.thinking, account: opt.account, login: opt.c.login,
+		family: t.accounts[opt.account].Family,
+	}
 }
 
 // startTurn starts the run of a pending turn: it builds the input from the
@@ -354,7 +358,7 @@ func (s *Service) startTurn(ctx context.Context, turnID, initiativeID, runnerID 
 		}
 		start = RunStart{
 			RunID: runID, SessionID: sessionID, InitiativeID: row.ID, StepKey: turnStepKey,
-			AgentType: choice.agentType, Model: choice.model, Thinking: choice.thinking, Account: choice.account, Brief: full,
+			AgentType: choice.agentType, Model: choice.model, Thinking: choice.thinking, Account: choice.account, Login: choice.login, Brief: full,
 			TimeoutSeconds: turnTimeout, Cols: terminalCols, Rows: terminalRows, ReadToken: readToken,
 		}
 		started = true
@@ -386,7 +390,7 @@ func (s *Service) turnSession(ctx context.Context, tx *Tx, initiativeID, runnerI
 	q := tx.Queries()
 	alive, err := q.GetAliveInitiativeSession(ctx, sqlcgen.GetAliveInitiativeSessionParams{InitiativeID: &initiativeID, StepKey: turnStepKey})
 	switch {
-	case err == nil && alive.RunnerID == runnerID && alive.AgentType == choice.agentType && alive.Account == choice.account && alive.Model == choice.model && alive.Thinking == choice.thinking:
+	case err == nil && alive.RunnerID == runnerID && alive.AgentType == choice.agentType && alive.Account == choice.account && alive.Login == choice.login && alive.Model == choice.model && alive.Thinking == choice.thinking:
 		return alive.ID, nil
 	case err == nil:
 		if err := q.EndSession(ctx, alive.ID); err != nil {
@@ -397,7 +401,7 @@ func (s *Service) turnSession(ctx context.Context, tx *Tx, initiativeID, runnerI
 	}
 	id, err := q.InsertInitiativeSession(ctx, sqlcgen.InsertInitiativeSessionParams{
 		InitiativeID: &initiativeID, StepKey: turnStepKey, StepName: turnStepName, RunnerID: runnerID,
-		Account: choice.account, AgentType: choice.agentType, Model: choice.model, Thinking: choice.thinking,
+		Account: choice.account, Login: choice.login, AgentType: choice.agentType, Model: choice.model, Thinking: choice.thinking,
 	})
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("insert session: %w", err)
