@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-import AxeBuilder from '@axe-core/playwright'
 import type { components } from '@windkraft/api-client'
 import type { Page } from '@playwright/test'
-import { expect, signIn, taskId, test } from './fixtures'
+import { accessibilityFindings, expect, signIn, taskId, test } from './fixtures'
 
 type Schemas = components['schemas']
 type Round = Schemas['OpinionRound']
@@ -117,8 +116,7 @@ test('a finished round shows the dispute, the recommendation and who was left ou
   await expect(section.getByText('I would do it.').first()).toBeVisible()
   expect(await page.evaluate(() => (window as unknown as { __opinion?: number }).__opinion)).toBeUndefined()
 
-  const found = await new AxeBuilder({ page }).include('[data-testid="task-opinions"]').analyze()
-  expect(found.violations).toEqual([])
+  expect(await accessibilityFindings(page, '[data-testid="task-opinions"]')).toEqual([])
 })
 
 test('a failed round names the reason and older rounds are folded', async ({ page }) => {
