@@ -3,6 +3,7 @@
 package resourcetest
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
+	"github.com/ostendorf-cloud/windkraft/internal/events"
 )
 
 // counted returns the failures and interruptions of the step build of a task.
@@ -95,11 +97,33 @@ func TestATaskContinuesWhenItsRunnerReturns(t *testing.T) {
 			e.tick()
 			e.tick()
 			e.needsAttention(task.Id, "runner_lost")
+			onlyAttention := func() {
+				t.Helper()
+				got := e.notifications()
+				if len(got) != 1 || got[0].Reason == nil || *got[0].Reason != engine.ReasonNeedsAttention {
+					t.Fatalf("notifications = %+v, want one with %s", got, engine.ReasonNeedsAttention)
+				}
+			}
+			onlyAttention()
 
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			ch := e.bus.Subscribe(ctx)
 			tc.back(e, runner)
 			e.tick()
 			if st, status := e.state(task.Id); st != "active" || status != "running" {
 				t.Fatalf("after the return: %s/%s, want active/running", st, status)
+			}
+			onlyAttention()
+			for {
+				select {
+				case ev := <-ch:
+					if ev.Kind == events.KindInbox && ev.TaskID != nil && *ev.TaskID == task.Id {
+						return
+					}
+				case <-time.After(5 * time.Second):
+					t.Fatal("no inbox event for the task that continues")
+				}
 			}
 		})
 	}

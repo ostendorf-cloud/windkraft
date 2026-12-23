@@ -1649,7 +1649,6 @@ func (d *decision) runnerReturned() error {
 	}
 	d.t.AttentionReason, d.t.AttentionDetail, d.t.AttentionAt = nil, nil, nil
 	d.t.PassedOnReason, d.t.PersonReason = nil, nil
-	d.fx.Inbox = true
 	d.system(CodeRunnerReturned, "The runner of the task is back. The task continues.")
 	idx, ok := d.currentStep()
 	if !ok {
