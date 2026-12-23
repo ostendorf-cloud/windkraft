@@ -144,6 +144,9 @@ func TestSetupOfARealHost(t *testing.T) {
 
 	// After the snapshots: mise writes into the home of the runner user.
 	host.installsFromPyPI(t, token)
+
+	// Last, because the host takes no SSH operation after it.
+	host.movesToTheCommand(t, client, created.Id, *created.PublicKey)
 }
 
 // startServer starts the server stack in this process and returns a client with an API token and the
