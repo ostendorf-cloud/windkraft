@@ -65,6 +65,38 @@ func TestRealSignInStatusOfANewLoginDirectory(t *testing.T) {
 	}
 }
 
+// A host may hold logins that CLAUDE_CONFIG_DIR does not move: a profile of the Claude Console in
+// the home directory, and a login store that a variable names. A further account takes neither.
+func TestRealClaudeAccountTakesNoLoginFromOutsideItsDirectory(t *testing.T) {
+	path := realProgram(t, "claude")
+	if err := exec.CommandContext(t.Context(), path, "--version").Run(); err != nil { //nolint:gosec // the program of the test
+		t.Skipf("claude does not run: %v", err)
+	}
+	home, store := t.TempDir(), t.TempDir()
+	// Made up logins: the status command reads them and asks no server.
+	for file, content := range map[string]string{
+		filepath.Join(home, ".config/anthropic/configs/default.json"):     `{"version":"1.0","organization_id":"00000000-0000-0000-0000-000000000000","authentication":{"type":"user_oauth","client_id":"test"}}`,
+		filepath.Join(home, ".config/anthropic/credentials/default.json"): `{"version":"1.0","type":"oauth_token","access_token":"test","refresh_token":"test","expires_at":4102444800}`,
+		filepath.Join(store, ".credentials.json"):                         `{"claudeAiOauth":{"accessToken":"test","refreshToken":"test","expiresAt":4102444800000,"scopes":["user:inference","user:profile"],"subscriptionType":"max"}}`,
+	} {
+		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir, _, err := accounts.Prepare(home, gen.Claude, "work-2", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := agent.Claude{Binary: path}.ForLogin(dir)
+	env := a.(agent.LoginEnv).LoginEnv(append(hostEnv(home), "CLAUDE_SECURESTORAGE_CONFIG_DIR="+store))
+	if got := a.(agent.SignInReporter).SignInStatus(context.Background(), env); got.State != agent.StateSignedOut {
+		t.Fatalf("state = %q (reason %q), want %q", got.State, got.Reason, agent.StateSignedOut)
+	}
+}
+
 // The plugins of the host are installed once, in the default directory, and every account of
 // Claude Code loads them through the links.
 func TestRealClaudeAccountSharesThePluginsOfTheHost(t *testing.T) {

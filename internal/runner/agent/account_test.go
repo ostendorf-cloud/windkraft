@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -14,13 +15,13 @@ func TestAFurtherAccountGetsNoLoginVariableOfTheService(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
 		adapter Adapter
-		dir     string
+		set     []string
 		removed string
 		kept    string
 	}{
 		"claude": {
 			Claude{Dir: "/a"},
-			"CLAUDE_CONFIG_DIR=/a",
+			[]string{"CLAUDE_CONFIG_DIR=/a", "ANTHROPIC_CONFIG_DIR=" + filepath.Join("/a", "anthropic")},
 			`ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_AWS_API_KEY ANTHROPIC_CONFIG_DIR ANTHROPIC_CUSTOM_HEADERS
 			ANTHROPIC_FEDERATION_RULE_ID ANTHROPIC_FOUNDRY_API_KEY ANTHROPIC_FOUNDRY_AUTH_TOKEN ANTHROPIC_IDENTITY_TOKEN
 			ANTHROPIC_IDENTITY_TOKEN_FILE ANTHROPIC_ORGANIZATION_ID ANTHROPIC_PROFILE ANTHROPIC_UNIX_SOCKET
@@ -29,12 +30,12 @@ func TestAFurtherAccountGetsNoLoginVariableOfTheService(t *testing.T) {
 			CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR CLAUDE_CODE_SESSIONS_OAUTH_TOKEN
 			CLAUDE_CODE_SESSION_ACCESS_TOKEN CLAUDE_CODE_WEBSOCKET_AUTH_FILE_DESCRIPTOR CLAUDE_CODE_USE_ANTHROPIC_AWS
 			CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_FOUNDRY
-			CLAUDE_CODE_USE_GATEWAY_AUTH CLAUDE_CODE_USE_MANTLE CLAUDE_CODE_USE_VERTEX`,
+			CLAUDE_CODE_USE_GATEWAY_AUTH CLAUDE_CODE_USE_MANTLE CLAUDE_CODE_USE_VERTEX CLAUDE_SECURESTORAGE_CONFIG_DIR`,
 			"ANTHROPIC_BASE_URL",
 		},
 		"codex": {
 			Codex{Dir: "/a"},
-			"CODEX_HOME=/a",
+			[]string{"CODEX_HOME=/a"},
 			`CODEX_ACCESS_TOKEN CODEX_API_KEY OPENAI_API_KEY OPENAI_FEDERATION_RULE_ID OPENAI_IDENTITY_TOKEN_FILE
 			OPENAI_IDENTITY_TOKEN_SOURCE OPENAI_SPIFFE_AUDIENCE OPENAI_WORKLOAD_IDENTITY_CONTEXT`,
 			"OPENAI_BASE_URL",
@@ -47,7 +48,7 @@ func TestAFurtherAccountGetsNoLoginVariableOfTheService(t *testing.T) {
 				env = append(env, v+"=of-the-service")
 			}
 			got := c.adapter.(LoginEnv).LoginEnv(env)
-			if want := []string{c.kept + "=kept", c.dir}; !slices.Equal(got, want) {
+			if want := append([]string{c.kept + "=kept"}, c.set...); !slices.Equal(got, want) {
 				t.Errorf("env = %v, want %v", got, want)
 			}
 		})
@@ -59,5 +60,13 @@ func TestTheKeyVariablesOfCodexStayTheTwoKeys(t *testing.T) {
 	t.Parallel()
 	if want := []string{"OPENAI_API_KEY", "CODEX_API_KEY"}; !slices.Equal(codexKeys, want) {
 		t.Errorf("codexKeys = %v, want %v", codexKeys, want)
+	}
+}
+
+func TestTheDefaultLoginKeepsItsEnvironment(t *testing.T) {
+	t.Parallel()
+	env := []string{"ANTHROPIC_CONFIG_DIR=/profiles", "CLAUDE_SECURESTORAGE_CONFIG_DIR=/store"}
+	if got := (Claude{}).LoginEnv(slices.Clone(env)); !slices.Equal(got, env) {
+		t.Errorf("env = %v, want %v", got, env)
 	}
 }

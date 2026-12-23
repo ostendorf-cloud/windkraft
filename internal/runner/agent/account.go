@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -46,6 +47,7 @@ var claudeLoginVars = []string{
 	"CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR", "CLAUDE_CODE_GATEWAY_TOKEN_FILE_DESCRIPTOR",
 	"CLAUDE_CODE_HFI_BEARER_TOKEN", "CLAUDE_CODE_HOST_CREDS_FILE",
 	"CLAUDE_CODE_OAUTH_REFRESH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR",
+	"CLAUDE_SECURESTORAGE_CONFIG_DIR",
 	"CLAUDE_CODE_SESSIONS_OAUTH_TOKEN", "CLAUDE_CODE_SESSION_ACCESS_TOKEN",
 	"CLAUDE_CODE_WEBSOCKET_AUTH_FILE_DESCRIPTOR",
 	"CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD", "CLAUDE_CODE_USE_BEDROCK",
@@ -71,9 +73,14 @@ func (c Claude) ForLogin(dir string) Adapter {
 	return c
 }
 
-// LoginEnv sets CLAUDE_CONFIG_DIR for an account with a login of its own.
+// LoginEnv sets CLAUDE_CONFIG_DIR for an account with a login of its own. Claude Code also takes a
+// login from the profiles of the Claude Console, in ~/.config/anthropic, which CLAUDE_CONFIG_DIR does
+// not move: ANTHROPIC_CONFIG_DIR keeps them inside the login directory too.
 func (c Claude) LoginEnv(env []string) []string {
-	return loginEnv(env, "CLAUDE_CONFIG_DIR", c.Dir, claudeLoginVars)
+	if c.Dir == "" {
+		return env
+	}
+	return append(loginEnv(env, "CLAUDE_CONFIG_DIR", c.Dir, claudeLoginVars), "ANTHROPIC_CONFIG_DIR="+filepath.Join(c.Dir, "anthropic"))
 }
 
 // ForLogin returns Codex with the login in dir.
