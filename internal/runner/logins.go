@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
@@ -20,6 +21,25 @@ import (
 type furtherAccounts struct {
 	mu   sync.Mutex
 	list []wire.AccountRef
+	// warned holds what was logged last for a login directory, by agent type and account.
+	warned map[string]string
+}
+
+// newWarnings reports whether the warnings of a login directory differ from the ones of the last
+// call. The runner reads the accounts at every heartbeat.
+func (f *furtherAccounts) newWarnings(agentType gen.AgentType, login string, warnings []string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	key := string(agentType) + "/" + login
+	text := strings.Join(warnings, "\n")
+	if f.warned[key] == text {
+		return false
+	}
+	if f.warned == nil {
+		f.warned = map[string]string{}
+	}
+	f.warned[key] = text
+	return text != ""
 }
 
 func (f *furtherAccounts) all() []wire.AccountRef {
@@ -66,8 +86,10 @@ func (r *Runner) adapterFor(agentType gen.AgentType, login string) (agent.Adapte
 	if err != nil {
 		return nil, fmt.Errorf("prepare the login directory of the account %s: %w", login, err)
 	}
-	for _, w := range warnings {
-		r.log.Warn("the login directory of an account", "agent_type", agentType, "account", login, "warning", w)
+	if r.further.newWarnings(agentType, login, warnings) {
+		for _, w := range warnings {
+			r.log.Warn("the login directory of an account", "agent_type", agentType, "account", login, "warning", w)
+		}
 	}
 	return multi.ForLogin(dir), nil
 }

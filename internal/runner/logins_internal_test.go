@@ -3,7 +3,10 @@
 package runner
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -73,5 +76,37 @@ func TestTheRunnerAnnouncesThatItKnowsAccounts(t *testing.T) {
 	h := New(Options{Workspace: ws, Home: t.TempDir()}).buildHello(context.Background())
 	if !slices.Contains(h.Features, wire.FeatureAccounts) {
 		t.Errorf("features = %v", h.Features)
+	}
+}
+
+func TestAWarningOfALoginDirectoryIsLoggedOnceUntilItChanges(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	logs := &bytes.Buffer{}
+	r := New(Options{Home: home, Adapters: []agent.Adapter{agent.Claude{Binary: "claude"}}, Logger: slog.New(slog.NewTextHandler(logs, nil))})
+	own := filepath.Join(home, ".claude")
+	if err := os.MkdirAll(own, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	read := func() int {
+		t.Helper()
+		if _, err := r.adapterFor(gen.Claude, "work-2"); err != nil {
+			t.Fatal(err)
+		}
+		return strings.Count(logs.String(), "the login directory of an account")
+	}
+	read()
+	// A real file stands where the link to the shared one belongs.
+	for _, dir := range []string{own, filepath.Join(home, ".windkraft-accounts", "claude", "work-2")} {
+		if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := read()
+	if first == 0 {
+		t.Fatalf("no warning: %s", logs)
+	}
+	if again := read(); again != first {
+		t.Fatalf("the warning repeated: %d, then %d", first, again)
 	}
 }
