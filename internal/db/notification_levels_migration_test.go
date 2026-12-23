@@ -26,8 +26,8 @@ func TestNotificationLevelsMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := provider.UpTo(t.Context(), 88); err != nil {
-		t.Fatalf("migrate to 88: %v", err)
+	if _, err := provider.UpTo(t.Context(), 89); err != nil {
+		t.Fatalf("migrate to 89: %v", err)
 	}
 	exec := func(q string) {
 		t.Helper()
@@ -76,7 +76,7 @@ func TestNotificationLevelsMigration(t *testing.T) {
 	exec(`UPDATE notification_deliveries SET status = 'merged', merged_into = (SELECT id FROM notification_deliveries WHERE status = 'skipped')
 		WHERE status = 'pending'`)
 
-	if _, err := provider.DownTo(t.Context(), 88); err != nil {
+	if _, err := provider.DownTo(t.Context(), 89); err != nil {
 		t.Fatalf("migrate down: %v", err)
 	}
 	if n := count(`SELECT count(*) FROM notification_deliveries WHERE status = 'failed'`); n != 3 {
