@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+//go:build e2e
+
+package e2e
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	windkraftcli "github.com/ostendorf-cloud/windkraft/internal/cli"
+)
+
+// TestTheOrchestratorApprovesAPlanOnTheCommandLine takes the way of an outside
+// session: it approves a plan with its token and the command line client, the
+// run starts, a person takes the approval back and the task plans again.
+func TestTheOrchestratorApprovesAPlanOnTheCommandLine(t *testing.T) {
+	w := newWorld(t, 1)
+	w.script(ok(questionsResult), ok(planResult), agentEntry{Mode: "hang"}, agentEntry{Mode: "hang"})
+	task := w.newTask("Add cursor pagination")
+	got := w.waitAt(task.Id, "answers", "waiting_for_person")
+	w.respond(got, map[string]any{"outcome": "answered", "answers": []map[string]any{{"question_id": "q1", "answer": "cursor"}}})
+	got = w.waitAt(task.Id, "plan_approval", "waiting_for_person")
+
+	mode := gen.ModeExternal
+	if status, data := w.do(http.MethodPatch, "/orchestrator", gen.OrchestratorUpdate{Mode: &mode}); status != http.StatusOK {
+		t.Fatalf("turn on: %d %s", status, data)
+	}
+	secret := post[gen.OrchestratorTokenCreated](w, "/orchestrator/token", nil, http.StatusCreated).Token
+	c := windkraftcli.NewClient(windkraftcli.Config{Server: "http://" + w.addr, Token: windkraftcli.Secret(secret)}, "e2e").WithReason("The plan is small.")
+	approve := gen.HumanResponse{RequestId: got.PendingRequest.Id, Outcome: "approve"}
+	if _, err := c.RespondToTask(t.Context(), task.Id, approve); err != nil {
+		t.Fatalf("RespondToTask: %v", err)
+	}
+	w.waitAt(task.Id, "implement", "running")
+	// Wait for the agent too: a run stopped before its start takes no entry of the script.
+	w.eventually("the start of the implement agent", func() bool { return w.starts() >= 3 })
+	entries, err := c.ListOrchestratorLog(t.Context(), windkraftcli.OrchestratorLogFilter{}, 10)
+	if err != nil || len(entries) != 1 || entries[0].State != gen.EntryDone || entries[0].Key != gen.KeyPlan {
+		t.Fatalf("log = %+v, %v", entries, err)
+	}
+
+	comment := "The plan lacks the docs."
+	post[gen.OrchestratorLogEntry](w, "/orchestrator/log/"+entries[0].Id.String()+"/take-back", gen.OrchestratorTakeBackRequest{Comment: &comment}, http.StatusOK)
+	w.waitAt(task.Id, "plan", "running")
+	w.eventually("the brief of the new plan run", func() bool { return w.starts() >= 4 && strings.Contains(w.brief(4), comment) })
+}
