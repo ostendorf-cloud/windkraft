@@ -196,6 +196,29 @@ func TestSettingsTaskLimits(t *testing.T) {
 	}
 }
 
+func TestAResultWithADescriptionKeepsTheTaskLimits(t *testing.T) {
+	t.Parallel()
+	e, project, _ := reportsEnv(t)
+	task, start := e.running(project.Id)
+	decode[gen.Task](t, e.do(http.MethodPatch, "/tasks/"+task.Id.String(), map[string]any{
+		"limits": map[string]any{"cost_usd": 2.5, "runs": 7, "run_seconds": 600},
+	}), http.StatusOK)
+
+	e.finishRun(start.RunID, `{"outcome":"no_questions","comment":"Done.","description":"## New text"}`)
+
+	got := e.getTask(task.Id)
+	if got.Description != "## New text" {
+		t.Errorf("description = %q, want the one of the result", got.Description)
+	}
+	l := got.Limits
+	if l == nil || l.CostUsd == nil || l.Runs == nil || l.RunSeconds == nil {
+		t.Fatalf("limits = %+v, want all three kept", l)
+	}
+	if *l.CostUsd != 2.5 || *l.Runs != 7 || *l.RunSeconds != 600 {
+		t.Errorf("limits = %v dollars, %v runs, %v seconds, want 2.5, 7, 600", *l.CostUsd, *l.Runs, *l.RunSeconds)
+	}
+}
+
 func TestTaskLimitsUpdate(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
