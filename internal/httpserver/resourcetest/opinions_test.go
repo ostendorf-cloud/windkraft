@@ -198,7 +198,15 @@ func TestOpinionRoundWithDisputesAsksForReactionsAndARecommendation(t *testing.T
 	if got := e.round(); got.Stage != gen.OpinionStageReactions || got.State != gen.OpinionRoundStateRunning {
 		t.Fatalf("round = %+v", got)
 	}
+	for _, o := range e.round().Opinions {
+		if o.State != gen.OpinionRunStateSucceeded || o.ReactionRun == nil || o.ReactionRun.State != gen.OpinionRunStatePending {
+			t.Fatalf("opinion before its reaction = %+v", o)
+		}
+	}
 	re := e.runs(2)
+	if o := e.round().Opinions[0]; o.ReactionRun == nil || o.ReactionRun.State != gen.OpinionRunStateRunning {
+		t.Fatalf("opinion while it reacts = %+v", o)
+	}
 	if !strings.Contains(re[0].Brief, "Point p1: It needs a default.") || !strings.Contains(re[0].Brief, "Alpha says yes.") ||
 		strings.Contains(re[0].Brief, "Beta says no.") || !strings.Contains(re[0].Brief, "the number 1") {
 		t.Errorf("reaction brief:\n%s", re[0].Brief)
@@ -321,7 +329,8 @@ func TestOpinionReactionsMustAnswerEveryPointOnce(t *testing.T) {
 	e.finishRun(re[1].RunID, reactions("agree", "agree"))
 	got := e.round()
 	// One model reacted, so no point moves to agreed and the other keeps its position.
-	if got.Stage != gen.OpinionStageRecommendation || len(got.Disputed) != 2 || got.Disputed[0].Positions[0].Reaction != nil || got.Opinions[0].Detail == nil {
+	if got.Stage != gen.OpinionStageRecommendation || len(got.Disputed) != 2 || got.Disputed[0].Positions[0].Reaction != nil ||
+		got.Opinions[0].ReactionRun == nil || got.Opinions[0].ReactionRun.Detail == nil {
 		t.Fatalf("round = %+v", got)
 	}
 }
@@ -447,6 +456,72 @@ func TestOpinionSummaryWaitsForAnAccountAtItsLimit(t *testing.T) {
 	e.runs(1)
 }
 
+// A run that is refused or hits a limit gives its attempt back and repeats. The
+// repeats together wait no longer than 2 hours.
+func TestOpinionRepeatsThatGiveTheAttemptBackEndAfterTwoHours(t *testing.T) {
+	t.Parallel()
+	// repeat ticks, lets every run that starts end with end and moves the clock
+	// past the hold, until the round is over.
+	repeat := func(t *testing.T, e *opinionEnv, step time.Duration, end func(uuid.UUID)) gen.OpinionRound {
+		t.Helper()
+		tick := func() {
+			t.Helper()
+			if err := e.svc.Tick(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		start := e.clock.Now()
+		for e.round().State == gen.OpinionRoundStateRunning {
+			if e.clock.Now().Sub(start) > 3*time.Hour {
+				t.Fatalf("still running after 3 hours: %+v", e.round())
+			}
+			e.hub.mu.Lock()
+			before := len(e.hub.starts)
+			e.hub.mu.Unlock()
+			// Not e.tick: it says the runs started, and then none is refused.
+			tick()
+			e.hub.mu.Lock()
+			started := slices.Clone(e.hub.starts[before:])
+			e.hub.mu.Unlock()
+			for _, s := range started {
+				end(s.RunID)
+			}
+			// This one sees the runner held off or the account paused.
+			tick()
+			e.clock.Advance(step)
+			e.exec("UPDATE runners SET last_seen_at = $1", e.clock.Now())
+		}
+		return e.round()
+	}
+	t.Run("a runner that refuses", func(t *testing.T) {
+		t.Parallel()
+		e := newOpinionEnv(t, 4)
+		e.askModels("alpha", "beta")
+		got := repeat(t, e, engine.RefusalHoldOff+time.Minute, func(run uuid.UUID) {
+			if ok, err := e.svc.Reports().RunRefused(t.Context(), e.runner, run, "a required plugin is missing", nil); err != nil || !ok {
+				t.Fatalf("refused = %v, %v", ok, err)
+			}
+		})
+		for _, o := range got.Opinions {
+			if o.LeftOut == nil || *o.LeftOut != gen.OpinionLeftOutNoRunner {
+				t.Errorf("opinion = %+v", o)
+			}
+		}
+	})
+	t.Run("a summary at a limit every time", func(t *testing.T) {
+		t.Parallel()
+		e := newOpinionEnv(t, 4)
+		e.opinions()
+		got := repeat(t, e, 31*time.Minute, func(run uuid.UUID) {
+			e.failRun(run, true)
+			e.exec("UPDATE limit_pauses SET paused_until = $1", e.clock.Now().Add(30*time.Minute))
+		})
+		if got.State != gen.OpinionRoundStateFailed || got.SummaryRuns[0].LeftOut == nil || *got.SummaryRuns[0].LeftOut != gen.OpinionLeftOutNoRunner {
+			t.Errorf("round = %+v", got)
+		}
+	})
+}
+
 func TestOpinionRunsThatAreLostRefusedStoppedOrHitALimit(t *testing.T) {
 	t.Parallel()
 	t.Run("a lost run repeats once", func(t *testing.T) {
@@ -507,6 +582,21 @@ func TestOpinionRunsThatAreLostRefusedStoppedOrHitALimit(t *testing.T) {
 		}
 		if o := e.round().Opinions[0]; o.LeftOut == nil || *o.LeftOut != gen.OpinionLeftOutStopped {
 			t.Errorf("opinion = %+v", o)
+		}
+	})
+	t.Run("a stopped reaction", func(t *testing.T) {
+		t.Parallel()
+		e := newOpinionEnv(t, 4)
+		e.opinions()
+		e.finishRun(e.runs(1)[0].RunID, summary(true))
+		re := e.runs(2)
+		if err := e.run(engine.RunFinished{Stopped: true}, re[0].RunID); err != nil {
+			t.Fatal(err)
+		}
+		o := e.round().Opinions[0]
+		if o.State != gen.OpinionRunStateSucceeded || o.LeftOut != nil || o.Detail != nil || o.ReactionRun == nil ||
+			o.ReactionRun.State != gen.OpinionRunStateLeftOut || o.ReactionRun.LeftOut == nil || *o.ReactionRun.LeftOut != gen.OpinionLeftOutStopped {
+			t.Errorf("opinion = %+v, reaction = %+v", o, o.ReactionRun)
 		}
 	})
 	t.Run("a usage limit pauses the account", func(t *testing.T) {

@@ -57,3 +57,17 @@ func TestOpinionBriefOverTheBound(t *testing.T) {
 		t.Errorf("error = %v, want ErrOverBound", err)
 	}
 }
+
+// The summary and the recommendation both say that a model is missing.
+func TestOpinionBriefCountsTheModelsLeftOut(t *testing.T) {
+	t.Parallel()
+	for kind, want := range map[string]bool{OpinionKindSummary: true, OpinionKindRecommendation: true, OpinionKindReaction: false} {
+		got, err := BuildOpinion(OpinionInput{Kind: kind, Subject: "s", Number: 1, Missing: 2})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(got, "Models left out without an opinion: 2.") != want {
+			t.Errorf("%s brief:\n%s", kind, got)
+		}
+	}
+}

@@ -299,7 +299,8 @@ LEFT JOIN opinion_rounds o ON o.id = oj.round_id
 LEFT JOIN tasks t ON t.id = COALESCE(s.task_id, o.task_id)
 LEFT JOIN initiatives i ON i.id = s.initiative_id
 WHERE (NOT $1::bool OR (s.updated_at, s.id) < ($2::timestamptz, $3::uuid))
-  AND ($4::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR t.id = $4::uuid)
+  AND ($4::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR s.task_id = $4::uuid OR s.opinion_job_id = ANY(ARRAY(
+        SELECT j.id FROM opinion_jobs j JOIN opinion_rounds rd ON rd.id = j.round_id WHERE rd.task_id = $4::uuid)))
   AND ($5::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR s.runner_id = $5::uuid)
   AND (NOT $6::bool OR EXISTS (
         SELECT 1 FROM runs r WHERE r.session_id = s.id AND r.state IN ('starting', 'running')))

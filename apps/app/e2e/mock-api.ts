@@ -1522,6 +1522,7 @@ function route(
           text: null,
           detail: null,
           session_id: null,
+          reaction_run: null,
           cost_usd: null,
         })),
         agreed: [],

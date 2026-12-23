@@ -260,9 +260,15 @@ func convertOpinion(row sqlcgen.ListOpinionJobsOfRoundsRow, reactions map[int32]
 		if re.SessionID != nil {
 			out.SessionId = re.SessionID
 		}
-		if re.OpinionJob.State == "left_out" {
-			out.Detail = re.OpinionJob.FailureDetail
+		run := gen.OpinionReactionRun{State: gen.OpinionRunState(re.OpinionJob.State)}
+		if re.OpinionJob.State != "succeeded" {
+			run.Detail = re.OpinionJob.FailureDetail
 		}
+		if re.OpinionJob.LeftOut != nil {
+			v := gen.OpinionLeftOut(*re.OpinionJob.LeftOut)
+			run.LeftOut = &v
+		}
+		out.ReactionRun = &run
 	}
 	out.CostUsd = sum.usd()
 	return out, nil

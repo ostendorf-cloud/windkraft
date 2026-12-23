@@ -288,9 +288,9 @@ SELECT
     COALESCE(sum(EXTRACT(EPOCH FROM (r.ended_at - r.started_at))) FILTER (WHERE r.started_at IS NOT NULL AND r.ended_at IS NOT NULL), 0)::float8 AS run_seconds
 FROM runs r
 JOIN sessions s ON s.id = r.session_id
-LEFT JOIN opinion_jobs oj ON oj.id = s.opinion_job_id
-LEFT JOIN opinion_rounds o ON o.id = oj.round_id
-WHERE s.task_id = @task_id::uuid OR o.task_id = @task_id::uuid
+-- An array, not a join: both sides of the OR then use an index.
+WHERE s.task_id = @task_id::uuid OR s.opinion_job_id = ANY(ARRAY(
+        SELECT j.id FROM opinion_jobs j JOIN opinion_rounds rd ON rd.id = j.round_id WHERE rd.task_id = @task_id::uuid))
 GROUP BY s.step_key, s.step_name
 ORDER BY min(r.created_at), 1;
 

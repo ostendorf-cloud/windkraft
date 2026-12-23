@@ -6506,19 +6506,35 @@ components:
         positions:
           type: array
           items: { $ref: "#/components/schemas/OpinionPosition" }
-    Opinion:
+    OpinionReactionRun:
       type: object
-      description: One model of a round.
-      required: [number, run, state, left_out, detail, text, session_id, cost_usd]
+      description: The run in which a model reacts to the disputed points.
+      required: [state, left_out, detail]
       properties:
-        number: { type: integer, minimum: 1, maximum: 5 }
-        run: { $ref: "#/components/schemas/RunChoice" }
         state: { $ref: "#/components/schemas/OpinionRunState" }
         left_out:
           allOf:
             - { $ref: "#/components/schemas/OpinionLeftOut" }
           nullable: true
-        detail: { type: string, nullable: true, description: "Why the opinion, or the reaction of the model, is missing." }
+        detail: { type: string, nullable: true, description: Why the reaction is missing. }
+    Opinion:
+      type: object
+      description: One model of a round.
+      required: [number, run, state, left_out, detail, text, session_id, cost_usd, reaction_run]
+      properties:
+        number: { type: integer, minimum: 1, maximum: 5 }
+        run: { $ref: "#/components/schemas/RunChoice" }
+        state: { allOf: [{ $ref: "#/components/schemas/OpinionRunState" }], description: The state of the opinion. }
+        left_out:
+          allOf:
+            - { $ref: "#/components/schemas/OpinionLeftOut" }
+          nullable: true
+        detail: { type: string, nullable: true, description: Why the opinion is missing. }
+        reaction_run:
+          allOf:
+            - { $ref: "#/components/schemas/OpinionReactionRun" }
+          nullable: true
+          description: "`null` while the model has nothing to react to."
         text: { type: string, nullable: true, description: The opinion. Markdown written by an agent. }
         session_id: { type: string, format: uuid, nullable: true, description: "The session of the latest run of the model." }
         cost_usd:

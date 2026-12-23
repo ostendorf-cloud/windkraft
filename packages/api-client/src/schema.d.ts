@@ -5059,14 +5059,24 @@ export interface components {
             statement: string;
             positions: components["schemas"]["OpinionPosition"][];
         };
+        /** @description The run in which a model reacts to the disputed points. */
+        OpinionReactionRun: {
+            state: components["schemas"]["OpinionRunState"];
+            left_out: components["schemas"]["OpinionLeftOut"] | null;
+            /** @description Why the reaction is missing. */
+            detail: string | null;
+        };
         /** @description One model of a round. */
         Opinion: {
             number: number;
             run: components["schemas"]["RunChoice"];
+            /** @description The state of the opinion. */
             state: components["schemas"]["OpinionRunState"];
             left_out: components["schemas"]["OpinionLeftOut"] | null;
-            /** @description Why the opinion, or the reaction of the model, is missing. */
+            /** @description Why the opinion is missing. */
             detail: string | null;
+            /** @description `null` while the model has nothing to react to. */
+            reaction_run: components["schemas"]["OpinionReactionRun"] | null;
             /** @description The opinion. Markdown written by an agent. */
             text: string | null;
             /**

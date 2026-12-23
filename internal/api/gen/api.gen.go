@@ -4695,10 +4695,13 @@ type Opinion struct {
 	// CostUsd The estimated cost of the opinion and the reaction. `null`: the program reports none.
 	CostUsd *float64 `json:"cost_usd"`
 
-	// Detail Why the opinion, or the reaction of the model, is missing.
+	// Detail Why the opinion is missing.
 	Detail  *string         `json:"detail"`
 	LeftOut *OpinionLeftOut `json:"left_out"`
 	Number  int             `json:"number"`
+
+	// ReactionRun `null` while the model has nothing to react to.
+	ReactionRun *OpinionReactionRun `json:"reaction_run"`
 
 	// Run What runs a step: the agent program and, optionally, the account, the model and the thinking level. The server resolves it
 	// against the accounts on the runners when the step starts.
@@ -4707,8 +4710,7 @@ type Opinion struct {
 	// SessionId The session of the latest run of the model.
 	SessionId *openapi_types.UUID `json:"session_id"`
 
-	// State The state of one run of a round. `pending`: it waits for a runner. `left_out`: the round goes on
-	// without it, `left_out` says why.
+	// State The state of the opinion.
 	State OpinionRunState `json:"state"`
 
 	// Text The opinion. Markdown written by an agent.
@@ -4760,6 +4762,17 @@ type OpinionReactionResult struct {
 
 // OpinionReactionResultOutcome defines model for OpinionReactionResult.Outcome.
 type OpinionReactionResultOutcome string
+
+// OpinionReactionRun The run in which a model reacts to the disputed points.
+type OpinionReactionRun struct {
+	// Detail Why the reaction is missing.
+	Detail  *string         `json:"detail"`
+	LeftOut *OpinionLeftOut `json:"left_out"`
+
+	// State The state of one run of a round. `pending`: it waits for a runner. `left_out`: the round goes on
+	// without it, `left_out` says why.
+	State OpinionRunState `json:"state"`
+}
 
 // OpinionRecommendationResult What the agent of the recommendation after round 2 writes at the end.
 type OpinionRecommendationResult struct {

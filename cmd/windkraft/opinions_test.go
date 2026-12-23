@@ -23,14 +23,18 @@ func TestPrintRound(t *testing.T) {
 		Disputed: []gen.OpinionDisputedPoint{{Statement: "A default.", Positions: []gen.OpinionPosition{{Number: 1, Position: "No.", Reaction: &reaction, Reason: &why}}}},
 		Agreed:   []string{"Do it."},
 		Opinions: []gen.Opinion{
-			{Number: 1, Run: gen.RunChoice{Provider: "claude", Model: &model}, State: gen.OpinionRunStateSucceeded, Text: &text, CostUsd: &cost},
+			{
+				Number: 1, Run: gen.RunChoice{Provider: "claude", Model: &model}, State: gen.OpinionRunStateSucceeded, Text: &text, CostUsd: &cost,
+				ReactionRun: &gen.OpinionReactionRun{State: gen.OpinionRunStateLeftOut, LeftOut: &left},
+			},
 			{Number: 2, Run: gen.RunChoice{Provider: "codex"}, State: gen.OpinionRunStateLeftOut, LeftOut: &left},
 		},
 	})
 	got := out.String()
 	for _, want := range []string{
 		"by octocat: done, about $0.50", "Disputed\n- A default.\n    provider=claude,model=opus: No. [disagree: because]",
-		"All say\n- Do it.", "- provider=codex: left out, cost unknown, its accounts are at a limit", "    Yes.\n    [2JSecond line.",
+		"All say\n- Do it.", "- provider=codex: left out, cost unknown, its accounts are at a limit", "    reaction: left out, its accounts are at a limit",
+		"    Yes.\n    [2JSecond line.",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the output lacks %q:\n%s", want, got)

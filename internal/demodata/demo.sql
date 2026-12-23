@@ -659,10 +659,10 @@ INSERT INTO opinion_jobs (id, round_id, kind, number, choice, state, left_out, a
 INSERT INTO sessions (id, opinion_job_id, step_key, step_name, runner_id, account, agent_type, model, ended, agent_session_id, created_at) VALUES
 (pg_temp.u(540), pg_temp.u(1311), 'opinion', 'Opinion', pg_temp.u(401), 'team-anthropic', 'claude', 'opus', true, NULL, pg_temp.ago(119)),
 (pg_temp.u(541), pg_temp.u(1312), 'opinion', 'Opinion', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', true, NULL, pg_temp.ago(119)),
-(pg_temp.u(542), pg_temp.u(1314), 'opinion_summary', 'Summary of the opinions', pg_temp.u(401), 'team-anthropic', 'claude', 'opus', true, NULL, pg_temp.ago(112)),
-(pg_temp.u(543), pg_temp.u(1315), 'opinion_reaction', 'Reaction', pg_temp.u(401), 'team-anthropic', 'claude', 'opus', true, NULL, pg_temp.ago(108)),
-(pg_temp.u(544), pg_temp.u(1316), 'opinion_reaction', 'Reaction', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', true, NULL, pg_temp.ago(108)),
-(pg_temp.u(545), pg_temp.u(1317), 'opinion_recommendation', 'Recommendation', pg_temp.u(401), 'team-anthropic', 'claude', 'opus', true, NULL, pg_temp.ago(104));
+(pg_temp.u(542), pg_temp.u(1314), 'opinion_summary', 'Opinion summary', pg_temp.u(401), 'team-anthropic', 'claude', 'opus', true, NULL, pg_temp.ago(112)),
+(pg_temp.u(543), pg_temp.u(1315), 'opinion_reaction', 'Opinion reaction', pg_temp.u(401), 'team-anthropic', 'claude', 'opus', true, NULL, pg_temp.ago(108)),
+(pg_temp.u(544), pg_temp.u(1316), 'opinion_reaction', 'Opinion reaction', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', true, NULL, pg_temp.ago(108)),
+(pg_temp.u(545), pg_temp.u(1317), 'opinion_recommendation', 'Opinion recommendation', pg_temp.u(401), 'team-anthropic', 'claude', 'opus', true, NULL, pg_temp.ago(104));
 
 INSERT INTO runs (id, session_id, attempt, state, outcome, exit_code, started_at, ended_at, created_at, finished_received_at,
   usage_requests, usage_costed_requests, usage_input_tokens, usage_output_tokens, usage_cache_read_tokens, usage_cache_creation_tokens, usage_cost_micros, usage_models, account, family) VALUES

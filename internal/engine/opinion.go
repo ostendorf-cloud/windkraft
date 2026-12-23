@@ -745,11 +745,18 @@ func (s *Service) opinionNotSent(ctx context.Context, runID uuid.UUID, detail st
 }
 
 // requeueOpinion puts a job back to pending after a failed run. The session
-// stays alive, so the repeat is attempt 2 of the same session.
+// stays alive, so the repeat is attempt 2 of the same session. A run whose
+// attempt is given back (refund) does not restart the wait: a runner that
+// refuses every start, or an account that is always at its limit, would
+// otherwise keep the round running for ever.
 func (s *Service) requeueOpinion(ctx context.Context, tx *Tx, round sqlcgen.OpinionRound, job sqlcgen.OpinionJob, detail string, refund int32) error {
 	detail = boundDetail(detail)
+	since := s.now()
+	if refund > 0 {
+		since = job.WaitingSince
+	}
 	if err := tx.Queries().RequeueOpinionJob(ctx, sqlcgen.RequeueOpinionJobParams{
-		ID: job.ID, FailureDetail: &detail, Refund: refund, WaitingSince: s.now(),
+		ID: job.ID, FailureDetail: &detail, Refund: refund, WaitingSince: since,
 	}); err != nil {
 		return fmt.Errorf("requeue job: %w", err)
 	}

@@ -43,7 +43,7 @@ Opinion {{.Number}}:
 >>>
 {{- end}}
 {{- end}}
-{{- if and (eq .Kind "summary") .Missing}}
+{{- if and (or (eq .Kind "summary") (eq .Kind "recommendation")) .Missing}}
 
 Models left out without an opinion: {{.Missing}}. Say so in your recommendation.
 {{- end}}

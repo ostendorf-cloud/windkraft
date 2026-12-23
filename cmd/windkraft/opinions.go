@@ -253,6 +253,16 @@ func (a *app) printOpinionRound(r gen.OpinionRound) {
 		if o.Detail != nil {
 			_, _ = fmt.Fprintf(w, "    %s\n", oneLine(*o.Detail))
 		}
+		if re := o.ReactionRun; re != nil {
+			line := "    reaction: " + strings.ReplaceAll(string(re.State), "_", " ")
+			if re.LeftOut != nil {
+				line += ", " + leftOutText[*re.LeftOut]
+			}
+			_, _ = fmt.Fprintln(w, line)
+			if re.Detail != nil {
+				_, _ = fmt.Fprintf(w, "    %s\n", oneLine(*re.Detail))
+			}
+		}
 		if o.Text != nil {
 			_, _ = fmt.Fprintf(w, "    %s\n", strings.ReplaceAll(safeBlock(strings.TrimSpace(*o.Text)), "\n", "\n    "))
 		}
