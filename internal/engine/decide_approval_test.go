@@ -201,7 +201,7 @@ func TestADiffThatChangedAfterTheApprovalIsReviewedAgain(t *testing.T) {
 			a := passed(t)
 			a.run("open_pr", "opened", identity)
 			a.at("review", "waiting")
-			if a.task.Visits["review"] != 2 || a.count(engine.CodeApprovalOutdated) != 1 || len(a.task.Approvals) != 0 {
+			if a.task.Visits["review"] != 1 || a.count(engine.CodeApprovalOutdated) != 1 || len(a.task.Approvals) != 0 {
 				t.Errorf("visits = %v, comments = %v, approvals = %v", a.task.Visits, a.codes, a.task.Approvals)
 			}
 			a.run("review", "approved", identity)

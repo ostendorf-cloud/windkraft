@@ -4,6 +4,7 @@ package engine
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 )
@@ -82,17 +83,35 @@ func (d *decision) outdatedApproval(idx int, to string) (int, bool) {
 	return first, outdated
 }
 
-// reviewAgain drops every approval and puts the task on the judging step at idx.
-func (d *decision) reviewAgain(idx int) {
-	s := d.steps[idx]
+// reviewAgain drops every approval and puts the task on the judging step at
+// first, after the step at ended left a diff that was not approved. When a
+// judging step stands after ended, this counts a visit and ends an open
+// conflict round. Otherwise it counts as a return like one for a conflict.
+func (d *decision) reviewAgain(first, ended int) {
+	s := d.steps[first]
 	clear(d.t.Approvals)
-	d.t.ConflictRound = "" // The change is more than a resolved conflict.
 	d.leaveStep()
-	d.stepNote(s, CodeApprovalOutdated, fmt.Sprintf("The hand-written change of the branch changed after it was approved. It is reviewed again, starting at %s.", s.Name))
+	why := "The hand-written change of the branch, or a line next to it, changed after it was approved. A changed line from the default branch is enough."
+	if d.c.DiffIdentity == "" {
+		why = "The hand-written change of the branch could not be compared with the approved one."
+	}
+	d.stepNote(s, CodeApprovalOutdated, fmt.Sprintf("%s It is reviewed again, starting at %s.", why, s.Name))
 	none := []gen.Question{}
 	d.fx.SetQuestions = &none
 	d.t.QuestionCount, d.t.Questions = 0, nil
-	d.enter(idx, true)
+	if slices.ContainsFunc(d.steps[ended+1:], judges) {
+		d.t.ConflictRound = "" // The change is more than a resolved conflict.
+		d.enter(first, true)
+		return
+	}
+	// A round of a later step, whose check sent the task back, stays open.
+	holder := d.steps[ended].Key
+	if d.stepIndex(d.t.ConflictRound) > ended {
+		holder = d.t.ConflictRound
+	}
+	if _, ok := d.countReturn(d.steps[ended].Key, holder, s); ok {
+		d.enter(first, false)
+	}
 }
 
 // stepNote writes a system comment that names a step, which need not be the one

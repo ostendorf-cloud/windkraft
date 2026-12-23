@@ -47,7 +47,7 @@ Fetch the default branch and check the description against their changes before 
 {{if .PullRequestURL}}The checks of the pull request: {{.PullRequestURL}}/checks
 {{end}}{{if .Repeated}}Your last run was not accepted: <<<{{data .Repeated}}>>>
 {{end}}{{end}}{{with .Outdated}}{{if $.Acted}}
-{{end}}The step {{.StepName}} ended with the outcome `{{.Outcome}}`{{if not .At.IsZero}} ({{.At.UTC.Format "2006-01-02 15:04"}}){{end}}. The hand-written change of the branch was then not the approved one, or could not be compared with it. The server dropped the approvals, and the task runs again from the step {{.ReviewFrom}} on. No step sent the task back with findings: do this step for the branch as it is now.
+{{end}}The step {{.StepName}} ended with the outcome `{{.Outcome}}`{{if not .At.IsZero}} ({{.At.UTC.Format "2006-01-02 15:04"}}){{end}}. The hand-written change of the branch was then not the approved one, or could not be compared with it. A rebase is enough for that: the comparison includes the lines around each change, so a neighboring line that the default branch changed counts too. The server dropped the approvals, and the task runs again from the step {{.ReviewFrom}} on. No step sent the task back with findings: do this step for the branch as it is now.
 {{end}}{{end}}{{with .LastError}}
 # Why your last run was not accepted
 <<<

@@ -1473,7 +1473,7 @@ export interface paths {
         put?: never;
         /**
          * Run the current step again
-         * @description Valid in `needs_attention`. Resets the failure count and the visit count of the step and the count of conflict returns,
+         * @description Valid in `needs_attention`. Resets the failure count and the visit count of the step and the count of returns without a visit,
          *     and puts the task on it.
          *     The run waits for the bound runner. A task with the reason `limit_reached` is refused while it is still over
          *     a limit: raise the limit of the task or the default in the settings first.
@@ -1500,7 +1500,7 @@ export interface paths {
          * Put a task on another step
          * @description Valid in `needs_attention`. Puts the task on the given step and resets
          *     the failure count and the visit count of that step and the count of
-         *     conflict returns. A move past a step
+         *     returns without a visit. A move past a step
          *     with `person_only`, from that step or an earlier one to a later one,
          *     needs a session: an API token and the orchestrator are answered with
          *     `session_required`. The orchestrator also gets `403` when the move would get the task past a step that waits for a person, or take it off one.
@@ -1576,7 +1576,7 @@ export interface paths {
         put?: never;
         /**
          * Reopen a canceled task
-         * @description Valid in `canceled`. The visits, failures, conflict returns, approvals, kept questions and
+         * @description Valid in `canceled`. The visits, failures, returns without a visit, approvals, kept questions and
          *     the runner of the task are cleared, and a duplicate loses its link to
          *     the original. A task of an agent waits at the first human step with
          *     `skip_for_user_tasks`. A task of a person, and every task in a workflow

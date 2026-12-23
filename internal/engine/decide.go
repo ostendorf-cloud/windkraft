@@ -78,8 +78,9 @@ const maxFailures = 2
 // repeat: then a person looks.
 const maxInterruptions = 3
 
-// maxConflictReturns is how often the checks of a task may send it back for a
-// conflict with the default branch: then a person looks.
+// maxConflictReturns is how often a task may go back without counting visits,
+// for a conflict with the default branch or for an outdated approval: then a
+// person looks.
 const maxConflictReturns = 5
 
 // Task is the part of a task the decision needs. The decision never touches
@@ -128,10 +129,11 @@ type Task struct {
 	// Interruptions counts the runs of a step in a row that ended because the
 	// runner shut down, restarted or was lost.
 	Interruptions map[string]int
-	// ConflictReturns counts, per check step, the returns for a conflict with
-	// the default branch.
+	// ConflictReturns counts the returns without visits per step that caused
+	// them: a check step that found a conflict with the default branch, or a
+	// step behind all judging steps that outdated an approval.
 	ConflictReturns map[string]int
-	// ConflictRound is the check step whose conflict round is open, or empty.
+	// ConflictRound is the step whose conflict round is open, or empty.
 	ConflictRound string
 	// Approvals are the approvals of judging steps per step key, each with the
 	// identity of the diff it saw.
@@ -1549,7 +1551,7 @@ func (d *decision) outcome() error {
 		if judges(s) {
 			d.recordApproval(idx, key)
 		} else if first, ok := d.outdatedApproval(idx, to); ok {
-			d.reviewAgain(first)
+			d.reviewAgain(first, idx)
 			return nil
 		}
 		d.keepQuestions(idx, to)

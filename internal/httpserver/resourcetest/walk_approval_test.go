@@ -91,7 +91,7 @@ func TestTheBriefSaysThatAnOutdatedApprovalRunsTheStepAgain(t *testing.T) {
 		w.settle()
 		w.at(step, "running")
 		brief := w.e.hub.lastStart(w.t).Brief
-		for _, want := range []string{"# Why this step runs again", "The step Open PR ended with the outcome `opened`", "from the step Review on"} {
+		for _, want := range []string{"# Why this step runs again", "The step Open PR ended with the outcome `opened`", "from the step Review on", "a neighboring line that the default branch changed counts too"} {
 			if !strings.Contains(brief, want) {
 				w.t.Errorf("the brief of %s lacks %q:\n%s", step, want, brief)
 			}
@@ -106,4 +106,8 @@ func TestTheBriefSaysThatAnOutdatedApprovalRunsTheStepAgain(t *testing.T) {
 	w.finishFrame(engine.RunFinished{ExitCode: &zero, Result: &result, BranchMoved: &still, DiffIdentity: &changed})
 	w.settle()
 	w.at("ci", "checking")
+	// The return after Open PR counted no visit.
+	if got := w.count("SELECT count(*) FROM task_step_counters WHERE task_id = $1 AND step_key IN ('review', 'security') AND visits = 1", w.task); got != 2 {
+		t.Errorf("steps with one visit = %d, want 2", got)
+	}
 }

@@ -144,10 +144,19 @@ info:
     the pull request conflicts with the default branch, and that leads to an
     earlier step, the steps the task then reaches through outcomes count no
     visit, and `max_visits` is not checked for them. This lasts until that check
-    step goes on, or until a step sends the task back for another reason. A task
-    may return for a conflict five times, over all its check steps together. The
-    sixth return moves it to `needs_attention` with the reason `visit_limit`,
-    and `step_key` names the step that could not be entered.
+    step goes on, or until a step sends the task back for another reason.
+
+    An approval of a judging step can be outdated by a step with no judging step
+    after it, such as the step that opens the pull request. The return to the
+    first judging step counts no visit either, and the same holds for the steps
+    after it, until that step goes on or a step sends the task back for another
+    reason. The server goes by the step and does not check the content. An open
+    round of a later check step stays with that step.
+
+    A task may return without counting visits five times, for a conflict and for
+    an outdated approval together. The sixth return moves it to
+    `needs_attention` with the reason `visit_limit`, and `step_key` names the
+    step that could not be entered.
 
     ## Runners
 
@@ -1992,7 +2001,7 @@ paths:
       operationId: retryTask
       summary: Run the current step again
       description: |
-        Valid in `needs_attention`. Resets the failure count and the visit count of the step and the count of conflict returns,
+        Valid in `needs_attention`. Resets the failure count and the visit count of the step and the count of returns without a visit,
         and puts the task on it.
         The run waits for the bound runner. A task with the reason `limit_reached` is refused while it is still over
         a limit: raise the limit of the task or the default in the settings first.
@@ -2020,7 +2029,7 @@ paths:
       description: |
         Valid in `needs_attention`. Puts the task on the given step and resets
         the failure count and the visit count of that step and the count of
-        conflict returns. A move past a step
+        returns without a visit. A move past a step
         with `person_only`, from that step or an earlier one to a later one,
         needs a session: an API token and the orchestrator are answered with
         `session_required`. The orchestrator also gets `403` when the move would get the task past a step that waits for a person, or take it off one.
@@ -2114,7 +2123,7 @@ paths:
       operationId: reopenTask
       summary: Reopen a canceled task
       description: |
-        Valid in `canceled`. The visits, failures, conflict returns, approvals, kept questions and
+        Valid in `canceled`. The visits, failures, returns without a visit, approvals, kept questions and
         the runner of the task are cleared, and a duplicate loses its link to
         the original. A task of an agent waits at the first human step with
         `skip_for_user_tasks`. A task of a person, and every task in a workflow

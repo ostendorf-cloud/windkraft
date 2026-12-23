@@ -36,6 +36,7 @@ func (w *conflictWalk) apply(c engine.Command) {
 	ch := decide(w.t, w.task, w.steps, c)
 	w.task = ch.Task
 	for _, n := range ch.Effects.Comments {
+		w.codes = append(w.codes, n.Code)
 		if n.Code == engine.CodeConflictReturn {
 			w.returns = append(w.returns, n.Body)
 		}
@@ -138,18 +139,6 @@ func TestAnotherReturnEndsTheConflictRound(t *testing.T) {
 		w.green(diffB)
 		w.visits(2, 2)
 	})
-	t.Run("an outdated approval after open PR", func(t *testing.T) {
-		t.Parallel()
-		w := atCI(t)
-		w.answer("ci", "failed", true)
-		w.run("implement", "implemented", diffB)
-		w.run("review", "approved", diffB)
-		w.run("security", "approved", diffB)
-		w.run("open_pr", "opened", diffA)
-		w.visits(2, 1)
-		w.run("review", "approved", diffA)
-		w.visits(2, 2)
-	})
 	t.Run("a red check of the merge round", func(t *testing.T) {
 		t.Parallel()
 		w := atCI(t)
@@ -206,7 +195,7 @@ func TestTheSixthConflictReturnStops(t *testing.T) {
 	t.Parallel()
 	w := sixConflicts(t)
 	w.stopped("implement")
-	if d := w.task.AttentionDetail; d == nil || !strings.Contains(*d, "conflicted with the default branch more than 5 times") {
+	if d := w.task.AttentionDetail; d == nil || !strings.Contains(*d, "went back more than 5 times because the pull request conflicted with the default branch, or because the change was not the approved one") {
 		t.Errorf("detail = %v", d)
 	}
 	if diff := cmp.Diff([]string{"1/5", "2/5", "3/5", "4/5", "5/5"}, w.returns); diff != "" {
