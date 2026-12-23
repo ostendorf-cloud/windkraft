@@ -574,7 +574,9 @@ SELECT
     count(*)::bigint AS runs
 FROM runs r
 JOIN sessions s ON s.id = r.session_id
-LEFT JOIN tasks t ON t.id = s.task_id
+LEFT JOIN opinion_jobs oj ON oj.id = s.opinion_job_id
+LEFT JOIN opinion_rounds o ON o.id = oj.round_id
+LEFT JOIN tasks t ON t.id = COALESCE(s.task_id, o.task_id)
 LEFT JOIN projects p ON p.id = t.project_id
 GROUP BY 1, 2, 3, 4, 5
 ORDER BY 1, 2, 3, 4, 5
@@ -715,7 +717,9 @@ type TaskLimitSumsRow struct {
 }
 
 // What a task used against its limits: the runs that were sent (any state), and
-// the cost and the run time of the runs that ended.
+// the cost and the run time of the runs that ended. The runs of opinion rounds
+// are left out on purpose: their sessions have no task_id, so a round never
+// moves a task to needs attention.
 func (q *Queries) TaskLimitSums(ctx context.Context, taskID *uuid.UUID) (TaskLimitSumsRow, error) {
 	row := q.db.QueryRow(ctx, taskLimitSums, taskID)
 	var i TaskLimitSumsRow
@@ -739,7 +743,9 @@ SELECT
     COALESCE(sum(EXTRACT(EPOCH FROM (r.ended_at - r.started_at))) FILTER (WHERE r.started_at IS NOT NULL AND r.ended_at IS NOT NULL), 0)::float8 AS run_seconds
 FROM runs r
 JOIN sessions s ON s.id = r.session_id
-WHERE s.task_id = $1
+LEFT JOIN opinion_jobs oj ON oj.id = s.opinion_job_id
+LEFT JOIN opinion_rounds o ON o.id = oj.round_id
+WHERE s.task_id = $1::uuid OR o.task_id = $1::uuid
 GROUP BY s.step_key, s.step_name
 ORDER BY min(r.created_at), 1
 `
@@ -762,7 +768,7 @@ type TaskUsageByStepRow struct {
 // The sums of all ended runs of one task by the step of the session, with the
 // runs that are live now. A run without usage counts as a run and adds no
 // tokens.
-func (q *Queries) TaskUsageByStep(ctx context.Context, taskID *uuid.UUID) ([]TaskUsageByStepRow, error) {
+func (q *Queries) TaskUsageByStep(ctx context.Context, taskID uuid.UUID) ([]TaskUsageByStepRow, error) {
 	rows, err := q.db.Query(ctx, taskUsageByStep, taskID)
 	if err != nil {
 		return nil, err
@@ -809,7 +815,9 @@ SELECT
     COALESCE(sum(EXTRACT(EPOCH FROM (r.ended_at - r.started_at))) FILTER (WHERE r.started_at IS NOT NULL), 0)::float8 AS run_seconds
 FROM runs r
 JOIN sessions s ON s.id = r.session_id
-LEFT JOIN tasks t ON t.id = s.task_id
+LEFT JOIN opinion_jobs oj ON oj.id = s.opinion_job_id
+LEFT JOIN opinion_rounds o ON o.id = oj.round_id
+LEFT JOIN tasks t ON t.id = COALESCE(s.task_id, o.task_id)
 LEFT JOIN projects p ON p.id = t.project_id
 WHERE r.ended_at IS NOT NULL
 GROUP BY 1, 2, 3, 4
@@ -898,7 +906,9 @@ SELECT
     COALESCE(sum(EXTRACT(EPOCH FROM (r.ended_at - r.started_at))) FILTER (WHERE r.started_at IS NOT NULL), 0)::float8 AS run_seconds
 FROM runs r
 JOIN sessions s ON s.id = r.session_id
-LEFT JOIN tasks t ON t.id = s.task_id
+LEFT JOIN opinion_jobs oj ON oj.id = s.opinion_job_id
+LEFT JOIN opinion_rounds o ON o.id = oj.round_id
+LEFT JOIN tasks t ON t.id = COALESCE(s.task_id, o.task_id)
 LEFT JOIN projects p ON p.id = t.project_id
 LEFT JOIN provider_accounts pa ON pa.name = r.account
 WHERE r.ended_at >= $2::timestamptz AND r.ended_at < $3::timestamptz
@@ -936,7 +946,8 @@ type UsageReportRow struct {
 // group_by is ”, 'project', 'account', 'model', 'task', 'step', 'provider' or
 // 'agent_type'. The filters project_id and account narrow the runs. account_family
 // is the family of the account for the groups account and provider, else ”.
-// The account is the one of the run. A turn of a chat and the sorting of a
+// The account is the one of the run. A run of an opinion round counts for the
+// task and the project of its round. A turn of a chat and the sorting of a
 // message have no project and no task. A missing project, task or account
 // gives the key and label ”.
 // A run that ended without usage counts as a run with its run time and no
@@ -1020,7 +1031,9 @@ SELECT
     COALESCE(sum(EXTRACT(EPOCH FROM (r.ended_at - r.started_at))) FILTER (WHERE r.started_at IS NOT NULL), 0)::float8 AS run_seconds
 FROM runs r
 JOIN sessions s ON s.id = r.session_id
-LEFT JOIN tasks t ON t.id = s.task_id
+LEFT JOIN opinion_jobs oj ON oj.id = s.opinion_job_id
+LEFT JOIN opinion_rounds o ON o.id = oj.round_id
+LEFT JOIN tasks t ON t.id = COALESCE(s.task_id, o.task_id)
 LEFT JOIN projects p ON p.id = t.project_id
 LEFT JOIN provider_accounts pa ON pa.name = r.account
 WHERE r.ended_at >= $2::timestamptz AND r.ended_at < $4::timestamptz

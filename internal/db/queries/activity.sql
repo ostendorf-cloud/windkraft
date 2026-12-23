@@ -2,8 +2,9 @@
 
 -- The runs that were live in a half open range: created before its end, and
 -- ended after its start or still live. group_by is 'runner', 'account' or
--- 'step'. A run without a task, a turn of a chat or a sorting of a message,
--- counts too and has the step key '@chat' or '@sort'. The order is by creation,
+-- 'step'. A run that is no step of a task, a turn of a chat, a sorting of a
+-- message or a run of an opinion round, counts too and has the step key
+-- '@chat', '@sort' or '@opinion'. The order is by creation,
 -- so the newest label of a key comes last.
 -- name: ListRunsLiveInRange :many
 SELECT
@@ -15,6 +16,7 @@ SELECT
         ELSE CASE
             WHEN s.initiative_id IS NOT NULL THEN '@chat'
             WHEN s.message_id IS NOT NULL THEN '@sort'
+            WHEN s.opinion_job_id IS NOT NULL THEN '@opinion'
             ELSE s.step_key
         END
     END::text AS key,
@@ -26,7 +28,9 @@ SELECT
 FROM runs r
 JOIN sessions s ON s.id = r.session_id
 JOIN runners rn ON rn.id = s.runner_id
-LEFT JOIN tasks t ON t.id = s.task_id
+LEFT JOIN opinion_jobs oj ON oj.id = s.opinion_job_id
+LEFT JOIN opinion_rounds o ON o.id = oj.round_id
+LEFT JOIN tasks t ON t.id = COALESCE(s.task_id, o.task_id)
 WHERE r.created_at < @range_end::timestamptz
   AND (r.ended_at > @range_start::timestamptz OR r.state IN ('starting', 'running'))
   AND (sqlc.narg('project_id')::uuid IS NULL OR t.project_id = sqlc.narg('project_id'))
@@ -43,7 +47,7 @@ ORDER BY r.created_at, r.id;
 SELECT
     date_bin(@bucket::interval, r.ended_at, @range_start::timestamptz)::timestamptz AS bucket_start,
     COALESCE(t.workflow_revision_id, w.revision_id) AS revision_id,
-    COALESCE(s.step_key, '')::text AS step_key,
+    CASE WHEN s.opinion_job_id IS NOT NULL THEN '@opinion' ELSE COALESCE(s.step_key, '') END::text AS step_key,
     COALESCE(r.outcome, '')::text AS outcome,
     r.state,
     COALESCE(r.failure, '')::text AS failure,
@@ -53,8 +57,11 @@ JOIN sessions s ON s.id = r.session_id
 LEFT JOIN tasks t ON t.id = s.task_id
 LEFT JOIN projects p ON p.id = t.project_id
 LEFT JOIN workflows w ON w.id = COALESCE(t.workflow_id, p.workflow_id)
+LEFT JOIN opinion_jobs oj ON oj.id = s.opinion_job_id
+LEFT JOIN opinion_rounds o ON o.id = oj.round_id
+LEFT JOIN tasks ot ON ot.id = o.task_id
 WHERE r.ended_at >= @range_start::timestamptz AND r.ended_at < @range_end::timestamptz
-  AND (sqlc.narg('project_id')::uuid IS NULL OR t.project_id = sqlc.narg('project_id'))
+  AND (sqlc.narg('project_id')::uuid IS NULL OR COALESCE(t.project_id, ot.project_id) = sqlc.narg('project_id'))
   AND (sqlc.narg('account')::text IS NULL OR r.account = sqlc.narg('account'))
   AND (sqlc.narg('runner_id')::uuid IS NULL OR s.runner_id = sqlc.narg('runner_id'))
 GROUP BY 1, 2, 3, 4, 5, 6
@@ -70,6 +77,7 @@ SELECT
     CASE
         WHEN s.initiative_id IS NOT NULL THEN '@chat'
         WHEN s.message_id IS NOT NULL THEN '@sort'
+        WHEN s.opinion_job_id IS NOT NULL THEN '@opinion'
         ELSE s.step_key
     END::text AS step_key,
     s.step_name,
@@ -80,7 +88,9 @@ SELECT
 FROM runs r
 JOIN sessions s ON s.id = r.session_id
 JOIN runners rn ON rn.id = s.runner_id
-LEFT JOIN tasks t ON t.id = s.task_id
+LEFT JOIN opinion_jobs oj ON oj.id = s.opinion_job_id
+LEFT JOIN opinion_rounds o ON o.id = oj.round_id
+LEFT JOIN tasks t ON t.id = COALESCE(s.task_id, o.task_id)
 WHERE r.failure = 'timeout'
   AND r.ended_at >= @range_start::timestamptz AND r.ended_at < @range_end::timestamptz
   AND (sqlc.narg('project_id')::uuid IS NULL OR t.project_id = sqlc.narg('project_id'))

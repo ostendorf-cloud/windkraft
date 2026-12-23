@@ -163,7 +163,7 @@ const countRunEndings = `-- name: CountRunEndings :many
 SELECT
     date_bin($1::interval, r.ended_at, $2::timestamptz)::timestamptz AS bucket_start,
     COALESCE(t.workflow_revision_id, w.revision_id) AS revision_id,
-    COALESCE(s.step_key, '')::text AS step_key,
+    CASE WHEN s.opinion_job_id IS NOT NULL THEN '@opinion' ELSE COALESCE(s.step_key, '') END::text AS step_key,
     COALESCE(r.outcome, '')::text AS outcome,
     r.state,
     COALESCE(r.failure, '')::text AS failure,
@@ -173,8 +173,11 @@ JOIN sessions s ON s.id = r.session_id
 LEFT JOIN tasks t ON t.id = s.task_id
 LEFT JOIN projects p ON p.id = t.project_id
 LEFT JOIN workflows w ON w.id = COALESCE(t.workflow_id, p.workflow_id)
+LEFT JOIN opinion_jobs oj ON oj.id = s.opinion_job_id
+LEFT JOIN opinion_rounds o ON o.id = oj.round_id
+LEFT JOIN tasks ot ON ot.id = o.task_id
 WHERE r.ended_at >= $2::timestamptz AND r.ended_at < $3::timestamptz
-  AND ($4::uuid IS NULL OR t.project_id = $4)
+  AND ($4::uuid IS NULL OR COALESCE(t.project_id, ot.project_id) = $4)
   AND ($5::text IS NULL OR r.account = $5)
   AND ($6::uuid IS NULL OR s.runner_id = $6)
 GROUP BY 1, 2, 3, 4, 5, 6
@@ -453,6 +456,7 @@ SELECT
         ELSE CASE
             WHEN s.initiative_id IS NOT NULL THEN '@chat'
             WHEN s.message_id IS NOT NULL THEN '@sort'
+            WHEN s.opinion_job_id IS NOT NULL THEN '@opinion'
             ELSE s.step_key
         END
     END::text AS key,
@@ -464,7 +468,9 @@ SELECT
 FROM runs r
 JOIN sessions s ON s.id = r.session_id
 JOIN runners rn ON rn.id = s.runner_id
-LEFT JOIN tasks t ON t.id = s.task_id
+LEFT JOIN opinion_jobs oj ON oj.id = s.opinion_job_id
+LEFT JOIN opinion_rounds o ON o.id = oj.round_id
+LEFT JOIN tasks t ON t.id = COALESCE(s.task_id, o.task_id)
 WHERE r.created_at < $2::timestamptz
   AND (r.ended_at > $3::timestamptz OR r.state IN ('starting', 'running'))
   AND ($4::uuid IS NULL OR t.project_id = $4)
@@ -492,8 +498,9 @@ type ListRunsLiveInRangeRow struct {
 // SPDX-License-Identifier: Elastic-2.0
 // The runs that were live in a half open range: created before its end, and
 // ended after its start or still live. group_by is 'runner', 'account' or
-// 'step'. A run without a task, a turn of a chat or a sorting of a message,
-// counts too and has the step key '@chat' or '@sort'. The order is by creation,
+// 'step'. A run that is no step of a task, a turn of a chat, a sorting of a
+// message or a run of an opinion round, counts too and has the step key
+// '@chat', '@sort' or '@opinion'. The order is by creation,
 // so the newest label of a key comes last.
 func (q *Queries) ListRunsLiveInRange(ctx context.Context, arg ListRunsLiveInRangeParams) ([]ListRunsLiveInRangeRow, error) {
 	rows, err := q.db.Query(ctx, listRunsLiveInRange,
@@ -1011,6 +1018,7 @@ SELECT
     CASE
         WHEN s.initiative_id IS NOT NULL THEN '@chat'
         WHEN s.message_id IS NOT NULL THEN '@sort'
+        WHEN s.opinion_job_id IS NOT NULL THEN '@opinion'
         ELSE s.step_key
     END::text AS step_key,
     s.step_name,
@@ -1021,7 +1029,9 @@ SELECT
 FROM runs r
 JOIN sessions s ON s.id = r.session_id
 JOIN runners rn ON rn.id = s.runner_id
-LEFT JOIN tasks t ON t.id = s.task_id
+LEFT JOIN opinion_jobs oj ON oj.id = s.opinion_job_id
+LEFT JOIN opinion_rounds o ON o.id = oj.round_id
+LEFT JOIN tasks t ON t.id = COALESCE(s.task_id, o.task_id)
 WHERE r.failure = 'timeout'
   AND r.ended_at >= $1::timestamptz AND r.ended_at < $2::timestamptz
   AND ($3::uuid IS NULL OR t.project_id = $3)

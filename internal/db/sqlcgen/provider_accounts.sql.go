@@ -734,6 +734,9 @@ SELECT n::text AS setting FROM (
     SELECT 'default_run' AS n FROM settings WHERE default_run ->> 'account' = $1::text
     UNION ALL
     SELECT 'initiative_run' FROM settings WHERE initiative_run ->> 'account' = $1::text
+    UNION ALL
+    SELECT 'opinion_runs' FROM settings
+    WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(opinion_runs) c WHERE c ->> 'account' = $1::text)
 ) s
 `
 

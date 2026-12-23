@@ -125,6 +125,14 @@ func (unimplemented) GetTaskUsage(context.Context, gen.GetTaskUsageRequestObject
 	return nil, ErrNotImplemented
 }
 
+func (unimplemented) ListTaskOpinions(context.Context, gen.ListTaskOpinionsRequestObject) (gen.ListTaskOpinionsResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) RequestTaskOpinions(context.Context, gen.RequestTaskOpinionsRequestObject) (gen.RequestTaskOpinionsResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
 func (unimplemented) ListBudgets(context.Context, gen.ListBudgetsRequestObject) (gen.ListBudgetsResponseObject, error) {
 	return nil, ErrNotImplemented
 }

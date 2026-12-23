@@ -73,6 +73,7 @@ const session = {
   initiative_id: null,
   initiative_number: null,
   message_id: null,
+  opinion_round_id: null,
   projects: [{ id: id(10), name: 'shop-api' }],
   step_key: 'implement',
   step_name: 'Implement',

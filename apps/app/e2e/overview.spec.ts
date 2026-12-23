@@ -55,6 +55,7 @@ test('the sorting of a message on a host has no number and links to its session'
       task_number: null,
       task_title: null,
       message_id: '0192f0a0-0000-7000-8000-0000000012ee',
+      opinion_round_id: null,
       step_key: 'sort',
       step_name: 'Sort',
     })

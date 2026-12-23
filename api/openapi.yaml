@@ -1873,6 +1873,52 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/TaskRounds" }
         default: { $ref: "#/components/responses/Problem" }
+  /tasks/{task_id}/opinions:
+    parameters:
+      - { $ref: "#/components/parameters/TaskId" }
+    get:
+      tags: [tasks]
+      operationId: listTaskOpinions
+      summary: List the opinion rounds of a task
+      description: |
+        Returns the rounds in which several models gave their view on the task, newest first. A read token of a
+        run does not reach this route: the models of a round must not read each other.
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+      responses:
+        "200":
+          description: The rounds.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OpinionRoundList" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [tasks]
+      operationId: requestTaskOpinions
+      summary: Ask several models for their view on a task
+      description: |
+        Starts a round. Every model answers alone, one run on `default_run` sums the answers up and, when
+        points are disputed, every model reacts to them once and a last run writes the recommendation. A round
+        of `n` models takes at most `2n + 2` runs, repeats of failed runs not counted. The task keeps its
+        state, step and actions. The runs count in usage and budgets and in no limit of the task.
+
+        `models` names the models of this round. Without it the setting `opinion_runs` is used, and when that
+        is empty too the answer is `validation_failed` with `models` `required`. Answers `conflict` while a
+        round of the task runs.
+      requestBody:
+        description: The models of this round.
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OpinionRoundRequest" }
+      responses:
+        "201":
+          description: The round.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OpinionRound" }
+        default: { $ref: "#/components/responses/Problem" }
   /tasks/{task_id}/respond:
     parameters:
       - { $ref: "#/components/parameters/TaskId" }
@@ -6403,6 +6449,222 @@ components:
         idea: { type: string, minLength: 1, maxLength: 20000, description: "The idea of a `chat`, in the words of the person." }
         initiative_number: { type: integer, format: int64, minimum: 1, description: "The number of the open chat of a `continue`." }
         text: { type: string, minLength: 1, maxLength: 4000, description: "The text added to the chat of a `continue`." }
+    OpinionRoundState:
+      type: string
+      description: "`running`, `done` or `failed`. A round fails with fewer than 2 answers or without a summary."
+      enum: [running, done, failed]
+    OpinionStage:
+      type: string
+      description: |
+        `opinions`: every model answers alone. `summary`: one run sums the answers up. `reactions`: every model
+        that answered reacts to the disputed points. `recommendation`: one run writes the recommendation again.
+        A finished round keeps the last stage it reached.
+      enum: [opinions, summary, reactions, recommendation]
+    OpinionRunState:
+      type: string
+      description: |
+        The state of one run of a round. `pending`: it waits for a runner. `left_out`: the round goes on
+        without it, `left_out` says why.
+      enum: [pending, running, succeeded, failed, left_out]
+    OpinionLeftOut:
+      type: string
+      description: |
+        Why a model has no run. `limit`: its accounts are at a limit, spent their budget or are below their
+        reserve. `no_account`: no enabled runner of the project has an account that may run it. `no_runner`: it
+        waited for 2 hours. `failed`: the run failed. `stopped`: a person stopped the run.
+      enum: [limit, no_account, no_runner, failed, stopped]
+    OpinionReactionKind:
+      type: string
+      enum: [agree, disagree, open]
+    OpinionRoundRequest:
+      type: object
+      properties:
+        models:
+          type: array
+          minItems: 2
+          maxItems: 5
+          items: { $ref: "#/components/schemas/RunChoice" }
+          description: The models of this round, all different. Without it, the setting `opinion_runs`.
+    OpinionPosition:
+      type: object
+      required: [number, position, reaction, reason]
+      properties:
+        number: { type: integer, description: The number of the opinion. }
+        position: { type: string, description: What that opinion says on the point. Markdown. }
+        reaction:
+          allOf:
+            - { $ref: "#/components/schemas/OpinionReactionKind" }
+          nullable: true
+          description: "The reaction of the model in round 2. `null`: it did not react."
+        reason: { type: string, nullable: true, description: The reason of the reaction. Markdown. }
+    OpinionDisputedPoint:
+      type: object
+      required: [id, statement, positions]
+      properties:
+        id: { type: string }
+        statement: { type: string, description: One statement a model agrees or disagrees with. Markdown. }
+        positions:
+          type: array
+          items: { $ref: "#/components/schemas/OpinionPosition" }
+    Opinion:
+      type: object
+      description: One model of a round.
+      required: [number, run, state, left_out, detail, text, session_id, cost_usd]
+      properties:
+        number: { type: integer, minimum: 1, maximum: 5 }
+        run: { $ref: "#/components/schemas/RunChoice" }
+        state: { $ref: "#/components/schemas/OpinionRunState" }
+        left_out:
+          allOf:
+            - { $ref: "#/components/schemas/OpinionLeftOut" }
+          nullable: true
+        detail: { type: string, nullable: true, description: "Why the opinion, or the reaction of the model, is missing." }
+        text: { type: string, nullable: true, description: The opinion. Markdown written by an agent. }
+        session_id: { type: string, format: uuid, nullable: true, description: "The session of the latest run of the model." }
+        cost_usd:
+          type: number
+          format: double
+          nullable: true
+          description: "The estimated cost of the opinion and the reaction. `null`: the program reports none."
+    OpinionStrongRun:
+      type: object
+      description: The summary of a round, or the recommendation after round 2.
+      required: [kind, state, left_out, detail, session_id, cost_usd]
+      properties:
+        kind: { type: string, enum: [summary, recommendation] }
+        state: { $ref: "#/components/schemas/OpinionRunState" }
+        left_out:
+          allOf:
+            - { $ref: "#/components/schemas/OpinionLeftOut" }
+          nullable: true
+        detail: { type: string, nullable: true }
+        session_id: { type: string, format: uuid, nullable: true }
+        cost_usd: { type: number, format: double, nullable: true }
+    OpinionRound:
+      type: object
+      required: [id, task_id, state, stage, requested_by, disputed, agreed, recommendation, decision, opinions, summary_runs, cost_usd, failure_detail, created_at, finished_at]
+      properties:
+        id: { type: string, format: uuid }
+        task_id: { type: string, format: uuid }
+        state: { $ref: "#/components/schemas/OpinionRoundState" }
+        stage: { $ref: "#/components/schemas/OpinionStage" }
+        requested_by: { $ref: "#/components/schemas/User" }
+        disputed:
+          type: array
+          description: Empty before the summary.
+          items: { $ref: "#/components/schemas/OpinionDisputedPoint" }
+        agreed:
+          type: array
+          description: |
+            What every model that answered said, as the summary lists it, and every disputed point that all of
+            them reacted to with `agree`.
+          items: { type: string }
+        recommendation: { type: string, nullable: true, description: Markdown written by an agent. }
+        decision: { type: string, nullable: true, description: The decision to take. Markdown written by an agent. }
+        opinions:
+          type: array
+          items: { $ref: "#/components/schemas/Opinion" }
+        summary_runs:
+          type: array
+          items: { $ref: "#/components/schemas/OpinionStrongRun" }
+        cost_usd:
+          type: number
+          format: double
+          nullable: true
+          description: "The estimated cost of all runs of the round that report one. `null`: none does."
+        failure_detail:
+          type: string
+          nullable: true
+          description: "Why the round failed. On a `done` round: why the recommendation of the summary stands."
+        created_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time, nullable: true }
+    OpinionRoundList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/OpinionRound" }
+        next_cursor: { type: string, nullable: true }
+    OpinionResult:
+      type: object
+      description: What the agent of an opinion writes at the end. The opinion is the comment.
+      required: [outcome, comment]
+      properties:
+        outcome: { type: string, enum: [opinion, blocked] }
+        comment:
+          type: string
+          maxLength: 20000
+          description: Markdown. The opinion. For `blocked` it is the reason.
+    OpinionSummaryResult:
+      type: object
+      description: |
+        What the agent of the summary writes at the end. `summary` needs every field. The server checks that an
+        agreed point names every opinion, that a disputed point has one position for every opinion and that the
+        IDs of the points are unique.
+      required: [outcome, comment]
+      properties:
+        outcome: { type: string, enum: [summary, blocked] }
+        comment: { type: string, maxLength: 20000 }
+        agreed:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            required: [statement, opinions]
+            properties:
+              statement: { type: string, minLength: 1, maxLength: 2000 }
+              opinions:
+                type: array
+                maxItems: 5
+                description: The numbers of the opinions that said it.
+                items: { type: integer, minimum: 1, maximum: 5 }
+        disputed:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            required: [id, statement, positions]
+            properties:
+              id: { type: string, minLength: 1, maxLength: 40 }
+              statement: { type: string, minLength: 1, maxLength: 2000 }
+              positions:
+                type: array
+                maxItems: 5
+                items:
+                  type: object
+                  required: [number, position]
+                  properties:
+                    number: { type: integer, minimum: 1, maximum: 5 }
+                    position: { type: string, minLength: 1, maxLength: 2000 }
+        recommendation: { type: string, minLength: 1, maxLength: 10000 }
+        decision: { type: string, minLength: 1, maxLength: 2000 }
+    OpinionReactionResult:
+      type: object
+      description: What the agent of a reaction writes at the end. `reactions` answers every point once.
+      required: [outcome, comment]
+      properties:
+        outcome: { type: string, enum: [reactions, blocked] }
+        comment: { type: string, maxLength: 20000 }
+        reactions:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            required: [id, reaction, reason]
+            properties:
+              id: { type: string, minLength: 1, maxLength: 40 }
+              reaction: { $ref: "#/components/schemas/OpinionReactionKind" }
+              reason: { type: string, minLength: 1, maxLength: 2000 }
+    OpinionRecommendationResult:
+      type: object
+      description: What the agent of the recommendation after round 2 writes at the end.
+      required: [outcome, comment]
+      properties:
+        outcome: { type: string, enum: [recommendation, blocked] }
+        comment: { type: string, maxLength: 20000 }
+        recommendation: { type: string, minLength: 1, maxLength: 10000 }
+        decision: { type: string, minLength: 1, maxLength: 2000 }
     InitiativeList:
       type: object
       required: [items, next_cursor]
@@ -6662,15 +6924,17 @@ components:
       description: |
         One agent session per task and step. Sessions end when the task is done, canceled or rebound.
         A session of an initiative is one turn of its conversation: it has no task. A session of a message is the sorting of that message: it has neither a task nor an initiative.
-      required: [id, task_id, task_number, task_title, initiative_id, initiative_number, message_id, projects, step_key, step_name, runner_id, runner_name, account, agent_type, model, thinking, runs, ended, created_at, updated_at]
+        A session of an opinion round is one run of the round. It names the task of the round, and the run is no step of that task.
+      required: [id, task_id, task_number, task_title, initiative_id, initiative_number, message_id, opinion_round_id, projects, step_key, step_name, runner_id, runner_name, account, agent_type, model, thinking, runs, ended, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
-        task_id: { type: string, format: uuid, nullable: true, description: The task of the session. `null` for a turn of an initiative and for the sorting of a message. }
+        task_id: { type: string, format: uuid, nullable: true, description: "The task of the session, also of a run of an opinion round. `null` for a turn of an initiative and for the sorting of a message." }
         task_number: { type: integer, nullable: true }
         task_title: { type: string, nullable: true }
         initiative_id: { type: string, format: uuid, nullable: true, description: The initiative of a turn. `null` for a session of a task. }
         initiative_number: { type: integer, nullable: true }
         message_id: { type: string, format: uuid, nullable: true, description: The message of a sorting. `null` for a session of a task and for a turn of an initiative. }
+        opinion_round_id: { type: string, format: uuid, nullable: true, description: The opinion round of the run. `null` for every other session. }
         projects:
           type: array
           description: |
@@ -7180,8 +7444,8 @@ components:
       enum: [runner, account, step]
       description: |
         `runner` splits by the runner of the session, `account` by the provider account of the run and `step`
-        by the kind of work: the key of the workflow step, `@chat` for a turn of a chat and `@sort` for the
-        sorting of a message.
+        by the kind of work: the key of the workflow step, `@chat` for a turn of a chat, `@sort` for the
+        sorting of a message and `@opinion` for a run of an opinion round.
     RunLoad:
       type: object
       required: [start, run_seconds, average, peak]
@@ -7204,8 +7468,8 @@ components:
             key:
               type: string
               description: |
-                The ID of the runner, the name of the account, the step key, `@chat` or `@sort`. Empty for a run
-                without an account.
+                The ID of the runner, the name of the account, the step key, `@chat`, `@sort` or `@opinion`.
+                Empty for a run without an account.
             label: { type: string, description: "The name of the runner, of the account or of the step. Empty for a run without an account." }
     RunActivity:
       type: object
@@ -8206,6 +8470,15 @@ components:
           description: |
             What runs the turns of the conversation. `null`: `default_run`. Replacing the settings keeps the current
             value when the field is missing.
+        opinion_runs:
+          type: array
+          maxItems: 5
+          items: { $ref: "#/components/schemas/RunChoice" }
+          description: |
+            The models that give their view when a person asks several models about a task. Empty: none are
+            set, so a request must name them. Otherwise 2 to 5 different choices: one alone is `too_short`,
+            two equal ones are `not_unique`. Replacing the settings keeps the current list when the field is
+            missing, and `[]` empties it.
     NewTask:
       type: object
       required: [title]

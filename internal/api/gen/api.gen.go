@@ -1033,6 +1033,216 @@ func (e NotificationWebhookPayloadReason) Valid() bool {
 	}
 }
 
+// Defines values for OpinionLeftOut.
+const (
+	OpinionLeftOutFailed    OpinionLeftOut = "failed"
+	OpinionLeftOutLimit     OpinionLeftOut = "limit"
+	OpinionLeftOutNoAccount OpinionLeftOut = "no_account"
+	OpinionLeftOutNoRunner  OpinionLeftOut = "no_runner"
+	OpinionLeftOutStopped   OpinionLeftOut = "stopped"
+)
+
+// Valid indicates whether the value is a known member of the OpinionLeftOut enum.
+func (e OpinionLeftOut) Valid() bool {
+	switch e {
+	case OpinionLeftOutFailed:
+		return true
+	case OpinionLeftOutLimit:
+		return true
+	case OpinionLeftOutNoAccount:
+		return true
+	case OpinionLeftOutNoRunner:
+		return true
+	case OpinionLeftOutStopped:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for OpinionReactionKind.
+const (
+	Agree    OpinionReactionKind = "agree"
+	Disagree OpinionReactionKind = "disagree"
+	Open     OpinionReactionKind = "open"
+)
+
+// Valid indicates whether the value is a known member of the OpinionReactionKind enum.
+func (e OpinionReactionKind) Valid() bool {
+	switch e {
+	case Agree:
+		return true
+	case Disagree:
+		return true
+	case Open:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for OpinionReactionResultOutcome.
+const (
+	OpinionReactionResultOutcomeBlocked   OpinionReactionResultOutcome = "blocked"
+	OpinionReactionResultOutcomeReactions OpinionReactionResultOutcome = "reactions"
+)
+
+// Valid indicates whether the value is a known member of the OpinionReactionResultOutcome enum.
+func (e OpinionReactionResultOutcome) Valid() bool {
+	switch e {
+	case OpinionReactionResultOutcomeBlocked:
+		return true
+	case OpinionReactionResultOutcomeReactions:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for OpinionRecommendationResultOutcome.
+const (
+	OpinionRecommendationResultOutcomeBlocked        OpinionRecommendationResultOutcome = "blocked"
+	OpinionRecommendationResultOutcomeRecommendation OpinionRecommendationResultOutcome = "recommendation"
+)
+
+// Valid indicates whether the value is a known member of the OpinionRecommendationResultOutcome enum.
+func (e OpinionRecommendationResultOutcome) Valid() bool {
+	switch e {
+	case OpinionRecommendationResultOutcomeBlocked:
+		return true
+	case OpinionRecommendationResultOutcomeRecommendation:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for OpinionResultOutcome.
+const (
+	OpinionResultOutcomeBlocked OpinionResultOutcome = "blocked"
+	OpinionResultOutcomeOpinion OpinionResultOutcome = "opinion"
+)
+
+// Valid indicates whether the value is a known member of the OpinionResultOutcome enum.
+func (e OpinionResultOutcome) Valid() bool {
+	switch e {
+	case OpinionResultOutcomeBlocked:
+		return true
+	case OpinionResultOutcomeOpinion:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for OpinionRoundState.
+const (
+	OpinionRoundStateDone    OpinionRoundState = "done"
+	OpinionRoundStateFailed  OpinionRoundState = "failed"
+	OpinionRoundStateRunning OpinionRoundState = "running"
+)
+
+// Valid indicates whether the value is a known member of the OpinionRoundState enum.
+func (e OpinionRoundState) Valid() bool {
+	switch e {
+	case OpinionRoundStateDone:
+		return true
+	case OpinionRoundStateFailed:
+		return true
+	case OpinionRoundStateRunning:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for OpinionRunState.
+const (
+	OpinionRunStateFailed    OpinionRunState = "failed"
+	OpinionRunStateLeftOut   OpinionRunState = "left_out"
+	OpinionRunStatePending   OpinionRunState = "pending"
+	OpinionRunStateRunning   OpinionRunState = "running"
+	OpinionRunStateSucceeded OpinionRunState = "succeeded"
+)
+
+// Valid indicates whether the value is a known member of the OpinionRunState enum.
+func (e OpinionRunState) Valid() bool {
+	switch e {
+	case OpinionRunStateFailed:
+		return true
+	case OpinionRunStateLeftOut:
+		return true
+	case OpinionRunStatePending:
+		return true
+	case OpinionRunStateRunning:
+		return true
+	case OpinionRunStateSucceeded:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for OpinionStage.
+const (
+	OpinionStageOpinions       OpinionStage = "opinions"
+	OpinionStageReactions      OpinionStage = "reactions"
+	OpinionStageRecommendation OpinionStage = "recommendation"
+	OpinionStageSummary        OpinionStage = "summary"
+)
+
+// Valid indicates whether the value is a known member of the OpinionStage enum.
+func (e OpinionStage) Valid() bool {
+	switch e {
+	case OpinionStageOpinions:
+		return true
+	case OpinionStageReactions:
+		return true
+	case OpinionStageRecommendation:
+		return true
+	case OpinionStageSummary:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for OpinionStrongRunKind.
+const (
+	OpinionStrongRunKindRecommendation OpinionStrongRunKind = "recommendation"
+	OpinionStrongRunKindSummary        OpinionStrongRunKind = "summary"
+)
+
+// Valid indicates whether the value is a known member of the OpinionStrongRunKind enum.
+func (e OpinionStrongRunKind) Valid() bool {
+	switch e {
+	case OpinionStrongRunKindRecommendation:
+		return true
+	case OpinionStrongRunKindSummary:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for OpinionSummaryResultOutcome.
+const (
+	OpinionSummaryResultOutcomeBlocked OpinionSummaryResultOutcome = "blocked"
+	OpinionSummaryResultOutcomeSummary OpinionSummaryResultOutcome = "summary"
+)
+
+// Valid indicates whether the value is a known member of the OpinionSummaryResultOutcome enum.
+func (e OpinionSummaryResultOutcome) Valid() bool {
+	switch e {
+	case OpinionSummaryResultOutcomeBlocked:
+		return true
+	case OpinionSummaryResultOutcomeSummary:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for OrchestratorAuthorityMode.
 const (
 	AuthorityAlone OrchestratorAuthorityMode = "alone"
@@ -4480,6 +4690,201 @@ type NotificationWebhookPayloadLevel string
 // NotificationWebhookPayloadReason Why a person is needed. `null` for `task.done`. `secret_caught` comes with the event `task.needs_person`, also for a run without a task. `proposal` comes with the same event, also for an action without a task. `default_branch_red` comes with `task.needs_person` and the repair task.
 type NotificationWebhookPayloadReason string
 
+// Opinion One model of a round.
+type Opinion struct {
+	// CostUsd The estimated cost of the opinion and the reaction. `null`: the program reports none.
+	CostUsd *float64 `json:"cost_usd"`
+
+	// Detail Why the opinion, or the reaction of the model, is missing.
+	Detail  *string         `json:"detail"`
+	LeftOut *OpinionLeftOut `json:"left_out"`
+	Number  int             `json:"number"`
+
+	// Run What runs a step: the agent program and, optionally, the account, the model and the thinking level. The server resolves it
+	// against the accounts on the runners when the step starts.
+	Run RunChoice `json:"run"`
+
+	// SessionId The session of the latest run of the model.
+	SessionId *openapi_types.UUID `json:"session_id"`
+
+	// State The state of one run of a round. `pending`: it waits for a runner. `left_out`: the round goes on
+	// without it, `left_out` says why.
+	State OpinionRunState `json:"state"`
+
+	// Text The opinion. Markdown written by an agent.
+	Text *string `json:"text"`
+}
+
+// OpinionDisputedPoint defines model for OpinionDisputedPoint.
+type OpinionDisputedPoint struct {
+	Id        string            `json:"id"`
+	Positions []OpinionPosition `json:"positions"`
+
+	// Statement One statement a model agrees or disagrees with. Markdown.
+	Statement string `json:"statement"`
+}
+
+// OpinionLeftOut Why a model has no run. `limit`: its accounts are at a limit, spent their budget or are below their
+// reserve. `no_account`: no enabled runner of the project has an account that may run it. `no_runner`: it
+// waited for 2 hours. `failed`: the run failed. `stopped`: a person stopped the run.
+type OpinionLeftOut string
+
+// OpinionPosition defines model for OpinionPosition.
+type OpinionPosition struct {
+	// Number The number of the opinion.
+	Number int `json:"number"`
+
+	// Position What that opinion says on the point. Markdown.
+	Position string `json:"position"`
+
+	// Reaction The reaction of the model in round 2. `null`: it did not react.
+	Reaction *OpinionReactionKind `json:"reaction"`
+
+	// Reason The reason of the reaction. Markdown.
+	Reason *string `json:"reason"`
+}
+
+// OpinionReactionKind defines model for OpinionReactionKind.
+type OpinionReactionKind string
+
+// OpinionReactionResult What the agent of a reaction writes at the end. `reactions` answers every point once.
+type OpinionReactionResult struct {
+	Comment   string                       `json:"comment"`
+	Outcome   OpinionReactionResultOutcome `json:"outcome"`
+	Reactions *[]struct {
+		Id       string              `json:"id"`
+		Reaction OpinionReactionKind `json:"reaction"`
+		Reason   string              `json:"reason"`
+	} `json:"reactions,omitempty"`
+}
+
+// OpinionReactionResultOutcome defines model for OpinionReactionResult.Outcome.
+type OpinionReactionResultOutcome string
+
+// OpinionRecommendationResult What the agent of the recommendation after round 2 writes at the end.
+type OpinionRecommendationResult struct {
+	Comment        string                             `json:"comment"`
+	Decision       *string                            `json:"decision,omitempty"`
+	Outcome        OpinionRecommendationResultOutcome `json:"outcome"`
+	Recommendation *string                            `json:"recommendation,omitempty"`
+}
+
+// OpinionRecommendationResultOutcome defines model for OpinionRecommendationResult.Outcome.
+type OpinionRecommendationResultOutcome string
+
+// OpinionResult What the agent of an opinion writes at the end. The opinion is the comment.
+type OpinionResult struct {
+	// Comment Markdown. The opinion. For `blocked` it is the reason.
+	Comment string               `json:"comment"`
+	Outcome OpinionResultOutcome `json:"outcome"`
+}
+
+// OpinionResultOutcome defines model for OpinionResult.Outcome.
+type OpinionResultOutcome string
+
+// OpinionRound defines model for OpinionRound.
+type OpinionRound struct {
+	// Agreed What every model that answered said, as the summary lists it, and every disputed point that all of
+	// them reacted to with `agree`.
+	Agreed []string `json:"agreed"`
+
+	// CostUsd The estimated cost of all runs of the round that report one. `null`: none does.
+	CostUsd   *float64  `json:"cost_usd"`
+	CreatedAt time.Time `json:"created_at"`
+
+	// Decision The decision to take. Markdown written by an agent.
+	Decision *string `json:"decision"`
+
+	// Disputed Empty before the summary.
+	Disputed []OpinionDisputedPoint `json:"disputed"`
+
+	// FailureDetail Why the round failed. On a `done` round: why the recommendation of the summary stands.
+	FailureDetail *string            `json:"failure_detail"`
+	FinishedAt    *time.Time         `json:"finished_at"`
+	Id            openapi_types.UUID `json:"id"`
+	Opinions      []Opinion          `json:"opinions"`
+
+	// Recommendation Markdown written by an agent.
+	Recommendation *string `json:"recommendation"`
+	RequestedBy    User    `json:"requested_by"`
+
+	// Stage `opinions`: every model answers alone. `summary`: one run sums the answers up. `reactions`: every model
+	// that answered reacts to the disputed points. `recommendation`: one run writes the recommendation again.
+	// A finished round keeps the last stage it reached.
+	Stage OpinionStage `json:"stage"`
+
+	// State `running`, `done` or `failed`. A round fails with fewer than 2 answers or without a summary.
+	State       OpinionRoundState  `json:"state"`
+	SummaryRuns []OpinionStrongRun `json:"summary_runs"`
+	TaskId      openapi_types.UUID `json:"task_id"`
+}
+
+// OpinionRoundList defines model for OpinionRoundList.
+type OpinionRoundList struct {
+	Items      []OpinionRound `json:"items"`
+	NextCursor *string        `json:"next_cursor"`
+}
+
+// OpinionRoundRequest defines model for OpinionRoundRequest.
+type OpinionRoundRequest struct {
+	// Models The models of this round, all different. Without it, the setting `opinion_runs`.
+	Models *[]RunChoice `json:"models,omitempty"`
+}
+
+// OpinionRoundState `running`, `done` or `failed`. A round fails with fewer than 2 answers or without a summary.
+type OpinionRoundState string
+
+// OpinionRunState The state of one run of a round. `pending`: it waits for a runner. `left_out`: the round goes on
+// without it, `left_out` says why.
+type OpinionRunState string
+
+// OpinionStage `opinions`: every model answers alone. `summary`: one run sums the answers up. `reactions`: every model
+// that answered reacts to the disputed points. `recommendation`: one run writes the recommendation again.
+// A finished round keeps the last stage it reached.
+type OpinionStage string
+
+// OpinionStrongRun The summary of a round, or the recommendation after round 2.
+type OpinionStrongRun struct {
+	CostUsd   *float64             `json:"cost_usd"`
+	Detail    *string              `json:"detail"`
+	Kind      OpinionStrongRunKind `json:"kind"`
+	LeftOut   *OpinionLeftOut      `json:"left_out"`
+	SessionId *openapi_types.UUID  `json:"session_id"`
+
+	// State The state of one run of a round. `pending`: it waits for a runner. `left_out`: the round goes on
+	// without it, `left_out` says why.
+	State OpinionRunState `json:"state"`
+}
+
+// OpinionStrongRunKind defines model for OpinionStrongRun.Kind.
+type OpinionStrongRunKind string
+
+// OpinionSummaryResult What the agent of the summary writes at the end. `summary` needs every field. The server checks that an
+// agreed point names every opinion, that a disputed point has one position for every opinion and that the
+// IDs of the points are unique.
+type OpinionSummaryResult struct {
+	Agreed *[]struct {
+		// Opinions The numbers of the opinions that said it.
+		Opinions  []int  `json:"opinions"`
+		Statement string `json:"statement"`
+	} `json:"agreed,omitempty"`
+	Comment  string  `json:"comment"`
+	Decision *string `json:"decision,omitempty"`
+	Disputed *[]struct {
+		Id        string `json:"id"`
+		Positions []struct {
+			Number   int    `json:"number"`
+			Position string `json:"position"`
+		} `json:"positions"`
+		Statement string `json:"statement"`
+	} `json:"disputed,omitempty"`
+	Outcome        OpinionSummaryResultOutcome `json:"outcome"`
+	Recommendation *string                     `json:"recommendation,omitempty"`
+}
+
+// OpinionSummaryResultOutcome defines model for OpinionSummaryResult.Outcome.
+type OpinionSummaryResultOutcome string
+
 // Orchestrator defines model for Orchestrator.
 type Orchestrator struct {
 	Authority []OrchestratorAuthority `json:"authority"`
@@ -5426,8 +5831,8 @@ type RunActivity struct {
 	From    time.Time `json:"from"`
 
 	// GroupBy `runner` splits by the runner of the session, `account` by the provider account of the run and `step`
-	// by the kind of work: the key of the workflow step, `@chat` for a turn of a chat and `@sort` for the
-	// sorting of a message.
+	// by the kind of work: the key of the workflow step, `@chat` for a turn of a chat, `@sort` for the
+	// sorting of a message and `@opinion` for a run of an opinion round.
 	GroupBy RunGroupBy `json:"group_by"`
 
 	// Points Each bucket split by the group.
@@ -5444,8 +5849,8 @@ type RunActivityPoint struct {
 	// average. A bucket that is not over divides by the time that has passed.
 	Average float64 `json:"average"`
 
-	// Key The ID of the runner, the name of the account, the step key, `@chat` or `@sort`. Empty for a run
-	// without an account.
+	// Key The ID of the runner, the name of the account, the step key, `@chat`, `@sort` or `@opinion`.
+	// Empty for a run without an account.
 	Key string `json:"key"`
 
 	// Label The name of the runner, of the account or of the step. Empty for a run without an account.
@@ -5588,8 +5993,8 @@ type RunEndingsBucket string
 type RunFailure string
 
 // RunGroupBy `runner` splits by the runner of the session, `account` by the provider account of the run and `step`
-// by the kind of work: the key of the workflow step, `@chat` for a turn of a chat and `@sort` for the
-// sorting of a message.
+// by the kind of work: the key of the workflow step, `@chat` for a turn of a chat, `@sort` for the
+// sorting of a message and `@opinion` for a run of an opinion round.
 type RunGroupBy string
 
 // RunLoad defines model for RunLoad.
@@ -6546,6 +6951,7 @@ type SchedulerUpdate struct {
 
 // Session One agent session per task and step. Sessions end when the task is done, canceled or rebound.
 // A session of an initiative is one turn of its conversation: it has no task. A session of a message is the sorting of that message: it has neither a task nor an initiative.
+// A session of an opinion round is one run of the round. It names the task of the round, and the run is no step of that task.
 type Session struct {
 	// Account The provider account the session runs on. Empty for a session from before accounts.
 	//
@@ -6570,6 +6976,9 @@ type Session struct {
 	// Model The model the session started with. Empty for the default of the program.
 	Model string `json:"model"`
 
+	// OpinionRoundId The opinion round of the run. `null` for every other session.
+	OpinionRoundId *openapi_types.UUID `json:"opinion_round_id"`
+
 	// Projects The projects the session belongs to, sorted by name. Empty when there is none.
 	// A session of a task has the project of the task. A turn of an initiative has all projects of the current version of the concept, and none before the first concept.
 	// The sorting of a message has the projects of the task it created, or of the initiative it opened or continued, and none while it sorts or when it failed.
@@ -6586,7 +6995,7 @@ type Session struct {
 	StepKey  StepKey `json:"step_key"`
 	StepName string  `json:"step_name"`
 
-	// TaskId The task of the session. `null` for a turn of an initiative and for the sorting of a message.
+	// TaskId The task of the session, also of a run of an opinion round. `null` for a turn of an initiative and for the sorting of a message.
 	TaskId     *openapi_types.UUID `json:"task_id"`
 	TaskNumber *int                `json:"task_number"`
 	TaskTitle  *string             `json:"task_title"`
@@ -6638,6 +7047,12 @@ type Settings struct {
 	// is off, the client of an agent handles initiatives. Replacing the settings keeps the value when the
 	// field is missing.
 	InitiativeTurns *bool `json:"initiative_turns,omitempty"`
+
+	// OpinionRuns The models that give their view when a person asks several models about a task. Empty: none are
+	// set, so a request must name them. Otherwise 2 to 5 different choices: one alone is `too_short`,
+	// two equal ones are `not_unique`. Replacing the settings keeps the current list when the field is
+	// missing, and `[]` empties it.
+	OpinionRuns *[]RunChoice `json:"opinion_runs,omitempty"`
 
 	// SuggestionProjects The project that receives the suggestions of a target. `null` keeps them as comments only.
 	SuggestionProjects struct {
@@ -8475,6 +8890,15 @@ type MoveTaskParams struct {
 	WindkraftLogReason *OrchestratorReason `json:"Windkraft-Log-Reason,omitempty"`
 }
 
+// ListTaskOpinionsParams defines parameters for ListTaskOpinions.
+type ListTaskOpinionsParams struct {
+	// Limit Page size.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor The `next_cursor` of the page before.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
 // PassOnTaskParams defines parameters for PassOnTask.
 type PassOnTaskParams struct {
 	// WindkraftLogReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
@@ -8689,6 +9113,9 @@ type CreateCommentJSONRequestBody = CommentCreate
 
 // MoveTaskJSONRequestBody defines body for MoveTask for application/json ContentType.
 type MoveTaskJSONRequestBody = TaskMove
+
+// RequestTaskOpinionsJSONRequestBody defines body for RequestTaskOpinions for application/json ContentType.
+type RequestTaskOpinionsJSONRequestBody = OpinionRoundRequest
 
 // PassOnTaskJSONRequestBody defines body for PassOnTask for application/json ContentType.
 type PassOnTaskJSONRequestBody = TaskPassOn
@@ -9100,6 +9527,12 @@ type ServerInterface interface {
 	// MoveTask Put a task on another step
 	// (POST /tasks/{task_id}/move)
 	MoveTask(w http.ResponseWriter, r *http.Request, taskId TaskId, params MoveTaskParams)
+	// ListTaskOpinions List the opinion rounds of a task
+	// (GET /tasks/{task_id}/opinions)
+	ListTaskOpinions(w http.ResponseWriter, r *http.Request, taskId TaskId, params ListTaskOpinionsParams)
+	// RequestTaskOpinions Ask several models for their view on a task
+	// (POST /tasks/{task_id}/opinions)
+	RequestTaskOpinions(w http.ResponseWriter, r *http.Request, taskId TaskId)
 	// PassOnTask Pass an item of the orchestrator to a person
 	// (POST /tasks/{task_id}/pass-on)
 	PassOnTask(w http.ResponseWriter, r *http.Request, taskId TaskId, params PassOnTaskParams)
@@ -13599,6 +14032,87 @@ func (siw *ServerInterfaceWrapper) MoveTask(w http.ResponseWriter, r *http.Reque
 	handler.ServeHTTP(w, r)
 }
 
+// ListTaskOpinions operation middleware
+func (siw *ServerInterfaceWrapper) ListTaskOpinions(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "task_id" -------------
+	var taskId TaskId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "task_id", r.PathValue("task_id"), &taskId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "task_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListTaskOpinionsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListTaskOpinions(w, r, taskId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RequestTaskOpinions operation middleware
+func (siw *ServerInterfaceWrapper) RequestTaskOpinions(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "task_id" -------------
+	var taskId TaskId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "task_id", r.PathValue("task_id"), &taskId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "task_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RequestTaskOpinions(w, r, taskId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // PassOnTask operation middleware
 func (siw *ServerInterfaceWrapper) PassOnTask(w http.ResponseWriter, r *http.Request) {
 
@@ -14592,6 +15106,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/tasks/{task_id}", wrapper.UpdateTask)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/tasks/{task_id}/usage", wrapper.GetTaskUsage)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/tasks/{task_id}/rounds", wrapper.GetTaskRounds)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/tasks/{task_id}/opinions", wrapper.ListTaskOpinions)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks/{task_id}/opinions", wrapper.RequestTaskOpinions)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks/{task_id}/respond", wrapper.RespondToTask)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks/{task_id}/defer", wrapper.DeferTask)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks/{task_id}/activate", wrapper.ActivateTask)
@@ -19964,6 +20480,86 @@ func (response MoveTaskdefaultApplicationProblemPlusJSONResponse) VisitMoveTaskR
 	return err
 }
 
+type ListTaskOpinionsRequestObject struct {
+	TaskId TaskId `json:"task_id"`
+	Params ListTaskOpinionsParams
+}
+
+type ListTaskOpinionsResponseObject interface {
+	VisitListTaskOpinionsResponse(w http.ResponseWriter) error
+}
+
+type ListTaskOpinions200JSONResponse OpinionRoundList
+
+func (response ListTaskOpinions200JSONResponse) VisitListTaskOpinionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTaskOpinionsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListTaskOpinionsdefaultApplicationProblemPlusJSONResponse) VisitListTaskOpinionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RequestTaskOpinionsRequestObject struct {
+	TaskId TaskId `json:"task_id"`
+	Body   *RequestTaskOpinionsJSONRequestBody
+}
+
+type RequestTaskOpinionsResponseObject interface {
+	VisitRequestTaskOpinionsResponse(w http.ResponseWriter) error
+}
+
+type RequestTaskOpinions201JSONResponse OpinionRound
+
+func (response RequestTaskOpinions201JSONResponse) VisitRequestTaskOpinionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RequestTaskOpinionsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response RequestTaskOpinionsdefaultApplicationProblemPlusJSONResponse) VisitRequestTaskOpinionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type PassOnTaskRequestObject struct {
 	TaskId TaskId `json:"task_id"`
 	Params PassOnTaskParams
@@ -21244,6 +21840,12 @@ type StrictServerInterface interface {
 	// MoveTask Put a task on another step
 	// (POST /tasks/{task_id}/move)
 	MoveTask(ctx context.Context, request MoveTaskRequestObject) (MoveTaskResponseObject, error)
+	// ListTaskOpinions List the opinion rounds of a task
+	// (GET /tasks/{task_id}/opinions)
+	ListTaskOpinions(ctx context.Context, request ListTaskOpinionsRequestObject) (ListTaskOpinionsResponseObject, error)
+	// RequestTaskOpinions Ask several models for their view on a task
+	// (POST /tasks/{task_id}/opinions)
+	RequestTaskOpinions(ctx context.Context, request RequestTaskOpinionsRequestObject) (RequestTaskOpinionsResponseObject, error)
 	// PassOnTask Pass an item of the orchestrator to a person
 	// (POST /tasks/{task_id}/pass-on)
 	PassOnTask(ctx context.Context, request PassOnTaskRequestObject) (PassOnTaskResponseObject, error)
@@ -24961,6 +25563,69 @@ func (sh *strictHandler) MoveTask(w http.ResponseWriter, r *http.Request, taskId
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(MoveTaskResponseObject); ok {
 		if err := validResponse.VisitMoveTaskResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListTaskOpinions operation middleware
+func (sh *strictHandler) ListTaskOpinions(w http.ResponseWriter, r *http.Request, taskId TaskId, params ListTaskOpinionsParams) {
+	var request ListTaskOpinionsRequestObject
+
+	request.TaskId = taskId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListTaskOpinions(ctx, request.(ListTaskOpinionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListTaskOpinions")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListTaskOpinionsResponseObject); ok {
+		if err := validResponse.VisitListTaskOpinionsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RequestTaskOpinions operation middleware
+func (sh *strictHandler) RequestTaskOpinions(w http.ResponseWriter, r *http.Request, taskId TaskId) {
+	var request RequestTaskOpinionsRequestObject
+
+	request.TaskId = taskId
+
+	var body RequestTaskOpinionsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RequestTaskOpinions(ctx, request.(RequestTaskOpinionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RequestTaskOpinions")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RequestTaskOpinionsResponseObject); ok {
+		if err := validResponse.VisitRequestTaskOpinionsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

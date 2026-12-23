@@ -1340,6 +1340,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tasks/{task_id}/opinions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List the opinion rounds of a task
+         * @description Returns the rounds in which several models gave their view on the task, newest first. A read token of a
+         *     run does not reach this route: the models of a round must not read each other.
+         */
+        get: operations["listTaskOpinions"];
+        put?: never;
+        /**
+         * Ask several models for their view on a task
+         * @description Starts a round. Every model answers alone, one run on `default_run` sums the answers up and, when
+         *     points are disputed, every model reacts to them once and a last run writes the recommendation. A round
+         *     of `n` models takes at most `2n + 2` runs, repeats of failed runs not counted. The task keeps its
+         *     state, step and actions. The runs count in usage and budgets and in no limit of the task.
+         *
+         *     `models` names the models of this round. Without it the setting `opinion_runs` is used, and when that
+         *     is empty too the answer is `validation_failed` with `models` `required`. Answers `conflict` while a
+         *     round of the task runs.
+         */
+        post: operations["requestTaskOpinions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tasks/{task_id}/respond": {
         parameters: {
             query?: never;
@@ -4978,6 +5012,174 @@ export interface components {
             /** @description The text added to the chat of a `continue`. */
             text?: string;
         };
+        /**
+         * @description `running`, `done` or `failed`. A round fails with fewer than 2 answers or without a summary.
+         * @enum {string}
+         */
+        OpinionRoundState: "running" | "done" | "failed";
+        /**
+         * @description `opinions`: every model answers alone. `summary`: one run sums the answers up. `reactions`: every model
+         *     that answered reacts to the disputed points. `recommendation`: one run writes the recommendation again.
+         *     A finished round keeps the last stage it reached.
+         * @enum {string}
+         */
+        OpinionStage: "opinions" | "summary" | "reactions" | "recommendation";
+        /**
+         * @description The state of one run of a round. `pending`: it waits for a runner. `left_out`: the round goes on
+         *     without it, `left_out` says why.
+         * @enum {string}
+         */
+        OpinionRunState: "pending" | "running" | "succeeded" | "failed" | "left_out";
+        /**
+         * @description Why a model has no run. `limit`: its accounts are at a limit, spent their budget or are below their
+         *     reserve. `no_account`: no enabled runner of the project has an account that may run it. `no_runner`: it
+         *     waited for 2 hours. `failed`: the run failed. `stopped`: a person stopped the run.
+         * @enum {string}
+         */
+        OpinionLeftOut: "limit" | "no_account" | "no_runner" | "failed" | "stopped";
+        /** @enum {string} */
+        OpinionReactionKind: "agree" | "disagree" | "open";
+        OpinionRoundRequest: {
+            /** @description The models of this round, all different. Without it, the setting `opinion_runs`. */
+            models?: components["schemas"]["RunChoice"][];
+        };
+        OpinionPosition: {
+            /** @description The number of the opinion. */
+            number: number;
+            /** @description What that opinion says on the point. Markdown. */
+            position: string;
+            /** @description The reaction of the model in round 2. `null`: it did not react. */
+            reaction: components["schemas"]["OpinionReactionKind"] | null;
+            /** @description The reason of the reaction. Markdown. */
+            reason: string | null;
+        };
+        OpinionDisputedPoint: {
+            id: string;
+            /** @description One statement a model agrees or disagrees with. Markdown. */
+            statement: string;
+            positions: components["schemas"]["OpinionPosition"][];
+        };
+        /** @description One model of a round. */
+        Opinion: {
+            number: number;
+            run: components["schemas"]["RunChoice"];
+            state: components["schemas"]["OpinionRunState"];
+            left_out: components["schemas"]["OpinionLeftOut"] | null;
+            /** @description Why the opinion, or the reaction of the model, is missing. */
+            detail: string | null;
+            /** @description The opinion. Markdown written by an agent. */
+            text: string | null;
+            /**
+             * Format: uuid
+             * @description The session of the latest run of the model.
+             */
+            session_id: string | null;
+            /**
+             * Format: double
+             * @description The estimated cost of the opinion and the reaction. `null`: the program reports none.
+             */
+            cost_usd: number | null;
+        };
+        /** @description The summary of a round, or the recommendation after round 2. */
+        OpinionStrongRun: {
+            /** @enum {string} */
+            kind: "summary" | "recommendation";
+            state: components["schemas"]["OpinionRunState"];
+            left_out: components["schemas"]["OpinionLeftOut"] | null;
+            detail: string | null;
+            /** Format: uuid */
+            session_id: string | null;
+            /** Format: double */
+            cost_usd: number | null;
+        };
+        OpinionRound: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            task_id: string;
+            state: components["schemas"]["OpinionRoundState"];
+            stage: components["schemas"]["OpinionStage"];
+            requested_by: components["schemas"]["User"];
+            /** @description Empty before the summary. */
+            disputed: components["schemas"]["OpinionDisputedPoint"][];
+            /**
+             * @description What every model that answered said, as the summary lists it, and every disputed point that all of
+             *     them reacted to with `agree`.
+             */
+            agreed: string[];
+            /** @description Markdown written by an agent. */
+            recommendation: string | null;
+            /** @description The decision to take. Markdown written by an agent. */
+            decision: string | null;
+            opinions: components["schemas"]["Opinion"][];
+            summary_runs: components["schemas"]["OpinionStrongRun"][];
+            /**
+             * Format: double
+             * @description The estimated cost of all runs of the round that report one. `null`: none does.
+             */
+            cost_usd: number | null;
+            /** @description Why the round failed. On a `done` round: why the recommendation of the summary stands. */
+            failure_detail: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            finished_at: string | null;
+        };
+        OpinionRoundList: {
+            items: components["schemas"]["OpinionRound"][];
+            next_cursor: string | null;
+        };
+        /** @description What the agent of an opinion writes at the end. The opinion is the comment. */
+        OpinionResult: {
+            /** @enum {string} */
+            outcome: "opinion" | "blocked";
+            /** @description Markdown. The opinion. For `blocked` it is the reason. */
+            comment: string;
+        };
+        /**
+         * @description What the agent of the summary writes at the end. `summary` needs every field. The server checks that an
+         *     agreed point names every opinion, that a disputed point has one position for every opinion and that the
+         *     IDs of the points are unique.
+         */
+        OpinionSummaryResult: {
+            /** @enum {string} */
+            outcome: "summary" | "blocked";
+            comment: string;
+            agreed?: {
+                statement: string;
+                /** @description The numbers of the opinions that said it. */
+                opinions: number[];
+            }[];
+            disputed?: {
+                id: string;
+                statement: string;
+                positions: {
+                    number: number;
+                    position: string;
+                }[];
+            }[];
+            recommendation?: string;
+            decision?: string;
+        };
+        /** @description What the agent of a reaction writes at the end. `reactions` answers every point once. */
+        OpinionReactionResult: {
+            /** @enum {string} */
+            outcome: "reactions" | "blocked";
+            comment: string;
+            reactions?: {
+                id: string;
+                reaction: components["schemas"]["OpinionReactionKind"];
+                reason: string;
+            }[];
+        };
+        /** @description What the agent of the recommendation after round 2 writes at the end. */
+        OpinionRecommendationResult: {
+            /** @enum {string} */
+            outcome: "recommendation" | "blocked";
+            comment: string;
+            recommendation?: string;
+            decision?: string;
+        };
         InitiativeList: {
             items: components["schemas"]["InitiativeSummary"][];
             next_cursor: string | null;
@@ -5230,13 +5432,14 @@ export interface components {
         /**
          * @description One agent session per task and step. Sessions end when the task is done, canceled or rebound.
          *     A session of an initiative is one turn of its conversation: it has no task. A session of a message is the sorting of that message: it has neither a task nor an initiative.
+         *     A session of an opinion round is one run of the round. It names the task of the round, and the run is no step of that task.
          */
         Session: {
             /** Format: uuid */
             id: string;
             /**
              * Format: uuid
-             * @description The task of the session. `null` for a turn of an initiative and for the sorting of a message.
+             * @description The task of the session, also of a run of an opinion round. `null` for a turn of an initiative and for the sorting of a message.
              */
             task_id: string | null;
             task_number: number | null;
@@ -5252,6 +5455,11 @@ export interface components {
              * @description The message of a sorting. `null` for a session of a task and for a turn of an initiative.
              */
             message_id: string | null;
+            /**
+             * Format: uuid
+             * @description The opinion round of the run. `null` for every other session.
+             */
+            opinion_round_id: string | null;
             /**
              * @description The projects the session belongs to, sorted by name. Empty when there is none.
              *     A session of a task has the project of the task. A turn of an initiative has all projects of the current version of the concept, and none before the first concept.
@@ -5880,8 +6088,8 @@ export interface components {
         };
         /**
          * @description `runner` splits by the runner of the session, `account` by the provider account of the run and `step`
-         *     by the kind of work: the key of the workflow step, `@chat` for a turn of a chat and `@sort` for the
-         *     sorting of a message.
+         *     by the kind of work: the key of the workflow step, `@chat` for a turn of a chat, `@sort` for the
+         *     sorting of a message and `@opinion` for a run of an opinion round.
          * @enum {string}
          */
         RunGroupBy: "runner" | "account" | "step";
@@ -5907,8 +6115,8 @@ export interface components {
         };
         RunActivityPoint: components["schemas"]["RunLoad"] & {
             /**
-             * @description The ID of the runner, the name of the account, the step key, `@chat` or `@sort`. Empty for a run
-             *     without an account.
+             * @description The ID of the runner, the name of the account, the step key, `@chat`, `@sort` or `@opinion`.
+             *     Empty for a run without an account.
              */
             key: string;
             /** @description The name of the runner, of the account or of the step. Empty for a run without an account. */
@@ -6919,6 +7127,13 @@ export interface components {
              *     value when the field is missing.
              */
             initiative_run?: components["schemas"]["RunChoice"] | null;
+            /**
+             * @description The models that give their view when a person asks several models about a task. Empty: none are
+             *     set, so a request must name them. Otherwise 2 to 5 different choices: one alone is `too_short`,
+             *     two equal ones are `not_unique`. Replacing the settings keeps the current list when the field is
+             *     missing, and `[]` empties it.
+             */
+            opinion_runs?: components["schemas"]["RunChoice"][];
         };
         NewTask: {
             title: string;
@@ -9353,6 +9568,62 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TaskRounds"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listTaskOpinions: {
+        parameters: {
+            query?: {
+                /** @description Page size. */
+                limit?: components["parameters"]["Limit"];
+                /** @description The `next_cursor` of the page before. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The rounds. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpinionRoundList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    requestTaskOpinions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        /** @description The models of this round. */
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["OpinionRoundRequest"];
+            };
+        };
+        responses: {
+            /** @description The round. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpinionRound"];
                 };
             };
             default: components["responses"]["Problem"];

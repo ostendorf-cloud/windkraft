@@ -13,7 +13,7 @@ import (
 
 const getSettings = `-- name: GetSettings :one
 
-SELECT singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at, task_limit_cost_micros, task_limit_runs, task_limit_run_seconds, independent_family, default_run, initiative_turns, initiative_run
+SELECT singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at, task_limit_cost_micros, task_limit_runs, task_limit_run_seconds, independent_family, default_run, initiative_turns, initiative_run, opinion_runs
 FROM settings
 WHERE singleton
 `
@@ -37,12 +37,13 @@ func (q *Queries) GetSettings(ctx context.Context) (Setting, error) {
 		&i.DefaultRun,
 		&i.InitiativeTurns,
 		&i.InitiativeRun,
+		&i.OpinionRuns,
 	)
 	return i, err
 }
 
 const getSettingsForShare = `-- name: GetSettingsForShare :one
-SELECT singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at, task_limit_cost_micros, task_limit_runs, task_limit_run_seconds, independent_family, default_run, initiative_turns, initiative_run
+SELECT singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at, task_limit_cost_micros, task_limit_runs, task_limit_run_seconds, independent_family, default_run, initiative_turns, initiative_run, opinion_runs
 FROM settings
 WHERE singleton
 FOR SHARE
@@ -66,6 +67,7 @@ func (q *Queries) GetSettingsForShare(ctx context.Context) (Setting, error) {
 		&i.DefaultRun,
 		&i.InitiativeTurns,
 		&i.InitiativeRun,
+		&i.OpinionRuns,
 	)
 	return i, err
 }
@@ -78,9 +80,10 @@ SET suggestion_project_tool = $1, suggestion_project_prompt = $2,
     independent_family = $7,
     default_run = $8, initiative_run = $9,
     initiative_turns = COALESCE($10::boolean, initiative_turns),
+    opinion_runs = $11,
     updated_at = now()
 WHERE singleton
-RETURNING singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at, task_limit_cost_micros, task_limit_runs, task_limit_run_seconds, independent_family, default_run, initiative_turns, initiative_run
+RETURNING singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at, task_limit_cost_micros, task_limit_runs, task_limit_run_seconds, independent_family, default_run, initiative_turns, initiative_run, opinion_runs
 `
 
 type UpdateSettingsParams struct {
@@ -94,6 +97,7 @@ type UpdateSettingsParams struct {
 	DefaultRun        []byte
 	InitiativeRun     []byte
 	InitiativeTurns   *bool
+	OpinionRuns       []byte
 }
 
 func (q *Queries) UpdateSettings(ctx context.Context, arg UpdateSettingsParams) (Setting, error) {
@@ -108,6 +112,7 @@ func (q *Queries) UpdateSettings(ctx context.Context, arg UpdateSettingsParams) 
 		arg.DefaultRun,
 		arg.InitiativeRun,
 		arg.InitiativeTurns,
+		arg.OpinionRuns,
 	)
 	var i Setting
 	err := row.Scan(
@@ -125,6 +130,7 @@ func (q *Queries) UpdateSettings(ctx context.Context, arg UpdateSettingsParams) 
 		&i.DefaultRun,
 		&i.InitiativeTurns,
 		&i.InitiativeRun,
+		&i.OpinionRuns,
 	)
 	return i, err
 }

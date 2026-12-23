@@ -70,6 +70,7 @@ function session(id: string, runner: string, runs: Schemas['Run'][], ended = fal
     initiative_id: null,
     initiative_number: null,
     message_id: null,
+    opinion_round_id: null,
     projects: [{ id: `project-${id}`, name: `Project ${id}` }],
     step_key: 'implement',
     step_name: 'Implement',
@@ -125,6 +126,7 @@ describe('runsByRunner', () => {
       initiative_id: 'init-1',
       initiative_number: 4,
       message_id: null,
+      opinion_round_id: null,
     }
     expect(runsByRunner([turn]).get('r1')?.[0]).toMatchObject({
       kind: 'initiative',
@@ -140,6 +142,7 @@ describe('runsByRunner', () => {
       task_number: null,
       task_title: null,
       message_id: 'message-1',
+      opinion_round_id: null,
     }
     expect(runsByRunner([sort]).get('r1')?.[0]).toMatchObject({
       kind: 'sort',

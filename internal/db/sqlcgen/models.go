@@ -365,6 +365,40 @@ type NotificationDelivery struct {
 	WriteOrder         int64
 }
 
+type OpinionJob struct {
+	ID            uuid.UUID
+	RoundID       uuid.UUID
+	Kind          string
+	Number        int32
+	Choice        []byte
+	State         string
+	LeftOut       *string
+	RunID         *uuid.UUID
+	Attempts      int32
+	WaitingSince  time.Time
+	Result        []byte
+	FailureDetail *string
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+}
+
+type OpinionRound struct {
+	ID                uuid.UUID
+	TaskID            uuid.UUID
+	RequestedByUserID uuid.UUID
+	State             string
+	Stage             string
+	Subject           string
+	Agreed            []byte
+	Disputed          []byte
+	Recommendation    *string
+	Decision          *string
+	FailureDetail     *string
+	FinishedAt        *time.Time
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+}
+
 type Orchestrator struct {
 	ID              uuid.UUID
 	Singleton       bool
@@ -681,6 +715,7 @@ type Session struct {
 	Account        string
 	Thinking       string
 	Login          string
+	OpinionJobID   *uuid.UUID
 }
 
 type Setting struct {
@@ -698,6 +733,7 @@ type Setting struct {
 	DefaultRun              []byte
 	InitiativeTurns         bool
 	InitiativeRun           []byte
+	OpinionRuns             []byte
 }
 
 type Source struct {

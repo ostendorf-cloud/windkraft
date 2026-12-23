@@ -5,7 +5,8 @@
 --
 -- The ids are made by pg_temp.u(n): the same n gives the same id. The ranges are only for reading:
 --   users 1xx, projects 2xx (priority groups 25x), tasks 3xx, runners 4xx, sessions 5xx, runs 6xx, initiatives 7xx,
---   human requests 8xx, checks 9xx, hosts 10xx, sources and incoming items 11xx.
+--   human requests 8xx, checks 9xx, hosts 10xx, sources and incoming items 11xx,
+--   messages 12xx, opinion rounds 13xx.
 -- Logins have an underscore, which GitHub does not allow, so no real account can be one of them.
 -- Hosts use example.com and the documentation addresses of RFC 5737 and RFC 3849.
 -- Session recordings are files, not rows: the run pages show their empty state.
@@ -636,6 +637,45 @@ UPDATE messages m SET run_id = r.id FROM (VALUES
   (pg_temp.u(1202), pg_temp.u(630)), (pg_temp.u(1203), pg_temp.u(631)), (pg_temp.u(1204), pg_temp.u(632)),
   (pg_temp.u(1205), pg_temp.u(633)), (pg_temp.u(1206), pg_temp.u(634)), (pg_temp.u(1207), pg_temp.u(635))
 ) AS r (message_id, id) WHERE m.id = r.message_id;
+
+-- Several models give their view on a task --------------------------------------------------------------------------------
+
+INSERT INTO opinion_rounds (id, task_id, requested_by_user_id, state, stage, subject, agreed, disputed, recommendation, decision, finished_at, created_at, updated_at) VALUES
+(pg_temp.u(1301), pg_temp.u(301), pg_temp.u(101), 'done', 'recommendation', 'Task #1: Add rate limiting to the public API',
+ '["Answer 429 with a Retry-After header.", "Count in the process first, no shared store."]',
+ '[{"id": "p1", "statement": "The limit counts per client address.", "positions": [{"number": 1, "position": "Per address is enough for the routes without a sign-in.", "reaction": "disagree", "reason": "Offices behind one address are the exception, and the limit is generous for them."}, {"number": 2, "position": "Count per address and route, or one noisy route blocks the others.", "reaction": "open", "reason": "It depends on how often the health route is polled."}]}, {"id": "p2", "statement": "The limit needs a setting.", "positions": [{"number": 1, "position": "A fixed 60 a minute is simpler.", "reaction": "disagree", "reason": "Nothing shows that 60 fits every installation."}, {"number": 2, "position": "Every installation needs its own number.", "reaction": "agree", "reason": "Load differs between installations."}]}]',
+ 'Limit the routes without a sign-in per address, answer 429 with Retry-After and make the number a setting with 60 as its default.',
+ 'Whether the number of requests a minute is a setting or fixed.', pg_temp.ago(100), pg_temp.ago(120), pg_temp.ago(100));
+
+INSERT INTO opinion_jobs (id, round_id, kind, number, choice, state, left_out, attempts, result, failure_detail, waiting_since, created_at, updated_at) VALUES
+(pg_temp.u(1311), pg_temp.u(1301), 'opinion', 1, '{"provider": "claude", "model": "opus"}', 'succeeded', NULL, 1, '{"outcome": "opinion", "comment": "I would do it.\n\n- Limit the routes without a sign-in only.\n- Answer `429` with `Retry-After`.\n- One fixed number is enough to start."}', NULL, pg_temp.ago(120), pg_temp.ago(120), pg_temp.ago(100)),
+(pg_temp.u(1312), pg_temp.u(1301), 'opinion', 2, '{"provider": "claude", "model": "sonnet"}', 'succeeded', NULL, 1, '{"outcome": "opinion", "comment": "Do it, but count per address **and** route, and make the number a setting."}', NULL, pg_temp.ago(120), pg_temp.ago(120), pg_temp.ago(100)),
+(pg_temp.u(1313), pg_temp.u(1301), 'opinion', 3, '{"provider": "claude", "model": "haiku"}', 'left_out', 'limit', 0, NULL, 'Every account that could run the model is at a limit.', pg_temp.ago(120), pg_temp.ago(120), pg_temp.ago(100)),
+(pg_temp.u(1314), pg_temp.u(1301), 'summary', 0, NULL, 'succeeded', NULL, 1, '{"outcome": "summary", "comment": "Read both."}', NULL, pg_temp.ago(120), pg_temp.ago(120), pg_temp.ago(100)),
+(pg_temp.u(1315), pg_temp.u(1301), 'reaction', 1, '{"provider": "claude", "model": "opus"}', 'succeeded', NULL, 1, '{"outcome": "reactions", "comment": "Reacted."}', NULL, pg_temp.ago(120), pg_temp.ago(120), pg_temp.ago(100)),
+(pg_temp.u(1316), pg_temp.u(1301), 'reaction', 2, '{"provider": "claude", "model": "sonnet"}', 'succeeded', NULL, 1, '{"outcome": "reactions", "comment": "Reacted."}', NULL, pg_temp.ago(120), pg_temp.ago(120), pg_temp.ago(100)),
+(pg_temp.u(1317), pg_temp.u(1301), 'recommendation', 0, NULL, 'succeeded', NULL, 1, '{"outcome": "recommendation", "comment": "Done."}', NULL, pg_temp.ago(120), pg_temp.ago(120), pg_temp.ago(100));
+
+INSERT INTO sessions (id, opinion_job_id, step_key, step_name, runner_id, account, agent_type, model, ended, agent_session_id, created_at) VALUES
+(pg_temp.u(540), pg_temp.u(1311), 'opinion', 'Opinion', pg_temp.u(401), 'team-anthropic', 'claude', 'opus', true, NULL, pg_temp.ago(119)),
+(pg_temp.u(541), pg_temp.u(1312), 'opinion', 'Opinion', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', true, NULL, pg_temp.ago(119)),
+(pg_temp.u(542), pg_temp.u(1314), 'opinion_summary', 'Summary of the opinions', pg_temp.u(401), 'team-anthropic', 'claude', 'opus', true, NULL, pg_temp.ago(112)),
+(pg_temp.u(543), pg_temp.u(1315), 'opinion_reaction', 'Reaction', pg_temp.u(401), 'team-anthropic', 'claude', 'opus', true, NULL, pg_temp.ago(108)),
+(pg_temp.u(544), pg_temp.u(1316), 'opinion_reaction', 'Reaction', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', true, NULL, pg_temp.ago(108)),
+(pg_temp.u(545), pg_temp.u(1317), 'opinion_recommendation', 'Recommendation', pg_temp.u(401), 'team-anthropic', 'claude', 'opus', true, NULL, pg_temp.ago(104));
+
+INSERT INTO runs (id, session_id, attempt, state, outcome, exit_code, started_at, ended_at, created_at, finished_received_at,
+  usage_requests, usage_costed_requests, usage_input_tokens, usage_output_tokens, usage_cache_read_tokens, usage_cache_creation_tokens, usage_cost_micros, usage_models, account, family) VALUES
+(pg_temp.u(640), pg_temp.u(540), 1, 'succeeded', 'opinion', 0, pg_temp.ago(119), pg_temp.ago(113), pg_temp.ago(119), pg_temp.ago(113), 3, 3, 20500, 2050, 82000, 10250, 410000, '{claude-opus-5-5}', 'team-anthropic', 'anthropic'),
+(pg_temp.u(641), pg_temp.u(541), 1, 'succeeded', 'opinion', 0, pg_temp.ago(119), pg_temp.ago(115), pg_temp.ago(119), pg_temp.ago(115), 3, 3, 9000, 900, 36000, 4500, 180000, '{claude-sonnet-5-5}', 'team-anthropic', 'anthropic'),
+(pg_temp.u(642), pg_temp.u(542), 1, 'succeeded', 'summary', 0, pg_temp.ago(112), pg_temp.ago(109), pg_temp.ago(112), pg_temp.ago(109), 3, 3, 11000, 1100, 44000, 5500, 220000, '{claude-opus-5-5}', 'team-anthropic', 'anthropic'),
+(pg_temp.u(643), pg_temp.u(543), 1, 'succeeded', 'reactions', 0, pg_temp.ago(108), pg_temp.ago(106), pg_temp.ago(108), pg_temp.ago(106), 3, 3, 4500, 450, 18000, 2250, 90000, '{claude-opus-5-5}', 'team-anthropic', 'anthropic'),
+(pg_temp.u(644), pg_temp.u(544), 1, 'succeeded', 'reactions', 0, pg_temp.ago(108), pg_temp.ago(105), pg_temp.ago(108), pg_temp.ago(105), 3, 3, 2000, 200, 8000, 1000, 40000, '{claude-sonnet-5-5}', 'team-anthropic', 'anthropic'),
+(pg_temp.u(645), pg_temp.u(545), 1, 'succeeded', 'recommendation', 0, pg_temp.ago(104), pg_temp.ago(100), pg_temp.ago(104), pg_temp.ago(100), 3, 3, 7500, 750, 30000, 3750, 150000, '{claude-opus-5-5}', 'team-anthropic', 'anthropic');
+
+UPDATE opinion_jobs j SET run_id = r.id FROM (VALUES
+  (pg_temp.u(1311), pg_temp.u(640)), (pg_temp.u(1312), pg_temp.u(641)), (pg_temp.u(1314), pg_temp.u(642)), (pg_temp.u(1315), pg_temp.u(643)), (pg_temp.u(1316), pg_temp.u(644)), (pg_temp.u(1317), pg_temp.u(645))
+) AS r (job_id, id) WHERE j.id = r.job_id;
 
 -- The history of the work ----------------------------------------------------------------------------------------
 

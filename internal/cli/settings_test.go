@@ -132,3 +132,32 @@ func TestRunOf(t *testing.T) {
 		t.Errorf("run = %v, %v", r, err)
 	}
 }
+
+func TestSetOpinionRunsSendsNoOtherChoice(t *testing.T) {
+	for name, c := range map[string]struct {
+		runs []gen.RunChoice
+		want string
+	}{
+		"set":   {[]gen.RunChoice{*runOf("claude", "", "opus", ""), *runOf("codex", "", "", "")}, `[{"model":"opus","provider":"claude"},{"provider":"codex"}]`},
+		"clear": {nil, `[]`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var put map[string]json.RawMessage
+			client := settingsServer(t, &put)
+			if _, err := client.SetOpinionRuns(t.Context(), c.runs); err != nil {
+				t.Fatal(err)
+			}
+			var got any
+			_ = json.Unmarshal(put["opinion_runs"], &got)
+			if raw, _ := json.Marshal(got); string(raw) != c.want {
+				t.Errorf("opinion_runs = %s, want %s", raw, c.want)
+			}
+			for _, k := range []string{"default_run", "initiative_run"} {
+				if _, ok := put[k]; ok {
+					t.Errorf("%s is sent: %s", k, put[k])
+				}
+			}
+			checkPassedOn(t, put)
+		})
+	}
+}
