@@ -21,8 +21,14 @@ import (
 // fakeProgram writes a shell script that prints the output and exits with the code.
 func fakeProgram(t *testing.T, output string, code int) string {
 	t.Helper()
+	return fakeProgramWithStderr(t, output, "", code)
+}
+
+// fakeProgramWithStderr writes a script that also prints to standard error.
+func fakeProgramWithStderr(t *testing.T, output, errOutput string, code int) string {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "program")
-	script := "#!/bin/sh\nprintf '%s' '" + output + "'\nexit " + strconv.Itoa(code) + "\n"
+	script := "#!/bin/sh\nprintf '%s' '" + output + "'\nprintf '%s' '" + errOutput + "' >&2\nexit " + strconv.Itoa(code) + "\n"
 	if err := os.WriteFile(path, []byte(script), 0o700); err != nil { //nolint:gosec // a test script
 		t.Fatal(err)
 	}
@@ -46,23 +52,48 @@ func waitExecutable(t *testing.T, path string) {
 
 func TestCodexSignInStatus(t *testing.T) {
 	t.Parallel()
+	const (
+		none    = "Not logged in\n"
+		stored  = "API key configured - ***\n"
+		chatGPT = "Logged in using ChatGPT\n"
+		broken  = "Error loading configuration: invalid config.toml\n"
+		warning = "WARNING: something else\n"
+	)
+	var (
+		codexKey  = []string{"CODEX_API_KEY=made-up"}
+		openaiKey = []string{"OPENAI_API_KEY=made-up"}
+
+		subscription = agent.SignInStatus{State: "signed_in", Kind: "subscription"}
+		apiKey       = agent.SignInStatus{State: "signed_in", Kind: "api_key"}
+		signedOut    = agent.SignInStatus{State: "signed_out", Reason: "not_signed_in"}
+		failed       = agent.SignInStatus{State: "unknown", Reason: "status_failed"}
+	)
 	tests := []struct {
-		name string
-		exit int
-		env  []string
-		want agent.SignInStatus
+		name   string
+		exit   int
+		stderr string
+		env    []string
+		want   agent.SignInStatus
 	}{
-		{"signed in", 0, nil, agent.SignInStatus{State: "signed_in", Kind: "subscription"}},
-		{"signed out", 1, nil, agent.SignInStatus{State: "signed_out", Reason: "not_signed_in"}},
-		{"openai key", 0, []string{"OPENAI_API_KEY=sk-test"}, agent.SignInStatus{State: "signed_in", Kind: "api_key"}},
-		{"codex key", 0, []string{"CODEX_API_KEY=sk-test"}, agent.SignInStatus{State: "signed_in", Kind: "api_key"}},
-		{"empty key does not count", 0, []string{"OPENAI_API_KEY="}, agent.SignInStatus{State: "signed_in", Kind: "subscription"}},
-		{"other exit code", 2, nil, agent.SignInStatus{State: "unknown", Reason: "status_failed"}},
+		{"chatgpt login", 0, chatGPT, nil, subscription},
+		{"chatgpt login and codex key", 0, chatGPT, codexKey, apiKey},
+		{"stored api key", 0, stored, nil, apiKey},
+		{"stored api key after a warning", 0, warning + stored, nil, apiKey},
+		{"signed out", 1, none, nil, signedOut},
+		{"codex key only", 1, none, codexKey, apiKey},
+		{"codex key after a warning", 1, warning + none, codexKey, apiKey},
+		{"openai key only", 1, none, openaiKey, signedOut},
+		{"openai key and chatgpt login", 0, chatGPT, openaiKey, subscription},
+		{"openai key and stored api key", 0, stored, openaiKey, apiKey},
+		{"empty key does not count", 1, none, []string{"CODEX_API_KEY="}, signedOut},
+		{"codex key and broken configuration", 1, broken, codexKey, signedOut},
+		{"other exit code", 2, "", nil, failed},
+		{"other exit code with a key", 2, none, codexKey, failed},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			c := agent.Codex{Binary: fakeProgram(t, "", tt.exit)}
+			c := agent.Codex{Binary: fakeProgramWithStderr(t, "", tt.stderr, tt.exit)}
 			if got := c.SignInStatus(context.Background(), tt.env); got != tt.want {
 				t.Fatalf("got %+v, want %+v", got, tt.want)
 			}
