@@ -728,7 +728,7 @@ function fresh(): State {
       ),
       system(
         13,
-        'The hand-written change of the branch changed after it was approved. It is reviewed again, starting at Review.',
+        'The hand-written change of the branch, or a line next to it, changed after it was approved. A changed line from the default branch is enough. It is reviewed again, starting at Review.',
         'approval_outdated',
       ),
       system(

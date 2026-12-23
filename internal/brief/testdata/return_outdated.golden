@@ -30,7 +30,7 @@ Description:
 >>>
 
 # Why this step runs again
-The step Open PR ended with the outcome `opened` (2026-12-18 09:30). The hand-written change of the branch was then not the approved one, or could not be compared with it. The server dropped the approvals, and the task runs again from the step Review on. No step sent the task back with findings: do this step for the branch as it is now.
+The step Open PR ended with the outcome `opened` (2026-12-18 09:30). The hand-written change of the branch was then not the approved one, or could not be compared with it. A rebase is enough for that: the comparison includes the lines around each change, so a neighboring line that the default branch changed counts too. The server dropped the approvals, and the task runs again from the step Review on. No step sent the task back with findings: do this step for the branch as it is now.
 
 # Earlier results
 

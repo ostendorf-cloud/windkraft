@@ -496,8 +496,10 @@ test.describe('system comments with a code', () => {
       'The provider account "claude-opus" does not exist.',
     )
     await expect(item('The step keeps its approval and does not run')).not.toContainText('Review keeps')
-    await expect(item('changed after it was approved. It is reviewed again.')).toHaveCount(1)
-    await expect(item('Returns for a conflict so far:')).toContainText('2/5')
+    await expect(item('A changed line from the default branch is enough. It is reviewed again.')).toHaveCount(
+      1,
+    )
+    await expect(item('Returns for a conflict or a rebase so far:')).toContainText('2/5')
   })
 
   for (const scheme of ['light', 'dark'] as const) {
@@ -524,7 +526,9 @@ test.describe('system comments with a code', () => {
     await expect(page.getByText('Der Lauf ist fehlgeschlagen und wird einmal wiederholt.')).toBeVisible()
     await expect(page.getByText('Das Ergebnis hat eine neue Aufgabe angelegt.')).toBeVisible()
     await expect(page.getByText('Die Freigabe dieses Schritts gilt weiter')).toBeVisible()
-    await expect(page.getByText('Er wird erneut geprüft.')).toBeVisible()
+    await expect(
+      page.getByText('Eine geänderte Zeile aus dem Standard-Branch genügt. Er wird erneut geprüft.'),
+    ).toBeVisible()
     await expect(
       page.getByText('Die Aufgabe läuft auf einem anderen Runner vom gepushten Branch aus weiter.'),
     ).toBeVisible()
