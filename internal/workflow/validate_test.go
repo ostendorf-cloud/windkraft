@@ -426,6 +426,12 @@ func TestTheBuiltinTextsSaySeriousThings(t *testing.T) {
 		if hasCheck := strings.Contains(p, "against the repository's commit rule"); hasCheck != wantConventions {
 			t.Errorf("the instruction of %s: subject check = %v", s.Key, hasCheck)
 		}
+		if s.Key == "plan" && !strings.Contains(p, "commit-subject rule") {
+			t.Errorf("the instruction of %s lets a plan give an unchecked commit subject", s.Key)
+		}
+		if s.Key == "implement" && !strings.Contains(p, "before each `git commit`") {
+			t.Errorf("the instruction of %s does not check a subject before the commit", s.Key)
+		}
 		securityNote := strings.Contains(p, "Describe a security finding only in the task comment")
 		if wantNote := s.Key == "security" || s.Key == "implement" || s.Key == "open_pr"; securityNote != wantNote {
 			t.Errorf("the instruction of %s: security note = %v", s.Key, securityNote)
