@@ -210,13 +210,11 @@ func Resolve(flags Sources, file File, lookup Lookup) (Config, error) {
 	}
 	cfg.RequiredPlugins = required
 
-	agentEnv, _ := lookup(Prefix + "AGENT_ENV")
-	cfg.AgentEnv = list(flags.AgentEnv, agentEnv, file.AgentEnv)
-	for _, name := range cfg.AgentEnv {
-		if err := checkAgentEnv(name); err != nil {
-			errs = append(errs, err)
-		}
+	agentEnv, err := AgentEnv(flags, file, lookup)
+	if err != nil {
+		errs = append(errs, err)
 	}
+	cfg.AgentEnv = agentEnv
 
 	cfg.MaxOutputMiB = 256
 	if text := env("MAX_OUTPUT_MIB"); flags.MaxOutputMiB == 0 && text != "" {
@@ -314,6 +312,21 @@ func checkAgentEnv(name string) error {
 		return fmt.Errorf("agent env %s is set by the runner and cannot be named", name)
 	}
 	return nil
+}
+
+// AgentEnv returns the names of the variables an agent gets besides the ones
+// every agent gets, from the flag, the environment or the file, in this order.
+// Every refused name is reported.
+func AgentEnv(flags Sources, file File, lookup Lookup) ([]string, error) {
+	env, _ := lookup(Prefix + "AGENT_ENV")
+	names := list(flags.AgentEnv, env, file.AgentEnv)
+	var errs []error
+	for _, name := range names {
+		if err := checkAgentEnv(name); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return names, errors.Join(errs...)
 }
 
 // AllowedRepositories returns the repositories the runner serves, from the
