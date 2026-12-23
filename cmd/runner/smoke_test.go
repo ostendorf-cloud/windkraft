@@ -220,3 +220,88 @@ func TestCheckRunCleansUpAfterAnInterrupt(t *testing.T) {
 	wantAll(t, stdout.String(), []string{"smoke run of claude failed: interrupted"}, []string{"smoke run of codex", "the host is ready"})
 	h.noSmokeDir(t)
 }
+
+// signIns says how the status commands of the fake agent answer.
+func (h smokeHost) signIns(t *testing.T, answers string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(h.agentDir, "signin.json"), []byte(answers), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+const (
+	claudeOut = `"auth status": {"out": "{\"loggedIn\":false}"}`
+	codexIn   = `"login status": {"exit": 0}`
+	codexOut  = `"login status": {"exit": 1}`
+	agyOut    = `"login --status": {"exit": 1}`
+)
+
+func TestCheckRunLeavesOutAProgramThatIsSignedOut(t *testing.T) {
+	h := newSmokeHost(t, map[string]any{}, "smoke")
+	h.signIns(t, "{"+claudeOut+", "+codexIn+"}")
+	code, stdout, stderr := run(t, nil, h.args("--signed-in-only", "--claude-binary", h.bin, "--codex-binary", h.bin)...)
+	if code != 0 {
+		t.Fatalf("code %d\n%s\n%s", code, stdout, stderr)
+	}
+	wantAll(t, stdout, []string{"smoke run of claude left out: it is not signed in\n", "smoke run of codex passed", "the host is ready"},
+		[]string{"smoke run of claude started", "problem:"})
+	if n := h.briefs(t); n != 1 {
+		t.Errorf("the agent started %d times", n)
+	}
+}
+
+func TestCheckRunStartsNothingWhenAllAreSignedOut(t *testing.T) {
+	h := newSmokeHost(t, map[string]any{})
+	h.signIns(t, "{"+claudeOut+", "+codexOut+", "+agyOut+"}")
+	code, stdout, stderr := run(t, nil, h.args("--signed-in-only", "--claude-binary", h.bin, "--codex-binary", h.bin, "--antigravity-binary", h.bin)...)
+	if code != 0 {
+		t.Fatalf("code %d\n%s\n%s", code, stdout, stderr)
+	}
+	var want []string
+	for _, p := range []string{"claude", "codex", "antigravity"} {
+		want = append(want, "smoke run of "+p+" left out: it is not signed in\n")
+	}
+	wantAll(t, stdout, append(want, "the host is ready"), []string{"started", "problem:"})
+	if n := h.briefs(t); n != 0 {
+		t.Errorf("the agent started %d times", n)
+	}
+}
+
+func TestCheckRunTriesAProgramWithoutAClearState(t *testing.T) {
+	// The fake agent without signin.json ends a status command in a way that says nothing.
+	h := newSmokeHost(t, map[string]any{}, "smoke")
+	code, stdout, stderr := run(t, nil, h.args("--signed-in-only", "--claude-binary", h.bin)...)
+	if code != 0 {
+		t.Fatalf("code %d\n%s\n%s", code, stdout, stderr)
+	}
+	wantAll(t, stdout, []string{"smoke run of claude passed"}, []string{"left out"})
+}
+
+// The key of a program can be in the environment alone, as claude.env of a host gives it.
+func TestCheckRunAsksForTheSignInWithTheEnvironmentOfARun(t *testing.T) {
+	h := newSmokeHost(t, map[string]any{}, "smoke")
+	h.signIns(t, `{"auth status": {"needs": "ANTHROPIC_API_KEY", "out": "{\"loggedIn\":true}", "else": {"out": "{\"loggedIn\":false}"}}}`)
+	t.Setenv("ANTHROPIC_API_KEY", "made-up-key")
+	code, stdout, stderr := run(t, nil, h.args("--signed-in-only", "--claude-binary", h.bin)...)
+	if code != 0 {
+		t.Fatalf("code %d\n%s\n%s", code, stdout, stderr)
+	}
+	wantAll(t, stdout, []string{"smoke run of claude passed"}, []string{"left out"})
+}
+
+func TestCheckRunAloneStartsAProgramThatIsSignedOut(t *testing.T) {
+	h := newSmokeHost(t, map[string]any{}, "smoke")
+	h.signIns(t, "{"+claudeOut+"}")
+	code, stdout, stderr := run(t, nil, h.args("--claude-binary", h.bin)...)
+	if code != 0 {
+		t.Fatalf("code %d\n%s\n%s", code, stdout, stderr)
+	}
+	wantAll(t, stdout, []string{"smoke run of claude passed"}, []string{"left out"})
+}
+
+func TestCheckSignedInOnlyNeedsRun(t *testing.T) {
+	code, stdout, stderr := run(t, nil, "check", "--signed-in-only")
+	if code == 0 || !strings.Contains(stderr, "--signed-in-only works only together with --run") {
+		t.Errorf("code %d\n%s\n%s", code, stdout, stderr)
+	}
+}

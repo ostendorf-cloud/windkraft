@@ -23,10 +23,13 @@ const smokeLimit = 3 * time.Minute
 type smokeSettings struct {
 	workDir  string
 	agentEnv []string
+	// signedInOnly is the flag --signed-in-only.
+	signedInOnly bool
 }
 
 // smokeRuns starts every agent program that was found once, one after another, and returns a
-// problem for each that did not pass. It puts the last output of such a run into screens,
+// problem for each that did not pass. With signedInOnly it leaves out a program that says it is
+// signed out. It puts the last output of such a run into screens,
 // under its problem.
 //
 // It works in a root of its own below the work directory and removes it at the end, so a
@@ -63,6 +66,10 @@ func (a *app) smokeRuns(ctx context.Context, s smokeSettings, adapters []agent.A
 		}
 		if ctx.Err() != nil {
 			return append(problems, "the smoke run was interrupted before every agent program was started")
+		}
+		if s.signedInOnly && runner.SignedOut(ctx, options, ad) {
+			_, _ = fmt.Fprintf(a.stdout, "smoke run of %s left out: it is not signed in\n", ad.Type())
+			continue
 		}
 		_, _ = fmt.Fprintf(a.stdout, "smoke run of %s started, it can take %d minutes\n", ad.Type(), int(smokeLimit.Minutes()))
 		res := runner.Smoke(ctx, options, ad, smokeLimit)

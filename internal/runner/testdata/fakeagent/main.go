@@ -57,6 +57,7 @@ func main() {
 	// The sign-in checks of the runner (`auth status`, `login status`, `login --status`, `auth list`)
 	// start no run: they read no brief, commit nothing and write no result.
 	if len(os.Args) > 2 && (os.Args[1] == "auth" || os.Args[1] == "login") {
+		signIn(os.Args[1] + " " + os.Args[2])
 		fmt.Println("the fake agent has no sign-in")
 		os.Exit(3)
 	}
@@ -281,6 +282,38 @@ func main() {
 		fmt.Println("unknown mode")
 		os.Exit(4)
 	}
+}
+
+// signIn answers a status command as signin.json in FAKE_AGENT_DIR says, and returns when it
+// says nothing about the command. An entry with "needs" counts only when that variable is set, and
+// "else" answers without it.
+func signIn(command string) {
+	type answer struct {
+		Out  string `json:"out"`
+		Exit int    `json:"exit"`
+	}
+	data, err := os.ReadFile(filepath.Join(os.Getenv("FAKE_AGENT_DIR"), "signin.json"))
+	if err != nil {
+		return
+	}
+	var all map[string]struct {
+		answer
+		Needs string  `json:"needs"`
+		Else  *answer `json:"else"`
+	}
+	if err := json.Unmarshal(data, &all); err != nil {
+		return
+	}
+	entry, ok := all[command]
+	if !ok {
+		return
+	}
+	got := entry.answer
+	if entry.Needs != "" && os.Getenv(entry.Needs) == "" && entry.Else != nil {
+		got = *entry.Else
+	}
+	fmt.Println(got.Out)
+	os.Exit(got.Exit)
 }
 
 // smoke does what the brief of a smoke run asks: it reads the token from the file the brief
