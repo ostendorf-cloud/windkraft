@@ -70,3 +70,40 @@ func TestAnIdentityOfAnotherFormIsNotStored(t *testing.T) {
 		t.Errorf("succeeded runs without identity = %d, want 1", got)
 	}
 }
+
+// Open PR leaves another diff than the approved one: every run the outdated
+// approval causes is told why, and the repeated Open PR needs no new commit.
+func TestTheBriefSaysThatAnOutdatedApprovalRunsTheStepAgain(t *testing.T) {
+	t.Parallel()
+	approved, changed := "v1:"+strings.Repeat("a", 64), "v1:"+strings.Repeat("b", 64)
+	w := newWalker(t, false)
+	w.settle()
+	w.agentStep("research", okResult("no_questions"))
+	w.agentStep("plan", `{"outcome":"planned","comment":"Plan ready.","description":"## Plan"}`)
+	w.respond(map[string]any{"outcome": "approve"})
+	w.finishIdentified("implement", okResult("implemented"), approved)
+	w.finishIdentified("review", okResult("approved"), approved)
+	w.finishIdentified("security", okResult("approved"), approved)
+	w.finishIdentified("open_pr", okResult("opened"), changed)
+
+	says := func(step string) {
+		w.t.Helper()
+		w.settle()
+		w.at(step, "running")
+		brief := w.e.hub.lastStart(w.t).Brief
+		for _, want := range []string{"# Why this step runs again", "The step Open PR ended with the outcome `opened`", "from the step Review on"} {
+			if !strings.Contains(brief, want) {
+				w.t.Errorf("the brief of %s lacks %q:\n%s", step, want, brief)
+			}
+		}
+	}
+	says("review")
+	w.finishIdentified("review", okResult("approved"), changed)
+	says("security")
+	w.finishIdentified("security", okResult("approved"), changed)
+	says("open_pr")
+	still, zero, result := false, 0, `{"outcome":"opened","comment":"Opened.","pull_request_url":"https://github.com/example/shop/pull/12"}`
+	w.finishFrame(engine.RunFinished{ExitCode: &zero, Result: &result, BranchMoved: &still, DiffIdentity: &changed})
+	w.settle()
+	w.at("ci", "checking")
+}

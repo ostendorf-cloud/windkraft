@@ -494,8 +494,9 @@ func (h *Handlers) StartTaskAnyway(ctx context.Context, req gen.StartTaskAnywayR
 
 // RetryTask runs the current step again.
 func (h *Handlers) RetryTask(ctx context.Context, req gen.RetryTaskRequestObject) (gen.RetryTaskResponseObject, error) {
+	u, _ := auth.UserFrom(ctx)
 	t, err := h.act(ctx, req.TaskId, func(tx *engine.Tx, row sqlcgen.Task, _ engine.Task, _ []gen.Step) (engine.Command, error) {
-		return engine.Command{Kind: engine.CmdRetry}, tx.CheckRetryLimit(ctx, row)
+		return engine.Command{Kind: engine.CmdRetry, Person: u.Login}, tx.CheckRetryLimit(ctx, row)
 	})
 	if err != nil {
 		return nil, err
@@ -559,6 +560,7 @@ func (h *Handlers) AcknowledgeTask(ctx context.Context, req gen.AcknowledgeTaskR
 
 // MoveTask puts a task on another step.
 func (h *Handlers) MoveTask(ctx context.Context, req gen.MoveTaskRequestObject) (gen.MoveTaskResponseObject, error) {
+	u, _ := auth.UserFrom(ctx)
 	t, err := h.act(ctx, req.TaskId, func(_ *engine.Tx, row sqlcgen.Task, _ engine.Task, steps []gen.Step) (engine.Command, error) {
 		// A move in another state is answered by the transition.
 		if row.State == engine.StateNeedsAttention && engine.PassesPersonStep(steps, row.StepKey, req.Body.StepKey) {
@@ -566,7 +568,7 @@ func (h *Handlers) MoveTask(ctx context.Context, req gen.MoveTaskRequestObject) 
 				return engine.Command{}, err
 			}
 		}
-		return engine.Command{Kind: engine.CmdMove, StepKey: req.Body.StepKey}, nil
+		return engine.Command{Kind: engine.CmdMove, StepKey: req.Body.StepKey, Person: u.Login}, nil
 	})
 	if err != nil {
 		return nil, err

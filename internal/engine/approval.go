@@ -54,7 +54,7 @@ func (d *decision) keepApproval(idx int) bool {
 	d.t.AttentionReason, d.t.AttentionDetail, d.t.AttentionAt = nil, nil, nil
 	d.t.EscalationReason = nil
 	d.t.StepStatus = nil
-	d.approvalNote(s, CodeApprovalKept, fmt.Sprintf("%s keeps its approval: the hand-written change of the branch is unchanged.", s.Name))
+	d.stepNote(s, CodeApprovalKept, fmt.Sprintf("%s keeps its approval: the hand-written change of the branch is unchanged.", s.Name))
 	d.follow(idx, outcomeTo(s, a.Outcome))
 	return true
 }
@@ -87,14 +87,15 @@ func (d *decision) reviewAgain(idx int) {
 	s := d.steps[idx]
 	clear(d.t.Approvals)
 	d.leaveStep()
-	d.approvalNote(s, CodeApprovalOutdated, fmt.Sprintf("The hand-written change of the branch changed after it was approved. It is reviewed again, starting at %s.", s.Name))
+	d.stepNote(s, CodeApprovalOutdated, fmt.Sprintf("The hand-written change of the branch changed after it was approved. It is reviewed again, starting at %s.", s.Name))
 	none := []gen.Question{}
 	d.fx.SetQuestions = &none
 	d.t.QuestionCount, d.t.Questions = 0, nil
 	d.enter(idx, true)
 }
 
-// approvalNote writes a system comment about the approval of a step.
-func (d *decision) approvalNote(s gen.Step, code, body string) {
+// stepNote writes a system comment that names a step, which need not be the one
+// the task stands on.
+func (d *decision) stepNote(s gen.Step, code, body string) {
 	d.fx.Comments = append(d.fx.Comments, NewComment{Kind: "system", Code: code, StepKey: str(s.Key), StepName: str(s.Name), Body: body})
 }

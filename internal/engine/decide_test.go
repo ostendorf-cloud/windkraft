@@ -798,6 +798,44 @@ func TestRetryMoveRebind(t *testing.T) {
 			t.Errorf("err = %v", err)
 		}
 	})
+	t.Run("retry and move write one note with the person and the step", func(t *testing.T) {
+		move := cmd(engine.CmdMove)
+		move.StepKey = "implement"
+		for code, c := range map[string]engine.Command{engine.CodeRetried: cmd(engine.CmdRetry), engine.CodeMoved: move} {
+			c.Person = "octocat"
+			ch := decide(t, needs(), flow(), c)
+			want := c.StepKey
+			if want == "" {
+				want = "review"
+			}
+			if len(ch.Effects.Comments) != 1 {
+				t.Fatalf("%s: comments = %+v", code, ch.Effects.Comments)
+			}
+			n := ch.Effects.Comments[0]
+			if n.Kind != "system" || n.Code != code || n.Body != "octocat" || n.StepKey == nil || *n.StepKey != want || n.StepName == nil {
+				t.Errorf("%s: note = %+v", code, n)
+			}
+		}
+	})
+	t.Run("a refused retry or move writes no note", func(t *testing.T) {
+		gone := needs()
+		gone.StepKey = sp("gone")
+		move := cmd(engine.CmdMove)
+		move.StepKey = "nowhere"
+		for name, tt := range map[string]struct {
+			task engine.Task
+			c    engine.Command
+		}{
+			"retry on a missing step": {gone, cmd(engine.CmdRetry)},
+			"move to an unknown step": {needs(), move},
+			"retry of an active task": {task("active", "review", "waiting"), cmd(engine.CmdRetry)},
+		} {
+			ch, err := engine.Decide(tt.task, flow(), tt.c)
+			if err == nil || len(ch.Effects.Comments) != 0 {
+				t.Errorf("%s: comments = %+v, err = %v", name, ch.Effects.Comments, err)
+			}
+		}
+	})
 	t.Run("rebind ends sessions, cleans the old runner and returns to the step", func(t *testing.T) {
 		c := cmd(engine.CmdRebind)
 		c.RunnerID = &fresh

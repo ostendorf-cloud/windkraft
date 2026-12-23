@@ -187,7 +187,8 @@ type Command struct {
 	NewID func() uuid.UUID
 	// UserID is the person behind the command, if any.
 	UserID *uuid.UUID
-	// Person is the login of the person who starts a task anyway or reopens it.
+	// Person is the login of the person who starts a task anyway, reopens it,
+	// chooses Retry or moves it.
 	Person string
 
 	// StepKey: the step to move to.
@@ -360,6 +361,10 @@ const (
 	CodeClosedAsDuplicate  = "closed_as_duplicate"
 	CodeDuplicateNotClosed = "duplicate_not_closed"
 	CodeReopened           = "reopened"
+	// The notes of Retry and Move name the person in the body. The brief of the
+	// next agent run reads them.
+	CodeRetried = "retried"
+	CodeMoved   = "moved"
 	// CodeTaskNotCreated keeps a new task that named a project the server
 	// does not have.
 	CodeTaskNotCreated = "task_not_created"
@@ -998,6 +1003,7 @@ func (d *decision) retry() error {
 	d.leaveStep()
 	d.resetCounters(d.steps[idx].Key)
 	d.unboundCheck = true
+	d.stepNote(d.steps[idx], CodeRetried, d.c.Person)
 	d.enter(idx, true)
 	return nil
 }
@@ -1013,6 +1019,7 @@ func (d *decision) move() error {
 	d.leaveStep()
 	d.resetCounters(d.c.StepKey)
 	d.unboundCheck = true
+	d.stepNote(d.steps[idx], CodeMoved, d.c.Person)
 	d.enter(idx, true)
 	return nil
 }
