@@ -122,8 +122,6 @@ func (r *interruptedRun) forget() {
 
 func TestPrepareAfterAnInterruptedRun(t *testing.T) {
 	t.Parallel()
-	h := newHost(t)
-	number := int64(100)
 	for _, tc := range []struct {
 		name         string
 		branchPushed bool
@@ -189,12 +187,11 @@ func TestPrepareAfterAnInterruptedRun(t *testing.T) {
 			r.forget()
 		}, "changed on the remote"},
 	} {
-		// The branch numbers keep the cases apart on the shared remote.
-		number++
-		n := number
+		// Each case has a remote of its own: a clone of one that another case
+		// pushes to at the same time can fail.
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			r := newInterruptedRun(t, h, n, tc.branchPushed)
+			r := newInterruptedRun(t, newHost(t), 100, tc.branchPushed)
 			tc.run(r)
 			before := r.head()
 			_, err := r.prepare()
@@ -213,11 +210,11 @@ func TestPrepareAfterAnInterruptedRun(t *testing.T) {
 
 func TestPrepareOfAWorktreeStoppedInARebase(t *testing.T) {
 	t.Parallel()
-	h := newHost(t)
 	for name, foreign := range map[string]bool{"own": false, "foreign push": true} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			number := int64(200 + len(name))
+			h := newHost(t)
+			number := int64(200)
 			r := newInterruptedRun(t, h, number, true)
 			r.agentPush()
 			// A conflict with a commit on another base stops the rebase.
@@ -287,13 +284,11 @@ func TestPrepareOfADetachedWorktreeAfterAForeignPush(t *testing.T) {
 // runner read it last. The new one follows the rules of an existing worktree.
 func TestPrepareOfAMissingWorktree(t *testing.T) {
 	t.Parallel()
-	h := newHost(t)
 	runnerPushed := func(r *interruptedRun) {
 		if _, err := r.ws.Push(context.Background(), r.in.TaskID, r.in.Branch, "main", nil); err != nil {
 			r.t.Fatal(err)
 		}
 	}
-	number := int64(400)
 	for _, tc := range []struct {
 		name         string
 		branchPushed bool
@@ -340,11 +335,9 @@ func TestPrepareOfAMissingWorktree(t *testing.T) {
 			return local
 		}, "changed on the remote"},
 	} {
-		number++
-		n := number
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			r := newInterruptedRun(t, h, n, tc.branchPushed)
+			r := newInterruptedRun(t, newHost(t), 400, tc.branchPushed)
 			want := tc.run(r)
 			r.loseWorktree()
 
