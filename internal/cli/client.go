@@ -37,6 +37,8 @@ type Client struct {
 	token Secret
 	http  *http.Client
 	agent string
+	// reason says why a write happens. The token of the orchestrator needs it.
+	reason string
 }
 
 // Server is the address of the server the client talks to.
@@ -132,6 +134,11 @@ func (c *Client) send(ctx context.Context, method, path string, query url.Values
 	req.Header.Set("Authorization", "Bearer "+string(c.token))
 	req.Header.Set("Accept", "application/json, application/problem+json")
 	req.Header.Set("User-Agent", c.agent)
+	if method != http.MethodGet {
+		if err := c.setReason(ctx, req); err != nil {
+			return nil, nil, err
+		}
+	}
 	if body != nil {
 		req.Header.Set("Content-Type", contentType)
 	}
@@ -150,6 +157,15 @@ func (c *Client) send(ctx context.Context, method, path string, query url.Values
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return nil, nil, problemOf(resp.StatusCode, data)
+	}
+	// Only the orchestrator is answered with a proposal: the write it asked
+	// for has not happened.
+	if resp.StatusCode == http.StatusAccepted && c.orchestrates() {
+		var entry gen.OrchestratorLogEntry
+		if err := json.Unmarshal(data, &entry); err != nil {
+			return nil, nil, fmt.Errorf("the answer of the server is not valid: %w", err)
+		}
+		return nil, nil, &ProposedError{Entry: entry}
 	}
 	return data, resp.Header, nil
 }

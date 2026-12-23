@@ -483,7 +483,7 @@ func (a *app) tasksRetry() *cobra.Command {
 }
 
 func (a *app) tasksCancel() *cobra.Command {
-	var why string
+	var why, cancelReason string
 	cmd := &cobra.Command{
 		Use:   "cancel <id|number>",
 		Short: "Cancel a task",
@@ -492,16 +492,23 @@ func (a *app) tasksCancel() *cobra.Command {
 		Example: "  windkraft tasks cancel 42\n  windkraft tasks cancel 43 --reason duplicate",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			reason, err := cli.ParseCancelReason(why)
+			c, err := a.client()
+			if err != nil {
+				return err
+			}
+			// The flag of this command takes the place of the global --reason.
+			header, reason, err := c.CancelReasons(why, cancelReason)
 			if err != nil {
 				return usageError{err}
 			}
+			a.reason = header
 			return a.change(cmd.Context(), args[0], "Canceled", func(c *cli.Client, ctx context.Context, id uuid.UUID) (gen.Task, error) {
 				return c.CancelTaskWithReason(ctx, id, reason)
 			})
 		},
 	}
-	cmd.Flags().StringVar(&why, "reason", "", "why the task is not needed: duplicate or not-wanted")
+	cmd.Flags().StringVar(&why, "reason", "", "why the task is not needed: duplicate or not-wanted; with the token of the orchestrator why you cancel it")
+	cmd.Flags().StringVar(&cancelReason, "cancel-reason", "", "duplicate or not-wanted, for the token of the orchestrator next to its --reason")
 	return cmd
 }
 
