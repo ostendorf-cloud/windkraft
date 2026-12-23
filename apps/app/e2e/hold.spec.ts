@@ -1,14 +1,10 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-import AxeBuilder from '@axe-core/playwright'
-import { apiOrigin, expect, signIn, taskId, test } from './fixtures'
+import { accessibilityFindings, apiOrigin, expect, signIn, taskId, test } from './fixtures'
 
 test.beforeEach(async ({ page: _page, context }) => {
   await signIn(context)
 })
-
-const axe = async (page: import('@playwright/test').Page) =>
-  (await new AxeBuilder({ page }).analyze()).violations.map((v) => v.id)
 
 const overflow = (page: import('@playwright/test').Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
@@ -33,8 +29,28 @@ test('a person holds a waiting item and ends the hold', async ({ page }) => {
 })
 
 for (const [locale, scheme, words] of [
-  ['en-US', 'light', { hold: 'Hold', reason: 'Reason', row: 'Held: ' }],
-  ['de-DE', 'dark', { hold: 'Zurückstellen', reason: 'Grund', row: 'Zurückgestellt: ' }],
+  [
+    'en-US',
+    'light',
+    {
+      hold: 'Hold',
+      reason: 'Reason',
+      row: 'Held: ',
+      until: 'Until this task is done',
+      line: /^Until #\d+ is done$/,
+    },
+  ],
+  [
+    'de-DE',
+    'dark',
+    {
+      hold: 'Zurückstellen',
+      reason: 'Grund',
+      row: 'Zurückgestellt: ',
+      until: 'Bis diese Aufgabe erledigt ist',
+      line: /^Bis #\d+ erledigt ist$/,
+    },
+  ],
 ] as const) {
   test(`a reason of 500 characters stays inside a phone, ${locale} ${scheme}`, async ({ page }) => {
     const reason = 'x'.repeat(500)
@@ -44,14 +60,18 @@ for (const [locale, scheme, words] of [
     await page.getByRole('button', { name: words.hold, exact: true }).click()
     const dialog = page.getByRole('dialog')
     await dialog.getByLabel(words.reason).fill(reason)
+    await dialog.getByRole('combobox', { name: words.until }).click()
+    await dialog.page().getByRole('option').first().click()
     await dialog.getByRole('button', { name: words.hold, exact: true }).click()
     await expect(dialog).toBeHidden()
     await expect(page.getByTestId('task-hold')).toContainText(reason)
     expect(await overflow(page)).toBe(0)
     await page.goto(`/${locale}/inbox`)
     await expect(page.getByText(words.row + reason)).toBeVisible()
+    // The reason is cut after two lines: the awaited task has a line of its own.
+    await expect(page.getByText(words.line)).toBeInViewport()
     expect(await overflow(page)).toBe(0)
-    expect(await axe(page)).toEqual([])
+    expect(await accessibilityFindings(page)).toEqual([])
   })
 }
 
@@ -68,7 +88,7 @@ test('the pages say that the orchestrator does not react', async ({ page, reques
       await expect(page.getByTestId('status-orchestrator')).toHaveText(short)
       expect(await overflow(page)).toBe(0)
     }
-    expect(await axe(page)).toEqual([])
+    expect(await accessibilityFindings(page)).toEqual([])
   }
   await request.post(`${apiOrigin}/__mock/silent?cause=daily_limit`)
   await page.goto('/en-US/orchestrator')

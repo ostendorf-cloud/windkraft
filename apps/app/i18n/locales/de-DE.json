@@ -402,7 +402,8 @@
       "heading": "Zurückgestellt",
       "byPerson": "Von {name}, {time}",
       "byOrchestrator": "Vom Orchestrator, {time}",
-      "waitsFor": "Bis diese Aufgabe erledigt ist:"
+      "waitsFor": "Bis diese Aufgabe erledigt ist:",
+      "row": "Bis #{number} erledigt ist"
     }
   },
   "inbox": {

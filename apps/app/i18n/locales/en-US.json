@@ -402,7 +402,8 @@
       "heading": "Held",
       "byPerson": "By {name}, {time}",
       "byOrchestrator": "By the orchestrator, {time}",
-      "waitsFor": "Until this task is done:"
+      "waitsFor": "Until this task is done:",
+      "row": "Until #{number} is done"
     }
   },
   "inbox": {

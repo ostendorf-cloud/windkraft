@@ -55,7 +55,10 @@ const release = computed(() => {
         <UiItemDescription v-if="waits">{{ waits }}</UiItemDescription>
         <UiItemDescription v-if="task.hold" class="wrap-anywhere">
           {{ t('task.hold.held', { reason: task.hold.reason }) }}
-          <template v-if="task.hold.until_task">(#{{ task.hold.until_task.number }})</template>
+        </UiItemDescription>
+        <!-- A line of its own: a long reason is cut and would take the number with it. -->
+        <UiItemDescription v-if="task.hold?.until_task">
+          {{ t('task.hold.row', { number: task.hold.until_task.number }) }}
         </UiItemDescription>
         <UiItemDescription v-if="proposes">{{ t('inbox.proposes') }}</UiItemDescription>
       </UiItemContent>
