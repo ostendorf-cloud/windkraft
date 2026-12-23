@@ -10,7 +10,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { components } from '@windkraft/api-client'
 import { createAdmin, type HostScenario } from './mock-admin.ts'
 import { buildingInitiative, createInitiatives } from './mock-initiatives.ts'
-import { inRelease, publish, releaseDetail, releaseList } from './mock-releases.ts'
+import { allReleaseList, inRelease, publish, releaseDetail, releaseList } from './mock-releases.ts'
 import { createSessions, ids as sessionIds } from './mock-sessions.ts'
 
 type Schemas = components['schemas']
@@ -1097,6 +1097,20 @@ function route(
   if ((path === '/v1/runs/activity' || path === '/v1/runs/endings') && method === 'GET') {
     return { status: 200, body: runReportBody(url) }
   }
+  if (path === '/v1/releases' && method === 'GET') {
+    const own = admin.projects().find((p) => p.id === project.id && !p.archived)
+    return {
+      status: 200,
+      body: own
+        ? allReleaseList(state.tasks, state.published, own, summary)
+        : { items: [], next_cursor: null },
+    }
+  }
+  // A further project has no release.
+  const further = /^\/v1\/projects\/([^/]+)\/releases$/.exec(path)
+  if (further && further[1] !== project.id && admin.projects().some((p) => p.id === further[1])) {
+    return { status: 200, body: { items: [], next_cursor: null } }
+  }
   const releases = new RegExp(`^/v1/projects/${project.id}/releases(?:/([^/]+))?(/publish)?$`).exec(path)
   if (releases) {
     const [, release, publishing] = releases
@@ -1371,6 +1385,17 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     byNumber(1).target_release = '0.10.0'
     Object.assign(byNumber(3), { target_release: '0.10.0', title: 'x'.repeat(180) })
     byNumber(4).target_release = 'next'
+    response.writeHead(204).end()
+    return
+  }
+  // A project without a release before shop-api, or shop-api archived.
+  if (url.pathname === '/__mock/project-first' && method === 'POST') {
+    const added = admin.addProjectFirst(url.searchParams.get('name') ?? 'api-docs')
+    response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(added))
+    return
+  }
+  if (url.pathname === '/__mock/archive-project' && method === 'POST') {
+    admin.archiveProject(project.id)
     response.writeHead(204).end()
     return
   }

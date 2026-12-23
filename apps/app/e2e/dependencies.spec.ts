@@ -78,7 +78,7 @@ test('the lists name what a task waits for', async ({ page, request }) => {
 test('the release view names what a task waits for', async ({ page, request }) => {
   await request.post(`${apiOrigin}/__mock/releases`)
   await request.post(hold(4, [2]))
-  await page.goto('/en-US/releases?release=next')
+  await page.goto('/en-US/releases?project=0192f0a0-0000-7000-8000-000000000010&release=next')
   await expect(page.getByRole('link', { name: /Choose the pagination/ })).toContainText('Waits for #2')
 })
 

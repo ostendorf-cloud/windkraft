@@ -2012,6 +2012,13 @@
     "select": "Select",
     "choose": "Choose task {number}",
     "changed": "Release changed",
+    "inProject": "{project} · {release}",
+    "overview": "Open releases, the latest published one of each project, and older ones that need a decision. Choose a project to see all of its releases. Archived projects are not listed.",
+    "emptyProject": {
+      "title": "No releases in {project}",
+      "text": "No task of this project is planned for a release, and no version is marked as published.",
+      "action": "Show all projects"
+    },
     "empty": {
       "title": "No releases yet",
       "text": "Releases show what is planned for a version. Choose a release in the details of a task, or select several tasks in the task list.",

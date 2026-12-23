@@ -341,6 +341,27 @@ export function useReleaseListQuery(projectId: MaybeRefOrGetter<string | null>) 
   )
 }
 
+/**
+ * The open and latest releases of all projects, read whole. Without `wanted` it is empty and asks
+ * the server nothing.
+ */
+export function useAllReleasesQuery(wanted: MaybeRefOrGetter<boolean>) {
+  const { $api } = useNuxtApp()
+  return useCursorList<Schemas['ProjectRelease'], Schemas['ProjectReleaseList']>(
+    () => ['releases', toValue(wanted) ? 'all' : null],
+    async (cursor, signal) => {
+      if (!toValue(wanted)) return { items: [], next_cursor: null }
+      return body(
+        await $api.GET('/releases', {
+          params: { query: { limit: 200, ...(cursor ? { cursor } : {}) } },
+          signal,
+        }),
+      )
+    },
+    { all: true },
+  )
+}
+
 export function useReleaseQuery(
   projectId: MaybeRefOrGetter<string | null>,
   release: MaybeRefOrGetter<string | null>,
@@ -353,6 +374,22 @@ export function useReleaseQuery(
       body(
         await $api.GET('/projects/{project_id}/releases/{release}', {
           params: { path: { project_id: toValue(projectId) ?? '', release: toValue(release) ?? '' } },
+          signal,
+        }),
+      ),
+  })
+}
+
+/** One project, also an archived one, which the project list does not hold. */
+export function useProjectQuery(id: MaybeRefOrGetter<string | null>) {
+  const { $api } = useNuxtApp()
+  return useQuery({
+    key: () => ['projects', toValue(id)],
+    enabled: () => toValue(id) !== null,
+    query: async ({ signal }) =>
+      body(
+        await $api.GET('/projects/{project_id}', {
+          params: { path: { project_id: toValue(id) ?? '' } },
           signal,
         }),
       ),
