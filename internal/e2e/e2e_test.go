@@ -773,7 +773,7 @@ func TestAnswersLeftToTheAgent(t *testing.T) {
 }
 
 // The conversation of an initiative: every turn is a short session of its own
-// that reads the state, and the size of what it reads does not grow.
+// that reads the state and not older rounds.
 func TestInitiativeConversationReadsStateNotHistory(t *testing.T) {
 	w := newWorld(t, 1)
 	status, data := w.do(http.MethodPut, "/settings", map[string]any{
@@ -796,7 +796,7 @@ func TestInitiativeConversationReadsStateNotHistory(t *testing.T) {
 			return len(get[gen.Initiative](w, "/initiatives/"+i.Id.String()).Rounds) == round
 		})
 		post[gen.Initiative](w, "/initiatives/"+i.Id.String()+"/answers", map[string]any{
-			"round": round, "answers": []map[string]any{{"question_id": "q1", "answer": "cursor paging"}},
+			"round": round, "answers": []map[string]any{{"question_id": "q1", "answer": "cursor paging " + strconv.Itoa(round)}},
 		}, http.StatusOK)
 	}
 	answer(1)
@@ -808,20 +808,25 @@ func TestInitiativeConversationReadsStateNotHistory(t *testing.T) {
 	if len(got.Turns) != 4 || w.starts() != 4 {
 		t.Fatalf("%d turns and %d starts, want 4 each", len(got.Turns), w.starts())
 	}
-	// The newest turn comes first.
-	bytes := make([]int, 4)
-	for n, turn := range slices.Backward(got.Turns) {
+	for _, turn := range got.Turns {
 		if turn.State != "succeeded" || turn.BriefBytes == nil {
 			t.Fatalf("turn = %+v", turn)
 		}
-		bytes[len(got.Turns)-1-n] = *turn.BriefBytes
 	}
-	if !strings.Contains(w.brief(2), "Aim: invoices. Round 1.") || strings.Contains(w.brief(4), "Aim: invoices. Round 1.") {
-		t.Error("a turn reads the working state of the turn before, and not older ones")
-	}
-	// The answers are of the same length, so turn 4 reads no more than turn 2.
-	if bytes[3] > bytes[1]+len(" Round 3.")-len(" Round 1.") {
-		t.Errorf("brief bytes = %v: turn 4 reads more than turn 2", bytes)
+	// No brief has to hold the newest answer: a database clock that steps back
+	// leaves it out of the turn.
+	for n := 2; n <= 4; n++ {
+		brief := w.brief(n)
+		if want := "Aim: invoices. Round " + strconv.Itoa(n-1) + "."; !strings.Contains(brief, want) {
+			t.Errorf("the brief of turn %d lacks %q", n, want)
+		}
+		for old := 1; old < n-1; old++ {
+			for _, unwanted := range []string{"Aim: invoices. Round " + strconv.Itoa(old) + ".", "cursor paging " + strconv.Itoa(old)} {
+				if strings.Contains(brief, unwanted) {
+					t.Errorf("the brief of turn %d holds %q of an older round", n, unwanted)
+				}
+			}
+		}
 	}
 	// No turn ran in a repository.
 	if status, _ := w.do(http.MethodGet, "/sessions", nil); status != http.StatusOK {
