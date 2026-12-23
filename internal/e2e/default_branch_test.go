@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	windkraftcli "github.com/ostendorf-cloud/windkraft/internal/cli"
 	"github.com/ostendorf-cloud/windkraft/internal/config"
 	"github.com/ostendorf-cloud/windkraft/internal/githubstub"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
@@ -114,4 +115,23 @@ func TestARedDefaultBranchHoldsTheMergesUntilItIsGreen(t *testing.T) {
 	testutil.WriteGHScript(t, w.ghDir, ghScript(openPR(), mergedPR()))
 	branch("success")
 	w.waitState(task.Id, "done")
+
+	// Red again, and a person lifts the hold with an API token, as `windkraft` does.
+	branch("failure")
+	w.eventually("the second hold", func() bool {
+		c := get[gen.Project](w, "/projects/"+w.project.Id.String()).DefaultBranchChecks
+		return c != nil && c.MergeHold != nil
+	})
+	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "cli", nil)
+	if err != nil {
+		t.Fatalf("CreateAPIToken: %v", err)
+	}
+	client := windkraftcli.NewClient(windkraftcli.Config{Server: "http://" + w.addr, Token: windkraftcli.Secret(secret)}, "e2e")
+	lifted, err := client.LiftMergeHold(t.Context(), w.project.Id)
+	if err != nil {
+		t.Fatalf("LiftMergeHold: %v", err)
+	}
+	if c := lifted.DefaultBranchChecks; c == nil || c.MergeHold == nil || c.MergeHold.LiftedAt == nil {
+		t.Errorf("after the lift = %+v", c)
+	}
 }
