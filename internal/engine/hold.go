@@ -33,7 +33,8 @@ const (
 	HoldTakenBack    = "taken_back"
 )
 
-// CodeHoldTaskCanceled is the note that a canceled task ended a hold.
+// CodeHoldTaskCanceled is the note that a canceled task ended a hold. Its body
+// names that task.
 const CodeHoldTaskCanceled = "hold_task_canceled"
 
 // Hold marks a task that waits in one of the two lists, under the lock of the
@@ -249,7 +250,7 @@ func (t *Tx) endFinishedHold(ctx context.Context, holdID, taskID uuid.UUID) erro
 		return err
 	}
 	if reason == HoldTaskCanceled {
-		body := fmt.Sprintf("Task #%d was canceled, so the hold ended.", awaited.Number)
+		body := fmt.Sprintf("#%d", awaited.Number)
 		if err := t.SystemComment(ctx, row.ID, row.ProjectID, CodeHoldTaskCanceled, body); err != nil {
 			return err
 		}
