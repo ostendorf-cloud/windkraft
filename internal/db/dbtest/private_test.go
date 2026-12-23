@@ -144,8 +144,9 @@ func TestPrivateServer(t *testing.T) {
 }
 
 func TestPrivateServerWithASpaceInTMPDIR(t *testing.T) {
-	// Not t.TempDir: its long path leaves no room for the socket.
-	tmp, err := os.MkdirTemp("", "wk test ")
+	// Neither t.TempDir nor below the TMPDIR of the host: a long path leaves no
+	// room for the socket.
+	tmp, err := os.MkdirTemp("/tmp", "wk test ")
 	if err != nil {
 		t.Fatal(err)
 	}
