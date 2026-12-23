@@ -1141,7 +1141,7 @@ func (c *conn) onCheckFinished(f *wire.CheckFinished) bool {
 		c.fail(websocket.StatusInternalError, "the server failed")
 		return false
 	}
-	if err := h.reports.CheckFinished(c.hctx, f.CheckID, f.Outcome, f.Detail); err != nil {
+	if err := h.reports.CheckFinished(c.hctx, f.CheckID, f.Outcome, f.Detail, f.Conflict); err != nil {
 		h.log.ErrorContext(c.hctx, "the engine could not take a finished check", "check_id", f.CheckID, "error", err)
 		c.fail(websocket.StatusInternalError, "the server failed")
 		return false

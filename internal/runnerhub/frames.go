@@ -266,6 +266,7 @@ func normalizeCheckFinished(f *wire.CheckFinished) bool {
 		f.Detail = "the runner reported an unknown outcome. " + f.Detail
 	}
 	f.Detail = clean(f.Detail, maxDetailLength)
+	f.Conflict = f.Conflict && f.Outcome == wire.OutcomeFailed
 	return true
 }
 

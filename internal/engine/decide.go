@@ -78,6 +78,10 @@ const maxFailures = 2
 // repeat: then a person looks.
 const maxInterruptions = 3
 
+// maxConflictReturns is how often the checks of a task may send it back for a
+// conflict with the default branch: then a person looks.
+const maxConflictReturns = 5
+
 // Task is the part of a task the decision needs. The decision never touches
 // the database: it reads this snapshot and returns the new one.
 type Task struct {
@@ -115,6 +119,11 @@ type Task struct {
 	// Interruptions counts the runs of a step in a row that ended because the
 	// runner shut down, restarted or was lost.
 	Interruptions map[string]int
+	// ConflictReturns counts, per check step, the returns for a conflict with
+	// the default branch.
+	ConflictReturns map[string]int
+	// ConflictRound is the check step whose conflict round is open, or empty.
+	ConflictRound string
 	// Approvals are the approvals of judging steps per step key, each with the
 	// identity of the diff it saw.
 	Approvals map[string]Approval
@@ -152,6 +161,7 @@ func (t Task) Clone() Task {
 	t.Visits = copyCounts(t.Visits)
 	t.Failures = copyCounts(t.Failures)
 	t.Interruptions = copyCounts(t.Interruptions)
+	t.ConflictReturns = copyCounts(t.ConflictReturns)
 	approvals := make(map[string]Approval, len(t.Approvals)+1)
 	maps.Copy(approvals, t.Approvals)
 	t.Approvals = approvals
@@ -262,6 +272,9 @@ type Command struct {
 	// Interrupted marks a run that ended because the runner shut down or
 	// restarted: the task waits again.
 	Interrupted bool
+	// Conflict marks a failed check whose only cause is a conflict of the pull
+	// request with its base branch.
+	Conflict bool
 }
 
 // Response is what a person answers on a human step.
@@ -382,6 +395,8 @@ const (
 	// one that runs again because the diff changed after it approved.
 	CodeApprovalKept     = "approval_kept"
 	CodeApprovalOutdated = "approval_outdated"
+	// CodeConflictReturn counts a return for a conflict with the default branch.
+	CodeConflictReturn = "conflict_return"
 	// CodeDependencyAdded and CodeDependencyIgnored note the links an agent
 	// result asked for, CodeStartedAnyway the links a person waived.
 	CodeDependencyAdded   = "dependency_added"
@@ -754,7 +769,8 @@ func (d *decision) enterStep(idx int, count, byOutcome bool) {
 		if byOutcome && d.keepApproval(idx) {
 			return
 		}
-		if count {
+		// The steps a conflict round repeats count no visit.
+		if count && (!byOutcome || d.t.ConflictRound == "") {
 			d.t.Visits[s.Key]++
 			if s.MaxVisits != nil && d.t.Visits[s.Key] > *s.MaxVisits {
 				d.setState(StateActive) // so attention accepts it
@@ -825,7 +841,9 @@ func (d *decision) follow(idx int, to string) {
 	case next == -2:
 		d.finish(StateCanceled)
 	default:
-		d.enterStep(next, true, true)
+		if d.conflictRound(idx, next) {
+			d.enterStep(next, true, true)
+		}
 	}
 }
 
@@ -1037,6 +1055,7 @@ func (d *decision) reopen() error {
 	}
 	d.t.Visits, d.t.Failures, d.t.Interruptions = map[string]int{}, map[string]int{}, map[string]int{}
 	d.t.Approvals = map[string]Approval{}
+	d.t.ConflictReturns, d.t.ConflictRound = map[string]int{}, ""
 	d.fx.SetQuestions = &[]gen.Question{}
 	d.t.QuestionCount, d.t.Questions = 0, nil
 	d.t.RunnerID = nil
@@ -1076,6 +1095,7 @@ func (d *decision) takeBack() error {
 	d.leaveStep()
 	d.resetCounters(d.c.StepKey)
 	clear(d.t.Approvals)
+	d.t.ConflictRound = "" // The person asks for other work, as with a reject.
 	none := []gen.Question{}
 	d.fx.SetQuestions = &none
 	d.t.QuestionCount, d.t.Questions = 0, nil
@@ -1086,12 +1106,15 @@ func (d *decision) takeBack() error {
 	return nil
 }
 
-// resetCounters drops the failure, interruption and visit count of a step.
+// resetCounters drops the failure, interruption and visit count of a step and
+// the count of conflict returns of the task. An open conflict round stays open:
+// without it the task would stop again at a step whose visits are used up.
 func (d *decision) resetCounters(key string) {
 	delete(d.t.Visits, key)
 	delete(d.t.Failures, key)
 	delete(d.t.Interruptions, key)
 	delete(d.t.Approvals, key)
+	clear(d.t.ConflictReturns)
 }
 
 func (d *decision) retry() error {

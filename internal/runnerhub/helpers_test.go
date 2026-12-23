@@ -136,6 +136,7 @@ type refusedCall struct {
 type checkCall struct {
 	CheckID         uuid.UUID
 	Outcome, Detail string
+	Conflict        bool
 }
 
 type cleanupCall struct{ RunnerID, TaskID uuid.UUID }
@@ -273,8 +274,8 @@ func (f *fakeReports) RunFinished(ctx context.Context, id uuid.UUID, r engine.Ru
 	return f.finishErr
 }
 
-func (f *fakeReports) CheckFinished(_ context.Context, id uuid.UUID, outcome, detail string) error {
-	f.checksFinished <- checkCall{id, outcome, detail}
+func (f *fakeReports) CheckFinished(_ context.Context, id uuid.UUID, outcome, detail string, conflict bool) error {
+	f.checksFinished <- checkCall{id, outcome, detail, conflict}
 	return nil
 }
 

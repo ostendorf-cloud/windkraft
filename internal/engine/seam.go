@@ -124,7 +124,7 @@ type Reports interface {
 	// output up to OutputSize. The engine validates the result and moves the task.
 	RunFinished(ctx context.Context, runID uuid.UUID, finished RunFinished) error
 	// CheckFinished is called for a check_finished frame.
-	CheckFinished(ctx context.Context, checkID uuid.UUID, outcome, detail string) error
+	CheckFinished(ctx context.Context, checkID uuid.UUID, outcome, detail string, conflict bool) error
 	// CheckRepeating is called for a check_repeat frame: the failed checks of
 	// a pending check run again, or with no name none does any more.
 	CheckRepeating(ctx context.Context, checkID uuid.UUID, names []string) error

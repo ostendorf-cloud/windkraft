@@ -330,6 +330,12 @@ func (t *Tx) Snapshot(ctx context.Context, taskID uuid.UUID, lock bool) (sqlcgen
 		snap.Visits[c.StepKey] = int(c.Visits)
 		snap.Failures[c.StepKey] = int(c.Failures)
 		snap.Interruptions[c.StepKey] = int(c.Interruptions)
+		if c.ConflictReturns > 0 {
+			snap.ConflictReturns[c.StepKey] = int(c.ConflictReturns)
+		}
+		if c.ConflictRound {
+			snap.ConflictRound = c.StepKey
+		}
 		if c.ApprovalIdentity != nil && c.ApprovalOutcome != nil {
 			snap.Approvals[c.StepKey] = Approval{Identity: *c.ApprovalIdentity, Outcome: *c.ApprovalOutcome}
 		}
@@ -367,6 +373,7 @@ func fromRow(r sqlcgen.Task) Task {
 		AttentionAudience: gen.AttentionAudience(r.AttentionAudience), EscalationReason: r.EscalationReason,
 		CancelReason: r.CancelReason,
 		Visits:       map[string]int{}, Failures: map[string]int{}, Interruptions: map[string]int{}, Approvals: map[string]Approval{},
+		ConflictReturns: map[string]int{},
 	}
 	var q []gen.Question
 	if err := json.Unmarshal(r.KeptQuestions, &q); err == nil {
@@ -521,18 +528,29 @@ func (t *Tx) saveCounters(ctx context.Context, task Task) error {
 	}
 	for k := range task.Approvals {
 		if !seen[k] {
-			keys = append(keys, k)
+			keys, seen[k] = append(keys, k), true
 		}
+	}
+	for k := range task.ConflictReturns {
+		if !seen[k] {
+			keys, seen[k] = append(keys, k), true
+		}
+	}
+	if k := task.ConflictRound; k != "" && !seen[k] {
+		keys = append(keys, k)
 	}
 	visits := make([]int32, len(keys))
 	failures := make([]int32, len(keys))
 	interruptions := make([]int32, len(keys))
 	identities := make([]string, len(keys))
 	outcomes := make([]string, len(keys))
+	returns := make([]int32, len(keys))
+	rounds := make([]bool, len(keys))
 	for i, k := range keys {
 		identities[i], outcomes[i] = task.Approvals[k].Identity, task.Approvals[k].Outcome
-		visits[i], failures[i] = int32(task.Visits[k]), int32(task.Failures[k]) //nolint:gosec // The counts stay small.
-		interruptions[i] = int32(task.Interruptions[k])                         //nolint:gosec // The counts stay small.
+		visits[i], failures[i] = int32(task.Visits[k]), int32(task.Failures[k])         //nolint:gosec // The counts stay small.
+		interruptions[i] = int32(task.Interruptions[k])                                 //nolint:gosec // The counts stay small.
+		returns[i], rounds[i] = int32(task.ConflictReturns[k]), k == task.ConflictRound //nolint:gosec // The counts stay small.
 	}
 	if err := t.q.DeleteCountersExcept(ctx, sqlcgen.DeleteCountersExceptParams{TaskID: task.ID, StepKeys: keys}); err != nil {
 		return fmt.Errorf("delete counters: %w", err)
@@ -543,6 +561,7 @@ func (t *Tx) saveCounters(ctx context.Context, task Task) error {
 	if err := t.q.UpsertCounters(ctx, sqlcgen.UpsertCountersParams{
 		TaskID: task.ID, StepKeys: keys, Visits: visits, Failures: failures, Interruptions: interruptions,
 		ApprovalIdentities: identities, ApprovalOutcomes: outcomes,
+		ConflictReturns: returns, ConflictRounds: rounds,
 	}); err != nil {
 		return fmt.Errorf("save counters: %w", err)
 	}
