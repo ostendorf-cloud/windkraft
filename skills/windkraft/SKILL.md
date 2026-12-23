@@ -22,6 +22,12 @@ Groups:
 - `tasks create --project <p> --title "..." --description-file <file>`: file a task. Put long text in a file. Add `--backlog` to file it without starting it. Add `--blocked-by <id or number>`: the task waits until the other one is done. Add `--workflow Concept` for an idea that gets a concept a person approves in the web app.
 - Steering a task (answer, approve, comment, move, retry, reopen): see `windkraft tasks --help`.
 
+## Orchestrator
+
+- With a token that starts with `wko_`, give every change `--reason`: one line that says why.
+- `waits for a person` means nothing changed yet. Do not reach the same change another way.
+- `windkraft orchestrator show` says what is allowed, `windkraft orchestrator log` what was done and proposed.
+
 ## Never
 
 - Print a token.
