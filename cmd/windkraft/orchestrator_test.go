@@ -51,16 +51,16 @@ func TestTheReasonsOfACancel(t *testing.T) {
 	t.Parallel()
 	f, srv := newFake(t)
 	var header string
-	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	fake := srv.Config.Handler
+	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
 			header = r.Header.Get("Windkraft-Reason")
 		}
 		// The fake knows one token.
 		r.Header.Set("Authorization", "Bearer "+secret)
-		srv.Config.Handler.ServeHTTP(w, r)
-	}))
-	t.Cleanup(front.Close)
-	orchestrator := envFor(front)
+		fake.ServeHTTP(w, r)
+	})
+	orchestrator := envFor(srv)
 	orchestrator["WINDKRAFT_TOKEN"] = "wko_" + strings.Repeat("a", 43)
 
 	for _, c := range []struct {
@@ -71,8 +71,8 @@ func TestTheReasonsOfACancel(t *testing.T) {
 		{orchestrator, []string{"--reason", "Filed twice."}, "Filed twice.", ""},
 		{orchestrator, []string{"--reason", "Filed twice.", "--cancel-reason", "duplicate"}, "Filed twice.", `{"reason":"duplicate"}`},
 		{orchestrator, []string{"--reason", "not-wanted"}, "not-wanted", `{"reason":"not_wanted"}`},
-		{envFor(front), []string{"--reason", "duplicate"}, "", `{"reason":"duplicate"}`},
-		{envFor(front), []string{"--cancel-reason", "duplicate"}, "", `{"reason":"duplicate"}`},
+		{envFor(srv), []string{"--reason", "duplicate"}, "", `{"reason":"duplicate"}`},
+		{envFor(srv), []string{"--cancel-reason", "duplicate"}, "", `{"reason":"duplicate"}`},
 	} {
 		r := run(t, c.env, "", append([]string{"tasks", "cancel", "42"}, c.flags...)...)
 		if r.code != 0 {
@@ -85,7 +85,7 @@ func TestTheReasonsOfACancel(t *testing.T) {
 	if r := run(t, orchestrator, "", "tasks", "cancel", "42"); r.code != exitUsage || !strings.Contains(r.errOut, "--reason") {
 		t.Errorf("without a reason: %d %q", r.code, r.errOut)
 	}
-	if r := run(t, envFor(front), "", "tasks", "cancel", "42", "--reason", "duplicate", "--cancel-reason", "not-wanted"); r.code != exitUsage {
+	if r := run(t, envFor(srv), "", "tasks", "cancel", "42", "--reason", "duplicate", "--cancel-reason", "not-wanted"); r.code != exitUsage {
 		t.Errorf("two reasons: %d %q", r.code, r.errOut)
 	}
 }

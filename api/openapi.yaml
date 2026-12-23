@@ -644,6 +644,7 @@ paths:
         - session: []
         - token: []
         - run: []
+        - orchestrator: []
       responses:
         "200":
           description: A page of releases.
