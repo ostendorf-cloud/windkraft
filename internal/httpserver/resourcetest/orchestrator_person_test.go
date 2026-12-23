@@ -16,7 +16,7 @@ func onlyAPerson(t *testing.T) *walker {
 	t.Helper()
 	w := newWalker(t, false)
 	w.e.exec("UPDATE tasks SET state = 'canceled' WHERE id = $1", w.task)
-	approve := personStep("approve", "approval", "approve", "next")
+	approve := personStep("approve", "approval", "approve")
 	approve["human"].(map[string]any)["person_only"] = true
 	w.workflowOf("concepts", agentStep("write"), approve, agentStep("build"))
 	return w

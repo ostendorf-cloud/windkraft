@@ -26,6 +26,13 @@ func TestAMovePassesNoPerson(t *testing.T) {
 		human("release", gen.Action, o("done", "next")),
 		agent("publish", o("published", "next")),
 	}
+	// A task may start on ready, behind the approval.
+	entered := []gen.Step{
+		agent("plan", o("planned", "next")),
+		human("plan_approval", gen.Approval, o("approve", "next"), o("reject", "plan")),
+		{Key: "ready", Type: gen.StepTypeQueue, Outcomes: []gen.Outcome{o("ready", "next")}},
+		agent("implement", o("implemented", "done")),
+	}
 	// A workflow of its own that jumps: the person stands last in the list.
 	jumps := []gen.Step{
 		agent("prepare", o("ok", "confirm")),
@@ -56,6 +63,8 @@ func TestAMovePassesNoPerson(t *testing.T) {
 		{name: "a step that is gone, behind a person", from: "gone", to: "implement", passes: true},
 		{name: "a step that is gone, before any person", from: "gone", to: "plan"},
 		{name: "an unknown target", from: "research", to: "nowhere"},
+		{name: "entered behind the approval, back at the plan", steps: entered, from: "plan", to: "implement", passes: true},
+		{name: "entered behind the approval, on from there", steps: entered, from: "ready", to: "implement"},
 		{name: "jumps: past the person", steps: jumps, from: "prepare", to: "build", passes: true},
 		{name: "jumps: back", steps: jumps, from: "build", to: "prepare"},
 	} {

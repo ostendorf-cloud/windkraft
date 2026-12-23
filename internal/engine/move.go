@@ -13,8 +13,6 @@ type Move struct {
 	CreatedBy string
 	// Questions is how many questions wait for answers.
 	Questions int
-	// Entry is the step the task started on, when it is not the first one.
-	Entry *string
 	// From is the step the task stands on.
 	From *string
 	// To is the step it is to be put on.
@@ -66,8 +64,9 @@ func (m Move) reachable(steps []gen.Step, from int, persons bool, without int) m
 // for a person, or takes it away from one. It does not when the outcomes lead
 // from the step of the task to the target without a person, when the target is
 // a step the task had to pass to get where it is, so every person after it is
-// asked again, or when no person stands between the start and the target. A
-// step that no longer exists allows the last of these only. A target the
+// asked again, or when no person stands between the first step and the target.
+// A step that no longer exists allows the last of these only. The step a task
+// started on does not count: what it skipped then, a move does not skip again. A target the
 // workflow lacks passes nothing: the move itself refuses it.
 func (m Move) PassesPerson(steps []gen.Step) bool {
 	index := func(key *string) int {
@@ -89,7 +88,7 @@ func (m Move) PassesPerson(steps []gen.Step) bool {
 	}
 	to = skip(to)
 	from := index(m.From)
-	start := skip(max(index(m.Entry), 0))
+	start := skip(0)
 	if from >= 0 {
 		if from == to || m.reachable(steps, from, false, -1)[to] {
 			return false

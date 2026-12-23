@@ -35,8 +35,8 @@ func (w *walker) workflowOf(name string, steps ...map[string]any) {
 	w.task = w.e.newTask(w.project.Id, "Add cursor pagination").Id
 }
 
-func personStep(key, kind, outcome, to string) map[string]any {
-	outcomes := []map[string]any{{"key": outcome, "to": to}}
+func personStep(key, kind, outcome string) map[string]any {
+	outcomes := []map[string]any{{"key": outcome, "to": "next"}}
 	if kind == "approval" {
 		outcomes = append(outcomes, map[string]any{"key": "reject", "to": "canceled"})
 	}
@@ -65,7 +65,7 @@ func TestAMoveDoesNotGetPastAPerson(t *testing.T) {
 			w.e.exec("UPDATE tasks SET state = 'canceled' WHERE id = $1", w.task)
 			// The agent step comes first: a run that can be stopped.
 			first := agentStep("prepare")
-			w.workflowOf("deploy", first, personStep("deploy", "action", "done", "next"), agentStep("build"))
+			w.workflowOf("deploy", first, personStep("deploy", "action", "done"), agentStep("build"))
 			return w, w.e.orchestratorToken()
 		}},
 		{name: "triage", to: "research", setup: func(t *testing.T) (*walker, string) {
@@ -77,7 +77,7 @@ func TestAMoveDoesNotGetPastAPerson(t *testing.T) {
 		{name: "answers", to: "build", setup: func(t *testing.T) (*walker, string) {
 			w := newWalker(t, false)
 			w.e.exec("UPDATE tasks SET state = 'canceled' WHERE id = $1", w.task)
-			w.workflowOf("ask", agentStep("prepare"), personStep("answers", "answers", "answered", "next"), agentStep("build"))
+			w.workflowOf("ask", agentStep("prepare"), personStep("answers", "answers", "answered"), agentStep("build"))
 			token := w.e.orchestratorToken()
 			w.e.authorityOf(gen.KeyAnswers, gen.AuthorityNever)
 			return w, token
@@ -118,6 +118,37 @@ func TestAMoveWithoutAPersonInBetween(t *testing.T) {
 	decode[gen.Task](t, w.move(token, "plan"), http.StatusOK)
 	w.stopRun(token)
 	expectProblem(t, w.move(token, "implement"), http.StatusForbidden, gen.Forbidden)
+}
+
+// A task a person started behind the approval needs one once it is back before it.
+func TestAMoveOfATaskWithAnEntryStep(t *testing.T) {
+	t.Parallel()
+	w := newWalker(t, false)
+	w.e.exec("UPDATE tasks SET state = 'canceled' WHERE id = $1", w.task)
+	queue := map[string]any{"key": "ready", "name": "ready", "type": "queue", "outcomes": []map[string]any{{"key": "ready", "to": "next"}}}
+	flow := decode[gen.Workflow](t, w.e.do(http.MethodPost, "/workflows", map[string]any{"name": "entry", "steps": []map[string]any{
+		agentStep("plan"), personStep("plan_approval", "approval", "approve"), queue, agentStep("build"),
+	}}), http.StatusCreated)
+	w.project = w.e.project("entry", flow.Id)
+	w.task = decode[gen.Task](t, w.e.do(http.MethodPost, "/tasks", map[string]any{
+		"project_id": w.project.Id, "title": "Planned elsewhere", "entry_step_key": "ready",
+	}), http.StatusCreated).Id
+	token := w.e.orchestratorToken()
+	w.e.authorityOf(gen.KeyPlan, gen.AuthorityNever)
+
+	w.settle()
+	w.at("build", "running")
+	id := w.e.hub.lastStart(t).RunID
+	if err := w.e.svc.StopRunByUser(t.Context(), id); err != nil {
+		t.Fatalf("StopRunByUser: %v", err)
+	}
+	if err := w.e.run(engine.RunFinished{Stopped: true}, id); err != nil {
+		t.Fatalf("RunFinished: %v", err)
+	}
+	decode[gen.Task](t, w.e.do(http.MethodPost, "/tasks/"+w.task.String()+"/move", map[string]any{"step_key": "plan"}), http.StatusOK)
+
+	w.stopRun(token)
+	expectProblem(t, w.move(token, "build"), http.StatusForbidden, gen.Forbidden)
 }
 
 // A proposal to move is checked again when a person accepts it.

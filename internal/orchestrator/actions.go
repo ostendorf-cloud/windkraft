@@ -476,7 +476,7 @@ func checkMove(ctx context.Context, tx *engine.Tx, row sqlcgen.Task, to string) 
 	if err != nil {
 		return err
 	}
-	m := engine.Move{CreatedBy: snap.CreatedBy, Questions: snap.QuestionCount, Entry: snap.EntryStepKey, From: snap.StepKey, To: to}
+	m := engine.Move{CreatedBy: snap.CreatedBy, Questions: snap.QuestionCount, From: snap.StepKey, To: to}
 	if engine.PassesPersonStep(steps, snap.StepKey, to) {
 		return problem.ErrSessionRequired
 	}
