@@ -58,6 +58,7 @@ function runner(over: Partial<Runner> = {}): Runner {
     name: 'r1',
     enabled: true,
     read_access: true,
+    priority: 0,
     connected: true,
     agent_types: ['claude', 'codex', 'opencode'],
     capacity: [capacity()],

@@ -1028,7 +1028,7 @@ func (q *Queries) ListRunnerLostTasks(ctx context.Context, arg ListRunnerLostTas
 }
 
 const listRunnersForScheduling = `-- name: ListRunnersForScheduling :many
-SELECT id, enabled, last_seen_at, read_access, refused_until, not_ready_since
+SELECT id, enabled, last_seen_at, read_access, refused_until, not_ready_since, priority
 FROM runners_public
 `
 
@@ -1039,6 +1039,7 @@ type ListRunnersForSchedulingRow struct {
 	ReadAccess    bool
 	RefusedUntil  *time.Time
 	NotReadySince *time.Time
+	Priority      int32
 }
 
 func (q *Queries) ListRunnersForScheduling(ctx context.Context) ([]ListRunnersForSchedulingRow, error) {
@@ -1057,6 +1058,7 @@ func (q *Queries) ListRunnersForScheduling(ctx context.Context) ([]ListRunnersFo
 			&i.ReadAccess,
 			&i.RefusedUntil,
 			&i.NotReadySince,
+			&i.Priority,
 		); err != nil {
 			return nil, err
 		}

@@ -4670,6 +4670,9 @@ type Runner struct {
 	// NotReady Set while the host of the runner cannot prepare runs. The runner gets no new run until its own check passes. `null` otherwise.
 	NotReady *RunnerNotReady `json:"not_ready"`
 
+	// Priority The runner priority. When several runners could take a run, the one with the higher number gets it.
+	Priority int `json:"priority"`
+
 	// Problems What the runner found missing on its host at start, for example the GitHub login.
 	Problems []string `json:"problems"`
 
@@ -5399,6 +5402,9 @@ type RunnerWrite struct {
 	Capacity []RunnerCapacity `json:"capacity"`
 	Enabled  bool             `json:"enabled"`
 	Name     string           `json:"name"`
+
+	// Priority The runner priority: when several runners could take a run, the one with the higher number gets it. Left out, a new runner gets 0 and a replace keeps the stored value.
+	Priority *int `json:"priority,omitempty"`
 
 	// ReadAccess Whether the runs of this runner get a read-only token for this API, in the variable WINDKRAFT_TOKEN.
 	ReadAccess bool `json:"read_access"`

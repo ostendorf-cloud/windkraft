@@ -66,6 +66,8 @@ export function projectBody(values: ProjectValues): Schemas['ProjectCreate'] {
 
 export interface RunnerValues {
   name: string
+  /** The runner priority as typed. */
+  priority: string
   enabled: boolean
   /** Whether the runs of the runner get a read-only token for the API. */
   readAccess: boolean
@@ -100,6 +102,10 @@ export function validateRunner(values: RunnerValues): FormErrors {
   const name = values.name.trim()
   if (name === '') errors.name = 'errors.field.required'
   else if (name.length > 60) errors.name = 'errors.field.too_long'
+  const priority = Number(values.priority)
+  if (values.priority.trim() === '' || !Number.isInteger(priority) || Math.abs(priority) > 100) {
+    errors.priority = 'errors.field.out_of_range'
+  }
   for (const [type, text] of Object.entries(values.slots)) {
     const slots = Number(text)
     if (text.trim() === '' || !Number.isInteger(slots) || slots < 0 || slots > 50) {
@@ -114,6 +120,7 @@ export function runnerBody(values: RunnerValues): Schemas['RunnerWrite'] {
     name: values.name.trim(),
     enabled: values.enabled,
     read_access: values.readAccess,
+    priority: Number(values.priority),
     capacity: (values.fields ?? slotFields()).map((field) => ({
       agent_type: field.type,
       slots: Number(values.slots[field.key] ?? 0),
@@ -135,6 +142,7 @@ export function runnerValues(runner: Schemas['Runner']): RunnerValues {
   )
   return {
     name: runner.name,
+    priority: String(runner.priority),
     enabled: runner.enabled,
     readAccess: runner.read_access,
     slots,

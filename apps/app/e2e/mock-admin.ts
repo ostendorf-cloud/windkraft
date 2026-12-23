@@ -897,6 +897,7 @@ export function createAdmin(seed: Seed) {
       const created = {
         id: next(),
         ...body,
+        priority: body.priority ?? 0,
         capacity: withSignIn(body.capacity, providerAccounts),
         connected: false,
         last_seen_at: null,
@@ -973,6 +974,7 @@ export function createAdmin(seed: Seed) {
         const body = input as unknown as Schemas['RunnerWrite']
         const known = found.capacity
         Object.assign(found, body, {
+          priority: body.priority ?? found.priority,
           capacity: withSignIn(body.capacity, providerAccounts, known),
           updated_at: now(),
         })

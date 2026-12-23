@@ -119,6 +119,9 @@ function closed() {
       <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
         <h2 class="min-w-0 font-semibold wrap-anywhere">{{ runner.name }}</h2>
         <UiBadge :variant="stateVariant">{{ stateLabel }}</UiBadge>
+        <span v-if="runner.priority !== 0" class="text-sm text-muted-foreground">{{
+          t('runners.priority', { priority: runner.priority })
+        }}</span>
         <span v-if="runner.version" class="text-sm text-muted-foreground wrap-anywhere">{{
           t('runner.version', { version: runner.version })
         }}</span>

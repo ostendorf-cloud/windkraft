@@ -92,6 +92,7 @@ const runner = {
   account: 'personal',
   enabled: true,
   read_access: true,
+  priority: 0,
   connected: true,
   last_seen_at: '2026-12-17T09:00:00Z',
   capacity: [],

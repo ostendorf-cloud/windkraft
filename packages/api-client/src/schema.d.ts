@@ -3288,6 +3288,8 @@ export interface components {
             enabled: boolean;
             /** @description Whether the runs of this runner get a read-only token for this API, in the variable WINDKRAFT_TOKEN. */
             read_access: boolean;
+            /** @description The runner priority. When several runners could take a run, the one with the higher number gets it. */
+            priority: number;
             connected: boolean;
             /** Format: date-time */
             last_seen_at?: string | null;
@@ -3416,6 +3418,8 @@ export interface components {
             enabled: boolean;
             /** @description Whether the runs of this runner get a read-only token for this API, in the variable WINDKRAFT_TOKEN. */
             read_access: boolean;
+            /** @description The runner priority: when several runners could take a run, the one with the higher number gets it. Left out, a new runner gets 0 and a replace keeps the stored value. */
+            priority?: number;
             capacity: components["schemas"]["RunnerCapacity"][];
         };
         RunnerWithToken: {
