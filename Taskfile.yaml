@@ -665,7 +665,7 @@ tasks:
       - pnpm --filter @windkraft/app exec playwright test
 
   check:web-e2e-real:
-    desc: Browser tests of the static build against the real server, PostgreSQL through Compose and the GitHub stand-in
+    desc: Browser tests of the static build against the real server, with PostgreSQL (Compose or private) and the GitHub stand-in
     deps:
       - build:web
       # A release version: the server makes the command of a host only when it has one.

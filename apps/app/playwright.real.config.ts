@@ -3,9 +3,9 @@
 import { defineConfig, devices } from '@playwright/test'
 import { ports } from './e2e/ports.ts'
 
-// The suite runs the static build against the real server, with PostgreSQL through
-// Compose and the real GitHub sign-in through the GitHub stand-in (see
-// e2e-real/stack.ts). The mock suite of playwright.config.ts stays for edge cases.
+// The suite runs the static build against the real server, with a PostgreSQL of its
+// own (Compose, or a private server without a container engine) and the real GitHub
+// sign-in through the GitHub stand-in (see e2e-real/stack.ts). The mock suite of playwright.config.ts stays for edge cases.
 // The ports are free ones, picked once and handed down through the environment (e2e/ports.ts):
 // app, API, metrics and GitHub stand-in. The stack and the specs read them from there.
 // `task check:web-e2e-real` builds the app, the server and the stand-in first.
@@ -37,7 +37,7 @@ export default defineConfig({
       reuseExistingServer: false,
       // The server writes its log to stdout, which Playwright drops by default.
       stdout: 'pipe',
-      // The stack removes its Compose project when it gets SIGTERM.
+      // The stack removes its PostgreSQL when it gets SIGTERM.
       gracefulShutdown: { signal: 'SIGTERM', timeout: 60_000 },
     },
     {

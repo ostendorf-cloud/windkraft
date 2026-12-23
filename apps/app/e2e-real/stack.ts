@@ -2,20 +2,26 @@
 
 // The stack of the browser tests against the real server (`playwright.real.config.ts`).
 //
-// Starts PostgreSQL through Compose in a project of its own, migrates it, and runs
-// the GitHub stand-in and the server as host binaries, with the environment of
-// `task dev`. Prints a line when `/readyz` of the server answers and stays up. On
-// SIGTERM, SIGINT or exit it stops both binaries and removes the Compose project with
-// its volume, so every run starts from an empty database and leaves nothing behind.
+// Starts a PostgreSQL of its own, migrates it, and runs the GitHub stand-in and the
+// server as host binaries, with the environment of `task dev`. Prints a line when
+// `/readyz` of the server answers and stays up.
+//
+// PostgreSQL comes from Compose, in a project of its own, when the program named
+// first in COMPOSE is installed. Otherwise it is a private server from initdb and
+// pg_ctl that listens only on a Unix socket (see postgres.ts). On SIGTERM, SIGINT,
+// SIGHUP or exit the stack stops both binaries and removes the Compose project with
+// its volume, or stops the private server and removes its directory, so every run
+// starts from an empty database and leaves nothing behind.
 //
 // Ports on 127.0.0.1:
 //   app (started by the config), API, metrics and GitHub stand-in: free ports, picked by the
 // config (e2e/ports.ts) and read here from E2E_APP_PORT, E2E_API_PORT, E2E_METRICS_PORT, E2E_STUB_PORT.
-// PostgreSQL gets a free port. The app and the API use the host name localhost, so the
+// PostgreSQL of Compose gets a free port. The app and the API use the host name localhost, so the
 // browser treats them as one site and sends the session cookie.
 //
-// Needs bin/server and bin/githubstub (`task check:web-e2e-real` builds them) and the
-// Compose command in the environment variable COMPOSE (default `docker compose`).
+// Needs bin/server and bin/githubstub (`task check:web-e2e-real` builds them) and either
+// the Compose command in the environment variable COMPOSE (default `docker compose`) or
+// initdb and pg_ctl on the PATH (`mise install`), as an ordinary user.
 import { type ChildProcess, spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -23,6 +29,7 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { chooseSource, type PrivateServer, startPrivate } from './postgres.ts'
 
 function port(name: string): number {
   const value = process.env[name]
@@ -36,12 +43,13 @@ const metricsPort = port('E2E_METRICS_PORT')
 const stubPort = port('E2E_STUB_PORT')
 
 const root = fileURLToPath(new URL('../../../', import.meta.url))
-const compose = (process.env.COMPOSE ?? 'docker compose').trim().split(/\s+/)
+const { source, compose } = chooseSource()
 const project = `windkraft-web-e2e-${randomBytes(4).toString('hex')}`
 const dataDir = mkdtempSync(join(tmpdir(), 'windkraft-web-e2e-'))
 
 const children: ChildProcess[] = []
 let postgresPort = 0
+let privateServer: PrivateServer | undefined
 let stopping = false
 
 function composeArgs(...args: string[]): string[] {
@@ -61,7 +69,8 @@ function cleanup(): void {
   if (stopping) return
   stopping = true
   for (const child of children) child.kill('SIGTERM')
-  runCompose(['down', '--volumes', '--remove-orphans'])
+  if (source === 'compose') runCompose(['down', '--volumes', '--remove-orphans'])
+  else privateServer?.stop()
   rmSync(dataDir, { recursive: true, force: true })
 }
 
@@ -118,8 +127,23 @@ for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) {
 }
 process.on('exit', cleanup)
 
-postgresPort = await freePort()
-if (runCompose(['up', '--detach', '--wait', 'postgres']) !== 0) fail('PostgreSQL did not start')
+let databaseURL: string
+let databaseName: string
+if (source === 'compose') {
+  postgresPort = await freePort()
+  if (runCompose(['up', '--detach', '--wait', 'postgres']) !== 0) fail('PostgreSQL did not start')
+  databaseURL = `postgres://windkraft:windkraft@127.0.0.1:${postgresPort}/windkraft?sslmode=disable`
+  databaseName = `PostgreSQL on port ${postgresPort}`
+} else {
+  // A signal that arrives while this blocks is handled afterwards, when cleanup() knows the server.
+  try {
+    privateServer = startPrivate(compose[0]!)
+  } catch (error) {
+    fail((error as Error).message)
+  }
+  databaseURL = privateServer.url
+  databaseName = `private PostgreSQL on the socket in ${privateServer.dir}`
+}
 
 const app = `http://localhost:${appPort}`
 const api = `http://localhost:${apiPort}`
@@ -127,7 +151,7 @@ const stub = `http://localhost:${stubPort}`
 const serverEnv = {
   WINDKRAFT_INSTANCE_LABEL: 'e2e',
   WINDKRAFT_INSTANCE_COLOR: 'orange',
-  WINDKRAFT_DATABASE_URL: `postgres://windkraft:windkraft@127.0.0.1:${postgresPort}/windkraft?sslmode=disable`,
+  WINDKRAFT_DATABASE_URL: databaseURL,
   WINDKRAFT_LISTEN_ADDR: `127.0.0.1:${apiPort}`,
   WINDKRAFT_METRICS_ADDR: `127.0.0.1:${metricsPort}`,
   WINDKRAFT_ALLOWED_ORIGINS: app,
@@ -163,7 +187,7 @@ start('the GitHub stand-in', 'githubstub', ['serve'], {
 start('the server', 'server', ['serve'], serverEnv)
 
 await waitFor(`http://127.0.0.1:${apiPort}/readyz`, 'the server')
-console.log(`Real stack ready: API ${api}, GitHub stand-in ${stub}, PostgreSQL on port ${postgresPort}`)
+console.log(`Real stack ready: API ${api}, GitHub stand-in ${stub}, ${databaseName}`)
 
 // Stay up until Playwright stops the process.
 setInterval(() => undefined, 1 << 30)
