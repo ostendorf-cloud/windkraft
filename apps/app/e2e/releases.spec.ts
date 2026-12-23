@@ -107,6 +107,23 @@ test('a long project name breaks inside its card on a phone, in German and dark'
   expect(await axe(page)).toEqual([])
 })
 
+test('a long project name breaks in the empty text of a chosen project on a phone', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 360, height: 740 })
+  const long = 'y'.repeat(100)
+  const project = await addFirst(request, long)
+  await page.goto(`/en-US/releases?project=${project.id}`)
+  const title = page.getByText(`No releases in ${long}`)
+  await expect(title).toBeVisible()
+  const box = (await title.boundingBox())!
+  expect(box.x).toBeGreaterThanOrEqual(0)
+  expect(box.x + box.width).toBeLessThanOrEqual(360)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+  expect(await axe(page)).toEqual([])
+})
+
 test('the releases of a project with their progress, and one release by its groups', async ({ page }) => {
   await page.goto(`/en-US/releases?project=${shop}`)
   await expect(page.getByRole('heading', { name: 'Releases', level: 1 })).toBeVisible()

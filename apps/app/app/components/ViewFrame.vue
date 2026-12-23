@@ -50,7 +50,7 @@ const errorText = computed(() =>
 
     <UiEmpty v-else-if="status === 'empty'" class="border border-dashed">
       <UiEmptyHeader>
-        <UiEmptyTitle>{{ emptyTitle }}</UiEmptyTitle>
+        <UiEmptyTitle class="wrap-anywhere">{{ emptyTitle }}</UiEmptyTitle>
         <UiEmptyDescription class="wrap-anywhere">{{ emptyText }}</UiEmptyDescription>
       </UiEmptyHeader>
       <UiEmptyContent v-if="$slots['empty-action']">
