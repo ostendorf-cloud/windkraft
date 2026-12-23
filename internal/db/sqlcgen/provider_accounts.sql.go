@@ -12,6 +12,22 @@ import (
 	"github.com/google/uuid"
 )
 
+const accountNameInHistory = `-- name: AccountNameInHistory :one
+SELECT (EXISTS (SELECT 1 FROM runs WHERE runs.account = $1::text)
+    OR EXISTS (SELECT 1 FROM sessions WHERE sessions.account = $1::text)
+    OR EXISTS (SELECT 1 FROM account_budgets WHERE account_budgets.account = $1::text)
+    OR EXISTS (SELECT 1 FROM runner_capacities WHERE runner_capacities.account = $1::text))::boolean AS used
+`
+
+// Whether a record still uses a name. A name that does is not given to another
+// account, or two histories would mix.
+func (q *Queries) AccountNameInHistory(ctx context.Context, name string) (bool, error) {
+	row := q.db.QueryRow(ctx, accountNameInHistory, name)
+	var used bool
+	err := row.Scan(&used)
+	return used, err
+}
+
 const accountTokensSince = `-- name: AccountTokensSince :many
 SELECT account::text AS account,
        COALESCE(sum(COALESCE(usage_input_tokens, 0) + COALESCE(usage_output_tokens, 0)
@@ -97,6 +113,16 @@ func (q *Queries) DeleteCapacity(ctx context.Context, arg DeleteCapacityParams) 
 	return err
 }
 
+const deleteLimitPausesOfAccount = `-- name: DeleteLimitPausesOfAccount :exec
+DELETE FROM limit_pauses WHERE account = $1::text
+`
+
+// What is left of a removed account under the new name of another one.
+func (q *Queries) DeleteLimitPausesOfAccount(ctx context.Context, name string) error {
+	_, err := q.db.Exec(ctx, deleteLimitPausesOfAccount, name)
+	return err
+}
+
 const deleteProviderAccount = `-- name: DeleteProviderAccount :exec
 DELETE FROM provider_accounts WHERE name = $1
 `
@@ -143,7 +169,7 @@ func (q *Queries) EnsureCapacitySlot(ctx context.Context, arg EnsureCapacitySlot
 }
 
 const getProviderAccount = `-- name: GetProviderAccount :one
-SELECT id, name, family, billing, extra_usage, reserve_percent, public_projects
+SELECT id, name, family, billing, extra_usage, reserve_percent, public_projects, login_name
 FROM provider_accounts
 WHERE name = $1
 `
@@ -156,6 +182,7 @@ type GetProviderAccountRow struct {
 	ExtraUsage     bool
 	ReservePercent int32
 	PublicProjects bool
+	LoginName      string
 }
 
 func (q *Queries) GetProviderAccount(ctx context.Context, name string) (GetProviderAccountRow, error) {
@@ -169,6 +196,7 @@ func (q *Queries) GetProviderAccount(ctx context.Context, name string) (GetProvi
 		&i.ExtraUsage,
 		&i.ReservePercent,
 		&i.PublicProjects,
+		&i.LoginName,
 	)
 	return i, err
 }
@@ -546,6 +574,114 @@ SELECT pg_advisory_xact_lock(hashtext('provider_accounts'))
 
 func (q *Queries) LockProviderAccounts(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, lockProviderAccounts)
+	return err
+}
+
+const renameBudgetAccount = `-- name: RenameBudgetAccount :exec
+UPDATE account_budgets SET account = $1::text, updated_at = now() WHERE account = $2::text
+`
+
+type RenameBudgetAccountParams struct {
+	NewName string
+	OldName string
+}
+
+func (q *Queries) RenameBudgetAccount(ctx context.Context, arg RenameBudgetAccountParams) error {
+	_, err := q.db.Exec(ctx, renameBudgetAccount, arg.NewName, arg.OldName)
+	return err
+}
+
+const renameCapacitiesAccount = `-- name: RenameCapacitiesAccount :exec
+UPDATE runner_capacities SET account = $1::text, updated_at = now() WHERE account = $2::text
+`
+
+type RenameCapacitiesAccountParams struct {
+	NewName string
+	OldName string
+}
+
+// The login and the sign-in state stay: the host is the same.
+func (q *Queries) RenameCapacitiesAccount(ctx context.Context, arg RenameCapacitiesAccountParams) error {
+	_, err := q.db.Exec(ctx, renameCapacitiesAccount, arg.NewName, arg.OldName)
+	return err
+}
+
+const renameLimitPausesAccount = `-- name: RenameLimitPausesAccount :exec
+UPDATE limit_pauses SET account = $1::text, updated_at = now() WHERE account = $2::text
+`
+
+type RenameLimitPausesAccountParams struct {
+	NewName string
+	OldName string
+}
+
+func (q *Queries) RenameLimitPausesAccount(ctx context.Context, arg RenameLimitPausesAccountParams) error {
+	_, err := q.db.Exec(ctx, renameLimitPausesAccount, arg.NewName, arg.OldName)
+	return err
+}
+
+const renameProviderAccount = `-- name: RenameProviderAccount :exec
+UPDATE provider_accounts SET name = $1::text, updated_at = now() WHERE name = $2::text
+`
+
+type RenameProviderAccountParams struct {
+	NewName string
+	OldName string
+}
+
+func (q *Queries) RenameProviderAccount(ctx context.Context, arg RenameProviderAccountParams) error {
+	_, err := q.db.Exec(ctx, renameProviderAccount, arg.NewName, arg.OldName)
+	return err
+}
+
+const renameRunsAccount = `-- name: RenameRunsAccount :exec
+
+UPDATE runs SET account = $1::text WHERE account = $2::text
+`
+
+type RenameRunsAccountParams struct {
+	NewName string
+	OldName string
+}
+
+// The queries of a rename. Runs and sessions keep updated_at: the lists of
+// them are ordered by when something happened.
+func (q *Queries) RenameRunsAccount(ctx context.Context, arg RenameRunsAccountParams) error {
+	_, err := q.db.Exec(ctx, renameRunsAccount, arg.NewName, arg.OldName)
+	return err
+}
+
+const renameSessionsAccount = `-- name: RenameSessionsAccount :exec
+UPDATE sessions SET account = $1::text WHERE account = $2::text
+`
+
+type RenameSessionsAccountParams struct {
+	NewName string
+	OldName string
+}
+
+func (q *Queries) RenameSessionsAccount(ctx context.Context, arg RenameSessionsAccountParams) error {
+	_, err := q.db.Exec(ctx, renameSessionsAccount, arg.NewName, arg.OldName)
+	return err
+}
+
+const renameSettingsAccount = `-- name: RenameSettingsAccount :exec
+UPDATE settings
+SET default_run = CASE WHEN default_run ->> 'account' = $1::text
+        THEN jsonb_set(default_run, '{account}', to_jsonb($2::text)) ELSE default_run END,
+    initiative_run = CASE WHEN initiative_run ->> 'account' = $1::text
+        THEN jsonb_set(initiative_run, '{account}', to_jsonb($2::text)) ELSE initiative_run END,
+    updated_at = now()
+WHERE default_run ->> 'account' = $1::text OR initiative_run ->> 'account' = $1::text
+`
+
+type RenameSettingsAccountParams struct {
+	OldName string
+	NewName string
+}
+
+func (q *Queries) RenameSettingsAccount(ctx context.Context, arg RenameSettingsAccountParams) error {
+	_, err := q.db.Exec(ctx, renameSettingsAccount, arg.OldName, arg.NewName)
 	return err
 }
 

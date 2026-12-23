@@ -148,3 +148,20 @@ JOIN projects p ON p.id = t.project_id
 JOIN workflows w ON w.id = COALESCE(t.workflow_id, p.workflow_id)
 JOIN workflow_revisions r ON r.id = COALESCE(t.workflow_revision_id, w.revision_id)
 WHERE t.id = @task_id;
+
+-- name: LockRunSettingsNamingAccount :many
+-- Every workflow that names the account, deleted ones and steps of older
+-- revisions included: a task may still be pinned to them.
+SELECT id, run_settings
+FROM workflows
+WHERE jsonb_path_exists(run_settings, '$.*.run ? (@.account == $account)', jsonb_build_object('account', @account::text))
+   OR jsonb_path_exists(run_settings, '$.*.fallbacks[*] ? (@.account == $account)', jsonb_build_object('account', @account::text))
+ORDER BY id
+FOR UPDATE;
+
+-- name: SetRunSettings :exec
+-- The version counts up, so that an editor opened before gets a conflict.
+UPDATE workflows w
+SET run_settings = s.run_settings::jsonb, version = w.version + 1, updated_at = now()
+FROM (SELECT unnest(@ids::uuid[]) AS id, unnest(@run_settings::text[]) AS run_settings) s
+WHERE w.id = s.id;

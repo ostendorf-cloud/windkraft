@@ -39,6 +39,7 @@ export const fieldErrorCodes = listOf<Schemas['FieldErrorCode']>({
   not_unique: true,
   unknown_step: true,
   unknown_provider_account: true,
+  name_in_history: true,
   provider_account_mismatch: true,
   invalid_model: true,
   invalid_thinking: true,

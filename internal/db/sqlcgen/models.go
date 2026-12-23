@@ -357,6 +357,7 @@ type ProviderAccount struct {
 	PublicProjects bool
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
+	LoginName      string
 }
 
 type ProviderAccountLimit struct {

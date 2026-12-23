@@ -2,9 +2,14 @@
 <script setup lang="ts">
 import type { Schemas } from '@windkraft/api-client'
 
-// The fields of an account, for the dialog of the Providers page and for the host of a runner: the name of a
-// new one, its kind, the reserve and whether it serves public projects.
-const props = defineProps<{ provider: Schemas['AgentType']; withName: boolean; errors: FormErrors }>()
+// The fields of an account, for the dialog of the Providers page and for the host of a runner: its name, its
+// kind, the reserve and whether it serves public projects. `renames` says that the account exists already.
+const props = defineProps<{
+  provider: Schemas['AgentType']
+  withName: boolean
+  renames?: boolean
+  errors: FormErrors
+}>()
 const values = defineModel<ProviderValues>('values', { required: true })
 
 const { t } = useI18n()
@@ -31,7 +36,7 @@ const warns = computed(() => storedSignInWarning(props.provider, values.value.bi
     v-if="withName"
     v-model="values.name"
     :label="t('providers.dialog.name')"
-    :hint="t('providers.dialog.nameHint')"
+    :hint="t(renames ? 'providers.dialog.renameHint' : 'providers.dialog.nameHint')"
     :error="errors.name"
     :maxlength="60"
     mono

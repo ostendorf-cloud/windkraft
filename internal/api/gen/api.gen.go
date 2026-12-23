@@ -341,6 +341,7 @@ const (
 	InvalidRef              FieldErrorCode = "invalid_ref"
 	InvalidRepositoryUrl    FieldErrorCode = "invalid_repository_url"
 	InvalidThinking         FieldErrorCode = "invalid_thinking"
+	NameInHistory           FieldErrorCode = "name_in_history"
 	NotAQueueStep           FieldErrorCode = "not_a_queue_step"
 	NotInRepository         FieldErrorCode = "not_in_repository"
 	NotUnique               FieldErrorCode = "not_unique"
@@ -378,6 +379,8 @@ func (e FieldErrorCode) Valid() bool {
 	case InvalidRepositoryUrl:
 		return true
 	case InvalidThinking:
+		return true
+	case NameInHistory:
 		return true
 	case NotAQueueStep:
 		return true
@@ -3955,9 +3958,14 @@ type ProviderAccountPatch struct {
 	Billing *ProviderBilling `json:"billing,omitempty"`
 
 	// Family The model family of an account. The family rule keeps a review away from the family that wrote the change.
-	Family         *ProviderFamily `json:"family,omitempty"`
-	PublicProjects *bool           `json:"public_projects,omitempty"`
-	ReservePercent *int            `json:"reserve_percent,omitempty"`
+	Family *ProviderFamily `json:"family,omitempty"`
+
+	// Name A new name of the account.
+	//
+	// Example: claude-b
+	Name           *string `json:"name,omitempty"`
+	PublicProjects *bool   `json:"public_projects,omitempty"`
+	ReservePercent *int    `json:"reserve_percent,omitempty"`
 }
 
 // ProviderAccountRunner One runner an account is on, with the sign-in state of the host. No credential is part of it.

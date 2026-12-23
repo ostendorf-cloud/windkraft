@@ -165,6 +165,33 @@ func TestProvidersEditSendsOnlyWhatIsGiven(t *testing.T) {
 	}
 }
 
+func TestProvidersEditRenames(t *testing.T) {
+	t.Parallel()
+	f, srv := providersFake(t)
+	// The fake answers with the account simon-max, so the old name is another one.
+	r := run(t, envFor(srv), "", "providers", "edit", "simon", "--name", "simon-max", "--reserve", "10")
+	if r.code != 0 {
+		t.Fatalf("code %d: %s", r.code, r.errOut)
+	}
+	if f.last().URL.Path != "/v1/provider-accounts/simon" || f.lastBody() != `{"name":"simon-max","reserve_percent":10}` {
+		t.Errorf("request = %s %s", f.last().URL.Path, f.lastBody())
+	}
+	if r.out != "renamed account simon to simon-max\n" {
+		t.Errorf("output = %q", r.out)
+	}
+	answer := f.answer
+	f.answer = func(w http.ResponseWriter, req *http.Request) bool {
+		if req.Method != http.MethodPatch {
+			return answer(w, req)
+		}
+		writeProblem(w, http.StatusUnprocessableEntity, gen.ValidationFailed, "name_in_history")
+		return true
+	}
+	if r := run(t, envFor(srv), "", "providers", "edit", "simon", "--name", "old"); r.code != exitFailed || !strings.Contains(r.errOut, "name_in_history") || r.out != "" {
+		t.Errorf("refused = %d %q %q", r.code, r.out, r.errOut)
+	}
+}
+
 func TestProvidersRemoveAttachDetach(t *testing.T) {
 	t.Parallel()
 	f, srv := providersFake(t)

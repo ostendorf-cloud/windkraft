@@ -235,9 +235,11 @@ export function providerCreateBody(
   }
 }
 
-/** The body of `PATCH /provider-accounts/{name}`. */
-export function providerPatchBody(values: ProviderValues): Schemas['ProviderAccountPatch'] {
+/** The body of `PATCH /provider-accounts/{name}`. `current` is the name the account has: it is sent only when it changes. */
+export function providerPatchBody(values: ProviderValues, current: string): Schemas['ProviderAccountPatch'] {
+  const name = values.name.trim()
   return {
+    ...(name === current ? {} : { name }),
     billing: values.billing,
     reserve_percent: Number(values.reserve.trim()),
     public_projects: values.publicProjects,

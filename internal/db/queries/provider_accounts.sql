@@ -6,7 +6,7 @@ FROM provider_accounts
 ORDER BY name;
 
 -- name: GetProviderAccount :one
-SELECT id, name, family, billing, extra_usage, reserve_percent, public_projects
+SELECT id, name, family, billing, extra_usage, reserve_percent, public_projects, login_name
 FROM provider_accounts
 WHERE name = @name;
 
@@ -150,3 +150,46 @@ SELECT n::text AS setting FROM (
     UNION ALL
     SELECT 'initiative_run' FROM settings WHERE initiative_run ->> 'account' = @account::text
 ) s;
+
+-- name: AccountNameInHistory :one
+-- Whether a record still uses a name. A name that does is not given to another
+-- account, or two histories would mix.
+SELECT (EXISTS (SELECT 1 FROM runs WHERE runs.account = @name::text)
+    OR EXISTS (SELECT 1 FROM sessions WHERE sessions.account = @name::text)
+    OR EXISTS (SELECT 1 FROM account_budgets WHERE account_budgets.account = @name::text)
+    OR EXISTS (SELECT 1 FROM runner_capacities WHERE runner_capacities.account = @name::text))::boolean AS used;
+
+-- The queries of a rename. Runs and sessions keep updated_at: the lists of
+-- them are ordered by when something happened.
+
+-- name: RenameRunsAccount :exec
+UPDATE runs SET account = @new_name::text WHERE account = @old_name::text;
+
+-- name: RenameSessionsAccount :exec
+UPDATE sessions SET account = @new_name::text WHERE account = @old_name::text;
+
+-- name: DeleteLimitPausesOfAccount :exec
+-- What is left of a removed account under the new name of another one.
+DELETE FROM limit_pauses WHERE account = @name::text;
+
+-- name: RenameLimitPausesAccount :exec
+UPDATE limit_pauses SET account = @new_name::text, updated_at = now() WHERE account = @old_name::text;
+
+-- name: RenameBudgetAccount :exec
+UPDATE account_budgets SET account = @new_name::text, updated_at = now() WHERE account = @old_name::text;
+
+-- name: RenameCapacitiesAccount :exec
+-- The login and the sign-in state stay: the host is the same.
+UPDATE runner_capacities SET account = @new_name::text, updated_at = now() WHERE account = @old_name::text;
+
+-- name: RenameSettingsAccount :exec
+UPDATE settings
+SET default_run = CASE WHEN default_run ->> 'account' = @old_name::text
+        THEN jsonb_set(default_run, '{account}', to_jsonb(@new_name::text)) ELSE default_run END,
+    initiative_run = CASE WHEN initiative_run ->> 'account' = @old_name::text
+        THEN jsonb_set(initiative_run, '{account}', to_jsonb(@new_name::text)) ELSE initiative_run END,
+    updated_at = now()
+WHERE default_run ->> 'account' = @old_name::text OR initiative_run ->> 'account' = @old_name::text;
+
+-- name: RenameProviderAccount :exec
+UPDATE provider_accounts SET name = @new_name::text, updated_at = now() WHERE name = @old_name::text;

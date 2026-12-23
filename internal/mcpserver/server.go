@@ -272,6 +272,7 @@ type (
 	}
 	providerUpdateIn struct {
 		Name           string  `json:"name" jsonschema:"the name of the account"`
+		NewName        *string `json:"new_name,omitempty" jsonschema:"a new name of the account; a name of another account or of earlier records is refused"`
 		Provider       *string `json:"provider,omitempty" jsonschema:"the agent program: claude, codex, antigravity or opencode"`
 		Kind           *string `json:"kind,omitempty" jsonschema:"subscription or api"`
 		Reserve        *int    `json:"reserve,omitempty" jsonschema:"the share of the limit that stays unused, 0 to 90"`
@@ -388,7 +389,7 @@ func (s *Server) addTools() {
 
 	add(s, "list_provider_accounts", "List the provider accounts with their limits, tokens used and runners. A runner that is not signed in shows the command to run on its host.", readOnly, s.providersList)
 	add(s, "add_provider_account", "Add a provider account, and put it on runners. No login passes through windkraft: a host that is not signed in needs its sign-in command, which the result names.", writes, s.providerAdd)
-	add(s, "update_provider_account", "Change the program, the kind, the reserve or the public projects of a provider account.", writes, s.providerUpdate)
+	add(s, "update_provider_account", "Rename a provider account, or change its program, kind, reserve or public projects. A rename takes usage, limits, budgets, runners, workflows and settings along, and running work goes on.", writes, s.providerUpdate)
 	add(s, "remove_provider_account", "Remove a provider account that no runner uses.", destructive, s.providerRemove)
 	add(s, "attach_provider_account", "Put a provider account on a runner. A runner holds several accounts of Claude Code and of Codex, each with a sign-in of its own, and one of every other program. replace puts the account on the default login in place of the one there. When no account is there, the account takes the place of the only account of the program, which is taken off the runner.", writes, s.providerAttach)
 	add(s, "detach_provider_account", "Take a provider account off a runner.", destructive, s.providerDetach)
@@ -1327,7 +1328,7 @@ func (s *Server) providerAdd(ctx context.Context, in providerAddIn) (any, error)
 }
 
 func (s *Server) providerUpdate(ctx context.Context, in providerUpdateIn) (any, error) {
-	patch := gen.ProviderAccountPatch{ReservePercent: in.Reserve, PublicProjects: in.PublicProjects}
+	patch := gen.ProviderAccountPatch{Name: in.NewName, ReservePercent: in.Reserve, PublicProjects: in.PublicProjects}
 	if in.Provider != nil {
 		family, err := cli.FamilyOf(*in.Provider)
 		if err != nil {
@@ -1343,7 +1344,7 @@ func (s *Server) providerUpdate(ctx context.Context, in providerUpdateIn) (any, 
 		patch.Billing = &billing
 	}
 	if patch == (gen.ProviderAccountPatch{}) {
-		return nil, errors.New("give at least one of provider, kind, reserve and public_projects")
+		return nil, errors.New("give at least one of new_name, provider, kind, reserve and public_projects")
 	}
 	return s.c.UpdateProviderAccount(ctx, in.Name, patch)
 }

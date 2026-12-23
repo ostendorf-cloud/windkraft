@@ -1288,6 +1288,16 @@ func (q *Queries) ListWriterFamilies(ctx context.Context, taskID *uuid.UUID) ([]
 	return items, nil
 }
 
+const lockSchedulerTick = `-- name: LockSchedulerTick :exec
+SELECT pg_advisory_xact_lock($1::bigint)
+`
+
+// Holds the lock of the tick until the transaction ends.
+func (q *Queries) LockSchedulerTick(ctx context.Context, key int64) error {
+	_, err := q.db.Exec(ctx, lockSchedulerTick, key)
+	return err
+}
+
 const markCheckSent = `-- name: MarkCheckSent :exec
 UPDATE checks SET sent_at = now(), updated_at = now() WHERE id = $1 AND state = 'pending'
 `

@@ -188,19 +188,24 @@ func (a *app) printAdded(verb string, added cli.AddedProviderAccount) error {
 
 func (a *app) providersEdit() *cobra.Command {
 	var (
-		program, kind string
-		reserve       int
-		public        bool
+		name, program, kind string
+		reserve             int
+		public              bool
 	)
 	cmd := &cobra.Command{
 		Use:   "edit <name>",
 		Short: "Change an account",
-		Long:  "Changes the fields that are given. The name never changes.",
-		Args:  cobra.ExactArgs(1),
+		Long: "Changes the fields that are given. --name renames the account: usage, limits, budgets, runners, workflows and settings follow, and running work goes on. " +
+			"A name of another account, or one that earlier records still use, is refused. Comments and messages written before keep the old name, and so do the login directory and the sign-in command on a host.",
+		Example: "  windkraft providers edit claude --name ultra",
+		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var patch gen.ProviderAccountPatch
 			set := false
 			f := cmd.Flags()
+			if f.Changed("name") {
+				patch.Name, set = &name, true
+			}
 			if f.Changed("provider") {
 				family, err := cli.FamilyOf(program)
 				if err != nil {
@@ -222,7 +227,7 @@ func (a *app) providersEdit() *cobra.Command {
 				patch.PublicProjects, set = &public, true
 			}
 			if !set {
-				return usagef("give at least one of --provider, --kind, --reserve and --public-projects")
+				return usagef("give at least one of --name, --provider, --kind, --reserve and --public-projects")
 			}
 			c, err := a.client()
 			if err != nil {
@@ -235,11 +240,16 @@ func (a *app) providersEdit() *cobra.Command {
 			if a.output == "json" {
 				return a.json(out)
 			}
+			if out.Name != args[0] {
+				_, _ = fmt.Fprintf(a.stdout, "renamed account %s to %s\n", oneLine(args[0]), oneLine(out.Name))
+				return nil
+			}
 			_, _ = fmt.Fprintf(a.stdout, "changed account %s\n", oneLine(out.Name))
 			return nil
 		},
 	}
 	f := cmd.Flags()
+	f.StringVar(&name, "name", "", "a new name of the account")
 	f.StringVar(&program, "provider", "", "the agent program: "+strings.Join(cli.Programs, ", "))
 	f.StringVar(&kind, "kind", "", "subscription or api")
 	f.IntVar(&reserve, "reserve", 0, "the share of the limit that stays unused, 0 to 90")

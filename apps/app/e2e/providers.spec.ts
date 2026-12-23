@@ -4,8 +4,8 @@ import AxeBuilder from '@axe-core/playwright'
 import { apiOrigin, expect, signIn, test } from './fixtures'
 
 // Putting an account of a program with one login on a runner that holds another one answers 409 first; the
-// page then asks to replace it.
-test.use({ allowStatuses: [409] })
+// page then asks to replace it. The mock answers a refused name with 422.
+test.use({ allowStatuses: [409, 422] })
 
 test.beforeEach(async ({ page: _page, context, request }) => {
   await signIn(context)
@@ -218,4 +218,56 @@ test('a wide font does not push the page sideways on a phone', async ({ page }) 
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
     .toBeLessThanOrEqual(0)
+})
+
+test('an account is renamed, also with a change of its runners', async ({ page }) => {
+  await page.goto('/en-US/providers')
+  const card = page.getByTestId('provider-claude')
+  await card.getByRole('button', { name: /Add account/ }).click()
+  let dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Account name').fill('second')
+  await dialog.getByRole('button', { name: 'Add account' }).click()
+  await expect(page.getByTestId('provider-account-second')).toBeVisible()
+
+  await page.getByTestId('provider-account-second').getByRole('button', { name: 'Edit', exact: true }).click()
+  dialog = page.getByRole('dialog', { name: 'Change the account second' })
+  const name = dialog.getByLabel('Account name')
+  // The name of another account and the name of a removed one are refused, and the input stays.
+  await name.fill('personal')
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(dialog).toContainText('This value is already in use.')
+  await name.fill('retired')
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(dialog).toContainText('Earlier records still use this name.')
+  await expect(name).toHaveValue('retired')
+
+  // The runner is put on under the new name, which the old path would answer with 404.
+  await name.fill('ultra')
+  await dialog.getByRole('checkbox', { name: 'workstation' }).check()
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(page.getByTestId('provider-account-ultra')).toContainText('workstation')
+  await expect(page.getByTestId('provider-account-second')).toHaveCount(0)
+})
+
+test('a long name is given in German, dark, at phone width', async ({ page }) => {
+  const long = 'c'.repeat(60)
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.setViewportSize({ width: 320, height: 800 })
+  await page.goto('/de-DE/providers')
+  await page
+    .getByTestId('provider-account-personal')
+    .getByRole('button', { name: 'Bearbeiten', exact: true })
+    .click()
+  const dialog = page.getByRole('dialog', { name: 'Konto personal ändern' })
+  await expect(dialog).toContainText('Benennst du das Konto um')
+  await dialog.getByLabel('Kontoname').fill(long)
+  await dialog.getByRole('button', { name: 'Speichern' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(page.getByTestId(`provider-account-${long}`)).toBeVisible()
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  )
+  expect(overflow).toBeLessThanOrEqual(0)
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
 })

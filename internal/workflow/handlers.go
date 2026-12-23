@@ -109,6 +109,15 @@ func ownName(ctx context.Context, q *sqlcgen.Queries, name string) (string, erro
 // errBuiltIn refuses a change of a built-in workflow.
 var errBuiltIn = &problem.Error{Code: gen.BuiltInWorkflow, Title: "A built-in workflow is read only: only what runs a step and its time limit can change"}
 
+// lockAccounts holds off a rename of an account while a workflow is saved, so
+// that the steps are checked against the names that hold afterwards.
+func lockAccounts(ctx context.Context, q *sqlcgen.Queries) error {
+	if err := q.LockProviderAccounts(ctx); err != nil {
+		return fmt.Errorf("lock provider accounts: %w", err)
+	}
+	return nil
+}
+
 // check validates the steps against the accounts that exist.
 func check(ctx context.Context, q *sqlcgen.Queries, steps []gen.Step) error {
 	names := AccountNames(steps)
@@ -167,6 +176,9 @@ func (h *Handlers) CreateWorkflow(ctx context.Context, req gen.CreateWorkflowReq
 func (h *Handlers) create(ctx context.Context, body gen.WorkflowWrite) (gen.Workflow, error) {
 	var out gen.Workflow
 	err := db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
+		if err := lockAccounts(ctx, q); err != nil {
+			return err
+		}
 		var rules string
 		if body.Rules != nil {
 			rules = *body.Rules
@@ -220,6 +232,9 @@ func (h *Handlers) GetWorkflow(ctx context.Context, req gen.GetWorkflowRequestOb
 func (h *Handlers) ReplaceWorkflow(ctx context.Context, req gen.ReplaceWorkflowRequestObject) (gen.ReplaceWorkflowResponseObject, error) {
 	var out gen.Workflow
 	err := db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
+		if err := lockAccounts(ctx, q); err != nil {
+			return err
+		}
 		if err := h.replace(ctx, q, req.WorkflowId, *req.Body); err != nil {
 			return err
 		}
