@@ -278,7 +278,7 @@ type (
 	providerAttachIn struct {
 		Name    string `json:"name" jsonschema:"the name of the account"`
 		Runner  string `json:"runner" jsonschema:"the name or the ID of the runner"`
-		Replace bool   `json:"replace,omitempty" jsonschema:"replace the account the runner holds for this program"`
+		Replace bool   `json:"replace,omitempty" jsonschema:"replace the account on the default login of this program, or its only account when none is there; the replaced account is taken off the runner"`
 	}
 	providerDetachIn struct {
 		Name   string `json:"name" jsonschema:"the name of the account"`
@@ -385,7 +385,7 @@ func (s *Server) addTools() {
 	add(s, "add_provider_account", "Add a provider account, and put it on runners. No login passes through windkraft: a host that is not signed in needs its sign-in command, which the result names.", writes, s.providerAdd)
 	add(s, "update_provider_account", "Change the program, the kind, the reserve or the public projects of a provider account.", writes, s.providerUpdate)
 	add(s, "remove_provider_account", "Remove a provider account that no runner uses.", destructive, s.providerRemove)
-	add(s, "attach_provider_account", "Put a provider account on a runner. A runner holds several accounts of Claude Code and of Codex, each with a sign-in of its own, and one of every other program. replace puts the account on the default login in place of the one there.", writes, s.providerAttach)
+	add(s, "attach_provider_account", "Put a provider account on a runner. A runner holds several accounts of Claude Code and of Codex, each with a sign-in of its own, and one of every other program. replace puts the account on the default login in place of the one there. When no account is there, the account takes the place of the only account of the program, which is taken off the runner.", writes, s.providerAttach)
 	add(s, "detach_provider_account", "Take a provider account off a runner.", destructive, s.providerDetach)
 	add(s, "workflows_list", "List the workflows with ID, name, version, the number of steps and, for a built-in workflow, the release it comes with.", readOnly, s.workflowsList)
 	add(s, "workflow_show", "Show a workflow with its rules and steps. An agent step shows its instruction, its run choice (provider, account, model, thinking level) and its fallbacks; a step without a run choice takes default_run.", readOnly, s.workflowShow)

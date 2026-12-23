@@ -41,7 +41,7 @@ func (a *app) runnersList() *cobra.Command {
 	return &cobra.Command{
 		Use:   "list",
 		Short: "List the runners with their state, slots, accounts and problems",
-		Long: "Lists the runners with their ID, name, whether they are enabled, whether they are connected, the slots in use and in all, the account of each agent type and what they found missing on their host.\n" +
+		Long: "Lists the runners with their ID, name, whether they are enabled, whether they are connected, the slots in use and in all, the accounts of each agent type and what they found missing on their host.\n" +
 			"-o json prints the runners as the API returns them.",
 		Example: "  windkraft runners list\n  windkraft runners list -o json",
 		Args:    cobra.NoArgs,
@@ -77,7 +77,7 @@ func (a *app) runnersList() *cobra.Command {
 	}
 }
 
-// accountsText is the account of each agent type, such as claude=ultra,codex=-, where - is a type without an
+// accountsText is the accounts of each agent type, such as claude=ultra,codex=-, where - is a type without an
 // account. A runner without capacities shows a single -.
 func accountsText(capacity []gen.RunnerCapacityState) string {
 	var parts []string
@@ -138,7 +138,7 @@ func (a *app) runnersShow() *cobra.Command {
 	return &cobra.Command{
 		Use:   "show <id|name>",
 		Short: "Show a runner: state, metrics, capacities, sign-in and running work",
-		Long: "Shows what list shows, plus the version, when the runner was last seen, why it refuses work and until when, why it is not ready and what to do, the latest sample of its host, one row per agent type with its slots, account and sign-in state, and the work that runs on it now.\n" +
+		Long: "Shows what list shows, plus the version, when the runner was last seen, why it refuses work and until when, why it is not ready and what to do, the latest sample of its host, one row per account with its agent type, slots and sign-in state, and the work that runs on it now.\n" +
 			"The sign-in state is the one the runner reported. A state other than signed_in is fixed on the runner page of the web app.\n" +
 			"-o json prints the runner as the API returns it.",
 		Example: "  windkraft runners show workstation\n  windkraft runners show workstation -o json",
@@ -208,7 +208,7 @@ func (a *app) printRunner(r gen.Runner, used int) {
 	_ = w.Flush()
 }
 
-// printCapacities prints one row per agent type with its sign-in state.
+// printCapacities prints one row per account, or per agent type without one, with its sign-in state.
 func (a *app) printCapacities(r gen.Runner) {
 	_, _ = fmt.Fprintln(a.stdout)
 	if len(r.Capacity) == 0 {
@@ -321,12 +321,12 @@ func (a *app) runnersSwitch(enable bool) *cobra.Command {
 func (a *app) runnersSet() *cobra.Command {
 	var slots []string
 	cmd := &cobra.Command{
-		Use:   "set <id|name> --slots <type>=<n> …",
-		Short: "Set the slots of agent types of a runner",
-		Long: "Sets the slots of agent types of a runner. --slots repeats and takes a comma list. A type the runner has gets its slots changed, a new type is added unless its number is 0. The number is 0 to " + fmt.Sprint(cli.MaxSlots) + ". The agent types are " + agentTypesText() + ". The account an agent type signs in with is set with `windkraft providers attach`, not here.\n" +
+		Use:   "set <id|name> --slots <type>[:<account>]=<n> …",
+		Short: "Set the slots of agent types or accounts of a runner",
+		Long: "Sets the slots of agent types or accounts of a runner. --slots repeats and takes a comma list. <type>=<n> changes the slots of a type the runner has, and adds a new type unless its number is 0. It fails when the runner has several accounts of the type: <type>:<account>=<n> sets the slots of one of them. The number is 0 to " + fmt.Sprint(cli.MaxSlots) + ". The agent types are " + agentTypesText() + ". Accounts are put on a runner with `windkraft providers attach`, not here.\n" +
 			"The name, whether it is enabled, whether its runs read, and every capacity you do not name stay as they are.\n" +
 			raceNote + "\n-o json prints the runner as the API returns it.",
-		Example: "  windkraft runners set workstation --slots claude=3\n  windkraft runners set workstation --slots claude=2,codex=1",
+		Example: "  windkraft runners set workstation --slots claude=3\n  windkraft runners set workstation --slots claude=2,codex=1\n  windkraft runners set workstation --slots codex:work-2=1",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !cmd.Flags().Changed("slots") {
