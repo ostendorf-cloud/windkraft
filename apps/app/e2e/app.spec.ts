@@ -493,6 +493,38 @@ test.describe('with a session', () => {
     await expect(page.getByText('Response sent')).toBeVisible()
   })
 
+  test('at phone width an option is answered with a tap on its description', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 })
+    await page.goto(`/en-US/inbox?task=${taskId(4)}`)
+    const group = page.getByRole('group', { name: 'Export format' })
+    await group.getByText('Opens in every spreadsheet.').click()
+    await expect(group.getByRole('radio', { name: 'CSV' })).toBeChecked()
+    const options = group.locator('[data-slot="field-label"]:has([role="radio"])')
+    await expect(options).toHaveCount(2)
+    for (const option of await options.all()) {
+      expect((await option.boundingBox())?.height).toBeGreaterThanOrEqual(44)
+    }
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    )
+    expect(overflow).toBeLessThanOrEqual(0)
+  })
+
+  test('the app can be added to the Home Screen: the manifest and its icons load', async ({ page }) => {
+    await page.goto('/en-US/inbox')
+    const address = await page.locator('link[rel="manifest"]').getAttribute('href')
+    const url = new URL(address ?? '', page.url())
+    const response = await page.request.get(url.href)
+    expect(response.ok()).toBe(true)
+    const manifest = (await response.json()) as { display: string; icons: { src: string }[] }
+    expect(manifest.display).toBe('standalone')
+    const touch = await page.locator('link[rel="apple-touch-icon"]').getAttribute('href')
+    for (const icon of [...manifest.icons.map((item) => item.src), touch ?? '']) {
+      const image = await page.request.get(new URL(icon, url).href)
+      expect(image.headers()['content-type']).toContain('image/png')
+    }
+  })
+
   test('a choice question shows its options and takes the recommended one', async ({ page }) => {
     await page.goto(`/en-US/inbox?task=${taskId(4)}`)
     const group = page.getByRole('group', { name: 'Export format' })
