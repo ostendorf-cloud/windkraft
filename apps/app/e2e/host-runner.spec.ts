@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-import AxeBuilder from '@axe-core/playwright'
 import type { APIRequestContext, Page } from '@playwright/test'
 import type { HostScenario } from './mock-admin.ts'
-import { apiOrigin, expect, signIn, test } from './fixtures'
+import { accessibilityFindings, apiOrigin, expect, signIn, test } from './fixtures'
 
 // The section "Accounts and sign-in" of a host. 404: the settings have no webhook. 500: a save that a test
 // makes fail.
@@ -216,8 +215,7 @@ test('the section in German, dark, at phone width fits a long account name', asy
     [element, document.documentElement].map((box) => box.scrollWidth - box.clientWidth),
   )
   expect(overflow).toEqual([0, 0])
-  const scan = await new AxeBuilder({ page }).include('[data-testid="host-vm-managed"]').analyze()
-  expect(scan.violations).toEqual([])
+  expect(await accessibilityFindings(page, '[data-testid="host-vm-managed"]')).toEqual([])
 })
 
 test('a further account is added beside the one a program has', async ({ page, request }) => {
@@ -273,7 +271,7 @@ test('two accounts of one program show in German, dark, at phone width, each wit
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   )
   expect(overflow).toBeLessThanOrEqual(0)
-  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+  expect(await accessibilityFindings(page)).toEqual([])
 })
 
 test('a runner too old for a further account is named on Providers, Runners and Hosts', async ({

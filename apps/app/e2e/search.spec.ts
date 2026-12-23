@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
-import { expect, signIn, test } from './fixtures'
+import { accessibilityFindings, expect, signIn, test } from './fixtures'
 
 test.beforeEach(async ({ context }) => {
   await signIn(context)
@@ -10,11 +9,6 @@ test.beforeEach(async ({ context }) => {
 
 const field = (page: Page) => page.getByRole('searchbox', { name: 'Search' })
 const row = (page: Page, title: string) => page.getByRole('link', { name: new RegExp(title) })
-
-async function expectAccessible(page: Page) {
-  const result = await new AxeBuilder({ page }).analyze()
-  expect(result.violations.map((v) => v.id)).toEqual([])
-}
 
 test('a search finds a finished task, lives in the URL and the back key leaves it', async ({ page }) => {
   await page.goto('/en-US/tasks')
@@ -69,7 +63,7 @@ test('matches that the filters hide are counted and can be shown', async ({ page
   await expect(page.getByRole('status').filter({ hasText: 'match' })).toContainText(
     '1 more match is hidden by the filters.',
   )
-  await expectAccessible(page)
+  expect(await accessibilityFindings(page)).toEqual([])
 
   await page.getByRole('button', { name: 'Show them' }).click()
   await expect(page).not.toHaveURL(/state=/)
@@ -83,7 +77,7 @@ test('matches that the filters hide are counted and can be shown', async ({ page
   await field(page).fill('the')
   await expect(row(page, 'Unblock the build')).toBeVisible()
   await expect(page.getByRole('status').filter({ hasText: 'match' })).toContainText('hidden by the filters.')
-  await expectAccessible(page)
+  expect(await accessibilityFindings(page)).toEqual([])
 })
 
 test('the board shrinks to the matches and links to the others', async ({ page }) => {
@@ -98,7 +92,7 @@ test('the board shrinks to the matches and links to the others', async ({ page }
   await expect(page.getByRole('status').filter({ hasText: 'match' })).toContainText(
     '1 more match is outside this board.',
   )
-  await expectAccessible(page)
+  expect(await accessibilityFindings(page)).toEqual([])
   await page.getByRole('link', { name: 'Show them in the task list' }).click()
   await expect(page).toHaveURL(/\/en-US\/tasks\?q=release/)
   await expect(field(page)).toHaveValue('release')

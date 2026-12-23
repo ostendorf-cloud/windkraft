@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-import AxeBuilder from '@axe-core/playwright'
-import type { Page } from '@playwright/test'
-import { apiOrigin, expect, signIn, taskId, test } from './fixtures'
+import { accessibilityFindings, apiOrigin, expect, signIn, taskId, test } from './fixtures'
 
 test.beforeEach(async ({ context }) => {
   await signIn(context)
@@ -28,11 +26,6 @@ const texts = [
   },
 ] as const
 
-async function expectAccessible(page: Page) {
-  const result = await new AxeBuilder({ page }).analyze()
-  expect(result.violations.map((v) => v.id)).toEqual([])
-}
-
 for (const text of texts) {
   for (const scheme of ['light', 'dark'] as const) {
     test(`a duplicate and its original link to each other, ${text.locale}, ${scheme}`, async ({
@@ -49,12 +42,12 @@ for (const text of texts) {
       const reported = page.getByRole('list', { name: text.count })
       await expect(reported.getByRole('link', { name: /#4/ })).toBeVisible()
       await expect(page.getByText(text.note)).toBeVisible()
-      await expectAccessible(page)
+      expect(await accessibilityFindings(page)).toEqual([])
 
       await reported.getByRole('link', { name: /#4/ }).click()
       const original = page.getByRole('list', { name: text.duplicateOf })
       await expect(original.getByRole('link', { name: /#2 Fix login redirect/ })).toBeVisible()
-      await expectAccessible(page)
+      expect(await accessibilityFindings(page)).toEqual([])
 
       await page.getByRole('button', { name: text.reopen }).click()
       await expect(original).toBeHidden()

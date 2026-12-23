@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-import AxeBuilder from '@axe-core/playwright'
 import type { Page, Route } from '@playwright/test'
-import { apiOrigin, expect, signIn, taskId, test } from './fixtures'
+import { accessibilityFindings, apiOrigin, expect, signIn, taskId, test } from './fixtures'
 import { ids, longLines, screenRows } from './mock-sessions'
 
 const liveSession = '0192f0a0-0000-7000-8000-000000000600'
@@ -762,10 +761,7 @@ test.describe('accessibility of the sessions and the terminal', () => {
         if (name === 'session with a finished run') await expect(terminal(page, 1)).toContainText('finished')
         if (name === 'session with a live run')
           await expect(page.getByRole('status').filter({ hasText: 'Live' })).toBeVisible()
-        const result = await new AxeBuilder({ page }).analyze()
-        expect(
-          result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`),
-        ).toEqual([])
+        expect(await accessibilityFindings(page)).toEqual([])
       })
     }
   }

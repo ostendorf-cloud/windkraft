@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-import AxeBuilder from '@axe-core/playwright'
 import type { APIRequestContext, Page, Route } from '@playwright/test'
-import { apiOrigin, expect, signIn, taskId, test } from './fixtures'
+import { accessibilityFindings, apiOrigin, expect, signIn, taskId, test } from './fixtures'
 
 test.beforeEach(async ({ page: _page, context }) => {
   await signIn(context)
@@ -337,8 +336,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.goto('/en-US/tasks?state=running')
     await expect(page.getByRole('link', { name: /waits for a slot/ })).toBeVisible()
     await expect(page.getByTestId('status-running')).toBeVisible()
-    const result = await new AxeBuilder({ page }).analyze()
-    expect(result.violations).toEqual([])
+    expect(await accessibilityFindings(page)).toEqual([])
   })
 }
 
@@ -424,10 +422,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme })
     await page.goto('/en-US')
     await expect(page.getByTestId('overview-usage-chart').first()).toBeVisible()
-    const result = await new AxeBuilder({ page }).analyze()
-    expect(
-      result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`),
-    ).toEqual([])
+    expect(await accessibilityFindings(page)).toEqual([])
   })
 }
 
@@ -479,8 +474,7 @@ test.describe('what blocks runs', () => {
     }
     // The reason comes from a host: it stays text.
     await expect(banner.getByText('<b>no space</b>')).toBeVisible()
-    const axe = await new AxeBuilder({ page }).include('[data-testid="overview-blockers"]').analyze()
-    expect(axe.violations).toEqual([])
+    expect(await accessibilityFindings(page, '[data-testid="overview-blockers"]')).toEqual([])
   })
 
   test('nothing shows when nothing blocks', async ({ page }) => {

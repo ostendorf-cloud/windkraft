@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
+import AxeBuilder from '@axe-core/playwright'
 import { expect, test as base, type BrowserContext, type Page } from '@playwright/test'
 
 // The config of the suite sets E2E_API_URL to the free port it picked.
@@ -23,6 +24,23 @@ export async function expectFormFits(page: Page, label: string) {
     [element.closest('form')!, document.documentElement].map((box) => box.scrollWidth - box.clientWidth),
   )
   expect(overflow).toEqual([0, 0])
+}
+
+/**
+ * What axe finds on the page, or in the element `include`, one `<rule>: <targets>` for each violation.
+ *
+ * Transitions and animations are turned off first: an element that fades has colors in between that fail
+ * the contrast. The style stays until the next page load, so it also covers a toast that appears during the
+ * scan.
+ */
+export async function accessibilityFindings(page: Page, include?: string): Promise<string[]> {
+  await page.addStyleTag({
+    content: '*, *::before, *::after { transition: none !important; animation: none !important }',
+  })
+  const scan = new AxeBuilder({ page })
+  if (include) scan.include(include)
+  const { violations } = await scan.analyze()
+  return violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)
 }
 
 interface Options {
