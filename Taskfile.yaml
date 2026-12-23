@@ -199,6 +199,7 @@ tasks:
           - {pkg: ./internal/config, target: FuzzWebPath}
           - {pkg: ./internal/auth, target: FuzzCleanReturnTo}
           - {pkg: ./internal/runner/secrets, target: FuzzFilterCuts}
+          - {pkg: ./internal/runner/wire, target: FuzzParseCheckDetail}
         cmd: go test {{.ITEM.pkg}} -run '^$' -fuzz '^{{.ITEM.target}}$' -fuzztime={{.FUZZTIME}}
 
   check:go-lint:

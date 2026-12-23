@@ -12,6 +12,12 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 )
 
+// detailMarkers are the texts that begin an event of a detail.
+var detailMarkers = []string{
+	wire.CheckDetailFailed, wire.CheckDetailPassedOnRepeat, wire.CheckDetailAlsoPassed,
+	wire.CheckDetailRemoved, wire.CheckDetailConflict,
+}
+
 func TestParseCheckDetail(t *testing.T) {
 	const removed = "The merge queue removed the pull request: "
 	const conflict = "The pull request conflicts with its base branch, so GitHub runs no checks for it. Rebase the task branch onto the default branch, resolve the conflicts and push."
@@ -71,8 +77,11 @@ func TestParseCheckDetail(t *testing.T) {
 			removed + "merge_conflict.\nChecks failed: build\nAuto-merge was on and is now off.",
 			red("build"),
 		},
-		"an unknown text": {"pull request is closed", wire.CheckDetail{Reason: "other"}},
-		"nothing":         {"", wire.CheckDetail{Reason: "other"}},
+		// A job can be named like a marker. The two markers then share a space.
+		"a red check named like a marker": {"Checks failed: Passed on the repeat: x", red("Passed on the repeat: x")},
+		"queue: a reason like a marker":   {removed + "Passed on the repeat: x", wire.CheckDetail{Reason: "other"}},
+		"an unknown text":                 {"pull request is closed", wire.CheckDetail{Reason: "other"}},
+		"nothing":                         {"", wire.CheckDetail{Reason: "other"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if diff := cmp.Diff(tc.want, wire.ParseCheckDetail(tc.detail)); diff != "" {
@@ -94,10 +103,7 @@ func TestParseCheckDetailBoundsAHostileDetail(t *testing.T) {
 		}
 		return b.String()[:size]
 	}
-	markers := []string{
-		wire.CheckDetailFailed, wire.CheckDetailPassedOnRepeat, wire.CheckDetailAlsoPassed,
-		wire.CheckDetailRemoved, wire.CheckDetailConflict,
-	}
+	markers := detailMarkers
 	for name, detail := range map[string]string{
 		"many markers and commas": fill(func(i int) string {
 			return markers[i%len(markers)] + "n" + strconv.Itoa(i) + ",x,y,z,"
@@ -120,5 +126,49 @@ func TestParseCheckDetailBoundsAHostileDetail(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestParseCheckDetailTakesMarkersThatTouch(t *testing.T) {
+	for _, first := range detailMarkers {
+		for _, second := range detailMarkers {
+			// Also without the space two markers can share.
+			for _, detail := range []string{
+				first + second + "x",
+				strings.TrimSuffix(first, " ") + second + "x",
+				first + second + first + second,
+			} {
+				checkNamesAreBounded(t, detail, wire.ParseCheckDetail(detail))
+			}
+		}
+	}
+}
+
+// FuzzParseCheckDetail feeds the parser any text: whoever names a job of a
+// repository writes into a detail.
+func FuzzParseCheckDetail(f *testing.F) {
+	for _, first := range detailMarkers {
+		for _, second := range detailMarkers {
+			f.Add(first + second + "x, y (also red on main).")
+		}
+	}
+	f.Fuzz(func(t *testing.T, detail string) {
+		checkNamesAreBounded(t, detail, wire.ParseCheckDetail(detail))
+	})
+}
+
+func checkNamesAreBounded(t *testing.T, detail string, got wire.CheckDetail) {
+	t.Helper()
+	for _, names := range [][]string{got.Red, got.Repeated} {
+		if len(names) > wire.MaxCheckNames {
+			t.Errorf("ParseCheckDetail(%q): %d names", detail, len(names))
+		}
+		seen := map[string]bool{}
+		for _, n := range names {
+			if seen[n] {
+				t.Errorf("ParseCheckDetail(%q): the name %q comes twice", detail, n)
+			}
+			seen[n] = true
+		}
 	}
 }

@@ -130,7 +130,16 @@ func markersOf(detail string) []detailMark {
 		}
 	}
 	slices.SortFunc(marks, func(a, b detailMark) int { return cmp.Compare(a.pos, b.pos) })
-	return marks
+	// Two markers can share a space, as in a check named like a marker behind
+	// "Checks failed: ". The one that begins inside another is none.
+	end := 0
+	return slices.DeleteFunc(marks, func(m detailMark) bool {
+		if m.pos < end {
+			return true
+		}
+		end = m.pos + len(m.text)
+		return false
+	})
 }
 
 // nameSet keeps the first of each name, up to MaxCheckNames.
