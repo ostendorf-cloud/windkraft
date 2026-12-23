@@ -26,6 +26,12 @@ func (s *Setup) SetReconnect(settle, pause, limit time.Duration) {
 	s.reconnect = reconnectConfig{settle: settle, pause: pause, limit: limit, attempt: limit}
 }
 
+// KeyScript reads the key files of an account, for the test with a real shell.
+var KeyScript = keyScript
+
+// WritableMarker starts the line of KeyScript for a file that others can write.
+const WritableMarker = writableMarker
+
 // MatchScript is the search for Match blocks, for the test with a real shell.
 var MatchScript = matchScript
 

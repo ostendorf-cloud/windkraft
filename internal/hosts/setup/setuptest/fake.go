@@ -105,6 +105,9 @@ type Host struct {
 	Keys   map[string]string
 	// SudoUsers are the accounts that can use sudo.
 	SudoUsers map[string]bool
+	// KeyReads replaces the answer of the key script that reads the named authorized_keys file, and
+	// SudoLists that of sudo -l for the named account.
+	KeyReads, SudoLists map[string]hoststest.Answer
 	// RebootRequired says that an update waits for a reboot.
 	RebootRequired bool
 	// TableLoaded says that the table of windkraft is loaded.
@@ -142,7 +145,7 @@ func New() *Host {
 			"authenticationmethods": {"any"}, "authorizedkeyscommand": {"none"}, "trustedusercakeys": {"none"}, "pubkeyauthentication": {"yes"},
 		},
 		SshdWins: map[string]bool{}, Passwd: "root:x:0:0:root:/root:/bin/bash\ndaemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin\n",
-		Keys: map[string]string{}, SudoUsers: map[string]bool{}, Undo: map[string]string{}, backups: map[string]File{}, units: map[string]bool{},
+		Keys: map[string]string{}, KeyReads: map[string]hoststest.Answer{}, SudoLists: map[string]hoststest.Answer{}, SudoUsers: map[string]bool{}, Undo: map[string]string{}, backups: map[string]File{}, units: map[string]bool{},
 		OSRelease: "PRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\nID=debian\nVERSION_ID=\"13\"\n",
 	}
 }
@@ -749,6 +752,9 @@ func (f *Host) hardening(cmd string, mutate func()) (hoststest.Answer, bool) {
 	case strings.HasPrefix(cmd, "for f in "):
 		var b strings.Builder
 		for _, p := range fields(cmd[len("for f in "):strings.Index(cmd, "; do ")]) {
+			if a, in := f.KeyReads[p]; in {
+				return a, true
+			}
 			if c, in := f.Keys[p]; in {
 				b.WriteString(c + "\n")
 			}
@@ -756,6 +762,9 @@ func (f *Host) hardening(cmd string, mutate func()) (hoststest.Answer, bool) {
 		return hoststest.Answer{Out: b.String()}, true
 	case strings.HasPrefix(cmd, "LC_ALL=C sudo -n -l -U "):
 		name := strings.Trim(cmd[len("LC_ALL=C sudo -n -l -U "):], "'")
+		if a, in := f.SudoLists[name]; in {
+			return a, true
+		}
 		if f.SudoUsers[name] {
 			return hoststest.Answer{Out: "User " + name + " may run the following commands on host:\n    (ALL : ALL) ALL\n"}, true
 		}
