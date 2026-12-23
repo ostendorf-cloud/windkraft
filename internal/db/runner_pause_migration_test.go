@@ -25,8 +25,8 @@ func TestRunnerPauseMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := provider.UpTo(t.Context(), 102); err != nil {
-		t.Fatalf("migrate to 102: %v", err)
+	if _, err := provider.UpTo(t.Context(), 105); err != nil {
+		t.Fatalf("migrate to 105: %v", err)
 	}
 	exec := func(q string) {
 		t.Helper()
@@ -50,7 +50,7 @@ func TestRunnerPauseMigration(t *testing.T) {
 		 FROM waiting_tasks v JOIN tasks t ON t.id = v.task_id JOIN runners r ON r.id = t.runner_id`).Scan(&ok); err != nil || !ok {
 		t.Errorf("the waiting task after the upgrade: %v, %v", ok, err)
 	}
-	if _, err := provider.DownTo(t.Context(), 102); err != nil {
+	if _, err := provider.DownTo(t.Context(), 105); err != nil {
 		t.Fatalf("migrate down: %v", err)
 	}
 	if _, err := conn.ExecContext(t.Context(), `SELECT resumed_at FROM runners`); err == nil {
