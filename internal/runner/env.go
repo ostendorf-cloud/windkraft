@@ -38,9 +38,9 @@ func (e envAllow) allows(name string) bool {
 	if name == "TERM" || name == agent.EnvRunMarker || strings.HasPrefix(name, "WINDKRAFT_") {
 		return false
 	}
-	// The switch the runner sets in its own process, so its own calls of agy,
-	// such as the status command, keep it. It is no secret.
-	if name == agent.EnvAgyNoUpdate {
+	// The switches the runner sets in its own process, so its own calls of agy
+	// and Claude Code, such as the status command, keep them. They are no secrets.
+	if name == agent.EnvAgyNoUpdate || name == agent.EnvClaudeNoUpdate {
 		return true
 	}
 	if slices.Contains(e.extra, name) || matches(commonEnv, name) {

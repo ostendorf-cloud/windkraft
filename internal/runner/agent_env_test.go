@@ -76,7 +76,7 @@ func TestStatusEnvKeepsAgyFromUpdatingItself(t *testing.T) {
 func TestWithheldNamesTheVariablesNoAgentGets(t *testing.T) {
 	t.Parallel()
 	r := New(Options{Adapters: []agent.Adapter{agent.Claude{}, agent.Codex{}}, AgentEnv: []string{"NAMED"}})
-	got := r.withheld([]string{"PATH=/bin", "ANTHROPIC_API_KEY=1", "OPENAI_API_KEY=2", "NAMED=3", "AGY_CLI_DISABLE_AUTO_UPDATE=true", "GOPATH=/go", "MISE_GITHUB_TOKEN=4", "WINDKRAFT_RUNNER_TOKEN=5"})
+	got := r.withheld([]string{"PATH=/bin", "ANTHROPIC_API_KEY=1", "OPENAI_API_KEY=2", "NAMED=3", "AGY_CLI_DISABLE_AUTO_UPDATE=true", "DISABLE_AUTOUPDATER=1", "GOPATH=/go", "MISE_GITHUB_TOKEN=4", "WINDKRAFT_RUNNER_TOKEN=5"})
 	if want := []string{"GOPATH", "MISE_GITHUB_TOKEN"}; !slices.Equal(got, want) {
 		t.Errorf("withheld = %v, want %v", got, want)
 	}
@@ -161,6 +161,42 @@ func TestAgentEnvKeepsAgyFromUpdatingItself(t *testing.T) {
 				t.Errorf("entries = %v, want %v", got, want)
 			}
 		})
+	}
+}
+
+// A Claude Code of the installer of Anthropic updates itself without the switch.
+func TestAgentEnvKeepsClaudeCodeFromUpdatingItself(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		base []string
+	}{
+		{name: "not set on the host", base: []string{"PATH=/bin"}},
+		{name: "another value on the host", base: []string{"PATH=/bin", "DISABLE_AUTOUPDATER=0"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			env := agentEnv(tt.base, claudeAllow, workspace.Prepared{BriefFile: "/b", ResultFile: "/r"}, "", "", uuid.Nil)
+			var got []string
+			for _, kv := range env {
+				if strings.HasPrefix(kv, agent.EnvClaudeNoUpdate+"=") {
+					got = append(got, kv)
+				}
+			}
+			if want := []string{"DISABLE_AUTOUPDATER=1"}; !slices.Equal(got, want) {
+				t.Errorf("entries = %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+// The status and sign-in calls of Claude Code use this environment and must not update it.
+func TestStatusEnvKeepsClaudeCodeFromUpdatingItself(t *testing.T) {
+	t.Parallel()
+	entry := agent.EnvClaudeNoUpdate + "=" + agent.ClaudeNoUpdateValue
+	if got := statusEnv([]string{entry}, claudeAllow); !slices.Contains(got, entry) {
+		t.Errorf("%q is missing from %v", entry, got)
 	}
 }
 

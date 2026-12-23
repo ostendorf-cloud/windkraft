@@ -162,7 +162,7 @@ func (a *app) run(cmd *cobra.Command, _ []string) error {
 		return a.fail(err)
 	}
 	config.ScrubEnvironment() // the token must not reach git, gh or an agent
-	if err := keepAgyVersion(); err != nil {
+	if err := keepProgramVersions(); err != nil {
 		return a.fail(err)
 	}
 	logger := slog.New(slog.NewJSONHandler(a.stdout, &slog.HandlerOptions{Level: cfg.LogLevel}))
@@ -211,7 +211,7 @@ func (a *app) run(cmd *cobra.Command, _ []string) error {
 }
 
 func (a *app) check(cmd *cobra.Command, _ []string) error {
-	if err := keepAgyVersion(); err != nil {
+	if err := keepProgramVersions(); err != nil {
 		return a.fail(err)
 	}
 	file, err := a.file()
@@ -268,11 +268,14 @@ func (a *app) check(cmd *cobra.Command, _ []string) error {
 	return nil
 }
 
-// keepAgyVersion turns the self-update of agy off in the environment of the runner, so every
-// program the runner starts inherits it.
-func keepAgyVersion() error {
+// keepProgramVersions turns the self-updates of agy and Claude Code off in the environment of
+// the runner, so every program the runner starts inherits it.
+func keepProgramVersions() error {
 	if err := os.Setenv(agent.EnvAgyNoUpdate, agent.AgyNoUpdateValue); err != nil {
 		return fmt.Errorf("turn off the self-update of agy: %w", err)
+	}
+	if err := os.Setenv(agent.EnvClaudeNoUpdate, agent.ClaudeNoUpdateValue); err != nil {
+		return fmt.Errorf("turn off the self-update of Claude Code: %w", err)
 	}
 	return nil
 }
