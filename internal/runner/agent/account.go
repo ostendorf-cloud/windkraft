@@ -35,6 +35,30 @@ func loginEnv(env []string, dirVar, dir string, override []string) []string {
 	return append(out, dirVar+"="+dir)
 }
 
+// claudeLoginVars are the variables that give Claude Code another login than the one of its
+// directory: keys, tokens and where to read them, identity federation, and the switches to another
+// provider. Checked against Claude Code 2.1.354 with `claude auth status`.
+var claudeLoginVars = []string{
+	"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_AWS_API_KEY", "ANTHROPIC_CONFIG_DIR", "ANTHROPIC_CUSTOM_HEADERS",
+	"ANTHROPIC_FOUNDRY_API_KEY", "ANTHROPIC_FOUNDRY_AUTH_TOKEN",
+	"ANTHROPIC_FEDERATION_RULE_ID", "ANTHROPIC_IDENTITY_TOKEN", "ANTHROPIC_IDENTITY_TOKEN_FILE",
+	"ANTHROPIC_ORGANIZATION_ID", "ANTHROPIC_PROFILE", "ANTHROPIC_UNIX_SOCKET", "ANTHROPIC_WORKSPACE_ID",
+	"CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR", "CLAUDE_CODE_GATEWAY_TOKEN_FILE_DESCRIPTOR",
+	"CLAUDE_CODE_HFI_BEARER_TOKEN", "CLAUDE_CODE_HOST_CREDS_FILE",
+	"CLAUDE_CODE_OAUTH_REFRESH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR",
+	"CLAUDE_CODE_SESSIONS_OAUTH_TOKEN", "CLAUDE_CODE_SESSION_ACCESS_TOKEN",
+	"CLAUDE_CODE_WEBSOCKET_AUTH_FILE_DESCRIPTOR",
+	"CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD", "CLAUDE_CODE_USE_BEDROCK",
+	"CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_GATEWAY_AUTH", "CLAUDE_CODE_USE_MANTLE", "CLAUDE_CODE_USE_VERTEX",
+}
+
+// codexLoginVars are the same for Codex: the keys, an access token and workload identity. They are
+// not codexKeys, which also tell that the default login uses an API key.
+var codexLoginVars = append([]string{
+	"CODEX_ACCESS_TOKEN", "OPENAI_FEDERATION_RULE_ID", "OPENAI_IDENTITY_TOKEN_FILE",
+	"OPENAI_IDENTITY_TOKEN_SOURCE", "OPENAI_SPIFFE_AUDIENCE", "OPENAI_WORKLOAD_IDENTITY_CONTEXT",
+}, codexKeys...)
+
 // ForLogin returns Claude Code with the login in dir. The status line of the
 // account has a file of its own, so the limits of two accounts stay apart.
 func (c Claude) ForLogin(dir string) Adapter {
@@ -49,8 +73,7 @@ func (c Claude) ForLogin(dir string) Adapter {
 
 // LoginEnv sets CLAUDE_CONFIG_DIR for an account with a login of its own.
 func (c Claude) LoginEnv(env []string) []string {
-	return loginEnv(env, "CLAUDE_CONFIG_DIR", c.Dir,
-		[]string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX"})
+	return loginEnv(env, "CLAUDE_CONFIG_DIR", c.Dir, claudeLoginVars)
 }
 
 // ForLogin returns Codex with the login in dir.
@@ -61,5 +84,5 @@ func (c Codex) ForLogin(dir string) Adapter {
 
 // LoginEnv sets CODEX_HOME for an account with a login of its own.
 func (c Codex) LoginEnv(env []string) []string {
-	return loginEnv(env, "CODEX_HOME", c.Dir, codexKeys)
+	return loginEnv(env, "CODEX_HOME", c.Dir, codexLoginVars)
 }
