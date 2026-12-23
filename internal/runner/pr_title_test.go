@@ -15,7 +15,10 @@ import (
 
 // titleRun reports a result that was left in the workspace and returns the
 // answer of the runner and the number of gh calls.
-type titleAnswer struct{ result, err *string }
+type titleAnswer struct {
+	result, err    *string
+	movedTipPushed *bool
+}
 
 func titleRun(t *testing.T, result, title string) (fin titleAnswer, calls int) {
 	t.Helper()
@@ -28,7 +31,7 @@ func titleRun(t *testing.T, result, title string) (fin titleAnswer, calls int) {
 	t.Setenv("FAKE_AGENT_DIR", agentDir)
 	g := newRig(t)
 	_, f := runOne(t, g, "mode=ok\n")
-	fin.result, fin.err = f.Result, f.Error
+	fin.result, fin.err, fin.movedTipPushed = f.Result, f.Error, f.MovedTipPushed
 	return fin, callCount(dir)
 }
 
@@ -38,6 +41,10 @@ func TestPullRequestTitleWithATaskNumberDropsTheResult(t *testing.T) {
 	fin, _ := titleRun(t, openedResult, "feat: x (#584)")
 	if fin.result != nil || fin.err == nil || !strings.Contains(*fin.err, "the pull request title breaks the rule") || !strings.Contains(*fin.err, `never holds "#<digits>"`) {
 		t.Fatalf("got result %v, error %v", fin.result, fin.err)
+	}
+	// The server learns that the change arrived, though it gets no result.
+	if fin.movedTipPushed == nil || !*fin.movedTipPushed {
+		t.Errorf("moved_tip_pushed = %v, want true", fin.movedTipPushed)
 	}
 }
 

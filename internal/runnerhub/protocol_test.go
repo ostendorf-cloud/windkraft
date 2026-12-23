@@ -366,12 +366,15 @@ func TestRunWithOutput(t *testing.T) {
 	}
 	exit := 0
 	result := `{"outcome":"done"}`
-	pushed := false
-	c.sendJSON(wire.Finished{Type: wire.TypeFinished, RunID: s.RunID, ExitCode: &exit, OutputSize: off, Result: &result, Pushed: &pushed})
+	pushed, movedTipPushed := false, true
+	c.sendJSON(wire.Finished{Type: wire.TypeFinished, RunID: s.RunID, ExitCode: &exit, OutputSize: off, Result: &result, Pushed: &pushed, MovedTipPushed: &movedTipPushed})
 
 	call := recv(t, e.reports.finished, "RunFinished")
 	if call.Info.Pushed == nil || *call.Info.Pushed {
 		t.Errorf("pushed of the finished run = %v", call.Info.Pushed)
+	}
+	if call.Info.MovedTipPushed == nil || !*call.Info.MovedTipPushed {
+		t.Errorf("moved_tip_pushed of the finished run = %v", call.Info.MovedTipPushed)
 	}
 	if call.RunID != s.RunID || call.Info.OutputSize != 20 || call.Info.ExitCode == nil || *call.Info.ExitCode != 0 ||
 		call.Info.Result == nil || *call.Info.Result != result {

@@ -3,6 +3,7 @@
 package resourcetest
 
 import (
+	"net/http"
 	"testing"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
@@ -30,8 +31,13 @@ func sentBack(t *testing.T) *walker {
 func (w *walker) finishWith(result string, moved *bool) {
 	w.t.Helper()
 	zero := 0
+	w.finishFrame(engine.RunFinished{ExitCode: &zero, Result: &result, BranchMoved: moved})
+}
+
+// finishFrame ends the running run with all that the runner reports.
+func (w *walker) finishFrame(fin engine.RunFinished) {
+	w.t.Helper()
 	start := w.e.hub.lastStart(w.t)
-	fin := engine.RunFinished{ExitCode: &zero, Result: &result, BranchMoved: moved}
 	if err := w.e.svc.Reports().RunFinished(w.t.Context(), start.RunID, fin); err != nil {
 		w.t.Fatalf("RunFinished: %v", err)
 	}
@@ -113,5 +119,84 @@ func TestAnUnchangedBranchAfterAReturnIsNotAccepted(t *testing.T) {
 		w.at("implement", "running")
 		w.finishWith(okResult("implemented"), &still)
 		w.at("review", "waiting")
+	})
+}
+
+// A run that pushed a change and was then refused counts for the runs after it:
+// the repeat starts on the fix and has nothing left to commit.
+func TestAPushedChangeOfARefusedRunCountsForTheRepeat(t *testing.T) {
+	t.Parallel()
+	yes, no, zero := true, false, 0
+	unknown, valid := okResult("no_such_outcome"), okResult("implemented")
+	title := "the pull request title breaks the rule"
+	refused := engine.RunFinished{ExitCode: &zero, Result: &unknown, BranchMoved: &yes, Pushed: &yes, MovedTipPushed: &yes}
+	still := engine.RunFinished{ExitCode: &zero, Result: &valid, BranchMoved: &no, Pushed: &yes, MovedTipPushed: &no}
+
+	// repeat ends the next run of the step without a new commit.
+	repeat := func(w *walker) {
+		w.t.Helper()
+		w.e.tick()
+		w.at("implement", "running")
+		w.finishFrame(still)
+	}
+
+	for _, tt := range []struct {
+		name  string
+		first engine.RunFinished
+	}{
+		{"an unknown outcome", refused},
+		{"a frame without a result, as after a bad title", engine.RunFinished{ExitCode: &zero, Error: &title, BranchMoved: &yes, Pushed: &yes, MovedTipPushed: &yes}},
+		{"an interrupted run", engine.RunFinished{Interrupted: true, BranchMoved: &yes, Pushed: &yes, MovedTipPushed: &yes}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			w := sentBack(t)
+			w.finishFrame(tt.first)
+			repeat(w)
+			w.at("review", "waiting")
+		})
+	}
+
+	t.Run("a retry of a person after two refused runs", func(t *testing.T) {
+		t.Parallel()
+		w := sentBack(t)
+		w.finishFrame(refused)
+		w.e.tick()
+		bad := refused
+		bad.BranchMoved, bad.MovedTipPushed = &no, &no
+		w.finishFrame(bad)
+		if got := w.e.getTask(w.task); got.State != gen.TaskState("needs_attention") {
+			t.Fatalf("after two refused runs: %+v", got)
+		}
+		decode[gen.Task](t, w.e.do(http.MethodPost, "/tasks/"+w.task.String()+"/retry", nil), http.StatusOK)
+		repeat(w)
+		w.at("review", "waiting")
+	})
+
+	t.Run("a tip that did not reach the remote does not count", func(t *testing.T) {
+		t.Parallel()
+		w := sentBack(t)
+		lost := refused
+		// The branch is on the remote from an earlier run, the new tip is not.
+		lost.MovedTipPushed = &no
+		w.finishFrame(lost)
+		repeat(w)
+		got := w.e.getTask(w.task)
+		if got.State != gen.TaskState("needs_attention") || *got.AttentionReason != gen.AttentionReason("run_failed") {
+			t.Errorf("task = %+v", got)
+		}
+	})
+
+	t.Run("a change from before the last return does not count", func(t *testing.T) {
+		t.Parallel()
+		w := sentBack(t)
+		fixed := refused
+		fixed.Result = &valid
+		w.finishFrame(fixed)
+		w.agentStep("review", `{"outcome":"changes_requested","comment":"Still no test of the empty page."}`)
+		w.settle()
+		w.at("implement", "running")
+		w.finishFrame(still)
+		w.at("implement", "waiting")
 	})
 }

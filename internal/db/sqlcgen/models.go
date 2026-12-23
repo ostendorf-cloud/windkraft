@@ -426,6 +426,7 @@ type Run struct {
 	Release                  *string
 	RulesHash                *string
 	WorkflowRevision         *int32
+	MovedTipPushed           bool
 }
 
 type RunRecording struct {

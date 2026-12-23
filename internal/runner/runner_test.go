@@ -179,6 +179,9 @@ func TestFinishedSaysWhetherTheBranchMoved(t *testing.T) {
 			if fin.BranchMoved == nil || *fin.BranchMoved != tt.want {
 				t.Fatalf("branch_moved = %v, want %v", fin.BranchMoved, tt.want)
 			}
+			if fin.MovedTipPushed == nil || *fin.MovedTipPushed != tt.want {
+				t.Fatalf("moved_tip_pushed = %v, want %v", fin.MovedTipPushed, tt.want)
+			}
 		})
 	}
 }
@@ -200,6 +203,31 @@ func TestFinishedCountsUnpushedCommitsOfAnEarlierRunAsMoved(t *testing.T) {
 	fin = g.srv.waitFinished(second.RunID, 1)
 	if fin.BranchMoved == nil || !*fin.BranchMoved {
 		t.Fatalf("second run: branch_moved = %v, want true", fin.BranchMoved)
+	}
+}
+
+// The branch is on the remote from the first run, the commit of the second is not.
+func TestFinishedDoesNotCountATipTheRemoteRefused(t *testing.T) {
+	t.Parallel()
+	g := newRig(t)
+	first, _ := runOne(t, g, "mode=ok\n")
+	worktree, err := g.ws.WorktreeDir(first.TaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.git(worktree, "commit", "--quiet", "--allow-empty", "-m", "feat: work the remote refuses")
+	hook := filepath.Join(g.remote, "hooks", "pre-receive")
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil { //nolint:gosec // a hook has to run
+		t.Fatal(err)
+	}
+	second := newStart("mode=ok_no_commit\n", func(s *wire.Start) { s.TaskID = first.TaskID })
+	g.srv.send(second)
+	fin := g.srv.waitFinished(second.RunID, 1)
+	if fin.Error == nil || !strings.Contains(*fin.Error, "push the branch") {
+		t.Fatalf("error = %v, want a failed push", fin.Error)
+	}
+	if fin.BranchMoved == nil || !*fin.BranchMoved || fin.MovedTipPushed == nil || *fin.MovedTipPushed {
+		t.Fatalf("branch_moved = %v, moved_tip_pushed = %v, want true and false", fin.BranchMoved, fin.MovedTipPushed)
 	}
 }
 

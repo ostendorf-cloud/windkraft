@@ -281,9 +281,10 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, fin R
 		tx.Publish(events.Event{Kind: events.KindRun, ID: runID, TaskID: &taskID, ProjectID: &row.ProjectID})
 		exit := toInt32(fin.ExitCode)
 		identity := diffIdentity(fin)
+		movedTipPushed := fin.MovedTipPushed != nil && *fin.MovedTipPushed
 
 		end := func(state string, outcome *string, f *failure) error {
-			p := sqlcgen.EndRunParams{ID: runID, State: state, Outcome: outcome, ExitCode: exit, DiffIdentity: identity}
+			p := sqlcgen.EndRunParams{ID: runID, State: state, Outcome: outcome, ExitCode: exit, DiffIdentity: identity, MovedTipPushed: movedTipPushed}
 			if f != nil {
 				p.FailureDetail = &f.detail
 				if state == "failed" {
@@ -328,7 +329,7 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, fin R
 			if fin.Error != nil && *fin.Error != "" {
 				detail = bound(*fin.Error)
 			}
-			if err := tx.endRun(ctx, sqlcgen.EndRunParams{ID: runID, State: "lost", ExitCode: exit, FailureDetail: &detail}); err != nil {
+			if err := tx.endRun(ctx, sqlcgen.EndRunParams{ID: runID, State: "lost", ExitCode: exit, FailureDetail: &detail, MovedTipPushed: movedTipPushed}); err != nil {
 				return err
 			}
 			return r.move(ctx, tx, row, snap, steps, Command{Kind: CmdRunFailed, RunID: &runID, Detail: detail, Interrupted: true})
@@ -392,7 +393,9 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, fin R
 // checkBranchMoved refuses the outcome of an agent step that another agent or
 // check step sent back when the branch tip did not move: the findings stay
 // unanswered. The step ends with blocked to dispute a finding. A runner that
-// did not say, a return from a person and a blocked result are not checked.
+// did not say, a return from a person and a blocked result are not checked. An
+// unmoved tip is accepted when an earlier run of the step pushed a change since
+// the return, for example a run whose result was refused.
 func checkBranchMoved(ctx context.Context, q *sqlcgen.Queries, taskID uuid.UUID, steps []gen.Step, step gen.Step, res gen.AgentResult, moved *bool) error {
 	if moved == nil || *moved || res.Outcome == workflow.BlockedOutcome || step.Type != gen.StepTypeAgent {
 		return nil
@@ -403,6 +406,14 @@ func checkBranchMoved(ctx context.Context, q *sqlcgen.Queries, taskID uuid.UUID,
 	}
 	ret, ok := returnOf(commentsOf(rows), steps, step.Key)
 	if !ok || (ret.FromType != gen.StepTypeAgent && ret.FromType != gen.StepTypeCheck) {
+		return nil
+	}
+	// The current run has not ended yet, so it never counts itself.
+	pushed, err := q.StepPushedSince(ctx, sqlcgen.StepPushedSinceParams{TaskID: taskID, StepKey: step.Key, Since: ret.Comment.At})
+	if err != nil {
+		return fmt.Errorf("look for a pushed change of the step: %w", err)
+	}
+	if pushed {
 		return nil
 	}
 	return &errInvalidResult{fmt.Sprintf(

@@ -1343,6 +1343,16 @@ func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, ps *os.Pro
 		}
 	}
 	fin.Result = result
+	// After the push, and for every ended run: the agent may have pushed the
+	// branch itself before its run failed.
+	if fin.BranchMoved != nil {
+		if unpushed, err := r.o.Workspace.Unpushed(ctx, f.TaskID, f.Branch, f.DefaultBranch); err != nil {
+			run.log.Warn("look whether the tip of the task branch is on the remote", "error", err)
+		} else {
+			pushed := *fin.BranchMoved && !unpushed
+			fin.MovedTipPushed = &pushed
+		}
+	}
 
 	// Only what the monitor saw while the agent ran counts. An agent that
 	// timed out, was stopped, crashed or was shut down is never read for a limit.

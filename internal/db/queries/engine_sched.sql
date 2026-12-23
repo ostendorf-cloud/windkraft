@@ -128,10 +128,21 @@ WHERE id = @id AND state = 'starting';
 -- name: EndRun :one
 UPDATE runs
 SET state = @state, outcome = @outcome, failure = @failure, failure_detail = @failure_detail,
-    exit_code = @exit_code, diff_identity = @diff_identity, read_token_hash = NULL, ended_at = now(), updated_at = now()
+    exit_code = @exit_code, diff_identity = @diff_identity, moved_tip_pushed = @moved_tip_pushed,
+    read_token_hash = NULL, ended_at = now(), updated_at = now()
 WHERE runs.id = @id AND runs.state IN ('starting', 'running')
 RETURNING state, failure, created_at, started_at, ended_at,
           (SELECT s.agent_type FROM sessions s WHERE s.id = runs.session_id)::text AS agent_type;
+
+-- name: StepPushedSince :one
+-- Whether a run of a step that started at or after a time moved the tip of the
+-- task branch and left that tip on the remote.
+SELECT EXISTS (
+    SELECT 1
+    FROM runs r
+    JOIN sessions s ON s.id = r.session_id
+    WHERE s.task_id = @task_id::uuid AND s.step_key = @step_key AND r.moved_tip_pushed AND r.created_at >= @since
+);
 
 -- name: GetRunnerReadAccess :one
 SELECT read_access FROM runners WHERE id = @id AND deleted_at IS NULL;

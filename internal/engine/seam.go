@@ -187,6 +187,9 @@ type RunFinished struct {
 	// Pushed tells whether the branch of the task is on the remote after the
 	// run. Nil counts as pushed.
 	Pushed *bool
+	// MovedTipPushed tells that the tip moved and that the remote branch holds
+	// it after the run. Nil when the runner did not say.
+	MovedTipPushed *bool
 	// DiffIdentity is the identity of the hand-written diff of the branch. Nil
 	// when the runner did not say.
 	DiffIdentity *string
