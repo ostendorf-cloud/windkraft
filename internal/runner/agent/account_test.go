@@ -55,7 +55,6 @@ func TestAFurtherAccountGetsNoLoginVariableOfTheService(t *testing.T) {
 	}
 }
 
-// An access token is no API key: the kind of the default login keeps its meaning.
 func TestTheDefaultLoginKeepsItsEnvironment(t *testing.T) {
 	t.Parallel()
 	env := []string{"ANTHROPIC_CONFIG_DIR=/profiles", "CLAUDE_SECURESTORAGE_CONFIG_DIR=/store"}
