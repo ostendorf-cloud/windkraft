@@ -10,6 +10,7 @@ import {
   endingSlots,
   otherKey,
   slotsToday,
+  utcTickLines,
   utcTime,
 } from '../app/utils/activity'
 
@@ -19,6 +20,22 @@ describe('utcTime', () => {
   it('names a moment in UTC, and a day without a time', () => {
     expect(utcTime('en-US', '2026-12-21T22:15:00Z')).toMatch(/^12\/21\/26, 10:15\sPM$/)
     expect(utcTime('en-US', '2026-12-21T22:15:00Z', true)).toBe('12/21/26')
+  })
+})
+
+describe('utcTickLines', () => {
+  const at = '2026-12-21T22:15:00Z'
+
+  it('puts the date and the time of a moment in UTC on two lines', () => {
+    const [date, time] = utcTickLines('en-US', at)
+    expect(date).toBe('12/21/26')
+    expect(time).toMatch(/^10:15\sPM$/)
+    expect(utcTickLines('de-DE', at)).toEqual(['21.12.26', '22:15'])
+  })
+
+  it('gives a day without a time', () => {
+    expect(utcTickLines('en-US', at, true)).toEqual(['12/21/26'])
+    expect(utcTickLines('de-DE', at, true)).toEqual(['21.12.26'])
   })
 })
 

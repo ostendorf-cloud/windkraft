@@ -141,6 +141,7 @@ describe('useFormat for the metrics', () => {
 
 describe('chartGeometry', () => {
   const minute = 60_000
+  const width = 600
   it('draws a line from the left to the right edge of the plot', () => {
     const g = chartGeometry(
       [
@@ -150,11 +151,12 @@ describe('chartGeometry', () => {
       ],
       100,
       60,
+      width,
     )
     const bottom = chartBox.height - chartBox.bottom
     expect(g.yMax).toBe(100)
     expect(g.path).toBe(
-      `M${chartBox.left} ${bottom} L${(chartBox.left + chartBox.width - chartBox.right) / 2} ${(bottom + chartBox.top) / 2} L${chartBox.width - chartBox.right} ${chartBox.top}`,
+      `M${chartBox.left} ${bottom} L${(chartBox.left + width - chartBox.right) / 2} ${(bottom + chartBox.top) / 2} L${width - chartBox.right} ${chartBox.top}`,
     )
     expect(g.yTicks.map((t) => t.value)).toEqual([0, 50, 100])
     expect(g.xTicks.map((t) => t.at)).toEqual([0, minute, 2 * minute])
@@ -169,6 +171,7 @@ describe('chartGeometry', () => {
       ],
       null,
       60,
+      width,
     )
     expect(g.path.match(/M/g)).toHaveLength(2)
     const dot = g.path.split(' M')[1]!
@@ -177,14 +180,14 @@ describe('chartGeometry', () => {
   })
 
   it('fits the axis to the data when it has no fixed top, and copes with no data', () => {
-    expect(chartGeometry([{ x: 0, y: 10 }], null, 60).yMax).toBeCloseTo(11)
-    const none = chartGeometry([], null, 60)
+    expect(chartGeometry([{ x: 0, y: 10 }], null, 60, width).yMax).toBeCloseTo(11)
+    const none = chartGeometry([], null, 60, width)
     expect(none.path).toBe('')
     expect(none.xTicks).toEqual([])
     expect(none.yMax).toBe(1)
   })
 
   it('lets data above a fixed top push the top up, so the line stays inside', () => {
-    expect(chartGeometry([{ x: 0, y: 30 }], 20, 60).yMax).toBe(30)
+    expect(chartGeometry([{ x: 0, y: 30 }], 20, 60, width).yMax).toBe(30)
   })
 })

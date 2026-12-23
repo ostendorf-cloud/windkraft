@@ -86,6 +86,13 @@ export function utcTime(locale: string, at: number | string, dayOnly = false): s
   }).format(new Date(at))
 }
 
+/** A moment at the time axis of a graph in UTC: the date, and the time on a second line. */
+export function utcTickLines(locale: string, at: number | string, dayOnly = false): string[] {
+  const date = utcTime(locale, at, true)
+  if (dayOnly) return [date]
+  return [date, new Intl.DateTimeFormat(locale, { timeStyle: 'short', timeZone: 'UTC' }).format(new Date(at))]
+}
+
 /** The start of every bucket of the range, also the ones without a run. */
 export function activityStarts(range: AnsweredRange): number[] {
   const out: number[] = []

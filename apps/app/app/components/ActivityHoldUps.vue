@@ -39,6 +39,8 @@ const failed = (q: { data: { value: unknown }; status: { value: string } }) =>
 const decimal = (value: number) =>
   new Intl.NumberFormat(locale.value, { maximumFractionDigits: 2 }).format(value)
 const timeFor = (bucket: string | undefined) => (at: number) => utcTime(locale.value, at, bucket === '1d')
+const tickFor = (bucket: string | undefined) => (at: number) =>
+  utcTickLines(locale.value, at, bucket === '1d')
 
 // Open tasks by state.
 const taskData = computed(() => tasks.data.value)
@@ -56,6 +58,7 @@ const taskTop = computed(() =>
   countTop(Math.max(0, ...taskBuckets.value.map((b) => Object.values(b.values).reduce((a, v) => a + v, 0)))),
 )
 const taskTime = computed(() => timeFor(taskData.value?.bucket))
+const taskTick = computed(() => tickFor(taskData.value?.bucket))
 function taskTip(bucket: number, key: string): string {
   const slot = taskBuckets.value[bucket]!
   return [
@@ -155,6 +158,7 @@ const liveTop = computed(() =>
   ),
 )
 const liveTime = computed(() => timeFor(liveData.value?.bucket))
+const liveTick = computed(() => tickFor(liveData.value?.bucket))
 function liveTip(bucket: number, key: string): string {
   const slot = liveBuckets.value[bucket]!
   const name = liveSeries.value.find((s) => s.key === key)?.label ?? ''
@@ -177,6 +181,7 @@ const loads = computed(() => {
   return [of('cpu'), of('memory'), of('quota')]
 })
 const loadTime = computed(() => timeFor(resources.data.value?.bucket))
+const loadTick = computed(() => tickFor(resources.data.value?.bucket))
 
 // Opened and closed per day, which has other buckets and so no marker.
 const days = computed(() => taskData.value?.days ?? [])
@@ -191,6 +196,7 @@ const daySeries = computed(() =>
 const dayBuckets = computed(() => days.value.map((d) => Date.parse(d.date)))
 const dayTop = computed(() => countTop(Math.max(0, ...daySeries.value.flatMap((s) => s.values))))
 const dayTime = (at: number) => utcTime(locale.value, at, true)
+const dayTick = (at: number) => utcTickLines(locale.value, at, true)
 </script>
 
 <template>
@@ -250,6 +256,7 @@ const dayTime = (at: number) => utcTime(locale.value, at, true)
           :chart-label="t('activity.tasks.chartLabel')"
           :caption="t('activity.tasks.caption')"
           :time-label="taskTime"
+          :tick-label="taskTick"
           :format="decimal"
           :format-tick="decimal"
           :top="taskTop"
@@ -320,6 +327,7 @@ const dayTime = (at: number) => utcTime(locale.value, at, true)
           :chart-label="t('activity.live.slotsChartLabel')"
           :caption="t('activity.live.caption')"
           :time-label="liveTime"
+          :tick-label="liveTick"
           :format="decimal"
           :format-tick="decimal"
           :top="liveTop"
@@ -353,6 +361,7 @@ const dayTime = (at: number) => utcTime(locale.value, at, true)
             :chart-label="t(`activity.${load.key}.chartLabel`)"
             :caption="t(`activity.${load.key}.title`)"
             :time-label="loadTime"
+            :tick-label="loadTick"
             :format="format.percent"
             :top="100"
             :marked="marked"
@@ -384,6 +393,7 @@ const dayTime = (at: number) => utcTime(locale.value, at, true)
           :chart-label="t('activity.days.chartLabel')"
           :caption="t('activity.days.title')"
           :time-label="dayTime"
+          :tick-label="dayTick"
           :format="format.number"
           :top="dayTop"
         />

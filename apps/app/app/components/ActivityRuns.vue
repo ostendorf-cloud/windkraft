@@ -63,6 +63,8 @@ function retry() {
 // Each graph names its times by the bucket of the answer it draws.
 const liveTime = (at: number) => utcTime(locale.value, at, data.value?.bucket === '1d')
 const endingTime = (at: number) => utcTime(locale.value, at, ended.value?.bucket === '1d')
+const liveTick = (at: number) => utcTickLines(locale.value, at, data.value?.bucket === '1d')
+const endingTick = (at: number) => utcTickLines(locale.value, at, ended.value?.bucket === '1d')
 const decimal = (value: number) =>
   new Intl.NumberFormat(locale.value, { maximumFractionDigits: 2 }).format(value)
 
@@ -216,6 +218,7 @@ function endingTip(bucket: number, key: string): string {
               :chart-label="t('activity.live.chartLabel', { peak })"
               :caption="t('activity.live.caption')"
               :time-label="liveTime"
+              :tick-label="liveTick"
               :format="decimal"
               :format-tick="decimal"
               :top="liveTop"
@@ -224,7 +227,7 @@ function endingTip(bucket: number, key: string): string {
               :columns="liveColumns"
             />
           </template>
-          <UiSkeleton v-else-if="activity.status.value === 'pending'" class="h-48" />
+          <UiSkeleton v-else-if="activity.status.value === 'pending'" class="h-46" />
         </UiCardContent>
       </UiCard>
 
@@ -246,13 +249,14 @@ function endingTip(bucket: number, key: string): string {
               :chart-label="t('activity.endings.chartLabel', { count: format.number(endingTotal) })"
               :caption="t('activity.endings.caption')"
               :time-label="endingTime"
+              :tick-label="endingTick"
               :format="format.number"
               :format-tick="format.number"
               :top="endingsTop"
               :tip="endingTip"
             />
           </template>
-          <UiSkeleton v-else-if="endings.status.value === 'pending'" class="h-48" />
+          <UiSkeleton v-else-if="endings.status.value === 'pending'" class="h-46" />
         </UiCardContent>
       </UiCard>
     </template>

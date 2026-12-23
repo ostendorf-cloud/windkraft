@@ -34,7 +34,7 @@ const { t } = useI18n()
           }}</UiButton>
         </UiAlertDescription>
       </UiAlert>
-      <UiSkeleton v-else-if="pending" class="h-48" />
+      <UiSkeleton v-else-if="pending" class="h-46" />
       <slot v-else />
     </UiCardContent>
   </UiCard>
