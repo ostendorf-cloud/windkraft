@@ -162,7 +162,8 @@ const runTimeRows = computed(() =>
 // Usage rests only on the runs that reported it, so each value says how many did.
 const usageRows = computed(() =>
   costTable((cost) => {
-    if (cost.runs === 0) return plain(t('activity.results.noUsage'))
+    // Without a repeat there is no run that could report usage.
+    if (cost.runs === 0) return plain(t('activity.results.noRepeats'))
     const reported = t(
       'activity.results.withUsage',
       {

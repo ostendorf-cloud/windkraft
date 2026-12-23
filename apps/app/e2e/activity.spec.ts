@@ -255,6 +255,23 @@ test('the cost of repeats is split, and usage says how many runs reported it', a
   await expect(row).toContainText('0 of 1 run reported usage')
 })
 
+test('a group without a repeat says so instead of missing usage', async ({ page }) => {
+  await page.route(/\/v1\/runs\/statistics\?/, async (route) => {
+    const response = await route.fetch()
+    const body = JSON.parse(await response.text()) as {
+      groups: { repeated: Record<string, { runs: number; runs_with_usage: number }> }[]
+    }
+    for (const part of Object.values(body.groups[1]!.repeated))
+      Object.assign(part, { runs: 0, runs_with_usage: 0 })
+    await route.fulfill({ response, json: body })
+  })
+  await page.goto('/en-US/activity?view=results')
+  const usage = page.getByTestId('results-repeats').getByRole('table').nth(2)
+  const row = usage.getByRole('row', { name: /Review/ })
+  await expect(row).toContainText('No repeated runs')
+  await expect(row).not.toContainText('Not reported')
+})
+
 test('the failures of a runner lead to their tasks, and back without a filter', async ({ page }) => {
   await page.goto('/en-US/activity?view=results')
   const request = page.waitForRequest((r) => r.url().includes('/v1/runs/statistics/tasks'))

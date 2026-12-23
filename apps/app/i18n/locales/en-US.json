@@ -2229,6 +2229,7 @@
       "afterFailure": "After a failure",
       "anotherRound": "For another round",
       "noUsage": "Not reported",
+      "noRepeats": "No repeated runs",
       "findings": {
         "title": "Findings of agents",
         "text": "Tasks that agents filed in this period. Rejected means canceled. Its share is of the tasks that are finished or canceled.",

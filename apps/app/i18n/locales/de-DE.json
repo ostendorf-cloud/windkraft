@@ -2229,6 +2229,7 @@
       "afterFailure": "Nach Fehlschlag",
       "anotherRound": "Für weitere Runde",
       "noUsage": "Nicht gemeldet",
+      "noRepeats": "Keine wiederholten Läufe",
       "findings": {
         "title": "Befunde der Agenten",
         "text": "Aufgaben, die Agenten in diesem Zeitraum angelegt haben. Abgelehnt heißt abgebrochen. Der Anteil bezieht sich auf die fertigen und abgebrochenen Aufgaben.",
