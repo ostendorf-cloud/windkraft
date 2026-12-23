@@ -162,13 +162,32 @@ func (a *app) statistics(out gen.RunStatistics) error {
 		return err
 	}
 
-	_, _ = fmt.Fprintln(a.stdout, "\nRuns and the cost of repeats")
+	_, _ = fmt.Fprintln(a.stdout, "\nRuns")
 	w = a.table()
-	_, _ = fmt.Fprintf(w, "%s\tRUNS\tFAILED\tSHARE\tREPEATED\tAFTER FAILURE\tRUN TIME\tSHARE\tCOST USD\tSHARE\tWITH USAGE\n", head)
+	_, _ = fmt.Fprintf(w, "%s\tRUNS\tFAILED\tSHARE\n", head)
 	for _, r := range rows {
-		c := r.n.Repeated.Total
-		_, _ = fmt.Fprintf(w, "%s\t%d\t%d\t%s\t%d\t%d\t%s\t%s\t%.2f\t%s\t%d of %d\n", r.name, r.n.Runs, r.n.FailedRuns, shareOf(r.n.FailedShare),
-			c.Runs, r.n.Repeated.AfterFailure.Runs, seconds(c.RunSeconds), shareOf(c.RunSecondsShare), c.CostUsd, shareOf(c.CostShare), c.RunsWithUsage, c.Runs)
+		_, _ = fmt.Fprintf(w, "%s\t%d\t%d\t%s\n", r.name, r.n.Runs, r.n.FailedRuns, shareOf(r.n.FailedShare))
+	}
+	if err := w.Flush(); err != nil {
+		return err
+	}
+
+	_, _ = fmt.Fprintln(a.stdout, "\nCost of repeats")
+	w = a.table()
+	_, _ = fmt.Fprintf(w, "%s\tREPEATS\tRUNS\tRUN TIME\tSHARE\tCOST USD\tSHARE\tWITH USAGE\n", head)
+	for _, r := range rows {
+		for _, part := range []struct {
+			name string
+			c    gen.RepeatCost
+		}{
+			{"all repeats", r.n.Repeated.Total},
+			{"after failure", r.n.Repeated.AfterFailure},
+			{"another round", r.n.Repeated.AnotherRound},
+		} {
+			c := part.c
+			_, _ = fmt.Fprintf(w, "%s\t%s\t%d\t%s\t%s\t%.2f\t%s\t%d of %d\n", r.name, part.name, c.Runs,
+				seconds(c.RunSeconds), shareOf(c.RunSecondsShare), c.CostUsd, shareOf(c.CostShare), c.RunsWithUsage, c.Runs)
+		}
 	}
 	if err := w.Flush(); err != nil {
 		return err

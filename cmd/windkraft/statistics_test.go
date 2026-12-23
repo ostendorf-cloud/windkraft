@@ -57,6 +57,22 @@ func TestRunsStatistics(t *testing.T) {
 			t.Errorf("output lacks %q:\n%s", want, res.out)
 		}
 	}
+	// Run time and cost are split, each part with its own count of runs that reported usage.
+	lines := map[string]string{}
+	for _, line := range strings.Split(res.out, "\n") {
+		if f := strings.Fields(line); len(f) == 11 && f[0] == "TOTAL" {
+			lines[strings.Join(f[1:3], " ")] = strings.Join(f[3:], " ")
+		}
+	}
+	for part, want := range map[string]string{
+		"all repeats":   "2 1m30s - 1.50 - 1 of 2",
+		"after failure": "1 1m0s - 0.00 - 0 of 1",
+		"another round": "1 30s - 1.50 - 1 of 1",
+	} {
+		if lines[part] != want {
+			t.Errorf("%s: %q, want %q:\n%s", part, lines[part], want, res.out)
+		}
+	}
 	res = run(t, envFor(srv), "", "runs", "statistics", "--tasks", "returned", "--reason", "conflict", "--key", "@none")
 	if res.code != 0 || !strings.Contains(res.out, "#42") || !strings.Contains(res.out, "Total 3 in 1 tasks, 1 listed") {
 		t.Errorf("list: %d %s%s", res.code, res.out, res.errOut)
