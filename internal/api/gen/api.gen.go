@@ -455,6 +455,7 @@ const (
 	TaskCanceled            FieldErrorCode = "task_canceled"
 	TooLong                 FieldErrorCode = "too_long"
 	TooShort                FieldErrorCode = "too_short"
+	UnknownPriorityGroup    FieldErrorCode = "unknown_priority_group"
 	UnknownProject          FieldErrorCode = "unknown_project"
 	UnknownProviderAccount  FieldErrorCode = "unknown_provider_account"
 	UnknownRunner           FieldErrorCode = "unknown_runner"
@@ -505,6 +506,8 @@ func (e FieldErrorCode) Valid() bool {
 	case TooLong:
 		return true
 	case TooShort:
+		return true
+	case UnknownPriorityGroup:
 		return true
 	case UnknownProject:
 		return true
@@ -4692,6 +4695,57 @@ type PersonReason string
 // Priority Example: normal
 type Priority string
 
+// PriorityGroup defines model for PriorityGroup.
+type PriorityGroup struct {
+	CreatedAt time.Time          `json:"created_at"`
+	Id        openapi_types.UUID `json:"id"`
+
+	// Name Example: Customer work
+	Name string `json:"name"`
+
+	// Position The number of the group, its place in the list.
+	//
+	// Example: 1
+	Position int `json:"position"`
+
+	// ProjectCount The projects of the group that are not archived.
+	//
+	// Example: 2
+	ProjectCount int       `json:"project_count"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+// PriorityGroupCreate defines model for PriorityGroupCreate.
+type PriorityGroupCreate struct {
+	// Name Example: Customer work
+	Name string `json:"name"`
+}
+
+// PriorityGroupList defines model for PriorityGroupList.
+type PriorityGroupList struct {
+	Items []PriorityGroup `json:"items"`
+}
+
+// PriorityGroupPlace The priority group a task counts in.
+type PriorityGroupPlace struct {
+	// Name `null` when the project has no group of its own and counts as in the last one.
+	//
+	// Example: Customer work
+	Name *string `json:"name"`
+
+	// Number Example: 3
+	Number int `json:"number"`
+}
+
+// PriorityGroupUpdate defines model for PriorityGroupUpdate.
+type PriorityGroupUpdate struct {
+	// Name Example: Customer work
+	Name *string `json:"name,omitempty"`
+
+	// Position Example: 1
+	Position *int `json:"position,omitempty"`
+}
+
 // Problem defines model for Problem.
 type Problem struct {
 	// Code Stable and machine readable. The web app maps it to a message.
@@ -4742,6 +4796,9 @@ type Project struct {
 	// Name Example: shop-api
 	Name string `json:"name"`
 
+	// PriorityGroupId The priority group of the project. `null` without one of its own.
+	PriorityGroupId *openapi_types.UUID `json:"priority_group_id"`
+
 	// Private Whether the repository is private. An account serves a public project only when it has `public_projects`. Unknown counts as public.
 	Private bool `json:"private"`
 
@@ -4782,6 +4839,12 @@ type ProjectCreate struct {
 type ProjectList struct {
 	Items      []Project `json:"items"`
 	NextCursor *string   `json:"next_cursor"`
+}
+
+// ProjectPriorityGroup defines model for ProjectPriorityGroup.
+type ProjectPriorityGroup struct {
+	// PriorityGroupId `null` takes the project out of its group.
+	PriorityGroupId *openapi_types.UUID `json:"priority_group_id"`
 }
 
 // ProjectRelease defines model for ProjectRelease.
@@ -7012,9 +7075,12 @@ type Task struct {
 	PersonReason   *PersonReason `json:"person_reason"`
 
 	// Priority Example: normal
-	Priority       Priority           `json:"priority"`
-	ProjectId      openapi_types.UUID `json:"project_id"`
-	PullRequestUrl *string            `json:"pull_request_url"`
+	Priority Priority `json:"priority"`
+
+	// PriorityGroup The priority group of the project of the task. `null` while there are no priority groups.
+	PriorityGroup  *PriorityGroupPlace `json:"priority_group"`
+	ProjectId      openapi_types.UUID  `json:"project_id"`
+	PullRequestUrl *string             `json:"pull_request_url"`
 
 	// ReleasedIn The published version that contains the task. It never changes once set.
 	ReleasedIn *Version `json:"released_in"`
@@ -7407,8 +7473,11 @@ type TaskSummary struct {
 	PersonReason   *PersonReason `json:"person_reason"`
 
 	// Priority Example: normal
-	Priority  Priority           `json:"priority"`
-	ProjectId openapi_types.UUID `json:"project_id"`
+	Priority Priority `json:"priority"`
+
+	// PriorityGroup The priority group of the project of the task. `null` while there are no priority groups.
+	PriorityGroup *PriorityGroupPlace `json:"priority_group"`
+	ProjectId     openapi_types.UUID  `json:"project_id"`
 
 	// ReleasedIn The published version that contains the task. It never changes once set.
 	ReleasedIn *Version `json:"released_in"`
@@ -7885,6 +7954,9 @@ type OrchestratorEntryId = openapi_types.UUID
 
 // OrchestratorReason defines model for OrchestratorReason.
 type OrchestratorReason = string
+
+// PriorityGroupId defines model for PriorityGroupId.
+type PriorityGroupId = openapi_types.UUID
 
 // ProjectId defines model for ProjectId.
 type ProjectId = openapi_types.UUID
@@ -8549,11 +8621,20 @@ type DeclineOrchestratorProposalJSONRequestBody = OrchestratorDecline
 // TakeBackOrchestratorActionJSONRequestBody defines body for TakeBackOrchestratorAction for application/json ContentType.
 type TakeBackOrchestratorActionJSONRequestBody = OrchestratorTakeBackRequest
 
+// CreatePriorityGroupJSONRequestBody defines body for CreatePriorityGroup for application/json ContentType.
+type CreatePriorityGroupJSONRequestBody = PriorityGroupCreate
+
+// UpdatePriorityGroupJSONRequestBody defines body for UpdatePriorityGroup for application/json ContentType.
+type UpdatePriorityGroupJSONRequestBody = PriorityGroupUpdate
+
 // CreateProjectJSONRequestBody defines body for CreateProject for application/json ContentType.
 type CreateProjectJSONRequestBody = ProjectCreate
 
 // UpdateProjectJSONRequestBody defines body for UpdateProject for application/json ContentType.
 type UpdateProjectJSONRequestBody = ProjectUpdate
+
+// SetProjectPriorityGroupJSONRequestBody defines body for SetProjectPriorityGroup for application/json ContentType.
+type SetProjectPriorityGroupJSONRequestBody = ProjectPriorityGroup
 
 // PublishReleaseJSONRequestBody defines body for PublishRelease for application/json ContentType.
 type PublishReleaseJSONRequestBody = PublishRelease
@@ -8812,6 +8893,18 @@ type ServerInterface interface {
 	// CreateOrchestratorToken Make the token of the orchestrator
 	// (POST /orchestrator/token)
 	CreateOrchestratorToken(w http.ResponseWriter, r *http.Request)
+	// ListPriorityGroups List the priority groups
+	// (GET /priority-groups)
+	ListPriorityGroups(w http.ResponseWriter, r *http.Request)
+	// CreatePriorityGroup Create a priority group
+	// (POST /priority-groups)
+	CreatePriorityGroup(w http.ResponseWriter, r *http.Request)
+	// DeletePriorityGroup Delete a priority group
+	// (DELETE /priority-groups/{priority_group_id})
+	DeletePriorityGroup(w http.ResponseWriter, r *http.Request, priorityGroupId PriorityGroupId)
+	// UpdatePriorityGroup Change a priority group
+	// (PATCH /priority-groups/{priority_group_id})
+	UpdatePriorityGroup(w http.ResponseWriter, r *http.Request, priorityGroupId PriorityGroupId)
 	// ListProjects List projects
 	// (GET /projects)
 	ListProjects(w http.ResponseWriter, r *http.Request, params ListProjectsParams)
@@ -8830,6 +8923,9 @@ type ServerInterface interface {
 	// LiftMergeHold Lift the merge hold of a project
 	// (POST /projects/{project_id}/lift-merge-hold)
 	LiftMergeHold(w http.ResponseWriter, r *http.Request, projectId ProjectId)
+	// SetProjectPriorityGroup Set the priority group of a project
+	// (PUT /projects/{project_id}/priority-group)
+	SetProjectPriorityGroup(w http.ResponseWriter, r *http.Request, projectId ProjectId)
 	// ListReleases List the releases of a project
 	// (GET /projects/{project_id}/releases)
 	ListReleases(w http.ResponseWriter, r *http.Request, projectId ProjectId, params ListReleasesParams)
@@ -10883,6 +10979,86 @@ func (siw *ServerInterfaceWrapper) CreateOrchestratorToken(w http.ResponseWriter
 	handler.ServeHTTP(w, r)
 }
 
+// ListPriorityGroups operation middleware
+func (siw *ServerInterfaceWrapper) ListPriorityGroups(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListPriorityGroups(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreatePriorityGroup operation middleware
+func (siw *ServerInterfaceWrapper) CreatePriorityGroup(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreatePriorityGroup(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeletePriorityGroup operation middleware
+func (siw *ServerInterfaceWrapper) DeletePriorityGroup(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "priority_group_id" -------------
+	var priorityGroupId PriorityGroupId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "priority_group_id", r.PathValue("priority_group_id"), &priorityGroupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "priority_group_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeletePriorityGroup(w, r, priorityGroupId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdatePriorityGroup operation middleware
+func (siw *ServerInterfaceWrapper) UpdatePriorityGroup(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "priority_group_id" -------------
+	var priorityGroupId PriorityGroupId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "priority_group_id", r.PathValue("priority_group_id"), &priorityGroupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "priority_group_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdatePriorityGroup(w, r, priorityGroupId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListProjects operation middleware
 func (siw *ServerInterfaceWrapper) ListProjects(w http.ResponseWriter, r *http.Request) {
 
@@ -11080,6 +11256,32 @@ func (siw *ServerInterfaceWrapper) LiftMergeHold(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.LiftMergeHold(w, r, projectId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetProjectPriorityGroup operation middleware
+func (siw *ServerInterfaceWrapper) SetProjectPriorityGroup(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "project_id" -------------
+	var projectId ProjectId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "project_id", r.PathValue("project_id"), &projectId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetProjectPriorityGroup(w, r, projectId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -14335,6 +14537,11 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/projects", wrapper.CreateProject)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/projects/{project_id}", wrapper.GetProject)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/projects/{project_id}", wrapper.UpdateProject)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/priority-groups", wrapper.ListPriorityGroups)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/priority-groups", wrapper.CreatePriorityGroup)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/priority-groups/{priority_group_id}", wrapper.DeletePriorityGroup)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/priority-groups/{priority_group_id}", wrapper.UpdatePriorityGroup)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/projects/{project_id}/priority-group", wrapper.SetProjectPriorityGroup)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/projects/{project_id}/lift-merge-hold", wrapper.LiftMergeHold)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/projects/{project_id}/board", wrapper.GetProjectBoard)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/releases", wrapper.ListAllReleases)
@@ -16842,6 +17049,156 @@ func (response CreateOrchestratorTokendefaultApplicationProblemPlusJSONResponse)
 	return err
 }
 
+type ListPriorityGroupsRequestObject struct {
+}
+
+type ListPriorityGroupsResponseObject interface {
+	VisitListPriorityGroupsResponse(w http.ResponseWriter) error
+}
+
+type ListPriorityGroups200JSONResponse PriorityGroupList
+
+func (response ListPriorityGroups200JSONResponse) VisitListPriorityGroupsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPriorityGroupsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListPriorityGroupsdefaultApplicationProblemPlusJSONResponse) VisitListPriorityGroupsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePriorityGroupRequestObject struct {
+	Body *CreatePriorityGroupJSONRequestBody
+}
+
+type CreatePriorityGroupResponseObject interface {
+	VisitCreatePriorityGroupResponse(w http.ResponseWriter) error
+}
+
+type CreatePriorityGroup201JSONResponse PriorityGroup
+
+func (response CreatePriorityGroup201JSONResponse) VisitCreatePriorityGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePriorityGroupdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response CreatePriorityGroupdefaultApplicationProblemPlusJSONResponse) VisitCreatePriorityGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeletePriorityGroupRequestObject struct {
+	PriorityGroupId PriorityGroupId `json:"priority_group_id"`
+}
+
+type DeletePriorityGroupResponseObject interface {
+	VisitDeletePriorityGroupResponse(w http.ResponseWriter) error
+}
+
+type DeletePriorityGroup204Response struct {
+}
+
+func (response DeletePriorityGroup204Response) VisitDeletePriorityGroupResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeletePriorityGroupdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response DeletePriorityGroupdefaultApplicationProblemPlusJSONResponse) VisitDeletePriorityGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdatePriorityGroupRequestObject struct {
+	PriorityGroupId PriorityGroupId `json:"priority_group_id"`
+	Body            *UpdatePriorityGroupJSONRequestBody
+}
+
+type UpdatePriorityGroupResponseObject interface {
+	VisitUpdatePriorityGroupResponse(w http.ResponseWriter) error
+}
+
+type UpdatePriorityGroup200JSONResponse PriorityGroup
+
+func (response UpdatePriorityGroup200JSONResponse) VisitUpdatePriorityGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdatePriorityGroupdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response UpdatePriorityGroupdefaultApplicationProblemPlusJSONResponse) VisitUpdatePriorityGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListProjectsRequestObject struct {
 	Params ListProjectsParams
 }
@@ -17067,6 +17424,46 @@ type LiftMergeHolddefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response LiftMergeHolddefaultApplicationProblemPlusJSONResponse) VisitLiftMergeHoldResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetProjectPriorityGroupRequestObject struct {
+	ProjectId ProjectId `json:"project_id"`
+	Body      *SetProjectPriorityGroupJSONRequestBody
+}
+
+type SetProjectPriorityGroupResponseObject interface {
+	VisitSetProjectPriorityGroupResponse(w http.ResponseWriter) error
+}
+
+type SetProjectPriorityGroup200JSONResponse Project
+
+func (response SetProjectPriorityGroup200JSONResponse) VisitSetProjectPriorityGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetProjectPriorityGroupdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response SetProjectPriorityGroupdefaultApplicationProblemPlusJSONResponse) VisitSetProjectPriorityGroupResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -20640,6 +21037,18 @@ type StrictServerInterface interface {
 	// CreateOrchestratorToken Make the token of the orchestrator
 	// (POST /orchestrator/token)
 	CreateOrchestratorToken(ctx context.Context, request CreateOrchestratorTokenRequestObject) (CreateOrchestratorTokenResponseObject, error)
+	// ListPriorityGroups List the priority groups
+	// (GET /priority-groups)
+	ListPriorityGroups(ctx context.Context, request ListPriorityGroupsRequestObject) (ListPriorityGroupsResponseObject, error)
+	// CreatePriorityGroup Create a priority group
+	// (POST /priority-groups)
+	CreatePriorityGroup(ctx context.Context, request CreatePriorityGroupRequestObject) (CreatePriorityGroupResponseObject, error)
+	// DeletePriorityGroup Delete a priority group
+	// (DELETE /priority-groups/{priority_group_id})
+	DeletePriorityGroup(ctx context.Context, request DeletePriorityGroupRequestObject) (DeletePriorityGroupResponseObject, error)
+	// UpdatePriorityGroup Change a priority group
+	// (PATCH /priority-groups/{priority_group_id})
+	UpdatePriorityGroup(ctx context.Context, request UpdatePriorityGroupRequestObject) (UpdatePriorityGroupResponseObject, error)
 	// ListProjects List projects
 	// (GET /projects)
 	ListProjects(ctx context.Context, request ListProjectsRequestObject) (ListProjectsResponseObject, error)
@@ -20658,6 +21067,9 @@ type StrictServerInterface interface {
 	// LiftMergeHold Lift the merge hold of a project
 	// (POST /projects/{project_id}/lift-merge-hold)
 	LiftMergeHold(ctx context.Context, request LiftMergeHoldRequestObject) (LiftMergeHoldResponseObject, error)
+	// SetProjectPriorityGroup Set the priority group of a project
+	// (PUT /projects/{project_id}/priority-group)
+	SetProjectPriorityGroup(ctx context.Context, request SetProjectPriorityGroupRequestObject) (SetProjectPriorityGroupResponseObject, error)
 	// ListReleases List the releases of a project
 	// (GET /projects/{project_id}/releases)
 	ListReleases(ctx context.Context, request ListReleasesRequestObject) (ListReleasesResponseObject, error)
@@ -22611,6 +23023,120 @@ func (sh *strictHandler) CreateOrchestratorToken(w http.ResponseWriter, r *http.
 	}
 }
 
+// ListPriorityGroups operation middleware
+func (sh *strictHandler) ListPriorityGroups(w http.ResponseWriter, r *http.Request) {
+	var request ListPriorityGroupsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListPriorityGroups(ctx, request.(ListPriorityGroupsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListPriorityGroups")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListPriorityGroupsResponseObject); ok {
+		if err := validResponse.VisitListPriorityGroupsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreatePriorityGroup operation middleware
+func (sh *strictHandler) CreatePriorityGroup(w http.ResponseWriter, r *http.Request) {
+	var request CreatePriorityGroupRequestObject
+
+	var body CreatePriorityGroupJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreatePriorityGroup(ctx, request.(CreatePriorityGroupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreatePriorityGroup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreatePriorityGroupResponseObject); ok {
+		if err := validResponse.VisitCreatePriorityGroupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeletePriorityGroup operation middleware
+func (sh *strictHandler) DeletePriorityGroup(w http.ResponseWriter, r *http.Request, priorityGroupId PriorityGroupId) {
+	var request DeletePriorityGroupRequestObject
+
+	request.PriorityGroupId = priorityGroupId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeletePriorityGroup(ctx, request.(DeletePriorityGroupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeletePriorityGroup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeletePriorityGroupResponseObject); ok {
+		if err := validResponse.VisitDeletePriorityGroupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdatePriorityGroup operation middleware
+func (sh *strictHandler) UpdatePriorityGroup(w http.ResponseWriter, r *http.Request, priorityGroupId PriorityGroupId) {
+	var request UpdatePriorityGroupRequestObject
+
+	request.PriorityGroupId = priorityGroupId
+
+	var body UpdatePriorityGroupJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdatePriorityGroup(ctx, request.(UpdatePriorityGroupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdatePriorityGroup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdatePriorityGroupResponseObject); ok {
+		if err := validResponse.VisitUpdatePriorityGroupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListProjects operation middleware
 func (sh *strictHandler) ListProjects(w http.ResponseWriter, r *http.Request, params ListProjectsParams) {
 	var request ListProjectsRequestObject
@@ -22773,6 +23299,39 @@ func (sh *strictHandler) LiftMergeHold(w http.ResponseWriter, r *http.Request, p
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(LiftMergeHoldResponseObject); ok {
 		if err := validResponse.VisitLiftMergeHoldResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetProjectPriorityGroup operation middleware
+func (sh *strictHandler) SetProjectPriorityGroup(w http.ResponseWriter, r *http.Request, projectId ProjectId) {
+	var request SetProjectPriorityGroupRequestObject
+
+	request.ProjectId = projectId
+
+	var body SetProjectPriorityGroupJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetProjectPriorityGroup(ctx, request.(SetProjectPriorityGroupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetProjectPriorityGroup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetProjectPriorityGroupResponseObject); ok {
+		if err := validResponse.VisitSetProjectPriorityGroupResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

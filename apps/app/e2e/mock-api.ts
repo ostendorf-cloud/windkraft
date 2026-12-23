@@ -48,6 +48,7 @@ const project = {
   // A task of this project starts at the second level: the form has to preset it.
   default_ask_level: 'owner_decisions',
   private: false,
+  priority_group_id: null,
   push_rule: { require_signoff: false, require_signature: false, blocked_paths: [] },
   created_at: '2026-12-01T10:00:00Z',
   updated_at: '2026-12-01T10:00:00Z',
@@ -590,6 +591,7 @@ function task(n: number, title: string, extra: Partial<Schemas['Task']>): Schema
     title,
     description: `The text of task ${n}.`,
     priority: 'normal',
+    priority_group: null,
     ask_level: 'everything',
     branch: `windkraft/${n}`,
     branch_pushed: false,

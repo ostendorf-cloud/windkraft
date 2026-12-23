@@ -101,7 +101,7 @@ func (a *app) command() *cobra.Command {
 	root := &cobra.Command{
 		Use:     "windkraft",
 		Short:   "The command line tool of windkraft",
-		Long:    "windkraft lists, shows, creates and changes projects, and creates, lists, shows and steers tasks and initiatives of a windkraft server with a personal API token. tasks similar lists the open tasks with a similar title, so that a task is not filed twice.\nSteering means to answer the questions of agents, approve or reject plans, comment, move, rebind, retry, cancel, reopen, update, park and start, and to list the finished tasks not seen yet and acknowledge them. For initiatives it files, shows, saves and answers rounds, asks for changes, retries a failed turn and cancels. send hands one message to windkraft, which sorts it into a task or a chat. runs lists the runs of agents, shows one, reads what its agent wrote in the terminal and stops it. activity shows what holds the work up: the numbers of today, waiting times, host load, quota and a reading in words. runners lists and shows runners, switches them on and off, sets their slots, reads their metrics, checks their sign-in, creates one and makes a new token. hosts lists, shows, creates, changes and deletes hosts, pins their host key and runs an operation on a host (check, setup, update, remove) and follows it; the private key and the setup secrets come from files only. status tells what needs a person, and mcp serves all of it to an AI client. A concept is approved in the web app only.\nWith the token of the orchestrator every change needs --log-reason, and a change that the settings let only a person decide waits as a proposal: the command says so and names the entry of the log. orchestrator show and orchestrator log read what the orchestrator may do and what it did.\nThe token comes from " + cli.EnvToken + " or from the file named by --token-file or " + cli.EnvTokenFile + ", never from the command line.",
+		Long:    "windkraft lists, shows, creates and changes projects, orders them in priority groups, and creates, lists, shows and steers tasks and initiatives of a windkraft server with a personal API token. tasks similar lists the open tasks with a similar title, so that a task is not filed twice.\nSteering means to answer the questions of agents, approve or reject plans, comment, move, rebind, retry, cancel, reopen, update, park and start, and to list the finished tasks not seen yet and acknowledge them. For initiatives it files, shows, saves and answers rounds, asks for changes, retries a failed turn and cancels. send hands one message to windkraft, which sorts it into a task or a chat. runs lists the runs of agents, shows one, reads what its agent wrote in the terminal and stops it. activity shows what holds the work up: the numbers of today, waiting times, host load, quota and a reading in words. runners lists and shows runners, switches them on and off, sets their slots, reads their metrics, checks their sign-in, creates one and makes a new token. hosts lists, shows, creates, changes and deletes hosts, pins their host key and runs an operation on a host (check, setup, update, remove) and follows it; the private key and the setup secrets come from files only. status tells what needs a person, and mcp serves all of it to an AI client. A concept is approved in the web app only.\nWith the token of the orchestrator every change needs --log-reason, and a change that the settings let only a person decide waits as a proposal: the command says so and names the entry of the log. orchestrator show and orchestrator log read what the orchestrator may do and what it did.\nThe token comes from " + cli.EnvToken + " or from the file named by --token-file or " + cli.EnvTokenFile + ", never from the command line.",
 		Version: version + " (" + revision + ")",
 		Args:    cobra.NoArgs,
 		RunE:    func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
@@ -116,7 +116,7 @@ func (a *app) command() *cobra.Command {
 	tasks := &cobra.Command{Use: "tasks", Short: "Work with tasks", Args: cobra.NoArgs, RunE: helpRun}
 	tasks.AddCommand(a.tasksCreate(), a.tasksSimilar(), a.tasksList(), a.tasksShow(), a.tasksRespond(), a.tasksComment(), a.tasksMove(), a.tasksRebind(), a.tasksPassOn(), a.tasksRetry(), a.tasksCancel(), a.tasksReopen(), a.tasksStartAnyway(), a.tasksUpdate(), a.tasksPark(), a.tasksStart(), a.tasksAcknowledge(), a.tasksDone(), a.tasksTarget(), a.tasksRounds())
 
-	root.AddCommand(a.projectsCommand(), tasks, a.initiativesCommand(), a.sendCommand(), a.messagesCommand(), a.runsCommand(), a.activityCommand(), a.runnersCommand(), a.providersCommand(), a.workflowsCommand(), a.hostsCommand(), a.runnerLoginCommand(), a.releasesCommand(), a.orchestratorCommand(), a.sourcesCommand(), a.incomingCommand(), a.statusCommand(), a.mcpCommand(), &cobra.Command{
+	root.AddCommand(a.projectsCommand(), a.priorityGroupsCommand(), tasks, a.initiativesCommand(), a.sendCommand(), a.messagesCommand(), a.runsCommand(), a.activityCommand(), a.runnersCommand(), a.providersCommand(), a.workflowsCommand(), a.hostsCommand(), a.runnerLoginCommand(), a.releasesCommand(), a.orchestratorCommand(), a.sourcesCommand(), a.incomingCommand(), a.statusCommand(), a.mcpCommand(), &cobra.Command{
 		Use:   "version",
 		Short: "Print the version and the revision",
 		Args:  cobra.NoArgs,
@@ -398,7 +398,7 @@ func (a *app) tasksList() *cobra.Command {
 		Long: "Lists tasks, newest first.\n" +
 			"With --search it lists the tasks that have every word in their title or description, without regard to case, in every state unless --state narrows them. " +
 			"A number such as 42 or #42 also finds that task. The task with the number comes first, then the tasks with all words in the title, then the rest, each group newest first.\n" +
-			"With --attention it lists what waits, tasks and open proposals of the orchestrator, across all projects instead: the highest priority first, the longest waiting first.",
+			"With --attention it lists what waits, tasks and open proposals of the orchestrator, across all projects instead: ordered by the priority group of the project and the priority of the task, then the longest waiting first. The column GROUP is the number of the priority group of the task, - without groups or a task.",
 		Example: "  windkraft tasks list --project shop-api --state active\n" +
 			"  windkraft tasks list --step-status running,checking\n" +
 			"  windkraft tasks list --search \"login timeout\"\n" +
@@ -596,6 +596,9 @@ func (a *app) printTask(t gen.Task, runner *cli.TaskRunner) {
 		row("reported:", fmt.Sprintf("%d times, again by %s", t.ReportCount, strings.Join(numbers, ", ")))
 	}
 	row("priority:", string(t.Priority))
+	if place := placeText(t.Priority, t.PriorityGroup); place != "" {
+		row("place:", place)
+	}
 	if t.TargetRelease != nil || t.ReleasedIn != nil {
 		row("release:", releaseText(t.TargetRelease, t.ReleasedIn))
 	}
@@ -662,6 +665,20 @@ func (a *app) printTask(t gen.Task, runner *cli.TaskRunner) {
 	if t.PendingRequest != nil {
 		a.printRequest(*t.PendingRequest)
 	}
+}
+
+// placeText says where a task stands in the order, for example "group 3, high".
+// Without priority groups it is empty.
+func placeText(priority gen.Priority, group *gen.PriorityGroupPlace) string {
+	switch {
+	case group == nil:
+		return ""
+	case priority == gen.PriorityUrgent:
+		return string(priority)
+	case group.Name == nil:
+		return fmt.Sprintf("group %d (no group of its own), %s", group.Number, priority)
+	}
+	return fmt.Sprintf("group %d, %s", group.Number, priority)
 }
 
 // printRequest prints what the human step of a task asks.

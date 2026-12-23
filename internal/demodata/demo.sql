@@ -4,7 +4,7 @@
 -- an empty database. Everything is fixed: no randomness, and every time is relative to now().
 --
 -- The ids are made by pg_temp.u(n): the same n gives the same id. The ranges are only for reading:
---   users 1xx, projects 2xx, tasks 3xx, runners 4xx, sessions 5xx, runs 6xx, initiatives 7xx,
+--   users 1xx, projects 2xx (priority groups 25x), tasks 3xx, runners 4xx, sessions 5xx, runs 6xx, initiatives 7xx,
 --   human requests 8xx, checks 9xx, hosts 10xx, sources and incoming items 11xx.
 -- Logins have an underscore, which GitHub does not allow, so no real account can be one of them.
 -- Hosts use example.com and the documentation addresses of RFC 5737 and RFC 3849.
@@ -225,6 +225,13 @@ INSERT INTO projects (id, name, repository_url, workflow_id, archived, default_a
 (pg_temp.u(203), 'Überwachung & Straßenkarte', 'https://github.com/example-org/ueberwachung', (SELECT id FROM workflows WHERE name = 'Default'), false, 'everything', false, 'main', pg_temp.ago(60*24*14)),
 (pg_temp.u(204), 'Legacy importer (archived)', 'https://github.com/example-org/legacy-importer', (SELECT id FROM workflows WHERE name = 'Default'), true, 'everything', true, 'master', pg_temp.ago(60*24*90)),
 (pg_temp.u(205), 'Brand new project without tasks', 'https://github.com/example-org/brand-new', (SELECT id FROM workflows WHERE name = 'Default'), false, 'everything', false, 'main', pg_temp.ago(60));
+
+-- Two priority groups with one project each. The other projects count as in the last one.
+INSERT INTO priority_groups (id, name, position) VALUES
+(pg_temp.u(251), 'Customer work', 1),
+(pg_temp.u(252), 'Internal tools', 2);
+UPDATE projects SET priority_group_id = pg_temp.u(251) WHERE id = pg_temp.u(202);
+UPDATE projects SET priority_group_id = pg_temp.u(252) WHERE id = pg_temp.u(203);
 
 INSERT INTO project_runners (project_id, runner_id) VALUES
 (pg_temp.u(201), pg_temp.u(401)), (pg_temp.u(201), pg_temp.u(403)),

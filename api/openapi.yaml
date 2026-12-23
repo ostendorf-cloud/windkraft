@@ -118,8 +118,11 @@ info:
       to `needs_attention`.
     - `queue`: holds tasks. A task leaves by the single outcome of the step when
       a slot for the next agent step is free on its runner, or on any allowed
-      runner while it is unbound. Order: priority, then tasks that already ran
-      before new ones, then age. When the next step is no agent step, the task
+      runner while it is unbound. Order: the place from the priority group of
+      the project and the priority of the task, then tasks that already ran
+      before new ones, then age. The place is the number of the group, one less
+      for `high` and one more for `low`, and a task with the priority `urgent`
+      stands before every group. When the next step is no agent step, the task
       leaves at once. A task may enter the workflow at a queue step.
 
     Every agent step accepts the outcome `blocked` without listing it, and no
@@ -221,6 +224,11 @@ tags:
     description: What tells one installation apart from another.
   - name: projects
     description: A project has exactly one repository and one workflow.
+  - name: priority-groups
+    description: |
+      Ordered groups of projects, numbered from 1 without gaps. The group of a
+      project and the priority of a task set together where the task stands.
+      A project without a group counts as in the last group.
   - name: workflows
     description: An ordered list of steps a task runs through.
   - name: runners
@@ -596,6 +604,106 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/ProjectUpdate" }
+      responses:
+        "200":
+          description: The project.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+        default: { $ref: "#/components/responses/Problem" }
+  /priority-groups:
+    get:
+      tags: [priority-groups]
+      operationId: listPriorityGroups
+      summary: List the priority groups
+      description: Returns every priority group in its order. The list has no paging, because there are at most 50.
+      security:
+        - session: []
+        - token: []
+        - run: []
+      responses:
+        "200":
+          description: The groups.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PriorityGroupList" }
+              example: { items: [ { id: 01972f3a-8c1e-7b30-9f51-2d6f4a1c9e07, name: Customer work, position: 1, project_count: 2, created_at: "2026-01-05T09:00:00Z", updated_at: "2026-01-05T09:00:00Z" } ] }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [priority-groups]
+      operationId: createPriorityGroup
+      summary: Create a priority group
+      description: |
+        The new group is the last one. There are at most 50 groups, one more is
+        refused with `invalid_state`. A name in use answers `validation_failed`
+        with `not_unique` on `name`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PriorityGroupCreate" }
+            example: { name: Customer work }
+      responses:
+        "201":
+          description: The group.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PriorityGroup" }
+              example: { id: 01972f3a-8c1e-7b30-9f51-2d6f4a1c9e07, name: Customer work, position: 1, project_count: 2, created_at: "2026-01-05T09:00:00Z", updated_at: "2026-01-05T09:00:00Z" }
+        default: { $ref: "#/components/responses/Problem" }
+  /priority-groups/{priority_group_id}:
+    parameters:
+      - { $ref: "#/components/parameters/PriorityGroupId" }
+    patch:
+      tags: [priority-groups]
+      operationId: updatePriorityGroup
+      summary: Change a priority group
+      description: |
+        Changes the name, the position or both. The other groups move up or down,
+        so the numbers stay 1 to n. A position outside 1 to n answers
+        `validation_failed` with `out_of_range` on `position`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PriorityGroupUpdate" }
+            example: { position: 1 }
+      responses:
+        "200":
+          description: The group.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PriorityGroup" }
+              example: { id: 01972f3a-8c1e-7b30-9f51-2d6f4a1c9e07, name: Customer work, position: 1, project_count: 2, created_at: "2026-01-05T09:00:00Z", updated_at: "2026-01-05T09:00:00Z" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [priority-groups]
+      operationId: deletePriorityGroup
+      summary: Delete a priority group
+      description: |
+        Also with projects in it. They are then without a group and count as in
+        the last one, and the groups behind move one number up.
+      responses:
+        "204":
+          description: The group is deleted.
+        default: { $ref: "#/components/responses/Problem" }
+  /projects/{project_id}/priority-group:
+    parameters:
+      - { $ref: "#/components/parameters/ProjectId" }
+    put:
+      tags: [priority-groups]
+      operationId: setProjectPriorityGroup
+      summary: Set the priority group of a project
+      description: |
+        Puts the project into the group, or takes it out with `null`. A project
+        is in at most one group. An unknown group answers `validation_failed` on
+        `priority_group_id`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProjectPriorityGroup" }
+            example: { priority_group_id: 01972f3a-8c1e-7b30-9f51-2d6f4a1c9e07 }
       responses:
         "200":
           description: The project.
@@ -2405,7 +2513,12 @@ paths:
       description: |
         Returns the tasks that wait on a human step, the tasks in
         `needs_attention` and the open proposals of the orchestrator.
-        Highest priority first, then longest waiting. `total` is the number of
+        Ordered by the place from the priority group of the project and the
+        priority of the task, then longest waiting. A task with the priority
+        `urgent` stands first. A proposal stands with its task, and one without a
+        task as a task with the priority `normal` of a project without a group.
+        Without priority groups the order is the priority, then longest waiting.
+        `total` is the number of
         matching items. An omitted audience includes both. `audience` says who
         acts next: `person` or `orchestrator`. Proposals wait for a person. A
         proposal on a task that waits for a person already adds no item: the
@@ -3953,6 +4066,11 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
+    PriorityGroupId:
+      name: priority_group_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
     WorkflowId:
       name: workflow_id
       in: path
@@ -4270,6 +4388,7 @@ components:
         - invalid_thinking
         - unknown_runner
         - unknown_workflow
+        - unknown_priority_group
         - reserved_key
         - outcomes_do_not_fit
         - not_a_queue_step
@@ -4360,7 +4479,7 @@ components:
 
     Project:
       type: object
-      required: [id, name, repository_url, default_branch, workflow_id, runner_ids, archived, private, default_ask_level, push_rule, created_at, updated_at]
+      required: [id, name, repository_url, default_branch, workflow_id, runner_ids, archived, private, default_ask_level, priority_group_id, push_rule, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         name: { type: string, example: shop-api }
@@ -4380,6 +4499,11 @@ components:
             - { $ref: "#/components/schemas/AskLevel" }
           description: The level a new task of the project starts with. Changing it does not change existing tasks.
         push_rule: { $ref: "#/components/schemas/PushRule" }
+        priority_group_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: The priority group of the project. `null` without one of its own.
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
         default_branch_checks:
@@ -4468,6 +4592,60 @@ components:
           maxItems: 100
           default: []
           items: { type: string, minLength: 1, maxLength: 200 }
+    PriorityGroup:
+      type: object
+      required: [id, name, position, project_count, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, minLength: 1, maxLength: 100, example: Customer work }
+        position:
+          type: integer
+          minimum: 1
+          description: The number of the group, its place in the list.
+          example: 1
+        project_count:
+          type: integer
+          description: The projects of the group that are not archived.
+          example: 2
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    PriorityGroupList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/PriorityGroup" }
+    PriorityGroupCreate:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100, example: Customer work }
+    PriorityGroupUpdate:
+      type: object
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100, example: Customer work }
+        position: { type: integer, minimum: 1, example: 1 }
+    ProjectPriorityGroup:
+      type: object
+      required: [priority_group_id]
+      properties:
+        priority_group_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: "`null` takes the project out of its group."
+    PriorityGroupPlace:
+      type: object
+      description: The priority group a task counts in.
+      required: [number, name]
+      properties:
+        number: { type: integer, minimum: 1, example: 3 }
+        name:
+          type: string
+          nullable: true
+          description: "`null` when the project has no group of its own and counts as in the last one."
+          example: Customer work
     ProjectCreate:
       type: object
       required: [name, repository_url, workflow_id]
@@ -5369,7 +5547,7 @@ components:
     TaskSummary:
       type: object
       description: The short form of a task, for lists, the inbox and the board.
-      required: [id, number, project_id, title, priority, state, created_by, initiative_id, target_release, released_in, updated_at, blocked_by, report_count]
+      required: [id, number, project_id, title, priority, priority_group, state, created_by, initiative_id, target_release, released_in, updated_at, blocked_by, report_count]
       properties:
         id: { type: string, format: uuid }
         number:
@@ -5379,6 +5557,12 @@ components:
         project_id: { type: string, format: uuid }
         title: { type: string, example: Add cursor pagination to the order list }
         priority: { $ref: "#/components/schemas/Priority" }
+        priority_group:
+          allOf:
+            - { $ref: "#/components/schemas/PriorityGroupPlace" }
+          type: object
+          nullable: true
+          description: The priority group of the project of the task. `null` while there are no priority groups.
         state: { $ref: "#/components/schemas/TaskState" }
         step_key:
           allOf:

@@ -58,6 +58,23 @@ func TestATokenCreatesAndChangesAProject(t *testing.T) {
 		t.Errorf("after the change = %+v", changed)
 	}
 
+	group, err := c.CreatePriorityGroup(ctx, "Customer work")
+	if err != nil || group.Position != 1 {
+		t.Fatalf("CreatePriorityGroup = %+v, %v", group, err)
+	}
+	found1, err := c.FindPriorityGroup(ctx, "customer work")
+	if err != nil || found1.Id != group.Id {
+		t.Fatalf("FindPriorityGroup = %+v, %v", found1, err)
+	}
+	in, err := c.SetProjectPriorityGroup(ctx, created.Id, &group.Id)
+	if err != nil || in.PriorityGroupId == nil || *in.PriorityGroupId != group.Id {
+		t.Fatalf("put into the group = %+v, %v", in, err)
+	}
+	out, err := c.SetProjectPriorityGroup(ctx, created.Id, nil)
+	if err != nil || out.PriorityGroupId != nil {
+		t.Fatalf("take out of the group = %+v, %v", out, err)
+	}
+
 	yes, no := true, false
 	if _, err := c.UpdateProject(ctx, created.Id, gen.ProjectUpdate{Archived: &yes}); err != nil {
 		t.Fatalf("archive: %v", err)

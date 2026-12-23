@@ -27,7 +27,7 @@ function confirm() {
   <UiAlertDialog v-model:open="open">
     <UiAlertDialogContent>
       <UiAlertDialogHeader>
-        <UiAlertDialogTitle>{{ title }}</UiAlertDialogTitle>
+        <UiAlertDialogTitle class="wrap-anywhere">{{ title }}</UiAlertDialogTitle>
         <UiAlertDialogDescription class="wrap-anywhere">{{ description }}</UiAlertDialogDescription>
       </UiAlertDialogHeader>
       <UiAlertDialogFooter>

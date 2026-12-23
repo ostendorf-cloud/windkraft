@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -77,12 +78,15 @@ func (a *app) tasksAttention(ctx context.Context, project string, limit int, aud
 		return a.json(items)
 	}
 	w := a.table()
-	_, _ = fmt.Fprintln(w, "NUMBER\tID\tPROJECT\tPRIORITY\tAUDIENCE\tREASON\tWAITING\tTITLE")
+	_, _ = fmt.Fprintln(w, "NUMBER\tID\tPROJECT\tPRIORITY\tGROUP\tAUDIENCE\tREASON\tWAITING\tTITLE")
 	proposals := false
 	for _, i := range items {
-		number, id, project, priority, title := "-", i.Id.String(), "-", string(gen.PriorityNormal), ""
+		number, id, project, priority, group, title := "-", i.Id.String(), "-", string(gen.PriorityNormal), "-", ""
 		if t := i.Task; t != nil {
 			number, priority, title = fmt.Sprintf("#%d", t.Number), string(t.Priority), t.Title
+			if g := t.PriorityGroup; g != nil {
+				group = strconv.Itoa(g.Number)
+			}
 		}
 		if i.ProjectName != nil {
 			project = *i.ProjectName
@@ -91,7 +95,7 @@ func (a *app) tasksAttention(ctx context.Context, project string, limit int, aud
 			title = strings.TrimSpace(title + " (" + p.Reason + ")")
 		}
 		proposals = proposals || i.Proposal != nil || i.OpenProposals > 0
-		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", number, id, oneLine(project), priority, i.Audience,
+		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", number, id, oneLine(project), priority, group, i.Audience,
 			inboxReason(i), i.WaitingSince.UTC().Format(time.RFC3339), oneLine(title))
 	}
 	if err := w.Flush(); err != nil {

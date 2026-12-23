@@ -19,7 +19,8 @@ func (a *app) projectsCommand() *cobra.Command {
 		Use:   "projects",
 		Short: "List, show, create and change projects, and lift a merge hold",
 		Long: "A project is a repository with a workflow and the runners that may work on it. These commands list the projects, show one, create one and change one. lift-merge-hold lets the merges go on while the default branch is red.\n" +
-			"A project is named by its ID or its name. show and update also find an archived project by name.",
+			"A project is named by its ID or its name. show and update also find an archived project by name.\n" +
+			"windkraft priority-groups lists the priority groups a project can be in.",
 		Args: cobra.NoArgs,
 		RunE: helpRun,
 	}
@@ -66,7 +67,7 @@ func (a *app) projectsShow() *cobra.Command {
 	return &cobra.Command{
 		Use:   "show <id|name>",
 		Short: "Show a project",
-		Long: "Shows the repository, the default branch, the workflow, the runners, the visibility, the default ask level and whether the project is archived.\n" +
+		Long: "Shows the repository, the default branch, the workflow, the runners, the visibility, the default ask level and whether the project is archived, and its priority group.\n" +
 			"The project is named by ID or name, also when it is archived. -o json prints the project as the API returns it.",
 		Example: "  windkraft projects show shop-api\n  windkraft projects show shop-api -o json",
 		Args:    cobra.ExactArgs(1),
@@ -82,13 +83,21 @@ func (a *app) projectsShow() *cobra.Command {
 			if a.output == "json" {
 				return a.json(p)
 			}
-			a.printProject(p)
+			group := "none"
+			if p.PriorityGroupId != nil {
+				g, err := c.FindPriorityGroup(cmd.Context(), p.PriorityGroupId.String())
+				if err != nil {
+					return err
+				}
+				group = fmt.Sprintf("%d, %s", g.Position, oneLine(g.Name))
+			}
+			a.printProject(p, group)
 			return nil
 		},
 	}
 }
 
-func (a *app) printProject(p gen.Project) {
+func (a *app) printProject(p gen.Project, group string) {
 	w := a.table()
 	row := func(k, v string) { _, _ = fmt.Fprintf(w, "%s\t%s\n", k, v) }
 	row("ID", p.Id.String())
@@ -105,6 +114,7 @@ func (a *app) printProject(p gen.Project) {
 		runners = strings.Join(ids, ", ")
 	}
 	row("runners", runners)
+	row("priority group", group)
 	row("private", fmt.Sprint(p.Private))
 	row("archived", fmt.Sprint(p.Archived))
 	row("default ask level", oneLine(string(p.DefaultAskLevel)))
@@ -269,13 +279,15 @@ func (a *app) projectsUpdate() *cobra.Command {
 		name, repositoryURL, workflow, branch, askLevel string
 		runners, blockedPaths                           []string
 		allRunners, private, archive, unarchive         bool
+		priorityGroup                                   string
+		noPriorityGroup                                 bool
 		signoff, signature, noBlockedPaths              bool
 	)
 	cmd := &cobra.Command{
 		Use:   "update <id|name>",
 		Short: "Change a project",
 		Long: "Changes only the fields you give a flag for. Everything else stays as it is. Give at least one flag.\n" +
-			"--runner repeats and replaces the list of runners. --all-runners lets every runner work on the project. --private=false makes the project public. --archive and --unarchive exclude each other.\n" +
+			"--runner repeats and replaces the list of runners. --all-runners lets every runner work on the project. --private=false makes the project public. --archive and --unarchive exclude each other. --priority-group puts the project into a group, --no-priority-group takes it out; they exclude each other.\n" +
 			"--require-signoff, --require-signature and --blocked-path change the push rule, and a part you give no flag for stays. --blocked-path repeats and replaces the list, --no-blocked-paths empties it.\n" +
 			"A new workflow applies to every task of the project that has not started. An active one on a step the new workflow lacks moves to needs_attention. A started task keeps its revision. The server refuses to archive a project and to change its repository URL while a task of it is open. The server's message is printed as it comes.\n" +
 			"-o json prints the changed project as the API returns it.",
@@ -293,8 +305,13 @@ func (a *app) projectsUpdate() *cobra.Command {
 					given++
 				}
 			}
+			grouped := f.Changed("priority-group") || f.Changed("no-priority-group")
 			switch {
-			case given == 0:
+			case f.Changed("priority-group") && f.Changed("no-priority-group"):
+				return usagef("--priority-group and --no-priority-group exclude each other")
+			case f.Changed("no-priority-group") && !noPriorityGroup:
+				return usagef("--no-priority-group takes no value: use --priority-group to put the project into a group")
+			case given == 0 && !grouped:
 				return usagef("give at least one flag that says what to change")
 			case f.Changed("archive") && f.Changed("unarchive"):
 				return usagef("--archive and --unarchive exclude each other")
@@ -379,9 +396,28 @@ func (a *app) projectsUpdate() *cobra.Command {
 				}
 				in.PushRule = &rule
 			}
-			out, err := c.UpdateProject(ctx, p.Id, in)
-			if err != nil {
-				return err
+			// The group is looked up first, so an unknown name changes nothing.
+			var group *uuid.UUID
+			if f.Changed("priority-group") {
+				g, err := c.FindPriorityGroup(ctx, priorityGroup)
+				if err != nil {
+					return err
+				}
+				group = &g.Id
+			}
+			out := p
+			if given > 0 {
+				if out, err = c.UpdateProject(ctx, p.Id, in); err != nil {
+					return err
+				}
+			}
+			if grouped {
+				if out, err = c.SetProjectPriorityGroup(ctx, p.Id, group); err != nil {
+					if given > 0 {
+						return fmt.Errorf("the other changes are saved, the priority group is not: %w", err)
+					}
+					return err
+				}
 			}
 			if a.output == "json" {
 				return a.json(out)
@@ -405,6 +441,8 @@ func (a *app) projectsUpdate() *cobra.Command {
 	f.BoolVar(&signature, "require-signature", false, "push only signed commits; =false turns it off")
 	f.StringArrayVar(&blockedPaths, "blocked-path", nil, "a pattern of paths no commit may change; repeat for more; replaces the list")
 	f.BoolVar(&noBlockedPaths, "no-blocked-paths", false, "block no path")
+	f.StringVar(&priorityGroup, "priority-group", "", "the ID or the name of the priority group")
+	f.BoolVar(&noPriorityGroup, "no-priority-group", false, "take the project out of its priority group")
 	return cmd
 }
 

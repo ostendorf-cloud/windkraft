@@ -28,7 +28,7 @@ const createProject = `-- name: CreateProject :one
 
 INSERT INTO projects (name, repository_url, default_branch, workflow_id, default_ask_level, private, push_rule)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, name, repository_url, default_branch, workflow_id, archived, created_at, updated_at, default_ask_level, private, push_rule
+RETURNING id, name, repository_url, default_branch, workflow_id, archived, created_at, updated_at, default_ask_level, private, priority_group_id, push_rule
 `
 
 type CreateProjectParams struct {
@@ -64,6 +64,7 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (P
 		&i.UpdatedAt,
 		&i.DefaultAskLevel,
 		&i.Private,
+		&i.PriorityGroupID,
 		&i.PushRule,
 	)
 	return i, err
@@ -79,7 +80,7 @@ func (q *Queries) DeleteProjectRunners(ctx context.Context, projectID uuid.UUID)
 }
 
 const getProject = `-- name: GetProject :one
-SELECT id, name, repository_url, default_branch, workflow_id, archived, created_at, updated_at, default_ask_level, private, push_rule
+SELECT id, name, repository_url, default_branch, workflow_id, archived, created_at, updated_at, default_ask_level, private, priority_group_id, push_rule
 FROM projects
 WHERE id = $1
 `
@@ -98,13 +99,14 @@ func (q *Queries) GetProject(ctx context.Context, id uuid.UUID) (Project, error)
 		&i.UpdatedAt,
 		&i.DefaultAskLevel,
 		&i.Private,
+		&i.PriorityGroupID,
 		&i.PushRule,
 	)
 	return i, err
 }
 
 const getProjectByRepositoryURL = `-- name: GetProjectByRepositoryURL :one
-SELECT id, name, repository_url, default_branch, workflow_id, archived, created_at, updated_at, default_ask_level, private, push_rule FROM projects
+SELECT id, name, repository_url, default_branch, workflow_id, archived, created_at, updated_at, default_ask_level, private, priority_group_id, push_rule FROM projects
 WHERE NOT archived AND lower(repository_url) = lower($1::text)
 ORDER BY (id = $2::uuid) DESC, name, id
 LIMIT 1
@@ -132,13 +134,14 @@ func (q *Queries) GetProjectByRepositoryURL(ctx context.Context, arg GetProjectB
 		&i.UpdatedAt,
 		&i.DefaultAskLevel,
 		&i.Private,
+		&i.PriorityGroupID,
 		&i.PushRule,
 	)
 	return i, err
 }
 
 const getProjectForUpdate = `-- name: GetProjectForUpdate :one
-SELECT id, name, repository_url, default_branch, workflow_id, archived, created_at, updated_at, default_ask_level, private, push_rule
+SELECT id, name, repository_url, default_branch, workflow_id, archived, created_at, updated_at, default_ask_level, private, priority_group_id, push_rule
 FROM projects
 WHERE id = $1
 FOR UPDATE
@@ -158,6 +161,7 @@ func (q *Queries) GetProjectForUpdate(ctx context.Context, id uuid.UUID) (Projec
 		&i.UpdatedAt,
 		&i.DefaultAskLevel,
 		&i.Private,
+		&i.PriorityGroupID,
 		&i.PushRule,
 	)
 	return i, err
@@ -243,7 +247,7 @@ func (q *Queries) ListProjectStates(ctx context.Context, ids []uuid.UUID) ([]Lis
 }
 
 const listProjects = `-- name: ListProjects :many
-SELECT id, name, repository_url, default_branch, workflow_id, archived, created_at, updated_at, default_ask_level, private, push_rule
+SELECT id, name, repository_url, default_branch, workflow_id, archived, created_at, updated_at, default_ask_level, private, priority_group_id, push_rule
 FROM projects
 WHERE (name, id) > ($1::text, $2::uuid)
   AND ($3::boolean OR NOT archived)
@@ -283,6 +287,7 @@ func (q *Queries) ListProjects(ctx context.Context, arg ListProjectsParams) ([]P
 			&i.UpdatedAt,
 			&i.DefaultAskLevel,
 			&i.Private,
+			&i.PriorityGroupID,
 			&i.PushRule,
 		); err != nil {
 			return nil, err
@@ -358,12 +363,44 @@ func (q *Queries) ListUnarchivedProjectNames(ctx context.Context) ([]ListUnarchi
 	return items, nil
 }
 
+const setProjectPriorityGroup = `-- name: SetProjectPriorityGroup :one
+UPDATE projects
+SET priority_group_id = $1, updated_at = now()
+WHERE id = $2
+RETURNING id, name, repository_url, default_branch, workflow_id, archived, created_at, updated_at, default_ask_level, private, priority_group_id, push_rule
+`
+
+type SetProjectPriorityGroupParams struct {
+	PriorityGroupID *uuid.UUID
+	ID              uuid.UUID
+}
+
+func (q *Queries) SetProjectPriorityGroup(ctx context.Context, arg SetProjectPriorityGroupParams) (Project, error) {
+	row := q.db.QueryRow(ctx, setProjectPriorityGroup, arg.PriorityGroupID, arg.ID)
+	var i Project
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.RepositoryUrl,
+		&i.DefaultBranch,
+		&i.WorkflowID,
+		&i.Archived,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DefaultAskLevel,
+		&i.Private,
+		&i.PriorityGroupID,
+		&i.PushRule,
+	)
+	return i, err
+}
+
 const updateProject = `-- name: UpdateProject :one
 UPDATE projects
 SET name = $1, repository_url = $2, default_branch = $3,
     workflow_id = $4, archived = $5, private = $6, default_ask_level = $7, push_rule = $8, updated_at = now()
 WHERE id = $9
-RETURNING id, name, repository_url, default_branch, workflow_id, archived, created_at, updated_at, default_ask_level, private, push_rule
+RETURNING id, name, repository_url, default_branch, workflow_id, archived, created_at, updated_at, default_ask_level, private, priority_group_id, push_rule
 `
 
 type UpdateProjectParams struct {
@@ -402,6 +439,7 @@ func (q *Queries) UpdateProject(ctx context.Context, arg UpdateProjectParams) (P
 		&i.UpdatedAt,
 		&i.DefaultAskLevel,
 		&i.Private,
+		&i.PriorityGroupID,
 		&i.PushRule,
 	)
 	return i, err

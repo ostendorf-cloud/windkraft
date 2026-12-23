@@ -31,7 +31,7 @@ type Orchestrator interface {
 }
 
 // orchestratorReadRoutes lists the routes the token of the orchestrator reads:
-// those of a run and a few more. Everything else is closed to it, also a route
+// those of a run except the priority groups, and a few more. Everything else is closed to it, also a route
 // added later.
 var orchestratorReadRoutes = func() map[string]bool {
 	out := maps.Clone(runReadRoutes)
@@ -42,6 +42,8 @@ var orchestratorReadRoutes = func() map[string]bool {
 	} {
 		out["GET "+apiBasePath+path] = true
 	}
+	// The groups of projects stay closed to it. The tasks it reads name their place.
+	delete(out, "GET "+apiBasePath+"/priority-groups")
 	return out
 }()
 

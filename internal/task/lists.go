@@ -113,15 +113,15 @@ func Comment(ctx context.Context, tx *engine.Tx, actor engine.Actor, taskID uuid
 }
 
 // inboxCursor reads the position after the last item of an inbox page.
-func inboxCursor(c page.Cursor) (int16, time.Time, uuid.UUID, error) {
+func inboxCursor(c page.Cursor) (int32, time.Time, uuid.UUID, error) {
 	if c.ID == uuid.Nil {
-		return -1, time.Unix(0, 0).UTC(), uuid.Nil, nil
+		return -2, time.Unix(0, 0).UTC(), uuid.Nil, nil
 	}
-	rank, since, ok := strings.Cut(c.Name, "|")
+	place, since, ok := strings.Cut(c.Name, "|")
 	if !ok {
 		return 0, time.Time{}, uuid.Nil, problem.Invalid(problem.Field("cursor", gen.InvalidFormat))
 	}
-	r, err := strconv.ParseInt(rank, 10, 16)
+	r, err := strconv.ParseInt(place, 10, 32)
 	if err != nil {
 		return 0, time.Time{}, uuid.Nil, problem.Invalid(problem.Field("cursor", gen.InvalidFormat))
 	}
@@ -129,17 +129,18 @@ func inboxCursor(c page.Cursor) (int16, time.Time, uuid.UUID, error) {
 	if err != nil {
 		return 0, time.Time{}, uuid.Nil, problem.Invalid(problem.Field("cursor", gen.InvalidFormat))
 	}
-	return int16(r), at, c.ID, nil
+	return int32(r), at, c.ID, nil
 }
 
 // ListInbox returns what waits for a person or the orchestrator, tasks and open
-// proposals: highest priority first, then the longest waiting.
+// proposals: by the place from the priority group of the project and the
+// priority of the task, then the longest waiting.
 func (h *Handlers) ListInbox(ctx context.Context, req gen.ListInboxRequestObject) (gen.ListInboxResponseObject, error) {
 	cursor, err := page.Decode(req.Params.Cursor)
 	if err != nil {
 		return nil, err
 	}
-	rank, since, id, err := inboxCursor(cursor)
+	place, since, id, err := inboxCursor(cursor)
 	if err != nil {
 		return nil, err
 	}
@@ -153,7 +154,7 @@ func (h *Handlers) ListInbox(ctx context.Context, req gen.ListInboxRequestObject
 	_, run := auth.RunIDFrom(ctx)
 	proposals := h.proposals != nil && !run
 	keys, err := q.ListInbox(ctx, sqlcgen.ListInboxParams{
-		Audience: string(audience), Proposals: proposals, AfterRank: rank, AfterSince: since, AfterID: id, PageSize: page.Fetch(size),
+		Audience: string(audience), Proposals: proposals, AfterPlace: place, AfterSince: since, AfterID: id, PageSize: page.Fetch(size),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list inbox: %w", err)
@@ -163,7 +164,7 @@ func (h *Handlers) ListInbox(ctx context.Context, req gen.ListInboxRequestObject
 		return nil, fmt.Errorf("count inbox: %w", err)
 	}
 	keys, next := page.Cut(keys, size, func(r sqlcgen.ListInboxRow) page.Cursor {
-		return page.Cursor{ID: r.ID, Name: fmt.Sprintf("%d|%s", r.Rank, r.Since.UTC().Format(time.RFC3339Nano))}
+		return page.Cursor{ID: r.ID, Name: fmt.Sprintf("%d|%s", r.Place, r.Since.UTC().Format(time.RFC3339Nano))}
 	})
 	items, err := h.inboxItems(ctx, q, keys, proposals)
 	if err != nil {

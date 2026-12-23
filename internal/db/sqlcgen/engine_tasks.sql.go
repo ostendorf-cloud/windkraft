@@ -1319,30 +1319,36 @@ func (q *Queries) ListCounters(ctx context.Context, taskID uuid.UUID) ([]ListCou
 }
 
 const listInbox = `-- name: ListInbox :many
-SELECT items.kind::text AS kind, items.id::uuid AS id, items.rank::smallint AS rank, items.since::timestamptz AS since
+SELECT items.kind::text AS kind, items.id::uuid AS id, items.place::int AS place, items.since::timestamptz AS since
 FROM (
-    SELECT 'task' AS kind, t.id, COALESCE(t.priority_rank, 2) AS rank,
+    SELECT 'task' AS kind, t.id,
+           (CASE WHEN t.priority_rank = 0 THEN -1 ELSE g.group_number + t.priority_rank - 2 END)::int AS place,
            COALESCE(t.attention_at, t.step_entered_at, t.updated_at) AS since
     FROM tasks t
+    JOIN project_group_numbers g ON g.project_id = t.project_id
     WHERE (t.state = 'needs_attention' OR (t.state = 'active' AND t.step_status = 'waiting_for_person'))
       AND ($1::text = 'all' OR t.attention_audience = $1)
     UNION ALL
-    SELECT 'proposal', l.id, COALESCE(t.priority_rank, 2), l.created_at
+    SELECT 'proposal', l.id,
+           (CASE WHEN t.priority_rank = 0 THEN -1
+                 ELSE COALESCE(g.group_number, (SELECT max(position) FROM priority_groups), 1) + COALESCE(t.priority_rank, 2) - 2 END)::int,
+           l.created_at
     FROM orchestrator_log l
     LEFT JOIN tasks t ON t.id = l.task_id
+    LEFT JOIN project_group_numbers g ON g.project_id = t.project_id
     WHERE l.state = 'proposed' AND $2::boolean AND $1::text IN ('all', 'person')
       AND NOT COALESCE((t.state = 'needs_attention' OR (t.state = 'active' AND t.step_status = 'waiting_for_person'))
                        AND t.attention_audience = 'person', false)
 ) items
-WHERE (items.rank, items.since, items.id) > ($3::smallint, $4::timestamptz, $5::uuid)
-ORDER BY items.rank, items.since, items.id
+WHERE (items.place, items.since, items.id) > ($3::int, $4::timestamptz, $5::uuid)
+ORDER BY items.place, items.since, items.id
 LIMIT $6::int
 `
 
 type ListInboxParams struct {
 	Audience   string
 	Proposals  bool
-	AfterRank  int16
+	AfterPlace int32
 	AfterSince time.Time
 	AfterID    uuid.UUID
 	PageSize   int32
@@ -1351,7 +1357,7 @@ type ListInboxParams struct {
 type ListInboxRow struct {
 	Kind  string
 	ID    uuid.UUID
-	Rank  int16
+	Place int32
 	Since time.Time
 }
 
@@ -1362,7 +1368,7 @@ func (q *Queries) ListInbox(ctx context.Context, arg ListInboxParams) ([]ListInb
 	rows, err := q.db.Query(ctx, listInbox,
 		arg.Audience,
 		arg.Proposals,
-		arg.AfterRank,
+		arg.AfterPlace,
 		arg.AfterSince,
 		arg.AfterID,
 		arg.PageSize,
@@ -1377,7 +1383,7 @@ func (q *Queries) ListInbox(ctx context.Context, arg ListInboxParams) ([]ListInb
 		if err := rows.Scan(
 			&i.Kind,
 			&i.ID,
-			&i.Rank,
+			&i.Place,
 			&i.Since,
 		); err != nil {
 			return nil, err

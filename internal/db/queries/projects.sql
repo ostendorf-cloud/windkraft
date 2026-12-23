@@ -3,21 +3,21 @@
 -- name: CreateProject :one
 INSERT INTO projects (name, repository_url, default_branch, workflow_id, default_ask_level, private, push_rule)
 VALUES (@name, @repository_url, @default_branch, @workflow_id, @default_ask_level, @private, @push_rule)
-RETURNING id, name, repository_url, default_branch, workflow_id, archived, created_at, updated_at, default_ask_level, private, push_rule;
+RETURNING id, name, repository_url, default_branch, workflow_id, archived, created_at, updated_at, default_ask_level, private, priority_group_id, push_rule;
 
 -- name: GetProject :one
-SELECT id, name, repository_url, default_branch, workflow_id, archived, created_at, updated_at, default_ask_level, private, push_rule
+SELECT id, name, repository_url, default_branch, workflow_id, archived, created_at, updated_at, default_ask_level, private, priority_group_id, push_rule
 FROM projects
 WHERE id = @id;
 
 -- name: GetProjectForUpdate :one
-SELECT id, name, repository_url, default_branch, workflow_id, archived, created_at, updated_at, default_ask_level, private, push_rule
+SELECT id, name, repository_url, default_branch, workflow_id, archived, created_at, updated_at, default_ask_level, private, priority_group_id, push_rule
 FROM projects
 WHERE id = @id
 FOR UPDATE;
 
 -- name: ListProjects :many
-SELECT id, name, repository_url, default_branch, workflow_id, archived, created_at, updated_at, default_ask_level, private, push_rule
+SELECT id, name, repository_url, default_branch, workflow_id, archived, created_at, updated_at, default_ask_level, private, priority_group_id, push_rule
 FROM projects
 WHERE (name, id) > (@after_name::text, @after_id::uuid)
   AND (@include_archived::boolean OR NOT archived)
@@ -29,7 +29,13 @@ UPDATE projects
 SET name = @name, repository_url = @repository_url, default_branch = @default_branch,
     workflow_id = @workflow_id, archived = @archived, private = @private, default_ask_level = @default_ask_level, push_rule = @push_rule, updated_at = now()
 WHERE id = @id
-RETURNING id, name, repository_url, default_branch, workflow_id, archived, created_at, updated_at, default_ask_level, private, push_rule;
+RETURNING id, name, repository_url, default_branch, workflow_id, archived, created_at, updated_at, default_ask_level, private, priority_group_id, push_rule;
+
+-- name: SetProjectPriorityGroup :one
+UPDATE projects
+SET priority_group_id = sqlc.narg('priority_group_id'), updated_at = now()
+WHERE id = @id
+RETURNING id, name, repository_url, default_branch, workflow_id, archived, created_at, updated_at, default_ask_level, private, priority_group_id, push_rule;
 
 -- name: DeleteProjectRunners :exec
 DELETE FROM project_runners WHERE project_id = @project_id;
