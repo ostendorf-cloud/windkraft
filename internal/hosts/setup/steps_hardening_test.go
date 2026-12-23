@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/crypto/ssh"
 
@@ -416,6 +417,7 @@ func TestHardeningUndoesWhatDoesNotWork(t *testing.T) {
 				r.fake.Hook = func(c string) {
 					if strings.Contains(c, "nft -c -f") {
 						r.host.RefuseLogins(true)
+						r.setup.SetReconnect(time.Millisecond, 10*time.Millisecond, 2*time.Second)
 					}
 				}
 			},
@@ -427,6 +429,7 @@ func TestHardeningUndoesWhatDoesNotWork(t *testing.T) {
 				r.fake.Hook = func(c string) {
 					if strings.Contains(c, "sshd -t") {
 						r.host.RefuseLogins(true)
+						r.setup.SetReconnect(time.Millisecond, 10*time.Millisecond, 2*time.Second)
 					}
 				}
 			},

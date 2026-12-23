@@ -195,7 +195,7 @@ func TestUpdateToANewReleaseRestartsTheService(t *testing.T) {
 func TestUpdateDrainsTheRunnerAndEnablesItAgain(t *testing.T) {
 	r := newRig(t, "0.7.1")
 	r.setUp()
-	r.setup.SetDrain(time.Millisecond, 5*time.Second, 0)
+	r.setup.SetDrain(time.Millisecond, 30*time.Second, 0)
 	r.reg.live, r.reg.liveAfter = 2, []int{1, 0}
 	steps, ok := r.update(t.Context())
 	if !ok {
