@@ -297,6 +297,9 @@ func TestWaitHostOperationStopsOnCancel(t *testing.T) {
 }
 
 func TestWaitHostOperationKeepsTheLastOperationWhenARequestIsCanceled(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	release := make(chan struct{})
 	var mu sync.Mutex
 	n := 0
 	c, _ := newClient(t, func(w http.ResponseWriter, r *http.Request) {
@@ -308,13 +311,15 @@ func TestWaitHostOperationKeepsTheLastOperationWhenARequestIsCanceled(t *testing
 			_ = json.NewEncoder(w).Encode(gen.HostOperation{Id: id(2), HostId: id(1), State: gen.HostOperationStateRunning, Steps: []gen.HostStep{}})
 			return
 		}
-		<-r.Context().Done()
-	})
-	ctx, cancel := context.WithCancel(t.Context())
-	go func() {
-		time.Sleep(100 * time.Millisecond)
+		// The client sends this request only after it has read the first answer.
 		cancel()
-	}()
+		select {
+		case <-r.Context().Done():
+		case <-release:
+		}
+	})
+	// Runs before the cleanup of newClient closes the server, which waits for the handler.
+	t.Cleanup(func() { close(release) })
 	op, err := c.WaitHostOperation(ctx, id(1), id(2), time.Millisecond, nil)
 	if err == nil || op.Id != id(2) {
 		t.Errorf("WaitHostOperation = %v, %v: want the operation read before the cancel", op.Id, err)
