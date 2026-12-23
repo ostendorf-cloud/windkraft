@@ -612,6 +612,8 @@ func TestATaskContinuesByItselfAfterItsRunnerRestarted(t *testing.T) {
 		err := w.pool.QueryRow(t.Context(), "SELECT state FROM runs WHERE id = $1", first).Scan(&state)
 		return err == nil && state == "running"
 	})
+	// The state is set before the agent takes its entry. Stopped in between, the repeated run would hang too.
+	w.eventually("the agent has taken its entry", func() bool { return w.starts() == 1 })
 
 	w.stopRunner()
 	w.startRunner(w.token)
