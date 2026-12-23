@@ -17,31 +17,29 @@ const rebaseNote = "\n# Worktree\n\nThe worktree of this task is in the middle o
 	"Finish it (`git rebase --continue`) or abort it (`git rebase --abort`) before other work.\n"
 
 // ownTip reports whether the commit of the branch on the remote, as the clone
-// knows it, was put there or taken over by this task. It needs the worktree of
-// the task and a meta file that names the branch, and one of these: the meta
-// file records the commit, which Prepare writes once the worktree holds it, and
-// this clone pushed nothing since, or the newest change of the remote-tracking ref is a push from this clone. Git
-// records that push whoever made it, the agent or the runner, and also when the
-// runner was killed. A fetch of the commit of somebody else records another
-// change.
-func (w *Workspace) ownTip(ctx context.Context, worktree string, m meta, hadMeta bool, branch string) bool {
+// knows it, was put there or taken over by this task. It needs a meta file that
+// names the branch, and one of these: the meta file records the commit, which
+// Prepare writes once the worktree holds it, and this clone pushed nothing
+// since, or the newest change of the remote-tracking ref is a push from this
+// clone. Git records that push whoever made it, the agent or the runner, and
+// also when the runner was killed. A fetch of the commit of somebody else
+// records another change. The ref and its reflog belong to the clone, so the
+// answer does not depend on a worktree.
+func (w *Workspace) ownTip(ctx context.Context, repoDir string, m meta, hadMeta bool, branch string) bool {
 	if !hadMeta || m.recordedBranch() != branch {
 		return false
 	}
-	if _, err := os.Stat(filepath.Join(worktree, ".git")); err != nil {
-		return false
-	}
 	remote := "refs/remotes/origin/" + branch
-	tip, err := w.revParse(ctx, worktree, remote)
+	tip, err := w.revParse(ctx, repoDir, remote)
 	if err != nil {
 		return false
 	}
 	// After a push the record is old: a remote back at that commit was reset
 	// by somebody else.
-	if tip == m.RemoteTip && w.lastPush(ctx, worktree, remote) == m.LastPush {
+	if tip == m.RemoteTip && w.lastPush(ctx, repoDir, remote) == m.LastPush {
 		return true
 	}
-	out, err := w.gitOutput(ctx, gitQuickTimeout, worktree, "log", "--walk-reflogs", "--max-count=1", "--format=%H %gs", remote, "--")
+	out, err := w.gitOutput(ctx, gitQuickTimeout, repoDir, "log", "--walk-reflogs", "--max-count=1", "--format=%H %gs", remote, "--")
 	return err == nil && strings.TrimSpace(out) == tip+" update by push"
 }
 
@@ -64,7 +62,11 @@ func (w *Workspace) OwnsRemoteBranch(ctx context.Context, taskID uuid.UUID, bran
 		return false
 	}
 	m, ok := w.readMeta(taskDir)
-	return ok && w.ownTip(ctx, filepath.Join(taskDir, "worktree"), m, ok, branch)
+	if !ok {
+		return false
+	}
+	repoDir, err := SafeJoin(w.root, "repos", m.Repository)
+	return err == nil && w.ownTip(ctx, repoDir, m, ok, branch)
 }
 
 // rebasing reports whether a rebase stopped in the worktree.

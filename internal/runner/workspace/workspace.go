@@ -355,7 +355,7 @@ func (w *Workspace) prepareOwn(ctx context.Context, in PrepareInput, repo wire.R
 		return Prepared{}, err
 	}
 	// Asked before the meta file is written again: it must have named this branch already.
-	own := w.ownTip(ctx, worktree, old, hadMeta, in.Branch)
+	own := w.ownTip(ctx, repoDir, old, hadMeta, in.Branch)
 	if !in.BranchPushed && !own {
 		if err := w.refuseForeignBranch(ctx, repoDir, in.Branch); err != nil {
 			return Prepared{}, err
@@ -389,7 +389,8 @@ func (w *Workspace) prepareOwn(ctx context.Context, in PrepareInput, repo wire.R
 		}
 	} else if stopped, err = w.rebasing(ctx, worktree); err != nil {
 		return Prepared{}, err
-	} else if stopped {
+	}
+	if stopped {
 		// A reset would not move the branch of a detached HEAD: the state stays
 		// as it is, unless somebody else pushed.
 		remote := "refs/remotes/origin/" + in.Branch

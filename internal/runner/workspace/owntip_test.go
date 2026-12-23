@@ -276,3 +276,102 @@ func TestPrepareOfADetachedWorktreeAfterAForeignPush(t *testing.T) {
 		t.Error("HEAD or the branch moved")
 	}
 }
+
+// A worktree can go missing while the clone keeps the local branch. The new one
+// follows the rules of an existing worktree.
+func TestPrepareOfAMissingWorktree(t *testing.T) {
+	remote := testutil.GitRemote(t, "example", "shop")
+	ownPush := func(r *interruptedRun) {
+		r.agentPush()
+		r.amend()
+	}
+	recorded := func(r *interruptedRun) { r.recordAndRewrite() }
+	number := int64(400)
+	for _, tc := range []struct {
+		name         string
+		branchPushed bool
+		run          func(r *interruptedRun)
+		fails        string
+		takesRemote  bool
+	}{
+		{"somebody else pushed on top", true, func(r *interruptedRun) {
+			r.agentPush()
+			r.somebodyElsePushes()
+		}, "", true},
+		{"somebody else pushed and the local commit is rewritten", true, func(r *interruptedRun) {
+			r.agentPush()
+			r.somebodyElsePushes()
+			r.amend()
+		}, "changed on the remote", false},
+		{"own push, then rewritten", true, ownPush, "", false},
+		{"own push not reported to the server, then rewritten", false, ownPush, "", false},
+		{"own recorded commit, then rewritten", true, recorded, "", false},
+		{"own recorded commit not reported to the server, then rewritten", false, recorded, "", false},
+		{"somebody else reset the pushed rewrite", true, func(r *interruptedRun) {
+			older := r.recordAndRewrite()
+			if _, err := r.ws.Push(context.Background(), r.in.TaskID, r.in.Branch, "main", nil); err != nil {
+				r.t.Fatal(err)
+			}
+			r.somebodyElseResets(older)
+		}, "changed on the remote", false},
+	} {
+		number++
+		t.Run(tc.name, func(t *testing.T) {
+			r := newInterruptedRun(t, remote, number, tc.branchPushed)
+			tc.run(r)
+			local := r.head()
+			r.loseWorktree()
+
+			_, err := r.prepare()
+			switch {
+			case tc.fails == "" && err != nil:
+				t.Fatalf("Prepare: %v", err)
+			case tc.fails != "" && (err == nil || !strings.Contains(err.Error(), tc.fails)):
+				t.Fatalf("Prepare = %v, want %q", err, tc.fails)
+			}
+			want := local
+			if tc.takesRemote {
+				want = r.remoteHead()
+			}
+			if got := r.head(); got != want {
+				t.Fatalf("the worktree stands on %s, want %s", got, want)
+			}
+			if !tc.takesRemote {
+				return
+			}
+			if _, err := r.ws.Push(context.Background(), r.in.TaskID, r.in.Branch, "main", nil); err != nil {
+				t.Fatalf("Push: %v", err)
+			}
+			if got := r.remoteHead(); got != want {
+				t.Errorf("the remote branch is at %s, want %s", got, want)
+			}
+		})
+	}
+}
+
+func TestOwnsRemoteBranchWithoutWorktree(t *testing.T) {
+	remote := testutil.GitRemote(t, "example", "shop")
+	r := newInterruptedRun(t, remote, 500, true)
+	r.agentPush()
+	r.loseWorktree()
+
+	if !r.ws.OwnsRemoteBranch(context.Background(), r.in.TaskID, r.in.Branch) {
+		t.Error("the pushed branch of the task does not count as its own")
+	}
+}
+
+// loseWorktree removes the worktree and leaves the local branch in the clone.
+func (r *interruptedRun) loseWorktree() {
+	r.t.Helper()
+	if err := os.RemoveAll(r.worktree); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+// remoteHead is the commit of the branch on the remote.
+func (r *interruptedRun) remoteHead() string {
+	r.t.Helper()
+	out := testutil.Git(r.t, r.other, "ls-remote", "origin", "refs/heads/"+r.in.Branch)
+	commit, _, _ := strings.Cut(out, "\t")
+	return commit
+}
