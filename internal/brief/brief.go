@@ -25,8 +25,12 @@ var tmpl = template.Must(template.New("brief").Funcs(template.FuncMap{"data": da
 // Limits of the history in the brief.
 const (
 	// FullResults is how many of the newest results appear in full. Older
-	// results shrink to one line.
+	// results appear in full while they fit into MaxOlderResultChars, and
+	// otherwise shrink to one line.
 	FullResults = 4
+	// MaxOlderResultChars is the total size of the older results that appear
+	// in full.
+	MaxOlderResultChars = 20000
 	// MaxCommentChars cuts one comment of a person and each error text of the
 	// last run. It does not cut an answer of a person.
 	MaxCommentChars = 6000
@@ -320,7 +324,8 @@ func prepare(in Input) view {
 		}
 	}
 
-	// Results: the newest appear in full, older ones as one line each.
+	// Results: the newest appear in full. Older ones do too while they fit into
+	// their budget, and the others are one line each.
 	var results []Comment
 	for _, c := range in.Comments {
 		if c.Kind == "result" {
@@ -328,14 +333,21 @@ func prepare(in Input) view {
 		}
 	}
 	fullFrom := max(0, len(results)-FullResults)
-	for i, c := range results {
+	budget := MaxOlderResultChars
+	// From the newest to the oldest, then turned around.
+	for i, c := range slices.Backward(results) {
 		head := headerOf(c)
 		if i < fullFrom {
-			v.History = append(v.History, line{Header: head + ": " + oneLine(firstLine(c.Body, 120))})
-			continue
+			size := utf8.RuneCountInString(c.Body)
+			if size > budget {
+				v.History = append(v.History, line{Header: head + ": " + oneLine(firstLine(c.Body, 120))})
+				continue
+			}
+			budget -= size
 		}
 		v.History = append(v.History, line{Header: head, Body: cut(c.Body, MaxResultChars)})
 	}
+	slices.Reverse(v.History)
 
 	// Comments and answers of people. An answer is a decision the agent must
 	// know, so it is complete and always there. Of the other comments the

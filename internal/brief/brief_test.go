@@ -227,7 +227,9 @@ func TestHistoryIsBounded(t *testing.T) {
 	in := input()
 	in.Comments = nil
 	for i := range 10 {
-		in.Comments = append(in.Comments, brief.Comment{Kind: "result", StepName: fmt.Sprintf("S%d", i), Outcome: "ok", Body: fmt.Sprintf("result %d\nsecond line", i), At: at})
+		// Two of these fit into the budget of the older results.
+		body := fmt.Sprintf("result %d\nsecond line\n", i) + strings.Repeat("r", brief.MaxOlderResultChars*2/5)
+		in.Comments = append(in.Comments, brief.Comment{Kind: "result", StepName: fmt.Sprintf("S%d", i), Outcome: "ok", Body: body, At: at})
 	}
 	for range 20 {
 		in.Comments = append(in.Comments, brief.Comment{Kind: "comment", User: "p", Body: strings.Repeat("x", 4000), At: at})
@@ -236,18 +238,101 @@ func TestHistoryIsBounded(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
-	// Older results are one line, the newest four are in full.
-	if strings.Count(got, "second line") != brief.FullResults {
-		t.Errorf("full results = %d, want %d", strings.Count(got, "second line"), brief.FullResults)
+	// The newest four are in full, and two older ones that fit the budget.
+	if want := brief.FullResults + 2; strings.Count(got, "second line") != want {
+		t.Errorf("full results = %d, want %d", strings.Count(got, "second line"), want)
 	}
-	if !strings.Contains(got, "- Result, step S0, outcome ok") {
+	if !strings.Contains(got, "\n- Result, step S0, outcome ok, 2026-12-18 09:30: result 0\n") {
 		t.Error("an old result is not summarized in one line")
 	}
-	if len(got) > brief.MaxHumanChars+brief.MaxDescriptionChars/10+8000 {
+	results := brief.FullResults*brief.MaxOlderResultChars*2/5 + brief.MaxOlderResultChars
+	if len(got) > brief.MaxHumanChars+brief.MaxDescriptionChars/10+8000+results {
 		t.Errorf("the brief has %d bytes", len(got))
 	}
 	if !strings.Contains(got, "older left out") {
 		t.Error("left out comments are not noted")
+	}
+}
+
+// results are comments of one result each, oldest first, with the steps R0, R1
+// and so on.
+func results(bodies ...string) []brief.Comment {
+	var comments []brief.Comment
+	for i, body := range bodies {
+		comments = append(comments, brief.Comment{Kind: "result", StepName: fmt.Sprintf("R%d", i), Outcome: "ok", Body: body, At: at})
+	}
+	return comments
+}
+
+func TestAnEarlierResultStaysWholeAfterManyShortOnes(t *testing.T) {
+	t.Parallel()
+	body := "The check failed:\n" + strings.Repeat("output of the failing check\n", 75) + "The end."
+	bodies := []string{body}
+	for i := range 7 {
+		bodies = append(bodies, fmt.Sprintf("Short result %d.", i))
+	}
+	in := input()
+	in.Comments = results(bodies...)
+	if got := build(t, in); !strings.Contains(got, "\n"+body+"\n") {
+		t.Errorf("the first result is not whole:\n%s", got)
+	}
+}
+
+func TestOlderResultsShareABudget(t *testing.T) {
+	t.Parallel()
+	// sized is a result of two lines with that many characters.
+	sized := func(name string, size int) string {
+		return name + "\n" + strings.Repeat("ä", size-len(name)-1)
+	}
+	newest := []string{"n1", "n2", "n3", "n4"}
+	large := []string{
+		sized("n1", brief.MaxResultChars), sized("n2", brief.MaxResultChars),
+		sized("n3", brief.MaxResultChars), sized("n4", brief.MaxResultChars),
+	}
+	half := brief.MaxOlderResultChars/2 + 1
+	for name, tt := range map[string]struct {
+		older, newest []string
+		// whole says for each older result whether it is in full.
+		whole []bool
+	}{
+		"at the budget":    {[]string{sized("a", brief.MaxOlderResultChars)}, newest, []bool{true}},
+		"above the budget": {[]string{sized("a", brief.MaxOlderResultChars+1)}, newest, []bool{false}},
+		"the newer of two": {[]string{sized("a", half), sized("b", half)}, newest, []bool{false, true}},
+		"a smaller one before one that does not fit": {
+			[]string{sized("a", 100), sized("b", brief.MaxOlderResultChars+1)}, newest, []bool{true, false},
+		},
+		"the newest do not count": {[]string{sized("a", brief.MaxOlderResultChars)}, large, []bool{true}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			in := input()
+			in.Comments = results(append(append([]string{}, tt.older...), tt.newest...)...)
+			got := build(t, in)
+			for i, body := range tt.older {
+				header := fmt.Sprintf("Result, step R%d, outcome ok, 2026-12-18 09:30", i)
+				first, _, _ := strings.Cut(body, "\n")
+				want := "\n- " + header + ": " + first + "\n"
+				if tt.whole[i] {
+					want = "\n" + header + ":\n<<<\n" + body + "\n>>>\n"
+				}
+				if !strings.Contains(got, want) {
+					t.Errorf("result R%d: whole = %v is not what the brief shows", i, tt.whole[i])
+				}
+			}
+			for _, body := range tt.newest {
+				if !strings.Contains(got, "\n"+body+"\n") {
+					t.Error("one of the newest results is not whole")
+				}
+			}
+			last := -1
+			for i := range len(tt.older) + len(tt.newest) {
+				pos := strings.Index(got, fmt.Sprintf("Result, step R%d,", i))
+				if pos <= last {
+					t.Errorf("result R%d is missing or out of order", i)
+				}
+				last = pos
+			}
+		})
 	}
 }
 
