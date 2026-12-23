@@ -20,7 +20,10 @@ Change all of them in the same pull request, or say in the pull request why one 
 - No new mechanism without the owner. Ask in the result and do not build one (core rules, `decisions/`).
 - Tests leave the run around them alone: no `WINDKRAFT_*` variables (`testutil.Main` clears them), no result file, no fixed port or shared folder that another run on the host also uses (pull request 147, task #582).
 - Every list keeps a long, unbroken title inside its row (task #764).
-- After a rebase, generate the generated files again instead of merging them by hand. Renumber a migration whose number `main` already took (tasks #590, #600).
+- After a rebase, generate the generated files again instead of merging them by hand.
+- Name a new migration `<version>_<name>.sql`. The version is the output of `date -u +%Y%m%d%H%M%S`, from the real clock and not rounded (task #1423).
+- A migration with a running number keeps it. Only when `main` already has that number, it gets a timestamp instead.
+- A database can apply migrations in another order than their versions. A migration relies only on migrations that `main` already has, and its version is higher than theirs.
 - Build output goes to `bin/` or `.tmp/` and is never committed (task #589).
 - No agent approves a concept, in no client (`decisions/0002`).
 
