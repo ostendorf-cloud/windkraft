@@ -11,6 +11,8 @@ export interface FlowRow {
   outcomes: { key: string; label: string; special: boolean; back: boolean }[]
   /** What the agent or the person of the step is told to do, empty without a text. */
   instruction: string
+  /** Only a signed-in person answers the step. */
+  personOnly: boolean
   /** Only an agent step has these. */
   agent?: {
     resultSchema: Schemas['ResultSchema']
@@ -56,6 +58,7 @@ export function describeFlow(steps: readonly Schemas['Step'][]): FlowRow[] {
       return { key: outcome.key, label, special, back: target !== undefined && target <= index }
     }),
     instruction: step.agent?.instruction ?? step.human?.instruction ?? '',
+    personOnly: step.human?.person_only ?? false,
     agent: step.agent
       ? {
           resultSchema: step.agent.result_schema ?? 'work',

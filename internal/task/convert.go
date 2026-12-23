@@ -173,6 +173,7 @@ func load(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (gen.Task, erro
 		return gen.Task{}, fmt.Errorf("load the workflow of the task: %w", err)
 	}
 	out.WorkflowId, out.WorkflowRevision = walks.WorkflowID, int(walks.Number)
+	out.DescriptionLocked = walks.DescriptionLocked
 	if t.RunnerID != nil {
 		name, err := q.GetRunnerName(ctx, *t.RunnerID)
 		if err != nil {

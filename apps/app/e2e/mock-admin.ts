@@ -502,9 +502,11 @@ export function createAdmin(seed: Seed) {
         }
       }
       if (human) {
-        unknown(`${at}.human`, human, ['kind', 'instruction', 'skip_without_questions'])
+        unknown(`${at}.human`, human, ['kind', 'instruction', 'skip_without_questions', 'person_only'])
         if (human.kind !== 'answers' && human.skip_without_questions === true)
           bad(`${at}.human.skip_without_questions`, 'invalid_format')
+        if (human.person_only === true && (human.kind !== 'approval' || step.skip_for_user_tasks === true))
+          bad(`${at}.human.person_only`, 'invalid_format')
       }
       if (check) unknown(`${at}.check`, check, ['action', 'timeout_seconds'])
 
@@ -552,7 +554,13 @@ export function createAdmin(seed: Seed) {
           }
         : {}),
       ...(step.human
-        ? { human: { ...step.human, skip_without_questions: step.human.skip_without_questions ?? false } }
+        ? {
+            human: {
+              ...step.human,
+              skip_without_questions: step.human.skip_without_questions ?? false,
+              person_only: step.human.person_only ?? false,
+            },
+          }
         : {}),
       ...(step.check
         ? { check: { ...step.check, timeout_seconds: step.check.timeout_seconds ?? 7200 } }

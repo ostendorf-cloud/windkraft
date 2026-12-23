@@ -189,13 +189,16 @@ func versionOf(r sqlcgen.GetRevisionRow) (Version, error) {
 }
 
 // OfTask returns what a task walks: the revision it is pinned to, or else the
-// newest one of the workflow of its project. Every reader of the steps of a
-// task uses it.
-func OfTask(ctx context.Context, q *sqlcgen.Queries, pinned *uuid.UUID, projectWorkflow uuid.UUID) (Version, error) {
-	if pinned == nil {
-		return Newest(ctx, q, projectWorkflow)
+// newest one of the workflow it named, or else of the workflow of its project.
+// Every reader of the steps of a task uses it.
+func OfTask(ctx context.Context, q *sqlcgen.Queries, pinned, own *uuid.UUID, projectWorkflow uuid.UUID) (Version, error) {
+	if pinned != nil {
+		return ByRevision(ctx, q, *pinned)
 	}
-	return ByRevision(ctx, q, *pinned)
+	if own != nil {
+		return Newest(ctx, q, *own)
+	}
+	return Newest(ctx, q, projectWorkflow)
 }
 
 // Newest returns the newest revision of a workflow, which a new task takes.

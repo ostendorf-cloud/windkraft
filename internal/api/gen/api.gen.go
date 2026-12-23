@@ -3216,6 +3216,12 @@ type HumanStep struct {
 	// confirm.
 	Kind HumanKind `json:"kind"`
 
+	// PersonOnly For the kind `approval`, not together with `skip_for_user_tasks`.
+	// Only a signed-in person approves or rejects: an API token is answered
+	// with `session_required`. The description of a task cannot change
+	// while it stands on the step.
+	PersonOnly *bool `json:"person_only,omitempty"`
+
 	// SkipWithoutQuestions For the kind `answers`. The step ends at once with `answered` when the last agent step the task ran asked nothing.
 	SkipWithoutQuestions *bool `json:"skip_without_questions,omitempty"`
 }
@@ -4359,7 +4365,7 @@ type RunEndingCounts struct {
 	// Other Stopped, hit a usage limit or ended with the outcome `blocked`.
 	Other int64 `json:"other"`
 
-	// SentBack Succeeded with an outcome that leads to an earlier step of the revision of the task. A task without one takes the newest revision of the workflow of its project.
+	// SentBack Succeeded with an outcome that leads to an earlier step of the revision of the task. A task without one takes the newest revision of its workflow.
 	SentBack int64 `json:"sent_back"`
 
 	// Timeout Hit the time limit of the step.
@@ -4377,7 +4383,7 @@ type RunEndingPoint struct {
 	// Other Stopped, hit a usage limit or ended with the outcome `blocked`.
 	Other int64 `json:"other"`
 
-	// SentBack Succeeded with an outcome that leads to an earlier step of the revision of the task. A task without one takes the newest revision of the workflow of its project.
+	// SentBack Succeeded with an outcome that leads to an earlier step of the revision of the task. A task without one takes the newest revision of its workflow.
 	SentBack int64 `json:"sent_back"`
 
 	// Start The start of the bucket.
@@ -5643,6 +5649,9 @@ type Task struct {
 	// Description Markdown. A plan step replaces it with the plan.
 	Description string `json:"description"`
 
+	// DescriptionLocked The description cannot change, because the task stands on a step only a person approves.
+	DescriptionLocked bool `json:"description_locked"`
+
 	// DuplicateOf The original of a task that was closed as a duplicate.
 	DuplicateOf *TaskReference `json:"duplicate_of"`
 
@@ -5730,7 +5739,7 @@ type Task struct {
 	WorkflowId openapi_types.UUID `json:"workflow_id"`
 
 	// WorkflowRevision The revision the task is pinned to since its first run started. While it is not pinned, the newest
-	// revision of the workflow of its project.
+	// revision of the workflow it named when it was created, else of the workflow of its project.
 	//
 	//
 	// Example: 2
@@ -5833,6 +5842,10 @@ type TaskCreate struct {
 	// Example: next
 	TargetRelease *string `json:"target_release"`
 	Title         string  `json:"title"`
+
+	// WorkflowId The workflow the task walks, any workflow that is not deleted. Absent
+	// or `null`, the task follows the workflow of its project.
+	WorkflowId *openapi_types.UUID `json:"workflow_id"`
 }
 
 // TaskCreateState defines model for TaskCreate.State.

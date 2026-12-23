@@ -236,7 +236,8 @@ func (a *app) tasksRespond() *cobra.Command {
 			"The command reads the task first and sends the ID of its request, so an answer to a step that has changed is refused with a conflict.\n" +
 			"Say the outcome with --outcome, --approve or --reject. A request of the kind answers with one outcome needs none.\n" +
 			"--answer and --select build the answers; --answers-file takes a JSON array of the answers as the API has them. - reads the standard input, once only.\n" +
-			"The server checks the content of the answers, for example that a required question is answered.",
+			"The server checks the content of the answers, for example that a required question is answered.\n" +
+			"A concept is approved in the web app: the server refuses a token on a step only a person approves.",
 		Example: "  windkraft tasks respond 42 --approve\n" +
 			"  windkraft tasks respond 42 --reject --comment \"The plan misses the migration\"\n" +
 			"  windkraft tasks respond 42 --answer q1=\"Use a cursor\" --select q2=Cursor --comment-file note.md\n" +

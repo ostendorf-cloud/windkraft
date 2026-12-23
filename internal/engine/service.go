@@ -283,7 +283,7 @@ func (t *Tx) Snapshot(ctx context.Context, taskID uuid.UUID, lock bool) (sqlcgen
 	if err != nil {
 		return row, Task{}, nil, fmt.Errorf("load project: %w", err)
 	}
-	version, err := workflow.OfTask(ctx, t.q, row.WorkflowRevisionID, project.WorkflowID)
+	version, err := workflow.OfTask(ctx, t.q, row.WorkflowRevisionID, row.WorkflowID, project.WorkflowID)
 	if err != nil {
 		return row, Task{}, nil, err
 	}

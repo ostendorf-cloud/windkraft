@@ -2,21 +2,21 @@
 
 -- name: InsertTask :one
 INSERT INTO tasks (project_id, title, description, priority, state, entry_step_key, created_by,
-                   created_by_user_id, parent_task_id, suggestion_target, ask_level, branch, target_release)
+                   created_by_user_id, parent_task_id, suggestion_target, ask_level, branch, target_release, workflow_id)
 VALUES (@project_id, @title, @description, @priority, @state, @entry_step_key, @created_by,
         @created_by_user_id, @parent_task_id, @suggestion_target,
         COALESCE(sqlc.narg('ask_level')::text, (SELECT default_ask_level FROM projects WHERE id = @project_id)),
-        sqlc.narg('branch')::text, sqlc.narg('target_release')::text)
+        sqlc.narg('branch')::text, sqlc.narg('target_release')::text, sqlc.narg('workflow_id')::uuid)
 RETURNING id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
           entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
           created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-          current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, escalation_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id;
+          current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, escalation_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id;
 
 -- name: GetTask :one
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, escalation_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id
+       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, escalation_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id
 FROM tasks
 WHERE id = @id;
 
@@ -27,7 +27,7 @@ SELECT id, archived FROM projects WHERE id = @id FOR SHARE;
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, escalation_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id
+       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, escalation_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id
 FROM tasks
 WHERE id = @id
 -- NO KEY: a new dependency takes a key share lock on the other task.
@@ -64,7 +64,7 @@ WHERE id = @id;
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, escalation_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id
+       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, escalation_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id
 FROM tasks
 WHERE (sqlc.narg('project_id')::uuid IS NULL OR project_id = sqlc.narg('project_id'))
   AND (cardinality(@states::text[]) = 0 OR state = ANY(@states::text[]))
@@ -450,7 +450,7 @@ WHERE state = 'active' AND step_status = 'waiting'
 SELECT t.id
 FROM tasks t
 JOIN projects p ON p.id = t.project_id
-WHERE p.workflow_id = @workflow_id AND t.state = 'active';
+WHERE COALESCE(t.workflow_id, p.workflow_id) = @workflow_id::uuid AND t.state = 'active';
 
 -- name: ListActiveTasksOfProject :many
 SELECT id FROM tasks WHERE project_id = @project_id AND state = 'active';
@@ -473,11 +473,14 @@ UPDATE tasks SET branch = @branch, updated_at = now()
 WHERE id = @id AND NOT branch_pushed AND current_run_id IS NULL;
 
 -- name: ListBoardSteps :many
--- The names of steps that only an older revision has, from the revisions the
--- active tasks of the project on them are pinned to. The newest one counts.
+-- The names of steps that the newest revision of the workflow of the project
+-- lacks, from the revisions the active tasks of the project on them walk. The
+-- newest one counts.
 SELECT DISTINCT ON (t.step_key) t.step_key::text AS step_key, (s.step ->> 'name')::text AS name, (s.step ->> 'type')::text AS type
 FROM tasks t
-JOIN workflow_revisions r ON r.id = t.workflow_revision_id
+JOIN projects p ON p.id = t.project_id
+JOIN workflows w ON w.id = COALESCE(t.workflow_id, p.workflow_id)
+JOIN workflow_revisions r ON r.id = COALESCE(t.workflow_revision_id, w.revision_id)
 CROSS JOIN jsonb_array_elements(r.document -> 'steps') AS s(step)
 WHERE t.project_id = @project_id AND t.state = 'active' AND t.step_key = ANY(@step_keys::text[])
   AND s.step ->> 'key' = t.step_key

@@ -252,6 +252,33 @@ test.describe('with a session', () => {
     await expect(page.getByText('Task 7 created')).toBeVisible()
   })
 
+  test('a new task can name its workflow', async ({ page }) => {
+    await page.goto('/en-US/tasks')
+    await page.getByRole('button', { name: /New task/ }).click()
+    const dialog = page.getByRole('dialog', { name: 'New task' })
+    const workflow = dialog.getByLabel('Workflow')
+    await expect(workflow.locator('option').first()).toHaveText('Workflow of the project (Default)')
+    await dialog.getByLabel('Title').fill('A concept')
+    await workflow.selectOption({ label: 'Default' })
+    const request = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/v1/tasks'))
+    await dialog.getByRole('button', { name: 'Create task' }).click()
+    expect(((await request).postDataJSON() as { workflow_id?: string }).workflow_id).toBeTruthy()
+  })
+
+  test('the edit dialog locks a description that waits for approval', async ({ page, request }) => {
+    await request.post(`${apiOrigin}/__mock/lock-description/${taskId(3)}`)
+    await page.goto(`/en-US/tasks/${taskId(3)}`)
+    await page.getByRole('button', { name: 'Edit the task' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Edit task' })
+    await expect(dialog.getByLabel('Description')).toBeDisabled()
+    await expect(dialog.getByText('The description waits for approval and cannot change.')).toBeVisible()
+    await dialog.getByLabel('Title').fill('A new title')
+    const patch = page.waitForRequest((r) => r.method() === 'PATCH')
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    expect((await patch).postDataJSON()).not.toHaveProperty('description')
+    await expect(page.getByRole('heading', { name: 'A new title', level: 1 })).toBeVisible()
+  })
+
   test('a task can start in the backlog', async ({ page }) => {
     await page.goto('/en-US/tasks')
     await page.getByRole('button', { name: /New task/ }).click()

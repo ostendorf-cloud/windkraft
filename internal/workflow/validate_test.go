@@ -724,3 +724,29 @@ func TestLoadIgnoresUnknownFields(t *testing.T) {
 		t.Errorf("Load = %+v, %v", steps, err)
 	}
 }
+
+func TestPersonOnlyNeedsAnApprovalThatNoTaskSkips(t *testing.T) {
+	t.Parallel()
+	approval := func(kind gen.HumanKind, skip bool, outcomes ...string) []gen.Step {
+		s := human("sign", kind, outcomes...)
+		s.Human.PersonOnly = ptr(true)
+		s.SkipForUserTasks = &skip
+		return []gen.Step{s}
+	}
+	refused := []gen.FieldError{fe("steps[0].human.person_only", gen.InvalidFormat)}
+	for name, tt := range map[string]struct {
+		steps []gen.Step
+		want  []gen.FieldError
+	}{
+		"an approval":             {approval(gen.Approval, false, "approve", "reject"), nil},
+		"another kind":            {approval(gen.Action, false, "done"), refused},
+		"an approval people skip": {approval(gen.Approval, true, "approve", "reject"), refused},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if diff := cmp.Diff(tt.want, workflow.ValidateStructure(tt.steps)); diff != "" {
+				t.Errorf("(-want +got):\n%s", diff)
+			}
+		})
+	}
+}

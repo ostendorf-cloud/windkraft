@@ -179,25 +179,30 @@ func (q *Queries) GetRevisionByNumber(ctx context.Context, arg GetRevisionByNumb
 }
 
 const getTaskWorkflow = `-- name: GetTaskWorkflow :one
-SELECT r.workflow_id, r.number
+SELECT r.workflow_id, r.number,
+       (t.state NOT IN ('done', 'canceled') AND EXISTS (
+           SELECT 1 FROM jsonb_array_elements(r.document -> 'steps') s
+           WHERE s ->> 'key' = t.step_key AND s -> 'human' ->> 'person_only' = 'true'))::boolean AS description_locked
 FROM tasks t
 JOIN projects p ON p.id = t.project_id
-JOIN workflows w ON w.id = p.workflow_id
+JOIN workflows w ON w.id = COALESCE(t.workflow_id, p.workflow_id)
 JOIN workflow_revisions r ON r.id = COALESCE(t.workflow_revision_id, w.revision_id)
 WHERE t.id = $1
 `
 
 type GetTaskWorkflowRow struct {
-	WorkflowID uuid.UUID
-	Number     int32
+	WorkflowID        uuid.UUID
+	Number            int32
+	DescriptionLocked bool
 }
 
-// What a task walks: the revision it is pinned to, or else the newest one of
-// the workflow of its project.
+// What a task walks: the revision it is pinned to, or else the newest one of its
+// own workflow or of the workflow of its project. description_locked: an
+// unfinished task stands on a step that only a person approves.
 func (q *Queries) GetTaskWorkflow(ctx context.Context, taskID uuid.UUID) (GetTaskWorkflowRow, error) {
 	row := q.db.QueryRow(ctx, getTaskWorkflow, taskID)
 	var i GetTaskWorkflowRow
-	err := row.Scan(&i.WorkflowID, &i.Number)
+	err := row.Scan(&i.WorkflowID, &i.Number, &i.DescriptionLocked)
 	return i, err
 }
 
@@ -287,13 +292,15 @@ func (q *Queries) InsertWorkflowRevision(ctx context.Context, arg InsertWorkflow
 const listOpenTaskNumbersOfWorkflow = `-- name: ListOpenTaskNumbersOfWorkflow :many
 SELECT t.number
 FROM tasks t
-JOIN workflow_revisions r ON r.id = t.workflow_revision_id
-WHERE r.workflow_id = $1 AND t.state NOT IN ('done', 'canceled')
+LEFT JOIN workflow_revisions r ON r.id = t.workflow_revision_id
+WHERE (r.workflow_id = $1::uuid OR (t.workflow_revision_id IS NULL AND t.workflow_id = $1::uuid))
+  AND t.state NOT IN ('done', 'canceled')
 ORDER BY t.number
 LIMIT 100
 `
 
-// The open tasks that are pinned to a revision of the workflow.
+// The open tasks that are pinned to a revision of the workflow, or that name it
+// and have no pin yet.
 func (q *Queries) ListOpenTaskNumbersOfWorkflow(ctx context.Context, workflowID uuid.UUID) ([]int64, error) {
 	rows, err := q.db.Query(ctx, listOpenTaskNumbersOfWorkflow, workflowID)
 	if err != nil {
@@ -514,13 +521,13 @@ const lockWorkflowOfTask = `-- name: LockWorkflowOfTask :one
 SELECT w.revision_id
 FROM tasks t
 JOIN projects p ON p.id = t.project_id
-JOIN workflows w ON w.id = p.workflow_id
+JOIN workflows w ON w.id = COALESCE(t.workflow_id, p.workflow_id)
 WHERE t.id = $1
 FOR SHARE OF w
 `
 
-// The workflow of the project of a task, held so that it cannot be deleted
-// while the task is pinned to it.
+// The workflow of a task, its own or the one of its project, held so that it
+// cannot be deleted while the task is pinned to it.
 func (q *Queries) LockWorkflowOfTask(ctx context.Context, taskID uuid.UUID) (*uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, lockWorkflowOfTask, taskID)
 	var revision_id *uuid.UUID
@@ -531,9 +538,8 @@ func (q *Queries) LockWorkflowOfTask(ctx context.Context, taskID uuid.UUID) (*uu
 const pinStartedTasks = `-- name: PinStartedTasks :execrows
 UPDATE tasks t
 SET workflow_revision_id = w.revision_id
-FROM projects p
-JOIN workflows w ON w.id = p.workflow_id
-WHERE p.id = t.project_id AND t.workflow_revision_id IS NULL AND t.state NOT IN ('done', 'canceled')
+FROM projects p, workflows w
+WHERE p.id = t.project_id AND w.id = COALESCE(t.workflow_id, p.workflow_id) AND t.workflow_revision_id IS NULL AND t.state NOT IN ('done', 'canceled')
   AND EXISTS (SELECT 1 FROM sessions s JOIN runs r ON r.session_id = s.id WHERE s.task_id = t.id)
 `
 

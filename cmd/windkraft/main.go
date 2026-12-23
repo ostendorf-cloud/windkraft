@@ -143,7 +143,7 @@ func (a *app) table() *tabwriter.Writer { return tabwriter.NewWriter(a.stdout, 0
 func (a *app) tasksCreate() *cobra.Command {
 	var (
 		project, title, description, descriptionFile, priority, askLevel, branch string
-		release                                                                  string
+		release, workflow                                                        string
 		backlog                                                                  bool
 		blockedBy                                                                []string
 	)
@@ -208,6 +208,13 @@ func (a *app) tasksCreate() *cobra.Command {
 			if text != "" {
 				in.Description = &text
 			}
+			if w := strings.TrimSpace(workflow); w != "" {
+				id, err := c.FindWorkflow(cmd.Context(), w)
+				if err != nil {
+					return err
+				}
+				in.WorkflowId = &id
+			}
 			if len(blockedBy) > 0 {
 				ids, err := c.TaskIDs(cmd.Context(), blockedBy)
 				if err != nil {
@@ -244,6 +251,7 @@ func (a *app) tasksCreate() *cobra.Command {
 	f.StringVar(&askLevel, "ask-level", "", "everything or owner_decisions: how much the agent asks (the server uses the default of the project)")
 	f.StringVar(&branch, "branch", "", "branch of the task as <type>/<slug>, for example feat/cursor-pagination (without it the Plan step names the branch)")
 	f.StringVar(&release, "release", "", "release the task is planned for: next or a version such as 0.9.0")
+	f.StringVar(&workflow, "workflow", "", "name or ID of the workflow of the task, for example Concept (without it the workflow of the project)")
 	f.BoolVar(&backlog, "backlog", false, "park the task in the backlog instead of starting it")
 	f.StringArrayVar(&blockedBy, "blocked-by", nil, "a task this task waits for, by ID or number (repeatable)")
 	return cmd

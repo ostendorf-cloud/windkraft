@@ -15,6 +15,11 @@ const props = defineProps<{
   showRelease?: boolean
   /** The versions of the chosen project. */
   versions?: string[]
+  /** The workflow is chosen only when a task is created. */
+  showWorkflow?: boolean
+  workflows?: Schemas['Workflow'][]
+  /** The description cannot change while a person has to approve it. */
+  descriptionLocked?: boolean
   /** Why the name of the branch cannot change: it is on the remote, or a run uses it. */
   branchLock?: 'pushed' | 'run'
 
@@ -29,6 +34,12 @@ const props = defineProps<{
 const values = defineModel<TaskFormValues>({ required: true })
 const { t } = useI18n()
 const label = useEnumLabel()
+
+// The empty choice names the workflow the task gets through its project.
+const projectWorkflow = computed(() => {
+  const project = props.projects.find((item) => item.id === values.value.project_id)
+  return props.workflows?.find((item) => item.id === project?.workflow_id)?.name
+})
 
 const id = (name: string) => `${props.idPrefix}-${name}`
 const message = (field: string) => (props.errors[field] ? t(props.errors[field]) : undefined)
@@ -58,6 +69,29 @@ const dependencyError = computed(() => {
       <UiFieldError :id="id('project-error')" :errors="[message('project_id')]" />
     </UiField>
 
+    <UiField v-if="showWorkflow" class="min-w-0" :data-invalid="!!errors.workflow_id">
+      <UiFieldLabel :for="id('workflow')">{{ t('task.form.workflow') }}</UiFieldLabel>
+      <UiNativeSelect
+        :id="id('workflow')"
+        v-model="values.workflow_id"
+        class="w-full"
+        :aria-invalid="!!errors.workflow_id"
+        :aria-describedby="errors.workflow_id ? id('workflow-error') : undefined"
+      >
+        <UiNativeSelectOption value="">
+          {{
+            projectWorkflow
+              ? t('task.form.workflowOfProjectNamed', { name: projectWorkflow })
+              : t('task.form.workflowOfProject')
+          }}
+        </UiNativeSelectOption>
+        <UiNativeSelectOption v-for="workflow in workflows" :key="workflow.id" :value="workflow.id">
+          {{ workflow.name }}
+        </UiNativeSelectOption>
+      </UiNativeSelect>
+      <UiFieldError :id="id('workflow-error')" :errors="[message('workflow_id')]" />
+    </UiField>
+
     <UiField :data-invalid="!!errors.title">
       <UiFieldLabel :for="id('title')">{{ t('task.form.title') }}</UiFieldLabel>
       <UiInput
@@ -72,7 +106,7 @@ const dependencyError = computed(() => {
       <UiFieldError :id="id('title-error')" :errors="[message('title')]" />
     </UiField>
 
-    <UiField :data-invalid="!!errors.description">
+    <UiField :data-invalid="!!errors.description" :data-disabled="descriptionLocked ? true : undefined">
       <UiFieldLabel :for="id('description')">{{ t('task.form.description') }}</UiFieldLabel>
       <UiTabs default-value="write" class="w-full">
         <UiTabsList>
@@ -85,6 +119,7 @@ const dependencyError = computed(() => {
             v-model="values.description"
             rows="8"
             :maxlength="descriptionMaxLength"
+            :disabled="descriptionLocked"
             :aria-invalid="!!errors.description"
             :aria-describedby="id('description-hint')"
           />
@@ -94,7 +129,9 @@ const dependencyError = computed(() => {
           <p v-else class="text-sm text-muted-foreground">{{ t('task.form.previewEmpty') }}</p>
         </UiTabsContent>
       </UiTabs>
-      <UiFieldDescription :id="id('description-hint')">{{ t('task.form.markdownHint') }}</UiFieldDescription>
+      <UiFieldDescription :id="id('description-hint')">{{
+        descriptionLocked ? t('task.form.descriptionLockedHint') : t('task.form.markdownHint')
+      }}</UiFieldDescription>
       <UiFieldError :errors="[message('description')]" />
     </UiField>
 

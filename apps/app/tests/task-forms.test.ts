@@ -21,6 +21,7 @@ import {
 
 const values: TaskFormValues = {
   project_id: 'p1',
+  workflow_id: '',
   title: '  Export the orders  ',
   description: 'Write **CSV**.',
   priority: 'high',
@@ -30,6 +31,13 @@ const values: TaskFormValues = {
   target_release: '',
   blocked_by: [],
 }
+
+describe('the workflow of a new task', () => {
+  it('is sent only when the person chose one', () => {
+    expect(buildTaskCreate(values)).not.toHaveProperty('workflow_id')
+    expect(buildTaskCreate({ ...values, workflow_id: 'w1' }).workflow_id).toBe('w1')
+  })
+})
 
 describe('validateTaskForm', () => {
   it('accepts a complete form', () => {

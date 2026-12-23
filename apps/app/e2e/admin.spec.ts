@@ -315,6 +315,18 @@ test.describe('the workflow editor', () => {
     await expect(page.getByRole('group', { name: /^Step \d/ })).toHaveCount(3)
   })
 
+  test('an approval can be one that only a person gives', async ({ page, request }) => {
+    await customize(page)
+    const step = await openStep(page, 2, 'Plan approval')
+    await step.getByLabel('Only a person can approve').click()
+    await page.getByRole('button', { name: 'Save workflow' }).click()
+    await expect(page.getByText('Saved as revision 2')).toBeVisible()
+    const sent = await (await request.get(`${apiOrigin}/__mock/last-workflow`)).json()
+    expect(sent.steps[1].human.person_only).toBe(true)
+    await page.getByRole('link', { name: 'Back to the workflow' }).click()
+    await expect(page.getByText('Only a person can approve')).toBeVisible()
+  })
+
   test('a save that meets a newer version says so and keeps the input', async ({ page, request }) => {
     await customize(page)
     const id = /workflows\/([^/]+)\/edit/.exec(page.url())?.[1] ?? ''

@@ -652,7 +652,7 @@ const getTask = `-- name: GetTask :one
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, escalation_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id
+       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, escalation_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id
 FROM tasks
 WHERE id = $1
 `
@@ -702,6 +702,7 @@ func (q *Queries) GetTask(ctx context.Context, id uuid.UUID) (Task, error) {
 		&i.TargetRelease,
 		&i.ReleasedIn,
 		&i.WorkflowRevisionID,
+		&i.WorkflowID,
 	)
 	return i, err
 }
@@ -710,7 +711,7 @@ const getTaskForUpdate = `-- name: GetTaskForUpdate :one
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, escalation_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id
+       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, escalation_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id
 FROM tasks
 WHERE id = $1
 FOR NO KEY UPDATE
@@ -762,6 +763,7 @@ func (q *Queries) GetTaskForUpdate(ctx context.Context, id uuid.UUID) (Task, err
 		&i.TargetRelease,
 		&i.ReleasedIn,
 		&i.WorkflowRevisionID,
+		&i.WorkflowID,
 	)
 	return i, err
 }
@@ -923,15 +925,15 @@ func (q *Queries) InsertRequestQuestions(ctx context.Context, arg InsertRequestQ
 const insertTask = `-- name: InsertTask :one
 
 INSERT INTO tasks (project_id, title, description, priority, state, entry_step_key, created_by,
-                   created_by_user_id, parent_task_id, suggestion_target, ask_level, branch, target_release)
+                   created_by_user_id, parent_task_id, suggestion_target, ask_level, branch, target_release, workflow_id)
 VALUES ($1, $2, $3, $4, $5, $6, $7,
         $8, $9, $10,
         COALESCE($11::text, (SELECT default_ask_level FROM projects WHERE id = $1)),
-        $12::text, $13::text)
+        $12::text, $13::text, $14::uuid)
 RETURNING id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
           entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
           created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-          current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, escalation_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id
+          current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, escalation_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id
 `
 
 type InsertTaskParams struct {
@@ -948,6 +950,7 @@ type InsertTaskParams struct {
 	AskLevel         *string
 	Branch           *string
 	TargetRelease    *string
+	WorkflowID       *uuid.UUID
 }
 
 // SPDX-License-Identifier: Elastic-2.0
@@ -966,6 +969,7 @@ func (q *Queries) InsertTask(ctx context.Context, arg InsertTaskParams) (Task, e
 		arg.AskLevel,
 		arg.Branch,
 		arg.TargetRelease,
+		arg.WorkflowID,
 	)
 	var i Task
 	err := row.Scan(
@@ -1010,6 +1014,7 @@ func (q *Queries) InsertTask(ctx context.Context, arg InsertTaskParams) (Task, e
 		&i.TargetRelease,
 		&i.ReleasedIn,
 		&i.WorkflowRevisionID,
+		&i.WorkflowID,
 	)
 	return i, err
 }
@@ -1074,7 +1079,9 @@ func (q *Queries) ListActiveTasksOfProject(ctx context.Context, projectID uuid.U
 const listBoardSteps = `-- name: ListBoardSteps :many
 SELECT DISTINCT ON (t.step_key) t.step_key::text AS step_key, (s.step ->> 'name')::text AS name, (s.step ->> 'type')::text AS type
 FROM tasks t
-JOIN workflow_revisions r ON r.id = t.workflow_revision_id
+JOIN projects p ON p.id = t.project_id
+JOIN workflows w ON w.id = COALESCE(t.workflow_id, p.workflow_id)
+JOIN workflow_revisions r ON r.id = COALESCE(t.workflow_revision_id, w.revision_id)
 CROSS JOIN jsonb_array_elements(r.document -> 'steps') AS s(step)
 WHERE t.project_id = $1 AND t.state = 'active' AND t.step_key = ANY($2::text[])
   AND s.step ->> 'key' = t.step_key
@@ -1093,8 +1100,9 @@ type ListBoardStepsRow struct {
 	Type    string
 }
 
-// The names of steps that only an older revision has, from the revisions the
-// active tasks of the project on them are pinned to. The newest one counts.
+// The names of steps that the newest revision of the workflow of the project
+// lacks, from the revisions the active tasks of the project on them walk. The
+// newest one counts.
 func (q *Queries) ListBoardSteps(ctx context.Context, arg ListBoardStepsParams) ([]ListBoardStepsRow, error) {
 	rows, err := q.db.Query(ctx, listBoardSteps, arg.ProjectID, arg.StepKeys)
 	if err != nil {
@@ -1677,7 +1685,7 @@ const listTasks = `-- name: ListTasks :many
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, escalation_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id
+       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, escalation_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id
 FROM tasks
 WHERE ($1::uuid IS NULL OR project_id = $1)
   AND (cardinality($2::text[]) = 0 OR state = ANY($2::text[]))
@@ -1771,6 +1779,7 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]Task, e
 			&i.TargetRelease,
 			&i.ReleasedIn,
 			&i.WorkflowRevisionID,
+			&i.WorkflowID,
 		); err != nil {
 			return nil, err
 		}
@@ -1786,7 +1795,7 @@ const listTasksOfWorkflow = `-- name: ListTasksOfWorkflow :many
 SELECT t.id
 FROM tasks t
 JOIN projects p ON p.id = t.project_id
-WHERE p.workflow_id = $1 AND t.state = 'active'
+WHERE COALESCE(t.workflow_id, p.workflow_id) = $1::uuid AND t.state = 'active'
 `
 
 func (q *Queries) ListTasksOfWorkflow(ctx context.Context, workflowID uuid.UUID) ([]uuid.UUID, error) {
@@ -2026,7 +2035,7 @@ WITH found AS MATERIALIZED (
       AND s.body LIKE ALL (string_to_array(lower(array_to_string($15::text[], E'\n')), E'\n'))
       AND t.number IS DISTINCT FROM $12::bigint
 )
-SELECT tasks.id, tasks.number, tasks.project_id, tasks.title, tasks.description, tasks.priority, tasks.state, tasks.step_key, tasks.step_status, tasks.step_entered_at, tasks.entry_step_key, tasks.pull_request_url, tasks.attention_reason, tasks.attention_detail, tasks.runner_id, tasks.created_by, tasks.created_by_user_id, tasks.parent_task_id, tasks.suggestion_target, tasks.deferred_state, tasks.deferred_step_status, tasks.priority_rank, tasks.attention_at, tasks.state_changed_at, tasks.created_at, tasks.updated_at, tasks.current_run_id, tasks.kept_questions, tasks.done_acknowledged_at, tasks.ask_level, tasks.initiative_id, tasks.limit_cost_micros, tasks.limit_runs, tasks.limit_run_seconds, tasks.attention_audience, tasks.escalation_reason, tasks.branch, tasks.branch_pushed, tasks.target_release, tasks.released_in, tasks.workflow_revision_id, found.match_rank
+SELECT tasks.id, tasks.number, tasks.project_id, tasks.title, tasks.description, tasks.priority, tasks.state, tasks.step_key, tasks.step_status, tasks.step_entered_at, tasks.entry_step_key, tasks.pull_request_url, tasks.attention_reason, tasks.attention_detail, tasks.runner_id, tasks.created_by, tasks.created_by_user_id, tasks.parent_task_id, tasks.suggestion_target, tasks.deferred_state, tasks.deferred_step_status, tasks.priority_rank, tasks.attention_at, tasks.state_changed_at, tasks.created_at, tasks.updated_at, tasks.current_run_id, tasks.kept_questions, tasks.done_acknowledged_at, tasks.ask_level, tasks.initiative_id, tasks.limit_cost_micros, tasks.limit_runs, tasks.limit_run_seconds, tasks.attention_audience, tasks.escalation_reason, tasks.branch, tasks.branch_pushed, tasks.target_release, tasks.released_in, tasks.workflow_revision_id, tasks.workflow_id, found.match_rank
 FROM found
 JOIN tasks ON tasks.id = found.id
 WHERE ($1::uuid IS NULL OR tasks.project_id = $1)
@@ -2141,6 +2150,7 @@ func (q *Queries) SearchTasks(ctx context.Context, arg SearchTasksParams) ([]Sea
 			&i.Task.TargetRelease,
 			&i.Task.ReleasedIn,
 			&i.Task.WorkflowRevisionID,
+			&i.Task.WorkflowID,
 			&i.MatchRank,
 		); err != nil {
 			return nil, err

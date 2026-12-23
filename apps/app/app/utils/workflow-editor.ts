@@ -56,7 +56,7 @@ export interface EditorStep {
   name: string
   type: StepType
   agent?: EditorAgent
-  human?: { kind: HumanKind; instruction: string; skip_without_questions: boolean }
+  human?: { kind: HumanKind; instruction: string; skip_without_questions: boolean; person_only: boolean }
   check?: { action: CheckAction }
   outcomes: EditorOutcome[]
   skipForUserTasks: boolean
@@ -115,6 +115,7 @@ export function fromWorkflow(workflow: Schemas['Workflow']): EditorState {
           kind: step.human.kind,
           instruction: step.human.instruction ?? '',
           skip_without_questions: step.human.skip_without_questions ?? false,
+          person_only: step.human.person_only ?? false,
         }
       }
       if (step.check) item.check = { action: step.check.action }
@@ -178,7 +179,8 @@ export function newStep(type: StepType, steps: readonly EditorStep[]): EditorSte
       run: { run: null, fallbacks: [] },
     }
   }
-  if (type === 'human') item.human = { kind: 'approval', instruction: '', skip_without_questions: false }
+  if (type === 'human')
+    item.human = { kind: 'approval', instruction: '', skip_without_questions: false, person_only: false }
   if (type === 'check') item.check = { action: 'wait_for_ci' }
   item.outcomes = defaultOutcomes(item)
   return item
@@ -207,6 +209,7 @@ export function changeHumanKind(item: EditorStep, kind: HumanKind): EditorStep {
       kind,
       instruction: item.human?.instruction ?? '',
       skip_without_questions: kind === 'answers' ? (item.human?.skip_without_questions ?? false) : false,
+      person_only: false,
     },
   }
   next.outcomes = defaultOutcomes(next)
@@ -321,6 +324,7 @@ export function toWrite(state: EditorState): Schemas['WorkflowWrite'] {
         result.human = {
           kind: item.human.kind,
           skip_without_questions: item.human.kind === 'answers' && item.human.skip_without_questions,
+          person_only: item.human.kind === 'approval' && item.human.person_only,
           ...(item.human.instruction !== '' ? { instruction: item.human.instruction } : {}),
         }
       }

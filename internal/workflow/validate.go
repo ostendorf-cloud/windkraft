@@ -206,6 +206,13 @@ func validateStep(i int, s gen.Step, keys map[string]bool) []gen.FieldError {
 		add(prefix+".human.skip_without_questions", gen.InvalidFormat)
 	}
 
+	if h := s.Human; h != nil && h.PersonOnly != nil && *h.PersonOnly {
+		// A task of a person would pass a step it skips, so it would never be approved.
+		if h.Kind != gen.Approval || (s.SkipForUserTasks != nil && *s.SkipForUserTasks) {
+			add(prefix+".human.person_only", gen.InvalidFormat)
+		}
+	}
+
 	seen := map[string]bool{}
 	for j, o := range s.Outcomes {
 		field := fmt.Sprintf("%s.outcomes[%d]", prefix, j)
@@ -337,10 +344,19 @@ func Normalize(steps []gen.Step) []gen.Step {
 				f := false
 				h.SkipWithoutQuestions = &f
 			}
+			if h.PersonOnly == nil {
+				f := false
+				h.PersonOnly = &f
+			}
 			s.Human = &h
 		}
 	}
 	return out
+}
+
+// PersonOnly reports whether only a signed-in person answers the step.
+func PersonOnly(s gen.Step) bool {
+	return s.Human != nil && s.Human.PersonOnly != nil && *s.Human.PersonOnly
 }
 
 // StepKeys lists the keys of the steps in order.

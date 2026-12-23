@@ -237,7 +237,11 @@
       "branchConflict": "Eine andere Aufgabe des Projekts hat diesen Namen, oder der Branch liegt schon auf dem Remote.",
       "backlog": "Im Backlog beginnen",
       "backlogHint": "Die Aufgabe wird gespeichert, aber nichts startet, bis du sie aktivierst.",
-      "release": "Release"
+      "release": "Release",
+      "workflow": "Workflow",
+      "workflowOfProject": "Workflow des Projekts",
+      "workflowOfProjectNamed": "Workflow des Projekts ({name})",
+      "descriptionLockedHint": "Die Beschreibung wartet auf Freigabe und kann sich nicht ändern. Lehne sie mit einem Kommentar ab, wenn du sie ändern willst."
     },
     "create": {
       "title": "Neue Aufgabe",
@@ -946,7 +950,9 @@
       "kind": "Was die Person tut",
       "instruction": "Anweisung",
       "skipWithout": "Ohne Fragen überspringen",
-      "skipWithoutHint": "Der Schritt endet sofort, wenn der letzte Agentenschritt nichts gefragt hat."
+      "skipWithoutHint": "Der Schritt endet sofort, wenn der letzte Agentenschritt nichts gefragt hat.",
+      "personOnly": "Nur ein Mensch kann freigeben",
+      "personOnlyHint": "Du gibst diesen Schritt in der Web-App frei oder lehnst ihn ab. API-Tokens werden abgewiesen, und die Beschreibung bleibt fest, solange eine Aufgabe hier wartet."
     },
     "check": {
       "action": "Was die Prüfung tut",

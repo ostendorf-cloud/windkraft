@@ -78,7 +78,7 @@ const workflow = {
       name: 'Plan approval',
       type: 'human',
       skip_for_user_tasks: false,
-      human: { kind: 'approval', skip_without_questions: false },
+      human: { kind: 'approval', skip_without_questions: false, person_only: false },
       outcomes: [
         { key: 'approve', to: 'next' },
         { key: 'reject', to: 'plan' },
@@ -521,6 +521,7 @@ function task(n: number, title: string, extra: Partial<Schemas['Task']>): Schema
     project_id: project.id,
     workflow_id: workflow.id,
     workflow_revision: 1,
+    description_locked: false,
     title,
     description: `The text of task ${n}.`,
     priority: 'normal',
@@ -1165,6 +1166,7 @@ function route(
       description: String(input.description ?? ''),
       priority: (input.priority as Schemas['Priority']) ?? 'normal',
       ask_level: (input.ask_level as Schemas['AskLevel'] | undefined) ?? project.default_ask_level,
+      ...(typeof input.workflow_id === 'string' ? { workflow_id: input.workflow_id } : {}),
       ...(typeof input.branch === 'string' ? { branch: input.branch } : {}),
       ...(typeof input.target_release === 'string' ? { target_release: input.target_release } : {}),
       state: input.state === 'backlog' ? 'backlog' : 'new',
@@ -1193,6 +1195,12 @@ function route(
       if (input.title === 'Break the server') return problem(500, 'internal')
       if (input.title === '') return problem(422, 'validation_failed', [{ field: 'title', code: 'required' }])
       const { blocked_by, ...changes } = input
+      if (
+        found.description_locked &&
+        changes.description !== undefined &&
+        changes.description !== found.description
+      )
+        return problem(409, 'invalid_state')
       if (blocked_by) {
         const refused = setLinks(found, blocked_by as string[])
         if (refused) return refused
@@ -1393,6 +1401,14 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
         blocked_by: by.map((other, index) => link(other, index === 0 ? 'agent' : 'user', false)),
       })
     }
+    response.writeHead(204).end()
+    return
+  }
+  // The task stands on a step only a person approves, so its description is locked.
+  const lock = /^\/__mock\/lock-description\/([^/]+)$/.exec(url.pathname)
+  if (lock && method === 'POST') {
+    const found = findTask(lock[1] ?? '')
+    if (found) found.description_locked = true
     response.writeHead(204).end()
     return
   }

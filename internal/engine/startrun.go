@@ -103,7 +103,7 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 		}
 		// The text of the brief and the record of the run come from one read
 		// of the revision.
-		version, err := workflow.OfTask(ctx, q, row.WorkflowRevisionID, project.WorkflowID)
+		version, err := workflow.OfTask(ctx, q, row.WorkflowRevisionID, row.WorkflowID, project.WorkflowID)
 		if err != nil {
 			return err
 		}
@@ -191,8 +191,7 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 	return nil
 }
 
-// pinRevision pins a task without one to the newest revision of the workflow of
-// its project. The share lock keeps the workflow from being deleted.
+// pinRevision pins a task without one to the newest revision of its workflow. The share lock keeps the workflow from being deleted.
 func pinRevision(ctx context.Context, q *sqlcgen.Queries, taskID uuid.UUID) error {
 	revision, err := q.LockWorkflowOfTask(ctx, taskID)
 	if db.IsNoRows(err) {

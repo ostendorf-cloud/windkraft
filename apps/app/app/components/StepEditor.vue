@@ -267,6 +267,23 @@ const timeoutPath = computed(() => `${props.item.type}.timeout_seconds`)
             <UiFieldDescription>{{ t('workflow.human.skipWithoutHint') }}</UiFieldDescription>
           </UiFieldContent>
         </UiField>
+        <UiField
+          v-if="item.human.kind === 'approval'"
+          orientation="horizontal"
+          :data-invalid="!!error('human.person_only')"
+        >
+          <UiSwitch
+            :id="`step-${uid}-person-only`"
+            :model-value="item.human.person_only"
+            :aria-invalid="!!error('human.person_only')"
+            @update:model-value="patch({ human: { ...item.human, person_only: $event === true } })"
+          />
+          <UiFieldContent>
+            <UiFieldLabel :for="`step-${uid}-person-only`">{{ t('workflow.human.personOnly') }}</UiFieldLabel>
+            <UiFieldDescription>{{ t('workflow.human.personOnlyHint') }}</UiFieldDescription>
+            <UiFieldError :errors="[error('human.person_only')]" />
+          </UiFieldContent>
+        </UiField>
       </template>
 
       <template v-if="item.type === 'check' && item.check">

@@ -60,6 +60,7 @@ describe('the events of the server', () => {
 describe('the task form', () => {
   const values: TaskFormValues = {
     project_id: 'p',
+    workflow_id: '',
     title: 't',
     description: '',
     priority: 'normal',
