@@ -319,15 +319,25 @@ func wantedByNumber(numbers *[]int) []wantedLink {
 }
 
 // linkNewTasks adds the dependencies of the new tasks of a result, after all of
-// them exist, so one can name another by its position.
+// them exist, so one can name another by its position. An entry of created
+// without an ID was not created.
 func (r *ReportsHandler) linkNewTasks(ctx context.Context, tx *Tx, step gen.Step, news []gen.NewTask, created []sqlcgen.Task) error {
 	for i, n := range news {
+		if created[i].ID == uuid.Nil {
+			continue
+		}
 		wanted := wantedByNumber(n.BlockedBy)
 		if n.BlockedByNew != nil {
 			for _, pos := range *n.BlockedByNew {
 				name := fmt.Sprintf("new_tasks[%d]", pos)
 				if pos < 0 || pos >= len(created) {
 					if err := r.note(ctx, tx, created[i], step, CodeDependencyIgnored, name+": the list has no such task."); err != nil {
+						return err
+					}
+					continue
+				}
+				if created[pos].ID == uuid.Nil {
+					if err := r.note(ctx, tx, created[i], step, CodeDependencyIgnored, name+": the task was not created."); err != nil {
 						return err
 					}
 					continue

@@ -5380,6 +5380,12 @@ export interface components {
             title: string;
             description?: string;
             priority?: components["schemas"]["Priority"];
+            /**
+             * @description The repository URL of the project to create the task in, as the brief
+             *     lists it under "Other repositories", or the repository of the own
+             *     project. Missing means the project of the task.
+             */
+            project?: string;
             /** @description Numbers of tasks the new task depends on. The number of the current task is allowed. */
             blocked_by?: number[];
             /** @description Positions in `new_tasks`, counted from 0, of the new tasks this one depends on. */
@@ -5412,7 +5418,7 @@ export interface components {
             description?: string;
             /** @description Kept for the next `answers` step. Dropped when the next step is another kind. */
             questions?: components["schemas"]["Question"][];
-            /** @description Tasks to create in the same project, with `created_by` `agent`. */
+            /** @description Tasks to create in the project of the task, or in the project that `project` names, with `created_by` `agent`. */
             new_tasks?: components["schemas"]["NewTask"][];
             /**
              * @description Numbers of tasks that must be `done` before this task goes on. They

@@ -55,6 +55,15 @@ FROM projects
 WHERE id = ANY(@ids::uuid[])
 FOR SHARE;
 
+-- name: GetProjectByRepositoryURL :one
+-- The own project wins, then the first by name. The share lock keeps the
+-- project from being archived before the task is made.
+SELECT * FROM projects
+WHERE NOT archived AND lower(repository_url) = lower(@url::text)
+ORDER BY (id = @own::uuid) DESC, name, id
+LIMIT 1
+FOR SHARE;
+
 -- name: ListReadonlyRepositories :many
 SELECT DISTINCT ON (repository_url) repository_url, default_branch
 FROM projects

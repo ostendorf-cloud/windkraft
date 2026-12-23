@@ -144,6 +144,22 @@ func TestOnlyAWorkResultMayCreateTasksAndSuggestions(t *testing.T) {
 	}
 }
 
+func TestBriefNamesProjectOnlyWithOtherRepositories(t *testing.T) {
+	t.Parallel()
+	const field = "and `project`, the URL of another repository listed above"
+	in := input()
+	for _, repos := range [][]string{nil, {"https://github.com/example/api"}} {
+		in.ReadonlyRepositories = repos
+		got, err := brief.Build(in)
+		if err != nil {
+			t.Fatalf("Build: %v", err)
+		}
+		if strings.Contains(got, field) != (len(repos) > 0) {
+			t.Errorf("with the repositories %v the brief names project wrongly", repos)
+		}
+	}
+}
+
 func TestBriefStatesTheRulesAndMarksData(t *testing.T) {
 	t.Parallel()
 	got, err := brief.Build(input())

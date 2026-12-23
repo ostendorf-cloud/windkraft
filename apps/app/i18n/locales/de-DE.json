@@ -325,7 +325,8 @@
       "report_ignored": "Eine Meldung wurde nicht gezählt:",
       "closed_as_duplicate": "Geschlossen als Duplikat von:",
       "duplicate_not_closed": "Das sieht nach einem Duplikat aus, wurde aber nicht geschlossen:",
-      "reopened": "Wieder geöffnet von:"
+      "reopened": "Wieder geöffnet von:",
+      "task_not_created": "Das Ergebnis nannte ein Projekt, das es nicht gibt, deshalb bleibt die Aufgabe eine Notiz."
     },
     "usage": {
       "title": "Verbrauch",

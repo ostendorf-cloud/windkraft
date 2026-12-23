@@ -6234,6 +6234,13 @@ components:
         title: { type: string, minLength: 1, maxLength: 200 }
         description: { type: string, maxLength: 20000 }
         priority: { $ref: "#/components/schemas/Priority" }
+        project:
+          type: string
+          maxLength: 300
+          description: |
+            The repository URL of the project to create the task in, as the brief
+            lists it under "Other repositories", or the repository of the own
+            project. Missing means the project of the task.
         blocked_by:
           type: array
           maxItems: 50
@@ -6285,7 +6292,7 @@ components:
         new_tasks:
           type: array
           maxItems: 10
-          description: Tasks to create in the same project, with `created_by` `agent`.
+          description: Tasks to create in the project of the task, or in the project that `project` names, with `created_by` `agent`.
           items: { $ref: "#/components/schemas/NewTask" }
         blocked_by:
           type: array
