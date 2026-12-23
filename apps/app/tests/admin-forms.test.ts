@@ -3,6 +3,8 @@
 import { describe, expect, it } from 'vitest'
 import type { Schemas } from '@windkraft/api-client'
 import {
+  blockedPathList,
+  blockedPathText,
   emptySlots,
   defaultWorkflowId,
   projectBody,
@@ -30,6 +32,9 @@ const project: ProjectValues = {
   private: false,
   workflow_id: 'w1',
   runner_ids: [],
+  require_signoff: false,
+  require_signature: false,
+  blocked_paths: '',
 }
 
 describe('defaultWorkflowId', () => {
@@ -82,6 +87,39 @@ describe('validateProject', () => {
 
   it('sends the trimmed values', () => {
     expect(projectBody(project).name).toBe('shop-api')
+  })
+
+  it('sends no rule when nothing is chosen, and one pattern for each line otherwise', () => {
+    expect(projectBody(project).push_rule).toEqual({
+      require_signoff: false,
+      require_signature: false,
+      blocked_paths: [],
+    })
+    const body = projectBody({
+      ...project,
+      require_signoff: true,
+      require_signature: true,
+      blocked_paths: ' secrets/ \n\n*.pem\n',
+    })
+    expect(body.push_rule).toEqual({
+      require_signoff: true,
+      require_signature: true,
+      blocked_paths: ['secrets/', '*.pem'],
+    })
+  })
+
+  it('refuses too many patterns and a pattern that is too long', () => {
+    const many = Array.from({ length: 101 }, (_, i) => `p${i}`).join('\n')
+    expect(validateProject({ ...project, blocked_paths: many }).blocked_paths).toBe('errors.field.too_long')
+    expect(validateProject({ ...project, blocked_paths: 'x'.repeat(201) }).blocked_paths).toBe(
+      'errors.field.too_long',
+    )
+    expect(validateProject({ ...project, blocked_paths: 'x'.repeat(200) }).blocked_paths).toBeUndefined()
+  })
+
+  it('reads the patterns of a project into the text area and back', () => {
+    expect(blockedPathText(['secrets/', '*.pem'])).toBe('secrets/\n*.pem')
+    expect(blockedPathList(blockedPathText(['secrets/', '*.pem']))).toEqual(['secrets/', '*.pem'])
   })
 })
 

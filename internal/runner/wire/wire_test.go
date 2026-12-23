@@ -166,7 +166,7 @@ func validStart() wire.Start {
 		Type: wire.TypeStart, RunID: uuid.New(), SessionID: uuid.New(), TaskID: uuid.New(),
 		TaskNumber: 7, Branch: "feat/some-change", StepKey: "implement", RepositoryURL: "git@github.com:example/shop-api.git",
 		DefaultBranch: "main", AgentType: "claude", Model: "sonnet",
-		Brief: "do it", TimeoutSecs: 600, Cols: 200, Rows: 50,
+		Brief: "do it", TimeoutSecs: 600, Cols: 200, Rows: 50, Lease: 1, Push: true,
 	}
 }
 
@@ -580,5 +580,117 @@ func TestFinishedWithoutInterruptedDecodes(t *testing.T) {
 	}
 	if f.Interrupted {
 		t.Error("interrupted without the field")
+	}
+}
+
+func TestStartValidateNeedsALeaseAndAValidPushRule(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		mutate func(*wire.Start)
+		ok     bool
+	}{
+		{"a task bound before the lease existed", func(s *wire.Start) { s.Lease = 0 }, true},
+		{"a negative lease", func(s *wire.Start) { s.Lease = -1 }, false},
+		{"a step that does not push", func(s *wire.Start) { s.Push = false }, true},
+		{"a full rule", func(s *wire.Start) {
+			s.PushRule = wire.PushRule{RequireSignoff: true, RequireSignature: true, BlockedPaths: []string{"secrets/", "*.pem", "!secrets/README.md"}}
+		}, true},
+		{"100 patterns", func(s *wire.Start) { s.PushRule.BlockedPaths = manyPatterns(100, 10) }, true},
+		{"101 patterns", func(s *wire.Start) { s.PushRule.BlockedPaths = manyPatterns(101, 10) }, false},
+		{"a pattern of 200 characters", func(s *wire.Start) { s.PushRule.BlockedPaths = manyPatterns(1, 200) }, true},
+		{"a pattern of 201 characters", func(s *wire.Start) { s.PushRule.BlockedPaths = manyPatterns(1, 201) }, false},
+		{"an empty pattern", func(s *wire.Start) { s.PushRule.BlockedPaths = []string{"  "} }, false},
+		{"a pattern with a line break", func(s *wire.Start) { s.PushRule.BlockedPaths = []string{"a\nb"} }, false},
+		{"a pattern with a null byte", func(s *wire.Start) { s.PushRule.BlockedPaths = []string{"a\x00b"} }, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := validStart()
+			tt.mutate(&s)
+			if err := s.Validate(wire.Policy{}); (err == nil) != tt.ok {
+				t.Fatalf("Validate() = %v, want ok=%v", err, tt.ok)
+			}
+		})
+	}
+}
+
+func manyPatterns(n, length int) []string {
+	out := make([]string, n)
+	for i := range out {
+		out[i] = strings.Repeat("x", length)
+	}
+	return out
+}
+
+func TestPushRuleActive(t *testing.T) {
+	t.Parallel()
+	if (wire.PushRule{}).Active() || (wire.PushRule{BlockedPaths: []string{}}).Active() {
+		t.Error("an empty rule is active")
+	}
+	for _, r := range []wire.PushRule{{RequireSignoff: true}, {RequireSignature: true}, {BlockedPaths: []string{"a"}}} {
+		if !r.Active() {
+			t.Errorf("%+v is not active", r)
+		}
+	}
+}
+
+func TestConfirmFrames(t *testing.T) {
+	t.Parallel()
+	ok := wire.Confirm{Type: wire.TypeConfirm, ConfirmID: uuid.New(), TaskID: uuid.New(), Lease: 2, Effect: wire.EffectPush}
+	if err := ok.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for name, mutate := range map[string]func(*wire.Confirm){
+		"no confirm id": func(c *wire.Confirm) { c.ConfirmID = uuid.Nil },
+		"no task id":    func(c *wire.Confirm) { c.TaskID = uuid.Nil },
+		"negative":      func(c *wire.Confirm) { c.Lease = -1 },
+		"no effect":     func(c *wire.Confirm) { c.Effect = "" },
+		"other effect":  func(c *wire.Confirm) { c.Effect = "delete" },
+	} {
+		c := ok
+		mutate(&c)
+		if err := c.Validate(); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	merge := ok
+	merge.Effect = wire.EffectMerge
+	if err := merge.Validate(); err != nil {
+		t.Errorf("merge: %v", err)
+	}
+
+	answer := wire.Confirmed{Type: wire.TypeConfirmed, ConfirmID: ok.ConfirmID, OK: false, Reason: "the lease changed"}
+	data, err := wire.Marshal(answer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := wire.Parse(data)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if c, isConfirmed := got.(*wire.Confirmed); !isConfirmed || *c != answer {
+		t.Errorf("got %#v", got)
+	}
+}
+
+func TestProtocolHasTheLease(t *testing.T) {
+	t.Parallel()
+	if wire.Protocol != 4 {
+		t.Errorf("protocol = %d", wire.Protocol)
+	}
+}
+
+func TestValidBlockedPattern(t *testing.T) {
+	t.Parallel()
+	for pattern, want := range map[string]bool{
+		"secrets/": true, "*.pem": true, "!a.pem": true, "**/generated/**": true, "[!a].key": true, "[^a].key": true,
+		`\[x`: true, "# [a comment": true,
+		"[a.key": false, "a[": false, "dir/[/x": false, `a\`: false, "[[:digit:]].key": false, "[]": false,
+	} {
+		if got := wire.ValidBlockedPattern(pattern); got != want {
+			t.Errorf("ValidBlockedPattern(%q) = %v, want %v", pattern, got, want)
+		}
 	}
 }

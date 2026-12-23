@@ -107,10 +107,11 @@ func TestRealRunnerAgainstTheHub(t *testing.T) {
 		t.Fatalf("hello = %+v", hello)
 	}
 
+	e.reports.setConfirmAnswer(true)
 	s := e.seedRun(e.runnerID, "starting")
 	e.waitReady()
 	err = e.hub.StartRun(t.Context(), e.runnerID, engine.RunStart{
-		RunID: s.RunID, SessionID: s.SessionID, TaskID: s.TaskID, TaskNumber: s.Number, Branch: fmt.Sprintf("windkraft/%d", s.Number), StepKey: "implement",
+		RunID: s.RunID, Lease: 1, Push: true, SessionID: s.SessionID, TaskID: s.TaskID, TaskNumber: s.Number, Branch: fmt.Sprintf("windkraft/%d", s.Number), StepKey: "implement",
 		RepositoryURL: "https://github.com/example/shop", DefaultBranch: "main", AgentType: "claude", Model: "sonnet",
 		Brief: "mode=ok\n", TimeoutSeconds: 60, Cols: 200, Rows: 50,
 	})

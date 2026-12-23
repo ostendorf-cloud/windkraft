@@ -4,6 +4,7 @@ package workflow_test
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -242,9 +243,18 @@ func TestNormalizeWritesTheDefaults(t *testing.T) {
 	if out[0].Agent.ReadOtherRepositories == nil || *out[0].Agent.ReadOtherRepositories {
 		t.Error("read_other_repositories must default to false")
 	}
-	if in[0].Agent.TimeoutSeconds != nil {
+	if out[0].Agent.Push == nil || !*out[0].Agent.Push {
+		t.Error("push must default to true")
+	}
+	if in[0].Agent.TimeoutSeconds != nil || in[0].Agent.Push != nil {
 		t.Error("Normalize changed its input")
 	}
+	off := false
+	in[0].Agent.Push = &off
+	if got := workflow.Normalize(in)[0].Agent.Push; got == nil || *got {
+		t.Error("Normalize must keep push off")
+	}
+	in[0].Agent.Push = nil
 	custom := 120
 	in[0].Agent.TimeoutSeconds = &custom
 	if got := *workflow.Normalize(in)[0].Agent.TimeoutSeconds; got != 120 {
@@ -278,6 +288,11 @@ func TestDefaultWorkflowIsValidAndComplete(t *testing.T) {
 		want := key != "open_pr"
 		if got := step.Agent.ReadOtherRepositories != nil && *step.Agent.ReadOtherRepositories; got != want {
 			t.Errorf("step %s reads other repositories = %v, want %v", key, got, want)
+		}
+		// The steps that only read do not push, the ones that write do.
+		wantPush := !slices.Contains([]string{"triage", "research", "plan", "review", "security"}, key)
+		if got := step.Agent.Push == nil || *step.Agent.Push; got != wantPush {
+			t.Errorf("step %s pushes = %v, want %v", key, got, wantPush)
 		}
 	}
 	if *byKey["review"].MaxVisits != 5 || *byKey["security"].MaxVisits != 3 {
@@ -407,9 +422,9 @@ func TestTheBuiltinStepsRebaseOnce(t *testing.T) {
 		"at most once in a run and before the final checks",
 		"When the default branch moves again after that, leave it",
 	}
+	// Security only reads here, so it has no rebase of its own.
 	wants := map[string][]string{
 		"implement": append([]string{"Rebase at most once in a run", "even if this run already did"}, both...),
-		"security":  both,
 	}
 	unwanted := []string{
 		"or the default branch moved on, rebase as",
@@ -503,7 +518,11 @@ func TestTheBuiltinTextsSaySeriousThings(t *testing.T) {
 			t.Errorf("the instruction of %s has %d characters", s.Key, len(p))
 		}
 		conventions := strings.Contains(p, "git commit -s -S")
-		wantConventions := s.Key == "implement" || s.Key == "review" || s.Key == "security"
+		wantConventions := s.Key == "implement"
+		// Review and security only read: they neither commit nor push.
+		if readOnly := strings.Contains(p, "This step only reads. Do not commit, rebase or push"); readOnly != (s.Key == "review" || s.Key == "security") {
+			t.Errorf("the instruction of %s: read only = %v", s.Key, readOnly)
+		}
 		if conventions != wantConventions {
 			t.Errorf("the instruction of %s: conventions = %v", s.Key, conventions)
 		}
@@ -834,6 +853,10 @@ func TestTheBuiltinConceptWorkflow(t *testing.T) {
 			}
 			if !strings.Contains(a.Instruction, "Do not change files and do not create branches, commits, pull requests or tasks.") {
 				t.Errorf("step %s does not forbid changes", s.Key)
+			}
+			// The steps only read, so a commit left by mistake must fail the run.
+			if a.Push == nil || *a.Push {
+				t.Errorf("step %s pushes", s.Key)
 			}
 		}
 		if h := s.Human; h != nil {

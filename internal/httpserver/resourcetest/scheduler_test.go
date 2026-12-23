@@ -20,7 +20,7 @@ import (
 func (e *schedEnv) finishRun(run uuid.UUID, result string) {
 	e.t.Helper()
 	zero := 0
-	if err := e.svc.Reports().RunFinished(e.t.Context(), run, engine.RunFinished{ExitCode: &zero, Result: &result}); err != nil {
+	if err := e.run(engine.RunFinished{ExitCode: &zero, Result: &result}, run); err != nil {
 		e.t.Fatalf("RunFinished: %v", err)
 	}
 }
@@ -275,13 +275,22 @@ func TestSchedulerGoneRunner(t *testing.T) {
 		t.Errorf("after ten minutes: %s/%s", st, status)
 	}
 
-	// Away for 15 minutes: the runs are lost without a repeat.
+	// Away for 15 minutes: the runs are lost without a repeat, and the tasks are taken over. No
+	// step that pushes has finished, so nothing exists only on the runner.
 	e.clock.Advance(6 * time.Minute)
 	e.tick()
 	for _, id := range []uuid.UUID{running.Id, waiting.Id} {
 		got := e.getTask(id)
-		if got.State != gen.TaskState("needs_attention") || got.AttentionReason == nil || *got.AttentionReason != gen.AttentionReason("runner_lost") {
+		if got.State != gen.TaskState("active") || got.AttentionReason != nil || stepOf(got) != "build" {
 			t.Errorf("task %d = %+v", got.Number, got)
+		}
+		var runnerID *uuid.UUID
+		var lease int64
+		if err := e.pool.QueryRow(t.Context(), "SELECT runner_id, lease FROM tasks WHERE id = $1", id).Scan(&runnerID, &lease); err != nil || runnerID != nil || lease < 2 {
+			t.Errorf("task %d: runner %v, lease %d, %v", got.Number, runnerID, lease, err)
+		}
+		if n := e.releasedNotes(id); n != 1 {
+			t.Errorf("task %d: %d comments about the release", got.Number, n)
 		}
 	}
 	var state string
@@ -395,7 +404,8 @@ func TestSchedulerReleasesATaskOfAGoneRunner(t *testing.T) {
 	}
 }
 
-func TestSchedulerKeepsATaskWhoseLastRunDidNotSucceed(t *testing.T) {
+// A task without a finished step has nothing that exists only on its runner.
+func TestSchedulerReleasesATaskWithoutAFinishedStep(t *testing.T) {
 	t.Parallel()
 	for _, last := range []string{"failed", "stopped", "lost"} {
 		t.Run(last, func(t *testing.T) {
@@ -407,18 +417,9 @@ func TestSchedulerKeepsATaskWhoseLastRunDidNotSucceed(t *testing.T) {
 			task := e.boundTask(project.Id, first, last)
 
 			e.clock.Advance(engine.RunnerGoneAfter + time.Minute)
-			e.runnerOf("r2", "b", 1, true)
 			e.tick()
-			e.tick()
-			got := e.getTask(task.Id)
-			if got.State != gen.TaskState("needs_attention") || got.AttentionReason == nil || *got.AttentionReason != gen.AttentionReason("runner_lost") {
-				t.Fatalf("task = %+v", got)
-			}
-			if got.AttentionDetail == nil || !strings.Contains(*got.AttentionDetail, "Its last run ended without a valid result.") || !strings.Contains(*got.AttentionDetail, "windkraft tasks rebind") {
-				t.Errorf("detail = %v", got.AttentionDetail)
-			}
-			if n := e.releasedNotes(task.Id); n != 0 || len(e.hub.started()) != 0 {
-				t.Errorf("released %d times, starts %v", n, e.hub.started())
+			if st, status := e.state(task.Id); st != "active" || status != "waiting" || e.releasedNotes(task.Id) != 1 || e.runnerOfTask(task.Id) != nil {
+				t.Errorf("task = %s/%s, released %d times, runner %v", st, status, e.releasedNotes(task.Id), e.runnerOfTask(task.Id))
 			}
 		})
 	}
@@ -491,7 +492,7 @@ func TestSchedulerNeverWidensReadAccessOnRelease(t *testing.T) {
 	}
 }
 
-func TestSchedulerKeepsACheckOnItsRunner(t *testing.T) {
+func TestSchedulerMovesAWaitingCheck(t *testing.T) {
 	t.Parallel()
 	e, runner, task := pausedBeforeCheck(t)
 	if st, status := e.state(task); st != "active" || status != "checking" || e.releasedNotes(task) != 0 {
@@ -504,6 +505,43 @@ func TestSchedulerKeepsACheckOnItsRunner(t *testing.T) {
 	e.tick()
 	if len(e.hub.checks) != 1 {
 		t.Errorf("checks sent after the resume = %d, want 1", len(e.hub.checks))
+	}
+}
+
+// The check of a runner that stayed away moves with its task: the branch is pushed.
+func TestSchedulerMovesACheckOfAGoneRunner(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	w := e.workflow("flow", "build")
+	project := e.project("shop", w.Id)
+	runner := e.runnerOf("r1", "a", 1, false)
+	task := e.boundTask(project.Id, runner, "succeeded")
+	e.exec("UPDATE tasks SET step_status = 'checking' WHERE id = $1", task.Id)
+
+	e.clock.Advance(engine.RunnerGoneAfter + time.Minute)
+	e.tick()
+	if e.releasedNotes(task.Id) != 1 || e.runnerOfTask(task.Id) != nil {
+		t.Errorf("released %d times, runner %v", e.releasedNotes(task.Id), e.runnerOfTask(task.Id))
+	}
+}
+
+// A finished step whose branch is not on the remote may exist only on the runner.
+func TestSchedulerKeepsATaskWithUnsavedWork(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	w := e.workflow("flow", "build")
+	project := e.project("shop", w.Id)
+	runner := e.runnerOf("r1", "a", 1, false)
+	task := e.boundTask(project.Id, runner, "succeeded")
+	e.exec(`INSERT INTO runs (session_id, attempt, state, started_at, ended_at, created_at)
+		SELECT id, 2, 'failed', now(), now(), now() + interval '1 second' FROM sessions WHERE task_id = $1 AND step_key = 'build' LIMIT 1`, task.Id)
+
+	e.clock.Advance(engine.RunnerGoneAfter + time.Minute)
+	e.tick()
+	got := e.getTask(task.Id)
+	if got.State != gen.TaskState("needs_attention") || got.AttentionReason == nil || *got.AttentionReason != gen.AttentionReason("runner_lost") ||
+		got.AttentionDetail == nil || !strings.Contains(*got.AttentionDetail, "not on the pushed branch") || e.releasedNotes(task.Id) != 0 {
+		t.Errorf("task = %+v", got)
 	}
 }
 

@@ -84,6 +84,8 @@ func parseFrame(data []byte) (any, error) {
 		target = &wire.SignInPrompt{}
 	case wire.TypeSignInFinished:
 		target = &wire.SignInFinished{}
+	case wire.TypeConfirm:
+		target = &wire.Confirm{}
 	default:
 		return nil, nil //nolint:nilnil // An unknown type is ignored on purpose.
 	}

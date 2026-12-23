@@ -79,6 +79,10 @@ func TestNewestRun(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			judged, err := q.NewestJudgedRunStateOfTask(ctx, &task)
+			if err != nil {
+				t.Fatal(err)
+			}
 			started, err := q.LastStartedRunStateOfTask(ctx, &task)
 			if err != nil {
 				t.Fatal(err)
@@ -102,6 +106,7 @@ func TestNewestRun(t *testing.T) {
 			}
 			got := map[string]string{
 				"LastRunStateOfTask":          last,
+				"NewestJudgedRunStateOfTask":  judged,
 				"LastStartedRunStateOfTask":   started,
 				"LastFinishedRunOfStep":       failure,
 				"ListUnfinishedTasksOfRunner": unfinished[0].LastRunState,
@@ -109,6 +114,7 @@ func TestNewestRun(t *testing.T) {
 			}
 			want := map[string]string{
 				"LastRunStateOfTask":          "failed",
+				"NewestJudgedRunStateOfTask":  "failed",
 				"LastStartedRunStateOfTask":   "failed",
 				"LastFinishedRunOfStep":       "timeout",
 				"ListUnfinishedTasksOfRunner": "failed",

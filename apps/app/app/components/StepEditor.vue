@@ -212,6 +212,17 @@ const timeoutPath = computed(() => `${props.item.type}.timeout_seconds`)
         />
         <UiField orientation="horizontal">
           <UiSwitch
+            :id="`step-${uid}-push`"
+            :model-value="item.agent.push"
+            @update:model-value="patchAgent({ push: $event === true })"
+          />
+          <UiFieldContent>
+            <UiFieldLabel :for="`step-${uid}-push`">{{ t('workflow.agent.push') }}</UiFieldLabel>
+            <UiFieldDescription>{{ t('workflow.agent.pushHint') }}</UiFieldDescription>
+          </UiFieldContent>
+        </UiField>
+        <UiField orientation="horizontal">
+          <UiSwitch
             :id="`step-${uid}-independent`"
             :model-value="item.agent.independent"
             @update:model-value="patchAgent({ independent: $event === true })"

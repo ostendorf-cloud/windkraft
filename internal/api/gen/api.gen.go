@@ -1744,6 +1744,54 @@ func (e RunnerCleanupFinishedType) Valid() bool {
 	}
 }
 
+// Defines values for RunnerConfirmEffect.
+const (
+	Merge RunnerConfirmEffect = "merge"
+	Push  RunnerConfirmEffect = "push"
+)
+
+// Valid indicates whether the value is a known member of the RunnerConfirmEffect enum.
+func (e RunnerConfirmEffect) Valid() bool {
+	switch e {
+	case Merge:
+		return true
+	case Push:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RunnerConfirmType.
+const (
+	Confirm RunnerConfirmType = "confirm"
+)
+
+// Valid indicates whether the value is a known member of the RunnerConfirmType enum.
+func (e RunnerConfirmType) Valid() bool {
+	switch e {
+	case Confirm:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RunnerConfirmedType.
+const (
+	Confirmed RunnerConfirmedType = "confirmed"
+)
+
+// Valid indicates whether the value is a known member of the RunnerConfirmedType enum.
+func (e RunnerConfirmedType) Valid() bool {
+	switch e {
+	case Confirmed:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for RunnerFinishedType.
 const (
 	RunnerFinishedTypeFinished RunnerFinishedType = "finished"
@@ -3105,6 +3153,9 @@ type AgentStep struct {
 	//
 	// Example: Implement the plan in the description of the task.
 	Instruction string `json:"instruction"`
+
+	// Push The runner pushes the branch after the step. Off for steps that only read, such as a review. A step with `push` off that leaves a commit fails.
+	Push *bool `json:"push,omitempty"`
 
 	// ReadOtherRepositories The agent gets read-only copies of the repositories of all other projects that are not archived, as far as the runner allows them.
 	ReadOtherRepositories *bool         `json:"read_other_repositories,omitempty"`
@@ -4694,6 +4745,9 @@ type Project struct {
 	// Private Whether the repository is private. An account serves a public project only when it has `public_projects`. Unknown counts as public.
 	Private bool `json:"private"`
 
+	// PushRule What the runner checks over the commits of the task branch (`origin/<default branch>..HEAD`) right before it pushes. A violation stops the push and fails the run with the commits or paths named, so the repeat of the step can fix them. Every part is off by default.
+	PushRule PushRule `json:"push_rule"`
+
 	// RepositoryUrl A repository on GitHub, in the SSH or the HTTPS form.
 	//
 	// Example: git@github.com:example/shop-api.git
@@ -4712,6 +4766,9 @@ type ProjectCreate struct {
 	DefaultBranch   *string   `json:"default_branch,omitempty"`
 	Name            string    `json:"name"`
 	Private         *bool     `json:"private,omitempty"`
+
+	// PushRule The same as `PushRule`. A part left out is off.
+	PushRule *PushRuleWrite `json:"push_rule,omitempty"`
 
 	// RepositoryUrl A repository on GitHub, in the SSH or the HTTPS form.
 	//
@@ -4766,6 +4823,9 @@ type ProjectUpdate struct {
 	DefaultBranch   *string   `json:"default_branch,omitempty"`
 	Name            *string   `json:"name,omitempty"`
 	Private         *bool     `json:"private,omitempty"`
+
+	// PushRule The same as `PushRule`. A part left out is off.
+	PushRule *PushRuleWrite `json:"push_rule,omitempty"`
 
 	// RepositoryUrl A repository on GitHub, in the SSH or the HTTPS form.
 	//
@@ -4988,6 +5048,25 @@ type PushPayload struct {
 
 	// Title The title of the task, or for `runner_not_ready` the name of the runner. Empty for `secret_caught` of a run and for `proposal` of an action without a task.
 	Title string `json:"title"`
+}
+
+// PushRule What the runner checks over the commits of the task branch (`origin/<default branch>..HEAD`) right before it pushes. A violation stops the push and fails the run with the commits or paths named, so the repeat of the step can fix them. Every part is off by default.
+type PushRule struct {
+	// BlockedPaths Patterns in the style of a `.gitignore` file. A commit that changes a path that matches one is not pushed. A leading `!` takes a path out again, the last matching pattern wins.
+	BlockedPaths []string `json:"blocked_paths"`
+
+	// RequireSignature Every commit is signed, with GPG, SSH or X.509. The runner looks for the signature in the commit itself and does not check whose key signed it.
+	RequireSignature bool `json:"require_signature"`
+
+	// RequireSignoff Every commit has a `Signed-off-by` trailer.
+	RequireSignoff bool `json:"require_signoff"`
+}
+
+// PushRuleWrite The same as `PushRule`. A part left out is off.
+type PushRuleWrite struct {
+	BlockedPaths     *[]string `json:"blocked_paths,omitempty"`
+	RequireSignature *bool     `json:"require_signature,omitempty"`
+	RequireSignoff   *bool     `json:"require_signoff,omitempty"`
 }
 
 // PushSubscription defines model for PushSubscription.
@@ -5667,9 +5746,12 @@ type RunnerCheck struct {
 	// Action `wait_for_ci`: waits until the checks of the pull request end.
 	// `merge_pull_request`: squash merges the pull request.
 	// `wait_for_merge`: waits until somebody merged it.
-	Action         CheckAction        `json:"action"`
-	CheckId        openapi_types.UUID `json:"check_id"`
-	PullRequestUrl string             `json:"pull_request_url"`
+	Action  CheckAction        `json:"action"`
+	CheckId openapi_types.UUID `json:"check_id"`
+
+	// Lease The lease of the task for this check.
+	Lease          *int64 `json:"lease,omitempty"`
+	PullRequestUrl string `json:"pull_request_url"`
 
 	// RepositoryUrl A repository on GitHub, in the SSH or the HTTPS form.
 	//
@@ -5698,6 +5780,9 @@ type RunnerCheckFinished struct {
 
 	// Detail What failed, for example the names of the red checks. Becomes a comment on the task.
 	Detail *string `json:"detail,omitempty"`
+
+	// Lease The lease of the `check` frame. The server drops the answer of a lower lease.
+	Lease *int64 `json:"lease,omitempty"`
 
 	// Outcome `timeout` and `error` move the task to `needs_attention`.
 	Outcome RunnerCheckOutcome      `json:"outcome"`
@@ -5763,6 +5848,36 @@ type RunnerCleanupFinished struct {
 // RunnerCleanupFinishedType defines model for RunnerCleanupFinished.Type.
 type RunnerCleanupFinishedType string
 
+// RunnerConfirm The runner asks whether it is still responsible before it changes something outside: a push or a merge. It does not push or merge without the answer `ok`, and waits at most 30 seconds.
+type RunnerConfirm struct {
+	ConfirmId openapi_types.UUID  `json:"confirm_id"`
+	Effect    RunnerConfirmEffect `json:"effect"`
+	Lease     int64               `json:"lease"`
+	TaskId    openapi_types.UUID  `json:"task_id"`
+	Type      RunnerConfirmType   `json:"type"`
+}
+
+// RunnerConfirmEffect defines model for RunnerConfirm.Effect.
+type RunnerConfirmEffect string
+
+// RunnerConfirmType defines model for RunnerConfirm.Type.
+type RunnerConfirmType string
+
+// RunnerConfirmed defines model for RunnerConfirmed.
+type RunnerConfirmed struct {
+	ConfirmId openapi_types.UUID `json:"confirm_id"`
+
+	// Ok True when the task is bound to this runner, its lease is the one of the frame and its run or open check is the one that asks.
+	Ok bool `json:"ok"`
+
+	// Reason Why not, when `ok` is false.
+	Reason *string             `json:"reason,omitempty"`
+	Type   RunnerConfirmedType `json:"type"`
+}
+
+// RunnerConfirmedType defines model for RunnerConfirmed.Type.
+type RunnerConfirmedType string
+
 // RunnerFinished defines model for RunnerFinished.
 type RunnerFinished struct {
 	// Error Why the runner could not start or run the agent. A frame with an `error` and no result is the failure `runner_error`. A non-empty result wins over a non-zero exit code and over an error of the runner.
@@ -5773,6 +5888,9 @@ type RunnerFinished struct {
 
 	// Interrupted The run ended because the runner shut down or restarted, and it left no valid result. The server ends the run as `lost` and counts an interruption instead of a failure.
 	Interrupted *bool `json:"interrupted,omitempty"`
+
+	// Lease The lease of the `start` frame. The server drops the result of a lower lease and still confirms the frame.
+	Lease *int64 `json:"lease,omitempty"`
 
 	// OutputSize The total size of the terminal output.
 	OutputSize int64 `json:"output_size"`
@@ -5834,7 +5952,9 @@ type RunnerHello struct {
 	Features *[]string `json:"features,omitempty"`
 	Problems []string  `json:"problems"`
 
-	// Protocol Example: 1
+	// Protocol The version of the runner protocol. Version 4 has the lease and the `confirm` frame. The server closes the connection of an older runner with code 4002.
+	//
+	// Example: 4
 	Protocol int `json:"protocol"`
 
 	// ReadyCheck This runner checks its host itself and sends `RunnerReady`. Without it the server clears `not_ready`.
@@ -6219,11 +6339,20 @@ type RunnerStart struct {
 	DefaultBranch *string             `json:"default_branch,omitempty"`
 	InitiativeId  *openapi_types.UUID `json:"initiative_id,omitempty"`
 
+	// Lease The lease of the task for this run. The runner echoes it in `started`, `finished` and `confirm`. The server drops a frame with a lower number.
+	Lease int64 `json:"lease"`
+
 	// Login The login directory of the account. Absent for the default login.
 	Login *string `json:"login,omitempty"`
 
 	// Model The model to start the program with. Empty for the default of the program.
 	Model string `json:"model"`
+
+	// Push The runner pushes the branch after the step. Off for a step that only reads.
+	Push bool `json:"push"`
+
+	// PushRule The same as `PushRule`. A part left out is off.
+	PushRule *PushRuleWrite `json:"push_rule,omitempty"`
 
 	// ReadonlyRepositories Repositories of other projects the agent may read. The runner skips those its allow list does not permit.
 	ReadonlyRepositories *[]struct {
@@ -6240,7 +6369,7 @@ type RunnerStart struct {
 	// Example: git@github.com:example/shop-api.git
 	RepositoryUrl *RepositoryUrl `json:"repository_url,omitempty"`
 
-	// Resume The session ran before on this runner. The agent continues it.
+	// Resume The session ran before on this runner. The agent continues it. The server sets it only when the setting `WINDKRAFT_RESUME_SESSIONS` is on.
 	Resume bool `json:"resume"`
 
 	// Rows Example: 50
@@ -6263,6 +6392,8 @@ type RunnerStartType string
 
 // RunnerStarted defines model for RunnerStarted.
 type RunnerStarted struct {
+	// Lease The lease of the `start` frame.
+	Lease *int64             `json:"lease,omitempty"`
 	RunId openapi_types.UUID `json:"run_id"`
 	Type  RunnerStartedType  `json:"type"`
 }

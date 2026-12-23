@@ -5,9 +5,11 @@ package project
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -18,6 +20,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/page"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
@@ -50,6 +53,53 @@ func NewHandlers(pool *pgxpool.Pool, logger *slog.Logger, bus events.Bus, onSwit
 	return &Handlers{pool: pool, logger: logger, bus: bus, onSwitched: onSwitched}
 }
 
+// pushRuleOf reads the stored rule for an answer of the API. A rule that cannot
+// be read shows as no rule. No run starts for it: the scheduler fails to read
+// it too.
+func pushRuleOf(raw []byte) gen.PushRule {
+	var rule gen.PushRule
+	if err := json.Unmarshal(raw, &rule); err != nil {
+		rule = gen.PushRule{}
+	}
+	if rule.BlockedPaths == nil {
+		rule.BlockedPaths = []string{}
+	}
+	return rule
+}
+
+// checkPushRule validates the rule of a request and returns the rule to store.
+// A part the request leaves out is off.
+func checkPushRule(w *gen.PushRuleWrite) (gen.PushRule, error) {
+	rule := gen.PushRule{BlockedPaths: []string{}}
+	if w == nil {
+		return rule, nil
+	}
+	if w.RequireSignoff != nil {
+		rule.RequireSignoff = *w.RequireSignoff
+	}
+	if w.RequireSignature != nil {
+		rule.RequireSignature = *w.RequireSignature
+	}
+	if w.BlockedPaths != nil {
+		rule.BlockedPaths = slices.Clone(*w.BlockedPaths)
+	}
+	const field = "push_rule.blocked_paths"
+	if len(rule.BlockedPaths) > wire.MaxBlockedPaths {
+		return rule, problem.Invalid(problem.Field(field, gen.TooLong))
+	}
+	for _, pattern := range rule.BlockedPaths {
+		switch {
+		case strings.TrimSpace(pattern) == "":
+			return rule, problem.Invalid(problem.Field(field, gen.TooShort))
+		case len(pattern) > wire.MaxBlockedPathLength:
+			return rule, problem.Invalid(problem.Field(field, gen.TooLong))
+		case strings.ContainsAny(pattern, "\x00\r\n"), !wire.ValidBlockedPattern(pattern):
+			return rule, problem.Invalid(problem.Field(field, gen.InvalidFormat))
+		}
+	}
+	return rule, nil
+}
+
 func toAPI(p sqlcgen.Project, runnerIDs []uuid.UUID) gen.Project {
 	if runnerIDs == nil {
 		runnerIDs = []uuid.UUID{}
@@ -57,7 +107,7 @@ func toAPI(p sqlcgen.Project, runnerIDs []uuid.UUID) gen.Project {
 	return gen.Project{
 		Id: p.ID, Name: p.Name, RepositoryUrl: p.RepositoryUrl, DefaultBranch: p.DefaultBranch,
 		WorkflowId: p.WorkflowID, RunnerIds: runnerIDs, Archived: p.Archived, Private: p.Private, DefaultAskLevel: gen.AskLevel(p.DefaultAskLevel),
-		CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt,
+		PushRule: pushRuleOf(p.PushRule), CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt,
 	}
 }
 
@@ -177,8 +227,16 @@ func (h *Handlers) CreateProject(ctx context.Context, req gen.CreateProjectReque
 	if body.RunnerIds != nil {
 		ids = *body.RunnerIds
 	}
+	rule, err := checkPushRule(body.PushRule)
+	if err != nil {
+		return nil, err
+	}
+	rawRule, err := json.Marshal(rule)
+	if err != nil {
+		return nil, fmt.Errorf("encode push rule: %w", err)
+	}
 	var out gen.Project
-	err := db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
+	err = db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
 		if err := checkWorkflow(ctx, q, body.WorkflowId); err != nil {
 			return err
 		}
@@ -187,7 +245,8 @@ func (h *Handlers) CreateProject(ctx context.Context, req gen.CreateProjectReque
 		}
 		row, err := q.CreateProject(ctx, sqlcgen.CreateProjectParams{
 			Name: body.Name, RepositoryUrl: body.RepositoryUrl, DefaultBranch: branch, WorkflowID: body.WorkflowId, DefaultAskLevel: askLevel,
-			Private: body.Private != nil && *body.Private,
+			Private:  body.Private != nil && *body.Private,
+			PushRule: rawRule,
 		})
 		if err != nil {
 			return fmt.Errorf("create project: %w", err)
@@ -232,6 +291,16 @@ func (h *Handlers) UpdateProject(ctx context.Context, req gen.UpdateProjectReque
 	body := req.Body
 	var out gen.Project
 	switched, moved := false, false
+	var rawRule []byte
+	if body.PushRule != nil {
+		rule, err := checkPushRule(body.PushRule)
+		if err != nil {
+			return nil, err
+		}
+		if rawRule, err = json.Marshal(rule); err != nil {
+			return nil, fmt.Errorf("encode push rule: %w", err)
+		}
+	}
 	err := db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
 		current, err := q.GetProjectForUpdate(ctx, req.ProjectId)
 		if db.IsNoRows(err) {
@@ -243,10 +312,13 @@ func (h *Handlers) UpdateProject(ctx context.Context, req gen.UpdateProjectReque
 		params := sqlcgen.UpdateProjectParams{
 			ID: current.ID, Name: current.Name, RepositoryUrl: current.RepositoryUrl,
 			DefaultBranch: current.DefaultBranch, WorkflowID: current.WorkflowID, Archived: current.Archived,
-			DefaultAskLevel: current.DefaultAskLevel, Private: current.Private,
+			DefaultAskLevel: current.DefaultAskLevel, Private: current.Private, PushRule: current.PushRule,
 		}
 		if body.Private != nil {
 			params.Private = *body.Private
+		}
+		if rawRule != nil {
+			params.PushRule = rawRule
 		}
 		if body.DefaultAskLevel != nil {
 			params.DefaultAskLevel = string(*body.DefaultAskLevel)

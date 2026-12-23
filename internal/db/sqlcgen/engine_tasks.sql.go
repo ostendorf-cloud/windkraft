@@ -220,6 +220,20 @@ func (q *Queries) CancelCheck(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
+const clearTaskPushConfirmed = `-- name: ClearTaskPushConfirmed :exec
+UPDATE tasks SET push_confirmed_run = NULL WHERE id = $1 AND push_confirmed_run = $2
+`
+
+type ClearTaskPushConfirmedParams struct {
+	ID    uuid.UUID
+	RunID *uuid.UUID
+}
+
+func (q *Queries) ClearTaskPushConfirmed(ctx context.Context, arg ClearTaskPushConfirmedParams) error {
+	_, err := q.db.Exec(ctx, clearTaskPushConfirmed, arg.ID, arg.RunID)
+	return err
+}
+
 const closeRequest = `-- name: CloseRequest :one
 UPDATE human_requests
 SET closed_at = now(), resolution = $1, outcome = $2, answered_by_user_id = $3,
@@ -666,11 +680,32 @@ func (q *Queries) GetRunRunner(ctx context.Context, runID uuid.UUID) (GetRunRunn
 	return i, err
 }
 
+const getRunTaskLease = `-- name: GetRunTaskLease :one
+SELECT t.id AS task_id, t.lease
+FROM runs r
+JOIN sessions s ON s.id = r.session_id
+JOIN tasks t ON t.id = s.task_id
+WHERE r.id = $1
+`
+
+type GetRunTaskLeaseRow struct {
+	TaskID uuid.UUID
+	Lease  int64
+}
+
+// The lease of the task a run belongs to.
+func (q *Queries) GetRunTaskLease(ctx context.Context, runID uuid.UUID) (GetRunTaskLeaseRow, error) {
+	row := q.db.QueryRow(ctx, getRunTaskLease, runID)
+	var i GetRunTaskLeaseRow
+	err := row.Scan(&i.TaskID, &i.Lease)
+	return i, err
+}
+
 const getTask = `-- name: GetTask :one
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, passed_on_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason, person_reason
+       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, passed_on_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason, lease, push_confirmed_run, person_reason
 FROM tasks
 WHERE id = $1
 `
@@ -722,6 +757,8 @@ func (q *Queries) GetTask(ctx context.Context, id uuid.UUID) (Task, error) {
 		&i.WorkflowRevisionID,
 		&i.WorkflowID,
 		&i.CancelReason,
+		&i.Lease,
+		&i.PushConfirmedRun,
 		&i.PersonReason,
 	)
 	return i, err
@@ -731,7 +768,7 @@ const getTaskForUpdate = `-- name: GetTaskForUpdate :one
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, passed_on_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason, person_reason
+       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, passed_on_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason, lease, push_confirmed_run, person_reason
 FROM tasks
 WHERE id = $1
 FOR NO KEY UPDATE
@@ -785,6 +822,8 @@ func (q *Queries) GetTaskForUpdate(ctx context.Context, id uuid.UUID) (Task, err
 		&i.WorkflowRevisionID,
 		&i.WorkflowID,
 		&i.CancelReason,
+		&i.Lease,
+		&i.PushConfirmedRun,
 		&i.PersonReason,
 	)
 	return i, err
@@ -963,7 +1002,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7,
 RETURNING id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
           entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
           created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-          current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, passed_on_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason, person_reason
+          current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, passed_on_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason, lease, push_confirmed_run, person_reason
 `
 
 type InsertTaskParams struct {
@@ -1046,6 +1085,8 @@ func (q *Queries) InsertTask(ctx context.Context, arg InsertTaskParams) (Task, e
 		&i.WorkflowRevisionID,
 		&i.WorkflowID,
 		&i.CancelReason,
+		&i.Lease,
+		&i.PushConfirmedRun,
 		&i.PersonReason,
 	)
 	return i, err
@@ -1811,11 +1852,39 @@ func (q *Queries) ListRunnerSlots(ctx context.Context) ([]ListRunnerSlotsRow, er
 	return items, nil
 }
 
+const listSucceededStepKeysOfTask = `-- name: ListSucceededStepKeysOfTask :many
+SELECT DISTINCT s.step_key
+FROM runs r
+JOIN sessions s ON s.id = r.session_id
+WHERE s.task_id = $1 AND r.state = 'succeeded'
+`
+
+// The keys of the steps that finished with a result for a task.
+func (q *Queries) ListSucceededStepKeysOfTask(ctx context.Context, taskID *uuid.UUID) ([]string, error) {
+	rows, err := q.db.Query(ctx, listSucceededStepKeysOfTask, taskID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var step_key string
+		if err := rows.Scan(&step_key); err != nil {
+			return nil, err
+		}
+		items = append(items, step_key)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTasks = `-- name: ListTasks :many
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, passed_on_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason, person_reason
+       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, passed_on_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason, lease, push_confirmed_run, person_reason
 FROM tasks
 WHERE ($1::uuid IS NULL OR project_id = $1)
   AND (cardinality($2::text[]) = 0 OR state = ANY($2::text[]))
@@ -1911,6 +1980,8 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]Task, e
 			&i.WorkflowRevisionID,
 			&i.WorkflowID,
 			&i.CancelReason,
+			&i.Lease,
+			&i.PushConfirmedRun,
 			&i.PersonReason,
 		); err != nil {
 			return nil, err
@@ -1959,6 +2030,38 @@ func (q *Queries) MarkTaskBranchPushed(ctx context.Context, id uuid.UUID) error 
 	return err
 }
 
+const markTaskPushConfirmed = `-- name: MarkTaskPushConfirmed :exec
+UPDATE tasks SET push_confirmed_run = $1 WHERE id = $2
+`
+
+type MarkTaskPushConfirmedParams struct {
+	RunID *uuid.UUID
+	ID    uuid.UUID
+}
+
+// The server confirmed a push of the branch. The push may arrive although its
+// report never does.
+func (q *Queries) MarkTaskPushConfirmed(ctx context.Context, arg MarkTaskPushConfirmedParams) error {
+	_, err := q.db.Exec(ctx, markTaskPushConfirmed, arg.RunID, arg.ID)
+	return err
+}
+
+const newestJudgedRunStateOfTask = `-- name: NewestJudgedRunStateOfTask :one
+SELECT r.state FROM runs r
+JOIN sessions s ON s.id = r.session_id
+WHERE s.task_id = $1 AND r.state IN ('succeeded', 'failed')
+ORDER BY r.write_order DESC, r.created_at DESC, r.id DESC
+LIMIT 1
+`
+
+// The state of the newest run of the task that was judged.
+func (q *Queries) NewestJudgedRunStateOfTask(ctx context.Context, taskID *uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, newestJudgedRunStateOfTask, taskID)
+	var state string
+	err := row.Scan(&state)
+	return state, err
+}
+
 const saveTask = `-- name: SaveTask :exec
 UPDATE tasks
 SET state = $1,
@@ -1973,14 +2076,15 @@ SET state = $1,
     person_reason = $10,
     attention_at = $11,
     runner_id = $12,
-    deferred_state = $13,
-    deferred_step_status = $14,
-    current_run_id = $15,
-    kept_questions = $16,
-    cancel_reason = $17,
+    lease = $13,
+    deferred_state = $14,
+    deferred_step_status = $15,
+    current_run_id = $16,
+    kept_questions = $17,
+    cancel_reason = $18,
     state_changed_at = CASE WHEN state IS DISTINCT FROM $1 THEN now() ELSE state_changed_at END,
     updated_at = now()
-WHERE id = $18
+WHERE id = $19
 `
 
 type SaveTaskParams struct {
@@ -1996,6 +2100,7 @@ type SaveTaskParams struct {
 	PersonReason       *string
 	AttentionAt        *time.Time
 	RunnerID           *uuid.UUID
+	Lease              int64
 	DeferredState      *string
 	DeferredStepStatus *string
 	CurrentRunID       *uuid.UUID
@@ -2018,6 +2123,7 @@ func (q *Queries) SaveTask(ctx context.Context, arg SaveTaskParams) error {
 		arg.PersonReason,
 		arg.AttentionAt,
 		arg.RunnerID,
+		arg.Lease,
 		arg.DeferredState,
 		arg.DeferredStepStatus,
 		arg.CurrentRunID,
@@ -2175,7 +2281,7 @@ WITH found AS MATERIALIZED (
       AND s.body LIKE ALL (string_to_array(lower(array_to_string($15::text[], E'\n')), E'\n'))
       AND t.number IS DISTINCT FROM $12::bigint
 )
-SELECT tasks.id, tasks.number, tasks.project_id, tasks.title, tasks.description, tasks.priority, tasks.state, tasks.step_key, tasks.step_status, tasks.step_entered_at, tasks.entry_step_key, tasks.pull_request_url, tasks.attention_reason, tasks.attention_detail, tasks.runner_id, tasks.created_by, tasks.created_by_user_id, tasks.parent_task_id, tasks.suggestion_target, tasks.deferred_state, tasks.deferred_step_status, tasks.priority_rank, tasks.attention_at, tasks.state_changed_at, tasks.created_at, tasks.updated_at, tasks.current_run_id, tasks.kept_questions, tasks.done_acknowledged_at, tasks.ask_level, tasks.initiative_id, tasks.limit_cost_micros, tasks.limit_runs, tasks.limit_run_seconds, tasks.attention_audience, tasks.passed_on_reason, tasks.branch, tasks.branch_pushed, tasks.target_release, tasks.released_in, tasks.workflow_revision_id, tasks.workflow_id, tasks.cancel_reason, tasks.person_reason, found.match_rank
+SELECT tasks.id, tasks.number, tasks.project_id, tasks.title, tasks.description, tasks.priority, tasks.state, tasks.step_key, tasks.step_status, tasks.step_entered_at, tasks.entry_step_key, tasks.pull_request_url, tasks.attention_reason, tasks.attention_detail, tasks.runner_id, tasks.created_by, tasks.created_by_user_id, tasks.parent_task_id, tasks.suggestion_target, tasks.deferred_state, tasks.deferred_step_status, tasks.priority_rank, tasks.attention_at, tasks.state_changed_at, tasks.created_at, tasks.updated_at, tasks.current_run_id, tasks.kept_questions, tasks.done_acknowledged_at, tasks.ask_level, tasks.initiative_id, tasks.limit_cost_micros, tasks.limit_runs, tasks.limit_run_seconds, tasks.attention_audience, tasks.passed_on_reason, tasks.branch, tasks.branch_pushed, tasks.target_release, tasks.released_in, tasks.workflow_revision_id, tasks.workflow_id, tasks.cancel_reason, tasks.lease, tasks.push_confirmed_run, tasks.person_reason, found.match_rank
 FROM found
 JOIN tasks ON tasks.id = found.id
 WHERE ($1::uuid IS NULL OR tasks.project_id = $1)
@@ -2292,6 +2398,8 @@ func (q *Queries) SearchTasks(ctx context.Context, arg SearchTasksParams) ([]Sea
 			&i.Task.WorkflowRevisionID,
 			&i.Task.WorkflowID,
 			&i.Task.CancelReason,
+			&i.Task.Lease,
+			&i.Task.PushConfirmedRun,
 			&i.Task.PersonReason,
 			&i.MatchRank,
 		); err != nil {
@@ -2334,7 +2442,7 @@ func (q *Queries) SetSchedulerPaused(ctx context.Context, paused bool) error {
 }
 
 const setTaskBranch = `-- name: SetTaskBranch :execrows
-UPDATE tasks SET branch = $1, updated_at = now()
+UPDATE tasks SET branch = $1, push_confirmed_run = NULL, updated_at = now()
 WHERE id = $2 AND NOT branch_pushed
 `
 
@@ -2352,7 +2460,7 @@ func (q *Queries) SetTaskBranch(ctx context.Context, arg SetTaskBranchParams) (i
 }
 
 const setTaskBranchIdle = `-- name: SetTaskBranchIdle :execrows
-UPDATE tasks SET branch = $1, updated_at = now()
+UPDATE tasks SET branch = $1, push_confirmed_run = NULL, updated_at = now()
 WHERE id = $2 AND NOT branch_pushed AND current_run_id IS NULL
 `
 

@@ -99,7 +99,14 @@ type Task struct {
 	EntryStepKey *string
 	StepEntered  *time.Time
 
-	RunnerID       *uuid.UUID
+	RunnerID *uuid.UUID
+	// Lease rises every time the runner of the task changes. A report of a
+	// runner with a lower number is stale.
+	Lease int64
+	// UnsavedWork is true when a finished step may have left work that is only
+	// on the runner: the branch is not pushed, a step that may push ended with
+	// a result and the newest judged run is not one that succeeded.
+	UnsavedWork    bool
 	PullRequestURL *string
 	CurrentRunID   *uuid.UUID
 
@@ -271,8 +278,8 @@ type Command struct {
 	UsageLimit bool
 	// Unbind undoes the binding of a run that was never sent (run_not_started).
 	Unbind bool
-	// Lost marks a run lost because the runner stayed away: the task needs
-	// attention until the runner is back.
+	// Lost marks a run lost because the runner stayed away: the task moves to
+	// another runner, or needs attention until the runner is back.
 	Lost bool
 	// Interrupted marks a run that ended because the runner shut down or
 	// restarted: the task waits again.
@@ -668,6 +675,16 @@ func (d *decision) clearInterruptions() {
 	}
 }
 
+// setRunner binds the task to a runner, or unbinds it with nil. The lease rises
+// with every change, so the reports of the runner that had the task are stale.
+func (d *decision) setRunner(id *uuid.UUID) {
+	if (d.t.RunnerID == nil && id == nil) || sameID(d.t.RunnerID, id) {
+		return
+	}
+	d.t.RunnerID = id
+	d.t.Lease++
+}
+
 // finish ends the task as done or canceled.
 func (d *decision) finish(state string) {
 	d.leaveStep()
@@ -921,7 +938,7 @@ func (d *decision) openCheckCommand() error {
 	if d.t.RunnerID != nil && *d.t.RunnerID != *d.c.RunnerID {
 		return d.invalid("The task is bound to another runner")
 	}
-	d.t.RunnerID = d.c.RunnerID
+	d.setRunner(d.c.RunnerID)
 	d.openCheckOn(d.steps[idx], *d.c.RunnerID)
 	return nil
 }
@@ -1187,6 +1204,8 @@ func (d *decision) rebind() error {
 		old := *d.t.RunnerID
 		d.fx.Cleanup = &old
 	}
+	// Another person decides here, so the lease rises even when the runner stays.
+	d.t.Lease++
 	d.t.RunnerID = d.c.RunnerID
 	// A check step without a named runner waits for the scheduler to bind one.
 	d.unboundCheck = true
@@ -1245,22 +1264,40 @@ func (d *decision) startAnyway() error {
 // runnerLostHint tells a person what to do with a task of a gone runner.
 const runnerLostHint = "The task continues by itself when the runner is back. Or move the task to another runner (`windkraft tasks rebind` or Move to another runner): commits that were not pushed are then lost."
 
-// releaseRunner frees a task that waits on an agent or queue step from its gone runner.
-// The scheduler chooses another runner. The caller has checked that the last
-// run pushed the branch.
+// releaseRunner takes a task from its gone or paused runner, so the
+// scheduler chooses another one, which starts from the pushed branch. It counts
+// no failure. The task needs attention instead when the runner gave its agents
+// no read access, because a release never widens read access, or when finished
+// work may be only on the runner.
 func (d *decision) releaseRunner() error {
 	if err := d.require(StateActive); err != nil {
 		return err
 	}
 	idx, ok := d.currentStep()
-	if !ok || (d.steps[idx].Agent == nil && d.steps[idx].Type != gen.StepTypeQueue) || d.t.StepStatus == nil || *d.t.StepStatus != StatusWaiting || d.t.RunnerID == nil {
-		return d.invalid("The task does not wait on an agent or queue step with a runner")
+	status := deref(d.t.StepStatus)
+	if !ok || (d.steps[idx].Agent == nil && d.steps[idx].Type != gen.StepTypeQueue && d.steps[idx].Type != gen.StepTypeCheck) ||
+		(status != StatusWaiting && status != StatusChecking) || d.t.RunnerID == nil {
+		return d.invalid("The task does not wait with a runner")
+	}
+	switch {
+	case !d.c.ReadAccess:
+		return d.attention(ReasonRunnerLost, d.c.Detail+" The runner gives its agents no read access, so the task does not move by itself. "+runnerLostHint)
+	case d.t.UnsavedWork:
+		return d.attention(ReasonRunnerLost, d.c.Detail+" Work of a finished step is not on the pushed branch. "+runnerLostHint)
 	}
 	old := *d.t.RunnerID
+	if status == StatusChecking {
+		// The open check ends. The scheduler binds a runner and opens it again.
+		d.leaveStep()
+		d.setRunner(nil)
+		d.unboundCheck = true
+		d.enter(idx, false)
+	} else {
+		d.setRunner(nil)
+	}
 	d.fx.EndSessions = true
 	d.fx.Cleanup = &old
-	d.t.RunnerID = nil
-	d.system(CodeRunnerReleased, "The runner of the task is gone. Its last run pushed the branch, so the scheduler chooses another runner.")
+	d.system(CodeRunnerReleased, "The runner of the task is gone. The task continues on another runner from the pushed branch.")
 	return nil
 }
 
@@ -1274,7 +1311,7 @@ func (d *decision) runnerDeleted() error {
 	if !sameID(d.t.RunnerID, d.c.RunnerID) || d.t.State == StateDone || d.t.State == StateCanceled {
 		return nil
 	}
-	d.t.RunnerID = nil
+	d.setRunner(nil)
 	status := deref(d.t.StepStatus)
 	waits := status == StatusWaiting || status == StatusWaitingForPerson
 	if d.t.State != StateActive || (waits && d.c.ReadAccess && !d.c.CommitsAtRisk) {
@@ -1561,7 +1598,7 @@ func (d *decision) runStarting() error {
 	if d.t.RunnerID != nil && *d.t.RunnerID != *d.c.RunnerID {
 		return d.invalid("The task is bound to another runner")
 	}
-	d.t.RunnerID = d.c.RunnerID
+	d.setRunner(d.c.RunnerID)
 	d.t.StepStatus = str(StatusRunning)
 	d.t.CurrentRunID = d.c.RunID
 	return nil
@@ -1582,7 +1619,7 @@ func (d *decision) runNotStarted() error {
 	d.t.StepStatus = str(StatusWaiting)
 	d.t.CurrentRunID = nil
 	if d.c.Unbind {
-		d.t.RunnerID = nil
+		d.setRunner(nil)
 	}
 	return nil
 }
@@ -1630,8 +1667,13 @@ func (d *decision) interrupted(key string) error {
 		return d.attention(ReasonRunFailed, fmt.Sprintf(
 			"The runner interrupted the run of this step %d times in a row. The last time: %s", n, d.c.Detail))
 	}
-	if d.c.Lost {
+	// A paused runner keeps the task of a run that is lost: it waits for Resume.
+	if d.c.Lost && d.t.OnPausedRunner {
 		return d.attention(ReasonRunnerLost, strings.TrimSpace(d.c.Detail+" "+runnerLostHint))
+	}
+	if d.c.Lost {
+		d.t.StepStatus = str(StatusWaiting)
+		return d.releaseRunner()
 	}
 	d.t.StepStatus = str(StatusWaiting)
 	d.system(CodeRunInterrupted, d.c.Detail)

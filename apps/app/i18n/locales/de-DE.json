@@ -314,7 +314,7 @@
       "run_repeated": "Der Lauf ist fehlgeschlagen und wird einmal wiederholt.",
       "run_interrupted": "Der Lauf wurde unterbrochen und startet neu.",
       "runner_returned": "Der Runner der Aufgabe ist zurück. Die Aufgabe läuft weiter.",
-      "runner_released": "Der Runner der Aufgabe ist weg. Sein letzter Lauf hat den Branch gepusht, darum läuft die Aufgabe auf einem anderen Runner weiter.",
+      "runner_released": "Der Runner der Aufgabe ist weg. Die Aufgabe läuft auf einem anderen Runner vom gepushten Branch aus weiter.",
       "step_changed": "Der Schritt hat sich geändert, während die Aufgabe dort war. Die Aufgabe hat ihn erneut betreten.",
       "work_ignored": "Das Ergebnis nannte neue Aufgaben, Vorschläge oder Meldungen. Ein Triage-Schritt kann keine Arbeit anlegen, deshalb wurden sie ignoriert.",
       "task_created": "Das Ergebnis hat eine neue Aufgabe angelegt.",
@@ -893,7 +893,13 @@
       "askLevel": "Wie viel der Agent in neuen Aufgaben fragt",
       "askLevelHint": "Die Stufe, mit der eine neue Aufgabe dieses Projekts beginnt. Bestehende Aufgaben behalten ihre Stufe.",
       "private": "Privates Repository",
-      "privateHint": "Konten, die keine öffentlichen Projekte bedienen dürfen, etwa eine gespeicherte ChatGPT-Anmeldung, arbeiten nur an privaten. Im Zweifel aus lassen: Unbekannt zählt als öffentlich."
+      "privateHint": "Konten, die keine öffentlichen Projekte bedienen dürfen, etwa eine gespeicherte ChatGPT-Anmeldung, arbeiten nur an privaten. Im Zweifel aus lassen: Unbekannt zählt als öffentlich.",
+      "pushRule": "Was ein Runner pushen darf",
+      "pushRuleHint": "Wähle, was der Runner prüft, bevor er den Branch einer Aufgabe pusht. Verletzt ein Commit eine Regel, pusht der Runner nicht, und der Schritt läuft erneut, mit den Commits oder Pfaden im Hinweis. Wählst du nichts, pusht der Runner alles, was der Agent committet hat.",
+      "requireSignoff": "Jeder Commit hat eine Signed-off-by-Zeile",
+      "requireSignature": "Jeder Commit ist signiert",
+      "blockedPaths": "Pfade, die Agenten nicht ändern dürfen",
+      "blockedPathsHint": "Schreibe ein Muster pro Zeile, wie die Zeilen einer .gitignore-Datei, zum Beispiel secrets/ oder *.pem. Ein Commit, der einen passenden Pfad ändert, wird nicht gepusht. Eine Zeile, die mit ! beginnt, nimmt einen Pfad wieder heraus."
     },
     "runnerCount": "{count} Runner | {count} Runner",
     "archive": {
@@ -944,6 +950,8 @@
       "then": "dann",
       "anyProvider": "Beliebiger angemeldeter Anbieter",
       "instructionHint": "Was der Agent dieses Schritts tut. Er bekommt außerdem die Regeln, die Aufgabe und die Kommentare.",
+      "push": "Pusht den Branch",
+      "pushHint": "Der Runner pusht den Branch nach dem Schritt. Für Schritte, die nur lesen, etwa ein Review, ausschalten: Der Lauf schlägt fehl, wenn so ein Schritt einen Commit hinterlässt.",
       "independent": "Beurteilt die Arbeit anderer",
       "independentHint": "Ist die Einstellung für unabhängige Prüfungen an, läuft der Schritt nicht auf der Modellfamilie, die die Arbeit geschrieben hat, zum Beispiel bei einem Review.",
       "readOtherRepositories": "Andere Repositories lesen",

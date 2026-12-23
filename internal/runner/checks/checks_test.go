@@ -278,7 +278,25 @@ func newChecker() *checks.Checker {
 
 func run(t *testing.T, c *checks.Checker, action gen.CheckAction, timeout time.Duration) checks.Result {
 	t.Helper()
-	res, err := c.Run(context.Background(), checks.Request{Action: action, RepositoryURL: repoURL, PullRequestURL: prURL, Timeout: timeout})
+	res, err := c.Run(context.Background(), checks.Request{
+		Action: action, RepositoryURL: repoURL, PullRequestURL: prURL, Timeout: timeout,
+		Confirm: func(context.Context) error { return nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+// confirmYes is a server that says yes to every merge.
+func confirmYes(context.Context) error { return nil }
+
+// runConfirm runs a check with the given answer of the server to the confirmation.
+func runConfirm(t *testing.T, c *checks.Checker, confirm func(context.Context) error) checks.Result {
+	t.Helper()
+	res, err := c.Run(context.Background(), checks.Request{
+		Action: gen.MergePullRequest, RepositoryURL: repoURL, PullRequestURL: prURL, Timeout: 5 * time.Second, Confirm: confirm,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -668,7 +686,7 @@ func TestWaitForMerge(t *testing.T) {
 		fakeGH(t, script{View: []step{view("OPEN", "a", "")}}, true)
 		ctx, cancel := context.WithCancel(context.Background())
 		time.AfterFunc(30*time.Millisecond, cancel)
-		_, err := newChecker().Run(ctx, checks.Request{Action: gen.WaitForMerge, RepositoryURL: repoURL, PullRequestURL: prURL, Timeout: 5 * time.Second})
+		_, err := newChecker().Run(ctx, checks.Request{Confirm: confirmYes, Action: gen.WaitForMerge, RepositoryURL: repoURL, PullRequestURL: prURL, Timeout: 5 * time.Second})
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("error %v", err)
 		}
@@ -680,7 +698,8 @@ func TestForeignPullRequestRefusedBeforeAnyCall(t *testing.T) {
 		t.Run(string(action), func(t *testing.T) {
 			dir := fakeGH(t, script{View: []step{view("OPEN", "a", "")}}, true)
 			res, err := newChecker().Run(context.Background(), checks.Request{
-				Action: action, RepositoryURL: repoURL,
+				Confirm: confirmYes,
+				Action:  action, RepositoryURL: repoURL,
 				PullRequestURL: "https://github.com/evil/other/pull/1", Timeout: time.Second,
 			})
 			if err != nil || res.Outcome != wire.OutcomeError {
@@ -695,7 +714,7 @@ func TestForeignPullRequestRefusedBeforeAnyCall(t *testing.T) {
 
 func TestUnknownAction(t *testing.T) {
 	dir := fakeGH(t, script{}, true)
-	res, err := newChecker().Run(context.Background(), checks.Request{Action: "rm_rf", RepositoryURL: repoURL, PullRequestURL: prURL, Timeout: time.Second})
+	res, err := newChecker().Run(context.Background(), checks.Request{Confirm: confirmYes, Action: "rm_rf", RepositoryURL: repoURL, PullRequestURL: prURL, Timeout: time.Second})
 	if err != nil || res.Outcome != wire.OutcomeError || len(calls(t, dir)) != 0 {
 		t.Fatalf("got %+v, %v", res, err)
 	}
@@ -966,8 +985,9 @@ func TestMergeWithQueue(t *testing.T) {
 		}
 	})
 	t.Run("the head changed before the second try", func(t *testing.T) {
+		// A refused merge call is made once more before it counts as failed.
 		res, merges := mergeRun(t, script{Merge: []step{{}, {Stderr: "Head branch was modified", Exit: 1}}, Graphql: []step{notQueued, first}, Runs: []step{queueRuns()}, Jobs: []step{interrupted}}, 5*time.Second)
-		if res.Outcome != wire.OutcomeError || merges != 2 || !strings.Contains(res.Detail, jobLink) ||
+		if res.Outcome != wire.OutcomeError || merges != 3 || !strings.Contains(res.Detail, jobLink) ||
 			!strings.Contains(res.Detail, "Head branch was modified") || strings.Contains(res.Detail, "a second time") {
 			t.Fatalf("%d merge calls, got %+v", merges, res)
 		}
@@ -1288,7 +1308,7 @@ func TestMergeWithRebase(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			tt.script.Merge, tt.script.Compare = []step{{}}, behind()
 			dir := fakeGH(t, tt.script, true)
-			req := checks.Request{Action: gen.MergePullRequest, RepositoryURL: repoURL, PullRequestURL: prURL, Timeout: 5 * time.Second}
+			req := checks.Request{Confirm: confirmYes, Action: gen.MergePullRequest, RepositoryURL: repoURL, PullRequestURL: prURL, Timeout: 5 * time.Second}
 			if tt.rebase != nil {
 				req.Rebase = tt.rebase.rebase
 			}
@@ -1330,7 +1350,8 @@ func TestMergeWithRebase(t *testing.T) {
 		}, true)
 		var passed bool
 		req := checks.Request{
-			Action: gen.MergePullRequest, RepositoryURL: repoURL, PullRequestURL: prURL, Timeout: 5 * time.Second,
+			Confirm: confirmYes,
+			Action:  gen.MergePullRequest, RepositoryURL: repoURL, PullRequestURL: prURL, Timeout: 5 * time.Second,
 			Rebase: func(context.Context, string, string, string) (string, error) {
 				// The second look at the checks is the one that passed.
 				looks := 0
@@ -1772,7 +1793,7 @@ func TestMergeTurnsAutoMergeOff(t *testing.T) {
 				time.Sleep(5 * time.Millisecond)
 			}
 		}()
-		_, err := newChecker().Run(ctx, checks.Request{Action: gen.MergePullRequest, RepositoryURL: repoURL, PullRequestURL: prURL, Timeout: 5 * time.Second})
+		_, err := newChecker().Run(ctx, checks.Request{Confirm: confirmYes, Action: gen.MergePullRequest, RepositoryURL: repoURL, PullRequestURL: prURL, Timeout: 5 * time.Second})
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("error %v", err)
 		}
@@ -1780,4 +1801,54 @@ func TestMergeTurnsAutoMergeOff(t *testing.T) {
 			t.Errorf("%d calls turn auto-merge off, want 1", n)
 		}
 	})
+}
+
+func TestMergeNeedsTheConfirmationOfTheServer(t *testing.T) {
+	green := script{
+		View:   []step{view("OPEN", "deadbeef", ""), view("MERGED", "deadbeef", "")},
+		Checks: []step{list("check / all", "pass")},
+		Merge:  []step{{}},
+	}
+	t.Run("without a way to confirm", func(t *testing.T) {
+		dir := fakeGH(t, green, true)
+		res := runConfirm(t, newChecker(), nil)
+		if res.Outcome != wire.OutcomeError || !strings.Contains(res.Detail, "no way to confirm") {
+			t.Fatalf("got %+v", res)
+		}
+		if hasMergeCall(calls(t, dir)) {
+			t.Fatal("merged without a confirmation")
+		}
+	})
+	t.Run("the server says no", func(t *testing.T) {
+		dir := fakeGH(t, green, true)
+		res := runConfirm(t, newChecker(), func(context.Context) error { return errors.New("not responsible") })
+		if res.Outcome != wire.OutcomeError || !strings.Contains(res.Detail, "not responsible") || !strings.Contains(res.Detail, "not merged") {
+			t.Fatalf("got %+v", res)
+		}
+		if hasMergeCall(calls(t, dir)) {
+			t.Fatal("merged although the server did not confirm")
+		}
+	})
+	t.Run("the merge is confirmed once", func(t *testing.T) {
+		fakeGH(t, green, true)
+		asked := 0
+		res := runConfirm(t, newChecker(), func(context.Context) error { asked++; return nil })
+		if res.Outcome != wire.OutcomeOK || asked != 1 {
+			t.Fatalf("got %+v after %d confirmations", res, asked)
+		}
+	})
+}
+
+func TestMergeThatFailedButHappenedIsOKAfterALook(t *testing.T) {
+	// gh reports an error, but the pull request is merged: the look at it decides.
+	fakeGH(t, script{
+		View:   []step{view("OPEN", "deadbeef", ""), view("MERGED", "deadbeef", "")},
+		Checks: []step{list("check / all", "pass")},
+		Merge:  []step{{Stderr: "timeout", Exit: 1}},
+	}, true)
+	asked := 0
+	res := runConfirm(t, newChecker(), func(context.Context) error { asked++; return nil })
+	if res.Outcome != wire.OutcomeOK || asked != 1 {
+		t.Fatalf("got %+v after %d confirmations", res, asked)
+	}
 }

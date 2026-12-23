@@ -135,8 +135,22 @@ type refusedCall struct {
 
 type checkCall struct {
 	CheckID         uuid.UUID
+	Lease           int64
 	Outcome, Detail string
 	Conflict        bool
+}
+
+// startedCall is a call of Reports.RunStarted.
+type startedCall struct {
+	RunID uuid.UUID
+	Lease int64
+}
+
+// confirmCall is a call of Reports.Confirm.
+type confirmCall struct {
+	RunnerID, TaskID uuid.UUID
+	Lease            int64
+	Effect           string
 }
 
 type cleanupCall struct{ RunnerID, TaskID uuid.UUID }
@@ -165,6 +179,10 @@ type fakeReports struct {
 	refused      chan refusedCall
 	ready        chan uuid.UUID
 	caught       chan caughtCall
+	startedLease chan startedCall
+	confirms     chan confirmCall
+	// confirmAnswer is what Confirm says. The zero value says no.
+	confirmAnswer bool
 	// refuseIgnored makes RunRefused answer that the frame changed nothing.
 	refuseIgnored   bool
 	finished        chan finishedCall
@@ -175,7 +193,7 @@ type fakeReports struct {
 
 func newFakeReports() *fakeReports {
 	return &fakeReports{
-		hellos: make(chan engine.Hello, 64), disconnected: make(chan uuid.UUID, 64), started: make(chan uuid.UUID, 64), refused: make(chan refusedCall, 64), ready: make(chan uuid.UUID, 64), caught: make(chan caughtCall, 64),
+		hellos: make(chan engine.Hello, 64), disconnected: make(chan uuid.UUID, 64), started: make(chan uuid.UUID, 64), startedLease: make(chan startedCall, 64), confirms: make(chan confirmCall, 64), refused: make(chan refusedCall, 64), ready: make(chan uuid.UUID, 64), caught: make(chan caughtCall, 64),
 		finished: make(chan finishedCall, 64), checksFinished: make(chan checkCall, 64), checksRepeating: make(chan repeatCall, 64), cleanupFinished: make(chan cleanupCall, 64),
 	}
 }
@@ -228,9 +246,32 @@ func (f *fakeReports) orderNow() []string {
 	return append([]string(nil), f.order...)
 }
 
-func (f *fakeReports) RunStarted(_ context.Context, id uuid.UUID) error {
+func (f *fakeReports) RunStarted(_ context.Context, id uuid.UUID, lease int64) error {
 	f.started <- id
+	select {
+	case f.startedLease <- startedCall{id, lease}:
+	default:
+	}
 	return nil
+}
+
+func (f *fakeReports) Confirm(_ context.Context, runnerID, taskID uuid.UUID, lease int64, effect string) (bool, string, error) {
+	select {
+	case f.confirms <- confirmCall{runnerID, taskID, lease, effect}:
+	default:
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.confirmAnswer {
+		return true, "", nil
+	}
+	return false, "the lease of the task changed", nil
+}
+
+func (f *fakeReports) setConfirmAnswer(ok bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.confirmAnswer = ok
 }
 
 func (f *fakeReports) RunnerReady(_ context.Context, runnerID uuid.UUID) error {
@@ -274,8 +315,8 @@ func (f *fakeReports) RunFinished(ctx context.Context, id uuid.UUID, r engine.Ru
 	return f.finishErr
 }
 
-func (f *fakeReports) CheckFinished(_ context.Context, id uuid.UUID, outcome, detail string, conflict bool) error {
-	f.checksFinished <- checkCall{id, outcome, detail, conflict}
+func (f *fakeReports) CheckFinished(_ context.Context, id uuid.UUID, lease int64, outcome, detail string, conflict bool) error {
+	f.checksFinished <- checkCall{id, lease, outcome, detail, conflict}
 	return nil
 }
 
@@ -657,16 +698,23 @@ func expect[T any](c *client) T {
 // closeCode reads until the connection ends and returns its close code.
 func (c *client) closeCode() int {
 	c.t.Helper()
+	code, _ := c.closeFrame()
+	return code
+}
+
+// closeFrame reads until the server closes and returns the code and the reason.
+func (c *client) closeFrame() (int, string) {
+	c.t.Helper()
 	for {
 		ctx, cancel := context.WithTimeout(c.ctx, wait)
 		_, _, err := c.ws.Read(ctx)
 		cancel()
 		if err != nil {
-			code := websocket.CloseStatus(err)
-			if code == -1 {
+			var closed websocket.CloseError
+			if !errors.As(err, &closed) {
 				c.t.Fatalf("the connection ended without a close code: %v", err)
 			}
-			return int(code)
+			return int(closed.Code), closed.Reason
 		}
 	}
 }

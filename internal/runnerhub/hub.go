@@ -293,9 +293,9 @@ func (h *Hub) StartRun(_ context.Context, runnerID uuid.UUID, s engine.RunStart)
 		readonly = append(readonly, wire.ReadonlyRepository{RepositoryURL: r.URL, DefaultBranch: r.DefaultBranch})
 	}
 	return c.sendJSON(wire.Start{
-		Type: wire.TypeStart, RunID: s.RunID, SessionID: s.SessionID, TaskID: s.TaskID, TaskNumber: s.TaskNumber, Branch: s.Branch, BranchPushed: s.BranchPushed,
+		Type: wire.TypeStart, RunID: s.RunID, Lease: s.Lease, SessionID: s.SessionID, TaskID: s.TaskID, TaskNumber: s.TaskNumber, Branch: s.Branch, BranchPushed: s.BranchPushed,
 		InitiativeID: scratchKey(s),
-		StepKey:      s.StepKey, Resume: s.Resume, RepositoryURL: s.RepositoryURL, DefaultBranch: s.DefaultBranch,
+		StepKey:      s.StepKey, Resume: s.Resume, Push: s.Push, PushRule: pushRule(s.PushRule), RepositoryURL: s.RepositoryURL, DefaultBranch: s.DefaultBranch,
 		AgentType: gen.AgentType(s.AgentType), Model: s.Model, Thinking: s.Thinking, Account: s.Account, Login: s.Login, Brief: s.Brief,
 		TimeoutSecs: int64(s.TimeoutSeconds), Cols: s.Cols, Rows: s.Rows,
 		ReadonlyRepositories: readonly, ReadToken: s.ReadToken,
@@ -315,9 +315,18 @@ func (h *Hub) StartCheck(_ context.Context, runnerID uuid.UUID, c engine.CheckSt
 	return h.sendJSON(runnerID, checkFrame(c))
 }
 
+// pushRule maps the rule of a project to the frame. The lists are never null.
+func pushRule(r gen.PushRule) wire.PushRule {
+	paths := r.BlockedPaths
+	if paths == nil {
+		paths = []string{}
+	}
+	return wire.PushRule{RequireSignoff: r.RequireSignoff, RequireSignature: r.RequireSignature, BlockedPaths: paths}
+}
+
 func checkFrame(c engine.CheckStart) wire.Check {
 	return wire.Check{
-		Type: wire.TypeCheck, CheckID: c.CheckID, TaskID: c.TaskID, Action: gen.CheckAction(c.Action),
+		Type: wire.TypeCheck, CheckID: c.CheckID, TaskID: c.TaskID, Lease: c.Lease, Action: gen.CheckAction(c.Action),
 		RepositoryURL: c.RepositoryURL, PullRequestURL: c.PullRequestURL, TimeoutSecs: int64(c.TimeoutSeconds),
 	}
 }

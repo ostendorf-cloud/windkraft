@@ -318,7 +318,8 @@ func (c *conn) readHello() (helloContent, bool) {
 		if hello.Protocol < wire.Protocol {
 			c.markOutdated(clean(hello.Version, maxVersionLength))
 		}
-		c.closeNow(websocket.StatusCode(wire.CloseProtocol), "the protocol is not supported")
+		// The reason reaches the log of the runner: a close reason is at most 123 bytes.
+		c.closeNow(websocket.StatusCode(wire.CloseProtocol), fmt.Sprintf("protocol %d is not supported, this server needs %d: update the runner", hello.Protocol, wire.Protocol))
 		return helloContent{}, false
 	}
 	return readHelloContent(hello), true
@@ -621,6 +622,8 @@ func (c *conn) onFrame(ctx context.Context, frame any) bool {
 		return c.onSignInPrompt(f)
 	case *wire.SignInFinished:
 		return c.onSignInFinished(f)
+	case *wire.Confirm:
+		return c.onConfirm(f)
 	case *wire.CleanupFinished:
 		if f.TaskID == uuid.Nil {
 			return true
@@ -840,7 +843,7 @@ func (c *conn) onStarted(f *wire.Started) bool {
 		c.h.log.WarnContext(c.hctx, "started frame for a run of no one", "runner_id", c.runnerID)
 		return true
 	}
-	if err := c.h.reports.RunStarted(c.hctx, f.RunID); err != nil {
+	if err := c.h.reports.RunStarted(c.hctx, f.RunID, f.Lease); err != nil {
 		c.h.log.ErrorContext(c.hctx, "the engine could not take a started run", "run_id", f.RunID, "error", err)
 		c.fail(websocket.StatusInternalError, "the server failed")
 		return false
@@ -1078,7 +1081,7 @@ func (c *conn) onFinished(ctx context.Context, f *wire.Finished) bool {
 	err = h.reports.RunFinished(ctx, f.RunID, engine.RunFinished{
 		ExitCode: f.ExitCode, OutputSize: f.OutputSize, TimedOut: f.TimedOut, Stopped: f.Stopped, Interrupted: f.Interrupted,
 		UsageLimit: f.UsageLimit, UsageLimitUntil: usageLimitUntil(f), Result: f.Result, Error: f.Error,
-		BranchMoved: f.BranchMoved, Pushed: f.Pushed, MovedTipPushed: f.MovedTipPushed, DiffIdentity: f.DiffIdentity,
+		Lease: f.Lease, BranchMoved: f.BranchMoved, Pushed: f.Pushed, MovedTipPushed: f.MovedTipPushed, DiffIdentity: f.DiffIdentity,
 	})
 	if err != nil {
 		// No acknowledgment: the runner keeps the frame and sends it after it reconnects.
@@ -1105,6 +1108,25 @@ func usageLimitUntil(f *wire.Finished) *time.Time {
 		return nil
 	}
 	return f.UsageLimitUtil
+}
+
+// onConfirm answers a runner that asks whether it may push or merge. The
+// answer is no when the engine cannot tell: a runner never acts on a guess.
+func (c *conn) onConfirm(f *wire.Confirm) bool {
+	if f.ConfirmID == uuid.Nil {
+		return true
+	}
+	answer := wire.Confirmed{Type: wire.TypeConfirmed, ConfirmID: f.ConfirmID}
+	if err := f.Validate(); err != nil {
+		answer.Reason = clean("the confirm frame is not valid: "+err.Error(), wire.MaxConfirmReason)
+	} else if ok, reason, err := c.h.reports.Confirm(c.hctx, c.runnerID, f.TaskID, f.Lease, f.Effect); err != nil {
+		c.h.log.ErrorContext(c.hctx, "the engine could not answer a confirm frame", "task_id", f.TaskID, "error", err)
+		answer.Reason = "the server could not check the lease"
+	} else {
+		answer.OK, answer.Reason = ok, clean(reason, wire.MaxConfirmReason)
+	}
+	_ = c.sendJSON(answer)
+	return true
 }
 
 func (c *conn) onCheckRepeat(f *wire.CheckRepeat) bool {
@@ -1141,7 +1163,7 @@ func (c *conn) onCheckFinished(f *wire.CheckFinished) bool {
 		c.fail(websocket.StatusInternalError, "the server failed")
 		return false
 	}
-	if err := h.reports.CheckFinished(c.hctx, f.CheckID, f.Outcome, f.Detail, f.Conflict); err != nil {
+	if err := h.reports.CheckFinished(c.hctx, f.CheckID, f.Lease, f.Outcome, f.Detail, f.Conflict); err != nil {
 		h.log.ErrorContext(c.hctx, "the engine could not take a finished check", "check_id", f.CheckID, "error", err)
 		c.fail(websocket.StatusInternalError, "the server failed")
 		return false

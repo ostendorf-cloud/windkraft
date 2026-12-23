@@ -139,7 +139,8 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 			readToken = tok
 		}
 
-		if _, err := tx.TransitionFrom(ctx, row, snap, steps, Command{Kind: CmdRunStarting, RunID: &runID, RunnerID: &runnerID}); err != nil {
+		change, err := tx.TransitionFrom(ctx, row, snap, steps, Command{Kind: CmdRunStarting, RunID: &runID, RunnerID: &runnerID})
+		if err != nil {
 			return err
 		}
 		tx.Publish(events.Event{Kind: events.KindRun, ID: runID, TaskID: &taskID, ProjectID: &row.ProjectID})
@@ -154,11 +155,18 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 				readonly = append(readonly, ReadonlyRepository{URL: o.RepositoryUrl, DefaultBranch: o.DefaultBranch})
 			}
 		}
+		// A fresh agent starts from the brief and the pushed branch, unless the
+		// setting asks to continue the session on the same runner.
+		resume := s.resumeSessions && next.Runs > 0
+		var rule gen.PushRule
+		if err := json.Unmarshal(project.PushRule, &rule); err != nil {
+			return fmt.Errorf("read the push rule of the project: %w", err)
+		}
 		timeout := defaultAgentTimeout
 		if step.Agent.TimeoutSeconds != nil {
 			timeout = *step.Agent.TimeoutSeconds
 		}
-		text, err := s.buildBrief(ctx, q, row, project.DefaultBranch, readonly, rules, step, steps, next.Runs > 0, runnerID, timeout)
+		text, err := s.buildBrief(ctx, q, row, project.DefaultBranch, readonly, rules, step, steps, resume, runnerID, timeout)
 		if err != nil {
 			return err
 		}
@@ -168,8 +176,8 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 			tx.After(func(context.Context) { obs.RunStarted(choice.agentType, wait) })
 		}
 		start = RunStart{
-			RunID: runID, SessionID: sessionID, TaskID: taskID, TaskNumber: row.Number, Branch: row.Branch, BranchPushed: row.BranchPushed, StepKey: step.Key,
-			Resume: next.Runs > 0, RepositoryURL: project.RepositoryUrl, DefaultBranch: project.DefaultBranch,
+			RunID: runID, Lease: change.Task.Lease, SessionID: sessionID, TaskID: taskID, TaskNumber: row.Number, Branch: row.Branch, BranchPushed: row.BranchPushed || row.PushConfirmedRun != nil, StepKey: step.Key,
+			Resume: resume, Push: step.Agent.Push == nil || *step.Agent.Push, PushRule: rule, RepositoryURL: project.RepositoryUrl, DefaultBranch: project.DefaultBranch,
 			AgentType: choice.agentType, Model: choice.model, Thinking: choice.thinking, Account: choice.account, Login: choice.login, Brief: text, TimeoutSeconds: timeout,
 			Cols: terminalCols, Rows: terminalRows, ReadonlyRepositories: readonly, ReadToken: readToken,
 		}

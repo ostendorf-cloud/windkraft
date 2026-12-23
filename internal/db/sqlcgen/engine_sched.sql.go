@@ -866,7 +866,7 @@ func (q *Queries) ListOverdueChecks(ctx context.Context, arg ListOverdueChecksPa
 }
 
 const listPendingChecksOfRunner = `-- name: ListPendingChecksOfRunner :many
-SELECT c.id, c.task_id, c.runner_id, c.action, c.timeout_seconds, t.pull_request_url, p.repository_url
+SELECT c.id, c.task_id, c.runner_id, c.action, c.timeout_seconds, t.pull_request_url, p.repository_url, t.lease
 FROM checks c
 JOIN tasks t ON t.id = c.task_id
 JOIN projects p ON p.id = t.project_id
@@ -885,6 +885,7 @@ type ListPendingChecksOfRunnerRow struct {
 	TimeoutSeconds int32
 	PullRequestUrl *string
 	RepositoryUrl  string
+	Lease          int64
 }
 
 // A paused runner gets again only what it was sent before.
@@ -905,6 +906,7 @@ func (q *Queries) ListPendingChecksOfRunner(ctx context.Context, runnerID uuid.U
 			&i.TimeoutSeconds,
 			&i.PullRequestUrl,
 			&i.RepositoryUrl,
+			&i.Lease,
 		); err != nil {
 			return nil, err
 		}
@@ -917,7 +919,7 @@ func (q *Queries) ListPendingChecksOfRunner(ctx context.Context, runnerID uuid.U
 }
 
 const listPendingChecksToSend = `-- name: ListPendingChecksToSend :many
-SELECT c.id, c.task_id, c.runner_id, c.action, c.timeout_seconds, t.pull_request_url, p.repository_url
+SELECT c.id, c.task_id, c.runner_id, c.action, c.timeout_seconds, t.pull_request_url, p.repository_url, t.lease
 FROM checks c
 JOIN tasks t ON t.id = c.task_id
 JOIN projects p ON p.id = t.project_id
@@ -935,6 +937,7 @@ type ListPendingChecksToSendRow struct {
 	TimeoutSeconds int32
 	PullRequestUrl *string
 	RepositoryUrl  string
+	Lease          int64
 }
 
 func (q *Queries) ListPendingChecksToSend(ctx context.Context) ([]ListPendingChecksToSendRow, error) {
@@ -954,6 +957,7 @@ func (q *Queries) ListPendingChecksToSend(ctx context.Context) ([]ListPendingChe
 			&i.TimeoutSeconds,
 			&i.PullRequestUrl,
 			&i.RepositoryUrl,
+			&i.Lease,
 		); err != nil {
 			return nil, err
 		}

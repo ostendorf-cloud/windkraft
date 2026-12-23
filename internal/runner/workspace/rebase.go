@@ -218,6 +218,8 @@ type RebaseInput struct {
 	Head string
 	// Secrets is what the push check searches for beside the patterns.
 	Secrets *secrets.Set
+	// BeforePush is called right before the push. An error stops it.
+	BeforePush func(context.Context) error
 }
 
 // RebaseBranch rebases the branch of a task onto its base, signs and signs off
@@ -327,8 +329,15 @@ func (w *Workspace) RebaseBranch(ctx context.Context, in RebaseInput) (string, e
 		}
 	}
 	ref := "refs/heads/" + in.Branch
+	if in.BeforePush != nil {
+		if err := in.BeforePush(ctx); err != nil {
+			return "", err
+		}
+	}
 	if err := w.git(ctx, gitPushTimeout, repoDir, "push", "--quiet", "--force-with-lease="+ref+":"+in.Head, "--", "origin", head+":"+ref); err != nil {
-		return "", err
+		if !w.remoteIs(ctx, repoDir, ref, head) {
+			return "", err
+		}
 	}
 	switch {
 	case hasWorktree:

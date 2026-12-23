@@ -281,16 +281,48 @@ func (e *schedEnv) tick() {
 func (e *schedEnv) startedFrames() {
 	e.t.Helper()
 	e.hub.mu.Lock()
-	runs := make([]uuid.UUID, 0, len(e.hub.starts))
-	for _, s := range e.hub.starts {
-		runs = append(runs, s.RunID)
-	}
+	starts := slices.Clone(e.hub.starts)
 	e.hub.mu.Unlock()
-	for _, id := range runs {
-		if err := e.svc.Reports().RunStarted(e.t.Context(), id); err != nil {
+	for _, s := range starts {
+		if err := e.svc.Reports().RunStarted(e.t.Context(), s.RunID, s.Lease); err != nil {
 			e.t.Fatalf("RunStarted: %v", err)
 		}
 	}
+}
+
+// leaseOfRun is the lease the runner of a run holds: the one of its start frame.
+func (e *schedEnv) leaseOfRun(run uuid.UUID) int64 {
+	e.t.Helper()
+	e.hub.mu.Lock()
+	for _, s := range e.hub.starts {
+		if s.RunID == run {
+			e.hub.mu.Unlock()
+			return s.Lease
+		}
+	}
+	e.hub.mu.Unlock()
+	var lease int64
+	err := e.pool.QueryRow(e.t.Context(), `SELECT t.lease FROM runs r JOIN sessions s ON s.id = r.session_id JOIN tasks t ON t.id = s.task_id WHERE r.id = $1`, run).Scan(&lease)
+	if err != nil {
+		return 0 // An unknown run: any lease will do.
+	}
+	return lease
+}
+
+// leaseOfCheck is the lease of the task of a check, as the check frame carries it.
+func (e *schedEnv) leaseOfCheck(check uuid.UUID) int64 {
+	e.t.Helper()
+	var lease int64
+	if err := e.pool.QueryRow(e.t.Context(), `SELECT t.lease FROM checks c JOIN tasks t ON t.id = c.task_id WHERE c.id = $1`, check).Scan(&lease); err != nil {
+		return 0 // An unknown check: any lease will do.
+	}
+	return lease
+}
+
+// checkFinished sends the check_finished frame of a check with the lease it was sent with.
+func (e *schedEnv) checkFinished(check uuid.UUID, outcome, detail string) error {
+	e.t.Helper()
+	return e.svc.Reports().CheckFinished(e.t.Context(), check, e.leaseOfCheck(check), outcome, detail, false)
 }
 
 // taskOfPriority creates a task of the person with a priority.

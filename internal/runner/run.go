@@ -54,7 +54,6 @@ const (
 	spoolName    = "output.spool"
 	finishedName = "finished.json"
 	ackedName    = "acked"
-	runMetaName  = "run.json"
 	tailSize     = 16 << 10
 )
 
@@ -66,7 +65,11 @@ type run struct {
 	taskNumber   int64
 	// branch is the branch of the task, empty for a turn.
 	branch string
-	log    *slog.Logger
+	// lease is the lease of the start frame. Every frame of the run carries it.
+	lease int64
+	// meta is what the end of the run needs of the start frame.
+	meta runMeta
+	log  *slog.Logger
 
 	stopOnce sync.Once
 	stopCh   chan struct{}
@@ -313,6 +316,7 @@ func (u *run) finish(f wire.Finished) {
 	if _, err := u.flushLocked(); err != nil {
 		u.log.Error("spool output", "error", err)
 	}
+	f.Lease = u.lease
 	f.OutputSize = u.size
 	if f.Usage == nil && u.dir != "" {
 		f.Usage = readUsage(u.dir)
@@ -390,34 +394,6 @@ func (u *run) ack() error {
 		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
-}
-
-// runMeta is what a later process of the runner needs to know about a run.
-type runMeta struct {
-	StartHead string `json:"start_head"` // as run.startHead
-}
-
-// writeRunMeta keeps the metadata of a run in its directory.
-func writeRunMeta(dir string, m runMeta) error {
-	data, err := json.Marshal(m)
-	if err != nil {
-		return err
-	}
-	return workspace.WriteFileAtomic(filepath.Join(dir, runMetaName), data)
-}
-
-// readStartHead returns the start tip kept for a run, or "" when there is none:
-// an older runner kept none, and a restart can come before it is written.
-func readStartHead(log *slog.Logger, dir string) string {
-	data, err := os.ReadFile(filepath.Join(dir, runMetaName)) //nolint:gosec // the path comes from the work directory
-	var m runMeta
-	if err == nil {
-		err = json.Unmarshal(data, &m)
-	}
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		log.Warn("read the start tip of the run", "error", err)
-	}
-	return m.StartHead
 }
 
 // tipMoved tells whether the run moved the tip of the task branch, or returns
@@ -529,6 +505,9 @@ func (r *Runner) finishRecovered(ctx context.Context, run *run, ref workspace.Ru
 	if rerr != nil {
 		msg += "; " + rerr.Error()
 	}
+	meta, haveMeta := readRunMeta(run.log, ref.Dir)
+	run.lease = meta.Lease
+	var notPushed *bool // set when a push was tried and did not happen
 	if valid && ref.InitiativeID != uuid.Nil {
 		// A turn of an initiative has no branch to push.
 		r.log.Warn("run ended with the runner and left a result", "run_id", ref.RunID)
@@ -542,7 +521,7 @@ func (r *Runner) finishRecovered(ctx context.Context, run *run, ref workspace.Ru
 	var moved *bool
 	if ref.InitiativeID == uuid.Nil {
 		if branch, base, known = r.o.Workspace.TaskBranch(ref.TaskID); known {
-			moved = r.tipMoved(ctx, run, ref.TaskID, readStartHead(run.log, ref.Dir), branch, base)
+			moved = r.tipMoved(ctx, run, ref.TaskID, meta.StartHead, branch, base)
 		}
 	}
 	if valid {
@@ -550,9 +529,11 @@ func (r *Runner) finishRecovered(ctx context.Context, run *run, ref workspace.Ru
 		if !known {
 			msg += "; the branch of the task is unknown, it was not pushed"
 		} else {
-			pushCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
-			pushed, err := r.o.Workspace.Push(pushCtx, ref.TaskID, branch, base, run.secretSet())
-			cancel()
+			if !haveMeta || meta.DefaultBranch == "" {
+				// A run an older runner started: it has no lease and no rule, at most the start tip.
+				meta = runMeta{Push: true, DefaultBranch: base, StartHead: meta.StartHead}
+			}
+			pushed, err := r.pushStep(ctx, run, ref.TaskID, branch, meta)
 			if ctx.Err() != nil {
 				return // shut down: the next start recovers the run again
 			}
@@ -565,8 +546,8 @@ func (r *Runner) finishRecovered(ctx context.Context, run *run, ref workspace.Ru
 				run.finish(wire.Finished{Result: &redacted, Pushed: &pushed, MovedTipPushed: tipPushed})
 				return
 			}
-			reportCommitSecrets(run, err)
-			msg += fmt.Sprintf("; push the branch %s: %v", branch, err)
+			msg += "; " + err.Error()
+			notPushed = &pushed
 		}
 	}
 	msg = run.redact(wire.PlaceError, msg)
@@ -575,7 +556,7 @@ func (r *Runner) finishRecovered(ctx context.Context, run *run, ref workspace.Ru
 		return // a git read may have ended with the shutdown: the next start recovers the run again
 	}
 	// A valid result whose push failed is a failure of the run, not an interruption.
-	r.finishWithoutResult(ctx, run, wire.Finished{Error: &msg, Interrupted: !valid, MovedTipPushed: tipPushed})
+	r.finishWithoutResult(ctx, run, wire.Finished{Error: &msg, Interrupted: !valid, Pushed: notPushed, MovedTipPushed: tipPushed})
 	r.log.Warn("run ended with the runner", "run_id", ref.RunID)
 }
 
@@ -680,7 +661,7 @@ func (r *Runner) handleStart(_ context.Context, f *wire.Start) {
 		r.mu.Unlock()
 		msg := "the task is being cleaned up"
 		r.log.Warn("refused a start for a task under cleanup", "run_id", f.RunID, "task_id", f.TaskID)
-		r.emit(wire.Finished{Type: wire.TypeFinished, RunID: f.RunID, Error: &msg}, uuid.Nil)
+		r.emit(wire.Finished{Type: wire.TypeFinished, RunID: f.RunID, Lease: f.Lease, Error: &msg}, uuid.Nil)
 		return
 	}
 	run := newRun(f.RunID, f.TaskID, f.SessionID, f.TaskNumber, r.o.SpoolLimit, r.log)
@@ -697,6 +678,8 @@ func (r *Runner) handleStart(_ context.Context, f *wire.Start) {
 			}
 		}
 	}
+	run.lease = f.Lease
+	run.meta = runMeta{Lease: f.Lease, Push: f.Push, PushRule: f.PushRule, DefaultBranch: f.DefaultBranch}
 	r.runs[f.RunID] = run
 	r.jobs.Add(1)
 	if s := r.cur; s != nil {
@@ -727,6 +710,11 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start, earlier [
 	}
 	if err == nil {
 		err = run.setDir(dir)
+	}
+	// The lease, the push flag and the rule stay on disk for a restarted runner, from the start: the
+	// runner can die during the preparation, and its report needs the lease of the run.
+	if err == nil && f.InitiativeID == uuid.Nil {
+		err = writeRunMeta(dir, run.meta)
 	}
 	if err != nil {
 		r.failPreparation(run, failure{cause: workspace.HostCause(err)}, fmt.Sprintf("prepare the run directory: %v", err))
@@ -853,9 +841,11 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start, earlier [
 			run.log.Warn("read the tip of the task branch", "error", err)
 		} else {
 			run.startHead = head
-			if err := writeRunMeta(dir, runMeta{StartHead: head}); err != nil {
-				run.log.Warn("keep the start tip of the run on disk", "error", err)
-			}
+		}
+		run.meta.StartHead = run.startHead
+		if err := writeRunMeta(dir, run.meta); err != nil {
+			fail("keep the settings of the run: %v", err)
+			return
 		}
 	}
 
@@ -1197,7 +1187,7 @@ func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adap
 func (r *Runner) announceStart(run *run, f *wire.Start, cmd *boundary.Command, spec agent.Spec) {
 	run.log.Info("agent started", "pid", cmd.Process.Pid, "step_key", f.StepKey, "resume", spec.Resume)
 	if run.markStartedOnce() {
-		r.emit(wire.Started{Type: wire.TypeStarted, RunID: f.RunID}, uuid.Nil)
+		r.emit(wire.Started{Type: wire.TypeStarted, RunID: f.RunID, Lease: f.Lease}, uuid.Nil)
 	}
 }
 
@@ -1528,13 +1518,10 @@ func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, ps *os.Pro
 		} else {
 			fin.DiffIdentity = &id
 		}
-		pushCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
-		pushed, err := r.o.Workspace.Push(pushCtx, f.TaskID, f.Branch, f.DefaultBranch, run.secretSet())
-		cancel()
+		pushed, err := r.pushStep(ctx, run, f.TaskID, f.Branch, run.meta)
 		fin.Pushed = &pushed
 		if err != nil {
-			reportCommitSecrets(run, err)
-			problems = append(problems, fmt.Sprintf("push the branch %s: %v", f.Branch, err))
+			problems = append(problems, err.Error())
 			result = nil
 		} else if problem := r.pullRequestTitleProblem(ctx, f, result); problem != "" {
 			problems = append(problems, problem)

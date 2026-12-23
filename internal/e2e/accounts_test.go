@@ -33,7 +33,7 @@ func TestTwoAccountsOnOneRunnerRunOneTaskEach(t *testing.T) {
 		})
 	})
 
-	held := agentEntry{Mode: "gate_ok", Result: questionsResult}
+	held := agentEntry{Mode: "gate_ok", Result: questionsResult, NoCommit: true}
 	w.script(held, held)
 	first := w.newTask("Add cursor pagination")
 	second := w.newTask("Add a filter")
@@ -71,7 +71,7 @@ func TestRenamingTheAccountOfARunningTask(t *testing.T) {
 		t.Fatalf("CreateAPIToken: %v", err)
 	}
 	c := windkraftcli.NewClient(windkraftcli.Config{Server: "http://" + w.addr, Token: windkraftcli.Secret(secret)}, "e2e")
-	w.script(agentEntry{Mode: "gate_ok", Result: questionsResult})
+	w.script(agentEntry{Mode: "gate_ok", Result: questionsResult, NoCommit: true})
 	task := w.newTask("Add cursor pagination")
 	w.eventually("a start", func() bool { return w.starts() == 1 })
 

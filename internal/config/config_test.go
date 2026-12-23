@@ -451,3 +451,30 @@ func TestLoadInstance(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadResumeSessions(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		value string
+		want  bool
+	}{{"", false}, {"false", false}, {"true", true}, {"1", true}, {"no", false}} {
+		env := validEnv()
+		if tt.value != "" {
+			env["WINDKRAFT_RESUME_SESSIONS"] = tt.value
+		}
+		got, err := config.Load(lookup(env))
+		if err != nil {
+			t.Fatalf("Load with %q: %v", tt.value, err)
+		}
+		if got.ResumeSessions != tt.want {
+			t.Errorf("RESUME_SESSIONS=%q: ResumeSessions = %v, want %v", tt.value, got.ResumeSessions, tt.want)
+		}
+	}
+
+	env := validEnv()
+	env["WINDKRAFT_RESUME_SESSIONS"] = "sometimes"
+	if _, err := config.Load(lookup(env)); err == nil || !strings.Contains(err.Error(), "RESUME_SESSIONS") {
+		t.Errorf("a value that is no boolean: err = %v", err)
+	}
+}

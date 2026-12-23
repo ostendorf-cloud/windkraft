@@ -93,7 +93,7 @@ func TestLimitIsWaitedFor(t *testing.T) {
 		script:    script{View: []step{view("OPEN", "a", "")}, Checks: []step{limitReached, limitReached, limitReached, limitReached, limitReached, list("ci", "pass")}},
 		RateLimit: usedUp(),
 	})
-	res, waits := limited(t, limitChecker(), checks.Request{Action: gen.WaitForCi})
+	res, waits := limited(t, limitChecker(), checks.Request{Confirm: confirmYes, Action: gen.WaitForCi})
 	if res.Outcome != wire.OutcomeOK || len(waits) != 5 {
 		t.Fatalf("got %+v after %d waits", res, len(waits))
 	}
@@ -121,7 +121,7 @@ func TestLimitWaitsUntilTheReset(t *testing.T) {
 			}
 			return checks.Output{Stdout: answer.Stdout, Stderr: answer.Stderr, ExitCode: answer.Exit}, ctx.Err()
 		}
-		res, waits := limited(t, c, checks.Request{Action: gen.WaitForMerge, Timeout: timeout})
+		res, waits := limited(t, c, checks.Request{Confirm: confirmYes, Action: gen.WaitForMerge, Timeout: timeout})
 		// The pull request stays open, so the check ends with its timeout, which
 		// the wait did not use up.
 		if res.Outcome != wire.OutcomeTimeout || !slices.Equal(waits, []time.Duration{reset}) {
@@ -145,7 +145,7 @@ func TestLimitOfARESTCall(t *testing.T) {
 		},
 		RateLimit: usedUp(),
 	})
-	res, waits := limited(t, limitChecker(), checks.Request{Action: gen.WaitForCi})
+	res, waits := limited(t, limitChecker(), checks.Request{Confirm: confirmYes, Action: gen.WaitForCi})
 	if res.Outcome != wire.OutcomeFailed || !strings.HasPrefix(res.Detail, "Checks failed: ci (also red on main). Not repeated:") || len(waits) != 2 {
 		t.Fatalf("got %+v after %d waits", res, len(waits))
 	}
@@ -161,7 +161,7 @@ func TestSecondaryLimitWaitsLonger(t *testing.T) {
 			c := limitChecker()
 			// Long enough that a slow host does not eat a quarter of the first pause.
 			c.Opts.LimitBackoff, c.Opts.LimitBackoffMax = 100*time.Millisecond, 400*time.Millisecond
-			res, waits := limited(t, c, checks.Request{Action: gen.WaitForCi})
+			res, waits := limited(t, c, checks.Request{Confirm: confirmYes, Action: gen.WaitForCi})
 			if res.Outcome != wire.OutcomeOK || len(waits) != 4 {
 				t.Fatalf("got %+v, waits %s", res, waits)
 			}
@@ -181,7 +181,7 @@ func TestTextOfThePullRequestIsNoLimit(t *testing.T) {
 		View:   []step{view("OPEN", "a", text)},
 		Checks: []step{{Stdout: list(text, "fail").Stdout, Exit: 1}},
 	}})
-	res, waits := limited(t, limitChecker(), checks.Request{Action: gen.WaitForCi})
+	res, waits := limited(t, limitChecker(), checks.Request{Confirm: confirmYes, Action: gen.WaitForCi})
 	if res.Outcome != wire.OutcomeFailed || len(waits) != 0 || countCalls(calls(t, dir), "api rate_limit") != 0 {
 		t.Fatalf("got %+v, waits %s", res, waits)
 	}
@@ -195,7 +195,7 @@ func TestLimitWaitDoesNotUseUpTheGracePeriod(t *testing.T) {
 	})
 	c := limitChecker()
 	c.Opts.NoChecksGrace, c.Opts.LimitMinWait = time.Second, 1500*time.Millisecond
-	res, waits := limited(t, c, checks.Request{Action: gen.WaitForCi})
+	res, waits := limited(t, c, checks.Request{Confirm: confirmYes, Action: gen.WaitForCi})
 	if res.Outcome != wire.OutcomeOK || len(waits) != 1 {
 		t.Fatalf("got %+v, waits %s", res, waits)
 	}
@@ -208,7 +208,7 @@ func TestLimitPastTheMaximumEndsWithTheTimeout(t *testing.T) {
 	})
 	c := limitChecker()
 	c.Opts.LimitMaxWait = 100 * time.Millisecond
-	res, _ := limited(t, c, checks.Request{Action: gen.WaitForCi, Timeout: 500 * time.Millisecond})
+	res, _ := limited(t, c, checks.Request{Confirm: confirmYes, Action: gen.WaitForCi, Timeout: 500 * time.Millisecond})
 	if res.Outcome != wire.OutcomeTimeout || !strings.Contains(res.Detail, "API limit of GitHub") {
 		t.Fatalf("got %+v", res)
 	}
@@ -223,7 +223,8 @@ func TestCancelEndsTheLimitWait(t *testing.T) {
 	defer cancel()
 	started := time.Now()
 	_, err := limitChecker().Run(ctx, checks.Request{
-		Action: gen.WaitForCi, RepositoryURL: repoURL, PullRequestURL: prURL, Timeout: time.Minute,
+		Confirm: confirmYes,
+		Action:  gen.WaitForCi, RepositoryURL: repoURL, PullRequestURL: prURL, Timeout: time.Minute,
 		OnLimit: func(until time.Time) {
 			if !until.IsZero() {
 				cancel()
@@ -288,7 +289,7 @@ func TestMergeAfterALimit(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := limitGH(t, limitScript{script: tt.script, RateLimit: usedUp()})
-			res, waits := limited(t, limitChecker(), checks.Request{Action: gen.MergePullRequest})
+			res, waits := limited(t, limitChecker(), checks.Request{Confirm: confirmYes, Action: gen.MergePullRequest})
 			if res.Outcome != tt.outcome || !strings.Contains(res.Detail, tt.detail) || len(waits) != 1 {
 				t.Fatalf("got %+v, waits %s", res, waits)
 			}
@@ -311,7 +312,7 @@ func TestMergeAfterALimitDoesNotRepeatTheRebase(t *testing.T) {
 		RateLimit: usedUp(),
 	})
 	rebase := &rebaser{head: "new"}
-	res, _ := limited(t, limitChecker(), checks.Request{Action: gen.MergePullRequest, Rebase: rebase.rebase})
+	res, _ := limited(t, limitChecker(), checks.Request{Confirm: confirmYes, Action: gen.MergePullRequest, Rebase: rebase.rebase})
 	if res.Outcome != wire.OutcomeOK || !slices.Equal(rebase.calls, []string{"windkraft/1 main old"}) {
 		t.Fatalf("got %+v, rebases %q", res, rebase.calls)
 	}
@@ -346,7 +347,7 @@ func TestRefusedEditReadsTheTextAgain(t *testing.T) {
 	s.Edit = []step{limitReached, {}}
 	s.Graphql = []step{queueStep(true, "OPEN", false, 0, ""), queueStep(true, "OPEN", false, 0, ""), queueStep(true, "MERGED", false, 0, "")}
 	dir := limitGH(t, limitScript{script: s, RateLimit: usedUp()})
-	res, waits := limited(t, limitChecker(), checks.Request{Action: gen.MergePullRequest})
+	res, waits := limited(t, limitChecker(), checks.Request{Confirm: confirmYes, Action: gen.MergePullRequest})
 	if res.Outcome != wire.OutcomeOK || len(waits) != 1 {
 		t.Fatalf("got %+v, waits %s", res, waits)
 	}
@@ -361,7 +362,7 @@ func TestWaitBeforeTheEditStartsFromTheTop(t *testing.T) {
 	s.Checks = []step{limitReached, list("c", "pass")}
 	s.Graphql = []step{queueStep(true, "OPEN", false, 0, ""), queueStep(true, "OPEN", false, 0, ""), queueStep(true, "MERGED", false, 0, "")}
 	dir := limitGH(t, limitScript{script: s, RateLimit: usedUp()})
-	res, _ := limited(t, limitChecker(), checks.Request{Action: gen.MergePullRequest})
+	res, _ := limited(t, limitChecker(), checks.Request{Confirm: confirmYes, Action: gen.MergePullRequest})
 	all := calls(t, dir)
 	// One edit, after the second read of the queue.
 	if res.Outcome != wire.OutcomeOK || len(edits(all)) != 1 || countCalls(all, "api graphql") != 3 {
@@ -380,7 +381,7 @@ func TestMergeAfterALimitKeepsTheTextOfARepeat(t *testing.T) {
 	s.Repo, s.Merge = []step{{Stdout: "PR_BODY\n"}}, []step{limitReached, {}}
 	s.Graphql = []step{queueStep(true, "OPEN", false, 0, ""), queueStep(true, "OPEN", false, 0, ""), queueStep(true, "MERGED", false, 0, "")}
 	limitGH(t, limitScript{script: s, RateLimit: usedUp()})
-	res, waits := limited(t, limitChecker(), checks.Request{Action: gen.MergePullRequest})
+	res, waits := limited(t, limitChecker(), checks.Request{Confirm: confirmYes, Action: gen.MergePullRequest})
 	if res.Outcome != wire.OutcomeOK || res.Detail != "Failed first and passed on the repeat: build." || len(waits) != 1 {
 		t.Fatalf("got %+v, waits %s", res, waits)
 	}
@@ -416,7 +417,7 @@ func TestMergeAfterALimitKeepsTheTriesOfTheQueue(t *testing.T) {
 				},
 				RateLimit: usedUp(),
 			})
-			res, _ := limited(t, limitChecker(), checks.Request{Action: gen.MergePullRequest})
+			res, _ := limited(t, limitChecker(), checks.Request{Confirm: confirmYes, Action: gen.MergePullRequest})
 			merges := countCalls(calls(t, dir), "pr merge")
 			if res.Outcome != tt.outcome || merges != tt.merges || strings.Count(res.Detail, removedLine) != tt.removals || !strings.HasSuffix(res.Detail, tt.detailSuffix) {
 				t.Fatalf("%d merge calls, got %+v", merges, res)
@@ -442,7 +443,7 @@ func TestMergeAfterALimitKeepsTheRepeatOfTheWait(t *testing.T) {
 				s.View = append(slices.Repeat(s.View, 8), view("MERGED", headSHA, ""))
 			}
 			limitGH(t, limitScript{script: s, RateLimit: usedUp()})
-			res, waits := limited(t, limitChecker(), checks.Request{Action: gen.MergePullRequest})
+			res, waits := limited(t, limitChecker(), checks.Request{Confirm: confirmYes, Action: gen.MergePullRequest})
 			if res.Outcome != wire.OutcomeOK || res.Detail != "Failed first and passed on the repeat: build." || len(waits) != 1 {
 				t.Fatalf("got %+v, waits %s", res, waits)
 			}
@@ -491,7 +492,7 @@ func TestTurningAutoMergeOffAtTheLimit(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			tt.script.View, tt.script.Merge = []step{view("OPEN", "a", "")}, []step{{}}
 			dir := limitGH(t, limitScript{script: tt.script, RateLimit: usedUp()})
-			res, waits := limited(t, limitChecker(), checks.Request{Action: gen.MergePullRequest, Timeout: tt.timeout})
+			res, waits := limited(t, limitChecker(), checks.Request{Confirm: confirmYes, Action: gen.MergePullRequest, Timeout: tt.timeout})
 			if res.Outcome != tt.outcome || !strings.Contains(res.Detail, tt.want) || len(waits) != tt.waits {
 				t.Fatalf("got %+v, waits %s", res, waits)
 			}

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -493,4 +494,46 @@ func TestRebaseBranchWithoutRecordKeepsTheDefaultBranch(t *testing.T) {
 	// A remote that names no default branch: nothing is rebased.
 	r.host.git(t, r.remote, "symbolic-ref", "HEAD", "refs/heads/gone")
 	refuse("default branch")
+}
+
+func TestRebaseBranchPushesNothingWithoutAConfirmation(t *testing.T) {
+	r := newRebaseRig(t)
+	r.moveBase("base.txt", "base\n")
+	refused := errors.New("not responsible")
+	_, err := r.ws.RebaseBranch(t.Context(), workspace.RebaseInput{
+		TaskID: r.taskID, RepositoryURL: repoURL, Branch: branchOf(7), Base: "main", Head: r.head,
+		BeforePush: func(context.Context) error { return refused },
+	})
+	if !errors.Is(err, refused) {
+		t.Fatalf("RebaseBranch = %v, want the refusal", err)
+	}
+	if got := r.rev(r.remote, branchOf(7)); got != r.head {
+		t.Errorf("the remote moved to %s", got)
+	}
+}
+
+func TestRebaseBranchPushThatFailedButArrivedCounts(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the test uses a shell hook")
+	}
+	r := newRebaseRig(t)
+	r.moveBase("base.txt", "base\n")
+	// The hook of the mirror pushes the commit itself and then fails the push, as a push does
+	// whose answer is lost on the way.
+	hook := filepath.Join(r.ws.Root(), "mirrors", "example__shop", "hooks", "pre-push")
+	script := "#!/bin/sh\nread -r _ commit ref _\ngit push --quiet --no-verify --force \"$2\" \"$commit:$ref\"\nexit 1\n"
+	if err := os.MkdirAll(filepath.Dir(hook), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(hook, []byte(script), 0o700); err != nil { //nolint:gosec // a hook of a test must be executable
+		t.Fatal(err)
+	}
+
+	head, err := r.rebase()
+	if err != nil {
+		t.Fatalf("RebaseBranch: %v", err)
+	}
+	if got := r.rev(r.remote, branchOf(7)); got != head || head == r.head {
+		t.Errorf("the remote is at %s, the rebase answered %s", got, head)
+	}
 }

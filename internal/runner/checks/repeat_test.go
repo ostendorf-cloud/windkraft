@@ -134,7 +134,8 @@ func waitCI(t *testing.T) (checks.Result, []string) {
 	t.Helper()
 	var told []string
 	res, err := newChecker().Run(context.Background(), checks.Request{
-		Action: gen.WaitForCi, RepositoryURL: repoURL, PullRequestURL: prURL, Timeout: 20 * time.Second,
+		Confirm: confirmYes,
+		Action:  gen.WaitForCi, RepositoryURL: repoURL, PullRequestURL: prURL, Timeout: 20 * time.Second,
 		OnRepeat: func(names []string) { told = append(told, strings.Join(names, ",")) },
 	})
 	if err != nil {
@@ -434,7 +435,8 @@ func TestMergeRepeatsFailedChecksAfterTheEdit(t *testing.T) {
 
 	var told []string
 	res, err := newChecker().Run(t.Context(), checks.Request{
-		Action: gen.MergePullRequest, RepositoryURL: repoURL, PullRequestURL: prURL, Timeout: 20 * time.Second,
+		Confirm: confirmYes,
+		Action:  gen.MergePullRequest, RepositoryURL: repoURL, PullRequestURL: prURL, Timeout: 20 * time.Second,
 		OnRepeat: func(names []string) { told = append(told, strings.Join(names, ",")) },
 	})
 	if err != nil {
@@ -468,7 +470,8 @@ func TestMergeRepeatsFailedChecksAfterTheRebase(t *testing.T) {
 	merge := func(t *testing.T) checks.Result {
 		t.Helper()
 		res, err := newChecker().Run(t.Context(), checks.Request{
-			Action: gen.MergePullRequest, RepositoryURL: repoURL, PullRequestURL: prURL, Timeout: 20 * time.Second,
+			Confirm: confirmYes,
+			Action:  gen.MergePullRequest, RepositoryURL: repoURL, PullRequestURL: prURL, Timeout: 20 * time.Second,
 			Rebase: (&rebaser{head: headSHA}).rebase,
 		})
 		if err != nil {
@@ -556,7 +559,8 @@ func TestMergeRepeatsFailedChecksDuringTheWait(t *testing.T) {
 		told = nil
 		dir := fakeGH(t, s, true)
 		res, err := newChecker().Run(t.Context(), checks.Request{
-			Action: gen.MergePullRequest, RepositoryURL: repoURL, PullRequestURL: prURL, Timeout: 20 * time.Second,
+			Confirm: confirmYes,
+			Action:  gen.MergePullRequest, RepositoryURL: repoURL, PullRequestURL: prURL, Timeout: 20 * time.Second,
 			Rebase:   rebase,
 			OnRepeat: func(names []string) { told = append(told, strings.Join(names, ",")) },
 		})

@@ -171,7 +171,7 @@ func TestPrepareAfterAnInterruptedRun(t *testing.T) {
 		}, "changed on the remote"},
 		{"reset to the recorded commit after a push of the runner", true, func(r *interruptedRun) {
 			older := r.recordAndRewrite()
-			if _, err := r.ws.Push(context.Background(), r.in.TaskID, r.in.Branch, "main", nil); err != nil {
+			if _, err := r.ws.Push(context.Background(), r.in.TaskID, r.in.Branch, "main", nil, nil); err != nil {
 				r.t.Fatal(err)
 			}
 			r.somebodyElseResets(older)
@@ -285,7 +285,7 @@ func TestPrepareOfADetachedWorktreeAfterAForeignPush(t *testing.T) {
 func TestPrepareOfAMissingWorktree(t *testing.T) {
 	t.Parallel()
 	runnerPushed := func(r *interruptedRun) {
-		if _, err := r.ws.Push(context.Background(), r.in.TaskID, r.in.Branch, "main", nil); err != nil {
+		if _, err := r.ws.Push(context.Background(), r.in.TaskID, r.in.Branch, "main", nil, nil); err != nil {
 			r.t.Fatal(err)
 		}
 	}
@@ -360,7 +360,7 @@ func TestPrepareOfAMissingWorktree(t *testing.T) {
 			if tc.fails != "" {
 				return
 			}
-			if _, err := r.ws.Push(context.Background(), r.in.TaskID, r.in.Branch, "main", nil); err != nil {
+			if _, err := r.ws.Push(context.Background(), r.in.TaskID, r.in.Branch, "main", nil, nil); err != nil {
 				t.Fatalf("Push: %v", err)
 			}
 			if got := r.remoteHead(); got != want {
@@ -374,7 +374,7 @@ func TestOwnsRemoteBranchWithoutWorktree(t *testing.T) {
 	t.Parallel()
 	h := newHost(t)
 	r := newInterruptedRun(t, h, 500, true)
-	if _, err := r.ws.Push(context.Background(), r.in.TaskID, r.in.Branch, "main", nil); err != nil {
+	if _, err := r.ws.Push(context.Background(), r.in.TaskID, r.in.Branch, "main", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	r.loseWorktree()

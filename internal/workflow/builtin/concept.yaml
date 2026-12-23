@@ -38,6 +38,7 @@ steps:
     name: Research
     type: agent
     agent:
+      push: false
       result_schema: judgment
       instruction: |
         You find out what a concept for this task needs, and you decide whether a person must answer questions before it is written. You change nothing.
@@ -83,6 +84,7 @@ steps:
     name: Concept
     type: agent
     agent:
+      push: false
       result_schema: judgment
       instruction: |
         You write the concept that replaces the description of the task. A person who has not followed the work reads it and approves or rejects it. The approved text is what gets built.

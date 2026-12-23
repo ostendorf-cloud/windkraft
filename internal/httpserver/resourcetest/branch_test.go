@@ -18,7 +18,7 @@ import (
 func (e *schedEnv) finishWith(run uuid.UUID, result string, pushed *bool) {
 	e.t.Helper()
 	zero := 0
-	if err := e.svc.Reports().RunFinished(e.t.Context(), run, engine.RunFinished{ExitCode: &zero, Result: &result, Pushed: pushed}); err != nil {
+	if err := e.run(engine.RunFinished{ExitCode: &zero, Result: &result, Pushed: pushed}, run); err != nil {
 		e.t.Fatalf("RunFinished: %v", err)
 	}
 }

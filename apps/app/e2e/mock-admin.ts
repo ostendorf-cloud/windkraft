@@ -502,6 +502,7 @@ export function createAdmin(seed: Seed) {
           'timeout_seconds',
           'read_other_repositories',
           'independent',
+          'push',
         ])
         const choices = [
           ...(agent.run ? [[`${at}.agent.run`, agent.run]] : []),
@@ -574,6 +575,7 @@ export function createAdmin(seed: Seed) {
               ...step.agent,
               timeout_seconds: step.agent.timeout_seconds ?? 3600,
               read_other_repositories: step.agent.read_other_repositories ?? false,
+              push: step.agent.push ?? true,
             },
           }
         : {}),
@@ -626,6 +628,11 @@ export function createAdmin(seed: Seed) {
         archived: false,
         default_ask_level: body.default_ask_level ?? 'everything',
         private: body.private ?? false,
+        push_rule: {
+          require_signoff: body.push_rule?.require_signoff ?? false,
+          require_signature: body.push_rule?.require_signature ?? false,
+          blocked_paths: body.push_rule?.blocked_paths ?? [],
+        },
         created_at: now(),
         updated_at: now(),
       } satisfies Schemas['Project']
@@ -651,7 +658,15 @@ export function createAdmin(seed: Seed) {
       ) {
         return invalid([{ field: 'repository_url', code: 'in_use' }])
       }
-      Object.assign(found, changes, { updated_at: now() })
+      const { push_rule: rule, ...rest } = changes
+      Object.assign(found, rest, { updated_at: now() })
+      if (rule) {
+        found.push_rule = {
+          require_signoff: rule.require_signoff ?? false,
+          require_signature: rule.require_signature ?? false,
+          blocked_paths: rule.blocked_paths ?? [],
+        }
+      }
       return { status: 200, body: found }
     }
 

@@ -19,7 +19,7 @@ import (
 func TestAReturnCarriesItsReasonIntoRoundsAndStatistics(t *testing.T) {
 	w := newWorld(t, 2)
 	w.script(
-		ok(result("no_questions", "Nothing to ask.")), ok(planResult),
+		ok(result("no_questions", "Nothing to ask.")), ok(namedPlanResult),
 		ok(result("implemented", "Built it.")),
 		ok(`{"outcome":"changes_requested","comment":"Rebase it.","return_reason":"conflict"}`),
 		ok(result("implemented", "Rebased.")), ok(result("approved", "Fine.")),

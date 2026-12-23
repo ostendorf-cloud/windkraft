@@ -59,6 +59,8 @@ const (
 	gitQuickTimeout = 30 * time.Second
 	// A rebase signs every commit it makes, which takes longer than a quick call.
 	gitRebaseTimeout = 2 * time.Minute
+	// gitLsRemoteTimeout bounds the question what a branch is on the remote.
+	gitLsRemoteTimeout = time.Minute
 )
 
 // ErrOutside is returned when a path would leave the work directory.
@@ -749,7 +751,13 @@ func (w *Workspace) startFromDefault(ctx context.Context, worktree string, in Pr
 //
 // Before it pushes, it reads the commits of the branch for secrets: a
 // *SecretError refuses the push, and so does a check that fails.
-func (w *Workspace) Push(ctx context.Context, taskID uuid.UUID, branch, defaultBranch string, set *secrets.Set) (bool, error) {
+//
+// A push that is already done is not repeated: when the remote branch equals
+// the local one, nothing is pushed. beforePush, which may be nil, is called
+// right before the push, and its error stops it. After an error or a timeout
+// the remote is asked before the push counts as failed, because the push may
+// have gone through and only its answer got lost.
+func (w *Workspace) Push(ctx context.Context, taskID uuid.UUID, branch, defaultBranch string, set *secrets.Set, beforePush func(context.Context) error) (bool, error) {
 	if !wire.ValidTaskBranch(branch) || (defaultBranch != "" && !wire.ValidBranch(defaultBranch)) {
 		return false, errors.New("branch name is not valid")
 	}
@@ -784,13 +792,85 @@ func (w *Workspace) Push(ctx context.Context, taskID uuid.UUID, branch, defaultB
 	if err := w.scanPush(ctx, mirror, ref, defaultBranch, set); err != nil {
 		return false, err
 	}
+	// The remote may have the commit already, after a push that failed late.
+	if w.remoteIs(ctx, mirror, ref, tip) {
+		return true, w.recordPush(ctx, worktree, branch, tip)
+	}
+	if beforePush != nil {
+		if err := beforePush(ctx); err != nil {
+			return false, err
+		}
+	}
 	if err := w.git(ctx, gitPushTimeout, mirror, "push", "--quiet", "--force-with-lease="+ref+":"+seen, "--", "origin", ref+":"+ref); err != nil {
-		return false, err
+		if !w.remoteIs(ctx, mirror, ref, tip) {
+			return false, err
+		}
+		// The time of the push may be over, the note in the clone is still due.
+		ctx = context.WithoutCancel(ctx)
 	}
 	if err := w.recordPush(ctx, worktree, branch, tip); err != nil {
 		return true, err
 	}
 	return true, nil
+}
+
+// remoteIs reports whether the remote says that ref is at commit. It asks also
+// after the time of ctx ran out, but not after ctx was canceled.
+func (w *Workspace) remoteIs(ctx context.Context, dir, ref, commit string) bool {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		ctx = context.WithoutCancel(ctx)
+	}
+	out, err := w.gitOutput(ctx, gitLsRemoteTimeout, dir, "ls-remote", "--", "origin", ref)
+	if err != nil {
+		return false
+	}
+	for line := range strings.Lines(out) {
+		if fields := strings.Fields(line); len(fields) == 2 && fields[1] == ref {
+			return fields[0] == commit
+		}
+	}
+	return false
+}
+
+// NewCommits counts the commits of the branch or the HEAD of the worktree of a
+// task that neither the commit since nor the default branch holds. A step that
+// only looked at newer commits of the default branch made none. The default
+// branch is read from the mirror: the agent can write its clone.
+func (w *Workspace) NewCommits(ctx context.Context, taskID uuid.UUID, branch, defaultBranch, since string) (int, error) {
+	if !commitSHA.MatchString(since) || !wire.ValidTaskBranch(branch) || (defaultBranch != "" && !wire.ValidBranch(defaultBranch)) {
+		return 0, errors.New("the commit or the branch to count from is not valid")
+	}
+	mirror, worktree, release, err := w.taskClone(ctx, taskID)
+	defer release()
+	if err != nil {
+		return 0, err
+	}
+	count := func() (int, error) {
+		// since..a b counts what a or b holds and since does not. The clone
+		// borrows the objects of the mirror, so it knows a commit of the mirror.
+		args := []string{"rev-list", "--count", since + "..HEAD", "refs/heads/" + branch}
+		if base := "refs/remotes/origin/" + defaultBranch; defaultBranch != "" && w.refExists(ctx, mirror, base) {
+			commit, err := w.revParse(ctx, mirror, base)
+			if err != nil {
+				return 0, err
+			}
+			args = append(args, "^"+commit)
+		}
+		out, err := w.gitOutput(ctx, gitQuickTimeout, worktree, args...)
+		if err != nil {
+			return 0, err
+		}
+		return strconv.Atoi(strings.TrimSpace(out))
+	}
+	n, err := count()
+	if err != nil || n == 0 {
+		return n, err
+	}
+	// The agent may have fetched commits of the default branch that the mirror lacks.
+	if err := w.git(ctx, gitFetchTimeout, mirror, "fetch", "--prune", "--quiet", "--", "origin"); err != nil {
+		return 0, err
+	}
+	return count()
 }
 
 // Head returns the commit the worktree of a task stands on.
@@ -1226,6 +1306,7 @@ var gitFlags = map[string]bool{
 	"--count=1": true, "--contains": true,
 	"--stdin": true, "--create-reflog": true, "-e": true, "-B": true,
 	"--format=%(refname) %(objectname) %(symref)": true, "--format=%(objectname)": true,
+	"--diff-merges=combined": true, "--format=": true, "--format=%H%x1f%(trailers:key=Signed-off-by,valueonly,separator=%x2c)%x1e": true, "--header": true,
 }
 
 // leasePattern is the lease of a push that names the commit the remote branch

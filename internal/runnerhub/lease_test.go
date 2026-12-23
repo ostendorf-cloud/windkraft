@@ -1,0 +1,163 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package runnerhub_test
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/engine"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
+)
+
+func TestStartFrameCarriesTheLeaseThePushFlagAndThePushRule(t *testing.T) {
+	e := newEnv(t)
+	s := e.seedRun(e.runnerID, "starting")
+	c, _ := e.connect(wire.Hello{Version: "1"})
+	recv(t, e.reports.hellos, "hello")
+	e.waitReady()
+
+	err := e.hub.StartRun(t.Context(), e.runnerID, engine.RunStart{
+		RunID: s.RunID, Lease: 7, Push: true, SessionID: s.SessionID, TaskID: s.TaskID, TaskNumber: s.Number, Branch: "windkraft/1", StepKey: "implement",
+		PushRule:      gen.PushRule{RequireSignoff: true, RequireSignature: false, BlockedPaths: []string{"secrets/", "*.pem"}},
+		RepositoryURL: "https://github.com/o/r", DefaultBranch: "main", AgentType: "claude", Model: "m",
+		Brief: "do it", TimeoutSeconds: 60, Cols: 200, Rows: 50,
+	})
+	if err != nil {
+		t.Fatalf("StartRun: %v", err)
+	}
+	start := expect[*wire.Start](c)
+	if start.Lease != 7 || !start.Push || !start.PushRule.RequireSignoff || start.PushRule.RequireSignature {
+		t.Errorf("start = %+v", start)
+	}
+	if got := strings.Join(start.PushRule.BlockedPaths, ","); got != "secrets/,*.pem" {
+		t.Errorf("blocked paths = %q", got)
+	}
+	if err := start.Validate(wire.Policy{}); err != nil {
+		t.Errorf("the frame is not valid for a runner: %v", err)
+	}
+
+	// A step that does not push and a project without a rule: the lists are never null.
+	other := uuid.New()
+	err = e.hub.StartRun(t.Context(), e.runnerID, engine.RunStart{
+		RunID: other, Lease: 1, SessionID: uuid.New(), TaskID: s.TaskID, TaskNumber: s.Number, Branch: "windkraft/1", StepKey: "plan",
+		RepositoryURL: "https://github.com/o/r", DefaultBranch: "main", AgentType: "claude", Model: "m",
+		Brief: "plan it", TimeoutSeconds: 60, Cols: 200, Rows: 50,
+	})
+	if err != nil {
+		t.Fatalf("StartRun: %v", err)
+	}
+	plain := expect[*wire.Start](c)
+	if plain.Push || plain.PushRule.BlockedPaths == nil || plain.PushRule.Active() {
+		t.Errorf("start = %+v", plain)
+	}
+}
+
+func TestStartedAndFinishedCarryTheLeaseToTheEngine(t *testing.T) {
+	e := newEnv(t)
+	s := e.seedRun(e.runnerID, "starting")
+	c, _ := e.connect(wire.Hello{Version: "1"})
+	recv(t, e.reports.hellos, "hello")
+
+	c.sendJSON(wire.Started{Type: wire.TypeStarted, RunID: s.RunID, Lease: 4})
+	if got := recv(t, e.reports.startedLease, "RunStarted"); got.RunID != s.RunID || got.Lease != 4 {
+		t.Errorf("RunStarted = %+v", got)
+	}
+	pushed := true
+	c.sendJSON(wire.Finished{Type: wire.TypeFinished, RunID: s.RunID, Lease: 4, Pushed: &pushed})
+	got := recv(t, e.reports.finished, "RunFinished")
+	if got.Info.Lease != 4 || got.Info.Pushed == nil || !*got.Info.Pushed {
+		t.Errorf("RunFinished = %+v", got)
+	}
+}
+
+func TestCheckFrameCarriesTheLeaseAndTheAnswerComesBack(t *testing.T) {
+	e := newEnv(t)
+	s := e.seedRun(e.runnerID, "running")
+	check := e.queryID(`INSERT INTO checks (task_id, runner_id, step_key, action, timeout_seconds) VALUES ($1, $2, 'ci', 'wait_for_ci', 60) RETURNING id`, s.TaskID, e.runnerID)
+	c, _ := e.connect(wire.Hello{Version: "1"})
+	recv(t, e.reports.hellos, "hello")
+
+	err := e.hub.StartCheck(t.Context(), e.runnerID, engine.CheckStart{
+		CheckID: check, TaskID: s.TaskID, Lease: 3, Action: "wait_for_ci",
+		RepositoryURL: "https://github.com/o/r", PullRequestURL: "https://github.com/o/r/pull/1", TimeoutSeconds: 60,
+	})
+	if err != nil {
+		t.Fatalf("StartCheck: %v", err)
+	}
+	if got := expect[*wire.Check](c); got.Lease != 3 {
+		t.Errorf("check = %+v", got)
+	}
+	c.sendJSON(wire.CheckFinished{Type: wire.TypeCheckFinished, CheckID: check, Lease: 3, Outcome: wire.OutcomeOK})
+	if got := recv(t, e.reports.checksFinished, "CheckFinished"); got.Lease != 3 {
+		t.Errorf("CheckFinished = %+v", got)
+	}
+}
+
+func TestConfirmIsAnsweredByTheEngine(t *testing.T) {
+	e := newEnv(t)
+	s := e.seedRun(e.runnerID, "running")
+	c, _ := e.connect(wire.Hello{Version: "1"})
+	recv(t, e.reports.hellos, "hello")
+
+	id := uuid.New()
+	ask := wire.Confirm{Type: wire.TypeConfirm, ConfirmID: id, TaskID: s.TaskID, Lease: 5, Effect: wire.EffectPush}
+
+	// The engine says no: the runner gets the reason.
+	c.sendJSON(ask)
+	call := recv(t, e.reports.confirms, "Confirm")
+	if call.RunnerID != e.runnerID || call.TaskID != s.TaskID || call.Lease != 5 || call.Effect != wire.EffectPush {
+		t.Errorf("Confirm = %+v", call)
+	}
+	no := expect[*wire.Confirmed](c)
+	if no.ConfirmID != id || no.OK || no.Reason == "" {
+		t.Errorf("answer = %+v", no)
+	}
+
+	// The engine says yes.
+	e.reports.setConfirmAnswer(true)
+	ask.Effect = wire.EffectMerge
+	c.sendJSON(ask)
+	recv(t, e.reports.confirms, "Confirm")
+	if yes := expect[*wire.Confirmed](c); yes.ConfirmID != id || !yes.OK {
+		t.Errorf("answer = %+v", yes)
+	}
+}
+
+func TestConfirmThatIsNotValidIsAnsweredWithNoAndNeverAsksTheEngine(t *testing.T) {
+	e := newEnv(t)
+	s := e.seedRun(e.runnerID, "running")
+	c, _ := e.connect(wire.Hello{Version: "1"})
+	recv(t, e.reports.hellos, "hello")
+	e.reports.setConfirmAnswer(true)
+
+	id := uuid.New()
+	c.sendJSON(wire.Confirm{Type: wire.TypeConfirm, ConfirmID: id, TaskID: s.TaskID, Lease: 5, Effect: "delete"})
+	got := expect[*wire.Confirmed](c)
+	if got.ConfirmID != id || got.OK || got.Reason == "" {
+		t.Errorf("answer = %+v", got)
+	}
+	noRecv(t, e.reports.confirms, "a Confirm call for an invalid frame")
+}
+
+func TestRunnerOfTheOldProtocolIsToldToUpdate(t *testing.T) {
+	e := newEnv(t)
+	c, _, err := e.dial(e.token)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	c.sendJSON(wire.Hello{Type: wire.TypeHello, Protocol: 2, Version: "0.5.0"})
+	code, reason := c.closeFrame()
+	if code != wire.CloseProtocol {
+		t.Errorf("close code = %d, want %d", code, wire.CloseProtocol)
+	}
+	// The upgrade page quotes this reason.
+	want := fmt.Sprintf("protocol 2 is not supported, this server needs %d: update the runner", wire.Protocol)
+	if reason != want {
+		t.Errorf("reason = %q, want %q", reason, want)
+	}
+}

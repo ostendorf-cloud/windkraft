@@ -141,7 +141,7 @@ func New(o Options) (*App, error) {
 	}
 	engineService := engine.NewService(engine.Options{
 		Release: o.Version, AppURL: appURL, Pool: o.Pool, Bus: bus, Notify: notifier, Observe: domain, Alert: alerter,
-		AlertWaitThreshold: cfg.Alert.WaitThreshold, Logger: o.Logger, Now: o.Now, Standing: orchestrator.ReadStanding,
+		AlertWaitThreshold: cfg.Alert.WaitThreshold, ResumeSessions: cfg.ResumeSessions, Logger: o.Logger, Now: o.Now, Standing: orchestrator.ReadStanding,
 	})
 	hub, err := runnerhub.New(runnerhub.Options{
 		Pool: o.Pool, Reports: engineService.Reports(), Store: store, Bus: bus, Logger: o.Logger, Clock: o.HubClock,

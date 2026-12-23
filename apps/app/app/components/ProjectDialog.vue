@@ -23,6 +23,9 @@ function blank(): ProjectValues {
     runner_ids: [...(props.project?.runner_ids ?? [])],
     default_ask_level: props.project?.default_ask_level ?? 'everything',
     private: props.project?.private ?? false,
+    require_signoff: props.project?.push_rule.require_signoff ?? false,
+    require_signature: props.project?.push_rule.require_signature ?? false,
+    blocked_paths: blockedPathText(props.project?.push_rule.blocked_paths ?? []),
   }
 }
 
@@ -79,6 +82,10 @@ async function submit() {
   } catch (error) {
     const result = describeFailure(error)
     errors.value = result.fields
+    // The patterns are one field in the form. The server names one of them, for example `push_rule.blocked_paths`.
+    for (const [field, key] of Object.entries(result.fields)) {
+      if (field.startsWith('push_rule.blocked_paths')) errors.value.blocked_paths = key
+    }
     // The runners are one field in the form. The server names one of them, for example `runner_ids[1]`.
     for (const [field, key] of Object.entries(result.fields)) {
       if (field.startsWith('runner_ids')) errors.value.runner_ids = key
@@ -146,6 +153,30 @@ async function submit() {
           <UiFieldDescription>{{ t('project.field.privateHint') }}</UiFieldDescription>
         </UiFieldContent>
       </UiField>
+      <UiFieldSet>
+        <UiFieldLegend variant="label">{{ t('project.field.pushRule') }}</UiFieldLegend>
+        <UiFieldDescription>{{ t('project.field.pushRuleHint') }}</UiFieldDescription>
+        <UiFieldGroup class="gap-3">
+          <UiField orientation="horizontal">
+            <UiCheckbox id="project-require-signoff" v-model="values.require_signoff" />
+            <UiFieldLabel for="project-require-signoff">{{ t('project.field.requireSignoff') }}</UiFieldLabel>
+          </UiField>
+          <UiField orientation="horizontal">
+            <UiCheckbox id="project-require-signature" v-model="values.require_signature" />
+            <UiFieldLabel for="project-require-signature">{{
+              t('project.field.requireSignature')
+            }}</UiFieldLabel>
+          </UiField>
+          <TextAreaField
+            v-model="values.blocked_paths"
+            :label="t('project.field.blockedPaths')"
+            :hint="t('project.field.blockedPathsHint')"
+            :error="errors.blocked_paths"
+            :rows="4"
+            mono
+          />
+        </UiFieldGroup>
+      </UiFieldSet>
       <UiFieldSet :data-invalid="!!errors.runner_ids">
         <UiFieldLegend variant="label">{{ t('project.field.runners') }}</UiFieldLegend>
         <UiFieldDescription>{{ t('project.field.runnersHint') }}</UiFieldDescription>

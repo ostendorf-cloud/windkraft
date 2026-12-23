@@ -117,7 +117,7 @@ func TestTwoFailedRunsGiveOneNeedsAttentionAlert(t *testing.T) {
 	for range 2 {
 		e.tick()
 		run = e.hub.lastStart(t).RunID
-		if err := e.svc.Reports().RunFinished(t.Context(), run, engine.RunFinished{ExitCode: &one}); err != nil {
+		if err := e.run(engine.RunFinished{ExitCode: &one}, run); err != nil {
 			t.Fatalf("RunFinished: %v", err)
 		}
 	}

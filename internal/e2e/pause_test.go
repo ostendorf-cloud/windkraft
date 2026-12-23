@@ -17,7 +17,7 @@ import (
 // off once nothing is left and starts it again with the resume.
 func TestAPausedRunnerFinishesItsRunAndGoesOnAfterTheResume(t *testing.T) {
 	w := newWorld(t, 1)
-	w.script(agentEntry{Mode: "gate_ok", Result: questionsResult}, ok(questionsResult))
+	w.script(agentEntry{Mode: "gate_ok", Result: questionsResult, NoCommit: true}, ok(questionsResult))
 	running := w.newTask("Running")
 	w.eventually("the agent has taken its entry", func() bool { return w.starts() == 1 })
 

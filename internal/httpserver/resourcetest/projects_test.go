@@ -322,3 +322,68 @@ func TestProjectDefaultAskLevel(t *testing.T) {
 		t.Errorf("get = %+v", got)
 	}
 }
+
+func TestProjectPushRule(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	w := e.base()
+
+	plain := e.project("plain", w.Id)
+	if plain.PushRule.RequireSignoff || plain.PushRule.RequireSignature || plain.PushRule.BlockedPaths == nil || len(plain.PushRule.BlockedPaths) != 0 {
+		t.Errorf("the default rule = %+v", plain.PushRule)
+	}
+	strict := decode[gen.Project](t, e.do(http.MethodPost, "/projects", map[string]any{
+		"name": "strict", "repository_url": "git@github.com:example/strict.git", "workflow_id": w.Id,
+		"push_rule": map[string]any{"require_signoff": true, "blocked_paths": []string{"secrets/", "*.pem"}},
+	}), http.StatusCreated)
+	if !strict.PushRule.RequireSignoff || strict.PushRule.RequireSignature || !slices.Equal(strict.PushRule.BlockedPaths, []string{"secrets/", "*.pem"}) {
+		t.Errorf("created = %+v", strict.PushRule)
+	}
+
+	// A patch without the rule keeps it. A patch with a rule replaces all of it.
+	kept := decode[gen.Project](t, e.do(http.MethodPatch, "/projects/"+strict.Id.String(), map[string]any{"name": "renamed"}), http.StatusOK)
+	if !kept.PushRule.RequireSignoff || len(kept.PushRule.BlockedPaths) != 2 {
+		t.Errorf("a patch without the rule changed it: %+v", kept.PushRule)
+	}
+	replaced := decode[gen.Project](t, e.do(http.MethodPatch, "/projects/"+strict.Id.String(), map[string]any{
+		"push_rule": map[string]any{"require_signature": true},
+	}), http.StatusOK)
+	if replaced.PushRule.RequireSignoff || !replaced.PushRule.RequireSignature || len(replaced.PushRule.BlockedPaths) != 0 {
+		t.Errorf("replaced = %+v", replaced.PushRule)
+	}
+	got := decode[gen.Project](t, e.do(http.MethodGet, "/projects/"+strict.Id.String(), nil), http.StatusOK)
+	if !got.PushRule.RequireSignature {
+		t.Errorf("get = %+v", got.PushRule)
+	}
+
+	tests := []struct {
+		name     string
+		patterns []string
+		code     gen.FieldErrorCode
+		field    string
+	}{
+		{"an empty pattern", []string{" "}, gen.TooShort, "push_rule.blocked_paths"},
+		{"a pattern with a line break", []string{"a\nb"}, gen.InvalidFormat, "push_rule.blocked_paths"},
+		{"a pattern git cannot read", []string{"[a.key"}, gen.InvalidFormat, "push_rule.blocked_paths"},
+		{"a long pattern", []string{strings.Repeat("x", 201)}, gen.TooLong, "push_rule.blocked_paths[0]"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := expectProblem(t, e.do(http.MethodPatch, "/projects/"+plain.Id.String(), map[string]any{
+				"push_rule": map[string]any{"blocked_paths": tt.patterns},
+			}), http.StatusBadRequest, gen.ValidationFailed)
+			expectField(t, p, tt.field, tt.code)
+		})
+	}
+	t.Run("too many patterns", func(t *testing.T) {
+		many := make([]string, 101)
+		for i := range many {
+			many[i] = "p"
+		}
+		p := expectProblem(t, e.do(http.MethodPost, "/projects", map[string]any{
+			"name": "many", "repository_url": "git@github.com:example/many.git", "workflow_id": w.Id,
+			"push_rule": map[string]any{"blocked_paths": many},
+		}), http.StatusBadRequest, gen.ValidationFailed)
+		expectField(t, p, "push_rule.blocked_paths", gen.TooLong)
+	})
+}

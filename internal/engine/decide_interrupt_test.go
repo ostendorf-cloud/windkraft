@@ -38,6 +38,8 @@ func TestInterruptionsInARow(t *testing.T) {
 			t.Parallel()
 			tk := task("active", "plan", "running")
 			tk.Interruptions = map[string]int{"plan": tc.before}
+			runner := uuid.New()
+			tk.RunnerID = &runner
 			c := cmd(engine.CmdRunFailed)
 			c.Lost, c.Interrupted, c.Detail = tc.lost, tc.byRunner, "gone"
 			got := decide(t, tk, flow(), c).Task

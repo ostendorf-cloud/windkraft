@@ -42,6 +42,8 @@ export interface EditorAgent {
   resultSchema: ResultSchema
   independent: boolean
   readOtherRepositories: boolean
+  /** The runner pushes the branch after the step. */
+  push: boolean
   run: StepRunValues
   /** The agent step as it was read. It keeps a run choice the person did not touch as it is stored. */
   stored?: Schemas['AgentStep']
@@ -106,6 +108,7 @@ export function fromWorkflow(workflow: Schemas['Workflow']): EditorState {
           resultSchema: step.agent.result_schema ?? 'work',
           independent: step.agent.independent ?? false,
           readOtherRepositories: step.agent.read_other_repositories ?? false,
+          push: step.agent.push ?? true,
           run: stepRunValues(step.agent),
           stored: step.agent,
         }
@@ -176,6 +179,7 @@ export function newStep(type: StepType, steps: readonly EditorStep[]): EditorSte
       resultSchema: 'work',
       independent: false,
       readOtherRepositories: false,
+      push: true,
       run: { run: null, fallbacks: [] },
     }
   }
@@ -287,6 +291,7 @@ function agentBody(agent: EditorAgent, timeout: number | undefined): Schemas['Ag
     instruction: agent.instruction,
     result_schema: agent.resultSchema,
     read_other_repositories: agent.readOtherRepositories,
+    push: agent.push,
     ...(agent.independent ? { independent: true } : {}),
     ...(stored?.run ? { run: stored.run } : {}),
     ...(stored?.fallbacks ? { fallbacks: stored.fallbacks } : {}),

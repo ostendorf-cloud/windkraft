@@ -175,6 +175,8 @@ type Checker struct {
 	required *requiredList
 	// limit is set on the copy of the checker that runs one check.
 	limit *limiter
+	// confirm is Request.Confirm of the check.
+	confirm func(context.Context) error
 	// kept is what the running merge remembers across its passes.
 	kept *mergeMemory
 }
@@ -198,6 +200,9 @@ type Request struct {
 	// GitHub, with the time the wait ends, and with the zero time when the wait
 	// is over. It may be nil.
 	OnLimit func(until time.Time)
+	// Confirm asks the server whether this runner is still responsible, right
+	// before the merge. A merge without it does not happen.
+	Confirm func(ctx context.Context) error
 }
 
 // Rebase is the rebase of a branch that is behind its base.
@@ -228,7 +233,7 @@ func (c *Checker) Run(ctx context.Context, req Request) (Result, error) {
 	limit.startTimeout(req.Timeout, cancel)
 	defer limit.stop()
 	// Every call of gh of this check goes through the limiter.
-	c = &Checker{Exec: limit.run, Opts: c.Opts, Logger: c.Logger, limit: limit, required: &requiredList{}}
+	c = &Checker{Exec: limit.run, Opts: c.Opts, Logger: c.Logger, limit: limit, required: &requiredList{}, confirm: req.Confirm}
 
 	var res Result
 	switch req.Action {
@@ -1153,16 +1158,12 @@ func (c *Checker) queueOnce(ctx context.Context, pr PullRequest, st prState, bef
 		}
 		repeated = res.Detail
 	}
-	out, err := c.Exec(ctx, "gh", "pr", "merge", pr.URL(), "--match-head-commit", st.HeadSHA)
-	if err != nil {
-		return failure(ctx, err), nil
+	inQueue := func(ctx context.Context) bool {
+		q, err := c.queueState(ctx, pr, st.BaseRef)
+		return err == nil && q.InQueue
 	}
-	if out.ExitCode != 0 {
-		// Somebody may have merged in the meantime: that is the wanted state.
-		if again, viewErr := c.view(ctx, pr); viewErr == nil && again.State == "MERGED" {
-			return Result{Outcome: wire.OutcomeOK, Detail: alreadyMergedDetail}, nil
-		}
-		return Result{Outcome: wire.OutcomeError, Detail: ghError("gh pr merge", out).Error()}, nil
+	if res, done := c.mergeCall(ctx, pr, inQueue, "--match-head-commit", st.HeadSHA); done {
+		return res, nil
 	}
 	queued()
 	pause := c.pauses()
@@ -1408,16 +1409,8 @@ func (c *Checker) squashMerge(ctx context.Context, pr PullRequest, st prState) R
 		return failure(ctx, err)
 	}
 	body := mergeBody(st.Body, signoff)
-	out, err := c.Exec(ctx, "gh", "pr", "merge", pr.URL(), "--squash", "--match-head-commit", st.HeadSHA, "--delete-branch", "--subject="+strings.TrimSpace(st.Title)+" (#"+strconv.Itoa(pr.Number)+")", "--body="+body)
-	if err != nil {
-		return failure(ctx, err)
-	}
-	if out.ExitCode != 0 {
-		// Somebody may have merged in the meantime: that is the wanted state.
-		if again, viewErr := c.view(ctx, pr); viewErr == nil && again.State == "MERGED" {
-			return Result{Outcome: wire.OutcomeOK, Detail: alreadyMergedDetail}
-		}
-		return Result{Outcome: wire.OutcomeError, Detail: ghError("gh pr merge", out).Error()}
+	if res, done := c.mergeCall(ctx, pr, nil, "--squash", "--match-head-commit", st.HeadSHA, "--delete-branch", "--subject="+strings.TrimSpace(st.Title)+" (#"+strconv.Itoa(pr.Number)+")", "--body="+body); done {
+		return res
 	}
 	after, err := c.view(ctx, pr)
 	if err != nil {
@@ -1427,6 +1420,59 @@ func (c *Checker) squashMerge(ctx context.Context, pr PullRequest, st prState) R
 		return Result{Outcome: wire.OutcomeFailed, Detail: "the merge command succeeded but the pull request is " + strings.ToLower(after.State) + ", not merged (branch rules)"}
 	}
 	return Result{Outcome: wire.OutcomeOK}
+}
+
+// mergeCall runs gh pr merge with args, and once more when GitHub shows that
+// the first call did nothing. Every call is confirmed by the server first. After
+// an error or a timeout the call may have gone through, so the pull request is
+// looked at before anything else: merged counts as done, and so does arrived,
+// which may be nil. done is false when the caller goes on to read the state.
+func (c *Checker) mergeCall(ctx context.Context, pr PullRequest, arrived func(context.Context) bool, args ...string) (res Result, done bool) {
+	var last error
+	for attempt := range 2 {
+		if c.confirm == nil {
+			return Result{Outcome: wire.OutcomeError, Detail: "the runner has no way to confirm that it is still responsible; the pull request was not merged"}, true
+		}
+		if err := c.confirm(ctx); err != nil {
+			if ctx.Err() != nil {
+				return failure(ctx, err), true
+			}
+			return Result{Outcome: wire.OutcomeError, Detail: err.Error() + "; the pull request was not merged"}, true
+		}
+		out, err := c.Exec(ctx, "gh", append([]string{"pr", "merge", pr.URL()}, args...)...)
+		if err == nil && out.ExitCode == 0 {
+			return Result{}, false
+		}
+		// A call GitHub limited is not repeated here: after the wait the merge
+		// starts again from the top.
+		if errors.Is(err, errStalePass) || errors.Is(err, errAtLimit) {
+			return failure(ctx, err), true
+		}
+		if err != nil {
+			last = err
+		} else {
+			last = ghError("gh pr merge", out)
+		}
+		// Ask GitHub with a time of its own: the merge may have used up the time of the check.
+		if c.mergedNow(ctx, pr) {
+			return Result{Outcome: wire.OutcomeOK, Detail: alreadyMergedDetail}, true
+		}
+		if arrived != nil && arrived(ctx) {
+			return Result{}, false
+		}
+		if ctx.Err() != nil || attempt == 1 {
+			break
+		}
+	}
+	return failure(ctx, last), true
+}
+
+// mergedNow asks GitHub whether a pull request is merged.
+func (c *Checker) mergedNow(ctx context.Context, pr PullRequest) bool {
+	vctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	defer cancel()
+	st, err := c.view(vctx, pr)
+	return err == nil && st.State == "MERGED"
 }
 
 // verdictAfterGrace reads the checks. A pull request without any check is

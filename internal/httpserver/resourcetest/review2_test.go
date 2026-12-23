@@ -82,7 +82,7 @@ func TestUnknownCheckOutcomeIsAnError(t *testing.T) {
 	e.finishRun(e.hub.lastStart(t).RunID, `{"outcome":"ok","comment":"Done.","pull_request_url":"https://github.com/example/shop/pull/7"}`)
 	e.tick()
 	check := e.hub.checks[0].CheckID
-	if err := e.svc.Reports().CheckFinished(t.Context(), check, "surprise", "?", false); err != nil {
+	if err := e.checkFinished(check, "surprise", "?"); err != nil {
 		t.Fatalf("CheckFinished: %v", err)
 	}
 	got := e.getTask(task.Id)
@@ -116,8 +116,9 @@ func TestAbsenceCountsFromTheStartOfTheServer(t *testing.T) {
 	}
 	e.clock.Advance(engine.RunnerGoneAfter + time.Minute)
 	e.tick()
-	if got := e.getTask(task.Id); got.State != gen.TaskState("needs_attention") {
-		t.Errorf("task = %s", got.State)
+	// No step of the task has finished, so another runner can take it from the branch.
+	if got := e.getTask(task.Id); got.State != gen.TaskState("active") || got.RunnerId != nil {
+		t.Errorf("task = %s, runner %v, want active and unbound", got.State, got.RunnerId)
 	}
 }
 
@@ -414,7 +415,7 @@ func TestACheckDetailWithNULIsStored(t *testing.T) {
 	e.finishRun(e.hub.lastStart(t).RunID, `{"outcome":"ok","comment":"Done.","pull_request_url":"https://github.com/example/shop/pull/7"}`)
 	e.tick()
 	check := e.hub.checks[0].CheckID
-	if err := e.svc.Reports().CheckFinished(t.Context(), check, "error", "gh said\x00 something", false); err != nil {
+	if err := e.checkFinished(check, "error", "gh said\x00 something"); err != nil {
 		t.Fatalf("CheckFinished: %v", err)
 	}
 	got := e.getTask(task.Id)

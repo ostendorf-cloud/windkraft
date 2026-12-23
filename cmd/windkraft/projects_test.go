@@ -71,6 +71,13 @@ func newProjectsFake(t *testing.T) (*fakeServer, map[string]string) {
 	f, srv := newFake(t)
 	old := project(oldID, "old-shop")
 	old.Archived = true
+	// The list of the API holds the push rule, which an update of a part of it reads.
+	f.projects = slices.Clone(f.projects)
+	for i := range f.projects {
+		if f.projects[i].Id == shopID {
+			f.projects[i].PushRule = gen.PushRule{RequireSignature: true, BlockedPaths: []string{"secrets/"}}
+		}
+	}
 	f.answer = (&projectsAPI{f: f, active: f.projects, archived: []gen.Project{old}}).answer
 	return f, envFor(srv)
 }
@@ -103,6 +110,15 @@ func TestProjectsUpdateSendsOnlyTheFlagsGiven(t *testing.T) {
 		{"every runner", []string{"--all-runners"}, map[string]any{"runner_ids": []any{}}},
 		{"archive", []string{"--archive"}, map[string]any{"archived": true}},
 		{"unarchive", []string{"--unarchive"}, map[string]any{"archived": false}},
+		{"sign-off keeps the rest of the rule", []string{"--require-signoff"}, map[string]any{"push_rule": map[string]any{
+			"require_signoff": true, "require_signature": true, "blocked_paths": []any{"secrets/"},
+		}}},
+		{"new blocked paths", []string{"--blocked-path", "*.pem", "--blocked-path", "a,b", "--require-signature=false"}, map[string]any{"push_rule": map[string]any{
+			"require_signoff": false, "require_signature": false, "blocked_paths": []any{"*.pem", "a,b"},
+		}}},
+		{"no blocked paths", []string{"--no-blocked-paths"}, map[string]any{"push_rule": map[string]any{
+			"require_signoff": false, "require_signature": true, "blocked_paths": []any{},
+		}}},
 		{"runners by name", []string{"--runner", "workstation", "--runner", "laptop"}, map[string]any{"runner_ids": []any{runnerID.String(), laptopID.String()}}},
 		{"workflow by name", []string{"--workflow", "default"}, map[string]any{"workflow_id": workflowID.String()}},
 		{
@@ -349,5 +365,29 @@ func TestProjectsShowAndLiftAMergeHold(t *testing.T) {
 	r = run(t, env, "", "projects", "lift-merge-hold", "shop-api")
 	if r.code != 0 || lifted != 1 || !strings.Contains(r.out, "Lifted the merge hold of project shop-api") {
 		t.Errorf("lift: %d, %d, %s%s", r.code, lifted, r.out, r.errOut)
+	}
+}
+
+func TestProjectsCreateSendsThePushRule(t *testing.T) {
+	t.Parallel()
+	f, env := newProjectsFake(t)
+	res := run(t, env, "", "projects", "create", "new", "--repository-url", "https://github.com/example/new.git", "--workflow", "default",
+		"--require-signoff", "--blocked-path", "secrets/")
+	if res.code != 0 {
+		t.Fatalf("code %d: %s", res.code, res.errOut)
+	}
+	got, _ := bodyKeys(t, f)
+	want := map[string]any{"require_signoff": true, "blocked_paths": []any{"secrets/"}}
+	if a := mustJSON(t, got["push_rule"]); a != mustJSON(t, want) {
+		t.Errorf("push_rule = %s", a)
+	}
+}
+
+func TestProjectsUpdateRefusesBothWaysToSetBlockedPaths(t *testing.T) {
+	t.Parallel()
+	_, env := newProjectsFake(t)
+	res := run(t, env, "", "projects", "update", "shop-api", "--blocked-path", "a", "--no-blocked-paths")
+	if res.code != exitUsage {
+		t.Errorf("code %d: %s", res.code, res.errOut)
 	}
 }

@@ -19,7 +19,7 @@ import (
 // run starts, a person takes the approval back and the task plans again.
 func TestTheOrchestratorApprovesAPlanOnTheCommandLine(t *testing.T) {
 	w := newWorld(t, 1)
-	w.script(ok(questionsResult), ok(planResult), agentEntry{Mode: "hang"}, agentEntry{Mode: "hang"})
+	w.script(ok(questionsResult), ok(namedPlanResult), agentEntry{Mode: "hang"}, agentEntry{Mode: "hang"})
 	task := w.newTask("Add cursor pagination")
 	got := w.waitAt(task.Id, "answers", "waiting_for_person")
 	w.respond(got, map[string]any{"outcome": "answered", "answers": []map[string]any{{"question_id": "q1", "answer": "cursor"}}})
@@ -53,7 +53,7 @@ func TestTheOrchestratorApprovesAPlanOnTheCommandLine(t *testing.T) {
 // token of the orchestrator: it then needs a person, with the reason.
 func TestTheOrchestratorPassesAPlanToAPerson(t *testing.T) {
 	w := newWorld(t, 1)
-	w.script(ok(questionsResult), ok(planResult))
+	w.script(ok(questionsResult), ok(namedPlanResult))
 	mode := gen.ModeExternal
 	if status, data := w.do(http.MethodPatch, "/orchestrator", gen.OrchestratorUpdate{Mode: &mode}); status != http.StatusOK {
 		t.Fatalf("turn on: %d %s", status, data)
