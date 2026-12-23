@@ -681,6 +681,39 @@ func TestOpinionRoundCountsNoTaskLimitAndMovesNoTask(t *testing.T) {
 	}
 }
 
+// A rename takes the setting and the running rounds along, so the reactions of
+// a round that started before still find their account.
+func TestOpinionRoundFollowsARenamedAccount(t *testing.T) {
+	t.Parallel()
+	e := newOpinionEnv(t, 4)
+	models := modelChoices("alpha", "beta")
+	for _, m := range models {
+		m["account"] = "personal"
+	}
+	decode[gen.Settings](t, e.do(http.MethodPut, "/settings", map[string]any{
+		"independent_family": false, "suggestion_projects": map[string]any{"tool": nil, "prompt": nil, "skill": nil}, "opinion_runs": models,
+	}), http.StatusOK)
+	e.ask(map[string]any{})
+	starts := e.runs(2)
+
+	decode[gen.ProviderAccount](t, e.do(http.MethodPatch, "/provider-accounts/personal", map[string]any{"name": "work"}), http.StatusOK)
+
+	settings := decode[gen.Settings](t, e.do(http.MethodGet, "/settings", nil), http.StatusOK)
+	for _, m := range *settings.OpinionRuns {
+		if m.Account == nil || *m.Account != "work" {
+			t.Errorf("the setting names %+v", m)
+		}
+	}
+	e.finishRun(starts[0].RunID, opinionText("Alpha says yes."))
+	e.finishRun(starts[1].RunID, opinionText("Beta says no."))
+	e.finishRun(e.runs(1)[0].RunID, summary(true))
+	for _, s := range e.runs(2) {
+		if s.Account != "work" {
+			t.Errorf("a reaction runs on %q", s.Account)
+		}
+	}
+}
+
 func TestOpinionRoundValidation(t *testing.T) {
 	t.Parallel()
 	e := newOpinionEnv(t, 4)

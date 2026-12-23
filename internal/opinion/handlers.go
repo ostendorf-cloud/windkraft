@@ -71,6 +71,10 @@ func (h *Handlers) RequestTaskOpinions(ctx context.Context, req gen.RequestTaskO
 	var roundID uuid.UUID
 	err := h.engine.Do(ctx, func(tx *engine.Tx) error {
 		q := tx.Queries()
+		// A rename of an account waits, so that no old name is stored.
+		if err := q.LockProviderAccounts(ctx); err != nil {
+			return fmt.Errorf("lock provider accounts: %w", err)
+		}
 		var models []gen.RunChoice
 		if req.Body != nil && req.Body.Models != nil {
 			models = *req.Body.Models

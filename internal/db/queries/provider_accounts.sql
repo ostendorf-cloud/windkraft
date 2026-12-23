@@ -191,8 +191,22 @@ SET default_run = CASE WHEN default_run ->> 'account' = @old_name::text
         THEN jsonb_set(default_run, '{account}', to_jsonb(@new_name::text)) ELSE default_run END,
     initiative_run = CASE WHEN initiative_run ->> 'account' = @old_name::text
         THEN jsonb_set(initiative_run, '{account}', to_jsonb(@new_name::text)) ELSE initiative_run END,
+    opinion_runs = COALESCE((
+        SELECT jsonb_agg(CASE WHEN e.choice ->> 'account' = @old_name::text
+            THEN jsonb_set(e.choice, '{account}', to_jsonb(@new_name::text)) ELSE e.choice END ORDER BY e.n)
+        FROM jsonb_array_elements(opinion_runs) WITH ORDINALITY AS e(choice, n)), opinion_runs),
     updated_at = now()
-WHERE default_run ->> 'account' = @old_name::text OR initiative_run ->> 'account' = @old_name::text;
+WHERE default_run ->> 'account' = @old_name::text OR initiative_run ->> 'account' = @old_name::text
+    OR EXISTS (SELECT 1 FROM jsonb_array_elements(opinion_runs) c WHERE c ->> 'account' = @old_name::text);
+
+-- name: LockRunningOpinionRounds :exec
+-- A report copies the choice of an opinion into its reaction under the lock of
+-- the round, so a rename waits for it.
+SELECT id FROM opinion_rounds WHERE state = 'running' ORDER BY id FOR UPDATE;
+
+-- name: RenameOpinionJobsAccount :exec
+UPDATE opinion_jobs SET choice = jsonb_set(choice, '{account}', to_jsonb(@new_name::text)), updated_at = now()
+WHERE choice ->> 'account' = @old_name::text;
 
 -- name: RenameProviderAccount :exec
 UPDATE provider_accounts SET name = @new_name::text, updated_at = now() WHERE name = @old_name::text;
