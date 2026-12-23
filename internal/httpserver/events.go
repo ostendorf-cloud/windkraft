@@ -33,7 +33,7 @@ const patternEvents = "GET " + apiBasePath + "/events"
 // name of an event says what changed and the data is an Event of the contract.
 // A comment line keeps the connection open. The handler ends when the client
 // goes, when the shutdown begins, or when the bus closes the subscription.
-// There is no replay: a client reads everything again after a reconnect.
+// There is no replay: a client reads everything again after each connection.
 func eventsHandler(bus events.Bus, keepAlive time.Duration, perUser int) http.Handler {
 	streams := &streamCounter{open: map[uuid.UUID]int{}, limit: perUser}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -57,6 +57,10 @@ func eventsHandler(bus events.Bus, keepAlive time.Duration, perUser int) http.Ha
 			return rc.Flush()
 		}
 
+		// Subscribe before the headers go out: a client that sees the stream open
+		// must not miss an event after that.
+		ch := bus.Subscribe(r.Context())
+
 		h := w.Header()
 		h.Set("Content-Type", "text/event-stream")
 		h.Set("Cache-Control", "no-store")
@@ -66,7 +70,6 @@ func eventsHandler(bus events.Bus, keepAlive time.Duration, perUser int) http.Ha
 			return
 		}
 
-		ch := bus.Subscribe(r.Context())
 		ticker := time.NewTicker(keepAlive)
 		defer ticker.Stop()
 		for {

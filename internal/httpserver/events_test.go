@@ -142,6 +142,39 @@ func TestEventStream(t *testing.T) {
 	})
 }
 
+// subscribeSpy records what the response looked like when the handler subscribed.
+// Its subscription is closed, so the handler ends by itself.
+type subscribeSpy struct {
+	recorder *httptest.ResponseRecorder
+	calls    int
+	flushed  bool
+}
+
+func (*subscribeSpy) Publish(events.Event) {}
+
+func (s *subscribeSpy) Subscribe(context.Context) <-chan events.Event {
+	s.calls++
+	s.flushed = s.recorder.Flushed
+	ch := make(chan events.Event)
+	close(ch)
+	return ch
+}
+
+// A client that sees the stream open must not miss an event after that.
+func TestEventStreamSubscribesBeforeItOpens(t *testing.T) {
+	t.Parallel()
+	spy := &subscribeSpy{recorder: httptest.NewRecorder()}
+	h, _, _ := newTestHandler(t, func(o *httpserver.Options) { o.Events = spy })
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/events", nil)
+	req.Host = testHost
+
+	h.ServeHTTP(spy.recorder, req)
+
+	if spy.calls != 1 || spy.flushed {
+		t.Errorf("Subscribe calls = %d, flushed before it = %t; want 1 call before the first flush", spy.calls, spy.flushed)
+	}
+}
+
 func TestEventStreamNeedsASession(t *testing.T) {
 	t.Parallel()
 	h, _, _ := newTestHandler(t, func(o *httpserver.Options) {
