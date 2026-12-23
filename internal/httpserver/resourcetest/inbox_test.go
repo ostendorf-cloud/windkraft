@@ -73,8 +73,8 @@ func TestItemsMoveToAPersonWhenTheOrchestratorMayNotKeepThem(t *testing.T) {
 	e.standsWith(first, gen.AttentionAudienceOrchestrator, "")
 	e.authority("runs", "ask")
 	e.standsWith(first, gen.AttentionAudiencePerson, gen.PersonReasonAuthority)
-	if got, want := e.audiences(first), []string{" orchestrator", " person*"}; len(got) != 2 {
-		t.Errorf("stays = %q, want like %q", got, want)
+	if got, want := e.audiences(first), []string{"research orchestrator", "research person*"}; !slices.Equal(got, want) {
+		t.Errorf("stays = %q, want %q", got, want)
 	}
 	// Back to alone, what went to the person stays there.
 	e.authority("runs", "alone")
@@ -205,8 +205,8 @@ func TestInboxWithProposals(t *testing.T) {
 	}
 }
 
-// Without an orchestrator a failure needs a person, who hears of it without the
-// opt-in. With one it does not.
+// Without an orchestrator a failure and a runner that is not ready need a
+// person, who hears of them without the opt-in. With one they do not.
 func TestNotificationsFollowTheMode(t *testing.T) {
 	t.Parallel()
 	for mode, want := range map[string]string{"off": "person", "external": "orchestrator"} {
@@ -223,6 +223,14 @@ func TestNotificationsFollowTheMode(t *testing.T) {
 			e.apply(task.Id, engine.Command{Kind: engine.CmdAttention, Reason: engine.ReasonRunFailed})
 			if got := e.count(`SELECT count(*) FROM notifications WHERE audience = $1`, want); got != 1 {
 				t.Errorf("notifications for %s = %d, want 1", want, got)
+			}
+
+			runner := e.runnerOf("broken", "a", 1, true)
+			e.started(project.Id)
+			e.tickOnly()
+			e.refuseHost(runner, e.hub.lastStart(t).RunID)
+			if got := e.count(`SELECT count(*) FROM notifications WHERE kind = 'runner_not_ready' AND audience = $1`, want); got != 1 {
+				t.Errorf("notifications about the runner for %s = %d, want 1", want, got)
 			}
 		})
 	}

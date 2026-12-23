@@ -4599,7 +4599,8 @@ type Outcome struct {
 // `passed_on_reason`. `action`: only a person does the work of the step.
 // `person_only`: only a signed-in person approves the step. `limit`: the
 // task used a limit. `authority`: the authority of the orchestrator asks
-// first or forbids it. Null while the orchestrator is off.
+// first or forbids it. `authority` is never set while the orchestrator is off: an item
+// without another reason has null then.
 type PersonReason string
 
 // Priority Example: normal

@@ -1647,8 +1647,7 @@ WHERE attention_audience = 'orchestrator'
   AND (state = 'needs_attention' OR (state = 'active' AND step_status = 'waiting_for_person'))
 `
 
-// The waiting items the orchestrator has, with what decides whether it may keep
-// them.
+// The IDs of the waiting items the orchestrator has.
 func (q *Queries) ListOrchestratorItems(ctx context.Context) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, listOrchestratorItems)
 	if err != nil {

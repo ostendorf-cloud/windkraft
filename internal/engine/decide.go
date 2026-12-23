@@ -963,6 +963,9 @@ func (d *decision) activate() error {
 		d.setState(StateNew)
 	case StateNeedsAttention:
 		d.setState(StateNeedsAttention)
+		// The fault begins to wait anew: the mode or the authority may have
+		// changed in the backlog.
+		d.place(nil, deref(d.t.AttentionReason))
 		d.fx.Inbox = true
 	case StateActive:
 		idx, ok := d.currentStep()

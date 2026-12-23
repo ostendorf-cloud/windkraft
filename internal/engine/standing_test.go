@@ -140,6 +140,37 @@ func TestPassOn(t *testing.T) {
 	}
 }
 
+// A fault that comes back from the backlog begins to wait anew.
+func TestAFaultFromTheBacklogIsDecidedAnew(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name          string
+		before, after engine.Standing
+		passedOn      bool
+		audience      gen.AttentionAudience
+		reason        gen.PersonReason
+	}{
+		{name: "switched off", before: standingOn(), audience: gen.AttentionAudiencePerson},
+		{name: "switched on", after: standingOn(), audience: gen.AttentionAudienceOrchestrator},
+		{name: "passed on", before: standingOn(), after: standingOn(), passedOn: true, audience: gen.AttentionAudiencePerson, reason: gen.PersonReasonPassedOn},
+	} {
+		wait := waits(t, nil, engine.ReasonRunFailed, tc.before).Task
+		if tc.passedOn {
+			c := cmd(engine.CmdPassOn)
+			c.Reason, c.Standing = "Decide the scope.", tc.before
+			wait = decide(t, wait, flow(), c).Task
+		}
+		deferred := cmd(engine.CmdDefer)
+		deferred.Standing = tc.before
+		activate := cmd(engine.CmdActivate)
+		activate.Standing = tc.after
+		back := decide(t, decide(t, wait, flow(), deferred).Task, flow(), activate)
+		if back.Task.AttentionAudience != tc.audience || reasonOf(back.Task.PersonReason) != tc.reason || !back.Effects.Inbox {
+			t.Errorf("%s: %s %q, want %s %q", tc.name, back.Task.AttentionAudience, reasonOf(back.Task.PersonReason), tc.audience, tc.reason)
+		}
+	}
+}
+
 func TestReassign(t *testing.T) {
 	t.Parallel()
 	step := human("ask", gen.Answers)

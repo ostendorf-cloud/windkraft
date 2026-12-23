@@ -10,7 +10,8 @@ ALTER TABLE tasks ADD CONSTRAINT tasks_attention_audience_check CHECK (attention
 
 ALTER TABLE tasks RENAME COLUMN escalation_reason TO passed_on_reason;
 ALTER TABLE tasks RENAME CONSTRAINT tasks_escalation_reason_check TO tasks_passed_on_reason_check;
--- Why a waiting item needs a person. Null while the orchestrator is off.
+-- Why a waiting item needs a person. While the orchestrator is off, 'authority'
+-- is never set and an item without another reason has null.
 ALTER TABLE tasks ADD COLUMN person_reason text
     CHECK (person_reason IN ('passed_on', 'action', 'person_only', 'limit', 'authority'));
 UPDATE tasks SET person_reason = 'passed_on' WHERE passed_on_reason IS NOT NULL;

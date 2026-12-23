@@ -66,8 +66,8 @@ type waitingItem struct {
 }
 
 // whoActs says who acts next on an item, and why it needs a person. The first
-// rule that fits wins. The reason is nil for the orchestrator and while it is
-// off.
+// rule that fits wins. The reason is nil for the orchestrator. While it is off,
+// the reason is never authority, and an item without another reason has nil.
 func (s Standing) whoActs(i waitingItem) (gen.AttentionAudience, *gen.PersonReason) {
 	person := func(r gen.PersonReason) (gen.AttentionAudience, *gen.PersonReason) {
 		return gen.AttentionAudiencePerson, &r

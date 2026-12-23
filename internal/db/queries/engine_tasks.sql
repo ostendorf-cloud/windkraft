@@ -345,8 +345,7 @@ LEFT JOIN human_requests hr ON hr.task_id = t.id AND hr.closed_at IS NULL
 WHERE t.id = ANY(@ids::uuid[])
   AND (t.state = 'needs_attention' OR (t.state = 'active' AND t.step_status = 'waiting_for_person'));
 
--- The waiting items the orchestrator has, with what decides whether it may keep
--- them.
+-- The IDs of the waiting items the orchestrator has.
 -- name: ListOrchestratorItems :many
 SELECT id FROM tasks
 WHERE attention_audience = 'orchestrator'

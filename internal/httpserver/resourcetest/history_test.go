@@ -322,11 +322,11 @@ func TestStaysReadTheOpenStayLastWhenTheClockStepsBack(t *testing.T) {
 	task := e.newTask(project.Id, "t")
 	e.exec("DELETE FROM task_stays")
 	e.exec(`INSERT INTO task_stays (id, task_id, state, step_key, step_status, audience, started_at, ended_at)
-		VALUES ('00000000-0000-7000-8000-000000000001', $1, 'active', 'build', 'waiting_for_person', 'owner', now(), NULL),
-		       ('00000000-0000-7000-8000-000000000002', $1, 'active', 'build', 'waiting_for_person', 'operator', now(), now())`, task.Id)
+		VALUES ('00000000-0000-7000-8000-000000000001', $1, 'active', 'build', 'waiting_for_person', 'person', now(), NULL),
+		       ('00000000-0000-7000-8000-000000000002', $1, 'active', 'build', 'waiting_for_person', 'orchestrator', now(), now())`, task.Id)
 
 	e.wantStays(task.Id, "active/waiting_for_person/", "active/waiting_for_person/*")
-	if got, want := e.audiences(task.Id), []string{"build operator", "build owner*"}; !slices.Equal(got, want) {
+	if got, want := e.audiences(task.Id), []string{"build orchestrator", "build person*"}; !slices.Equal(got, want) {
 		t.Errorf("audiences = %q, want %q", got, want)
 	}
 }

@@ -165,7 +165,7 @@ func (w *world) deliveryStatus() (status string, attempts int, next time.Time, l
 	return status, attempts, next, lastError
 }
 
-func TestOperatorDeliveriesRequireOptIn(t *testing.T) {
+func TestOrchestratorDeliveriesRequireOptIn(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	a, b := w.user(), w.user()
@@ -547,9 +547,9 @@ func TestADeliveryOfAnUnknownChannelFails(t *testing.T) {
 	}
 }
 
-// A message about a runner goes to the push of the users who take operator
+// A message about a runner goes to the push of the users who take orchestrator
 // items, and to no webhook of a user.
-func TestARunnerThatIsNotReadyIsPushedToOperatorsOnly(t *testing.T) {
+func TestARunnerThatIsNotReadyIsPushedToOptedInUsersOnly(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	a, b := w.user(), w.user()
@@ -572,7 +572,7 @@ func TestARunnerThatIsNotReadyIsPushedToOperatorsOnly(t *testing.T) {
 	}
 	if total, push := w.count("SELECT count(*) FROM notification_deliveries"), w.count(`SELECT count(*) FROM notification_deliveries d
 		JOIN users u ON d.user_id = u.id WHERE u.notify_orchestrator AND d.channel = 'push'`); total != 1 || push != 1 {
-		t.Fatalf("deliveries = %d, pushes to the operator = %d", total, push)
+		t.Fatalf("deliveries = %d, pushes to the orchestrator = %d", total, push)
 	}
 	if err := s.Release(t.Context()); err != nil {
 		t.Fatal(err)

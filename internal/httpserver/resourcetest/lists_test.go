@@ -174,9 +174,9 @@ func TestInbox(t *testing.T) {
 		t.Fatalf("escalation = %+v", got)
 	}
 	expectProblem(t, e.do(http.MethodPost, path, body), http.StatusConflict, gen.InvalidState)
-	operators := decode[gen.InboxList](t, e.do(http.MethodGet, "/inbox?audience=orchestrator", nil), http.StatusOK)
-	if operators.Total != 0 || len(operators.Items) != 0 {
-		t.Errorf("remaining operator tasks = %+v", operators)
+	orchestrators := decode[gen.InboxList](t, e.do(http.MethodGet, "/inbox?audience=orchestrator", nil), http.StatusOK)
+	if orchestrators.Total != 0 || len(orchestrators.Items) != 0 {
+		t.Errorf("remaining items of the orchestrator = %+v", orchestrators)
 	}
 	e.apply(attention.Id, engine.Command{Kind: engine.CmdRetry})
 	e.apply(attention.Id, engine.Command{Kind: engine.CmdAttention, Reason: "run_failed"})

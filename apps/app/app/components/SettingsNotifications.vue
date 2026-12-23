@@ -13,12 +13,12 @@ const preferences = useQuery({
 const current = computed(() => preferences.data.value)
 const away = computed(() => runningAbsence(current.value?.away_until))
 
-// Every save sends the whole object: what the server holds, with the change.
 // While the orchestrator is off nothing is with it, so there is nothing to choose.
 const orchestrator = useOrchestratorQuery()
 const withOrchestrator = computed(
   () => orchestrator.status.value !== 'pending' && orchestrator.data.value?.mode !== 'off',
 )
+// Every save sends the whole object: what the server holds, with the change.
 const save = useMutation({
   mutation: async (change: Partial<Schemas['NotificationPreferences']>) => {
     const before = current.value
