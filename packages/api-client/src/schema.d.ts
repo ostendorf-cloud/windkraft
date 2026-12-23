@@ -3754,7 +3754,7 @@ export interface components {
         Task: components["schemas"]["TaskSummary"] & {
             /** @description The description cannot change, because the task stands on a step only a person approves. */
             description_locked: boolean;
-            /** @description Why the task was canceled, when a person said so. */
+            /** @description Why the task was canceled, when a person said so or Triage closed it as a duplicate. */
             cancel_reason?: (string & components["schemas"]["CancelReason"]) | null;
             /**
              * Format: uuid

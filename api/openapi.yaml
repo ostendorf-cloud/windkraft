@@ -4652,7 +4652,7 @@ components:
               allOf: [{ $ref: "#/components/schemas/CancelReason" }]
               type: string
               nullable: true
-              description: Why the task was canceled, when a person said so.
+              description: Why the task was canceled, when a person said so or Triage closed it as a duplicate.
             workflow_id:
               type: string
               format: uuid

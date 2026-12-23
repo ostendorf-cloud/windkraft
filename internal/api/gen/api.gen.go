@@ -6180,7 +6180,7 @@ type Task struct {
 	// BranchPushed The branch reached the remote. The name cannot change any more.
 	BranchPushed bool `json:"branch_pushed"`
 
-	// CancelReason Why the task was canceled, when a person said so.
+	// CancelReason Why the task was canceled, when a person said so or Triage closed it as a duplicate.
 	CancelReason *CancelReason `json:"cancel_reason"`
 
 	// CheckLimitedUntil The check of this step waits for the API limit of GitHub until this time.
