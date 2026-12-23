@@ -150,7 +150,9 @@ test('the limit charts follow the account filter', async ({ page }) => {
   await expect(week.getByTestId('usage-week-missing').getByRole('listitem')).toHaveCount(1)
   await expect(week.getByTestId('usage-week-chart')).toHaveCount(0)
   await expect(page.getByTestId('usage-five-hour').getByTestId('limit-line')).toHaveCount(1)
-  expect(requests.map((url) => new URL(url).searchParams.get('window')).sort()).toEqual(['five_hour', 'week'])
+  // The page reads everything again when the event stream opens, so a window may be asked for twice.
+  const windows = new Set(requests.map((url) => new URL(url).searchParams.get('window')))
+  expect([...windows].sort()).toEqual(['five_hour', 'week'])
   expect(requests.every((url) => url.includes('account=team') && !url.includes('project='))).toBe(true)
 })
 
