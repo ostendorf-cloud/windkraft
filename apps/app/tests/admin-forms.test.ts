@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import type { Schemas } from '@windkraft/api-client'
 import {
   emptySlots,
+  defaultWorkflowId,
   projectBody,
   providerCreateBody,
   providerPatchBody,
@@ -30,6 +31,20 @@ const project: ProjectValues = {
   workflow_id: 'w1',
   runner_ids: [],
 }
+
+describe('defaultWorkflowId', () => {
+  const item = (id: string, name: string, built_in = true) => ({ id, name, built_in })
+
+  it('takes the built-in Default, not the first entry', () => {
+    const list = [item('1', 'Audit', false), item('2', 'Concept'), item('3', 'Default')]
+    expect(defaultWorkflowId(list)).toBe('3')
+  })
+
+  it('takes the first entry when the built-in Default is missing', () => {
+    expect(defaultWorkflowId([item('1', 'Concept'), item('2', 'Default', false)])).toBe('1')
+    expect(defaultWorkflowId([])).toBe('')
+  })
+})
 
 describe('validateProject', () => {
   it('accepts a complete project', () => {

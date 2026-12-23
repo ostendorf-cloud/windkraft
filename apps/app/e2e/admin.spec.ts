@@ -93,6 +93,14 @@ test.describe('projects', () => {
     await expect(page.getByText('git@github.com:example/docs.git')).toBeVisible()
   })
 
+  test('a new project starts with Default, which is not first in the list', async ({ page }) => {
+    await page.goto('/en-US/projects')
+    await page.getByRole('button', { name: 'New project' }).first().click()
+    const workflow = page.getByRole('dialog', { name: 'New project' }).getByLabel('Workflow')
+    await expect(workflow.locator('option').first()).toHaveText('Concept')
+    await expect(workflow.locator('option:checked')).toHaveText('Default')
+  })
+
   test('a project is edited and the runners are chosen', async ({ page }) => {
     await page.goto('/en-US/projects')
     await page.getByRole('button', { name: 'Edit' }).click()

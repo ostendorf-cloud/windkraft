@@ -191,7 +191,8 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 	return nil
 }
 
-// pinRevision pins a task without one to the newest revision of its workflow. The share lock keeps the workflow from being deleted.
+// pinRevision pins a task without one to the newest revision of its workflow.
+// The share lock keeps the workflow from being deleted.
 func pinRevision(ctx context.Context, q *sqlcgen.Queries, taskID uuid.UUID) error {
 	revision, err := q.LockWorkflowOfTask(ctx, taskID)
 	if db.IsNoRows(err) {
