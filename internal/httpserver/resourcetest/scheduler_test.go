@@ -36,13 +36,14 @@ func TestSchedulerStartsRunsInTheOrderOfTheContract(t *testing.T) {
 	e.runnerOf("r1", "personal", 3, true)
 
 	low := e.taskOfPriority(project.Id, "low and oldest", "low")
-	b := e.taskOfPriority(project.Id, "normal new", "normal")
+	younger := e.taskOfPriority(project.Id, "normal younger", "normal")
 	c := e.taskOfPriority(project.Id, "normal that ran before", "normal")
 	urgent := e.taskOfPriority(project.Id, "urgent", "urgent")
-	younger := e.taskOfPriority(project.Id, "normal younger", "normal")
+	b := e.taskOfPriority(project.Id, "normal new", "normal")
 	for _, task := range []gen.Task{low, b, c, urgent, younger} {
 		e.apply(task.Id, engine.Command{Kind: engine.CmdStart})
 	}
+	e.oldestFirst(low, b, c, urgent, younger)
 	// Task c ran before: it has a session already.
 	e.exec(`WITH s AS (
 			INSERT INTO sessions (task_id, step_key, step_name, runner_id, account, agent_type, model)

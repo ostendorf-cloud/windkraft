@@ -136,9 +136,11 @@ func TestPlacementFollowsTheOrderOfTheChoicesThenTheQuota(t *testing.T) {
 	e.quota("codex-low", 30)
 	e.quota("codex-high", 80)
 
-	first := e.started(project.Id)
-	second := e.started(project.Id)
+	// Created in the opposite order, so that only the times decide.
 	third := e.started(project.Id)
+	second := e.started(project.Id)
+	first := e.started(project.Id)
+	e.oldestFirst(first, second, third)
 	e.tick()
 
 	// The order of the choices wins over a better quota: codex comes before claude.
