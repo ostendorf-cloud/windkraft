@@ -94,7 +94,7 @@ func TestUpdateBumpsOnlyWhatChanged(t *testing.T) {
 	var installs, downloads int
 	for _, c := range got {
 		switch {
-		case strings.HasPrefix(c, "DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 update"):
+		case strings.HasPrefix(c, "DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 update"), c == "apt-mark hold claude-code":
 		case strings.HasPrefix(c, "DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install"):
 			installs++
 			if !strings.Contains(c, "gh=99.0.0") {

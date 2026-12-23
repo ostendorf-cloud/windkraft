@@ -483,6 +483,7 @@ func (st *state) packagesStayCheck(context.Context) (bool, string, error) {
 		fmt.Fprintf(&b, " %s", p.Name)
 	}
 	b.WriteString(", the packages of the distribution and the libraries of Chromium that the setup installed.\n")
+	fmt.Fprintf(&b, "The setup holds %[1]s: run apt-mark unhold %[1]s before you remove it.\n", claudePackage)
 	b.WriteString("Remove the packages with apt-get remove, then the files above.\n")
 	// The hardening stays: a removal must not open a machine again without being asked.
 	b.WriteString("The hardening stays too. To undo it:\n")
