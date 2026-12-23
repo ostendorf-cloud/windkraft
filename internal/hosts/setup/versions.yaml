@@ -42,7 +42,7 @@ packages:
   # renovate: datasource=deb depName=gh registryUrl=https://cli.github.com/packages?suite=stable&components=main&binaryArch=amd64
   - { name: gh, version: "2.108.0" }
   # renovate: datasource=deb depName=mise registryUrl=https://mise.jdx.dev/deb?suite=stable&components=main&binaryArch=amd64
-  - { name: mise, version: "2026.12.15" }
+  - { name: mise, version: "2026.12.16" }
 
 # Packages of the distribution. They are not pinned: the versions differ per
 # release (Debian 12 and 13, Ubuntu 22.04, 24.04 and 26.04) and the security updates
