@@ -77,9 +77,48 @@ func newFake(t *testing.T) (*fakeServer, *httptest.Server) {
 		}
 		f.tasks = append(f.tasks, summary(n, id, "Task "+pad(n)))
 	}
-	srv := httptest.NewServer(http.HandlerFunc(f.serve))
+	// Another process on the host can call a loopback port that the fake got.
+	// Only the client of this test knows the prefix, so the fake records no other request.
+	prefix := "/fake-" + uuid.NewString()
+	api := http.StripPrefix(prefix, http.HandlerFunc(f.serve))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, prefix+"/") {
+			// No other header: Authorization can hold a token.
+			t.Logf("fake server: rejected stray request %s %q, User-Agent %q", r.Method, r.URL.Path, r.UserAgent())
+			http.NotFound(w, r)
+			return
+		}
+		api.ServeHTTP(w, r)
+	}))
 	t.Cleanup(srv.Close)
+	srv.URL += prefix
 	return f, srv
+}
+
+func TestFakeServerRejectsStrayRequests(t *testing.T) {
+	t.Parallel()
+	f, srv := newFake(t)
+
+	// Another run of these tests sends the same token, to the port without the prefix.
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://"+srv.Listener.Addr().String()+"/v1/projects", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+secret)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := res.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if res.StatusCode != http.StatusNotFound || f.count() != 0 {
+		t.Fatalf("stray request: status %d, %d requests recorded, want 404 and 0", res.StatusCode, f.count())
+	}
+
+	if got := run(t, envFor(srv), "", "projects", "list"); got.code != 0 || f.count() == 0 {
+		t.Fatalf("projects list: exit %d, %d requests recorded, stderr %q", got.code, f.count(), got.errOut)
+	}
 }
 
 func pad(n int) string { return fmt.Sprintf("%06d", n) }
