@@ -21,6 +21,7 @@ const opinion = (number: number, more: Partial<Schemas['Opinion']> = {}): Schema
   left_out: null,
   text: 'I would do it. <script>window.__opinion = 1</script><img src=x onerror="window.__opinion = 1">',
   detail: null,
+  reaction_run: null,
   session_id: null,
   cost_usd: 0.5,
   ...more,
@@ -33,15 +34,15 @@ const round = (more: Partial<Round> = {}): Round => ({
   stage: 'recommendation',
   requested_by: { id: taskId(900), github_login: 'octocat', name: 'Mona Lisa', avatar_url: '' },
   opinions: [
-    opinion(1),
-    opinion(2),
+    opinion(1, { reaction_run: { state: 'running', left_out: null, detail: null } }),
+    opinion(2, { reaction_run: { state: 'left_out', left_out: 'stopped', detail: null } }),
     opinion(3, { state: 'left_out', left_out: 'limit', text: null, detail: 'Every account is at a limit.' }),
   ],
-  agreed: ['Answer 429.'],
+  agreed: ['Answer `429`.'],
   disputed: [
     {
       id: 'p1',
-      statement: 'It needs a setting.',
+      statement: `It needs a setting for ${long}.`,
       positions: [
         { number: 1, position: 'A fixed number is enough.', reaction: 'disagree', reason: 'Load differs.' },
         { number: 2, position: 'Every installation needs its own.', reaction: null, reason: null },
@@ -79,15 +80,16 @@ test('a round is started with two models and shows as running', async ({ page })
   await section.getByRole('button', { name: 'Ask several models' }).click()
 
   const dialog = page.getByRole('dialog')
-  await expect(dialog.getByTestId('opinion-price')).toContainText('2 models: 3 runs, up to 6')
   await expect(dialog.getByRole('link', { name: 'Open settings' })).toBeVisible()
-  await dialog.getByRole('button', { name: 'Remove model 2' }).click()
+  await expect(dialog.getByRole('group')).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Add model' }).click()
   await dialog.getByRole('button', { name: 'Start the round' }).click()
   await expect(dialog.getByRole('alert')).toHaveText('Choose at least 2 models.')
   await dialog.getByRole('button', { name: 'Add model' }).click()
   await dialog.getByRole('button', { name: 'Start the round' }).click()
   await expect(dialog.getByRole('alert')).toHaveText('Two models are the same. Change or remove one.')
   await dialog.getByRole('group', { name: 'Model 2' }).getByLabel('Model', { exact: true }).fill('opus')
+  await expect(dialog.getByTestId('opinion-price')).toContainText('2 models: 3 runs, up to 6')
   await dialog.getByRole('button', { name: 'Start the round' }).click()
   await expect(dialog).toBeHidden()
 
@@ -100,9 +102,11 @@ test('a finished round shows the dispute, the recommendation and who was left ou
   await answer(page, [round()])
   await page.goto(`/en-US/tasks/${taskId(1)}`)
   const section = page.getByTestId('task-opinions')
-  await expect(section.getByTestId('opinion-disputed')).toContainText('It needs a setting.')
+  await expect(section.getByTestId('opinion-disputed')).toContainText('It needs a setting')
   await expect(section.getByTestId('opinion-disputed')).toContainText('Disagrees')
   await expect(section.getByTestId('opinion-agreed')).toContainText('Answer 429.')
+  await expect(section.getByTestId('opinion-agreed').locator('code')).toHaveText('429')
+  await expect(section.getByTestId('opinion-models')).toContainText('Its run was stopped.')
   await expect(section.getByTestId('opinion-recommendation')).toContainText('Make it a setting.')
   await expect(section.getByTestId('opinion-decision')).toContainText('Whether to start now.')
   await expect(section.getByTestId('opinion-models')).toContainText('Its accounts are at a limit.')
@@ -150,6 +154,7 @@ test('long model names stay inside their rows at phone width, in German and dark
 
   await section.getByRole('button', { name: 'Mehrere Modelle fragen' }).click()
   const dialog = page.getByRole('dialog')
+  await dialog.getByRole('button', { name: 'Modell hinzufügen' }).click()
   await expect(dialog.getByRole('group', { name: 'Modell 1' })).toBeVisible()
   expect(await dialog.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0)
 })

@@ -13,15 +13,9 @@ export function opinionRuns(models: number): { runs: number; max: number } {
   return { runs: models + 1, max: 2 * models + 2 }
 }
 
-/** The models of a new form: those of the setting, else two that differ. */
+/** The models of a new form: those of the setting. Without one it is empty: a person chooses what a round costs. */
 export function initialModels(runs: readonly Schemas['RunChoice'][] | undefined): ChoiceValues[] {
-  if (runs && runs.length > 0) return runs.map(choiceValues)
-  return (['claude', 'codex'] as const).map((provider) => ({
-    provider,
-    account: '',
-    model: '',
-    thinking: '',
-  }))
+  return runs?.map(choiceValues) ?? []
 }
 
 /**

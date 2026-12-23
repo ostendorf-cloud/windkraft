@@ -2891,6 +2891,7 @@
       "failed": "Fehlgeschlagen",
       "left_out": "Ausgelassen"
     },
+    "reactionRun": "Reaktion",
     "leftOut": {
       "limit": "Seine Konten sind an einem Limit.",
       "no_account": "Kein Konto kann es ausführen.",

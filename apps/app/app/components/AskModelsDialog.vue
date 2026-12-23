@@ -18,6 +18,7 @@ const failure = ref<string | null>(null)
 const busy = ref(false)
 const form = ref<{ focusInvalid: () => void }>()
 const runs = computed(() => opinionRuns(models.value.length))
+const loadFailure = computed(() => (settings.error.value ? failureText(settings.error.value, t) : null))
 const hasSetting = computed(() => (settings.data.value?.opinion_runs?.length ?? 0) > 0)
 
 // Every opening starts from the setting. It fills the form once it is there.
@@ -69,7 +70,7 @@ async function submit() {
     :description="t('opinions.askText')"
     :submit-label="t('opinions.start')"
     :busy="busy || !filled"
-    :failure="failure"
+    :failure="failure ?? loadFailure"
     @submit="submit"
   >
     <p v-if="filled && !hasSetting" class="text-sm text-muted-foreground">
@@ -79,7 +80,11 @@ async function submit() {
       }}</NuxtLink>
     </p>
     <OpinionModels v-model="models" field="models" :errors="errors" />
-    <p class="text-sm text-muted-foreground" data-testid="opinion-price">
+    <p
+      v-if="models.length >= minOpinionModels"
+      class="text-sm text-muted-foreground"
+      data-testid="opinion-price"
+    >
       {{ t('opinions.price', { models: models.length, runs: runs.runs, max: runs.max }) }}
     </p>
   </FormDialog>

@@ -19,10 +19,9 @@ describe('initialModels', () => {
       { provider: 'codex', account: '', model: 'x', thinking: '' },
     ])
   })
-  it('starts with two different models without a setting', () => {
-    const models = initialModels([])
-    expect(models).toHaveLength(2)
-    expect(validateModels('models', models, [])).toEqual({})
+  it('starts empty without a setting', () => {
+    expect(initialModels([])).toEqual([])
+    expect(initialModels(undefined)).toEqual([])
   })
 })
 

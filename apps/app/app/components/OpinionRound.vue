@@ -44,16 +44,18 @@ function cost(value: number | null): string {
       <p class="text-sm font-semibold">{{ t('opinions.disputed') }}</p>
       <ul class="flex flex-col gap-2">
         <li v-for="point in round.disputed" :key="point.id" class="min-w-0 rounded-md border p-3">
-          <p class="text-sm font-medium wrap-anywhere">{{ point.statement }}</p>
+          <MarkdownText class="min-w-0 font-medium wrap-anywhere!" :source="point.statement" />
           <dl class="mt-2 flex flex-col gap-2 text-sm">
             <div v-for="position in point.positions" :key="position.number" class="min-w-0">
               <dt class="wrap-anywhere text-muted-foreground">{{ names.get(position.number) }}</dt>
-              <dd class="wrap-anywhere">
-                {{ position.position }}
-                <span v-if="position.reaction" class="block">
-                  <UiBadge variant="outline">{{ t(`opinions.reaction.${position.reaction}`) }}</UiBadge>
-                  {{ position.reason }}
-                </span>
+              <dd class="flex min-w-0 flex-col gap-1">
+                <MarkdownText class="wrap-anywhere!" :source="position.position" />
+                <template v-if="position.reaction">
+                  <div>
+                    <UiBadge variant="outline">{{ t(`opinions.reaction.${position.reaction}`) }}</UiBadge>
+                  </div>
+                  <MarkdownText v-if="position.reason" class="wrap-anywhere!" :source="position.reason" />
+                </template>
               </dd>
             </div>
           </dl>
@@ -64,17 +66,19 @@ function cost(value: number | null): string {
     <div v-if="round.agreed.length" class="flex min-w-0 flex-col gap-1" data-testid="opinion-agreed">
       <p class="text-sm font-semibold">{{ t('opinions.agreed') }}</p>
       <ul class="list-disc pl-5 text-sm">
-        <li v-for="(statement, index) in round.agreed" :key="index" class="wrap-anywhere">{{ statement }}</li>
+        <li v-for="(statement, index) in round.agreed" :key="index">
+          <MarkdownText class="wrap-anywhere!" :source="statement" />
+        </li>
       </ul>
     </div>
 
     <div v-if="round.recommendation" class="flex min-w-0 flex-col gap-1" data-testid="opinion-recommendation">
       <p class="text-sm font-semibold">{{ t('opinions.recommendation') }}</p>
-      <MarkdownText :source="round.recommendation" />
+      <MarkdownText class="wrap-anywhere!" :source="round.recommendation" />
     </div>
     <div v-if="round.decision" class="flex min-w-0 flex-col gap-1" data-testid="opinion-decision">
       <p class="text-sm font-semibold">{{ t('opinions.decision') }}</p>
-      <MarkdownText :source="round.decision" />
+      <MarkdownText class="wrap-anywhere!" :source="round.decision" />
     </div>
 
     <div class="flex min-w-0 flex-col gap-2" data-testid="opinion-models">
@@ -102,9 +106,23 @@ function cost(value: number | null): string {
           <p v-if="opinion.detail" class="mt-1 text-sm wrap-anywhere text-muted-foreground">
             {{ opinion.detail }}
           </p>
+          <div v-if="opinion.reaction_run" class="mt-1 flex min-w-0 flex-col gap-1 text-sm">
+            <div class="flex flex-wrap items-center gap-2">
+              <span>{{ t('opinions.reactionRun') }}</span>
+              <UiBadge :variant="opinion.reaction_run.state === 'left_out' ? 'destructive' : 'secondary'">
+                {{ t(`opinions.run.${opinion.reaction_run.state}`) }}
+              </UiBadge>
+            </div>
+            <p v-if="opinion.reaction_run.left_out">
+              {{ t(`opinions.leftOut.${opinion.reaction_run.left_out}`) }}
+            </p>
+            <p v-if="opinion.reaction_run.detail" class="wrap-anywhere text-muted-foreground">
+              {{ opinion.reaction_run.detail }}
+            </p>
+          </div>
           <details v-if="opinion.text" class="mt-2 min-w-0">
             <summary class="cursor-pointer text-sm">{{ t('opinions.fullText') }}</summary>
-            <MarkdownText class="mt-2" :source="opinion.text" />
+            <MarkdownText class="mt-2 wrap-anywhere!" :source="opinion.text" />
           </details>
         </li>
         <li v-for="run in round.summary_runs" :key="run.kind" class="min-w-0 rounded-md border p-3">

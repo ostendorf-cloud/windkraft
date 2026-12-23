@@ -2891,6 +2891,7 @@
       "failed": "Failed",
       "left_out": "Left out"
     },
+    "reactionRun": "Reaction",
     "leftOut": {
       "limit": "Its accounts are at a limit.",
       "no_account": "No account can run it.",
