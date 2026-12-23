@@ -154,9 +154,10 @@ func (c *Client) look(ctx context.Context, owner, repo, branch string) (Head, er
 	var status *statusError
 	switch {
 	case errors.As(err, &status) && status.status == http.StatusNotFound:
+		c.forgetRefused(owner, repo, err)
 		return Head{}, errors.New("the default branch does not exist on GitHub")
-	case errors.As(err, &status) && status.status == http.StatusUnauthorized:
-		c.forget(owner, repo)
+	case errors.As(err, &status):
+		c.forgetRefused(owner, repo, err)
 		return Head{}, err
 	case err != nil:
 		return Head{}, err
@@ -176,6 +177,7 @@ func (c *Client) look(ctx context.Context, owner, repo, branch string) (Head, er
 		}
 		path := base + "/commits/" + head.SHA + "/check-runs?filter=latest&per_page=100&page=" + strconv.Itoa(page)
 		if err := c.do(ctx, http.MethodGet, path, token, nil, &out, "the check runs"); err != nil {
+			c.forgetRefused(owner, repo, err)
 			return Head{}, err
 		}
 		for _, r := range out.CheckRuns {
@@ -196,6 +198,15 @@ func validSHA(s string) bool {
 		return false
 	}
 	return strings.Trim(s, "0123456789abcdef") == ""
+}
+
+// forgetRefused drops the token after an answer that a removed App gets too, so
+// the next look asks for the installation again.
+func (c *Client) forgetRefused(owner, repo string, err error) {
+	var status *statusError
+	if errors.As(err, &status) && (status.status == http.StatusUnauthorized || status.status == http.StatusNotFound) {
+		c.forget(owner, repo)
+	}
 }
 
 func (c *Client) forget(owner, repo string) {

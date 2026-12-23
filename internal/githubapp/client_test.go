@@ -29,6 +29,8 @@ type stub struct {
 	tokens    atomic.Int32
 	requests  atomic.Int32
 	runs      int
+	// refuseRuns is the status of every answer to the check runs, when set.
+	refuseRuns int
 }
 
 func (s *stub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -67,6 +69,8 @@ func (s *stub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 	case r.URL.Path == "/repos/o/r/git/ref/heads/release/1":
 		_, _ = w.Write([]byte(`{"object":{"sha":"0123456789abcdef"}}`))
+	case r.URL.Path == "/repos/o/r/commits/0123456789abcdef/check-runs" && s.refuseRuns != 0:
+		w.WriteHeader(s.refuseRuns)
 	case r.URL.Path == "/repos/o/r/commits/0123456789abcdef/check-runs":
 		if r.URL.Query().Get("filter") != "latest" || r.URL.Query().Get("per_page") != "100" {
 			s.t.Errorf("query = %s", r.URL.RawQuery)
@@ -127,6 +131,35 @@ func TestLookNotInstalled(t *testing.T) {
 	s.installed = false
 	if _, err := c.Look(context.Background(), "o", "r", "main"); !errors.Is(err, ErrNotInstalled) {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// An App that was removed after the token was made is found on the next look,
+// not only when the token ends.
+func TestLookFindsARemovedAppOnTheNextLook(t *testing.T) {
+	t.Parallel()
+	for name, refuse := range map[string]struct {
+		branch string
+		runs   int
+	}{
+		"404 for the branch":     {branch: "gone"},
+		"404 for the check runs": {branch: "release/1", runs: http.StatusNotFound},
+		"401 for the check runs": {branch: "release/1", runs: http.StatusUnauthorized},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, c := newStub(t)
+			if _, err := c.Look(context.Background(), "o", "r", "release/1"); err != nil {
+				t.Fatal(err)
+			}
+			s.installed, s.refuseRuns = false, refuse.runs
+			if _, err := c.Look(context.Background(), "o", "r", refuse.branch); err == nil {
+				t.Fatal("want the refused answer")
+			}
+			if _, err := c.Look(context.Background(), "o", "r", refuse.branch); !errors.Is(err, ErrNotInstalled) {
+				t.Fatalf("err = %v", err)
+			}
+		})
 	}
 }
 
