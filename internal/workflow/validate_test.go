@@ -372,6 +372,17 @@ func TestTheBuiltinStepsNeverAssumeAMotive(t *testing.T) {
 	}
 }
 
+func TestTheConceptStepNeverAssumesAMotive(t *testing.T) {
+	t.Parallel()
+
+	const rule = "Never write a reason or a motive of a person that they did not give"
+	for _, s := range builtin(t, workflow.BuiltinConcept).Steps {
+		if s.Agent != nil && !strings.Contains(s.Agent.Instruction, rule) {
+			t.Errorf("the step %s of concept lacks %q", s.Key, rule)
+		}
+	}
+}
+
 func TestThePlanStepRebasesAndNeverMerges(t *testing.T) {
 	t.Parallel()
 
@@ -611,7 +622,7 @@ func TestTheBuiltinStepsLeaveACheckTheHostCannotRunToCI(t *testing.T) {
 func TestNoBuiltinTextNamesASkillsDirectory(t *testing.T) {
 	t.Parallel()
 
-	for _, key := range []string{workflow.BuiltinDefault, workflow.BuiltinWaitForMerge} {
+	for _, key := range []string{workflow.BuiltinDefault, workflow.BuiltinWaitForMerge, workflow.BuiltinConcept} {
 		w := builtin(t, key)
 		texts := []string{w.Rules}
 		for _, s := range w.Steps {
@@ -637,7 +648,7 @@ func TestAnExportOfABuiltinImportsAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	schema := spec.Components.Schemas["WorkflowWrite"]
-	for _, key := range []string{workflow.BuiltinDefault, workflow.BuiltinWaitForMerge} {
+	for _, key := range []string{workflow.BuiltinDefault, workflow.BuiltinWaitForMerge, workflow.BuiltinConcept} {
 		w := builtin(t, key)
 		data, err := workflow.ExportYAML(w.Name, w.Rules, w.Steps)
 		if err != nil {
@@ -748,5 +759,64 @@ func TestPersonOnlyNeedsAnApprovalThatNoTaskSkips(t *testing.T) {
 				t.Errorf("(-want +got):\n%s", diff)
 			}
 		})
+	}
+}
+
+func TestTheBuiltinConceptWorkflow(t *testing.T) {
+	t.Parallel()
+	concept := builtin(t, workflow.BuiltinConcept)
+	if concept.Name != workflow.ConceptWorkflowName || concept.Rules != builtin(t, workflow.BuiltinDefault).Rules {
+		t.Errorf("name = %s, or the rules differ from those of Default", concept.Name)
+	}
+	var got []string
+	for _, s := range concept.Steps {
+		line := s.Key + " " + s.Name + " " + string(s.Type)
+		for _, o := range s.Outcomes {
+			line += " " + o.Key + ">" + o.To
+		}
+		if a := s.Agent; a != nil {
+			if *a.ResultSchema != gen.Judgment || !*a.ReadOtherRepositories || a.Run != nil || a.Fallbacks != nil {
+				t.Errorf("agent step %s = %+v", s.Key, a)
+			}
+			if !strings.Contains(a.Instruction, "Do not change files and do not create branches, commits, pull requests or tasks.") {
+				t.Errorf("step %s does not forbid changes", s.Key)
+			}
+		}
+		if h := s.Human; h != nil {
+			line += " " + string(h.Kind)
+			if *h.PersonOnly {
+				line += " person_only"
+			}
+			if *h.SkipWithoutQuestions {
+				line += " skip_without_questions"
+			}
+		}
+		got = append(got, line)
+	}
+	want := []string{
+		"research Research agent questions>answers no_questions>concept",
+		"answers Answers human answered>next answers skip_without_questions",
+		"concept Concept agent written>next",
+		"concept_approval Concept approval human approve>done reject>concept approval person_only",
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Fatalf("steps (-want +got):\n%s", diff)
+	}
+	text := concept.Steps[2].Agent.Instruction
+	last := 0
+	for _, part := range []string{"**Goal**", "**Acceptance criteria**", "**Out of scope**", "**Cost**", "**Projects**", "**Assumptions**"} {
+		i := strings.Index(text, part)
+		if i < last {
+			t.Errorf("the part %s is missing or out of order", part)
+		}
+		last = i
+	}
+
+	yaml, err := workflow.ExportYAML(concept.Name, concept.Rules, concept.Steps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(yaml), "person_only: true") {
+		t.Error("the export lacks person_only")
 	}
 }

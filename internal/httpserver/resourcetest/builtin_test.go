@@ -62,7 +62,7 @@ func TestInstallCreatesTheBuiltinWorkflowsOnce(t *testing.T) {
 
 	first := e.builtins()
 	again := e.builtins()
-	if len(first) != 2 || len(again) != 2 {
+	if len(first) != 3 || len(again) != 3 {
 		t.Fatalf("workflows = %+v", again)
 	}
 	for _, name := range []string{workflow.DefaultWorkflowName, workflow.WaitForMergeWorkflowName} {

@@ -17,10 +17,15 @@ const DefaultWorkflowName = "Default"
 // default, but a person merges the pull request.
 const WaitForMergeWorkflowName = "Wait for merge"
 
+// ConceptWorkflowName is the name of the built-in workflow that writes a
+// concept, which only a person approves.
+const ConceptWorkflowName = "Concept"
+
 // The stable keys of the built-in workflows. The database stores them.
 const (
 	BuiltinDefault      = "default"
 	BuiltinWaitForMerge = "wait_for_merge"
+	BuiltinConcept      = "concept"
 )
 
 // The built-in workflows come with the release, in the format of an import.
@@ -50,6 +55,8 @@ var builtins = sync.OnceValues(func() ([]Builtin, error) {
 	for _, f := range []struct{ key, file string }{
 		{BuiltinDefault, "builtin/default.yaml"},
 		{BuiltinWaitForMerge, "builtin/wait-for-merge.yaml"},
+		// Default stays first: ReleaseRules and builtinInstruction read it.
+		{BuiltinConcept, "builtin/concept.yaml"},
 	} {
 		data, err := builtinFiles.ReadFile(f.file)
 		if err != nil {

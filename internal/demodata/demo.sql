@@ -24,7 +24,7 @@ $$ SELECT now() + make_interval(mins => minutes) $$;
 CREATE FUNCTION pg_temp.hash(label text) RETURNS bytea LANGUAGE sql IMMUTABLE AS
 $$ SELECT sha256(convert_to(label, 'UTF8')) $$;
 
--- The two built-in workflows exist: `server demo-data` creates them first, like
+-- The built-in workflows exist: `server demo-data` creates them first, like
 -- `server serve` does.
 
 -- People ---------------------------------------------------------------------------------------
@@ -324,6 +324,10 @@ INSERT INTO tasks (id, project_id, title, description, priority, state, step_key
 (pg_temp.u(330), pg_temp.u(204), 'Last fix before the archive', 'The importer stops here.', 'low', 'done', NULL, 'research', NULL, pg_temp.u(402), 'user', pg_temp.u(101), NULL, NULL, pg_temp.ago(60*24*75), pg_temp.ago(60*24*80), pg_temp.ago(60*24*75), pg_temp.ago(60*24*74), NULL),
 (pg_temp.u(332), pg_temp.u(201), 'A description with more than 300 characters', repeat('This sentence makes the description longer than three hundred characters, on purpose. ', 5), 'normal', 'done', NULL, 'research', 'https://github.com/example-org/demo-api/pull/420', pg_temp.u(401), 'user', pg_temp.u(104), NULL, NULL, pg_temp.ago(60*24*4), pg_temp.ago(60*24*6), pg_temp.ago(60*24*4), pg_temp.ago(60*24*3), NULL);
 
+-- A concept task: it named the workflow Concept and waits for the approval that only a person gives.
+INSERT INTO tasks (id, project_id, title, description, priority, state, step_key, step_status, step_entered_at, created_by, created_by_user_id, state_changed_at, created_at, updated_at, workflow_id, attention_audience) VALUES
+(pg_temp.u(343), pg_temp.u(201), 'Concept: keys for partners of the public API', E'## Goal\n\nA partner calls the public API with a key of its own. Today every caller is anonymous.\n\n## Acceptance criteria\n\n- A person creates and revokes a key in the app.\n- A request with a key has a rate limit of its own.\n\n## Out of scope\n\nBilling partners by the request.\n\n## Cost\n\nAbout 4 runs, around 3 USD. An estimate from tasks of the same size. No running cost.\n\n## Projects\n\n- Demo API: the keys and the rate limit.\n- Shop frontend: no change.\n\n## Assumptions\n\n- A key does not expire, because nobody asked for it.', 'normal', 'active', 'concept_approval', 'waiting_for_person', pg_temp.ago(50), 'user', pg_temp.u(101), pg_temp.ago(50), pg_temp.ago(60*3), pg_temp.ago(50), (SELECT id FROM workflows WHERE builtin = 'concept'), 'owner');
+
 -- One task is held on Ready by a running one, and one carries a link an agent
 -- proposed.
 INSERT INTO task_dependencies (task_id, blocked_by_id, created_by, created_at) VALUES
@@ -363,7 +367,8 @@ INSERT INTO task_step_counters (task_id, step_key, visits, failures) VALUES
 (pg_temp.u(313), 'implement', 5, 0), (pg_temp.u(313), 'review', 5, 0),
 (pg_temp.u(312), 'implement', 2, 1),
 (pg_temp.u(321), 'research', 1, 0), (pg_temp.u(321), 'plan', 1, 0), (pg_temp.u(321), 'implement', 2, 0), (pg_temp.u(321), 'review', 1, 0), (pg_temp.u(321), 'ci', 2, 1),
-(pg_temp.u(306), 'implement', 1, 0);
+(pg_temp.u(306), 'implement', 1, 0),
+(pg_temp.u(343), 'research', 1, 0), (pg_temp.u(343), 'concept', 1, 0);
 
 -- Sources of incoming issues and their items ------------------------------------------------------
 
@@ -379,6 +384,7 @@ INSERT INTO incoming_items (id, source_id, kind, external_id, number_label, url,
 -- Sessions and runs ------------------------------------------------------------------------------------------------
 
 INSERT INTO sessions (id, task_id, initiative_id, step_key, step_name, runner_id, account, agent_type, model, ended, agent_session_id, created_at) VALUES
+(pg_temp.u(536), pg_temp.u(343), NULL, 'concept', 'Concept', pg_temp.u(401), 'team-anthropic', 'claude', 'opus', true, 'demo-agent-session-536', pg_temp.ago(62)),
 (pg_temp.u(501), pg_temp.u(306), NULL, 'implement', 'Implement', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', false, 'demo-agent-session-501', pg_temp.ago(20)),
 (pg_temp.u(502), pg_temp.u(307), NULL, 'research', 'Research', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', false, NULL, pg_temp.ago(1)),
 (pg_temp.u(503), pg_temp.u(321), NULL, 'research', 'Research', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', true, 'demo-agent-session-503', pg_temp.ago(60*24*9)),
@@ -403,6 +409,8 @@ INSERT INTO sessions (id, task_id, initiative_id, step_key, step_name, runner_id
 
 INSERT INTO runs (id, session_id, attempt, state, outcome, failure, failure_detail, exit_code, started_at, ended_at, created_at, finished_received_at,
   usage_requests, usage_costed_requests, usage_input_tokens, usage_output_tokens, usage_cache_read_tokens, usage_cache_creation_tokens, usage_cost_micros, usage_models, account, family, skills_repository_url, skills_commit) VALUES
+-- the concept that waits for its approval
+(pg_temp.u(636), pg_temp.u(536), 1, 'succeeded', 'written', NULL, NULL, 0, pg_temp.ago(62), pg_temp.ago(50), pg_temp.ago(62), pg_temp.ago(50), 18, 18, 72000, 12000, 530000, 41000, 1900000, '{claude-opus-5-5}', 'team-anthropic', 'anthropic', NULL, NULL),
 -- running and starting
 (pg_temp.u(601), pg_temp.u(501), 1, 'running', NULL, NULL, NULL, NULL, pg_temp.ago(19), NULL, pg_temp.ago(20), NULL, 14, 14, 52000, 9100, 410000, 31000, 640000, '{claude-sonnet-5-5}', 'team-anthropic', 'anthropic', NULL, NULL),
 (pg_temp.u(602), pg_temp.u(502), 1, 'starting', NULL, NULL, NULL, NULL, NULL, NULL, pg_temp.ago(1), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'team-anthropic', 'anthropic', NULL, NULL),
@@ -472,7 +480,8 @@ INSERT INTO human_requests (id, task_id, step_key, kind, instruction, outcomes, 
 (pg_temp.u(804), pg_temp.u(321), 'plan_approval', 'approval', 'Read the plan in the description. Approve it to let the agent implement it, or reject it with a comment to get a new plan.', '{approve,reject}', pg_temp.ago(60*24*7 + 40), 'answered', 'approve', pg_temp.u(101), pg_temp.ago(60*24*8 - 30)),
 (pg_temp.u(805), pg_temp.u(323), 'triage_approval', 'approval', 'Read the judgment of the agent. Approve the task to let it run, or reject it with a reason to cancel it.', '{approve,reject}', pg_temp.ago(60*24*7), 'answered', 'reject', pg_temp.u(102), pg_temp.ago(60*24*7 + 60)),
 (pg_temp.u(806), pg_temp.u(322), 'answers', 'answers', 'Answer the questions of the agent.', '{answered}', pg_temp.ago(60*24*5 - 10), 'canceled', NULL, NULL, pg_temp.ago(60*24*5)),
-(pg_temp.u(807), pg_temp.u(322), 'answers', 'answers', 'Answer the questions of the agent.', '{answered}', pg_temp.ago(60*24*4 + 100), 'answered', 'answered', pg_temp.u(103), pg_temp.ago(60*24*4 + 200));
+(pg_temp.u(807), pg_temp.u(322), 'answers', 'answers', 'Answer the questions of the agent.', '{answered}', pg_temp.ago(60*24*4 + 100), 'answered', 'answered', pg_temp.u(103), pg_temp.ago(60*24*4 + 200)),
+(pg_temp.u(808), pg_temp.u(343), 'concept_approval', 'approval', 'Read the concept in the description. Approve it, or reject it with a comment to get a new concept. After the approval the text is final, and a change is a new concept task.', '{approve,reject}', NULL, NULL, NULL, NULL, pg_temp.ago(50));
 
 INSERT INTO human_request_questions (request_id, question_id, "position", title, body, recommended, kind, options, recommended_options) VALUES
 (pg_temp.u(802), 'q1', 0, 'Which organizations?', 'One list of logins today. Should each organization have its own list?', 'The lists differ in what a person may do.', 'single', '[{"label":"One list"},{"label":"One list for each organization","description":"A person is in one list only."}]'::jsonb, '{"One list for each organization"}'),
@@ -647,19 +656,18 @@ FROM provider_account_limits l CROSS JOIN generate_series(0, 23) AS s(n)
 WHERE l.left_percent IS NOT NULL AND s.n NOT BETWEEN 8 AND 17;
 
 -- Every run but the one of an older release records what it took its rules from:
--- a run of a task the workflow of its project, every run the release and a hash.
+-- a run of a task the workflow of the task, every run the release and a hash.
 UPDATE runs SET release = '0.9.0', rules_hash = encode(pg_temp.hash('demo rules'), 'hex')
 WHERE skills_repository_url IS NULL AND started_at IS NOT NULL;
 
 UPDATE tasks t SET workflow_revision_id = w.revision_id
-FROM projects p
-JOIN workflows w ON w.id = p.workflow_id
-WHERE p.id = t.project_id AND EXISTS (SELECT 1 FROM sessions s JOIN runs r ON r.session_id = s.id WHERE s.task_id = t.id);
+FROM projects p, workflows w
+WHERE p.id = t.project_id AND w.id = COALESCE(t.workflow_id, p.workflow_id) AND EXISTS (SELECT 1 FROM sessions s JOIN runs r ON r.session_id = s.id WHERE s.task_id = t.id);
 
 UPDATE runs r SET workflow_id = w.id, workflow_revision = v.number
 FROM sessions s
 JOIN tasks t ON t.id = s.task_id
 JOIN projects p ON p.id = t.project_id
-JOIN workflows w ON w.id = p.workflow_id
+JOIN workflows w ON w.id = COALESCE(t.workflow_id, p.workflow_id)
 JOIN workflow_revisions v ON v.id = w.revision_id
 WHERE r.session_id = s.id AND r.release IS NOT NULL;

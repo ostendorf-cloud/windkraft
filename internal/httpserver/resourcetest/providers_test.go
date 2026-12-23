@@ -715,8 +715,8 @@ func TestTheDefaultWorkflowsNameNoVendor(t *testing.T) {
 		t.Fatal(err)
 	}
 	list := decode[gen.WorkflowList](t, e.do(http.MethodGet, "/workflows", nil), http.StatusOK)
-	if len(list.Items) != 2 {
-		t.Fatalf("workflows = %d, want 2", len(list.Items))
+	if len(list.Items) != 3 {
+		t.Fatalf("workflows = %d, want 3", len(list.Items))
 	}
 	for _, w := range list.Items {
 		for _, s := range w.Steps {

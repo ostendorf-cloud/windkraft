@@ -148,3 +148,31 @@ test.describe('with a session', () => {
     await expect(page.getByRole('alert')).toHaveCount(0)
   })
 })
+
+test.describe('a concept task', () => {
+  test('is created with the workflow Concept and names it', async ({ page }) => {
+    const project = unique('idea')
+    const title = unique('Page the list')
+    await createProject(page, project)
+    await page.goto('/en-US/tasks')
+    await page
+      .getByRole('button', { name: /New task/ })
+      .first()
+      .click()
+    const dialog = page.getByRole('dialog', { name: 'New task' })
+    await dialog.getByLabel('Project').selectOption({ label: project })
+    await dialog.getByLabel('Workflow').selectOption({ label: 'Concept' })
+    await dialog.getByLabel('Title').fill(title)
+    await dialog.getByRole('button', { name: 'Create task' }).click()
+    await expect(page.getByText(/Task \d+ created/)).toBeVisible()
+
+    // The server keeps the workflow of the task.
+    const api = process.env.E2E_API_URL!
+    const list = await (await page.request.get(`${api}/v1/tasks?q=${title}`)).json()
+    const task = await (await page.request.get(`${api}/v1/tasks/${list.items[0].id}`)).json()
+    const workflows = await (await page.request.get(`${api}/v1/workflows`)).json()
+    const concept = workflows.items.find((item: { name: string }) => item.name === 'Concept')
+    expect(task.workflow_id).toBe(concept.id)
+    expect(task.description_locked).toBe(false)
+  })
+})
