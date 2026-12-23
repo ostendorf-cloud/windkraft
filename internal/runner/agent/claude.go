@@ -136,7 +136,7 @@ func (Claude) DetectUsageLimit(tail []byte, now time.Time) UsageLimit {
 }
 
 // VerifiedVersion is the Claude Code version the screens and options were observed with.
-func (Claude) VerifiedVersion() string { return "2.1.345" }
+func (Claude) VerifiedVersion() string { return "2.1.354" }
 
 // ProgramPath is the program of the adapter.
 func (c Claude) ProgramPath() string { return c.Binary }
