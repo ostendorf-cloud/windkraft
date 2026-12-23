@@ -29,7 +29,10 @@ func TestFakeAgentLeavesASurroundingRepositoryAlone(t *testing.T) {
 				t.Fatal(err)
 			}
 			run := t.TempDir()
-			brief, result := filepath.Join(run, "brief.md"), filepath.Join(run, "result.json")
+			brief, result := filepath.Join(run, "brief.md"), filepath.Join(run, "out", "result.json")
+			if err := os.Mkdir(filepath.Dir(result), 0o700); err != nil {
+				t.Fatal(err)
+			}
 			if err := os.WriteFile(brief, []byte("mode="+mode+"\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}

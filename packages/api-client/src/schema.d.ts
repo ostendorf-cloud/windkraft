@@ -3699,10 +3699,24 @@ export interface components {
             not_ready?: components["schemas"]["RunnerNotReady"] | null;
             /** @description The latest sample of the host. `null` while the runner is not connected or has not sent one. */
             metrics?: components["schemas"]["RunnerMetrics"] | null;
+            /** @description Whether the agents of the runner run in a box, as its last connection said. Absent for a runner that never said it: one of an earlier release, or one that never connected. */
+            boundary?: components["schemas"]["RunnerBoundary"];
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        /** @description The box that keeps agents away from the logins of the runner. */
+        RunnerBoundary: {
+            /**
+             * @description `active`: every agent runs in a box. `off`: the operator allows runs without a box, so
+             *     agents can read the logins of the runner. `unavailable`: no box can be built and the
+             *     runner refuses runs.
+             * @enum {string}
+             */
+            state: "active" | "off" | "unavailable";
+            /** @description Why no box can be built. Absent while `state` is `active`. */
+            reason?: string;
         };
         /** @description A runner that refused a run because its host or the repository failed the preflight. The scheduler gives it no run until `until`, or until it connects again. */
         RunnerRefusal: {

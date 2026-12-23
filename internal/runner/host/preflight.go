@@ -158,12 +158,30 @@ type RepositoryResult struct {
 	Push bool
 }
 
-// RepositoryPreflight checks the worktree of a run: the tools of mise are
+// Checkout is what the check of a repository looks at.
+type Checkout struct {
+	// Worktree is the clone the agent works in.
+	Worktree string
+	// Mirror is the repository the runner fetches and pushes in, and Ref a ref
+	// of it that the dry run pushes.
+	Mirror, Ref string
+	RunID       string
+	// Install runs `mise install` in the worktree, in the box of the run when
+	// there is one. Nil means the host.
+	Install checks.Exec
+}
+
+// RepositoryPreflight checks the repository of a run: the tools of mise are
 // installed and git can push. install runs `mise install`, which may take
-// long, so it has its own time limit (MiseTimeout).
-func RepositoryPreflight(ctx context.Context, run, install checks.Exec, worktree, runID string) RepositoryResult {
+// long, so it has its own time limit (MiseTimeout). The push runs in the
+// mirror: the runner never runs git in what an agent can write.
+func RepositoryPreflight(ctx context.Context, run, install checks.Exec, in Checkout) RepositoryResult {
 	ctx, cancel := context.WithTimeout(ctx, RepositoryTimeout)
 	defer cancel()
+	if in.Install != nil {
+		install = in.Install
+	}
+	worktree := in.Worktree
 
 	var result RepositoryResult
 	if hasMise(worktree) {
@@ -174,8 +192,8 @@ func RepositoryPreflight(ctx context.Context, run, install checks.Exec, worktree
 			result.Cause = workspace.HostCauseOfText(out.Stderr)
 		}
 	}
-	ref := "refs/heads/windkraft-preflight-" + runID
-	if out, err := run(ctx, "git", "-C", worktree, "push", "--dry-run", "origin", "HEAD:"+ref); err != nil || out.ExitCode != 0 {
+	ref := "refs/heads/windkraft-preflight-" + in.RunID
+	if out, err := run(ctx, "git", "-C", in.Mirror, "push", "--dry-run", "origin", in.Ref+":"+ref); err != nil || out.ExitCode != 0 {
 		result.Problems = append(result.Problems, "git cannot push to the repository"+failure(out, err))
 		if cause := workspace.HostCauseOfText(out.Stderr); cause != "" {
 			result.Cause, result.Push = cause, true

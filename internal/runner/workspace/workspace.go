@@ -3,13 +3,15 @@
 // Package workspace manages the files of the runner under its work directory:
 // a bare clone per repository, a git worktree per task, a directory per run.
 //
-//	<root>/repos/<owner>__<name>/            bare clone of one repository
+//	<root>/mirrors/<owner>__<name>/          bare mirror of one repository, used by the runner only
 //	<root>/tasks/<task id>/meta.json         repository, task number and branch
-//	<root>/tasks/<task id>/worktree/         git worktree on the branch of the task
+//	<root>/tasks/<task id>/worktree/         clone on the branch of the task, it borrows the objects of the mirror
 //	<root>/tasks/<task id>/readonly/<key>/   detached checkout of another repository on its default branch, read only by rule
 //	<root>/tasks/<task id>/sessions/<id>     agent session ID of a windkraft session
 //	<root>/tasks/<task id>/sessions/<id>.usage  the token totals of that agent session
-//	<root>/tasks/<task id>/runs/<run id>/    brief.md, result.json, spool and state of one run
+//	<root>/tasks/<task id>/home/             home directory of the agent of the task
+//	<root>/tasks/<task id>/runs/<run id>/    brief.md, spool and state of one run, out/result.json
+//	<root>/caches/<owner>__<name>/           caches of the runs of a repository
 //	<root>/tmp/<end of the run id>/          temporary folder of a run while its agent works
 //
 // Every path is built from a UUID, a number or a key derived from a validated
@@ -37,6 +39,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ostendorf-cloud/windkraft/internal/runner/boundary"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/config"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/secrets"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
@@ -46,6 +49,8 @@ import (
 const (
 	BriefFile  = "brief.md"
 	ResultFile = "result.json"
+	// OutDir is the directory of a run the agent writes its result into.
+	OutDir = "out"
 )
 
 const (
@@ -68,6 +73,10 @@ type Workspace struct {
 	// call from several goroutines. The variables of the runner itself are
 	// removed from what it returns, like from the environment of the process.
 	Environ func() []string
+
+	// Boundary is what separates agents from the host. git runs in a clone
+	// only through it. Nil is none. Set it before the workspace is used.
+	Boundary boundary.Boundary
 
 	root string
 
@@ -94,7 +103,7 @@ func New(root string) (*Workspace, error) {
 	if err != nil {
 		return nil, fmt.Errorf("work directory: %w", err)
 	}
-	if err := os.MkdirAll(filepath.Join(abs, "repos"), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(abs, mirrorsDir), 0o700); err != nil {
 		return nil, fmt.Errorf("create work directory: %w", err)
 	}
 	if err := os.MkdirAll(filepath.Join(abs, "tasks"), 0o700); err != nil {
@@ -141,7 +150,7 @@ func SafeJoin(root string, elems ...string) (string, error) {
 }
 
 func (w *Workspace) repoDir(repo wire.Repository) (string, error) {
-	return SafeJoin(w.root, "repos", repo.Key())
+	return SafeJoin(w.root, mirrorsDir, repo.Key())
 }
 
 // TaskDir returns the directory of a task.
@@ -177,11 +186,14 @@ func (w *Workspace) PrepareScratch(initiativeID, runID uuid.UUID, brief string) 
 	if err := os.MkdirAll(work, 0o700); err != nil {
 		return Prepared{}, fmt.Errorf("create scratch directory: %w", err)
 	}
+	if err := os.MkdirAll(filepath.Join(runDir, OutDir), 0o700); err != nil {
+		return Prepared{}, fmt.Errorf("create output directory: %w", err)
+	}
 	briefFile := filepath.Join(runDir, BriefFile)
 	if err := os.WriteFile(briefFile, []byte(brief), 0o600); err != nil {
 		return Prepared{}, fmt.Errorf("write brief: %w", err)
 	}
-	return Prepared{Worktree: work, RunDir: runDir, BriefFile: briefFile, ResultFile: filepath.Join(runDir, ResultFile)}, nil
+	return Prepared{Worktree: work, RunDir: runDir, BriefFile: briefFile, ResultFile: filepath.Join(runDir, OutDir, ResultFile)}, nil
 }
 
 // RemoveInitiativeRun removes the directory of a turn, and the directory of the
@@ -258,6 +270,9 @@ type Prepared struct {
 	ResultFile string
 	// TempDir is the temporary folder of the agent, made right before it starts.
 	TempDir string
+	// Mirror is the mirror of the repository of the task and Ref the branch of
+	// the task in it. The runner fetches and pushes there.
+	Mirror, Ref string
 }
 
 // Prepare fetches the repository, creates the worktree of the task on its
@@ -351,11 +366,21 @@ func (w *Workspace) prepareOwn(ctx context.Context, in PrepareInput, repo wire.R
 	// The keys of the read-only repositories are recorded before their
 	// checkouts exist, so Cleanup finds them after a crash.
 	old, hadMeta := w.readMeta(taskDir)
-	if err := w.renameBranch(ctx, repoDir, old, hadMeta, in.Branch); err != nil {
+	if hadMeta && old.Repository == repo.Key() {
+		if err := w.prepareClone(ctx, old, repoDir, worktree, in.RepositoryURL); err != nil {
+			return Prepared{}, err
+		}
+	}
+	if isClone(worktree) {
+		if err := w.syncRefs(ctx, repoDir, worktree); err != nil {
+			return Prepared{}, err
+		}
+	}
+	if err := w.renameBranch(ctx, repoDir, worktree, old, hadMeta, in.Branch); err != nil {
 		return Prepared{}, err
 	}
 	// Asked before the meta file is written again: it must have named this branch already.
-	own := w.ownTip(ctx, repoDir, old, hadMeta, in.Branch)
+	own := w.ownTip(ctx, ownRepo(repoDir, worktree), old, hadMeta, in.Branch)
 	if !in.BranchPushed && !own {
 		if err := w.refuseForeignBranch(ctx, repoDir, in.Branch); err != nil {
 			return Prepared{}, err
@@ -383,7 +408,7 @@ func (w *Workspace) prepareOwn(ctx context.Context, in PrepareInput, repo wire.R
 		return Prepared{}, err
 	}
 	stopped := false
-	if _, err := os.Stat(filepath.Join(worktree, ".git")); err != nil {
+	if !isClone(worktree) {
 		if err := w.addWorktree(ctx, repoDir, worktree, in); err != nil {
 			return Prepared{}, err
 		}
@@ -405,7 +430,7 @@ func (w *Workspace) prepareOwn(ctx context.Context, in PrepareInput, repo wire.R
 		return Prepared{}, err
 	}
 	staleBase := w.startFromDefault(ctx, worktree, in)
-	if err := os.MkdirAll(runDir, 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(runDir, OutDir), 0o700); err != nil {
 		return Prepared{}, fmt.Errorf("create run directory: %w", err)
 	}
 	brief := filepath.Join(runDir, BriefFile)
@@ -416,7 +441,7 @@ func (w *Workspace) prepareOwn(ctx context.Context, in PrepareInput, repo wire.R
 	if err := os.WriteFile(brief, []byte(text), 0o600); err != nil {
 		return Prepared{}, fmt.Errorf("write brief: %w", err)
 	}
-	return Prepared{Worktree: worktree, RunDir: runDir, BriefFile: brief, ResultFile: filepath.Join(runDir, ResultFile), staleReadonly: stale, StaleBase: staleBase}, nil
+	return Prepared{Mirror: repoDir, Ref: "refs/heads/" + in.Branch, Worktree: worktree, RunDir: runDir, BriefFile: brief, ResultFile: filepath.Join(runDir, OutDir, ResultFile), staleReadonly: stale, StaleBase: staleBase}, nil
 }
 
 // prepareReadonly makes a fresh detached checkout of the default branch of a
@@ -439,11 +464,16 @@ func (w *Workspace) prepareReadonly(ctx context.Context, dir string, repo wire.R
 	if !w.refExists(ctx, repoDir, base) {
 		return fmt.Errorf("default branch %q does not exist in the repository", in.DefaultBranch)
 	}
-	w.removeCheckout(ctx, repoDir, target)
+	if err := removeTree(target); err != nil {
+		return fmt.Errorf("remove the read-only checkout: %w", err)
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("create read-only directory: %w", err)
 	}
-	return w.git(ctx, gitQuickTimeout, repoDir, "worktree", "add", "--detach", "--quiet", "--", target, base)
+	if err := w.makeClone(ctx, repoDir, target, in.RepositoryURL); err != nil {
+		return err
+	}
+	return w.git(ctx, gitQuickTimeout, target, "checkout", "--detach", "--quiet", base, "--")
 }
 
 // recordedBranch is the branch a meta file names.
@@ -460,13 +490,18 @@ func (m meta) recordedBranch() string {
 // renameBranch moves the local branch of a task to a new name, when the meta
 // file of an earlier run records another one. The branch was never pushed under
 // the old name, so nothing else refers to it.
-func (w *Workspace) renameBranch(ctx context.Context, repoDir string, old meta, hadMeta bool, branch string) error {
+func (w *Workspace) renameBranch(ctx context.Context, repoDir, clone string, old meta, hadMeta bool, branch string) error {
 	from := old.recordedBranch()
 	if !hadMeta || from == "" || from == branch || !wire.ValidBranch(from) || !w.refExists(ctx, repoDir, "refs/heads/"+from) {
 		return nil
 	}
 	if w.refExists(ctx, repoDir, "refs/heads/"+branch) {
 		return fmt.Errorf("the branch %s of the task cannot be renamed to %s: a local branch of that name exists already; change the branch of the task", from, branch)
+	}
+	if isClone(clone) && w.refExists(ctx, clone, "refs/heads/"+from) {
+		if err := w.git(ctx, gitQuickTimeout, clone, "branch", "-m", "--", from, branch); err != nil {
+			return err
+		}
 	}
 	return w.git(ctx, gitQuickTimeout, repoDir, "branch", "-m", "--", from, branch)
 }
@@ -490,7 +525,7 @@ func (w *Workspace) refuseForeignBranch(ctx context.Context, repoDir, branch str
 	return fmt.Errorf("the branch %s exists on the remote and does not belong to this task; change the branch of the task", branch)
 }
 
-// removeCheckout removes a checkout of a bare clone, also one git lost track of.
+// removeCheckout removes a checkout of a mirror, also one git lost track of.
 func (w *Workspace) removeCheckout(ctx context.Context, repoDir, target string) {
 	_ = w.git(ctx, gitQuickTimeout, repoDir, "worktree", "remove", "--force", "--", target)
 	_ = os.RemoveAll(target)
@@ -511,10 +546,19 @@ func (w *Workspace) ensureClone(ctx context.Context, repoDir, url string) error 
 	} else if err := w.git(ctx, gitQuickTimeout, repoDir, "remote", "set-url", "--", "origin", url); err != nil {
 		return err
 	}
-	// A bare clone keeps no reflog by default. The reflog of the remote-tracking
-	// branches tells a push of this clone from a fetch.
-	if err := w.git(ctx, gitQuickTimeout, repoDir, "config", "core.logAllRefUpdates", "true"); err != nil {
-		return err
+	// The clones of the tasks borrow the objects of the mirror: none is ever pruned.
+	// The maintenance a fetch starts ends before the fetch returns: detached, it
+	// would write into the mirror outside the lock of the repository.
+	for _, kv := range [][2]string{
+		{"core.logAllRefUpdates", "true"},
+		{"gc.pruneExpire", "never"},
+		{"gc.reflogExpireUnreachable", "never"},
+		{"maintenance.autoDetach", "false"},
+		{"gc.autoDetach", "false"},
+	} {
+		if err := w.git(ctx, gitQuickTimeout, repoDir, "config", kv[0], kv[1]); err != nil {
+			return err
+		}
 	}
 	// The default refspec of "remote add" is +refs/heads/*:refs/remotes/origin/*:
 	// a fetch never moves a local branch, so unpushed work stays.
@@ -522,27 +566,55 @@ func (w *Workspace) ensureClone(ctx context.Context, repoDir, url string) error 
 	return err
 }
 
+// addWorktree makes the clone of a task and checks its branch out.
 func (w *Workspace) addWorktree(ctx context.Context, repoDir, worktree string, in PrepareInput) error {
-	branch := in.Branch
-	_ = w.git(ctx, gitQuickTimeout, repoDir, "worktree", "prune")
-	if err := os.RemoveAll(worktree); err != nil {
-		return fmt.Errorf("remove stale worktree: %w", err)
+	local := "refs/heads/" + in.Branch
+	from := local
+	if !w.refExists(ctx, repoDir, from) {
+		from = "refs/remotes/origin/" + in.Branch
 	}
-	switch {
-	case w.refExists(ctx, repoDir, "refs/heads/"+branch):
-		err := w.git(ctx, gitQuickTimeout, repoDir, "worktree", "add", "--quiet", "--", worktree, branch)
-		return err
-	case w.refExists(ctx, repoDir, "refs/remotes/origin/"+branch):
-		err := w.git(ctx, gitQuickTimeout, repoDir, "worktree", "add", "--quiet", "--no-track", "-b", branch, "--", worktree, "refs/remotes/origin/"+branch)
-		return err
-	default:
-		base := "refs/remotes/origin/" + in.DefaultBranch
-		if !w.refExists(ctx, repoDir, base) {
+	if !w.refExists(ctx, repoDir, from) {
+		from = "refs/remotes/origin/" + in.DefaultBranch
+		if !w.refExists(ctx, repoDir, from) {
 			return fmt.Errorf("default branch %q does not exist in the repository", in.DefaultBranch)
 		}
-		err := w.git(ctx, gitQuickTimeout, repoDir, "worktree", "add", "--quiet", "--no-track", "-b", branch, "--", worktree, base)
+	}
+	commit, err := w.revParse(ctx, repoDir, from)
+	if err != nil {
 		return err
 	}
+	if err := removeTree(worktree); err != nil {
+		return fmt.Errorf("remove stale worktree: %w", err)
+	}
+	if id, ok := w.branchHolder(in); ok {
+		return fmt.Errorf("the branch %s is checked out by the task %s already: change the branch of the task", in.Branch, id)
+	}
+	if err := w.makeClone(ctx, repoDir, worktree, in.RepositoryURL); err != nil {
+		return err
+	}
+	if err := w.git(ctx, gitQuickTimeout, worktree, "checkout", "--quiet", "--no-track", "-B", in.Branch, commit, "--"); err != nil {
+		return err
+	}
+	return w.git(ctx, gitQuickTimeout, repoDir, "update-ref", "--", local, commit)
+}
+
+// branchHolder is another task of the repository that has a clone on the branch:
+// the mirror keeps one branch of a name.
+func (w *Workspace) branchHolder(in PrepareInput) (uuid.UUID, bool) {
+	repo, err := wire.ParseRepository(in.RepositoryURL)
+	if err != nil {
+		return uuid.Nil, false
+	}
+	for _, id := range w.Tasks() {
+		dir, err := w.TaskDir(id)
+		if err != nil || id == in.TaskID || !isClone(filepath.Join(dir, "worktree")) {
+			continue
+		}
+		if m, ok := w.readMeta(dir); ok && m.Repository == repo.Key() && m.recordedBranch() == in.Branch {
+			return id, true
+		}
+	}
+	return uuid.Nil, false
 }
 
 func (w *Workspace) refExists(ctx context.Context, dir, ref string) bool {
@@ -616,7 +688,10 @@ func (w *Workspace) syncWithRemote(ctx context.Context, repoDir, taskDir, worktr
 	if err := w.refuseOverwrite(ctx, worktree, target); err != nil {
 		return err
 	}
-	return w.git(ctx, gitQuickTimeout, worktree, "reset", "--hard", "--quiet", target)
+	if err := w.git(ctx, gitQuickTimeout, worktree, "reset", "--hard", "--quiet", target); err != nil {
+		return err
+	}
+	return w.importBranch(ctx, repoDir, worktree, branch)
 }
 
 // startFromDefault moves the branch of a task to the current default branch
@@ -678,29 +753,51 @@ func (w *Workspace) Push(ctx context.Context, taskID uuid.UUID, branch, defaultB
 	if !wire.ValidTaskBranch(branch) || (defaultBranch != "" && !wire.ValidBranch(defaultBranch)) {
 		return false, errors.New("branch name is not valid")
 	}
-	worktree, err := w.WorktreeDir(taskID)
+	mirror, worktree, release, err := w.taskClone(ctx, taskID)
+	defer release()
 	if err != nil {
 		return false, err
 	}
-	ref := "refs/heads/" + branch
-	if defaultBranch != "" && !w.refExists(ctx, worktree, "refs/remotes/origin/"+branch) {
+	ref, remote := "refs/heads/"+branch, "refs/remotes/origin/"+branch
+	tip, err := w.revParse(ctx, mirror, ref)
+	if err != nil {
+		return false, err
+	}
+	// What the task last saw on the remote: the push replaces only that. The
+	// agent may have pushed itself.
+	seen, err := w.revParse(ctx, worktree, remote)
+	if err != nil || !commitSHA.MatchString(seen) {
+		seen = ""
+	}
+	if defaultBranch != "" && seen == "" && !w.refExists(ctx, mirror, remote) {
 		base := "refs/remotes/origin/" + defaultBranch
-		out, err := w.gitOutput(ctx, gitQuickTimeout, worktree, "rev-list", "--count", base+".."+ref)
+		out, err := w.gitOutput(ctx, gitQuickTimeout, mirror, "rev-list", "--count", base+".."+ref)
 		if err == nil && strings.TrimSpace(out) == "0" {
 			return false, nil
 		}
 	}
-	if err := w.scanPush(ctx, worktree, ref, defaultBranch, set); err != nil {
+	// The mirror learns what is on the remote, so the check reads what is new
+	// and can tell what is published already.
+	if err := w.git(ctx, gitFetchTimeout, mirror, "fetch", "--prune", "--quiet", "--", "origin"); err != nil {
 		return false, err
 	}
-	if err := w.git(ctx, gitPushTimeout, worktree, "push", "--quiet", "--force-with-lease", "--", "origin", ref+":"+ref); err != nil {
+	if err := w.scanPush(ctx, mirror, ref, defaultBranch, set); err != nil {
 		return false, err
+	}
+	if err := w.git(ctx, gitPushTimeout, mirror, "push", "--quiet", "--force-with-lease="+ref+":"+seen, "--", "origin", ref+":"+ref); err != nil {
+		return false, err
+	}
+	if err := w.recordPush(ctx, worktree, branch, tip); err != nil {
+		return true, err
 	}
 	return true, nil
 }
 
 // Head returns the commit the worktree of a task stands on.
 func (w *Workspace) Head(ctx context.Context, taskID uuid.UUID) (string, error) {
+	if err := w.upgrade(ctx, taskID); err != nil {
+		return "", err
+	}
 	worktree, err := w.WorktreeDir(taskID)
 	if err != nil {
 		return "", err
@@ -719,6 +816,9 @@ func (w *Workspace) Head(ctx context.Context, taskID uuid.UUID) (string, error) 
 // branch, there are none, also when the two differ: startFromDefault moved an
 // empty branch.
 func (w *Workspace) Unpushed(ctx context.Context, taskID uuid.UUID, branch, defaultBranch string) (bool, error) {
+	if err := w.upgrade(ctx, taskID); err != nil {
+		return false, err
+	}
 	worktree, err := w.WorktreeDir(taskID)
 	if err != nil {
 		return false, err
@@ -773,17 +873,19 @@ func (w *Workspace) Cleanup(ctx context.Context, taskID uuid.UUID, branch string
 		branch = recorded
 	}
 	if m.Repository != "" && !strings.ContainsAny(m.Repository, `/\`) {
-		if repoDir, err := SafeJoin(w.root, "repos", m.Repository); err == nil {
+		if repoDir, err := SafeJoin(w.root, mirrorsDir, m.Repository); err == nil {
 			if _, err := os.Stat(repoDir); err == nil {
-				worktree := filepath.Join(taskDir, "worktree")
-				_ = w.git(ctx, gitQuickTimeout, repoDir, "worktree", "remove", "--force", "--", worktree)
 				_ = w.git(ctx, gitQuickTimeout, repoDir, "worktree", "prune")
 				_ = w.git(ctx, gitQuickTimeout, repoDir, "branch", "-D", "--", branch)
 			}
 		}
 	}
-	if err := os.RemoveAll(taskDir); err != nil {
+	// The home of a task may hold folders an agent made read-only.
+	if err := removeTree(taskDir); err != nil {
 		return fmt.Errorf("remove task directory: %w", err)
+	}
+	if m.Repository != "" {
+		w.removeLegacy(m.Repository)
 	}
 	return nil
 }
@@ -798,12 +900,8 @@ func (w *Workspace) readMeta(taskDir string) (meta, bool) {
 	return m, true
 }
 
-func (w *Workspace) cleanupReadonly(ctx context.Context, taskDir, key string) {
+func (w *Workspace) cleanupReadonly(_ context.Context, taskDir, key string) {
 	if strings.ContainsAny(key, `/\`) {
-		return
-	}
-	repoDir, err := SafeJoin(w.root, "repos", key)
-	if err != nil {
 		return
 	}
 	target, err := SafeJoin(filepath.Join(taskDir, "readonly"), key)
@@ -811,10 +909,7 @@ func (w *Workspace) cleanupReadonly(ctx context.Context, taskDir, key string) {
 		return
 	}
 	defer w.lock(key)()
-	if _, err := os.Stat(repoDir); err != nil {
-		return
-	}
-	w.removeCheckout(ctx, repoDir, target)
+	_ = removeTree(target)
 }
 
 // TaskRepository returns the repository key recorded for a task, when the
@@ -1047,26 +1142,50 @@ func (w *Workspace) gitOutput(ctx context.Context, timeout time.Duration, dir st
 			return "", fmt.Errorf("git %s: refused an argument that could be read as an option", args[0])
 		}
 	}
-	return runGit(ctx, timeout, w.BaseEnv(), dir, args[0], nil, nil, args)
+	return w.run(ctx, timeout, dir, args[0], nil, nil, args)
 }
 
-// runGit runs git with the limits and the environment of the runner. name is
-// what an error calls the command and base is the environment git starts from.
-// The caller vouches for every argument.
-func runGit(ctx context.Context, timeout time.Duration, base []string, dir, name string, stdin io.Reader, env, args []string) (string, error) {
+// run runs git with the limits and the environment of the runner: in a box when
+// dir is in a clone an agent can write, with the paths of write besides it. name
+// is what an error calls the command. The caller vouches for every argument.
+func (w *Workspace) run(ctx context.Context, timeout time.Duration, dir, name string, stdin io.Reader, env, args []string, write ...string) (string, error) {
+	base := w.BaseEnv()
+	if clone, key, ok := w.cloneOf(dir); ok && w.sandbox().Boxed() {
+		args = append([]string{"-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"}, args...)
+		return w.runProgram(ctx, timeout, name, w.gitBox(clone, key, dir, env, write...), "git", stdin, args...)
+	}
+	full := config.ChildEnv(base, append([]string{"GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=true", "LC_ALL=C"}, env...)...)
+	if !hasVariable(base, "GIT_SSH_COMMAND") {
+		full = append(full, "GIT_SSH_COMMAND=ssh -oBatchMode=yes")
+	}
+	return runCommand(ctx, timeout, name, boundary.None{}, boundary.Box{Env: full, Dir: dir}, "git", stdin, args...)
+}
+
+// runProgram runs a program in a box of the boundary.
+func (w *Workspace) runProgram(ctx context.Context, timeout time.Duration, name string, box boundary.Box, program string, stdin io.Reader, args ...string) (string, error) {
+	return runCommand(ctx, timeout, name, w.sandbox(), box, program, stdin, args...)
+}
+
+func runCommand(ctx context.Context, timeout time.Duration, name string, sandbox boundary.Boundary, box boundary.Box, program string, stdin io.Reader, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", args...) //nolint:gosec // fixed program, argument list, values validated by the caller
-	cmd.Dir = dir
+	cmd, err := sandbox.Command(ctx, box, program, args...)
+	if err != nil {
+		return "", noAnswer{fmt.Errorf("git %s: %w", name, err)}
+	}
 	cmd.Stdin = stdin
 	cmd.WaitDelay = 5 * time.Second
-	cmd.Env = config.ChildEnv(base, append([]string{"GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=true", "LC_ALL=C"}, env...)...)
-	if !hasVariable(base, "GIT_SSH_COMMAND") {
-		cmd.Env = append(cmd.Env, "GIT_SSH_COMMAND=ssh -oBatchMode=yes")
-	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
+	err = cmd.Start()
+	cmd.Started()
+	if err == nil {
+		err = cmd.Wait()
+	}
+	if sandbox.Boxed() {
+		cmd.Close()
+	}
+	if err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {
 			failed := &gitError{name: name, err: err, stderr: stderr.String()}
@@ -1103,13 +1222,15 @@ var gitFlags = map[string]bool{
 	"--signoff": true, "--gpg-sign": true, "--no-gpg-sign": true, "--force-rebase": true, "--unmerged": true,
 	"--walk-reflogs": true, "--max-count=1": true, "--format=%H %gs": true, "--format=%H %gd": true, "--date=unix": true,
 	"--grep-reflog=^update by push$": true, "--git-path": true,
-	"--name-only": true, "--no-renames": true, "--diff-filter=A": true, "--others": true, "--get": true, "--symref": true, "-z": true,
+	"--name-only": true, "--no-renames": true, "--diff-filter=A": true, "--others": true, "--get": true, "--file": true, "--no-includes": true, "--symref": true, "-z": true,
 	"--count=1": true, "--contains": true,
+	"--stdin": true, "--create-reflog": true, "-e": true, "-B": true,
+	"--format=%(refname) %(objectname) %(symref)": true, "--format=%(objectname)": true,
 }
 
 // leasePattern is the lease of a push that names the commit the remote branch
 // must still be at.
-var leasePattern = regexp.MustCompile(`^--force-with-lease=refs/heads/[^:]+:[0-9a-f]{40}$`)
+var leasePattern = regexp.MustCompile(`^--force-with-lease=refs/heads/[^:]+:([0-9a-f]{40})?$`)
 
 // safeGitArg refuses a value that git would read as an option, unless it is one
 // of the options of this package, and refuses control characters.

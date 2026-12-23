@@ -50,6 +50,8 @@ packages:
 # `apt-get install` on a host. The runner needs none of them at a version.
 distribution:
   - acl
+  # bwrap builds the box every agent runs in.
+  - bubblewrap
   - ca-certificates
   - curl
   - gcc

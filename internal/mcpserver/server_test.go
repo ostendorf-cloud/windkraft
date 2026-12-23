@@ -805,6 +805,7 @@ func TestSignInHintsLeaveOutARunnerThatChecks(t *testing.T) {
 func testRunner() gen.Runner {
 	return gen.Runner{
 		Id: runnerID, Priority: 3, Name: "workstation", Enabled: true, ReadAccess: true, Connected: true, Problems: []string{},
+		Boundary: &gen.RunnerBoundary{State: gen.RunnerBoundaryStateUnavailable, Reason: ptr("bwrap is missing")},
 		Capacity: []gen.RunnerCapacityState{
 			{AgentType: gen.Claude, Slots: 2, Account: ptr("claude-a"), SignIn: gen.RunnerSignIn{State: gen.RunnerSignInStateSignedIn}},
 			{AgentType: gen.Codex, Slots: 1, Account: ptr("codex-b"), SignIn: gen.RunnerSignIn{State: gen.RunnerSignInStateSignedOut}},
@@ -917,6 +918,9 @@ func TestRunnerShowMetricsAndCheck(t *testing.T) {
 	res = callTool(t, cs, "runners_list", map[string]any{})
 	if res.IsError || !strings.Contains(text(res), `"workstation"`) || !strings.Contains(text(res), `"priority":3`) {
 		t.Errorf("list: %s", text(res))
+	}
+	if !strings.Contains(text(res), `"boundary":{"reason":"bwrap is missing","state":"unavailable"}`) {
+		t.Errorf("list without the box: %s", text(res))
 	}
 }
 

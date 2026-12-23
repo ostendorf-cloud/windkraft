@@ -201,7 +201,7 @@ func TestDiffIdentityFails(t *testing.T) {
 		spoil func(i *identified)
 	}{
 		{"a failed fetch", func(i *identified) {
-			testutil.Git(i.t, i.worktree, "remote", "set-url", "origin", filepath.Join(i.other, "no-such-repository"))
+			testutil.Git(i.t, filepath.Join(i.ws.Root(), "mirrors", "example__shop"), "remote", "set-url", "origin", filepath.Join(i.other, "no-such-repository"))
 		}},
 		{"no merge base", func(i *identified) {
 			testutil.Git(i.t, i.other, "checkout", "--quiet", "--orphan", "new-root")
@@ -212,7 +212,7 @@ func TestDiffIdentityFails(t *testing.T) {
 			testutil.Git(i.t, i.worktree, "checkout", "--quiet", "--detach", "HEAD~1")
 		}},
 		{"attributes of the clone itself", func(i *identified) {
-			dir := strings.TrimSpace(testutil.Git(i.t, i.worktree, "rev-parse", "--git-common-dir"))
+			dir := filepath.Join(i.ws.Root(), "mirrors", "example__shop")
 			writeAll(i.t, dir, map[string]string{"info/attributes": "code.txt windkraft-generated\n"})
 		}},
 	}

@@ -60,19 +60,12 @@ func (w *Workspace) DiffIdentity(ctx context.Context, taskID uuid.UUID, branch, 
 	if !wire.ValidTaskBranch(branch) || !wire.ValidBranch(defaultBranch) {
 		return "", errors.New("branch name is not valid")
 	}
-	worktree, err := w.WorktreeDir(taskID)
+	// Everything is read in the mirror: the clone only says where it stands.
+	mirror, worktree, release, err := w.taskClone(ctx, taskID)
+	defer release()
 	if err != nil {
 		return "", err
 	}
-	taskDir, err := w.TaskDir(taskID)
-	if err != nil {
-		return "", err
-	}
-	m, ok := w.readMeta(taskDir)
-	if !ok {
-		return "", errors.New("the task has no workspace record")
-	}
-	defer w.lock(m.Repository)()
 
 	run := func(stdin io.Reader, args ...string) (string, error) {
 		global := []string{
@@ -80,7 +73,7 @@ func (w *Workspace) DiffIdentity(ctx context.Context, taskID uuid.UUID, branch, 
 			// An empty context line without its space would confuse the count of patch-id.
 			"-c", "diff.suppressBlankEmpty=false",
 		}
-		return runGit(ctx, gitQuickTimeout, w.BaseEnv(), worktree, args[0], stdin, diffEnv, append(global, args...))
+		return w.run(ctx, gitQuickTimeout, mirror, args[0], stdin, diffEnv, append(global, args...))
 	}
 	line := func(args ...string) (string, error) {
 		out, err := run(nil, args...)
@@ -91,7 +84,7 @@ func (w *Workspace) DiffIdentity(ctx context.Context, taskID uuid.UUID, branch, 
 	if _, err := run(nil, "fetch", "--quiet", "--no-tags", "origin", "+refs/heads/"+defaultBranch+":"+remote); err != nil {
 		return "", err
 	}
-	head, err := line("rev-parse", "--verify", "HEAD")
+	head, err := w.revParse(ctx, worktree, "HEAD")
 	if err != nil {
 		return "", err
 	}
@@ -107,7 +100,7 @@ func (w *Workspace) DiffIdentity(ctx context.Context, taskID uuid.UUID, branch, 
 	if err != nil {
 		return "", err
 	}
-	if err := refuseLocalAttributes(worktree, line); err != nil {
+	if err := refuseLocalAttributes(mirror, line); err != nil {
 		return "", err
 	}
 
@@ -178,13 +171,13 @@ func (w *Workspace) DiffIdentity(ctx context.Context, taskID uuid.UUID, branch, 
 
 // refuseLocalAttributes fails when the clone itself sets one of the attributes:
 // info/attributes wins over the .gitattributes of every commit.
-func refuseLocalAttributes(worktree string, line func(...string) (string, error)) error {
+func refuseLocalAttributes(repoDir string, line func(...string) (string, error)) error {
 	dir, err := line("rev-parse", "--git-common-dir")
 	if err != nil {
 		return err
 	}
 	if !filepath.IsAbs(dir) {
-		dir = filepath.Join(worktree, dir)
+		dir = filepath.Join(repoDir, dir)
 	}
 	data, err := os.ReadFile(filepath.Join(dir, "info", "attributes")) //nolint:gosec // A file of the clone of the runner.
 	if errors.Is(err, os.ErrNotExist) {

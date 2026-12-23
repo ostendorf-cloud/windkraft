@@ -12,16 +12,18 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 
-	"github.com/google/uuid"
 	"github.com/spf13/cobra"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/runner"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/boundary"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/config"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/host"
@@ -74,6 +76,8 @@ type app struct {
 	usage bool
 	// requirePlugins is the value of the flag, used only when the flag was given.
 	requirePlugins bool
+	// withoutBoundary is the value of the flag, used only when the flag was given.
+	withoutBoundary bool
 	// repositoryDir is the flag of check.
 	repositoryDir string
 	// smoke is the flag --run of check.
@@ -114,6 +118,9 @@ func (a *app) command() *cobra.Command {
 
 	f.StringSliceVar(&a.flags.AgentEnv, "agent-env", nil, "name of a variable an agent gets besides the ones every agent gets, repeatable (env "+config.Prefix+"AGENT_ENV)")
 
+	f.BoolVar(&a.withoutBoundary, "allow-without-boundary", false, "start runs without the box around an agent when none can be built: the agent can then read the logins of the runner (env "+config.Prefix+"ALLOW_WITHOUT_BOUNDARY)")
+	f.StringSliceVar(&a.flags.BoundaryReadPaths, "boundary-read-path", nil, "path the box of an agent reads besides the system, for programs in unusual places, repeatable (env "+config.Prefix+"BOUNDARY_READ_PATHS)")
+
 	f.IntVar(&a.flags.MaxOutputMiB, "max-output-mib", 0, "most terminal output a run keeps, default 256 (env "+config.Prefix+"MAX_OUTPUT_MIB)")
 
 	checkCmd := &cobra.Command{
@@ -146,6 +153,7 @@ func (a *app) file() (config.File, error) {
 	if path == "" {
 		path, _ = a.lookup(config.Prefix + "CONFIG")
 	}
+	a.flags.ConfigFile = path
 	return config.LoadFile(path)
 }
 
@@ -158,6 +166,9 @@ func (a *app) run(cmd *cobra.Command, _ []string) error {
 	}
 	if cmd.Flags().Changed("require-enabled-plugins") {
 		a.flags.RequireEnabledPlugins = &a.requirePlugins
+	}
+	if cmd.Flags().Changed("allow-without-boundary") {
+		a.flags.AllowWithoutBoundary = &a.withoutBoundary
 	}
 	file, err := a.file()
 	if err != nil {
@@ -199,9 +210,13 @@ func (a *app) run(cmd *cobra.Command, _ []string) error {
 		HostProblems: func(ctx context.Context) []string {
 			return append(host.Problems(ctx, exec), pre.helloProblems(ctx, adapters)...)
 		},
-		HostPreflight:       pre.host,
-		RepositoryPreflight: pre.repository,
-		Logger:              logger,
+		Boundary:             newBoundary(),
+		AllowWithoutBoundary: cfg.AllowWithoutBoundary,
+		BoundaryReadPaths:    cfg.BoundaryReadPaths,
+		HidePaths:            hidden(cfg.SecretFiles),
+		HostPreflight:        pre.host,
+		RepositoryPreflight:  pre.repository,
+		Logger:               logger,
 	})
 
 	ctx, stop := signal.NotifyContext(cmd.Context(), syscall.SIGTERM, syscall.SIGINT)
@@ -246,6 +261,9 @@ func (a *app) check(cmd *cobra.Command, _ []string) error {
 		if smoke.agentEnv, err = config.AgentEnv(a.flags, file, a.lookup); err != nil {
 			return a.fail(err)
 		}
+		if smoke.readPaths, smoke.secretFiles, err = config.BoxPaths(a.flags, file, a.lookup, smoke.workDir); err != nil {
+			return a.fail(err)
+		}
 	}
 	pre := preflight{required: required, exec: checks.OSExec(os.TempDir())}
 	types, problems := runner.Probe(cmd.Context(), adapters, func(ctx context.Context) []string {
@@ -257,6 +275,11 @@ func (a *app) check(cmd *cobra.Command, _ []string) error {
 	// A version that differs from the verified one is a warning: the program may still work.
 	// A signed-out agent never refuses a run, so it is a warning here too.
 	warnings := pre.signInProblems(cmd.Context(), adapters)
+	if cmd.Flags().Changed("allow-without-boundary") {
+		a.flags.AllowWithoutBoundary = &a.withoutBoundary
+	}
+	boxProblems, boxWarnings := a.checkBoundary(cmd.Context(), file)
+	warnings = append(warnings, boxWarnings...)
 	problems = slices.DeleteFunc(problems, func(p string) bool {
 		if strings.HasPrefix(p, agent.WarningPrefix) {
 			warnings = append(warnings, strings.TrimPrefix(p, agent.WarningPrefix))
@@ -276,6 +299,7 @@ func (a *app) check(cmd *cobra.Command, _ []string) error {
 		warnings = append(warnings, access.Warnings...)
 	}
 	problems = append(problems, a.checkPlugins(cmd.Context(), binaries.Claude, slices.Contains(types, gen.Claude))...)
+	problems = append(problems, boxProblems...)
 	// screens holds the last output of a failed smoke run, below the line of its problem.
 	screens := map[string]string{}
 	switch {
@@ -286,6 +310,7 @@ func (a *app) check(cmd *cobra.Command, _ []string) error {
 	case len(types) == 0:
 		problems = append(problems, "no agent program was found, so the smoke run started nothing")
 	default:
+		smoke.allowWithoutBoundary = a.allowsWithoutBoundary(file)
 		problems = append(problems, a.smokeRuns(cmd.Context(), smoke, adapters, screens)...)
 	}
 	if len(problems) == 0 {
@@ -307,6 +332,54 @@ func (a *app) check(cmd *cobra.Command, _ []string) error {
 	}
 	return nil
 }
+
+// hidden are what no box sees: the directories of the config file and the token
+// file, which hold the environment files of the runner too. A file that lies in
+// a directory of the system or in a home is hidden alone.
+func hidden(files []string) []string {
+	home, _ := os.UserHomeDir()
+	var out []string
+	for _, file := range files {
+		dir := filepath.Dir(file)
+		if dir == home || slices.Contains([]string{"/", "/etc", "/usr", "/opt"}, dir) {
+			dir = file
+		}
+		out = append(out, dir)
+		// A link is hidden with the file it names, which may lie elsewhere.
+		if st, err := os.Lstat(file); err == nil && dir != file && st.Mode()&os.ModeSymlink != 0 {
+			out = append(out, file)
+		}
+	}
+	return out
+}
+
+// checkBoundary reports whether an agent can run in a box.
+func (a *app) checkBoundary(ctx context.Context, file config.File) (problems, warnings []string) {
+	sandbox := boundary.Select(newBoundary(), a.allowsWithoutBoundary(file))
+	if err := sandbox.Probe(ctx); err != nil {
+		return []string{"agents cannot run in a box: " + err.Error()}, nil
+	}
+	if state, reason := sandbox.State(); state == boundary.StateOff {
+		return nil, []string{"agents run without a box, as the settings allow: " + reason}
+	}
+	_, _ = fmt.Fprintln(a.stdout, "agents run in a box")
+	return nil, nil
+}
+
+// allowsWithoutBoundary is the setting that lets agents run without a box.
+func (a *app) allowsWithoutBoundary(file config.File) bool {
+	allow := file.AllowWithoutBoundary
+	if text, ok := a.lookup(config.Prefix + "ALLOW_WITHOUT_BOUNDARY"); ok && text != "" {
+		allow, _ = strconv.ParseBool(text)
+	}
+	if a.flags.AllowWithoutBoundary != nil {
+		allow = *a.flags.AllowWithoutBoundary
+	}
+	return allow
+}
+
+// newBoundary is the box of this system. A test replaces it.
+var newBoundary = boundary.New
 
 // keepProgramVersions turns the self-updates of agy and Claude Code off in the environment of
 // the runner, so every program the runner starts inherits it.
@@ -352,8 +425,8 @@ func (p preflight) host(ctx context.Context, adapter agent.Adapter, runDir strin
 }
 
 // repository is the check after the workspace is prepared.
-func (p preflight) repository(ctx context.Context, worktree string, runID uuid.UUID) host.RepositoryResult {
-	return host.RepositoryPreflight(ctx, p.exec, p.install, worktree, runID.String())
+func (p preflight) repository(ctx context.Context, in host.Checkout) host.RepositoryResult {
+	return host.RepositoryPreflight(ctx, p.exec, p.install, in)
 }
 
 // helloProblems are the problems the host preflight finds without a run, and

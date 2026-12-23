@@ -66,6 +66,12 @@ tests:
           path: 'spec.template.spec.initContainers[0].volumeMounts'
           content: { name: data, mountPath: /volume }
 
+  - it: allows work without a box, which an unprivileged pod cannot build
+    asserts:
+      - contains:
+          path: 'spec.template.spec.containers[0].env'
+          content: { name: WINDKRAFT_RUNNER_ALLOW_WITHOUT_BOUNDARY, value: "true" }
+
   - it: keeps the logins of git and gh in memory
     asserts:
       - contains:

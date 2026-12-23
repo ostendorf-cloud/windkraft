@@ -109,6 +109,17 @@ type Hello struct {
 	ReadyCheck bool `json:"ready_check,omitempty"`
 	// Features name what the runner can do beyond the protocol version.
 	Features []string `json:"features,omitempty"`
+	// Boundary says whether agents run in a box. A runner of an earlier release
+	// does not send it.
+	Boundary *Boundary `json:"boundary,omitempty"`
+}
+
+// Boundary is the state of the box agents run in.
+type Boundary struct {
+	// State is active, off or unavailable.
+	State string `json:"state"`
+	// Reason says why no box can be built, empty when State is active.
+	Reason string `json:"reason,omitempty"`
 }
 
 // RunReport is a run of the hello.

@@ -246,7 +246,8 @@ func failedStep(steps []gen.HostStep) gen.HostStep {
 func notSaidAlreadyDone(t *testing.T, steps []gen.HostStep) {
 	t.Helper()
 	for _, s := range steps {
-		if strings.Contains(s.Message, "already done") {
+		// The step box finds bubblewrap, which the step packages installed, and only tests it.
+		if s.Key != "box" && strings.Contains(s.Message, "already done") {
 			t.Errorf("step %s did its work and says: %q", s.Key, s.Message)
 		}
 	}

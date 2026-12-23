@@ -1522,6 +1522,27 @@ func (e RunnerAccountsType) Valid() bool {
 	}
 }
 
+// Defines values for RunnerBoundaryState.
+const (
+	RunnerBoundaryStateActive      RunnerBoundaryState = "active"
+	RunnerBoundaryStateOff         RunnerBoundaryState = "off"
+	RunnerBoundaryStateUnavailable RunnerBoundaryState = "unavailable"
+)
+
+// Valid indicates whether the value is a known member of the RunnerBoundaryState enum.
+func (e RunnerBoundaryState) Valid() bool {
+	switch e {
+	case RunnerBoundaryStateActive:
+		return true
+	case RunnerBoundaryStateOff:
+		return true
+	case RunnerBoundaryStateUnavailable:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for RunnerCheckType.
 const (
 	RunnerCheckTypeCheck RunnerCheckType = "check"
@@ -5312,7 +5333,10 @@ type RunUsage struct {
 // Runner defines model for Runner.
 type Runner struct {
 	// AgentTypes The agent programs the runner found on its host.
-	AgentTypes *[]AgentType          `json:"agent_types,omitempty"`
+	AgentTypes *[]AgentType `json:"agent_types,omitempty"`
+
+	// Boundary Whether the agents of the runner run in a box, as its last connection said. Absent for a runner that never said it: one of an earlier release, or one that never connected.
+	Boundary   *RunnerBoundary       `json:"boundary,omitempty"`
 	Capacity   []RunnerCapacityState `json:"capacity"`
 	Connected  bool                  `json:"connected"`
 	CreatedAt  time.Time             `json:"created_at"`
@@ -5360,6 +5384,22 @@ type RunnerAccounts struct {
 
 // RunnerAccountsType defines model for RunnerAccounts.Type.
 type RunnerAccountsType string
+
+// RunnerBoundary The box that keeps agents away from the logins of the runner.
+type RunnerBoundary struct {
+	// Reason Why no box can be built. Absent while `state` is `active`.
+	Reason *string `json:"reason,omitempty"`
+
+	// State `active`: every agent runs in a box. `off`: the operator allows runs without a box, so
+	// agents can read the logins of the runner. `unavailable`: no box can be built and the
+	// runner refuses runs.
+	State RunnerBoundaryState `json:"state"`
+}
+
+// RunnerBoundaryState `active`: every agent runs in a box. `off`: the operator allows runs without a box, so
+// agents can read the logins of the runner. `unavailable`: no box can be built and the
+// runner refuses runs.
+type RunnerBoundaryState string
 
 // RunnerCapacity How many runs of one account the runner runs at once. The account of a capacity is not part of it: a
 // capacity that has an account keeps it. A new capacity, and one without an account that is written again,

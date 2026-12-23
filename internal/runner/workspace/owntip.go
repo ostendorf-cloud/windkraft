@@ -23,8 +23,7 @@ const rebaseNote = "\n# Worktree\n\nThe worktree of this task is in the middle o
 // since, or the newest change of the remote-tracking ref is a push from this
 // clone. Git records that push whoever made it, the agent or the runner, and
 // also when the runner was killed. A fetch of the commit of somebody else
-// records another change. The ref and its reflog belong to the clone, so the
-// answer does not depend on a worktree.
+// records another change. ownRepo names the clone to ask.
 func (w *Workspace) ownTip(ctx context.Context, repoDir string, m meta, hadMeta bool, branch string) bool {
 	if !hadMeta || m.recordedBranch() != branch {
 		return false
@@ -41,6 +40,17 @@ func (w *Workspace) ownTip(ctx context.Context, repoDir string, m meta, hadMeta 
 	}
 	out, err := w.gitOutput(ctx, gitQuickTimeout, repoDir, "log", "--walk-reflogs", "--max-count=1", "--format=%H %gs", remote, "--")
 	return err == nil && strings.TrimSpace(out) == tip+" update by push"
+}
+
+// ownRepo is where ownTip reads the branch of a task: its clone, or the mirror
+// when the clone is gone. The mirror knows the pushes of the runner, not those
+// of an agent: such a branch then counts as the task's own only when the branch
+// in the mirror holds it.
+func ownRepo(mirror, clone string) string {
+	if _, err := os.Lstat(filepath.Join(clone, ".git")); err != nil {
+		return mirror
+	}
+	return clone
 }
 
 // lastPush names the newest push from this clone that the reflog of the
@@ -65,8 +75,8 @@ func (w *Workspace) OwnsRemoteBranch(ctx context.Context, taskID uuid.UUID, bran
 	if !ok {
 		return false
 	}
-	repoDir, err := SafeJoin(w.root, "repos", m.Repository)
-	return err == nil && w.ownTip(ctx, repoDir, m, ok, branch)
+	mirror, err := SafeJoin(w.root, mirrorsDir, m.Repository)
+	return err == nil && w.ownTip(ctx, ownRepo(mirror, filepath.Join(taskDir, "worktree")), m, ok, branch)
 }
 
 // rebasing reports whether a rebase stopped in the worktree.

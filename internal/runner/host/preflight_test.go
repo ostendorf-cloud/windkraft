@@ -246,7 +246,7 @@ func TestRepositoryPreflight(t *testing.T) {
 			if tt.mutate != nil {
 				tt.mutate(s)
 			}
-			result := host.RepositoryPreflight(t.Context(), s.exec, s.exec, worktree, "run1")
+			result := host.RepositoryPreflight(t.Context(), s.exec, s.exec, host.Checkout{Worktree: worktree, Mirror: worktree, Ref: "HEAD", RunID: "run1"})
 			if result.Cause != tt.cause || result.Push != tt.push {
 				t.Errorf("cause = %q, push = %v, want %q, %v", result.Cause, result.Push, tt.cause, tt.push)
 			}

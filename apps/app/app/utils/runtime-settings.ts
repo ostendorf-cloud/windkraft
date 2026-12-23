@@ -21,6 +21,15 @@ export function runnerGuideUrl(docsUrl: string | null): string {
   return docsUrl === null ? sourceRunnerGuideUrl : `${docsUrl}/guides/run-a-runner`
 }
 
+/** The guide to update an installation, in the documentation source. */
+export const sourceUpgradeGuideUrl =
+  'https://github.com/ostendorf-cloud/windkraft/blob/main/docs/05.operations/1.upgrade.md'
+
+/** The address of the guide to update an installation. */
+export function upgradeGuideUrl(docsUrl: string | null): string {
+  return docsUrl === null ? sourceUpgradeGuideUrl : `${docsUrl}/operations/upgrade`
+}
+
 export class SettingsError extends Error {
   constructor(message: string) {
     super(message)

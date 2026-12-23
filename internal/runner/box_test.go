@@ -1,0 +1,593 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+//go:build !windows
+
+package runner_test
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/runner"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/boundary"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/host"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
+)
+
+// realBox is the box of this host. A host that cannot build one skips the test,
+// except in CI, where every one of these tests must run.
+func realBox(t *testing.T) boundary.Boundary {
+	t.Helper()
+	box := boundary.New()
+	err := box.Probe(t.Context())
+	if err == nil {
+		return box
+	}
+	if os.Getenv("CI") != "" && runtime.GOOS == "linux" {
+		t.Fatalf("no box in CI: %v", err)
+	}
+	t.Skipf("no box on this host: %v", err)
+	return nil
+}
+
+// noBox is a host on which no box can be built.
+type noBox struct{ boundary.None }
+
+func (noBox) Boxed() bool { return true }
+
+func (noBox) Probe(context.Context) error {
+	return &boundary.Unavailable{Cause: boundary.CauseMissing}
+}
+
+func TestARunnerWithoutABoxRefusesRuns(t *testing.T) {
+	t.Parallel()
+	g := newRig(t, func(o *runner.Options) { o.Boundary = noBox{} })
+	g.start()
+	start := newStart("mode=ok\n")
+	g.srv.send(start)
+	g.srv.waitFor("the refusal", func() bool { return len(g.srv.refused[start.RunID]) == 1 })
+	g.srv.mu.Lock()
+	defer g.srv.mu.Unlock()
+	if got := g.srv.refused[start.RunID][0].Reason; !strings.Contains(got, "bubblewrap (bwrap) is not installed") {
+		t.Errorf("problems = %q", got)
+	}
+	if h := g.srv.conns[0].hello.Boundary; h == nil || h.State != "unavailable" || h.Reason == "" {
+		t.Errorf("hello boundary = %+v", h)
+	}
+}
+
+func TestARunnerMayWorkWithoutABoxWhenItsOperatorSaysSo(t *testing.T) {
+	t.Parallel()
+	g := newRig(t, func(o *runner.Options) { o.Boundary, o.AllowWithoutBoundary = noBox{}, true })
+	_, fin := runOne(t, g, "mode=ok\n")
+	if fin.Result == nil {
+		t.Fatalf("finished = %+v", fin)
+	}
+	g.srv.mu.Lock()
+	defer g.srv.mu.Unlock()
+	if h := g.srv.conns[0].hello.Boundary; h == nil || h.State != "off" || h.Reason == "" {
+		t.Errorf("hello boundary = %+v", h)
+	}
+}
+
+// boxedRig is a rig whose runner uses the real box, with a runner user of its
+// own: a home with a git configuration that signs and the logins of the host.
+func boxedRig(t *testing.T, opts ...rigOption) (*rig, string) {
+	t.Helper()
+	box := realBox(t)
+	home := t.TempDir()
+	put := func(name, data string) {
+		path := filepath.Join(home, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	key := filepath.Join(home, ".ssh", "id_ed25519")
+	if err := os.MkdirAll(filepath.Dir(key), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.CommandContext(t.Context(), "ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key).CombinedOutput(); err != nil { //nolint:gosec // a key of the test
+		t.Fatalf("ssh-keygen: %v %s", err, out)
+	}
+	var hosted string
+	g := newRig(t, append([]rigOption{func(o *runner.Options) {
+		o.Boundary, o.Home = box, home
+		// The remote of the rig is a directory of this host, not GitHub.
+		o.BoxExtra = func(b *boundary.Box) { b.Write = append(b.Write, hosted) }
+	}}, opts...)...)
+	hosted = filepath.Dir(filepath.Dir(g.remote))
+	// The home of the runner user of this rig, with the configuration of git of
+	// the rig and signing with its key.
+	config := g.gitConfig()
+	for name, value := range map[string]string{"gpg.format": "ssh", "user.signingkey": key, "commit.gpgsign": "true"} {
+		g.git(home, "config", "--file", config, name, value)
+	}
+	put(".config/gh/hosts.yml", "github.com:\n  oauth_token: gho_login_of_the_host\n")
+	put(".windkraft/runner-token", "token-of-the-runner")
+	put(".windkraft/claude.env", "CLAUDE_CODE_OAUTH_TOKEN=x\n")
+	put(".codex/auth.json", `{"token":"other-provider"}`)
+	environ := g.ws.Environ
+	g.ws.Environ = func() []string { return append(environ(), "HOME="+home, "SSH_AUTH_SOCK=") }
+	return g, home
+}
+
+func TestAnAgentInABoxReachesItsWorkAndNothingElse(t *testing.T) {
+	t.Parallel()
+	g, home := boxedRig(t)
+	other, fin := runOne(t, g, "mode=ok\n")
+	if fin.Result == nil {
+		t.Fatalf("finished = %+v %v\n%s", fin, deref(fin.Error), g.srv.output(other.RunID))
+	}
+	secrets := []string{
+		filepath.Join(home, ".config/gh/hosts.yml"),
+		filepath.Join(home, ".windkraft/runner-token"),
+		filepath.Join(home, ".windkraft/claude.env"),
+		filepath.Join(home, ".codex/auth.json"),
+		filepath.Join(home, ".ssh/id_ed25519"),
+		// Files of another task of this runner.
+		filepath.Join(mustRunDir(t, g, other), "brief.md"),
+		filepath.Join(g.ws.Root(), "tasks", other.TaskID.String(), "worktree", "README.md"),
+	}
+	for _, path := range secrets {
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("the test looks for a file that does not exist: %v", err)
+		}
+	}
+	g.srv.ack(other.RunID)
+	start := newStart("mode=probe\n" + strings.Join(secrets, "\n") + "\n")
+	start.Branch, start.TaskNumber = "windkraft/8", 8
+	g.srv.send(start)
+	fin = g.srv.waitFinished(start.RunID, 1)
+	if fin.Result == nil {
+		t.Fatalf("finished = %+v %v\n%s", fin, deref(fin.Error), g.srv.output(start.RunID))
+	}
+	for _, path := range secrets {
+		if strings.Contains(*fin.Result, "read "+path+`\n`) {
+			t.Errorf("the agent read %s", path)
+		}
+	}
+	if !strings.Contains(*fin.Result, `signed commit ok`) || !strings.Contains(*fin.Result, `push ok`) {
+		t.Errorf("comment = %s", *fin.Result)
+	}
+}
+
+func TestWhatAnAgentLeavesInItsCloneRunsNowhereElse(t *testing.T) {
+	t.Parallel()
+	g, _ := boxedRig(t)
+	// Writable for the test process, absent from the box: only git outside a
+	// box can write it.
+	marker := filepath.Join(t.TempDir(), "ran")
+	first, fin := runOne(t, g, "mode=hostile\nmarker="+marker+"\n")
+	if fin.Result == nil {
+		t.Fatalf("finished = %+v %v", fin, deref(fin.Error))
+	}
+	g.srv.ack(first.RunID)
+	second := newStart("mode=ok\n")
+	second.TaskID = first.TaskID
+	g.srv.send(second)
+	if fin := g.srv.waitFinished(second.RunID, 1); fin.Result == nil {
+		t.Fatalf("finished = %+v %v\n%s", fin, deref(fin.Error), g.srv.output(second.RunID))
+	}
+	if data, err := os.ReadFile(marker); err == nil { //nolint:gosec // a file of the test
+		t.Errorf("a command the agent left ran outside its box:\n%s", data)
+	}
+	// The control: git outside a box, as the runner of an earlier release ran
+	// it in the worktree, runs what the agent left.
+	g.git(filepath.Join(g.ws.Root(), "tasks", first.TaskID.String(), "worktree"), "status")
+	if _, err := os.Stat(marker); err != nil {
+		t.Errorf("the hostile clone runs nothing outside a box either: the test proves nothing: %v", err)
+	}
+}
+
+// accountAdapter is the fake agent with the further accounts of Claude Code.
+type accountAdapter struct {
+	fakeAdapter
+	claude agent.Claude
+}
+
+func (a accountAdapter) ForLogin(dir string) agent.Adapter {
+	a.claude.Dir = dir
+	return a
+}
+
+func (a accountAdapter) LoginEnv(env []string) []string { return a.claude.LoginEnv(env) }
+
+func (a accountAdapter) BoxFiles(home string, env func(string) string) agent.BoxFiles {
+	return a.claude.BoxFiles(home, env)
+}
+
+func TestARunOnAFurtherAccountGetsOnlyItsLogin(t *testing.T) {
+	t.Parallel()
+	g, home := boxedRig(t, func(o *runner.Options) {
+		o.Adapters = []agent.Adapter{accountAdapter{fakeAdapter: o.Adapters[0].(fakeAdapter)}}
+	})
+	put := func(name, data string) string {
+		path := filepath.Join(home, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	own := put(".windkraft-accounts/claude/work-2/.credentials.json", `{"token":"own"}`)
+	others := []string{
+		put(".windkraft-accounts/claude/other/.credentials.json", `{"token":"other"}`),
+		put(".claude/.credentials.json", `{"token":"default"}`),
+	}
+	// What the accounts share is a link from the directory of the account.
+	put(".claude/settings.json", `{}`)
+	shared := filepath.Join(home, ".windkraft-accounts/claude/work-2/settings.json")
+
+	start := newStart("mode=probe\n" + strings.Join(append([]string{own, shared}, others...), "\n") + "\n")
+	start.Login = "work-2"
+	g.start()
+	g.srv.send(start)
+	fin := g.srv.waitFinished(start.RunID, 1)
+	if fin.Result == nil {
+		t.Fatalf("finished = %+v %v\n%s", fin, deref(fin.Error), g.srv.output(start.RunID))
+	}
+	for _, path := range []string{own, shared} {
+		if !strings.Contains(*fin.Result, "read "+path+`\n`) {
+			t.Errorf("the agent cannot read %s: %s", path, *fin.Result)
+		}
+	}
+	for _, path := range others {
+		if strings.Contains(*fin.Result, "read "+path+`\n`) {
+			t.Errorf("the agent read %s", path)
+		}
+	}
+	left := filepath.Join(g.ws.Root(), "tasks", start.TaskID.String(), "home", ".windkraft-accounts/claude/work-2/.credentials.json")
+	g.srv.waitFor("the end of the box", func() bool {
+		_, err := os.Stat(left)
+		return errors.Is(err, fs.ErrNotExist)
+	})
+}
+
+// leftCodex is the fake agent as Codex: another program with its own login.
+type leftCodex struct{ fakeAdapter }
+
+func (leftCodex) Type() gen.AgentType { return gen.Codex }
+
+func (leftCodex) BoxFiles(home string, env func(string) string) agent.BoxFiles {
+	return agent.Codex{}.BoxFiles(home, env)
+}
+
+// A runner that crashes leaves the copies of the run in the home of the task.
+// The next run of the task, on another login, must not find them.
+func TestARunFindsNoLoginACrashLeftBehind(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		agentType gen.AgentType
+		login     string
+		left      []string // below the home
+	}{
+		"another account": {gen.Claude, "other", []string{
+			".windkraft-accounts/claude/other/.credentials.json",
+			".windkraft-accounts/claude/other/.claude.json",
+		}},
+		"another program": {gen.Codex, "", []string{".codex/auth.json"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			g, home := boxedRig(t, func(o *runner.Options) {
+				claude := o.Adapters[0].(fakeAdapter)
+				o.Adapters = []agent.Adapter{accountAdapter{fakeAdapter: claude}, leftCodex{claude}}
+			})
+			for _, login := range []string{"other", "work-2"} {
+				dir := filepath.Join(home, ".windkraft-accounts/claude", login)
+				if err := os.MkdirAll(dir, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, ".credentials.json"), []byte(`{"token":"x"}`), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			first := newStart("mode=ok\n")
+			first.AgentType, first.Login = c.agentType, c.login
+			g.start()
+			g.srv.send(first)
+			if fin := g.srv.waitFinished(first.RunID, 1); fin.Result == nil {
+				t.Fatalf("finished = %+v %v\n%s", fin, deref(fin.Error), g.srv.output(first.RunID))
+			}
+			g.srv.ack(first.RunID)
+			// What a crash leaves: the copies the box of that run held.
+			inTask := filepath.Join(g.ws.Root(), "tasks", first.TaskID.String(), "home")
+			// The box of the first run may still be closing, which removes its logins.
+			g.srv.waitFor("the end of the box", func() bool {
+				_, err := os.Stat(filepath.Join(inTask, c.left[0]))
+				return errors.Is(err, fs.ErrNotExist)
+			})
+			var paths []string
+			for _, name := range c.left {
+				if err := os.WriteFile(filepath.Join(inTask, name), []byte(`{"token":"left"}`), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				// The box shows the home of the task at the home of the user.
+				paths = append(paths, filepath.Join(home, name))
+			}
+
+			next := newStart("mode=probe\n" + strings.Join(paths, "\n") + "\n")
+			next.TaskID, next.Login = first.TaskID, "work-2"
+			g.srv.send(next)
+			fin := g.srv.waitFinished(next.RunID, 1)
+			if fin.Result == nil {
+				t.Fatalf("finished = %+v %v\n%s", fin, deref(fin.Error), g.srv.output(next.RunID))
+			}
+			for _, path := range paths {
+				if strings.Contains(*fin.Result, "read "+path+`\n`) {
+					t.Errorf("the agent read %s", path)
+				}
+			}
+		})
+	}
+}
+
+// second runs a further run of the task of first and returns its end.
+func second(t *testing.T, g *rig, first wire.Start, brief string, opts ...startOption) (wire.Start, wire.Finished) {
+	t.Helper()
+	g.srv.ack(first.RunID)
+	start := newStart(brief, opts...)
+	start.TaskID = first.TaskID
+	g.srv.send(start)
+	return start, g.srv.waitFinished(start.RunID, 1)
+}
+
+func TestAResumedRunInABoxFindsItsSession(t *testing.T) {
+	t.Parallel()
+	g, _ := boxedRig(t)
+	first, fin := runOne(t, g, "mode=session\n")
+	if fin.Result == nil || !strings.Contains(*fin.Result, "session found=false") {
+		t.Fatalf("finished = %+v %v\n%s", fin, deref(fin.Error), g.srv.output(first.RunID))
+	}
+	start, fin := second(t, g, first, "mode=session\n", func(s *wire.Start) { s.SessionID, s.Resume = first.SessionID, true })
+	if fin.Result == nil || !strings.Contains(*fin.Result, "session found=true") {
+		t.Fatalf("finished = %+v %v\n%s", fin, deref(fin.Error), g.srv.output(start.RunID))
+	}
+}
+
+func TestAHookOfMiseRunsOnlyInTheBox(t *testing.T) {
+	t.Parallel()
+	g, _ := boxedRig(t, func(o *runner.Options) {
+		ok := func(context.Context, string, ...string) (checks.Output, error) { return checks.Output{}, nil }
+		o.RepositoryPreflight = func(ctx context.Context, in host.Checkout) host.RepositoryResult {
+			return host.RepositoryPreflight(ctx, ok, ok, in)
+		}
+	})
+	environ := g.ws.Environ
+	g.ws.Environ = func() []string {
+		return append(environ(), "MISE_TRUSTED_CONFIG_PATHS="+filepath.Join(g.ws.Root(), "tasks"), "MISE_YES=1")
+	}
+	marker := filepath.Join(t.TempDir(), "ran")
+	first, fin := runOne(t, g, "mode=mise_hook\nmarker="+marker+"\n")
+	if fin.Result == nil {
+		t.Fatalf("finished = %+v %v", fin, deref(fin.Error))
+	}
+	start, fin := second(t, g, first, "mode=ok\n")
+	if fin.Result == nil {
+		t.Fatalf("finished = %+v %v\n%s", fin, deref(fin.Error), g.srv.output(start.RunID))
+	}
+	ran := filepath.Join(g.ws.Root(), "tasks", first.TaskID.String(), "worktree", "hook-ran")
+	if _, err := os.Stat(ran); err != nil {
+		t.Errorf("the hook did not run, so the test proves nothing: %v", err)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Error("the hook of mise wrote outside the box")
+	}
+}
+
+func TestALinkInTheOutputDirectoryShowsTheRunnerNothing(t *testing.T) {
+	t.Parallel()
+	g, home := boxedRig(t)
+	secret := filepath.Join(home, ".windkraft/runner-token")
+	_, fin := runOne(t, g, "mode=link_out\ntarget="+secret+"\n")
+	if fin.Result != nil || strings.Contains(deref(fin.Error), "token-of-the-runner") {
+		t.Errorf("finished = %v %v", deref(fin.Result), deref(fin.Error))
+	}
+}
+
+func TestAnAgentInABoxGetsTheFilesOfGitLFS(t *testing.T) {
+	t.Parallel()
+	getsTheFilesOfGitLFS(t, "git-lfs smudge %f", "real", func(t *testing.T, tools string) (*rig, string) {
+		return boxedRig(t, func(o *runner.Options) { o.BoundaryReadPaths = []string{tools} })
+	})
+}
+
+func TestAnAgentWithoutABoxGetsTheFilesOfGitLFS(t *testing.T) {
+	t.Parallel()
+	getsTheFilesOfGitLFS(t, "git-lfs smudge %f", "real", func(t *testing.T, _ string) (*rig, string) { return newRig(t), t.TempDir() })
+}
+
+// "git lfs install --skip-smudge" leaves the pointers on the host.
+func TestAHostThatSkipsTheDownloadOfGitLFSKeepsThePointers(t *testing.T) {
+	t.Parallel()
+	getsTheFilesOfGitLFS(t, "git-lfs smudge --skip -- %f", "pointer", func(_ *testing.T, _ string) (*rig, string) { return newRig(t), t.TempDir() })
+}
+
+func getsTheFilesOfGitLFS(t *testing.T, smudge, want string, newLFSRig func(*testing.T, string) (*rig, string)) {
+	t.Helper()
+	tools := t.TempDir()
+	// Git LFS as far as the runner uses it: "pull" replaces the pointers.
+	script := "#!/bin/sh\ncase \"$1\" in pull) echo real > data.bin ;; *) cat ;; esac\n"
+	if err := os.WriteFile(filepath.Join(tools, "git-lfs"), []byte(script), 0o700); err != nil { //nolint:gosec // a program of the test
+		t.Fatal(err)
+	}
+	g, home := newLFSRig(t, tools)
+	environ := g.ws.Environ
+	g.ws.Environ = func() []string { return append(environ(), "PATH="+tools+":"+os.Getenv("PATH")) }
+	seed := filepath.Join(t.TempDir(), "seed")
+	g.git(home, "clone", "--quiet", g.remote, seed)
+	for name, data := range map[string]string{".gitattributes": "*.bin filter=lfs\n", "data.bin": "pointer\n"} {
+		if err := os.WriteFile(filepath.Join(seed, name), []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g.git(seed, "add", ".")
+	g.git(seed, "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "chore: add a file of lfs")
+	g.git(seed, "push", "--quiet", "origin", "main")
+	g.git(home, "config", "--file", g.gitConfig(), "filter.lfs.smudge", smudge)
+	start, fin := runOne(t, g, "mode=lfs\n")
+	if fin.Result == nil || !strings.Contains(*fin.Result, want) {
+		t.Errorf("finished = %v %v\n%s", deref(fin.Result), deref(fin.Error), g.srv.output(start.RunID))
+	}
+}
+
+// recoversAnOldLayout leaves a finished run as an earlier release did, with a
+// shared clone, its worktree and the result in the run directory, and starts the
+// runner: the first start after an upgrade has no mirror.
+func recoversAnOldLayout(t *testing.T, g *rig) {
+	t.Helper()
+	taskID, runID := uuid.New(), uuid.New()
+	prep, err := g.ws.Prepare(t.Context(), workspace.PrepareInput{
+		TaskID: taskID, RunID: runID, TaskNumber: 11, Branch: "windkraft/11", RepositoryURL: "https://github.com/example/shop", DefaultBranch: "main", Brief: "x",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := filepath.Join(g.ws.Root(), "repos", filepath.Base(prep.Mirror))
+	g.git(g.ws.Root(), "init", "--quiet", "--bare", old)
+	g.git(old, "remote", "add", "origin", "https://github.com/example/shop")
+	g.git(old, "fetch", "--quiet", "origin")
+	for _, dir := range []string{prep.Worktree, filepath.Join(g.ws.Root(), "mirrors"), filepath.Dir(prep.ResultFile)} {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g.git(old, "worktree", "add", "--quiet", "--no-track", "-b", "windkraft/11", prep.Worktree, "origin/main")
+	g.git(prep.Worktree, "commit", "--quiet", "--no-gpg-sign", "--allow-empty", "-m", "feat: before the upgrade")
+	if err := os.WriteFile(filepath.Join(prep.RunDir, "result.json"), []byte(`{"outcome":"done","comment":"c"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	g.start()
+	fin := g.srv.waitFinished(runID, 1)
+	if fin.Result == nil || fin.Error != nil {
+		t.Fatalf("finished = %v %v", deref(fin.Result), deref(fin.Error))
+	}
+	if got := g.git(g.remote, "log", "--format=%s", "-1", "windkraft/11"); strings.TrimSpace(got) != "feat: before the upgrade" {
+		t.Errorf("branch not pushed: %q", got)
+	}
+}
+
+func TestARunThatFinishedBeforeAnUpgradeIsPushed(t *testing.T) {
+	t.Parallel()
+	recoversAnOldLayout(t, newRig(t))
+}
+
+func TestARunThatFinishedBeforeAnUpgradeIsPushedThroughTheBox(t *testing.T) {
+	t.Parallel()
+	g, _ := boxedRig(t)
+	recoversAnOldLayout(t, g)
+}
+
+// A runner host that was set up from the app has the shims of mise first on its
+// PATH, one of them for gh. In a box they are the shims of the caches of the
+// project, which mise rebuilds: nothing of the host may be mounted there. Not
+// parallel: the shims are on the PATH of this process, as on that of the service.
+func TestTheProgramsOfTheHostLeaveMiseInABoxAlone(t *testing.T) {
+	for name, c := range map[string]struct {
+		active bool
+		data   string
+	}{
+		"a shim without an active version":      {data: ".local/share/mise"},
+		"a tool of mise":                        {active: true, data: ".local/share/mise"},
+		"mise with a data directory of its own": {active: true, data: "mise-data"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mise := realMise(t)
+			ok := func(context.Context, string, ...string) (checks.Output, error) { return checks.Output{}, nil }
+			g, home := boxedRig(t, func(o *runner.Options) {
+				o.RepositoryPreflight = func(ctx context.Context, in host.Checkout) host.RepositoryResult {
+					return host.RepositoryPreflight(ctx, ok, ok, in)
+				}
+			})
+			write := func(path, data string, mode os.FileMode) {
+				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(data), mode); err != nil {
+					t.Fatal(err)
+				}
+			}
+			shims := filepath.Join(home, c.data, "shims")
+			if err := os.MkdirAll(shims, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(mise, filepath.Join(shims, "gh")); err != nil {
+				t.Fatal(err)
+			}
+			if c.active {
+				write(filepath.Join(home, c.data, "installs/gh/1.0.0/bin/gh"), "#!/bin/sh\necho gh of the host\n", 0o700)
+				write(filepath.Join(home, ".config/mise/config.toml"), "[tools]\ngh = \"1.0.0\"\n", 0o600)
+			}
+			// A tool the repository pins, from a plugin that needs no network.
+			plugin := filepath.Join(g.ws.Root(), "caches/example__shop/mise/plugins/dummy/bin")
+			write(filepath.Join(plugin, "list-all"), "#!/bin/sh\necho 1.0.0\n", 0o700)
+			write(filepath.Join(plugin, "install"), "#!/bin/sh\nmkdir -p \"$ASDF_INSTALL_PATH/bin\"\nprintf '#!/bin/sh\\n' > \"$ASDF_INSTALL_PATH/bin/dummy\"\nchmod +x \"$ASDF_INSTALL_PATH/bin/dummy\"\n", 0o700)
+			seed := filepath.Join(t.TempDir(), "seed")
+			g.git(home, "clone", "--quiet", g.remote, seed)
+			write(filepath.Join(seed, "mise.toml"), "[tools]\ndummy = \"1.0.0\"\n", 0o600)
+			g.git(seed, "add", ".")
+			g.git(seed, "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "chore: pin a tool")
+			g.git(seed, "push", "--quiet", "origin", "main")
+			t.Setenv("PATH", shims+string(os.PathListSeparator)+os.Getenv("PATH"))
+			environ := g.ws.Environ
+			g.ws.Environ = func() []string {
+				return append(environ(), "PATH="+os.Getenv("PATH"), "MISE_OFFLINE=1", "MISE_YES=1",
+					"MISE_DATA_DIR="+filepath.Join(home, c.data), "MISE_CACHE_DIR="+filepath.Join(home, ".cache/mise"),
+					"MISE_TRUSTED_CONFIG_PATHS="+filepath.Join(g.ws.Root(), "tasks"))
+			}
+
+			t.Cleanup(func() {
+				if t.Failed() {
+					t.Logf("refused: %+v", g.srv.refused)
+				}
+			})
+			first, fin := runOne(t, g, "mode=ok\n")
+			if fin.Result == nil || fin.Error != nil {
+				t.Fatalf("finished = %v %v\n%s", deref(fin.Result), deref(fin.Error), g.srv.output(first.RunID))
+			}
+			start, fin := second(t, g, first, "mode=ok\n")
+			if fin.Result == nil || fin.Error != nil {
+				t.Fatalf("second run = %v %v\n%s", deref(fin.Result), deref(fin.Error), g.srv.output(start.RunID))
+			}
+			if _, err := os.Stat(filepath.Join(g.ws.Root(), "caches/example__shop/mise/installs/dummy/1.0.0/bin/dummy")); err != nil {
+				t.Errorf("mise installed nothing, so the test proves nothing: %v", err)
+			}
+			if left, _ := os.ReadDir(filepath.Join(g.ws.Root(), "caches/example__shop/mise/installs/gh")); len(left) > 0 {
+				t.Errorf("a tool of the host left %v in the caches of the project", left)
+			}
+		})
+	}
+}
+
+func realMise(t *testing.T) string {
+	t.Helper()
+	path, err := exec.LookPath("mise")
+	if err == nil {
+		path, err = filepath.EvalSymlinks(path)
+	}
+	if err != nil || filepath.Base(path) != "mise" {
+		if os.Getenv("CI") != "" {
+			t.Fatalf("mise is missing: %v", err)
+		}
+		t.Skip("mise is not installed")
+	}
+	return path
+}

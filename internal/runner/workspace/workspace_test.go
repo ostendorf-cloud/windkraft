@@ -296,7 +296,7 @@ func TestCleanup(t *testing.T) {
 	if slices.Contains(ws.Tasks(), taskID) {
 		t.Fatal("task still listed")
 	}
-	repo := filepath.Join(ws.Root(), "repos", "example__shop")
+	repo := filepath.Join(ws.Root(), "mirrors", "example__shop")
 	if out := testutil.Git(t, repo, "branch", "--list", "windkraft/5"); strings.TrimSpace(out) != "" {
 		t.Fatalf("local branch kept: %q", out)
 	}
@@ -536,7 +536,7 @@ func TestPrepareChecksOutReadonlyRepositories(t *testing.T) {
 		t.Fatal("the read-only directory is still there")
 	}
 	for _, key := range []string{"example__billing", "example__web", "example__shop"} {
-		list := testutil.Git(t, filepath.Join(ws.Root(), "repos", key), "worktree", "list")
+		list := testutil.Git(t, filepath.Join(ws.Root(), "mirrors", key), "worktree", "list")
 		if strings.Count(strings.TrimSpace(list), "\n") != 0 {
 			t.Fatalf("worktrees of %s remain:\n%s", key, list)
 		}
@@ -699,12 +699,12 @@ func TestPrepareScratchMakesAnEmptyDirectoryWithoutGit(t *testing.T) {
 	if p.RunDir != want || p.Worktree != filepath.Join(want, "work") {
 		t.Errorf("paths = %q and %q, want the run directory %q", p.RunDir, p.Worktree, want)
 	}
-	for _, name := range []string{".git", "repos", "tasks"} {
+	for _, name := range []string{".git", "mirrors", "tasks"} {
 		if _, err := os.Stat(filepath.Join(p.Worktree, name)); err == nil {
 			t.Errorf("the scratch directory has %s", name)
 		}
 	}
-	if entries, _ := os.ReadDir(filepath.Join(ws.Root(), "repos")); len(entries) != 0 {
+	if entries, _ := os.ReadDir(filepath.Join(ws.Root(), "mirrors")); len(entries) != 0 {
 		t.Errorf("a turn made a clone: %v", entries)
 	}
 	if len(ws.Tasks()) != 0 {
@@ -713,7 +713,7 @@ func TestPrepareScratchMakesAnEmptyDirectoryWithoutGit(t *testing.T) {
 	if got, err := os.ReadFile(p.BriefFile); err != nil || string(got) != "# turn\n" {
 		t.Errorf("brief = %q, %v", got, err)
 	}
-	if p.ResultFile != filepath.Join(want, workspace.ResultFile) {
+	if p.ResultFile != filepath.Join(want, workspace.OutDir, workspace.ResultFile) {
 		t.Errorf("result file = %q", p.ResultFile)
 	}
 }

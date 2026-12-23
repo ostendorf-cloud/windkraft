@@ -46,7 +46,7 @@ windkraft adds a workflow with human steps, one queue across your runners and ch
 - A GitHub OAuth App for the sign-in. windkraft has no passwords.
 - A host or a Kubernetes pod for each runner. A host runs Linux or macOS, with `git`, the GitHub CLI `gh` and the CLI of at least one agent program, Claude Code by default, each logged in as the user who runs the runner. On Windows the runner starts only inside WSL 2, see [Run a runner on Windows](https://docs.windkraft.dev/guides/run-a-runner-on-windows).
 
-The agent runs without permission prompts and with the rights of the runner user. Read the [security model](https://docs.windkraft.dev/concepts/security-model) before you give a runner access to real repositories.
+The agent runs without permission prompts, on Linux in a box away from the logins of the runner, on macOS with the rights of the runner user. Read the [security model](https://docs.windkraft.dev/concepts/security-model) before you give a runner access to real repositories.
 
 ## 🚀 Quick start
 

@@ -158,7 +158,7 @@ func TestACleanupFrameDeletesTheBranchOfTheFrame(t *testing.T) {
 	start, _ := runOne(t, g, "mode=ok\n", func(s *wire.Start) { s.Branch = "fix/cleanup-me" })
 	g.srv.send(wire.Cleanup{Type: wire.TypeCleanup, TaskID: start.TaskID, TaskNumber: start.TaskNumber, Branch: start.Branch})
 	g.srv.waitFor("cleanup_finished", func() bool { return slices.Contains(g.srv.cleanupFinished, start.TaskID) })
-	repo := filepath.Join(g.ws.Root(), "repos", "example__shop")
+	repo := filepath.Join(g.ws.Root(), "mirrors", "example__shop")
 	if out := g.git(repo, "branch", "--list", "fix/cleanup-me"); strings.TrimSpace(out) != "" {
 		t.Fatalf("the branch stays: %q", out)
 	}
@@ -582,7 +582,7 @@ func TestInvalidStartFramesAreAnsweredAndTouchNothing(t *testing.T) {
 			if _, err := os.Stat("/tmp/pwned"); err == nil {
 				t.Fatal("a command line injection ran")
 			}
-			if entries, _ := os.ReadDir(filepath.Join(g.ws.Root(), "repos")); len(entries) != 0 {
+			if entries, _ := os.ReadDir(filepath.Join(g.ws.Root(), "mirrors")); len(entries) != 0 {
 				t.Fatalf("a repository was cloned for an invalid frame: %v", entries)
 			}
 			if dir, _ := g.ws.WorktreeDir(start.TaskID); dirExists(dir) {
@@ -974,8 +974,10 @@ func TestARecoveredRunSaysWhetherTheRemoteHoldsTheMovedTip(t *testing.T) {
 	}{
 		{
 			name: "a pushed fix without a result", brief: "mode=ok\n",
-			setup: func(t *testing.T, _ *rig, dir, _ string) { remove(t, filepath.Join(dir, workspace.ResultFile)) },
-			want:  &yes, wantInterrupted: true, wantError: "the runner restarted",
+			setup: func(t *testing.T, _ *rig, dir, _ string) {
+				remove(t, filepath.Join(dir, workspace.OutDir, workspace.ResultFile))
+			},
+			want: &yes, wantInterrupted: true, wantError: "the runner restarted",
 		},
 		{
 			name: "a valid result whose commit the runner pushes", brief: "mode=ok_no_commit\n",

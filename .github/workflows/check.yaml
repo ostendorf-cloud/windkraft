@@ -402,6 +402,10 @@ jobs:
         with:
           persist-credentials: false
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      # The throwaway host is a container without AppArmor of its own, so the kernel of this
+      # machine has to let its users create the namespaces of the box of an agent.
+      - name: Allow user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       # The setup under test writes this token into the login of gh on its throwaway host.
       - run: task check:host-setup
         env:
@@ -456,6 +460,9 @@ jobs:
           key: go-test-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.toml', 'go.sum') }}
           restore-keys: go-test-${{ runner.os }}-${{ runner.arch }}-
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      # The tests of the runner build the box of an agent for real and fail in CI without it.
+      - name: Install bubblewrap
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends bubblewrap
       - run: task check:go-test
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: github.event_name == 'push' && steps.go-cache.outputs.cache-hit != 'true'

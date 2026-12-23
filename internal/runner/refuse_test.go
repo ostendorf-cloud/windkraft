@@ -12,8 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
-
 	"github.com/ostendorf-cloud/windkraft/internal/runner"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/host"
@@ -41,7 +39,7 @@ func TestFailingPreflightRefusesTheRun(t *testing.T) {
 		{
 			name: "repository",
 			option: func(o *runner.Options) {
-				o.RepositoryPreflight = func(context.Context, string, uuid.UUID) host.RepositoryResult {
+				o.RepositoryPreflight = func(context.Context, host.Checkout) host.RepositoryResult {
 					return host.RepositoryResult{Problems: []string{"mise install failed in the repository"}}
 				}
 			},
@@ -92,7 +90,8 @@ func TestPassingPreflightStartsTheRun(t *testing.T) {
 	var hostChecks, repository atomic.Int32
 	g := newRig(t, func(o *runner.Options) {
 		o.HostPreflight = func(context.Context, agent.Adapter, string) host.Result { hostChecks.Add(1); return host.Result{} }
-		o.RepositoryPreflight = func(_ context.Context, worktree string, _ uuid.UUID) host.RepositoryResult {
+		o.RepositoryPreflight = func(_ context.Context, in host.Checkout) host.RepositoryResult {
+			worktree := in.Worktree
 			repository.Add(1)
 			if _, err := os.Stat(worktree); err != nil {
 				return host.RepositoryResult{Problems: []string{"the worktree is missing"}}
@@ -127,7 +126,7 @@ func TestStopDuringThePreflightEndsTheRunAsStopped(t *testing.T) {
 		}},
 		{"repository", func(entered chan<- struct{}) rigOption {
 			return func(o *runner.Options) {
-				o.RepositoryPreflight = func(ctx context.Context, _ string, _ uuid.UUID) host.RepositoryResult {
+				o.RepositoryPreflight = func(ctx context.Context, _ host.Checkout) host.RepositoryResult {
 					close(entered)
 					<-ctx.Done()
 					return host.RepositoryResult{} // a check that passed late must not start the agent

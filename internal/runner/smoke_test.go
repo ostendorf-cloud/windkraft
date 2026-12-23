@@ -12,13 +12,16 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/ostendorf-cloud/windkraft/internal/runner"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/boundary"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 )
@@ -71,6 +74,74 @@ func TestSmokePasses(t *testing.T) {
 	options, adapter, _ := smokeRig(t, "smoke", "")
 	if res := runner.Smoke(t.Context(), options, adapter, time.Minute); res != (runner.SmokeResult{}) {
 		t.Fatalf("problem %q\n%s", res.Problem, res.Screen)
+	}
+}
+
+func TestSmokeStartsTheAgentInABox(t *testing.T) {
+	t.Parallel()
+	box := realBox(t)
+	options, adapter, dir := smokeRig(t, "smoke", "")
+	environ, home, elsewhere := options.Workspace.Environ, t.TempDir(), t.TempDir()
+	options.Workspace.Environ = func() []string { return append(environ(), "HOME="+home, "SSH_AUTH_SOCK=") }
+	seen := &recordedBox{Boundary: box}
+	options.Boundary, options.Home, options.HidePaths = seen, home, []string{elsewhere}
+	options.BoxExtra = func(b *boundary.Box) { b.Write = append(b.Write, dir) } // the queue of the fake agent
+	if res := runner.Smoke(t.Context(), options, adapter, time.Minute); res != (runner.SmokeResult{}) {
+		t.Fatalf("problem %q\n%s", res.Problem, res.Screen)
+	}
+	agent := func(b boundary.Box) bool { return b.Terminal && slices.Contains(b.Hide, elsewhere) }
+	if !slices.ContainsFunc(seen.boxes, agent) {
+		t.Errorf("the agent did not start in a box: %+v", seen.boxes)
+	}
+}
+
+// The agent wrote the repository the smoke run counts commits in: git must not
+// start what it names outside the box.
+func TestSmokeRunsNothingOfTheRepositoryOutsideTheBox(t *testing.T) {
+	box := realBox(t)
+	// The variable would take the place of the command of the repository.
+	t.Setenv("GIT_SSH_COMMAND", "")
+	if err := os.Unsetenv("GIT_SSH_COMMAND"); err != nil {
+		t.Fatal(err)
+	}
+	options, adapter, dir := smokeRig(t, "smoke_trap", "")
+	environ, home := options.Workspace.Environ, t.TempDir()
+	options.Workspace.Environ = func() []string { return append(environ(), "HOME="+home, "SSH_AUTH_SOCK=") }
+	options.Boundary, options.Home = box, home
+	options.BoxExtra = func(b *boundary.Box) { b.Write = append(b.Write, dir) }
+	res := runner.Smoke(t.Context(), options, adapter, time.Minute)
+	if res.Problem != "the work directory has 0 commits instead of 1" {
+		t.Errorf("problem %q\n%s", res.Problem, res.Screen)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "trap-ran")); err == nil {
+		t.Error("git ran a command of the repository outside the box")
+	}
+}
+
+// recordedBox keeps the boxes commands were built in.
+type recordedBox struct {
+	boundary.Boundary
+	mu    sync.Mutex
+	boxes []boundary.Box
+}
+
+func (r *recordedBox) Command(ctx context.Context, box boundary.Box, path string, args ...string) (*boundary.Command, error) {
+	r.mu.Lock()
+	r.boxes = append(r.boxes, box)
+	r.mu.Unlock()
+	return r.Boundary.Command(ctx, box, path, args...)
+}
+
+func TestSmokeStartsNoAgentWithoutABox(t *testing.T) {
+	t.Parallel()
+	options, adapter, dir := smokeRig(t, "smoke", "")
+	options.Boundary = noBox{}
+	res := runner.Smoke(t.Context(), options, adapter, time.Minute)
+	if !strings.HasPrefix(res.Problem, "agents cannot run in a box: ") {
+		t.Errorf("problem %q", res.Problem)
+	}
+	if started, _ := filepath.Glob(filepath.Join(dir, "brief-*.txt")); len(started) > 0 {
+		t.Error("the agent started")
 	}
 }
 

@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -23,6 +24,7 @@ import (
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/boundary"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/config"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/host"
@@ -77,7 +79,17 @@ type Options struct {
 	HostPreflight func(ctx context.Context, adapter agent.Adapter, runDir string) host.Result
 	// RepositoryPreflight is called after the workspace is prepared, with its worktree. A problem
 	// makes the runner refuse the run, with a cause when the error is one of the host. It may be nil.
-	RepositoryPreflight func(ctx context.Context, worktree string, runID uuid.UUID) host.RepositoryResult
+	RepositoryPreflight func(ctx context.Context, in host.Checkout) host.RepositoryResult
+	// Boundary builds the box every agent runs in. Nil is none, for tests.
+	Boundary boundary.Boundary
+	// AllowWithoutBoundary lets runs start without a box when none can be built.
+	AllowWithoutBoundary bool
+	// BoundaryReadPaths are paths a box reads besides the system.
+	BoundaryReadPaths []string
+	// HidePaths are files no box sees, such as the token file of the runner.
+	HidePaths []string
+	// BoxExtra changes the box of a run. It is a hook for tests and may be nil.
+	BoxExtra func(*boundary.Box)
 	// ReadyInterval is how often a runner that is not ready checks its host. Default DefaultReadyInterval.
 	ReadyInterval time.Duration
 	// ReadyChecked is called after a check of a runner that is not ready. It is a hook for tests and may be nil.
@@ -250,6 +262,9 @@ type Runner struct {
 	signIn    signInState
 	further   furtherAccounts
 	ready     *readiness
+	// sandbox is the box, or none where work without it is allowed.
+	sandbox *boundary.Selected
+	logins  logins
 	// ghUnread is set while the login of gh cannot be read.
 	ghUnread atomic.Bool
 }
@@ -260,6 +275,19 @@ func New(o Options) *Runner {
 	adapters := make(map[gen.AgentType]agent.Adapter, len(o.Adapters))
 	for _, a := range o.Adapters {
 		adapters[a.Type()] = a
+	}
+	if o.Boundary == nil {
+		o.Boundary = boundary.None{}
+	}
+	// No box shows the secrets of the runner, or the work directory beyond what
+	// the box lists.
+	hide := slices.Clone(o.HidePaths)
+	if o.Workspace != nil {
+		hide = append(hide, o.Workspace.Root())
+	}
+	sandbox := boundary.Select(o.Boundary, o.AllowWithoutBoundary, hide...)
+	if o.Workspace != nil {
+		o.Workspace.Boundary = sandbox
 	}
 	workCtx, cancel := context.WithCancel(context.Background())
 	root := ""
@@ -272,8 +300,9 @@ func New(o Options) *Runner {
 		workCtx: workCtx, cancelWork: cancel,
 		runs: map[uuid.UUID]*run{}, checkJobs: map[uuid.UUID]*checkJob{},
 		accepting: true, cleaning: map[uuid.UUID]bool{},
-		signIn: signInState{sessions: map[signInKey]*signInSession{}},
-		ready:  newReadiness(),
+		signIn:  signInState{sessions: map[signInKey]*signInSession{}},
+		ready:   newReadiness(),
+		sandbox: sandbox,
 	}
 }
 
@@ -311,6 +340,11 @@ func Probe(ctx context.Context, adapters []agent.Adapter, hostProblems func(cont
 // Err values when the server refused the runner.
 func (r *Runner) Run(ctx context.Context) error {
 	r.logWithheld(os.Environ())
+	if err := r.sandbox.Probe(ctx); err != nil {
+		r.log.Warn("no box for agents can be built: runs are refused", "error", err)
+	} else if state, reason := r.sandbox.State(); state == boundary.StateOff {
+		r.log.Warn("agents run without a box, as the settings allow", "reason", reason)
+	}
 	r.recoverRuns(r.workCtx) //nolint:contextcheck // recovered runs belong to the runner, not to its caller
 
 	loopCtx, stopLoop := context.WithCancel(context.WithoutCancel(ctx))
@@ -605,6 +639,12 @@ func (r *Runner) buildHello(ctx context.Context) wire.Hello {
 		AgentTypes: types, Problems: problems,
 		Runs: []wire.RunReport{}, Checks: []uuid.UUID{}, Workspaces: []uuid.UUID{},
 		ReadyCheck: true, Features: []string{wire.FeatureAccounts},
+	}
+	// Without a box for tests there is nothing to say.
+	if _, none := r.o.Boundary.(boundary.None); !none {
+		state, reason := r.sandbox.State()
+		reason, _ = r.secretSet(ctx, "").Redact(reason)
+		h.Boundary = &wire.Boundary{State: string(state), Reason: clip(reason, 1000)}
 	}
 	r.mu.Lock()
 	for _, run := range r.runs {

@@ -353,16 +353,15 @@ func serviceEnvironment() []string {
 }
 
 // serviceRestrictions are the lines of the unit of the runner that say what it may not do. The
-// smoke run takes them too.
+// smoke run and the test box of an agent take them too. RestrictSUIDSGID and ProtectKernelTunables
+// are not among them: bwrap cannot build a box under either.
 func serviceRestrictions() []string {
 	return []string{
 		"NoNewPrivileges=true",
 		"PrivateTmp=true",
 		"ProtectSystem=strict",
 		"ReadWritePaths=" + homeDir,
-		"ProtectKernelTunables=true",
 		"ProtectControlGroups=true",
-		"RestrictSUIDSGID=true",
 	}
 }
 

@@ -45,11 +45,11 @@ func (d drainConfig) budget(ctx context.Context) time.Duration {
 const msgRunStillActive = "A run is still active on the runner. Disable the runner on the Runners page, wait until its runs have ended, run Update, then enable it again."
 
 // UpdateSteps returns the steps that bring a host that was set up from here to the versions of this
-// server: the system check, the guard, then the packages, uv, the agents, the runner binary, the git
-// access to GitHub and the unit of the runner, the restart, the check of the runner, the enable and
-// the smoke run of the agent programs. It changes neither the configuration nor the other
-// units, and no drop-in. Of the logins it rewrites only the git credential file, when the setup had
-// written one.
+// server: the system check, the guard, the box of the agents, the wait for the runs, then the
+// packages, uv, the agents, the runner binary, the git access to GitHub and the unit of the runner,
+// the restart, the check of the runner, the enable and the smoke run of the agent programs. It
+// changes neither the configuration nor the other units, and no drop-in. Of the logins it rewrites
+// only the git credential file, when the setup had written one.
 // When the host is out of date, login holds the store and the update brings the host to it.
 func (s *Setup) UpdateSteps(t ops.Target, hostID uuid.UUID, login *ops.HostLogin) ([]ops.Step, error) {
 	st := &state{s: s, hostID: hostID, target: t, version: strings.TrimPrefix(s.opt.Version, "v")}
@@ -61,6 +61,8 @@ func (s *Setup) UpdateSteps(t ops.Target, hostID uuid.UUID, login *ops.HostLogin
 	steps = append(steps,
 		st.guardStep(true),
 		st.step("installed", st.installedCheck, nil),
+		// Before the drain: on a host that can build no box, the old runner keeps working.
+		st.step("box", st.boxCheck, st.boxApply),
 		st.step("drain", st.drainCheck, st.drainApply),
 	)
 	// From here on the runner is disabled: a step that fails says so.

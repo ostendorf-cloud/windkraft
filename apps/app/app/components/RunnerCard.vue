@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-import { Ellipsis } from '@lucide/vue'
+import { Ellipsis, TriangleAlert } from '@lucide/vue'
 import type { Schemas } from '@windkraft/api-client'
 
 // One runner at a glance: state, short messages, its programs and how full its host is. The long texts
@@ -20,6 +20,8 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const { $settings } = useNuxtApp()
+const boxNote = computed(() => runnerBoxNote(props.runner))
 const format = useFormat()
 
 const stateLabel = computed(() => {
@@ -184,6 +186,36 @@ function closed() {
       </p>
       <p v-if="refused" class="text-sm text-destructive" data-testid="runner-refused">
         {{ t('runners.status.refused', { time: format.dateTime(refused.until) }) }}
+      </p>
+      <UiAlert
+        v-if="boxNote === 'off' || boxNote === 'unavailable'"
+        variant="destructive"
+        role="note"
+        class="min-w-0"
+        data-testid="runner-box"
+      >
+        <TriangleAlert />
+        <UiAlertTitle class="line-clamp-none">{{ t(`runner.box.${boxNote}.title`) }}</UiAlertTitle>
+        <UiAlertDescription class="min-w-0 wrap-anywhere">
+          <p>{{ t(`runner.box.${boxNote}.text`) }}</p>
+          <p v-if="runner.boundary?.reason">
+            {{ t('runner.box.reason', { reason: runner.boundary.reason }) }}
+          </p>
+        </UiAlertDescription>
+      </UiAlert>
+      <p
+        v-else-if="boxNote === 'earlier'"
+        class="text-sm wrap-anywhere text-muted-foreground"
+        data-testid="runner-box"
+      >
+        {{ t('runner.box.earlier') }}
+        <a
+          :href="upgradeGuideUrl($settings.docs_url)"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="text-primary underline underline-offset-4"
+          >{{ t('runner.box.upgradeGuide') }}</a
+        >
       </p>
       <ul v-if="lines.length" class="text-sm" :aria-label="t('runner.problems')">
         <li

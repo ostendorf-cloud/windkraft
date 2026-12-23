@@ -56,30 +56,47 @@ func OSExecTimeout(dir string, limit time.Duration) Exec {
 		cmd.Dir = dir
 		cmd.WaitDelay = 5 * time.Second
 		cmd.Env = config.ChildEnv(os.Environ(), "GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1", "NO_COLOR=1", "GH_PAGER=cat", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
-		stdout := &capped{max: 4 << 20}
-		stderr := &capped{max: 64 << 10}
-		cmd.Stdout, cmd.Stderr = stdout, stderr
-		err = cmd.Run()
-		out := Output{Stdout: stdout.buf.String(), Stderr: stderr.buf.String()}
-		var exit *exec.ExitError
-		switch {
-		case err == nil:
-		case errors.As(err, &exit):
-			if ctx.Err() != nil {
-				return out, ctx.Err()
-			}
-			if callCtx.Err() != nil {
-				return out, fmt.Errorf("%s timed out after %s", name, limit)
-			}
-			out.ExitCode = exit.ExitCode()
-		default:
-			if ctx.Err() == nil && callCtx.Err() != nil {
-				return out, fmt.Errorf("%s timed out after %s", name, limit)
-			}
-			return out, fmt.Errorf("run %s: %w", name, err)
-		}
-		return out, nil
+		return run(ctx, callCtx, cmd, name, limit, func() {}, func() {})
 	}
+}
+
+// Run runs a prepared command like an Exec does: its output is capped, and a
+// program that exits with a code is no error. started is called after the start
+// and done after the end. It serves a command that runs in a box.
+func Run(ctx context.Context, cmd *exec.Cmd, name string, limit time.Duration, started, done func()) (Output, error) {
+	cmd.WaitDelay = 5 * time.Second
+	return run(ctx, ctx, cmd, name, limit, started, done)
+}
+
+func run(ctx, callCtx context.Context, cmd *exec.Cmd, name string, limit time.Duration, started, done func()) (Output, error) {
+	stdout := &capped{max: 4 << 20}
+	stderr := &capped{max: 64 << 10}
+	cmd.Stdout, cmd.Stderr = stdout, stderr
+	err := cmd.Start()
+	started()
+	if err == nil {
+		err = cmd.Wait()
+	}
+	done()
+	out := Output{Stdout: stdout.buf.String(), Stderr: stderr.buf.String()}
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+	case errors.As(err, &exit):
+		if ctx.Err() != nil {
+			return out, ctx.Err()
+		}
+		if callCtx.Err() != nil {
+			return out, fmt.Errorf("%s timed out after %s", name, limit)
+		}
+		out.ExitCode = exit.ExitCode()
+	default:
+		if ctx.Err() == nil && callCtx.Err() != nil {
+			return out, fmt.Errorf("%s timed out after %s", name, limit)
+		}
+		return out, fmt.Errorf("run %s: %w", name, err)
+	}
+	return out, nil
 }
 
 type capped struct {

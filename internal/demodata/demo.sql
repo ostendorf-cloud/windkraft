@@ -94,6 +94,10 @@ INSERT INTO runners (id, name, enabled, token_hash, last_seen_at, version, agent
 (pg_temp.u(406), 'runner-not-ready', true, pg_temp.hash('demo runner 6'), pg_temp.ago(0), '0.7.1', '{claude}', '{}', true, pg_temp.ago(60*24*8), 'login',
  E'git fetch failed: fatal: could not read Username for ''https://github.com'': terminal prompts disabled', pg_temp.ago(35), 'https://github.com/example-org/shop-frontend');
 
+-- The box agents run in. The disabled runner is of an earlier release and says nothing.
+UPDATE runners SET boundary_state = 'active' WHERE id IN (pg_temp.u(401), pg_temp.u(402), pg_temp.u(403), pg_temp.u(407), pg_temp.u(406));
+UPDATE runners SET boundary_state = 'unavailable', boundary_reason = 'bubblewrap (bwrap) is not installed: install the package bubblewrap' WHERE id = pg_temp.u(404);
+
 INSERT INTO runner_capacities (runner_id, agent_type, slots, account, sign_in_state, sign_in_kind, sign_in_ends_at, sign_in_reason, sign_in_checked_at) VALUES
 (pg_temp.u(401), 'claude', 3, 'team-anthropic', 'signed_in', 'subscription', pg_temp.ahead(60*24*20), NULL, pg_temp.ago(5)),
 (pg_temp.u(401), 'codex', 2, 'team-openai', 'signed_in', 'api_key', NULL, NULL, pg_temp.ago(5)),

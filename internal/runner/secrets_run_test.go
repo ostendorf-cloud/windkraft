@@ -11,8 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/google/uuid"
-
 	"github.com/ostendorf-cloud/windkraft/internal/runner"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/host"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
@@ -147,8 +145,8 @@ func hostProblem(secret string) func(context.Context) []string {
 	return func(context.Context) []string { return []string{"the host shows " + secret} }
 }
 
-func repositoryProblem(secret string) func(context.Context, string, uuid.UUID) host.RepositoryResult {
-	return func(context.Context, string, uuid.UUID) host.RepositoryResult {
+func repositoryProblem(secret string) func(context.Context, host.Checkout) host.RepositoryResult {
+	return func(context.Context, host.Checkout) host.RepositoryResult {
 		return host.RepositoryResult{Problems: []string{"the repository shows " + secret}}
 	}
 }

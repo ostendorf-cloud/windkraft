@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/hostwire"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/usage"
@@ -27,6 +28,7 @@ const (
 	maxVersionLength  = 100
 	maxProblems       = 20
 	maxProblemLength  = 500
+	maxBoundaryReason = 1000
 	maxHelloRuns      = 1000
 	maxHelloChecks    = 1000
 	maxHelloSpaces    = 10000
@@ -114,6 +116,9 @@ type helloContent struct {
 	Workspaces []uuid.UUID
 	ReadyCheck bool
 	Accounts   bool
+	// BoundaryState and BoundaryReason are nil when the runner says nothing.
+	BoundaryState  *string
+	BoundaryReason *string
 }
 
 // readHelloContent keeps what is usable in a hello: texts are cleaned and cut,
@@ -121,6 +126,7 @@ type helloContent struct {
 // filtered to the ones this server knows, without duplicates.
 func readHelloContent(h *wire.Hello) helloContent {
 	out := helloContent{Version: clean(h.Version, maxVersionLength), ReadyCheck: h.ReadyCheck, Accounts: slices.Contains(h.Features, wire.FeatureAccounts)}
+	out.BoundaryState, out.BoundaryReason = readBoundary(h.Boundary)
 	for _, p := range h.Problems {
 		if len(out.Problems) == maxProblems {
 			break
@@ -146,6 +152,24 @@ func readHelloContent(h *wire.Hello) helloContent {
 		}
 	}
 	return out
+}
+
+// readBoundary keeps the state of the box when it is one this server knows, and
+// its reason cut to the limit. An active box has no reason.
+func readBoundary(b *wire.Boundary) (state, reason *string) {
+	if b == nil {
+		return nil, nil
+	}
+	switch gen.RunnerBoundaryState(b.State) {
+	case gen.RunnerBoundaryStateActive:
+		return &b.State, nil
+	case gen.RunnerBoundaryStateOff, gen.RunnerBoundaryStateUnavailable:
+		if text := clean(b.Reason, maxBoundaryReason); text != "" {
+			return &b.State, &text
+		}
+		return &b.State, nil
+	}
+	return nil, nil
 }
 
 func idsOf(in []uuid.UUID, limit int) []uuid.UUID {

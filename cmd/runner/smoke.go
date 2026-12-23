@@ -25,6 +25,10 @@ type smokeSettings struct {
 	agentEnv []string
 	// signedInOnly is the flag --signed-in-only.
 	signedInOnly bool
+	// The box of the agent, as a run of the service gets it.
+	allowWithoutBoundary bool
+	readPaths            []string
+	secretFiles          []string
 }
 
 // smokeRuns starts every agent program that was found once, one after another, and returns a
@@ -57,7 +61,12 @@ func (a *app) smokeRuns(ctx context.Context, s smokeSettings, adapters []agent.A
 		return fail(err)
 	}
 	// No usage and no status line: the files of the service stay as they are.
-	options := runner.Options{Workspace: ws, Adapters: adapters, AgentEnv: s.agentEnv, Usage: false, Logger: slog.New(slog.DiscardHandler)}
+	options := runner.Options{
+		Workspace: ws, Adapters: adapters, AgentEnv: s.agentEnv, Usage: false, Logger: slog.New(slog.DiscardHandler),
+		Boundary: newBoundary(), AllowWithoutBoundary: s.allowWithoutBoundary, BoundaryReadPaths: s.readPaths,
+		// The work directory of the service holds its tasks and their logins.
+		HidePaths: append(hidden(s.secretFiles), s.workDir),
+	}
 
 	var problems []string
 	for _, ad := range adapters {

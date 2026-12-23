@@ -118,7 +118,7 @@ func TestARenameBetweenTwoRunsMovesTheLocalBranchAndTheMeta(t *testing.T) {
 	if got := strings.TrimSpace(testutil.Git(t, p2.Worktree, "log", "--format=%s", "-1")); got != "docs: unpushed" {
 		t.Fatalf("the commit is gone: %q", got)
 	}
-	repo := filepath.Join(ws.Root(), "repos", "example__shop")
+	repo := filepath.Join(ws.Root(), "mirrors", "example__shop")
 	if out := testutil.Git(t, repo, "branch", "--list", "windkraft/24"); strings.TrimSpace(out) != "" {
 		t.Fatalf("the old branch stays: %q", out)
 	}
@@ -215,7 +215,7 @@ func TestCleanupDeletesTheRenamedBranchAndAnOldMetaFallsBack(t *testing.T) {
 	if _, err := ws.Prepare(ctx, named(taskID, 31, "fix/renamed", false)); err != nil {
 		t.Fatal(err)
 	}
-	repo := filepath.Join(ws.Root(), "repos", "example__shop")
+	repo := filepath.Join(ws.Root(), "mirrors", "example__shop")
 	if out := testutil.Git(t, repo, "branch", "--list", "fix/renamed"); strings.TrimSpace(out) == "" {
 		t.Fatal("setup: the renamed branch is missing")
 	}

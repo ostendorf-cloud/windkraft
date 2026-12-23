@@ -15,11 +15,13 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v4"
 
+	"github.com/ostendorf-cloud/windkraft/internal/runner/boundary"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 )
 
@@ -74,6 +76,13 @@ type Config struct {
 	// AgentEnv names variables of the environment of the runner an agent gets
 	// besides the ones every agent gets.
 	AgentEnv []string
+	// AllowWithoutBoundary lets runs start without a box when none can be built.
+	// It is false by default. A box that can be built is used all the same.
+	AllowWithoutBoundary bool
+	// BoundaryReadPaths are paths a box reads besides the system.
+	BoundaryReadPaths []string
+	// SecretFiles are the config file and the token file. No box sees them.
+	SecretFiles []string
 }
 
 // PluginRequirement is a plugin the host must have loaded: name@marketplace,
@@ -123,6 +132,12 @@ type Sources struct {
 	RequireEnabledPlugins *bool
 	// MaxOutputMiB is the limit of the terminal output of a run, 0 when unset.
 	MaxOutputMiB int
+	// AllowWithoutBoundary is nil when the flag is not given.
+	AllowWithoutBoundary *bool
+	// BoundaryReadPaths is the list from the command line.
+	BoundaryReadPaths []string
+	// ConfigFile is the path of the config file that was read, empty without one.
+	ConfigFile string
 }
 
 // File is the shape of the config file. It holds no token, only the path of a token file.
@@ -150,6 +165,10 @@ type File struct {
 	MaxOutputMiB int `yaml:"max_output_mib"`
 	// AgentEnv are names of variables an agent gets besides the ones every agent gets.
 	AgentEnv []string `yaml:"agent_env"`
+	// AllowWithoutBoundary lets runs start without a box when none can be built.
+	AllowWithoutBoundary bool `yaml:"allow_without_boundary"`
+	// BoundaryReadPaths are paths a box reads besides the system.
+	BoundaryReadPaths []string `yaml:"boundary_read_paths"`
 }
 
 // Lookup reads one environment variable. os.LookupEnv is the production value.
@@ -273,6 +292,17 @@ func Resolve(flags Sources, file File, lookup Lookup) (Config, error) {
 		cfg.Usage = *flags.Usage
 	}
 
+	cfg.AllowWithoutBoundary = file.AllowWithoutBoundary
+	if text := env("ALLOW_WITHOUT_BOUNDARY"); text != "" {
+		on, err := strconv.ParseBool(text)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("allow without boundary %q is not true or false", text))
+		}
+		cfg.AllowWithoutBoundary = on
+	}
+	if flags.AllowWithoutBoundary != nil {
+		cfg.AllowWithoutBoundary = *flags.AllowWithoutBoundary
+	}
 	level := pick(flags.LogLevel, env("LOG_LEVEL"), file.LogLevel, "info")
 	if err := cfg.LogLevel.UnmarshalText([]byte(level)); err != nil {
 		errs = append(errs, fmt.Errorf("log level %q is not debug, info, warn or error", level))
@@ -288,7 +318,13 @@ func Resolve(flags Sources, file File, lookup Lookup) (Config, error) {
 		errs = append(errs, err)
 	}
 
-	token, err := loadToken(env("TOKEN"), pick(flags.TokenFile, env("TOKEN_FILE"), file.TokenFile))
+	tokenFile := pick(flags.TokenFile, env("TOKEN_FILE"), file.TokenFile)
+	cfg.BoundaryReadPaths, cfg.SecretFiles, err = BoxPaths(flags, file, lookup, cfg.WorkDir)
+	if err != nil {
+		errs = append(errs, err)
+	}
+
+	token, err := loadToken(env("TOKEN"), tokenFile)
 	if err != nil {
 		errs = append(errs, err)
 	}
@@ -298,6 +334,35 @@ func Resolve(flags Sources, file File, lookup Lookup) (Config, error) {
 		return Config{}, errors.Join(errs...)
 	}
 	return cfg, nil
+}
+
+// checkReadPath refuses a path that would show a box what it must not see: one
+// that is or holds the home, the work directory, the token or the config file.
+func checkReadPath(path, home, workDir string, secretFiles []string) error {
+	if !filepath.IsAbs(path) {
+		return fmt.Errorf("boundary read path %q is not absolute", path)
+	}
+	holds := func(inner string) bool {
+		if inner == "" {
+			return false
+		}
+		resolve := func(p string) string {
+			if target, err := filepath.EvalSymlinks(p); err == nil {
+				return target
+			}
+			return filepath.Clean(p)
+		}
+		return boundary.Below(resolve(inner), resolve(path))
+	}
+	switch {
+	case holds(home):
+		return fmt.Errorf("boundary read path %s holds the home of the runner user", path)
+	case holds(workDir) || boundary.Below(filepath.Clean(path), workDir):
+		return fmt.Errorf("boundary read path %s holds or lies in the work directory", path)
+	case slices.ContainsFunc(secretFiles, holds):
+		return fmt.Errorf("boundary read path %s holds the config file or the token file of the runner", path)
+	}
+	return nil
 }
 
 var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
@@ -312,6 +377,37 @@ func checkAgentEnv(name string) error {
 		return fmt.Errorf("agent env %s is set by the runner and cannot be named", name)
 	}
 	return nil
+}
+
+// BoxPaths returns the paths the box of an agent reads besides the system, and
+// the files no box sees: the config file and the token file. A read path that
+// would show a secret of the runner is reported.
+func BoxPaths(flags Sources, file File, lookup Lookup, workDir string) (read, secretFiles []string, err error) {
+	env, _ := lookup(Prefix + "BOUNDARY_READ_PATHS")
+	read = list(flags.BoundaryReadPaths, env, file.BoundaryReadPaths)
+	tokenFile := flags.TokenFile
+	if tokenFile == "" {
+		tokenFile, _ = lookup(Prefix + "TOKEN_FILE")
+	}
+	if tokenFile == "" {
+		tokenFile = file.TokenFile
+	}
+	for _, path := range []string{flags.ConfigFile, tokenFile} {
+		if path == "" {
+			continue
+		}
+		if abs, err := filepath.Abs(path); err == nil {
+			secretFiles = append(secretFiles, abs)
+		}
+	}
+	home, _ := lookup("HOME")
+	var errs []error
+	for _, path := range read {
+		if err := checkReadPath(path, home, workDir, secretFiles); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return read, secretFiles, errors.Join(errs...)
 }
 
 // AgentEnv returns the names of the variables an agent gets besides the ones
