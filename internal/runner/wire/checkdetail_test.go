@@ -3,6 +3,8 @@
 package wire_test
 
 import (
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -75,6 +77,47 @@ func TestParseCheckDetail(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			if diff := cmp.Diff(tc.want, wire.ParseCheckDetail(tc.detail)); diff != "" {
 				t.Errorf("ParseCheckDetail(%q) (-want +got):\n%s", tc.detail, diff)
+			}
+		})
+	}
+}
+
+// The names of checks come from the branch of a task, so a detail can be written
+// to cost much: with many markers and many commas on one line. Each list ends at
+// the next marker, so a line is read once, and the names are limited.
+func TestParseCheckDetailBoundsAHostileDetail(t *testing.T) {
+	const size = 20000
+	fill := func(part func(i int) string) string {
+		var b strings.Builder
+		for i := 0; b.Len() < size; i++ {
+			b.WriteString(part(i))
+		}
+		return b.String()[:size]
+	}
+	markers := []string{
+		wire.CheckDetailFailed, wire.CheckDetailPassedOnRepeat, wire.CheckDetailAlsoPassed,
+		wire.CheckDetailRemoved, wire.CheckDetailConflict,
+	}
+	for name, detail := range map[string]string{
+		"many markers and commas": fill(func(i int) string {
+			return markers[i%len(markers)] + "n" + strconv.Itoa(i) + ",x,y,z,"
+		}),
+		"many names of red checks":      wire.CheckDetailFailed + fill(func(i int) string { return strconv.Itoa(i) + "," }),
+		"many names of repeated checks": wire.CheckDetailPassedOnRepeat + fill(func(i int) string { return strconv.Itoa(i) + "," }),
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := wire.ParseCheckDetail(detail)
+			for _, names := range [][]string{got.Red, got.Repeated} {
+				if len(names) > wire.MaxCheckNames {
+					t.Errorf("%d names, want at most %d", len(names), wire.MaxCheckNames)
+				}
+				for _, n := range names {
+					for _, marker := range markers {
+						if strings.Contains(n, strings.TrimSpace(marker)) {
+							t.Fatalf("a list runs over the next marker: %.80q", n)
+						}
+					}
+				}
 			}
 		})
 	}

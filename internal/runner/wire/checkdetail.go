@@ -3,6 +3,7 @@
 package wire
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 )
@@ -50,63 +51,103 @@ type CheckDetail struct {
 	Red, Repeated []string
 }
 
+// MaxCheckNames limits the red checks and the repeated checks taken from one
+// detail.
+const MaxCheckNames = 100
+
+// detailMarkers are the texts that begin an event of a detail.
+var detailMarkers = []string{
+	CheckDetailFailed, CheckDetailConflict, CheckDetailRemoved, CheckDetailPassedOnRepeat, CheckDetailAlsoPassed,
+}
+
 // ParseCheckDetail reads the detail of a finished check. A detail can hold
 // several events, one after the other: the last marker decides the reason.
+//
+// Names of checks come from the repository, so a detail is read in one pass: what
+// a marker says ends at its line or at the next marker.
 func ParseCheckDetail(detail string) CheckDetail {
 	out := CheckDetail{Reason: CheckReasonOther}
-	last := -1
-	at := func(pos int, reason string) {
-		if pos > last {
-			last, out.Reason = pos, reason
+	red, repeated := nameSet{}, nameSet{}
+	marks := markersOf(detail)
+	for i, m := range marks {
+		end := len(detail)
+		if i+1 < len(marks) {
+			end = marks[i+1].pos
 		}
-	}
-	each := func(marker string, fn func(pos int, rest string)) {
-		for from := 0; ; {
-			i := strings.Index(detail[from:], marker)
-			if i < 0 {
-				return
+		rest, _, _ := strings.Cut(detail[m.pos+len(m.text):end], "\n")
+		switch m.text {
+		case CheckDetailFailed:
+			out.Reason = CheckReasonRed
+			for _, suffix := range []string{CheckDetailRepeatedOnce, CheckDetailNotRepeated, CheckDetailRepeatUnknown} {
+				rest, _, _ = strings.Cut(rest, suffix)
 			}
-			pos := from + i
-			from = pos + len(marker)
-			rest, _, _ := strings.Cut(detail[from:], "\n")
-			fn(pos, rest)
-		}
-	}
-	each(CheckDetailFailed, func(pos int, rest string) {
-		at(pos, CheckReasonRed)
-		for _, suffix := range []string{CheckDetailRepeatedOnce, CheckDetailNotRepeated, CheckDetailRepeatUnknown} {
-			rest, _, _ = strings.Cut(rest, suffix)
-		}
-		for _, name := range checkNames(rest) {
-			if i := strings.LastIndex(name, CheckDetailAlsoRed); i >= 0 && strings.HasSuffix(name, ")") {
-				name = name[:i]
+			for _, name := range checkNames(rest) {
+				if i := strings.LastIndex(name, CheckDetailAlsoRed); i >= 0 && strings.HasSuffix(name, ")") {
+					name = name[:i]
+				}
+				red.add(name)
 			}
-			out.Red = append(out.Red, name)
-		}
-	})
-	each(CheckDetailConflict, func(pos int, _ string) { at(pos, CheckReasonConflict) })
-	each(CheckDetailRemoved, func(pos int, rest string) {
-		reason, _, _ := strings.Cut(rest, ".")
-		switch strings.ToLower(reason) {
-		case "merge_conflict":
-			at(pos, CheckReasonConflict)
-		case "failed_checks":
-			at(pos, CheckReasonRed)
-		default:
-			at(pos, CheckReasonOther)
-		}
-	})
-	for _, marker := range []string{CheckDetailPassedOnRepeat, CheckDetailAlsoPassed} {
-		each(marker, func(_ int, rest string) {
+		case CheckDetailConflict:
+			out.Reason = CheckReasonConflict
+		case CheckDetailRemoved:
+			reason, _, _ := strings.Cut(rest, ".")
+			switch strings.ToLower(reason) {
+			case "merge_conflict":
+				out.Reason = CheckReasonConflict
+			case "failed_checks":
+				out.Reason = CheckReasonRed
+			default:
+				out.Reason = CheckReasonOther
+			}
+		case CheckDetailPassedOnRepeat, CheckDetailAlsoPassed:
 			// The merge puts its own words after the list, on the same line.
-			for _, next := range []string{". pull request ", ". " + CheckDetailRemoved} {
-				rest, _, _ = strings.Cut(rest, next)
+			rest, _, _ = strings.Cut(rest, ". pull request ")
+			for _, name := range checkNames(strings.TrimSuffix(strings.TrimSpace(rest), ".")) {
+				repeated.add(name)
 			}
-			out.Repeated = append(out.Repeated, checkNames(strings.TrimSuffix(rest, "."))...)
-		})
+		}
 	}
-	out.Red, out.Repeated = unique(out.Red), unique(out.Repeated)
+	out.Red, out.Repeated = red.names, repeated.names
 	return out
+}
+
+type detailMark struct {
+	pos  int
+	text string
+}
+
+// markersOf finds the markers of a detail, in the order they appear.
+func markersOf(detail string) []detailMark {
+	var marks []detailMark
+	for _, text := range detailMarkers {
+		for from := 0; ; {
+			i := strings.Index(detail[from:], text)
+			if i < 0 {
+				break
+			}
+			marks = append(marks, detailMark{pos: from + i, text: text})
+			from += i + len(text)
+		}
+	}
+	slices.SortFunc(marks, func(a, b detailMark) int { return cmp.Compare(a.pos, b.pos) })
+	return marks
+}
+
+// nameSet keeps the first of each name, up to MaxCheckNames.
+type nameSet struct {
+	names []string
+	seen  map[string]bool
+}
+
+func (s *nameSet) add(name string) {
+	if len(s.names) >= MaxCheckNames || s.seen[name] {
+		return
+	}
+	if s.seen == nil {
+		s.seen = map[string]bool{}
+	}
+	s.seen[name] = true
+	s.names = append(s.names, name)
 }
 
 // checkNames splits a list of check names at the commas outside parentheses:
@@ -134,15 +175,4 @@ func checkNames(list string) []string {
 	}
 	add(len(list))
 	return names
-}
-
-// unique keeps the first of each name.
-func unique(names []string) []string {
-	var out []string
-	for _, n := range names {
-		if !slices.Contains(out, n) {
-			out = append(out, n)
-		}
-	}
-	return out
 }
