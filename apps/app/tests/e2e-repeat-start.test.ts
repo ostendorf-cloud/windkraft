@@ -46,11 +46,11 @@ function run(
     let stdout = ''
     let stderr = ''
     let output = ''
-    let signalled: number | undefined
+    let signaled: number | undefined
     const seen = (chunk: Buffer) => {
       output += chunk.toString()
       onOutput?.(output, (signal) => {
-        signalled ??= output.length
+        signaled ??= output.length
         child.kill(signal)
       })
     }
@@ -70,7 +70,7 @@ function run(
         stdout: stripVTControlCharacters(stdout),
         stderr: plain,
         output: stripVTControlCharacters(output),
-        afterSignal: signalled === undefined ? undefined : stripVTControlCharacters(output.slice(signalled)),
+        afterSignal: signaled === undefined ? undefined : stripVTControlCharacters(output.slice(signaled)),
         repeats: [...plain.matchAll(repeat)].map((match) => match[1]!),
       })
     })
