@@ -1621,6 +1621,35 @@
       "cacheRead": "Cache read",
       "cacheWrite": "Cache write"
     },
+    "limits": {
+      "week": {
+        "title": "Weekly limit",
+        "text": "What is left of the weekly limit of each account. A limit belongs to an account, so the project filter does not apply. A reading holds for up to 6 hours, and a longer time without one is a gap.",
+        "explain": "The thin line shows even use: from 100 percent at the start of the week down to 0 at the reset. The forecast takes the average use since the week began and carries it on evenly.",
+        "chartLabel": "Percent left of the weekly limit of each account over time",
+        "caption": "Percent left of the weekly limit by account and time"
+      },
+      "fiveHour": {
+        "title": "Five hour limit",
+        "text": "What is left of the five hour limit of each account. A limit belongs to an account, so the project filter does not apply. A reading holds for up to 6 hours, and a longer time without one is a gap.",
+        "cut": "The chart shows the last 7 days of the range.",
+        "chartLabel": "Percent left of the five hour limit of each account over time",
+        "caption": "Percent left of the five hour limit by account and time"
+      },
+      "forecast": {
+        "runsOut": "{account}: at this pace it runs out {time}, before the reset {reset}.",
+        "lasts": "{account}: at this pace it lasts until the reset {reset}.",
+        "usedUp": "{account}: used up until the reset {reset}.",
+        "tooEarly": "{account}: too early for a forecast, less than 12 hours of the week have passed.",
+        "none": "{account}: no forecast. It needs a reading of the last 6 hours with a reset in the next 7 days."
+      },
+      "notListed": "{account}: not available: the program reports no value for this window",
+      "noneInRange": "{account}: no value in this range",
+      "unavailable": "{account}: {reason}",
+      "hidden": "{count} more account is not shown. | {count} more accounts are not shown.",
+      "none": "No account reports this limit.",
+      "failed": "The history of the limit could not be loaded."
+    },
     "accounts": {
       "title": "Accounts",
       "text": "The tokens and the estimated cost of each account in the range, and the last reading of its quota.",

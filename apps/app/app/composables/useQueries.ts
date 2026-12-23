@@ -778,6 +778,28 @@ export function useResourceActivityQuery(
   })
 }
 
+/** What was left of one limit of each account over time. */
+export function useLimitActivityQuery(
+  query: MaybeRefOrGetter<{ from: string; to: string; window: string; account?: string | null }>,
+  enabled: MaybeRefOrGetter<boolean> = true,
+) {
+  const { $api } = useNuxtApp()
+  return useQuery<Schemas['LimitActivity']>({
+    key: () => ['activity', 'limits', toValue(query)],
+    enabled: () => toValue(enabled),
+    placeholderData: (previous) => previous,
+    query: async ({ signal }) => {
+      const { from, to, window, account } = toValue(query)
+      return body(
+        await $api.GET('/activity/limits', {
+          params: { query: { from, to, window, ...(account ? { account } : {}) } },
+          signal,
+        }),
+      )
+    },
+  })
+}
+
 /** What holds the work up, over the whole installation. */
 export function useActivityReadingQuery(
   query: MaybeRefOrGetter<Pick<ActivitySpan, 'from' | 'to'>>,

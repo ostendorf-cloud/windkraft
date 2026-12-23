@@ -64,7 +64,7 @@ async function expectReadable(page: Page, count: number, scope = page.locator('b
 const views = [
   { name: 'activity', path: '/activity', count: 2 },
   { name: 'hold-ups', path: '/activity?view=hold-ups', count: 6 },
-  { name: 'usage', path: '/usage?range=24h', count: 1 },
+  { name: 'usage', path: '/usage?range=24h', count: 3 },
   { name: 'the overview', path: '', count: 2 },
 ]
 

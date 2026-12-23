@@ -247,6 +247,59 @@ const usageFacts: UsageFact[] = [
   },
 ]
 
+/** The body of `/v1/activity/limits`: a week with one reset, and five hour windows of two accounts. */
+function limitBody(url: URL): Schemas['LimitActivity'] {
+  const from = url.searchParams.get('from')!
+  const to = url.searchParams.get('to')!
+  const now = Date.now()
+  const hour = 3_600_000
+  const ago = (hours: number) => now - hours * hour
+  // [from, to, left, reset], each time in hours before now.
+  const history: Record<string, Record<string, [number, number, number, number][]>> = {
+    personal: {
+      week: [
+        [160, 140, 40, 118],
+        [140, 119, 12, 118],
+        [116, 48, 100, -50],
+        [48, 0, 90, -50],
+      ],
+      five_hour: [
+        [10, 7, 20, 6],
+        [5, 0, 62, -2.2],
+      ],
+    },
+    team: { five_hour: [[2, 0, 35, -3]] },
+  }
+  const window = url.searchParams.get('window')
+  const only = url.searchParams.get('account')
+  const accounts = Object.entries(history)
+    .filter(([account]) => !only || account === only)
+    .map(([account, windows]) => ({
+      account,
+      windows: Object.entries(windows)
+        .filter(([name]) => !window || name === window)
+        .map(([name, spans]) => ({
+          window: name,
+          spans: spans.flatMap(([start, end, left, reset]) => {
+            const first = Math.max(ago(start), Date.parse(from))
+            const last = Math.min(ago(end), Date.parse(to))
+            if (first >= last) return []
+            return [
+              {
+                from: new Date(first).toISOString(),
+                to: new Date(last).toISOString(),
+                left_percent: left,
+                resets_at: new Date(ago(reset)).toISOString(),
+              },
+            ]
+          }),
+        }))
+        .filter((w) => w.spans.length > 0),
+    }))
+    .filter((a) => a.windows.length > 0)
+  return { from, to, accounts }
+}
+
 /**
  * The bodies of the four `/v1/activity` operations: history over the whole range, two runners, two
  * accounts and two findings.
@@ -1208,8 +1261,11 @@ function route(
   if ((path === '/v1/usage/series' || path === '/v1/usage') && method === 'GET') {
     return { status: 200, body: usageBody(url, path === '/v1/usage/series') }
   }
-  if (/^\/v1\/activity\/(today|tasks|resources|reading)$/.test(path) && method === 'GET') {
-    return { status: 200, body: activityBody(url) }
+  if (/^\/v1\/activity\/(today|tasks|resources|reading|limits)$/.test(path) && method === 'GET') {
+    return {
+      status: 200,
+      body: url.pathname === '/v1/activity/limits' ? limitBody(url) : activityBody(url),
+    }
   }
   if (path === '/v1/runs/statistics' && method === 'GET') return { status: 200, body: statisticsBody(url) }
   if (path === '/v1/runs/statistics/tasks' && method === 'GET') {

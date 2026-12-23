@@ -62,6 +62,25 @@ const projectsUsage = useUsageSection(range, filters, 'project')
 const accountsUsage = useUsageSection(range, filters, 'account')
 const sections = [total, models, agentTypes, steps, projectsUsage, accountsUsage]
 
+// The history of the limits has ranges of its own: the week chart shows at least a week.
+function limitQuery(window: LimitWindowName, rangeOf: (range: UsageRange) => TimeSpan) {
+  return useLimitActivityQuery(
+    () => {
+      const span = range.value ? rangeOf(range.value) : null
+      return {
+        from: span ? new Date(span.from).toISOString() : '',
+        to: span ? new Date(span.to).toISOString() : '',
+        window,
+        account: accountParam.value,
+      }
+    },
+    () => range.value !== null,
+  )
+}
+const weekLimits = limitQuery('week', (r) => weekRange(r, preset.value !== 'custom'))
+const fiveHourLimits = limitQuery('five_hour', fiveHourRange)
+const limits = [weekLimits, fiveHourLimits]
+
 const projects = useProjectListQuery(false)
 const accounts = useProviderAccountsQuery()
 
@@ -84,7 +103,11 @@ const status = computed<ViewStatus>(() => {
   return 'content'
 })
 // A section that failed while the rest is there shows one alert with a retry, so the page stays partial.
-const partial = computed(() => sections.slice(1).some((s) => s.status.value === 'error'))
+const partial = computed(
+  () =>
+    sections.slice(1).some((s) => s.status.value === 'error') ||
+    limits.some((q) => q.status.value === 'error'),
+)
 const mainError = computed(() => total.error.value)
 
 const modelLines = computed(() => byModel(models.entries.value))
@@ -100,6 +123,7 @@ const empty = computed(() => sums.value.runs === 0 && merged.value === 0)
 
 function retry() {
   for (const section of sections) void section.refetch()
+  for (const query of limits) void query.refetch()
 }
 </script>
 
@@ -160,6 +184,17 @@ function retry() {
           </p>
         </UiCardContent>
       </UiCard>
+
+      <UsageLimits
+        :range="range"
+        :preset="preset !== 'custom'"
+        :accounts="accounts.data.value?.items ?? null"
+        :week="weekLimits.data.value ?? null"
+        :five-hour="fiveHourLimits.data.value ?? null"
+        :week-failed="weekLimits.status.value === 'error'"
+        :five-hour-failed="fiveHourLimits.status.value === 'error'"
+        :only="accountParam"
+      />
 
       <UsageAccounts
         :accounts="accounts.data.value?.items ?? null"
