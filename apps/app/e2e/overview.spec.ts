@@ -499,6 +499,9 @@ test.describe('what blocks runs', () => {
     test('shows an error with a retry', async ({ page }) => {
       let failing = true
       await blockers(page, all.slice(0, 1), () => (failing ? 500 : 200))
+      // The open of the event stream reads everything again and would remove the alert before the click,
+      // so the stream stays closed here.
+      await page.route('**/v1/events', () => {})
       await page.goto('/en-US')
       const error = page.getByRole('alert').filter({ hasText: 'What blocks runs could not be read.' })
       await expect(error).toBeVisible()
