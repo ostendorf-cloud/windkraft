@@ -25,8 +25,8 @@ func TestDefaultBranchMigrationUpAndDown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := provider.UpTo(t.Context(), 90); err != nil {
-		t.Fatalf("migrate to 90: %v", err)
+	if _, err := provider.UpTo(t.Context(), 91); err != nil {
+		t.Fatalf("migrate to 91: %v", err)
 	}
 	exec := func(q string) {
 		t.Helper()
@@ -49,7 +49,7 @@ func TestDefaultBranchMigrationUpAndDown(t *testing.T) {
 		t.Errorf("held = %q, %v, want the task that is not the repair task", held, err)
 	}
 
-	if _, err := provider.DownTo(t.Context(), 90); err != nil {
+	if _, err := provider.DownTo(t.Context(), 91); err != nil {
 		t.Fatalf("migrate down: %v", err)
 	}
 	var tasks, notifications int
