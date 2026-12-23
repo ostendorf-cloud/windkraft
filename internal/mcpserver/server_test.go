@@ -60,6 +60,8 @@ type fakeAPI struct {
 	problem map[string]gen.ErrorCode
 	// checkLimitedUntil is when the check of the task goes on.
 	checkLimitedUntil *time.Time
+	// mergeHeld holds the merges of the project of the task.
+	mergeHeld *time.Time
 	// taskRunner binds the task to the runner.
 	taskRunner bool
 	// repeating are the checks the task repeats.
@@ -173,6 +175,7 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 			task.RepeatingChecks = &f.repeating
 		}
 		task.CheckLimitedUntil = f.checkLimitedUntil
+		task.MergeHeldSince = f.mergeHeld
 		reply(200, task)
 	case p == "/v1/workflows":
 		reply(200, gen.WorkflowList{Items: []gen.Workflow{testWorkflow()}})
@@ -224,6 +227,11 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 		reply(201, gen.Message{Id: msgID, Body: "Fix it", State: gen.MessageStatePending, CreatedAt: at, UpdatedAt: at})
 	case p == "/v1/projects":
 		items := []gen.Project{{Id: uuid.New(), Name: "shop", RunnerIds: []uuid.UUID{}}}
+		if f.mergeHeld != nil {
+			items[0].DefaultBranchChecks = &gen.DefaultBranchChecks{
+				State: "red", RedChecks: []gen.RedCheck{{Name: "e2e"}}, MergeHold: &gen.MergeHold{Since: *f.mergeHeld},
+			}
+		}
 		if r.URL.Query().Get("archived") == "true" {
 			items = append(items, gen.Project{Id: projectID, Name: "old-shop", Archived: true, RepositoryUrl: "git@github.com:example/old-shop.git", DefaultBranch: "main", RunnerIds: []uuid.UUID{}})
 		}
@@ -930,6 +938,21 @@ func TestTaskShowCarriesTheWaitOfACheck(t *testing.T) {
 	res := callTool(t, cs, "task_show", map[string]any{"ref": taskID.String()})
 	if res.IsError || !strings.Contains(text(res), `"check_limited_until":"2026-12-22T11:10:00Z"`) {
 		t.Errorf("task_show: %s", text(res))
+	}
+}
+
+func TestTaskAndProjectShowCarryTheMergeHold(t *testing.T) {
+	since := time.Date(2026, 12, 22, 11, 10, 0, 0, time.UTC)
+	cs := connect(t, &fakeAPI{mergeHeld: &since})
+	res := callTool(t, cs, "task_show", map[string]any{"ref": taskID.String()})
+	if res.IsError || !strings.Contains(text(res), `"merge_held_since":"2026-12-22T11:10:00Z"`) {
+		t.Errorf("task_show: %s", text(res))
+	}
+	res = callTool(t, cs, "project_show", map[string]any{"ref": "shop"})
+	for _, want := range []string{`"default_branch_checks"`, `"state":"red"`, `"name":"e2e"`, `"since":"2026-12-22T11:10:00Z"`} {
+		if res.IsError || !strings.Contains(text(res), want) {
+			t.Errorf("project_show lacks %s: %s", want, text(res))
+		}
 	}
 }
 

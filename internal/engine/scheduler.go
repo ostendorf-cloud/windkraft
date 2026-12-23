@@ -202,7 +202,7 @@ func (s *Service) Tick(ctx context.Context) error {
 	if t.defaultRun, err = workflow.ChoiceFromJSON(settings.DefaultRun); err != nil {
 		return errors.Join(append(errs, err)...)
 	}
-	for _, step := range []func(context.Context, *sqlcgen.Queries) error{t.startNew, t.holds, t.placeWaiting, t.placeTurns, t.placeSorts, t.openChecks, t.sendChecks, t.alarms} {
+	for _, step := range []func(context.Context, *sqlcgen.Queries) error{t.startNew, t.holds, t.placeWaiting, t.placeTurns, t.placeSorts, t.cancelHeldMerges, t.openChecks, t.sendChecks, t.alarms} {
 		if err := step(ctx, q); err != nil {
 			errs = append(errs, err)
 		}
@@ -1191,6 +1191,15 @@ func (t *tick) openChecks(ctx context.Context, q *sqlcgen.Queries) error {
 	}
 	var errs []error
 	for _, w := range rows {
+		if w.MergeHeld {
+			held, err := t.atMergeStep(ctx, q, w)
+			if err != nil {
+				errs = append(errs, err)
+			}
+			if held || err != nil {
+				continue // The task waits for the default branch.
+			}
+		}
 		allowed, err := t.allowedRunners(ctx, q, w.ProjectID)
 		if err != nil {
 			errs = append(errs, err)

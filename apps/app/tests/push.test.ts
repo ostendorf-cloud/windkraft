@@ -381,3 +381,12 @@ describe('forgetSubscription', () => {
     expect(readStored(foreign)).toBeNull()
   })
 })
+
+describe('the notification about a red default branch', () => {
+  it('names the repair task in both languages', () => {
+    const payload = { reason: 'default_branch_red', task_id: 'a', task_number: 7, title: 'Repair' }
+    const of = (locale: string) => worker.buildNotification({ ...payload, locale }, texts).title
+    expect(of('en-US')).toBe('Default branch is red: task 7 repairs it')
+    expect(of('de-DE')).toBe('Standard-Branch ist rot: Aufgabe 7 repariert ihn')
+  })
+})

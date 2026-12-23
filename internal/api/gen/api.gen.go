@@ -310,6 +310,33 @@ func (e CommentKind) Valid() bool {
 	}
 }
 
+// Defines values for DefaultBranchState.
+const (
+	DefaultBranchStateGreen    DefaultBranchState = "green"
+	DefaultBranchStateNoAccess DefaultBranchState = "no_access"
+	DefaultBranchStatePending  DefaultBranchState = "pending"
+	DefaultBranchStateRed      DefaultBranchState = "red"
+	DefaultBranchStateUnknown  DefaultBranchState = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the DefaultBranchState enum.
+func (e DefaultBranchState) Valid() bool {
+	switch e {
+	case DefaultBranchStateGreen:
+		return true
+	case DefaultBranchStateNoAccess:
+		return true
+	case DefaultBranchStatePending:
+		return true
+	case DefaultBranchStateRed:
+		return true
+	case DefaultBranchStateUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ErrorCode.
 const (
 	BuiltInWorkflow   ErrorCode = "built_in_workflow"
@@ -729,31 +756,31 @@ func (e InitiativeState) Valid() bool {
 
 // Defines values for InstanceColor.
 const (
-	Blue   InstanceColor = "blue"
-	Gray   InstanceColor = "gray"
-	Green  InstanceColor = "green"
-	Orange InstanceColor = "orange"
-	Purple InstanceColor = "purple"
-	Red    InstanceColor = "red"
-	Yellow InstanceColor = "yellow"
+	InstanceColorBlue   InstanceColor = "blue"
+	InstanceColorGray   InstanceColor = "gray"
+	InstanceColorGreen  InstanceColor = "green"
+	InstanceColorOrange InstanceColor = "orange"
+	InstanceColorPurple InstanceColor = "purple"
+	InstanceColorRed    InstanceColor = "red"
+	InstanceColorYellow InstanceColor = "yellow"
 )
 
 // Valid indicates whether the value is a known member of the InstanceColor enum.
 func (e InstanceColor) Valid() bool {
 	switch e {
-	case Blue:
+	case InstanceColorBlue:
 		return true
-	case Gray:
+	case InstanceColorGray:
 		return true
-	case Green:
+	case InstanceColorGreen:
 		return true
-	case Orange:
+	case InstanceColorOrange:
 		return true
-	case Purple:
+	case InstanceColorPurple:
 		return true
-	case Red:
+	case InstanceColorRed:
 		return true
-	case Yellow:
+	case InstanceColorYellow:
 		return true
 	default:
 		return false
@@ -852,17 +879,20 @@ func (e NotificationLevel) Valid() bool {
 
 // Defines values for NotificationReason.
 const (
-	NotificationReasonDone           NotificationReason = "done"
-	NotificationReasonGrouped        NotificationReason = "grouped"
-	NotificationReasonHumanStep      NotificationReason = "human_step"
-	NotificationReasonNeedsAttention NotificationReason = "needs_attention"
-	NotificationReasonRunnerNotReady NotificationReason = "runner_not_ready"
-	NotificationReasonSecretCaught   NotificationReason = "secret_caught"
+	NotificationReasonDefaultBranchRed NotificationReason = "default_branch_red"
+	NotificationReasonDone             NotificationReason = "done"
+	NotificationReasonGrouped          NotificationReason = "grouped"
+	NotificationReasonHumanStep        NotificationReason = "human_step"
+	NotificationReasonNeedsAttention   NotificationReason = "needs_attention"
+	NotificationReasonRunnerNotReady   NotificationReason = "runner_not_ready"
+	NotificationReasonSecretCaught     NotificationReason = "secret_caught"
 )
 
 // Valid indicates whether the value is a known member of the NotificationReason enum.
 func (e NotificationReason) Valid() bool {
 	switch e {
+	case NotificationReasonDefaultBranchRed:
+		return true
 	case NotificationReasonDone:
 		return true
 	case NotificationReasonGrouped:
@@ -948,15 +978,18 @@ func (e NotificationWebhookPayloadLevel) Valid() bool {
 
 // Defines values for NotificationWebhookPayloadReason.
 const (
-	NotificationWebhookPayloadReasonHumanStep      NotificationWebhookPayloadReason = "human_step"
-	NotificationWebhookPayloadReasonLessThannil    NotificationWebhookPayloadReason = "<nil>"
-	NotificationWebhookPayloadReasonNeedsAttention NotificationWebhookPayloadReason = "needs_attention"
-	NotificationWebhookPayloadReasonSecretCaught   NotificationWebhookPayloadReason = "secret_caught"
+	NotificationWebhookPayloadReasonDefaultBranchRed NotificationWebhookPayloadReason = "default_branch_red"
+	NotificationWebhookPayloadReasonHumanStep        NotificationWebhookPayloadReason = "human_step"
+	NotificationWebhookPayloadReasonLessThannil      NotificationWebhookPayloadReason = "<nil>"
+	NotificationWebhookPayloadReasonNeedsAttention   NotificationWebhookPayloadReason = "needs_attention"
+	NotificationWebhookPayloadReasonSecretCaught     NotificationWebhookPayloadReason = "secret_caught"
 )
 
 // Valid indicates whether the value is a known member of the NotificationWebhookPayloadReason enum.
 func (e NotificationWebhookPayloadReason) Valid() bool {
 	switch e {
+	case NotificationWebhookPayloadReasonDefaultBranchRed:
+		return true
 	case NotificationWebhookPayloadReasonHumanStep:
 		return true
 	case NotificationWebhookPayloadReasonLessThannil:
@@ -2427,6 +2460,7 @@ const (
 	TaskCreatorAgent        TaskCreator = "agent"
 	TaskCreatorOrchestrator TaskCreator = "orchestrator"
 	TaskCreatorSource       TaskCreator = "source"
+	TaskCreatorSystem       TaskCreator = "system"
 	TaskCreatorUser         TaskCreator = "user"
 )
 
@@ -2438,6 +2472,8 @@ func (e TaskCreator) Valid() bool {
 	case TaskCreatorOrchestrator:
 		return true
 	case TaskCreatorSource:
+		return true
+	case TaskCreatorSystem:
 		return true
 	case TaskCreatorUser:
 		return true
@@ -3371,6 +3407,35 @@ type CreateMessage struct {
 	Body string `json:"body"`
 }
 
+// DefaultBranchChecks defines model for DefaultBranchChecks.
+type DefaultBranchChecks struct {
+	CheckedAt time.Time `json:"checked_at"`
+
+	// Error Why the last look got no answer. The state and the hold are those of the look before.
+	Error *string `json:"error"`
+
+	// HeadSha The head commit of the last look. Empty without access.
+	HeadSha string `json:"head_sha"`
+
+	// MergeHold Set while the merges are held, also after a lift.
+	MergeHold *MergeHold `json:"merge_hold"`
+
+	// RedChecks The failed checks. While a hold lasts they stay until the branch is green.
+	RedChecks []RedCheck `json:"red_checks"`
+
+	// State `red`: a check of the head commit failed. `pending`: none failed and one
+	// still runs. `green`: every check passed. `unknown`: the commit has no
+	// check run. `no_access`: the GitHub App is not installed on the
+	// repository, so nothing is held.
+	State DefaultBranchState `json:"state"`
+}
+
+// DefaultBranchState `red`: a check of the head commit failed. `pending`: none failed and one
+// still runs. `green`: every check passed. `unknown`: the commit has no
+// check run. `no_access`: the GitHub App is not installed on the
+// repository, so nothing is held.
+type DefaultBranchState string
+
 // ErrorCode Stable and machine readable. The web app maps it to a message.
 //
 // Example: invalid_state
@@ -4063,6 +4128,15 @@ type LimitPause struct {
 	PausedUntil time.Time `json:"paused_until"`
 }
 
+// MergeHold defines model for MergeHold.
+type MergeHold struct {
+	// LiftedAt Set when a person lifted the hold. Merges go on.
+	LiftedAt         *time.Time          `json:"lifted_at"`
+	RepairTaskId     *openapi_types.UUID `json:"repair_task_id"`
+	RepairTaskNumber *int64              `json:"repair_task_number"`
+	Since            time.Time           `json:"since"`
+}
+
 // Message A message of a person and what the sorting did with it. `task_id` and
 // `task_number` are set after `task`, `initiative_id` and
 // `initiative_number` after `chat` and `continue`.
@@ -4183,6 +4257,8 @@ type NotificationPreferences struct {
 // `runner_not_ready`: a runner cannot prepare runs. It is about no task.
 // `secret_caught`: a runner found a secret in a run; see `secret`.
 // `grouped`: one push that stands for several notifications, see `count`.
+// `default_branch_red`: the merges of a project are held; the task is the
+// repair task.
 type NotificationReason string
 
 // NotificationSecret The secret a runner caught. It names the login to replace and never holds the value.
@@ -4220,7 +4296,7 @@ type NotificationWebhookPayload struct {
 	Level      *NotificationWebhookPayloadLevel `json:"level"`
 	OccurredAt time.Time                        `json:"occurred_at"`
 
-	// Reason Why a person is needed. `null` for `task.done`. `secret_caught` comes with the event `task.needs_person`, also for a run without a task.
+	// Reason Why a person is needed. `null` for `task.done`. `secret_caught` comes with the event `task.needs_person`, also for a run without a task. `default_branch_red` comes with `task.needs_person` and the repair task.
 	Reason *NotificationWebhookPayloadReason `json:"reason"`
 
 	// Secret Set for `secret_caught`, `null` otherwise.
@@ -4241,7 +4317,7 @@ type NotificationWebhookPayloadEvent string
 // NotificationWebhookPayloadLevel How urgent the item is, see `NotificationLevel`. `null` for `task.done`. The webhook is called at once for every level.
 type NotificationWebhookPayloadLevel string
 
-// NotificationWebhookPayloadReason Why a person is needed. `null` for `task.done`. `secret_caught` comes with the event `task.needs_person`, also for a run without a task.
+// NotificationWebhookPayloadReason Why a person is needed. `null` for `task.done`. `secret_caught` comes with the event `task.needs_person`, also for a run without a task. `default_branch_red` comes with `task.needs_person` and the repair task.
 type NotificationWebhookPayloadReason string
 
 // Orchestrator defines model for Orchestrator.
@@ -4491,8 +4567,12 @@ type Project struct {
 	DefaultAskLevel AskLevel `json:"default_ask_level"`
 
 	// DefaultBranch Example: main
-	DefaultBranch string             `json:"default_branch"`
-	Id            openapi_types.UUID `json:"id"`
+	DefaultBranch string `json:"default_branch"`
+
+	// DefaultBranchChecks The last look at the default branch. `null` when the server has no
+	// GitHub App or did not look yet.
+	DefaultBranchChecks *DefaultBranchChecks `json:"default_branch_checks"`
+	Id                  openapi_types.UUID   `json:"id"`
 
 	// Name Example: shop-api
 	Name string `json:"name"`
@@ -4775,6 +4855,8 @@ type PushPayload struct {
 	// `runner_not_ready`: a runner cannot prepare runs. It is about no task.
 	// `secret_caught`: a runner found a secret in a run; see `secret`.
 	// `grouped`: one push that stands for several notifications, see `count`.
+	// `default_branch_red`: the merges of a project are held; the task is the
+	// repair task.
 	Reason NotificationReason `json:"reason"`
 
 	// RunnerId Present only for `runner_not_ready`.
@@ -4866,6 +4948,14 @@ type QuietHours struct {
 	//
 	// Example: 07:00
 	To string `json:"to"`
+}
+
+// RedCheck defines model for RedCheck.
+type RedCheck struct {
+	Name string `json:"name"`
+
+	// Url The page of the check run, or empty.
+	Url string `json:"url"`
 }
 
 // Release defines model for Release.
@@ -6616,7 +6706,8 @@ type Task struct {
 	// CreatedBy `user`: a person, also one who accepted an incoming item. `agent`: an
 	// agent step of another task, through `new_tasks` or `suggestions`.
 	// `source`: an incoming item whose rule started it by itself.
-	// `orchestrator`: the orchestrator.
+	// `orchestrator`: the orchestrator. `system`: windkraft itself, such as the
+	// repair task of a red default branch.
 	CreatedBy TaskCreator `json:"created_by"`
 
 	// CurrentRunId The live run, for the link to the terminal.
@@ -6648,6 +6739,9 @@ type Task struct {
 
 	// LimitsEffective The limits that apply to a task now, with what the task used.
 	LimitsEffective *TaskLimitsEffective `json:"limits_effective,omitempty"`
+
+	// MergeHeldSince Set while the merge of the task is held because the default branch is red.
+	MergeHeldSince *time.Time `json:"merge_held_since"`
 
 	// Number Short number for people, unique in the instance.
 	//
@@ -6836,7 +6930,8 @@ type TaskCreateState string
 // TaskCreator `user`: a person, also one who accepted an incoming item. `agent`: an
 // agent step of another task, through `new_tasks` or `suggestions`.
 // `source`: an incoming item whose rule started it by itself.
-// `orchestrator`: the orchestrator.
+// `orchestrator`: the orchestrator. `system`: windkraft itself, such as the
+// repair task of a red default branch.
 type TaskCreator string
 
 // TaskDependency One task of a dependency. The task that depends on it starts by itself
@@ -7028,7 +7123,8 @@ type TaskSummary struct {
 	// CreatedBy `user`: a person, also one who accepted an incoming item. `agent`: an
 	// agent step of another task, through `new_tasks` or `suggestions`.
 	// `source`: an incoming item whose rule started it by itself.
-	// `orchestrator`: the orchestrator.
+	// `orchestrator`: the orchestrator. `system`: windkraft itself, such as the
+	// repair task of a red default branch.
 	CreatedBy TaskCreator `json:"created_by"`
 
 	// CurrentRunId The live run, for the link to the terminal.
@@ -8448,6 +8544,9 @@ type ServerInterface interface {
 	// GetProjectBoard The board of a project
 	// (GET /projects/{project_id}/board)
 	GetProjectBoard(w http.ResponseWriter, r *http.Request, projectId ProjectId, params GetProjectBoardParams)
+	// LiftMergeHold Lift the merge hold of a project
+	// (POST /projects/{project_id}/lift-merge-hold)
+	LiftMergeHold(w http.ResponseWriter, r *http.Request, projectId ProjectId)
 	// ListReleases List the releases of a project
 	// (GET /projects/{project_id}/releases)
 	ListReleases(w http.ResponseWriter, r *http.Request, projectId ProjectId, params ListReleasesParams)
@@ -10600,6 +10699,32 @@ func (siw *ServerInterfaceWrapper) GetProjectBoard(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetProjectBoard(w, r, projectId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// LiftMergeHold operation middleware
+func (siw *ServerInterfaceWrapper) LiftMergeHold(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "project_id" -------------
+	var projectId ProjectId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "project_id", r.PathValue("project_id"), &projectId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.LiftMergeHold(w, r, projectId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -13855,6 +13980,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/projects", wrapper.CreateProject)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/projects/{project_id}", wrapper.GetProject)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/projects/{project_id}", wrapper.UpdateProject)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/projects/{project_id}/lift-merge-hold", wrapper.LiftMergeHold)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/projects/{project_id}/board", wrapper.GetProjectBoard)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/releases", wrapper.ListAllReleases)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/projects/{project_id}/releases", wrapper.ListReleases)
@@ -16507,6 +16633,45 @@ type GetProjectBoarddefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response GetProjectBoarddefaultApplicationProblemPlusJSONResponse) VisitGetProjectBoardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LiftMergeHoldRequestObject struct {
+	ProjectId ProjectId `json:"project_id"`
+}
+
+type LiftMergeHoldResponseObject interface {
+	VisitLiftMergeHoldResponse(w http.ResponseWriter) error
+}
+
+type LiftMergeHold200JSONResponse Project
+
+func (response LiftMergeHold200JSONResponse) VisitLiftMergeHoldResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LiftMergeHolddefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response LiftMergeHolddefaultApplicationProblemPlusJSONResponse) VisitLiftMergeHoldResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -20092,6 +20257,9 @@ type StrictServerInterface interface {
 	// GetProjectBoard The board of a project
 	// (GET /projects/{project_id}/board)
 	GetProjectBoard(ctx context.Context, request GetProjectBoardRequestObject) (GetProjectBoardResponseObject, error)
+	// LiftMergeHold Lift the merge hold of a project
+	// (POST /projects/{project_id}/lift-merge-hold)
+	LiftMergeHold(ctx context.Context, request LiftMergeHoldRequestObject) (LiftMergeHoldResponseObject, error)
 	// ListReleases List the releases of a project
 	// (GET /projects/{project_id}/releases)
 	ListReleases(ctx context.Context, request ListReleasesRequestObject) (ListReleasesResponseObject, error)
@@ -22155,6 +22323,32 @@ func (sh *strictHandler) GetProjectBoard(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetProjectBoardResponseObject); ok {
 		if err := validResponse.VisitGetProjectBoardResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// LiftMergeHold operation middleware
+func (sh *strictHandler) LiftMergeHold(w http.ResponseWriter, r *http.Request, projectId ProjectId) {
+	var request LiftMergeHoldRequestObject
+
+	request.ProjectId = projectId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.LiftMergeHold(ctx, request.(LiftMergeHoldRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "LiftMergeHold")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(LiftMergeHoldResponseObject); ok {
+		if err := validResponse.VisitLiftMergeHoldResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

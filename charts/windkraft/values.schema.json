@@ -164,6 +164,20 @@
           "type": "string",
           "minLength": 1
         },
+        "githubChecksAppId": {
+          "type": "string",
+          "pattern": "^[0-9]*$"
+        },
+        "githubChecksAppSecretName": {
+          "type": "string"
+        },
+        "githubChecksAppPrivateKeyKey": {
+          "type": "string",
+          "minLength": 1
+        },
+        "githubChecksAppWebhookSecretKey": {
+          "type": "string"
+        },
         "clientIpHeader": {
           "type": "string"
         },

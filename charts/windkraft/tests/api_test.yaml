@@ -43,6 +43,54 @@ tests:
             name: WINDKRAFT_HOSTS_SECRET
             valueFrom: { secretKeyRef: { name: wk-hosts, key: key } }
 
+  - it: sets no GitHub App by default
+    asserts:
+      - notContains:
+          path: 'spec.template.spec.containers[0].env'
+          content: { name: WINDKRAFT_GITHUB_CHECKS_APP_ID }
+          any: true
+      - notContains:
+          path: 'spec.template.spec.containers[0].env'
+          content: { name: WINDKRAFT_GITHUB_CHECKS_APP_PRIVATE_KEY }
+          any: true
+
+  - it: reads the key and the webhook secret of the GitHub App from a Secret
+    set:
+      api.githubChecksAppId: "123"
+      api.githubChecksAppSecretName: wk-app
+      api.githubChecksAppWebhookSecretKey: hook
+    asserts:
+      - contains:
+          path: 'spec.template.spec.containers[0].env'
+          content: { name: WINDKRAFT_GITHUB_CHECKS_APP_ID, value: "123" }
+      - contains:
+          path: 'spec.template.spec.containers[0].env'
+          content:
+            name: WINDKRAFT_GITHUB_CHECKS_APP_PRIVATE_KEY
+            valueFrom: { secretKeyRef: { name: wk-app, key: private-key } }
+      - contains:
+          path: 'spec.template.spec.containers[0].env'
+          content:
+            name: WINDKRAFT_GITHUB_CHECKS_APP_WEBHOOK_SECRET
+            valueFrom: { secretKeyRef: { name: wk-app, key: hook } }
+
+  - it: sets no webhook secret without its key
+    set:
+      api.githubChecksAppId: "123"
+      api.githubChecksAppSecretName: wk-app
+    asserts:
+      - notContains:
+          path: 'spec.template.spec.containers[0].env'
+          content: { name: WINDKRAFT_GITHUB_CHECKS_APP_WEBHOOK_SECRET }
+          any: true
+
+  - it: needs the Secret of the GitHub App with its ID
+    set:
+      api.githubChecksAppId: "123"
+    asserts:
+      - failedTemplate:
+          errorMessage: set api.githubChecksAppSecretName
+
   - it: gives the instance no label and no color by default
     asserts:
       - notContains:

@@ -6,6 +6,10 @@
 # The Go version matches mise.toml.
 FROM golang:1.27.5-alpine3.25@sha256:5f45016684b61f62471a0fb44e9f5db16a4583df2cd2897c8e601123415c124d AS build
 
+# The key of the local GitHub App goes into a volume. The final image has no
+# shell, so the directory is made here and copied with its owner.
+RUN mkdir /out-keys && chown 65532:65532 /out-keys
+
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
@@ -23,6 +27,7 @@ LABEL org.opencontainers.image.title="windkraft github stand-in" \
       org.opencontainers.image.licenses="Elastic-2.0"
 
 COPY --from=build /out/githubstub /githubstub
+COPY --from=build --chown=65532:65532 /out-keys /keys
 
 USER 65532:65532
 EXPOSE 8081

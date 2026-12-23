@@ -548,6 +548,11 @@ func (r *ReportsHandler) CheckFinished(ctx context.Context, checkID uuid.UUID, o
 		default:
 			cmd = Command{Kind: CmdAttention, Reason: ReasonCheckError, Detail: detail}
 		}
+		if outcome == "ok" && r.s.merged != nil && isMergeAction(c.Action) {
+			// The head of the default branch changed, or is about to.
+			merged, project := r.s.merged, row.ProjectID
+			tx.After(func(context.Context) { merged(project) })
+		}
 		return (&ReportsHandler{s: r.s}).move(ctx, tx, row, snap, steps, cmd)
 	})
 }

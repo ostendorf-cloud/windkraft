@@ -52,6 +52,10 @@ Kubernetes: `>=1.30.0-0`
 | api.githubAppPrivateKeyKey | string | `"private-key"` | Key in that Secret for the PEM private key (`WINDKRAFT_GITHUB_APP_PRIVATE_KEY`). |
 | api.githubAppSecretName | string | `""` | Name of the existing Secret that holds the private key of the GitHub App and the secret of its webhook. |
 | api.githubAppWebhookSecretKey | string | `"webhook-secret"` | Key in that Secret for the webhook secret (`WINDKRAFT_GITHUB_WEBHOOK_SECRET`). |
+| api.githubChecksAppId | string | `""` | ID of the GitHub App with which the server reads the checks of the default branches (`WINDKRAFT_GITHUB_CHECKS_APP_ID`), for example `"123456"`. It may only read, and it is not the App of `githubAppId`. Empty turns the hold on a red default branch off. |
+| api.githubChecksAppPrivateKeyKey | string | `"private-key"` | Key of the private key (PEM) in that Secret. |
+| api.githubChecksAppSecretName | string | `""` | Name of the existing Secret that holds the private key of the GitHub App, and its webhook secret. Required with `githubChecksAppId`. The chart never takes the values. |
+| api.githubChecksAppWebhookSecretKey | string | `""` | Key of the webhook secret in that Secret, for example `webhook-secret`. Empty sets no webhook secret: the server then takes no webhook and looks every minute. |
 | api.githubClientId | string | `""` | Client ID of the GitHub OAuth App (`WINDKRAFT_GITHUB_CLIENT_ID`). |
 | api.githubClientSecretKey | string | `"client-secret"` | Key in that Secret. |
 | api.githubClientSecretName | string | `""` | Name of the existing Secret that holds the client secret of the GitHub OAuth App. |

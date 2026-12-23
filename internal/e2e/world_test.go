@@ -153,6 +153,8 @@ type world struct {
 	srv     *server
 	// version is the release of the server. A test of the host setup sets one and restarts.
 	version string
+	// githubChecksApp is the App of the server. A test of the default branch sets one and restarts.
+	githubChecksApp config.GitHubChecksApp
 
 	agentDir string
 	ghDir    string
@@ -267,9 +269,10 @@ func (w *world) startServer(addr string) {
 	w.t.Helper()
 	cfg := config.Config{
 		AllowedOrigins: []string{origin}, AllowedHosts: []string{"127.0.0.1"},
-		Auth:       config.Auth{WebPath: "/app"},
-		Recordings: config.Recordings{DataDir: w.dataDir, Retention: config.DefaultRecordingRetention},
-		Usage:      config.Usage{Retention: config.DefaultUsageRetention},
+		GitHubChecksApp: w.githubChecksApp,
+		Auth:            config.Auth{WebPath: "/app"},
+		Recordings:      config.Recordings{DataDir: w.dataDir, Retention: config.DefaultRecordingRetention},
+		Usage:           config.Usage{Retention: config.DefaultUsageRetention},
 		// The hosts feature is on: the master key is made for this test and is never used elsewhere.
 		Hosts: config.Hosts{Secret: config.Secret(base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, config.HostsSecretLen)))},
 	}

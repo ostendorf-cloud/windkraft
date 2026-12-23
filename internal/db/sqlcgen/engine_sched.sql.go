@@ -637,7 +637,8 @@ func (q *Queries) ListBoundTasksOfRunner(ctx context.Context, runnerID *uuid.UUI
 }
 
 const listCheckingTasksWithoutCheck = `-- name: ListCheckingTasksWithoutCheck :many
-SELECT t.id, t.project_id, t.runner_id
+SELECT t.id, t.project_id, t.runner_id, t.step_key, t.workflow_revision_id, t.workflow_id,
+       EXISTS (SELECT 1 FROM merge_held_tasks h WHERE h.task_id = t.id) AS merge_held
 FROM tasks t
 WHERE t.state = 'active' AND t.step_status = 'checking'
   AND NOT EXISTS (SELECT 1 FROM checks c WHERE c.task_id = t.id AND c.state = 'pending')
@@ -645,9 +646,13 @@ LIMIT $1::int
 `
 
 type ListCheckingTasksWithoutCheckRow struct {
-	ID        uuid.UUID
-	ProjectID uuid.UUID
-	RunnerID  *uuid.UUID
+	ID                 uuid.UUID
+	ProjectID          uuid.UUID
+	RunnerID           *uuid.UUID
+	StepKey            *string
+	WorkflowRevisionID *uuid.UUID
+	WorkflowID         *uuid.UUID
+	MergeHeld          bool
 }
 
 func (q *Queries) ListCheckingTasksWithoutCheck(ctx context.Context, pageSize int32) ([]ListCheckingTasksWithoutCheckRow, error) {
@@ -659,7 +664,15 @@ func (q *Queries) ListCheckingTasksWithoutCheck(ctx context.Context, pageSize in
 	items := []ListCheckingTasksWithoutCheckRow{}
 	for rows.Next() {
 		var i ListCheckingTasksWithoutCheckRow
-		if err := rows.Scan(&i.ID, &i.ProjectID, &i.RunnerID); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.RunnerID,
+			&i.StepKey,
+			&i.WorkflowRevisionID,
+			&i.WorkflowID,
+			&i.MergeHeld,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -851,6 +864,8 @@ FROM checks c
 JOIN tasks t ON t.id = c.task_id
 JOIN projects p ON p.id = t.project_id
 WHERE c.state = 'pending' AND c.runner_id = $1
+  -- A held merge waits for the default branch.
+  AND NOT (c.action = 'merge_pull_request' AND EXISTS (SELECT 1 FROM merge_held_tasks h WHERE h.task_id = c.task_id))
 ORDER BY c.id
 `
 
@@ -898,6 +913,8 @@ FROM checks c
 JOIN tasks t ON t.id = c.task_id
 JOIN projects p ON p.id = t.project_id
 WHERE c.state = 'pending' AND c.sent_at IS NULL
+  -- A held merge waits for the default branch.
+  AND NOT (c.action = 'merge_pull_request' AND EXISTS (SELECT 1 FROM merge_held_tasks h WHERE h.task_id = c.task_id))
 ORDER BY c.id
 `
 

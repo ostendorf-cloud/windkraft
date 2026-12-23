@@ -15,6 +15,7 @@ license: Elastic-2.0
 Groups:
 
 - `projects list`: the projects you can file into.
+- `projects show <name>`: also the state of the default branch and whether its merges are held. Lifting a hold is the decision of a person.
 - `tasks list --project <p>`: tasks of a project, with state.
 - `tasks show <id|#n>`: one task with its comments and results.
 - `tasks similar --project <p> "<title>"`: tasks with a similar title, before you file one. `--closed` also lists canceled and unreleased done tasks.

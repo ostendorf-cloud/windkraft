@@ -17,13 +17,13 @@ import (
 func (a *app) projectsCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "projects",
-		Short: "List, show, create and change projects",
-		Long: "A project is a repository with a workflow and the runners that may work on it. These commands list the projects, show one, create one and change one.\n" +
+		Short: "List, show, create and change projects, and lift a merge hold",
+		Long: "A project is a repository with a workflow and the runners that may work on it. These commands list the projects, show one, create one and change one. lift-merge-hold lets the merges go on while the default branch is red.\n" +
 			"A project is named by its ID or its name. show and update also find an archived project by name.",
 		Args: cobra.NoArgs,
 		RunE: helpRun,
 	}
-	cmd.AddCommand(a.projectsListCommand(), a.projectsShow(), a.projectsCreate(), a.projectsUpdate())
+	cmd.AddCommand(a.projectsListCommand(), a.projectsShow(), a.projectsCreate(), a.projectsUpdate(), a.projectsLiftMergeHold())
 	return cmd
 }
 
@@ -110,7 +110,58 @@ func (a *app) printProject(p gen.Project) {
 	row("default ask level", oneLine(string(p.DefaultAskLevel)))
 	row("created", p.CreatedAt.UTC().Format(time.RFC3339))
 	row("updated", p.UpdatedAt.UTC().Format(time.RFC3339))
+	if c := p.DefaultBranchChecks; c != nil {
+		row("branch checks", oneLine(string(c.State))+", seen "+c.CheckedAt.UTC().Format(time.RFC3339))
+		if c.Error != nil {
+			row("last look", oneLine(*c.Error))
+		}
+		if h := c.MergeHold; h != nil {
+			held := "held since " + h.Since.UTC().Format(time.RFC3339)
+			if h.LiftedAt != nil {
+				held = "hold lifted " + h.LiftedAt.UTC().Format(time.RFC3339)
+			}
+			row("merges", held)
+			if h.RepairTaskNumber != nil {
+				row("repair task", fmt.Sprint(*h.RepairTaskNumber))
+			}
+		}
+		for _, r := range c.RedChecks {
+			row("red check", strings.TrimSpace(oneLine(r.Name)+"  "+oneLine(r.Url)))
+		}
+	}
 	_ = w.Flush()
+}
+
+func (a *app) projectsLiftMergeHold() *cobra.Command {
+	return &cobra.Command{
+		Use:   "lift-merge-hold <id|name>",
+		Short: "Let the merges of a project go on while its default branch is red",
+		Long: "While a check of the default branch is red, windkraft holds the merges of the project. This command lifts the current hold. " +
+			"The lift covers the checks that are red now, until the branch is green. A check with another name that turns red holds the merges again.\n" +
+			"-o json prints the project as the API returns it.",
+		Example: "  windkraft projects lift-merge-hold shop-api",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := a.client()
+			if err != nil {
+				return err
+			}
+			ctx := cmd.Context()
+			p, err := c.FindProject(ctx, args[0])
+			if err != nil {
+				return err
+			}
+			out, err := c.LiftMergeHold(ctx, p.Id)
+			if err != nil {
+				return err
+			}
+			if a.output == "json" {
+				return a.json(out)
+			}
+			_, _ = fmt.Fprintf(a.stdout, "Lifted the merge hold of project %s (%s)\n", oneLine(out.Name), out.Id)
+			return nil
+		},
+	}
 }
 
 func (a *app) projectsCreate() *cobra.Command {

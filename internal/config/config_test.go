@@ -52,6 +52,7 @@ func TestLoadDefaults(t *testing.T) {
 			GitHub: config.GitHubApp{APIURL: config.DefaultGitHubAPIURL},
 			Linear: config.Linear{APIURL: config.DefaultLinearAPIURL},
 		},
+		GitHubChecksApp: config.GitHubChecksApp{APIURL: config.DefaultGitHubAPIURL},
 		Auth: config.Auth{ //nolint:gosec // The URLs are public endpoints, not credentials.
 			SessionLifetime:    config.DefaultSessionLifetime,
 			SessionIdleTimeout: config.DefaultSessionIdleTimeout,

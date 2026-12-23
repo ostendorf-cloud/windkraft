@@ -191,7 +191,7 @@ func TestLoadCoversEveryState(t *testing.T) {
 		},
 		{
 			"priority", "SELECT DISTINCT priority FROM tasks ORDER BY 1",
-			[]string{"high", "low", "normal"},
+			[]string{"high", "low", "normal", "urgent"},
 		},
 	} {
 		got := values(t, pool, c.query)

@@ -306,6 +306,31 @@ export interface paths {
         patch: operations["updateProject"];
         trace?: never;
     };
+    "/projects/{project_id}/lift-merge-hold": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lift the merge hold of a project
+         * @description Lets the merges of the project go on although its default branch is red.
+         *     The lift covers the checks that are red now, until the branch is green.
+         *     A check with another name that turns red holds the merges again. Without
+         *     a hold, and for a lifted hold, the answer is `invalid_state`.
+         */
+        post: operations["liftMergeHold"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/projects/{project_id}/board": {
         parameters: {
             query?: never;
@@ -3246,6 +3271,50 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             updated_at: string;
+            /**
+             * @description The last look at the default branch. `null` when the server has no
+             *     GitHub App or did not look yet.
+             */
+            default_branch_checks?: components["schemas"]["DefaultBranchChecks"] | null;
+        };
+        /**
+         * @description `red`: a check of the head commit failed. `pending`: none failed and one
+         *     still runs. `green`: every check passed. `unknown`: the commit has no
+         *     check run. `no_access`: the GitHub App is not installed on the
+         *     repository, so nothing is held.
+         * @enum {string}
+         */
+        DefaultBranchState: "red" | "pending" | "green" | "unknown" | "no_access";
+        DefaultBranchChecks: {
+            state: components["schemas"]["DefaultBranchState"];
+            /** @description The head commit of the last look. Empty without access. */
+            head_sha: string;
+            /** Format: date-time */
+            checked_at: string;
+            /** @description Why the last look got no answer. The state and the hold are those of the look before. */
+            error?: string | null;
+            /** @description The failed checks. While a hold lasts they stay until the branch is green. */
+            red_checks: components["schemas"]["RedCheck"][];
+            /** @description Set while the merges are held, also after a lift. */
+            merge_hold?: components["schemas"]["MergeHold"] | null;
+        };
+        RedCheck: {
+            name: string;
+            /** @description The page of the check run, or empty. */
+            url: string;
+        };
+        MergeHold: {
+            /** Format: date-time */
+            since: string;
+            /**
+             * Format: date-time
+             * @description Set when a person lifted the hold. Merges go on.
+             */
+            lifted_at?: string | null;
+            /** Format: uuid */
+            repair_task_id?: string | null;
+            /** Format: int64 */
+            repair_task_number?: number | null;
         };
         ProjectCreate: {
             name: string;
@@ -3909,10 +3978,11 @@ export interface components {
          * @description `user`: a person, also one who accepted an incoming item. `agent`: an
          *     agent step of another task, through `new_tasks` or `suggestions`.
          *     `source`: an incoming item whose rule started it by itself.
-         *     `orchestrator`: the orchestrator.
+         *     `orchestrator`: the orchestrator. `system`: windkraft itself, such as the
+         *     repair task of a red default branch.
          * @enum {string}
          */
-        TaskCreator: "user" | "agent" | "source" | "orchestrator";
+        TaskCreator: "user" | "agent" | "source" | "orchestrator" | "system";
         /**
          * @description How the person answers. `text`: free text. `single`: pick one option.
          *     `multiple`: pick one or more options. A question without a kind is `text`.
@@ -4151,6 +4221,11 @@ export interface components {
              * @description The check of this step waits for the API limit of GitHub until this time.
              */
             check_limited_until?: string | null;
+            /**
+             * Format: date-time
+             * @description Set while the merge of the task is held because the default branch is red.
+             */
+            merge_held_since?: string | null;
             pending_request?: components["schemas"]["HumanRequest"] | null;
             /** @description The actions valid now. */
             actions: components["schemas"]["TaskAction"][];
@@ -4715,9 +4790,11 @@ export interface components {
          *     `runner_not_ready`: a runner cannot prepare runs. It is about no task.
          *     `secret_caught`: a runner found a secret in a run; see `secret`.
          *     `grouped`: one push that stands for several notifications, see `count`.
+         *     `default_branch_red`: the merges of a project are held; the task is the
+         *     repair task.
          * @enum {string}
          */
-        NotificationReason: "human_step" | "needs_attention" | "done" | "runner_not_ready" | "secret_caught" | "grouped";
+        NotificationReason: "human_step" | "needs_attention" | "done" | "runner_not_ready" | "secret_caught" | "grouped" | "default_branch_red";
         /** @description The secret a runner caught. It names the login to replace and never holds the value. */
         NotificationSecret: {
             /**
@@ -6113,10 +6190,10 @@ export interface components {
             /** @enum {string} */
             event: "task.needs_person" | "task.done";
             /**
-             * @description Why a person is needed. `null` for `task.done`. `secret_caught` comes with the event `task.needs_person`, also for a run without a task.
+             * @description Why a person is needed. `null` for `task.done`. `secret_caught` comes with the event `task.needs_person`, also for a run without a task. `default_branch_red` comes with `task.needs_person` and the repair task.
              * @enum {string|null}
              */
-            reason: "human_step" | "needs_attention" | "secret_caught" | null;
+            reason: "human_step" | "needs_attention" | "secret_caught" | "default_branch_red" | null;
             /**
              * @description How urgent the item is, see `NotificationLevel`. `null` for `task.done`. The webhook is called at once for every level.
              * @enum {string|null}
@@ -7446,6 +7523,29 @@ export interface operations {
                 "application/json": components["schemas"]["ProjectUpdate"];
             };
         };
+        responses: {
+            /** @description The project. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    liftMergeHold: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description The project. */
             200: {

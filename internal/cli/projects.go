@@ -103,6 +103,14 @@ func (c *Client) UpdateProject(ctx context.Context, id uuid.UUID, in gen.Project
 	return out, err
 }
 
+// LiftMergeHold lets the merges of a project go on although its default branch
+// is red, and returns the project.
+func (c *Client) LiftMergeHold(ctx context.Context, id uuid.UUID) (gen.Project, error) {
+	var out gen.Project
+	err := c.do(ctx, http.MethodPost, "/projects/"+id.String()+"/lift-merge-hold", nil, nil, &out)
+	return out, err
+}
+
 // FindAnyProject returns the project a person names by ID or by name, among
 // the active and the archived projects (one list: the API adds the archived
 // projects to the active ones when asked). The name is compared as it is first,

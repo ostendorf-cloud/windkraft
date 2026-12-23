@@ -273,7 +273,7 @@ func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcg
 	in := brief.Input{
 		StepName: step.Name, StepKey: step.Key, Rules: rules, Instruction: instructionOf(step), Outcomes: outcomesOf(steps, step),
 		TaskNumber: task.Number, Branch: task.Branch, Title: task.Title, Description: task.Description, AskLevel: task.AskLevel,
-		CreatedByAgent: task.CreatedBy == CreatorAgent, Comments: comments, Rounds: rounds,
+		CreatedByAgent: task.CreatedBy == CreatorAgent, CreatedBySystem: task.CreatedBy == CreatorSystem, Comments: comments, Rounds: rounds,
 		DefaultBranch: defaultBranch, PullRequestURL: deref(task.PullRequestUrl),
 		ResultSchema: string(resultSchemaOf(step)), Resume: resume, ProjectID: task.ProjectID.String(),
 		TimeoutSeconds: timeout,

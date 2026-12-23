@@ -85,6 +85,8 @@ type Config struct {
 	ShutdownDrainDelay time.Duration
 	// Auth holds the settings of the sign-in.
 	Auth Auth
+	// GitHubChecksApp holds the settings of the App that reads the default branches.
+	GitHubChecksApp GitHubChecksApp
 	// Recordings holds the settings of the terminal recordings.
 	Recordings Recordings
 	// Usage holds the settings of the usage of agent runs.
@@ -149,6 +151,7 @@ func Load(lookup Lookup) (Config, error) {
 	cfg.Incoming = loadIncoming(&r)
 	cfg.Auth = loadAuth(&r)
 	cfg.Auth.check(&r, cfg.AllowedOrigins)
+	cfg.GitHubChecksApp = loadGitHubChecksApp(&r, cfg.Auth.InsecureCookies)
 	cfg.Recordings = loadRecordings(&r)
 	cfg.Usage = loadUsage(&r)
 

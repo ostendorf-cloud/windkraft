@@ -113,6 +113,22 @@ spec:
                   name: {{ . }}
                   key: {{ $.Values.api.linearWebhookSecretKey }}
             {{- end }}
+            {{- with .Values.api.githubChecksAppId }}
+            - name: WINDKRAFT_GITHUB_CHECKS_APP_ID
+              value: {{ . | quote }}
+            - name: WINDKRAFT_GITHUB_CHECKS_APP_PRIVATE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "set api.githubChecksAppSecretName" $.Values.api.githubChecksAppSecretName }}
+                  key: {{ $.Values.api.githubChecksAppPrivateKeyKey }}
+            {{- with $.Values.api.githubChecksAppWebhookSecretKey }}
+            - name: WINDKRAFT_GITHUB_CHECKS_APP_WEBHOOK_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.api.githubChecksAppSecretName }}
+                  key: {{ . }}
+            {{- end }}
+            {{- end }}
             {{- with .Values.api.allowedLogins }}
             - name: WINDKRAFT_ALLOWED_LOGINS
               value: {{ join "," . | quote }}

@@ -419,7 +419,11 @@ tasks:
       WINDKRAFT_GITHUB_AUTHORIZE_URL: http://localhost:8081/login/oauth/authorize
       WINDKRAFT_GITHUB_TOKEN_URL: http://localhost:8081/login/oauth/access_token
       WINDKRAFT_GITHUB_USER_URL: http://localhost:8081/user
+      WINDKRAFT_GITHUB_CHECKS_APP_ID: "1"
+      WINDKRAFT_GITHUB_CHECKS_APP_PRIVATE_KEY_FILE: .tmp/github-app.pem
+      WINDKRAFT_GITHUB_API_URL: http://localhost:8081
     cmds:
+      - go run ./cmd/githubstub app-key .tmp/github-app.pem
       - "{{.COMPOSE}} up --detach --build postgres github-stub"
       - "{{.COMPOSE}} run --rm --build migrate"
       - air

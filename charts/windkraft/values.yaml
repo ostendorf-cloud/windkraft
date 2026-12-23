@@ -76,6 +76,14 @@ api:
   hostsSecretName: ""
   # -- Key in that Secret.
   hostsSecretKey: "master-key"
+  # -- ID of the GitHub App with which the server reads the checks of the default branches (`WINDKRAFT_GITHUB_CHECKS_APP_ID`), for example `"123456"`. It may only read, and it is not the App of `githubAppId`. Empty turns the hold on a red default branch off.
+  githubChecksAppId: ""
+  # -- Name of the existing Secret that holds the private key of the GitHub App, and its webhook secret. Required with `githubChecksAppId`. The chart never takes the values.
+  githubChecksAppSecretName: ""
+  # -- Key of the private key (PEM) in that Secret.
+  githubChecksAppPrivateKeyKey: "private-key"
+  # -- Key of the webhook secret in that Secret, for example `webhook-secret`. Empty sets no webhook secret: the server then takes no webhook and looks every minute.
+  githubChecksAppWebhookSecretKey: ""
   # -- Header a trusted proxy sets to the client address, for example `CF-Connecting-IP` (`WINDKRAFT_CLIENT_IP_HEADER`). Empty uses the address of the connection.
   clientIpHeader: ""
   # -- Absolute lifetime of a session (`WINDKRAFT_SESSION_LIFETIME`). Empty uses the default of the server.

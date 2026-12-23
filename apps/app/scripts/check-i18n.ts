@@ -51,6 +51,7 @@ const families: Family[] = [
   { prefix: 'run.failure', values: contract.runFailures },
   { prefix: 'human.kind', values: contract.humanKinds },
   { prefix: 'workflows.checkAction', values: contract.checkActions },
+  { prefix: 'project.branch.state', values: contract.defaultBranchStates },
   { prefix: 'workflows.stepType', values: contract.stepTypes },
   { prefix: 'provider.family', values: contract.providerFamilies },
   { prefix: 'provider.billing', values: contract.providerBillings },

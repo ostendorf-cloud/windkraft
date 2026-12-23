@@ -58,6 +58,9 @@ const (
 	CreatorSource = "source"
 	// CreatorOrchestrator acts for a person: its tasks count as those of one.
 	CreatorOrchestrator = "orchestrator"
+	// CreatorSystem is the server itself: it files the repair task of a red
+	// default branch.
+	CreatorSystem = "system"
 )
 
 // forPerson reports whether a task of this creator counts as the task of a
@@ -536,7 +539,8 @@ func (d *decision) escalate() error {
 }
 
 // InitialState is the state of a new task. A task of a person starts in the
-// state it asks for. A task that no person created starts in the backlog
+// state it asks for, a task of the server starts at once. A task of an agent
+// starts in the backlog
 // unless the workflow has a triage approval: a human step that is skipped
 // for the tasks of a person. So no such task runs unseen.
 func InitialState(createdBy, requested string, steps []gen.Step) string {
@@ -544,6 +548,9 @@ func InitialState(createdBy, requested string, steps []gen.Step) string {
 		if requested == StateBacklog {
 			return StateBacklog
 		}
+		return StateNew
+	}
+	if createdBy == CreatorSystem {
 		return StateNew
 	}
 	for _, s := range steps {
@@ -668,7 +675,13 @@ func (d *decision) attention(reason, detail string) error {
 
 // skippedFor reports whether a step is skipped for the tasks of a creator.
 func skippedFor(s gen.Step, createdBy string) bool {
-	return s.SkipForUserTasks != nil && *s.SkipForUserTasks && forPerson(createdBy)
+	return s.SkipForUserTasks != nil && *s.SkipForUserTasks && skipsAsPerson(createdBy)
+}
+
+// skipsAsPerson reports whether the tasks of a creator skip the steps that the
+// tasks of a person skip: a task of the server needs no triage either.
+func skipsAsPerson(createdBy string) bool {
+	return forPerson(createdBy) || createdBy == CreatorSystem
 }
 
 // EffectiveNext resolves where an outcome of the step at idx leads, looking
@@ -1019,7 +1032,7 @@ func (d *decision) reopen() error {
 	idx := slices.IndexFunc(d.steps, func(s gen.Step) bool {
 		return s.Type == gen.StepTypeHuman && s.SkipForUserTasks != nil && *s.SkipForUserTasks
 	})
-	if idx < 0 || forPerson(d.t.CreatedBy) {
+	if idx < 0 || skipsAsPerson(d.t.CreatedBy) {
 		d.setState(StateBacklog)
 		return nil
 	}

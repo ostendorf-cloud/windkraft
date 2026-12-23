@@ -35,6 +35,14 @@ export function useAdminMutations() {
     onSettled: () => refresh('projects', 'board', 'tasks'),
   })
 
+  const liftMergeHold = useMutation({
+    mutation: async (id: string) =>
+      body(
+        await $api.POST('/projects/{project_id}/lift-merge-hold', { params: { path: { project_id: id } } }),
+      ),
+    onSettled: () => refresh('projects', 'tasks', 'task'),
+  })
+
   const replaceWorkflow = useMutation({
     mutation: async (input: { id: string; workflow: Schemas['WorkflowReplace'] }) =>
       body(
@@ -344,6 +352,7 @@ export function useAdminMutations() {
   return {
     createProject,
     updateProject,
+    liftMergeHold,
     createRunner,
     replaceRunner,
     deleteRunner,

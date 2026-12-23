@@ -20,6 +20,7 @@ export type LabelFamily =
   | 'human.kind'
   | 'workflows.checkAction'
   | 'workflows.stepType'
+  | 'project.branch.state'
   | 'provider.family'
   | 'provider.billing'
   | 'provider.blocked'

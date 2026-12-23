@@ -149,6 +149,10 @@ func (unimplemented) UpdateProject(context.Context, gen.UpdateProjectRequestObje
 	return nil, ErrNotImplemented
 }
 
+func (unimplemented) LiftMergeHold(context.Context, gen.LiftMergeHoldRequestObject) (gen.LiftMergeHoldResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
 func (unimplemented) GetProjectBoard(context.Context, gen.GetProjectBoardRequestObject) (gen.GetProjectBoardResponseObject, error) {
 	return nil, ErrNotImplemented
 }

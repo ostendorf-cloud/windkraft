@@ -29,7 +29,9 @@ const (
 	hookRateWindow = time.Minute
 )
 
-func isHookPattern(p string) bool { return p == patternGitHubHook || p == patternLinearHook }
+func isHookPattern(p string) bool {
+	return p == patternGitHubHook || p == patternLinearHook || p == PatternGitHubChecksWebhook
+}
 
 // hookRoutes returns the routes of the webhooks. A hook of a kind without
 // credentials answers 404.

@@ -633,6 +633,9 @@ func (a *app) printTask(t gen.Task, runner *cli.TaskRunner) {
 	if t.CheckLimitedUntil != nil {
 		row("check waits:", "for the API limit of GitHub until "+t.CheckLimitedUntil.UTC().Format(time.RFC3339))
 	}
+	if t.MergeHeldSince != nil {
+		row("merge held:", "since "+t.MergeHeldSince.UTC().Format(time.RFC3339)+", the default branch is red")
+	}
 	if t.AttentionReason != nil {
 		row("attention reason:", oneLine(string(*t.AttentionReason)))
 	}

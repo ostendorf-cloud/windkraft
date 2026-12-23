@@ -166,9 +166,21 @@ const serverEnv = {
   WINDKRAFT_GITHUB_AUTHORIZE_URL: `${stub}/login/oauth/authorize`,
   WINDKRAFT_GITHUB_TOKEN_URL: `${stub}/login/oauth/access_token`,
   WINDKRAFT_GITHUB_USER_URL: `${stub}/user`,
+  // A GitHub App against the stand-in, so the default branch of a project can turn red. Its key is
+  // made for this run.
+  WINDKRAFT_GITHUB_CHECKS_APP_ID: '1',
+  WINDKRAFT_GITHUB_CHECKS_APP_PRIVATE_KEY_FILE: join(dataDir, 'github-app.pem'),
+  WINDKRAFT_GITHUB_CHECKS_APP_WEBHOOK_SECRET: 'windkraft-e2e-webhook',
+  WINDKRAFT_GITHUB_API_URL: stub,
   // The master key of the hosts: random for each run, so the keys of a run open in no other.
   WINDKRAFT_HOSTS_SECRET: randomBytes(32).toString('base64'),
 }
+
+// The server and its migration read the key of the App when they start.
+const key = spawnSync(join(root, 'bin', 'githubstub'), ['app-key', join(dataDir, 'github-app.pem')], {
+  stdio: 'inherit',
+})
+if (key.status !== 0) fail('the key of the GitHub App could not be made')
 
 const migrate = spawnSync(join(root, 'bin', 'server'), ['migrate'], {
   cwd: root,
