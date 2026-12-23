@@ -22,6 +22,9 @@ type Options struct {
 	ServerURL string
 	// Registrar makes or rotates the runner of the host.
 	Registrar ops.Registrar
+	// SelfProgram is the path of the running program, on a machine that runs the steps itself. The
+	// runner is installed from it. Empty downloads the release.
+	SelfProgram string
 }
 
 // Setup builds the steps of a setup, an update and a remove.
@@ -81,6 +84,9 @@ func (s *Setup) Steps(t ops.Target, hostID uuid.UUID, body gen.HostSetup, login 
 	st := &state{s: s, body: body, hostID: hostID, target: t, version: strings.TrimPrefix(s.opt.Version, "v")}
 	st.useStore(login)
 	steps := ops.CheckSteps(t)
+	if t.WSL {
+		steps = append(steps, WSLStep())
+	}
 	steps = append(steps,
 		st.step("user", st.userCheck, st.userApply),
 		st.step("apt-repositories", st.reposCheck, st.reposApply),

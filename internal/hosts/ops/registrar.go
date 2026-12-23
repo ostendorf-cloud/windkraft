@@ -80,3 +80,10 @@ type HostLogin struct {
 	// Installed are the plugins that were installed on the host from the list of the store.
 	Installed []string
 }
+
+// Cosign is the pinned download of cosign, which the script and the service check a release with.
+type Cosign struct {
+	Version string
+	// URL and SHA256 by architecture, amd64 and arm64.
+	URL, SHA256 map[string]string
+}

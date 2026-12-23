@@ -28,7 +28,7 @@ const binDir = "/usr/local/bin"
 // so a remove that stopped halfway runs again and continues. Every path is a constant of this
 // package: no path is read from the host.
 func (s *Setup) RemoveSteps(t ops.Target, hostID uuid.UUID) ([]ops.Step, error) {
-	st := &state{s: s, hostID: hostID}
+	st := &state{s: s, hostID: hostID, target: t}
 	steps := ops.CheckSteps(t)
 	steps = append(steps,
 		st.guardStep(false),
@@ -85,7 +85,7 @@ func (st *state) guard(ctx context.Context, requireAll bool) (bool, string, erro
 		if err != nil {
 			return false, "", err
 		}
-		if server := serverLine(res.Stdout); res.ExitCode != 0 || server != st.s.opt.ServerURL {
+		if server := serverLine(res.Stdout); res.ExitCode != 0 || strings.TrimRight(server, "/") != strings.TrimRight(st.s.opt.ServerURL, "/") {
 			return refuse("%s points to another server.", configPath)
 		}
 	} else if requireAll {
@@ -490,6 +490,10 @@ func (st *state) packagesStayCheck(context.Context) (bool, string, error) {
 	fmt.Fprintf(&b, "- security updates: rm %s\n", aptSecurityPath)
 	fmt.Fprintf(&b, "- firewall: systemctl disable --now windkraft-firewall.service, then rm %s %s\n", firewallPath, firewallUnitPath)
 	fmt.Fprintf(&b, "- SSH: rm %s, then systemctl reload ssh\n", sshdPath)
-	b.WriteString("The host record with its key and its pinned host key stays in windkraft: delete it in the list of hosts, or set the host up again.")
+	if st.local() {
+		b.WriteString("The service of windkraft and the host record stay: set the host up again, or delete it in the list of hosts and run `sudo /opt/windkraft-host/current/windkraft-runner host-service uninstall` on the machine.")
+	} else {
+		b.WriteString("The host record with its key and its pinned host key stays in windkraft: delete it in the list of hosts, or set the host up again.")
+	}
 	return true, b.String(), nil
 }

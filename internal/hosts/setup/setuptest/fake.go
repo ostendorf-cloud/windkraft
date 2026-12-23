@@ -90,6 +90,17 @@ type Host struct {
 	// running is the directory of the release the service runs.
 	running string
 
+	// NoSSHD says that no SSH server is installed. SSHSocket is what systemd says about the
+	// socket of sshd.
+	NoSSHD    bool
+	SSHSocket string
+	// WSLConf is the content of /etc/wsl.conf, WindowsDrives the mounted ones, one per line, and
+	// WSLStale says that the file changed after the start of the distribution.
+	WSLConf, WindowsDrives string
+	WSLStale               bool
+	// stdin is the one of the command that is answered.
+	stdin []byte
+
 	// SSHConnection is what SSH_CONNECTION holds for the login user.
 	SSHConnection string
 	// Sshd are the effective settings of sshd before the file of windkraft: one line per value.
@@ -155,8 +166,13 @@ func hash(b []byte) string {
 	return hex.EncodeToString(s[:])
 }
 
+var reAsUser = regexp.MustCompile(`^runuser -u '?[a-z0-9_-]+'? -- env -C \S+ HOME=\S+ sh -c '((?s).*)$`)
+
 // unwrap returns the shell command inside "sh -c '...'".
 func unwrap(cmd string) string {
+	if m := reAsUser.FindStringSubmatch(cmd); m != nil {
+		cmd = "sh -c '" + m[1]
+	}
 	for _, prefix := range []string{"sudo -n sh -c '", "sh -c '", "runuser -u windkraft -- env -C /var/lib/windkraft HOME=/var/lib/windkraft sh -c '"} {
 		if rest, ok := strings.CutPrefix(cmd, prefix); ok && strings.HasSuffix(rest, "'") {
 			return unwrap(strings.ReplaceAll(strings.TrimSuffix(rest, "'"), `'\''`, `'`))
@@ -164,6 +180,18 @@ func unwrap(cmd string) string {
 	}
 	return cmd
 }
+
+var reSelfInstall = regexp.MustCompile(`^set -eu
+install -d -m 0755 -o root -g root (\S+)
+install -m 0755 -o root -g root '[^']+' (\S+)
+ln -sfn \S+ (\S+)
+ln -sfn \S+ /usr/local/bin/windkraft-runner$`)
+
+// The commands of a move that read and write a file of keys, in the home of an account.
+var (
+	reReadKeys  = regexp.MustCompile(`^if \[ -f '?([^' ]+authorized_keys2?)'? \]; then cat '?[^' ]+'?; fi$`)
+	reWriteKeys = regexp.MustCompile(`^cat > '?([^' ]+authorized_keys2?)'?$`)
+)
 
 // reWrite is the script that writes a file. Its groups are the size, the owner and the group
 // (both empty as the runner user), the mode and the path.
@@ -240,6 +268,7 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 		}
 	}
 	mutate := func() { f.applied = append(f.applied, cmd) }
+	f.stdin = stdin
 	if answer, known := f.hardening(cmd, mutate); known {
 		return answer
 	}
@@ -749,6 +778,36 @@ func (f *Host) hardening(cmd string, mutate func()) (hoststest.Answer, bool) {
 		return ok, true
 	case cmd == "getent passwd":
 		return hoststest.Answer{Out: f.Passwd}, true
+	case reSelfInstall.MatchString(cmd):
+		// The service installs the runner from its own program.
+		m := reSelfInstall.FindStringSubmatch(cmd)
+		mutate()
+		f.targets[m[2]] = true
+		f.links[m[3]] = m[1]
+		f.links["/usr/local/bin/windkraft-runner"] = m[3] + "/windkraft-runner"
+		return ok, true
+	case cmd == "test -x /usr/sbin/sshd":
+		if f.NoSSHD {
+			return hoststest.Answer{Code: 1}, true
+		}
+		return ok, true
+	case strings.HasPrefix(cmd, "systemctl show --property Listen ssh.socket"):
+		return hoststest.Answer{Out: f.SSHSocket}, true
+	case reReadKeys.MatchString(cmd):
+		return hoststest.Answer{Out: f.Keys[reReadKeys.FindStringSubmatch(cmd)[1]]}, true
+	case reWriteKeys.MatchString(cmd):
+		mutate()
+		f.Keys[reWriteKeys.FindStringSubmatch(cmd)[1]] = string(f.stdin)
+		return ok, true
+	case cmd == "cat /etc/wsl.conf 2>/dev/null; true":
+		return hoststest.Answer{Out: f.WSLConf}, true
+	case strings.HasPrefix(cmd, "awk '$3 == \"drvfs\""):
+		return hoststest.Answer{Out: f.WindowsDrives}, true
+	case strings.HasPrefix(cmd, `test "$(stat -c %Y /etc/wsl.conf)"`):
+		if f.WSLStale {
+			return hoststest.Answer{Code: 1}, true
+		}
+		return ok, true
 	case strings.HasPrefix(cmd, "for f in "):
 		var b strings.Builder
 		for _, p := range fields(cmd[len("for f in "):strings.Index(cmd, "; do ")]) {

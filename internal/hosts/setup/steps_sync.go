@@ -389,7 +389,7 @@ func (s *Setup) LoginSteps(t ops.Target, hostID uuid.UUID, login ops.HostLogin) 
 	st.sync.gitOnly = true
 	st.useStore(login)
 	// The system check is for a setup: a login needs the connection and root.
-	steps := ops.CheckSteps(t)[:2]
+	steps := ops.CheckSteps(t)[:len(t.Connect)+1]
 	// The token of the runner is not checked: a host whose runner was deleted in the app still
 	// holds a copy of the login.
 	steps = append(steps, st.step("guard", st.loginGuard, nil))

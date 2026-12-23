@@ -153,6 +153,25 @@ func (st *state) agentsApply(ctx context.Context) error {
 // SetReleaseBase does, and that exists only in a build with the tag hostsetup.
 var releaseBase = "https://github.com/ostendorf-cloud/windkraft/releases/download/"
 
+// Who signs the archives of a release, beside where they come from: the release workflow of the
+// project, as docs/02.guides/2.install-with-helm.md names it.
+const (
+	ReleaseIdentity = "https://github.com/ostendorf-cloud/windkraft/.github/workflows/release.yaml@refs/heads/main"
+	ReleaseIssuer   = "https://token.actions.githubusercontent.com"
+)
+
+// ReleaseBase is where the archives of a release are downloaded from.
+func ReleaseBase() string { return releaseBase }
+
+// Release says what the script of a command installs.
+func (s *Setup) Release() (cosign ops.Cosign, base, identity, issuer string) {
+	cosign = ops.Cosign{Version: s.v.Cosign.Version, URL: map[string]string{}, SHA256: map[string]string{}}
+	for arch, a := range s.v.Cosign.Archives {
+		cosign.URL[arch], cosign.SHA256[arch] = a.URL, a.Sum
+	}
+	return cosign, releaseBase, ReleaseIdentity, ReleaseIssuer
+}
+
 func (st *state) binaryPaths(v string) (bin, current string) {
 	return optDir + "/" + v + "/windkraft-runner", optDir + "/current"
 }
@@ -187,6 +206,17 @@ func (st *state) binaryCheck(ctx context.Context) (bool, string, error) {
 func (st *state) binaryApply(ctx context.Context) error {
 	v, err := st.releaseVersion()
 	if err != nil {
+		return err
+	}
+	if self := st.s.opt.SelfProgram; self != "" {
+		// The service has the version of the server, and its program was verified when it was
+		// installed: the runner comes from it, without a second download.
+		bin, current := st.binaryPaths(v)
+		_, err := st.h.run(ctx, "install the runner", fmt.Sprintf(`set -eu
+install -d -m 0755 -o root -g root %[1]s
+install -m 0755 -o root -g root %[2]s %[3]s
+ln -sfn %[1]s %[4]s
+ln -sfn %[4]s/windkraft-runner %[5]s`, optDir+"/"+v, ops.Quote(self), bin, current, runnerLink))
 		return err
 	}
 	if err := st.probe(ctx); err != nil {

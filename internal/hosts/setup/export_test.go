@@ -32,6 +32,9 @@ var KeyScript = keyScript
 // WritableMarker starts the line of KeyScript for a file that others can write.
 const WritableMarker = writableMarker
 
+// WSLStaleScript is the check for a restart of WSL, for the test with a real shell.
+var WSLStaleScript = wslStaleScript
+
 // MatchScript is the search for Match blocks, for the test with a real shell.
 var MatchScript = matchScript
 

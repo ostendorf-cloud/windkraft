@@ -229,12 +229,32 @@ WantedBy=sysinit.target
 
 const firewallLoaded = "/usr/sbin/nft list table inet windkraft >/dev/null 2>&1"
 
+// local says that the steps run on the machine itself: windkraft has no SSH key on it.
+func (st *state) local() bool {
+	return st.target.OwnKey == nil && st.target.Connect == nil && st.target.Prove != nil
+}
+
+func (st *state) hasSSHD(ctx context.Context) (bool, error) {
+	res, err := st.h.sudo(ctx, "test -x "+sshdBinary, nil)
+	if err != nil {
+		return false, err
+	}
+	return res.ExitCode == 0, nil
+}
+
+// msgNotInWSL is what the firewall and the SSH step say in WSL.
+const msgNotInWSL = "Not changed in WSL: Windows decides who reaches this distribution."
+
 // firewallRules is the table of windkraft. Other tables stay as they are, and outgoing traffic is
 // free. The first two lines let the file replace the table of an earlier load.
 func firewallRules(ports []int) []byte {
 	list := make([]string, len(ports))
 	for i, p := range ports {
 		list[i] = strconv.Itoa(p)
+	}
+	accept := ""
+	if len(list) > 0 {
+		accept = "		tcp dport { " + strings.Join(list, ", ") + " } accept\n"
 	}
 	return fmt.Appendf(nil, `#!/usr/sbin/nft -f
 # Written by the setup of windkraft. A new SSH port must be added here before sshd moves to it.
@@ -249,10 +269,9 @@ table inet windkraft {
 		meta l4proto { icmp, ipv6-icmp } accept
 		udp sport 67 udp dport 68 accept
 		udp sport 547 udp dport 546 accept
-		tcp dport { %s } accept
-	}
+%s	}
 }
-`, strings.Join(list, ", "))
+`, accept)
 }
 
 // sshdSettings reads the effective settings of sshd: each keyword with all of its values.
@@ -274,6 +293,12 @@ func (st *state) sshdSettings(ctx context.Context) (map[string][]string, error) 
 // sshPorts are the ports SSH must stay reachable on: the port of the running connection as the
 // host sees it, which differs from the port of the host entry behind NAT, and the ports of sshd.
 func (st *state) sshPorts(ctx context.Context) ([]int, error) {
+	// A machine that was added with its command may have no SSH server at all.
+	if st.local() {
+		if installed, err := st.hasSSHD(ctx); err != nil || !installed {
+			return nil, err
+		}
+	}
 	settings, err := st.sshdSettings(ctx)
 	if err != nil {
 		return nil, err
@@ -288,6 +313,20 @@ func (st *state) sshPorts(ctx context.Context) ([]int, error) {
 		found = append(found, f[3])
 	}
 	found = append(found, settings["port"]...)
+	if st.local() {
+		// No connection of windkraft shows the port: a socket of systemd can listen on another one
+		// than sshd names.
+		sock, err := st.h.sudo(ctx, "systemctl show --property Listen ssh.socket 2>/dev/null; true", nil)
+		if err != nil {
+			return nil, err
+		}
+		for line := range strings.SplitSeq(sock.Stdout, "\n") {
+			addr, _, _ := strings.Cut(strings.TrimPrefix(line, "Listen="), " ")
+			if i := strings.LastIndexByte(addr, ':'); i >= 0 {
+				found = append(found, addr[i+1:])
+			}
+		}
+	}
 	for _, a := range settings["listenaddress"] {
 		if i := strings.LastIndexByte(a, ':'); i >= 0 {
 			found = append(found, a[i+1:])
@@ -316,6 +355,9 @@ func portList(ports []int) string {
 }
 
 func (st *state) firewallCheck(ctx context.Context) (bool, string, error) {
+	if st.target.WSL {
+		return true, msgNotInWSL, nil
+	}
 	ports, err := st.sshPorts(ctx)
 	if err != nil {
 		return false, "", err
@@ -335,7 +377,11 @@ func (st *state) firewallCheck(ctx context.Context) (bool, string, error) {
 	if sums[firewallPath] != sum(firewallRules(ports)) || sums[firewallUnitPath] != sum([]byte(firewallUnit)) || !enabled || res.ExitCode != 0 {
 		return false, "The firewall of windkraft is not set up.", nil
 	}
-	return true, "Incoming traffic to services of the host is dropped except SSH on port " + portList(ports) + ", ICMP, DHCP and answers to own connections. Forwarded traffic, such as published container ports, is not filtered (already done).", nil
+	ssh := "SSH on port " + portList(ports) + ", "
+	if len(ports) == 0 {
+		ssh = ""
+	}
+	return true, "Incoming traffic to services of the host is dropped except " + ssh + "ICMP, DHCP and answers to own connections. Forwarded traffic, such as published container ports, is not filtered (already done).", nil
 }
 
 func (st *state) firewallApply(ctx context.Context) error {
@@ -618,7 +664,7 @@ func (st *state) otherKeys(ctx context.Context, settings map[string][]string, ro
 			return out, nil
 		}
 		// The root login user needs no sudo: any key is a way in then.
-		if uid != "0" && a.read > 0 && !st.h.r.Root() {
+		if uid != "0" && a.read > 0 && (!st.h.r.Root() || st.local()) {
 			if err := st.askSudo(ctx, &a); err != nil {
 				return out, err
 			}
@@ -628,7 +674,7 @@ func (st *state) otherKeys(ctx context.Context, settings map[string][]string, ro
 		case a.count == 0:
 		case uid == "0":
 			out.root = true
-		case st.h.r.Root() || a.sudo == "yes":
+		case (st.h.r.Root() && !st.local()) || a.sudo == "yes":
 			out.sudoer = true
 		}
 	}
@@ -692,10 +738,14 @@ func (st *state) planSSH(ctx context.Context) (sshPlan, map[string][]string, err
 	}
 	// A failure matters only here: a key that was found is a way in whatever else failed.
 	open := "windkraft found no SSH key besides its own that gives you a way in"
+	if st.local() {
+		open = "windkraft found no SSH key that gives you a way in"
+	}
 	if slices.ContainsFunc(keys.accounts, account.failed) {
 		open = "windkraft cannot tell who else can log in, because reading the keys or asking sudo failed"
 	}
-	return sshPlan{open: open, noWayIn: true, accounts: keys.accounts}, settings, nil
+	// A service on the machine logs in with no key, so none of them is left out.
+	return sshPlan{open: open, noWayIn: !st.local(), accounts: keys.accounts}, settings, nil
 }
 
 func first(settings map[string][]string, key string) string {
@@ -780,6 +830,18 @@ func openSSH(plan sshPlan, settings map[string][]string) string {
 }
 
 func (st *state) sshCheck(ctx context.Context) (bool, string, error) {
+	if st.target.WSL {
+		return true, msgNotInWSL, nil
+	}
+	if st.local() {
+		installed, err := st.hasSSHD(ctx)
+		if err != nil {
+			return false, "", err
+		}
+		if !installed {
+			return true, "No SSH server is installed on this machine (already done).", nil
+		}
+	}
 	plan, settings, err := st.planSSH(ctx)
 	if err != nil {
 		return false, "", err

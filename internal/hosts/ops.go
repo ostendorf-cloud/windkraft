@@ -30,6 +30,8 @@ type (
 	RegisterParams = ops.RegisterParams
 	// HostLogin is ops.HostLogin.
 	HostLogin = ops.HostLogin
+	// Cosign is ops.Cosign.
+	Cosign = ops.Cosign
 )
 
 // Messages the server and the steps share.
