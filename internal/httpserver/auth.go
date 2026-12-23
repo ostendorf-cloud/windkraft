@@ -123,7 +123,6 @@ func hasRunReadToken(header string) bool {
 // exemptFromSession lists the routes that need no session. Everything else
 // under /v1 does, also a path no route matches.
 var exemptFromSession = map[string]bool{
-	// GitHub signs the body of its webhook.
 	pathLogin:    true,
 	pathCallback: true,
 	// The sign-in page shows the label. The answer is constant and touches no
