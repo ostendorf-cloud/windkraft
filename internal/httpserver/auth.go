@@ -92,6 +92,7 @@ var runReadRoutes = map[string]bool{
 	"GET " + apiBasePath + "/projects":                                   true,
 	"GET " + apiBasePath + "/projects/{project_id}":                      true,
 	"GET " + apiBasePath + "/projects/{project_id}/board":                true,
+	"GET " + apiBasePath + "/releases":                                   true,
 	"GET " + apiBasePath + "/projects/{project_id}/releases":             true,
 	"GET " + apiBasePath + "/projects/{project_id}/releases/{release}":   true,
 	"GET " + apiBasePath + "/workflows":                                  true,

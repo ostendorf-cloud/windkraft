@@ -30,6 +30,16 @@ func releaseFake(t *testing.T) (*fakeServer, map[string]string) {
 	}
 	f.answer = func(w http.ResponseWriter, r *http.Request) bool {
 		switch {
+		case r.URL.Path == "/v1/releases":
+			list := gen.ProjectReleaseList{Items: []gen.ProjectRelease{}}
+			if r.URL.Query().Get("cursor") == "" {
+				next := "second"
+				list.NextCursor = &next
+				list.Items = append(list.Items, gen.ProjectRelease{ProjectId: shopID, ProjectName: "shop-api", Release: "next", Counts: gen.ReleaseCounts{Done: 1, Running: 1}})
+			} else {
+				list.Items = append(list.Items, gen.ProjectRelease{ProjectId: shopID, ProjectName: "web\nshop", Release: "0.9.0", PublishedAt: &created})
+			}
+			return reply(w, list)
 		case r.URL.Path == "/v1/tasks/target-release":
 			return reply(w, gen.TargetReleaseResult{Items: []gen.TaskSummary{summary(42, task42, "Ship it")}})
 		case r.URL.Path == "/v1/projects/"+shopID.String()+"/releases":
@@ -53,6 +63,11 @@ func TestReleasesCommands(t *testing.T) {
 		{
 			name: "list", args: []string{"releases", "list", "--project", "shop-api"},
 			method: http.MethodGet, path: "/releases", want: []string{"next", "1 of 2"},
+		},
+		{
+			name: "list of all projects", args: []string{"releases", "list"},
+			method: http.MethodGet, path: "/v1/releases",
+			want: []string{"PROJECT", "shop-api", "1 of 2", "web shop", "2026-12-19T10:00:00Z"},
 		},
 		{
 			name: "show drops the v", args: []string{"releases", "show", "--project", "shop-api", "v0.9.0"},
@@ -115,11 +130,41 @@ func TestReleasesUsageErrors(t *testing.T) {
 		{"tasks", "list", "--release", "1.0.0-rc.1"},
 		{"tasks", "list", "--attention", "--release", "next"},
 		{"releases", "show", "0.9.0"},
+		{"releases", "publish", "0.9.0"},
+		{"releases", "list", "--project", ""},
+		{"releases", "list", "--project="},
 		{"releases", "publish", "--project", "shop-api", "next"},
 		{"releases", "publish", "--project", "shop-api", "0.9.0", "--published-at", "today"},
 	} {
 		if res := run(t, env, "", args...); res.code != 2 {
 			t.Errorf("%v: code %d, want 2: %s%s", args, res.code, res.out, res.errOut)
 		}
+	}
+}
+
+func TestReleasesListJSON(t *testing.T) {
+	t.Parallel()
+	f, env := releaseFake(t)
+
+	res := run(t, env, "", "releases", "list", "-o", "json")
+	var all []gen.ProjectRelease
+	if err := json.Unmarshal([]byte(res.out), &all); err != nil || res.code != 0 {
+		t.Fatalf("code %d: %v: %s%s", res.code, err, res.out, res.errOut)
+	}
+	if len(all) != 2 || all[0].ProjectName != "shop-api" || all[0].ProjectId != shopID {
+		t.Errorf("releases = %+v", all)
+	}
+	res = run(t, env, "", "releases", "list", "--project", "shop-api")
+	if res.code != 0 || strings.Contains(res.out, "PROJECT") || !strings.HasPrefix(res.out, "RELEASE") {
+		t.Errorf("with a project: code %d:\n%s", res.code, res.out)
+	}
+
+	f.answer = func(w http.ResponseWriter, _ *http.Request) bool {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"items":[],"next_cursor":null}`))
+		return true
+	}
+	if res := run(t, env, "", "releases", "list", "-o", "json"); strings.TrimSpace(res.out) != "[]" {
+		t.Errorf("no releases = %q", res.out)
 	}
 }

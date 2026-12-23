@@ -6,12 +6,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/page"
 )
 
 // target sets or, with an empty release, clears the target of tasks.
@@ -293,5 +295,136 @@ func TestPublishRelease(t *testing.T) {
 	list := decode[gen.ReleaseList](t, e.do(http.MethodGet, "/projects/"+other.Id.String()+"/releases", nil), http.StatusOK)
 	if len(list.Items) != 1 || list.Items[0].Release != "3.0.0" {
 		t.Errorf("releases of the other project = %+v", list.Items)
+	}
+}
+
+// allReleases reads one page of the list of all projects as "name release".
+func (e *env) allReleases(query string) ([]string, *string) {
+	e.t.Helper()
+	list := decode[gen.ProjectReleaseList](e.t, e.do(http.MethodGet, "/releases"+query, nil), http.StatusOK)
+	out := []string{}
+	for _, r := range list.Items {
+		out = append(out, r.ProjectName+" "+r.Release)
+	}
+	return out, list.NextCursor
+}
+
+func (e *env) expectAllReleases(name string, want ...string) {
+	e.t.Helper()
+	if got, _ := e.allReleases(""); !slices.Equal(got, append([]string{}, want...)) {
+		e.t.Errorf("%s: releases = %q, want %q", name, got, want)
+	}
+}
+
+func TestListAllReleases(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	wf, shop := e.taskFlow()
+	e.expectAllReleases("no release anywhere")
+
+	// "another" sorts first by name and has no release.
+	e.project("another", wf.Id)
+	// The capital does not move Billing behind shop.
+	billing := e.project("Billing", wf.Id)
+	archived := e.project("old", wf.Id)
+	now := time.Now().UTC().Truncate(time.Second)
+	at := func(hours int) *time.Time {
+		v := now.Add(time.Duration(hours) * time.Hour)
+		return &v
+	}
+
+	e.publish(archived.Id, "1.0.0", at(-1))
+	e.exec("UPDATE projects SET archived = true WHERE id = $1", archived.Id)
+	e.publish(shop.Id, "0.8.0", at(-30))
+	e.publish(shop.Id, "0.9.0", at(-20))
+	e.publish(billing.Id, "2.0.0", at(-10))
+	planned := e.task(shop.Id, "new", "")
+	e.target("next", planned)
+	higher := e.task(shop.Id, "new", "")
+	e.target("0.10.0", higher)
+	// The version billing has published is only planned in shop.
+	same := e.task(shop.Id, "new", "")
+	e.target("2.0.0", same)
+	e.target("next", e.task(billing.Id, "new", ""))
+
+	shopName := shop.Name
+	e.expectAllReleases("order", "Billing next", shopName+" next", shopName+" 2.0.0", shopName+" 0.10.0",
+		"Billing 2.0.0", shopName+" 0.9.0")
+
+	list := decode[gen.ProjectReleaseList](t, e.do(http.MethodGet, "/releases", nil), http.StatusOK)
+	for _, r := range list.Items {
+		if r.Release != "2.0.0" {
+			continue
+		}
+		published := r.ProjectId == billing.Id
+		want := gen.ReleaseCounts{}
+		if !published {
+			want = gen.ReleaseCounts{NotStarted: 1}
+		}
+		if r.Counts != want || (r.PublishedAt != nil) != published {
+			t.Errorf("2.0.0 of %s = %+v", r.ProjectName, r)
+		}
+	}
+
+	// An older published version comes back while a task in it needs a decision.
+	old := e.task(shop.Id, "new", "")
+	e.target("0.8.0", old)
+	e.expectAllReleases("needs a decision", "Billing next", shopName+" next", shopName+" 2.0.0", shopName+" 0.10.0",
+		"Billing 2.0.0", shopName+" 0.9.0", shopName+" 0.8.0")
+
+	// Pages of one give every item once, also when a release is published
+	// between two of them.
+	all, _ := e.allReleases("")
+	got, next := e.allReleases("?limit=1")
+	second, next := e.allReleases("?limit=1&cursor=" + *next)
+	got = append(got, second...)
+	e.publish(billing.Id, "0.1.0", at(-40))
+	e.publish(shop.Id, "0.7.0", at(-50))
+	for next != nil {
+		var more []string
+		more, next = e.allReleases("?limit=1&cursor=" + *next)
+		got = append(got, more...)
+	}
+	if !slices.Equal(got, all) {
+		t.Errorf("pages = %q, want %q", got, all)
+	}
+
+	for _, cursor := range []string{
+		"!", page.Encode(page.Cursor{Name: "nonsense"}), page.Encode(page.Cursor{ID: shop.Id, Name: "yesterday next shop"}),
+		page.Encode(page.Cursor{ID: shop.Id}),
+	} {
+		p := expectProblem(t, e.do(http.MethodGet, "/releases?cursor="+cursor, nil), http.StatusBadRequest, gen.ValidationFailed)
+		expectField(t, p, "cursor", gen.InvalidFormat)
+	}
+}
+
+// Two projects may have one name, and the longest name still fits in a cursor.
+func TestListAllReleasesWithEqualAndLongNames(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	wf, _ := e.taskFlow()
+	name := strings.Repeat("\U0001F32C", 100)
+	ids := []uuid.UUID{e.project("one", wf.Id).Id, e.project("two", wf.Id).Id}
+	for _, id := range ids {
+		e.exec("UPDATE projects SET name = $2 WHERE id = $1", id, name)
+		e.publish(id, "1.0.0", nil)
+		e.target("next", e.task(id, "new", ""))
+	}
+	_, got := pages(t, e, "/releases", func(rec *httptest.ResponseRecorder) ([]string, *string) {
+		list := decode[gen.ProjectReleaseList](t, rec, http.StatusOK)
+		var out []string
+		for _, r := range list.Items {
+			out = append(out, r.ProjectId.String()+" "+r.Release)
+		}
+		return out, list.NextCursor
+	})
+	slices.Sort(got)
+	var want []string
+	for _, id := range ids {
+		want = append(want, id.String()+" 1.0.0", id.String()+" next")
+	}
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("releases = %q, want %q", got, want)
 	}
 }

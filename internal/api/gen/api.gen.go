@@ -3933,6 +3933,27 @@ type ProjectList struct {
 	NextCursor *string   `json:"next_cursor"`
 }
 
+// ProjectRelease defines model for ProjectRelease.
+type ProjectRelease struct {
+	// Counts The tasks of a release by group. In a published release `done` are the
+	// tasks it contains, and everything else needs a decision.
+	Counts      ReleaseCounts      `json:"counts"`
+	ProjectId   openapi_types.UUID `json:"project_id"`
+	ProjectName string             `json:"project_name"`
+	PublishedAt *time.Time         `json:"published_at"`
+
+	// Release `next`, or a version `X.Y.Z`.
+	//
+	// Example: next
+	Release TargetRelease `json:"release"`
+}
+
+// ProjectReleaseList defines model for ProjectReleaseList.
+type ProjectReleaseList struct {
+	Items      []ProjectRelease `json:"items"`
+	NextCursor *string          `json:"next_cursor"`
+}
+
 // ProjectUpdate defines model for ProjectUpdate.
 type ProjectUpdate struct {
 	Archived *bool `json:"archived,omitempty"`
@@ -6871,6 +6892,16 @@ type AttachProviderAccountParams struct {
 	Replace *bool `form:"replace,omitempty" json:"replace,omitempty"`
 }
 
+// ListAllReleasesParams defines parameters for ListAllReleases.
+type ListAllReleasesParams struct {
+	// Limit Page size.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor The `next_cursor` of the page before. It holds the name of a
+	// project, so it is longer than the cursor of other lists.
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
 // ListRunnersParams defines parameters for ListRunners.
 type ListRunnersParams struct {
 	// Limit Page size.
@@ -7409,6 +7440,9 @@ type ServerInterface interface {
 	// DeletePushSubscription End a web push subscription
 	// (DELETE /push/subscriptions/{push_subscription_id})
 	DeletePushSubscription(w http.ResponseWriter, r *http.Request, pushSubscriptionId openapi_types.UUID)
+	// ListAllReleases List the open and latest releases of all projects
+	// (GET /releases)
+	ListAllReleases(w http.ResponseWriter, r *http.Request, params ListAllReleasesParams)
 	// ListRunBlockers List what blocks runs
 	// (GET /run-blockers)
 	ListRunBlockers(w http.ResponseWriter, r *http.Request)
@@ -9612,6 +9646,52 @@ func (siw *ServerInterfaceWrapper) DeletePushSubscription(w http.ResponseWriter,
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.DeletePushSubscription(w, r, pushSubscriptionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListAllReleases operation middleware
+func (siw *ServerInterfaceWrapper) ListAllReleases(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListAllReleasesParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAllReleases(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -11885,6 +11965,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/projects/{project_id}", wrapper.GetProject)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/projects/{project_id}", wrapper.UpdateProject)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/projects/{project_id}/board", wrapper.GetProjectBoard)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/releases", wrapper.ListAllReleases)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/projects/{project_id}/releases", wrapper.ListReleases)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/projects/{project_id}/releases/{release}", wrapper.GetRelease)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/projects/{project_id}/releases/{release}/publish", wrapper.PublishRelease)
@@ -14667,6 +14748,45 @@ func (response DeletePushSubscriptiondefaultApplicationProblemPlusJSONResponse) 
 	return err
 }
 
+type ListAllReleasesRequestObject struct {
+	Params ListAllReleasesParams
+}
+
+type ListAllReleasesResponseObject interface {
+	VisitListAllReleasesResponse(w http.ResponseWriter) error
+}
+
+type ListAllReleases200JSONResponse ProjectReleaseList
+
+func (response ListAllReleases200JSONResponse) VisitListAllReleasesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAllReleasesdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListAllReleasesdefaultApplicationProblemPlusJSONResponse) VisitListAllReleasesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListRunBlockersRequestObject struct {
 }
 
@@ -17419,6 +17539,9 @@ type StrictServerInterface interface {
 	// DeletePushSubscription End a web push subscription
 	// (DELETE /push/subscriptions/{push_subscription_id})
 	DeletePushSubscription(ctx context.Context, request DeletePushSubscriptionRequestObject) (DeletePushSubscriptionResponseObject, error)
+	// ListAllReleases List the open and latest releases of all projects
+	// (GET /releases)
+	ListAllReleases(ctx context.Context, request ListAllReleasesRequestObject) (ListAllReleasesResponseObject, error)
 	// ListRunBlockers List what blocks runs
 	// (GET /run-blockers)
 	ListRunBlockers(ctx context.Context, request ListRunBlockersRequestObject) (ListRunBlockersResponseObject, error)
@@ -19546,6 +19669,32 @@ func (sh *strictHandler) DeletePushSubscription(w http.ResponseWriter, r *http.R
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(DeletePushSubscriptionResponseObject); ok {
 		if err := validResponse.VisitDeletePushSubscriptionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListAllReleases operation middleware
+func (sh *strictHandler) ListAllReleases(w http.ResponseWriter, r *http.Request, params ListAllReleasesParams) {
+	var request ListAllReleasesRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListAllReleases(ctx, request.(ListAllReleasesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListAllReleases")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListAllReleasesResponseObject); ok {
+		if err := validResponse.VisitListAllReleasesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

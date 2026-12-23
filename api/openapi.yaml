@@ -612,6 +612,41 @@ paths:
               schema: { $ref: "#/components/schemas/Board" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /releases:
+    get:
+      tags: [projects]
+      operationId: listAllReleases
+      summary: List the open and latest releases of all projects
+      description: |
+        Of the projects that are not archived, the list holds every release that
+        is not published, the highest published version of each project, and an
+        older published version that still needs a decision, which is a count
+        other than `done` above 0. A project without a release does not appear.
+
+        The releases that are not published come first: by project name, then
+        project ID, then `next` before the versions, highest first. The
+        published ones follow, the newest `published_at` first, then by project
+        name, project ID and version.
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+        - name: cursor
+          in: query
+          description: |
+            The `next_cursor` of the page before. It holds the name of a
+            project, so it is longer than the cursor of other lists.
+          schema: { type: string, maxLength: 1200 }
+      security:
+        - session: []
+        - token: []
+        - run: []
+      responses:
+        "200":
+          description: A page of releases.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProjectReleaseList" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /projects/{project_id}/releases:
     parameters:
       - { $ref: "#/components/parameters/ProjectId" }
@@ -4816,6 +4851,22 @@ components:
         items:
           type: array
           items: { $ref: "#/components/schemas/Release" }
+        next_cursor: { type: string, nullable: true }
+    ProjectRelease:
+      allOf:
+        - { $ref: "#/components/schemas/Release" }
+        - type: object
+          required: [project_id, project_name]
+          properties:
+            project_id: { type: string, format: uuid }
+            project_name: { type: string }
+    ProjectReleaseList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/ProjectRelease" }
         next_cursor: { type: string, nullable: true }
     ReleaseGroups:
       type: object

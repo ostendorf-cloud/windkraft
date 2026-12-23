@@ -141,6 +141,10 @@ func (unimplemented) GetProjectBoard(context.Context, gen.GetProjectBoardRequest
 	return nil, ErrNotImplemented
 }
 
+func (unimplemented) ListAllReleases(context.Context, gen.ListAllReleasesRequestObject) (gen.ListAllReleasesResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
 func (unimplemented) ListReleases(context.Context, gen.ListReleasesRequestObject) (gen.ListReleasesResponseObject, error) {
 	return nil, ErrNotImplemented
 }

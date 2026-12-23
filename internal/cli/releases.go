@@ -53,6 +53,29 @@ func (c *Client) SetTargetRelease(ctx context.Context, ids []uuid.UUID, release 
 	return out.Items, err
 }
 
+// ListAllReleases returns the open and latest releases of all projects that are
+// not archived: the unpublished ones by project, then the published ones,
+// newest first.
+func (c *Client) ListAllReleases(ctx context.Context) ([]gen.ProjectRelease, error) {
+	out := []gen.ProjectRelease{}
+	cursor := ""
+	for {
+		q := url.Values{"limit": {strconv.Itoa(pageSize)}}
+		if cursor != "" {
+			q.Set("cursor", cursor)
+		}
+		var page gen.ProjectReleaseList
+		if err := c.do(ctx, http.MethodGet, "/releases", q, nil, &page); err != nil {
+			return nil, err
+		}
+		out = append(out, page.Items...)
+		if page.NextCursor == nil || *page.NextCursor == "" || len(page.Items) == 0 {
+			return out, nil
+		}
+		cursor = *page.NextCursor
+	}
+}
+
 // ListReleases returns every release of a project: next first, then the
 // versions, highest first.
 func (c *Client) ListReleases(ctx context.Context, project uuid.UUID) ([]gen.Release, error) {

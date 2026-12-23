@@ -70,3 +70,7 @@ FROM projects
 WHERE NOT archived AND repository_url <> @own::text
 ORDER BY repository_url, name
 LIMIT 100;
+
+-- The projects the list of all releases covers.
+-- name: ListUnarchivedProjectNames :many
+SELECT id, name FROM projects WHERE NOT archived;

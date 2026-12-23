@@ -335,6 +335,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/releases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the open and latest releases of all projects
+         * @description Of the projects that are not archived, the list holds every release that
+         *     is not published, the highest published version of each project, and an
+         *     older published version that still needs a decision, which is a count
+         *     other than `done` above 0. A project without a release does not appear.
+         *
+         *     The releases that are not published come first: by project name, then
+         *     project ID, then `next` before the versions, highest first. The
+         *     published ones follow, the newest `published_at` first, then by project
+         *     name, project ID and version.
+         */
+        get: operations["listAllReleases"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/projects/{project_id}/releases": {
         parameters: {
             query?: never;
@@ -3911,6 +3939,15 @@ export interface components {
             items: components["schemas"]["Release"][];
             next_cursor: string | null;
         };
+        ProjectRelease: components["schemas"]["Release"] & {
+            /** Format: uuid */
+            project_id: string;
+            project_name: string;
+        };
+        ProjectReleaseList: {
+            items: components["schemas"]["ProjectRelease"][];
+            next_cursor: string | null;
+        };
         /** @description The first 50 tasks of each group, by priority. */
         ReleaseGroups: {
             done: components["schemas"]["TaskSummary"][];
@@ -6783,6 +6820,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Board"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listAllReleases: {
+        parameters: {
+            query?: {
+                /** @description Page size. */
+                limit?: components["parameters"]["Limit"];
+                /**
+                 * @description The `next_cursor` of the page before. It holds the name of a
+                 *     project, so it is longer than the cursor of other lists.
+                 */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of releases. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectReleaseList"];
                 };
             };
             default: components["responses"]["Problem"];
