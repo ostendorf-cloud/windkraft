@@ -26,7 +26,7 @@ func GitCredential() string {
 	var s strings.Builder
 	// What `gh auth setup-git` writes, so a second run of it changes nothing.
 	for _, h := range []string{"https://github.com", "https://gist.github.com"} {
-		fmt.Fprintf(&s, "[credential %q]\n\thelper =\n\thelper = !/usr/bin/gh auth git-credential\n", h)
+		fmt.Fprintf(&s, "[credential %q]\n\thelper =\n\thelper = !/usr/local/bin/gh auth git-credential\n", h)
 	}
 	// The login is for HTTPS only, so an SSH address of GitHub is read over HTTPS too.
 	s.WriteString("[url \"https://github.com/\"]\n\tinsteadOf = git@github.com:\n\tinsteadOf = ssh://git@github.com/\n")

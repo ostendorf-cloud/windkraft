@@ -16,22 +16,6 @@ repositories:
     key_sha256: bd70a5e4a268002704024ceba7f8446024114e94f3f0bdd11c23a9e592be81c6
     key_fingerprint: 31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE
     key_path: /etc/apt/keyrings/claude-code.asc
-  - name: github-cli
-    uri: https://cli.github.com/packages
-    suite: stable
-    component: main
-    key_url: https://cli.github.com/packages/githubcli-archive-keyring.gpg
-    key_sha256: 6084d5d7bd8e288441e0e94fc6275570895da18e6751f70f057485dc2d1a811b
-    key_fingerprint: 7F38BBB59D064DBCB3D84D725612B36462313325
-    key_path: /etc/apt/keyrings/github-cli.gpg
-  - name: mise
-    uri: https://mise.jdx.dev/deb
-    suite: stable
-    component: main
-    key_url: https://mise.jdx.dev/gpg-key.pub
-    key_sha256: 91c72340c5cc84ae2ba98c1070083feacf789b0a4a3d34b2416147769e475d96
-    key_fingerprint: 24853EC9F655CE80B48E6C3A8B81C9D17413A06D
-    key_path: /etc/apt/keyrings/mise.asc
 
 # Packages of third party repositories, each at an exact version.
 packages:
@@ -39,10 +23,6 @@ packages:
   # internal/runner/agent: a test compares them.
   # renovate: datasource=deb depName=claude-code registryUrl=https://downloads.claude.ai/claude-code/apt/latest?suite=latest&components=main&binaryArch=amd64
   - { name: claude-code, version: "2.1.354-1" }
-  # renovate: datasource=deb depName=gh registryUrl=https://cli.github.com/packages?suite=stable&components=main&binaryArch=amd64
-  - { name: gh, version: "2.108.0" }
-  # renovate: datasource=deb depName=mise registryUrl=https://mise.jdx.dev/deb?suite=stable&components=main&binaryArch=amd64
-  - { name: mise, version: "2026.12.16" }
 
 # Packages of the distribution. They are not pinned: the versions differ per
 # release (Debian 12 and 13, Ubuntu 22.04, 24.04 and 26.04) and the security updates
@@ -119,6 +99,44 @@ uv:
       url: https://github.com/astral-sh/uv/releases/download/0.14.0/uv-aarch64-unknown-linux-musl.tar.gz
       sum: b2e6fd5c9810c7a510850c23d53b673c46c38cbdf88c20c20a4e2f2fcc6c699c
       dir: uv-aarch64-unknown-linux-musl
+
+# mise installs the tools of a mise.toml. Every host and the runner image get it. The version
+# is a tag of the project, with its v.
+mise:
+  # renovate: datasource=github-releases depName=jdx/mise
+  version: "v2026.12.16"
+  binary: mise
+  files:
+    mise: bin/mise
+  hash: sha256
+  archives:
+    amd64:
+      url: https://github.com/jdx/mise/releases/download/v2026.12.16/mise-v2026.12.16-linux-x64.tar.gz
+      sum: 93ceecf987ea3d09a4fc609ffca05e1d9ec2e368f2e6615c85003d9cb1bdc041
+      dir: mise
+    arm64:
+      url: https://github.com/jdx/mise/releases/download/v2026.12.16/mise-v2026.12.16-linux-arm64.tar.gz
+      sum: 884853a17131ca2ea2de6c418d5ac1c7307ac298203d18cb2e3444226ea297fc
+      dir: mise
+
+# gh is the GitHub CLI. Every host and the runner image get it. The version is a tag of the
+# project, with its v.
+gh:
+  # renovate: datasource=github-releases depName=cli/cli
+  version: "v2.108.0"
+  binary: gh
+  files:
+    gh: bin/gh
+  hash: sha256
+  archives:
+    amd64:
+      url: https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_amd64.tar.gz
+      sum: 09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e
+      dir: gh_2.108.0_linux_amd64
+    arm64:
+      url: https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_arm64.tar.gz
+      sum: 46bb1b078dc84ce817b6a14dc1eeb3e1d7c7e6c16f61a84b73ed8a2f4466df02
+      dir: gh_2.108.0_linux_arm64
 
 # cosign checks the signature of a release before a machine that was added with its command installs
 # it. The version is a tag of the project, with its v.

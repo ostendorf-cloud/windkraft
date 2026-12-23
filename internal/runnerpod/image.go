@@ -47,8 +47,8 @@ func sourcesPath(root, name string) string {
 }
 
 // Image writes the apt repositories of third parties with their checked keys,
-// installs the packages of the image and puts uv into /usr/local/bin. It runs as
-// root in the build.
+// installs the packages of the image and puts uv, mise and gh into
+// /usr/local/bin. It runs as root in the build.
 //
 // It installs ca-certificates first, from the repositories of the base image: apt
 // cannot check an https repository without it, and the base image lacks it.
@@ -58,9 +58,14 @@ func Image(ctx context.Context, o ImageOptions) error {
 		root = "/"
 	}
 	// Before any work: a missing pin fails the build at once.
-	uv, ok := o.Versions.UV.Archives[o.Arch]
-	if !ok {
-		return fmt.Errorf("there is no pinned download of uv for the architecture %q", o.Arch)
+	programs := []struct {
+		name string
+		setup.Agent
+	}{{"uv", o.Versions.UV}, {"mise", o.Versions.Mise}, {"gh", o.Versions.Gh}}
+	for _, p := range programs {
+		if _, ok := p.Archives[o.Arch]; !ok {
+			return fmt.Errorf("there is no pinned download of %s for the architecture %q", p.name, o.Arch)
+		}
 	}
 
 	if err := aptUpdate(ctx, o.Run); err != nil {
@@ -113,8 +118,10 @@ func Image(ctx context.Context, o ImageOptions) error {
 	if err := os.MkdirAll(bin, 0o755); err != nil { //nolint:gosec // a system directory
 		return fmt.Errorf("make %s: %w", bin, err)
 	}
-	if err := fetchArchive(ctx, o.Client, o.Versions.UV, uv, bin); err != nil {
-		return fmt.Errorf("install uv %s: %w", o.Versions.UV.Version, err)
+	for _, p := range programs {
+		if err := fetchArchive(ctx, o.Client, p.Agent, p.Archives[o.Arch], bin); err != nil {
+			return fmt.Errorf("install %s %s: %w", p.name, p.Version, err)
+		}
 	}
 	return nil
 }

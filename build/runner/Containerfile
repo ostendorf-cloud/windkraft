@@ -28,8 +28,8 @@ FROM debian:13.8-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b
 
 COPY --from=build /out/ /usr/local/bin/
 
-# runner-pod installs the pinned packages of a runner host and uv, without the
-# agent programs. git and ssh need an entry of the user in /etc/passwd.
+# runner-pod installs the pinned packages of a runner host, uv, mise and gh, without
+# the agent programs. git and ssh need an entry of the user in /etc/passwd.
 RUN DEBIAN_FRONTEND=noninteractive runner-pod image \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 65532 windkraft-runner \

@@ -97,8 +97,8 @@ func TestUpdateBumpsOnlyWhatChanged(t *testing.T) {
 		case strings.HasPrefix(c, "DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 update"), c == "apt-mark hold claude-code":
 		case strings.HasPrefix(c, "DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install"):
 			installs++
-			if !strings.Contains(c, "gh=99.0.0") {
-				t.Errorf("the package gh is not at the new version: %s", c)
+			if !strings.Contains(c, "claude-code=99.0.0-1") {
+				t.Errorf("the package claude-code is not at the new version: %s", c)
 			}
 		case strings.Contains(c, "tar -xzf") && strings.Contains(c, "codex") && strings.Contains(c, "99.0.0"):
 			downloads++
@@ -108,9 +108,6 @@ func TestUpdateBumpsOnlyWhatChanged(t *testing.T) {
 	}
 	if installs != 1 || downloads != 1 {
 		t.Errorf("installs = %d, agent downloads = %d, commands = %v", installs, downloads, got)
-	}
-	if !r.fake.HasPackage("gh") {
-		t.Error("gh is gone")
 	}
 	for _, key := range []string{"packages", "agents"} {
 		if m := step(steps, key).Message; strings.Contains(m, "already done") {
@@ -476,7 +473,7 @@ func TestRemoveDeletesTheRunnerAndKeepsThePackages(t *testing.T) {
 	}
 	for _, p := range []string{
 		"/var/lib/windkraft", "/var/lib/windkraft/work", "/etc/windkraft-runner", "/etc/windkraft-runner/config.yaml", "/etc/windkraft-runner/token",
-		"/opt/windkraft-runner", "/opt/windkraft-runner/current", "/usr/local/bin/codex", "/usr/local/bin/agy", "/usr/local/bin/uv", "/usr/local/bin/windkraft-runner",
+		"/opt/windkraft-runner", "/opt/windkraft-runner/current", "/usr/local/bin/codex", "/usr/local/bin/agy", "/usr/local/bin/uv", "/usr/local/bin/mise", "/usr/local/bin/gh", "/usr/local/bin/windkraft-runner",
 		"/etc/systemd/system/windkraft-runner.service", "/etc/systemd/system/windkraft-plugins-update.service", "/etc/systemd/system/windkraft-plugins-update.timer",
 		"/etc/systemd/system/windkraft-mise-prune.service", "/etc/systemd/system/windkraft-mise-prune.timer",
 	} {
@@ -484,12 +481,12 @@ func TestRemoveDeletesTheRunnerAndKeepsThePackages(t *testing.T) {
 			t.Errorf("%s is still there", p)
 		}
 	}
-	for _, p := range []string{"/etc/apt/keyrings/claude-code.asc", "/etc/apt/keyrings/github-cli.gpg", "/etc/apt/keyrings/mise.asc", "/etc/passwd"} {
+	for _, p := range []string{"/etc/apt/keyrings/claude-code.asc", "/etc/passwd"} {
 		if !r.fake.Exists(p) {
 			t.Errorf("%s was deleted", p)
 		}
 	}
-	for _, p := range []string{"claude-code", "gh", "mise", "git"} {
+	for _, p := range []string{"claude-code", "git"} {
 		if !r.fake.HasPackage(p) {
 			t.Errorf("the package %s was removed", p)
 		}
@@ -520,6 +517,8 @@ func TestRemoveIsPathSafe(t *testing.T) {
 		"rm -f -- '/usr/local/bin/codex'",
 		"rm -f -- '/usr/local/bin/agy'",
 		"rm -f -- '/usr/local/bin/uv'",
+		"rm -f -- '/usr/local/bin/mise'",
+		"rm -f -- '/usr/local/bin/gh'",
 		"rm -f -- '/usr/local/bin/windkraft-runner'",
 		"rm -f -- '/etc/systemd/system/windkraft-runner.service' '/opt/windkraft-runner/plugins-update' '/etc/systemd/system/windkraft-plugins-update.service' '/etc/systemd/system/windkraft-plugins-update.timer' '/etc/systemd/system/windkraft-mise-prune.service' '/etc/systemd/system/windkraft-mise-prune.timer'",
 		"userdel -r windkraft",

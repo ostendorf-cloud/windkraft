@@ -18,7 +18,7 @@ func TestSetupHoldsClaudeCode(t *testing.T) {
 	if !r.fake.Held("claude-code") {
 		t.Fatal("claude-code is not held after a setup")
 	}
-	for _, name := range []string{"gh", "mise", "git"} {
+	for _, name := range []string{"git", "gcc"} {
 		if r.fake.Held(name) {
 			t.Errorf("%s is held", name)
 		}

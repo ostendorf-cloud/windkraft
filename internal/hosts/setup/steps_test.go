@@ -288,7 +288,7 @@ func TestSetupThenRepeatChangesNothing(t *testing.T) {
 	if r.reg.calls != 1 {
 		t.Errorf("the repeat registered again: %d", r.reg.calls)
 	}
-	for _, key := range []string{"user", "apt-repositories", "packages", "uv", "agents", "runner-binary", "register", "logins", "plugins", "service", "runner-check"} {
+	for _, key := range []string{"user", "apt-repositories", "packages", "uv", "mise", "gh", "agents", "runner-binary", "register", "logins", "plugins", "service", "runner-check"} {
 		if m := step(steps, key).Message; !strings.Contains(m, "already done") && key != "plugins" {
 			t.Errorf("step %s on repeat: %q", key, m)
 		}

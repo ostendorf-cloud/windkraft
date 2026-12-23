@@ -1082,6 +1082,13 @@ func (f *Host) Exists(path string) bool {
 	return file || dir || link || sym || f.targets[path]
 }
 
+// Install puts a package on the host, as an earlier release or a person would.
+func (f *Host) Install(name, version string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.pkgs[name] = version
+}
+
 // Link makes a link, as a person or an installer would.
 func (f *Host) Link(path, target string) {
 	f.mu.Lock()

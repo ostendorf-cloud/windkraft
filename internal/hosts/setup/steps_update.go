@@ -46,7 +46,7 @@ const msgRunStillActive = "A run is still active on the runner. Pause the runner
 
 // UpdateSteps returns the steps that bring a host that was set up from here to the versions of this
 // server: the system check, the guard, the box of the agents, the wait for the runs, then the
-// packages, uv, the agents, the runner binary, the git access to GitHub and the unit of the runner,
+// packages, uv, mise, gh, the agents, the runner binary, the git access to GitHub and the unit of the runner,
 // the restart, the check of the runner, the enable and the smoke run of the agent programs. It
 // changes neither the configuration nor the other units, and no drop-in. Of the logins it rewrites
 // only the git credential file, when the setup had written one.
@@ -67,8 +67,10 @@ func (s *Setup) UpdateSteps(t ops.Target, hostID uuid.UUID, login *ops.HostLogin
 	)
 	// From here on the runner is disabled: a step that fails says so.
 	after := []ops.Step{
-		st.step("packages", st.packagesCheck, st.updatePackagesApply),
-		st.step("uv", st.uvCheck, st.uvApply),
+		st.step("packages", st.packagesCheck, st.packagesApply),
+		st.programStep(st.uv()),
+		st.programStep(st.mise()),
+		st.programStep(st.gh()),
 		st.step("agents", st.agentsCheck, st.agentsApply),
 		st.step("runner-binary", st.binaryCheck, st.binaryApply),
 		st.step("git-access", st.gitAccessCheck, st.gitAccessApply),
@@ -78,8 +80,8 @@ func (s *Setup) UpdateSteps(t ops.Target, hostID uuid.UUID, login *ops.HostLogin
 		st.step("enable", st.enableCheck, st.enableApply),
 	}
 	if login != nil {
-		// After runner-binary.
-		after = slices.Insert(after, 3, st.loginSteps()...)
+		// Between agents and runner-binary.
+		after = slices.Insert(after, 5, st.loginSteps()...)
 	}
 	for _, a := range after {
 		steps = append(steps, runnerStaysDisabled(a))
@@ -314,15 +316,6 @@ func (st *state) runnerUnitApply(ctx context.Context) error {
 }
 
 // --- packages, restart, enable ---
-
-// updatePackagesApply reads the new versions from the apt repositories first: the setup did it
-// only when it wrote a repository.
-func (st *state) updatePackagesApply(ctx context.Context) error {
-	if _, err := st.h.run(ctx, "apt-get update", aptGet+"update -qq"); err != nil {
-		return err
-	}
-	return st.packagesApply(ctx)
-}
 
 // restartCheck compares the binary of the running service with the release of this server.
 func (st *state) restartCheck(ctx context.Context) (bool, string, error) {

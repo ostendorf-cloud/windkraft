@@ -167,6 +167,10 @@ const aptConflict = "Conflicting values set for option Signed-By"
 // files windkraft wants, so nothing on the host changes. Another failure of apt is left to
 // `apt-get update`.
 func (st *state) sourcesProblem(ctx context.Context) (string, error) {
+	// Without a repository nothing can be in the way, and the grep below would have no pattern.
+	if len(st.repositories()) == 0 {
+		return "", nil
+	}
 	var write, uris strings.Builder
 	for _, r := range st.repositories() {
 		fmt.Fprintf(&write, "printf '%%s' %s >\"$tmp\"/%s\n", ops.Quote(string(r.sources())), ops.Quote(path.Base(r.sourcesPath())))
@@ -214,10 +218,43 @@ exit %d
 	return fmt.Sprintf("Another apt source for a repository of windkraft uses a different key file, so apt would read no source at all: %s. Remove the entry (windkraft writes its own), then run the setup again. apt says: %s", strings.Join(files, ", "), says), nil
 }
 
+// oldSources are the source files an earlier release wrote for the packages gh and mise. A key of
+// these repositories that changes or expires would break `apt-get update`. The key files stay: a
+// source of the person may use them.
+var oldSources = []string{
+	"/etc/apt/sources.list.d/windkraft-github-cli.sources",
+	"/etc/apt/sources.list.d/windkraft-mise.sources",
+}
+
+// presentOldSources are the oldSources the host still has.
+func (st *state) presentOldSources(ctx context.Context) ([]string, error) {
+	states, err := st.h.fileStates(ctx, oldSources...)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, p := range oldSources {
+		if _, ok := states[p]; ok {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
 func (st *state) reposCheck(ctx context.Context) (bool, string, error) {
+	old, err := st.presentOldSources(ctx)
+	if err != nil {
+		return false, "", err
+	}
+	if len(old) > 0 {
+		return false, "Apt sources of an earlier release are still there: " + strings.Join(old, ", ") + ".", nil
+	}
 	var paths []string
 	for _, r := range st.repositories() {
 		paths = append(paths, r.KeyPath, r.sourcesPath())
+	}
+	if len(paths) == 0 {
+		return true, "No apt repository of a third party is needed.", nil
 	}
 	got, err := st.h.fileSums(ctx, paths...)
 	if err != nil {
@@ -240,10 +277,24 @@ func (st *state) reposCheck(ctx context.Context) (bool, string, error) {
 }
 
 func (st *state) reposApply(ctx context.Context) error {
+	// First, so that an old file is in the way of nothing below. Only a file that is there is named,
+	// so a host without one stays as it is when another source stops this step.
+	old, err := st.presentOldSources(ctx)
+	if err != nil {
+		return err
+	}
+	if len(old) > 0 {
+		if _, err := st.h.run(ctx, "remove the apt sources of an earlier release", "rm -f -- "+strings.Join(old, " ")); err != nil {
+			return err
+		}
+	}
 	if problem, err := st.sourcesProblem(ctx); err != nil {
 		return err
 	} else if problem != "" {
 		return fmt.Errorf("%s", problem)
+	}
+	if len(st.repositories()) == 0 {
+		return nil
 	}
 	if _, err := st.h.run(ctx, "install the tools to fetch keys", aptGet+"update -qq && "+aptGet+"install -y -qq --no-install-recommends ca-certificates curl gpg"); err != nil {
 		return err
@@ -277,8 +328,7 @@ install -m 0644 -o root -g root "$tmp" %s
 			return err
 		}
 	}
-	_, err := st.h.run(ctx, "apt-get update", aptGet+"update -qq")
-	return err
+	return nil
 }
 
 // --- packages ---
@@ -351,6 +401,9 @@ func (st *state) packagesApply(ctx context.Context) error {
 			a += "=" + w.version
 		}
 		args = append(args, ops.Quote(a))
+	}
+	if _, err := st.h.run(ctx, "apt-get update", aptGet+"update -qq"); err != nil {
+		return err
 	}
 	// apt refuses to change a held package with -y alone, and Claude Code is held below.
 	if _, err := st.h.run(ctx, "install the packages", aptGet+"install -y --no-install-recommends --allow-downgrades --allow-change-held-packages "+strings.Join(args, " ")); err != nil {

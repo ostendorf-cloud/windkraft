@@ -13,6 +13,11 @@ func (s *Setup) DropArchive(agent, arch string) { delete(s.v.Agents[agent].Archi
 // DropUVArchive removes a pinned download of uv.
 func (s *Setup) DropUVArchive(arch string) { delete(s.v.UV.Archives, arch) }
 
+// DropProgramArchive removes a pinned download of mise or gh.
+func (s *Setup) DropProgramArchive(name, arch string) {
+	delete(map[string]Agent{"mise": s.v.Mise, "gh": s.v.Gh}[name].Archives, arch)
+}
+
 // BumpUV moves uv to a version the host does not have.
 func (s *Setup) BumpUV() { s.v.UV.Version = "99.0.0" }
 
@@ -47,8 +52,8 @@ func (s *Setup) DrainBudget(ctx context.Context) time.Duration { return s.drain.
 // BumpVersions moves a package and an agent to a version the host does not have.
 func (s *Setup) BumpVersions() {
 	for i := range s.v.Packages {
-		if s.v.Packages[i].Name == "gh" {
-			s.v.Packages[i].Version = "99.0.0"
+		if s.v.Packages[i].Name == claudePackage {
+			s.v.Packages[i].Version = "99.0.0-1"
 		}
 	}
 	a := s.v.Agents["codex"]
