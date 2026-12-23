@@ -15,6 +15,8 @@ const props = defineProps<{
 
 const { t } = useI18n()
 const format = useFormat()
+const paceText = usePaceText()
+const now = useNow()
 
 const rows = computed(() => {
   const used = new Map(props.usage.map((line) => [line.key, line]))
@@ -32,7 +34,16 @@ const rows = computed(() => {
         family,
         tokens: line?.tokens ?? 0,
         cost: line?.cost ?? 0,
-        windows: account ? accountWindows(account) : [],
+        windows: account
+          ? accountWindows(account).map((w) => {
+              const outlook = limitOutlook(w, account.provider, now.value)
+              return {
+                ...w,
+                colors: outlook.pace ? paceClasses[outlook.pace] : null,
+                sentence: paceText(outlook.forecast, outlook.length),
+              }
+            })
+          : [],
         known: account !== null,
       }
     })
@@ -84,7 +95,9 @@ function windowName(window: string): string {
                 <span class="text-sm tabular-nums">
                   {{ windowName(w.window) }}:
                   <template v-if="w.left_percent !== null">
-                    {{ t('usage.quota.left', { percent: format.percent(w.left_percent) }) }}
+                    <span :class="w.colors?.text">{{
+                      t('usage.quota.left', { percent: format.percent(w.left_percent) })
+                    }}</span>
                     <span v-if="w.resets_at" class="text-muted-foreground">
                       · {{ t('usage.quota.resets', { time: format.dateTime(w.resets_at) }) }}
                     </span>
@@ -96,8 +109,9 @@ function windowName(window: string): string {
                 <UsageBar
                   v-if="w.left_percent !== null"
                   :width="w.left_percent"
-                  color="var(--usage-cache-read)"
+                  :color="w.colors?.fill ?? 'var(--usage-cache-read)'"
                 />
+                <span v-if="w.sentence" class="text-sm" :class="w.colors?.text">{{ w.sentence }}</span>
                 <span class="text-xs text-muted-foreground">
                   {{ t('usage.quota.observed', { time: format.dateTime(w.observed_at) }) }}
                 </span>

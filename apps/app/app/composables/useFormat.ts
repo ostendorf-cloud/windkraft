@@ -16,6 +16,12 @@ export function useFormat() {
     return new Intl.DateTimeFormat(locale.value, { timeStyle: 'short' }).format(new Date(value))
   }
 
+  /** The day of the week in full. */
+  function weekday(value: string | null | undefined): string {
+    if (!value) return ''
+    return new Intl.DateTimeFormat(locale.value, { weekday: 'long' }).format(new Date(value))
+  }
+
   function date(value: string | null | undefined): string {
     if (!value) return ''
     return new Intl.DateTimeFormat(locale.value, {
@@ -67,8 +73,11 @@ export function useFormat() {
     }).format(usd)
   }
 
-  /** A length of time in its largest whole unit: days, hours, minutes or seconds. */
-  function duration(seconds: number): string {
+  /**
+   * A length of time in its largest whole unit: days, hours, minutes or seconds. `long` writes the unit in
+   * full, for a sentence.
+   */
+  function duration(seconds: number, options: { long?: boolean } = {}): string {
     const units = [
       ['day', 86400],
       ['hour', 3600],
@@ -78,7 +87,7 @@ export function useFormat() {
     return new Intl.NumberFormat(locale.value, {
       style: 'unit',
       unit,
-      unitDisplay: 'narrow',
+      unitDisplay: options.long ? 'long' : 'narrow',
       maximumFractionDigits: 0,
     }).format(Math.floor(seconds / size))
   }
@@ -117,5 +126,19 @@ export function useFormat() {
     }).format(value)
   }
 
-  return { dateTime, time, date, relative, number, bytes, cost, duration, gigabytes, percent, compact, share }
+  return {
+    dateTime,
+    time,
+    weekday,
+    date,
+    relative,
+    number,
+    bytes,
+    cost,
+    duration,
+    gigabytes,
+    percent,
+    compact,
+    share,
+  }
 }

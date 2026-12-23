@@ -69,6 +69,7 @@ const chartLabel = computed(() =>
             v-for="limit in card.details.limits"
             :key="limit.window"
             :limit="limit"
+            :provider="card.details.provider"
             :reserve="card.details.reserve_percent"
           />
         </div>

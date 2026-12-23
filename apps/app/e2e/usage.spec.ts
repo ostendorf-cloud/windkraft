@@ -133,6 +133,13 @@ test('the forecast says when a week runs out, and a week that was not reported h
   await page.goto('/en-US/usage')
   const week = page.getByTestId('usage-week')
   await expect(week.getByTestId('usage-week-forecasts')).toContainText('personal: at this pace it runs out')
+  // 5 percent left with 50 of 168 hours ahead: used up long before the reset, so red.
+  const red = 'oklch(0.5 0.19 27)'
+  await expect(week.getByTestId('usage-week-forecasts').getByRole('listitem')).toHaveCSS('color', red)
+  const quota = page.getByTestId('usage-account').filter({ hasText: 'personal' }).getByTestId('usage-quota')
+  await expect(quota.getByText('5% left')).toHaveCSS('color', red)
+  await expect(quota).toContainText(/At this pace used up on \w+ at .+ before the reset/)
+  await expect(quota.locator('svg rect').last()).toHaveCSS('fill', red)
   await expect(week.getByTestId('usage-week-missing')).toContainText(
     'team: not available: no run has reported it yet',
   )

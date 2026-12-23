@@ -7,7 +7,6 @@ import {
   belowReserve,
   limitCounts,
   limitWindow,
-  logoInitial,
   pausedUntil,
   providerStatuses,
   shortTokens,
@@ -46,18 +45,19 @@ const account = (over: Partial<Schemas['ProviderAccount']> = {}): Schemas['Provi
 describe('tightestLimit', () => {
   it('takes the limit with the least left', () => {
     const tight = limit({ window: 'week', left_percent: 41 })
-    expect(tightestLimit([limit(), tight], now)).toBe(tight)
+    expect(tightestLimit([limit(), tight], 'claude', now)?.limit).toBe(tight)
   })
 
   it('takes the only limit of an account with just a weekly window', () => {
     const week = limit({ window: 'week', left_percent: 59 })
-    expect(tightestLimit([week], now)).toBe(week)
+    expect(tightestLimit([week], 'claude', now)?.limit).toBe(week)
   })
 
   it('skips a limit without a value and one that reset since', () => {
     expect(
       tightestLimit(
         [unreadable('not_reported'), limit({ left_percent: 3, resets_at: '2026-12-21T11:00:00Z' })],
+        'claude',
         now,
       ),
     ).toBeNull()
@@ -131,6 +131,48 @@ describe('providerStatuses', () => {
   })
 })
 
+describe('the order of the shown limit', () => {
+  const day = 24 * 60 * 60 * 1000
+  const week = (left: number, resetsIn = 3.5 * day) =>
+    limit({ window: 'week', left_percent: left, resets_at: new Date(now + resetsIn).toISOString() })
+  // Half of the week is over: 40 percent left runs out long before the reset, 50 lasts.
+  const red = week(40)
+  // The reset is 2 days ahead, so 5 of 7 days passed: 27 percent left runs out less than a day before it.
+  const yellow = week(27, 2 * day)
+  // Without a reset time there is no color.
+  const plain = limit({ left_percent: 30, resets_at: null })
+  const shown = (...limits: Schemas['ProviderLimit'][]) => tightestLimit(limits, 'claude', now)
+
+  it('shows a red limit before an uncolored one with less left', () => {
+    expect(shown(plain, red)).toMatchObject({ limit: red, pace: 'early' })
+    const [item] = providerStatuses(
+      [account({ name: 'a', limits: [plain] }), account({ name: 'b', limits: [red] })],
+      now,
+    )
+    expect(item).toMatchObject({ leftPercent: 40, shown: { account: { name: 'b' }, pace: 'early' } })
+  })
+
+  it('shows red before yellow, and yellow before no color', () => {
+    expect(shown(yellow, red)?.limit).toBe(red)
+    expect(shown(week(5, 6.9 * day), yellow)?.limit).toBe(yellow)
+  })
+
+  it('takes the lowest rest within one color, and the first of two equal ones', () => {
+    const redder = week(20)
+    expect(shown(red, redder)?.limit).toBe(redder)
+    const same = week(40)
+    expect(shown(red, same)?.limit).toBe(red)
+  })
+
+  it('does not count a red limit of a paused account', () => {
+    const [item] = providerStatuses(
+      [account({ name: 'a', paused_until: later, limits: [red] }), account({ name: 'b', limits: [plain] })],
+      now,
+    )
+    expect(item).toMatchObject({ leftPercent: 30, shown: { pace: null } })
+  })
+})
+
 describe('small helpers', () => {
   it('ends a pause in the past', () => {
     expect(pausedUntil({ paused_until: '2026-12-21T11:00:00Z' }, now)).toBeNull()
@@ -158,10 +200,9 @@ describe('small helpers', () => {
     ])
   })
 
-  it('shortens tokens and takes the initial', () => {
+  it('shortens tokens', () => {
     expect(shortTokens(1_234_000)).toEqual({ unit: 'm', amount: 1.2 })
     expect(shortTokens(34_000)).toEqual({ unit: 'k', amount: 34 })
     expect(shortTokens(800)).toEqual({ unit: '', amount: 800 })
-    expect(logoInitial(' codex')).toBe('C')
   })
 })

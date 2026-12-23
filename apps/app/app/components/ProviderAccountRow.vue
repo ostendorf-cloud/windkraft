@@ -124,6 +124,7 @@ const badgeKey: Record<SignInBadge, string> = {
         v-for="limit in account.limits"
         :key="limit.window"
         :limit="limit"
+        :provider="account.provider"
         :reserve="account.reserve_percent"
       />
       <p class="text-xs text-muted-foreground">

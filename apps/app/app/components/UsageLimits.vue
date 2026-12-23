@@ -70,7 +70,15 @@ const view = computed(() => {
       // Without the accounts there is no reading to judge by.
       forecasts:
         week && props.accounts
-          ? drawn.map((name) => ({ account: name, ...forecast(limitOf(name, window), now) }))
+          ? drawn.map((name) => {
+              const provider = accounts.find((a) => a.name === name)?.provider
+              const outlook = provider ? limitOutlook(limitOf(name, window), provider, now) : null
+              return {
+                account: name,
+                color: outlook?.pace ? paceClasses[outlook.pace].text : '',
+                ...(outlook?.forecast ?? { kind: 'none' as const }),
+              }
+            })
           : [],
     }
   }
@@ -127,7 +135,7 @@ function missingText(item: { account: string; reason: MissingReason }): string {
           class="flex flex-col gap-1 text-sm"
           :data-testid="`${card.name}-forecasts`"
         >
-          <li v-for="item in card.forecasts" :key="item.account" class="wrap-anywhere">
+          <li v-for="item in card.forecasts" :key="item.account" class="wrap-anywhere" :class="item.color">
             {{ forecastText(item) }}
           </li>
         </ul>
