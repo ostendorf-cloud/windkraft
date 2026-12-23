@@ -18,7 +18,7 @@ func TestATokenReadsTheActivity(t *testing.T) {
 	w := newWorld(t, 2)
 	w.script(
 		agentEntry{Mode: "ok_no_commit", Result: `{"outcome":"no_questions","comment":"Nothing to ask."}`},
-		agentEntry{Mode: "ok_no_commit", Result: `{"outcome":"planned","comment":"Plan ready.","description":"## Plan"}`},
+		agentEntry{Mode: "ok_no_commit", Result: `{"outcome":"planned","comment":"Plan ready.","description":"## Plan","branch":"feat/some-change"}`},
 	)
 	task := w.newTask("Count me")
 	w.waitAt(task.Id, "plan_approval", "waiting_for_person")

@@ -357,6 +357,10 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, fin R
 			perr = checkResult(result, step, row, q, ctx)
 		}
 		if perr == nil {
+			// A frame without the field counts as pushed, as below.
+			perr = checkPlanBranch(result, *fin.Result, row.Branch, pushed || fin.Pushed == nil)
+		}
+		if perr == nil {
 			perr = checkBranchMoved(ctx, q, row.ID, steps, step, result, fin.BranchMoved)
 		}
 		var original *sqlcgen.Task

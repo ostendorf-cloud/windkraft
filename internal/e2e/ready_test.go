@@ -43,7 +43,7 @@ func TestATaskWaitsWhileTheRunnerCannotSignInToGitAndRunsAfterTheRepair(t *testi
 	repair := breakGit(t, repoURL)
 	w.script(
 		agentEntry{Mode: "ok_no_commit", Result: `{"outcome":"no_questions","comment":"Nothing to ask."}`},
-		agentEntry{Mode: "ok_no_commit", Result: planResult},
+		agentEntry{Mode: "ok_no_commit", Result: namedPlanResult},
 	)
 
 	task := w.newTask("Add cursor pagination")
