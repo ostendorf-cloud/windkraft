@@ -497,6 +497,7 @@ test.describe('system comments with a code', () => {
     )
     await expect(item('The step keeps its approval and does not run')).not.toContainText('Review keeps')
     await expect(item('changed after it was approved. It is reviewed again.')).toHaveCount(1)
+    await expect(item('Returns for a conflict so far:')).toContainText('2/5')
   })
 
   for (const scheme of ['light', 'dark'] as const) {

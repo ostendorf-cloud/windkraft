@@ -155,7 +155,7 @@
     },
     "attention": {
       "run_failed": "Ein Lauf ist zweimal fehlgeschlagen.",
-      "visit_limit": "Die Aufgabe hat einen Schritt zu oft durchlaufen.",
+      "visit_limit": "Die Aufgabe ist zu oft durch dieselben Schritte gelaufen.",
       "step_missing": "Der Schritt der Aufgabe existiert nicht mehr.",
       "stopped": "Eine Person hat den Lauf gestoppt.",
       "runner_lost": "Der Runner der Aufgabe ist weg. Kommt der Runner zurück, läuft die Aufgabe von selbst weiter. Du kannst sie auch zu einem anderen Runner verschieben.",
@@ -325,6 +325,7 @@
       "branch_kept": "Das Ergebnis hat einen Branch-Namen vorgeschlagen. Der Branch liegt schon auf dem Remote und behält seinen Namen.",
       "approval_kept": "Die Freigabe dieses Schritts gilt weiter, er läuft nicht erneut: Der von Hand geschriebene Teil der Änderung ist gleich geblieben.",
       "approval_outdated": "Der von Hand geschriebene Teil der Änderung hat sich nach der Freigabe geändert. Er wird erneut geprüft.",
+      "conflict_return": "Der Pull Request steht mit dem Standard-Branch in Konflikt. Die Schritte, die erneut laufen, zählen keinen Besuch. Rückgaben wegen eines Konflikts bisher:",
       "runner_deleted": "Der Runner der Aufgabe wurde gelöscht. Die Aufgabe läuft auf einem anderen Runner weiter.",
       "dependency_added": "Der Agent hat eine Abhängigkeit von dieser Aufgabe vorgeschlagen:",
       "dependency_ignored": "Eine vorgeschlagene Abhängigkeit wurde nicht übernommen:",
