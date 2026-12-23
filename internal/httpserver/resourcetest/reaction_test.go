@@ -191,10 +191,11 @@ func TestAnExternalSessionThatDoesNotCall(t *testing.T) {
 		t.Errorf("notifications = %d", n)
 	}
 
-	// New items go to a person, without a second notification.
+	// A new item goes to a person, without a second notification.
+	e.stands(e.failedTask(), gen.AttentionAudiencePerson, gen.PersonReasonNoReaction)
 	e.tick()
 	if n := e.silentNotifications(); n != 1 {
-		t.Errorf("notifications after another tick = %d", n)
+		t.Errorf("notifications after another item = %d", n)
 	}
 
 	// One call, and it reacts again. What went to a person stays there.
@@ -204,6 +205,69 @@ func TestAnExternalSessionThatDoesNotCall(t *testing.T) {
 	}
 	e.tick()
 	e.stands(task, gen.AttentionAudiencePerson, gen.PersonReasonNoReaction)
+	// It works again: a new item goes to the orchestrator.
+	e.stands(e.failedTask(), gen.AttentionAudienceOrchestrator, "")
+}
+
+// failedTask is a new item whose list the server decides.
+func (e *silentEnv) failedTask() uuid.UUID {
+	e.t.Helper()
+	task := e.newTask(e.project.Id, "new")
+	e.apply(task.Id, engine.Command{Kind: engine.CmdStart})
+	e.apply(task.Id, engine.Command{Kind: engine.CmdAttention, Reason: engine.ReasonRunFailed})
+	return task.Id
+}
+
+// notReadyRunner is a runner that is not ready and waits with the orchestrator.
+func (e *silentEnv) notReadyRunner() uuid.UUID {
+	e.t.Helper()
+	runner := e.runnerOf("broken", "a", 1, true)
+	e.exec(`UPDATE runners SET not_ready_cause = 'login', not_ready_reason = 'x', not_ready_since = $2,
+		not_ready_repository_url = 'https://github.com/acme/shop', not_ready_audience = 'orchestrator' WHERE id = $1`, runner, e.clock.Now())
+	return runner
+}
+
+// A runner that is not ready has no entry of the log: after the usual time a
+// person hears of it, once.
+func TestARunnerThatIsNotReadyGoesToAPersonOnce(t *testing.T) {
+	t.Parallel()
+	e := newSilentEnv(t)
+	runner := e.notReadyRunner()
+	told := func() int {
+		return e.count("SELECT count(*) FROM notifications WHERE kind = 'runner_not_ready' AND audience = 'person' AND runner_id = $1", runner)
+	}
+	e.pass(59 * time.Minute)
+	if n := told(); n != 0 {
+		t.Fatalf("notifications after 59 minutes = %d", n)
+	}
+	e.pass(2 * time.Minute)
+	e.pass(2 * time.Hour)
+	if n := told(); n != 1 {
+		t.Errorf("notifications = %d, want 1", n)
+	}
+}
+
+// A runner that is not ready waits for the orchestrator like an item. With all
+// items it is counted, without a notification of its own.
+func TestARunnerAloneShowsThatTheSessionIsGone(t *testing.T) {
+	t.Parallel()
+	e := newSilentEnv(t)
+	e.notReadyRunner()
+	e.silence(29 * time.Minute)
+	if s := e.notReacting(); s != nil {
+		t.Fatalf("state after 29 minutes = %+v", s)
+	}
+	e.silence(2 * time.Minute)
+	if s := e.notReacting(); s == nil || s.Cause != gen.CauseNoCall {
+		t.Fatalf("state = %+v", s)
+	}
+	if n := e.count("SELECT count(*) FROM notifications WHERE reason = 'orchestrator_not_reacting' AND (orchestrator->>'moved')::int = 1"); n != 1 {
+		t.Errorf("notifications that count the runner = %d", n)
+	}
+	e.silence(2 * time.Hour)
+	if n := e.count("SELECT count(*) FROM notifications WHERE kind = 'runner_not_ready'"); n != 0 {
+		t.Errorf("notifications of the runner = %d", n)
+	}
 }
 
 func TestHeldItemsAloneDoNotShowThatTheSessionIsGone(t *testing.T) {

@@ -244,3 +244,33 @@ func TestTakingBackAHold(t *testing.T) {
 		t.Errorf("the hold of the person ended by %q", got)
 	}
 }
+
+// A proposal to end a hold ends the hold a person saw, not one set since.
+func TestAcceptingAProposalToEndAHold(t *testing.T) {
+	t.Parallel()
+	for name, newer := range map[string]bool{"the same hold": false, "another hold since": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newHoldEnv(t)
+			token := e.orchestratorToken()
+			e.authorityOf(gen.KeyHold, gen.AuthorityAsk)
+			task := e.waiting(gen.AttentionAudiencePerson)
+			path := "/tasks/" + task.String() + "/hold"
+			e.hold(task, "First.", nil)
+			proposal := decode[gen.OrchestratorLogEntry](t, e.asToken(token, http.MethodDelete, path, "why", nil), http.StatusAccepted)
+			if !newer {
+				decode[gen.OrchestratorLogEntry](t, e.decide(proposal.Id, "accept", nil), http.StatusOK)
+				if got := e.holdEndedBy(task); got != "ended" {
+					t.Errorf("ended by %q", got)
+				}
+				return
+			}
+			decode[gen.Task](t, e.do(http.MethodDelete, path, nil), http.StatusOK)
+			e.hold(task, "Second.", nil)
+			expectProblem(t, e.decide(proposal.Id, "accept", nil), http.StatusConflict, gen.Conflict)
+			if got := e.holdEndedBy(task); got != "" {
+				t.Errorf("the newer hold ended by %q", got)
+			}
+		})
+	}
+}
