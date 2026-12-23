@@ -6,6 +6,7 @@ beforeEach(() => {
   for (const name of ['E2E_APP_PORT', 'E2E_API_PORT', 'E2E_METRICS_PORT', 'E2E_STUB_PORT'])
     vi.stubEnv(name, '1')
   vi.stubEnv('E2E_API_URL', '')
+  vi.stubEnv('E2E_RUN_ID', '')
 })
 
 afterEach(() => {

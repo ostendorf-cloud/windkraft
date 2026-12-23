@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 import { defineConfig, devices } from '@playwright/test'
+import { runId } from './e2e/own-server.ts'
 import { ports } from './e2e/ports.ts'
 
 // The suite runs the static build against a small mock API. `task check:web-e2e` builds first.
@@ -11,9 +12,12 @@ const appOrigin = `http://127.0.0.1:${appPort}`
 const apiOrigin = `http://127.0.0.1:${apiPort}`
 process.env.E2E_APP_ORIGIN = appOrigin
 process.env.E2E_API_URL = apiOrigin
+// The servers return the value of the run, and the global setup checks it (e2e/own-server.ts).
+runId()
 
 export default defineConfig({
   testDir: 'e2e',
+  globalSetup: './e2e/global-setup.ts',
   testMatch: '**/*.spec.ts',
   fullyParallel: false,
   workers: 1,

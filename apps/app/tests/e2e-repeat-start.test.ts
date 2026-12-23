@@ -39,6 +39,8 @@ function run(
     PATH: `${bin}${delimiter}${process.env.PATH}`,
     ...env,
   }
+  // The fixture makes its own value of the run.
+  delete childEnv.E2E_RUN_ID
   // The fixture picks its own port unless a case sets one.
   if (!env.E2E_REPEAT_PORT) delete childEnv.E2E_REPEAT_PORT
   return new Promise((resolve, reject) => {
@@ -139,6 +141,22 @@ describe.concurrent('repeat-start', { timeout: 60_000 }, () => {
     expect(result.code).not.toBe(0)
   })
 
+  it('starts again when a foreign server answered for the server of the suite', async ({ expect }) => {
+    const result = await suite({ REPEAT_CASE: 'foreign-once' })
+    expect(result.stdout).toContain('is not a server of this run: another process took its port')
+    expect(result.output).not.toContain('EADDRINUSE')
+    expect(result.repeats[0]).toBe('2')
+    expect(result.stdout.match(/1 passed/g)).toHaveLength(1)
+    expect(result.code).toBe(0)
+  })
+
+  it('runs no test against a foreign server without the wrapper', async ({ expect }) => {
+    const result = await suite({ REPEAT_CASE: 'foreign-once' }, { wrapped: false })
+    expect(result.stdout).toContain('is not a server of this run')
+    expect(result.stdout).not.toMatch(/Running \d+ tests? using/)
+    expect(result.code).not.toBe(0)
+  })
+
   it('gives up after 3 attempts when the port stays taken', async ({ expect }) => {
     const holder = await holdPort(200)
     try {
@@ -222,14 +240,21 @@ describe('portWasTaken', () => {
       'Playwright',
       'Error: http://127.0.0.1:41000 is already used, make sure that nothing is running on the port/url',
     ],
+    [
+      'own-server.ts',
+      'Error: http://127.0.0.1:41000/health is not a server of this run: another process took its port',
+    ],
     ['color codes', 'listen \u001b[31mEADDR\u001b[39m\u001b[1mINUSE\u001b[22m'],
   ])('knows the message of %s', (_name, output) => {
     expect(portWasTaken(output)).toBe(true)
   })
 
-  it('does not take another message for it', () => {
-    expect(portWasTaken('Error: Process from config.webServer was not able to start. Exit code: 1')).toBe(
-      false,
-    )
+  it.each([
+    ['another failed start', 'Error: Process from config.webServer was not able to start. Exit code: 1'],
+    // Playwright prints the source around an error.
+    ['the source of own-server.ts', 'throw new Error(`${url} is not a server of this run`)'],
+    ['a server without an answer', 'Error: http://127.0.0.1:41000/health did not answer in 20 seconds'],
+  ])('does not take %s for it', (_name, output) => {
+    expect(portWasTaken(output)).toBe(false)
   })
 })

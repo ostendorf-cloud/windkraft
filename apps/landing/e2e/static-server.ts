@@ -7,10 +7,13 @@ import { createServer } from 'node:http'
 import { readFile, stat } from 'node:fs/promises'
 import { extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { runHeader } from '../../app/e2e/own-server.ts'
 
 if (!process.env.E2E_LANDING_PORT)
   throw new Error('E2E_LANDING_PORT is not set: playwright.config.ts picks it')
 const port = Number(process.env.E2E_LANDING_PORT)
+if (!process.env.E2E_RUN_ID) throw new Error('E2E_RUN_ID is not set: playwright.config.ts makes it')
+const run = process.env.E2E_RUN_ID
 const root = fileURLToPath(new URL('../.output/public', import.meta.url))
 
 const types: Record<string, string> = {
@@ -39,6 +42,7 @@ async function find(pathname: string): Promise<string | null> {
 }
 
 createServer(async (request, response) => {
+  response.setHeader(runHeader, run)
   const url = new URL(request.url ?? '/', `http://127.0.0.1:${port}`)
   const file = await find(url.pathname)
   const status = file ? 200 : 404

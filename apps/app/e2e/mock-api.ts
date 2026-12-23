@@ -13,6 +13,7 @@ import { buildingInitiative, createInitiatives } from './mock-initiatives.ts'
 import { createOrchestrator } from './mock-orchestrator.ts'
 import { allReleaseList, inRelease, publish, releaseDetail, releaseList } from './mock-releases.ts'
 import { createSessions, ids as sessionIds } from './mock-sessions.ts'
+import { runHeader } from './own-server.ts'
 
 type Schemas = components['schemas']
 
@@ -24,6 +25,7 @@ function required(name: string): string {
 
 const port = Number(required('E2E_API_PORT'))
 const appOrigin = required('E2E_APP_ORIGIN')
+const run = required('E2E_RUN_ID')
 const cookieName = 'mock_session'
 
 const id = (n: number) => `0192f0a0-0000-7000-8000-${String(n).padStart(12, '0')}`
@@ -1531,6 +1533,7 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   response.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE')
   response.setHeader('Access-Control-Expose-Headers', 'X-Recording-Size')
   response.setHeader('Vary', 'Origin')
+  response.setHeader(runHeader, run)
 
   if (method === 'OPTIONS') {
     response.writeHead(204).end()
