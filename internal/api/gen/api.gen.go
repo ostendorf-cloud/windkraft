@@ -2464,7 +2464,9 @@ type AgentResult struct {
 	// ignored and a note on the task says so.
 	Branch *string `json:"branch,omitempty"`
 
-	// Comment Markdown. Becomes a comment on the task.
+	// Comment Markdown. Becomes a comment on the task. A comment that is empty,
+	// only whitespace or only `PLACEHOLDER`, `TODO` or `TBD` fails the
+	// run. Case and a trailing `.`, `!` or `…` do not count.
 	Comment string `json:"comment"`
 
 	// Description Replaces the description of the task, for example with the plan.

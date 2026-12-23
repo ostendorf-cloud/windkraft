@@ -53,9 +53,25 @@ func agentResultSchema() (*openapi3.SchemaRef, error) {
 	return schemaRef, schemaErr
 }
 
-// ParseResult reads the content of a result file. It checks the size and the
-// schema of the contract. An error of type *errInvalidResult says what is wrong
-// without quoting the content.
+// saysNothing reports whether a comment is empty, only whitespace or only a
+// filler word. It does not judge whether any other comment is good enough.
+func saysNothing(comment string) bool {
+	text := strings.TrimSpace(comment)
+	if text == "" {
+		return true
+	}
+	text = strings.TrimSpace(strings.TrimRight(text, ".!…"))
+	for _, filler := range []string{"placeholder", "todo", "tbd"} {
+		if strings.EqualFold(text, filler) {
+			return true
+		}
+	}
+	return false
+}
+
+// ParseResult reads the content of a result file. It checks the size, the
+// schema of the contract and that the comment says something. An error of type
+// *errInvalidResult says what is wrong without quoting the content.
 func ParseResult(raw string) (gen.AgentResult, error) {
 	if len(raw) > MaxResultBytes {
 		return gen.AgentResult{}, &errInvalidResult{"The result file is larger than 1 MiB."}
@@ -107,6 +123,9 @@ func ParseResult(raw string) (gen.AgentResult, error) {
 	var out gen.AgentResult
 	if err := json.NewDecoder(bytes.NewReader([]byte(raw))).Decode(&out); err != nil {
 		return gen.AgentResult{}, &errInvalidResult{"The result file cannot be read."}
+	}
+	if saysNothing(out.Comment) {
+		return gen.AgentResult{}, &errInvalidResult{"The comment of the result is empty or only a placeholder. Write what you did, what you found and why you chose the outcome."}
 	}
 	if out.Questions != nil {
 		seen := map[string]bool{}

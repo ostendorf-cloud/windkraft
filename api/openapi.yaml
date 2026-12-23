@@ -6242,7 +6242,10 @@ components:
         comment:
           type: string
           maxLength: 20000
-          description: Markdown. Becomes a comment on the task.
+          description: |
+            Markdown. Becomes a comment on the task. A comment that is empty,
+            only whitespace or only `PLACEHOLDER`, `TODO` or `TBD` fails the
+            run. Case and a trailing `.`, `!` or `…` do not count.
         description:
           type: string
           maxLength: 100000
