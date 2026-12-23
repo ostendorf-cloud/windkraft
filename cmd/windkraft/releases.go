@@ -22,7 +22,7 @@ const maxTargetTasks = 200
 const releaseNote = "Tasks are assigned by the time they were finished, which stands for the merge time. It was not checked against the tag."
 
 func (a *app) releasesCommand() *cobra.Command {
-	cmd := &cobra.Command{Use: "releases", Short: "Work with the releases of a project", Args: cobra.NoArgs, RunE: helpRun}
+	cmd := &cobra.Command{Use: "releases", Short: "Work with the releases of one project or all", Args: cobra.NoArgs, RunE: helpRun}
 	cmd.AddCommand(a.releasesList(), a.releasesShow(), a.releasesPublish())
 	return cmd
 }
@@ -48,12 +48,20 @@ func (a *app) releasesList() *cobra.Command {
 	var project string
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "List the releases of a project with their progress",
-		Long: "Lists the releases of a project: next first, then the versions, highest first, with the number of tasks done and in each open group.\n" +
-			"-o json prints the releases as the API returns them.",
-		Example: "  windkraft releases list --project shop-api",
+		Short: "List the releases of one project or of all with their progress",
+		Long: "With --project it lists the releases of the project: next first, then the versions, highest first.\n" +
+			"Without the flag it lists, of all projects, every release that is not published, the latest published version of each project " +
+			"and older ones that need a decision: the unpublished ones by project, then the published ones, newest first. " +
+			"Archived projects and older published versions that need no decision are left out.\n" +
+			"Each line has the number of tasks done and in each open group. -o json prints the releases as the API returns them.",
+		Example: "  windkraft releases list\n  windkraft releases list --project shop-api",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			// Only a missing flag lists all projects: an empty variable in a
+			// script must not widen the list.
+			if !cmd.Flags().Changed("project") {
+				return a.listAllReleases(cmd.Context())
+			}
 			c, p, err := a.releaseProject(cmd.Context(), project)
 			if err != nil {
 				return err
@@ -70,16 +78,46 @@ func (a *app) releasesList() *cobra.Command {
 				return nil
 			}
 			w := a.table()
-			_, _ = fmt.Fprintln(w, "RELEASE\tPUBLISHED\tDONE\tLATE\tRUNNING\tWAITING\tNOT STARTED")
+			_, _ = fmt.Fprintln(w, releaseColumns)
 			for _, r := range list {
-				_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%d\t%d\t%d\t%d\n", r.Release, publishedText(r.PublishedAt), progressText(r.Counts),
-					r.Counts.Late, r.Counts.Running, r.Counts.Waiting, r.Counts.NotStarted)
+				_, _ = fmt.Fprintln(w, releaseLine(r.Release, r.PublishedAt, r.Counts))
 			}
 			return w.Flush()
 		},
 	}
-	projectFlag(cmd, &project)
+	cmd.Flags().StringVar(&project, "project", "", "name or ID of the project (default all projects)")
 	return cmd
+}
+
+const releaseColumns = "RELEASE\tPUBLISHED\tDONE\tLATE\tRUNNING\tWAITING\tNOT STARTED"
+
+func releaseLine(release string, published *time.Time, c gen.ReleaseCounts) string {
+	return fmt.Sprintf("%s\t%s\t%s\t%d\t%d\t%d\t%d", release, publishedText(published), progressText(c),
+		c.Late, c.Running, c.Waiting, c.NotStarted)
+}
+
+func (a *app) listAllReleases(ctx context.Context) error {
+	c, err := a.client()
+	if err != nil {
+		return err
+	}
+	list, err := c.ListAllReleases(ctx)
+	if err != nil {
+		return err
+	}
+	if a.output == "json" {
+		return a.json(list)
+	}
+	if len(list) == 0 {
+		_, _ = fmt.Fprintln(a.stdout, "No releases.")
+		return nil
+	}
+	w := a.table()
+	_, _ = fmt.Fprintln(w, "PROJECT\t"+releaseColumns)
+	for _, r := range list {
+		_, _ = fmt.Fprintf(w, "%s\t%s\n", oneLine(r.ProjectName), releaseLine(r.Release, r.PublishedAt, r.Counts))
+	}
+	return w.Flush()
 }
 
 func publishedText(at *time.Time) string {

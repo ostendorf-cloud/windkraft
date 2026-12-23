@@ -108,6 +108,7 @@ var commands = map[string]string{
 	"replaceSettings":          "providers default",
 	"setTargetRelease":         "tasks target",
 	"listReleases":             "releases list",
+	"listAllReleases":          "releases list",
 	"getRelease":               "releases show",
 	"publishRelease":           "releases publish",
 	"listSources":              "sources list",

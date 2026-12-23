@@ -18,6 +18,9 @@ import (
 const maxTargetTasks = 200
 
 func (s *Server) releasesList(ctx context.Context, in releasesListIn) (any, error) {
+	if in.Project == "" {
+		return s.c.ListAllReleases(ctx)
+	}
 	p, err := s.c.FindProject(ctx, in.Project)
 	if err != nil {
 		return nil, err

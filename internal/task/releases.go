@@ -95,19 +95,20 @@ func projectMustExist(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) err
 	return nil
 }
 
-// releases returns every release of a project with its counts, in the order of
-// the list.
-func releases(ctx context.Context, q *sqlcgen.Queries, project uuid.UUID) ([]gen.Release, error) {
-	rows, err := q.CountReleaseGroups(ctx, project)
-	if err != nil {
-		return nil, fmt.Errorf("count the releases: %w", err)
+// groupReleases turns the counts into the releases of each project, "next" first
+// and then the versions, highest first.
+func groupReleases(rows []sqlcgen.CountReleaseGroupsRow) map[uuid.UUID][]gen.Release {
+	type key struct {
+		project uuid.UUID
+		release string
 	}
-	byName := map[string]*gen.Release{}
+	byKey := map[key]*gen.Release{}
 	for _, r := range rows {
-		rel := byName[r.Release]
+		k := key{r.ProjectID, r.Release}
+		rel := byKey[k]
 		if rel == nil {
 			rel = &gen.Release{Release: r.Release, PublishedAt: r.PublishedAt}
-			byName[r.Release] = rel
+			byKey[k] = rel
 		}
 		n := int(r.Tasks)
 		switch r.TaskGroup {
@@ -123,12 +124,142 @@ func releases(ctx context.Context, q *sqlcgen.Queries, project uuid.UUID) ([]gen
 			rel.Counts.NotStarted = n
 		}
 	}
-	out := make([]gen.Release, 0, len(byName))
-	for _, rel := range byName {
-		out = append(out, *rel)
+	out := map[uuid.UUID][]gen.Release{}
+	for k, rel := range byKey {
+		out[k.project] = append(out[k.project], *rel)
 	}
-	slices.SortFunc(out, func(a, b gen.Release) int { return compareReleases(a.Release, b.Release) })
+	for _, list := range out {
+		slices.SortFunc(list, func(a, b gen.Release) int { return compareReleases(a.Release, b.Release) })
+	}
+	return out
+}
+
+// releases returns every release of a project with its counts, in the order of
+// the list.
+func releases(ctx context.Context, q *sqlcgen.Queries, project uuid.UUID) ([]gen.Release, error) {
+	rows, err := q.CountReleaseGroups(ctx, []uuid.UUID{project})
+	if err != nil {
+		return nil, fmt.Errorf("count the releases: %w", err)
+	}
+	if list := groupReleases(rows)[project]; list != nil {
+		return list, nil
+	}
+	return []gen.Release{}, nil
+}
+
+// latestReleases keeps the releases of one project the list of all projects
+// holds: every unpublished one, the highest published version, and an older
+// one that still needs a decision. list is in the order of compareReleases.
+func latestReleases(list []gen.Release) []gen.Release {
+	latest := false
+	return slices.DeleteFunc(list, func(r gen.Release) bool {
+		if r.PublishedAt == nil {
+			return false
+		}
+		if !latest {
+			latest = true
+			return false
+		}
+		c := r.Counts
+		return c.Late+c.Running+c.Waiting+c.NotStarted == 0
+	})
+}
+
+// compareProjectReleases is the order of the list of all projects: unpublished
+// releases by project, then the published ones, newest first. Names compare
+// without case first, as a person reads a list.
+func compareProjectReleases(a, b gen.ProjectRelease) int {
+	switch {
+	case a.PublishedAt == nil && b.PublishedAt != nil:
+		return -1
+	case a.PublishedAt != nil && b.PublishedAt == nil:
+		return 1
+	case a.PublishedAt != nil:
+		if c := b.PublishedAt.Compare(*a.PublishedAt); c != 0 {
+			return c
+		}
+	}
+	return cmp.Or(
+		cmp.Compare(strings.ToLower(a.ProjectName), strings.ToLower(b.ProjectName)),
+		cmp.Compare(a.ProjectName, b.ProjectName),
+		cmp.Compare(a.ProjectId.String(), b.ProjectId.String()),
+		compareReleases(a.Release, b.Release),
+	)
+}
+
+// The cursor of the list of all projects holds the whole sort key, so it keeps
+// its place when a release is published or goes away between two pages. The ID
+// is the project, the name is "<published_at or -> <release> <project name>".
+func projectReleaseCursor(r gen.ProjectRelease) page.Cursor {
+	at := "-"
+	if r.PublishedAt != nil {
+		at = r.PublishedAt.UTC().Format(time.RFC3339Nano)
+	}
+	return page.Cursor{ID: r.ProjectId, Name: at + " " + r.Release + " " + r.ProjectName}
+}
+
+// afterProjectRelease reads the item a cursor names.
+func afterProjectRelease(c page.Cursor) (gen.ProjectRelease, error) {
+	invalid := problem.Invalid(problem.Field("cursor", gen.InvalidFormat))
+	parts := strings.SplitN(c.Name, " ", 3)
+	if len(parts) != 3 || parts[1] == "" {
+		return gen.ProjectRelease{}, invalid
+	}
+	out := gen.ProjectRelease{ProjectId: c.ID, ProjectName: parts[2], Release: parts[1]}
+	if parts[0] != "-" {
+		at, err := time.Parse(time.RFC3339Nano, parts[0])
+		if err != nil {
+			return gen.ProjectRelease{}, invalid
+		}
+		out.PublishedAt = &at
+	}
 	return out, nil
+}
+
+// ListAllReleases returns a page of the open and latest releases of all
+// projects that are not archived. There are few, so the page is cut here.
+func (h *Handlers) ListAllReleases(ctx context.Context, req gen.ListAllReleasesRequestObject) (gen.ListAllReleasesResponseObject, error) {
+	cursor, err := page.Decode(req.Params.Cursor)
+	if err != nil {
+		return nil, err
+	}
+	var after *gen.ProjectRelease
+	if cursor != (page.Cursor{}) {
+		item, err := afterProjectRelease(cursor)
+		if err != nil {
+			return nil, err
+		}
+		after = &item
+	}
+	q := sqlcgen.New(h.svc.Pool())
+	projects, err := q.ListUnarchivedProjectNames(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list the projects: %w", err)
+	}
+	ids := make([]uuid.UUID, 0, len(projects))
+	for _, p := range projects {
+		ids = append(ids, p.ID)
+	}
+	rows, err := q.CountReleaseGroups(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("count the releases: %w", err)
+	}
+	byProject := groupReleases(rows)
+	all := []gen.ProjectRelease{}
+	for _, p := range projects {
+		for _, r := range latestReleases(byProject[p.ID]) {
+			item := gen.ProjectRelease{
+				ProjectId: p.ID, ProjectName: p.Name,
+				Release: r.Release, PublishedAt: r.PublishedAt, Counts: r.Counts,
+			}
+			if after == nil || compareProjectReleases(item, *after) > 0 {
+				all = append(all, item)
+			}
+		}
+	}
+	slices.SortFunc(all, compareProjectReleases)
+	items, next := page.Cut(all, page.Size(req.Params.Limit), projectReleaseCursor)
+	return gen.ListAllReleases200JSONResponse{Items: items, NextCursor: next}, nil
 }
 
 // ListReleases returns a page of releases: "next" first, then the versions,

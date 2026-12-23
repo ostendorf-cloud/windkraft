@@ -2,8 +2,9 @@
 <script setup lang="ts">
 import { ArrowLeft } from '@lucide/vue'
 
-// The releases of a project. Without a release in the URL it lists them with their progress; with
-// one it shows the groups of its tasks, and in a published release what needs a decision.
+// The releases. Without a project in the URL it lists the open and latest releases of all projects,
+// with one the releases of that project, each with its progress. With a release it shows the groups
+// of its tasks, and in a published release what needs a decision.
 const { t } = useI18n()
 const format = useFormat()
 const route = useRoute()
@@ -16,8 +17,7 @@ const chosen = useQueryParam('project')
 const release = useQueryParam('release')
 const selected = useQueryParam('task')
 
-// Without a project in the URL the page shows the first project.
-const projectId = computed(() => chosen.value ?? projects.items.value[0]?.id ?? null)
+const projectId = computed(() => chosen.value)
 const projectModel = computed({
   get: () => projectId.value ?? '',
   // A release belongs to a project, so both change in one step.
@@ -26,34 +26,57 @@ const projectModel = computed({
       query: { ...route.query, project: value || undefined, release: undefined, task: undefined },
     }),
 })
-const projectOptions = computed(() => projects.items.value.map((p) => ({ value: p.id, label: p.name })))
 
-// What is typed into the URL and is no release shows the list.
-const current = computed(() => (release.value ? parseRelease(release.value) : null))
+// An archived project is not in the list: a link to it asks for the project itself.
+const listed = computed(() => projects.items.value.find((p) => p.id === projectId.value))
+const unlisted = useProjectQuery(() =>
+  listed.value || projects.query.status.value === 'pending' ? null : projectId.value,
+)
+const projectName = computed(() => listed.value?.name ?? unlisted.data.value?.name ?? projectId.value ?? '')
+const projectOptions = computed(() => {
+  const options = [
+    { value: '', label: t('filters.all') },
+    ...projects.items.value.map((p) => ({ value: p.id, label: p.name })),
+  ]
+  // The filter of the URL keeps its entry.
+  if (projectId.value && !listed.value) options.push({ value: projectId.value, label: projectName.value })
+  return options
+})
+
+// What is typed into the URL and is no release shows the list, and so does a release without its
+// project.
+const current = computed(() => (projectId.value && release.value ? parseRelease(release.value) : null))
+const all = useAllReleasesQuery(() => projectId.value === null)
 const list = useReleaseListQuery(projectId)
 const detail = useReleaseQuery(projectId, current)
-const projectStatus = useViewState(projects.query, () => projects.items.value.length)
+const allStatus = useViewState(all.query, () => all.items.value.length)
 const listStatus = useViewState(list.query, () => list.items.value.length)
 const detailStatus = useViewState(detail, () => (detail.data.value ? 1 : 0))
 
-const status = computed<ViewStatus>(() => {
-  if (projectStatus.value !== 'content') return projectStatus.value
-  return current.value ? detailStatus.value : listStatus.value
+// The releases of the list, of all projects or of the chosen one.
+const items = computed(() => {
+  const id = projectId.value
+  if (id === null) return all.items.value.map((item) => ({ ...item, project: item.project_id }))
+  return list.items.value.map((item) => ({ ...item, project: id, project_name: null }))
 })
-const error = computed(
-  () => projects.query.error.value ?? (current.value ? detail.error.value : list.query.error.value),
-)
+const shown = computed(() => (projectId.value === null ? all.query : list.query))
+
+const status = computed<ViewStatus>(() => {
+  if (current.value) return detailStatus.value
+  return projectId.value === null ? allStatus.value : listStatus.value
+})
+const error = computed(() => (current.value ? detail.error.value : shown.value.error.value))
 function retry() {
   void projects.query.refetch()
   if (current.value) void detail.refetch()
-  else void list.query.refetch()
+  else void shown.value.refetch()
 }
 
 const title = (name: string) =>
   name === nextRelease ? t('releases.next') : t('releases.version', { version: name })
-const linkTo = (name: string | null) => ({
+const linkTo = (name: string, project = projectId.value) => ({
   path: localePath('/releases'),
-  query: { project: projectId.value ?? undefined, release: name ?? undefined },
+  query: { project: project ?? undefined, release: name },
 })
 const tasksLink = computed(() => ({
   path: localePath('/tasks'),
@@ -97,8 +120,10 @@ const publishVersion = computed(() =>
       :title="current ? title(current) : t('nav.releases')"
       :status="status"
       :error="error"
-      :empty-title="t('releases.empty.title')"
-      :empty-text="t('releases.empty.text')"
+      :empty-title="
+        projectId ? t('releases.emptyProject.title', { project: projectName }) : t('releases.empty.title')
+      "
+      :empty-text="projectId ? t('releases.emptyProject.text') : t('releases.empty.text')"
       @retry="retry"
     >
       <template #filters>
@@ -108,37 +133,56 @@ const publishVersion = computed(() =>
         </UiButton>
       </template>
       <template #empty-action>
-        <UiButton as-child variant="outline">
-          <NuxtLink v-if="projects.items.value.length === 0" :to="localePath('/projects')">
+        <UiButton v-if="projectId" variant="outline" @click="projectModel = ''">
+          {{ t('releases.emptyProject.action') }}
+        </UiButton>
+        <UiButton v-else as-child variant="outline">
+          <NuxtLink
+            v-if="projects.query.status.value === 'success' && projects.items.value.length === 0"
+            :to="localePath('/projects')"
+          >
             {{ t('board.empty.action') }}
           </NuxtLink>
           <NuxtLink v-else :to="localePath('/tasks')">{{ t('releases.empty.action') }}</NuxtLink>
         </UiButton>
       </template>
 
-      <ul v-if="!current" class="flex flex-col gap-3">
-        <li v-for="item in list.items.value" :key="item.release">
-          <UiCard class="gap-2 py-4">
-            <UiCardHeader class="px-4">
-              <h2 class="flex flex-wrap items-baseline justify-between gap-2 font-semibold">
-                <NuxtLink :to="linkTo(item.release)" class="text-primary underline underline-offset-4">
-                  {{ title(item.release) }}
-                </NuxtLink>
-                <span v-if="item.published_at" class="text-sm font-normal text-muted-foreground">
-                  {{ t('releases.publishedAt', { time: format.dateTime(item.published_at) }) }}
-                </span>
-              </h2>
-            </UiCardHeader>
-            <UiCardContent class="px-4">
-              <ReleaseProgress :counts="item.counts" />
-            </UiCardContent>
-          </UiCard>
-        </li>
-      </ul>
+      <div v-if="!current" class="flex flex-col gap-3">
+        <p v-if="!projectId" class="text-sm text-muted-foreground">{{ t('releases.overview') }}</p>
+        <ul class="flex flex-col gap-3">
+          <li v-for="item in items" :key="`${item.project} ${item.release}`">
+            <UiCard class="gap-2 py-4">
+              <UiCardHeader class="px-4">
+                <h2 class="flex flex-wrap items-baseline justify-between gap-2 font-semibold">
+                  <NuxtLink
+                    :to="linkTo(item.release, item.project)"
+                    class="min-w-0 wrap-anywhere text-primary underline underline-offset-4"
+                  >
+                    {{
+                      item.project_name === null
+                        ? title(item.release)
+                        : t('releases.inProject', {
+                            project: item.project_name,
+                            release: title(item.release),
+                          })
+                    }}
+                  </NuxtLink>
+                  <span v-if="item.published_at" class="text-sm font-normal text-muted-foreground">
+                    {{ t('releases.publishedAt', { time: format.dateTime(item.published_at) }) }}
+                  </span>
+                </h2>
+              </UiCardHeader>
+              <UiCardContent class="px-4">
+                <ReleaseProgress :counts="item.counts" />
+              </UiCardContent>
+            </UiCard>
+          </li>
+        </ul>
+      </div>
 
       <div v-else-if="detail.data.value" class="flex flex-col gap-6">
         <NuxtLink
-          :to="linkTo(null)"
+          :to="localePath('/releases')"
           class="inline-flex min-h-6 items-center gap-1 self-start text-sm text-primary underline underline-offset-4"
         >
           <ArrowLeft class="size-3.5" aria-hidden="true" />

@@ -41,6 +41,15 @@ func TestReleaseTools(t *testing.T) {
 		t.Error("publish accepted next")
 	}
 
+	res = callTool(t, cs, "releases_list", map[string]any{})
+	if res.IsError || f.last().path != "/v1/releases" || !strings.Contains(text(res), `"project_name"`) {
+		t.Errorf("releases of all projects: %+v: %s", f.last(), text(res))
+	}
+	res = callTool(t, cs, "releases_list", map[string]any{"project": "shop"})
+	if got := f.last().path; res.IsError || !strings.HasPrefix(got, "/v1/projects/") || !strings.HasSuffix(got, "/releases") {
+		t.Errorf("releases of one project: %s: %s", got, text(res))
+	}
+
 	list, err := cs.ListTools(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)

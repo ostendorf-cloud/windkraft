@@ -52,6 +52,11 @@ func TestATokenPlansAndPublishesARelease(t *testing.T) {
 	if err != nil || len(list) != 1 || list[0].Release != version {
 		t.Fatalf("ListReleases = %+v, %v", list, err)
 	}
+	all, err := c.ListAllReleases(ctx)
+	if err != nil || len(all) != 1 || all[0].Release != version || all[0].ProjectId != w.project.Id ||
+		all[0].ProjectName != w.project.Name || all[0].Counts != published.Counts {
+		t.Fatalf("ListAllReleases = %+v, %v", all, err)
+	}
 	if _, err := c.SetTargetRelease(ctx, []uuid.UUID{planned.Id, later.Id}, nil); err != nil {
 		t.Fatalf("clear: %v", err)
 	}

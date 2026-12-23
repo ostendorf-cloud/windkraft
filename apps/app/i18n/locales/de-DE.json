@@ -2012,6 +2012,13 @@
     "select": "Auswählen",
     "choose": "Aufgabe {number} auswählen",
     "changed": "Release geändert",
+    "inProject": "{project} · {release}",
+    "overview": "Offene Releases, das neueste veröffentlichte jedes Projekts und ältere, die eine Entscheidung brauchen. Wähle ein Projekt, um alle seine Releases zu sehen. Archivierte Projekte sind nicht aufgeführt.",
+    "emptyProject": {
+      "title": "Keine Releases in {project}",
+      "text": "Keine Aufgabe dieses Projekts ist für ein Release geplant, und keine Version ist als veröffentlicht markiert.",
+      "action": "Alle Projekte anzeigen"
+    },
     "empty": {
       "title": "Noch keine Releases",
       "text": "Releases zeigen, was für eine Version geplant ist. Wähle in den Details einer Aufgabe ein Release oder markiere mehrere Aufgaben in der Aufgabenliste.",

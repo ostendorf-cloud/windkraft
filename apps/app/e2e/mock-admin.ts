@@ -633,6 +633,10 @@ export function createAdmin(seed: Seed) {
       return { status: 201, body: created }
     }
     const project = /^\/v1\/projects\/([^/]+)$/.exec(path)
+    if (project && method === 'GET') {
+      const found = projects.find((p) => p.id === project[1])
+      return found ? { status: 200, body: found } : problem(404, 'not_found')
+    }
     if (project && method === 'PATCH') {
       const found = projects.find((p) => p.id === project[1])
       if (!found) return problem(404, 'not_found')
@@ -1360,7 +1364,20 @@ export function createAdmin(seed: Seed) {
     incoming = []
   }
 
+  /** A further project without a release, first in the list. */
+  const addProjectFirst = (name: string) => {
+    const added = { ...structuredClone(seed.project), id: next(), name }
+    projects.unshift(added)
+    return added
+  }
+  const archiveProject = (projectId: string) => {
+    for (const p of projects) if (p.id === projectId) p.archived = true
+  }
+
   return {
+    addProjectFirst,
+    archiveProject,
+    projects: () => projects,
     reset,
     route,
     bump,

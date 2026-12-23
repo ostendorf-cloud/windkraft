@@ -60,6 +60,33 @@ export function releaseList(
   return { items, next_cursor: null }
 }
 
+/** The list of all projects, for the one project of this mock that has tasks. */
+export function allReleaseList(
+  tasks: Task[],
+  published: Map<string, string>,
+  project: { id: string; name: string },
+  summary: (t: Task) => Schemas['TaskSummary'],
+): Schemas['ProjectReleaseList'] {
+  const { items } = releaseList(tasks, published, summary)
+  const latest = items.find((r) => r.published_at)
+  const kept = items
+    .filter(
+      (r) =>
+        !r.published_at ||
+        r === latest ||
+        r.counts.late + r.counts.running + r.counts.waiting + r.counts.not_started > 0,
+    )
+    .sort((a, b) =>
+      a.published_at && b.published_at
+        ? b.published_at.localeCompare(a.published_at)
+        : Number(Boolean(a.published_at)) - Number(Boolean(b.published_at)),
+    )
+  return {
+    items: kept.map((r) => ({ ...r, project_id: project.id, project_name: project.name })),
+    next_cursor: null,
+  }
+}
+
 export function publish(tasks: Task[], published: Map<string, string>, version: string, at: string) {
   published.set(version, at)
   for (const t of tasks) {

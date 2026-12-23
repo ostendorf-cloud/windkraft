@@ -25,7 +25,7 @@ test.describe('releases', () => {
 
     await page.goto('/en-US/releases')
     await page.getByRole('combobox', { name: 'Project' }).selectOption({ label: project })
-    await page.getByRole('link', { name: 'Release 0.1.0' }).click()
+    await page.getByRole('link', { name: 'Release 0.1.0', exact: true }).click()
     await expect(page.getByText('0 of 1 done')).toBeVisible()
 
     await page.getByRole('button', { name: 'Mark as published' }).click()
@@ -39,7 +39,11 @@ test.describe('releases', () => {
 
     // The answer comes from the server, not from the cache of the app.
     await page.getByRole('link', { name: 'All releases' }).click()
-    await page.getByRole('link', { name: 'Next' }).click()
+    // The open release still names the project: the filter changes only once the list is there.
+    await expect(page).toHaveURL(/\/releases$/)
+    // Other tests may have a Next too.
+    await page.getByRole('combobox', { name: 'Project' }).selectOption({ label: project })
+    await page.getByRole('link', { name: 'Next', exact: true }).click()
     await expect(page).toHaveURL(/release=next/)
     await page.reload()
     await expect(page.getByRole('link', { name: new RegExp(title) })).toBeVisible()

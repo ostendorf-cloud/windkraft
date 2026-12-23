@@ -142,6 +142,10 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 		reply(200, gen.Scheduler{RunningTasks: 24, Waiting: 3})
 	case p == "/v1/inbox":
 		reply(200, gen.InboxList{Total: 1, Items: []gen.InboxItem{{Task: gen.TaskSummary{Number: 42, Title: "Plan"}, ProjectName: "shop", Reason: gen.InboxReasonHumanStep, WaitingSince: at}}})
+	case p == "/v1/releases":
+		reply(200, gen.ProjectReleaseList{Items: []gen.ProjectRelease{{ProjectId: projectID, ProjectName: "shop", Release: "next"}}})
+	case strings.HasPrefix(p, "/v1/projects/") && strings.HasSuffix(p, "/releases"):
+		reply(200, gen.ReleaseList{Items: []gen.Release{{Release: "0.9.0"}}})
 	case p == "/v1/inbox/done":
 		reply(200, gen.InboxDoneList{Total: 4, Items: []gen.InboxDoneItem{{Task: gen.TaskSummary{Number: 40, Title: "Done one"}, ProjectName: "shop", DoneAt: at}}})
 	case p == "/v1/initiatives" && r.Method == http.MethodGet:

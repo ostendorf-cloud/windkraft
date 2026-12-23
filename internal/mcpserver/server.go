@@ -346,7 +346,7 @@ type (
 		RemoveBlockedBy []string `json:"remove_blocked_by,omitempty" jsonschema:"IDs or numbers of tasks to stop waiting for"`
 	}
 	releasesListIn struct {
-		Project string `json:"project" jsonschema:"name or ID of the project"`
+		Project string `json:"project,omitempty" jsonschema:"name or ID of the project; empty lists all projects"`
 	}
 	releaseShowIn struct {
 		Project string `json:"project" jsonschema:"name or ID of the project"`
@@ -427,7 +427,7 @@ func (s *Server) addTools() {
 	add(s, "task_park", "Move a task into the backlog.", writes, s.taskPark)
 	add(s, "task_start", "Start a task from the backlog.", writes, s.taskStart)
 
-	add(s, "releases_list", "List the releases of a project, next first, with the number of tasks done, late, running, waiting and not started.", readOnly, s.releasesList)
+	add(s, "releases_list", "List releases with the number of tasks done, late, running, waiting and not started. With a project: all its releases, next first. Without one: of all projects that are not archived, every unpublished release, the latest published version of each and older ones that need a decision, the unpublished ones by project, then the published ones, newest first.", readOnly, s.releasesList)
 	add(s, "release_show", "Show the tasks of a release of a project by group. In a published release everything outside done needs a decision. Tasks are assigned by the time they were finished, which stands for the merge time and was not checked against the tag.", readOnly, s.releaseShow)
 	add(s, "task_set_target_release", "Set the release 1 to 200 tasks are planned for, or clear it. It works in every state. All named tasks change or none.", writes, s.taskSetTargetRelease)
 	add(s, "release_publish", "Say that a version of a project is published. It cannot be undone, so ask the person first. A new highest version takes over every next, and finished tasks get the version as their real one.", destructive, s.releasePublish)

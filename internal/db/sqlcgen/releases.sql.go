@@ -49,19 +49,22 @@ const countReleaseGroups = `-- name: CountReleaseGroups :many
 
 
 WITH published AS (
-    SELECT version, published_at FROM project_releases r WHERE r.project_id = $1
+    SELECT project_id, version, published_at FROM project_releases r
+    WHERE r.project_id = ANY($1::uuid[])
 ), members AS (
-    SELECT released_in AS release, state, step_status, released_in
+    SELECT project_id, released_in AS release, state, step_status, released_in
     FROM tasks
-    WHERE tasks.project_id = $1 AND released_in IS NOT NULL AND state <> 'canceled'
+    WHERE tasks.project_id = ANY($1::uuid[]) AND released_in IS NOT NULL AND state <> 'canceled'
     UNION ALL
-    SELECT target_release, state, step_status, released_in
+    SELECT project_id, target_release, state, step_status, released_in
     FROM tasks
-    WHERE tasks.project_id = $1 AND target_release IS NOT NULL AND state <> 'canceled'
+    WHERE tasks.project_id = ANY($1::uuid[]) AND target_release IS NOT NULL AND state <> 'canceled'
       AND (released_in IS NULL
-           OR (released_in <> target_release AND target_release NOT IN (SELECT version FROM published)))
+           OR (released_in <> target_release
+               AND NOT EXISTS (SELECT 1 FROM published x
+                               WHERE x.project_id = tasks.project_id AND x.version = tasks.target_release)))
 ), grouped AS (
-    SELECT m.release,
+    SELECT m.project_id, m.release,
            (CASE
                WHEN p.version IS NOT NULL AND m.released_in = m.release THEN 'done'
                WHEN m.state = 'done' THEN CASE WHEN p.version IS NOT NULL THEN 'late' ELSE 'done' END
@@ -70,16 +73,18 @@ WITH published AS (
                ELSE 'waiting'
            END)::text AS task_group
     FROM members m
-    LEFT JOIN published p ON p.version = m.release
+    LEFT JOIN published p ON p.project_id = m.project_id AND p.version = m.release
 )
-SELECT n.release::text AS release, COALESCE(g.task_group, '')::text AS task_group, count(g.release) AS tasks, p.published_at
-FROM (SELECT release FROM grouped UNION SELECT version FROM published) n
-LEFT JOIN grouped g ON g.release = n.release
-LEFT JOIN published p ON p.version = n.release
-GROUP BY n.release, g.task_group, p.published_at
+SELECT n.project_id::uuid AS project_id, n.release::text AS release, COALESCE(g.task_group, '')::text AS task_group,
+       count(g.release) AS tasks, p.published_at
+FROM (SELECT project_id, release FROM grouped UNION SELECT project_id, version FROM published) n
+LEFT JOIN grouped g ON g.project_id = n.project_id AND g.release = n.release
+LEFT JOIN published p ON p.project_id = n.project_id AND p.version = n.release
+GROUP BY n.project_id, n.release, g.task_group, p.published_at
 `
 
 type CountReleaseGroupsRow struct {
+	ProjectID   uuid.UUID
 	Release     string
 	TaskGroup   string
 	Tasks       int64
@@ -90,10 +95,11 @@ type CountReleaseGroupsRow struct {
 // The tasks of a release: released_in is the release, or it is the target and
 // the task has no released_in or the release is not published. The same rule
 // filters the task list and the board. Canceled tasks do not count in a view.
-// One row per release and group. A release without a task has a row only when
-// it is published, with the group "" and no task.
-func (q *Queries) CountReleaseGroups(ctx context.Context, projectID uuid.UUID) ([]CountReleaseGroupsRow, error) {
-	rows, err := q.db.Query(ctx, countReleaseGroups, projectID)
+// One row per project, release and group. A release without a task has a row
+// only when it is published, with the group "" and no task. A version published
+// in one project says nothing about the same version in another.
+func (q *Queries) CountReleaseGroups(ctx context.Context, projectIds []uuid.UUID) ([]CountReleaseGroupsRow, error) {
+	rows, err := q.db.Query(ctx, countReleaseGroups, projectIds)
 	if err != nil {
 		return nil, err
 	}
@@ -102,6 +108,7 @@ func (q *Queries) CountReleaseGroups(ctx context.Context, projectID uuid.UUID) (
 	for rows.Next() {
 		var i CountReleaseGroupsRow
 		if err := rows.Scan(
+			&i.ProjectID,
 			&i.Release,
 			&i.TaskGroup,
 			&i.Tasks,

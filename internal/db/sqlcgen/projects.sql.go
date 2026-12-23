@@ -321,6 +321,36 @@ func (q *Queries) ListReadonlyRepositories(ctx context.Context, own string) ([]L
 	return items, nil
 }
 
+const listUnarchivedProjectNames = `-- name: ListUnarchivedProjectNames :many
+SELECT id, name FROM projects WHERE NOT archived
+`
+
+type ListUnarchivedProjectNamesRow struct {
+	ID   uuid.UUID
+	Name string
+}
+
+// The projects the list of all releases covers.
+func (q *Queries) ListUnarchivedProjectNames(ctx context.Context) ([]ListUnarchivedProjectNamesRow, error) {
+	rows, err := q.db.Query(ctx, listUnarchivedProjectNames)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUnarchivedProjectNamesRow{}
+	for rows.Next() {
+		var i ListUnarchivedProjectNamesRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateProject = `-- name: UpdateProject :one
 UPDATE projects
 SET name = $1, repository_url = $2, default_branch = $3,
