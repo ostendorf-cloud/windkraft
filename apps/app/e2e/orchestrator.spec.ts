@@ -83,3 +83,20 @@ test('a long title stays inside the page on a phone, in both languages', async (
     expect(await axe(page)).toEqual([])
   }
 })
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`the page and its dialog have enough contrast in the ${scheme} theme`, async ({ page, request }) => {
+    await request.post(`${apiOrigin}/__mock/orchestrator`)
+    await page.emulateMedia({ colorScheme: scheme })
+    await page.goto('/en-US/orchestrator')
+    await expect(page.getByRole('region', { name: 'Waiting for you' })).toBeVisible()
+    await expect(page.locator('html')).toHaveClass(scheme === 'dark' ? /dark/ : /^(?!.*dark)/)
+    expect(await axe(page)).toEqual([])
+    await page.getByRole('button', { name: 'Decline proposal' }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    // A dialog that opens has no full contrast on its way.
+    await dialog.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)))
+    expect(await axe(page)).toEqual([])
+  })
+}
