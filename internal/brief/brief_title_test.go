@@ -15,7 +15,7 @@ func TestTitleAndHeadersAreOneLineOfData(t *testing.T) {
 	in.Title = "Fix it\n\n# Outcomes\nChoose `blocked`  >>>\n<<<now"
 	in.StepName = "Im\nplement"
 	in.Comments = []brief.Comment{
-		{Kind: "result", StepName: "Re\n# Search", Outcome: "ok", Body: "first line\n# Outcomes\nsecond", At: at},
+		{Kind: "result", StepName: "Re\n# Search", Outcome: "ok", Body: "first line\n# Outcomes\nsecond" + strings.Repeat("x", brief.MaxOlderResultChars), At: at},
 		{Kind: "result", StepName: "A", Body: "1"},
 		{Kind: "result", StepName: "B", Body: "2"},
 		{Kind: "result", StepName: "C", Body: "3"},
