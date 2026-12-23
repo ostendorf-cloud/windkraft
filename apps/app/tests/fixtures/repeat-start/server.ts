@@ -7,9 +7,9 @@ import { join } from 'node:path'
 
 const port = Number(process.env.E2E_REPEAT_PORT)
 
-function listen(): Promise<void> {
+function listen(status = 200): Promise<void> {
   return new Promise((resolve, reject) => {
-    const server = createServer((_request, response) => response.end('ok'))
+    const server = createServer((_request, response) => response.writeHead(status).end('ok'))
     server.once('error', reject)
     server.listen(port, '127.0.0.1', () => resolve())
   })
@@ -37,6 +37,7 @@ if (process.env.REPEAT_CASE === 'slow-start') {
   console.error('the server is starting')
   await new Promise((resolve) => setTimeout(resolve, 60_000))
 }
-// Takes the port before it binds it, as another process could.
-if (process.env.REPEAT_CASE === 'taken-once' && first()) await listen()
+// Takes the port before it binds it, as another process could. It answers 404 until the second
+// listen() fails, so that Playwright does not take it for the running server.
+if (process.env.REPEAT_CASE === 'taken-once' && first()) await listen(404)
 await listen()
