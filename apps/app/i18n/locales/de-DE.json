@@ -2177,7 +2177,7 @@
       },
       "rounds": {
         "title": "Erster Versuch und Runden",
-        "text": "Der erste Versuch ist das erste Ergebnis jedes Schritts jeder Aufgabe. Er ist bestanden, wenn er die Aufgabe nicht zurückgeschickt hat. Eine fertige Aufgabe hat eine Runde und eine weitere je Rücksendung.",
+        "text": "Der erste Versuch ist das erste Ergebnis einer Aufgabe in jedem Schritt, der sie zurückschicken kann. Er ist bestanden, wenn er die Aufgabe nicht zurückgeschickt hat. Eine fertige Aufgabe hat eine Runde und eine weitere je Rücksendung.",
         "passCaption": "Erste Ergebnisse der Schritte",
         "roundsCaption": "Runden fertiger Aufgaben"
       },
@@ -2220,13 +2220,14 @@
       "repeats": {
         "title": "Kosten der Wiederholungen",
         "text": "Läufe eines Schritts, der für dieselbe Aufgabe schon gelaufen war, nach einem Fehlschlag oder für eine weitere Runde. Die Anteile beziehen sich auf alle Läufe. Beim Verbrauch zählen nur Läufe, die ihn gemeldet haben.",
-        "caption": "Wiederholte Läufe mit Laufzeit und Verbrauch"
+        "caption": "Wiederholte Läufe",
+        "runTimeCaption": "Laufzeit wiederholter Läufe",
+        "usageCaption": "Verbrauch wiederholter Läufe"
       },
-      "repeatedRuns": "Wiederholte Läufe",
+      "allRepeats": "Alle Wiederholungen",
+      "withUsage": "Verbrauch gemeldet von {reported} von {runs} Lauf|Verbrauch gemeldet von {reported} von {runs} Läufen",
       "afterFailure": "Nach Fehlschlag",
       "anotherRound": "Für weitere Runde",
-      "runTime": "Laufzeit",
-      "usage": "Verbrauch",
       "noUsage": "Nicht gemeldet",
       "findings": {
         "title": "Befunde der Agenten",

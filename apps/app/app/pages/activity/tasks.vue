@@ -17,11 +17,14 @@ const metricParam = useQueryParam('metric')
 const key = useQueryParam('key')
 const reason = useQueryParam('reason')
 const check = useQueryParam('check')
+const onRunner = useQueryParam('on_runner')
+const runners = useRunnerListQuery()
 
 const metric = computed(() => (isStatisticsMetric(metricParam.value) ? metricParam.value : null))
 const tasks = useStatisticsTasksQuery(
   () => ({
     ...report.value,
+    runner: onRunner.value ?? report.value.runner,
     group: statisticsGroup(split.value),
     metric: metric.value ?? 'returned',
     key: key.value ?? undefined,
@@ -51,6 +54,8 @@ const narrowed = computed(() => {
     else if (te(`activity.behind.reason.${value}`)) parts.push(t(`activity.behind.reason.${value}`))
   }
   if (check.value) parts.push(check.value)
+  const runner = runners.items.value.find((r) => r.id === onRunner.value)
+  if (runner) parts.push(runner.name)
   return parts.join(' · ')
 })
 

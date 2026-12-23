@@ -952,11 +952,17 @@ function statisticsBody(url: URL): Schemas['RunStatistics'] {
   const by = (url.searchParams.get('group_by') ?? 'step') as Schemas['StatisticsGroupBy']
   const none = noUsage
   const zero = (n: number) => (none ? 0 : n)
-  const cost = (runs: number, seconds: number, usd: number, share: number | null): Schemas['RepeatCost'] => ({
+  const cost = (
+    runs: number,
+    seconds: number,
+    usd: number,
+    share: number | null,
+    reported = runs,
+  ): Schemas['RepeatCost'] => ({
     runs: zero(runs),
     run_seconds: zero(seconds),
     run_seconds_share: share,
-    runs_with_usage: zero(runs),
+    runs_with_usage: zero(reported),
     cost_usd: zero(usd),
     cost_share: share,
   })
@@ -978,9 +984,9 @@ function statisticsBody(url: URL): Schemas['RunStatistics'] {
       failed_runs: zero(1),
       failed_share: share === null ? null : 1 / cases,
       repeated: {
-        total: cost(3, 5400, 4.5, share === null ? null : 0.25),
+        total: cost(3, 5400, 4.5, share === null ? null : 0.25, 2),
         another_round: cost(2, 3600, 3, null),
-        after_failure: cost(1, 1800, 1.5, null),
+        after_failure: cost(1, 1800, 0, null, 0),
       },
     }
   }

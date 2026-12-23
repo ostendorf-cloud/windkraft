@@ -239,6 +239,35 @@ test('a number leads to its tasks, with the period and the filters, and back', a
   await expect(page).toHaveURL(/range=7d.*view=results|view=results.*range=7d/)
 })
 
+test('the cost of repeats is split, and usage says how many runs reported it', async ({ page }) => {
+  await page.goto('/en-US/activity?view=results')
+  const tables = page.getByTestId('results-repeats').getByRole('table')
+  await expect(tables).toHaveCount(3)
+  const [, runTime, usage] = [tables.nth(0), tables.nth(1), tables.nth(2)]
+  for (const table of [runTime, usage]) {
+    await expect(table.getByRole('columnheader', { name: 'After a failure' })).toBeVisible()
+    await expect(table.getByRole('columnheader', { name: 'For another round' })).toBeVisible()
+  }
+  const row = usage.getByRole('row', { name: /Implement/ })
+  await expect(row).toContainText('2 of 3 runs reported usage')
+  await expect(row).toContainText('2 of 2 runs reported usage')
+  await expect(row).toContainText('Not reported')
+  await expect(row).toContainText('0 of 1 run reported usage')
+})
+
+test('the failures of a runner lead to their tasks, and back without a filter', async ({ page }) => {
+  await page.goto('/en-US/activity?view=results')
+  const request = page.waitForRequest((r) => r.url().includes('/v1/runs/statistics/tasks'))
+  await page.getByRole('link', { name: /1, Failed, workstation: show the tasks/ }).click()
+  const url = new URL((await request).url())
+  expect(url.searchParams.get('metric')).toBe('failed')
+  expect(url.searchParams.get('runner')).toBeTruthy()
+  await expect(page.getByText('Failed runs · workstation')).toBeVisible()
+  await page.getByRole('link', { name: 'Back to the results' }).click()
+  await expect(page).toHaveURL(/view=results/)
+  await expect(page).not.toHaveURL(/runner=/)
+})
+
 test('the results in German', async ({ page }) => {
   await page.goto('/de-DE/activity?view=results')
   await expect(page.getByTestId('results-returns')).toContainText('Alle Rücksendungen')
@@ -281,6 +310,31 @@ test('a task that was sent back lists its rounds with a link to the comment', as
   await expect(rounds).toContainText('The task is in round 2.')
   await expect(rounds).toContainText('Round 2: Review sent it back to Implement')
   await expect(rounds).toContainText('Red checks: build')
+})
+
+test('the link of a round moves to a comment on a later page', async ({ page }) => {
+  // The result that sent the task back is on the second page of comments only.
+  let wanted = ''
+  await page.route(/\/v1\/tasks\/[^/]+\/rounds$/, async (route) => {
+    const response = await route.fetch()
+    const body = JSON.parse(await response.text()) as { returns: { comment_id: string }[] }
+    wanted = body.returns[0]!.comment_id
+    await route.fulfill({ response, json: body })
+  })
+  await page.route(/\/v1\/tasks\/[^/]+\/comments\?/, async (route) => {
+    const url = new URL(route.request().url())
+    const later = url.searchParams.get('cursor') === 'later'
+    url.searchParams.delete('cursor')
+    const response = await route.fetch({ url: url.toString() })
+    const { items } = JSON.parse(await response.text()) as { items: object[] }
+    const result = { ...items[0], id: wanted, kind: 'result', body: 'Sent back.' }
+    await route.fulfill({ response, json: later ? { items: [result] } : { items, next_cursor: 'later' } })
+  })
+  await page.goto(`/en-US/tasks/${taskId(1)}`)
+  await page.getByTestId('task-rounds').getByRole('button', { name: 'Show the comment' }).click()
+  const comment = page.locator(`[id="comment-${wanted}"]`)
+  await expect(comment).toBeFocused()
+  await expect(comment).toBeInViewport()
 })
 
 test('the cancel of a task an agent filed takes a reason', async ({ page }) => {

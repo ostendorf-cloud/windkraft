@@ -30,6 +30,8 @@ export interface StatisticsCell {
   /** The list of the tasks behind the value. */
   to?: { path: string; query: Query }
   note?: string
+  /** A second line below the note. */
+  detail?: string
 }
 
 export interface StatisticsRow {
@@ -45,6 +47,8 @@ export interface StatisticsSelection {
   key?: string
   reason?: string
   check?: string
+  /** Only the runs of this runner. It is not the filter `runner`, so the way back does not set that. */
+  on_runner?: string
 }
 
 export function isStatisticsMetric(value: string | null | undefined): value is Schemas['StatisticsMetric'] {

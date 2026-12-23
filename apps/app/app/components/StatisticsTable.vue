@@ -55,6 +55,9 @@ const { t } = useI18n()
             <span v-if="cell.note" class="block text-xs font-normal text-muted-foreground">{{
               cell.note
             }}</span>
+            <span v-if="cell.detail" class="block text-xs font-normal text-muted-foreground">{{
+              cell.detail
+            }}</span>
           </span>
         </UiTableCell>
       </UiTableRow>

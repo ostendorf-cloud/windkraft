@@ -2177,7 +2177,7 @@
       },
       "rounds": {
         "title": "First pass and rounds",
-        "text": "The first pass is the first result of each step of each task. It passed when it did not send the task back. A finished task has one round plus one for each return.",
+        "text": "The first pass is the first result of a task at each step that can send it back. It passed when it did not send the task back. A finished task has one round plus one for each return.",
         "passCaption": "First results of steps",
         "roundsCaption": "Rounds of finished tasks"
       },
@@ -2220,13 +2220,14 @@
       "repeats": {
         "title": "Cost of repeats",
         "text": "Runs of a step that had run before for the same task, either after a failure or for another round. The shares are of all runs. Usage counts only the runs that reported it.",
-        "caption": "Repeated runs, their run time and usage"
+        "caption": "Repeated runs",
+        "runTimeCaption": "Run time of repeated runs",
+        "usageCaption": "Usage of repeated runs"
       },
-      "repeatedRuns": "Repeated runs",
+      "allRepeats": "All repeats",
+      "withUsage": "{reported} of {runs} run reported usage|{reported} of {runs} runs reported usage",
       "afterFailure": "After a failure",
       "anotherRound": "For another round",
-      "runTime": "Run time",
-      "usage": "Usage",
       "noUsage": "Not reported",
       "findings": {
         "title": "Findings of agents",

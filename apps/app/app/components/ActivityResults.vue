@@ -128,7 +128,7 @@ const runnerRows = computed(() =>
   props.results.failures.by_runner.map((runner) => ({
     id: runner.runner_id,
     name: runner.name || t('activity.results.unknown'),
-    cells: [plain(format.number(runner.runs))],
+    cells: [counted(runner.runs, { metric: 'failed', on_runner: runner.runner_id })],
   })),
 )
 const checkRows = computed(() =>
@@ -142,23 +142,38 @@ const checkRows = computed(() =>
   })),
 )
 
-const costColumns = computed(() => [
-  t('activity.results.repeatedRuns'),
-  t('activity.results.afterFailure'),
-  t('activity.results.anotherRound'),
-  t('activity.results.runTime'),
-  t('activity.results.usage'),
-])
-const costRows = computed(() =>
-  table(({ key, numbers: { repeated } }) => [
-    counted(repeated.total.runs, { metric: 'repeated', key }),
-    counted(repeated.after_failure.runs, { metric: 'repeated', key, reason: 'after_failure' }),
-    counted(repeated.another_round.runs, { metric: 'repeated', key, reason: 'another_round' }),
-    plain(format.duration(repeated.total.run_seconds), share(repeated.total.run_seconds_share)),
-    repeated.total.runs_with_usage === 0
-      ? plain(t('activity.results.noUsage'))
-      : plain(format.cost(repeated.total.cost_usd), share(repeated.total.cost_share)),
-  ]),
+// The repeats as a whole, then split by what came before them.
+const repeatParts = [
+  { part: 'total', label: 'activity.results.allRepeats' },
+  { part: 'after_failure', label: 'activity.results.afterFailure' },
+  { part: 'another_round', label: 'activity.results.anotherRound' },
+] as const
+const costColumns = computed(() => repeatParts.map(({ label }) => t(label)))
+const costTable = (cell: (cost: Schemas['RepeatCost'], selection: StatisticsSelection) => StatisticsCell) =>
+  table(({ key, numbers: { repeated } }) =>
+    repeatParts.map(({ part }) =>
+      cell(repeated[part], { metric: 'repeated', key, reason: part === 'total' ? undefined : part }),
+    ),
+  )
+const repeatRows = computed(() => costTable((cost, selection) => counted(cost.runs, selection)))
+const runTimeRows = computed(() =>
+  costTable((cost) => plain(format.duration(cost.run_seconds), share(cost.run_seconds_share))),
+)
+// Usage rests only on the runs that reported it, so each value says how many did.
+const usageRows = computed(() =>
+  costTable((cost) => {
+    if (cost.runs === 0) return plain(t('activity.results.noUsage'))
+    const reported = t(
+      'activity.results.withUsage',
+      {
+        reported: format.number(cost.runs_with_usage),
+        runs: format.number(cost.runs),
+      },
+      cost.runs,
+    )
+    if (cost.runs_with_usage === 0) return plain(t('activity.results.noUsage'), reported)
+    return { text: format.cost(cost.cost_usd), note: share(cost.cost_share), detail: reported }
+  }),
 )
 
 const findings = computed(() => props.results.findings)
@@ -267,12 +282,24 @@ const findingRows = computed(() => {
         <h2 class="leading-none font-semibold">{{ t('activity.results.repeats.title') }}</h2>
         <UiCardDescription>{{ t('activity.results.repeats.text') }}</UiCardDescription>
       </UiCardHeader>
-      <UiCardContent>
+      <UiCardContent class="flex flex-col gap-6">
         <StatisticsTable
           :caption="t('activity.results.repeats.caption')"
           :name-header="groupLabel"
           :columns="costColumns"
-          :rows="costRows"
+          :rows="repeatRows"
+        />
+        <StatisticsTable
+          :caption="t('activity.results.repeats.runTimeCaption')"
+          :name-header="groupLabel"
+          :columns="costColumns"
+          :rows="runTimeRows"
+        />
+        <StatisticsTable
+          :caption="t('activity.results.repeats.usageCaption')"
+          :name-header="groupLabel"
+          :columns="costColumns"
+          :rows="usageRows"
         />
       </UiCardContent>
     </UiCard>
