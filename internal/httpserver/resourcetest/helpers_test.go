@@ -96,18 +96,15 @@ func newEnvFull(t *testing.T, hub engine.Hub, clock func() time.Time, pushOption
 // newEnvOptions also lets the test change the options of the engine.
 func newEnvOptions(t *testing.T, hub engine.Hub, clock func() time.Time, pushOptions *push.Options, change func(*engine.Options), apiOptions ...httpserver.APIOption) *env {
 	t.Helper()
-	return newEnvNotify(t, hub, clock, pushOptions, change, nil, noRetryBackoff, apiOptions...)
+	return newEnvNotify(t, hub, clock, pushOptions, change, nil, apiOptions...)
 }
 
 // noRetryBackoff is long, so no retry is sent during the run of a test.
 var noRetryBackoff = []time.Duration{time.Hour}
 
-// retryBackoff is short, for a test that waits for a retry.
-var retryBackoff = []time.Duration{50 * time.Millisecond}
-
 // newEnvNotify also takes the client of the webhook channel. Nil is the client
 // that refuses private addresses, which a test server on loopback is.
-func newEnvNotify(t *testing.T, hub engine.Hub, clock func() time.Time, pushOptions *push.Options, change func(*engine.Options), webhookClient *http.Client, backoff []time.Duration, apiOptions ...httpserver.APIOption) *env {
+func newEnvNotify(t *testing.T, hub engine.Hub, clock func() time.Time, pushOptions *push.Options, change func(*engine.Options), webhookClient *http.Client, apiOptions ...httpserver.APIOption) *env {
 	t.Helper()
 	pool, err := db.Connect(t.Context(), dbtest.NewMigrated(t))
 	if err != nil {
@@ -133,7 +130,7 @@ func newEnvNotify(t *testing.T, hub engine.Hub, clock func() time.Time, pushOpti
 	if pushService.Enabled() {
 		channels[notify.ChannelPush] = pushService
 	}
-	notifier := notify.New(notify.Options{Pool: pool, Channels: channels, Logger: logger, Interval: time.Hour, Backoff: backoff})
+	notifier := notify.New(notify.Options{Pool: pool, Channels: channels, Logger: logger, Interval: time.Hour, Backoff: noRetryBackoff})
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()

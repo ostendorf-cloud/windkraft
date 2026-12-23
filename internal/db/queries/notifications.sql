@@ -67,6 +67,9 @@ WHERE n.id = ANY(@ids::uuid[]) AND w.enabled
   -- The webhook of a user carries tasks only.
   AND n.kind <> 'runner_not_ready'
   AND (n.kind = 'done' OR n.audience = 'owner' OR u.notify_operator)
+-- One batch can hold several notifications for one user. Their deliveries get
+-- their write_order in this order.
+ORDER BY n.created_at, n.id
 ON CONFLICT DO NOTHING;
 
 -- name: MarkNotificationsExpanded :exec
@@ -235,5 +238,7 @@ DELETE FROM user_webhooks WHERE user_id = @user_id;
 SELECT status, COALESCE(delivered_at, last_attempt_at, created_at)::timestamptz AS at, last_error
 FROM notification_deliveries
 WHERE user_id = @user_id AND channel = 'webhook'
-ORDER BY created_at DESC, id DESC
+-- Deliveries from before the upgrade all have 0, so their times decide between
+-- them.
+ORDER BY write_order DESC, created_at DESC, id DESC
 LIMIT 1;

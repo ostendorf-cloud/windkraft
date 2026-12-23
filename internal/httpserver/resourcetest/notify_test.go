@@ -347,7 +347,7 @@ func (e *env) waitLastDelivery(t *testing.T, what string, ok func(*gen.WebhookDe
 
 func webhookEnv(t *testing.T, r *receiverOf) *env {
 	t.Helper()
-	return newEnvNotify(t, nil, nil, nil, nil, r.srv.Client(), retryBackoff)
+	return newEnvNotify(t, nil, nil, nil, nil, r.srv.Client())
 }
 
 func putWebhook(e *env, url string, enabled bool) *httptest.ResponseRecorder {
@@ -595,6 +595,10 @@ func TestWebhookReceivesTheNotificationsAndRetries(t *testing.T) {
 		t.Errorf("last delivery = %+v", last)
 	}
 
+	// A clock that stepped back gives the next delivery an earlier time than the
+	// first one. It is still the last delivery.
+	e.exec(`UPDATE notification_deliveries SET created_at = created_at + interval '1 hour'`)
+
 	// The receiver fails: the delivery waits for a retry and the card says why.
 	rcv.setStatus(http.StatusServiceUnavailable)
 	second := e.started(project.Id)
@@ -613,7 +617,8 @@ func TestWebhookReceivesTheNotificationsAndRetries(t *testing.T) {
 
 	// The receiver recovers: the retry is delivered, with the same delivery ID.
 	rcv.setStatus(http.StatusOK)
-	time.Sleep(100 * time.Millisecond) // The backoff of the test is 50 ms.
+	// The test makes the retry due itself and does not wait for the clock.
+	e.exec(`UPDATE notification_deliveries SET next_attempt_at = now() - interval '1 hour' WHERE status = 'pending'`)
 	e.notifier.Wake()
 	hits = rcv.waitHits(t, 3)
 	if hits[1].header.Get(notify.DeliveryHeader) != hits[2].header.Get(notify.DeliveryHeader) {

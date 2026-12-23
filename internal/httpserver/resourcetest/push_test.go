@@ -235,7 +235,7 @@ func TestPushRefusedByTheServiceKeepsTheSubscription(t *testing.T) {
 			t.Fatal("the refused send was not stored")
 		}
 	}
-	// Longer than the short backoff: a retry that is due by then would be sent.
+	// A retry that is wrongly due by then would be sent.
 	time.Sleep(100 * time.Millisecond)
 	if claimed, err := e.notifier.SendDue(t.Context()); err != nil || claimed != 0 {
 		t.Errorf("claimed = %d, %v, want none", claimed, err)

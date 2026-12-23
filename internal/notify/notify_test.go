@@ -229,6 +229,27 @@ func TestExpandTwiceMakesEachDeliveryOnce(t *testing.T) {
 	}
 }
 
+// The last delivery of a webhook is read by write_order, so one batch numbers
+// its deliveries in the order of their notifications.
+func TestDeliveriesOfOneBatchKeepTheOrderOfTheirNotifications(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.webhook(w.user(), true)
+	s := w.service(&fake{})
+	// The newer notification is stored first.
+	newer := w.clock.now()
+	w.notification(s, engine.NotifyNeedsPerson, newer)
+	w.notification(s, engine.NotifyDone, newer.Add(-time.Minute))
+	if err := s.Expand(t.Context()); err != nil {
+		t.Fatalf("Expand: %v", err)
+	}
+	got := w.count(`SELECT count(*) FROM notification_deliveries o, notification_deliveries n, notifications a, notifications b
+		WHERE a.id = o.notification_id AND b.id = n.notification_id AND a.created_at < b.created_at AND o.write_order < n.write_order`)
+	if got != 1 {
+		t.Errorf("pairs of deliveries in the order of their notifications = %d, want 1", got)
+	}
+}
+
 func TestPushIsOffWithoutTheChannel(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
