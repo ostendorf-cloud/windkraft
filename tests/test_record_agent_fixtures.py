@@ -87,7 +87,7 @@ class RecordTest(unittest.TestCase):
             out_dir = Path(tmp, "out")
             env = dict(os.environ, PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
             with mock.patch.dict(os.environ, env, clear=True):
-                path = recorder.record(
+                [path] = recorder.record(
                     recorder.AGENTS["codex"], "signed-out", False, out_dir, assume_yes=True
                 )
             data = path.read_bytes()
@@ -115,7 +115,7 @@ class RecordTest(unittest.TestCase):
             # mise.toml sets it for the whole repository: only the recorder may set it here.
             env.pop("AGY_CLI_DISABLE_AUTO_UPDATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
-                path = recorder.record(
+                [path] = recorder.record(
                     recorder.AGENTS["antigravity"],
                     "signed-out",
                     False,
@@ -130,6 +130,58 @@ class RecordTest(unittest.TestCase):
         with self.assertRaises(SystemExit) as raised:
             recorder.record(recorder.AGENTS["codex"], "quota-end", False, Path("unused"), True)
         self.assertIn("--signed-in", str(raised.exception))
+
+
+class ResumeRecordingTest(unittest.TestCase):
+    """The case headless-resume writes its two runs, which belong to one session."""
+
+    def record(self, tmp: str, first: str, second: str) -> Path:
+        bin_dir = Path(tmp, "bin")
+        bin_dir.mkdir()
+        fake_program(
+            bin_dir,
+            "codex",
+            'if [ "$1" = "--version" ]; then echo "codex-cli 9.9.9"; exit 0; fi\n'
+            """echo '{"type":"thread.started","thread_id":"t-1"}'\n"""
+            f'if [ "$2" = "resume" ]; then echo "{second}"; else echo "{first}"; fi\n',
+        )
+        out_dir = Path(tmp, "out")
+        env = dict(os.environ, PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+        with mock.patch.dict(os.environ, env, clear=True):
+            recorder.record(
+                recorder.AGENTS["codex"], "headless-resume", True, out_dir, assume_yes=True
+            )
+        return out_dir / "codex"
+
+    def test_writes_both_runs_with_one_session_and_their_own_commands(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = self.record(tmp, "first run", "second run")
+            for case, text in (("headless-run", b"first run"), ("headless-resume", b"second run")):
+                data = (out / f"{case}.bin").read_bytes()
+                self.assertIn(text, data)
+                self.assertEqual(recorder.thread_id(data), "t-1")
+                self.assertTrue((out / f"{case}.err").exists())
+                meta = json.loads((out / f"{case}.json").read_text(encoding="utf-8"))
+                self.assertEqual(meta["case"], case)
+                self.assertEqual("resume" in meta["command"], case == "headless-resume")
+                self.assertEqual("t-1" in meta["command"], case == "headless-resume")
+
+    def test_a_secret_in_either_run_leaves_no_file(self):
+        # The sanitizer removes what it knows, so the check after it is given a finding.
+        for name in ("first run", "second run"):
+
+            def found(data: bytes, secret: bytes = name.encode()) -> list[str]:
+                return ["token"] if secret in data else []
+
+            with (
+                self.subTest(name),
+                tempfile.TemporaryDirectory() as tmp,
+                mock.patch.object(recorder, "leftovers", found),
+            ):
+                with self.assertRaises(SystemExit) as raised:
+                    self.record(tmp, "first run", "second run")
+                self.assertIn("refused", str(raised.exception))
+                self.assertFalse(Path(tmp, "out").exists())
 
 
 class AntigravityHeadlessTest(unittest.TestCase):

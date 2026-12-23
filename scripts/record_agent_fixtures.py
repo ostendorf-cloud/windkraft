@@ -21,7 +21,8 @@ Two kinds of case exist:
 - Headless cases: `headless-signed-out` needs no sign-in. `headless-run`,
   `headless-resume` and `headless-quota-end` need a signed-in program and run
   without a person at the keys: `headless-resume` runs twice, the second time with
-  the session ID the first run printed, and `headless-quota-end` is started when the
+  the session ID the first run printed, and writes both runs: the first as `headless-run`,
+  so that the two recordings belong to one session. `headless-quota-end` is started when the
   quota of the program is spent.
 
 Every file is sanitized before it is written: e-mail addresses, tokens, the values in the
@@ -58,7 +59,7 @@ import termios
 import time
 import tty
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -346,8 +347,23 @@ def command_for(agent: Agent, case: str) -> list[str]:
     return [agent.binary, *agent.session_args]
 
 
-def record(agent: Agent, case: str, signed_in: bool, out_dir: Path, assume_yes: bool) -> Path:
-    """Records one case and returns the path of the .bin file."""
+@dataclass(frozen=True)
+class Run:
+    """One run of a program, as it is written to a fixture."""
+
+    case: str
+    argv: list[str]
+    out: bytes
+    err: bytes
+    code: int | None
+
+
+def record(agent: Agent, case: str, signed_in: bool, out_dir: Path, assume_yes: bool) -> list[Path]:
+    """Records one case and returns the paths of the .bin files it wrote.
+
+    The case `headless-resume` writes two: its first run is `headless-run`. Nothing is
+    written when one of the runs holds a secret.
+    """
     if shutil.which(agent.binary) is None:
         raise SystemExit(f"{agent.binary} is not on the PATH")
     headless = case in HEADLESS
@@ -374,7 +390,7 @@ def record(agent: Agent, case: str, signed_in: bool, out_dir: Path, assume_yes: 
             for name in list(env):
                 if name.endswith(("_API_KEY", "_TOKEN")):
                     del env[name]
-        raw_err = b""
+        runs: list[Run] = []
         if headless:
             # agy waits 60 seconds for a sign-in before it prints its error result.
             raw, raw_err, code = run_headless(
@@ -384,6 +400,7 @@ def record(agent: Agent, case: str, signed_in: bool, out_dir: Path, assume_yes: 
                 session = thread_id(raw)
                 if not session:
                     raise SystemExit("the first run printed no session ID to resume")
+                runs.append(Run("headless-run", argv, raw, raw_err, code))
                 argv = [
                     agent.binary,
                     *(a.replace("{session}", session) for a in agent.headless_resume_args),
@@ -394,32 +411,38 @@ def record(agent: Agent, case: str, signed_in: bool, out_dir: Path, assume_yes: 
             if guided:
                 print(f"\n{agent.name} / {case}: {GUIDED[case]}\nThe output is recorded.\n")
             raw, code = run_in_terminal(argv, env, str(work), seconds=8.0, relay=guided)
-    clean = sanitize(raw, home)
-    clean_err = sanitize(raw_err, home)
-    problems = leftovers(clean) + leftovers(clean_err)
-    if problems:
-        raise SystemExit(f"refused: {', '.join(problems)} left in the output of {case}")
-    if guided and not assume_yes and input("write the fixture? [y/N] ").strip().lower() != "y":
+            raw_err = b""
+        runs.append(Run(case, argv, raw, raw_err, code))
+    runs = [replace(r, out=sanitize(r.out, home), err=sanitize(r.err, home)) for r in runs]
+    for run in runs:
+        problems = leftovers(run.out) + leftovers(run.err)
+        if problems:
+            raise SystemExit(f"refused: {', '.join(problems)} left in the output of {run.case}")
+    question = "write the fixtures? [y/N] " if len(runs) > 1 else "write the fixture? [y/N] "
+    if guided and not assume_yes and input(question).strip().lower() != "y":
         raise SystemExit("not written")
     target = out_dir / agent.name
     target.mkdir(parents=True, exist_ok=True)
-    binary = target / f"{case}.bin"
-    binary.write_bytes(clean)
-    if headless:
-        binary.with_suffix(".err").write_bytes(clean_err)
-    meta = {
-        "agent": agent.name,
-        "case": case,
-        "version": version,
-        "command": [Path(argv[0]).name, *argv[1:]],
-        "home": "user" if guided else "empty",
-        "exit_code": code,
-        "bytes": len(clean),
-        **({"stderr_bytes": len(clean_err)} if headless else {}),
-        "recorded_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
-    }
-    binary.with_suffix(".json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
-    return binary
+    written = []
+    for run in runs:
+        binary = target / f"{run.case}.bin"
+        binary.write_bytes(run.out)
+        if headless:
+            binary.with_suffix(".err").write_bytes(run.err)
+        meta = {
+            "agent": agent.name,
+            "case": run.case,
+            "version": version,
+            "command": [Path(run.argv[0]).name, *run.argv[1:]],
+            "home": "user" if guided else "empty",
+            "exit_code": run.code,
+            "bytes": len(run.out),
+            **({"stderr_bytes": len(run.err)} if headless else {}),
+            "recorded_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        }
+        binary.with_suffix(".json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+        written.append(binary)
+    return written
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -447,8 +470,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         for case in cases:
             if args.automatic and case in HEADLESS and not agent.headless_args:
                 continue  # the agent has no headless start yet
-            path = record(agent, case, args.signed_in, args.out, args.yes)
-            print(f"wrote {path.relative_to(ROOT) if path.is_relative_to(ROOT) else path}")
+            for path in record(agent, case, args.signed_in, args.out, args.yes):
+                print(f"wrote {path.relative_to(ROOT) if path.is_relative_to(ROOT) else path}")
     return 0
 
 
