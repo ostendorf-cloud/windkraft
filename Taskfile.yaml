@@ -218,7 +218,8 @@ tasks:
   check:go-test-runner:
     desc: Tests of the runner on this system, with the race detector. CI runs it on macOS and Windows next to go-test on Linux. Tests that need a pseudo terminal are skipped on Windows.
     cmds:
-      - go test -race -count=1 ./cmd/runner/... ./internal/runner/...
+      # The tests of internal/runner/workspace take close to the default of 10 minutes on Windows.
+      - go test -race -count=1 -timeout 20m ./cmd/runner/... ./internal/runner/...
 
   check:runner-cross:
     desc: Builds the runner and the command line tool windkraft for every system a release ships, so a call that exists on one system only fails here
