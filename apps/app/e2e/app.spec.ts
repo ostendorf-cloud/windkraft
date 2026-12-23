@@ -495,10 +495,24 @@ test.describe('with a session', () => {
 
   test('at phone width an option is answered with a tap on its description', async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 740 })
+    // A long label with an unbroken word and a long description: neither may widen the page.
+    const label = `CSV with the column ${'averyveryunbrokenword'.repeat(5)}`
+    const description = 'Opens in every spreadsheet and keeps one row for each entry of the export. '.repeat(
+      4,
+    )
+    await page.route(`**/tasks/${taskId(4)}`, async (route) => {
+      if (route.request().resourceType() === 'document') return route.fallback()
+      const response = await route.fetch()
+      const task = await response.json()
+      for (const question of task.pending_request.questions) {
+        if (question.id === 'q3') question.options[0] = { label, description }
+      }
+      await route.fulfill({ response, json: task })
+    })
     await page.goto(`/en-US/inbox?task=${taskId(4)}`)
     const group = page.getByRole('group', { name: 'Export format' })
-    await group.getByText('Opens in every spreadsheet.').click()
-    await expect(group.getByRole('radio', { name: 'CSV' })).toBeChecked()
+    await group.getByText(description.trim()).click()
+    await expect(group.getByRole('radio', { name: label })).toBeChecked()
     const options = group.locator('[data-slot="field-label"]:has([role="radio"])')
     await expect(options).toHaveCount(2)
     for (const option of await options.all()) {

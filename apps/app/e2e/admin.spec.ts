@@ -905,6 +905,35 @@ test.describe('settings', () => {
     await expect(page.getByLabel('Away until')).toHaveValue('')
   })
 
+  test('quiet hours turn on again after times that could not be saved', async ({ page }) => {
+    await page.goto('/en-US/settings')
+    const quiet = page.getByRole('switch', { name: 'Quiet hours' })
+    await quiet.click()
+    await page.getByLabel('From').fill('07:00')
+    await page.getByRole('button', { name: 'Save quiet hours' }).click()
+    await expect(page.getByText('Choose two different times.')).toBeVisible()
+    await quiet.click()
+    await expect(page.getByLabel('From')).toBeHidden()
+    await quiet.click()
+    await expect(quiet).toBeChecked()
+    await expect(page.getByLabel('From')).toHaveValue('22:00')
+    await expect(page.getByLabel('To', { exact: true })).toHaveValue('07:00')
+  })
+
+  test('typed quiet hours stay when another notification setting is saved', async ({ page }) => {
+    await page.goto('/en-US/settings')
+    await page.getByRole('switch', { name: 'Quiet hours' }).click()
+    await page.getByLabel('From').fill('20:15')
+    const operator = page.getByRole('switch', { name: 'Also notify me about operator tasks' })
+    const reread = page.waitForResponse(
+      (r) => r.url().endsWith('/me/notifications') && r.request().method() === 'GET',
+    )
+    await operator.click()
+    await reread
+    await expect(operator).toBeChecked()
+    await expect(page.getByLabel('From')).toHaveValue('20:15')
+  })
+
   test('the webhook is created, shows its secret once, gets a new secret and is deleted', async ({
     page,
   }) => {

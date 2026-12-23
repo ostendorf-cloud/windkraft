@@ -13,12 +13,18 @@ const from = ref(defaultQuietHours.from)
 const to = ref(defaultQuietHours.to)
 const error = ref<string | null>(null)
 
+// The times last stored, which stay known while the switch is off.
+let saved = defaultQuietHours
+
+// Every read of the settings hands over a new object. The fields follow only a change of the stored
+// times, so another save keeps what the person has typed.
 watch(
-  () => props.hours,
-  (hours) => {
-    if (!hours) return
-    from.value = hours.from
-    to.value = hours.to
+  [() => props.hours?.from, () => props.hours?.to],
+  () => {
+    if (!props.hours) return
+    saved = { from: props.hours.from, to: props.hours.to }
+    from.value = saved.from
+    to.value = saved.to
   },
   { immediate: true },
 )
@@ -30,8 +36,16 @@ function store() {
 
 function toggle(on: boolean) {
   error.value = null
-  if (on) store()
-  else emit('save', null)
+  if (!on) {
+    emit('save', null)
+    return
+  }
+  // The fields are hidden while the switch is off, so times that cannot be saved are replaced.
+  if (!isQuietRange(from.value, to.value)) {
+    from.value = saved.from
+    to.value = saved.to
+  }
+  store()
 }
 </script>
 

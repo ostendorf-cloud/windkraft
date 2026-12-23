@@ -349,10 +349,19 @@ test.describe('notifications', () => {
   test('quiet hours are stored by the server', async ({ page }) => {
     await page.goto('/en-US/settings')
     const quiet = page.getByRole('switch', { name: 'Quiet hours' })
+    const switched = page.waitForResponse(
+      (r) => r.url().endsWith('/me/notifications') && r.request().method() === 'PUT',
+    )
     await quiet.click()
+    await switched
+    await expect(page.getByRole('button', { name: 'Save quiet hours' })).toBeEnabled()
     await page.getByLabel('From').fill('23:15')
+    // The switch has saved already and said so: wait for the answer to this save before the reload.
+    const stored = page.waitForResponse(
+      (r) => r.url().endsWith('/me/notifications') && r.request().method() === 'PUT',
+    )
     await page.getByRole('button', { name: 'Save quiet hours' }).click()
-    await expect(page.getByText('Quiet hours saved').first()).toBeVisible()
+    expect((await stored).status()).toBe(204)
     await page.reload()
     await expect(quiet).toBeChecked()
     await expect(page.getByLabel('From')).toHaveValue('23:15')
