@@ -141,18 +141,25 @@ describe.concurrent('repeat-start', { timeout: 60_000 }, () => {
     expect(result.code).not.toBe(0)
   })
 
+  // Another process can really take the port of either case. The fixture then does not get to its
+  // foreign server, and only the next attempt does.
   it('starts again when a foreign server answered for the server of the suite', async ({ expect }) => {
     const result = await suite({ REPEAT_CASE: 'foreign-once' })
     expect(result.stdout).toContain('is not a server of this run: another process took its port')
-    expect(result.output).not.toContain('EADDRINUSE')
-    expect(result.repeats[0]).toBe('2')
+    const at = result.stderr.indexOf('a foreign server answers')
+    expect(at).toBeGreaterThanOrEqual(0)
+    // From the foreign server on: its attempt ends in a repeat, without a failed bind.
+    const [foreignAttempt, ...later] = result.stderr.slice(at).split('A port was taken before')
+    expect(later.length).toBeGreaterThanOrEqual(1)
+    expect(foreignAttempt).not.toContain('EADDRINUSE')
     expect(result.stdout.match(/1 passed/g)).toHaveLength(1)
     expect(result.code).toBe(0)
   })
 
   it('runs no test against a foreign server without the wrapper', async ({ expect }) => {
     const result = await suite({ REPEAT_CASE: 'foreign-once' }, { wrapped: false })
-    expect(result.stdout).toContain('is not a server of this run')
+    // The message of the check, or of a failed bind when the port was really taken.
+    expect(portWasTaken(result.output)).toBe(true)
     expect(result.stdout).not.toMatch(/Running \d+ tests? using/)
     expect(result.code).not.toBe(0)
   })

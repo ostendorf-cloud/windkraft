@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 // The server of the fixture suite. REPEAT_CASE says how its start goes.
-import { writeFileSync } from 'node:fs'
+import { existsSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { runHeader, runId } from '../../../e2e/own-server.ts'
@@ -43,5 +43,10 @@ if (process.env.REPEAT_CASE === 'slow-start') {
 // listen() fails, so that Playwright does not take it for the running server.
 if (process.env.REPEAT_CASE === 'taken-once' && first()) await listen(404)
 // Answers like a foreign server and never binds one of its own, as while the own one still starts.
-if (process.env.REPEAT_CASE === 'foreign-once' && first()) await listen(200, {})
-else await listen()
+// Recorded only once it listens: when another process really has the port, the next attempt does
+// it again.
+if (process.env.REPEAT_CASE === 'foreign-once' && !existsSync(join(process.env.REPEAT_DIR!, 'started'))) {
+  await listen(200, {})
+  first()
+  console.error('a foreign server answers')
+} else await listen()
