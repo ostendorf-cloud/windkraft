@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"os"
 	"os/exec"
@@ -167,7 +168,11 @@ func DefaultOptions() Options {
 type Checker struct {
 	Exec Exec
 	Opts Options
+	// Logger takes the warnings of a check. nil discards them.
+	Logger *slog.Logger
 
+	// required is what one check knows about the required checks.
+	required *requiredList
 	// limit is set on the copy of the checker that runs one check.
 	limit *limiter
 	// kept is what the running merge remembers across its passes.
@@ -223,7 +228,7 @@ func (c *Checker) Run(ctx context.Context, req Request) (Result, error) {
 	limit.startTimeout(req.Timeout, cancel)
 	defer limit.stop()
 	// Every call of gh of this check goes through the limiter.
-	c = &Checker{Exec: limit.run, Opts: c.Opts, limit: limit}
+	c = &Checker{Exec: limit.run, Opts: c.Opts, Logger: c.Logger, limit: limit, required: &requiredList{}}
 
 	var res Result
 	switch req.Action {
@@ -248,16 +253,22 @@ func (c *Checker) Run(ctx context.Context, req Request) (Result, error) {
 		if limit.exhausted() {
 			detail += fmt.Sprintf(", not counting %s of waiting for the API limit of GitHub", limit.maxWait())
 		}
+		missing := c.required.timeoutLine()
+		if missing != "" {
+			detail = missing + " " + detail
+		}
 		if res.Detail != "" {
 			sep := "\n"
 			// Markdown reads a line right below a list as part of its last item.
-			if strings.HasPrefix(res.Detail[strings.LastIndex(res.Detail, "\n")+1:], "- ") {
+			// The names of missing checks must not share a line with red ones.
+			if missing != "" || strings.HasPrefix(res.Detail[strings.LastIndex(res.Detail, "\n")+1:], "- ") {
 				sep = "\n\n"
 			}
 			detail = res.Detail + sep + detail
 		}
-		return Result{Outcome: wire.OutcomeTimeout, Detail: detail}, nil
+		return Result{Outcome: wire.OutcomeTimeout, Detail: c.required.addTo(detail)}, nil
 	}
+	res.Detail = c.required.addTo(res.Detail)
 	return res, nil
 }
 
@@ -370,6 +381,8 @@ type redCheck struct {
 
 type verdict struct {
 	pending bool
+	// missing are the required checks that have not reported, sorted.
+	missing []string
 	// red is sorted by name.
 	red   []redCheck
 	total int
@@ -396,14 +409,16 @@ const restHint = "The token of gh on the runner cannot read the checks of this p
 
 var fullSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
-// verdict reads every check of the head commit, required or not. gh pr checks
-// comes first. When GitHub refuses its token, the checks come through REST instead.
-func (c *Checker) verdict(ctx context.Context, pr PullRequest, headSHA string) (verdict, error) {
+// verdict reads every check of the head commit, required or not, and names the
+// required checks of the base branch that are not among them. gh pr checks comes
+// first. When GitHub refuses its token, the checks come through REST instead.
+func (c *Checker) verdict(ctx context.Context, pr PullRequest, st prState) (verdict, error) {
+	required := c.requiredOf(ctx, pr, st.BaseRef)
 	source := sourceGH
 	list, err := c.listChecks(ctx, pr)
 	if errors.Is(err, errTokenCannotReadChecks) {
 		source = sourceREST
-		list, err = c.restChecks(ctx, pr, headSHA)
+		list, err = c.restChecks(ctx, pr, st.HeadSHA)
 	}
 	if err != nil {
 		return verdict{}, err
@@ -425,6 +440,33 @@ func (c *Checker) verdict(ctx context.Context, pr PullRequest, headSHA string) (
 	}
 	sort.Strings(seen)
 	v.seen = strings.Join(seen, "\x00")
+
+	reported := map[string]bool{}
+	for _, ch := range list {
+		reported[ch.Name] = true
+	}
+	// Through REST a check has the name of its workflow and a required check
+	// that of its job. The jobs matter only when nothing else is pending.
+	if source == sourceREST && len(required) > 0 {
+		if v.pending {
+			c.required.missing, c.required.unseen = nil, nil
+			return v, nil
+		}
+		var runs []workflowRun
+		for _, ch := range list {
+			if ch.run != 0 {
+				runs = append(runs, workflowRun{ID: ch.run})
+			}
+		}
+		names, err := c.jobNames(ctx, pr, runs)
+		if err != nil {
+			return verdict{}, err
+		}
+		for _, name := range names {
+			reported[name] = true
+		}
+	}
+	v.missing = c.required.compare(reported, source == sourceREST)
 	return v, nil
 }
 
@@ -734,13 +776,13 @@ func (c *Checker) ciStep(ctx context.Context, pr PullRequest, period *grace, w *
 		res, done = c.requestRepeat(ctx, pr, w)
 		return res, done, look, nil
 	}
-	v, err := c.verdict(ctx, pr, st.HeadSHA)
+	v, err := c.verdict(ctx, pr, st)
 	if err != nil {
 		return Result{}, false, look, err
 	}
-	look.seen = st.seen() + " " + v.seen
+	look.seen = st.seen() + " " + v.seen + " " + strings.Join(v.missing, "\x00")
 	switch {
-	case v.total == 0:
+	case v.total == 0 && len(v.missing) == 0:
 		waited := period.elapsed()
 		if waited >= c.Opts.NoChecksGrace {
 			if c.Opts.AllowMergeWithoutChecks {
@@ -750,7 +792,7 @@ func (c *Checker) ciStep(ctx context.Context, pr PullRequest, period *grace, w *
 		}
 		look.graceLeft = c.Opts.NoChecksGrace - waited
 		return Result{}, false, look, nil
-	case v.pending:
+	case v.pending, len(v.missing) > 0 && len(v.red) == 0:
 		return Result{}, false, look, nil
 	default:
 		res, done = c.settle(ctx, pr, st, v, w)
@@ -856,18 +898,18 @@ func (c *Checker) mergePass(ctx context.Context, pr PullRequest, rebase Rebase, 
 		return Result{Outcome: wire.OutcomeError, Detail: "GitHub did not name the head commit"}
 	}
 	if before == "" {
-		v, err := c.verdictAfterGrace(ctx, pr, st.HeadSHA)
+		v, err := c.verdictAfterGrace(ctx, pr, st)
 		if err != nil {
 			return failure(ctx, err)
 		}
-		if v.total == 0 && !c.Opts.AllowMergeWithoutChecks {
+		if v.total == 0 && len(v.missing) == 0 && !c.Opts.AllowMergeWithoutChecks {
 			return Result{Outcome: wire.OutcomeError, Detail: noChecksDetail}
 		}
-		if v.pending {
+		if v.pending || len(v.missing) > 0 {
 			// What follows must hold for the pull request as it is after the wait.
 			// The wait ends ok only when no check is red, also because a failed one
-			// passed on its repeat. A check that is red here, with none pending, is
-			// not repeated.
+			// passed on its repeat. A check that is red here, with none pending or
+			// missing, is not repeated.
 			fresh, _, res, done := c.waitForChecksOf(ctx, pr, st.HeadSHA, pushedDuringChecksDetail, onRepeat)
 			if done {
 				return res
@@ -1388,14 +1430,15 @@ func (c *Checker) squashMerge(ctx context.Context, pr PullRequest, st prState) R
 }
 
 // verdictAfterGrace reads the checks. A pull request without any check is
-// looked at again until the grace period ended, like in wait_for_ci.
-func (c *Checker) verdictAfterGrace(ctx context.Context, pr PullRequest, headSHA string) (verdict, error) {
+// looked at again until the grace period ended, like in wait_for_ci, unless a
+// required check is missing: that one is waited for in any case.
+func (c *Checker) verdictAfterGrace(ctx context.Context, pr PullRequest, st prState) (verdict, error) {
 	grace := c.startGrace()
 	pause := c.pauses()
 	for {
-		v, err := c.verdict(ctx, pr, headSHA)
+		v, err := c.verdict(ctx, pr, st)
 		left := c.Opts.NoChecksGrace - grace.elapsed()
-		if err != nil || v.total > 0 || left <= 0 {
+		if err != nil || v.total > 0 || len(v.missing) > 0 || left <= 0 {
 			return v, err
 		}
 		if !sleep(ctx, min(pause.next(v.seen), left)) {

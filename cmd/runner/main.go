@@ -206,7 +206,7 @@ func (a *app) run(cmd *cobra.Command, _ []string) error {
 	pre := preflight{required: cfg.RequiredPlugins, exec: exec, install: checks.OSExecTimeout(cfg.WorkDir, host.MiseTimeout)}
 	r := runner.New(runner.Options{
 		ConnectURL: url, AgentEnv: cfg.AgentEnv, ServerURL: strings.TrimRight(cfg.ServerURL, "/"), Token: cfg.Token, Policy: cfg.Policy, SpoolLimit: int64(cfg.MaxOutputMiB) << 20, Version: version, Workspace: ws, Adapters: adapters, Usage: cfg.Usage, RequireEnabledPlugins: cfg.RequireEnabledPlugins,
-		Checker: &checks.Checker{Exec: exec, Opts: checksOptions(cfg)},
+		Checker: &checks.Checker{Exec: exec, Opts: checksOptions(cfg), Logger: logger},
 		HostProblems: func(ctx context.Context) []string {
 			return append(host.Problems(ctx, exec), pre.helloProblems(ctx, adapters)...)
 		},
