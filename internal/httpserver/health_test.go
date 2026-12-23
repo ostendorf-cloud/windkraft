@@ -141,11 +141,12 @@ func TestRunFinishesRunningRequestsAfterTheSignal(t *testing.T) {
 	runDone := make(chan error, 1)
 	go func() { runDone <- httpserver.Run(ctx, nopLogger(), 5*time.Second, 0, lc, svc) }()
 
+	client := newClient(t)
 	get := func(path string) <-chan int {
 		out := make(chan int, 1)
 		go func() {
 			req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, base+path, nil)
-			resp, err := http.DefaultClient.Do(req)
+			resp, err := client.Do(req)
 			if err != nil {
 				out <- -1
 				return
@@ -213,7 +214,7 @@ func TestRunKeepsListeningDuringTheDrainDelay(t *testing.T) {
 		t.Fatalf("build request: %v", err)
 	}
 	req.Host = testHost
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := newClient(t).Do(req)
 	if err != nil {
 		t.Fatalf("readyz during the drain: %v", err)
 	}

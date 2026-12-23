@@ -36,7 +36,7 @@ func stream(ctx context.Context, t *testing.T, url string, cancel context.Cancel
 		t.Fatalf("build request: %v", err)
 	}
 	req.Host = testHost
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := newClient(t).Do(req)
 	if err != nil {
 		cancel()
 		t.Fatalf("connect: %v", err)

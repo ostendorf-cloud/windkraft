@@ -130,10 +130,10 @@ func newIncomingEnv(t *testing.T, o incomingOptions) *incomingEnv {
 			t.Fatalf("key: %v", err)
 		}
 		stub.SetApp("77", &key.PublicKey)
-		adapters = append(adapters, incoming.NewGitHub(incoming.GitHubOptions{AppID: "77", Key: key, WebhookSecret: githubSecret, APIURL: ghServer.URL}))
+		adapters = append(adapters, incoming.NewGitHub(incoming.GitHubOptions{AppID: "77", Key: key, WebhookSecret: githubSecret, APIURL: ghServer.URL, Client: ghServer.Client()}))
 	}
 	if o.linear {
-		adapters = append(adapters, incoming.NewLinear(incoming.LinearOptions{APIKey: "lin_key", WebhookSecret: linearSecret, APIURL: linServer.URL}))
+		adapters = append(adapters, incoming.NewLinear(incoming.LinearOptions{APIKey: "lin_key", WebhookSecret: linearSecret, APIURL: linServer.URL, Client: linServer.Client()}))
 	}
 	svc := incoming.New(incoming.Options{
 		Engine: eng, Adapters: adapters, Logger: logger, Backoff: []time.Duration{time.Millisecond, time.Millisecond},

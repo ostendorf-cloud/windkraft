@@ -403,7 +403,7 @@ func TestBodyReadDeadline(t *testing.T) {
 	}
 	done := make(chan result, 1)
 	go func() {
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := srv.Client().Do(req)
 		if err != nil {
 			done <- result{err: err}
 			return
@@ -566,7 +566,7 @@ func TestBodyDeadlineDoesNotBoundTheHandler(t *testing.T) {
 		req.Host = testHost
 		req.Header.Set("Origin", testOrigin)
 		req.Header.Set("Content-Type", "application/json")
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := srv.Client().Do(req)
 		if err != nil {
 			t.Fatalf("%s %s: %v", method, path, err)
 		}

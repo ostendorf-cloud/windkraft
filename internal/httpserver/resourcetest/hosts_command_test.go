@@ -27,7 +27,8 @@ import (
 // commandEnv is a server with hosts, a runner hub and an address a service can connect to.
 type commandEnv struct {
 	*env
-	url string
+	url    string
+	client *http.Client
 }
 
 func newCommandEnv(t *testing.T) *commandEnv {
@@ -68,7 +69,7 @@ func newCommandEnv(t *testing.T) *commandEnv {
 	e.api.Hosts().SetHub(hub)
 	e.api.Hosts().SetCommand("1.2.3", srv.URL)
 	hub.SetHosts(e.api.Hosts())
-	return &commandEnv{env: e, url: srv.URL}
+	return &commandEnv{env: e, url: srv.URL, client: srv.Client()}
 }
 
 // fakeRemote runs the commands of the service on a host in memory.
@@ -215,7 +216,7 @@ func TestEnrollmentEndsAndTwoRequestsGetOneHost(t *testing.T) {
 		go func() {
 			req, _ := http.NewRequestWithContext(context.Background(), http.MethodPost, e.url+"/v1/host-enrollments", bytes.NewReader(nil))
 			req.Header.Set("Authorization", "Bearer "+tok)
-			resp, err := http.DefaultClient.Do(req)
+			resp, err := e.client.Do(req)
 			if err != nil {
 				results <- 0
 				return
