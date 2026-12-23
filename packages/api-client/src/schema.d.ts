@@ -1252,8 +1252,8 @@ export interface paths {
          *     the pending request. Another ID is answered with `conflict`. For the
          *     kind `answers` every question needs an answer. The comment and the
          *     answers become a comment on the task. An approval of a step with
-         *     `person_only` needs a session: an API token is answered with
-         *     `session_required`, for `approve` and for `reject`.
+         *     `person_only` needs a session: an API token and the orchestrator are
+         *     answered with `session_required`, for `approve` and for `reject`.
          */
         post: operations["respondToTask"];
         delete?: never;
@@ -1394,8 +1394,8 @@ export interface paths {
          * @description Valid in `needs_attention`. Puts the task on the given step and resets
          *     the failure count and the visit count of that step. A move past a step
          *     with `person_only`, from that step or an earlier one to a later one,
-         *     needs a session: an API token is answered with `session_required`.
-         *     The orchestrator gets `403` when the move would get the task past a step that waits for a person, or take it off one.
+         *     needs a session: an API token and the orchestrator are answered with
+         *     `session_required`. The orchestrator also gets `403` when the move would get the task past a step that waits for a person, or take it off one.
          */
         post: operations["moveTask"];
         delete?: never;

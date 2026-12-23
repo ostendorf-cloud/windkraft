@@ -144,9 +144,9 @@ func (g *Gate) planCreate(_ context.Context, _ *engine.Tx, a Action) (plan, erro
 	if err != nil {
 		return plan{}, err
 	}
-	// An entry step could skip triage and plan.
-	if body.AskLevel != nil || body.Branch != nil || body.EntryStepKey != nil {
-		return plan{}, closed("A task of the orchestrator takes no ask_level, branch or entry_step_key.")
+	// An entry step or another workflow could skip triage and plan.
+	if body.AskLevel != nil || body.Branch != nil || body.EntryStepKey != nil || body.WorkflowId != nil {
+		return plan{}, closed("A task of the orchestrator takes no ask_level, branch, entry_step_key or workflow_id.")
 	}
 	return plan{key: gen.KeyTasks, perform: func(ctx context.Context, tx *engine.Tx, actor engine.Actor) (performed, error) {
 		out, err := task.CreateAndLoad(ctx, tx, actor, body)
@@ -439,6 +439,10 @@ func (g *Gate) planRespond(ctx context.Context, tx *engine.Tx, a Action) (plan, 
 	if idx < 0 {
 		return plan{}, problem.InvalidState("The step does not exist any more")
 	}
+	// No authority reaches a step that only a person answers (decisions/0010).
+	if workflow.PersonOnly(steps[idx]) {
+		return plan{}, problem.ErrSessionRequired
+	}
 	key, ok := keyOfStep(steps[idx])
 	if !ok {
 		return plan{}, problem.InvalidState("The task does not wait on a human step")
@@ -473,6 +477,9 @@ func checkMove(ctx context.Context, tx *engine.Tx, row sqlcgen.Task, to string) 
 		return err
 	}
 	m := engine.Move{CreatedBy: snap.CreatedBy, Questions: snap.QuestionCount, Entry: snap.EntryStepKey, From: snap.StepKey, To: to}
+	if engine.PassesPersonStep(steps, snap.StepKey, to) {
+		return problem.ErrSessionRequired
+	}
 	if m.PassesPerson(steps) {
 		return errPassesPerson
 	}

@@ -361,9 +361,9 @@ func (g *Gate) Accept(ctx context.Context, id, person uuid.UUID) (gen.Orchestrat
 			return err
 		}
 		p, err := g.plan(ctx, tx, a)
-		if errors.Is(err, errPassesPerson) {
+		if errors.Is(err, errPassesPerson) || errors.Is(err, problem.ErrSessionRequired) {
 			// The task went on since. Not the authority refuses it.
-			return problem.InvalidState("The task moved since the proposal: the move now passes a step that a person decides on")
+			return problem.InvalidState("The task moved since the proposal: it now needs a step that a person decides on")
 		}
 		if err != nil {
 			return err

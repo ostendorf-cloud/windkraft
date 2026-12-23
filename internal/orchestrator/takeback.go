@@ -204,7 +204,7 @@ func restoreCanceled(ctx context.Context, tx *engine.Tx, l sqlcgen.OrchestratorL
 	ask := gen.AskLevel(old.AskLevel)
 	row, err := task.Create(ctx, tx, engine.Person(&req.person), gen.TaskCreate{
 		ProjectId: old.ProjectID, Title: old.Title, Description: &old.Description, Priority: &priority, AskLevel: &ask,
-		TargetRelease: old.TargetRelease, State: &state,
+		TargetRelease: old.TargetRelease, State: &state, WorkflowId: old.WorkflowID,
 	})
 	if err != nil {
 		return nil, err
