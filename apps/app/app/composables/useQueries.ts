@@ -913,6 +913,39 @@ export function useApiTokensQuery() {
   })
 }
 
+/** The mode, the authority and the token of the orchestrator, without the token value. */
+export function useOrchestratorQuery() {
+  const { $api } = useNuxtApp()
+  return useQuery({
+    key: () => ['orchestrator'],
+    query: async ({ signal }) => body(await $api.GET('/orchestrator', { signal })),
+  })
+}
+
+export interface OrchestratorLogFilters {
+  state?: Schemas['OrchestratorEntryState']
+  key?: Schemas['OrchestratorKey']
+}
+
+/** The log of the orchestrator, newest first. `all` reads every page: no proposal stays out of sight. */
+export function useOrchestratorLogQuery(
+  filters: MaybeRefOrGetter<OrchestratorLogFilters>,
+  options: { all?: boolean } = {},
+) {
+  const { $api } = useNuxtApp()
+  return useCursorList<Schemas['OrchestratorLogEntry'], Schemas['OrchestratorLogList']>(
+    () => ['orchestrator-log', { ...toValue(filters) }],
+    async (cursor, signal) =>
+      body(
+        await $api.GET('/orchestrator/log', {
+          params: { query: { ...toValue(filters), limit: 50, ...(cursor ? { cursor } : {}) } },
+          signal,
+        }),
+      ),
+    options,
+  )
+}
+
 /** The number of items that wait for a person, for the badge of the navigation. */
 export function useInboxCountQuery() {
   const { $api } = useNuxtApp()

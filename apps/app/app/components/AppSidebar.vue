@@ -12,6 +12,7 @@ import {
   Lightbulb,
   ListChecks,
   Milestone,
+  Navigation,
   Plug,
   Server,
   Terminal,
@@ -23,12 +24,15 @@ const route = useRoute()
 const localePath = useLocalePath()
 const inboxCount = useInboxCountQuery()
 const incomingCount = useIncomingCountQuery()
+const orchestrator = useOrchestratorQuery()
+const proposals = computed(() => orchestrator.data.value?.open_proposals ?? 0)
 
 const items = [
   { to: '/', icon: LayoutDashboard, labelKey: 'nav.overview' },
   { to: '/initiatives', icon: Lightbulb, labelKey: 'nav.initiatives' },
   { to: '/inbox', icon: Inbox, labelKey: 'nav.inbox' },
   { to: '/incoming', icon: ArrowDownToLine, labelKey: 'nav.incoming' },
+  { to: '/orchestrator', icon: Navigation, labelKey: 'nav.orchestrator' },
   { to: '/tasks', icon: ListChecks, labelKey: 'nav.tasks' },
   { to: '/board', icon: Columns3, labelKey: 'nav.board' },
   { to: '/releases', icon: Milestone, labelKey: 'nav.releases' },
@@ -89,6 +93,12 @@ function active(path: string): boolean {
                   "
                 >
                   {{ incomingCount.data.value }}
+                </UiSidebarMenuBadge>
+                <UiSidebarMenuBadge
+                  v-if="item.to === '/orchestrator' && proposals > 0"
+                  :aria-label="t('nav.proposalCount', { count: proposals }, proposals)"
+                >
+                  {{ proposals }}
                 </UiSidebarMenuBadge>
               </UiSidebarMenuItem>
             </UiSidebarMenu>

@@ -1,0 +1,148 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+// The orchestrator of the mock API. It starts off with an empty log. `/__mock/orchestrator` turns it
+// on with a proposal and two performed actions on a task with a long, unbroken title.
+import type { components } from '@windkraft/api-client'
+
+type Schemas = components['schemas']
+type Entry = Schemas['OrchestratorLogEntry']
+
+export const longTitle = 'Unbroken'.repeat(24)
+
+const at = '2026-12-20T09:00:00Z'
+const eid = (n: number) => `0192f0a0-0000-7000-8000-${String(900 + n).padStart(12, '0')}`
+
+function authority(stored: Map<string, Schemas['OrchestratorAuthorityMode']>) {
+  const rows: [Schemas['OrchestratorKey'], Schemas['OrchestratorAuthorityMode'], string[]][] = [
+    ['tasks', 'alone', ['alone', 'ask', 'never']],
+    ['plan', 'alone', ['alone', 'ask', 'never']],
+    ['limits', 'ask', ['ask', 'never']],
+    ['confirm_action', 'ask', ['ask']],
+  ]
+  return rows.map(([key, def, allowed]) => ({
+    key,
+    mode: stored.get(key) ?? def,
+    default: def,
+    allowed: allowed as Schemas['OrchestratorAuthorityMode'][],
+    fixed: allowed.length === 1,
+  }))
+}
+
+function entry(n: number, extra: Partial<Entry>): Entry {
+  return {
+    id: eid(n),
+    source: 'external',
+    key: 'tasks',
+    operation: 'updateTask',
+    task: { id: eid(50), number: 7, project_id: eid(60), title: longTitle },
+    workflow_id: null,
+    run_id: null,
+    request: {},
+    before: null,
+    result: null,
+    reason: 'The review asked for it. <b>Not markup</b>',
+    state: 'done',
+    detail: null,
+    decided_by: null,
+    decided_at: null,
+    comment: null,
+    created_at: at,
+    take_back: { possible: true, reason: null, comment_required: false, confirm_required: false },
+    ...extra,
+  }
+}
+
+const noWayBack = (reason: NonNullable<Schemas['OrchestratorTakeBack']['reason']>) => ({
+  possible: false,
+  reason,
+  comment_required: false,
+  confirm_required: false,
+})
+
+export function createOrchestrator(user: Schemas['User']) {
+  let mode: Schemas['OrchestratorMode'] = 'off'
+  let token: Schemas['OrchestratorToken'] | null = null
+  let entries: Entry[] = []
+  const stored = new Map<string, Schemas['OrchestratorAuthorityMode']>()
+
+  const view = (): Schemas['Orchestrator'] => ({
+    mode,
+    authority: authority(stored),
+    token,
+    open_proposals: entries.filter((e) => e.state === 'proposed').length,
+  })
+
+  function reset() {
+    mode = 'off'
+    token = null
+    entries = []
+    stored.clear()
+  }
+
+  function fill() {
+    mode = 'external'
+    entries = [
+      entry(1, {
+        key: 'limits',
+        state: 'proposed',
+        request: { limits: { runs: 20, cost_usd: null, run_seconds: null } },
+        before: { limits: { runs: 10, cost_usd: null, run_seconds: null } },
+        take_back: noWayBack('not_done'),
+      }),
+      entry(2, {
+        key: 'plan',
+        operation: 'respondToTask',
+        request: { outcome: 'approve' },
+        before: { step_key: 'plan_approval', step_name: 'Approve plan', kind: 'approval', target: 'plan' },
+        take_back: { possible: true, reason: null, comment_required: true, confirm_required: false },
+      }),
+      entry(3, {
+        operation: 'createComment',
+        request: { body: 'Noted.' },
+        take_back: noWayBack('no_way_back'),
+      }),
+    ]
+  }
+
+  function decide(id: string, what: string, comment: string | null) {
+    const found = entries.find((e) => e.id === id)
+    if (!found) return null
+    found.state = what === 'accept' ? 'done' : what === 'decline' ? 'declined' : 'taken_back'
+    found.decided_by = user
+    found.decided_at = at
+    found.comment = comment
+    found.take_back = noWayBack(what === 'accept' ? 'no_way_back' : 'not_done')
+    return { status: 200, body: found }
+  }
+
+  function route(method: string, path: string, query: URLSearchParams, input: Record<string, unknown>) {
+    if (path === '/v1/orchestrator') {
+      if (method === 'PATCH') {
+        const update = input as Schemas['OrchestratorUpdate']
+        if (update.mode) mode = update.mode
+        for (const a of update.authority ?? []) stored.set(a.key, a.mode)
+      }
+      return { status: 200, body: view() }
+    }
+    if (path === '/v1/orchestrator/token') {
+      if (method === 'DELETE') {
+        token = null
+        return { status: 204 }
+      }
+      token = { created_at: at, created_by: user.github_login, last_used_at: null }
+      return { status: 201, body: { token: `wko_${'m'.repeat(43)}`, orchestrator_token: token } }
+    }
+    if (path === '/v1/orchestrator/log' && method === 'GET') {
+      const state = query.get('state')
+      const key = query.get('key')
+      const items = entries.filter((e) => (!state || e.state === state) && (!key || e.key === key))
+      return { status: 200, body: { items, next_cursor: null } }
+    }
+    const decision = /^\/v1\/orchestrator\/log\/([^/]+)\/(accept|decline|take-back)$/.exec(path)
+    if (decision && method === 'POST')
+      return decide(decision[1] ?? '', decision[2] ?? '', (input.comment as string | undefined) ?? null)
+    return null
+  }
+
+  return { reset, fill, route }
+}

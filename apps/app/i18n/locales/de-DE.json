@@ -23,7 +23,9 @@
     "releases": "Releases",
     "activity": "Aktivität",
     "incoming": "Eingang",
-    "incomingCount": "{count} Issue wartet auf eine Entscheidung | {count} Issues warten auf eine Entscheidung"
+    "incomingCount": "{count} Issue wartet auf eine Entscheidung | {count} Issues warten auf eine Entscheidung",
+    "orchestrator": "Orchestrator",
+    "proposalCount": "{count} Vorschlag wartet auf dich | {count} Vorschläge warten auf dich"
   },
   "preferences": {
     "language": "Sprache",
@@ -336,7 +338,9 @@
       "reopened": "Wieder geöffnet von:",
       "retried": "Erneut versucht von:",
       "moved": "Zu diesem Schritt verschoben von:",
-      "task_not_created": "Das Ergebnis nannte ein Projekt, das es nicht gibt, deshalb bleibt die Aufgabe eine Notiz."
+      "task_not_created": "Das Ergebnis nannte ein Projekt, das es nicht gibt, deshalb bleibt die Aufgabe eine Notiz.",
+      "restored_as": "Eine Handlung des Orchestrators wurde zurückgenommen. Die neue Aufgabe ist",
+      "restored_from": "Diese Aufgabe ersetzt eine abgebrochene:"
     },
     "usage": {
       "title": "Verbrauch",
@@ -2431,7 +2435,8 @@
       "search": "Nach Nummer, Titel oder Beschreibung suchen",
       "none": "Keine offene Aufgabe passt.",
       "hint": "Wähle die Aufgaben, die zuerst erledigt sein müssen. Diese Aufgabe wartet dann vor der Umsetzung und startet von selbst. Bleibt das Feld leer, wartet sie auf keine Aufgabe."
-    }
+    },
+    "byOrchestrator": "Vom Orchestrator hinzugefügt"
   },
   "reports": {
     "title": "Wiederholte Meldungen",
@@ -2533,6 +2538,160 @@
       "authorsHintGithub": "GitHub-Logins, einer pro Zeile oder durch Kommas getrennt.",
       "authorsHintLinear": "E-Mail-Adressen von Linear-Nutzern, eine pro Zeile oder durch Kommas getrennt.",
       "enabled": "Diese Quelle lesen"
+    }
+  },
+  "orchestrator": {
+    "name": "Orchestrator",
+    "mode": {
+      "off": "Aus",
+      "built-in": "Eingebaut",
+      "external": "Externe Sitzung"
+    },
+    "key": {
+      "tasks": "Aufgaben anlegen und ändern, kommentieren und Zielreleases setzen",
+      "triage": "Bei der Sichtung entscheiden",
+      "plan": "Pläne freigeben und zurückgeben",
+      "answers": "Fragen von Agenten beantworten",
+      "pass_on": "Eine Anfrage an dich weiterreichen",
+      "cancel": "Aufgaben abbrechen",
+      "runs": "Läufe stoppen, Aufgaben wiederholen, verschieben, neu binden und trotzdem starten",
+      "step_settings": "Zeitlimit und Konto eines Schritts ändern",
+      "limits": "Limits und Budgets erhöhen oder entfernen",
+      "confirm_action": "Bestätigen, dass eine Handlung von dir erledigt ist"
+    },
+    "authority": {
+      "alone": "Allein",
+      "ask": "Erst fragen",
+      "never": "Nie"
+    },
+    "state": {
+      "proposed": "Wartet auf dich",
+      "done": "Erledigt",
+      "declined": "Abgelehnt",
+      "refused": "Verweigert",
+      "failed": "Fehlgeschlagen",
+      "taken_back": "Zurückgenommen"
+    },
+    "noWayBack": {
+      "not_done": "Es wurde nichts getan, also gibt es nichts zurückzunehmen.",
+      "no_way_back": "Diese Handlung lässt sich nicht zurücknehmen.",
+      "task_finished": "Die Aufgabe ist beendet, deshalb bleibt die Handlung bestehen.",
+      "task_in_backlog": "Die Aufgabe liegt im Backlog. Starte sie zuerst und nimm die Handlung dann zurück.",
+      "merged": "Die Arbeit ist gemergt, deshalb bleibt die Handlung bestehen.",
+      "step_not_agent": "Der Workflow hat keinen Agentenschritt, zu dem die Aufgabe zurück kann."
+    },
+    "operation": {
+      "createTask": "Aufgabe anlegen",
+      "createComment": "Kommentar hinzufügen",
+      "updateTask": "Aufgabe ändern",
+      "setTargetRelease": "Zielrelease setzen",
+      "respondToTask": "Anfrage beantworten",
+      "escalateTask": "An dich weiterreichen",
+      "cancelTask": "Aufgabe abbrechen",
+      "retryTask": "Schritt wiederholen",
+      "moveTask": "Aufgabe verschieben",
+      "rebindTask": "Aufgabe an einen anderen Runner binden",
+      "startTaskAnyway": "Aufgabe trotzdem starten",
+      "stopRun": "Lauf stoppen",
+      "replaceWorkflow": "Schritte eines Workflows ändern",
+      "replaceBudgets": "Budgets ändern"
+    },
+    "field": {
+      "title": "Titel",
+      "description": "Beschreibung",
+      "priority": "Priorität",
+      "blocked_by": "Wartet auf",
+      "limits": "Limits",
+      "project_id": "Projekt",
+      "state": "Status",
+      "target_release": "Zielrelease",
+      "body": "Kommentar",
+      "outcome": "Ergebnis",
+      "comment": "Kommentar",
+      "reason": "Begründung",
+      "step_key": "Schritt",
+      "step": "Schritt",
+      "runner_id": "Runner",
+      "answer": "Antwort",
+      "monthly_usd": "Monatsbudget in USD",
+      "daily_usd": "Tagesbudget in USD",
+      "timeout_seconds": "Zeitlimit in Sekunden",
+      "account": "Konto",
+      "other": "Feld"
+    },
+    "settings": {
+      "text": "Wähle, ob eine Sitzung außerhalb von windkraft mit eigenem Token handelt und was sie darf. Jede Handlung wird mit ihrer Begründung protokolliert.",
+      "mode": "Modus",
+      "modeHint": "Wähle „Externe Sitzung“, damit das Token funktioniert. Bei „Aus“ wird jede Anfrage damit abgewiesen.",
+      "saved": "Orchestrator gespeichert",
+      "authority": "Befugnisse",
+      "authorityText": "Wähle für jede Art von Handlung, ob der Orchestrator sie allein ausführt, dir zur Annahme vorschlägt oder nie ausführt.",
+      "fixed": "{mode}, fest",
+      "person": "Alles andere bleibt bei einer Person, darunter: ein Limit senken, die Rückfragestufe und der Branch einer Aufgabe, Anweisungen und Regeln eines Workflows, Projekte, Runner, Konten, Tokens und diese Einstellungen.",
+      "log": "Vorschläge und Protokoll anzeigen",
+      "token": {
+        "title": "Token",
+        "text": "Erstelle das eine Token und gib es der externen Sitzung. Ein neues Token ersetzt das alte.",
+        "none": "Es gibt kein Token.",
+        "create": "Token erstellen",
+        "replace": "Token ersetzen",
+        "revoke": "Token widerrufen",
+        "replaceTitle": "Token des Orchestrators ersetzen?",
+        "revokeTitle": "Token des Orchestrators widerrufen?",
+        "lost": "Das aktuelle Token funktioniert sofort nicht mehr.",
+        "created": "Token erstellt",
+        "revoked": "Token widerrufen",
+        "dialogTitle": "Token des Orchestrators",
+        "dialogHint": "Kopiere das Token jetzt. Es wird nur einmal angezeigt."
+      }
+    },
+    "proposals": "Wartet auf dich",
+    "log": "Protokoll",
+    "noLog": "Noch ist nichts protokolliert.",
+    "noMatch": "Kein Eintrag passt zu den Filtern.",
+    "filter": {
+      "state": "Status",
+      "key": "Art der Handlung",
+      "allStates": "Alle Status",
+      "allKeys": "Alle Arten"
+    },
+    "empty": {
+      "title": "Noch keine Handlung des Orchestrators",
+      "off": "Der Orchestrator ist aus. Schalte ihn in den Einstellungen ein und erstelle sein Token.",
+      "on": "Was der Orchestrator tut und vorschlägt, erscheint hier.",
+      "action": "Einstellungen öffnen"
+    },
+    "entry": {
+      "reason": "Begründung:",
+      "before": "Vorher:",
+      "after": "Nachher:",
+      "removed": "entfernt",
+      "decidedBy": "Entschieden von {name}.",
+      "accept": "Vorschlag annehmen",
+      "decline": "Vorschlag ablehnen",
+      "takeBack": "Handlung zurücknehmen",
+      "accepted": "Vorschlag angenommen",
+      "declined": "Vorschlag abgelehnt",
+      "takenBack": "Handlung zurückgenommen",
+      "never": "Die Befugnis für diese Art von Handlung steht auf „Nie“. Ändere sie in den Einstellungen oder lehne den Vorschlag ab."
+    },
+    "accept": {
+      "title": "Diesen Vorschlag annehmen?",
+      "text": "Er beendet laufende Arbeit von {name}."
+    },
+    "decline": {
+      "title": "Vorschlag ablehnen",
+      "text": "Es wird nichts ausgeführt. Der Eintrag bleibt im Protokoll.",
+      "comment": "Kommentar (optional)"
+    },
+    "takeBack": {
+      "title": "Handlung zurücknehmen",
+      "comment": "Was der Agent anders machen soll",
+      "step": "Die Aufgabe geht zum früheren Agentenschritt zurück. Ein laufender Lauf oder Check wird gestoppt, und der Agent liest deinen Kommentar.",
+      "createdTask": "Die angelegte Aufgabe wird abgebrochen.",
+      "startedTask": "Ein Lauf der angelegten Aufgabe hat schon begonnen. Der Abbruch der Aufgabe stoppt ihn.",
+      "canceledTask": "Im Backlog entsteht eine neue Aufgabe mit demselben Inhalt. Die abgebrochene bleibt abgebrochen.",
+      "values": "Die Werte von vor der Handlung kommen zurück, außer jemand hat sie seitdem geändert."
     }
   }
 }

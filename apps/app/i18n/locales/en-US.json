@@ -23,7 +23,9 @@
     "releases": "Releases",
     "activity": "Activity",
     "incoming": "Incoming",
-    "incomingCount": "{count} issue waits for a decision | {count} issues wait for a decision"
+    "incomingCount": "{count} issue waits for a decision | {count} issues wait for a decision",
+    "orchestrator": "Orchestrator",
+    "proposalCount": "{count} proposal waits for you | {count} proposals wait for you"
   },
   "preferences": {
     "language": "Language",
@@ -336,7 +338,9 @@
       "reopened": "Reopened by:",
       "retried": "Retried by:",
       "moved": "Moved to this step by:",
-      "task_not_created": "The result named a project that does not exist, so the task stays a note."
+      "task_not_created": "The result named a project that does not exist, so the task stays a note.",
+      "restored_as": "An action of the orchestrator was taken back. The new task is",
+      "restored_from": "This task takes the place of a canceled one:"
     },
     "usage": {
       "title": "Usage",
@@ -2431,7 +2435,8 @@
       "search": "Search by number, title or description",
       "none": "No open task matches.",
       "hint": "Choose the tasks that have to be done first. This task then waits before it is implemented and starts by itself. Leave it empty and it waits for no task."
-    }
+    },
+    "byOrchestrator": "Added by the orchestrator"
   },
   "reports": {
     "title": "Repeated reports",
@@ -2533,6 +2538,160 @@
       "authorsHintGithub": "GitHub logins, one per line or separated by commas.",
       "authorsHintLinear": "Email addresses of Linear users, one per line or separated by commas.",
       "enabled": "Read this source"
+    }
+  },
+  "orchestrator": {
+    "name": "Orchestrator",
+    "mode": {
+      "off": "Off",
+      "built-in": "Built in",
+      "external": "Outside session"
+    },
+    "key": {
+      "tasks": "Create and change tasks, comment and set target releases",
+      "triage": "Decide at triage",
+      "plan": "Approve plans and send them back",
+      "answers": "Answer questions of agents",
+      "pass_on": "Pass a request on to you",
+      "cancel": "Cancel tasks",
+      "runs": "Stop runs, retry, move, rebind and start tasks anyway",
+      "step_settings": "Change the time limit and account of a step",
+      "limits": "Raise or remove limits and budgets",
+      "confirm_action": "Confirm that an action of yours is done"
+    },
+    "authority": {
+      "alone": "Alone",
+      "ask": "Ask first",
+      "never": "Never"
+    },
+    "state": {
+      "proposed": "Waits for you",
+      "done": "Done",
+      "declined": "Declined",
+      "refused": "Refused",
+      "failed": "Failed",
+      "taken_back": "Taken back"
+    },
+    "noWayBack": {
+      "not_done": "Nothing was done, so there is nothing to take back.",
+      "no_way_back": "This action cannot be taken back.",
+      "task_finished": "The task is finished, so the action stays.",
+      "task_in_backlog": "The task is in the backlog. Start it first, then take the action back.",
+      "merged": "The work is merged, so the action stays.",
+      "step_not_agent": "The workflow has no agent step to go back to."
+    },
+    "operation": {
+      "createTask": "Create a task",
+      "createComment": "Add a comment",
+      "updateTask": "Change a task",
+      "setTargetRelease": "Set the target release",
+      "respondToTask": "Answer a request",
+      "escalateTask": "Pass on to you",
+      "cancelTask": "Cancel a task",
+      "retryTask": "Retry a step",
+      "moveTask": "Move a task",
+      "rebindTask": "Bind a task to another runner",
+      "startTaskAnyway": "Start a task anyway",
+      "stopRun": "Stop a run",
+      "replaceWorkflow": "Change steps of a workflow",
+      "replaceBudgets": "Change budgets"
+    },
+    "field": {
+      "title": "Title",
+      "description": "Description",
+      "priority": "Priority",
+      "blocked_by": "Waits for",
+      "limits": "Limits",
+      "project_id": "Project",
+      "state": "State",
+      "target_release": "Target release",
+      "body": "Comment",
+      "outcome": "Outcome",
+      "comment": "Comment",
+      "reason": "Reason",
+      "step_key": "Step",
+      "step": "Step",
+      "runner_id": "Runner",
+      "answer": "Answer",
+      "monthly_usd": "Monthly budget in USD",
+      "daily_usd": "Daily budget in USD",
+      "timeout_seconds": "Time limit in seconds",
+      "account": "Account",
+      "other": "Field"
+    },
+    "settings": {
+      "text": "Choose whether a session outside of windkraft acts with its own token, and what it may do. Every action is logged with its reason.",
+      "mode": "Mode",
+      "modeHint": "Choose \"Outside session\" to let the token work. With \"Off\" every request with it is refused.",
+      "saved": "Orchestrator saved",
+      "authority": "Authority",
+      "authorityText": "Choose for each kind of action whether the orchestrator does it alone, proposes it for you to accept, or never does it.",
+      "fixed": "{mode}, fixed",
+      "person": "Everything else stays with a person, among it: lowering a limit, the ask level and branch of a task, instructions and rules of a workflow, projects, runners, accounts, tokens and these settings.",
+      "log": "Show proposals and log",
+      "token": {
+        "title": "Token",
+        "text": "Create the one token and give it to the outside session. A new token replaces the old one.",
+        "none": "There is no token.",
+        "create": "Create token",
+        "replace": "Replace token",
+        "revoke": "Revoke token",
+        "replaceTitle": "Replace the token of the orchestrator?",
+        "revokeTitle": "Revoke the token of the orchestrator?",
+        "lost": "The current token stops working at once.",
+        "created": "Token created",
+        "revoked": "Token revoked",
+        "dialogTitle": "Token of the orchestrator",
+        "dialogHint": "Copy the token now. It shows only once."
+      }
+    },
+    "proposals": "Waiting for you",
+    "log": "Log",
+    "noLog": "Nothing is logged yet.",
+    "noMatch": "No entry matches the filters.",
+    "filter": {
+      "state": "State",
+      "key": "Kind of action",
+      "allStates": "All states",
+      "allKeys": "All kinds"
+    },
+    "empty": {
+      "title": "No action of the orchestrator yet",
+      "off": "The orchestrator is off. Turn it on in the settings and create its token.",
+      "on": "What the orchestrator does and proposes shows here.",
+      "action": "Open settings"
+    },
+    "entry": {
+      "reason": "Reason:",
+      "before": "Before:",
+      "after": "After:",
+      "removed": "removed",
+      "decidedBy": "Decided by {name}.",
+      "accept": "Accept proposal",
+      "decline": "Decline proposal",
+      "takeBack": "Take back action",
+      "accepted": "Proposal accepted",
+      "declined": "Proposal declined",
+      "takenBack": "Action taken back",
+      "never": "The authority for this kind of action is \"Never\". Change it in the settings, or decline the proposal."
+    },
+    "accept": {
+      "title": "Accept this proposal?",
+      "text": "It ends running work of {name}."
+    },
+    "decline": {
+      "title": "Decline proposal",
+      "text": "Nothing is done. The entry stays in the log.",
+      "comment": "Comment (optional)"
+    },
+    "takeBack": {
+      "title": "Take back action",
+      "comment": "What the agent should do differently",
+      "step": "The task goes back to the earlier agent step. A running run or check stops, and the agent reads your comment.",
+      "createdTask": "The created task is canceled.",
+      "startedTask": "A run of the created task started already. Canceling the task stops it.",
+      "canceledTask": "A new task with the same content is created in the backlog. The canceled one stays canceled.",
+      "values": "The values from before the action return, unless somebody changed them since."
     }
   }
 }

@@ -10,6 +10,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { components } from '@windkraft/api-client'
 import { createAdmin, type HostScenario } from './mock-admin.ts'
 import { buildingInitiative, createInitiatives } from './mock-initiatives.ts'
+import { createOrchestrator } from './mock-orchestrator.ts'
 import { allReleaseList, inRelease, publish, releaseDetail, releaseList } from './mock-releases.ts'
 import { createSessions, ids as sessionIds } from './mock-sessions.ts'
 
@@ -710,6 +711,7 @@ let otherUser = false
 const sessions = createSessions({ cookieName })
 
 const initiatives = createInitiatives()
+const orchestrator = createOrchestrator(user)
 
 const admin = createAdmin({
   project,
@@ -1157,6 +1159,8 @@ function route(
   }
   if (path === '/v1/messages' && method === 'GET')
     return { status: 200, body: { items: [], next_cursor: null } }
+  const orchestratorAnswer = orchestrator.route(method, path, url.searchParams, input)
+  if (orchestratorAnswer) return orchestratorAnswer
   const initiativeAnswer = initiatives.route(method, path, input, url.searchParams)
   if (initiativeAnswer) return initiativeAnswer
   const adminAnswer = admin.route(method, path, url, input, raw)
@@ -1448,6 +1452,7 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     state = fresh()
     admin.reset()
     initiatives.reset()
+    orchestrator.reset()
     otherUser = false
     sessions.reset()
     instance = { ...noInstance }
@@ -1490,6 +1495,11 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
       label: url.searchParams.get('label'),
       color: url.searchParams.get('color'),
     }
+    response.writeHead(204).end()
+    return
+  }
+  if (url.pathname === '/__mock/orchestrator' && method === 'POST') {
+    orchestrator.fill()
     response.writeHead(204).end()
     return
   }

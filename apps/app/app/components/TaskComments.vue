@@ -108,7 +108,8 @@ async function submit() {
           class="flex scroll-mt-4 flex-col gap-1 border-t pt-4"
         >
           <p class="text-xs text-muted-foreground">
-            {{ heading(comment) }} · {{ comment.user?.github_login ?? '' }}
+            {{ heading(comment) }} ·
+            {{ comment.by_orchestrator ? t('orchestrator.name') : (comment.user?.github_login ?? '') }}
             {{ format.relative(comment.created_at) }}
           </p>
           <template v-if="view(comment).key">

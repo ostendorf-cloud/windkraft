@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+import type { Schemas } from '@windkraft/api-client'
+
+/**
+ * What an entry of the log of the orchestrator changes, as rows for a person. Every value is text
+ * of an agent or of a person: it is shown as text only.
+ */
+
+type Entry = Schemas['OrchestratorLogEntry']
+type Record_ = Record<string, unknown>
+
+export interface ChangeRow {
+  /** The message key of the field, under `orchestrator.field`. */
+  field: string
+  /** What the row is about, for example the account of a budget. */
+  subject: string | null
+  /** The value before, or `null` when the entry holds none. */
+  from: string | null
+  /** The value the action sets, or `null` when it removes the value. */
+  to: string | null
+}
+
+/** The message keys of the operations. An operation the app does not know shows its own name. */
+export const operationKeys: Record<string, string> = {
+  createTask: 'orchestrator.operation.createTask',
+  createComment: 'orchestrator.operation.createComment',
+  updateTask: 'orchestrator.operation.updateTask',
+  setTargetRelease: 'orchestrator.operation.setTargetRelease',
+  respondToTask: 'orchestrator.operation.respondToTask',
+  escalateTask: 'orchestrator.operation.escalateTask',
+  cancelTask: 'orchestrator.operation.cancelTask',
+  retryTask: 'orchestrator.operation.retryTask',
+  moveTask: 'orchestrator.operation.moveTask',
+  rebindTask: 'orchestrator.operation.rebindTask',
+  startTaskAnyway: 'orchestrator.operation.startTaskAnyway',
+  stopRun: 'orchestrator.operation.stopRun',
+  replaceWorkflow: 'orchestrator.operation.replaceWorkflow',
+  replaceBudgets: 'orchestrator.operation.replaceBudgets',
+}
+
+/** The operations that end work: accepting one asks once more. */
+export const endingOperations: readonly string[] = ['cancelTask', 'stopRun']
+
+const record = (value: unknown): Record_ =>
+  typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record_) : {}
+
+const list = (value: unknown): Record_[] => (Array.isArray(value) ? value.map(record) : [])
+
+function text(value: unknown): string | null {
+  if (value === undefined || value === null || value === '') return null
+  if (typeof value === 'string') return value
+  if (Array.isArray(value)) return value.length === 0 ? null : value.map(text).join(', ')
+  if (typeof value === 'object') {
+    const parts = Object.entries(value)
+      .filter(([, v]) => v !== null)
+      .map(([k, v]) => `${k}: ${text(v)}`)
+    return parts.length === 0 ? null : parts.join(', ')
+  }
+  return String(value)
+}
+
+function row(field: string, from: unknown, to: unknown, subject: string | null = null): ChangeRow {
+  return { field, subject, from: text(from), to: text(to) }
+}
+
+const knownFields = [
+  'title',
+  'description',
+  'priority',
+  'blocked_by',
+  'limits',
+  'project_id',
+  'state',
+  'target_release',
+  'body',
+  'outcome',
+  'comment',
+  'reason',
+  'step_key',
+  'runner_id',
+]
+
+/** The fields of a request that are no field of the thing it changes. */
+const ignored = ['request_id', 'task_ids']
+
+function requestRows(request: Record_, before: Record_): ChangeRow[] {
+  return Object.entries(request)
+    .filter(([key, value]) => !ignored.includes(key) && (value !== null || key in before))
+    .map(([key, value]) =>
+      knownFields.includes(key) ? row(key, before[key], value) : row('other', before[key], value, key),
+    )
+}
+
+function budgetRows(request: Record_, before: Record_): ChangeRow[] {
+  const next = new Map(list(request.budgets).map((b) => [String(b.account), b]))
+  const old = new Map(list(before.budgets).map((b) => [String(b.account), b]))
+  const rows: ChangeRow[] = []
+  for (const account of new Set([...old.keys(), ...next.keys()])) {
+    for (const field of ['monthly_usd', 'daily_usd']) {
+      const from = old.get(account)?.[field] ?? null
+      const to = next.get(account)?.[field] ?? null
+      if (from !== to) rows.push(row(field, from, to, account))
+    }
+  }
+  return rows
+}
+
+function stepRows(request: Record_, before: Record_): ChangeRow[] {
+  const steps = new Map(list(request.steps).map((s) => [String(s.key), s]))
+  const rows: ChangeRow[] = []
+  for (const old of list(before.steps)) {
+    const key = String(old.key)
+    const agent = record(steps.get(key)?.agent)
+    const account = record(agent.run).account ?? null
+    const timeout = agent.timeout_seconds ?? null
+    if (timeout !== old.timeout_seconds) rows.push(row('timeout_seconds', old.timeout_seconds, timeout, key))
+    if (account !== old.account) rows.push(row('account', old.account, account, key))
+  }
+  return rows
+}
+
+export function changeRows(entry: Entry): ChangeRow[] {
+  const request = record(entry.request)
+  const before = record(entry.before)
+  switch (entry.operation) {
+    case 'replaceBudgets':
+      return budgetRows(request, before)
+    case 'replaceWorkflow':
+      return stepRows(request, before)
+    case 'setTargetRelease':
+      return [
+        row(
+          'target_release',
+          list(before.tasks).map((t) => t.target_release ?? '–'),
+          request.target_release,
+        ),
+      ]
+    case 'respondToTask': {
+      const answers = list(request.answers).map((a) =>
+        row('answer', null, a.answer ?? a.choice ?? a.choices, String(a.question_id)),
+      )
+      const { answers: _answers, ...others } = request
+      const rest = requestRows(others, {})
+      return [row('step', null, before.step_name), ...rest, ...answers]
+    }
+    default:
+      return requestRows(request, before)
+  }
+}

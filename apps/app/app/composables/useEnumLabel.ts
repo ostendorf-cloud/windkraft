@@ -26,6 +26,11 @@ export type LabelFamily =
   | 'task.cancelReason'
   | 'activity.results.returnReason'
   | 'activity.results.failureReason'
+  | 'orchestrator.mode'
+  | 'orchestrator.key'
+  | 'orchestrator.authority'
+  | 'orchestrator.state'
+  | 'orchestrator.noWayBack'
 
 /** The text of a value of a family. A value the app does not know yet shows as it is. */
 export function useEnumLabel() {
