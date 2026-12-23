@@ -70,12 +70,19 @@ async function lift(project: Schemas['Project']) {
   }
 }
 
+// The select keeps what the person picked. After a failed save the value passes through that choice once,
+// so that the select draws the saved group again.
+const refused = ref<{ project: string; group: string } | null>(null)
+
 async function setGroup(project: Schemas['Project'], group: string) {
   try {
     await mutations.setProjectPriorityGroup.mutateAsync({ id: project.id, group: group || null })
     notify.success(t('priorityGroup.changed'))
   } catch (error) {
     notify.failure(error)
+    refused.value = { project: project.id, group }
+    await nextTick()
+    refused.value = null
   }
 }
 
@@ -142,7 +149,7 @@ async function setArchived(project: Schemas['Project'], value: boolean) {
           </UiItemContent>
           <FilterSelect
             v-if="!project.archived && groupOptions.length > 1"
-            :model-value="project.priority_group_id ?? ''"
+            :model-value="refused?.project === project.id ? refused.group : (project.priority_group_id ?? '')"
             :label="t('priorityGroup.field')"
             :options="groupOptions"
             class="w-full min-w-0 sm:w-56"

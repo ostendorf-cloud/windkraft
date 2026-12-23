@@ -70,7 +70,7 @@ func TestPriorityGroupsCommands(t *testing.T) {
 		},
 		{
 			"update by name",
-			[]string{"priority-groups", "update", "customer work", "--position", "1", "--name", "Work"},
+			[]string{"priority-groups", "update", "customer work", "--position", "1", "--name", " Work "},
 			[]string{`PATCH /v1/priority-groups/` + id + ` {"name":"Work","position":1}`},
 			"Changed priority group 1",
 		},
@@ -131,6 +131,7 @@ func TestPriorityGroupsCommandsRefuse(t *testing.T) {
 	}{
 		{[]string{"priority-groups", "update", "Customer work"}, exitUsage, "give --name or --position"},
 		{[]string{"priority-groups", "update", "Customer work", "--position", "0"}, exitUsage, "--position is 0"},
+		{[]string{"priority-groups", "update", "Customer work", "--name", "  "}, exitUsage, "the name is empty"},
 		{[]string{"priority-groups", "delete", "nobody"}, exitFailed, `no priority group named "nobody"`},
 		{[]string{"projects", "update", "shop-api", "--priority-group", "a", "--no-priority-group"}, exitUsage, "exclude each other"},
 		// An unknown group changes nothing, also not the other fields.

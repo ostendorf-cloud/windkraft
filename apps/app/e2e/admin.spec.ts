@@ -259,6 +259,49 @@ test.describe('priority groups', () => {
     await expect(select).toHaveValue('')
   })
 
+  test('after a failed save the select shows the saved group again', async ({ page }) => {
+    const created = []
+    for (const name of ['Customer work', 'Internal tools']) {
+      const response = await page.request.post(`${apiOrigin}/v1/priority-groups`, { data: { name } })
+      created.push(await response.json())
+    }
+    await page.goto('/en-US/projects')
+    const select = page.getByLabel('Priority group', { exact: true }).first()
+    const fail = () =>
+      page.route(`${apiOrigin}/v1/projects/*/priority-group`, (route) =>
+        route.request().method() === 'PUT'
+          ? route.fulfill({
+              status: 409,
+              contentType: 'application/problem+json',
+              headers: {
+                'Access-Control-Allow-Origin': new URL(page.url()).origin,
+                'Access-Control-Allow-Credentials': 'true',
+              },
+              body: JSON.stringify({ title: 'Conflict', status: 409, code: 'conflict' }),
+            })
+          : route.fallback(),
+      )
+
+    // From no group.
+    await fail()
+    const refused = page.waitForResponse((r) => r.request().method() === 'PUT')
+    await select.selectOption({ label: 'Customer work' })
+    await refused
+    await expect(select).toHaveValue('')
+
+    // From a saved group, and the same choice fails twice.
+    await page.unroute(`${apiOrigin}/v1/projects/*/priority-group`)
+    await select.selectOption({ label: 'Customer work' })
+    await expect(page.getByRole('region', { name: 'Priority groups' })).toContainText('1 project')
+    await fail()
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const again = page.waitForResponse((r) => r.request().method() === 'PUT')
+      await select.selectOption({ label: 'Internal tools' })
+      await again
+      await expect(select).toHaveValue(created[0].id)
+    }
+  })
+
   for (const scheme of ['light', 'dark'] as const) {
     for (const locale of ['en-US', 'de-DE']) {
       test(`a long group name stays inside at phone width, ${locale} in ${scheme} mode`, async ({ page }) => {
@@ -282,6 +325,18 @@ test.describe('priority groups', () => {
         expect(overflow).toBeLessThanOrEqual(0)
         const result = await new AxeBuilder({ page }).analyze()
         expect(result.violations.map((v) => v.id)).toEqual([])
+
+        // The dialog that asks before a removal names the group in its title.
+        const remove = locale === 'de-DE' ? `${word} entfernen` : `Remove ${word}`
+        await page.getByRole('button', { name: remove }).click()
+        const dialog = page.getByRole('alertdialog')
+        await expect(dialog).toBeVisible()
+        expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0)
+        for (const button of await dialog.getByRole('button').all()) {
+          await expect(button).toBeInViewport({ ratio: 1 })
+        }
+        const open = await new AxeBuilder({ page }).analyze()
+        expect(open.violations.map((v) => v.id)).toEqual([])
       })
     }
   }

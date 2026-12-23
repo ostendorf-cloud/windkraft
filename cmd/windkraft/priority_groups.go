@@ -98,6 +98,10 @@ func (a *app) priorityGroupsUpdate() *cobra.Command {
 			var in gen.PriorityGroupUpdate
 			f := cmd.Flags()
 			if f.Changed("name") {
+				name = strings.TrimSpace(name)
+				if name == "" {
+					return usagef("the name is empty")
+				}
 				in.Name = &name
 			}
 			if f.Changed("position") {
