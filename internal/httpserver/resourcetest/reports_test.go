@@ -24,11 +24,7 @@ func (e *schedEnv) running(project uuid.UUID) (gen.Task, engine.RunStart) {
 	e.t.Helper()
 	task := e.started(project)
 	e.tick()
-	start := e.hub.lastStart(e.t)
-	if start.TaskID != task.Id {
-		e.t.Fatalf("the run is of task %s, want %s", start.TaskID, task.Id)
-	}
-	return task, start
+	return task, e.hub.startOf(e.t, task.Id)
 }
 
 // reportsEnv is a server with a runner and the flow of taskFlow.

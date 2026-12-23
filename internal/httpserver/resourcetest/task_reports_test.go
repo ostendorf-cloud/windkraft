@@ -53,15 +53,7 @@ func (r *repeats) add(title, state string) gen.Task {
 func (r *repeats) startOf(task gen.Task) engine.RunStart {
 	r.t.Helper()
 	r.tick()
-	r.hub.mu.Lock()
-	defer r.hub.mu.Unlock()
-	for _, s := range slices.Backward(r.hub.starts) {
-		if s.TaskID == task.Id {
-			return s
-		}
-	}
-	r.t.Fatalf("no run of %q started", task.Title)
-	return engine.RunStart{}
+	return r.hub.startOf(r.t, task.Id)
 }
 
 // finish ends a run as a runner does whose task branch has no commit.

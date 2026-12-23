@@ -118,6 +118,7 @@ func TestStaysNameWhyATaskWaits(t *testing.T) {
 	// The slot is taken by the first task.
 	e.exec("UPDATE provider_accounts SET billing = 'subscription'")
 	second := e.started(project.Id)
+	e.oldestFirst(first, second)
 	e.tick()
 	if len(e.hub.started()) != 1 {
 		t.Fatalf("started = %v", e.hub.started())
