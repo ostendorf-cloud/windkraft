@@ -2906,6 +2906,41 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ResourceActivity" }
         default: { $ref: "#/components/responses/Problem" }
+  /activity/limits:
+    get:
+      tags: [activity]
+      operationId: getLimitActivity
+      summary: Report what was left of the limits of the accounts over time
+      description: |
+        One span for each stretch in which a limit of an account had a known value, sorted by account, window
+        and time. A reading holds until the next one of its window, at most 6 hours after it was last seen and
+        never past its reset. Spans end at `now`. There are no buckets: a time without a span is a time without
+        a known value. The range is at most 366 days.
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          required: true
+          description: The end of the range, exclusive.
+          schema: { type: string, format: date-time }
+        - name: account
+          in: query
+          description: The limits of this provider account only.
+          schema: { type: string, minLength: 1, maxLength: 60, pattern: "^[a-z0-9][a-z0-9._-]*$", example: claude-a }
+        - name: window
+          in: query
+          description: "This limit only: `five_hour`, `week` or `model:<name>` for the limit of one model."
+          schema: { type: string, maxLength: 200, pattern: "^(five_hour|week|model:.+)$", example: week }
+      responses:
+        "200":
+          description: The limits over time.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LimitActivity" }
+        default: { $ref: "#/components/responses/Problem" }
   /activity/reading:
     get:
       tags: [activity]
@@ -6762,6 +6797,40 @@ components:
         accounts:
           type: array
           items: { $ref: "#/components/schemas/AccountQuota" }
+    LimitSpan:
+      type: object
+      required: [from, to, left_percent, resets_at]
+      description: A stretch in which a limit had one value.
+      properties:
+        from: { type: string, format: date-time }
+        to: { type: string, format: date-time, description: "The end of the stretch, exclusive." }
+        left_percent: { type: integer, minimum: 0, maximum: 100 }
+        resets_at: { type: string, format: date-time, nullable: true, description: When the limit of this stretch starts again. }
+    LimitWindow:
+      type: object
+      required: [window, spans]
+      properties:
+        window: { type: string, description: "`five_hour`, `week` or `model:<name>`.", example: week }
+        spans:
+          type: array
+          items: { $ref: "#/components/schemas/LimitSpan" }
+    AccountLimits:
+      type: object
+      required: [account, windows]
+      properties:
+        account: { type: string }
+        windows:
+          type: array
+          items: { $ref: "#/components/schemas/LimitWindow" }
+    LimitActivity:
+      type: object
+      required: [from, to, accounts]
+      properties:
+        from: { type: string, format: date-time }
+        to: { type: string, format: date-time }
+        accounts:
+          type: array
+          items: { $ref: "#/components/schemas/AccountLimits" }
     ActivityFindingKey:
       type: string
       enum: [too_little_history, more_slots, slots_full_host_busy, slots_full_host_unknown, runner_missing, limit, owner, operator, dependency, paused, little_work, not_recorded, nothing_stands_out]

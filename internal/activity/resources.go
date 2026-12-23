@@ -96,14 +96,15 @@ type quotaSpan struct {
 	account, window string
 	left            int
 	from, to        time.Time
+	resetsAt        *time.Time
 }
 
 // quotaSpans reads when each limit had which value. A reading holds until the
 // next one of its window, at most engine.QuotaMaxAge after it was last seen and
-// never past its reset.
-func (s *Store) quotaSpans(ctx context.Context, from, end time.Time, account *string) ([]quotaSpan, error) {
+// never past its reset. A nil account or window does not narrow.
+func (s *Store) quotaSpans(ctx context.Context, from, end time.Time, account, window *string) ([]quotaSpan, error) {
 	rows, err := s.q.ListLimitReadings(ctx, sqlcgen.ListLimitReadingsParams{
-		RangeEnd: end, ObservedAfter: from.Add(-engine.QuotaMaxAge), Account: account,
+		RangeEnd: end, ObservedAfter: from.Add(-engine.QuotaMaxAge), Account: account, Window: window,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list the quota readings: %w", err)
@@ -118,6 +119,10 @@ func (s *Store) quotaSpans(ctx context.Context, from, end time.Time, account *st
 			to = *r.ResetsAt
 		}
 		q := quotaSpan{account: r.Account, window: r.Window, left: int(r.LeftPercent), from: r.FirstObservedAt.UTC(), to: to.UTC()}
+		if r.ResetsAt != nil {
+			reset := r.ResetsAt.UTC()
+			q.resetsAt = &reset
+		}
 		if q.from.Before(from) {
 			q.from = from
 		}
@@ -210,7 +215,7 @@ func (s *Store) Resources(ctx context.Context, span Span, runner *uuid.UUID, acc
 	slices.SortFunc(out.Runners, func(a, b gen.RunnerLoad) int {
 		return cmp.Or(cmp.Compare(a.Name, b.Name), slices.Compare(a.RunnerId[:], b.RunnerId[:]))
 	})
-	spans, err := s.quotaSpans(ctx, from, end, account)
+	spans, err := s.quotaSpans(ctx, from, end, account, nil)
 	if err != nil {
 		return gen.ResourceActivity{}, err
 	}

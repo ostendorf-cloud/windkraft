@@ -466,3 +466,75 @@ func TestReadingFromTheDatabase(t *testing.T) {
 		t.Errorf("findings without a slot: %+v", got)
 	}
 }
+
+func (w *world) limits(now int, p gen.GetLimitActivityParams) ([]string, error) {
+	w.t.Helper()
+	res, err := w.handlers(at(now)).GetLimitActivity(w.t.Context(), gen.GetLimitActivityRequestObject{Params: p})
+	if err != nil {
+		return nil, err
+	}
+	minute := func(v time.Time) int { return int(v.Sub(t0).Minutes()) }
+	out := []string{}
+	for _, a := range res.(gen.GetLimitActivity200JSONResponse).Accounts {
+		for _, window := range a.Windows {
+			for _, s := range window.Spans {
+				reset := "-"
+				if s.ResetsAt != nil {
+					reset = strconv.Itoa(minute(*s.ResetsAt))
+				}
+				out = append(out, fmt.Sprintf("%s %s %d-%d %d%% %s", a.Account, window.Window, minute(s.From), minute(s.To), s.LeftPercent, reset))
+			}
+		}
+	}
+	return out, nil
+}
+
+func TestLimitHistory(t *testing.T) {
+	w := newWorld(t)
+	a, b := w.account("a"), w.account("b")
+	// A value that began before the range, and one that ends at its reset.
+	w.reading(a, "week", 40, -30, 50, at(100))
+	w.reading(a, "week", 100, 120, 130, at(10_000))
+	// The next reading ends the one before it.
+	w.reading(a, "five_hour", 80, 0, 20, nil)
+	w.reading(a, "five_hour", 70, 30, 40, nil)
+	// b holds for 6 hours after it was last seen, then nothing is known, and
+	// the last one ends now.
+	w.reading(b, "week", 60, 0, 10, nil)
+	w.reading(b, "week", 50, 500, 510, nil)
+
+	everything := gen.GetLimitActivityParams{From: at(0), To: at(1000)}
+	got, err := w.limits(600, everything)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"a five_hour 0-30 80% -", "a five_hour 30-400 70% -",
+		"a week 0-100 40% 100", "a week 120-490 100% 10000",
+		"b week 0-370 60% -", "b week 500-600 50% -",
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("spans (-want +got):\n%s", diff)
+	}
+
+	account, window := "a", "week"
+	narrowed := everything
+	narrowed.Account, narrowed.Window = &account, &window
+	got, err = w.limits(600, narrowed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff(want[2:4], got); diff != "" {
+		t.Errorf("narrowed spans (-want +got):\n%s", diff)
+	}
+
+	for name, p := range map[string]gen.GetLimitActivityParams{
+		"empty": {From: at(10), To: at(10)},
+		"long":  {From: at(0), To: at(367 * 24 * 60)},
+	} {
+		var invalid *problem.Error
+		if _, err := w.limits(600, p); !errors.As(err, &invalid) {
+			t.Errorf("%s range: %v", name, err)
+		}
+	}
+}

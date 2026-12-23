@@ -93,6 +93,10 @@ func (unimplemented) GetResourceActivity(context.Context, gen.GetResourceActivit
 	return nil, ErrNotImplemented
 }
 
+func (unimplemented) GetLimitActivity(context.Context, gen.GetLimitActivityRequestObject) (gen.GetLimitActivityResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
 func (unimplemented) GetActivityReading(context.Context, gen.GetActivityReadingRequestObject) (gen.GetActivityReadingResponseObject, error) {
 	return nil, ErrNotImplemented
 }
