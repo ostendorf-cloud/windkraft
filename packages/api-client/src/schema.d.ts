@@ -497,7 +497,8 @@ export interface paths {
         /**
          * Delete a workflow
          * @description Deletes a workflow of a person that no project names, an archived one counted, and that no task is pinned to
-         *     unless it is `done` or `canceled`. A workflow in use answers `conflict` and names the projects and the tasks.
+         *     or, before its first run, names, unless the task is `done` or `canceled`. A workflow in use answers
+         *     `conflict` and names the projects and the tasks.
          *     A built-in workflow answers `built_in_workflow`. The workflow leaves the lists. Its revisions stay for the
          *     finished tasks.
          */
@@ -992,9 +993,10 @@ export interface paths {
         /**
          * Create a task
          * @description Creates a task in state `new`. The scheduler starts it at
-         *     `entry_step_key`, or at the first step of the workflow of the project
-         *     when none is given. Set `state` to `backlog` to park it. `activate`
-         *     makes such a task `new`.
+         *     `entry_step_key`, or at the first step of its workflow when none is
+         *     given. The workflow is the one `workflow_id` names, else the one of the
+         *     project. Set `state` to `backlog` to park it. `activate` makes such a
+         *     task `new`.
          */
         post: operations["createTask"];
         delete?: never;
@@ -1069,7 +1071,11 @@ export interface paths {
         head?: never;
         /**
          * Change a task
-         * @description Changes title, description or priority. The state changes only through the actions.
+         * @description Changes title, description or priority. The state changes only through
+         *     the actions. While the task stands on a step only a person approves,
+         *     also in the backlog and in `needs_attention`, a changed description is
+         *     answered with `invalid_state`: reject the approval first. The same text
+         *     passes.
          */
         patch: operations["updateTask"];
         trace?: never;
@@ -1113,7 +1119,9 @@ export interface paths {
          * @description Valid while the task waits on a human step. `request_id` is the ID of
          *     the pending request. Another ID is answered with `conflict`. For the
          *     kind `answers` every question needs an answer. The comment and the
-         *     answers become a comment on the task.
+         *     answers become a comment on the task. An approval of a step with
+         *     `person_only` needs a session: an API token is answered with
+         *     `session_required`, for `approve` and for `reject`.
          */
         post: operations["respondToTask"];
         delete?: never;
@@ -1251,7 +1259,10 @@ export interface paths {
         put?: never;
         /**
          * Put a task on another step
-         * @description Valid in `needs_attention`. Puts the task on the given step and resets the failure count and the visit count of that step.
+         * @description Valid in `needs_attention`. Puts the task on the given step and resets
+         *     the failure count and the visit count of that step. A move past a step
+         *     with `person_only`, from that step or an earlier one to a later one,
+         *     needs a session: an API token is answered with `session_required`.
          */
         post: operations["moveTask"];
         delete?: never;
@@ -2931,6 +2942,14 @@ export interface components {
              * @default false
              */
             skip_without_questions: boolean;
+            /**
+             * @description For the kind `approval`, not together with `skip_for_user_tasks`.
+             *     Only a signed-in person approves or rejects: an API token is answered
+             *     with `session_required`. The description of a task cannot change
+             *     while it stands on the step.
+             * @default false
+             */
+            person_only: boolean;
         };
         CheckStep: {
             action: components["schemas"]["CheckAction"];
@@ -3526,6 +3545,8 @@ export interface components {
         };
         TaskDependencyIds: string[];
         Task: components["schemas"]["TaskSummary"] & {
+            /** @description The description cannot change, because the task stands on a step only a person approves. */
+            description_locked: boolean;
             /**
              * Format: uuid
              * @description The workflow the task walks. It is the one of the revision in `workflow_revision`.
@@ -3533,7 +3554,7 @@ export interface components {
             workflow_id: string;
             /**
              * @description The revision the task is pinned to since its first run started. While it is not pinned, the newest
-             *     revision of the workflow of its project.
+             *     revision of the workflow it named when it was created, else of the workflow of its project.
              * @example 2
              */
             workflow_revision: number;
@@ -3649,6 +3670,12 @@ export interface components {
             /** @description Absent takes the `default_ask_level` of the project. */
             ask_level?: components["schemas"]["AskLevel"];
             branch?: components["schemas"]["TaskBranch"];
+            /**
+             * Format: uuid
+             * @description The workflow the task walks, any workflow that is not deleted. Absent
+             *     or `null`, the task follows the workflow of its project.
+             */
+            workflow_id?: string | null;
             /** @description Must name a queue step. `null` is the first step. Only for a task of a person, every other task enters at the first step. */
             entry_step_key?: (string & components["schemas"]["StepKey"]) | null;
             /**
@@ -4972,7 +4999,7 @@ export interface components {
             done: number;
             /**
              * Format: int64
-             * @description Succeeded with an outcome that leads to an earlier step of the revision of the task. A task without one takes the newest revision of the workflow of its project.
+             * @description Succeeded with an outcome that leads to an earlier step of the revision of the task. A task without one takes the newest revision of its workflow.
              */
             sent_back: number;
             /**

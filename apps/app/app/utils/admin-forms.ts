@@ -24,6 +24,17 @@ export interface ProjectValues {
   private: boolean
 }
 
+/**
+ * The workflow a new project starts with: the built-in `Default`, wherever the list has it. The server
+ * sorts the list by name, so the first entry is another one. Without `Default` it is the first.
+ */
+export function defaultWorkflowId(
+  workflows: readonly Pick<Schemas['Workflow'], 'id' | 'name' | 'built_in'>[],
+): string {
+  const preset = workflows.find((item) => item.built_in && item.name === 'Default') ?? workflows[0]
+  return preset?.id ?? ''
+}
+
 export function validateProject(values: ProjectValues): FormErrors {
   const errors: FormErrors = {}
   const name = values.name.trim()

@@ -53,7 +53,7 @@ const workflow = {
       name: 'Approval',
       type: 'human',
       skip_for_user_tasks: false,
-      human: { kind: 'approval', skip_without_questions: false },
+      human: { kind: 'approval', skip_without_questions: false, person_only: false },
       outcomes: [
         { key: 'approve', to: 'next' },
         { key: 'reject', to: 'plan' },
@@ -75,6 +75,23 @@ const workflow = {
   created_at: '2026-12-01T10:00:00Z',
   updated_at: '2026-12-01T10:00:00Z',
 } satisfies Schemas['Workflow']
+
+describe('a step only a person approves', () => {
+  const approval = () => fromWorkflow(workflow).steps[1]!
+  const locked = () => ({ ...approval(), human: { ...approval().human!, person_only: true } })
+
+  it('is written for the kind approval', () => {
+    const state = fromWorkflow(workflow)
+    state.steps[1] = locked()
+    expect(toWrite(state).steps[1]?.human?.person_only).toBe(true)
+  })
+
+  it('loses the setting when the kind changes', () => {
+    const changed = changeHumanKind(locked(), 'action')
+    expect(changed.human?.person_only).toBe(false)
+    expect(changeHumanKind(changed, 'approval').human?.person_only).toBe(false)
+  })
+})
 
 describe('the state of the editor', () => {
   it('writes back what it read, with the run settings it did not touch', () => {

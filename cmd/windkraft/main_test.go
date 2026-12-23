@@ -121,6 +121,8 @@ func (f *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(v)
 	}
 	switch {
+	case r.Method == http.MethodGet && r.URL.Path == "/v1/workflows":
+		reply(http.StatusOK, gen.WorkflowList{Items: []gen.Workflow{{Id: workflowID, Name: "Concept"}}})
 	case r.Method == http.MethodGet && r.URL.Path == "/v1/projects":
 		reply(http.StatusOK, gen.ProjectList{Items: f.projects})
 	case r.Method == http.MethodGet && r.URL.Path == "/v1/tasks":
@@ -421,6 +423,21 @@ func TestTasksCreate(t *testing.T) {
 		{"priority and backlog", "", []string{"--project", "shop-api", "--title", "  x  ", "--priority", "High", "--backlog"}, func(t *testing.T, in gen.TaskCreate) {
 			if in.Priority == nil || *in.Priority != gen.PriorityHigh || in.State == nil || *in.State != "backlog" || in.Title != "x" {
 				t.Errorf("body = %+v", in)
+			}
+		}},
+		{"workflow by name", "", []string{"--project", "shop-api", "--title", "x", "--workflow", "Concept"}, func(t *testing.T, in gen.TaskCreate) {
+			if in.WorkflowId == nil || *in.WorkflowId != workflowID {
+				t.Errorf("workflow = %v", in.WorkflowId)
+			}
+		}},
+		{"workflow by id", "", []string{"--project", "shop-api", "--title", "x", "--workflow", blogID.String()}, func(t *testing.T, in gen.TaskCreate) {
+			if in.WorkflowId == nil || *in.WorkflowId != blogID {
+				t.Errorf("workflow = %v", in.WorkflowId)
+			}
+		}},
+		{"no workflow leaves it to the project", "", []string{"--project", "shop-api", "--title", "x"}, func(t *testing.T, in gen.TaskCreate) {
+			if in.WorkflowId != nil {
+				t.Errorf("workflow = %v", *in.WorkflowId)
 			}
 		}},
 		{"ask level", "", []string{"--project", "shop-api", "--title", "x", "--ask-level", "Owner_Decisions"}, func(t *testing.T, in gen.TaskCreate) {

@@ -49,7 +49,7 @@ func ExportYAML(name, rules string, steps []gen.Step) ([]byte, error) {
 // in alphabetical order.
 var keyOrder = []string{
 	"key", "name", "rules", "steps", "type", "agent", "human", "check", "run", "fallbacks", "provider", "account", "model", "independent", "kind", "action",
-	"result_schema", "instruction", "timeout_seconds", "read_other_repositories", "skip_without_questions", "skip_for_user_tasks",
+	"result_schema", "instruction", "timeout_seconds", "read_other_repositories", "skip_without_questions", "person_only", "skip_for_user_tasks",
 	"max_visits", "outcomes", "to",
 }
 

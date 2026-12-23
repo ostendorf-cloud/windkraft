@@ -62,7 +62,7 @@ func TestBothBuiltinFilesShareEverythingButTheLastStep(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(all) != 2 || all[0].Name != DefaultWorkflowName || all[1].Name != WaitForMergeWorkflowName {
+	if len(all) != 3 || all[0].Name != DefaultWorkflowName || all[1].Name != WaitForMergeWorkflowName {
 		t.Fatalf("built-ins = %+v", all)
 	}
 	a, b := all[0], all[1]

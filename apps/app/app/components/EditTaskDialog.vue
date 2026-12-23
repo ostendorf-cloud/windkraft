@@ -46,6 +46,7 @@ async function focusInvalid() {
 function fromTask(): TaskFormValues {
   return {
     project_id: props.task.project_id,
+    workflow_id: '',
     title: props.task.title,
     description: props.task.description,
     priority: props.task.priority,
@@ -86,7 +87,8 @@ async function submit() {
       id: props.task.id,
       changes: {
         title: values.value.title.trim(),
-        description: values.value.description,
+        // A locked description stays out: the server refuses another text.
+        description: props.task.description_locked ? undefined : values.value.description,
         ask_level: values.value.ask_level,
         branch: branchChange(props.task, values.value.branch),
         limits: parsed.body,
@@ -133,6 +135,7 @@ async function submit() {
           :branch-lock="task.branch_pushed ? 'pushed' : task.current_run_id ? 'run' : undefined"
           :errors="errors"
           :task-id="task.id"
+          :description-locked="task.description_locked"
           :dependency-detail="detail"
         />
         <fieldset class="flex flex-col gap-2">

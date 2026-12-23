@@ -124,6 +124,28 @@ const signInOf = (state: Schemas['RunnerSignInState'], checking = false): Schema
   checking,
 })
 
+/** The second built-in workflow of the mock: the one that writes a concept, which only a person approves. */
+function conceptWorkflow(base: Schemas['Workflow']): Schemas['Workflow'] {
+  return {
+    ...structuredClone(base),
+    id: id(21),
+    name: 'Concept',
+    steps: [
+      {
+        key: 'concept_approval',
+        name: 'Concept approval',
+        type: 'human',
+        skip_for_user_tasks: false,
+        human: { kind: 'approval', skip_without_questions: false, person_only: true },
+        outcomes: [
+          { key: 'approve', to: 'done' },
+          { key: 'reject', to: 'concept_approval' },
+        ],
+      },
+    ],
+  }
+}
+
 export function createAdmin(seed: Seed) {
   let counter = 7000
   let projects: Schemas['Project'][] = []
@@ -289,7 +311,7 @@ export function createAdmin(seed: Seed) {
     hosts = seedHosts()
     runnerLogin = { gh_token_set: false, plugins: [] }
     projects = [structuredClone(seed.project)]
-    workflows = [structuredClone(seed.workflow)]
+    workflows = [structuredClone(seed.workflow), conceptWorkflow(seed.workflow)]
     runners = [structuredClone(seed.runner)]
     signIns = []
     apiTokens = []
@@ -502,9 +524,11 @@ export function createAdmin(seed: Seed) {
         }
       }
       if (human) {
-        unknown(`${at}.human`, human, ['kind', 'instruction', 'skip_without_questions'])
+        unknown(`${at}.human`, human, ['kind', 'instruction', 'skip_without_questions', 'person_only'])
         if (human.kind !== 'answers' && human.skip_without_questions === true)
           bad(`${at}.human.skip_without_questions`, 'invalid_format')
+        if (human.person_only === true && (human.kind !== 'approval' || step.skip_for_user_tasks === true))
+          bad(`${at}.human.person_only`, 'invalid_format')
       }
       if (check) unknown(`${at}.check`, check, ['action', 'timeout_seconds'])
 
@@ -552,7 +576,13 @@ export function createAdmin(seed: Seed) {
           }
         : {}),
       ...(step.human
-        ? { human: { ...step.human, skip_without_questions: step.human.skip_without_questions ?? false } }
+        ? {
+            human: {
+              ...step.human,
+              skip_without_questions: step.human.skip_without_questions ?? false,
+              person_only: step.human.person_only ?? false,
+            },
+          }
         : {}),
       ...(step.check
         ? { check: { ...step.check, timeout_seconds: step.check.timeout_seconds ?? 7200 } }
@@ -620,7 +650,10 @@ export function createAdmin(seed: Seed) {
     }
 
     // Workflows
-    if (path === '/v1/workflows' && method === 'GET') return { status: 200, body: page(workflows) }
+    // Sorted by name, as the server does it: `Concept` comes before `Default`.
+    if (path === '/v1/workflows' && method === 'GET') {
+      return { status: 200, body: page(workflows.toSorted((a, b) => a.name.localeCompare(b.name))) }
+    }
     if (path === '/v1/workflows' && method === 'POST') {
       const body = input as unknown as Schemas['WorkflowWrite']
       const errors = checkWorkflow(input, ['name', 'rules', 'steps'])

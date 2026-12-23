@@ -237,7 +237,11 @@
       "branchConflict": "Another task of the project has this name, or the branch is on the remote already.",
       "backlog": "Start in the backlog",
       "backlogHint": "The task is saved, but nothing starts until you activate it.",
-      "release": "Release"
+      "release": "Release",
+      "workflow": "Workflow",
+      "workflowOfProject": "Workflow of the project",
+      "workflowOfProjectNamed": "Workflow of the project ({name})",
+      "descriptionLockedHint": "The description waits for approval and cannot change. To change it, reject it with a comment."
     },
     "create": {
       "title": "New task",
@@ -946,7 +950,9 @@
       "kind": "What the person does",
       "instruction": "Instruction",
       "skipWithout": "Skip when there are no questions",
-      "skipWithoutHint": "The step ends at once when the last agent step asked nothing."
+      "skipWithoutHint": "The step ends at once when the last agent step asked nothing.",
+      "personOnly": "Only a person can approve",
+      "personOnlyHint": "You approve or reject this step in the web app. API tokens are refused, and the description cannot change while a task waits here."
     },
     "check": {
       "action": "What the check does",

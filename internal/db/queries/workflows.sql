@@ -50,12 +50,12 @@ SELECT id, version, builtin FROM workflows WHERE id = @id AND deleted_at IS NULL
 SELECT id FROM workflows WHERE id = @id AND deleted_at IS NULL FOR SHARE;
 
 -- name: LockWorkflowOfTask :one
--- The workflow of the project of a task, held so that it cannot be deleted
--- while the task is pinned to it.
+-- The workflow of a task, its own or the one of its project, held so that it
+-- cannot be deleted while the task is pinned to it.
 SELECT w.revision_id
 FROM tasks t
 JOIN projects p ON p.id = t.project_id
-JOIN workflows w ON w.id = p.workflow_id
+JOIN workflows w ON w.id = COALESCE(t.workflow_id, p.workflow_id)
 WHERE t.id = @task_id
 FOR SHARE OF w;
 
@@ -66,9 +66,8 @@ UPDATE tasks SET workflow_revision_id = @revision_id WHERE id = @task_id AND wor
 -- Every open task that already has a run and no pin takes the newest revision.
 UPDATE tasks t
 SET workflow_revision_id = w.revision_id
-FROM projects p
-JOIN workflows w ON w.id = p.workflow_id
-WHERE p.id = t.project_id AND t.workflow_revision_id IS NULL AND t.state NOT IN ('done', 'canceled')
+FROM projects p, workflows w
+WHERE p.id = t.project_id AND w.id = COALESCE(t.workflow_id, p.workflow_id) AND t.workflow_revision_id IS NULL AND t.state NOT IN ('done', 'canceled')
   AND EXISTS (SELECT 1 FROM sessions s JOIN runs r ON r.session_id = s.id WHERE s.task_id = t.id);
 
 -- name: GetRevision :one
@@ -95,11 +94,13 @@ WHERE w.id = @id;
 SELECT name FROM projects WHERE workflow_id = @workflow_id ORDER BY name LIMIT 100;
 
 -- name: ListOpenTaskNumbersOfWorkflow :many
--- The open tasks that are pinned to a revision of the workflow.
+-- The open tasks that are pinned to a revision of the workflow, or that name it
+-- and have no pin yet.
 SELECT t.number
 FROM tasks t
-JOIN workflow_revisions r ON r.id = t.workflow_revision_id
-WHERE r.workflow_id = @workflow_id AND t.state NOT IN ('done', 'canceled')
+LEFT JOIN workflow_revisions r ON r.id = t.workflow_revision_id
+WHERE (r.workflow_id = @workflow_id::uuid OR (t.workflow_revision_id IS NULL AND t.workflow_id = @workflow_id::uuid))
+  AND t.state NOT IN ('done', 'canceled')
 ORDER BY t.number
 LIMIT 100;
 
@@ -135,11 +136,15 @@ FOR UPDATE OF w;
 UPDATE workflows SET revision_id = @revision_id WHERE id = @id;
 
 -- name: GetTaskWorkflow :one
--- What a task walks: the revision it is pinned to, or else the newest one of
--- the workflow of its project.
-SELECT r.workflow_id, r.number
+-- What a task walks: the revision it is pinned to, or else the newest one of its
+-- own workflow or of the workflow of its project. description_locked: an
+-- unfinished task stands on a step that only a person approves.
+SELECT r.workflow_id, r.number,
+       (t.state NOT IN ('done', 'canceled') AND EXISTS (
+           SELECT 1 FROM jsonb_array_elements(r.document -> 'steps') s
+           WHERE s ->> 'key' = t.step_key AND s -> 'human' ->> 'person_only' = 'true'))::boolean AS description_locked
 FROM tasks t
 JOIN projects p ON p.id = t.project_id
-JOIN workflows w ON w.id = p.workflow_id
+JOIN workflows w ON w.id = COALESCE(t.workflow_id, p.workflow_id)
 JOIN workflow_revisions r ON r.id = COALESCE(t.workflow_revision_id, w.revision_id)
 WHERE t.id = @task_id;

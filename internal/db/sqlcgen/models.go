@@ -631,6 +631,7 @@ type Task struct {
 	TargetRelease      *string
 	ReleasedIn         *string
 	WorkflowRevisionID *uuid.UUID
+	WorkflowID         *uuid.UUID
 }
 
 type TaskDependency struct {

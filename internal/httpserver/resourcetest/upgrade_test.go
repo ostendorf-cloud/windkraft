@@ -97,7 +97,7 @@ func TestUpgradeAdoptsAnUntouchedDefaultInPlace(t *testing.T) {
 
 			all := e.builtins()
 			w := all[tt.name]
-			if len(all) != 2 || w.Id != id || !w.BuiltIn || e.projectsOf(id) != 1 {
+			if len(all) != 3 || w.Id != id || !w.BuiltIn || e.projectsOf(id) != 1 {
 				t.Fatalf("workflows = %+v", all)
 			}
 			checkChoices(t, w)
@@ -125,7 +125,7 @@ func TestUpgradeKeepsOwnTextsAsThePreviousWorkflow(t *testing.T) {
 
 	all := e.builtins()
 	w, previous := all[workflow.DefaultWorkflowName], all["Default (previous)"]
-	if len(all) != 3 || w.Id != id || !w.BuiltIn || previous.BuiltIn || e.projectsOf(id) != 1 || e.projectsOf(previous.Id) != 0 {
+	if len(all) != 4 || w.Id != id || !w.BuiltIn || previous.BuiltIn || e.projectsOf(id) != 1 || e.projectsOf(previous.Id) != 0 {
 		t.Fatalf("workflows = %+v", all)
 	}
 	checkChoices(t, w)
@@ -170,7 +170,7 @@ func TestUpgradeKeepsAChangedStructureAsItsOwn(t *testing.T) {
 
 			all := e.builtins()
 			own := all["Default (own)"]
-			if len(all) != 3 || own.Id != id || own.BuiltIn || e.projectsOf(id) != 1 {
+			if len(all) != 4 || own.Id != id || own.BuiltIn || e.projectsOf(id) != 1 {
 				t.Fatalf("workflows = %+v", all)
 			}
 			checkChoices(t, own)
@@ -193,7 +193,7 @@ func TestUpgradeAdoptsADefaultWithOwnTimeLimits(t *testing.T) {
 
 	all := e.builtins()
 	w := all[workflow.DefaultWorkflowName]
-	if len(all) != 2 || w.Id != id || !w.BuiltIn {
+	if len(all) != 3 || w.Id != id || !w.BuiltIn {
 		t.Fatalf("workflows = %+v", all)
 	}
 	// An own limit stays, a step on the default of the contract takes the one of the release.
@@ -257,7 +257,7 @@ func TestTwoServersThatStartAtOnceInstallOnce(t *testing.T) {
 	}
 	wg.Wait()
 	all := e.workflows()
-	if len(all) != 3 || all[workflow.DefaultWorkflowName].Id != id {
+	if len(all) != 4 || all[workflow.DefaultWorkflowName].Id != id {
 		t.Errorf("workflows = %+v", all)
 	}
 }
@@ -312,5 +312,34 @@ func TestUpgradeKeepsAnOwnTimeLimitOfAStoredBuiltIn(t *testing.T) {
 	var revisions int
 	if err := e.pool.QueryRow(t.Context(), "SELECT count(*) FROM workflow_revisions WHERE workflow_id = $1", id).Scan(&revisions); err != nil || revisions != 1 || w.Id != id {
 		t.Errorf("revisions = %d, id = %s, %v", revisions, w.Id, err)
+	}
+}
+
+func TestUpgradeRenamesAWorkflowOfAPersonNamedConcept(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	own := e.workflow(workflow.ConceptWorkflowName, "write")
+
+	all := e.builtins()
+	concept, renamed := all[workflow.ConceptWorkflowName], all["Concept (own)"]
+	if !concept.BuiltIn || concept.Id == own.Id || renamed.Id != own.Id || renamed.BuiltIn {
+		t.Errorf("workflows = %+v", all)
+	}
+}
+
+// A release before person_only stored its texts without the setting.
+func TestUpgradeGivesNoNewRevisionForTheNewSetting(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.builtins()
+	e.exec(`UPDATE workflow_revisions r SET document = jsonb_set(r.document, '{steps}', (
+			SELECT jsonb_agg(s #- '{human,person_only}' ORDER BY n)
+			FROM jsonb_array_elements(r.document -> 'steps') WITH ORDINALITY AS a(s, n)))
+		FROM workflows w WHERE w.id = r.workflow_id AND w.builtin <> 'concept'`)
+
+	e.builtins()
+	if n := e.count(`SELECT count(*) FROM workflow_revisions r JOIN workflows w ON w.id = r.workflow_id
+		WHERE w.builtin <> 'concept' AND r.number > 1`); n != 0 {
+		t.Errorf("%d new revisions of Default and Wait for merge", n)
 	}
 }

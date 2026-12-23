@@ -93,6 +93,14 @@ test.describe('projects', () => {
     await expect(page.getByText('git@github.com:example/docs.git')).toBeVisible()
   })
 
+  test('a new project starts with Default, which is not first in the list', async ({ page }) => {
+    await page.goto('/en-US/projects')
+    await page.getByRole('button', { name: 'New project' }).first().click()
+    const workflow = page.getByRole('dialog', { name: 'New project' }).getByLabel('Workflow')
+    await expect(workflow.locator('option').first()).toHaveText('Concept')
+    await expect(workflow.locator('option:checked')).toHaveText('Default')
+  })
+
   test('a project is edited and the runners are chosen', async ({ page }) => {
     await page.goto('/en-US/projects')
     await page.getByRole('button', { name: 'Edit' }).click()
@@ -313,6 +321,18 @@ test.describe('the workflow editor', () => {
 
     await page.getByRole('button', { name: 'Remove Refuse me' }).click()
     await expect(page.getByRole('group', { name: /^Step \d/ })).toHaveCount(3)
+  })
+
+  test('an approval can be one that only a person gives', async ({ page, request }) => {
+    await customize(page)
+    const step = await openStep(page, 2, 'Plan approval')
+    await step.getByLabel('Only a person can approve').click()
+    await page.getByRole('button', { name: 'Save workflow' }).click()
+    await expect(page.getByText('Saved as revision 2')).toBeVisible()
+    const sent = await (await request.get(`${apiOrigin}/__mock/last-workflow`)).json()
+    expect(sent.steps[1].human.person_only).toBe(true)
+    await page.getByRole('link', { name: 'Back to the workflow' }).click()
+    await expect(page.getByText('Only a person can approve')).toBeVisible()
   })
 
   test('a save that meets a newer version says so and keeps the input', async ({ page, request }) => {

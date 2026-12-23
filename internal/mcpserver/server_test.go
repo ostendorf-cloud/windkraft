@@ -440,6 +440,32 @@ func TestTaskRespondPath(t *testing.T) {
 	}
 }
 
+func TestTaskCreateNamesAWorkflow(t *testing.T) {
+	f := &fakeAPI{}
+	cs := connect(t, f)
+	for _, ref := range []string{"Default", workflowID.String()} {
+		res := callTool(t, cs, "task_create", map[string]any{"project": "shop", "title": "x", "workflow": ref})
+		if res.IsError {
+			t.Fatal(text(res))
+		}
+		var body gen.TaskCreate
+		_ = json.Unmarshal([]byte(f.last().body), &body)
+		if body.WorkflowId == nil || *body.WorkflowId != workflowID {
+			t.Errorf("%s: body = %s", ref, f.last().body)
+		}
+	}
+}
+
+// The server refuses a token at a step only a person approves, and the tool says so.
+func TestTaskRespondOnAConceptReturnsTheRefusal(t *testing.T) {
+	f := &fakeAPI{problem: map[string]gen.ErrorCode{"/v1/tasks/" + taskID.String() + "/respond": gen.SessionRequired}}
+	cs := connect(t, f)
+	res := callTool(t, cs, "task_respond", map[string]any{"ref": taskID.String(), "outcome": "approve"})
+	if !res.IsError || !strings.Contains(text(res), string(gen.SessionRequired)) {
+		t.Errorf("result = %s", text(res))
+	}
+}
+
 func TestInvalidAttentionAudience(t *testing.T) {
 	t.Parallel()
 	s := New(nil, "test")

@@ -39,6 +39,7 @@ describe('waitingFor', () => {
 describe('the dependencies of the task form', () => {
   const values: TaskFormValues = {
     project_id: 'p',
+    workflow_id: '',
     title: 't',
     description: '',
     priority: 'normal',

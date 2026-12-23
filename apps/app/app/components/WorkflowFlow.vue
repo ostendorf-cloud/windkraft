@@ -36,6 +36,7 @@ const rows = computed(() => describeFlow(props.steps))
           <span class="text-muted-foreground tabular-nums">{{ index + 1 }}</span>
           <span class="min-w-0 wrap-anywhere">{{ row.name }}</span>
           <UiBadge variant="outline">{{ label('workflows.stepType', row.type) }}</UiBadge>
+          <UiBadge v-if="row.personOnly" variant="secondary">{{ t('workflow.human.personOnly') }}</UiBadge>
         </span>
         <dl
           v-if="row.agent"

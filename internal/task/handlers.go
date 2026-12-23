@@ -243,8 +243,18 @@ func Create(ctx context.Context, tx *engine.Tx, user *uuid.UUID, body gen.TaskCr
 	if locked.Archived {
 		return sqlcgen.Task{}, problem.Invalid(problem.Field("project_id", gen.ArchivedProject))
 	}
+	workflowID := project.WorkflowID
+	if body.WorkflowId != nil {
+		// FOR SHARE: the workflow cannot be deleted while the task is created.
+		if _, err := q.GetWorkflowForShare(ctx, *body.WorkflowId); db.IsNoRows(err) {
+			return sqlcgen.Task{}, problem.Invalid(problem.Field("workflow_id", gen.UnknownWorkflow))
+		} else if err != nil {
+			return sqlcgen.Task{}, fmt.Errorf("lock the workflow: %w", err)
+		}
+		workflowID = *body.WorkflowId
+	}
 	if body.EntryStepKey != nil {
-		if err := checkEntryStep(ctx, q, project, *body.EntryStepKey); err != nil {
+		if err := checkEntryStep(ctx, q, workflowID, *body.EntryStepKey); err != nil {
 			return sqlcgen.Task{}, err
 		}
 	}
@@ -275,7 +285,7 @@ func Create(ctx context.Context, tx *engine.Tx, user *uuid.UUID, body gen.TaskCr
 		ProjectID: body.ProjectId, Title: body.Title, Description: description, Priority: priority,
 		State: engine.InitialState(engine.CreatorUser, requested, nil), EntryStepKey: body.EntryStepKey,
 		CreatedBy: engine.CreatorUser, CreatedByUserID: user, AskLevel: askLevel, Branch: body.Branch,
-		TargetRelease: body.TargetRelease,
+		TargetRelease: body.TargetRelease, WorkflowID: body.WorkflowId,
 	})
 	if err != nil {
 		return sqlcgen.Task{}, fmt.Errorf("insert task: %w", err)
@@ -293,8 +303,8 @@ func Create(ctx context.Context, tx *engine.Tx, user *uuid.UUID, body gen.TaskCr
 }
 
 // checkEntryStep checks that the entry step names a queue step of the workflow.
-func checkEntryStep(ctx context.Context, q *sqlcgen.Queries, project sqlcgen.Project, key string) error {
-	version, err := workflow.Newest(ctx, q, project.WorkflowID)
+func checkEntryStep(ctx context.Context, q *sqlcgen.Queries, workflowID uuid.UUID, key string) error {
+	version, err := workflow.Newest(ctx, q, workflowID)
 	if err != nil {
 		return err
 	}
@@ -339,6 +349,16 @@ func (h *Handlers) UpdateTask(ctx context.Context, req gen.UpdateTaskRequestObje
 		p := sqlcgen.UpdateTaskFieldsParams{
 			ID: row.ID, Title: row.Title, Description: row.Description, Priority: row.Priority, AskLevel: row.AskLevel,
 			LimitCostMicros: row.LimitCostMicros, LimitRuns: row.LimitRuns, LimitRunSeconds: row.LimitRunSeconds,
+		}
+		if b := req.Body; b != nil && b.Description != nil && *b.Description != row.Description {
+			// One approval covers one text. Read under the lock of the task.
+			walks, err := q.GetTaskWorkflow(ctx, row.ID)
+			if err != nil {
+				return fmt.Errorf("load the workflow of the task: %w", err)
+			}
+			if walks.DescriptionLocked {
+				return problem.InvalidState("Reject the concept first: its description cannot change while it waits for approval")
+			}
 		}
 		if b := req.Body; b != nil {
 			if b.Title != nil {
@@ -539,7 +559,13 @@ func (h *Handlers) AcknowledgeTask(ctx context.Context, req gen.AcknowledgeTaskR
 
 // MoveTask puts a task on another step.
 func (h *Handlers) MoveTask(ctx context.Context, req gen.MoveTaskRequestObject) (gen.MoveTaskResponseObject, error) {
-	t, err := h.act(ctx, req.TaskId, func(*engine.Tx, sqlcgen.Task, engine.Task, []gen.Step) (engine.Command, error) {
+	t, err := h.act(ctx, req.TaskId, func(_ *engine.Tx, row sqlcgen.Task, _ engine.Task, steps []gen.Step) (engine.Command, error) {
+		// A move in another state is answered by the transition.
+		if row.State == engine.StateNeedsAttention && engine.PassesPersonStep(steps, row.StepKey, req.Body.StepKey) {
+			if _, err := auth.SessionUser(ctx); err != nil {
+				return engine.Command{}, err
+			}
+		}
 		return engine.Command{Kind: engine.CmdMove, StepKey: req.Body.StepKey}, nil
 	})
 	if err != nil {
@@ -589,7 +615,15 @@ func checkRunnerAllowed(ctx context.Context, q *sqlcgen.Queries, project, runner
 
 // RespondToTask answers the human step a task waits on.
 func (h *Handlers) RespondToTask(ctx context.Context, req gen.RespondToTaskRequestObject) (gen.RespondToTaskResponseObject, error) {
-	t, err := h.act(ctx, req.TaskId, func(tx *engine.Tx, row sqlcgen.Task, snap engine.Task, _ []gen.Step) (engine.Command, error) {
+	t, err := h.act(ctx, req.TaskId, func(tx *engine.Tx, row sqlcgen.Task, snap engine.Task, steps []gen.Step) (engine.Command, error) {
+		// Before every other check: a token learns nothing but the refusal.
+		if row.State == engine.StateActive && slices.ContainsFunc(steps, func(s gen.Step) bool {
+			return row.StepKey != nil && s.Key == *row.StepKey && workflow.PersonOnly(s)
+		}) {
+			if _, err := auth.SessionUser(ctx); err != nil {
+				return engine.Command{}, err
+			}
+		}
 		resp := req.Body
 		r := &engine.Response{RequestID: resp.RequestId, Outcome: resp.Outcome}
 		if resp.Comment != nil {

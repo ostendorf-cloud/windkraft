@@ -19,7 +19,7 @@ function blank(): ProjectValues {
     name: props.project?.name ?? '',
     repository_url: props.project?.repository_url ?? '',
     default_branch: props.project?.default_branch ?? 'main',
-    workflow_id: props.project?.workflow_id ?? workflows.items.value[0]?.id ?? '',
+    workflow_id: props.project?.workflow_id ?? defaultWorkflowId(workflows.items.value),
     runner_ids: [...(props.project?.runner_ids ?? [])],
     default_ask_level: props.project?.default_ask_level ?? 'everything',
     private: props.project?.private ?? false,
@@ -42,7 +42,7 @@ watch(open, (isOpen) => {
 watch(
   () => workflows.items.value.length,
   () => {
-    if (!values.value.workflow_id) values.value.workflow_id = workflows.items.value[0]?.id ?? ''
+    if (!values.value.workflow_id) values.value.workflow_id = defaultWorkflowId(workflows.items.value)
   },
 )
 

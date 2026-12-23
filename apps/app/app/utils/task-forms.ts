@@ -19,6 +19,8 @@ export const commentMaxLength = 20000
 
 export interface TaskFormValues {
   project_id: string
+  /** Empty follows the workflow of the project. */
+  workflow_id: string
   title: string
   description: string
   priority: Schemas['Priority']
@@ -66,6 +68,7 @@ export function buildTaskCreate(values: TaskFormValues): Schemas['TaskCreate'] {
     ask_level: values.ask_level,
     state: values.backlog ? 'backlog' : 'new',
   }
+  if (values.workflow_id !== '') body.workflow_id = values.workflow_id
   const branch = values.branch.trim()
   if (branch !== '') body.branch = branch
   const release = parseRelease(values.target_release)

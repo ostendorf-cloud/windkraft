@@ -100,3 +100,19 @@ describe('runLines', () => {
     ])
   })
 })
+
+describe('a step only a person approves', () => {
+  const step = (person_only: boolean): Schemas['Step'] => ({
+    key: 'approval',
+    name: 'Approval',
+    type: 'human',
+    skip_for_user_tasks: false,
+    human: { kind: 'approval', skip_without_questions: false, person_only },
+    outcomes: [{ key: 'approve', to: 'done' }],
+  })
+
+  it('is marked in the flow', () => {
+    expect(describeFlow([step(true)])[0]?.personOnly).toBe(true)
+    expect(describeFlow([step(false)])[0]?.personOnly).toBe(false)
+  })
+})

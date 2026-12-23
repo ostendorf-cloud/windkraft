@@ -10,11 +10,13 @@ const createTask = useCreateTask()
 const notify = useNotify()
 const mutations = useTaskMutations()
 const projects = useProjectListQuery(false)
+const workflows = useWorkflowListQuery()
 
 function blank(): TaskFormValues {
   const first = projects.items.value.at(0)
   return {
     project_id: first?.id ?? '',
+    workflow_id: '',
     title: '',
     description: '',
     priority: 'normal',
@@ -126,6 +128,8 @@ async function submit() {
           show-backlog
           show-release
           :versions="versions"
+          show-workflow
+          :workflows="workflows.items.value"
           :errors="errors"
           :dependency-detail="detail"
         />

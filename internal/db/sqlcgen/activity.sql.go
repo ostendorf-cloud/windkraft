@@ -172,7 +172,7 @@ FROM runs r
 JOIN sessions s ON s.id = r.session_id
 LEFT JOIN tasks t ON t.id = s.task_id
 LEFT JOIN projects p ON p.id = t.project_id
-LEFT JOIN workflows w ON w.id = p.workflow_id
+LEFT JOIN workflows w ON w.id = COALESCE(t.workflow_id, p.workflow_id)
 WHERE r.ended_at >= $2::timestamptz AND r.ended_at < $3::timestamptz
   AND ($4::uuid IS NULL OR t.project_id = $4)
   AND ($5::text IS NULL OR r.account = $5)
@@ -202,7 +202,8 @@ type CountRunEndingsRow struct {
 
 // The runs that ended in a half open range, counted in fixed buckets that start
 // at @range_start by what decides their ending. revision_id is the revision of
-// the task, or the newest one of the workflow of its project while it has none.
+// the task, or the newest one of its own workflow or of the workflow of its
+// project while it has none.
 // It is null for a run without a task.
 func (q *Queries) CountRunEndings(ctx context.Context, arg CountRunEndingsParams) ([]CountRunEndingsRow, error) {
 	rows, err := q.db.Query(ctx, countRunEndings,

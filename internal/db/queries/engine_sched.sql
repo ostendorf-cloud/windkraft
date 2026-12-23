@@ -24,7 +24,7 @@ WITH w AS (
            COALESCE(t.workflow_revision_id, pw.revision_id) AS revision_id
     FROM tasks t
     JOIN projects p ON p.id = t.project_id
-    JOIN workflows pw ON pw.id = p.workflow_id
+    JOIN workflows pw ON pw.id = COALESCE(t.workflow_id, p.workflow_id)
     WHERE t.state = 'active' AND t.step_status = 'waiting'
 )
 SELECT id, number, project_id, runner_id, step_key, priority_rank, created_at, created_by, not_ran, revision_id,
@@ -198,7 +198,7 @@ SELECT private FROM projects WHERE id = @id;
 SELECT t.id
 FROM tasks t
 JOIN projects p ON p.id = t.project_id
-JOIN workflows w ON w.id = p.workflow_id
+JOIN workflows w ON w.id = COALESCE(t.workflow_id, p.workflow_id)
 JOIN workflow_revisions r ON r.id = COALESCE(t.workflow_revision_id, w.revision_id)
 WHERE t.state = 'active'
   AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r.document -> 'steps') s WHERE s ->> 'key' = t.step_key)
