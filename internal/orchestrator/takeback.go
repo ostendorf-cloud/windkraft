@@ -477,6 +477,11 @@ func (g *Gate) entryOf(ctx context.Context, q *sqlcgen.Queries, r sqlcgen.GetOrc
 		}
 		out.DecidedBy = &u
 	}
+	names, err := namesOf(ctx, q, out)
+	if err != nil {
+		return out, err
+	}
+	out.Names = names
 	b, err := g.wayBack(ctx, q, l)
 	if err != nil {
 		return out, err

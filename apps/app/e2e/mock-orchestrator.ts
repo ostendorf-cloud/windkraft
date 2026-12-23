@@ -39,6 +39,7 @@ function entry(n: number, extra: Partial<Entry>): Entry {
     run_id: null,
     request: {},
     before: null,
+    names: {},
     result: null,
     reason: 'The review asked for it. <b>Not markup</b>',
     state: 'done',

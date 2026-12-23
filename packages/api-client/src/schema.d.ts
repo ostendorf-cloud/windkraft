@@ -2895,7 +2895,9 @@ export interface paths {
         /**
          * Accept a proposal
          * @description Only a session may call it. The server checks the authority again, performs the stored request
-         *     as the orchestrator and records who accepted. When it refuses, the proposal stays open.
+         *     as the orchestrator and records who accepted. When it refuses, the proposal stays open. It
+         *     refuses with `conflict` when a title, description, priority, dependency list, target release,
+         *     limit or budget the action would overwrite changed since the proposal.
          */
         post: operations["acceptOrchestratorProposal"];
         delete?: never;
@@ -3057,10 +3059,21 @@ export interface components {
             request: {
                 [key: string]: unknown;
             };
-            /** @description The values before the action, or the current ones of a proposal. */
+            /**
+             * @description The values before the action. Of a proposal, those at the time it was made: accepting
+             *     it answers `conflict` when a value it would overwrite changed since.
+             */
             before: {
                 [key: string]: unknown;
             } | null;
+            /**
+             * @description The name of each task, project, runner and workflow that `workflow_id`, `request` or
+             *     `before` mention by ID, by that ID. A task is `#<number> <title>`. What no longer exists
+             *     is left out. Untrusted text.
+             */
+            names: {
+                [key: string]: string;
+            };
             result: {
                 [key: string]: unknown;
             } | null;

@@ -355,6 +355,11 @@ func (g *Gate) Accept(ctx context.Context, id, person uuid.UUID) (gen.Orchestrat
 		if err != nil {
 			return err
 		}
+		// Before the plan checks the request against today's values: a person
+		// decided on the ones the proposal shows.
+		if err := unchanged(ctx, q, a, l.Before); err != nil {
+			return err
+		}
 		p, err := g.plan(ctx, tx, a)
 		if err != nil {
 			return err

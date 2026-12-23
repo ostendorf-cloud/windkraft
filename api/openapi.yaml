@@ -3705,7 +3705,9 @@ paths:
       summary: Accept a proposal
       description: |
         Only a session may call it. The server checks the authority again, performs the stored request
-        as the orchestrator and records who accepted. When it refuses, the proposal stays open.
+        as the orchestrator and records who accepted. When it refuses, the proposal stays open. It
+        refuses with `conflict` when a title, description, priority, dependency list, target release,
+        limit or budget the action would overwrite changed since the proposal.
       security:
         - session: []
       responses:
@@ -4020,8 +4022,8 @@ components:
     OrchestratorLogEntry:
       type: object
       required:
-        [id, source, key, operation, task, workflow_id, run_id, request, before, result, reason, state, detail,
-         decided_by, decided_at, comment, created_at, take_back]
+        [id, source, key, operation, task, workflow_id, run_id, request, before, names, result, reason, state,
+         detail, decided_by, decided_at, comment, created_at, take_back]
       properties:
         id: { type: string, format: uuid }
         source:
@@ -4045,7 +4047,16 @@ components:
           type: object
           additionalProperties: true
           nullable: true
-          description: The values before the action, or the current ones of a proposal.
+          description: |
+            The values before the action. Of a proposal, those at the time it was made: accepting
+            it answers `conflict` when a value it would overwrite changed since.
+        names:
+          type: object
+          additionalProperties: { type: string }
+          description: |
+            The name of each task, project, runner and workflow that `workflow_id`, `request` or
+            `before` mention by ID, by that ID. A task is `#<number> <title>`. What no longer exists
+            is left out. Untrusted text.
         result: { type: object, additionalProperties: true, nullable: true }
         reason: { type: string, description: Untrusted text of the orchestrator. }
         state: { $ref: "#/components/schemas/OrchestratorEntryState" }

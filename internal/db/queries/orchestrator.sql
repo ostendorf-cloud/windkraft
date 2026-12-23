@@ -117,3 +117,10 @@ UPDATE tasks
 SET parent_task_id = @parent_task_id, limit_cost_micros = @limit_cost_micros, limit_runs = @limit_runs,
     limit_run_seconds = @limit_run_seconds, updated_at = now()
 WHERE id = @id;
+
+-- The names of what an entry mentions by ID.
+-- name: OrchestratorNames :many
+SELECT id, ('#' || number::text || ' ' || title)::text AS name FROM tasks WHERE tasks.id = ANY(@ids::uuid[])
+UNION ALL SELECT id, name::text FROM projects WHERE projects.id = ANY(@ids::uuid[])
+UNION ALL SELECT id, name::text FROM runners WHERE runners.id = ANY(@ids::uuid[])
+UNION ALL SELECT id, name::text FROM workflows WHERE workflows.id = ANY(@ids::uuid[]);

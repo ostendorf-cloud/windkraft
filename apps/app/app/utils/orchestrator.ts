@@ -64,6 +64,15 @@ function row(field: string, from: unknown, to: unknown, subject: string | null =
   return { field, subject, from: text(from), to: text(to) }
 }
 
+/** A value with the name of what it mentions by ID, or itself when the entry names none. */
+function named(value: unknown, names: Entry['names']): unknown {
+  if (Array.isArray(value)) return value.map((v) => named(v, names))
+  return typeof value === 'string' ? (names[value] ?? value) : value
+}
+
+/** The fields of a request that hold the ID of something with a name. */
+const references = ['project_id', 'runner_id', 'blocked_by']
+
 const knownFields = [
   'title',
   'description',
@@ -84,12 +93,15 @@ const knownFields = [
 /** The fields of a request that are no field of the thing it changes. */
 const ignored = ['request_id', 'task_ids']
 
-function requestRows(request: Record_, before: Record_): ChangeRow[] {
+function requestRows(request: Record_, before: Record_, names: Entry['names']): ChangeRow[] {
   return Object.entries(request)
     .filter(([key, value]) => !ignored.includes(key) && (value !== null || key in before))
-    .map(([key, value]) =>
-      knownFields.includes(key) ? row(key, before[key], value) : row('other', before[key], value, key),
-    )
+    .map(([key, value]) => {
+      const show = (v: unknown) => (references.includes(key) ? named(v, names) : v)
+      return knownFields.includes(key)
+        ? row(key, show(before[key]), show(value))
+        : row('other', show(before[key]), show(value), key)
+    })
 }
 
 function budgetRows(request: Record_, before: Record_): ChangeRow[] {
@@ -106,7 +118,7 @@ function budgetRows(request: Record_, before: Record_): ChangeRow[] {
   return rows
 }
 
-function stepRows(request: Record_, before: Record_): ChangeRow[] {
+function stepRows(request: Record_, before: Record_, workflow: string | null): ChangeRow[] {
   const steps = new Map(list(request.steps).map((s) => [String(s.key), s]))
   const rows: ChangeRow[] = []
   for (const old of list(before.steps)) {
@@ -114,8 +126,11 @@ function stepRows(request: Record_, before: Record_): ChangeRow[] {
     const agent = record(steps.get(key)?.agent)
     const account = record(agent.run).account ?? null
     const timeout = agent.timeout_seconds ?? null
-    if (timeout !== old.timeout_seconds) rows.push(row('timeout_seconds', old.timeout_seconds, timeout, key))
-    if (account !== old.account) rows.push(row('account', old.account, account, key))
+    // Two workflows can have a step with the same key.
+    const subject = workflow ? `${workflow} · ${key}` : key
+    if (timeout !== old.timeout_seconds)
+      rows.push(row('timeout_seconds', old.timeout_seconds, timeout, subject))
+    if (account !== old.account) rows.push(row('account', old.account, account, subject))
   }
   return rows
 }
@@ -127,24 +142,26 @@ export function changeRows(entry: Entry): ChangeRow[] {
     case 'replaceBudgets':
       return budgetRows(request, before)
     case 'replaceWorkflow':
-      return stepRows(request, before)
+      return stepRows(request, before, entry.workflow_id && (entry.names[entry.workflow_id] ?? null))
     case 'setTargetRelease':
-      return [
+      // One row per task: an entry about several names no task of its own.
+      return list(before.tasks).map((task) =>
         row(
           'target_release',
-          list(before.tasks).map((t) => t.target_release ?? '–'),
+          task.target_release ?? '–',
           request.target_release,
+          String(named(task.id, entry.names)),
         ),
-      ]
+      )
     case 'respondToTask': {
       const answers = list(request.answers).map((a) =>
         row('answer', null, a.answer ?? a.choice ?? a.choices, String(a.question_id)),
       )
       const { answers: _answers, ...others } = request
-      const rest = requestRows(others, {})
+      const rest = requestRows(others, {}, entry.names)
       return [row('step', null, before.step_name), ...rest, ...answers]
     }
     default:
-      return requestRows(request, before)
+      return requestRows(request, before, entry.names)
   }
 }

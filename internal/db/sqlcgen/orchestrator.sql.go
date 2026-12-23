@@ -469,6 +469,39 @@ func (q *Queries) MergedSince(ctx context.Context, arg MergedSinceParams) (bool,
 	return exists, err
 }
 
+const orchestratorNames = `-- name: OrchestratorNames :many
+SELECT id, ('#' || number::text || ' ' || title)::text AS name FROM tasks WHERE tasks.id = ANY($1::uuid[])
+UNION ALL SELECT id, name::text FROM projects WHERE projects.id = ANY($1::uuid[])
+UNION ALL SELECT id, name::text FROM runners WHERE runners.id = ANY($1::uuid[])
+UNION ALL SELECT id, name::text FROM workflows WHERE workflows.id = ANY($1::uuid[])
+`
+
+type OrchestratorNamesRow struct {
+	ID   uuid.UUID
+	Name string
+}
+
+// The names of what an entry mentions by ID.
+func (q *Queries) OrchestratorNames(ctx context.Context, ids []uuid.UUID) ([]OrchestratorNamesRow, error) {
+	rows, err := q.db.Query(ctx, orchestratorNames, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OrchestratorNamesRow{}
+	for rows.Next() {
+		var i OrchestratorNamesRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setOrchestratorAuthority = `-- name: SetOrchestratorAuthority :exec
 INSERT INTO orchestrator_authority (key, mode) VALUES ($1, $2)
 ON CONFLICT (key) DO UPDATE SET mode = $2, updated_at = now()

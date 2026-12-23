@@ -527,6 +527,8 @@ func TestAListOfActions(t *testing.T) {
 	}
 }
 
+var pathParam = regexp.MustCompile(`\{[^}]+\}`)
+
 // Every operation of the contract is asked with the token: what the contract
 // does not open answers 403, and nothing but a session decides for a person.
 func TestEveryRouteIsClosedUnlessTheContractOpensIt(t *testing.T) {
@@ -536,7 +538,6 @@ func TestEveryRouteIsClosedUnlessTheContractOpensIt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetSpec: %v", err)
 	}
-	param := regexp.MustCompile(`\{[^}]+\}`)
 	for path, item := range spec.Paths.Map() {
 		for method, op := range item.Operations() {
 			open := op.Security != nil && slices.ContainsFunc(*op.Security, func(r openapi3.SecurityRequirement) bool {
@@ -552,7 +553,7 @@ func TestEveryRouteIsClosedUnlessTheContractOpensIt(t *testing.T) {
 			if open || public || own {
 				continue
 			}
-			target := param.ReplaceAllString(path, uuid.NewString())
+			target := pathParam.ReplaceAllString(path, uuid.NewString())
 			rec := e.asToken(token, method, target, "why", nil)
 			if rec.Code != http.StatusForbidden {
 				t.Errorf("%s %s = %d %s, want 403", method, path, rec.Code, rec.Body.String())

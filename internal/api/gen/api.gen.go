@@ -4279,7 +4279,8 @@ type OrchestratorKey string
 
 // OrchestratorLogEntry defines model for OrchestratorLogEntry.
 type OrchestratorLogEntry struct {
-	// Before The values before the action, or the current ones of a proposal.
+	// Before The values before the action. Of a proposal, those at the time it was made: accepting
+	// it answers `conflict` when a value it would overwrite changed since.
 	Before *map[string]any `json:"before"`
 
 	// Comment The comment of that person.
@@ -4301,6 +4302,11 @@ type OrchestratorLogEntry struct {
 	// stop a run. `step_settings`: time limit and account of an agent step. `limits`: raise or remove
 	// a limit of a task or a budget. `confirm_action`: confirm a step a person has to act on.
 	Key OrchestratorKey `json:"key"`
+
+	// Names The name of each task, project, runner and workflow that `workflow_id`, `request` or
+	// `before` mention by ID, by that ID. A task is `#<number> <title>`. What no longer exists
+	// is left out. Untrusted text.
+	Names map[string]string `json:"names"`
 
 	// Operation The operationId of the request.
 	//
