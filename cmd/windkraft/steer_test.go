@@ -98,7 +98,7 @@ func (f *fakeServer) steer(w http.ResponseWriter, r *http.Request, body []byte, 
 		var in gen.CommentCreate
 		_ = json.Unmarshal(body, &in)
 		reply(http.StatusCreated, gen.Comment{Id: commentID, TaskId: id, Body: in.Body, Kind: "comment", CreatedAt: created})
-	case r.Method == http.MethodPost && (action == "respond" || action == "move" || action == "rebind" || action == "retry" || action == "cancel" || action == "escalate" || action == "start-anyway"):
+	case r.Method == http.MethodPost && (action == "respond" || action == "move" || action == "rebind" || action == "retry" || action == "cancel" || action == "escalate" || action == "start-anyway" || action == "reopen"):
 		t := f.full(*found)
 		switch action {
 		case "cancel":

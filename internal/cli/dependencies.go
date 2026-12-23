@@ -21,6 +21,13 @@ func (c *Client) StartTaskAnyway(ctx context.Context, id uuid.UUID) (gen.Task, e
 	return out, err
 }
 
+// ReopenTask starts a canceled task again.
+func (c *Client) ReopenTask(ctx context.Context, id uuid.UUID) (gen.Task, error) {
+	var out gen.Task
+	err := c.do(ctx, http.MethodPost, "/tasks/"+id.String()+"/reopen", nil, nil, &out)
+	return out, err
+}
+
 // TaskIDs looks up the tasks a person names by ID or number.
 func (c *Client) TaskIDs(ctx context.Context, refs []string) ([]uuid.UUID, error) {
 	ids := make([]uuid.UUID, 0, len(refs))

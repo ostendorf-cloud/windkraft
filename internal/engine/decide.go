@@ -173,6 +173,7 @@ const (
 	CmdAttention       CommandKind = "attention"        // needs attention for a given reason
 	CmdEscalate        CommandKind = "escalate"         // Send an operator item to the owner.
 	CmdStartAnyway     CommandKind = "start_anyway"     // waive the open dependencies
+	CmdReopen          CommandKind = "reopen"           // start a canceled task again
 	CmdWorkflowChanged CommandKind = "workflow_changed" // the steps of the workflow changed
 )
 
@@ -184,7 +185,7 @@ type Command struct {
 	NewID func() uuid.UUID
 	// UserID is the person behind the command, if any.
 	UserID *uuid.UUID
-	// Person is the login of the person who starts a task anyway.
+	// Person is the login of the person who starts a task anyway or reopens it.
 	Person string
 
 	// StepKey: the step to move to.
@@ -213,6 +214,9 @@ type Command struct {
 	// DiffIdentity is the identity of the hand-written diff of the branch after
 	// the run of an agent step. Empty when the runner reported none.
 	DiffIdentity string
+	// FollowNext makes an outcome lead to the next step instead of its target:
+	// a task that must not be closed as a duplicate goes on.
+	FollowNext bool
 
 	// Reason and Detail: why a task needs attention, or why a run failed.
 	Reason string
@@ -344,6 +348,16 @@ const (
 	CodeDependencyAdded   = "dependency_added"
 	CodeDependencyIgnored = "dependency_ignored"
 	CodeStartedAnyway     = "started_anyway"
+	// CodeReportedAgain brings the facts of another task to the reported one,
+	// CodeReportAdded and CodeReportIgnored note it on the task that reported.
+	CodeReportedAgain = "reported_again"
+	CodeReportAdded   = "report_added"
+	CodeReportIgnored = "report_ignored"
+	// CodeClosedAsDuplicate and CodeDuplicateNotClosed say what the outcome
+	// duplicate did, CodeReopened that a person reopened the task.
+	CodeClosedAsDuplicate  = "closed_as_duplicate"
+	CodeDuplicateNotClosed = "duplicate_not_closed"
+	CodeReopened           = "reopened"
 )
 
 // Decide is the one transition function of a task. It applies the rules of
@@ -415,6 +429,8 @@ func (d *decision) run() error {
 		return d.workflowChanged()
 	case CmdStartAnyway:
 		return d.startAnyway()
+	case CmdReopen:
+		return d.reopen()
 	}
 	return fmt.Errorf("unknown command %q", d.c.Kind)
 }
@@ -440,6 +456,8 @@ func Actions(t Task) []gen.TaskAction {
 		if t.AttentionReason != nil && *t.AttentionReason == ReasonDependencyCanceled {
 			actions = append([]gen.TaskAction{gen.StartAnyway}, actions...)
 		}
+	case StateCanceled:
+		return []gen.TaskAction{gen.Reopen}
 	default:
 		return []gen.TaskAction{}
 	}
@@ -929,6 +947,32 @@ func (d *decision) cancel() error {
 	return nil
 }
 
+// reopen starts a canceled task again like a new one. A task of an agent does
+// not enter at the triage, which would close it again: a person decides. So it
+// enters the first human step that tasks of a person skip. Without such a step,
+// and for a task of a person, it waits in the backlog.
+func (d *decision) reopen() error {
+	if err := d.require(StateCanceled); err != nil {
+		return err
+	}
+	d.t.Visits, d.t.Failures, d.t.Interruptions = map[string]int{}, map[string]int{}, map[string]int{}
+	d.t.Approvals = map[string]Approval{}
+	d.fx.SetQuestions = &[]gen.Question{}
+	d.t.QuestionCount, d.t.Questions = 0, nil
+	d.t.RunnerID = nil
+	d.t.StepKey, d.t.StepStatus, d.t.StepEntered = nil, nil, nil
+	d.system(CodeReopened, d.c.Person)
+	idx := slices.IndexFunc(d.steps, func(s gen.Step) bool {
+		return s.Type == gen.StepTypeHuman && s.SkipForUserTasks != nil && *s.SkipForUserTasks
+	})
+	if idx < 0 || d.t.CreatedBy == CreatorUser {
+		d.setState(StateBacklog)
+		return nil
+	}
+	d.enter(idx, true)
+	return nil
+}
+
 // resetCounters drops the failure, interruption and visit count of a step.
 func (d *decision) resetCounters(key string) {
 	delete(d.t.Visits, key)
@@ -1285,18 +1329,22 @@ func (d *decision) outcome() error {
 		delete(d.t.Approvals, s.Key)
 		return d.attention(ReasonAgentBlocked, d.c.Comment)
 	}
+	to := outcomeTo(s, key)
+	if d.c.FollowNext {
+		to = "next"
+	}
 	if s.Type == gen.StepTypeAgent {
 		delete(d.t.Failures, s.Key) // The step succeeded.
 		if judges(s) {
 			d.recordApproval(idx, key)
-		} else if first, ok := d.outdatedApproval(idx, outcomeTo(s, key)); ok {
+		} else if first, ok := d.outdatedApproval(idx, to); ok {
 			d.reviewAgain(first)
 			return nil
 		}
-		d.keepQuestions(idx, outcomeTo(s, key))
+		d.keepQuestions(idx, to)
 	}
 	d.leaveStep()
-	d.follow(idx, outcomeTo(s, key))
+	d.follow(idx, to)
 	return nil
 }
 

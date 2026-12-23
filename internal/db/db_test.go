@@ -102,7 +102,7 @@ func TestSchemaFollowsTheSkill(t *testing.T) {
 		t.Errorf("serial columns: %v", got)
 	}
 	if got := column(`SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-		WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relname NOT IN ('goose_db_version', 'settings', 'runner_login', 'runner_capacities', 'project_runners', 'task_step_counters', 'task_dependencies', 'task_search')
+		WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relname NOT IN ('goose_db_version', 'settings', 'runner_login', 'runner_capacities', 'project_runners', 'task_step_counters', 'task_dependencies', 'task_reports', 'task_search')
 		AND NOT EXISTS (SELECT 1 FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0]
 			WHERE i.indrelid = c.oid AND i.indisprimary AND a.attname = 'id' AND format_type(a.atttypid, a.atttypmod) = 'uuid')`); len(got) > 0 {
 		t.Errorf("tables without a uuid primary key named id: %v", got)

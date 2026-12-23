@@ -1836,6 +1836,7 @@ const (
 	Escalate    TaskAction = "escalate"
 	Move        TaskAction = "move"
 	Rebind      TaskAction = "rebind"
+	Reopen      TaskAction = "reopen"
 	Respond     TaskAction = "respond"
 	Retry       TaskAction = "retry"
 	StartAnyway TaskAction = "start_anyway"
@@ -1855,6 +1856,8 @@ func (e TaskAction) Valid() bool {
 	case Move:
 		return true
 	case Rebind:
+		return true
+	case Reopen:
 		return true
 	case Respond:
 		return true
@@ -2467,6 +2470,11 @@ type AgentResult struct {
 	// Description Replaces the description of the task, for example with the plan.
 	Description *string `json:"description,omitempty"`
 
+	// DuplicateOf The original of the task. Required with the outcome `duplicate` when
+	// that outcome leads to `canceled`, and the result is invalid when the
+	// named task takes no repeats. Every other outcome ignores it.
+	DuplicateOf *TaskReport `json:"duplicate_of,omitempty"`
+
 	// NewTasks Tasks to create in the same project, with `created_by` `agent`.
 	NewTasks *[]NewTask `json:"new_tasks,omitempty"`
 
@@ -2480,6 +2488,11 @@ type AgentResult struct {
 
 	// Questions Kept for the next `answers` step. Dropped when the next step is another kind.
 	Questions *[]Question `json:"questions,omitempty"`
+
+	// Reports Existing tasks that the agent found again instead of filing them.
+	// See "Repeated reports". An entry that names no task that takes
+	// repeats leaves a note with its facts.
+	Reports *[]TaskReport `json:"reports,omitempty"`
 
 	// Suggestions See "Suggestions" in the description of the API.
 	Suggestions *[]Suggestion `json:"suggestions,omitempty"`
@@ -5232,7 +5245,7 @@ type SignInStart struct {
 	AgentType AgentType `json:"agent_type"`
 }
 
-// SimilarTask An open task with a similar title.
+// SimilarTask A task with a similar title.
 type SimilarTask struct {
 	Id openapi_types.UUID `json:"id"`
 
@@ -5390,6 +5403,9 @@ type Task struct {
 	// Description Markdown. A plan step replaces it with the plan.
 	Description string `json:"description"`
 
+	// DuplicateOf The original of a task that was closed as a duplicate.
+	DuplicateOf *TaskReference `json:"duplicate_of"`
+
 	// EntryStepKey Where the task enters the workflow. `null` is the first step.
 	EntryStepKey     *StepKey           `json:"entry_step_key"`
 	EscalationReason *string            `json:"escalation_reason,omitempty"`
@@ -5427,6 +5443,14 @@ type Task struct {
 
 	// RepeatingChecks The checks that failed and run again now. `null` when no repeat runs.
 	RepeatingChecks *[]string `json:"repeating_checks"`
+
+	// ReportCount How often the task was reported. 1 plus the number of different tasks that reported it again.
+	//
+	// Example: 1
+	ReportCount int `json:"report_count"`
+
+	// Reports The tasks that reported this task again, newest first.
+	Reports []TaskReporter `json:"reports"`
 
 	// RunnerId The runner the task is bound to.
 	RunnerId *openapi_types.UUID `json:"runner_id"`
@@ -5662,6 +5686,41 @@ type TaskRebind struct {
 	RunnerId *openapi_types.UUID `json:"runner_id"`
 }
 
+// TaskReference A task as another task links to it.
+type TaskReference struct {
+	Id openapi_types.UUID `json:"id"`
+
+	// Number Example: 42
+	Number    int                `json:"number"`
+	ProjectId openapi_types.UUID `json:"project_id"`
+
+	// State See "Life of a task" in the description of the API.
+	//
+	// Example: active
+	State TaskState `json:"state"`
+	Title string    `json:"title"`
+}
+
+// TaskReport An existing task that an agent found again.
+type TaskReport struct {
+	// Facts Markdown. What the task does not say yet. Becomes a comment on it.
+	Facts *string `json:"facts,omitempty"`
+
+	// TaskNumber Example: 42
+	TaskNumber int `json:"task_number"`
+}
+
+// TaskReporter One task that reported another one again.
+type TaskReporter struct {
+	CreatedAt time.Time `json:"created_at"`
+
+	// Duplicate The task was closed as a duplicate.
+	Duplicate bool `json:"duplicate"`
+
+	// Task A task as another task links to it.
+	Task TaskReference `json:"task"`
+}
+
 // TaskRunnerNotReady A runner that is not ready and that a task waits for.
 type TaskRunnerNotReady struct {
 	// Cause Why a runner cannot prepare runs. `login`: git cannot sign in to the Git
@@ -5712,6 +5771,11 @@ type TaskSummary struct {
 
 	// ReleasedIn The published version that contains the task. It never changes once set.
 	ReleasedIn *Version `json:"released_in"`
+
+	// ReportCount How often the task was reported. 1 plus the number of different tasks that reported it again.
+	//
+	// Example: 1
+	ReportCount int `json:"report_count"`
 
 	// RunnerId The runner the task is bound to.
 	RunnerId *openapi_types.UUID `json:"runner_id"`
@@ -6503,6 +6567,9 @@ type ListSimilarTasksParams struct {
 
 	// ProjectId Only tasks of this project. Without it, all projects.
 	ProjectId *openapi_types.UUID `form:"project_id,omitempty" json:"project_id,omitempty"`
+
+	// Closed Also the `done` and `canceled` tasks that take repeats.
+	Closed *bool `form:"closed,omitempty" json:"closed,omitempty"`
 }
 
 // ListCommentsParams defines parameters for ListComments.
@@ -6989,6 +7056,9 @@ type ServerInterface interface {
 	// RebindTask Move a task to another runner
 	// (POST /tasks/{task_id}/rebind)
 	RebindTask(w http.ResponseWriter, r *http.Request, taskId TaskId)
+	// ReopenTask Reopen a canceled task
+	// (POST /tasks/{task_id}/reopen)
+	ReopenTask(w http.ResponseWriter, r *http.Request, taskId TaskId)
 	// RespondToTask Answer the human step a task waits on
 	// (POST /tasks/{task_id}/respond)
 	RespondToTask(w http.ResponseWriter, r *http.Request, taskId TaskId)
@@ -9954,6 +10024,19 @@ func (siw *ServerInterfaceWrapper) ListSimilarTasks(w http.ResponseWriter, r *ht
 		return
 	}
 
+	// ------------- Optional query parameter "closed" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "closed", r.URL.Query(), &params.Closed, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "closed"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "closed", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListSimilarTasks(w, r, params)
 	}))
@@ -10285,6 +10368,32 @@ func (siw *ServerInterfaceWrapper) RebindTask(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RebindTask(w, r, taskId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReopenTask operation middleware
+func (siw *ServerInterfaceWrapper) ReopenTask(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "task_id" -------------
+	var taskId TaskId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "task_id", r.PathValue("task_id"), &taskId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "task_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReopenTask(w, r, taskId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -11037,6 +11146,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks/{task_id}/move", wrapper.MoveTask)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks/{task_id}/rebind", wrapper.RebindTask)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks/{task_id}/cancel", wrapper.CancelTask)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks/{task_id}/reopen", wrapper.ReopenTask)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks/{task_id}/acknowledge", wrapper.AcknowledgeTask)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/tasks/{task_id}/comments", wrapper.ListComments)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks/{task_id}/comments", wrapper.CreateComment)
@@ -15203,6 +15313,45 @@ func (response RebindTaskdefaultApplicationProblemPlusJSONResponse) VisitRebindT
 	return err
 }
 
+type ReopenTaskRequestObject struct {
+	TaskId TaskId `json:"task_id"`
+}
+
+type ReopenTaskResponseObject interface {
+	VisitReopenTaskResponse(w http.ResponseWriter) error
+}
+
+type ReopenTask200JSONResponse Task
+
+func (response ReopenTask200JSONResponse) VisitReopenTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReopenTaskdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ReopenTaskdefaultApplicationProblemPlusJSONResponse) VisitReopenTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RespondToTaskRequestObject struct {
 	TaskId TaskId `json:"task_id"`
 	Body   *RespondToTaskJSONRequestBody
@@ -16142,6 +16291,9 @@ type StrictServerInterface interface {
 	// RebindTask Move a task to another runner
 	// (POST /tasks/{task_id}/rebind)
 	RebindTask(ctx context.Context, request RebindTaskRequestObject) (RebindTaskResponseObject, error)
+	// ReopenTask Reopen a canceled task
+	// (POST /tasks/{task_id}/reopen)
+	ReopenTask(ctx context.Context, request ReopenTaskRequestObject) (ReopenTaskResponseObject, error)
 	// RespondToTask Answer the human step a task waits on
 	// (POST /tasks/{task_id}/respond)
 	RespondToTask(ctx context.Context, request RespondToTaskRequestObject) (RespondToTaskResponseObject, error)
@@ -19094,6 +19246,32 @@ func (sh *strictHandler) RebindTask(w http.ResponseWriter, r *http.Request, task
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RebindTaskResponseObject); ok {
 		if err := validResponse.VisitRebindTaskResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ReopenTask operation middleware
+func (sh *strictHandler) ReopenTask(w http.ResponseWriter, r *http.Request, taskId TaskId) {
+	var request ReopenTaskRequestObject
+
+	request.TaskId = taskId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ReopenTask(ctx, request.(ReopenTaskRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ReopenTask")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ReopenTaskResponseObject); ok {
+		if err := validResponse.VisitReopenTaskResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

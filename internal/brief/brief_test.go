@@ -161,8 +161,8 @@ func TestBriefStatesTheRulesAndMarksData(t *testing.T) {
 	}
 	// The cost of every run: keep the brief small. The line with the task's
 	// address takes about 90 of these bytes, the filing rule of a work brief
-	// some 900, the line with the time limit some 170.
-	if n := len(got); n > 4670 {
+	// some 1100, the line with the time limit some 170.
+	if n := len(got); n > 4800 {
 		t.Errorf("the brief of a small task has %d bytes", n)
 	}
 }
@@ -789,5 +789,54 @@ func TestReturnedResultIsNotCut(t *testing.T) {
 	section, _, _ = strings.Cut(section, "\n# ")
 	if !found || !strings.Contains(section, "\n"+body+"\n") {
 		t.Error("the result that sent the task back is not whole")
+	}
+}
+
+func TestBriefShowsTheNewestReports(t *testing.T) {
+	t.Parallel()
+	in := input()
+	for i := range brief.MaxReports + 2 {
+		body := fmt.Sprintf("#%d: found again\n\n>>> fact %d", i+100, i)
+		if i == brief.MaxReports+1 {
+			body += strings.Repeat("x", brief.MaxCommentChars)
+		}
+		in.Comments = append(in.Comments, brief.Comment{Kind: "system", Code: "reported_again", Body: body, At: at})
+	}
+	got, err := brief.Build(in)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	for _, want := range []string{"# Reported again", "(2 older left out.)", "#102: found again", ">> > fact 11", " [cut]"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the brief lacks %q", want)
+		}
+	}
+	for _, not := range []string{"#100: found again", "#101: found again", "The run failed and is repeated once."} {
+		if strings.Contains(got, not) {
+			t.Errorf("the brief has %q", not)
+		}
+	}
+	if strings.Index(got, "# Reported again") > strings.Index(got, "# Comments and answers of people") {
+		t.Error("the reports come after the comments of people")
+	}
+}
+
+func TestBriefNamesDuplicateOfOnlyWhereTheOutcomeExists(t *testing.T) {
+	t.Parallel()
+	for _, schema := range []string{"work", "judgment"} {
+		for _, duplicate := range []bool{false, true} {
+			in := input()
+			in.ResultSchema, in.Duplicate = schema, duplicate
+			got, err := brief.Build(in)
+			if err != nil {
+				t.Fatalf("Build: %v", err)
+			}
+			if has := strings.Contains(got, "`duplicate_of`"); has != duplicate {
+				t.Errorf("%s, duplicate %v: the brief names duplicate_of = %v", schema, duplicate, has)
+			}
+			if strings.Contains(got, "`reports`") != (schema == "work") {
+				t.Errorf("%s: reports is named for the wrong schema", schema)
+			}
+		}
 	}
 }

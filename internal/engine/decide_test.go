@@ -227,7 +227,7 @@ func TestActionsMirrorTheContract(t *testing.T) {
 		{"active waiting for a person", task("active", "plan_ok", "waiting_for_person"), []gen.TaskAction{gen.Respond, gen.Defer, gen.Cancel}},
 		{"needs attention", task("needs_attention", "plan", ""), []gen.TaskAction{gen.Retry, gen.Move, gen.Rebind, gen.Defer, gen.Cancel}},
 		{"done", task("done", "", ""), []gen.TaskAction{}},
-		{"canceled", task("canceled", "", ""), []gen.TaskAction{}},
+		{"canceled", task("canceled", "", ""), []gen.TaskAction{gen.Reopen}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -270,6 +270,7 @@ func TestEveryCommandInEveryState(t *testing.T) {
 		engine.CmdMove:     {"needs_attention"},
 		engine.CmdRebind:   {"needs_attention"},
 		engine.CmdRespond:  {"active person"},
+		engine.CmdReopen:   {"canceled"},
 
 		engine.CmdReleaseRunner: {"active waiting"},
 	}

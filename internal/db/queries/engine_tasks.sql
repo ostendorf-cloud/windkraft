@@ -510,12 +510,14 @@ ORDER BY state_changed_at DESC, id DESC
 LIMIT @max_rows;
 
 -- name: ListOpenTaskTitles :many
--- The open tasks whose titles a new title is compared with. A nil project
--- means every project. @exclude_ids must not be NULL.
+-- The open tasks whose titles a new title is compared with, with closed also
+-- the closed tasks that take repeats. A nil project means every project.
+-- @exclude_ids must not be NULL.
 SELECT t.id, t.number, t.project_id, t.title, t.state, t.step_key, t.pull_request_url
 FROM tasks t
 JOIN projects p ON p.id = t.project_id
 WHERE NOT p.archived
-  AND t.state IN ('new', 'backlog', 'active', 'needs_attention')
+  AND (t.state IN ('new', 'backlog', 'active', 'needs_attention')
+       OR (@closed::boolean AND EXISTS (SELECT 1 FROM tasks_taking_reports r WHERE r.task_id = t.id)))
   AND (sqlc.narg('project_id')::uuid IS NULL OR t.project_id = sqlc.narg('project_id')::uuid)
   AND t.id <> ALL(@exclude_ids::uuid[]);

@@ -36,7 +36,7 @@ var wantTools = []string{
 	"list_provider_accounts", "add_provider_account", "update_provider_account", "remove_provider_account", "attach_provider_account", "detach_provider_account",
 	"initiatives_list", "initiative_show", "initiative_create", "initiative_save_round", "initiative_answer", "initiative_request_changes", "initiative_cancel",
 	"send_message", "list_messages",
-	"tasks_list", "tasks_done", "task_show", "tasks_similar", "task_create", "task_respond", "task_comment", "task_move", "task_rebind", "task_escalate", "task_retry", "task_cancel", "task_update", "task_park", "task_start", "task_start_anyway",
+	"tasks_list", "tasks_done", "task_show", "tasks_similar", "task_create", "task_respond", "task_comment", "task_move", "task_rebind", "task_escalate", "task_retry", "task_cancel", "task_update", "task_park", "task_start", "task_start_anyway", "task_reopen",
 	"runs_list", "run_show", "run_recording", "run_stop", "runs_activity", "runs_endings",
 	"activity_today", "activity_tasks", "activity_resources", "activity_reading",
 	"releases_list", "release_show", "task_set_target_release", "release_publish",
@@ -482,7 +482,7 @@ func TestAttentionAudience(t *testing.T) {
 func TestTaskActionsHitTheirPaths(t *testing.T) {
 	f := &fakeAPI{}
 	cs := connect(t, f)
-	for tool, path := range map[string]string{"task_retry": "retry", "task_cancel": "cancel", "task_park": "defer", "task_start": "activate", "task_start_anyway": "start-anyway"} {
+	for tool, path := range map[string]string{"task_retry": "retry", "task_cancel": "cancel", "task_park": "defer", "task_start": "activate", "task_start_anyway": "start-anyway", "task_reopen": "reopen"} {
 		if res := callTool(t, cs, tool, map[string]any{"ref": taskID.String()}); res.IsError {
 			t.Fatalf("%s: %s", tool, text(res))
 		}
@@ -1228,8 +1228,23 @@ func TestTasksSimilarAndTheLikelyDuplicateOfTaskCreate(t *testing.T) {
 	if res := callTool(t, cs, "tasks_similar", map[string]any{"title": "  "}); !res.IsError {
 		t.Error("a blank title was accepted")
 	}
+	callTool(t, cs, "tasks_similar", map[string]any{"title": "Plan", "closed": true})
+	if c := f.last(); !strings.Contains(c.query, "closed=true") {
+		t.Errorf("call with closed = %+v", c)
+	}
 	res = callTool(t, cs, "task_create", map[string]any{"project": "shop", "title": "Plan"})
 	if res.IsError || !strings.Contains(text(res), `"likely_duplicate":{`) || !strings.Contains(text(res), `"number":7`) {
 		t.Errorf("task_create = %s", text(res))
+	}
+}
+
+func TestTaskAnswersNameTheCountAndTheOriginal(t *testing.T) {
+	once := briefTask(gen.Task{Number: 1, ReportCount: 1})
+	if once.ReportCount != 0 || once.DuplicateOf != nil {
+		t.Errorf("a task reported once = %+v", once)
+	}
+	got := briefTask(gen.Task{Number: 1, ReportCount: 3, DuplicateOf: &gen.TaskReference{Number: 12}})
+	if got.ReportCount != 3 || got.DuplicateOf == nil || got.DuplicateOf.Number != 12 {
+		t.Errorf("a reported duplicate = %+v", got)
 	}
 }

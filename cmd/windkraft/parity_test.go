@@ -38,6 +38,7 @@ var commands = map[string]string{
 	"rebindTask":               "tasks rebind",
 	"cancelTask":               "tasks cancel",
 	"startTaskAnyway":          "tasks start-anyway",
+	"reopenTask":               "tasks reopen",
 	"listComments":             "tasks show",
 	"createComment":            "tasks comment",
 	"listInbox":                "tasks list",

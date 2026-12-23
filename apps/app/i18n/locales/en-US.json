@@ -272,7 +272,9 @@
       "moved": "Task moved",
       "rebound": "Task bound to the runner",
       "canceled": "Task canceled",
-      "startAnyway": "Start anyway"
+      "startAnyway": "Start anyway",
+      "reopen": "Reopen",
+      "reopened": "Task reopened"
     },
     "move": {
       "title": "Move the task",
@@ -289,7 +291,7 @@
     },
     "cancel": {
       "title": "Cancel task {number}?",
-      "lost": "A running run stops and the workspace on the runner is removed. A canceled task cannot be restarted.",
+      "lost": "A running run stops and the workspace on the runner is removed. You can reopen a canceled task.",
       "keep": "Keep the task",
       "confirm": "Cancel the task"
     },
@@ -304,7 +306,7 @@
       "runner_returned": "The runner of the task is back. The task continues.",
       "runner_released": "The runner of the task is gone. Its last run pushed the branch, so the task continues on another runner.",
       "step_changed": "The step changed while the task was there. The task entered it again.",
-      "work_ignored": "The result named new tasks or suggestions. A triage step cannot create work, so they were ignored.",
+      "work_ignored": "The result named new tasks, suggestions or reports. A triage step cannot create work, so they were ignored.",
       "task_created": "The result created a new task.",
       "suggestion_task": "A suggestion became a task.",
       "suggestion_note": "A suggestion stays as a note.",
@@ -317,7 +319,13 @@
       "dependency_added": "The agent proposed a dependency on this task:",
       "dependency_ignored": "A proposed dependency was not added:",
       "started_anyway": "Started anyway, although these tasks were not done:",
-      "secret_caught": "The runner found a secret in this run and kept it back."
+      "secret_caught": "The runner found a secret in this run and kept it back.",
+      "reported_again": "Another task found this again:",
+      "report_added": "The result reported this task again:",
+      "report_ignored": "A report was not counted:",
+      "closed_as_duplicate": "Closed as a duplicate of:",
+      "duplicate_not_closed": "This looks like a duplicate, but it was not closed:",
+      "reopened": "Reopened by:"
     },
     "usage": {
       "title": "Usage",
@@ -2191,5 +2199,11 @@
       "none": "No open task matches.",
       "hint": "Choose the tasks that have to be done first. This task then waits before it is implemented and starts by itself. Leave it empty and it waits for no task."
     }
+  },
+  "reports": {
+    "title": "Repeated reports",
+    "duplicateOf": "Duplicate of",
+    "count": "Reported {count} times",
+    "closed": "Closed as duplicate"
   }
 }

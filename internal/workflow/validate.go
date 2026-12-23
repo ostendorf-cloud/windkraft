@@ -25,6 +25,10 @@ var (
 // the agent cannot go on and a person must act. No agent step defines it.
 const BlockedOutcome = "blocked"
 
+// DuplicateOutcome is the outcome key that closes a task as a duplicate, when
+// it leads to canceled. Its result then names the original in duplicate_of.
+const DuplicateOutcome = "duplicate"
+
 // humanOutcomes are the fixed outcome keys per kind of human step.
 var humanOutcomes = map[gen.HumanKind][]string{
 	gen.Approval: {"approve", "reject"},

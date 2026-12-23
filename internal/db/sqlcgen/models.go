@@ -605,6 +605,14 @@ type TaskDependency struct {
 	UpdatedAt   time.Time
 }
 
+type TaskReport struct {
+	TaskID     uuid.UUID
+	ReporterID uuid.UUID
+	Duplicate  bool
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+}
+
 type TaskSearch struct {
 	TaskID    uuid.UUID
 	Body      string
@@ -637,6 +645,10 @@ type TaskStepCounter struct {
 	ApprovalIdentity *string
 	ApprovalOutcome  *string
 	Interruptions    int32
+}
+
+type TasksTakingReport struct {
+	TaskID uuid.UUID
 }
 
 type UsageEvent struct {

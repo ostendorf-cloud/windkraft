@@ -58,6 +58,9 @@ const release = computed(() => {
           <span class="sr-only">{{ t('task.field.release') }}: </span>{{ release }}
         </UiBadge>
         <UiBadge v-if="suggestion" variant="secondary">{{ suggestion }}</UiBadge>
+        <UiBadge v-if="task.report_count > 1" variant="secondary">
+          {{ t('reports.count', { count: task.report_count }) }}
+        </UiBadge>
         <TaskStateBadge :state="task.state" />
       </UiItemActions>
     </NuxtLink>

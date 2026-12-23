@@ -345,6 +345,8 @@ const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
         :level="variant === 'page' ? 'h2' : 'h3'"
       />
 
+      <TaskReports :task="task" :level="variant === 'page' ? 'h2' : 'h3'" />
+
       <TaskActions :key="task.id" :task="task" :workflow="workflow.data.value" />
 
       <UiAlert v-if="overlap" role="note">

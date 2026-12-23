@@ -322,6 +322,10 @@ INSERT INTO task_dependencies (task_id, blocked_by_id, created_by, created_at) V
 (pg_temp.u(305), pg_temp.u(306), 'user', pg_temp.ago(25)),
 (pg_temp.u(308), pg_temp.u(307), 'agent', pg_temp.ago(180));
 
+-- One task was found again by the run of another one.
+INSERT INTO task_reports (task_id, reporter_id, duplicate, created_at) VALUES
+(pg_temp.u(301), pg_temp.u(327), false, pg_temp.ago(60*24*2));
+
 -- Releases of demo-api: 0.8.0 is published with one unfinished task, 0.9.0 is planned, some tasks
 -- are on next, and one task shipped earlier than planned.
 INSERT INTO project_releases (project_id, version, published_at) VALUES
@@ -474,6 +478,7 @@ INSERT INTO checks (id, task_id, runner_id, step_key, action, state, timeout_sec
 
 INSERT INTO comments (task_id, kind, user_id, step_key, step_name, outcome, run_id, body, code, created_at) VALUES
 (pg_temp.u(321), 'system', NULL, NULL, NULL, NULL, NULL, 'The task was created.', 'task_created', pg_temp.ago(60*24*9)),
+(pg_temp.u(301), 'system', NULL, NULL, NULL, NULL, NULL, '#' || (SELECT number FROM tasks WHERE id = pg_temp.u(327)) || E': Mail template of the weekly summary\n\nThe route that sends the summary has no limit either.', 'reported_again', pg_temp.ago(60*24*2)),
 (pg_temp.u(321), 'result', NULL, 'research', 'Research', 'no_questions', pg_temp.u(603), 'I read the code of the list and the table. No open questions: the field can be filled from the state change.', NULL, pg_temp.ago(60*24*9 - 12)),
 (pg_temp.u(321), 'result', NULL, 'plan', 'Plan', 'planned', pg_temp.u(604), E'## Plan\n\n1. Add the column `closed_at` with a migration that does not lock.\n2. Fill it in the same transaction as the state change.\n3. Return it in the list.\n\n## Assumptions\n- Old tasks stay empty.', NULL, pg_temp.ago(60*24*8 - 25)),
 (pg_temp.u(321), 'response', pg_temp.u(101), 'plan_approval', 'Plan approval', 'approve', NULL, 'Looks good. Please keep the old rows empty.', NULL, pg_temp.ago(60*24*7 + 40)),

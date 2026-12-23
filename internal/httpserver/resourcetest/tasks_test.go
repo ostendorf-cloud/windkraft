@@ -293,7 +293,7 @@ func TestActionsOnTasks(t *testing.T) {
 			t.Errorf("activated = %+v", back)
 		}
 		canceled := decode[gen.Task](t, e.do(http.MethodPost, "/tasks/"+task.Id.String()+"/cancel", nil), http.StatusOK)
-		if canceled.State != gen.TaskState("canceled") || len(canceled.Actions) != 0 {
+		if canceled.State != gen.TaskState("canceled") || !slices.Equal(canceled.Actions, []gen.TaskAction{gen.Reopen}) {
 			t.Errorf("canceled = %+v", canceled)
 		}
 	})

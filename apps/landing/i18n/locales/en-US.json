@@ -98,7 +98,7 @@
     },
     "triage": {
       "title": "Triage for tasks that agents create",
-      "text": "In the default workflow an agent judges such a task and you approve it before it runs. Agents can also suggest changes to windkraft itself. Each suggestion becomes a task."
+      "text": "In the default workflow an agent judges such a task and you approve it before it runs. Agents can also suggest changes to windkraft itself. Each suggestion becomes a task. A repeat is closed and counted on the original."
     },
     "scheduler": {
       "title": "Priorities and limits",

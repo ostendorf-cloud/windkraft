@@ -83,13 +83,13 @@ func rankSimilar(title string, rows []sqlcgen.ListOpenTaskTitlesRow) []sqlcgen.L
 	return out
 }
 
-// SimilarOpenTasks returns the open tasks with a title similar to title, the
-// most alike first. A nil project means every project. The tasks named in
-// exclude do not count.
-func SimilarOpenTasks(ctx context.Context, q *sqlcgen.Queries, title string, project *uuid.UUID, exclude ...uuid.UUID) ([]gen.SimilarTask, error) {
+// SimilarTasks returns the open tasks with a title similar to title, the most
+// alike first, with closed also the closed ones that take repeats. A nil project
+// means every project. The tasks named in exclude do not count.
+func SimilarTasks(ctx context.Context, q *sqlcgen.Queries, title string, project *uuid.UUID, closed bool, exclude ...uuid.UUID) ([]gen.SimilarTask, error) {
 	rows, err := q.ListOpenTaskTitles(ctx, sqlcgen.ListOpenTaskTitlesParams{
 		// The query needs an array, a nil slice would be NULL.
-		ProjectID: project, ExcludeIds: append([]uuid.UUID{}, exclude...),
+		ProjectID: project, Closed: closed, ExcludeIds: append([]uuid.UUID{}, exclude...),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list open task titles: %w", err)
@@ -110,7 +110,7 @@ func SimilarOpenTasks(ctx context.Context, q *sqlcgen.Queries, title string, pro
 // LikelyDuplicate returns the open task of the project whose title is so alike
 // that it is likely the same task, or nil.
 func LikelyDuplicate(ctx context.Context, q *sqlcgen.Queries, title string, project uuid.UUID, exclude ...uuid.UUID) (*gen.SimilarTask, error) {
-	found, err := SimilarOpenTasks(ctx, q, title, &project, exclude...)
+	found, err := SimilarTasks(ctx, q, title, &project, false, exclude...)
 	if err != nil || len(found) == 0 || similarity(trigrams(title), trigrams(found[0].Title)) < duplicateFrom {
 		return nil, err
 	}

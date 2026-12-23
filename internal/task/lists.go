@@ -188,7 +188,7 @@ func (h *Handlers) ListInbox(ctx context.Context, req gen.ListInboxRequestObject
 	for i := range items {
 		tasks = append(tasks, &items[i].Task)
 	}
-	if err := attachDependencies(ctx, q, tasks...); err != nil {
+	if err := attachLinks(ctx, q, tasks...); err != nil {
 		return nil, err
 	}
 	return gen.ListInbox200JSONResponse{Items: items, NextCursor: next, Total: int(total)}, nil
@@ -247,7 +247,7 @@ func (h *Handlers) ListInboxDone(ctx context.Context, req gen.ListInboxDoneReque
 	for i := range items {
 		tasks = append(tasks, &items[i].Task)
 	}
-	if err := attachDependencies(ctx, q, tasks...); err != nil {
+	if err := attachLinks(ctx, q, tasks...); err != nil {
 		return nil, err
 	}
 	return gen.ListInboxDone200JSONResponse{Items: items, NextCursor: next, Total: int(total)}, nil
@@ -399,7 +399,7 @@ func (h *Handlers) GetProjectBoard(ctx context.Context, req gen.GetProjectBoardR
 	for _, tasks := range byColumn {
 		summaries = append(summaries, refs(tasks)...)
 	}
-	if err := attachDependencies(ctx, q, summaries...); err != nil {
+	if err := attachLinks(ctx, q, summaries...); err != nil {
 		return nil, err
 	}
 
