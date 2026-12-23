@@ -71,3 +71,20 @@ func TestOpinionBriefCountsTheModelsLeftOut(t *testing.T) {
 		}
 	}
 }
+
+// A comment of the orchestrator names no user. A model must not take it for one
+// of a person.
+func TestOpinionSubjectNamesTheOrchestrator(t *testing.T) {
+	got := OpinionSubject{Number: 1, Comments: []Comment{
+		{Kind: "comment", ByOrchestrator: true, Body: "Hold this."},
+		{Kind: "response", ByOrchestrator: true, StepName: "Plan approval", Outcome: "approve", Body: "Approved."},
+	}}.Text()
+	for _, want := range []string{
+		"- comment, of " + OrchestratorName + ":\nHold this.",
+		"- response, of " + OrchestratorName + ", step Plan approval, outcome approve:\nApproved.",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the subject lacks %q:\n%s", want, got)
+		}
+	}
+}

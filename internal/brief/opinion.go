@@ -97,8 +97,12 @@ func (s OpinionSubject) Text() string {
 
 func opinionCommentHead(c Comment) string {
 	parts := []string{oneLine(c.Kind)}
-	if c.User != "" {
-		parts = append(parts, "of "+oneLine(c.User))
+	author := oneLine(c.User)
+	if c.ByOrchestrator {
+		author = OrchestratorName
+	}
+	if author != "" {
+		parts = append(parts, "of "+author)
 	}
 	if c.StepName != "" {
 		parts = append(parts, "step "+oneLine(c.StepName))
