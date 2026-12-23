@@ -674,6 +674,8 @@ function fresh(): State {
       system(17, '#3: Plan the export', 'closed_as_duplicate'),
       system(18, 'Other tasks wait for this one.', 'duplicate_not_closed'),
       system(19, 'octocat', 'reopened'),
+      system(20, 'octocat', 'retried'),
+      system(21, 'octocat', 'moved'),
     ],
   }
   // Four tasks belong to the initiative that is being built: one runs, two wait (one on a

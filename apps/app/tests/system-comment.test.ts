@@ -87,6 +87,8 @@ describe('the system comments of repeated reports', () => {
     'closed_as_duplicate',
     'duplicate_not_closed',
     'reopened',
+    'retried',
+    'moved',
   ]
 
   it.each(codes)('shows the detail of %s below its sentence', (code) => {
