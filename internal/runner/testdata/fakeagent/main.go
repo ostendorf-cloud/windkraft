@@ -365,10 +365,11 @@ func main() {
 
 // signIn answers a status command as signin.json in FAKE_AGENT_DIR says, and returns when it
 // says nothing about the command. An entry with "needs" counts only when that variable is set, and
-// "else" answers without it.
+// "else" answers without it. "err" goes to standard error.
 func signIn(command string) {
 	type answer struct {
 		Out  string `json:"out"`
+		Err  string `json:"err"`
 		Exit int    `json:"exit"`
 	}
 	data, err := os.ReadFile(filepath.Join(os.Getenv("FAKE_AGENT_DIR"), "signin.json"))
@@ -392,6 +393,9 @@ func signIn(command string) {
 		got = *entry.Else
 	}
 	fmt.Println(got.Out)
+	if got.Err != "" {
+		fmt.Fprintln(os.Stderr, got.Err)
+	}
 	os.Exit(got.Exit)
 }
 

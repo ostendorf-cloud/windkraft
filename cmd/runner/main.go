@@ -412,6 +412,14 @@ func agentsOf(adapters []agent.Adapter) []host.Agent {
 		if p, ok := ad.(interface{ PluginBinary() string }); ok {
 			a.PluginProgram = p.PluginBinary()
 		}
+		// Codex alone: its status command does not see CODEX_API_KEY, the adapter does. The
+		// environment is the one of this process, not the filtered one of a run: that filter knows
+		// PATH, and Windows usually names it Path.
+		if codex, ok := ad.(agent.Codex); ok {
+			a.SignedOut = func(ctx context.Context) bool {
+				return codex.SignInStatus(ctx, config.ChildEnv(os.Environ())).State == agent.StateSignedOut
+			}
+		}
 		if a.Program != "" {
 			out = append(out, a)
 		}

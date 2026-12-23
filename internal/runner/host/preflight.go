@@ -40,6 +40,9 @@ type Agent struct {
 	// PluginProgram is the program that lists the plugins. It is empty for an
 	// agent that loads none.
 	PluginProgram string
+	// SignedOut answers whether the program reports to be signed out, for an
+	// agent whose adapter knows it. SignInProblems uses it for Codex.
+	SignedOut func(ctx context.Context) bool
 }
 
 // Input is what the host preflight looks at.
@@ -213,7 +216,8 @@ func hasMise(worktree string) bool {
 
 // SignInProblems asks each agent whether it is signed in. It only reports: the
 // commands are not reliable on every host, so a signed out answer never
-// refuses a run. An agent whose answer cannot be read gives no problem.
+// refuses a run. An agent whose answer cannot be read gives no problem. Codex
+// is asked through Agent.SignedOut and gives no problem without it.
 func SignInProblems(ctx context.Context, run checks.Exec, agents []Agent) []string {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
@@ -232,8 +236,7 @@ func SignInProblems(ctx context.Context, run checks.Exec, agents []Agent) []stri
 			}
 			signedOut = json.Unmarshal([]byte(out.Stdout), &status) == nil && status.LoggedIn != nil && !*status.LoggedIn
 		case "codex":
-			out, err := run(ctx, a.Program, "login", "status")
-			signedOut = err == nil && out.ExitCode != 0
+			signedOut = a.SignedOut != nil && a.SignedOut(ctx)
 		case "opencode":
 			out, err := run(ctx, a.Program, "auth", "list")
 			signedOut = err == nil && (out.ExitCode != 0 || strings.Contains(out.Stdout+out.Stderr, "0 credentials"))
