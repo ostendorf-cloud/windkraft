@@ -444,10 +444,11 @@ test.describe('the terminal, harder cases', () => {
       await expect(page.getByRole('status').filter({ hasText: 'connecting again' })).toHaveCount(0)
     })
 
-    test('a run the server does not know ends in an error', async ({ page }) => {
+    test('a run the server does not know ends in an error', async ({ context, page }) => {
       // The mock drops the run after the first read of the session. The open of the event stream
-      // reads a second time, so the stream stays closed here.
-      await page.route('**/v1/events', () => {})
+      // reads a second time, so the stream stays closed here. The handler never answers, so it is
+      // on the context: at its end the test waits for the handlers of the page (`fixtures.ts`).
+      await context.route('**/v1/events', () => {})
       await page.goto(`/en-US/sessions/${ids.ghostSession}?run=${ids.ghostRun}`)
       await expect(page.getByRole('alert').filter({ hasText: 'This run was not found.' })).toBeVisible({
         timeout: 15000,
