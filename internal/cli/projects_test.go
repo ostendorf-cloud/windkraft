@@ -18,7 +18,7 @@ func projectNamed(n int, name string, archived bool) gen.Project {
 }
 
 // projectsServer serves the active and the archived projects, and one project by ID.
-func projectsServer(t *testing.T, active, archived []gen.Project) (*Client, *[]string) {
+func projectsServer(t *testing.T, active, archived []gen.Project) (*Client, func() []string) {
 	t.Helper()
 	return newClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/projects" {
@@ -57,8 +57,8 @@ func TestFindAnyProject(t *testing.T) {
 	if err != nil || got.Id != id(4) || !got.Archived {
 		t.Fatalf("by ID = %+v, %v", got, err)
 	}
-	if len(*seen) != 1 || !strings.HasPrefix((*seen)[0], "/v1/projects/"+id(4).String()) {
-		t.Errorf("calls = %v", *seen)
+	if len(seen()) != 1 || !strings.HasPrefix(seen()[0], "/v1/projects/"+id(4).String()) {
+		t.Errorf("calls = %v", seen())
 	}
 	if got, err := c.FindAnyProject(ctx, " shop "); err != nil || got.Id != id(1) {
 		t.Errorf("name = %+v, %v", got, err)
@@ -126,8 +126,8 @@ func TestFindWorkflow(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(gen.WorkflowList{Items: []gen.Workflow{{Id: id(1), Name: "default"}, {Id: id(2), Name: "twin"}, {Id: id(3), Name: "twin"}}})
 	})
 	ctx := t.Context()
-	if got, err := c.FindWorkflow(ctx, id(7).String()); err != nil || got != id(7) || len(*seen) != 0 {
-		t.Errorf("by ID = %v, %v, calls %v", got, err, *seen)
+	if got, err := c.FindWorkflow(ctx, id(7).String()); err != nil || got != id(7) || len(seen()) != 0 {
+		t.Errorf("by ID = %v, %v, calls %v", got, err, seen())
 	}
 	if got, err := c.FindWorkflow(ctx, "default"); err != nil || got != id(1) {
 		t.Errorf("by name = %v, %v", got, err)

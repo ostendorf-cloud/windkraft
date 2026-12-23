@@ -30,7 +30,7 @@ func runnerNamed(n int, name string) gen.Runner {
 }
 
 // runnersServer serves the runners and records the body of a PUT.
-func runnersServer(t *testing.T, runners []gen.Runner, put *gen.RunnerWrite) (*Client, *[]string) {
+func runnersServer(t *testing.T, runners []gen.Runner, put *gen.RunnerWrite) (*Client, func() []string) {
 	t.Helper()
 	return newClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/runners" {
@@ -109,8 +109,8 @@ func TestChangeRunnerWritesTheWholeRunnerBack(t *testing.T) {
 			t.Errorf("capacity[%d] = %+v", i, got)
 		}
 	}
-	if len(*seen) != 3 || !strings.HasPrefix((*seen)[2], "/v1/runners/"+id(1).String()) {
-		t.Errorf("calls = %v", *seen)
+	if len(seen()) != 3 || !strings.HasPrefix(seen()[2], "/v1/runners/"+id(1).String()) {
+		t.Errorf("calls = %v", seen())
 	}
 }
 

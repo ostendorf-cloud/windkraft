@@ -36,8 +36,8 @@ func TestPostAndGetMessage(t *testing.T) {
 	if err != nil || got.State != gen.MessageStateRunning || Sorted(got) {
 		t.Errorf("GetMessage = %+v, %v", got, err)
 	}
-	if len(*seen) != 2 {
-		t.Errorf("calls = %v", *seen)
+	if len(seen()) != 2 {
+		t.Errorf("calls = %v", seen())
 	}
 }
 
@@ -59,7 +59,7 @@ func TestListMessagesFollowsTheCursor(t *testing.T) {
 	})
 	list, err := c.ListMessages(t.Context(), 3)
 	if err != nil || len(list) != 3 || list[0].Body != "m5" || list[2].Body != "m3" {
-		t.Fatalf("ListMessages = %+v, %v (calls %v)", list, err, *seen)
+		t.Fatalf("ListMessages = %+v, %v (calls %v)", list, err, seen())
 	}
 }
 

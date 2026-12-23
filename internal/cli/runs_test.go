@@ -95,12 +95,12 @@ func TestListSessionsQueryAndPaging(t *testing.T) {
 		t.Fatalf("ListSessions = %d, %v", len(got), err)
 	}
 	for _, want := range []string{"task_id=" + task.String(), "runner_id=" + runner.String(), "project_id=" + project.String(), "running=true"} {
-		if !strings.Contains((*seen)[0], want) {
-			t.Errorf("query %q lacks %q", (*seen)[0], want)
+		if !strings.Contains(seen()[0], want) {
+			t.Errorf("query %q lacks %q", seen()[0], want)
 		}
 	}
-	if len(*seen) != 2 || !strings.Contains((*seen)[1], "cursor=2") {
-		t.Errorf("calls = %v", *seen)
+	if len(seen()) != 2 || !strings.Contains(seen()[1], "cursor=2") {
+		t.Errorf("calls = %v", seen())
 	}
 	if got, err := c.ListSessions(t.Context(), SessionFilter{}, 1); err != nil || len(got) != 1 {
 		t.Errorf("limit 1 = %d, %v", len(got), err)
@@ -118,8 +118,8 @@ func TestFindRunWalksThePages(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(gen.SessionList{Items: []gen.Session{{Id: id(11), Runs: []gen.Run{{Id: id(21)}, {Id: want}}}}})
 	})
 	s, run, err := c.FindRun(t.Context(), want)
-	if err != nil || s.Id != id(11) || run.Id != want || len(*seen) != 2 {
-		t.Fatalf("FindRun = %v %v %v, calls %v", s.Id, run.Id, err, *seen)
+	if err != nil || s.Id != id(11) || run.Id != want || len(seen()) != 2 {
+		t.Fatalf("FindRun = %v %v %v, calls %v", s.Id, run.Id, err, seen())
 	}
 	if _, _, err := c.FindRun(t.Context(), id(99)); err == nil || !strings.Contains(err.Error(), "no run with the ID") {
 		t.Errorf("a missing run: %v", err)
@@ -154,8 +154,8 @@ func TestGetRunRecordingReadsBytesAndTheSize(t *testing.T) {
 	if err != nil || string(got) != string(raw[2:]) || size != int64(len(raw)) {
 		t.Fatalf("with offset = %q, %d, %v", got, size, err)
 	}
-	if !strings.HasPrefix((*seen)[0], "/v1/runs/"+id(5).String()+"/recording?") || !strings.Contains((*seen)[1], "offset=2") {
-		t.Errorf("calls = %v", *seen)
+	if !strings.HasPrefix(seen()[0], "/v1/runs/"+id(5).String()+"/recording?") || !strings.Contains(seen()[1], "offset=2") {
+		t.Errorf("calls = %v", seen())
 	}
 }
 
@@ -170,7 +170,7 @@ func TestStopRunAndProblem(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(gen.Problem{Title: "The run ended", Status: 409, Code: gen.Conflict})
 	})
 	run, err := c.StopRun(t.Context(), id(6))
-	if err != nil || run.State != gen.RunStateStopped || len(*seen) != 1 {
+	if err != nil || run.State != gen.RunStateStopped || len(seen()) != 1 {
 		t.Fatalf("StopRun = %+v, %v", run, err)
 	}
 	var p *ProblemError
