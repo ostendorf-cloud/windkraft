@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
@@ -102,16 +103,34 @@ func TestLimitIsWaitedFor(t *testing.T) {
 }
 
 func TestLimitWaitsUntilTheReset(t *testing.T) {
-	limitGH(t, limitScript{
-		script:    script{View: []step{limitReached, view("OPEN", "a", "")}, Checks: []step{list("ci", "pass")}},
-		RateLimit: []step{rateLimit(0, time.Now().Add(4*time.Second))},
+	// The clock of the bubble moves only while the check sleeps. A real gh would
+	// run outside of it, so Exec answers here.
+	synctest.Test(t, func(t *testing.T) {
+		started := time.Now()
+		timeout, reset := 500*time.Millisecond, time.Hour
+		rate := rateLimit(0, started.Add(reset))
+		refused := false
+		c := limitChecker()
+		c.Exec = func(ctx context.Context, _ string, args ...string) (checks.Output, error) {
+			answer := view("OPEN", "a", "")
+			switch {
+			case args[0] == "api" && args[1] == "rate_limit":
+				answer = rate
+			case !refused:
+				refused, answer = true, limitReached
+			}
+			return checks.Output{Stdout: answer.Stdout, Stderr: answer.Stderr, ExitCode: answer.Exit}, ctx.Err()
+		}
+		res, waits := limited(t, c, checks.Request{Action: gen.WaitForMerge, Timeout: timeout})
+		// The pull request stays open, so the check ends with its timeout, which
+		// the wait did not use up.
+		if res.Outcome != wire.OutcomeTimeout || !slices.Equal(waits, []time.Duration{reset}) {
+			t.Fatalf("got %+v, waits %s", res, waits)
+		}
+		if took := time.Since(started); took != reset+timeout {
+			t.Errorf("the check took %s, want %s", took, reset+timeout)
+		}
 	})
-	res, waits := limited(t, limitChecker(), checks.Request{Action: gen.WaitForMerge, Timeout: 500 * time.Millisecond})
-	// The pull request stays open, so the check ends with its timeout, which the
-	// wait did not use up.
-	if res.Outcome != wire.OutcomeTimeout || len(waits) != 1 || waits[0] < 2*time.Second || waits[0] > 4*time.Second {
-		t.Fatalf("got %+v, waits %s", res, waits)
-	}
 }
 
 func TestLimitOfARESTCall(t *testing.T) {
