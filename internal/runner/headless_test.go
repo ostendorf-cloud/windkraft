@@ -44,6 +44,9 @@ func (fakeHeadless) ReadEvent(line []byte, now time.Time) agent.Event {
 		return agent.Event{Final: true}
 	case "failure":
 		return agent.Event{Failure: e.Reason}
+	case "limit":
+		until := limitReset
+		return agent.Event{Final: true, Failure: e.Reason, UsageLimit: agent.UsageLimit{Hit: true, Until: &until}}
 	case "total":
 		return agent.Event{UsageTotal: true, Usage: []usage.Event{{RequestID: fmt.Sprint(now.UnixNano()), InputTokens: e.In, OutputTokens: e.Out, OccurredAt: now}}}
 	case "usage":
@@ -51,6 +54,9 @@ func (fakeHeadless) ReadEvent(line []byte, now time.Time) agent.Event {
 	}
 	return agent.Event{}
 }
+
+// limitReset is the reset time of the event "limit" of the fake agent.
+var limitReset = time.Date(2027, 1, 5, 15, 45, 0, 0, time.UTC)
 
 func headlessRig(t *testing.T) *rig {
 	t.Helper()
@@ -150,6 +156,25 @@ func TestHeadlessFailureEventFailsTheRunAtOnce(t *testing.T) {
 	}
 	if time.Since(began) > 30*time.Second {
 		t.Fatal("the run waited for the timeout")
+	}
+}
+
+// Codex reports a spent quota as a failed turn: the run keeps the message and
+// reports the limit, so that the account pauses.
+func TestHeadlessFailureWithAUsageLimitReportsTheLimit(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"hang", "noresult"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			g := headlessRig(t)
+			_, fin := runOne(t, g, "mode="+mode+"\nevents=limit:the quota is spent\n")
+			if !fin.UsageLimit || fin.UsageLimitUtil == nil || !fin.UsageLimitUtil.Equal(limitReset) {
+				t.Fatalf("got %+v", fin)
+			}
+			if fin.Result != nil || fin.TimedOut || fin.Error == nil || !strings.Contains(*fin.Error, "the quota is spent") {
+				t.Fatalf("got %+v error %v", fin, fin.Error)
+			}
+		})
 	}
 }
 

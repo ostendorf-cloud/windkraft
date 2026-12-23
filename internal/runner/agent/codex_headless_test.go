@@ -4,6 +4,7 @@ package agent_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -99,8 +100,8 @@ func TestCodexResumeWith(t *testing.T) {
 	}
 }
 
-// The event lines are the ones `codex exec --json` documents. The recording headless-run
-// replaces them as soon as it exists on a signed-in host.
+// The event lines are written by hand in the shape of the recordings and of the
+// documentation of `codex exec --json`.
 func TestCodexReadEvent(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
@@ -165,9 +166,16 @@ func TestCodexReadEvent(t *testing.T) {
 				t.Fatalf("got %+v", e)
 			}
 		}},
-		{"a usage limit is not built", `{"type":"turn.failed","error":{"message":"You've hit your usage limit"}}`, func(t *testing.T, e agent.Event) {
+		// The messages of the cases below are constructed from the text of
+		// codex-rs/protocol/src/error.rs at rust-v0.179.0. None of them is a recording.
+		{"an error event with the limit text is no limit", `{"type":"error","message":"You’ve hit your usage limit. Try again later."}`, func(t *testing.T, e agent.Event) {
+			if e.Final || e.Failure != "" || e.UsageLimit.Hit {
+				t.Fatalf("got %+v", e)
+			}
+		}},
+		{"an agent message with the phrase is no limit", `{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"You’ve hit your usage limit. Try again later."}}`, func(t *testing.T, e agent.Event) {
 			if e.UsageLimit.Hit {
-				t.Fatalf("got %+v: no recording shows the event of a limit", e)
+				t.Fatalf("got %+v", e)
 			}
 		}},
 	}
@@ -222,6 +230,66 @@ func TestCodexHeadlessRunFixture(t *testing.T) {
 	}
 	if !(agent.Codex{}).ResumeWith(session) {
 		t.Fatalf("the adapter does not resume with the recorded ID %q", session)
+	}
+}
+
+// The messages are constructed from the text of codex-rs/protocol/src/error.rs at
+// rust-v0.179.0. No recording of a spent quota exists.
+func TestCodexReadEventUsageLimit(t *testing.T) {
+	t.Parallel()
+	zone := time.FixedZone("UTC+2", 2*60*60)
+	now := time.Date(2026, 12, 21, 12, 0, 0, 0, zone)
+	at := func(year int, month time.Month, day, hour, minute int) time.Time {
+		return time.Date(year, month, day, hour, minute, 0, 0, zone)
+	}
+	const start = "You’ve hit your usage limit."
+	tests := []struct {
+		name    string
+		message string
+		hit     bool
+		until   time.Time // zero: no reset time
+	}{
+		{"try again at, the same day", start + " Try again at 3:45 PM.", true, at(2026, 12, 21, 15, 45)},
+		{"or try again at", start + " Visit https://chatgpt.com/settings/usage to purchase more credits or try again at 3:45 PM.", true, at(2026, 12, 21, 15, 45)},
+		{"try again later", start + " Try again later.", true, time.Time{}},
+		{"or try again later", start + " Upgrade to Plus to continue using Codex (https://chatgpt.com/explore/plus), or try again later.", true, time.Time{}},
+		{"another day, st", start + " Try again at Jan 1st, 2027 3:45 PM.", true, at(2027, 1, 1, 15, 45)},
+		{"another day, nd", start + " Try again at Jan 2nd, 2027 9:05 AM.", true, at(2027, 1, 2, 9, 5)},
+		{"another day, rd", start + " Try again at Jan 23rd, 2027 12:00 AM.", true, at(2027, 1, 23, 0, 0)},
+		{"another day, th", start + " Try again at Jan 11th, 2027 12:30 PM.", true, at(2027, 1, 11, 12, 30)},
+		{"a time that has just passed stays today", start + " Try again at 11:59 AM.", true, at(2026, 12, 21, 11, 59)},
+		{"no time", start, true, time.Time{}},
+		{"an unreadable time", start + " Try again at 25:00 PM.", true, time.Time{}},
+		{"the limit of one model", "You’ve hit your usage limit for gpt-6. Switch to another model now, or try again at 3:45 PM.", true, at(2026, 12, 21, 15, 45)},
+		{"a straight apostrophe", "You've hit your usage limit. Try again later.", true, time.Time{}},
+		{"white space before the message", "  " + start + " Try again later. ", true, time.Time{}},
+		{"the workspace is out of credits", "Your workspace is out of credits. Add credits to continue.", false, time.Time{}},
+		{"the spend cap of the workspace", "You hit your spend cap set in your workspace. Increase your spend cap to continue.", false, time.Time{}},
+		{"the spend cap set by the owner", "You hit your spend cap set by the owner of your workspace. Ask an owner to increase your spend cap to continue.", false, time.Time{}},
+		{"the phrase in the middle", "stream error: the tool said “You’ve hit your usage limit. Try again later.”", false, time.Time{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			line, err := json.Marshal(map[string]any{"type": "turn.failed", "error": map[string]string{"message": tt.message}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			e := agent.Codex{}.ReadEvent(line, now)
+			// The run still ends at once and keeps the message.
+			if !e.Final || e.Failure != "the Codex turn failed: "+strings.TrimSpace(tt.message) {
+				t.Fatalf("got %+v", e)
+			}
+			if e.UsageLimit.Hit != tt.hit {
+				t.Fatalf("hit %v, want %v", e.UsageLimit.Hit, tt.hit)
+			}
+			switch until := e.UsageLimit.Until; {
+			case tt.until.IsZero() && until != nil:
+				t.Fatalf("a reset time %v", until)
+			case !tt.until.IsZero() && (until == nil || !until.Equal(tt.until)):
+				t.Fatalf("reset %v, want %v", until, tt.until)
+			}
+		})
 	}
 }
 
