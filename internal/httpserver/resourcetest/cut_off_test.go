@@ -92,6 +92,26 @@ func TestTheBriefAfterATimeoutSaysThatTheRunWasCutOff(t *testing.T) {
 	}
 }
 
+// afterTheStepFinished ends the step build with a result and lets the step test
+// send the task back to it. afterFirst, when set, runs after the first run ended.
+func afterTheStepFinished(afterFirst func(e *schedEnv, first engine.RunStart)) func(*schedEnv, uuid.UUID, uuid.UUID, engine.RunStart) engine.RunStart {
+	return func(e *schedEnv, _, _ uuid.UUID, first engine.RunStart) engine.RunStart {
+		e.end(first.RunID, engine.RunFinished{TimedOut: true})
+		if afterFirst != nil {
+			afterFirst(e, first)
+		}
+		second := e.next(first)
+		e.finishRun(second.RunID, okResult("ok"))
+		check := e.next(second)
+		e.finishRun(check.RunID, okResult("back"))
+		again := e.next(check)
+		if again.StepKey != "build" {
+			e.t.Fatalf("the run is of the step %s, want build", again.StepKey)
+		}
+		return again
+	}
+}
+
 func TestTheNoteOfACutOffRunOnLaterRuns(t *testing.T) {
 	t.Parallel()
 	tests := map[string]struct {
@@ -157,18 +177,13 @@ func TestTheNoteOfACutOffRunOnLaterRuns(t *testing.T) {
 			},
 		},
 		"not after the step finished with a result": {
-			then: func(e *schedEnv, _, _ uuid.UUID, first engine.RunStart) engine.RunStart {
-				e.end(first.RunID, engine.RunFinished{TimedOut: true})
-				second := e.next(first)
-				e.finishRun(second.RunID, okResult("ok"))
-				check := e.next(second)
-				e.finishRun(check.RunID, okResult("back"))
-				again := e.next(check)
-				if again.StepKey != "build" {
-					e.t.Fatalf("the run is of the step %s, want build", again.StepKey)
-				}
-				return again
-			},
+			then: afterTheStepFinished(nil),
+		},
+		// The first run is stamped later than every run after it.
+		"not after the step finished with a result, after the clock stepped back": {
+			then: afterTheStepFinished(func(e *schedEnv, first engine.RunStart) {
+				e.exec("UPDATE runs SET created_at = created_at + interval '1 hour' WHERE id = $1", first.RunID)
+			}),
 		},
 		"not in another step": {
 			then: func(e *schedEnv, task, _ uuid.UUID, first engine.RunStart) engine.RunStart {
