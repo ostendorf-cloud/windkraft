@@ -36,7 +36,7 @@ var tokens = []token{
 	shape("GitHub token", `gh[pour]_[A-Za-z0-9]{36,251}`, 255, isWord, false, "ghp_", "gho_", "ghu_", "ghr_"),
 	shape("GitHub token", `ghs_(?:[0-9]+_eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|[A-Za-z0-9]{36,251})`, 700, isDotted, false, "ghs_"),
 	shape("GitHub token", `github_pat_[A-Za-z0-9]{22}_[A-Za-z0-9]{59}`, 93, isWord, false, "github_pat_"),
-	shape("windkraft token", `wk[rpt]_[A-Za-z0-9_-]{43}`, 47, isURL64, true, "wkr_", "wkp_", "wkt_"),
+	shape("windkraft token", `wk[rpteh]_[A-Za-z0-9_-]{43}`, 47, isURL64, true, "wkr_", "wkp_", "wkt_", "wke_", "wkh_"),
 	shape("Anthropic key", `sk-ant-[a-z]{3,5}[0-9]{2}-[A-Za-z0-9_-]{60,300}`, 320, isURL64, false, "sk-ant-"),
 	shape("OpenAI key", `sk-(?:(?:proj|svcacct|admin)-[A-Za-z0-9_-]{80,300}|(?:(?:proj|svcacct|admin)-)?[A-Za-z0-9_-]{20,150}T3BlbkFJ[A-Za-z0-9_-]{20,150}|[A-Za-z0-9]{48})`, 320, isURL64, false, "sk-"),
 	shape("Google API key", `AIza[A-Za-z0-9_-]{35}`, 39, isURL64, true, "AIza"),
