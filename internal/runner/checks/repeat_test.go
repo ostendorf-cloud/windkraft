@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
@@ -100,6 +102,15 @@ func jobsStep(pairs ...string) step {
 	return step{Stdout: string(b)}
 }
 
+// parsed reads a detail the checker produced as the server does, so a changed
+// wording fails here.
+func parsed(t *testing.T, detail string, want wire.CheckDetail) {
+	t.Helper()
+	if diff := cmp.Diff(want, wire.ParseCheckDetail(detail)); diff != "" {
+		t.Errorf("ParseCheckDetail(%q) (-want +got):\n%s", detail, diff)
+	}
+}
+
 func runStep(r ghRun) step {
 	b, _ := json.Marshal(runMap("x", r))
 	return step{Stdout: string(b)}
@@ -158,6 +169,7 @@ func TestRepeatFailedChecks(t *testing.T) {
 				if res.Outcome != wire.OutcomeOK || res.Detail != "Failed first and passed on the repeat: build." {
 					t.Fatalf("got %+v", res)
 				}
+				parsed(t, res.Detail, wire.CheckDetail{Reason: wire.CheckReasonOther, Repeated: []string{"build"}})
 				if got := posts(calls(t, dir)); !slices.Equal(got, []string{rerunPath(11)}) {
 					t.Fatalf("POST calls %q", got)
 				}
@@ -171,6 +183,7 @@ func TestRepeatFailedChecks(t *testing.T) {
 				if res.Outcome != wire.OutcomeFailed || res.Detail != "Checks failed: build. They were repeated once for this commit." {
 					t.Fatalf("got %+v", res)
 				}
+				parsed(t, res.Detail, wire.CheckDetail{Reason: wire.CheckReasonRed, Red: []string{"build"}})
 				if got := posts(calls(t, dir)); len(got) != 1 {
 					t.Fatalf("POST calls %q", got)
 				}
@@ -225,6 +238,7 @@ func TestRepeatFailedChecks(t *testing.T) {
 		if res.Outcome != wire.OutcomeFailed || res.Detail != want {
 			t.Fatalf("got %+v", res)
 		}
+		parsed(t, res.Detail, wire.CheckDetail{Reason: wire.CheckReasonRed, Red: []string{"e2e"}, Repeated: []string{"build", "lint"}})
 	})
 	t.Run("the old result right after the request is waited out", func(t *testing.T) {
 		dir := fakeGH(t, scriptOf(false, firstRed, firstRed, firstRed, passedAgain), true)
@@ -609,6 +623,23 @@ func TestMergeRepeatsFailedChecksDuringTheWait(t *testing.T) {
 			pinned(t, all)
 		})
 	}
+	// The repeat and the first removal end up on one line of the detail.
+	t.Run("repeated, removed from the queue, merged at the second try", func(t *testing.T) {
+		s := scriptOf(false, pending, firstRed, inRepeat, passedAgain)
+		first := removedStep(1, "failed_checks", baseSHA)
+		s.Graphql = []step{
+			queueStep(true, "OPEN", false, 0, ""), first, first,
+			queueStep(true, "OPEN", true, 0, ""), queueStep(true, "MERGED", false, 0, ""),
+		}
+		s.Runs = append(s.Runs, queueRuns())
+		s.Jobs = []step{jobs("cancelled", "cancelled")} // spelling-ok: the value GitHub sends
+		res, _ := merge(t, s, nil)
+		if res.Outcome != wire.OutcomeOK || !strings.HasPrefix(res.Detail, text+" "+wire.CheckDetailRemoved) ||
+			!strings.HasSuffix(res.Detail, "The merge queue merged it.") {
+			t.Fatalf("got %+v", res)
+		}
+		parsed(t, res.Detail, wire.CheckDetail{Reason: wire.CheckReasonRed, Repeated: []string{"build"}})
+	})
 	t.Run("repeated, still red", func(t *testing.T) {
 		res, all := merge(t, scriptOf(false, pending, firstRed, inRepeat, redAgain), nil)
 		if res.Outcome != wire.OutcomeFailed || res.Detail != "Checks failed: build. They were repeated once for this commit." {

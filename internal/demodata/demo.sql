@@ -683,3 +683,23 @@ JOIN projects p ON p.id = t.project_id
 JOIN workflows w ON w.id = COALESCE(t.workflow_id, p.workflow_id)
 JOIN workflow_revisions v ON v.id = w.revision_id
 WHERE r.session_id = s.id AND r.release IS NOT NULL;
+
+-- Statistics: returns with each reason, a check that passed when it ran again, and findings of agents
+-- that were canceled with and without a reason.
+UPDATE comments SET return_reason = 'finding'
+WHERE task_id = pg_temp.u(321) AND kind = 'result' AND step_key = 'review' AND outcome = 'changes_requested';
+
+INSERT INTO comments (task_id, kind, step_key, step_name, outcome, return_reason, body, created_at) VALUES
+(pg_temp.u(327), 'result', 'review', 'Review', 'changes_requested', 'conflict', 'Rebase the branch onto the default branch.', pg_temp.ago(60*24*2 + 300)),
+(pg_temp.u(327), 'result', 'review', 'Review', 'approved', NULL, 'Approved after the rebase.', pg_temp.ago(60*24*2 + 240)),
+(pg_temp.u(329), 'result', 'review', 'Review', 'changes_requested', NULL, 'One link still points to the old page.', pg_temp.ago(60*24*6 + 300)),
+(pg_temp.u(329), 'result', 'ci', 'Wait for CI', 'failed', NULL, 'Checks failed: lint.', pg_temp.ago(60*24*6 + 200));
+
+INSERT INTO checks (id, task_id, runner_id, step_key, action, state, timeout_seconds, outcome, detail, finished_at, created_at, sent_at) VALUES
+(pg_temp.u(910), pg_temp.u(329), pg_temp.u(401), 'ci', 'wait_for_ci', 'finished', 3600, 'failed', 'Checks failed: lint.', pg_temp.ago(60*24*6 + 200), pg_temp.ago(60*24*6 + 230), pg_temp.ago(60*24*6 + 230)),
+(pg_temp.u(911), pg_temp.u(329), pg_temp.u(401), 'ci', 'wait_for_ci', 'finished', 3600, 'ok', 'Failed first and passed on the repeat: e2e', pg_temp.ago(60*24*6 + 100), pg_temp.ago(60*24*6 + 160), pg_temp.ago(60*24*6 + 160));
+
+UPDATE tasks SET cancel_reason = 'not_wanted' WHERE id = pg_temp.u(323);
+INSERT INTO tasks (id, project_id, title, description, priority, state, entry_step_key, created_by, cancel_reason, state_changed_at, created_at, updated_at) VALUES
+(pg_temp.u(345), pg_temp.u(201), 'Name the generated files in the review skill again', 'Another task covers it.', 'low', 'canceled', 'triage', 'agent', 'duplicate', pg_temp.ago(60*24*4), pg_temp.ago(60*24*4 + 30), pg_temp.ago(60*24*4)),
+(pg_temp.u(344), pg_temp.u(201), 'Log every request body', 'Canceled without a reason.', 'low', 'canceled', 'triage', 'agent', NULL, pg_temp.ago(60*24*3), pg_temp.ago(60*24*3 + 30), pg_temp.ago(60*24*3));

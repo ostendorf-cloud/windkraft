@@ -55,6 +55,9 @@ const families: Family[] = [
   { prefix: 'provider.family', values: contract.providerFamilies },
   { prefix: 'provider.billing', values: contract.providerBillings },
   { prefix: 'provider.blocked', values: contract.providerBlocks },
+  { prefix: 'task.cancelReason', values: contract.cancelReasons },
+  { prefix: 'activity.results.returnReason', values: contract.returnReasons },
+  { prefix: 'activity.results.failureReason', values: contract.failureReasons },
 ]
 
 async function walk(dir: string): Promise<string[]> {

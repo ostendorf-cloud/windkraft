@@ -353,7 +353,8 @@ func fromRow(r sqlcgen.Task) Task {
 		CurrentRunID: r.CurrentRunID, AttentionReason: r.AttentionReason, AttentionDetail: r.AttentionDetail,
 		AttentionAt: r.AttentionAt, DeferredState: r.DeferredState, DeferredStepStatus: r.DeferredStepStatus,
 		AttentionAudience: gen.AttentionAudience(r.AttentionAudience), EscalationReason: r.EscalationReason,
-		Visits: map[string]int{}, Failures: map[string]int{}, Interruptions: map[string]int{}, Approvals: map[string]Approval{},
+		CancelReason: r.CancelReason,
+		Visits:       map[string]int{}, Failures: map[string]int{}, Interruptions: map[string]int{}, Approvals: map[string]Approval{},
 	}
 	var q []gen.Question
 	if err := json.Unmarshal(r.KeptQuestions, &q); err == nil {
@@ -416,7 +417,7 @@ func (t *Tx) save(ctx context.Context, row sqlcgen.Task, c Change) error {
 		AttentionReason: task.AttentionReason, AttentionDetail: task.AttentionDetail, AttentionAt: task.AttentionAt,
 		AttentionAudience: string(task.AttentionAudience), EscalationReason: task.EscalationReason,
 		RunnerID: task.RunnerID, DeferredState: task.DeferredState, DeferredStepStatus: task.DeferredStepStatus,
-		CurrentRunID: task.CurrentRunID, KeptQuestions: kept,
+		CurrentRunID: task.CurrentRunID, KeptQuestions: kept, CancelReason: task.CancelReason,
 	}); err != nil {
 		return fmt.Errorf("save task: %w", err)
 	}
@@ -479,7 +480,7 @@ func (t *Tx) save(ctx context.Context, row sqlcgen.Task, c Change) error {
 		}
 		id, err := t.q.InsertComment(ctx, sqlcgen.InsertCommentParams{
 			TaskID: task.ID, Kind: c.Kind, Code: code, UserID: c.UserID, StepKey: c.StepKey, StepName: c.StepName,
-			Outcome: c.Outcome, RunID: c.RunID, Body: c.Body,
+			Outcome: c.Outcome, RunID: c.RunID, Body: c.Body, ReturnReason: c.ReturnReason,
 		})
 		if err != nil {
 			return fmt.Errorf("insert comment: %w", err)

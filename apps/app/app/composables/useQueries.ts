@@ -794,6 +794,74 @@ export function useActivityReadingQuery(
   })
 }
 
+/** What both reads of the statistics take. */
+export type StatisticsQuery = Omit<RunReportQuery, 'bucket'> & { group: Schemas['StatisticsGroupBy'] }
+
+const statisticsParams = (q: StatisticsQuery) => ({
+  from: q.from,
+  to: q.to,
+  group_by: q.group,
+  ...filterQuery(q),
+  ...(q.runner ? { runner: q.runner } : {}),
+})
+
+/** Returns, rounds, failures, repeats and findings. Under `runs`, so the events of a run read it again. */
+export function useRunStatisticsQuery(
+  query: MaybeRefOrGetter<StatisticsQuery>,
+  enabled: MaybeRefOrGetter<boolean> = true,
+) {
+  const { $api } = useNuxtApp()
+  return useQuery<Schemas['RunStatistics']>({
+    key: () => ['runs', 'statistics', toValue(query)],
+    enabled: () => toValue(enabled),
+    placeholderData: (previous) => previous,
+    query: async ({ signal }) =>
+      body(
+        await $api.GET('/runs/statistics', { params: { query: statisticsParams(toValue(query)) }, signal }),
+      ),
+  })
+}
+
+/** The tasks behind one number of the statistics. */
+export function useStatisticsTasksQuery(
+  query: MaybeRefOrGetter<StatisticsQuery & StatisticsSelection>,
+  enabled: MaybeRefOrGetter<boolean> = true,
+) {
+  const { $api } = useNuxtApp()
+  return useQuery<Schemas['StatisticsTaskList']>({
+    key: () => ['runs', 'statistics-tasks', toValue(query)],
+    enabled: () => toValue(enabled),
+    query: async ({ signal }) => {
+      const q = toValue(query)
+      return body(
+        await $api.GET('/runs/statistics/tasks', {
+          params: {
+            query: {
+              ...statisticsParams(q),
+              metric: q.metric,
+              ...(q.key ? { key: q.key } : {}),
+              ...(q.reason ? { reason: q.reason } : {}),
+              ...(q.check ? { check: q.check } : {}),
+            },
+          },
+          signal,
+        }),
+      )
+    },
+  })
+}
+
+/** How often a task was sent back to an earlier step, and why. */
+export function useTaskRoundsQuery(id: MaybeRefOrGetter<string>) {
+  const { $api } = useNuxtApp()
+  return useQuery<Schemas['TaskRounds']>({
+    // The key starts with the task, so a change of the task reads the rounds again.
+    key: () => ['task', toValue(id), 'rounds'],
+    query: async ({ signal }) =>
+      body(await $api.GET('/tasks/{task_id}/rounds', { params: { path: { task_id: toValue(id) } }, signal })),
+  })
+}
+
 /** The usage of the runs of one task by step. */
 export function useTaskUsageQuery(id: MaybeRefOrGetter<string>) {
   const { $api } = useNuxtApp()

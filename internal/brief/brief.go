@@ -185,6 +185,9 @@ type Input struct {
 	// Instruction is what the agent of the step is told to do.
 	Instruction string
 	Outcomes    []Outcome
+	// CanReturn says that an outcome of the step leads to an earlier step, so
+	// the result also names why.
+	CanReturn bool
 
 	TaskNumber int64
 	// Branch is the branch of the task.

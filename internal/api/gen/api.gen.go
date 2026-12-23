@@ -70,6 +70,24 @@ func (e ActivityFindingKey) Valid() bool {
 	}
 }
 
+// Defines values for AgentResultReturnReason.
+const (
+	AgentReturnReasonConflict AgentResultReturnReason = "conflict"
+	AgentReturnReasonFinding  AgentResultReturnReason = "finding"
+)
+
+// Valid indicates whether the value is a known member of the AgentResultReturnReason enum.
+func (e AgentResultReturnReason) Valid() bool {
+	switch e {
+	case AgentReturnReasonConflict:
+		return true
+	case AgentReturnReasonFinding:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AgentType.
 const (
 	Antigravity AgentType = "antigravity"
@@ -229,6 +247,24 @@ func (e BudgetStopPeriod) Valid() bool {
 	}
 }
 
+// Defines values for CancelReason.
+const (
+	CancelReasonDuplicate CancelReason = "duplicate"
+	CancelReasonNotWanted CancelReason = "not_wanted"
+)
+
+// Valid indicates whether the value is a known member of the CancelReason enum.
+func (e CancelReason) Valid() bool {
+	switch e {
+	case CancelReasonDuplicate:
+		return true
+	case CancelReasonNotWanted:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CheckAction.
 const (
 	MergePullRequest CheckAction = "merge_pull_request"
@@ -325,6 +361,45 @@ func (e ErrorCode) Valid() bool {
 	case Unauthenticated:
 		return true
 	case ValidationFailed:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FailureReason.
+const (
+	FailureReasonExitCode      FailureReason = "exit_code"
+	FailureReasonInvalidResult FailureReason = "invalid_result"
+	FailureReasonLost          FailureReason = "lost"
+	FailureReasonNoResult      FailureReason = "no_result"
+	FailureReasonRunnerError   FailureReason = "runner_error"
+	FailureReasonStopped       FailureReason = "stopped"
+	FailureReasonTimeout       FailureReason = "timeout"
+	FailureReasonUnknown       FailureReason = "unknown"
+	FailureReasonUsageLimit    FailureReason = "usage_limit"
+)
+
+// Valid indicates whether the value is a known member of the FailureReason enum.
+func (e FailureReason) Valid() bool {
+	switch e {
+	case FailureReasonExitCode:
+		return true
+	case FailureReasonInvalidResult:
+		return true
+	case FailureReasonLost:
+		return true
+	case FailureReasonNoResult:
+		return true
+	case FailureReasonRunnerError:
+		return true
+	case FailureReasonStopped:
+		return true
+	case FailureReasonTimeout:
+		return true
+	case FailureReasonUnknown:
+		return true
+	case FailureReasonUsageLimit:
 		return true
 	default:
 		return false
@@ -1075,6 +1150,33 @@ func (e ResultSchema) Valid() bool {
 	case Judgment:
 		return true
 	case Work:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReturnReason.
+const (
+	ReturnReasonConflict    ReturnReason = "conflict"
+	ReturnReasonFinding     ReturnReason = "finding"
+	ReturnReasonNotRecorded ReturnReason = "not_recorded"
+	ReturnReasonOther       ReturnReason = "other"
+	ReturnReasonRedCheck    ReturnReason = "red_check"
+)
+
+// Valid indicates whether the value is a known member of the ReturnReason enum.
+func (e ReturnReason) Valid() bool {
+	switch e {
+	case ReturnReasonConflict:
+		return true
+	case ReturnReasonFinding:
+		return true
+	case ReturnReasonNotRecorded:
+		return true
+	case ReturnReasonOther:
+		return true
+	case ReturnReasonRedCheck:
 		return true
 	default:
 		return false
@@ -1885,6 +1987,66 @@ func (e SourceKind) Valid() bool {
 	}
 }
 
+// Defines values for StatisticsGroupBy.
+const (
+	StatisticsGroupByAgentType StatisticsGroupBy = "agent_type"
+	StatisticsGroupByModel     StatisticsGroupBy = "model"
+	StatisticsGroupByProject   StatisticsGroupBy = "project"
+	StatisticsGroupByStep      StatisticsGroupBy = "step"
+)
+
+// Valid indicates whether the value is a known member of the StatisticsGroupBy enum.
+func (e StatisticsGroupBy) Valid() bool {
+	switch e {
+	case StatisticsGroupByAgentType:
+		return true
+	case StatisticsGroupByModel:
+		return true
+	case StatisticsGroupByProject:
+		return true
+	case StatisticsGroupByStep:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for StatisticsMetric.
+const (
+	StatisticsMetricCheckFailed   StatisticsMetric = "check_failed"
+	StatisticsMetricCheckRepeated StatisticsMetric = "check_repeated"
+	StatisticsMetricFailed        StatisticsMetric = "failed"
+	StatisticsMetricFinding       StatisticsMetric = "finding"
+	StatisticsMetricNotFirstPass  StatisticsMetric = "not_first_pass"
+	StatisticsMetricRepeated      StatisticsMetric = "repeated"
+	StatisticsMetricReturned      StatisticsMetric = "returned"
+	StatisticsMetricRounds        StatisticsMetric = "rounds"
+)
+
+// Valid indicates whether the value is a known member of the StatisticsMetric enum.
+func (e StatisticsMetric) Valid() bool {
+	switch e {
+	case StatisticsMetricCheckFailed:
+		return true
+	case StatisticsMetricCheckRepeated:
+		return true
+	case StatisticsMetricFailed:
+		return true
+	case StatisticsMetricFinding:
+		return true
+	case StatisticsMetricNotFirstPass:
+		return true
+	case StatisticsMetricRepeated:
+		return true
+	case StatisticsMetricReturned:
+		return true
+	case StatisticsMetricRounds:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for StepStatus.
 const (
 	StepStatusChecking         StepStatus = "checking"
@@ -2627,9 +2789,19 @@ type AgentResult struct {
 	// repeats leaves a note with its facts.
 	Reports *[]TaskReport `json:"reports,omitempty"`
 
+	// ReturnReason Why the step sends the task back: `conflict` when the return only asks for a rebase onto the default
+	// branch, `finding` for everything else, also when both apply. Stored only for an outcome that leads
+	// to an earlier step. Any other value is dropped.
+	ReturnReason *AgentResultReturnReason `json:"return_reason,omitempty"`
+
 	// Suggestions See "Suggestions" in the description of the API.
 	Suggestions *[]Suggestion `json:"suggestions,omitempty"`
 }
+
+// AgentResultReturnReason Why the step sends the task back: `conflict` when the return only asks for a rebase onto the default
+// branch, `finding` for everything else, also when both apply. Stored only for an outcome that leads
+// to an earlier step. Any other value is dropped.
+type AgentResultReturnReason string
 
 // AgentStep defines model for AgentStep.
 type AgentStep struct {
@@ -2881,10 +3053,23 @@ type BudgetUpdate struct {
 	MonthlyUsd *float64 `json:"monthly_usd"`
 }
 
+// CancelReason Why a task was canceled or rejected.
+type CancelReason string
+
 // CheckAction `wait_for_ci`: waits until the checks of the pull request end.
 // `merge_pull_request`: squash merges the pull request.
 // `wait_for_merge`: waits until somebody merged it.
 type CheckAction string
+
+// CheckCount defines model for CheckCount.
+type CheckCount struct {
+	// Failed Finished check steps that named it as red.
+	Failed int64  `json:"failed"`
+	Name   string `json:"name"`
+
+	// PassedOnRepeat Finished check steps in which it failed first and passed on the repeat.
+	PassedOnRepeat int64 `json:"passed_on_repeat"`
+}
 
 // CheckStep defines model for CheckStep.
 type CheckStep struct {
@@ -3010,6 +3195,22 @@ type Event struct {
 	TaskId    *openapi_types.UUID `json:"task_id"`
 }
 
+// FailureReason defines model for FailureReason.
+type FailureReason string
+
+// FailureReasonCount defines model for FailureReasonCount.
+type FailureReasonCount struct {
+	Reason FailureReason `json:"reason"`
+	Runs   int64         `json:"runs"`
+}
+
+// FailureRunnerCount defines model for FailureRunnerCount.
+type FailureRunnerCount struct {
+	Name     string             `json:"name"`
+	RunnerId openapi_types.UUID `json:"runner_id"`
+	Runs     int64              `json:"runs"`
+}
+
 // FieldError defines model for FieldError.
 type FieldError struct {
 	// Code Example: unknown_step
@@ -3024,6 +3225,22 @@ type FieldError struct {
 
 // FieldErrorCode Example: unknown_step
 type FieldErrorCode string
+
+// FindingCounts The tasks that agents filed in the range. Rejected means `canceled`.
+type FindingCounts struct {
+	Done     int64 `json:"done"`
+	Filed    int64 `json:"filed"`
+	Open     int64 `json:"open"`
+	Rejected struct {
+		Duplicate   int64 `json:"duplicate"`
+		NotRecorded int64 `json:"not_recorded"`
+		NotWanted   int64 `json:"not_wanted"`
+		Total       int64 `json:"total"`
+	} `json:"rejected"`
+
+	// RejectedShare Of the ended ones, `done` and rejected.
+	RejectedShare *float64 `json:"rejected_share"`
+}
 
 // Host defines model for Host.
 type Host struct {
@@ -3309,6 +3526,9 @@ type HumanRequest struct {
 // HumanResponse defines model for HumanResponse.
 type HumanResponse struct {
 	Answers *[]Answer `json:"answers,omitempty"`
+
+	// CancelReason Why the task is not needed. Valid only for an outcome that ends the task in `canceled`.
+	CancelReason *CancelReason `json:"cancel_reason,omitempty"`
 
 	// Comment Required for `reject`.
 	Comment *string `json:"comment,omitempty"`
@@ -4324,6 +4544,31 @@ type ReleaseList struct {
 	NextCursor *string   `json:"next_cursor"`
 }
 
+// RepeatCost defines model for RepeatCost.
+type RepeatCost struct {
+	// CostShare Of the cost of all runs with usage.
+	CostShare *float64 `json:"cost_share"`
+
+	// CostUsd At list price, of the runs with usage.
+	CostUsd    float64 `json:"cost_usd"`
+	RunSeconds float64 `json:"run_seconds"`
+
+	// RunSecondsShare Of the run time of all runs.
+	RunSecondsShare *float64 `json:"run_seconds_share"`
+	Runs            int64    `json:"runs"`
+
+	// RunsWithUsage How many of `runs` stored usage.
+	RunsWithUsage int64 `json:"runs_with_usage"`
+}
+
+// RepeatCosts Every run of a step of a task after the first run of that step. `after_failure` when the run before it did
+// not succeed or ended `blocked`, else `another_round`.
+type RepeatCosts struct {
+	AfterFailure RepeatCost `json:"after_failure"`
+	AnotherRound RepeatCost `json:"another_round"`
+	Total        RepeatCost `json:"total"`
+}
+
 // RepositoryUrl A repository on GitHub, in the SSH or the HTTPS form.
 //
 // Example: git@github.com:example/shop-api.git
@@ -4353,6 +4598,20 @@ type ResourceActivityBucket string
 // ResultSchema The result the agent of a step may return. `work` allows a description, questions, a pull request, new
 // tasks and suggestions. `judgment` allows no new tasks and no suggestions.
 type ResultSchema string
+
+// ReturnCounts defines model for ReturnCounts.
+type ReturnCounts struct {
+	Conflict    int64 `json:"conflict"`
+	Finding     int64 `json:"finding"`
+	NotRecorded int64 `json:"not_recorded"`
+	Other       int64 `json:"other"`
+	RedCheck    int64 `json:"red_check"`
+	Total       int64 `json:"total"`
+}
+
+// ReturnReason `finding` and `conflict` are what an agent step said, `red_check`, `conflict` and `other` what a check
+// step saw. `not_recorded` is a return of an agent step that gave no reason.
+type ReturnReason string
 
 // Round defines model for Round.
 type Round struct {
@@ -4626,6 +4885,26 @@ type RunLoad struct {
 //
 // Example: running
 type RunState string
+
+// RunStatistics defines model for RunStatistics.
+type RunStatistics struct {
+	// Checks The checks that failed or passed on the repeat most often.
+	Checks   []CheckCount `json:"checks"`
+	Failures struct {
+		ByReason []FailureReasonCount `json:"by_reason"`
+		ByRunner []FailureRunnerCount `json:"by_runner"`
+	} `json:"failures"`
+
+	// Findings `null` with `account` or `runner`: a filed task has neither.
+	Findings *FindingCounts `json:"findings"`
+	From     time.Time      `json:"from"`
+
+	// GroupBy `agent_type` is the agent program.
+	GroupBy StatisticsGroupBy `json:"group_by"`
+	Groups  []StatisticsGroup `json:"groups"`
+	To      time.Time         `json:"to"`
+	Totals  StatisticsNumbers `json:"totals"`
+}
 
 // RunUsage The tokens and the estimated cost of the requests the agent made in one run. The numbers are
 // collected on the host of the runner, from the telemetry of the agent, and cover a failed, stopped
@@ -5702,6 +5981,94 @@ type SourceUpdate struct {
 	TeamId          *string             `json:"team_id,omitempty"`
 }
 
+// StatisticsGroup defines model for StatisticsGroup.
+type StatisticsGroup struct {
+	// FailedRuns Ended as `failed`, `stopped` or `lost`.
+	FailedRuns  int64    `json:"failed_runs"`
+	FailedShare *float64 `json:"failed_share"`
+
+	// FirstPass The first result of each task at each step that can send back, without results `blocked`. It passed
+	// when it was no return.
+	FirstPass StepFirstPass `json:"first_pass"`
+
+	// Key The step key, the ID of the project, the program or the model. `@none` when there is none.
+	Key string `json:"key"`
+
+	// Label The name of the step or of the project, else the key. Empty for `@none`.
+	Label string `json:"label"`
+
+	// Repeated Every run of a step of a task after the first run of that step. `after_failure` when the run before it did
+	// not succeed or ended `blocked`, else `another_round`.
+	Repeated RepeatCosts  `json:"repeated"`
+	Returns  ReturnCounts `json:"returns"`
+
+	// Rounds `null` in the groups of the split by `step`: a task has no single step.
+	Rounds *TaskRoundSummary `json:"rounds"`
+
+	// Runs The runs that ended in the range.
+	Runs          int64 `json:"runs"`
+	RunsWithUsage int64 `json:"runs_with_usage"`
+}
+
+// StatisticsGroupBy `agent_type` is the agent program.
+type StatisticsGroupBy string
+
+// StatisticsMetric defines model for StatisticsMetric.
+type StatisticsMetric string
+
+// StatisticsNumbers defines model for StatisticsNumbers.
+type StatisticsNumbers struct {
+	// FailedRuns Ended as `failed`, `stopped` or `lost`.
+	FailedRuns  int64    `json:"failed_runs"`
+	FailedShare *float64 `json:"failed_share"`
+
+	// FirstPass The first result of each task at each step that can send back, without results `blocked`. It passed
+	// when it was no return.
+	FirstPass StepFirstPass `json:"first_pass"`
+
+	// Repeated Every run of a step of a task after the first run of that step. `after_failure` when the run before it did
+	// not succeed or ended `blocked`, else `another_round`.
+	Repeated RepeatCosts  `json:"repeated"`
+	Returns  ReturnCounts `json:"returns"`
+
+	// Rounds `null` in the groups of the split by `step`: a task has no single step.
+	Rounds *TaskRoundSummary `json:"rounds"`
+
+	// Runs The runs that ended in the range.
+	Runs          int64 `json:"runs"`
+	RunsWithUsage int64 `json:"runs_with_usage"`
+}
+
+// StatisticsTask defines model for StatisticsTask.
+type StatisticsTask struct {
+	// Count The cases of this task. For `rounds` its rounds.
+	Count int64              `json:"count"`
+	Id    openapi_types.UUID `json:"id"`
+
+	// LastAt The time of its newest case.
+	LastAt      time.Time          `json:"last_at"`
+	Number      int64              `json:"number"`
+	ProjectId   openapi_types.UUID `json:"project_id"`
+	ProjectName string             `json:"project_name"`
+
+	// State See "Life of a task" in the description of the API.
+	//
+	// Example: active
+	State TaskState `json:"state"`
+	Title string    `json:"title"`
+}
+
+// StatisticsTaskList defines model for StatisticsTaskList.
+type StatisticsTaskList struct {
+	Items []StatisticsTask `json:"items"`
+
+	// Tasks The tasks with a case, also those the list leaves out.
+	Tasks int64 `json:"tasks"`
+
+	// Total The number that was asked for: the cases, for `rounds` the tasks.
+	Total int64 `json:"total"`
+}
+
 // Step defines model for Step.
 type Step struct {
 	Agent *AgentStep `json:"agent,omitempty"`
@@ -5733,6 +6100,16 @@ type Step struct {
 
 	// Type See "Steps" in the description of the API.
 	Type StepType `json:"type"`
+}
+
+// StepFirstPass The first result of each task at each step that can send back, without results `blocked`. It passed
+// when it was no return.
+type StepFirstPass struct {
+	Cases  int64 `json:"cases"`
+	Passed int64 `json:"passed"`
+
+	// Share `passed` of `cases`, 0 to 1.
+	Share *float64 `json:"share"`
 }
 
 // StepKey Stable identity of a step inside its workflow. `next`, `done`, `canceled` and `backlog` are reserved.
@@ -5823,6 +6200,9 @@ type Task struct {
 
 	// BranchPushed The branch reached the remote. The name cannot change any more.
 	BranchPushed bool `json:"branch_pushed"`
+
+	// CancelReason Why the task was canceled, when a person said so or Triage closed it as a duplicate.
+	CancelReason *CancelReason `json:"cancel_reason"`
 
 	// CheckLimitedUntil The check of this step waits for the API limit of GitHub until this time.
 	CheckLimitedUntil *time.Time `json:"check_limited_until"`
@@ -5997,6 +6377,12 @@ type TaskActivityPoint struct {
 // Example: feat/cursor-pagination
 type TaskBranch = string
 
+// TaskCancel defines model for TaskCancel.
+type TaskCancel struct {
+	// Reason Why a task was canceled or rejected.
+	Reason *CancelReason `json:"reason,omitempty"`
+}
+
 // TaskCreate defines model for TaskCreate.
 type TaskCreate struct {
 	// AskLevel Absent takes the `default_ask_level` of the project.
@@ -6163,6 +6549,46 @@ type TaskReporter struct {
 
 	// Task A task as another task links to it.
 	Task TaskReference `json:"task"`
+}
+
+// TaskReturn defines model for TaskReturn.
+type TaskReturn struct {
+	At        time.Time          `json:"at"`
+	CommentId openapi_types.UUID `json:"comment_id"`
+
+	// Reason `finding` and `conflict` are what an agent step said, `red_check`, `conflict` and `other` what a check
+	// step saw. `not_recorded` is a return of an agent step that gave no reason.
+	Reason    ReturnReason `json:"reason"`
+	RedChecks []string     `json:"red_checks"`
+
+	// StepKey The step that sent the task back.
+	StepKey        string `json:"step_key"`
+	StepName       string `json:"step_name"`
+	TargetStepKey  string `json:"target_step_key"`
+	TargetStepName string `json:"target_step_name"`
+}
+
+// TaskRoundSummary The tasks that became `done` in the range and have a result of a step that can send back. The rounds of a
+// task are 1 plus its returns over its whole life.
+type TaskRoundSummary struct {
+	// FirstPass The tasks with exactly one round.
+	FirstPass      int64    `json:"first_pass"`
+	FirstPassShare *float64 `json:"first_pass_share"`
+
+	// Median The median of the rounds.
+	Median *float64 `json:"median"`
+
+	// SlowestTenth The 90th percentile of the rounds, by nearest rank.
+	SlowestTenth *float64 `json:"slowest_tenth"`
+	Tasks        int64    `json:"tasks"`
+}
+
+// TaskRounds defines model for TaskRounds.
+type TaskRounds struct {
+	Returns []TaskReturn `json:"returns"`
+
+	// Rounds Example: 1
+	Rounds int64 `json:"rounds"`
 }
 
 // TaskRunnerNotReady A runner that is not ready and that a task waits for.
@@ -6976,6 +7402,62 @@ type GetRunEndingsParams struct {
 // GetRunEndingsParamsBucket defines parameters for GetRunEndings.
 type GetRunEndingsParamsBucket string
 
+// GetRunStatisticsParams defines parameters for GetRunStatistics.
+type GetRunStatisticsParams struct {
+	From time.Time `form:"from" json:"from"`
+
+	// To The end of the range, exclusive.
+	To time.Time `form:"to" json:"to"`
+
+	// GroupBy Split the numbers by this dimension. Default is `step`.
+	GroupBy *StatisticsGroupBy `form:"group_by,omitempty" json:"group_by,omitempty"`
+
+	// Project Only the tasks of this project.
+	Project *openapi_types.UUID `form:"project,omitempty" json:"project,omitempty"`
+
+	// Account Only the work of this provider account: for returns and first pass the account of the work run, for
+	// failed and repeated runs the account of the run.
+	Account *string `form:"account,omitempty" json:"account,omitempty"`
+
+	// Runner Only the work on this runner, applied like `account`.
+	Runner *openapi_types.UUID `form:"runner,omitempty" json:"runner,omitempty"`
+}
+
+// ListStatisticsTasksParams defines parameters for ListStatisticsTasks.
+type ListStatisticsTasksParams struct {
+	From time.Time `form:"from" json:"from"`
+
+	// To The end of the range, exclusive.
+	To time.Time `form:"to" json:"to"`
+
+	// GroupBy Split the numbers by this dimension. Default is `step`.
+	GroupBy *StatisticsGroupBy `form:"group_by,omitempty" json:"group_by,omitempty"`
+
+	// Project Only the tasks of this project.
+	Project *openapi_types.UUID `form:"project,omitempty" json:"project,omitempty"`
+
+	// Account Only the work of this provider account: for returns and first pass the account of the work run, for
+	// failed and repeated runs the account of the run.
+	Account *string `form:"account,omitempty" json:"account,omitempty"`
+
+	// Runner Only the work on this runner, applied like `account`.
+	Runner *openapi_types.UUID `form:"runner,omitempty" json:"runner,omitempty"`
+
+	// Metric The number to list.
+	Metric StatisticsMetric `form:"metric" json:"metric"`
+
+	// Key Only the cases of this group of `group_by`. Without it the cases of all groups.
+	Key *string `form:"key,omitempty" json:"key,omitempty"`
+
+	// Reason Narrows the metric. `returned`: a return reason. `failed`: a failure reason. `repeated`:
+	// `another_round` or `after_failure`. `rounds`: `first_pass`, the tasks with one round. `finding`:
+	// `open`, `done`, `rejected` or a rejection reason, where `not_recorded` is a rejection without one.
+	Reason *string `form:"reason,omitempty" json:"reason,omitempty"`
+
+	// Check `check_failed` and `check_repeated`: only the check with this name.
+	Check *string `form:"check,omitempty" json:"check,omitempty"`
+}
+
 // GetRunRecordingParams defines parameters for GetRunRecording.
 type GetRunRecordingParams struct {
 	Offset *int64 `form:"offset,omitempty" json:"offset,omitempty"`
@@ -7206,6 +7688,9 @@ type SetTargetReleaseJSONRequestBody = SetTargetRelease
 
 // UpdateTaskJSONRequestBody defines body for UpdateTask for application/json ContentType.
 type UpdateTaskJSONRequestBody = TaskUpdate
+
+// CancelTaskJSONRequestBody defines body for CancelTask for application/json ContentType.
+type CancelTaskJSONRequestBody = TaskCancel
 
 // CreateCommentJSONRequestBody defines body for CreateComment for application/json ContentType.
 type CreateCommentJSONRequestBody = CommentCreate
@@ -7494,6 +7979,12 @@ type ServerInterface interface {
 	// GetRunEndings Report how runs ended over time
 	// (GET /runs/endings)
 	GetRunEndings(w http.ResponseWriter, r *http.Request, params GetRunEndingsParams)
+	// GetRunStatistics Report returns, rounds, failures, repeats and findings
+	// (GET /runs/statistics)
+	GetRunStatistics(w http.ResponseWriter, r *http.Request, params GetRunStatisticsParams)
+	// ListStatisticsTasks List the tasks behind one number of the statistics
+	// (GET /runs/statistics/tasks)
+	ListStatisticsTasks(w http.ResponseWriter, r *http.Request, params ListStatisticsTasksParams)
 	// GetRunRecording Read the terminal output of a run
 	// (GET /runs/{run_id}/recording)
 	GetRunRecording(w http.ResponseWriter, r *http.Request, runId RunId, params GetRunRecordingParams)
@@ -7587,6 +8078,9 @@ type ServerInterface interface {
 	// RetryTask Run the current step again
 	// (POST /tasks/{task_id}/retry)
 	RetryTask(w http.ResponseWriter, r *http.Request, taskId TaskId)
+	// GetTaskRounds Get the rounds of a task
+	// (GET /tasks/{task_id}/rounds)
+	GetTaskRounds(w http.ResponseWriter, r *http.Request, taskId TaskId)
 	// StartTaskAnyway Start a task although its dependencies are open
 	// (POST /tasks/{task_id}/start-anyway)
 	StartTaskAnyway(w http.ResponseWriter, r *http.Request, taskId TaskId)
@@ -10310,6 +10804,254 @@ func (siw *ServerInterfaceWrapper) GetRunEndings(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// GetRunStatistics operation middleware
+func (siw *ServerInterfaceWrapper) GetRunStatistics(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetRunStatisticsParams
+
+	// ------------- Required query parameter "from" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "from", r.URL.Query(), &params.From, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "from"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "from", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "to" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "to", r.URL.Query(), &params.To, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "to"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "to", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "group_by" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "group_by", r.URL.Query(), &params.GroupBy, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "group_by"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "group_by", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "project" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "project", r.URL.Query(), &params.Project, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "project"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "account" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "account", r.URL.Query(), &params.Account, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "account"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "account", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "runner" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "runner", r.URL.Query(), &params.Runner, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "runner"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "runner", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetRunStatistics(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListStatisticsTasks operation middleware
+func (siw *ServerInterfaceWrapper) ListStatisticsTasks(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListStatisticsTasksParams
+
+	// ------------- Required query parameter "from" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "from", r.URL.Query(), &params.From, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "from"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "from", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "to" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "to", r.URL.Query(), &params.To, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "to"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "to", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "group_by" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "group_by", r.URL.Query(), &params.GroupBy, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "group_by"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "group_by", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "project" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "project", r.URL.Query(), &params.Project, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "project"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "account" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "account", r.URL.Query(), &params.Account, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "account"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "account", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "runner" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "runner", r.URL.Query(), &params.Runner, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "runner"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "runner", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "metric" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "metric", r.URL.Query(), &params.Metric, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "metric"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "metric", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "key" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "key", r.URL.Query(), &params.Key, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "key"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "key", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "reason" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "reason", r.URL.Query(), &params.Reason, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "reason"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "reason", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "check" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "check", r.URL.Query(), &params.Check, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "check"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "check", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListStatisticsTasks(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetRunRecording operation middleware
 func (siw *ServerInterfaceWrapper) GetRunRecording(w http.ResponseWriter, r *http.Request) {
 
@@ -11326,6 +12068,32 @@ func (siw *ServerInterfaceWrapper) RetryTask(w http.ResponseWriter, r *http.Requ
 	handler.ServeHTTP(w, r)
 }
 
+// GetTaskRounds operation middleware
+func (siw *ServerInterfaceWrapper) GetTaskRounds(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "task_id" -------------
+	var taskId TaskId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "task_id", r.PathValue("task_id"), &taskId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "task_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTaskRounds(w, r, taskId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // StartTaskAnyway operation middleware
 func (siw *ServerInterfaceWrapper) StartTaskAnyway(w http.ResponseWriter, r *http.Request) {
 
@@ -12012,6 +12780,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/tasks/{task_id}", wrapper.GetTask)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/tasks/{task_id}", wrapper.UpdateTask)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/tasks/{task_id}/usage", wrapper.GetTaskUsage)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/tasks/{task_id}/rounds", wrapper.GetTaskRounds)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks/{task_id}/respond", wrapper.RespondToTask)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks/{task_id}/defer", wrapper.DeferTask)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks/{task_id}/activate", wrapper.ActivateTask)
@@ -12048,6 +12817,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/runs/{run_id}/recording", wrapper.GetRunRecording)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/runs/activity", wrapper.GetRunActivity)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/runs/endings", wrapper.GetRunEndings)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/runs/statistics", wrapper.GetRunStatistics)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/runs/statistics/tasks", wrapper.ListStatisticsTasks)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/activity/today", wrapper.GetActivityToday)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/activity/tasks", wrapper.GetTaskActivity)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/activity/resources", wrapper.GetResourceActivity)
@@ -15557,6 +16328,84 @@ func (response GetRunEndingsdefaultApplicationProblemPlusJSONResponse) VisitGetR
 	return err
 }
 
+type GetRunStatisticsRequestObject struct {
+	Params GetRunStatisticsParams
+}
+
+type GetRunStatisticsResponseObject interface {
+	VisitGetRunStatisticsResponse(w http.ResponseWriter) error
+}
+
+type GetRunStatistics200JSONResponse RunStatistics
+
+func (response GetRunStatistics200JSONResponse) VisitGetRunStatisticsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRunStatisticsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetRunStatisticsdefaultApplicationProblemPlusJSONResponse) VisitGetRunStatisticsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListStatisticsTasksRequestObject struct {
+	Params ListStatisticsTasksParams
+}
+
+type ListStatisticsTasksResponseObject interface {
+	VisitListStatisticsTasksResponse(w http.ResponseWriter) error
+}
+
+type ListStatisticsTasks200JSONResponse StatisticsTaskList
+
+func (response ListStatisticsTasks200JSONResponse) VisitListStatisticsTasksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListStatisticsTasksdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListStatisticsTasksdefaultApplicationProblemPlusJSONResponse) VisitListStatisticsTasksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetRunRecordingRequestObject struct {
 	RunId  RunId `json:"run_id"`
 	Params GetRunRecordingParams
@@ -16387,6 +17236,7 @@ func (response ActivateTaskdefaultApplicationProblemPlusJSONResponse) VisitActiv
 
 type CancelTaskRequestObject struct {
 	TaskId TaskId `json:"task_id"`
+	Body   *CancelTaskJSONRequestBody
 }
 
 type CancelTaskResponseObject interface {
@@ -16770,6 +17620,45 @@ type RetryTaskdefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response RetryTaskdefaultApplicationProblemPlusJSONResponse) VisitRetryTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskRoundsRequestObject struct {
+	TaskId TaskId `json:"task_id"`
+}
+
+type GetTaskRoundsResponseObject interface {
+	VisitGetTaskRoundsResponse(w http.ResponseWriter) error
+}
+
+type GetTaskRounds200JSONResponse TaskRounds
+
+func (response GetTaskRounds200JSONResponse) VisitGetTaskRoundsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskRoundsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetTaskRoundsdefaultApplicationProblemPlusJSONResponse) VisitGetTaskRoundsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -17593,6 +18482,12 @@ type StrictServerInterface interface {
 	// GetRunEndings Report how runs ended over time
 	// (GET /runs/endings)
 	GetRunEndings(ctx context.Context, request GetRunEndingsRequestObject) (GetRunEndingsResponseObject, error)
+	// GetRunStatistics Report returns, rounds, failures, repeats and findings
+	// (GET /runs/statistics)
+	GetRunStatistics(ctx context.Context, request GetRunStatisticsRequestObject) (GetRunStatisticsResponseObject, error)
+	// ListStatisticsTasks List the tasks behind one number of the statistics
+	// (GET /runs/statistics/tasks)
+	ListStatisticsTasks(ctx context.Context, request ListStatisticsTasksRequestObject) (ListStatisticsTasksResponseObject, error)
 	// GetRunRecording Read the terminal output of a run
 	// (GET /runs/{run_id}/recording)
 	GetRunRecording(ctx context.Context, request GetRunRecordingRequestObject) (GetRunRecordingResponseObject, error)
@@ -17686,6 +18581,9 @@ type StrictServerInterface interface {
 	// RetryTask Run the current step again
 	// (POST /tasks/{task_id}/retry)
 	RetryTask(ctx context.Context, request RetryTaskRequestObject) (RetryTaskResponseObject, error)
+	// GetTaskRounds Get the rounds of a task
+	// (GET /tasks/{task_id}/rounds)
+	GetTaskRounds(ctx context.Context, request GetTaskRoundsRequestObject) (GetTaskRoundsResponseObject, error)
 	// StartTaskAnyway Start a task although its dependencies are open
 	// (POST /tasks/{task_id}/start-anyway)
 	StartTaskAnyway(ctx context.Context, request StartTaskAnywayRequestObject) (StartTaskAnywayResponseObject, error)
@@ -20166,6 +21064,58 @@ func (sh *strictHandler) GetRunEndings(w http.ResponseWriter, r *http.Request, p
 	}
 }
 
+// GetRunStatistics operation middleware
+func (sh *strictHandler) GetRunStatistics(w http.ResponseWriter, r *http.Request, params GetRunStatisticsParams) {
+	var request GetRunStatisticsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetRunStatistics(ctx, request.(GetRunStatisticsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetRunStatistics")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetRunStatisticsResponseObject); ok {
+		if err := validResponse.VisitGetRunStatisticsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListStatisticsTasks operation middleware
+func (sh *strictHandler) ListStatisticsTasks(w http.ResponseWriter, r *http.Request, params ListStatisticsTasksParams) {
+	var request ListStatisticsTasksRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListStatisticsTasks(ctx, request.(ListStatisticsTasksRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListStatisticsTasks")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListStatisticsTasksResponseObject); ok {
+		if err := validResponse.VisitListStatisticsTasksResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetRunRecording operation middleware
 func (sh *strictHandler) GetRunRecording(w http.ResponseWriter, r *http.Request, runId RunId, params GetRunRecordingParams) {
 	var request GetRunRecordingRequestObject
@@ -20754,6 +21704,16 @@ func (sh *strictHandler) CancelTask(w http.ResponseWriter, r *http.Request, task
 
 	request.TaskId = taskId
 
+	var body CancelTaskJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.CancelTask(ctx, request.(CancelTaskRequestObject))
 	}
@@ -21037,6 +21997,32 @@ func (sh *strictHandler) RetryTask(w http.ResponseWriter, r *http.Request, taskI
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RetryTaskResponseObject); ok {
 		if err := validResponse.VisitRetryTaskResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTaskRounds operation middleware
+func (sh *strictHandler) GetTaskRounds(w http.ResponseWriter, r *http.Request, taskId TaskId) {
+	var request GetTaskRoundsRequestObject
+
+	request.TaskId = taskId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetTaskRounds(ctx, request.(GetTaskRoundsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTaskRounds")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTaskRoundsResponseObject); ok {
+		if err := validResponse.VisitGetTaskRoundsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -488,3 +488,13 @@ describe('repeatingCheckNames', () => {
     expect(repeatingCheckNames(undefined)).toBe('')
   })
 })
+
+describe('the reason of a cancel', () => {
+  const request = { id: 'r1', kind: 'approval' as const, outcomes: ['approve', 'reject'] }
+
+  it('goes with the answer only when one is chosen', () => {
+    const input = { request, outcome: 'reject', comment: 'No.', answers: {}, decideAll: false }
+    expect(buildRespond({ ...input, cancelReason: 'duplicate' }).cancel_reason).toBe('duplicate')
+    expect(buildRespond({ ...input, cancelReason: '' })).not.toHaveProperty('cancel_reason')
+  })
+})

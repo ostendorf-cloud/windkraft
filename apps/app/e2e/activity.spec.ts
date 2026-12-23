@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 import AxeBuilder from '@axe-core/playwright'
-import { apiOrigin, expect, signIn, test } from './fixtures'
+import { apiOrigin, expect, signIn, taskId, test } from './fixtures'
 
 test.beforeEach(async ({ page: _page, context }) => {
   await signIn(context)
@@ -187,6 +187,228 @@ test.describe('with a failing report', () => {
     await expect(page.getByRole('alert').first()).toContainText('A part of the page could not be loaded')
     await expect(page.getByTestId('activity-live-chart')).toBeVisible()
   })
+})
+
+test('the view "Results" has its own address, and only the open view reads', async ({ page }) => {
+  const requests: string[] = []
+  page.on('request', (request) => {
+    if (request.url().includes('/v1/runs/')) requests.push(new URL(request.url()).pathname)
+  })
+  await page.goto('/en-US/activity?view=results')
+  await expect(page.getByRole('button', { name: 'Results' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByTestId('results-returns')).toContainText('All returns')
+  expect(requests).toEqual(['/v1/runs/statistics'])
+  await page.getByRole('button', { name: 'Runs', exact: true }).click()
+  await expect(page).not.toHaveURL(/view=/)
+  await expect(page.getByTestId('activity-live-chart')).toBeVisible()
+  await expect(page.getByTestId('results-returns')).toHaveCount(0)
+})
+
+test('the split, the note for few cases and the findings under a filter', async ({ page }) => {
+  await page.goto('/en-US/activity?view=results')
+  const passed = page.getByTestId('results-rounds').getByRole('table').first()
+  await expect(passed.getByRole('row', { name: /Implement/ })).toContainText('75%')
+  await expect(passed.getByRole('row', { name: /Review/ })).toContainText('Too few for a percentage')
+  await expect(page.getByTestId('results-findings')).toContainText('Rejected as duplicate')
+
+  await page.getByRole('button', { name: 'Model', exact: true }).click()
+  await expect(page).toHaveURL(/split=model/)
+  await expect(page.getByTestId('results-returns')).toContainText('Default model')
+
+  await page.getByRole('combobox', { name: 'Account' }).selectOption('personal')
+  await expect(page.getByTestId('results-findings')).toContainText('cannot be filtered by account or runner')
+  await expect(page.getByTestId('results-findings').getByRole('table')).toHaveCount(0)
+})
+
+test('a number leads to its tasks, with the period and the filters, and back', async ({ page }) => {
+  await page.goto('/en-US/activity?view=results&range=7d&split=step')
+  const request = page.waitForRequest((r) => r.url().includes('/v1/runs/statistics/tasks'))
+  await page.getByRole('link', { name: '2, Conflict, Implement: show the tasks' }).click()
+  const url = new URL((await request).url())
+  expect(Object.fromEntries(url.searchParams)).toMatchObject({
+    metric: 'returned',
+    key: 'implement',
+    reason: 'conflict',
+    group_by: 'step',
+  })
+  await expect(page).toHaveURL(/activity\/tasks\?.*range=7d/)
+  await expect(page.getByTestId('statistics-tasks')).toContainText('#1 Add cursor pagination')
+  await expect(page.getByTestId('statistics-tasks')).toContainText('Counted 2 times')
+  await expect(page.getByText('Returns · Conflict')).toBeVisible()
+  await page.getByRole('link', { name: 'Back to the results' }).click()
+  await expect(page).toHaveURL(/range=7d.*view=results|view=results.*range=7d/)
+})
+
+test('the cost of repeats is split, and usage says how many runs reported it', async ({ page }) => {
+  await page.goto('/en-US/activity?view=results')
+  const tables = page.getByTestId('results-repeats').getByRole('table')
+  await expect(tables).toHaveCount(3)
+  const [, runTime, usage] = [tables.nth(0), tables.nth(1), tables.nth(2)]
+  for (const table of [runTime, usage]) {
+    await expect(table.getByRole('columnheader', { name: 'After a failure' })).toBeVisible()
+    await expect(table.getByRole('columnheader', { name: 'For another round' })).toBeVisible()
+  }
+  const row = usage.getByRole('row', { name: /Implement/ })
+  await expect(row).toContainText('2 of 3 runs reported usage')
+  await expect(row).toContainText('2 of 2 runs reported usage')
+  await expect(row).toContainText('Not reported')
+  await expect(row).toContainText('0 of 1 run reported usage')
+})
+
+test('a group without a repeat says so instead of missing usage', async ({ page }) => {
+  await page.route(/\/v1\/runs\/statistics\?/, async (route) => {
+    const response = await route.fetch()
+    const body = JSON.parse(await response.text()) as {
+      groups: { repeated: Record<string, { runs: number; runs_with_usage: number }> }[]
+    }
+    for (const part of Object.values(body.groups[1]!.repeated))
+      Object.assign(part, { runs: 0, runs_with_usage: 0 })
+    await route.fulfill({ response, json: body })
+  })
+  await page.goto('/en-US/activity?view=results')
+  const usage = page.getByTestId('results-repeats').getByRole('table').nth(2)
+  const row = usage.getByRole('row', { name: /Review/ })
+  await expect(row).toContainText('No repeated runs')
+  await expect(row).not.toContainText('Not reported')
+})
+
+test('the failures of a runner lead to their tasks, and back without a filter', async ({ page }) => {
+  await page.goto('/en-US/activity?view=results')
+  const request = page.waitForRequest((r) => r.url().includes('/v1/runs/statistics/tasks'))
+  await page.getByRole('link', { name: /1, Failed, workstation: show the tasks/ }).click()
+  const url = new URL((await request).url())
+  expect(url.searchParams.get('metric')).toBe('failed')
+  expect(url.searchParams.get('runner')).toBeTruthy()
+  await expect(page.getByText('Failed runs · workstation')).toBeVisible()
+  await page.getByRole('link', { name: 'Back to the results' }).click()
+  await expect(page).toHaveURL(/view=results/)
+  await expect(page).not.toHaveURL(/runner=/)
+})
+
+test('the results in German', async ({ page }) => {
+  await page.goto('/de-DE/activity?view=results')
+  await expect(page.getByTestId('results-returns')).toContainText('Alle Rücksendungen')
+  await expect(page.getByTestId('results-rounds')).toContainText('Zu wenige für Prozent')
+})
+
+test('long unbroken names stay inside the results at phone width', async ({ page }) => {
+  const long = 'x'.repeat(120)
+  await page.route(/\/v1\/runs\/statistics/, async (route) => {
+    const response = await route.fetch()
+    const body = JSON.parse(await response.text()) as {
+      groups?: { label: string }[]
+      checks?: { name: string }[]
+      items?: { title: string; project_name: string }[]
+    }
+    for (const group of body.groups ?? []) group.label = long
+    for (const check of body.checks ?? []) check.name = long
+    for (const item of body.items ?? []) Object.assign(item, { title: long, project_name: long })
+    await route.fulfill({ response, json: body })
+  })
+  await page.setViewportSize({ width: 360, height: 800 })
+  const overflow = () =>
+    page.evaluate(() => {
+      const wide = [...document.querySelectorAll('main, main table')].map(
+        (el) => el.scrollWidth - el.clientWidth,
+      )
+      return Math.max(document.documentElement.scrollWidth - document.documentElement.clientWidth, ...wide)
+    })
+  await page.goto('/en-US/activity?view=results')
+  await expect(page.getByTestId('results-returns')).toContainText(long)
+  expect(await overflow()).toBeLessThanOrEqual(0)
+  await page.goto('/en-US/activity/tasks?metric=returned')
+  await expect(page.getByTestId('statistics-tasks')).toContainText(long)
+  expect(await overflow()).toBeLessThanOrEqual(0)
+})
+
+test('a task that was sent back lists its rounds with a link to the comment', async ({ page }) => {
+  await page.goto(`/en-US/tasks/${taskId(1)}`)
+  const rounds = page.getByTestId('task-rounds')
+  await expect(rounds).toContainText('The task is in round 2.')
+  await expect(rounds).toContainText('Round 2: Review sent it back to Implement')
+  await expect(rounds).toContainText('Red checks: build')
+})
+
+test('the link of a round moves to a comment on a later page', async ({ page }) => {
+  // The result that sent the task back is on the second page of comments only.
+  let wanted = ''
+  await page.route(/\/v1\/tasks\/[^/]+\/rounds$/, async (route) => {
+    const response = await route.fetch()
+    const body = JSON.parse(await response.text()) as { returns: { comment_id: string }[] }
+    wanted = body.returns[0]!.comment_id
+    await route.fulfill({ response, json: body })
+  })
+  await page.route(/\/v1\/tasks\/[^/]+\/comments\?/, async (route) => {
+    const url = new URL(route.request().url())
+    const later = url.searchParams.get('cursor') === 'later'
+    url.searchParams.delete('cursor')
+    const response = await route.fetch({ url: url.toString() })
+    const { items } = JSON.parse(await response.text()) as { items: object[] }
+    const result = { ...items[0], id: wanted, kind: 'result', body: 'Sent back.' }
+    await route.fulfill({ response, json: later ? { items: [result] } : { items, next_cursor: 'later' } })
+  })
+  await page.goto(`/en-US/tasks/${taskId(1)}`)
+  await page.getByTestId('task-rounds').getByRole('button', { name: 'Show the comment' }).click()
+  const comment = page.locator(`[id="comment-${wanted}"]`)
+  await expect(comment).toBeFocused()
+  await expect(comment).toBeInViewport()
+})
+
+test('the cancel of a task an agent filed takes a reason', async ({ page }) => {
+  await page.goto(`/en-US/tasks/${taskId(2)}`)
+  await page.getByRole('button', { name: 'Cancel task', exact: true }).click()
+  const dialog = page.getByRole('alertdialog')
+  await dialog.getByRole('combobox', { name: 'Reason (optional)' }).selectOption('duplicate')
+  const request = page.waitForRequest((r) => r.url().endsWith('/cancel'))
+  await dialog.getByRole('button', { name: 'Cancel the task' }).click()
+  expect((await request).postDataJSON()).toEqual({ reason: 'duplicate' })
+  await expect(page.getByText('Task canceled')).toBeVisible()
+})
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`the results have no finding in ${scheme} mode`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme })
+    for (const [path, ready] of [
+      ['/en-US/activity?view=results', 'results-findings'],
+      ['/en-US/activity/tasks?metric=returned', 'statistics-tasks'],
+    ] as const) {
+      await page.goto(path)
+      await expect(page.getByTestId(ready)).toBeVisible()
+      const result = await new AxeBuilder({ page }).analyze()
+      expect(
+        result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`),
+      ).toEqual([])
+    }
+  })
+}
+
+test('a reject that cancels the task of an agent takes a reason', async ({ page }) => {
+  // The mock workflow sends a rejected plan back. Here the reject cancels, and an agent filed the task.
+  await page.route(/\/v1\/workflows\/[^/]+\/revisions\//, async (route) => {
+    const response = await route.fetch()
+    const body = JSON.parse(await response.text()) as {
+      steps: { key: string; outcomes: { key: string; to: string }[] }[]
+    }
+    const reject = body.steps
+      .find((s) => s.key === 'plan_approval')!
+      .outcomes.find((o) => o.key === 'reject')!
+    reject.to = 'canceled'
+    await route.fulfill({ response, json: body })
+  })
+  await page.route(new RegExp(`/v1/tasks/${taskId(3)}$`), async (route) => {
+    const response = await route.fetch()
+    const body = JSON.parse(await response.text()) as object
+    await route.fulfill({ response, json: { ...body, created_by: 'agent' } })
+  })
+  await page.goto(`/en-US/tasks/${taskId(3)}`)
+  await page.getByRole('combobox', { name: 'Reason for rejecting (optional)' }).selectOption('not_wanted')
+  await page
+    .getByRole('textbox', { name: /Comment/ })
+    .first()
+    .fill('We do not need it.')
+  const request = page.waitForRequest((r) => r.url().endsWith('/respond'))
+  await page.getByRole('button', { name: 'Reject' }).click()
+  expect((await request).postDataJSON()).toMatchObject({ outcome: 'reject', cancel_reason: 'not_wanted' })
 })
 
 test.describe('the view Hold-ups', () => {

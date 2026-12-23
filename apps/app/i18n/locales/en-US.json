@@ -300,7 +300,8 @@
       "title": "Cancel task {number}?",
       "lost": "A running run stops and the workspace on the runner is removed. You can reopen a canceled task.",
       "keep": "Keep the task",
-      "confirm": "Cancel the task"
+      "confirm": "Cancel the task",
+      "reason": "Reason (optional)"
     },
     "openTerminal": "Open the terminal",
     "repeatingChecks": "Failed checks run again: {checks}",
@@ -359,6 +360,18 @@
     "runnerNotReady": {
       "title": "Runner {name} is not ready",
       "link": "Open Runners"
+    },
+    "cancelReason": {
+      "duplicate": "Duplicate",
+      "not_wanted": "Not wanted"
+    },
+    "cancelReasonNone": "Not given",
+    "rounds": {
+      "title": "Rounds",
+      "summary": "The task is in round {count}.",
+      "entry": "Round {round}: {from} sent it back to {to}",
+      "redChecks": "Red checks: {checks}",
+      "comment": "Show the comment"
     }
   },
   "inbox": {
@@ -810,7 +823,8 @@
     "reject": "Reject",
     "send": "Send answers",
     "actionDone": "Done",
-    "done": "Response sent"
+    "done": "Response sent",
+    "cancelReason": "Reason for rejecting (optional)"
   },
   "field": {
     "count": "{count} of {max} characters"
@@ -2138,7 +2152,138 @@
     "viewLabel": "View",
     "view": {
       "runs": "Runs",
+      "results": "Results",
       "hold-ups": "Hold-ups"
+    },
+    "results": {
+      "text": "How often work goes back, what fails and what the repeats cost. Only runs of tasks count, not turns of a chat or the sorting of messages. Times are in UTC. A percentage, median or slowest tenth needs at least 10 cases.",
+      "by": {
+        "step": "Step",
+        "project": "Project",
+        "agent_type": "Program",
+        "model": "Model"
+      },
+      "total": "Total",
+      "unknown": "Unknown",
+      "defaultModel": "Default model",
+      "fewCases": "Too few for a percentage",
+      "tooFew": "Too few cases",
+      "showTasks": "{value}, {column}, {row}: show the tasks",
+      "returns": {
+        "title": "Returns",
+        "text": "How often an agent or check step sent a task back to an earlier step, and why. Conflict means that the return only asked for a rebase.",
+        "caption": "Returns by reason"
+      },
+      "allReturns": "All returns",
+      "returnReason": {
+        "finding": "Finding",
+        "red_check": "Red check",
+        "conflict": "Conflict",
+        "other": "Other",
+        "not_recorded": "Not recorded"
+      },
+      "rounds": {
+        "title": "First pass and rounds",
+        "text": "The first pass is the first result of a task at each step that can send it back. It passed when it did not send the task back. A finished task has one round plus one for each return.",
+        "passCaption": "First results of steps",
+        "roundsCaption": "Rounds of finished tasks"
+      },
+      "firstResults": "First results",
+      "sentBackFirst": "Sent back at first",
+      "firstPass": "Passed at first",
+      "doneTasks": "Finished tasks",
+      "oneRound": "In one round",
+      "median": "Median rounds",
+      "slowestTenth": "Slowest tenth from",
+      "failures": {
+        "title": "Failures",
+        "text": "Runs that ended without a result because they failed, were stopped or were lost, and the checks that failed.",
+        "caption": "Failed runs",
+        "reasonCaption": "Failed runs by reason",
+        "runnerCaption": "Failed runs by runner",
+        "none": "No run failed in this period."
+      },
+      "failureReason": {
+        "exit_code": "Exited with an error code",
+        "no_result": "No result",
+        "invalid_result": "Invalid result",
+        "timeout": "Timeout",
+        "usage_limit": "Usage limit reached",
+        "runner_error": "Runner error",
+        "stopped": "Stopped",
+        "lost": "Lost",
+        "unknown": "Unknown"
+      },
+      "reason": "Reason",
+      "runs": "Runs",
+      "failedRuns": "Failed",
+      "checks": {
+        "name": "Check",
+        "failed": "Failed",
+        "passedOnRepeat": "Passed when repeated",
+        "caption": "Checks that failed most or passed when repeated",
+        "none": "No check failed in this period."
+      },
+      "repeats": {
+        "title": "Cost of repeats",
+        "text": "Runs of a step that had run before for the same task, either after a failure or for another round. The shares are of all runs. Usage counts only the runs that reported it.",
+        "caption": "Repeated runs",
+        "runTimeCaption": "Run time of repeated runs",
+        "usageCaption": "Usage of repeated runs"
+      },
+      "allRepeats": "All repeats",
+      "withUsage": "{reported} of {runs} run reported usage|{reported} of {runs} runs reported usage",
+      "afterFailure": "After a failure",
+      "anotherRound": "For another round",
+      "noUsage": "Not reported",
+      "noRepeats": "No repeated runs",
+      "findings": {
+        "title": "Findings of agents",
+        "text": "Tasks that agents filed in this period. Rejected means canceled. Its share is of the tasks that are finished or canceled.",
+        "caption": "Findings by what became of them",
+        "what": "Outcome",
+        "filed": "Filed",
+        "open": "Open",
+        "done": "Finished",
+        "rejected": "Rejected",
+        "duplicate": "Rejected as duplicate",
+        "notWanted": "Rejected as not wanted",
+        "notRecorded": "Rejected without a reason",
+        "unfiltered": "Findings cannot be filtered by account or runner. Set both filters to all to see them."
+      },
+      "tasks": "Tasks"
+    },
+    "behind": {
+      "title": "Tasks behind the number",
+      "back": "Back to the results",
+      "count": "Tasks: {tasks}. Listed: {listed}.",
+      "times": "Counted once|Counted {count} times",
+      "rounds": "{count} round|{count} rounds",
+      "empty": {
+        "title": "No task behind this number",
+        "text": "The period or the filters may have changed. Go back to the results and choose a number."
+      },
+      "metric": {
+        "returned": "Returns",
+        "not_first_pass": "Sent back at first",
+        "rounds": "Finished tasks",
+        "failed": "Failed runs",
+        "repeated": "Repeated runs",
+        "check_failed": "Failed checks",
+        "check_repeated": "Checks that passed when repeated",
+        "finding": "Findings of agents"
+      },
+      "reason": {
+        "after_failure": "After a failure",
+        "another_round": "For another round",
+        "first_pass": "In one round",
+        "open": "Open",
+        "done": "Finished",
+        "rejected": "Rejected",
+        "duplicate": "Rejected as duplicate",
+        "not_wanted": "Rejected as not wanted",
+        "not_recorded": "Rejected without a reason"
+      }
     },
     "unknown": "not known",
     "follows": {

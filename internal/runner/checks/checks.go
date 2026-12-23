@@ -123,7 +123,7 @@ type Options struct {
 // conflictDetail is the detail of the answer for a pull request that conflicts
 // with its base. GitHub starts no workflow for such a pull request, so it would
 // look like a repository without CI. It is a failure: the agent can rebase.
-const conflictDetail = "The pull request conflicts with its base branch, so GitHub runs no checks for it. Rebase the task branch onto the default branch, resolve the conflicts and push."
+const conflictDetail = wire.CheckDetailConflict + ", so GitHub runs no checks for it. Rebase the task branch onto the default branch, resolve the conflicts and push."
 
 const alreadyMergedDetail = "pull request is already merged"
 
@@ -558,10 +558,10 @@ func redDetail(red []redCheck, onBase map[string]bool, baseRef string) string {
 	for i, ch := range red {
 		names[i] = ch.name
 		if onBase[ch.name] {
-			names[i] += " (also red on " + baseRef + ")"
+			names[i] += wire.CheckDetailAlsoRed + baseRef + ")"
 		}
 	}
-	return "Checks failed: " + strings.Join(names, ", ")
+	return wire.CheckDetailFailed + strings.Join(names, ", ")
 }
 
 func (c *Checker) redFailure(ctx context.Context, pr PullRequest, st prState, v verdict) string {
@@ -1047,7 +1047,7 @@ func (c *Checker) mergeByQueue(ctx context.Context, pr PullRequest, st prState, 
 		if removed.Reason == "" {
 			return c.kept.report(c.outsideQueue(ctx, pr, "The merge queue removed the pull request; GitHub named no reason."))
 		}
-		line := "The merge queue removed the pull request: " + removed.Reason + "."
+		line := wire.CheckDetailRemoved + removed.Reason + "."
 		class, jobs := c.classifyRemoval(ctx, pr, *removed)
 		if jobs != "" {
 			line += "\n\n" + jobs

@@ -601,6 +601,12 @@ func TestTasksCancel(t *testing.T) {
 	if m, p := lastRequestOf(t, f); m != http.MethodPost || p != "/v1/tasks/"+task42.String()+"/cancel" {
 		t.Errorf("request = %s %s", m, p)
 	}
+	if r := run(t, envFor(srv), "", "tasks", "cancel", "42", "--reason", "not-wanted"); r.code != 0 {
+		t.Fatal(r.errOut)
+	}
+	if body := f.bodies[len(f.bodies)-1]; !strings.Contains(body, `"reason":"not_wanted"`) {
+		t.Errorf("the reason is not sent: %s", body)
+	}
 	validJSON(t, run(t, envFor(srv), "", "tasks", "cancel", "42", "-o", "json"))
 	expectInvalidState(t, f, srv, "cancel")
 }

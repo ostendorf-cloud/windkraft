@@ -109,6 +109,8 @@ type Task struct {
 	QuestionCount int
 	// Questions are those questions, for the comment of the answers.
 	Questions []gen.Question
+	// CancelReason is why a person canceled the task, if they said so.
+	CancelReason *string
 	// OpenRequestID is the pending request for a person, if any.
 	OpenRequestID *uuid.UUID
 	// PendingCheckID is the check that waits for the runner, if any.
@@ -220,6 +222,11 @@ type Command struct {
 	// FollowNext makes an outcome lead to the next step instead of its target:
 	// a task that must not be closed as a duplicate goes on.
 	FollowNext bool
+	// ReturnReason is why the result of an agent step sends the task back:
+	// "finding", "conflict" or empty.
+	ReturnReason string
+	// CancelReason: why a cancel says the task is not needed, or empty.
+	CancelReason string
 
 	// Reason and Detail: why a task needs attention, or why a run failed.
 	Reason string
@@ -243,6 +250,9 @@ type Response struct {
 	Outcome   string
 	Comment   string
 	Answers   []gen.Answer
+	// CancelReason is why the task is not needed, for an outcome that ends it
+	// as canceled. Empty when the person gave none.
+	CancelReason string
 }
 
 // Change is the result of the transition function: the new task and what has
@@ -322,6 +332,8 @@ type NewComment struct {
 	Outcome  *string
 	RunID    *uuid.UUID
 	Body     string
+	// ReturnReason is stored with a result that sends the task back.
+	ReturnReason *string
 }
 
 // The codes of system comments. A code never changes its meaning. A task that
@@ -572,7 +584,13 @@ func (d *decision) leaveStep() {
 	d.t.StepStatus = nil
 }
 
-func (d *decision) setState(state string) { d.t.State = state }
+func (d *decision) setState(state string) {
+	d.t.State = state
+	// Only a canceled task has a reason: a reopened one forgets it.
+	if state != StateCanceled {
+		d.t.CancelReason = nil
+	}
+}
 
 // clearInterruptions ends the row of interruptions of the current step.
 func (d *decision) clearInterruptions() {
@@ -954,6 +972,7 @@ func (d *decision) cancel() error {
 	if err := d.require(StateNew, StateBacklog, StateActive, StateNeedsAttention); err != nil {
 		return err
 	}
+	d.setCancelReason(d.c.CancelReason)
 	d.finish(StateCanceled)
 	return nil
 }
@@ -982,6 +1001,12 @@ func (d *decision) reopen() error {
 	}
 	d.enter(idx, true)
 	return nil
+}
+
+func (d *decision) setCancelReason(reason string) {
+	if reason != "" {
+		d.t.CancelReason = &reason
+	}
 }
 
 // resetCounters drops the failure, interruption and visit count of a step.
@@ -1179,6 +1204,12 @@ func (d *decision) respond() error {
 		return problem.Invalid(problem.Field("comment", gen.Required))
 	}
 	to := outcomeTo(s, r.Outcome)
+	if r.CancelReason != "" {
+		if next, ok := EffectiveNext(d.steps, idx, to, d.t.CreatedBy); !ok || next != -2 {
+			return problem.Invalid(problem.Field("cancel_reason", gen.InvalidFormat))
+		}
+		d.setCancelReason(r.CancelReason)
+	}
 	outcome := r.Outcome
 	d.fx.CloseRequest = &RequestClose{ID: *d.t.OpenRequestID, Resolution: "answered", Outcome: &outcome, UserID: d.c.UserID}
 	d.t.OpenRequestID = nil
@@ -1348,9 +1379,13 @@ func (d *decision) outcome() error {
 		d.t.PullRequestURL = d.c.PullRequestURL
 	}
 	if d.c.Comment != "" || s.Type != gen.StepTypeQueue {
-		d.fx.Comments = append(d.fx.Comments, NewComment{
+		result := NewComment{
 			Kind: "result", StepKey: str(s.Key), StepName: str(s.Name), Outcome: str(key), RunID: d.c.RunID, Body: d.c.Comment,
-		})
+		}
+		if _, back := EarlierTarget(d.steps, s.Key, key); back && s.Type == gen.StepTypeAgent && d.c.ReturnReason != "" {
+			result.ReturnReason = str(d.c.ReturnReason)
+		}
+		d.fx.Comments = append(d.fx.Comments, result)
 	}
 	if blocked {
 		delete(d.t.Approvals, s.Key)
@@ -1372,6 +1407,9 @@ func (d *decision) outcome() error {
 	}
 	d.leaveStep()
 	d.follow(idx, to)
+	if d.t.State == StateCanceled {
+		d.setCancelReason(d.c.CancelReason)
+	}
 	return nil
 }
 

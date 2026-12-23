@@ -1212,6 +1212,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tasks/{task_id}/rounds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Get the rounds of a task
+         * @description A task starts in round 1 and each return to an earlier step begins another one. `returns` names each
+         *     return with its reason, oldest first.
+         */
+        get: operations["getTaskRounds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tasks/{task_id}/respond": {
         parameters: {
             query?: never;
@@ -1419,6 +1442,8 @@ export interface paths {
         /**
          * Cancel a task
          * @description Ends the task in `canceled`. A running run is stopped and the workspace on the runner is removed.
+         *     The body is optional. Its `reason` says why the task is not needed. The statistics count the reasons of
+         *     tasks that agents filed.
          */
         post: operations["cancelTask"];
         delete?: never;
@@ -2030,6 +2055,56 @@ export interface paths {
          *     run has no point. The range is at most 366 days with at most 1000 buckets.
          */
         get: operations["getRunEndings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/runs/statistics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Report returns, rounds, failures, repeats and findings
+         * @description Counts tasks and the runs of tasks. Turns of a chat and sortings of messages are left out.
+         *
+         *     A return is a result of an agent or check step whose outcome leads to an earlier step of the revision of
+         *     the task. A task without a revision takes the newest one of the workflow it names, or else of the workflow
+         *     of its project. It counts at the time of the result. The answer of a person is no return. The work run of a result is the last run, before
+         *     the result, of the step the result can lead back to. Returns and first pass use the project, account,
+         *     runner, program and model of the work run. The split by `step` uses the step that sent the task back.
+         *
+         *     Every `share`, `median` and `slowest_tenth` is `null` when it rests on fewer than 10 cases. The range is
+         *     at most 366 days.
+         */
+        get: operations["getRunStatistics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/runs/statistics/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the tasks behind one number of the statistics
+         * @description Takes the parameters of `getRunStatistics`, so `total` is the number that was asked for. Lists at most
+         *     200 tasks, the one with the newest case first.
+         */
+        get: operations["listStatisticsTasks"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3616,6 +3691,16 @@ export interface components {
              *     with "decide yourself".
              */
             decide_all_open?: boolean;
+            /** @description Why the task is not needed. Valid only for an outcome that ends the task in `canceled`. */
+            cancel_reason?: components["schemas"]["CancelReason"];
+        };
+        /**
+         * @description Why a task was canceled or rejected.
+         * @enum {string}
+         */
+        CancelReason: "duplicate" | "not_wanted";
+        TaskCancel: {
+            reason?: components["schemas"]["CancelReason"];
         };
         /** @description The short form of a task, for lists, the inbox and the board. */
         TaskSummary: {
@@ -3697,6 +3782,8 @@ export interface components {
         Task: components["schemas"]["TaskSummary"] & {
             /** @description The description cannot change, because the task stands on a step only a person approves. */
             description_locked: boolean;
+            /** @description Why the task was canceled, when a person said so or Triage closed it as a duplicate. */
+            cancel_reason?: (string & components["schemas"]["CancelReason"]) | null;
             /**
              * Format: uuid
              * @description The workflow the task walks. It is the one of the revision in `workflow_revision`.
@@ -5227,6 +5314,258 @@ export interface components {
             /** @description The newest runs that hit their time limit, at most 20. `totals.timeout` counts them all. */
             timeouts: components["schemas"]["TimedOutRun"][];
         };
+        /**
+         * @description `agent_type` is the agent program.
+         * @enum {string}
+         */
+        StatisticsGroupBy: "step" | "project" | "agent_type" | "model";
+        /** @enum {string} */
+        StatisticsMetric: "returned" | "not_first_pass" | "rounds" | "failed" | "repeated" | "check_failed" | "check_repeated" | "finding";
+        /**
+         * @description `finding` and `conflict` are what an agent step said, `red_check`, `conflict` and `other` what a check
+         *     step saw. `not_recorded` is a return of an agent step that gave no reason.
+         * @enum {string}
+         */
+        ReturnReason: "finding" | "red_check" | "conflict" | "other" | "not_recorded";
+        ReturnCounts: {
+            /** Format: int64 */
+            total: number;
+            /** Format: int64 */
+            finding: number;
+            /** Format: int64 */
+            red_check: number;
+            /** Format: int64 */
+            conflict: number;
+            /** Format: int64 */
+            other: number;
+            /** Format: int64 */
+            not_recorded: number;
+        };
+        /**
+         * @description The first result of each task at each step that can send back, without results `blocked`. It passed
+         *     when it was no return.
+         */
+        StepFirstPass: {
+            /** Format: int64 */
+            cases: number;
+            /** Format: int64 */
+            passed: number;
+            /**
+             * Format: double
+             * @description `passed` of `cases`, 0 to 1.
+             */
+            share: number | null;
+        };
+        /**
+         * @description The tasks that became `done` in the range and have a result of a step that can send back. The rounds of a
+         *     task are 1 plus its returns over its whole life.
+         */
+        TaskRoundSummary: {
+            /** Format: int64 */
+            tasks: number;
+            /**
+             * Format: int64
+             * @description The tasks with exactly one round.
+             */
+            first_pass: number;
+            /** Format: double */
+            first_pass_share: number | null;
+            /**
+             * Format: double
+             * @description The median of the rounds.
+             */
+            median: number | null;
+            /**
+             * Format: double
+             * @description The 90th percentile of the rounds, by nearest rank.
+             */
+            slowest_tenth: number | null;
+        };
+        RepeatCost: {
+            /** Format: int64 */
+            runs: number;
+            /** Format: double */
+            run_seconds: number;
+            /**
+             * Format: double
+             * @description Of the run time of all runs.
+             */
+            run_seconds_share: number | null;
+            /**
+             * Format: int64
+             * @description How many of `runs` stored usage.
+             */
+            runs_with_usage: number;
+            /**
+             * Format: double
+             * @description At list price, of the runs with usage.
+             */
+            cost_usd: number;
+            /**
+             * Format: double
+             * @description Of the cost of all runs with usage.
+             */
+            cost_share: number | null;
+        };
+        /**
+         * @description Every run of a step of a task after the first run of that step. `after_failure` when the run before it did
+         *     not succeed or ended `blocked`, else `another_round`.
+         */
+        RepeatCosts: {
+            total: components["schemas"]["RepeatCost"];
+            another_round: components["schemas"]["RepeatCost"];
+            after_failure: components["schemas"]["RepeatCost"];
+        };
+        StatisticsNumbers: {
+            returns: components["schemas"]["ReturnCounts"];
+            first_pass: components["schemas"]["StepFirstPass"];
+            /** @description `null` in the groups of the split by `step`: a task has no single step. */
+            rounds: components["schemas"]["TaskRoundSummary"] | null;
+            /**
+             * Format: int64
+             * @description The runs that ended in the range.
+             */
+            runs: number;
+            /** Format: int64 */
+            runs_with_usage: number;
+            /**
+             * Format: int64
+             * @description Ended as `failed`, `stopped` or `lost`.
+             */
+            failed_runs: number;
+            /** Format: double */
+            failed_share: number | null;
+            repeated: components["schemas"]["RepeatCosts"];
+        };
+        StatisticsGroup: components["schemas"]["StatisticsNumbers"] & {
+            /** @description The step key, the ID of the project, the program or the model. `@none` when there is none. */
+            key: string;
+            /** @description The name of the step or of the project, else the key. Empty for `@none`. */
+            label: string;
+        };
+        /** @enum {string} */
+        FailureReason: "exit_code" | "no_result" | "invalid_result" | "timeout" | "usage_limit" | "runner_error" | "stopped" | "lost" | "unknown";
+        FailureReasonCount: {
+            reason: components["schemas"]["FailureReason"];
+            /** Format: int64 */
+            runs: number;
+        };
+        FailureRunnerCount: {
+            /** Format: uuid */
+            runner_id: string;
+            name: string;
+            /** Format: int64 */
+            runs: number;
+        };
+        CheckCount: {
+            name: string;
+            /**
+             * Format: int64
+             * @description Finished check steps that named it as red.
+             */
+            failed: number;
+            /**
+             * Format: int64
+             * @description Finished check steps in which it failed first and passed on the repeat.
+             */
+            passed_on_repeat: number;
+        };
+        /** @description The tasks that agents filed in the range. Rejected means `canceled`. */
+        FindingCounts: {
+            /** Format: int64 */
+            filed: number;
+            /** Format: int64 */
+            open: number;
+            /** Format: int64 */
+            done: number;
+            rejected: {
+                /** Format: int64 */
+                total: number;
+                /** Format: int64 */
+                duplicate: number;
+                /** Format: int64 */
+                not_wanted: number;
+                /** Format: int64 */
+                not_recorded: number;
+            };
+            /**
+             * Format: double
+             * @description Of the ended ones, `done` and rejected.
+             */
+            rejected_share: number | null;
+        };
+        RunStatistics: {
+            /** Format: date-time */
+            from: string;
+            /** Format: date-time */
+            to: string;
+            group_by: components["schemas"]["StatisticsGroupBy"];
+            totals: components["schemas"]["StatisticsNumbers"];
+            groups: components["schemas"]["StatisticsGroup"][];
+            failures: {
+                by_reason: components["schemas"]["FailureReasonCount"][];
+                by_runner: components["schemas"]["FailureRunnerCount"][];
+            };
+            /** @description The checks that failed or passed on the repeat most often. */
+            checks: components["schemas"]["CheckCount"][];
+            /** @description `null` with `account` or `runner`: a filed task has neither. */
+            findings: components["schemas"]["FindingCounts"] | null;
+        };
+        StatisticsTask: {
+            /** Format: uuid */
+            id: string;
+            /** Format: int64 */
+            number: number;
+            title: string;
+            state: components["schemas"]["TaskState"];
+            /** Format: uuid */
+            project_id: string;
+            project_name: string;
+            /**
+             * Format: int64
+             * @description The cases of this task. For `rounds` its rounds.
+             */
+            count: number;
+            /**
+             * Format: date-time
+             * @description The time of its newest case.
+             */
+            last_at: string;
+        };
+        StatisticsTaskList: {
+            items: components["schemas"]["StatisticsTask"][];
+            /**
+             * Format: int64
+             * @description The number that was asked for: the cases, for `rounds` the tasks.
+             */
+            total: number;
+            /**
+             * Format: int64
+             * @description The tasks with a case, also those the list leaves out.
+             */
+            tasks: number;
+        };
+        TaskReturn: {
+            /** Format: date-time */
+            at: string;
+            /** @description The step that sent the task back. */
+            step_key: string;
+            step_name: string;
+            target_step_key: string;
+            target_step_name: string;
+            reason: components["schemas"]["ReturnReason"];
+            red_checks: string[];
+            /** Format: uuid */
+            comment_id: string;
+        };
+        TaskRounds: {
+            /**
+             * Format: int64
+             * @example 1
+             */
+            rounds: number;
+            returns: components["schemas"]["TaskReturn"][];
+        };
         UsageSeriesPoint: components["schemas"]["UsageSums"] & {
             /**
              * Format: date-time
@@ -5935,6 +6274,13 @@ export interface components {
              *     run. Case and a trailing `.`, `!` or `…` do not count.
              */
             comment: string;
+            /**
+             * @description Why the step sends the task back: `conflict` when the return only asks for a rebase onto the default
+             *     branch, `finding` for everything else, also when both apply. Stored only for an outcome that leads
+             *     to an earlier step. Any other value is dropped.
+             * @enum {string}
+             */
+            return_reason?: "finding" | "conflict";
             /** @description Replaces the description of the task, for example with the plan. */
             description?: string;
             /** @description Kept for the next `answers` step. Dropped when the next step is another kind. */
@@ -8012,6 +8358,29 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    getTaskRounds: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The rounds. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRounds"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     respondToTask: {
         parameters: {
             query?: never;
@@ -8222,7 +8591,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["TaskCancel"];
+            };
+        };
         responses: {
             /** @description The task. */
             200: {
@@ -8953,6 +9326,90 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunEndings"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getRunStatistics: {
+        parameters: {
+            query: {
+                from: string;
+                /** @description The end of the range, exclusive. */
+                to: string;
+                /** @description Split the numbers by this dimension. Default is `step`. */
+                group_by?: components["schemas"]["StatisticsGroupBy"];
+                /** @description Only the tasks of this project. */
+                project?: string;
+                /**
+                 * @description Only the work of this provider account: for returns and first pass the account of the work run, for
+                 *     failed and repeated runs the account of the run.
+                 */
+                account?: string;
+                /** @description Only the work on this runner, applied like `account`. */
+                runner?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The statistics. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunStatistics"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listStatisticsTasks: {
+        parameters: {
+            query: {
+                from: string;
+                /** @description The end of the range, exclusive. */
+                to: string;
+                /** @description Split the numbers by this dimension. Default is `step`. */
+                group_by?: components["schemas"]["StatisticsGroupBy"];
+                /** @description Only the tasks of this project. */
+                project?: string;
+                /**
+                 * @description Only the work of this provider account: for returns and first pass the account of the work run, for
+                 *     failed and repeated runs the account of the run.
+                 */
+                account?: string;
+                /** @description Only the work on this runner, applied like `account`. */
+                runner?: string;
+                /** @description The number to list. */
+                metric: components["schemas"]["StatisticsMetric"];
+                /** @description Only the cases of this group of `group_by`. Without it the cases of all groups. */
+                key?: string;
+                /**
+                 * @description Narrows the metric. `returned`: a return reason. `failed`: a failure reason. `repeated`:
+                 *     `another_round` or `after_failure`. `rounds`: `first_pass`, the tasks with one round. `finding`:
+                 *     `open`, `done`, `rejected` or a rejection reason, where `not_recorded` is a rejection without one.
+                 */
+                reason?: string;
+                /** @description `check_failed` and `check_repeated`: only the check with this name. */
+                check?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The tasks. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatisticsTaskList"];
                 };
             };
             default: components["responses"]["Problem"];

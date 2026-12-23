@@ -605,6 +605,335 @@ func (q *Queries) ListStartToDone(ctx context.Context, arg ListStartToDoneParams
 	return items, nil
 }
 
+const listStatisticsChecks = `-- name: ListStatisticsChecks :many
+SELECT k.task_id, k.step_key, k.finished_at::timestamptz AS finished_at, COALESCE(k.detail, '')::text AS detail
+FROM checks k
+JOIN tasks t ON t.id = k.task_id
+WHERE k.state = 'finished' AND k.finished_at >= $1::timestamptz AND k.finished_at < $2::timestamptz
+  AND ($3::uuid IS NULL OR t.project_id = $3)
+ORDER BY k.finished_at, k.id
+`
+
+type ListStatisticsChecksParams struct {
+	RangeStart time.Time
+	RangeEnd   time.Time
+	ProjectID  *uuid.UUID
+}
+
+type ListStatisticsChecksRow struct {
+	TaskID     uuid.UUID
+	StepKey    string
+	FinishedAt time.Time
+	Detail     string
+}
+
+// The finished checks of a half open range with what they said.
+func (q *Queries) ListStatisticsChecks(ctx context.Context, arg ListStatisticsChecksParams) ([]ListStatisticsChecksRow, error) {
+	rows, err := q.db.Query(ctx, listStatisticsChecks, arg.RangeStart, arg.RangeEnd, arg.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStatisticsChecksRow{}
+	for rows.Next() {
+		var i ListStatisticsChecksRow
+		if err := rows.Scan(
+			&i.TaskID,
+			&i.StepKey,
+			&i.FinishedAt,
+			&i.Detail,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listStatisticsFindings = `-- name: ListStatisticsFindings :many
+SELECT t.id, t.number, t.title, t.state, t.cancel_reason, t.project_id, p.name AS project_name, t.created_at
+FROM tasks t
+JOIN projects p ON p.id = t.project_id
+WHERE t.created_by = 'agent' AND t.created_at >= $1::timestamptz AND t.created_at < $2::timestamptz
+  AND ($3::uuid IS NULL OR t.project_id = $3)
+ORDER BY t.created_at, t.id
+`
+
+type ListStatisticsFindingsParams struct {
+	RangeStart time.Time
+	RangeEnd   time.Time
+	ProjectID  *uuid.UUID
+}
+
+type ListStatisticsFindingsRow struct {
+	ID           uuid.UUID
+	Number       int64
+	Title        string
+	State        string
+	CancelReason *string
+	ProjectID    uuid.UUID
+	ProjectName  string
+	CreatedAt    time.Time
+}
+
+// The tasks that agents filed in a half open range.
+func (q *Queries) ListStatisticsFindings(ctx context.Context, arg ListStatisticsFindingsParams) ([]ListStatisticsFindingsRow, error) {
+	rows, err := q.db.Query(ctx, listStatisticsFindings, arg.RangeStart, arg.RangeEnd, arg.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStatisticsFindingsRow{}
+	for rows.Next() {
+		var i ListStatisticsFindingsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Number,
+			&i.Title,
+			&i.State,
+			&i.CancelReason,
+			&i.ProjectID,
+			&i.ProjectName,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listStatisticsResults = `-- name: ListStatisticsResults :many
+SELECT c.id, c.task_id, COALESCE(c.step_key, '')::text AS step_key, COALESCE(c.step_name, '')::text AS step_name,
+       COALESCE(c.outcome, '')::text AS outcome, COALESCE(c.return_reason, '')::text AS return_reason, c.created_at,
+       (CASE WHEN c.run_id IS NULL THEN c.body ELSE '' END)::text AS body
+FROM comments c
+WHERE c.kind = 'result' AND c.task_id = ANY($1::uuid[])
+ORDER BY c.task_id, c.created_at, c.id
+`
+
+type ListStatisticsResultsRow struct {
+	ID           uuid.UUID
+	TaskID       uuid.UUID
+	StepKey      string
+	StepName     string
+	Outcome      string
+	ReturnReason string
+	CreatedAt    time.Time
+	Body         string
+}
+
+// The whole history of results of tasks, oldest first. The body only of a
+// result without a run, which is what a check wrote.
+func (q *Queries) ListStatisticsResults(ctx context.Context, taskIds []uuid.UUID) ([]ListStatisticsResultsRow, error) {
+	rows, err := q.db.Query(ctx, listStatisticsResults, taskIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStatisticsResultsRow{}
+	for rows.Next() {
+		var i ListStatisticsResultsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TaskID,
+			&i.StepKey,
+			&i.StepName,
+			&i.Outcome,
+			&i.ReturnReason,
+			&i.CreatedAt,
+			&i.Body,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listStatisticsRuns = `-- name: ListStatisticsRuns :many
+SELECT s.task_id::uuid AS task_id, s.step_key, s.step_name, s.agent_type, s.model, s.runner_id, rn.name AS runner_name,
+       r.state, COALESCE(r.outcome, '')::text AS outcome, COALESCE(r.failure, '')::text AS failure,
+       COALESCE(r.account, '')::text AS account, r.created_at, r.started_at, r.ended_at,
+       (r.usage_requests IS NOT NULL)::boolean AS has_usage, COALESCE(r.usage_cost_micros, 0)::bigint AS cost_micros
+FROM runs r
+JOIN sessions s ON s.id = r.session_id
+JOIN runners rn ON rn.id = s.runner_id
+WHERE s.task_id = ANY($1::uuid[])
+ORDER BY s.task_id, r.created_at, r.id
+`
+
+type ListStatisticsRunsRow struct {
+	TaskID     uuid.UUID
+	StepKey    string
+	StepName   string
+	AgentType  string
+	Model      string
+	RunnerID   uuid.UUID
+	RunnerName string
+	State      string
+	Outcome    string
+	Failure    string
+	Account    string
+	CreatedAt  time.Time
+	StartedAt  *time.Time
+	EndedAt    *time.Time
+	HasUsage   bool
+	CostMicros int64
+}
+
+// All runs of tasks, oldest first.
+func (q *Queries) ListStatisticsRuns(ctx context.Context, taskIds []uuid.UUID) ([]ListStatisticsRunsRow, error) {
+	rows, err := q.db.Query(ctx, listStatisticsRuns, taskIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStatisticsRunsRow{}
+	for rows.Next() {
+		var i ListStatisticsRunsRow
+		if err := rows.Scan(
+			&i.TaskID,
+			&i.StepKey,
+			&i.StepName,
+			&i.AgentType,
+			&i.Model,
+			&i.RunnerID,
+			&i.RunnerName,
+			&i.State,
+			&i.Outcome,
+			&i.Failure,
+			&i.Account,
+			&i.CreatedAt,
+			&i.StartedAt,
+			&i.EndedAt,
+			&i.HasUsage,
+			&i.CostMicros,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listStatisticsTaskFacts = `-- name: ListStatisticsTaskFacts :many
+SELECT t.id, t.number, t.title, t.state, t.created_by, t.cancel_reason, t.project_id, p.name AS project_name,
+       COALESCE(t.workflow_revision_id, w.revision_id) AS revision_id, t.created_at, t.state_changed_at
+FROM tasks t
+JOIN projects p ON p.id = t.project_id
+JOIN workflows w ON w.id = COALESCE(t.workflow_id, p.workflow_id)
+WHERE t.id = ANY($1::uuid[])
+`
+
+type ListStatisticsTaskFactsRow struct {
+	ID             uuid.UUID
+	Number         int64
+	Title          string
+	State          string
+	CreatedBy      string
+	CancelReason   *string
+	ProjectID      uuid.UUID
+	ProjectName    string
+	RevisionID     *uuid.UUID
+	CreatedAt      time.Time
+	StateChangedAt time.Time
+}
+
+// What the statistics need of tasks. revision_id is the revision of the task, or
+// the newest one of the workflow it names, or else of the workflow of its
+// project, while it has none.
+func (q *Queries) ListStatisticsTaskFacts(ctx context.Context, taskIds []uuid.UUID) ([]ListStatisticsTaskFactsRow, error) {
+	rows, err := q.db.Query(ctx, listStatisticsTaskFacts, taskIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStatisticsTaskFactsRow{}
+	for rows.Next() {
+		var i ListStatisticsTaskFactsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Number,
+			&i.Title,
+			&i.State,
+			&i.CreatedBy,
+			&i.CancelReason,
+			&i.ProjectID,
+			&i.ProjectName,
+			&i.RevisionID,
+			&i.CreatedAt,
+			&i.StateChangedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listStatisticsTaskIDs = `-- name: ListStatisticsTaskIDs :many
+SELECT t.id
+FROM tasks t
+WHERE ($1::uuid IS NULL OR t.project_id = $1)
+  AND t.id IN (
+    SELECT c.task_id FROM comments c
+    WHERE c.kind = 'result' AND c.created_at >= $2::timestamptz AND c.created_at < $3::timestamptz
+    UNION
+    SELECT k.task_id FROM checks k
+    WHERE k.state = 'finished' AND k.finished_at >= $2::timestamptz AND k.finished_at < $3::timestamptz
+    UNION
+    SELECT s.task_id FROM runs r JOIN sessions s ON s.id = r.session_id
+    WHERE r.ended_at >= $2::timestamptz AND r.ended_at < $3::timestamptz AND s.task_id IS NOT NULL
+    UNION
+    SELECT d.id FROM tasks d
+    WHERE d.state = 'done' AND d.state_changed_at >= $2::timestamptz AND d.state_changed_at < $3::timestamptz
+  )
+`
+
+type ListStatisticsTaskIDsParams struct {
+	ProjectID  *uuid.UUID
+	RangeStart time.Time
+	RangeEnd   time.Time
+}
+
+// The tasks the statistics of a half open range look at: those with a result, a
+// finished check or an ended run in it, and those that became done in it.
+func (q *Queries) ListStatisticsTaskIDs(ctx context.Context, arg ListStatisticsTaskIDsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listStatisticsTaskIDs, arg.ProjectID, arg.RangeStart, arg.RangeEnd)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listStaysSince = `-- name: ListStaysSince :many
 SELECT s.task_id, s.state, COALESCE(s.step_status, '')::text AS step_status, s.audience, s.reason,
        s.started_at, s.ended_at

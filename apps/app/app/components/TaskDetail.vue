@@ -34,6 +34,13 @@ const project = computed(() => projects.items.value.find((item) => item.id === t
 // The steps of the revision this task runs on, which may be older than the workflow of its project.
 const workflow = useWorkflowRevisionQuery(task)
 
+// The outcomes of the waiting step that cancel the task. Only the findings of agents count their reasons.
+const cancelingOutcomes = computed(() => {
+  if (task.value?.created_by !== 'agent') return []
+  const step = workflow.data.value?.steps.find((item) => item.key === task.value?.step_key)
+  return (step?.outcomes ?? []).filter((outcome) => outcome.to === 'canceled').map((outcome) => outcome.key)
+})
+
 // The terminal of the step that runs: the session that holds the live run.
 const sessions = useTaskSessionsQuery(id, () => !!task.value?.current_run_id)
 const terminalLink = computed(() => {
@@ -46,6 +53,9 @@ const terminalLink = computed(() => {
 
 const closeTo = computed(() => ({ path: route.path, query: { ...route.query, task: undefined } }))
 const editing = ref(false)
+// The comment a round links to.
+const revealed = ref<{ id: string } | null>(null)
+watch(id, () => (revealed.value = null))
 
 const pullRequest = computed(() => {
   const url = task.value?.pull_request_url
@@ -227,6 +237,7 @@ const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
         :task-id="task.id"
         :request="task.pending_request"
         :level="variant === 'page' ? 'h2' : 'h3'"
+        :canceling-outcomes="cancelingOutcomes"
         @responded="emit('responded', task.attention_audience)"
       />
 
@@ -362,6 +373,13 @@ const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
         <p v-else class="text-sm text-muted-foreground">{{ t('task.detail.noDescription') }}</p>
       </section>
 
+      <TaskRounds
+        :key="`rounds-${task.id}`"
+        :task-id="task.id"
+        :level="variant === 'page' ? 'h2' : 'h3'"
+        @show="revealed = { id: $event }"
+      />
+
       <UiSeparator />
       <TaskUsage
         :task-id="task.id"
@@ -370,7 +388,7 @@ const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
       />
 
       <UiSeparator />
-      <TaskComments :task-id="task.id" :level="variant === 'page' ? 'h2' : 'h3'" />
+      <TaskComments :task-id="task.id" :level="variant === 'page' ? 'h2' : 'h3'" :reveal="revealed" />
 
       <EditTaskDialog v-model:open="editing" :task="task" />
     </template>

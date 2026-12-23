@@ -146,6 +146,9 @@ func (r *ReportsHandler) applyResult(ctx context.Context, tx *Tx, row sqlcgen.Ta
 	cmd := Command{Kind: CmdOutcome, Outcome: res.Outcome, Comment: res.Comment, RunID: &runID, DiffIdentity: identity}
 
 	if res.Outcome != workflow.BlockedOutcome {
+		if res.ReturnReason != nil {
+			cmd.ReturnReason = string(*res.ReturnReason)
+		}
 		if res.Branch != nil && *res.Branch != row.Branch {
 			if err := r.nameBranch(ctx, tx, row, step, pushed, *res.Branch); err != nil {
 				return err
@@ -210,8 +213,11 @@ func (r *ReportsHandler) applyResult(ctx context.Context, tx *Tx, row sqlcgen.Ta
 				if err := r.note(ctx, tx, row, step, CodeDuplicateNotClosed, withFacts(reference(*original), why)); err != nil {
 					return err
 				}
-			} else if err := r.closeAsDuplicate(ctx, tx, row, *original, step, factsOf(*res.DuplicateOf)); err != nil {
-				return err
+			} else {
+				cmd.CancelReason = string(gen.CancelReasonDuplicate)
+				if err := r.closeAsDuplicate(ctx, tx, row, *original, step, factsOf(*res.DuplicateOf)); err != nil {
+					return err
+				}
 			}
 		}
 	}

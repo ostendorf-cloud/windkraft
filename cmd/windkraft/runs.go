@@ -33,12 +33,12 @@ func (a *app) runsCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "runs",
 		Short: "Look at the runs of agents, their history, and stop one",
-		Long: "A run is one start of an agent for a step of a task. These commands list the runs, show one, read what the agent wrote in its terminal and stop a running run. `activity` and `endings` sum up how many runs were live over time and how they ended.\n" +
+		Long: "A run is one start of an agent for a step of a task. These commands list the runs, show one, read what the agent wrote in its terminal and stop a running run. `activity` and `endings` sum up how many runs were live over time and how they ended, `statistics` how often work goes back, what fails and what the repeats cost.\n" +
 			"A run is named by its ID, which `runs list` prints. The live terminal is in the web app; `runs recording --follow` reads the same output as text.",
 		Args: cobra.NoArgs,
 		RunE: helpRun,
 	}
-	cmd.AddCommand(a.runsList(), a.runsShow(), a.runsRecording(), a.runsStop(), a.runsActivity(), a.runsEndings())
+	cmd.AddCommand(a.runsList(), a.runsShow(), a.runsRecording(), a.runsStop(), a.runsActivity(), a.runsEndings(), a.runsStatistics())
 	return cmd
 }
 

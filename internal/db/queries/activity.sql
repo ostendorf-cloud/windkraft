@@ -223,3 +223,74 @@ WHERE r.first_observed_at < @range_end::timestamptz
   AND r.last_observed_at > @observed_after::timestamptz
   AND (sqlc.narg('account')::text IS NULL OR a.name = sqlc.narg('account'))
 ORDER BY a.name, r."window", r.first_observed_at, r.id;
+
+-- The tasks the statistics of a half open range look at: those with a result, a
+-- finished check or an ended run in it, and those that became done in it.
+-- name: ListStatisticsTaskIDs :many
+SELECT t.id
+FROM tasks t
+WHERE (sqlc.narg('project_id')::uuid IS NULL OR t.project_id = sqlc.narg('project_id'))
+  AND t.id IN (
+    SELECT c.task_id FROM comments c
+    WHERE c.kind = 'result' AND c.created_at >= @range_start::timestamptz AND c.created_at < @range_end::timestamptz
+    UNION
+    SELECT k.task_id FROM checks k
+    WHERE k.state = 'finished' AND k.finished_at >= @range_start::timestamptz AND k.finished_at < @range_end::timestamptz
+    UNION
+    SELECT s.task_id FROM runs r JOIN sessions s ON s.id = r.session_id
+    WHERE r.ended_at >= @range_start::timestamptz AND r.ended_at < @range_end::timestamptz AND s.task_id IS NOT NULL
+    UNION
+    SELECT d.id FROM tasks d
+    WHERE d.state = 'done' AND d.state_changed_at >= @range_start::timestamptz AND d.state_changed_at < @range_end::timestamptz
+  );
+
+-- What the statistics need of tasks. revision_id is the revision of the task, or
+-- the newest one of the workflow it names, or else of the workflow of its
+-- project, while it has none.
+-- name: ListStatisticsTaskFacts :many
+SELECT t.id, t.number, t.title, t.state, t.created_by, t.cancel_reason, t.project_id, p.name AS project_name,
+       COALESCE(t.workflow_revision_id, w.revision_id) AS revision_id, t.created_at, t.state_changed_at
+FROM tasks t
+JOIN projects p ON p.id = t.project_id
+JOIN workflows w ON w.id = COALESCE(t.workflow_id, p.workflow_id)
+WHERE t.id = ANY(@task_ids::uuid[]);
+
+-- The whole history of results of tasks, oldest first. The body only of a
+-- result without a run, which is what a check wrote.
+-- name: ListStatisticsResults :many
+SELECT c.id, c.task_id, COALESCE(c.step_key, '')::text AS step_key, COALESCE(c.step_name, '')::text AS step_name,
+       COALESCE(c.outcome, '')::text AS outcome, COALESCE(c.return_reason, '')::text AS return_reason, c.created_at,
+       (CASE WHEN c.run_id IS NULL THEN c.body ELSE '' END)::text AS body
+FROM comments c
+WHERE c.kind = 'result' AND c.task_id = ANY(@task_ids::uuid[])
+ORDER BY c.task_id, c.created_at, c.id;
+
+-- All runs of tasks, oldest first.
+-- name: ListStatisticsRuns :many
+SELECT s.task_id::uuid AS task_id, s.step_key, s.step_name, s.agent_type, s.model, s.runner_id, rn.name AS runner_name,
+       r.state, COALESCE(r.outcome, '')::text AS outcome, COALESCE(r.failure, '')::text AS failure,
+       COALESCE(r.account, '')::text AS account, r.created_at, r.started_at, r.ended_at,
+       (r.usage_requests IS NOT NULL)::boolean AS has_usage, COALESCE(r.usage_cost_micros, 0)::bigint AS cost_micros
+FROM runs r
+JOIN sessions s ON s.id = r.session_id
+JOIN runners rn ON rn.id = s.runner_id
+WHERE s.task_id = ANY(@task_ids::uuid[])
+ORDER BY s.task_id, r.created_at, r.id;
+
+-- The finished checks of a half open range with what they said.
+-- name: ListStatisticsChecks :many
+SELECT k.task_id, k.step_key, k.finished_at::timestamptz AS finished_at, COALESCE(k.detail, '')::text AS detail
+FROM checks k
+JOIN tasks t ON t.id = k.task_id
+WHERE k.state = 'finished' AND k.finished_at >= @range_start::timestamptz AND k.finished_at < @range_end::timestamptz
+  AND (sqlc.narg('project_id')::uuid IS NULL OR t.project_id = sqlc.narg('project_id'))
+ORDER BY k.finished_at, k.id;
+
+-- The tasks that agents filed in a half open range.
+-- name: ListStatisticsFindings :many
+SELECT t.id, t.number, t.title, t.state, t.cancel_reason, t.project_id, p.name AS project_name, t.created_at
+FROM tasks t
+JOIN projects p ON p.id = t.project_id
+WHERE t.created_by = 'agent' AND t.created_at >= @range_start::timestamptz AND t.created_at < @range_end::timestamptz
+  AND (sqlc.narg('project_id')::uuid IS NULL OR t.project_id = sqlc.narg('project_id'))
+ORDER BY t.created_at, t.id;

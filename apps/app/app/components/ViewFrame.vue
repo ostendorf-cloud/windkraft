@@ -31,6 +31,9 @@ const errorText = computed(() =>
       </div>
     </header>
 
+    <!-- What stays in every state below the filters, such as the way back. -->
+    <slot name="switch" />
+
     <div v-if="status === 'loading'" role="status" class="flex flex-col gap-3">
       <span class="sr-only">{{ t('states.loading') }}</span>
       <UiSkeleton v-for="n in 5" :key="n" class="h-16" />
