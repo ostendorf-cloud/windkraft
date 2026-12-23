@@ -13,7 +13,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/ostendorf-cloud/windkraft/internal/hosts"
+	"github.com/ostendorf-cloud/windkraft/internal/hosts/ops"
 )
 
 // The files of the logins.
@@ -312,7 +312,7 @@ func (st *state) pendingOf(ctx context.Context, files []loginFile) ([]loginActio
 		case got != wantState:
 			out = append(out, loginAction{f, actFixMode})
 		case f.ensureLine != "" && !f.given:
-			res, err := st.h.sudo(ctx, "grep -q "+hosts.Quote("^"+strings.SplitN(f.ensureLine, "=", 2)[0]+"=")+" "+hosts.Quote(f.path), nil)
+			res, err := st.h.sudo(ctx, "grep -q "+ops.Quote("^"+strings.SplitN(f.ensureLine, "=", 2)[0]+"=")+" "+ops.Quote(f.path), nil)
 			if err != nil {
 				return nil, err
 			}
@@ -388,7 +388,7 @@ func (st *state) writeLogins(ctx context.Context, pending []loginAction) error {
 			}
 		case actAddLine:
 			// The line is a constant of the setup, not a login. A file that ends without a newline gets one first.
-			cmd := fmt.Sprintf(`[ -z "$(tail -c1 %[1]s)" ] || echo >> %[1]s; echo %[2]s >> %[1]s`, hosts.Quote(f.path), hosts.Quote(f.ensureLine))
+			cmd := fmt.Sprintf(`[ -z "$(tail -c1 %[1]s)" ] || echo >> %[1]s; echo %[2]s >> %[1]s`, ops.Quote(f.path), ops.Quote(f.ensureLine))
 			if _, err := st.h.run(ctx, "add a line to "+f.path, cmd); err != nil {
 				return err
 			}

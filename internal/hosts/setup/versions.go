@@ -65,7 +65,9 @@ type Versions struct {
 		Plain  []string `yaml:"plain"`
 		T64    []string `yaml:"t64"`
 	} `yaml:"chromium"`
-	UV     Agent            `yaml:"uv"`
+	UV Agent `yaml:"uv"`
+	// Cosign is one program, not an archive.
+	Cosign Agent            `yaml:"cosign"`
 	Agents map[string]Agent `yaml:"agents"`
 }
 

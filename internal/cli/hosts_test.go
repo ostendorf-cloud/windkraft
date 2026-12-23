@@ -21,7 +21,7 @@ import (
 
 func hostNamed(n int, name string) gen.Host {
 	fp := "SHA256:pinned"
-	return gen.Host{Id: id(n), Name: name, Address: "build.example.com", Port: 2222, LoginUser: "admin", PublicKey: "ssh-ed25519 AAAA windkraft", HostKeyFingerprint: &fp}
+	return gen.Host{Id: id(n), Name: name, Address: new("build.example.com"), Port: new(2222), LoginUser: new("admin"), PublicKey: new("ssh-ed25519 AAAA windkraft"), HostKeyFingerprint: &fp}
 }
 
 // hostsServer serves the hosts two to a page and records the body of a PUT.
@@ -103,12 +103,12 @@ func TestChangeHostKeepsPortAndKey(t *testing.T) {
 	var raw string
 	c := hostsServer(t, []gen.Host{hostNamed(1, "build-01")}, &put, &raw)
 	if _, err := c.ChangeHost(t.Context(), "build-01", func(u *gen.HostUpdate) error {
-		u.Address = "other.example.com"
+		u.Address = new("other.example.com")
 		return nil
 	}); err != nil {
 		t.Fatalf("ChangeHost: %v", err)
 	}
-	if put.Name != "build-01" || put.Address != "other.example.com" || put.LoginUser != "admin" || put.Port == nil || *put.Port != 2222 {
+	if put.Name != "build-01" || *put.Address != "other.example.com" || *put.LoginUser != "admin" || put.Port == nil || *put.Port != 2222 {
 		t.Errorf("PUT = %+v", put)
 	}
 	if strings.Contains(raw, "key_source") || strings.Contains(raw, "private_key") {
@@ -137,11 +137,11 @@ func TestReadPrivateKeyFile(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(hostNamed(1, "h"))
 	})
 	paste := gen.Paste
-	if _, err := c.CreateHost(t.Context(), gen.HostCreate{Name: "h", Address: "a", LoginUser: "u", KeySource: paste, PrivateKey: &got}); err != nil {
+	if _, err := c.CreateHost(t.Context(), gen.HostCreate{Name: "h", Address: new("a"), LoginUser: new("u"), KeySource: &paste, PrivateKey: &got}); err != nil {
 		t.Fatal(err)
 	}
 	var sent gen.HostCreate
-	if err := json.Unmarshal(body, &sent); err != nil || sent.PrivateKey == nil || *sent.PrivateKey != key || sent.KeySource != gen.Paste {
+	if err := json.Unmarshal(body, &sent); err != nil || sent.PrivateKey == nil || *sent.PrivateKey != key || *sent.KeySource != gen.Paste {
 		t.Errorf("body = %s", body)
 	}
 	for name, tc := range map[string]struct{ content, want string }{
@@ -221,14 +221,14 @@ func TestAnErrorNeverHoldsTheRequestBody(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(gen.Problem{Type: "about:blank", Title: "Hosts are off", Status: 409, Code: gen.Conflict})
 	})
 	k := key
-	_, err := bad.CreateHost(t.Context(), gen.HostCreate{Name: "h", Address: "a", LoginUser: "u", KeySource: gen.Paste, PrivateKey: &k})
+	_, err := bad.CreateHost(t.Context(), gen.HostCreate{Name: "h", Address: new("a"), LoginUser: new("u"), KeySource: new(gen.Paste), PrivateKey: &k})
 	if err == nil || !strings.Contains(err.Error(), "Hosts are off") || strings.Contains(err.Error(), key) {
 		t.Errorf("409: %v", err)
 	}
 	// A connection that fails.
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, err = bad.CreateHost(ctx, gen.HostCreate{Name: "h", Address: "a", LoginUser: "u", KeySource: gen.Paste, PrivateKey: &k})
+	_, err = bad.CreateHost(ctx, gen.HostCreate{Name: "h", Address: new("a"), LoginUser: new("u"), KeySource: new(gen.Paste), PrivateKey: &k})
 	if err == nil || strings.Contains(err.Error(), key) {
 		t.Errorf("canceled: %v", err)
 	}

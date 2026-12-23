@@ -4,6 +4,7 @@ import { Plus } from '@lucide/vue'
 import { ApiError, type Schemas } from '@windkraft/api-client'
 
 const { t } = useI18n()
+const format = useFormat()
 const notify = useNotify()
 const mutations = useAdminMutations()
 useHead({ title: () => t('nav.hosts') })
@@ -54,6 +55,46 @@ const removeRunnerOpen = computed({
   },
 })
 
+const commanding = ref<Host | null>(null)
+const commandOpen = computed({
+  get: () => commanding.value !== null,
+  set: (value: boolean) => {
+    if (!value) commanding.value = null
+  },
+})
+
+function byCommand(host: Host): boolean {
+  return host.connection === 'command'
+}
+
+// A host that was added with its command takes an operation only while it is connected.
+function unable(host: Host): boolean {
+  return running(host) || (byCommand(host) && !host.connected)
+}
+
+function summary(host: Host): string {
+  if (!byCommand(host)) {
+    return t('host.summary', { user: host.login_user, address: host.address, port: host.port })
+  }
+  if (host.connected) return t('host.state.connected')
+  if (!host.last_seen_at) return t('host.state.waiting')
+  return t('host.state.lost', { time: format.dateTime(host.last_seen_at) })
+}
+
+// A host whose service is already connected has a move that failed: it starts again. Else the person
+// runs the command on the machine first.
+async function move(host: Host) {
+  if (!host.connected) {
+    commanding.value = host
+    return
+  }
+  try {
+    await mutations.startHostOperation.mutateAsync({ id: host.id, kind: 'move' })
+  } catch (error) {
+    notify.failure(error)
+  }
+}
+
 // The runner of a host, once no setup, update or removal runs on it.
 function settledRunner(host: Host): string | null {
   const last = host.last_operation
@@ -83,7 +124,7 @@ async function check(host: Host) {
 // person confirmed the key the check showed.
 const setupAfterKey = ref<string | null>(null)
 async function setUp(host: Host) {
-  if (host.host_key_fingerprint) {
+  if (byCommand(host) || host.host_key_fingerprint) {
     settingUp.value = host
     return
   }
@@ -182,13 +223,13 @@ async function remove(host: Host) {
       <li v-for="host in items" :key="host.id" :data-testid="`host-${host.name}`">
         <UiCard>
           <UiCardHeader>
-            <h2 class="leading-none font-semibold">{{ host.name }}</h2>
-            <UiCardDescription>
-              {{ t('host.summary', { user: host.login_user, address: host.address, port: host.port }) }}
+            <h2 class="leading-none font-semibold wrap-anywhere">{{ host.name }}</h2>
+            <UiCardDescription class="wrap-anywhere" data-testid="host-summary">
+              {{ summary(host) }}
             </UiCardDescription>
           </UiCardHeader>
           <UiCardContent class="flex flex-col gap-4">
-            <UiAlert v-if="host.pending_host_key_fingerprint" role="note">
+            <UiAlert v-if="!byCommand(host) && host.pending_host_key_fingerprint" role="note">
               <UiAlertTitle>{{ t('host.hostKey.pendingTitle') }}</UiAlertTitle>
               <UiAlertDescription>
                 <p>{{ t('host.hostKey.pendingText') }}</p>
@@ -200,36 +241,45 @@ async function remove(host: Host) {
                 }}</UiButton>
               </UiAlertDescription>
             </UiAlert>
-            <p v-else-if="host.host_key_fingerprint" class="text-sm text-muted-foreground">
+            <p
+              v-else-if="!byCommand(host) && host.host_key_fingerprint"
+              class="text-sm text-muted-foreground"
+            >
               {{ t('host.hostKey.pinned') }}
               <span class="font-mono break-all">{{ host.host_key_fingerprint }}</span>
             </p>
-            <p v-else class="text-sm text-muted-foreground">{{ t('host.hostKey.none') }}</p>
+            <p v-else-if="!byCommand(host)" class="text-sm text-muted-foreground">
+              {{ t('host.hostKey.none') }}
+            </p>
             <UiAlert v-if="host.login_state === 'outdated'" role="note" data-testid="host-login-outdated">
               <UiAlertTitle>{{ t('host.login.outdatedTitle') }}</UiAlertTitle>
               <UiAlertDescription>
                 <p>{{ t('host.login.outdatedText') }}</p>
-                <UiButton size="sm" class="mt-3" :disabled="running(host)" @click="sendLogin(host)">{{
+                <UiButton size="sm" class="mt-3" :disabled="unable(host)" @click="sendLogin(host)">{{
                   t('host.login.send')
                 }}</UiButton>
               </UiAlertDescription>
             </UiAlert>
-            <HostOperation v-if="host.last_operation" :operation="host.last_operation" />
+            <HostOperation
+              v-if="host.last_operation"
+              :operation="host.last_operation"
+              :connection="host.connection"
+            />
             <p v-else class="text-sm text-muted-foreground">{{ t('host.operation.none') }}</p>
             <HostRunner v-if="settledRunner(host)" :runner-id="settledRunner(host)!" />
           </UiCardContent>
           <UiCardFooter class="flex flex-wrap gap-2">
-            <UiButton size="sm" :disabled="running(host)" @click="setUp(host)">{{
+            <UiButton size="sm" :disabled="unable(host)" @click="setUp(host)">{{
               t('host.setup.button')
             }}</UiButton>
-            <UiButton size="sm" variant="secondary" :disabled="running(host)" @click="check(host)">{{
+            <UiButton size="sm" variant="secondary" :disabled="unable(host)" @click="check(host)">{{
               t('host.check.button')
             }}</UiButton>
             <UiButton
               v-if="managed(host)"
               size="sm"
               variant="secondary"
-              :disabled="running(host)"
+              :disabled="unable(host)"
               @click="update(host)"
               >{{ t('host.update.button') }}</UiButton
             >
@@ -237,12 +287,18 @@ async function remove(host: Host) {
               v-if="managed(host)"
               size="sm"
               variant="outline"
-              :disabled="running(host)"
+              :disabled="unable(host)"
               @click="removingRunner = host"
               >{{ t('host.removeRunner.button') }}</UiButton
             >
             <UiButton variant="outline" size="sm" @click="editing = host">{{
-              t('host.edit.button')
+              byCommand(host) ? t('host.edit.rename') : t('host.edit.button')
+            }}</UiButton>
+            <UiButton v-if="byCommand(host)" variant="outline" size="sm" @click="commanding = host">{{
+              t('host.command.new')
+            }}</UiButton>
+            <UiButton v-else variant="outline" size="sm" :disabled="running(host)" @click="move(host)">{{
+              t('host.command.move')
             }}</UiButton>
             <UiButton
               v-if="host.host_key_fingerprint || host.pending_host_key_fingerprint"
@@ -269,6 +325,12 @@ async function remove(host: Host) {
       <HostDialog v-model:open="creating" />
       <HostSetupDialog v-if="settingUp" :key="settingUp.id" v-model:open="setupOpen" :host="settingUp" />
       <HostDialog v-if="editing" :key="editing.id" v-model:open="editOpen" :host="editing" />
+      <HostCommandDialog
+        v-if="commanding"
+        :key="commanding.id"
+        v-model:open="commandOpen"
+        :host="commanding"
+      />
       <ConfirmDialog
         v-model:open="forgetOpen"
         :title="t('host.hostKey.forgetTitle', { name: forgetting?.name ?? '' })"
@@ -280,7 +342,9 @@ async function remove(host: Host) {
       <ConfirmDialog
         v-model:open="removeRunnerOpen"
         :title="t('host.removeRunner.title', { name: removingRunner?.name ?? '' })"
-        :description="t('host.removeRunner.text', { address: removingRunner?.address ?? '' })"
+        :description="
+          t('host.removeRunner.text', { address: removingRunner?.address ?? removingRunner?.name ?? '' })
+        "
         :confirm-label="t('host.removeRunner.confirm')"
         :cancel-label="t('dialog.cancel')"
         @confirm="removingRunner && removeRunner(removingRunner)"
@@ -288,7 +352,11 @@ async function remove(host: Host) {
       <ConfirmDialog
         v-model:open="removeOpen"
         :title="t('host.remove.title', { name: removing?.name ?? '' })"
-        :description="t('host.remove.text')"
+        :description="
+          removing && byCommand(removing)
+            ? t('host.remove.commandText', { command: uninstallHostCommand })
+            : t('host.remove.text')
+        "
         :confirm-label="t('host.remove.confirm')"
         :cancel-label="t('dialog.cancel')"
         @confirm="removing && remove(removing)"

@@ -117,6 +117,21 @@ uv:
       sum: b2e6fd5c9810c7a510850c23d53b673c46c38cbdf88c20c20a4e2f2fcc6c699c
       dir: uv-aarch64-unknown-linux-musl
 
+# cosign checks the signature of a release before a machine that was added with its command installs
+# it. The version is a tag of the project, with its v.
+cosign:
+  # renovate: datasource=github-releases depName=sigstore/cosign
+  version: "v3.1.6"
+  binary: cosign
+  hash: sha256
+  archives:
+    amd64:
+      url: https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64
+      sum: 318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6
+    arm64:
+      url: https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-arm64
+      sum: bbb2ebc765f483cf9fac42da8763dddc2b55b350ee12ea0c44a520a6d6d52334
+
 # Agent programs from the vendor, unpacked into /opt/windkraft-runner/agents.
 agents:
   codex:

@@ -56,7 +56,10 @@ func Healthcheck(ctx context.Context, listenAddr string) error {
 	if err != nil {
 		return fmt.Errorf("build request: %w", err)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	// A connection of its own: whoever closes the idle connections of the shared transport would
+	// break this request.
+	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("call healthz: %w", err)
 	}

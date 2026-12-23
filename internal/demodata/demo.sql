@@ -128,6 +128,15 @@ INSERT INTO hosts (id, name, address, port, login_user, public_key, private_key_
 (pg_temp.u(1004), 'edge-ipv6', '2001:db8::10', 22, 'ci_user', 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAADemoKeyNotReal04 windkraft-demo', pg_temp.hash('demo host key 4'), 1, 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAADemoHostKeyNotReal4', NULL, NULL),
 (pg_temp.u(1005), 'build-03', 'build-03.example.com', 22, 'windkraft', 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAADemoKeyNotReal05 windkraft-demo', pg_temp.hash('demo host key 5'), 1, 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAADemoHostKeyNotReal5', NULL, pg_temp.u(407));
 
+-- Hosts that were added with their command: no SSH data. One is connected to nothing in the demo,
+-- one waits for its machine with a command that is still valid.
+INSERT INTO hosts (id, name, connection, port, key_version, service_version, last_seen_at) VALUES
+(pg_temp.u(1011), 'pc-at-home', 'command', NULL, NULL, '0.10.0', pg_temp.ago(60*5));
+INSERT INTO hosts (id, name, connection, port, key_version) VALUES
+(pg_temp.u(1012), 'hetzner-new', 'command', NULL, NULL);
+INSERT INTO host_enrollments (host_id, token_hash, expires_at) VALUES
+(pg_temp.u(1012), pg_temp.hash('demo host command 1'), now() + interval '45 minutes');
+
 INSERT INTO host_operations (host_id, kind, state, steps, started_by, started_at, ended_at) VALUES
 (pg_temp.u(1005), 'setup', 'succeeded', '[
  {"key":"connect","state":"succeeded","message":"Connected to build-03.example.com:22 as windkraft. The host key matches the pinned one.","started_at":null,"ended_at":null},

@@ -86,7 +86,7 @@
     },
     "runners": {
       "title": "Agents run on your hosts",
-      "text": "A runner connects out to the server from a host or a Kubernetes pod and uses the git, gh and agent logins found there. The server stores no agent logins. For the hosts it sets up it can store one GitHub login, encrypted."
+      "text": "A runner connects out to the server from a host or a Kubernetes pod and uses the git, gh and agent logins found there. The server stores no agent logins. One command adds a machine as a host, also behind a router. For the hosts it sets up it can store one GitHub login, encrypted."
     },
     "inbox": {
       "title": "One inbox for what needs you",

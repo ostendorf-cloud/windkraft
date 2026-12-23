@@ -22,6 +22,8 @@ const stored = {
 const host = {
   id: 'h',
   name: 'a',
+  connection: 'ssh' as const,
+  connected: false,
   address: 'a.example.com',
   port: 22,
   login_user: 'root',

@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-package hosts
+// Package ops holds what an operation on a host is made of: the steps, how a step reaches the
+// machine, the system check and what the server says to it. It links no database, engine or hub,
+// because the program on a host runs these steps itself.
+package ops
 
 import (
 	"context"

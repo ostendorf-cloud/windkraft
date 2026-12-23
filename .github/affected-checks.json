@@ -177,7 +177,13 @@
     "internal/token/**",
     "internal/usage/**",
     "internal/usagestore/**",
-    "internal/workflow/**"
+    "internal/workflow/**",
+    "internal/hosts/hostwire/**",
+    "internal/hosts/ops/**",
+    "internal/hosts/setup/**",
+    "internal/hostservice/**",
+    "internal/runnerlogin/form/**",
+    "internal/seal/**"
   ],
   "go-test-windows": [
     "cmd/**",
@@ -342,7 +348,15 @@
     "internal/cli/**",
     "internal/mcpserver/**",
     "internal/provider/**",
-    "internal/usage/**"
+    "internal/usage/**",
+    "internal/hosts/hostwire/**",
+    "internal/hosts/ops/**",
+    "internal/hosts/setup/**",
+    "internal/hostservice/**",
+    "internal/runnerlogin/form/**",
+    "internal/seal/**",
+    "internal/problem/**",
+    "internal/token/**"
   ],
   "runner-smoke-ubuntu": [
     "cmd/**",

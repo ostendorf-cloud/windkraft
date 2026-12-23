@@ -31,6 +31,7 @@ test.describe('hosts', () => {
     await page.getByRole('button', { name: 'Add host' }).first().click()
     const dialog = page.getByRole('dialog', { name: 'Add host' })
     await dialog.getByLabel('Name').fill(name)
+    await dialog.getByLabel('How to add the machine').selectOption('ssh')
     // Nothing listens on port 1 of the machine of the test, so the connection is refused.
     await dialog.getByLabel('Address').fill('127.0.0.1')
     await dialog.getByLabel('SSH port').fill('1')
@@ -59,6 +60,27 @@ test.describe('hosts', () => {
     await expect(card.getByTestId('host-operation-state')).toHaveText('Failed')
   })
 
+  test('a host that is added with a command waits for its machine', async ({ page }) => {
+    const name = unique('pc')
+    await page.goto('/en-US/hosts')
+    await page.getByRole('button', { name: 'Add host' }).first().click()
+    const form = page.getByRole('dialog', { name: 'Add host' })
+    await form.getByLabel('Name').fill(name)
+    await form.getByRole('button', { name: 'Add host' }).click()
+
+    const dialog = page.getByRole('dialog', { name: `Command for ${name}` })
+    await expect(dialog.getByTestId('host-command')).toContainText(
+      /\/v1\/host-install \| sudo sh -s -- --token wke_\S{43}/,
+    )
+    await expect(dialog.getByRole('button', { name: 'Copy command' })).toBeVisible()
+    await expect(dialog.getByTestId('host-command-state')).toHaveText('Waiting for the machine')
+    await dialog.getByRole('button', { name: 'Done' }).click()
+
+    const card = page.getByTestId(`host-${name}`)
+    await expect(card.getByTestId('host-summary')).toHaveText('Waits for the machine')
+    await expect(card.getByRole('button', { name: 'Run check' })).toBeDisabled()
+  })
+
   test('Set up on a new host starts with the check, and the host is changed and removed', async ({
     page,
   }) => {
@@ -67,6 +89,7 @@ test.describe('hosts', () => {
     await page.getByRole('button', { name: 'Add host' }).first().click()
     const dialog = page.getByRole('dialog', { name: 'Add host' })
     await dialog.getByLabel('Name').fill(name)
+    await dialog.getByLabel('How to add the machine').selectOption('ssh')
     // Nothing listens on port 1, so the connection is refused.
     await dialog.getByLabel('Address').fill('127.0.0.1')
     await dialog.getByLabel('SSH port').fill('1')
@@ -126,6 +149,7 @@ test.describe('hosts', () => {
     await page.getByRole('button', { name: 'Add host' }).first().click()
     const dialog = page.getByRole('dialog', { name: 'Add host' })
     await dialog.getByLabel('Name').fill(name)
+    await dialog.getByLabel('How to add the machine').selectOption('ssh')
     await dialog.getByLabel('Address').fill('host.example.com')
     await dialog.getByRole('button', { name: 'Add host' }).click()
     await page
@@ -202,6 +226,7 @@ test.describe('hosts', () => {
       await page.getByRole('button', { name: 'Add host' }).first().click()
       const dialog = page.getByRole('dialog', { name: 'Add host' })
       await dialog.getByLabel('Name').fill(name)
+      await dialog.getByLabel('How to add the machine').selectOption('ssh')
       await dialog.getByLabel('Address').fill('host.example.com')
       await dialog.getByRole('button', { name: 'Add host' }).click()
       await page

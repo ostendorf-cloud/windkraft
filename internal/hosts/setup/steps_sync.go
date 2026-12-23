@@ -12,14 +12,14 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
-	"github.com/ostendorf-cloud/windkraft/internal/hosts"
+	"github.com/ostendorf-cloud/windkraft/internal/hosts/ops"
 )
 
 // storeSync is what an operation takes from the stored login.
 type storeSync struct {
 	// on is set when the operation brings the host to the store.
 	on    bool
-	login hosts.HostLogin
+	login ops.HostLogin
 	// gitOnly limits the step logins to the git login: no environment file, no file of Claude Code.
 	gitOnly bool
 	// remove lists the files of the fields that were cleared since the host was last brought up.
@@ -33,7 +33,7 @@ type storeSync struct {
 
 // useStore fills the fields of the form that it does not send from the store, and names the files
 // of the fields that were cleared.
-func (st *state) useStore(login hosts.HostLogin) {
+func (st *state) useStore(login ops.HostLogin) {
 	st.sync = storeSync{on: true, login: login, gitOnly: st.sync.gitOnly, installed: slices.Clone(login.Installed), fromList: st.body.Plugins == nil}
 	l := login.Login
 	for _, f := range []struct {
@@ -62,7 +62,7 @@ func (st *state) useStore(login hosts.HostLogin) {
 
 // clearedOn reports whether a field was cleared after what the host has. A host windkraft wrote
 // no login to has nothing of the store to lose.
-func clearedOn(login hosts.HostLogin, clearedSince func(int64) bool) bool {
+func clearedOn(login ops.HostLogin, clearedSince func(int64) bool) bool {
 	return login.Version != nil && clearedSince(*login.Version)
 }
 
@@ -92,7 +92,7 @@ func (st *state) removeCleared(ctx context.Context) error {
 	}
 	quoted := make([]string, len(paths))
 	for i, p := range paths {
-		quoted[i] = hosts.Quote(p)
+		quoted[i] = ops.Quote(p)
 	}
 	if _, err := st.h.run(ctx, "remove the cleared login", asUser("rm -f -- "+strings.Join(quoted, " "))); err != nil {
 		return err
@@ -278,7 +278,7 @@ func (st *state) listApply(ctx context.Context) error {
 		return err
 	}
 	for _, id := range work.uninstall {
-		if err := st.claude(ctx, "uninstall "+id, "uninstall "+hosts.Quote(id)+" --scope user", ""); err != nil {
+		if err := st.claude(ctx, "uninstall "+id, "uninstall "+ops.Quote(id)+" --scope user", ""); err != nil {
 			return err
 		}
 		st.sync.installed = slices.DeleteFunc(st.sync.installed, func(v string) bool { return v == id })
@@ -295,20 +295,20 @@ func (st *state) listApply(ctx context.Context) error {
 		}
 		removed[market] = true
 		// A failure here is not final: the add below says what is wrong.
-		_, _ = st.h.user(ctx, "claude plugin marketplace remove "+hosts.Quote(market))
+		_, _ = st.h.user(ctx, "claude plugin marketplace remove "+ops.Quote(market))
 	}
 	for _, p := range add {
 		source := p.Marketplace
 		if ref := str(p.Ref); ref != "" {
 			source += "#" + ref
 		}
-		if err := st.claude(ctx, "add the marketplace "+p.Marketplace, "marketplace add "+hosts.Quote(source)+" --scope user", "already"); err != nil {
+		if err := st.claude(ctx, "add the marketplace "+p.Marketplace, "marketplace add "+ops.Quote(source)+" --scope user", "already"); err != nil {
 			return err
 		}
 		if err := st.refuseUnpinnable(ctx, p); err != nil {
 			return err
 		}
-		if err := st.claude(ctx, "install "+p.Plugin, "install "+hosts.Quote(p.Plugin)+" --scope user", "already"); err != nil {
+		if err := st.claude(ctx, "install "+p.Plugin, "install "+ops.Quote(p.Plugin)+" --scope user", "already"); err != nil {
 			return err
 		}
 	}
@@ -358,9 +358,9 @@ func (st *state) sent(ctx context.Context) error {
 }
 
 // noteSent runs sent once the step holds.
-func (st *state) noteSent(s hosts.Step) hosts.Step {
+func (st *state) noteSent(s ops.Step) ops.Step {
 	check := s.Check
-	s.Check = func(ctx context.Context, sess *hosts.Session) (bool, string, error) {
+	s.Check = func(ctx context.Context, sess *ops.Session) (bool, string, error) {
 		ok, msg, err := check(ctx, sess)
 		if ok && err == nil && st.sync.on {
 			if err := st.sent(ctx); err != nil {
@@ -375,8 +375,8 @@ func (st *state) noteSent(s hosts.Step) hosts.Step {
 // --- the operation logins ---
 
 // loginSteps are the steps that bring the login and the plugins of the store to a host.
-func (st *state) loginSteps() []hosts.Step {
-	return []hosts.Step{
+func (st *state) loginSteps() []ops.Step {
+	return []ops.Step{
 		st.step("logins", st.loginsCheck, st.loginsApply),
 		st.noteSent(st.step("plugins", st.pluginsCheck, st.pluginsApply)),
 	}
@@ -384,12 +384,12 @@ func (st *state) loginSteps() []hosts.Step {
 
 // LoginSteps returns the steps that write the stored login to a host: the connection, a guard, then
 // the git login and the plugins of the list. They restart nothing and leave config.yaml as it is.
-func (s *Setup) LoginSteps(t hosts.Target, hostID uuid.UUID, login hosts.HostLogin) ([]hosts.Step, error) {
+func (s *Setup) LoginSteps(t ops.Target, hostID uuid.UUID, login ops.HostLogin) ([]ops.Step, error) {
 	st := &state{s: s, hostID: hostID}
 	st.sync.gitOnly = true
 	st.useStore(login)
 	// The system check is for a setup: a login needs the connection and root.
-	steps := hosts.CheckSteps(t)[:2]
+	steps := ops.CheckSteps(t)[:len(t.Connect)+1]
 	// The token of the runner is not checked: a host whose runner was deleted in the app still
 	// holds a copy of the login.
 	steps = append(steps, st.step("guard", st.loginGuard, nil))
@@ -417,7 +417,7 @@ func (st *state) loginGuard(ctx context.Context) (bool, string, error) {
 		if strings.HasPrefix(state, "link ") {
 			return refuse("%s is a link.", configPath)
 		}
-		res, err := st.h.sudo(ctx, "cat "+hosts.Quote(configPath), nil)
+		res, err := st.h.sudo(ctx, "cat "+ops.Quote(configPath), nil)
 		if err != nil {
 			return false, "", err
 		}
@@ -435,7 +435,7 @@ const loginProbe = `for k in user.name user.email user.signingkey; do git config
 
 // LoginCheckStep returns the step of a check that looks whether the runner user has a git name, an
 // email, a signing key and a GitHub login. It never fails: a host without them can still be set up.
-func (s *Setup) LoginCheckStep(hostID uuid.UUID) hosts.Step {
+func (s *Setup) LoginCheckStep(hostID uuid.UUID) ops.Step {
 	st := &state{s: s, hostID: hostID}
 	return st.step("login", func(ctx context.Context) (bool, string, error) {
 		res, err := st.h.user(ctx, loginProbe)

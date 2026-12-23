@@ -36,7 +36,7 @@ func TestPatterns(t *testing.T) {
 	t.Parallel()
 	more := []string{
 		"gho_" + fill(36), "ghu_" + fill(36), "ghs_" + fill(36), "ghr_" + fill(36), "github_pat_" + fill(22) + "_" + fill(59),
-		"ghs_" + "123456_eyJ" + fill(30) + "." + fill(40) + "." + fill(40), "wkr_" + fill(43), "wkp_" + fill(43), "sk-" + fill(48),
+		"ghs_" + "123456_eyJ" + fill(30) + "." + fill(40) + "." + fill(40), "wkr_" + fill(43), "wkp_" + fill(43), "wke_" + fill(43), "wkh_" + fill(43), "sk-" + fill(48),
 	}
 	for _, v := range more {
 		out, found := NewSet(nil).Redact("a " + v + " b")

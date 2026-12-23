@@ -5,7 +5,10 @@ import type { Schemas } from '@windkraft/api-client'
 
 // The steps of an operation on a host with the state, the message and the duration of each. The page
 // reads the operation again on every `host` event, so the list changes while the steps run.
-const props = defineProps<{ operation: Schemas['HostOperation'] }>()
+const props = defineProps<{
+  operation: Schemas['HostOperation']
+  connection?: Schemas['HostConnection']
+}>()
 const { t, te } = useI18n()
 const format = useFormat()
 
@@ -26,6 +29,10 @@ function icon(state: Schemas['HostStepState']) {
 
 // A step of an update or a removal can have its own text: the step user creates the user in a setup and deletes it in a removal.
 function label(key: string): string {
+  // A host that was added with its command has no SSH connection and no host key. A move runs
+  // through the service too, while the host still counts as an SSH host.
+  if (key === 'connect' && (props.connection === 'command' || props.operation.kind === 'move'))
+    return t('host.step.connectService')
   for (const id of [`host.step.${props.operation.kind}.${key}`, `host.step.${key}`]) {
     if (te(id)) return t(id)
   }

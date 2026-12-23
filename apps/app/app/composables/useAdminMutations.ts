@@ -92,6 +92,12 @@ export function useAdminMutations() {
     onSettled: () => refresh('hosts'),
   })
 
+  const createHostCommand = useMutation({
+    mutation: async (id: string) =>
+      body(await $api.POST('/hosts/{host_id}/command', { params: { path: { host_id: id } } })),
+    onSettled: () => refresh('hosts'),
+  })
+
   const deleteHost = useMutation({
     mutation: async (id: string) => {
       await $api.DELETE('/hosts/{host_id}', { params: { path: { host_id: id } } })
@@ -347,6 +353,7 @@ export function useAdminMutations() {
     createHost,
     replaceHost,
     deleteHost,
+    createHostCommand,
     confirmHostKey,
     forgetHostKey,
     startHostOperation,

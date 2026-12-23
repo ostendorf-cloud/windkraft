@@ -530,7 +530,7 @@
   "hosts": {
     "empty": {
       "title": "No hosts yet",
-      "text": "A host is a Linux computer that windkraft reaches over SSH. Add one to check that it can run a runner."
+      "text": "A host is a Linux machine that runs a runner. Add one with a single command, or connect over SSH."
     },
     "off": {
       "title": "Hosts are off",
@@ -1135,14 +1135,17 @@
       "button": "Add host",
       "title": "Add host",
       "description": "windkraft connects to the host over SSH with a key it keeps encrypted. After you save, you get the public key to put on the host.",
-      "submit": "Add host"
+      "submit": "Add host",
+      "commandDescription": "Name the machine. You then get one command to run on it, and the machine connects to windkraft by itself. This also works behind a router."
     },
     "edit": {
       "button": "Edit",
       "title": "Edit host",
       "description": "A new address or port forgets the pinned host key.",
       "submit": "Save",
-      "done": "Host saved"
+      "done": "Host saved",
+      "commandDescription": "Change the name of the host.",
+      "rename": "Rename"
     },
     "field": {
       "name": "Name",
@@ -1156,7 +1159,10 @@
       "keyGenerate": "Generate a new key",
       "keyPaste": "Paste a private key",
       "privateKey": "Private key",
-      "privateKeyHint": "In OpenSSH or PEM form, without a passphrase. The server stores it encrypted and never shows it again."
+      "privateKeyHint": "In OpenSSH or PEM form, without a passphrase. The server stores it encrypted and never shows it again.",
+      "connection": "How to add the machine",
+      "connectionCommand": "Run a command",
+      "connectionSsh": "Connect over SSH"
     },
     "key": {
       "title": "Public key of {name}",
@@ -1190,7 +1196,8 @@
       "title": "Remove {name}?",
       "text": "This removes the record and the stored key. Anything installed on the host stays there.",
       "confirm": "Remove host",
-      "done": "Host removed"
+      "done": "Host removed",
+      "commandText": "This removes the record of the host and stops its service. The runner stays on the machine. To delete the service there, run: {command}"
     },
     "operation": {
       "none": "No check ran yet.",
@@ -1200,7 +1207,8 @@
         "setup": "Setup",
         "update": "Update",
         "remove": "Removal",
-        "logins": "Login"
+        "logins": "Login",
+        "move": "Move to the command"
       },
       "state": {
         "running": "Running",
@@ -1261,7 +1269,15 @@
         "registration": "Cut off the registration of the runner",
         "packages-stay": "What stays on the host"
       },
-      "login": "Look for a login"
+      "login": "Look for a login",
+      "connectService": "Connection to the machine",
+      "host-service": "Update the service on the machine",
+      "wsl": "Keep Windows out of reach",
+      "ssh-key": "Remove the SSH key of windkraft",
+      "ssh-data": "Delete the stored SSH data",
+      "move": {
+        "guard": "Check that this is the machine of the host"
+      }
     },
     "setup": {
       "button": "Set up",
@@ -1347,6 +1363,21 @@
         "failed": "Saving stopped: {reason}",
         "addAnother": "Add another account for {program}"
       }
+    },
+    "command": {
+      "title": "Command for {name}",
+      "description": "Run this command on the machine as a user that can use sudo. It installs a service that does the operations of this host and nothing else.",
+      "moveDescription": "Run this command on the machine of this host. windkraft then removes its SSH key from the machine and deletes the SSH data it stored. The runner and its logins stay.",
+      "expires": "The command works once, until {time}.",
+      "waiting": "Waiting for the machine",
+      "connected": "Connected",
+      "new": "New command",
+      "move": "Move to the command"
+    },
+    "state": {
+      "waiting": "Waits for the machine",
+      "connected": "Connected",
+      "lost": "Not connected since {time}"
     }
   },
   "token": {

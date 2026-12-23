@@ -32,16 +32,16 @@ func TestATokenChecksAHostAndPinsItsKey(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
 
-	created, err := c.CreateHost(ctx, gen.HostCreate{Name: "build-01", Address: "127.0.0.1", LoginUser: "admin", KeySource: gen.Generate})
+	created, err := c.CreateHost(ctx, gen.HostCreate{Name: "build-01", Address: new("127.0.0.1"), LoginUser: new("admin"), KeySource: new(gen.Generate)})
 	if err != nil {
 		t.Fatalf("CreateHost: %v", err)
 	}
-	if !strings.HasPrefix(created.PublicKey, "ssh-ed25519 ") || created.Port != 22 {
+	if !strings.HasPrefix(*created.PublicKey, "ssh-ed25519 ") || *created.Port != 22 {
 		t.Fatalf("host = %+v", created)
 	}
 
 	// The fake host accepts the public key of the answer, and the host entry points to it.
-	pub, _, _, _, err := ssh.ParseAuthorizedKey([]byte(created.PublicKey))
+	pub, _, _, _, err := ssh.ParseAuthorizedKey([]byte(*created.PublicKey))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func TestATokenChecksAHostAndPinsItsKey(t *testing.T) {
 		"df -Pk /var/lib":     {Out: "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda1 1 1 20971520 5% /\n"},
 	})
 	if _, err := c.ChangeHost(ctx, "build-01", func(u *gen.HostUpdate) error {
-		u.Address, u.Port = vm.Addr, &vm.Port
+		u.Address, u.Port = &vm.Addr, &vm.Port
 		return nil
 	}); err != nil {
 		t.Fatalf("ChangeHost: %v", err)

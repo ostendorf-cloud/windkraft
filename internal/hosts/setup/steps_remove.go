@@ -14,7 +14,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/ostendorf-cloud/windkraft/internal/hosts"
+	"github.com/ostendorf-cloud/windkraft/internal/hosts/ops"
 )
 
 // currentLink is the link to the release the service runs.
@@ -27,9 +27,9 @@ const binDir = "/usr/local/bin"
 // system check, the guard, and then the removal. Every step holds when its part is already gone,
 // so a remove that stopped halfway runs again and continues. Every path is a constant of this
 // package: no path is read from the host.
-func (s *Setup) RemoveSteps(t hosts.Target, hostID uuid.UUID) ([]hosts.Step, error) {
-	st := &state{s: s, hostID: hostID}
-	steps := hosts.CheckSteps(t)
+func (s *Setup) RemoveSteps(t ops.Target, hostID uuid.UUID) ([]ops.Step, error) {
+	st := &state{s: s, hostID: hostID, target: t}
+	steps := ops.CheckSteps(t)
 	steps = append(steps,
 		st.guardStep(false),
 		st.step("idle", st.idleCheck, st.idleApply),
@@ -55,7 +55,7 @@ func (s *Setup) RemoveSteps(t hosts.Target, hostID uuid.UUID) ([]hosts.Step, err
 // guardStep is the step that makes sure the host is one this server set up. Every remnant that is
 // there must belong to this server's setup. It has no Apply: a mismatch fails it and nothing changes.
 // An update needs all four remnants, a remove accepts the ones that an earlier remove already took.
-func (st *state) guardStep(requireAll bool) hosts.Step {
+func (st *state) guardStep(requireAll bool) ops.Step {
 	return st.step("guard", func(ctx context.Context) (bool, string, error) { return st.guard(ctx, requireAll) }, nil)
 }
 
@@ -81,11 +81,11 @@ func (st *state) guard(ctx context.Context, requireAll bool) (bool, string, erro
 		if strings.HasPrefix(states[configPath], "link ") {
 			return refuse("%s is a link.", configPath)
 		}
-		res, err := st.h.sudo(ctx, "cat "+hosts.Quote(configPath), nil)
+		res, err := st.h.sudo(ctx, "cat "+ops.Quote(configPath), nil)
 		if err != nil {
 			return false, "", err
 		}
-		if server := serverLine(res.Stdout); res.ExitCode != 0 || server != st.s.opt.ServerURL {
+		if server := serverLine(res.Stdout); res.ExitCode != 0 || strings.TrimRight(server, "/") != strings.TrimRight(st.s.opt.ServerURL, "/") {
 			return refuse("%s points to another server.", configPath)
 		}
 	} else if requireAll {
@@ -103,7 +103,7 @@ func (st *state) guard(ctx context.Context, requireAll bool) (bool, string, erro
 		return refuse("%s is missing.", tokenPath)
 	}
 	if _, in := states[currentLink]; in {
-		res, err := st.h.sudo(ctx, "readlink "+hosts.Quote(currentLink), nil)
+		res, err := st.h.sudo(ctx, "readlink "+ops.Quote(currentLink), nil)
 		if err != nil {
 			return false, "", err
 		}
@@ -135,7 +135,7 @@ func serverLine(config string) string {
 // whether that hash belongs to the runner of the host. The file ends with a line break that the
 // token does not have, and internal/token hashes the token alone.
 func (st *state) tokenIsOurs(ctx context.Context) (bool, error) {
-	res, err := st.h.sudo(ctx, "tr -d '\\n' < "+hosts.Quote(tokenPath)+" | sha256sum", nil)
+	res, err := st.h.sudo(ctx, "tr -d '\\n' < "+ops.Quote(tokenPath)+" | sha256sum", nil)
 	if err != nil {
 		return false, err
 	}
@@ -165,7 +165,7 @@ func (st *state) idleCheck(ctx context.Context) (bool, string, error) {
 		return false, "", err
 	}
 	if live > 0 {
-		return false, hosts.MsgRunActive, nil
+		return false, ops.MsgRunActive, nil
 	}
 	on, err := st.s.opt.Registrar.Enabled(ctx, st.hostID)
 	if err != nil {
@@ -301,7 +301,7 @@ func (st *state) unitsApply(ctx context.Context) error {
 	}
 	quoted := make([]string, 0, 5)
 	for _, p := range st.unitPaths() {
-		quoted = append(quoted, hosts.Quote(p))
+		quoted = append(quoted, ops.Quote(p))
 	}
 	if _, err := st.h.run(ctx, "remove the unit files", "rm -f -- "+strings.Join(quoted, " ")); err != nil {
 		return err
@@ -362,7 +362,7 @@ func (st *state) removeUserApply(ctx context.Context) error {
 		}
 	}
 	// rm never follows a link, and --one-file-system stops at a mount.
-	_, err = st.h.run(ctx, "remove "+homeDir, "rm -rf --one-file-system -- "+hosts.Quote(homeDir))
+	_, err = st.h.run(ctx, "remove "+homeDir, "rm -rf --one-file-system -- "+ops.Quote(homeDir))
 	return err
 }
 
@@ -380,7 +380,7 @@ func (st *state) removeConfigCheck(ctx context.Context) (bool, string, error) {
 }
 
 func (st *state) removeConfigApply(ctx context.Context) error {
-	_, err := st.h.run(ctx, "remove "+configDir, "rm -rf --one-file-system -- "+hosts.Quote(configDir))
+	_, err := st.h.run(ctx, "remove "+configDir, "rm -rf --one-file-system -- "+ops.Quote(configDir))
 	return err
 }
 
@@ -400,7 +400,7 @@ func (st *state) linksIntoOpt(ctx context.Context) ([]string, error) {
 	var out []string
 	for _, b := range append(st.agentBinaries(), st.s.v.UV.Binary, path.Base(runnerLink)) {
 		link := binDir + "/" + b
-		res, err := st.h.sudo(ctx, "readlink "+hosts.Quote(link), nil)
+		res, err := st.h.sudo(ctx, "readlink "+ops.Quote(link), nil)
 		if err != nil {
 			return nil, err
 		}
@@ -430,7 +430,7 @@ func (st *state) removeFilesCheck(ctx context.Context) (bool, string, error) {
 }
 
 func (st *state) removeFilesApply(ctx context.Context) error {
-	if _, err := st.h.run(ctx, "remove "+optDir, "rm -rf --one-file-system -- "+hosts.Quote(optDir)); err != nil {
+	if _, err := st.h.run(ctx, "remove "+optDir, "rm -rf --one-file-system -- "+ops.Quote(optDir)); err != nil {
 		return err
 	}
 	links, err := st.linksIntoOpt(ctx)
@@ -438,7 +438,7 @@ func (st *state) removeFilesApply(ctx context.Context) error {
 		return err
 	}
 	for _, l := range links {
-		if _, err := st.h.run(ctx, "remove "+l, "rm -f -- "+hosts.Quote(l)); err != nil {
+		if _, err := st.h.run(ctx, "remove "+l, "rm -f -- "+ops.Quote(l)); err != nil {
 			return err
 		}
 	}
@@ -490,6 +490,10 @@ func (st *state) packagesStayCheck(context.Context) (bool, string, error) {
 	fmt.Fprintf(&b, "- security updates: rm %s\n", aptSecurityPath)
 	fmt.Fprintf(&b, "- firewall: systemctl disable --now windkraft-firewall.service, then rm %s %s\n", firewallPath, firewallUnitPath)
 	fmt.Fprintf(&b, "- SSH: rm %s, then systemctl reload ssh\n", sshdPath)
-	b.WriteString("The host record with its key and its pinned host key stays in windkraft: delete it in the list of hosts, or set the host up again.")
+	if st.local() {
+		b.WriteString("The service of windkraft and the host record stay: set the host up again, or delete it in the list of hosts and run `sudo /opt/windkraft-host/current/windkraft-runner host-service uninstall` on the machine.")
+	} else {
+		b.WriteString("The host record with its key and its pinned host key stays in windkraft: delete it in the list of hosts, or set the host up again.")
+	}
 	return true, b.String(), nil
 }

@@ -1,0 +1,167 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package hostservice
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/hosts/hostwire"
+	"github.com/ostendorf-cloud/windkraft/internal/hosts/ops"
+	"github.com/ostendorf-cloud/windkraft/internal/hosts/setup/setuptest"
+	"github.com/ostendorf-cloud/windkraft/internal/runnerlogin/form"
+)
+
+func service() *Service {
+	return &Service{Server: "https://windkraft.example.com", Version: "1.2.3", Program: "/opt/windkraft-host/1.2.3/windkraft-runner"}
+}
+
+func setupForm() *gen.HostSetup {
+	return &gen.HostSetup{Agents: gen.HostSetupAgents{}}
+}
+
+func TestTheServiceRefusesWhatItDoesNotKnow(t *testing.T) {
+	t.Parallel()
+	bad := setupForm()
+	line := "a\nb"
+	bad.GitName = &line
+	login := func(change func(*form.Login)) *hostwire.HostLogin {
+		l := form.Login{}
+		change(&l)
+		return &hostwire.HostLogin{Login: l}
+	}
+	for name, f := range map[string]*hostwire.HostOperation{
+		"a login with a second line": {Kind: "logins", Login: login(func(l *form.Login) { l.GitName.Value = line })},
+		"a signing key that is none": {Kind: "logins", Login: login(func(l *form.Login) { l.SigningKey.Value = "no key" })},
+		"a plugin with a command": {Kind: "update", Login: login(func(l *form.Login) {
+			l.Plugins = []gen.HostSetupPlugin{{Marketplace: "a/b; rm -rf /", Plugin: "p@m"}}
+		})},
+		"a free command":        {Kind: "exec"},
+		"a set-up without form": {Kind: "setup"},
+		"a bad form":            {Kind: "setup", Setup: bad},
+		"a move without a key":  {Kind: "move"},
+	} {
+		if _, err := service().steps(f, nil); err == nil {
+			t.Errorf("%s was taken", name)
+		}
+	}
+}
+
+func run(t *testing.T, s *Service, machine *setuptest.Host, f *hostwire.HostOperation, keys ...string) map[string]gen.HostStep {
+	t.Helper()
+	steps, err := s.steps(f, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var chosen []ops.Step
+	for _, key := range keys {
+		for _, step := range steps {
+			if step.Key == key {
+				chosen = append(chosen, step)
+			}
+		}
+	}
+	out := map[string]gen.HostStep{}
+	ops.Run(t.Context(), chosen, &ops.Session{Remote: fakeRemote{machine}}, time.Now, func(list []gen.HostStep) {
+		for _, step := range list {
+			out[step.Key] = step
+		}
+	})
+	if len(out) != len(keys) {
+		t.Fatalf("steps = %v, want %v", out, keys)
+	}
+	return out
+}
+
+const closedWSL = "[boot]\nsystemd=true\n[automount]\nenabled=false\nmountFsTab=false\n[interop]\nenabled = false # windkraft\nappendWindowsPath=false\n"
+
+func TestWSLKeepsItsNetworkAndMustBeClosed(t *testing.T) {
+	t.Parallel()
+	s := service()
+	s.WSL = true
+	machine := setuptest.New()
+	machine.WSLConf = closedWSL
+	got := run(t, s, machine, &hostwire.HostOperation{Kind: "setup", Setup: setupForm()}, "wsl", "firewall", "ssh")
+	for key, step := range got {
+		if step.State != gen.HostStepStateSucceeded {
+			t.Errorf("%s = %s: %s", key, step.State, step.Message)
+		}
+	}
+	for _, key := range []string{"firewall", "ssh"} {
+		if !strings.Contains(got[key].Message, "Not changed in WSL") {
+			t.Errorf("%s: %s", key, got[key].Message)
+		}
+	}
+	if machine.TableLoaded || len(machine.Files) != 0 {
+		t.Errorf("the network of WSL was changed: %v", machine.Files)
+	}
+
+	for name, change := range map[string]func(*setuptest.Host){
+		"interop on":    func(h *setuptest.Host) { h.WSLConf = strings.Replace(closedWSL, "enabled = false", "enabled=true", 1) },
+		"nothing set":   func(h *setuptest.Host) { h.WSLConf = "" },
+		"a drive":       func(h *setuptest.Host) { h.WindowsDrives = "/mnt/c\n" },
+		"not restarted": func(h *setuptest.Host) { h.WSLStale = true },
+	} {
+		machine := setuptest.New()
+		machine.WSLConf = closedWSL
+		change(machine)
+		for _, kind := range []string{"check", "setup"} {
+			step := run(t, s, machine, &hostwire.HostOperation{Kind: kind, Setup: setupForm()}, "wsl")["wsl"]
+			if step.State != gen.HostStepStateFailed {
+				t.Errorf("%s, %s: wsl = %s: %s", name, kind, step.State, step.Message)
+			}
+		}
+	}
+}
+
+func TestAMachineWithoutAnSSHServer(t *testing.T) {
+	t.Parallel()
+	machine := setuptest.New()
+	machine.NoSSHD = true
+	got := run(t, service(), machine, &hostwire.HostOperation{Kind: "setup", Setup: setupForm()}, "ssh")
+	if got["ssh"].State != gen.HostStepStateSucceeded || !strings.Contains(got["ssh"].Message, "No SSH server") {
+		t.Errorf("ssh = %+v", got["ssh"])
+	}
+}
+
+// The token of a host that was deleted while the machine was off is refused at the next connect.
+func TestAWithdrawnTokenStopsTheService(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		body  string
+		stops bool
+	}{
+		"the answer of windkraft": {body: `{"code":"unauthenticated","title":"A valid runner token is required","status":401}`, stops: true},
+		"a proxy with a sign-in":  {body: "Unauthorized"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var tries atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				tries.Add(1)
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = io.WriteString(w, tt.body)
+			}))
+			defer server.Close()
+			ctx, cancel := context.WithTimeout(t.Context(), 1500*time.Millisecond)
+			defer cancel()
+			s := &Service{Server: server.URL, Token: "wkh_test", Version: "1.2.3", Log: slog.New(slog.DiscardHandler)}
+			err := s.Run(ctx)
+			switch {
+			case tt.stops && !errors.Is(err, ErrDeleted):
+				t.Fatalf("Run = %v after %d tries, want ErrDeleted", err, tries.Load())
+			case !tt.stops && (err != nil || tries.Load() < 2):
+				t.Fatalf("Run = %v after %d tries, want it to keep trying", err, tries.Load())
+			}
+		})
+	}
+}

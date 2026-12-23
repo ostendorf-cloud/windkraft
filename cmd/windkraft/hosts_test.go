@@ -54,9 +54,9 @@ type hostsAPI struct {
 }
 
 func fakeHost(id uuid.UUID, name string) gen.Host {
-	fp := "SHA256:pinnedfingerprint"
+	fp, address, port, user, key := "SHA256:pinnedfingerprint", "build.example.com", 2222, "admin", publicKeyText
 	return gen.Host{
-		Id: id, Name: name, Address: "build.example.com", Port: 2222, LoginUser: "admin", PublicKey: publicKeyText, HostKeyFingerprint: &fp,
+		Id: id, Name: name, Connection: gen.HostConnectionSsh, Address: &address, Port: &port, LoginUser: &user, PublicKey: &key, HostKeyFingerprint: &fp,
 		CreatedAt: checkedOld, UpdatedAt: checkedOld,
 	}
 }
@@ -111,6 +111,10 @@ func (h *hostsAPI) answer(w http.ResponseWriter, req *http.Request) bool {
 	h.bodies[req.Method+" "+p] = h.f.lastBody()
 	rest := strings.TrimPrefix(strings.TrimPrefix(p, "/v1/hosts"), "/")
 	idText, action, _ := strings.Cut(rest, "/")
+	if action == "command" && req.Method == http.MethodPost {
+		reply(201, gen.HostCommand{Command: "curl -fsSL https://w.example.com/v1/host-install | sudo sh -s -- --token wke_example", ExpiresAt: checkedOld})
+		return true
+	}
 	if idText == "" {
 		switch req.Method {
 		case http.MethodGet:
@@ -121,7 +125,10 @@ func (h *hostsAPI) answer(w http.ResponseWriter, req *http.Request) bool {
 			created := fakeHost(uuid.New(), in.Name)
 			created.Address, created.LoginUser, created.HostKeyFingerprint = in.Address, in.LoginUser, nil
 			if in.Port != nil {
-				created.Port = *in.Port
+				created.Port = in.Port
+			}
+			if in.Connection != nil && *in.Connection == gen.HostConnectionCommand {
+				created.Connection, created.Port, created.PublicKey = gen.HostConnectionCommand, nil, nil
 			}
 			reply(201, created)
 		}
@@ -145,7 +152,7 @@ func (h *hostsAPI) answer(w http.ResponseWriter, req *http.Request) bool {
 		_ = json.Unmarshal([]byte(h.f.lastBody()), &in)
 		host.Name, host.Address, host.LoginUser = in.Name, in.Address, in.LoginUser
 		if in.Port != nil {
-			host.Port = *in.Port
+			host.Port = in.Port
 		}
 		reply(200, *host)
 	case action == "" && req.Method == http.MethodDelete:
@@ -272,10 +279,10 @@ func TestHostsCreateWithAKeyFileNeverPrintsTheKey(t *testing.T) {
 		t.Fatalf("code %d: %s", res.code, res.errOut)
 	}
 	var sent gen.HostCreate
-	if err := json.Unmarshal([]byte(api.body("POST /v1/hosts")), &sent); err != nil || sent.KeySource != gen.Paste || sent.PrivateKey == nil || *sent.PrivateKey != privateKeyText {
+	if err := json.Unmarshal([]byte(api.body("POST /v1/hosts")), &sent); err != nil || *sent.KeySource != gen.Paste || sent.PrivateKey == nil || *sent.PrivateKey != privateKeyText {
 		t.Fatalf("body = %s, %v", api.body("POST /v1/hosts"), err)
 	}
-	if sent.Port == nil || *sent.Port != 22 || sent.Name != "new" || sent.LoginUser != "root" {
+	if sent.Port == nil || *sent.Port != 22 || sent.Name != "new" || *sent.LoginUser != "root" {
 		t.Errorf("body = %+v", sent)
 	}
 	asJSON := run(t, env, "", append(args, "-o", "json")...)
@@ -336,6 +343,60 @@ func TestHostsCreateRefusesWrongFlags(t *testing.T) {
 		if res := run(t, env, "", args...); res.code != 2 {
 			t.Errorf("%s: code %d, %s", name, res.code, res.errOut)
 		}
+	}
+}
+
+func TestHostsListAndShowACommandHost(t *testing.T) {
+	t.Parallel()
+	api, env := newHostsAPI(t)
+	seen, serviceVersion := checkedOld, "1.2.3"
+	api.hosts = []gen.Host{
+		{Id: buildHostID, Name: longName, Connection: gen.HostConnectionCommand, Connected: true, LastSeenAt: &seen, ServiceVersion: &serviceVersion},
+		{Id: otherHostID, Name: "waiting", Connection: gen.HostConnectionCommand},
+	}
+	res := run(t, env, "", "hosts", "list")
+	if res.code != 0 {
+		t.Fatalf("code %d: %s", res.code, res.errOut)
+	}
+	lines := strings.Split(strings.TrimRight(res.out, "\n"), "\n")
+	if len(lines) != 3 || !strings.Contains(lines[1], "command, connected") || !strings.Contains(lines[2], "command, waits for the machine") {
+		t.Errorf("list = %q", res.out)
+	}
+	res = run(t, env, "", "hosts", "show", buildHostID.String())
+	if res.code != 0 || !strings.Contains(res.out, "1.2.3") || !strings.Contains(res.out, "command, connected") {
+		t.Errorf("show: %d %s %s", res.code, res.out, res.errOut)
+	}
+}
+
+func TestHostsCreateWithCommandPrintsTheCommand(t *testing.T) {
+	t.Parallel()
+	api, env := newHostsAPI(t)
+	res := run(t, env, "", "hosts", "create", "--name", "pc", "--command")
+	if res.code != 0 || !strings.Contains(res.out, "sudo sh -s -- --token wke_example") {
+		t.Errorf("create: %d %s %s", res.code, res.out, res.errOut)
+	}
+	if got := api.body("POST /v1/hosts"); got != `{"connection":"command","name":"pc"}` {
+		t.Errorf("body = %s", got)
+	}
+	res = run(t, env, "", "hosts", "command", "build-01")
+	if res.code != 0 || !strings.Contains(res.out, "wke_example") {
+		t.Errorf("command: %d %s %s", res.code, res.out, res.errOut)
+	}
+}
+
+func TestHostsCreateWithCommandRefusesTheFlagsOfSSH(t *testing.T) {
+	t.Parallel()
+	api, env := newHostsAPI(t)
+	for _, args := range [][]string{
+		{"--address", "a"}, {"--user", "u"}, {"--port", "22"}, {"--generate-key"}, {"--private-key-file", "k"},
+	} {
+		res := run(t, env, "", append([]string{"hosts", "create", "--name", "pc", "--command"}, args...)...)
+		if res.code != 2 {
+			t.Errorf("%v: code %d, %s", args, res.code, res.errOut)
+		}
+	}
+	if got := api.body("POST /v1/hosts"); got != "" {
+		t.Errorf("a request was sent: %s", got)
 	}
 }
 

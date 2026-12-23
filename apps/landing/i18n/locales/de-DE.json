@@ -86,7 +86,7 @@
     },
     "runners": {
       "title": "Agenten laufen auf deinen Hosts",
-      "text": "Ein Runner verbindet sich von einem Host oder einem Kubernetes-Pod nach außen zum Server und nutzt die dortigen Logins für git, gh und den Agenten. Der Server speichert keine Anmeldung eines Agenten. Für die Hosts, die er einrichtet, kann er ein GitHub-Login verschlüsselt speichern."
+      "text": "Ein Runner verbindet sich von einem Host oder einem Kubernetes-Pod nach außen zum Server und nutzt die dortigen Logins für git, gh und den Agenten. Der Server speichert keine Anmeldung eines Agenten. Ein Befehl macht eine Maschine zum Host, auch hinter einem Router. Für die Hosts, die er einrichtet, kann er ein GitHub-Login verschlüsselt speichern."
     },
     "inbox": {
       "title": "Ein Posteingang für alles, was dich braucht",

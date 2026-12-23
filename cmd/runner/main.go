@@ -46,7 +46,7 @@ func (e exitError) Error() string { return fmt.Sprintf("exit code %d", e.code) }
 
 func execute(ctx context.Context, args []string, stdout, stderr io.Writer, lookup config.Lookup) int {
 	app := &app{stdout: stdout, stderr: stderr, lookup: lookup}
-	root := app.command()
+	root := app.command() //nolint:contextcheck // cobra hands every command its context when it runs.
 	root.SetArgs(args)
 	root.SetOut(stdout)
 	root.SetErr(stderr)
@@ -127,7 +127,7 @@ func (a *app) command() *cobra.Command {
 		Short: "Connect to the server and run work (the default)",
 		Args:  cobra.NoArgs,
 		RunE:  a.run,
-	}, checkCmd, a.signInCommand(), a.statusLineCommand(), &cobra.Command{
+	}, checkCmd, a.signInCommand(), a.statusLineCommand(), a.hostServiceCommand(), &cobra.Command{
 		Use:   "version",
 		Short: "Print the version and the revision",
 		Args:  cobra.NoArgs,

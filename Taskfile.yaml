@@ -184,11 +184,11 @@ tasks:
       - go test -race -count=1 -tags e2e ./internal/e2e/...
 
   check:host-setup:
-    desc: The system check and the setup of a runner host against a real sshd on Ubuntu with systemd, with the runner of this tree and the real downloads of the other programs. Needs a container engine that may run a privileged container, and network access.
+    desc: The system check and the setup of a runner host against a real sshd on Ubuntu with systemd, with the runner of this tree and the real downloads of the other programs, also for a host added with its command and a move from SSH. It updates once to a published release. Needs a container engine that may run a privileged container, and network access.
     env:
       COMPOSE: "{{.COMPOSE}}"
     cmds:
-      - go test -count=1 -tags hostsetup -timeout 25m -v ./internal/e2e/hostsetup/...
+      - go test -count=1 -tags hostsetup -timeout 45m -v ./internal/e2e/hostsetup/...
 
   check:fuzz:
     desc: Runs every fuzz test for a short fixed time. The tests also run as ordinary tests with their seeds in `go test`. A finding is a bug to fix, and its input becomes a seed
@@ -665,7 +665,13 @@ tasks:
 
   check:web-e2e-real:
     desc: Browser tests of the static build against the real server, PostgreSQL through Compose and the GitHub stand-in
-    deps: [build:web, build:server, build:githubstub, install:web-browsers]
+    deps:
+      - build:web
+      # A release version: the server makes the command of a host only when it has one.
+      - task: build:server
+        vars: { VERSION: "0.0.0-e2e" }
+      - build:githubstub
+      - install:web-browsers
     env:
       COMPOSE: "{{.COMPOSE}}"
     cmds:

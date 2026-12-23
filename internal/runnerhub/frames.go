@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ostendorf-cloud/windkraft/internal/hosts/hostwire"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/usage"
 	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
@@ -52,6 +53,9 @@ func parseFrame(data []byte) (any, error) {
 	}
 	var target any
 	switch head.Type {
+	// A runner can use no frame of a host: its connection ends.
+	case hostwire.TypeHostSteps, hostwire.TypeHostFinished, hostwire.TypeHostCall:
+		return nil, fmt.Errorf("%w: a frame of a host", errFrame)
 	case wire.TypeHello:
 		target = &wire.Hello{}
 	case wire.TypeHeartbeat:

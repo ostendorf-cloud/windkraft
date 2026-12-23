@@ -23,6 +23,10 @@ const (
 	pathLogin    = "GET /v1/auth/github/login"
 	pathCallback = "GET /v1/auth/github/callback"
 	pathInstance = "GET /v1/instance"
+	// The script of a command is public and holds no secret. The enrollment checks the token of
+	// the command itself.
+	pathHostInstall = "GET /v1/host-install"
+	pathHostEnroll  = "POST /v1/host-enrollments"
 	// patternRunnerConnect is the pattern the websocket of the runner gets
 	// when it is mounted.
 	patternRunnerConnect = "GET " + runnerConnectPath
@@ -122,7 +126,9 @@ var exemptFromSession = map[string]bool{
 	pathCallback: true,
 	// The sign-in page shows the label. The answer is constant and touches no
 	// database, so it has no rate limit either.
-	pathInstance: true,
+	pathInstance:    true,
+	pathHostInstall: true,
+	pathHostEnroll:  true,
 }
 
 // protected reports whether a request needs a session or a runner token, by

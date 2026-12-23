@@ -50,9 +50,9 @@ func (errRow) Scan(...any) error { return errNoDB }
 // signInOperations are the operations that need no session.
 var signInOperations = []string{"startGithubLogin", "finishGithubLogin"}
 
-// openOperations are all operations that need no session: the sign-in and the
-// label of the instance.
-var openOperations = append([]string{"getInstance"}, signInOperations...)
+// openOperations are all operations that need no session: the sign-in, the
+// label of the instance and what the command of a host calls.
+var openOperations = append([]string{"getInstance", "getHostInstallScript", "enrollHost"}, signInOperations...)
 
 func isOpenOperation(id string) bool {
 	return slices.ContainsFunc(openOperations, func(s string) bool { return strings.EqualFold(s, id) })

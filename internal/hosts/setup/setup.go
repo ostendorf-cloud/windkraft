@@ -11,7 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
-	"github.com/ostendorf-cloud/windkraft/internal/hosts"
+	"github.com/ostendorf-cloud/windkraft/internal/hosts/ops"
 )
 
 // Options is what the server brings to a setup.
@@ -21,7 +21,10 @@ type Options struct {
 	// ServerURL is the public URL the runner connects to.
 	ServerURL string
 	// Registrar makes or rotates the runner of the host.
-	Registrar hosts.Registrar
+	Registrar ops.Registrar
+	// SelfProgram is the path of the running program, on a machine that runs the steps itself. The
+	// runner is installed from it. Empty downloads the release.
+	SelfProgram string
 }
 
 // Setup builds the steps of a setup, an update and a remove.
@@ -49,8 +52,9 @@ type state struct {
 	body   gen.HostSetup
 	hostID uuid.UUID
 	h      host
-	// dial reaches the host again: the hardening proves with a second connection that it still can.
-	dial hosts.DialConfig
+	// target is how the machine was reached: the hardening proves with a new connection that it
+	// still can be.
+	target ops.Target
 	// Facts of the host, read once.
 	arch, osID, osVersion string
 	probed                bool
@@ -76,10 +80,13 @@ type state struct {
 
 // Steps returns the steps of a setup: the system check, then the setup itself.
 // A login field and the plugins that the form does not send come from the store.
-func (s *Setup) Steps(t hosts.Target, hostID uuid.UUID, body gen.HostSetup, login hosts.HostLogin) ([]hosts.Step, error) {
-	st := &state{s: s, body: body, hostID: hostID, dial: t.Dial, version: strings.TrimPrefix(s.opt.Version, "v")}
+func (s *Setup) Steps(t ops.Target, hostID uuid.UUID, body gen.HostSetup, login ops.HostLogin) ([]ops.Step, error) {
+	st := &state{s: s, body: body, hostID: hostID, target: t, version: strings.TrimPrefix(s.opt.Version, "v")}
 	st.useStore(login)
-	steps := hosts.CheckSteps(t)
+	steps := ops.CheckSteps(t)
+	if t.WSL {
+		steps = append(steps, WSLStep())
+	}
 	steps = append(steps,
 		st.step("user", st.userCheck, st.userApply),
 		st.step("apt-repositories", st.reposCheck, st.reposApply),
@@ -96,12 +103,12 @@ func (s *Setup) Steps(t hosts.Target, hostID uuid.UUID, body gen.HostSetup, logi
 		st.noteSent(st.step("plugins", st.pluginsCheck, st.pluginsApply)),
 		st.step("service", st.serviceCheck, st.serviceApply),
 		st.runnerCheckStep(),
-		hosts.Step{Key: "sign-in", Check: func(ctx context.Context, _ *hosts.Session) (bool, string, error) {
+		ops.Step{Key: "sign-in", Check: func(ctx context.Context, _ *ops.Session) (bool, string, error) {
 			// The check of the runner passed, so the user has a complete login.
 			if err := s.opt.Registrar.SetHasLogin(ctx, hostID, true); err != nil {
 				return false, "", err
 			}
-			return true, hosts.SignInMessage(SignInCommands(body)), nil
+			return true, ops.SignInMessage(SignInCommands(body)), nil
 		}},
 	)
 	return steps, nil
@@ -160,17 +167,17 @@ type (
 
 // step adapts a check and an apply to the steps of the hosts package. The step
 // that ends the system check sets the remote, so these steps read it from the session.
-func (st *state) step(key string, check checkFn, apply applyFn) hosts.Step {
-	out := hosts.Step{
+func (st *state) step(key string, check checkFn, apply applyFn) ops.Step {
+	out := ops.Step{
 		Key: key,
-		Check: func(ctx context.Context, s *hosts.Session) (bool, string, error) {
+		Check: func(ctx context.Context, s *ops.Session) (bool, string, error) {
 			st.h.r = s.Remote
 			return check(ctx)
 		},
 	}
 	// A step without an apply only reports: when it does not hold, it fails.
 	if apply != nil {
-		out.Apply = func(ctx context.Context, s *hosts.Session) error {
+		out.Apply = func(ctx context.Context, s *ops.Session) error {
 			st.h.r = s.Remote
 			return apply(ctx)
 		}

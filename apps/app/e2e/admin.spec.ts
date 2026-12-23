@@ -1262,6 +1262,116 @@ test.describe('hosts', () => {
     return bodies
   }
 
+  test('a host is added with a command', async ({ page }) => {
+    await page.goto('/en-US/hosts')
+    await page.getByRole('button', { name: 'Add host' }).first().click()
+    const form = page.getByRole('dialog', { name: 'Add host' })
+    await expect(form.getByLabel('How to add the machine')).toHaveValue('command')
+    await expect(form.getByLabel('Address')).toHaveCount(0)
+    await form.getByLabel('Name').fill('pc-at-home')
+    await form.getByRole('button', { name: 'Add host' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Command for pc-at-home' })
+    await expect(dialog.getByTestId('host-command')).toContainText('sudo sh -s -- --token wke_')
+    await expect(dialog.getByRole('button', { name: 'Copy command' })).toBeVisible()
+    await expect(dialog.getByTestId('host-command-state')).toHaveText('Waiting for the machine')
+    await dialog.getByRole('button', { name: 'Done' }).click()
+    const card = page.getByTestId('host-pc-at-home')
+    await expect(card.getByTestId('host-summary')).toHaveText('Waits for the machine')
+    for (const name of ['Set up', 'Run check'])
+      await expect(card.getByRole('button', { name })).toBeDisabled()
+    await expect(card.getByRole('button', { name: 'New command' })).toBeEnabled()
+    await card.getByRole('button', { name: 'Remove', exact: true }).click()
+    await expect(page.getByRole('alertdialog')).toContainText('host-service uninstall')
+  })
+
+  test('the states of a command host, and an SSH host offers the move', async ({ page }) => {
+    const host = {
+      connection: 'command',
+      address: null,
+      port: null,
+      login_user: null,
+      public_key: null,
+      login_state: 'none',
+      created_at: '2026-12-20T10:00:00Z',
+      updated_at: '2026-12-20T10:00:00Z',
+    }
+    const items = [
+      {
+        ...host,
+        id: '0192f0a0-0000-7000-8000-000000000001',
+        name: `pc-${'long'.repeat(14)}`,
+        connected: true,
+      },
+      {
+        ...host,
+        id: '0192f0a0-0000-7000-8000-000000000002',
+        name: 'gone',
+        connected: false,
+        last_seen_at: '2026-12-20T10:00:00Z',
+      },
+    ]
+    await page.route(/\/v1\/hosts(\?|$)/, (route) => route.fulfill({ json: { items } }))
+    await page.setViewportSize({ width: 375, height: 800 })
+    await page.goto('/en-US/hosts')
+    const connected = page.getByTestId(`host-${items[0]!.name}`)
+    await expect(connected.getByTestId('host-summary')).toHaveText('Connected')
+    await expect(connected.getByRole('button', { name: 'Run check' })).toBeEnabled()
+    await expect(page.getByTestId('host-gone').getByTestId('host-summary')).toContainText(
+      'Not connected since',
+    )
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    )
+    expect(overflow).toBeLessThanOrEqual(0)
+  })
+
+  test('a move shows that it runs through the service, not over SSH', async ({ page }) => {
+    const step = { key: 'connect', state: 'succeeded', message: 'The machine is connected.' }
+    const host = {
+      id: '0192f0a0-0000-7000-8000-000000000003',
+      name: 'moving',
+      connection: 'ssh',
+      address: 'build.example.com',
+      port: 22,
+      login_user: 'root',
+      public_key: 'ssh-ed25519 AAAA windkraft',
+      login_state: 'none',
+      connected: true,
+      created_at: '2026-12-20T10:00:00Z',
+      updated_at: '2026-12-20T10:00:00Z',
+      last_operation: {
+        id: '0192f0a0-0000-7000-8000-000000000004',
+        host_id: '0192f0a0-0000-7000-8000-000000000003',
+        kind: 'move',
+        state: 'running',
+        steps: [step],
+        started_at: '2026-12-20T10:00:00Z',
+      },
+    }
+    await page.route(/\/v1\/hosts(\?|$)/, (route) => route.fulfill({ json: { items: [host] } }))
+    await page.goto('/en-US/hosts')
+    const card = page.getByTestId('host-moving')
+    await expect(card).toContainText('Connection to the machine')
+    await expect(card).not.toContainText('verify the host key')
+  })
+
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`the command in German at phone width, ${scheme}, is accessible and wraps`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme })
+      await page.setViewportSize({ width: 375, height: 800 })
+      await page.goto('/de-DE/hosts')
+      await page.getByTestId('host-vm-new').getByRole('button', { name: 'Auf den Befehl umstellen' }).click()
+      const dialog = page.getByRole('dialog', { name: 'Befehl für vm-new' })
+      await expect(dialog.getByTestId('host-command')).toContainText('wke_')
+      const overflow = await dialog
+        .getByTestId('host-command')
+        .evaluate((element) => element.scrollWidth - element.clientWidth)
+      expect(overflow).toBeLessThanOrEqual(0)
+      const scan = await new AxeBuilder({ page }).include('[role="dialog"]').analyze()
+      expect(scan.violations).toEqual([])
+    })
+  }
+
   test('Set up checks a new host, and the form opens after the key is confirmed', async ({ page }) => {
     const bodies = started(page)
     await page.goto('/en-US/hosts')

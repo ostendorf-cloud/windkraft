@@ -16,7 +16,21 @@ import {
 } from '../app/utils/host-forms'
 
 describe('validateHost', () => {
-  const good = { ...hostValues(), name: 'build', address: 'build.example.com' }
+  const good = {
+    ...hostValues(),
+    connection: 'ssh' as const,
+    name: 'build',
+    address: 'build.example.com',
+  }
+
+  it('asks only for a name of a host that is added with its command', () => {
+    const values = hostValues()
+    expect(values.connection).toBe('command')
+    expect(Object.keys(validateHost(values))).toEqual(['name'])
+    expect(validateHost({ ...values, name: 'pc' })).toEqual({})
+    expect(hostCreateBody({ ...values, name: ' pc ' })).toEqual({ name: 'pc', connection: 'command' })
+    expect(hostUpdateBody({ ...values, name: 'pc' })).toEqual({ name: 'pc' })
+  })
 
   it('accepts a name, a host name and the defaults', () => {
     expect(validateHost(good)).toEqual({})
@@ -42,7 +56,13 @@ describe('validateHost', () => {
 
 describe('bodies', () => {
   it('sends a pasted key only when it is pasted', () => {
-    const values = { ...hostValues(), name: ' a ', address: 'a.example.com', port: '2222' }
+    const values = {
+      ...hostValues(),
+      connection: 'ssh' as const,
+      name: ' a ',
+      address: 'a.example.com',
+      port: '2222',
+    }
     expect(hostCreateBody(values)).toEqual({
       name: 'a',
       address: 'a.example.com',
@@ -57,6 +77,8 @@ describe('bodies', () => {
     const host = {
       id: 'h',
       name: 'a',
+      connection: 'ssh' as const,
+      connected: false,
       address: 'a.example.com',
       port: 22,
       login_user: 'root',

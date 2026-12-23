@@ -116,6 +116,7 @@ type Hub struct {
 	usageKeep    time.Duration
 	usage        *usagestore.Store
 	failedAuth   *auth.Limiter
+	hosts        Hosts
 	ipHeader     string
 	shutdown     <-chan struct{}
 	handled      func(uuid.UUID)
@@ -185,6 +186,18 @@ func New(o Options) (*Hub, error) {
 	}
 	return h, nil
 }
+
+// Hosts serves the connections of the services on hosts. The token tells a host from a runner.
+type Hosts interface {
+	ServeHost(ctx context.Context, hostID uuid.UUID, tokenHash []byte, ws *websocket.Conn)
+}
+
+// SetHosts sets who serves the connection of a host. Call it before the hub serves. Without it
+// the token of a host is refused.
+func (h *Hub) SetHosts(s Hosts) { h.hosts = s }
+
+// FailedAuth is the limiter of failed token checks per client address.
+func (h *Hub) FailedAuth() *auth.Limiter { return h.failedAuth }
 
 // OriginPatterns turns the allowed origins into the host patterns of the
 // websocket library.

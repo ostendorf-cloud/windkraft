@@ -122,6 +122,10 @@ func (h *Hub) serveConnect(w http.ResponseWriter, r *http.Request) {
 		return // Accept has answered.
 	}
 	ws.SetReadLimit(wire.MaxTextFrame)
+	if id.Host {
+		h.serveHost(r.Context(), id.ID, id.TokenHash, ws)
+		return
+	}
 	if !id.Enabled && !h.hasLiveWork(r.Context(), id.ID) {
 		// A disabled runner takes no new work. One that still has runs or checks
 		// may stay to report them.
@@ -138,6 +142,23 @@ func (h *Hub) serveConnect(w http.ResponseWriter, r *http.Request) {
 		runs: map[uuid.UUID]owned{}, flushedAt: map[uuid.UUID]time.Time{}, dirty: map[uuid.UUID]bool{}, lastLimits: map[string]string{}, checkLimited: true,
 	}
 	c.serve(ctx)
+}
+
+// serveHost hands the connection of a host on. It counts as a connection of the hub: it ends at
+// a shutdown and Wait waits for it.
+func (h *Hub) serveHost(ctx context.Context, hostID uuid.UUID, tokenHash []byte, ws *websocket.Conn) {
+	h.conns2.Add(1)
+	defer h.conns2.Done()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		select {
+		case <-h.shutdown:
+			_ = ws.Close(websocket.StatusGoingAway, "the server is shutting down")
+		case <-ctx.Done():
+		}
+	}()
+	h.hosts.ServeHost(ctx, hostID, tokenHash, ws)
 }
 
 // fail closes the connection with a code from any goroutine. The first call

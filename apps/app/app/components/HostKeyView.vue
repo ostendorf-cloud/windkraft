@@ -7,7 +7,7 @@ import type { Schemas } from '@windkraft/api-client'
 const props = defineProps<{ host: Schemas['Host'] }>()
 defineEmits<{ copy: [text: string] }>()
 const { t } = useI18n()
-const command = computed(() => authorizedKeysCommand(props.host.public_key))
+const command = computed(() => authorizedKeysCommand(props.host.public_key ?? ''))
 </script>
 
 <template>
@@ -16,7 +16,7 @@ const command = computed(() => authorizedKeysCommand(props.host.public_key))
       <UiFieldLabel :for="`host-public-key-${host.id}`">{{ t('host.key.public') }}</UiFieldLabel>
       <UiInput
         :id="`host-public-key-${host.id}`"
-        :model-value="host.public_key"
+        :model-value="host.public_key ?? ''"
         readonly
         class="font-mono"
         @focus="($event.target as HTMLInputElement).select()"
@@ -28,7 +28,7 @@ const command = computed(() => authorizedKeysCommand(props.host.public_key))
       <pre class="overflow-x-auto rounded-md bg-muted p-3 font-mono text-sm"><code>{{ command }}</code></pre>
     </UiField>
     <div class="flex gap-2">
-      <UiButton type="button" variant="outline" size="sm" @click="$emit('copy', host.public_key)">
+      <UiButton type="button" variant="outline" size="sm" @click="$emit('copy', host.public_key ?? '')">
         <Copy />
         {{ t('host.key.copyKey') }}
       </UiButton>

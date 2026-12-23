@@ -11,7 +11,7 @@ import (
 	"strings"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
-	"github.com/ostendorf-cloud/windkraft/internal/hosts"
+	"github.com/ostendorf-cloud/windkraft/internal/hosts/ops"
 )
 
 const (
@@ -109,7 +109,7 @@ func (st *state) pinnedCommit(ctx context.Context, plugin, ref string, markets m
 	if m.InstallLocation == "" {
 		return "", "known_marketplaces.json names no install location for the marketplace " + name, nil
 	}
-	res, err := st.h.user(ctx, "cat "+hosts.Quote(m.InstallLocation+"/.claude-plugin/marketplace.json")+" 2>/dev/null")
+	res, err := st.h.user(ctx, "cat "+ops.Quote(m.InstallLocation+"/.claude-plugin/marketplace.json")+" 2>/dev/null")
 	if err != nil {
 		return "", "", err
 	}
@@ -259,8 +259,8 @@ func (st *state) pluginsApply(ctx context.Context) error {
 		if m, ok := markets[marketplaceName(p.Plugin)]; ok && !m.Source.is(sourceOf(p)) {
 			// A new pin or repository: take the marketplace and the plugin away, then add them again.
 			// A failure here is not final: the add and the install below say what is wrong.
-			_, _ = st.h.user(ctx, "claude plugin uninstall "+hosts.Quote(p.Plugin)+" --scope user")
-			_, _ = st.h.user(ctx, "claude plugin marketplace remove "+hosts.Quote(marketplaceName(p.Plugin)))
+			_, _ = st.h.user(ctx, "claude plugin uninstall "+ops.Quote(p.Plugin)+" --scope user")
+			_, _ = st.h.user(ctx, "claude plugin marketplace remove "+ops.Quote(marketplaceName(p.Plugin)))
 		}
 		// The next plugin of the same marketplace must not remove it again.
 		added := markets[marketplaceName(p.Plugin)]
@@ -270,7 +270,7 @@ func (st *state) pluginsApply(ctx context.Context) error {
 		if ref := str(p.Ref); ref != "" {
 			source += "#" + ref
 		}
-		res, err := st.h.user(ctx, "claude plugin marketplace add "+hosts.Quote(source)+" --scope user")
+		res, err := st.h.user(ctx, "claude plugin marketplace add "+ops.Quote(source)+" --scope user")
 		if err != nil {
 			return err
 		}
@@ -280,7 +280,7 @@ func (st *state) pluginsApply(ctx context.Context) error {
 		if err := st.refuseUnpinnable(ctx, p); err != nil {
 			return err
 		}
-		res, err = st.h.user(ctx, "claude plugin install "+hosts.Quote(p.Plugin)+" --scope user")
+		res, err = st.h.user(ctx, "claude plugin install "+ops.Quote(p.Plugin)+" --scope user")
 		if err != nil {
 			return err
 		}
@@ -382,7 +382,7 @@ WantedBy=multi-user.target
 			unitFile{"/etc/systemd/system/windkraft-plugins-update.timer", []byte(timer("Update the plugins of the runner user daily"))})
 	}
 	return append(out,
-		unitFile{"/etc/systemd/system/windkraft-mise-prune.service", []byte(userService("Remove the unused tools of mise", "/bin/sh -c "+hosts.Quote("mise prune --yes")))},
+		unitFile{"/etc/systemd/system/windkraft-mise-prune.service", []byte(userService("Remove the unused tools of mise", "/bin/sh -c "+ops.Quote("mise prune --yes")))},
 		unitFile{"/etc/systemd/system/windkraft-mise-prune.timer", []byte(timer("Remove the unused tools of mise daily"))})
 }
 

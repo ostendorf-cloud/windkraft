@@ -10,7 +10,7 @@ import (
 	"go.yaml.in/yaml/v4"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
-	"github.com/ostendorf-cloud/windkraft/internal/hosts"
+	"github.com/ostendorf-cloud/windkraft/internal/hosts/ops"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/config"
 )
 
@@ -53,7 +53,7 @@ func (st *state) repositoryList(ctx context.Context) ([]string, error) {
 	if _, in := states[configPath]; !in {
 		return nil, nil
 	}
-	res, err := st.h.run(ctx, "read the configuration of the runner", "cat "+hosts.Quote(configPath))
+	res, err := st.h.run(ctx, "read the configuration of the runner", "cat "+ops.Quote(configPath))
 	if err != nil {
 		return nil, err
 	}
@@ -62,7 +62,7 @@ func (st *state) repositoryList(ctx context.Context) ([]string, error) {
 		return nil, fmt.Errorf("%s cannot be read, so its list of allowed repositories would be lost. Repair the file, or set the host up with allowed_repositories: %w", configPath, err)
 	}
 	for _, r := range file.AllowedRepositories {
-		if !hosts.ValidRepository(r) {
+		if !ops.ValidRepository(r) {
 			return nil, fmt.Errorf("%s allows %q, which is not \"owner\" or \"owner/repository\". Repair the file, or set the host up with allowed_repositories", configPath, r)
 		}
 	}
@@ -164,15 +164,15 @@ func (st *state) registerApply(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	var capacity []hosts.Capacity
+	var capacity []ops.Capacity
 	if claudeChosen(st.body.Agents) {
-		capacity = append(capacity, hosts.Capacity{AgentType: gen.Claude, Slots: st.slotsOf(gen.Claude)})
+		capacity = append(capacity, ops.Capacity{AgentType: gen.Claude, Slots: st.slotsOf(gen.Claude)})
 	}
 	// The scheduler starts nothing on a program that is signed out.
 	for _, a := range st.chosenAgents() {
-		capacity = append(capacity, hosts.Capacity{AgentType: gen.AgentType(a.name), Slots: st.slotsOf(gen.AgentType(a.name))})
+		capacity = append(capacity, ops.Capacity{AgentType: gen.AgentType(a.name), Slots: st.slotsOf(gen.AgentType(a.name))})
 	}
-	res, err := st.s.opt.Registrar.Register(ctx, st.hostID, hosts.RegisterParams{
+	res, err := st.s.opt.Registrar.Register(ctx, st.hostID, ops.RegisterParams{
 		Name: st.runnerName(), Capacity: capacity,
 	})
 	if err != nil {
@@ -206,7 +206,7 @@ func (st *state) runnerActive(ctx context.Context) (bool, error) {
 
 // runnerCheckStep keeps the message of its check: the apply runs every time and notes itself
 // whether the service was already running.
-func (st *state) runnerCheckStep() hosts.Step {
+func (st *state) runnerCheckStep() ops.Step {
 	s := st.step("runner-check", st.runnerCheckCheck, st.runnerCheckApply)
 	s.KeepMessage = true
 	return s

@@ -15,6 +15,7 @@ import (
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts"
+	"github.com/ostendorf-cloud/windkraft/internal/hosts/ops"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/setup/setuptest"
 	"github.com/ostendorf-cloud/windkraft/internal/runnerlogin"
 )
@@ -62,7 +63,7 @@ func fullStore(t *testing.T) runnerlogin.Login {
 // login runs the operation logins.
 func (r *rig) login() ([]gen.HostStep, bool) {
 	r.t.Helper()
-	return r.runOp(r.t.Context(), func(t hosts.Target, id uuid.UUID) ([]hosts.Step, error) {
+	return r.runOp(r.t.Context(), func(t ops.Target, id uuid.UUID) ([]hosts.Step, error) {
 		return r.setup.LoginSteps(t, id, r.hostLogin())
 	})
 }
@@ -356,7 +357,7 @@ func TestUpdateBringsAnOutdatedHostUp(t *testing.T) {
 		l.GhToken = runnerlogin.Field{Value: "ghp_NEXT_TOKEN_1", Version: v}
 	})
 	login := r.hostLogin()
-	steps, ok := r.runOp(t.Context(), func(target hosts.Target, id uuid.UUID) ([]hosts.Step, error) {
+	steps, ok := r.runOp(t.Context(), func(target ops.Target, id uuid.UUID) ([]hosts.Step, error) {
 		return r.setup.UpdateSteps(target, id, &login)
 	})
 	if !ok {
@@ -371,8 +372,8 @@ func TestLoginCheck(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, "0.7.1")
 	probe := func() {
-		steps, ok := r.runOp(t.Context(), func(target hosts.Target, id uuid.UUID) ([]hosts.Step, error) {
-			return append(hosts.CheckSteps(target), r.setup.LoginCheckStep(id)), nil
+		steps, ok := r.runOp(t.Context(), func(target ops.Target, id uuid.UUID) ([]hosts.Step, error) {
+			return append(ops.CheckSteps(target), r.setup.LoginCheckStep(id)), nil
 		})
 		if !ok {
 			t.Fatalf("the check failed: %+v", failedStep(steps))

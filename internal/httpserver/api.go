@@ -76,6 +76,10 @@ type API struct {
 	*blockerHandlers
 	*incomingHandlers
 	Server
+
+	// enrollLimit counts the failed enrollments of an address, with the failed runner sign-ins.
+	enrollLimit    *auth.Limiter
+	clientIPHeader string
 }
 
 var _ gen.StrictServerInterface = (*API)(nil)
@@ -148,6 +152,11 @@ func WithHostsKey(key []byte) APIOption {
 		a.hostHandlers.SetMasterKey(key)
 		a.loginHandlers.SetMasterKey(key)
 	}
+}
+
+// WithEnrollLimit counts a failed exchange of the token of a command against the limiter.
+func WithEnrollLimit(l *auth.Limiter, ipHeader string) APIOption {
+	return func(a *API) { a.enrollLimit, a.clientIPHeader = l, ipHeader }
 }
 
 // Hosts returns the host handlers, so the wiring can recover and close them.

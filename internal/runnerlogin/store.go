@@ -15,6 +15,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
+	"github.com/ostendorf-cloud/windkraft/internal/runnerlogin/form"
 	"github.com/ostendorf-cloud/windkraft/internal/seal"
 )
 
@@ -24,30 +25,16 @@ var (
 	signingKeyPlace = []byte("runner_login.signing_key")
 )
 
+// The plain data of the store.
+type (
+	// Field is form.Field.
+	Field = form.Field
+	// Login is form.Login.
+	Login = form.Login
+)
+
 // keyVersion is the version of the master key, as for the keys of the hosts.
 const keyVersion = 1
-
-// Field is one field of the login.
-type Field struct {
-	// Value is empty while the field has none.
-	Value string
-	// Version is the counter value of the last change, 0 while the field was never set.
-	Version int64
-}
-
-// ClearedSince reports whether the field was cleared after the version a host has.
-func (f Field) ClearedSince(host int64) bool { return f.Value == "" && f.Version > host }
-
-// Login is the stored login, opened, for the code of the server.
-type Login struct {
-	// Version is the counter of the store.
-	Version    int64
-	GitName    Field
-	GitEmail   Field
-	GhToken    Field
-	SigningKey Field
-	Plugins    []gen.HostSetupPlugin
-}
 
 func openSealed(key, place, sealed []byte) (string, error) {
 	if sealed == nil {
@@ -95,10 +82,10 @@ func load(ctx context.Context, pool *pgxpool.Pool, masterKey []byte) (Login, err
 	}
 	return Login{
 		Version:    row.Version,
-		GitName:    Field{deref(row.GitName), row.GitNameVersion},
-		GitEmail:   Field{deref(row.GitEmail), row.GitEmailVersion},
-		GhToken:    Field{token, row.GhTokenVersion},
-		SigningKey: Field{key, row.SigningKeyVersion},
+		GitName:    Field{Value: deref(row.GitName), Version: row.GitNameVersion},
+		GitEmail:   Field{Value: deref(row.GitEmail), Version: row.GitEmailVersion},
+		GhToken:    Field{Value: token, Version: row.GhTokenVersion},
+		SigningKey: Field{Value: key, Version: row.SigningKeyVersion},
 		Plugins:    list,
 	}, nil
 }

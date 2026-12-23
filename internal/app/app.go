@@ -165,7 +165,8 @@ func New(o Options) (*App, error) {
 	resources, err := httpserver.NewAPI(o.Pool, o.Auth, o.Logger, engineService,
 		httpserver.WithPush(pushService), httpserver.WithRunHandlers(runHandlers), httpserver.WithRunnerHub(hub), httpserver.WithHostsKey(cfg.Hosts.Key()), httpserver.WithInstance(cfg.Instance),
 		httpserver.WithUsageRetention(cfg.Usage.Retention),
-		httpserver.WithIncoming(incomingService, o.Pool))
+		httpserver.WithIncoming(incomingService, o.Pool),
+		httpserver.WithEnrollLimit(hub.FailedAuth(), cfg.Auth.ClientIPHeader))
 	if err != nil {
 		_ = store.Close()
 		return nil, fmt.Errorf("build the API: %w", err)
@@ -177,6 +178,8 @@ func New(o Options) (*App, error) {
 	}
 	resources.Hosts().SetSetup(setupSteps)
 	resources.Hosts().SetHub(hub)
+	resources.Hosts().SetCommand(o.Version, cfg.Auth.PublicURL)
+	hub.SetHosts(resources.Hosts())
 	// A change of the stored login goes to the hosts that hold one.
 	resources.RunnerLogin().SetListener(resources.Hosts())
 	sessions := o.Sessions
