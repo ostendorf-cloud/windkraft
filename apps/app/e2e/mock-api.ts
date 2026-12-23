@@ -615,6 +615,8 @@ function task(n: number, title: string, extra: Partial<Schemas['Task']>): Schema
     blocked_by_indirect: [],
     report_count: 1,
     reports: [],
+    hold: null,
+    no_reaction_since: null,
     actions: ['defer', 'cancel'],
     updated_at: '2026-12-17T09:00:00Z',
     created_at: '2026-12-16T09:00:00Z',
@@ -645,7 +647,7 @@ function fresh(): State {
     task(3, 'Plan the export', {
       step_key: 'plan_approval',
       step_status: 'waiting_for_person',
-      actions: ['respond', 'defer', 'cancel'],
+      actions: ['respond', 'defer', 'cancel', 'hold'],
       pending_request: {
         id: id(900),
         kind: 'approval',
@@ -1192,6 +1194,29 @@ function act(t: Schemas['Task'], action: string, input: Record<string, unknown>)
   }
   t.updated_at = new Date().toISOString()
   switch (action) {
+    case 'hold': {
+      const until = input.until_task_id ? findTask(String(input.until_task_id)) : undefined
+      t.hold = {
+        reason: String(input.reason),
+        until_task: until
+          ? {
+              id: until.id,
+              number: until.number,
+              project_id: until.project_id,
+              title: until.title,
+              state: until.state,
+            }
+          : null,
+        held_by: { by_orchestrator: false, user },
+        created_at: t.updated_at,
+      }
+      t.actions = t.actions.map((a) => (a === 'hold' ? 'end_hold' : a))
+      break
+    }
+    case 'end-hold':
+      t.hold = null
+      t.actions = t.actions.map((a) => (a === 'end_hold' ? 'hold' : a))
+      break
     case 'start-anyway':
       t.blocked_by = t.blocked_by.map((l) => ({ ...l, waived: true }))
       t.actions = ['defer', 'cancel']
@@ -1527,6 +1552,7 @@ function route(
       Object.assign(found, changes)
       return { status: 200, body: view(found) }
     }
+    if (action === 'hold' && method === 'DELETE') return act(found, 'end-hold', input)
     if (action === 'respond') return respond(found, input as unknown as Schemas['HumanResponse'])
     if (action === 'comments') {
       const list = (state.comments[found.id] ??= [])
@@ -1692,6 +1718,12 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   }
   if (url.pathname === '/__mock/orchestrator' && method === 'POST') {
     orchestrator.fill()
+    response.writeHead(204).end()
+    return
+  }
+  // The orchestrator stops reacting, for `?cause=`.
+  if (url.pathname === '/__mock/silent' && method === 'POST') {
+    orchestrator.silent(url.searchParams.get('cause') ?? 'no_call')
     response.writeHead(204).end()
     return
   }

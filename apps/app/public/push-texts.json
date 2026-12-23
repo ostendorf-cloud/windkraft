@@ -13,7 +13,9 @@
       "secret_pattern": "Geheimnis auf {runner} abgefangen: {name}, aus einem Login, den windkraft nicht kennt",
       "grouped": "{count} neue Benachrichtigungen",
       "default_branch_red": "Standard-Branch ist rot: Aufgabe {number} repariert ihn",
-      "proposal": "Der Orchestrator schlägt eine Handlung vor"
+      "proposal": "Der Orchestrator schlägt eine Handlung vor",
+      "orchestrator_not_reacting": "Der Orchestrator reagiert nicht: Seine Einträge kommen zu dir",
+      "orchestrator_daily_limit": "Das Tageslimit des Orchestrators ist erreicht"
     },
     "causes": {
       "login": "Git-Anmeldung fehlgeschlagen",
@@ -41,7 +43,9 @@
       "secret_pattern": "Secret caught on {runner}: {name}, from a login windkraft does not know",
       "grouped": "{count} new notifications",
       "default_branch_red": "Default branch is red: task {number} repairs it",
-      "proposal": "The orchestrator proposes an action"
+      "proposal": "The orchestrator proposes an action",
+      "orchestrator_not_reacting": "The orchestrator does not react: its items come to you",
+      "orchestrator_daily_limit": "The daily cost limit of the orchestrator is reached"
     },
     "causes": {
       "login": "git sign-in failed",

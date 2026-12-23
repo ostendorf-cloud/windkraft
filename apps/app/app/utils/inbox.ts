@@ -12,7 +12,7 @@ type Label = (family: LabelFamily, value: string) => string
  * item is theirs, what waits with the orchestrator says what it waits for. A proposal shows the reason
  * of the orchestrator, which is untrusted text.
  */
-export function inboxNote(item: Item, label: Label): string {
+export function inboxNote(item: Item, label: Label, silent?: (since: string) => string): string {
   if (item.kind === 'proposal') return item.proposal?.reason ?? ''
   const task = item.task
   if (!task) return ''
@@ -25,6 +25,8 @@ export function inboxNote(item: Item, label: Label): string {
     return kind && item.human_kind !== 'approval' ? `${step} · ${kind}` : step
   }
   if (task.passed_on_reason) return task.passed_on_reason
+  if (task.person_reason === 'no_reaction' && task.no_reaction_since && silent)
+    return silent(task.no_reaction_since)
   if (task.person_reason) return label('inbox.personReason', task.person_reason)
   return [label('inbox.reason', item.reason), kind].filter(Boolean).join(' · ')
 }

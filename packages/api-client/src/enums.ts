@@ -161,6 +161,8 @@ export const personReasons = listOf<Schemas['PersonReason']>({
   person_only: true,
   limit: true,
   authority: true,
+  no_reaction: true,
+  orchestrator_limit: true,
 })
 
 export const notificationReasons = listOf<Schemas['NotificationReason']>({
@@ -172,6 +174,7 @@ export const notificationReasons = listOf<Schemas['NotificationReason']>({
   proposal: true,
   grouped: true,
   default_branch_red: true,
+  orchestrator_not_reacting: true,
 })
 
 export const runnerNotReadyCauses = listOf<Schemas['RunnerNotReadyCause']>({
@@ -281,6 +284,7 @@ export const orchestratorKeys = listOf<Schemas['OrchestratorKey']>({
   plan: true,
   answers: true,
   pass_on: true,
+  hold: true,
   cancel: true,
   runs: true,
   step_settings: true,
@@ -310,6 +314,7 @@ export const takeBackReasons = listOf<NonNullable<Schemas['OrchestratorTakeBack'
   task_in_backlog: true,
   merged: true,
   step_not_agent: true,
+  hold_ended: true,
 })
 
 /** The names of the events of `watchEvents`. The contract describes them in text only. */

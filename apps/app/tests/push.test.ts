@@ -303,6 +303,16 @@ describe('the service worker', () => {
     expect(worker.fill('Task {number} {other}', { number: 3 })).toBe('Task 3 {other}')
   })
 
+  it('says that the orchestrator does not react, with a text of its own for the daily limit', () => {
+    const reasons = { orchestrator_not_reacting: 'Silent', orchestrator_daily_limit: 'At the limit' }
+    const payload = { reason: 'orchestrator_not_reacting', title: '', level: 'important', locale: 'en-US' }
+    const note = worker.buildNotification(payload, { 'en-US': { reasons } }, '/app/')
+    expect(note.title).toBe('Silent')
+    expect(note.options.data.url).toBe('/app/en-US/inbox')
+    const limit = { ...payload, orchestrator: { cause: 'daily_limit' } }
+    expect(worker.buildNotification(limit, { 'en-US': { reasons } }, '/app/').title).toBe('At the limit')
+  })
+
   it('shows a proposal, also one about no task, and opens the inbox', () => {
     const texts = JSON.parse(readFileSync(new URL('../public/push-texts.json', import.meta.url), 'utf8'))
     const proposal = { reason: 'proposal', title: '', level: 'important', locale: 'en-US' }

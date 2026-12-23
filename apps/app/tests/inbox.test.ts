@@ -35,6 +35,12 @@ describe('inboxNote', () => {
     expect(inboxNote(item({}, { person_reason: 'authority' }), label)).toBe('inbox.personReason:authority')
   })
 
+  it('says since when the orchestrator did not react', () => {
+    const silent = item({}, { person_reason: 'no_reaction', no_reaction_since: '2026-12-23T14:05:00Z' })
+    expect(inboxNote(silent, label, (since) => `since ${since}`)).toBe('since 2026-12-23T14:05:00Z')
+    expect(inboxNote(silent, label)).toBe('inbox.personReason:no_reaction')
+  })
+
   it('says what waits for a person without a reason', () => {
     expect(inboxNote(item({}), label)).toBe('inbox.reason:human_step · human.kind:approval')
   })

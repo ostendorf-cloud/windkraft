@@ -284,7 +284,11 @@
       "canceled": "Aufgabe abgebrochen",
       "startAnyway": "Trotzdem starten",
       "reopen": "Wieder öffnen",
-      "reopened": "Aufgabe wieder geöffnet"
+      "reopened": "Aufgabe wieder geöffnet",
+      "hold": "Zurückstellen",
+      "endHold": "Zurückstellung beenden",
+      "held": "Aufgabe zurückgestellt",
+      "holdEnded": "Zurückstellung beendet"
     },
     "move": {
       "title": "Aufgabe verschieben",
@@ -343,7 +347,8 @@
       "task_not_created": "Das Ergebnis nannte ein Projekt, das es nicht gibt, deshalb bleibt die Aufgabe eine Notiz.",
       "restored_as": "Eine Handlung des Orchestrators wurde zurückgenommen. Die neue Aufgabe ist",
       "restored_from": "Diese Aufgabe ersetzt eine abgebrochene:",
-      "passed_on": "An eine Person weitergegeben:"
+      "passed_on": "An eine Person weitergegeben:",
+      "hold_task_canceled": "Die Zurückstellung ist beendet, weil die erwartete Aufgabe abgebrochen wurde:"
     },
     "usage": {
       "title": "Verbrauch",
@@ -386,6 +391,18 @@
     "runnerPaused": {
       "text": "Die Aufgabe wartet auf einen pausierten Runner. Sie geht weiter, wenn der Runner fortgesetzt wird.",
       "link": "Runner öffnen"
+    },
+    "hold": {
+      "title": "Aufgabe {number} zurückstellen",
+      "description": "Schreibe, warum dieser Eintrag absichtlich wartet. Er bleibt in seiner Liste und nichts wird angehalten. Solange er zurückgestellt ist, gibt ihn ein stummer Orchestrator nicht an dich ab.",
+      "reason": "Grund",
+      "until": "Bis diese Aufgabe erledigt ist",
+      "untilHint": "Wähle eine Aufgabe, dann endet die Zurückstellung, wenn sie erledigt oder abgebrochen ist. Bleibt das Feld leer, gilt sie, bis jemand sie beendet.",
+      "held": "Zurückgestellt: {reason}",
+      "heading": "Zurückgestellt",
+      "byPerson": "Von {name}, {time}",
+      "byOrchestrator": "Vom Orchestrator, {time}",
+      "waitsFor": "Bis diese Aufgabe erledigt ist:"
     }
   },
   "inbox": {
@@ -438,8 +455,11 @@
       "action": "Diesen Schritt kann nur eine Person erledigen",
       "person_only": "Diesen Schritt gibt nur eine angemeldete Person frei",
       "limit": "Die Aufgabe hat ein Limit aufgebraucht",
-      "authority": "Der Orchestrator darf das nicht allein entscheiden"
-    }
+      "authority": "Der Orchestrator darf das nicht allein entscheiden",
+      "no_reaction": "Keine Reaktion des Orchestrators",
+      "orchestrator_limit": "Das Tageslimit des Orchestrators ist erreicht"
+    },
+    "noReactionSince": "Keine Reaktion des Orchestrators seit {time}"
   },
   "tasks": {
     "empty": {
@@ -1592,7 +1612,9 @@
       "secret_pattern": "Geheimnis auf {runner} abgefangen: {name}, aus einem Login, den windkraft nicht kennt",
       "grouped": "{count} neue Benachrichtigungen",
       "default_branch_red": "Standard-Branch ist rot: Aufgabe {number} repariert ihn",
-      "proposal": "Der Orchestrator schlägt eine Handlung vor"
+      "proposal": "Der Orchestrator schlägt eine Handlung vor",
+      "orchestrator_not_reacting": "Der Orchestrator reagiert nicht: Seine Einträge kommen zu dir",
+      "orchestrator_daily_limit": "Das Tageslimit des Orchestrators ist erreicht"
     },
     "cause": {
       "login": "Git-Anmeldung fehlgeschlagen",
@@ -1988,7 +2010,9 @@
     "limit": "{percent}, {time}",
     "unavailable": "k. A.",
     "running": "{count} läuft | {count} laufen",
-    "runningLabel": "{count} läuft, Aufgaben anzeigen | {count} laufen, Aufgaben anzeigen"
+    "runningLabel": "{count} läuft, Aufgaben anzeigen | {count} laufen, Aufgaben anzeigen",
+    "notReacting": "Orchestrator reagiert nicht",
+    "limitReached": "Orchestrator am Tageslimit"
   },
   "signIn": {
     "agent": {
@@ -2701,7 +2725,8 @@
       "runs": "Läufe stoppen, Aufgaben wiederholen, verschieben, neu binden und trotzdem starten",
       "step_settings": "Zeitlimit und Konto eines Schritts ändern",
       "limits": "Limits und Budgets erhöhen oder entfernen",
-      "confirm_action": "Bestätigen, dass eine Handlung von dir erledigt ist"
+      "confirm_action": "Bestätigen, dass eine Handlung von dir erledigt ist",
+      "hold": "Wartende Einträge zurückstellen"
     },
     "authority": {
       "alone": "Allein",
@@ -2722,7 +2747,8 @@
       "task_finished": "Die Aufgabe ist beendet, deshalb bleibt die Handlung bestehen.",
       "task_in_backlog": "Die Aufgabe liegt im Backlog. Starte sie zuerst und nimm die Handlung dann zurück.",
       "merged": "Die Arbeit ist gemergt, deshalb bleibt die Handlung bestehen.",
-      "step_not_agent": "Der Workflow hat keinen Agentenschritt, zu dem die Aufgabe zurück kann."
+      "step_not_agent": "Der Workflow hat keinen Agentenschritt, zu dem die Aufgabe zurück kann.",
+      "hold_ended": "Die Zurückstellung ist beendet, es gibt nichts zurückzunehmen."
     },
     "operation": {
       "createTask": "Aufgabe anlegen",
@@ -2738,7 +2764,9 @@
       "startTaskAnyway": "Aufgabe trotzdem starten",
       "stopRun": "Lauf stoppen",
       "replaceWorkflow": "Schritte eines Workflows ändern",
-      "replaceBudgets": "Budgets ändern"
+      "replaceBudgets": "Budgets ändern",
+      "holdTask": "Aufgabe zurückstellen",
+      "endTaskHold": "Zurückstellung beenden"
     },
     "field": {
       "title": "Titel",
@@ -2761,7 +2789,8 @@
       "daily_usd": "Tagesbudget in USD",
       "timeout_seconds": "Zeitlimit in Sekunden",
       "account": "Konto",
-      "other": "Feld"
+      "other": "Feld",
+      "until_task_id": "Bis diese Aufgabe erledigt ist"
     },
     "settings": {
       "text": "Wähle, ob eine Sitzung außerhalb von windkraft mit eigenem Token handelt und was sie darf. Jede Handlung wird mit ihrer Begründung protokolliert.",
@@ -2787,7 +2816,10 @@
         "revoked": "Token widerrufen",
         "dialogTitle": "Token des Orchestrators",
         "dialogHint": "Kopiere das Token jetzt. Es wird nur einmal angezeigt."
-      }
+      },
+      "noReaction": "Minuten ohne Reaktion",
+      "noReactionHint": "Wähle, nach wie vielen Minuten ein Eintrag zu dir kommt, mit dem der Orchestrator nichts tut. Von 5 bis 10080.",
+      "noReactionSave": "Minuten speichern"
     },
     "proposals": "Wartet auf dich",
     "log": "Protokoll",
@@ -2836,6 +2868,14 @@
       "startedTask": "Ein Lauf der angelegten Aufgabe hat schon begonnen. Der Abbruch der Aufgabe stoppt ihn.",
       "canceledTask": "Im Backlog entsteht eine neue Aufgabe mit demselben Inhalt. Die abgebrochene bleibt abgebrochen.",
       "values": "Die Werte von vor der Handlung kommen zurück, außer jemand hat sie seitdem geändert."
+    },
+    "notReacting": {
+      "title": "Der Orchestrator reagiert nicht",
+      "limitTitle": "Das Tageslimit des Orchestrators ist erreicht",
+      "failed_turns": "Seit {time}: Seine letzten Durchgänge sind fehlgeschlagen. Seine Einträge kommen zu dir. Beantworte sie selbst und suche die Ursache im Protokoll.",
+      "no_call": "Seit {time}: Die externe Session meldet sich nicht. Seine Einträge kommen zu dir. Starte die Session neu oder beantworte sie selbst.",
+      "daily_limit": "Seit {time}. Seine Einträge kommen zu dir, bis das Limit wieder frei ist. Beantworte sie selbst oder warte bis zum nächsten Tag.",
+      "link": "Orchestrator anzeigen"
     }
   },
   "priorityGroup": {

@@ -35,9 +35,12 @@ function buildNotification(payload, texts, base = '/') {
   const secret = payload.secret
   // A caught secret says which login to replace, so its source picks the text. A message about a runner
   // never falls back to a text about a task.
+  // The daily limit has a text of its own.
+  const limit = payload.orchestrator && payload.orchestrator.cause === 'daily_limit'
+  const reason = limit ? 'orchestrator_daily_limit' : payload.reason
   const text = secret
     ? reasons['secret_' + secret.source] || reasons.secret_caught || ''
-    : reasons[payload.reason] || (payload.task_id ? reasons.fallback : '') || ''
+    : reasons[reason] || (payload.task_id ? reasons.fallback : '') || ''
   if (!text) return fallbackNotification(payload, base)
   const messages = of('messages')
   const urgent = payload.level === 'urgent'
@@ -83,6 +86,8 @@ function loudness(payload) {
 function targetOf(payload) {
   if (!payload) return null
   if (payload.reason === 'grouped') return { tag: 'grouped', path: '/inbox' }
+  // What a silent orchestrator leaves waits in the inbox.
+  if (payload.reason === 'orchestrator_not_reacting') return { tag: 'orchestrator', path: '/inbox' }
   // A proposal is decided in the inbox. It may be about no task.
   if (payload.reason === 'proposal') {
     return { tag: ['proposal', payload.task_id].filter(Boolean).join('-'), path: '/inbox' }

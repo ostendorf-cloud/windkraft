@@ -10,6 +10,10 @@ const props = defineProps<{
   /** The task that is edited: it cannot wait for itself. */
   taskId?: string
   error?: string
+  /** Another label and hint, and fewer tasks, for another use of the same search. */
+  label?: string
+  hint?: string
+  max?: number
 }>()
 
 const picks = defineModel<TaskPick[]>({ required: true })
@@ -34,7 +38,7 @@ const options = computed(() =>
     (task) => task.id !== props.taskId && !picks.value.some((pick) => pick.id === task.id),
   ),
 )
-const full = computed(() => picks.value.length >= dependencyMax)
+const full = computed(() => picks.value.length >= (props.max ?? dependencyMax))
 
 function add(task: Schemas['TaskSummary'] | null) {
   if (!task || full.value) return
@@ -47,7 +51,7 @@ const remove = (id: string) => (picks.value = picks.value.filter((pick) => pick.
 
 <template>
   <UiField :data-invalid="!!error">
-    <UiFieldLabel :for="id">{{ t('dependencies.field.label') }}</UiFieldLabel>
+    <UiFieldLabel :for="id">{{ label ?? t('dependencies.field.label') }}</UiFieldLabel>
     <ul v-if="picks.length" class="flex flex-col gap-1" :aria-label="t('dependencies.field.chosen')">
       <li v-for="pick in picks" :key="pick.id" class="flex min-w-0 items-start gap-2 text-sm">
         <span class="min-w-0 flex-1 pt-1.5 wrap-anywhere">
@@ -103,7 +107,7 @@ const remove = (id: string) => (picks.value = picks.value.filter((pick) => pick.
         </UiComboboxViewport>
       </UiComboboxList>
     </UiCombobox>
-    <UiFieldDescription :id="`${id}-hint`">{{ t('dependencies.field.hint') }}</UiFieldDescription>
+    <UiFieldDescription :id="`${id}-hint`">{{ hint ?? t('dependencies.field.hint') }}</UiFieldDescription>
     <UiFieldError :errors="[error]" />
   </UiField>
 </template>

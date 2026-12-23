@@ -53,6 +53,10 @@ const release = computed(() => {
         </UiItemDescription>
         <!-- Plain text: the row is a link already, the links are on the page of the task. -->
         <UiItemDescription v-if="waits">{{ waits }}</UiItemDescription>
+        <UiItemDescription v-if="task.hold" class="wrap-anywhere">
+          {{ t('task.hold.held', { reason: task.hold.reason }) }}
+          <template v-if="task.hold.until_task">(#{{ task.hold.until_task.number }})</template>
+        </UiItemDescription>
         <UiItemDescription v-if="proposes">{{ t('inbox.proposes') }}</UiItemDescription>
       </UiItemContent>
       <UiItemActions class="max-w-full flex-wrap justify-end">

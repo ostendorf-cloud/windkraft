@@ -156,6 +156,23 @@ export function useTaskMutations() {
     onSettled: refresh,
   })
 
+  const hold = useMutation({
+    mutation: async (input: { id: string; hold: Schemas['TaskHoldCreate'] }) =>
+      body(
+        await $api.POST('/tasks/{task_id}/hold', {
+          params: { path: { task_id: input.id } },
+          body: input.hold,
+        }),
+      ),
+    onSettled: refresh,
+  })
+
+  const endHold = useMutation({
+    mutation: async (id: string) =>
+      body(await $api.DELETE('/tasks/{task_id}/hold', { params: { path: { task_id: id } } })),
+    onSettled: refresh,
+  })
+
   const move = useMutation({
     mutation: async (input: { id: string; step_key: string }) =>
       body(
@@ -232,6 +249,8 @@ export function useTaskMutations() {
     acknowledge,
     acknowledgeAll,
     passOn,
+    hold,
+    endHold,
     move,
     rebind,
     respond,
