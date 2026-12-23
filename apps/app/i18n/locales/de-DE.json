@@ -827,6 +827,13 @@
         "submit": "Speichern",
         "hosts": "Diese Hosts bekommen die Änderung jetzt, und ein dort von Hand eingetragenes Login wird überschrieben: {hosts}."
       }
+    },
+    "opinions": {
+      "title": "Modelle für Meinungen",
+      "text": "Wähle die 2 bis 5 Modelle, die gefragt werden, wenn du mehrere Modelle zu einer Aufgabe fragst. Jede Runde kostet mehrere Läufe.",
+      "none": "Keine Modelle festgelegt. Du wählst sie dann bei jeder Runde.",
+      "save": "Modelle speichern",
+      "done": "Modelle gespeichert"
     }
   },
   "a11y": {
@@ -2534,7 +2541,8 @@
       "done": "Erledigt",
       "canceled": "Abgebrochen"
     },
-    "utcDays": "Die Tage sind in UTC, weil der Server die Zeitzone {zone} nicht kennt."
+    "utcDays": "Die Tage sind in UTC, weil der Server die Zeitzone {zone} nicht kennt.",
+    "opinions": "Meinungen"
   },
   "dependencies": {
     "title": "Abhängigkeiten",
@@ -2840,5 +2848,71 @@
     "place": "Gruppe {number}, {priority}",
     "placeWithoutGroup": "{place}. Das Projekt hat keine Gruppe und zählt wie in der letzten.",
     "urgent": "Die Priorität Dringend kommt vor jeder Prioritätsgruppe."
+  },
+  "opinions": {
+    "title": "Meinungen",
+    "ask": "Mehrere Modelle fragen",
+    "askText": "Jedes Modell liest die Aufgabe und gibt seine Sicht, ohne die anderen zu sehen. Ein Lauf fasst die Sichten zusammen. Widersprechen sie sich, reagiert jedes einmal und ein letzter Lauf schreibt die Empfehlung.",
+    "start": "Runde starten",
+    "started": "Runde gestartet",
+    "none": "Noch kein Modell wurde zu dieser Aufgabe gefragt.",
+    "loadFailed": "Die Meinungen konnten nicht geladen werden.",
+    "model": "Modell {number}",
+    "addModel": "Modell hinzufügen",
+    "remove": "Entfernen",
+    "removeModel": "Modell {number} entfernen",
+    "price": "{models} Modelle: {runs} Läufe, bis zu {max} bei Widerspruch. Die Läufe zählen in Verbrauch und Budgets, nicht in den Limits der Aufgabe.",
+    "noSetting": "In den Einstellungen sind keine Modelle festgelegt. Wähle sie hier.",
+    "openSettings": "Einstellungen öffnen",
+    "error": {
+      "tooFew": "Wähle mindestens 2 Modelle.",
+      "tooMany": "Wähle höchstens 5 Modelle.",
+      "notUnique": "Zwei Modelle sind gleich. Ändere oder entferne eines."
+    },
+    "older": "Runde vom {time}",
+    "askedBy": "gefragt von {user} am {time}",
+    "total": "Kosten {cost}",
+    "costUnknown": "Kosten unbekannt",
+    "state": {
+      "running": "Läuft",
+      "done": "Fertig",
+      "failed": "Fehlgeschlagen"
+    },
+    "stage": {
+      "opinions": "Die Modelle geben ihre Sicht",
+      "summary": "Zusammenfassung läuft",
+      "reactions": "Die Modelle reagieren",
+      "recommendation": "Die Empfehlung wird geschrieben"
+    },
+    "run": {
+      "pending": "Wartet",
+      "running": "Läuft",
+      "succeeded": "Geantwortet",
+      "failed": "Fehlgeschlagen",
+      "left_out": "Ausgelassen"
+    },
+    "leftOut": {
+      "limit": "Seine Konten sind an einem Limit.",
+      "no_account": "Kein Konto kann es ausführen.",
+      "no_runner": "Kein Runner hat es rechtzeitig übernommen.",
+      "failed": "Sein Lauf ist fehlgeschlagen.",
+      "stopped": "Sein Lauf wurde gestoppt."
+    },
+    "reaction": {
+      "agree": "Stimmt zu",
+      "disagree": "Widerspricht",
+      "open": "Offen"
+    },
+    "kind": {
+      "summary": "Zusammenfassung",
+      "recommendation": "Empfehlung"
+    },
+    "disputed": "Strittig",
+    "agreed": "Alle sagen",
+    "recommendation": "Empfehlung",
+    "decision": "Du entscheidest",
+    "models": "Modelle",
+    "session": "Sitzung öffnen",
+    "fullText": "Ganze Meinung"
   }
 }

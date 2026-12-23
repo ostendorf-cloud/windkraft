@@ -1179,6 +1179,7 @@ export function createAdmin(seed: Seed) {
         initiative_run:
           body.initiative_run === undefined ? (settings.initiative_run ?? null) : body.initiative_run,
         initiative_turns: body.initiative_turns ?? settings.initiative_turns ?? false,
+        opinion_runs: body.opinion_runs ?? settings.opinion_runs ?? [],
       }
       return { status: 200, body: settings }
     }
