@@ -72,6 +72,13 @@ describe('the ranges of the charts', () => {
     expect(weekAxisEnd({ from: now - weekMs, to: now }, limits, now)).toBe(now + 5 * day)
     expect(weekAxisEnd({ from: now - weekMs, to: now - day }, limits, now)).toBe(now - day)
   })
+
+  it('does not reach to a reset more than 7 days ahead', () => {
+    const range = { from: now - weekMs, to: now }
+    const limits = [limit(10, 2 * day), limit(10, weekMs + hour), limit(10, 36_500 * day)]
+    expect(weekAxisEnd(range, limits, now)).toBe(now + 2 * day)
+    expect(chartAxis(range, null, limits.slice(1), now)).toEqual(range)
+  })
 })
 
 describe('the axis', () => {

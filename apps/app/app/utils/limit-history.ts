@@ -161,11 +161,13 @@ export function evenUse(limit: Limit | undefined, range: TimeSpan, now: number):
   return to === null || range.to < now ? null : { from: to - weekMs, to }
 }
 
-/** The end of the time axis of the week chart: on to the latest coming reset when the range is current. */
+/**
+ * The end of the time axis of the week chart: on to the latest reset of the running weeks when the range is
+ * current. A reset further ahead would stretch the axis, and with it the table, without bound.
+ */
 export function weekAxisEnd(range: TimeSpan, limits: readonly (Limit | undefined)[], now: number): number {
   if (range.to < now) return range.to
-  const coming = limits.flatMap((l) => (l?.resets_at ? [Date.parse(l.resets_at)] : []))
-  return Math.max(range.to, ...coming.filter((at) => at > now))
+  return Math.max(range.to, ...limits.flatMap((l) => currentReset(l, now) ?? []))
 }
 
 /**
