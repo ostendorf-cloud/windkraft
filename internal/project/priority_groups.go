@@ -186,7 +186,11 @@ func (h *Handlers) SetProjectPriorityGroup(ctx context.Context, req gen.SetProje
 		if err != nil {
 			return err
 		}
-		out = toAPI(row, runners[id])
+		updated := []gen.Project{toAPI(row, runners[id])}
+		if err := fillDefaultBranch(ctx, q, updated); err != nil {
+			return err
+		}
+		out = updated[0]
 		return nil
 	})
 	if err != nil {

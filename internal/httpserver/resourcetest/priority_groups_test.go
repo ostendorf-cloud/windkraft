@@ -202,3 +202,18 @@ func TestTasksNameTheirPriorityGroup(t *testing.T) {
 	name := "first"
 	check("in the first group", &gen.PriorityGroupPlace{Number: 1, Name: &name})
 }
+
+func TestSettingAPriorityGroupKeepsTheDefaultBranchState(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	project := e.project("shop", e.holdFlow().Id)
+	e.look(project, "aaaaaaa", "failure")
+	group := e.group("Customer work")
+
+	for _, to := range []*uuid.UUID{&group.Id, nil} {
+		got := e.putInGroup(project.Id, to).DefaultBranchChecks
+		if got == nil || got.State != gen.DefaultBranchState("red") || got.MergeHold == nil {
+			t.Errorf("default branch after setting the group %v = %+v, want red with a hold", to, got)
+		}
+	}
+}
