@@ -431,7 +431,7 @@ func (t *Tx) save(ctx context.Context, row sqlcgen.Task, c Change) error {
 	if fx.CloseRequest != nil {
 		closed, err := t.q.CloseRequest(ctx, sqlcgen.CloseRequestParams{
 			ID: fx.CloseRequest.ID, Resolution: &fx.CloseRequest.Resolution, Outcome: fx.CloseRequest.Outcome,
-			UserID: fx.CloseRequest.UserID,
+			UserID: fx.CloseRequest.UserID, ByOrchestrator: fx.CloseRequest.ByOrchestrator,
 		})
 		switch {
 		case db.IsNoRows(err):
@@ -480,7 +480,7 @@ func (t *Tx) save(ctx context.Context, row sqlcgen.Task, c Change) error {
 		}
 		id, err := t.q.InsertComment(ctx, sqlcgen.InsertCommentParams{
 			TaskID: task.ID, Kind: c.Kind, Code: code, UserID: c.UserID, StepKey: c.StepKey, StepName: c.StepName,
-			Outcome: c.Outcome, RunID: c.RunID, Body: c.Body, ReturnReason: c.ReturnReason,
+			Outcome: c.Outcome, RunID: c.RunID, Body: c.Body, ReturnReason: c.ReturnReason, ByOrchestrator: c.ByOrchestrator,
 		})
 		if err != nil {
 			return fmt.Errorf("insert comment: %w", err)
@@ -741,6 +741,16 @@ func (s *Service) CreateTask(ctx context.Context, p sqlcgen.InsertTaskParams) (s
 		return nil
 	})
 	return out, err
+}
+
+// SystemComment writes a note of the server on a task and announces it.
+func (t *Tx) SystemComment(ctx context.Context, taskID, projectID uuid.UUID, code, body string) error {
+	c, err := t.q.InsertComment(ctx, sqlcgen.InsertCommentParams{TaskID: taskID, Kind: "system", Code: &code, Body: body})
+	if err != nil {
+		return fmt.Errorf("insert comment: %w", err)
+	}
+	t.Publish(events.Event{Kind: events.KindComment, ID: c.ID, TaskID: &taskID, ProjectID: &projectID})
+	return nil
 }
 
 // TaskCreated publishes a new task and wakes the scheduler after the commit.

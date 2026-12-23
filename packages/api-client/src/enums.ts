@@ -236,6 +236,49 @@ export const stepTypes = listOf<Schemas['StepType']>({
   queue: true,
 })
 
+export const orchestratorModes = listOf<Schemas['OrchestratorMode']>({
+  off: true,
+  'built-in': true,
+  external: true,
+})
+
+export const orchestratorKeys = listOf<Schemas['OrchestratorKey']>({
+  tasks: true,
+  triage: true,
+  plan: true,
+  answers: true,
+  pass_on: true,
+  cancel: true,
+  runs: true,
+  step_settings: true,
+  limits: true,
+  confirm_action: true,
+})
+
+export const orchestratorAuthorityModes = listOf<Schemas['OrchestratorAuthorityMode']>({
+  alone: true,
+  ask: true,
+  never: true,
+})
+
+export const orchestratorEntryStates = listOf<Schemas['OrchestratorEntryState']>({
+  proposed: true,
+  done: true,
+  declined: true,
+  refused: true,
+  failed: true,
+  taken_back: true,
+})
+
+export const takeBackReasons = listOf<NonNullable<Schemas['OrchestratorTakeBack']['reason']>>({
+  not_done: true,
+  no_way_back: true,
+  task_finished: true,
+  task_in_backlog: true,
+  merged: true,
+  step_not_agent: true,
+})
+
 /** The names of the events of `watchEvents`. The contract describes them in text only. */
 export const eventNames = [
   'task',
@@ -251,6 +294,7 @@ export const eventNames = [
   'initiative',
   'message',
   'incoming',
+  'orchestrator',
   // The server lost events for this client. Read everything again.
   'resync',
 ] as const

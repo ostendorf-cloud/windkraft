@@ -220,16 +220,18 @@ func (q *Queries) CancelCheck(ctx context.Context, id uuid.UUID) error {
 
 const closeRequest = `-- name: CloseRequest :one
 UPDATE human_requests
-SET closed_at = now(), resolution = $1, outcome = $2, answered_by_user_id = $3, updated_at = now()
-WHERE id = $4 AND closed_at IS NULL
+SET closed_at = now(), resolution = $1, outcome = $2, answered_by_user_id = $3,
+    by_orchestrator = $4, updated_at = now()
+WHERE id = $5 AND closed_at IS NULL
 RETURNING resolution, created_at, closed_at
 `
 
 type CloseRequestParams struct {
-	Resolution *string
-	Outcome    *string
-	UserID     *uuid.UUID
-	ID         uuid.UUID
+	Resolution     *string
+	Outcome        *string
+	UserID         *uuid.UUID
+	ByOrchestrator bool
+	ID             uuid.UUID
 }
 
 type CloseRequestRow struct {
@@ -243,6 +245,7 @@ func (q *Queries) CloseRequest(ctx context.Context, arg CloseRequestParams) (Clo
 		arg.Resolution,
 		arg.Outcome,
 		arg.UserID,
+		arg.ByOrchestrator,
 		arg.ID,
 	)
 	var i CloseRequestRow
@@ -482,7 +485,7 @@ func (q *Queries) GetCheckLimit(ctx context.Context, taskID uuid.UUID) (*time.Ti
 }
 
 const getCommentWithUser = `-- name: GetCommentWithUser :one
-SELECT c.id, c.task_id, c.kind, c.code, c.user_id, c.step_key, c.step_name, c.outcome, c.run_id, c.body, c.created_at,
+SELECT c.id, c.task_id, c.kind, c.code, c.user_id, c.step_key, c.step_name, c.outcome, c.run_id, c.body, c.created_at, c.by_orchestrator,
        u.github_login AS user_login, u.name AS user_name, u.avatar_url AS user_avatar_url
 FROM comments c
 LEFT JOIN users u ON u.id = c.user_id
@@ -490,20 +493,21 @@ WHERE c.id = $1
 `
 
 type GetCommentWithUserRow struct {
-	ID            uuid.UUID
-	TaskID        uuid.UUID
-	Kind          string
-	Code          *string
-	UserID        *uuid.UUID
-	StepKey       *string
-	StepName      *string
-	Outcome       *string
-	RunID         *uuid.UUID
-	Body          string
-	CreatedAt     time.Time
-	UserLogin     *string
-	UserName      *string
-	UserAvatarUrl *string
+	ID             uuid.UUID
+	TaskID         uuid.UUID
+	Kind           string
+	Code           *string
+	UserID         *uuid.UUID
+	StepKey        *string
+	StepName       *string
+	Outcome        *string
+	RunID          *uuid.UUID
+	Body           string
+	CreatedAt      time.Time
+	ByOrchestrator bool
+	UserLogin      *string
+	UserName       *string
+	UserAvatarUrl  *string
 }
 
 func (q *Queries) GetCommentWithUser(ctx context.Context, id uuid.UUID) (GetCommentWithUserRow, error) {
@@ -521,6 +525,7 @@ func (q *Queries) GetCommentWithUser(ctx context.Context, id uuid.UUID) (GetComm
 		&i.RunID,
 		&i.Body,
 		&i.CreatedAt,
+		&i.ByOrchestrator,
 		&i.UserLogin,
 		&i.UserName,
 		&i.UserAvatarUrl,
@@ -797,38 +802,40 @@ func (q *Queries) InsertCheck(ctx context.Context, arg InsertCheckParams) error 
 }
 
 const insertComment = `-- name: InsertComment :one
-INSERT INTO comments (task_id, kind, code, user_id, step_key, step_name, outcome, run_id, body, return_reason)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-RETURNING id, task_id, kind, code, user_id, step_key, step_name, outcome, run_id, body, created_at, updated_at, return_reason
+INSERT INTO comments (task_id, kind, code, user_id, step_key, step_name, outcome, run_id, body, return_reason, by_orchestrator)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+RETURNING id, task_id, kind, code, user_id, step_key, step_name, outcome, run_id, body, created_at, updated_at, return_reason, by_orchestrator
 `
 
 type InsertCommentParams struct {
-	TaskID       uuid.UUID
-	Kind         string
-	Code         *string
-	UserID       *uuid.UUID
-	StepKey      *string
-	StepName     *string
-	Outcome      *string
-	RunID        *uuid.UUID
-	Body         string
-	ReturnReason *string
+	TaskID         uuid.UUID
+	Kind           string
+	Code           *string
+	UserID         *uuid.UUID
+	StepKey        *string
+	StepName       *string
+	Outcome        *string
+	RunID          *uuid.UUID
+	Body           string
+	ReturnReason   *string
+	ByOrchestrator bool
 }
 
 type InsertCommentRow struct {
-	ID           uuid.UUID
-	TaskID       uuid.UUID
-	Kind         string
-	Code         *string
-	UserID       *uuid.UUID
-	StepKey      *string
-	StepName     *string
-	Outcome      *string
-	RunID        *uuid.UUID
-	Body         string
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
-	ReturnReason *string
+	ID             uuid.UUID
+	TaskID         uuid.UUID
+	Kind           string
+	Code           *string
+	UserID         *uuid.UUID
+	StepKey        *string
+	StepName       *string
+	Outcome        *string
+	RunID          *uuid.UUID
+	Body           string
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+	ReturnReason   *string
+	ByOrchestrator bool
 }
 
 func (q *Queries) InsertComment(ctx context.Context, arg InsertCommentParams) (InsertCommentRow, error) {
@@ -843,6 +850,7 @@ func (q *Queries) InsertComment(ctx context.Context, arg InsertCommentParams) (I
 		arg.RunID,
 		arg.Body,
 		arg.ReturnReason,
+		arg.ByOrchestrator,
 	)
 	var i InsertCommentRow
 	err := row.Scan(
@@ -859,6 +867,7 @@ func (q *Queries) InsertComment(ctx context.Context, arg InsertCommentParams) (I
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ReturnReason,
+		&i.ByOrchestrator,
 	)
 	return i, err
 }
@@ -1131,7 +1140,7 @@ func (q *Queries) ListBoardSteps(ctx context.Context, arg ListBoardStepsParams) 
 }
 
 const listComments = `-- name: ListComments :many
-SELECT c.id, c.task_id, c.kind, c.code, c.user_id, c.step_key, c.step_name, c.outcome, c.run_id, c.body, c.created_at,
+SELECT c.id, c.task_id, c.kind, c.code, c.user_id, c.step_key, c.step_name, c.outcome, c.run_id, c.body, c.created_at, c.by_orchestrator,
        u.github_login AS user_login, u.name AS user_name, u.avatar_url AS user_avatar_url
 FROM comments c
 LEFT JOIN users u ON u.id = c.user_id
@@ -1148,20 +1157,21 @@ type ListCommentsParams struct {
 }
 
 type ListCommentsRow struct {
-	ID            uuid.UUID
-	TaskID        uuid.UUID
-	Kind          string
-	Code          *string
-	UserID        *uuid.UUID
-	StepKey       *string
-	StepName      *string
-	Outcome       *string
-	RunID         *uuid.UUID
-	Body          string
-	CreatedAt     time.Time
-	UserLogin     *string
-	UserName      *string
-	UserAvatarUrl *string
+	ID             uuid.UUID
+	TaskID         uuid.UUID
+	Kind           string
+	Code           *string
+	UserID         *uuid.UUID
+	StepKey        *string
+	StepName       *string
+	Outcome        *string
+	RunID          *uuid.UUID
+	Body           string
+	CreatedAt      time.Time
+	ByOrchestrator bool
+	UserLogin      *string
+	UserName       *string
+	UserAvatarUrl  *string
 }
 
 func (q *Queries) ListComments(ctx context.Context, arg ListCommentsParams) ([]ListCommentsRow, error) {
@@ -1190,6 +1200,7 @@ func (q *Queries) ListComments(ctx context.Context, arg ListCommentsParams) ([]L
 			&i.RunID,
 			&i.Body,
 			&i.CreatedAt,
+			&i.ByOrchestrator,
 			&i.UserLogin,
 			&i.UserName,
 			&i.UserAvatarUrl,

@@ -91,7 +91,9 @@ test.describe('sources', () => {
 
     await page.getByRole('button', { name: 'Switch Shop issues on or off' }).click()
     await expect(page.getByText('Source switched off')).toBeVisible()
-    await expect(page.getByText('Off', { exact: true })).toBeVisible()
+    // The mode of the orchestrator on the same page reads "Off" too.
+    const sources = page.getByRole('list', { name: 'Sources' })
+    await expect(sources.getByText('Off', { exact: true })).toBeVisible()
 
     await page.getByRole('button', { name: 'Delete Shop issues' }).click()
     await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click()

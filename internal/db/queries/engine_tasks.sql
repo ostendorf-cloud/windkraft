@@ -215,7 +215,8 @@ ORDER BY position;
 
 -- name: CloseRequest :one
 UPDATE human_requests
-SET closed_at = now(), resolution = @resolution, outcome = @outcome, answered_by_user_id = @user_id, updated_at = now()
+SET closed_at = now(), resolution = @resolution, outcome = @outcome, answered_by_user_id = @user_id,
+    by_orchestrator = @by_orchestrator, updated_at = now()
 WHERE id = @id AND closed_at IS NULL
 RETURNING resolution, created_at, closed_at;
 
@@ -250,12 +251,12 @@ FROM checks
 WHERE task_id = @task_id AND state = 'pending';
 
 -- name: InsertComment :one
-INSERT INTO comments (task_id, kind, code, user_id, step_key, step_name, outcome, run_id, body, return_reason)
-VALUES (@task_id, @kind, @code, @user_id, @step_key, @step_name, @outcome, @run_id, @body, sqlc.narg('return_reason'))
-RETURNING id, task_id, kind, code, user_id, step_key, step_name, outcome, run_id, body, created_at, updated_at, return_reason;
+INSERT INTO comments (task_id, kind, code, user_id, step_key, step_name, outcome, run_id, body, return_reason, by_orchestrator)
+VALUES (@task_id, @kind, @code, @user_id, @step_key, @step_name, @outcome, @run_id, @body, sqlc.narg('return_reason'), @by_orchestrator)
+RETURNING id, task_id, kind, code, user_id, step_key, step_name, outcome, run_id, body, created_at, updated_at, return_reason, by_orchestrator;
 
 -- name: ListComments :many
-SELECT c.id, c.task_id, c.kind, c.code, c.user_id, c.step_key, c.step_name, c.outcome, c.run_id, c.body, c.created_at,
+SELECT c.id, c.task_id, c.kind, c.code, c.user_id, c.step_key, c.step_name, c.outcome, c.run_id, c.body, c.created_at, c.by_orchestrator,
        u.github_login AS user_login, u.name AS user_name, u.avatar_url AS user_avatar_url
 FROM comments c
 LEFT JOIN users u ON u.id = c.user_id
@@ -264,7 +265,7 @@ ORDER BY c.id
 LIMIT @page_size::int;
 
 -- name: GetCommentWithUser :one
-SELECT c.id, c.task_id, c.kind, c.code, c.user_id, c.step_key, c.step_name, c.outcome, c.run_id, c.body, c.created_at,
+SELECT c.id, c.task_id, c.kind, c.code, c.user_id, c.step_key, c.step_name, c.outcome, c.run_id, c.body, c.created_at, c.by_orchestrator,
        u.github_login AS user_login, u.name AS user_name, u.avatar_url AS user_avatar_url
 FROM comments c
 LEFT JOIN users u ON u.id = c.user_id

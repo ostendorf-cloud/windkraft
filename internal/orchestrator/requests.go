@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package orchestrator
+
+import (
+	"context"
+	"errors"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/problem"
+	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
+)
+
+func budgetError(err error) error {
+	if errors.Is(err, usagestore.ErrInvalid) {
+		return problem.Invalid(problem.FieldWithDetail("body", gen.InvalidFormat, err.Error()))
+	}
+	return err
+}
+
+// Handle performs the writing request of an external session: the request
+// object of the generated server, with the reason of the header. A request
+// the table does not name is refused and writes no entry.
+func (g *Gate) Handle(ctx context.Context, request any, reason string) (status int, body any, err error) {
+	a, ok := actionOf(request)
+	if !ok {
+		return 0, nil, closed("This route is closed to the orchestrator.")
+	}
+	a.Reason, a.Source = reason, gen.SourceExternal
+	res, err := g.Perform(ctx, a)
+	if err != nil {
+		return 0, nil, err
+	}
+	return res.Status, res.Body, nil
+}
+
+// actionOf turns a request object into an action.
+func actionOf(request any) (Action, bool) {
+	switch r := request.(type) {
+	case gen.CreateTaskRequestObject:
+		return Action{Operation: opCreateTask, Body: deref(r.Body)}, true
+	case gen.CreateCommentRequestObject:
+		return Action{Operation: opCreateComment, TaskID: &r.TaskId, Body: deref(r.Body)}, true
+	case gen.UpdateTaskRequestObject:
+		return Action{Operation: opUpdateTask, TaskID: &r.TaskId, Body: deref(r.Body)}, true
+	case gen.SetTargetReleaseRequestObject:
+		return Action{Operation: opSetTargetRelease, Body: deref(r.Body)}, true
+	case gen.RespondToTaskRequestObject:
+		return Action{Operation: opRespondToTask, TaskID: &r.TaskId, Body: deref(r.Body)}, true
+	case gen.EscalateTaskRequestObject:
+		return Action{Operation: opEscalateTask, TaskID: &r.TaskId, Body: deref(r.Body)}, true
+	case gen.CancelTaskRequestObject:
+		return Action{Operation: opCancelTask, TaskID: &r.TaskId, Body: deref(r.Body)}, true
+	case gen.RetryTaskRequestObject:
+		return Action{Operation: opRetryTask, TaskID: &r.TaskId}, true
+	case gen.MoveTaskRequestObject:
+		return Action{Operation: opMoveTask, TaskID: &r.TaskId, Body: deref(r.Body)}, true
+	case gen.RebindTaskRequestObject:
+		return Action{Operation: opRebindTask, TaskID: &r.TaskId, Body: deref(r.Body)}, true
+	case gen.StartTaskAnywayRequestObject:
+		return Action{Operation: opStartTaskAnyway, TaskID: &r.TaskId}, true
+	case gen.StopRunRequestObject:
+		return Action{Operation: opStopRun, RunID: &r.RunId}, true
+	case gen.ReplaceWorkflowRequestObject:
+		return Action{Operation: opReplaceWorkflow, WorkflowID: &r.WorkflowId, Body: deref(r.Body)}, true
+	case gen.ReplaceBudgetsRequestObject:
+		return Action{Operation: opReplaceBudgets, Body: deref(r.Body)}, true
+	}
+	return Action{}, false
+}
+
+// deref returns the body, or nil without one.
+func deref[T any](v *T) any {
+	if v == nil {
+		return nil
+	}
+	return *v
+}

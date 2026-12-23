@@ -58,6 +58,11 @@ const families: Family[] = [
   { prefix: 'task.cancelReason', values: contract.cancelReasons },
   { prefix: 'activity.results.returnReason', values: contract.returnReasons },
   { prefix: 'activity.results.failureReason', values: contract.failureReasons },
+  { prefix: 'orchestrator.mode', values: contract.orchestratorModes },
+  { prefix: 'orchestrator.key', values: contract.orchestratorKeys },
+  { prefix: 'orchestrator.authority', values: contract.orchestratorAuthorityModes },
+  { prefix: 'orchestrator.state', values: contract.orchestratorEntryStates },
+  { prefix: 'orchestrator.noWayBack', values: contract.takeBackReasons },
 ]
 
 async function walk(dir: string): Promise<string[]> {

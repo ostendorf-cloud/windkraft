@@ -85,6 +85,9 @@ type Options struct {
 	// RunReadAuth checks the read token of an agent run. Without it a read
 	// token is treated like any other request without a session: 401.
 	RunReadAuth RunReadAuthenticator
+	// Orchestrator checks the token of the orchestrator and performs its writes.
+	// Without it a request with such a token is answered 401.
+	Orchestrator Orchestrator
 	// LoginLimiter limits the login routes per client address. The default
 	// allows 30 requests per minute.
 	LoginLimiter *auth.Limiter
@@ -158,7 +161,7 @@ func New(opts Options) (http.Handler, error) {
 	mux.HandleFunc("GET /readyz", readyz(opts.Database, opts.Lifecycle))
 
 	// The strict handler maps every error of an operation to a Problem.
-	si := gen.NewStrictHandlerWithOptions(opts.API, []gen.StrictMiddlewareFunc{withRequest}, gen.StrictHTTPServerOptions{
+	si := gen.NewStrictHandlerWithOptions(opts.API, []gen.StrictMiddlewareFunc{orchestratorWrites(opts.Orchestrator), withRequest}, gen.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  requestError,
 		ResponseErrorHandlerFunc: WriteProblem,
 	})
@@ -224,7 +227,7 @@ func New(opts Options) (http.Handler, error) {
 		corsMiddleware(opts.AllowedOrigins),
 		originMiddleware(opts.AllowedOrigins, route),
 		rateLimitMiddleware(opts.LoginLimiter, opts.ClientIPHeader, route),
-		sessionMiddleware(opts.Sessions, opts.Tokens, opts.RunnerAuth, opts.RunReadAuth, route),
+		sessionMiddleware(opts.Sessions, opts.Tokens, opts.RunnerAuth, opts.RunReadAuth, opts.Orchestrator, route),
 		bodyLimitMiddleware(opts.BodyReadTimeout),
 	), nil
 }

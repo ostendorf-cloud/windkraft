@@ -20,6 +20,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/initiative"
 	"github.com/ostendorf-cloud/windkraft/internal/message"
 	"github.com/ostendorf-cloud/windkraft/internal/notify"
+	"github.com/ostendorf-cloud/windkraft/internal/orchestrator"
 	"github.com/ostendorf-cloud/windkraft/internal/project"
 	"github.com/ostendorf-cloud/windkraft/internal/provideraccounts"
 	"github.com/ostendorf-cloud/windkraft/internal/push"
@@ -51,6 +52,8 @@ type (
 	notifyHandlers     = notify.Handlers
 	blockerHandlers    = blockers.Handlers
 	incomingHandlers   = incoming.Handlers
+
+	orchestratorHandlers = orchestrator.Handlers
 )
 
 // API implements the operations of the contract. The handlers of the domains
@@ -75,7 +78,9 @@ type API struct {
 	*notifyHandlers
 	*blockerHandlers
 	*incomingHandlers
+	*orchestratorHandlers
 	Server
+	gate *orchestrator.Gate
 
 	// enrollLimit counts the failed enrollments of an address, with the failed runner sign-ins.
 	enrollLimit    *auth.Limiter
@@ -115,6 +120,9 @@ func NewAPI(pool *pgxpool.Pool, authService *auth.Service, logger *slog.Logger, 
 		incomingHandlers:   incoming.NewHandlers(pool, incoming.New(incoming.Options{Engine: svc, Logger: logger})),
 		Server:             Server{Auth: authService},
 	}
+	// The gate reads runs and budgets through the API, so it follows the options.
+	api.gate = orchestrator.NewGate(svc, workflows, api, api, logger)
+	api.orchestratorHandlers = orchestrator.NewHandlers(api.gate)
 	api.runnerHandlers.SetDeleter(svc)
 	api.hostHandlers.SetDeleter(svc)
 	api.SetLoginStore(api.loginHandlers)
@@ -123,6 +131,9 @@ func NewAPI(pool *pgxpool.Pool, authService *auth.Service, logger *slog.Logger, 
 	}
 	return api, nil
 }
+
+// Orchestrator returns the gate of the orchestrator, for the router.
+func (a *API) Orchestrator() *orchestrator.Gate { return a.gate }
 
 // APIOption changes the API NewAPI builds.
 type APIOption func(*API)

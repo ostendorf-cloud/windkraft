@@ -161,6 +161,7 @@ const (
 	keySession
 	keyRun
 	keyAPIToken
+	keyOrchestrator
 )
 
 // WithUser returns a context that carries the signed-in user.
@@ -189,6 +190,18 @@ func SessionIDFrom(ctx context.Context) (uuid.UUID, bool) {
 // token made the request. Such a request has no user.
 func WithRunID(ctx context.Context, id uuid.UUID) context.Context {
 	return context.WithValue(ctx, keyRun, id)
+}
+
+// WithOrchestrator marks a request made with the token of the orchestrator.
+// Such a request has no user.
+func WithOrchestrator(ctx context.Context) context.Context {
+	return context.WithValue(ctx, keyOrchestrator, true)
+}
+
+// IsOrchestrator reports whether the token of the orchestrator made the request.
+func IsOrchestrator(ctx context.Context) bool {
+	v, _ := ctx.Value(keyOrchestrator).(bool)
+	return v
 }
 
 // RunIDFrom returns the ID of the run whose read token made the request.

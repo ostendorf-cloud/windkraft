@@ -99,10 +99,10 @@ func fillDependencies(ctx context.Context, q *sqlcgen.Queries, out *gen.Task) er
 	return nil
 }
 
-// setDependencies replaces the links of a task of a person with the list. A
+// setDependencies replaces the links of a task with the list of the actor. A
 // link that stays keeps its author and its waiver. A refused link fails the
 // whole change.
-func setDependencies(ctx context.Context, tx *engine.Tx, row sqlcgen.Task, list []uuid.UUID) error {
+func setDependencies(ctx context.Context, tx *engine.Tx, actor engine.Actor, row sqlcgen.Task, list []uuid.UUID) error {
 	existing, err := tx.Queries().ListDependencyIDs(ctx, row.ID)
 	if err != nil {
 		return fmt.Errorf("list dependencies: %w", err)
@@ -118,7 +118,7 @@ func setDependencies(ctx context.Context, tx *engine.Tx, row sqlcgen.Task, list 
 			remove = append(remove, id)
 		}
 	}
-	_, refused, err := tx.ChangeDependencies(ctx, row, add, remove, engine.CreatorUser)
+	_, refused, err := tx.ChangeDependencies(ctx, row, add, remove, actor.Creator())
 	if err != nil {
 		return err
 	}

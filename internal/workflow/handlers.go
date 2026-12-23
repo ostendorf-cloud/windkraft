@@ -232,31 +232,21 @@ func (h *Handlers) GetWorkflow(ctx context.Context, req gen.GetWorkflowRequestOb
 func (h *Handlers) ReplaceWorkflow(ctx context.Context, req gen.ReplaceWorkflowRequestObject) (gen.ReplaceWorkflowResponseObject, error) {
 	var out gen.Workflow
 	err := db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
-		if err := lockAccounts(ctx, q); err != nil {
-			return err
-		}
-		if err := h.replace(ctx, q, req.WorkflowId, *req.Body); err != nil {
-			return err
-		}
 		var err error
-		out, err = h.read(ctx, q, req.WorkflowId)
+		out, err = h.ReplaceIn(ctx, q, req.WorkflowId, *req.Body)
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
-	// A task that stands on a step whose key is gone needs attention with the
-	// reason step_missing. The scheduler repeats this check on every tick.
-	if h.onReplaced != nil {
-		if err := h.onReplaced(ctx, req.WorkflowId); err != nil {
-			h.logger.ErrorContext(ctx, "check the steps of the tasks", "workflow_id", req.WorkflowId, "error", err)
-		}
-	}
-	h.bus.Publish(events.Event{Kind: events.KindWorkflow, ID: out.Id})
+	h.Replaced(ctx, req.WorkflowId)
 	return gen.ReplaceWorkflow200JSONResponse(out), nil
 }
 
 func (h *Handlers) replace(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, body gen.WorkflowReplace) error {
+	if err := lockAccounts(ctx, q); err != nil {
+		return err
+	}
 	current, err := q.LockWorkflow(ctx, id)
 	if db.IsNoRows(err) {
 		return problem.ErrNotFound
@@ -304,6 +294,33 @@ func (h *Handlers) replace(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID
 		revision = &added
 	}
 	return updateWorkflow(ctx, q, id, name, v.settings.replace(text, own), revision)
+}
+
+// ReplaceIn replaces a workflow inside the transaction of the caller and
+// returns it. The caller then calls Replaced after the commit.
+func (h *Handlers) ReplaceIn(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, body gen.WorkflowReplace) (gen.Workflow, error) {
+	if err := h.replace(ctx, q, id, body); err != nil {
+		return gen.Workflow{}, err
+	}
+	return h.read(ctx, q, id)
+}
+
+// Read returns one workflow.
+func (h *Handlers) Read(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (gen.Workflow, error) {
+	return h.read(ctx, q, id)
+}
+
+// Replaced runs what follows a committed replace: the tasks on a removed step
+// are checked and the change is published.
+func (h *Handlers) Replaced(ctx context.Context, id uuid.UUID) {
+	// A task that stands on a step whose key is gone needs attention with the
+	// reason step_missing. The scheduler repeats this check on every tick.
+	if h.onReplaced != nil {
+		if err := h.onReplaced(ctx, id); err != nil {
+			h.logger.ErrorContext(ctx, "check the steps of the tasks", "workflow_id", id, "error", err)
+		}
+	}
+	h.bus.Publish(events.Event{Kind: events.KindWorkflow, ID: id})
 }
 
 // ExportWorkflow returns the workflow as YAML in the shape of WorkflowWrite.

@@ -51,19 +51,20 @@ type Check struct {
 }
 
 type Comment struct {
-	ID           uuid.UUID
-	TaskID       uuid.UUID
-	Kind         string
-	UserID       *uuid.UUID
-	StepKey      *string
-	StepName     *string
-	Outcome      *string
-	RunID        *uuid.UUID
-	Body         string
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
-	Code         *string
-	ReturnReason *string
+	ID             uuid.UUID
+	TaskID         uuid.UUID
+	Kind           string
+	UserID         *uuid.UUID
+	StepKey        *string
+	StepName       *string
+	Outcome        *string
+	RunID          *uuid.UUID
+	Body           string
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+	Code           *string
+	ReturnReason   *string
+	ByOrchestrator bool
 }
 
 type HeldTask struct {
@@ -130,6 +131,7 @@ type HumanRequest struct {
 	AnsweredByUserID *uuid.UUID
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
+	ByOrchestrator   bool
 }
 
 type HumanRequestQuestion struct {
@@ -332,6 +334,48 @@ type NotificationDelivery struct {
 	UpdatedAt          time.Time
 	ReleasedAt         *time.Time
 	MergedInto         *uuid.UUID
+}
+
+type Orchestrator struct {
+	ID              uuid.UUID
+	Singleton       bool
+	Mode            string
+	TokenHash       []byte
+	TokenCreatedAt  *time.Time
+	TokenCreatedBy  *uuid.UUID
+	TokenLastUsedAt *time.Time
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+}
+
+type OrchestratorAuthority struct {
+	ID        uuid.UUID
+	Key       string
+	Mode      string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+type OrchestratorLog struct {
+	ID         uuid.UUID
+	Source     string
+	Key        string
+	Operation  string
+	TaskID     *uuid.UUID
+	WorkflowID *uuid.UUID
+	RunID      *uuid.UUID
+	Request    []byte
+	Dedupe     []byte
+	Before     []byte
+	Result     []byte
+	Reason     string
+	State      string
+	Detail     *string
+	DecidedBy  *uuid.UUID
+	DecidedAt  *time.Time
+	Comment    *string
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
 }
 
 type Project struct {

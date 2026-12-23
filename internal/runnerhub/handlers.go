@@ -292,6 +292,9 @@ func (h *Handlers) getRun(ctx context.Context, id uuid.UUID) (gen.Run, error) {
 	}), nil
 }
 
+// Run returns one run.
+func (h *Handlers) Run(ctx context.Context, id uuid.UUID) (gen.Run, error) { return h.getRun(ctx, id) }
+
 // StopRun asks the engine to stop a run and returns the run.
 func (h *Handlers) StopRun(ctx context.Context, req gen.StopRunRequestObject) (gen.StopRunResponseObject, error) {
 	if h.stopper == nil {

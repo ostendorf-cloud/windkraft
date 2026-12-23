@@ -579,20 +579,38 @@ func (r *ReportsHandler) CheckRepeating(ctx context.Context, checkID uuid.UUID, 
 // StopRunByUser asks the runner to stop a live run. The run ends with the
 // finished frame, and the task then needs attention with the reason stopped.
 func (s *Service) StopRunByUser(ctx context.Context, runID uuid.UUID) error {
-	run, err := sqlcgen.New(s.pool).GetRunRunner(ctx, runID)
+	send, err := s.stopRunSender(ctx, sqlcgen.New(s.pool), runID)
+	if err != nil {
+		return err
+	}
+	return send(ctx)
+}
+
+// StopRun checks inside the transaction that the run can be stopped and returns
+// what sends the frame. The caller calls it after the commit.
+func (t *Tx) StopRun(ctx context.Context, runID uuid.UUID) (func(context.Context) error, error) {
+	return t.s.stopRunSender(ctx, t.q, runID)
+}
+
+func (s *Service) stopRunSender(ctx context.Context, q *sqlcgen.Queries, runID uuid.UUID) (func(context.Context) error, error) {
+	run, err := q.GetRunRunner(ctx, runID)
 	if db.IsNoRows(err) {
-		return problem.ErrNotFound
+		return nil, problem.ErrNotFound
 	}
 	if err != nil {
-		return fmt.Errorf("look up run: %w", err)
+		return nil, fmt.Errorf("look up run: %w", err)
 	}
 	if run.State != "starting" && run.State != "running" {
-		return problem.InvalidState("The run is not running")
+		return nil, problem.InvalidState("The run is not running")
 	}
 	if s.hub == nil {
-		return problem.InvalidState("No runner is connected")
+		return nil, problem.InvalidState("No runner is connected")
 	}
-	if err := s.hub.StopRun(ctx, run.RunnerID, runID); err != nil {
+	return func(ctx context.Context) error { return s.sendStop(ctx, run.RunnerID, runID) }, nil
+}
+
+func (s *Service) sendStop(ctx context.Context, runnerID, runID uuid.UUID) error {
+	if err := s.hub.StopRun(ctx, runnerID, runID); err != nil {
 		if errors.Is(err, ErrRunnerGone) {
 			return problem.InvalidState("The runner of the run is not connected")
 		}

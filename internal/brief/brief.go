@@ -69,14 +69,17 @@ type Outcome struct {
 
 // Comment is one comment of the task.
 type Comment struct {
-	Kind     string // comment, result, response or system
-	Code     string // the code of a system note
-	User     string // the login of the person, for comment and response
-	StepKey  string
-	StepName string
-	Outcome  string
-	Body     string
-	At       time.Time
+	Kind string // comment, result, response or system
+	Code string // the code of a system note
+	User string // the login of the person, for comment and response
+	// ByOrchestrator marks a comment or answer of the orchestrator, so that an
+	// agent does not take it for one of a person.
+	ByOrchestrator bool
+	StepKey        string
+	StepName       string
+	Outcome        string
+	Body           string
+	At             time.Time
 }
 
 // Round is a set of questions that a person answered.
@@ -122,8 +125,12 @@ type ReturnReason struct {
 	Repeated string
 }
 
-// PersonReason says that a person chose Retry or moved the task, so the step
-// runs again.
+// OrchestratorName is what stands for the orchestrator where a person is named
+// by their login. No login has a space.
+const OrchestratorName = "the orchestrator"
+
+// PersonReason says that a person, or the orchestrator, chose Retry or moved the
+// task, so the step runs again.
 type PersonReason struct {
 	Login string
 	// Moved is true for a move to the step, false for a Retry.
@@ -440,6 +447,14 @@ func prepare(in Input) view {
 	return v
 }
 
+// Who is the login as the start of a sentence.
+func (a acted) Who() string {
+	if a.Login == OrchestratorName {
+		return "The orchestrator"
+	}
+	return a.Login
+}
+
 // actedOf cuts each comment of a Retry or Move, and leaves out the oldest when
 // all of them together are too large.
 func actedOf(p *PersonReason) *acted {
@@ -568,11 +583,15 @@ func (t TaskLine) Day() string { return t.At.UTC().Format("2006-01-02 15:04") }
 
 func headerOf(c Comment) string {
 	var parts []string
+	author := oneLine(c.User)
+	if c.ByOrchestrator {
+		author = OrchestratorName
+	}
 	switch c.Kind {
 	case "comment":
-		parts = append(parts, "Comment of "+oneLine(c.User))
+		parts = append(parts, "Comment of "+author)
 	case "response":
-		parts = append(parts, "Answer of "+oneLine(c.User))
+		parts = append(parts, "Answer of "+author)
 	default:
 		parts = append(parts, "Result")
 	}

@@ -52,38 +52,49 @@ func versionParts(v string) []int {
 // SetTargetRelease plans tasks for a release or takes them out of it. It
 // changes every named task or none.
 func (h *Handlers) SetTargetRelease(ctx context.Context, req gen.SetTargetReleaseRequestObject) (gen.SetTargetReleaseResponseObject, error) {
-	ids := slices.Clone(req.Body.TaskIds)
-	slices.SortFunc(ids, func(a, b uuid.UUID) int { return cmp.Compare(a.String(), b.String()) })
-	ids = slices.Compact(ids)
-
 	var items []gen.TaskSummary
 	err := h.svc.Do(ctx, func(tx *engine.Tx) error {
-		q := tx.Queries()
-		locked, err := q.LockTasksForRelease(ctx, ids)
-		if err != nil {
-			return fmt.Errorf("lock tasks: %w", err)
-		}
-		if len(locked) != len(ids) {
-			return problem.ErrNotFound
-		}
-		if err := q.SetTargetRelease(ctx, sqlcgen.SetTargetReleaseParams{TaskIds: ids, TargetRelease: req.Body.TargetRelease}); err != nil {
-			return fmt.Errorf("set the target release: %w", err)
-		}
-		rows, err := q.ListTasksByIDs(ctx, ids)
-		if err != nil {
-			return fmt.Errorf("list tasks: %w", err)
-		}
-		items = make([]gen.TaskSummary, 0, len(rows))
-		for _, r := range rows {
-			tx.TaskChanged(r)
-			items = append(items, summary(r))
-		}
-		return attachLinks(ctx, q, refs(items)...)
+		var err error
+		items, err = SetRelease(ctx, tx, req.Body.TaskIds, req.Body.TargetRelease)
+		return err
 	})
 	if err != nil {
 		return nil, err
 	}
 	return gen.SetTargetRelease200JSONResponse{Items: items}, nil
+}
+
+// SortedIDs returns the IDs once each, in the order the rows are locked.
+func SortedIDs(ids []uuid.UUID) []uuid.UUID {
+	out := slices.Clone(ids)
+	slices.SortFunc(out, func(a, b uuid.UUID) int { return cmp.Compare(a.String(), b.String()) })
+	return slices.Compact(out)
+}
+
+// SetRelease plans every named task for the release, or none.
+func SetRelease(ctx context.Context, tx *engine.Tx, taskIDs []uuid.UUID, release *string) ([]gen.TaskSummary, error) {
+	ids := SortedIDs(taskIDs)
+	q := tx.Queries()
+	locked, err := q.LockTasksForRelease(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("lock tasks: %w", err)
+	}
+	if len(locked) != len(ids) {
+		return nil, problem.ErrNotFound
+	}
+	if err := q.SetTargetRelease(ctx, sqlcgen.SetTargetReleaseParams{TaskIds: ids, TargetRelease: release}); err != nil {
+		return nil, fmt.Errorf("set the target release: %w", err)
+	}
+	rows, err := q.ListTasksByIDs(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("list tasks: %w", err)
+	}
+	items := make([]gen.TaskSummary, 0, len(rows))
+	for _, r := range rows {
+		tx.TaskChanged(r)
+		items = append(items, summary(r))
+	}
+	return items, attachLinks(ctx, q, refs(items)...)
 }
 
 func projectMustExist(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) error {

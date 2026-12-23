@@ -85,6 +85,9 @@ const groups = computed(() => [
                 <UiBadge v-if="link.created_by === 'agent'" variant="secondary">
                   {{ t('dependencies.byAgent') }}
                 </UiBadge>
+                <UiBadge v-if="link.created_by === 'orchestrator'" variant="secondary">
+                  {{ t('dependencies.byOrchestrator') }}
+                </UiBadge>
                 <UiBadge v-if="link.waived" variant="outline">{{ t('dependencies.waived') }}</UiBadge>
               </span>
             </div>

@@ -1032,3 +1032,54 @@ func TestDecideDoesNotChangeItsInput(t *testing.T) {
 		t.Errorf("input changed: %+v", tk)
 	}
 }
+
+func TestTakeBack(t *testing.T) {
+	t.Parallel()
+	back := func() engine.Command {
+		c := cmd(engine.CmdTakeBack)
+		user := uuid.New()
+		c.StepKey, c.Comment, c.UserID = "plan", "Not like this.", &user
+		return c
+	}
+	for _, tc := range []struct {
+		name          string
+		task          engine.Task
+		stops, cancel bool
+	}{
+		{"a running run stops", task("active", "implement", "running"), true, false},
+		{"a pending check is canceled", task("active", "ci", "checking"), false, true},
+		{"an exhausted visit limit starts anew", func() engine.Task {
+			tk := task("needs_attention", "review", "")
+			tk.AttentionReason = sp("visit_limit")
+			tk.Visits["plan"], tk.Visits["review"], tk.Failures["plan"] = 9, 2, 3
+			return tk
+		}(), false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ch := decide(t, tc.task, flow(), back())
+			at(t, ch, "plan", "waiting")
+			if (ch.Effects.StopRun != nil) != tc.stops || (ch.Effects.CancelCheck != nil) != tc.cancel {
+				t.Errorf("effects = %+v", ch.Effects)
+			}
+			if ch.Task.Visits["plan"] != 1 || ch.Task.Failures["plan"] != 0 {
+				t.Errorf("counters = %v %v", ch.Task.Visits, ch.Task.Failures)
+			}
+			if !slices.ContainsFunc(ch.Effects.Comments, func(c engine.NewComment) bool { return c.Body == "Not like this." && c.UserID != nil }) {
+				t.Errorf("comments = %+v", ch.Effects.Comments)
+			}
+		})
+	}
+	for name, change := range map[string]func(*engine.Command, *engine.Task){
+		"no comment":    func(c *engine.Command, _ *engine.Task) { c.Comment = " " },
+		"no agent step": func(c *engine.Command, _ *engine.Task) { c.StepKey = "plan_ok" },
+		"a done task":   func(_ *engine.Command, tk *engine.Task) { tk.State = "done" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, tk := back(), task("active", "implement", "waiting")
+			change(&c, &tk)
+			if _, err := engine.Decide(tk, flow(), c); err == nil {
+				t.Error("accepted")
+			}
+		})
+	}
+}

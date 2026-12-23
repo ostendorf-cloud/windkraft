@@ -266,7 +266,7 @@ SELECT scheduler_paused, suggestion_project_tool, suggestion_project_prompt, sug
 FROM settings WHERE singleton;
 
 -- name: ListRecentComments :many
-SELECT c.id, c.kind, c.code, c.step_key, c.step_name, c.outcome, c.body, c.created_at, u.github_login AS user_login
+SELECT c.id, c.kind, c.code, c.step_key, c.step_name, c.outcome, c.body, c.created_at, c.by_orchestrator, u.github_login AS user_login
 FROM comments c
 LEFT JOIN users u ON u.id = c.user_id
 WHERE c.task_id = @task_id

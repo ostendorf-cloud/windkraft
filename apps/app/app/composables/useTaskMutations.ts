@@ -2,11 +2,12 @@
 
 import { useMutation, useQueryCache } from '@pinia/colada'
 import type { Schemas } from '@windkraft/api-client'
+import type { Performed } from '~/utils/performed'
 
 /** The body of a successful answer. The client throws for every failure. */
-function body<T>(result: { data?: T }): T {
+function body<T>(result: { data?: T }): Performed<T> {
   if (result.data === undefined) throw new Error('The API answered without a body')
-  return result.data
+  return result.data as Performed<T>
 }
 
 /**

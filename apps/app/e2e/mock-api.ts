@@ -10,6 +10,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { components } from '@windkraft/api-client'
 import { createAdmin, type HostScenario } from './mock-admin.ts'
 import { buildingInitiative, createInitiatives } from './mock-initiatives.ts'
+import { createOrchestrator } from './mock-orchestrator.ts'
 import { allReleaseList, inRelease, publish, releaseDetail, releaseList } from './mock-releases.ts'
 import { createSessions, ids as sessionIds } from './mock-sessions.ts'
 
@@ -630,6 +631,7 @@ function fresh(): State {
       id: id(4000 + n),
       task_id: id(101),
       kind: 'system',
+      by_orchestrator: false,
       body,
       created_at: `2026-12-17T09:${String(n).padStart(2, '0')}:00Z`,
     } satisfies Schemas['Comment']
@@ -709,6 +711,7 @@ let otherUser = false
 const sessions = createSessions({ cookieName })
 
 const initiatives = createInitiatives()
+const orchestrator = createOrchestrator(user)
 
 const admin = createAdmin({
   project,
@@ -755,6 +758,7 @@ function closeAsDuplicate(t: Schemas['Task'], original: Schemas['Task']) {
     id: id(state.nextId++),
     task_id: original.id,
     kind: 'system',
+    by_orchestrator: false,
     code: 'reported_again',
     body: `#${t.number}: ${t.title}\n\nThe list repeats the last row.`,
     created_at: new Date().toISOString(),
@@ -935,6 +939,7 @@ function respond(t: Schemas['Task'], input: Schemas['HumanResponse']): Answer {
     id: id(state.nextId++),
     task_id: t.id,
     kind: 'response',
+    by_orchestrator: false,
     user,
     step_key: t.step_key ?? null,
     step_name: workflow.steps.find((s) => s.key === t.step_key)?.name ?? null,
@@ -1154,6 +1159,8 @@ function route(
   }
   if (path === '/v1/messages' && method === 'GET')
     return { status: 200, body: { items: [], next_cursor: null } }
+  const orchestratorAnswer = orchestrator.route(method, path, url.searchParams, input)
+  if (orchestratorAnswer) return orchestratorAnswer
   const initiativeAnswer = initiatives.route(method, path, input, url.searchParams)
   if (initiativeAnswer) return initiativeAnswer
   const adminAnswer = admin.route(method, path, url, input, raw)
@@ -1387,6 +1394,7 @@ function route(
         id: id(state.nextId++),
         task_id: found.id,
         kind: 'comment',
+        by_orchestrator: false,
         user,
         body: String(input.body ?? ''),
         created_at: new Date().toISOString(),
@@ -1444,6 +1452,7 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     state = fresh()
     admin.reset()
     initiatives.reset()
+    orchestrator.reset()
     otherUser = false
     sessions.reset()
     instance = { ...noInstance }
@@ -1486,6 +1495,11 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
       label: url.searchParams.get('label'),
       color: url.searchParams.get('color'),
     }
+    response.writeHead(204).end()
+    return
+  }
+  if (url.pathname === '/__mock/orchestrator' && method === 'POST') {
+    orchestrator.fill()
     response.writeHead(204).end()
     return
   }

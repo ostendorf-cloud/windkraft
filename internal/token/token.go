@@ -26,6 +26,9 @@ const PersonalPrefix = "wkp_"
 // run, so a leaked one is easy to find and to tell from a runner token.
 const ReadPrefix = "wkt_"
 
+// OrchestratorPrefix marks the token of the orchestrator.
+const OrchestratorPrefix = "wko_"
+
 // entropyBytes is the size of the random part: 256 bits.
 const entropyBytes = 32
 
