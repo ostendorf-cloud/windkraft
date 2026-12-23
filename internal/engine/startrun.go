@@ -290,15 +290,24 @@ func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcg
 		return "", fmt.Errorf("load the last finished run of the step: %w", err)
 	}
 	in.TaskURL = s.TaskURL(task.ID)
-	if ret, ok := returnOf(comments, steps, step.Key); ok {
+	if person, ok := personReturn(comments, steps); ok {
+		in.Person = &person
+	}
+	open := withoutOwnBlocked(comments, step.Key)
+	if ret, ok := returnOf(open, steps, step.Key); ok {
 		in.Return = &brief.ReturnReason{
-			StepName: ret.From.Name, Outcome: ret.Comment.Outcome, Body: ret.Comment.Body, At: ret.Comment.At, Repeated: ret.Repeated,
+			StepName: ret.From.Name, Outcome: ret.Comment.Outcome, Body: ret.Comment.Body, At: ret.Comment.At,
+			// From the full list: a blocked result of the step ends an older error.
+			Repeated: lastRunError(comments, step.Key),
 		}
 		if ret.FromType == gen.StepTypeCheck {
 			in.Return.PullRequestURL = in.PullRequestURL
 		}
 	} else {
 		in.LastError = lastRunError(comments, step.Key)
+		if outdated, ok := outdatedReturn(open, steps, step.Key); ok {
+			in.Outdated = &outdated
+		}
 	}
 	for _, r := range readonly {
 		in.ReadonlyRepositories = append(in.ReadonlyRepositories, r.URL)

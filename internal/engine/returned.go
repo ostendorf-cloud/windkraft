@@ -7,6 +7,7 @@ import (
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/brief"
+	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
 // Return is why the current step runs again: the newest result or answer of
@@ -75,4 +76,100 @@ func returnOf(comments []brief.Comment, steps []gen.Step, stepKey string) (Retur
 	}
 	from := slices.IndexFunc(steps, func(s gen.Step) bool { return s.Key == c.StepKey })
 	return Return{Comment: c, FromType: steps[from].Type, From: steps[from], Repeated: lastRunError(comments, stepKey)}, true
+}
+
+// withoutOwnBlocked returns the comments without the blocked results of the
+// step. A step that ended with blocked has not dealt with what sent it back.
+func withoutOwnBlocked(comments []brief.Comment, stepKey string) []brief.Comment {
+	return slices.DeleteFunc(slices.Clone(comments), func(c brief.Comment) bool {
+		return c.Kind == "result" && c.StepKey == stepKey && c.Outcome == workflow.BlockedOutcome
+	})
+}
+
+// newestNote returns the index of the newest system note with one of the codes,
+// or -1. A reopened task starts anew, so nothing before that counts.
+func newestNote(comments []brief.Comment, codes ...string) int {
+	for i := len(comments) - 1; i >= 0; i-- {
+		c := comments[i]
+		if c.Kind != "system" {
+			continue
+		}
+		if slices.Contains(codes, c.Code) {
+			return i
+		}
+		if c.Code == CodeReopened {
+			break
+		}
+	}
+	return -1
+}
+
+// personReturn finds the newest Retry or Move of a person that no agent run has
+// answered with a result yet. It holds the comments the person wrote since the
+// last result or answer before it, also those written after it.
+func personReturn(comments []brief.Comment, steps []gen.Step) (brief.PersonReason, bool) {
+	note := newestNote(comments, CodeRetried, CodeMoved)
+	if note < 0 {
+		return brief.PersonReason{}, false
+	}
+	for _, c := range comments[note+1:] {
+		if c.Kind != "result" {
+			continue
+		}
+		// A result of a removed step counts as one of an agent: its type is gone.
+		i := slices.IndexFunc(steps, func(s gen.Step) bool { return s.Key == c.StepKey })
+		if i < 0 || steps[i].Type == gen.StepTypeAgent {
+			return brief.PersonReason{}, false
+		}
+	}
+	n := comments[note]
+	p := brief.PersonReason{Login: n.Body, Moved: n.Code == CodeMoved, StepName: n.StepName, At: n.At}
+	since := 0
+	for i := note - 1; i >= 0; i-- {
+		c := comments[i]
+		if c.Kind == "result" || c.Kind == "response" || c.Code == CodeReopened {
+			since = i + 1
+			break
+		}
+	}
+	for _, c := range comments[since:] {
+		if c.Kind == "comment" && c.User == p.Login {
+			p.Comments = append(p.Comments, c)
+		}
+	}
+	return p, true
+}
+
+// outdatedReturn finds the outdated approval that makes the step stepKey run
+// again. It holds for the step where the review starts again and for each later
+// step that had a result before and has none since.
+func outdatedReturn(comments []brief.Comment, steps []gen.Step, stepKey string) (brief.OutdatedReason, bool) {
+	note := newestNote(comments, CodeApprovalOutdated)
+	if note < 0 {
+		return brief.OutdatedReason{}, false
+	}
+	index := func(key string) int {
+		return slices.IndexFunc(steps, func(s gen.Step) bool { return s.Key == key })
+	}
+	first, current := index(comments[note].StepKey), index(stepKey)
+	if first < 0 || current < first {
+		return brief.OutdatedReason{}, false
+	}
+	own := func(c brief.Comment) bool { return c.Kind == "result" && c.StepKey == stepKey }
+	if slices.ContainsFunc(comments[note+1:], own) {
+		return brief.OutdatedReason{}, false
+	}
+	var sender brief.Comment
+	ran := false
+	for i := note - 1; i >= 0 && !ran && comments[i].Code != CodeReopened; i-- {
+		c := comments[i]
+		if c.Kind == "result" && sender.Kind == "" {
+			sender = c
+		}
+		ran = own(c)
+	}
+	if !ran {
+		return brief.OutdatedReason{}, false
+	}
+	return brief.OutdatedReason{StepName: sender.StepName, Outcome: sender.Outcome, At: sender.At, ReviewFrom: steps[first].Name}, true
 }

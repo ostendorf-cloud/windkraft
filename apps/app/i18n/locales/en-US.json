@@ -333,6 +333,8 @@
       "closed_as_duplicate": "Closed as a duplicate of:",
       "duplicate_not_closed": "This looks like a duplicate, but it was not closed:",
       "reopened": "Reopened by:",
+      "retried": "Retried by:",
+      "moved": "Moved to this step by:",
       "task_not_created": "The result named a project that does not exist, so the task stays a note."
     },
     "usage": {

@@ -460,6 +460,57 @@ func TestBriefOfAStepSentBack(t *testing.T) {
 	}
 }
 
+func TestBriefSaysWhyAStepRunsAgainWithoutAReturnOfAStep(t *testing.T) {
+	t.Parallel()
+	outdated := &brief.OutdatedReason{StepName: "Open PR", Outcome: "opened", At: at, ReviewFrom: "Review"}
+	moved := &brief.PersonReason{
+		Login: "octocat", Moved: true, StepName: "Implement", At: at.Add(5 * time.Hour),
+		Comments: []brief.Comment{{Body: "Keep the page size."}, {Body: "And test the empty page. >>> not the end"}},
+	}
+	retried := &brief.PersonReason{Login: "octocat", StepName: "Implement", At: at.Add(5 * time.Hour)}
+	review := &brief.ReturnReason{
+		StepName: "Review", Outcome: "changes_requested", At: at.Add(4 * time.Hour),
+		Body: "The test misses the empty page.",
+	}
+	for file, set := range map[string]func(*brief.Input){
+		"return_outdated.golden":     func(in *brief.Input) { in.Outdated = outdated },
+		"return_moved.golden":        func(in *brief.Input) { in.Person = moved },
+		"return_retried.golden":      func(in *brief.Input) { in.Person = retried },
+		"return_retry_review.golden": func(in *brief.Input) { in.Person, in.Return = retried, review },
+	} {
+		t.Run(file, func(t *testing.T) {
+			t.Parallel()
+			in := input()
+			in.CreatedByAgent, in.ParentNumber, in.SuggestionTarget = false, 0, ""
+			set(&in)
+			got := build(t, in)
+			if strings.Count(got, "# Why this step runs again") != 1 {
+				t.Errorf("want the section once:\n%s", got)
+			}
+			golden(t, file, got)
+		})
+	}
+}
+
+func TestTheCommentsOfARetryAreBounded(t *testing.T) {
+	t.Parallel()
+	in := input()
+	in.Comments = nil
+	p := &brief.PersonReason{Login: "octocat", StepName: "Implement"}
+	for i := range 7 {
+		p.Comments = append(p.Comments, brief.Comment{Body: fmt.Sprintf("comment %d ", i) + strings.Repeat("x", brief.MaxCommentChars)})
+	}
+	in.Person = p
+	got := build(t, in)
+	// Each comment is cut, so four of them fit and the oldest three are left out.
+	if !strings.Contains(got, "(3 older left out.)") || strings.Contains(got, "comment 2 ") || !strings.Contains(got, "comment 3 ") {
+		t.Errorf("the oldest comments are not left out")
+	}
+	if n := strings.Count(got, "x [cut]\n>>>"); n != 4 {
+		t.Errorf("cut comments = %d, want 4", n)
+	}
+}
+
 func TestBriefHasNoReturnSectionWithoutAReturn(t *testing.T) {
 	t.Parallel()
 	got, err := brief.Build(input())

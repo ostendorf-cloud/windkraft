@@ -27,6 +27,8 @@ export const codesWithDetail: readonly string[] = [
   'duplicate_not_closed',
   'reopened',
   'task_not_created',
+  'retried',
+  'moved',
 ]
 
 const attentionPrefix = 'needs_attention.'

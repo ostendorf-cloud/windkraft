@@ -122,6 +122,30 @@ type ReturnReason struct {
 	Repeated string
 }
 
+// PersonReason says that a person chose Retry or moved the task, so the step
+// runs again.
+type PersonReason struct {
+	Login string
+	// Moved is true for a move to the step, false for a Retry.
+	Moved bool
+	// StepName is the step the person put the task on.
+	StepName string
+	At       time.Time
+	// Comments are what the person wrote about it, oldest first.
+	Comments []Comment
+}
+
+// OutdatedReason says that the server dropped the approvals, so the step runs
+// again although no step sent the task back.
+type OutdatedReason struct {
+	// StepName, Outcome and At are of the result that left the changed branch.
+	StepName string
+	Outcome  string
+	At       time.Time
+	// ReviewFrom is the step where the review starts again.
+	ReviewFrom string
+}
+
 // CutOff says that the time limit stopped an earlier run of the step.
 type CutOff struct {
 	// OtherRunner is true when that run was on another runner than this one, so
@@ -187,6 +211,12 @@ type Input struct {
 	// Return is why the step runs again, when another step sent the task back.
 	// It does not depend on Resume: a fresh session needs it too.
 	Return *ReturnReason
+	// Outdated is why the step runs again after an outdated approval. The server
+	// sets it only without a Return.
+	Outdated *OutdatedReason
+	// Person is the Retry or Move that started this run. It stands next to
+	// Return or Outdated.
+	Person *PersonReason
 	// LastError is why the last run of this step failed, when no other step
 	// sent the task back: a repeat, or a Retry by a person.
 	LastError string
@@ -244,6 +274,8 @@ type view struct {
 	IsWork      bool
 	TimeLimit   string
 	Back        *ReturnReason
+	Acted       *acted
+	Outdated    *OutdatedReason
 	// Reported are the newest reports of the task, oldest first.
 	// ReportedLeftOut counts the older ones.
 	Reported        []string
@@ -252,6 +284,13 @@ type view struct {
 	// many questions did not.
 	Asked   []round
 	Omitted int
+}
+
+// acted is a PersonReason cut to its bounds.
+type acted struct {
+	PersonReason
+	Bodies  []string
+	LeftOut int
 }
 
 type round struct {
@@ -312,6 +351,13 @@ func prepare(in Input) view {
 		r.Repeated = cut(r.Repeated, MaxCommentChars)
 		v.Back = &r
 	}
+
+	if in.Outdated != nil {
+		o := *in.Outdated
+		o.StepName, o.Outcome, o.ReviewFrom = oneLine(o.StepName), oneLine(o.Outcome), oneLine(o.ReviewFrom)
+		v.Outdated = &o
+	}
+	v.Acted = actedOf(in.Person)
 
 	v.LastError = cut(in.LastError, MaxCommentChars)
 
@@ -389,6 +435,28 @@ func prepare(in Input) view {
 	}
 	v.Asked, v.Omitted = fit(in.Rounds)
 	return v
+}
+
+// actedOf cuts each comment of a Retry or Move, and leaves out the oldest when
+// all of them together are too large.
+func actedOf(p *PersonReason) *acted {
+	if p == nil {
+		return nil
+	}
+	a := &acted{PersonReason: *p}
+	a.Login, a.StepName = oneLine(a.Login), oneLine(a.StepName)
+	total := 0
+	for _, c := range slices.Backward(p.Comments) {
+		body := cut(c.Body, MaxCommentChars)
+		total += len(body)
+		if total > MaxHumanChars {
+			a.LeftOut++
+			continue
+		}
+		a.Bodies = append(a.Bodies, body)
+	}
+	slices.Reverse(a.Bodies)
+	return a
 }
 
 // timeLimit writes a time limit in minutes when it is a whole number of them,

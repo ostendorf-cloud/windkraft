@@ -483,6 +483,8 @@ test.describe('system comments with a code', () => {
     await expect(item('Closed as a duplicate of:')).toContainText('#3: Plan the export')
     await expect(item('but it was not closed:')).toContainText('Other tasks wait for this one.')
     await expect(item('Reopened by:')).toContainText('octocat')
+    await expect(item('Retried by:')).toContainText('octocat')
+    await expect(item('Moved to this step by:')).toContainText('octocat')
     await expect(item('The result created a new task.')).toContainText('#7: Split the importer')
     await expect(item('A suggestion became a task.')).toContainText('skill: #8 in shop-api: Add a lint rule')
     await expect(item('A suggestion stays as a note.')).toContainText('A hint about naming.')

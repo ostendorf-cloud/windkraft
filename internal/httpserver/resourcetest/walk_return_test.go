@@ -4,6 +4,7 @@ package resourcetest
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
@@ -199,4 +200,31 @@ func TestAPushedChangeOfARefusedRunCountsForTheRepeat(t *testing.T) {
 		w.finishFrame(still)
 		w.at("implement", "waiting")
 	})
+}
+
+// A retry after a blocked run names the person and their comment, and shows the
+// finding the step has not dealt with yet.
+func TestTheBriefAfterARetryNamesThePersonAndKeepsTheFinding(t *testing.T) {
+	t.Parallel()
+	w := sentBack(t)
+	still := false
+	w.finishWith(`{"outcome":"blocked","comment":"The host has no access."}`, &still)
+	w.e.do(http.MethodPost, "/tasks/"+w.task.String()+"/comments", map[string]any{"body": "The access is there now."})
+	decode[gen.Task](t, w.e.do(http.MethodPost, "/tasks/"+w.task.String()+"/retry", nil), http.StatusOK)
+	w.settle()
+	w.at("implement", "running")
+	brief := w.e.hub.lastStart(t).Brief
+	_, section, _ := strings.Cut(brief, "# Why this step runs again")
+	section, _, _ = strings.Cut(section, "# Earlier results")
+	for _, want := range []string{
+		"tester chose Retry for the step Implement", "The access is there now.",
+		"The step Review sent the task back with the outcome `changes_requested`", "The test misses the empty page.",
+	} {
+		if !strings.Contains(section, want) {
+			t.Errorf("the section lacks %q:\n%s", want, brief)
+		}
+	}
+	// The retry took the finding out of the check of a moved branch, as before.
+	w.finishWith(okResult("implemented"), &still)
+	w.at("review", "waiting")
 }
