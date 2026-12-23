@@ -141,3 +141,19 @@ func TestUpdateOnlyToAHigherSignedRelease(t *testing.T) {
 		}
 	}
 }
+
+// The version comes from the server and goes into paths and addresses, so only a release version is
+// taken, before anything is downloaded.
+func TestUpdateTakesOnlyAReleaseVersion(t *testing.T) {
+	t.Parallel()
+	for _, want := range []string{"1.2.4-..", "1.2.4-a..b", "1.2.4-.", "1.2.4/../..", "../1.2.4", ""} {
+		u := updater(t, "0", archive(t, "1.2.4"))
+		if err := u.Update(t.Context(), "1.2.3", want); err == nil || !strings.Contains(err.Error(), "release version") {
+			t.Errorf("%q: %v", want, err)
+		}
+		// The folder holds cosign from the start and nothing else afterwards.
+		if left, err := os.ReadDir(u.Dir); err != nil || len(left) != 1 || left[0].Name() != cosignName {
+			t.Errorf("%q: the folder changed: %v, %v", want, left, err)
+		}
+	}
+}

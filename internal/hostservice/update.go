@@ -32,7 +32,7 @@ const (
 	currentName = "current"
 )
 
-var semver = regexp.MustCompile(`^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$`)
+var semver = regexp.MustCompile(`^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$`)
 
 // higher reports whether version a comes after version b. A release comes after its pre-releases,
 // and pre-releases go by their parts.
@@ -88,6 +88,10 @@ type Updater struct {
 // Update installs the version want, which must be higher than current, and makes the link
 // current point to it. It changes nothing when a check fails.
 func (u *Updater) Update(ctx context.Context, current, want string) error {
+	// want comes from the server and goes into paths and an address: only a release version may.
+	if !semver.MatchString(want) || strings.Contains(want, "..") {
+		return fmt.Errorf("%q is not a release version", want)
+	}
 	up, err := higher(want, current)
 	if err != nil {
 		return err
