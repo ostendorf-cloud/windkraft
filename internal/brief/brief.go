@@ -15,6 +15,8 @@ import (
 	"text/template"
 	"time"
 	"unicode/utf8"
+
+	"github.com/google/uuid"
 )
 
 //go:embed brief.tmpl
@@ -69,6 +71,7 @@ type Outcome struct {
 
 // Comment is one comment of the task.
 type Comment struct {
+	ID   uuid.UUID
 	Kind string // comment, result, response or system
 	Code string // the code of a system note
 	User string // the login of the person, for comment and response

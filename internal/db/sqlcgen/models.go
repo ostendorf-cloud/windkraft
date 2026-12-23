@@ -64,6 +64,7 @@ type Comment struct {
 	UpdatedAt      time.Time
 	Code           *string
 	ReturnReason   *string
+	WriteOrder     int64
 	ByOrchestrator bool
 }
 
@@ -491,6 +492,7 @@ type Run struct {
 	RulesHash                *string
 	WorkflowRevision         *int32
 	MovedTipPushed           bool
+	WriteOrder               int64
 }
 
 type RunRecording struct {

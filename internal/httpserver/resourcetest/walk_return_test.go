@@ -12,8 +12,14 @@ import (
 )
 
 // sentBack walks a task of a person to the point where Review asked for a
-// change: the task waits to run the Implement step again.
+// change: the Implement step runs again.
 func sentBack(t *testing.T) *walker {
+	t.Helper()
+	return sentBackThen(t, func(*walker) {})
+}
+
+// sentBackThen is sentBack with a change between the return and the next run.
+func sentBackThen(t *testing.T, beforeRun func(*walker)) *walker {
 	t.Helper()
 	w := newWalker(t, false)
 	w.settle()
@@ -23,9 +29,23 @@ func sentBack(t *testing.T) *walker {
 	w.settle()
 	w.agentStep("implement", okResult("implemented"))
 	w.agentStep("review", `{"outcome":"changes_requested","comment":"The test misses the empty page."}`)
+	beforeRun(w)
 	w.settle()
 	w.at("implement", "running")
 	return w
+}
+
+// stepClockBack makes the times and ids of the comments and runs written from
+// now on an hour older, as after a step back of the clock of the database. Every
+// test has its own database.
+func stepClockBack(w *walker) {
+	w.t.Helper()
+	for _, table := range []string{"comments", "runs"} {
+		if _, err := w.e.pool.Exec(w.t.Context(), "ALTER TABLE "+table+
+			" ALTER COLUMN id SET DEFAULT uuidv7('-1 hour'), ALTER COLUMN created_at SET DEFAULT now() - interval '1 hour'"); err != nil {
+			w.t.Fatalf("step the clock of %s back: %v", table, err)
+		}
+	}
 }
 
 // finishWith ends the running run with a result and the report of the branch.
@@ -141,38 +161,47 @@ func TestAPushedChangeOfARefusedRunCountsForTheRepeat(t *testing.T) {
 		w.finishFrame(still)
 	}
 
-	for _, tt := range []struct {
-		name  string
-		first engine.RunFinished
+	// The clock steps back after the return and before the next run.
+	for _, clock := range []struct {
+		name      string
+		beforeRun func(*walker)
 	}{
-		{"an unknown outcome", refused},
-		{"a frame without a result, as after a bad title", engine.RunFinished{ExitCode: &zero, Error: &title, BranchMoved: &yes, Pushed: &yes, MovedTipPushed: &yes}},
-		{"an interrupted run", engine.RunFinished{Interrupted: true, BranchMoved: &yes, Pushed: &yes, MovedTipPushed: &yes}},
+		{"", func(*walker) {}},
+		{", after the clock stepped back", stepClockBack},
 	} {
-		t.Run(tt.name, func(t *testing.T) {
+		for _, tt := range []struct {
+			name  string
+			first engine.RunFinished
+		}{
+			{"an unknown outcome", refused},
+			{"a frame without a result, as after a bad title", engine.RunFinished{ExitCode: &zero, Error: &title, BranchMoved: &yes, Pushed: &yes, MovedTipPushed: &yes}},
+			{"an interrupted run", engine.RunFinished{Interrupted: true, BranchMoved: &yes, Pushed: &yes, MovedTipPushed: &yes}},
+		} {
+			t.Run(tt.name+clock.name, func(t *testing.T) {
+				t.Parallel()
+				w := sentBackThen(t, clock.beforeRun)
+				w.finishFrame(tt.first)
+				repeat(w)
+				w.at("review", "waiting")
+			})
+		}
+
+		t.Run("a retry of a person after two refused runs"+clock.name, func(t *testing.T) {
 			t.Parallel()
-			w := sentBack(t)
-			w.finishFrame(tt.first)
+			w := sentBackThen(t, clock.beforeRun)
+			w.finishFrame(refused)
+			w.e.tick()
+			bad := refused
+			bad.BranchMoved, bad.MovedTipPushed = &no, &no
+			w.finishFrame(bad)
+			if got := w.e.getTask(w.task); got.State != gen.TaskState("needs_attention") {
+				t.Fatalf("after two refused runs: %+v", got)
+			}
+			decode[gen.Task](t, w.e.do(http.MethodPost, "/tasks/"+w.task.String()+"/retry", nil), http.StatusOK)
 			repeat(w)
 			w.at("review", "waiting")
 		})
 	}
-
-	t.Run("a retry of a person after two refused runs", func(t *testing.T) {
-		t.Parallel()
-		w := sentBack(t)
-		w.finishFrame(refused)
-		w.e.tick()
-		bad := refused
-		bad.BranchMoved, bad.MovedTipPushed = &no, &no
-		w.finishFrame(bad)
-		if got := w.e.getTask(w.task); got.State != gen.TaskState("needs_attention") {
-			t.Fatalf("after two refused runs: %+v", got)
-		}
-		decode[gen.Task](t, w.e.do(http.MethodPost, "/tasks/"+w.task.String()+"/retry", nil), http.StatusOK)
-		repeat(w)
-		w.at("review", "waiting")
-	})
 
 	t.Run("a tip that did not reach the remote does not count", func(t *testing.T) {
 		t.Parallel()
@@ -188,18 +217,29 @@ func TestAPushedChangeOfARefusedRunCountsForTheRepeat(t *testing.T) {
 		}
 	})
 
-	t.Run("a change from before the last return does not count", func(t *testing.T) {
-		t.Parallel()
-		w := sentBack(t)
-		fixed := refused
-		fixed.Result = &valid
-		w.finishFrame(fixed)
-		w.agentStep("review", `{"outcome":"changes_requested","comment":"Still no test of the empty page."}`)
-		w.settle()
-		w.at("implement", "running")
-		w.finishFrame(still)
-		w.at("implement", "waiting")
-	})
+	// The clock steps back while the run with the change is running, so the
+	// next return is older than that run by the clock.
+	for _, clock := range []struct {
+		name      string
+		duringRun func(*walker)
+	}{
+		{"", func(*walker) {}},
+		{", after the clock stepped back", stepClockBack},
+	} {
+		t.Run("a change from before the last return does not count"+clock.name, func(t *testing.T) {
+			t.Parallel()
+			w := sentBack(t)
+			clock.duringRun(w)
+			fixed := refused
+			fixed.Result = &valid
+			w.finishFrame(fixed)
+			w.agentStep("review", `{"outcome":"changes_requested","comment":"Still no test of the empty page."}`)
+			w.settle()
+			w.at("implement", "running")
+			w.finishFrame(still)
+			w.at("implement", "waiting")
+		})
+	}
 }
 
 // A retry after a blocked run names the person and their comment, and shows the
