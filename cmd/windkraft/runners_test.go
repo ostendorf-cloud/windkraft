@@ -305,7 +305,7 @@ func TestRunnersEnableAndDisableSendEnabled(t *testing.T) {
 	t.Parallel()
 	api, f, env := newRunnersAPI(t)
 	res := run(t, env, "", "runners", "disable", "workstation")
-	if res.code != 0 || res.out != "runner workstation disabled\n" {
+	if res.code != 0 || res.out != "runner workstation disabled\nthe machine can be switched off\n" {
 		t.Fatalf("disable: %d %q %q", res.code, res.out, res.errOut)
 	}
 	if !strings.Contains(f.lastBody(), `"enabled":false`) || !strings.Contains(f.lastBody(), `"read_access":true`) || strings.Contains(f.lastBody(), `"account"`) {
@@ -744,6 +744,29 @@ func TestARunnerThatIsNotReadyShowsWhyAndWhatToDo(t *testing.T) {
 	task := run(t, env, "", "tasks", "show", "42")
 	if !strings.Contains(task.out, "waiting for:") || !strings.Contains(task.out, "runner workstation, not ready (network): no route") {
 		t.Errorf("tasks show:\n%s%s", task.out, task.errOut)
+	}
+
+	f.edit = func(task *gen.Task) { task.WaitsForPausedRunner = true }
+	if task = run(t, env, "", "tasks", "show", "42"); !regexp.MustCompile(`(?m)^waiting for:\s+a paused runner$`).MatchString(task.out) {
+		t.Errorf("tasks show:\n%s%s", task.out, task.errOut)
+	}
+}
+
+func TestRunnersDisableAndShowSayWhatIsLeft(t *testing.T) {
+	t.Parallel()
+	api, _, env := newRunnersAPI(t)
+	api.runners[0].LiveRuns, api.runners[0].LiveChecks = 2, 1
+	res := run(t, env, "", "runners", "disable", "workstation")
+	if res.out != "runner workstation disabled\n2 runs and 1 check left\n" {
+		t.Errorf("disable: %d %q %q", res.code, res.out, res.errOut)
+	}
+	res = run(t, env, "", "runners", "show", "workstation")
+	if !regexp.MustCompile(`(?m)^work left\s+2 runs and 1 check left$`).MatchString(res.out) {
+		t.Errorf("show:\n%s", res.out)
+	}
+	run(t, env, "", "runners", "enable", "workstation")
+	if res = run(t, env, "", "runners", "show", "workstation"); strings.Contains(res.out, "work left") {
+		t.Errorf("an enabled runner has no work left row:\n%s", res.out)
 	}
 }
 

@@ -28,7 +28,7 @@ func (a *app) runnersCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "runners",
 		Short: "List, show and change runners, read their metrics, create and delete them",
-		Long: "A runner is a host that runs agents. These commands list the runners, show one, switch one on or off, set its slots and runner priority, read its metrics, ask it to check its sign-in, create one, make a new token and delete one.\n" +
+		Long: "A runner is a host that runs agents. These commands list the runners, show one, pause one (disable) or resume it (enable), set its slots and runner priority, read its metrics, ask it to check its sign-in, create one, make a new token and delete one.\n" +
 			"A runner is named by its ID or its name. Starting, following and canceling the sign-in of an agent program in a browser stay in the web app.",
 		Args: cobra.NoArgs,
 		RunE: helpRun,
@@ -139,7 +139,7 @@ func (a *app) runnersShow() *cobra.Command {
 	return &cobra.Command{
 		Use:   "show <id|name>",
 		Short: "Show a runner: state, metrics, capacities, sign-in and running work",
-		Long: "Shows what list shows, plus the version, when the runner was last seen, why it refuses work and until when, why it is not ready and what to do, the box its agents run in with the reason when there is none, the latest sample of its host, one row per account with its agent type, slots and sign-in state, and the work that runs on it now.\n" +
+		Long: "Shows what list shows, plus the version, when the runner was last seen, why it refuses work and until when, why it is not ready and what to do, the box its agents run in with the reason when there is none, the latest sample of its host, one row per account with its agent type, slots and sign-in state, and the work that runs on it now. A paused runner (state disabled) has the row work left: what still runs, or that the machine can be switched off.\n" +
 			"The sign-in state is the one the runner reported. A state other than signed_in is fixed on the runner page of the web app.\n" +
 			"-o json prints the runner as the API returns it.",
 		Example: "  windkraft runners show workstation\n  windkraft runners show workstation -o json",
@@ -180,6 +180,9 @@ func (a *app) printRunner(r gen.Runner, used int) {
 	row("name", oneLine(r.Name))
 	row("state", runnerState(r))
 	row("connected", yesNo(r.Connected))
+	if !r.Enabled {
+		row("work left", cli.WorkLeft(r))
+	}
 	row("slots", fmt.Sprintf("%d/%d", used, cli.TotalSlots(r)))
 	row("priority", strconv.Itoa(r.Priority))
 	row("read access", yesNo(r.ReadAccess))
@@ -295,13 +298,17 @@ func bytesText[T int64 | float64](n *T) string {
 
 // runnersSwitch is enable and disable.
 func (a *app) runnersSwitch(enable bool) *cobra.Command {
-	verb, past, effect := "disable", "disabled", "The runner gets no new work. Work that runs now finishes."
+	verb, past, short := "disable", "disabled", "Pause a runner"
+	effect := "Pauses the runner, for example before its machine is switched off: it gets no new work, and work that runs now finishes. " +
+		"The output says what is left, and `windkraft runners show` says so again: switch the machine off once it can be switched off. " +
+		"A task that cannot leave the runner safely waits until it is resumed."
 	if enable {
-		verb, past, effect = "enable", "enabled", "The runner gets work again."
+		verb, past, short = "enable", "enabled", "Resume a paused runner"
+		effect = "Resumes a paused runner: it gets work again, and the tasks that waited for it go on."
 	}
 	return &cobra.Command{
 		Use:   verb + " <id|name>",
-		Short: strings.ToUpper(verb[:1]) + verb[1:] + " a runner",
+		Short: short,
 		Long: effect + " The command asks nothing.\n" + raceNote + "\n" +
 			"-o json prints the runner as the API returns it.",
 		Example: "  windkraft runners " + verb + " workstation",
@@ -322,6 +329,9 @@ func (a *app) runnersSwitch(enable bool) *cobra.Command {
 				return a.json(r)
 			}
 			_, _ = fmt.Fprintf(a.stdout, "runner %s %s\n", oneLine(r.Name), past)
+			if !enable {
+				_, _ = fmt.Fprintln(a.stdout, cli.WorkLeft(r))
+			}
 			return nil
 		},
 	}
@@ -389,9 +399,9 @@ func (a *app) runnersDelete() *cobra.Command {
 	var discard bool
 	cmd := &cobra.Command{
 		Use:   "delete <id|name> [--discard-unpushed]",
-		Short: "Delete a disabled runner",
+		Short: "Delete a paused runner",
 		Long: "Removes the registration of a runner: its token stops working, its capacities and open sessions end, and it is in no list any more. Sessions and usage keep its name. Nothing on the machine changes, and the command cannot be undone. It asks nothing.\n" +
-			"Disable the runner first. The server refuses while a run is active, while a managed host holds the runner (use `hosts operation <host> remove`) and while it is the only allowed runner of a project.\n" +
+			"Pause the runner first (`runners disable`). The server refuses while a run is active, while a managed host holds the runner (use `hosts operation <host> remove`) and while it is the only allowed runner of a project.\n" +
 			"When the last run of a task on the runner did not succeed, commits that only the machine holds could be lost: the command then names the tasks and needs --discard-unpushed.\n" +
 			"-o json prints the ID of the deleted runner.",
 		Example: "  windkraft runners delete workstation\n  windkraft runners delete workstation --discard-unpushed",
