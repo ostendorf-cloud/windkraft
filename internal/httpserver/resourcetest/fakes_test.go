@@ -191,6 +191,20 @@ func (h *fakeHub) lastStart(t *testing.T) engine.RunStart {
 	return h.starts[len(h.starts)-1]
 }
 
+// startOf returns the newest run of a task.
+func (h *fakeHub) startOf(t *testing.T, task uuid.UUID) engine.RunStart {
+	t.Helper()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, s := range slices.Backward(h.starts) {
+		if s.TaskID == task {
+			return s
+		}
+	}
+	t.Fatalf("no run of task %s started", task)
+	return engine.RunStart{}
+}
+
 // clock is a clock the tests move.
 type clock struct {
 	mu sync.Mutex

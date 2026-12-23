@@ -95,7 +95,7 @@ func TestATaskThatNamesAWorkflow(t *testing.T) {
 			WHERE t.id = $1 AND r.workflow_id = $2`, named.Id, own.Id); n != 1 {
 			t.Errorf("the task is not pinned to its workflow")
 		}
-		if step := e.hub.starts[0].StepKey; step != "write" {
+		if step := e.hub.startOf(t, named.Id).StepKey; step != "write" {
 			t.Errorf("started step = %s, want write", step)
 		}
 	})

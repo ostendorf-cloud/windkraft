@@ -118,6 +118,7 @@ func TestStaysNameWhyATaskWaits(t *testing.T) {
 	// The slot is taken by the first task.
 	e.exec("UPDATE provider_accounts SET billing = 'subscription'")
 	second := e.started(project.Id)
+	e.oldestFirst(first, second)
 	e.tick()
 	if len(e.hub.started()) != 1 {
 		t.Fatalf("started = %v", e.hub.started())
@@ -187,6 +188,24 @@ func TestSlotsAreRecordedWhenTheyChange(t *testing.T) {
 	// The pause of the scheduler does not stop the recording.
 	step("UPDATE settings SET scheduler_paused = true", "2 true", "3 true", "3 false")
 	step("DELETE FROM runner_capacities", "2 true", "3 true", "3 false", "0 false")
+}
+
+// The newest row is ahead of now(), as after a step back of the clock of the database.
+func TestSlotsStayInOrderWhenTheClockStepsBack(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	runner := e.runnerOf("r1", "a", 2, true)
+	e.tick()
+	e.exec("UPDATE runner_slot_changes SET changed_at = changed_at + interval '1 minute'")
+	for _, change := range []string{"UPDATE runner_capacities SET slots = 3", "UPDATE runners SET enabled = false"} {
+		e.exec(change)
+		e.tick()
+		e.tick()
+	}
+	got := e.strings("SELECT slots || ' ' || enabled FROM runner_slot_changes WHERE runner_id = $1 ORDER BY changed_at, id", runner)
+	if want := []string{"2 true", "3 true", "3 false"}; !slices.Equal(got, want) {
+		t.Errorf("slots = %q, want %q", got, want)
+	}
 }
 
 // The history holds the slots of a program, so the slots of its accounts are added up.
