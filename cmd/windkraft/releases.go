@@ -50,7 +50,7 @@ func (a *app) releasesList() *cobra.Command {
 		Use:   "list",
 		Short: "List the releases of one project or of all with their progress",
 		Long: "With --project it lists the releases of the project: next first, then the versions, highest first.\n" +
-			"Without it it lists, of all projects, every release that is not published, the latest published version of each project " +
+			"Without the flag it lists, of all projects, every release that is not published, the latest published version of each project " +
 			"and older ones that need a decision: the unpublished ones by project, then the published ones, newest first. " +
 			"Archived projects and older published versions that need no decision are left out.\n" +
 			"Each line has the number of tasks done and in each open group. -o json prints the releases as the API returns them.",
