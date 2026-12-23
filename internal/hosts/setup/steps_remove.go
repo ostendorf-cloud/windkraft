@@ -172,9 +172,9 @@ func (st *state) idleCheck(ctx context.Context) (bool, string, error) {
 		return false, "", err
 	}
 	if on {
-		return false, "The runner is enabled and gets no run to refuse yet.", nil
+		return false, "The runner is not paused yet.", nil
 	}
-	return true, "No run is active and the runner is disabled, so the scheduler places no new run (already done).", nil
+	return true, "No run is active and the runner is paused, so the scheduler places no new run (already done).", nil
 }
 
 // idleApply disables the runner of a host that has no live run. A busy runner stays as it is: the

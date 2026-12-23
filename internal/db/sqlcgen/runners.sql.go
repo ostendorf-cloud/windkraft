@@ -681,7 +681,9 @@ func (q *Queries) SetDefaultCapacityAccount(ctx context.Context, arg SetDefaultC
 }
 
 const setRunnerEnabled = `-- name: SetRunnerEnabled :one
-UPDATE runners SET enabled = $1, updated_at = now() WHERE id = $2 AND deleted_at IS NULL RETURNING id
+UPDATE runners SET enabled = $1, updated_at = now(),
+    resumed_at = CASE WHEN $1 AND NOT enabled THEN now() ELSE resumed_at END
+WHERE id = $2 AND deleted_at IS NULL RETURNING id
 `
 
 type SetRunnerEnabledParams struct {
@@ -766,7 +768,8 @@ func (q *Queries) ShareRunnerIDs(ctx context.Context, ids []uuid.UUID) ([]uuid.U
 
 const updateRunner = `-- name: UpdateRunner :one
 UPDATE runners
-SET name = $1, enabled = $2, read_access = $3, priority = COALESCE($4::int, priority), updated_at = now()
+SET name = $1, enabled = $2, read_access = $3, priority = COALESCE($4::int, priority), updated_at = now(),
+    resumed_at = CASE WHEN $2 AND NOT enabled THEN now() ELSE resumed_at END
 WHERE id = $5 AND deleted_at IS NULL
 RETURNING id
 `
@@ -779,7 +782,8 @@ type UpdateRunnerParams struct {
 	ID         uuid.UUID
 }
 
-// Without a priority the stored one stays.
+// Without a priority the stored one stays. resumed_at changes only when a
+// paused runner is enabled again.
 func (q *Queries) UpdateRunner(ctx context.Context, arg UpdateRunnerParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, updateRunner,
 		arg.Name,

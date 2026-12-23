@@ -70,8 +70,16 @@ func TestATaskContinuesWhenItsRunnerReturns(t *testing.T) {
 			},
 			back: func(e *schedEnv, runner uuid.UUID) { e.hub.connect(runner) },
 		},
-		"disabled": {
-			lose: func(e *schedEnv, runner uuid.UUID) { e.disableRunner(runner) },
+		// A task that a disable moved to needs attention before the upgrade: a pause moves none.
+		"disabled before the upgrade": {
+			lose: func(e *schedEnv, runner uuid.UUID) {
+				e.disableRunner(runner)
+				var task uuid.UUID
+				if err := e.pool.QueryRow(e.t.Context(), "SELECT id FROM tasks WHERE runner_id = $1", runner).Scan(&task); err != nil {
+					e.t.Fatalf("read the task: %v", err)
+				}
+				e.apply(task, engine.Command{Kind: engine.CmdAttention, Reason: engine.ReasonRunnerLost})
+			},
 			back: func(e *schedEnv, runner uuid.UUID) { e.exec("UPDATE runners SET enabled = true WHERE id = $1", runner) },
 		},
 	} {
@@ -113,7 +121,7 @@ func TestAReturningRunnerLeavesAMovedTaskAlone(t *testing.T) {
 			runner := e.runnerOf("r1", "a", 1, true)
 			task := e.boundTask(project.Id, runner, "lost")
 			e.disableRunner(runner)
-			e.tick()
+			e.apply(task.Id, engine.Command{Kind: engine.CmdAttention, Reason: engine.ReasonRunnerLost})
 			e.needsAttention(task.Id, "runner_lost")
 			other := e.runnerOf("r2", "b", 1, false)
 

@@ -375,7 +375,9 @@ func (t *tick) stepsOf(ctx context.Context, q *sqlcgen.Queries, revision uuid.UU
 }
 
 // goneRunners deals with runners that stayed away for 15 minutes and with
-// runners that are disabled.
+// runners that are paused (disabled). A paused runner, connected or not, gives
+// away what can be handed over safely and keeps every other task until it is
+// resumed. The live runs of a runner that stays away are lost, paused or not.
 func (t *tick) goneRunners(ctx context.Context, q *sqlcgen.Queries) error {
 	// The absence counts from the later of the last sight and the start of this
 	// process, so a long outage of the server loses no run on the first tick.
@@ -409,12 +411,12 @@ func (t *tick) goneRunners(ctx context.Context, q *sqlcgen.Queries) error {
 				errs = append(errs, fmt.Errorf("list bound tasks: %w", err))
 				continue
 			}
-			detail := "The runner of the task is disabled."
-			if gone(r) {
-				detail = "The runner of the task was away for too long."
+			handle := t.releaseOrLose
+			if !r.enabled {
+				handle = t.releasePaused
 			}
 			for _, bt := range ids {
-				if err := t.releaseOrLose(ctx, q, r, bt, detail); err != nil {
+				if err := handle(ctx, q, r, bt); err != nil {
 					errs = append(errs, err)
 				}
 			}
@@ -465,29 +467,60 @@ func (s *Service) returnRunner(ctx context.Context, taskID, runnerID uuid.UUID) 
 	return err
 }
 
-// releaseOrLose frees a task of a gone runner when nothing can be lost: it
-// waits and its newest run succeeded (the runner pushes before it reports a
-// valid result) or it has no run. Every other task needs attention.
-func (t *tick) releaseOrLose(ctx context.Context, q *sqlcgen.Queries, r *runnerState, bt sqlcgen.ListBoundTasksOfRunnerRow, detail string) error {
-	// Like every move of a bound task, a release never widens the read access
-	// of its agents: only a runner with read access on can hand a task over.
-	if !r.readAccess {
-		if bt.StepStatus != nil && *bt.StepStatus == StatusWaiting {
+// releasable reports whether a bound task may leave its runner with nothing
+// lost: it waits and its newest run succeeded (the runner pushes before it
+// reports a valid result) or it has no run. Like every move of a bound task, a
+// release never widens the read access of its agents: only a runner with read
+// access on can hand a task over.
+func releasable(ctx context.Context, q *sqlcgen.Queries, r *runnerState, bt sqlcgen.ListBoundTasksOfRunnerRow) (bool, error) {
+	if !r.readAccess || bt.StepStatus == nil || *bt.StepStatus != StatusWaiting {
+		return false, nil
+	}
+	state, err := q.LastRunStateOfTask(ctx, &bt.ID)
+	if db.IsNoRows(err) {
+		return true, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("last run of task %s: %w", bt.ID, err)
+	}
+	return state == "succeeded", nil
+}
+
+// releaseRunner frees a bound task of its runner.
+func (t *tick) releaseRunner(ctx context.Context, id uuid.UUID) error {
+	if _, err := t.s.Apply(ctx, id, Command{Kind: CmdReleaseRunner}); err != nil && !isInvalidState(err) {
+		return fmt.Errorf("release task %s: %w", id, err)
+	}
+	return nil
+}
+
+// releasePaused frees a task of a paused runner when nothing can be lost. Every
+// other task stays as it is and goes on after the resume.
+func (t *tick) releasePaused(ctx context.Context, q *sqlcgen.Queries, r *runnerState, bt sqlcgen.ListBoundTasksOfRunnerRow) error {
+	ok, err := releasable(ctx, q, r, bt)
+	if err != nil || !ok {
+		return err
+	}
+	return t.releaseRunner(ctx, bt.ID)
+}
+
+// releaseOrLose frees a task of a gone runner when nothing can be lost. Every
+// other task needs attention.
+func (t *tick) releaseOrLose(ctx context.Context, q *sqlcgen.Queries, r *runnerState, bt sqlcgen.ListBoundTasksOfRunnerRow) error {
+	ok, err := releasable(ctx, q, r, bt)
+	if err != nil {
+		return err
+	}
+	if ok {
+		return t.releaseRunner(ctx, bt.ID)
+	}
+	detail := "The runner of the task was away for too long."
+	if bt.StepStatus != nil && *bt.StepStatus == StatusWaiting {
+		if r.readAccess {
+			detail += " Its last run ended without a valid result."
+		} else {
 			detail += " The runner gives its agents no read access, so the task does not move by itself."
 		}
-	} else if bt.StepStatus != nil && *bt.StepStatus == StatusWaiting {
-		state, err := q.LastRunStateOfTask(ctx, &bt.ID)
-		switch {
-		case db.IsNoRows(err) || (err == nil && state == "succeeded"):
-			_, err := t.s.Apply(ctx, bt.ID, Command{Kind: CmdReleaseRunner})
-			if err != nil && !isInvalidState(err) {
-				return fmt.Errorf("release task %s: %w", bt.ID, err)
-			}
-			return nil
-		case err != nil:
-			return fmt.Errorf("last run of task %s: %w", bt.ID, err)
-		}
-		detail += " Its last run ended without a valid result."
 	}
 	if _, err := t.s.Apply(ctx, bt.ID, Command{Kind: CmdAttention, Reason: ReasonRunnerLost, Detail: detail + " " + runnerLostHint}); err != nil && !isInvalidState(err) {
 		return fmt.Errorf("move task %s: %w", bt.ID, err)
@@ -979,6 +1012,11 @@ func (t *tick) choose(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWai
 		}
 		if opt := t.best(t.optionsOn(p, []*runnerState{bound})); opt != nil {
 			return opt, nil
+		}
+		// A paused runner hands over only what goneRunners released. The task waits for the resume.
+		if !bound.enabled {
+			t.noteWait(w, t.waitReason(p, []*runnerState{bound}))
+			return nil, nil
 		}
 		if bound.notReady {
 			// The task leaves only when nothing of it can be lost: the runner

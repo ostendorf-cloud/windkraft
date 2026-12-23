@@ -24,8 +24,9 @@ const { $settings } = useNuxtApp()
 const boxNote = computed(() => runnerBoxNote(props.runner))
 const format = useFormat()
 
+const pause = computed(() => pauseView(props.runner))
 const stateLabel = computed(() => {
-  if (!props.runner.enabled) return t('runners.state.disabled')
+  if (pause.value) return t(`runners.state.${pause.value.badge}`)
   if (props.runner.not_ready) return t('runners.state.notReady')
   return props.runner.connected ? t('runners.state.connected') : t('runners.state.disconnected')
 })
@@ -131,14 +132,9 @@ function closed() {
           t('runners.lastSeen', { time: format.relative(runner.last_seen_at) })
         }}</span>
         <div class="ml-auto flex items-center gap-2">
-          <UiField orientation="horizontal" class="w-auto">
-            <UiSwitch
-              :id="`runner-enabled-${runner.id}`"
-              :model-value="runner.enabled"
-              @update:model-value="emit('enable', $event === true)"
-            />
-            <UiFieldLabel :for="`runner-enabled-${runner.id}`">{{ t('runner.field.enabled') }}</UiFieldLabel>
-          </UiField>
+          <UiButton type="button" variant="outline" size="sm" @click="emit('enable', !runner.enabled)">
+            {{ runner.enabled ? t('runner.pause.button') : t('runner.resume.button') }}
+          </UiButton>
           <UiDropdownMenu>
             <UiDropdownMenuTrigger as-child>
               <UiButton
@@ -181,6 +177,9 @@ function closed() {
         </div>
       </div>
 
+      <p v-if="pause" class="text-sm wrap-anywhere" role="status" data-testid="runner-pause">
+        {{ t(`runners.pause.${pause.text}`, { count: pause.count }, pause.count) }}
+      </p>
       <p v-if="runner.not_ready" class="text-sm text-destructive" data-testid="runner-not-ready">
         {{ t('runners.status.notReady', { cause: t(`runners.cause.${runner.not_ready.cause}`) }) }}
       </p>

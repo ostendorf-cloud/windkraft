@@ -169,7 +169,7 @@ func TestDeleteRunnerRefusals(t *testing.T) {
 		}
 	}
 	expectProblem(t, e.do(http.MethodDelete, runnerPath(uuid.New()), nil), http.StatusNotFound, gen.NotFound)
-	refused("Disable it first")
+	refused("Pause it first")
 	e.disable(runner)
 
 	e.liveRun(runner)

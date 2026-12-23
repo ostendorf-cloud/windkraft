@@ -71,6 +71,17 @@ SELECT (SELECT count(*) FROM runs r JOIN sessions s ON s.id = r.session_id
         WHERE s.runner_id = @runner_id AND r.state IN ('starting', 'running'))
      + (SELECT count(*) FROM checks c WHERE c.runner_id = @runner_id AND c.state = 'pending');
 
+-- The work a runner has left: runs that live and checks it got and has not
+-- answered. A check that was not sent starts only once the runner is enabled.
+-- name: CountLiveWorkByRunner :many
+SELECT n.id,
+       (SELECT count(*) FROM runs r JOIN sessions s ON s.id = r.session_id
+        WHERE s.runner_id = n.id AND r.state IN ('starting', 'running')) AS live_runs,
+       (SELECT count(*) FROM checks c
+        WHERE c.runner_id = n.id AND c.state = 'pending' AND c.sent_at IS NOT NULL) AS live_checks
+FROM runners n
+WHERE n.id = ANY(@runner_ids::uuid[]);
+
 -- name: MarkRunFinishedReceived :exec
 UPDATE runs
 SET finished_received_at = COALESCE(finished_received_at, @now::timestamptz), updated_at = @now::timestamptz

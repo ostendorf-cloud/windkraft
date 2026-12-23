@@ -322,7 +322,7 @@ func TestSmokeRunOfAnUpdateRunsAfterTheRunnerIsEnabled(t *testing.T) {
 	if len(enabled) != 1 || !enabled[0] || !r.reg.enabled {
 		t.Errorf("enabled when the smoke run started: %v, after it: %v", enabled, r.reg.enabled)
 	}
-	if m := step(steps, "smoke-run").Message; !strings.HasPrefix(m, "warning: ") || strings.Contains(m, "stays disabled") {
+	if m := step(steps, "smoke-run").Message; !strings.HasPrefix(m, "warning: ") || strings.Contains(m, "stays paused") {
 		t.Errorf("message = %q", m)
 	}
 }

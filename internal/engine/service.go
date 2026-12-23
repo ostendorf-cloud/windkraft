@@ -344,6 +344,9 @@ func (t *Tx) Snapshot(ctx context.Context, taskID uuid.UUID, lock bool) (sqlcgen
 	} else if !db.IsNoRows(err) {
 		return row, Task{}, nil, fmt.Errorf("load check: %w", err)
 	}
+	if snap.OnPausedRunner, err = t.q.TaskCanLeavePausedRunner(ctx, taskID); err != nil {
+		return row, Task{}, nil, fmt.Errorf("read whether the task can leave a paused runner: %w", err)
+	}
 	open, err := t.q.ListOpenDependencies(ctx, taskID)
 	if err != nil {
 		return row, Task{}, nil, fmt.Errorf("load dependencies: %w", err)

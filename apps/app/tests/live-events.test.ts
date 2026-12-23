@@ -70,6 +70,12 @@ function setup() {
 }
 
 describe('queryKeysForEvent', () => {
+  it('reads the runners again when work ends, and the open task when a runner changes', () => {
+    expect(queryKeysForEvent('run')).toContain('runners')
+    expect(queryKeysForEvent('task')).toContain('runners')
+    expect(queryKeysForEvent('runner')).toContain('task')
+  })
+
   it('reads the scheduler again for a task: a check starts and ends without a run event', () => {
     expect(queryKeysForEvent('task')).toContain('scheduler')
   })
@@ -80,7 +86,7 @@ describe('queryKeysForEvent', () => {
       expect(queryKeysForEvent(name).length).toBeGreaterThan(0)
     }
     expect(queryKeysForEvent('task')).toContain('tasks')
-    expect(queryKeysForEvent('runner')).toEqual(['runners', 'provider-accounts', 'run-blockers'])
+    expect(queryKeysForEvent('runner')).toEqual(['runners', 'provider-accounts', 'run-blockers', 'task'])
   })
 
   it('lets a run change the inbox and the board too', () => {

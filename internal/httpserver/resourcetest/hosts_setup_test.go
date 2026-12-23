@@ -322,7 +322,7 @@ func TestRemoveRefusesWhileARunIsActive(t *testing.T) {
 	e.liveRun(runnerID)
 	before := len(fake.Applied())
 	p := expectProblem(t, e.startOperation(hostID, "remove"), http.StatusConflict, gen.Conflict)
-	if !strings.Contains(p.Title, "A run is active on the runner of this host. Disable the runner on the Runners page, wait until its runs have ended, then remove it.") {
+	if !strings.Contains(p.Title, "A run is active on the runner of this host. Pause the runner on the Runners page, wait until its runs have ended, then remove it.") {
 		t.Errorf("the refusal does not say what to do: %+v", p)
 	}
 	if len(fake.Applied()) != before || e.count(`SELECT count(*) FROM host_operations WHERE kind = 'remove'`) != 0 {

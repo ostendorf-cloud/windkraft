@@ -5426,13 +5426,21 @@ type Runner struct {
 	AgentTypes *[]AgentType `json:"agent_types,omitempty"`
 
 	// Boundary Whether the agents of the runner run in a box, as its last connection said. Absent for a runner that never said it: one of an earlier release, or one that never connected.
-	Boundary   *RunnerBoundary       `json:"boundary,omitempty"`
-	Capacity   []RunnerCapacityState `json:"capacity"`
-	Connected  bool                  `json:"connected"`
-	CreatedAt  time.Time             `json:"created_at"`
-	Enabled    bool                  `json:"enabled"`
-	Id         openapi_types.UUID    `json:"id"`
-	LastSeenAt *time.Time            `json:"last_seen_at"`
+	Boundary  *RunnerBoundary       `json:"boundary,omitempty"`
+	Capacity  []RunnerCapacityState `json:"capacity"`
+	Connected bool                  `json:"connected"`
+	CreatedAt time.Time             `json:"created_at"`
+
+	// Enabled `false` pauses the runner. It gets no new work, running work finishes, and a task that cannot leave it safely waits until it is enabled again. When `enabled` is `false` and `live_runs` and `live_checks` are both 0, the machine can be switched off.
+	Enabled    bool               `json:"enabled"`
+	Id         openapi_types.UUID `json:"id"`
+	LastSeenAt *time.Time         `json:"last_seen_at"`
+
+	// LiveChecks The checks the runner got and has not answered.
+	LiveChecks int `json:"live_checks"`
+
+	// LiveRuns The runs that are starting or running on the runner.
+	LiveRuns int `json:"live_runs"`
 
 	// Metrics The latest sample of the host. `null` while the runner is not connected or has not sent one.
 	Metrics *RunnerMetrics `json:"metrics"`
@@ -6804,6 +6812,9 @@ type Task struct {
 	// Title Example: Add cursor pagination to the order list
 	Title     string    `json:"title"`
 	UpdatedAt time.Time `json:"updated_at"`
+
+	// WaitsForPausedRunner Whether the task waits only for runners that are paused. It goes on when one of them is enabled again.
+	WaitsForPausedRunner bool `json:"waits_for_paused_runner"`
 
 	// WorkflowId The workflow the task walks. It is the one of the revision in `workflow_revision`.
 	WorkflowId openapi_types.UUID `json:"workflow_id"`

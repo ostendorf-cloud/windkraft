@@ -904,6 +904,8 @@ export function createAdmin(seed: Seed) {
         priority: body.priority ?? 0,
         capacity: withSignIn(body.capacity, providerAccounts),
         connected: false,
+        live_runs: 0,
+        live_checks: 0,
         last_seen_at: null,
         version: null,
         agent_types: [],

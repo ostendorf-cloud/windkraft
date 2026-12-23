@@ -418,10 +418,10 @@ func (a *app) tasksRebind() *cobra.Command {
 	var runner string
 	cmd := &cobra.Command{
 		Use:   "rebind <id|number> [--runner <id|name>]",
-		Short: "Move a task that needs attention to another runner",
-		Long: "Binds a task in the state needs_attention to another runner, as Move to another runner does in the web app. " +
+		Short: "Move a task to another runner",
+		Long: "Binds a task in the state needs_attention, or one that waits for its paused runner, to another runner, as Move to another runner does in the web app. " +
 			"The runner is an ID or the exact name of a runner. Without --runner the scheduler chooses a runner when the task enters its next step. " +
-			"Commits of the last run that were not pushed are lost. The server refuses a rebind in any other state.",
+			"Commits of the last run that were not pushed are lost. The server refuses a rebind of any other task.",
 		Example: "  windkraft tasks rebind 42\n  windkraft tasks rebind 42 --runner workstation",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

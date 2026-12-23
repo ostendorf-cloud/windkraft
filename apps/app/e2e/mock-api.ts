@@ -111,6 +111,8 @@ const runner = {
   read_access: true,
   priority: 0,
   connected: true,
+  live_runs: 0,
+  live_checks: 0,
   last_seen_at: '2026-12-17T09:00:00Z',
   boundary: { state: 'active' },
   capacity: [
@@ -544,6 +546,7 @@ function task(n: number, title: string, extra: Partial<Schemas['Task']>): Schema
     target_release: null,
     released_in: null,
     runners_not_ready: [],
+    waits_for_paused_runner: false,
     blocked_by: [],
     blocking: [],
     blocked_by_indirect: [],

@@ -830,8 +830,10 @@ func (q *Queries) ListNotReadyRunnersOfTask(ctx context.Context, taskID uuid.UUI
 }
 
 const listOverdueChecks = `-- name: ListOverdueChecks :many
-SELECT id FROM checks
-WHERE state = 'pending' AND created_at + make_interval(secs => timeout_seconds) + make_interval(secs => limit_waited_seconds) + make_interval(secs => $1::int) < now()
+SELECT c.id FROM checks c
+JOIN runners r ON r.id = c.runner_id
+WHERE c.state = 'pending' AND (c.sent_at IS NOT NULL OR r.enabled OR r.deleted_at IS NOT NULL)
+  AND greatest(c.created_at, r.resumed_at) + make_interval(secs => c.timeout_seconds) + make_interval(secs => c.limit_waited_seconds) + make_interval(secs => $1::int) < now()
 LIMIT $2::int
 `
 
@@ -841,6 +843,8 @@ type ListOverdueChecksParams struct {
 }
 
 // The time a check waited for the API limit of GitHub extends its deadline.
+// A check that was not sent waits while its runner is paused, and its time
+// starts again at the resume.
 func (q *Queries) ListOverdueChecks(ctx context.Context, arg ListOverdueChecksParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, listOverdueChecks, arg.MarginSeconds, arg.PageSize)
 	if err != nil {
@@ -869,6 +873,7 @@ JOIN projects p ON p.id = t.project_id
 WHERE c.state = 'pending' AND c.runner_id = $1
   -- A held merge waits for the default branch.
   AND NOT (c.action = 'merge_pull_request' AND EXISTS (SELECT 1 FROM merge_held_tasks h WHERE h.task_id = c.task_id))
+  AND (c.sent_at IS NOT NULL OR EXISTS (SELECT 1 FROM runners r WHERE r.id = c.runner_id AND r.enabled))
 ORDER BY c.id
 `
 
@@ -882,6 +887,7 @@ type ListPendingChecksOfRunnerRow struct {
 	RepositoryUrl  string
 }
 
+// A paused runner gets again only what it was sent before.
 func (q *Queries) ListPendingChecksOfRunner(ctx context.Context, runnerID uuid.UUID) ([]ListPendingChecksOfRunnerRow, error) {
 	rows, err := q.db.Query(ctx, listPendingChecksOfRunner, runnerID)
 	if err != nil {

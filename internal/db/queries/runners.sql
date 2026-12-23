@@ -19,9 +19,11 @@ ORDER BY name, id
 LIMIT @page_size::int;
 
 -- name: UpdateRunner :one
--- Without a priority the stored one stays.
+-- Without a priority the stored one stays. resumed_at changes only when a
+-- paused runner is enabled again.
 UPDATE runners
-SET name = @name, enabled = @enabled, read_access = @read_access, priority = COALESCE(sqlc.narg(priority)::int, priority), updated_at = now()
+SET name = @name, enabled = @enabled, read_access = @read_access, priority = COALESCE(sqlc.narg(priority)::int, priority), updated_at = now(),
+    resumed_at = CASE WHEN @enabled AND NOT enabled THEN now() ELSE resumed_at END
 WHERE id = @id AND deleted_at IS NULL
 RETURNING id;
 
@@ -94,7 +96,9 @@ ORDER BY agent_type, login;
 SELECT enabled FROM runners WHERE id = @id AND deleted_at IS NULL FOR UPDATE;
 
 -- name: SetRunnerEnabled :one
-UPDATE runners SET enabled = @enabled, updated_at = now() WHERE id = @id AND deleted_at IS NULL RETURNING id;
+UPDATE runners SET enabled = @enabled, updated_at = now(),
+    resumed_at = CASE WHEN @enabled AND NOT enabled THEN now() ELSE resumed_at END
+WHERE id = @id AND deleted_at IS NULL RETURNING id;
 
 -- name: ListTaskNumbers :many
 SELECT id, number FROM tasks WHERE id = ANY(@ids::uuid[]);

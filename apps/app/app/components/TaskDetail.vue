@@ -1,6 +1,15 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-import { CircleAlert, ExternalLink, GitMerge, Maximize2, Pencil, RefreshCw, X } from '@lucide/vue'
+import {
+  CircleAlert,
+  CirclePause,
+  ExternalLink,
+  GitMerge,
+  Maximize2,
+  Pencil,
+  RefreshCw,
+  X,
+} from '@lucide/vue'
 import { priorities, type Schemas } from '@windkraft/api-client'
 
 // A task in full: header, the form for the human step it waits on, state and step, the
@@ -207,6 +216,16 @@ const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
           </UiButton>
         </div>
       </header>
+
+      <UiAlert v-if="task.waits_for_paused_runner" role="status" data-testid="task-runner-paused">
+        <CirclePause />
+        <UiAlertDescription class="min-w-0 wrap-anywhere">
+          <p>{{ t('task.runnerPaused.text') }}</p>
+          <NuxtLink :to="localePath('/runners')" class="underline underline-offset-4">{{
+            t('task.runnerPaused.link')
+          }}</NuxtLink>
+        </UiAlertDescription>
+      </UiAlert>
 
       <UiAlert
         v-for="runner in task.runners_not_ready"

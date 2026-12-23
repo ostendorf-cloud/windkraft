@@ -15,6 +15,21 @@ export function hasLogin(agentType: AgentType): boolean {
   return agentType !== 'opencode'
 }
 
+/** What a paused runner still does: the key of its badge and of its sentence, and the count in it. */
+export interface PauseView {
+  badge: 'pausing' | 'paused'
+  text: 'runsLeft' | 'checksLeft' | 'done'
+  count: number
+}
+
+/** `null` for a runner that is not paused. The server counts the work, so it also covers checks. */
+export function pauseView(runner: Pick<Runner, 'enabled' | 'live_runs' | 'live_checks'>): PauseView | null {
+  if (runner.enabled) return null
+  if (runner.live_runs > 0) return { badge: 'pausing', text: 'runsLeft', count: runner.live_runs }
+  if (runner.live_checks > 0) return { badge: 'pausing', text: 'checksLeft', count: runner.live_checks }
+  return { badge: 'paused', text: 'done', count: 0 }
+}
+
 /** One row of a card: an agent program with one of its accounts. */
 export interface ProgramRow {
   /** Unique in a card, also when a program has several accounts. */

@@ -12,10 +12,10 @@ import (
 )
 
 // MsgRunActive is the refusal while a run is active. The step idle of a remove uses it too.
-const MsgRunActive = "A run is active on the runner of this host. Disable the runner on the Runners page, wait until its runs have ended, then remove it."
+const MsgRunActive = "A run is active on the runner of this host. Pause the runner on the Runners page, wait until its runs have ended, then remove it."
 
 // RunnerStaysDisabled ends the message of a step of an update that failed after the runner was disabled.
-const RunnerStaysDisabled = "The runner stays disabled. Enable it on the Runners page once the host works."
+const RunnerStaysDisabled = "The runner stays paused. Resume it on the Runners page once the host works."
 
 // Capacity is the slots of one agent type of a runner.
 type Capacity struct {

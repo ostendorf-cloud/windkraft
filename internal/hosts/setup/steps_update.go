@@ -42,7 +42,7 @@ func (d drainConfig) budget(ctx context.Context) time.Duration {
 }
 
 // msgRunStillActive is what a person does when an update could not wait long enough.
-const msgRunStillActive = "A run is still active on the runner. Disable the runner on the Runners page, wait until its runs have ended, run Update, then enable it again."
+const msgRunStillActive = "A run is still active on the runner. Pause the runner on the Runners page, wait until its runs have ended, run Update, then resume it."
 
 // UpdateSteps returns the steps that bring a host that was set up from here to the versions of this
 // server: the system check, the guard, the box of the agents, the wait for the runs, then the
@@ -176,9 +176,9 @@ func (st *state) hasClaude(ctx context.Context) (bool, error) {
 
 func (st *state) drainCheck(context.Context) (bool, string, error) {
 	if st.drained {
-		return true, "The runner is disabled and no run is active.", nil
+		return true, "The runner is paused and no run is active.", nil
 	}
-	return false, "The runner is still enabled or a run is active.", nil
+	return false, "The runner is not paused yet or a run is active.", nil
 }
 
 // drainApply disables the runner and waits until its runs have ended. It enables the runner again
@@ -187,7 +187,7 @@ func (st *state) drainApply(ctx context.Context) error {
 	reg := st.s.opt.Registrar
 	was, err := reg.SetEnabled(ctx, st.hostID, false)
 	if err != nil {
-		return fmt.Errorf("disable the runner: %w", err)
+		return fmt.Errorf("pause the runner: %w", err)
 	}
 	// Only a runner that this step disabled is enabled again by it.
 	st.disabledByDrain = was
@@ -221,7 +221,7 @@ func (st *state) giveUp(parent context.Context, cause error) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), 10*time.Second)
 	defer cancel()
 	if _, err := st.s.opt.Registrar.SetEnabled(ctx, st.hostID, true); err != nil {
-		return fmt.Errorf("%w. The runner could not be enabled again (%w). %s", cause, err, ops.RunnerStaysDisabled)
+		return fmt.Errorf("%w. The runner could not be resumed (%w). %s", cause, err, ops.RunnerStaysDisabled)
 	}
 	st.disabledByDrain = false
 	return cause
@@ -355,16 +355,16 @@ func (st *state) restartApply(ctx context.Context) error {
 func (st *state) enableCheck(context.Context) (bool, string, error) {
 	switch {
 	case st.reenabled:
-		return true, "The runner is enabled again.", nil
+		return true, "The runner is resumed.", nil
 	case !st.disabledByDrain:
-		return true, "The update did not disable the runner (already done).", nil
+		return true, "The update did not pause the runner (already done).", nil
 	}
-	return false, "The runner is still disabled.", nil
+	return false, "The runner is still paused.", nil
 }
 
 func (st *state) enableApply(ctx context.Context) error {
 	if _, err := st.s.opt.Registrar.SetEnabled(ctx, st.hostID, true); err != nil {
-		return fmt.Errorf("enable the runner: %w", err)
+		return fmt.Errorf("resume the runner: %w", err)
 	}
 	st.disabledByDrain, st.reenabled = false, true
 	return nil

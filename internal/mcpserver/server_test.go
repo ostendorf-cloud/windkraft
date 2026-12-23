@@ -981,6 +981,18 @@ func TestTaskShowCarriesTheRunner(t *testing.T) {
 	}
 }
 
+func TestTaskShowAndRunnerShowCarryThePause(t *testing.T) {
+	cs := connect(t, &fakeAPI{})
+	res := callTool(t, cs, "task_show", map[string]any{"ref": taskID.String()})
+	if res.IsError || !strings.Contains(text(res), `"waits_for_paused_runner":false`) {
+		t.Errorf("task_show: %s", text(res))
+	}
+	res = callTool(t, cs, "runner_show", map[string]any{"ref": runnerID.String()})
+	if res.IsError || !strings.Contains(text(res), `"live_runs":0`) || !strings.Contains(text(res), `"live_checks":0`) {
+		t.Errorf("runner_show: %s", text(res))
+	}
+}
+
 func TestTaskShowCarriesTheRepeatedChecks(t *testing.T) {
 	f := &fakeAPI{repeating: []string{"build", "e2e"}}
 	cs := connect(t, f)
