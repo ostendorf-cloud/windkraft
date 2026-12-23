@@ -372,14 +372,9 @@ func TestListAllReleases(t *testing.T) {
 	e.expectAllReleases("needs a decision", "Billing next", shopName+" next", shopName+" 2.0.0", shopName+" 0.10.0",
 		"Billing 2.0.0", shopName+" 0.9.0", shopName+" 0.8.0")
 
-	// Pages of one give every item once, also when a release is published
-	// between two of them.
+	// Pages of one give every item once.
 	all, _ := e.allReleases("")
 	got, next := e.allReleases("?limit=1")
-	second, next := e.allReleases("?limit=1&cursor=" + *next)
-	got = append(got, second...)
-	e.publish(billing.Id, "0.1.0", at(-40))
-	e.publish(shop.Id, "0.7.0", at(-50))
 	for next != nil {
 		var more []string
 		more, next = e.allReleases("?limit=1&cursor=" + *next)
@@ -395,6 +390,30 @@ func TestListAllReleases(t *testing.T) {
 	} {
 		p := expectProblem(t, e.do(http.MethodGet, "/releases?cursor="+cursor, nil), http.StatusBadRequest, gen.ValidationFailed)
 		expectField(t, p, "cursor", gen.InvalidFormat)
+	}
+}
+
+// The cursor keeps its place when the release it stands on is published between
+// two pages: every release behind it still comes. The published one moves behind
+// the unpublished ones, so it comes a second time.
+func TestListAllReleasesPublishedBetweenPages(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	wf, _ := e.taskFlow()
+	first := e.project("a", wf.Id).Id
+	for _, id := range []uuid.UUID{first, e.project("b", wf.Id).Id, e.project("c", wf.Id).Id} {
+		e.target("1.0.0", e.task(id, "new", ""))
+	}
+
+	got, next := e.allReleases("?limit=1")
+	e.publish(first, "1.0.0", nil)
+	for next != nil {
+		var more []string
+		more, next = e.allReleases("?limit=1&cursor=" + *next)
+		got = append(got, more...)
+	}
+	if want := []string{"a 1.0.0", "b 1.0.0", "c 1.0.0", "a 1.0.0"}; !slices.Equal(got, want) {
+		t.Errorf("pages = %q, want %q", got, want)
 	}
 }
 
