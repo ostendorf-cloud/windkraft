@@ -285,6 +285,19 @@ func (e *schedEnv) taskOfPriority(project uuid.UUID, title, priority string) gen
 	return decode[gen.Task](e.t, e.do(http.MethodPost, "/tasks", map[string]any{"project_id": project, "title": title, "priority": priority}), http.StatusCreated)
 }
 
+// oldestFirst sets the creation times of the tasks a minute apart, the first
+// one the oldest. The times of the database do not follow the order of the
+// inserts when its clock steps back.
+func (e *schedEnv) oldestFirst(tasks ...gen.Task) {
+	e.t.Helper()
+	ids := make([]uuid.UUID, 0, len(tasks))
+	for _, task := range tasks {
+		ids = append(ids, task.Id)
+	}
+	e.exec(`UPDATE tasks SET created_at = now() - make_interval(mins => cardinality($1::uuid[]) - o.n::int)
+		FROM unnest($1::uuid[]) WITH ORDINALITY AS o(id, n) WHERE tasks.id = o.id`, ids)
+}
+
 func (e *schedEnv) state(id uuid.UUID) (string, string) {
 	e.t.Helper()
 	task := e.getTask(id)
