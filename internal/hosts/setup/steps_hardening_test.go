@@ -119,13 +119,6 @@ func TestHardeningTurnsOffOnlyWhatCannotLockAnyoneOut(t *testing.T) {
 			},
 		},
 		{
-			name: "sudo does not answer", login: "admin", want: "admin (1 key, 1 counts, sudo not known, exit 1: sudo: unable to resolve)",
-			prepare: func(t *testing.T, r *rig) {
-				r.fake.Keys[adminKeys] = publicKeyLine(t)
-				r.fake.SudoLists["admin"] = hoststest.Answer{Code: 1, Err: "sudo: unable to resolve"}
-			},
-		},
-		{
 			name: "sudo says no with an error code", login: "admin", want: "plain (1 key, 1 counts, sudo no)",
 			prepare: func(t *testing.T, r *rig) {
 				r.fake.Keys[plainKeys] = publicKeyLine(t)
@@ -196,6 +189,9 @@ func TestHardeningClosesRootLoginBesideTheKeyOfTheOwner(t *testing.T) {
 	if got := r.fake.Content(sshdFile); !strings.Contains(got, "PermitRootLogin no\n") {
 		t.Errorf("file = %q", got)
 	}
+	if m := step(steps, "ssh").Message; !strings.Contains(m, "Root login is off") {
+		t.Errorf("message = %q", m)
+	}
 }
 
 func TestTheSSHStepSaysWhatEachAccountGave(t *testing.T) {
@@ -247,6 +243,15 @@ func TestTheSSHStepSaysWhatEachAccountGave(t *testing.T) {
 		check(t, message,
 			[]string{"admin (keys not read, exit 1: …", "Input/output error)"},
 			[]string{"found no SSH key", strings.Fields(line)[1], "secret-comment", strings.Repeat("x", 200)})
+	})
+	t.Run("sudo does not answer", func(t *testing.T) {
+		message := run(t, func(r *rig) {
+			r.fake.Keys[adminKeys] = publicKeyLine(t)
+			r.fake.SudoLists["admin"] = hoststest.Answer{Code: 1, Err: "sudo: unable to resolve"}
+		})
+		check(t, message,
+			[]string{"windkraft cannot tell who else can log in", "admin (1 key, 1 counts, sudo not known, exit 1: sudo: unable to resolve)"},
+			[]string{"found no SSH key"})
 	})
 	t.Run("a file that others can write", func(t *testing.T) {
 		message := run(t, func(r *rig) {
