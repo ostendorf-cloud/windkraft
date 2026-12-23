@@ -420,6 +420,9 @@ type CheckFinished struct {
 	CheckID uuid.UUID `json:"check_id"`
 	Outcome string    `json:"outcome"`
 	Detail  string    `json:"detail,omitempty"`
+	// Conflict marks a failed check whose only cause is that the pull request
+	// conflicts with its base branch.
+	Conflict bool `json:"conflict,omitempty"`
 }
 
 // Limits of CheckRepeat.

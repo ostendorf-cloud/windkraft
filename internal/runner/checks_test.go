@@ -281,3 +281,14 @@ func TestCheckRefusedByPolicyOrTaskRepository(t *testing.T) {
 		t.Fatal("gh ran for a refused check")
 	}
 }
+
+func TestCheckMarksAConflictingPullRequest(t *testing.T) {
+	g := newRig(t)
+	testutil.FakeGH(t, ghScript{View: []ghStep{{Stdout: mustJSON(map[string]string{"state": "OPEN", "headRefOid": "abc", "mergeable": "CONFLICTING"})}}}, true)
+	g.start()
+	check := newCheck(gen.WaitForCi, "https://github.com/example/shop/pull/5")
+	g.srv.send(check)
+	if got := g.srv.waitCheck(check.CheckID); got.Outcome != wire.OutcomeFailed || !got.Conflict {
+		t.Fatalf("got %+v", got)
+	}
+}
