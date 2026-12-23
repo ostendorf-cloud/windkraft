@@ -14,6 +14,10 @@ onMounted(() => {
 })
 onUnmounted(() => clearInterval(timer))
 
+// The zone of the answer is UTC when the server does not know the one of the browser.
+const zone = viewerZone()
+const utcDays = computed(() => !!today.data.value && today.data.value.time_zone !== zone)
+
 const tiles = computed(() => {
   const d = today.data.value
   if (!d) return []
@@ -65,5 +69,8 @@ const tiles = computed(() => {
         </dd>
       </div>
     </dl>
+    <p v-if="utcDays" class="mt-2 text-sm text-muted-foreground" role="status" data-testid="today-utc">
+      {{ t('activity.utcDays', { zone }) }}
+    </p>
   </section>
 </template>

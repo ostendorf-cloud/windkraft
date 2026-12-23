@@ -288,4 +288,47 @@ test.describe('the view Hold-ups', () => {
       ).toEqual([])
     })
   }
+
+  test('the table for screen readers names the time before the recording as unknown', async ({ page }) => {
+    await page.route(/\/v1\/activity\/tasks/, async (route) => {
+      const response = await route.fetch()
+      const body = (await response.json()) as { recorded_from: string; points: { start: string }[] }
+      const recorded = Date.now() - 6 * 3_600_000
+      body.recorded_from = new Date(recorded).toISOString()
+      body.points = body.points.filter((p) => Date.parse(p.start) >= recorded)
+      await route.fulfill({ response, json: body })
+    })
+    await page.goto('/en-US/activity?view=hold-ups')
+    const rows = page.getByTestId('activity-tasks').locator('tbody tr')
+    await expect(rows.first().locator('td').first()).toHaveText('not known')
+    await expect(rows.last().locator('td').first()).toHaveText('0')
+  })
+
+  test.describe('with a time zone the server does not know', () => {
+    test.use({ allowStatuses: [400], timezoneId: 'Europe/Kyiv' })
+
+    test('the days are in UTC and the page says so', async ({ page }) => {
+      await page.route(/\/v1\/activity\/(today|tasks)\?/, async (route) => {
+        const url = new URL(route.request().url())
+        if (url.searchParams.get('time_zone') === 'UTC') return route.fallback()
+        await route.fulfill({
+          status: 400,
+          contentType: 'application/problem+json',
+          body: JSON.stringify({
+            type: 'about:blank',
+            title: 'Invalid request',
+            status: 400,
+            code: 'validation_failed',
+            errors: [{ field: 'time_zone', code: 'invalid_format' }],
+          }),
+        })
+      })
+      await page.goto('/en-US/activity?view=hold-ups')
+      await expect(page.getByTestId('today-open')).toHaveText('7')
+      await expect(page.getByTestId('today-utc')).toContainText('The days are in UTC')
+      await expect(page.getByTestId('days-utc')).toContainText('The days are in UTC')
+      await expect(page.getByTestId('wait-owner-median')).toContainText('5 min')
+      await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0)
+    })
+  })
 })

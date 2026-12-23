@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
+import { ApiError } from '@windkraft/api-client'
 import type { Schemas } from '@windkraft/api-client'
 import { activityStarts, maxGroups } from './activity'
 import type { StackBucket } from './chart'
@@ -173,4 +174,67 @@ export function spanText(locale: string, seconds: number): string {
     unit: unit as string,
     maximumFractionDigits: unit === 'hour' ? 1 : 0,
   }).format(seconds / (size as number))
+}
+
+/** The time zone of the browser, which sets "today" and the days of opened and closed tasks. */
+export const viewerZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+
+// The zones the server refused, so it is not asked with one of them again.
+const refusedZones = new Set<string>()
+
+/**
+ * Asks in the time zone of the browser, and in UTC when the server does not know that zone: a browser can
+ * report an old name, such as `Europe/Kiev`, which the time zone files of a database may lack. The answer
+ * names the zone it used.
+ */
+export async function inViewerZone<T>(ask: (zone: string) => Promise<T>): Promise<T> {
+  const zone = viewerZone()
+  if (refusedZones.has(zone)) return ask('UTC')
+  try {
+    return await ask(zone)
+  } catch (error) {
+    const refused = error instanceof ApiError && error.problem?.errors?.some((e) => e.field === 'time_zone')
+    if (!refused || zone === 'UTC') throw error
+    refusedZones.add(zone)
+    return ask('UTC')
+  }
+}
+
+const bucketMillis: Record<Tasks['bucket'], number> = {
+  '5m': 300_000,
+  '15m': 900_000,
+  '1h': 3_600_000,
+  '6h': 21_600_000,
+  '1d': 86_400_000,
+}
+
+/**
+ * Whether the history says anything about the bucket that starts at `at`: it has begun and it did not end
+ * before the recording did.
+ */
+export function bucketRecorded(
+  at: number,
+  bucket: Tasks['bucket'],
+  recordedFrom: string | null | undefined,
+  now: number,
+): boolean {
+  return !!recordedFrom && at < now && at + bucketMillis[bucket] > Date.parse(recordedFrom)
+}
+
+/** The column of the recorded slots in the table of a graph of runs, when the graph draws them. */
+export function slotsColumns(
+  line: { values: readonly (number | null)[] } | null,
+  t: (key: string) => string,
+  format: (value: number) => string,
+): { label: string; value: (bucket: number) => string }[] {
+  if (!line) return []
+  return [
+    {
+      label: t('activity.live.slotsColumn'),
+      value: (i) => {
+        const slots = line.values[i]
+        return slots === null || slots === undefined ? t('activity.unknown') : format(slots)
+      },
+    },
+  ]
 }

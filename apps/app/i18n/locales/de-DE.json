@@ -1963,7 +1963,7 @@
     }
   },
   "activity": {
-    "text": "Wie viele Läufe gearbeitet haben, wie sie endeten und was Aufgaben aufhält. Grafiken und Zeiten sind in UTC. Heute und die Tage angelegter und geschlossener Aufgaben folgen deiner Zeitzone.",
+    "text": "Wie viele Läufe gearbeitet haben, wie sie endeten und was Aufgaben aufhält. Grafiken und Zeiten sind in UTC. Heute und die Tage angelegter und geschlossener Aufgaben folgen deiner Zeitzone, oder UTC, wenn der Server sie nicht kennt.",
     "rangeLabel": "Zeitraum",
     "from": "Von",
     "to": "Bis (einschließlich)",
@@ -1994,7 +1994,7 @@
     "other": "Sonstige",
     "live": {
       "title": "Läufe zur gleichen Zeit",
-      "text": "Jeder Balken ist die durchschnittliche Zahl der Läufe, die in seinem Abschnitt liefen. Zeige auf einen Balken, um die höchste Zahl in einem Moment zu sehen. Jeder Lauf zählt, auch Züge eines Chats und das Einsortieren von Nachrichten. Ein Projektfilter lässt diese beiden weg.",
+      "text": "Jeder Balken ist die durchschnittliche Zahl der Läufe, die in seinem Abschnitt liefen. Zeige auf einen Balken, um die höchste Zahl in einem Moment zu sehen. Jeder Lauf zählt, auch Runden eines Chats und das Einsortieren von Nachrichten. Ein Projektfilter lässt diese beiden weg.",
       "split": "Aufteilen nach",
       "by": {
         "runner": "Runner",
@@ -2010,7 +2010,8 @@
       "tipFolded": "{name}: im Schnitt {average}",
       "tipAll": "Alle Läufe: im Schnitt {average}, höchstens {peak}",
       "slotsText": "Gleichzeitige Läufe neben den aufgezeichneten Slots. Vor der Aufzeichnung fehlt die gestrichelte Linie.",
-      "slotsChartLabel": "Gestapelte Balken der gleichzeitigen Läufe mit den aufgezeichneten Slots"
+      "slotsChartLabel": "Gestapelte Balken der gleichzeitigen Läufe mit den aufgezeichneten Slots",
+      "slotsColumn": "Aufgezeichnete Slots"
     },
     "endings": {
       "title": "Wie Läufe endeten",
@@ -2040,7 +2041,7 @@
       "period": "Folgt nur dem Zeitraum: die ganze Installation.",
       "project": "Folgt dem Zeitraum und dem Projekt.",
       "runner": "Folgt dem Zeitraum und dem Runner.",
-      "account": "Folgt dem Zeitraum und dem Konto."
+      "account": "Folgt dem Zeitraum und dem Account."
     },
     "today": {
       "title": "Aufgaben heute",
@@ -2071,11 +2072,11 @@
       "new": "Noch nicht gestartet",
       "no_audience": "Person nicht aufgezeichnet",
       "scheduler_paused": "Scheduler pausiert",
-      "billing_unknown": "Abrechnung des Kontos unbekannt",
-      "api_without_budget": "API-Konto ohne Budget",
+      "billing_unknown": "Abrechnung des Accounts unbekannt",
+      "api_without_budget": "API-Account ohne Budget",
       "not_signed_in": "Runner nicht angemeldet",
-      "sign_in_kind": "Anmeldung passt nicht zum Konto",
-      "public_project": "Konto nicht für öffentliche Projekte",
+      "sign_in_kind": "Anmeldung passt nicht zum Account",
+      "public_project": "Account nicht für öffentliche Projekte",
       "same_family": "Braucht eine andere Modellfamilie"
     },
     "runnerReason": {
@@ -2085,21 +2086,21 @@
     },
     "reading": {
       "title": "Was die Arbeit aufhält",
-      "text": "Feste Regeln über die aufgezeichneten Zahlen der ganzen Installation, weil Slots, Hosts und Konten allen Projekten dienen.",
-      "quota": "Das niedrigste Kontingent war {left} Rest auf dem Konto {account}.",
+      "text": "Feste Regeln über die aufgezeichneten Zahlen der ganzen Installation, weil Slots, Hosts und Accounts allen Projekten dienen.",
+      "quota": "Das niedrigste Kontingent war {left} Rest auf dem Account {account}.",
       "too_little_history": "Von diesem Zeitraum sind nur {recorded} aufgezeichnet: zu wenig für eine Einschätzung.",
       "more_slots": "Alle Slots waren {full} der Zeit belegt, und Aufgaben warteten {median} auf einen Runner. Die Hosts haben Luft: mehr Slots helfen.",
       "slots_full_host_busy": "Alle Slots waren {full} der Zeit belegt, und Aufgaben warteten {median} auf einen Runner. Der Runner {runner} war dabei ausgelastet: CPU {cpu}, Arbeitsspeicher {memory}.",
       "slots_full_host_unknown": "Alle Slots waren {full} der Zeit belegt, und Aufgaben warteten {median} auf einen Runner. Die Auslastung der Hosts ist nicht bekannt.",
       "runner_missing": "Aufgaben warteten {held} ohne nutzbaren Runner ({share} der aufgehaltenen Zeit), meist weil {reason}.",
       "limit": "Aufgaben warteten {held} an einem Limit ({share} der aufgehaltenen Zeit). {quota}",
-      "owner": "Aufgaben warteten {held} auf den Besitzer ({share} der aufgehaltenen Zeit). Median der Wartezeit: {median}. Langsamstes Zehntel: {slow}.",
-      "operator": "Aufgaben warteten {held} auf den Betreiber ({share} der aufgehaltenen Zeit). Median der Wartezeit: {median}. Langsamstes Zehntel: {slow}.",
+      "owner": "Aufgaben warteten {held} auf den Besitzer ({share} der aufgehaltenen Zeit). Der Median der Wartezeit ({median}) und das langsamste Zehntel ({slow}) zählen die beendeten Wartezeiten.",
+      "operator": "Aufgaben warteten {held} auf den Betreiber ({share} der aufgehaltenen Zeit). Der Median der Wartezeit ({median}) und das langsamste Zehntel ({slow}) zählen die beendeten Wartezeiten.",
       "dependency": "Aufgaben warteten {held} auf andere Aufgaben ({share} der aufgehaltenen Zeit).",
       "paused": "Aufgaben warteten {held}, während der Scheduler pausiert war ({share} der aufgehaltenen Zeit).",
-      "little_work": "Die Slots waren zu {use} genutzt, der Median der Wartezeit auf einen Runner war {median}. Es war Platz für mehr Arbeit.",
+      "little_work": "Die Slots waren zu {use} genutzt. Bei einem Median der Wartezeit auf einen Runner von {median} war Platz für mehr Arbeit.",
       "not_recorded": "{share} der aufgehaltenen Zeit hat keinen aufgezeichneten Grund, deshalb kann diese Einschätzung eine Ursache übersehen.",
-      "nothing_stands_out": "Nichts fällt auf. Die Slots waren zu {use} genutzt, der Median der Wartezeit auf einen Runner war {median}."
+      "nothing_stands_out": "Nichts fällt auf. Für die Slots ({use} genutzt) und die Wartezeit auf einen Runner (Median {median}) greift keine Regel."
     },
     "tasks": {
       "title": "Offene Aufgaben nach Zustand",
@@ -2143,19 +2144,20 @@
     },
     "quota": {
       "title": "Verbleibendes Kontingent",
-      "text": "Der kleinste Rest jedes Kontos über seine Limits.",
-      "chartLabel": "Linien des verbleibenden Kontingents der Konten",
+      "text": "Der kleinste Rest jedes Accounts über seine Limits.",
+      "chartLabel": "Linien des verbleibenden Kontingents der Accounts",
       "empty": "In diesem Zeitraum wurde kein Kontingent gelesen.",
-      "hidden": "{count} weiteres Konto mit mehr Kontingent ist nicht gezeichnet. | {count} weitere Konten mit mehr Kontingent sind nicht gezeichnet."
+      "hidden": "{count} weiterer Account mit mehr Kontingent ist nicht gezeichnet. | {count} weitere Accounts mit mehr Kontingent sind nicht gezeichnet."
     },
     "days": {
       "title": "Angelegt und geschlossen je Tag",
-      "text": "Angelegte, erledigte und abgebrochene Aufgaben je Tag, in deiner Zeitzone.",
+      "text": "Angelegte, erledigte und abgebrochene Aufgaben je Tag.",
       "chartLabel": "Linien der je Tag angelegten, erledigten und abgebrochenen Aufgaben",
       "opened": "Angelegt",
       "done": "Erledigt",
       "canceled": "Abgebrochen"
-    }
+    },
+    "utcDays": "Die Tage sind in UTC, weil der Server die Zeitzone {zone} nicht kennt."
   },
   "dependencies": {
     "title": "Abhängigkeiten",

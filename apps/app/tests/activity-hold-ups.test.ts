@@ -2,12 +2,15 @@
 
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+import { ApiError } from '@windkraft/api-client'
+import { describe, expect, it, vi } from 'vitest'
 import de from '../i18n/locales/de-DE.json'
 import en from '../i18n/locales/en-US.json'
 import {
+  bucketRecorded,
   chosenLines,
   findingValues,
+  inViewerZone,
   otherReasons,
   recordedSlots,
   taskKinds,
@@ -51,6 +54,60 @@ describe('the texts of the contract', () => {
       }
     })
   }
+})
+
+describe('the German sentences', () => {
+  it('put no duration before a period, which its unit may bring along', () => {
+    for (const [key, text] of Object.entries(de.activity.reading)) {
+      expect(text, key).not.toMatch(/\{(held|median|slow|recorded)\}\./)
+    }
+  })
+})
+
+describe('bucketRecorded', () => {
+  const at = Date.parse('2026-12-21T10:00:00Z')
+  const now = at + 3 * 3_600_000
+
+  it('knows nothing before the recording, after now or without a history', () => {
+    expect(bucketRecorded(at, '1h', '2026-12-21T11:00:00Z', now)).toBe(false)
+    expect(bucketRecorded(at, '1h', '2026-12-21T10:30:00Z', now)).toBe(true)
+    expect(bucketRecorded(now, '1h', '2026-12-21T10:30:00Z', now)).toBe(false)
+    expect(bucketRecorded(at, '1h', null, now)).toBe(false)
+  })
+})
+
+describe('inViewerZone', () => {
+  const refusal = (field: string) =>
+    new ApiError('validation_failed', 400, 'refused', {
+      type: 'about:blank',
+      title: 'refused',
+      status: 400,
+      code: 'validation_failed',
+      errors: [{ field, code: 'invalid_format' }],
+    })
+
+  it('passes on every other error', async () => {
+    vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({
+      timeZone: 'Europe/Berlin',
+    } as Intl.ResolvedDateTimeFormatOptions)
+    await expect(inViewerZone(() => Promise.reject(refusal('from')))).rejects.toThrow('refused')
+    vi.restoreAllMocks()
+  })
+
+  it('asks again in UTC when the server refuses the zone, and not with that zone again', async () => {
+    vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({
+      timeZone: 'Europe/Kiev',
+    } as Intl.ResolvedDateTimeFormatOptions)
+    const asked: string[] = []
+    const ask = (zone: string) => {
+      asked.push(zone)
+      return zone === 'UTC' ? Promise.resolve(zone) : Promise.reject(refusal('time_zone'))
+    }
+    expect(await inViewerZone(ask)).toBe('UTC')
+    expect(await inViewerZone(ask)).toBe('UTC')
+    expect(asked).toEqual(['Europe/Kiev', 'UTC', 'UTC'])
+    vi.restoreAllMocks()
+  })
 })
 
 describe('findingValues', () => {

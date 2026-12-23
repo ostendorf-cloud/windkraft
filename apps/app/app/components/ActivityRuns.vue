@@ -39,7 +39,7 @@ watch(
   () => {
     if (!props.range) return
     void activity.refetch()
-    void resources.refetch()
+    if (slotsShown.value) void resources.refetch()
   },
 )
 
@@ -113,6 +113,7 @@ function liveTip(bucket: number, key: string): string {
 const liveColumns = computed(() => [
   { label: t('activity.live.average'), value: (i: number) => decimal(slots.value[i]?.average ?? 0) },
   { label: t('activity.live.peak'), value: (i: number) => format.number(slots.value[i]?.peak ?? 0) },
+  ...slotsColumns(line.value, t, format.number),
 ])
 
 const endingTotal = computed(() => {

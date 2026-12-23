@@ -678,16 +678,13 @@ export function useActivityTodayQuery(query: MaybeRefOrGetter<{ project?: string
     placeholderData: (previous) => previous,
     query: async ({ signal }) => {
       const { project } = toValue(query)
-      return body(
-        await $api.GET('/activity/today', {
-          params: {
-            query: {
-              time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
-              ...(project ? { project } : {}),
-            },
-          },
-          signal,
-        }),
+      return inViewerZone(async (time_zone) =>
+        body(
+          await $api.GET('/activity/today', {
+            params: { query: { time_zone, ...(project ? { project } : {}) } },
+            signal,
+          }),
+        ),
       )
     },
   })
@@ -707,19 +704,13 @@ export function useTaskActivityQuery(
     placeholderData: (previous) => previous,
     query: async ({ signal }) => {
       const { from, to, bucket, project } = toValue(query)
-      return body(
-        await $api.GET('/activity/tasks', {
-          params: {
-            query: {
-              from,
-              to,
-              bucket,
-              time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
-              ...(project ? { project } : {}),
-            },
-          },
-          signal,
-        }),
+      return inViewerZone(async (time_zone) =>
+        body(
+          await $api.GET('/activity/tasks', {
+            params: { query: { from, to, bucket, time_zone, ...(project ? { project } : {}) } },
+            signal,
+          }),
+        ),
       )
     },
   })

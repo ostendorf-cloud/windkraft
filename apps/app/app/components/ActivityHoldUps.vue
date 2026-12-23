@@ -64,9 +64,20 @@ function taskTip(bucket: number, key: string): string {
     ...(key === 'other' ? reasons(bucket) : []),
   ].join('\n')
 }
+const taskKnown = (i: number) => {
+  const d = taskData.value
+  const slot = taskBuckets.value[i]
+  return !!d && !!slot && bucketRecorded(slot.at, d.bucket, d.recorded_from, props.now.getTime())
+}
 const taskColumns = computed(() => [
-  { label: t('activity.tasks.otherReasons'), value: (i: number) => reasons(i).join(', ') },
+  {
+    label: t('activity.tasks.otherReasons'),
+    value: (i: number) => (taskKnown(i) ? reasons(i).join(', ') : t('activity.unknown')),
+  },
 ])
+// The zone of the answer is UTC when the server does not know the one of the browser.
+const zone = viewerZone()
+const utcDays = computed(() => !!taskData.value && taskData.value.time_zone !== zone)
 const recordedSince = computed(() => {
   const at = taskData.value?.recorded_from
   if (!taskData.value) return ''
@@ -133,6 +144,7 @@ const slotLine = computed(() => {
   if (now === 0 && !values.some((v) => v)) return null
   return { values, label: t('activity.live.slots', { count: format.number(now) }) }
 })
+const slotColumns = computed(() => slotsColumns(slotLine.value, t, format.number))
 const liveTop = computed(() =>
   countTop(
     Math.max(
@@ -243,6 +255,7 @@ const dayTime = (at: number) => utcTime(locale.value, at, true)
           :top="taskTop"
           :tip="taskTip"
           :columns="taskColumns"
+          :known="taskKnown"
           :marked="marked"
           @mark="mark"
         />
@@ -312,6 +325,7 @@ const dayTime = (at: number) => utcTime(locale.value, at, true)
           :top="liveTop"
           :line="slotLine"
           :tip="liveTip"
+          :columns="slotColumns"
           :marked="marked"
           @mark="mark"
         />
@@ -360,6 +374,9 @@ const dayTime = (at: number) => utcTime(locale.value, at, true)
         data-testid="activity-days"
         @retry="tasks.refetch()"
       >
+        <p v-if="utcDays" class="text-sm text-muted-foreground" role="status" data-testid="days-utc">
+          {{ t('activity.utcDays', { zone }) }}
+        </p>
         <LinesChart
           name="activity-days"
           :buckets="dayBuckets"

@@ -27,6 +27,8 @@ const props = defineProps<{
   tip?: (bucket: number, series: string) => string
   /** More columns of the table, after the series. */
   columns?: readonly { label: string; value: (bucket: number) => string }[]
+  /** Whether anything is known about a bucket. The table names an unknown one, and its value is not 0. */
+  known?: (bucket: number) => boolean
 }>()
 
 const emit = defineEmits<{ mark: [at: number | null] }>()
@@ -48,6 +50,8 @@ const bars = computed(() =>
     props.line?.values ?? [],
   ),
 )
+const cell = (bucket: number, value: number | undefined) =>
+  props.known && !props.known(bucket) ? t('activity.unknown') : props.format(value ?? 0)
 const colors = computed(() => Object.fromEntries(props.series.map((s) => [s.key, s.color])))
 </script>
 
@@ -164,7 +168,7 @@ const colors = computed(() => Object.fromEntries(props.series.map((s) => [s.key,
       <tbody>
         <tr v-for="(bucket, i) in buckets" :key="bucket.at">
           <th scope="row">{{ timeLabel(bucket.at) }}</th>
-          <td v-for="s in series" :key="s.key">{{ format(bucket.values[s.key] ?? 0) }}</td>
+          <td v-for="s in series" :key="s.key">{{ cell(i, bucket.values[s.key]) }}</td>
           <td v-for="c in columns ?? []" :key="c.label">{{ c.value(i) }}</td>
         </tr>
       </tbody>

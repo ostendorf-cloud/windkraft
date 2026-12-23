@@ -1963,7 +1963,7 @@
     }
   },
   "activity": {
-    "text": "How many runs worked, how they ended, and what holds tasks up. Graphs and times are in UTC. Today and the days of opened and closed tasks follow your time zone.",
+    "text": "How many runs worked, how they ended, and what holds tasks up. Graphs and times are in UTC. Today and the days of opened and closed tasks follow your time zone, or UTC when the server does not know it.",
     "rangeLabel": "Range",
     "from": "From",
     "to": "To (included)",
@@ -2010,7 +2010,8 @@
       "tipFolded": "{name}: {average} on average",
       "tipAll": "All runs: {average} on average, at most {peak}",
       "slotsText": "Runs at the same time next to the recorded slots. The dashed line is missing before the recording.",
-      "slotsChartLabel": "Stacked bars of the runs live at the same time with the recorded slots"
+      "slotsChartLabel": "Stacked bars of the runs live at the same time with the recorded slots",
+      "slotsColumn": "Recorded slots"
     },
     "endings": {
       "title": "How runs ended",
@@ -2150,12 +2151,13 @@
     },
     "days": {
       "title": "Opened and closed per day",
-      "text": "Tasks opened, done and canceled on each day, in your time zone.",
+      "text": "Tasks opened, done and canceled on each day.",
       "chartLabel": "Lines of the tasks opened, done and canceled per day",
       "opened": "Opened",
       "done": "Done",
       "canceled": "Canceled"
-    }
+    },
+    "utcDays": "The days are in UTC, because the server does not know the time zone {zone}."
   },
   "dependencies": {
     "title": "Dependencies",
