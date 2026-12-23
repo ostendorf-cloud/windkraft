@@ -117,6 +117,15 @@ func (h *Handlers) ListSources(ctx context.Context, req gen.ListSourcesRequestOb
 	return gen.ListSources200JSONResponse{Items: items, NextCursor: next, AvailableKinds: kinds}, nil
 }
 
+// takenError names the field of the form that holds the place of a source.
+func takenError(kind string) error {
+	field := "repository"
+	if kind == KindLinear {
+		field = "team_id"
+	}
+	return problem.Invalid(problem.Field(field, gen.NotUnique))
+}
+
 // sourceFields is what create and update share.
 type sourceFields struct {
 	repository, team, linearProject string
@@ -217,11 +226,7 @@ func (h *Handlers) CreateSource(ctx context.Context, req gen.CreateSourceRequest
 		return err
 	})
 	if db.IsUniqueViolation(err, sourceKeyConstraint) {
-		field := "repository"
-		if kind == KindLinear {
-			field = "team_id"
-		}
-		return nil, problem.Invalid(problem.Field(field, gen.NotUnique))
+		return nil, takenError(kind)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("create source: %w", err)
@@ -245,6 +250,7 @@ func (h *Handlers) GetSource(ctx context.Context, req gen.GetSourceRequestObject
 func (h *Handlers) UpdateSource(ctx context.Context, req gen.UpdateSourceRequestObject) (gen.UpdateSourceResponseObject, error) {
 	b := req.Body
 	var out sqlcgen.Source
+	var kind string
 	err := db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
 		cur, err := q.GetSourceForUpdate(ctx, req.SourceId)
 		if db.IsNoRows(err) {
@@ -253,6 +259,7 @@ func (h *Handlers) UpdateSource(ctx context.Context, req gen.UpdateSourceRequest
 		if err != nil {
 			return fmt.Errorf("lock source: %w", err)
 		}
+		kind = cur.Kind
 		p := sqlcgen.UpdateSourceParams{
 			ID: cur.ID, Name: cur.Name, ExternalKey: cur.ExternalKey, ProjectID: cur.ProjectID,
 			StartLabels: cur.StartLabels, StartAuthors: cur.StartAuthors, Enabled: cur.Enabled,
@@ -299,7 +306,7 @@ func (h *Handlers) UpdateSource(ctx context.Context, req gen.UpdateSourceRequest
 		return err
 	})
 	if db.IsUniqueViolation(err, sourceKeyConstraint) {
-		return nil, problem.Invalid(problem.Field("repository", gen.NotUnique))
+		return nil, takenError(kind)
 	}
 	if err != nil {
 		return nil, err

@@ -642,3 +642,129 @@ func TestIncomingLinearTwoSourcesOneItem(t *testing.T) {
 		t.Errorf("item of source %q, want the narrower one", source)
 	}
 }
+
+// linearHook sends the signed delivery of an update of one Linear issue. An
+// empty project is an issue outside every project.
+func (e *incomingEnv) linearHook(team, project string, labels ...string) {
+	e.t.Helper()
+	ls := make([]map[string]string, 0, len(labels))
+	for _, l := range labels {
+		ls = append(ls, map[string]string{"name": l})
+	}
+	issue := map[string]any{
+		"id": "lin-1", "identifier": "ENG-12", "number": 12, "title": "Moves", "url": "https://linear.app/x/issue/ENG-12",
+		"teamId": team, "state": map[string]any{"type": "started"}, "labels": ls,
+	}
+	if project != "" {
+		issue["projectId"] = project
+	}
+	body, _ := json.Marshal(map[string]any{"action": "update", "type": "Issue", "data": issue, "webhookTimestamp": time.Now().UnixMilli()})
+	if rec := e.hook("linear", body, map[string]string{"Linear-Signature": mac(linearSecret, body)}); rec.Code != http.StatusNoContent {
+		e.t.Fatalf("hook = %d: %s", rec.Code, rec.Body)
+	}
+}
+
+// linearSource creates a Linear source that starts issues with the label "go".
+func (e *incomingEnv) linearSource(projectID uuid.UUID, name, team, linearProject string) gen.Source {
+	e.t.Helper()
+	body := map[string]any{"kind": "linear", "name": name, "team_id": team, "project_id": projectID, "start_labels": []string{"go"}}
+	if linearProject != "" {
+		body["linear_project_id"] = linearProject
+	}
+	return decode[gen.Source](e.t, e.do(http.MethodPost, "/sources", body), http.StatusCreated)
+}
+
+// one checks that there is one item, of the source named, and tasks tasks.
+func (e *incomingEnv) one(source string, tasks int) {
+	e.t.Helper()
+	if n := e.count("incoming_items"); n != 1 {
+		e.t.Fatalf("%d items, want 1", n)
+	}
+	if n := e.count("tasks"); n != tasks {
+		e.t.Fatalf("%d tasks, want %d", n, tasks)
+	}
+	var got string
+	if err := e.pool.QueryRow(e.t.Context(), `SELECT s.name FROM incoming_items i JOIN sources s ON s.id = i.source_id`).Scan(&got); err != nil {
+		e.t.Fatal(err)
+	}
+	if got != source {
+		e.t.Errorf("item of source %q, want %q", got, source)
+	}
+}
+
+func TestIncomingLinearIssueKeepsItsItem(t *testing.T) {
+	t.Parallel()
+	newEnv := func(t *testing.T) (*incomingEnv, gen.Project) {
+		e := newIncomingEnv(t, incomingOptions{linear: true})
+		wf := e.workflow("wf", "work")
+		return e, e.project("web", wf.Id)
+	}
+
+	t.Run("moves into the project of another source", func(t *testing.T) {
+		t.Parallel()
+		e, proj := newEnv(t)
+		e.linearSource(proj.Id, "Team", "team-1", "")
+		e.linearSource(proj.Id, "Project", "team-1", "proj-1")
+		e.linearHook("team-1", "", "go")
+		e.linearHook("team-1", "proj-1", "go")
+		e.one("Team", 1)
+	})
+
+	t.Run("a narrower source is added later", func(t *testing.T) {
+		t.Parallel()
+		e, proj := newEnv(t)
+		e.linearSource(proj.Id, "Team", "team-1", "")
+		e.linearHook("team-1", "proj-1")
+		e.linearSource(proj.Id, "Project", "team-1", "proj-1")
+		e.linearHook("team-1", "proj-1", "go")
+		e.one("Team", 1)
+	})
+
+	// An issue that left every source is kept up to date, and no rule starts it.
+	t.Run("leaves every source", func(t *testing.T) {
+		t.Parallel()
+		e, proj := newEnv(t)
+		e.linearSource(proj.Id, "Project", "team-1", "proj-1")
+		e.linearHook("team-1", "proj-1")
+		e.linearHook("team-2", "", "go")
+		e.one("Project", 0)
+	})
+
+	t.Run("two deliveries at the same time", func(t *testing.T) {
+		t.Parallel()
+		e, proj := newEnv(t)
+		e.linearSource(proj.Id, "Team", "team-1", "")
+		e.linearSource(proj.Id, "Project", "team-1", "proj-1")
+		for i := range 10 {
+			var wg sync.WaitGroup
+			for _, project := range []string{"", "proj-1"} {
+				wg.Go(func() {
+					err := e.svc.Ingest(context.Background(), incoming.KindLinear, []incoming.Issue{{
+						SourceKey: "team-1", ProjectKey: project, ExternalID: fmt.Sprint("lin-", i), NumberLabel: "ENG-1",
+						URL: "https://linear.app/x/issue/ENG-1", Title: "At once", Labels: []string{"go"}, Open: true,
+					}})
+					if err != nil {
+						t.Error(err)
+					}
+				})
+			}
+			wg.Wait()
+		}
+		if items, tasks := e.count("incoming_items"), e.count("tasks"); items != 10 || tasks != 10 {
+			t.Fatalf("%d items and %d tasks, want 10 and 10", items, tasks)
+		}
+	})
+}
+
+func TestIncomingSourceTakenNamesItsField(t *testing.T) {
+	t.Parallel()
+	e := newIncomingEnv(t, incomingOptions{linear: true, github: true})
+	wf := e.workflow("wf", "work")
+	proj := e.project("web", wf.Id)
+	e.linearSource(proj.Id, "One", "team-1", "")
+	two := e.linearSource(proj.Id, "Two", "team-2", "")
+	rec := e.do(http.MethodPatch, "/sources/"+two.Id.String(), map[string]any{"team_id": "team-1"})
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"team_id"`) {
+		t.Errorf("update = %d %s, want the error on team_id", rec.Code, rec.Body)
+	}
+}

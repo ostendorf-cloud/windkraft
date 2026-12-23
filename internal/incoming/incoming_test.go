@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -191,7 +192,7 @@ func TestLinearParse(t *testing.T) {
 			t.Errorf("%s (-want +got):\n%s", action, diff)
 		}
 	}
-	for name, b := range map[string][]byte{"remove": body("remove", "Issue", "started"), "completed": body("update", "Issue", "completed"), "canceled": body("update", "Issue", "canceled")} {
+	for name, b := range map[string][]byte{"remove": body("remove", "Issue", "started"), "completed": body("update", "Issue", "completed"), "canceled": body("update", "Issue", "canceled"), "duplicate": body("update", "Issue", "duplicate")} {
 		got, err := l.Parse(nil, b)
 		if err != nil || len(got) != 1 || got[0].Open {
 			t.Errorf("%s: got %v, %v, want one closed issue", name, got, err)
@@ -201,6 +202,25 @@ func TestLinearParse(t *testing.T) {
 		if got, err := l.Parse(nil, b); err != nil || len(got) != 0 {
 			t.Errorf("%s: got %v, %v, want nothing", name, got, err)
 		}
+	}
+}
+
+func TestLinearListAsksForOpenIssues(t *testing.T) {
+	t.Parallel()
+
+	var asked string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		asked = string(raw)
+		_, _ = io.WriteString(w, `{"data":{"issues":{"nodes":[],"pageInfo":{"hasNextPage":false}}}}`)
+	}))
+	t.Cleanup(srv.Close)
+	l := incoming.NewLinear(incoming.LinearOptions{APIKey: "k", APIURL: srv.URL})
+	if _, err := l.List(t.Context(), sqlcgen.Source{ExternalKey: "team1"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(asked, `"nin":["completed","canceled","duplicate"]`) {
+		t.Errorf("the query does not leave out every closed state: %s", asked)
 	}
 }
 

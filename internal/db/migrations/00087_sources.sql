@@ -28,10 +28,13 @@ CREATE TABLE sources (
 
 CREATE INDEX sources_project_id_idx ON sources (project_id);
 
--- One issue of a source. A repeated delivery updates the row.
+-- One issue. A repeated delivery updates the row. The issue keeps the source it
+-- came in through, also when it moves into the scope of another source.
 CREATE TABLE incoming_items (
     id                  uuid        PRIMARY KEY DEFAULT uuidv7(),
     source_id           uuid        NOT NULL REFERENCES sources (id),
+    -- The kind of the source. It is here so that one issue has one item.
+    kind                text        NOT NULL CHECK (kind IN ('github', 'linear')),
     external_id         text        NOT NULL CHECK (char_length(external_id) BETWEEN 1 AND 200),
     number_label        text        NOT NULL CHECK (char_length(number_label) <= 100),
     url                 text        NOT NULL CHECK (char_length(url) <= 2000),
@@ -48,10 +51,11 @@ CREATE TABLE incoming_items (
     reported_status     text,
     created_at          timestamptz NOT NULL DEFAULT now(),
     updated_at          timestamptz NOT NULL DEFAULT now(),
-    UNIQUE (source_id, external_id),
+    UNIQUE (kind, external_id),
     CHECK ((state = 'started') = (task_id IS NOT NULL))
 );
 
+CREATE INDEX incoming_items_source_id_idx ON incoming_items (source_id, id);
 CREATE INDEX incoming_items_state_idx ON incoming_items (state, id DESC);
 CREATE INDEX incoming_items_task_id_idx ON incoming_items (task_id);
 CREATE INDEX incoming_items_decided_by_idx ON incoming_items (decided_by_user_id);

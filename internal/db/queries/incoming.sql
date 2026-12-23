@@ -59,36 +59,36 @@ ORDER BY created_at, id
 LIMIT 1;
 
 -- name: UpsertIncomingItem :one
-INSERT INTO incoming_items (source_id, external_id, number_label, url, title, body, author, labels)
-VALUES (@source_id, @external_id, @number_label, @url, @title, @body, @author, @labels)
-ON CONFLICT (source_id, external_id) DO UPDATE
+INSERT INTO incoming_items (source_id, kind, external_id, number_label, url, title, body, author, labels)
+VALUES (@source_id, @kind, @external_id, @number_label, @url, @title, @body, @author, @labels)
+ON CONFLICT (kind, external_id) DO UPDATE
 SET number_label = EXCLUDED.number_label, url = EXCLUDED.url, title = EXCLUDED.title, body = EXCLUDED.body,
     labels = EXCLUDED.labels, author = COALESCE(NULLIF(EXCLUDED.author, ''), incoming_items.author), updated_at = now()
-RETURNING id, source_id, external_id, number_label, url, title, body, author, labels, state, task_id,
+RETURNING id, source_id, kind, external_id, number_label, url, title, body, author, labels, state, task_id,
           decided_by_user_id, status_comment_id, reported_status, created_at, updated_at;
 
 -- name: FindIncomingItemForUpdate :one
-SELECT id, source_id, external_id, number_label, url, title, body, author, labels, state, task_id,
+SELECT id, source_id, kind, external_id, number_label, url, title, body, author, labels, state, task_id,
        decided_by_user_id, status_comment_id, reported_status, created_at, updated_at
 FROM incoming_items
-WHERE source_id = @source_id AND external_id = @external_id
+WHERE kind = @kind AND external_id = @external_id
 FOR UPDATE;
 
 -- name: GetIncomingItem :one
-SELECT id, source_id, external_id, number_label, url, title, body, author, labels, state, task_id,
+SELECT id, source_id, kind, external_id, number_label, url, title, body, author, labels, state, task_id,
        decided_by_user_id, status_comment_id, reported_status, created_at, updated_at
 FROM incoming_items
 WHERE id = @id;
 
 -- name: GetIncomingItemForUpdate :one
-SELECT id, source_id, external_id, number_label, url, title, body, author, labels, state, task_id,
+SELECT id, source_id, kind, external_id, number_label, url, title, body, author, labels, state, task_id,
        decided_by_user_id, status_comment_id, reported_status, created_at, updated_at
 FROM incoming_items
 WHERE id = @id
 FOR UPDATE;
 
 -- name: ListIncomingItems :many
-SELECT id, source_id, external_id, number_label, url, title, body, author, labels, state, task_id,
+SELECT id, source_id, kind, external_id, number_label, url, title, body, author, labels, state, task_id,
        decided_by_user_id, status_comment_id, reported_status, created_at, updated_at
 FROM incoming_items
 WHERE (sqlc.narg('state')::text IS NULL OR state = sqlc.narg('state'))
@@ -103,14 +103,14 @@ SELECT count(*) FROM incoming_items WHERE state = 'waiting';
 UPDATE incoming_items
 SET state = 'started', task_id = @task_id, decided_by_user_id = @decided_by_user_id, updated_at = now()
 WHERE id = @id
-RETURNING id, source_id, external_id, number_label, url, title, body, author, labels, state, task_id,
+RETURNING id, source_id, kind, external_id, number_label, url, title, body, author, labels, state, task_id,
           decided_by_user_id, status_comment_id, reported_status, created_at, updated_at;
 
 -- name: SetIncomingItemIgnored :one
 UPDATE incoming_items
 SET state = 'ignored', decided_by_user_id = @decided_by_user_id, updated_at = now()
 WHERE id = @id
-RETURNING id, source_id, external_id, number_label, url, title, body, author, labels, state, task_id,
+RETURNING id, source_id, kind, external_id, number_label, url, title, body, author, labels, state, task_id,
           decided_by_user_id, status_comment_id, reported_status, created_at, updated_at;
 
 -- name: SetIncomingItemReported :exec
@@ -119,13 +119,13 @@ SET status_comment_id = @status_comment_id, reported_status = @reported_status, 
 WHERE id = @id;
 
 -- name: GetIncomingItemOfTask :one
-SELECT id, source_id, external_id, number_label, url, title, body, author, labels, state, task_id,
+SELECT id, source_id, kind, external_id, number_label, url, title, body, author, labels, state, task_id,
        decided_by_user_id, status_comment_id, reported_status, created_at, updated_at
 FROM incoming_items
 WHERE task_id = @task_id;
 
 -- name: ListUnreportedItemsOfSource :many
-SELECT i.id, i.source_id, i.external_id, i.number_label, i.url, i.title, i.body, i.author, i.labels, i.state, i.task_id,
+SELECT i.id, i.source_id, i.kind, i.external_id, i.number_label, i.url, i.title, i.body, i.author, i.labels, i.state, i.task_id,
        i.decided_by_user_id, i.status_comment_id, i.reported_status, i.created_at, i.updated_at
 FROM incoming_items i
 WHERE i.source_id = @source_id AND i.state = 'started'

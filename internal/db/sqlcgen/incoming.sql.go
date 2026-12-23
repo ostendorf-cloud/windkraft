@@ -44,24 +44,25 @@ func (q *Queries) DeleteSource(ctx context.Context, id uuid.UUID) error {
 }
 
 const findIncomingItemForUpdate = `-- name: FindIncomingItemForUpdate :one
-SELECT id, source_id, external_id, number_label, url, title, body, author, labels, state, task_id,
+SELECT id, source_id, kind, external_id, number_label, url, title, body, author, labels, state, task_id,
        decided_by_user_id, status_comment_id, reported_status, created_at, updated_at
 FROM incoming_items
-WHERE source_id = $1 AND external_id = $2
+WHERE kind = $1 AND external_id = $2
 FOR UPDATE
 `
 
 type FindIncomingItemForUpdateParams struct {
-	SourceID   uuid.UUID
+	Kind       string
 	ExternalID string
 }
 
 func (q *Queries) FindIncomingItemForUpdate(ctx context.Context, arg FindIncomingItemForUpdateParams) (IncomingItem, error) {
-	row := q.db.QueryRow(ctx, findIncomingItemForUpdate, arg.SourceID, arg.ExternalID)
+	row := q.db.QueryRow(ctx, findIncomingItemForUpdate, arg.Kind, arg.ExternalID)
 	var i IncomingItem
 	err := row.Scan(
 		&i.ID,
 		&i.SourceID,
+		&i.Kind,
 		&i.ExternalID,
 		&i.NumberLabel,
 		&i.Url,
@@ -127,7 +128,7 @@ func (q *Queries) FindSource(ctx context.Context, arg FindSourceParams) (Source,
 }
 
 const getIncomingItem = `-- name: GetIncomingItem :one
-SELECT id, source_id, external_id, number_label, url, title, body, author, labels, state, task_id,
+SELECT id, source_id, kind, external_id, number_label, url, title, body, author, labels, state, task_id,
        decided_by_user_id, status_comment_id, reported_status, created_at, updated_at
 FROM incoming_items
 WHERE id = $1
@@ -139,6 +140,7 @@ func (q *Queries) GetIncomingItem(ctx context.Context, id uuid.UUID) (IncomingIt
 	err := row.Scan(
 		&i.ID,
 		&i.SourceID,
+		&i.Kind,
 		&i.ExternalID,
 		&i.NumberLabel,
 		&i.Url,
@@ -158,7 +160,7 @@ func (q *Queries) GetIncomingItem(ctx context.Context, id uuid.UUID) (IncomingIt
 }
 
 const getIncomingItemForUpdate = `-- name: GetIncomingItemForUpdate :one
-SELECT id, source_id, external_id, number_label, url, title, body, author, labels, state, task_id,
+SELECT id, source_id, kind, external_id, number_label, url, title, body, author, labels, state, task_id,
        decided_by_user_id, status_comment_id, reported_status, created_at, updated_at
 FROM incoming_items
 WHERE id = $1
@@ -171,6 +173,7 @@ func (q *Queries) GetIncomingItemForUpdate(ctx context.Context, id uuid.UUID) (I
 	err := row.Scan(
 		&i.ID,
 		&i.SourceID,
+		&i.Kind,
 		&i.ExternalID,
 		&i.NumberLabel,
 		&i.Url,
@@ -190,7 +193,7 @@ func (q *Queries) GetIncomingItemForUpdate(ctx context.Context, id uuid.UUID) (I
 }
 
 const getIncomingItemOfTask = `-- name: GetIncomingItemOfTask :one
-SELECT id, source_id, external_id, number_label, url, title, body, author, labels, state, task_id,
+SELECT id, source_id, kind, external_id, number_label, url, title, body, author, labels, state, task_id,
        decided_by_user_id, status_comment_id, reported_status, created_at, updated_at
 FROM incoming_items
 WHERE task_id = $1
@@ -202,6 +205,7 @@ func (q *Queries) GetIncomingItemOfTask(ctx context.Context, taskID *uuid.UUID) 
 	err := row.Scan(
 		&i.ID,
 		&i.SourceID,
+		&i.Kind,
 		&i.ExternalID,
 		&i.NumberLabel,
 		&i.Url,
@@ -356,7 +360,7 @@ func (q *Queries) ListEnabledSourcesOfKind(ctx context.Context, kind string) ([]
 }
 
 const listIncomingItems = `-- name: ListIncomingItems :many
-SELECT id, source_id, external_id, number_label, url, title, body, author, labels, state, task_id,
+SELECT id, source_id, kind, external_id, number_label, url, title, body, author, labels, state, task_id,
        decided_by_user_id, status_comment_id, reported_status, created_at, updated_at
 FROM incoming_items
 WHERE ($1::text IS NULL OR state = $1)
@@ -389,6 +393,7 @@ func (q *Queries) ListIncomingItems(ctx context.Context, arg ListIncomingItemsPa
 		if err := rows.Scan(
 			&i.ID,
 			&i.SourceID,
+			&i.Kind,
 			&i.ExternalID,
 			&i.NumberLabel,
 			&i.Url,
@@ -461,7 +466,7 @@ func (q *Queries) ListSources(ctx context.Context, arg ListSourcesParams) ([]Sou
 }
 
 const listUnreportedItemsOfSource = `-- name: ListUnreportedItemsOfSource :many
-SELECT i.id, i.source_id, i.external_id, i.number_label, i.url, i.title, i.body, i.author, i.labels, i.state, i.task_id,
+SELECT i.id, i.source_id, i.kind, i.external_id, i.number_label, i.url, i.title, i.body, i.author, i.labels, i.state, i.task_id,
        i.decided_by_user_id, i.status_comment_id, i.reported_status, i.created_at, i.updated_at
 FROM incoming_items i
 WHERE i.source_id = $1 AND i.state = 'started'
@@ -482,6 +487,7 @@ func (q *Queries) ListUnreportedItemsOfSource(ctx context.Context, sourceID uuid
 		if err := rows.Scan(
 			&i.ID,
 			&i.SourceID,
+			&i.Kind,
 			&i.ExternalID,
 			&i.NumberLabel,
 			&i.Url,
@@ -511,7 +517,7 @@ const setIncomingItemIgnored = `-- name: SetIncomingItemIgnored :one
 UPDATE incoming_items
 SET state = 'ignored', decided_by_user_id = $1, updated_at = now()
 WHERE id = $2
-RETURNING id, source_id, external_id, number_label, url, title, body, author, labels, state, task_id,
+RETURNING id, source_id, kind, external_id, number_label, url, title, body, author, labels, state, task_id,
           decided_by_user_id, status_comment_id, reported_status, created_at, updated_at
 `
 
@@ -526,6 +532,7 @@ func (q *Queries) SetIncomingItemIgnored(ctx context.Context, arg SetIncomingIte
 	err := row.Scan(
 		&i.ID,
 		&i.SourceID,
+		&i.Kind,
 		&i.ExternalID,
 		&i.NumberLabel,
 		&i.Url,
@@ -565,7 +572,7 @@ const setIncomingItemStarted = `-- name: SetIncomingItemStarted :one
 UPDATE incoming_items
 SET state = 'started', task_id = $1, decided_by_user_id = $2, updated_at = now()
 WHERE id = $3
-RETURNING id, source_id, external_id, number_label, url, title, body, author, labels, state, task_id,
+RETURNING id, source_id, kind, external_id, number_label, url, title, body, author, labels, state, task_id,
           decided_by_user_id, status_comment_id, reported_status, created_at, updated_at
 `
 
@@ -581,6 +588,7 @@ func (q *Queries) SetIncomingItemStarted(ctx context.Context, arg SetIncomingIte
 	err := row.Scan(
 		&i.ID,
 		&i.SourceID,
+		&i.Kind,
 		&i.ExternalID,
 		&i.NumberLabel,
 		&i.Url,
@@ -659,17 +667,18 @@ func (q *Queries) UpdateSource(ctx context.Context, arg UpdateSourceParams) (Sou
 }
 
 const upsertIncomingItem = `-- name: UpsertIncomingItem :one
-INSERT INTO incoming_items (source_id, external_id, number_label, url, title, body, author, labels)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-ON CONFLICT (source_id, external_id) DO UPDATE
+INSERT INTO incoming_items (source_id, kind, external_id, number_label, url, title, body, author, labels)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+ON CONFLICT (kind, external_id) DO UPDATE
 SET number_label = EXCLUDED.number_label, url = EXCLUDED.url, title = EXCLUDED.title, body = EXCLUDED.body,
     labels = EXCLUDED.labels, author = COALESCE(NULLIF(EXCLUDED.author, ''), incoming_items.author), updated_at = now()
-RETURNING id, source_id, external_id, number_label, url, title, body, author, labels, state, task_id,
+RETURNING id, source_id, kind, external_id, number_label, url, title, body, author, labels, state, task_id,
           decided_by_user_id, status_comment_id, reported_status, created_at, updated_at
 `
 
 type UpsertIncomingItemParams struct {
 	SourceID    uuid.UUID
+	Kind        string
 	ExternalID  string
 	NumberLabel string
 	Url         string
@@ -682,6 +691,7 @@ type UpsertIncomingItemParams struct {
 func (q *Queries) UpsertIncomingItem(ctx context.Context, arg UpsertIncomingItemParams) (IncomingItem, error) {
 	row := q.db.QueryRow(ctx, upsertIncomingItem,
 		arg.SourceID,
+		arg.Kind,
 		arg.ExternalID,
 		arg.NumberLabel,
 		arg.Url,
@@ -694,6 +704,7 @@ func (q *Queries) UpsertIncomingItem(ctx context.Context, arg UpsertIncomingItem
 	err := row.Scan(
 		&i.ID,
 		&i.SourceID,
+		&i.Kind,
 		&i.ExternalID,
 		&i.NumberLabel,
 		&i.Url,

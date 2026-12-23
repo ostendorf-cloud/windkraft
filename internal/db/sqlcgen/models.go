@@ -134,6 +134,7 @@ type HumanRequestQuestion struct {
 type IncomingItem struct {
 	ID              uuid.UUID
 	SourceID        uuid.UUID
+	Kind            string
 	ExternalID      string
 	NumberLabel     string
 	Url             string

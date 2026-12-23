@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -26,6 +27,9 @@ const (
 	// ahead of the clock.
 	linearMaxAge = 60 * time.Second
 )
+
+// linearClosedStates are the types of workflow state of an issue that is over.
+var linearClosedStates = []string{"completed", "canceled", "duplicate"}
 
 // Linear is the adapter of the issues of Linear teams, through a personal API
 // key. The key needs the rights Read and Create comments.
@@ -149,7 +153,7 @@ func (i linearIssue) issue() Issue {
 	if label == "" {
 		label = "#" + strconv.FormatInt(i.Number, 10)
 	}
-	open := i.State == nil || (i.State.Type != "completed" && i.State.Type != "canceled")
+	open := i.State == nil || !slices.Contains(linearClosedStates, i.State.Type)
 	author := ""
 	if i.Creator != nil {
 		author = i.Creator.Email
@@ -207,7 +211,7 @@ func (l *Linear) List(ctx context.Context, src sqlcgen.Source, since time.Time) 
 	filter := map[string]any{
 		"team":      map[string]any{"id": map[string]any{"eq": team}},
 		"updatedAt": map[string]any{"gt": since.UTC().Format(time.RFC3339)},
-		"state":     map[string]any{"type": map[string]any{"nin": []string{"completed", "canceled"}}},
+		"state":     map[string]any{"type": map[string]any{"nin": linearClosedStates}},
 	}
 	if project != "" {
 		filter["project"] = map[string]any{"id": map[string]any{"eq": project}}

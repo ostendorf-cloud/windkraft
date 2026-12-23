@@ -122,21 +122,38 @@ func (s *Service) ingestOne(ctx context.Context, kind string, is Issue) (string,
 	err := s.eng.Do(ctx, func(tx *engine.Tx) error {
 		result = "ignored"
 		q := tx.Queries()
+		// The item an issue already has decides the source: an issue that moves
+		// into the scope of another source gets no second item.
+		known, err := q.FindIncomingItemForUpdate(ctx, sqlcgen.FindIncomingItemForUpdateParams{Kind: kind, ExternalID: is.ExternalID})
+		exists := err == nil
+		if err != nil && !db.IsNoRows(err) {
+			return fmt.Errorf("find item: %w", err)
+		}
 		src, found, err := findSource(ctx, q, kind, is)
-		if err != nil || !found || !src.Enabled {
+		if err != nil {
 			return err
 		}
-		if !is.Open {
-			// A closed issue of an unknown item is nothing to keep.
-			if _, err := q.FindIncomingItemForUpdate(ctx, sqlcgen.FindIncomingItemForUpdateParams{SourceID: src.ID, ExternalID: is.ExternalID}); db.IsNoRows(err) {
-				return nil
-			} else if err != nil {
-				return fmt.Errorf("find item: %w", err)
+		// A rule starts an issue only while an enabled source covers it.
+		covered := found && src.Enabled
+		if exists && (!found || src.ID != known.SourceID) {
+			if src, err = q.GetSource(ctx, known.SourceID); err != nil {
+				return fmt.Errorf("load source: %w", err)
 			}
+			found = true
+		}
+		// A closed issue of an unknown item is nothing to keep.
+		if !found || !src.Enabled || (!exists && !is.Open) {
+			return nil
 		}
 		item, err := q.UpsertIncomingItem(ctx, upsertParams(src, is))
 		if err != nil {
 			return fmt.Errorf("upsert item: %w", err)
+		}
+		// A delivery at the same time may have made the item through another source.
+		if item.SourceID != src.ID {
+			if src, err = q.GetSource(ctx, item.SourceID); err != nil {
+				return fmt.Errorf("load source: %w", err)
+			}
 		}
 		result = "ok"
 		switch {
@@ -145,7 +162,7 @@ func (s *Service) ingestOne(ctx context.Context, kind string, is Issue) (string,
 			if item, err = q.SetIncomingItemIgnored(ctx, sqlcgen.SetIncomingItemIgnoredParams{ID: item.ID}); err != nil {
 				return fmt.Errorf("ignore item: %w", err)
 			}
-		case Matches(src, item):
+		case covered && src.Enabled && Matches(src, item):
 			if _, err := s.startOrKeep(ctx, tx, src, item, nil); err != nil {
 				return err
 			}
@@ -175,7 +192,7 @@ func upsertParams(src sqlcgen.Source, is Issue) sqlcgen.UpsertIncomingItemParams
 		labels = append(labels, clean(l, 200))
 	}
 	return sqlcgen.UpsertIncomingItemParams{
-		SourceID: src.ID, ExternalID: clean(is.ExternalID, 200), NumberLabel: clean(is.NumberLabel, 100),
+		SourceID: src.ID, Kind: src.Kind, ExternalID: clean(is.ExternalID, 200), NumberLabel: clean(is.NumberLabel, 100),
 		Url: clean(is.URL, 2000), Title: clean(is.Title, 1000), Body: cleanBytes(is.Body, MaxBodyBytes),
 		Author: clean(is.Author, 200), Labels: labels,
 	}

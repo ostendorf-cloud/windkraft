@@ -81,7 +81,8 @@ func hookHandler(svc *incoming.Service, kind string, l *auth.Limiter, ipHeader s
 			return
 		}
 		if err := svc.Ingest(r.Context(), kind, issues); err != nil {
-			// GitHub and Linear send the delivery again after a failure.
+			// Linear sends a failed delivery again, on GitHub a person has to. The
+			// reconcile job finds an open issue either way.
 			WriteProblem(w, r, ErrInternal.WithCause(err))
 			return
 		}
