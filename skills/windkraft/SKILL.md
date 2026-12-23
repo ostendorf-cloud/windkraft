@@ -25,7 +25,7 @@ Groups:
 
 ## Orchestrator
 
-- With a token that starts with `wko_`, give every change `--reason`: one line that says why.
+- With a token that starts with `wko_`, give every change `--log-reason`: one line that says why.
 - `waits for a person` means nothing changed yet. Do not reach the same change another way.
 - `windkraft orchestrator show` says what is allowed, `windkraft orchestrator log` what was done and proposed.
 

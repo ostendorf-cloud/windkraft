@@ -101,7 +101,7 @@ var errNever = closed("The authority of the orchestrator is set to never for thi
 // CheckReason checks the reason of an action.
 func CheckReason(reason string) error {
 	if strings.TrimSpace(reason) == "" || !utf8.ValidString(reason) || utf8.RuneCountInString(reason) > MaxReasonChars || strings.ContainsRune(reason, 0) {
-		e := problem.Invalid(problem.FieldWithDetail("Windkraft-Reason", gen.InvalidFormat, "The reason has 1 to 1000 characters of UTF-8."))
+		e := problem.Invalid(problem.FieldWithDetail("Windkraft-Log-Reason", gen.InvalidFormat, "The reason has 1 to 1000 characters of UTF-8."))
 		e.Status = http.StatusUnprocessableEntity
 		return e
 	}

@@ -461,6 +461,10 @@ func (a *app) tasksEscalate() *cobra.Command {
 			if reason == "" {
 				return usagef("--reason is required")
 			}
+			// The text of the escalation says why, so nobody has to write it twice.
+			if strings.TrimSpace(a.reason) == "" {
+				a.reason = cli.EscalationLogReason(reason)
+			}
 			return a.change(cmd.Context(), args[0], "Escalated", func(c *cli.Client, ctx context.Context, id uuid.UUID) (gen.Task, error) {
 				return c.EscalateTask(ctx, id, reason)
 			})
@@ -483,7 +487,7 @@ func (a *app) tasksRetry() *cobra.Command {
 }
 
 func (a *app) tasksCancel() *cobra.Command {
-	var why, cancelReason string
+	var why string
 	cmd := &cobra.Command{
 		Use:   "cancel <id|number>",
 		Short: "Cancel a task",
@@ -492,23 +496,16 @@ func (a *app) tasksCancel() *cobra.Command {
 		Example: "  windkraft tasks cancel 42\n  windkraft tasks cancel 43 --reason duplicate",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			c, err := a.client()
-			if err != nil {
-				return err
-			}
-			// The flag of this command takes the place of the global --reason.
-			header, reason, err := c.CancelReasons(why, cancelReason)
+			reason, err := cli.ParseCancelReason(why)
 			if err != nil {
 				return usageError{err}
 			}
-			a.reason = header
 			return a.change(cmd.Context(), args[0], "Canceled", func(c *cli.Client, ctx context.Context, id uuid.UUID) (gen.Task, error) {
 				return c.CancelTaskWithReason(ctx, id, reason)
 			})
 		},
 	}
-	cmd.Flags().StringVar(&why, "reason", "", "why the task is not needed: duplicate or not-wanted; with the token of the orchestrator why you cancel it")
-	cmd.Flags().StringVar(&cancelReason, "cancel-reason", "", "duplicate or not-wanted, for the token of the orchestrator next to its --reason")
+	cmd.Flags().StringVar(&why, "reason", "", "why the task is not needed: duplicate or not-wanted")
 	return cmd
 }
 

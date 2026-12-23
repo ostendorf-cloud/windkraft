@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
@@ -18,7 +19,7 @@ import (
 
 const (
 	// reasonHeader says why the orchestrator does something.
-	reasonHeader = "Windkraft-Reason"
+	reasonHeader = "Windkraft-Log-Reason"
 	// maxReason is the most characters the server takes as a reason.
 	maxReason = 1000
 )
@@ -26,9 +27,9 @@ const (
 var (
 	// ErrReasonRequired says that a write with the token of the orchestrator
 	// has no reason.
-	ErrReasonRequired = errors.New("a change with the token of the orchestrator needs a reason: --reason, or reason in a tool call")
+	ErrReasonRequired = errors.New("a change with the token of the orchestrator needs a log reason: --log-reason, or log_reason in a tool call")
 	// ErrReasonInvalid says that a reason cannot be sent.
-	ErrReasonInvalid = fmt.Errorf("the reason is one line of at most %d characters", maxReason)
+	ErrReasonInvalid = fmt.Errorf("the log reason is one line of at most %d characters", maxReason)
 )
 
 // ProposedError says that a write was not performed: it waits for a person.
@@ -55,32 +56,18 @@ func (c *Client) WithReason(reason string) *Client {
 	return c
 }
 
-// CancelReasons reads the two reasons of a cancel. reason is what the call
-// names as its reason, cancelReason names why the task is not needed and nothing
-// else. The orchestrator says with reason why it cancels, as on every write, and
-// a cancel reason there counts as one too. For every other token reason is the
-// cancel reason.
-func (c *Client) CancelReasons(reason, cancelReason string) (why string, cancel *gen.CancelReason, err error) {
-	if cancel, err = ParseCancelReason(cancelReason); err != nil {
-		return "", nil, err
-	}
-	named, err := ParseCancelReason(reason)
-	if c.orchestrates() {
-		if cancel == nil && err == nil {
-			cancel = named
+// EscalationLogReason turns the text of an escalation into its log reason. The
+// text may have several lines and a header may not, so all white space becomes
+// single spaces. Other control characters are dropped, because a header cannot
+// hold them either.
+func EscalationLogReason(text string) string {
+	line := strings.Join(strings.Fields(text), " ")
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
 		}
-		return reason, cancel, nil
-	}
-	if err != nil {
-		return "", nil, err
-	}
-	if named != nil && cancel != nil && *named != *cancel {
-		return "", nil, errors.New("the reason and the cancel reason differ: give one of them")
-	}
-	if cancel == nil {
-		cancel = named
-	}
-	return "", cancel, nil
+		return r
+	}, line)
 }
 
 func (c *Client) orchestrates() bool {

@@ -7812,7 +7812,7 @@ export interface operations {
                  *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
                  * @example The plan covers every point of the task.
                  */
-                "Windkraft-Reason"?: components["parameters"]["OrchestratorReason"];
+                "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
             };
             path: {
                 workflow_id: components["parameters"]["WorkflowId"];
@@ -8649,7 +8649,7 @@ export interface operations {
                  *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
                  * @example The plan covers every point of the task.
                  */
-                "Windkraft-Reason"?: components["parameters"]["OrchestratorReason"];
+                "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
             };
             path?: never;
             cookie?: never;
@@ -8709,7 +8709,7 @@ export interface operations {
                  *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
                  * @example The plan covers every point of the task.
                  */
-                "Windkraft-Reason"?: components["parameters"]["OrchestratorReason"];
+                "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
             };
             path?: never;
             cookie?: never;
@@ -8765,7 +8765,7 @@ export interface operations {
                  *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
                  * @example The plan covers every point of the task.
                  */
-                "Windkraft-Reason"?: components["parameters"]["OrchestratorReason"];
+                "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
             };
             path: {
                 task_id: components["parameters"]["TaskId"];
@@ -8846,7 +8846,7 @@ export interface operations {
                  *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
                  * @example The plan covers every point of the task.
                  */
-                "Windkraft-Reason"?: components["parameters"]["OrchestratorReason"];
+                "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
             };
             path: {
                 task_id: components["parameters"]["TaskId"];
@@ -8927,7 +8927,7 @@ export interface operations {
                  *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
                  * @example The plan covers every point of the task.
                  */
-                "Windkraft-Reason"?: components["parameters"]["OrchestratorReason"];
+                "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
             };
             path: {
                 task_id: components["parameters"]["TaskId"];
@@ -8963,7 +8963,7 @@ export interface operations {
                  *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
                  * @example The plan covers every point of the task.
                  */
-                "Windkraft-Reason"?: components["parameters"]["OrchestratorReason"];
+                "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
             };
             path: {
                 task_id: components["parameters"]["TaskId"];
@@ -8994,7 +8994,7 @@ export interface operations {
                  *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
                  * @example The plan covers every point of the task.
                  */
-                "Windkraft-Reason"?: components["parameters"]["OrchestratorReason"];
+                "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
             };
             path: {
                 task_id: components["parameters"]["TaskId"];
@@ -9025,7 +9025,7 @@ export interface operations {
                  *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
                  * @example The plan covers every point of the task.
                  */
-                "Windkraft-Reason"?: components["parameters"]["OrchestratorReason"];
+                "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
             };
             path: {
                 task_id: components["parameters"]["TaskId"];
@@ -9060,7 +9060,7 @@ export interface operations {
                  *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
                  * @example The plan covers every point of the task.
                  */
-                "Windkraft-Reason"?: components["parameters"]["OrchestratorReason"];
+                "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
             };
             path: {
                 task_id: components["parameters"]["TaskId"];
@@ -9095,7 +9095,7 @@ export interface operations {
                  *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
                  * @example The plan covers every point of the task.
                  */
-                "Windkraft-Reason"?: components["parameters"]["OrchestratorReason"];
+                "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
             };
             path: {
                 task_id: components["parameters"]["TaskId"];
@@ -9202,7 +9202,7 @@ export interface operations {
                  *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
                  * @example The plan covers every point of the task.
                  */
-                "Windkraft-Reason"?: components["parameters"]["OrchestratorReason"];
+                "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
             };
             path: {
                 task_id: components["parameters"]["TaskId"];
@@ -9720,7 +9720,7 @@ export interface operations {
                  *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
                  * @example The plan covers every point of the task.
                  */
-                "Windkraft-Reason"?: components["parameters"]["OrchestratorReason"];
+                "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
             };
             path: {
                 run_id: components["parameters"]["RunId"];
@@ -10270,7 +10270,7 @@ export interface operations {
                  *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
                  * @example The plan covers every point of the task.
                  */
-                "Windkraft-Reason"?: components["parameters"]["OrchestratorReason"];
+                "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
             };
             path?: never;
             cookie?: never;

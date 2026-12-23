@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -30,7 +31,7 @@ func TestTheReasonAndAProposal(t *testing.T) {
 			return
 		}
 		mu.Lock()
-		reasons = append(reasons, r.Header.Get("Windkraft-Reason"))
+		reasons = append(reasons, r.Header.Get("Windkraft-Log-Reason"))
 		bodies = append(bodies, string(body))
 		mu.Unlock()
 		w.WriteHeader(http.StatusAccepted)
@@ -56,23 +57,29 @@ func TestTheReasonAndAProposal(t *testing.T) {
 	}
 	ref := "0192f0a0-0000-7000-8000-000000000042"
 
-	if text, failed := call("task_cancel", map[string]any{"ref": ref}); !failed || !strings.Contains(text, "needs a reason") {
+	if text, failed := call("task_cancel", map[string]any{"ref": ref}); !failed || !strings.Contains(text, "needs a log reason") {
 		t.Errorf("without a reason: %v %s", failed, text)
 	}
 	if len(reasons) != 0 {
 		t.Fatalf("a write without a reason reached the server: %v", reasons)
 	}
-	text, failed := call("task_cancel", map[string]any{"ref": ref, "reason": "Überholt."})
+	text, failed := call("task_cancel", map[string]any{"ref": ref, "log_reason": "Überholt."})
 	if failed || !strings.Contains(text, "waits_for_a_person") || !strings.Contains(text, "0000000000ee") {
 		t.Errorf("proposal: %v %s", failed, text)
 	}
-	if _, failed := call("task_escalate", map[string]any{"ref": ref, "reason": "Decide the scope."}); failed {
+	if _, failed := call("task_cancel", map[string]any{"ref": ref, "reason": "duplicate"}); !failed {
+		t.Error("the cancel reason does not replace the log reason")
+	}
+	if _, failed := call("task_escalate", map[string]any{"ref": ref, "reason": "Decide\nthe scope."}); failed {
 		t.Error("an escalation needs no second reason")
 	}
-	call("task_cancel", map[string]any{"ref": ref, "reason": "Filed twice.", "cancel_reason": "duplicate"})
+	call("task_cancel", map[string]any{"ref": ref, "log_reason": "Filed twice.", "reason": "duplicate"})
 	mu.Lock()
 	defer mu.Unlock()
-	if len(reasons) != 3 || reasons[2] != "Filed twice." || !strings.Contains(bodies[2], `"reason":"duplicate"`) || reasons[0] != "Überholt." || reasons[1] != "Decide the scope." {
-		t.Errorf("reasons = %q", reasons)
+	if want := []string{"Überholt.", "Decide the scope.", "Filed twice."}; !slices.Equal(reasons, want) {
+		t.Fatalf("log reasons = %q", reasons)
+	}
+	if !strings.Contains(bodies[1], `"reason":"Decide\nthe scope."`) || !strings.Contains(bodies[2], `"reason":"duplicate"`) {
+		t.Errorf("bodies = %q", bodies)
 	}
 }

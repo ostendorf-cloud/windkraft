@@ -3810,12 +3810,12 @@ components:
       description: |
         The token of the orchestrator, which starts with `wko_`. It is valid while the mode of the
         orchestrator is `external`, on the listed routes only. Every write needs the header
-        `Windkraft-Reason`. A write is one action of the orchestrator: the server checks the authority,
+        `Windkraft-Log-Reason`. A write is one action of the orchestrator: the server checks the authority,
         acts and logs it, or answers `202` with a proposal that waits for a person, or `403`.
 
   parameters:
     OrchestratorReason:
-      name: Windkraft-Reason
+      name: Windkraft-Log-Reason
       in: header
       description: |
         Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the

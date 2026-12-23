@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// With the token of the orchestrator a change needs --reason before any call,
+// With the token of the orchestrator a change needs --log-reason before any call,
 // and a proposal is said as such with exit 0.
 func TestAChangeWithTheTokenOfTheOrchestrator(t *testing.T) {
 	t.Parallel()
@@ -20,7 +20,7 @@ func TestAChangeWithTheTokenOfTheOrchestrator(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(io.Discard, r.Body)
 		calls++
-		reason = r.Header.Get("Windkraft-Reason")
+		reason = r.Header.Get("Windkraft-Log-Reason")
 		w.WriteHeader(http.StatusAccepted)
 		_, _ = io.WriteString(w, `{"id":"0192f0a0-0000-7000-8000-0000000000ee","state":"proposed"}`)
 	}))
@@ -36,56 +36,109 @@ func TestAChangeWithTheTokenOfTheOrchestrator(t *testing.T) {
 	}
 	stop := []string{"runs", "stop", "0192f0a0-0000-7000-8000-000000000042"}
 
-	if code, _, errOut := run(stop...); code != exitUsage || !strings.Contains(errOut, "--reason") || calls != 0 {
+	if code, _, errOut := run(stop...); code != exitUsage || !strings.Contains(errOut, "--log-reason") || calls != 0 {
 		t.Errorf("without a reason: %d %q, %d calls", code, errOut, calls)
 	}
-	code, out, errOut := run(append(stop, "--reason", "It loops.")...)
+	code, out, errOut := run(append(stop, "--log-reason", "It loops.")...)
 	if code != 0 || !strings.Contains(out, "waits for a person: entry 0192f0a0-0000-7000-8000-0000000000ee") || reason != "It loops." {
 		t.Errorf("proposal: %d %q %q, reason %q", code, out, errOut, reason)
 	}
 }
 
-// tasks cancel has a --reason of its own. For the orchestrator it stays the why
-// of the write, and for every other token the reason of the cancel.
+// The --reason of tasks cancel is why the task is not needed, for every token.
+// Why the orchestrator cancels is --log-reason.
 func TestTheReasonsOfACancel(t *testing.T) {
 	t.Parallel()
-	f, srv := newFake(t)
-	var header string
-	fake := srv.Config.Handler
-	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost {
-			header = r.Header.Get("Windkraft-Reason")
-		}
-		// The fake knows one token.
-		r.Header.Set("Authorization", "Bearer "+secret)
-		fake.ServeHTTP(w, r)
-	})
-	orchestrator := envFor(srv)
-	orchestrator["WINDKRAFT_TOKEN"] = "wko_" + strings.Repeat("a", 43)
+	f, srv, orchestrator, personal, header := newLogReasonFake(t)
 
 	for _, c := range []struct {
 		env          map[string]string
 		flags        []string
 		header, body string
 	}{
-		{orchestrator, []string{"--reason", "Filed twice."}, "Filed twice.", ""},
-		{orchestrator, []string{"--reason", "Filed twice.", "--cancel-reason", "duplicate"}, "Filed twice.", `{"reason":"duplicate"}`},
-		{orchestrator, []string{"--reason", "not-wanted"}, "not-wanted", `{"reason":"not_wanted"}`},
-		{envFor(srv), []string{"--reason", "duplicate"}, "", `{"reason":"duplicate"}`},
-		{envFor(srv), []string{"--cancel-reason", "duplicate"}, "", `{"reason":"duplicate"}`},
+		{orchestrator, []string{"--log-reason", "Filed twice."}, "Filed twice.", ""},
+		{orchestrator, []string{"--log-reason", "Filed twice.", "--reason", "duplicate"}, "Filed twice.", `{"reason":"duplicate"}`},
+		{personal, []string{"--reason", "duplicate"}, "", `{"reason":"duplicate"}`},
+		{personal, []string{"--reason", "not-wanted"}, "", `{"reason":"not_wanted"}`},
 	} {
 		r := run(t, c.env, "", append([]string{"tasks", "cancel", "42"}, c.flags...)...)
 		if r.code != 0 {
 			t.Fatalf("%v: %d %q", c.flags, r.code, r.errOut)
 		}
-		if body := strings.TrimSpace(f.bodies[len(f.bodies)-1]); header != c.header || body != c.body {
-			t.Errorf("%v: header %q, body %q", c.flags, header, body)
+		if body := strings.TrimSpace(f.bodies[len(f.bodies)-1]); *header != c.header || body != c.body {
+			t.Errorf("%v: header %q, body %q", c.flags, *header, body)
 		}
 	}
-	if r := run(t, orchestrator, "", "tasks", "cancel", "42"); r.code != exitUsage || !strings.Contains(r.errOut, "--reason") {
-		t.Errorf("without a reason: %d %q", r.code, r.errOut)
+
+	// A refused cancel may look the task up, but it writes nothing.
+	writes := 0
+	count := srv.Config.Handler
+	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writes++
+		}
+		count.ServeHTTP(w, r)
+	})
+	for _, c := range []struct {
+		env   map[string]string
+		flags []string
+		says  string
+	}{
+		{orchestrator, nil, "--log-reason"},
+		{orchestrator, []string{"--reason", "duplicate"}, "--log-reason"},
+		{orchestrator, []string{"--reason", "Filed twice."}, "not duplicate or not-wanted"},
+		{personal, []string{"--reason", "Filed twice."}, "not duplicate or not-wanted"},
+	} {
+		r := run(t, c.env, "", append([]string{"tasks", "cancel", "42"}, c.flags...)...)
+		if r.code != exitUsage || !strings.Contains(r.errOut, c.says) {
+			t.Errorf("%v: %d %q", c.flags, r.code, r.errOut)
+		}
 	}
-	if r := run(t, envFor(srv), "", "tasks", "cancel", "42", "--reason", "duplicate", "--cancel-reason", "not-wanted"); r.code != exitUsage {
-		t.Errorf("two reasons: %d %q", r.code, r.errOut)
+	if writes != 0 {
+		t.Errorf("a refused cancel wrote %d times", writes)
 	}
+}
+
+// The text of an escalation is its log reason too, on one line, unless
+// --log-reason names another.
+func TestTheLogReasonOfAnEscalation(t *testing.T) {
+	t.Parallel()
+	f, _, orchestrator, _, header := newLogReasonFake(t)
+
+	for _, c := range []struct {
+		flags        []string
+		header, body string
+	}{
+		{[]string{"--reason", "Sign in on the host."}, "Sign in on the host.", `{"reason":"Sign in on the host."}`},
+		{[]string{"--reason", "Sign in\non the host."}, "Sign in on the host.", `{"reason":"Sign in\non the host."}`},
+		{[]string{"--reason", "Sign in on the host.", "--log-reason", "Only the owner can."}, "Only the owner can.", `{"reason":"Sign in on the host."}`},
+	} {
+		r := run(t, orchestrator, "", append([]string{"tasks", "escalate", "42"}, c.flags...)...)
+		if r.code != 0 {
+			t.Fatalf("%q: %d %q", c.flags, r.code, r.errOut)
+		}
+		if body := strings.TrimSpace(f.bodies[len(f.bodies)-1]); *header != c.header || body != c.body {
+			t.Errorf("%q: header %q, body %q", c.flags, *header, body)
+		}
+	}
+}
+
+// newLogReasonFake is the fake server with the environment of the token of the
+// orchestrator and of a personal one. header is the log reason of the last write.
+func newLogReasonFake(t *testing.T) (f *fakeServer, srv *httptest.Server, orchestrator, personal map[string]string, header *string) {
+	t.Helper()
+	f, srv = newFake(t)
+	header = new(string)
+	handler := srv.Config.Handler
+	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			*header = r.Header.Get("Windkraft-Log-Reason")
+		}
+		// The fake knows one token.
+		r.Header.Set("Authorization", "Bearer "+secret)
+		handler.ServeHTTP(w, r)
+	})
+	orchestrator = envFor(srv)
+	orchestrator["WINDKRAFT_TOKEN"] = "wko_" + strings.Repeat("a", 43)
+	return f, srv, orchestrator, envFor(srv), header
 }

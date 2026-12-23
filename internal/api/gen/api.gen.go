@@ -7729,9 +7729,9 @@ type ReplaceBudgetsJSONBody = []BudgetUpdate
 
 // ReplaceBudgetsParams defines parameters for ReplaceBudgets.
 type ReplaceBudgetsParams struct {
-	// WindkraftReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+	// WindkraftLogReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
 	// orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
-	WindkraftReason *OrchestratorReason `json:"Windkraft-Reason,omitempty"`
+	WindkraftLogReason *OrchestratorReason `json:"Windkraft-Log-Reason,omitempty"`
 }
 
 // ListHostsParams defines parameters for ListHosts.
@@ -7996,9 +7996,9 @@ type GetRunRecordingParams struct {
 
 // StopRunParams defines parameters for StopRun.
 type StopRunParams struct {
-	// WindkraftReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+	// WindkraftLogReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
 	// orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
-	WindkraftReason *OrchestratorReason `json:"Windkraft-Reason,omitempty"`
+	WindkraftLogReason *OrchestratorReason `json:"Windkraft-Log-Reason,omitempty"`
 }
 
 // ListSessionsParams defines parameters for ListSessions.
@@ -8063,9 +8063,9 @@ type ListTasksParams struct {
 
 // CreateTaskParams defines parameters for CreateTask.
 type CreateTaskParams struct {
-	// WindkraftReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+	// WindkraftLogReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
 	// orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
-	WindkraftReason *OrchestratorReason `json:"Windkraft-Reason,omitempty"`
+	WindkraftLogReason *OrchestratorReason `json:"Windkraft-Log-Reason,omitempty"`
 }
 
 // ListSimilarTasksParams defines parameters for ListSimilarTasks.
@@ -8081,23 +8081,23 @@ type ListSimilarTasksParams struct {
 
 // SetTargetReleaseParams defines parameters for SetTargetRelease.
 type SetTargetReleaseParams struct {
-	// WindkraftReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+	// WindkraftLogReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
 	// orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
-	WindkraftReason *OrchestratorReason `json:"Windkraft-Reason,omitempty"`
+	WindkraftLogReason *OrchestratorReason `json:"Windkraft-Log-Reason,omitempty"`
 }
 
 // UpdateTaskParams defines parameters for UpdateTask.
 type UpdateTaskParams struct {
-	// WindkraftReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+	// WindkraftLogReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
 	// orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
-	WindkraftReason *OrchestratorReason `json:"Windkraft-Reason,omitempty"`
+	WindkraftLogReason *OrchestratorReason `json:"Windkraft-Log-Reason,omitempty"`
 }
 
 // CancelTaskParams defines parameters for CancelTask.
 type CancelTaskParams struct {
-	// WindkraftReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+	// WindkraftLogReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
 	// orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
-	WindkraftReason *OrchestratorReason `json:"Windkraft-Reason,omitempty"`
+	WindkraftLogReason *OrchestratorReason `json:"Windkraft-Log-Reason,omitempty"`
 }
 
 // ListCommentsParams defines parameters for ListComments.
@@ -8111,51 +8111,51 @@ type ListCommentsParams struct {
 
 // CreateCommentParams defines parameters for CreateComment.
 type CreateCommentParams struct {
-	// WindkraftReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+	// WindkraftLogReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
 	// orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
-	WindkraftReason *OrchestratorReason `json:"Windkraft-Reason,omitempty"`
+	WindkraftLogReason *OrchestratorReason `json:"Windkraft-Log-Reason,omitempty"`
 }
 
 // EscalateTaskParams defines parameters for EscalateTask.
 type EscalateTaskParams struct {
-	// WindkraftReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+	// WindkraftLogReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
 	// orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
-	WindkraftReason *OrchestratorReason `json:"Windkraft-Reason,omitempty"`
+	WindkraftLogReason *OrchestratorReason `json:"Windkraft-Log-Reason,omitempty"`
 }
 
 // MoveTaskParams defines parameters for MoveTask.
 type MoveTaskParams struct {
-	// WindkraftReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+	// WindkraftLogReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
 	// orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
-	WindkraftReason *OrchestratorReason `json:"Windkraft-Reason,omitempty"`
+	WindkraftLogReason *OrchestratorReason `json:"Windkraft-Log-Reason,omitempty"`
 }
 
 // RebindTaskParams defines parameters for RebindTask.
 type RebindTaskParams struct {
-	// WindkraftReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+	// WindkraftLogReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
 	// orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
-	WindkraftReason *OrchestratorReason `json:"Windkraft-Reason,omitempty"`
+	WindkraftLogReason *OrchestratorReason `json:"Windkraft-Log-Reason,omitempty"`
 }
 
 // RespondToTaskParams defines parameters for RespondToTask.
 type RespondToTaskParams struct {
-	// WindkraftReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+	// WindkraftLogReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
 	// orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
-	WindkraftReason *OrchestratorReason `json:"Windkraft-Reason,omitempty"`
+	WindkraftLogReason *OrchestratorReason `json:"Windkraft-Log-Reason,omitempty"`
 }
 
 // RetryTaskParams defines parameters for RetryTask.
 type RetryTaskParams struct {
-	// WindkraftReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+	// WindkraftLogReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
 	// orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
-	WindkraftReason *OrchestratorReason `json:"Windkraft-Reason,omitempty"`
+	WindkraftLogReason *OrchestratorReason `json:"Windkraft-Log-Reason,omitempty"`
 }
 
 // StartTaskAnywayParams defines parameters for StartTaskAnyway.
 type StartTaskAnywayParams struct {
-	// WindkraftReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+	// WindkraftLogReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
 	// orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
-	WindkraftReason *OrchestratorReason `json:"Windkraft-Reason,omitempty"`
+	WindkraftLogReason *OrchestratorReason `json:"Windkraft-Log-Reason,omitempty"`
 }
 
 // GetUsageParams defines parameters for GetUsage.
@@ -8210,9 +8210,9 @@ type ListWorkflowsParams struct {
 
 // ReplaceWorkflowParams defines parameters for ReplaceWorkflow.
 type ReplaceWorkflowParams struct {
-	// WindkraftReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+	// WindkraftLogReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
 	// orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
-	WindkraftReason *OrchestratorReason `json:"Windkraft-Reason,omitempty"`
+	WindkraftLogReason *OrchestratorReason `json:"Windkraft-Log-Reason,omitempty"`
 }
 
 // ReplaceBudgetsJSONRequestBody defines body for ReplaceBudgets for application/json ContentType.
@@ -9185,22 +9185,22 @@ func (siw *ServerInterfaceWrapper) ReplaceBudgets(w http.ResponseWriter, r *http
 
 	headers := r.Header
 
-	// ------------- Optional header parameter "Windkraft-Reason" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Reason")]; found {
-		var WindkraftReason OrchestratorReason
+	// ------------- Optional header parameter "Windkraft-Log-Reason" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Log-Reason")]; found {
+		var WindkraftLogReason OrchestratorReason
 		n := len(valueList)
 		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Reason", Count: n})
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Log-Reason", Count: n})
 			return
 		}
 
-		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Reason", valueList[0], &WindkraftReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Log-Reason", valueList[0], &WindkraftLogReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
 		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Reason", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Log-Reason", Err: err})
 			return
 		}
 
-		params.WindkraftReason = &WindkraftReason
+		params.WindkraftLogReason = &WindkraftLogReason
 
 	}
 
@@ -12044,22 +12044,22 @@ func (siw *ServerInterfaceWrapper) StopRun(w http.ResponseWriter, r *http.Reques
 
 	headers := r.Header
 
-	// ------------- Optional header parameter "Windkraft-Reason" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Reason")]; found {
-		var WindkraftReason OrchestratorReason
+	// ------------- Optional header parameter "Windkraft-Log-Reason" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Log-Reason")]; found {
+		var WindkraftLogReason OrchestratorReason
 		n := len(valueList)
 		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Reason", Count: n})
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Log-Reason", Count: n})
 			return
 		}
 
-		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Reason", valueList[0], &WindkraftReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Log-Reason", valueList[0], &WindkraftLogReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
 		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Reason", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Log-Reason", Err: err})
 			return
 		}
 
-		params.WindkraftReason = &WindkraftReason
+		params.WindkraftLogReason = &WindkraftLogReason
 
 	}
 
@@ -12553,22 +12553,22 @@ func (siw *ServerInterfaceWrapper) CreateTask(w http.ResponseWriter, r *http.Req
 
 	headers := r.Header
 
-	// ------------- Optional header parameter "Windkraft-Reason" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Reason")]; found {
-		var WindkraftReason OrchestratorReason
+	// ------------- Optional header parameter "Windkraft-Log-Reason" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Log-Reason")]; found {
+		var WindkraftLogReason OrchestratorReason
 		n := len(valueList)
 		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Reason", Count: n})
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Log-Reason", Count: n})
 			return
 		}
 
-		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Reason", valueList[0], &WindkraftReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Log-Reason", valueList[0], &WindkraftLogReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
 		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Reason", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Log-Reason", Err: err})
 			return
 		}
 
-		params.WindkraftReason = &WindkraftReason
+		params.WindkraftLogReason = &WindkraftLogReason
 
 	}
 
@@ -12653,22 +12653,22 @@ func (siw *ServerInterfaceWrapper) SetTargetRelease(w http.ResponseWriter, r *ht
 
 	headers := r.Header
 
-	// ------------- Optional header parameter "Windkraft-Reason" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Reason")]; found {
-		var WindkraftReason OrchestratorReason
+	// ------------- Optional header parameter "Windkraft-Log-Reason" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Log-Reason")]; found {
+		var WindkraftLogReason OrchestratorReason
 		n := len(valueList)
 		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Reason", Count: n})
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Log-Reason", Count: n})
 			return
 		}
 
-		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Reason", valueList[0], &WindkraftReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Log-Reason", valueList[0], &WindkraftLogReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
 		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Reason", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Log-Reason", Err: err})
 			return
 		}
 
-		params.WindkraftReason = &WindkraftReason
+		params.WindkraftLogReason = &WindkraftLogReason
 
 	}
 
@@ -12729,22 +12729,22 @@ func (siw *ServerInterfaceWrapper) UpdateTask(w http.ResponseWriter, r *http.Req
 
 	headers := r.Header
 
-	// ------------- Optional header parameter "Windkraft-Reason" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Reason")]; found {
-		var WindkraftReason OrchestratorReason
+	// ------------- Optional header parameter "Windkraft-Log-Reason" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Log-Reason")]; found {
+		var WindkraftLogReason OrchestratorReason
 		n := len(valueList)
 		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Reason", Count: n})
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Log-Reason", Count: n})
 			return
 		}
 
-		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Reason", valueList[0], &WindkraftReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Log-Reason", valueList[0], &WindkraftLogReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
 		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Reason", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Log-Reason", Err: err})
 			return
 		}
 
-		params.WindkraftReason = &WindkraftReason
+		params.WindkraftLogReason = &WindkraftLogReason
 
 	}
 
@@ -12831,22 +12831,22 @@ func (siw *ServerInterfaceWrapper) CancelTask(w http.ResponseWriter, r *http.Req
 
 	headers := r.Header
 
-	// ------------- Optional header parameter "Windkraft-Reason" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Reason")]; found {
-		var WindkraftReason OrchestratorReason
+	// ------------- Optional header parameter "Windkraft-Log-Reason" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Log-Reason")]; found {
+		var WindkraftLogReason OrchestratorReason
 		n := len(valueList)
 		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Reason", Count: n})
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Log-Reason", Count: n})
 			return
 		}
 
-		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Reason", valueList[0], &WindkraftReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Log-Reason", valueList[0], &WindkraftLogReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
 		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Reason", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Log-Reason", Err: err})
 			return
 		}
 
-		params.WindkraftReason = &WindkraftReason
+		params.WindkraftLogReason = &WindkraftLogReason
 
 	}
 
@@ -12936,22 +12936,22 @@ func (siw *ServerInterfaceWrapper) CreateComment(w http.ResponseWriter, r *http.
 
 	headers := r.Header
 
-	// ------------- Optional header parameter "Windkraft-Reason" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Reason")]; found {
-		var WindkraftReason OrchestratorReason
+	// ------------- Optional header parameter "Windkraft-Log-Reason" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Log-Reason")]; found {
+		var WindkraftLogReason OrchestratorReason
 		n := len(valueList)
 		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Reason", Count: n})
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Log-Reason", Count: n})
 			return
 		}
 
-		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Reason", valueList[0], &WindkraftReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Log-Reason", valueList[0], &WindkraftLogReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
 		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Reason", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Log-Reason", Err: err})
 			return
 		}
 
-		params.WindkraftReason = &WindkraftReason
+		params.WindkraftLogReason = &WindkraftLogReason
 
 	}
 
@@ -13012,22 +13012,22 @@ func (siw *ServerInterfaceWrapper) EscalateTask(w http.ResponseWriter, r *http.R
 
 	headers := r.Header
 
-	// ------------- Optional header parameter "Windkraft-Reason" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Reason")]; found {
-		var WindkraftReason OrchestratorReason
+	// ------------- Optional header parameter "Windkraft-Log-Reason" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Log-Reason")]; found {
+		var WindkraftLogReason OrchestratorReason
 		n := len(valueList)
 		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Reason", Count: n})
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Log-Reason", Count: n})
 			return
 		}
 
-		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Reason", valueList[0], &WindkraftReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Log-Reason", valueList[0], &WindkraftLogReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
 		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Reason", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Log-Reason", Err: err})
 			return
 		}
 
-		params.WindkraftReason = &WindkraftReason
+		params.WindkraftLogReason = &WindkraftLogReason
 
 	}
 
@@ -13062,22 +13062,22 @@ func (siw *ServerInterfaceWrapper) MoveTask(w http.ResponseWriter, r *http.Reque
 
 	headers := r.Header
 
-	// ------------- Optional header parameter "Windkraft-Reason" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Reason")]; found {
-		var WindkraftReason OrchestratorReason
+	// ------------- Optional header parameter "Windkraft-Log-Reason" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Log-Reason")]; found {
+		var WindkraftLogReason OrchestratorReason
 		n := len(valueList)
 		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Reason", Count: n})
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Log-Reason", Count: n})
 			return
 		}
 
-		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Reason", valueList[0], &WindkraftReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Log-Reason", valueList[0], &WindkraftLogReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
 		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Reason", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Log-Reason", Err: err})
 			return
 		}
 
-		params.WindkraftReason = &WindkraftReason
+		params.WindkraftLogReason = &WindkraftLogReason
 
 	}
 
@@ -13112,22 +13112,22 @@ func (siw *ServerInterfaceWrapper) RebindTask(w http.ResponseWriter, r *http.Req
 
 	headers := r.Header
 
-	// ------------- Optional header parameter "Windkraft-Reason" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Reason")]; found {
-		var WindkraftReason OrchestratorReason
+	// ------------- Optional header parameter "Windkraft-Log-Reason" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Log-Reason")]; found {
+		var WindkraftLogReason OrchestratorReason
 		n := len(valueList)
 		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Reason", Count: n})
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Log-Reason", Count: n})
 			return
 		}
 
-		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Reason", valueList[0], &WindkraftReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Log-Reason", valueList[0], &WindkraftLogReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
 		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Reason", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Log-Reason", Err: err})
 			return
 		}
 
-		params.WindkraftReason = &WindkraftReason
+		params.WindkraftLogReason = &WindkraftLogReason
 
 	}
 
@@ -13188,22 +13188,22 @@ func (siw *ServerInterfaceWrapper) RespondToTask(w http.ResponseWriter, r *http.
 
 	headers := r.Header
 
-	// ------------- Optional header parameter "Windkraft-Reason" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Reason")]; found {
-		var WindkraftReason OrchestratorReason
+	// ------------- Optional header parameter "Windkraft-Log-Reason" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Log-Reason")]; found {
+		var WindkraftLogReason OrchestratorReason
 		n := len(valueList)
 		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Reason", Count: n})
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Log-Reason", Count: n})
 			return
 		}
 
-		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Reason", valueList[0], &WindkraftReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Log-Reason", valueList[0], &WindkraftLogReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
 		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Reason", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Log-Reason", Err: err})
 			return
 		}
 
-		params.WindkraftReason = &WindkraftReason
+		params.WindkraftLogReason = &WindkraftLogReason
 
 	}
 
@@ -13238,22 +13238,22 @@ func (siw *ServerInterfaceWrapper) RetryTask(w http.ResponseWriter, r *http.Requ
 
 	headers := r.Header
 
-	// ------------- Optional header parameter "Windkraft-Reason" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Reason")]; found {
-		var WindkraftReason OrchestratorReason
+	// ------------- Optional header parameter "Windkraft-Log-Reason" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Log-Reason")]; found {
+		var WindkraftLogReason OrchestratorReason
 		n := len(valueList)
 		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Reason", Count: n})
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Log-Reason", Count: n})
 			return
 		}
 
-		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Reason", valueList[0], &WindkraftReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Log-Reason", valueList[0], &WindkraftLogReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
 		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Reason", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Log-Reason", Err: err})
 			return
 		}
 
-		params.WindkraftReason = &WindkraftReason
+		params.WindkraftLogReason = &WindkraftLogReason
 
 	}
 
@@ -13314,22 +13314,22 @@ func (siw *ServerInterfaceWrapper) StartTaskAnyway(w http.ResponseWriter, r *htt
 
 	headers := r.Header
 
-	// ------------- Optional header parameter "Windkraft-Reason" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Reason")]; found {
-		var WindkraftReason OrchestratorReason
+	// ------------- Optional header parameter "Windkraft-Log-Reason" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Log-Reason")]; found {
+		var WindkraftLogReason OrchestratorReason
 		n := len(valueList)
 		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Reason", Count: n})
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Log-Reason", Count: n})
 			return
 		}
 
-		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Reason", valueList[0], &WindkraftReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Log-Reason", valueList[0], &WindkraftLogReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
 		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Reason", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Log-Reason", Err: err})
 			return
 		}
 
-		params.WindkraftReason = &WindkraftReason
+		params.WindkraftLogReason = &WindkraftLogReason
 
 	}
 
@@ -13699,22 +13699,22 @@ func (siw *ServerInterfaceWrapper) ReplaceWorkflow(w http.ResponseWriter, r *htt
 
 	headers := r.Header
 
-	// ------------- Optional header parameter "Windkraft-Reason" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Reason")]; found {
-		var WindkraftReason OrchestratorReason
+	// ------------- Optional header parameter "Windkraft-Log-Reason" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Log-Reason")]; found {
+		var WindkraftLogReason OrchestratorReason
 		n := len(valueList)
 		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Reason", Count: n})
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Log-Reason", Count: n})
 			return
 		}
 
-		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Reason", valueList[0], &WindkraftReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Log-Reason", valueList[0], &WindkraftLogReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
 		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Reason", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Log-Reason", Err: err})
 			return
 		}
 
-		params.WindkraftReason = &WindkraftReason
+		params.WindkraftLogReason = &WindkraftLogReason
 
 	}
 
