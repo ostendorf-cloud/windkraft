@@ -24,10 +24,21 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
+// Proposals reads the open proposals of the orchestrator, for the inbox. The
+// package of the orchestrator builds on this one, so it comes from outside.
+type Proposals interface {
+	Proposals(ctx context.Context, q *sqlcgen.Queries, ids []uuid.UUID) (map[uuid.UUID]gen.OrchestratorLogEntry, error)
+}
+
 // Handlers implements the task operations of the contract.
 type Handlers struct {
-	svc *engine.Service
+	svc       *engine.Service
+	proposals Proposals
 }
+
+// SetProposals sets where the inbox reads proposals. Without it the inbox lists
+// tasks only. Call it before the first request.
+func (h *Handlers) SetProposals(p Proposals) { h.proposals = p }
 
 // NewHandlers returns the handlers on the engine service.
 func NewHandlers(svc *engine.Service) *Handlers { return &Handlers{svc: svc} }
@@ -498,13 +509,13 @@ func PrepareCancel(reason *gen.CancelReason) (Prepare, error) {
 	}, nil
 }
 
-// PrepareEscalate passes an inbox item to the owner.
-func PrepareEscalate(body *gen.TaskEscalate) (Prepare, error) {
+// PreparePassOn passes an item of the orchestrator to a person.
+func PreparePassOn(body *gen.TaskPassOn) (Prepare, error) {
 	if body == nil {
 		return nil, problem.Invalid(problem.Field("reason", gen.Required))
 	}
 	return func(*engine.Tx, sqlcgen.Task, engine.Task, []gen.Step) (engine.Command, error) {
-		return engine.Command{Kind: engine.CmdEscalate, Reason: body.Reason}, nil
+		return engine.Command{Kind: engine.CmdPassOn, Reason: body.Reason}, nil
 	}, nil
 }
 
@@ -608,9 +619,9 @@ func (h *Handlers) ActivateTask(ctx context.Context, req gen.ActivateTaskRequest
 	return gen.ActivateTask200JSONResponse(t), nil
 }
 
-// EscalateTask leaves the current wait open for the owner.
-func (h *Handlers) EscalateTask(ctx context.Context, req gen.EscalateTaskRequestObject) (gen.EscalateTaskResponseObject, error) {
-	prepare, err := PrepareEscalate(req.Body)
+// PassOnTask leaves the current wait open for a person.
+func (h *Handlers) PassOnTask(ctx context.Context, req gen.PassOnTaskRequestObject) (gen.PassOnTaskResponseObject, error) {
+	prepare, err := PreparePassOn(req.Body)
 	if err != nil {
 		return nil, err
 	}
@@ -618,7 +629,7 @@ func (h *Handlers) EscalateTask(ctx context.Context, req gen.EscalateTaskRequest
 	if err != nil {
 		return nil, err
 	}
-	return gen.EscalateTask200JSONResponse(t), nil
+	return gen.PassOnTask200JSONResponse(t), nil
 }
 
 // StartTaskAnyway waives the open dependencies of a task.

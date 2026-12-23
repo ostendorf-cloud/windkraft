@@ -13,6 +13,11 @@ const preferences = useQuery({
 const current = computed(() => preferences.data.value)
 const away = computed(() => runningAbsence(current.value?.away_until))
 
+// While the orchestrator is off nothing is with it, so there is nothing to choose.
+const orchestrator = useOrchestratorQuery()
+const withOrchestrator = computed(
+  () => orchestrator.status.value !== 'pending' && orchestrator.data.value?.mode !== 'off',
+)
 // Every save sends the whole object: what the server holds, with the change.
 const save = useMutation({
   mutation: async (change: Partial<Schemas['NotificationPreferences']>) => {
@@ -47,14 +52,14 @@ async function store(change: Partial<Schemas['NotificationPreferences']>, messag
       <UiButton v-if="preferences.error.value" variant="outline" @click="preferences.refetch()">
         {{ t('states.error.retry') }}
       </UiButton>
-      <UiField v-else orientation="horizontal" class="w-auto">
+      <UiField v-else-if="withOrchestrator" orientation="horizontal" class="w-auto">
         <UiSwitch
-          id="notify-operator"
-          :model-value="current?.include_operator ?? false"
+          id="notify-orchestrator"
+          :model-value="current?.include_orchestrator ?? false"
           :disabled="busy"
-          @update:model-value="save.mutate({ include_operator: $event })"
+          @update:model-value="save.mutate({ include_orchestrator: $event })"
         />
-        <UiFieldLabel for="notify-operator">{{ t('settings.notifications.operator') }}</UiFieldLabel>
+        <UiFieldLabel for="notify-orchestrator">{{ t('settings.notifications.orchestrator') }}</UiFieldLabel>
       </UiField>
       <PushDeviceSetting />
       <template v-if="current">

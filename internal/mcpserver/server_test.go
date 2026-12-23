@@ -36,7 +36,7 @@ var wantTools = []string{
 	"list_provider_accounts", "add_provider_account", "update_provider_account", "remove_provider_account", "attach_provider_account", "detach_provider_account",
 	"initiatives_list", "initiative_show", "initiative_create", "initiative_save_round", "initiative_answer", "initiative_request_changes", "initiative_cancel",
 	"send_message", "list_messages",
-	"tasks_list", "tasks_done", "task_show", "tasks_similar", "task_create", "task_respond", "task_comment", "task_move", "task_rebind", "task_escalate", "task_retry", "task_cancel", "task_rounds", "task_update", "task_park", "task_start", "task_start_anyway", "task_reopen",
+	"tasks_list", "tasks_done", "task_show", "tasks_similar", "task_create", "task_respond", "task_comment", "task_move", "task_rebind", "task_pass_on", "task_retry", "task_cancel", "task_rounds", "task_update", "task_park", "task_start", "task_start_anyway", "task_reopen",
 	"runs_list", "run_show", "run_recording", "run_stop", "runs_activity", "runs_endings", "runs_statistics", "runs_statistics_tasks",
 	"activity_today", "activity_tasks", "activity_resources", "activity_reading",
 	"releases_list", "release_show", "task_set_target_release", "release_publish",
@@ -144,7 +144,10 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 	case p == "/v1/scheduler":
 		reply(200, gen.Scheduler{RunningTasks: 24, Waiting: 3})
 	case p == "/v1/inbox":
-		reply(200, gen.InboxList{Total: 1, Items: []gen.InboxItem{{Task: gen.TaskSummary{Number: 42, Title: "Plan"}, ProjectName: "shop", Reason: gen.InboxReasonHumanStep, WaitingSince: at}}})
+		reply(200, gen.InboxList{Total: 2, Items: []gen.InboxItem{
+			{Task: &gen.TaskSummary{Number: 42, Title: "Plan"}, ProjectName: new("shop"), Reason: gen.InboxReasonHumanStep, WaitingSince: at},
+			{Kind: gen.InboxKindProposal, Reason: gen.InboxReasonProposal, WaitingSince: at, Proposal: &gen.OrchestratorLogEntry{Operation: "createTask", Reason: "The docs lack it."}},
+		}})
 	case p == "/v1/releases":
 		reply(200, gen.ProjectReleaseList{Items: []gen.ProjectRelease{{ProjectId: projectID, ProjectName: "shop", Release: "next"}}})
 	case strings.HasPrefix(p, "/v1/projects/") && strings.HasSuffix(p, "/releases"):
@@ -347,7 +350,8 @@ func TestStatusToolCallsSixPaths(t *testing.T) {
 	if strings.Join(paths, ",") != "/v1/inbox,/v1/inbox/done,/v1/initiatives,/v1/scheduler,/v1/instance,/v1/run-blockers" {
 		t.Errorf("paths = %v", paths)
 	}
-	if !strings.Contains(text(res), `"needs_you"`) || !strings.Contains(text(res), `"total":1`) {
+	if !strings.Contains(text(res), `"needs_you"`) || !strings.Contains(text(res), `"total":2`) ||
+		!strings.Contains(text(res), `"operation":"createTask"`) || !strings.Contains(text(res), cli.ProposalNote) {
 		t.Errorf("result = %s", text(res))
 	}
 	if !strings.Contains(text(res), `"running":24`) || !strings.Contains(text(res), `"waiting_for_slot":3`) {
@@ -485,8 +489,8 @@ func TestInvalidAttentionAudience(t *testing.T) {
 	for _, invalid := range []tasksListIn{
 		{Attention: "other"},
 		{Attention: 12},
-		{Attention: "owner", States: []string{"active"}},
-		{Attention: "owner", Search: "login"},
+		{Attention: "person", States: []string{"active"}},
+		{Attention: "person", Search: "login"},
 	} {
 		if _, err := s.tasksList(t.Context(), invalid); err == nil {
 			t.Errorf("accepted %+v", invalid)
@@ -507,14 +511,14 @@ func TestTasksListSearch(t *testing.T) {
 func TestAttentionAudience(t *testing.T) {
 	f := &fakeAPI{}
 	cs := connect(t, f)
-	for _, audience := range []string{"owner", "operator", "all"} {
+	for _, audience := range []string{"person", "orchestrator", "all"} {
 		res := callTool(t, cs, "tasks_list", map[string]any{"attention": audience})
 		if res.IsError || !strings.Contains(f.last().query, "audience="+audience) {
 			t.Fatalf("list %s: %s", audience, text(res))
 		}
 	}
-	res := callTool(t, cs, "task_escalate", map[string]any{"ref": taskID.String(), "reason": "Release now?"})
-	if c := f.last(); res.IsError || !strings.HasSuffix(c.path, "/escalate") || !strings.Contains(c.body, "Release now?") {
+	res := callTool(t, cs, "task_pass_on", map[string]any{"ref": taskID.String(), "reason": "Release now?"})
+	if c := f.last(); res.IsError || !strings.HasSuffix(c.path, "/pass-on") || !strings.Contains(c.body, "Release now?") {
 		t.Fatalf("escalate: %+v", c)
 	}
 }

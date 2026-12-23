@@ -303,6 +303,18 @@ describe('the service worker', () => {
     expect(worker.fill('Task {number} {other}', { number: 3 })).toBe('Task 3 {other}')
   })
 
+  it('shows a proposal, also one about no task, and opens the inbox', () => {
+    const texts = JSON.parse(readFileSync(new URL('../public/push-texts.json', import.meta.url), 'utf8'))
+    const proposal = { reason: 'proposal', title: '', level: 'important', locale: 'en-US' }
+    const note = worker.buildNotification(proposal, texts, '/app/')
+    expect(note.title).toBe('The orchestrator proposes an action')
+    expect(note.options.data.url).toBe('/app/en-US/inbox')
+    expect(note.options.tag).toBe('proposal')
+    const about = worker.buildNotification({ ...proposal, task_id: 't1' }, texts, '/app/')
+    expect(about.options.data.url).toBe('/app/en-US/inbox')
+    expect(about.options.tag).toBe('proposal-t1')
+  })
+
   it('shows a message about a runner that is not ready and opens the runners', () => {
     const note = worker.buildNotification(
       { reason: 'runner_not_ready', runner_id: 'r1', cause: 'login', title: 'workstation', locale: 'de-DE' },

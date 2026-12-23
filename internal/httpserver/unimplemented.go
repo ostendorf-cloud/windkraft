@@ -317,7 +317,7 @@ func (unimplemented) RespondToTask(context.Context, gen.RespondToTaskRequestObje
 	return nil, ErrNotImplemented
 }
 
-func (unimplemented) EscalateTask(context.Context, gen.EscalateTaskRequestObject) (gen.EscalateTaskResponseObject, error) {
+func (unimplemented) PassOnTask(context.Context, gen.PassOnTaskRequestObject) (gen.PassOnTaskResponseObject, error) {
 	return nil, ErrNotImplemented
 }
 

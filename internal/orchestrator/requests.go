@@ -47,8 +47,8 @@ func actionOf(request any) (Action, bool) {
 		return Action{Operation: opSetTargetRelease, Body: deref(r.Body)}, true
 	case gen.RespondToTaskRequestObject:
 		return Action{Operation: opRespondToTask, TaskID: &r.TaskId, Body: deref(r.Body)}, true
-	case gen.EscalateTaskRequestObject:
-		return Action{Operation: opEscalateTask, TaskID: &r.TaskId, Body: deref(r.Body)}, true
+	case gen.PassOnTaskRequestObject:
+		return Action{Operation: opPassOnTask, TaskID: &r.TaskId, Body: deref(r.Body)}, true
 	case gen.CancelTaskRequestObject:
 		return Action{Operation: opCancelTask, TaskID: &r.TaskId, Body: deref(r.Body)}, true
 	case gen.RetryTaskRequestObject:

@@ -37,6 +37,10 @@ const overlap = computed(() =>
   task.value?.step_status === 'waiting_for_person' ? overlapOf(task.value.description) : undefined,
 )
 const status = useViewState(taskQuery, () => (task.value ? 1 : 0))
+// What the orchestrator proposes for this task waits for a person, above the form of the step.
+const proposals = useOrchestratorLogQuery(() => ({ state: 'proposed' as const, task_id: props.taskId }), {
+  all: true,
+})
 
 const projects = useProjectListQuery(false)
 const project = computed(() => projects.items.value.find((item) => item.id === task.value?.project_id))
@@ -246,10 +250,21 @@ const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
         </UiAlertDescription>
       </UiAlert>
 
-      <UiAlert v-if="task.escalation_reason">
-        <UiAlertTitle>{{ t('task.action.escalated') }}</UiAlertTitle>
-        <UiAlertDescription>{{ task.escalation_reason }}</UiAlertDescription>
+      <UiAlert v-if="task.passed_on_reason">
+        <UiAlertTitle>{{ t('task.action.passedOn') }}</UiAlertTitle>
+        <UiAlertDescription class="min-w-0 wrap-anywhere">{{ task.passed_on_reason }}</UiAlertDescription>
       </UiAlert>
+
+      <section
+        v-if="proposals.items.value.length > 0"
+        class="flex min-w-0 flex-col gap-3"
+        :aria-label="t('orchestrator.proposals')"
+      >
+        <component :is="variant === 'page' ? 'h2' : 'h3'" class="text-sm font-semibold">
+          {{ t('orchestrator.proposals') }}
+        </component>
+        <OrchestratorEntries :entries="proposals.items.value" />
+      </section>
 
       <RespondForm
         v-if="task.pending_request"

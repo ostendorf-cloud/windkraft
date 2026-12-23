@@ -452,10 +452,10 @@ func (c *Client) FindRunner(ctx context.Context, ref string) (uuid.UUID, error) 
 	}
 }
 
-// EscalateTask sends the current operator wait to the owner.
-func (c *Client) EscalateTask(ctx context.Context, id uuid.UUID, reason string) (gen.Task, error) {
+// PassOnTask passes an item of the orchestrator to a person.
+func (c *Client) PassOnTask(ctx context.Context, id uuid.UUID, reason string) (gen.Task, error) {
 	var out gen.Task
-	err := c.do(ctx, http.MethodPost, "/tasks/"+id.String()+"/escalate", nil, gen.TaskEscalate{Reason: reason}, &out)
+	err := c.do(ctx, http.MethodPost, "/tasks/"+id.String()+"/pass-on", nil, gen.TaskPassOn{Reason: reason}, &out)
 	return out, err
 }
 

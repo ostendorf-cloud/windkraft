@@ -27,11 +27,11 @@ func TestRequestValidation(t *testing.T) {
 		want   []gen.FieldError
 	}{
 		{
-			name: "missing escalation reason", method: http.MethodPost, target: "/v1/tasks/0190a000-0000-7000-8000-000000000000/escalate",
+			name: "missing escalation reason", method: http.MethodPost, target: "/v1/tasks/0190a000-0000-7000-8000-000000000000/pass-on",
 			body: `{}`, want: []gen.FieldError{{Field: "reason", Code: gen.Required}},
 		},
 		{
-			name: "long escalation reason", method: http.MethodPost, target: "/v1/tasks/0190a000-0000-7000-8000-000000000000/escalate",
+			name: "long escalation reason", method: http.MethodPost, target: "/v1/tasks/0190a000-0000-7000-8000-000000000000/pass-on",
 			body: `{"reason":"` + strings.Repeat("x", 501) + `"}`, want: []gen.FieldError{{Field: "reason", Code: gen.TooLong}},
 		},
 		{
@@ -148,8 +148,11 @@ func TestValidationAppliesToEveryServedRequest(t *testing.T) {
 		target string
 		want   int
 	}{
-		{"owner inbox", http.MethodGet, "/v1/inbox?audience=owner", http.StatusNotImplemented},
-		{"operator inbox", http.MethodGet, "/v1/inbox?audience=operator", http.StatusNotImplemented},
+		{"person inbox", http.MethodGet, "/v1/inbox?audience=person", http.StatusNotImplemented},
+		{"orchestrator inbox", http.MethodGet, "/v1/inbox?audience=orchestrator", http.StatusNotImplemented},
+		// The old names are gone, without a transition.
+		{"old owner inbox", http.MethodGet, "/v1/inbox?audience=owner", http.StatusBadRequest},
+		{"old operator inbox", http.MethodGet, "/v1/inbox?audience=operator", http.StatusBadRequest},
 		{"whole inbox", http.MethodGet, "/v1/inbox?audience=all", http.StatusNotImplemented},
 		{"unknown inbox", http.MethodGet, "/v1/inbox?audience=other", http.StatusBadRequest},
 		{"HEAD is checked like GET", http.MethodHead, "/v1/projects?limit=999999", http.StatusBadRequest},

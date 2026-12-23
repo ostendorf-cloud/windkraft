@@ -83,6 +83,10 @@ function loudness(payload) {
 function targetOf(payload) {
   if (!payload) return null
   if (payload.reason === 'grouped') return { tag: 'grouped', path: '/inbox' }
+  // A proposal is decided in the inbox. It may be about no task.
+  if (payload.reason === 'proposal') {
+    return { tag: ['proposal', payload.task_id].filter(Boolean).join('-'), path: '/inbox' }
+  }
   const task = payload.task_id ? '/tasks/' + payload.task_id : ''
   const secret = payload.secret
   if (secret) return { tag: ['secret', secret.runner, secret.source, secret.name].join('-'), path: task }

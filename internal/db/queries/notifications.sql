@@ -5,11 +5,11 @@ INSERT INTO notifications (kind, reason, task_id, project_id, task_number, title
 VALUES (@kind, sqlc.narg('reason'), sqlc.narg('task_id'), sqlc.narg('project_id'), sqlc.narg('task_number'), @title, @created_at, @audience, sqlc.narg('secret'), sqlc.narg('level'))
 RETURNING id;
 
--- A message about a runner, for operators. Its title is the name of the runner
+-- A message about a runner. Its title is the name of the runner
 -- and its reason the cause.
 -- name: InsertRunnerNotification :exec
 INSERT INTO notifications (kind, reason, runner_id, title, created_at, audience)
-VALUES ('runner_not_ready', @cause::text, @runner_id::uuid, @title, @created_at, 'operator');
+VALUES ('runner_not_ready', @cause::text, @runner_id::uuid, @title, @created_at, @audience);
 
 -- name: LockUnexpandedNotifications :many
 -- The rows stay locked until the transaction ends, so two servers do not
@@ -53,7 +53,7 @@ FROM notifications n
 CROSS JOIN push_subscriptions s
 JOIN users u ON u.id = s.user_id
 WHERE n.id = ANY(@ids::uuid[])
-  AND (n.kind = 'done' OR n.audience = 'owner' OR u.notify_operator)
+  AND (n.kind = 'done' OR n.audience = 'person' OR u.notify_orchestrator)
   AND n.level IS DISTINCT FROM 'normal'
 ON CONFLICT DO NOTHING;
 
@@ -66,7 +66,7 @@ JOIN users u ON u.id = w.user_id
 WHERE n.id = ANY(@ids::uuid[]) AND w.enabled
   -- The webhook of a user carries tasks only.
   AND n.kind <> 'runner_not_ready'
-  AND (n.kind = 'done' OR n.audience = 'owner' OR u.notify_operator)
+  AND (n.kind = 'done' OR n.audience = 'person' OR u.notify_orchestrator)
 -- One batch can hold several notifications for one user. Their deliveries get
 -- their write_order in this order.
 ORDER BY n.created_at, n.id
@@ -81,7 +81,7 @@ SELECT DISTINCT d.user_id FROM notification_deliveries d
 JOIN notifications n ON n.id = d.notification_id
 JOIN users u ON u.id = d.user_id
 WHERE d.status = 'pending' AND d.released_at IS NULL AND d.channel <> 'webhook' AND d.next_attempt_at <= sqlc.arg(at)
-  AND (n.kind = 'done' OR n.audience = 'owner' OR u.notify_operator);
+  AND (n.kind = 'done' OR n.audience = 'person' OR u.notify_orchestrator);
 
 -- The row stays locked until the transaction ends, so two servers do not
 -- release the deliveries of one user at the same time.
@@ -110,6 +110,11 @@ WHERE n.id = d.notification_id AND d.user_id = @user_id
           AND (newer.created_at, newer.id) > (n.created_at, n.id)
       )
     ))
+    -- Nothing is left to decide: no proposal is open for the task, or, without
+    -- a task, none that is about no task.
+    OR (n.reason = 'proposal' AND NOT EXISTS (
+      SELECT 1 FROM orchestrator_log l WHERE l.state = 'proposed' AND l.task_id IS NOT DISTINCT FROM n.task_id
+    ))
   );
 
 -- When a push of this user that was not urgent was last released.
@@ -122,7 +127,7 @@ SELECT EXISTS (
 );
 
 -- Releases what is due for one user: one delivery per destination leads, and
--- the others are merged into it. The leader is for the owner when one is, then
+-- the others are merged into it. The leader needs a person when one does, then
 -- it is the newest. A caught secret always goes out on its own.
 -- name: ReleaseDeliveries :exec
 WITH due AS (
@@ -133,12 +138,12 @@ WITH due AS (
     JOIN users u ON u.id = d.user_id
     WHERE d.user_id = @user_id AND d.status = 'pending' AND d.released_at IS NULL AND d.channel <> 'webhook'
       AND d.next_attempt_at <= sqlc.arg(at)::timestamptz
-      AND (n.kind = 'done' OR n.audience = 'owner' OR u.notify_operator)
+      AND (n.kind = 'done' OR n.audience = 'person' OR u.notify_orchestrator)
     FOR UPDATE OF d
 ), ranked AS (
     SELECT id, alone, first_value(id) OVER (
         PARTITION BY channel, push_subscription_id, alone
-        ORDER BY (audience = 'owner') DESC, created_at DESC, id DESC
+        ORDER BY (audience = 'person') DESC, created_at DESC, id DESC
     ) AS leader
     FROM due
 )
@@ -158,7 +163,7 @@ WITH due AS (
     JOIN notifications n ON n.id = d.notification_id
     JOIN users u ON u.id = d.user_id
     WHERE d.status = 'pending' AND d.released_at IS NOT NULL AND d.next_attempt_at <= sqlc.arg(claimed_at)
-      AND (n.kind = 'done' OR n.audience = 'owner' OR u.notify_operator)
+      AND (n.kind = 'done' OR n.audience = 'person' OR u.notify_orchestrator)
     ORDER BY d.next_attempt_at
     LIMIT @max_rows
     FOR UPDATE OF d SKIP LOCKED
@@ -209,11 +214,11 @@ WHERE id = @id;
 DELETE FROM notifications WHERE created_at < @before;
 
 -- name: GetNotificationPreferences :one
-SELECT notify_operator, quiet_from, quiet_to, quiet_time_zone, away_until FROM users WHERE id = @id;
+SELECT notify_orchestrator, quiet_from, quiet_to, quiet_time_zone, away_until FROM users WHERE id = @id;
 
 -- name: SetNotificationPreferences :exec
 UPDATE users
-SET notify_operator = @notify_operator, quiet_from = sqlc.narg('quiet_from'), quiet_to = sqlc.narg('quiet_to'),
+SET notify_orchestrator = @notify_orchestrator, quiet_from = sqlc.narg('quiet_from'), quiet_to = sqlc.narg('quiet_to'),
     quiet_time_zone = sqlc.narg('quiet_time_zone'), away_until = sqlc.narg('away_until'), updated_at = now()
 WHERE id = @id;
 

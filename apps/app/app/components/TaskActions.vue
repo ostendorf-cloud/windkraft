@@ -17,7 +17,7 @@ const runners = useRunnerListQuery()
 
 const has = (action: Schemas['TaskAction']) => props.task.actions.includes(action)
 
-type Dialog = 'move' | 'rebind' | 'cancel' | 'escalate' | null
+type Dialog = 'move' | 'rebind' | 'cancel' | 'pass_on' | null
 const reason = ref('')
 const dialog = ref<Dialog>(null)
 const open = computed({
@@ -36,7 +36,7 @@ watch(dialog, (next) => {
   failure.value = null
   if (next === 'move') step.value = props.task.step_key ?? props.workflow?.steps[0]?.key ?? ''
   if (next === 'rebind') runner.value = ''
-  if (next === 'escalate') reason.value = ''
+  if (next === 'pass_on') reason.value = ''
   if (next === 'cancel') cancelReason.value = ''
 })
 
@@ -60,10 +60,10 @@ const id = computed(() => props.task.id)
 const defer = () => run(() => mutations.defer.mutateAsync(id.value), t('task.action.deferred'), false)
 const activate = () => run(() => mutations.activate.mutateAsync(id.value), t('task.action.activated'), false)
 const retry = () => run(() => mutations.retry.mutateAsync(id.value), t('task.action.retried'), false)
-const escalate = () =>
+const passOn = () =>
   run(
-    () => mutations.escalate.mutateAsync({ id: id.value, reason: reason.value.trim() }),
-    t('task.action.escalated'),
+    () => mutations.passOn.mutateAsync({ id: id.value, reason: reason.value.trim() }),
+    t('task.action.passedOn'),
     true,
   )
 const move = () =>
@@ -93,8 +93,8 @@ const cancel = () => {
 
 <template>
   <div class="flex flex-wrap gap-2">
-    <UiButton v-if="has('escalate')" variant="outline" size="sm" @click="dialog = 'escalate'">
-      {{ t('task.action.escalate') }}
+    <UiButton v-if="has('pass_on')" variant="outline" size="sm" @click="dialog = 'pass_on'">
+      {{ t('task.action.passOn') }}
     </UiButton>
     <UiButton v-if="has('activate')" variant="outline" size="sm" :disabled="busy" @click="activate">
       {{ t('task.action.activate') }}
@@ -127,20 +127,20 @@ const cancel = () => {
       {{ t('task.action.cancel') }}
     </UiButton>
 
-    <UiDialog :open="dialog === 'escalate'" @update:open="open = $event">
+    <UiDialog :open="dialog === 'pass_on'" @update:open="open = $event">
       <CustomDialogContent :close-label="t('dialog.close')">
         <UiDialogHeader>
-          <UiDialogTitle>{{ t('task.action.escalate') }}</UiDialogTitle>
-          <UiDialogDescription>{{ t('task.action.escalateHint') }}</UiDialogDescription>
+          <UiDialogTitle>{{ t('task.action.passOn') }}</UiDialogTitle>
+          <UiDialogDescription>{{ t('task.action.passOnHint') }}</UiDialogDescription>
         </UiDialogHeader>
         <p v-if="failure" role="alert" class="text-destructive">{{ failure }}</p>
         <UiField>
-          <UiFieldLabel for="escalate-reason">{{ t('task.action.reason') }}</UiFieldLabel>
-          <UiInput id="escalate-reason" v-model="reason" maxlength="500" required />
+          <UiFieldLabel for="pass-on-reason">{{ t('task.action.reason') }}</UiFieldLabel>
+          <UiInput id="pass-on-reason" v-model="reason" maxlength="500" required />
         </UiField>
         <CustomDialogFooter :close-label="t('dialog.cancel')">
-          <UiButton :disabled="busy || !reason.trim()" @click="escalate">
-            {{ t('task.action.escalate') }}
+          <UiButton :disabled="busy || !reason.trim()" @click="passOn">
+            {{ t('task.action.passOn') }}
           </UiButton>
         </CustomDialogFooter>
       </CustomDialogContent>

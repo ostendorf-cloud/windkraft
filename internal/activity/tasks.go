@@ -111,8 +111,8 @@ func (s *Store) TaskActivity(ctx context.Context, span Span, zone string, projec
 		out.Points = taskPoints(stays, grid{from: from, end: end, size: size}, *recorded)
 	}
 	out.Waits.Runner = waitStats(runnerWaits(stays, now), from, to)
-	out.Waits.Owner = waitStats(personWaits(stays, gen.TaskActivityKindOwner, now), from, to)
-	out.Waits.Operator = waitStats(personWaits(stays, gen.TaskActivityKindOperator, now), from, to)
+	out.Waits.Person = waitStats(personWaits(stays, gen.TaskActivityKindPerson, now), from, to)
+	out.Waits.Orchestrator = waitStats(personWaits(stays, gen.TaskActivityKindOrchestrator, now), from, to)
 
 	done, err := s.q.ListStartToDone(ctx, sqlcgen.ListStartToDoneParams{RangeStart: from, RangeEnd: to, ProjectID: project})
 	if err != nil {
@@ -176,10 +176,10 @@ func (s *Store) Today(ctx context.Context, zone string, project *uuid.UUID, now 
 			count = &w.Limit
 		case gen.TaskActivityKindDependency:
 			count = &w.Dependency
-		case gen.TaskActivityKindOwner:
-			count = &w.Owner
-		case gen.TaskActivityKindOperator:
-			count = &w.Operator
+		case gen.TaskActivityKindPerson:
+			count = &w.Person
+		case gen.TaskActivityKindOrchestrator:
+			count = &w.Orchestrator
 		case gen.TaskActivityKindOther:
 			count = &w.Other
 		}
@@ -317,7 +317,7 @@ func runnerWaits(stays []stay, now time.Time) []visit {
 		func(s stay) bool { return s.reason == "" || waitingKinds[s.reason] == gen.TaskActivityKindRunner })
 }
 
-// personWaits are the visits to the kind of the owner or of the operator.
+// personWaits are the visits to the kind of a person or of the orchestrator.
 func personWaits(stays []stay, person gen.TaskActivityKind, now time.Time) []visit {
 	return visits(stays, now,
 		func(s stay) bool {

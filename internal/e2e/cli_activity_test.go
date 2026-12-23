@@ -30,7 +30,7 @@ func TestATokenReadsTheActivity(t *testing.T) {
 	c := windkraftcli.NewClient(windkraftcli.Config{Server: "http://" + w.addr, Token: windkraftcli.Secret(secret)}, "e2e")
 
 	today, err := c.ActivityToday(t.Context(), "", "Europe/Berlin")
-	if err != nil || today.Open != 1 || today.Waiting.Owner != 1 {
+	if err != nil || today.Open != 1 || today.Waiting.Person != 1 {
 		t.Fatalf("ActivityToday = %+v, %v", today, err)
 	}
 	now := time.Now()

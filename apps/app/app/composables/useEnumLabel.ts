@@ -15,6 +15,7 @@ export type LabelFamily =
   | 'task.suggestionTarget'
   | 'task.comment.kind'
   | 'inbox.reason'
+  | 'inbox.personReason'
   | 'run.state'
   | 'run.failure'
   | 'human.kind'

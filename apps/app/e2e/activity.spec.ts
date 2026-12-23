@@ -423,8 +423,8 @@ test.describe('the view Hold-ups', () => {
     await expect(page.getByTestId('activity-reading-findings')).toContainText(
       'tasks waited 12 min for a runner. The hosts have room: more slots help.',
     )
-    await expect(page.getByTestId('wait-owner-median')).toContainText('5 min')
-    await expect(page.getByTestId('wait-operator-median')).toContainText('–')
+    await expect(page.getByTestId('wait-person-median')).toContainText('5 min')
+    await expect(page.getByTestId('wait-orchestrator-median')).toContainText('–')
     await expect(page.getByTestId('activity-days-chart')).toBeVisible()
     await page.reload()
     await expect(page.getByRole('button', { name: 'Hold-ups' })).toHaveAttribute('aria-pressed', 'true')
@@ -550,7 +550,7 @@ test.describe('the view Hold-ups', () => {
       await expect(page.getByTestId('today-open')).toHaveText('7')
       await expect(page.getByTestId('today-utc')).toContainText('The days are in UTC')
       await expect(page.getByTestId('days-utc')).toContainText('The days are in UTC')
-      await expect(page.getByTestId('wait-owner-median')).toContainText('5 min')
+      await expect(page.getByTestId('wait-person-median')).toContainText('5 min')
       await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0)
     })
   })

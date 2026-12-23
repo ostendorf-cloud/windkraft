@@ -49,6 +49,9 @@ const (
 	// ReasonDefaultBranchRed: the default branch of a project is red and its
 	// merges are held. The notification is about the repair task.
 	ReasonDefaultBranchRed = "default_branch_red"
+	// ReasonProposal: the orchestrator proposes an action. The notification may
+	// have no task.
+	ReasonProposal = "proposal"
 )
 
 // Level says how urgent an item is that needs a person. It decides when the
@@ -78,8 +81,8 @@ type CaughtSecret struct {
 // Notification is one thing a person is told about.
 type Notification struct {
 	Kind NotificationKind
-	// Reason is ReasonHumanStep, ReasonNeedsAttention or ReasonSecretCaught for
-	// NotifyNeedsPerson and empty for the other kinds.
+	// Reason is ReasonHumanStep, ReasonNeedsAttention, ReasonSecretCaught or
+	// ReasonProposal for NotifyNeedsPerson and empty for the other kinds.
 	Reason   string
 	Audience gen.AttentionAudience
 	// Level is set for NotifyNeedsPerson and empty for the other kinds.
@@ -123,6 +126,9 @@ type Options struct {
 	AppURL string
 	// Observe receives the events the domain metrics count. Nil does nothing.
 	Observe Observer
+	// Standing reads what the orchestrator may do. Without it the engine acts
+	// as with the orchestrator off.
+	Standing StandingSource
 	// Alert sends the alarms for an operator. Nil does nothing.
 	Alert Alerter
 	// AlertWaitThreshold is how long a task may wait for a runner before it
@@ -160,6 +166,8 @@ type Service struct {
 	startedAt time.Time
 	// decisions says which decisions apply to an initiative.
 	decisions initiative.DecisionSource
+	// standingSource reads what the orchestrator may do, or is nil.
+	standingSource StandingSource
 	// sortActions performs the result of the sorting of a message.
 	sortActions SortActions
 }
@@ -183,7 +191,8 @@ func NewService(o Options) *Service {
 		appURL:  o.AppURL,
 		pool:    o.Pool, bus: o.Bus, hub: o.Hub, notify: o.Notify, logger: o.Logger,
 		now: o.Now, newID: o.NewID, wake: make(chan struct{}, 1),
-		observer: o.Observe, alerter: o.Alert, waitThreshold: o.AlertWaitThreshold, decisions: initiative.NoDecisions{},
+		standingSource: o.Standing,
+		observer:       o.Observe, alerter: o.Alert, waitThreshold: o.AlertWaitThreshold, decisions: initiative.NoDecisions{},
 	}
 	if s.waitThreshold <= 0 {
 		s.waitThreshold = DefaultAlertWaitThreshold
@@ -319,13 +328,6 @@ func (t *Tx) Snapshot(ctx context.Context, taskID uuid.UUID, lock bool) (sqlcgen
 		return row, Task{}, nil, fmt.Errorf("load counters: %w", err)
 	}
 	snap := fromRow(row)
-	if row.InitiativeID != nil {
-		i, err := t.q.GetInitiative(ctx, *row.InitiativeID)
-		if err != nil {
-			return row, Task{}, nil, fmt.Errorf("load initiative: %w", err)
-		}
-		snap.InitiativeApproved = i.ApprovedVersion != nil && i.CurrentVersion != nil && *i.ApprovedVersion == *i.CurrentVersion
-	}
 	for _, c := range counters {
 		snap.Visits[c.StepKey] = int(c.Visits)
 		snap.Failures[c.StepKey] = int(c.Failures)
@@ -370,7 +372,8 @@ func fromRow(r sqlcgen.Task) Task {
 		StepEntered: r.StepEnteredAt, RunnerID: r.RunnerID, PullRequestURL: r.PullRequestUrl,
 		CurrentRunID: r.CurrentRunID, AttentionReason: r.AttentionReason, AttentionDetail: r.AttentionDetail,
 		AttentionAt: r.AttentionAt, DeferredState: r.DeferredState, DeferredStepStatus: r.DeferredStepStatus,
-		AttentionAudience: gen.AttentionAudience(r.AttentionAudience), EscalationReason: r.EscalationReason,
+		AttentionAudience: gen.AttentionAudience(r.AttentionAudience), PassedOnReason: r.PassedOnReason,
+		PersonReason: (*gen.PersonReason)(r.PersonReason),
 		CancelReason: r.CancelReason,
 		Visits:       map[string]int{}, Failures: map[string]int{}, Interruptions: map[string]int{}, Approvals: map[string]Approval{},
 		ConflictReturns: map[string]int{},
@@ -404,6 +407,11 @@ func (t *Tx) TransitionFrom(ctx context.Context, row sqlcgen.Task, snap Task, st
 	if cmd.NewID == nil {
 		cmd.NewID = t.s.newID
 	}
+	standing, err := t.standing(ctx)
+	if err != nil {
+		return Change{}, err
+	}
+	cmd.Standing = standing
 	change, err := Decide(snap, steps, cmd)
 	if err != nil {
 		return Change{}, err
@@ -434,8 +442,9 @@ func (t *Tx) save(ctx context.Context, row sqlcgen.Task, c Change) error {
 		ID: task.ID, State: task.State, StepKey: task.StepKey, StepStatus: task.StepStatus,
 		StepEnteredAt: task.StepEntered, PullRequestUrl: task.PullRequestURL,
 		AttentionReason: task.AttentionReason, AttentionDetail: task.AttentionDetail, AttentionAt: task.AttentionAt,
-		AttentionAudience: string(task.AttentionAudience), EscalationReason: task.EscalationReason,
-		RunnerID: task.RunnerID, DeferredState: task.DeferredState, DeferredStepStatus: task.DeferredStepStatus,
+		AttentionAudience: string(task.AttentionAudience), PassedOnReason: task.PassedOnReason,
+		PersonReason: (*string)(task.PersonReason),
+		RunnerID:     task.RunnerID, DeferredState: task.DeferredState, DeferredStepStatus: task.DeferredStepStatus,
 		CurrentRunID: task.CurrentRunID, KeptQuestions: kept, CancelReason: task.CancelReason,
 	}); err != nil {
 		return fmt.Errorf("save task: %w", err)
@@ -716,6 +725,21 @@ func (t *Tx) notifyChange(ctx context.Context, title string, c Change, done bool
 		}
 	}
 	notifier := t.s.notify
+	t.After(func(context.Context) { notifier.Wake() })
+	return nil
+}
+
+// Notify stores a notification in the transaction and wakes the sender after
+// the commit.
+func (t *Tx) Notify(ctx context.Context, n Notification) error {
+	notifier := t.s.notify
+	if notifier == nil {
+		return nil
+	}
+	n.Title, n.OccurredAt = cutTitle(n.Title), t.s.now()
+	if err := notifier.Notify(ctx, t.q, n); err != nil {
+		return fmt.Errorf("store the notification: %w", err)
+	}
 	t.After(func(context.Context) { notifier.Wake() })
 	return nil
 }

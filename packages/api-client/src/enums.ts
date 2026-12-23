@@ -138,6 +138,15 @@ export const commentKinds = listOf<Schemas['CommentKind']>({
 export const inboxReasons = listOf<Schemas['InboxReason']>({
   human_step: true,
   needs_attention: true,
+  proposal: true,
+})
+
+export const personReasons = listOf<Schemas['PersonReason']>({
+  passed_on: true,
+  action: true,
+  person_only: true,
+  limit: true,
+  authority: true,
 })
 
 export const notificationReasons = listOf<Schemas['NotificationReason']>({
@@ -146,6 +155,7 @@ export const notificationReasons = listOf<Schemas['NotificationReason']>({
   done: true,
   runner_not_ready: true,
   secret_caught: true,
+  proposal: true,
   grouped: true,
   default_branch_red: true,
 })

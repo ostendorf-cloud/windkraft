@@ -27,6 +27,7 @@ export const codesWithDetail: readonly string[] = [
   'duplicate_not_closed',
   'reopened',
   'task_not_created',
+  'passed_on',
   'retried',
   'moved',
   'restored_as',

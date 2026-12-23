@@ -33,7 +33,7 @@ var commands = map[string]string{
 	"respondToTask":            "tasks respond",
 	"deferTask":                "tasks park",
 	"activateTask":             "tasks start",
-	"escalateTask":             "tasks escalate",
+	"passOnTask":               "tasks pass-on",
 	"retryTask":                "tasks retry",
 	"moveTask":                 "tasks move",
 	"rebindTask":               "tasks rebind",

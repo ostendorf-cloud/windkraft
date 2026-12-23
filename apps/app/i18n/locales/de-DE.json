@@ -274,9 +274,9 @@
       "deferred": "Aufgabe ins Backlog verschoben",
       "activated": "Aufgabe aktiviert",
       "retried": "Aufgabe läuft erneut",
-      "escalate": "An den Eigentümer senden",
-      "escalated": "An den Eigentümer gesendet",
-      "escalateHint": "Was muss der Eigentümer entscheiden oder tun?",
+      "passOn": "An eine Person weitergeben",
+      "passedOn": "An eine Person weitergegeben",
+      "passOnHint": "Was muss die Person entscheiden oder tun?",
       "reason": "Grund",
       "moved": "Aufgabe verschoben",
       "rebound": "Aufgabe an den Runner gebunden",
@@ -341,7 +341,8 @@
       "moved": "Zu diesem Schritt verschoben von:",
       "task_not_created": "Das Ergebnis nannte ein Projekt, das es nicht gibt, deshalb bleibt die Aufgabe eine Notiz.",
       "restored_as": "Eine Handlung des Orchestrators wurde zurückgenommen. Die neue Aufgabe ist",
-      "restored_from": "Diese Aufgabe ersetzt eine abgebrochene:"
+      "restored_from": "Diese Aufgabe ersetzt eine abgebrochene:",
+      "passed_on": "An eine Person weitergegeben:"
     },
     "usage": {
       "title": "Verbrauch",
@@ -387,8 +388,10 @@
     }
   },
   "inbox": {
-    "titleWithCount": "Posteingang ({count})",
-    "operator": "Aufgaben für den Betreiber ({count})",
+    "orchestrator": {
+      "title": "Beim Orchestrator ({count})",
+      "empty": "Beim Orchestrator liegt nichts."
+    },
     "done": {
       "title": "Erledigt ({count})",
       "acknowledge": "Abhaken",
@@ -397,12 +400,27 @@
     },
     "reason": {
       "human_step": "Wartet auf deine Antwort",
-      "needs_attention": "Braucht Aufmerksamkeit"
+      "needs_attention": "Braucht Aufmerksamkeit",
+      "proposal": "Vorschlag des Orchestrators"
     },
     "empty": {
       "title": "Nichts wartet auf dich",
-      "text": "Keine Aufgabe erfordert eine Entscheidung oder Aktion des Eigentümers.",
+      "text": "Keine Aufgabe und kein Vorschlag braucht deine Entscheidung oder Aktion.",
       "action": "Aufgaben öffnen"
+    },
+    "proposes": "Der Orchestrator schlägt etwas vor",
+    "proposal": {
+      "title": "Der Orchestrator schlägt vor: {operation}",
+      "label": "Vorschlag des Orchestrators",
+      "close": "Vorschlag schließen",
+      "gone": "Dieser Vorschlag ist nicht mehr offen."
+    },
+    "personReason": {
+      "passed_on": "An dich weitergegeben",
+      "action": "Diesen Schritt kann nur eine Person erledigen",
+      "person_only": "Diesen Schritt gibt nur eine angemeldete Person frei",
+      "limit": "Die Aufgabe hat ein Limit aufgebraucht",
+      "authority": "Der Orchestrator darf das nicht allein entscheiden"
     }
   },
   "tasks": {
@@ -693,7 +711,7 @@
       "done": "Limits gespeichert"
     },
     "notifications": {
-      "operator": "Mich auch über Aufgaben für den Betreiber und über nicht bereite Runner benachrichtigen",
+      "orchestrator": "Mich auch über das benachrichtigen, was beim Orchestrator liegt, und über nicht bereite Runner",
       "title": "Benachrichtigungen",
       "text": "Wähle, wo windkraft dir meldet, dass eine Aufgabe auf dich wartet oder erledigt ist. Jede Aufgabe erscheint außerdem im Posteingang, egal was du hier wählst.",
       "webhook": {
@@ -1536,7 +1554,8 @@
       "secret_variable": "Geheimnis abgefangen: ersetze {name} auf {runner}",
       "secret_pattern": "Geheimnis auf {runner} abgefangen: {name}, aus einem Login, den windkraft nicht kennt",
       "grouped": "{count} neue Benachrichtigungen",
-      "default_branch_red": "Standard-Branch ist rot: Aufgabe {number} repariert ihn"
+      "default_branch_red": "Standard-Branch ist rot: Aufgabe {number} repariert ihn",
+      "proposal": "Der Orchestrator schlägt eine Handlung vor"
     },
     "cause": {
       "login": "Git-Anmeldung fehlgeschlagen",
@@ -2371,8 +2390,8 @@
       "runner": "Wartet auf einen Runner",
       "limit": "Wartet an einem Limit",
       "dependency": "Wartet auf eine andere Aufgabe",
-      "owner": "Wartet auf dich",
-      "operator": "Wartet auf den Betreiber",
+      "person": "Wartet auf dich",
+      "orchestrator": "Wartet auf den Orchestrator",
       "other": "Sonstiges"
     },
     "reason": {
@@ -2402,8 +2421,8 @@
       "slots_full_host_unknown": "Alle Slots waren {full} der Zeit belegt, und Aufgaben warteten {median} auf einen Runner. Die Auslastung der Hosts ist nicht bekannt.",
       "runner_missing": "Aufgaben warteten {held} ohne nutzbaren Runner ({share} der aufgehaltenen Zeit), meist weil {reason}.",
       "limit": "Aufgaben warteten {held} an einem Limit ({share} der aufgehaltenen Zeit). {quota}",
-      "owner": "Aufgaben warteten {held} auf den Besitzer ({share} der aufgehaltenen Zeit). Der Median der Wartezeit ({median}) und das langsamste Zehntel ({slow}) zählen die beendeten Wartezeiten.",
-      "operator": "Aufgaben warteten {held} auf den Betreiber ({share} der aufgehaltenen Zeit). Der Median der Wartezeit ({median}) und das langsamste Zehntel ({slow}) zählen die beendeten Wartezeiten.",
+      "person": "Aufgaben warteten {held} auf dich ({share} der aufgehaltenen Zeit). Der Median der Wartezeit ({median}) und das langsamste Zehntel ({slow}) zählen die beendeten Wartezeiten.",
+      "orchestrator": "Aufgaben warteten {held} auf den Orchestrator ({share} der aufgehaltenen Zeit). Der Median der Wartezeit ({median}) und das langsamste Zehntel ({slow}) zählen die beendeten Wartezeiten.",
       "dependency": "Aufgaben warteten {held} auf andere Aufgaben ({share} der aufgehaltenen Zeit).",
       "paused": "Aufgaben warteten {held}, während der Scheduler pausiert war ({share} der aufgehaltenen Zeit).",
       "little_work": "Die Slots waren zu {use} genutzt. Bei einem Median der Wartezeit auf einen Runner von {median} war Platz für mehr Arbeit.",
@@ -2431,8 +2450,8 @@
       "openSince": "{count}, älteste {age}",
       "row": {
         "runner": "Einen Runner",
-        "owner": "Dich",
-        "operator": "Den Betreiber",
+        "person": "Dich",
+        "orchestrator": "Den Orchestrator",
         "startToDone": "Start bis erledigt"
       }
     },
@@ -2636,7 +2655,7 @@
       "updateTask": "Aufgabe ändern",
       "setTargetRelease": "Zielrelease setzen",
       "respondToTask": "Anfrage beantworten",
-      "escalateTask": "An dich weiterreichen",
+      "passOnTask": "An eine Person weitergeben",
       "cancelTask": "Aufgabe abbrechen",
       "retryTask": "Schritt wiederholen",
       "moveTask": "Aufgabe verschieben",

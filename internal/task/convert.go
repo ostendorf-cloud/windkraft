@@ -43,6 +43,8 @@ func suggestionOf(s *string) *gen.SuggestionTarget {
 	return &v
 }
 
+func personReasonOf(r *string) *gen.PersonReason { return (*gen.PersonReason)(r) }
+
 func audienceOf(state string, status *string, audience string) *gen.AttentionAudience {
 	if state == engine.StateNeedsAttention || (state == engine.StateActive && status != nil && *status == engine.StatusWaitingForPerson) {
 		a := gen.AttentionAudience(audience)
@@ -63,7 +65,7 @@ func summary(t sqlcgen.Task) gen.TaskSummary {
 		TargetRelease: t.TargetRelease, ReleasedIn: t.ReleasedIn,
 	}
 	if s.AttentionAudience != nil {
-		s.EscalationReason = t.EscalationReason
+		s.PassedOnReason, s.PersonReason = t.PassedOnReason, personReasonOf(t.PersonReason)
 	}
 	return s
 }
@@ -90,7 +92,7 @@ func full(t sqlcgen.Task, pending *gen.HumanRequest, held, paused bool) gen.Task
 		}),
 	}
 	if out.AttentionAudience != nil {
-		out.EscalationReason = t.EscalationReason
+		out.PassedOnReason, out.PersonReason = t.PassedOnReason, personReasonOf(t.PersonReason)
 	}
 	if t.State == engine.StateNeedsAttention {
 		out.AttentionDetail = t.AttentionDetail

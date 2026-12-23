@@ -330,6 +330,11 @@ func write(ctx context.Context, tx *engine.Tx, e entry) (uuid.UUID, error) {
 		return uuid.Nil, fmt.Errorf("write the log of the orchestrator: %w", err)
 	}
 	tx.Publish(events.Event{Kind: events.KindOrchestrator, ID: id, TaskID: e.taskID})
+	if e.state == gen.EntryProposed {
+		if err := announceProposal(ctx, tx, id, e.taskID); err != nil {
+			return uuid.Nil, err
+		}
+	}
 	return id, nil
 }
 
@@ -388,6 +393,7 @@ func (g *Gate) Accept(ctx context.Context, id, person uuid.UUID) (gen.Orchestrat
 			return err
 		}
 		send = done.send
+		publishProposals(tx, id, l.TaskID)
 		if err := setState(ctx, tx, sqlcgen.SetOrchestratorEntryStateParams{
 			ID: id, State: string(gen.EntryDone), Before: before, Result: result, TaskID: done.taskID, DecidedBy: &person,
 		}); err != nil {
@@ -411,15 +417,16 @@ func (g *Gate) Accept(ctx context.Context, id, person uuid.UUID) (gen.Orchestrat
 func (g *Gate) Decline(ctx context.Context, id, person uuid.UUID, comment *string) (gen.OrchestratorLogEntry, error) {
 	var out gen.OrchestratorLogEntry
 	err := g.svc.Do(ctx, func(tx *engine.Tx) error {
-		if _, err := lockProposal(ctx, tx.Queries(), id); err != nil {
+		l, err := lockProposal(ctx, tx.Queries(), id)
+		if err != nil {
 			return err
 		}
+		publishProposals(tx, id, l.TaskID)
 		if err := setState(ctx, tx, sqlcgen.SetOrchestratorEntryStateParams{
 			ID: id, State: string(gen.EntryDeclined), DecidedBy: &person, Comment: comment,
 		}); err != nil {
 			return err
 		}
-		var err error
 		out, err = g.read(ctx, tx.Queries(), id)
 		return err
 	})

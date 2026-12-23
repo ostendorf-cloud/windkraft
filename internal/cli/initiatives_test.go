@@ -91,7 +91,7 @@ func TestStatusAsksSixSmallQuestions(t *testing.T) {
 		case "/v1/inbox":
 			human := gen.HumanKind("approval")
 			_ = json.NewEncoder(w).Encode(gen.InboxList{Total: 12, Items: []gen.InboxItem{{
-				Task: gen.TaskSummary{Number: 3, Title: "T"}, ProjectName: "p", Reason: gen.InboxReasonHumanStep, HumanKind: &human, WaitingSince: at,
+				Task: &gen.TaskSummary{Number: 3, Title: "T"}, ProjectName: new("p"), Reason: gen.InboxReasonHumanStep, HumanKind: &human, WaitingSince: at,
 			}}})
 		case "/v1/inbox/done":
 			_ = json.NewEncoder(w).Encode(gen.InboxDoneList{Total: 2, Items: []gen.InboxDoneItem{{Task: gen.TaskSummary{Number: 4, Title: "D"}, ProjectName: "p", DoneAt: at}}})
@@ -113,7 +113,7 @@ func TestStatusAsksSixSmallQuestions(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{
-		"/v1/inbox?audience=owner&limit=10",
+		"/v1/inbox?audience=person&limit=10",
 		"/v1/inbox/done?limit=5",
 		"/v1/initiatives?limit=20&state=asking&state=concept_ready&state=waiting_for_owner&state=building",
 		"/v1/scheduler?",

@@ -56,11 +56,11 @@ func (c *Client) WithReason(reason string) *Client {
 	return c
 }
 
-// EscalationLogReason turns the text of an escalation into its log reason. The
+// PassOnLogReason turns the text passed on with an item into its log reason. The
 // text may have several lines and a header may not, so all white space becomes
 // single spaces. Other control characters are dropped, because a header cannot
 // hold them either.
-func EscalationLogReason(text string) string {
+func PassOnLogReason(text string) string {
 	line := strings.Join(strings.Fields(text), " ")
 	return strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {

@@ -139,7 +139,7 @@ func (w *world) notification(s *notify.Service, kind engine.NotificationKind, at
 	w.t.Helper()
 	n := engine.Notification{Kind: kind, TaskID: w.task, ProjectID: w.project, TaskNumber: 7, Title: "A task", OccurredAt: at}
 	if kind == engine.NotifyNeedsPerson {
-		n.Audience = "owner"
+		n.Audience = "person"
 		n.Reason, n.Level = engine.ReasonHumanStep, engine.LevelImportant
 	}
 	if err := s.Notify(w.t.Context(), sqlcgen.New(w.pool), n); err != nil {
@@ -165,7 +165,7 @@ func (w *world) deliveryStatus() (status string, attempts int, next time.Time, l
 	return status, attempts, next, lastError
 }
 
-func TestOperatorDeliveriesRequireOptIn(t *testing.T) {
+func TestOrchestratorDeliveriesRequireOptIn(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	a, b := w.user(), w.user()
@@ -173,10 +173,10 @@ func TestOperatorDeliveriesRequireOptIn(t *testing.T) {
 	w.subscription(b, "https://push.example.com/b")
 	w.webhook(a, true)
 	w.webhook(b, true)
-	w.exec("UPDATE users SET notify_operator = true WHERE id = $1", b)
+	w.exec("UPDATE users SET notify_orchestrator = true WHERE id = $1", b)
 	s := w.service(&fake{results: []notify.Result{{OK: true}}})
 	n := engine.Notification{
-		Kind: engine.NotifyNeedsPerson, Reason: engine.ReasonNeedsAttention, Audience: "operator",
+		Kind: engine.NotifyNeedsPerson, Reason: engine.ReasonNeedsAttention, Audience: "orchestrator",
 		TaskID: w.task, ProjectID: w.project, TaskNumber: 7, Title: "A task", OccurredAt: w.clock.now(),
 	}
 	if err := s.Notify(t.Context(), sqlcgen.New(w.pool), n); err != nil {
@@ -186,7 +186,7 @@ func TestOperatorDeliveriesRequireOptIn(t *testing.T) {
 		t.Fatal(err)
 	}
 	if w.count("SELECT count(*) FROM notification_deliveries") != 2 ||
-		w.count("SELECT count(*) FROM notification_deliveries d JOIN users u ON d.user_id = u.id WHERE NOT u.notify_operator") != 0 {
+		w.count("SELECT count(*) FROM notification_deliveries d JOIN users u ON d.user_id = u.id WHERE NOT u.notify_orchestrator") != 0 {
 		t.Fatal("expected only the opted in user's push and webhook")
 	}
 }
@@ -547,9 +547,9 @@ func TestADeliveryOfAnUnknownChannelFails(t *testing.T) {
 	}
 }
 
-// A message about a runner goes to the push of the users who take operator
+// A message about a runner goes to the push of the users who take orchestrator
 // items, and to no webhook of a user.
-func TestARunnerThatIsNotReadyIsPushedToOperatorsOnly(t *testing.T) {
+func TestARunnerThatIsNotReadyIsPushedToOptedInUsersOnly(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	a, b := w.user(), w.user()
@@ -557,12 +557,12 @@ func TestARunnerThatIsNotReadyIsPushedToOperatorsOnly(t *testing.T) {
 	w.subscription(b, "https://push.example.com/b")
 	w.webhook(a, true)
 	w.webhook(b, true)
-	w.exec("UPDATE users SET notify_operator = true WHERE id = $1", b)
+	w.exec("UPDATE users SET notify_orchestrator = true WHERE id = $1", b)
 	runner := w.insert(`INSERT INTO runners (id, name, token_hash) VALUES (uuidv7(), 'box', sha256('box')) RETURNING id`)
 	ch := &fake{results: []notify.Result{{OK: true}}}
 	s := w.service(ch)
 	n := engine.Notification{
-		Kind: engine.NotifyRunnerNotReady, Reason: "login", Audience: "operator", RunnerID: runner, Title: "box", OccurredAt: w.clock.now(),
+		Kind: engine.NotifyRunnerNotReady, Reason: "login", Audience: "orchestrator", RunnerID: runner, Title: "box", OccurredAt: w.clock.now(),
 	}
 	if err := s.Notify(t.Context(), sqlcgen.New(w.pool), n); err != nil {
 		t.Fatal(err)
@@ -571,8 +571,8 @@ func TestARunnerThatIsNotReadyIsPushedToOperatorsOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	if total, push := w.count("SELECT count(*) FROM notification_deliveries"), w.count(`SELECT count(*) FROM notification_deliveries d
-		JOIN users u ON d.user_id = u.id WHERE u.notify_operator AND d.channel = 'push'`); total != 1 || push != 1 {
-		t.Fatalf("deliveries = %d, pushes to the operator = %d", total, push)
+		JOIN users u ON d.user_id = u.id WHERE u.notify_orchestrator AND d.channel = 'push'`); total != 1 || push != 1 {
+		t.Fatalf("deliveries = %d, pushes to the orchestrator = %d", total, push)
 	}
 	if err := s.Release(t.Context()); err != nil {
 		t.Fatal(err)

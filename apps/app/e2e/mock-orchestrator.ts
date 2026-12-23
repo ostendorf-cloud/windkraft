@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-// The orchestrator of the mock API. It starts off with an empty log. `/__mock/orchestrator` turns it
-// on with a proposal and two performed actions on a task with a long, unbroken title.
+// The orchestrator of the mock API. It starts in the mode `external` with an empty log.
+// `/__mock/orchestrator` adds a proposal and two performed actions on a task with a long, unbroken title,
+// `/__mock/propose` one more proposal, and `/__mock/orchestrator-off` turns it off.
 import type { components } from '@windkraft/api-client'
 
 type Schemas = components['schemas']
@@ -61,7 +62,7 @@ const noWayBack = (reason: NonNullable<Schemas['OrchestratorTakeBack']['reason']
 })
 
 export function createOrchestrator(user: Schemas['User']) {
-  let mode: Schemas['OrchestratorMode'] = 'off'
+  let mode: Schemas['OrchestratorMode'] = 'external'
   let token: Schemas['OrchestratorToken'] | null = null
   let entries: Entry[] = []
   const stored = new Map<string, Schemas['OrchestratorAuthorityMode']>()
@@ -73,8 +74,28 @@ export function createOrchestrator(user: Schemas['User']) {
     open_proposals: entries.filter((e) => e.state === 'proposed').length,
   })
 
-  function reset() {
+  const proposals = () => entries.filter((e) => e.state === 'proposed')
+  const isOff = () => mode === 'off'
+  const off = () => {
     mode = 'off'
+  }
+
+  function propose(task: Entry['task'], reason: string) {
+    entries.push(
+      entry(10 + entries.length, {
+        key: 'limits',
+        state: 'proposed',
+        task,
+        reason,
+        request: { limits: { runs: 20 } },
+        before: { limits: { runs: 10 } },
+        take_back: noWayBack('not_done'),
+      }),
+    )
+  }
+
+  function reset() {
+    mode = 'external'
     token = null
     entries = []
     stored.clear()
@@ -136,7 +157,10 @@ export function createOrchestrator(user: Schemas['User']) {
     if (path === '/v1/orchestrator/log' && method === 'GET') {
       const state = query.get('state')
       const key = query.get('key')
-      const items = entries.filter((e) => (!state || e.state === state) && (!key || e.key === key))
+      const task = query.get('task_id')
+      const items = entries.filter(
+        (e) => (!state || e.state === state) && (!key || e.key === key) && (!task || e.task?.id === task),
+      )
       return { status: 200, body: { items, next_cursor: null } }
     }
     const decision = /^\/v1\/orchestrator\/log\/([^/]+)\/(accept|decline|take-back)$/.exec(path)
@@ -145,5 +169,5 @@ export function createOrchestrator(user: Schemas['User']) {
     return null
   }
 
-  return { reset, fill, route }
+  return { reset, fill, route, proposals, isOff, off, propose }
 }

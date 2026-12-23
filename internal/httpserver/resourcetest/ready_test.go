@@ -70,7 +70,7 @@ func TestARunnerThatIsNotReadyTakesNoWorkAndTheTasksWait(t *testing.T) {
 	if n := e.count(`SELECT count(*) FROM runs WHERE failure IS NOT NULL`); n != 0 {
 		t.Errorf("failed runs = %d", n)
 	}
-	if n := e.count(`SELECT count(*) FROM notifications WHERE kind = 'runner_not_ready' AND runner_id = '` + runner.String() + `' AND title = 'broken' AND reason = 'login' AND audience = 'operator'`); n != 1 {
+	if n := e.count(`SELECT count(*) FROM notifications WHERE kind = 'runner_not_ready' AND runner_id = '` + runner.String() + `' AND title = 'broken' AND reason = 'login' AND audience = 'person'`); n != 1 {
 		t.Errorf("notifications about the runner = %d", n)
 	}
 	if n := e.count(`SELECT count(*) FROM notifications`); n != 1 {

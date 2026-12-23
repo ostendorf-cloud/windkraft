@@ -325,7 +325,7 @@ func releaseDetail(ctx context.Context, q *sqlcgen.Queries, project uuid.UUID, n
 			ID: r.ID, Number: r.Number, ProjectID: r.ProjectID, Title: r.Title, Priority: r.Priority, State: r.State,
 			StepKey: r.StepKey, StepStatus: r.StepStatus, CurrentRunID: r.CurrentRunID, SuggestionTarget: r.SuggestionTarget,
 			AttentionReason: r.AttentionReason, RunnerID: r.RunnerID, CreatedBy: r.CreatedBy, InitiativeID: r.InitiativeID,
-			UpdatedAt: r.UpdatedAt, AttentionAudience: r.AttentionAudience, EscalationReason: r.EscalationReason,
+			UpdatedAt: r.UpdatedAt, AttentionAudience: r.AttentionAudience, PassedOnReason: r.PassedOnReason, PersonReason: r.PersonReason,
 			TargetRelease: r.TargetRelease, ReleasedIn: r.ReleasedIn,
 		}))
 	}

@@ -177,9 +177,10 @@ export interface paths {
         get: operations["getMyNotifications"];
         /**
          * Set how the signed-in user is notified
-         * @description Replaces all three values: whether operator items are included, the
-         *     quiet hours and the absence. The default includes owner items and
-         *     completed tasks, has no quiet hours and no absence.
+         * @description Replaces all three values: whether what waits with the orchestrator is
+         *     included, the quiet hours and the absence. The default includes what
+         *     needs a person and completed tasks, has no quiet hours and no absence.
+         *     While the orchestrator is off, everything needs a person.
          */
         put: operations["putMyNotifications"];
         post?: never;
@@ -1331,7 +1332,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/tasks/{task_id}/escalate": {
+    "/tasks/{task_id}/pass-on": {
         parameters: {
             query?: never;
             header?: never;
@@ -1343,10 +1344,11 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Send an operator inbox item to the owner
-         * @description Keeps the current step, reason and open request. Only operator items allow this action.
+         * Pass an item of the orchestrator to a person
+         * @description Keeps the current step, reason and open request. Only items that wait
+         *     with the orchestrator allow this action.
          */
-        post: operations["escalateTask"];
+        post: operations["passOnTask"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1875,12 +1877,16 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List what waits for a person
+         * List what waits for a person or the orchestrator
          * @description Returns the tasks that wait on a human step, the tasks in
-         *     `needs_attention`.
+         *     `needs_attention` and the open proposals of the orchestrator.
          *     Highest priority first, then longest waiting. `total` is the number of
-         *     matching items. An omitted audience includes both. Finished tasks stand
-         *     under `/inbox/done`.
+         *     matching items. An omitted audience includes both. `audience` says who
+         *     acts next: `person` or `orchestrator`. Proposals wait for a person. A
+         *     proposal on a task that waits for a person already adds no item: the
+         *     item of the task counts it in `open_proposals`. A request with the
+         *     token of a run gets no proposals. Finished tasks stand under
+         *     `/inbox/done`.
          */
         get: operations["listInbox"];
         put?: never;
@@ -2515,8 +2521,8 @@ export interface paths {
         /**
          * Subscribe this browser to web push
          * @description Stores the subscription of the browser. The server sends a `PushPayload`
-         *     for owner items and completed tasks. Users can opt into operator items
-         *     under `/me/notifications`. The same endpoint twice is one subscription.
+         *     for items that need a person and completed tasks. Users can opt into what
+         *     waits with the orchestrator under `/me/notifications`. The same endpoint twice is one subscription.
          */
         post: operations["createPushSubscription"];
         delete?: never;
@@ -3933,13 +3939,13 @@ export interface components {
          */
         StepStatus: "waiting" | "running" | "waiting_for_person" | "checking";
         /** @enum {string} */
-        TaskAction: "respond" | "defer" | "activate" | "retry" | "move" | "rebind" | "cancel" | "escalate" | "start_anyway" | "reopen";
-        TaskEscalate: {
+        TaskAction: "respond" | "defer" | "activate" | "retry" | "move" | "rebind" | "cancel" | "pass_on" | "start_anyway" | "reopen";
+        TaskPassOn: {
             reason: string;
         };
         NotificationPreferences: {
-            /** @description Whether items of the operator are sent too, on both channels. */
-            include_operator: boolean;
+            /** @description Whether what waits with the orchestrator, and runners that are not ready, are sent too, on both channels. */
+            include_orchestrator: boolean;
             /** @description The hours of every day in which only urgent messages are pushed, or `null` for none. The webhook is not held back. */
             quiet_hours: components["schemas"]["QuietHours"] | null;
             /**
@@ -3974,8 +3980,21 @@ export interface components {
          * @enum {string}
          */
         NotificationLevel: "normal" | "important" | "urgent";
-        /** @enum {string} */
-        AttentionAudience: "owner" | "operator";
+        /**
+         * @description Who acts next on a waiting item.
+         * @enum {string}
+         */
+        AttentionAudience: "person" | "orchestrator";
+        /**
+         * @description Why a waiting item needs a person. `passed_on`: it was passed on, see
+         *     `passed_on_reason`. `action`: only a person does the work of the step.
+         *     `person_only`: only a signed-in person approves the step. `limit`: the
+         *     task used a limit. `authority`: the authority of the orchestrator asks
+         *     first or forbids it. `authority` is never set while the orchestrator is off: an item
+         *     without another reason has null then.
+         * @enum {string}
+         */
+        PersonReason: "passed_on" | "action" | "person_only" | "limit" | "authority";
         /**
          * @description Why a task is in `needs_attention`. `limit_reached`: the task used its cost, run or run time limit, see
          *     `limits_effective`. Raise the limit of the task or the default in the settings, then retry.
@@ -4116,7 +4135,9 @@ export interface components {
             /** @description Set when the task came from a suggestion of an agent. */
             suggestion_target?: (string & components["schemas"]["SuggestionTarget"]) | null;
             attention_audience?: components["schemas"]["AttentionAudience"];
-            escalation_reason?: string;
+            person_reason?: (string & components["schemas"]["PersonReason"]) | null;
+            /** @description What the person needs to decide or do, as the one who passed the item on wrote it. */
+            passed_on_reason?: string;
             attention_reason?: (string & components["schemas"]["AttentionReason"]) | null;
             /**
              * Format: uuid
@@ -4792,20 +4813,22 @@ export interface components {
         /**
          * @description `human_step`: read the task for its `pending_request`.
          *     `needs_attention`: see `task.attention_reason`.
+         *     `proposal`: the orchestrator proposes an action, see `proposal`.
          * @enum {string}
          */
-        InboxReason: "human_step" | "needs_attention";
+        InboxReason: "human_step" | "needs_attention" | "proposal";
         /**
          * @description Why a notification was sent. `human_step` and `needs_attention` are
          *     the reasons of `InboxReason`. `done`: the task is done.
          *     `runner_not_ready`: a runner cannot prepare runs. It is about no task.
          *     `secret_caught`: a runner found a secret in a run; see `secret`.
+         *     `proposal`: the orchestrator proposes an action. It may be about no task.
          *     `grouped`: one push that stands for several notifications, see `count`.
          *     `default_branch_red`: the merges of a project are held; the task is the
          *     repair task.
          * @enum {string}
          */
-        NotificationReason: "human_step" | "needs_attention" | "done" | "runner_not_ready" | "secret_caught" | "grouped" | "default_branch_red";
+        NotificationReason: "human_step" | "needs_attention" | "done" | "runner_not_ready" | "secret_caught" | "proposal" | "grouped" | "default_branch_red";
         /** @description The secret a runner caught. It names the login to replace and never holds the value. */
         NotificationSecret: {
             /**
@@ -4825,9 +4848,21 @@ export interface components {
             runner: string;
         };
         InboxItem: {
+            /**
+             * Format: uuid
+             * @description The ID of the task, or of the entry of a proposal.
+             */
+            id: string;
+            /** @enum {string} */
+            kind: "task" | "proposal";
             audience: components["schemas"]["AttentionAudience"];
-            task: components["schemas"]["TaskSummary"];
-            project_name: string;
+            /** @description Null for a proposal without a task. */
+            task: components["schemas"]["TaskSummary"] | null;
+            project_name: string | null;
+            /** @description Set for the kind `proposal`. */
+            proposal: components["schemas"]["OrchestratorLogEntry"] | null;
+            /** @description How many open proposals this item stands for. */
+            open_proposals: number;
             reason: components["schemas"]["InboxReason"];
             human_kind?: (string & components["schemas"]["HumanKind"]) | null;
             /** Format: date-time */
@@ -5373,11 +5408,11 @@ export interface components {
         };
         /**
          * @description The one kind of an open task at a moment. `runner` waits for a slot or a runner, `limit` for quota or
-         *     budget, `dependency` for another task, `owner` and `operator` for that person. `other` is everything
+         *     budget, `dependency` for another task, `person` and `orchestrator` for who acts next. `other` is everything
          *     else; `reason` names it.
          * @enum {string}
          */
-        TaskActivityKind: "running" | "checking" | "runner" | "limit" | "dependency" | "owner" | "operator" | "other";
+        TaskActivityKind: "running" | "checking" | "runner" | "limit" | "dependency" | "person" | "orchestrator" | "other";
         ActivityWaitingCounts: {
             /** Format: int64 */
             total: number;
@@ -5388,9 +5423,9 @@ export interface components {
             /** Format: int64 */
             dependency: number;
             /** Format: int64 */
-            owner: number;
+            person: number;
             /** Format: int64 */
-            operator: number;
+            orchestrator: number;
             /** Format: int64 */
             other: number;
         };
@@ -5489,8 +5524,8 @@ export interface components {
             points: components["schemas"]["TaskActivityPoint"][];
             waits: {
                 runner: components["schemas"]["ActivityWaits"];
-                owner: components["schemas"]["ActivityWaits"];
-                operator: components["schemas"]["ActivityWaits"];
+                person: components["schemas"]["ActivityWaits"];
+                orchestrator: components["schemas"]["ActivityWaits"];
             };
             start_to_done: components["schemas"]["ActivityDurations"];
             /** @description Every day of the range in the time zone, also the first and last one as a whole. */
@@ -5539,7 +5574,7 @@ export interface components {
             accounts: components["schemas"]["AccountQuota"][];
         };
         /** @enum {string} */
-        ActivityFindingKey: "too_little_history" | "more_slots" | "slots_full_host_busy" | "slots_full_host_unknown" | "runner_missing" | "limit" | "owner" | "operator" | "dependency" | "paused" | "little_work" | "not_recorded" | "nothing_stands_out";
+        ActivityFindingKey: "too_little_history" | "more_slots" | "slots_full_host_busy" | "slots_full_host_unknown" | "runner_missing" | "limit" | "person" | "orchestrator" | "dependency" | "paused" | "little_work" | "not_recorded" | "nothing_stands_out";
         /** @description A key and the numbers it says. Which numbers are set depends on the key. */
         ActivityFinding: {
             key: components["schemas"]["ActivityFindingKey"];
@@ -6127,12 +6162,12 @@ export interface components {
         PushPayload: {
             /**
              * Format: uuid
-             * @description Absent for `runner_not_ready`, and for `secret_caught` of a run without a task.
+             * @description Absent for `runner_not_ready`, and for `secret_caught` of a run and `proposal` of an action without a task.
              */
             task_id?: string;
             /** @description Absent when `task_id` is. */
             task_number?: number;
-            /** @description The title of the task, or for `runner_not_ready` the name of the runner. Empty for `secret_caught` of a run without a task. */
+            /** @description The title of the task, or for `runner_not_ready` the name of the runner. Empty for `secret_caught` of a run and for `proposal` of an action without a task. */
             title: string;
             reason: components["schemas"]["NotificationReason"];
             /**
@@ -6201,10 +6236,10 @@ export interface components {
             /** @enum {string} */
             event: "task.needs_person" | "task.done";
             /**
-             * @description Why a person is needed. `null` for `task.done`. `secret_caught` comes with the event `task.needs_person`, also for a run without a task. `default_branch_red` comes with `task.needs_person` and the repair task.
+             * @description Why a person is needed. `null` for `task.done`. `secret_caught` comes with the event `task.needs_person`, also for a run without a task. `proposal` comes with the same event, also for an action without a task. `default_branch_red` comes with `task.needs_person` and the repair task.
              * @enum {string|null}
              */
-            reason: "human_step" | "needs_attention" | "secret_caught" | "default_branch_red" | null;
+            reason: "human_step" | "needs_attention" | "secret_caught" | "proposal" | "default_branch_red" | null;
             /**
              * @description How urgent the item is, see `NotificationLevel`. `null` for `task.done`. The webhook is called at once for every level.
              * @enum {string|null}
@@ -6212,7 +6247,7 @@ export interface components {
             level: "normal" | "important" | "urgent" | null;
             /** @description Set for `secret_caught`, `null` otherwise. */
             secret: components["schemas"]["NotificationSecret"] | null;
-            /** @description `null` for `secret_caught` of a run without a task, such as a turn of a chat. */
+            /** @description `null` for `secret_caught` of a run without a task, such as a turn of a chat, and for `proposal` of an action without a task. */
             task: {
                 /** Format: uuid */
                 id: string;
@@ -6932,7 +6967,7 @@ export interface components {
             /** @enum {string} */
             type: "ready";
         };
-        /** @description The runner found a secret in a text of a run and removed it, or refused to push it. It never holds the value. It is sent once per run and login. The server writes a comment on the task and, except for the token of a run, notifies the owner. A server that does not know the frame ignores it. */
+        /** @description The runner found a secret in a text of a run and removed it, or refused to push it. It never holds the value. It is sent once per run and login. The server writes a comment on the task and, except for the token of a run, notifies a person. A server that does not know the frame ignores it. */
         RunnerSecretCaught: {
             /** @enum {string} */
             type: "secret_caught";
@@ -8929,7 +8964,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    escalateTask: {
+    passOnTask: {
         parameters: {
             query?: never;
             header?: {
@@ -8945,10 +8980,10 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description What the owner needs to decide or do. */
+        /** @description What the person needs to decide or do. */
         requestBody: {
             content: {
-                "application/json": components["schemas"]["TaskEscalate"];
+                "application/json": components["schemas"]["TaskPassOn"];
             };
         };
         responses: {
@@ -9598,7 +9633,7 @@ export interface operations {
     listInbox: {
         parameters: {
             query?: {
-                audience?: "owner" | "operator" | "all";
+                audience?: "person" | "orchestrator" | "all";
                 /** @description Page size. */
                 limit?: components["parameters"]["Limit"];
                 /** @description The `next_cursor` of the page before. */

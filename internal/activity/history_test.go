@@ -164,7 +164,7 @@ func TestOpenTasksOverTime(t *testing.T) {
 	w.stay(first, "active", "running", "", "", 90, 150)
 	w.stay(first, "active", "checking", "", "", 150, -1)
 	second := w.newTask("needs_attention", w.project)
-	w.stay(second, "needs_attention", "", "owner", "", 60, 120)
+	w.stay(second, "needs_attention", "", "person", "", 60, 120)
 	w.stay(second, "active", "waiting_for_person", "", "", 120, -1)
 	third := w.newTask("backlog", w.project)
 	w.stay(third, "backlog", "", "", "", 60, -1)
@@ -172,7 +172,7 @@ func TestOpenTasksOverTime(t *testing.T) {
 	got := w.taskActivity(180, taskSpan(0, 240))
 	want := []string{
 		"0 runner/no_slot 1", // Only the recorded half of the bucket counts.
-		"60 owner/ 1", "60 runner/no_slot 0.5", "60 running/ 0.5",
+		"60 person/ 1", "60 runner/no_slot 0.5", "60 running/ 0.5",
 		"120 checking/ 0.5", "120 other/no_audience 1", "120 running/ 0.5",
 	}
 	if diff := cmp.Diff(want, taskPoints(got.Points)); diff != "" {
@@ -241,14 +241,14 @@ func TestWaits(t *testing.T) {
 	held := w.newTask("active", w.project)
 	w.waiting(held, "dependency", 200, -1)
 	person := w.newTask("active", w.project)
-	w.stay(person, "needs_attention", "", "operator", "", 100, 130)
-	w.stay(person, "active", "waiting_for_person", "owner", "", 130, 190)
+	w.stay(person, "needs_attention", "", "orchestrator", "", 100, 130)
+	w.stay(person, "active", "waiting_for_person", "person", "", 130, 190)
 
 	got = w.taskActivity(300, taskSpan(90, 300))
 	for name, c := range map[string][2]string{
-		"runner":   {waits(got.Waits.Runner), "n=3 median=30 slow=210 open=1 oldest=60"},
-		"owner":    {waits(got.Waits.Owner), "n=1 median=60 slow=60 open=0 oldest=-"},
-		"operator": {waits(got.Waits.Operator), "n=1 median=30 slow=30 open=0 oldest=-"},
+		"runner":       {waits(got.Waits.Runner), "n=3 median=30 slow=210 open=1 oldest=60"},
+		"person":       {waits(got.Waits.Person), "n=1 median=60 slow=60 open=0 oldest=-"},
+		"orchestrator": {waits(got.Waits.Orchestrator), "n=1 median=30 slow=30 open=0 oldest=-"},
 	} {
 		if c[0] != c[1] {
 			t.Errorf("%s: %s, want %s", name, c[0], c[1])
@@ -328,13 +328,13 @@ func TestTodayAddsUp(t *testing.T) {
 		{"active", "waiting", "", "no_slot"},
 		{"active", "waiting", "", "limit_pause"},
 		{"active", "waiting", "", "dependency"},
-		{"active", "waiting_for_person", "owner", ""},
-		{"needs_attention", "", "operator", ""},
+		{"active", "waiting_for_person", "person", ""},
+		{"needs_attention", "", "orchestrator", ""},
 		{"backlog", "", "", ""},
 	} {
 		task := w.insert(`INSERT INTO tasks (project_id, title, state, step_key, step_status, attention_reason, attention_audience, created_by)
 			VALUES ($1, 't', $2::text, CASE WHEN $2::text = 'active' THEN 'build' END, NULLIF($3, ''),
-			        CASE WHEN $2::text = 'needs_attention' THEN 'stopped' END, COALESCE(NULLIF($4, ''), 'operator'), 'agent') RETURNING id`,
+			        CASE WHEN $2::text = 'needs_attention' THEN 'stopped' END, COALESCE(NULLIF($4, ''), 'orchestrator'), 'agent') RETURNING id`,
 			w.project, s.state, s.status, s.audience)
 		if s.reason != "" {
 			w.waiting(task, s.reason, 0, -1)
@@ -349,7 +349,7 @@ func TestTodayAddsUp(t *testing.T) {
 	if got.Open != 8 || got.Running != 2 || got.Backlog != 1 || got.Open != got.Running+got.Waiting.Total {
 		t.Errorf("today: %+v", got)
 	}
-	if diff := cmp.Diff(gen.ActivityWaitingCounts{Total: 6, Runner: 1, Limit: 1, Dependency: 1, Owner: 1, Operator: 1, Other: 1}, got.Waiting); diff != "" {
+	if diff := cmp.Diff(gen.ActivityWaitingCounts{Total: 6, Runner: 1, Limit: 1, Dependency: 1, Person: 1, Orchestrator: 1, Other: 1}, got.Waiting); diff != "" {
 		t.Errorf("waiting (-want +got):\n%s", diff)
 	}
 }

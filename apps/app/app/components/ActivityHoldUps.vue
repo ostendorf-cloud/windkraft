@@ -96,7 +96,7 @@ const span = (seconds: number | null | undefined) =>
 const waits = computed(() => {
   const d = taskData.value
   if (!d) return []
-  const rows = (['runner', 'owner', 'operator'] as const).map((key) => {
+  const rows = (['runner', 'person', 'orchestrator'] as const).map((key) => {
     const w = d.waits[key]
     return {
       key,

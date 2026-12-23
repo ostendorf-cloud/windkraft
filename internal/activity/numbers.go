@@ -85,8 +85,8 @@ func (s *Store) numbers(ctx context.Context, n *Numbers, from, to, start, end, n
 		return w
 	}
 	n.Runner = waits(runnerWaits(stays, now))
-	n.Owner = waits(personWaits(stays, gen.TaskActivityKindOwner, now))
-	n.Operator = waits(personWaits(stays, gen.TaskActivityKindOperator, now))
+	n.Person = waits(personWaits(stays, gen.TaskActivityKindPerson, now))
+	n.Orchestrator = waits(personWaits(stays, gen.TaskActivityKindOrchestrator, now))
 
 	spans, err := s.quotaSpans(ctx, start, end, nil)
 	if err != nil {

@@ -140,7 +140,7 @@ export function useInitiativeTasksQuery(id: MaybeRefOrGetter<string | null>) {
   )
 }
 
-export function useInboxQuery(audience: Schemas['AttentionAudience'] = 'owner') {
+export function useInboxQuery(audience: Schemas['AttentionAudience'] = 'person') {
   const { $api } = useNuxtApp()
   const list = useCursorList<Schemas['InboxItem'], Schemas['InboxList']>(
     () => ['inbox', audience],
@@ -926,6 +926,7 @@ export function useOrchestratorQuery() {
 export interface OrchestratorLogFilters {
   state?: Schemas['OrchestratorEntryState']
   key?: Schemas['OrchestratorKey']
+  task_id?: string
 }
 
 /** The log of the orchestrator, newest first. `all` reads every page: no proposal stays out of sight. */
@@ -953,7 +954,7 @@ export function useInboxCountQuery() {
   return useQuery({
     key: () => ['inbox', 'count'],
     query: async ({ signal }) =>
-      body(await $api.GET('/inbox', { params: { query: { audience: 'owner', limit: 1 } }, signal })).total,
+      body(await $api.GET('/inbox', { params: { query: { audience: 'person', limit: 1 } }, signal })).total,
   })
 }
 

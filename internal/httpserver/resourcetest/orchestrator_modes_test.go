@@ -97,8 +97,8 @@ func actingOn(t *testing.T) map[gen.OrchestratorKey]func() acting {
 			// Only what waits for the operator is passed on.
 			e, project, token := actingEnv(t)
 			task := e.task(project.Id, "needs_attention", "build")
-			e.exec("UPDATE tasks SET attention_audience = 'operator' WHERE id = $1", task)
-			return send(e, token, http.StatusOK, http.MethodPost, "/tasks/"+task.String()+"/escalate", map[string]any{"reason": "Look at this."})
+			e.exec("UPDATE tasks SET attention_audience = 'orchestrator' WHERE id = $1", task)
+			return send(e, token, http.StatusOK, http.MethodPost, "/tasks/"+task.String()+"/pass-on", map[string]any{"reason": "Look at this."})
 		},
 		gen.KeyCancel: func() acting {
 			w := toPlanApproval(t)

@@ -216,6 +216,35 @@ func (q *Queries) GetOrchestratorForUpdate(ctx context.Context) (GetOrchestrator
 	return i, err
 }
 
+const getProposalTask = `-- name: GetProposalTask :one
+SELECT t.id, t.project_id, t.number, t.title,
+       COALESCE((t.state = 'needs_attention' OR (t.state = 'active' AND t.step_status = 'waiting_for_person'))
+                AND t.attention_audience = 'person', false)::boolean AS waits_for_person
+FROM tasks t WHERE t.id = $1
+`
+
+type GetProposalTaskRow struct {
+	ID             uuid.UUID
+	ProjectID      uuid.UUID
+	Number         int64
+	Title          string
+	WaitsForPerson bool
+}
+
+// The task a proposal is about, for its notification.
+func (q *Queries) GetProposalTask(ctx context.Context, id uuid.UUID) (GetProposalTaskRow, error) {
+	row := q.db.QueryRow(ctx, getProposalTask, id)
+	var i GetProposalTaskRow
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.Number,
+		&i.Title,
+		&i.WaitsForPerson,
+	)
+	return i, err
+}
+
 const getRunTask = `-- name: GetRunTask :one
 SELECT s.task_id, r.state FROM runs r JOIN sessions s ON s.id = r.session_id WHERE r.id = $1
 `
@@ -399,6 +428,73 @@ func (q *Queries) ListOrchestratorEntries(ctx context.Context, arg ListOrchestra
 	items := []ListOrchestratorEntriesRow{}
 	for rows.Next() {
 		var i ListOrchestratorEntriesRow
+		if err := rows.Scan(
+			&i.OrchestratorLog.ID,
+			&i.OrchestratorLog.Source,
+			&i.OrchestratorLog.Key,
+			&i.OrchestratorLog.Operation,
+			&i.OrchestratorLog.TaskID,
+			&i.OrchestratorLog.WorkflowID,
+			&i.OrchestratorLog.RunID,
+			&i.OrchestratorLog.Request,
+			&i.OrchestratorLog.Dedupe,
+			&i.OrchestratorLog.Before,
+			&i.OrchestratorLog.Result,
+			&i.OrchestratorLog.Reason,
+			&i.OrchestratorLog.State,
+			&i.OrchestratorLog.Detail,
+			&i.OrchestratorLog.DecidedBy,
+			&i.OrchestratorLog.DecidedAt,
+			&i.OrchestratorLog.Comment,
+			&i.OrchestratorLog.CreatedAt,
+			&i.OrchestratorLog.UpdatedAt,
+			&i.TaskNumber,
+			&i.TaskTitle,
+			&i.TaskProjectID,
+			&i.TaskState,
+			&i.DeciderLogin,
+			&i.DeciderName,
+			&i.DeciderAvatarUrl,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOrchestratorEntriesByIDs = `-- name: ListOrchestratorEntriesByIDs :many
+SELECT l.id, l.source, l.key, l.operation, l.task_id, l.workflow_id, l.run_id, l.request, l.dedupe, l.before, l.result, l.reason, l.state, l.detail, l.decided_by, l.decided_at, l.comment, l.created_at, l.updated_at, t.number AS task_number, t.title AS task_title, t.project_id AS task_project_id, t.state AS task_state,
+       u.github_login AS decider_login, u.name AS decider_name, u.avatar_url AS decider_avatar_url
+FROM orchestrator_log l
+LEFT JOIN tasks t ON t.id = l.task_id
+LEFT JOIN users u ON u.id = l.decided_by
+WHERE l.id = ANY($1::uuid[])
+`
+
+type ListOrchestratorEntriesByIDsRow struct {
+	OrchestratorLog  OrchestratorLog
+	TaskNumber       *int64
+	TaskTitle        *string
+	TaskProjectID    *uuid.UUID
+	TaskState        *string
+	DeciderLogin     *string
+	DeciderName      *string
+	DeciderAvatarUrl *string
+}
+
+func (q *Queries) ListOrchestratorEntriesByIDs(ctx context.Context, ids []uuid.UUID) ([]ListOrchestratorEntriesByIDsRow, error) {
+	rows, err := q.db.Query(ctx, listOrchestratorEntriesByIDs, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOrchestratorEntriesByIDsRow{}
+	for rows.Next() {
+		var i ListOrchestratorEntriesByIDsRow
 		if err := rows.Scan(
 			&i.OrchestratorLog.ID,
 			&i.OrchestratorLog.Source,

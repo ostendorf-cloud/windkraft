@@ -31,7 +31,7 @@ const (
 	opUpdateTask       = "updateTask"
 	opSetTargetRelease = "setTargetRelease"
 	opRespondToTask    = "respondToTask"
-	opEscalateTask     = "escalateTask"
+	opPassOnTask       = "passOnTask"
 	opCancelTask       = "cancelTask"
 	opRetryTask        = "retryTask"
 	opMoveTask         = "moveTask"
@@ -92,7 +92,7 @@ func init() { //nolint:gochecknoinits // Breaks an initialization cycle; no side
 		opUpdateTask:       {decodeAs[gen.TaskUpdate], (*Gate).planUpdate},
 		opSetTargetRelease: {decodeAs[gen.SetTargetRelease], (*Gate).planRelease},
 		opRespondToTask:    {decodeAs[gen.HumanResponse], (*Gate).planRespond},
-		opEscalateTask:     {decodeAs[gen.TaskEscalate], (*Gate).planTask},
+		opPassOnTask:       {decodeAs[gen.TaskPassOn], (*Gate).planTask},
 		opCancelTask:       {decodeAs[gen.TaskCancel], (*Gate).planTask},
 		opRetryTask:        {noBody, (*Gate).planTask},
 		opMoveTask:         {decodeAs[gen.TaskMove], (*Gate).planTask},
@@ -379,25 +379,6 @@ type answerResult struct {
 	State   gen.TaskState `json:"state"`
 }
 
-// keyOfStep says which row of the table answers a human step.
-func keyOfStep(s gen.Step) (gen.OrchestratorKey, bool) {
-	if s.Human == nil {
-		return "", false
-	}
-	switch s.Human.Kind {
-	case gen.Approval:
-		if s.SkipForUserTasks != nil && *s.SkipForUserTasks {
-			return gen.KeyTriage, true
-		}
-		return gen.KeyPlan, true
-	case gen.Answers:
-		return gen.KeyAnswers, true
-	case gen.Action:
-		return gen.KeyConfirmAction, true
-	}
-	return "", false
-}
-
 // targetOf returns the step the way back of an answer leads to: the one reject
 // names for an approval, the one answered leads to for answers.
 func targetOf(steps []gen.Step, idx int, createdBy string) string {
@@ -444,7 +425,7 @@ func (g *Gate) planRespond(ctx context.Context, tx *engine.Tx, a Action) (plan, 
 	if workflow.PersonOnly(steps[idx]) {
 		return plan{}, problem.ErrSessionRequired
 	}
-	key, ok := keyOfStep(steps[idx])
+	key, ok := engine.KeyOfStep(steps[idx])
 	if !ok {
 		return plan{}, problem.InvalidState("The task does not wait on a human step")
 	}
@@ -496,13 +477,13 @@ func (g *Gate) planTask(ctx context.Context, tx *engine.Tx, a Action) (plan, err
 	key := gen.KeyRuns
 	var prepare task.Prepare
 	switch a.Operation {
-	case opEscalateTask:
-		body, err := bodyOf[gen.TaskEscalate](a)
+	case opPassOnTask:
+		body, err := bodyOf[gen.TaskPassOn](a)
 		if err != nil {
 			return plan{}, err
 		}
 		key = gen.KeyPassOn
-		if prepare, err = task.PrepareEscalate(&body); err != nil {
+		if prepare, err = task.PreparePassOn(&body); err != nil {
 			return plan{}, err
 		}
 	case opCancelTask:

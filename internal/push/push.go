@@ -151,6 +151,8 @@ func reasonOf(n engine.Notification) gen.NotificationReason {
 		return gen.NotificationReasonDefaultBranchRed
 	case n.Reason == engine.ReasonSecretCaught:
 		return gen.NotificationReasonSecretCaught
+	case n.Reason == engine.ReasonProposal:
+		return gen.NotificationReasonProposal
 	case n.Reason == engine.ReasonNeedsAttention:
 		return gen.NotificationReasonNeedsAttention
 	default:

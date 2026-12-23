@@ -43,7 +43,7 @@ func (a *app) printPosition(t gen.Task) {
 
 // --- tasks list --attention ---
 
-// tasksAttention lists the tasks that wait for a person, across all projects.
+// tasksAttention lists the waiting tasks and open proposals across all projects.
 func (a *app) tasksAttention(ctx context.Context, project string, limit int, audience string) error {
 	c, err := a.client()
 	if err != nil {
@@ -65,7 +65,7 @@ func (a *app) tasksAttention(ctx context.Context, project string, limit int, aud
 		return err
 	}
 	if projectID != "" {
-		items = slices.DeleteFunc(items, func(i gen.InboxItem) bool { return i.Task.ProjectId.String() != projectID })
+		items = slices.DeleteFunc(items, func(i gen.InboxItem) bool { return i.Task == nil || i.Task.ProjectId.String() != projectID })
 	}
 	if len(items) > limit {
 		items = items[:limit]
@@ -78,21 +78,53 @@ func (a *app) tasksAttention(ctx context.Context, project string, limit int, aud
 	}
 	w := a.table()
 	_, _ = fmt.Fprintln(w, "NUMBER\tID\tPROJECT\tPRIORITY\tAUDIENCE\tREASON\tWAITING\tTITLE")
+	proposals := false
 	for _, i := range items {
-		_, _ = fmt.Fprintf(w, "#%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", i.Task.Number, i.Task.Id, oneLine(i.ProjectName), i.Task.Priority, i.Audience,
-			inboxReason(i), i.WaitingSince.UTC().Format(time.RFC3339), oneLine(i.Task.Title))
+		number, id, project, priority, title := "-", i.Id.String(), "-", string(gen.PriorityNormal), ""
+		if t := i.Task; t != nil {
+			number, priority, title = fmt.Sprintf("#%d", t.Number), string(t.Priority), t.Title
+		}
+		if i.ProjectName != nil {
+			project = *i.ProjectName
+		}
+		if p := i.Proposal; p != nil {
+			title = strings.TrimSpace(title + " (" + p.Reason + ")")
+		}
+		proposals = proposals || i.Proposal != nil || i.OpenProposals > 0
+		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", number, id, oneLine(project), priority, i.Audience,
+			inboxReason(i), i.WaitingSince.UTC().Format(time.RFC3339), oneLine(title))
 	}
-	return w.Flush()
+	if err := w.Flush(); err != nil {
+		return err
+	}
+	if proposals {
+		_, _ = fmt.Fprintln(a.stdout, cli.ProposalNote)
+	}
+	return nil
 }
 
+// inboxReason says why an item waits, and in brackets why it needs a person or
+// how many proposals it stands for.
 func inboxReason(i gen.InboxItem) string {
+	out := oneLine(string(i.Reason))
 	switch {
+	case i.Proposal != nil:
+		return out + "/" + oneLine(i.Proposal.Operation)
 	case i.Reason == gen.InboxReasonHumanStep && i.HumanKind != nil:
-		return "human_step/" + oneLine(string(*i.HumanKind))
-	case i.Reason == gen.InboxReasonNeedsAttention && i.Task.AttentionReason != nil:
-		return "needs_attention/" + oneLine(string(*i.Task.AttentionReason))
+		out += "/" + oneLine(string(*i.HumanKind))
+	case i.Reason == gen.InboxReasonNeedsAttention && i.Task != nil && i.Task.AttentionReason != nil:
+		out += "/" + oneLine(string(*i.Task.AttentionReason))
 	}
-	return oneLine(string(i.Reason))
+	if t := i.Task; t != nil && t.PersonReason != nil {
+		out += " (" + oneLine(string(*t.PersonReason)) + ")"
+		if t.PassedOnReason != nil {
+			out += ": " + oneLine(*t.PassedOnReason)
+		}
+	}
+	if i.OpenProposals > 0 {
+		out += fmt.Sprintf(" [%d proposed]", i.OpenProposals)
+	}
+	return out
 }
 
 // --- tasks respond ---
@@ -450,27 +482,27 @@ func (a *app) tasksRebind() *cobra.Command {
 	return cmd
 }
 
-func (a *app) tasksEscalate() *cobra.Command {
+func (a *app) tasksPassOn() *cobra.Command {
 	var reason string
 	cmd := &cobra.Command{
-		Use:   "escalate <id|number> --reason <text>",
-		Short: "Send an operator inbox item to the owner",
+		Use:   "pass-on <id|number> --reason <text>",
+		Short: "Pass an item of the orchestrator to a person",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			reason = strings.TrimSpace(reason)
 			if reason == "" {
 				return usagef("--reason is required")
 			}
-			// The text of the escalation says why, so nobody has to write it twice.
+			// The text passed on says why, so nobody has to write it twice.
 			if strings.TrimSpace(a.reason) == "" {
-				a.reason = cli.EscalationLogReason(reason)
+				a.reason = cli.PassOnLogReason(reason)
 			}
-			return a.change(cmd.Context(), args[0], "Escalated", func(c *cli.Client, ctx context.Context, id uuid.UUID) (gen.Task, error) {
-				return c.EscalateTask(ctx, id, reason)
+			return a.change(cmd.Context(), args[0], "Passed on", func(c *cli.Client, ctx context.Context, id uuid.UUID) (gen.Task, error) {
+				return c.PassOnTask(ctx, id, reason)
 			})
 		},
 	}
-	cmd.Flags().StringVar(&reason, "reason", "", "what the owner needs to decide or do")
+	cmd.Flags().StringVar(&reason, "reason", "", "what the person needs to decide or do")
 	return cmd
 }
 

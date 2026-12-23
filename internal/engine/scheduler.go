@@ -170,6 +170,9 @@ func (s *Service) Tick(ctx context.Context) error {
 	if err := t.repairSteps(ctx, q); err != nil {
 		errs = append(errs, err)
 	}
+	if err := s.Reassign(ctx); err != nil {
+		errs = append(errs, err)
+	}
 	if err := t.load(ctx, q); err != nil {
 		return errors.Join(append(errs, err)...)
 	}

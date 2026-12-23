@@ -55,7 +55,7 @@ const keysByEvent: Record<EventName, readonly string[]> = {
   initiative: ['initiatives', 'initiative', 'sessions', 'session'],
   message: ['messages'],
   incoming: ['incoming'],
-  orchestrator: ['orchestrator', 'orchestrator-log'],
+  orchestrator: ['orchestrator', 'orchestrator-log', 'inbox'],
   // Not a family of queries: it means "everything". See `needsResync`.
   resync: [],
 }

@@ -33,10 +33,10 @@ const (
 	RunnerMissingShare = 0.1
 	// LimitShare is the share of the held time at a limit that is worth saying.
 	LimitShare = 0.2
-	// OwnerShare is the share of the held time with the owner that is worth saying.
-	OwnerShare = 0.4
-	// OperatorShare is the share of the held time with the operator that is worth saying.
-	OperatorShare = 0.4
+	// PersonShare is the share of the held time with a person that is worth saying.
+	PersonShare = 0.4
+	// OrchestratorShare is the share of the held time with the orchestrator that is worth saying.
+	OrchestratorShare = 0.4
 	// DependencyShare is the share of the held time on dependencies that is worth saying.
 	DependencyShare = 0.3
 	// PausedShare is the share of the held time under a paused scheduler that is worth saying.
@@ -76,9 +76,9 @@ type Numbers struct {
 	// Full is the share of Recorded in which the live runs were at least the enabled slots.
 	Full float64
 	// Use is the average use of the slots, nil while no slot was enabled.
-	Use                     *float64
-	Runner, Owner, Operator Waits
-	// Held is the task time by kind: runner, limit, dependency, owner, operator and other.
+	Use                          *float64
+	Runner, Person, Orchestrator Waits
+	// Held is the task time by kind: runner, limit, dependency, person, orchestrator and other.
 	Held map[gen.TaskActivityKind]time.Duration
 	// Reasons is the task time by waiting reason.
 	Reasons map[string]time.Duration
@@ -145,8 +145,8 @@ func Read(n Numbers) []gen.ActivityFinding {
 		}
 		out = append(out, f)
 	}
-	person(gen.ActivityFindingKeyOwner, gen.TaskActivityKindOwner, OwnerShare, n.Owner)
-	person(gen.ActivityFindingKeyOperator, gen.TaskActivityKindOperator, OperatorShare, n.Operator)
+	person(gen.ActivityFindingKeyPerson, gen.TaskActivityKindPerson, PersonShare, n.Person)
+	person(gen.ActivityFindingKeyOrchestrator, gen.TaskActivityKindOrchestrator, OrchestratorShare, n.Orchestrator)
 	if d := n.Held[gen.TaskActivityKindDependency]; share(d) >= DependencyShare {
 		out = append(out, about(gen.ActivityFindingKeyDependency, d))
 	}

@@ -10,13 +10,13 @@ VALUES (@project_id, @title, @description, @priority, @state, @entry_step_key, @
 RETURNING id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
           entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
           created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-          current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, escalation_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason;
+          current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, passed_on_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason, person_reason;
 
 -- name: GetTask :one
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, escalation_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason
+       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, passed_on_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason, person_reason
 FROM tasks
 WHERE id = @id;
 
@@ -27,7 +27,7 @@ SELECT id, archived FROM projects WHERE id = @id FOR SHARE;
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, escalation_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason
+       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, passed_on_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason, person_reason
 FROM tasks
 WHERE id = @id
 -- NO KEY: a new dependency takes a key share lock on the other task.
@@ -43,7 +43,8 @@ SET state = @state,
     attention_reason = @attention_reason,
     attention_detail = @attention_detail,
     attention_audience = @attention_audience,
-    escalation_reason = @escalation_reason,
+    passed_on_reason = @passed_on_reason,
+    person_reason = @person_reason,
     attention_at = @attention_at,
     runner_id = @runner_id,
     deferred_state = @deferred_state,
@@ -65,7 +66,7 @@ WHERE id = @id;
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, escalation_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason
+       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, passed_on_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason, person_reason
 FROM tasks
 WHERE (sqlc.narg('project_id')::uuid IS NULL OR project_id = sqlc.narg('project_id'))
   AND (cardinality(@states::text[]) = 0 OR state = ANY(@states::text[]))
@@ -295,27 +296,62 @@ FROM runs r
 JOIN sessions s ON s.id = r.session_id
 WHERE r.id = @run_id;
 
+-- The keys of one page of the inbox: what waits, tasks and open proposals of the
+-- orchestrator in one order. A proposal on a task that waits for a person
+-- already adds no row: the row of the task stands for it.
 -- name: ListInbox :many
-SELECT t.id, t.number, t.project_id, t.title, t.priority, t.state, t.step_key, t.step_status, t.current_run_id,
-       t.suggestion_target, t.attention_reason, t.runner_id, t.created_by, t.initiative_id, t.updated_at, t.priority_rank,
-       t.attention_audience, t.escalation_reason, t.target_release, t.released_in, p.name AS project_name,
-       COALESCE(t.attention_at, t.step_entered_at, t.updated_at)::timestamptz AS waiting_since,
-       hr.kind AS human_kind
-FROM tasks t
-JOIN projects p ON p.id = t.project_id
-LEFT JOIN human_requests hr ON hr.task_id = t.id AND hr.closed_at IS NULL
-WHERE (t.state = 'needs_attention' OR (t.state = 'active' AND t.step_status = 'waiting_for_person'))
-  AND (@audience::text = 'all' OR t.attention_audience = @audience)
-  AND (t.priority_rank, COALESCE(t.attention_at, t.step_entered_at, t.updated_at), t.id)
-      > (@after_rank::smallint, @after_since::timestamptz, @after_id::uuid)
-ORDER BY t.priority_rank, COALESCE(t.attention_at, t.step_entered_at, t.updated_at), t.id
+SELECT items.kind::text AS kind, items.id::uuid AS id, items.rank::smallint AS rank, items.since::timestamptz AS since
+FROM (
+    SELECT 'task' AS kind, t.id, COALESCE(t.priority_rank, 2) AS rank,
+           COALESCE(t.attention_at, t.step_entered_at, t.updated_at) AS since
+    FROM tasks t
+    WHERE (t.state = 'needs_attention' OR (t.state = 'active' AND t.step_status = 'waiting_for_person'))
+      AND (@audience::text = 'all' OR t.attention_audience = @audience)
+    UNION ALL
+    SELECT 'proposal', l.id, COALESCE(t.priority_rank, 2), l.created_at
+    FROM orchestrator_log l
+    LEFT JOIN tasks t ON t.id = l.task_id
+    WHERE l.state = 'proposed' AND @proposals::boolean AND @audience::text IN ('all', 'person')
+      AND NOT COALESCE((t.state = 'needs_attention' OR (t.state = 'active' AND t.step_status = 'waiting_for_person'))
+                       AND t.attention_audience = 'person', false)
+) items
+WHERE (items.rank, items.since, items.id) > (@after_rank::smallint, @after_since::timestamptz, @after_id::uuid)
+ORDER BY items.rank, items.since, items.id
 LIMIT @page_size::int;
 
 -- name: CountInbox :one
-SELECT count(*)
-FROM tasks
-WHERE (state = 'needs_attention' OR (state = 'active' AND step_status = 'waiting_for_person'))
-  AND (@audience::text = 'all' OR attention_audience = @audience);
+SELECT ((SELECT count(*)
+         FROM tasks
+         WHERE (state = 'needs_attention' OR (state = 'active' AND step_status = 'waiting_for_person'))
+           AND (@audience::text = 'all' OR attention_audience = @audience))
+      + (SELECT count(*)
+         FROM orchestrator_log l
+         LEFT JOIN tasks t ON t.id = l.task_id
+         WHERE l.state = 'proposed' AND @proposals::boolean AND @audience::text IN ('all', 'person')
+           AND NOT COALESCE((t.state = 'needs_attention' OR (t.state = 'active' AND t.step_status = 'waiting_for_person'))
+                            AND t.attention_audience = 'person', false)))::bigint AS items;
+
+-- The tasks of a page of the inbox. open_proposals counts what the row of a
+-- task that waits for a person stands for besides itself.
+-- name: ListInboxTasks :many
+SELECT t.id, t.number, t.project_id, t.title, t.priority, t.state, t.step_key, t.step_status, t.current_run_id,
+       t.suggestion_target, t.attention_reason, t.runner_id, t.created_by, t.initiative_id, t.updated_at,
+       t.attention_audience, t.passed_on_reason, t.person_reason, t.target_release, t.released_in, p.name AS project_name,
+       COALESCE(t.attention_at, t.step_entered_at, t.updated_at)::timestamptz AS waiting_since,
+       hr.kind AS human_kind,
+       (SELECT count(*) FROM orchestrator_log l
+        WHERE l.task_id = t.id AND l.state = 'proposed' AND @proposals::boolean AND t.attention_audience = 'person') AS open_proposals
+FROM tasks t
+JOIN projects p ON p.id = t.project_id
+LEFT JOIN human_requests hr ON hr.task_id = t.id AND hr.closed_at IS NULL
+WHERE t.id = ANY(@ids::uuid[])
+  AND (t.state = 'needs_attention' OR (t.state = 'active' AND t.step_status = 'waiting_for_person'));
+
+-- The IDs of the waiting items the orchestrator has.
+-- name: ListOrchestratorItems :many
+SELECT id FROM tasks
+WHERE attention_audience = 'orchestrator'
+  AND (state = 'needs_attention' OR (state = 'active' AND step_status = 'waiting_for_person'));
 
 -- name: ListInboxDone :many
 SELECT t.id, t.number, t.project_id, t.title, t.priority, t.state, t.step_key, t.step_status, t.current_run_id,
@@ -360,7 +396,7 @@ GROUP BY state, step_key;
 -- board gives each column its first 50 tasks without sorting the rest.
 -- name: BoardTasks :many
 SELECT t.id, t.number, t.project_id, t.title, t.priority, t.state, t.step_key, t.step_status,
-       t.current_run_id, t.suggestion_target, t.attention_reason, t.runner_id, t.created_by, t.initiative_id, t.updated_at, t.attention_audience, t.escalation_reason, t.target_release, t.released_in
+       t.current_run_id, t.suggestion_target, t.attention_reason, t.runner_id, t.created_by, t.initiative_id, t.updated_at, t.attention_audience, t.passed_on_reason, t.person_reason, t.target_release, t.released_in
 FROM (
     SELECT s AS col_state, ''::text AS col_step FROM unnest(@states::text[]) AS s
     UNION ALL
@@ -368,7 +404,7 @@ FROM (
 ) cols
 CROSS JOIN LATERAL (
     SELECT id, number, project_id, title, priority, priority_rank, state, step_key, step_status, current_run_id,
-           suggestion_target, attention_reason, runner_id, created_by, initiative_id, updated_at, attention_audience, escalation_reason, target_release, released_in
+           suggestion_target, attention_reason, runner_id, created_by, initiative_id, updated_at, attention_audience, passed_on_reason, person_reason, target_release, released_in
     FROM tasks
     WHERE tasks.project_id = @project_id AND state = cols.col_state AND (cols.col_step = '' OR step_key = cols.col_step)
     AND (sqlc.narg('release')::text IS NULL
@@ -403,7 +439,7 @@ WITH found AS MATERIALIZED (
     SELECT tasks.id, tasks.number, tasks.project_id, tasks.title, tasks.priority, tasks.priority_rank, tasks.state,
            tasks.step_key, tasks.step_status, tasks.current_run_id, tasks.suggestion_target, tasks.attention_reason,
            tasks.runner_id, tasks.created_by, tasks.initiative_id, tasks.updated_at, tasks.attention_audience,
-           tasks.escalation_reason, tasks.target_release, tasks.released_in, found.match_rank,
+           tasks.passed_on_reason, tasks.person_reason, tasks.target_release, tasks.released_in, found.match_rank,
            CASE WHEN tasks.state = 'active' THEN tasks.step_key ELSE '' END AS column_step
     FROM found
     JOIN tasks ON tasks.id = found.id
@@ -423,7 +459,7 @@ WITH found AS MATERIALIZED (
     FROM matched
 )
 SELECT id, number, project_id, title, priority, state, step_key, step_status, current_run_id, suggestion_target,
-       attention_reason, runner_id, created_by, initiative_id, updated_at, attention_audience, escalation_reason,
+       attention_reason, runner_id, created_by, initiative_id, updated_at, attention_audience, passed_on_reason, person_reason,
        target_release, released_in, column_tasks
 FROM numbered
 WHERE place <= 50

@@ -44,7 +44,7 @@ func TestAttentionMigration(t *testing.T) {
 	if _, err := provider.Up(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	for title, want := range map[string]string{"limit_reached": "owner", "run_failed": "operator", "triage": "operator", "plan": "owner"} {
+	for title, want := range map[string]string{"limit_reached": "person", "run_failed": "orchestrator", "triage": "orchestrator", "plan": "person"} {
 		var got string
 		if err := conn.QueryRowContext(t.Context(), "SELECT attention_audience FROM tasks WHERE title = $1", title).Scan(&got); err != nil {
 			t.Fatal(err)

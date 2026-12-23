@@ -9,13 +9,15 @@ const props = defineProps<{
   projectName?: string
   /** The kind of reason, for the inbox. */
   note?: string
+  /** The orchestrator has an open proposal for the task. */
+  proposes?: boolean
 }>()
 
 const { t } = useI18n()
 const enumLabel = useEnumLabel()
 const route = useRoute()
 
-const to = computed(() => ({ query: { ...route.query, task: props.task.id } }))
+const to = computed(() => ({ query: { ...route.query, task: props.task.id, proposal: undefined } }))
 const running = computed(() => props.task.step_status === 'running')
 const suggestion = computed(() =>
   props.task.suggestion_target
@@ -46,11 +48,12 @@ const release = computed(() => {
           <span class="shrink-0 tabular-nums text-muted-foreground">#{{ task.number }}</span>
           <span class="min-w-0 wrap-anywhere">{{ task.title }}</span>
         </UiItemTitle>
-        <UiItemDescription v-if="projectName || note">
+        <UiItemDescription v-if="projectName || note" class="wrap-anywhere">
           {{ [projectName, note].filter(Boolean).join(' · ') }}
         </UiItemDescription>
         <!-- Plain text: the row is a link already, the links are on the page of the task. -->
         <UiItemDescription v-if="waits">{{ waits }}</UiItemDescription>
+        <UiItemDescription v-if="proposes">{{ t('inbox.proposes') }}</UiItemDescription>
       </UiItemContent>
       <UiItemActions class="max-w-full flex-wrap justify-end">
         <span class="text-sm text-muted-foreground">{{ priority }}</span>

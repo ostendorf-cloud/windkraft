@@ -274,9 +274,9 @@
       "deferred": "Task moved to the backlog",
       "activated": "Task activated",
       "retried": "Task runs again",
-      "escalate": "Send to owner",
-      "escalated": "Sent to owner",
-      "escalateHint": "What does the owner need to decide or do?",
+      "passOn": "Pass to a person",
+      "passedOn": "Passed to a person",
+      "passOnHint": "What does the person need to decide or do?",
       "reason": "Reason",
       "moved": "Task moved",
       "rebound": "Task bound to the runner",
@@ -341,7 +341,8 @@
       "moved": "Moved to this step by:",
       "task_not_created": "The result named a project that does not exist, so the task stays a note.",
       "restored_as": "An action of the orchestrator was taken back. The new task is",
-      "restored_from": "This task takes the place of a canceled one:"
+      "restored_from": "This task takes the place of a canceled one:",
+      "passed_on": "Passed to a person:"
     },
     "usage": {
       "title": "Usage",
@@ -387,8 +388,10 @@
     }
   },
   "inbox": {
-    "titleWithCount": "Inbox ({count})",
-    "operator": "Operator tasks ({count})",
+    "orchestrator": {
+      "title": "With the orchestrator ({count})",
+      "empty": "Nothing is with the orchestrator."
+    },
     "done": {
       "title": "Done ({count})",
       "acknowledge": "Mark as seen",
@@ -397,12 +400,27 @@
     },
     "reason": {
       "human_step": "Waits for your answer",
-      "needs_attention": "Needs attention"
+      "needs_attention": "Needs attention",
+      "proposal": "Proposal of the orchestrator"
     },
     "empty": {
       "title": "Nothing waits for you",
-      "text": "No task needs an owner decision or action.",
+      "text": "No task or proposal needs your decision or action.",
       "action": "Open the tasks"
+    },
+    "proposes": "The orchestrator proposes something",
+    "proposal": {
+      "title": "The orchestrator proposes: {operation}",
+      "label": "Proposal of the orchestrator",
+      "close": "Close the proposal",
+      "gone": "This proposal is no longer open."
+    },
+    "personReason": {
+      "passed_on": "Passed on to you",
+      "action": "Only a person can do this step",
+      "person_only": "Only a signed-in person approves this step",
+      "limit": "The task used up a limit",
+      "authority": "The orchestrator may not decide this alone"
     }
   },
   "tasks": {
@@ -693,7 +711,7 @@
       "done": "Limits saved"
     },
     "notifications": {
-      "operator": "Also notify me about operator tasks and runners that are not ready",
+      "orchestrator": "Also notify me about what is with the orchestrator, and runners that are not ready",
       "title": "Notifications",
       "text": "Choose where windkraft tells you that a task waits for you or is done. Every task also appears in the inbox, whatever you choose here.",
       "webhook": {
@@ -1536,7 +1554,8 @@
       "secret_variable": "Secret caught: replace {name} on {runner}",
       "secret_pattern": "Secret caught on {runner}: {name}, from a login windkraft does not know",
       "grouped": "{count} new notifications",
-      "default_branch_red": "Default branch is red: task {number} repairs it"
+      "default_branch_red": "Default branch is red: task {number} repairs it",
+      "proposal": "The orchestrator proposes an action"
     },
     "cause": {
       "login": "git sign-in failed",
@@ -2371,8 +2390,8 @@
       "runner": "Waits for a runner",
       "limit": "Waits at a limit",
       "dependency": "Waits for another task",
-      "owner": "Waits for you",
-      "operator": "Waits for the operator",
+      "person": "Waits for you",
+      "orchestrator": "Waits for the orchestrator",
       "other": "Other"
     },
     "reason": {
@@ -2402,8 +2421,8 @@
       "slots_full_host_unknown": "All slots were taken {full} of the time and tasks waited {median} for a runner. The load of the hosts is not known.",
       "runner_missing": "Tasks waited {held} without a usable runner ({share} of the held time), mostly because {reason}.",
       "limit": "Tasks waited {held} at a limit ({share} of the held time). {quota}",
-      "owner": "Tasks waited {held} for the owner ({share} of the held time). Median wait: {median}. Slowest tenth: {slow}.",
-      "operator": "Tasks waited {held} for the operator ({share} of the held time). Median wait: {median}. Slowest tenth: {slow}.",
+      "person": "Tasks waited {held} for you ({share} of the held time). Median wait: {median}. Slowest tenth: {slow}.",
+      "orchestrator": "Tasks waited {held} for the orchestrator ({share} of the held time). Median wait: {median}. Slowest tenth: {slow}.",
       "dependency": "Tasks waited {held} for other tasks ({share} of the held time).",
       "paused": "Tasks waited {held} while the scheduler was paused ({share} of the held time).",
       "little_work": "Slot use was {use} and the median wait for a runner {median}. There was room for more work.",
@@ -2431,8 +2450,8 @@
       "openSince": "{count}, oldest {age}",
       "row": {
         "runner": "A runner",
-        "owner": "You",
-        "operator": "The operator",
+        "person": "You",
+        "orchestrator": "The orchestrator",
         "startToDone": "Start to done"
       }
     },
@@ -2636,7 +2655,7 @@
       "updateTask": "Change a task",
       "setTargetRelease": "Set the target release",
       "respondToTask": "Answer a request",
-      "escalateTask": "Pass on to you",
+      "passOnTask": "Pass to a person",
       "cancelTask": "Cancel a task",
       "retryTask": "Retry a step",
       "moveTask": "Move a task",

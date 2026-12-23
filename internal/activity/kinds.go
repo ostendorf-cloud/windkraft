@@ -30,10 +30,10 @@ func kindOf(state, stepStatus, audience, reason string) (gen.TaskActivityKind, s
 		return gen.TaskActivityKindOther, "new"
 	case state == "needs_attention" || stepStatus == "waiting_for_person":
 		switch audience {
-		case "owner":
-			return gen.TaskActivityKindOwner, ""
-		case "operator":
-			return gen.TaskActivityKindOperator, ""
+		case "person":
+			return gen.TaskActivityKindPerson, ""
+		case "orchestrator":
+			return gen.TaskActivityKindOrchestrator, ""
 		}
 		return gen.TaskActivityKindOther, reasonNoAudience
 	case stepStatus == "running":

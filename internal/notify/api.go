@@ -111,7 +111,7 @@ func (h *Handlers) GetMyNotifications(ctx context.Context, _ gen.GetMyNotificati
 	if err != nil {
 		return nil, wrap(err)
 	}
-	out := gen.NotificationPreferences{IncludeOperator: row.NotifyOperator}
+	out := gen.NotificationPreferences{IncludeOrchestrator: row.NotifyOrchestrator}
 	if row.QuietFrom != nil && row.QuietTo != nil && row.QuietTimeZone != nil {
 		out.QuietHours = &gen.QuietHours{From: clockTime(*row.QuietFrom), To: clockTime(*row.QuietTo), TimeZone: *row.QuietTimeZone}
 	}
@@ -128,9 +128,9 @@ func (h *Handlers) PutMyNotifications(ctx context.Context, req gen.PutMyNotifica
 		return nil, err
 	}
 	if req.Body == nil {
-		return nil, problem.Invalid(problem.Field("include_operator", gen.Required))
+		return nil, problem.Invalid(problem.Field("include_orchestrator", gen.Required))
 	}
-	p := sqlcgen.SetNotificationPreferencesParams{ID: id, NotifyOperator: req.Body.IncludeOperator}
+	p := sqlcgen.SetNotificationPreferencesParams{ID: id, NotifyOrchestrator: req.Body.IncludeOrchestrator}
 	var fields []gen.FieldError
 	if hours := req.Body.QuietHours; hours != nil {
 		from, fromOK := minuteOfDay(hours.From)

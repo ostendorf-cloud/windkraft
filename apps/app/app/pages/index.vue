@@ -7,7 +7,7 @@ useHead({ title: () => t('overview.title') })
 // The view lives in the URL: the range, the compact mode and the selected task.
 const rangeParam = useQueryParam('range')
 const compactParam = useQueryParam('compact')
-const selected = useQueryParam('task')
+const { task, proposal, selected, selectNext } = useInboxSelection()
 
 const range = computed<OverviewRange>({
   get: () => (isOverviewRange(rangeParam.value) ? rangeParam.value : defaultOverviewRange),
@@ -70,12 +70,6 @@ const statsStatus = computed<ViewStatus>(() =>
 )
 const hostStatus = useViewState(runners.query, () => runners.items.value.length)
 const runsFailed = computed(() => sessions.query.error.value)
-
-// After an answer the next item is selected, as in the inbox.
-function selectNext(audience?: string) {
-  const ids = inbox.items.value.map((item) => item.task.id)
-  selected.value = audience === 'operator' ? null : nextSelection(ids, selected.value)
-}
 </script>
 
 <template>
@@ -104,7 +98,7 @@ function selectNext(audience?: string) {
       <div class="grid items-start gap-8 md:grid-cols-2">
         <div class="flex min-w-0 flex-col gap-4">
           <OverviewNeedsYou :selected="selected" />
-          <InboxOperator :selected="selected" />
+          <InboxOrchestrator :selected="selected" />
         </div>
         <OverviewSection
           :title="t('overview.stats.title')"
@@ -189,7 +183,18 @@ function selectNext(audience?: string) {
       </OverviewSection>
     </div>
     <template #detail>
-      <TaskDetail v-if="selected" :task-id="selected" variant="panel" @responded="selectNext" />
+      <ProposalDetail
+        v-if="proposal"
+        :id="proposal"
+        :key="proposal"
+        @decided="selectNext(inbox.items.value)"
+      />
+      <TaskDetail
+        v-else-if="task"
+        :task-id="task"
+        variant="panel"
+        @responded="(audience) => selectNext(inbox.items.value, audience)"
+      />
     </template>
   </SplitView>
 </template>

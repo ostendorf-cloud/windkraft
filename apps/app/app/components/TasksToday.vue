@@ -22,7 +22,7 @@ const tiles = computed(() => {
   const d = today.data.value
   if (!d) return []
   const n = format.number
-  const rest = d.waiting.total - d.waiting.runner - d.waiting.owner
+  const rest = d.waiting.total - d.waiting.runner - d.waiting.person
   return [
     { key: 'open', value: n(d.open), lines: [t('activity.today.backlog', { count: n(d.backlog) })] },
     {
@@ -39,7 +39,7 @@ const tiles = computed(() => {
       value: n(d.waiting.total),
       lines: [
         t('activity.today.forRunner', { count: n(d.waiting.runner) }),
-        t('activity.today.forYou', { count: n(d.waiting.owner) }),
+        t('activity.today.forYou', { count: n(d.waiting.person) }),
         t('activity.today.forRest', { count: n(rest) }),
       ],
     },

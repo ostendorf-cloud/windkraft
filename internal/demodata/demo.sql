@@ -349,7 +349,7 @@ INSERT INTO tasks (id, project_id, title, description, priority, state, step_key
 
 -- A concept task: it named the workflow Concept and waits for the approval that only a person gives.
 INSERT INTO tasks (id, project_id, title, description, priority, state, step_key, step_status, step_entered_at, created_by, created_by_user_id, state_changed_at, created_at, updated_at, workflow_id, attention_audience) VALUES
-(pg_temp.u(343), pg_temp.u(201), 'Concept: keys for partners of the public API', E'## Goal\n\nA partner calls the public API with a key of its own. Today every caller is anonymous.\n\n## Acceptance criteria\n\n- A person creates and revokes a key in the app.\n- A request with a key has a rate limit of its own.\n\n## Out of scope\n\nBilling partners by the request.\n\n## Cost\n\nAbout 4 runs, around 3 USD. An estimate from tasks of the same size. No running cost.\n\n## Projects\n\n- Demo API: the keys and the rate limit.\n- Shop frontend: no change.\n\n## Assumptions\n\n- A key does not expire, because nobody asked for it.', 'normal', 'active', 'concept_approval', 'waiting_for_person', pg_temp.ago(50), 'user', pg_temp.u(101), pg_temp.ago(50), pg_temp.ago(60*3), pg_temp.ago(50), (SELECT id FROM workflows WHERE builtin = 'concept'), 'owner');
+(pg_temp.u(343), pg_temp.u(201), 'Concept: keys for partners of the public API', E'## Goal\n\nA partner calls the public API with a key of its own. Today every caller is anonymous.\n\n## Acceptance criteria\n\n- A person creates and revokes a key in the app.\n- A request with a key has a rate limit of its own.\n\n## Out of scope\n\nBilling partners by the request.\n\n## Cost\n\nAbout 4 runs, around 3 USD. An estimate from tasks of the same size. No running cost.\n\n## Projects\n\n- Demo API: the keys and the rate limit.\n- Shop frontend: no change.\n\n## Assumptions\n\n- A key does not expire, because nobody asked for it.', 'normal', 'active', 'concept_approval', 'waiting_for_person', pg_temp.ago(50), 'user', pg_temp.u(101), pg_temp.ago(50), pg_temp.ago(60*3), pg_temp.ago(50), (SELECT id FROM workflows WHERE builtin = 'concept'), 'person');
 
 -- One task is held on Ready by a running one, and one carries a link an agent
 -- proposed.
@@ -375,10 +375,9 @@ UPDATE tasks SET target_release = 'next' WHERE id IN (pg_temp.u(304), pg_temp.u(
 UPDATE tasks SET initiative_id = pg_temp.u(705) WHERE id = pg_temp.u(310);
 UPDATE tasks SET initiative_id = pg_temp.u(706) WHERE id = pg_temp.u(329);
 
--- Who has to act: the owner decides, the operator fixes. A technical failure stays with the operator.
-UPDATE tasks SET attention_audience = 'owner' WHERE id IN (pg_temp.u(308), pg_temp.u(309), pg_temp.u(320), pg_temp.u(319));
-UPDATE tasks SET escalation_reason = 'The agent cannot read the repository of the map data. Only the owner can grant the access.' WHERE id = pg_temp.u(319);
-UPDATE users SET notify_operator = true WHERE id = pg_temp.u(102);
+-- The orchestrator is off, so every waiting task needs a person. One was passed on before it was switched off.
+UPDATE tasks SET passed_on_reason = 'The agent cannot read the repository of the map data. Only a person can grant the access.', person_reason = 'passed_on' WHERE id = pg_temp.u(319);
+UPDATE users SET notify_orchestrator = true WHERE id = pg_temp.u(102);
 
 -- The questions that an agent kept at the step Answers.
 UPDATE tasks SET kept_questions = '[
@@ -569,7 +568,7 @@ INSERT INTO notifications (id, kind, reason, task_id, project_id, task_number, t
 (pg_temp.u(1104), 'done', NULL, pg_temp.u(322), pg_temp.u(203), (SELECT number FROM tasks WHERE id = pg_temp.u(322)), 'Öffnungszeiten der Büros anzeigen', pg_temp.ago(60*24*2), pg_temp.ago(60*24*2 - 5)),
 (pg_temp.u(1105), 'done', NULL, pg_temp.u(321), pg_temp.u(201), (SELECT number FROM tasks WHERE id = pg_temp.u(321)), 'Add the field `closed_at` to the task list', pg_temp.ago(60*24*5), NULL);
 
-UPDATE notifications SET audience = 'owner' WHERE id IN (pg_temp.u(1101), pg_temp.u(1102), pg_temp.u(1104));
+UPDATE notifications SET audience = 'person';
 UPDATE notifications SET level = 'important' WHERE kind = 'needs_person';
 
 INSERT INTO notification_deliveries (notification_id, user_id, channel, push_subscription_id, status, attempts, next_attempt_at, last_attempt_at, last_error, delivered_at) VALUES
@@ -656,6 +655,10 @@ FROM (VALUES
 (317, 'implement', 'waiting', 'no_slot', 60*22, 60*13),
 (317, 'ci', 'checking', '', 60*13, 60*10)
 ) AS h(task, step, status, reason, since, until);
+
+-- The orchestrator was on for a while: a failure waited with it.
+INSERT INTO task_stays (task_id, state, step_key, step_status, audience, started_at, ended_at) VALUES
+(pg_temp.u(313), 'needs_attention', 'ci', NULL, 'orchestrator', pg_temp.ago(60*6), pg_temp.ago(60*5));
 
 -- The history counts from its oldest row, as if the server had recorded it all along.
 UPDATE task_stays SET created_at = (SELECT min(started_at) FROM task_stays);

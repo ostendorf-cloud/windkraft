@@ -67,4 +67,80 @@ test.describe('orchestrator', () => {
     await page.getByLabel('Mode').selectOption('off')
     await expect(page.getByText('Orchestrator saved').first()).toBeVisible()
   })
+
+  test('a plan approval waits with the orchestrator until the key asks first', async ({ page }) => {
+    const project = unique('next-actor')
+    const title = unique('Approve the import plan')
+    await createProject(page, project)
+    await page.goto('/en-US/settings')
+    await page.getByLabel('Mode').selectOption('external')
+    await expect(page.getByText('Orchestrator saved').first()).toBeVisible()
+    const plan = page.getByLabel('Approve plans and send them back')
+    await plan.selectOption('alone')
+    await expect(plan).toHaveValue('alone')
+
+    // A workflow whose first step is the approval of a plan: no runner is needed to get there.
+    // The page sends the requests, so that they have the session and the origin of the app.
+    const status = await page.evaluate(
+      async ([api, name, taskTitle, projectName]) => {
+        const send = (path: string, body?: unknown) =>
+          fetch(`${api}/v1${path}`, {
+            method: body ? 'POST' : 'GET',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            ...(body ? { body: JSON.stringify(body) } : {}),
+          })
+        const workflow = await (
+          await send('/workflows', {
+            name,
+            steps: [
+              {
+                key: 'plan_approval',
+                name: 'Plan approval',
+                type: 'human',
+                human: { kind: 'approval', instruction: 'Read the plan and decide.' },
+                outcomes: [
+                  { key: 'approve', to: 'done' },
+                  { key: 'reject', to: 'canceled' },
+                ],
+              },
+            ],
+          })
+        ).json()
+        const projects = await (await send('/projects?limit=200')).json()
+        const found = projects.items.find((item: { name: string }) => item.name === projectName)
+        const task = await send('/tasks', {
+          project_id: found.id,
+          title: taskTitle,
+          workflow_id: workflow.id,
+        })
+        return task.status
+      },
+      [apiUrl, unique('approval'), title, project] as const,
+    )
+    expect(status).toBe(201)
+
+    const row = page.getByRole('link', { name: new RegExp(title) })
+    const needs = page.getByRole('heading', { name: /^Needs you/, level: 1 })
+    await page.goto('/en-US/inbox')
+    await expect(needs).toBeVisible()
+    await expect(row).toBeHidden()
+    await page.getByRole('heading', { name: /^With the orchestrator/ }).click()
+    await expect(row).toContainText('Plan approval')
+
+    await page.goto('/en-US/settings')
+    await plan.selectOption('ask')
+    await expect(plan).toHaveValue('ask')
+    await expect(page.getByText('Orchestrator saved').first()).toBeVisible()
+    await page.goto('/en-US/inbox')
+    await expect(row).toBeVisible()
+    await expect(row).toContainText('The orchestrator may not decide this alone')
+
+    // The other tests find the orchestrator as they expect it: off, and the key as it was.
+    await page.goto('/en-US/settings')
+    await plan.selectOption('alone')
+    await expect(plan).toHaveValue('alone')
+    await page.getByLabel('Mode').selectOption('off')
+    await expect(page.getByText('Orchestrator saved').first()).toBeVisible()
+  })
 })
