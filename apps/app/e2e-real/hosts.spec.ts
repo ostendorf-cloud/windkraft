@@ -24,6 +24,10 @@ async function createRunner(page: Page, name: string, slots: Record<string, numb
   return id
 }
 
+// Some hosts drop a connection to a closed port instead of refusing it, so the check fails only after
+// the time the server gives a connection (`DialTimeout`, 15 s).
+const connectTimeout = 25_000
+
 test.describe('hosts', () => {
   test('a host is added, shows its public key and fails the check at the connection', async ({ page }) => {
     const name = unique('vm')
@@ -54,7 +58,7 @@ test.describe('hosts', () => {
 
     // The steps change by the event of the server, without a reload.
     const connect = card.getByTestId('host-step-connect')
-    await expect(connect).toHaveAttribute('data-state', 'failed')
+    await expect(connect).toHaveAttribute('data-state', 'failed', { timeout: connectTimeout })
     await expect(connect).toContainText('Cannot connect to 127.0.0.1:1')
     await expect(card.getByTestId('host-step-privileges')).toHaveAttribute('data-state', 'skipped')
     await expect(card.getByTestId('host-operation-state')).toHaveText('Failed')
@@ -100,7 +104,9 @@ test.describe('hosts', () => {
     await expect(card).toContainText('root@127.0.0.1:1')
     // No host key is confirmed yet: Set up runs the check first and opens no form.
     await card.getByRole('button', { name: 'Set up' }).click()
-    await expect(card.getByTestId('host-step-connect')).toHaveAttribute('data-state', 'failed')
+    await expect(card.getByTestId('host-step-connect')).toHaveAttribute('data-state', 'failed', {
+      timeout: connectTimeout,
+    })
     await expect(page.getByRole('dialog')).toHaveCount(0)
 
     await card.getByRole('button', { name: 'Edit' }).click()
