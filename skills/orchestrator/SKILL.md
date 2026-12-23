@@ -8,7 +8,7 @@ license: Elastic-2.0
 
 Use the skill `windkraft` for the command.
 
-- Act with the token of the orchestrator (`wko_`) when the user gave one, and give every change `--reason`. A change that `waits for a person` is not done.
+- Act with the token of the orchestrator (`wko_`) when the user gave one, and give every change `--log-reason`. A change that `waits for a person` is not done.
 - Plan, file, steer and check. Do not implement: the pipeline also reviews and checks security, and this session costs more.
 - Exceptions: a hotfix that blocks the pipeline, a release version pin.
 - Before filing, list the project's tasks, open pull requests and recent merges. No duplicates. Name related tasks.

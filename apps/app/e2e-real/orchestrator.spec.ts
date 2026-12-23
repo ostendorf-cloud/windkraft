@@ -29,7 +29,7 @@ test.describe('orchestrator', () => {
         ...init,
         headers: {
           Authorization: `Bearer ${token}`,
-          'Windkraft-Reason': 'The customer asked for it.',
+          'Windkraft-Log-Reason': 'The customer asked for it.',
           'Content-Type': 'application/json',
         },
       })

@@ -37,7 +37,7 @@ func (e *env) asToken(value, method, path, reason string, body any) *httptest.Re
 	req.Host = host
 	req.Header.Set("Authorization", "Bearer "+value)
 	if reason != "" {
-		req.Header.Set("Windkraft-Reason", reason)
+		req.Header.Set("Windkraft-Log-Reason", reason)
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -477,6 +477,16 @@ func TestTheTokenOfTheOrchestrator(t *testing.T) {
 		return e.asToken(value, http.MethodPost, "/tasks", reason, create)
 	}
 	expectProblem(t, post(token, ""), http.StatusUnprocessableEntity, gen.ValidationFailed)
+	// The header of the log reason had another name before. It counts as none.
+	oldName := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/tasks",
+		strings.NewReader(`{"project_id":"`+project.Id.String()+`","title":"x","state":"backlog"}`))
+	oldName.Host = host
+	oldName.Header.Set("Authorization", "Bearer "+token)
+	oldName.Header.Set("Content-Type", "application/json")
+	oldName.Header.Set("Windkraft-Reason", "why")
+	rec := httptest.NewRecorder()
+	e.h.ServeHTTP(rec, oldName)
+	expectField(t, expectProblem(t, rec, http.StatusUnprocessableEntity, gen.ValidationFailed), "Windkraft-Log-Reason", gen.InvalidFormat)
 	expectProblem(t, post(token, strings.Repeat("ä", 1001)), http.StatusUnprocessableEntity, gen.ValidationFailed)
 	decode[gen.Task](t, post(token, strings.Repeat("ä", 1000)), http.StatusCreated)
 

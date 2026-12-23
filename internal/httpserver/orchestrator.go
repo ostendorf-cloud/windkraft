@@ -18,7 +18,7 @@ import (
 )
 
 // reasonHeader says why the orchestrator does something.
-const reasonHeader = "Windkraft-Reason"
+const reasonHeader = "Windkraft-Log-Reason"
 
 // Orchestrator is the gate of the orchestrator as the router needs it.
 type Orchestrator interface {
