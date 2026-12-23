@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/getkin/kin-openapi/openapi3"
@@ -488,17 +489,23 @@ func (s *Service) turnInput(ctx context.Context, q *sqlcgen.Queries, row sqlcgen
 		in.Projects = append(in.Projects, brief.TurnProject{ID: p.ID.String(), Name: p.Name, RepositoryURL: p.RepositoryUrl})
 	}
 
-	// What the last turn that succeeded did not read yet.
-	since, err := q.GetInputUntilOfInitiative(ctx, row.ID)
+	// What the last turn that succeeded did not read yet. The wall clock can
+	// step back and make new input look read, so the place in the write order
+	// decides. Only input from before the upgrade, which has no place, still
+	// goes by its time, and only until a turn from after the upgrade succeeded.
+	mark, err := q.GetInputMarkOfInitiative(ctx, row.ID)
 	if err != nil {
 		return in, fmt.Errorf("load the input mark: %w", err)
+	}
+	unread := func(order int64, at *time.Time) bool {
+		return at != nil && (order > mark.InputOrder || order == 0 && mark.InputOrder == 0 && at.After(mark.InputUntil))
 	}
 	round, err := q.GetLastAnsweredInitiativeRound(ctx, row.ID)
 	switch {
 	case db.IsNoRows(err):
 	case err != nil:
 		return in, fmt.Errorf("load round: %w", err)
-	case round.VersionID == nil && round.AnsweredAt != nil && round.AnsweredAt.After(since):
+	case round.VersionID == nil && unread(round.InputOrder, round.AnsweredAt):
 		qs, err := q.ListQuestionsAndAnswersOfRound(ctx, round.ID)
 		if err != nil {
 			return in, fmt.Errorf("load answers: %w", err)
@@ -511,11 +518,11 @@ func (s *Service) turnInput(ctx context.Context, q *sqlcgen.Queries, row sqlcgen
 			}
 			in.Answers = append(in.Answers, ta)
 		}
-	case round.VersionID != nil && round.ChangeRequestedAt != nil && round.ChangeRequestedAt.After(since) && round.ChangeRequest != nil:
+	case round.VersionID != nil && unread(round.InputOrder, round.ChangeRequestedAt) && round.ChangeRequest != nil:
 		in.ChangeRequest = *round.ChangeRequest
 	}
 	const page = 100
-	msgs, err := q.ListInitiativeMessagesSince(ctx, sqlcgen.ListInitiativeMessagesSinceParams{InitiativeID: row.ID, Since: since, PageSize: page})
+	msgs, err := q.ListInitiativeMessagesSince(ctx, sqlcgen.ListInitiativeMessagesSinceParams{InitiativeID: row.ID, InputOrder: mark.InputOrder, Since: mark.InputUntil, PageSize: page})
 	if err != nil {
 		return in, fmt.Errorf("load messages: %w", err)
 	}

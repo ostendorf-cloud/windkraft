@@ -207,6 +207,91 @@ func (e *turnEnv) sessionAlive(id uuid.UUID) bool {
 	return n > 0
 }
 
+// stepClockBack leaves what the conversation has stored so far one hour in the
+// future, as a step of the database clock does: the times and the uuidv7 ids.
+func (e *turnEnv) stepClockBack(id uuid.UUID) {
+	e.t.Helper()
+	e.exec(`UPDATE initiative_turns SET id = uuidv7(interval '1 hour'),
+	        created_at = created_at + interval '1 hour', input_until = input_until + interval '1 hour' WHERE initiative_id = $1`, id)
+	e.exec(`UPDATE initiative_messages SET id = uuidv7(interval '1 hour'), created_at = created_at + interval '1 hour' WHERE initiative_id = $1`, id)
+}
+
+func messageBodies(i gen.Initiative) []string {
+	var out []string
+	for _, m := range i.Messages {
+		out = append(out, m.Body)
+	}
+	return out
+}
+
+func TestTurnsInputReachesTheBriefWhenTheClockStepsBack(t *testing.T) {
+	t.Parallel()
+	e := newTurnEnv(t, true)
+	i := e.create("Invoices")
+	e.message(i.Id, "First thought.")
+	start := e.next(i.Id)
+	e.finishRun(start.RunID, e.questionsResult("Aim."))
+	e.stepClockBack(i.Id)
+
+	decode[gen.Initiative](t, e.post(i.Id, "answers", map[string]any{"round": 1, "answers": []map[string]any{{"question_id": "q1", "answer": "keyset paging"}}}), http.StatusOK)
+	e.message(i.Id, "Second thought.")
+	start = e.next(i.Id)
+	if !strings.Contains(start.Brief, "keyset paging") || !strings.Contains(start.Brief, "Second thought.") {
+		t.Errorf("the second brief lacks the answer or the message:\n%s", start.Brief)
+	}
+	if strings.Contains(start.Brief, "First thought.") {
+		t.Errorf("the second brief repeats the read message:\n%s", start.Brief)
+	}
+	e.finishRun(start.RunID, e.conceptResult("Taken: keyset paging."))
+
+	decode[gen.Initiative](t, e.post(i.Id, "request-changes", map[string]any{"version": 1, "comment": "Name the invoice number format."}), http.StatusOK)
+	start = e.next(i.Id)
+	if !strings.Contains(start.Brief, "Name the invoice number format.") {
+		t.Errorf("the third brief lacks the change request:\n%s", start.Brief)
+	}
+	if strings.Contains(start.Brief, "Second thought.") {
+		t.Errorf("the third brief repeats the read message:\n%s", start.Brief)
+	}
+
+	if err := e.svc.Reports().RunFinished(t.Context(), start.RunID, engine.RunFinished{Stopped: true}); err != nil {
+		t.Fatalf("RunFinished: %v", err)
+	}
+	got := e.get(i.Id)
+	if bodies := strings.Join(messageBodies(got), " "); bodies != "First thought. Second thought." {
+		t.Errorf("messages = %q, want the oldest first", bodies)
+	}
+	wantTurns(t, got, "changes_requested:failed", "answered:succeeded", "created:succeeded")
+	got = decode[gen.Initiative](t, e.post(i.Id, "retry-turn", nil), http.StatusOK)
+	wantTurns(t, got, "retry:pending", "changes_requested:failed", "answered:succeeded", "created:succeeded")
+}
+
+// Input a person sent before the upgrade and no turn has read has no place in
+// the write order. It goes by its time and still reaches the next brief.
+func TestTurnsInputFromBeforeTheUpgradeReachesTheBrief(t *testing.T) {
+	t.Parallel()
+	e := newTurnEnv(t, true)
+	i := e.create("Invoices")
+	e.message(i.Id, "Read thought.")
+	start := e.next(i.Id)
+	e.finishRun(start.RunID, e.questionsResult("Aim."))
+	decode[gen.Initiative](t, e.post(i.Id, "answers", map[string]any{"round": 1, "answers": []map[string]any{{"question_id": "q1", "answer": "keyset paging"}}}), http.StatusOK)
+	e.message(i.Id, "Unread thought.")
+
+	e.exec(`UPDATE initiative_turns SET write_order = 0, input_order = 0 WHERE initiative_id = $1`, i.Id)
+	e.exec(`UPDATE initiative_rounds SET input_order = 0 WHERE initiative_id = $1`, i.Id)
+	e.exec(`UPDATE initiative_messages SET write_order = 0 WHERE initiative_id = $1`, i.Id)
+	e.exec(`UPDATE initiative_messages SET created_at = now() - interval '2 hours' WHERE initiative_id = $1 AND body = 'Read thought.'`, i.Id)
+	e.exec(`UPDATE initiative_turns SET input_until = now() - interval '1 hour' WHERE initiative_id = $1 AND state = 'succeeded'`, i.Id)
+
+	start = e.next(i.Id)
+	if !strings.Contains(start.Brief, "keyset paging") || !strings.Contains(start.Brief, "Unread thought.") {
+		t.Errorf("the brief lacks the answer or the message from before the upgrade:\n%s", start.Brief)
+	}
+	if strings.Contains(start.Brief, "Read thought.") {
+		t.Errorf("the brief repeats the read message:\n%s", start.Brief)
+	}
+}
+
 func TestTurnsAreOffWithoutAProfile(t *testing.T) {
 	t.Parallel()
 	e := newTurnEnv(t, false)
@@ -498,7 +583,8 @@ func TestTurnsTheInputStaysTheSameSizeAsTheConversationGrows(t *testing.T) {
 		        FROM initiative_rounds r WHERE r.initiative_id = $1 AND r.number > 1`, i.Id)
 		e.exec(`INSERT INTO initiative_messages (initiative_id, body, created_by_user_id, created_at)
 		        SELECT $1, 'old message ' || g || repeat('x', 3000), $2, now() - interval '3 hours' FROM generate_series(1, 200) g`, i.Id, e.user.ID)
-		e.exec(`UPDATE initiative_turns SET input_until = now() - interval '1 hour' WHERE initiative_id = $1`, i.Id)
+		// The turn has read the history.
+		e.exec(`UPDATE initiative_turns SET input_order = nextval('write_order') WHERE initiative_id = $1`, i.Id)
 		e.message(i.Id, "The same newest input.")
 		next := e.next(i.Id)
 		if strings.Contains(next.Brief, "old message") || strings.Contains(next.Brief, "Old question") {

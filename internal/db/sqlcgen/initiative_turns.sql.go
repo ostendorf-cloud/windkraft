@@ -115,7 +115,7 @@ func (q *Queries) GetClockTimestamp(ctx context.Context) (time.Time, error) {
 }
 
 const getInitiativeTurn = `-- name: GetInitiativeTurn :one
-SELECT id, initiative_id, trigger, state, run_id, input_until, brief_bytes, failure_detail, comment, attempts, created_at, updated_at
+SELECT id, initiative_id, trigger, state, run_id, input_until, brief_bytes, failure_detail, comment, attempts, created_at, updated_at, write_order, input_order
 FROM initiative_turns
 WHERE id = $1
 `
@@ -136,12 +136,14 @@ func (q *Queries) GetInitiativeTurn(ctx context.Context, id uuid.UUID) (Initiati
 		&i.Attempts,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.WriteOrder,
+		&i.InputOrder,
 	)
 	return i, err
 }
 
 const getInitiativeTurnForUpdate = `-- name: GetInitiativeTurnForUpdate :one
-SELECT id, initiative_id, trigger, state, run_id, input_until, brief_bytes, failure_detail, comment, attempts, created_at, updated_at
+SELECT id, initiative_id, trigger, state, run_id, input_until, brief_bytes, failure_detail, comment, attempts, created_at, updated_at, write_order, input_order
 FROM initiative_turns
 WHERE id = $1
 FOR UPDATE
@@ -163,12 +165,14 @@ func (q *Queries) GetInitiativeTurnForUpdate(ctx context.Context, id uuid.UUID) 
 		&i.Attempts,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.WriteOrder,
+		&i.InputOrder,
 	)
 	return i, err
 }
 
 const getInitiativeTurnOfRunForUpdate = `-- name: GetInitiativeTurnOfRunForUpdate :one
-SELECT id, initiative_id, trigger, state, run_id, input_until, brief_bytes, failure_detail, comment, attempts, created_at, updated_at
+SELECT id, initiative_id, trigger, state, run_id, input_until, brief_bytes, failure_detail, comment, attempts, created_at, updated_at, write_order, input_order
 FROM initiative_turns
 WHERE run_id = $1
 FOR UPDATE
@@ -190,27 +194,36 @@ func (q *Queries) GetInitiativeTurnOfRunForUpdate(ctx context.Context, runID *uu
 		&i.Attempts,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.WriteOrder,
+		&i.InputOrder,
 	)
 	return i, err
 }
 
-const getInputUntilOfInitiative = `-- name: GetInputUntilOfInitiative :one
-SELECT COALESCE(max(input_until), 'epoch'::timestamptz)::timestamptz AS input_until
+const getInputMarkOfInitiative = `-- name: GetInputMarkOfInitiative :one
+SELECT COALESCE(max(input_order), 0)::bigint AS input_order,
+       COALESCE(max(input_until), 'epoch'::timestamptz)::timestamptz AS input_until
 FROM initiative_turns
 WHERE initiative_id = $1 AND state = 'succeeded'
 `
 
-// What the newest successful turn covered. The epoch before the first one.
-func (q *Queries) GetInputUntilOfInitiative(ctx context.Context, initiativeID uuid.UUID) (time.Time, error) {
-	row := q.db.QueryRow(ctx, getInputUntilOfInitiative, initiativeID)
-	var input_until time.Time
-	err := row.Scan(&input_until)
-	return input_until, err
+type GetInputMarkOfInitiativeRow struct {
+	InputOrder int64
+	InputUntil time.Time
+}
+
+// What the successful turns have read: input_order in the write order, and
+// input_until for input from before the upgrade. 0 and the epoch without one.
+func (q *Queries) GetInputMarkOfInitiative(ctx context.Context, initiativeID uuid.UUID) (GetInputMarkOfInitiativeRow, error) {
+	row := q.db.QueryRow(ctx, getInputMarkOfInitiative, initiativeID)
+	var i GetInputMarkOfInitiativeRow
+	err := row.Scan(&i.InputOrder, &i.InputUntil)
+	return i, err
 }
 
 const getLastAnsweredInitiativeRound = `-- name: GetLastAnsweredInitiativeRound :one
 SELECT r.id, r.number, r.version_id, v.version AS concept_version, r.change_request, r.change_requested_at,
-       r.decide_all_open, r.answered_at
+       r.decide_all_open, r.answered_at, r.input_order
 FROM initiative_rounds r
 LEFT JOIN initiative_versions v ON v.id = r.version_id
 WHERE r.initiative_id = $1
@@ -228,6 +241,7 @@ type GetLastAnsweredInitiativeRoundRow struct {
 	ChangeRequestedAt *time.Time
 	DecideAllOpen     bool
 	AnsweredAt        *time.Time
+	InputOrder        int64
 }
 
 // The newest round that carries input for a turn: answered questions, or a change request.
@@ -243,15 +257,16 @@ func (q *Queries) GetLastAnsweredInitiativeRound(ctx context.Context, initiative
 		&i.ChangeRequestedAt,
 		&i.DecideAllOpen,
 		&i.AnsweredAt,
+		&i.InputOrder,
 	)
 	return i, err
 }
 
 const getLastInitiativeTurn = `-- name: GetLastInitiativeTurn :one
-SELECT id, initiative_id, trigger, state, run_id, input_until, brief_bytes, failure_detail, comment, attempts, created_at, updated_at
+SELECT id, initiative_id, trigger, state, run_id, input_until, brief_bytes, failure_detail, comment, attempts, created_at, updated_at, write_order, input_order
 FROM initiative_turns
 WHERE initiative_id = $1
-ORDER BY id DESC
+ORDER BY write_order DESC, id DESC
 LIMIT 1
 `
 
@@ -271,6 +286,8 @@ func (q *Queries) GetLastInitiativeTurn(ctx context.Context, initiativeID uuid.U
 		&i.Attempts,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.WriteOrder,
+		&i.InputOrder,
 	)
 	return i, err
 }
@@ -307,7 +324,7 @@ const insertInitiativeMessage = `-- name: InsertInitiativeMessage :one
 
 INSERT INTO initiative_messages (initiative_id, body, created_by_user_id)
 VALUES ($1, $2, $3)
-RETURNING id, initiative_id, body, created_by_user_id, created_at, updated_at
+RETURNING id, initiative_id, body, created_by_user_id, created_at, updated_at, write_order
 `
 
 type InsertInitiativeMessageParams struct {
@@ -327,6 +344,7 @@ func (q *Queries) InsertInitiativeMessage(ctx context.Context, arg InsertInitiat
 		&i.CreatedByUserID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.WriteOrder,
 	)
 	return i, err
 }
@@ -424,13 +442,13 @@ func (q *Queries) ListInitiativeLookup(ctx context.Context, initiativeID uuid.UU
 const listInitiativeMessages = `-- name: ListInitiativeMessages :many
 SELECT id, body, created_by_user_id, created_at
 FROM (
-    SELECT m.id, m.body, m.created_by_user_id, m.created_at
+    SELECT m.id, m.body, m.created_by_user_id, m.created_at, m.write_order
     FROM initiative_messages m
     WHERE m.initiative_id = $1
-    ORDER BY m.created_at DESC, m.id DESC
+    ORDER BY m.write_order DESC, m.created_at DESC, m.id DESC
     LIMIT 200
 ) newest
-ORDER BY created_at, id
+ORDER BY write_order, created_at, id
 `
 
 type ListInitiativeMessagesRow struct {
@@ -440,7 +458,8 @@ type ListInitiativeMessagesRow struct {
 	CreatedAt       time.Time
 }
 
-// The newest 200 messages for people, oldest first.
+// The newest 200 messages for people, oldest first. The write order says which
+// is newer. Messages from before the upgrade all have 0 and go by their time.
 func (q *Queries) ListInitiativeMessages(ctx context.Context, initiativeID uuid.UUID) ([]ListInitiativeMessagesRow, error) {
 	rows, err := q.db.Query(ctx, listInitiativeMessages, initiativeID)
 	if err != nil {
@@ -470,13 +489,16 @@ const listInitiativeMessagesSince = `-- name: ListInitiativeMessagesSince :many
 SELECT m.id, m.body, m.created_by_user_id, u.github_login AS user_login, m.created_at
 FROM initiative_messages m
 JOIN users u ON u.id = m.created_by_user_id
-WHERE m.initiative_id = $1 AND m.created_at > $2::timestamptz
-ORDER BY m.created_at DESC, m.id DESC
-LIMIT $3::int
+WHERE m.initiative_id = $1
+  AND (m.write_order > $2::bigint
+       OR (m.write_order = 0 AND $2::bigint = 0 AND m.created_at > $3::timestamptz))
+ORDER BY m.write_order DESC, m.created_at DESC, m.id DESC
+LIMIT $4::int
 `
 
 type ListInitiativeMessagesSinceParams struct {
 	InitiativeID uuid.UUID
+	InputOrder   int64
 	Since        time.Time
 	PageSize     int32
 }
@@ -489,9 +511,16 @@ type ListInitiativeMessagesSinceRow struct {
 	CreatedAt       time.Time
 }
 
-// The newest messages a turn has not read yet, newest first.
+// The newest messages a turn has not read yet, newest first: those after the
+// input mark in the write order. While the mark is 0, a message from before the
+// upgrade is unread when it is newer than since.
 func (q *Queries) ListInitiativeMessagesSince(ctx context.Context, arg ListInitiativeMessagesSinceParams) ([]ListInitiativeMessagesSinceRow, error) {
-	rows, err := q.db.Query(ctx, listInitiativeMessagesSince, arg.InitiativeID, arg.Since, arg.PageSize)
+	rows, err := q.db.Query(ctx, listInitiativeMessagesSince,
+		arg.InitiativeID,
+		arg.InputOrder,
+		arg.Since,
+		arg.PageSize,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -531,7 +560,7 @@ LEFT JOIN LATERAL (
     WHERE x.session_id = r.session_id
 ) u ON true
 WHERE t.initiative_id = $1
-ORDER BY t.id DESC
+ORDER BY t.write_order DESC, t.id DESC
 LIMIT 20
 `
 
@@ -591,7 +620,7 @@ SELECT t.id, t.initiative_id, t.trigger, t.run_id, t.created_at
 FROM initiative_turns t
 WHERE t.state = 'pending'
   AND NOT EXISTS (SELECT 1 FROM initiative_turns r WHERE r.initiative_id = t.initiative_id AND r.state = 'running')
-ORDER BY t.id
+ORDER BY t.write_order, t.id
 LIMIT $1::int
 `
 
@@ -757,7 +786,8 @@ func (q *Queries) RequeueInitiativeTurn(ctx context.Context, arg RequeueInitiati
 
 const startInitiativeTurn = `-- name: StartInitiativeTurn :exec
 UPDATE initiative_turns
-SET state = 'running', run_id = $1, input_until = $2, brief_bytes = $3,
+SET state = 'running', run_id = $1, input_until = $2, input_order = nextval('write_order'),
+    brief_bytes = $3,
     failure_detail = NULL, attempts = attempts + 1, updated_at = now()
 WHERE id = $4 AND state = 'pending'
 `

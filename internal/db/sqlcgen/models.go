@@ -213,6 +213,7 @@ type InitiativeMessage struct {
 	CreatedByUserID uuid.UUID
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
+	WriteOrder      int64
 }
 
 type InitiativeQuestion struct {
@@ -245,6 +246,7 @@ type InitiativeRound struct {
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
 	ChangeRequestedAt *time.Time
+	InputOrder        int64
 }
 
 type InitiativeTurn struct {
@@ -260,6 +262,8 @@ type InitiativeTurn struct {
 	Attempts      int32
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
+	WriteOrder    int64
+	InputOrder    int64
 }
 
 type InitiativeVersion struct {
