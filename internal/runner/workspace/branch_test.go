@@ -399,7 +399,13 @@ func TestPrepareKeepsLeftoverFilesWhenItMovesTheBranch(t *testing.T) {
 			writeAll(t, p.Worktree, tt.left)
 			if tt.ignored != "" {
 				dir := strings.TrimSpace(testutil.Git(t, p.Worktree, "rev-parse", "--git-common-dir"))
+				if !filepath.IsAbs(dir) {
+					dir = filepath.Join(p.Worktree, dir)
+				}
 				writeAll(t, dir, map[string]string{"info/exclude": tt.ignored + "\n"})
+				for name := range tt.left {
+					testutil.Git(t, p.Worktree, "check-ignore", "--quiet", name)
+				}
 			}
 			main := pushMain(t, remote, tt.incoming, "theirs\n")
 
