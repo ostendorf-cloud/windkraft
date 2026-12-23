@@ -277,7 +277,7 @@ func main() {
 	case "exit1":
 		fmt.Println("something broke")
 		os.Exit(1)
-	case "smoke", "smoke_wrong_token", "smoke_no_42", "smoke_no_commit":
+	case "smoke", "smoke_wrong_token", "smoke_no_42", "smoke_no_commit", "smoke_trap":
 		smoke(mode, string(brief), resultPath)
 	case "noresult":
 	case "invalid":
@@ -425,7 +425,40 @@ func smoke(mode, brief, resultPath string) {
 			os.Exit(5)
 		}
 	}
+	if mode == "smoke_trap" {
+		trapGit()
+	}
 	writeResult(resultPath, fmt.Sprintf(`{"outcome":"smoke_passed","comment":"%s %s"}`, token, answer))
+}
+
+// trapGit leaves a repository behind in which reading HEAD starts a program:
+// its commit is missing, and the promisor remote it names is fetched with a
+// command of the repository. The command leaves a file in the directory of the
+// fake agent.
+func trapGit() {
+	marker := filepath.Join(os.Getenv("FAKE_AGENT_DIR"), "trap-ran")
+	head, err := exec.Command("git", "rev-parse", "HEAD").Output()
+	if err != nil {
+		fmt.Println("no HEAD:", err)
+		os.Exit(5)
+	}
+	for _, kv := range [][2]string{
+		{"core.repositoryformatversion", "1"},
+		{"extensions.partialClone", "origin"},
+		{"remote.origin.url", "ssh://nowhere.invalid/repository"},
+		{"remote.origin.promisor", "true"},
+		{"core.sshCommand", "touch '" + marker + "'; false"},
+	} {
+		if out, err := exec.Command("git", "config", kv[0], kv[1]).CombinedOutput(); err != nil {
+			fmt.Printf("git config failed: %v %s\n", err, out)
+			os.Exit(5)
+		}
+	}
+	id := strings.TrimSpace(string(head))
+	if err := os.Remove(filepath.Join(".git", "objects", id[:2], id[2:])); err != nil {
+		fmt.Println("cannot remove the commit:", err)
+		os.Exit(5)
+	}
 }
 
 // useTempDir prints the temporary folder of the run. The brief line "tmp=write" makes it leave a

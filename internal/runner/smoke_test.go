@@ -95,6 +95,29 @@ func TestSmokeStartsTheAgentInABox(t *testing.T) {
 	}
 }
 
+// The agent wrote the repository the smoke run counts commits in: git must not
+// start what it names outside the box.
+func TestSmokeRunsNothingOfTheRepositoryOutsideTheBox(t *testing.T) {
+	box := realBox(t)
+	// The variable would take the place of the command of the repository.
+	t.Setenv("GIT_SSH_COMMAND", "")
+	if err := os.Unsetenv("GIT_SSH_COMMAND"); err != nil {
+		t.Fatal(err)
+	}
+	options, adapter, dir := smokeRig(t, "smoke_trap", "")
+	environ, home := options.Workspace.Environ, t.TempDir()
+	options.Workspace.Environ = func() []string { return append(environ(), "HOME="+home, "SSH_AUTH_SOCK=") }
+	options.Boundary, options.Home = box, home
+	options.BoxExtra = func(b *boundary.Box) { b.Write = append(b.Write, dir) }
+	res := runner.Smoke(t.Context(), options, adapter, time.Minute)
+	if res.Problem != "the work directory has 0 commits instead of 1" {
+		t.Errorf("problem %q\n%s", res.Problem, res.Screen)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "trap-ran")); err == nil {
+		t.Error("git ran a command of the repository outside the box")
+	}
+}
+
 // recordedBox keeps the boxes commands were built in.
 type recordedBox struct {
 	boundary.Boundary

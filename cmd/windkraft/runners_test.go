@@ -209,7 +209,7 @@ func TestRunnersListShowsTheAccountOfEachAgentType(t *testing.T) {
 		t.Fatalf("list: %d %q", res.code, res.out)
 	}
 	for i, want := range []string{"claude=claude-a,codex=codex-b", "claude=ultra,codex=-", "-"} {
-		if f := strings.Fields(lines[i+1]); len(f) != 8 || f[6] != want {
+		if f := strings.Fields(lines[i+1]); len(f) != 9 || f[7] != want {
 			t.Errorf("row %d: ACCOUNTS is not %q: %q", i+1, want, lines[i+1])
 		}
 	}

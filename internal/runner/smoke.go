@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/boundary"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
@@ -124,7 +125,7 @@ func Smoke(ctx context.Context, o Options, adapter agent.Adapter, limit time.Dur
 	}
 	out, _, startErr := r.launch(context.WithoutCancel(ctx), run, f, adapter, prep, box, spec, nil)
 
-	why := r.smokeVerdict(context.WithoutCancel(ctx), run, out, startErr, prep, token, limit, ctx.Err() != nil)
+	why := r.smokeVerdict(context.WithoutCancel(ctx), run, out, startErr, prep, r.smokeGit(box, prep.Worktree), token, limit, ctx.Err() != nil)
 	// The smoke run needs python3, and an agent can work the number out without it.
 	if _, err := exec.LookPath("python3"); err != nil && ctx.Err() == nil {
 		missing := "python3 is not found on the PATH of this host, and the smoke run needs it"
@@ -171,12 +172,12 @@ func writeSmokeSkill(path string) (string, error) {
 
 // smokeVerdict returns why the run did not pass, the most specific reason first, or "" when it
 // passed.
-func (r *Runner) smokeVerdict(ctx context.Context, run *run, out outcome, startErr error, prep workspace.Prepared, token string, limit time.Duration, interrupted bool) string {
+func (r *Runner) smokeVerdict(ctx context.Context, run *run, out outcome, startErr error, prep workspace.Prepared, git checks.Exec, token string, limit time.Duration, interrupted bool) string {
 	if startErr != nil {
 		return "the agent did not start: " + startErr.Error()
 	}
 	raw, valid, readErr := readResult(prep.ResultFile)
-	wrong := smokeResultProblem(ctx, raw, valid, readErr, prep.Worktree, token)
+	wrong := smokeResultProblem(ctx, raw, valid, readErr, git, token)
 	if wrong == "" {
 		return ""
 	}
@@ -197,8 +198,33 @@ func (r *Runner) smokeVerdict(ctx context.Context, run *run, out outcome, startE
 	return wrong
 }
 
+// smokeGit runs git in the work directory of a smoke run. The agent wrote its
+// configuration, which can name programs: with a box, git runs in one that only
+// reads the directory, without a login and without a network.
+func (r *Runner) smokeGit(box *runBox, work string) checks.Exec {
+	if box == nil {
+		return checks.OSExec(work)
+	}
+	return func(ctx context.Context, name string, args ...string) (checks.Output, error) {
+		const limit = 30 * time.Second
+		ctx, cancel := context.WithTimeout(ctx, limit)
+		defer cancel()
+		cmd, err := r.sandbox.Command(ctx, boundary.Box{
+			Read: []string{work}, Dir: work, NoNetwork: true,
+			Env: []string{
+				"PATH=" + lookupEnv(r.o.Workspace.BaseEnv())("PATH"), "HOME=/tmp", "LC_ALL=C", "GIT_TERMINAL_PROMPT=0",
+				"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null",
+			},
+		}, name, args...)
+		if err != nil {
+			return checks.Output{}, err
+		}
+		return checks.Run(ctx, cmd.Cmd, name, limit, func() { cmd.Started() }, cmd.Close)
+	}
+}
+
 // smokeResultProblem returns what is wrong with the result and the work of a smoke run, or "".
-func smokeResultProblem(ctx context.Context, raw *string, valid bool, readErr error, work, token string) string {
+func smokeResultProblem(ctx context.Context, raw *string, valid bool, readErr error, git checks.Exec, token string) string {
 	switch {
 	case readErr != nil:
 		return readErr.Error()
@@ -221,7 +247,7 @@ func smokeResultProblem(ctx context.Context, raw *string, valid bool, readErr er
 		return "the result does not hold " + smokeAnswer + ", which the command python3 had to print"
 	}
 	// The explicit git directory keeps git from finding a repository above.
-	got, err := checks.OSExec(work)(ctx, "git", "--git-dir=.git", "rev-list", "--count", "HEAD")
+	got, err := git(ctx, "git", "--git-dir=.git", "rev-list", "--count", "HEAD")
 	if err != nil {
 		return "count the commits: " + err.Error()
 	}
