@@ -205,11 +205,16 @@ func TestRunnerAPIShowsTheLatestMetricsOnlyWhileConnected(t *testing.T) {
 	}
 	c, _ := e.connect(wire.Hello{Version: "1"})
 	recv(t, e.reports.hellos, "hello")
-	if r := runner(); !r.Connected || r.Metrics != nil {
+	e.waitReady()
+	r := runner()
+	if !r.Connected {
+		t.Error("connected = false after the runner counts as connected, want true")
+	}
+	if r.Metrics != nil {
 		t.Errorf("a runner without a sample has metrics %+v", r.Metrics)
 	}
 	e.heartbeat(c, goodMetrics())
-	r := runner()
+	r = runner()
 	if r.Metrics == nil || r.Metrics.CpuPercent == nil || *r.Metrics.CpuPercent != 12.5 || *r.Metrics.UptimeSeconds != 90 || !r.Metrics.SampledAt.Equal(e.clock.Now()) {
 		t.Errorf("metrics = %+v", r.Metrics)
 	}
