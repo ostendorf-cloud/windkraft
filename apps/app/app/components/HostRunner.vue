@@ -249,7 +249,10 @@ async function copy(text: string) {
             }}
           </li>
         </ul>
-        <p v-if="program.signIn === 'unknown'" class="text-muted-foreground">
+        <p v-if="runnerOutdated(program.capacity.sign_in)" data-testid="runner-outdated">
+          {{ t('runner.signIn.outdated') }}
+        </p>
+        <p v-else-if="program.signIn === 'unknown'" class="text-muted-foreground">
           {{ t('host.runner.signInUnknown') }}
         </p>
         <p
@@ -267,7 +270,7 @@ async function copy(text: string) {
           :fixed="several(program.capacity.agent_type)"
         />
 
-        <template v-if="hasSignIn(program.capacity.agent_type)">
+        <template v-if="hasSignIn(program.capacity.agent_type) && !runnerOutdated(program.capacity.sign_in)">
           <p v-if="program.signIn === 'checking'" role="status">{{ t('host.runner.checking') }}</p>
           <template v-else>
             <div v-if="command(program)" class="flex min-w-0 flex-col gap-2">

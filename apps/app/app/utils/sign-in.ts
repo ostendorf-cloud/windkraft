@@ -17,6 +17,11 @@ export function signInBadge(signIn: SignIn | null | undefined): SignInBadge {
   return 'unknown'
 }
 
+/** A further account on a runner that is too old to use it: signing in there does not help. */
+export function runnerOutdated(signIn: SignIn | null | undefined): boolean {
+  return signIn?.reason === 'runner_outdated'
+}
+
 /** The badge variant: green is not part of the palette, so a good state is the neutral one. */
 export function signInVariant(badge: SignInBadge): 'secondary' | 'destructive' | 'outline' {
   if (badge === 'signedOut') return 'destructive'

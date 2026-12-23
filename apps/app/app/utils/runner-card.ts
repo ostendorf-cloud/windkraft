@@ -2,7 +2,7 @@
 
 import type { Schemas } from '@windkraft/api-client'
 import type { LiveRun } from './overview'
-import { signInEnd } from './sign-in'
+import { runnerOutdated, signInEnd } from './sign-in'
 
 // What a card of the Runners page shows, without the view.
 
@@ -75,7 +75,7 @@ export function needsSignIn(
   now: number = Date.now(),
 ): boolean {
   const { agentType, signIn } = item
-  if (!hasLogin(agentType) || signIn.checking) return false
+  if (!hasLogin(agentType) || signIn.checking || runnerOutdated(signIn)) return false
   if (signIn.state !== 'signed_in') return true
   return signInEnd(signIn, now)?.warn ?? false
 }

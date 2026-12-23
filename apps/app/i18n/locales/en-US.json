@@ -1070,7 +1070,8 @@
       "how": "How to sign in",
       "check": "Check again",
       "checking": "The runner reads the sign-in state again.",
-      "badgeChecking": "Checking sign-in"
+      "badgeChecking": "Checking sign-in",
+      "outdated": "The runner is too old to use this account. Update the runner."
     },
     "delete": {
       "button": "Delete",
@@ -1801,7 +1802,7 @@
     "titleAccount": "Sign in the account {account} of {agent} on {runner}"
   },
   "providers": {
-    "intro": "Add the accounts of each agent program, put them on runners and see their limits. A runner holds one login per program, so two accounts of one provider run on two runners.",
+    "intro": "Add the accounts of each agent program, put them on runners and see their limits. A runner can hold several accounts of Claude Code and Codex, and one of Antigravity and of OpenCode.",
     "name": {
       "claude": "Claude",
       "codex": "Codex",

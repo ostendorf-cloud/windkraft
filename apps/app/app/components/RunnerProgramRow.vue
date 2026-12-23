@@ -1,6 +1,5 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-
 // One agent program of a runner with one account: the slots in use and the sign-in. An action shows only
 // when there is something to do. It reflows by the width of the card, not of the window.
 const props = defineProps<{ row: ProgramRow; connected: boolean }>()
@@ -84,6 +83,9 @@ const badgeKey: Record<SignInBadge, string> = {
       <UiBadge v-if="end?.warn" variant="destructive">{{
         t('runner.signIn.ends', { date: format.date(end.at) })
       }}</UiBadge>
+      <span v-if="runnerOutdated(row.signIn)" class="basis-full" data-testid="runner-outdated">{{
+        t('runner.signIn.outdated')
+      }}</span>
       <template v-if="toDo">
         <UiButton
           v-if="signsInFromApp(row.agentType)"

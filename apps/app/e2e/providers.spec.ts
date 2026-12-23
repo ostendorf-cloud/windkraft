@@ -71,7 +71,10 @@ for (const view of [
   { locale: 'en-US', scheme: 'light', width: 1280 },
   { locale: 'de-DE', scheme: 'dark', width: 320 },
 ] as const) {
-  test(`two accounts of one program on a runner, ${view.locale} at ${view.width} px`, async ({ page }) => {
+  test(`two accounts of one program on a runner, ${view.locale} at ${view.width} px`, async ({
+    page,
+    request,
+  }) => {
     const english = view.locale === 'en-US'
     // A name that cannot break, as long as a name may be.
     const second = 'b'.repeat(60)
@@ -85,6 +88,17 @@ for (const view of [
     await dialog.getByRole('checkbox', { name: 'workstation' }).check()
     await dialog.getByRole('button', { name: english ? 'Add account' : 'Konto hinzufügen' }).click()
     await expect(card.getByTestId(`provider-account-${second}`)).toContainText('workstation')
+
+    // The second account signs in by itself: the first one keeps its login.
+    const onRunner = card.getByTestId(`provider-account-${second}`).getByTestId('account-runner-workstation')
+    await onRunner.getByRole('button', { name: english ? 'Sign in' : 'Anmelden', exact: true }).click()
+    const signingIn = page.getByRole('dialog')
+    await expect(signingIn).toContainText(second)
+    await expect(signingIn.getByTestId('sign-in-code')).toBeVisible()
+    await request.post(`${apiOrigin}/__mock/finish-sign-in`)
+    await request.post(`${apiOrigin}/__mock/emit/runner`)
+    await expect(signingIn).toHaveCount(0)
+    await expect(onRunner).toContainText(english ? 'Signed in' : 'Angemeldet')
 
     await page.goto(`/${view.locale}/runners`)
     await expect(page.getByTestId(`sign-in-codex-${second}`)).toBeVisible()

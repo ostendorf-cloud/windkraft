@@ -241,3 +241,96 @@ test('a further account is added beside the one a program has', async ({ page, r
   await expect(second.getByRole('button', { name: 'Change account' })).toHaveCount(0)
   await expect(form).toHaveCount(0)
 })
+
+test('two accounts of one program show in German, dark, at phone width, each with its own command', async ({
+  page,
+  request,
+}) => {
+  // A name that cannot break, as long as a name may be.
+  const second = 'b'.repeat(60)
+  await setUpHost(request, {
+    accounts: [
+      { name: 'team', provider: 'claude' },
+      { name: second, provider: 'claude' },
+    ],
+    capacity: [
+      { agent_type: 'claude', account: 'team' },
+      { agent_type: 'claude', account: second, further: true },
+    ],
+  })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.setViewportSize({ width: 320, height: 800 })
+  await page.goto('/de-DE/hosts')
+  const runner = section(page)
+  const first = runner.getByTestId('host-program-claude-team')
+  const further = runner.getByTestId(`host-program-claude-${second}`)
+  await expect(first).toContainText('claude auth login')
+  await expect(first).not.toContainText('windkraft-runner')
+  await expect(further).toContainText(`windkraft-runner sign-in claude ${second}`)
+  // With several accounts, the accounts are changed on Providers, not here.
+  await expect(first.getByRole('button', { name: 'Konto wechseln' })).toHaveCount(0)
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  )
+  expect(overflow).toBeLessThanOrEqual(0)
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+})
+
+test('a runner too old for a further account is named on Providers, Runners and Hosts', async ({
+  page,
+  request,
+}) => {
+  await setUpHost(request, {
+    accounts: [
+      { name: 'team', provider: 'claude' },
+      { name: 'extra', provider: 'claude' },
+    ],
+    capacity: [
+      { agent_type: 'claude', account: 'team' },
+      { agent_type: 'claude', account: 'extra', further: true, outdated: true },
+    ],
+  })
+  const text = 'The runner is too old to use this account. Update the runner.'
+
+  await page.goto('/en-US/hosts')
+  const further = section(page).getByTestId('host-program-claude-extra')
+  await expect(further).toContainText(text)
+  await expect(further).not.toContainText('windkraft-runner sign-in')
+
+  await page.goto('/en-US/runners')
+  const row = page.getByTestId('runner-program-claude-extra')
+  await expect(row).toContainText(text)
+  await expect(row.getByRole('button')).toHaveCount(0)
+
+  await page.goto('/en-US/providers')
+  const onRunner = page.getByTestId('provider-account-extra').getByTestId('account-runner-workstation')
+  await expect(onRunner).toContainText(text)
+  await expect(onRunner.getByTestId('sign-in-command-workstation')).toHaveCount(0)
+})
+
+test('the only account of a program, with a login of its own, is replaced by the change', async ({
+  page,
+  request,
+}) => {
+  await setUpHost(request, {
+    accounts: [
+      { name: 'left', provider: 'claude' },
+      { name: 'next', provider: 'claude' },
+    ],
+    capacity: [{ agent_type: 'claude', account: 'left', further: true }],
+  })
+  await page.goto('/en-US/hosts')
+  const claude = section(page).getByTestId('host-program-claude')
+  await claude.getByRole('button', { name: 'Change account' }).click()
+  await claude.getByLabel('Account for Claude Code').selectOption('next')
+  await claude.getByRole('button', { name: 'Save account' }).click()
+  const replace = page.getByRole('alertdialog', { name: 'Replace the account on workstation?' })
+  await replace.getByRole('button', { name: 'Replace account' }).click()
+  await expect(claude).toContainText('Account: next')
+
+  await page.goto('/en-US/providers')
+  const onRunner = (name: string) =>
+    page.getByTestId(`provider-account-${name}`).getByTestId('account-runner-workstation')
+  await expect(onRunner('next')).toBeVisible()
+  await expect(onRunner('left')).toHaveCount(0)
+})

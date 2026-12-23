@@ -1070,7 +1070,8 @@
       "how": "So meldest du dich an",
       "check": "Erneut prüfen",
       "checking": "Der Runner liest den Anmeldestatus erneut.",
-      "badgeChecking": "Anmeldung wird geprüft"
+      "badgeChecking": "Anmeldung wird geprüft",
+      "outdated": "Der Runner ist zu alt für dieses Konto. Aktualisiere den Runner."
     },
     "delete": {
       "button": "Löschen",
@@ -1801,7 +1802,7 @@
     "titleAccount": "Konto {account} von {agent} auf {runner} anmelden"
   },
   "providers": {
-    "intro": "Lege die Konten jedes Agentenprogramms an, setze sie auf Runner und sieh ihre Limits. Ein Runner hält pro Programm ein Login, zwei Konten eines Anbieters laufen also auf zwei Runnern.",
+    "intro": "Lege die Konten jedes Agentenprogramms an, setze sie auf Runner und sieh ihre Limits. Ein Runner kann mehrere Konten von Claude Code und Codex halten, von Antigravity und von OpenCode je eines.",
     "name": {
       "claude": "Claude",
       "codex": "Codex",

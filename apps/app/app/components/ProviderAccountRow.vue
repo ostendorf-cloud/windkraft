@@ -154,7 +154,12 @@ const badgeKey: Record<SignInBadge, string> = {
               t(badgeKey[signInBadge(item.sign_in)])
             }}</UiBadge>
             <UiButton
-              v-if="!item.sign_in.checking && signsInFromApp(item.agent_type) && runnerOf(item.runner_id)"
+              v-if="
+                !item.sign_in.checking &&
+                !runnerOutdated(item.sign_in) &&
+                signsInFromApp(item.agent_type) &&
+                runnerOf(item.runner_id)
+              "
               variant="outline"
               size="sm"
               :disabled="!runnerOf(item.runner_id)?.connected"
@@ -171,9 +176,13 @@ const badgeKey: Record<SignInBadge, string> = {
               >{{ t('providers.account.takeOffShort') }}</UiButton
             >
           </div>
+          <p v-if="runnerOutdated(item.sign_in)" data-testid="runner-outdated">
+            {{ t('runner.signIn.outdated') }}
+          </p>
           <div
             v-if="
               !item.sign_in.checking &&
+              !runnerOutdated(item.sign_in) &&
               item.sign_in.state !== 'signed_in' &&
               item.sign_in_command &&
               !signsInFromApp(item.agent_type)
