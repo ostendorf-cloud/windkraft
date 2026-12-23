@@ -12,7 +12,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 )
 
@@ -20,20 +19,21 @@ import (
 // somebody else of the same remote.
 type interruptedRun struct {
 	t        *testing.T
+	host     *host
 	ws       *workspace.Workspace
 	in       workspace.PrepareInput
 	worktree string
 	other    string
 }
 
-func newInterruptedRun(t *testing.T, remote string, number int64, branchPushed bool) *interruptedRun {
+func newInterruptedRun(t *testing.T, h *host, number int64, branchPushed bool) *interruptedRun {
 	t.Helper()
-	r := &interruptedRun{t: t, ws: newWorkspace(t), in: named(uuid.New(), number, branchOf(number), branchPushed)}
+	r := &interruptedRun{t: t, host: h, ws: h.workspace(t), in: named(uuid.New(), number, branchOf(number), branchPushed)}
 	p := r.mustPrepare()
 	r.worktree = p.Worktree
 	r.commit(r.worktree, "work.txt", "work", "feat: work")
 	r.other = t.TempDir()
-	testutil.Git(t, r.other, "clone", "--quiet", remote, ".")
+	h.git(t, r.other, "clone", "--quiet", h.remote, ".")
 	return r
 }
 
@@ -54,33 +54,33 @@ func (r *interruptedRun) mustPrepare() workspace.Prepared {
 func (r *interruptedRun) commit(dir, file, content, subject string) {
 	r.t.Helper()
 	write(r.t, filepath.Join(dir, file), content)
-	testutil.Git(r.t, dir, "add", file)
-	testutil.Git(r.t, dir, "commit", "--quiet", "-m", subject)
+	r.host.git(r.t, dir, "add", file)
+	r.host.git(r.t, dir, "commit", "--quiet", "-m", subject)
 }
 
 // agentPush is a plain push of the agent.
 func (r *interruptedRun) agentPush() {
 	r.t.Helper()
-	testutil.Git(r.t, r.worktree, "push", "--quiet", "origin", "HEAD:refs/heads/"+r.in.Branch)
+	r.host.git(r.t, r.worktree, "push", "--quiet", "origin", "HEAD:refs/heads/"+r.in.Branch)
 }
 
 func (r *interruptedRun) amend() {
 	r.t.Helper()
 	write(r.t, filepath.Join(r.worktree, "work.txt"), "work, rewritten")
-	testutil.Git(r.t, r.worktree, "commit", "--quiet", "--all", "--amend", "-m", "feat: work, rewritten")
+	r.host.git(r.t, r.worktree, "commit", "--quiet", "--all", "--amend", "-m", "feat: work, rewritten")
 }
 
 func (r *interruptedRun) somebodyElsePushes() {
 	r.t.Helper()
-	testutil.Git(r.t, r.other, "fetch", "--quiet", "origin")
-	testutil.Git(r.t, r.other, "checkout", "--quiet", "-B", "theirs", "origin/"+r.in.Branch)
+	r.host.git(r.t, r.other, "fetch", "--quiet", "origin")
+	r.host.git(r.t, r.other, "checkout", "--quiet", "-B", "theirs", "origin/"+r.in.Branch)
 	r.commit(r.other, "theirs.txt", "theirs", "fix: of somebody else")
-	testutil.Git(r.t, r.other, "push", "--quiet", "origin", "HEAD:refs/heads/"+r.in.Branch)
+	r.host.git(r.t, r.other, "push", "--quiet", "origin", "HEAD:refs/heads/"+r.in.Branch)
 }
 
 func (r *interruptedRun) head() string {
 	r.t.Helper()
-	return strings.TrimSpace(testutil.Git(r.t, r.worktree, "rev-parse", "HEAD"))
+	return strings.TrimSpace(r.host.git(r.t, r.worktree, "rev-parse", "HEAD"))
 }
 
 // recordAndRewrite pushes the work, starts a run that records that commit and
@@ -91,15 +91,15 @@ func (r *interruptedRun) recordAndRewrite() string {
 	r.mustPrepare()
 	recorded := r.head()
 	// The other clone needs the commit to push it again later.
-	testutil.Git(r.t, r.other, "fetch", "--quiet", "origin")
+	r.host.git(r.t, r.other, "fetch", "--quiet", "origin")
 	r.amend()
 	return recorded
 }
 
 func (r *interruptedRun) somebodyElseResets(commit string) {
 	r.t.Helper()
-	testutil.Git(r.t, r.other, "fetch", "--quiet", "origin")
-	testutil.Git(r.t, r.other, "push", "--quiet", "--force", "origin", commit+":refs/heads/"+r.in.Branch)
+	r.host.git(r.t, r.other, "fetch", "--quiet", "origin")
+	r.host.git(r.t, r.other, "push", "--quiet", "--force", "origin", commit+":refs/heads/"+r.in.Branch)
 }
 
 // forget removes what the clone and the meta file know about the remote branch,
@@ -121,7 +121,8 @@ func (r *interruptedRun) forget() {
 }
 
 func TestPrepareAfterAnInterruptedRun(t *testing.T) {
-	remote := testutil.GitRemote(t, "example", "shop")
+	t.Parallel()
+	h := newHost(t)
 	number := int64(100)
 	for _, tc := range []struct {
 		name         string
@@ -166,8 +167,8 @@ func TestPrepareAfterAnInterruptedRun(t *testing.T) {
 			r.agentPush()
 			r.mustPrepare()
 			// The task rewrites both commits, so it no longer holds the older one.
-			testutil.Git(r.t, r.worktree, "reset", "--quiet", "--soft", "HEAD~2")
-			testutil.Git(r.t, r.worktree, "commit", "--quiet", "-m", "feat: both")
+			r.host.git(r.t, r.worktree, "reset", "--quiet", "--soft", "HEAD~2")
+			r.host.git(r.t, r.worktree, "commit", "--quiet", "-m", "feat: both")
 			r.somebodyElseResets(older)
 		}, "changed on the remote"},
 		{"reset to the recorded commit after a push of the runner", true, func(r *interruptedRun) {
@@ -179,7 +180,7 @@ func TestPrepareAfterAnInterruptedRun(t *testing.T) {
 		}, "changed on the remote"},
 		{"reset to the recorded commit after a push of the agent", true, func(r *interruptedRun) {
 			older := r.recordAndRewrite()
-			testutil.Git(r.t, r.worktree, "push", "--quiet", "--force", "origin", "HEAD:refs/heads/"+r.in.Branch)
+			r.host.git(r.t, r.worktree, "push", "--quiet", "--force", "origin", "HEAD:refs/heads/"+r.in.Branch)
 			r.somebodyElseResets(older)
 		}, "changed on the remote"},
 		{"no record and no reflog", true, func(r *interruptedRun) {
@@ -190,8 +191,10 @@ func TestPrepareAfterAnInterruptedRun(t *testing.T) {
 	} {
 		// The branch numbers keep the cases apart on the shared remote.
 		number++
+		n := number
 		t.Run(tc.name, func(t *testing.T) {
-			r := newInterruptedRun(t, remote, number, tc.branchPushed)
+			t.Parallel()
+			r := newInterruptedRun(t, h, n, tc.branchPushed)
 			tc.run(r)
 			before := r.head()
 			_, err := r.prepare()
@@ -209,24 +212,26 @@ func TestPrepareAfterAnInterruptedRun(t *testing.T) {
 }
 
 func TestPrepareOfAWorktreeStoppedInARebase(t *testing.T) {
-	remote := testutil.GitRemote(t, "example", "shop")
+	t.Parallel()
+	h := newHost(t)
 	for name, foreign := range map[string]bool{"own": false, "foreign push": true} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			number := int64(200 + len(name))
-			r := newInterruptedRun(t, remote, number, true)
+			r := newInterruptedRun(t, h, number, true)
 			r.agentPush()
 			// A conflict with a commit on another base stops the rebase.
-			testutil.Git(t, r.other, "checkout", "--quiet", "-B", "base", "origin/main")
+			h.git(t, r.other, "checkout", "--quiet", "-B", "base", "origin/main")
 			r.commit(r.other, "work.txt", "of the base", "feat: base")
-			testutil.Git(t, r.other, "push", "--quiet", "origin", "HEAD:refs/heads/"+branchOf(number)+"-base")
-			testutil.Git(t, r.worktree, "fetch", "--quiet", "origin")
-			if out, err := gitMayFail(t, r.worktree, "rebase", "origin/"+branchOf(number)+"-base"); err == nil {
+			h.git(t, r.other, "push", "--quiet", "origin", "HEAD:refs/heads/"+branchOf(number)+"-base")
+			h.git(t, r.worktree, "fetch", "--quiet", "origin")
+			if out, err := gitMayFail(t, h, r.worktree, "rebase", "origin/"+branchOf(number)+"-base"); err == nil {
 				t.Fatalf("the rebase had no conflict: %s", out)
 			}
 			if foreign {
 				r.somebodyElsePushes()
 			}
-			local := testutil.Git(t, r.worktree, "rev-parse", branchOf(number))
+			local := h.git(t, r.worktree, "rev-parse", branchOf(number))
 			stopped := r.head()
 
 			p, err := r.prepare()
@@ -243,35 +248,37 @@ func TestPrepareOfAWorktreeStoppedInARebase(t *testing.T) {
 					t.Errorf("brief = %q, %v", brief, err)
 				}
 			}
-			if r.head() != stopped || testutil.Git(t, r.worktree, "rev-parse", branchOf(number)) != local {
+			if r.head() != stopped || h.git(t, r.worktree, "rev-parse", branchOf(number)) != local {
 				t.Error("the state of the rebase changed")
 			}
-			testutil.Git(t, r.worktree, "rebase", "--abort")
+			h.git(t, r.worktree, "rebase", "--abort")
 		})
 	}
 }
 
-func gitMayFail(t *testing.T, dir string, args ...string) (string, error) {
+func gitMayFail(t *testing.T, h *host, dir string, args ...string) (string, error) {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), "git", args...) //nolint:gosec // a test helper with fixed programs
 	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), h.env...)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
 
 // A reset would move a detached HEAD and leave the branch where it was.
 func TestPrepareOfADetachedWorktreeAfterAForeignPush(t *testing.T) {
-	remote := testutil.GitRemote(t, "example", "shop")
-	r := newInterruptedRun(t, remote, 300, true)
+	t.Parallel()
+	h := newHost(t)
+	r := newInterruptedRun(t, h, 300, true)
 	r.agentPush()
-	testutil.Git(t, r.worktree, "checkout", "--quiet", "--detach")
+	h.git(t, r.worktree, "checkout", "--quiet", "--detach")
 	r.somebodyElsePushes()
 	before := r.head()
 
 	if _, err := r.prepare(); err == nil || !strings.Contains(err.Error(), "not on this branch") {
 		t.Fatalf("Prepare = %v, want a failure", err)
 	}
-	if r.head() != before || strings.TrimSpace(testutil.Git(t, r.worktree, "rev-parse", branchOf(300))) != before {
+	if r.head() != before || strings.TrimSpace(h.git(t, r.worktree, "rev-parse", branchOf(300))) != before {
 		t.Error("HEAD or the branch moved")
 	}
 }
@@ -279,7 +286,8 @@ func TestPrepareOfADetachedWorktreeAfterAForeignPush(t *testing.T) {
 // The clone of a task can go missing while the mirror keeps the branch as the
 // runner read it last. The new one follows the rules of an existing worktree.
 func TestPrepareOfAMissingWorktree(t *testing.T) {
-	remote := testutil.GitRemote(t, "example", "shop")
+	t.Parallel()
+	h := newHost(t)
 	runnerPushed := func(r *interruptedRun) {
 		if _, err := r.ws.Push(context.Background(), r.in.TaskID, r.in.Branch, "main", nil); err != nil {
 			r.t.Fatal(err)
@@ -333,8 +341,10 @@ func TestPrepareOfAMissingWorktree(t *testing.T) {
 		}, "changed on the remote"},
 	} {
 		number++
+		n := number
 		t.Run(tc.name, func(t *testing.T) {
-			r := newInterruptedRun(t, remote, number, tc.branchPushed)
+			t.Parallel()
+			r := newInterruptedRun(t, h, n, tc.branchPushed)
 			want := tc.run(r)
 			r.loseWorktree()
 
@@ -368,8 +378,9 @@ func TestPrepareOfAMissingWorktree(t *testing.T) {
 }
 
 func TestOwnsRemoteBranchWithoutWorktree(t *testing.T) {
-	remote := testutil.GitRemote(t, "example", "shop")
-	r := newInterruptedRun(t, remote, 500, true)
+	t.Parallel()
+	h := newHost(t)
+	r := newInterruptedRun(t, h, 500, true)
 	if _, err := r.ws.Push(context.Background(), r.in.TaskID, r.in.Branch, "main", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -391,7 +402,7 @@ func (r *interruptedRun) loseWorktree() {
 // remoteHead is the commit of the branch on the remote.
 func (r *interruptedRun) remoteHead() string {
 	r.t.Helper()
-	out := testutil.Git(r.t, r.other, "ls-remote", "origin", "refs/heads/"+r.in.Branch)
+	out := r.host.git(r.t, r.other, "ls-remote", "origin", "refs/heads/"+r.in.Branch)
 	commit, _, _ := strings.Cut(out, "\t")
 	return commit
 }

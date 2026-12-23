@@ -13,7 +13,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/runner/secrets"
-	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 )
 
@@ -25,6 +24,7 @@ const knownValue = "value-of-the-gh-login-of-the-test"
 
 type branch struct {
 	t        *testing.T
+	host     *host
 	ws       *workspace.Workspace
 	id       uuid.UUID
 	worktree string
@@ -33,17 +33,14 @@ type branch struct {
 
 func newBranch(t *testing.T) *branch {
 	t.Helper()
-	remote := testutil.GitRemote(t, "example", "shop")
-	ws, err := workspace.New(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	h := newHost(t)
+	ws := h.workspace(t)
 	id := uuid.New()
 	p, err := ws.Prepare(context.Background(), input(id, 8))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &branch{t: t, ws: ws, id: id, worktree: p.Worktree, remote: remote}
+	return &branch{t: t, host: h, ws: ws, id: id, worktree: p.Worktree, remote: h.remote}
 }
 
 func (b *branch) commit(message string, files map[string]string) {
@@ -57,8 +54,8 @@ func (b *branch) commit(message string, files map[string]string) {
 			b.t.Fatal(err)
 		}
 	}
-	testutil.Git(b.t, b.worktree, "add", "--all")
-	testutil.Git(b.t, b.worktree, "commit", "--quiet", "--allow-empty", "-m", message)
+	b.host.git(b.t, b.worktree, "add", "--all")
+	b.host.git(b.t, b.worktree, "commit", "--quiet", "--allow-empty", "-m", message)
 }
 
 // push pushes and returns the findings of a refusal.
@@ -98,6 +95,7 @@ func one(t *testing.T, got []workspace.Finding, file string, source secrets.Sour
 }
 
 func TestPushRefusesASecretInACommit(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		message string
 		files   map[string]string
@@ -114,6 +112,7 @@ func TestPushRefusesASecretInACommit(t *testing.T) {
 		"looks like git": {"feat: x", map[string]string{"notes": "@@ -1 +1 @@\n+++ b/other\ndiff --git a/x b/x\n" + fakeToken + "\n"}, "notes", secrets.Pattern},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			b := newBranch(t)
 			b.commit(c.message, c.files)
 			one(t, b.push(), c.file, c.source)
@@ -122,6 +121,7 @@ func TestPushRefusesASecretInACommit(t *testing.T) {
 }
 
 func TestPushFindsASecretThatALaterCommitRemovedAndWorksAfterARewrite(t *testing.T) {
+	t.Parallel()
 	b := newBranch(t)
 	b.commit("feat: add", map[string]string{"a.txt": fakeToken + "\n"})
 	b.commit("fix: remove", map[string]string{"a.txt": "clean\n"})
@@ -130,23 +130,24 @@ func TestPushFindsASecretThatALaterCommitRemovedAndWorksAfterARewrite(t *testing
 		t.Error("the commit is not on the remote")
 	}
 
-	testutil.Git(t, b.worktree, "reset", "--soft", "HEAD~2")
+	b.host.git(t, b.worktree, "reset", "--soft", "HEAD~2")
 	b.commit("feat: add", nil)
 	if got := b.push(); got != nil {
 		t.Fatalf("after the rewrite: %+v", got)
 	}
-	if out := testutil.Git(t, b.remote, "log", "--format=%s", "-1", branchOf(8)); strings.TrimSpace(out) != "feat: add" {
+	if out := b.host.git(t, b.remote, "log", "--format=%s", "-1", branchOf(8)); strings.TrimSpace(out) != "feat: add" {
 		t.Fatalf("remote has %q", out)
 	}
 }
 
 func TestPushLetsAnOldFixtureOfTheDefaultBranchPass(t *testing.T) {
+	t.Parallel()
 	b := newBranch(t)
 	// The default branch got a fixture, and the task branch stands on it.
 	b.commit("test: fixture", map[string]string{"fixture.txt": fakeToken + "\nsecond\n"})
-	testutil.Git(t, b.worktree, "push", "--quiet", "origin", "HEAD:main")
-	testutil.Git(t, b.worktree, "fetch", "--quiet", "origin")
-	testutil.Git(t, b.worktree, "mv", "fixture.txt", "moved.txt")
+	b.host.git(t, b.worktree, "push", "--quiet", "origin", "HEAD:main")
+	b.host.git(t, b.worktree, "fetch", "--quiet", "origin")
+	b.host.git(t, b.worktree, "mv", "fixture.txt", "moved.txt")
 	b.commit("refactor: move", map[string]string{"moved.txt": fakeToken + "\nsecond\nthird\n"})
 	if got := b.push(); got != nil {
 		t.Fatalf("findings = %+v", got)
@@ -154,15 +155,17 @@ func TestPushLetsAnOldFixtureOfTheDefaultBranchPass(t *testing.T) {
 }
 
 func TestPushSaysThatACommitTheAgentPushedIsOnGitHub(t *testing.T) {
+	t.Parallel()
 	b := newBranch(t)
 	b.commit("feat: add", map[string]string{"a.txt": fakeToken + "\n"})
-	testutil.Git(t, b.worktree, "push", "--quiet", "origin", branchOf(8))
+	b.host.git(t, b.worktree, "push", "--quiet", "origin", branchOf(8))
 	if f := one(t, b.push(), "a.txt", secrets.Pattern); !f.Published {
 		t.Error("the commit is on the remote")
 	}
 }
 
 func TestPushCheckDoesNotDependOnTheSettingsOfGit(t *testing.T) {
+	t.Parallel()
 	b := newBranch(t)
 	for _, setting := range [][2]string{
 		{"diff.external", "true"},
@@ -177,7 +180,7 @@ func TestPushCheckDoesNotDependOnTheSettingsOfGit(t *testing.T) {
 		{"diff.context", "5"},
 		{"log.diffMerges", "off"},
 	} {
-		testutil.Git(t, b.worktree, "config", setting[0], setting[1])
+		b.host.git(t, b.worktree, "config", setting[0], setting[1])
 	}
 	b.commit("feat: add", map[string]string{".gitattributes": "*.txt diff=hide\n*.dat -diff\n", "a.txt": fakeToken + "\n", "b.dat": knownValue + "\n"})
 	got := b.push()
@@ -187,41 +190,45 @@ func TestPushCheckDoesNotDependOnTheSettingsOfGit(t *testing.T) {
 }
 
 func TestPushReadsWhatAMergeAdded(t *testing.T) {
+	t.Parallel()
 	b := newBranch(t)
-	testutil.Git(t, b.worktree, "branch", "side")
+	b.host.git(t, b.worktree, "branch", "side")
 	b.commit("feat: ours", map[string]string{"a.txt": "a\n"})
-	testutil.Git(t, b.worktree, "switch", "--quiet", "side")
+	b.host.git(t, b.worktree, "switch", "--quiet", "side")
 	b.commit("feat: theirs", map[string]string{"b.txt": "b\n"})
-	testutil.Git(t, b.worktree, "switch", "--quiet", branchOf(8))
-	testutil.Git(t, b.worktree, "merge", "--quiet", "--no-commit", "side")
+	b.host.git(t, b.worktree, "switch", "--quiet", branchOf(8))
+	b.host.git(t, b.worktree, "merge", "--quiet", "--no-commit", "side")
 	b.commit("chore: merge", map[string]string{"a.txt": "a\n" + fakeToken + "\n"})
 	one(t, b.push(), "a.txt", secrets.Pattern)
 }
 
 func TestPushFailsWhenTheCheckFails(t *testing.T) {
+	t.Parallel()
 	b := newBranch(t)
 	b.commit("feat: add", map[string]string{"a.txt": "a\n"})
-	testutil.Git(t, filepath.Join(b.ws.Root(), "mirrors", "example__shop"), "config", "diff.orderFile", "/does/not/exist")
+	b.host.git(t, filepath.Join(b.ws.Root(), "mirrors", "example__shop"), "config", "diff.orderFile", "/does/not/exist")
 	if _, err := b.ws.Push(context.Background(), b.id, branchOf(8), "main", nil); err == nil {
 		t.Fatal("the push went through without the check")
 	}
 }
 
 func TestPushReadsARootCommitWithAnySettingOfGit(t *testing.T) {
+	t.Parallel()
 	b := newBranch(t)
-	testutil.Git(t, b.worktree, "config", "log.showRoot", "false")
+	b.host.git(t, b.worktree, "config", "log.showRoot", "false")
 	// A task branch with a history of its own: its first commit has no parent.
-	testutil.Git(t, b.worktree, "switch", "--quiet", "--orphan", "fresh")
+	b.host.git(t, b.worktree, "switch", "--quiet", "--orphan", "fresh")
 	b.commit("feat: start over", map[string]string{"a.txt": fakeToken + "\n"})
-	testutil.Git(t, b.worktree, "branch", "--quiet", "-M", branchOf(8))
+	b.host.git(t, b.worktree, "branch", "--quiet", "-M", branchOf(8))
 	one(t, b.push(), "a.txt", secrets.Pattern)
 }
 
 func TestPushWithoutAKnownDefaultBranchReadsWhatIsOnNoRemoteBranch(t *testing.T) {
+	t.Parallel()
 	b := newBranch(t)
 	// A fixture that a remote branch holds already is not read again.
 	b.commit("test: old fixture", map[string]string{"old.txt": fakeToken + "\n"})
-	testutil.Git(t, b.worktree, "push", "--quiet", "origin", "HEAD:refs/heads/elsewhere")
+	b.host.git(t, b.worktree, "push", "--quiet", "origin", "HEAD:refs/heads/elsewhere")
 	b.commit("feat: add", map[string]string{"new.txt": knownValue + "\n"})
 
 	set := secrets.NewSet([]secrets.Known{{Value: knownValue, Source: secrets.GitHubLogin}})

@@ -43,8 +43,15 @@ func SigningKey(t *testing.T, dir string) string {
 // Call GitRemote first.
 func SignWith(t *testing.T, key string) {
 	t.Helper()
-	Git(t, filepath.Dir(key), "config", "--global", "user.signingkey", filepath.ToSlash(key))
-	Git(t, filepath.Dir(key), "config", "--global", "gpg.format", "ssh")
+	SignWithEnv(t, nil, key)
+}
+
+// SignWithEnv is SignWith for the git user of GitRemoteEnv, whose variables env
+// holds.
+func SignWithEnv(t *testing.T, env []string, key string) {
+	t.Helper()
+	GitEnv(t, env, filepath.Dir(key), "config", "--global", "user.signingkey", filepath.ToSlash(key))
+	GitEnv(t, env, filepath.Dir(key), "config", "--global", "gpg.format", "ssh")
 }
 
 // GitRemote creates a bare repository with the branch main and one commit, and

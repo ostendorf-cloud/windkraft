@@ -22,6 +22,7 @@ const hostSignOff = "Signed-off-by: Test Runner <runner@example.com>"
 // clone that stands in for everybody else and a host that can sign.
 type rebaseRig struct {
 	t        *testing.T
+	host     *host
 	ws       *workspace.Workspace
 	taskID   uuid.UUID
 	worktree string
@@ -32,13 +33,10 @@ type rebaseRig struct {
 
 func newRebaseRig(t *testing.T) *rebaseRig {
 	t.Helper()
-	remote := testutil.GitRemote(t, "example", "shop")
-	testutil.SignWith(t, testutil.SigningKey(t, t.TempDir()))
-	ws, err := workspace.New(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	r := &rebaseRig{t: t, ws: ws, taskID: uuid.New(), remote: remote, other: filepath.Join(t.TempDir(), "other")}
+	h := newHost(t)
+	testutil.SignWithEnv(t, h.env, testutil.SigningKey(t, t.TempDir()))
+	ws := h.workspace(t)
+	r := &rebaseRig{t: t, host: h, ws: ws, taskID: uuid.New(), remote: h.remote, other: filepath.Join(t.TempDir(), "other")}
 	p, err := ws.Prepare(t.Context(), input(r.taskID, 7))
 	if err != nil {
 		t.Fatal(err)
@@ -49,7 +47,7 @@ func newRebaseRig(t *testing.T) *rebaseRig {
 		t.Fatal(err)
 	}
 	r.head = r.rev(r.remote, branchOf(7))
-	testutil.Git(t, filepath.Dir(r.other), "clone", "--quiet", remote, r.other)
+	h.git(t, filepath.Dir(r.other), "clone", "--quiet", h.remote, r.other)
 	return r
 }
 
@@ -58,31 +56,31 @@ func (r *rebaseRig) commit(dir, file, content string, args ...string) {
 	if err := os.WriteFile(filepath.Join(dir, file), []byte(content), 0o600); err != nil {
 		r.t.Fatal(err)
 	}
-	testutil.Git(r.t, dir, "add", file)
-	testutil.Git(r.t, dir, append([]string{"commit", "--quiet", "-m", "feat: " + file}, args...)...)
+	r.host.git(r.t, dir, "add", file)
+	r.host.git(r.t, dir, append([]string{"commit", "--quiet", "-m", "feat: " + file}, args...)...)
 }
 
 func (r *rebaseRig) rev(dir, ref string) string {
 	r.t.Helper()
-	return strings.TrimSpace(testutil.Git(r.t, dir, "rev-parse", ref))
+	return strings.TrimSpace(r.host.git(r.t, dir, "rev-parse", ref))
 }
 
 // moveBase pushes one commit to main.
 func (r *rebaseRig) moveBase(file, content string) {
 	r.t.Helper()
-	testutil.Git(r.t, r.other, "checkout", "--quiet", "main")
+	r.host.git(r.t, r.other, "checkout", "--quiet", "main")
 	r.commit(r.other, file, content)
-	testutil.Git(r.t, r.other, "push", "--quiet", "origin", "main")
+	r.host.git(r.t, r.other, "push", "--quiet", "origin", "main")
 }
 
 // rebaseElsewhere rebases the branch on the remote onto main, like GitHub does
 // without a signature, and returns the new head.
 func (r *rebaseRig) rebaseElsewhere(args ...string) string {
 	r.t.Helper()
-	testutil.Git(r.t, r.other, "fetch", "--quiet", "origin")
-	testutil.Git(r.t, r.other, "checkout", "--quiet", "-B", branchOf(7), "origin/"+branchOf(7))
-	testutil.Git(r.t, r.other, append([]string{"rebase", "--quiet", "origin/main"}, args...)...)
-	testutil.Git(r.t, r.other, "push", "--quiet", "--force", "origin", branchOf(7))
+	r.host.git(r.t, r.other, "fetch", "--quiet", "origin")
+	r.host.git(r.t, r.other, "checkout", "--quiet", "-B", branchOf(7), "origin/"+branchOf(7))
+	r.host.git(r.t, r.other, append([]string{"rebase", "--quiet", "origin/main"}, args...)...)
+	r.host.git(r.t, r.other, "push", "--quiet", "--force", "origin", branchOf(7))
 	return r.rev(r.remote, branchOf(7))
 }
 
@@ -95,12 +93,12 @@ func (r *rebaseRig) rebase() (string, error) {
 // wantSigned checks every commit of the branch on the remote.
 func (r *rebaseRig) wantSigned() {
 	r.t.Helper()
-	shas := strings.Fields(testutil.Git(r.t, r.remote, "rev-list", "main.."+branchOf(7)))
+	shas := strings.Fields(r.host.git(r.t, r.remote, "rev-list", "main.."+branchOf(7)))
 	if len(shas) == 0 {
 		r.t.Fatal("the branch holds no commit")
 	}
 	for _, sha := range shas {
-		commit := testutil.Git(r.t, r.remote, "cat-file", "commit", sha)
+		commit := r.host.git(r.t, r.remote, "cat-file", "commit", sha)
 		if !strings.Contains(commit, "\ngpgsig ") || strings.Count(commit, hostSignOff) != 1 {
 			r.t.Fatalf("commit is not signed and signed off once:\n%s", commit)
 		}
@@ -119,6 +117,7 @@ func (r *rebaseRig) noCheckout() {
 }
 
 func TestRebaseBranchSignsAndPushes(t *testing.T) {
+	t.Parallel()
 	r := newRebaseRig(t)
 	// A commit that already ends with the sign-off of the host keeps one.
 	r.commit(r.worktree, "more.txt", "more\n", "--signoff")
@@ -142,7 +141,7 @@ func TestRebaseBranchSignsAndPushes(t *testing.T) {
 	if r.rev(r.remote, head+"~2") != r.rev(r.remote, "main") {
 		t.Error("the branch does not sit on the new base")
 	}
-	if got := testutil.Git(t, r.remote, "log", "-1", "--format=%an <%ae>", head+"~1"); strings.TrimSpace(got) != "Alice <alice@example.com>" {
+	if got := r.host.git(t, r.remote, "log", "-1", "--format=%an <%ae>", head+"~1"); strings.TrimSpace(got) != "Alice <alice@example.com>" {
 		t.Errorf("author %q", got)
 	}
 	r.wantSigned()
@@ -154,9 +153,10 @@ func TestRebaseBranchSignsAndPushes(t *testing.T) {
 
 // A secret the agent pushed itself does not go out again with the signed commits.
 func TestRebaseBranchRefusesASecretInACommit(t *testing.T) {
+	t.Parallel()
 	r := newRebaseRig(t)
 	r.commit(r.worktree, "key.txt", "ghp_"+strings.Repeat("a1B2", 9)+"\n")
-	testutil.Git(t, r.worktree, "push", "--quiet", "origin", branchOf(7))
+	r.host.git(t, r.worktree, "push", "--quiet", "origin", branchOf(7))
 	r.head = r.rev(r.remote, branchOf(7))
 	r.moveBase("base.txt", "base\n")
 
@@ -172,6 +172,7 @@ func TestRebaseBranchRefusesASecretInACommit(t *testing.T) {
 }
 
 func TestRebaseBranchRefusesAndChangesNothing(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		setup func(r *rebaseRig)
@@ -180,13 +181,13 @@ func TestRebaseBranchRefusesAndChangesNothing(t *testing.T) {
 		{"a conflict", func(r *rebaseRig) { r.moveBase("feature.txt", "other\n") }, "conflicts"},
 		{"signing fails", func(r *rebaseRig) {
 			r.moveBase("base.txt", "base\n")
-			testutil.SignWith(r.t, filepath.Join(r.t.TempDir(), "missing"))
+			testutil.SignWithEnv(r.t, r.host.env, filepath.Join(r.t.TempDir(), "missing"))
 		}, "git rebase"},
 		{"somebody else pushed", func(r *rebaseRig) {
 			r.moveBase("base.txt", "base\n")
-			testutil.Git(r.t, r.other, "checkout", "--quiet", branchOf(7))
+			r.host.git(r.t, r.other, "checkout", "--quiet", branchOf(7))
 			r.commit(r.other, "foreign.txt", "foreign\n")
-			testutil.Git(r.t, r.other, "push", "--quiet", "origin", branchOf(7))
+			r.host.git(r.t, r.other, "push", "--quiet", "origin", branchOf(7))
 		}, "changed on the remote"},
 		{"uncommitted changes", func(r *rebaseRig) {
 			r.moveBase("base.txt", "base\n")
@@ -200,19 +201,20 @@ func TestRebaseBranchRefusesAndChangesNothing(t *testing.T) {
 		}, "not pushed"},
 		{"an empty commit that is not pushed", func(r *rebaseRig) {
 			r.moveBase("base.txt", "base\n")
-			testutil.Git(r.t, r.worktree, "commit", "--quiet", "--allow-empty", "-m", "chore: note")
+			r.host.git(r.t, r.worktree, "commit", "--quiet", "--allow-empty", "-m", "chore: note")
 		}, "not pushed"},
 		{"a worktree on another branch", func(r *rebaseRig) {
 			r.moveBase("base.txt", "base\n")
-			testutil.Git(r.t, r.worktree, "checkout", "--quiet", "-b", "aside")
+			r.host.git(r.t, r.worktree, "checkout", "--quiet", "-b", "aside")
 		}, "not on the branch"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			r := newRebaseRig(t)
 			tt.setup(r)
 			remote, local := r.rev(r.remote, branchOf(7)), r.rev(r.worktree, "HEAD")
-			status := testutil.Git(t, r.worktree, "status", "--porcelain")
+			status := r.host.git(t, r.worktree, "status", "--porcelain")
 
 			_, err := r.rebase()
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
@@ -227,7 +229,7 @@ func TestRebaseBranchRefusesAndChangesNothing(t *testing.T) {
 			if got := r.rev(r.worktree, "HEAD"); got != local {
 				t.Errorf("the worktree moved from %s to %s", local, got)
 			}
-			if got := testutil.Git(t, r.worktree, "status", "--porcelain"); got != status {
+			if got := r.host.git(t, r.worktree, "status", "--porcelain"); got != status {
 				t.Errorf("status %q, want %q", got, status)
 			}
 			r.noCheckout()
@@ -236,13 +238,11 @@ func TestRebaseBranchRefusesAndChangesNothing(t *testing.T) {
 }
 
 func TestRebaseBranchWithoutWorktree(t *testing.T) {
+	t.Parallel()
 	r := newRebaseRig(t)
 	r.moveBase("base.txt", "base\n")
 	// Another runner directory knows nothing of the task.
-	ws, err := workspace.New(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	ws := r.host.workspace(t)
 	r.ws = ws
 	head, err := r.rebase()
 	if err != nil {
@@ -258,9 +258,11 @@ func TestRebaseBranchWithoutWorktree(t *testing.T) {
 }
 
 func TestRebaseBranchRunsNoHook(t *testing.T) {
+	t.Parallel()
 	// post-checkout runs when the temporary checkout is made, pre-rebase when it is rebased.
 	for _, name := range []string{"post-checkout", "pre-rebase"} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			r := newRebaseRig(t)
 			r.moveBase("base.txt", "base\n")
 			hook := filepath.Join(r.ws.Root(), "mirrors", "example__shop", "hooks", name)
@@ -278,8 +280,10 @@ func TestRebaseBranchRunsNoHook(t *testing.T) {
 }
 
 func TestPrepareTakesOverARebaseMadeElsewhere(t *testing.T) {
+	t.Parallel()
 	for _, signed := range []bool{false, true} {
 		t.Run(map[bool]string{false: "unsigned is signed again", true: "signed stays"}[signed], func(t *testing.T) {
+			t.Parallel()
 			r := newRebaseRig(t)
 			r.moveBase("base.txt", "base\n")
 			args := []string{"--no-gpg-sign"}
@@ -309,6 +313,7 @@ func TestPrepareTakesOverARebaseMadeElsewhere(t *testing.T) {
 // The push of the merge check replaces a rebase made elsewhere, also when the
 // base moved again since.
 func TestRebaseBranchAfterARebaseMadeElsewhere(t *testing.T) {
+	t.Parallel()
 	r := newRebaseRig(t)
 	r.moveBase("base.txt", "base\n")
 	r.head = r.rebaseElsewhere("--no-gpg-sign")
@@ -324,11 +329,12 @@ func TestRebaseBranchAfterARebaseMadeElsewhere(t *testing.T) {
 }
 
 func TestPrepareLeavesForeignWorkToAPerson(t *testing.T) {
+	t.Parallel()
 	r := newRebaseRig(t)
 	r.moveBase("base.txt", "base\n")
 	r.rebaseElsewhere("--no-gpg-sign")
 	r.commit(r.other, "foreign.txt", "foreign\n")
-	testutil.Git(t, r.other, "push", "--quiet", "origin", branchOf(7))
+	r.host.git(t, r.other, "push", "--quiet", "origin", branchOf(7))
 
 	_, err := r.ws.Prepare(t.Context(), input(r.taskID, 7))
 	if err == nil || !strings.Contains(err.Error(), "a person must decide") {
@@ -359,7 +365,7 @@ func (r *rebaseRig) writeUntracked(name string, ignored bool) string {
 		if err := os.WriteFile(exclude, []byte(name+"\n"), 0o600); err != nil {
 			r.t.Fatal(err)
 		}
-		testutil.Git(r.t, r.worktree, "check-ignore", "--quiet", name)
+		r.host.git(r.t, r.worktree, "check-ignore", "--quiet", name)
 	}
 	return path
 }
@@ -380,12 +386,12 @@ var untrackedCases = []struct {
 
 func (r *rebaseRig) moveBaseTo(path string) {
 	r.t.Helper()
-	testutil.Git(r.t, r.other, "checkout", "--quiet", "main")
+	r.host.git(r.t, r.other, "checkout", "--quiet", "main")
 	if err := os.MkdirAll(filepath.Dir(filepath.Join(r.other, path)), 0o700); err != nil {
 		r.t.Fatal(err)
 	}
 	r.commit(r.other, path, "main\n")
-	testutil.Git(r.t, r.other, "push", "--quiet", "origin", "main")
+	r.host.git(r.t, r.other, "push", "--quiet", "origin", "main")
 }
 
 func (r *rebaseRig) wantUntouched(path, head string) {
@@ -399,8 +405,10 @@ func (r *rebaseRig) wantUntouched(path, head string) {
 }
 
 func TestRebaseBranchKeepsUntrackedFiles(t *testing.T) {
+	t.Parallel()
 	for _, tt := range untrackedCases {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			r := newRebaseRig(t)
 			r.moveBaseTo(tt.base)
 			path := r.writeUntracked(tt.untracked, tt.ignored)
@@ -418,8 +426,10 @@ func TestRebaseBranchKeepsUntrackedFiles(t *testing.T) {
 }
 
 func TestPrepareTakeoverKeepsUntrackedFiles(t *testing.T) {
+	t.Parallel()
 	for _, tt := range untrackedCases {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			r := newRebaseRig(t)
 			r.moveBaseTo(tt.base)
 			r.rebaseElsewhere("--no-gpg-sign")
@@ -435,6 +445,7 @@ func TestPrepareTakeoverKeepsUntrackedFiles(t *testing.T) {
 
 // Untracked files that the new base does not write survive the rebase.
 func TestRebaseBranchIgnoresOtherUntrackedFiles(t *testing.T) {
+	t.Parallel()
 	r := newRebaseRig(t)
 	r.moveBaseTo("dir/base.txt")
 	paths := []string{
@@ -455,22 +466,20 @@ func TestRebaseBranchIgnoresOtherUntrackedFiles(t *testing.T) {
 // A runner without the task reads the default branch from the remote: a pull
 // request from the default branch into another one never rewrites it.
 func TestRebaseBranchWithoutRecordKeepsTheDefaultBranch(t *testing.T) {
+	t.Parallel()
 	r := newRebaseRig(t)
-	testutil.Git(t, r.remote, "symbolic-ref", "HEAD", "refs/heads/main")
+	r.host.git(t, r.remote, "symbolic-ref", "HEAD", "refs/heads/main")
 	// release holds a commit that main lacks.
-	testutil.Git(t, r.other, "checkout", "--quiet", "-b", "release", "origin/main")
+	r.host.git(t, r.other, "checkout", "--quiet", "-b", "release", "origin/main")
 	r.commit(r.other, "release.txt", "release\n")
-	testutil.Git(t, r.other, "push", "--quiet", "origin", "release")
+	r.host.git(t, r.other, "push", "--quiet", "origin", "release")
 	r.moveBase("main.txt", "main\n")
 	before := r.rev(r.remote, "main")
 
 	refuse := func(want string) {
 		t.Helper()
-		ws, err := workspace.New(t.TempDir())
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, err = ws.RebaseBranch(t.Context(), workspace.RebaseInput{
+		ws := r.host.workspace(t)
+		_, err := ws.RebaseBranch(t.Context(), workspace.RebaseInput{
 			TaskID: uuid.New(), RepositoryURL: repoURL, Branch: "main", Base: "release", Head: before,
 		})
 		if err == nil || !strings.Contains(err.Error(), want) {
@@ -482,6 +491,6 @@ func TestRebaseBranchWithoutRecordKeepsTheDefaultBranch(t *testing.T) {
 	}
 	refuse("is a base branch")
 	// A remote that names no default branch: nothing is rebased.
-	testutil.Git(t, r.remote, "symbolic-ref", "HEAD", "refs/heads/gone")
+	r.host.git(t, r.remote, "symbolic-ref", "HEAD", "refs/heads/gone")
 	refuse("default branch")
 }

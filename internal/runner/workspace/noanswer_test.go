@@ -12,6 +12,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 )
 
+// Not parallel: ReadBranches reads the environment of this process.
 func TestNoAnswerOfReadBranches(t *testing.T) {
 	testutil.GitRemote(t, "example", "shop")
 	ended, cancel := context.WithCancel(t.Context())
@@ -29,11 +30,9 @@ func TestNoAnswerOfReadBranches(t *testing.T) {
 }
 
 func TestNoAnswerOfCheckPush(t *testing.T) {
-	testutil.GitRemote(t, "example", "shop")
-	ws, err := workspace.New(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	t.Parallel()
+	h := newHost(t)
+	ws := h.workspace(t)
 	if _, err := ws.Prepare(t.Context(), input(uuid.New(), 1)); err != nil {
 		t.Fatal(err)
 	}

@@ -9,31 +9,30 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-
-	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
 )
 
 // A fetch starts the maintenance of git. It must end before the fetch returns:
 // detached, it goes on writing into the mirror outside the lock of the runner.
 func TestMaintenanceOfTheMirrorEndsWithTheFetch(t *testing.T) {
-	remote := testutil.GitRemote(t, "example", "shop")
-	ws := newWorkspace(t)
+	t.Parallel()
+	h := newHost(t)
+	ws := h.workspace(t)
 	in := named(uuid.New(), 61, branchOf(61), false)
 	p, err := ws.Prepare(context.Background(), in)
 	if err != nil {
-		t.Fatalf("Prepare of %s: %v", remote, err)
+		t.Fatalf("Prepare of %s: %v", h.remote, err)
 	}
 
 	// The next fetch finds gc due.
-	testutil.Git(t, p.Mirror, "config", "gc.auto", "1")
+	h.git(t, p.Mirror, "config", "gc.auto", "1")
 	// Without it git 2.56.1 packed nothing here.
-	testutil.Git(t, p.Mirror, "config", "maintenance.strategy", "gc")
+	h.git(t, p.Mirror, "config", "maintenance.strategy", "gc")
 	// git estimates the number of loose objects from the folder objects/17, where
 	// the ids of these contents belong.
 	for _, content := range []string{"loose 134", "loose 331", "loose 1030"} {
 		file := filepath.Join(t.TempDir(), "blob")
 		write(t, file, content)
-		testutil.Git(t, p.Mirror, "hash-object", "-w", "--no-filters", file)
+		h.git(t, p.Mirror, "hash-object", "-w", "--no-filters", file)
 	}
 	loose, err := os.ReadDir(filepath.Join(p.Mirror, "objects", "17"))
 	if err != nil || len(loose) < 3 {
