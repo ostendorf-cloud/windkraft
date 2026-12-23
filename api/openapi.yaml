@@ -4240,7 +4240,7 @@ components:
         reason: { type: string, nullable: true, description: "A fixed code that says why a sign-in failed." }
     Runner:
       type: object
-      required: [id, name, enabled, read_access, connected, capacity, problems, created_at, updated_at]
+      required: [id, name, enabled, read_access, priority, connected, capacity, problems, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         name: { type: string, example: workstation }
@@ -4248,6 +4248,11 @@ components:
         read_access:
           type: boolean
           description: Whether the runs of this runner get a read-only token for this API, in the variable WINDKRAFT_TOKEN.
+        priority:
+          type: integer
+          description: >-
+            The runner priority. When several runners could take a run, the one with the higher number
+            gets it.
         connected: { type: boolean }
         last_seen_at: { type: string, format: date-time, nullable: true }
         version: { type: string, nullable: true, example: 0.1.0 }
@@ -4364,6 +4369,13 @@ components:
         read_access:
           type: boolean
           description: Whether the runs of this runner get a read-only token for this API, in the variable WINDKRAFT_TOKEN.
+        priority:
+          type: integer
+          minimum: -100
+          maximum: 100
+          description: >-
+            The runner priority: when several runners could take a run, the one with the higher number
+            gets it. Left out, a new runner gets 0 and a replace keeps the stored value.
         capacity:
           type: array
           maxItems: 100

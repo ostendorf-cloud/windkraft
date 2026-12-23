@@ -491,6 +491,7 @@
     "builtIn": "Built in, {release}"
   },
   "runners": {
+    "priority": "Runner priority {priority}",
     "state": {
       "disabled": "Disabled",
       "connected": "Connected",
@@ -1047,12 +1048,14 @@
     "edit": {
       "button": "Edit",
       "title": "Edit runner",
-      "description": "Change the name or the slots. A disabled runner finishes the runs it has and takes no new work.",
+      "description": "Change the name, the runner priority or the slots. A disabled runner finishes the runs it has and takes no new work.",
       "submit": "Save",
       "done": "Runner saved"
     },
     "field": {
       "name": "Name",
+      "priority": "Runner priority",
+      "priorityHint": "When several runners are free for a task, the one with the higher number gets it. -100 to 100, 0 is normal.",
       "slots": "Slots",
       "slotsHint": "How many runs of this agent the runner works on at the same time.",
       "slotsFor": "Slots for {type}",

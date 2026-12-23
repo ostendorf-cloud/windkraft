@@ -180,6 +180,7 @@ test.describe('runners', () => {
     const dialog = page.getByRole('dialog', { name: 'New runner' })
     await dialog.getByLabel('Name').fill(name)
     await dialog.getByLabel('Slots for claude').fill('2')
+    await dialog.getByLabel('Runner priority').fill('7')
     await dialog.getByRole('button', { name: 'Create runner' }).click()
 
     const token = page.getByRole('dialog', { name: 'Token of the new runner' })
@@ -190,6 +191,7 @@ test.describe('runners', () => {
     await page.reload()
     const row = page.getByRole('listitem').filter({ hasText: name }).first()
     await expect(row.getByTestId('runner-program-claude')).toContainText('0 of 2 slots')
+    await expect(row).toContainText('Runner priority 7')
     // The token is shown once. The server does not give it again.
     await expect(page.locator('input[value^="wkr_"]')).toHaveCount(0)
 
@@ -207,6 +209,10 @@ test.describe('runners', () => {
     await expect(page.getByText('Runner enabled')).toBeVisible()
     await page.reload()
     await expect(page.getByRole('listitem').filter({ hasText: name }).first()).not.toContainText('Disabled')
+    // The switch wrote the whole runner and kept the priority.
+    await expect(page.getByRole('listitem').filter({ hasText: name }).first()).toContainText(
+      'Runner priority 7',
+    )
 
     // A disabled runner can be deleted. Its entry is gone, also after a reload.
     const entry = page.getByRole('listitem').filter({ hasText: name }).first()

@@ -491,6 +491,7 @@
     "builtIn": "Eingebaut, {release}"
   },
   "runners": {
+    "priority": "Runner-Priorität {priority}",
     "state": {
       "disabled": "Deaktiviert",
       "connected": "Verbunden",
@@ -1047,12 +1048,14 @@
     "edit": {
       "button": "Bearbeiten",
       "title": "Runner bearbeiten",
-      "description": "Ändere Name oder Plätze. Ein deaktivierter Runner führt seine laufenden Läufe zu Ende und nimmt keine neue Arbeit an.",
+      "description": "Ändere Name, Runner-Priorität oder Plätze. Ein deaktivierter Runner führt seine laufenden Läufe zu Ende und nimmt keine neue Arbeit an.",
       "submit": "Speichern",
       "done": "Runner gespeichert"
     },
     "field": {
       "name": "Name",
+      "priority": "Runner-Priorität",
+      "priorityHint": "Sind mehrere Runner für eine Aufgabe frei, bekommt sie der mit der höheren Zahl. -100 bis 100, 0 ist normal.",
       "slots": "Plätze",
       "slotsHint": "Wie viele Läufe dieses Agenten der Runner gleichzeitig bearbeitet.",
       "slotsFor": "Plätze für {type}",

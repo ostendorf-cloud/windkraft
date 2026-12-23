@@ -73,6 +73,8 @@ func (s *Service) RunScheduler(ctx context.Context, interval time.Duration) {
 // runnerState is what a tick knows about a runner.
 type runnerState struct {
 	id uuid.UUID
+	// priority is the runner priority: the higher one gets a run first.
+	priority int32
 	// capacities are the accounts of the runner, each with its slots.
 	capacities []*capacityState
 	// further tells that the runner can use accounts with a login of their own.
@@ -254,7 +256,7 @@ func (t *tick) load(ctx context.Context, q *sqlcgen.Queries) error {
 	t.runners = map[uuid.UUID]*runnerState{}
 	for _, r := range runners {
 		rs := &runnerState{
-			id: r.ID, readAccess: r.ReadAccess, enabled: r.Enabled, lastSeen: r.LastSeenAt,
+			id: r.ID, priority: r.Priority, readAccess: r.ReadAccess, enabled: r.Enabled, lastSeen: r.LastSeenAt,
 			refusedUntil: r.RefusedUntil, notReady: r.NotReadySince != nil,
 			types: map[string]bool{},
 		}
@@ -892,8 +894,9 @@ func (t *tick) optionsOn(p *placement, runners []*runnerState) []option {
 func (ref choiceRef) takes(account string) bool { return ref.account == "" || ref.account == account }
 
 // best picks the option to use: the order of the choices of the step, then the
-// account of the living session of the step, then the most quota left (unknown
-// last), then the name of the account, then the most free slots, then the runner ID.
+// account of the living session of the step, then the highest runner priority,
+// then the most quota left (unknown last), then the name of the account, then the
+// most free slots, then the runner ID.
 func (t *tick) best(opts []option) *option {
 	if len(opts) == 0 {
 		return nil
@@ -909,6 +912,7 @@ func (t *tick) best(opts []option) *option {
 		return cmp.Or(
 			cmp.Compare(a.rank, b.rank),
 			cmp.Compare(last(a), last(b)),
+			cmp.Compare(b.r.priority, a.r.priority),
 			cmp.Compare(b.quota, a.quota),
 			cmp.Compare(a.account, b.account),
 			cmp.Compare(free(b), free(a)),
@@ -1178,7 +1182,8 @@ func deref(s *string) string {
 
 // openChecks binds a runner to the tasks that wait on a check step without a
 // check, after a rebind without a named runner, and opens their check. A check
-// takes no slot, so any connected, enabled and allowed runner will do.
+// takes no slot, so any connected, enabled and allowed runner will do: the one
+// with the highest runner priority, then the lowest ID.
 func (t *tick) openChecks(ctx context.Context, q *sqlcgen.Queries) error {
 	rows, err := q.ListCheckingTasksWithoutCheck(ctx, batch)
 	if err != nil {
@@ -1199,7 +1204,7 @@ func (t *tick) openChecks(ctx context.Context, q *sqlcgen.Queries) error {
 			if w.RunnerID != nil && *w.RunnerID != r.id {
 				continue
 			}
-			if pick == nil || r.id.String() < pick.id.String() {
+			if pick == nil || cmp.Or(cmp.Compare(pick.priority, r.priority), cmp.Compare(r.id.String(), pick.id.String())) < 0 {
 				pick = r
 			}
 		}

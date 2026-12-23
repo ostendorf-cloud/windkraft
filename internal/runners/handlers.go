@@ -127,7 +127,7 @@ func toAPI(r sqlcgen.RunnersPublic, capacities []sqlcgen.RunnerCapacity, connect
 		notReady = &gen.RunnerNotReady{Cause: gen.RunnerNotReadyCause(*r.NotReadyCause), Reason: *r.NotReadyReason, Since: *r.NotReadySince}
 	}
 	return gen.Runner{
-		Id: r.ID, Name: r.Name, Enabled: r.Enabled, ReadAccess: r.ReadAccess,
+		Id: r.ID, Name: r.Name, Enabled: r.Enabled, ReadAccess: r.ReadAccess, Priority: int(r.Priority),
 		Connected: connected, LastSeenAt: r.LastSeenAt, Version: r.Version,
 		AgentTypes: &types, Capacity: capacity, Problems: problems, Refused: refused, NotReady: notReady, Metrics: metrics,
 		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
@@ -275,6 +275,14 @@ func writeCapacities(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, list
 	return nil
 }
 
+func int32Of(n *int) *int32 {
+	if n == nil {
+		return nil
+	}
+	v := int32(*n) //nolint:gosec // The schema limits the runner priority to -100 to 100.
+	return &v
+}
+
 func deref(s *string) string {
 	if s == nil {
 		return ""
@@ -407,7 +415,9 @@ type RegisterParams struct {
 	Name       string
 	Enabled    bool
 	ReadAccess bool
-	Capacity   []gen.RunnerCapacity
+	// Priority is the runner priority. Nil is 0.
+	Priority *int
+	Capacity []gen.RunnerCapacity
 	// StoreOff stores a capacity with 0 slots too. The setup of a host
 	// sets it: the person chose the program and signs in to it before raising the slots.
 	StoreOff bool
@@ -431,7 +441,7 @@ func Register(ctx context.Context, q *sqlcgen.Queries, p RegisterParams) (uuid.U
 		return uuid.Nil, "", fmt.Errorf("lock provider accounts: %w", err)
 	}
 	id, err := q.CreateRunner(ctx, sqlcgen.CreateRunnerParams{
-		Name: p.Name, Enabled: p.Enabled, ReadAccess: p.ReadAccess, TokenHash: hash,
+		Name: p.Name, Enabled: p.Enabled, ReadAccess: p.ReadAccess, TokenHash: hash, Priority: int32Of(p.Priority),
 	})
 	if err != nil {
 		return uuid.Nil, "", fmt.Errorf("create runner: %w", err)
@@ -470,7 +480,7 @@ func (h *Handlers) CreateRunner(ctx context.Context, req gen.CreateRunnerRequest
 	err := db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
 		id, t, err := Register(ctx, q, RegisterParams{
 			Name: req.Body.Name, Enabled: req.Body.Enabled, ReadAccess: req.Body.ReadAccess,
-			Capacity: req.Body.Capacity, NewToken: h.newToken,
+			Priority: req.Body.Priority, Capacity: req.Body.Capacity, NewToken: h.newToken,
 		})
 		if err != nil {
 			return err
@@ -509,6 +519,7 @@ func (h *Handlers) ReplaceRunner(ctx context.Context, req gen.ReplaceRunnerReque
 		}
 		id, err := q.UpdateRunner(ctx, sqlcgen.UpdateRunnerParams{
 			ID: req.RunnerId, Name: req.Body.Name, Enabled: req.Body.Enabled, ReadAccess: req.Body.ReadAccess,
+			Priority: int32Of(req.Body.Priority),
 		})
 		if db.IsNoRows(err) {
 			return problem.ErrNotFound

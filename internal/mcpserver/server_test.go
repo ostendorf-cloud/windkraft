@@ -803,7 +803,7 @@ func TestSignInHintsLeaveOutARunnerThatChecks(t *testing.T) {
 
 func testRunner() gen.Runner {
 	return gen.Runner{
-		Id: runnerID, Name: "workstation", Enabled: true, ReadAccess: true, Connected: true, Problems: []string{},
+		Id: runnerID, Priority: 3, Name: "workstation", Enabled: true, ReadAccess: true, Connected: true, Problems: []string{},
 		Capacity: []gen.RunnerCapacityState{
 			{AgentType: gen.Claude, Slots: 2, Account: ptr("claude-a"), SignIn: gen.RunnerSignIn{State: gen.RunnerSignInStateSignedIn}},
 			{AgentType: gen.Codex, Slots: 1, Account: ptr("codex-b"), SignIn: gen.RunnerSignIn{State: gen.RunnerSignInStateSignedOut}},
@@ -849,7 +849,23 @@ func TestRunnerSetKeepsTheUnnamedFields(t *testing.T) {
 	if body.Capacity[0].Slots != 4 || body.Capacity[1].Slots != 1 {
 		t.Errorf("capacity = %s", c.body)
 	}
-	for _, args := range []map[string]any{{"ref": "workstation"}, {"ref": "workstation", "account": "work"}, {"ref": "workstation", "slots": map[string]any{"claude": 1}, "account": "work"}, {"ref": "workstation", "slots": map[string]any{"gpt": 1}}, {"ref": "workstation", "slots": map[string]any{"claude": 99}}} {
+	if body.Priority == nil || *body.Priority != 3 {
+		t.Errorf("slots alone changed the runner priority: %s", c.body)
+	}
+	// Only the priority, also 0: every slot stays.
+	for _, priority := range []int{0, -100} {
+		if res := callTool(t, cs, "runner_set", map[string]any{"ref": "workstation", "priority": priority}); res.IsError {
+			t.Fatal(text(res))
+		}
+		var only gen.RunnerWrite
+		if err := json.Unmarshal([]byte(f.last().body), &only); err != nil {
+			t.Fatal(err)
+		}
+		if only.Priority == nil || *only.Priority != priority || only.Capacity[0].Slots != 2 || only.Capacity[1].Slots != 1 {
+			t.Errorf("priority %d: %s", priority, f.last().body)
+		}
+	}
+	for _, args := range []map[string]any{{"ref": "workstation"}, {"ref": "workstation", "account": "work"}, {"ref": "workstation", "slots": map[string]any{"claude": 1}, "account": "work"}, {"ref": "workstation", "slots": map[string]any{"gpt": 1}}, {"ref": "workstation", "slots": map[string]any{"claude": 99}}, {"ref": "workstation", "priority": 101}, {"ref": "workstation", "priority": -101}} {
 		before := len(f.calls)
 		if res := callTool(t, cs, "runner_set", args); !res.IsError || len(f.calls) != before {
 			t.Errorf("%v: error %v, %d calls", args, res.IsError, len(f.calls)-before)
@@ -874,7 +890,7 @@ func TestRunnerShowMetricsAndCheck(t *testing.T) {
 	f := &fakeAPI{}
 	cs := connect(t, f)
 	res := callTool(t, cs, "runner_show", map[string]any{"ref": "workstation"})
-	if res.IsError || !strings.Contains(text(res), `"running_sessions"`) || !strings.Contains(text(res), `"signed_out"`) {
+	if res.IsError || !strings.Contains(text(res), `"priority":3`) || !strings.Contains(text(res), `"running_sessions"`) || !strings.Contains(text(res), `"signed_out"`) {
 		t.Errorf("show: %v %s", res.IsError, text(res))
 	}
 	if res := callTool(t, cs, "runner_metrics", map[string]any{"ref": "workstation", "range": "7d"}); res.IsError || f.last().query != "range=7d" {
@@ -898,7 +914,7 @@ func TestRunnerShowMetricsAndCheck(t *testing.T) {
 		t.Errorf("%d posts", posts)
 	}
 	res = callTool(t, cs, "runners_list", map[string]any{})
-	if res.IsError || !strings.Contains(text(res), `"workstation"`) {
+	if res.IsError || !strings.Contains(text(res), `"workstation"`) || !strings.Contains(text(res), `"priority":3`) {
 		t.Errorf("list: %s", text(res))
 	}
 }

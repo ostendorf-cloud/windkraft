@@ -1,25 +1,27 @@
 -- SPDX-License-Identifier: Elastic-2.0
 
 -- name: CreateRunner :one
-INSERT INTO runners (name, enabled, read_access, token_hash)
-VALUES (@name, @enabled, @read_access, @token_hash)
+-- A runner without a priority gets 0.
+INSERT INTO runners (name, enabled, read_access, token_hash, priority)
+VALUES (@name, @enabled, @read_access, @token_hash, COALESCE(sqlc.narg(priority)::int, 0))
 RETURNING id;
 
 -- name: GetRunner :one
-SELECT id, name, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at, read_access, refused_reason, refused_until, not_ready_cause, not_ready_reason, not_ready_since
+SELECT id, name, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at, read_access, refused_reason, refused_until, not_ready_cause, not_ready_reason, not_ready_since, priority
 FROM runners_public
 WHERE id = @id;
 
 -- name: ListRunners :many
-SELECT id, name, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at, read_access, refused_reason, refused_until, not_ready_cause, not_ready_reason, not_ready_since
+SELECT id, name, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at, read_access, refused_reason, refused_until, not_ready_cause, not_ready_reason, not_ready_since, priority
 FROM runners_public
 WHERE (name, id) > (@after_name::text, @after_id::uuid)
 ORDER BY name, id
 LIMIT @page_size::int;
 
 -- name: UpdateRunner :one
+-- Without a priority the stored one stays.
 UPDATE runners
-SET name = @name, enabled = @enabled, read_access = @read_access, updated_at = now()
+SET name = @name, enabled = @enabled, read_access = @read_access, priority = COALESCE(sqlc.narg(priority)::int, priority), updated_at = now()
 WHERE id = @id AND deleted_at IS NULL
 RETURNING id;
 

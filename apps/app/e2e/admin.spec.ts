@@ -537,6 +537,60 @@ test.describe('runners', () => {
     )
   })
 
+  test('a runner gets a runner priority, which the card shows unless it is 0', async ({ page }) => {
+    await page.goto('/en-US/runners')
+    await page.getByRole('button', { name: 'New runner' }).first().click()
+    const dialog = page.getByRole('dialog', { name: 'New runner' })
+    await expect(dialog.getByLabel('Runner priority')).toHaveValue('0')
+    await dialog.getByLabel('Name').fill('strong-box')
+    await dialog.getByLabel('Runner priority').fill('101')
+    await dialog.getByRole('button', { name: 'Create runner' }).click()
+    await expect(dialog.getByText('The value is out of range.')).toBeVisible()
+    await dialog.getByLabel('Runner priority').fill('10')
+    await dialog.getByRole('button', { name: 'Create runner' }).click()
+    await page.getByRole('button', { name: 'I have copied it' }).click()
+
+    const row = page.getByRole('listitem').filter({ hasText: 'strong-box' }).first()
+    await expect(row).toContainText('Runner priority 10')
+    // The switch of the card writes the whole runner, the priority with it.
+    await row.getByRole('switch', { name: 'Enabled' }).click()
+    await expect(page.getByText('Runner disabled')).toBeVisible()
+    await expect(row).toContainText('Runner priority 10')
+
+    await row.getByRole('button', { name: 'Actions for strong-box' }).click()
+    await page.getByRole('menuitem', { name: 'Edit' }).click()
+    const edit = page.getByRole('dialog', { name: 'Edit runner' })
+    await expect(edit.getByLabel('Runner priority')).toHaveValue('10')
+    await edit.getByLabel('Runner priority').fill('-5')
+    await edit.getByRole('button', { name: 'Save' }).click()
+    await expect(row).toContainText('Runner priority -5')
+
+    await row.getByRole('button', { name: 'Actions for strong-box' }).click()
+    await page.getByRole('menuitem', { name: 'Edit' }).click()
+    await edit.getByLabel('Runner priority').fill('0')
+    await edit.getByRole('button', { name: 'Save' }).click()
+    await expect(edit).toBeHidden()
+    await expect(row).not.toContainText('Runner priority')
+  })
+
+  for (const [locale, label] of [
+    ['en-US', 'Runner priority'],
+    ['de-DE', 'Runner-Priorität'],
+  ] as const) {
+    test(`the runner priority fits a phone, ${locale}`, async ({ page }) => {
+      await page.route(`${apiOrigin}/v1/runners?*`, async (route) => {
+        const response = await route.fetch()
+        const body = await response.json()
+        body.items[0].priority = -100
+        await route.fulfill({ response, json: body })
+      })
+      await page.setViewportSize({ width: 360, height: 740 })
+      await page.goto(`/${locale}/runners`)
+      await expect(page.getByText(`${label} -100`)).toBeVisible()
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+    })
+  }
+
   test('the token is replaced after a question and shows once', async ({ page }) => {
     await page.goto('/en-US/runners')
     await choose(page, 'Replace token')

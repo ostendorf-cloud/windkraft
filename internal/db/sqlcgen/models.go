@@ -480,6 +480,7 @@ type Runner struct {
 	NotReadyRepositoryUrl *string
 	NotReadyPush          *bool
 	OutdatedSince         *time.Time
+	Priority              int32
 }
 
 type RunnerCapacity struct {
@@ -557,6 +558,7 @@ type RunnersPublic struct {
 	NotReadyCause  *string
 	NotReadyReason *string
 	NotReadySince  *time.Time
+	Priority       int32
 }
 
 type Session struct {

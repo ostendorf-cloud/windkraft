@@ -25,8 +25,8 @@ func (q *Queries) CountHostsOfRunner(ctx context.Context, runnerID uuid.UUID) (i
 
 const createRunner = `-- name: CreateRunner :one
 
-INSERT INTO runners (name, enabled, read_access, token_hash)
-VALUES ($1, $2, $3, $4)
+INSERT INTO runners (name, enabled, read_access, token_hash, priority)
+VALUES ($1, $2, $3, $4, COALESCE($5::int, 0))
 RETURNING id
 `
 
@@ -35,15 +35,18 @@ type CreateRunnerParams struct {
 	Enabled    bool
 	ReadAccess bool
 	TokenHash  []byte
+	Priority   *int32
 }
 
 // SPDX-License-Identifier: Elastic-2.0
+// A runner without a priority gets 0.
 func (q *Queries) CreateRunner(ctx context.Context, arg CreateRunnerParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, createRunner,
 		arg.Name,
 		arg.Enabled,
 		arg.ReadAccess,
 		arg.TokenHash,
+		arg.Priority,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)
@@ -148,7 +151,7 @@ func (q *Queries) ExistingRunnerIDs(ctx context.Context, ids []uuid.UUID) ([]uui
 }
 
 const getRunner = `-- name: GetRunner :one
-SELECT id, name, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at, read_access, refused_reason, refused_until, not_ready_cause, not_ready_reason, not_ready_since
+SELECT id, name, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at, read_access, refused_reason, refused_until, not_ready_cause, not_ready_reason, not_ready_since, priority
 FROM runners_public
 WHERE id = $1
 `
@@ -172,6 +175,7 @@ func (q *Queries) GetRunner(ctx context.Context, id uuid.UUID) (RunnersPublic, e
 		&i.NotReadyCause,
 		&i.NotReadyReason,
 		&i.NotReadySince,
+		&i.Priority,
 	)
 	return i, err
 }
@@ -377,7 +381,7 @@ func (q *Queries) ListRunnerCapacities(ctx context.Context, runnerIds []uuid.UUI
 }
 
 const listRunners = `-- name: ListRunners :many
-SELECT id, name, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at, read_access, refused_reason, refused_until, not_ready_cause, not_ready_reason, not_ready_since
+SELECT id, name, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at, read_access, refused_reason, refused_until, not_ready_cause, not_ready_reason, not_ready_since, priority
 FROM runners_public
 WHERE (name, id) > ($1::text, $2::uuid)
 ORDER BY name, id
@@ -415,6 +419,7 @@ func (q *Queries) ListRunners(ctx context.Context, arg ListRunnersParams) ([]Run
 			&i.NotReadyCause,
 			&i.NotReadyReason,
 			&i.NotReadySince,
+			&i.Priority,
 		); err != nil {
 			return nil, err
 		}
@@ -757,8 +762,8 @@ func (q *Queries) ShareRunnerIDs(ctx context.Context, ids []uuid.UUID) ([]uuid.U
 
 const updateRunner = `-- name: UpdateRunner :one
 UPDATE runners
-SET name = $1, enabled = $2, read_access = $3, updated_at = now()
-WHERE id = $4 AND deleted_at IS NULL
+SET name = $1, enabled = $2, read_access = $3, priority = COALESCE($4::int, priority), updated_at = now()
+WHERE id = $5 AND deleted_at IS NULL
 RETURNING id
 `
 
@@ -766,14 +771,17 @@ type UpdateRunnerParams struct {
 	Name       string
 	Enabled    bool
 	ReadAccess bool
+	Priority   *int32
 	ID         uuid.UUID
 }
 
+// Without a priority the stored one stays.
 func (q *Queries) UpdateRunner(ctx context.Context, arg UpdateRunnerParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, updateRunner,
 		arg.Name,
 		arg.Enabled,
 		arg.ReadAccess,
+		arg.Priority,
 		arg.ID,
 	)
 	var id uuid.UUID

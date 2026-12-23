@@ -99,6 +99,7 @@ describe('toggleRunner', () => {
 describe('runners', () => {
   const values = {
     name: 'workstation',
+    priority: '0',
     enabled: true,
     readAccess: true,
     slots: { claude: '2', codex: '0', opencode: '0', antigravity: '0' },
@@ -110,6 +111,7 @@ describe('runners', () => {
       name: 'workstation',
       enabled: true,
       read_access: true,
+      priority: 0,
       capacity: [
         { agent_type: 'claude', slots: 2 },
         { agent_type: 'codex', slots: 0 },
@@ -129,9 +131,24 @@ describe('runners', () => {
     )
   })
 
+  it.each(['-100', '-1', '10', '100'])('sends the runner priority %j as a number', (text) => {
+    expect(validateRunner({ ...values, priority: text })).toEqual({})
+    expect(runnerBody({ ...values, priority: text }).priority).toBe(Number(text))
+  })
+
+  it.each(['', '-101', '101', '1.5', 'high'])('refuses %j as the runner priority', (text) => {
+    expect(validateRunner({ ...values, priority: text }).priority).toBe('errors.field.out_of_range')
+  })
+
+  it('keeps the runner priority of a runner it reads back', () => {
+    const runner = { name: 'a', enabled: true, read_access: true, priority: -5, capacity: [] }
+    expect(runnerBody(runnerValues(runner as unknown as Schemas['Runner'])).priority).toBe(-5)
+  })
+
   it('reads the slots of a runner back into the form', () => {
     const runner = {
       name: 'a',
+      priority: 0,
       enabled: false,
       read_access: false,
       capacity: [
