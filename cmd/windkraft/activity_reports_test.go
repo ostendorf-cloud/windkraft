@@ -37,6 +37,16 @@ func activityAPI(t *testing.T) map[string]string {
 				Runners:  []gen.RunnerLoad{{Name: "work\x1b[31mstation", Points: []gen.RunnerLoadPoint{{Start: at, CpuPercent: number(12), Slots: &slots}}}},
 				Accounts: []gen.AccountQuota{{Account: account, Points: []gen.AccountQuotaPoint{{Start: at, LeftPercent: left, Window: "week"}}}},
 			}
+		case "/v1/activity/limits":
+			if req.URL.Query().Has("bucket") {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			reset := at.Add(48 * time.Hour)
+			answer = gen.LimitActivity{Accounts: []gen.AccountLimits{{Account: account, Windows: []gen.LimitWindow{{Window: req.URL.Query().Get("window"), Spans: []gen.LimitSpan{
+				{From: at, To: at.Add(time.Hour), LeftPercent: left, ResetsAt: &reset},
+				{From: at.Add(time.Hour), To: at.Add(2 * time.Hour), LeftPercent: 29},
+			}}}}}}
 		case "/v1/activity/reading":
 			answer = gen.ActivityReading{Findings: []gen.ActivityFinding{
 				{Key: gen.ActivityFindingKeyLimit, HeldSeconds: number(7200), Share: number(0.5), Account: &account, LeftPercent: &left},
@@ -59,6 +69,8 @@ func TestActivityCommands(t *testing.T) {
 		"activity today --time-zone Europe/Berlin": {"2026-12-21 (Europe/Berlin)", "Open", "for the owner", "Canceled today"},
 		"activity tasks --range 7d":                {"Recorded since 2026-12-21 10:00", "RUNNER", "1.25", "Start to done", "OPENED", "not known"},
 		"activity resources":                       {"station", "12%", "-", "claude-a", "30%", "week"},
+		"activity limits --window week":            {"RESETS", "claude-a", "week", "2026-12-21 10:00", "2026-12-21 11:00", "30%", "2026-12-23 10:00", "29%", "-"},
+		"activity limits --window week -o json":    {`"left_percent": 30`, `"window": "week"`},
 		"activity reading":                         {"- Tasks waited 2 h at a limit (50% of the held time). The lowest quota was 30% left on the account claude-a."},
 		"activity reading -o json":                 {`"key": "limit"`},
 		"activity today -o json":                   {`"open": 5`},
@@ -76,7 +88,7 @@ func TestActivityCommands(t *testing.T) {
 			t.Errorf("%s: a control character reached the terminal", args)
 		}
 	}
-	for _, args := range []string{"activity tasks --range 1y", "activity resources --project x", "activity reading --range 2h", "activity today --range 24h"} {
+	for _, args := range []string{"activity tasks --range 1y", "activity resources --project x", "activity reading --range 2h", "activity today --range 24h", "activity limits --range 1y"} {
 		if res := run(t, env, "", strings.Fields(args)...); res.code == 0 {
 			t.Errorf("%s: no error", args)
 		}

@@ -170,6 +170,22 @@ func (c *Client) ResourceActivity(ctx context.Context, r RunReport, now time.Tim
 	return out, err
 }
 
+// LimitActivity reports what was left of each limit of the accounts over time.
+// The report takes the range and the account. An empty window is every limit.
+func (c *Client) LimitActivity(ctx context.Context, r RunReport, window string, now time.Time) (gen.LimitActivity, error) {
+	var out gen.LimitActivity
+	q, err := c.runQuery(ctx, RunReport{Range: r.Range, Account: r.Account}, now)
+	if err != nil {
+		return out, err
+	}
+	q.Del("bucket")
+	if window != "" {
+		q.Set("window", window)
+	}
+	err = c.do(ctx, http.MethodGet, "/activity/limits", q, nil, &out)
+	return out, err
+}
+
 // ActivityReading says what holds the work up in the range.
 func (c *Client) ActivityReading(ctx context.Context, rangeName string, now time.Time) (gen.ActivityReading, error) {
 	var out gen.ActivityReading
