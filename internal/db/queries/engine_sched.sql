@@ -224,11 +224,14 @@ WHERE state = 'needs_attention' AND attention_reason = 'runner_lost' AND runner_
 ORDER BY id
 LIMIT @page_size::int;
 
+-- The newest run is the one written last, as the clock of the database host can
+-- step back. Runs from before the upgrade have write_order 0: they sort below
+-- every newer run and by their times among themselves.
 -- name: LastRunStateOfTask :one
 SELECT r.state FROM runs r
 JOIN sessions s ON s.id = r.session_id
 WHERE s.task_id = @task_id
-ORDER BY r.created_at DESC, r.id DESC
+ORDER BY r.write_order DESC, r.created_at DESC, r.id DESC
 LIMIT 1;
 
 -- The newest run of the step that the agent ended itself, in any of its
@@ -247,7 +250,7 @@ LIMIT 1;
 SELECT r.state FROM runs r
 JOIN sessions s ON s.id = r.session_id
 WHERE s.task_id = @task_id AND r.started_at IS NOT NULL
-ORDER BY r.created_at DESC, r.id DESC
+ORDER BY r.write_order DESC, r.created_at DESC, r.id DESC
 LIMIT 1;
 
 -- The runners that are not ready and that a waiting task waits for: its own

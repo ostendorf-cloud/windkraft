@@ -524,10 +524,13 @@ const lastRunStateOfTask = `-- name: LastRunStateOfTask :one
 SELECT r.state FROM runs r
 JOIN sessions s ON s.id = r.session_id
 WHERE s.task_id = $1
-ORDER BY r.created_at DESC, r.id DESC
+ORDER BY r.write_order DESC, r.created_at DESC, r.id DESC
 LIMIT 1
 `
 
+// The newest run is the one written last, as the clock of the database host can
+// step back. Runs from before the upgrade have write_order 0: they sort below
+// every newer run and by their times among themselves.
 func (q *Queries) LastRunStateOfTask(ctx context.Context, taskID *uuid.UUID) (string, error) {
 	row := q.db.QueryRow(ctx, lastRunStateOfTask, taskID)
 	var state string
@@ -539,7 +542,7 @@ const lastStartedRunStateOfTask = `-- name: LastStartedRunStateOfTask :one
 SELECT r.state FROM runs r
 JOIN sessions s ON s.id = r.session_id
 WHERE s.task_id = $1 AND r.started_at IS NOT NULL
-ORDER BY r.created_at DESC, r.id DESC
+ORDER BY r.write_order DESC, r.created_at DESC, r.id DESC
 LIMIT 1
 `
 
