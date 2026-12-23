@@ -17,17 +17,26 @@ import (
 func TestCursorRoundTrip(t *testing.T) {
 	t.Parallel()
 
-	in := page.Cursor{Name: "Zoë / ünï", ID: uuid.New()}
-	encoded := page.Encode(in)
-	out, err := page.Decode(&encoded)
-	if err != nil {
-		t.Fatalf("Decode: %v", err)
-	}
-	if diff := cmp.Diff(in, out); diff != "" {
-		t.Errorf("cursor mismatch (-want +got):\n%s", diff)
-	}
-	if strings.ContainsAny(encoded, "+/=") {
-		t.Errorf("cursor %q is not URL safe", encoded)
+	for name, value := range map[string]string{
+		"accents and a slash":   "Zoë / ünï",
+		"replacement character": "a\uFFFDb",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			in := page.Cursor{Name: value, ID: uuid.New()}
+			encoded := page.Encode(in)
+			out, err := page.Decode(&encoded)
+			if err != nil {
+				t.Fatalf("Decode: %v", err)
+			}
+			if diff := cmp.Diff(in, out); diff != "" {
+				t.Errorf("cursor mismatch (-want +got):\n%s", diff)
+			}
+			if strings.ContainsAny(encoded, "+/=") {
+				t.Errorf("cursor %q is not URL safe", encoded)
+			}
+		})
 	}
 }
 
@@ -41,7 +50,11 @@ func TestDecodeStartAndGarbage(t *testing.T) {
 	if c, err := page.Decode(&empty); err != nil || c != (page.Cursor{}) {
 		t.Errorf("empty cursor = %+v, %v", c, err)
 	}
-	for _, bad := range []string{"%%%", "bm90IGpzb24", "e30x"} {
+	for _, bad := range []string{
+		"%%%", "bm90IGpzb24", "e30x",
+		"eyJuIjoiYf8ifQ",       // {"n":"a\xff"}: a raw byte that is not UTF-8
+		"eyJuIjoiYVx1MDAwMCJ9", // {"n":"a\u0000"}: a NUL in the name
+	} {
 		_, err := page.Decode(&bad)
 		var e *problem.Error
 		if err == nil || !errorsAs(err, &e) || e.Code != gen.ValidationFailed || e.Fields[0].Field != "cursor" {

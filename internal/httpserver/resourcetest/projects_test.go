@@ -172,6 +172,32 @@ func TestProjectListArchivedAndPagination(t *testing.T) {
 	}
 }
 
+func TestPaginationAfterANameWithTheReplacementCharacter(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	w := e.base()
+	// Three equal names, so the first page ends with one in every collation.
+	// The name stays out of the repository URL.
+	const name = "a\uFFFDb"
+	for _, repo := range []string{"one", "two", "three"} {
+		decode[gen.Project](t, e.do(http.MethodPost, "/projects", map[string]any{
+			"name": name, "repository_url": "https://github.com/example/" + repo, "workflow_id": w.Id,
+		}), http.StatusCreated)
+	}
+
+	count, got := pages(t, e, "/projects", func(rec *httptest.ResponseRecorder) ([]string, *string) {
+		list := decode[gen.ProjectList](t, rec, http.StatusOK)
+		out := make([]string, 0, len(list.Items))
+		for _, p := range list.Items {
+			out = append(out, p.Name)
+		}
+		return out, list.NextCursor
+	})
+	if count != 2 || !slices.Equal(got, []string{name, name, name}) {
+		t.Errorf("pages = %d, names = %q", count, got)
+	}
+}
+
 func TestPaginationWithEqualNamesAndAnInsertBetweenPages(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)

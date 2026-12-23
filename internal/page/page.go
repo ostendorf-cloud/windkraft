@@ -35,12 +35,17 @@ func Decode(raw *string) (Cursor, error) {
 	if err != nil {
 		return Cursor{}, invalidCursor()
 	}
+	// PostgreSQL refuses invalid UTF-8 in text. json.Unmarshal replaces it with
+	// U+FFFD, a valid character, so it is caught in the bytes before.
+	if !utf8.Valid(data) {
+		return Cursor{}, invalidCursor()
+	}
 	var c Cursor
 	if err := json.Unmarshal(data, &c); err != nil {
 		return Cursor{}, invalidCursor()
 	}
-	// PostgreSQL refuses a NUL byte and invalid UTF-8 in text.
-	if strings.ContainsRune(c.Name, 0) || !utf8.ValidString(c.Name) || strings.ContainsRune(c.Name, utf8.RuneError) {
+	// PostgreSQL refuses a NUL byte in text too.
+	if strings.ContainsRune(c.Name, 0) {
 		return Cursor{}, invalidCursor()
 	}
 	return c, nil
