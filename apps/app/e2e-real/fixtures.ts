@@ -97,7 +97,9 @@ export const test = base.extend<Options, WorkerFixtures>({
       // visit. The app handles that answer, the browser still logs it.
       if (message.location().url.endsWith('/me/webhook') && message.text().includes('status of 404')) return
       if (allowStatuses.some((status) => message.text().includes(`status of ${status}`))) return
-      problems.push(message.text())
+      // The text of a failed request does not say which one it was.
+      const { url } = message.location()
+      problems.push(url ? `${message.text()} (${url})` : message.text())
     })
     page.on('pageerror', (error) => problems.push(error.message))
     await use(page)
