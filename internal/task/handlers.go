@@ -95,7 +95,7 @@ func taskList(ctx context.Context, q *sqlcgen.Queries, rows []sqlcgen.Task, next
 	for _, r := range rows {
 		items = append(items, summary(r))
 	}
-	if err := attachDependencies(ctx, q, refs(items)...); err != nil {
+	if err := attachLinks(ctx, q, refs(items)...); err != nil {
 		return gen.ListTasks200JSONResponse{}, err
 	}
 	return gen.ListTasks200JSONResponse{Items: items, NextCursor: next}, nil
@@ -196,7 +196,7 @@ func (h *Handlers) ListSimilarTasks(ctx context.Context, req gen.ListSimilarTask
 			return nil, fmt.Errorf("load project: %w", err)
 		}
 	}
-	items, err := engine.SimilarOpenTasks(ctx, q, req.Params.Title, req.Params.ProjectId)
+	items, err := engine.SimilarTasks(ctx, q, req.Params.Title, req.Params.ProjectId, req.Params.Closed != nil && *req.Params.Closed)
 	if err != nil {
 		return nil, err
 	}
@@ -481,6 +481,24 @@ func (h *Handlers) RetryTask(ctx context.Context, req gen.RetryTaskRequestObject
 		return nil, err
 	}
 	return gen.RetryTask200JSONResponse(t), nil
+}
+
+// ReopenTask starts a canceled task again.
+func (h *Handlers) ReopenTask(ctx context.Context, req gen.ReopenTaskRequestObject) (gen.ReopenTaskResponseObject, error) {
+	u, _ := auth.UserFrom(ctx)
+	var out gen.Task
+	err := h.svc.Do(ctx, func(tx *engine.Tx) error {
+		if err := tx.Reopen(ctx, req.TaskId, u.Login, userID(ctx)); err != nil {
+			return err
+		}
+		var err error
+		out, err = load(ctx, tx.Queries(), req.TaskId)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return gen.ReopenTask200JSONResponse(out), nil
 }
 
 // CancelTask ends a task as canceled.

@@ -79,20 +79,20 @@ Choose exactly one:
 
 # Result
 Write a JSON file at the path in $WINDKRAFT_RESULT_FILE when you are done. Nothing else counts.
-Fields: `outcome` (required, one of the outcomes above), `comment` (required, Markdown, at most 20000 characters, for the person who reads the task), and when your step asks for it: `description`, `questions` (a list of `id`, `title`, `body`, `kind`, which is `text`, `single` or `multiple`, `options`, a list of objects with `label` and an optional `description`, `recommended_options`, a list of labels, and `recommended`), `pull_request_url`, `branch` (the name of the branch of the task as `<type>/<slug>`, only from a step that names it), `new_tasks` (a list of `title`, `description`, `priority`, which is one of `low`, `normal`, `high` or `urgent`; at most 10; `blocked_by`: task numbers, `blocked_by_new`: positions from 0), `blocked_by` (waits for) and `suggestions` (a list of `target`, `title`, `description`; at most 5).
+Fields: `outcome` (required, one of the outcomes above), `comment` (required, Markdown, at most 20000 characters, for the person who reads the task), and when your step asks for it: `description`, `questions` (a list of `id`, `title`, `body`, `kind`, which is `text`, `single` or `multiple`, `options`, a list of objects with `label` and an optional `description`, `recommended_options`, a list of labels, and `recommended`), `pull_request_url`, `branch` (the name of the branch of the task as `<type>/<slug>`, only from a step that names it), `new_tasks` (a list of `title`, `description`, `priority`, which is one of `low`, `normal`, `high` or `urgent`; at most 10; `blocked_by`: task numbers, `blocked_by_new`: positions from 0), `blocked_by` (waits for), `suggestions` (a list of `target`, `title`, `description`; at most 5) and `reports` (`task_number`, `facts`; at most 5).
 Example: {"outcome":"implemented","comment":"What I did and found."}
 
 ## New tasks and suggestions
 
-- Before you return a new task or a suggestion, look for an open task about the same thing. When `WINDKRAFT_TOKEN` is set, ask with the title you would give it, on standard input as below, at most 199 characters. Never quote a title on the command line: the shell runs backticks and `$(...)` in double quotes, and an apostrophe ends single quotes.
+- Before you return a new task or a suggestion, look for a task that already covers the same thing. When `WINDKRAFT_TOKEN` is set, ask with the title you would give it, on standard input as below, at most 199 characters. Never quote a title on the command line: the shell runs backticks and `$(...)` in double quotes, and an apostrophe ends single quotes.
 
 ```sh
-curl -sS -G "$WINDKRAFT_SERVER_URL/v1/tasks/similar" -H "Authorization: Bearer $WINDKRAFT_TOKEN" --data-urlencode "project_id=0199a1b2-0000-7000-8000-000000000001" --data-urlencode title@- <<'TITLE'
+curl -sS -G "$WINDKRAFT_SERVER_URL/v1/tasks/similar" -H "Authorization: Bearer $WINDKRAFT_TOKEN" --data-urlencode "project_id=0199a1b2-0000-7000-8000-000000000001" --data-urlencode closed=true --data-urlencode title@- <<'TITLE'
 <title>
 TITLE
 ```
 
-  Leave `project_id` out for a suggestion, which may go to another project. Read the tasks that look alike. When one covers the same thing, do not file yours: name its number in your comment, with any fact it lacks.
+  Leave `project_id` out for a suggestion, which may go to another project. Read the tasks that look alike. When one covers the same thing, do not file yours: return it in `reports` with the facts it lacks, also when it is canceled (a person said no). A done one in the list is not released yet. When a released fix fails again, file a new task that names the old number.
 - `new_tasks`: when you find work that belongs in this project but not in this task, return it as a new task with a title and a description that a person can understand without this task. Use it sparingly: only for work that is clearly separate and clearly needed. Never split off the work of this task, unless the rules of your step say so.
 - `suggestions`: when you observed a concrete problem with the tool, with the prompt of a step or with a convention skill that made your work worse or harder, return a suggestion. Choose the target: `tool` for windkraft itself, `prompt` for the prompt of a workflow step, `skill` for a convention skill. Name what to change and what you observed that speaks for it, with the step, the file or the output you saw. Do not make a suggestion without such an observation, and do not suggest what you merely prefer.
 - Return neither when you have nothing worth returning. An empty list is the normal case.

@@ -20,6 +20,12 @@ export const codesWithDetail: readonly string[] = [
   'started_anyway',
   'secret_caught',
   'likely_duplicate',
+  'reported_again',
+  'report_added',
+  'report_ignored',
+  'closed_as_duplicate',
+  'duplicate_not_closed',
+  'reopened',
 ]
 
 const attentionPrefix = 'needs_attention.'

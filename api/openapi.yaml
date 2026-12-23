@@ -45,7 +45,8 @@ info:
     | `backlog` | activate, cancel |
     | `active` | defer, cancel, and respond while `step_status` is `waiting_for_person` |
     | `needs_attention` | retry, move, rebind, defer, cancel |
-    | `done`, `canceled` | none |
+    | `canceled` | reopen |
+    | `done` | none |
 
     `Task.actions` lists the actions valid now. An action in another state is
     answered with `invalid_state`. Operator inbox items also allow `escalate`.
@@ -81,7 +82,24 @@ info:
 
     The server ignores `new_tasks` and `suggestions` in the result of a step
     with `skip_for_user_tasks` and notes that in a comment. A triage step
-    cannot create work.
+    cannot create work. It ignores `reports` the same way.
+
+    ## Repeated reports
+
+    An agent that finds something windkraft already knows names the existing
+    task in `reports` of its result, with the facts that task lacks, and files
+    no new one. The server never does this by title. A task takes repeats when
+    its project is not archived and it is in any state but `done`, or `done`
+    and not released: it has no `released_in` and no release of its project was
+    published since it became `done`. In a project without any release it takes
+    them for 7 days. A rejected task takes them too.
+
+    An agent step whose outcome `duplicate` leads to `canceled` closes its task
+    as a duplicate of the task in `duplicate_of`, without a person. A task that
+    other open tasks wait for, that has a pull request or whose branch is
+    pushed is not closed: it goes on to the next step. A report that names a
+    closed duplicate counts on its original, and the reports a task collected
+    move to the original when it closes as a duplicate.
 
     ## Steps
 
@@ -1419,8 +1437,9 @@ paths:
       description: |
         Returns at most 5 open tasks whose title is similar to `title`, the most
         alike first, then the newest. Open tasks are in state `new`, `backlog`,
-        `active` or `needs_attention`. Tasks of archived projects do not count.
-        Only titles are compared. Ask before you create a task.
+        `active` or `needs_attention`. With `closed` the closed tasks that take
+        repeats come too, see "Repeated reports". Tasks of archived projects do
+        not count. Only titles are compared. Ask before you create a task.
       parameters:
         - name: title
           in: query
@@ -1430,6 +1449,10 @@ paths:
           in: query
           description: Only tasks of this project. Without it, all projects.
           schema: { type: string, format: uuid }
+        - name: closed
+          in: query
+          description: Also the `done` and `canceled` tasks that take repeats.
+          schema: { type: boolean, default: false }
       security:
         - session: []
         - token: []
@@ -1679,6 +1702,29 @@ paths:
       operationId: cancelTask
       summary: Cancel a task
       description: Ends the task in `canceled`. A running run is stopped and the workspace on the runner is removed.
+      responses:
+        "200":
+          description: The task.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Task" }
+        default: { $ref: "#/components/responses/Problem" }
+  /tasks/{task_id}/reopen:
+    parameters:
+      - { $ref: "#/components/parameters/TaskId" }
+    post:
+      tags: [tasks]
+      operationId: reopenTask
+      summary: Reopen a canceled task
+      description: |
+        Valid in `canceled`. The visits, failures, approvals, kept questions and
+        the runner of the task are cleared, and a duplicate loses its link to
+        the original. A task of an agent waits at the first human step with
+        `skip_for_user_tasks`. A task of a person, and every task in a workflow
+        without such a step, goes to `backlog` and starts from the beginning
+        when it is activated. The task keeps its workflow revision, its branch
+        and its pull request. A task of an archived project answers
+        `invalid_state`.
       responses:
         "200":
           description: The task.
@@ -3854,7 +3900,7 @@ components:
       enum: [waiting, running, waiting_for_person, checking]
     TaskAction:
       type: string
-      enum: [respond, defer, activate, retry, move, rebind, cancel, escalate, start_anyway]
+      enum: [respond, defer, activate, retry, move, rebind, cancel, escalate, start_anyway, reopen]
     TaskEscalate:
       type: object
       required: [reason]
@@ -3988,7 +4034,7 @@ components:
     TaskSummary:
       type: object
       description: The short form of a task, for lists, the inbox and the board.
-      required: [id, number, project_id, title, priority, state, created_by, initiative_id, target_release, released_in, updated_at, blocked_by]
+      required: [id, number, project_id, title, priority, state, created_by, initiative_id, target_release, released_in, updated_at, blocked_by, report_count]
       properties:
         id: { type: string, format: uuid }
         number:
@@ -4057,6 +4103,11 @@ components:
           type: array
           description: The tasks this task depends on, by number. Empty without dependencies.
           items: { $ref: "#/components/schemas/TaskDependency" }
+        report_count:
+          type: integer
+          minimum: 1
+          description: How often the task was reported. 1 plus the number of different tasks that reported it again.
+          example: 1
     TaskDependency:
       type: object
       description: |
@@ -4086,7 +4137,7 @@ components:
       allOf:
         - { $ref: "#/components/schemas/TaskSummary" }
         - type: object
-          required: [description, ask_level, branch, branch_pushed, actions, created_at, runners_not_ready, blocking, blocked_by_indirect, workflow_id, workflow_revision]
+          required: [description, ask_level, branch, branch_pushed, actions, created_at, runners_not_ready, blocking, blocked_by_indirect, workflow_id, workflow_revision, reports]
           properties:
             workflow_id:
               type: string
@@ -4106,6 +4157,17 @@ components:
                 its project allows. Empty unless the task is `active` and
                 `waiting`.
               items: { $ref: "#/components/schemas/TaskRunnerNotReady" }
+            duplicate_of:
+              allOf:
+                - { $ref: "#/components/schemas/TaskReference" }
+              type: object
+              nullable: true
+              description: The original of a task that was closed as a duplicate.
+            reports:
+              type: array
+              maxItems: 50
+              description: The tasks that reported this task again, newest first.
+              items: { $ref: "#/components/schemas/TaskReporter" }
             blocking:
               type: array
               description: The tasks that depend on this task, by number.
@@ -4181,9 +4243,29 @@ components:
                 An open task of the project with a similar title. Only the
                 answer of `createTask` sets it. The task is created either way.
             created_at: { type: string, format: date-time }
+    TaskReference:
+      type: object
+      description: A task as another task links to it.
+      required: [id, number, project_id, title, state]
+      properties:
+        id: { type: string, format: uuid }
+        number: { type: integer, example: 42 }
+        project_id: { type: string, format: uuid }
+        title: { type: string }
+        state: { $ref: "#/components/schemas/TaskState" }
+    TaskReporter:
+      type: object
+      description: One task that reported another one again.
+      required: [task, duplicate, created_at]
+      properties:
+        task: { $ref: "#/components/schemas/TaskReference" }
+        duplicate:
+          type: boolean
+          description: The task was closed as a duplicate.
+        created_at: { type: string, format: date-time }
     SimilarTask:
       type: object
-      description: An open task with a similar title.
+      description: A task with a similar title.
       required: [id, number, project_id, title, state]
       properties:
         id: { type: string, format: uuid }
@@ -6135,6 +6217,16 @@ components:
           maxItems: 10
           description: Positions in `new_tasks`, counted from 0, of the new tasks this one depends on.
           items: { type: integer, minimum: 0 }
+    TaskReport:
+      type: object
+      description: An existing task that an agent found again.
+      required: [task_number]
+      properties:
+        task_number: { type: integer, minimum: 1, example: 42 }
+        facts:
+          type: string
+          maxLength: 5000
+          description: Markdown. What the task does not say yet. Becomes a comment on it.
     AgentResult:
       type: object
       description: |
@@ -6177,6 +6269,21 @@ components:
           maxItems: 5
           description: See "Suggestions" in the description of the API.
           items: { $ref: "#/components/schemas/Suggestion" }
+        reports:
+          type: array
+          maxItems: 5
+          description: |
+            Existing tasks that the agent found again instead of filing them.
+            See "Repeated reports". An entry that names no task that takes
+            repeats leaves a note with its facts.
+          items: { $ref: "#/components/schemas/TaskReport" }
+        duplicate_of:
+          allOf:
+            - { $ref: "#/components/schemas/TaskReport" }
+          description: |
+            The original of the task. Required with the outcome `duplicate` when
+            that outcome leads to `canceled`, and the result is invalid when the
+            named task takes no repeats. Every other outcome ignores it.
         pull_request_url:
           type: string
           format: uri

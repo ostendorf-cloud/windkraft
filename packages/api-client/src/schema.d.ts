@@ -1013,8 +1013,9 @@ export interface paths {
          * List open tasks with a similar title
          * @description Returns at most 5 open tasks whose title is similar to `title`, the most
          *     alike first, then the newest. Open tasks are in state `new`, `backlog`,
-         *     `active` or `needs_attention`. Tasks of archived projects do not count.
-         *     Only titles are compared. Ask before you create a task.
+         *     `active` or `needs_attention`. With `closed` the closed tasks that take
+         *     repeats come too, see "Repeated reports". Tasks of archived projects do
+         *     not count. Only titles are compared. Ask before you create a task.
          */
         get: operations["listSimilarTasks"];
         put?: never;
@@ -1299,6 +1300,35 @@ export interface paths {
          * @description Ends the task in `canceled`. A running run is stopped and the workspace on the runner is removed.
          */
         post: operations["cancelTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{task_id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reopen a canceled task
+         * @description Valid in `canceled`. The visits, failures, approvals, kept questions and
+         *     the runner of the task are cleared, and a duplicate loses its link to
+         *     the original. A task of an agent waits at the first human step with
+         *     `skip_for_user_tasks`. A task of a person, and every task in a workflow
+         *     without such a step, goes to `backlog` and starts from the beginning
+         *     when it is activated. The task keeps its workflow revision, its branch
+         *     and its pull request. A task of an archived project answers
+         *     `invalid_state`.
+         */
+        post: operations["reopenTask"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3109,7 +3139,7 @@ export interface components {
          */
         StepStatus: "waiting" | "running" | "waiting_for_person" | "checking";
         /** @enum {string} */
-        TaskAction: "respond" | "defer" | "activate" | "retry" | "move" | "rebind" | "cancel" | "escalate" | "start_anyway";
+        TaskAction: "respond" | "defer" | "activate" | "retry" | "move" | "rebind" | "cancel" | "escalate" | "start_anyway" | "reopen";
         TaskEscalate: {
             reason: string;
         };
@@ -3269,6 +3299,11 @@ export interface components {
             updated_at: string;
             /** @description The tasks this task depends on, by number. Empty without dependencies. */
             blocked_by: components["schemas"]["TaskDependency"][];
+            /**
+             * @description How often the task was reported. 1 plus the number of different tasks that reported it again.
+             * @example 1
+             */
+            report_count: number;
         };
         /**
          * @description One task of a dependency. The task that depends on it starts by itself
@@ -3310,6 +3345,10 @@ export interface components {
              *     `waiting`.
              */
             runners_not_ready: components["schemas"]["TaskRunnerNotReady"][];
+            /** @description The original of a task that was closed as a duplicate. */
+            duplicate_of?: components["schemas"]["TaskReference"] | null;
+            /** @description The tasks that reported this task again, newest first. */
+            reports: components["schemas"]["TaskReporter"][];
             /** @description The tasks that depend on this task, by number. */
             blocking: components["schemas"]["TaskDependency"][];
             /**
@@ -3365,7 +3404,26 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
-        /** @description An open task with a similar title. */
+        /** @description A task as another task links to it. */
+        TaskReference: {
+            /** Format: uuid */
+            id: string;
+            /** @example 42 */
+            number: number;
+            /** Format: uuid */
+            project_id: string;
+            title: string;
+            state: components["schemas"]["TaskState"];
+        };
+        /** @description One task that reported another one again. */
+        TaskReporter: {
+            task: components["schemas"]["TaskReference"];
+            /** @description The task was closed as a duplicate. */
+            duplicate: boolean;
+            /** Format: date-time */
+            created_at: string;
+        };
+        /** @description A task with a similar title. */
         SimilarTask: {
             /** Format: uuid */
             id: string;
@@ -5302,6 +5360,13 @@ export interface components {
             /** @description Positions in `new_tasks`, counted from 0, of the new tasks this one depends on. */
             blocked_by_new?: number[];
         };
+        /** @description An existing task that an agent found again. */
+        TaskReport: {
+            /** @example 42 */
+            task_number: number;
+            /** @description Markdown. What the task does not say yet. Becomes a comment on it. */
+            facts?: string;
+        };
         /**
          * @description What an agent writes at the end of a step. The server validates it. A
          *     missing or invalid result fails the run.
@@ -5327,6 +5392,18 @@ export interface components {
             blocked_by?: number[];
             /** @description See "Suggestions" in the description of the API. */
             suggestions?: components["schemas"]["Suggestion"][];
+            /**
+             * @description Existing tasks that the agent found again instead of filing them.
+             *     See "Repeated reports". An entry that names no task that takes
+             *     repeats leaves a note with its facts.
+             */
+            reports?: components["schemas"]["TaskReport"][];
+            /**
+             * @description The original of the task. Required with the outcome `duplicate` when
+             *     that outcome leads to `canceled`, and the result is invalid when the
+             *     named task takes no repeats. Every other outcome ignores it.
+             */
+            duplicate_of?: components["schemas"]["TaskReport"];
             /**
              * Format: uri
              * @description Must be a pull request of the repository of the project, or the result is invalid.
@@ -7136,6 +7213,8 @@ export interface operations {
                 title: string;
                 /** @description Only tasks of this project. Without it, all projects. */
                 project_id?: string;
+                /** @description Also the `done` and `canceled` tasks that take repeats. */
+                closed?: boolean;
             };
             header?: never;
             path?: never;
@@ -7455,6 +7534,29 @@ export interface operations {
         };
     };
     cancelTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The task. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    reopenTask: {
         parameters: {
             query?: never;
             header?: never;

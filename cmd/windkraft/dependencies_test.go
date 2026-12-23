@@ -72,3 +72,26 @@ func TestDependencyCommands(t *testing.T) {
 		}
 	})
 }
+
+func TestReportCommands(t *testing.T) {
+	t.Parallel()
+	f, srv := newFake(t)
+	f.edit = func(task *gen.Task) {
+		task.ReportCount = 2
+		task.Reports = []gen.TaskReporter{{Task: gen.TaskReference{Number: 11, Title: "Task 11", State: gen.TaskStateCanceled}, Duplicate: true}}
+		task.DuplicateOf = &gen.TaskReference{Number: 12, Title: "Task\x1b[2J 12", State: gen.TaskStateBacklog}
+	}
+	r := run(t, envFor(srv), "", "tasks", "show", "42")
+	for _, want := range []string{"reported:", "2 times, again by #11", "duplicate of:", "#12 Task"} {
+		if r.code != 0 || !strings.Contains(r.out, want) {
+			t.Errorf("show lacks %q: %d %q %q", want, r.code, r.out, r.errOut)
+		}
+	}
+	if strings.Contains(r.out, "\x1b") {
+		t.Errorf("show passes a control sequence on: %q", r.out)
+	}
+	r = run(t, envFor(srv), "", "tasks", "reopen", "42")
+	if m, p := lastRequestOf(t, f); r.code != 0 || m != http.MethodPost || p != "/v1/tasks/"+task42.String()+"/reopen" {
+		t.Errorf("code = %d, request = %s %s, err = %q", r.code, m, p, r.errOut)
+	}
+}

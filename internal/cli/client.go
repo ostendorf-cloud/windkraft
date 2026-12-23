@@ -257,9 +257,13 @@ func (c *Client) CreateTask(ctx context.Context, in gen.TaskCreate) (gen.Task, e
 }
 
 // SimilarTasks returns the open tasks with a title similar to title, the most
-// alike first. A nil project means every project.
-func (c *Client) SimilarTasks(ctx context.Context, title string, project *uuid.UUID) ([]gen.SimilarTask, error) {
+// alike first, with closed also the closed ones that take repeats. A nil project
+// means every project.
+func (c *Client) SimilarTasks(ctx context.Context, title string, project *uuid.UUID, closed bool) ([]gen.SimilarTask, error) {
 	query := url.Values{"title": {title}}
+	if closed {
+		query.Set("closed", "true")
+	}
 	if project != nil {
 		query.Set("project_id", project.String())
 	}

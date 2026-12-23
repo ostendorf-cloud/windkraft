@@ -844,6 +844,11 @@ func TestTasksSimilar(t *testing.T) {
 	if r.code != 0 || r.out != "No open task has a similar title.\n" || f.last().URL.Query().Has("project_id") {
 		t.Errorf("similar without a match = %d %q %q", r.code, r.out, r.errOut)
 	}
+	r = run(t, envFor(srv), "", "tasks", "similar", "--closed", "Something else")
+	if r.code != 0 || r.out != "No task has a similar title.\n" || f.last().URL.Query().Get("closed") != "true" {
+		t.Errorf("similar with closed = %d %q %q", r.code, r.out, r.errOut)
+	}
+
 	r = run(t, envFor(srv), "", "tasks", "similar", "Something else", "--output", "json")
 	if r.code != 0 || strings.TrimSpace(r.out) != "[]" {
 		t.Errorf("json = %d %q", r.code, r.out)

@@ -272,7 +272,9 @@
       "moved": "Aufgabe verschoben",
       "rebound": "Aufgabe an den Runner gebunden",
       "canceled": "Aufgabe abgebrochen",
-      "startAnyway": "Trotzdem starten"
+      "startAnyway": "Trotzdem starten",
+      "reopen": "Wieder öffnen",
+      "reopened": "Aufgabe wieder geöffnet"
     },
     "move": {
       "title": "Aufgabe verschieben",
@@ -304,7 +306,7 @@
       "runner_returned": "Der Runner der Aufgabe ist zurück. Die Aufgabe läuft weiter.",
       "runner_released": "Der Runner der Aufgabe ist weg. Sein letzter Lauf hat den Branch gepusht, darum läuft die Aufgabe auf einem anderen Runner weiter.",
       "step_changed": "Der Schritt hat sich geändert, während die Aufgabe dort war. Die Aufgabe hat ihn erneut betreten.",
-      "work_ignored": "Das Ergebnis nannte neue Aufgaben oder Vorschläge. Ein Triage-Schritt kann keine Arbeit anlegen, deshalb wurden sie ignoriert.",
+      "work_ignored": "Das Ergebnis nannte neue Aufgaben, Vorschläge oder Meldungen. Ein Triage-Schritt kann keine Arbeit anlegen, deshalb wurden sie ignoriert.",
       "task_created": "Das Ergebnis hat eine neue Aufgabe angelegt.",
       "suggestion_task": "Ein Vorschlag wurde zu einer Aufgabe.",
       "suggestion_note": "Ein Vorschlag bleibt als Notiz.",
@@ -317,7 +319,13 @@
       "dependency_added": "Der Agent hat eine Abhängigkeit von dieser Aufgabe vorgeschlagen:",
       "dependency_ignored": "Eine vorgeschlagene Abhängigkeit wurde nicht übernommen:",
       "started_anyway": "Trotzdem gestartet, obwohl diese Aufgaben nicht erledigt waren:",
-      "secret_caught": "Der Runner hat in diesem Lauf ein Geheimnis gefunden und zurückgehalten."
+      "secret_caught": "Der Runner hat in diesem Lauf ein Geheimnis gefunden und zurückgehalten.",
+      "reported_again": "Eine andere Aufgabe hat das erneut gefunden:",
+      "report_added": "Das Ergebnis hat diese Aufgabe erneut gemeldet:",
+      "report_ignored": "Eine Meldung wurde nicht gezählt:",
+      "closed_as_duplicate": "Geschlossen als Duplikat von:",
+      "duplicate_not_closed": "Das sieht nach einem Duplikat aus, wurde aber nicht geschlossen:",
+      "reopened": "Wieder geöffnet von:"
     },
     "usage": {
       "title": "Verbrauch",
@@ -2191,5 +2199,11 @@
       "none": "Keine offene Aufgabe passt.",
       "hint": "Wähle die Aufgaben, die zuerst erledigt sein müssen. Diese Aufgabe wartet dann vor der Umsetzung und startet von selbst. Bleibt das Feld leer, wartet sie auf keine Aufgabe."
     }
+  },
+  "reports": {
+    "title": "Wiederholte Meldungen",
+    "duplicateOf": "Duplikat von",
+    "count": "{count}-mal gemeldet",
+    "closed": "Als Duplikat geschlossen"
   }
 }

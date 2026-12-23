@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
@@ -23,8 +24,9 @@ func dependencyOf(id uuid.UUID, number int64, project uuid.UUID, title, state st
 	}
 }
 
-// attachDependencies fills blocked_by of the summaries with one query.
-func attachDependencies(ctx context.Context, q *sqlcgen.Queries, summaries ...*gen.TaskSummary) error {
+// attachLinks fills what the summaries take from other tasks, blocked_by and
+// report_count, with one query each.
+func attachLinks(ctx context.Context, q *sqlcgen.Queries, summaries ...*gen.TaskSummary) error {
 	if len(summaries) == 0 {
 		return nil
 	}
@@ -37,11 +39,20 @@ func attachDependencies(ctx context.Context, q *sqlcgen.Queries, summaries ...*g
 	if err != nil {
 		return fmt.Errorf("list dependencies: %w", err)
 	}
+	counts, err := q.CountReportsOfTasks(ctx, ids)
+	if err != nil {
+		return fmt.Errorf("count reports: %w", err)
+	}
+	reported := map[uuid.UUID]int{}
+	for _, c := range counts {
+		reported[c.TaskID] = int(c.Reporters)
+	}
 	byTask := map[uuid.UUID][]gen.TaskDependency{}
 	for _, r := range rows {
 		byTask[r.TaskID] = append(byTask[r.TaskID], dependencyOf(r.ID, r.Number, r.ProjectID, r.Title, r.State, r.PullRequestUrl, r.CreatedBy, r.Waived))
 	}
 	for _, s := range summaries {
+		s.ReportCount = 1 + reported[s.Id]
 		if d := byTask[s.Id]; d != nil {
 			s.BlockedBy = d
 		}
@@ -123,4 +134,37 @@ func setDependencies(ctx context.Context, tx *engine.Tx, row sqlcgen.Task, list 
 		fields = append(fields, problem.FieldWithDetail("blocked_by", r.Code, detail))
 	}
 	return problem.Invalid(fields...)
+}
+
+// fillReports fills the reports of a task in the full form and the original of
+// a duplicate.
+func fillReports(ctx context.Context, q *sqlcgen.Queries, out *gen.Task) error {
+	counts, err := q.CountReportsOfTasks(ctx, []uuid.UUID{out.Id})
+	if err != nil {
+		return fmt.Errorf("count reports: %w", err)
+	}
+	out.ReportCount = 1
+	for _, c := range counts {
+		out.ReportCount += int(c.Reporters)
+	}
+	rows, err := q.ListReportsOfTask(ctx, out.Id)
+	if err != nil {
+		return fmt.Errorf("list reports: %w", err)
+	}
+	out.Reports = make([]gen.TaskReporter, 0, len(rows))
+	for _, r := range rows {
+		out.Reports = append(out.Reports, gen.TaskReporter{
+			Task:      gen.TaskReference{Id: r.ID, Number: int(r.Number), ProjectId: r.ProjectID, Title: r.Title, State: gen.TaskState(r.State)},
+			Duplicate: r.Duplicate, CreatedAt: r.CreatedAt,
+		})
+	}
+	original, err := q.GetDuplicateOf(ctx, out.Id)
+	if db.IsNoRows(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("load the original: %w", err)
+	}
+	out.DuplicateOf = &gen.TaskReference{Id: original.ID, Number: int(original.Number), ProjectId: original.ProjectID, Title: original.Title, State: gen.TaskState(original.State)}
+	return nil
 }

@@ -1481,12 +1481,14 @@ SELECT t.id, t.number, t.project_id, t.title, t.state, t.step_key, t.pull_reques
 FROM tasks t
 JOIN projects p ON p.id = t.project_id
 WHERE NOT p.archived
-  AND t.state IN ('new', 'backlog', 'active', 'needs_attention')
-  AND ($1::uuid IS NULL OR t.project_id = $1::uuid)
-  AND t.id <> ALL($2::uuid[])
+  AND (t.state IN ('new', 'backlog', 'active', 'needs_attention')
+       OR ($1::boolean AND EXISTS (SELECT 1 FROM tasks_taking_reports r WHERE r.task_id = t.id)))
+  AND ($2::uuid IS NULL OR t.project_id = $2::uuid)
+  AND t.id <> ALL($3::uuid[])
 `
 
 type ListOpenTaskTitlesParams struct {
+	Closed     bool
 	ProjectID  *uuid.UUID
 	ExcludeIds []uuid.UUID
 }
@@ -1501,10 +1503,11 @@ type ListOpenTaskTitlesRow struct {
 	PullRequestUrl *string
 }
 
-// The open tasks whose titles a new title is compared with. A nil project
-// means every project. @exclude_ids must not be NULL.
+// The open tasks whose titles a new title is compared with, with closed also
+// the closed tasks that take repeats. A nil project means every project.
+// @exclude_ids must not be NULL.
 func (q *Queries) ListOpenTaskTitles(ctx context.Context, arg ListOpenTaskTitlesParams) ([]ListOpenTaskTitlesRow, error) {
-	rows, err := q.db.Query(ctx, listOpenTaskTitles, arg.ProjectID, arg.ExcludeIds)
+	rows, err := q.db.Query(ctx, listOpenTaskTitles, arg.Closed, arg.ProjectID, arg.ExcludeIds)
 	if err != nil {
 		return nil, err
 	}

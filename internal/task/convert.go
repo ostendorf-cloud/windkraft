@@ -165,6 +165,9 @@ func load(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (gen.Task, erro
 	if err := fillDependencies(ctx, q, &out); err != nil {
 		return gen.Task{}, err
 	}
+	if err := fillReports(ctx, q, &out); err != nil {
+		return gen.Task{}, err
+	}
 	walks, err := q.GetTaskWorkflow(ctx, t.ID)
 	if err != nil {
 		return gen.Task{}, fmt.Errorf("load the workflow of the task: %w", err)

@@ -416,6 +416,43 @@ func TestATaskOfAnAgentGoesThroughTriage(t *testing.T) {
 	w.waitState(child.Id, "canceled")
 }
 
+func TestTriageClosesADuplicateAndAPersonReopensIt(t *testing.T) {
+	w := newWorld(t, 2)
+	w.script(
+		ok(`{"outcome":"questions","comment":"Asking.","questions":[{"id":"q1","title":"Paging","body":"Which?"}],
+			"new_tasks":[{"title":"Page the list"}]}`),
+		// A triage changes nothing, so its branch is not pushed.
+		agentEntry{Mode: "ok_no_commit", Result: `{"outcome":"duplicate","comment":"Known.","duplicate_of":{"task_number":1,"facts":"Also the order list."}}`},
+	)
+	parent := w.newTask("Add cursor pagination")
+	if parent.Number != 1 {
+		t.Fatalf("the first task is #%d", parent.Number)
+	}
+	var child gen.TaskSummary
+	w.eventually("the duplicate closes", func() bool {
+		for _, it := range get[gen.TaskList](w, "/tasks").Items {
+			if it.Title == "Page the list" {
+				child = it
+			}
+		}
+		return child.State == "canceled"
+	})
+	got := get[gen.Task](w, "/tasks/"+child.Id.String())
+	if got.DuplicateOf == nil || got.DuplicateOf.Id != parent.Id {
+		t.Fatalf("duplicate_of = %+v", got.DuplicateOf)
+	}
+	original := get[gen.Task](w, "/tasks/"+parent.Id.String())
+	if original.ReportCount != 2 || len(original.Reports) != 1 || original.Reports[0].Task.Id != child.Id {
+		t.Errorf("original = %d, %+v", original.ReportCount, original.Reports)
+	}
+
+	post[gen.Task](w, "/tasks/"+child.Id.String()+"/reopen", nil, http.StatusOK)
+	w.waitAt(child.Id, "triage_approval", "waiting_for_person")
+	if n := get[gen.Task](w, "/tasks/"+parent.Id.String()).ReportCount; n != 1 {
+		t.Errorf("count after reopen = %d", n)
+	}
+}
+
 func TestBlockedNeedsAttentionAndRetryResumes(t *testing.T) {
 	w := newWorld(t, 1)
 	w.script(ok(`{"outcome":"blocked","comment":"The repository is empty.","description":"ignored"}`), ok(questionsResult))

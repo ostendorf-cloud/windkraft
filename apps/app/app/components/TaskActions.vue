@@ -76,6 +76,8 @@ const rebind = () =>
 // A held task has this button next to the tasks it waits for.
 const startAnyway = () =>
   run(() => mutations.startAnyway.mutateAsync(id.value), t('dependencies.startedAnyway'), false)
+// Nothing is lost, so it asks no question.
+const reopen = () => run(() => mutations.reopen.mutateAsync(id.value), t('task.action.reopened'), false)
 // The dialog closes by itself. A failure shows as a toast, there is no input to keep.
 const cancel = () => run(() => mutations.cancel.mutateAsync(id.value), t('task.action.canceled'), false)
 </script>
@@ -87,6 +89,9 @@ const cancel = () => run(() => mutations.cancel.mutateAsync(id.value), t('task.a
     </UiButton>
     <UiButton v-if="has('activate')" variant="outline" size="sm" :disabled="busy" @click="activate">
       {{ t('task.action.activate') }}
+    </UiButton>
+    <UiButton v-if="has('reopen')" variant="outline" size="sm" :disabled="busy" @click="reopen">
+      {{ t('task.action.reopen') }}
     </UiButton>
     <UiButton
       v-if="has('start_anyway') && task.state !== 'active'"

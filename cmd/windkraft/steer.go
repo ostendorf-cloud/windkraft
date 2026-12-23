@@ -483,6 +483,20 @@ func (a *app) tasksCancel() *cobra.Command {
 	}
 }
 
+func (a *app) tasksReopen() *cobra.Command {
+	return &cobra.Command{
+		Use:   "reopen <id|number>",
+		Short: "Reopen a canceled task",
+		Long: "Starts a canceled task again. A task of an agent waits for the triage approval, a task of a person goes to the backlog. " +
+			"A duplicate loses its link to the original.",
+		Example: "  windkraft tasks reopen 42",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return a.change(cmd.Context(), args[0], "Reopened", (*cli.Client).ReopenTask)
+		},
+	}
+}
+
 // change finds a task and applies a call that needs nothing more.
 func (a *app) change(ctx context.Context, ref, verb string, call func(*cli.Client, context.Context, uuid.UUID) (gen.Task, error)) error {
 	return a.changeAll(ctx, []string{ref}, verb, func(c *cli.Client, ctx context.Context, id uuid.UUID, _ gen.Task) (gen.Task, error) {

@@ -91,7 +91,7 @@ export function useTaskMutations() {
     onSettled: refresh,
   })
 
-  type Plain = 'defer' | 'activate' | 'retry' | 'cancel' | 'startAnyway'
+  type Plain = 'defer' | 'activate' | 'retry' | 'cancel' | 'startAnyway' | 'reopen'
   function plain(action: Plain) {
     const paths = {
       defer: '/tasks/{task_id}/defer',
@@ -99,6 +99,7 @@ export function useTaskMutations() {
       retry: '/tasks/{task_id}/retry',
       cancel: '/tasks/{task_id}/cancel',
       startAnyway: '/tasks/{task_id}/start-anyway',
+      reopen: '/tasks/{task_id}/reopen',
     } as const
     return useMutation({
       mutation: async (id: string) =>
@@ -190,6 +191,7 @@ export function useTaskMutations() {
     retry: plain('retry'),
     cancel: plain('cancel'),
     startAnyway: plain('startAnyway'),
+    reopen: plain('reopen'),
     acknowledge,
     acknowledgeAll,
     escalate,

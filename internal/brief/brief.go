@@ -47,7 +47,13 @@ const (
 	MaxMergedTasks = 5
 	// MaxTaskTitleChars cuts the title of another task.
 	MaxTaskTitleChars = 120
+	// MaxReports is how many reports of the task the brief shows, the newest.
+	MaxReports = 10
 )
+
+// codeReportedAgain is the code of the system comment that holds the facts of
+// a report, as the engine writes it.
+const codeReportedAgain = "reported_again"
 
 // Outcome is an outcome of the step and where it leads.
 type Outcome struct {
@@ -207,6 +213,9 @@ type Input struct {
 	RecentlyMerged []TaskLine
 	// ProjectID is the project of the task, for the lookup of similar tasks.
 	ProjectID string
+	// Duplicate says that the step has the outcome that closes the task as a
+	// duplicate, so its result names the original.
+	Duplicate bool
 	// Resume is true when the agent continues an earlier session of this step.
 	Resume bool
 }
@@ -231,6 +240,10 @@ type view struct {
 	IsWork      bool
 	TimeLimit   string
 	Back        *ReturnReason
+	// Reported are the newest reports of the task, oldest first.
+	// ReportedLeftOut counts the older ones.
+	Reported        []string
+	ReportedLeftOut int
 	// Asked are the answered rounds that fit, oldest first. Omitted says how
 	// many questions did not.
 	Asked   []round
@@ -353,6 +366,15 @@ func prepare(in Input) view {
 		v.Humans = append(v.Humans, l)
 	}
 	slices.Reverse(v.Humans)
+
+	for _, c := range in.Comments {
+		if c.Kind == "system" && c.Code == codeReportedAgain {
+			v.Reported = append(v.Reported, cut(c.Body, MaxCommentChars))
+		}
+	}
+	if older := len(v.Reported) - MaxReports; older > 0 {
+		v.Reported, v.ReportedLeftOut = v.Reported[older:], older
+	}
 	v.Asked, v.Omitted = fit(in.Rounds)
 	return v
 }

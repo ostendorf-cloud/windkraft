@@ -359,6 +359,10 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, fin R
 		if perr == nil {
 			perr = checkBranchMoved(ctx, q, row.ID, steps, step, result, fin.BranchMoved)
 		}
+		var original *sqlcgen.Task
+		if perr == nil && closesAsDuplicate(step, result.Outcome) {
+			original, perr = originalOfDuplicate(ctx, q, row, result)
+		}
 		var invalid *errInvalidResult
 		if errors.As(perr, &invalid) {
 			f := &failure{kind: "invalid_result", detail: invalid.detail}
@@ -381,7 +385,7 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, fin R
 				return fmt.Errorf("mark the branch as pushed: %w", err)
 			}
 		}
-		return r.applyResult(ctx, tx, row, snap, steps, step, runID, pushed, deref(identity), result)
+		return r.applyResult(ctx, tx, row, snap, steps, step, runID, pushed, deref(identity), result, original)
 	})
 }
 

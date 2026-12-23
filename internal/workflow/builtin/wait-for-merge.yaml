@@ -46,13 +46,23 @@ steps:
 
         1. Read the task title and description. Read the brief for where the task came from: the number of the parent task and, for a suggestion, its target (`tool`, `prompt` or `skill`). Read the comment on the parent task when there is one. Judge the origin as part of the task: a suggestion needs a concrete observation behind it.
         2. Look at the repository: does the described problem exist? Is the work already done, already planned or already covered by an open pull request or issue you can see locally? Is it specific enough to plan?
-        3. Judge three things: is it a real need, is it in scope for this project, is it clear enough to start.
-        4. When another open task must be merged before this one can be done, return its number in `blocked_by` and say why in the comment. The task then waits for it before it is implemented.
-        5. Write your judgment in the comment: one short verdict, then the reasons with the evidence you found (files, lines, commands you ran). Say what is missing when it is unclear.
+        3. Look for a task that already covers it. When `WINDKRAFT_TOKEN` is set, ask with the title of this task, on standard input as below, at most 199 characters. Never quote a title on the command line.
+
+        ```sh
+        curl -sS -G "$WINDKRAFT_SERVER_URL/v1/tasks/similar" -H "Authorization: Bearer $WINDKRAFT_TOKEN" --data-urlencode closed=true --data-urlencode title@- <<'TITLE'
+        <title>
+        TITLE
+        ```
+
+           Read the tasks that look alike, not only their titles. A task is a duplicate only when the other task covers the same problem **and** its solution would settle this one. Related or overlapping work is no duplicate. A canceled task counts too: a person said no. A done task in the list is fixed but not released.
+        4. Judge three things: is it a real need, is it in scope for this project, is it clear enough to start.
+        5. When another open task must be merged before this one can be done, return its number in `blocked_by` and say why in the comment. The task then waits for it before it is implemented.
+        6. Write your judgment in the comment: one short verdict, then the reasons with the evidence you found (files, lines, commands you ran). Say what is missing when it is unclear.
 
         ## Outcome
 
-        - `judged`: whenever you could judge. You only give the judgment. A person approves or rejects the task in the next step.
+        - `judged`: you judged the task and it is no duplicate. You only give the judgment. A person approves or rejects the task in the next step. When in doubt whether it is a duplicate, choose this one.
+        - `duplicate`: another task covers the same problem and its solution would settle this one. Name it in `duplicate_of.task_number` and put every fact it lacks into `duplicate_of.facts`. The task closes without a person.
 
         ## Limits
 
@@ -62,6 +72,8 @@ steps:
     outcomes:
       - key: judged
         to: next
+      - key: duplicate
+        to: canceled
   - key: triage_approval
     name: Triage approval
     type: human

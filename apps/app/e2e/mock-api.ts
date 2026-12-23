@@ -538,6 +538,8 @@ function task(n: number, title: string, extra: Partial<Schemas['Task']>): Schema
     blocked_by: [],
     blocking: [],
     blocked_by_indirect: [],
+    report_count: 1,
+    reports: [],
     actions: ['defer', 'cancel'],
     updated_at: '2026-12-17T09:00:00Z',
     created_at: '2026-12-16T09:00:00Z',
@@ -661,6 +663,11 @@ function fresh(): State {
         'The value of the variable A_VARIABLE_WITH_A_VERY_LONG_NAME_THAT_HAS_NO_PLACE_TO_BREAK_AT_ALL_ANYWHERE of the runner build-01 was in the terminal output. Replace it.',
         'secret_caught',
       ),
+      system(15, '#9: Cache the order list', 'report_added'),
+      system(16, '#99: There is no such task.', 'report_ignored'),
+      system(17, '#3: Plan the export', 'closed_as_duplicate'),
+      system(18, 'Other tasks wait for this one.', 'duplicate_not_closed'),
+      system(19, 'octocat', 'reopened'),
     ],
   }
   // Four tasks belong to the initiative that is being built: one runs, two wait (one on a
@@ -702,8 +709,43 @@ const streams = new Set<ServerResponse>()
 
 const summary = (t: Schemas['Task']): Schemas['TaskSummary'] => {
   const { description: _d, actions: _a, pending_request: _p, created_at: _c, ...rest } = view(t)
-  const { blocking: _b, blocked_by_indirect: _i, ...short } = rest
+  const { blocking: _b, blocked_by_indirect: _i, reports: _r, duplicate_of: _o, ...short } = rest
   return short
+}
+
+// A task as another one links to it.
+const reference = (t: Schemas['Task']): Schemas['TaskReference'] => ({
+  id: t.id,
+  number: t.number,
+  project_id: t.project_id,
+  title: t.title,
+  state: t.state,
+})
+
+// Closes `t` as a duplicate of `original`, as the triage does.
+function closeAsDuplicate(t: Schemas['Task'], original: Schemas['Task']) {
+  Object.assign(t, {
+    state: 'canceled',
+    step_key: 'triage',
+    step_status: null,
+    current_run_id: null,
+    pending_request: null,
+    actions: ['reopen'],
+    duplicate_of: reference(original),
+  })
+  original.reports = [
+    { task: reference(t), duplicate: true, created_at: new Date().toISOString() },
+    ...original.reports,
+  ]
+  original.report_count = original.reports.length + 1
+  ;(state.comments[original.id] ??= []).push({
+    id: id(state.nextId++),
+    task_id: original.id,
+    kind: 'system',
+    code: 'reported_again',
+    body: `#${t.number}: ${t.title}\n\nThe list repeats the last row.`,
+    created_at: new Date().toISOString(),
+  } satisfies Schemas['Comment'])
 }
 
 // A link as the API shows it, with the other task as it is now.
@@ -742,8 +784,14 @@ function view(t: Schemas['Task']): Schemas['Task'] {
       queue.push(l.id)
     }
   }
+  const now = (r: Schemas['TaskReference']) => {
+    const other = findTask(r.id)
+    return other ? reference(other) : r
+  }
   return {
     ...t,
+    duplicate_of: t.duplicate_of ? now(t.duplicate_of) : t.duplicate_of,
+    reports: t.reports.map((r) => ({ ...r, task: now(r.task) })),
     blocked_by: t.blocked_by.map(current),
     blocked_by_indirect: behind,
     blocking: state.tasks.flatMap((other) =>
@@ -899,9 +947,20 @@ function act(t: Schemas['Task'], action: string, input: Record<string, unknown>)
       t.escalation_reason = String(input.reason)
       t.actions = t.actions.filter((a) => a !== 'escalate')
       break
+    case 'reopen': {
+      const original = t.duplicate_of ? findTask(t.duplicate_of.id) : undefined
+      if (original) {
+        original.reports = original.reports.filter((r) => r.task.id !== t.id)
+        original.report_count = original.reports.length + 1
+      }
+      t.duplicate_of = null
+      t.state = 'backlog'
+      t.actions = ['activate', 'cancel']
+      break
+    }
     case 'cancel':
       t.state = 'canceled'
-      t.actions = []
+      t.actions = ['reopen']
       t.pending_request = null
       break
     case 'defer':
@@ -1331,6 +1390,15 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
         blocked_by: by.map((other, index) => link(other, index === 0 ? 'agent' : 'user', false)),
       })
     }
+    response.writeHead(204).end()
+    return
+  }
+  // The triage closed task `again` as a duplicate of the task `of`.
+  const duplicate = /^\/__mock\/duplicate\/([^/]+)$/.exec(url.pathname)
+  if (duplicate && method === 'POST') {
+    const again = findTask(duplicate[1] ?? '')
+    const original = findTask(url.searchParams.get('of') ?? '')
+    if (again && original) closeAsDuplicate(again, original)
     response.writeHead(204).end()
     return
   }

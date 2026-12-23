@@ -78,3 +78,22 @@ describe('systemCommentView', () => {
     ).toBeNull()
   })
 })
+
+describe('the system comments of repeated reports', () => {
+  const codes = [
+    'reported_again',
+    'report_added',
+    'report_ignored',
+    'closed_as_duplicate',
+    'duplicate_not_closed',
+    'reopened',
+  ]
+
+  it.each(codes)('shows the detail of %s below its sentence', (code) => {
+    const key = `task.systemComment.${code}`
+    expect(systemCommentView({ kind: 'system', code, body: '#12: A title' }, has(key))).toEqual({
+      key,
+      detail: '#12: A title',
+    })
+  })
+})

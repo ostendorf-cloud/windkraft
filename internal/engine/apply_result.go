@@ -110,7 +110,7 @@ func chooseBranch(ctx context.Context, q *sqlcgen.Queries, task sqlcgen.Task, pr
 // applyResult applies a valid result of an agent step: the description, the
 // kept questions and the pull request, the new tasks and the suggestions, and
 // the move of the task. A blocked result carries only its comment.
-func (r *ReportsHandler) applyResult(ctx context.Context, tx *Tx, row sqlcgen.Task, snap Task, steps []gen.Step, step gen.Step, runID uuid.UUID, pushed bool, identity string, res gen.AgentResult) error {
+func (r *ReportsHandler) applyResult(ctx context.Context, tx *Tx, row sqlcgen.Task, snap Task, steps []gen.Step, step gen.Step, runID uuid.UUID, pushed bool, identity string, res gen.AgentResult, original *sqlcgen.Task) error {
 	q := tx.Queries()
 	cmd := Command{Kind: CmdOutcome, Outcome: res.Outcome, Comment: res.Comment, RunID: &runID, DiffIdentity: identity}
 
@@ -137,7 +137,20 @@ func (r *ReportsHandler) applyResult(ctx context.Context, tx *Tx, row sqlcgen.Ta
 				return fmt.Errorf("replace description: %w", err)
 			}
 		}
+		var reports []gen.TaskReport
+		if res.Reports != nil && resultSchemaOf(step) != gen.Judgment {
+			reports = *res.Reports
+		}
+		if len(reports) > 0 {
+			// Before the dependencies: the two locks keep one order.
+			if err := q.LockReports(ctx); err != nil {
+				return fmt.Errorf("lock the reports: %w", err)
+			}
+		}
 		if err := r.createWork(ctx, tx, row, step, res); err != nil {
+			return err
+		}
+		if err := r.reportAgain(ctx, tx, row, step, reports); err != nil {
 			return err
 		}
 		if own := wantedByNumber(res.BlockedBy); len(own) > 0 {
@@ -153,6 +166,20 @@ func (r *ReportsHandler) applyResult(ctx context.Context, tx *Tx, row sqlcgen.Ta
 			snap.Dependencies = nil
 			for _, d := range open {
 				snap.Dependencies = append(snap.Dependencies, Dependency{ID: d.ID, Number: d.Number, State: d.State})
+			}
+		}
+		if original != nil {
+			why, err := keptOpen(ctx, q, row, cmd.PullRequestURL, pushed)
+			if err != nil {
+				return err
+			}
+			if why != "" {
+				cmd.FollowNext = true
+				if err := r.note(ctx, tx, row, step, CodeDuplicateNotClosed, withFacts(reference(*original), why)); err != nil {
+					return err
+				}
+			} else if err := r.closeAsDuplicate(ctx, tx, row, *original, step, factsOf(*res.DuplicateOf)); err != nil {
+				return err
 			}
 		}
 	}
@@ -187,19 +214,25 @@ func (r *ReportsHandler) nameBranch(ctx context.Context, tx *Tx, row sqlcgen.Tas
 // createWork creates the tasks and the suggestions of a result. A step with
 // the result schema judgment creates none.
 func (r *ReportsHandler) createWork(ctx context.Context, tx *Tx, parent sqlcgen.Task, step gen.Step, res gen.AgentResult) error {
-	newTasks, suggestions := 0, 0
+	newTasks, suggestions, reports := 0, 0, 0
+	if res.Reports != nil {
+		reports = len(*res.Reports)
+	}
 	if res.NewTasks != nil {
 		newTasks = len(*res.NewTasks)
 	}
 	if res.Suggestions != nil {
 		suggestions = len(*res.Suggestions)
 	}
-	if newTasks+suggestions == 0 {
-		return nil
-	}
 	q := tx.Queries()
 	if resultSchemaOf(step) == gen.Judgment {
-		return r.note(ctx, tx, parent, step, CodeWorkIgnored, "The result named new tasks or suggestions. A step with the result schema judgment cannot create work, so they were ignored.")
+		if newTasks+suggestions+reports == 0 {
+			return nil
+		}
+		return r.note(ctx, tx, parent, step, CodeWorkIgnored, "The result named new tasks, suggestions or reports. A step with the result schema judgment cannot create work, so they were ignored.")
+	}
+	if newTasks+suggestions == 0 {
+		return nil
 	}
 
 	// The tasks of this result are not compared with each other: the parts of a
