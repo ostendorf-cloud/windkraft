@@ -384,16 +384,17 @@ func (h *Handlers) UpdateProviderAccount(ctx context.Context, req gen.UpdateProv
 	if err != nil {
 		return nil, err
 	}
-	// Read after the commit: the budgets are read outside of the transaction.
-	out, err := h.one(ctx, sqlcgen.New(h.pool), name)
-	if err != nil {
-		return nil, err
-	}
+	// Published before the answer is read: the change is stored, also when that fails.
 	if renamed {
 		// Workflows, settings, budgets and usage changed too.
 		h.bus.Publish(events.Event{Kind: events.KindResync})
 	} else {
 		h.bus.Publish(events.Event{Kind: events.KindRunner})
+	}
+	// Read after the commit: the budgets are read outside of the transaction.
+	out, err := h.one(ctx, sqlcgen.New(h.pool), name)
+	if err != nil {
+		return nil, err
 	}
 	return gen.UpdateProviderAccount200JSONResponse(out), nil
 }

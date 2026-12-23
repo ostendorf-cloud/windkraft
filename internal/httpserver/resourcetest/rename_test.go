@@ -18,6 +18,8 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
+	"github.com/ostendorf-cloud/windkraft/internal/provideraccounts"
+	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
 // namingRows counts the rows of every place that holds the name of an account.
@@ -161,6 +163,48 @@ func TestRenameAccountRefused(t *testing.T) {
 		t.Errorf("account = %+v", got)
 	}
 	decode[gen.ProviderAccount](t, e.patchAccount("ultra", map[string]any{"name": "claude"}), http.StatusOK)
+}
+
+// A name that only an old run still uses is not given to another account.
+func TestRenameAccountRefusesANameOfOldRuns(t *testing.T) {
+	t.Parallel()
+	e, project, _ := reportsEnv(t)
+	_, start := e.running(project.Id)
+	e.finishRun(start.RunID, okResult("done"))
+	// The account is removed, and only its run is left with the name.
+	e.exec("UPDATE runner_capacities SET account = NULL")
+	e.exec("UPDATE sessions SET account = ''")
+	e.exec("DELETE FROM provider_accounts WHERE name = 'personal'")
+	e.newAccount("claude")
+	p := expectProblem(t, e.patchAccount("claude", map[string]any{"name": "personal"}), http.StatusBadRequest, gen.ValidationFailed)
+	expectField(t, p, "name", gen.NameInHistory)
+}
+
+// A rename that committed is announced, also when the answer cannot be read,
+// for example because the client went away.
+func TestRenameAccountIsAnnouncedWhenTheAnswerFails(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.newAccount("claude")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	// The clock is read first when the answer is read: the client is gone from then on.
+	h := provideraccounts.NewHandlers(e.pool, e.bus, func() time.Time {
+		cancel()
+		return time.Now()
+	})
+	stream := e.bus.Subscribe(t.Context())
+	name := "ultra"
+	_, err := h.UpdateProviderAccount(ctx, gen.UpdateProviderAccountRequestObject{Name: "claude", Body: &gen.ProviderAccountPatch{Name: &name}})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("UpdateProviderAccount = %v, want the answer to fail", err)
+	}
+	if n := e.countRows("SELECT count(*) FROM provider_accounts WHERE name = 'ultra'"); n != 1 {
+		t.Fatal("the rename is not stored")
+	}
+	if ev := recv(t, stream, "an event"); ev.Kind != events.KindResync {
+		t.Errorf("event = %s", ev.Kind)
+	}
 }
 
 func TestRenameAccountWhileItRuns(t *testing.T) {
@@ -313,6 +357,28 @@ func TestSavesWaitForARename(t *testing.T) {
 			expectField(t, expectProblem(t, rec, http.StatusBadRequest, gen.ValidationFailed), c.field, c.code)
 		})
 	}
+	t.Run("copy", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t)
+		e.newAccount("claude")
+		source := decode[gen.Workflow](t, e.do(http.MethodPost, "/workflows", flowOf("flow", "claude", "claude")), http.StatusCreated)
+		rename := func(q *sqlcgen.Queries) error {
+			if err := accounts(q); err != nil {
+				return err
+			}
+			if err := q.RenameProviderAccount(context.Background(), sqlcgen.RenameProviderAccountParams{OldName: "claude", NewName: "ultra"}); err != nil {
+				return err
+			}
+			return workflow.RenameAccount(context.Background(), q, "claude", "ultra")
+		}
+		rec := e.behind(rename, func() *httptest.ResponseRecorder {
+			return e.do(http.MethodPost, "/workflows/"+source.Id.String()+"/copy", nil)
+		}, "")
+		copied := decode[gen.Workflow](t, rec, http.StatusCreated)
+		if got := *copied.Steps[0].Agent.Run.Account; got != "ultra" {
+			t.Errorf("the copy names %s", got)
+		}
+	})
 	t.Run("budgets", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t)

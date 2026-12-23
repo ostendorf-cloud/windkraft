@@ -29,6 +29,10 @@ func originOf(w sqlcgen.GetWorkflowRow) *gen.WorkflowOrigin {
 func (h *Handlers) CopyWorkflow(ctx context.Context, req gen.CopyWorkflowRequestObject) (gen.CopyWorkflowResponseObject, error) {
 	var out gen.Workflow
 	err := db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
+		// Before the source is read: the copy stores the names its choices have now.
+		if err := lockAccounts(ctx, q); err != nil {
+			return err
+		}
 		source, err := q.GetWorkflow(ctx, req.WorkflowId)
 		if db.IsNoRows(err) {
 			return problem.ErrNotFound
