@@ -376,7 +376,10 @@
       "entry": "Round {round}: {from} sent it back to {to}",
       "redChecks": "Red checks: {checks}",
       "comment": "Show the comment"
-    }
+    },
+    "mergeHeld": "Merge held since {time}: the default branch is red.",
+    "mergeHeldProject": "Show the project",
+    "createdBySystem": "Created by windkraft"
   },
   "inbox": {
     "titleWithCount": "Inbox ({count})",
@@ -875,6 +878,26 @@
     "restore": {
       "button": "Restore",
       "done": "Project restored"
+    },
+    "branch": {
+      "state": {
+        "red": "Red",
+        "pending": "Checks are running",
+        "green": "Green",
+        "unknown": "No checks",
+        "no_access": "No access"
+      },
+      "noAccess": "The GitHub App is not installed on this repository, so no merge is held.",
+      "error": "The last look at the branch failed: {error}",
+      "held": "Merges are held since {time} because a check of the default branch failed.",
+      "lifted": "The hold was lifted at {time}. Merges go on, and a new hold starts when another check fails, or when one fails after the branch was green.",
+      "redChecks": "Failed checks",
+      "repair": "Repair task {number}",
+      "lift": "Lift hold",
+      "liftTitle": "Lift the hold of {name}?",
+      "liftText": "Merges go on although the default branch is red. This cannot be taken back for this hold.",
+      "liftConfirm": "Lift hold",
+      "liftDone": "Hold lifted"
     }
   },
   "workflow": {
@@ -1500,7 +1523,8 @@
       "secret_runner_token": "Secret caught: replace the runner token of {runner}",
       "secret_variable": "Secret caught: replace {name} on {runner}",
       "secret_pattern": "Secret caught on {runner}: {name}, from a login windkraft does not know",
-      "grouped": "{count} new notifications"
+      "grouped": "{count} new notifications",
+      "default_branch_red": "Default branch is red: task {number} repairs it"
     },
     "cause": {
       "login": "git sign-in failed",

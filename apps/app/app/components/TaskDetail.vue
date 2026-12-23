@@ -246,6 +246,9 @@ const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
         <dd class="flex flex-wrap items-center gap-2">
           <TaskStateBadge :state="task.state" />
           <UiBadge v-if="suggestion" variant="secondary">{{ suggestion }}</UiBadge>
+          <UiBadge v-if="task.created_by === 'system'" variant="secondary">
+            {{ t('task.createdBySystem') }}
+          </UiBadge>
         </dd>
         <template v-if="task.step_key">
           <dt class="text-muted-foreground">{{ t('task.field.step') }}</dt>
@@ -275,6 +278,12 @@ const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
           </dd>
           <dd v-if="task.check_limited_until" class="col-start-2 text-sm text-muted-foreground" role="status">
             {{ t('task.checkLimited', { time: format.time(task.check_limited_until) }) }}
+          </dd>
+          <dd v-if="task.merge_held_since" class="col-start-2 text-sm text-muted-foreground" role="status">
+            {{ t('task.mergeHeld', { time: format.dateTime(task.merge_held_since) }) }}
+            <NuxtLink :to="localePath('/projects')" class="text-primary underline underline-offset-4">
+              {{ t('task.mergeHeldProject') }}
+            </NuxtLink>
           </dd>
         </template>
         <dt class="text-muted-foreground">

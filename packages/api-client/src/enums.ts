@@ -147,6 +147,7 @@ export const notificationReasons = listOf<Schemas['NotificationReason']>({
   runner_not_ready: true,
   secret_caught: true,
   grouped: true,
+  default_branch_red: true,
 })
 
 export const runnerNotReadyCauses = listOf<Schemas['RunnerNotReadyCause']>({
@@ -227,6 +228,14 @@ export const incomingStates = listOf<Schemas['IncomingState']>({
   waiting: true,
   started: true,
   ignored: true,
+})
+
+export const defaultBranchStates = listOf<Schemas['DefaultBranchState']>({
+  red: true,
+  pending: true,
+  green: true,
+  unknown: true,
+  no_access: true,
 })
 
 export const stepTypes = listOf<Schemas['StepType']>({

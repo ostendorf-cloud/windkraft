@@ -11,7 +11,8 @@
       "secret_runner_token": "Geheimnis abgefangen: ersetze das Runner-Token von {runner}",
       "secret_variable": "Geheimnis abgefangen: ersetze {name} auf {runner}",
       "secret_pattern": "Geheimnis auf {runner} abgefangen: {name}, aus einem Login, den windkraft nicht kennt",
-      "grouped": "{count} neue Benachrichtigungen"
+      "grouped": "{count} neue Benachrichtigungen",
+      "default_branch_red": "Standard-Branch ist rot: Aufgabe {number} repariert ihn"
     },
     "causes": {
       "login": "Git-Anmeldung fehlgeschlagen",
@@ -37,7 +38,8 @@
       "secret_runner_token": "Secret caught: replace the runner token of {runner}",
       "secret_variable": "Secret caught: replace {name} on {runner}",
       "secret_pattern": "Secret caught on {runner}: {name}, from a login windkraft does not know",
-      "grouped": "{count} new notifications"
+      "grouped": "{count} new notifications",
+      "default_branch_red": "Default branch is red: task {number} repairs it"
     },
     "causes": {
       "login": "git sign-in failed",

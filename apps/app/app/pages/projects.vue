@@ -45,6 +45,26 @@ const archiveOpen = computed({
 })
 const busy = ref(false)
 
+const lifting = ref<Schemas['Project'] | null>(null)
+const liftOpen = computed({
+  get: () => lifting.value !== null,
+  set: (value: boolean) => {
+    if (!value) lifting.value = null
+  },
+})
+
+async function lift(project: Schemas['Project']) {
+  busy.value = true
+  try {
+    await mutations.liftMergeHold.mutateAsync(project.id)
+    notify.success(t('project.branch.liftDone'))
+  } catch (error) {
+    notify.failure(error)
+  } finally {
+    busy.value = false
+  }
+}
+
 async function setArchived(project: Schemas['Project'], value: boolean) {
   busy.value = true
   try {
@@ -86,7 +106,7 @@ async function setArchived(project: Schemas['Project'], value: boolean) {
     <ul class="flex flex-col gap-2">
       <li v-for="project in items" :key="project.id">
         <UiItem variant="outline" size="sm">
-          <UiItemContent>
+          <UiItemContent class="min-w-0">
             <UiItemTitle>{{ project.name }}</UiItemTitle>
             <UiItemDescription>{{ project.repository_url }}</UiItemDescription>
             <p class="text-sm text-muted-foreground">
@@ -97,6 +117,13 @@ async function setArchived(project: Schemas['Project'], value: boolean) {
                   : t('project.runnerCount', { count: project.runner_ids.length }, project.runner_ids.length)
               }}
             </p>
+            <ProjectDefaultBranch
+              v-if="project.default_branch_checks"
+              :checks="project.default_branch_checks"
+              :branch="project.default_branch"
+              :busy="busy"
+              @lift="lifting = project"
+            />
           </UiItemContent>
           <UiItemActions>
             <UiButton as-child variant="outline" size="sm">
@@ -132,6 +159,15 @@ async function setArchived(project: Schemas['Project'], value: boolean) {
     />
     <template #dialogs>
       <ProjectDialog v-model:open="creating" />
+      <ConfirmDialog
+        v-model:open="liftOpen"
+        :title="t('project.branch.liftTitle', { name: lifting?.name ?? '' })"
+        :description="t('project.branch.liftText')"
+        :confirm-label="t('project.branch.liftConfirm')"
+        :cancel-label="t('dialog.cancel')"
+        :busy="busy"
+        @confirm="lifting && lift(lifting)"
+      />
       <ProjectDialog v-if="editing" :key="editing.id" v-model:open="editOpen" :project="editing" />
       <ConfirmDialog
         v-model:open="archiveOpen"

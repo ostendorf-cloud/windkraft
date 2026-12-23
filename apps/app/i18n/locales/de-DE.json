@@ -376,7 +376,10 @@
       "entry": "Runde {round}: {from} hat sie an {to} zurückgeschickt",
       "redChecks": "Rote Prüfungen: {checks}",
       "comment": "Kommentar anzeigen"
-    }
+    },
+    "mergeHeld": "Merge seit {time} angehalten: Der Standard-Branch ist rot.",
+    "mergeHeldProject": "Projekt anzeigen",
+    "createdBySystem": "Von windkraft angelegt"
   },
   "inbox": {
     "titleWithCount": "Posteingang ({count})",
@@ -875,6 +878,26 @@
     "restore": {
       "button": "Wiederherstellen",
       "done": "Projekt wiederhergestellt"
+    },
+    "branch": {
+      "state": {
+        "red": "Rot",
+        "pending": "Checks laufen",
+        "green": "Grün",
+        "unknown": "Keine Checks",
+        "no_access": "Kein Zugriff"
+      },
+      "noAccess": "Die GitHub App ist in diesem Repository nicht installiert, deshalb wird kein Merge angehalten.",
+      "error": "Der letzte Blick auf den Branch ist fehlgeschlagen: {error}",
+      "held": "Merges sind seit {time} angehalten, weil ein Check des Standard-Branches fehlgeschlagen ist.",
+      "lifted": "Die Sperre wurde um {time} aufgehoben. Merges laufen weiter, eine neue Sperre beginnt, wenn ein anderer Check fehlschlägt oder einer fehlschlägt, nachdem der Branch grün war.",
+      "redChecks": "Fehlgeschlagene Checks",
+      "repair": "Reparatur-Aufgabe {number}",
+      "lift": "Sperre aufheben",
+      "liftTitle": "Sperre von {name} aufheben?",
+      "liftText": "Merges laufen weiter, obwohl der Standard-Branch rot ist. Für diese Sperre lässt sich das nicht zurücknehmen.",
+      "liftConfirm": "Sperre aufheben",
+      "liftDone": "Sperre aufgehoben"
     }
   },
   "workflow": {
@@ -1500,7 +1523,8 @@
       "secret_runner_token": "Geheimnis abgefangen: ersetze das Runner-Token von {runner}",
       "secret_variable": "Geheimnis abgefangen: ersetze {name} auf {runner}",
       "secret_pattern": "Geheimnis auf {runner} abgefangen: {name}, aus einem Login, den windkraft nicht kennt",
-      "grouped": "{count} neue Benachrichtigungen"
+      "grouped": "{count} neue Benachrichtigungen",
+      "default_branch_red": "Standard-Branch ist rot: Aufgabe {number} repariert ihn"
     },
     "cause": {
       "login": "Git-Anmeldung fehlgeschlagen",

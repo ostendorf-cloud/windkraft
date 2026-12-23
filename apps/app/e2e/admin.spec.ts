@@ -150,6 +150,74 @@ test.describe('projects', () => {
   })
 })
 
+test.describe('a red default branch', () => {
+  const word = 'unbroken'.repeat(30)
+
+  /** Gives the first project a hold: the mock data has none. The lift marks it. */
+  async function hold(page: Page) {
+    const state = { lifted: null as string | null }
+    await page.route(`${apiOrigin}/v1/projects?*`, async (route) => {
+      const response = await route.fetch()
+      const body = await response.json()
+      body.items[0].default_branch_checks = {
+        state: 'red',
+        head_sha: '0'.repeat(40),
+        checked_at: '2026-01-01T00:00:00Z',
+        red_checks: [{ name: word, url: 'https://github.com/example/shop/runs/1' }],
+        merge_hold: {
+          since: '2026-01-01T00:00:00Z',
+          lifted_at: state.lifted,
+          repair_task_id: taskId(1),
+          repair_task_number: 7,
+        },
+      } satisfies Schemas['DefaultBranchChecks']
+      await route.fulfill({ response, json: body })
+    })
+    await page.route(`${apiOrigin}/v1/projects/*/lift-merge-hold`, async (route) => {
+      if (route.request().method() === 'OPTIONS') return route.fallback()
+      state.lifted = '2026-01-01T01:00:00Z'
+      const origin = (await route.request().headerValue('origin')) ?? ''
+      await route.fulfill({
+        status: 200,
+        headers: { 'access-control-allow-origin': origin, 'access-control-allow-credentials': 'true' },
+        json: {},
+      })
+    })
+  }
+
+  test('the project shows the hold, and a person lifts it after a question', async ({ page }) => {
+    await hold(page)
+    await page.goto('/en-US/projects')
+    await expect(page.getByText('Merges are held since')).toBeVisible()
+    await expect(page.getByRole('link', { name: word })).toHaveAttribute(
+      'href',
+      'https://github.com/example/shop/runs/1',
+    )
+    await expect(page.getByRole('link', { name: 'Repair task 7' })).toBeVisible()
+    await page.getByRole('button', { name: 'Lift hold' }).click()
+    const dialog = page.getByRole('alertdialog', { name: 'Lift the hold of shop-api?' })
+    await dialog.getByRole('button', { name: 'Lift hold' }).click()
+    await expect(page.getByText('The hold was lifted at')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Lift hold' })).toHaveCount(0)
+  })
+
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`a long check name stays inside at phone width in ${scheme} mode`, async ({ page }) => {
+      await hold(page)
+      await page.emulateMedia({ colorScheme: scheme })
+      await page.setViewportSize({ width: 360, height: 740 })
+      await page.goto('/de-DE/projects')
+      await expect(page.getByRole('button', { name: 'Sperre aufheben' })).toBeVisible()
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      )
+      expect(overflow).toBeLessThanOrEqual(0)
+      const result = await new AxeBuilder({ page }).analyze()
+      expect(result.violations.map((v) => v.id)).toEqual([])
+    })
+  }
+})
+
 test.describe('workflows', () => {
   test('a built-in workflow says so, shows its release and keeps its texts closed at first', async ({
     page,
