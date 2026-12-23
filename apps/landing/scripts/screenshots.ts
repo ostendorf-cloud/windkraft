@@ -12,6 +12,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { type BrowserContext, chromium } from '@playwright/test'
 import sharp from 'sharp'
+import { ownServer, runId } from '../../app/e2e/own-server.ts'
 import { ports } from '../../app/e2e/ports.ts'
 import { locales } from '../shared/settings.ts'
 import { shotHeight, shotName, shotScales, shotWidth, themes } from '../shared/shots.ts'
@@ -56,19 +57,10 @@ async function showcase(context: BrowserContext, locale: string) {
   })
 }
 
-async function waitFor(url: string) {
-  for (let attempt = 0; attempt < 100; attempt++) {
-    try {
-      if ((await fetch(url)).ok) return
-    } catch {
-      // Not up yet.
-    }
-    await new Promise((resolve) => setTimeout(resolve, 200))
-  }
-  throw new Error(`${url} did not answer`)
-}
-
 const { start, stop } = servers(appDir)
+
+// Before the servers start: they inherit it and return it.
+runId()
 
 try {
   start('e2e/mock-api.ts', { E2E_API_PORT: String(apiPort), E2E_APP_ORIGIN: appOrigin })
@@ -76,8 +68,10 @@ try {
     E2E_APP_PORT: String(appPort),
     E2E_API_URL: apiOrigin,
   })
-  await waitFor(`${apiOrigin}/health`)
-  await waitFor(`${appOrigin}/config.json`)
+  // Waits for each server, and stops when another process answers on its port, before a picture is
+  // deleted or written.
+  await ownServer(`${apiOrigin}/health`)
+  await ownServer(`${appOrigin}/config.json`)
   await fetch(`${apiOrigin}/__mock/reset`, { method: 'POST' })
 
   await mkdir(outDir, { recursive: true })

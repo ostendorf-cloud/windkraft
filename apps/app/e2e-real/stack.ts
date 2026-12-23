@@ -29,6 +29,7 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { instanceLabel, stubClientId } from '../e2e/own-server.ts'
 import { chooseSource, type PrivateServer, startPrivate } from './postgres.ts'
 
 function port(name: string): number {
@@ -149,7 +150,7 @@ const app = `http://localhost:${appPort}`
 const api = `http://localhost:${apiPort}`
 const stub = `http://localhost:${stubPort}`
 const serverEnv = {
-  WINDKRAFT_INSTANCE_LABEL: 'e2e',
+  WINDKRAFT_INSTANCE_LABEL: instanceLabel(),
   WINDKRAFT_INSTANCE_COLOR: 'orange',
   WINDKRAFT_DATABASE_URL: databaseURL,
   WINDKRAFT_LISTEN_ADDR: `127.0.0.1:${apiPort}`,
@@ -161,7 +162,7 @@ const serverEnv = {
   WINDKRAFT_PUBLIC_API_URL: api,
   WINDKRAFT_INSECURE_COOKIES: 'true',
   WINDKRAFT_ALLOWED_LOGINS: 'octocat',
-  WINDKRAFT_GITHUB_CLIENT_ID: 'windkraft-local',
+  WINDKRAFT_GITHUB_CLIENT_ID: stubClientId(),
   WINDKRAFT_GITHUB_CLIENT_SECRET: 'windkraft-local-secret',
   WINDKRAFT_GITHUB_AUTHORIZE_URL: `${stub}/login/oauth/authorize`,
   WINDKRAFT_GITHUB_TOKEN_URL: `${stub}/login/oauth/access_token`,
@@ -191,7 +192,7 @@ if (migrate.status !== 0) fail('the migration failed')
 
 start('the GitHub stand-in', 'githubstub', ['serve'], {
   GITHUBSTUB_LISTEN_ADDR: `127.0.0.1:${stubPort}`,
-  GITHUBSTUB_CLIENT_ID: 'windkraft-local',
+  GITHUBSTUB_CLIENT_ID: stubClientId(),
   GITHUBSTUB_CLIENT_SECRET: 'windkraft-local-secret',
   GITHUBSTUB_REDIRECT_URI: `${api}/v1/auth/github/callback`,
   GITHUBSTUB_LOGIN: 'octocat',

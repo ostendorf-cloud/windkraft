@@ -10,7 +10,8 @@
 // wrapper sets no E2E_*_PORT, so each attempt picks new ones.
 //
 // It starts again only when the command failed, no test had started and the output names a taken
-// port. A failed test is never repeated.
+// port: a server could not bind it, or a foreign server answered on it (e2e/own-server.ts). A
+// failed test is never repeated.
 import { type ChildProcess, spawn } from 'node:child_process'
 import { constants } from 'node:os'
 import { stripVTControlCharacters } from 'node:util'
@@ -25,6 +26,9 @@ const takenPort = [
   /port is already allocated/,
   // Playwright, when something answers on the address of a server before it starts it.
   /is already used, make sure that nothing is running/,
+  // own-server.ts, when a foreign server answered for one of the suite. With the address, as
+  // Playwright prints the source around an error, which holds the message without one.
+  /https?:\/\/\S+ is not a server of this run/,
 ]
 
 export function portWasTaken(output: string): boolean {

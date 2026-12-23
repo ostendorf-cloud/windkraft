@@ -6,6 +6,7 @@ import { createServer } from 'node:http'
 import { readFile, stat } from 'node:fs/promises'
 import { extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { runHeader } from './own-server.ts'
 
 function required(name: string): string {
   const value = process.env[name]
@@ -15,6 +16,7 @@ function required(name: string): string {
 
 const port = Number(required('E2E_APP_PORT'))
 const apiUrl = required('E2E_API_URL')
+const run = required('E2E_RUN_ID')
 const root = fileURLToPath(new URL('../.output/public', import.meta.url))
 
 const types: Record<string, string> = {
@@ -42,6 +44,7 @@ async function find(pathname: string): Promise<string | null> {
 }
 
 createServer(async (request, response) => {
+  response.setHeader(runHeader, run)
   const url = new URL(request.url ?? '/', `http://127.0.0.1:${port}`)
   if (url.pathname === '/config.json') {
     response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
