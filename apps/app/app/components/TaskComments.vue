@@ -44,7 +44,7 @@ const busy = ref(false)
 
 /** The sentence of a system comment with a known code, and the detail of the server below it. */
 function view(comment: (typeof comments.items.value)[number]) {
-  return systemCommentView(comment, (key) => te(key))
+  return systemCommentView(comment, (key) => te(key), t('orchestrator.name'))
 }
 
 /** "Review: changes requested". Without a step only the kind shows. */

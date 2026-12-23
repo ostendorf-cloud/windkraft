@@ -5,6 +5,7 @@ package resourcetest
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
@@ -175,5 +176,25 @@ func TestAProposedMoveIsCheckedOnAccept(t *testing.T) {
 	expectProblem(t, w.e.decide(entry.Id, "accept", nil), http.StatusConflict, gen.InvalidState)
 	if got := w.e.newest(); got.State != gen.EntryProposed {
 		t.Errorf("state = %s", got.State)
+	}
+}
+
+// A person is named with their login in the brief of the run after a move or a
+// Retry. The orchestrator is named too, with what it wrote about it.
+func TestTheBriefNamesAMoveOfTheOrchestrator(t *testing.T) {
+	t.Parallel()
+	w := newWalker(t, false)
+	token := w.e.orchestratorToken()
+	w.stopRun(token)
+	decode[gen.Comment](t, w.e.asToken(token, http.MethodPost, "/tasks/"+w.task.String()+"/comments", "why",
+		map[string]any{"body": "Look at the cursor first."}), http.StatusCreated)
+	decode[gen.Task](t, w.move(token, "plan"), http.StatusOK)
+	w.settle()
+
+	brief := w.e.hub.lastStart(t).Brief
+	for _, want := range []string{"The orchestrator moved the task to the step", "Comments of the orchestrator since", "Look at the cursor first."} {
+		if !strings.Contains(brief, want) {
+			t.Errorf("the brief lacks %q:\n%s", want, brief)
+		}
 	}
 }

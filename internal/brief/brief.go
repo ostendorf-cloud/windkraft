@@ -125,8 +125,12 @@ type ReturnReason struct {
 	Repeated string
 }
 
-// PersonReason says that a person chose Retry or moved the task, so the step
-// runs again.
+// OrchestratorName is what stands for the orchestrator where a person is named
+// by their login. No login has a space.
+const OrchestratorName = "the orchestrator"
+
+// PersonReason says that a person, or the orchestrator, chose Retry or moved the
+// task, so the step runs again.
 type PersonReason struct {
 	Login string
 	// Moved is true for a move to the step, false for a Retry.
@@ -443,6 +447,14 @@ func prepare(in Input) view {
 	return v
 }
 
+// Who is the login as the start of a sentence.
+func (a acted) Who() string {
+	if a.Login == OrchestratorName {
+		return "The orchestrator"
+	}
+	return a.Login
+}
+
 // actedOf cuts each comment of a Retry or Move, and leaves out the oldest when
 // all of them together are too large.
 func actedOf(p *PersonReason) *acted {
@@ -573,7 +585,7 @@ func headerOf(c Comment) string {
 	var parts []string
 	author := oneLine(c.User)
 	if c.ByOrchestrator {
-		author = "the orchestrator"
+		author = OrchestratorName
 	}
 	switch c.Kind {
 	case "comment":

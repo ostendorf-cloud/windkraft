@@ -133,7 +133,8 @@ func personReturn(comments []brief.Comment, steps []gen.Step) (brief.PersonReaso
 		}
 	}
 	for _, c := range comments[since:] {
-		if c.Kind == "comment" && c.User == p.Login {
+		// A comment of the orchestrator names no user.
+		if c.Kind == "comment" && (c.User == p.Login || c.ByOrchestrator && p.Login == brief.OrchestratorName) {
 			p.Comments = append(p.Comments, c)
 		}
 	}

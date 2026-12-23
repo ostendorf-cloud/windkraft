@@ -45,11 +45,15 @@ export interface SystemCommentView {
 export function systemCommentView(
   comment: { kind: string; code?: string | null; body: string },
   hasMessage: (key: string) => boolean,
+  orchestrator?: string,
 ): SystemCommentView {
   const code = comment.code
   const own: SystemCommentView = { key: null, detail: null }
   if (comment.kind !== 'system' || !code) return own
-  const detail = comment.body.trim() === '' ? null : comment.body
+  // The server names the orchestrator where it names a person who retried or moved.
+  const named = (code === 'retried' || code === 'moved') && comment.body === 'the orchestrator'
+  const body = named ? (orchestrator ?? comment.body) : comment.body
+  const detail = body.trim() === '' ? null : body
   if (code.startsWith(attentionPrefix)) {
     const key = `task.attention.${code.slice(attentionPrefix.length)}`
     return hasMessage(key) ? { key, detail } : own

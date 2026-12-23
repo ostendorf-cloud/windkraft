@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/brief"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
@@ -1078,9 +1079,17 @@ func (d *decision) retry() error {
 	d.leaveStep()
 	d.resetCounters(d.steps[idx].Key)
 	d.unboundCheck = true
-	d.stepNote(d.steps[idx], CodeRetried, d.c.Person)
+	d.stepNote(d.steps[idx], CodeRetried, d.actor())
 	d.enter(idx, true)
 	return nil
+}
+
+// actor is who the note of a command names.
+func (d *decision) actor() string {
+	if d.c.Orchestrator {
+		return brief.OrchestratorName
+	}
+	return d.c.Person
 }
 
 func (d *decision) move() error {
@@ -1094,7 +1103,7 @@ func (d *decision) move() error {
 	d.leaveStep()
 	d.resetCounters(d.c.StepKey)
 	d.unboundCheck = true
-	d.stepNote(d.steps[idx], CodeMoved, d.c.Person)
+	d.stepNote(d.steps[idx], CodeMoved, d.actor())
 	d.enter(idx, true)
 	return nil
 }

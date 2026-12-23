@@ -31,13 +31,13 @@ Fetch the default branch and check the description against their changes before 
 {{range .Dependencies}}- Task {{.Number}} <<<{{data .Title}}>>>: {{.State}}{{if .PullRequestURL}}, {{.PullRequestURL}}{{end}}{{if and .Waived (ne .State "done")}}, started anyway, not done{{end}}
 {{end}}{{end}}{{if or .Acted .Back .Outdated}}
 # Why this step runs again
-{{with .Acted}}{{.Login}} {{if .Moved}}moved the task to{{else}}chose Retry for{{end}} the step {{.StepName}}{{if not .At.IsZero}} ({{.At.UTC.Format "2006-01-02 15:04"}}){{end}}.
+{{with .Acted}}{{.Who}} {{if .Moved}}moved the task to{{else}}chose Retry for{{end}} the step {{.StepName}}{{if not .At.IsZero}} ({{.At.UTC.Format "2006-01-02 15:04"}}){{end}}.
 {{if .Bodies}}Comments of {{.Login}} since the last result or answer before that:{{if .LeftOut}}
 ({{.LeftOut}} older left out.){{end}}
 {{range .Bodies}}<<<
 {{data .}}
 >>>
-{{end}}{{else}}{{.Login}} wrote no comment about it.
+{{end}}{{else}}{{.Who}} wrote no comment about it.
 {{end}}{{if not (or $.Back $.Outdated)}}No step sent the task back with findings: do the step for the branch and the task as they are now.
 {{end}}{{end}}{{with .Back}}{{if $.Acted}}
 {{end}}The step {{.StepName}} sent the task back with the outcome `{{.Outcome}}`{{if not .At.IsZero}} ({{.At.UTC.Format "2006-01-02 15:04"}}){{end}}. Its result is the work of this run: fix each item it names, or answer it in your comment.

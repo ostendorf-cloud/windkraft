@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/brief"
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
@@ -527,7 +528,7 @@ func (g *Gate) planTask(ctx context.Context, tx *engine.Tx, a Action) (plan, err
 		body, _ := a.Body.(gen.TaskRebind)
 		prepare = task.PrepareRebind(ctx, body.RunnerId)
 	case opStartTaskAnyway:
-		prepare = task.PrepareStartAnyway("the orchestrator")
+		prepare = task.PrepareStartAnyway(brief.OrchestratorName)
 	}
 	return plan{key: key, taskID: &row.ID, before: titleValue{Title: row.Title}, perform: func(ctx context.Context, tx *engine.Tx, actor engine.Actor) (performed, error) {
 		out, err := task.Act(ctx, tx, actor, row.ID, prepare)

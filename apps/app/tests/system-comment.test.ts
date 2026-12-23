@@ -98,4 +98,10 @@ describe('the system comments of repeated reports', () => {
       detail: '#12: A title',
     })
   })
+
+  it('names the orchestrator in the language of the person', () => {
+    const note = { kind: 'system', code: 'moved', body: 'the orchestrator' }
+    expect(systemCommentView(note, () => true, 'Orchestrator').detail).toBe('Orchestrator')
+    expect(systemCommentView({ ...note, body: 'octocat' }, () => true, 'Orchestrator').detail).toBe('octocat')
+  })
 })
