@@ -37,6 +37,11 @@ func TestParseCheckDetail(t *testing.T) {
 			"Failed first and passed on the repeat: build. pull request is already merged",
 			wire.CheckDetail{Reason: "other", Repeated: []string{"build"}},
 		},
+		"passed, then removed from the queue": {
+			"Failed first and passed on the repeat: build, test (a, b). " + removed + "failed_checks.\n\n" +
+				"The same head went into the queue a second time.\n\nThe merge queue merged it.",
+			wire.CheckDetail{Reason: "red_check", Repeated: []string{"build", "test (a, b)"}},
+		},
 		"a conflict":                           {conflict, wire.CheckDetail{Reason: "conflict"}},
 		"queue: conflict":                      {removed + "merge_conflict.", wire.CheckDetail{Reason: "conflict"}},
 		"queue: conflict, as GitHub writes it": {removed + "MERGE_CONFLICT.", wire.CheckDetail{Reason: "conflict"}},

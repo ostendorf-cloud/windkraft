@@ -623,6 +623,23 @@ func TestMergeRepeatsFailedChecksDuringTheWait(t *testing.T) {
 			pinned(t, all)
 		})
 	}
+	// The repeat and the first removal end up on one line of the detail.
+	t.Run("repeated, removed from the queue, merged at the second try", func(t *testing.T) {
+		s := scriptOf(false, pending, firstRed, inRepeat, passedAgain)
+		first := removedStep(1, "failed_checks", baseSHA)
+		s.Graphql = []step{
+			queueStep(true, "OPEN", false, 0, ""), first, first,
+			queueStep(true, "OPEN", true, 0, ""), queueStep(true, "MERGED", false, 0, ""),
+		}
+		s.Runs = append(s.Runs, queueRuns())
+		s.Jobs = []step{jobs("cancelled", "cancelled")} // spelling-ok: the value GitHub sends
+		res, _ := merge(t, s, nil)
+		if res.Outcome != wire.OutcomeOK || !strings.HasPrefix(res.Detail, text+" "+wire.CheckDetailRemoved) ||
+			!strings.HasSuffix(res.Detail, "The merge queue merged it.") {
+			t.Fatalf("got %+v", res)
+		}
+		parsed(t, res.Detail, wire.CheckDetail{Reason: wire.CheckReasonRed, Repeated: []string{"build"}})
+	})
 	t.Run("repeated, still red", func(t *testing.T) {
 		res, all := merge(t, scriptOf(false, pending, firstRed, inRepeat, redAgain), nil)
 		if res.Outcome != wire.OutcomeFailed || res.Detail != "Checks failed: build. They were repeated once for this commit." {

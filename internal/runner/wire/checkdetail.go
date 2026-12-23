@@ -98,8 +98,10 @@ func ParseCheckDetail(detail string) CheckDetail {
 	})
 	for _, marker := range []string{CheckDetailPassedOnRepeat, CheckDetailAlsoPassed} {
 		each(marker, func(_ int, rest string) {
-			// The merge puts its own words after the list.
-			rest, _, _ = strings.Cut(rest, ". pull request ")
+			// The merge puts its own words after the list, on the same line.
+			for _, next := range []string{". pull request ", ". " + CheckDetailRemoved} {
+				rest, _, _ = strings.Cut(rest, next)
+			}
 			out.Repeated = append(out.Repeated, checkNames(strings.TrimSuffix(rest, "."))...)
 		})
 	}
