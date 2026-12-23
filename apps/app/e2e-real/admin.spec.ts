@@ -571,3 +571,37 @@ test.describe('notifications', () => {
     await expect(page.getByLabel('From')).toBeHidden()
   })
 })
+
+test.describe('opinions', () => {
+  test('the models are saved in the settings and a round is started with them', async ({ page }) => {
+    const name = unique('opinions')
+    const title = unique('Ask about')
+    await createProject(page, name)
+    await createTask(page, name, title)
+
+    await page.goto('/en-US/settings')
+    const card = page.locator('form', { has: page.getByRole('button', { name: 'Save the models' }) })
+    await card.getByRole('button', { name: 'Add model' }).click()
+    await card.getByRole('button', { name: 'Add model' }).click()
+    await card.getByRole('group', { name: 'Model 2' }).getByLabel('Model', { exact: true }).fill('opus')
+    await card.getByRole('button', { name: 'Save the models' }).click()
+    await expect(page.getByText('Models saved')).toBeVisible()
+
+    await page.goto('/en-US/tasks')
+    await page.getByRole('link', { name: title }).first().click()
+    const section = page.getByTestId('task-opinions')
+    await section.getByRole('button', { name: 'Ask several models' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Start the round' }).click()
+    await expect(page.getByText('Round started')).toBeVisible()
+    await page.reload()
+    await expect(section.getByTestId('opinion-models').getByRole('listitem')).toHaveCount(2)
+    await expect(section.getByTestId('opinion-models')).toContainText('opus')
+
+    // The setting is shared by the run: leave it empty.
+    await page.goto('/en-US/settings')
+    await card.getByRole('button', { name: 'Remove model 2' }).click()
+    await card.getByRole('button', { name: 'Remove model 1' }).click()
+    await card.getByRole('button', { name: 'Save the models' }).click()
+    await expect(page.getByText('Models saved')).toBeVisible()
+  })
+})
