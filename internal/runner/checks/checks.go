@@ -1077,7 +1077,7 @@ func (c *Checker) mergeByQueue(ctx context.Context, pr PullRequest, st prState, 
 		case ctx.Err() != nil:
 			return c.kept.report(Result{})
 		case class != removalInterrupted:
-			return c.kept.report(Result{Outcome: wire.OutcomeFailed})
+			return c.kept.report(Result{Outcome: wire.OutcomeFailed, Conflict: strings.EqualFold(removed.Reason, "merge_conflict")})
 		case c.kept.second:
 			// No test failed twice: an agent has nothing to fix.
 			return c.kept.report(Result{Outcome: wire.OutcomeError})

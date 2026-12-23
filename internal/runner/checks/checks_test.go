@@ -813,7 +813,7 @@ func TestMergeWithQueue(t *testing.T) {
 			Graphql: []step{queueStep(true, "OPEN", false, 0, ""), queueStep(true, "OPEN", true, 0, ""), queueStep(true, "OPEN", false, 1, "FAILED_CHECKS")},
 		}, true)
 		res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
-		if res.Outcome != wire.OutcomeFailed || !strings.Contains(res.Detail, "FAILED_CHECKS") {
+		if res.Outcome != wire.OutcomeFailed || !strings.Contains(res.Detail, "FAILED_CHECKS") || res.Conflict {
 			t.Fatalf("got %+v", res)
 		}
 	})
@@ -896,10 +896,27 @@ func TestMergeWithQueue(t *testing.T) {
 	}
 	t.Run("interrupted, then a test failed", func(t *testing.T) {
 		res, merges := mergeRun(t, script{Graphql: []step{notQueued, first, first, secondRemoval}, Runs: []step{queueRuns()}, Jobs: []step{interrupted, testFailed}}, 5*time.Second)
-		if res.Outcome != wire.OutcomeFailed || merges != 2 || !strings.Contains(res.Detail, "has a failed step: "+jobLink) {
+		if res.Outcome != wire.OutcomeFailed || merges != 2 || !strings.Contains(res.Detail, "has a failed step: "+jobLink) || res.Conflict {
 			t.Fatalf("%d merge calls, got %+v", merges, res)
 		}
 	})
+	for _, tt := range []struct {
+		name, reason string
+		conflict     bool
+	}{
+		{"interrupted, then a merge conflict", "MERGE_CONFLICT", true},
+		{"interrupted, then removed for another reason", "manual", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			removal := removedStep(2, tt.reason, baseSHA)
+			res, merges := mergeRun(t, script{Graphql: []step{notQueued, first, first, removal}, Runs: []step{queueRuns()}, Jobs: []step{interrupted}}, 5*time.Second)
+			if res.Outcome != wire.OutcomeFailed || merges != 2 || res.Conflict != tt.conflict ||
+				!strings.Contains(res.Detail, "removed the pull request: FAILED_CHECKS.") ||
+				!strings.Contains(res.Detail, "removed the pull request: "+tt.reason+".") {
+				t.Fatalf("%d merge calls, got %+v", merges, res)
+			}
+		})
+	}
 	t.Run("several failed jobs in two runs", func(t *testing.T) {
 		runs := step{Stdout: `{"workflow_runs":[` +
 			`{"id":12,"workflow_id":2,"event":"merge_group","run_number":1,"status":"completed","conclusion":"failure"},` +
@@ -973,6 +990,9 @@ func TestMergeWithQueue(t *testing.T) {
 			res, merges := mergeRun(t, script{Graphql: []step{notQueued, tt.removal}, Runs: []step{tt.runs}, Jobs: []step{tt.jobs}}, 5*time.Second)
 			if res.Outcome != wire.OutcomeFailed || merges != 1 || !strings.HasPrefix(res.Detail, "The merge queue removed the pull request: ") {
 				t.Fatalf("%d merge calls, got %+v", merges, res)
+			}
+			if want := tt.name == "merge conflict"; res.Conflict != want {
+				t.Errorf("conflict = %v, want %v", res.Conflict, want)
 			}
 		})
 	}
