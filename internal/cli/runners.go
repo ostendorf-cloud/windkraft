@@ -21,6 +21,20 @@ import (
 // MaxSlots is the most slots the API accepts for one agent type.
 const MaxSlots = 50
 
+// MinPriority and MaxPriority bound the runner priority the API accepts.
+const (
+	MinPriority = -100
+	MaxPriority = 100
+)
+
+// CheckPriority checks a runner priority before it is sent.
+func CheckPriority(n int) error {
+	if n < MinPriority || n > MaxPriority {
+		return fmt.Errorf("the runner priority is %d: use a whole number from %d to %d", n, MinPriority, MaxPriority)
+	}
+	return nil
+}
+
 // RunnerMetricsRanges are the ranges the API serves, in the order of their length.
 var RunnerMetricsRanges = []string{"1h", "24h", "7d", "30d", "365d"}
 
@@ -40,13 +54,14 @@ func (c *Client) ReplaceRunner(ctx context.Context, id uuid.UUID, in gen.RunnerW
 }
 
 // RunnerWrite copies the fields of a read runner that a write takes: the name, whether it is
-// enabled, whether its runs read, and every capacity with its slots. A capacity names its account
+// enabled, whether its runs read, its runner priority, and every capacity with its slots. A capacity names its account
 // only when its agent type has several, so that the server knows which one is meant.
 func RunnerWrite(r gen.Runner) gen.RunnerWrite {
 	w := gen.RunnerWrite{
 		Name:       r.Name,
 		Enabled:    r.Enabled,
 		ReadAccess: r.ReadAccess,
+		Priority:   &r.Priority,
 		Capacity:   make([]gen.RunnerCapacity, 0, len(r.Capacity)),
 	}
 	count := map[gen.AgentType]int{}

@@ -48,6 +48,15 @@ func TestATokenDisablesAndEnablesARunner(t *testing.T) {
 		t.Fatalf("the runner has no capacity: %+v", before)
 	}
 
+	// A priority that is not 0, so that a write which drops it shows.
+	if before, err = c.ChangeRunner(t.Context(), before.Name, func(w *gen.RunnerWrite) error {
+		priority := 5
+		w.Priority = &priority
+		return nil
+	}); err != nil || before.Priority != 5 {
+		t.Fatalf("ChangeRunner(priority=5) = %+v, %v", before, err)
+	}
+
 	for _, enabled := range []bool{false, true} {
 		changed, err := c.ChangeRunner(t.Context(), before.Name, func(w *gen.RunnerWrite) error {
 			w.Enabled = enabled
@@ -60,7 +69,7 @@ func TestATokenDisablesAndEnablesARunner(t *testing.T) {
 		if err != nil || got.Enabled != enabled {
 			t.Fatalf("GetRunner after enabled=%v: %+v, %v", enabled, got, err)
 		}
-		if got.ReadAccess != before.ReadAccess || got.Name != before.Name || len(got.Capacity) != len(before.Capacity) {
+		if got.ReadAccess != before.ReadAccess || got.Name != before.Name || got.Priority != before.Priority || len(got.Capacity) != len(before.Capacity) {
 			t.Fatalf("the runner changed more than enabled: %+v, before %+v", got, before)
 		}
 		for i, cp := range got.Capacity {

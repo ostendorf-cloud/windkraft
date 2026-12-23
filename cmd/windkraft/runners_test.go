@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -132,6 +134,9 @@ func (r *runnersAPI) answer(w http.ResponseWriter, req *http.Request) bool {
 			_ = json.Unmarshal([]byte(r.f.lastBody()), &in)
 			x := r.runners[i]
 			x.Name, x.Enabled, x.ReadAccess = in.Name, in.Enabled, in.ReadAccess
+			if in.Priority != nil {
+				x.Priority = *in.Priority
+			}
 			old := x.Capacity
 			x.Capacity = nil
 			for _, c := range in.Capacity {
@@ -204,7 +209,7 @@ func TestRunnersListShowsTheAccountOfEachAgentType(t *testing.T) {
 		t.Fatalf("list: %d %q", res.code, res.out)
 	}
 	for i, want := range []string{"claude=claude-a,codex=codex-b", "claude=ultra,codex=-", "-"} {
-		if f := strings.Fields(lines[i+1]); len(f) != 7 || f[5] != want {
+		if f := strings.Fields(lines[i+1]); len(f) != 8 || f[6] != want {
 			t.Errorf("row %d: ACCOUNTS is not %q: %q", i+1, want, lines[i+1])
 		}
 	}
@@ -739,5 +744,99 @@ func TestARunnerThatIsNotReadyShowsWhyAndWhatToDo(t *testing.T) {
 	task := run(t, env, "", "tasks", "show", "42")
 	if !strings.Contains(task.out, "waiting for:") || !strings.Contains(task.out, "runner workstation, not ready (network): no route") {
 		t.Errorf("tasks show:\n%s%s", task.out, task.errOut)
+	}
+}
+
+// lastWrite is the body of the last write of a runner.
+func lastWrite(t *testing.T, f *fakeServer) gen.RunnerWrite {
+	t.Helper()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i := len(f.requests) - 1; i >= 0; i-- {
+		if m := f.requests[i].Method; m == http.MethodPut || m == http.MethodPost {
+			var in gen.RunnerWrite
+			if err := json.Unmarshal([]byte(f.bodies[i]), &in); err != nil {
+				t.Fatalf("decode the write: %v", err)
+			}
+			return in
+		}
+	}
+	t.Fatal("no write was sent")
+	return gen.RunnerWrite{}
+}
+
+func TestRunnersSetTheRunnerPriority(t *testing.T) {
+	t.Parallel()
+	_, f, env := newRunnersAPI(t)
+	for _, tc := range []struct {
+		args            []string
+		priority, slots int
+	}{
+		{[]string{"--priority", "10"}, 10, 2},
+		{[]string{"--slots", "claude=3"}, 10, 3},
+		{[]string{"--priority=-10"}, -10, 3},
+		{[]string{"--priority", "-100"}, -100, 3},
+		{[]string{"--priority", "0"}, 0, 3},
+		{[]string{"--priority", "100", "--slots", "claude=4"}, 100, 4},
+	} {
+		res := run(t, env, "", append([]string{"runners", "set", "workstation"}, tc.args...)...)
+		if res.code != 0 {
+			t.Fatalf("%v: code %d: %s", tc.args, res.code, res.errOut)
+		}
+		w := lastWrite(t, f)
+		if w.Priority == nil || *w.Priority != tc.priority || w.Capacity[0].Slots != tc.slots {
+			t.Errorf("%v: write = %+v, priority %v", tc.args, w, w.Priority)
+		}
+	}
+	res := run(t, env, "", "runners", "show", "workstation")
+	if res.code != 0 || !regexp.MustCompile(`(?m)^priority +100$`).MatchString(res.out) {
+		t.Errorf("show: %d\n%s", res.code, res.out)
+	}
+	list := run(t, env, "", "runners", "list")
+	if list.code != 0 || !regexp.MustCompile(`SLOTS +PRIORITY +ACCOUNTS`).MatchString(list.out) || !regexp.MustCompile(`workstation .* \d+/\d+ +100 `).MatchString(list.out) {
+		t.Errorf("list: %d\n%s", list.code, list.out)
+	}
+}
+
+func TestRunnersRefuseAWrongRunnerPriorityBeforeAnyRequest(t *testing.T) {
+	t.Parallel()
+	_, f, env := newRunnersAPI(t)
+	token := filepath.Join(t.TempDir(), "t")
+	for _, args := range [][]string{
+		{"runners", "set", "workstation"},
+		{"runners", "set", "workstation", "--priority", "101"},
+		{"runners", "set", "workstation", "--priority=-101"},
+		{"runners", "set", "workstation", "--priority", "1.5"},
+		{"runners", "create", "--name", "n", "--runner-token-file", token, "--priority", "101"},
+	} {
+		if res := run(t, env, "", args...); res.code != 2 {
+			t.Errorf("%v: code %d: %s", args, res.code, res.errOut)
+		}
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.requests) != 0 {
+		t.Errorf("requests = %d, want none", len(f.requests))
+	}
+}
+
+func TestRunnersCreateSendsTheRunnerPriorityOnlyWhenItIsGiven(t *testing.T) {
+	t.Parallel()
+	_, f, env := newRunnersAPI(t)
+	for _, tc := range []struct {
+		args []string
+		want *int
+	}{
+		{nil, nil},
+		{[]string{"--priority", "0"}, ptr(0)},
+		{[]string{"--priority", "-5"}, ptr(-5)},
+	} {
+		args := append([]string{"runners", "create", "--name", "n", "--runner-token-file", filepath.Join(t.TempDir(), "t")}, tc.args...)
+		if res := run(t, env, "", args...); res.code != 0 {
+			t.Fatalf("%v: code %d: %s", tc.args, res.code, res.errOut)
+		}
+		if got := lastWrite(t, f).Priority; !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%v: priority = %v, want %v", tc.args, got, tc.want)
+		}
 	}
 }

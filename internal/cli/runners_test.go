@@ -88,6 +88,7 @@ func TestChangeRunnerWritesTheWholeRunnerBack(t *testing.T) {
 	r := runnerNamed(1, "workstation")
 	r.ReadAccess = true
 	r.Enabled = true
+	r.Priority = 7
 	var put gen.RunnerWrite
 	c, seen := runnersServer(t, []gen.Runner{r}, &put)
 	if _, err := c.ChangeRunner(t.Context(), "workstation", func(w *gen.RunnerWrite) error {
@@ -96,7 +97,7 @@ func TestChangeRunnerWritesTheWholeRunnerBack(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("change: %v", err)
 	}
-	if put.Name != "workstation" || !put.ReadAccess || put.Enabled {
+	if put.Name != "workstation" || !put.ReadAccess || put.Enabled || put.Priority == nil || *put.Priority != 7 {
 		t.Errorf("put = %+v", put)
 	}
 	if len(put.Capacity) != 2 {
