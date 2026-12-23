@@ -70,13 +70,21 @@ func (h host) run(ctx context.Context, what, cmd string) (ops.Result, error) {
 }
 
 // output is the tail of what a command printed, without logins.
-func (h host) output(res ops.Result) string {
-	s := strings.TrimSpace(res.Stderr + "\n" + res.Stdout)
+func (h host) output(res ops.Result) string { return tail(h.hide(res.Stderr + "\n" + res.Stdout)) }
+
+// hide takes the logins out of a text.
+func (h host) hide(s string) string {
+	s = strings.TrimSpace(s)
 	for _, secret := range h.secrets {
 		if secret != "" {
 			s = strings.ReplaceAll(s, secret, "[hidden]")
 		}
 	}
+	return s
+}
+
+// tail is the end of a text that fits into a message.
+func tail(s string) string {
 	if len(s) > maxMessage {
 		s = "…" + s[len(s)-maxMessage:]
 	}

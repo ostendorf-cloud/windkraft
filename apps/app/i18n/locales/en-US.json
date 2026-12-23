@@ -1248,6 +1248,7 @@
       "service": "Set up the services",
       "runner-check": "Check the runner and start it",
       "sign-in": "Sign in to the agents",
+      "smoke-run": "Try each agent program",
       "guard": "Check that windkraft set this host up",
       "installed": "Read what is installed",
       "drain": "Wait for the runs to end",

@@ -340,6 +340,32 @@ done
 exit $rc
 `
 
+// serviceEnvironment are the lines of the unit of the runner that say as whom it runs and with
+// which variables. The smoke run takes them too, so that it sees what a run sees.
+func serviceEnvironment() []string {
+	return []string{
+		"User=" + runnerUser,
+		"EnvironmentFile=" + claudeEnvPath,
+		"EnvironmentFile=" + miseEnvPath,
+		"Environment=PATH=" + runnerPath,
+		"Environment=MISE_TRUSTED_CONFIG_PATHS=" + miseTrusted,
+	}
+}
+
+// serviceRestrictions are the lines of the unit of the runner that say what it may not do. The
+// smoke run takes them too.
+func serviceRestrictions() []string {
+	return []string{
+		"NoNewPrivileges=true",
+		"PrivateTmp=true",
+		"ProtectSystem=strict",
+		"ReadWritePaths=" + homeDir,
+		"ProtectKernelTunables=true",
+		"ProtectControlGroups=true",
+		"RestrictSUIDSGID=true",
+	}
+}
+
 func (st *state) units() []unitFile {
 	service := fmt.Sprintf(`[Unit]
 Description=windkraft runner
@@ -347,27 +373,17 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-User=%[1]s
-EnvironmentFile=%[2]s
-EnvironmentFile=%[3]s
-Environment=PATH=%[4]s
-Environment=MISE_TRUSTED_CONFIG_PATHS=%[5]s
-ExecStart=%[6]s/current/windkraft-runner run --config %[7]s
+%[1]s
+ExecStart=%[2]s/current/windkraft-runner run --config %[3]s
 Restart=on-failure
 RestartSec=5
 OOMPolicy=continue
 TimeoutStopSec=60
-NoNewPrivileges=true
-PrivateTmp=true
-ProtectSystem=strict
-ReadWritePaths=%[8]s
-ProtectKernelTunables=true
-ProtectControlGroups=true
-RestrictSUIDSGID=true
+%[4]s
 
 [Install]
 WantedBy=multi-user.target
-`, runnerUser, claudeEnvPath, miseEnvPath, runnerPath, miseTrusted, optDir, configPath, homeDir)
+`, strings.Join(serviceEnvironment(), "\n"), optDir, configPath, strings.Join(serviceRestrictions(), "\n"))
 	userService := func(description, command string) string {
 		return fmt.Sprintf("[Unit]\nDescription=%s\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=oneshot\nUser=%s\nEnvironment=HOME=%s\nEnvironment=PATH=%s\nExecStart=%s\n", description, runnerUser, homeDir, runnerPath, command)
 	}

@@ -42,11 +42,11 @@ const (
 )
 
 // unchanging are the steps that change nothing on the host, so a repeat does not say "already done"
-// for them: the system check, the plugins (none are chosen) and the sign-in hint. Every other step,
-// a new one too, has to say it. A step that applied a change does not say it, so this also proves
-// that the second setup applied nothing, except runner-check: its apply runs every time. The
-// snapshots show that the files stayed as they were.
-var unchanging = []string{"connect", "privileges", "os", "arch", "systemd", "disk", "plugins", "sign-in"}
+// for them: the system check, the plugins (none are chosen), the sign-in hint and the smoke run,
+// which runs every time. Every other step, a new one too, has to say it. A step that applied a
+// change does not say it, so this also proves that the second setup applied nothing, except
+// runner-check: its apply runs every time. The snapshots show that the files stayed as they were.
+var unchanging = []string{"connect", "privileges", "os", "arch", "systemd", "disk", "plugins", "sign-in", "smoke-run"}
 
 // TestSetupOfARealHost checks a host, sets it up, waits for its runner and sets it up again.
 func TestSetupOfARealHost(t *testing.T) {
@@ -123,8 +123,10 @@ func TestSetupOfARealHost(t *testing.T) {
 	if token == "" {
 		expect = failedAtRunnerCheck
 	}
-	expect(t, operate(t, client, created.Id, token, "first setup", setup))
+	first = operate(t, client, created.Id, token, "first setup", setup)
+	expect(t, first)
 	if token != "" {
+		triedNoProgram(t, first)
 		waitConnected(t, client)
 	}
 
@@ -132,6 +134,9 @@ func TestSetupOfARealHost(t *testing.T) {
 	again := operate(t, client, created.Id, token, "second setup", setup)
 	expect(t, again)
 	unchanged(t, before, host.snapshot(t, token != ""))
+	if token != "" {
+		triedNoProgram(t, again)
+	}
 	for _, s := range again.Steps {
 		// A step that failed or was skipped was judged by expect.
 		if s.State != gen.HostStepStateSucceeded || slices.Contains(unchanging, s.Key) {
@@ -323,6 +328,22 @@ func failedAtRunnerCheck(t *testing.T, op gen.HostOperation) {
 		return
 	}
 	t.Fatal("the operation has no step runner-check")
+}
+
+// triedNoProgram checks the smoke run of a host where no program is signed in: it names each one
+// as not tried, warns about nothing and starts no agent. That it says so proves that systemd-run
+// started the check with the environment files of the service. It does not prove a run of an agent.
+func triedNoProgram(t *testing.T, op gen.HostOperation) {
+	t.Helper()
+	s := step(t, op, "smoke-run")
+	if s.State != gen.HostStepStateSucceeded || !strings.HasPrefix(s.Message, "Not tried, because not signed in: ") || strings.Contains(s.Message, "warning:") {
+		t.Errorf("smoke-run is %s: %s", s.State, s.Message)
+	}
+	for _, program := range []string{"claude", "codex", "antigravity"} {
+		if !strings.Contains(s.Message, program) {
+			t.Errorf("smoke-run does not name %s: %s", program, s.Message)
+		}
+	}
 }
 
 // waitConnected waits until the runner of the host is connected with the version of the test. A

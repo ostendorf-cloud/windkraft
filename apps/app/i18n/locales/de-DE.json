@@ -1248,6 +1248,7 @@
       "service": "Dienste einrichten",
       "runner-check": "Runner prüfen und starten",
       "sign-in": "Bei den Agents anmelden",
+      "smoke-run": "Jedes Agent-Programm ausprobieren",
       "guard": "Prüfen, dass windkraft den Host eingerichtet hat",
       "installed": "Installierten Stand lesen",
       "drain": "Auf das Ende der Runs warten",

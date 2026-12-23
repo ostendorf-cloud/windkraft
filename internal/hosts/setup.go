@@ -19,7 +19,7 @@ import (
 )
 
 // setupTimeout is how long a setup may run: apt and the downloads take longer than a check.
-const setupTimeout = 45 * time.Minute
+const setupTimeout = 60 * time.Minute
 
 // Dropper ends the live connection of a runner. The runner hub is one.
 type Dropper interface{ Drop(runnerID uuid.UUID) }

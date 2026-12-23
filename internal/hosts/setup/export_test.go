@@ -26,6 +26,9 @@ func (s *Setup) SetReconnect(settle, pause, limit time.Duration) {
 	s.reconnect = reconnectConfig{settle: settle, pause: pause, limit: limit, attempt: limit}
 }
 
+// SetSmokeClock sets the clock that tells whether the time limit ended the smoke run.
+func (s *Setup) SetSmokeClock(now func() time.Time) { s.smoke.now = now }
+
 // KeyScript reads the key files of an account, for the test with a real shell.
 var KeyScript = keyScript
 

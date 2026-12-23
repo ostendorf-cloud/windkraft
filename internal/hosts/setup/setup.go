@@ -35,6 +35,8 @@ type Setup struct {
 	drain drainConfig
 	// reconnect is how the hardening waits for the second connection.
 	reconnect reconnectConfig
+	// smoke is how long the smoke run of the agent programs may take.
+	smoke smokeConfig
 }
 
 // New returns a Setup. It fails when versions.yaml is broken.
@@ -43,7 +45,7 @@ func New(opt Options) (*Setup, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Setup{opt: opt, v: v, drain: defaultDrain, reconnect: defaultReconnect}, nil
+	return &Setup{opt: opt, v: v, drain: defaultDrain, reconnect: defaultReconnect, smoke: defaultSmoke}, nil
 }
 
 // state is what the steps of one operation share. It lives in memory and ends with the operation.
@@ -68,6 +70,8 @@ type state struct {
 	// message says then.
 	checked   bool
 	checkNote string
+	// smokeNote is the message of the smoke run, set once it ran in this operation.
+	smokeNote string
 	// The facts of an update, read or done by its steps.
 	disabledByDrain, drained, reenabled bool
 	// sync is what the operation takes from the stored login.
@@ -78,7 +82,8 @@ type state struct {
 	cutOff bool
 }
 
-// Steps returns the steps of a setup: the system check, then the setup itself.
+// Steps returns the steps of a setup: the system check, then the setup itself, which ends with
+// the check of the runner, the sign-in commands and the smoke run of the agent programs.
 // A login field and the plugins that the form does not send come from the store.
 func (s *Setup) Steps(t ops.Target, hostID uuid.UUID, body gen.HostSetup, login ops.HostLogin) ([]ops.Step, error) {
 	st := &state{s: s, body: body, hostID: hostID, target: t, version: strings.TrimPrefix(s.opt.Version, "v")}
@@ -110,6 +115,8 @@ func (s *Setup) Steps(t ops.Target, hostID uuid.UUID, body gen.HostSetup, login 
 			}
 			return true, ops.SignInMessage(SignInCommands(body)), nil
 		}},
+		// Last: it takes minutes, and the sign-in commands are recorded before it.
+		st.smokeRunStep(),
 	)
 	return steps, nil
 }
