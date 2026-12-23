@@ -186,9 +186,10 @@ func TestWhoMayHold(t *testing.T) {
 	path := "/tasks/" + task.String() + "/hold"
 	tokens := e.withTokens()
 
-	for name, value := range map[string]string{"the token of a run": readToken, "a session cookie that is none": ""} {
+	for name, value := range map[string]string{"the token of a run": readToken, "no token": ""} {
+		want := map[bool]int{true: http.StatusForbidden, false: http.StatusUnauthorized}[value == readToken]
 		for _, method := range []string{http.MethodPost, http.MethodDelete} {
-			if rec := doWith(tokens, value, method, path, holdBody("x", nil)); rec.Code != http.StatusUnauthorized && rec.Code != http.StatusForbidden {
+			if rec := doWith(tokens, value, method, path, holdBody("x", nil)); rec.Code != want {
 				t.Errorf("%s %s: %d %s", name, method, rec.Code, rec.Body.String())
 			}
 		}

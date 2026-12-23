@@ -96,6 +96,17 @@ func TestWhoActsNext(t *testing.T) {
 			check(t, i, engine.Standing{}, gen.AttentionAudiencePerson, "")
 			check(t, i, standingOn(), gen.AttentionAudienceOrchestrator, "")
 			check(t, i, standingOn(i.key), gen.AttentionAudiencePerson, gen.PersonReasonAuthority)
+			// A new item goes to a person while the orchestrator does not react,
+			// and keeps the reason it would have anyway.
+			silent := func(cause gen.OrchestratorNotReactingCause, ask ...gen.OrchestratorKey) engine.Standing {
+				s := standingOn(ask...)
+				s.NotReacting = &cause
+				return s
+			}
+			check(t, i, silent(gen.CauseNoCall), gen.AttentionAudiencePerson, gen.PersonReasonNoReaction)
+			check(t, i, silent(gen.CauseFailedTurns), gen.AttentionAudiencePerson, gen.PersonReasonNoReaction)
+			check(t, i, silent(gen.CauseDailyLimit), gen.AttentionAudiencePerson, gen.PersonReasonOrchestratorLimit)
+			check(t, i, silent(gen.CauseNoCall, i.key), gen.AttentionAudiencePerson, gen.PersonReasonAuthority)
 		})
 	}
 }
