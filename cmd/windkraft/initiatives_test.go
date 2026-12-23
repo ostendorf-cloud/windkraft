@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/cli"
 )
 
 var initiative7 = uuid.MustParse("0192f0a0-0000-7000-8000-000000000107")
@@ -336,11 +337,39 @@ func TestStatus(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(gen.Scheduler{RunningTasks: 24, Waiting: waitingForSlot})
 			return true
 		}
+		if r.Method == http.MethodGet && r.URL.Path == "/v1/run-blockers" {
+			w.Header().Set("Content-Type", "application/json")
+			account, runner, version := "claude-a", "build\x1b[2J", "0.5.0"
+			apiAccount, bare, laptop, agentType := "codex-api", "bare", "laptop", gen.Codex
+			_ = json.NewEncoder(w).Encode(gen.RunBlockerList{Items: []gen.RunBlocker{
+				{Kind: gen.RunBlockerKindBillingUnknown, Account: &account},
+				{Kind: gen.RunBlockerKindApiWithoutBudget, Account: &apiAccount},
+				{Kind: gen.RunBlockerKindCapacityWithoutAccount, RunnerName: &bare, AgentType: &agentType},
+				{Kind: gen.RunBlockerKindRunnerNotReady, RunnerName: &laptop, NotReady: &gen.RunnerNotReady{Cause: gen.Disk, Reason: "no space left"}},
+				{Kind: gen.RunBlockerKindRunnerOutdated, RunnerName: &runner, Version: &version},
+			}})
+			return true
+		}
 		return prev(w, r)
 	}
 	r := run(t, envFor(srv), "", "status")
 	if r.code != 0 {
 		t.Fatalf("exit %d: %s", r.code, r.errOut)
+	}
+	if !strings.HasPrefix(r.out, "Runs are blocked: 5\n") {
+		t.Errorf("status does not list what blocks runs first:\n%s", r.out)
+	}
+	// Each line names the place of the fix: budgets are set in Settings, not in Providers.
+	for _, want := range []string{
+		"  Account claude-a has unknown billing. Set its billing in Providers.\n",
+		"  Account codex-api is billed by API and has no budget. Set a daily or monthly budget in Settings.\n",
+		"  Runner bare has no account for codex. Put an account on it in Providers.\n",
+		"  Runner laptop is not ready: " + cli.NotReadyAdvice(gen.Disk) + " no space left\n",
+		"(version 0.5.0) is older than the server. Install the runner of the release of the server.\n",
+	} {
+		if !strings.Contains(r.out, want) {
+			t.Errorf("status misses %q:\n%s", want, r.out)
+		}
 	}
 	for _, want := range []string{"Needs you: 2", "Running: 24 (3 waiting for a slot)\n", "#42  shop-api  human_step/approval  Plan the thing", "needs_attention/agent_blocked", "Finished, not seen: 6", "Done one", "Initiatives open: 2"} {
 		if !strings.Contains(r.out, want) {

@@ -93,6 +93,33 @@ func (q *Queries) LockRunnerNotReady(ctx context.Context, id uuid.UUID) (LockRun
 	return i, err
 }
 
+const markRunnerOutdated = `-- name: MarkRunnerOutdated :one
+WITH old AS (
+    SELECT o.id AS runner_id, o.outdated_since, o.version FROM runners o WHERE o.id = $3 FOR NO KEY UPDATE
+)
+UPDATE runners r
+SET outdated_since = COALESCE(old.outdated_since, $1::timestamptz), version = $2::text,
+    updated_at = $1::timestamptz
+FROM old
+WHERE r.id = old.runner_id
+RETURNING (old.outdated_since IS NULL OR old.version IS DISTINCT FROM $2::text)::boolean AS changed
+`
+
+type MarkRunnerOutdatedParams struct {
+	SeenAt  time.Time
+	Version string
+	ID      uuid.UUID
+}
+
+// The server refused the hello of an older runner. It returns whether that changed the state: the
+// runner was not marked, or it names another version. The row lock orders two refusals.
+func (q *Queries) MarkRunnerOutdated(ctx context.Context, arg MarkRunnerOutdatedParams) (bool, error) {
+	row := q.db.QueryRow(ctx, markRunnerOutdated, arg.SeenAt, arg.Version, arg.ID)
+	var changed bool
+	err := row.Scan(&changed)
+	return changed, err
+}
+
 const setRunnerNotReady = `-- name: SetRunnerNotReady :exec
 UPDATE runners
 SET not_ready_cause = $1::text, not_ready_reason = $2::text, not_ready_since = $3::timestamptz,
@@ -170,7 +197,7 @@ const updateRunnerHello = `-- name: UpdateRunnerHello :exec
 UPDATE runners
 SET version = $1, agent_types = $2::text[], problems = $3::text[],
     last_seen_at = $4::timestamptz, updated_at = $4::timestamptz,
-    refused_reason = NULL, refused_until = NULL,
+    refused_reason = NULL, refused_until = NULL, outdated_since = NULL,
     -- Only a runner that checks its host itself can end the state "not ready".
     not_ready_cause = CASE WHEN $5::boolean THEN not_ready_cause END,
     not_ready_reason = CASE WHEN $5::boolean THEN not_ready_reason END,

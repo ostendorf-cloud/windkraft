@@ -1655,6 +1655,19 @@
     }
   },
   "overview": {
+    "blockers": {
+      "title": "Runs are blocked",
+      "failed": "What blocks runs could not be read.",
+      "billingUnknown": "The billing of the account {account} is unknown. Choose whether it is a subscription or pays per use.",
+      "apiWithoutBudget": "The account {account} pays per use and has no budget. Give it a daily or a monthly budget.",
+      "capacityWithoutAccount": "The runner {runner} has no account for {program}. Put an account on it.",
+      "runnerNotReady": "The runner {runner} is not ready. {advice}",
+      "runnerOutdated": "The runner {runner} (version {version}) is older than the server. Install the runner of the release of the server on its host.",
+      "runnerOutdatedNoVersion": "The runner {runner} is older than the server. Install the runner of the release of the server on its host.",
+      "openProviders": "Open Providers",
+      "openRunners": "Open Runners",
+      "openSettings": "Open the settings"
+    },
     "title": "Overview",
     "rangeLabel": "Range",
     "range": {

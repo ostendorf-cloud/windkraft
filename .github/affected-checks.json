@@ -382,6 +382,9 @@
     "scripts/seo_*.py",
     "scripts/run_with_limit.py"
   ],
+  "upgrade-notes": [
+    "**"
+  ],
   "spelling": [
     "**"
   ],

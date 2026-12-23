@@ -1015,6 +1015,33 @@ func (e RunActivityBucket) Valid() bool {
 	}
 }
 
+// Defines values for RunBlockerKind.
+const (
+	RunBlockerKindApiWithoutBudget       RunBlockerKind = "api_without_budget"
+	RunBlockerKindBillingUnknown         RunBlockerKind = "billing_unknown"
+	RunBlockerKindCapacityWithoutAccount RunBlockerKind = "capacity_without_account"
+	RunBlockerKindRunnerNotReady         RunBlockerKind = "runner_not_ready"
+	RunBlockerKindRunnerOutdated         RunBlockerKind = "runner_outdated"
+)
+
+// Valid indicates whether the value is a known member of the RunBlockerKind enum.
+func (e RunBlockerKind) Valid() bool {
+	switch e {
+	case RunBlockerKindApiWithoutBudget:
+		return true
+	case RunBlockerKindBillingUnknown:
+		return true
+	case RunBlockerKindCapacityWithoutAccount:
+		return true
+	case RunBlockerKindRunnerNotReady:
+		return true
+	case RunBlockerKindRunnerOutdated:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for RunEndingsBucket.
 const (
 	RunEndingsBucketN15m RunEndingsBucket = "15m"
@@ -4133,6 +4160,46 @@ type RunActivityPoint struct {
 	Start time.Time `json:"start"`
 }
 
+// RunBlocker defines model for RunBlocker.
+type RunBlocker struct {
+	// Account The account, for `billing_unknown` and `api_without_budget`.
+	Account *string `json:"account,omitempty"`
+
+	// AgentType The agent program a runner starts.
+	//
+	// Example: claude
+	AgentType *AgentType `json:"agent_type,omitempty"`
+
+	// Kind `billing_unknown`: an account on a runner has unknown billing. `api_without_budget`: an account is
+	// billed by API and has no budget. `capacity_without_account`: a capacity has no account.
+	// `runner_not_ready`: the host of a runner cannot prepare runs. `runner_outdated`: the server refuses
+	// the runner because it is older.
+	Kind RunBlockerKind `json:"kind"`
+
+	// NotReady A runner whose host cannot prepare runs.
+	NotReady *RunnerNotReady `json:"not_ready,omitempty"`
+
+	// RunnerId The runner, for the kinds about one.
+	RunnerId *openapi_types.UUID `json:"runner_id,omitempty"`
+
+	// RunnerName The name of the runner.
+	RunnerName *string `json:"runner_name,omitempty"`
+
+	// Version The version of an outdated runner, empty when it sent none.
+	Version *string `json:"version,omitempty"`
+}
+
+// RunBlockerKind `billing_unknown`: an account on a runner has unknown billing. `api_without_budget`: an account is
+// billed by API and has no budget. `capacity_without_account`: a capacity has no account.
+// `runner_not_ready`: the host of a runner cannot prepare runs. `runner_outdated`: the server refuses
+// the runner because it is older.
+type RunBlockerKind string
+
+// RunBlockerList defines model for RunBlockerList.
+type RunBlockerList struct {
+	Items []RunBlocker `json:"items"`
+}
+
 // RunChoice What runs a step: the agent program and, optionally, the account, the model and the thinking level. The server resolves it
 // against the accounts on the runners when the step starts.
 type RunChoice struct {
@@ -6802,6 +6869,9 @@ type ServerInterface interface {
 	// DeletePushSubscription End a web push subscription
 	// (DELETE /push/subscriptions/{push_subscription_id})
 	DeletePushSubscription(w http.ResponseWriter, r *http.Request, pushSubscriptionId openapi_types.UUID)
+	// ListRunBlockers List what blocks runs
+	// (GET /run-blockers)
+	ListRunBlockers(w http.ResponseWriter, r *http.Request)
 	// DeleteRunnerLogin Delete the stored GitHub login
 	// (DELETE /runner-login)
 	DeleteRunnerLogin(w http.ResponseWriter, r *http.Request)
@@ -8819,6 +8889,20 @@ func (siw *ServerInterfaceWrapper) DeletePushSubscription(w http.ResponseWriter,
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.DeletePushSubscription(w, r, pushSubscriptionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListRunBlockers operation middleware
+func (siw *ServerInterfaceWrapper) ListRunBlockers(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListRunBlockers(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -10987,6 +11071,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/settings", wrapper.ReplaceSettings)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/scheduler", wrapper.GetScheduler)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/scheduler", wrapper.UpdateScheduler)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/run-blockers", wrapper.ListRunBlockers)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/usage", wrapper.GetUsage)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/usage/series", wrapper.GetUsageSeries)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/budgets", wrapper.ListBudgets)
@@ -13421,6 +13506,44 @@ type DeletePushSubscriptiondefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response DeletePushSubscriptiondefaultApplicationProblemPlusJSONResponse) VisitDeletePushSubscriptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRunBlockersRequestObject struct {
+}
+
+type ListRunBlockersResponseObject interface {
+	VisitListRunBlockersResponse(w http.ResponseWriter) error
+}
+
+type ListRunBlockers200JSONResponse RunBlockerList
+
+func (response ListRunBlockers200JSONResponse) VisitListRunBlockersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRunBlockersdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListRunBlockersdefaultApplicationProblemPlusJSONResponse) VisitListRunBlockersResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -15899,6 +16022,9 @@ type StrictServerInterface interface {
 	// DeletePushSubscription End a web push subscription
 	// (DELETE /push/subscriptions/{push_subscription_id})
 	DeletePushSubscription(ctx context.Context, request DeletePushSubscriptionRequestObject) (DeletePushSubscriptionResponseObject, error)
+	// ListRunBlockers List what blocks runs
+	// (GET /run-blockers)
+	ListRunBlockers(ctx context.Context, request ListRunBlockersRequestObject) (ListRunBlockersResponseObject, error)
 	// DeleteRunnerLogin Delete the stored GitHub login
 	// (DELETE /runner-login)
 	DeleteRunnerLogin(ctx context.Context, request DeleteRunnerLoginRequestObject) (DeleteRunnerLoginResponseObject, error)
@@ -17853,6 +17979,30 @@ func (sh *strictHandler) DeletePushSubscription(w http.ResponseWriter, r *http.R
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(DeletePushSubscriptionResponseObject); ok {
 		if err := validResponse.VisitDeletePushSubscriptionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListRunBlockers operation middleware
+func (sh *strictHandler) ListRunBlockers(w http.ResponseWriter, r *http.Request) {
+	var request ListRunBlockersRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListRunBlockers(ctx, request.(ListRunBlockersRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListRunBlockers")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListRunBlockersResponseObject); ok {
+		if err := validResponse.VisitListRunBlockersResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -777,6 +777,15 @@ export function useBudgetsQuery() {
   })
 }
 
+/** What a person must change before runs start. */
+export function useRunBlockersQuery() {
+  const { $api } = useNuxtApp()
+  return useQuery({
+    key: () => ['run-blockers'],
+    query: async ({ signal }) => body(await $api.GET('/run-blockers', { signal })),
+  })
+}
+
 /**
  * The provider accounts with their limits, usage, runners and the reason that blocks each. The limits move
  * when a run reports, and a reset time passes without an event, so the query reads again every minute.

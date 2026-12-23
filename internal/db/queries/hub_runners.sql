@@ -12,7 +12,7 @@ WHERE token_hash = @token_hash AND deleted_at IS NULL;
 UPDATE runners
 SET version = @version, agent_types = @agent_types::text[], problems = @problems::text[],
     last_seen_at = @seen_at::timestamptz, updated_at = @seen_at::timestamptz,
-    refused_reason = NULL, refused_until = NULL,
+    refused_reason = NULL, refused_until = NULL, outdated_since = NULL,
     -- Only a runner that checks its host itself can end the state "not ready".
     not_ready_cause = CASE WHEN @ready_check::boolean THEN not_ready_cause END,
     not_ready_reason = CASE WHEN @ready_check::boolean THEN not_ready_reason END,
@@ -20,6 +20,19 @@ SET version = @version, agent_types = @agent_types::text[], problems = @problems
     not_ready_repository_url = CASE WHEN @ready_check::boolean THEN not_ready_repository_url END,
     not_ready_push = CASE WHEN @ready_check::boolean THEN not_ready_push END
 WHERE id = @id;
+
+-- The server refused the hello of an older runner. It returns whether that changed the state: the
+-- runner was not marked, or it names another version. The row lock orders two refusals.
+-- name: MarkRunnerOutdated :one
+WITH old AS (
+    SELECT o.id AS runner_id, o.outdated_since, o.version FROM runners o WHERE o.id = @id FOR NO KEY UPDATE
+)
+UPDATE runners r
+SET outdated_since = COALESCE(old.outdated_since, @seen_at::timestamptz), version = @version::text,
+    updated_at = @seen_at::timestamptz
+FROM old
+WHERE r.id = old.runner_id
+RETURNING (old.outdated_since IS NULL OR old.version IS DISTINCT FROM @version::text)::boolean AS changed;
 
 -- A runner refused a run: it gets no run until the given time.
 -- name: SetRunnerRefused :exec

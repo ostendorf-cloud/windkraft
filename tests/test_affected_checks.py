@@ -332,14 +332,16 @@ class Repository(unittest.TestCase):
 
     def test_every_check_job_runs_when_listed_or_when_the_list_is_missing(self):
         pull_request_only = {"commit-signoff", "commit-subjects", "dependency-review"}
+        events = dict.fromkeys(pull_request_only, "github.event_name == 'pull_request' && ")
+        # A push has neither a pull request nor a group of the merge queue to read.
+        events["upgrade-notes"] = "github.event_name != 'push' && "
         for name, lines in self.jobs().items():
             if name == "affected":
                 continue
             with self.subTest(job=name):
-                event = "github.event_name == 'pull_request' && "
                 condition = (
                     "    if: ${{ !cancelled() && "
-                    + (event if name in pull_request_only else "")
+                    + events.get(name, "")
                     + "(needs.affected.result != 'success' || "
                     + f"contains(fromJSON(needs.affected.outputs.checks), '{name}')) }}}}"
                 )
@@ -406,6 +408,7 @@ class Repository(unittest.TestCase):
                 "license-spdx",
                 "scripts-test",
                 "spelling",
+                "upgrade-notes",
                 "wording",
             ],
         )

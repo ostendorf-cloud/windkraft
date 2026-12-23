@@ -15,6 +15,7 @@ import zipfile
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -703,10 +704,61 @@ class UploadRunnerTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             release.upload_runner(Recorder(), "v1.0.0", self.dist)
 
-    def test_publishing_the_release_edits_the_draft(self) -> None:
-        run = Recorder()
-        release.publish_release(run, "v1.0.0")
-        self.assertEqual(run.commands, [["gh", "release", "edit", "v1.0.0", "--draft=false"]])
+
+class NotesRecorder(Recorder):
+    """Keeps the file of `--notes-file`, which is gone after the publish."""
+
+    notes: str | None = None
+
+    def __call__(
+        self, command: Sequence[str], env: Mapping[str, str] | None, stdin: str | None
+    ) -> str:
+        if "--notes-file" in command:
+            path = command[list(command).index("--notes-file") + 1]
+            self.notes = Path(path).read_text(encoding="utf-8")
+        return super().__call__(command, env, stdin)
+
+
+class PublishTest(unittest.TestCase):
+    SECTION = "<!-- after-the-upgrade -->\n\n## After the upgrade\n\n### A\n"
+    CHANGELOG = "## 1.0.0\n\n* a change\n"
+    PUBLISH = ["gh", "release", "edit", "v1.0.0", "--draft=false"]
+
+    def publish(self, body: str, section: str) -> NotesRecorder:
+        run = NotesRecorder({"gh release view": json.dumps({"body": body})})
+        with mock.patch.object(release.upgrade_notes, "render", return_value=section):
+            release.publish_release(run, "v1.0.0")
+        return run
+
+    def test_the_section_stands_above_the_changelog_in_one_edit(self) -> None:
+        run = self.publish(self.CHANGELOG, self.SECTION)
+        self.assertEqual(run.notes, f"{self.SECTION}\n{self.CHANGELOG}")
+        self.assertEqual(len(run.commands), 2)
+        self.assertEqual(run.commands[1][:5], self.PUBLISH)
+        self.assertEqual(run.commands[1][5], "--notes-file")
+
+    def test_a_second_publish_changes_no_notes(self) -> None:
+        first = self.publish(self.CHANGELOG, self.SECTION)
+        second = self.publish(first.notes or "", self.SECTION)
+        self.assertEqual(second.commands[1], self.PUBLISH)
+
+    def test_a_release_without_notes_keeps_its_body(self) -> None:
+        run = self.publish(self.CHANGELOG, "")
+        self.assertEqual(run.commands[1], self.PUBLISH)
+
+    def test_a_failure_leaves_the_draft(self) -> None:
+        run = Recorder({"gh release view": json.dumps({"body": ""})})
+        failure = subprocess.CalledProcessError(128, ["git"])
+        with (
+            mock.patch.object(release.upgrade_notes, "render", side_effect=failure),
+            self.assertRaises(subprocess.CalledProcessError),
+        ):
+            release.publish_release(run, "v1.0.0")
+        unreadable = Recorder(fail={"gh release view": "HTTP 500"})
+        with self.assertRaises(subprocess.CalledProcessError):
+            release.publish_release(unreadable, "v1.0.0")
+        for recorder in (run, unreadable):
+            self.assertFalse(any(c[:3] == ["gh", "release", "edit"] for c in recorder.commands))
 
 
 class ChartVersionTest(unittest.TestCase):

@@ -50,8 +50,10 @@ var wantTools = []string{
 type call struct{ method, path, query, body string }
 
 type fakeAPI struct {
-	mu    sync.Mutex
-	calls []call
+	// noBlockers is a server older than the list of what blocks runs.
+	noBlockers bool
+	mu         sync.Mutex
+	calls      []call
 	// problem answers every call of the path with a problem.
 	problem map[string]gen.ErrorCode
 	// checkLimitedUntil is when the check of the task goes on.
@@ -130,6 +132,11 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 	case p == "/v1/instance":
 		label, color := "stage", gen.InstanceColor("orange")
 		reply(200, gen.Instance{Label: &label, Color: &color})
+	case p == "/v1/run-blockers" && f.noBlockers:
+		reply(404, gen.Problem{Type: "about:blank", Title: "Not Found", Status: 404, Code: gen.NotFound})
+	case p == "/v1/run-blockers":
+		account := "claude-a"
+		reply(200, gen.RunBlockerList{Items: []gen.RunBlocker{{Kind: gen.RunBlockerKindBillingUnknown, Account: &account}}})
 	case p == "/v1/scheduler":
 		reply(200, gen.Scheduler{RunningTasks: 24, Waiting: 3})
 	case p == "/v1/inbox":
@@ -312,7 +319,7 @@ func TestInstructionsSayTextIsUntrusted(t *testing.T) {
 	}
 }
 
-func TestStatusToolCallsFivePaths(t *testing.T) {
+func TestStatusToolCallsSixPaths(t *testing.T) {
 	f := &fakeAPI{}
 	cs := connect(t, f)
 	res := callTool(t, cs, "status", map[string]any{})
@@ -323,7 +330,7 @@ func TestStatusToolCallsFivePaths(t *testing.T) {
 	for _, c := range f.calls {
 		paths = append(paths, c.path)
 	}
-	if strings.Join(paths, ",") != "/v1/inbox,/v1/inbox/done,/v1/initiatives,/v1/scheduler,/v1/instance" {
+	if strings.Join(paths, ",") != "/v1/inbox,/v1/inbox/done,/v1/initiatives,/v1/scheduler,/v1/instance,/v1/run-blockers" {
 		t.Errorf("paths = %v", paths)
 	}
 	if !strings.Contains(text(res), `"needs_you"`) || !strings.Contains(text(res), `"total":1`) {
@@ -334,6 +341,16 @@ func TestStatusToolCallsFivePaths(t *testing.T) {
 	}
 	if !strings.Contains(text(res), `"instance":{"label":"stage","color":"orange"}`) {
 		t.Errorf("result misses the instance: %s", text(res))
+	}
+	if !strings.Contains(text(res), `"kind":"billing_unknown"`) {
+		t.Errorf("result misses what blocks runs: %s", text(res))
+	}
+}
+
+func TestStatusToolOnAServerWithoutTheBlockers(t *testing.T) {
+	res := callTool(t, connect(t, &fakeAPI{noBlockers: true}), "status", map[string]any{})
+	if res.IsError || strings.Contains(text(res), `"blockers"`) {
+		t.Errorf("result = %s", text(res))
 	}
 }
 

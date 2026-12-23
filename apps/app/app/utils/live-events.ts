@@ -30,7 +30,7 @@ const keysByEvent: Record<EventName, readonly string[]> = {
     'provider-accounts',
     'activity-today',
   ],
-  runner: ['runners', 'provider-accounts'],
+  runner: ['runners', 'provider-accounts', 'run-blockers'],
   host: ['hosts'],
   scheduler: ['scheduler'],
   inbox: ['inbox'],

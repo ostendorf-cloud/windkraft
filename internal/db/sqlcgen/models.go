@@ -438,6 +438,7 @@ type Runner struct {
 	NotReadySince         *time.Time
 	NotReadyRepositoryUrl *string
 	NotReadyPush          *bool
+	OutdatedSince         *time.Time
 }
 
 type RunnerCapacity struct {

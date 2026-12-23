@@ -33,6 +33,10 @@ func (unimplemented) GetInstance(context.Context, gen.GetInstanceRequestObject) 
 	return nil, ErrNotImplemented
 }
 
+func (unimplemented) ListRunBlockers(context.Context, gen.ListRunBlockersRequestObject) (gen.ListRunBlockersResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
 func (unimplemented) ListProviderAccounts(context.Context, gen.ListProviderAccountsRequestObject) (gen.ListProviderAccountsResponseObject, error) {
 	return nil, ErrNotImplemented
 }

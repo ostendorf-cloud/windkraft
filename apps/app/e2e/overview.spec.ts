@@ -424,3 +424,97 @@ test('the numbers of today stand above the tiles', async ({ page }) => {
   await expect(page.getByTestId('tasks-today')).toContainText('For you: 1')
   await expect(page.getByTestId('tasks-today')).toContainText('For something else: 2')
 })
+
+test.describe('what blocks runs', () => {
+  const runner = '0192f0a0-0000-7000-8000-00000000b10c'
+  const all = [
+    { kind: 'billing_unknown', account: 'claude-old' },
+    { kind: 'api_without_budget', account: 'codex-api' },
+    { kind: 'capacity_without_account', runner_id: runner, runner_name: 'bare', agent_type: 'codex' },
+    {
+      kind: 'runner_not_ready',
+      runner_id: runner,
+      runner_name: 'laptop',
+      not_ready: { cause: 'disk', reason: '<b>no space</b>', since: '2026-01-01T00:00:00Z' },
+    },
+    { kind: 'runner_outdated', runner_id: runner, runner_name: 'attic', version: '0.5.0' },
+  ]
+
+  async function blockers(page: Page, items: unknown[], status = () => 200) {
+    await page.route(`${apiOrigin}/v1/run-blockers`, async (route: Route) => {
+      const response = await route.fetch()
+      await route.fulfill({ response, status: status(), json: { items } })
+    })
+  }
+
+  test('each cause is named with the page that fixes it', async ({ page }) => {
+    await blockers(page, all)
+    await page.goto('/en-US')
+    const banner = page.getByTestId('overview-blockers')
+    await expect(banner).toContainText('Runs are blocked')
+    const entries: [string, string, string][] = [
+      ['claude-old', 'Open Providers', '/en-US/providers'],
+      ['codex-api', 'Open the settings', '/en-US/settings'],
+      ['bare has no account for Codex', 'Open Providers', '/en-US/providers'],
+      ['laptop is not ready', 'Open Runners', '/en-US/runners'],
+      ['attic (version 0.5.0) is older than the server', 'Open Runners', '/en-US/runners'],
+    ]
+    await expect(banner.getByRole('listitem')).toHaveCount(entries.length)
+    for (const [text, link, href] of entries) {
+      const entry = banner.getByRole('listitem').filter({ hasText: text })
+      await expect(entry.getByRole('link', { name: link })).toHaveAttribute('href', href)
+    }
+    // The reason comes from a host: it stays text.
+    await expect(banner.getByText('<b>no space</b>')).toBeVisible()
+    const axe = await new AxeBuilder({ page }).include('[data-testid="overview-blockers"]').analyze()
+    expect(axe.violations).toEqual([])
+  })
+
+  test('nothing shows when nothing blocks', async ({ page }) => {
+    const answered = page.waitForResponse(`${apiOrigin}/v1/run-blockers`)
+    await page.goto('/en-US')
+    await answered
+    await expect(page.getByRole('heading', { name: 'Needs you (2)', level: 2 })).toBeVisible()
+    await expect(page.getByTestId('overview-blockers')).toHaveCount(0)
+    await expect(page.getByText('Runs are blocked')).toHaveCount(0)
+  })
+
+  test.describe('a failed request', () => {
+    // The browser logs the answer of the server.
+    test.use({ allowStatuses: [500] })
+
+    test('shows an error with a retry', async ({ page }) => {
+      let failing = true
+      await blockers(page, all.slice(0, 1), () => (failing ? 500 : 200))
+      await page.goto('/en-US')
+      const error = page.getByRole('alert').filter({ hasText: 'What blocks runs could not be read.' })
+      await expect(error).toBeVisible()
+      failing = false
+      await error.getByRole('button', { name: 'Try again' }).click()
+      await expect(page.getByTestId('overview-blockers')).toContainText('claude-old')
+      await expect(error).toHaveCount(0)
+    })
+  })
+
+  test('a long name stays inside its row on a phone', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 800 })
+    await blockers(page, [{ kind: 'billing_unknown', account: 'a'.repeat(200) }])
+    await page.goto('/en-US')
+    const entry = page.getByTestId('overview-blockers').getByRole('listitem')
+    await expect(entry).toBeVisible()
+    expect(await entry.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  })
+
+  test('the banner is in German', async ({ page }) => {
+    await blockers(page, all)
+    await page.goto('/de-DE')
+    const banner = page.getByTestId('overview-blockers')
+    await expect(banner).toContainText('Läufe sind blockiert')
+    await expect(banner).toContainText('Der Runner attic (Version 0.5.0) ist älter als der Server.')
+    await expect(banner.getByRole('link', { name: 'Zu den Einstellungen' })).toHaveAttribute(
+      'href',
+      '/de-DE/settings',
+    )
+  })
+})
