@@ -130,18 +130,18 @@ func serve(ctx context.Context, logger *slog.Logger, addr string) error {
 // writeAppKey writes a new private key for the local GitHub App, unless the
 // file is there. No key is part of the repository.
 func writeAppKey(path string) error {
-	if _, err := os.Stat(path); err == nil {
+	if _, err := os.Stat(path); err == nil { //nolint:gosec // The path is given by the developer who runs the stand-in.
 		return nil
 	}
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		return fmt.Errorf("make the key of the App: %w", err)
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil { //nolint:gosec // As above.
 		return fmt.Errorf("make the folder of the key: %w", err)
 	}
 	data := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
-	if err := os.WriteFile(path, data, 0o600); err != nil {
+	if err := os.WriteFile(path, data, 0o600); err != nil { //nolint:gosec // As above.
 		return fmt.Errorf("write the key of the App: %w", err)
 	}
 	return nil
