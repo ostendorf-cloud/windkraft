@@ -357,6 +357,7 @@ type NotificationDelivery struct {
 	UpdatedAt          time.Time
 	ReleasedAt         *time.Time
 	MergedInto         *uuid.UUID
+	WriteOrder         int64
 }
 
 type Orchestrator struct {

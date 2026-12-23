@@ -99,8 +99,9 @@ func TestSchemaFollowsTheSkill(t *testing.T) {
 		t.Errorf("timestamp without time zone: %v", got)
 	}
 	// Two columns take a number from a sequence and are no key: number names a
-	// task or an initiative for people, and write_order orders runs and comments
-	// without the wall clock, which can step back.
+	// task or an initiative for people, and write_order orders runs, comments
+	// and the deliveries of notifications without the wall clock, which can step
+	// back.
 	if got := column(`SELECT table_name || '.' || column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name <> 'goose_db_version' AND column_default LIKE 'nextval(%' AND column_name NOT IN ('number', 'write_order')`); len(got) > 0 {
 		t.Errorf("serial columns: %v", got)
 	}

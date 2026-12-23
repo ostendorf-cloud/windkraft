@@ -195,6 +195,7 @@ WHERE n.id = ANY($2::uuid[]) AND w.enabled
   -- The webhook of a user carries tasks only.
   AND n.kind <> 'runner_not_ready'
   AND (n.kind = 'done' OR n.audience = 'owner' OR u.notify_operator)
+ORDER BY n.created_at, n.id
 ON CONFLICT DO NOTHING
 `
 
@@ -203,6 +204,8 @@ type ExpandWebhookDeliveriesParams struct {
 	Ids []uuid.UUID
 }
 
+// One batch can hold several notifications for one user. Their deliveries get
+// their write_order in this order.
 func (q *Queries) ExpandWebhookDeliveries(ctx context.Context, arg ExpandWebhookDeliveriesParams) error {
 	_, err := q.db.Exec(ctx, expandWebhookDeliveries, arg.At, arg.Ids)
 	return err
@@ -364,7 +367,7 @@ const latestWebhookDelivery = `-- name: LatestWebhookDelivery :one
 SELECT status, COALESCE(delivered_at, last_attempt_at, created_at)::timestamptz AS at, last_error
 FROM notification_deliveries
 WHERE user_id = $1 AND channel = 'webhook'
-ORDER BY created_at DESC, id DESC
+ORDER BY write_order DESC, created_at DESC, id DESC
 LIMIT 1
 `
 
@@ -374,6 +377,8 @@ type LatestWebhookDeliveryRow struct {
 	LastError *string
 }
 
+// Deliveries from before the upgrade all have 0, so their times decide between
+// them.
 func (q *Queries) LatestWebhookDelivery(ctx context.Context, userID uuid.UUID) (LatestWebhookDeliveryRow, error) {
 	row := q.db.QueryRow(ctx, latestWebhookDelivery, userID)
 	var i LatestWebhookDeliveryRow
