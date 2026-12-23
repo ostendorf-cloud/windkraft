@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest'
 import type { Schemas } from '@windkraft/api-client'
-import { messageLines, needsSignIn, programRows, runnerMessages } from '../app/utils/runner-card'
+import { messageLines, needsSignIn, pauseView, programRows, runnerMessages } from '../app/utils/runner-card'
 
 type Capacity = Schemas['RunnerCapacityState']
 
@@ -150,5 +150,20 @@ describe('runnerMessages', () => {
       ['problem', 2],
       ['hint', 1],
     ])
+  })
+})
+
+describe('pauseView', () => {
+  const view = (enabled: boolean, live_runs: number, live_checks: number) =>
+    pauseView({ enabled, live_runs, live_checks })
+
+  it('shows nothing for a runner that is not paused', () => {
+    expect(view(true, 2, 1)).toBeNull()
+  })
+
+  it('counts the runs first, then the checks, then says that nothing is left', () => {
+    expect(view(false, 2, 1)).toEqual({ badge: 'pausing', text: 'runsLeft', count: 2 })
+    expect(view(false, 0, 1)).toEqual({ badge: 'pausing', text: 'checksLeft', count: 1 })
+    expect(view(false, 0, 0)).toEqual({ badge: 'paused', text: 'done', count: 0 })
   })
 })

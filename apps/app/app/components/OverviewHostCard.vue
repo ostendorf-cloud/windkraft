@@ -28,7 +28,8 @@ function orDash<T>(value: T | null | undefined, show: (v: T) => string): string 
 }
 
 const stateLabel = computed(() => {
-  if (!props.runner.enabled) return t('runners.state.disabled')
+  const pause = pauseView(props.runner)
+  if (pause) return t(`runners.state.${pause.badge}`)
   return props.runner.connected ? t('runners.state.connected') : t('runners.state.disconnected')
 })
 const stateVariant = computed(() => {

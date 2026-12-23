@@ -379,7 +379,11 @@
     },
     "mergeHeld": "Merge seit {time} angehalten: Der Standard-Branch ist rot.",
     "mergeHeldProject": "Projekt anzeigen",
-    "createdBySystem": "Von windkraft angelegt"
+    "createdBySystem": "Von windkraft angelegt",
+    "runnerPaused": {
+      "text": "Wartet auf einen pausierten Runner. Sie geht weiter, wenn der Runner fortgesetzt wird.",
+      "link": "Runner öffnen"
+    }
   },
   "inbox": {
     "titleWithCount": "Posteingang ({count})",
@@ -500,10 +504,11 @@
   "runners": {
     "priority": "Runner-Priorität {priority}",
     "state": {
-      "disabled": "Deaktiviert",
       "connected": "Verbunden",
       "disconnected": "Nicht verbunden",
-      "notReady": "Nicht bereit"
+      "notReady": "Nicht bereit",
+      "pausing": "Wird pausiert",
+      "paused": "Pausiert"
     },
     "lastSeen": "Zuletzt gesehen {time}",
     "empty": {
@@ -548,6 +553,11 @@
     },
     "details": {
       "uptime": "Laufzeit {time}"
+    },
+    "pause": {
+      "runsLeft": "Wird pausiert, noch {count} Lauf | Wird pausiert, noch {count} Läufe",
+      "checksLeft": "Wird pausiert, noch {count} Prüfung | Wird pausiert, noch {count} Prüfungen",
+      "done": "Pausiert: Die Maschine kann ausgeschaltet werden"
     }
   },
   "hosts": {
@@ -1075,7 +1085,7 @@
     "edit": {
       "button": "Bearbeiten",
       "title": "Runner bearbeiten",
-      "description": "Ändere Name, Runner-Priorität oder Plätze. Ein deaktivierter Runner führt seine laufenden Läufe zu Ende und nimmt keine neue Arbeit an.",
+      "description": "Ändere Name, Runner-Priorität oder Plätze. Ein pausierter Runner führt seine laufenden Läufe zu Ende und nimmt keine neue Arbeit an.",
       "submit": "Speichern",
       "done": "Runner gespeichert"
     },
@@ -1086,16 +1096,9 @@
       "slots": "Plätze",
       "slotsHint": "Wie viele Läufe dieses Agenten der Runner gleichzeitig bearbeitet.",
       "slotsFor": "Plätze für {type}",
-      "enabled": "Aktiv",
       "readAccess": "Lesezugriff für Agenten",
       "readAccessHint": "Läufe auf diesem Runner können Aufgaben, Kommentare, Projekte und Workflows von windkraft lesen.",
       "slotsForAccount": "Plätze für {type}, Konto {account}"
-    },
-    "enable": {
-      "done": "Runner aktiviert"
-    },
-    "disable": {
-      "done": "Runner deaktiviert"
     },
     "rotate": {
       "button": "Token ersetzen",
@@ -1164,7 +1167,7 @@
     },
     "delete": {
       "button": "Löschen",
-      "hint": "Deaktiviere den Runner, bevor du ihn löschst.",
+      "hint": "Pausiere den Runner, bevor du ihn löschst.",
       "title": "Runner {name} löschen?",
       "text": "Sein Token gilt nicht mehr und Projekte führen ihn nicht mehr auf. Sitzungen und Verbrauch bleiben unter seinem Namen. Dateien auf seinem Rechner bleiben. Das lässt sich nicht rückgängig machen.",
       "atRisk": "Arbeit dieser Aufgaben liegt vielleicht nur auf diesem Runner. Wenn du ihn löschst, geht sie verloren.",
@@ -1186,6 +1189,14 @@
         "disk": "Der Host dieses Runners kann nicht schreiben. Schaffe Platz auf der Festplatte oder repariere sie. Der Runner prüft jede Minute erneut.",
         "preflight": "Die Prüfung des Hosts ist fehlgeschlagen. Führe dort windkraft-runner check aus und behebe, was der Befehl meldet. Der Runner prüft jede Minute erneut."
       }
+    },
+    "pause": {
+      "button": "Pausieren",
+      "done": "Runner pausiert"
+    },
+    "resume": {
+      "button": "Fortsetzen",
+      "done": "Runner fortgesetzt"
     }
   },
   "host": {
@@ -1311,7 +1322,7 @@
       "installed": "Installierten Stand lesen",
       "drain": "Auf das Ende der Runs warten",
       "restart": "Runner neu starten",
-      "enable": "Runner wieder aktivieren",
+      "enable": "Runner fortsetzen",
       "update": {
         "packages": "Pakete aktualisieren",
         "uv": "uv aktualisieren",
@@ -1321,7 +1332,7 @@
         "runner-unit": "Dienst des Runners aktualisieren"
       },
       "remove": {
-        "idle": "Runner deaktivieren (kein Run darf laufen)",
+        "idle": "Runner pausieren (kein Run darf laufen)",
         "unpushed-work": "Nie gepushte Arbeit melden",
         "units": "Dienste stoppen und löschen",
         "user": "Benutzer windkraft mit Home löschen",
@@ -1383,7 +1394,7 @@
       "title": "Konten und Anmeldung",
       "show": "Details zeigen",
       "hide": "Details ausblenden",
-      "enable": "Runner aktivieren",
+      "enable": "Fortsetzen",
       "verdict": {
         "ready": "Bereit",
         "readyWithNotes": "Bereit, mit Hinweisen",
@@ -1397,7 +1408,7 @@
       "signInUnknown": "Der Runner kann nicht feststellen, ob dieses Programm angemeldet ist. Wähle Erneut prüfen oder starte zum Testen eine Aufgabe.",
       "privateOnly": "Das Konto {account} bedient nur private Projekte. Damit es öffentliche Projekte bedient, bearbeite es auf der Seite Anbieter.",
       "missing": {
-        "disabled": "Der Runner ist deaktiviert. Aktiviere ihn, damit er Arbeit annimmt.",
+        "disabled": "Der Runner ist pausiert. Setze ihn fort, damit er Arbeit annimmt.",
         "disconnected": "Der Runner ist nicht verbunden. Prüfe, ob der Host läuft, und wähle dann Prüfung starten.",
         "notFound": "Der Runner hat {program} auf dem Host nicht gefunden. Wähle Aktualisieren, um es erneut zu installieren.",
         "noSlots": "{program} hat 0 Slots. Gib ihm auf der Seite Runner mindestens 1 Slot.",

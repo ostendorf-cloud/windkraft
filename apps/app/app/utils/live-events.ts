@@ -11,6 +11,7 @@ export type EventName = (typeof eventNames)[number]
  */
 const keysByEvent: Record<EventName, readonly string[]> = {
   // A check starts and ends with a task event and no run event, and the scheduler counts it.
+  // A run or a check that ends changes the work a paused runner has left.
   task: [
     'tasks',
     'task',
@@ -22,6 +23,7 @@ const keysByEvent: Record<EventName, readonly string[]> = {
     'activity-today',
     // Whether an action of the orchestrator can be taken back follows the state of its task.
     'orchestrator-log',
+    'runners',
   ],
   comment: ['task'],
   session: ['sessions', 'session'],
@@ -40,8 +42,10 @@ const keysByEvent: Record<EventName, readonly string[]> = {
     'scheduler',
     'provider-accounts',
     'activity-today',
+    'runners',
   ],
-  runner: ['runners', 'provider-accounts', 'run-blockers'],
+  // A pause and a resume change what a task waits for.
+  runner: ['runners', 'provider-accounts', 'run-blockers', 'task'],
   host: ['hosts'],
   scheduler: ['scheduler'],
   inbox: ['inbox'],

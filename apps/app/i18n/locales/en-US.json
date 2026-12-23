@@ -379,7 +379,11 @@
     },
     "mergeHeld": "Merge held since {time}: the default branch is red.",
     "mergeHeldProject": "Show the project",
-    "createdBySystem": "Created by windkraft"
+    "createdBySystem": "Created by windkraft",
+    "runnerPaused": {
+      "text": "Waits for a paused runner. It continues when the runner is resumed.",
+      "link": "Open Runners"
+    }
   },
   "inbox": {
     "titleWithCount": "Inbox ({count})",
@@ -500,10 +504,11 @@
   "runners": {
     "priority": "Runner priority {priority}",
     "state": {
-      "disabled": "Disabled",
       "connected": "Connected",
       "disconnected": "Not connected",
-      "notReady": "Not ready"
+      "notReady": "Not ready",
+      "pausing": "Pausing",
+      "paused": "Paused"
     },
     "lastSeen": "Last seen {time}",
     "empty": {
@@ -548,6 +553,11 @@
     },
     "details": {
       "uptime": "Uptime {time}"
+    },
+    "pause": {
+      "runsLeft": "Pausing, {count} run left | Pausing, {count} runs left",
+      "checksLeft": "Pausing, {count} check left | Pausing, {count} checks left",
+      "done": "Paused: the machine can be switched off"
     }
   },
   "hosts": {
@@ -1075,7 +1085,7 @@
     "edit": {
       "button": "Edit",
       "title": "Edit runner",
-      "description": "Change the name, the runner priority or the slots. A disabled runner finishes the runs it has and takes no new work.",
+      "description": "Change the name, the runner priority or the slots. A paused runner finishes the runs it has and takes no new work.",
       "submit": "Save",
       "done": "Runner saved"
     },
@@ -1086,16 +1096,9 @@
       "slots": "Slots",
       "slotsHint": "How many runs of this agent the runner works on at the same time.",
       "slotsFor": "Slots for {type}",
-      "enabled": "Enabled",
       "readAccess": "Read access for agents",
       "readAccessHint": "Runs on this runner can read tasks, comments, projects and workflows of windkraft.",
       "slotsForAccount": "Slots for {type}, account {account}"
-    },
-    "enable": {
-      "done": "Runner enabled"
-    },
-    "disable": {
-      "done": "Runner disabled"
     },
     "rotate": {
       "button": "Replace token",
@@ -1164,7 +1167,7 @@
     },
     "delete": {
       "button": "Delete",
-      "hint": "Disable the runner before you delete it.",
+      "hint": "Pause the runner before you delete it.",
       "title": "Delete the runner {name}?",
       "text": "Its token stops working and projects no longer list it. Sessions and usage stay under its name. Files on its computer stay. This cannot be undone.",
       "atRisk": "Work of these tasks may exist only on this runner. Deleting the runner loses it.",
@@ -1186,6 +1189,14 @@
         "disk": "The host of this runner cannot write. Free space on its disk or repair it. The runner checks again every minute.",
         "preflight": "The check of the host failed. Run windkraft-runner check there and fix what it reports. The runner checks again every minute."
       }
+    },
+    "pause": {
+      "button": "Pause",
+      "done": "Runner paused"
+    },
+    "resume": {
+      "button": "Resume",
+      "done": "Runner resumed"
     }
   },
   "host": {
@@ -1311,7 +1322,7 @@
       "installed": "Read what is installed",
       "drain": "Wait for the runs to end",
       "restart": "Restart the runner",
-      "enable": "Enable the runner again",
+      "enable": "Resume the runner",
       "update": {
         "packages": "Update the packages",
         "uv": "Update uv",
@@ -1321,7 +1332,7 @@
         "runner-unit": "Update the service of the runner"
       },
       "remove": {
-        "idle": "Disable the runner (no run may be active)",
+        "idle": "Pause the runner (no run may be active)",
         "unpushed-work": "Report work that was never pushed",
         "units": "Stop and delete the services",
         "user": "Delete the user windkraft with its home",
@@ -1383,7 +1394,7 @@
       "title": "Accounts and sign-in",
       "show": "Show details",
       "hide": "Hide details",
-      "enable": "Enable runner",
+      "enable": "Resume",
       "verdict": {
         "ready": "Ready",
         "readyWithNotes": "Ready, with notes",
@@ -1397,7 +1408,7 @@
       "signInUnknown": "The runner cannot tell whether this program is signed in. Choose Check again, or start a task to try it.",
       "privateOnly": "The account {account} serves private projects only. To let it serve public projects, edit it on the Providers page.",
       "missing": {
-        "disabled": "The runner is disabled. Enable it so that it takes work.",
+        "disabled": "The runner is paused. Resume it so that it takes work.",
         "disconnected": "The runner is not connected. Check that the host is on, then choose Run check.",
         "notFound": "The runner did not find {program} on the host. Choose Update to install it again.",
         "noSlots": "{program} has 0 slots. Give it at least 1 slot on the Runners page.",

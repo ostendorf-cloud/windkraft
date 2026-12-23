@@ -173,7 +173,7 @@ test.describe('workflows', () => {
 })
 
 test.describe('runners', () => {
-  test('a runner is created, its token shows once, and it is disabled and enabled', async ({ page }) => {
+  test('a runner is created, its token shows once, and it is paused and resumed', async ({ page }) => {
     const name = unique('box')
     await page.goto('/en-US/runners')
     await page.getByRole('button', { name: 'New runner' }).first().click()
@@ -195,28 +195,30 @@ test.describe('runners', () => {
     // The token is shown once. The server does not give it again.
     await expect(page.locator('input[value^="wkr_"]')).toHaveCount(0)
 
-    await row.getByRole('switch', { name: 'Enabled' }).click()
-    await expect(page.getByText('Runner disabled')).toBeVisible()
+    await row.getByRole('button', { name: 'Pause', exact: true }).click()
+    await expect(page.getByText('Runner paused')).toBeVisible()
     await page.reload()
-    await expect(page.getByRole('listitem').filter({ hasText: name }).first()).toContainText('Disabled')
+    await expect(page.getByRole('listitem').filter({ hasText: name }).first()).toContainText(
+      'Paused: the machine can be switched off',
+    )
 
     await page
       .getByRole('listitem')
       .filter({ hasText: name })
       .first()
-      .getByRole('switch', { name: 'Enabled' })
+      .getByRole('button', { name: 'Resume', exact: true })
       .click()
-    await expect(page.getByText('Runner enabled')).toBeVisible()
+    await expect(page.getByText('Runner resumed')).toBeVisible()
     await page.reload()
-    await expect(page.getByRole('listitem').filter({ hasText: name }).first()).not.toContainText('Disabled')
-    // The switch wrote the whole runner and kept the priority.
+    await expect(page.getByRole('listitem').filter({ hasText: name }).first()).not.toContainText('Paused')
+    // Resume wrote the whole runner and kept the priority.
     await expect(page.getByRole('listitem').filter({ hasText: name }).first()).toContainText(
       'Runner priority 7',
     )
 
-    // A disabled runner can be deleted. Its entry is gone, also after a reload.
+    // A paused runner can be deleted. Its entry is gone, also after a reload.
     const entry = page.getByRole('listitem').filter({ hasText: name }).first()
-    await entry.getByRole('switch', { name: 'Enabled' }).click()
+    await entry.getByRole('button', { name: 'Pause', exact: true }).click()
     await entry.getByRole('button', { name: `Actions for ${name}` }).click()
     await page.getByRole('menuitem', { name: 'Delete' }).click()
     await page.getByRole('alertdialog').getByRole('button', { name: 'Delete runner' }).click()

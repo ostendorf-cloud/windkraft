@@ -620,9 +620,9 @@ test.describe('runners', () => {
 
     const row = page.getByRole('listitem').filter({ hasText: 'strong-box' }).first()
     await expect(row).toContainText('Runner priority 10')
-    // The switch of the card writes the whole runner, the priority with it.
-    await row.getByRole('switch', { name: 'Enabled' }).click()
-    await expect(page.getByText('Runner disabled')).toBeVisible()
+    // Pause writes the whole runner, the priority with it.
+    await row.getByRole('button', { name: 'Pause', exact: true }).click()
+    await expect(page.getByText('Runner paused')).toBeVisible()
     await expect(row).toContainText('Runner priority 10')
 
     await row.getByRole('button', { name: 'Actions for strong-box' }).click()
@@ -716,27 +716,27 @@ test.describe('runners', () => {
     await expect(row.getByTestId('runner-sign-in')).toBeFocused()
   })
 
-  test('a runner is disabled and enabled', async ({ page }) => {
+  test('a runner is paused and resumed', async ({ page }) => {
     await page.goto('/en-US/runners')
-    await page.getByRole('switch', { name: 'Enabled' }).click()
-    await expect(page.getByText('Runner disabled')).toBeVisible()
-    await expect(page.getByText('Disabled', { exact: true })).toBeVisible()
-    await page.getByRole('switch', { name: 'Enabled' }).click()
-    await expect(page.getByText('Runner enabled')).toBeVisible()
+    await page.getByRole('button', { name: 'Pause', exact: true }).click()
+    await expect(page.getByText('Runner paused')).toBeVisible()
+    await expect(page.getByText('Paused', { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Resume', exact: true }).click()
+    await expect(page.getByText('Runner resumed')).toBeVisible()
   })
 
-  test('a runner is deleted after it is disabled and the tasks at risk are seen', async ({ page }) => {
+  test('a runner is deleted after it is paused and the tasks at risk are seen', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto('/en-US/runners')
     const actions = page.getByRole('button', { name: 'Actions for workstation' })
     const remove = page.getByRole('menuitem', { name: 'Delete' })
     await actions.click()
     await expect(remove).toBeDisabled()
-    await expect(page.getByText('Disable the runner before you delete it.')).toBeVisible()
+    await expect(page.getByText('Pause the runner before you delete it.')).toBeVisible()
     await page.keyboard.press('Escape')
-    await page.getByRole('switch', { name: 'Enabled' }).click()
+    await page.getByRole('button', { name: 'Pause', exact: true }).click()
     await actions.click()
-    await expect(page.getByText('Disable the runner before you delete it.')).toHaveCount(0)
+    await expect(page.getByText('Pause the runner before you delete it.')).toHaveCount(0)
     await remove.click()
 
     const dialog = page.getByRole('alertdialog', { name: 'Delete the runner workstation?' })
@@ -772,7 +772,7 @@ test.describe('runners', () => {
       })
     })
     await page.goto('/en-US/runners')
-    await page.getByRole('switch', { name: 'Enabled' }).click()
+    await page.getByRole('button', { name: 'Pause', exact: true }).click()
     await choose(page, 'Delete')
     const dialog = page.getByRole('alertdialog')
     await dialog.getByRole('button', { name: 'Delete runner' }).click()

@@ -120,7 +120,7 @@ async function setEnabled(runner: Runner, enabled: boolean) {
       id: runner.id,
       runner: runnerBody({ ...runnerValues(runner), enabled }),
     })
-    notify.success(enabled ? t('runner.enable.done') : t('runner.disable.done'))
+    notify.success(enabled ? t('runner.resume.done') : t('runner.pause.done'))
   } catch (error) {
     notify.failure(error)
   }
