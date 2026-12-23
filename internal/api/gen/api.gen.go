@@ -19,6 +19,57 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for ActivityFindingKey.
+const (
+	ActivityFindingKeyDependency           ActivityFindingKey = "dependency"
+	ActivityFindingKeyLimit                ActivityFindingKey = "limit"
+	ActivityFindingKeyLittleWork           ActivityFindingKey = "little_work"
+	ActivityFindingKeyMoreSlots            ActivityFindingKey = "more_slots"
+	ActivityFindingKeyNotRecorded          ActivityFindingKey = "not_recorded"
+	ActivityFindingKeyNothingStandsOut     ActivityFindingKey = "nothing_stands_out"
+	ActivityFindingKeyOperator             ActivityFindingKey = "operator"
+	ActivityFindingKeyOwner                ActivityFindingKey = "owner"
+	ActivityFindingKeyPaused               ActivityFindingKey = "paused"
+	ActivityFindingKeyRunnerMissing        ActivityFindingKey = "runner_missing"
+	ActivityFindingKeySlotsFullHostBusy    ActivityFindingKey = "slots_full_host_busy"
+	ActivityFindingKeySlotsFullHostUnknown ActivityFindingKey = "slots_full_host_unknown"
+	ActivityFindingKeyTooLittleHistory     ActivityFindingKey = "too_little_history"
+)
+
+// Valid indicates whether the value is a known member of the ActivityFindingKey enum.
+func (e ActivityFindingKey) Valid() bool {
+	switch e {
+	case ActivityFindingKeyDependency:
+		return true
+	case ActivityFindingKeyLimit:
+		return true
+	case ActivityFindingKeyLittleWork:
+		return true
+	case ActivityFindingKeyMoreSlots:
+		return true
+	case ActivityFindingKeyNotRecorded:
+		return true
+	case ActivityFindingKeyNothingStandsOut:
+		return true
+	case ActivityFindingKeyOperator:
+		return true
+	case ActivityFindingKeyOwner:
+		return true
+	case ActivityFindingKeyPaused:
+		return true
+	case ActivityFindingKeyRunnerMissing:
+		return true
+	case ActivityFindingKeySlotsFullHostBusy:
+		return true
+	case ActivityFindingKeySlotsFullHostUnknown:
+		return true
+	case ActivityFindingKeyTooLittleHistory:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AgentType.
 const (
 	Antigravity AgentType = "antigravity"
@@ -886,6 +937,33 @@ func (e QuestionKind) Valid() bool {
 	case Single:
 		return true
 	case Text:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ResourceActivityBucket.
+const (
+	ResourceActivityBucketN15m ResourceActivityBucket = "15m"
+	ResourceActivityBucketN1d  ResourceActivityBucket = "1d"
+	ResourceActivityBucketN1h  ResourceActivityBucket = "1h"
+	ResourceActivityBucketN5m  ResourceActivityBucket = "5m"
+	ResourceActivityBucketN6h  ResourceActivityBucket = "6h"
+)
+
+// Valid indicates whether the value is a known member of the ResourceActivityBucket enum.
+func (e ResourceActivityBucket) Valid() bool {
+	switch e {
+	case ResourceActivityBucketN15m:
+		return true
+	case ResourceActivityBucketN1d:
+		return true
+	case ResourceActivityBucketN1h:
+		return true
+	case ResourceActivityBucketN5m:
+		return true
+	case ResourceActivityBucketN6h:
 		return true
 	default:
 		return false
@@ -1762,6 +1840,69 @@ func (e TaskAction) Valid() bool {
 	}
 }
 
+// Defines values for TaskActivityBucket.
+const (
+	TaskActivityBucketN15m TaskActivityBucket = "15m"
+	TaskActivityBucketN1d  TaskActivityBucket = "1d"
+	TaskActivityBucketN1h  TaskActivityBucket = "1h"
+	TaskActivityBucketN5m  TaskActivityBucket = "5m"
+	TaskActivityBucketN6h  TaskActivityBucket = "6h"
+)
+
+// Valid indicates whether the value is a known member of the TaskActivityBucket enum.
+func (e TaskActivityBucket) Valid() bool {
+	switch e {
+	case TaskActivityBucketN15m:
+		return true
+	case TaskActivityBucketN1d:
+		return true
+	case TaskActivityBucketN1h:
+		return true
+	case TaskActivityBucketN5m:
+		return true
+	case TaskActivityBucketN6h:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TaskActivityKind.
+const (
+	TaskActivityKindChecking   TaskActivityKind = "checking"
+	TaskActivityKindDependency TaskActivityKind = "dependency"
+	TaskActivityKindLimit      TaskActivityKind = "limit"
+	TaskActivityKindOperator   TaskActivityKind = "operator"
+	TaskActivityKindOther      TaskActivityKind = "other"
+	TaskActivityKindOwner      TaskActivityKind = "owner"
+	TaskActivityKindRunner     TaskActivityKind = "runner"
+	TaskActivityKindRunning    TaskActivityKind = "running"
+)
+
+// Valid indicates whether the value is a known member of the TaskActivityKind enum.
+func (e TaskActivityKind) Valid() bool {
+	switch e {
+	case TaskActivityKindChecking:
+		return true
+	case TaskActivityKindDependency:
+		return true
+	case TaskActivityKindLimit:
+		return true
+	case TaskActivityKindOperator:
+		return true
+	case TaskActivityKindOther:
+		return true
+	case TaskActivityKindOwner:
+		return true
+	case TaskActivityKindRunner:
+		return true
+	case TaskActivityKindRunning:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TaskCreateState.
 const (
 	TaskCreateStateBacklog TaskCreateState = "backlog"
@@ -1975,6 +2116,60 @@ func (e WorkflowDiffSectionKind) Valid() bool {
 	}
 }
 
+// Defines values for GetResourceActivityParamsBucket.
+const (
+	GetResourceActivityParamsBucketN15m GetResourceActivityParamsBucket = "15m"
+	GetResourceActivityParamsBucketN1d  GetResourceActivityParamsBucket = "1d"
+	GetResourceActivityParamsBucketN1h  GetResourceActivityParamsBucket = "1h"
+	GetResourceActivityParamsBucketN5m  GetResourceActivityParamsBucket = "5m"
+	GetResourceActivityParamsBucketN6h  GetResourceActivityParamsBucket = "6h"
+)
+
+// Valid indicates whether the value is a known member of the GetResourceActivityParamsBucket enum.
+func (e GetResourceActivityParamsBucket) Valid() bool {
+	switch e {
+	case GetResourceActivityParamsBucketN15m:
+		return true
+	case GetResourceActivityParamsBucketN1d:
+		return true
+	case GetResourceActivityParamsBucketN1h:
+		return true
+	case GetResourceActivityParamsBucketN5m:
+		return true
+	case GetResourceActivityParamsBucketN6h:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetTaskActivityParamsBucket.
+const (
+	GetTaskActivityParamsBucketN15m GetTaskActivityParamsBucket = "15m"
+	GetTaskActivityParamsBucketN1d  GetTaskActivityParamsBucket = "1d"
+	GetTaskActivityParamsBucketN1h  GetTaskActivityParamsBucket = "1h"
+	GetTaskActivityParamsBucketN5m  GetTaskActivityParamsBucket = "5m"
+	GetTaskActivityParamsBucketN6h  GetTaskActivityParamsBucket = "6h"
+)
+
+// Valid indicates whether the value is a known member of the GetTaskActivityParamsBucket enum.
+func (e GetTaskActivityParamsBucket) Valid() bool {
+	switch e {
+	case GetTaskActivityParamsBucketN15m:
+		return true
+	case GetTaskActivityParamsBucketN1d:
+		return true
+	case GetTaskActivityParamsBucketN1h:
+		return true
+	case GetTaskActivityParamsBucketN5m:
+		return true
+	case GetTaskActivityParamsBucketN6h:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ListInboxParamsAudience.
 const (
 	ListInboxParamsAudienceAll      ListInboxParamsAudience = "all"
@@ -2105,6 +2300,122 @@ func (e GetUsageSeriesParamsBucket) Valid() bool {
 	default:
 		return false
 	}
+}
+
+// AccountQuota defines model for AccountQuota.
+type AccountQuota struct {
+	Account string              `json:"account"`
+	Points  []AccountQuotaPoint `json:"points"`
+}
+
+// AccountQuotaPoint defines model for AccountQuotaPoint.
+type AccountQuotaPoint struct {
+	LeftPercent int       `json:"left_percent"`
+	Start       time.Time `json:"start"`
+
+	// Window The limit with the least left.
+	Window string `json:"window"`
+}
+
+// ActivityClosedCounts defines model for ActivityClosedCounts.
+type ActivityClosedCounts struct {
+	Canceled int64 `json:"canceled"`
+	Done     int64 `json:"done"`
+}
+
+// ActivityDay defines model for ActivityDay.
+type ActivityDay struct {
+	Canceled int64              `json:"canceled"`
+	Date     openapi_types.Date `json:"date"`
+	Done     int64              `json:"done"`
+	Opened   int64              `json:"opened"`
+}
+
+// ActivityDurations defines model for ActivityDurations.
+type ActivityDurations struct {
+	Count               int64    `json:"count"`
+	MedianSeconds       *float64 `json:"median_seconds"`
+	SlowestTenthSeconds *float64 `json:"slowest_tenth_seconds"`
+}
+
+// ActivityFinding A key and the numbers it says. Which numbers are set depends on the key.
+type ActivityFinding struct {
+	Account    *string  `json:"account,omitempty"`
+	CpuPercent *float64 `json:"cpu_percent,omitempty"`
+
+	// FullShare Share of the recorded time, 0 to 1.
+	FullShare *float64 `json:"full_share,omitempty"`
+
+	// HeldSeconds Task time this finding is about.
+	HeldSeconds   *float64           `json:"held_seconds,omitempty"`
+	Key           ActivityFindingKey `json:"key"`
+	LeftPercent   *int               `json:"left_percent,omitempty"`
+	MedianSeconds *float64           `json:"median_seconds,omitempty"`
+	MemoryPercent *float64           `json:"memory_percent,omitempty"`
+
+	// Reason The largest runner reason.
+	Reason          *string             `json:"reason,omitempty"`
+	RecordedSeconds *float64            `json:"recorded_seconds,omitempty"`
+	RunnerId        *openapi_types.UUID `json:"runner_id,omitempty"`
+	RunnerName      *string             `json:"runner_name,omitempty"`
+
+	// Share Share of the held time, 0 to 1.
+	Share               *float64 `json:"share,omitempty"`
+	SlowestTenthSeconds *float64 `json:"slowest_tenth_seconds,omitempty"`
+
+	// UseShare Average use of the slots, 0 to 1.
+	UseShare *float64 `json:"use_share,omitempty"`
+	Waits    *int64   `json:"waits,omitempty"`
+	Window   *string  `json:"window,omitempty"`
+}
+
+// ActivityFindingKey defines model for ActivityFindingKey.
+type ActivityFindingKey string
+
+// ActivityReading defines model for ActivityReading.
+type ActivityReading struct {
+	Findings     []ActivityFinding `json:"findings"`
+	From         time.Time         `json:"from"`
+	RecordedFrom *time.Time        `json:"recorded_from"`
+	To           time.Time         `json:"to"`
+}
+
+// ActivityToday defines model for ActivityToday.
+type ActivityToday struct {
+	Backlog int64                `json:"backlog"`
+	Closed  ActivityClosedCounts `json:"closed"`
+
+	// Date Today in the time zone.
+	Date     openapi_types.Date    `json:"date"`
+	Open     int64                 `json:"open"`
+	Running  int64                 `json:"running"`
+	TimeZone string                `json:"time_zone"`
+	Waiting  ActivityWaitingCounts `json:"waiting"`
+}
+
+// ActivityWaitingCounts defines model for ActivityWaitingCounts.
+type ActivityWaitingCounts struct {
+	Dependency int64 `json:"dependency"`
+	Limit      int64 `json:"limit"`
+	Operator   int64 `json:"operator"`
+	Other      int64 `json:"other"`
+	Owner      int64 `json:"owner"`
+	Runner     int64 `json:"runner"`
+	Total      int64 `json:"total"`
+}
+
+// ActivityWaits defines model for ActivityWaits.
+type ActivityWaits struct {
+	// Count Waits that ended in the range.
+	Count             int64    `json:"count"`
+	MedianSeconds     *float64 `json:"median_seconds"`
+	OldestOpenSeconds *float64 `json:"oldest_open_seconds"`
+
+	// Open Waits that are still open now.
+	Open int64 `json:"open"`
+
+	// SlowestTenthSeconds The 90th percentile.
+	SlowestTenthSeconds *float64 `json:"slowest_tenth_seconds"`
 }
 
 // AgentResult What an agent writes at the end of a step. The server validates it. A
@@ -3682,6 +3993,21 @@ type RequestChanges struct {
 	Version int    `json:"version"`
 }
 
+// ResourceActivity defines model for ResourceActivity.
+type ResourceActivity struct {
+	Accounts []AccountQuota         `json:"accounts"`
+	Bucket   ResourceActivityBucket `json:"bucket"`
+	From     time.Time              `json:"from"`
+
+	// RecordedFrom The start of the recorded slots and quota.
+	RecordedFrom *time.Time   `json:"recorded_from"`
+	Runners      []RunnerLoad `json:"runners"`
+	To           time.Time    `json:"to"`
+}
+
+// ResourceActivityBucket defines model for ResourceActivity.Bucket.
+type ResourceActivityBucket string
+
 // ResultSchema The result the agent of a step may return. `work` allows a description, questions, a pull request, new
 // tasks and suggestions. `judgment` allows no new tasks and no suggestions.
 type ResultSchema string
@@ -4214,6 +4540,23 @@ type RunnerHelloType string
 type RunnerList struct {
 	Items      []Runner `json:"items"`
 	NextCursor *string  `json:"next_cursor"`
+}
+
+// RunnerLoad defines model for RunnerLoad.
+type RunnerLoad struct {
+	Name     string             `json:"name"`
+	Points   []RunnerLoadPoint  `json:"points"`
+	RunnerId openapi_types.UUID `json:"runner_id"`
+}
+
+// RunnerLoadPoint defines model for RunnerLoadPoint.
+type RunnerLoadPoint struct {
+	CpuPercent    *float64 `json:"cpu_percent"`
+	MemoryPercent *float64 `json:"memory_percent"`
+
+	// Slots Slots at the end of the bucket, 0 while disabled.
+	Slots *int      `json:"slots"`
+	Start time.Time `json:"start"`
 }
 
 // RunnerLogin defines model for RunnerLogin.
@@ -5066,6 +5409,53 @@ type Task struct {
 // TaskAction defines model for TaskAction.
 type TaskAction string
 
+// TaskActivity defines model for TaskActivity.
+type TaskActivity struct {
+	Bucket TaskActivityBucket `json:"bucket"`
+
+	// Days Every day of the range in the time zone, also the first and last one as a whole.
+	Days   []ActivityDay       `json:"days"`
+	From   time.Time           `json:"from"`
+	Points []TaskActivityPoint `json:"points"`
+
+	// RecordedFrom The start of the history. Null while nothing is recorded.
+	RecordedFrom *time.Time        `json:"recorded_from"`
+	StartToDone  ActivityDurations `json:"start_to_done"`
+	TimeZone     string            `json:"time_zone"`
+	To           time.Time         `json:"to"`
+	Waits        struct {
+		Operator ActivityWaits `json:"operator"`
+		Owner    ActivityWaits `json:"owner"`
+		Runner   ActivityWaits `json:"runner"`
+	} `json:"waits"`
+}
+
+// TaskActivityBucket defines model for TaskActivity.Bucket.
+type TaskActivityBucket string
+
+// TaskActivityKind The one kind of an open task at a moment. `runner` waits for a slot or a runner, `limit` for quota or
+// budget, `dependency` for another task, `owner` and `operator` for that person. `other` is everything
+// else; `reason` names it.
+type TaskActivityKind string
+
+// TaskActivityPoint defines model for TaskActivityPoint.
+type TaskActivityPoint struct {
+	// Average The number of tasks on average over the recorded part of the bucket.
+	Average float64 `json:"average"`
+
+	// Kind The one kind of an open task at a moment. `runner` waits for a slot or a runner, `limit` for quota or
+	// budget, `dependency` for another task, `owner` and `operator` for that person. `other` is everything
+	// else; `reason` names it.
+	Kind TaskActivityKind `json:"kind"`
+
+	// Reason Why the task is in the kind: the recorded waiting reason such as `no_slot`, `new`, `no_audience`
+	// when the person was not recorded, or empty when no reason was recorded.
+	Reason string `json:"reason"`
+
+	// Start The start of the bucket.
+	Start time.Time `json:"start"`
+}
+
 // TaskBranch The branch of the task, `<type>/<slug>`. The type is one of `feat`, `fix`,
 // `chore`, `docs`, `refactor`, `test`, `ci`, `build`, `perf`, `style` and `revert`.
 // The slug has lower case letters, digits and single hyphens. It must not be
@@ -5742,6 +6132,65 @@ type TaskId = openapi_types.UUID
 // WorkflowId defines model for WorkflowId.
 type WorkflowId = openapi_types.UUID
 
+// GetActivityReadingParams defines parameters for GetActivityReading.
+type GetActivityReadingParams struct {
+	From time.Time `form:"from" json:"from"`
+
+	// To The end of the range, exclusive.
+	To time.Time `form:"to" json:"to"`
+}
+
+// GetResourceActivityParams defines parameters for GetResourceActivity.
+type GetResourceActivityParams struct {
+	From time.Time `form:"from" json:"from"`
+
+	// To The end of the range, exclusive.
+	To time.Time `form:"to" json:"to"`
+
+	// Bucket The size of a bucket. Default is `1h`.
+	Bucket *GetResourceActivityParamsBucket `form:"bucket,omitempty" json:"bucket,omitempty"`
+
+	// Runner CPU, memory and slots of this runner only.
+	Runner *openapi_types.UUID `form:"runner,omitempty" json:"runner,omitempty"`
+
+	// Account The quota of this provider account only.
+	Account *string `form:"account,omitempty" json:"account,omitempty"`
+}
+
+// GetResourceActivityParamsBucket defines parameters for GetResourceActivity.
+type GetResourceActivityParamsBucket string
+
+// GetTaskActivityParams defines parameters for GetTaskActivity.
+type GetTaskActivityParams struct {
+	From time.Time `form:"from" json:"from"`
+
+	// To The end of the range, exclusive.
+	To time.Time `form:"to" json:"to"`
+
+	// Bucket The size of a bucket. Default is `1h`.
+	Bucket *GetTaskActivityParamsBucket `form:"bucket,omitempty" json:"bucket,omitempty"`
+
+	// TimeZone An IANA time zone name such as `Europe/Berlin`. It sets only which day it is and the days of
+	// opened and closed tasks. An unknown name is a field error. Default is `UTC`.
+	TimeZone *string `form:"time_zone,omitempty" json:"time_zone,omitempty"`
+
+	// Project Only the tasks of this project.
+	Project *openapi_types.UUID `form:"project,omitempty" json:"project,omitempty"`
+}
+
+// GetTaskActivityParamsBucket defines parameters for GetTaskActivity.
+type GetTaskActivityParamsBucket string
+
+// GetActivityTodayParams defines parameters for GetActivityToday.
+type GetActivityTodayParams struct {
+	// TimeZone An IANA time zone name such as `Europe/Berlin`. It sets only which day it is and the days of
+	// opened and closed tasks. An unknown name is a field error. Default is `UTC`.
+	TimeZone *string `form:"time_zone,omitempty" json:"time_zone,omitempty"`
+
+	// Project Only the tasks of this project.
+	Project *openapi_types.UUID `form:"project,omitempty" json:"project,omitempty"`
+}
+
 // FinishGithubLoginParams defines parameters for FinishGithubLogin.
 type FinishGithubLoginParams struct {
 	Code  *string `form:"code,omitempty" json:"code,omitempty"`
@@ -6164,6 +6613,18 @@ type CopyWorkflowJSONRequestBody = WorkflowCopy
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// GetActivityReading Say what holds the work up
+	// (GET /activity/reading)
+	GetActivityReading(w http.ResponseWriter, r *http.Request, params GetActivityReadingParams)
+	// GetResourceActivity Report the load of the hosts, the quota and the slots over time
+	// (GET /activity/resources)
+	GetResourceActivity(w http.ResponseWriter, r *http.Request, params GetResourceActivityParams)
+	// GetTaskActivity Report open tasks by state and waiting times over time
+	// (GET /activity/tasks)
+	GetTaskActivity(w http.ResponseWriter, r *http.Request, params GetTaskActivityParams)
+	// GetActivityToday The numbers of today
+	// (GET /activity/today)
+	GetActivityToday(w http.ResponseWriter, r *http.Request, params GetActivityTodayParams)
 	// FinishGithubLogin Finish the sign-in with GitHub
 	// (GET /auth/github/callback)
 	FinishGithubLogin(w http.ResponseWriter, r *http.Request, params FinishGithubLoginParams)
@@ -6516,6 +6977,268 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// GetActivityReading operation middleware
+func (siw *ServerInterfaceWrapper) GetActivityReading(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetActivityReadingParams
+
+	// ------------- Required query parameter "from" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "from", r.URL.Query(), &params.From, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "from"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "from", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "to" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "to", r.URL.Query(), &params.To, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "to"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "to", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetActivityReading(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetResourceActivity operation middleware
+func (siw *ServerInterfaceWrapper) GetResourceActivity(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetResourceActivityParams
+
+	// ------------- Required query parameter "from" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "from", r.URL.Query(), &params.From, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "from"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "from", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "to" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "to", r.URL.Query(), &params.To, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "to"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "to", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "bucket" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "bucket", r.URL.Query(), &params.Bucket, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "bucket"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "bucket", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "runner" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "runner", r.URL.Query(), &params.Runner, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "runner"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "runner", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "account" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "account", r.URL.Query(), &params.Account, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "account"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "account", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetResourceActivity(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetTaskActivity operation middleware
+func (siw *ServerInterfaceWrapper) GetTaskActivity(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetTaskActivityParams
+
+	// ------------- Required query parameter "from" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "from", r.URL.Query(), &params.From, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "from"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "from", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "to" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "to", r.URL.Query(), &params.To, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "to"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "to", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "bucket" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "bucket", r.URL.Query(), &params.Bucket, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "bucket"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "bucket", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "time_zone" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "time_zone", r.URL.Query(), &params.TimeZone, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "time_zone"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "time_zone", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "project" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "project", r.URL.Query(), &params.Project, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "project"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTaskActivity(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetActivityToday operation middleware
+func (siw *ServerInterfaceWrapper) GetActivityToday(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetActivityTodayParams
+
+	// ------------- Optional query parameter "time_zone" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "time_zone", r.URL.Query(), &params.TimeZone, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "time_zone"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "time_zone", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "project" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "project", r.URL.Query(), &params.Project, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "project"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetActivityToday(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // FinishGithubLogin operation middleware
 func (siw *ServerInterfaceWrapper) FinishGithubLogin(w http.ResponseWriter, r *http.Request) {
@@ -10256,6 +10979,10 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/runs/{run_id}/recording", wrapper.GetRunRecording)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/runs/activity", wrapper.GetRunActivity)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/runs/endings", wrapper.GetRunEndings)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/activity/today", wrapper.GetActivityToday)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/activity/tasks", wrapper.GetTaskActivity)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/activity/resources", wrapper.GetResourceActivity)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/activity/reading", wrapper.GetActivityReading)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/settings", wrapper.GetSettings)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/settings", wrapper.ReplaceSettings)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/scheduler", wrapper.GetScheduler)
@@ -10278,6 +11005,162 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 }
 
 type ProblemApplicationProblemPlusJSONResponse Problem
+
+type GetActivityReadingRequestObject struct {
+	Params GetActivityReadingParams
+}
+
+type GetActivityReadingResponseObject interface {
+	VisitGetActivityReadingResponse(w http.ResponseWriter) error
+}
+
+type GetActivityReading200JSONResponse ActivityReading
+
+func (response GetActivityReading200JSONResponse) VisitGetActivityReadingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetActivityReadingdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetActivityReadingdefaultApplicationProblemPlusJSONResponse) VisitGetActivityReadingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetResourceActivityRequestObject struct {
+	Params GetResourceActivityParams
+}
+
+type GetResourceActivityResponseObject interface {
+	VisitGetResourceActivityResponse(w http.ResponseWriter) error
+}
+
+type GetResourceActivity200JSONResponse ResourceActivity
+
+func (response GetResourceActivity200JSONResponse) VisitGetResourceActivityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetResourceActivitydefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetResourceActivitydefaultApplicationProblemPlusJSONResponse) VisitGetResourceActivityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskActivityRequestObject struct {
+	Params GetTaskActivityParams
+}
+
+type GetTaskActivityResponseObject interface {
+	VisitGetTaskActivityResponse(w http.ResponseWriter) error
+}
+
+type GetTaskActivity200JSONResponse TaskActivity
+
+func (response GetTaskActivity200JSONResponse) VisitGetTaskActivityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskActivitydefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetTaskActivitydefaultApplicationProblemPlusJSONResponse) VisitGetTaskActivityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetActivityTodayRequestObject struct {
+	Params GetActivityTodayParams
+}
+
+type GetActivityTodayResponseObject interface {
+	VisitGetActivityTodayResponse(w http.ResponseWriter) error
+}
+
+type GetActivityToday200JSONResponse ActivityToday
+
+func (response GetActivityToday200JSONResponse) VisitGetActivityTodayResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetActivityTodaydefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetActivityTodaydefaultApplicationProblemPlusJSONResponse) VisitGetActivityTodayResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
 
 type FinishGithubLoginRequestObject struct {
 	Params FinishGithubLoginParams
@@ -14827,6 +15710,18 @@ func (response GetWorkflowRevisiondefaultApplicationProblemPlusJSONResponse) Vis
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// GetActivityReading Say what holds the work up
+	// (GET /activity/reading)
+	GetActivityReading(ctx context.Context, request GetActivityReadingRequestObject) (GetActivityReadingResponseObject, error)
+	// GetResourceActivity Report the load of the hosts, the quota and the slots over time
+	// (GET /activity/resources)
+	GetResourceActivity(ctx context.Context, request GetResourceActivityRequestObject) (GetResourceActivityResponseObject, error)
+	// GetTaskActivity Report open tasks by state and waiting times over time
+	// (GET /activity/tasks)
+	GetTaskActivity(ctx context.Context, request GetTaskActivityRequestObject) (GetTaskActivityResponseObject, error)
+	// GetActivityToday The numbers of today
+	// (GET /activity/today)
+	GetActivityToday(ctx context.Context, request GetActivityTodayRequestObject) (GetActivityTodayResponseObject, error)
 	// FinishGithubLogin Finish the sign-in with GitHub
 	// (GET /auth/github/callback)
 	FinishGithubLogin(ctx context.Context, request FinishGithubLoginRequestObject) (FinishGithubLoginResponseObject, error)
@@ -15211,6 +16106,110 @@ type strictHandler struct {
 	ssi         StrictServerInterface
 	middlewares []StrictMiddlewareFunc
 	options     StrictHTTPServerOptions
+}
+
+// GetActivityReading operation middleware
+func (sh *strictHandler) GetActivityReading(w http.ResponseWriter, r *http.Request, params GetActivityReadingParams) {
+	var request GetActivityReadingRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetActivityReading(ctx, request.(GetActivityReadingRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetActivityReading")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetActivityReadingResponseObject); ok {
+		if err := validResponse.VisitGetActivityReadingResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetResourceActivity operation middleware
+func (sh *strictHandler) GetResourceActivity(w http.ResponseWriter, r *http.Request, params GetResourceActivityParams) {
+	var request GetResourceActivityRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetResourceActivity(ctx, request.(GetResourceActivityRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetResourceActivity")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetResourceActivityResponseObject); ok {
+		if err := validResponse.VisitGetResourceActivityResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTaskActivity operation middleware
+func (sh *strictHandler) GetTaskActivity(w http.ResponseWriter, r *http.Request, params GetTaskActivityParams) {
+	var request GetTaskActivityRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetTaskActivity(ctx, request.(GetTaskActivityRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTaskActivity")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTaskActivityResponseObject); ok {
+		if err := validResponse.VisitGetTaskActivityResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetActivityToday operation middleware
+func (sh *strictHandler) GetActivityToday(w http.ResponseWriter, r *http.Request, params GetActivityTodayParams) {
+	var request GetActivityTodayRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetActivityToday(ctx, request.(GetActivityTodayRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetActivityToday")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetActivityTodayResponseObject); ok {
+		if err := validResponse.VisitGetActivityTodayResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
 }
 
 // FinishGithubLogin operation middleware

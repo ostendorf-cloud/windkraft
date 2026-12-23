@@ -38,6 +38,7 @@ var wantTools = []string{
 	"send_message", "list_messages",
 	"tasks_list", "tasks_done", "task_show", "tasks_similar", "task_create", "task_respond", "task_comment", "task_move", "task_rebind", "task_escalate", "task_retry", "task_cancel", "task_update", "task_park", "task_start", "task_start_anyway",
 	"runs_list", "run_show", "run_recording", "run_stop", "runs_activity", "runs_endings",
+	"activity_today", "activity_tasks", "activity_resources", "activity_reading",
 	"releases_list", "release_show", "task_set_target_release", "release_publish",
 	"runners_list", "runner_show", "runner_metrics", "runner_enable", "runner_set", "runner_check_sign_in", "runner_disable", "runner_delete",
 	"hosts_list", "host_show", "host_operation_show", "runner_login_show",
@@ -281,7 +282,7 @@ func TestToolList(t *testing.T) {
 			t.Errorf("tool %s offers approval", tool.Name)
 		}
 		switch tool.Name {
-		case "status", "projects_list", "project_show", "list_provider_accounts", "initiatives_list", "initiative_show", "tasks_list", "tasks_similar", "tasks_done", "task_show", "runs_list", "runs_activity", "runs_endings", "run_show", "run_recording", "runners_list", "runner_show", "runner_metrics", "list_messages", "hosts_list", "host_show", "host_operation_show", "runner_login_show", "workflows_list", "workflow_show", "workflow_compare", "default_run_show":
+		case "status", "projects_list", "project_show", "list_provider_accounts", "initiatives_list", "initiative_show", "tasks_list", "tasks_similar", "tasks_done", "task_show", "runs_list", "runs_activity", "runs_endings", "activity_today", "activity_tasks", "activity_resources", "activity_reading", "run_show", "run_recording", "runners_list", "runner_show", "runner_metrics", "list_messages", "hosts_list", "host_show", "host_operation_show", "runner_login_show", "workflows_list", "workflow_show", "workflow_compare", "default_run_show":
 			if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
 				t.Errorf("%s is not read only", tool.Name)
 			}

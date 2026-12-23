@@ -1963,7 +1963,7 @@
     }
   },
   "activity": {
-    "text": "How many runs worked at the same time, and how they ended. Every run counts, also turns of a chat and the sorting of messages. A project filter leaves those two out. Times and days are in UTC.",
+    "text": "How many runs worked, how they ended, and what holds tasks up. Graphs and times are in UTC. Today and the days of opened and closed tasks follow your time zone, or UTC when the server does not know it.",
     "rangeLabel": "Range",
     "from": "From",
     "to": "To (included)",
@@ -1994,21 +1994,24 @@
     "other": "Other",
     "live": {
       "title": "Runs at the same time",
-      "text": "Each bar is the average number of runs that were live in its stretch of time. Point at a bar to see the most at one moment.",
+      "text": "Each bar is the average number of runs that were live in its stretch of time. Point at a bar to see the most at one moment. Every run counts, also turns of a chat and the sorting of messages. A project filter leaves those two out.",
       "split": "Split by",
       "by": {
         "runner": "Runner",
         "account": "Account",
         "step": "Step"
       },
-      "slots": "Slots today: {count}",
+      "slots": "Slots now: {count}",
       "chartLabel": "Stacked bars of the runs live at the same time, at most {peak} at once",
       "caption": "Runs at the same time, average per stretch of time, and the most at one moment",
       "average": "All runs, average",
       "peak": "All runs, most at once",
       "tipGroup": "{name}: {average} on average, at most {peak}",
       "tipFolded": "{name}: {average} on average",
-      "tipAll": "All runs: {average} on average, at most {peak}"
+      "tipAll": "All runs: {average} on average, at most {peak}",
+      "slotsText": "Runs at the same time next to the recorded slots. The dashed line is missing before the recording.",
+      "slotsChartLabel": "Stacked bars of the runs live at the same time with the recorded slots",
+      "slotsColumn": "Recorded slots"
     },
     "endings": {
       "title": "How runs ended",
@@ -2027,7 +2030,134 @@
       "title": "{count} run hit the time limit of its step | {count} runs hit the time limit of their step",
       "newest": "The {count} newest are listed.",
       "ran": "after {duration}"
-    }
+    },
+    "viewLabel": "View",
+    "view": {
+      "runs": "Runs",
+      "hold-ups": "Hold-ups"
+    },
+    "unknown": "not known",
+    "follows": {
+      "period": "Follows the period only: the whole installation.",
+      "project": "Follows the period and the project.",
+      "runner": "Follows the period and the runner.",
+      "account": "Follows the period and the account."
+    },
+    "today": {
+      "title": "Tasks today",
+      "open": "Open",
+      "closed": "Closed today",
+      "running": "Running",
+      "waiting": "Waiting",
+      "backlog": "Backlog: {count}",
+      "done": "Done: {count}",
+      "canceled": "Canceled: {count}",
+      "forRunner": "For a runner: {count}",
+      "forYou": "For you: {count}",
+      "forRest": "For something else: {count}",
+      "failed": "The numbers of today could not be loaded."
+    },
+    "kind": {
+      "running": "Running",
+      "checking": "Checking",
+      "runner": "Waits for a runner",
+      "limit": "Waits at a limit",
+      "dependency": "Waits for another task",
+      "owner": "Waits for you",
+      "operator": "Waits for the operator",
+      "other": "Other"
+    },
+    "reason": {
+      "none": "No reason recorded",
+      "new": "Not started yet",
+      "no_audience": "Person not recorded",
+      "scheduler_paused": "Scheduler paused",
+      "billing_unknown": "Billing of the account unknown",
+      "api_without_budget": "API account without a budget",
+      "not_signed_in": "Runner not signed in",
+      "sign_in_kind": "Sign-in does not fit the account",
+      "public_project": "Account not for public projects",
+      "same_family": "Needs another model family"
+    },
+    "runnerReason": {
+      "no_runner": "no runner could take the run",
+      "runner_not_ready": "the runner was not ready",
+      "runner_refused": "the runner refused the run"
+    },
+    "reading": {
+      "title": "What holds the work up",
+      "text": "Fixed rules over the recorded numbers of the whole installation, because slots, hosts and accounts serve all projects.",
+      "quota": "The lowest quota was {left} left on the account {account}.",
+      "too_little_history": "Only {recorded} of this range is recorded: too little for a reading.",
+      "more_slots": "All slots were taken {full} of the time and tasks waited {median} for a runner. The hosts have room: more slots help.",
+      "slots_full_host_busy": "All slots were taken {full} of the time and tasks waited {median} for a runner. Runner {runner} was busy meanwhile: CPU {cpu}, memory {memory}.",
+      "slots_full_host_unknown": "All slots were taken {full} of the time and tasks waited {median} for a runner. The load of the hosts is not known.",
+      "runner_missing": "Tasks waited {held} without a usable runner ({share} of the held time), mostly because {reason}.",
+      "limit": "Tasks waited {held} at a limit ({share} of the held time). {quota}",
+      "owner": "Tasks waited {held} for the owner ({share} of the held time). Median wait: {median}. Slowest tenth: {slow}.",
+      "operator": "Tasks waited {held} for the operator ({share} of the held time). Median wait: {median}. Slowest tenth: {slow}.",
+      "dependency": "Tasks waited {held} for other tasks ({share} of the held time).",
+      "paused": "Tasks waited {held} while the scheduler was paused ({share} of the held time).",
+      "little_work": "Slot use was {use} and the median wait for a runner {median}. There was room for more work.",
+      "not_recorded": "{share} of the held time has no recorded reason, so this reading can miss a cause.",
+      "nothing_stands_out": "Nothing stands out. Slot use was {use} and the median wait for a runner {median}."
+    },
+    "tasks": {
+      "title": "Open tasks by state",
+      "text": "The average number of open tasks in each stretch of time, by what they do or wait for. Point at a graph to mark a time in all graphs. The arrow keys move the mark and Escape removes it.",
+      "chartLabel": "Stacked bars of open tasks by state",
+      "caption": "Open tasks by state, average per stretch of time",
+      "otherReasons": "Other, by reason",
+      "recordedSince": "Recorded since {time}. Earlier times are unknown.",
+      "nothingRecorded": "No history is recorded yet.",
+      "empty": "No open task was recorded in this range."
+    },
+    "waits": {
+      "title": "Waiting times",
+      "text": "Waits that ended in the range. A wait for a runner leaves out the time with another reason, such as a dependency.",
+      "who": "Waiting for",
+      "median": "Median",
+      "slow": "Slowest tenth",
+      "count": "Number",
+      "open": "Still waiting",
+      "openSince": "{count}, oldest {age}",
+      "row": {
+        "runner": "A runner",
+        "owner": "You",
+        "operator": "The operator",
+        "startToDone": "Start to done"
+      }
+    },
+    "cpu": {
+      "title": "CPU",
+      "text": "The average CPU load of each runner.",
+      "chartLabel": "Lines of the CPU load of the runners",
+      "empty": "No host reported its CPU in this range.",
+      "hidden": "{count} more runner with a lower load is not drawn. | {count} more runners with a lower load are not drawn."
+    },
+    "memory": {
+      "title": "Memory",
+      "text": "The average share of its memory each runner used.",
+      "chartLabel": "Lines of the memory use of the runners",
+      "empty": "No host reported its memory in this range.",
+      "hidden": "{count} more runner with a lower load is not drawn. | {count} more runners with a lower load are not drawn."
+    },
+    "quota": {
+      "title": "Quota left",
+      "text": "The least each account had left over its limits.",
+      "chartLabel": "Lines of the quota left of the accounts",
+      "empty": "No quota was read in this range.",
+      "hidden": "{count} more account with more quota is not drawn. | {count} more accounts with more quota are not drawn."
+    },
+    "days": {
+      "title": "Opened and closed per day",
+      "text": "Tasks opened, done and canceled on each day.",
+      "chartLabel": "Lines of the tasks opened, done and canceled per day",
+      "opened": "Opened",
+      "done": "Done",
+      "canceled": "Canceled"
+    },
+    "utcDays": "The days are in UTC, because the server does not know the time zone {zone}."
   },
   "dependencies": {
     "title": "Dependencies",

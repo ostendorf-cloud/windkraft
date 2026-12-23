@@ -5,6 +5,7 @@ package httpserver
 import (
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -52,6 +53,7 @@ type (
 // are at the first level, so their methods win over the stubs one level down, in Server.
 // A later step adds its handlers here and the compiler keeps the set complete.
 type API struct {
+	pool *pgxpool.Pool
 	*workflowHandlers
 	*projectHandlers
 	*initiativeHandlers
@@ -83,6 +85,7 @@ func NewAPI(pool *pgxpool.Pool, authService *auth.Service, logger *slog.Logger, 
 		return nil, fmt.Errorf("build workflow handlers: %w", err)
 	}
 	api := &API{
+		pool:               pool,
 		runHandlers:        runnerhub.NewHandlers(runnerhub.HandlerOptions{Pool: pool}),
 		workflowHandlers:   workflows,
 		initiativeHandlers: initiative.NewHandlers(pool, svc.Bus()),
@@ -91,7 +94,7 @@ func NewAPI(pool *pgxpool.Pool, authService *auth.Service, logger *slog.Logger, 
 		runnerHandlers:     runners.NewHandlers(pool, svc.Bus()),
 		hostHandlers:       hosts.NewHandlers(pool, svc.Bus(), logger, nil),
 		loginHandlers:      runnerlogin.NewHandlers(pool, nil),
-		activityHandlers:   activity.NewHandlers(activity.New(pool), nil),
+		activityHandlers:   activity.NewHandlers(activity.New(pool, config.DefaultUsageRetention), nil),
 		settingsHandlers:   settings.NewHandlers(pool),
 		taskHandlers:       task.NewHandlers(svc),
 		usageHandlers:      usagestore.NewHandlers(usagestore.New(pool), nil),
@@ -144,6 +147,11 @@ func (a *API) Hosts() *hosts.Handlers { return a.hostHandlers }
 
 // RunnerLogin returns the handlers of the stored login, so the wiring can say who hears of a change.
 func (a *API) RunnerLogin() *runnerlogin.Handlers { return a.loginHandlers }
+
+// WithUsageRetention sets how long the history the reports read is kept.
+func WithUsageRetention(d time.Duration) APIOption {
+	return func(a *API) { a.activityHandlers = activity.NewHandlers(activity.New(a.pool, d), nil) }
+}
 
 // WithPush replaces the push handlers, which are off by default, with a
 // service that has the VAPID keys.

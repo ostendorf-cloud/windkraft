@@ -197,6 +197,8 @@ tags:
     description: Agent sessions, their runs and their terminal.
   - name: runs
     description: How many runs were live and how they ended.
+  - name: activity
+    description: What holds the work up, with waiting times, host load and quota.
   - name: scheduler
     description: State and pause of the scheduler.
   - name: usage
@@ -2310,6 +2312,140 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/RunEndings" }
+        default: { $ref: "#/components/responses/Problem" }
+  /activity/today:
+    get:
+      tags: [activity]
+      operationId: getActivityToday
+      summary: The numbers of today
+      description: |
+        Counts the open tasks (every task except `backlog`, `done` and `canceled`), the backlog, and the tasks
+        closed today. `open` is always `running` plus `waiting.total`. `running` counts the tasks whose step
+        runs or is checking.
+      parameters:
+        - name: time_zone
+          in: query
+          description: |
+            An IANA time zone name such as `Europe/Berlin`. It sets only which day it is and the days of
+            opened and closed tasks. An unknown name is a field error. Default is `UTC`.
+          schema: { type: string, default: UTC, minLength: 1, maxLength: 64, example: Europe/Berlin }
+        - name: project
+          in: query
+          description: Only the tasks of this project.
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: The numbers of today.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ActivityToday" }
+        default: { $ref: "#/components/responses/Problem" }
+  /activity/tasks:
+    get:
+      tags: [activity]
+      operationId: getTaskActivity
+      summary: Report open tasks by state and waiting times over time
+      description: |
+        `points` holds the average number of open tasks in each bucket by kind and reason. Each open task is in
+        exactly one kind at any moment, so the kinds add up. The history starts at `recorded_from`: before it
+        a value is unknown, not 0, and there is no point. Waits count at their end. Waits that are still open
+        are reported apart. A wait for a runner leaves out the time with another recorded reason. The range is
+        at most 366 days with at most 1000 buckets.
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          required: true
+          description: The end of the range, exclusive.
+          schema: { type: string, format: date-time }
+        - name: bucket
+          in: query
+          description: The size of a bucket. Default is `1h`.
+          schema: { type: string, enum: [5m, 15m, 1h, 6h, 1d], default: 1h }
+        - name: time_zone
+          in: query
+          description: |
+            An IANA time zone name such as `Europe/Berlin`. It sets only which day it is and the days of
+            opened and closed tasks. An unknown name is a field error. Default is `UTC`.
+          schema: { type: string, default: UTC, minLength: 1, maxLength: 64, example: Europe/Berlin }
+        - name: project
+          in: query
+          description: Only the tasks of this project.
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Tasks over time.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TaskActivity" }
+        default: { $ref: "#/components/responses/Problem" }
+  /activity/resources:
+    get:
+      tags: [activity]
+      operationId: getResourceActivity
+      summary: Report the load of the hosts, the quota and the slots over time
+      description: |
+        CPU and memory are the averages of the samples of a runner in a bucket, memory as a share of its total.
+        The quota of an account is the lowest share left over its limits in the bucket. A reading holds until
+        the next one, at most 6 hours and never past its reset. The slots are those of enabled runners at the
+        end of the bucket. A bucket without a value has no point. The range is at most 366 days with at most
+        1000 buckets.
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          required: true
+          description: The end of the range, exclusive.
+          schema: { type: string, format: date-time }
+        - name: bucket
+          in: query
+          description: The size of a bucket. Default is `1h`.
+          schema: { type: string, enum: [5m, 15m, 1h, 6h, 1d], default: 1h }
+        - name: runner
+          in: query
+          description: CPU, memory and slots of this runner only.
+          schema: { type: string, format: uuid }
+        - name: account
+          in: query
+          description: The quota of this provider account only.
+          schema: { type: string, minLength: 1, maxLength: 60, pattern: "^[a-z0-9][a-z0-9._-]*$", example: claude-a }
+      responses:
+        "200":
+          description: Resources over time.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ResourceActivity" }
+        default: { $ref: "#/components/responses/Problem" }
+  /activity/reading:
+    get:
+      tags: [activity]
+      operationId: getActivityReading
+      summary: Say what holds the work up
+      description: |
+        Findings from fixed rules over the whole installation, as keys and numbers without prose. The finding
+        with the most held time comes first and `not_recorded` last.
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          required: true
+          description: The end of the range, exclusive.
+          schema: { type: string, format: date-time }
+      responses:
+        "200":
+          description: The findings.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ActivityReading" }
         default: { $ref: "#/components/responses/Problem" }
   /settings:
     get:
@@ -5113,6 +5249,195 @@ components:
             with outcome `ok` and action `merge_pull_request` or `wait_for_merge`, counted at its `finished_at`,
             once per task and day or bucket. With `account` set, a merge counts only when the task had an ended run
             on that account.
+    TaskActivityKind:
+      type: string
+      enum: [running, checking, runner, limit, dependency, owner, operator, other]
+      x-enum-varnames: [TaskActivityKindRunning, TaskActivityKindChecking, TaskActivityKindRunner, TaskActivityKindLimit, TaskActivityKindDependency, TaskActivityKindOwner, TaskActivityKindOperator, TaskActivityKindOther]
+      description: |
+        The one kind of an open task at a moment. `runner` waits for a slot or a runner, `limit` for quota or
+        budget, `dependency` for another task, `owner` and `operator` for that person. `other` is everything
+        else; `reason` names it.
+    ActivityWaitingCounts:
+      type: object
+      required: [total, runner, limit, dependency, owner, operator, other]
+      properties:
+        total: { type: integer, format: int64 }
+        runner: { type: integer, format: int64 }
+        limit: { type: integer, format: int64 }
+        dependency: { type: integer, format: int64 }
+        owner: { type: integer, format: int64 }
+        operator: { type: integer, format: int64 }
+        other: { type: integer, format: int64 }
+    ActivityClosedCounts:
+      type: object
+      required: [done, canceled]
+      properties:
+        done: { type: integer, format: int64 }
+        canceled: { type: integer, format: int64 }
+    ActivityToday:
+      type: object
+      required: [date, time_zone, open, backlog, running, waiting, closed]
+      properties:
+        date: { type: string, format: date, description: "Today in the time zone." }
+        time_zone: { type: string }
+        open: { type: integer, format: int64 }
+        backlog: { type: integer, format: int64 }
+        running: { type: integer, format: int64 }
+        waiting: { $ref: "#/components/schemas/ActivityWaitingCounts" }
+        closed: { $ref: "#/components/schemas/ActivityClosedCounts" }
+    TaskActivityPoint:
+      type: object
+      required: [start, kind, reason, average]
+      properties:
+        start: { type: string, format: date-time, description: "The start of the bucket." }
+        kind: { $ref: "#/components/schemas/TaskActivityKind" }
+        reason:
+          type: string
+          description: |
+            Why the task is in the kind: the recorded waiting reason such as `no_slot`, `new`, `no_audience`
+            when the person was not recorded, or empty when no reason was recorded.
+        average:
+          type: number
+          format: double
+          description: The number of tasks on average over the recorded part of the bucket.
+    ActivityWaits:
+      type: object
+      required: [count, open]
+      properties:
+        count: { type: integer, format: int64, description: "Waits that ended in the range." }
+        median_seconds: { type: number, format: double, nullable: true }
+        slowest_tenth_seconds: { type: number, format: double, nullable: true, description: "The 90th percentile." }
+        open: { type: integer, format: int64, description: "Waits that are still open now." }
+        oldest_open_seconds: { type: number, format: double, nullable: true }
+    ActivityDurations:
+      type: object
+      required: [count]
+      properties:
+        count: { type: integer, format: int64 }
+        median_seconds: { type: number, format: double, nullable: true }
+        slowest_tenth_seconds: { type: number, format: double, nullable: true }
+    ActivityDay:
+      type: object
+      required: [date, opened, done, canceled]
+      properties:
+        date: { type: string, format: date }
+        opened: { type: integer, format: int64 }
+        done: { type: integer, format: int64 }
+        canceled: { type: integer, format: int64 }
+    TaskActivity:
+      type: object
+      required: [from, to, bucket, time_zone, recorded_from, points, waits, start_to_done, days]
+      properties:
+        from: { type: string, format: date-time }
+        to: { type: string, format: date-time }
+        bucket: { type: string, enum: [5m, 15m, 1h, 6h, 1d] }
+        time_zone: { type: string }
+        recorded_from:
+          type: string
+          format: date-time
+          nullable: true
+          description: The start of the history. Null while nothing is recorded.
+        points:
+          type: array
+          items: { $ref: "#/components/schemas/TaskActivityPoint" }
+        waits:
+          type: object
+          required: [runner, owner, operator]
+          properties:
+            runner: { $ref: "#/components/schemas/ActivityWaits" }
+            owner: { $ref: "#/components/schemas/ActivityWaits" }
+            operator: { $ref: "#/components/schemas/ActivityWaits" }
+        start_to_done: { $ref: "#/components/schemas/ActivityDurations" }
+        days:
+          type: array
+          description: Every day of the range in the time zone, also the first and last one as a whole.
+          items: { $ref: "#/components/schemas/ActivityDay" }
+    RunnerLoadPoint:
+      type: object
+      required: [start]
+      properties:
+        start: { type: string, format: date-time }
+        cpu_percent: { type: number, format: double, nullable: true }
+        memory_percent: { type: number, format: double, nullable: true }
+        slots: { type: integer, nullable: true, description: "Slots at the end of the bucket, 0 while disabled." }
+    RunnerLoad:
+      type: object
+      required: [runner_id, name, points]
+      properties:
+        runner_id: { type: string, format: uuid }
+        name: { type: string }
+        points:
+          type: array
+          items: { $ref: "#/components/schemas/RunnerLoadPoint" }
+    AccountQuotaPoint:
+      type: object
+      required: [start, left_percent, window]
+      properties:
+        start: { type: string, format: date-time }
+        left_percent: { type: integer }
+        window: { type: string, description: "The limit with the least left." }
+    AccountQuota:
+      type: object
+      required: [account, points]
+      properties:
+        account: { type: string }
+        points:
+          type: array
+          items: { $ref: "#/components/schemas/AccountQuotaPoint" }
+    ResourceActivity:
+      type: object
+      required: [from, to, bucket, recorded_from, runners, accounts]
+      properties:
+        from: { type: string, format: date-time }
+        to: { type: string, format: date-time }
+        bucket: { type: string, enum: [5m, 15m, 1h, 6h, 1d] }
+        recorded_from:
+          type: string
+          format: date-time
+          nullable: true
+          description: The start of the recorded slots and quota.
+        runners:
+          type: array
+          items: { $ref: "#/components/schemas/RunnerLoad" }
+        accounts:
+          type: array
+          items: { $ref: "#/components/schemas/AccountQuota" }
+    ActivityFindingKey:
+      type: string
+      enum: [too_little_history, more_slots, slots_full_host_busy, slots_full_host_unknown, runner_missing, limit, owner, operator, dependency, paused, little_work, not_recorded, nothing_stands_out]
+      x-enum-varnames: [ActivityFindingKeyTooLittleHistory, ActivityFindingKeyMoreSlots, ActivityFindingKeySlotsFullHostBusy, ActivityFindingKeySlotsFullHostUnknown, ActivityFindingKeyRunnerMissing, ActivityFindingKeyLimit, ActivityFindingKeyOwner, ActivityFindingKeyOperator, ActivityFindingKeyDependency, ActivityFindingKeyPaused, ActivityFindingKeyLittleWork, ActivityFindingKeyNotRecorded, ActivityFindingKeyNothingStandsOut]
+    ActivityFinding:
+      type: object
+      required: [key]
+      description: A key and the numbers it says. Which numbers are set depends on the key.
+      properties:
+        key: { $ref: "#/components/schemas/ActivityFindingKey" }
+        recorded_seconds: { type: number, format: double }
+        full_share: { type: number, format: double, description: "Share of the recorded time, 0 to 1." }
+        use_share: { type: number, format: double, description: "Average use of the slots, 0 to 1." }
+        held_seconds: { type: number, format: double, description: "Task time this finding is about." }
+        share: { type: number, format: double, description: "Share of the held time, 0 to 1." }
+        waits: { type: integer, format: int64 }
+        median_seconds: { type: number, format: double }
+        slowest_tenth_seconds: { type: number, format: double }
+        reason: { type: string, description: "The largest runner reason." }
+        runner_id: { type: string, format: uuid }
+        runner_name: { type: string }
+        cpu_percent: { type: number, format: double }
+        memory_percent: { type: number, format: double }
+        account: { type: string }
+        window: { type: string }
+        left_percent: { type: integer }
+    ActivityReading:
+      type: object
+      required: [from, to, recorded_from, findings]
+      properties:
+        from: { type: string, format: date-time }
+        to: { type: string, format: date-time }
+        recorded_from: { type: string, format: date-time, nullable: true }
+        findings:
+          type: array
+          items: { $ref: "#/components/schemas/ActivityFinding" }
     RunGroupBy:
       type: string
       enum: [runner, account, step]

@@ -102,7 +102,7 @@
     },
     "scheduler": {
       "title": "Prioritäten und Limits",
-      "text": "Vier Prioritäten legen die Reihenfolge fest. Die Parallelität ist je Agententyp fest. Nach einem Nutzungslimit pausiert windkraft das Konto bis zum Zurücksetzen. Eine Aufgabe kann ein Ziel-Release tragen, und eine Ansicht zeigt, was dafür noch fehlt. Eine Aufgabe kann auf andere warten und startet dann von selbst."
+      "text": "Vier Prioritäten legen die Reihenfolge fest. Die Parallelität ist je Agententyp fest. Nach einem Nutzungslimit pausiert windkraft das Konto bis zum Zurücksetzen. Eine Aufgabe kann ein Ziel-Release tragen, und eine Ansicht zeigt, was dafür noch fehlt. Eine Aufgabe kann auf andere warten und startet dann von selbst. Die Seite Aktivität zeigt, was Aufgaben aufhält: Slots, Limits, Hosts oder du."
     }
   },
   "setup": {

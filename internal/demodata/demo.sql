@@ -107,11 +107,11 @@ INSERT INTO runner_capacities (runner_id, agent_type, slots, account, sign_in_st
 (pg_temp.u(407), 'codex', 1, NULL, 'signed_out', NULL, NULL, NULL, pg_temp.ago(1));
 
 INSERT INTO runner_samples (runner_id, sampled_at, cpu_percent, memory_used_bytes, memory_total_bytes, disk_used_bytes, disk_total_bytes, uptime_seconds)
-SELECT pg_temp.u(r.id), pg_temp.ago(s.n * 5), r.cpu + (s.n % 7) * 4, r.mem + s.n * 20000000, 17179869184, r.disk + s.n * 5000000, 214748364800, r.up - s.n * 300
+SELECT pg_temp.u(r.id), pg_temp.ago(s.n * 5), r.cpu + (s.n % 7) * 4, r.mem + (s.n % 24) * 20000000, 17179869184, r.disk + s.n * 5000000, 214748364800, r.up - s.n * 300
 FROM (VALUES (401, 22.0::real, 6100000000::bigint, 91000000000::bigint, 1800000::bigint),
              (403, 71.5::real, 14800000000::bigint, 201000000000::bigint, 90000::bigint),
              (404, 3.0::real, 2200000000::bigint, 40000000000::bigint, 5000000::bigint)) AS r(id, cpu, mem, disk, up)
-CROSS JOIN generate_series(0, 23) AS s(n);
+CROSS JOIN generate_series(0, 287) AS s(n);
 
 INSERT INTO hosts (id, name, address, port, login_user, public_key, private_key_ciphertext, key_version, host_key, pending_host_key, runner_id) VALUES
 (pg_temp.u(1001), 'build-01', 'build-01.example.com', 22, 'windkraft', 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAADemoKeyNotReal01 windkraft-demo', pg_temp.hash('demo host key 1'), 1, 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAADemoHostKeyNotReal1', NULL, pg_temp.u(401)),
@@ -573,7 +573,7 @@ UPDATE messages m SET run_id = r.id FROM (VALUES
 -- One open stay for every task that is not done or canceled, and the stays a waiting task had before.
 INSERT INTO task_stays (task_id, state, step_key, step_status, audience, reason, started_at)
 SELECT id, state, step_key, step_status,
-       CASE WHEN state = 'needs_attention' THEN attention_audience ELSE '' END,
+       CASE WHEN state = 'needs_attention' OR step_status = 'waiting_for_person' THEN attention_audience ELSE '' END,
        CASE WHEN step_status <> 'waiting' OR step_status IS NULL THEN ''
             WHEN id = pg_temp.u(342) THEN 'runner_not_ready' ELSE 'no_slot' END, state_changed_at
 FROM tasks WHERE state NOT IN ('done', 'canceled');
@@ -582,15 +582,44 @@ INSERT INTO task_stays (task_id, state, step_key, step_status, reason, started_a
 (pg_temp.u(306), 'active', 'implement', 'waiting', 'scheduler_paused', pg_temp.ago(60), pg_temp.ago(40)),
 (pg_temp.u(306), 'active', 'implement', 'waiting', 'no_slot', pg_temp.ago(40), pg_temp.ago(20));
 
+-- What tasks did and waited for during the last day, before the state they are in now.
+INSERT INTO task_stays (task_id, state, step_key, step_status, reason, started_at, ended_at)
+SELECT pg_temp.u(h.task), 'active', h.step, h.status, h.reason, pg_temp.ago(h.since), pg_temp.ago(h.until)
+FROM (VALUES
+(312, 'implement', 'waiting', 'limit_pause', 60*16, 60*12),
+(312, 'implement', 'waiting', 'no_slot', 60*12, 60*8),
+(312, 'implement', 'running', '', 60*8, 60*4),
+(313, 'implement', 'running', '', 60*20, 60*14),
+(313, 'review', 'waiting', 'dependency', 60*14, 60*8),
+(313, 'ci', 'checking', '', 60*8, 60*6),
+(315, 'implement', 'waiting', 'scheduler_paused', 60*10, 60*9),
+(315, 'implement', 'running', '', 60*9, 60*8),
+(317, 'implement', 'waiting', 'no_slot', 60*22, 60*13),
+(317, 'ci', 'checking', '', 60*13, 60*10)
+) AS h(task, step, status, reason, since, until);
+
+-- The history counts from its oldest row, as if the server had recorded it all along.
+UPDATE task_stays SET created_at = (SELECT min(started_at) FROM task_stays);
+
 INSERT INTO runner_slot_changes (runner_id, agent_type, slots, enabled, changed_at)
 SELECT c.runner_id, c.agent_type, c.slots, r.enabled, r.created_at
-FROM runner_capacities c JOIN runners r ON r.id = c.runner_id;
+FROM runner_capacities c JOIN runners r ON r.id = c.runner_id
+WHERE c.runner_id <> pg_temp.u(401);
+
+-- One change of slots: the first runner got more of them ten hours ago.
+INSERT INTO runner_slot_changes (runner_id, agent_type, slots, enabled, changed_at)
+SELECT c.runner_id, c.agent_type, v.slots, r.enabled, v.changed_at
+FROM runner_capacities c
+JOIN runners r ON r.id = c.runner_id
+CROSS JOIN LATERAL (VALUES (LEAST(c.slots, 1), r.created_at), (c.slots, pg_temp.ago(60*10))) AS v(slots, changed_at)
+WHERE c.runner_id = pg_temp.u(401);
 
 INSERT INTO provider_limit_readings (account_id, "window", left_percent, resets_at, first_observed_at, last_observed_at)
-SELECT l.account_id, l."window", LEAST(l.left_percent + s.n * 9, 100), l.resets_at,
+SELECT l.account_id, l."window", LEAST(l.left_percent + s.n * 3, 100), l.resets_at,
        l.observed_at - make_interval(hours => s.n + 1), l.observed_at - make_interval(hours => s.n)
-FROM provider_account_limits l CROSS JOIN generate_series(0, 2) AS s(n)
-WHERE l.left_percent IS NOT NULL;
+FROM provider_account_limits l CROSS JOIN generate_series(0, 23) AS s(n)
+-- Nobody read the limits for some hours, which shows as a gap.
+WHERE l.left_percent IS NOT NULL AND s.n NOT BETWEEN 8 AND 17;
 
 -- Every run but the one of an older release records what it took its rules from:
 -- a run of a task the workflow of its project, every run the release and a hash.

@@ -97,6 +97,8 @@ function selectNext(audience?: string) {
         <MessageResults />
       </section>
 
+      <TasksToday />
+
       <div class="grid items-start gap-8 md:grid-cols-2">
         <div class="flex min-w-0 flex-col gap-4">
           <OverviewNeedsYou :selected="selected" />

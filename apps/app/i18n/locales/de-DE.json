@@ -1963,7 +1963,7 @@
     }
   },
   "activity": {
-    "text": "Wie viele Läufe gleichzeitig arbeiteten und wie sie endeten. Jeder Lauf zählt, auch Runden eines Chats und das Einsortieren von Nachrichten. Ein Projektfilter lässt diese beiden weg. Zeiten und Tage sind in UTC.",
+    "text": "Wie viele Läufe gearbeitet haben, wie sie endeten und was Aufgaben aufhält. Grafiken und Zeiten sind in UTC. Heute und die Tage angelegter und geschlossener Aufgaben folgen deiner Zeitzone, oder UTC, wenn der Server sie nicht kennt.",
     "rangeLabel": "Zeitraum",
     "from": "Von",
     "to": "Bis (einschließlich)",
@@ -1994,21 +1994,24 @@
     "other": "Sonstige",
     "live": {
       "title": "Läufe zur gleichen Zeit",
-      "text": "Jeder Balken ist die durchschnittliche Zahl der Läufe, die in seinem Abschnitt liefen. Zeige auf einen Balken, um die höchste Zahl in einem Moment zu sehen.",
+      "text": "Jeder Balken ist die durchschnittliche Zahl der Läufe, die in seinem Abschnitt liefen. Zeige auf einen Balken, um die höchste Zahl in einem Moment zu sehen. Jeder Lauf zählt, auch Runden eines Chats und das Einsortieren von Nachrichten. Ein Projektfilter lässt diese beiden weg.",
       "split": "Aufteilen nach",
       "by": {
         "runner": "Runner",
         "account": "Account",
         "step": "Schritt"
       },
-      "slots": "Slots heute: {count}",
+      "slots": "Slots jetzt: {count}",
       "chartLabel": "Gestapelte Balken der gleichzeitig laufenden Läufe, höchstens {peak} auf einmal",
       "caption": "Läufe zur gleichen Zeit, Durchschnitt je Abschnitt und höchste Zahl in einem Moment",
       "average": "Alle Läufe, Durchschnitt",
       "peak": "Alle Läufe, höchstens gleichzeitig",
       "tipGroup": "{name}: im Schnitt {average}, höchstens {peak}",
       "tipFolded": "{name}: im Schnitt {average}",
-      "tipAll": "Alle Läufe: im Schnitt {average}, höchstens {peak}"
+      "tipAll": "Alle Läufe: im Schnitt {average}, höchstens {peak}",
+      "slotsText": "Gleichzeitige Läufe neben den aufgezeichneten Slots. Vor der Aufzeichnung fehlt die gestrichelte Linie.",
+      "slotsChartLabel": "Gestapelte Balken der gleichzeitigen Läufe mit den aufgezeichneten Slots",
+      "slotsColumn": "Aufgezeichnete Slots"
     },
     "endings": {
       "title": "Wie Läufe endeten",
@@ -2027,7 +2030,134 @@
       "title": "{count} Lauf erreichte das Zeitlimit seines Schritts | {count} Läufe erreichten das Zeitlimit ihres Schritts",
       "newest": "Die {count} neuesten stehen in der Liste.",
       "ran": "nach {duration}"
-    }
+    },
+    "viewLabel": "Ansicht",
+    "view": {
+      "runs": "Läufe",
+      "hold-ups": "Engpässe"
+    },
+    "unknown": "nicht bekannt",
+    "follows": {
+      "period": "Folgt nur dem Zeitraum: die ganze Installation.",
+      "project": "Folgt dem Zeitraum und dem Projekt.",
+      "runner": "Folgt dem Zeitraum und dem Runner.",
+      "account": "Folgt dem Zeitraum und dem Account."
+    },
+    "today": {
+      "title": "Aufgaben heute",
+      "open": "Offen",
+      "closed": "Heute geschlossen",
+      "running": "In Arbeit",
+      "waiting": "Wartend",
+      "backlog": "Backlog: {count}",
+      "done": "Erledigt: {count}",
+      "canceled": "Abgebrochen: {count}",
+      "forRunner": "Auf einen Runner: {count}",
+      "forYou": "Auf dich: {count}",
+      "forRest": "Auf anderes: {count}",
+      "failed": "Die Zahlen von heute konnten nicht geladen werden."
+    },
+    "kind": {
+      "running": "In Arbeit",
+      "checking": "Wird geprüft",
+      "runner": "Wartet auf einen Runner",
+      "limit": "Wartet an einem Limit",
+      "dependency": "Wartet auf eine andere Aufgabe",
+      "owner": "Wartet auf dich",
+      "operator": "Wartet auf den Betreiber",
+      "other": "Sonstiges"
+    },
+    "reason": {
+      "none": "Kein Grund aufgezeichnet",
+      "new": "Noch nicht gestartet",
+      "no_audience": "Person nicht aufgezeichnet",
+      "scheduler_paused": "Scheduler pausiert",
+      "billing_unknown": "Abrechnung des Accounts unbekannt",
+      "api_without_budget": "API-Account ohne Budget",
+      "not_signed_in": "Runner nicht angemeldet",
+      "sign_in_kind": "Anmeldung passt nicht zum Account",
+      "public_project": "Account nicht für öffentliche Projekte",
+      "same_family": "Braucht eine andere Modellfamilie"
+    },
+    "runnerReason": {
+      "no_runner": "kein Runner konnte den Lauf übernehmen",
+      "runner_not_ready": "der Runner war nicht bereit",
+      "runner_refused": "der Runner lehnte den Lauf ab"
+    },
+    "reading": {
+      "title": "Was die Arbeit aufhält",
+      "text": "Feste Regeln über die aufgezeichneten Zahlen der ganzen Installation, weil Slots, Hosts und Accounts allen Projekten dienen.",
+      "quota": "Das niedrigste Kontingent war {left} Rest auf dem Account {account}.",
+      "too_little_history": "Von diesem Zeitraum sind nur {recorded} aufgezeichnet: zu wenig für eine Einschätzung.",
+      "more_slots": "Alle Slots waren {full} der Zeit belegt, und Aufgaben warteten {median} auf einen Runner. Die Hosts haben Luft: mehr Slots helfen.",
+      "slots_full_host_busy": "Alle Slots waren {full} der Zeit belegt, und Aufgaben warteten {median} auf einen Runner. Der Runner {runner} war dabei ausgelastet: CPU {cpu}, Arbeitsspeicher {memory}.",
+      "slots_full_host_unknown": "Alle Slots waren {full} der Zeit belegt, und Aufgaben warteten {median} auf einen Runner. Die Auslastung der Hosts ist nicht bekannt.",
+      "runner_missing": "Aufgaben warteten {held} ohne nutzbaren Runner ({share} der aufgehaltenen Zeit), meist weil {reason}.",
+      "limit": "Aufgaben warteten {held} an einem Limit ({share} der aufgehaltenen Zeit). {quota}",
+      "owner": "Aufgaben warteten {held} auf den Besitzer ({share} der aufgehaltenen Zeit). Der Median der Wartezeit ({median}) und das langsamste Zehntel ({slow}) zählen die beendeten Wartezeiten.",
+      "operator": "Aufgaben warteten {held} auf den Betreiber ({share} der aufgehaltenen Zeit). Der Median der Wartezeit ({median}) und das langsamste Zehntel ({slow}) zählen die beendeten Wartezeiten.",
+      "dependency": "Aufgaben warteten {held} auf andere Aufgaben ({share} der aufgehaltenen Zeit).",
+      "paused": "Aufgaben warteten {held}, während der Scheduler pausiert war ({share} der aufgehaltenen Zeit).",
+      "little_work": "Die Slots waren zu {use} genutzt. Bei einem Median der Wartezeit auf einen Runner von {median} war Platz für mehr Arbeit.",
+      "not_recorded": "{share} der aufgehaltenen Zeit hat keinen aufgezeichneten Grund, deshalb kann diese Einschätzung eine Ursache übersehen.",
+      "nothing_stands_out": "Nichts fällt auf. Für die Slots ({use} genutzt) und die Wartezeit auf einen Runner (Median {median}) greift keine Regel."
+    },
+    "tasks": {
+      "title": "Offene Aufgaben nach Zustand",
+      "text": "Die mittlere Zahl offener Aufgaben je Zeitabschnitt, danach, was sie tun oder worauf sie warten. Zeige auf eine Grafik, um eine Zeit in allen Grafiken zu markieren. Die Pfeiltasten bewegen die Markierung, Escape entfernt sie.",
+      "chartLabel": "Gestapelte Balken der offenen Aufgaben nach Zustand",
+      "caption": "Offene Aufgaben nach Zustand, Mittel je Zeitabschnitt",
+      "otherReasons": "Sonstiges, nach Grund",
+      "recordedSince": "Aufgezeichnet seit {time}. Frühere Zeiten sind unbekannt.",
+      "nothingRecorded": "Noch ist kein Verlauf aufgezeichnet.",
+      "empty": "In diesem Zeitraum ist keine offene Aufgabe aufgezeichnet."
+    },
+    "waits": {
+      "title": "Wartezeiten",
+      "text": "Wartezeiten, die im Zeitraum endeten. Das Warten auf einen Runner zählt die Zeit mit einem anderen Grund nicht mit, etwa einer Abhängigkeit.",
+      "who": "Warten auf",
+      "median": "Median",
+      "slow": "Langsamstes Zehntel",
+      "count": "Anzahl",
+      "open": "Noch wartend",
+      "openSince": "{count}, älteste {age}",
+      "row": {
+        "runner": "Einen Runner",
+        "owner": "Dich",
+        "operator": "Den Betreiber",
+        "startToDone": "Start bis erledigt"
+      }
+    },
+    "cpu": {
+      "title": "CPU",
+      "text": "Die mittlere CPU-Auslastung je Runner.",
+      "chartLabel": "Linien der CPU-Auslastung der Runner",
+      "empty": "In diesem Zeitraum hat kein Host seine CPU gemeldet.",
+      "hidden": "{count} weiterer Runner mit niedrigerer Auslastung ist nicht gezeichnet. | {count} weitere Runner mit niedrigerer Auslastung sind nicht gezeichnet."
+    },
+    "memory": {
+      "title": "Arbeitsspeicher",
+      "text": "Der mittlere belegte Anteil des Arbeitsspeichers je Runner.",
+      "chartLabel": "Linien der Speicherbelegung der Runner",
+      "empty": "In diesem Zeitraum hat kein Host seinen Arbeitsspeicher gemeldet.",
+      "hidden": "{count} weiterer Runner mit niedrigerer Auslastung ist nicht gezeichnet. | {count} weitere Runner mit niedrigerer Auslastung sind nicht gezeichnet."
+    },
+    "quota": {
+      "title": "Verbleibendes Kontingent",
+      "text": "Der kleinste Rest jedes Accounts über seine Limits.",
+      "chartLabel": "Linien des verbleibenden Kontingents der Accounts",
+      "empty": "In diesem Zeitraum wurde kein Kontingent gelesen.",
+      "hidden": "{count} weiterer Account mit mehr Kontingent ist nicht gezeichnet. | {count} weitere Accounts mit mehr Kontingent sind nicht gezeichnet."
+    },
+    "days": {
+      "title": "Angelegt und geschlossen je Tag",
+      "text": "Angelegte, erledigte und abgebrochene Aufgaben je Tag.",
+      "chartLabel": "Linien der je Tag angelegten, erledigten und abgebrochenen Aufgaben",
+      "opened": "Angelegt",
+      "done": "Erledigt",
+      "canceled": "Abgebrochen"
+    },
+    "utcDays": "Die Tage sind in UTC, weil der Server die Zeitzone {zone} nicht kennt."
   },
   "dependencies": {
     "title": "Abhängigkeiten",

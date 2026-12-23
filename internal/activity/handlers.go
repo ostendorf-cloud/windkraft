@@ -14,7 +14,7 @@ import (
 // defaultBucket is the bucket size when the caller names none.
 const defaultBucket = "1h"
 
-// Handlers implements the run report operations of the contract.
+// Handlers implements the report operations of the contract.
 type Handlers struct {
 	store *Store
 	now   func() time.Time
@@ -58,8 +58,62 @@ func (h *Handlers) GetRunEndings(ctx context.Context, req gen.GetRunEndingsReque
 	return gen.GetRunEndings200JSONResponse(out), nil
 }
 
+// GetActivityToday counts the open tasks and the ones closed today.
+func (h *Handlers) GetActivityToday(ctx context.Context, req gen.GetActivityTodayRequestObject) (gen.GetActivityTodayResponseObject, error) {
+	out, err := h.store.Today(ctx, zoneOf(req.Params.TimeZone), req.Params.Project, h.now())
+	if err != nil {
+		return nil, asProblem(err)
+	}
+	return gen.GetActivityToday200JSONResponse(out), nil
+}
+
+// GetTaskActivity reports the open tasks and the waiting times over time.
+func (h *Handlers) GetTaskActivity(ctx context.Context, req gen.GetTaskActivityRequestObject) (gen.GetTaskActivityResponseObject, error) {
+	span := Span{From: req.Params.From, To: req.Params.To, Bucket: defaultBucket}
+	if req.Params.Bucket != nil {
+		span.Bucket = string(*req.Params.Bucket)
+	}
+	out, err := h.store.TaskActivity(ctx, span, zoneOf(req.Params.TimeZone), req.Params.Project, h.now())
+	if err != nil {
+		return nil, asProblem(err)
+	}
+	return gen.GetTaskActivity200JSONResponse(out), nil
+}
+
+// GetResourceActivity reports the load of the hosts, the slots and the quota.
+func (h *Handlers) GetResourceActivity(ctx context.Context, req gen.GetResourceActivityRequestObject) (gen.GetResourceActivityResponseObject, error) {
+	span := Span{From: req.Params.From, To: req.Params.To, Bucket: defaultBucket}
+	if req.Params.Bucket != nil {
+		span.Bucket = string(*req.Params.Bucket)
+	}
+	out, err := h.store.Resources(ctx, span, req.Params.Runner, req.Params.Account, h.now())
+	if err != nil {
+		return nil, asProblem(err)
+	}
+	return gen.GetResourceActivity200JSONResponse(out), nil
+}
+
+// GetActivityReading says what holds the work up.
+func (h *Handlers) GetActivityReading(ctx context.Context, req gen.GetActivityReadingRequestObject) (gen.GetActivityReadingResponseObject, error) {
+	out, err := h.store.Reading(ctx, Span{From: req.Params.From, To: req.Params.To}, h.now())
+	if err != nil {
+		return nil, asProblem(err)
+	}
+	return gen.GetActivityReading200JSONResponse(out), nil
+}
+
+func zoneOf(zone *string) string {
+	if zone == nil {
+		return "UTC"
+	}
+	return *zone
+}
+
 // asProblem answers a range the report does not take as the usage series does.
 func asProblem(err error) error {
+	if errors.Is(err, errTimeZone) {
+		return problem.Invalid(problem.FieldWithDetail("time_zone", gen.InvalidFormat, err.Error()))
+	}
 	if errors.Is(err, errInvalid) {
 		return problem.Invalid(problem.FieldWithDetail("from", gen.OutOfRange, err.Error()))
 	}

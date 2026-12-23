@@ -12,7 +12,7 @@ test('the runs, the slots of today and how runs ended', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Activity', level: 1 })).toBeVisible()
   await expect(page.getByTestId('activity-live-legend')).toContainText('workstation')
   await expect(page.getByTestId('activity-live-legend')).toContainText('laptop')
-  await expect(page.getByTestId('activity-live-line')).toContainText('Slots today: 4')
+  await expect(page.getByTestId('activity-live-line')).toContainText('Slots now: 4')
   await expect(page.getByTestId('activity-live-chart').locator('rect title').first()).toContainText(
     'workstation: 1.5 on average, at most 2',
   )
@@ -125,7 +125,7 @@ test('the German page', async ({ page }) => {
   await page.goto('/de-DE/activity')
   await expect(page.getByRole('heading', { name: 'Aktivität', level: 1 })).toBeVisible()
   await expect(page.getByTestId('activity-timeouts')).toContainText('1 Lauf erreichte das Zeitlimit')
-  await expect(page.getByTestId('activity-live-line')).toContainText('Slots heute: 4')
+  await expect(page.getByTestId('activity-live-line')).toContainText('Slots jetzt: 4')
 })
 
 test('long unbroken names stay inside their rows at phone width', async ({ page }) => {
@@ -186,5 +186,149 @@ test.describe('with a failing report', () => {
     await page.goto('/en-US/activity')
     await expect(page.getByRole('alert').first()).toContainText('A part of the page could not be loaded')
     await expect(page.getByTestId('activity-live-chart')).toBeVisible()
+  })
+})
+
+test.describe('the view Hold-ups', () => {
+  const graphs = ['activity-tasks', 'activity-slots', 'activity-cpu', 'activity-memory', 'activity-quota']
+
+  test('says what holds the work up and lives in the address', async ({ page }) => {
+    await page.goto('/en-US/activity')
+    await page.getByRole('button', { name: 'Hold-ups' }).click()
+    await expect(page).toHaveURL(/view=hold-ups/)
+    await expect(page.getByTestId('today-open')).toHaveText('7')
+    await expect(page.getByTestId('activity-reading-findings')).toContainText(
+      'tasks waited 12 min for a runner. The hosts have room: more slots help.',
+    )
+    await expect(page.getByTestId('wait-owner-median')).toContainText('5 min')
+    await expect(page.getByTestId('wait-operator-median')).toContainText('–')
+    await expect(page.getByTestId('activity-days-chart')).toBeVisible()
+    await page.reload()
+    await expect(page.getByRole('button', { name: 'Hold-ups' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  test('the pointer marks a time in all graphs', async ({ page }) => {
+    await page.goto('/en-US/activity?view=hold-ups')
+    const chart = page.getByTestId('activity-cpu-chart')
+    await chart.scrollIntoViewIfNeeded()
+    const box = (await chart.boundingBox())!
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    const places = []
+    for (const name of graphs) {
+      places.push(await page.getByTestId(`${name}-marker`).getAttribute('x1'))
+    }
+    expect(new Set(places).size).toBe(1)
+    await expect(page.getByTestId('activity-cpu-legend')).toContainText('workstation: 40%')
+    await expect(page.getByTestId('activity-quota-legend')).toContainText('personal: 30%')
+  })
+
+  test('the arrow keys move the mark and Escape removes it', async ({ page }) => {
+    await page.goto('/en-US/activity?view=hold-ups')
+    await page.getByTestId('activity-memory-chart').focus()
+    await page.keyboard.press('Home')
+    const marker = page.getByTestId('activity-quota-marker')
+    const first = Number(await marker.getAttribute('x1'))
+    await page.keyboard.press('ArrowRight')
+    await expect.poll(async () => Number(await marker.getAttribute('x1'))).toBeGreaterThan(first)
+    await page.keyboard.press('Escape')
+    for (const name of graphs) await expect(page.getByTestId(`${name}-marker`)).toHaveCount(0)
+  })
+
+  test.describe('with a failing report', () => {
+    test.use({ allowStatuses: [500] })
+
+    test('one card shows the error with a retry and the others stay', async ({ page }) => {
+      await page.route(/\/v1\/activity\/reading/, (route) =>
+        route.fulfill({ status: 500, contentType: 'application/problem+json', body: '{"code":"internal"}' }),
+      )
+      await page.goto('/en-US/activity?view=hold-ups')
+      const reading = page.getByTestId('activity-reading')
+      await expect(reading.getByRole('button', { name: 'Try again' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(1)
+      await expect(page.getByTestId('activity-cpu-chart')).toBeVisible()
+    })
+  })
+
+  test('the German view', async ({ page }) => {
+    await page.goto('/de-DE/activity?view=hold-ups')
+    await expect(page.getByTestId('activity-reading-findings')).toContainText('mehr Slots helfen')
+    await expect(page.getByRole('heading', { name: 'Wartezeiten' })).toBeVisible()
+  })
+
+  test('long unbroken names stay inside at phone width', async ({ page }) => {
+    const long = 'x'.repeat(120)
+    await page.route(/\/v1\/activity\/resources/, async (route) => {
+      const response = await route.fetch()
+      const body = JSON.parse(await response.text()) as {
+        runners: { name: string }[]
+        accounts: { account: string }[]
+      }
+      for (const r of body.runners) r.name = long + r.name
+      for (const a of body.accounts) a.account = long
+      await route.fulfill({ response, json: body })
+    })
+    await page.setViewportSize({ width: 360, height: 800 })
+    await page.goto('/en-US/activity?view=hold-ups')
+    await expect(page.getByTestId('activity-cpu-legend')).toContainText(long)
+    await expect(page.getByTestId('wait-runner-median')).toBeVisible()
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    )
+    expect(overflow).toBeLessThanOrEqual(0)
+  })
+
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`has no accessibility finding in ${scheme} mode`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme })
+      await page.goto('/en-US/activity?view=hold-ups')
+      await expect(page.getByTestId('activity-days-chart')).toBeVisible()
+      const result = await new AxeBuilder({ page }).analyze()
+      expect(
+        result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`),
+      ).toEqual([])
+    })
+  }
+
+  test('the table for screen readers names the time before the recording as unknown', async ({ page }) => {
+    await page.route(/\/v1\/activity\/tasks/, async (route) => {
+      const response = await route.fetch()
+      const body = (await response.json()) as { recorded_from: string; points: { start: string }[] }
+      const recorded = Date.now() - 6 * 3_600_000
+      body.recorded_from = new Date(recorded).toISOString()
+      body.points = body.points.filter((p) => Date.parse(p.start) >= recorded)
+      await route.fulfill({ response, json: body })
+    })
+    await page.goto('/en-US/activity?view=hold-ups')
+    const rows = page.getByTestId('activity-tasks').locator('tbody tr')
+    await expect(rows.first().locator('td').first()).toHaveText('not known')
+    await expect(rows.last().locator('td').first()).toHaveText('0')
+  })
+
+  test.describe('with a time zone the server does not know', () => {
+    test.use({ allowStatuses: [400], timezoneId: 'Europe/Kyiv' })
+
+    test('the days are in UTC and the page says so', async ({ page }) => {
+      await page.route(/\/v1\/activity\/(today|tasks)\?/, async (route) => {
+        const url = new URL(route.request().url())
+        if (url.searchParams.get('time_zone') === 'UTC') return route.fallback()
+        await route.fulfill({
+          status: 400,
+          contentType: 'application/problem+json',
+          body: JSON.stringify({
+            type: 'about:blank',
+            title: 'Invalid request',
+            status: 400,
+            code: 'validation_failed',
+            errors: [{ field: 'time_zone', code: 'invalid_format' }],
+          }),
+        })
+      })
+      await page.goto('/en-US/activity?view=hold-ups')
+      await expect(page.getByTestId('today-open')).toHaveText('7')
+      await expect(page.getByTestId('today-utc')).toContainText('The days are in UTC')
+      await expect(page.getByTestId('days-utc')).toContainText('The days are in UTC')
+      await expect(page.getByTestId('wait-owner-median')).toContainText('5 min')
+      await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0)
+    })
   })
 })

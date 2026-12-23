@@ -5,6 +5,7 @@ package main
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -143,5 +144,265 @@ func (a *app) runsEndings() *cobra.Command {
 		},
 	}
 	runReportFlags(cmd, &report)
+	return cmd
+}
+
+func (a *app) activityCommand() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "activity",
+		Short: "Show what holds the work up: tasks by state, waiting times, host load and quota",
+		Long: "today shows the numbers of today, tasks the open tasks by state and the waiting times, resources the load of the hosts, the slots and the quota, and reading says in words what holds the work up.\n" +
+			"-o json prints each report as the API returns it.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
+	}
+	cmd.AddCommand(a.activityToday(), a.activityTasks(), a.activityResources(), a.activityReading())
+	return cmd
+}
+
+func rangeFlag(cmd *cobra.Command, r *cli.RunReport) {
+	cmd.Flags().StringVar(&r.Range, "range", cli.DefaultRunRange, "how far back: "+strings.Join(cli.RunRanges(), ", "))
+}
+
+func (a *app) activityToday() *cobra.Command {
+	var project, zone string
+	cmd := &cobra.Command{
+		Use:   "today",
+		Short: "Show the open, running and waiting tasks, and what was closed today",
+		Long: "Open tasks are all but backlog, done and canceled. Open is running plus waiting. --time-zone sets which day is today.\n" +
+			"-o json prints the report as the API returns it.",
+		Example: "  windkraft activity today\n  windkraft activity today --time-zone Europe/Berlin --project shop-api",
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			c, err := a.client()
+			if err != nil {
+				return err
+			}
+			out, err := c.ActivityToday(cmd.Context(), project, zone)
+			if err != nil {
+				return err
+			}
+			if a.output == "json" {
+				return a.json(out)
+			}
+			w := a.table()
+			row := func(name string, n int64) { _, _ = fmt.Fprintf(w, "%s\t%d\n", name, n) }
+			_, _ = fmt.Fprintf(w, "Day\t%s (%s)\n", out.Date.Format(time.DateOnly), oneLine(out.TimeZone))
+			row("Open", out.Open)
+			row("Running", out.Running)
+			row("Waiting", out.Waiting.Total)
+			row("  for a runner", out.Waiting.Runner)
+			row("  at a limit", out.Waiting.Limit)
+			row("  for another task", out.Waiting.Dependency)
+			row("  for the owner", out.Waiting.Owner)
+			row("  for the operator", out.Waiting.Operator)
+			row("  other", out.Waiting.Other)
+			row("Backlog", out.Backlog)
+			row("Done today", out.Closed.Done)
+			row("Canceled today", out.Closed.Canceled)
+			return w.Flush()
+		},
+	}
+	cmd.Flags().StringVar(&project, "project", "", "only the tasks of this project, by name or ID")
+	cmd.Flags().StringVar(&zone, "time-zone", "UTC", "IANA time zone that sets which day is today")
+	return cmd
+}
+
+// taskKinds are the columns of the open tasks by state, in the order of the web app.
+var taskKinds = []struct {
+	kind  gen.TaskActivityKind
+	title string
+}{
+	{gen.TaskActivityKindRunning, "RUNNING"},
+	{gen.TaskActivityKindChecking, "CHECKING"},
+	{gen.TaskActivityKindRunner, "RUNNER"},
+	{gen.TaskActivityKindLimit, "LIMIT"},
+	{gen.TaskActivityKindDependency, "DEPENDENCY"},
+	{gen.TaskActivityKindOwner, "OWNER"},
+	{gen.TaskActivityKindOperator, "OPERATOR"},
+	{gen.TaskActivityKindOther, "OTHER"},
+}
+
+func (a *app) activityTasks() *cobra.Command {
+	var (
+		report cli.RunReport
+		zone   string
+	)
+	cmd := &cobra.Command{
+		Use:   "tasks",
+		Short: "Show the open tasks by state over time, and how long they waited",
+		Long: "Prints for each bucket of time the average number of open tasks by state, then the median and the slowest tenth of the waits that ended in the range, the waits still open, the time from the first run to done, and the tasks opened and closed per day. " +
+			"Times are UTC, the days are those of --time-zone. The buckets are those of `runs activity`. Before the history was recorded there is no row.\n" +
+			"-o json prints the report as the API returns it.",
+		Example: "  windkraft activity tasks\n  windkraft activity tasks --range 7d --time-zone Europe/Berlin",
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := checkRunRange(report); err != nil {
+				return err
+			}
+			c, err := a.client()
+			if err != nil {
+				return err
+			}
+			out, err := c.TaskActivity(cmd.Context(), report, zone, time.Now())
+			if err != nil {
+				return err
+			}
+			if a.output == "json" {
+				return a.json(out)
+			}
+			if out.RecordedFrom == nil {
+				_, _ = fmt.Fprintln(a.stdout, "No history is recorded yet.")
+			} else {
+				_, _ = fmt.Fprintf(a.stdout, "Recorded since %s UTC. Days in %s.\n\n", bucketTime(*out.RecordedFrom), oneLine(out.TimeZone))
+			}
+			w := a.table()
+			head := "START"
+			for _, k := range taskKinds {
+				head += "\t" + k.title
+			}
+			_, _ = fmt.Fprintln(w, head)
+			values := map[string]map[gen.TaskActivityKind]float64{}
+			var starts []string
+			for _, p := range out.Points {
+				start := bucketTime(p.Start)
+				if values[start] == nil {
+					values[start] = map[gen.TaskActivityKind]float64{}
+					starts = append(starts, start)
+				}
+				values[start][p.Kind] += p.Average
+			}
+			for _, start := range starts {
+				line := start
+				for _, k := range taskKinds {
+					line += fmt.Sprintf("\t%.2f", values[start][k.kind])
+				}
+				_, _ = fmt.Fprintln(w, line)
+			}
+			if err := w.Flush(); err != nil {
+				return err
+			}
+			_, _ = fmt.Fprintln(a.stdout)
+			w = a.table()
+			_, _ = fmt.Fprintln(w, "WAIT\tMEDIAN\tSLOWEST TENTH\tNUMBER\tSTILL WAITING\tOLDEST")
+			row := func(name string, x gen.ActivityWaits) {
+				_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%d\t%d\t%s\n", name, cli.Duration(x.MedianSeconds), cli.Duration(x.SlowestTenthSeconds), x.Count, x.Open, cli.Duration(x.OldestOpenSeconds))
+			}
+			row("Runner", out.Waits.Runner)
+			row("Owner", out.Waits.Owner)
+			row("Operator", out.Waits.Operator)
+			d := out.StartToDone
+			_, _ = fmt.Fprintf(w, "Start to done\t%s\t%s\t%d\t-\t-\n", cli.Duration(d.MedianSeconds), cli.Duration(d.SlowestTenthSeconds), d.Count)
+			if err := w.Flush(); err != nil {
+				return err
+			}
+			_, _ = fmt.Fprintln(a.stdout)
+			w = a.table()
+			_, _ = fmt.Fprintln(w, "DAY\tOPENED\tDONE\tCANCELED")
+			for _, day := range out.Days {
+				_, _ = fmt.Fprintf(w, "%s\t%d\t%d\t%d\n", day.Date.Format(time.DateOnly), day.Opened, day.Done, day.Canceled)
+			}
+			return w.Flush()
+		},
+	}
+	rangeFlag(cmd, &report)
+	cmd.Flags().StringVar(&report.Project, "project", "", "only the tasks of this project, by name or ID")
+	cmd.Flags().StringVar(&zone, "time-zone", "UTC", "IANA time zone of the days of opened and closed tasks")
+	return cmd
+}
+
+func (a *app) activityResources() *cobra.Command {
+	var report cli.RunReport
+	cmd := &cobra.Command{
+		Use:   "resources",
+		Short: "Show the CPU, memory and slots of the runners and the quota left over time",
+		Long: "Prints for each bucket of time the average CPU and memory of each runner and its slots at the end of the bucket, then the least quota left of each account and the limit it comes from. " +
+			"A value that is not known shows as -. Times are UTC. The buckets are those of `runs activity`.\n" +
+			"-o json prints the report as the API returns it.",
+		Example: "  windkraft activity resources\n  windkraft activity resources --range 7d --runner workstation",
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := checkRunRange(report); err != nil {
+				return err
+			}
+			c, err := a.client()
+			if err != nil {
+				return err
+			}
+			out, err := c.ResourceActivity(cmd.Context(), report, time.Now())
+			if err != nil {
+				return err
+			}
+			if a.output == "json" {
+				return a.json(out)
+			}
+			percent := func(v *float64) string {
+				if v == nil {
+					return "-"
+				}
+				return fmt.Sprintf("%.0f%%", *v)
+			}
+			w := a.table()
+			_, _ = fmt.Fprintln(w, "START\tRUNNER\tCPU\tMEMORY\tSLOTS")
+			for _, r := range out.Runners {
+				for _, p := range r.Points {
+					slots := "-"
+					if p.Slots != nil {
+						slots = strconv.Itoa(*p.Slots)
+					}
+					_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", bucketTime(p.Start), oneLine(r.Name), percent(p.CpuPercent), percent(p.MemoryPercent), slots)
+				}
+			}
+			if err := w.Flush(); err != nil {
+				return err
+			}
+			_, _ = fmt.Fprintln(a.stdout)
+			w = a.table()
+			_, _ = fmt.Fprintln(w, "START\tACCOUNT\tQUOTA LEFT\tLIMIT")
+			for _, acc := range out.Accounts {
+				for _, p := range acc.Points {
+					_, _ = fmt.Fprintf(w, "%s\t%s\t%d%%\t%s\n", bucketTime(p.Start), oneLine(acc.Account), p.LeftPercent, oneLine(p.Window))
+				}
+			}
+			return w.Flush()
+		},
+	}
+	rangeFlag(cmd, &report)
+	cmd.Flags().StringVar(&report.Runner, "runner", "", "only the CPU, memory and slots of this runner, by ID or exact name")
+	cmd.Flags().StringVar(&report.Account, "account", "", "only the quota of this provider account")
+	return cmd
+}
+
+func (a *app) activityReading() *cobra.Command {
+	var report cli.RunReport
+	cmd := &cobra.Command{
+		Use:   "reading",
+		Short: "Say in words what holds the work up",
+		Long: "Prints the findings of fixed rules over the whole installation, the one with the most held time first.\n" +
+			"-o json prints the report as the API returns it: keys and numbers.",
+		Example: "  windkraft activity reading\n  windkraft activity reading --range 7d",
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := checkRunRange(report); err != nil {
+				return err
+			}
+			c, err := a.client()
+			if err != nil {
+				return err
+			}
+			out, err := c.ActivityReading(cmd.Context(), report.Range, time.Now())
+			if err != nil {
+				return err
+			}
+			if a.output == "json" {
+				return a.json(out)
+			}
+			for _, s := range cli.FindingSentences(out.Findings) {
+				_, _ = fmt.Fprintf(a.stdout, "- %s\n", oneLine(s))
+			}
+			return nil
+		},
+	}
+	rangeFlag(cmd, &report)
 	return cmd
 }

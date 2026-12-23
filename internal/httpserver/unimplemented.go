@@ -77,6 +77,22 @@ func (unimplemented) GetUsageSeries(context.Context, gen.GetUsageSeriesRequestOb
 	return nil, ErrNotImplemented
 }
 
+func (unimplemented) GetActivityToday(context.Context, gen.GetActivityTodayRequestObject) (gen.GetActivityTodayResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) GetTaskActivity(context.Context, gen.GetTaskActivityRequestObject) (gen.GetTaskActivityResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) GetResourceActivity(context.Context, gen.GetResourceActivityRequestObject) (gen.GetResourceActivityResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) GetActivityReading(context.Context, gen.GetActivityReadingRequestObject) (gen.GetActivityReadingResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
 func (unimplemented) GetRunActivity(context.Context, gen.GetRunActivityRequestObject) (gen.GetRunActivityResponseObject, error) {
 	return nil, ErrNotImplemented
 }

@@ -1,106 +1,53 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
+// The view Runs of the Activity page: the runs at the same time and how they ended.
+const props = defineProps<{
+  range: ActivityRange | null
+  report: RunReportQuery
+  now: Date
+}>()
+
 const { t, locale } = useI18n()
 const format = useFormat()
-useHead({ title: () => t('nav.activity') })
 
-// The range, the filters and the split live in the URL, so that a reload and a shared link show the same page.
-const now = ref(new Date())
-const defaultDay = isoDay(now.value)
-const rangeParam = useQueryParam('range')
-const fromParam = useQueryParam('from')
-const toParam = useQueryParam('to')
+const byParam = useQueryParam('by')
+const group = computed<RunGroupBy>(() => (isRunGroup(byParam.value) ? byParam.value : 'runner'))
+const setGroup = (value: RunGroupBy) => (byParam.value = value === 'runner' ? null : value)
 const projectParam = useQueryParam('project')
 const accountParam = useQueryParam('account')
 const runnerParam = useQueryParam('runner')
-const byParam = useQueryParam('by')
-
-const preset = computed<ActivityPreset>(() =>
-  isActivityPreset(rangeParam.value) ? rangeParam.value : defaultActivityPreset,
-)
-const presetValue = computed({
-  get: () => preset.value as string,
-  set: (value: string) => {
-    now.value = new Date()
-    rangeParam.value = value === defaultActivityPreset ? null : value
-  },
-})
-const from = computed({
-  get: () => fromParam.value ?? defaultDay,
-  set: (value: string) => (fromParam.value = value === defaultDay ? null : value),
-})
-const to = computed({
-  get: () => toParam.value ?? defaultDay,
-  set: (value: string) => (toParam.value = value === defaultDay ? null : value),
-})
-const projectValue = computed({
-  get: () => projectParam.value ?? '',
-  set: (value: string) => (projectParam.value = value || null),
-})
-const accountValue = computed({
-  get: () => accountParam.value ?? '',
-  set: (value: string) => (accountParam.value = value || null),
-})
-const runnerValue = computed({
-  get: () => runnerParam.value ?? '',
-  set: (value: string) => (runnerParam.value = value || null),
-})
-const group = computed<RunGroupBy>(() => (isRunGroup(byParam.value) ? byParam.value : 'runner'))
-const setGroup = (value: RunGroupBy) => (byParam.value = value === 'runner' ? null : value)
-
-const range = computed<ActivityRange | null>(() =>
-  preset.value === 'custom'
-    ? activityRange({ from: from.value, to: to.value }, now.value)
-    : activityRange({ preset: preset.value }, now.value),
-)
-const report = computed(() => ({
-  ...(range.value ?? { from: '', to: '', bucket: '1h' as const }),
-  project: projectParam.value,
-  account: accountParam.value,
-  runner: runnerParam.value,
-}))
-
-const activity = useRunActivityQuery(
-  () => ({ ...report.value, group: group.value }),
-  () => range.value !== null,
-)
-const endings = useRunEndingsQuery(report, () => range.value !== null)
-
-// A live run grows without an event, so the page moves on and reads the activity again every minute.
-let timer: ReturnType<typeof setInterval> | undefined
-onMounted(() => {
-  timer = setInterval(() => {
-    now.value = new Date()
-    if (range.value) void activity.refetch()
-  }, 60_000)
-})
-onUnmounted(() => clearInterval(timer))
-
-const projects = useProjectListQuery(false)
-const accounts = useProviderAccountsQuery()
 const runners = useRunnerListQuery()
 
-const presetOptions = computed(() =>
-  activityPresets.map((value) => ({ value, label: t(`activity.range.${value}`) })),
+const activity = useRunActivityQuery(
+  () => ({ ...props.report, group: group.value }),
+  () => props.range !== null,
 )
-const projectOptions = computed(() => [
-  { value: '', label: t('activity.allProjects') },
-  ...projects.items.value.map((p) => ({ value: p.id, label: p.name })),
-])
-const accountOptions = computed(() => [
-  { value: '', label: t('activity.allAccounts') },
-  ...(accounts.data.value?.items ?? []).map((a) => ({ value: a.name, label: a.name })),
-])
-const runnerOptions = computed(() => [
-  { value: '', label: t('activity.allRunners') },
-  ...runners.items.value.map((r) => ({ value: r.id, label: r.name })),
-])
+const endings = useRunEndingsQuery(
+  () => props.report,
+  () => props.range !== null,
+)
+
+// The slots belong to all projects and accounts, so a filter on one of them hides the line.
+const slotsShown = computed(() => !projectParam.value && !accountParam.value)
+const resources = useResourceActivityQuery(
+  () => ({ ...props.report, account: null }),
+  () => props.range !== null && slotsShown.value,
+)
+// A new minute reads the live runs again, also before a new bucket starts.
+watch(
+  () => props.now,
+  () => {
+    if (!props.range) return
+    void activity.refetch()
+    if (slotsShown.value) void resources.refetch()
+  },
+)
 
 const data = computed(() => activity.data.value)
 const ended = computed(() => endings.data.value)
 
 const status = computed<ViewStatus>(() => {
-  if (!range.value) return 'content'
+  if (!props.range) return 'content'
   if (data.value || ended.value) return 'content'
   if (activity.status.value === 'error' && endings.status.value === 'error') return 'error'
   if (activity.status.value === 'pending' || endings.status.value === 'pending') return 'loading'
@@ -136,14 +83,22 @@ const groups = computed(() =>
 const slots = computed(() => (data.value ? activitySlots(data.value) : []))
 const peak = computed(() => Math.max(0, ...slots.value.map((s) => s.peak)))
 
-// The slots belong to all projects and accounts, so a filter on one of them hides the line.
 const line = computed(() => {
-  if (projectParam.value || accountParam.value) return null
-  const count = slotsToday(runners.items.value, runnerParam.value)
-  return count > 0 ? { value: count, label: t('activity.live.slots', { count }) } : null
+  if (!slotsShown.value) return null
+  const recorded = resources.data.value
+    ? recordedSlots(
+        resources.data.value,
+        slots.value.map((s) => s.at),
+      )
+    : []
+  const now = slotsToday(runners.items.value, runnerParam.value)
+  if (now === 0 && !recorded.some((v) => v)) return null
+  return { values: recorded, label: t('activity.live.slots', { count: format.number(now) }) }
 })
 const liveTop = computed(() =>
-  countTop(Math.max(line.value?.value ?? 0, ...slots.value.map((s) => s.average))),
+  countTop(
+    Math.max(0, ...(line.value?.values ?? []).map((v) => v ?? 0), ...slots.value.map((s) => s.average)),
+  ),
 )
 function liveTip(bucket: number, key: string): string {
   const slot = slots.value[bucket]!
@@ -158,6 +113,7 @@ function liveTip(bucket: number, key: string): string {
 const liveColumns = computed(() => [
   { label: t('activity.live.average'), value: (i: number) => decimal(slots.value[i]?.average ?? 0) },
   { label: t('activity.live.peak'), value: (i: number) => format.number(slots.value[i]?.peak ?? 0) },
+  ...slotsColumns(line.value, t, format.number),
 ])
 
 const endingTotal = computed(() => {
@@ -204,14 +160,7 @@ function endingTip(bucket: number, key: string): string {
     @retry="retry"
   >
     <template #filters>
-      <FilterSelect v-model="presetValue" :label="t('activity.rangeLabel')" :options="presetOptions" />
-      <template v-if="preset === 'custom'">
-        <TextField v-model="from" type="date" :label="t('activity.from')" />
-        <TextField v-model="to" type="date" :label="t('activity.to')" />
-      </template>
-      <FilterSelect v-model="projectValue" :label="t('activity.projectLabel')" :options="projectOptions" />
-      <FilterSelect v-model="accountValue" :label="t('activity.accountLabel')" :options="accountOptions" />
-      <FilterSelect v-model="runnerValue" :label="t('activity.runnerLabel')" :options="runnerOptions" />
+      <slot name="filters" />
     </template>
 
     <p class="max-w-3xl text-sm text-muted-foreground">{{ t('activity.text') }}</p>

@@ -186,3 +186,6 @@ export function slotsToday(
 export function countTop(largest: number): number {
   return Math.max(2, 2 * Math.ceil((largest * 1.05) / 2))
 }
+
+/** The views of the Activity page. */
+export type ActivityView = 'runs' | 'hold-ups'

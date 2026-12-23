@@ -1887,6 +1887,97 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/activity/today": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The numbers of today
+         * @description Counts the open tasks (every task except `backlog`, `done` and `canceled`), the backlog, and the tasks
+         *     closed today. `open` is always `running` plus `waiting.total`. `running` counts the tasks whose step
+         *     runs or is checking.
+         */
+        get: operations["getActivityToday"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/activity/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Report open tasks by state and waiting times over time
+         * @description `points` holds the average number of open tasks in each bucket by kind and reason. Each open task is in
+         *     exactly one kind at any moment, so the kinds add up. The history starts at `recorded_from`: before it
+         *     a value is unknown, not 0, and there is no point. Waits count at their end. Waits that are still open
+         *     are reported apart. A wait for a runner leaves out the time with another recorded reason. The range is
+         *     at most 366 days with at most 1000 buckets.
+         */
+        get: operations["getTaskActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/activity/resources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Report the load of the hosts, the quota and the slots over time
+         * @description CPU and memory are the averages of the samples of a runner in a bucket, memory as a share of its total.
+         *     The quota of an account is the lowest share left over its limits in the bucket. A reading holds until
+         *     the next one, at most 6 hours and never past its reset. The slots are those of enabled runners at the
+         *     end of the bucket. A bucket without a value has no point. The range is at most 366 days with at most
+         *     1000 buckets.
+         */
+        get: operations["getResourceActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/activity/reading": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Say what holds the work up
+         * @description Findings from fixed rules over the whole installation, as keys and numbers without prose. The finding
+         *     with the most held time comes first and `not_recorded` last.
+         */
+        get: operations["getActivityReading"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/settings": {
         parameters: {
             query?: never;
@@ -4321,6 +4412,228 @@ export interface components {
              *     on that account.
              */
             merged_pull_requests: number;
+        };
+        /**
+         * @description The one kind of an open task at a moment. `runner` waits for a slot or a runner, `limit` for quota or
+         *     budget, `dependency` for another task, `owner` and `operator` for that person. `other` is everything
+         *     else; `reason` names it.
+         * @enum {string}
+         */
+        TaskActivityKind: "running" | "checking" | "runner" | "limit" | "dependency" | "owner" | "operator" | "other";
+        ActivityWaitingCounts: {
+            /** Format: int64 */
+            total: number;
+            /** Format: int64 */
+            runner: number;
+            /** Format: int64 */
+            limit: number;
+            /** Format: int64 */
+            dependency: number;
+            /** Format: int64 */
+            owner: number;
+            /** Format: int64 */
+            operator: number;
+            /** Format: int64 */
+            other: number;
+        };
+        ActivityClosedCounts: {
+            /** Format: int64 */
+            done: number;
+            /** Format: int64 */
+            canceled: number;
+        };
+        ActivityToday: {
+            /**
+             * Format: date
+             * @description Today in the time zone.
+             */
+            date: string;
+            time_zone: string;
+            /** Format: int64 */
+            open: number;
+            /** Format: int64 */
+            backlog: number;
+            /** Format: int64 */
+            running: number;
+            waiting: components["schemas"]["ActivityWaitingCounts"];
+            closed: components["schemas"]["ActivityClosedCounts"];
+        };
+        TaskActivityPoint: {
+            /**
+             * Format: date-time
+             * @description The start of the bucket.
+             */
+            start: string;
+            kind: components["schemas"]["TaskActivityKind"];
+            /**
+             * @description Why the task is in the kind: the recorded waiting reason such as `no_slot`, `new`, `no_audience`
+             *     when the person was not recorded, or empty when no reason was recorded.
+             */
+            reason: string;
+            /**
+             * Format: double
+             * @description The number of tasks on average over the recorded part of the bucket.
+             */
+            average: number;
+        };
+        ActivityWaits: {
+            /**
+             * Format: int64
+             * @description Waits that ended in the range.
+             */
+            count: number;
+            /** Format: double */
+            median_seconds?: number | null;
+            /**
+             * Format: double
+             * @description The 90th percentile.
+             */
+            slowest_tenth_seconds?: number | null;
+            /**
+             * Format: int64
+             * @description Waits that are still open now.
+             */
+            open: number;
+            /** Format: double */
+            oldest_open_seconds?: number | null;
+        };
+        ActivityDurations: {
+            /** Format: int64 */
+            count: number;
+            /** Format: double */
+            median_seconds?: number | null;
+            /** Format: double */
+            slowest_tenth_seconds?: number | null;
+        };
+        ActivityDay: {
+            /** Format: date */
+            date: string;
+            /** Format: int64 */
+            opened: number;
+            /** Format: int64 */
+            done: number;
+            /** Format: int64 */
+            canceled: number;
+        };
+        TaskActivity: {
+            /** Format: date-time */
+            from: string;
+            /** Format: date-time */
+            to: string;
+            /** @enum {string} */
+            bucket: "5m" | "15m" | "1h" | "6h" | "1d";
+            time_zone: string;
+            /**
+             * Format: date-time
+             * @description The start of the history. Null while nothing is recorded.
+             */
+            recorded_from: string | null;
+            points: components["schemas"]["TaskActivityPoint"][];
+            waits: {
+                runner: components["schemas"]["ActivityWaits"];
+                owner: components["schemas"]["ActivityWaits"];
+                operator: components["schemas"]["ActivityWaits"];
+            };
+            start_to_done: components["schemas"]["ActivityDurations"];
+            /** @description Every day of the range in the time zone, also the first and last one as a whole. */
+            days: components["schemas"]["ActivityDay"][];
+        };
+        RunnerLoadPoint: {
+            /** Format: date-time */
+            start: string;
+            /** Format: double */
+            cpu_percent?: number | null;
+            /** Format: double */
+            memory_percent?: number | null;
+            /** @description Slots at the end of the bucket, 0 while disabled. */
+            slots?: number | null;
+        };
+        RunnerLoad: {
+            /** Format: uuid */
+            runner_id: string;
+            name: string;
+            points: components["schemas"]["RunnerLoadPoint"][];
+        };
+        AccountQuotaPoint: {
+            /** Format: date-time */
+            start: string;
+            left_percent: number;
+            /** @description The limit with the least left. */
+            window: string;
+        };
+        AccountQuota: {
+            account: string;
+            points: components["schemas"]["AccountQuotaPoint"][];
+        };
+        ResourceActivity: {
+            /** Format: date-time */
+            from: string;
+            /** Format: date-time */
+            to: string;
+            /** @enum {string} */
+            bucket: "5m" | "15m" | "1h" | "6h" | "1d";
+            /**
+             * Format: date-time
+             * @description The start of the recorded slots and quota.
+             */
+            recorded_from: string | null;
+            runners: components["schemas"]["RunnerLoad"][];
+            accounts: components["schemas"]["AccountQuota"][];
+        };
+        /** @enum {string} */
+        ActivityFindingKey: "too_little_history" | "more_slots" | "slots_full_host_busy" | "slots_full_host_unknown" | "runner_missing" | "limit" | "owner" | "operator" | "dependency" | "paused" | "little_work" | "not_recorded" | "nothing_stands_out";
+        /** @description A key and the numbers it says. Which numbers are set depends on the key. */
+        ActivityFinding: {
+            key: components["schemas"]["ActivityFindingKey"];
+            /** Format: double */
+            recorded_seconds?: number;
+            /**
+             * Format: double
+             * @description Share of the recorded time, 0 to 1.
+             */
+            full_share?: number;
+            /**
+             * Format: double
+             * @description Average use of the slots, 0 to 1.
+             */
+            use_share?: number;
+            /**
+             * Format: double
+             * @description Task time this finding is about.
+             */
+            held_seconds?: number;
+            /**
+             * Format: double
+             * @description Share of the held time, 0 to 1.
+             */
+            share?: number;
+            /** Format: int64 */
+            waits?: number;
+            /** Format: double */
+            median_seconds?: number;
+            /** Format: double */
+            slowest_tenth_seconds?: number;
+            /** @description The largest runner reason. */
+            reason?: string;
+            /** Format: uuid */
+            runner_id?: string;
+            runner_name?: string;
+            /** Format: double */
+            cpu_percent?: number;
+            /** Format: double */
+            memory_percent?: number;
+            account?: string;
+            window?: string;
+            left_percent?: number;
+        };
+        ActivityReading: {
+            /** Format: date-time */
+            from: string;
+            /** Format: date-time */
+            to: string;
+            /** Format: date-time */
+            recorded_from: string | null;
+            findings: components["schemas"]["ActivityFinding"][];
         };
         /**
          * @description `runner` splits by the runner of the session, `account` by the provider account of the run and `step`
@@ -7808,6 +8121,125 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunEndings"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getActivityToday: {
+        parameters: {
+            query?: {
+                /**
+                 * @description An IANA time zone name such as `Europe/Berlin`. It sets only which day it is and the days of
+                 *     opened and closed tasks. An unknown name is a field error. Default is `UTC`.
+                 */
+                time_zone?: string;
+                /** @description Only the tasks of this project. */
+                project?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The numbers of today. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityToday"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getTaskActivity: {
+        parameters: {
+            query: {
+                from: string;
+                /** @description The end of the range, exclusive. */
+                to: string;
+                /** @description The size of a bucket. Default is `1h`. */
+                bucket?: "5m" | "15m" | "1h" | "6h" | "1d";
+                /**
+                 * @description An IANA time zone name such as `Europe/Berlin`. It sets only which day it is and the days of
+                 *     opened and closed tasks. An unknown name is a field error. Default is `UTC`.
+                 */
+                time_zone?: string;
+                /** @description Only the tasks of this project. */
+                project?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Tasks over time. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskActivity"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getResourceActivity: {
+        parameters: {
+            query: {
+                from: string;
+                /** @description The end of the range, exclusive. */
+                to: string;
+                /** @description The size of a bucket. Default is `1h`. */
+                bucket?: "5m" | "15m" | "1h" | "6h" | "1d";
+                /** @description CPU, memory and slots of this runner only. */
+                runner?: string;
+                /** @description The quota of this provider account only. */
+                account?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Resources over time. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResourceActivity"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getActivityReading: {
+        parameters: {
+            query: {
+                from: string;
+                /** @description The end of the range, exclusive. */
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The findings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityReading"];
                 };
             };
             default: components["responses"]["Problem"];

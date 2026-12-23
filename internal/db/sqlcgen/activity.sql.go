@@ -13,6 +13,152 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const averageRunnerSamples = `-- name: AverageRunnerSamples :many
+SELECT runner_id,
+       date_bin($1::interval, sampled_at, $2::timestamptz)::timestamptz AS bucket_start,
+       COALESCE(avg(cpu_percent), -1)::float8 AS cpu_percent,
+       COALESCE(avg(memory_used_bytes::float8 / NULLIF(memory_total_bytes, 0) * 100), -1)::float8 AS memory_percent
+FROM runner_samples
+WHERE sampled_at >= $2::timestamptz AND sampled_at < $3::timestamptz
+  AND ($4::uuid IS NULL OR runner_id = $4)
+GROUP BY 1, 2
+ORDER BY 1, 2
+`
+
+type AverageRunnerSamplesParams struct {
+	Bucket     pgtype.Interval
+	RangeStart time.Time
+	RangeEnd   time.Time
+	RunnerID   *uuid.UUID
+}
+
+type AverageRunnerSamplesRow struct {
+	RunnerID      uuid.UUID
+	BucketStart   time.Time
+	CpuPercent    float64
+	MemoryPercent float64
+}
+
+// The averages of the samples of each runner in fixed buckets that start at
+// range_start, -1 where no sample had the value.
+func (q *Queries) AverageRunnerSamples(ctx context.Context, arg AverageRunnerSamplesParams) ([]AverageRunnerSamplesRow, error) {
+	rows, err := q.db.Query(ctx, averageRunnerSamples,
+		arg.Bucket,
+		arg.RangeStart,
+		arg.RangeEnd,
+		arg.RunnerID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AverageRunnerSamplesRow{}
+	for rows.Next() {
+		var i AverageRunnerSamplesRow
+		if err := rows.Scan(
+			&i.RunnerID,
+			&i.BucketStart,
+			&i.CpuPercent,
+			&i.MemoryPercent,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const averageRunnerSamplesWithin = `-- name: AverageRunnerSamplesWithin :many
+SELECT s.runner_id,
+       COALESCE(avg(s.cpu_percent), -1)::float8 AS cpu_percent,
+       COALESCE(avg(s.memory_used_bytes::float8 / NULLIF(s.memory_total_bytes, 0) * 100), -1)::float8 AS memory_percent
+FROM (SELECT unnest($1::timestamptz[]) AS lo, unnest($2::timestamptz[]) AS hi) f
+JOIN runner_samples s ON s.sampled_at >= f.lo AND s.sampled_at < f.hi
+GROUP BY s.runner_id
+`
+
+type AverageRunnerSamplesWithinParams struct {
+	Starts []time.Time
+	Ends   []time.Time
+}
+
+type AverageRunnerSamplesWithinRow struct {
+	RunnerID      uuid.UUID
+	CpuPercent    float64
+	MemoryPercent float64
+}
+
+// The averages of the samples of each runner within the stretches of time that
+// starts and ends give by position, -1 where no sample had the value.
+func (q *Queries) AverageRunnerSamplesWithin(ctx context.Context, arg AverageRunnerSamplesWithinParams) ([]AverageRunnerSamplesWithinRow, error) {
+	rows, err := q.db.Query(ctx, averageRunnerSamplesWithin, arg.Starts, arg.Ends)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AverageRunnerSamplesWithinRow{}
+	for rows.Next() {
+		var i AverageRunnerSamplesWithinRow
+		if err := rows.Scan(&i.RunnerID, &i.CpuPercent, &i.MemoryPercent); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const countOpenTasks = `-- name: CountOpenTasks :many
+SELECT t.state, COALESCE(t.step_status, '')::text AS step_status, t.attention_audience AS audience,
+       COALESCE(s.reason, '')::text AS reason, count(*)::bigint AS tasks
+FROM tasks t
+LEFT JOIN task_stays s ON s.task_id = t.id AND s.ended_at IS NULL
+WHERE t.state NOT IN ('done', 'canceled')
+  AND ($1::uuid IS NULL OR t.project_id = $1)
+GROUP BY 1, 2, 3, 4
+`
+
+type CountOpenTasksRow struct {
+	State      string
+	StepStatus string
+	Audience   string
+	Reason     string
+	Tasks      int64
+}
+
+// The open and backlog tasks as they are now, counted by what decides their
+// kind. reason is the one of the open stay.
+func (q *Queries) CountOpenTasks(ctx context.Context, projectID *uuid.UUID) ([]CountOpenTasksRow, error) {
+	rows, err := q.db.Query(ctx, countOpenTasks, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountOpenTasksRow{}
+	for rows.Next() {
+		var i CountOpenTasksRow
+		if err := rows.Scan(
+			&i.State,
+			&i.StepStatus,
+			&i.Audience,
+			&i.Reason,
+			&i.Tasks,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countRunEndings = `-- name: CountRunEndings :many
 SELECT
     date_bin($1::interval, r.ended_at, $2::timestamptz)::timestamptz AS bucket_start,
@@ -83,6 +229,201 @@ func (q *Queries) CountRunEndings(ctx context.Context, arg CountRunEndingsParams
 			&i.Failure,
 			&i.Runs,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const countTasksByDay = `-- name: CountTasksByDay :many
+WITH wanted AS (
+    SELECT $1::date AS first_day, $2::date AS last_day,
+           $3::text AS zone
+), bounds AS (
+    SELECT first_day, last_day, zone,
+           (first_day::timestamp AT TIME ZONE zone) AS lo, ((last_day + 1)::timestamp AT TIME ZONE zone) AS hi
+    FROM wanted
+), days AS (
+    SELECT g::date AS day
+    FROM bounds b, generate_series(b.first_day::timestamp, b.last_day::timestamp, interval '1 day') g
+), opened AS (
+    SELECT (t.created_at AT TIME ZONE b.zone)::date AS day, count(*) AS tasks
+    FROM tasks t, bounds b
+    WHERE t.created_at >= b.lo AND t.created_at < b.hi
+      AND ($4::uuid IS NULL OR t.project_id = $4)
+    GROUP BY 1
+), closed AS (
+    SELECT (t.state_changed_at AT TIME ZONE b.zone)::date AS day,
+           count(*) FILTER (WHERE t.state = 'done') AS done,
+           count(*) FILTER (WHERE t.state = 'canceled') AS canceled
+    FROM tasks t, bounds b
+    WHERE t.state IN ('done', 'canceled') AND t.state_changed_at >= b.lo AND t.state_changed_at < b.hi
+      AND ($4::uuid IS NULL OR t.project_id = $4)
+    GROUP BY 1
+)
+SELECT d.day::date AS day, COALESCE(o.tasks, 0)::bigint AS opened,
+       COALESCE(c.done, 0)::bigint AS done, COALESCE(c.canceled, 0)::bigint AS canceled
+FROM days d
+LEFT JOIN opened o ON o.day = d.day
+LEFT JOIN closed c ON c.day = d.day
+ORDER BY 1
+`
+
+type CountTasksByDayParams struct {
+	FirstDay  pgtype.Date
+	LastDay   pgtype.Date
+	TimeZone  string
+	ProjectID *uuid.UUID
+}
+
+type CountTasksByDayRow struct {
+	Day      pgtype.Date
+	Opened   int64
+	Done     int64
+	Canceled int64
+}
+
+// Every day from first_day to last_day in a time zone with the tasks opened,
+// done and canceled on it.
+func (q *Queries) CountTasksByDay(ctx context.Context, arg CountTasksByDayParams) ([]CountTasksByDayRow, error) {
+	rows, err := q.db.Query(ctx, countTasksByDay,
+		arg.FirstDay,
+		arg.LastDay,
+		arg.TimeZone,
+		arg.ProjectID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountTasksByDayRow{}
+	for rows.Next() {
+		var i CountTasksByDayRow
+		if err := rows.Scan(
+			&i.Day,
+			&i.Opened,
+			&i.Done,
+			&i.Canceled,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const dayOf = `-- name: DayOf :one
+WITH wanted AS (
+    SELECT $1::timestamptz AS moment, $2::text AS zone
+), local AS (
+    SELECT (moment AT TIME ZONE zone)::date AS day, zone FROM wanted
+)
+SELECT day::date AS day,
+       (day::timestamp AT TIME ZONE zone)::timestamptz AS day_start,
+       ((day + 1)::timestamp AT TIME ZONE zone)::timestamptz AS day_end
+FROM local
+`
+
+type DayOfParams struct {
+	Moment   time.Time
+	TimeZone string
+}
+
+type DayOfRow struct {
+	Day      pgtype.Date
+	DayStart time.Time
+	DayEnd   time.Time
+}
+
+// The day of a moment in a time zone, and the moments the day begins and ends.
+func (q *Queries) DayOf(ctx context.Context, arg DayOfParams) (DayOfRow, error) {
+	row := q.db.QueryRow(ctx, dayOf, arg.Moment, arg.TimeZone)
+	var i DayOfRow
+	err := row.Scan(&i.Day, &i.DayStart, &i.DayEnd)
+	return i, err
+}
+
+const listLimitReadings = `-- name: ListLimitReadings :many
+SELECT a.name AS account, r."window", r.left_percent, r.resets_at, r.first_observed_at, r.last_observed_at
+FROM provider_limit_readings r
+JOIN provider_accounts a ON a.id = r.account_id
+WHERE r.first_observed_at < $1::timestamptz
+  AND r.last_observed_at > $2::timestamptz
+  AND ($3::text IS NULL OR a.name = $3)
+ORDER BY a.name, r."window", r.first_observed_at, r.id
+`
+
+type ListLimitReadingsParams struct {
+	RangeEnd      time.Time
+	ObservedAfter time.Time
+	Account       *string
+}
+
+type ListLimitReadingsRow struct {
+	Account         string
+	Window          string
+	LeftPercent     int32
+	ResetsAt        *time.Time
+	FirstObservedAt time.Time
+	LastObservedAt  time.Time
+}
+
+// The quota readings that can hold in a range, each window of an account in
+// the order of time.
+func (q *Queries) ListLimitReadings(ctx context.Context, arg ListLimitReadingsParams) ([]ListLimitReadingsRow, error) {
+	rows, err := q.db.Query(ctx, listLimitReadings, arg.RangeEnd, arg.ObservedAfter, arg.Account)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLimitReadingsRow{}
+	for rows.Next() {
+		var i ListLimitReadingsRow
+		if err := rows.Scan(
+			&i.Account,
+			&i.Window,
+			&i.LeftPercent,
+			&i.ResetsAt,
+			&i.FirstObservedAt,
+			&i.LastObservedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRunnersForActivity = `-- name: ListRunnersForActivity :many
+SELECT id, name, deleted_at FROM runners ORDER BY name, id
+`
+
+type ListRunnersForActivityRow struct {
+	ID        uuid.UUID
+	Name      string
+	DeletedAt *time.Time
+}
+
+func (q *Queries) ListRunnersForActivity(ctx context.Context) ([]ListRunnersForActivityRow, error) {
+	rows, err := q.db.Query(ctx, listRunnersForActivity)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRunnersForActivityRow{}
+	for rows.Next() {
+		var i ListRunnersForActivityRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.DeletedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -167,6 +508,150 @@ func (q *Queries) ListRunsLiveInRange(ctx context.Context, arg ListRunsLiveInRan
 			&i.EndedAt,
 			&i.Key,
 			&i.Label,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSlotChanges = `-- name: ListSlotChanges :many
+SELECT runner_id, agent_type, slots, enabled, changed_at
+FROM runner_slot_changes
+WHERE changed_at < $1::timestamptz
+ORDER BY changed_at, id
+`
+
+type ListSlotChangesRow struct {
+	RunnerID  uuid.UUID
+	AgentType string
+	Slots     int32
+	Enabled   bool
+	ChangedAt time.Time
+}
+
+func (q *Queries) ListSlotChanges(ctx context.Context, rangeEnd time.Time) ([]ListSlotChangesRow, error) {
+	rows, err := q.db.Query(ctx, listSlotChanges, rangeEnd)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSlotChangesRow{}
+	for rows.Next() {
+		var i ListSlotChangesRow
+		if err := rows.Scan(
+			&i.RunnerID,
+			&i.AgentType,
+			&i.Slots,
+			&i.Enabled,
+			&i.ChangedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listStartToDone = `-- name: ListStartToDone :many
+SELECT t.state_changed_at AS done_at, min(r.created_at)::timestamptz AS started_at
+FROM tasks t
+JOIN sessions s ON s.task_id = t.id
+JOIN runs r ON r.session_id = s.id
+WHERE t.state = 'done'
+  AND t.state_changed_at >= $1::timestamptz AND t.state_changed_at < $2::timestamptz
+  AND ($3::uuid IS NULL OR t.project_id = $3)
+GROUP BY t.id
+`
+
+type ListStartToDoneParams struct {
+	RangeStart time.Time
+	RangeEnd   time.Time
+	ProjectID  *uuid.UUID
+}
+
+type ListStartToDoneRow struct {
+	DoneAt    time.Time
+	StartedAt time.Time
+}
+
+// The tasks done in a half open range with the start of their first run. A
+// task without a run is left out.
+func (q *Queries) ListStartToDone(ctx context.Context, arg ListStartToDoneParams) ([]ListStartToDoneRow, error) {
+	rows, err := q.db.Query(ctx, listStartToDone, arg.RangeStart, arg.RangeEnd, arg.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStartToDoneRow{}
+	for rows.Next() {
+		var i ListStartToDoneRow
+		if err := rows.Scan(&i.DoneAt, &i.StartedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listStaysSince = `-- name: ListStaysSince :many
+SELECT s.task_id, s.state, COALESCE(s.step_status, '')::text AS step_status, s.audience, s.reason,
+       s.started_at, s.ended_at
+FROM task_stays s
+JOIN tasks t ON t.id = s.task_id
+WHERE s.task_id IN (
+        SELECT w.task_id FROM task_stays w WHERE w.ended_at IS NULL
+        UNION
+        SELECT w.task_id FROM task_stays w WHERE w.ended_at > $1::timestamptz
+    )
+  AND ($2::uuid IS NULL OR t.project_id = $2)
+ORDER BY s.task_id, s.started_at, s.id
+`
+
+type ListStaysSinceParams struct {
+	RangeStart time.Time
+	ProjectID  *uuid.UUID
+}
+
+type ListStaysSinceRow struct {
+	TaskID     uuid.UUID
+	State      string
+	StepStatus string
+	Audience   string
+	Reason     string
+	StartedAt  time.Time
+	EndedAt    *time.Time
+}
+
+// Every stay of the tasks that have an open stay or one that ended after
+// range_start, so that a visit that began before the range is read whole.
+func (q *Queries) ListStaysSince(ctx context.Context, arg ListStaysSinceParams) ([]ListStaysSinceRow, error) {
+	rows, err := q.db.Query(ctx, listStaysSince, arg.RangeStart, arg.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStaysSinceRow{}
+	for rows.Next() {
+		var i ListStaysSinceRow
+		if err := rows.Scan(
+			&i.TaskID,
+			&i.State,
+			&i.StepStatus,
+			&i.Audience,
+			&i.Reason,
+			&i.StartedAt,
+			&i.EndedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -266,4 +751,27 @@ func (q *Queries) ListTimedOutRuns(ctx context.Context, arg ListTimedOutRunsPara
 		return nil, err
 	}
 	return items, nil
+}
+
+const oldestStay = `-- name: OldestStay :one
+SELECT created_at FROM task_stays ORDER BY id LIMIT 1
+`
+
+// The oldest stay: the history begins with it.
+func (q *Queries) OldestStay(ctx context.Context) (time.Time, error) {
+	row := q.db.QueryRow(ctx, oldestStay)
+	var created_at time.Time
+	err := row.Scan(&created_at)
+	return created_at, err
+}
+
+const timeZoneExists = `-- name: TimeZoneExists :one
+SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_timezone_names WHERE name = $1::text)::boolean
+`
+
+func (q *Queries) TimeZoneExists(ctx context.Context, name string) (bool, error) {
+	row := q.db.QueryRow(ctx, timeZoneExists, name)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }

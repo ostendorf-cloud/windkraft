@@ -238,6 +238,90 @@ const usageFacts: UsageFact[] = [
 ]
 
 /**
+ * The bodies of the four `/v1/activity` operations: history over the whole range, two runners, two
+ * accounts and two findings.
+ */
+function activityBody(
+  url: URL,
+):
+  | Schemas['ActivityToday']
+  | Schemas['TaskActivity']
+  | Schemas['ResourceActivity']
+  | Schemas['ActivityReading'] {
+  if (url.pathname === '/v1/activity/today') {
+    return {
+      date: '2026-12-21',
+      time_zone: url.searchParams.get('time_zone') ?? 'UTC',
+      open: 7,
+      backlog: 3,
+      running: 2,
+      waiting: { total: 5, runner: 2, limit: 0, dependency: 1, owner: 1, operator: 0, other: 1 },
+      closed: { done: 4, canceled: 1 },
+    }
+  }
+  const from = url.searchParams.get('from')!
+  const to = url.searchParams.get('to')!
+  if (url.pathname === '/v1/activity/reading') {
+    return {
+      from,
+      to,
+      recorded_from: from,
+      findings: [
+        { key: 'more_slots', full_share: 0.8, median_seconds: 720, waits: 9, held_seconds: 7200 },
+        { key: 'owner', held_seconds: 3600, share: 0.5, median_seconds: 600, slowest_tenth_seconds: 1200 },
+      ],
+    }
+  }
+  const bucket = (url.searchParams.get('bucket') ?? '1h') as Schemas['TaskActivity']['bucket']
+  const size = { '5m': 300_000, '15m': 900_000, '1h': 3_600_000, '6h': 21_600_000, '1d': 86_400_000 }[bucket]
+  const starts: string[] = []
+  for (let at = Date.parse(from); at < Math.min(Date.parse(to), Date.now()); at += size) {
+    starts.push(new Date(at).toISOString())
+  }
+  if (url.pathname === '/v1/activity/resources') {
+    const points = (cpu: number) =>
+      starts.map((start) => ({ start, cpu_percent: cpu, memory_percent: cpu + 10, slots: 2 }))
+    return {
+      from,
+      to,
+      bucket,
+      recorded_from: from,
+      runners: [
+        { runner_id: runner.id, name: runner.name, points: points(40) },
+        { runner_id: '01a00000-0000-7000-8000-00000000fffe', name: 'laptop', points: points(20) },
+      ],
+      accounts: [
+        {
+          account: 'personal',
+          points: starts.map((start) => ({ start, left_percent: 30, window: 'week' })),
+        },
+      ],
+    }
+  }
+  const waits = {
+    count: 3,
+    median_seconds: 300,
+    slowest_tenth_seconds: 900,
+    open: 1,
+    oldest_open_seconds: 5400,
+  }
+  return {
+    from,
+    to,
+    bucket,
+    time_zone: url.searchParams.get('time_zone') ?? 'UTC',
+    recorded_from: from,
+    points: starts.flatMap((start) => [
+      { start, kind: 'runner' as const, reason: 'no_slot', average: 2 },
+      { start, kind: 'other' as const, reason: 'scheduler_paused', average: 1 },
+    ]),
+    waits: { runner: waits, owner: waits, operator: { count: 0, open: 0 } },
+    start_to_done: { count: 2, median_seconds: 3600, slowest_tenth_seconds: 7200 },
+    days: [{ date: from.slice(0, 10), opened: 3, done: 2, canceled: 1 }],
+  }
+}
+
+/**
  * The bodies of `/v1/runs/activity` and `/v1/runs/endings`: runs in the three buckets before the last one
  * of the range, and one run that hit its time limit.
  */
@@ -928,6 +1012,9 @@ function route(
   // `account` work on the facts below, so the usage page shows models, agent programs and accounts.
   if ((path === '/v1/usage/series' || path === '/v1/usage') && method === 'GET') {
     return { status: 200, body: usageBody(url, path === '/v1/usage/series') }
+  }
+  if (/^\/v1\/activity\/(today|tasks|resources|reading)$/.test(path) && method === 'GET') {
+    return { status: 200, body: activityBody(url) }
   }
   if ((path === '/v1/runs/activity' || path === '/v1/runs/endings') && method === 'GET') {
     return { status: 200, body: runReportBody(url) }

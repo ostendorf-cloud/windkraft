@@ -154,7 +154,8 @@ func New(o Options) (*App, error) {
 		Pool: o.Pool, Store: store, Stopper: engineService, AllowedOrigins: cfg.AllowedOrigins, Shutdown: lifecycle.Done(),
 	})
 	resources, err := httpserver.NewAPI(o.Pool, o.Auth, o.Logger, engineService,
-		httpserver.WithPush(pushService), httpserver.WithRunHandlers(runHandlers), httpserver.WithRunnerHub(hub), httpserver.WithHostsKey(cfg.Hosts.Key()), httpserver.WithInstance(cfg.Instance))
+		httpserver.WithPush(pushService), httpserver.WithRunHandlers(runHandlers), httpserver.WithRunnerHub(hub), httpserver.WithHostsKey(cfg.Hosts.Key()), httpserver.WithInstance(cfg.Instance),
+		httpserver.WithUsageRetention(cfg.Usage.Retention))
 	if err != nil {
 		_ = store.Close()
 		return nil, fmt.Errorf("build the API: %w", err)

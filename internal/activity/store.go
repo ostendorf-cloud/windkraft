@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-// Package activity reports how many runs were live over time and how they
-// ended. It reads only the runs, so it answers for the past too.
+// Package activity reports how many runs were live over time, how they ended
+// and what holds the work up. The reports of runs read only the runs, so they
+// answer for the past too. What holds the work up needs the recorded history.
 package activity
 
 import (
@@ -66,10 +67,16 @@ func (s Span) size() (time.Duration, error) {
 }
 
 // Store reads the reports.
-type Store struct{ q *sqlcgen.Queries }
+type Store struct {
+	q         *sqlcgen.Queries
+	retention time.Duration
+}
 
-// New returns a store on a pool.
-func New(pool *pgxpool.Pool) *Store { return &Store{q: sqlcgen.New(pool)} }
+// New returns a store on a pool. retention is how long the history is kept,
+// and 0 keeps all of it.
+func New(pool *pgxpool.Pool, retention time.Duration) *Store {
+	return &Store{q: sqlcgen.New(pool), retention: retention}
+}
 
 // Activity reports the runs that were live in the span, split by the group. A
 // live run counts until now.

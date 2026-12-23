@@ -617,12 +617,13 @@ type TaskStay struct {
 	State      string
 	StepKey    *string
 	StepStatus *string
-	Audience   string
-	Reason     string
-	StartedAt  time.Time
-	EndedAt    *time.Time
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
+	// Who must act: on a task that needs attention and at a step that waits for a person. Empty in every other state, and in closed stays of a person step from before this was recorded.
+	Audience  string
+	Reason    string
+	StartedAt time.Time
+	EndedAt   *time.Time
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 type TaskStepCounter struct {

@@ -88,28 +88,68 @@ export interface StackedBars {
   xTicks: { x: number; at: number }[]
   /** The width of one bar. */
   barWidth: number
-  /** The height of the line in the drawing, `null` without one. */
+  /** The `d` of the step line over the bars, empty without a value. */
+  linePath: string
+  /** The height of the last value of the line, `null` without one. */
   lineY: number | null
+}
+
+const round = (n: number) => Math.round(n * 10) / 10
+const plotWidth = chartBox.width - chartBox.left - chartBox.right
+const plotHeight = chartBox.height - chartBox.top - chartBox.bottom
+
+/**
+ * The center of a bucket in the drawing. Bars and lines take it, so that graphs with the same buckets put
+ * a bucket at the same x.
+ */
+export function bucketCenter(index: number, count: number): number {
+  const slot = plotWidth / Math.max(1, count)
+  return round(chartBox.left + slot * index + slot / 2)
+}
+
+/** The bucket under an x of the drawing, `null` without buckets. */
+export function bucketAt(x: number, count: number): number | null {
+  if (count === 0) return null
+  return Math.min(count - 1, Math.max(0, Math.floor((x - chartBox.left) / (plotWidth / count))))
+}
+
+/**
+ * A line through the centers of the buckets on an axis from 0 to `top`. An unknown value is a gap, and a
+ * value without a neighbor draws as a dot.
+ */
+export function bucketLine(values: readonly (number | null)[], top: number): string {
+  const parts: string[][] = []
+  let part: string[] | null = null
+  values.forEach((value, index) => {
+    if (value === null) {
+      part = null
+      return
+    }
+    if (!part) parts.push((part = []))
+    const y = round(chartBox.top + plotHeight - (value / top) * plotHeight)
+    part.push(`${bucketCenter(index, values.length)} ${y}`)
+  })
+  return parts
+    .map((dots) => (dots.length === 1 ? `M${dots[0]} L${dots[0]}` : `M${dots.join(' L')}`))
+    .join(' ')
 }
 
 /**
  * The bars of a stacked chart: for each bucket one rectangle per series that has a value, from the
  * bottom up in the order of `series`. `top` is a fixed top of the axis or `null` to fit the data. A
  * bucket is one slot of the same width, so a gap in time shows as the slots the buckets are in. `line`
- * is a value to draw across the chart, or `null`; the axis reaches at least to it.
+ * has one value per bucket to draw as steps over the bars, `null` where none is known; the axis reaches
+ * at least to them.
  */
 export function stackedBars(
   buckets: StackBucket[],
   series: readonly string[],
   top: number | null,
-  line: number | null = null,
+  line: readonly (number | null)[] = [],
 ): StackedBars {
-  const { width, height, left, right, top: padTop, bottom } = chartBox
-  const plotWidth = width - left - right
-  const plotHeight = height - padTop - bottom
-  const round = (n: number) => Math.round(n * 10) / 10
+  const { left, top: padTop } = chartBox
   const totals = buckets.map((b) => series.reduce((sum, key) => sum + Math.max(0, b.values[key] ?? 0), 0))
-  const largest = Math.max(0, line ?? 0, ...totals)
+  const largest = Math.max(0, ...line.map((v) => v ?? 0), ...totals)
   const yMax = top !== null && top > 0 ? Math.max(top, largest) : largest > 0 ? largest * 1.1 : 1
   const slot = buckets.length > 0 ? plotWidth / buckets.length : plotWidth
   const barWidth = round(Math.max(1, slot * 0.8))
@@ -137,12 +177,25 @@ export function stackedBars(
     value: yMax * f,
   }))
   const at = (i: number) => buckets[i]!
-  const center = (i: number) => round(left + slot * i + slot / 2)
   const picks =
     buckets.length === 0 ? [] : [...new Set([0, Math.floor((buckets.length - 1) / 2), buckets.length - 1])]
-  const xTicks = picks.map((i) => ({ x: center(i), at: at(i).at }))
-  const lineY = line === null ? null : round(padTop + plotHeight - (line / yMax) * plotHeight)
-  return { rects, yMax, yTicks, xTicks, barWidth, lineY }
+  const xTicks = picks.map((i) => ({ x: bucketCenter(i, buckets.length), at: at(i).at }))
+  const height = (v: number) => round(padTop + plotHeight - (v / yMax) * plotHeight)
+  let linePath = ''
+  let lineY: number | null = null
+  let joined = false
+  buckets.forEach((_, index) => {
+    const value = line[index]
+    if (value === null || value === undefined) {
+      joined = false
+      return
+    }
+    lineY = height(value)
+    const start = round(left + slot * index)
+    linePath += `${joined ? ' L' : ' M'}${start} ${lineY} L${round(left + slot * (index + 1))} ${lineY}`
+    joined = true
+  })
+  return { rects, yMax, yTicks, xTicks, barWidth, linePath: linePath.trim(), lineY }
 }
 
 /** One item of a bar list: a key and a value. */
