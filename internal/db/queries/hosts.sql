@@ -67,15 +67,17 @@ VALUES (@host_id, @kind, @steps, @started_by)
 RETURNING id;
 
 -- name: GetHostOperation :one
-SELECT id, host_id, kind, state, steps, started_by, started_at, ended_at, created_at, updated_at
+SELECT id, host_id, kind, state, steps, started_by, started_at, ended_at, created_at, updated_at, write_order
 FROM host_operations
 WHERE id = @id AND host_id = @host_id;
 
 -- name: LastHostOperation :one
-SELECT id, host_id, kind, state, steps, started_by, started_at, ended_at, created_at, updated_at
+-- The clock can step back, so the write order decides. Rows from before it are all
+-- 0, and the times decide between them.
+SELECT id, host_id, kind, state, steps, started_by, started_at, ended_at, created_at, updated_at, write_order
 FROM host_operations
 WHERE host_id = @host_id
-ORDER BY started_at DESC, id DESC
+ORDER BY write_order DESC, started_at DESC, id DESC
 LIMIT 1;
 
 -- name: UpdateHostOperation :exec
@@ -84,7 +86,7 @@ SET state = @state, steps = @steps, ended_at = @ended_at, updated_at = now()
 WHERE id = @id;
 
 -- name: ListRunningHostOperations :many
-SELECT id, host_id, kind, state, steps, started_by, started_at, ended_at, created_at, updated_at
+SELECT id, host_id, kind, state, steps, started_by, started_at, ended_at, created_at, updated_at, write_order
 FROM host_operations
 WHERE state = 'running'
 ORDER BY started_at, id

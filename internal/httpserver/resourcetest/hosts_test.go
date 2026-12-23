@@ -272,3 +272,41 @@ func TestRestartFailsTheRunningOperation(t *testing.T) {
 	// The host can run a new operation.
 	e.exec(`INSERT INTO host_operations (host_id, kind) VALUES ($1, 'check')`, created.Id)
 }
+
+// The clock of the database can step back, so the operation written second can
+// have the earlier started_at and the lower id. Operations from before the
+// upgrade have no write order, and their times decide.
+func TestTheLastOperationOfAHostIgnoresTheClock(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name                string
+		firstOld, secondOld bool
+		wantLast            gen.HostOperationKind
+	}{
+		{name: "the clock stepped back", wantLast: "logins"},
+		{name: "the clock stepped back after the upgrade", firstOld: true, wantLast: "logins"},
+		{name: "both are from before the upgrade", firstOld: true, secondOld: true, wantLast: "setup"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			e := newHostsEnv(t)
+			host := decode[gen.Host](t, e.do(http.MethodPost, "/hosts", hostBody("build", "build.example.com", 22)), http.StatusCreated)
+
+			insert := func(kind, age string, old bool) {
+				e.exec(`INSERT INTO host_operations (id, host_id, kind, state, steps, started_at, ended_at)
+					VALUES (uuidv7($3::text::interval), $1, $2, 'succeeded', '[]', now() + $3::text::interval, now())`, host.Id, kind, age)
+				// 0 is what the upgrade leaves on the rows it finds.
+				if old {
+					e.exec(`UPDATE host_operations SET write_order = 0 WHERE host_id = $1 AND kind = $2`, host.Id, kind)
+				}
+			}
+			insert("setup", "0", tc.firstOld)
+			insert("logins", "-1 hour", tc.secondOld)
+
+			got := decode[gen.Host](t, e.do(http.MethodGet, "/hosts/"+host.Id.String(), nil), http.StatusOK)
+			if got.LastOperation == nil || got.LastOperation.Kind != tc.wantLast {
+				t.Errorf("last operation = %+v, want %s", got.LastOperation, tc.wantLast)
+			}
+		})
+	}
+}

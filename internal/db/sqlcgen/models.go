@@ -124,16 +124,17 @@ type HostEnrollment struct {
 }
 
 type HostOperation struct {
-	ID        uuid.UUID
-	HostID    uuid.UUID
-	Kind      string
-	State     string
-	Steps     json.RawMessage
-	StartedBy *uuid.UUID
-	StartedAt time.Time
-	EndedAt   *time.Time
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	ID         uuid.UUID
+	HostID     uuid.UUID
+	Kind       string
+	State      string
+	Steps      json.RawMessage
+	StartedBy  *uuid.UUID
+	StartedAt  time.Time
+	EndedAt    *time.Time
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+	WriteOrder int64
 }
 
 type HumanRequest struct {

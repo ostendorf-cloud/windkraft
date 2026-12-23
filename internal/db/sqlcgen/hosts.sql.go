@@ -265,7 +265,7 @@ func (q *Queries) GetHostByServiceToken(ctx context.Context, serviceTokenHash []
 }
 
 const getHostOperation = `-- name: GetHostOperation :one
-SELECT id, host_id, kind, state, steps, started_by, started_at, ended_at, created_at, updated_at
+SELECT id, host_id, kind, state, steps, started_by, started_at, ended_at, created_at, updated_at, write_order
 FROM host_operations
 WHERE id = $1 AND host_id = $2
 `
@@ -289,6 +289,7 @@ func (q *Queries) GetHostOperation(ctx context.Context, arg GetHostOperationPara
 		&i.EndedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.WriteOrder,
 	)
 	return i, err
 }
@@ -380,13 +381,15 @@ func (q *Queries) HasSucceededHostSetup(ctx context.Context, hostID uuid.UUID) (
 }
 
 const lastHostOperation = `-- name: LastHostOperation :one
-SELECT id, host_id, kind, state, steps, started_by, started_at, ended_at, created_at, updated_at
+SELECT id, host_id, kind, state, steps, started_by, started_at, ended_at, created_at, updated_at, write_order
 FROM host_operations
 WHERE host_id = $1
-ORDER BY started_at DESC, id DESC
+ORDER BY write_order DESC, started_at DESC, id DESC
 LIMIT 1
 `
 
+// The clock can step back, so the write order decides. Rows from before it are all
+// 0, and the times decide between them.
 func (q *Queries) LastHostOperation(ctx context.Context, hostID uuid.UUID) (HostOperation, error) {
 	row := q.db.QueryRow(ctx, lastHostOperation, hostID)
 	var i HostOperation
@@ -401,6 +404,7 @@ func (q *Queries) LastHostOperation(ctx context.Context, hostID uuid.UUID) (Host
 		&i.EndedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.WriteOrder,
 	)
 	return i, err
 }
@@ -495,7 +499,7 @@ func (q *Queries) ListOutdatedHosts(ctx context.Context) ([]uuid.UUID, error) {
 }
 
 const listRunningHostOperations = `-- name: ListRunningHostOperations :many
-SELECT id, host_id, kind, state, steps, started_by, started_at, ended_at, created_at, updated_at
+SELECT id, host_id, kind, state, steps, started_by, started_at, ended_at, created_at, updated_at, write_order
 FROM host_operations
 WHERE state = 'running'
 ORDER BY started_at, id
@@ -522,6 +526,7 @@ func (q *Queries) ListRunningHostOperations(ctx context.Context) ([]HostOperatio
 			&i.EndedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.WriteOrder,
 		); err != nil {
 			return nil, err
 		}
