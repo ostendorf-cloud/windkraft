@@ -165,7 +165,8 @@ func (s *Store) slotNumbers(ctx context.Context, n *Numbers, start, end time.Tim
 				}
 				for id := range slots {
 					if r := runners[id]; r.deleted == nil || r.deleted.After(at) {
-						hosts[id] = hosts[id] || slots[id] > 0
+						// With no slot anywhere every host counts, so its load is still read.
+						hosts[id] = hosts[id] || slots[id] > 0 || total == 0
 					}
 				}
 			}

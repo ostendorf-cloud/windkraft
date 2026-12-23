@@ -443,4 +443,11 @@ func TestReadingFromTheDatabase(t *testing.T) {
 	if len(got) != 1 || got[0].Key != gen.ActivityFindingKeyMoreSlots || *got[0].MedianSeconds != 1200 || *got[0].FullShare != 1 {
 		t.Errorf("findings: %+v", got)
 	}
+
+	// With every slot at 0 the reported load still counts.
+	w.slots(runner, 0, 0, true)
+	got = read()
+	if len(got) != 1 || got[0].Key != gen.ActivityFindingKeyMoreSlots {
+		t.Errorf("findings without a slot: %+v", got)
+	}
 }

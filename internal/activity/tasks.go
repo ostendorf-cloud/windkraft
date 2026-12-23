@@ -31,8 +31,9 @@ type stay struct {
 	to *time.Time
 }
 
-// recordedFrom is the start of the history: the older of what was recorded and
-// what the retention keeps. It is nil while nothing is recorded.
+// recordedFrom is the start of the history: the oldest recorded stay, or the
+// start of what the retention keeps when that is later. It is nil while nothing
+// is recorded.
 func (s *Store) recordedFrom(ctx context.Context, now time.Time) (*time.Time, error) {
 	oldest, err := s.q.OldestStay(ctx)
 	if errors.Is(err, pgx.ErrNoRows) {
