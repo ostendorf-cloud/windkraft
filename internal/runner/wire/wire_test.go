@@ -422,6 +422,25 @@ func TestFinishedBranchMovedRoundTrip(t *testing.T) {
 	}
 }
 
+func TestFinishedMovedTipPushedRoundTrip(t *testing.T) {
+	t.Parallel()
+	for _, pushed := range []bool{true, false} {
+		in := wire.Finished{Type: wire.TypeFinished, RunID: uuid.New(), MovedTipPushed: &pushed}
+		data, err := wire.Marshal(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out wire.Finished
+		if err := json.Unmarshal(data, &out); err != nil || out.MovedTipPushed == nil || *out.MovedTipPushed != pushed {
+			t.Fatalf("round trip of %v: %+v, %v", pushed, out.MovedTipPushed, err)
+		}
+	}
+	data, err := wire.Marshal(wire.Finished{Type: wire.TypeFinished, RunID: uuid.New()})
+	if err != nil || strings.Contains(string(data), "moved_tip_pushed") {
+		t.Fatalf("a frame without the news names the field: %s (%v)", data, err)
+	}
+}
+
 func TestStartCarriesTheReadToken(t *testing.T) {
 	t.Parallel()
 	start := wire.Start{Type: wire.TypeStart, RunID: uuid.New(), TaskID: uuid.New(), ReadToken: "wkt_example"}

@@ -90,20 +90,22 @@ func (q *Queries) DeletePushSubscriptionByID(ctx context.Context, id uuid.UUID) 
 const endRun = `-- name: EndRun :one
 UPDATE runs
 SET state = $1, outcome = $2, failure = $3, failure_detail = $4,
-    exit_code = $5, diff_identity = $6, read_token_hash = NULL, ended_at = now(), updated_at = now()
-WHERE runs.id = $7 AND runs.state IN ('starting', 'running')
+    exit_code = $5, diff_identity = $6, moved_tip_pushed = $7,
+    read_token_hash = NULL, ended_at = now(), updated_at = now()
+WHERE runs.id = $8 AND runs.state IN ('starting', 'running')
 RETURNING state, failure, created_at, started_at, ended_at,
           (SELECT s.agent_type FROM sessions s WHERE s.id = runs.session_id)::text AS agent_type
 `
 
 type EndRunParams struct {
-	State         string
-	Outcome       *string
-	Failure       *string
-	FailureDetail *string
-	ExitCode      *int32
-	DiffIdentity  *string
-	ID            uuid.UUID
+	State          string
+	Outcome        *string
+	Failure        *string
+	FailureDetail  *string
+	ExitCode       *int32
+	DiffIdentity   *string
+	MovedTipPushed bool
+	ID             uuid.UUID
 }
 
 type EndRunRow struct {
@@ -123,6 +125,7 @@ func (q *Queries) EndRun(ctx context.Context, arg EndRunParams) (EndRunRow, erro
 		arg.FailureDetail,
 		arg.ExitCode,
 		arg.DiffIdentity,
+		arg.MovedTipPushed,
 		arg.ID,
 	)
 	var i EndRunRow
@@ -1357,6 +1360,30 @@ type SecretNotificationExistsParams struct {
 
 func (q *Queries) SecretNotificationExists(ctx context.Context, arg SecretNotificationExistsParams) (bool, error) {
 	row := q.db.QueryRow(ctx, secretNotificationExists, arg.RunID, arg.Source, arg.Name)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const stepPushedSince = `-- name: StepPushedSince :one
+SELECT EXISTS (
+    SELECT 1
+    FROM runs r
+    JOIN sessions s ON s.id = r.session_id
+    WHERE s.task_id = $1::uuid AND s.step_key = $2 AND r.moved_tip_pushed AND r.created_at >= $3
+)
+`
+
+type StepPushedSinceParams struct {
+	TaskID  uuid.UUID
+	StepKey string
+	Since   time.Time
+}
+
+// Whether a run of a step that started at or after a time moved the tip of the
+// task branch and left that tip on the remote.
+func (q *Queries) StepPushedSince(ctx context.Context, arg StepPushedSinceParams) (bool, error) {
+	row := q.db.QueryRow(ctx, stepPushedSince, arg.TaskID, arg.StepKey, arg.Since)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
