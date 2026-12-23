@@ -7,6 +7,10 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -15,6 +19,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"syscall"
@@ -23,7 +28,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/githubstub"
 )
 
-const usage = "usage: githubstub <serve|healthcheck|version|--version>"
+const usage = "usage: githubstub <serve|healthcheck|app-key FILE|version|--version>"
 
 // Set by the linker: -X main.version=... -X main.revision=...
 var (
@@ -46,6 +51,13 @@ func env(name, fallback string) string {
 }
 
 func run(args []string) int {
+	if len(args) == 2 && args[0] == "app-key" {
+		if err := writeAppKey(args[1]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		return 0
+	}
 	if len(args) != 1 || (args[0] != "serve" && args[0] != "healthcheck" && args[0] != "version" && args[0] != "--version") {
 		fmt.Fprintln(os.Stderr, usage)
 		return 2
@@ -81,6 +93,11 @@ func serve(ctx context.Context, logger *slog.Logger, addr string) error {
 	if err != nil || id <= 0 {
 		return errors.New("GITHUBSTUB_USER_ID must be a positive number")
 	}
+	if path := env("APP_KEY_FILE", ""); path != "" {
+		if err := writeAppKey(path); err != nil {
+			return err
+		}
+	}
 	stub := githubstub.New(githubstub.Config{
 		ClientID:     env("CLIENT_ID", "windkraft-local"),
 		ClientSecret: env("CLIENT_SECRET", "windkraft-local-secret"),
@@ -106,6 +123,26 @@ func serve(ctx context.Context, logger *slog.Logger, addr string) error {
 	}()
 	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return fmt.Errorf("serve: %w", err)
+	}
+	return nil
+}
+
+// writeAppKey writes a new private key for the local GitHub App, unless the
+// file is there. No key is part of the repository.
+func writeAppKey(path string) error {
+	if _, err := os.Stat(path); err == nil {
+		return nil
+	}
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		return fmt.Errorf("make the key of the App: %w", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		return fmt.Errorf("make the folder of the key: %w", err)
+	}
+	data := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		return fmt.Errorf("write the key of the App: %w", err)
 	}
 	return nil
 }

@@ -71,7 +71,11 @@ services:
       GITHUBSTUB_CLIENT_SECRET: windkraft-local-secret
       GITHUBSTUB_REDIRECT_URI: http://localhost:${API_PORT:-8080}/v1/auth/github/callback
       GITHUBSTUB_LOGIN: octocat
+      GITHUBSTUB_APP_KEY_FILE: /keys/app.pem
     read_only: true
+    volumes:
+      # A key made at the first start, for the local GitHub App.
+      - github-app-key:/keys
     ports:
       - "127.0.0.1:${GITHUB_STUB_PORT:-8081}:8081"
     healthcheck:
@@ -95,9 +99,17 @@ services:
     profiles: [app]
     image: windkraft-api:local
     build: *api-build
-    environment: *api-environment
+    environment:
+      <<: *api-environment
+      # A local GitHub App against the stand-in, so merges wait while a check of a
+      # default branch is red (internal/githubstub/checks.go sets the checks). Set both
+      # variables to nothing to run without the App.
+      WINDKRAFT_GITHUB_CHECKS_APP_ID: ${WINDKRAFT_GITHUB_CHECKS_APP_ID-1}
+      WINDKRAFT_GITHUB_CHECKS_APP_PRIVATE_KEY_FILE: ${WINDKRAFT_GITHUB_CHECKS_APP_PRIVATE_KEY_FILE-/keys/app.pem}
+      WINDKRAFT_GITHUB_API_URL: http://github-stub:8081
     read_only: true
     volumes:
+      - github-app-key:/keys:ro
       # The recordings of the terminal. The image owns /data for user 65532, and
       # a new volume takes that owner.
       - server-data:/data
@@ -216,3 +228,4 @@ services:
 volumes:
   postgres-data:
   server-data:
+  github-app-key:
