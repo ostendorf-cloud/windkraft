@@ -292,6 +292,7 @@ func TestWaitForCI(t *testing.T) {
 		wantDetail  string
 		exactDetail bool
 		timeout     time.Duration
+		conflict    bool
 	}{
 		{
 			name:        "pending then green",
@@ -368,6 +369,7 @@ func TestWaitForCI(t *testing.T) {
 			script:      script{View: []step{{Stdout: `{"state":"OPEN","headRefOid":"abc","body":"","mergeable":"CONFLICTING"}`}}, Checks: []step{{Stdout: "[]"}}},
 			wantOutcome: wire.OutcomeFailed,
 			wantDetail:  "Rebase the task branch",
+			conflict:    true,
 		},
 		{
 			name:        "closed pull request",
@@ -408,6 +410,9 @@ func TestWaitForCI(t *testing.T) {
 			res := run(t, newChecker(), gen.WaitForCi, timeout)
 			if res.Outcome != tt.wantOutcome || !strings.Contains(res.Detail, tt.wantDetail) || (tt.exactDetail && res.Detail != tt.wantDetail) {
 				t.Fatalf("got %+v, want %s containing %q", res, tt.wantOutcome, tt.wantDetail)
+			}
+			if res.Conflict != tt.conflict {
+				t.Errorf("conflict = %v, want %v", res.Conflict, tt.conflict)
 			}
 			if res.Outcome == wire.OutcomeOK {
 				for _, c := range calls(t, dir) {
@@ -502,14 +507,14 @@ func TestMergePullRequest(t *testing.T) {
 	})
 	t.Run("closed", func(t *testing.T) {
 		fakeGH(t, script{View: []step{view("CLOSED", "x", "")}}, true)
-		if res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second); res.Outcome != wire.OutcomeFailed {
+		if res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second); res.Outcome != wire.OutcomeFailed || res.Conflict {
 			t.Fatalf("got %+v", res)
 		}
 	})
 	t.Run("red check blocks the merge", func(t *testing.T) {
 		dir := fakeGH(t, script{View: []step{view("OPEN", "abc", "")}, Checks: []step{list("build", "fail")}}, true)
 		res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
-		if res.Outcome != wire.OutcomeFailed || !strings.Contains(res.Detail, "build") {
+		if res.Outcome != wire.OutcomeFailed || res.Conflict || !strings.Contains(res.Detail, "build") {
 			t.Fatalf("got %+v", res)
 		}
 		if hasMergeCall(calls(t, dir)) {
@@ -731,7 +736,7 @@ func TestMergeThatDoesNotMergeIsNotOK(t *testing.T) {
 	}
 	fakeGH(t, s, true)
 	res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
-	if res.Outcome != wire.OutcomeFailed || !strings.Contains(res.Detail, "not merged") {
+	if res.Outcome != wire.OutcomeFailed || res.Conflict || !strings.Contains(res.Detail, "not merged") {
 		t.Fatalf("got %+v", res)
 	}
 }
@@ -1272,6 +1277,9 @@ func TestMergeWithRebase(t *testing.T) {
 			if res.Outcome != tt.outcome || !strings.Contains(res.Detail, tt.detail) {
 				t.Fatalf("got %+v", res)
 			}
+			if want := tt.name == "a conflict"; res.Conflict != want {
+				t.Errorf("conflict = %v, want %v", res.Conflict, want)
+			}
 			if tt.rebase != nil && !slices.Equal(tt.rebase.calls, []string{"windkraft/1 main old"}) {
 				t.Errorf("rebase calls %q", tt.rebase.calls)
 			}
@@ -1323,6 +1331,22 @@ func TestMergeWithRebase(t *testing.T) {
 		merge := strings.Join(findCall(calls(t, dir), "pr merge"), "\x00")
 		if !strings.Contains(merge, "--match-head-commit\x00new") {
 			t.Errorf("merge call %q", merge)
+		}
+	})
+	t.Run("behind and conflicting: no rebase", func(t *testing.T) {
+		fakeGH(t, script{
+			View:   []step{{Stdout: `{"state":"OPEN","headRefOid":"old","headRefName":"windkraft/1","baseRefName":"main","body":"","mergeable":"CONFLICTING"}`}},
+			Checks: []step{list("c", "pass")}, Merge: []step{{}}, Compare: behind(),
+		}, true)
+		rebased := &rebaser{head: "new"}
+		res, err := newChecker().Run(t.Context(), checks.Request{
+			Action: gen.MergePullRequest, RepositoryURL: repoURL, PullRequestURL: prURL, Timeout: 5 * time.Second, Rebase: rebased.rebase,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Outcome != wire.OutcomeFailed || !res.Conflict || len(rebased.calls) != 0 {
+			t.Fatalf("got %+v, rebase calls %q", res, rebased.calls)
 		}
 	})
 	t.Run("the compare fails", func(t *testing.T) {
@@ -1618,6 +1642,9 @@ func TestMergeOutsideTheQueue(t *testing.T) {
 					t.Errorf("detail lacks %q: %q", want, res.Detail)
 				}
 			}
+			if want := slices.Contains(tt.want, conflict); res.Conflict != want {
+				t.Errorf("conflict = %v, want %v", res.Conflict, want)
+			}
 			if tt.removal == outside && strings.Contains(res.Detail, "removed") {
 				t.Errorf("detail names a removal: %q", res.Detail)
 			}
@@ -1655,6 +1682,9 @@ func TestMergeOutsideTheQueue(t *testing.T) {
 			t.Fatalf("got %+v", res)
 		}
 		parsed(t, res.Detail, wire.CheckDetail{Reason: wire.CheckReasonConflict})
+		if !res.Conflict {
+			t.Errorf("no conflict mark: %+v", res)
+		}
 	})
 }
 

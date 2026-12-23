@@ -17,6 +17,14 @@ describe('systemCommentView', () => {
     expect(view).toEqual({ key: 'task.systemComment.run_interrupted', detail: 'the runner shut down' })
   })
 
+  it('shows the count of a return for a conflict below the sentence', () => {
+    const view = systemCommentView(
+      { kind: 'system', code: 'conflict_return', body: '2/5' },
+      has('task.systemComment.conflict_return'),
+    )
+    expect(view).toEqual({ key: 'task.systemComment.conflict_return', detail: '2/5' })
+  })
+
   it('shows the body for a comment that is not a system comment, and for no code', () => {
     expect(systemCommentView({ kind: 'comment', code: 'run_repeated', body: 'x' }, () => true)).toEqual({
       key: null,

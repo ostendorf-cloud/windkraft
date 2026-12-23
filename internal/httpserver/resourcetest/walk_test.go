@@ -117,7 +117,7 @@ func (w *walker) check(step, action, outcome string) {
 	if last.Action != action || last.TaskID != w.task {
 		w.t.Fatalf("the last check = %+v, want %s", last, action)
 	}
-	if err := w.e.svc.Reports().CheckFinished(w.t.Context(), last.CheckID, outcome, "All green."); err != nil {
+	if err := w.e.svc.Reports().CheckFinished(w.t.Context(), last.CheckID, outcome, "All green.", false); err != nil {
 		w.t.Fatalf("CheckFinished: %v", err)
 	}
 }

@@ -685,6 +685,7 @@ function fresh(): State {
       system(19, 'octocat', 'reopened'),
       system(20, 'octocat', 'retried'),
       system(21, 'octocat', 'moved'),
+      system(22, '2/5', 'conflict_return'),
     ],
   }
   // Four tasks belong to the initiative that is being built: one runs, two wait (one on a

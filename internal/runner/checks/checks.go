@@ -202,6 +202,9 @@ type Rebase func(ctx context.Context, branch, base, headSHA string) (newSHA stri
 type Result struct {
 	Outcome string
 	Detail  string
+	// Conflict says that the check failed only because the pull request
+	// conflicts with its base branch.
+	Conflict bool
 }
 
 // Run runs one check. The pull request is refused before any program runs. It
@@ -718,7 +721,7 @@ func (c *Checker) ciStep(ctx context.Context, pr PullRequest, period *grace, w *
 		return Result{Outcome: wire.OutcomeFailed, Detail: "pull request is closed"}, true, look, nil
 	}
 	if st.Mergeable == "CONFLICTING" {
-		return Result{Outcome: wire.OutcomeFailed, Detail: conflictDetail}, true, look, nil
+		return Result{Outcome: wire.OutcomeFailed, Detail: conflictDetail, Conflict: true}, true, look, nil
 	}
 	if st.HeadSHA != w.head {
 		if w.head != "" {
@@ -1036,7 +1039,7 @@ func (c *Checker) outsideQueue(ctx context.Context, pr PullRequest, line string)
 	case st.State == "":
 		line += " The merge state could not be read: " + err.Error()
 	case st.Mergeable == "CONFLICTING":
-		line += " " + conflictDetail
+		return Result{Outcome: wire.OutcomeFailed, Detail: line + " " + conflictDetail, Conflict: true}
 	default:
 		line += " GitHub reports it as " + st.Mergeable + ", merge state " + st.Status + "."
 	}
@@ -1234,7 +1237,7 @@ func (c *Checker) mergeDirect(ctx context.Context, pr PullRequest, st prState, r
 	}
 	if behind > 0 {
 		if st.Mergeable == "CONFLICTING" {
-			return Result{Outcome: wire.OutcomeFailed, Detail: conflictDetail}
+			return Result{Outcome: wire.OutcomeFailed, Detail: conflictDetail, Conflict: true}
 		}
 		if rebase == nil {
 			return Result{Outcome: wire.OutcomeError, Detail: "the branch is behind its base and this runner cannot rebase it"}
@@ -1244,7 +1247,7 @@ func (c *Checker) mergeDirect(ctx context.Context, pr PullRequest, st prState, r
 		}
 		pushed, err := rebase(ctx, st.HeadRef, st.BaseRef, st.HeadSHA)
 		if errors.Is(err, workspace.ErrConflict) {
-			return Result{Outcome: wire.OutcomeFailed, Detail: conflictDetail}
+			return Result{Outcome: wire.OutcomeFailed, Detail: conflictDetail, Conflict: true}
 		}
 		if err != nil {
 			return failure(ctx, fmt.Errorf("rebase the branch: %w", err))

@@ -164,19 +164,21 @@ WITH found AS MATERIALIZED (
 SELECT count(*) FROM found;
 
 -- name: ListCounters :many
-SELECT step_key, visits, failures, interruptions, approval_identity, approval_outcome
+SELECT step_key, visits, failures, interruptions, approval_identity, approval_outcome, conflict_returns, conflict_round
 FROM task_step_counters
 WHERE task_id = @task_id;
 
 -- name: UpsertCounters :exec
-INSERT INTO task_step_counters (task_id, step_key, visits, failures, interruptions, approval_identity, approval_outcome)
+INSERT INTO task_step_counters (task_id, step_key, visits, failures, interruptions, approval_identity, approval_outcome, conflict_returns, conflict_round)
 SELECT @task_id::uuid, unnest(@step_keys::text[]), unnest(@visits::int[]), unnest(@failures::int[]), unnest(@interruptions::int[]),
        -- An empty text is a step without an approval.
-       NULLIF(unnest(@approval_identities::text[]), ''), NULLIF(unnest(@approval_outcomes::text[]), '')
+       NULLIF(unnest(@approval_identities::text[]), ''), NULLIF(unnest(@approval_outcomes::text[]), ''),
+       unnest(@conflict_returns::int[]), unnest(@conflict_rounds::boolean[])
 ON CONFLICT (task_id, step_key) DO UPDATE
 SET visits = EXCLUDED.visits, failures = EXCLUDED.failures, interruptions = EXCLUDED.interruptions,
     approval_identity = EXCLUDED.approval_identity,
-    approval_outcome = EXCLUDED.approval_outcome, updated_at = now();
+    approval_outcome = EXCLUDED.approval_outcome, conflict_returns = EXCLUDED.conflict_returns,
+    conflict_round = EXCLUDED.conflict_round, updated_at = now();
 
 -- name: DeleteCountersExcept :exec
 DELETE FROM task_step_counters

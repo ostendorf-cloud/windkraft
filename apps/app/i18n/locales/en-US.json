@@ -155,7 +155,7 @@
     },
     "attention": {
       "run_failed": "A run failed twice.",
-      "visit_limit": "The task entered a step too often.",
+      "visit_limit": "The task went through the same steps too often.",
       "step_missing": "The step of the task no longer exists.",
       "stopped": "A person stopped the run.",
       "runner_lost": "The runner of the task is gone. A runner that comes back continues the task by itself. You can also move it to another runner.",
@@ -325,6 +325,7 @@
       "branch_kept": "The result proposed a branch name. The branch is on the remote already, so it keeps its name.",
       "approval_kept": "The step keeps its approval and does not run: the hand-written change of the branch is unchanged.",
       "approval_outdated": "The hand-written change of the branch changed after it was approved. It is reviewed again.",
+      "conflict_return": "The pull request conflicts with the default branch. The steps that run again count no visit. Returns for a conflict so far:",
       "runner_deleted": "The runner of the task was deleted. The task continues on another runner.",
       "dependency_added": "The agent proposed a dependency on this task:",
       "dependency_ignored": "A proposed dependency was not added:",

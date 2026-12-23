@@ -1216,7 +1216,7 @@ func (q *Queries) ListComments(ctx context.Context, arg ListCommentsParams) ([]L
 }
 
 const listCounters = `-- name: ListCounters :many
-SELECT step_key, visits, failures, interruptions, approval_identity, approval_outcome
+SELECT step_key, visits, failures, interruptions, approval_identity, approval_outcome, conflict_returns, conflict_round
 FROM task_step_counters
 WHERE task_id = $1
 `
@@ -1228,6 +1228,8 @@ type ListCountersRow struct {
 	Interruptions    int32
 	ApprovalIdentity *string
 	ApprovalOutcome  *string
+	ConflictReturns  int32
+	ConflictRound    bool
 }
 
 func (q *Queries) ListCounters(ctx context.Context, taskID uuid.UUID) ([]ListCountersRow, error) {
@@ -1246,6 +1248,8 @@ func (q *Queries) ListCounters(ctx context.Context, taskID uuid.UUID) ([]ListCou
 			&i.Interruptions,
 			&i.ApprovalIdentity,
 			&i.ApprovalOutcome,
+			&i.ConflictReturns,
+			&i.ConflictRound,
 		); err != nil {
 			return nil, err
 		}
@@ -2350,14 +2354,16 @@ func (q *Queries) UpdateTaskFields(ctx context.Context, arg UpdateTaskFieldsPara
 }
 
 const upsertCounters = `-- name: UpsertCounters :exec
-INSERT INTO task_step_counters (task_id, step_key, visits, failures, interruptions, approval_identity, approval_outcome)
+INSERT INTO task_step_counters (task_id, step_key, visits, failures, interruptions, approval_identity, approval_outcome, conflict_returns, conflict_round)
 SELECT $1::uuid, unnest($2::text[]), unnest($3::int[]), unnest($4::int[]), unnest($5::int[]),
        -- An empty text is a step without an approval.
-       NULLIF(unnest($6::text[]), ''), NULLIF(unnest($7::text[]), '')
+       NULLIF(unnest($6::text[]), ''), NULLIF(unnest($7::text[]), ''),
+       unnest($8::int[]), unnest($9::boolean[])
 ON CONFLICT (task_id, step_key) DO UPDATE
 SET visits = EXCLUDED.visits, failures = EXCLUDED.failures, interruptions = EXCLUDED.interruptions,
     approval_identity = EXCLUDED.approval_identity,
-    approval_outcome = EXCLUDED.approval_outcome, updated_at = now()
+    approval_outcome = EXCLUDED.approval_outcome, conflict_returns = EXCLUDED.conflict_returns,
+    conflict_round = EXCLUDED.conflict_round, updated_at = now()
 `
 
 type UpsertCountersParams struct {
@@ -2368,6 +2374,8 @@ type UpsertCountersParams struct {
 	Interruptions      []int32
 	ApprovalIdentities []string
 	ApprovalOutcomes   []string
+	ConflictReturns    []int32
+	ConflictRounds     []bool
 }
 
 func (q *Queries) UpsertCounters(ctx context.Context, arg UpsertCountersParams) error {
@@ -2379,6 +2387,8 @@ func (q *Queries) UpsertCounters(ctx context.Context, arg UpsertCountersParams) 
 		arg.Interruptions,
 		arg.ApprovalIdentities,
 		arg.ApprovalOutcomes,
+		arg.ConflictReturns,
+		arg.ConflictRounds,
 	)
 	return err
 }

@@ -787,6 +787,8 @@ type TaskStepCounter struct {
 	ApprovalIdentity *string
 	ApprovalOutcome  *string
 	Interruptions    int32
+	ConflictReturns  int32
+	ConflictRound    bool
 }
 
 type TasksTakingReport struct {

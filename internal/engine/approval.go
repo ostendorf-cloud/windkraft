@@ -86,6 +86,7 @@ func (d *decision) outdatedApproval(idx int, to string) (int, bool) {
 func (d *decision) reviewAgain(idx int) {
 	s := d.steps[idx]
 	clear(d.t.Approvals)
+	d.t.ConflictRound = "" // The change is more than a resolved conflict.
 	d.leaveStep()
 	d.stepNote(s, CodeApprovalOutdated, fmt.Sprintf("The hand-written change of the branch changed after it was approved. It is reviewed again, starting at %s.", s.Name))
 	none := []gen.Question{}

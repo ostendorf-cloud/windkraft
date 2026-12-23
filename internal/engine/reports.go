@@ -514,8 +514,9 @@ func (r *ReportsHandler) pause(ctx context.Context, q *sqlcgen.Queries, run sqlc
 }
 
 // CheckFinished moves the task of a check. ok and failed are outcomes of the
-// step, timeout and error need attention. A repeated call changes nothing.
-func (r *ReportsHandler) CheckFinished(ctx context.Context, checkID uuid.UUID, outcome, detail string) error {
+// step, timeout and error need attention. conflict marks a failure whose only
+// cause is a conflict with the default branch. A repeated call changes nothing.
+func (r *ReportsHandler) CheckFinished(ctx context.Context, checkID uuid.UUID, outcome, detail string, conflict bool) error {
 	return r.s.Do(ctx, func(tx *Tx) error {
 		q := tx.Queries()
 		c, err := q.GetCheck(ctx, checkID)
@@ -543,7 +544,7 @@ func (r *ReportsHandler) CheckFinished(ctx context.Context, checkID uuid.UUID, o
 		var cmd Command
 		switch outcome {
 		case "ok", "failed":
-			cmd = Command{Kind: CmdOutcome, Outcome: outcome, Comment: detail, CheckID: &checkID}
+			cmd = Command{Kind: CmdOutcome, Outcome: outcome, Comment: detail, CheckID: &checkID, Conflict: conflict}
 		case "timeout":
 			cmd = Command{Kind: CmdAttention, Reason: ReasonCheckTimeout, Detail: detail}
 		default:

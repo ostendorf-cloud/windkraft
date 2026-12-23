@@ -732,6 +732,18 @@ func TestChecks(t *testing.T) {
 	if got := recv(t, e.reports.checksFinished, "CheckFinished"); len(got.Detail) != 20000 {
 		t.Errorf("cut detail length = %d, want 20000", len(got.Detail))
 	}
+	// The mark of a conflict reaches the engine for failed only. The frames
+	// above carry none.
+	for _, outcome := range []string{wire.OutcomeFailed, wire.OutcomeOK, wire.OutcomeTimeout, wire.OutcomeError, "great"} {
+		c.sendJSON(wire.CheckFinished{Type: wire.TypeCheckFinished, CheckID: check, Outcome: outcome, Conflict: true})
+		if got := recv(t, e.reports.checksFinished, "CheckFinished"); got.Conflict != (outcome == wire.OutcomeFailed) {
+			t.Errorf("conflict of %s = %v", outcome, got.Conflict)
+		}
+	}
+	c.sendJSON(wire.CheckFinished{Type: wire.TypeCheckFinished, CheckID: check, Outcome: wire.OutcomeFailed})
+	if got := recv(t, e.reports.checksFinished, "CheckFinished"); got.Conflict {
+		t.Error("a frame without the mark gives a conflict")
+	}
 	_ = c.ws.CloseNow()
 	// Stop and cancel without a connection are not errors.
 	recv(t, e.reports.disconnected, "disconnect")
