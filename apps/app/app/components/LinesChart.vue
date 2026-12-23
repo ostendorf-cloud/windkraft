@@ -10,6 +10,8 @@ const props = defineProps<{
   chartLabel: string
   caption: string
   timeLabel: (at: number) => string
+  /** The time of a bucket at the axis, one entry per line. */
+  tickLabel: (at: number) => readonly string[]
   format: (value: number) => string
   /** The top of the y axis, which starts at 0. */
   top: number
@@ -21,11 +23,13 @@ const props = defineProps<{
 const emit = defineEmits<{ mark: [at: number | null] }>()
 const { t } = useI18n()
 const box = chartBox
+const width = useElementWidth(useTemplateRef<SVGSVGElement>('drawing'))
 
 const marker = useChartMarker(
   () => props.buckets,
   () => (props.interactive ? (props.marked ?? null) : null),
   (at) => emit('mark', at),
+  width,
 )
 const focused = ref(false)
 
@@ -33,13 +37,13 @@ const focused = ref(false)
 const lines = computed(() =>
   props.series.map((s) => ({
     ...s,
-    path: bucketLine(s.values, props.top),
+    path: bucketLine(s.values, props.top, width.value),
     dots: s.values.flatMap((v, i) =>
       v === null || (s.values[i - 1] ?? null) !== null || (s.values[i + 1] ?? null) !== null
         ? []
         : [
             {
-              x: bucketCenter(i, s.values.length),
+              x: bucketCenter(i, s.values.length, width.value),
               y: box.height - box.bottom - (v / props.top) * (box.height - box.top - box.bottom),
             },
           ],
@@ -55,10 +59,11 @@ const yTicks = computed(() =>
 const xTicks = computed(() => {
   const count = props.buckets.length
   if (count === 0) return []
-  return [...new Set([0, Math.floor((count - 1) / 2), count - 1])].map((i) => ({
-    x: bucketCenter(i, count),
-    at: props.buckets[i]!,
-  }))
+  const picks = [...new Set([0, Math.floor((count - 1) / 2), count - 1])]
+  return placeTicks(
+    picks.map((i) => ({ x: bucketCenter(i, count, width.value), at: props.buckets[i]! })),
+    width.value,
+  )
 })
 const shown = (value: number | null | undefined) =>
   value === null || value === undefined ? t('activity.unknown') : props.format(value)
@@ -68,8 +73,9 @@ const legendText = (s: (typeof props.series)[number]) =>
 
 <template>
   <svg
-    :viewBox="`0 0 ${box.width} ${box.height}`"
-    class="h-48 w-full"
+    ref="drawing"
+    :viewBox="`0 0 ${width} ${box.height}`"
+    class="h-46 w-full"
     :class="interactive && 'touch-pan-y rounded-sm focus-visible:outline-2 focus-visible:outline-ring'"
     :role="interactive ? 'group' : 'img'"
     :aria-label="chartLabel"
@@ -82,22 +88,22 @@ const legendText = (s: (typeof props.series)[number]) =>
   >
     <g class="text-xs">
       <template v-for="tick in yTicks" :key="tick.y">
-        <line :x1="box.left" :x2="box.width - box.right" :y1="tick.y" :y2="tick.y" class="stroke-border" />
+        <line :x1="box.left" :x2="width - box.right" :y1="tick.y" :y2="tick.y" class="stroke-border" />
         <text :x="box.left - 6" :y="tick.y + 4" text-anchor="end" class="fill-muted-foreground">
           {{ format(tick.value) }}
         </text>
       </template>
       <text
-        v-for="(tick, i) in xTicks"
-        :key="tick.x"
+        v-for="tick in xTicks"
+        :key="`x${tick.at}`"
         :x="tick.x"
-        :y="box.height - 6"
-        :text-anchor="
-          i === 0 && xTicks.length > 1 ? 'start' : i === xTicks.length - 1 && i > 0 ? 'end' : 'middle'
-        "
+        :y="box.height - box.bottom + 18"
+        text-anchor="middle"
         class="fill-muted-foreground"
       >
-        {{ timeLabel(tick.at) }}
+        <tspan v-for="(part, n) in tickLabel(tick.at)" :key="n" :x="tick.x" :dy="n === 0 ? 0 : 14">
+          {{ part }}
+        </tspan>
       </text>
     </g>
     <g v-for="line in lines" :key="line.key">
@@ -113,8 +119,8 @@ const legendText = (s: (typeof props.series)[number]) =>
     </g>
     <line
       v-if="marker.index.value !== null"
-      :x1="bucketCenter(marker.index.value, buckets.length)"
-      :x2="bucketCenter(marker.index.value, buckets.length)"
+      :x1="bucketCenter(marker.index.value, buckets.length, width)"
+      :x2="bucketCenter(marker.index.value, buckets.length, width)"
       :y1="box.top"
       :y2="box.height - box.bottom"
       class="pointer-events-none stroke-foreground"

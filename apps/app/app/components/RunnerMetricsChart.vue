@@ -12,17 +12,26 @@ const props = defineProps<{
   xLabel: (at: number) => string
 }>()
 
-const geometry = computed(() => chartGeometry(props.points, props.top, props.bucketSeconds))
 const box = chartBox
+// The labels of the time axis have one line here, so the drawing needs no room for a second one.
+const height = box.height - 16
+const width = useElementWidth(useTemplateRef<SVGSVGElement>('drawing'))
+const geometry = computed(() => chartGeometry(props.points, props.top, props.bucketSeconds, width.value))
 </script>
 
 <template>
-  <svg :viewBox="`0 0 ${box.width} ${box.height}`" class="h-40 w-full" aria-hidden="true" focusable="false">
+  <svg
+    ref="drawing"
+    :viewBox="`0 0 ${width} ${height}`"
+    class="h-42 w-full"
+    aria-hidden="true"
+    focusable="false"
+  >
     <g class="text-xs">
       <template v-for="tick in geometry.yTicks" :key="`y${tick.y}`">
         <line
           :x1="box.left"
-          :x2="box.width - box.right"
+          :x2="width - box.right"
           :y1="tick.y"
           :y2="tick.y"
           class="stroke-border"
@@ -33,17 +42,11 @@ const box = chartBox
         </text>
       </template>
       <text
-        v-for="(tick, i) in geometry.xTicks"
-        :key="`x${tick.x}`"
+        v-for="tick in geometry.xTicks"
+        :key="`x${tick.at}`"
         :x="tick.x"
-        :y="box.height - 6"
-        :text-anchor="
-          i === 0 && geometry.xTicks.length > 1
-            ? 'start'
-            : i === geometry.xTicks.length - 1 && i > 0
-              ? 'end'
-              : 'middle'
-        "
+        :y="box.height - box.bottom + 18"
+        text-anchor="middle"
         class="fill-muted-foreground"
       >
         {{ xLabel(tick.at) }}

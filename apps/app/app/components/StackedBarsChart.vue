@@ -12,8 +12,10 @@ const props = defineProps<{
   name: string
   chartLabel: string
   caption: string
-  /** The time of a bucket, for the axis and the table. */
+  /** The time of a bucket, for the table. */
   timeLabel: (at: number) => string
+  /** The time of a bucket at the axis, one entry per line. */
+  tickLabel: (at: number) => readonly string[]
   /** A value in the table. */
   format: (value: number) => string
   /** A value at the y axis. */
@@ -34,12 +36,14 @@ const props = defineProps<{
 const emit = defineEmits<{ mark: [at: number | null] }>()
 const { t } = useI18n()
 const box = chartBox
+const width = useElementWidth(useTemplateRef<SVGSVGElement>('drawing'))
 
 const interactive = computed(() => props.marked !== undefined)
 const marker = useChartMarker(
   () => props.buckets.map((b) => b.at),
   () => props.marked ?? null,
   (at) => emit('mark', at),
+  width,
 )
 
 const bars = computed(() =>
@@ -47,6 +51,7 @@ const bars = computed(() =>
     props.buckets,
     props.series.map((s) => s.key),
     props.top ?? null,
+    width.value,
     props.line?.values ?? [],
   ),
 )
@@ -57,8 +62,9 @@ const colors = computed(() => Object.fromEntries(props.series.map((s) => [s.key,
 
 <template>
   <svg
-    :viewBox="`0 0 ${box.width} ${box.height}`"
-    class="h-48 w-full"
+    ref="drawing"
+    :viewBox="`0 0 ${width} ${box.height}`"
+    class="h-46 w-full"
     :class="interactive && 'touch-pan-y rounded-sm focus-visible:outline-2 focus-visible:outline-ring'"
     :role="interactive ? 'group' : 'img'"
     :aria-label="chartLabel"
@@ -71,7 +77,7 @@ const colors = computed(() => Object.fromEntries(props.series.map((s) => [s.key,
       <template v-for="tick in bars.yTicks" :key="`y${tick.y}`">
         <line
           :x1="box.left"
-          :x2="box.width - box.right"
+          :x2="width - box.right"
           :y1="tick.y"
           :y2="tick.y"
           class="stroke-border"
@@ -82,20 +88,16 @@ const colors = computed(() => Object.fromEntries(props.series.map((s) => [s.key,
         </text>
       </template>
       <text
-        v-for="(tick, i) in bars.xTicks"
-        :key="`x${tick.x}`"
+        v-for="tick in bars.xTicks"
+        :key="`x${tick.at}`"
         :x="tick.x"
-        :y="box.height - 6"
-        :text-anchor="
-          i === 0 && bars.xTicks.length > 1
-            ? 'start'
-            : i === bars.xTicks.length - 1 && i > 0
-              ? 'end'
-              : 'middle'
-        "
+        :y="box.height - box.bottom + 18"
+        text-anchor="middle"
         class="fill-muted-foreground"
       >
-        {{ timeLabel(tick.at) }}
+        <tspan v-for="(part, n) in tickLabel(tick.at)" :key="n" :x="tick.x" :dy="n === 0 ? 0 : 14">
+          {{ part }}
+        </tspan>
       </text>
     </g>
     <rect
@@ -119,7 +121,7 @@ const colors = computed(() => Object.fromEntries(props.series.map((s) => [s.key,
         stroke-dasharray="6 4"
       />
       <text
-        :x="box.width - box.right"
+        :x="width - box.right"
         :y="Math.max((bars.lineY ?? box.top + 14) - 4, 10)"
         text-anchor="end"
         class="fill-foreground stroke-card"
@@ -131,8 +133,8 @@ const colors = computed(() => Object.fromEntries(props.series.map((s) => [s.key,
     </g>
     <line
       v-if="interactive && marker.index.value !== null"
-      :x1="bucketCenter(marker.index.value, buckets.length)"
-      :x2="bucketCenter(marker.index.value, buckets.length)"
+      :x1="bucketCenter(marker.index.value, buckets.length, width)"
+      :x2="bucketCenter(marker.index.value, buckets.length, width)"
       :y1="box.top"
       :y2="box.height - box.bottom"
       class="pointer-events-none stroke-foreground"

@@ -6,8 +6,30 @@ export interface ChartPoint {
   y: number
 }
 
-/** The size of the drawing of a chart, in the units of its `viewBox`. */
-export const chartBox = { width: 600, height: 168, left: 64, right: 8, top: 8, bottom: 24 } as const
+/**
+ * The height and the margins of the drawing of a chart. One unit is one pixel: a chart passes the measured
+ * width of its drawing, so its text keeps its size at every width. `bottom` holds two lines of text.
+ */
+export const chartBox = { height: 184, left: 64, right: 8, top: 8, bottom: 40 } as const
+
+/** Room for one label of the time axis, at least as wide as a date or a time alone. */
+const tickWidth = 58
+
+const plotWidthOf = (width: number) => Math.max(1, width - chartBox.left - chartBox.right)
+
+/**
+ * Places the labels of the time axis. Each one is centered on its `x`, which moves so that the label stays
+ * inside the plot. When three labels would touch, the middle one is dropped.
+ */
+export function placeTicks<T extends { x: number }>(ticks: readonly T[], width: number): T[] {
+  const min = chartBox.left + tickWidth / 2
+  const max = chartBox.left + plotWidthOf(width) - tickWidth / 2
+  const placed = ticks.map((t) => ({ ...t, x: Math.min(max, Math.max(min, t.x)) }))
+  const [first, middle, last] = placed
+  if (first && middle && last && (middle.x - first.x < tickWidth || last.x - middle.x < tickWidth))
+    return [first, last]
+  return placed
+}
 
 export interface ChartGeometry {
   /** The `d` of the line. A gap of more than two buckets starts a new part, so a pause shows as a gap. */
@@ -27,9 +49,10 @@ export function chartGeometry(
   points: ChartPoint[],
   top: number | null,
   bucketSeconds: number,
+  width: number,
 ): ChartGeometry {
-  const { width, height, left, right, top: padTop, bottom } = chartBox
-  const plotWidth = width - left - right
+  const { height, left, top: padTop, bottom } = chartBox
+  const plotWidth = plotWidthOf(width)
   const plotHeight = height - padTop - bottom
   const largest = points.reduce((max, p) => Math.max(max, p.y), 0)
   const yMax = top !== null && top > 0 ? Math.max(top, largest) : largest > 0 ? largest * 1.1 : 1
@@ -62,7 +85,7 @@ export function chartGeometry(
       : span > 0
         ? [0, 0.5, 1].map((f) => ({ x: round(px(first + span * f)), at: first + span * f }))
         : [{ x: round(px(first)), at: first }]
-  return { path, yMax, yTicks, xTicks }
+  return { path, yMax, yTicks, xTicks: placeTicks(xTicks, width) }
 }
 
 /** A bucket of a stacked bar chart: its start in milliseconds and one value for each series. */
@@ -95,29 +118,29 @@ export interface StackedBars {
 }
 
 const round = (n: number) => Math.round(n * 10) / 10
-const plotWidth = chartBox.width - chartBox.left - chartBox.right
 const plotHeight = chartBox.height - chartBox.top - chartBox.bottom
 
 /**
  * The center of a bucket in the drawing. Bars and lines take it, so that graphs with the same buckets put
  * a bucket at the same x.
  */
-export function bucketCenter(index: number, count: number): number {
-  const slot = plotWidth / Math.max(1, count)
+export function bucketCenter(index: number, count: number, width: number): number {
+  const slot = plotWidthOf(width) / Math.max(1, count)
   return round(chartBox.left + slot * index + slot / 2)
 }
 
 /** The bucket under an x of the drawing, `null` without buckets. */
-export function bucketAt(x: number, count: number): number | null {
+export function bucketAt(x: number, count: number, width: number): number | null {
   if (count === 0) return null
-  return Math.min(count - 1, Math.max(0, Math.floor((x - chartBox.left) / (plotWidth / count))))
+  const slot = plotWidthOf(width) / count
+  return Math.min(count - 1, Math.max(0, Math.floor((x - chartBox.left) / slot)))
 }
 
 /**
  * A line through the centers of the buckets on an axis from 0 to `top`. An unknown value is a gap, and a
  * value without a neighbor draws as a dot.
  */
-export function bucketLine(values: readonly (number | null)[], top: number): string {
+export function bucketLine(values: readonly (number | null)[], top: number, width: number): string {
   const parts: string[][] = []
   let part: string[] | null = null
   values.forEach((value, index) => {
@@ -127,7 +150,7 @@ export function bucketLine(values: readonly (number | null)[], top: number): str
     }
     if (!part) parts.push((part = []))
     const y = round(chartBox.top + plotHeight - (value / top) * plotHeight)
-    part.push(`${bucketCenter(index, values.length)} ${y}`)
+    part.push(`${bucketCenter(index, values.length, width)} ${y}`)
   })
   return parts
     .map((dots) => (dots.length === 1 ? `M${dots[0]} L${dots[0]}` : `M${dots.join(' L')}`))
@@ -145,9 +168,11 @@ export function stackedBars(
   buckets: StackBucket[],
   series: readonly string[],
   top: number | null,
+  width: number,
   line: readonly (number | null)[] = [],
 ): StackedBars {
   const { left, top: padTop } = chartBox
+  const plotWidth = plotWidthOf(width)
   const totals = buckets.map((b) => series.reduce((sum, key) => sum + Math.max(0, b.values[key] ?? 0), 0))
   const largest = Math.max(0, ...line.map((v) => v ?? 0), ...totals)
   const yMax = top !== null && top > 0 ? Math.max(top, largest) : largest > 0 ? largest * 1.1 : 1
@@ -179,7 +204,10 @@ export function stackedBars(
   const at = (i: number) => buckets[i]!
   const picks =
     buckets.length === 0 ? [] : [...new Set([0, Math.floor((buckets.length - 1) / 2), buckets.length - 1])]
-  const xTicks = picks.map((i) => ({ x: bucketCenter(i, buckets.length), at: at(i).at }))
+  const xTicks = placeTicks(
+    picks.map((i) => ({ x: bucketCenter(i, buckets.length, width), at: at(i).at })),
+    width,
+  )
   const height = (v: number) => round(padTop + plotHeight - (v / yMax) * plotHeight)
   let linePath = ''
   let lineY: number | null = null

@@ -8,6 +8,7 @@ export function useChartMarker(
   buckets: MaybeRefOrGetter<readonly number[]>,
   marked: MaybeRefOrGetter<number | null>,
   mark: (at: number | null) => void,
+  width: MaybeRefOrGetter<number>,
 ) {
   const index = computed(() => {
     const at = toValue(marked)
@@ -18,11 +19,11 @@ export function useChartMarker(
 
   function point(event: PointerEvent) {
     const svg = event.currentTarget as SVGSVGElement
-    // The drawing keeps its aspect ratio, so the screen position goes through its matrix.
+    // The matrix of the drawing turns the screen position into its units, wherever the drawing stands.
     const matrix = svg.getScreenCTM()
     if (!matrix) return
     const at = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse())
-    set(bucketAt(at.x, toValue(buckets).length))
+    set(bucketAt(at.x, toValue(buckets).length, toValue(width)))
   }
 
   function key(event: KeyboardEvent) {

@@ -23,6 +23,7 @@ function timeLabel(at: number): string {
       : { dateStyle: 'short', timeZone: 'UTC' },
   ).format(new Date(at))
 }
+const tickLabel = (at: number) => utcTickLines(locale.value, at, !withTime.value)
 const total = computed(() =>
   buckets.value.reduce((sum, b) => sum + Object.values(b.values).reduce((a, v) => a + v, 0), 0),
 )
@@ -46,6 +47,7 @@ const total = computed(() =>
         :chart-label="t('usage.tokens.chartLabel', { tokens: format.number(total) })"
         :caption="t('usage.tokens.caption')"
         :time-label="timeLabel"
+        :tick-label="tickLabel"
         :format="format.number"
         :format-tick="format.compact"
       />
