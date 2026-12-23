@@ -329,6 +329,15 @@ func restoreBudgets(ctx context.Context, tx *engine.Tx, l sqlcgen.OrchestratorLo
 		if !reflect.DeepEqual(was, is) {
 			return nil, errChanged
 		}
+		// A removed budget does not return under a name that no account has
+		// any more, after a rename for example.
+		if is == nil {
+			if _, err := tx.Queries().GetProviderAccount(ctx, old.Account); db.IsNoRows(err) {
+				return nil, errChanged
+			} else if err != nil {
+				return nil, fmt.Errorf("get provider account: %w", err)
+			}
+		}
 		next = slices.DeleteFunc(slices.Clone(next), func(b gen.BudgetUpdate) bool { return b.Account == old.Account })
 		next = append(next, old)
 	}

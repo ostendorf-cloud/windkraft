@@ -415,6 +415,8 @@ func TestAStopThatCannotBeSentIsFailed(t *testing.T) {
 func TestBudgetsAreOnlyRaised(t *testing.T) {
 	t.Parallel()
 	e, _, token := actingEnv(t)
+	e.newAccount("a")
+	e.newAccount("b")
 	e.exec("INSERT INTO account_budgets (account, monthly_cost_micros) VALUES ('a', 5000000), ('b', 5000000)")
 	for name, body := range map[string][]map[string]any{
 		"added":   {{"account": "a", "monthly_usd": 5}, {"account": "b", "monthly_usd": 5}, {"account": "c", "monthly_usd": 1}},

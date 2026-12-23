@@ -632,8 +632,20 @@ func stepChanges(current gen.Workflow, body gen.WorkflowReplace) (before, after 
 	return before, after, nil
 }
 
+// lockAccounts holds off a rename of an account. A rename takes this lock before
+// the rows of budgets and workflows, so it comes first here too.
+func lockAccounts(ctx context.Context, q *sqlcgen.Queries) error {
+	if err := q.LockProviderAccounts(ctx); err != nil {
+		return fmt.Errorf("lock provider accounts: %w", err)
+	}
+	return nil
+}
+
 // lockWorkflow locks a workflow and reads it.
 func (g *Gate) lockWorkflow(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (gen.Workflow, error) {
+	if err := lockAccounts(ctx, q); err != nil {
+		return gen.Workflow{}, err
+	}
 	if _, err := q.LockWorkflow(ctx, id); db.IsNoRows(err) {
 		return gen.Workflow{}, problem.ErrNotFound
 	} else if err != nil {
@@ -694,6 +706,9 @@ func usd(m *int64) *float64 {
 
 // lockBudgets holds the budgets until the transaction ends and reads them.
 func lockBudgets(ctx context.Context, q *sqlcgen.Queries) (budgetValues, error) {
+	if err := lockAccounts(ctx, q); err != nil {
+		return budgetValues{}, err
+	}
 	if err := q.LockAccountBudgets(ctx); err != nil {
 		return budgetValues{}, fmt.Errorf("lock the budgets: %w", err)
 	}
