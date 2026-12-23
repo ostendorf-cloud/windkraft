@@ -18,7 +18,7 @@ func TestPinsMatchTheVerifiedVersions(t *testing.T) {
 		t.Fatal(err)
 	}
 	claude, _ := v.Package(claudePackage)
-	// The Debian revision follows the last hyphen.
+	// The Debian revision follows the hyphen.
 	claudeVersion, _, _ := strings.Cut(claude.Version, "-")
 	for _, tt := range []struct {
 		name, pin string
