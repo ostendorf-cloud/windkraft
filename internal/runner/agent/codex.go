@@ -23,10 +23,11 @@ import (
 // and the end of the turn. Codex chooses its session ID itself. The runner reads
 // it from the stream and resumes with `codex exec resume <id>`.
 //
-// Open: the event of a usage limit is not recorded yet, so the adapter detects
-// none (record the fixture headless-quota-end on a signed-in host). The
-// events of a signed-in run are read as the documentation of `codex exec --json`
-// shows them, until the fixtures headless-run and headless-resume are recorded.
+// The events of a signed-in run are recorded on Linux with the bypass option
+// (headless-run and headless-resume). A spent quota shows only as the text of
+// turn.failed. ReadEvent reads it as UsageLimitReachedError of
+// codex-rs/protocol/src/error.rs builds it at the tag rust-v0.179.0. No real
+// event of a limit was seen: the fixture headless-quota-end is not recorded.
 //
 // Command and Startup describe the interactive session of the terminal. The
 // Adapter interface asks for them and the runner no longer uses them for Codex.
@@ -123,7 +124,10 @@ type codexEvent struct {
 //     as well (it was 0 in every recording, so that is unverified).
 //     reasoning_output_tokens is not read: the output tokens count the reasoning,
 //     as OpenAI defines them, and adding it would count it twice.
-//   - turn.failed ends the turn with a failure and its message.
+//   - turn.failed ends the turn with a failure and its message. A message that
+//     starts with "You’ve hit your usage limit" is a usage limit as well, with
+//     the reset time when the message ends with one. The messages about spent
+//     credits and a spend cap are none: waiting for a reset does not clear them.
 //
 // An `error` event is no failure: Codex prints one for a connection it retries.
 // A line that is no JSON object is no event.
@@ -151,13 +155,47 @@ func (Codex) ReadEvent(line []byte, now time.Time) Event {
 		}
 		return ev
 	case "turn.failed":
-		msg := "the Codex turn failed"
-		if e.Error != nil && strings.TrimSpace(e.Error.Message) != "" {
-			msg += ": " + strings.TrimSpace(e.Error.Message)
+		var text string
+		if e.Error != nil {
+			text = strings.TrimSpace(e.Error.Message)
 		}
-		return Event{Final: true, Failure: msg}
+		msg := "the Codex turn failed"
+		if text != "" {
+			msg += ": " + text
+		}
+		return Event{Final: true, Failure: msg, UsageLimit: codexUsageLimit(text, now)}
 	}
 	return Event{}
+}
+
+var (
+	// The curly apostrophe is the one Codex writes.
+	codexLimitMessage = regexp.MustCompile(`^You[’']ve hit your usage limit`)
+	// "Try again at 3:45 PM." on the same day, "or try again at Jan 5th, 2027 3:45 PM." on another one.
+	codexResetTime = regexp.MustCompile(`[Tt]ry again at (?:([A-Z][a-z]{2} \d{1,2})(?:st|nd|rd|th)(, \d{4}) )?(\d{1,2}:\d{2} [AP]M)\.$`)
+)
+
+// codexUsageLimit reads the message of a failed turn. Codex writes the reset time
+// in the local time of its host, which is the one of now. A time without a date is
+// today, also when it has just passed: the server then pauses for a short time,
+// while the next day would pause the account for a day.
+func codexUsageLimit(message string, now time.Time) UsageLimit {
+	if !codexLimitMessage.MatchString(message) {
+		return UsageLimit{}
+	}
+	limit := UsageLimit{Hit: true}
+	m := codexResetTime.FindStringSubmatch(message)
+	if m == nil {
+		return limit
+	}
+	date := m[1] + m[2]
+	if date == "" {
+		date = now.Format("Jan 2, 2006")
+	}
+	if until, err := time.ParseInLocation("Jan 2, 2006 3:04 PM", date+" "+m[3], now.Location()); err == nil {
+		limit.Until = &until
+	}
+	return limit
 }
 
 // Command builds an interactive session of the terminal without approvals and without the
@@ -176,7 +214,8 @@ func (c Codex) Command(spec Spec) (Command, error) {
 	return Command{Path: c.Binary, Args: args}, nil
 }
 
-// DetectUsageLimit finds no limit: the limit screens of Codex are not known.
+// DetectUsageLimit finds no limit on a screen: a headless run has none, and
+// ReadEvent reads the limit from the event stream.
 func (Codex) DetectUsageLimit([]byte, time.Time) UsageLimit { return UsageLimit{} }
 
 // VerifiedVersion is the Codex version the screens and options were observed with.

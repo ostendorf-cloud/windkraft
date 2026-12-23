@@ -349,7 +349,8 @@ func useTempDir(brief []byte) {
 }
 
 // emitEvents prints the lines of the event stream of a headless agent that the
-// brief asks for with "events=a,b": session:<id>, usage, total:<in>:<out>, final or failure:<text>.
+// brief asks for with "events=a,b": session:<id>, usage, total:<in>:<out>, final, failure:<text> or limit:<text>.
+// limit is a failure that is a usage limit too.
 // The fake adapter of the tests reads them.
 func emitEvents(list string) {
 	for _, e := range strings.Split(list, ",") {
@@ -365,6 +366,8 @@ func emitEvents(list string) {
 			fmt.Printf("{\"fake\":\"total\",\"in\":%s,\"out\":%s}\n", in, out)
 		case "final":
 			fmt.Println(`{"fake":"final"}`)
+		case "limit":
+			fmt.Printf("{\"fake\":\"limit\",\"reason\":%q}\n", arg)
 		case "failure":
 			fmt.Printf("{\"fake\":\"failure\",\"reason\":%q}\n", arg)
 		}
