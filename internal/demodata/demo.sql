@@ -296,6 +296,14 @@ INSERT INTO tasks (id, project_id, title, description, priority, state, entry_st
 INSERT INTO tasks (id, project_id, title, description, priority, state, step_key, step_status, step_entered_at, entry_step_key, runner_id, created_by, suggestion_target, state_changed_at, created_at, updated_at) VALUES
 (pg_temp.u(326), pg_temp.u(201), 'Tell the agent which files it may not touch', 'The agent found no rule for generated files. A file with `Code generated` in its first lines should be skipped.', 'normal', 'active', 'triage_approval', 'waiting_for_person', pg_temp.ago(300), 'triage', NULL, 'agent', 'prompt', pg_temp.ago(300), pg_temp.ago(360), pg_temp.ago(300));
 
+-- The default branch of one project is red: its merges are held, and windkraft filed the repair
+-- task. A server without a GitHub App forgets this row when it starts.
+INSERT INTO tasks (id, project_id, title, description, priority, state, created_by, state_changed_at, created_at, updated_at) VALUES
+(pg_temp.u(345), pg_temp.u(203), 'Repair the default branch main: test is red', E'The default branch `main` is red. windkraft holds the merges of the project until it is green again.\n\nRed checks:\n\n- `test`', 'high', 'new', 'system', pg_temp.ago(50), pg_temp.ago(50), pg_temp.ago(50));
+
+INSERT INTO default_branch_checks (project_id, state, head_sha, red_checks, checked_at, held_since, repair_task_id, repair_head_sha) VALUES
+(pg_temp.u(203), 'red', '1f0c9d4e7a2b5c8d9e0f1a2b3c4d5e6f7a8b9c0d', '[{"name": "test", "url": "https://github.com/example-org/ueberwachung/actions"}]', pg_temp.ago(1), pg_temp.ago(50), pg_temp.u(345), '1f0c9d4e7a2b5c8d9e0f1a2b3c4d5e6f7a8b9c0d');
+
 -- Tasks in motion: every step status.
 INSERT INTO tasks (id, project_id, title, description, priority, state, step_key, step_status, step_entered_at, entry_step_key, runner_id, created_by, created_by_user_id, state_changed_at, created_at, updated_at, ask_level, limit_cost_micros) VALUES
 (pg_temp.u(305), pg_temp.u(201), 'Return the number of open tasks in the health route', 'The route `/healthz` may carry a field `open_tasks`.', 'normal', 'active', 'ready', 'waiting', pg_temp.ago(25), 'research', NULL, 'user', pg_temp.u(101), pg_temp.ago(25), pg_temp.ago(60*5), pg_temp.ago(25), 'everything', NULL),

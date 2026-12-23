@@ -209,7 +209,10 @@ type Input struct {
 	AskLevel string
 	// CreatedByAgent and ParentNumber and SuggestionTarget say where the
 	// task came from.
-	CreatedByAgent   bool
+	CreatedByAgent bool
+	// CreatedBySystem says that windkraft filed the task because the default
+	// branch is red.
+	CreatedBySystem  bool
 	ParentNumber     int64
 	SuggestionTarget string
 
@@ -344,6 +347,8 @@ func prepare(in Input) view {
 		v.Origin = fmt.Sprintf("Created by an agent while it worked on task %d.", in.ParentNumber)
 	case in.CreatedByAgent:
 		v.Origin = "Created by an agent."
+	case in.CreatedBySystem:
+		v.Origin = "Created by windkraft because the default branch is red."
 	}
 
 	deps := make([]Dependency, len(in.Dependencies))

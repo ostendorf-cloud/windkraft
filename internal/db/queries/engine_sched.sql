@@ -69,6 +69,8 @@ FROM checks c
 JOIN tasks t ON t.id = c.task_id
 JOIN projects p ON p.id = t.project_id
 WHERE c.state = 'pending' AND c.sent_at IS NULL
+  -- A held merge waits for the default branch.
+  AND NOT (c.action = 'merge_pull_request' AND EXISTS (SELECT 1 FROM merge_held_tasks h WHERE h.task_id = c.task_id))
 ORDER BY c.id;
 
 -- name: ListPendingChecksOfRunner :many
@@ -77,6 +79,8 @@ FROM checks c
 JOIN tasks t ON t.id = c.task_id
 JOIN projects p ON p.id = t.project_id
 WHERE c.state = 'pending' AND c.runner_id = @runner_id
+  -- A held merge waits for the default branch.
+  AND NOT (c.action = 'merge_pull_request' AND EXISTS (SELECT 1 FROM merge_held_tasks h WHERE h.task_id = c.task_id))
 ORDER BY c.id;
 
 -- name: MarkCheckSent :exec
@@ -302,7 +306,8 @@ DELETE FROM push_subscriptions WHERE id = @id AND user_id = @user_id;
 DELETE FROM push_subscriptions WHERE id = @id;
 
 -- name: ListCheckingTasksWithoutCheck :many
-SELECT t.id, t.project_id, t.runner_id
+SELECT t.id, t.project_id, t.runner_id, t.step_key, t.workflow_revision_id, t.workflow_id,
+       EXISTS (SELECT 1 FROM merge_held_tasks h WHERE h.task_id = t.id) AS merge_held
 FROM tasks t
 WHERE t.state = 'active' AND t.step_status = 'checking'
   AND NOT EXISTS (SELECT 1 FROM checks c WHERE c.task_id = t.id AND c.state = 'pending')

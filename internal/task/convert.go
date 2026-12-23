@@ -182,6 +182,9 @@ func load(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (gen.Task, erro
 		}
 		out.RunnerName = &name
 	}
+	if out.MergeHeldSince, err = engine.MergeHeldSince(ctx, q, t); err != nil {
+		return gen.Task{}, err
+	}
 	if t.State == engine.StateActive {
 		names, err := q.GetRepeatingChecks(ctx, t.ID)
 		if err != nil && !db.IsNoRows(err) {

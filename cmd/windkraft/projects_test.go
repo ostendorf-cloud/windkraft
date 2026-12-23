@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -305,5 +306,48 @@ func TestProjectsListStillWorks(t *testing.T) {
 	res := run(t, env, "", "projects", "list")
 	if res.code != 0 || !strings.Contains(res.out, "shop-api") || !strings.Contains(res.out, "Blog") {
 		t.Errorf("code %d: %q %s", res.code, res.out, res.errOut)
+	}
+}
+
+func TestProjectsShowAndLiftAMergeHold(t *testing.T) {
+	t.Parallel()
+	f, env := newProjectsFake(t)
+	since := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	number := int64(7)
+	held := project(shopID, "shop-api")
+	held.DefaultBranchChecks = &gen.DefaultBranchChecks{
+		State: "red", CheckedAt: since, HeadSha: "aaaaaaa",
+		RedChecks: []gen.RedCheck{{Name: "test\x1b[2J", Url: "https://github.com/o/r/runs/1"}},
+		MergeHold: &gen.MergeHold{Since: since, RepairTaskNumber: &number},
+	}
+	lifted := 0
+	next := f.answer
+	f.answer = func(w http.ResponseWriter, r *http.Request) bool {
+		switch {
+		case r.URL.Path == "/v1/projects/"+shopID.String()+"/lift-merge-hold" && r.Method == http.MethodPost:
+			lifted++
+		case r.URL.Path == "/v1/projects" && r.Method == http.MethodGet:
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(gen.ProjectList{Items: []gen.Project{held}})
+			return true
+		case r.URL.Path != "/v1/projects/"+shopID.String():
+			return next(w, r)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(held)
+		return true
+	}
+	r := run(t, env, "", "projects", "show", "shop-api")
+	for _, want := range []string{"held since 2026-01-02T03:04:05Z", "repair task", "https://github.com/o/r/runs/1", "red"} {
+		if r.code != 0 || !strings.Contains(r.out, want) {
+			t.Errorf("show: %d, no %q in %s", r.code, want, r.out)
+		}
+	}
+	if strings.Contains(r.out, "\x1b") {
+		t.Error("the name of a check kept a control character")
+	}
+	r = run(t, env, "", "projects", "lift-merge-hold", "shop-api")
+	if r.code != 0 || lifted != 1 || !strings.Contains(r.out, "Lifted the merge hold of project shop-api") {
+		t.Errorf("lift: %d, %d, %s%s", r.code, lifted, r.out, r.errOut)
 	}
 }

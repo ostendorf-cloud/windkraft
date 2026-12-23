@@ -67,6 +67,23 @@ type Comment struct {
 	ByOrchestrator bool
 }
 
+type DefaultBranchCheck struct {
+	ProjectID      uuid.UUID
+	State          string
+	HeadSha        string
+	RedChecks      []byte
+	Error          string
+	CheckedAt      time.Time
+	HeldSince      *time.Time
+	LiftedAt       *time.Time
+	LiftedByUserID *uuid.UUID
+	LiftedChecks   []string
+	RepairTaskID   *uuid.UUID
+	RepairHeadSha  string
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+}
+
 type HeldTask struct {
 	TaskID uuid.UUID
 }
@@ -283,6 +300,11 @@ type LoginAttempt struct {
 	ExpiresAt    time.Time
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
+}
+
+type MergeHeldTask struct {
+	TaskID    uuid.UUID
+	HeldSince *time.Time
 }
 
 type Message struct {

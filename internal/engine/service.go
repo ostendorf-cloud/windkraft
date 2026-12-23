@@ -46,6 +46,9 @@ const (
 	// ReasonSecretCaught: a runner caught a secret. The person replaces a login.
 	// The notification may have no task.
 	ReasonSecretCaught = "secret_caught"
+	// ReasonDefaultBranchRed: the default branch of a project is red and its
+	// merges are held. The notification is about the repair task.
+	ReasonDefaultBranchRed = "default_branch_red"
 )
 
 // Level says how urgent an item is that needs a person. It decides when the
@@ -149,6 +152,8 @@ type Service struct {
 	now           func() time.Time
 	newID         func() uuid.UUID
 	wake          chan struct{}
+	// merged is called after a merge of a project. It may be nil.
+	merged func(projectID uuid.UUID)
 	// alarms is the in-memory state of the threshold alarms of the scheduler.
 	alarms alarmState
 	// startedAt is when this process built the service.
@@ -162,6 +167,10 @@ type Service struct {
 // SetHub sets the hub after the service was built, because the hub needs the
 // reports of the service. Call it once, before the scheduler runs.
 func (s *Service) SetHub(h Hub) { s.hub = h }
+
+// SetMergeListener sets who hears of a merge the server sees. It never blocks.
+// Call it before the service is used.
+func (s *Service) SetMergeListener(f func(projectID uuid.UUID)) { s.merged = f }
 
 // NewService returns a service. A missing hub, bus or notifier is replaced by
 // one that does nothing.

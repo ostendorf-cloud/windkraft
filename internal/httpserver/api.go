@@ -123,6 +123,7 @@ func NewAPI(pool *pgxpool.Pool, authService *auth.Service, logger *slog.Logger, 
 	// The gate reads runs and budgets through the API, so it follows the options.
 	api.gate = orchestrator.NewGate(svc, workflows, api, api, logger)
 	api.orchestratorHandlers = orchestrator.NewHandlers(api.gate)
+	api.SetDefaultBranch(svc.LiftMergeHold, svc.BranchChanged)
 	api.runnerHandlers.SetDeleter(svc)
 	api.hostHandlers.SetDeleter(svc)
 	api.SetLoginStore(api.loginHandlers)

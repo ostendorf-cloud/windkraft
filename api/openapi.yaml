@@ -579,6 +579,25 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Project" }
         default: { $ref: "#/components/responses/Problem" }
+  /projects/{project_id}/lift-merge-hold:
+    parameters:
+      - { $ref: "#/components/parameters/ProjectId" }
+    post:
+      tags: [projects]
+      operationId: liftMergeHold
+      summary: Lift the merge hold of a project
+      description: |
+        Lets the merges of the project go on although its default branch is red.
+        The lift covers the checks that are red now, until the branch is green.
+        A check with another name that turns red holds the merges again. Without
+        a hold, and for a lifted hold, the answer is `invalid_state`.
+      responses:
+        "200":
+          description: The project.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+        default: { $ref: "#/components/responses/Problem" }
   /projects/{project_id}/board:
     parameters:
       - { $ref: "#/components/parameters/ProjectId" }
@@ -4277,6 +4296,57 @@ components:
           description: The level a new task of the project starts with. Changing it does not change existing tasks.
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+        default_branch_checks:
+          allOf:
+            - { $ref: "#/components/schemas/DefaultBranchChecks" }
+          type: object
+          nullable: true
+          description: |
+            The last look at the default branch. `null` when the server has no
+            GitHub App or did not look yet.
+    DefaultBranchState:
+      type: string
+      description: |
+        `red`: a check of the head commit failed. `pending`: none failed and one
+        still runs. `green`: every check passed. `unknown`: the commit has no
+        check run. `no_access`: the GitHub App is not installed on the
+        repository, so nothing is held.
+      enum: [red, pending, green, unknown, no_access]
+    DefaultBranchChecks:
+      type: object
+      required: [state, head_sha, checked_at, red_checks]
+      properties:
+        state: { $ref: "#/components/schemas/DefaultBranchState" }
+        head_sha: { type: string, description: The head commit of the last look. Empty without access. }
+        checked_at: { type: string, format: date-time }
+        error:
+          type: string
+          nullable: true
+          description: Why the last look got no answer. The state and the hold are those of the look before.
+        red_checks:
+          type: array
+          description: The failed checks. While a hold lasts they stay until the branch is green.
+          items: { $ref: "#/components/schemas/RedCheck" }
+        merge_hold:
+          allOf:
+            - { $ref: "#/components/schemas/MergeHold" }
+          type: object
+          nullable: true
+          description: Set while the merges are held, also after a lift.
+    RedCheck:
+      type: object
+      required: [name, url]
+      properties:
+        name: { type: string }
+        url: { type: string, description: "The page of the check run, or empty." }
+    MergeHold:
+      type: object
+      required: [since]
+      properties:
+        since: { type: string, format: date-time }
+        lifted_at: { type: string, format: date-time, nullable: true, description: Set when a person lifted the hold. Merges go on. }
+        repair_task_id: { type: string, format: uuid, nullable: true }
+        repair_task_number: { type: integer, format: int64, nullable: true }
     ProjectCreate:
       type: object
       required: [name, repository_url, workflow_id]
@@ -5026,8 +5096,9 @@ components:
         `user`: a person, also one who accepted an incoming item. `agent`: an
         agent step of another task, through `new_tasks` or `suggestions`.
         `source`: an incoming item whose rule started it by itself.
-        `orchestrator`: the orchestrator.
-      enum: [user, agent, source, orchestrator]
+        `orchestrator`: the orchestrator. `system`: windkraft itself, such as the
+        repair task of a red default branch.
+      enum: [user, agent, source, orchestrator, system]
     QuestionKind:
       type: string
       description: |
@@ -5338,6 +5409,11 @@ components:
               format: date-time
               nullable: true
               description: The check of this step waits for the API limit of GitHub until this time.
+            merge_held_since:
+              type: string
+              format: date-time
+              nullable: true
+              description: Set while the merge of the task is held because the default branch is red.
             pending_request:
               allOf:
                 - { $ref: "#/components/schemas/HumanRequest" }
@@ -6051,7 +6127,9 @@ components:
         `runner_not_ready`: a runner cannot prepare runs. It is about no task.
         `secret_caught`: a runner found a secret in a run; see `secret`.
         `grouped`: one push that stands for several notifications, see `count`.
-      enum: [human_step, needs_attention, done, runner_not_ready, secret_caught, grouped]
+        `default_branch_red`: the merges of a project are held; the task is the
+        repair task.
+      enum: [human_step, needs_attention, done, runner_not_ready, secret_caught, grouped, default_branch_red]
     NotificationSecret:
       type: object
       description: The secret a runner caught. It names the login to replace and never holds the value.
@@ -7247,10 +7325,11 @@ components:
         reason:
           type: string
           nullable: true
-          enum: [human_step, needs_attention, secret_caught, null]
+          enum: [human_step, needs_attention, secret_caught, default_branch_red, null]
           description: >-
             Why a person is needed. `null` for `task.done`. `secret_caught` comes with the event
-            `task.needs_person`, also for a run without a task.
+            `task.needs_person`, also for a run without a task. `default_branch_red` comes with
+            `task.needs_person` and the repair task.
         level:
           type: string
           nullable: true

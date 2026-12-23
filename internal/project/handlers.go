@@ -31,6 +31,15 @@ type Handlers struct {
 	onSwitched func(ctx context.Context, projectID uuid.UUID) error
 	logger     *slog.Logger
 	bus        events.Bus
+	// lift and branchChanged are the engine. Both may be nil.
+	lift          func(ctx context.Context, projectID, userID uuid.UUID) error
+	branchChanged func(projectID uuid.UUID)
+}
+
+// SetDefaultBranch sets the functions of the engine: lift lifts a merge hold,
+// changed looks at the default branch of a project again.
+func (h *Handlers) SetDefaultBranch(lift func(ctx context.Context, projectID, userID uuid.UUID) error, changed func(uuid.UUID)) {
+	h.lift, h.branchChanged = lift, changed
 }
 
 // NewHandlers returns the handlers on a pool.
@@ -147,6 +156,9 @@ func (h *Handlers) ListProjects(ctx context.Context, req gen.ListProjectsRequest
 	for _, r := range rows {
 		items = append(items, toAPI(r, runners[r.ID]))
 	}
+	if err := fillDefaultBranch(ctx, q, items); err != nil {
+		return nil, err
+	}
 	return gen.ListProjects200JSONResponse{Items: items, NextCursor: next}, nil
 }
 
@@ -207,7 +219,11 @@ func (h *Handlers) GetProject(ctx context.Context, req gen.GetProjectRequestObje
 	if err != nil {
 		return nil, err
 	}
-	return gen.GetProject200JSONResponse(toAPI(row, runners[row.ID])), nil
+	out := []gen.Project{toAPI(row, runners[row.ID])}
+	if err := fillDefaultBranch(ctx, q, out); err != nil {
+		return nil, err
+	}
+	return gen.GetProject200JSONResponse(out[0]), nil
 }
 
 // UpdateProject changes the given fields. Archiving and a new repository need
@@ -215,7 +231,7 @@ func (h *Handlers) GetProject(ctx context.Context, req gen.GetProjectRequestObje
 func (h *Handlers) UpdateProject(ctx context.Context, req gen.UpdateProjectRequestObject) (gen.UpdateProjectResponseObject, error) {
 	body := req.Body
 	var out gen.Project
-	switched := false
+	switched, moved := false, false
 	err := db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
 		current, err := q.GetProjectForUpdate(ctx, req.ProjectId)
 		if db.IsNoRows(err) {
@@ -295,7 +311,18 @@ func (h *Handlers) UpdateProject(ctx context.Context, req gen.UpdateProjectReque
 		if err != nil {
 			return err
 		}
-		out = toAPI(row, runners[row.ID])
+		// What was seen of another branch, or of an archived project, holds nothing.
+		moved = row.RepositoryUrl != current.RepositoryUrl || row.DefaultBranch != current.DefaultBranch || row.Archived != current.Archived
+		if moved {
+			if _, err := q.DeleteDefaultBranchCheck(ctx, row.ID); err != nil {
+				return fmt.Errorf("forget the default branch: %w", err)
+			}
+		}
+		updated := []gen.Project{toAPI(row, runners[row.ID])}
+		if err := fillDefaultBranch(ctx, q, updated); err != nil {
+			return err
+		}
+		out = updated[0]
 		return nil
 	})
 	if err != nil {
@@ -305,6 +332,9 @@ func (h *Handlers) UpdateProject(ctx context.Context, req gen.UpdateProjectReque
 		if err := h.onSwitched(ctx, out.Id); err != nil {
 			h.logger.ErrorContext(ctx, "check the steps of the tasks", "project_id", out.Id, "error", err)
 		}
+	}
+	if moved && h.branchChanged != nil {
+		h.branchChanged(out.Id)
 	}
 	h.bus.Publish(events.Event{Kind: events.KindProject, ID: out.Id, ProjectID: &out.Id})
 	return gen.UpdateProject200JSONResponse(out), nil
