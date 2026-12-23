@@ -141,6 +141,10 @@ func (unimplemented) ReplaceBudgets(context.Context, gen.ReplaceBudgetsRequestOb
 	return nil, ErrNotImplemented
 }
 
+func (unimplemented) CloseCaughtSecret(context.Context, gen.CloseCaughtSecretRequestObject) (gen.CloseCaughtSecretResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
 func (unimplemented) ListInbox(context.Context, gen.ListInboxRequestObject) (gen.ListInboxResponseObject, error) {
 	return nil, ErrNotImplemented
 }

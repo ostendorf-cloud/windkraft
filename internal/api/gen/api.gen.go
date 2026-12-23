@@ -265,6 +265,24 @@ func (e CancelReason) Valid() bool {
 	}
 }
 
+// Defines values for CaughtSecretResolution.
+const (
+	NotALogin CaughtSecretResolution = "not_a_login"
+	Replaced  CaughtSecretResolution = "replaced"
+)
+
+// Valid indicates whether the value is a known member of the CaughtSecretResolution enum.
+func (e CaughtSecretResolution) Valid() bool {
+	switch e {
+	case NotALogin:
+		return true
+	case Replaced:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CheckAction.
 const (
 	MergePullRequest CheckAction = "merge_pull_request"
@@ -685,6 +703,7 @@ func (e HumanKind) Valid() bool {
 // Defines values for InboxItemKind.
 const (
 	InboxKindProposal InboxItemKind = "proposal"
+	InboxKindSecret   InboxItemKind = "secret"
 	InboxKindTask     InboxItemKind = "task"
 )
 
@@ -692,6 +711,8 @@ const (
 func (e InboxItemKind) Valid() bool {
 	switch e {
 	case InboxKindProposal:
+		return true
+	case InboxKindSecret:
 		return true
 	case InboxKindTask:
 		return true
@@ -705,6 +726,7 @@ const (
 	InboxReasonHumanStep      InboxReason = "human_step"
 	InboxReasonNeedsAttention InboxReason = "needs_attention"
 	InboxReasonProposal       InboxReason = "proposal"
+	InboxReasonSecretCaught   InboxReason = "secret_caught"
 )
 
 // Valid indicates whether the value is a known member of the InboxReason enum.
@@ -715,6 +737,8 @@ func (e InboxReason) Valid() bool {
 	case InboxReasonNeedsAttention:
 		return true
 	case InboxReasonProposal:
+		return true
+	case InboxReasonSecretCaught:
 		return true
 	default:
 		return false
@@ -931,30 +955,6 @@ func (e NotificationReason) Valid() bool {
 	case NotificationReasonRunnerNotReady:
 		return true
 	case NotificationReasonSecretCaught:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for NotificationSecretSource.
-const (
-	NotificationSecretSourceGithubLogin NotificationSecretSource = "github_login"
-	NotificationSecretSourcePattern     NotificationSecretSource = "pattern"
-	NotificationSecretSourceRunnerToken NotificationSecretSource = "runner_token"
-	NotificationSecretSourceVariable    NotificationSecretSource = "variable"
-)
-
-// Valid indicates whether the value is a known member of the NotificationSecretSource enum.
-func (e NotificationSecretSource) Valid() bool {
-	switch e {
-	case NotificationSecretSourceGithubLogin:
-		return true
-	case NotificationSecretSourcePattern:
-		return true
-	case NotificationSecretSourceRunnerToken:
-		return true
-	case NotificationSecretSourceVariable:
 		return true
 	default:
 		return false
@@ -2470,6 +2470,30 @@ func (e RunnerWelcomeType) Valid() bool {
 	}
 }
 
+// Defines values for SecretSource.
+const (
+	SecretSourceGithubLogin SecretSource = "github_login"
+	SecretSourcePattern     SecretSource = "pattern"
+	SecretSourceRunnerToken SecretSource = "runner_token"
+	SecretSourceVariable    SecretSource = "variable"
+)
+
+// Valid indicates whether the value is a known member of the SecretSource enum.
+func (e SecretSource) Valid() bool {
+	switch e {
+	case SecretSourceGithubLogin:
+		return true
+	case SecretSourcePattern:
+		return true
+	case SecretSourceRunnerToken:
+		return true
+	case SecretSourceVariable:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SignInProgress.
 const (
 	SignInProgressCanceled  SignInProgress = "canceled"
@@ -3602,6 +3626,35 @@ type BudgetUpdate struct {
 // CancelReason Why a task was canceled or rejected.
 type CancelReason string
 
+// CaughtSecret A caught secret nobody has closed. It names the login to replace and never holds the value.
+type CaughtSecret struct {
+	CaughtAt time.Time `json:"caught_at"`
+
+	// Name The name of the variable, or the kind of token of a `pattern`. Empty for the other sources.
+	//
+	// Example: DB_PASSWORD
+	Name string `json:"name"`
+
+	// Runner The name of the runner.
+	//
+	// Example: build-01
+	Runner string `json:"runner"`
+
+	// Source `github_login`: the login of `gh` on the runner. `runner_token`: the token of the runner. `variable`: a variable of the runner. `pattern`: something that looks like a token, from a login windkraft does not know.
+	Source SecretSource `json:"source"`
+}
+
+// CaughtSecretClose defines model for CaughtSecretClose.
+type CaughtSecretClose struct {
+	// Resolution `replaced`: the login was replaced. `not_a_login`: what a `pattern`
+	// matched is not a real login.
+	Resolution CaughtSecretResolution `json:"resolution"`
+}
+
+// CaughtSecretResolution `replaced`: the login was replaced. `not_a_login`: what a `pattern`
+// matched is not a real login.
+type CaughtSecretResolution string
+
 // CheckAction `wait_for_ci`: waits until the checks of the pull request end.
 // `merge_pull_request`: squash merges the pull request.
 // `wait_for_merge`: waits until somebody merged it.
@@ -4164,13 +4217,15 @@ type InboxItem struct {
 	Audience  AttentionAudience `json:"audience"`
 	HumanKind *HumanKind        `json:"human_kind"`
 
-	// Id The ID of the task, or of the entry of a proposal.
+	// Id The ID of the task, of the entry of a proposal, or of the caught secret.
 	Id   openapi_types.UUID `json:"id"`
 	Kind InboxItemKind      `json:"kind"`
 
 	// OpenProposals How many open proposals this item stands for.
-	OpenProposals int     `json:"open_proposals"`
-	ProjectName   *string `json:"project_name"`
+	OpenProposals int `json:"open_proposals"`
+
+	// ProjectName The project of the task. `null` without a task.
+	ProjectName *string `json:"project_name"`
 
 	// Proposal Set for the kind `proposal`.
 	Proposal *OrchestratorLogEntry `json:"proposal"`
@@ -4178,9 +4233,13 @@ type InboxItem struct {
 	// Reason `human_step`: read the task for its `pending_request`.
 	// `needs_attention`: see `task.attention_reason`.
 	// `proposal`: the orchestrator proposes an action, see `proposal`.
+	// `secret_caught`: a runner caught a secret; see `secret`.
 	Reason InboxReason `json:"reason"`
 
-	// Task Null for a proposal without a task.
+	// Secret Set for `kind` `secret`, `null` otherwise.
+	Secret *CaughtSecret `json:"secret"`
+
+	// Task Null for a proposal without a task and for a secret that a run without a task printed.
 	Task         *TaskSummary `json:"task"`
 	WaitingSince time.Time    `json:"waiting_since"`
 }
@@ -4200,6 +4259,7 @@ type InboxList struct {
 // InboxReason `human_step`: read the task for its `pending_request`.
 // `needs_attention`: see `task.attention_reason`.
 // `proposal`: the orchestrator proposes an action, see `proposal`.
+// `secret_caught`: a runner caught a secret; see `secret`.
 type InboxReason string
 
 // IncomingItem One issue of a source. The text is untrusted data. A client shows it as plain text.
@@ -4621,8 +4681,8 @@ type NotificationPreferences struct {
 	QuietHours *QuietHours `json:"quiet_hours"`
 }
 
-// NotificationReason Why a notification was sent. `human_step` and `needs_attention` are
-// the reasons of `InboxReason`. `done`: the task is done.
+// NotificationReason Why a notification was sent. `human_step`, `needs_attention` and
+// `secret_caught` are the reasons of `InboxReason`. `done`: the task is done.
 // `runner_not_ready`: a runner cannot prepare runs. It is about no task.
 // `secret_caught`: a runner found a secret in a run; see `secret`.
 // `proposal`: the orchestrator proposes an action. It may be about no task.
@@ -4644,11 +4704,8 @@ type NotificationSecret struct {
 	Runner string `json:"runner"`
 
 	// Source `github_login`: the login of `gh` on the runner. `runner_token`: the token of the runner. `variable`: a variable of the runner. `pattern`: something that looks like a token, from a login windkraft does not know.
-	Source NotificationSecretSource `json:"source"`
+	Source SecretSource `json:"source"`
 }
-
-// NotificationSecretSource `github_login`: the login of `gh` on the runner. `runner_token`: the token of the runner. `variable`: a variable of the runner. `pattern`: something that looks like a token, from a login windkraft does not know.
-type NotificationSecretSource string
 
 // NotificationWebhookPayload The JSON body of a call to the webhook of a user. The call is a POST with
 // `Content-Type: application/json`, `User-Agent: windkraft-notify`,
@@ -5505,8 +5562,8 @@ type PushPayload struct {
 	Level  *NotificationLevel `json:"level,omitempty"`
 	Locale string             `json:"locale"`
 
-	// Reason Why a notification was sent. `human_step` and `needs_attention` are
-	// the reasons of `InboxReason`. `done`: the task is done.
+	// Reason Why a notification was sent. `human_step`, `needs_attention` and
+	// `secret_caught` are the reasons of `InboxReason`. `done`: the task is done.
 	// `runner_not_ready`: a runner cannot prepare runs. It is about no task.
 	// `secret_caught`: a runner found a secret in a run; see `secret`.
 	// `proposal`: the orchestrator proposes an action. It may be about no task.
@@ -6961,6 +7018,9 @@ type Scheduler struct {
 type SchedulerUpdate struct {
 	Paused bool `json:"paused"`
 }
+
+// SecretSource `github_login`: the login of `gh` on the runner. `runner_token`: the token of the runner. `variable`: a variable of the runner. `pattern`: something that looks like a token, from a login windkraft does not know.
+type SecretSource string
 
 // Session One agent session per task and step. Sessions end when the task is done, canceled or rebound.
 // A session of an initiative is one turn of its conversation: it has no task. A session of a message is the sorting of that message: it has neither a task nor an initiative.
@@ -9019,6 +9079,9 @@ type ConfirmHostKeyJSONRequestBody = HostKeyConfirm
 // StartHostOperationJSONRequestBody defines body for StartHostOperation for application/json ContentType.
 type StartHostOperationJSONRequestBody = HostOperationStart
 
+// CloseCaughtSecretJSONRequestBody defines body for CloseCaughtSecret for application/json ContentType.
+type CloseCaughtSecretJSONRequestBody = CaughtSecretClose
+
 // CreateInitiativeJSONRequestBody defines body for CreateInitiative for application/json ContentType.
 type CreateInitiativeJSONRequestBody = CreateInitiative
 
@@ -9225,6 +9288,9 @@ type ServerInterface interface {
 	// AcknowledgeAllInboxDone Mark all finished tasks as seen
 	// (POST /inbox/done/acknowledge)
 	AcknowledgeAllInboxDone(w http.ResponseWriter, r *http.Request)
+	// CloseCaughtSecret Close a caught secret
+	// (POST /inbox/secrets/{secret_id}/close)
+	CloseCaughtSecret(w http.ResponseWriter, r *http.Request, secretId openapi_types.UUID)
 	// ListIncomingItems List incoming items
 	// (GET /incoming)
 	ListIncomingItems(w http.ResponseWriter, r *http.Request, params ListIncomingItemsParams)
@@ -10527,6 +10593,32 @@ func (siw *ServerInterfaceWrapper) AcknowledgeAllInboxDone(w http.ResponseWriter
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AcknowledgeAllInboxDone(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CloseCaughtSecret operation middleware
+func (siw *ServerInterfaceWrapper) CloseCaughtSecret(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "secret_id" -------------
+	var secretId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "secret_id", r.PathValue("secret_id"), &secretId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "secret_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CloseCaughtSecret(w, r, secretId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -15151,6 +15243,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/inbox", wrapper.ListInbox)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/inbox/done", wrapper.ListInboxDone)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/inbox/done/acknowledge", wrapper.AcknowledgeAllInboxDone)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/inbox/secrets/{secret_id}/close", wrapper.CloseCaughtSecret)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/sessions", wrapper.ListSessions)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/sessions/{session_id}", wrapper.GetSession)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/runs/{run_id}/stop", wrapper.StopRun)
@@ -16190,6 +16283,40 @@ type AcknowledgeAllInboxDonedefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response AcknowledgeAllInboxDonedefaultApplicationProblemPlusJSONResponse) VisitAcknowledgeAllInboxDoneResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CloseCaughtSecretRequestObject struct {
+	SecretId openapi_types.UUID `json:"secret_id"`
+	Body     *CloseCaughtSecretJSONRequestBody
+}
+
+type CloseCaughtSecretResponseObject interface {
+	VisitCloseCaughtSecretResponse(w http.ResponseWriter) error
+}
+
+type CloseCaughtSecret204Response struct {
+}
+
+func (response CloseCaughtSecret204Response) VisitCloseCaughtSecretResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type CloseCaughtSecretdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response CloseCaughtSecretdefaultApplicationProblemPlusJSONResponse) VisitCloseCaughtSecretResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -21538,6 +21665,9 @@ type StrictServerInterface interface {
 	// AcknowledgeAllInboxDone Mark all finished tasks as seen
 	// (POST /inbox/done/acknowledge)
 	AcknowledgeAllInboxDone(ctx context.Context, request AcknowledgeAllInboxDoneRequestObject) (AcknowledgeAllInboxDoneResponseObject, error)
+	// CloseCaughtSecret Close a caught secret
+	// (POST /inbox/secrets/{secret_id}/close)
+	CloseCaughtSecret(ctx context.Context, request CloseCaughtSecretRequestObject) (CloseCaughtSecretResponseObject, error)
 	// ListIncomingItems List incoming items
 	// (GET /incoming)
 	ListIncomingItems(ctx context.Context, request ListIncomingItemsRequestObject) (ListIncomingItemsResponseObject, error)
@@ -22630,6 +22760,39 @@ func (sh *strictHandler) AcknowledgeAllInboxDone(w http.ResponseWriter, r *http.
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(AcknowledgeAllInboxDoneResponseObject); ok {
 		if err := validResponse.VisitAcknowledgeAllInboxDoneResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CloseCaughtSecret operation middleware
+func (sh *strictHandler) CloseCaughtSecret(w http.ResponseWriter, r *http.Request, secretId openapi_types.UUID) {
+	var request CloseCaughtSecretRequestObject
+
+	request.SecretId = secretId
+
+	var body CloseCaughtSecretJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CloseCaughtSecret(ctx, request.(CloseCaughtSecretRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CloseCaughtSecret")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CloseCaughtSecretResponseObject); ok {
+		if err := validResponse.VisitCloseCaughtSecretResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

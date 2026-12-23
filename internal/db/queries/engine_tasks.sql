@@ -297,8 +297,9 @@ FROM runs r
 JOIN sessions s ON s.id = r.session_id
 WHERE r.id = @run_id;
 
--- The keys of one page of the inbox: what waits, tasks and open proposals of the
--- orchestrator in one order. A proposal on a task that waits for a person
+-- The keys of one page of the inbox: what waits, tasks, open proposals of the
+-- orchestrator and open caught secrets in one order. A caught secret ranks as
+-- urgent and waits for a person. A proposal on a task that waits for a person
 -- already adds no row: the row of the task stands for it.
 -- name: ListInbox :many
 SELECT items.kind::text AS kind, items.id::uuid AS id, items.place::int AS place, items.since::timestamptz AS since
@@ -321,6 +322,10 @@ FROM (
     WHERE l.state = 'proposed' AND @proposals::boolean AND @audience::text IN ('all', 'person')
       AND NOT COALESCE((t.state = 'needs_attention' OR (t.state = 'active' AND t.step_status = 'waiting_for_person'))
                        AND t.attention_audience = 'person', false)
+    UNION ALL
+    SELECT 'secret', s.id, -1, s.caught_at
+    FROM caught_secrets s
+    WHERE s.closed_at IS NULL AND @secrets::boolean AND @audience::text IN ('all', 'person')
 ) items
 WHERE (items.place, items.since, items.id) > (@after_place::int, @after_since::timestamptz, @after_id::uuid)
 ORDER BY items.place, items.since, items.id
@@ -336,7 +341,10 @@ SELECT ((SELECT count(*)
          LEFT JOIN tasks t ON t.id = l.task_id
          WHERE l.state = 'proposed' AND @proposals::boolean AND @audience::text IN ('all', 'person')
            AND NOT COALESCE((t.state = 'needs_attention' OR (t.state = 'active' AND t.step_status = 'waiting_for_person'))
-                            AND t.attention_audience = 'person', false)))::bigint AS items;
+                            AND t.attention_audience = 'person', false))
+      + (SELECT count(*)
+         FROM caught_secrets
+         WHERE closed_at IS NULL AND @secrets::boolean AND @audience::text IN ('all', 'person')))::bigint AS items;
 
 -- The tasks of a page of the inbox. open_proposals counts what the row of a
 -- task that waits for a person stands for besides itself.
@@ -359,6 +367,25 @@ WHERE t.id = ANY(@ids::uuid[])
 SELECT id FROM tasks
 WHERE attention_audience = 'orchestrator'
   AND (state = 'needs_attention' OR (state = 'active' AND step_status = 'waiting_for_person'));
+
+-- The caught secrets of a page of the inbox.
+-- name: ListInboxSecrets :many
+SELECT c.id, c.task_id, c.source, c.name, r.name AS runner, c.caught_at
+FROM caught_secrets c
+JOIN runners r ON r.id = c.runner_id
+WHERE c.id = ANY(@ids::uuid[]) AND c.closed_at IS NULL;
+
+-- name: GetCaughtSecretForUpdate :one
+SELECT c.source, c.task_id, c.closed_at, t.project_id
+FROM caught_secrets c
+LEFT JOIN tasks t ON t.id = c.task_id
+WHERE c.id = @id
+FOR UPDATE OF c;
+
+-- name: CloseCaughtSecret :exec
+UPDATE caught_secrets
+SET closed_at = now(), closed_by_user_id = @user_id::uuid, resolution = @resolution::text, updated_at = now()
+WHERE id = @id;
 
 -- name: ListInboxDone :many
 SELECT t.id, t.number, t.project_id, t.title, t.priority, t.state, t.step_key, t.step_status, t.current_run_id,

@@ -132,7 +132,7 @@ func TestInbox(t *testing.T) {
 					t.Errorf("human item = %+v", it)
 				}
 			}
-			if *it.ProjectName != "shop" || it.WaitingSince.IsZero() {
+			if it.ProjectName == nil || *it.ProjectName != "shop" || it.WaitingSince.IsZero() {
 				t.Errorf("item = %+v", it)
 			}
 		}

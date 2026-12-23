@@ -402,12 +402,29 @@
     "reason": {
       "human_step": "Wartet auf deine Antwort",
       "needs_attention": "Braucht Aufmerksamkeit",
-      "proposal": "Vorschlag des Orchestrators"
+      "proposal": "Vorschlag des Orchestrators",
+      "secret_caught": "Ein Geheimnis wurde abgefangen"
     },
     "empty": {
       "title": "Nichts wartet auf dich",
       "text": "Keine Aufgabe und kein Vorschlag braucht deine Entscheidung oder Aktion.",
       "action": "Aufgaben öffnen"
+    },
+    "secret": {
+      "replaced": "Login ersetzt",
+      "notALogin": "Kein echter Login",
+      "title": {
+        "github_login": "GitHub-Login von {runner}",
+        "runner_token": "Token des Runners {runner}",
+        "variable": "Variable {name} von {runner}",
+        "pattern": "Möglicher Fund ({name}) auf {runner}"
+      },
+      "text": {
+        "github_login": "Widerrufe das Token auf GitHub und melde dich auf dem Runner neu an. Wenn windkraft den Login für die Hosts speichert, ersetze ihn auch dort.",
+        "runner_token": "Erzeuge ein neues Token für den Runner und hinterlege es auf seinem Host.",
+        "variable": "Erzeuge dort, wo der Login herkommt, einen neuen Wert und setze ihn für den Runner-Dienst.",
+        "pattern": "windkraft kennt diesen Login nicht. Ersetze ihn, wenn er echt ist."
+      }
     },
     "proposes": "Der Orchestrator schlägt etwas vor",
     "proposal": {

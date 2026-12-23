@@ -44,20 +44,21 @@ func (a *app) printPosition(t gen.Task) {
 
 // --- tasks list --attention ---
 
-// tasksAttention lists the waiting tasks and open proposals across all projects.
+// tasksAttention lists the waiting tasks, open proposals and caught secrets
+// across all projects.
 func (a *app) tasksAttention(ctx context.Context, project string, limit int, audience string) error {
 	c, err := a.client()
 	if err != nil {
 		return err
 	}
 	fetch := limit
-	var projectID string
+	var pid uuid.UUID
 	if project != "" {
 		p, err := c.FindProject(ctx, project)
 		if err != nil {
 			return err
 		}
-		projectID = p.Id.String()
+		pid = p.Id
 		// The limit applies after the filter, so read the whole inbox.
 		fetch = math.MaxInt
 	}
@@ -65,8 +66,8 @@ func (a *app) tasksAttention(ctx context.Context, project string, limit int, aud
 	if err != nil {
 		return err
 	}
-	if projectID != "" {
-		items = slices.DeleteFunc(items, func(i gen.InboxItem) bool { return i.Task == nil || i.Task.ProjectId.String() != projectID })
+	if pid != uuid.Nil {
+		items = slices.DeleteFunc(items, func(i gen.InboxItem) bool { return !cli.InProject(i, pid) })
 	}
 	if len(items) > limit {
 		items = items[:limit]
@@ -87,12 +88,20 @@ func (a *app) tasksAttention(ctx context.Context, project string, limit int, aud
 			if g := t.PriorityGroup; g != nil {
 				group = strconv.Itoa(g.Number)
 			}
+			// A server without caught secrets and proposals sends no ID of the item.
+			if i.Id == uuid.Nil {
+				id = t.Id.String()
+			}
 		}
 		if i.ProjectName != nil {
 			project = *i.ProjectName
 		}
 		if p := i.Proposal; p != nil {
 			title = strings.TrimSpace(title + " (" + p.Reason + ")")
+		}
+		if i.Secret != nil {
+			// A caught secret ranks as urgent, whatever its task has.
+			priority, group, title = string(gen.PriorityUrgent), "-", cli.SecretText(*i.Secret)
 		}
 		proposals = proposals || i.Proposal != nil || i.OpenProposals > 0
 		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", number, id, oneLine(project), priority, group, i.Audience,
@@ -114,6 +123,8 @@ func inboxReason(i gen.InboxItem) string {
 	switch {
 	case i.Proposal != nil:
 		return out + "/" + oneLine(i.Proposal.Operation)
+	case i.Secret != nil:
+		return out + "/" + oneLine(string(i.Secret.Source))
 	case i.Reason == gen.InboxReasonHumanStep && i.HumanKind != nil:
 		out += "/" + oneLine(string(*i.HumanKind))
 	case i.Reason == gen.InboxReasonNeedsAttention && i.Task != nil && i.Task.AttentionReason != nil:

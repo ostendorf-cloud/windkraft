@@ -1992,19 +1992,20 @@ export interface paths {
         /**
          * List what waits for a person or the orchestrator
          * @description Returns the tasks that wait on a human step, the tasks in
-         *     `needs_attention` and the open proposals of the orchestrator.
-         *     Ordered by the place from the priority group of the project and the
-         *     priority of the task, then longest waiting. A task with the priority
-         *     `urgent` stands first. A proposal stands with its task, and one without a
-         *     task as a task with the priority `normal` of a project without a group.
-         *     Without priority groups the order is the priority, then longest waiting.
-         *     `total` is the number of
-         *     matching items. An omitted audience includes both. `audience` says who
-         *     acts next: `person` or `orchestrator`. Proposals wait for a person. A
-         *     proposal on a task that waits for a person already adds no item: the
-         *     item of the task counts it in `open_proposals`. A request with the
-         *     token of a run gets no proposals. Finished tasks stand under
-         *     `/inbox/done`.
+         *     `needs_attention`, the open proposals of the orchestrator and the caught
+         *     secrets nobody has closed. Ordered by the place from the priority group
+         *     of the project and the priority of the task, then longest waiting. A
+         *     task with the priority `urgent` stands first. A proposal stands with its
+         *     task, and one without a task as a task with the priority `normal` of a
+         *     project without a group. A caught secret stands with the `urgent` tasks
+         *     and waits since it was caught. Without priority groups the order is the
+         *     priority, then longest waiting. `total` is the number of matching items.
+         *     An omitted audience includes both. `audience` says who acts next:
+         *     `person` or `orchestrator`. Proposals and caught secrets wait for a
+         *     person. A proposal on a task that waits for a person already adds no
+         *     item: the item of the task counts it in `open_proposals`. A request with
+         *     the token of a run gets no proposals and no caught secrets. Finished
+         *     tasks stand under `/inbox/done`.
          */
         get: operations["listInbox"];
         put?: never;
@@ -2051,6 +2052,33 @@ export interface paths {
          * @description Takes every finished task out of the list `GET /inbox/done`.
          */
         post: operations["acknowledgeAllInboxDone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/inbox/secrets/{secret_id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                secret_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Close a caught secret
+         * @description Takes the item out of `GET /inbox`: the login was replaced, or what a
+         *     `pattern` matched is not a real login. The task does not change. It
+         *     cannot be undone. Only a session may call it: a call with a token is
+         *     answered with `session_required`. A closed item is answered with
+         *     `invalid_state`. `not_a_login` for another source than `pattern` is
+         *     answered with `validation_failed` on `resolution`.
+         */
+        post: operations["closeCaughtSecret"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5241,12 +5269,13 @@ export interface components {
          * @description `human_step`: read the task for its `pending_request`.
          *     `needs_attention`: see `task.attention_reason`.
          *     `proposal`: the orchestrator proposes an action, see `proposal`.
+         *     `secret_caught`: a runner caught a secret; see `secret`.
          * @enum {string}
          */
-        InboxReason: "human_step" | "needs_attention" | "proposal";
+        InboxReason: "human_step" | "needs_attention" | "proposal" | "secret_caught";
         /**
-         * @description Why a notification was sent. `human_step` and `needs_attention` are
-         *     the reasons of `InboxReason`. `done`: the task is done.
+         * @description Why a notification was sent. `human_step`, `needs_attention` and
+         *     `secret_caught` are the reasons of `InboxReason`. `done`: the task is done.
          *     `runner_not_ready`: a runner cannot prepare runs. It is about no task.
          *     `secret_caught`: a runner found a secret in a run; see `secret`.
          *     `proposal`: the orchestrator proposes an action. It may be about no task.
@@ -5256,13 +5285,14 @@ export interface components {
          * @enum {string}
          */
         NotificationReason: "human_step" | "needs_attention" | "done" | "runner_not_ready" | "secret_caught" | "proposal" | "grouped" | "default_branch_red";
+        /**
+         * @description `github_login`: the login of `gh` on the runner. `runner_token`: the token of the runner. `variable`: a variable of the runner. `pattern`: something that looks like a token, from a login windkraft does not know.
+         * @enum {string}
+         */
+        SecretSource: "github_login" | "runner_token" | "variable" | "pattern";
         /** @description The secret a runner caught. It names the login to replace and never holds the value. */
         NotificationSecret: {
-            /**
-             * @description `github_login`: the login of `gh` on the runner. `runner_token`: the token of the runner. `variable`: a variable of the runner. `pattern`: something that looks like a token, from a login windkraft does not know.
-             * @enum {string}
-             */
-            source: "github_login" | "runner_token" | "variable" | "pattern";
+            source: components["schemas"]["SecretSource"];
             /**
              * @description The name of the variable, or the kind of token of a `pattern`. Empty for the other sources.
              * @example DB_PASSWORD
@@ -5274,18 +5304,46 @@ export interface components {
              */
             runner: string;
         };
+        /** @description A caught secret nobody has closed. It names the login to replace and never holds the value. */
+        CaughtSecret: {
+            source: components["schemas"]["SecretSource"];
+            /**
+             * @description The name of the variable, or the kind of token of a `pattern`. Empty for the other sources.
+             * @example DB_PASSWORD
+             */
+            name: string;
+            /**
+             * @description The name of the runner.
+             * @example build-01
+             */
+            runner: string;
+            /** Format: date-time */
+            caught_at: string;
+        };
+        /**
+         * @description `replaced`: the login was replaced. `not_a_login`: what a `pattern`
+         *     matched is not a real login.
+         * @enum {string}
+         */
+        CaughtSecretResolution: "replaced" | "not_a_login";
+        CaughtSecretClose: {
+            resolution: components["schemas"]["CaughtSecretResolution"];
+        };
         InboxItem: {
             /**
              * Format: uuid
-             * @description The ID of the task, or of the entry of a proposal.
+             * @description The ID of the task, of the entry of a proposal, or of the caught secret.
              */
             id: string;
             /** @enum {string} */
-            kind: "task" | "proposal";
+            kind: "task" | "proposal" | "secret";
             audience: components["schemas"]["AttentionAudience"];
-            /** @description Null for a proposal without a task. */
+            /** @description Null for a proposal without a task and for a secret that a run without a task printed. */
             task: components["schemas"]["TaskSummary"] | null;
+            /** @description The project of the task. `null` without a task. */
             project_name: string | null;
+            /** @description Set for `kind` `secret`, `null` otherwise. */
+            secret: components["schemas"]["CaughtSecret"] | null;
             /** @description Set for the kind `proposal`. */
             proposal: components["schemas"]["OrchestratorLogEntry"] | null;
             /** @description How many open proposals this item stands for. */
@@ -10449,6 +10507,36 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description All finished tasks are marked as seen. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    closeCaughtSecret: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                secret_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "resolution": "replaced"
+                 *     }
+                 */
+                "application/json": components["schemas"]["CaughtSecretClose"];
+            };
+        };
+        responses: {
+            /** @description The item is closed. */
             204: {
                 headers: {
                     [name: string]: unknown;

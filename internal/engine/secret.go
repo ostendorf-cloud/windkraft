@@ -25,11 +25,11 @@ const (
 	sourceVariable    = "variable"
 )
 
-// SecretCaught writes the comment on the task of the run and tells a person
-// which login to replace. The token of a run ends with the run, so it needs no
-// notification: nobody has anything to do. A run of a chat, of the sorting or of
-// a round of opinions has no task, and gets the notification alone. The state of the task does not
-// change.
+// SecretCaught writes the comment on the task of the run, puts an item into the
+// inbox and tells a person which login to replace. The token of a run ends with
+// the run, so it needs no item and no notification: nobody has anything to do. A
+// run of a chat, of the sorting or of a round of opinions has no task, and gets
+// no comment. The state of the task does not change.
 func (r *ReportsHandler) SecretCaught(ctx context.Context, runnerID, runID uuid.UUID, caught SecretCatch) error {
 	s := r.s
 	return s.Do(ctx, func(tx *Tx) error {
@@ -53,12 +53,18 @@ func (r *ReportsHandler) SecretCaught(ctx context.Context, runnerID, runID uuid.
 			Kind: NotifyNeedsPerson, Reason: ReasonSecretCaught, Audience: gen.AttentionAudiencePerson, Level: LevelUrgent, OccurredAt: s.now(),
 			Secret: &CaughtSecret{Source: caught.Source, Name: caught.Name, Runner: runner, RunID: runID},
 		}
+		var row sqlcgen.Task
 		if run.TaskID != nil {
-			taskID := *run.TaskID
-			row, _, _, err := tx.Snapshot(ctx, taskID, true)
-			if err != nil {
+			if row, _, _, err = tx.Snapshot(ctx, *run.TaskID, true); err != nil {
 				return err
 			}
+		}
+		// Before the early returns: the item does not depend on the comment or on a notifier.
+		if err := tx.catchItem(ctx, run.TaskID, row.ProjectID, runnerID, runID, caught); err != nil {
+			return err
+		}
+		if run.TaskID != nil {
+			taskID := *run.TaskID
 			body := secretText(caught, runner)
 			exists, err := q.SecretCommentExists(ctx, sqlcgen.SecretCommentExistsParams{RunID: &runID, Body: body})
 			if err != nil {
@@ -96,6 +102,28 @@ func (r *ReportsHandler) SecretCaught(ctx context.Context, runnerID, runID uuid.
 		tx.After(func(context.Context) { notifier.Wake() })
 		return nil
 	})
+}
+
+// catchItem keeps the catch in the inbox until a person closes it.
+func (tx *Tx) catchItem(ctx context.Context, taskID *uuid.UUID, projectID, runnerID, runID uuid.UUID, caught SecretCatch) error {
+	if caught.Source == sourceRunToken {
+		return nil
+	}
+	id, err := tx.Queries().InsertCaughtSecret(ctx, sqlcgen.InsertCaughtSecretParams{
+		Source: caught.Source, Name: caught.Name, RunnerID: runnerID, RunID: runID, TaskID: taskID, CaughtAt: tx.s.now(),
+	})
+	if db.IsNoRows(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("insert the caught secret: %w", err)
+	}
+	e := events.Event{Kind: events.KindInbox, ID: id, TaskID: taskID}
+	if taskID != nil {
+		e.ProjectID = &projectID
+	}
+	tx.Publish(e)
+	return nil
 }
 
 // secretText is the body of the comment about a caught secret.

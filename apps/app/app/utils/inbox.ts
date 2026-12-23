@@ -29,11 +29,12 @@ export function inboxNote(item: Item, label: Label): string {
   return [label('inbox.reason', item.reason), kind].filter(Boolean).join(' · ')
 }
 
-/** The item after the selected one, else the one before. An item may have no task, so its ID counts. */
+/**
+ * The item after the selected one, else the one before. An item may have no task, so its ID counts.
+ * A caught secret is passed over: it is closed in its row and cannot be selected.
+ */
 export function nextInboxItem(items: readonly Item[], current: string | null): Item | null {
-  const id = nextSelection(
-    items.map((item) => item.id),
-    current,
-  )
+  const ids = items.filter((item) => item.kind !== 'secret').map((item) => item.id)
+  const id = nextSelection(ids, current)
   return items.find((item) => item.id === id) ?? null
 }

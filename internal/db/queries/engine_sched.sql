@@ -336,6 +336,18 @@ SELECT EXISTS (
     SELECT 1 FROM comments WHERE run_id = @run_id AND code = 'secret_caught' AND body = @body
 );
 
+-- The partial index holds one open item for a login of a runner, also against a
+-- catch of another run at the same time. A run that was closed once stays closed.
+-- name: InsertCaughtSecret :one
+INSERT INTO caught_secrets (source, name, runner_id, run_id, task_id, caught_at)
+SELECT @source::text, @name::text, @runner_id::uuid, @run_id::uuid, sqlc.narg('task_id')::uuid, @caught_at::timestamptz
+WHERE NOT EXISTS (
+    SELECT 1 FROM caught_secrets c
+    WHERE c.run_id = @run_id::uuid AND c.source = @source::text AND c.name = @name::text
+)
+ON CONFLICT (runner_id, source, name) WHERE closed_at IS NULL DO NOTHING
+RETURNING id;
+
 -- name: SecretNotificationExists :one
 SELECT EXISTS (
     SELECT 1 FROM notifications

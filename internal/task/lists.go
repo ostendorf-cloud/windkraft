@@ -132,9 +132,9 @@ func inboxCursor(c page.Cursor) (int32, time.Time, uuid.UUID, error) {
 	return int32(r), at, c.ID, nil
 }
 
-// ListInbox returns what waits for a person or the orchestrator, tasks and open
-// proposals: by the place from the priority group of the project and the
-// priority of the task, then the longest waiting.
+// ListInbox returns what waits for a person or the orchestrator, tasks, open
+// proposals and caught secrets: by the place from the priority group of the
+// project and the priority of the task, then the longest waiting.
 func (h *Handlers) ListInbox(ctx context.Context, req gen.ListInboxRequestObject) (gen.ListInboxResponseObject, error) {
 	cursor, err := page.Decode(req.Params.Cursor)
 	if err != nil {
@@ -150,16 +150,17 @@ func (h *Handlers) ListInbox(ctx context.Context, req gen.ListInboxRequestObject
 	if req.Params.Audience != nil {
 		audience = *req.Params.Audience
 	}
-	// The token of a run reads no log of the orchestrator, so no proposal.
+	// The token of a run reads no log of the orchestrator, so no proposal, and
+	// no caught secret.
 	_, run := auth.RunIDFrom(ctx)
 	proposals := h.proposals != nil && !run
 	keys, err := q.ListInbox(ctx, sqlcgen.ListInboxParams{
-		Audience: string(audience), Proposals: proposals, AfterPlace: place, AfterSince: since, AfterID: id, PageSize: page.Fetch(size),
+		Audience: string(audience), Proposals: proposals, Secrets: !run, AfterPlace: place, AfterSince: since, AfterID: id, PageSize: page.Fetch(size),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list inbox: %w", err)
 	}
-	total, err := q.CountInbox(ctx, sqlcgen.CountInboxParams{Audience: string(audience), Proposals: proposals})
+	total, err := q.CountInbox(ctx, sqlcgen.CountInboxParams{Audience: string(audience), Proposals: proposals, Secrets: !run})
 	if err != nil {
 		return nil, fmt.Errorf("count inbox: %w", err)
 	}
@@ -176,11 +177,14 @@ func (h *Handlers) ListInbox(ctx context.Context, req gen.ListInboxRequestObject
 // inboxItems reads what the keys of a page name, in their order. What left the
 // inbox since is left out.
 func (h *Handlers) inboxItems(ctx context.Context, q *sqlcgen.Queries, keys []sqlcgen.ListInboxRow, proposals bool) ([]gen.InboxItem, error) {
-	var taskIDs, entryIDs []uuid.UUID
+	var taskIDs, entryIDs, secretIDs []uuid.UUID
 	for _, k := range keys {
-		if gen.InboxItemKind(k.Kind) == gen.InboxKindProposal {
+		switch gen.InboxItemKind(k.Kind) {
+		case gen.InboxKindProposal:
 			entryIDs = append(entryIDs, k.ID)
-		} else {
+		case gen.InboxKindSecret:
+			secretIDs = append(secretIDs, k.ID)
+		case gen.InboxKindTask:
 			taskIDs = append(taskIDs, k.ID)
 		}
 	}
@@ -196,6 +200,19 @@ func (h *Handlers) inboxItems(ctx context.Context, q *sqlcgen.Queries, keys []sq
 			}
 		}
 	}
+	secrets := map[uuid.UUID]sqlcgen.ListInboxSecretsRow{}
+	if len(secretIDs) > 0 {
+		rows, err := q.ListInboxSecrets(ctx, secretIDs)
+		if err != nil {
+			return nil, fmt.Errorf("list the caught secrets of the inbox: %w", err)
+		}
+		for _, r := range rows {
+			secrets[r.ID] = r
+			if r.TaskID != nil {
+				taskIDs = append(taskIDs, *r.TaskID)
+			}
+		}
+	}
 	waiting, err := q.ListInboxTasks(ctx, sqlcgen.ListInboxTasksParams{Proposals: proposals, Ids: taskIDs})
 	if err != nil {
 		return nil, fmt.Errorf("list the tasks of the inbox: %w", err)
@@ -204,15 +221,46 @@ func (h *Handlers) inboxItems(ctx context.Context, q *sqlcgen.Queries, keys []sq
 	for _, r := range waiting {
 		byID[r.ID] = inboxTask(r)
 	}
-	// The task of a proposal may run, so it is not among the waiting ones.
-	rest, err := proposalTasks(ctx, q, entries, byID)
+	// The task of a proposal or of a secret may run, so it is not among the
+	// waiting ones.
+	var named []uuid.UUID
+	for _, e := range entries {
+		if e.Task != nil {
+			named = append(named, e.Task.Id)
+		}
+	}
+	for _, c := range secrets {
+		if c.TaskID != nil {
+			named = append(named, *c.TaskID)
+		}
+	}
+	rest, err := otherTasks(ctx, q, named, byID)
 	if err != nil {
 		return nil, err
 	}
+	// taskOf puts the task with this ID and its project into the item.
+	taskOf := func(item *gen.InboxItem, id uuid.UUID) {
+		of, ok := byID[id]
+		if !ok {
+			of = rest[id]
+		}
+		item.Task, item.ProjectName = of.Task, of.ProjectName
+	}
 	items := make([]gen.InboxItem, 0, len(keys))
 	for _, k := range keys {
-		if gen.InboxItemKind(k.Kind) != gen.InboxKindProposal {
+		if gen.InboxItemKind(k.Kind) == gen.InboxKindTask {
 			if item, ok := byID[k.ID]; ok {
+				items = append(items, item)
+			}
+			continue
+		}
+		if gen.InboxItemKind(k.Kind) == gen.InboxKindSecret {
+			// A secret closed since the keys were read is left out.
+			if c, ok := secrets[k.ID]; ok {
+				item := secretItem(c)
+				if c.TaskID != nil {
+					taskOf(&item, *c.TaskID)
+				}
 				items = append(items, item)
 			}
 			continue
@@ -226,11 +274,7 @@ func (h *Handlers) inboxItems(ctx context.Context, q *sqlcgen.Queries, keys []sq
 			WaitingSince: e.CreatedAt, Proposal: &e, OpenProposals: 1,
 		}
 		if e.Task != nil {
-			if of, ok := byID[e.Task.Id]; ok {
-				item.Task, item.ProjectName = of.Task, of.ProjectName
-			} else if of, ok := rest[e.Task.Id]; ok {
-				item.Task, item.ProjectName = of.Task, of.ProjectName
-			}
+			taskOf(&item, e.Task.Id)
 		}
 		items = append(items, item)
 	}
@@ -249,15 +293,12 @@ func (h *Handlers) inboxItems(ctx context.Context, q *sqlcgen.Queries, keys []sq
 	return items, nil
 }
 
-// proposalTasks reads the tasks of the proposals that do not wait themselves.
-func proposalTasks(ctx context.Context, q *sqlcgen.Queries, entries map[uuid.UUID]gen.OrchestratorLogEntry, waiting map[uuid.UUID]gen.InboxItem) (map[uuid.UUID]gen.InboxItem, error) {
+// otherTasks reads the named tasks that do not wait themselves.
+func otherTasks(ctx context.Context, q *sqlcgen.Queries, named []uuid.UUID, waiting map[uuid.UUID]gen.InboxItem) (map[uuid.UUID]gen.InboxItem, error) {
 	var ids []uuid.UUID
-	for _, e := range entries {
-		if e.Task == nil {
-			continue
-		}
-		if _, ok := waiting[e.Task.Id]; !ok {
-			ids = append(ids, e.Task.Id)
+	for _, id := range named {
+		if _, ok := waiting[id]; !ok {
+			ids = append(ids, id)
 		}
 	}
 	out := map[uuid.UUID]gen.InboxItem{}
@@ -266,7 +307,7 @@ func proposalTasks(ctx context.Context, q *sqlcgen.Queries, entries map[uuid.UUI
 	}
 	rows, err := q.ListTasksByIDs(ctx, ids)
 	if err != nil {
-		return nil, fmt.Errorf("list the tasks of the proposals: %w", err)
+		return nil, fmt.Errorf("list the tasks of the other items: %w", err)
 	}
 	for _, r := range rows {
 		project, err := q.GetProject(ctx, r.ProjectID)
@@ -308,6 +349,51 @@ func inboxTask(r sqlcgen.ListInboxTasksRow) gen.InboxItem {
 		}
 	}
 	return item
+}
+
+// secretItem is the item of a caught secret, without its task.
+func secretItem(c sqlcgen.ListInboxSecretsRow) gen.InboxItem {
+	return gen.InboxItem{
+		Id: c.ID, Kind: gen.InboxKindSecret, Reason: gen.InboxReasonSecretCaught, Audience: gen.AttentionAudiencePerson,
+		WaitingSince: c.CaughtAt,
+		Secret:       &gen.CaughtSecret{Source: gen.SecretSource(c.Source), Name: c.Name, Runner: c.Runner, CaughtAt: c.CaughtAt},
+	}
+}
+
+// CloseCaughtSecret takes a caught secret out of the inbox. Only a person does
+// that: the route takes no token.
+func (h *Handlers) CloseCaughtSecret(ctx context.Context, req gen.CloseCaughtSecretRequestObject) (gen.CloseCaughtSecretResponseObject, error) {
+	user, err := auth.SessionUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	err = h.svc.Do(ctx, func(tx *engine.Tx) error {
+		q := tx.Queries()
+		row, err := q.GetCaughtSecretForUpdate(ctx, req.SecretId)
+		if db.IsNoRows(err) {
+			return problem.ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("lock the caught secret: %w", err)
+		}
+		if row.ClosedAt != nil {
+			return problem.ErrInvalidState
+		}
+		if req.Body.Resolution == gen.NotALogin && row.Source != string(gen.SecretSourcePattern) {
+			return problem.Invalid(problem.Field("resolution", gen.OutOfRange))
+		}
+		if err := q.CloseCaughtSecret(ctx, sqlcgen.CloseCaughtSecretParams{
+			ID: req.SecretId, UserID: user.ID, Resolution: string(req.Body.Resolution),
+		}); err != nil {
+			return fmt.Errorf("close the caught secret: %w", err)
+		}
+		tx.Publish(events.Event{Kind: events.KindInbox, ID: req.SecretId, TaskID: row.TaskID, ProjectID: row.ProjectID})
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return gen.CloseCaughtSecret204Response{}, nil
 }
 
 // doneCursor reads the position after the last item of a page of finished tasks.

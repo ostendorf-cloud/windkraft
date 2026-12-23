@@ -15,6 +15,7 @@ function item(extra: Partial<Item>, task: Partial<Schemas['TaskSummary']> | null
     human_kind: 'approval',
     open_proposals: 0,
     proposal: null,
+    secret: null,
     project_name: 'shop',
     waiting_since: '2026-12-20T09:00:00Z',
     task: task && ({ step_key: 'plan_approval', ...task } as Schemas['TaskSummary']),
@@ -63,6 +64,13 @@ describe('nextInboxItem', () => {
     expect(nextInboxItem(list, 'a')?.id).toBe('p')
     expect(nextInboxItem(list, 'p')?.id).toBe('c')
     expect(nextInboxItem(list, 'c')?.id).toBe('p')
+  })
+
+  it('passes over a caught secret, with or without a task', () => {
+    const secret = (id: string, task: null | object = {}) => item({ id, kind: 'secret' }, task)
+    const mixed = [item({ id: 'a' }), secret('s'), secret('t', null), item({ id: 'c' })]
+    expect(nextInboxItem(mixed, 'a')?.id).toBe('c')
+    expect(nextInboxItem(mixed, 'c')?.id).toBe('a')
   })
 
   it('selects nothing without a selection or without another item', () => {

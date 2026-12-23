@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+import AxeBuilder from '@axe-core/playwright'
+import type { APIRequestContext, Page } from '@playwright/test'
+import { apiOrigin, expect, signIn, test } from './fixtures'
+
+const add = async (request: APIRequestContext, source: string, name = '', task = 0): Promise<string> => {
+  const query = new URLSearchParams({ source, name, task: String(task) })
+  const answer = await request.post(`${apiOrigin}/__mock/secret?${query}`)
+  return ((await answer.json()) as { id: string }).id
+}
+
+const row = (page: Page, text: string) =>
+  page.getByRole('main').getByRole('listitem').filter({ hasText: text })
+
+const overflow = () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+
+test.beforeEach(async ({ context }) => {
+  await signIn(context)
+})
+
+test('a caught secret leaves list, heading and badge when a person closes it', async ({ page, request }) => {
+  await add(request, 'github_login', '', 1)
+  await page.goto('/en-US/inbox')
+  await expect(page.getByRole('heading', { name: 'Needs you (3)', level: 1 })).toBeVisible()
+  await expect(page.getByRole('link', { name: '3 need you' })).toBeVisible()
+  const secret = row(page, 'GitHub login of workstation')
+  await expect(secret).toContainText('Revoke the token on GitHub')
+  await expect(secret).toContainText('shop-api')
+  await expect(secret.getByRole('link', { name: /Add cursor pagination/ })).toHaveAttribute('href', /task=/)
+  await expect(secret.getByRole('button', { name: 'Not a real login' })).toHaveCount(0)
+
+  await secret.getByRole('button', { name: 'Login replaced' }).click()
+  await expect(secret).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Needs you (2)', level: 1 })).toBeVisible()
+  await expect(page.getByRole('link', { name: '2 need you' })).toBeVisible()
+})
+
+test('a pattern match without a task can be closed as no real login', async ({ page, request }) => {
+  await add(request, 'pattern', 'private key')
+  await page.goto('/en-US/inbox')
+  const secret = row(page, 'Possible private key on workstation')
+  await expect(secret.getByRole('link')).toHaveCount(0)
+  await expect(secret.getByRole('button', { name: 'Login replaced' })).toBeVisible()
+  await secret.getByRole('button', { name: 'Not a real login' }).click()
+  await expect(secret).toHaveCount(0)
+})
+
+test('the overview shows a caught secret and closes it', async ({ page, request }) => {
+  await add(request, 'runner_token')
+  await page.goto('/en-US')
+  const needsYou = page.getByTestId('overview-needs-you')
+  await expect(needsYou).toContainText('Token of the runner workstation')
+  await needsYou.getByRole('button', { name: 'Login replaced' }).click()
+  await expect(needsYou).not.toContainText('Token of the runner workstation')
+})
+
+test.describe('a secret closed in the meantime', () => {
+  // The server answers 409 on purpose. The browser logs it.
+  test.use({ allowStatuses: [409] })
+
+  test('shows the message and the row goes away', async ({ page, request }) => {
+    const id = await add(request, 'github_login')
+    await page.goto('/en-US/inbox')
+    const secret = row(page, 'GitHub login of workstation')
+    await expect(secret).toBeVisible()
+    await request.post(`${apiOrigin}/__mock/close-secret/${id}`)
+    await secret.getByRole('button', { name: 'Login replaced' }).click()
+    await expect(page.getByText('This is not possible in the current state.')).toBeVisible()
+    await expect(secret).toHaveCount(0)
+  })
+})
+
+for (const [locale, title, button] of [
+  ['en-US', 'Variable', 'Login replaced'],
+  ['de-DE', 'Variable', 'Login ersetzt'],
+] as const) {
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`a long name stays inside the row at 360 pixels, ${locale} ${scheme}`, async ({ page, request }) => {
+      await page.setViewportSize({ width: 360, height: 800 })
+      await page.emulateMedia({ colorScheme: scheme })
+      const name = 'UNBROKEN_NAME_'.repeat(7)
+      await add(request, 'variable', name, 1)
+      await page.goto(`/${locale}/inbox`)
+      const secret = row(page, `${title} ${name}`)
+      const close = secret.getByRole('button', { name: button })
+      await expect(close).toBeVisible()
+      expect(await page.evaluate(overflow)).toBeLessThanOrEqual(0)
+      // The buttons stand below the text.
+      const text = await secret.getByRole('link').boundingBox()
+      expect((await close.boundingBox())!.y).toBeGreaterThanOrEqual(text!.y + text!.height)
+      const result = await new AxeBuilder({ page }).analyze()
+      expect(result.violations.map((v) => v.id)).toEqual([])
+    })
+  }
+}

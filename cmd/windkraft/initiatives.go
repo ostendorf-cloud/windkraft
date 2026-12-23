@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -502,7 +503,7 @@ func (a *app) statusCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "status",
 		Short: "Show what blocks runs, what needs a person, what runs, what finished and which initiatives are open",
-		Long: "Shows the short answer to \"what needs me?\": what blocks runs, the tasks that wait for a person, the number of tasks that run and that wait for a slot, the finished tasks not seen yet and the initiatives that are not finished.\n" +
+		Long: "Shows the short answer to \"what needs me?\": what blocks runs, the tasks and caught secrets that wait for a person, the number of tasks that run and that wait for a slot, the finished tasks not seen yet and the initiatives that are not finished.\n" +
 			"On a server with an instance label the first line names the label and the server.\n" +
 			"It asks the server six small questions and prints counts and short items, never a description. With --output json it prints one object.",
 		Example: "  windkraft status\n  windkraft status --output json",
@@ -560,7 +561,13 @@ func (a *app) status(ctx context.Context) error {
 			proposals = true
 			reason += fmt.Sprintf(" [%d proposed by the orchestrator]", i.OpenProposals)
 		}
-		_, _ = fmt.Fprintf(w, "  #%d  %s  %s  %s\n", i.Number, oneLine(i.Project), oneLine(reason), oneLine(i.Title))
+		number, project := "-", i.Project
+		if i.Number > 0 {
+			number = "#" + strconv.Itoa(i.Number)
+		} else {
+			project = "-"
+		}
+		_, _ = fmt.Fprintf(w, "  %s  %s  %s  %s\n", number, oneLine(project), oneLine(reason), oneLine(i.Title))
 	}
 	if proposals {
 		_, _ = fmt.Fprintf(w, "  %s\n", cli.ProposalNote)

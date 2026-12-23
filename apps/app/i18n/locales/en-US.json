@@ -402,12 +402,29 @@
     "reason": {
       "human_step": "Waits for your answer",
       "needs_attention": "Needs attention",
-      "proposal": "Proposal of the orchestrator"
+      "proposal": "Proposal of the orchestrator",
+      "secret_caught": "A secret was caught"
     },
     "empty": {
       "title": "Nothing waits for you",
       "text": "No task or proposal needs your decision or action.",
       "action": "Open the tasks"
+    },
+    "secret": {
+      "replaced": "Login replaced",
+      "notALogin": "Not a real login",
+      "title": {
+        "github_login": "GitHub login of {runner}",
+        "runner_token": "Token of the runner {runner}",
+        "variable": "Variable {name} of {runner}",
+        "pattern": "Possible {name} on {runner}"
+      },
+      "text": {
+        "github_login": "Revoke the token on GitHub and sign in again on the runner. If windkraft stores the login for the hosts, replace it there too.",
+        "runner_token": "Make a new token for the runner and set it on its host.",
+        "variable": "Make a new value where the login comes from and set it for the runner service.",
+        "pattern": "windkraft does not know this login. Replace it if it is real."
+      }
     },
     "proposes": "The orchestrator proposes something",
     "proposal": {

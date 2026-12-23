@@ -181,6 +181,8 @@ const runner = {
 
 interface State {
   notifyOrchestrator: boolean
+  /** The caught secrets of the inbox. A closed one stays in the list and is marked. */
+  secrets: { item: Schemas['InboxItem']; closed: boolean }[]
   quietHours: unknown
   awayUntil: unknown
   tasks: Schemas['Task'][]
@@ -765,6 +767,7 @@ function fresh(): State {
     nextNumber: 7,
     nextId: 5000,
     notifyOrchestrator: false,
+    secrets: [],
     quietHours: null,
     awayUntil: null,
   }
@@ -934,6 +937,36 @@ function searchTasks(tasks: Schemas['Task'][], q: string): Schemas['Task'][] {
 const page = <T>(items: T[], extra: Record<string, unknown> = {}) => ({ items, next_cursor: null, ...extra })
 const waiting = () => state.tasks.filter((t) => t.pending_request || t.state === 'needs_attention')
 
+/** A caught secret of a run, of task `number` or of a chat without one. */
+function catchSecret(source: Schemas['SecretSource'], name: string, number: number): Schemas['InboxItem'] {
+  const t = number > 0 ? byNumber(number) : null
+  const item: Schemas['InboxItem'] = {
+    id: id(900 + state.secrets.length),
+    kind: 'secret',
+    audience: 'person',
+    task: t ? summary(t) : null,
+    project_name: t ? project.name : null,
+    secret: { source, name, runner: runner.name, caught_at: '2026-12-17T07:00:00Z' },
+    reason: 'secret_caught',
+    human_kind: null,
+    proposal: null,
+    open_proposals: 0,
+    waiting_since: '2026-12-17T07:00:00Z',
+  }
+  state.secrets.push({ item, closed: false })
+  return item
+}
+
+function closeSecret(secretId: string, resolution: unknown): Answer {
+  const found = state.secrets.find((s) => s.item.id === secretId)
+  if (!found) return problem(404, 'not_found')
+  if (found.closed) return problem(409, 'invalid_state')
+  if (resolution === 'not_a_login' && found.item.secret?.source !== 'pattern')
+    return problem(400, 'validation_failed', [{ field: 'resolution', code: 'out_of_range' }])
+  found.closed = true
+  return { status: 204 }
+}
+
 /** As the server: with the orchestrator off everything waits for a person. */
 function inbox(audience: string | null): Schemas['InboxList'] {
   const open = orchestrator.proposals()
@@ -944,6 +977,7 @@ function inbox(audience: string | null): Schemas['InboxList'] {
     return {
       id: t.id,
       kind: 'task',
+      secret: null,
       audience: next,
       task: summary(t),
       project_name: project.name,
@@ -963,6 +997,7 @@ function inbox(audience: string | null): Schemas['InboxList'] {
       return {
         id: p.id,
         kind: 'proposal',
+        secret: null,
         audience: 'person',
         task: t ? summary(t) : null,
         project_name: t ? project.name : null,
@@ -973,7 +1008,9 @@ function inbox(audience: string | null): Schemas['InboxList'] {
         waiting_since: p.created_at,
       }
     })
-  const all = [...rows, ...proposed]
+  // Caught secrets wait for a person, rank as urgent and stand first here.
+  const secrets = state.secrets.filter((s) => !s.closed).map((s) => s.item)
+  const all = [...secrets, ...rows, ...proposed]
   const items = all.filter((item) => !audience || audience === 'all' || item.audience === audience)
   return { items, next_cursor: null, total: items.length }
 }
@@ -1251,6 +1288,8 @@ function route(
     }
   }
   if (path === '/v1/inbox') return { status: 200, body: inbox(url.searchParams.get('audience')) }
+  const secretClose = /^\/v1\/inbox\/secrets\/([^/]+)\/close$/.exec(path)
+  if (secretClose && method === 'POST') return closeSecret(secretClose[1] ?? '', input.resolution)
   if (path === '/v1/inbox/done' && method === 'GET') return { status: 200, body: inboxDone() }
   if (path === '/v1/inbox/done/acknowledge' && method === 'POST') {
     for (const t of state.tasks) if (t.state === 'done') state.seen.add(t.id)
@@ -1608,6 +1647,22 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     otherUser = true
     response.writeHead(204)
     response.end()
+    return
+  }
+  if (url.pathname === '/__mock/secret' && method === 'POST') {
+    const query = url.searchParams
+    const item = catchSecret(
+      (query.get('source') ?? 'github_login') as Schemas['SecretSource'],
+      query.get('name') ?? '',
+      Number(query.get('task') ?? 0),
+    )
+    response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(item))
+    return
+  }
+  // Somebody else closes the secret: the page does not learn of it.
+  const closed = /^\/__mock\/close-secret\/([^/]+)$/.exec(url.pathname)
+  if (closed && method === 'POST') {
+    response.writeHead(closeSecret(closed[1] ?? '', 'replaced').status).end()
     return
   }
   if (url.pathname === '/__mock/streams') {

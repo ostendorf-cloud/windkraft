@@ -145,6 +145,7 @@ var exceptions = map[string]string{
 	"approveInitiative":           "only a person approves a concept (decision 0002)",
 	"acceptIncomingItem":          "session only: only a person in the web app starts an incoming item",
 	"ignoreIncomingItem":          "session only: only a person in the web app ignores an incoming item",
+	"closeCaughtSecret":           "session only: secrets stay with a person (decision 0009)",
 	"receiveGitHubHook":           "GitHub calls it and signs the delivery",
 	"receiveLinearHook":           "Linear calls it and signs the delivery",
 	"getHostInstallScript":        "the command of a host downloads it on the machine to add",
