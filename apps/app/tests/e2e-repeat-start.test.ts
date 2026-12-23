@@ -1,0 +1,214 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { delimiter, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { stripVTControlCharacters } from 'node:util'
+import { describe, expect, it } from 'vitest'
+import { portWasTaken } from '../e2e/repeat-start'
+
+const wrapper = fileURLToPath(new URL('../e2e/repeat-start.ts', import.meta.url))
+const config = fileURLToPath(new URL('./fixtures/repeat-start/playwright.config.ts', import.meta.url))
+const bin = fileURLToPath(new URL('../node_modules/.bin', import.meta.url))
+const repeat = /A port was taken before its server used it\. .*\(attempt (\d) of 3\)/g
+
+interface Run {
+  code: number | null
+  stdout: string
+  stderr: string
+  // Both streams, in the order they arrived.
+  output: string
+  repeats: string[]
+  // What arrived after the signal of a case.
+  afterSignal?: string
+  // Set by a suite: the server of the fixture got its SIGTERM.
+  cleaned?: boolean
+}
+
+function run(
+  args: string[],
+  env: Record<string, string>,
+  onOutput?: (output: string, kill: (signal: NodeJS.Signals) => void) => void,
+): Promise<Run> {
+  const childEnv: NodeJS.ProcessEnv = {
+    ...process.env,
+    PATH: `${bin}${delimiter}${process.env.PATH}`,
+    ...env,
+  }
+  // The fixture picks its own port unless a case sets one.
+  if (!env.E2E_REPEAT_PORT) delete childEnv.E2E_REPEAT_PORT
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, args, { env: childEnv })
+    let stdout = ''
+    let stderr = ''
+    let output = ''
+    let signaled: number | undefined
+    const seen = (chunk: Buffer) => {
+      output += chunk.toString()
+      onOutput?.(output, (signal) => {
+        signaled ??= output.length
+        child.kill(signal)
+      })
+    }
+    child.stdout.on('data', (chunk: Buffer) => {
+      stdout += chunk.toString()
+      seen(chunk)
+    })
+    child.stderr.on('data', (chunk: Buffer) => {
+      stderr += chunk.toString()
+      seen(chunk)
+    })
+    child.on('error', reject)
+    child.on('close', (code) => {
+      const plain = stripVTControlCharacters(stderr)
+      resolve({
+        code,
+        stdout: stripVTControlCharacters(stdout),
+        stderr: plain,
+        output: stripVTControlCharacters(output),
+        afterSignal: signaled === undefined ? undefined : stripVTControlCharacters(output.slice(signaled)),
+        repeats: [...plain.matchAll(repeat)].map((match) => match[1]!),
+      })
+    })
+  })
+}
+
+// Another process of the host can take a port for real during a case, and the wrapper then rightly
+// starts again. So a case checks that nothing is repeated after the event it is about.
+function repeatedAfter(output: string, event: string): boolean {
+  const at = output.indexOf(event)
+  if (at < 0) throw new Error(`the output does not have "${event}"`)
+  return output.slice(at).match(repeat) !== null
+}
+
+// Runs the fixture suite with the real Playwright, in a temporary folder of its own.
+async function suite(
+  env: Record<string, string>,
+  { wrapped = true, stop }: { wrapped?: boolean; stop?: { at: string; signal: NodeJS.Signals } } = {},
+): Promise<Run> {
+  const dir = await mkdtemp(join(tmpdir(), 'windkraft-repeat-start-'))
+  const playwright = ['test', '--config', config, '--output', join(dir, 'results')]
+  let sent = false
+  try {
+    const result = await run(
+      wrapped
+        ? [wrapper, 'playwright', ...playwright]
+        : [join(bin, '../@playwright/test/cli.js'), ...playwright],
+      { ...env, REPEAT_DIR: dir },
+      (output, kill) => {
+        if (!stop || sent || !output.includes(stop.at)) return
+        sent = true
+        kill(stop.signal)
+      },
+    )
+    return { ...result, cleaned: existsSync(join(dir, 'cleaned')) }
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+}
+
+describe.concurrent('repeat-start', { timeout: 60_000 }, () => {
+  it('starts again when the port of a server was taken', async ({ expect }) => {
+    const result = await suite({ REPEAT_CASE: 'taken-once' })
+    expect(result.stderr).toContain('EADDRINUSE')
+    // A further repeat means that the port of the second attempt was taken for real.
+    expect(result.repeats[0]).toBe('2')
+    expect(result.stdout).toContain('1 passed')
+    expect(result.code).toBe(0)
+  })
+
+  it('fails without the wrapper when the port of a server was taken', async ({ expect }) => {
+    const result = await suite({ REPEAT_CASE: 'taken-once' }, { wrapped: false })
+    // Either message: another process can hold the port before the server does.
+    expect(portWasTaken(result.output)).toBe(true)
+    expect(result.code).not.toBe(0)
+  })
+
+  it('gives up after 3 attempts when the port stays taken', async ({ expect }) => {
+    const holder = createServer((_request, response) => response.end('ok'))
+    await new Promise<void>((resolve) => holder.listen(0, '127.0.0.1', resolve))
+    try {
+      const address = holder.address()
+      const port = typeof address === 'object' && address ? String(address.port) : ''
+      const result = await suite({ E2E_REPEAT_PORT: port })
+      expect(result.stdout.match(/is already used/g)).toHaveLength(3)
+      expect(result.repeats).toEqual(['2', '3'])
+      expect(result.code).not.toBe(0)
+    } finally {
+      holder.close()
+    }
+  })
+
+  it('does not repeat another failure of a start', async ({ expect }) => {
+    const result = await suite({ REPEAT_CASE: 'other-failure' })
+    expect(repeatedAfter(result.output, 'the server is broken')).toBe(false)
+    expect(result.code).not.toBe(0)
+  })
+
+  it('does not repeat a failed test that names a taken port', async ({ expect }) => {
+    const result = await suite({ REPEAT_CASE: 'failing-test' })
+    expect(result.stdout).toContain('EADDRINUSE')
+    expect(result.stdout).toContain('1 failed')
+    expect(repeatedAfter(result.output, 'Running 1 test')).toBe(false)
+    expect(result.code).not.toBe(0)
+  })
+
+  it.for([
+    ['SIGTERM', 'while its tests run', 'slow-test', 'the test is running'],
+    ['SIGHUP', 'while its tests run', 'slow-test', 'the test is running'],
+    ['SIGTERM', 'while a server starts', 'slow-start', 'the server is starting'],
+  ] as const)('lets the server clean up on %s %s', async ([signal, , name, at], { expect }) => {
+    const result = await suite({ REPEAT_CASE: name }, { stop: { at, signal } })
+    expect(result.cleaned).toBe(true)
+    expect(result.afterSignal?.match(repeat)).toBeNull()
+    expect(result.code).toBe(130)
+  })
+
+  it('sends one SIGINT, waits for the command and does not start it again', async ({ expect }) => {
+    // Takes a while to stop, as the stack does, and then fails like a taken port.
+    const command = `
+      let count = 0
+      process.on('SIGINT', () => {
+        count++
+        setTimeout(() => { console.log('cleaned up after ' + count); process.exit(1) }, 500)
+      })
+      console.log('EADDRINUSE')
+      setInterval(() => {}, 1000)
+    `
+    let sent = false
+    const result = await run([wrapper, process.execPath, '-e', command], {}, (_output, kill) => {
+      if (sent) return
+      sent = true
+      kill('SIGTERM')
+      setTimeout(() => kill('SIGHUP'), 100)
+    })
+    expect(result.stdout).toContain('cleaned up after 1')
+    expect(result.repeats).toEqual([])
+    expect(result.code).toBe(1)
+  })
+})
+
+describe('portWasTaken', () => {
+  it.each([
+    ['Node', 'Error: listen EADDRINUSE: address already in use 127.0.0.1:41000'],
+    ['Go', '{"level":"ERROR","error":"listen tcp 127.0.0.1:41000: bind: address already in use"}'],
+    ['Docker', 'Bind for 127.0.0.1:41000 failed: port is already allocated'],
+    [
+      'Playwright',
+      'Error: http://127.0.0.1:41000 is already used, make sure that nothing is running on the port/url',
+    ],
+    ['color codes', 'listen \u001b[31mEADDR\u001b[39m\u001b[1mINUSE\u001b[22m'],
+  ])('knows the message of %s', (_name, output) => {
+    expect(portWasTaken(output)).toBe(true)
+  })
+
+  it('does not take another message for it', () => {
+    expect(portWasTaken('Error: Process from config.webServer was not able to start. Exit code: 1')).toBe(
+      false,
+    )
+  })
+})

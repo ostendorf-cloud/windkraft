@@ -636,7 +636,7 @@ tasks:
     desc: Take the pictures of the hero from the real web app with the mock API of its browser tests and write them, optimized, into apps/landing
     deps: [build:web, install:web-browsers]
     cmds:
-      - pnpm --filter @windkraft/landing exec node scripts/screenshots.ts
+      - pnpm --filter @windkraft/landing exec node ../app/e2e/repeat-start.ts node scripts/screenshots.ts
 
   landing:og-images:
     desc: Cut the pictures for link previews (1200 by 630 pixels, one for each language) from the hero screenshots into apps/landing/public/og
@@ -666,7 +666,7 @@ tasks:
     desc: Browser tests of the static build against a mock API
     deps: [build:web, install:web-browsers]
     cmds:
-      - pnpm --filter @windkraft/app exec playwright test
+      - pnpm --filter @windkraft/app exec node e2e/repeat-start.ts playwright test
 
   check:web-e2e-real:
     desc: Browser tests of the static build against the real server, with PostgreSQL (Compose or private) and the GitHub stand-in
@@ -680,7 +680,7 @@ tasks:
     env:
       COMPOSE: "{{.COMPOSE}}"
     cmds:
-      - pnpm --filter @windkraft/app exec playwright test --config playwright.real.config.ts
+      - pnpm --filter @windkraft/app exec node e2e/repeat-start.ts playwright test --config playwright.real.config.ts
 
   check:web-format:
     desc: Prettier check of the web workspace
@@ -764,7 +764,7 @@ tasks:
     desc: Browser tests of the static landing page, in both languages, both themes and at 360 pixels, with an accessibility scan
     deps: [build:landing, install:web-browsers]
     cmds:
-      - pnpm --filter @windkraft/landing exec playwright test
+      - pnpm --filter @windkraft/landing exec node ../app/e2e/repeat-start.ts playwright test
 
   check:landing-i18n:
     desc: Both languages of the landing page have the same keys, no key is unused and no template holds fixed text
