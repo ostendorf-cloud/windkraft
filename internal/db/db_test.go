@@ -5,6 +5,7 @@ package db_test
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -13,6 +14,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/pressly/goose/v3"
 
 	"github.com/ostendorf-cloud/windkraft/internal/auth"
 	"github.com/ostendorf-cloud/windkraft/internal/db"
@@ -57,6 +60,48 @@ func TestMigrateAppliesOnceToAnEmptyDatabase(t *testing.T) {
 		t.Fatalf("second Migrate: %v", err)
 	}
 	if n := applied(t, &second); n != 0 {
+		t.Errorf("the second run applied %d migrations, want 0", n)
+	}
+}
+
+// TestMigrateAppliesALowerVersionLate migrates a database that already has a
+// later version than one that is new to it, as after branches that merged in
+// another order than their versions.
+func TestMigrateAppliesALowerVersionLate(t *testing.T) {
+	t.Parallel()
+	url := dbtest.New(t)
+	conn, err := sql.Open("pgx", url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, conn, os.DirFS("migrations"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(t.Context(), 97); err != nil {
+		t.Fatalf("migrate to 97: %v", err)
+	}
+	if _, err := conn.ExecContext(t.Context(),
+		`INSERT INTO goose_db_version (version_id, is_applied) VALUES (99991231235959, true)`); err != nil {
+		t.Fatalf("record a later version: %v", err)
+	}
+
+	if err := db.Migrate(t.Context(), url, slog.New(slog.DiscardHandler)); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+	var found bool
+	if err := conn.QueryRowContext(t.Context(), `SELECT to_regclass('orchestrator') IS NOT NULL`).Scan(&found); err != nil {
+		t.Fatal(err)
+	}
+	if !found {
+		t.Error("the table orchestrator of migration 101 is missing")
+	}
+	var logs bytes.Buffer
+	if err := db.Migrate(t.Context(), url, slog.New(slog.NewJSONHandler(&logs, nil))); err != nil {
+		t.Fatalf("second Migrate: %v", err)
+	}
+	if n := applied(t, &logs); n != 0 {
 		t.Errorf("the second run applied %d migrations, want 0", n)
 	}
 }
