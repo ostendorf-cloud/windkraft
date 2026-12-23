@@ -530,7 +530,7 @@
   "hosts": {
     "empty": {
       "title": "Noch keine Hosts",
-      "text": "Ein Host ist ein Linux-Rechner, den windkraft über SSH erreicht. Füge einen hinzu, um zu prüfen, ob er einen Runner ausführen kann."
+      "text": "Ein Host ist eine Linux-Maschine, die einen Runner ausführt. Füge eine mit einem einzigen Befehl hinzu oder verbinde dich über SSH."
     },
     "off": {
       "title": "Hosts sind aus",
@@ -1135,14 +1135,17 @@
       "button": "Host hinzufügen",
       "title": "Host hinzufügen",
       "description": "windkraft verbindet sich über SSH mit dem Host, mit einem Schlüssel, den es verschlüsselt speichert. Nach dem Speichern bekommst du den öffentlichen Schlüssel, den du auf den Host legst.",
-      "submit": "Host hinzufügen"
+      "submit": "Host hinzufügen",
+      "commandDescription": "Gib der Maschine einen Namen. Danach bekommst du einen Befehl, den du auf ihr ausführst, und die Maschine verbindet sich selbst mit windkraft. Das geht auch hinter einem Router."
     },
     "edit": {
       "button": "Bearbeiten",
       "title": "Host bearbeiten",
       "description": "Eine neue Adresse oder ein neuer Port vergisst den festgehaltenen Host-Schlüssel.",
       "submit": "Speichern",
-      "done": "Host gespeichert"
+      "done": "Host gespeichert",
+      "commandDescription": "Ändere den Namen des Hosts.",
+      "rename": "Umbenennen"
     },
     "field": {
       "name": "Name",
@@ -1156,7 +1159,10 @@
       "keyGenerate": "Neuen Schlüssel erzeugen",
       "keyPaste": "Privaten Schlüssel einfügen",
       "privateKey": "Privater Schlüssel",
-      "privateKeyHint": "Im OpenSSH- oder PEM-Format, ohne Passphrase. Der Server speichert ihn verschlüsselt und zeigt ihn nie wieder an."
+      "privateKeyHint": "Im OpenSSH- oder PEM-Format, ohne Passphrase. Der Server speichert ihn verschlüsselt und zeigt ihn nie wieder an.",
+      "connection": "Wie die Maschine hinzukommt",
+      "connectionCommand": "Befehl ausführen",
+      "connectionSsh": "Über SSH verbinden"
     },
     "key": {
       "title": "Öffentlicher Schlüssel von {name}",
@@ -1190,7 +1196,8 @@
       "title": "{name} entfernen?",
       "text": "Das entfernt den Eintrag und den gespeicherten Schlüssel. Was auf dem Host installiert ist, bleibt dort.",
       "confirm": "Host entfernen",
-      "done": "Host entfernt"
+      "done": "Host entfernt",
+      "commandText": "Das entfernt den Eintrag des Hosts und stoppt seinen Dienst. Der Runner bleibt auf der Maschine. Um dort den Dienst zu löschen, führe aus: {command}"
     },
     "operation": {
       "none": "Noch keine Prüfung gelaufen.",
@@ -1200,7 +1207,8 @@
         "setup": "Einrichtung",
         "update": "Aktualisierung",
         "remove": "Entfernung",
-        "logins": "Login"
+        "logins": "Login",
+        "move": "Umstellung auf den Befehl"
       },
       "state": {
         "running": "Läuft",
@@ -1261,7 +1269,15 @@
         "registration": "Registrierung des Runners abschneiden",
         "packages-stay": "Was auf dem Host bleibt"
       },
-      "login": "Nach einem Login suchen"
+      "login": "Nach einem Login suchen",
+      "connectService": "Verbindung zur Maschine",
+      "host-service": "Dienst auf der Maschine aktualisieren",
+      "wsl": "Windows unerreichbar halten",
+      "ssh-key": "SSH-Schlüssel von windkraft entfernen",
+      "ssh-data": "Gespeicherte SSH-Daten löschen",
+      "move": {
+        "guard": "Prüfen, dass dies die Maschine des Hosts ist"
+      }
     },
     "setup": {
       "button": "Einrichten",
@@ -1347,6 +1363,21 @@
         "failed": "Das Speichern ist abgebrochen: {reason}",
         "addAnother": "Weiteres Konto für {program} hinzufügen"
       }
+    },
+    "command": {
+      "title": "Befehl für {name}",
+      "description": "Führe diesen Befehl auf der Maschine als Benutzer aus, der sudo nutzen darf. Er installiert einen Dienst, der die Vorgänge dieses Hosts ausführt und sonst nichts.",
+      "moveDescription": "Führe diesen Befehl auf der Maschine dieses Hosts aus. windkraft entfernt dann seinen SSH-Schlüssel von der Maschine und löscht die gespeicherten SSH-Daten. Der Runner und seine Zugangsdaten bleiben.",
+      "expires": "Der Befehl funktioniert einmal, bis {time}.",
+      "waiting": "Wartet auf die Maschine",
+      "connected": "Verbunden",
+      "new": "Neuer Befehl",
+      "move": "Auf den Befehl umstellen"
+    },
+    "state": {
+      "waiting": "Wartet auf die Maschine",
+      "connected": "Verbunden",
+      "lost": "Nicht verbunden seit {time}"
     }
   },
   "token": {

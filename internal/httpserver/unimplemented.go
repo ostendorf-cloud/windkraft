@@ -512,3 +512,15 @@ func (unimplemented) UpdateSource(context.Context, gen.UpdateSourceRequestObject
 func (unimplemented) DeleteSource(context.Context, gen.DeleteSourceRequestObject) (gen.DeleteSourceResponseObject, error) {
 	return nil, ErrNotImplemented
 }
+
+func (unimplemented) CreateHostCommand(context.Context, gen.CreateHostCommandRequestObject) (gen.CreateHostCommandResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) GetHostInstallScript(context.Context, gen.GetHostInstallScriptRequestObject) (gen.GetHostInstallScriptResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) EnrollHost(context.Context, gen.EnrollHostRequestObject) (gen.EnrollHostResponseObject, error) {
+	return nil, ErrNotImplemented
+}

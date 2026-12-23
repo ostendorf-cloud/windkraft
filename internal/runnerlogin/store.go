@@ -25,9 +25,11 @@ var (
 	signingKeyPlace = []byte("runner_login.signing_key")
 )
 
-// Field and Login are the plain data of the store.
+// The plain data of the store.
 type (
+	// Field is form.Field.
 	Field = form.Field
+	// Login is form.Login.
 	Login = form.Login
 )
 

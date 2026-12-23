@@ -983,8 +983,8 @@ var (
 )
 
 func testHost() gen.Host {
-	fp := "SHA256:pinned"
-	return gen.Host{Id: hostID, Name: "build-01", Address: "build.example.com", Port: 22, LoginUser: "admin", PublicKey: "ssh-ed25519 AAAA windkraft", HostKeyFingerprint: &fp, CreatedAt: at, UpdatedAt: at}
+	fp, address, port, user, key := "SHA256:pinned", "build.example.com", 22, "admin", "ssh-ed25519 AAAA windkraft"
+	return gen.Host{Id: hostID, Name: "build-01", Connection: gen.HostConnectionSsh, Address: &address, Port: &port, LoginUser: &user, PublicKey: &key, HostKeyFingerprint: &fp, CreatedAt: at, UpdatedAt: at}
 }
 
 func TestHostToolsReadAndHaveNoWriteCounterpart(t *testing.T) {

@@ -7,6 +7,7 @@ RETURNING id;
 
 -- name: GetHost :one
 SELECT h.id, h.name, h.address, h.port, h.login_user, h.public_key, h.host_key, h.pending_host_key, h.runner_id, h.created_at, h.updated_at,
+    h.connection, h.service_version, h.last_seen_at,
     h.has_login, h.login_version, h.login_plugins,
     (CASE
         WHEN h.login_version IS NULL THEN 'none'
@@ -25,7 +26,7 @@ ORDER BY name, id
 LIMIT @page_size::int;
 
 -- name: GetHostSecret :one
-SELECT name, address, port, login_user, private_key_ciphertext, key_version, host_key
+SELECT name, connection, address, port, login_user, public_key, private_key_ciphertext, key_version, host_key
 FROM hosts
 WHERE id = @id;
 
@@ -124,3 +125,56 @@ UPDATE hosts SET has_login = @has_login::boolean, updated_at = now() WHERE id = 
 
 -- name: ForgetHostLogin :exec
 UPDATE hosts SET login_version = NULL, login_plugins = '[]', has_login = false, updated_at = now() WHERE id = @id;
+
+-- name: CreateCommandHost :exec
+-- The port and the key version have a default for a host reached over SSH, so they are cleared here.
+INSERT INTO hosts (id, name, connection, port, key_version) VALUES (@id, @name, 'command', NULL, NULL);
+
+-- name: RenameHost :exec
+UPDATE hosts SET name = @name, updated_at = now() WHERE id = @id;
+
+-- name: DeleteHostEnrollments :exec
+DELETE FROM host_enrollments WHERE host_id = @host_id;
+
+-- name: CreateHostEnrollment :exec
+INSERT INTO host_enrollments (host_id, token_hash, expires_at, created_by)
+VALUES (@host_id, @token_hash, @expires_at, @created_by);
+
+-- name: ClaimHostEnrollment :one
+-- One statement, so two requests with one token cannot both get the host.
+UPDATE host_enrollments SET used_at = @now::timestamptz, updated_at = now()
+WHERE token_hash = @token_hash AND used_at IS NULL AND expires_at > @now::timestamptz
+RETURNING host_id;
+
+-- name: SetHostServiceToken :exec
+UPDATE hosts SET service_token_hash = @service_token_hash, service_version = NULL, last_seen_at = NULL, updated_at = now() WHERE id = @id;
+
+-- name: WithdrawHostServiceToken :exec
+UPDATE hosts SET service_token_hash = NULL, service_version = NULL, last_seen_at = NULL, updated_at = now() WHERE id = @id;
+
+-- name: GetHostByServiceToken :one
+SELECT id, service_token_hash FROM hosts WHERE service_token_hash = @service_token_hash;
+
+-- name: GetHostService :one
+SELECT connection, service_token_hash, last_seen_at FROM hosts WHERE id = @id;
+
+-- name: TouchHostService :exec
+UPDATE hosts SET service_version = @service_version, last_seen_at = @seen_at::timestamptz, updated_at = now() WHERE id = @id;
+
+-- name: SeenHostService :exec
+UPDATE hosts SET last_seen_at = @seen_at::timestamptz WHERE id = @id;
+
+-- name: MoveHostToCommand :execrows
+UPDATE hosts
+SET connection = 'command', address = NULL, port = NULL, login_user = NULL, public_key = NULL, private_key_ciphertext = NULL,
+    key_version = NULL, host_key = NULL, pending_host_key = NULL, updated_at = now()
+WHERE id = @id AND connection = 'ssh';
+
+-- name: ClearConnectMessages :exec
+-- The message of the step connect holds the address, the login user and the fingerprint of an SSH host.
+UPDATE host_operations o
+SET steps = (
+    SELECT COALESCE(jsonb_agg(CASE WHEN t.step ->> 'key' = 'connect' THEN t.step || '{"message": ""}'::jsonb ELSE t.step END ORDER BY t.n), '[]'::jsonb)
+    FROM jsonb_array_elements(o.steps) WITH ORDINALITY AS t (step, n)
+)
+WHERE o.host_id = @host_id;

@@ -68,7 +68,7 @@ func TestHostLifecycleAndKeys(t *testing.T) {
 	e := newHostsEnv(t)
 
 	created := decode[gen.Host](t, e.do(http.MethodPost, "/hosts", hostBody("build", "build.example.com", 2222)), http.StatusCreated)
-	if created.Port != 2222 || created.LoginUser != "admin" || !strings.HasPrefix(created.PublicKey, "ssh-ed25519 ") || created.HostKeyFingerprint != nil {
+	if *created.Port != 2222 || *created.LoginUser != "admin" || !strings.HasPrefix(*created.PublicKey, "ssh-ed25519 ") || created.HostKeyFingerprint != nil {
 		t.Errorf("host = %+v", created)
 	}
 	id := created.Id.String()
@@ -108,8 +108,8 @@ func TestHostLifecycleAndKeys(t *testing.T) {
 	paste := hostBody("pasted", "pasted.example.com", 22)
 	paste["key_source"], paste["private_key"] = "paste", string(private)
 	pasted := decode[gen.Host](t, e.do(http.MethodPost, "/hosts", paste), http.StatusCreated)
-	if pasted.PublicKey != public {
-		t.Errorf("public key = %q, want %q", pasted.PublicKey, public)
+	if *pasted.PublicKey != public {
+		t.Errorf("public key = %q, want %q", *pasted.PublicKey, public)
 	}
 	paste["name"], paste["private_key"] = "broken", "garbage"
 	expectField(t, expectProblem(t, e.do(http.MethodPost, "/hosts", paste), http.StatusBadRequest, gen.ValidationFailed), "private_key", gen.InvalidFormat)
@@ -125,12 +125,12 @@ func TestHostLifecycleAndKeys(t *testing.T) {
 	// An update keeps the key unless a new one is sent.
 	upd := map[string]any{"name": "build-2", "address": "build2.example.com", "port": 22, "login_user": "root"}
 	got := decode[gen.Host](t, e.do(http.MethodPut, "/hosts/"+id, upd), http.StatusOK)
-	if got.Name != "build-2" || got.LoginUser != "root" || got.PublicKey != created.PublicKey {
+	if got.Name != "build-2" || *got.LoginUser != "root" || *got.PublicKey != *created.PublicKey {
 		t.Errorf("updated = %+v", got)
 	}
 	upd["key_source"] = "generate"
 	got = decode[gen.Host](t, e.do(http.MethodPut, "/hosts/"+id, upd), http.StatusOK)
-	if got.PublicKey == created.PublicKey {
+	if *got.PublicKey == *created.PublicKey {
 		t.Error("a new key was not made")
 	}
 	expectProblem(t, e.do(http.MethodPut, "/hosts/"+uuid.NewString(), upd), http.StatusNotFound, gen.NotFound)
@@ -150,7 +150,7 @@ func TestHostCheckPinsTheHostKey(t *testing.T) {
 	sub := e.bus.Subscribe(t.Context())
 
 	created := decode[gen.Host](t, e.do(http.MethodPost, "/hosts", hostBody("vm", "127.0.0.1", 22)), http.StatusCreated)
-	pub, _, _, _, err := ssh.ParseAuthorizedKey([]byte(created.PublicKey))
+	pub, _, _, _, err := ssh.ParseAuthorizedKey([]byte(*created.PublicKey))
 	if err != nil {
 		t.Fatal(err)
 	}

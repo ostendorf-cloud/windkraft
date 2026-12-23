@@ -31,6 +31,8 @@ type runnerIdentity struct {
 	Name      string
 	Enabled   bool
 	TokenHash []byte
+	// Host says that the token is the one of the service of a host: ID is the one of the host.
+	Host bool
 }
 
 type identityKey struct{}
@@ -84,6 +86,19 @@ func (h *Hub) authenticate(ctx context.Context, r *http.Request) (runnerIdentity
 		return fail()
 	}
 	hash := token.Hash(tok)
+	if strings.HasPrefix(tok, token.HostPrefix) {
+		row, err := h.q.GetHostByServiceToken(ctx, hash)
+		if db.IsNoRows(err) || h.hosts == nil {
+			return fail()
+		}
+		if err != nil {
+			return runnerIdentity{}, fmt.Errorf("look up the host: %w", err)
+		}
+		if subtle.ConstantTimeCompare(row.ServiceTokenHash, hash) != 1 {
+			return fail()
+		}
+		return runnerIdentity{ID: row.ID, TokenHash: hash, Host: true}, nil
+	}
 	row, err := h.q.GetRunnerAuth(ctx, hash)
 	if db.IsNoRows(err) {
 		return fail()

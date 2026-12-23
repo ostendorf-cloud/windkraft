@@ -38,7 +38,7 @@ func setupHostNamed(t *testing.T, e *env, version, name string) (uuid.UUID, *set
 	}
 	e.api.Hosts().SetSetup(s)
 	created := decode[gen.Host](t, e.do(http.MethodPost, "/hosts", hostBody(name, "127.0.0.1", 22)), http.StatusCreated)
-	pub, _, _, _, err := ssh.ParseAuthorizedKey([]byte(created.PublicKey))
+	pub, _, _, _, err := ssh.ParseAuthorizedKey([]byte(*created.PublicKey))
 	if err != nil {
 		t.Fatal(err)
 	}

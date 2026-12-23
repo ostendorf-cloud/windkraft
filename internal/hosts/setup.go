@@ -49,6 +49,9 @@ type SetupSteps interface {
 	RemoveSteps(t ops.Target, hostID uuid.UUID) ([]Step, error)
 	// LoginCheckStep is the step of a check that looks whether the runner user has a login.
 	LoginCheckStep(hostID uuid.UUID) Step
+	// Release says what the script of a command installs: cosign, where a release is downloaded
+	// from and who signs it.
+	Release() (cosign Cosign, base, identity, issuer string)
 }
 
 // SetSetup turns the setup on. Call it before the handlers serve. Without it a setup answers 409.

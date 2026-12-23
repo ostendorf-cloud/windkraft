@@ -421,6 +421,24 @@ func (e FieldErrorCode) Valid() bool {
 	}
 }
 
+// Defines values for HostConnection.
+const (
+	HostConnectionCommand HostConnection = "command"
+	HostConnectionSsh     HostConnection = "ssh"
+)
+
+// Valid indicates whether the value is a known member of the HostConnection enum.
+func (e HostConnection) Valid() bool {
+	switch e {
+	case HostConnectionCommand:
+		return true
+	case HostConnectionSsh:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for HostKeySource.
 const (
 	Generate HostKeySource = "generate"
@@ -464,6 +482,7 @@ func (e HostLoginState) Valid() bool {
 const (
 	HostOperationKindCheck  HostOperationKind = "check"
 	HostOperationKindLogins HostOperationKind = "logins"
+	HostOperationKindMove   HostOperationKind = "move"
 	HostOperationKindRemove HostOperationKind = "remove"
 	HostOperationKindSetup  HostOperationKind = "setup"
 	HostOperationKindUpdate HostOperationKind = "update"
@@ -475,6 +494,8 @@ func (e HostOperationKind) Valid() bool {
 	case HostOperationKindCheck:
 		return true
 	case HostOperationKindLogins:
+		return true
+	case HostOperationKindMove:
 		return true
 	case HostOperationKindRemove:
 		return true
@@ -3006,8 +3027,16 @@ type FieldErrorCode string
 
 // Host defines model for Host.
 type Host struct {
-	Address   string    `json:"address"`
-	CreatedAt time.Time `json:"created_at"`
+	// Address `null` with `connection` `command`. The same holds for `port`, `login_user` and `public_key`.
+	Address *string `json:"address"`
+
+	// Connected Whether the service of the machine is connected. Always `false` for a host that was never added with its command.
+	Connected bool `json:"connected"`
+
+	// Connection `ssh`: the server reaches the host over SSH. `command`: a service on the machine, installed with the
+	// command of the host, connects to the server.
+	Connection HostConnection `json:"connection"`
+	CreatedAt  time.Time      `json:"created_at"`
 
 	// HasLogin Whether the runner user had a git name, an email, a signing key and a GitHub login when the last check or setup looked. `null` while nobody looked.
 	HasLogin *bool `json:"has_login"`
@@ -3019,43 +3048,77 @@ type Host struct {
 	Id                 openapi_types.UUID `json:"id"`
 	LastOperation      *HostOperation     `json:"last_operation"`
 
+	// LastSeenAt When the service was connected last.
+	LastSeenAt *time.Time `json:"last_seen_at"`
+
 	// LoginState `none`: the server has written no login to this host. `current`: the host has the last change of the
 	// stored login and its plugins. `outdated`: it has not.
 	LoginState HostLoginState `json:"login_state"`
-	LoginUser  string         `json:"login_user"`
+	LoginUser  *string        `json:"login_user"`
 	Name       string         `json:"name"`
 
 	// PendingHostKeyFingerprint The fingerprint of a host key that waits for a confirmation.
 	PendingHostKeyFingerprint *string `json:"pending_host_key_fingerprint"`
-	Port                      int     `json:"port"`
+	Port                      *int    `json:"port"`
 
 	// PublicKey The public key, as a line for `authorized_keys`.
 	//
 	// Example: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample windkraft
-	PublicKey string              `json:"public_key"`
+	PublicKey *string             `json:"public_key"`
 	RunnerId  *openapi_types.UUID `json:"runner_id"`
-	UpdatedAt time.Time           `json:"updated_at"`
+
+	// ServiceVersion The version of the service on the machine.
+	ServiceVersion *string   `json:"service_version"`
+	UpdatedAt      time.Time `json:"updated_at"`
 }
+
+// HostCommand defines model for HostCommand.
+type HostCommand struct {
+	// Command It holds a token that works once.
+	//
+	// Example: curl -fsSL https://windkraft.example.com/v1/host-install | sudo sh -s -- --token wke_...
+	Command   string    `json:"command"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+// HostConnection `ssh`: the server reaches the host over SSH. `command`: a service on the machine, installed with the
+// command of the host, connects to the server.
+type HostConnection string
 
 // HostCreate defines model for HostCreate.
 type HostCreate struct {
-	// Address Example: build-01.example.com
-	Address string `json:"address"`
+	// Address Required with `connection` `ssh`, refused with `command`. The same holds for the fields below.
+	//
+	// Example: build-01.example.com
+	Address *string `json:"address,omitempty"`
+
+	// Connection `ssh` when left out.
+	Connection *HostConnection `json:"connection,omitempty"`
 
 	// KeySource `generate`: the server makes an ed25519 key. `paste`: the person sends a private key.
-	KeySource HostKeySource `json:"key_source"`
+	KeySource *HostKeySource `json:"key_source,omitempty"`
 
 	// LoginUser `root` or an admin user with passwordless sudo.
 	//
 	// Example: admin
-	LoginUser string `json:"login_user"`
+	LoginUser *string `json:"login_user,omitempty"`
 
 	// Name Example: build-01
 	Name string `json:"name"`
-	Port *int   `json:"port,omitempty"`
+
+	// Port 22 when left out.
+	Port *int `json:"port,omitempty"`
 
 	// PrivateKey The private key in OpenSSH or PEM form, without a passphrase. Only with `key_source` `paste`.
 	PrivateKey *string `json:"private_key,omitempty"`
+}
+
+// HostEnrollment defines model for HostEnrollment.
+type HostEnrollment struct {
+	HostId openapi_types.UUID `json:"host_id"`
+
+	// Token The lasting token of the service, which starts with `wkh_`.
+	Token string `json:"token"`
 }
 
 // HostKeyConfirm defines model for HostKeyConfirm.
@@ -3206,13 +3269,15 @@ type HostStepState string
 
 // HostUpdate defines model for HostUpdate.
 type HostUpdate struct {
-	Address string `json:"address"`
+	Address *string `json:"address,omitempty"`
 
 	// KeySource `generate`: the server makes an ed25519 key. `paste`: the person sends a private key.
 	KeySource *HostKeySource `json:"key_source,omitempty"`
-	LoginUser string         `json:"login_user"`
+	LoginUser *string        `json:"login_user,omitempty"`
 	Name      string         `json:"name"`
-	Port      *int           `json:"port,omitempty"`
+
+	// Port 22 when left out.
+	Port *int `json:"port,omitempty"`
 
 	// PrivateKey Only with `key_source` `paste`. Without `key_source` the key stays.
 	PrivateKey *string `json:"private_key,omitempty"`
@@ -7164,6 +7229,12 @@ type ServerInterface interface {
 	// ReplaceBudgets Replace the budgets of the accounts
 	// (PUT /budgets)
 	ReplaceBudgets(w http.ResponseWriter, r *http.Request)
+	// EnrollHost Exchange the token of a command for the token of the host
+	// (POST /host-enrollments)
+	EnrollHost(w http.ResponseWriter, r *http.Request)
+	// GetHostInstallScript The script of the command that adds a machine
+	// (GET /host-install)
+	GetHostInstallScript(w http.ResponseWriter, r *http.Request)
 	// ListHosts List hosts
 	// (GET /hosts)
 	ListHosts(w http.ResponseWriter, r *http.Request, params ListHostsParams)
@@ -7179,6 +7250,9 @@ type ServerInterface interface {
 	// ReplaceHost Change a host
 	// (PUT /hosts/{host_id})
 	ReplaceHost(w http.ResponseWriter, r *http.Request, hostId HostId)
+	// CreateHostCommand Make the command that adds the machine
+	// (POST /hosts/{host_id}/command)
+	CreateHostCommand(w http.ResponseWriter, r *http.Request, hostId HostId)
 	// ForgetHostKey Forget the host key
 	// (DELETE /hosts/{host_id}/host-key)
 	ForgetHostKey(w http.ResponseWriter, r *http.Request, hostId HostId)
@@ -7928,6 +8002,34 @@ func (siw *ServerInterfaceWrapper) ReplaceBudgets(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
+// EnrollHost operation middleware
+func (siw *ServerInterfaceWrapper) EnrollHost(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.EnrollHost(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetHostInstallScript operation middleware
+func (siw *ServerInterfaceWrapper) GetHostInstallScript(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetHostInstallScript(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListHosts operation middleware
 func (siw *ServerInterfaceWrapper) ListHosts(w http.ResponseWriter, r *http.Request) {
 
@@ -8057,6 +8159,32 @@ func (siw *ServerInterfaceWrapper) ReplaceHost(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ReplaceHost(w, r, hostId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateHostCommand operation middleware
+func (siw *ServerInterfaceWrapper) CreateHostCommand(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "host_id" -------------
+	var hostId HostId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "host_id", r.PathValue("host_id"), &hostId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "host_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateHostCommand(w, r, hostId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -11788,6 +11916,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/hosts/{host_id}", wrapper.ReplaceHost)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/hosts/{host_id}/host-key", wrapper.ForgetHostKey)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/hosts/{host_id}/host-key", wrapper.ConfirmHostKey)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/hosts/{host_id}/command", wrapper.CreateHostCommand)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/host-install", wrapper.GetHostInstallScript)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/host-enrollments", wrapper.EnrollHost)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/hosts/{host_id}/operations", wrapper.StartHostOperation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/hosts/{host_id}/operations/{operation_id}", wrapper.GetHostOperation)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/runner-login", wrapper.DeleteRunnerLogin)
@@ -12231,6 +12362,88 @@ func (response ReplaceBudgetsdefaultApplicationProblemPlusJSONResponse) VisitRep
 	return err
 }
 
+type EnrollHostRequestObject struct {
+}
+
+type EnrollHostResponseObject interface {
+	VisitEnrollHostResponse(w http.ResponseWriter) error
+}
+
+type EnrollHost201JSONResponse HostEnrollment
+
+func (response EnrollHost201JSONResponse) VisitEnrollHostResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EnrollHostdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response EnrollHostdefaultApplicationProblemPlusJSONResponse) VisitEnrollHostResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetHostInstallScriptRequestObject struct {
+}
+
+type GetHostInstallScriptResponseObject interface {
+	VisitGetHostInstallScriptResponse(w http.ResponseWriter) error
+}
+
+type GetHostInstallScript200TextxShellscriptResponse struct {
+	Body          io.Reader
+	ContentLength int64
+}
+
+func (response GetHostInstallScript200TextxShellscriptResponse) VisitGetHostInstallScriptResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "text/x-shellscript")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetHostInstallScriptdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetHostInstallScriptdefaultApplicationProblemPlusJSONResponse) VisitGetHostInstallScriptResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListHostsRequestObject struct {
 	Params ListHostsParams
 }
@@ -12410,6 +12623,45 @@ type ReplaceHostdefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response ReplaceHostdefaultApplicationProblemPlusJSONResponse) VisitReplaceHostResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateHostCommandRequestObject struct {
+	HostId HostId `json:"host_id"`
+}
+
+type CreateHostCommandResponseObject interface {
+	VisitCreateHostCommandResponse(w http.ResponseWriter) error
+}
+
+type CreateHostCommand201JSONResponse HostCommand
+
+func (response CreateHostCommand201JSONResponse) VisitCreateHostCommandResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateHostCommanddefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response CreateHostCommanddefaultApplicationProblemPlusJSONResponse) VisitCreateHostCommandResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -16987,6 +17239,12 @@ type StrictServerInterface interface {
 	// ReplaceBudgets Replace the budgets of the accounts
 	// (PUT /budgets)
 	ReplaceBudgets(ctx context.Context, request ReplaceBudgetsRequestObject) (ReplaceBudgetsResponseObject, error)
+	// EnrollHost Exchange the token of a command for the token of the host
+	// (POST /host-enrollments)
+	EnrollHost(ctx context.Context, request EnrollHostRequestObject) (EnrollHostResponseObject, error)
+	// GetHostInstallScript The script of the command that adds a machine
+	// (GET /host-install)
+	GetHostInstallScript(ctx context.Context, request GetHostInstallScriptRequestObject) (GetHostInstallScriptResponseObject, error)
 	// ListHosts List hosts
 	// (GET /hosts)
 	ListHosts(ctx context.Context, request ListHostsRequestObject) (ListHostsResponseObject, error)
@@ -17002,6 +17260,9 @@ type StrictServerInterface interface {
 	// ReplaceHost Change a host
 	// (PUT /hosts/{host_id})
 	ReplaceHost(ctx context.Context, request ReplaceHostRequestObject) (ReplaceHostResponseObject, error)
+	// CreateHostCommand Make the command that adds the machine
+	// (POST /hosts/{host_id}/command)
+	CreateHostCommand(ctx context.Context, request CreateHostCommandRequestObject) (CreateHostCommandResponseObject, error)
 	// ForgetHostKey Forget the host key
 	// (DELETE /hosts/{host_id}/host-key)
 	ForgetHostKey(ctx context.Context, request ForgetHostKeyRequestObject) (ForgetHostKeyResponseObject, error)
@@ -17623,6 +17884,54 @@ func (sh *strictHandler) ReplaceBudgets(w http.ResponseWriter, r *http.Request) 
 	}
 }
 
+// EnrollHost operation middleware
+func (sh *strictHandler) EnrollHost(w http.ResponseWriter, r *http.Request) {
+	var request EnrollHostRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.EnrollHost(ctx, request.(EnrollHostRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "EnrollHost")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(EnrollHostResponseObject); ok {
+		if err := validResponse.VisitEnrollHostResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetHostInstallScript operation middleware
+func (sh *strictHandler) GetHostInstallScript(w http.ResponseWriter, r *http.Request) {
+	var request GetHostInstallScriptRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetHostInstallScript(ctx, request.(GetHostInstallScriptRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetHostInstallScript")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetHostInstallScriptResponseObject); ok {
+		if err := validResponse.VisitGetHostInstallScriptResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListHosts operation middleware
 func (sh *strictHandler) ListHosts(w http.ResponseWriter, r *http.Request, params ListHostsParams) {
 	var request ListHostsRequestObject
@@ -17758,6 +18067,32 @@ func (sh *strictHandler) ReplaceHost(w http.ResponseWriter, r *http.Request, hos
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ReplaceHostResponseObject); ok {
 		if err := validResponse.VisitReplaceHostResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateHostCommand operation middleware
+func (sh *strictHandler) CreateHostCommand(w http.ResponseWriter, r *http.Request, hostId HostId) {
+	var request CreateHostCommandRequestObject
+
+	request.HostId = hostId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateHostCommand(ctx, request.(CreateHostCommandRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateHostCommand")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateHostCommandResponseObject); ok {
+		if err := validResponse.VisitCreateHostCommandResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

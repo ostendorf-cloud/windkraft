@@ -13,6 +13,55 @@ import (
 	"github.com/google/uuid"
 )
 
+const claimHostEnrollment = `-- name: ClaimHostEnrollment :one
+UPDATE host_enrollments SET used_at = $1::timestamptz, updated_at = now()
+WHERE token_hash = $2 AND used_at IS NULL AND expires_at > $1::timestamptz
+RETURNING host_id
+`
+
+type ClaimHostEnrollmentParams struct {
+	Now       time.Time
+	TokenHash []byte
+}
+
+// One statement, so two requests with one token cannot both get the host.
+func (q *Queries) ClaimHostEnrollment(ctx context.Context, arg ClaimHostEnrollmentParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, claimHostEnrollment, arg.Now, arg.TokenHash)
+	var host_id uuid.UUID
+	err := row.Scan(&host_id)
+	return host_id, err
+}
+
+const clearConnectMessages = `-- name: ClearConnectMessages :exec
+UPDATE host_operations o
+SET steps = (
+    SELECT COALESCE(jsonb_agg(CASE WHEN t.step ->> 'key' = 'connect' THEN t.step || '{"message": ""}'::jsonb ELSE t.step END ORDER BY t.n), '[]'::jsonb)
+    FROM jsonb_array_elements(o.steps) WITH ORDINALITY AS t (step, n)
+)
+WHERE o.host_id = $1
+`
+
+// The message of the step connect holds the address, the login user and the fingerprint of an SSH host.
+func (q *Queries) ClearConnectMessages(ctx context.Context, hostID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, clearConnectMessages, hostID)
+	return err
+}
+
+const createCommandHost = `-- name: CreateCommandHost :exec
+INSERT INTO hosts (id, name, connection, port, key_version) VALUES ($1, $2, 'command', NULL, NULL)
+`
+
+type CreateCommandHostParams struct {
+	ID   uuid.UUID
+	Name string
+}
+
+// The port and the key version have a default for a host reached over SSH, so they are cleared here.
+func (q *Queries) CreateCommandHost(ctx context.Context, arg CreateCommandHostParams) error {
+	_, err := q.db.Exec(ctx, createCommandHost, arg.ID, arg.Name)
+	return err
+}
+
 const createHost = `-- name: CreateHost :one
 
 INSERT INTO hosts (id, name, address, port, login_user, public_key, private_key_ciphertext, key_version)
@@ -23,12 +72,12 @@ RETURNING id
 type CreateHostParams struct {
 	ID                   uuid.UUID
 	Name                 string
-	Address              string
-	Port                 int32
-	LoginUser            string
-	PublicKey            string
+	Address              *string
+	Port                 *int32
+	LoginUser            *string
+	PublicKey            *string
 	PrivateKeyCiphertext []byte
-	KeyVersion           int32
+	KeyVersion           *int32
 }
 
 // SPDX-License-Identifier: Elastic-2.0
@@ -46,6 +95,28 @@ func (q *Queries) CreateHost(ctx context.Context, arg CreateHostParams) (uuid.UU
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const createHostEnrollment = `-- name: CreateHostEnrollment :exec
+INSERT INTO host_enrollments (host_id, token_hash, expires_at, created_by)
+VALUES ($1, $2, $3, $4)
+`
+
+type CreateHostEnrollmentParams struct {
+	HostID    uuid.UUID
+	TokenHash []byte
+	ExpiresAt time.Time
+	CreatedBy *uuid.UUID
+}
+
+func (q *Queries) CreateHostEnrollment(ctx context.Context, arg CreateHostEnrollmentParams) error {
+	_, err := q.db.Exec(ctx, createHostEnrollment,
+		arg.HostID,
+		arg.TokenHash,
+		arg.ExpiresAt,
+		arg.CreatedBy,
+	)
+	return err
 }
 
 const createHostOperation = `-- name: CreateHostOperation :one
@@ -85,6 +156,15 @@ func (q *Queries) DeleteHost(ctx context.Context, id uuid.UUID) (int64, error) {
 	return result.RowsAffected(), nil
 }
 
+const deleteHostEnrollments = `-- name: DeleteHostEnrollments :exec
+DELETE FROM host_enrollments WHERE host_id = $1
+`
+
+func (q *Queries) DeleteHostEnrollments(ctx context.Context, hostID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteHostEnrollments, hostID)
+	return err
+}
+
 const forgetHostKey = `-- name: ForgetHostKey :one
 UPDATE hosts SET host_key = NULL, pending_host_key = NULL, updated_at = now()
 WHERE id = $1
@@ -109,6 +189,7 @@ func (q *Queries) ForgetHostLogin(ctx context.Context, id uuid.UUID) error {
 
 const getHost = `-- name: GetHost :one
 SELECT h.id, h.name, h.address, h.port, h.login_user, h.public_key, h.host_key, h.pending_host_key, h.runner_id, h.created_at, h.updated_at,
+    h.connection, h.service_version, h.last_seen_at,
     h.has_login, h.login_version, h.login_plugins,
     (CASE
         WHEN h.login_version IS NULL THEN 'none'
@@ -123,15 +204,18 @@ WHERE h.id = $1
 type GetHostRow struct {
 	ID             uuid.UUID
 	Name           string
-	Address        string
-	Port           int32
-	LoginUser      string
-	PublicKey      string
+	Address        *string
+	Port           *int32
+	LoginUser      *string
+	PublicKey      *string
 	HostKey        *string
 	PendingHostKey *string
 	RunnerID       *uuid.UUID
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
+	Connection     string
+	ServiceVersion *string
+	LastSeenAt     *time.Time
 	HasLogin       *bool
 	LoginVersion   *int64
 	LoginPlugins   []byte
@@ -153,11 +237,30 @@ func (q *Queries) GetHost(ctx context.Context, id uuid.UUID) (GetHostRow, error)
 		&i.RunnerID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Connection,
+		&i.ServiceVersion,
+		&i.LastSeenAt,
 		&i.HasLogin,
 		&i.LoginVersion,
 		&i.LoginPlugins,
 		&i.LoginState,
 	)
+	return i, err
+}
+
+const getHostByServiceToken = `-- name: GetHostByServiceToken :one
+SELECT id, service_token_hash FROM hosts WHERE service_token_hash = $1
+`
+
+type GetHostByServiceTokenRow struct {
+	ID               uuid.UUID
+	ServiceTokenHash []byte
+}
+
+func (q *Queries) GetHostByServiceToken(ctx context.Context, serviceTokenHash []byte) (GetHostByServiceTokenRow, error) {
+	row := q.db.QueryRow(ctx, getHostByServiceToken, serviceTokenHash)
+	var i GetHostByServiceTokenRow
+	err := row.Scan(&i.ID, &i.ServiceTokenHash)
 	return i, err
 }
 
@@ -213,18 +316,20 @@ func (q *Queries) GetHostRunnerIDNoLock(ctx context.Context, id uuid.UUID) (*uui
 }
 
 const getHostSecret = `-- name: GetHostSecret :one
-SELECT name, address, port, login_user, private_key_ciphertext, key_version, host_key
+SELECT name, connection, address, port, login_user, public_key, private_key_ciphertext, key_version, host_key
 FROM hosts
 WHERE id = $1
 `
 
 type GetHostSecretRow struct {
 	Name                 string
-	Address              string
-	Port                 int32
-	LoginUser            string
+	Connection           string
+	Address              *string
+	Port                 *int32
+	LoginUser            *string
+	PublicKey            *string
 	PrivateKeyCiphertext []byte
-	KeyVersion           int32
+	KeyVersion           *int32
 	HostKey              *string
 }
 
@@ -233,13 +338,32 @@ func (q *Queries) GetHostSecret(ctx context.Context, id uuid.UUID) (GetHostSecre
 	var i GetHostSecretRow
 	err := row.Scan(
 		&i.Name,
+		&i.Connection,
 		&i.Address,
 		&i.Port,
 		&i.LoginUser,
+		&i.PublicKey,
 		&i.PrivateKeyCiphertext,
 		&i.KeyVersion,
 		&i.HostKey,
 	)
+	return i, err
+}
+
+const getHostService = `-- name: GetHostService :one
+SELECT connection, service_token_hash, last_seen_at FROM hosts WHERE id = $1
+`
+
+type GetHostServiceRow struct {
+	Connection       string
+	ServiceTokenHash []byte
+	LastSeenAt       *time.Time
+}
+
+func (q *Queries) GetHostService(ctx context.Context, id uuid.UUID) (GetHostServiceRow, error) {
+	row := q.db.QueryRow(ctx, getHostService, id)
+	var i GetHostServiceRow
+	err := row.Scan(&i.Connection, &i.ServiceTokenHash, &i.LastSeenAt)
 	return i, err
 }
 
@@ -298,10 +422,10 @@ type ListHostsParams struct {
 type ListHostsRow struct {
 	ID             uuid.UUID
 	Name           string
-	Address        string
-	Port           int32
-	LoginUser      string
-	PublicKey      string
+	Address        *string
+	Port           *int32
+	LoginUser      *string
+	PublicKey      *string
 	HostKey        *string
 	PendingHostKey *string
 	RunnerID       *uuid.UUID
@@ -409,6 +533,21 @@ func (q *Queries) ListRunningHostOperations(ctx context.Context) ([]HostOperatio
 	return items, nil
 }
 
+const moveHostToCommand = `-- name: MoveHostToCommand :execrows
+UPDATE hosts
+SET connection = 'command', address = NULL, port = NULL, login_user = NULL, public_key = NULL, private_key_ciphertext = NULL,
+    key_version = NULL, host_key = NULL, pending_host_key = NULL, updated_at = now()
+WHERE id = $1 AND connection = 'ssh'
+`
+
+func (q *Queries) MoveHostToCommand(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, moveHostToCommand, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const pinHostKey = `-- name: PinHostKey :one
 UPDATE hosts
 SET host_key = pending_host_key, pending_host_key = NULL, updated_at = now()
@@ -428,6 +567,20 @@ func (q *Queries) PinHostKey(ctx context.Context, arg PinHostKeyParams) (uuid.UU
 	return id, err
 }
 
+const renameHost = `-- name: RenameHost :exec
+UPDATE hosts SET name = $1, updated_at = now() WHERE id = $2
+`
+
+type RenameHostParams struct {
+	Name string
+	ID   uuid.UUID
+}
+
+func (q *Queries) RenameHost(ctx context.Context, arg RenameHostParams) error {
+	_, err := q.db.Exec(ctx, renameHost, arg.Name, arg.ID)
+	return err
+}
+
 const replaceHostKey = `-- name: ReplaceHostKey :exec
 UPDATE hosts
 SET public_key = $1, private_key_ciphertext = $2, key_version = $3, updated_at = now()
@@ -435,9 +588,9 @@ WHERE id = $4
 `
 
 type ReplaceHostKeyParams struct {
-	PublicKey            string
+	PublicKey            *string
 	PrivateKeyCiphertext []byte
-	KeyVersion           int32
+	KeyVersion           *int32
 	ID                   uuid.UUID
 }
 
@@ -448,6 +601,20 @@ func (q *Queries) ReplaceHostKey(ctx context.Context, arg ReplaceHostKeyParams) 
 		arg.KeyVersion,
 		arg.ID,
 	)
+	return err
+}
+
+const seenHostService = `-- name: SeenHostService :exec
+UPDATE hosts SET last_seen_at = $1::timestamptz WHERE id = $2
+`
+
+type SeenHostServiceParams struct {
+	SeenAt time.Time
+	ID     uuid.UUID
+}
+
+func (q *Queries) SeenHostService(ctx context.Context, arg SeenHostServiceParams) error {
+	_, err := q.db.Exec(ctx, seenHostService, arg.SeenAt, arg.ID)
 	return err
 }
 
@@ -507,6 +674,20 @@ func (q *Queries) SetHostRunner(ctx context.Context, arg SetHostRunnerParams) er
 	return err
 }
 
+const setHostServiceToken = `-- name: SetHostServiceToken :exec
+UPDATE hosts SET service_token_hash = $1, service_version = NULL, last_seen_at = NULL, updated_at = now() WHERE id = $2
+`
+
+type SetHostServiceTokenParams struct {
+	ServiceTokenHash []byte
+	ID               uuid.UUID
+}
+
+func (q *Queries) SetHostServiceToken(ctx context.Context, arg SetHostServiceTokenParams) error {
+	_, err := q.db.Exec(ctx, setHostServiceToken, arg.ServiceTokenHash, arg.ID)
+	return err
+}
+
 const setPendingHostKey = `-- name: SetPendingHostKey :exec
 UPDATE hosts SET pending_host_key = $1, updated_at = now() WHERE id = $2
 `
@@ -530,6 +711,21 @@ func (q *Queries) StartHostLogin(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
+const touchHostService = `-- name: TouchHostService :exec
+UPDATE hosts SET service_version = $1, last_seen_at = $2::timestamptz, updated_at = now() WHERE id = $3
+`
+
+type TouchHostServiceParams struct {
+	ServiceVersion *string
+	SeenAt         time.Time
+	ID             uuid.UUID
+}
+
+func (q *Queries) TouchHostService(ctx context.Context, arg TouchHostServiceParams) error {
+	_, err := q.db.Exec(ctx, touchHostService, arg.ServiceVersion, arg.SeenAt, arg.ID)
+	return err
+}
+
 const updateHost = `-- name: UpdateHost :one
 UPDATE hosts
 SET name = $1, address = $2, port = $3, login_user = $4,
@@ -542,9 +738,9 @@ RETURNING id
 
 type UpdateHostParams struct {
 	Name      string
-	Address   string
-	Port      int32
-	LoginUser string
+	Address   *string
+	Port      *int32
+	LoginUser *string
 	ID        uuid.UUID
 }
 
@@ -581,5 +777,14 @@ func (q *Queries) UpdateHostOperation(ctx context.Context, arg UpdateHostOperati
 		arg.EndedAt,
 		arg.ID,
 	)
+	return err
+}
+
+const withdrawHostServiceToken = `-- name: WithdrawHostServiceToken :exec
+UPDATE hosts SET service_token_hash = NULL, service_version = NULL, last_seen_at = NULL, updated_at = now() WHERE id = $1
+`
+
+func (q *Queries) WithdrawHostServiceToken(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, withdrawHostServiceToken, id)
 	return err
 }

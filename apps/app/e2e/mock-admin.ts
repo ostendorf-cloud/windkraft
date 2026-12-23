@@ -283,6 +283,8 @@ export function createAdmin(seed: Seed) {
   /** A host as added, and one that was set up: it has a pinned key and the seeded runner. */
   function seedHosts(): Schemas['Host'][] {
     const base = {
+      connection: 'ssh' as const,
+      connected: false,
       port: 22,
       login_user: 'root',
       public_key: 'ssh-ed25519 AAAA windkraft',
@@ -835,6 +837,35 @@ export function createAdmin(seed: Seed) {
 
     // Hosts
     if (path === '/v1/hosts' && method === 'GET') return { status: 200, body: page(hosts) }
+    // A host that is added with its command: the mock has no machine, so it stays waiting.
+    if (path === '/v1/hosts' && method === 'POST') {
+      const created: Schemas['Host'] = {
+        id: next(),
+        name: (input as unknown as Schemas['HostCreate']).name,
+        connection: 'command',
+        connected: false,
+        address: null,
+        port: null,
+        login_user: null,
+        public_key: null,
+        login_state: 'none',
+        created_at: now(),
+        updated_at: now(),
+      }
+      hosts.push(created)
+      return { status: 201, body: created }
+    }
+    const hostCommand = /^\/v1\/hosts\/([^/]+)\/command$/.exec(path)
+    if (hostCommand && method === 'POST') {
+      if (!hosts.some((h) => h.id === hostCommand[1])) return problem(404, 'not_found')
+      return {
+        status: 201,
+        body: {
+          command: `curl -fsSL https://windkraft.example.com/v1/host-install | sudo sh -s -- --token wke_${'x'.repeat(43)}`,
+          expires_at: '2026-12-21T11:00:00Z',
+        } satisfies Schemas['HostCommand'],
+      }
+    }
     const hostAction = /^\/v1\/hosts\/([^/]+)\/(operations|host-key)$/.exec(path)
     if (hostAction && method === 'POST') {
       const host = hosts.find((h) => h.id === hostAction[1])

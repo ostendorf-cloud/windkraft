@@ -811,10 +811,12 @@ export interface paths {
         put?: never;
         /**
          * Add a host
-         * @description Adds a host and its SSH key. With `key_source` `generate` the server makes an ed25519 key and shows the
-         *     public part in the answer. With `paste` the person sends a private key without a passphrase. The server
-         *     stores the private key encrypted and never returns it. The answer is `409` with the code `conflict` while
-         *     the server has no `WINDKRAFT_HOSTS_SECRET`.
+         * @description Adds a host. With `connection` `ssh`, the default, the server reaches it over SSH: `address`,
+         *     `login_user` and `key_source` are required. With `key_source` `generate` the server makes an ed25519 key
+         *     and shows the public part in the answer. With `paste` the person sends a private key without a
+         *     passphrase. The server stores the private key encrypted and never returns it. With `connection`
+         *     `command` only `name` is allowed: `createHostCommand` then gives the command to run on the machine. The
+         *     answer is `409` with the code `conflict` while the server has no `WINDKRAFT_HOSTS_SECRET`.
          */
         post: operations["createHost"];
         delete?: never;
@@ -840,13 +842,16 @@ export interface paths {
         /**
          * Change a host
          * @description Changes name, address, port and login user, and optionally the key. A new address or port forgets the
-         *     pinned host key.
+         *     pinned host key. A host of the connection `command` has only a name: every other field is refused.
+         *     `address` and `login_user` are required for a host of the connection `ssh`.
          */
         put: operations["replaceHost"];
         post?: never;
         /**
          * Remove a host
-         * @description Removes the record of the host and its operations. A runner that was set up on the host stays on it.
+         * @description Removes the record of the host and its operations. A runner that was set up on the host stays on it. A
+         *     service that was installed with the command of the host stops and does not start again; remove it on
+         *     the machine with `sudo /opt/windkraft-host/current/windkraft-runner host-service uninstall`.
          */
         delete: operations["deleteHost"];
         options?: never;
@@ -869,14 +874,81 @@ export interface paths {
          * Confirm the host key
          * @description Pins the key the host showed on the last connection. The request names its SHA-256 fingerprint. The
          *     server pins the key only when the fingerprint is the one it holds. A later connection with another key
-         *     is refused.
+         *     is refused. A host of the connection `command` has no host key: the answer is `409`.
          */
         post: operations["confirmHostKey"];
         /**
          * Forget the host key
-         * @description Removes the pinned and the shown host key. The next connection shows the key again.
+         * @description Removes the pinned and the shown host key. The next connection shows the key again. A host of the
+         *     connection `command` has no host key: the answer is `409`.
          */
         delete: operations["forgetHostKey"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hosts/{host_id}/command": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                host_id: components["parameters"]["HostId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make the command that adds the machine
+         * @description Returns the command a person runs on the machine of the host. It is valid for one hour and for one use,
+         *     and a new command ends the earlier one of the host. It is for a new host of the connection `command`, for
+         *     a machine that lost its service, and for a host of the connection `ssh` that moves. The answer is `409`
+         *     on a server without a release version, which cannot tell the machine what to install.
+         */
+        post: operations["createHostCommand"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/host-install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The script of the command that adds a machine
+         * @description The POSIX shell script the command of a host runs. It holds no secret: the token stands in the command.
+         */
+        get: operations["getHostInstallScript"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/host-enrollments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Exchange the token of a command for the token of the host
+         * @description The script on the machine calls it with the token of the command as bearer token. The token works once
+         *     and until it ends. A failed call counts against the limit of failed runner sign-ins of the address.
+         */
+        post: operations["enrollHost"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -909,6 +981,13 @@ export interface paths {
          *     - `remove` deletes the runner from the host and cuts its registration off. It takes no `setup` body:
          *       a body is refused with `setup: invalid_format`. It answers 409 when this server did not set the host
          *       up, and while a run is active on the runner of the host.
+         *     - `move` moves a host of the connection `ssh` to the connection `command`, after its command ran on the
+         *       machine. It removes the SSH key of windkraft from the machine and the SSH data from the server. The
+         *       server starts it by itself when the service of such a host connects for the first time. It takes no
+         *       `setup` body and answers 409 for a host of the connection `command`.
+         *
+         *     On a host of the connection `command`, and for `move`, the answer is `409` while the service of the
+         *     machine is not connected.
          */
         post: operations["startHostOperation"];
         delete?: never;
@@ -5371,31 +5450,57 @@ export interface components {
             /** Format: date-time */
             occurred_at: string;
         };
+        /**
+         * @description `ssh`: the server reaches the host over SSH. `command`: a service on the machine, installed with the
+         *     command of the host, connects to the server.
+         * @enum {string}
+         */
+        HostConnection: "ssh" | "command";
         HostCreate: {
             /** @example build-01 */
             name: string;
-            /** @example build-01.example.com */
-            address: string;
-            /** @default 22 */
-            port: number;
+            /** @description `ssh` when left out. */
+            connection?: components["schemas"]["HostConnection"];
+            /**
+             * @description Required with `connection` `ssh`, refused with `command`. The same holds for the fields below.
+             * @example build-01.example.com
+             */
+            address?: string;
+            /** @description 22 when left out. */
+            port?: number;
             /**
              * @description `root` or an admin user with passwordless sudo.
              * @example admin
              */
-            login_user: string;
-            key_source: components["schemas"]["HostKeySource"];
+            login_user?: string;
+            key_source?: components["schemas"]["HostKeySource"];
             /** @description The private key in OpenSSH or PEM form, without a passphrase. Only with `key_source` `paste`. */
             private_key?: string;
         };
         HostUpdate: {
             name: string;
-            address: string;
-            /** @default 22 */
-            port: number;
-            login_user: string;
+            address?: string;
+            /** @description 22 when left out. */
+            port?: number;
+            login_user?: string;
             key_source?: components["schemas"]["HostKeySource"];
             /** @description Only with `key_source` `paste`. Without `key_source` the key stays. */
             private_key?: string;
+        };
+        HostCommand: {
+            /**
+             * @description It holds a token that works once.
+             * @example curl -fsSL https://windkraft.example.com/v1/host-install | sudo sh -s -- --token wke_...
+             */
+            command: string;
+            /** Format: date-time */
+            expires_at: string;
+        };
+        HostEnrollment: {
+            /** Format: uuid */
+            host_id: string;
+            /** @description The lasting token of the service, which starts with `wkh_`. */
+            token: string;
         };
         /**
          * @description `generate`: the server makes an ed25519 key. `paste`: the person sends a private key.
@@ -5406,14 +5511,25 @@ export interface components {
             /** Format: uuid */
             id: string;
             name: string;
-            address: string;
-            port: number;
-            login_user: string;
+            connection: components["schemas"]["HostConnection"];
+            /** @description Whether the service of the machine is connected. Always `false` for a host that was never added with its command. */
+            connected: boolean;
+            /**
+             * Format: date-time
+             * @description When the service was connected last.
+             */
+            last_seen_at?: string | null;
+            /** @description The version of the service on the machine. */
+            service_version?: string | null;
+            /** @description `null` with `connection` `command`. The same holds for `port`, `login_user` and `public_key`. */
+            address: string | null;
+            port: number | null;
+            login_user: string | null;
             /**
              * @description The public key, as a line for `authorized_keys`.
              * @example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample windkraft
              */
-            public_key: string;
+            public_key: string | null;
             /**
              * @description The SHA-256 fingerprint of the pinned host key.
              * @example SHA256:abc
@@ -5476,7 +5592,7 @@ export interface components {
             fingerprint: string;
         };
         /** @enum {string} */
-        HostOperationKind: "check" | "setup" | "update" | "remove" | "logins";
+        HostOperationKind: "check" | "setup" | "update" | "remove" | "logins" | "move";
         HostOperationStart: {
             kind: components["schemas"]["HostOperationKind"];
             /** @description The form of a setup. Required when `kind` is `setup`, refused otherwise. */
@@ -7444,6 +7560,71 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Host"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createHostCommand: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                host_id: components["parameters"]["HostId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The command. It is shown this once. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostCommand"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getHostInstallScript: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The script. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/x-shellscript": string;
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    enrollHost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The lasting token of the service of the host. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostEnrollment"];
                 };
             };
             default: components["responses"]["Problem"];

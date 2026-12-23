@@ -34,11 +34,11 @@ func TestTheStoredLoginReachesTheHosts(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
 
-	created, err := c.CreateHost(ctx, gen.HostCreate{Name: "build-01", Address: "127.0.0.1", LoginUser: "root", KeySource: gen.Generate})
+	created, err := c.CreateHost(ctx, gen.HostCreate{Name: "build-01", Address: new("127.0.0.1"), LoginUser: new("root"), KeySource: new(gen.Generate)})
 	if err != nil {
 		t.Fatalf("CreateHost: %v", err)
 	}
-	pub, _, _, _, err := ssh.ParseAuthorizedKey([]byte(created.PublicKey))
+	pub, _, _, _, err := ssh.ParseAuthorizedKey([]byte(*created.PublicKey))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +46,7 @@ func TestTheStoredLoginReachesTheHosts(t *testing.T) {
 	vm := hoststest.Start(t, pub, nil)
 	vm.Handle(fake.Answer)
 	host, err := c.ChangeHost(ctx, "build-01", func(u *gen.HostUpdate) error {
-		u.Address, u.Port = vm.Addr, &vm.Port
+		u.Address, u.Port = &vm.Addr, &vm.Port
 		return nil
 	})
 	if err != nil {
@@ -156,7 +156,7 @@ func TestAChangeOfTheLoginStartsOnTheHostsThatHoldOne(t *testing.T) {
 	c := windkraftcli.NewClient(windkraftcli.Config{Server: "http://" + w.addr, Token: windkraftcli.Secret(secret)}, "e2e")
 	ids := map[string]gen.Host{}
 	for _, name := range []string{"never", "holds", "busy"} {
-		h, err := c.CreateHost(t.Context(), gen.HostCreate{Name: name, Address: "127.0.0.1", LoginUser: "root", KeySource: gen.Generate})
+		h, err := c.CreateHost(t.Context(), gen.HostCreate{Name: name, Address: new("127.0.0.1"), LoginUser: new("root"), KeySource: new(gen.Generate)})
 		if err != nil {
 			t.Fatalf("CreateHost: %v", err)
 		}

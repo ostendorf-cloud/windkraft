@@ -116,11 +116,18 @@ func (c *Client) DeleteHost(ctx context.Context, id uuid.UUID) error {
 	return c.do(ctx, http.MethodDelete, hostPath(id), nil, nil, nil)
 }
 
+// CreateHostCommand makes the command that adds a machine as the host. It ends a command that was
+// made before.
+func (c *Client) CreateHostCommand(ctx context.Context, id uuid.UUID) (gen.HostCommand, error) {
+	var out gen.HostCommand
+	err := c.do(ctx, http.MethodPost, hostPath(id)+"/command", nil, nil, &out)
+	return out, err
+}
+
 // HostUpdateOf copies the fields of a read host that a write takes. It sets no key_source and no
 // private_key, so the key stays.
 func HostUpdateOf(h gen.Host) gen.HostUpdate {
-	port := h.Port
-	return gen.HostUpdate{Name: h.Name, Address: h.Address, Port: &port, LoginUser: h.LoginUser}
+	return gen.HostUpdate{Name: h.Name, Address: h.Address, Port: h.Port, LoginUser: h.LoginUser}
 }
 
 // ChangeHost reads a host, lets change edit what the API takes, and writes the whole object back. The

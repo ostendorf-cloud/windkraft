@@ -93,11 +93,12 @@ func TestSetupOfARealHost(t *testing.T) {
 	client, addr := startServer(t, "http://127.0.0.1:"+tunnelPort)
 	go forward(context.WithoutCancel(t.Context()), tunnel, addr)
 
-	created, err := client.CreateHost(t.Context(), gen.HostCreate{Name: "host-setup", Address: "127.0.0.1", Port: &host.port, LoginUser: loginUser, KeySource: gen.Generate})
+	address, user, source := "127.0.0.1", loginUser, gen.Generate
+	created, err := client.CreateHost(t.Context(), gen.HostCreate{Name: "host-setup", Address: &address, Port: &host.port, LoginUser: &user, KeySource: &source})
 	if err != nil {
 		t.Fatalf("CreateHost: %v", err)
 	}
-	host.authorize(t, created.PublicKey)
+	host.authorize(t, *created.PublicKey)
 
 	// The first check stops at the unknown host key.
 	first := operate(t, client, created.Id, token, "first check", gen.HostOperationStart{Kind: gen.HostOperationKindCheck})

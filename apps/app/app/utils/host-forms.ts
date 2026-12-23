@@ -10,6 +10,8 @@ export const hostUserPattern = /^[a-z_][a-z0-9_-]{0,31}$/
 const labelPattern = /^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/
 
 export interface HostValues {
+  /** How windkraft reaches the machine. It cannot change for a host that exists. */
+  connection: Schemas['HostConnection']
   name: string
   address: string
   /** The port as typed. */
@@ -23,14 +25,23 @@ export interface HostValues {
 export function hostValues(host?: Schemas['Host']): HostValues {
   return host
     ? {
+        connection: host.connection,
         name: host.name,
-        address: host.address,
-        port: String(host.port),
-        login_user: host.login_user,
+        address: host.address ?? '',
+        port: String(host.port ?? 22),
+        login_user: host.login_user ?? 'root',
         key_source: 'keep',
         private_key: '',
       }
-    : { name: '', address: '', port: '22', login_user: 'root', key_source: 'generate', private_key: '' }
+    : {
+        connection: 'command',
+        name: '',
+        address: '',
+        port: '22',
+        login_user: 'root',
+        key_source: 'generate',
+        private_key: '',
+      }
 }
 
 function validAddress(value: string): boolean {
@@ -44,6 +55,8 @@ export function validateHost(values: HostValues): FormErrors {
   const name = values.name.trim()
   if (name === '') errors.name = 'errors.field.required'
   else if (name.length > 60) errors.name = 'errors.field.too_long'
+  // A host that is added with its command has only a name.
+  if (values.connection === 'command') return errors
   const address = values.address.trim()
   if (address === '') errors.address = 'errors.field.required'
   else if (!validAddress(address)) errors.address = 'errors.field.invalid_format'
@@ -59,6 +72,7 @@ export function validateHost(values: HostValues): FormErrors {
 }
 
 export function hostCreateBody(values: HostValues): Schemas['HostCreate'] {
+  if (values.connection === 'command') return { name: values.name.trim(), connection: 'command' }
   const paste = values.key_source === 'paste'
   return {
     name: values.name.trim(),
@@ -71,6 +85,7 @@ export function hostCreateBody(values: HostValues): Schemas['HostCreate'] {
 }
 
 export function hostUpdateBody(values: HostValues): Schemas['HostUpdate'] {
+  if (values.connection === 'command') return { name: values.name.trim() }
   const body: Schemas['HostUpdate'] = {
     name: values.name.trim(),
     address: values.address.trim(),
@@ -90,6 +105,9 @@ export function stepMillis(step: Schemas['HostStep']): number | null {
   if (!step.started_at || !step.ended_at) return null
   return Math.max(0, Date.parse(step.ended_at) - Date.parse(step.started_at))
 }
+
+/** The command on a machine that removes the service of a host that was added with its command. */
+export const uninstallHostCommand = 'sudo /opt/windkraft-host/current/windkraft-runner host-service uninstall'
 
 /** The line for `~/.ssh/authorized_keys` of the login user. */
 export function authorizedKeysCommand(publicKey: string): string {
