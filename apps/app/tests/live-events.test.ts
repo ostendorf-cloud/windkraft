@@ -42,7 +42,7 @@ function setup() {
   const sources: FakeSource[] = []
   const timers: Timer[] = []
   const onEvents = vi.fn()
-  const onReconnect = vi.fn()
+  const onConnect = vi.fn()
   const onTrouble = vi.fn()
   const stream = createEventStream({
     url: 'https://api.example.com/v1/events',
@@ -52,7 +52,7 @@ function setup() {
       return source
     },
     onEvents,
-    onReconnect,
+    onConnect,
     onTrouble,
     setTimer: (fn, ms) => {
       const timer = { fn, ms, cleared: false }
@@ -66,7 +66,7 @@ function setup() {
   })
   /** The timers that are still waiting, with the given wait. */
   const waiting = (ms: number) => timers.filter((timer) => timer.ms === ms && !timer.cleared)
-  return { stream, sources, timers, waiting, onEvents, onReconnect, onTrouble }
+  return { stream, sources, timers, waiting, onEvents, onConnect, onTrouble }
 }
 
 describe('queryKeysForEvent', () => {
@@ -133,15 +133,16 @@ describe('createEventStream', () => {
     expect(onEvents.mock.calls[0]?.[0].sort()).toEqual(['runner', 'task'])
   })
 
-  it('does not call onReconnect for the first connection', () => {
-    const { stream, sources, onReconnect } = setup()
+  it('reads everything again when the first connection opens', () => {
+    const { stream, sources, onConnect } = setup()
     stream.start()
+    expect(onConnect).not.toHaveBeenCalled()
     sources[0]?.open()
-    expect(onReconnect).not.toHaveBeenCalled()
+    expect(onConnect).toHaveBeenCalledTimes(1)
   })
 
   it('reconnects with a growing wait and reads everything again afterwards', () => {
-    const { stream, sources, timers, onReconnect } = setup()
+    const { stream, sources, timers, onConnect } = setup()
     stream.start()
     sources[0]?.open()
 
@@ -157,7 +158,7 @@ describe('createEventStream', () => {
 
     timers.find((t) => t.ms === 1000)?.fn()
     sources[2]?.open()
-    expect(onReconnect).toHaveBeenCalledTimes(1)
+    expect(onConnect).toHaveBeenCalledTimes(2)
   })
 
   it('keeps the long wait when a connection drops right after it opened', () => {
@@ -184,13 +185,13 @@ describe('createEventStream', () => {
     expect(timers.filter((t) => t.ms === 500)).toHaveLength(2)
   })
 
-  it('treats the first connection after a failure as a reconnect', () => {
-    const { stream, sources, timers, onReconnect } = setup()
+  it('reads everything again when the first open follows a failure', () => {
+    const { stream, sources, timers, onConnect } = setup()
     stream.start()
     sources[0]?.fail()
     timers.find((t) => t.ms === 500)?.fn()
     sources[1]?.open()
-    expect(onReconnect).toHaveBeenCalledTimes(1)
+    expect(onConnect).toHaveBeenCalledTimes(1)
   })
 
   it('reports trouble after three failed connects in a row, once', () => {

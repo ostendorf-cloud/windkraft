@@ -61,7 +61,7 @@ export function queryKeysForEvent(name: string): readonly string[] {
   return (keysByEvent as Record<string, readonly string[] | undefined>)[name] ?? []
 }
 
-/** The server tells the client that it lost events: everything is read again, like after a reconnect. */
+/** The server tells the client that it lost events: everything is read again, as when the stream opens. */
 export function needsResync(names: Iterable<string>): boolean {
   for (const name of names) if (name === 'resync') return true
   return false
@@ -87,8 +87,11 @@ export interface EventStreamOptions {
   open: (url: string) => EventSourceLike
   /** Called with the names of the events of one batch, each once. */
   onEvents: (names: string[]) => void
-  /** Called after a reconnect. The client reads everything again, there is no replay. */
-  onReconnect: () => void
+  /**
+   * Called each time the stream opens, the first time included. The client reads everything
+   * again: there is no replay, and a change can come between a first read and the open.
+   */
+  onConnect: () => void
   /** Called when `troubleAfter` connects in a row failed. */
   onTrouble?: () => void
   /** First wait in milliseconds. It doubles up to `maxDelayMs`. */
@@ -139,7 +142,6 @@ export function createEventStream(options: EventStreamOptions): EventStream {
   let attempt = 0
   let failures = 0
   let running = false
-  let hadConnection = false
 
   function clear(handle: unknown) {
     if (handle !== null) clearTimer(handle)
@@ -163,9 +165,6 @@ export function createEventStream(options: EventStreamOptions): EventStream {
       })
     }
     current.onopen = () => {
-      // A connection after a failure is a reconnect, also when the first one never opened.
-      const reconnected = hadConnection || failures > 0
-      hadConnection = true
       failures = 0
       // The wait starts small again only when the connection stays up.
       clear(stableTimer)
@@ -173,7 +172,7 @@ export function createEventStream(options: EventStreamOptions): EventStream {
         stableTimer = null
         attempt = 0
       }, stableAfter)
-      if (reconnected) options.onReconnect()
+      options.onConnect()
     }
     current.onerror = () => {
       current.close()

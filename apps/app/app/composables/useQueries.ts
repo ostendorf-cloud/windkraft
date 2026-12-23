@@ -47,8 +47,9 @@ function useCursorList<T, P extends Page<T>>(
 }
 
 /**
- * The label of the installation, loaded once per page load. It needs no session, and nothing waits
- * for it: without an answer there is no label.
+ * The label of the installation. It does not go stale, but the open of the event stream reads it
+ * again, as it reads every query. It needs no session, and nothing waits for it: without an answer
+ * there is no label.
  */
 export function useInstanceQuery() {
   const { $api } = useNuxtApp()
