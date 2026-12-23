@@ -6,7 +6,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -19,39 +18,56 @@ import (
 func TestMaintenanceOfTheMirrorEndsWithTheFetch(t *testing.T) {
 	remote := testutil.GitRemote(t, "example", "shop")
 	ws := newWorkspace(t)
-	trace := filepath.Join(t.TempDir(), "trace")
-	environ := ws.BaseEnv()
-	ws.Environ = func() []string { return append(environ, "GIT_TRACE="+trace) }
 	in := named(uuid.New(), 61, branchOf(61), false)
 	p, err := ws.Prepare(context.Background(), in)
 	if err != nil {
 		t.Fatalf("Prepare of %s: %v", remote, err)
 	}
-	// The next run fetches the commit of the task from its clone too.
-	write(t, filepath.Join(p.Worktree, "work.txt"), "work")
-	testutil.Git(t, p.Worktree, "add", "work.txt")
-	testutil.Git(t, p.Worktree, "commit", "--quiet", "-m", "feat: work")
+
+	// The next fetch finds gc due.
+	testutil.Git(t, p.Mirror, "config", "gc.auto", "1")
+	// Without it git 2.56.1 packed nothing here.
+	testutil.Git(t, p.Mirror, "config", "maintenance.strategy", "gc")
+	// git estimates the number of loose objects from the folder objects/17, where
+	// the ids of these contents belong.
+	for _, content := range []string{"loose 134", "loose 331", "loose 1030"} {
+		file := filepath.Join(t.TempDir(), "blob")
+		write(t, file, content)
+		testutil.Git(t, p.Mirror, "hash-object", "-w", "--no-filters", file)
+	}
+	loose, err := os.ReadDir(filepath.Join(p.Mirror, "objects", "17"))
+	if err != nil || len(loose) < 3 {
+		t.Fatalf("objects/17 holds %d files, error %v: gc is not due", len(loose), err)
+	}
+	// An older git gc that detaches sees this log and skips the work. One in the
+	// foreground ignores it.
+	write(t, filepath.Join(p.Mirror, "gc.log"), "an earlier gc failed\n")
+	// The hook holds gc back, so that a detached one of a newer git has not
+	// packed yet when Prepare returns.
+	hooks := filepath.Join(p.Mirror, "hooks")
+	if err := os.MkdirAll(hooks, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(hooks, "pre-auto-gc"), []byte("#!/bin/sh\nsleep 1\n"), 0o700); err != nil { //nolint:gosec // git runs the hook
+		t.Fatal(err)
+	}
+
+	packs := func() int {
+		t.Helper()
+		found, err := filepath.Glob(filepath.Join(p.Mirror, "objects", "pack", "*.pack"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(found)
+	}
+	if n := packs(); n != 0 {
+		t.Fatalf("the mirror has %d packs before the fetch: the test would prove nothing", n)
+	}
 	in.RunID = uuid.New()
 	if _, err := ws.Prepare(context.Background(), in); err != nil {
 		t.Fatalf("second Prepare: %v", err)
 	}
-
-	data, err := os.ReadFile(trace) //nolint:gosec // a file of the test
-	if err != nil {
-		t.Fatal(err)
-	}
-	started := 0
-	for line := range strings.Lines(string(data)) {
-		if !strings.Contains(line, "run_command: git maintenance run") {
-			continue
-		}
-		started++
-		if !strings.Contains(line, "--no-detach") {
-			t.Errorf("maintenance goes on after the fetch: %s", strings.TrimSpace(line))
-		}
-	}
-	// Both fetches of the first run and the second, and the one from the clone.
-	if started < 3 {
-		t.Errorf("the trace shows %d starts of maintenance: the test proves nothing", started)
+	if packs() == 0 {
+		t.Error("no pack when Prepare returned: the maintenance did not end with the fetch")
 	}
 }
