@@ -303,14 +303,45 @@ describe('the service worker', () => {
     expect(worker.fill('Task {number} {other}', { number: 3 })).toBe('Task 3 {other}')
   })
 
-  it('says that the orchestrator does not react, with a text of its own for the daily limit', () => {
-    const reasons = { orchestrator_not_reacting: 'Silent', orchestrator_daily_limit: 'At the limit' }
+  it.each([
+    ['en-US', 'no_call', 'the outside session makes no call', 'Moved to you: 3. Still held: 2 (#12, #14)'],
+    [
+      'de-DE',
+      'no_call',
+      'Die externe Session meldet sich nicht',
+      'Zu dir gewandert: 3. Weiter zurückgestellt: 2 (#12, #14)',
+    ],
+    ['en-US', 'failed_turns', 'its turns failed', 'Moved to you: 3. Still held: 2 (#12, #14)'],
+    ['de-DE', 'daily_limit', 'Das Tageslimit', 'Zu dir gewandert: 3. Weiter zurückgestellt: 2 (#12, #14)'],
+  ])('says why the orchestrator does not react and what moved, %s %s', (locale, cause, why, body) => {
+    const held = [
+      { number: 12, title: '' },
+      { number: 14, title: '' },
+    ]
+    const orchestrator = { cause, moved: 3, held_total: 2, held }
+    const payload = {
+      reason: 'orchestrator_not_reacting',
+      title: '',
+      level: 'important',
+      locale,
+      orchestrator,
+    }
+    const note = worker.buildNotification(payload, texts, '/app/')
+    expect(note.title).toContain(why)
+    expect(note.options.body).toBe(body)
+    expect(note.options.data.url).toBe(`/app/${locale}/inbox`)
+  })
+
+  it('counts nothing moved and more held items than it names', () => {
     const payload = { reason: 'orchestrator_not_reacting', title: '', level: 'important', locale: 'en-US' }
-    const note = worker.buildNotification(payload, { 'en-US': { reasons } }, '/app/')
-    expect(note.title).toBe('Silent')
-    expect(note.options.data.url).toBe('/app/en-US/inbox')
-    const limit = { ...payload, orchestrator: { cause: 'daily_limit' } }
-    expect(worker.buildNotification(limit, { 'en-US': { reasons } }, '/app/').title).toBe('At the limit')
+    const none = { cause: 'no_call', moved: 0, held_total: 0, held: [] }
+    expect(worker.buildNotification({ ...payload, orchestrator: none }, texts).options.body).toBe(
+      'Moved to you: 0. Still held: 0',
+    )
+    const many = { cause: 'no_call', moved: 0, held_total: 11, held: [{ number: 1, title: '' }] }
+    expect(worker.buildNotification({ ...payload, orchestrator: many }, texts).options.body).toBe(
+      'Moved to you: 0. Still held: 11 (#1, …)',
+    )
   })
 
   it('shows a proposal, also one about no task, and opens the inbox', () => {

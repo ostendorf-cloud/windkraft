@@ -1613,8 +1613,10 @@
       "grouped": "{count} neue Benachrichtigungen",
       "default_branch_red": "Standard-Branch ist rot: Aufgabe {number} repariert ihn",
       "proposal": "Der Orchestrator schlägt eine Handlung vor",
-      "orchestrator_not_reacting": "Der Orchestrator reagiert nicht: Seine Einträge kommen zu dir",
-      "orchestrator_daily_limit": "Das Tageslimit des Orchestrators ist erreicht"
+      "orchestrator_not_reacting": "Der Orchestrator reagiert nicht",
+      "orchestrator_daily_limit": "Das Tageslimit des Orchestrators ist erreicht",
+      "orchestrator_failed_turns": "Der Orchestrator reagiert nicht: Seine Durchgänge sind fehlgeschlagen",
+      "orchestrator_no_call": "Der Orchestrator reagiert nicht: Die externe Session meldet sich nicht"
     },
     "cause": {
       "login": "Git-Anmeldung fehlgeschlagen",
@@ -1625,7 +1627,8 @@
     },
     "message": {
       "urgent": "Dringend: {text}",
-      "grouped_body": "{title} und {more} weitere"
+      "grouped_body": "{title} und {more} weitere",
+      "orchestrator_counts": "Zu dir gewandert: {moved}. Weiter zurückgestellt: {held}"
     }
   },
   "usage": {

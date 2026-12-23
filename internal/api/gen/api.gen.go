@@ -4724,8 +4724,10 @@ type NotificationOrchestrator struct {
 	// limit is reached.
 	Cause OrchestratorNotReactingCause `json:"cause"`
 	Held  []struct {
-		Number int    `json:"number"`
-		Title  string `json:"title"`
+		Number int `json:"number"`
+
+		// Title Empty in a push, which has room for the numbers only.
+		Title string `json:"title"`
 	} `json:"held"`
 
 	// HeldTotal How many held items stay with the orchestrator.

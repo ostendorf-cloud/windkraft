@@ -14,8 +14,10 @@
       "grouped": "{count} neue Benachrichtigungen",
       "default_branch_red": "Standard-Branch ist rot: Aufgabe {number} repariert ihn",
       "proposal": "Der Orchestrator schlägt eine Handlung vor",
-      "orchestrator_not_reacting": "Der Orchestrator reagiert nicht: Seine Einträge kommen zu dir",
-      "orchestrator_daily_limit": "Das Tageslimit des Orchestrators ist erreicht"
+      "orchestrator_not_reacting": "Der Orchestrator reagiert nicht",
+      "orchestrator_daily_limit": "Das Tageslimit des Orchestrators ist erreicht",
+      "orchestrator_failed_turns": "Der Orchestrator reagiert nicht: Seine Durchgänge sind fehlgeschlagen",
+      "orchestrator_no_call": "Der Orchestrator reagiert nicht: Die externe Session meldet sich nicht"
     },
     "causes": {
       "login": "Git-Anmeldung fehlgeschlagen",
@@ -26,7 +28,8 @@
     },
     "messages": {
       "urgent": "Dringend: {text}",
-      "grouped_body": "{title} und {more} weitere"
+      "grouped_body": "{title} und {more} weitere",
+      "orchestrator_counts": "Zu dir gewandert: {moved}. Weiter zurückgestellt: {held}"
     }
   },
   "en-US": {
@@ -44,8 +47,10 @@
       "grouped": "{count} new notifications",
       "default_branch_red": "Default branch is red: task {number} repairs it",
       "proposal": "The orchestrator proposes an action",
-      "orchestrator_not_reacting": "The orchestrator does not react: its items come to you",
-      "orchestrator_daily_limit": "The daily cost limit of the orchestrator is reached"
+      "orchestrator_not_reacting": "The orchestrator does not react",
+      "orchestrator_daily_limit": "The daily cost limit of the orchestrator is reached",
+      "orchestrator_failed_turns": "The orchestrator does not react: its turns failed",
+      "orchestrator_no_call": "The orchestrator does not react: the outside session makes no call"
     },
     "causes": {
       "login": "git sign-in failed",
@@ -56,7 +61,8 @@
     },
     "messages": {
       "urgent": "Urgent: {text}",
-      "grouped_body": "{title} and {more} more"
+      "grouped_body": "{title} and {more} more",
+      "orchestrator_counts": "Moved to you: {moved}. Still held: {held}"
     }
   }
 }

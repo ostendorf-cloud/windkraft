@@ -35,12 +35,12 @@ function buildNotification(payload, texts, base = '/') {
   const secret = payload.secret
   // A caught secret says which login to replace, so its source picks the text. A message about a runner
   // never falls back to a text about a task.
-  // The daily limit has a text of its own.
-  const limit = payload.orchestrator && payload.orchestrator.cause === 'daily_limit'
-  const reason = limit ? 'orchestrator_daily_limit' : payload.reason
+  // Each cause of a silent orchestrator has a text of its own.
+  const orchestrator = payload.orchestrator
+  const cause = orchestrator && reasons['orchestrator_' + orchestrator.cause]
   const text = secret
     ? reasons['secret_' + secret.source] || reasons.secret_caught || ''
-    : reasons[reason] || (payload.task_id ? reasons.fallback : '') || ''
+    : cause || reasons[payload.reason] || (payload.task_id ? reasons.fallback : '') || ''
   if (!text) return fallbackNotification(payload, base)
   const messages = of('messages')
   const urgent = payload.level === 'urgent'
@@ -56,11 +56,13 @@ function buildNotification(payload, texts, base = '/') {
         },
   )
   const name = String(payload.title || '')
+  const counts = orchestrator && messages.orchestrator_counts
   return {
     title: urgent && messages.urgent ? fill(messages.urgent, { text: title }) : title,
     options: {
-      body:
-        grouped && messages.grouped_body
+      body: counts
+        ? countsOfSilence(counts, orchestrator)
+        : grouped && messages.grouped_body
           ? fill(messages.grouped_body, { title: name, more: payload.count - 1 })
           : name,
       // One notification per task or runner: a newer one replaces an older one.
@@ -70,6 +72,18 @@ function buildNotification(payload, texts, base = '/') {
       ...loudness(payload),
     },
   }
+}
+
+/**
+ * How many items a silent orchestrator left to the person and how many stay held, with the numbers of the
+ * held ones. The payload names only the first of them.
+ */
+function countsOfSilence(text, orchestrator) {
+  const counts = fill(text, { moved: orchestrator.moved, held: orchestrator.held_total })
+  const numbers = (orchestrator.held || []).map((item) => '#' + item.number)
+  if (!numbers.length) return counts
+  if (orchestrator.held_total > numbers.length) numbers.push('…')
+  return counts + ' (' + numbers.join(', ') + ')'
 }
 
 /** How a notification makes itself heard. An urgent one also stays until the person acts on it. */

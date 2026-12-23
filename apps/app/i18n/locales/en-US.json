@@ -1613,8 +1613,10 @@
       "grouped": "{count} new notifications",
       "default_branch_red": "Default branch is red: task {number} repairs it",
       "proposal": "The orchestrator proposes an action",
-      "orchestrator_not_reacting": "The orchestrator does not react: its items come to you",
-      "orchestrator_daily_limit": "The daily cost limit of the orchestrator is reached"
+      "orchestrator_not_reacting": "The orchestrator does not react",
+      "orchestrator_daily_limit": "The daily cost limit of the orchestrator is reached",
+      "orchestrator_failed_turns": "The orchestrator does not react: its turns failed",
+      "orchestrator_no_call": "The orchestrator does not react: the outside session makes no call"
     },
     "cause": {
       "login": "git sign-in failed",
@@ -1625,7 +1627,8 @@
     },
     "message": {
       "urgent": "Urgent: {text}",
-      "grouped_body": "{title} and {more} more"
+      "grouped_body": "{title} and {more} more",
+      "orchestrator_counts": "Moved to you: {moved}. Still held: {held}"
     }
   },
   "usage": {

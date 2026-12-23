@@ -123,6 +123,13 @@ func title(t string) string {
 func payloadOf(m notify.Message, locale string) gen.PushPayload {
 	n := m.Notification
 	p := gen.PushPayload{Title: title(n.Title), Reason: reasonOf(n), Locale: locale, Secret: notify.Secret(n), Orchestrator: notify.Orchestrator(n)}
+	// The titles of held items would not fit into a push. The push names their
+	// numbers, the webhook carries the titles.
+	if o := p.Orchestrator; o != nil {
+		for i := range o.Held {
+			o.Held[i].Title = ""
+		}
+	}
 	if n.Level != "" {
 		level := gen.NotificationLevel(n.Level)
 		p.Level = &level

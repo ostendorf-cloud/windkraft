@@ -6961,7 +6961,7 @@ components:
             required: [number, title]
             properties:
               number: { type: integer }
-              title: { type: string, maxLength: 200 }
+              title: { type: string, maxLength: 200, description: "Empty in a push, which has room for the numbers only." }
     CaughtSecret:
       type: object
       description: A caught secret nobody has closed. It names the login to replace and never holds the value.

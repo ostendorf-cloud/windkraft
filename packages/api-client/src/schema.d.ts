@@ -5406,6 +5406,7 @@ export interface components {
             held_total: number;
             held: {
                 number: number;
+                /** @description Empty in a push, which has room for the numbers only. */
                 title: string;
             }[];
         };

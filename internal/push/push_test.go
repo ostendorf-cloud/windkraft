@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/SherClockHolmes/webpush-go"
 	"github.com/google/uuid"
@@ -271,5 +272,27 @@ func TestPayload(t *testing.T) {
 		if json.Unmarshal(got, &g) != nil || json.Unmarshal([]byte(tt.want), &w) != nil || !reflect.DeepEqual(g, w) {
 			t.Errorf("%s: payload = %s, want %s", tt.name, got, tt.want)
 		}
+	}
+}
+
+// The push about a silent orchestrator is sent also with many long titles: it
+// names the held items by number only.
+func TestSendForASilentOrchestratorFits(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, http.StatusCreated)
+	held := make([]engine.HeldItem, 10)
+	for i := range held {
+		held[i] = engine.HeldItem{Number: int64(1000 + i), Title: strings.Repeat("風", 200)}
+	}
+	n := engine.Notification{
+		Kind: engine.NotifyNeedsPerson, Reason: engine.ReasonOrchestratorNotReacting, Level: engine.LevelImportant,
+		Orchestrator: &engine.NotReacting{Cause: gen.CauseNoCall, Since: time.Now(), Moved: 3, HeldTotal: 11, Held: held},
+	}
+	if got := f.service.Send(t.Context(), f.delivery(), message(n)); !got.OK {
+		t.Fatalf("result = %+v", got)
+	}
+	o := payloadOf(message(n), "de-DE").Orchestrator
+	if o.Moved != 3 || o.HeldTotal != 11 || len(o.Held) != 10 || o.Held[9].Number != 1009 || o.Held[9].Title != "" {
+		t.Errorf("payload = %+v", o)
 	}
 }
