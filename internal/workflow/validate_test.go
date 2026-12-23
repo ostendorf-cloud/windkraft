@@ -400,6 +400,43 @@ func TestThePlanStepRebasesAndNeverMerges(t *testing.T) {
 	}
 }
 
+func TestTheBuiltinStepsRebaseOnce(t *testing.T) {
+	t.Parallel()
+
+	both := []string{
+		"at most once in a run and before the final checks",
+		"When the default branch moves again after that, leave it",
+	}
+	wants := map[string][]string{
+		"implement": append([]string{"Rebase at most once in a run", "even if this run already did"}, both...),
+		"security":  both,
+	}
+	unwanted := []string{
+		"or the default branch moved on, rebase as",
+		"Rebase onto the current default branch, because",
+	}
+	for _, key := range []string{workflow.BuiltinDefault, workflow.BuiltinWaitForMerge} {
+		instructions := map[string]string{}
+		for _, s := range builtin(t, key).Steps {
+			if s.Type == gen.StepTypeAgent {
+				instructions[s.Key] = s.Agent.Instruction
+			}
+		}
+		for step, texts := range wants {
+			for _, want := range texts {
+				if !strings.Contains(instructions[step], want) {
+					t.Errorf("the step %s of %s lacks %q", step, key, want)
+				}
+			}
+		}
+		for _, text := range unwanted {
+			if strings.Contains(instructions["implement"], text) {
+				t.Errorf("the step implement of %s still says %q", key, text)
+			}
+		}
+	}
+}
+
 func TestThePlanStepRecordsATemporaryChangeAsCode(t *testing.T) {
 	t.Parallel()
 
