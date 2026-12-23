@@ -85,6 +85,17 @@ function repeatedAfter(output: string, event: string): boolean {
   return output.slice(at).match(repeat) !== null
 }
 
+// Holds a free port and answers every request on it with the status. With 404, Playwright does not
+// take it for a running server and still starts the server of the fixture, and no other process can
+// take the port.
+async function holdPort(status: number): Promise<{ port: string; close: () => void }> {
+  const holder = createServer((_request, response) => response.writeHead(status).end('ok'))
+  await new Promise<void>((resolve) => holder.listen(0, '127.0.0.1', resolve))
+  const address = holder.address()
+  const port = typeof address === 'object' && address ? String(address.port) : ''
+  return { port, close: () => holder.close() }
+}
+
 // Runs the fixture suite with the real Playwright, in a temporary folder of its own.
 async function suite(
   env: Record<string, string>,
@@ -129,12 +140,9 @@ describe.concurrent('repeat-start', { timeout: 60_000 }, () => {
   })
 
   it('gives up after 3 attempts when the port stays taken', async ({ expect }) => {
-    const holder = createServer((_request, response) => response.end('ok'))
-    await new Promise<void>((resolve) => holder.listen(0, '127.0.0.1', resolve))
+    const holder = await holdPort(200)
     try {
-      const address = holder.address()
-      const port = typeof address === 'object' && address ? String(address.port) : ''
-      const result = await suite({ E2E_REPEAT_PORT: port })
+      const result = await suite({ E2E_REPEAT_PORT: holder.port })
       expect(result.stdout.match(/is already used/g)).toHaveLength(3)
       expect(result.repeats).toEqual(['2', '3'])
       expect(result.code).not.toBe(0)
@@ -144,9 +152,15 @@ describe.concurrent('repeat-start', { timeout: 60_000 }, () => {
   })
 
   it('does not repeat another failure of a start', async ({ expect }) => {
-    const result = await suite({ REPEAT_CASE: 'other-failure' })
-    expect(repeatedAfter(result.output, 'the server is broken')).toBe(false)
-    expect(result.code).not.toBe(0)
+    // The server of this case never listens, so nothing else must answer on its port.
+    const holder = await holdPort(404)
+    try {
+      const result = await suite({ REPEAT_CASE: 'other-failure', E2E_REPEAT_PORT: holder.port })
+      expect(repeatedAfter(result.output, 'the server is broken')).toBe(false)
+      expect(result.code).not.toBe(0)
+    } finally {
+      holder.close()
+    }
   })
 
   it('does not repeat a failed test that names a taken port', async ({ expect }) => {
@@ -162,10 +176,17 @@ describe.concurrent('repeat-start', { timeout: 60_000 }, () => {
     ['SIGHUP', 'while its tests run', 'slow-test', 'the test is running'],
     ['SIGTERM', 'while a server starts', 'slow-start', 'the server is starting'],
   ] as const)('lets the server clean up on %s %s', async ([signal, , name, at], { expect }) => {
-    const result = await suite({ REPEAT_CASE: name }, { stop: { at, signal } })
-    expect(result.cleaned).toBe(true)
-    expect(result.afterSignal?.match(repeat)).toBeNull()
-    expect(result.code).toBe(130)
+    // The server of slow-start never listens either. The one of slow-test binds its port itself.
+    const holder = name === 'slow-start' ? await holdPort(404) : undefined
+    try {
+      const env = { REPEAT_CASE: name, ...(holder && { E2E_REPEAT_PORT: holder.port }) }
+      const result = await suite(env, { stop: { at, signal } })
+      expect(result.cleaned).toBe(true)
+      expect(result.afterSignal?.match(repeat)).toBeNull()
+      expect(result.code).toBe(130)
+    } finally {
+      holder?.close()
+    }
   })
 
   it('sends one SIGINT, waits for the command and does not start it again', async ({ expect }) => {
