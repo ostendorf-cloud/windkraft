@@ -228,58 +228,111 @@ test.describe('runners', () => {
 })
 
 test.describe('what blocks runs', () => {
-  test('an account with unknown billing is named until its billing is set', async ({ page }) => {
-    const account = unique('unbilled')
-    const call = (method: string, path: string, body?: unknown) =>
-      page.evaluate(
-        async ([api, m, p, b]) => {
-          const response = await fetch(`${api}/v1${p}`, {
-            method: m,
-            credentials: 'include',
-            headers: b ? { 'Content-Type': 'application/json' } : {},
-            body: b || undefined,
-          })
-          const text = await response.text()
-          return { status: response.status, body: text ? JSON.parse(text) : null }
-        },
-        [apiUrl, method, path, body ? JSON.stringify(body) : ''] as const,
-      )
-    await page.goto('/en-US')
+  // Calls the API with the session of the page, which must show the app.
+  const call = (page: Page, method: string, path: string, body?: unknown) =>
+    page.evaluate(
+      async ([api, m, p, b]) => {
+        const response = await fetch(`${api}/v1${p}`, {
+          method: m,
+          credentials: 'include',
+          headers: b ? { 'Content-Type': 'application/json' } : {},
+          body: b || undefined,
+        })
+        const text = await response.text()
+        return { status: response.status, body: text ? JSON.parse(text) : null }
+      },
+      [apiUrl, method, path, body ? JSON.stringify(body) : ''] as const,
+    )
 
-    const created = await call('POST', '/runners', {
+  const overviewEntry = (page: Page, account: string) =>
+    page.getByTestId('overview-blockers').getByRole('listitem').filter({ hasText: account })
+
+  interface Runner {
+    id: string
+    name: string
+  }
+
+  // A runner and an account with unknown billing that is linked to it: the account blocks runs.
+  // Each step reports what it created, so that the cleanup also works after a failed step.
+  async function block(page: Page, account: string, created: { runner?: Runner; account?: string }) {
+    const runner = await call(page, 'POST', '/runners', {
       name: unique('blocked'),
       enabled: true,
       read_access: true,
       capacity: [{ agent_type: 'claude', slots: 1 }],
     })
-    expect(created.status).toBe(201)
-    const runner = created.body.runner.id as string
+    expect(runner.status).toBe(201)
+    created.runner = runner.body.runner as Runner
     const write = { family: 'anthropic', reserve_percent: 0, public_projects: false }
     expect(
-      (await call('POST', '/provider-accounts', { name: account, billing: 'unknown', ...write })).status,
+      (await call(page, 'POST', '/provider-accounts', { name: account, billing: 'unknown', ...write }))
+        .status,
     ).toBe(201)
-    expect((await call('PUT', `/provider-accounts/${account}/runners/${runner}?replace=true`)).status).toBe(
-      200,
-    )
+    created.account = account
+    const link = `/provider-accounts/${account}/runners/${created.runner.id}?replace=true`
+    expect((await call(page, 'PUT', link)).status).toBe(200)
+  }
 
-    const entry = page.getByTestId('overview-blockers').getByRole('listitem').filter({ hasText: account })
-    await expect(entry).toBeVisible()
-    // The entry goes without a reload.
-    expect((await call('PATCH', `/provider-accounts/${account}`, { billing: 'subscription' })).status).toBe(
-      200,
-    )
-    await expect(entry).toHaveCount(0)
+  // The other tests share the database.
+  async function remove(page: Page, { runner, account }: { runner?: Runner; account?: string }) {
+    if (runner) {
+      const replaced = await call(page, 'PUT', `/runners/${runner.id}`, {
+        name: runner.name,
+        enabled: false,
+        read_access: true,
+        capacity: [{ agent_type: 'claude', slots: 1 }],
+      })
+      expect(replaced.status).toBe(200)
+      expect((await call(page, 'DELETE', `/runners/${runner.id}`)).status).toBe(204)
+    }
+    if (account) {
+      expect((await call(page, 'DELETE', `/provider-accounts/${account}`)).status).toBe(204)
+    }
+  }
 
-    // The other tests share the database.
-    const replaced = await call('PUT', `/runners/${runner}`, {
-      name: created.body.runner.name,
-      enabled: false,
-      read_access: true,
-      capacity: [{ agent_type: 'claude', slots: 1 }],
+  test('an account with unknown billing is named until its billing is set', async ({ page }) => {
+    const account = unique('unbilled')
+    const created: { runner?: Runner; account?: string } = {}
+    await page.goto('/en-US')
+    try {
+      await block(page, account, created)
+
+      const entry = overviewEntry(page, account)
+      await expect(entry).toBeVisible()
+      // The entry goes without a reload.
+      const patched = await call(page, 'PATCH', `/provider-accounts/${account}`, { billing: 'subscription' })
+      expect(patched.status).toBe(200)
+      await expect(entry).toHaveCount(0)
+    } finally {
+      await remove(page, created)
+    }
+  })
+
+  test('a change made before the event stream opens is shown', async ({ page }) => {
+    const account = unique('unbilled')
+    const created: { runner?: Runner; account?: string } = {}
+    let release = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
     })
-    expect(replaced.status).toBe(200)
-    expect((await call('DELETE', `/runners/${runner}`)).status).toBe(204)
-    expect((await call('DELETE', `/provider-accounts/${account}`)).status).toBe(204)
+    await page.route('**/v1/events', async (route) => {
+      await held
+      await route.continue()
+    })
+    const firstRead = page.waitForResponse((response) => response.url().endsWith('/v1/run-blockers'))
+    await page.goto('/en-US')
+    await (await firstRead).finished()
+    try {
+      await block(page, account, created)
+
+      const entry = overviewEntry(page, account)
+      await expect(entry).toHaveCount(0)
+      release()
+      await expect(entry).toBeVisible()
+    } finally {
+      release()
+      await remove(page, created)
+    }
   })
 })
 

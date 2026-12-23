@@ -445,6 +445,9 @@ test.describe('the terminal, harder cases', () => {
     })
 
     test('a run the server does not know ends in an error', async ({ page }) => {
+      // The mock drops the run after the first read of the session. The open of the event stream
+      // reads a second time, so the stream stays closed here.
+      await page.route('**/v1/events', () => {})
       await page.goto(`/en-US/sessions/${ids.ghostSession}?run=${ids.ghostRun}`)
       await expect(page.getByRole('alert').filter({ hasText: 'This run was not found.' })).toBeVisible({
         timeout: 15000,

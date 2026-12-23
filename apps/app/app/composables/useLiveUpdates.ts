@@ -7,8 +7,9 @@ let current: EventStream | null = null
 
 /**
  * Opens the event stream of the API and keeps the queries current. Events of a
- * short window invalidate their queries once. After a reconnect everything is
- * read again, because the stream has no replay. When the stream keeps failing,
+ * short window invalidate their queries once. Each time the stream opens, the
+ * first time included, everything is read again, because the stream has no
+ * replay. A read in flight is aborted, so an old answer cannot win. When the stream keeps failing,
  * the session is checked: a person without a session goes to the login page.
  *
  * A page that goes into the back/forward cache closes its stream on `pagehide`
@@ -46,7 +47,7 @@ export function useLiveUpdates() {
           void queryCache.invalidateQueries({ key: [root] })
         }
       },
-      onReconnect: () => {
+      onConnect: () => {
         void queryCache.invalidateQueries()
       },
       onTrouble: () => {

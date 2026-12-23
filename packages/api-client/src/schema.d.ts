@@ -2730,7 +2730,7 @@ export interface paths {
          *     `workflow`, `project`, `initiative`, `message`, `incoming`, `orchestrator`. A `host` event has the ID of the host and means that the host or one of its operations changed. The data is an `Event`. The web app then reads
          *     the object again. The event `resync` has an empty object as data: the
          *     client was too slow and lost events, so it reloads everything it shows. The stream sends a comment line every 20 seconds.
-         *     After a reconnect the client reads everything again. There is no replay.
+         *     The client reads everything again each time the stream opens, the first time included. There is no replay.
          */
         get: operations["watchEvents"];
         put?: never;
