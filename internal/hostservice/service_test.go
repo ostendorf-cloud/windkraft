@@ -145,15 +145,18 @@ func TestAWithdrawnTokenStopsTheService(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
+			// The second attempt ends the run. The limit is only a safety net.
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
 			var tries atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				tries.Add(1)
+				if tries.Add(1) == 2 {
+					cancel()
+				}
 				w.WriteHeader(http.StatusUnauthorized)
 				_, _ = io.WriteString(w, tt.body)
 			}))
 			defer server.Close()
-			ctx, cancel := context.WithTimeout(t.Context(), 1500*time.Millisecond)
-			defer cancel()
 			s := &Service{Server: server.URL, Token: "wkh_test", Version: "1.2.3", Log: slog.New(slog.DiscardHandler)}
 			err := s.Run(ctx)
 			switch {
