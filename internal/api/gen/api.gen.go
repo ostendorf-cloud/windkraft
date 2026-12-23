@@ -2899,6 +2899,12 @@ func (e GetUsageSeriesParamsBucket) Valid() bool {
 	}
 }
 
+// AccountLimits defines model for AccountLimits.
+type AccountLimits struct {
+	Account string        `json:"account"`
+	Windows []LimitWindow `json:"windows"`
+}
+
 // AccountQuota defines model for AccountQuota.
 type AccountQuota struct {
 	Account string              `json:"account"`
@@ -4186,6 +4192,13 @@ type Instance struct {
 // InstanceColor defines model for InstanceColor.
 type InstanceColor string
 
+// LimitActivity defines model for LimitActivity.
+type LimitActivity struct {
+	Accounts []AccountLimits `json:"accounts"`
+	From     time.Time       `json:"from"`
+	To       time.Time       `json:"to"`
+}
+
 // LimitPause No run of this agent type starts on a runner with this account before `paused_until`.
 type LimitPause struct {
 	// Account Example: personal
@@ -4196,6 +4209,28 @@ type LimitPause struct {
 	// Example: claude
 	AgentType   AgentType `json:"agent_type"`
 	PausedUntil time.Time `json:"paused_until"`
+}
+
+// LimitSpan A stretch in which a limit had one value.
+type LimitSpan struct {
+	From        time.Time `json:"from"`
+	LeftPercent int       `json:"left_percent"`
+
+	// ResetsAt When the limit of this stretch starts again.
+	ResetsAt *time.Time `json:"resets_at"`
+
+	// To The end of the stretch, exclusive.
+	To time.Time `json:"to"`
+}
+
+// LimitWindow defines model for LimitWindow.
+type LimitWindow struct {
+	Spans []LimitSpan `json:"spans"`
+
+	// Window `five_hour`, `week` or `model:<name>`.
+	//
+	// Example: week
+	Window string `json:"window"`
 }
 
 // MergeHold defines model for MergeHold.
@@ -7753,6 +7788,20 @@ type WorkflowId = openapi_types.UUID
 // OrchestratorProposed defines model for OrchestratorProposed.
 type OrchestratorProposed = OrchestratorLogEntry
 
+// GetLimitActivityParams defines parameters for GetLimitActivity.
+type GetLimitActivityParams struct {
+	From time.Time `form:"from" json:"from"`
+
+	// To The end of the range, exclusive.
+	To time.Time `form:"to" json:"to"`
+
+	// Account The limits of this provider account only.
+	Account *string `form:"account,omitempty" json:"account,omitempty"`
+
+	// Window This limit only: `five_hour`, `week` or `model:<name>` for the limit of one model.
+	Window *string `form:"window,omitempty" json:"window,omitempty"`
+}
+
 // GetActivityReadingParams defines parameters for GetActivityReading.
 type GetActivityReadingParams struct {
 	From time.Time `form:"from" json:"from"`
@@ -8449,6 +8498,9 @@ type CopyWorkflowJSONRequestBody = WorkflowCopy
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// GetLimitActivity Report what was left of the limits of the accounts over time
+	// (GET /activity/limits)
+	GetLimitActivity(w http.ResponseWriter, r *http.Request, params GetLimitActivityParams)
 	// GetActivityReading Say what holds the work up
 	// (GET /activity/reading)
 	GetActivityReading(w http.ResponseWriter, r *http.Request, params GetActivityReadingParams)
@@ -8891,6 +8943,78 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// GetLimitActivity operation middleware
+func (siw *ServerInterfaceWrapper) GetLimitActivity(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetLimitActivityParams
+
+	// ------------- Required query parameter "from" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "from", r.URL.Query(), &params.From, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "from"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "from", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "to" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "to", r.URL.Query(), &params.To, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "to"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "to", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "account" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "account", r.URL.Query(), &params.Account, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "account"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "account", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "window" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "window", r.URL.Query(), &params.Window, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "window"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "window", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetLimitActivity(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // GetActivityReading operation middleware
 func (siw *ServerInterfaceWrapper) GetActivityReading(w http.ResponseWriter, r *http.Request) {
@@ -14171,6 +14295,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/activity/today", wrapper.GetActivityToday)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/activity/tasks", wrapper.GetTaskActivity)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/activity/resources", wrapper.GetResourceActivity)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/activity/limits", wrapper.GetLimitActivity)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/activity/reading", wrapper.GetActivityReading)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/settings", wrapper.GetSettings)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/settings", wrapper.ReplaceSettings)
@@ -14213,6 +14338,45 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 type OrchestratorProposedJSONResponse OrchestratorLogEntry
 
 type ProblemApplicationProblemPlusJSONResponse Problem
+
+type GetLimitActivityRequestObject struct {
+	Params GetLimitActivityParams
+}
+
+type GetLimitActivityResponseObject interface {
+	VisitGetLimitActivityResponse(w http.ResponseWriter) error
+}
+
+type GetLimitActivity200JSONResponse LimitActivity
+
+func (response GetLimitActivity200JSONResponse) VisitGetLimitActivityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetLimitActivitydefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetLimitActivitydefaultApplicationProblemPlusJSONResponse) VisitGetLimitActivityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
 
 type GetActivityReadingRequestObject struct {
 	Params GetActivityReadingParams
@@ -20162,6 +20326,9 @@ func (response GetWorkflowRevisiondefaultApplicationProblemPlusJSONResponse) Vis
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// GetLimitActivity Report what was left of the limits of the accounts over time
+	// (GET /activity/limits)
+	GetLimitActivity(ctx context.Context, request GetLimitActivityRequestObject) (GetLimitActivityResponseObject, error)
 	// GetActivityReading Say what holds the work up
 	// (GET /activity/reading)
 	GetActivityReading(ctx context.Context, request GetActivityReadingRequestObject) (GetActivityReadingResponseObject, error)
@@ -20636,6 +20803,32 @@ type strictHandler struct {
 	ssi         StrictServerInterface
 	middlewares []StrictMiddlewareFunc
 	options     StrictHTTPServerOptions
+}
+
+// GetLimitActivity operation middleware
+func (sh *strictHandler) GetLimitActivity(w http.ResponseWriter, r *http.Request, params GetLimitActivityParams) {
+	var request GetLimitActivityRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetLimitActivity(ctx, request.(GetLimitActivityRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetLimitActivity")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetLimitActivityResponseObject); ok {
+		if err := validResponse.VisitGetLimitActivityResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
 }
 
 // GetActivityReading operation middleware

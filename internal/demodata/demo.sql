@@ -65,7 +65,9 @@ FROM (VALUES
 ('team-anthropic', 'model:opus', 42, pg_temp.ahead(60*50), pg_temp.ago(1), NULL),
 ('team-openai', 'five_hour', NULL, NULL, pg_temp.ago(20), 'api_key'),
 ('google-lab', 'five_hour', 8, pg_temp.ahead(95), pg_temp.ago(15), NULL),
-('google-lab', 'week', NULL, NULL, pg_temp.ago(15), 'not_reported')
+('google-lab', 'week', NULL, NULL, pg_temp.ago(15), 'not_reported'),
+('second-openai', 'week', 22, pg_temp.ahead(60*70), pg_temp.ago(3), NULL),
+('second-openai', 'five_hour', 55, pg_temp.ahead(140), pg_temp.ago(3), NULL)
 ) AS l(account, w, left_percent, resets_at, observed_at, unavailable)
 JOIN provider_accounts a ON a.name = l.account;
 
@@ -677,12 +679,34 @@ JOIN runners r ON r.id = c.runner_id
 CROSS JOIN LATERAL (VALUES (LEAST(c.slots, 1), r.created_at), (c.slots, pg_temp.ago(60*10))) AS v(slots, changed_at)
 WHERE c.runner_id = pg_temp.u(401);
 
+-- The history of the limits: a week of 15 days for team-anthropic with two resets, one of 8 days for
+-- second-openai, which runs out before its reset, and five hour windows that fill up again. Use grows
+-- evenly within a window. The newest reading of each is the one above. past_used is what an earlier
+-- window used.
 INSERT INTO provider_limit_readings (account_id, "window", left_percent, resets_at, first_observed_at, last_observed_at)
-SELECT l.account_id, l."window", LEAST(l.left_percent + s.n * 3, 100), l.resets_at,
-       l.observed_at - make_interval(hours => s.n + 1), l.observed_at - make_interval(hours => s.n)
-FROM provider_account_limits l CROSS JOIN generate_series(0, 23) AS s(n)
+SELECT l.account_id, l."window",
+       round(100 - CASE WHEN k.n = 0
+           THEN (100 - l.left_percent) * extract(epoch FROM t.at - b.start) / extract(epoch FROM l.observed_at - b.start)
+           ELSE (h.past_used + (k.n * 17) % h.spread) * extract(epoch FROM t.at - b.start) / extract(epoch FROM h.period)
+       END),
+       b.start + h.period,
+       GREATEST(t.at - h.step, b.start + interval '1 minute'), t.at
+FROM (VALUES
+('team-anthropic', 'week', interval '7 days', interval '1 hour', 360, 55, 20),
+('team-anthropic', 'model:opus', interval '7 days', interval '1 hour', 360, 70, 20),
+('second-openai', 'week', interval '7 days', interval '1 hour', 192, 85, 10),
+('google-lab', 'five_hour', interval '5 hours', interval '30 minutes', 720, 40, 55),
+('second-openai', 'five_hour', interval '5 hours', interval '30 minutes', 384, 30, 45)
+) AS h(account, w, period, step, steps, past_used, spread)
+JOIN provider_accounts a ON a.name = h.account
+JOIN provider_account_limits l ON l.account_id = a.id AND l."window" = h.w
+CROSS JOIN LATERAL generate_series(0, h.steps - 1) AS s(n)
+CROSS JOIN LATERAL (SELECT l.observed_at - h.step * s.n AS at) AS t
+CROSS JOIN LATERAL (SELECT floor(extract(epoch FROM l.resets_at - t.at) / extract(epoch FROM h.period))::int AS n) AS k
+CROSS JOIN LATERAL (SELECT l.resets_at - h.period * (k.n + 1) AS start) AS b
 -- Nobody read the limits for some hours, which shows as a gap.
-WHERE l.left_percent IS NOT NULL AND s.n NOT BETWEEN 8 AND 17;
+WHERE t.at > b.start + interval '1 minute'
+  AND t.at NOT BETWEEN l.observed_at - interval '18 hours' AND l.observed_at - interval '9 hours';
 
 -- Every run but the one of an older release records what it took its rules from:
 -- a run of a task the workflow of the task, every run the release and a hash.

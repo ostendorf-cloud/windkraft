@@ -151,12 +151,12 @@ func (a *app) activityCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "activity",
 		Short: "Show what holds the work up: tasks by state, waiting times, host load and quota",
-		Long: "today shows the numbers of today, tasks the open tasks by state and the waiting times, resources the load of the hosts, the slots and the quota, and reading says in words what holds the work up.\n" +
+		Long: "today shows the numbers of today, tasks the open tasks by state and the waiting times, resources the load of the hosts, the slots and the quota, limits what was left of each limit, and reading says in words what holds the work up.\n" +
 			"-o json prints each report as the API returns it.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
-	cmd.AddCommand(a.activityToday(), a.activityTasks(), a.activityResources(), a.activityReading())
+	cmd.AddCommand(a.activityToday(), a.activityTasks(), a.activityResources(), a.activityLimits(), a.activityReading())
 	return cmd
 }
 
@@ -370,6 +370,56 @@ func (a *app) activityResources() *cobra.Command {
 	rangeFlag(cmd, &report)
 	cmd.Flags().StringVar(&report.Runner, "runner", "", "only the CPU, memory and slots of this runner, by ID or exact name")
 	cmd.Flags().StringVar(&report.Account, "account", "", "only the quota of this provider account")
+	return cmd
+}
+
+func (a *app) activityLimits() *cobra.Command {
+	var (
+		report cli.RunReport
+		window string
+	)
+	cmd := &cobra.Command{
+		Use:   "limits",
+		Short: "Show what was left of each limit of the accounts over time",
+		Long: "Prints one row for each stretch in which a limit of an account had one value: from when to when, the share left and when the limit starts again. " +
+			"A time without a row is a time without a known value. A reading holds for up to 6 hours. Times are UTC and an unknown reset is -.\n" +
+			"-o json prints the report as the API returns it.",
+		Example: "  windkraft activity limits --window week --range 7d\n  windkraft activity limits --account claude-a -o json",
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := checkRunRange(report); err != nil {
+				return err
+			}
+			c, err := a.client()
+			if err != nil {
+				return err
+			}
+			out, err := c.LimitActivity(cmd.Context(), report, window, time.Now())
+			if err != nil {
+				return err
+			}
+			if a.output == "json" {
+				return a.json(out)
+			}
+			w := a.table()
+			_, _ = fmt.Fprintln(w, "ACCOUNT\tWINDOW\tFROM\tTO\tLEFT\tRESETS")
+			for _, acc := range out.Accounts {
+				for _, limit := range acc.Windows {
+					for _, s := range limit.Spans {
+						reset := "-"
+						if s.ResetsAt != nil {
+							reset = bucketTime(*s.ResetsAt)
+						}
+						_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%d%%\t%s\n", oneLine(acc.Account), oneLine(limit.Window), bucketTime(s.From), bucketTime(s.To), s.LeftPercent, reset)
+					}
+				}
+			}
+			return w.Flush()
+		},
+	}
+	rangeFlag(cmd, &report)
+	cmd.Flags().StringVar(&report.Account, "account", "", "only the limits of this provider account")
+	cmd.Flags().StringVar(&window, "window", "", "only this limit: five_hour, week or model:<name>")
 	return cmd
 }
 

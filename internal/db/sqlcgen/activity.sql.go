@@ -358,6 +358,7 @@ JOIN provider_accounts a ON a.id = r.account_id
 WHERE r.first_observed_at < $1::timestamptz
   AND r.last_observed_at > $2::timestamptz
   AND ($3::text IS NULL OR a.name = $3)
+  AND ($4::text IS NULL OR r."window" = $4)
 ORDER BY a.name, r."window", r.first_observed_at, r.id
 `
 
@@ -365,6 +366,7 @@ type ListLimitReadingsParams struct {
 	RangeEnd      time.Time
 	ObservedAfter time.Time
 	Account       *string
+	Window        *string
 }
 
 type ListLimitReadingsRow struct {
@@ -379,7 +381,12 @@ type ListLimitReadingsRow struct {
 // The quota readings that can hold in a range, each window of an account in
 // the order of time.
 func (q *Queries) ListLimitReadings(ctx context.Context, arg ListLimitReadingsParams) ([]ListLimitReadingsRow, error) {
-	rows, err := q.db.Query(ctx, listLimitReadings, arg.RangeEnd, arg.ObservedAfter, arg.Account)
+	rows, err := q.db.Query(ctx, listLimitReadings,
+		arg.RangeEnd,
+		arg.ObservedAfter,
+		arg.Account,
+		arg.Window,
+	)
 	if err != nil {
 		return nil, err
 	}

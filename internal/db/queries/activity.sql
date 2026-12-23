@@ -224,6 +224,7 @@ JOIN provider_accounts a ON a.id = r.account_id
 WHERE r.first_observed_at < @range_end::timestamptz
   AND r.last_observed_at > @observed_after::timestamptz
   AND (sqlc.narg('account')::text IS NULL OR a.name = sqlc.narg('account'))
+  AND (sqlc.narg('window')::text IS NULL OR r."window" = sqlc.narg('window'))
 ORDER BY a.name, r."window", r.first_observed_at, r.id;
 
 -- The tasks the statistics of a half open range look at: those with a result, a

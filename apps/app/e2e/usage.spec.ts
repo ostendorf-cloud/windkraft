@@ -54,6 +54,108 @@ test('the limits block shows the windows of each account', async ({ page }) => {
   await expect(personal).toContainText('Week: 90% left')
 })
 
+test('the two limit charts show the lines, the resets, even use and a forecast', async ({ page }) => {
+  await page.goto('/en-US/usage')
+  const week = page.getByTestId('usage-week')
+  await expect(week.getByRole('heading', { name: 'Weekly limit' })).toBeVisible()
+  await expect(week.getByTestId('limit-line')).toHaveCount(1)
+  await expect(week.getByTestId('limit-reset')).toHaveCount(1)
+  await expect(week.getByTestId('limit-even')).toHaveCount(1)
+  await expect(week).toContainText('the project filter does not apply')
+  await expect(week.getByTestId('usage-week-forecasts')).toContainText(
+    'personal: at this pace it lasts until the reset',
+  )
+  const missing = week.getByTestId('usage-week-missing')
+  await expect(missing).toContainText('weekly: no value in this range')
+  await expect(missing).toContainText('team: not available: the program reports no value for this window')
+
+  const fiveHour = page.getByTestId('usage-five-hour')
+  await expect(fiveHour.getByTestId('limit-line')).toHaveCount(2)
+  await expect(fiveHour.getByTestId('limit-reset')).toHaveCount(1)
+  await expect(fiveHour.getByTestId('limit-even')).toHaveCount(0)
+  await expect(fiveHour).toContainText('The chart shows the last 7 days of the range.')
+})
+
+test('the marker of the week chart reads the value of its time', async ({ page }) => {
+  await page.goto('/en-US/usage?range=7d')
+  const week = page.getByTestId('usage-week')
+  await week.getByTestId('usage-week-chart').focus()
+  // The third step of 6 hours lies between 160 and 140 hours ago, where 40 percent were left.
+  for (const key of ['Home', 'ArrowRight', 'ArrowRight']) await page.keyboard.press(key)
+  await expect(week.getByTestId('usage-week-marker')).toBeAttached()
+  await expect(week.getByTestId('usage-week-legend')).toContainText('personal: 40%')
+})
+
+test('a page that stays open moves on with its ranges', async ({ page }) => {
+  await page.clock.install()
+  let hold = false
+  let release = () => {}
+  const released = new Promise<void>((resolve) => (release = resolve))
+  const ends: string[] = []
+  await page.route(/\/v1\/(usage|activity\/limits)/, async (route) => {
+    const url = new URL(route.request().url())
+    if (url.searchParams.get('window') === 'week') ends.push(url.searchParams.get('to')!)
+    if (hold) await released
+    await route.fallback()
+  })
+  await page.goto('/en-US/usage?range=24h')
+  const week = page.getByTestId('usage-week')
+  await expect(week.getByTestId('limit-even')).toHaveCount(1)
+  await expect(page.getByTestId('usage-total-tokens')).toBeVisible()
+  const first = ends[0]!
+
+  hold = true
+  await page.clock.fastForward('01:05:00')
+  await expect.poll(() => ends.some((to) => to > first)).toBe(true)
+  // The numbers and the line of even use stay while the next bucket loads.
+  await expect(page.getByTestId('usage-total-tokens')).toBeVisible()
+  await expect(week.getByTestId('limit-even')).toHaveCount(1)
+  release()
+  await expect(week.getByTestId('limit-even')).toHaveCount(1)
+})
+
+test('the forecast says when a week runs out, and a week that was not reported has words only', async ({
+  page,
+}) => {
+  const inHours = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString()
+  await page.route(/\/v1\/provider-accounts$/, async (route) => {
+    const response = await route.fetch()
+    const body = JSON.parse(await response.text()) as {
+      items: { name: string; limits: Record<string, unknown>[] }[]
+    }
+    for (const account of body.items) {
+      const week = { window: 'week', resets_at: inHours(50), observed_at: inHours(0), unavailable: null }
+      if (account.name === 'personal') account.limits = [{ ...week, left_percent: 5 }]
+      if (account.name === 'team')
+        account.limits = [{ ...week, left_percent: null, resets_at: null, unavailable: 'not_reported' }]
+    }
+    await route.fulfill({ response, json: body })
+  })
+  await page.goto('/en-US/usage')
+  const week = page.getByTestId('usage-week')
+  await expect(week.getByTestId('usage-week-forecasts')).toContainText('personal: at this pace it runs out')
+  await expect(week.getByTestId('usage-week-missing')).toContainText(
+    'team: not available: no run has reported it yet',
+  )
+  await expect(week.getByTestId('limit-line')).toHaveCount(1)
+})
+
+test('the limit charts follow the account filter', async ({ page }) => {
+  const requests: string[] = []
+  page.on('request', (request) => {
+    if (request.url().includes('/v1/activity/limits')) requests.push(request.url())
+  })
+  await page.goto(`/en-US/usage?account=team&project=${projectId}`)
+  const week = page.getByTestId('usage-week')
+  await expect(week.getByTestId('usage-week-missing').getByRole('listitem')).toHaveCount(1)
+  await expect(week.getByTestId('usage-week-chart')).toHaveCount(0)
+  await expect(page.getByTestId('usage-five-hour').getByTestId('limit-line')).toHaveCount(1)
+  // The page reads everything again when the event stream opens, so a window may be asked for twice.
+  const windows = new Set(requests.map((url) => new URL(url).searchParams.get('window')))
+  expect([...windows].sort()).toEqual(['five_hour', 'week'])
+  expect(requests.every((url) => url.includes('account=team') && !url.includes('project='))).toBe(true)
+})
+
 test('runs without an account or a project have their own names', async ({ page }) => {
   await page.route(/\/v1\/usage/, async (route) => {
     const response = await route.fetch()
@@ -185,6 +287,7 @@ test('long unbroken names stay inside their rows at phone width', async ({ page 
     const box = await name.boundingBox()
     expect(box!.x + box!.width).toBeLessThanOrEqual(360)
   }
+  await expect(page.getByTestId('usage-week-missing')).toContainText(long('account'))
   const account = page.getByTestId('usage-account').first()
   const box = await account.boundingBox()
   const name = await account.getByText(long('account')).boundingBox()
@@ -195,6 +298,9 @@ test('the German page has the same sections', async ({ page }) => {
   await page.goto('/de-DE/usage')
   await expect(page.getByTestId('usage-cost-note')).toContainText('nicht pro Token abgerechnet')
   await expect(page.getByTestId('usage-model-row').nth(2)).toContainText('Unbekanntes Modell')
+  await expect(page.getByRole('heading', { name: 'Wochenlimit' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Fünf-Stunden-Limit' })).toBeVisible()
+  await expect(page.getByTestId('usage-week-forecasts')).toContainText('Bei diesem Tempo reicht es')
 })
 
 for (const scheme of ['light', 'dark'] as const) {
@@ -202,6 +308,8 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme })
     await page.goto('/en-US/usage')
     await expect(page.getByTestId('usage-tokens-chart')).toBeVisible()
+    await expect(page.getByTestId('usage-week-chart')).toBeVisible()
+    await expect(page.getByTestId('usage-five-hour-chart')).toBeVisible()
     const result = await new AxeBuilder({ page }).analyze()
     expect(
       result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`),
@@ -211,6 +319,33 @@ for (const scheme of ['light', 'dark'] as const) {
 
 test.describe('with a failing section', () => {
   test.use({ allowStatuses: [500] })
+
+  test('a failed limit history shows the alert and says so in its card', async ({ page }) => {
+    await page.route(/\/v1\/activity\/limits\?.*window=week/, (route) =>
+      route.fulfill({ status: 500, contentType: 'application/problem+json', body: '{"code":"internal"}' }),
+    )
+    await page.goto('/en-US/usage')
+    await expect(page.getByRole('alert').first()).toContainText('A part of the page could not be loaded')
+    await expect(page.getByTestId('usage-week')).toContainText(
+      'The history of the limit could not be loaded.',
+    )
+    await expect(page.getByTestId('usage-five-hour-chart')).toBeVisible()
+  })
+
+  test('accounts that could not be loaded are named, and nothing is said about them', async ({ page }) => {
+    await page.route(/\/v1\/provider-accounts$/, (route) =>
+      route.fulfill({ status: 500, contentType: 'application/problem+json', body: '{"code":"internal"}' }),
+    )
+    await page.goto('/en-US/usage')
+    const week = page.getByTestId('usage-week')
+    await expect(week).toContainText('The accounts could not be loaded')
+    await expect(week.getByTestId('limit-line')).toHaveCount(1)
+    await expect(week.getByTestId('usage-week-forecasts')).toHaveCount(0)
+
+    await page.goto('/en-US/usage?account=team')
+    await expect(week).toContainText('The accounts could not be loaded')
+    await expect(week).not.toContainText('No account reports this limit.')
+  })
 
   test('a failed section shows one alert and the rest stays', async ({ page }) => {
     await page.route(/\/v1\/usage\/series\?.*group_by=model/, (route) =>

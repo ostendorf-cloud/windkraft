@@ -591,9 +591,10 @@ export function useUsageQuery(
   enabled: MaybeRefOrGetter<boolean> = true,
 ) {
   const { $api } = useNuxtApp()
-  return useQuery({
+  return useQuery<Schemas['UsageReport']>({
     key: () => ['usage', 'report', toValue(range)],
     enabled: () => toValue(enabled),
+    placeholderData: (previous) => previous,
     query: async ({ signal }) => {
       const { from, to, group, ...filters } = toValue(range)
       return body(
@@ -626,9 +627,10 @@ export function useUsageSeriesQuery(
   enabled: MaybeRefOrGetter<boolean> = true,
 ) {
   const { $api } = useNuxtApp()
-  return useQuery({
+  return useQuery<Schemas['UsageSeries']>({
     key: () => ['usage', 'series', toValue(window)],
     enabled: () => toValue(enabled),
+    placeholderData: (previous) => previous,
     query: async ({ signal }) => {
       const { from, to, bucket, group, ...filters } = toValue(window)
       return body(
@@ -771,6 +773,28 @@ export function useResourceActivityQuery(
           params: {
             query: { from, to, bucket, ...(runner ? { runner } : {}), ...(account ? { account } : {}) },
           },
+          signal,
+        }),
+      )
+    },
+  })
+}
+
+/** What was left of one limit of each account over time. */
+export function useLimitActivityQuery(
+  query: MaybeRefOrGetter<{ from: string; to: string; window: string; account?: string | null }>,
+  enabled: MaybeRefOrGetter<boolean> = true,
+) {
+  const { $api } = useNuxtApp()
+  return useQuery<Schemas['LimitActivity']>({
+    key: () => ['activity', 'limits', toValue(query)],
+    enabled: () => toValue(enabled),
+    placeholderData: (previous) => previous,
+    query: async ({ signal }) => {
+      const { from, to, window, account } = toValue(query)
+      return body(
+        await $api.GET('/activity/limits', {
+          params: { query: { from, to, window, ...(account ? { account } : {}) } },
           signal,
         }),
       )

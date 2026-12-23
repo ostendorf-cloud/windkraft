@@ -71,6 +71,7 @@ var commands = map[string]string{
 	"getActivityToday":         "activity today",
 	"getTaskActivity":          "activity tasks",
 	"getResourceActivity":      "activity resources",
+	"getLimitActivity":         "activity limits",
 	"getActivityReading":       "activity reading",
 	"getRunStatistics":         "runs statistics",
 	"listStatisticsTasks":      "runs statistics",

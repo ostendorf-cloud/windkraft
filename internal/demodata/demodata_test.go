@@ -394,6 +394,45 @@ func TestTwoLoadsAtOnceInsertOnce(t *testing.T) {
 	}
 }
 
+// The page Usage of a test instance shows weeks with resets, a gap, and newest values that are those of
+// the accounts.
+func TestLoadFillsTheHistoryOfTheLimits(t *testing.T) {
+	t.Parallel()
+	pool := newPool(t)
+	mustLoad(t, pool)
+	now := time.Now()
+	week := "week"
+	got, err := activity.New(pool, 0).Limits(t.Context(), now.Add(-15*24*time.Hour), now, nil, &week, now)
+	if err != nil {
+		t.Fatalf("Limits: %v", err)
+	}
+	resets, gaps := map[string]int{}, map[string]int{}
+	for _, a := range got.Accounts {
+		spans := a.Windows[0].Spans
+		for i := 1; i < len(spans); i++ {
+			if spans[i].LeftPercent > spans[i-1].LeftPercent {
+				resets[a.Account]++
+			} else if spans[i].From.After(spans[i-1].To) {
+				gaps[a.Account]++
+			}
+		}
+	}
+	if diff := cmp.Diff(map[string]int{"second-openai": 1, "team-anthropic": 2}, resets); diff != "" {
+		t.Errorf("resets (-want +got):\n%s", diff)
+	}
+	if gaps["team-anthropic"] == 0 {
+		t.Error("no gap in the week of team-anthropic")
+	}
+	if got := values(t, pool, `SELECT a.name || ' ' || l."window" FROM provider_account_limits l
+		JOIN provider_accounts a ON a.id = l.account_id
+		WHERE l.left_percent IS NOT NULL AND l.left_percent IS DISTINCT FROM (
+			SELECT r.left_percent FROM provider_limit_readings r
+			WHERE r.account_id = l.account_id AND r."window" = l."window" AND r.last_observed_at = l.observed_at)
+		ORDER BY 1`); len(got) != 0 {
+		t.Errorf("the newest reading differs from the account: %v", got)
+	}
+}
+
 // The page Activity of a test instance shows every kind, a gap in the quota, a change of the slots and a
 // finding.
 func TestLoadFillsTheHoldUpsOfADay(t *testing.T) {

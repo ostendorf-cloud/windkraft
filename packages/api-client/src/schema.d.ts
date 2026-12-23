@@ -2219,6 +2219,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/activity/limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Report what was left of the limits of the accounts over time
+         * @description One span for each stretch in which a limit of an account had a known value, sorted by account, window
+         *     and time. A reading holds until the next one of its window, at most 6 hours after it was last seen and
+         *     never past its reset. Spans end at `now`. There are no buckets: a time without a span is a time without
+         *     a known value. The range is at most 366 days.
+         */
+        get: operations["getLimitActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/activity/reading": {
         parameters: {
             query?: never;
@@ -5572,6 +5595,41 @@ export interface components {
             recorded_from: string | null;
             runners: components["schemas"]["RunnerLoad"][];
             accounts: components["schemas"]["AccountQuota"][];
+        };
+        /** @description A stretch in which a limit had one value. */
+        LimitSpan: {
+            /** Format: date-time */
+            from: string;
+            /**
+             * Format: date-time
+             * @description The end of the stretch, exclusive.
+             */
+            to: string;
+            left_percent: number;
+            /**
+             * Format: date-time
+             * @description When the limit of this stretch starts again.
+             */
+            resets_at: string | null;
+        };
+        LimitWindow: {
+            /**
+             * @description `five_hour`, `week` or `model:<name>`.
+             * @example week
+             */
+            window: string;
+            spans: components["schemas"]["LimitSpan"][];
+        };
+        AccountLimits: {
+            account: string;
+            windows: components["schemas"]["LimitWindow"][];
+        };
+        LimitActivity: {
+            /** Format: date-time */
+            from: string;
+            /** Format: date-time */
+            to: string;
+            accounts: components["schemas"]["AccountLimits"][];
         };
         /** @enum {string} */
         ActivityFindingKey: "too_little_history" | "more_slots" | "slots_full_host_busy" | "slots_full_host_unknown" | "runner_missing" | "limit" | "person" | "orchestrator" | "dependency" | "paused" | "little_work" | "not_recorded" | "nothing_stands_out";
@@ -10078,6 +10136,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ResourceActivity"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getLimitActivity: {
+        parameters: {
+            query: {
+                from: string;
+                /** @description The end of the range, exclusive. */
+                to: string;
+                /** @description The limits of this provider account only. */
+                account?: string;
+                /** @description This limit only: `five_hour`, `week` or `model:<name>` for the limit of one model. */
+                window?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The limits over time. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LimitActivity"];
                 };
             };
             default: components["responses"]["Problem"];

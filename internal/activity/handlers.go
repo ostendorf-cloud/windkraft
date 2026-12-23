@@ -95,6 +95,15 @@ func (h *Handlers) GetResourceActivity(ctx context.Context, req gen.GetResourceA
 	return gen.GetResourceActivity200JSONResponse(out), nil
 }
 
+// GetLimitActivity reports what was left of the limits of the accounts.
+func (h *Handlers) GetLimitActivity(ctx context.Context, req gen.GetLimitActivityRequestObject) (gen.GetLimitActivityResponseObject, error) {
+	out, err := h.store.Limits(ctx, req.Params.From, req.Params.To, req.Params.Account, req.Params.Window, h.now())
+	if err != nil {
+		return nil, asProblem(err)
+	}
+	return gen.GetLimitActivity200JSONResponse(out), nil
+}
+
 // GetActivityReading says what holds the work up.
 func (h *Handlers) GetActivityReading(ctx context.Context, req gen.GetActivityReadingRequestObject) (gen.GetActivityReadingResponseObject, error) {
 	out, err := h.store.Reading(ctx, Span{From: req.Params.From, To: req.Params.To}, h.now())
