@@ -72,7 +72,7 @@
     "stopsTitle": "Where it stops for you",
     "stopsText": "At Answers, when the agent has questions, and at Plan approval. After that, review, security review, CI and merge run without you.",
     "mergeTitle": "It merges by itself",
-    "mergeText": "The last step merges the pull request after CI passed. Replace it with a step that waits for your merge, or remove it.",
+    "mergeText": "The last step merges the pull request after CI passed. Replace it with a step that waits for your merge, or remove it. With a GitHub App, merges wait while the default branch is red.",
     "triageTitle": "Two more steps for agent tasks",
     "triageText": "A task that an agent created first goes through Triage and Triage approval. A task you create yourself skips both."
   },
