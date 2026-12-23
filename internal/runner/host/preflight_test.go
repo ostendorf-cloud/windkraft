@@ -270,22 +270,21 @@ func TestRepositoryPreflight(t *testing.T) {
 
 func TestSignInProblems(t *testing.T) {
 	t.Parallel()
-	agents := []host.Agent{
-		{Type: "claude", Program: "claude"},
-		{Type: "codex", Program: "codex"},
-		{Type: "opencode", Program: "opencode"},
-	}
 	signedIn := map[string]checks.Output{
 		"claude auth status": {Stdout: `{"loggedIn": true, "authMethod": "oauth"}`},
-		"codex login status": {Stdout: "Logged in"},
 		"opencode auth list": {Stdout: "1 credentials"},
+	}
+	answer := func(signedOut bool) func(context.Context) bool {
+		return func(context.Context) bool { return signedOut }
 	}
 	tests := []struct {
 		name   string
 		mutate func(map[string]checks.Output)
-		want   []string
+		// codex is Agent.SignedOut of Codex.
+		codex func(context.Context) bool
+		want  []string
 	}{
-		{name: "all signed in"},
+		{name: "all signed in", codex: answer(false)},
 		{
 			name: "claude signed out",
 			mutate: func(m map[string]checks.Output) {
@@ -300,18 +299,19 @@ func TestSignInProblems(t *testing.T) {
 			},
 		},
 		{
-			name:   "codex signed out",
-			mutate: func(m map[string]checks.Output) { m["codex login status"] = checks.Output{ExitCode: 1} },
-			want:   []string{"the agent codex reports that it is not signed in"},
+			name:  "codex signed out",
+			codex: answer(true),
+			want:  []string{"the agent codex reports that it is not signed in"},
 		},
 		{
 			name:   "opencode without credentials",
 			mutate: func(m map[string]checks.Output) { m["opencode auth list"] = checks.Output{Stdout: "0 credentials"} },
 			want:   []string{"the agent opencode reports that it is not signed in"},
 		},
+		{name: "codex without an answer of its adapter"},
 		{
 			name:   "a program that is missing gives no problem",
-			mutate: func(m map[string]checks.Output) { delete(m, "codex login status") },
+			mutate: func(m map[string]checks.Output) { delete(m, "opencode auth list") },
 		},
 	}
 	for _, tt := range tests {
@@ -325,6 +325,11 @@ func TestSignInProblems(t *testing.T) {
 				tt.mutate(answers)
 			}
 			s := &script{answers: answers}
+			agents := []host.Agent{
+				{Type: "claude", Program: "claude"},
+				{Type: "codex", Program: "codex", SignedOut: tt.codex},
+				{Type: "opencode", Program: "opencode"},
+			}
 			got := host.SignInProblems(t.Context(), s.exec, agents)
 			if len(got) != len(tt.want) {
 				t.Fatalf("got %q, want %q", got, tt.want)

@@ -4,6 +4,8 @@ package main
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -17,12 +19,17 @@ import (
 // reports no state, so its problem is the only sign.
 func TestHelloProblemsLeaveOutTheProgramsThatReportTheirSignIn(t *testing.T) {
 	bin := testutil.BuildTool(t, "fakeagent")
+	// Codex is asked through its adapter, which starts the program itself.
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "signin.json"), []byte(`{"login status": {"exit": 1}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FAKE_AGENT_DIR", dir)
+	t.Setenv("CODEX_API_KEY", "")
 	signedOut := func(_ context.Context, _ string, args ...string) (checks.Output, error) {
 		switch strings.Join(args, " ") {
 		case "auth status":
 			return checks.Output{Stdout: `{"loggedIn":false}`}, nil
-		case "login status":
-			return checks.Output{ExitCode: 1}, nil
 		case "auth list":
 			return checks.Output{Stdout: "0 credentials"}, nil
 		}
