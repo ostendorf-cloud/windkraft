@@ -349,20 +349,43 @@ test.describe('with a session', () => {
       .toBe(true)
   })
 
-  test('the focus stays in the comment field while a live event reads the task again', async ({
-    page,
-    request,
-  }) => {
-    await page.goto(`/en-US/tasks/${taskId(1)}`)
-    const field = page.getByLabel('New comment')
-    await field.click()
-    await field.pressSequentially('first ')
-    const reread = page.waitForResponse((response) => response.url().endsWith(`/tasks/${taskId(1)}`))
-    await request.post(`${apiOrigin}/__mock/emit/task`)
-    await reread
-    await field.pressSequentially('second')
-    await expect(field).toBeFocused()
-    await expect(field).toHaveValue('first second')
+  test.describe('with live events', () => {
+    test.use({ liveEvents: true })
+
+    test('the focus stays in the comment field while a live event reads the task again', async ({
+      page,
+      request,
+    }) => {
+      await page.goto(`/en-US/tasks/${taskId(1)}`)
+      const field = page.getByLabel('New comment')
+      await field.click()
+      await field.pressSequentially('first ')
+      const reread = page.waitForResponse((response) => response.url().endsWith(`/tasks/${taskId(1)}`))
+      await request.post(`${apiOrigin}/__mock/emit/task`)
+      await reread
+      await field.pressSequentially('second')
+      await expect(field).toBeFocused()
+      await expect(field).toHaveValue('first second')
+    })
+
+    test('a page in the back/forward cache closes its stream and opens it again', async ({
+      page,
+      request,
+    }) => {
+      const open = async () =>
+        ((await (await request.get(`${apiOrigin}/__mock/streams`)).json()) as { open: number }).open
+      await page.goto('/en-US/tasks')
+      await expect(page.getByRole('link', { name: /Add cursor pagination/ })).toBeVisible()
+      await expect.poll(open).toBe(1)
+      await page.evaluate(() =>
+        window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })),
+      )
+      await expect.poll(open).toBe(0)
+      await page.evaluate(() =>
+        window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })),
+      )
+      await expect.poll(open).toBe(1)
+    })
   })
 
   test('the key C opens New task, but not while a menu is open', async ({ page }) => {
@@ -395,18 +418,6 @@ test.describe('with a session', () => {
     }
     await page.goBack()
     await expect(page.getByText('workstation').first()).toBeVisible()
-  })
-
-  test('a page in the back/forward cache closes its stream and opens it again', async ({ page, request }) => {
-    const open = async () =>
-      ((await (await request.get(`${apiOrigin}/__mock/streams`)).json()) as { open: number }).open
-    await page.goto('/en-US/tasks')
-    await expect(page.getByRole('link', { name: /Add cursor pagination/ })).toBeVisible()
-    await expect.poll(open).toBe(1)
-    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })))
-    await expect.poll(open).toBe(0)
-    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })))
-    await expect.poll(open).toBe(1)
   })
 
   test('a plan is approved and the next item is selected', async ({ page }) => {

@@ -161,15 +161,19 @@ test.describe('initiatives', () => {
     await expect(page.getByText('Chat not found')).toBeVisible()
   })
 
-  test('the view updates when the agent saves a round', async ({ page, request }) => {
-    await page.goto(`/en-US/initiatives/${initiativeId(2)}`)
-    await expect(page.getByRole('heading', { name: 'Concept, version 1' })).toBeVisible()
-    await expect
-      .poll(async () => (await (await request.get(`${apiOrigin}/__mock/streams`)).json()).open)
-      .toBeGreaterThan(0)
-    await request.post(`${apiOrigin}/__mock/initiative-version/${initiativeId(2)}`)
-    await request.post(`${apiOrigin}/__mock/emit/initiative`)
-    await expect(page.getByRole('heading', { name: 'Concept, version 2' })).toBeVisible()
+  test.describe('with live events', () => {
+    test.use({ liveEvents: true })
+
+    test('the view updates when the agent saves a round', async ({ page, request }) => {
+      await page.goto(`/en-US/initiatives/${initiativeId(2)}`)
+      await expect(page.getByRole('heading', { name: 'Concept, version 1' })).toBeVisible()
+      await expect
+        .poll(async () => (await (await request.get(`${apiOrigin}/__mock/streams`)).json()).open)
+        .toBeGreaterThan(0)
+      await request.post(`${apiOrigin}/__mock/initiative-version/${initiativeId(2)}`)
+      await request.post(`${apiOrigin}/__mock/emit/initiative`)
+      await expect(page.getByRole('heading', { name: 'Concept, version 2' })).toBeVisible()
+    })
   })
 
   test('the view has no accessibility finding', async ({ page }) => {

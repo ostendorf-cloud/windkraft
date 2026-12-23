@@ -382,17 +382,21 @@ test('the status line counts the running tasks and leads to exactly them', async
   await expect(rows.filter({ hasText: 'Plan the export' })).toHaveCount(1)
 })
 
-test('the number of running tasks follows a task event without a reload', async ({ page, request }) => {
-  await page.goto('/en-US/inbox')
-  const running = page.getByTestId('status-running')
-  await expect(running).toHaveText('1 running')
-  await expect
-    .poll(async () => (await (await request.get(`${apiOrigin}/__mock/streams`)).json()).open)
-    .toBeGreaterThan(0)
-  await setStatus(request, 1, 'waiting_for_person')
-  await request.post(`${apiOrigin}/__mock/emit/task`)
-  await expect(running).toHaveText('0 running')
-  await expect(running).toHaveClass(/text-muted-foreground/)
+test.describe('with live events', () => {
+  test.use({ liveEvents: true })
+
+  test('the number of running tasks follows a task event without a reload', async ({ page, request }) => {
+    await page.goto('/en-US/inbox')
+    const running = page.getByTestId('status-running')
+    await expect(running).toHaveText('1 running')
+    await expect
+      .poll(async () => (await (await request.get(`${apiOrigin}/__mock/streams`)).json()).open)
+      .toBeGreaterThan(0)
+    await setStatus(request, 1, 'waiting_for_person')
+    await request.post(`${apiOrigin}/__mock/emit/task`)
+    await expect(running).toHaveText('0 running')
+    await expect(running).toHaveClass(/text-muted-foreground/)
+  })
 })
 
 test('a line on the running tasks leads to the tasks that wait for a slot', async ({ page, request }) => {
