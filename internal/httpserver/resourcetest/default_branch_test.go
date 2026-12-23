@@ -266,3 +266,11 @@ func TestProjectWithoutALookHasNoDefaultBranchChecks(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestLiftWakesNothingWithoutAHold(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	project := e.project("shop", e.holdFlow().Id)
+	e.look(project, "aaaaaaa", "success")
+	expectProblem(t, e.do(http.MethodPost, "/projects/"+project.Id.String()+"/lift-merge-hold", nil), http.StatusConflict, gen.InvalidState)
+}

@@ -18,9 +18,12 @@ import (
 
 	"github.com/ostendorf-cloud/windkraft/internal/alert"
 	"github.com/ostendorf-cloud/windkraft/internal/auth"
+	"github.com/ostendorf-cloud/windkraft/internal/branchwatch"
 	"github.com/ostendorf-cloud/windkraft/internal/config"
+	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
+	"github.com/ostendorf-cloud/windkraft/internal/githubapp"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/setup"
 	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
@@ -75,6 +78,8 @@ type App struct {
 	alert     *alert.Sender
 	hosts     *hosts.Handlers
 	incoming  *incoming.Service
+	// branches watches the default branches. Nil without a GitHub App.
+	branches *branchwatch.Watcher
 
 	tick   time.Duration
 	logger *slog.Logger
@@ -200,6 +205,28 @@ func New(o Options) (*App, error) {
 		_ = store.Close()
 		return nil, fmt.Errorf("register the metrics of the runners: %w", err)
 	}
+	routes := []httpserver.Route{
+		{Pattern: "GET /v1/runner/connect", Handler: hub.ServeConnect()},
+		{Pattern: "GET /v1/runs/{run_id}/terminal", Handler: runHandlers.ServeTerminal()},
+	}
+	var branches *branchwatch.Watcher
+	if cfg.GitHubChecksApp.Enabled() {
+		key, err := cfg.GitHubChecksApp.Key()
+		if err != nil {
+			_ = store.Close()
+			return nil, fmt.Errorf("the private key of the GitHub App %w", err)
+		}
+		interval := branchwatch.PollInterval
+		if cfg.GitHubChecksApp.WebhookSecret.Reveal() != "" {
+			interval = branchwatch.WebhookInterval
+		}
+		client := githubapp.New(githubapp.Options{AppID: cfg.GitHubChecksApp.ID, Key: key, APIURL: cfg.GitHubChecksApp.APIURL})
+		branches = branchwatch.New(sqlcgen.New(o.Pool), client, engineService, interval, o.Logger)
+		engineService.SetMergeListener(branches.Project)
+		if secret := cfg.GitHubChecksApp.WebhookSecret.Reveal(); secret != "" {
+			routes = append(routes, httpserver.Route{Pattern: httpserver.PatternGitHubChecksWebhook, Handler: httpserver.GitHubChecksWebhook([]byte(secret), cfg.Auth.ClientIPHeader, branches.Repository)})
+		}
+	}
 	handler, err := httpserver.New(httpserver.Options{
 		Logger:         o.Logger,
 		Metrics:        metrics,
@@ -216,17 +243,14 @@ func New(o Options) (*App, error) {
 		Orchestrator:   resources.Orchestrator(),
 		ClientIPHeader: cfg.Auth.ClientIPHeader,
 		Incoming:       incomingService,
-		Routes: []httpserver.Route{
-			{Pattern: "GET /v1/runner/connect", Handler: hub.ServeConnect()},
-			{Pattern: "GET /v1/runs/{run_id}/terminal", Handler: runHandlers.ServeTerminal()},
-		},
+		Routes:         routes,
 	})
 	if err != nil {
 		_ = store.Close()
 		return nil, fmt.Errorf("build the handler: %w", err)
 	}
 	return &App{
-		Handler: handler, Lifecycle: lifecycle, Engine: engineService, Hub: hub, Store: store, Bus: bus, notify: notifier, alert: alertSender, hosts: resources.Hosts(), incoming: incomingService,
+		Handler: handler, Lifecycle: lifecycle, Engine: engineService, Hub: hub, Store: store, Bus: bus, notify: notifier, alert: alertSender, hosts: resources.Hosts(), incoming: incomingService, branches: branches,
 		tick: o.Tick, logger: o.Logger, cfg: cfg,
 	}, nil
 }
@@ -245,6 +269,18 @@ func (a *App) Start(ctx context.Context) {
 	// An operation a restart cut off is not running any more.
 	if err := a.hosts.Recover(ctx); err != nil {
 		a.logger.Error("recover host operations", slog.Any("error", err))
+	}
+	// Without the App no old hold may stay.
+	if a.branches == nil {
+		if err := a.Engine.ForgetDefaultBranches(ctx); err != nil {
+			a.logger.Error("forget the default branches", slog.Any("error", err))
+		}
+	} else {
+		a.running.Add(1)
+		go func() {
+			defer a.running.Done()
+			a.branches.Run(ctx)
+		}()
 	}
 	a.running.Add(3)
 	go func() {
