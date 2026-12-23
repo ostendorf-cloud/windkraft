@@ -338,6 +338,8 @@ func (c *conn) onSignInStatus(f *wire.SignInStatus) bool {
 		requested = h.endSignInCheckLocked(c.runnerID)
 	}
 	h.mu.Unlock()
+	// The answer to a check is news also when it equals the last report: clients wait for it, and
+	// a replaced account reset the stored state.
 	if requested || !sameSignIn(before, byLogin) {
 		h.publish(events.KindRunner, c.runnerID, nil)
 	}

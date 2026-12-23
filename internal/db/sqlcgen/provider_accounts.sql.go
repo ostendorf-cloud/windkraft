@@ -186,12 +186,13 @@ func (q *Queries) GetProviderAccountFamily(ctx context.Context, name string) (st
 
 const insertCapacity = `-- name: InsertCapacity :exec
 INSERT INTO runner_capacities (runner_id, agent_type, slots, account, login)
-VALUES ($1, $2, 1, $3::text, $4)
+VALUES ($1, $2, $3, $4::text, $5)
 `
 
 type InsertCapacityParams struct {
 	RunnerID  uuid.UUID
 	AgentType string
+	Slots     int32
 	Account   string
 	Login     string
 }
@@ -200,6 +201,7 @@ func (q *Queries) InsertCapacity(ctx context.Context, arg InsertCapacityParams) 
 	_, err := q.db.Exec(ctx, insertCapacity,
 		arg.RunnerID,
 		arg.AgentType,
+		arg.Slots,
 		arg.Account,
 		arg.Login,
 	)
@@ -565,6 +567,29 @@ type ReplaceDefaultCapacityAccountParams struct {
 // the login on the host is the same.
 func (q *Queries) ReplaceDefaultCapacityAccount(ctx context.Context, arg ReplaceDefaultCapacityAccountParams) error {
 	_, err := q.db.Exec(ctx, replaceDefaultCapacityAccount, arg.Account, arg.RunnerID, arg.AgentType)
+	return err
+}
+
+const setCapacitySlots = `-- name: SetCapacitySlots :exec
+UPDATE runner_capacities
+SET slots = $1, updated_at = now()
+WHERE runner_id = $2 AND agent_type = $3 AND account = $4::text
+`
+
+type SetCapacitySlotsParams struct {
+	Slots     int32
+	RunnerID  uuid.UUID
+	AgentType string
+	Account   string
+}
+
+func (q *Queries) SetCapacitySlots(ctx context.Context, arg SetCapacitySlotsParams) error {
+	_, err := q.db.Exec(ctx, setCapacitySlots,
+		arg.Slots,
+		arg.RunnerID,
+		arg.AgentType,
+		arg.Account,
+	)
 	return err
 }
 

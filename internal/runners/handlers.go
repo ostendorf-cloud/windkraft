@@ -245,6 +245,12 @@ func writeCapacities(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, list
 		if stored != nil && login == "" && deref(stored.Account) != account {
 			changed = append(changed, sqlcgen.SetDefaultCapacityAccountParams{RunnerID: id, AgentType: agentType, Account: account})
 		}
+		// Two entries can name one capacity in two ways: by its account and by leaving it out.
+		if slices.Contains(keep, agentType+"/"+account) {
+			fields = append(fields, problem.FieldWithDetail(fmt.Sprintf("capacity[%d].agent_type", i), gen.NotUnique,
+				fmt.Sprintf("Another entry names the same account of %s already.", agentType)))
+			continue
+		}
 		types = append(types, agentType)
 		slots = append(slots, int32(c.Slots)) //nolint:gosec // The schema limits slots to 50.
 		accounts = append(accounts, account)

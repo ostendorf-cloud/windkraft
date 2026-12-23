@@ -24,6 +24,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
 	"github.com/ostendorf-cloud/windkraft/internal/provider"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
 )
 
@@ -452,6 +453,8 @@ func (h *Handlers) AttachProviderAccount(ctx context.Context, req gen.AttachProv
 	// The account is on the runner now. A runner that is not connected, or too old to report its
 	// sign-in, cannot be asked, and that is no error of this call: it reports when it connects.
 	if h.hub != nil {
+		// The runner learns its accounts first: a check before that would not cover the new one.
+		h.hub.SyncAccounts(ctx, req.RunnerId)
 		_ = h.hub.RequestSignInCheck(req.RunnerId)
 		out.SignIn.Checking = h.checking(req.RunnerId)
 	}
@@ -461,7 +464,8 @@ func (h *Handlers) AttachProviderAccount(ctx context.Context, req gen.AttachProv
 
 // attach puts an account on a runner. The first account of an agent type takes the default login of
 // the program, every further one a login directory of its own, named like the account. With replace
-// the account takes the default login from the one that holds it.
+// the account takes the default login from the one that holds it. When none holds it, it replaces the
+// only account of the program on the runner.
 func (h *Handlers) attach(ctx context.Context, q *sqlcgen.Queries, runnerID uuid.UUID, agentType, account string, replace bool) error {
 	rows, err := q.ListTypeCapacities(ctx, sqlcgen.ListTypeCapacitiesParams{RunnerID: runnerID, AgentType: agentType})
 	if err != nil {
@@ -482,16 +486,30 @@ func (h *Handlers) attach(ctx context.Context, q *sqlcgen.Queries, runnerID uuid
 		}
 		return nil
 	}
-	if mine != nil {
-		if err := q.DeleteCapacity(ctx, sqlcgen.DeleteCapacityParams{RunnerID: runnerID, AgentType: agentType, Account: account}); err != nil {
+	// moved is the capacity whose slots the account takes to the default login: its own, or the
+	// one of the only account of the program, which it replaces.
+	moved := mine
+	if moved == nil && replace && def == nil && len(rows) == 1 && rows[0].Account != nil {
+		moved = &rows[0]
+	}
+	if moved != nil {
+		if err := q.DeleteCapacity(ctx, sqlcgen.DeleteCapacityParams{RunnerID: runnerID, AgentType: agentType, Account: *moved.Account}); err != nil {
 			return fmt.Errorf("remove the account: %w", err)
 		}
 	}
-	login := ""
+	login, slots := "", int32(1)
+	if moved != nil {
+		slots = max(moved.Slots, 1)
+	}
 	switch {
 	case def != nil && (replace || def.Account == nil):
 		if err := q.ReplaceDefaultCapacityAccount(ctx, sqlcgen.ReplaceDefaultCapacityAccountParams{RunnerID: runnerID, AgentType: agentType, Account: account}); err != nil {
 			return fmt.Errorf("replace the account: %w", err)
+		}
+		if moved != nil {
+			if err := q.SetCapacitySlots(ctx, sqlcgen.SetCapacitySlotsParams{RunnerID: runnerID, AgentType: agentType, Account: account, Slots: slots}); err != nil {
+				return fmt.Errorf("set the slots of the account: %w", err)
+			}
 		}
 		return nil
 	case replace || len(rows) == 0:
@@ -502,7 +520,12 @@ func (h *Handlers) attach(ctx context.Context, q *sqlcgen.Queries, runnerID uuid
 	default:
 		login = account
 	}
-	if err := q.InsertCapacity(ctx, sqlcgen.InsertCapacityParams{RunnerID: runnerID, AgentType: agentType, Account: account, Login: login}); err != nil {
+	if moved == nil {
+		if err := roomForAccount(ctx, q, runnerID); err != nil {
+			return err
+		}
+	}
+	if err := q.InsertCapacity(ctx, sqlcgen.InsertCapacityParams{RunnerID: runnerID, AgentType: agentType, Slots: slots, Account: account, Login: login}); err != nil {
 		return fmt.Errorf("add the account: %w", err)
 	}
 	return nil
@@ -513,6 +536,19 @@ func deref(s *string) string {
 		return ""
 	}
 	return *s
+}
+
+// roomForAccount refuses one more account on a runner that holds as many as the protocol and the
+// runner form carry.
+func roomForAccount(ctx context.Context, q *sqlcgen.Queries, runnerID uuid.UUID) error {
+	rows, err := q.ListRunnerCapacities(ctx, []uuid.UUID{runnerID})
+	if err != nil {
+		return fmt.Errorf("list runner capacities: %w", err)
+	}
+	if len(rows) >= wire.MaxAccounts {
+		return problem.InvalidState(fmt.Sprintf("The runner holds %d accounts already, the most it can. Take one off first", wire.MaxAccounts))
+	}
+	return nil
 }
 
 // runnerOf returns the account on one runner.

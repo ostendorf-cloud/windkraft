@@ -79,7 +79,7 @@ ORDER BY login, account;
 
 -- name: InsertCapacity :exec
 INSERT INTO runner_capacities (runner_id, agent_type, slots, account, login)
-VALUES (@runner_id, @agent_type, 1, @account::text, @login);
+VALUES (@runner_id, @agent_type, @slots, @account::text, @login);
 
 -- name: ReplaceDefaultCapacityAccount :exec
 -- Another account takes the default login. A capacity without an account keeps its sign-in state:
@@ -93,6 +93,11 @@ WHERE runner_id = @runner_id AND agent_type = @agent_type AND login = '';
 -- name: EnsureCapacitySlot :exec
 UPDATE runner_capacities
 SET slots = GREATEST(slots, 1), updated_at = now()
+WHERE runner_id = @runner_id AND agent_type = @agent_type AND account = @account::text;
+
+-- name: SetCapacitySlots :exec
+UPDATE runner_capacities
+SET slots = @slots, updated_at = now()
 WHERE runner_id = @runner_id AND agent_type = @agent_type AND account = @account::text;
 
 -- name: DeleteCapacity :exec

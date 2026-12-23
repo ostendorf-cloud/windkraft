@@ -3,6 +3,7 @@
 package resourcetest
 
 import (
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -14,11 +15,16 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 )
 
-// secondAccount puts the account claude-b on a runner beside the one it has and makes it ready.
+// secondAccount makes the account claude-b and puts it on a runner beside the one it has.
 func (e *schedEnv) secondAccount(runner uuid.UUID) gen.ProviderAccountRunner {
 	e.t.Helper()
-	const name, family = "claude-b", "anthropic"
-	decode[gen.ProviderAccount](e.t, e.do(http.MethodPost, "/provider-accounts", providerBody(name, family, "subscription", 20)), http.StatusCreated)
+	decode[gen.ProviderAccount](e.t, e.do(http.MethodPost, "/provider-accounts", providerBody("claude-b", "anthropic", "subscription", 20)), http.StatusCreated)
+	return e.attach(runner, "claude-b")
+}
+
+// attach puts an account that exists on a runner.
+func (e *schedEnv) attach(runner uuid.UUID, name string) gen.ProviderAccountRunner {
+	e.t.Helper()
 	return decode[gen.ProviderAccountRunner](e.t, e.do(http.MethodPut, "/provider-accounts/"+name+"/runners/"+runner.String(), nil), http.StatusOK)
 }
 
@@ -185,5 +191,170 @@ func TestSeveralAccountsInTheAPI(t *testing.T) {
 	}
 	if got := e.runnerAccounts(runner); !slices.Equal(got, []string{"agy-a", "claude-b"}) {
 		t.Fatalf("accounts = %v", got)
+	}
+}
+
+func (e *schedEnv) capacityOf(runner uuid.UUID) []string {
+	e.t.Helper()
+	r := decode[gen.Runner](e.t, e.do(http.MethodGet, "/runners/"+runner.String(), nil), http.StatusOK)
+	var out []string
+	for _, c := range r.Capacity {
+		account, command := "", ""
+		if c.Account != nil {
+			account = *c.Account
+		}
+		if c.SignInCommand != nil {
+			command = *c.SignInCommand
+		}
+		out = append(out, fmt.Sprintf("%s %d %s", account, c.Slots, command))
+	}
+	slices.Sort(out)
+	return out
+}
+
+// replaceEnv is a runner with the account a on the default login and the account b, with 5 slots,
+// on a login of its own.
+func replaceEnv(t *testing.T, agentType, family string) (e *schedEnv, runner uuid.UUID, url func(string) string) {
+	t.Helper()
+	e = newSignInEnv(t)
+	runner = e.runnerWith("r1", true, capacity{agentType, "a", 1})
+	url = func(name string) string { return "/provider-accounts/" + name + "/runners/" + runner.String() }
+	for _, name := range []string{"b", "c"} {
+		decode[gen.ProviderAccount](t, e.do(http.MethodPost, "/provider-accounts", providerBody(name, family, "subscription", 20)), http.StatusCreated)
+	}
+	decode[gen.ProviderAccountRunner](t, e.do(http.MethodPut, url("b"), nil), http.StatusOK)
+	e.exec("UPDATE runner_capacities SET slots = 5 WHERE runner_id = $1 AND account = 'b'", runner)
+	return e, runner, url
+}
+
+func TestReplacingAnAccountOfAProgramWithSeveralAccounts(t *testing.T) {
+	t.Parallel()
+	for agentType, p := range map[string]struct{ family, command, further string }{
+		"claude": {"anthropic", "claude auth login", "windkraft-runner sign-in claude b"},
+		"codex":  {"openai", "codex login --device-auth", "windkraft-runner sign-in codex b"},
+	} {
+		t.Run(agentType+" the default login is replaced", func(t *testing.T) {
+			t.Parallel()
+			e, runner, url := replaceEnv(t, agentType, p.family)
+			decode[gen.ProviderAccountRunner](t, e.do(http.MethodPut, url("c")+"?replace=true", nil), http.StatusOK)
+			if got, want := e.capacityOf(runner), []string{"b 5 " + p.further, "c 1 " + p.command}; !slices.Equal(got, want) {
+				t.Fatalf("capacity = %v, want %v", got, want)
+			}
+		})
+		t.Run(agentType+" an account moves to the default login with its slots", func(t *testing.T) {
+			t.Parallel()
+			e, runner, url := replaceEnv(t, agentType, p.family)
+			decode[gen.ProviderAccountRunner](t, e.do(http.MethodPut, url("b")+"?replace=true", nil), http.StatusOK)
+			if got, want := e.capacityOf(runner), []string{"b 5 " + p.command}; !slices.Equal(got, want) {
+				t.Fatalf("capacity = %v, want %v", got, want)
+			}
+		})
+		t.Run(agentType+" the only account is replaced when it has no default login", func(t *testing.T) {
+			t.Parallel()
+			e, runner, url := replaceEnv(t, agentType, p.family)
+			if rec := e.do(http.MethodDelete, url("a"), nil); rec.Code != http.StatusNoContent {
+				t.Fatalf("detach = %d %s", rec.Code, rec.Body)
+			}
+			decode[gen.ProviderAccountRunner](t, e.do(http.MethodPut, url("c")+"?replace=true", nil), http.StatusOK)
+			if got, want := e.capacityOf(runner), []string{"c 5 " + p.command}; !slices.Equal(got, want) {
+				t.Fatalf("capacity = %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+func TestOneCapacityNamedTwiceIsRefused(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	runner := e.runnerWith("r1", true, capacity{"claude", "claude-a", 2})
+	rec := e.do(http.MethodPut, "/runners/"+runner.String(), map[string]any{
+		"name": "r1", "enabled": true, "read_access": true,
+		"capacity": []map[string]any{{"agent_type": "claude", "slots": 1}, {"agent_type": "claude", "account": "claude-a", "slots": 3}},
+	})
+	expectProblem(t, rec, http.StatusUnprocessableEntity, gen.ValidationFailed)
+}
+
+func TestARunnerHoldsAtMostAHundredAccounts(t *testing.T) {
+	t.Parallel()
+	e := newSignInEnv(t)
+	runner := e.runnerWith("r1", true, capacity{"claude", "claude-a", 1})
+	e.exec(`INSERT INTO runner_capacities (runner_id, agent_type, slots, account, login)
+		SELECT $1, 'claude', 0, 'acc-' || n, 'acc-' || n FROM generate_series(1, 99) AS n`, runner)
+	decode[gen.ProviderAccount](t, e.do(http.MethodPost, "/provider-accounts", providerBody("claude-b", "anthropic", "subscription", 20)), http.StatusCreated)
+	url := "/provider-accounts/claude-b/runners/" + runner.String()
+	expectProblem(t, e.do(http.MethodPut, url, nil), http.StatusConflict, gen.InvalidState)
+	// A replacement adds none.
+	decode[gen.ProviderAccountRunner](t, e.do(http.MethodPut, url+"?replace=true", nil), http.StatusOK)
+}
+
+func TestARunnerLearnsItsAccountsBeforeItIsAskedForTheSignIn(t *testing.T) {
+	t.Parallel()
+	e := newSignInEnv(t)
+	runner := e.runnerWith("r1", true, capacity{"claude", "claude-a", 1})
+	e.hub.mu.Lock()
+	e.hub.calls = nil
+	e.hub.mu.Unlock()
+	e.secondAccount(runner)
+	e.hub.mu.Lock()
+	defer e.hub.mu.Unlock()
+	if len(e.hub.calls) < 2 || e.hub.calls[0] != "accounts" || e.hub.calls[1] != "check" {
+		t.Fatalf("calls = %v", e.hub.calls)
+	}
+}
+
+func TestAStepThatNamesAnAccountUsesOnlyThatOne(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	decode[gen.ProviderAccount](t, e.do(http.MethodPost, "/provider-accounts", providerBody("claude-b", "anthropic", "subscription", 20)), http.StatusCreated)
+	project := e.choiceFlow(map[string]any{"provider": "claude", "account": "claude-b"})
+	runner := e.runnerWith("r1", true, capacity{"claude", "claude-a", 1})
+	e.attach(runner, "claude-b")
+	e.quota("claude-a", 99)
+	e.quota("claude-b", 50)
+
+	e.started(project.Id)
+	e.started(project.Id)
+	e.tick()
+	e.tick()
+
+	if got := e.accountsStarted(); !slices.Equal(got, []string{"claude-b:claude-b"}) {
+		t.Fatalf("started = %v", got)
+	}
+}
+
+func TestTheSecondChoiceRunsWhileTheAccountOfTheFirstIsFull(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	decode[gen.ProviderAccount](t, e.do(http.MethodPost, "/provider-accounts", providerBody("claude-b", "anthropic", "subscription", 20)), http.StatusCreated)
+	project := e.choiceFlow(map[string]any{"provider": "claude", "account": "claude-b"}, map[string]any{"provider": "claude"})
+	runner := e.runnerWith("r1", true, capacity{"claude", "claude-a", 1})
+	e.attach(runner, "claude-b")
+
+	e.started(project.Id)
+	e.tick()
+	if got := e.lastStart(); got.Account != "claude-b" {
+		t.Fatalf("first choice = %q", got.Account)
+	}
+	e.started(project.Id)
+	e.tick()
+	if got := e.lastStart(); got.Account != "claude-a" || got.Login != "" {
+		t.Fatalf("second choice = %q %q", got.Account, got.Login)
+	}
+}
+
+func TestChatsAndSortingsCountPerAccount(t *testing.T) {
+	t.Parallel()
+	e := newTurnEnv(t, true)
+	e.exec("UPDATE runner_capacities SET slots = 1 WHERE runner_id = $1", e.runner)
+	e.secondAccount(e.runner)
+
+	e.send("Fix the typo in the login hint")
+	e.send("Show the cost per run")
+	e.create("Billing per project")
+	e.tick()
+	e.tick()
+
+	if got := e.accountsStarted(); !slices.Equal(got, []string{"claude-b:claude-b", "personal:"}) {
+		t.Fatalf("started = %v", got)
 	}
 }

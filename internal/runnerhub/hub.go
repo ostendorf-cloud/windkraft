@@ -272,7 +272,7 @@ func (h *Hub) StartRun(_ context.Context, runnerID uuid.UUID, s engine.RunStart)
 		return engine.ErrRunnerGone
 	}
 	// A runner that cannot use further accounts would run this one on the default login.
-	if c := h.conn(runnerID); s.Login != "" && c != nil && !c.accounts {
+	if s.Login != "" && !c.accounts {
 		return errRunnerOutdated
 	}
 	var readonly []wire.ReadonlyRepository

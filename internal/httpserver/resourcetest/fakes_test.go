@@ -43,7 +43,9 @@ type fakeHub struct {
 	oldRunners bool
 	// signInAsked are the runners asked for their sign-in, checking those that did not answer.
 	signInAsked []uuid.UUID
-	checking    map[uuid.UUID]bool
+	// calls is the order of what a runner is told about its accounts.
+	calls    []string
+	checking map[uuid.UUID]bool
 }
 
 func newFakeHub() *fakeHub {
@@ -60,6 +62,7 @@ func (h *fakeHub) RequestSignInCheck(id uuid.UUID) error {
 		return runnerhub.ErrSignInUnsupported
 	}
 	h.signInAsked = append(h.signInAsked, id)
+	h.calls = append(h.calls, "check")
 	h.checking[id] = true
 	return nil
 }
@@ -208,7 +211,11 @@ func (c *clock) Advance(d time.Duration) {
 	c.t = c.t.Add(d)
 }
 
-func (h *fakeHub) SyncAccounts(context.Context, uuid.UUID) {}
+func (h *fakeHub) SyncAccounts(context.Context, uuid.UUID) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.calls = append(h.calls, "accounts")
+}
 
 // schedEnv is a server with a fake hub and a clock.
 type schedEnv struct {

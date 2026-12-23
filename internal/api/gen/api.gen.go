@@ -4912,7 +4912,7 @@ type RunnerSignIn struct {
 	EndsAt *time.Time        `json:"ends_at"`
 	Kind   *RunnerSignInKind `json:"kind"`
 
-	// Reason A fixed code that says why the state is not `signed_in`, such as `not_signed_in`, `status_failed` or `status_timeout`.
+	// Reason A fixed code that says why the state is not `signed_in`, such as `not_signed_in`, `status_failed`, `status_timeout` or `runner_outdated`. `runner_outdated` means the runner is too old to use a further account.
 	Reason *string           `json:"reason"`
 	State  RunnerSignInState `json:"state"`
 }
@@ -6497,7 +6497,7 @@ type ListReleasesParams struct {
 
 // AttachProviderAccountParams defines parameters for AttachProviderAccount.
 type AttachProviderAccountParams struct {
-	// Replace Replace the account that uses the default login of the program.
+	// Replace Replace the account that uses the default login of the program. When no account uses it, replace the only account of the program on the runner.
 	Replace *bool `form:"replace,omitempty" json:"replace,omitempty"`
 }
 

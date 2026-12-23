@@ -2944,7 +2944,7 @@ export interface components {
              * @description When the sign-in ends, when the program says so.
              */
             ends_at: string | null;
-            /** @description A fixed code that says why the state is not `signed_in`, such as `not_signed_in`, `status_failed` or `status_timeout`. */
+            /** @description A fixed code that says why the state is not `signed_in`, such as `not_signed_in`, `status_failed`, `status_timeout` or `runner_outdated`. `runner_outdated` means the runner is too old to use a further account. */
             reason: string | null;
             /**
              * Format: date-time
@@ -8769,7 +8769,7 @@ export interface operations {
     attachProviderAccount: {
         parameters: {
             query?: {
-                /** @description Replace the account that uses the default login of the program. */
+                /** @description Replace the account that uses the default login of the program. When no account uses it, replace the only account of the program on the runner. */
                 replace?: boolean;
             };
             header?: never;
