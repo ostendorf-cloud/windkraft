@@ -73,10 +73,11 @@ SELECT task_id, state, step_key, step_status, audience, ended_at FROM closed;
 
 -- Writes the slots of every program of a runner that differ from the newest row.
 -- The slots of the accounts of a program are added up. A program that the runner
--- no longer has gets a row with 0 slots.
+-- no longer has gets a row with 0 slots. A new row never stands before the
+-- newest one, because the clock can step back.
 -- name: RecordSlotChanges :exec
 WITH newest AS (
-    SELECT DISTINCT ON (runner_id, agent_type) runner_id, agent_type, slots, enabled
+    SELECT DISTINCT ON (runner_id, agent_type) runner_id, agent_type, slots, enabled, changed_at
     FROM runner_slot_changes
     ORDER BY runner_id, agent_type, changed_at DESC, id DESC
 ), present AS (
@@ -93,7 +94,7 @@ WITH newest AS (
     WHERE NOT EXISTS (SELECT 1 FROM present p WHERE p.runner_id = n.runner_id AND p.agent_type = n.agent_type)
 )
 INSERT INTO runner_slot_changes (runner_id, agent_type, slots, enabled, changed_at)
-SELECT w.runner_id, w.agent_type, w.slots, w.enabled, now()
+SELECT w.runner_id, w.agent_type, w.slots, w.enabled, GREATEST(now(), n.changed_at + interval '1 microsecond')
 FROM wanted w
 LEFT JOIN newest n ON n.runner_id = w.runner_id AND n.agent_type = w.agent_type
 WHERE n.runner_id IS NULL OR (n.slots, n.enabled) IS DISTINCT FROM (w.slots, w.enabled);

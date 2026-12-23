@@ -189,6 +189,24 @@ func TestSlotsAreRecordedWhenTheyChange(t *testing.T) {
 	step("DELETE FROM runner_capacities", "2 true", "3 true", "3 false", "0 false")
 }
 
+// The newest row is ahead of now(), as after a step back of the clock of the database.
+func TestSlotsStayInOrderWhenTheClockStepsBack(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	runner := e.runnerOf("r1", "a", 2, true)
+	e.tick()
+	e.exec("UPDATE runner_slot_changes SET changed_at = changed_at + interval '1 minute'")
+	for _, change := range []string{"UPDATE runner_capacities SET slots = 3", "UPDATE runners SET enabled = false"} {
+		e.exec(change)
+		e.tick()
+		e.tick()
+	}
+	got := e.strings("SELECT slots || ' ' || enabled FROM runner_slot_changes WHERE runner_id = $1 ORDER BY changed_at, id", runner)
+	if want := []string{"2 true", "3 true", "3 false"}; !slices.Equal(got, want) {
+		t.Errorf("slots = %q, want %q", got, want)
+	}
+}
+
 // The history holds the slots of a program, so the slots of its accounts are added up.
 func TestSlotsOfSeveralAccountsAreRecordedAsOneProgram(t *testing.T) {
 	t.Parallel()
