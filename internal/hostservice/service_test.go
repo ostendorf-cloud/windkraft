@@ -9,10 +9,13 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/hostwire"
@@ -122,6 +125,88 @@ func TestWSLKeepsItsNetworkAndMustBeClosed(t *testing.T) {
 		}
 	}
 }
+
+func TestWSLLeavesTheClockToWindows(t *testing.T) {
+	t.Parallel()
+	const undo = "sudo systemctl unmask systemd-timesyncd.service && sudo systemctl start systemd-timesyncd.service"
+	s := service()
+	s.WSL = true
+	for name, tt := range map[string]struct {
+		load, active string
+		noPTP        bool
+		// What holds after the step.
+		wantLoad, wantActive string
+		applied              int
+		message              string
+	}{
+		"active":                  {load: "loaded", active: "active", wantLoad: "masked", wantActive: "inactive", applied: 1, message: undo},
+		"installed but stopped":   {load: "loaded", active: "inactive", wantLoad: "masked", wantActive: "inactive", applied: 1, message: undo},
+		"no /dev/ptp0":            {load: "loaded", active: "active", noPTP: true, wantLoad: "loaded", wantActive: "active", message: "/dev/ptp0 is missing"},
+		"masked but still active": {load: "masked", active: "active", wantLoad: "masked", wantActive: "inactive", applied: 1, message: undo},
+		"masked, no /dev/ptp0":    {load: "masked", active: "inactive", noPTP: true, wantLoad: "masked", wantActive: "inactive", message: "already done"},
+		"not installed":           {load: "not-found", active: "inactive", wantLoad: "not-found", wantActive: "inactive", message: "not installed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			machine := setuptest.New()
+			machine.TimesyncLoad, machine.TimesyncActive, machine.PTP = tt.load, tt.active, !tt.noPTP
+			op := &hostwire.HostOperation{Kind: "setup", Setup: setupForm()}
+			step := run(t, s, machine, op, "wsl-clock")["wsl-clock"]
+			if step.State != gen.HostStepStateSucceeded || !strings.Contains(step.Message, tt.message) {
+				t.Errorf("wsl-clock = %s: %s", step.State, step.Message)
+			}
+			if tt.applied > 0 && strings.Contains(step.Message, "already done") {
+				t.Errorf("a step that changed the host says it was done: %s", step.Message)
+			}
+			if machine.TimesyncLoad != tt.wantLoad || machine.TimesyncActive != tt.wantActive || len(machine.Applied()) != tt.applied {
+				t.Errorf("unit = %s, %s after %v", machine.TimesyncLoad, machine.TimesyncActive, machine.Applied())
+			}
+			again := run(t, s, machine, op, "wsl-clock")["wsl-clock"]
+			if again.State != gen.HostStepStateSucceeded || len(machine.Applied()) != tt.applied {
+				t.Errorf("a second run: %s: %s, applied %v", again.State, again.Message, machine.Applied())
+			}
+			if tt.applied > 0 && !strings.Contains(again.Message, "already done") {
+				t.Errorf("a second run: %s", again.Message)
+			}
+		})
+	}
+}
+
+func TestOnlyASetUpInWSLTouchesTheClock(t *testing.T) {
+	t.Parallel()
+	for _, wsl := range []bool{false, true} {
+		s := service()
+		s.WSL = wsl
+		for _, kind := range []string{"setup", "check", "update"} {
+			steps, err := s.steps(&hostwire.HostOperation{Kind: kind, Setup: setupForm()}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := slices.ContainsFunc(steps, func(st ops.Step) bool { return st.Key == "wsl-clock" })
+			if want := wsl && kind == "setup"; got != want {
+				t.Errorf("WSL %v, %s: wsl-clock = %v, want %v", wsl, kind, got, want)
+			}
+		}
+		steps, err := s.steps(&hostwire.HostOperation{Kind: "remove"}, loginlessRegistrar{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The steps before it prove that the runner is gone. This one only lists what stays.
+		last := steps[len(steps)-1]
+		_, message, err := last.Check(t.Context(), &ops.Session{Remote: fakeRemote{setuptest.New()}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(message, "systemctl unmask systemd-timesyncd.service"); last.Key != "packages-stay" || got != wsl {
+			t.Errorf("WSL %v: %s = %s", wsl, last.Key, message)
+		}
+	}
+}
+
+// loginlessRegistrar answers the one call of the step packages-stay.
+type loginlessRegistrar struct{ ops.Registrar }
+
+func (loginlessRegistrar) LoginRemoved(context.Context, uuid.UUID) error { return nil }
 
 func TestAMachineWithoutAnSSHServer(t *testing.T) {
 	t.Parallel()

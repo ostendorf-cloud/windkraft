@@ -101,6 +101,10 @@ type Host struct {
 	// WSLStale says that the file changed after the start of the distribution.
 	WSLConf, WindowsDrives string
 	WSLStale               bool
+	// TimesyncLoad and TimesyncActive are what systemd says about systemd-timesyncd, and PTP says
+	// that /dev/ptp0 exists.
+	TimesyncLoad, TimesyncActive string
+	PTP                          bool
 	// stdin is the one of the command that is answered.
 	stdin []byte
 
@@ -152,6 +156,7 @@ func New() *Host {
 	return &Host{
 		Files: map[string]File{}, Marketplaces: map[string]string{}, MarketRepos: map[string]string{}, catalogFiles: map[string]string{}, marketSources: map[string]string{}, Symlinks: map[string]string{}, dirs: map[string]string{}, links: map[string]string{}, targets: map[string]bool{}, pkgs: map[string]string{}, held: map[string]bool{},
 		Groups: "windkraft", Arch: "x86_64",
+		TimesyncLoad: "loaded", TimesyncActive: "active", PTP: true,
 		SSHConnection: "203.0.113.5 50000 10.0.0.2 22",
 		Sshd: map[string][]string{
 			"port": {"22"}, "listenaddress": {"0.0.0.0:22", "[::]:22"}, "passwordauthentication": {"yes"}, "kbdinteractiveauthentication": {"no"},
@@ -803,6 +808,18 @@ func (f *Host) hardening(cmd string, mutate func()) (hoststest.Answer, bool) {
 	case reWriteKeys.MatchString(cmd):
 		mutate()
 		f.Keys[reWriteKeys.FindStringSubmatch(cmd)[1]] = string(f.stdin)
+		return ok, true
+	case cmd == "systemctl show --property LoadState --property ActiveState systemd-timesyncd.service":
+		// systemd prints the properties in its own order, not in the one that was asked for.
+		return hoststest.Answer{Out: "ActiveState=" + f.TimesyncActive + "\nLoadState=" + f.TimesyncLoad + "\n"}, true
+	case cmd == "test -e /dev/ptp0":
+		if !f.PTP {
+			return hoststest.Answer{Code: 1}, true
+		}
+		return ok, true
+	case cmd == "systemctl mask --now systemd-timesyncd.service":
+		mutate()
+		f.TimesyncLoad, f.TimesyncActive = "masked", "inactive"
 		return ok, true
 	case cmd == "cat /etc/wsl.conf 2>/dev/null; true":
 		return hoststest.Answer{Out: f.WSLConf}, true
