@@ -557,9 +557,9 @@ type Runner struct {
 	NotReadyPush          *bool
 	OutdatedSince         *time.Time
 	Priority              int32
-	ResumedAt             *time.Time
 	BoundaryState         *string
 	BoundaryReason        *string
+	ResumedAt             *time.Time
 }
 
 type RunnerCapacity struct {
