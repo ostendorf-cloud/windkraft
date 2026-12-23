@@ -20,7 +20,11 @@ interface Run {
   code: number | null
   stdout: string
   stderr: string
+  // Both streams, in the order they arrived.
+  output: string
   repeats: string[]
+  // What arrived after the signal of a case.
+  afterSignal?: string
   // Set by a suite: the server of the fixture got its SIGTERM.
   cleaned?: boolean
 }
@@ -41,14 +45,22 @@ function run(
     const child = spawn(process.execPath, args, { env: childEnv })
     let stdout = ''
     let stderr = ''
-    const seen = () => onOutput?.(stdout + stderr, (signal) => child.kill(signal))
+    let output = ''
+    let signalled: number | undefined
+    const seen = (chunk: Buffer) => {
+      output += chunk.toString()
+      onOutput?.(output, (signal) => {
+        signalled ??= output.length
+        child.kill(signal)
+      })
+    }
     child.stdout.on('data', (chunk: Buffer) => {
       stdout += chunk.toString()
-      seen()
+      seen(chunk)
     })
     child.stderr.on('data', (chunk: Buffer) => {
       stderr += chunk.toString()
-      seen()
+      seen(chunk)
     })
     child.on('error', reject)
     child.on('close', (code) => {
@@ -57,10 +69,20 @@ function run(
         code,
         stdout: stripVTControlCharacters(stdout),
         stderr: plain,
+        output: stripVTControlCharacters(output),
+        afterSignal: signalled === undefined ? undefined : stripVTControlCharacters(output.slice(signalled)),
         repeats: [...plain.matchAll(repeat)].map((match) => match[1]!),
       })
     })
   })
+}
+
+// Another process of the host can take a port for real during a case, and the wrapper then rightly
+// starts again. So a case checks that nothing is repeated after the event it is about.
+function repeatedAfter(output: string, event: string): boolean {
+  const at = output.lastIndexOf(event)
+  if (at < 0) throw new Error(`the output does not have "${event}"`)
+  return output.slice(at).match(repeat) !== null
 }
 
 // Runs the fixture suite with the real Playwright, in a temporary folder of its own.
@@ -93,14 +115,16 @@ describe.concurrent('repeat-start', { timeout: 60_000 }, () => {
   it('starts again when the port of a server was taken', async ({ expect }) => {
     const result = await suite({ REPEAT_CASE: 'taken-once' })
     expect(result.stderr).toContain('EADDRINUSE')
-    expect(result.repeats).toEqual(['2'])
+    // A further repeat means that the port of the second attempt was taken for real.
+    expect(result.repeats[0]).toBe('2')
     expect(result.stdout).toContain('1 passed')
     expect(result.code).toBe(0)
   })
 
   it('fails without the wrapper when the port of a server was taken', async ({ expect }) => {
     const result = await suite({ REPEAT_CASE: 'taken-once' }, { wrapped: false })
-    expect(result.stderr).toContain('EADDRINUSE')
+    // Either message: another process can hold the port before the server does.
+    expect(portWasTaken(result.output)).toBe(true)
     expect(result.code).not.toBe(0)
   })
 
@@ -121,8 +145,7 @@ describe.concurrent('repeat-start', { timeout: 60_000 }, () => {
 
   it('does not repeat another failure of a start', async ({ expect }) => {
     const result = await suite({ REPEAT_CASE: 'other-failure' })
-    expect(result.stderr).toContain('the server is broken')
-    expect(result.repeats).toEqual([])
+    expect(repeatedAfter(result.output, 'the server is broken')).toBe(false)
     expect(result.code).not.toBe(0)
   })
 
@@ -130,7 +153,7 @@ describe.concurrent('repeat-start', { timeout: 60_000 }, () => {
     const result = await suite({ REPEAT_CASE: 'failing-test' })
     expect(result.stdout).toContain('EADDRINUSE')
     expect(result.stdout).toContain('1 failed')
-    expect(result.repeats).toEqual([])
+    expect(repeatedAfter(result.output, 'Running 1 test')).toBe(false)
     expect(result.code).not.toBe(0)
   })
 
@@ -141,7 +164,7 @@ describe.concurrent('repeat-start', { timeout: 60_000 }, () => {
   ] as const)('lets the server clean up on %s %s', async ([signal, , name, at], { expect }) => {
     const result = await suite({ REPEAT_CASE: name }, { stop: { at, signal } })
     expect(result.cleaned).toBe(true)
-    expect(result.repeats).toEqual([])
+    expect(result.afterSignal?.match(repeat)).toBeNull()
     expect(result.code).toBe(130)
   })
 
