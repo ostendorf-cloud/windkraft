@@ -136,6 +136,11 @@ func at(t *testing.T, ch engine.Change, step, status string) {
 	}
 }
 
+func onHold(t engine.Task) engine.Task {
+	t.OnHold = true
+	return t
+}
+
 // TestActionsMirrorTheContract checks the table of valid actions of "Life of a task".
 func TestActionsMirrorTheContract(t *testing.T) {
 	t.Parallel()
@@ -149,8 +154,9 @@ func TestActionsMirrorTheContract(t *testing.T) {
 		{"active running", task("active", "plan", "running"), []gen.TaskAction{gen.Defer, gen.Cancel}},
 		{"active waiting", task("active", "plan", "waiting"), []gen.TaskAction{gen.Defer, gen.Cancel}},
 		{"active checking", task("active", "ci", "checking"), []gen.TaskAction{gen.Defer, gen.Cancel}},
-		{"active waiting for a person", task("active", "plan_ok", "waiting_for_person"), []gen.TaskAction{gen.Respond, gen.Defer, gen.Cancel}},
-		{"needs attention", task("needs_attention", "plan", ""), []gen.TaskAction{gen.Retry, gen.Move, gen.Rebind, gen.Defer, gen.Cancel}},
+		{"active waiting for a person", task("active", "plan_ok", "waiting_for_person"), []gen.TaskAction{gen.Respond, gen.Defer, gen.Cancel, gen.Hold}},
+		{"held while waiting for a person", onHold(task("active", "plan_ok", "waiting_for_person")), []gen.TaskAction{gen.Respond, gen.Defer, gen.Cancel, gen.EndHold}},
+		{"needs attention", task("needs_attention", "plan", ""), []gen.TaskAction{gen.Retry, gen.Move, gen.Rebind, gen.Defer, gen.Cancel, gen.Hold}},
 		{"done", task("done", "", ""), []gen.TaskAction{}},
 		{"canceled", task("canceled", "", ""), []gen.TaskAction{gen.Reopen}},
 	}

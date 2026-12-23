@@ -65,19 +65,24 @@ func (q *Queries) GetOpenProposalID(ctx context.Context, dedupe []byte) (uuid.UU
 
 const getOrchestrator = `-- name: GetOrchestrator :one
 
-SELECT singleton, mode, token_hash, token_created_at, token_created_by, token_last_used_at, created_at, updated_at
+SELECT singleton, mode, token_hash, token_created_at, token_created_by, token_last_used_at, created_at, updated_at,
+       no_reaction_minutes, failed_turns, not_reacting_since, not_reacting_cause
 FROM orchestrator WHERE singleton
 `
 
 type GetOrchestratorRow struct {
-	Singleton       bool
-	Mode            string
-	TokenHash       []byte
-	TokenCreatedAt  *time.Time
-	TokenCreatedBy  *uuid.UUID
-	TokenLastUsedAt *time.Time
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
+	Singleton         bool
+	Mode              string
+	TokenHash         []byte
+	TokenCreatedAt    *time.Time
+	TokenCreatedBy    *uuid.UUID
+	TokenLastUsedAt   *time.Time
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+	NoReactionMinutes int32
+	FailedTurns       int32
+	NotReactingSince  *time.Time
+	NotReactingCause  *string
 }
 
 // SPDX-License-Identifier: Elastic-2.0
@@ -93,6 +98,10 @@ func (q *Queries) GetOrchestrator(ctx context.Context) (GetOrchestratorRow, erro
 		&i.TokenLastUsedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.NoReactionMinutes,
+		&i.FailedTurns,
+		&i.NotReactingSince,
+		&i.NotReactingCause,
 	)
 	return i, err
 }
@@ -152,19 +161,24 @@ func (q *Queries) GetOrchestratorEntry(ctx context.Context, id uuid.UUID) (GetOr
 }
 
 const getOrchestratorForShare = `-- name: GetOrchestratorForShare :one
-SELECT singleton, mode, token_hash, token_created_at, token_created_by, token_last_used_at, created_at, updated_at
+SELECT singleton, mode, token_hash, token_created_at, token_created_by, token_last_used_at, created_at, updated_at,
+       no_reaction_minutes, failed_turns, not_reacting_since, not_reacting_cause
 FROM orchestrator WHERE singleton FOR SHARE
 `
 
 type GetOrchestratorForShareRow struct {
-	Singleton       bool
-	Mode            string
-	TokenHash       []byte
-	TokenCreatedAt  *time.Time
-	TokenCreatedBy  *uuid.UUID
-	TokenLastUsedAt *time.Time
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
+	Singleton         bool
+	Mode              string
+	TokenHash         []byte
+	TokenCreatedAt    *time.Time
+	TokenCreatedBy    *uuid.UUID
+	TokenLastUsedAt   *time.Time
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+	NoReactionMinutes int32
+	FailedTurns       int32
+	NotReactingSince  *time.Time
+	NotReactingCause  *string
 }
 
 // An action holds the row, so the mode and the authority cannot change under it.
@@ -180,24 +194,33 @@ func (q *Queries) GetOrchestratorForShare(ctx context.Context) (GetOrchestratorF
 		&i.TokenLastUsedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.NoReactionMinutes,
+		&i.FailedTurns,
+		&i.NotReactingSince,
+		&i.NotReactingCause,
 	)
 	return i, err
 }
 
 const getOrchestratorForUpdate = `-- name: GetOrchestratorForUpdate :one
-SELECT singleton, mode, token_hash, token_created_at, token_created_by, token_last_used_at, created_at, updated_at
+SELECT singleton, mode, token_hash, token_created_at, token_created_by, token_last_used_at, created_at, updated_at,
+       no_reaction_minutes, failed_turns, not_reacting_since, not_reacting_cause
 FROM orchestrator WHERE singleton FOR UPDATE
 `
 
 type GetOrchestratorForUpdateRow struct {
-	Singleton       bool
-	Mode            string
-	TokenHash       []byte
-	TokenCreatedAt  *time.Time
-	TokenCreatedBy  *uuid.UUID
-	TokenLastUsedAt *time.Time
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
+	Singleton         bool
+	Mode              string
+	TokenHash         []byte
+	TokenCreatedAt    *time.Time
+	TokenCreatedBy    *uuid.UUID
+	TokenLastUsedAt   *time.Time
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+	NoReactionMinutes int32
+	FailedTurns       int32
+	NotReactingSince  *time.Time
+	NotReactingCause  *string
 }
 
 func (q *Queries) GetOrchestratorForUpdate(ctx context.Context) (GetOrchestratorForUpdateRow, error) {
@@ -212,6 +235,10 @@ func (q *Queries) GetOrchestratorForUpdate(ctx context.Context) (GetOrchestrator
 		&i.TokenLastUsedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.NoReactionMinutes,
+		&i.FailedTurns,
+		&i.NotReactingSince,
+		&i.NotReactingCause,
 	)
 	return i, err
 }
@@ -596,6 +623,40 @@ func (q *Queries) OrchestratorNames(ctx context.Context, ids []uuid.UUID) ([]Orc
 		return nil, err
 	}
 	return items, nil
+}
+
+const setFailedTurns = `-- name: SetFailedTurns :exec
+UPDATE orchestrator SET failed_turns = $1, updated_at = now() WHERE singleton
+`
+
+func (q *Queries) SetFailedTurns(ctx context.Context, failedTurns int32) error {
+	_, err := q.db.Exec(ctx, setFailedTurns, failedTurns)
+	return err
+}
+
+const setNoReactionMinutes = `-- name: SetNoReactionMinutes :exec
+UPDATE orchestrator SET no_reaction_minutes = $1, updated_at = now() WHERE singleton
+`
+
+func (q *Queries) SetNoReactionMinutes(ctx context.Context, minutes int32) error {
+	_, err := q.db.Exec(ctx, setNoReactionMinutes, minutes)
+	return err
+}
+
+const setNotReacting = `-- name: SetNotReacting :exec
+UPDATE orchestrator
+SET not_reacting_cause = $1::text, not_reacting_since = $2::timestamptz, updated_at = now()
+WHERE singleton
+`
+
+type SetNotReactingParams struct {
+	Cause *string
+	Since *time.Time
+}
+
+func (q *Queries) SetNotReacting(ctx context.Context, arg SetNotReactingParams) error {
+	_, err := q.db.Exec(ctx, setNotReacting, arg.Cause, arg.Since)
+	return err
 }
 
 const setOrchestratorAuthority = `-- name: SetOrchestratorAuthority :exec

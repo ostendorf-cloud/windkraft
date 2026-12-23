@@ -30,7 +30,7 @@ WITH due AS (
     RETURNING d.id, d.notification_id, d.user_id, d.channel, d.push_subscription_id, d.attempts
 )
 SELECT c.id, c.notification_id, c.user_id, c.channel, c.push_subscription_id, c.attempts,
-       n.kind, n.reason, n.task_id, n.project_id, n.task_number, n.runner_id, n.title, n.secret, n.created_at AS occurred_at,
+       n.kind, n.reason, n.task_id, n.project_id, n.task_number, n.runner_id, n.title, n.secret, n.orchestrator, n.created_at AS occurred_at,
        n.level, (SELECT count(*) FROM notification_deliveries m WHERE m.merged_into = c.id AND m.status = 'merged') AS merged
 FROM claimed c
 JOIN notifications n ON n.id = c.notification_id
@@ -57,6 +57,7 @@ type ClaimDeliveriesRow struct {
 	RunnerID           *uuid.UUID
 	Title              string
 	Secret             []byte
+	Orchestrator       []byte
 	OccurredAt         time.Time
 	Level              *string
 	Merged             int64
@@ -88,6 +89,7 @@ func (q *Queries) ClaimDeliveries(ctx context.Context, arg ClaimDeliveriesParams
 			&i.RunnerID,
 			&i.Title,
 			&i.Secret,
+			&i.Orchestrator,
 			&i.OccurredAt,
 			&i.Level,
 			&i.Merged,
@@ -276,22 +278,23 @@ func (q *Queries) HasUrgent(ctx context.Context, ids []uuid.UUID) (bool, error) 
 
 const insertNotification = `-- name: InsertNotification :one
 
-INSERT INTO notifications (kind, reason, task_id, project_id, task_number, title, created_at, audience, secret, level)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+INSERT INTO notifications (kind, reason, task_id, project_id, task_number, title, created_at, audience, secret, level, orchestrator)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 RETURNING id
 `
 
 type InsertNotificationParams struct {
-	Kind       string
-	Reason     *string
-	TaskID     *uuid.UUID
-	ProjectID  *uuid.UUID
-	TaskNumber *int64
-	Title      string
-	CreatedAt  time.Time
-	Audience   string
-	Secret     []byte
-	Level      *string
+	Kind         string
+	Reason       *string
+	TaskID       *uuid.UUID
+	ProjectID    *uuid.UUID
+	TaskNumber   *int64
+	Title        string
+	CreatedAt    time.Time
+	Audience     string
+	Secret       []byte
+	Level        *string
+	Orchestrator []byte
 }
 
 // SPDX-License-Identifier: Elastic-2.0
@@ -307,6 +310,7 @@ func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotification
 		arg.Audience,
 		arg.Secret,
 		arg.Level,
+		arg.Orchestrator,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)
@@ -575,7 +579,7 @@ func (q *Queries) MarkRetryUnreleased(ctx context.Context, arg MarkRetryUnreleas
 const releaseDeliveries = `-- name: ReleaseDeliveries :exec
 WITH due AS (
     SELECT d.id, d.channel, d.push_subscription_id, n.audience, n.created_at,
-           n.reason IS NOT DISTINCT FROM 'secret_caught' AS alone
+           COALESCE(n.reason IN ('secret_caught', 'orchestrator_not_reacting'), false) AS alone
     FROM notification_deliveries d
     JOIN notifications n ON n.id = d.notification_id
     JOIN users u ON u.id = d.user_id
@@ -606,7 +610,8 @@ type ReleaseDeliveriesParams struct {
 
 // Releases what is due for one user: one delivery per destination leads, and
 // the others are merged into it. The leader needs a person when one does, then
-// it is the newest. A caught secret always goes out on its own.
+// it is the newest. A caught secret and a silent orchestrator always go out on
+// their own.
 func (q *Queries) ReleaseDeliveries(ctx context.Context, arg ReleaseDeliveriesParams) error {
 	_, err := q.db.Exec(ctx, releaseDeliveries, arg.At, arg.UserID)
 	return err

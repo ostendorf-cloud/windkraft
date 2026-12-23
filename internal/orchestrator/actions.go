@@ -32,6 +32,8 @@ const (
 	opSetTargetRelease = "setTargetRelease"
 	opRespondToTask    = "respondToTask"
 	opPassOnTask       = "passOnTask"
+	opHoldTask         = "holdTask"
+	opEndTaskHold      = "endTaskHold"
 	opCancelTask       = "cancelTask"
 	opRetryTask        = "retryTask"
 	opMoveTask         = "moveTask"
@@ -93,6 +95,8 @@ func init() { //nolint:gochecknoinits // Breaks an initialization cycle; no side
 		opSetTargetRelease: {decodeAs[gen.SetTargetRelease], (*Gate).planRelease},
 		opRespondToTask:    {decodeAs[gen.HumanResponse], (*Gate).planRespond},
 		opPassOnTask:       {decodeAs[gen.TaskPassOn], (*Gate).planTask},
+		opHoldTask:         {decodeAs[gen.TaskHoldCreate], (*Gate).planHold},
+		opEndTaskHold:      {noBody, (*Gate).planEndHold},
 		opCancelTask:       {decodeAs[gen.TaskCancel], (*Gate).planTask},
 		opRetryTask:        {noBody, (*Gate).planTask},
 		opMoveTask:         {decodeAs[gen.TaskMove], (*Gate).planTask},
@@ -436,6 +440,55 @@ func (g *Gate) planRespond(ctx context.Context, tx *engine.Tx, a Action) (plan, 
 			return performed{}, err
 		}
 		return performed{status: http.StatusOK, body: out, result: answerResult{Outcome: body.Outcome, State: out.State}}, nil
+	}}, nil
+}
+
+// holdValue is the hold an action set or ended.
+type holdValue struct {
+	Title  string     `json:"title,omitempty"`
+	HoldID *uuid.UUID `json:"hold_id,omitempty"`
+}
+
+func (g *Gate) planHold(ctx context.Context, tx *engine.Tx, a Action) (plan, error) {
+	body, err := bodyOf[gen.TaskHoldCreate](a)
+	if err != nil {
+		return plan{}, err
+	}
+	if a.TaskID == nil {
+		return plan{}, problem.ErrNotFound
+	}
+	// A proposal of a hold that cannot be set would only wait to fail.
+	row, _, err := tx.CheckHold(ctx, *a.TaskID, body.Reason, body.UntilTaskId)
+	if err != nil {
+		return plan{}, err
+	}
+	return plan{key: gen.KeyHold, taskID: &row.ID, before: holdValue{Title: row.Title}, perform: func(ctx context.Context, tx *engine.Tx, actor engine.Actor) (performed, error) {
+		out, hold, err := task.Hold(ctx, tx, actor, row.ID, body)
+		if err != nil {
+			return performed{}, err
+		}
+		return performed{status: http.StatusOK, body: out, result: holdValue{HoldID: &hold}}, nil
+	}}, nil
+}
+
+func (g *Gate) planEndHold(ctx context.Context, tx *engine.Tx, a Action) (plan, error) {
+	if a.TaskID == nil {
+		return plan{}, problem.ErrNotFound
+	}
+	hold, err := tx.OpenHold(ctx, *a.TaskID)
+	if err != nil {
+		return plan{}, err
+	}
+	row, err := lockTask(ctx, tx.Queries(), a.TaskID)
+	if err != nil {
+		return plan{}, err
+	}
+	return plan{key: gen.KeyHold, taskID: &row.ID, before: holdValue{Title: row.Title, HoldID: &hold}, perform: func(ctx context.Context, tx *engine.Tx, _ engine.Actor) (performed, error) {
+		out, err := task.EndHold(ctx, tx, row.ID, engine.HoldEnded)
+		if err != nil {
+			return performed{}, err
+		}
+		return performed{status: http.StatusOK, body: out}, nil
 	}}, nil
 }
 

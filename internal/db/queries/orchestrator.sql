@@ -1,19 +1,22 @@
 -- SPDX-License-Identifier: Elastic-2.0
 
 -- name: GetOrchestrator :one
-SELECT singleton, mode, token_hash, token_created_at, token_created_by, token_last_used_at, created_at, updated_at
+SELECT singleton, mode, token_hash, token_created_at, token_created_by, token_last_used_at, created_at, updated_at,
+       no_reaction_minutes, failed_turns, not_reacting_since, not_reacting_cause
 FROM orchestrator WHERE singleton;
 
 -- An action holds the row, so the mode and the authority cannot change under it.
 -- name: GetOrchestratorForShare :one
-SELECT singleton, mode, token_hash, token_created_at, token_created_by, token_last_used_at, created_at, updated_at
+SELECT singleton, mode, token_hash, token_created_at, token_created_by, token_last_used_at, created_at, updated_at,
+       no_reaction_minutes, failed_turns, not_reacting_since, not_reacting_cause
 FROM orchestrator WHERE singleton FOR SHARE;
 
 -- name: EnsureOrchestrator :exec
 INSERT INTO orchestrator (singleton) VALUES (true) ON CONFLICT DO NOTHING;
 
 -- name: GetOrchestratorForUpdate :one
-SELECT singleton, mode, token_hash, token_created_at, token_created_by, token_last_used_at, created_at, updated_at
+SELECT singleton, mode, token_hash, token_created_at, token_created_by, token_last_used_at, created_at, updated_at,
+       no_reaction_minutes, failed_turns, not_reacting_since, not_reacting_cause
 FROM orchestrator WHERE singleton FOR UPDATE;
 
 -- name: SetOrchestratorMode :exec
@@ -139,3 +142,14 @@ SELECT id, ('#' || number::text || ' ' || title)::text AS name FROM tasks WHERE 
 UNION ALL SELECT id, name::text FROM projects WHERE projects.id = ANY(@ids::uuid[])
 UNION ALL SELECT id, name::text FROM runners WHERE runners.id = ANY(@ids::uuid[])
 UNION ALL SELECT id, name::text FROM workflows WHERE workflows.id = ANY(@ids::uuid[]);
+
+-- name: SetNoReactionMinutes :exec
+UPDATE orchestrator SET no_reaction_minutes = @minutes, updated_at = now() WHERE singleton;
+
+-- name: SetFailedTurns :exec
+UPDATE orchestrator SET failed_turns = @failed_turns, updated_at = now() WHERE singleton;
+
+-- name: SetNotReacting :exec
+UPDATE orchestrator
+SET not_reacting_cause = sqlc.narg('cause')::text, not_reacting_since = sqlc.narg('since')::timestamptz, updated_at = now()
+WHERE singleton;

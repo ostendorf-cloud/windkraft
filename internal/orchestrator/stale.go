@@ -9,6 +9,7 @@ import (
 	"reflect"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
 	"github.com/ostendorf-cloud/windkraft/internal/task"
@@ -47,6 +48,27 @@ func unchanged(ctx context.Context, q *sqlcgen.Queries, a Action, before []byte)
 		if now, err = releasesOf(ctx, q, ids); err != nil {
 			return err
 		}
+	case opEndTaskHold:
+		// The proposal ends the hold a person saw, not one set since.
+		row, err := lockTask(ctx, q, a.TaskID)
+		if err != nil {
+			return err
+		}
+		id, err := q.GetOpenHoldID(ctx, row.ID)
+		if db.IsNoRows(err) {
+			return errStale
+		}
+		if err != nil {
+			return fmt.Errorf("read the hold: %w", err)
+		}
+		was, err := decode[holdValue](before)
+		if err != nil {
+			return err
+		}
+		if was.HoldID == nil || *was.HoldID != id {
+			return errStale
+		}
+		return nil
 	case opReplaceBudgets:
 		var err error
 		if now, err = lockBudgets(ctx, q); err != nil {

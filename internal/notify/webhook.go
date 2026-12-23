@@ -102,18 +102,20 @@ func Body(notificationID string, n engine.Notification) ([]byte, error) {
 		Title     string `json:"title"`
 	}
 	type payload struct {
-		ID         string                  `json:"id"`
-		Event      string                  `json:"event"`
-		Reason     *string                 `json:"reason"`
-		Level      *engine.Level           `json:"level"`
-		Task       *taskRef                `json:"task"`
-		Secret     *gen.NotificationSecret `json:"secret"`
-		OccurredAt string                  `json:"occurred_at"`
+		ID           string                        `json:"id"`
+		Event        string                        `json:"event"`
+		Reason       *string                       `json:"reason"`
+		Level        *engine.Level                 `json:"level"`
+		Task         *taskRef                      `json:"task"`
+		Secret       *gen.NotificationSecret       `json:"secret"`
+		Orchestrator *gen.NotificationOrchestrator `json:"orchestrator"`
+		OccurredAt   string                        `json:"occurred_at"`
 	}
 	p := payload{
 		ID: notificationID, Event: "task." + string(n.Kind),
-		Secret:     Secret(n),
-		OccurredAt: n.OccurredAt.UTC().Format("2006-01-02T15:04:05.999999999Z07:00"),
+		Secret:       Secret(n),
+		Orchestrator: Orchestrator(n),
+		OccurredAt:   n.OccurredAt.UTC().Format("2006-01-02T15:04:05.999999999Z07:00"),
 	}
 	if n.Reason != "" {
 		p.Reason = &n.Reason
@@ -125,6 +127,21 @@ func Body(notificationID string, n engine.Notification) ([]byte, error) {
 		p.Task = &taskRef{ID: n.TaskID.String(), Number: n.TaskNumber, ProjectID: n.ProjectID.String(), Title: n.Title}
 	}
 	return json.Marshal(p)
+}
+
+// Orchestrator is the field `orchestrator` of both payloads: null unless the
+// orchestrator does not react.
+func Orchestrator(n engine.Notification) *gen.NotificationOrchestrator {
+	o := n.Orchestrator
+	if o == nil {
+		return nil
+	}
+	out := &gen.NotificationOrchestrator{Cause: o.Cause, Since: o.Since, Moved: o.Moved, HeldTotal: o.HeldTotal}
+	raw, err := json.Marshal(o.Held)
+	if err == nil {
+		_ = json.Unmarshal(raw, &out.Held)
+	}
+	return out
 }
 
 // Secret is the field `secret` of both payloads: null unless a secret was caught.

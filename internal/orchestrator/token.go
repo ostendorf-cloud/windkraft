@@ -34,5 +34,12 @@ func (g *Gate) Authenticate(ctx context.Context, value string) error {
 	if err := q.TouchOrchestratorToken(ctx); err != nil {
 		g.logger.WarnContext(ctx, "note the use of the token of the orchestrator", "error", err)
 	}
+	// Any call shows that the session is back, also within a minute of the
+	// last one that was noted.
+	if o.NotReactingCause != nil && *o.NotReactingCause == string(gen.CauseNoCall) {
+		if err := g.svc.OrchestratorCalled(ctx); err != nil {
+			g.logger.WarnContext(ctx, "note that the orchestrator reacts again", "error", err)
+		}
+	}
 	return nil
 }

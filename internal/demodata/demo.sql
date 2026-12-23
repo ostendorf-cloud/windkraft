@@ -349,6 +349,10 @@ INSERT INTO tasks (id, project_id, title, description, priority, state, step_key
 (pg_temp.u(338), pg_temp.u(202), 'A result that is not valid', 'The result named an outcome that the step does not know.', 'normal', 'needs_attention', 'plan', 'research', pg_temp.u(401), 'user', pg_temp.u(102), 'run_failed', 'The result is not valid: the outcome "maybe" is not an outcome of the step Plan.', pg_temp.ago(60*14), pg_temp.ago(60*14), pg_temp.ago(60*24*2), pg_temp.ago(60*14)),
 (pg_temp.u(339), pg_temp.u(201), 'The runner broke', 'The work directory could not be created.', 'normal', 'needs_attention', 'implement', 'research', pg_temp.u(403), 'user', pg_temp.u(101), 'run_failed', 'The runner could not create the work directory: no space left on device.', pg_temp.ago(60*15), pg_temp.ago(60*15), pg_temp.ago(60*24*2), pg_temp.ago(60*15));
 
+-- A waiting item that is held on purpose, until another task of the demo is done.
+INSERT INTO task_holds (task_id, reason, until_task_id, user_id, created_at) VALUES
+(pg_temp.u(308), 'The plan builds on the list of logins of the other task.', pg_temp.u(309), pg_temp.u(101), pg_temp.ago(120));
+
 -- Done tasks.
 INSERT INTO tasks (id, project_id, title, description, priority, state, step_key, entry_step_key, pull_request_url, runner_id, created_by, created_by_user_id, parent_task_id, suggestion_target, state_changed_at, created_at, updated_at, done_acknowledged_at, initiative_id) VALUES
 (pg_temp.u(321), pg_temp.u(201), 'Add the field `closed_at` to the task list', E'The list shows the state only. A person wants to see **when** it was closed.\n\n- Add the field to the API.\n- Show it in the table.\n- Write the migration so that it does not lock the table.', 'normal', 'done', NULL, 'research', 'https://github.com/example-org/demo-api/pull/412', pg_temp.u(401), 'user', pg_temp.u(101), NULL, NULL, pg_temp.ago(60*24*5), pg_temp.ago(60*24*9), pg_temp.ago(60*24*5), NULL, NULL),

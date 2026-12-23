@@ -173,7 +173,7 @@ const listTasksByIDs = `-- name: ListTasksByIDs :many
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, passed_on_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason, lease, push_confirmed_run, person_reason
+       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, passed_on_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason, lease, push_confirmed_run, person_reason, no_reaction_since
 FROM tasks
 WHERE id = ANY($1::uuid[])
 ORDER BY id
@@ -235,6 +235,7 @@ func (q *Queries) ListTasksByIDs(ctx context.Context, taskIds []uuid.UUID) ([]Ta
 			&i.Lease,
 			&i.PushConfirmedRun,
 			&i.PersonReason,
+			&i.NoReactionSince,
 		); err != nil {
 			return nil, err
 		}
@@ -356,12 +357,12 @@ func (q *Queries) MoveNextToVersion(ctx context.Context, arg MoveNextToVersionPa
 const releaseTasks = `-- name: ReleaseTasks :many
 SELECT g.task_group::text AS task_group, t.id, t.number, t.project_id, t.title, t.priority, t.state, t.step_key, t.step_status,
        t.current_run_id, t.suggestion_target, t.attention_reason, t.runner_id, t.created_by, t.initiative_id, t.updated_at,
-       t.attention_audience, t.passed_on_reason, t.person_reason, t.target_release, t.released_in
+       t.attention_audience, t.passed_on_reason, t.person_reason, t.no_reaction_since, t.target_release, t.released_in
 FROM unnest(ARRAY['done', 'late', 'running', 'waiting', 'not_started']) AS g(task_group)
 CROSS JOIN LATERAL (
     SELECT id, number, project_id, title, priority, priority_rank, state, step_key, step_status, current_run_id,
            suggestion_target, attention_reason, runner_id, created_by, initiative_id, updated_at, attention_audience,
-           passed_on_reason, person_reason, target_release, released_in
+           passed_on_reason, person_reason, no_reaction_since, target_release, released_in
     FROM tasks
     WHERE project_id = $1 AND state <> 'canceled'
       AND (released_in = $2::text
@@ -405,6 +406,7 @@ type ReleaseTasksRow struct {
 	AttentionAudience string
 	PassedOnReason    *string
 	PersonReason      *string
+	NoReactionSince   *time.Time
 	TargetRelease     *string
 	ReleasedIn        *string
 }
@@ -439,6 +441,7 @@ func (q *Queries) ReleaseTasks(ctx context.Context, arg ReleaseTasksParams) ([]R
 			&i.AttentionAudience,
 			&i.PassedOnReason,
 			&i.PersonReason,
+			&i.NoReactionSince,
 			&i.TargetRelease,
 			&i.ReleasedIn,
 		); err != nil {

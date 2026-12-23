@@ -122,14 +122,14 @@ func title(t string) string {
 // of them and leads to none.
 func payloadOf(m notify.Message, locale string) gen.PushPayload {
 	n := m.Notification
-	p := gen.PushPayload{Title: title(n.Title), Reason: reasonOf(n), Locale: locale, Secret: notify.Secret(n)}
+	p := gen.PushPayload{Title: title(n.Title), Reason: reasonOf(n), Locale: locale, Secret: notify.Secret(n), Orchestrator: notify.Orchestrator(n)}
 	if n.Level != "" {
 		level := gen.NotificationLevel(n.Level)
 		p.Level = &level
 	}
 	switch {
 	case m.Count > 1:
-		p.Reason, p.Count, p.Secret = gen.NotificationReasonGrouped, &m.Count, nil
+		p.Reason, p.Count, p.Secret, p.Orchestrator = gen.NotificationReasonGrouped, &m.Count, nil, nil
 	case n.Kind == engine.NotifyRunnerNotReady:
 		cause := gen.RunnerNotReadyCause(n.Reason)
 		p.RunnerId, p.Cause = &n.RunnerID, &cause
@@ -151,6 +151,8 @@ func reasonOf(n engine.Notification) gen.NotificationReason {
 		return gen.NotificationReasonDefaultBranchRed
 	case n.Reason == engine.ReasonSecretCaught:
 		return gen.NotificationReasonSecretCaught
+	case n.Reason == engine.ReasonOrchestratorNotReacting:
+		return gen.NotificationReasonOrchestratorNotReacting
 	case n.Reason == engine.ReasonProposal:
 		return gen.NotificationReasonProposal
 	case n.Reason == engine.ReasonNeedsAttention:

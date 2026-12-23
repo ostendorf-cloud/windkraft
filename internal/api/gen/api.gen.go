@@ -927,14 +927,15 @@ func (e NotificationLevel) Valid() bool {
 
 // Defines values for NotificationReason.
 const (
-	NotificationReasonDefaultBranchRed NotificationReason = "default_branch_red"
-	NotificationReasonDone             NotificationReason = "done"
-	NotificationReasonGrouped          NotificationReason = "grouped"
-	NotificationReasonHumanStep        NotificationReason = "human_step"
-	NotificationReasonNeedsAttention   NotificationReason = "needs_attention"
-	NotificationReasonProposal         NotificationReason = "proposal"
-	NotificationReasonRunnerNotReady   NotificationReason = "runner_not_ready"
-	NotificationReasonSecretCaught     NotificationReason = "secret_caught"
+	NotificationReasonDefaultBranchRed        NotificationReason = "default_branch_red"
+	NotificationReasonDone                    NotificationReason = "done"
+	NotificationReasonGrouped                 NotificationReason = "grouped"
+	NotificationReasonHumanStep               NotificationReason = "human_step"
+	NotificationReasonNeedsAttention          NotificationReason = "needs_attention"
+	NotificationReasonOrchestratorNotReacting NotificationReason = "orchestrator_not_reacting"
+	NotificationReasonProposal                NotificationReason = "proposal"
+	NotificationReasonRunnerNotReady          NotificationReason = "runner_not_ready"
+	NotificationReasonSecretCaught            NotificationReason = "secret_caught"
 )
 
 // Valid indicates whether the value is a known member of the NotificationReason enum.
@@ -949,6 +950,8 @@ func (e NotificationReason) Valid() bool {
 	case NotificationReasonHumanStep:
 		return true
 	case NotificationReasonNeedsAttention:
+		return true
+	case NotificationReasonOrchestratorNotReacting:
 		return true
 	case NotificationReasonProposal:
 		return true
@@ -1005,12 +1008,13 @@ func (e NotificationWebhookPayloadLevel) Valid() bool {
 
 // Defines values for NotificationWebhookPayloadReason.
 const (
-	NotificationWebhookPayloadReasonDefaultBranchRed NotificationWebhookPayloadReason = "default_branch_red"
-	NotificationWebhookPayloadReasonHumanStep        NotificationWebhookPayloadReason = "human_step"
-	NotificationWebhookPayloadReasonLessThannil      NotificationWebhookPayloadReason = "<nil>"
-	NotificationWebhookPayloadReasonNeedsAttention   NotificationWebhookPayloadReason = "needs_attention"
-	NotificationWebhookPayloadReasonProposal         NotificationWebhookPayloadReason = "proposal"
-	NotificationWebhookPayloadReasonSecretCaught     NotificationWebhookPayloadReason = "secret_caught"
+	NotificationWebhookPayloadReasonDefaultBranchRed        NotificationWebhookPayloadReason = "default_branch_red"
+	NotificationWebhookPayloadReasonHumanStep               NotificationWebhookPayloadReason = "human_step"
+	NotificationWebhookPayloadReasonLessThannil             NotificationWebhookPayloadReason = "<nil>"
+	NotificationWebhookPayloadReasonNeedsAttention          NotificationWebhookPayloadReason = "needs_attention"
+	NotificationWebhookPayloadReasonOrchestratorNotReacting NotificationWebhookPayloadReason = "orchestrator_not_reacting"
+	NotificationWebhookPayloadReasonProposal                NotificationWebhookPayloadReason = "proposal"
+	NotificationWebhookPayloadReasonSecretCaught            NotificationWebhookPayloadReason = "secret_caught"
 )
 
 // Valid indicates whether the value is a known member of the NotificationWebhookPayloadReason enum.
@@ -1023,6 +1027,8 @@ func (e NotificationWebhookPayloadReason) Valid() bool {
 	case NotificationWebhookPayloadReasonLessThannil:
 		return true
 	case NotificationWebhookPayloadReasonNeedsAttention:
+		return true
+	case NotificationWebhookPayloadReasonOrchestratorNotReacting:
 		return true
 	case NotificationWebhookPayloadReasonProposal:
 		return true
@@ -1302,6 +1308,7 @@ const (
 	KeyAnswers       OrchestratorKey = "answers"
 	KeyCancel        OrchestratorKey = "cancel"
 	KeyConfirmAction OrchestratorKey = "confirm_action"
+	KeyHold          OrchestratorKey = "hold"
 	KeyLimits        OrchestratorKey = "limits"
 	KeyPassOn        OrchestratorKey = "pass_on"
 	KeyPlan          OrchestratorKey = "plan"
@@ -1319,6 +1326,8 @@ func (e OrchestratorKey) Valid() bool {
 	case KeyCancel:
 		return true
 	case KeyConfirmAction:
+		return true
+	case KeyHold:
 		return true
 	case KeyLimits:
 		return true
@@ -1378,8 +1387,30 @@ func (e OrchestratorMode) Valid() bool {
 	}
 }
 
+// Defines values for OrchestratorNotReactingCause.
+const (
+	CauseDailyLimit  OrchestratorNotReactingCause = "daily_limit"
+	CauseFailedTurns OrchestratorNotReactingCause = "failed_turns"
+	CauseNoCall      OrchestratorNotReactingCause = "no_call"
+)
+
+// Valid indicates whether the value is a known member of the OrchestratorNotReactingCause enum.
+func (e OrchestratorNotReactingCause) Valid() bool {
+	switch e {
+	case CauseDailyLimit:
+		return true
+	case CauseFailedTurns:
+		return true
+	case CauseNoCall:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for OrchestratorTakeBackReason.
 const (
+	TakeBackHoldEnded     OrchestratorTakeBackReason = "hold_ended"
 	TakeBackMerged        OrchestratorTakeBackReason = "merged"
 	TakeBackNoWayBack     OrchestratorTakeBackReason = "no_way_back"
 	TakeBackNotDone       OrchestratorTakeBackReason = "not_done"
@@ -1391,6 +1422,8 @@ const (
 // Valid indicates whether the value is a known member of the OrchestratorTakeBackReason enum.
 func (e OrchestratorTakeBackReason) Valid() bool {
 	switch e {
+	case TakeBackHoldEnded:
+		return true
 	case TakeBackMerged:
 		return true
 	case TakeBackNoWayBack:
@@ -1410,11 +1443,13 @@ func (e OrchestratorTakeBackReason) Valid() bool {
 
 // Defines values for PersonReason.
 const (
-	PersonReasonAction     PersonReason = "action"
-	PersonReasonAuthority  PersonReason = "authority"
-	PersonReasonLimit      PersonReason = "limit"
-	PersonReasonPassedOn   PersonReason = "passed_on"
-	PersonReasonPersonOnly PersonReason = "person_only"
+	PersonReasonAction            PersonReason = "action"
+	PersonReasonAuthority         PersonReason = "authority"
+	PersonReasonLimit             PersonReason = "limit"
+	PersonReasonNoReaction        PersonReason = "no_reaction"
+	PersonReasonOrchestratorLimit PersonReason = "orchestrator_limit"
+	PersonReasonPassedOn          PersonReason = "passed_on"
+	PersonReasonPersonOnly        PersonReason = "person_only"
 )
 
 // Valid indicates whether the value is a known member of the PersonReason enum.
@@ -1425,6 +1460,10 @@ func (e PersonReason) Valid() bool {
 	case PersonReasonAuthority:
 		return true
 	case PersonReasonLimit:
+		return true
+	case PersonReasonNoReaction:
+		return true
+	case PersonReasonOrchestratorLimit:
 		return true
 	case PersonReasonPassedOn:
 		return true
@@ -2679,6 +2718,8 @@ const (
 	Activate    TaskAction = "activate"
 	Cancel      TaskAction = "cancel"
 	Defer       TaskAction = "defer"
+	EndHold     TaskAction = "end_hold"
+	Hold        TaskAction = "hold"
 	Move        TaskAction = "move"
 	PassOn      TaskAction = "pass_on"
 	Rebind      TaskAction = "rebind"
@@ -2696,6 +2737,10 @@ func (e TaskAction) Valid() bool {
 	case Cancel:
 		return true
 	case Defer:
+		return true
+	case EndHold:
+		return true
+	case Hold:
 		return true
 	case Move:
 		return true
@@ -4672,6 +4717,25 @@ type NewTask struct {
 // quiet hours and during an absence.
 type NotificationLevel string
 
+// NotificationOrchestrator The orchestrator that does not react.
+type NotificationOrchestrator struct {
+	// Cause `failed_turns`: 3 turns of the built-in orchestrator failed in a row. `no_call`: an item
+	// waited 30 minutes without a call of the external session. `daily_limit`: the daily cost
+	// limit is reached.
+	Cause OrchestratorNotReactingCause `json:"cause"`
+	Held  []struct {
+		Number int    `json:"number"`
+		Title  string `json:"title"`
+	} `json:"held"`
+
+	// HeldTotal How many held items stay with the orchestrator.
+	HeldTotal int `json:"held_total"`
+
+	// Moved How many waiting items went to a person.
+	Moved int       `json:"moved"`
+	Since time.Time `json:"since"`
+}
+
 // NotificationPreferences defines model for NotificationPreferences.
 type NotificationPreferences struct {
 	// AwayUntil Until then only urgent messages are pushed. It must be in the future when it is set. A time that has passed reads as `null`.
@@ -4691,7 +4755,8 @@ type NotificationPreferences struct {
 // `proposal`: the orchestrator proposes an action. It may be about no task.
 // `grouped`: one push that stands for several notifications, see `count`.
 // `default_branch_red`: the merges of a project are held; the task is the
-// repair task.
+// repair task. `orchestrator_not_reacting`: the orchestrator does not react
+// and its items went to a person; see `orchestrator`. It is about no task.
 type NotificationReason string
 
 // NotificationSecret The secret a runner caught. It names the login to replace and never holds the value.
@@ -4726,7 +4791,10 @@ type NotificationWebhookPayload struct {
 	Level      *NotificationWebhookPayloadLevel `json:"level"`
 	OccurredAt time.Time                        `json:"occurred_at"`
 
-	// Reason Why a person is needed. `null` for `task.done`. `secret_caught` comes with the event `task.needs_person`, also for a run without a task. `proposal` comes with the same event, also for an action without a task. `default_branch_red` comes with `task.needs_person` and the repair task.
+	// Orchestrator Set for `orchestrator_not_reacting`, `null` otherwise.
+	Orchestrator *NotificationOrchestrator `json:"orchestrator"`
+
+	// Reason Why a person is needed. `null` for `task.done`. `secret_caught` comes with the event `task.needs_person`, also for a run without a task. `proposal` comes with the same event, also for an action without a task. `default_branch_red` comes with `task.needs_person` and the repair task. `orchestrator_not_reacting` comes with the same event and no task.
 	Reason *NotificationWebhookPayloadReason `json:"reason"`
 
 	// Secret Set for `secret_caught`, `null` otherwise.
@@ -4747,7 +4815,7 @@ type NotificationWebhookPayloadEvent string
 // NotificationWebhookPayloadLevel How urgent the item is, see `NotificationLevel`. `null` for `task.done`. The webhook is called at once for every level.
 type NotificationWebhookPayloadLevel string
 
-// NotificationWebhookPayloadReason Why a person is needed. `null` for `task.done`. `secret_caught` comes with the event `task.needs_person`, also for a run without a task. `proposal` comes with the same event, also for an action without a task. `default_branch_red` comes with `task.needs_person` and the repair task.
+// NotificationWebhookPayloadReason Why a person is needed. `null` for `task.done`. `secret_caught` comes with the event `task.needs_person`, also for a run without a task. `proposal` comes with the same event, also for an action without a task. `default_branch_red` comes with `task.needs_person` and the repair task. `orchestrator_not_reacting` comes with the same event and no task.
 type NotificationWebhookPayloadReason string
 
 // Opinion One model of a round.
@@ -4967,6 +5035,14 @@ type Orchestrator struct {
 	// orchestrator. `built-in`: the server runs it itself. No server offers it yet.
 	Mode OrchestratorMode `json:"mode"`
 
+	// NoReactionMinutes After so many minutes without a reaction an item of the orchestrator goes to a person.
+	//
+	// Example: 60
+	NoReactionMinutes int `json:"no_reaction_minutes"`
+
+	// NotReacting Set while the orchestrator does not react. Its items go to a person then.
+	NotReacting *OrchestratorNotReacting `json:"not_reacting"`
+
 	// OpenProposals Example: 2
 	OpenProposals int                `json:"open_proposals"`
 	Token         *OrchestratorToken `json:"token"`
@@ -4985,7 +5061,7 @@ type OrchestratorAuthority struct {
 	// Key One row of the authority. `tasks`: create a task, comment, change title, description, priority,
 	// dependencies, target release. `triage`: approve or reject at the approval a task of a person
 	// skips. `plan`: approve or reject at every other approval. `answers`: answer questions. `pass_on`:
-	// pass an item to a person. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
+	// pass an item to a person. `hold`: hold a waiting item and end a hold. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
 	// stop a run. `step_settings`: time limit and account of an agent step. `limits`: raise or remove
 	// a limit of a task or a budget. `confirm_action`: confirm a step a person has to act on.
 	Key OrchestratorKey `json:"key"`
@@ -5008,7 +5084,7 @@ type OrchestratorEntryState string
 // OrchestratorKey One row of the authority. `tasks`: create a task, comment, change title, description, priority,
 // dependencies, target release. `triage`: approve or reject at the approval a task of a person
 // skips. `plan`: approve or reject at every other approval. `answers`: answer questions. `pass_on`:
-// pass an item to a person. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
+// pass an item to a person. `hold`: hold a waiting item and end a hold. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
 // stop a run. `step_settings`: time limit and account of an agent step. `limits`: raise or remove
 // a limit of a task or a budget. `confirm_action`: confirm a step a person has to act on.
 type OrchestratorKey string
@@ -5034,7 +5110,7 @@ type OrchestratorLogEntry struct {
 	// Key One row of the authority. `tasks`: create a task, comment, change title, description, priority,
 	// dependencies, target release. `triage`: approve or reject at the approval a task of a person
 	// skips. `plan`: approve or reject at every other approval. `answers`: answer questions. `pass_on`:
-	// pass an item to a person. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
+	// pass an item to a person. `hold`: hold a waiting item and end a hold. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
 	// stop a run. `step_settings`: time limit and account of an agent step. `limits`: raise or remove
 	// a limit of a task or a budget. `confirm_action`: confirm a step a person has to act on.
 	Key OrchestratorKey `json:"key"`
@@ -5076,6 +5152,20 @@ type OrchestratorLogList struct {
 // orchestrator. `built-in`: the server runs it itself. No server offers it yet.
 type OrchestratorMode string
 
+// OrchestratorNotReacting defines model for OrchestratorNotReacting.
+type OrchestratorNotReacting struct {
+	// Cause `failed_turns`: 3 turns of the built-in orchestrator failed in a row. `no_call`: an item
+	// waited 30 minutes without a call of the external session. `daily_limit`: the daily cost
+	// limit is reached.
+	Cause OrchestratorNotReactingCause `json:"cause"`
+	Since time.Time                    `json:"since"`
+}
+
+// OrchestratorNotReactingCause `failed_turns`: 3 turns of the built-in orchestrator failed in a row. `no_call`: an item
+// waited 30 minutes without a call of the external session. `daily_limit`: the daily cost
+// limit is reached.
+type OrchestratorNotReactingCause string
+
 // OrchestratorTakeBack defines model for OrchestratorTakeBack.
 type OrchestratorTakeBack struct {
 	CommentRequired bool `json:"comment_required"`
@@ -5087,14 +5177,14 @@ type OrchestratorTakeBack struct {
 	// Reason Why not. `not_done`: the entry is not done. `no_way_back`: an action of this kind stays.
 	// `task_finished`: the task is done or canceled. `task_in_backlog`: start the task first.
 	// `merged`: the pull request was merged since. `step_not_agent`: the step to go back to is
-	// no agent step.
+	// no agent step. `hold_ended`: the hold of the action ended already.
 	Reason *OrchestratorTakeBackReason `json:"reason"`
 }
 
 // OrchestratorTakeBackReason Why not. `not_done`: the entry is not done. `no_way_back`: an action of this kind stays.
 // `task_finished`: the task is done or canceled. `task_in_backlog`: start the task first.
 // `merged`: the pull request was merged since. `step_not_agent`: the step to go back to is
-// no agent step.
+// no agent step. `hold_ended`: the hold of the action ended already.
 type OrchestratorTakeBackReason string
 
 // OrchestratorTakeBackRequest defines model for OrchestratorTakeBackRequest.
@@ -5136,7 +5226,7 @@ type OrchestratorUpdate struct {
 		// Key One row of the authority. `tasks`: create a task, comment, change title, description, priority,
 		// dependencies, target release. `triage`: approve or reject at the approval a task of a person
 		// skips. `plan`: approve or reject at every other approval. `answers`: answer questions. `pass_on`:
-		// pass an item to a person. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
+		// pass an item to a person. `hold`: hold a waiting item and end a hold. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
 		// stop a run. `step_settings`: time limit and account of an agent step. `limits`: raise or remove
 		// a limit of a task or a budget. `confirm_action`: confirm a step a person has to act on.
 		Key OrchestratorKey `json:"key"`
@@ -5147,7 +5237,8 @@ type OrchestratorUpdate struct {
 
 	// Mode `off`: everything goes to a person. `external`: a session outside acts with the token of the
 	// orchestrator. `built-in`: the server runs it itself. No server offers it yet.
-	Mode *OrchestratorMode `json:"mode,omitempty"`
+	Mode              *OrchestratorMode `json:"mode,omitempty"`
+	NoReactionMinutes *int              `json:"no_reaction_minutes,omitempty"`
 }
 
 // Outcome Where a task goes when a step ends with this outcome.
@@ -5168,7 +5259,9 @@ type Outcome struct {
 // `person_only`: only a signed-in person approves the step. `limit`: the
 // task used a limit. `authority`: the authority of the orchestrator asks
 // first or forbids it. `authority` is never set while the orchestrator is off: an item
-// without another reason has null then.
+// without another reason has null then. `no_reaction`: the orchestrator did
+// not react, see `no_reaction_since`. `orchestrator_limit`: its daily cost
+// limit is reached.
 type PersonReason string
 
 // Priority Example: normal
@@ -5566,6 +5659,9 @@ type PushPayload struct {
 	Level  *NotificationLevel `json:"level,omitempty"`
 	Locale string             `json:"locale"`
 
+	// Orchestrator The orchestrator that does not react.
+	Orchestrator *NotificationOrchestrator `json:"orchestrator,omitempty"`
+
 	// Reason Why a notification was sent. `human_step`, `needs_attention` and
 	// `secret_caught` are the reasons of `InboxReason`. `done`: the task is done.
 	// `runner_not_ready`: a runner cannot prepare runs. It is about no task.
@@ -5573,7 +5669,8 @@ type PushPayload struct {
 	// `proposal`: the orchestrator proposes an action. It may be about no task.
 	// `grouped`: one push that stands for several notifications, see `count`.
 	// `default_branch_red`: the merges of a project are held; the task is the
-	// repair task.
+	// repair task. `orchestrator_not_reacting`: the orchestrator does not react
+	// and its items went to a person; see `orchestrator`. It is about no task.
 	Reason NotificationReason `json:"reason"`
 
 	// RunnerId Present only for `runner_not_ready`.
@@ -7534,8 +7631,11 @@ type Task struct {
 	DuplicateOf *TaskReference `json:"duplicate_of"`
 
 	// EntryStepKey Where the task enters the workflow. `null` is the first step.
-	EntryStepKey *StepKey           `json:"entry_step_key"`
-	Id           openapi_types.UUID `json:"id"`
+	EntryStepKey *StepKey `json:"entry_step_key"`
+
+	// Hold The open hold of a task that waits on purpose, or `null`.
+	Hold *TaskHold          `json:"hold"`
+	Id   openapi_types.UUID `json:"id"`
 
 	// InitiativeId The initiative the task belongs to, or `null`.
 	InitiativeId *openapi_types.UUID `json:"initiative_id"`
@@ -7552,6 +7652,9 @@ type Task struct {
 
 	// MergeHeldSince Set while the merge of the task is held because the default branch is red.
 	MergeHeldSince *time.Time `json:"merge_held_since"`
+
+	// NoReactionSince Since when the item waited for the orchestrator. Set for `no_reaction` and `orchestrator_limit`.
+	NoReactionSince *time.Time `json:"no_reaction_since"`
 
 	// Number Short number for people, unique in the instance.
 	//
@@ -7779,6 +7882,43 @@ type TaskDependency struct {
 // TaskDependencyIds defines model for TaskDependencyIds.
 type TaskDependencyIds = []openapi_types.UUID
 
+// TaskHold defines model for TaskHold.
+type TaskHold struct {
+	CreatedAt time.Time `json:"created_at"`
+
+	// HeldBy Who holds the task, a person or the orchestrator.
+	HeldBy    TaskHoldAuthor `json:"held_by"`
+	Reason    string         `json:"reason"`
+	UntilTask *TaskHoldUntil `json:"until_task"`
+}
+
+// TaskHoldAuthor Who holds the task, a person or the orchestrator.
+type TaskHoldAuthor struct {
+	ByOrchestrator bool  `json:"by_orchestrator"`
+	User           *User `json:"user,omitempty"`
+}
+
+// TaskHoldCreate defines model for TaskHoldCreate.
+type TaskHoldCreate struct {
+	Reason string `json:"reason"`
+
+	// UntilTaskId A task the item waits for. The hold ends when it is done or canceled.
+	UntilTaskId *openapi_types.UUID `json:"until_task_id"`
+}
+
+// TaskHoldUntil defines model for TaskHoldUntil.
+type TaskHoldUntil struct {
+	Id        openapi_types.UUID `json:"id"`
+	Number    int                `json:"number"`
+	ProjectId openapi_types.UUID `json:"project_id"`
+
+	// State See "Life of a task" in the description of the API.
+	//
+	// Example: active
+	State TaskState `json:"state"`
+	Title string    `json:"title"`
+}
+
 // TaskLimits The limits of a task. A task that reaches one stops at the next step boundary with the attention reason
 // `limit_reached`. The cost is the estimate at list price and counts only runs that report usage.
 // On a task, `null` means "use the default of the settings". In the settings, `null` means no limit.
@@ -7950,10 +8090,16 @@ type TaskSummary struct {
 
 	// CurrentRunId The live run, for the link to the terminal.
 	CurrentRunId *openapi_types.UUID `json:"current_run_id"`
-	Id           openapi_types.UUID  `json:"id"`
+
+	// Hold The open hold of a task that waits on purpose, or `null`.
+	Hold *TaskHold          `json:"hold"`
+	Id   openapi_types.UUID `json:"id"`
 
 	// InitiativeId The initiative the task belongs to, or `null`.
 	InitiativeId *openapi_types.UUID `json:"initiative_id"`
+
+	// NoReactionSince Since when the item waited for the orchestrator. Set for `no_reaction` and `orchestrator_limit`.
+	NoReactionSince *time.Time `json:"no_reaction_since"`
 
 	// Number Short number for people, unique in the instance.
 	//
@@ -8960,6 +9106,20 @@ type CreateCommentParams struct {
 	WindkraftLogReason *OrchestratorReason `json:"Windkraft-Log-Reason,omitempty"`
 }
 
+// EndTaskHoldParams defines parameters for EndTaskHold.
+type EndTaskHoldParams struct {
+	// WindkraftLogReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+	// orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+	WindkraftLogReason *OrchestratorReason `json:"Windkraft-Log-Reason,omitempty"`
+}
+
+// HoldTaskParams defines parameters for HoldTask.
+type HoldTaskParams struct {
+	// WindkraftLogReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+	// orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+	WindkraftLogReason *OrchestratorReason `json:"Windkraft-Log-Reason,omitempty"`
+}
+
 // MoveTaskParams defines parameters for MoveTask.
 type MoveTaskParams struct {
 	// WindkraftLogReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
@@ -9190,6 +9350,9 @@ type CancelTaskJSONRequestBody = TaskCancel
 
 // CreateCommentJSONRequestBody defines body for CreateComment for application/json ContentType.
 type CreateCommentJSONRequestBody = CommentCreate
+
+// HoldTaskJSONRequestBody defines body for HoldTask for application/json ContentType.
+type HoldTaskJSONRequestBody = TaskHoldCreate
 
 // MoveTaskJSONRequestBody defines body for MoveTask for application/json ContentType.
 type MoveTaskJSONRequestBody = TaskMove
@@ -9607,6 +9770,12 @@ type ServerInterface interface {
 	// DeferTask Move a task to the backlog
 	// (POST /tasks/{task_id}/defer)
 	DeferTask(w http.ResponseWriter, r *http.Request, taskId TaskId)
+	// EndTaskHold End the hold of a task
+	// (DELETE /tasks/{task_id}/hold)
+	EndTaskHold(w http.ResponseWriter, r *http.Request, taskId TaskId, params EndTaskHoldParams)
+	// HoldTask Hold a waiting task, with a reason
+	// (POST /tasks/{task_id}/hold)
+	HoldTask(w http.ResponseWriter, r *http.Request, taskId TaskId, params HoldTaskParams)
 	// MoveTask Put a task on another step
 	// (POST /tasks/{task_id}/move)
 	MoveTask(w http.ResponseWriter, r *http.Request, taskId TaskId, params MoveTaskParams)
@@ -14091,6 +14260,106 @@ func (siw *ServerInterfaceWrapper) DeferTask(w http.ResponseWriter, r *http.Requ
 	handler.ServeHTTP(w, r)
 }
 
+// EndTaskHold operation middleware
+func (siw *ServerInterfaceWrapper) EndTaskHold(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "task_id" -------------
+	var taskId TaskId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "task_id", r.PathValue("task_id"), &taskId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "task_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params EndTaskHoldParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Windkraft-Log-Reason" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Log-Reason")]; found {
+		var WindkraftLogReason OrchestratorReason
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Log-Reason", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Log-Reason", valueList[0], &WindkraftLogReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Log-Reason", Err: err})
+			return
+		}
+
+		params.WindkraftLogReason = &WindkraftLogReason
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.EndTaskHold(w, r, taskId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// HoldTask operation middleware
+func (siw *ServerInterfaceWrapper) HoldTask(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "task_id" -------------
+	var taskId TaskId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "task_id", r.PathValue("task_id"), &taskId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "task_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params HoldTaskParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Windkraft-Log-Reason" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Log-Reason")]; found {
+		var WindkraftLogReason OrchestratorReason
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Log-Reason", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Log-Reason", valueList[0], &WindkraftLogReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Log-Reason", Err: err})
+			return
+		}
+
+		params.WindkraftLogReason = &WindkraftLogReason
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.HoldTask(w, r, taskId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // MoveTask operation middleware
 func (siw *ServerInterfaceWrapper) MoveTask(w http.ResponseWriter, r *http.Request) {
 
@@ -15221,6 +15490,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks/{task_id}/defer", wrapper.DeferTask)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks/{task_id}/activate", wrapper.ActivateTask)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks/{task_id}/pass-on", wrapper.PassOnTask)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/tasks/{task_id}/hold", wrapper.EndTaskHold)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks/{task_id}/hold", wrapper.HoldTask)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks/{task_id}/start-anyway", wrapper.StartTaskAnyway)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks/{task_id}/retry", wrapper.RetryTask)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks/{task_id}/move", wrapper.MoveTask)
@@ -20567,6 +20838,119 @@ func (response DeferTaskdefaultApplicationProblemPlusJSONResponse) VisitDeferTas
 	return err
 }
 
+type EndTaskHoldRequestObject struct {
+	TaskId TaskId `json:"task_id"`
+	Params EndTaskHoldParams
+}
+
+type EndTaskHoldResponseObject interface {
+	VisitEndTaskHoldResponse(w http.ResponseWriter) error
+}
+
+type EndTaskHold200JSONResponse Task
+
+func (response EndTaskHold200JSONResponse) VisitEndTaskHoldResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EndTaskHold202JSONResponse struct {
+	OrchestratorProposedJSONResponse
+}
+
+func (response EndTaskHold202JSONResponse) VisitEndTaskHoldResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.OrchestratorProposedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EndTaskHolddefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response EndTaskHolddefaultApplicationProblemPlusJSONResponse) VisitEndTaskHoldResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type HoldTaskRequestObject struct {
+	TaskId TaskId `json:"task_id"`
+	Params HoldTaskParams
+	Body   *HoldTaskJSONRequestBody
+}
+
+type HoldTaskResponseObject interface {
+	VisitHoldTaskResponse(w http.ResponseWriter) error
+}
+
+type HoldTask200JSONResponse Task
+
+func (response HoldTask200JSONResponse) VisitHoldTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type HoldTask202JSONResponse struct {
+	OrchestratorProposedJSONResponse
+}
+
+func (response HoldTask202JSONResponse) VisitHoldTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.OrchestratorProposedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type HoldTaskdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response HoldTaskdefaultApplicationProblemPlusJSONResponse) VisitHoldTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type MoveTaskRequestObject struct {
 	TaskId TaskId `json:"task_id"`
 	Params MoveTaskParams
@@ -21984,6 +22368,12 @@ type StrictServerInterface interface {
 	// DeferTask Move a task to the backlog
 	// (POST /tasks/{task_id}/defer)
 	DeferTask(ctx context.Context, request DeferTaskRequestObject) (DeferTaskResponseObject, error)
+	// EndTaskHold End the hold of a task
+	// (DELETE /tasks/{task_id}/hold)
+	EndTaskHold(ctx context.Context, request EndTaskHoldRequestObject) (EndTaskHoldResponseObject, error)
+	// HoldTask Hold a waiting task, with a reason
+	// (POST /tasks/{task_id}/hold)
+	HoldTask(ctx context.Context, request HoldTaskRequestObject) (HoldTaskResponseObject, error)
 	// MoveTask Put a task on another step
 	// (POST /tasks/{task_id}/move)
 	MoveTask(ctx context.Context, request MoveTaskRequestObject) (MoveTaskResponseObject, error)
@@ -25709,6 +26099,67 @@ func (sh *strictHandler) DeferTask(w http.ResponseWriter, r *http.Request, taskI
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(DeferTaskResponseObject); ok {
 		if err := validResponse.VisitDeferTaskResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// EndTaskHold operation middleware
+func (sh *strictHandler) EndTaskHold(w http.ResponseWriter, r *http.Request, taskId TaskId, params EndTaskHoldParams) {
+	var request EndTaskHoldRequestObject
+
+	request.TaskId = taskId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.EndTaskHold(ctx, request.(EndTaskHoldRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "EndTaskHold")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(EndTaskHoldResponseObject); ok {
+		if err := validResponse.VisitEndTaskHoldResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// HoldTask operation middleware
+func (sh *strictHandler) HoldTask(w http.ResponseWriter, r *http.Request, taskId TaskId, params HoldTaskParams) {
+	var request HoldTaskRequestObject
+
+	request.TaskId = taskId
+	request.Params = params
+
+	var body HoldTaskJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.HoldTask(ctx, request.(HoldTaskRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "HoldTask")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(HoldTaskResponseObject); ok {
+		if err := validResponse.VisitHoldTaskResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

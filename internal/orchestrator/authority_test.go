@@ -26,6 +26,7 @@ func TestTheApprovedTable(t *testing.T) {
 		{gen.KeyPlan, alone, any3},
 		{gen.KeyAnswers, alone, any3},
 		{gen.KeyPassOn, alone, []gen.OrchestratorAuthorityMode{alone}},
+		{gen.KeyHold, alone, any3},
 		{gen.KeyCancel, alone, any3},
 		{gen.KeyRuns, alone, any3},
 		{gen.KeyStepSettings, alone, any3},

@@ -2012,6 +2012,58 @@ paths:
               schema: { $ref: "#/components/schemas/Task" }
         "202": { $ref: "#/components/responses/OrchestratorProposed" }
         default: { $ref: "#/components/responses/Problem" }
+  /tasks/{task_id}/hold:
+    parameters:
+      - { $ref: "#/components/parameters/TaskId" }
+    post:
+      tags: [tasks]
+      operationId: holdTask
+      summary: Hold a waiting task, with a reason
+      description: |
+        Marks a task that waits on purpose in one of the two lists. The item keeps its list, its
+        place and its count, and nothing stops: dependencies do that. An item with the orchestrator
+        does not go to a person for a missing reaction while it is held. The hold ends when the
+        awaited task is done or canceled, when somebody ends it, when the item ends or when it is
+        passed on. `409 invalid_state` for a task that does not wait, `409 conflict` for one that is
+        held already.
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
+      parameters:
+        - { $ref: "#/components/parameters/OrchestratorReason" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TaskHoldCreate" }
+      responses:
+        "200":
+          description: The task.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Task" }
+        "202": { $ref: "#/components/responses/OrchestratorProposed" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [tasks]
+      operationId: endTaskHold
+      summary: End the hold of a task
+      description: "`409 invalid_state` for a task without a hold."
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
+      parameters:
+        - { $ref: "#/components/parameters/OrchestratorReason" }
+      responses:
+        "200":
+          description: The task.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Task" }
+        "202": { $ref: "#/components/responses/OrchestratorProposed" }
+        default: { $ref: "#/components/responses/Problem" }
   /tasks/{task_id}/start-anyway:
     parameters:
       - { $ref: "#/components/parameters/TaskId" }
@@ -4233,11 +4285,11 @@ components:
         One row of the authority. `tasks`: create a task, comment, change title, description, priority,
         dependencies, target release. `triage`: approve or reject at the approval a task of a person
         skips. `plan`: approve or reject at every other approval. `answers`: answer questions. `pass_on`:
-        pass an item to a person. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
+        pass an item to a person. `hold`: hold a waiting item and end a hold. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
         stop a run. `step_settings`: time limit and account of an agent step. `limits`: raise or remove
         a limit of a task or a budget. `confirm_action`: confirm a step a person has to act on.
-      enum: [tasks, triage, plan, answers, pass_on, cancel, runs, step_settings, limits, confirm_action]
-      x-enum-varnames: [KeyTasks, KeyTriage, KeyPlan, KeyAnswers, KeyPassOn, KeyCancel, KeyRuns, KeyStepSettings, KeyLimits, KeyConfirmAction]
+      enum: [tasks, triage, plan, answers, pass_on, hold, cancel, runs, step_settings, limits, confirm_action]
+      x-enum-varnames: [KeyTasks, KeyTriage, KeyPlan, KeyAnswers, KeyPassOn, KeyHold, KeyCancel, KeyRuns, KeyStepSettings, KeyLimits, KeyConfirmAction]
     OrchestratorAuthorityMode:
       type: string
       description: "`alone`: it acts. `ask`: it proposes and a person accepts. `never`: refused."
@@ -4263,9 +4315,19 @@ components:
         last_used_at: { type: string, format: date-time, nullable: true }
     Orchestrator:
       type: object
-      required: [mode, authority, token, open_proposals]
+      required: [mode, authority, token, open_proposals, not_reacting, no_reaction_minutes]
       properties:
         mode: { $ref: "#/components/schemas/OrchestratorMode" }
+        not_reacting:
+          allOf:
+            - { $ref: "#/components/schemas/OrchestratorNotReacting" }
+          type: object
+          nullable: true
+          description: Set while the orchestrator does not react. Its items go to a person then.
+        no_reaction_minutes:
+          type: integer
+          description: After so many minutes without a reaction an item of the orchestrator goes to a person.
+          example: 60
         authority:
           type: array
           items: { $ref: "#/components/schemas/OrchestratorAuthority" }
@@ -4275,10 +4337,25 @@ components:
           type: object
           nullable: true
         open_proposals: { type: integer, example: 2 }
+    OrchestratorNotReacting:
+      type: object
+      required: [cause, since]
+      properties:
+        cause: { $ref: "#/components/schemas/OrchestratorNotReactingCause" }
+        since: { type: string, format: date-time }
+    OrchestratorNotReactingCause:
+      type: string
+      description: |
+        `failed_turns`: 3 turns of the built-in orchestrator failed in a row. `no_call`: an item
+        waited 30 minutes without a call of the external session. `daily_limit`: the daily cost
+        limit is reached.
+      enum: [failed_turns, no_call, daily_limit]
+      x-enum-varnames: [CauseFailedTurns, CauseNoCall, CauseDailyLimit]
     OrchestratorUpdate:
       type: object
       properties:
         mode: { $ref: "#/components/schemas/OrchestratorMode" }
+        no_reaction_minutes: { type: integer, minimum: 5, maximum: 10080 }
         authority:
           type: array
           maxItems: 20
@@ -4310,9 +4387,9 @@ components:
             Why not. `not_done`: the entry is not done. `no_way_back`: an action of this kind stays.
             `task_finished`: the task is done or canceled. `task_in_backlog`: start the task first.
             `merged`: the pull request was merged since. `step_not_agent`: the step to go back to is
-            no agent step.
-          enum: [not_done, no_way_back, task_finished, task_in_backlog, merged, step_not_agent]
-          x-enum-varnames: [TakeBackNotDone, TakeBackNoWayBack, TakeBackTaskFinished, TakeBackTaskInBacklog, TakeBackMerged, TakeBackStepNotAgent]
+            no agent step. `hold_ended`: the hold of the action ended already.
+          enum: [not_done, no_way_back, task_finished, task_in_backlog, merged, step_not_agent, hold_ended]
+          x-enum-varnames: [TakeBackNotDone, TakeBackNoWayBack, TakeBackTaskFinished, TakeBackTaskInBacklog, TakeBackMerged, TakeBackStepNotAgent, TakeBackHoldEnded]
         comment_required: { type: boolean }
         confirm_required: { type: boolean, description: A run of the task has started. }
     OrchestratorTaskRef:
@@ -5442,7 +5519,45 @@ components:
       enum: [waiting, running, waiting_for_person, checking]
     TaskAction:
       type: string
-      enum: [respond, defer, activate, retry, move, rebind, cancel, pass_on, start_anyway, reopen]
+      enum: [respond, defer, activate, retry, move, rebind, cancel, pass_on, hold, end_hold, start_anyway, reopen]
+    TaskHoldCreate:
+      type: object
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 500 }
+        until_task_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: A task the item waits for. The hold ends when it is done or canceled.
+    TaskHold:
+      type: object
+      required: [reason, until_task, held_by, created_at]
+      properties:
+        reason: { type: string }
+        until_task:
+          allOf:
+            - { $ref: "#/components/schemas/TaskHoldUntil" }
+          type: object
+          nullable: true
+        held_by: { $ref: "#/components/schemas/TaskHoldAuthor" }
+        created_at: { type: string, format: date-time }
+    TaskHoldUntil:
+      type: object
+      required: [id, number, project_id, title, state]
+      properties:
+        id: { type: string, format: uuid }
+        number: { type: integer }
+        project_id: { type: string, format: uuid }
+        title: { type: string }
+        state: { $ref: "#/components/schemas/TaskState" }
+    TaskHoldAuthor:
+      type: object
+      description: Who holds the task, a person or the orchestrator.
+      required: [by_orchestrator]
+      properties:
+        by_orchestrator: { type: boolean }
+        user: { $ref: "#/components/schemas/User" }
     TaskPassOn:
       type: object
       required: [reason]
@@ -5494,9 +5609,11 @@ components:
         `person_only`: only a signed-in person approves the step. `limit`: the
         task used a limit. `authority`: the authority of the orchestrator asks
         first or forbids it. `authority` is never set while the orchestrator is off: an item
-        without another reason has null then.
-      enum: [passed_on, action, person_only, limit, authority]
-      x-enum-varnames: [PersonReasonPassedOn, PersonReasonAction, PersonReasonPersonOnly, PersonReasonLimit, PersonReasonAuthority]
+        without another reason has null then. `no_reaction`: the orchestrator did
+        not react, see `no_reaction_since`. `orchestrator_limit`: its daily cost
+        limit is reached.
+      enum: [passed_on, action, person_only, limit, authority, no_reaction, orchestrator_limit]
+      x-enum-varnames: [PersonReasonPassedOn, PersonReasonAction, PersonReasonPersonOnly, PersonReasonLimit, PersonReasonAuthority, PersonReasonNoReaction, PersonReasonOrchestratorLimit]
     AttentionReason:
       type: string
       description: |
@@ -5678,6 +5795,17 @@ components:
           type: string
           nullable: true
         passed_on_reason: { type: string, description: "What the person needs to decide or do, as the one who passed the item on wrote it." }
+        no_reaction_since:
+          type: string
+          format: date-time
+          nullable: true
+          description: Since when the item waited for the orchestrator. Set for `no_reaction` and `orchestrator_limit`.
+        hold:
+          allOf:
+            - { $ref: "#/components/schemas/TaskHold" }
+          type: object
+          nullable: true
+          description: The open hold of a task that waits on purpose, or `null`.
         attention_reason:
           allOf:
             - { $ref: "#/components/schemas/AttentionReason" }
@@ -6794,8 +6922,9 @@ components:
         `proposal`: the orchestrator proposes an action. It may be about no task.
         `grouped`: one push that stands for several notifications, see `count`.
         `default_branch_red`: the merges of a project are held; the task is the
-        repair task.
-      enum: [human_step, needs_attention, done, runner_not_ready, secret_caught, proposal, grouped, default_branch_red]
+        repair task. `orchestrator_not_reacting`: the orchestrator does not react
+        and its items went to a person; see `orchestrator`. It is about no task.
+      enum: [human_step, needs_attention, done, runner_not_ready, secret_caught, proposal, grouped, default_branch_red, orchestrator_not_reacting]
     SecretSource:
       type: string
       enum: [github_login, runner_token, variable, pattern]
@@ -6815,6 +6944,24 @@ components:
           description: The name of the variable, or the kind of token of a `pattern`. Empty for the other sources.
           example: DB_PASSWORD
         runner: { type: string, description: The name of the runner., example: build-01 }
+    NotificationOrchestrator:
+      type: object
+      description: The orchestrator that does not react.
+      required: [cause, since, moved, held_total, held]
+      properties:
+        cause: { $ref: "#/components/schemas/OrchestratorNotReactingCause" }
+        since: { type: string, format: date-time }
+        moved: { type: integer, description: How many waiting items went to a person. }
+        held_total: { type: integer, description: How many held items stay with the orchestrator. }
+        held:
+          type: array
+          maxItems: 10
+          items:
+            type: object
+            required: [number, title]
+            properties:
+              number: { type: integer }
+              title: { type: string, maxLength: 200 }
     CaughtSecret:
       type: object
       description: A caught secret nobody has closed. It names the login to replace and never holds the value.
@@ -8007,6 +8154,7 @@ components:
         cause: { $ref: "#/components/schemas/RunnerNotReadyCause" }
         locale: { type: string }
         secret: { $ref: "#/components/schemas/NotificationSecret" }
+        orchestrator: { $ref: "#/components/schemas/NotificationOrchestrator" }
         level: { $ref: "#/components/schemas/NotificationLevel" }
         count:
           type: integer
@@ -8069,7 +8217,7 @@ components:
         and `X-Windkraft-Signature` (`sha256=` and the hex HMAC-SHA256 of the body
         under the secret). A delivery arrives at least once: drop a repeated
         `X-Windkraft-Delivery`.
-      required: [id, event, reason, level, task, secret, occurred_at]
+      required: [id, event, reason, level, task, secret, orchestrator, occurred_at]
       properties:
         id: { type: string, format: uuid, description: The ID of the notification. }
         event:
@@ -8078,12 +8226,12 @@ components:
         reason:
           type: string
           nullable: true
-          enum: [human_step, needs_attention, secret_caught, proposal, default_branch_red, null]
+          enum: [human_step, needs_attention, secret_caught, proposal, default_branch_red, orchestrator_not_reacting, null]
           description: >-
             Why a person is needed. `null` for `task.done`. `secret_caught` comes with the event
             `task.needs_person`, also for a run without a task. `proposal` comes with the same event, also
             for an action without a task. `default_branch_red` comes with `task.needs_person` and the
-            repair task.
+            repair task. `orchestrator_not_reacting` comes with the same event and no task.
         level:
           type: string
           nullable: true
@@ -8096,6 +8244,11 @@ components:
           description: Set for `secret_caught`, `null` otherwise.
           allOf:
             - $ref: "#/components/schemas/NotificationSecret"
+        orchestrator:
+          nullable: true
+          description: Set for `orchestrator_not_reacting`, `null` otherwise.
+          allOf:
+            - $ref: "#/components/schemas/NotificationOrchestrator"
         task:
           type: object
           nullable: true

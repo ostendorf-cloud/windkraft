@@ -52,6 +52,9 @@ const (
 	// ReasonProposal: the orchestrator proposes an action. The notification may
 	// have no task.
 	ReasonProposal = "proposal"
+	// ReasonOrchestratorNotReacting: the orchestrator does not react, and its
+	// items went to a person. The notification has no task.
+	ReasonOrchestratorNotReacting = "orchestrator_not_reacting"
 )
 
 // Level says how urgent an item is that needs a person. It decides when the
@@ -98,6 +101,8 @@ type Notification struct {
 	// Secret is set for ReasonSecretCaught. TaskID, ProjectID and TaskNumber are
 	// then zero when the run had no task.
 	Secret *CaughtSecret
+	// Orchestrator is set for ReasonOrchestratorNotReacting.
+	Orchestrator *NotReacting
 }
 
 // Notifier tells people about what happens to a task, for example by web push
@@ -406,7 +411,7 @@ func fromRow(r sqlcgen.Task) Task {
 		CurrentRunID: r.CurrentRunID, AttentionReason: r.AttentionReason, AttentionDetail: r.AttentionDetail,
 		AttentionAt: r.AttentionAt, DeferredState: r.DeferredState, DeferredStepStatus: r.DeferredStepStatus,
 		AttentionAudience: gen.AttentionAudience(r.AttentionAudience), PassedOnReason: r.PassedOnReason,
-		PersonReason: (*gen.PersonReason)(r.PersonReason),
+		PersonReason: (*gen.PersonReason)(r.PersonReason), NoReactionSince: r.NoReactionSince,
 		CancelReason: r.CancelReason,
 		Visits:       map[string]int{}, Failures: map[string]int{}, Interruptions: map[string]int{}, Approvals: map[string]Approval{},
 		ConflictReturns: map[string]int{},
@@ -471,13 +476,19 @@ func (t *Tx) save(ctx context.Context, row sqlcgen.Task, c Change) error {
 		}
 		kept = raw
 	}
+	if task.PersonReason == nil || !missedReaction(*task.PersonReason) {
+		task.NoReactionSince = nil
+	}
+	if err := t.endHoldWithItem(ctx, row, c); err != nil {
+		return err
+	}
 	if err := t.q.SaveTask(ctx, sqlcgen.SaveTaskParams{
 		ID: task.ID, State: task.State, StepKey: task.StepKey, StepStatus: task.StepStatus,
 		StepEnteredAt: task.StepEntered, PullRequestUrl: task.PullRequestURL,
 		AttentionReason: task.AttentionReason, AttentionDetail: task.AttentionDetail, AttentionAt: task.AttentionAt,
 		AttentionAudience: string(task.AttentionAudience), PassedOnReason: task.PassedOnReason,
-		PersonReason: (*string)(task.PersonReason),
-		RunnerID:     task.RunnerID, Lease: task.Lease, DeferredState: task.DeferredState, DeferredStepStatus: task.DeferredStepStatus,
+		PersonReason: (*string)(task.PersonReason), NoReactionSince: task.NoReactionSince,
+		RunnerID: task.RunnerID, Lease: task.Lease, DeferredState: task.DeferredState, DeferredStepStatus: task.DeferredStepStatus,
 		CurrentRunID: task.CurrentRunID, KeptQuestions: kept, CancelReason: task.CancelReason,
 	}); err != nil {
 		return fmt.Errorf("save task: %w", err)
@@ -718,6 +729,13 @@ func (t *Tx) publishChange(ctx context.Context, title string, before Task, c Cha
 	if before.State != c.Task.State {
 		if err := t.publishDependents(ctx, tid); err != nil {
 			return err
+		}
+		if done || c.Task.State == StateCanceled {
+			t.After(func(ctx context.Context) {
+				if err := t.s.EndFinishedHolds(ctx); err != nil {
+					t.s.logger.ErrorContext(ctx, "end the holds that waited for a task", "task_id", tid, "error", err)
+				}
+			})
 		}
 	}
 	if err := t.notifyChange(ctx, title, c, done); err != nil {

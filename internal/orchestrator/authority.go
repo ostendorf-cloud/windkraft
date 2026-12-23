@@ -39,6 +39,7 @@ var table = []row{
 	{gen.KeyPlan, gen.AuthorityAlone, anyMode},
 	{gen.KeyAnswers, gen.AuthorityAlone, anyMode},
 	{gen.KeyPassOn, gen.AuthorityAlone, fixedAlone},
+	{gen.KeyHold, gen.AuthorityAlone, anyMode},
 	{gen.KeyCancel, gen.AuthorityAlone, anyMode},
 	{gen.KeyRuns, gen.AuthorityAlone, anyMode},
 	{gen.KeyStepSettings, gen.AuthorityAlone, anyMode},

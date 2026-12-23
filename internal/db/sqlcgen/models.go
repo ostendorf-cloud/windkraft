@@ -345,20 +345,21 @@ type Message struct {
 }
 
 type Notification struct {
-	ID         uuid.UUID
-	Kind       string
-	Reason     *string
-	TaskID     *uuid.UUID
-	ProjectID  *uuid.UUID
-	TaskNumber *int64
-	Title      string
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
-	ExpandedAt *time.Time
-	Audience   string
-	RunnerID   *uuid.UUID
-	Secret     []byte
-	Level      *string
+	ID           uuid.UUID
+	Kind         string
+	Reason       *string
+	TaskID       *uuid.UUID
+	ProjectID    *uuid.UUID
+	TaskNumber   *int64
+	Title        string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+	ExpandedAt   *time.Time
+	Audience     string
+	RunnerID     *uuid.UUID
+	Secret       []byte
+	Level        *string
+	Orchestrator []byte
 }
 
 type NotificationDelivery struct {
@@ -415,15 +416,19 @@ type OpinionRound struct {
 }
 
 type Orchestrator struct {
-	ID              uuid.UUID
-	Singleton       bool
-	Mode            string
-	TokenHash       []byte
-	TokenCreatedAt  *time.Time
-	TokenCreatedBy  *uuid.UUID
-	TokenLastUsedAt *time.Time
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
+	ID                uuid.UUID
+	Singleton         bool
+	Mode              string
+	TokenHash         []byte
+	TokenCreatedAt    *time.Time
+	TokenCreatedBy    *uuid.UUID
+	TokenLastUsedAt   *time.Time
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+	NoReactionMinutes int32
+	FailedTurns       int32
+	NotReactingSince  *time.Time
+	NotReactingCause  *string
 }
 
 type OrchestratorAuthority struct {
@@ -631,6 +636,7 @@ type Runner struct {
 	BoundaryState         *string
 	BoundaryReason        *string
 	ResumedAt             *time.Time
+	NotReadyAudience      *string
 }
 
 type RunnerCapacity struct {
@@ -812,6 +818,7 @@ type Task struct {
 	Lease              int64
 	PushConfirmedRun   *uuid.UUID
 	PersonReason       *string
+	NoReactionSince    *time.Time
 }
 
 type TaskDependency struct {
@@ -821,6 +828,19 @@ type TaskDependency struct {
 	WaivedAt    *time.Time
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
+}
+
+type TaskHold struct {
+	ID             uuid.UUID
+	TaskID         uuid.UUID
+	Reason         string
+	UntilTaskID    *uuid.UUID
+	UserID         *uuid.UUID
+	ByOrchestrator bool
+	EndedAt        *time.Time
+	EndReason      *string
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
 }
 
 type TaskReport struct {

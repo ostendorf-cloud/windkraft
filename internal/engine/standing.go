@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -21,6 +22,10 @@ type Standing struct {
 	On bool
 	// Alone holds the keys of authority the orchestrator uses without asking.
 	Alone map[gen.OrchestratorKey]bool
+	// NotReacting is why the orchestrator does not react, nil while it does.
+	// Its items go to a person then, since NotReactingSince.
+	NotReacting      *gen.OrchestratorNotReactingCause
+	NotReactingSince time.Time
 }
 
 // StandingSource reads the standing in a transaction. The package of the
@@ -30,7 +35,7 @@ type StandingSource func(ctx context.Context, q *sqlcgen.Queries) (Standing, err
 // audience is who the things without a key are for, such as a runner that is
 // not ready: the orchestrator while it is on.
 func (s Standing) audience() gen.AttentionAudience {
-	if s.On {
+	if s.On && s.NotReacting == nil {
 		return gen.AttentionAudienceOrchestrator
 	}
 	return gen.AttentionAudiencePerson
@@ -94,6 +99,9 @@ func (s Standing) whoActs(i waitingItem) (gen.AttentionAudience, *gen.PersonReas
 	if !s.Alone[key] {
 		return person(gen.PersonReasonAuthority)
 	}
+	if s.NotReacting != nil {
+		return person(reasonNotReacting(*s.NotReacting))
+	}
 	return gen.AttentionAudienceOrchestrator, nil
 }
 
@@ -102,6 +110,20 @@ func (d *decision) place(step *gen.Step, fault string) {
 	d.t.AttentionAudience, d.t.PersonReason = d.c.Standing.whoActs(waitingItem{
 		passedOn: d.t.PassedOnReason != nil, step: step, fault: fault,
 	})
+	d.startClock(d.c.Now)
+}
+
+// startClock notes since when an item that went to a person without a reaction
+// waited.
+func (d *decision) startClock(since time.Time) {
+	d.t.NoReactionSince = nil
+	if d.t.PersonReason != nil && missedReaction(*d.t.PersonReason) {
+		d.t.NoReactionSince = &since
+	}
+}
+
+func missedReaction(r gen.PersonReason) bool {
+	return r == gen.PersonReasonNoReaction || r == gen.PersonReasonOrchestratorLimit
 }
 
 // reassign moves a waiting item that the orchestrator may not keep to a person.
@@ -120,9 +142,31 @@ func (d *decision) reassign() error {
 		}
 		i.step = &d.steps[idx]
 	}
-	if audience, reason := d.c.Standing.whoActs(i); audience != d.t.AttentionAudience {
-		d.t.AttentionAudience, d.t.PersonReason = audience, reason
+	standing := d.c.Standing
+	if d.c.StaysWhileNotReacting {
+		standing.NotReacting = nil
 	}
+	if audience, reason := standing.whoActs(i); audience != d.t.AttentionAudience {
+		d.t.AttentionAudience, d.t.PersonReason = audience, reason
+		since := d.c.Since
+		if since.IsZero() {
+			since = d.c.Now
+		}
+		d.startClock(since)
+	}
+	return nil
+}
+
+// noReaction moves an item of the orchestrator that got no reaction to a
+// person, with the usual notification of the item.
+func (d *decision) noReaction() error {
+	if !inInbox(d.t) || d.t.AttentionAudience != gen.AttentionAudienceOrchestrator {
+		return nil
+	}
+	reason := d.c.PersonReason
+	d.t.AttentionAudience, d.t.PersonReason = gen.AttentionAudiencePerson, &reason
+	d.startClock(d.c.Since)
+	d.fx.Inbox = true
 	return nil
 }
 
@@ -140,10 +184,20 @@ func (t *Tx) standing(ctx context.Context) (Standing, error) {
 }
 
 // Reassign moves every item of the orchestrator that it may not keep to a
-// person, each in its own transaction and without a notification. The server
-// calls it after a change of the mode or the authority, and every tick calls it
-// for an item that began to wait while they changed.
+// person, each in its own transaction and without a notification. A runner that
+// is not ready goes there too while the orchestrator is off or does not react.
+// The server calls it after a change of the mode or the authority, and every
+// tick calls it for an item that began to wait while they changed.
 func (s *Service) Reassign(ctx context.Context) error {
+	if err := s.Do(ctx, func(tx *Tx) error {
+		standing, err := tx.standing(ctx)
+		if err != nil || (standing.On && standing.NotReacting == nil) {
+			return err
+		}
+		return tx.q.HandOverRunners(ctx)
+	}); err != nil {
+		s.logger.ErrorContext(ctx, "move the runners to a person", slog.Any("error", err))
+	}
 	ids, err := sqlcgen.New(s.pool).ListOrchestratorItems(ctx)
 	if err != nil {
 		return fmt.Errorf("list the items of the orchestrator: %w", err)
@@ -157,11 +211,58 @@ func (s *Service) Reassign(ctx context.Context) error {
 	return nil
 }
 
+// reassignCommand is the command for one item. While the orchestrator does not
+// react, a held item and one whose hold ended since stay with it: each has its
+// own clock.
+func (t *Tx) reassignCommand(ctx context.Context, id uuid.UUID, standing Standing) (Command, error) {
+	cmd := Command{Kind: CmdReassign}
+	if standing.NotReacting == nil {
+		return cmd, nil
+	}
+	items, err := t.q.ListOrchestratorClocks(ctx, &id)
+	if err != nil || len(items) == 0 {
+		return cmd, err
+	}
+	i := items[0]
+	cmd.Since = clockStart(i.WaitingSince, i.HoldEndedAt)
+	cmd.StaysWhileNotReacting = i.Held || !i.HoldEndedAt.Before(standing.NotReactingSince)
+	return cmd, nil
+}
+
 func (s *Service) reassignOne(ctx context.Context, id uuid.UUID) error {
 	// Without a lock first: an item the orchestrator keeps costs no write.
 	keeps := false
-	if err := s.Do(ctx, func(tx *Tx) error {
+	decide := func(tx *Tx) (Command, bool, error) {
 		_, snap, steps, err := tx.Snapshot(ctx, id, false)
+		if err != nil {
+			return Command{}, false, err
+		}
+		standing, err := tx.standing(ctx)
+		if err != nil {
+			return Command{}, false, err
+		}
+		cmd, err := tx.reassignCommand(ctx, id, standing)
+		if err != nil {
+			return Command{}, false, err
+		}
+		probe := cmd
+		probe.Now, probe.Standing = s.now(), standing
+		change, err := Decide(snap, steps, probe)
+		if err != nil {
+			return Command{}, false, err
+		}
+		return cmd, !change.Changed, nil
+	}
+	if err := s.Do(ctx, func(tx *Tx) error {
+		var err error
+		_, keeps, err = decide(tx)
+		return err
+	}); err != nil || keeps {
+		return err
+	}
+	return s.Do(ctx, func(tx *Tx) error {
+		// Under the lock: a hold may have been set or ended meanwhile.
+		row, snap, steps, err := tx.Snapshot(ctx, id, true)
 		if err != nil {
 			return err
 		}
@@ -169,15 +270,11 @@ func (s *Service) reassignOne(ctx context.Context, id uuid.UUID) error {
 		if err != nil {
 			return err
 		}
-		change, err := Decide(snap, steps, Command{Kind: CmdReassign, Now: s.now(), Standing: standing})
+		cmd, err := tx.reassignCommand(ctx, id, standing)
 		if err != nil {
 			return err
 		}
-		keeps = !change.Changed
-		return nil
-	}); err != nil || keeps {
+		_, err = tx.TransitionFrom(ctx, row, snap, steps, cmd)
 		return err
-	}
-	_, err := s.Apply(ctx, id, Command{Kind: CmdReassign})
-	return err
+	})
 }

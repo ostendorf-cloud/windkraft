@@ -202,6 +202,13 @@ func (s *Service) Notify(ctx context.Context, tx *sqlcgen.Queries, n engine.Noti
 		}
 		p.Secret = secret
 	}
+	if n.Orchestrator != nil {
+		raw, err := json.Marshal(n.Orchestrator)
+		if err != nil {
+			return fmt.Errorf("encode the state of the orchestrator: %w", err)
+		}
+		p.Orchestrator = raw
+	}
 	if _, err := tx.InsertNotification(ctx, p); err != nil {
 		return fmt.Errorf("insert notification: %w", err)
 	}
@@ -462,6 +469,11 @@ func (s *Service) deliver(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.C
 	if row.Secret != nil {
 		if err := json.Unmarshal(row.Secret, &n.Secret); err != nil {
 			s.logger.ErrorContext(ctx, "notify: read the caught secret", "notification_id", row.NotificationID, "error", err)
+		}
+	}
+	if row.Orchestrator != nil {
+		if err := json.Unmarshal(row.Orchestrator, &n.Orchestrator); err != nil {
+			s.logger.ErrorContext(ctx, "notify: read the state of the orchestrator", "notification_id", row.NotificationID, "error", err)
 		}
 	}
 	if row.Reason != nil {

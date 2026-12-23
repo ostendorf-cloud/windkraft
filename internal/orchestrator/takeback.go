@@ -70,6 +70,8 @@ func (g *Gate) wayBack(ctx context.Context, q *sqlcgen.Queries, l sqlcgen.Orches
 		return g.wayBackAnswer(ctx, q, l)
 	case opCancelTask:
 		return back{apply: restoreCanceled}, nil
+	case opHoldTask:
+		return wayBackHold(ctx, q, l)
 	case opCreateTask:
 		return wayBackCreated(ctx, q, l)
 	case opUpdateTask:
@@ -86,6 +88,38 @@ func (g *Gate) wayBack(ctx context.Context, q *sqlcgen.Queries, l sqlcgen.Orches
 		return back{apply: g.restoreSteps}, nil
 	}
 	return none(gen.TakeBackNoWayBack), nil
+}
+
+// wayBackHold ends exactly the hold the action set, while it is open.
+func wayBackHold(ctx context.Context, q *sqlcgen.Queries, l sqlcgen.OrchestratorLog) (back, error) {
+	after, err := decode[holdValue](l.Result)
+	if err != nil {
+		return back{}, err
+	}
+	if after.HoldID == nil || l.TaskID == nil {
+		return none(gen.TakeBackNoWayBack), nil
+	}
+	hold, err := q.GetHold(ctx, *after.HoldID)
+	if db.IsNoRows(err) {
+		return none(gen.TakeBackHoldEnded), nil
+	}
+	if err != nil {
+		return back{}, fmt.Errorf("read the hold: %w", err)
+	}
+	if hold.EndedAt != nil {
+		return none(gen.TakeBackHoldEnded), nil
+	}
+	return back{apply: func(ctx context.Context, tx *engine.Tx, _ sqlcgen.OrchestratorLog, _ takeBackRequest) (map[string]any, error) {
+		// Read again under the lock of the task: it may have ended meanwhile.
+		open, err := tx.OpenHold(ctx, hold.TaskID)
+		if err != nil {
+			return nil, err
+		}
+		if open != *after.HoldID {
+			return nil, errChanged
+		}
+		return nil, tx.EndHold(ctx, hold.TaskID, engine.HoldTakenBack)
+	}}, nil
 }
 
 // wayBackAnswer covers an approved plan, answered questions and a task that a

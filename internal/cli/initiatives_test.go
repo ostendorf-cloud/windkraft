@@ -115,7 +115,7 @@ func TestFindInitiative(t *testing.T) {
 	}
 }
 
-func TestStatusAsksSixSmallQuestions(t *testing.T) {
+func TestStatusAsksSevenSmallQuestions(t *testing.T) {
 	at := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
 	c, seen := newClient(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -135,6 +135,8 @@ func TestStatusAsksSixSmallQuestions(t *testing.T) {
 		case "/v1/run-blockers":
 			account := "claude-a"
 			_ = json.NewEncoder(w).Encode(gen.RunBlockerList{Items: []gen.RunBlocker{{Kind: gen.RunBlockerKindBillingUnknown, Account: &account}}})
+		case "/v1/orchestrator":
+			_ = json.NewEncoder(w).Encode(gen.Orchestrator{NotReacting: &gen.OrchestratorNotReacting{Cause: gen.CauseNoCall, Since: at}})
 		default:
 			t.Errorf("unexpected %s", r.URL.Path)
 		}
@@ -150,12 +152,16 @@ func TestStatusAsksSixSmallQuestions(t *testing.T) {
 		"/v1/scheduler?",
 		"/v1/instance?",
 		"/v1/run-blockers?",
+		"/v1/orchestrator?",
 	}
 	if strings.Join(seen(), "\n") != strings.Join(want, "\n") {
 		t.Errorf("requests\n%s\nwant\n%s", strings.Join(seen(), "\n"), strings.Join(want, "\n"))
 	}
 	if s.NeedsYou.Total != 12 || len(s.NeedsYou.Items) != 1 || s.NeedsYou.Items[0].HumanKind != "approval" || s.DoneUnseen.Total != 2 || len(s.Initiatives) != 1 {
 		t.Errorf("status = %+v", s)
+	}
+	if s.Orchestrator == nil || NotReactingText(*s.Orchestrator) != "does not react (no_call) since 2026-12-21T10:00:00Z" {
+		t.Errorf("orchestrator = %+v", s.Orchestrator)
 	}
 	raw, _ := json.Marshal(s)
 	if !strings.Contains(string(raw), `"blockers":[{"account":"claude-a","kind":"billing_unknown"}]`) {

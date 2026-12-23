@@ -14,7 +14,7 @@ import (
 
 // referenceFields are the fields of a request or of the values before that hold
 // the ID of a task, project, runner or workflow.
-var referenceFields = map[string]bool{"id": true, "project_id": true, "runner_id": true, "blocked_by": true, "task_ids": true}
+var referenceFields = map[string]bool{"id": true, "project_id": true, "runner_id": true, "blocked_by": true, "task_ids": true, "until_task_id": true}
 
 // references adds the IDs a document mentions under one of those fields.
 func references(v any, referring bool, into map[uuid.UUID]bool) {

@@ -66,6 +66,7 @@ func summary(t sqlcgen.Task) gen.TaskSummary {
 	}
 	if s.AttentionAudience != nil {
 		s.PassedOnReason, s.PersonReason = t.PassedOnReason, personReasonOf(t.PersonReason)
+		s.NoReactionSince = t.NoReactionSince
 	}
 	return s
 }
@@ -73,7 +74,7 @@ func summary(t sqlcgen.Task) gen.TaskSummary {
 // full converts a task row to the full form. pending is the open request, held
 // says whether a dependency holds the task, paused whether a person may move it
 // off its paused runner.
-func full(t sqlcgen.Task, pending *gen.HumanRequest, held, paused bool) gen.Task {
+func full(t sqlcgen.Task, pending *gen.HumanRequest, hold *gen.TaskHold, held, paused bool) gen.Task {
 	out := gen.Task{
 		Id: t.ID, Number: int(t.Number), ProjectId: t.ProjectID, Title: t.Title, Description: t.Description, AskLevel: gen.AskLevel(t.AskLevel),
 		Priority: gen.Priority(t.Priority), State: gen.TaskState(t.State), StepKey: t.StepKey,
@@ -86,13 +87,15 @@ func full(t sqlcgen.Task, pending *gen.HumanRequest, held, paused bool) gen.Task
 		AttentionAudience: audienceOf(t.State, t.StepStatus, t.AttentionAudience),
 		RunnersNotReady:   []gen.TaskRunnerNotReady{},
 		CancelReason:      (*gen.CancelReason)(t.CancelReason),
+		Hold:              hold,
 		Actions: engine.Actions(engine.Task{
-			State: t.State, StepStatus: t.StepStatus, Held: held, OnPausedRunner: paused,
+			State: t.State, StepStatus: t.StepStatus, Held: held, OnPausedRunner: paused, OnHold: hold != nil,
 			AttentionReason: t.AttentionReason, AttentionAudience: gen.AttentionAudience(t.AttentionAudience),
 		}),
 	}
 	if out.AttentionAudience != nil {
 		out.PassedOnReason, out.PersonReason = t.PassedOnReason, personReasonOf(t.PersonReason)
+		out.NoReactionSince = t.NoReactionSince
 	}
 	if t.State == engine.StateNeedsAttention {
 		out.AttentionDetail = t.AttentionDetail
@@ -169,7 +172,11 @@ func load(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (gen.Task, erro
 	if err != nil {
 		return gen.Task{}, fmt.Errorf("read whether the task can leave a paused runner: %w", err)
 	}
-	out := full(t, pending, held, paused)
+	holds, err := holdsOf(ctx, q, []uuid.UUID{t.ID})
+	if err != nil {
+		return gen.Task{}, err
+	}
+	out := full(t, pending, holds[t.ID], held, paused)
 	if err := fillDependencies(ctx, q, &out); err != nil {
 		return gen.Task{}, err
 	}
