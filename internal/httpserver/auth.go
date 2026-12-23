@@ -152,7 +152,7 @@ func protected(pattern, path string) bool {
 // alone and never falls back to the cookie: a personal API token has the rights
 // of its owner, and the read token of an agent run has no user and reads the
 // listed routes only. The runner connection is checked by runner instead.
-func sessionMiddleware(sessions SessionAuthenticator, tokens TokenAuthenticator, runner RunnerAuthenticator, runRead RunReadAuthenticator, route func(*http.Request) string) Middleware {
+func sessionMiddleware(sessions SessionAuthenticator, tokens TokenAuthenticator, runner RunnerAuthenticator, runRead RunReadAuthenticator, orch Orchestrator, route func(*http.Request) string) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			pattern := route(r)
@@ -195,6 +195,10 @@ func sessionMiddleware(sessions SessionAuthenticator, tokens TokenAuthenticator,
 			}
 
 			if header := r.Header.Get("Authorization"); header != "" {
+				if hasOrchestratorToken(header) {
+					serveOrchestrator(w, r, next, orch, header, pattern)
+					return
+				}
 				if hasRunReadToken(header) {
 					serveRunRead(w, r, next, runRead, pattern)
 					return
@@ -252,6 +256,11 @@ func serveRunRead(w http.ResponseWriter, r *http.Request, next http.Handler, run
 		return
 	default:
 		WriteProblem(w, r, ErrInternal.WithCause(err))
+		return
+	}
+	// A route for persons says so to every token.
+	if orchestratorPersonRoutes[pattern] {
+		WriteProblem(w, r, ErrSessionRequired)
 		return
 	}
 	if (r.Method != http.MethodGet && r.Method != http.MethodHead) || !runReadRoutes[pattern] {

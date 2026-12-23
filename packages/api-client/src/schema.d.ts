@@ -2701,7 +2701,7 @@ export interface paths {
          * Live updates
          * @description A stream of server-sent events. The event name says what changed:
          *     `task`, `comment`, `session`, `run`, `runner`, `host`, `scheduler`, `inbox`,
-         *     `workflow`, `project`, `initiative`, `message`, `incoming`. A `host` event has the ID of the host and means that the host or one of its operations changed. The data is an `Event`. The web app then reads
+         *     `workflow`, `project`, `initiative`, `message`, `incoming`, `orchestrator`. A `host` event has the ID of the host and means that the host or one of its operations changed. The data is an `Event`. The web app then reads
          *     the object again. The event `resync` has an empty object as data: the
          *     client was too slow and lost events, so it reloads everything it shows. The stream sends a comment line every 20 seconds.
          *     After a reconnect the client reads everything again. There is no replay.
@@ -2810,10 +2810,286 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/orchestrator": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the orchestrator
+         * @description The mode, the authority per key, the token without its value and the number of open proposals.
+         */
+        get: operations["getOrchestrator"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change the mode and the authority
+         * @description Only a session may call it: a call with a token is answered with `session_required`. The mode
+         *     `built-in` is refused with `invalid_state` until the server brings the turns. A fixed key
+         *     cannot change, and a key takes only one of its `allowed` modes.
+         */
+        patch: operations["updateOrchestrator"];
+        trace?: never;
+    };
+    "/orchestrator/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make the token of the orchestrator
+         * @description Only a session may call it. There is one token: a new one replaces the old one. The value is
+         *     returned once.
+         */
+        post: operations["createOrchestratorToken"];
+        /**
+         * Revoke the token of the orchestrator
+         * @description Only a session may call it. The token stops working at once.
+         */
+        delete: operations["deleteOrchestratorToken"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orchestrator/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List what the orchestrator did
+         * @description Newest first. Each entry says whether a person can take it back.
+         */
+        get: operations["listOrchestratorLog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orchestrator/log/{entry_id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entry_id: components["parameters"]["OrchestratorEntryId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept a proposal
+         * @description Only a session may call it. The server checks the authority again, performs the stored request
+         *     as the orchestrator and records who accepted. When it refuses, the proposal stays open.
+         */
+        post: operations["acceptOrchestratorProposal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orchestrator/log/{entry_id}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entry_id: components["parameters"]["OrchestratorEntryId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decline a proposal
+         * @description Only a session may call it.
+         */
+        post: operations["declineOrchestratorProposal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orchestrator/log/{entry_id}/take-back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entry_id: components["parameters"]["OrchestratorEntryId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take an action back
+         * @description Only a session may call it. `take_back` of the entry says whether it is possible and what the
+         *     call needs. A value someone changed since the action is not overwritten: the answer is
+         *     `conflict`.
+         */
+        post: operations["takeBackOrchestratorAction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * @description `off`: everything goes to a person. `external`: a session outside acts with the token of the
+         *     orchestrator. `built-in`: the server runs it itself. No server offers it yet.
+         * @enum {string}
+         */
+        OrchestratorMode: "off" | "built-in" | "external";
+        /**
+         * @description One row of the authority. `tasks`: create a task, comment, change title, description, priority,
+         *     dependencies, target release. `triage`: approve or reject at the approval a task of a person
+         *     skips. `plan`: approve or reject at every other approval. `answers`: answer questions. `pass_on`:
+         *     pass an item to a person. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
+         *     stop a run. `step_settings`: time limit and account of an agent step. `limits`: raise or remove
+         *     a limit of a task or a budget. `confirm_action`: confirm a step a person has to act on.
+         * @enum {string}
+         */
+        OrchestratorKey: "tasks" | "triage" | "plan" | "answers" | "pass_on" | "cancel" | "runs" | "step_settings" | "limits" | "confirm_action";
+        /**
+         * @description `alone`: it acts. `ask`: it proposes and a person accepts. `never`: refused.
+         * @enum {string}
+         */
+        OrchestratorAuthorityMode: "alone" | "ask" | "never";
+        OrchestratorAuthority: {
+            key: components["schemas"]["OrchestratorKey"];
+            mode: components["schemas"]["OrchestratorAuthorityMode"];
+            default: components["schemas"]["OrchestratorAuthorityMode"];
+            allowed: components["schemas"]["OrchestratorAuthorityMode"][];
+            /** @description A person cannot change it. */
+            fixed: boolean;
+        };
+        OrchestratorToken: {
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * @description The GitHub login of the person who made it.
+             * @example octocat
+             */
+            created_by: string;
+            /** Format: date-time */
+            last_used_at: string | null;
+        };
+        Orchestrator: {
+            mode: components["schemas"]["OrchestratorMode"];
+            authority: components["schemas"]["OrchestratorAuthority"][];
+            token: components["schemas"]["OrchestratorToken"] | null;
+            /** @example 2 */
+            open_proposals: number;
+        };
+        OrchestratorUpdate: {
+            mode?: components["schemas"]["OrchestratorMode"];
+            authority?: {
+                key: components["schemas"]["OrchestratorKey"];
+                mode: components["schemas"]["OrchestratorAuthorityMode"];
+            }[];
+        };
+        OrchestratorTokenCreated: {
+            /** @example wko_… */
+            token: string;
+            orchestrator_token: components["schemas"]["OrchestratorToken"];
+        };
+        /** @enum {string} */
+        OrchestratorEntryState: "proposed" | "done" | "declined" | "refused" | "failed" | "taken_back";
+        OrchestratorTakeBack: {
+            possible: boolean;
+            /**
+             * @description Why not. `not_done`: the entry is not done. `no_way_back`: an action of this kind stays.
+             *     `task_finished`: the task is done or canceled. `task_in_backlog`: start the task first.
+             *     `merged`: the pull request was merged since. `step_not_agent`: the step to go back to is
+             *     no agent step.
+             * @enum {string|null}
+             */
+            reason: "not_done" | "no_way_back" | "task_finished" | "task_in_backlog" | "merged" | "step_not_agent" | null;
+            comment_required: boolean;
+            /** @description A run of the task has started. */
+            confirm_required: boolean;
+        };
+        OrchestratorTaskRef: {
+            /** Format: uuid */
+            id: string;
+            number: number;
+            /** Format: uuid */
+            project_id: string;
+            title: string;
+        };
+        OrchestratorLogEntry: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            source: "external" | "built_in";
+            key: components["schemas"]["OrchestratorKey"];
+            /**
+             * @description The operationId of the request.
+             * @example respondToTask
+             */
+            operation: string;
+            task: components["schemas"]["OrchestratorTaskRef"] | null;
+            /** Format: uuid */
+            workflow_id: string | null;
+            /** Format: uuid */
+            run_id: string | null;
+            /** @description The body of the request. Its text comes from the orchestrator and is untrusted. */
+            request: {
+                [key: string]: unknown;
+            };
+            /** @description The values before the action, or the current ones of a proposal. */
+            before: {
+                [key: string]: unknown;
+            } | null;
+            result: {
+                [key: string]: unknown;
+            } | null;
+            /** @description Untrusted text of the orchestrator. */
+            reason: string;
+            state: components["schemas"]["OrchestratorEntryState"];
+            /** @description Why it was refused or failed. */
+            detail: string | null;
+            /** @description The person who accepted, declined or took it back. */
+            decided_by: components["schemas"]["User"] | null;
+            /** Format: date-time */
+            decided_at: string | null;
+            /** @description The comment of that person. */
+            comment: string | null;
+            /** Format: date-time */
+            created_at: string;
+            take_back: components["schemas"]["OrchestratorTakeBack"];
+        };
+        OrchestratorLogList: {
+            items: components["schemas"]["OrchestratorLogEntry"][];
+            next_cursor: string | null;
+        };
+        OrchestratorDecline: {
+            comment?: string;
+        };
+        OrchestratorTakeBackRequest: {
+            comment?: string;
+            confirm?: boolean;
+        };
         /** @enum {string} */
         InstanceColor: "gray" | "blue" | "green" | "yellow" | "orange" | "red" | "purple";
         Instance: {
@@ -3605,9 +3881,10 @@ export interface components {
          * @description `user`: a person, also one who accepted an incoming item. `agent`: an
          *     agent step of another task, through `new_tasks` or `suggestions`.
          *     `source`: an incoming item whose rule started it by itself.
+         *     `orchestrator`: the orchestrator.
          * @enum {string}
          */
-        TaskCreator: "user" | "agent" | "source";
+        TaskCreator: "user" | "agent" | "source" | "orchestrator";
         /**
          * @description How the person answers. `text`: free text. `single`: pick one option.
          *     `multiple`: pick one or more options. A question without a kind is `text`.
@@ -4369,6 +4646,8 @@ export interface components {
             /** Format: uuid */
             task_id: string;
             kind: components["schemas"]["CommentKind"];
+            /** @description The orchestrator wrote the comment or gave the answer. Then `user` is `null`. */
+            by_orchestrator: boolean;
             /** @description The person, for `comment` and `response`. */
             user?: components["schemas"]["User"] | null;
             step_key?: (string & components["schemas"]["StepKey"]) | null;
@@ -6684,6 +6963,15 @@ export interface components {
         };
     };
     responses: {
+        /** @description Only for the orchestrator. The action waits for a person, as the returned entry of the log. */
+        OrchestratorProposed: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["OrchestratorLogEntry"];
+            };
+        };
         /** @description An error. */
         Problem: {
             headers: {
@@ -6695,6 +6983,13 @@ export interface components {
         };
     };
     parameters: {
+        /**
+         * @description Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+         *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+         * @example The plan covers every point of the task.
+         */
+        OrchestratorReason: string;
+        OrchestratorEntryId: string;
         /**
          * @description Search words, split at white space. Every word must occur in the title or
          *     the description, as a part of a word and without regard to case. `%`, `_`
@@ -7386,7 +7681,14 @@ export interface operations {
     replaceWorkflow: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+                 *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+                 * @example The plan covers every point of the task.
+                 */
+                "Windkraft-Reason"?: components["parameters"]["OrchestratorReason"];
+            };
             path: {
                 workflow_id: components["parameters"]["WorkflowId"];
             };
@@ -7407,6 +7709,7 @@ export interface operations {
                     "application/json": components["schemas"]["Workflow"];
                 };
             };
+            202: components["responses"]["OrchestratorProposed"];
             default: components["responses"]["Problem"];
         };
     };
@@ -8215,7 +8518,14 @@ export interface operations {
     createTask: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+                 *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+                 * @example The plan covers every point of the task.
+                 */
+                "Windkraft-Reason"?: components["parameters"]["OrchestratorReason"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -8234,6 +8544,7 @@ export interface operations {
                     "application/json": components["schemas"]["Task"];
                 };
             };
+            202: components["responses"]["OrchestratorProposed"];
             default: components["responses"]["Problem"];
         };
     };
@@ -8267,7 +8578,14 @@ export interface operations {
     setTargetRelease: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+                 *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+                 * @example The plan covers every point of the task.
+                 */
+                "Windkraft-Reason"?: components["parameters"]["OrchestratorReason"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -8286,6 +8604,7 @@ export interface operations {
                     "application/json": components["schemas"]["TargetReleaseResult"];
                 };
             };
+            202: components["responses"]["OrchestratorProposed"];
             default: components["responses"]["Problem"];
         };
     };
@@ -8315,7 +8634,14 @@ export interface operations {
     updateTask: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+                 *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+                 * @example The plan covers every point of the task.
+                 */
+                "Windkraft-Reason"?: components["parameters"]["OrchestratorReason"];
+            };
             path: {
                 task_id: components["parameters"]["TaskId"];
             };
@@ -8336,6 +8662,7 @@ export interface operations {
                     "application/json": components["schemas"]["Task"];
                 };
             };
+            202: components["responses"]["OrchestratorProposed"];
             default: components["responses"]["Problem"];
         };
     };
@@ -8388,7 +8715,14 @@ export interface operations {
     respondToTask: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+                 *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+                 * @example The plan covers every point of the task.
+                 */
+                "Windkraft-Reason"?: components["parameters"]["OrchestratorReason"];
+            };
             path: {
                 task_id: components["parameters"]["TaskId"];
             };
@@ -8409,6 +8743,7 @@ export interface operations {
                     "application/json": components["schemas"]["Task"];
                 };
             };
+            202: components["responses"]["OrchestratorProposed"];
             default: components["responses"]["Problem"];
         };
     };
@@ -8461,7 +8796,14 @@ export interface operations {
     escalateTask: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+                 *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+                 * @example The plan covers every point of the task.
+                 */
+                "Windkraft-Reason"?: components["parameters"]["OrchestratorReason"];
+            };
             path: {
                 task_id: components["parameters"]["TaskId"];
             };
@@ -8483,13 +8825,21 @@ export interface operations {
                     "application/json": components["schemas"]["Task"];
                 };
             };
+            202: components["responses"]["OrchestratorProposed"];
             default: components["responses"]["Problem"];
         };
     };
     startTaskAnyway: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+                 *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+                 * @example The plan covers every point of the task.
+                 */
+                "Windkraft-Reason"?: components["parameters"]["OrchestratorReason"];
+            };
             path: {
                 task_id: components["parameters"]["TaskId"];
             };
@@ -8506,13 +8856,21 @@ export interface operations {
                     "application/json": components["schemas"]["Task"];
                 };
             };
+            202: components["responses"]["OrchestratorProposed"];
             default: components["responses"]["Problem"];
         };
     };
     retryTask: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+                 *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+                 * @example The plan covers every point of the task.
+                 */
+                "Windkraft-Reason"?: components["parameters"]["OrchestratorReason"];
+            };
             path: {
                 task_id: components["parameters"]["TaskId"];
             };
@@ -8529,13 +8887,21 @@ export interface operations {
                     "application/json": components["schemas"]["Task"];
                 };
             };
+            202: components["responses"]["OrchestratorProposed"];
             default: components["responses"]["Problem"];
         };
     };
     moveTask: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+                 *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+                 * @example The plan covers every point of the task.
+                 */
+                "Windkraft-Reason"?: components["parameters"]["OrchestratorReason"];
+            };
             path: {
                 task_id: components["parameters"]["TaskId"];
             };
@@ -8556,13 +8922,21 @@ export interface operations {
                     "application/json": components["schemas"]["Task"];
                 };
             };
+            202: components["responses"]["OrchestratorProposed"];
             default: components["responses"]["Problem"];
         };
     };
     rebindTask: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+                 *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+                 * @example The plan covers every point of the task.
+                 */
+                "Windkraft-Reason"?: components["parameters"]["OrchestratorReason"];
+            };
             path: {
                 task_id: components["parameters"]["TaskId"];
             };
@@ -8583,13 +8957,21 @@ export interface operations {
                     "application/json": components["schemas"]["Task"];
                 };
             };
+            202: components["responses"]["OrchestratorProposed"];
             default: components["responses"]["Problem"];
         };
     };
     cancelTask: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+                 *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+                 * @example The plan covers every point of the task.
+                 */
+                "Windkraft-Reason"?: components["parameters"]["OrchestratorReason"];
+            };
             path: {
                 task_id: components["parameters"]["TaskId"];
             };
@@ -8610,6 +8992,7 @@ export interface operations {
                     "application/json": components["schemas"]["Task"];
                 };
             };
+            202: components["responses"]["OrchestratorProposed"];
             default: components["responses"]["Problem"];
         };
     };
@@ -8688,7 +9071,14 @@ export interface operations {
     createComment: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+                 *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+                 * @example The plan covers every point of the task.
+                 */
+                "Windkraft-Reason"?: components["parameters"]["OrchestratorReason"];
+            };
             path: {
                 task_id: components["parameters"]["TaskId"];
             };
@@ -8709,6 +9099,7 @@ export interface operations {
                     "application/json": components["schemas"]["Comment"];
                 };
             };
+            202: components["responses"]["OrchestratorProposed"];
             default: components["responses"]["Problem"];
         };
     };
@@ -9198,7 +9589,14 @@ export interface operations {
     stopRun: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+                 *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+                 * @example The plan covers every point of the task.
+                 */
+                "Windkraft-Reason"?: components["parameters"]["OrchestratorReason"];
+            };
             path: {
                 run_id: components["parameters"]["RunId"];
             };
@@ -9215,6 +9613,7 @@ export interface operations {
                     "application/json": components["schemas"]["Run"];
                 };
             };
+            202: components["responses"]["OrchestratorProposed"];
             default: components["responses"]["Problem"];
         };
     };
@@ -9740,7 +10139,14 @@ export interface operations {
     replaceBudgets: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+                 *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+                 * @example The plan covers every point of the task.
+                 */
+                "Windkraft-Reason"?: components["parameters"]["OrchestratorReason"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -9759,6 +10165,7 @@ export interface operations {
                     "application/json": components["schemas"]["Budget"][];
                 };
             };
+            202: components["responses"]["OrchestratorProposed"];
             default: components["responses"]["Problem"];
         };
     };
@@ -10249,6 +10656,229 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getOrchestrator: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The orchestrator. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Orchestrator"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    updateOrchestrator: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "mode": "external",
+                 *       "authority": [
+                 *         {
+                 *           "key": "plan",
+                 *           "mode": "ask"
+                 *         }
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["OrchestratorUpdate"];
+            };
+        };
+        responses: {
+            /** @description The orchestrator. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Orchestrator"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createOrchestratorToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The token. Its value is shown this once. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "token": "wko_…",
+                     *       "orchestrator_token": {
+                     *         "created_at": "2026-12-23T10:00:00Z",
+                     *         "created_by": "octocat",
+                     *         "last_used_at": null
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["OrchestratorTokenCreated"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteOrchestratorToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Revoked. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listOrchestratorLog: {
+        parameters: {
+            query?: {
+                /** @description Page size. */
+                limit?: components["parameters"]["Limit"];
+                /** @description The `next_cursor` of the page before. */
+                cursor?: components["parameters"]["Cursor"];
+                state?: components["schemas"]["OrchestratorEntryState"];
+                key?: components["schemas"]["OrchestratorKey"];
+                task_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of entries. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrchestratorLogList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    acceptOrchestratorProposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entry_id: components["parameters"]["OrchestratorEntryId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The entry. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrchestratorLogEntry"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    declineOrchestratorProposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entry_id: components["parameters"]["OrchestratorEntryId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                /**
+                 * @example {
+                 *       "comment": "Not before the release."
+                 *     }
+                 */
+                "application/json": components["schemas"]["OrchestratorDecline"];
+            };
+        };
+        responses: {
+            /** @description The entry. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrchestratorLogEntry"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    takeBackOrchestratorAction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entry_id: components["parameters"]["OrchestratorEntryId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                /**
+                 * @example {
+                 *       "comment": "The plan misses the German texts."
+                 *     }
+                 */
+                "application/json": components["schemas"]["OrchestratorTakeBackRequest"];
+            };
+        };
+        responses: {
+            /** @description The entry. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrchestratorLogEntry"];
+                };
             };
             default: components["responses"]["Problem"];
         };

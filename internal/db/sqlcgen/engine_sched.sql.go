@@ -940,7 +940,7 @@ func (q *Queries) ListPendingChecksToSend(ctx context.Context) ([]ListPendingChe
 }
 
 const listRecentComments = `-- name: ListRecentComments :many
-SELECT c.id, c.kind, c.code, c.step_key, c.step_name, c.outcome, c.body, c.created_at, u.github_login AS user_login
+SELECT c.id, c.kind, c.code, c.step_key, c.step_name, c.outcome, c.body, c.created_at, c.by_orchestrator, u.github_login AS user_login
 FROM comments c
 LEFT JOIN users u ON u.id = c.user_id
 WHERE c.task_id = $1
@@ -948,15 +948,16 @@ ORDER BY c.id
 `
 
 type ListRecentCommentsRow struct {
-	ID        uuid.UUID
-	Kind      string
-	Code      *string
-	StepKey   *string
-	StepName  *string
-	Outcome   *string
-	Body      string
-	CreatedAt time.Time
-	UserLogin *string
+	ID             uuid.UUID
+	Kind           string
+	Code           *string
+	StepKey        *string
+	StepName       *string
+	Outcome        *string
+	Body           string
+	CreatedAt      time.Time
+	ByOrchestrator bool
+	UserLogin      *string
 }
 
 func (q *Queries) ListRecentComments(ctx context.Context, taskID uuid.UUID) ([]ListRecentCommentsRow, error) {
@@ -977,6 +978,7 @@ func (q *Queries) ListRecentComments(ctx context.Context, taskID uuid.UUID) ([]L
 			&i.Outcome,
 			&i.Body,
 			&i.CreatedAt,
+			&i.ByOrchestrator,
 			&i.UserLogin,
 		); err != nil {
 			return nil, err

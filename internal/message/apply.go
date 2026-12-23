@@ -36,7 +36,7 @@ func (Applier) Apply(ctx context.Context, tx *engine.Tx, msg sqlcgen.Message, re
 	case gen.MessageSortOutcomeTask:
 		user := msg.CreatedByUserID
 		body := gen.TaskCreate{ProjectId: *res.ProjectId, Title: *res.Title, Description: res.Description, Priority: res.Priority}
-		row, err := task.Create(ctx, tx, &user, body)
+		row, err := task.Create(ctx, tx, engine.Person(&user), body)
 		if err != nil {
 			return engine.SortedAs{}, refusal(err, "The project of the task")
 		}

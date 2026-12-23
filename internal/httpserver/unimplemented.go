@@ -540,3 +540,35 @@ func (unimplemented) GetHostInstallScript(context.Context, gen.GetHostInstallScr
 func (unimplemented) EnrollHost(context.Context, gen.EnrollHostRequestObject) (gen.EnrollHostResponseObject, error) {
 	return nil, ErrNotImplemented
 }
+
+func (unimplemented) AcceptOrchestratorProposal(context.Context, gen.AcceptOrchestratorProposalRequestObject) (gen.AcceptOrchestratorProposalResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) DeclineOrchestratorProposal(context.Context, gen.DeclineOrchestratorProposalRequestObject) (gen.DeclineOrchestratorProposalResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) TakeBackOrchestratorAction(context.Context, gen.TakeBackOrchestratorActionRequestObject) (gen.TakeBackOrchestratorActionResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) GetOrchestrator(context.Context, gen.GetOrchestratorRequestObject) (gen.GetOrchestratorResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) UpdateOrchestrator(context.Context, gen.UpdateOrchestratorRequestObject) (gen.UpdateOrchestratorResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) CreateOrchestratorToken(context.Context, gen.CreateOrchestratorTokenRequestObject) (gen.CreateOrchestratorTokenResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) DeleteOrchestratorToken(context.Context, gen.DeleteOrchestratorTokenRequestObject) (gen.DeleteOrchestratorTokenResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) ListOrchestratorLog(context.Context, gen.ListOrchestratorLogRequestObject) (gen.ListOrchestratorLogResponseObject, error) {
+	return nil, ErrNotImplemented
+}

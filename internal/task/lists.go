@@ -23,11 +23,11 @@ import (
 )
 
 func commentOf(id, taskID uuid.UUID, kind string, code *string, stepKey, stepName, outcome *string, runID *uuid.UUID, body string,
-	created time.Time, userID *uuid.UUID, login *string, name *string, avatar *string,
+	created time.Time, userID *uuid.UUID, login *string, name *string, avatar *string, byOrchestrator bool,
 ) gen.Comment {
 	c := gen.Comment{
 		Id: id, TaskId: taskID, Kind: gen.CommentKind(kind), Code: code, StepKey: stepKey, StepName: stepName,
-		Outcome: outcome, RunId: runID, Body: body, CreatedAt: created,
+		Outcome: outcome, RunId: runID, Body: body, CreatedAt: created, ByOrchestrator: byOrchestrator,
 	}
 	if userID != nil && login != nil {
 		u := gen.User{Id: *userID, GithubLogin: *login, Name: name}
@@ -62,7 +62,7 @@ func (h *Handlers) ListComments(ctx context.Context, req gen.ListCommentsRequest
 	items := make([]gen.Comment, 0, len(rows))
 	for _, r := range rows {
 		items = append(items, commentOf(r.ID, r.TaskID, r.Kind, r.Code, r.StepKey, r.StepName, r.Outcome, r.RunID, r.Body,
-			r.CreatedAt, r.UserID, r.UserLogin, r.UserName, r.UserAvatarUrl))
+			r.CreatedAt, r.UserID, r.UserLogin, r.UserName, r.UserAvatarUrl, r.ByOrchestrator))
 	}
 	return gen.ListComments200JSONResponse{Items: items, NextCursor: next}, nil
 }
@@ -75,32 +75,40 @@ func (h *Handlers) CreateComment(ctx context.Context, req gen.CreateCommentReque
 	}
 	var out gen.Comment
 	err := h.svc.Do(ctx, func(tx *engine.Tx) error {
-		q := tx.Queries()
-		row, err := q.GetTask(ctx, req.TaskId)
-		if db.IsNoRows(err) {
-			return problem.ErrNotFound
-		}
-		if err != nil {
-			return fmt.Errorf("get task: %w", err)
-		}
-		c, err := q.InsertComment(ctx, sqlcgen.InsertCommentParams{TaskID: row.ID, Kind: "comment", UserID: uid, Body: req.Body.Body})
-		if err != nil {
-			return fmt.Errorf("insert comment: %w", err)
-		}
-		got, err := q.GetCommentWithUser(ctx, c.ID)
-		if err != nil {
-			return fmt.Errorf("read comment: %w", err)
-		}
-		out = commentOf(got.ID, got.TaskID, got.Kind, got.Code, got.StepKey, got.StepName, got.Outcome, got.RunID, got.Body,
-			got.CreatedAt, got.UserID, got.UserLogin, got.UserName, got.UserAvatarUrl)
-		pid, tid := row.ProjectID, row.ID
-		tx.Publish(events.Event{Kind: events.KindComment, ID: c.ID, TaskID: &tid, ProjectID: &pid})
-		return nil
+		var err error
+		out, err = Comment(ctx, tx, engine.Person(uid), req.TaskId, req.Body.Body)
+		return err
 	})
 	if err != nil {
 		return nil, err
 	}
 	return gen.CreateComment201JSONResponse(out), nil
+}
+
+// Comment writes a comment of the actor on a task.
+func Comment(ctx context.Context, tx *engine.Tx, actor engine.Actor, taskID uuid.UUID, body string) (gen.Comment, error) {
+	q := tx.Queries()
+	row, err := q.GetTask(ctx, taskID)
+	if db.IsNoRows(err) {
+		return gen.Comment{}, problem.ErrNotFound
+	}
+	if err != nil {
+		return gen.Comment{}, fmt.Errorf("get task: %w", err)
+	}
+	c, err := q.InsertComment(ctx, sqlcgen.InsertCommentParams{
+		TaskID: row.ID, Kind: "comment", UserID: actor.UserID, Body: body, ByOrchestrator: actor.Orchestrator,
+	})
+	if err != nil {
+		return gen.Comment{}, fmt.Errorf("insert comment: %w", err)
+	}
+	got, err := q.GetCommentWithUser(ctx, c.ID)
+	if err != nil {
+		return gen.Comment{}, fmt.Errorf("read comment: %w", err)
+	}
+	pid, tid := row.ProjectID, row.ID
+	tx.Publish(events.Event{Kind: events.KindComment, ID: c.ID, TaskID: &tid, ProjectID: &pid})
+	return commentOf(got.ID, got.TaskID, got.Kind, got.Code, got.StepKey, got.StepName, got.Outcome, got.RunID, got.Body,
+		got.CreatedAt, got.UserID, got.UserLogin, got.UserName, got.UserAvatarUrl, got.ByOrchestrator), nil
 }
 
 // inboxCursor reads the position after the last item of an inbox page.

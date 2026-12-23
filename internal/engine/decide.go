@@ -55,7 +55,16 @@ const (
 	CreatorAgent = "agent"
 	// CreatorSource marks a task that an incoming item started by itself.
 	CreatorSource = "source"
+	// CreatorOrchestrator acts for a person: its tasks count as those of one.
+	CreatorOrchestrator = "orchestrator"
 )
+
+// forPerson reports whether a task of this creator counts as the task of a
+// person. The orchestrator acts for one, and otherwise it would approve its own
+// task after an extra run.
+func forPerson(createdBy string) bool {
+	return createdBy == CreatorUser || createdBy == CreatorOrchestrator
+}
 
 // maxFailures is how many failed runs of one step end the repeat: the first
 // failure repeats the run, the second moves the task to needs attention.
@@ -178,6 +187,7 @@ const (
 	CmdEscalate        CommandKind = "escalate"         // Send an operator item to the owner.
 	CmdStartAnyway     CommandKind = "start_anyway"     // waive the open dependencies
 	CmdReopen          CommandKind = "reopen"           // start a canceled task again
+	CmdTakeBack        CommandKind = "take_back"        // undo an approval or answer of the orchestrator
 	CmdWorkflowChanged CommandKind = "workflow_changed" // the steps of the workflow changed
 )
 
@@ -189,6 +199,9 @@ type Command struct {
 	NewID func() uuid.UUID
 	// UserID is the person behind the command, if any.
 	UserID *uuid.UUID
+	// Orchestrator marks a command of the orchestrator: what it writes names the
+	// orchestrator and no user.
+	Orchestrator bool
 	// Person is the login of the person who starts a task anyway, reopens it,
 	// chooses Retry or moves it.
 	Person string
@@ -309,6 +322,8 @@ type RequestClose struct {
 	Resolution string // answered or canceled
 	Outcome    *string
 	UserID     *uuid.UUID
+	// ByOrchestrator marks an answer of the orchestrator.
+	ByOrchestrator bool
 }
 
 // CheckOpen describes the pending check of a check step.
@@ -334,6 +349,8 @@ type NewComment struct {
 	Body     string
 	// ReturnReason is stored with a result that sends the task back.
 	ReturnReason *string
+	// ByOrchestrator marks a comment or answer of the orchestrator.
+	ByOrchestrator bool
 }
 
 // The codes of system comments. A code never changes its meaning. A task that
@@ -380,6 +397,10 @@ const (
 	// CodeTaskNotCreated keeps a new task that named a project the server
 	// does not have.
 	CodeTaskNotCreated = "task_not_created"
+	// CodeRestoredAs and CodeRestoredFrom link a canceled task and the one that
+	// took its place when a person took an action of the orchestrator back.
+	CodeRestoredAs   = "restored_as"
+	CodeRestoredFrom = "restored_from"
 )
 
 // Decide is the one transition function of a task. It applies the rules of
@@ -453,6 +474,8 @@ func (d *decision) run() error {
 		return d.startAnyway()
 	case CmdReopen:
 		return d.reopen()
+	case CmdTakeBack:
+		return d.takeBack()
 	}
 	return fmt.Errorf("unknown command %q", d.c.Kind)
 }
@@ -516,7 +539,7 @@ func (d *decision) escalate() error {
 // unless the workflow has a triage approval: a human step that is skipped
 // for the tasks of a person. So no such task runs unseen.
 func InitialState(createdBy, requested string, steps []gen.Step) string {
-	if createdBy == CreatorUser {
+	if forPerson(createdBy) {
 		if requested == StateBacklog {
 			return StateBacklog
 		}
@@ -644,7 +667,7 @@ func (d *decision) attention(reason, detail string) error {
 
 // skippedFor reports whether a step is skipped for the tasks of a creator.
 func skippedFor(s gen.Step, createdBy string) bool {
-	return s.SkipForUserTasks != nil && *s.SkipForUserTasks && createdBy == CreatorUser
+	return s.SkipForUserTasks != nil && *s.SkipForUserTasks && forPerson(createdBy)
 }
 
 // EffectiveNext resolves where an outcome of the step at idx leads, looking
@@ -995,7 +1018,7 @@ func (d *decision) reopen() error {
 	idx := slices.IndexFunc(d.steps, func(s gen.Step) bool {
 		return s.Type == gen.StepTypeHuman && s.SkipForUserTasks != nil && *s.SkipForUserTasks
 	})
-	if idx < 0 || d.t.CreatedBy == CreatorUser {
+	if idx < 0 || forPerson(d.t.CreatedBy) {
 		d.setState(StateBacklog)
 		return nil
 	}
@@ -1007,6 +1030,33 @@ func (d *decision) setCancelReason(reason string) {
 	if reason != "" {
 		d.t.CancelReason = &reason
 	}
+}
+
+// takeBack puts a task back on the agent step Command.StepKey, with the comment
+// of the person: the run or check stops and the counters of the step start
+// again.
+func (d *decision) takeBack() error {
+	if err := d.require(StateActive, StateNeedsAttention); err != nil {
+		return err
+	}
+	idx := d.stepIndex(d.c.StepKey)
+	if idx < 0 || d.steps[idx].Type != gen.StepTypeAgent {
+		return d.invalid("The step to go back to is no agent step")
+	}
+	if strings.TrimSpace(d.c.Comment) == "" {
+		return problem.Invalid(problem.Field("comment", gen.Required))
+	}
+	d.leaveStep()
+	d.resetCounters(d.c.StepKey)
+	clear(d.t.Approvals)
+	none := []gen.Question{}
+	d.fx.SetQuestions = &none
+	d.t.QuestionCount, d.t.Questions = 0, nil
+	d.fx.Comments = append(d.fx.Comments, NewComment{
+		Kind: "comment", UserID: d.c.UserID, StepKey: str(d.c.StepKey), StepName: str(d.steps[idx].Name), Body: d.c.Comment,
+	})
+	d.enter(idx, true)
+	return nil
 }
 
 // resetCounters drops the failure, interruption and visit count of a step.
@@ -1211,11 +1261,13 @@ func (d *decision) respond() error {
 		d.setCancelReason(r.CancelReason)
 	}
 	outcome := r.Outcome
-	d.fx.CloseRequest = &RequestClose{ID: *d.t.OpenRequestID, Resolution: "answered", Outcome: &outcome, UserID: d.c.UserID}
+	d.fx.CloseRequest = &RequestClose{
+		ID: *d.t.OpenRequestID, Resolution: "answered", Outcome: &outcome, UserID: d.c.UserID, ByOrchestrator: d.c.Orchestrator,
+	}
 	d.t.OpenRequestID = nil
 	d.fx.Comments = append(d.fx.Comments, NewComment{
 		Kind: "response", UserID: d.c.UserID, StepKey: str(s.Key), StepName: str(s.Name), Outcome: &outcome,
-		Body: responseBody(d.t.Questions, r),
+		Body: responseBody(d.t.Questions, r), ByOrchestrator: d.c.Orchestrator,
 	})
 	if s.Human != nil && s.Human.Kind == gen.Answers {
 		// The questions are answered: they are not kept any more.

@@ -32,6 +32,14 @@ type Handlers struct {
 // NewHandlers returns the handlers on the engine service.
 func NewHandlers(svc *engine.Service) *Handlers { return &Handlers{svc: svc} }
 
+// actorOf returns the signed-in person of the request.
+func actorOf(ctx context.Context) engine.Actor { return engine.Person(userID(ctx)) }
+
+// Load returns one task in the full form.
+func Load(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (gen.Task, error) {
+	return load(ctx, q, id)
+}
+
 // userID returns the signed-in user of the request.
 func userID(ctx context.Context) *uuid.UUID {
 	u, ok := auth.UserFrom(ctx)
@@ -169,21 +177,30 @@ func searchRank(c page.Cursor) (int32, error) {
 func (h *Handlers) CreateTask(ctx context.Context, req gen.CreateTaskRequestObject) (gen.CreateTaskResponseObject, error) {
 	var out gen.Task
 	err := h.svc.Do(ctx, func(tx *engine.Tx) error {
-		row, err := Create(ctx, tx, userID(ctx), *req.Body)
-		if err != nil {
-			return err
-		}
-		if out, err = load(ctx, tx.Queries(), row.ID); err != nil {
-			return err
-		}
-		// A hint only: the task is created either way.
-		out.LikelyDuplicate, err = engine.LikelyDuplicate(ctx, tx.Queries(), row.Title, row.ProjectID, row.ID)
+		var err error
+		out, err = CreateAndLoad(ctx, tx, actorOf(ctx), *req.Body)
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
 	return gen.CreateTask201JSONResponse(out), nil
+}
+
+// CreateAndLoad is Create with the task in its full form and the hint about a
+// likely duplicate.
+func CreateAndLoad(ctx context.Context, tx *engine.Tx, actor engine.Actor, body gen.TaskCreate) (gen.Task, error) {
+	row, err := Create(ctx, tx, actor, body)
+	if err != nil {
+		return gen.Task{}, err
+	}
+	out, err := load(ctx, tx.Queries(), row.ID)
+	if err != nil {
+		return gen.Task{}, err
+	}
+	// A hint only: the task is created either way.
+	out.LikelyDuplicate, err = engine.LikelyDuplicate(ctx, tx.Queries(), row.Title, row.ProjectID, row.ID)
+	return out, err
 }
 
 // ListSimilarTasks returns the open tasks with a title similar to the one asked.
@@ -223,10 +240,10 @@ func checkBranch(ctx context.Context, q *sqlcgen.Queries, project sqlcgen.Projec
 	return nil
 }
 
-// Create inserts a task of a person in the transaction and announces it. A
-// task of a person starts at once unless the body asks for another state. The
-// project must exist and must not be archived.
-func Create(ctx context.Context, tx *engine.Tx, user *uuid.UUID, body gen.TaskCreate) (sqlcgen.Task, error) {
+// Create inserts a task of a person or of the orchestrator in the transaction
+// and announces it. It starts at once unless the body asks for another state.
+// The project must exist and must not be archived.
+func Create(ctx context.Context, tx *engine.Tx, actor engine.Actor, body gen.TaskCreate) (sqlcgen.Task, error) {
 	q := tx.Queries()
 	// FOR SHARE: the project cannot be archived while the task is created.
 	locked, err := q.GetProjectForShareTask(ctx, body.ProjectId)
@@ -283,8 +300,8 @@ func Create(ctx context.Context, tx *engine.Tx, user *uuid.UUID, body gen.TaskCr
 	}
 	row, err := q.InsertTask(ctx, sqlcgen.InsertTaskParams{
 		ProjectID: body.ProjectId, Title: body.Title, Description: description, Priority: priority,
-		State: engine.InitialState(engine.CreatorUser, requested, nil), EntryStepKey: body.EntryStepKey,
-		CreatedBy: engine.CreatorUser, CreatedByUserID: user, AskLevel: askLevel, Branch: body.Branch,
+		State: engine.InitialState(actor.Creator(), requested, nil), EntryStepKey: body.EntryStepKey,
+		CreatedBy: actor.Creator(), CreatedByUserID: actor.UserID, AskLevel: askLevel, Branch: body.Branch,
 		TargetRelease: body.TargetRelease, WorkflowID: body.WorkflowId,
 	})
 	if err != nil {
@@ -295,7 +312,7 @@ func Create(ctx context.Context, tx *engine.Tx, user *uuid.UUID, body gen.TaskCr
 	}
 	tx.TaskCreated(row)
 	if body.BlockedBy != nil {
-		if err := setDependencies(ctx, tx, row, *body.BlockedBy); err != nil {
+		if err := setDependencies(ctx, tx, actor, row, *body.BlockedBy); err != nil {
 			return sqlcgen.Task{}, err
 		}
 	}
@@ -335,82 +352,12 @@ func (h *Handlers) GetTask(ctx context.Context, req gen.GetTaskRequestObject) (g
 func (h *Handlers) UpdateTask(ctx context.Context, req gen.UpdateTaskRequestObject) (gen.UpdateTaskResponseObject, error) {
 	var out gen.Task
 	err := h.svc.Do(ctx, func(tx *engine.Tx) error {
-		q := tx.Queries()
-		row, err := q.GetTaskForUpdate(ctx, req.TaskId)
-		if db.IsNoRows(err) {
-			return problem.ErrNotFound
+		var body gen.TaskUpdate
+		if req.Body != nil {
+			body = *req.Body
 		}
-		if err != nil {
-			return fmt.Errorf("lock task: %w", err)
-		}
-		if row.State == engine.StateDone || row.State == engine.StateCanceled {
-			return problem.InvalidState("A finished task cannot change")
-		}
-		p := sqlcgen.UpdateTaskFieldsParams{
-			ID: row.ID, Title: row.Title, Description: row.Description, Priority: row.Priority, AskLevel: row.AskLevel,
-			LimitCostMicros: row.LimitCostMicros, LimitRuns: row.LimitRuns, LimitRunSeconds: row.LimitRunSeconds,
-		}
-		if b := req.Body; b != nil && b.Description != nil && *b.Description != row.Description {
-			// One approval covers one text. Read under the lock of the task.
-			walks, err := q.GetTaskWorkflow(ctx, row.ID)
-			if err != nil {
-				return fmt.Errorf("load the workflow of the task: %w", err)
-			}
-			if walks.DescriptionLocked {
-				return problem.InvalidState("Reject the concept first: its description cannot change while it waits for approval")
-			}
-		}
-		if b := req.Body; b != nil {
-			if b.Title != nil {
-				p.Title = *b.Title
-			}
-			if b.Description != nil {
-				p.Description = *b.Description
-			}
-			if b.Priority != nil {
-				p.Priority = string(*b.Priority)
-			}
-			if b.AskLevel != nil {
-				p.AskLevel = string(*b.AskLevel)
-			}
-			if b.Branch != nil && *b.Branch != row.Branch {
-				if row.BranchPushed {
-					return problem.Conflict("The branch is on the remote already and keeps its name")
-				}
-				if row.CurrentRunID != nil {
-					return problem.Conflict("A run uses the branch now. Change the name when the run has ended")
-				}
-				project, err := q.GetProject(ctx, row.ProjectID)
-				if err != nil {
-					return fmt.Errorf("load project: %w", err)
-				}
-				if err := checkBranch(ctx, q, project, row.ID, *b.Branch); err != nil {
-					return err
-				}
-				if n, err := q.SetTaskBranchIdle(ctx, sqlcgen.SetTaskBranchIdleParams{ID: row.ID, Branch: *b.Branch}); err != nil {
-					return fmt.Errorf("set the branch: %w", err)
-				} else if n == 0 {
-					return problem.Conflict("The branch is on the remote already or a run uses it")
-				}
-			}
-			if b.Limits != nil {
-				if fields := usagestore.ValidateLimits("limits", *b.Limits); len(fields) > 0 {
-					return problem.Invalid(fields...)
-				}
-				l := usagestore.LimitsFromAPI(*b.Limits)
-				p.LimitCostMicros, p.LimitRuns, p.LimitRunSeconds = l.CostMicros, l.Runs, l.RunSeconds
-			}
-		}
-		if err := q.UpdateTaskFields(ctx, p); err != nil {
-			return fmt.Errorf("update task: %w", err)
-		}
-		if req.Body != nil && req.Body.BlockedBy != nil {
-			if err := setDependencies(ctx, tx, row, *req.Body.BlockedBy); err != nil {
-				return err
-			}
-		}
-		tx.TaskChanged(row)
-		out, err = load(ctx, q, row.ID)
+		var err error
+		out, err = Update(ctx, tx, actorOf(ctx), req.TaskId, body)
 		return err
 	})
 	if err != nil {
@@ -419,30 +366,225 @@ func (h *Handlers) UpdateTask(ctx context.Context, req gen.UpdateTaskRequestObje
 	return gen.UpdateTask200JSONResponse(out), nil
 }
 
-// act runs the command a prepare function builds for a locked task and
+// Update changes the fields the body names and returns the task after it.
+func Update(ctx context.Context, tx *engine.Tx, actor engine.Actor, id uuid.UUID, b gen.TaskUpdate) (gen.Task, error) {
+	q := tx.Queries()
+	row, err := q.GetTaskForUpdate(ctx, id)
+	if db.IsNoRows(err) {
+		return gen.Task{}, problem.ErrNotFound
+	}
+	if err != nil {
+		return gen.Task{}, fmt.Errorf("lock task: %w", err)
+	}
+	if row.State == engine.StateDone || row.State == engine.StateCanceled {
+		return gen.Task{}, problem.InvalidState("A finished task cannot change")
+	}
+	p := sqlcgen.UpdateTaskFieldsParams{
+		ID: row.ID, Title: row.Title, Description: row.Description, Priority: row.Priority, AskLevel: row.AskLevel,
+		LimitCostMicros: row.LimitCostMicros, LimitRuns: row.LimitRuns, LimitRunSeconds: row.LimitRunSeconds,
+	}
+	if b.Description != nil && *b.Description != row.Description {
+		// One approval covers one text. Read under the lock of the task.
+		walks, err := q.GetTaskWorkflow(ctx, row.ID)
+		if err != nil {
+			return gen.Task{}, fmt.Errorf("load the workflow of the task: %w", err)
+		}
+		if walks.DescriptionLocked {
+			return gen.Task{}, problem.InvalidState("Reject the concept first: its description cannot change while it waits for approval")
+		}
+	}
+	if b.Title != nil {
+		p.Title = *b.Title
+	}
+	if b.Description != nil {
+		p.Description = *b.Description
+	}
+	if b.Priority != nil {
+		p.Priority = string(*b.Priority)
+	}
+	if b.AskLevel != nil {
+		p.AskLevel = string(*b.AskLevel)
+	}
+	if b.Branch != nil && *b.Branch != row.Branch {
+		if err := rename(ctx, q, row, *b.Branch); err != nil {
+			return gen.Task{}, err
+		}
+	}
+	if b.Limits != nil {
+		if fields := usagestore.ValidateLimits("limits", *b.Limits); len(fields) > 0 {
+			return gen.Task{}, problem.Invalid(fields...)
+		}
+		l := usagestore.LimitsFromAPI(*b.Limits)
+		p.LimitCostMicros, p.LimitRuns, p.LimitRunSeconds = l.CostMicros, l.Runs, l.RunSeconds
+	}
+	if err := q.UpdateTaskFields(ctx, p); err != nil {
+		return gen.Task{}, fmt.Errorf("update task: %w", err)
+	}
+	if b.BlockedBy != nil {
+		if err := setDependencies(ctx, tx, actor, row, *b.BlockedBy); err != nil {
+			return gen.Task{}, err
+		}
+	}
+	tx.TaskChanged(row)
+	return load(ctx, q, row.ID)
+}
+
+// rename gives the branch of a task another name.
+func rename(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Task, name string) error {
+	if row.BranchPushed {
+		return problem.Conflict("The branch is on the remote already and keeps its name")
+	}
+	if row.CurrentRunID != nil {
+		return problem.Conflict("A run uses the branch now. Change the name when the run has ended")
+	}
+	project, err := q.GetProject(ctx, row.ProjectID)
+	if err != nil {
+		return fmt.Errorf("load project: %w", err)
+	}
+	if err := checkBranch(ctx, q, project, row.ID, name); err != nil {
+		return err
+	}
+	if n, err := q.SetTaskBranchIdle(ctx, sqlcgen.SetTaskBranchIdleParams{ID: row.ID, Branch: name}); err != nil {
+		return fmt.Errorf("set the branch: %w", err)
+	} else if n == 0 {
+		return problem.Conflict("The branch is on the remote already or a run uses it")
+	}
+	return nil
+}
+
+// Prepare builds the command of an action for a locked task.
+type Prepare func(tx *engine.Tx, row sqlcgen.Task, snap engine.Task, steps []gen.Step) (engine.Command, error)
+
+// Act runs the command a prepare function builds for a locked task and
 // returns the task after it.
-func (h *Handlers) act(ctx context.Context, id uuid.UUID, prepare func(tx *engine.Tx, row sqlcgen.Task, snap engine.Task, steps []gen.Step) (engine.Command, error)) (gen.Task, error) {
+func Act(ctx context.Context, tx *engine.Tx, actor engine.Actor, id uuid.UUID, prepare Prepare) (gen.Task, error) {
+	row, snap, steps, err := tx.Snapshot(ctx, id, true)
+	if err != nil {
+		return gen.Task{}, err
+	}
+	cmd, err := prepare(tx, row, snap, steps)
+	if err != nil {
+		return gen.Task{}, err
+	}
+	cmd.UserID, cmd.Orchestrator = actor.UserID, actor.Orchestrator
+	if _, err := tx.TransitionFrom(ctx, row, snap, steps, cmd); err != nil {
+		return gen.Task{}, err
+	}
+	return load(ctx, tx.Queries(), id)
+}
+
+// act is Act in a transaction of its own, for the signed-in person.
+func (h *Handlers) act(ctx context.Context, id uuid.UUID, prepare Prepare) (gen.Task, error) {
 	var out gen.Task
 	err := h.svc.Do(ctx, func(tx *engine.Tx) error {
-		row, snap, steps, err := tx.Snapshot(ctx, id, true)
-		if err != nil {
-			return err
-		}
-		cmd, err := prepare(tx, row, snap, steps)
-		if err != nil {
-			return err
-		}
-		cmd.UserID = userID(ctx)
-		if _, err := tx.TransitionFrom(ctx, row, snap, steps, cmd); err != nil {
-			return err
-		}
-		out, err = load(ctx, tx.Queries(), id)
+		var err error
+		out, err = Act(ctx, tx, actorOf(ctx), id, prepare)
 		return err
 	})
 	return out, err
 }
 
-func simple(kind engine.CommandKind) func(*engine.Tx, sqlcgen.Task, engine.Task, []gen.Step) (engine.Command, error) {
+// PrepareCancel ends a task as canceled. The reason is optional.
+func PrepareCancel(reason *gen.CancelReason) (Prepare, error) {
+	cmd := engine.Command{Kind: engine.CmdCancel}
+	if reason != nil {
+		if !reason.Valid() {
+			return nil, problem.Invalid(problem.Field("reason", gen.InvalidFormat))
+		}
+		cmd.CancelReason = string(*reason)
+	}
+	return func(*engine.Tx, sqlcgen.Task, engine.Task, []gen.Step) (engine.Command, error) {
+		return cmd, nil
+	}, nil
+}
+
+// PrepareEscalate passes an inbox item to the owner.
+func PrepareEscalate(body *gen.TaskEscalate) (Prepare, error) {
+	if body == nil {
+		return nil, problem.Invalid(problem.Field("reason", gen.Required))
+	}
+	return func(*engine.Tx, sqlcgen.Task, engine.Task, []gen.Step) (engine.Command, error) {
+		return engine.Command{Kind: engine.CmdEscalate, Reason: body.Reason}, nil
+	}, nil
+}
+
+// PrepareStartAnyway waives the open dependencies. person names who does it.
+func PrepareStartAnyway(person string) Prepare {
+	return func(*engine.Tx, sqlcgen.Task, engine.Task, []gen.Step) (engine.Command, error) {
+		return engine.Command{Kind: engine.CmdStartAnyway, Person: person}, nil
+	}
+}
+
+// PrepareRetry runs the current step again.
+func PrepareRetry(ctx context.Context) Prepare {
+	return func(tx *engine.Tx, row sqlcgen.Task, _ engine.Task, _ []gen.Step) (engine.Command, error) {
+		u, _ := auth.UserFrom(ctx)
+		return engine.Command{Kind: engine.CmdRetry, Person: u.Login}, tx.CheckRetryLimit(ctx, row)
+	}
+}
+
+// PrepareMove puts a task on another step.
+func PrepareMove(ctx context.Context, body gen.TaskMove) Prepare {
+	return func(_ *engine.Tx, row sqlcgen.Task, _ engine.Task, steps []gen.Step) (engine.Command, error) {
+		// A move in another state is answered by the transition.
+		if row.State == engine.StateNeedsAttention && engine.PassesPersonStep(steps, row.StepKey, body.StepKey) {
+			if _, err := auth.SessionUser(ctx); err != nil {
+				return engine.Command{}, err
+			}
+		}
+		u, _ := auth.UserFrom(ctx)
+		return engine.Command{Kind: engine.CmdMove, StepKey: body.StepKey, Person: u.Login}, nil
+	}
+}
+
+// PrepareRebind moves a task to another runner, or to one the scheduler chooses.
+func PrepareRebind(ctx context.Context, runner *uuid.UUID) Prepare {
+	return func(tx *engine.Tx, row sqlcgen.Task, _ engine.Task, _ []gen.Step) (engine.Command, error) {
+		if runner != nil {
+			if err := checkRunnerAllowed(ctx, tx.Queries(), row.ProjectID, *runner); err != nil {
+				return engine.Command{}, err
+			}
+		}
+		return engine.Command{Kind: engine.CmdRebind, RunnerID: runner}, nil
+	}
+}
+
+// PrepareRespond answers the human step a task waits on.
+func PrepareRespond(ctx context.Context, resp gen.HumanResponse) Prepare {
+	return func(tx *engine.Tx, row sqlcgen.Task, snap engine.Task, steps []gen.Step) (engine.Command, error) {
+		// Before every other check: a token learns nothing but the refusal.
+		if row.State == engine.StateActive && slices.ContainsFunc(steps, func(s gen.Step) bool {
+			return row.StepKey != nil && s.Key == *row.StepKey && workflow.PersonOnly(s)
+		}) {
+			if _, err := auth.SessionUser(ctx); err != nil {
+				return engine.Command{}, err
+			}
+		}
+		r := &engine.Response{RequestID: resp.RequestId, Outcome: resp.Outcome}
+		if resp.Comment != nil {
+			r.Comment = *resp.Comment
+		}
+		if resp.Answers != nil {
+			r.Answers = *resp.Answers
+		}
+		if resp.CancelReason != nil {
+			if !resp.CancelReason.Valid() {
+				return engine.Command{}, problem.Invalid(problem.Field("cancel_reason", gen.InvalidFormat))
+			}
+			r.CancelReason = string(*resp.CancelReason)
+		}
+		// A wrong state or request ID is answered by the transition. The checks
+		// below need the matching request.
+		if row.State == engine.StateActive && snap.OpenRequestID != nil && *snap.OpenRequestID == resp.RequestId {
+			if err := validateResponse(ctx, tx.Queries(), resp.RequestId, r, resp.DecideAllOpen != nil && *resp.DecideAllOpen); err != nil {
+				return engine.Command{}, err
+			}
+		}
+		return engine.Command{Kind: engine.CmdRespond, Response: r}, nil
+	}
+}
+
+func simple(kind engine.CommandKind) Prepare {
 	return func(*engine.Tx, sqlcgen.Task, engine.Task, []gen.Step) (engine.Command, error) {
 		return engine.Command{Kind: kind}, nil
 	}
@@ -468,12 +610,11 @@ func (h *Handlers) ActivateTask(ctx context.Context, req gen.ActivateTaskRequest
 
 // EscalateTask leaves the current wait open for the owner.
 func (h *Handlers) EscalateTask(ctx context.Context, req gen.EscalateTaskRequestObject) (gen.EscalateTaskResponseObject, error) {
-	if req.Body == nil {
-		return nil, problem.Invalid(problem.Field("reason", gen.Required))
+	prepare, err := PrepareEscalate(req.Body)
+	if err != nil {
+		return nil, err
 	}
-	t, err := h.act(ctx, req.TaskId, func(*engine.Tx, sqlcgen.Task, engine.Task, []gen.Step) (engine.Command, error) {
-		return engine.Command{Kind: engine.CmdEscalate, Reason: req.Body.Reason}, nil
-	})
+	t, err := h.act(ctx, req.TaskId, prepare)
 	if err != nil {
 		return nil, err
 	}
@@ -483,9 +624,7 @@ func (h *Handlers) EscalateTask(ctx context.Context, req gen.EscalateTaskRequest
 // StartTaskAnyway waives the open dependencies of a task.
 func (h *Handlers) StartTaskAnyway(ctx context.Context, req gen.StartTaskAnywayRequestObject) (gen.StartTaskAnywayResponseObject, error) {
 	u, _ := auth.UserFrom(ctx)
-	t, err := h.act(ctx, req.TaskId, func(*engine.Tx, sqlcgen.Task, engine.Task, []gen.Step) (engine.Command, error) {
-		return engine.Command{Kind: engine.CmdStartAnyway, Person: u.Login}, nil
-	})
+	t, err := h.act(ctx, req.TaskId, PrepareStartAnyway(u.Login))
 	if err != nil {
 		return nil, err
 	}
@@ -494,10 +633,7 @@ func (h *Handlers) StartTaskAnyway(ctx context.Context, req gen.StartTaskAnywayR
 
 // RetryTask runs the current step again.
 func (h *Handlers) RetryTask(ctx context.Context, req gen.RetryTaskRequestObject) (gen.RetryTaskResponseObject, error) {
-	u, _ := auth.UserFrom(ctx)
-	t, err := h.act(ctx, req.TaskId, func(tx *engine.Tx, row sqlcgen.Task, _ engine.Task, _ []gen.Step) (engine.Command, error) {
-		return engine.Command{Kind: engine.CmdRetry, Person: u.Login}, tx.CheckRetryLimit(ctx, row)
-	})
+	t, err := h.act(ctx, req.TaskId, PrepareRetry(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -524,16 +660,15 @@ func (h *Handlers) ReopenTask(ctx context.Context, req gen.ReopenTaskRequestObje
 
 // CancelTask ends a task as canceled.
 func (h *Handlers) CancelTask(ctx context.Context, req gen.CancelTaskRequestObject) (gen.CancelTaskResponseObject, error) {
-	cmd := engine.Command{Kind: engine.CmdCancel}
-	if req.Body != nil && req.Body.Reason != nil {
-		if !req.Body.Reason.Valid() {
-			return nil, problem.Invalid(problem.Field("reason", gen.InvalidFormat))
-		}
-		cmd.CancelReason = string(*req.Body.Reason)
+	var reason *gen.CancelReason
+	if req.Body != nil {
+		reason = req.Body.Reason
 	}
-	t, err := h.act(ctx, req.TaskId, func(*engine.Tx, sqlcgen.Task, engine.Task, []gen.Step) (engine.Command, error) {
-		return cmd, nil
-	})
+	prepare, err := PrepareCancel(reason)
+	if err != nil {
+		return nil, err
+	}
+	t, err := h.act(ctx, req.TaskId, prepare)
 	if err != nil {
 		return nil, err
 	}
@@ -569,16 +704,7 @@ func (h *Handlers) AcknowledgeTask(ctx context.Context, req gen.AcknowledgeTaskR
 
 // MoveTask puts a task on another step.
 func (h *Handlers) MoveTask(ctx context.Context, req gen.MoveTaskRequestObject) (gen.MoveTaskResponseObject, error) {
-	u, _ := auth.UserFrom(ctx)
-	t, err := h.act(ctx, req.TaskId, func(_ *engine.Tx, row sqlcgen.Task, _ engine.Task, steps []gen.Step) (engine.Command, error) {
-		// A move in another state is answered by the transition.
-		if row.State == engine.StateNeedsAttention && engine.PassesPersonStep(steps, row.StepKey, req.Body.StepKey) {
-			if _, err := auth.SessionUser(ctx); err != nil {
-				return engine.Command{}, err
-			}
-		}
-		return engine.Command{Kind: engine.CmdMove, StepKey: req.Body.StepKey, Person: u.Login}, nil
-	})
+	t, err := h.act(ctx, req.TaskId, PrepareMove(ctx, *req.Body))
 	if err != nil {
 		return nil, err
 	}
@@ -587,18 +713,11 @@ func (h *Handlers) MoveTask(ctx context.Context, req gen.MoveTaskRequestObject) 
 
 // RebindTask moves a task to another runner.
 func (h *Handlers) RebindTask(ctx context.Context, req gen.RebindTaskRequestObject) (gen.RebindTaskResponseObject, error) {
-	t, err := h.act(ctx, req.TaskId, func(tx *engine.Tx, row sqlcgen.Task, _ engine.Task, _ []gen.Step) (engine.Command, error) {
-		var runner *uuid.UUID
-		if req.Body != nil {
-			runner = req.Body.RunnerId
-		}
-		if runner != nil {
-			if err := checkRunnerAllowed(ctx, tx.Queries(), row.ProjectID, *runner); err != nil {
-				return engine.Command{}, err
-			}
-		}
-		return engine.Command{Kind: engine.CmdRebind, RunnerID: runner}, nil
-	})
+	var runner *uuid.UUID
+	if req.Body != nil {
+		runner = req.Body.RunnerId
+	}
+	t, err := h.act(ctx, req.TaskId, PrepareRebind(ctx, runner))
 	if err != nil {
 		return nil, err
 	}
@@ -626,38 +745,7 @@ func checkRunnerAllowed(ctx context.Context, q *sqlcgen.Queries, project, runner
 
 // RespondToTask answers the human step a task waits on.
 func (h *Handlers) RespondToTask(ctx context.Context, req gen.RespondToTaskRequestObject) (gen.RespondToTaskResponseObject, error) {
-	t, err := h.act(ctx, req.TaskId, func(tx *engine.Tx, row sqlcgen.Task, snap engine.Task, steps []gen.Step) (engine.Command, error) {
-		// Before every other check: a token learns nothing but the refusal.
-		if row.State == engine.StateActive && slices.ContainsFunc(steps, func(s gen.Step) bool {
-			return row.StepKey != nil && s.Key == *row.StepKey && workflow.PersonOnly(s)
-		}) {
-			if _, err := auth.SessionUser(ctx); err != nil {
-				return engine.Command{}, err
-			}
-		}
-		resp := req.Body
-		r := &engine.Response{RequestID: resp.RequestId, Outcome: resp.Outcome}
-		if resp.Comment != nil {
-			r.Comment = *resp.Comment
-		}
-		if resp.Answers != nil {
-			r.Answers = *resp.Answers
-		}
-		if resp.CancelReason != nil {
-			if !resp.CancelReason.Valid() {
-				return engine.Command{}, problem.Invalid(problem.Field("cancel_reason", gen.InvalidFormat))
-			}
-			r.CancelReason = string(*resp.CancelReason)
-		}
-		// A wrong state or request ID is answered by the transition. The checks
-		// below need the matching request.
-		if row.State == engine.StateActive && snap.OpenRequestID != nil && *snap.OpenRequestID == resp.RequestId {
-			if err := validateResponse(ctx, tx.Queries(), resp.RequestId, r, resp.DecideAllOpen != nil && *resp.DecideAllOpen); err != nil {
-				return engine.Command{}, err
-			}
-		}
-		return engine.Command{Kind: engine.CmdRespond, Response: r}, nil
-	})
+	t, err := h.act(ctx, req.TaskId, PrepareRespond(ctx, *req.Body))
 	if err != nil {
 		return nil, err
 	}

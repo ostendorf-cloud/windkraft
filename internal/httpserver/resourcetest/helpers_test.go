@@ -158,6 +158,7 @@ func newEnvNotify(t *testing.T, hub engine.Hub, clock func() time.Time, pushOpti
 		API:            api,
 		Events:         bus,
 		Sessions:       allowAll{user: user},
+		Orchestrator:   api.Orchestrator(),
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)

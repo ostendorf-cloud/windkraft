@@ -69,14 +69,17 @@ type Outcome struct {
 
 // Comment is one comment of the task.
 type Comment struct {
-	Kind     string // comment, result, response or system
-	Code     string // the code of a system note
-	User     string // the login of the person, for comment and response
-	StepKey  string
-	StepName string
-	Outcome  string
-	Body     string
-	At       time.Time
+	Kind string // comment, result, response or system
+	Code string // the code of a system note
+	User string // the login of the person, for comment and response
+	// ByOrchestrator marks a comment or answer of the orchestrator, so that an
+	// agent does not take it for one of a person.
+	ByOrchestrator bool
+	StepKey        string
+	StepName       string
+	Outcome        string
+	Body           string
+	At             time.Time
 }
 
 // Round is a set of questions that a person answered.
@@ -568,11 +571,15 @@ func (t TaskLine) Day() string { return t.At.UTC().Format("2006-01-02 15:04") }
 
 func headerOf(c Comment) string {
 	var parts []string
+	author := oneLine(c.User)
+	if c.ByOrchestrator {
+		author = "the orchestrator"
+	}
 	switch c.Kind {
 	case "comment":
-		parts = append(parts, "Comment of "+oneLine(c.User))
+		parts = append(parts, "Comment of "+author)
 	case "response":
-		parts = append(parts, "Answer of "+oneLine(c.User))
+		parts = append(parts, "Answer of "+author)
 	default:
 		parts = append(parts, "Result")
 	}

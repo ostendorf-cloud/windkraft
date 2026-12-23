@@ -380,6 +380,17 @@ func (q *Queries) ListUsageModelsByRun(ctx context.Context, runID uuid.UUID) ([]
 	return items, nil
 }
 
+const lockAccountBudgets = `-- name: LockAccountBudgets :exec
+LOCK TABLE account_budgets IN EXCLUSIVE MODE
+`
+
+// Holds the budgets until the transaction ends, so a comparison with the stored
+// list stays true until it is replaced. Reading stays possible.
+func (q *Queries) LockAccountBudgets(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockAccountBudgets)
+	return err
+}
+
 const mergedByBucket = `-- name: MergedByBucket :many
 SELECT
     date_bin($1::interval, c.finished_at, $2::timestamptz)::timestamptz AS bucket_start,

@@ -27,27 +27,33 @@ SELECT
   (SELECT count(*) FROM human_requests) AS human_requests,
   (SELECT count(*) FROM checks) AS checks,
   (SELECT count(*) FROM initiative_turns) AS initiative_turns,
-  (SELECT count(*) FROM host_operations) AS host_operations
+  (SELECT count(*) FROM host_operations) AS host_operations,
+  (SELECT count(*) FROM orchestrator) AS orchestrator,
+  (SELECT count(*) FROM orchestrator_authority) AS orchestrator_authority,
+  (SELECT count(*) FROM orchestrator_log) AS orchestrator_log
 `
 
 type CountDemoDataRow struct {
-	Projects         int64
-	Tasks            int64
-	Runners          int64
-	Hosts            int64
-	Initiatives      int64
-	ProviderAccounts int64
-	ApiTokens        int64
-	UsageEvents      int64
-	Notifications    int64
-	Users            int64
-	Sessions         int64
-	Runs             int64
-	Comments         int64
-	HumanRequests    int64
-	Checks           int64
-	InitiativeTurns  int64
-	HostOperations   int64
+	Projects              int64
+	Tasks                 int64
+	Runners               int64
+	Hosts                 int64
+	Initiatives           int64
+	ProviderAccounts      int64
+	ApiTokens             int64
+	UsageEvents           int64
+	Notifications         int64
+	Users                 int64
+	Sessions              int64
+	Runs                  int64
+	Comments              int64
+	HumanRequests         int64
+	Checks                int64
+	InitiativeTurns       int64
+	HostOperations        int64
+	Orchestrator          int64
+	OrchestratorAuthority int64
+	OrchestratorLog       int64
 }
 
 // The tables the guard of `server demo-data` reads, and the tables its summary reports.
@@ -72,6 +78,9 @@ func (q *Queries) CountDemoData(ctx context.Context) (CountDemoDataRow, error) {
 		&i.Checks,
 		&i.InitiativeTurns,
 		&i.HostOperations,
+		&i.Orchestrator,
+		&i.OrchestratorAuthority,
+		&i.OrchestratorLog,
 	)
 	return i, err
 }

@@ -213,6 +213,7 @@ func New(o Options) (*App, error) {
 		Tokens:         tokens,
 		RunnerAuth:     hub,
 		RunReadAuth:    hub,
+		Orchestrator:   resources.Orchestrator(),
 		ClientIPHeader: cfg.Auth.ClientIPHeader,
 		Incoming:       incomingService,
 		Routes: []httpserver.Route{

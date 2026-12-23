@@ -970,6 +970,168 @@ func (e NotificationWebhookPayloadReason) Valid() bool {
 	}
 }
 
+// Defines values for OrchestratorAuthorityMode.
+const (
+	AuthorityAlone OrchestratorAuthorityMode = "alone"
+	AuthorityAsk   OrchestratorAuthorityMode = "ask"
+	AuthorityNever OrchestratorAuthorityMode = "never"
+)
+
+// Valid indicates whether the value is a known member of the OrchestratorAuthorityMode enum.
+func (e OrchestratorAuthorityMode) Valid() bool {
+	switch e {
+	case AuthorityAlone:
+		return true
+	case AuthorityAsk:
+		return true
+	case AuthorityNever:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for OrchestratorEntryState.
+const (
+	EntryDeclined  OrchestratorEntryState = "declined"
+	EntryDone      OrchestratorEntryState = "done"
+	EntryFailed    OrchestratorEntryState = "failed"
+	EntryProposed  OrchestratorEntryState = "proposed"
+	EntryRefused   OrchestratorEntryState = "refused"
+	EntryTakenBack OrchestratorEntryState = "taken_back"
+)
+
+// Valid indicates whether the value is a known member of the OrchestratorEntryState enum.
+func (e OrchestratorEntryState) Valid() bool {
+	switch e {
+	case EntryDeclined:
+		return true
+	case EntryDone:
+		return true
+	case EntryFailed:
+		return true
+	case EntryProposed:
+		return true
+	case EntryRefused:
+		return true
+	case EntryTakenBack:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for OrchestratorKey.
+const (
+	KeyAnswers       OrchestratorKey = "answers"
+	KeyCancel        OrchestratorKey = "cancel"
+	KeyConfirmAction OrchestratorKey = "confirm_action"
+	KeyLimits        OrchestratorKey = "limits"
+	KeyPassOn        OrchestratorKey = "pass_on"
+	KeyPlan          OrchestratorKey = "plan"
+	KeyRuns          OrchestratorKey = "runs"
+	KeyStepSettings  OrchestratorKey = "step_settings"
+	KeyTasks         OrchestratorKey = "tasks"
+	KeyTriage        OrchestratorKey = "triage"
+)
+
+// Valid indicates whether the value is a known member of the OrchestratorKey enum.
+func (e OrchestratorKey) Valid() bool {
+	switch e {
+	case KeyAnswers:
+		return true
+	case KeyCancel:
+		return true
+	case KeyConfirmAction:
+		return true
+	case KeyLimits:
+		return true
+	case KeyPassOn:
+		return true
+	case KeyPlan:
+		return true
+	case KeyRuns:
+		return true
+	case KeyStepSettings:
+		return true
+	case KeyTasks:
+		return true
+	case KeyTriage:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for OrchestratorLogEntrySource.
+const (
+	SourceBuiltIn  OrchestratorLogEntrySource = "built_in"
+	SourceExternal OrchestratorLogEntrySource = "external"
+)
+
+// Valid indicates whether the value is a known member of the OrchestratorLogEntrySource enum.
+func (e OrchestratorLogEntrySource) Valid() bool {
+	switch e {
+	case SourceBuiltIn:
+		return true
+	case SourceExternal:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for OrchestratorMode.
+const (
+	ModeBuiltIn  OrchestratorMode = "built-in"
+	ModeExternal OrchestratorMode = "external"
+	ModeOff      OrchestratorMode = "off"
+)
+
+// Valid indicates whether the value is a known member of the OrchestratorMode enum.
+func (e OrchestratorMode) Valid() bool {
+	switch e {
+	case ModeBuiltIn:
+		return true
+	case ModeExternal:
+		return true
+	case ModeOff:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for OrchestratorTakeBackReason.
+const (
+	TakeBackMerged        OrchestratorTakeBackReason = "merged"
+	TakeBackNoWayBack     OrchestratorTakeBackReason = "no_way_back"
+	TakeBackNotDone       OrchestratorTakeBackReason = "not_done"
+	TakeBackStepNotAgent  OrchestratorTakeBackReason = "step_not_agent"
+	TakeBackTaskFinished  OrchestratorTakeBackReason = "task_finished"
+	TakeBackTaskInBacklog OrchestratorTakeBackReason = "task_in_backlog"
+)
+
+// Valid indicates whether the value is a known member of the OrchestratorTakeBackReason enum.
+func (e OrchestratorTakeBackReason) Valid() bool {
+	switch e {
+	case TakeBackMerged:
+		return true
+	case TakeBackNoWayBack:
+		return true
+	case TakeBackNotDone:
+		return true
+	case TakeBackStepNotAgent:
+		return true
+	case TakeBackTaskFinished:
+		return true
+	case TakeBackTaskInBacklog:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for Priority.
 const (
 	PriorityHigh   Priority = "high"
@@ -2241,15 +2403,18 @@ func (e TaskCreateState) Valid() bool {
 
 // Defines values for TaskCreator.
 const (
-	TaskCreatorAgent  TaskCreator = "agent"
-	TaskCreatorSource TaskCreator = "source"
-	TaskCreatorUser   TaskCreator = "user"
+	TaskCreatorAgent        TaskCreator = "agent"
+	TaskCreatorOrchestrator TaskCreator = "orchestrator"
+	TaskCreatorSource       TaskCreator = "source"
+	TaskCreatorUser         TaskCreator = "user"
 )
 
 // Valid indicates whether the value is a known member of the TaskCreator enum.
 func (e TaskCreator) Valid() bool {
 	switch e {
 	case TaskCreatorAgent:
+		return true
+	case TaskCreatorOrchestrator:
 		return true
 	case TaskCreatorSource:
 		return true
@@ -3084,6 +3249,9 @@ type CheckStep struct {
 type Comment struct {
 	// Body Markdown.
 	Body string `json:"body"`
+
+	// ByOrchestrator The orchestrator wrote the comment or gave the answer. Then `user` is `null`.
+	ByOrchestrator bool `json:"by_orchestrator"`
 
 	// Code The stable code of a `system` comment, for example `run_repeated` or
 	// `needs_attention.run_failed` or `secret_caught`. The web app translates it and shows `body`
@@ -4054,6 +4222,191 @@ type NotificationWebhookPayloadLevel string
 
 // NotificationWebhookPayloadReason Why a person is needed. `null` for `task.done`. `secret_caught` comes with the event `task.needs_person`, also for a run without a task.
 type NotificationWebhookPayloadReason string
+
+// Orchestrator defines model for Orchestrator.
+type Orchestrator struct {
+	Authority []OrchestratorAuthority `json:"authority"`
+
+	// Mode `off`: everything goes to a person. `external`: a session outside acts with the token of the
+	// orchestrator. `built-in`: the server runs it itself. No server offers it yet.
+	Mode OrchestratorMode `json:"mode"`
+
+	// OpenProposals Example: 2
+	OpenProposals int                `json:"open_proposals"`
+	Token         *OrchestratorToken `json:"token"`
+}
+
+// OrchestratorAuthority defines model for OrchestratorAuthority.
+type OrchestratorAuthority struct {
+	Allowed []OrchestratorAuthorityMode `json:"allowed"`
+
+	// Default `alone`: it acts. `ask`: it proposes and a person accepts. `never`: refused.
+	Default OrchestratorAuthorityMode `json:"default"`
+
+	// Fixed A person cannot change it.
+	Fixed bool `json:"fixed"`
+
+	// Key One row of the authority. `tasks`: create a task, comment, change title, description, priority,
+	// dependencies, target release. `triage`: approve or reject at the approval a task of a person
+	// skips. `plan`: approve or reject at every other approval. `answers`: answer questions. `pass_on`:
+	// pass an item to a person. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
+	// stop a run. `step_settings`: time limit and account of an agent step. `limits`: raise or remove
+	// a limit of a task or a budget. `confirm_action`: confirm a step a person has to act on.
+	Key OrchestratorKey `json:"key"`
+
+	// Mode `alone`: it acts. `ask`: it proposes and a person accepts. `never`: refused.
+	Mode OrchestratorAuthorityMode `json:"mode"`
+}
+
+// OrchestratorAuthorityMode `alone`: it acts. `ask`: it proposes and a person accepts. `never`: refused.
+type OrchestratorAuthorityMode string
+
+// OrchestratorDecline defines model for OrchestratorDecline.
+type OrchestratorDecline struct {
+	Comment *string `json:"comment,omitempty"`
+}
+
+// OrchestratorEntryState defines model for OrchestratorEntryState.
+type OrchestratorEntryState string
+
+// OrchestratorKey One row of the authority. `tasks`: create a task, comment, change title, description, priority,
+// dependencies, target release. `triage`: approve or reject at the approval a task of a person
+// skips. `plan`: approve or reject at every other approval. `answers`: answer questions. `pass_on`:
+// pass an item to a person. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
+// stop a run. `step_settings`: time limit and account of an agent step. `limits`: raise or remove
+// a limit of a task or a budget. `confirm_action`: confirm a step a person has to act on.
+type OrchestratorKey string
+
+// OrchestratorLogEntry defines model for OrchestratorLogEntry.
+type OrchestratorLogEntry struct {
+	// Before The values before the action, or the current ones of a proposal.
+	Before *map[string]any `json:"before"`
+
+	// Comment The comment of that person.
+	Comment   *string    `json:"comment"`
+	CreatedAt time.Time  `json:"created_at"`
+	DecidedAt *time.Time `json:"decided_at"`
+
+	// DecidedBy The person who accepted, declined or took it back.
+	DecidedBy *User `json:"decided_by"`
+
+	// Detail Why it was refused or failed.
+	Detail *string            `json:"detail"`
+	Id     openapi_types.UUID `json:"id"`
+
+	// Key One row of the authority. `tasks`: create a task, comment, change title, description, priority,
+	// dependencies, target release. `triage`: approve or reject at the approval a task of a person
+	// skips. `plan`: approve or reject at every other approval. `answers`: answer questions. `pass_on`:
+	// pass an item to a person. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
+	// stop a run. `step_settings`: time limit and account of an agent step. `limits`: raise or remove
+	// a limit of a task or a budget. `confirm_action`: confirm a step a person has to act on.
+	Key OrchestratorKey `json:"key"`
+
+	// Operation The operationId of the request.
+	//
+	// Example: respondToTask
+	Operation string `json:"operation"`
+
+	// Reason Untrusted text of the orchestrator.
+	Reason string `json:"reason"`
+
+	// Request The body of the request. Its text comes from the orchestrator and is untrusted.
+	Request    map[string]any             `json:"request"`
+	Result     *map[string]any            `json:"result"`
+	RunId      *openapi_types.UUID        `json:"run_id"`
+	Source     OrchestratorLogEntrySource `json:"source"`
+	State      OrchestratorEntryState     `json:"state"`
+	TakeBack   OrchestratorTakeBack       `json:"take_back"`
+	Task       *OrchestratorTaskRef       `json:"task"`
+	WorkflowId *openapi_types.UUID        `json:"workflow_id"`
+}
+
+// OrchestratorLogEntrySource defines model for OrchestratorLogEntry.Source.
+type OrchestratorLogEntrySource string
+
+// OrchestratorLogList defines model for OrchestratorLogList.
+type OrchestratorLogList struct {
+	Items      []OrchestratorLogEntry `json:"items"`
+	NextCursor *string                `json:"next_cursor"`
+}
+
+// OrchestratorMode `off`: everything goes to a person. `external`: a session outside acts with the token of the
+// orchestrator. `built-in`: the server runs it itself. No server offers it yet.
+type OrchestratorMode string
+
+// OrchestratorTakeBack defines model for OrchestratorTakeBack.
+type OrchestratorTakeBack struct {
+	CommentRequired bool `json:"comment_required"`
+
+	// ConfirmRequired A run of the task has started.
+	ConfirmRequired bool `json:"confirm_required"`
+	Possible        bool `json:"possible"`
+
+	// Reason Why not. `not_done`: the entry is not done. `no_way_back`: an action of this kind stays.
+	// `task_finished`: the task is done or canceled. `task_in_backlog`: start the task first.
+	// `merged`: the pull request was merged since. `step_not_agent`: the step to go back to is
+	// no agent step.
+	Reason *OrchestratorTakeBackReason `json:"reason"`
+}
+
+// OrchestratorTakeBackReason Why not. `not_done`: the entry is not done. `no_way_back`: an action of this kind stays.
+// `task_finished`: the task is done or canceled. `task_in_backlog`: start the task first.
+// `merged`: the pull request was merged since. `step_not_agent`: the step to go back to is
+// no agent step.
+type OrchestratorTakeBackReason string
+
+// OrchestratorTakeBackRequest defines model for OrchestratorTakeBackRequest.
+type OrchestratorTakeBackRequest struct {
+	Comment *string `json:"comment,omitempty"`
+	Confirm *bool   `json:"confirm,omitempty"`
+}
+
+// OrchestratorTaskRef defines model for OrchestratorTaskRef.
+type OrchestratorTaskRef struct {
+	Id        openapi_types.UUID `json:"id"`
+	Number    int                `json:"number"`
+	ProjectId openapi_types.UUID `json:"project_id"`
+	Title     string             `json:"title"`
+}
+
+// OrchestratorToken defines model for OrchestratorToken.
+type OrchestratorToken struct {
+	CreatedAt time.Time `json:"created_at"`
+
+	// CreatedBy The GitHub login of the person who made it.
+	//
+	// Example: octocat
+	CreatedBy  string     `json:"created_by"`
+	LastUsedAt *time.Time `json:"last_used_at"`
+}
+
+// OrchestratorTokenCreated defines model for OrchestratorTokenCreated.
+type OrchestratorTokenCreated struct {
+	OrchestratorToken OrchestratorToken `json:"orchestrator_token"`
+
+	// Token Example: wko_…
+	Token string `json:"token"`
+}
+
+// OrchestratorUpdate defines model for OrchestratorUpdate.
+type OrchestratorUpdate struct {
+	Authority *[]struct {
+		// Key One row of the authority. `tasks`: create a task, comment, change title, description, priority,
+		// dependencies, target release. `triage`: approve or reject at the approval a task of a person
+		// skips. `plan`: approve or reject at every other approval. `answers`: answer questions. `pass_on`:
+		// pass an item to a person. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
+		// stop a run. `step_settings`: time limit and account of an agent step. `limits`: raise or remove
+		// a limit of a task or a budget. `confirm_action`: confirm a step a person has to act on.
+		Key OrchestratorKey `json:"key"`
+
+		// Mode `alone`: it acts. `ask`: it proposes and a person accepts. `never`: refused.
+		Mode OrchestratorAuthorityMode `json:"mode"`
+	} `json:"authority,omitempty"`
+
+	// Mode `off`: everything goes to a person. `external`: a session outside acts with the token of the
+	// orchestrator. `built-in`: the server runs it itself. No server offers it yet.
+	Mode *OrchestratorMode `json:"mode,omitempty"`
+}
 
 // Outcome Where a task goes when a step ends with this outcome.
 type Outcome struct {
@@ -6217,6 +6570,7 @@ type Task struct {
 	// CreatedBy `user`: a person, also one who accepted an incoming item. `agent`: an
 	// agent step of another task, through `new_tasks` or `suggestions`.
 	// `source`: an incoming item whose rule started it by itself.
+	// `orchestrator`: the orchestrator.
 	CreatedBy TaskCreator `json:"created_by"`
 
 	// CurrentRunId The live run, for the link to the terminal.
@@ -6436,6 +6790,7 @@ type TaskCreateState string
 // TaskCreator `user`: a person, also one who accepted an incoming item. `agent`: an
 // agent step of another task, through `new_tasks` or `suggestions`.
 // `source`: an incoming item whose rule started it by itself.
+// `orchestrator`: the orchestrator.
 type TaskCreator string
 
 // TaskDependency One task of a dependency. The task that depends on it starts by itself
@@ -6627,6 +6982,7 @@ type TaskSummary struct {
 	// CreatedBy `user`: a person, also one who accepted an incoming item. `agent`: an
 	// agent step of another task, through `new_tasks` or `suggestions`.
 	// `source`: an incoming item whose rule started it by itself.
+	// `orchestrator`: the orchestrator.
 	CreatedBy TaskCreator `json:"created_by"`
 
 	// CurrentRunId The live run, for the link to the terminal.
@@ -7116,6 +7472,12 @@ type Limit = int
 // MessageId defines model for MessageId.
 type MessageId = openapi_types.UUID
 
+// OrchestratorEntryId defines model for OrchestratorEntryId.
+type OrchestratorEntryId = openapi_types.UUID
+
+// OrchestratorReason defines model for OrchestratorReason.
+type OrchestratorReason = string
+
 // ProjectId defines model for ProjectId.
 type ProjectId = openapi_types.UUID
 
@@ -7145,6 +7507,9 @@ type TaskId = openapi_types.UUID
 
 // WorkflowId defines model for WorkflowId.
 type WorkflowId = openapi_types.UUID
+
+// OrchestratorProposed defines model for OrchestratorProposed.
+type OrchestratorProposed = OrchestratorLogEntry
 
 // GetActivityReadingParams defines parameters for GetActivityReading.
 type GetActivityReadingParams struct {
@@ -7220,6 +7585,13 @@ type StartGithubLoginParams struct {
 // ReplaceBudgetsJSONBody defines body for ReplaceBudgets for application/json ContentType.
 type ReplaceBudgetsJSONBody = []BudgetUpdate
 
+// ReplaceBudgetsParams defines parameters for ReplaceBudgets.
+type ReplaceBudgetsParams struct {
+	// WindkraftReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+	// orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+	WindkraftReason *OrchestratorReason `json:"Windkraft-Reason,omitempty"`
+}
+
 // ListHostsParams defines parameters for ListHosts.
 type ListHostsParams struct {
 	// Limit Page size.
@@ -7281,6 +7653,18 @@ type ListMessagesParams struct {
 
 	// Cursor The `next_cursor` of the page before.
 	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// ListOrchestratorLogParams defines parameters for ListOrchestratorLog.
+type ListOrchestratorLogParams struct {
+	// Limit Page size.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor The `next_cursor` of the page before.
+	Cursor *Cursor                 `form:"cursor,omitempty" json:"cursor,omitempty"`
+	State  *OrchestratorEntryState `form:"state,omitempty" json:"state,omitempty"`
+	Key    *OrchestratorKey        `form:"key,omitempty" json:"key,omitempty"`
+	TaskId *openapi_types.UUID     `form:"task_id,omitempty" json:"task_id,omitempty"`
 }
 
 // ListProjectsParams defines parameters for ListProjects.
@@ -7469,6 +7853,13 @@ type GetRunRecordingParams struct {
 	Offset *int64 `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
+// StopRunParams defines parameters for StopRun.
+type StopRunParams struct {
+	// WindkraftReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+	// orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+	WindkraftReason *OrchestratorReason `json:"Windkraft-Reason,omitempty"`
+}
+
 // ListSessionsParams defines parameters for ListSessions.
 type ListSessionsParams struct {
 	// Limit Page size.
@@ -7529,6 +7920,13 @@ type ListTasksParams struct {
 	Release *TargetRelease `form:"release,omitempty" json:"release,omitempty"`
 }
 
+// CreateTaskParams defines parameters for CreateTask.
+type CreateTaskParams struct {
+	// WindkraftReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+	// orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+	WindkraftReason *OrchestratorReason `json:"Windkraft-Reason,omitempty"`
+}
+
 // ListSimilarTasksParams defines parameters for ListSimilarTasks.
 type ListSimilarTasksParams struct {
 	Title string `form:"title" json:"title"`
@@ -7540,6 +7938,27 @@ type ListSimilarTasksParams struct {
 	Closed *bool `form:"closed,omitempty" json:"closed,omitempty"`
 }
 
+// SetTargetReleaseParams defines parameters for SetTargetRelease.
+type SetTargetReleaseParams struct {
+	// WindkraftReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+	// orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+	WindkraftReason *OrchestratorReason `json:"Windkraft-Reason,omitempty"`
+}
+
+// UpdateTaskParams defines parameters for UpdateTask.
+type UpdateTaskParams struct {
+	// WindkraftReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+	// orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+	WindkraftReason *OrchestratorReason `json:"Windkraft-Reason,omitempty"`
+}
+
+// CancelTaskParams defines parameters for CancelTask.
+type CancelTaskParams struct {
+	// WindkraftReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+	// orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+	WindkraftReason *OrchestratorReason `json:"Windkraft-Reason,omitempty"`
+}
+
 // ListCommentsParams defines parameters for ListComments.
 type ListCommentsParams struct {
 	// Limit Page size.
@@ -7547,6 +7966,55 @@ type ListCommentsParams struct {
 
 	// Cursor The `next_cursor` of the page before.
 	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// CreateCommentParams defines parameters for CreateComment.
+type CreateCommentParams struct {
+	// WindkraftReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+	// orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+	WindkraftReason *OrchestratorReason `json:"Windkraft-Reason,omitempty"`
+}
+
+// EscalateTaskParams defines parameters for EscalateTask.
+type EscalateTaskParams struct {
+	// WindkraftReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+	// orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+	WindkraftReason *OrchestratorReason `json:"Windkraft-Reason,omitempty"`
+}
+
+// MoveTaskParams defines parameters for MoveTask.
+type MoveTaskParams struct {
+	// WindkraftReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+	// orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+	WindkraftReason *OrchestratorReason `json:"Windkraft-Reason,omitempty"`
+}
+
+// RebindTaskParams defines parameters for RebindTask.
+type RebindTaskParams struct {
+	// WindkraftReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+	// orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+	WindkraftReason *OrchestratorReason `json:"Windkraft-Reason,omitempty"`
+}
+
+// RespondToTaskParams defines parameters for RespondToTask.
+type RespondToTaskParams struct {
+	// WindkraftReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+	// orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+	WindkraftReason *OrchestratorReason `json:"Windkraft-Reason,omitempty"`
+}
+
+// RetryTaskParams defines parameters for RetryTask.
+type RetryTaskParams struct {
+	// WindkraftReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+	// orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+	WindkraftReason *OrchestratorReason `json:"Windkraft-Reason,omitempty"`
+}
+
+// StartTaskAnywayParams defines parameters for StartTaskAnyway.
+type StartTaskAnywayParams struct {
+	// WindkraftReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+	// orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+	WindkraftReason *OrchestratorReason `json:"Windkraft-Reason,omitempty"`
 }
 
 // GetUsageParams defines parameters for GetUsage.
@@ -7599,6 +8067,13 @@ type ListWorkflowsParams struct {
 	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
+// ReplaceWorkflowParams defines parameters for ReplaceWorkflow.
+type ReplaceWorkflowParams struct {
+	// WindkraftReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+	// orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+	WindkraftReason *OrchestratorReason `json:"Windkraft-Reason,omitempty"`
+}
+
 // ReplaceBudgetsJSONRequestBody defines body for ReplaceBudgets for application/json ContentType.
 type ReplaceBudgetsJSONRequestBody = ReplaceBudgetsJSONBody
 
@@ -7643,6 +8118,15 @@ type PutMyWebhookJSONRequestBody = WebhookPut
 
 // PostMessageJSONRequestBody defines body for PostMessage for application/json ContentType.
 type PostMessageJSONRequestBody = CreateMessage
+
+// UpdateOrchestratorJSONRequestBody defines body for UpdateOrchestrator for application/json ContentType.
+type UpdateOrchestratorJSONRequestBody = OrchestratorUpdate
+
+// DeclineOrchestratorProposalJSONRequestBody defines body for DeclineOrchestratorProposal for application/json ContentType.
+type DeclineOrchestratorProposalJSONRequestBody = OrchestratorDecline
+
+// TakeBackOrchestratorActionJSONRequestBody defines body for TakeBackOrchestratorAction for application/json ContentType.
+type TakeBackOrchestratorActionJSONRequestBody = OrchestratorTakeBackRequest
 
 // CreateProjectJSONRequestBody defines body for CreateProject for application/json ContentType.
 type CreateProjectJSONRequestBody = ProjectCreate
@@ -7750,7 +8234,7 @@ type ServerInterface interface {
 	ListBudgets(w http.ResponseWriter, r *http.Request)
 	// ReplaceBudgets Replace the budgets of the accounts
 	// (PUT /budgets)
-	ReplaceBudgets(w http.ResponseWriter, r *http.Request)
+	ReplaceBudgets(w http.ResponseWriter, r *http.Request, params ReplaceBudgetsParams)
 	// EnrollHost Exchange the token of a command for the token of the host
 	// (POST /host-enrollments)
 	EnrollHost(w http.ResponseWriter, r *http.Request)
@@ -7880,6 +8364,30 @@ type ServerInterface interface {
 	// RetryMessage Sort a message again
 	// (POST /messages/{message_id}/retry)
 	RetryMessage(w http.ResponseWriter, r *http.Request, messageId MessageId)
+	// GetOrchestrator Get the orchestrator
+	// (GET /orchestrator)
+	GetOrchestrator(w http.ResponseWriter, r *http.Request)
+	// UpdateOrchestrator Change the mode and the authority
+	// (PATCH /orchestrator)
+	UpdateOrchestrator(w http.ResponseWriter, r *http.Request)
+	// ListOrchestratorLog List what the orchestrator did
+	// (GET /orchestrator/log)
+	ListOrchestratorLog(w http.ResponseWriter, r *http.Request, params ListOrchestratorLogParams)
+	// AcceptOrchestratorProposal Accept a proposal
+	// (POST /orchestrator/log/{entry_id}/accept)
+	AcceptOrchestratorProposal(w http.ResponseWriter, r *http.Request, entryId OrchestratorEntryId)
+	// DeclineOrchestratorProposal Decline a proposal
+	// (POST /orchestrator/log/{entry_id}/decline)
+	DeclineOrchestratorProposal(w http.ResponseWriter, r *http.Request, entryId OrchestratorEntryId)
+	// TakeBackOrchestratorAction Take an action back
+	// (POST /orchestrator/log/{entry_id}/take-back)
+	TakeBackOrchestratorAction(w http.ResponseWriter, r *http.Request, entryId OrchestratorEntryId)
+	// DeleteOrchestratorToken Revoke the token of the orchestrator
+	// (DELETE /orchestrator/token)
+	DeleteOrchestratorToken(w http.ResponseWriter, r *http.Request)
+	// CreateOrchestratorToken Make the token of the orchestrator
+	// (POST /orchestrator/token)
+	CreateOrchestratorToken(w http.ResponseWriter, r *http.Request)
 	// ListProjects List projects
 	// (GET /projects)
 	ListProjects(w http.ResponseWriter, r *http.Request, params ListProjectsParams)
@@ -7996,7 +8504,7 @@ type ServerInterface interface {
 	GetRunRecording(w http.ResponseWriter, r *http.Request, runId RunId, params GetRunRecordingParams)
 	// StopRun Stop a run
 	// (POST /runs/{run_id}/stop)
-	StopRun(w http.ResponseWriter, r *http.Request, runId RunId)
+	StopRun(w http.ResponseWriter, r *http.Request, runId RunId, params StopRunParams)
 	// GetScheduler State of the scheduler
 	// (GET /scheduler)
 	GetScheduler(w http.ResponseWriter, r *http.Request)
@@ -8035,19 +8543,19 @@ type ServerInterface interface {
 	ListTasks(w http.ResponseWriter, r *http.Request, params ListTasksParams)
 	// CreateTask Create a task
 	// (POST /tasks)
-	CreateTask(w http.ResponseWriter, r *http.Request)
+	CreateTask(w http.ResponseWriter, r *http.Request, params CreateTaskParams)
 	// ListSimilarTasks List open tasks with a similar title
 	// (GET /tasks/similar)
 	ListSimilarTasks(w http.ResponseWriter, r *http.Request, params ListSimilarTasksParams)
 	// SetTargetRelease Set or clear the target release of tasks
 	// (POST /tasks/target-release)
-	SetTargetRelease(w http.ResponseWriter, r *http.Request)
+	SetTargetRelease(w http.ResponseWriter, r *http.Request, params SetTargetReleaseParams)
 	// GetTask Get a task
 	// (GET /tasks/{task_id})
 	GetTask(w http.ResponseWriter, r *http.Request, taskId TaskId)
 	// UpdateTask Change a task
 	// (PATCH /tasks/{task_id})
-	UpdateTask(w http.ResponseWriter, r *http.Request, taskId TaskId)
+	UpdateTask(w http.ResponseWriter, r *http.Request, taskId TaskId, params UpdateTaskParams)
 	// AcknowledgeTask Mark a finished task as seen
 	// (POST /tasks/{task_id}/acknowledge)
 	AcknowledgeTask(w http.ResponseWriter, r *http.Request, taskId TaskId)
@@ -8056,40 +8564,40 @@ type ServerInterface interface {
 	ActivateTask(w http.ResponseWriter, r *http.Request, taskId TaskId)
 	// CancelTask Cancel a task
 	// (POST /tasks/{task_id}/cancel)
-	CancelTask(w http.ResponseWriter, r *http.Request, taskId TaskId)
+	CancelTask(w http.ResponseWriter, r *http.Request, taskId TaskId, params CancelTaskParams)
 	// ListComments List the comments of a task
 	// (GET /tasks/{task_id}/comments)
 	ListComments(w http.ResponseWriter, r *http.Request, taskId TaskId, params ListCommentsParams)
 	// CreateComment Comment on a task
 	// (POST /tasks/{task_id}/comments)
-	CreateComment(w http.ResponseWriter, r *http.Request, taskId TaskId)
+	CreateComment(w http.ResponseWriter, r *http.Request, taskId TaskId, params CreateCommentParams)
 	// DeferTask Move a task to the backlog
 	// (POST /tasks/{task_id}/defer)
 	DeferTask(w http.ResponseWriter, r *http.Request, taskId TaskId)
 	// EscalateTask Send an operator inbox item to the owner
 	// (POST /tasks/{task_id}/escalate)
-	EscalateTask(w http.ResponseWriter, r *http.Request, taskId TaskId)
+	EscalateTask(w http.ResponseWriter, r *http.Request, taskId TaskId, params EscalateTaskParams)
 	// MoveTask Put a task on another step
 	// (POST /tasks/{task_id}/move)
-	MoveTask(w http.ResponseWriter, r *http.Request, taskId TaskId)
+	MoveTask(w http.ResponseWriter, r *http.Request, taskId TaskId, params MoveTaskParams)
 	// RebindTask Move a task to another runner
 	// (POST /tasks/{task_id}/rebind)
-	RebindTask(w http.ResponseWriter, r *http.Request, taskId TaskId)
+	RebindTask(w http.ResponseWriter, r *http.Request, taskId TaskId, params RebindTaskParams)
 	// ReopenTask Reopen a canceled task
 	// (POST /tasks/{task_id}/reopen)
 	ReopenTask(w http.ResponseWriter, r *http.Request, taskId TaskId)
 	// RespondToTask Answer the human step a task waits on
 	// (POST /tasks/{task_id}/respond)
-	RespondToTask(w http.ResponseWriter, r *http.Request, taskId TaskId)
+	RespondToTask(w http.ResponseWriter, r *http.Request, taskId TaskId, params RespondToTaskParams)
 	// RetryTask Run the current step again
 	// (POST /tasks/{task_id}/retry)
-	RetryTask(w http.ResponseWriter, r *http.Request, taskId TaskId)
+	RetryTask(w http.ResponseWriter, r *http.Request, taskId TaskId, params RetryTaskParams)
 	// GetTaskRounds Get the rounds of a task
 	// (GET /tasks/{task_id}/rounds)
 	GetTaskRounds(w http.ResponseWriter, r *http.Request, taskId TaskId)
 	// StartTaskAnyway Start a task although its dependencies are open
 	// (POST /tasks/{task_id}/start-anyway)
-	StartTaskAnyway(w http.ResponseWriter, r *http.Request, taskId TaskId)
+	StartTaskAnyway(w http.ResponseWriter, r *http.Request, taskId TaskId, params StartTaskAnywayParams)
 	// GetTaskUsage Get the usage of a task
 	// (GET /tasks/{task_id}/usage)
 	GetTaskUsage(w http.ResponseWriter, r *http.Request, taskId TaskId)
@@ -8116,7 +8624,7 @@ type ServerInterface interface {
 	GetWorkflow(w http.ResponseWriter, r *http.Request, workflowId WorkflowId)
 	// ReplaceWorkflow Replace a workflow
 	// (PUT /workflows/{workflow_id})
-	ReplaceWorkflow(w http.ResponseWriter, r *http.Request, workflowId WorkflowId)
+	ReplaceWorkflow(w http.ResponseWriter, r *http.Request, workflowId WorkflowId, params ReplaceWorkflowParams)
 	// CompareWorkflow Compare a copy with its built-in workflow
 	// (GET /workflows/{workflow_id}/compare)
 	CompareWorkflow(w http.ResponseWriter, r *http.Request, workflowId WorkflowId)
@@ -8525,8 +9033,35 @@ func (siw *ServerInterfaceWrapper) ListBudgets(w http.ResponseWriter, r *http.Re
 // ReplaceBudgets operation middleware
 func (siw *ServerInterfaceWrapper) ReplaceBudgets(w http.ResponseWriter, r *http.Request) {
 
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ReplaceBudgetsParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Windkraft-Reason" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Reason")]; found {
+		var WindkraftReason OrchestratorReason
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Reason", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Reason", valueList[0], &WindkraftReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Reason", Err: err})
+			return
+		}
+
+		params.WindkraftReason = &WindkraftReason
+
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ReplaceBudgets(w, r)
+		siw.Handler.ReplaceBudgets(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -9621,6 +10156,225 @@ func (siw *ServerInterfaceWrapper) RetryMessage(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RetryMessage(w, r, messageId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetOrchestrator operation middleware
+func (siw *ServerInterfaceWrapper) GetOrchestrator(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetOrchestrator(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateOrchestrator operation middleware
+func (siw *ServerInterfaceWrapper) UpdateOrchestrator(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateOrchestrator(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListOrchestratorLog operation middleware
+func (siw *ServerInterfaceWrapper) ListOrchestratorLog(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListOrchestratorLogParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "state" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "state", r.URL.Query(), &params.State, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "state"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "state", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "key" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "key", r.URL.Query(), &params.Key, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "key"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "key", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "task_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "task_id", r.URL.Query(), &params.TaskId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "task_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "task_id", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListOrchestratorLog(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AcceptOrchestratorProposal operation middleware
+func (siw *ServerInterfaceWrapper) AcceptOrchestratorProposal(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "entry_id" -------------
+	var entryId OrchestratorEntryId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "entry_id", r.PathValue("entry_id"), &entryId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "entry_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AcceptOrchestratorProposal(w, r, entryId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeclineOrchestratorProposal operation middleware
+func (siw *ServerInterfaceWrapper) DeclineOrchestratorProposal(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "entry_id" -------------
+	var entryId OrchestratorEntryId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "entry_id", r.PathValue("entry_id"), &entryId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "entry_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeclineOrchestratorProposal(w, r, entryId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// TakeBackOrchestratorAction operation middleware
+func (siw *ServerInterfaceWrapper) TakeBackOrchestratorAction(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "entry_id" -------------
+	var entryId OrchestratorEntryId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "entry_id", r.PathValue("entry_id"), &entryId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "entry_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.TakeBackOrchestratorAction(w, r, entryId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteOrchestratorToken operation middleware
+func (siw *ServerInterfaceWrapper) DeleteOrchestratorToken(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteOrchestratorToken(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateOrchestratorToken operation middleware
+func (siw *ServerInterfaceWrapper) CreateOrchestratorToken(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateOrchestratorToken(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -11115,8 +11869,32 @@ func (siw *ServerInterfaceWrapper) StopRun(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params StopRunParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Windkraft-Reason" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Reason")]; found {
+		var WindkraftReason OrchestratorReason
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Reason", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Reason", valueList[0], &WindkraftReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Reason", Err: err})
+			return
+		}
+
+		params.WindkraftReason = &WindkraftReason
+
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.StopRun(w, r, runId)
+		siw.Handler.StopRun(w, r, runId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -11597,8 +12375,35 @@ func (siw *ServerInterfaceWrapper) ListTasks(w http.ResponseWriter, r *http.Requ
 // CreateTask operation middleware
 func (siw *ServerInterfaceWrapper) CreateTask(w http.ResponseWriter, r *http.Request) {
 
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateTaskParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Windkraft-Reason" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Reason")]; found {
+		var WindkraftReason OrchestratorReason
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Reason", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Reason", valueList[0], &WindkraftReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Reason", Err: err})
+			return
+		}
+
+		params.WindkraftReason = &WindkraftReason
+
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.CreateTask(w, r)
+		siw.Handler.CreateTask(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -11670,8 +12475,35 @@ func (siw *ServerInterfaceWrapper) ListSimilarTasks(w http.ResponseWriter, r *ht
 // SetTargetRelease operation middleware
 func (siw *ServerInterfaceWrapper) SetTargetRelease(w http.ResponseWriter, r *http.Request) {
 
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params SetTargetReleaseParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Windkraft-Reason" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Reason")]; found {
+		var WindkraftReason OrchestratorReason
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Reason", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Reason", valueList[0], &WindkraftReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Reason", Err: err})
+			return
+		}
+
+		params.WindkraftReason = &WindkraftReason
+
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.SetTargetRelease(w, r)
+		siw.Handler.SetTargetRelease(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -11722,8 +12554,32 @@ func (siw *ServerInterfaceWrapper) UpdateTask(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UpdateTaskParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Windkraft-Reason" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Reason")]; found {
+		var WindkraftReason OrchestratorReason
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Reason", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Reason", valueList[0], &WindkraftReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Reason", Err: err})
+			return
+		}
+
+		params.WindkraftReason = &WindkraftReason
+
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.UpdateTask(w, r, taskId)
+		siw.Handler.UpdateTask(w, r, taskId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -11800,8 +12656,32 @@ func (siw *ServerInterfaceWrapper) CancelTask(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CancelTaskParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Windkraft-Reason" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Reason")]; found {
+		var WindkraftReason OrchestratorReason
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Reason", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Reason", valueList[0], &WindkraftReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Reason", Err: err})
+			return
+		}
+
+		params.WindkraftReason = &WindkraftReason
+
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.CancelTask(w, r, taskId)
+		siw.Handler.CancelTask(w, r, taskId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -11881,8 +12761,32 @@ func (siw *ServerInterfaceWrapper) CreateComment(w http.ResponseWriter, r *http.
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateCommentParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Windkraft-Reason" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Reason")]; found {
+		var WindkraftReason OrchestratorReason
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Reason", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Reason", valueList[0], &WindkraftReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Reason", Err: err})
+			return
+		}
+
+		params.WindkraftReason = &WindkraftReason
+
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.CreateComment(w, r, taskId)
+		siw.Handler.CreateComment(w, r, taskId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -11933,8 +12837,32 @@ func (siw *ServerInterfaceWrapper) EscalateTask(w http.ResponseWriter, r *http.R
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params EscalateTaskParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Windkraft-Reason" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Reason")]; found {
+		var WindkraftReason OrchestratorReason
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Reason", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Reason", valueList[0], &WindkraftReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Reason", Err: err})
+			return
+		}
+
+		params.WindkraftReason = &WindkraftReason
+
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.EscalateTask(w, r, taskId)
+		siw.Handler.EscalateTask(w, r, taskId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -11959,8 +12887,32 @@ func (siw *ServerInterfaceWrapper) MoveTask(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params MoveTaskParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Windkraft-Reason" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Reason")]; found {
+		var WindkraftReason OrchestratorReason
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Reason", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Reason", valueList[0], &WindkraftReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Reason", Err: err})
+			return
+		}
+
+		params.WindkraftReason = &WindkraftReason
+
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.MoveTask(w, r, taskId)
+		siw.Handler.MoveTask(w, r, taskId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -11985,8 +12937,32 @@ func (siw *ServerInterfaceWrapper) RebindTask(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RebindTaskParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Windkraft-Reason" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Reason")]; found {
+		var WindkraftReason OrchestratorReason
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Reason", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Reason", valueList[0], &WindkraftReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Reason", Err: err})
+			return
+		}
+
+		params.WindkraftReason = &WindkraftReason
+
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.RebindTask(w, r, taskId)
+		siw.Handler.RebindTask(w, r, taskId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -12037,8 +13013,32 @@ func (siw *ServerInterfaceWrapper) RespondToTask(w http.ResponseWriter, r *http.
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RespondToTaskParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Windkraft-Reason" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Reason")]; found {
+		var WindkraftReason OrchestratorReason
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Reason", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Reason", valueList[0], &WindkraftReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Reason", Err: err})
+			return
+		}
+
+		params.WindkraftReason = &WindkraftReason
+
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.RespondToTask(w, r, taskId)
+		siw.Handler.RespondToTask(w, r, taskId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -12063,8 +13063,32 @@ func (siw *ServerInterfaceWrapper) RetryTask(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RetryTaskParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Windkraft-Reason" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Reason")]; found {
+		var WindkraftReason OrchestratorReason
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Reason", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Reason", valueList[0], &WindkraftReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Reason", Err: err})
+			return
+		}
+
+		params.WindkraftReason = &WindkraftReason
+
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.RetryTask(w, r, taskId)
+		siw.Handler.RetryTask(w, r, taskId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -12115,8 +13139,32 @@ func (siw *ServerInterfaceWrapper) StartTaskAnyway(w http.ResponseWriter, r *htt
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params StartTaskAnywayParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Windkraft-Reason" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Reason")]; found {
+		var WindkraftReason OrchestratorReason
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Reason", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Reason", valueList[0], &WindkraftReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Reason", Err: err})
+			return
+		}
+
+		params.WindkraftReason = &WindkraftReason
+
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.StartTaskAnyway(w, r, taskId)
+		siw.Handler.StartTaskAnyway(w, r, taskId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -12476,8 +13524,32 @@ func (siw *ServerInterfaceWrapper) ReplaceWorkflow(w http.ResponseWriter, r *htt
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ReplaceWorkflowParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Windkraft-Reason" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Reason")]; found {
+		var WindkraftReason OrchestratorReason
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Reason", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Reason", valueList[0], &WindkraftReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Reason", Err: err})
+			return
+		}
+
+		params.WindkraftReason = &WindkraftReason
+
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ReplaceWorkflow(w, r, workflowId)
+		siw.Handler.ReplaceWorkflow(w, r, workflowId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -12855,9 +13927,19 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/incoming", wrapper.ListIncomingItems)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/incoming/{item_id}/accept", wrapper.AcceptIncomingItem)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/incoming/{item_id}/ignore", wrapper.IgnoreIncomingItem)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/orchestrator", wrapper.GetOrchestrator)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/orchestrator", wrapper.UpdateOrchestrator)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/orchestrator/token", wrapper.DeleteOrchestratorToken)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/orchestrator/token", wrapper.CreateOrchestratorToken)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/orchestrator/log", wrapper.ListOrchestratorLog)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/orchestrator/log/{entry_id}/accept", wrapper.AcceptOrchestratorProposal)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/orchestrator/log/{entry_id}/decline", wrapper.DeclineOrchestratorProposal)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/orchestrator/log/{entry_id}/take-back", wrapper.TakeBackOrchestratorAction)
 
 	return m
 }
+
+type OrchestratorProposedJSONResponse OrchestratorLogEntry
 
 type ProblemApplicationProblemPlusJSONResponse Problem
 
@@ -13182,7 +14264,8 @@ func (response ListBudgetsdefaultApplicationProblemPlusJSONResponse) VisitListBu
 }
 
 type ReplaceBudgetsRequestObject struct {
-	Body *ReplaceBudgetsJSONRequestBody
+	Params ReplaceBudgetsParams
+	Body   *ReplaceBudgetsJSONRequestBody
 }
 
 type ReplaceBudgetsResponseObject interface {
@@ -13199,6 +14282,22 @@ func (response ReplaceBudgets200JSONResponse) VisitReplaceBudgetsResponse(w http
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReplaceBudgets202JSONResponse struct {
+	OrchestratorProposedJSONResponse
+}
+
+func (response ReplaceBudgets202JSONResponse) VisitReplaceBudgetsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.OrchestratorProposedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -14872,6 +15971,311 @@ func (response RetryMessagedefaultApplicationProblemPlusJSONResponse) VisitRetry
 	return err
 }
 
+type GetOrchestratorRequestObject struct {
+}
+
+type GetOrchestratorResponseObject interface {
+	VisitGetOrchestratorResponse(w http.ResponseWriter) error
+}
+
+type GetOrchestrator200JSONResponse Orchestrator
+
+func (response GetOrchestrator200JSONResponse) VisitGetOrchestratorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOrchestratordefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetOrchestratordefaultApplicationProblemPlusJSONResponse) VisitGetOrchestratorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateOrchestratorRequestObject struct {
+	Body *UpdateOrchestratorJSONRequestBody
+}
+
+type UpdateOrchestratorResponseObject interface {
+	VisitUpdateOrchestratorResponse(w http.ResponseWriter) error
+}
+
+type UpdateOrchestrator200JSONResponse Orchestrator
+
+func (response UpdateOrchestrator200JSONResponse) VisitUpdateOrchestratorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateOrchestratordefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response UpdateOrchestratordefaultApplicationProblemPlusJSONResponse) VisitUpdateOrchestratorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListOrchestratorLogRequestObject struct {
+	Params ListOrchestratorLogParams
+}
+
+type ListOrchestratorLogResponseObject interface {
+	VisitListOrchestratorLogResponse(w http.ResponseWriter) error
+}
+
+type ListOrchestratorLog200JSONResponse OrchestratorLogList
+
+func (response ListOrchestratorLog200JSONResponse) VisitListOrchestratorLogResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListOrchestratorLogdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListOrchestratorLogdefaultApplicationProblemPlusJSONResponse) VisitListOrchestratorLogResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AcceptOrchestratorProposalRequestObject struct {
+	EntryId OrchestratorEntryId `json:"entry_id"`
+}
+
+type AcceptOrchestratorProposalResponseObject interface {
+	VisitAcceptOrchestratorProposalResponse(w http.ResponseWriter) error
+}
+
+type AcceptOrchestratorProposal200JSONResponse OrchestratorLogEntry
+
+func (response AcceptOrchestratorProposal200JSONResponse) VisitAcceptOrchestratorProposalResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AcceptOrchestratorProposaldefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response AcceptOrchestratorProposaldefaultApplicationProblemPlusJSONResponse) VisitAcceptOrchestratorProposalResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeclineOrchestratorProposalRequestObject struct {
+	EntryId OrchestratorEntryId `json:"entry_id"`
+	Body    *DeclineOrchestratorProposalJSONRequestBody
+}
+
+type DeclineOrchestratorProposalResponseObject interface {
+	VisitDeclineOrchestratorProposalResponse(w http.ResponseWriter) error
+}
+
+type DeclineOrchestratorProposal200JSONResponse OrchestratorLogEntry
+
+func (response DeclineOrchestratorProposal200JSONResponse) VisitDeclineOrchestratorProposalResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeclineOrchestratorProposaldefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response DeclineOrchestratorProposaldefaultApplicationProblemPlusJSONResponse) VisitDeclineOrchestratorProposalResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TakeBackOrchestratorActionRequestObject struct {
+	EntryId OrchestratorEntryId `json:"entry_id"`
+	Body    *TakeBackOrchestratorActionJSONRequestBody
+}
+
+type TakeBackOrchestratorActionResponseObject interface {
+	VisitTakeBackOrchestratorActionResponse(w http.ResponseWriter) error
+}
+
+type TakeBackOrchestratorAction200JSONResponse OrchestratorLogEntry
+
+func (response TakeBackOrchestratorAction200JSONResponse) VisitTakeBackOrchestratorActionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TakeBackOrchestratorActiondefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response TakeBackOrchestratorActiondefaultApplicationProblemPlusJSONResponse) VisitTakeBackOrchestratorActionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteOrchestratorTokenRequestObject struct {
+}
+
+type DeleteOrchestratorTokenResponseObject interface {
+	VisitDeleteOrchestratorTokenResponse(w http.ResponseWriter) error
+}
+
+type DeleteOrchestratorToken204Response struct {
+}
+
+func (response DeleteOrchestratorToken204Response) VisitDeleteOrchestratorTokenResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteOrchestratorTokendefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response DeleteOrchestratorTokendefaultApplicationProblemPlusJSONResponse) VisitDeleteOrchestratorTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateOrchestratorTokenRequestObject struct {
+}
+
+type CreateOrchestratorTokenResponseObject interface {
+	VisitCreateOrchestratorTokenResponse(w http.ResponseWriter) error
+}
+
+type CreateOrchestratorToken201JSONResponse OrchestratorTokenCreated
+
+func (response CreateOrchestratorToken201JSONResponse) VisitCreateOrchestratorTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateOrchestratorTokendefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response CreateOrchestratorTokendefaultApplicationProblemPlusJSONResponse) VisitCreateOrchestratorTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListProjectsRequestObject struct {
 	Params ListProjectsParams
 }
@@ -16473,7 +17877,8 @@ func (response GetRunRecordingdefaultApplicationProblemPlusJSONResponse) VisitGe
 }
 
 type StopRunRequestObject struct {
-	RunId RunId `json:"run_id"`
+	RunId  RunId `json:"run_id"`
+	Params StopRunParams
 }
 
 type StopRunResponseObject interface {
@@ -16490,6 +17895,22 @@ func (response StopRun200JSONResponse) VisitStopRunResponse(w http.ResponseWrite
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StopRun202JSONResponse struct {
+	OrchestratorProposedJSONResponse
+}
+
+func (response StopRun202JSONResponse) VisitStopRunResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.OrchestratorProposedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -16973,7 +18394,8 @@ func (response ListTasksdefaultApplicationProblemPlusJSONResponse) VisitListTask
 }
 
 type CreateTaskRequestObject struct {
-	Body *CreateTaskJSONRequestBody
+	Params CreateTaskParams
+	Body   *CreateTaskJSONRequestBody
 }
 
 type CreateTaskResponseObject interface {
@@ -16990,6 +18412,22 @@ func (response CreateTask201JSONResponse) VisitCreateTaskResponse(w http.Respons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTask202JSONResponse struct {
+	OrchestratorProposedJSONResponse
+}
+
+func (response CreateTask202JSONResponse) VisitCreateTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.OrchestratorProposedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -17051,7 +18489,8 @@ func (response ListSimilarTasksdefaultApplicationProblemPlusJSONResponse) VisitL
 }
 
 type SetTargetReleaseRequestObject struct {
-	Body *SetTargetReleaseJSONRequestBody
+	Params SetTargetReleaseParams
+	Body   *SetTargetReleaseJSONRequestBody
 }
 
 type SetTargetReleaseResponseObject interface {
@@ -17068,6 +18507,22 @@ func (response SetTargetRelease200JSONResponse) VisitSetTargetReleaseResponse(w 
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetTargetRelease202JSONResponse struct {
+	OrchestratorProposedJSONResponse
+}
+
+func (response SetTargetRelease202JSONResponse) VisitSetTargetReleaseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.OrchestratorProposedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -17130,6 +18585,7 @@ func (response GetTaskdefaultApplicationProblemPlusJSONResponse) VisitGetTaskRes
 
 type UpdateTaskRequestObject struct {
 	TaskId TaskId `json:"task_id"`
+	Params UpdateTaskParams
 	Body   *UpdateTaskJSONRequestBody
 }
 
@@ -17147,6 +18603,22 @@ func (response UpdateTask200JSONResponse) VisitUpdateTaskResponse(w http.Respons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateTask202JSONResponse struct {
+	OrchestratorProposedJSONResponse
+}
+
+func (response UpdateTask202JSONResponse) VisitUpdateTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.OrchestratorProposedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -17242,6 +18714,7 @@ func (response ActivateTaskdefaultApplicationProblemPlusJSONResponse) VisitActiv
 
 type CancelTaskRequestObject struct {
 	TaskId TaskId `json:"task_id"`
+	Params CancelTaskParams
 	Body   *CancelTaskJSONRequestBody
 }
 
@@ -17259,6 +18732,22 @@ func (response CancelTask200JSONResponse) VisitCancelTaskResponse(w http.Respons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelTask202JSONResponse struct {
+	OrchestratorProposedJSONResponse
+}
+
+func (response CancelTask202JSONResponse) VisitCancelTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.OrchestratorProposedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -17322,6 +18811,7 @@ func (response ListCommentsdefaultApplicationProblemPlusJSONResponse) VisitListC
 
 type CreateCommentRequestObject struct {
 	TaskId TaskId `json:"task_id"`
+	Params CreateCommentParams
 	Body   *CreateCommentJSONRequestBody
 }
 
@@ -17339,6 +18829,22 @@ func (response CreateComment201JSONResponse) VisitCreateCommentResponse(w http.R
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateComment202JSONResponse struct {
+	OrchestratorProposedJSONResponse
+}
+
+func (response CreateComment202JSONResponse) VisitCreateCommentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.OrchestratorProposedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -17401,6 +18907,7 @@ func (response DeferTaskdefaultApplicationProblemPlusJSONResponse) VisitDeferTas
 
 type EscalateTaskRequestObject struct {
 	TaskId TaskId `json:"task_id"`
+	Params EscalateTaskParams
 	Body   *EscalateTaskJSONRequestBody
 }
 
@@ -17418,6 +18925,22 @@ func (response EscalateTask200JSONResponse) VisitEscalateTaskResponse(w http.Res
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EscalateTask202JSONResponse struct {
+	OrchestratorProposedJSONResponse
+}
+
+func (response EscalateTask202JSONResponse) VisitEscalateTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.OrchestratorProposedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -17441,6 +18964,7 @@ func (response EscalateTaskdefaultApplicationProblemPlusJSONResponse) VisitEscal
 
 type MoveTaskRequestObject struct {
 	TaskId TaskId `json:"task_id"`
+	Params MoveTaskParams
 	Body   *MoveTaskJSONRequestBody
 }
 
@@ -17458,6 +18982,22 @@ func (response MoveTask200JSONResponse) VisitMoveTaskResponse(w http.ResponseWri
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MoveTask202JSONResponse struct {
+	OrchestratorProposedJSONResponse
+}
+
+func (response MoveTask202JSONResponse) VisitMoveTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.OrchestratorProposedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -17481,6 +19021,7 @@ func (response MoveTaskdefaultApplicationProblemPlusJSONResponse) VisitMoveTaskR
 
 type RebindTaskRequestObject struct {
 	TaskId TaskId `json:"task_id"`
+	Params RebindTaskParams
 	Body   *RebindTaskJSONRequestBody
 }
 
@@ -17498,6 +19039,22 @@ func (response RebindTask200JSONResponse) VisitRebindTaskResponse(w http.Respons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RebindTask202JSONResponse struct {
+	OrchestratorProposedJSONResponse
+}
+
+func (response RebindTask202JSONResponse) VisitRebindTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.OrchestratorProposedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -17560,6 +19117,7 @@ func (response ReopenTaskdefaultApplicationProblemPlusJSONResponse) VisitReopenT
 
 type RespondToTaskRequestObject struct {
 	TaskId TaskId `json:"task_id"`
+	Params RespondToTaskParams
 	Body   *RespondToTaskJSONRequestBody
 }
 
@@ -17577,6 +19135,22 @@ func (response RespondToTask200JSONResponse) VisitRespondToTaskResponse(w http.R
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RespondToTask202JSONResponse struct {
+	OrchestratorProposedJSONResponse
+}
+
+func (response RespondToTask202JSONResponse) VisitRespondToTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.OrchestratorProposedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -17600,6 +19174,7 @@ func (response RespondToTaskdefaultApplicationProblemPlusJSONResponse) VisitResp
 
 type RetryTaskRequestObject struct {
 	TaskId TaskId `json:"task_id"`
+	Params RetryTaskParams
 }
 
 type RetryTaskResponseObject interface {
@@ -17616,6 +19191,22 @@ func (response RetryTask200JSONResponse) VisitRetryTaskResponse(w http.ResponseW
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RetryTask202JSONResponse struct {
+	OrchestratorProposedJSONResponse
+}
+
+func (response RetryTask202JSONResponse) VisitRetryTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.OrchestratorProposedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -17678,6 +19269,7 @@ func (response GetTaskRoundsdefaultApplicationProblemPlusJSONResponse) VisitGetT
 
 type StartTaskAnywayRequestObject struct {
 	TaskId TaskId `json:"task_id"`
+	Params StartTaskAnywayParams
 }
 
 type StartTaskAnywayResponseObject interface {
@@ -17694,6 +19286,22 @@ func (response StartTaskAnyway200JSONResponse) VisitStartTaskAnywayResponse(w ht
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartTaskAnyway202JSONResponse struct {
+	OrchestratorProposedJSONResponse
+}
+
+func (response StartTaskAnyway202JSONResponse) VisitStartTaskAnywayResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.OrchestratorProposedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -18023,6 +19631,7 @@ func (response GetWorkflowdefaultApplicationProblemPlusJSONResponse) VisitGetWor
 
 type ReplaceWorkflowRequestObject struct {
 	WorkflowId WorkflowId `json:"workflow_id"`
+	Params     ReplaceWorkflowParams
 	Body       *ReplaceWorkflowJSONRequestBody
 }
 
@@ -18040,6 +19649,22 @@ func (response ReplaceWorkflow200JSONResponse) VisitReplaceWorkflowResponse(w ht
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReplaceWorkflow202JSONResponse struct {
+	OrchestratorProposedJSONResponse
+}
+
+func (response ReplaceWorkflow202JSONResponse) VisitReplaceWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.OrchestratorProposedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -18383,6 +20008,30 @@ type StrictServerInterface interface {
 	// RetryMessage Sort a message again
 	// (POST /messages/{message_id}/retry)
 	RetryMessage(ctx context.Context, request RetryMessageRequestObject) (RetryMessageResponseObject, error)
+	// GetOrchestrator Get the orchestrator
+	// (GET /orchestrator)
+	GetOrchestrator(ctx context.Context, request GetOrchestratorRequestObject) (GetOrchestratorResponseObject, error)
+	// UpdateOrchestrator Change the mode and the authority
+	// (PATCH /orchestrator)
+	UpdateOrchestrator(ctx context.Context, request UpdateOrchestratorRequestObject) (UpdateOrchestratorResponseObject, error)
+	// ListOrchestratorLog List what the orchestrator did
+	// (GET /orchestrator/log)
+	ListOrchestratorLog(ctx context.Context, request ListOrchestratorLogRequestObject) (ListOrchestratorLogResponseObject, error)
+	// AcceptOrchestratorProposal Accept a proposal
+	// (POST /orchestrator/log/{entry_id}/accept)
+	AcceptOrchestratorProposal(ctx context.Context, request AcceptOrchestratorProposalRequestObject) (AcceptOrchestratorProposalResponseObject, error)
+	// DeclineOrchestratorProposal Decline a proposal
+	// (POST /orchestrator/log/{entry_id}/decline)
+	DeclineOrchestratorProposal(ctx context.Context, request DeclineOrchestratorProposalRequestObject) (DeclineOrchestratorProposalResponseObject, error)
+	// TakeBackOrchestratorAction Take an action back
+	// (POST /orchestrator/log/{entry_id}/take-back)
+	TakeBackOrchestratorAction(ctx context.Context, request TakeBackOrchestratorActionRequestObject) (TakeBackOrchestratorActionResponseObject, error)
+	// DeleteOrchestratorToken Revoke the token of the orchestrator
+	// (DELETE /orchestrator/token)
+	DeleteOrchestratorToken(ctx context.Context, request DeleteOrchestratorTokenRequestObject) (DeleteOrchestratorTokenResponseObject, error)
+	// CreateOrchestratorToken Make the token of the orchestrator
+	// (POST /orchestrator/token)
+	CreateOrchestratorToken(ctx context.Context, request CreateOrchestratorTokenRequestObject) (CreateOrchestratorTokenResponseObject, error)
 	// ListProjects List projects
 	// (GET /projects)
 	ListProjects(ctx context.Context, request ListProjectsRequestObject) (ListProjectsResponseObject, error)
@@ -18881,8 +20530,10 @@ func (sh *strictHandler) ListBudgets(w http.ResponseWriter, r *http.Request) {
 }
 
 // ReplaceBudgets operation middleware
-func (sh *strictHandler) ReplaceBudgets(w http.ResponseWriter, r *http.Request) {
+func (sh *strictHandler) ReplaceBudgets(w http.ResponseWriter, r *http.Request, params ReplaceBudgetsParams) {
 	var request ReplaceBudgetsRequestObject
+
+	request.Params = params
 
 	var body ReplaceBudgetsJSONRequestBody
 	if err := runtime.BindJSONBody(r, &body); err != nil {
@@ -20096,6 +21747,233 @@ func (sh *strictHandler) RetryMessage(w http.ResponseWriter, r *http.Request, me
 	}
 }
 
+// GetOrchestrator operation middleware
+func (sh *strictHandler) GetOrchestrator(w http.ResponseWriter, r *http.Request) {
+	var request GetOrchestratorRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetOrchestrator(ctx, request.(GetOrchestratorRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetOrchestrator")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetOrchestratorResponseObject); ok {
+		if err := validResponse.VisitGetOrchestratorResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateOrchestrator operation middleware
+func (sh *strictHandler) UpdateOrchestrator(w http.ResponseWriter, r *http.Request) {
+	var request UpdateOrchestratorRequestObject
+
+	var body UpdateOrchestratorJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateOrchestrator(ctx, request.(UpdateOrchestratorRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateOrchestrator")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateOrchestratorResponseObject); ok {
+		if err := validResponse.VisitUpdateOrchestratorResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListOrchestratorLog operation middleware
+func (sh *strictHandler) ListOrchestratorLog(w http.ResponseWriter, r *http.Request, params ListOrchestratorLogParams) {
+	var request ListOrchestratorLogRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListOrchestratorLog(ctx, request.(ListOrchestratorLogRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListOrchestratorLog")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListOrchestratorLogResponseObject); ok {
+		if err := validResponse.VisitListOrchestratorLogResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AcceptOrchestratorProposal operation middleware
+func (sh *strictHandler) AcceptOrchestratorProposal(w http.ResponseWriter, r *http.Request, entryId OrchestratorEntryId) {
+	var request AcceptOrchestratorProposalRequestObject
+
+	request.EntryId = entryId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AcceptOrchestratorProposal(ctx, request.(AcceptOrchestratorProposalRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AcceptOrchestratorProposal")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AcceptOrchestratorProposalResponseObject); ok {
+		if err := validResponse.VisitAcceptOrchestratorProposalResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeclineOrchestratorProposal operation middleware
+func (sh *strictHandler) DeclineOrchestratorProposal(w http.ResponseWriter, r *http.Request, entryId OrchestratorEntryId) {
+	var request DeclineOrchestratorProposalRequestObject
+
+	request.EntryId = entryId
+
+	var body DeclineOrchestratorProposalJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeclineOrchestratorProposal(ctx, request.(DeclineOrchestratorProposalRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeclineOrchestratorProposal")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeclineOrchestratorProposalResponseObject); ok {
+		if err := validResponse.VisitDeclineOrchestratorProposalResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// TakeBackOrchestratorAction operation middleware
+func (sh *strictHandler) TakeBackOrchestratorAction(w http.ResponseWriter, r *http.Request, entryId OrchestratorEntryId) {
+	var request TakeBackOrchestratorActionRequestObject
+
+	request.EntryId = entryId
+
+	var body TakeBackOrchestratorActionJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.TakeBackOrchestratorAction(ctx, request.(TakeBackOrchestratorActionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "TakeBackOrchestratorAction")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(TakeBackOrchestratorActionResponseObject); ok {
+		if err := validResponse.VisitTakeBackOrchestratorActionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteOrchestratorToken operation middleware
+func (sh *strictHandler) DeleteOrchestratorToken(w http.ResponseWriter, r *http.Request) {
+	var request DeleteOrchestratorTokenRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteOrchestratorToken(ctx, request.(DeleteOrchestratorTokenRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteOrchestratorToken")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteOrchestratorTokenResponseObject); ok {
+		if err := validResponse.VisitDeleteOrchestratorTokenResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateOrchestratorToken operation middleware
+func (sh *strictHandler) CreateOrchestratorToken(w http.ResponseWriter, r *http.Request) {
+	var request CreateOrchestratorTokenRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateOrchestratorToken(ctx, request.(CreateOrchestratorTokenRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateOrchestratorToken")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateOrchestratorTokenResponseObject); ok {
+		if err := validResponse.VisitCreateOrchestratorTokenResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListProjects operation middleware
 func (sh *strictHandler) ListProjects(w http.ResponseWriter, r *http.Request, params ListProjectsParams) {
 	var request ListProjectsRequestObject
@@ -21150,10 +23028,11 @@ func (sh *strictHandler) GetRunRecording(w http.ResponseWriter, r *http.Request,
 }
 
 // StopRun operation middleware
-func (sh *strictHandler) StopRun(w http.ResponseWriter, r *http.Request, runId RunId) {
+func (sh *strictHandler) StopRun(w http.ResponseWriter, r *http.Request, runId RunId, params StopRunParams) {
 	var request StopRunRequestObject
 
 	request.RunId = runId
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.StopRun(ctx, request.(StopRunRequestObject))
@@ -21506,8 +23385,10 @@ func (sh *strictHandler) ListTasks(w http.ResponseWriter, r *http.Request, param
 }
 
 // CreateTask operation middleware
-func (sh *strictHandler) CreateTask(w http.ResponseWriter, r *http.Request) {
+func (sh *strictHandler) CreateTask(w http.ResponseWriter, r *http.Request, params CreateTaskParams) {
 	var request CreateTaskRequestObject
+
+	request.Params = params
 
 	var body CreateTaskJSONRequestBody
 	if err := runtime.BindJSONBody(r, &body); err != nil {
@@ -21563,8 +23444,10 @@ func (sh *strictHandler) ListSimilarTasks(w http.ResponseWriter, r *http.Request
 }
 
 // SetTargetRelease operation middleware
-func (sh *strictHandler) SetTargetRelease(w http.ResponseWriter, r *http.Request) {
+func (sh *strictHandler) SetTargetRelease(w http.ResponseWriter, r *http.Request, params SetTargetReleaseParams) {
 	var request SetTargetReleaseRequestObject
+
+	request.Params = params
 
 	var body SetTargetReleaseJSONRequestBody
 	if err := runtime.BindJSONBody(r, &body); err != nil {
@@ -21620,10 +23503,11 @@ func (sh *strictHandler) GetTask(w http.ResponseWriter, r *http.Request, taskId 
 }
 
 // UpdateTask operation middleware
-func (sh *strictHandler) UpdateTask(w http.ResponseWriter, r *http.Request, taskId TaskId) {
+func (sh *strictHandler) UpdateTask(w http.ResponseWriter, r *http.Request, taskId TaskId, params UpdateTaskParams) {
 	var request UpdateTaskRequestObject
 
 	request.TaskId = taskId
+	request.Params = params
 
 	var body UpdateTaskJSONRequestBody
 	if err := runtime.BindJSONBody(r, &body); err != nil {
@@ -21705,10 +23589,11 @@ func (sh *strictHandler) ActivateTask(w http.ResponseWriter, r *http.Request, ta
 }
 
 // CancelTask operation middleware
-func (sh *strictHandler) CancelTask(w http.ResponseWriter, r *http.Request, taskId TaskId) {
+func (sh *strictHandler) CancelTask(w http.ResponseWriter, r *http.Request, taskId TaskId, params CancelTaskParams) {
 	var request CancelTaskRequestObject
 
 	request.TaskId = taskId
+	request.Params = params
 
 	var body CancelTaskJSONRequestBody
 	if err := runtime.BindJSONBody(r, &body); err != nil {
@@ -21768,10 +23653,11 @@ func (sh *strictHandler) ListComments(w http.ResponseWriter, r *http.Request, ta
 }
 
 // CreateComment operation middleware
-func (sh *strictHandler) CreateComment(w http.ResponseWriter, r *http.Request, taskId TaskId) {
+func (sh *strictHandler) CreateComment(w http.ResponseWriter, r *http.Request, taskId TaskId, params CreateCommentParams) {
 	var request CreateCommentRequestObject
 
 	request.TaskId = taskId
+	request.Params = params
 
 	var body CreateCommentJSONRequestBody
 	if err := runtime.BindJSONBody(r, &body); err != nil {
@@ -21827,10 +23713,11 @@ func (sh *strictHandler) DeferTask(w http.ResponseWriter, r *http.Request, taskI
 }
 
 // EscalateTask operation middleware
-func (sh *strictHandler) EscalateTask(w http.ResponseWriter, r *http.Request, taskId TaskId) {
+func (sh *strictHandler) EscalateTask(w http.ResponseWriter, r *http.Request, taskId TaskId, params EscalateTaskParams) {
 	var request EscalateTaskRequestObject
 
 	request.TaskId = taskId
+	request.Params = params
 
 	var body EscalateTaskJSONRequestBody
 	if err := runtime.BindJSONBody(r, &body); err != nil {
@@ -21860,10 +23747,11 @@ func (sh *strictHandler) EscalateTask(w http.ResponseWriter, r *http.Request, ta
 }
 
 // MoveTask operation middleware
-func (sh *strictHandler) MoveTask(w http.ResponseWriter, r *http.Request, taskId TaskId) {
+func (sh *strictHandler) MoveTask(w http.ResponseWriter, r *http.Request, taskId TaskId, params MoveTaskParams) {
 	var request MoveTaskRequestObject
 
 	request.TaskId = taskId
+	request.Params = params
 
 	var body MoveTaskJSONRequestBody
 	if err := runtime.BindJSONBody(r, &body); err != nil {
@@ -21893,10 +23781,11 @@ func (sh *strictHandler) MoveTask(w http.ResponseWriter, r *http.Request, taskId
 }
 
 // RebindTask operation middleware
-func (sh *strictHandler) RebindTask(w http.ResponseWriter, r *http.Request, taskId TaskId) {
+func (sh *strictHandler) RebindTask(w http.ResponseWriter, r *http.Request, taskId TaskId, params RebindTaskParams) {
 	var request RebindTaskRequestObject
 
 	request.TaskId = taskId
+	request.Params = params
 
 	var body RebindTaskJSONRequestBody
 	if err := runtime.BindJSONBody(r, &body); err != nil {
@@ -21952,10 +23841,11 @@ func (sh *strictHandler) ReopenTask(w http.ResponseWriter, r *http.Request, task
 }
 
 // RespondToTask operation middleware
-func (sh *strictHandler) RespondToTask(w http.ResponseWriter, r *http.Request, taskId TaskId) {
+func (sh *strictHandler) RespondToTask(w http.ResponseWriter, r *http.Request, taskId TaskId, params RespondToTaskParams) {
 	var request RespondToTaskRequestObject
 
 	request.TaskId = taskId
+	request.Params = params
 
 	var body RespondToTaskJSONRequestBody
 	if err := runtime.BindJSONBody(r, &body); err != nil {
@@ -21985,10 +23875,11 @@ func (sh *strictHandler) RespondToTask(w http.ResponseWriter, r *http.Request, t
 }
 
 // RetryTask operation middleware
-func (sh *strictHandler) RetryTask(w http.ResponseWriter, r *http.Request, taskId TaskId) {
+func (sh *strictHandler) RetryTask(w http.ResponseWriter, r *http.Request, taskId TaskId, params RetryTaskParams) {
 	var request RetryTaskRequestObject
 
 	request.TaskId = taskId
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.RetryTask(ctx, request.(RetryTaskRequestObject))
@@ -22037,10 +23928,11 @@ func (sh *strictHandler) GetTaskRounds(w http.ResponseWriter, r *http.Request, t
 }
 
 // StartTaskAnyway operation middleware
-func (sh *strictHandler) StartTaskAnyway(w http.ResponseWriter, r *http.Request, taskId TaskId) {
+func (sh *strictHandler) StartTaskAnyway(w http.ResponseWriter, r *http.Request, taskId TaskId, params StartTaskAnywayParams) {
 	var request StartTaskAnywayRequestObject
 
 	request.TaskId = taskId
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.StartTaskAnyway(ctx, request.(StartTaskAnywayRequestObject))
@@ -22276,10 +24168,11 @@ func (sh *strictHandler) GetWorkflow(w http.ResponseWriter, r *http.Request, wor
 }
 
 // ReplaceWorkflow operation middleware
-func (sh *strictHandler) ReplaceWorkflow(w http.ResponseWriter, r *http.Request, workflowId WorkflowId) {
+func (sh *strictHandler) ReplaceWorkflow(w http.ResponseWriter, r *http.Request, workflowId WorkflowId, params ReplaceWorkflowParams) {
 	var request ReplaceWorkflowRequestObject
 
 	request.WorkflowId = workflowId
+	request.Params = params
 
 	var body ReplaceWorkflowJSONRequestBody
 	if err := runtime.BindJSONBody(r, &body); err != nil {

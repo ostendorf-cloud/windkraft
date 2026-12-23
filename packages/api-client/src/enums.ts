@@ -251,6 +251,7 @@ export const eventNames = [
   'initiative',
   'message',
   'incoming',
+  'orchestrator',
   // The server lost events for this client. Read everything again.
   'resync',
 ] as const

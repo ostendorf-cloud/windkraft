@@ -30,7 +30,9 @@ const (
 	KindInitiative Kind = "initiative"
 	KindMessage    Kind = "message"
 	KindIncoming   Kind = "incoming"
-	KindResync     Kind = "resync"
+	// KindOrchestrator: the settings or the log of the orchestrator changed.
+	KindOrchestrator Kind = "orchestrator"
+	KindResync       Kind = "resync"
 )
 
 // Event says that an object changed.

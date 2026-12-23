@@ -368,3 +368,8 @@ JOIN projects p ON p.id = t.project_id
 WHERE t.state = 'needs_attention' AND t.attention_reason = 'limit_reached'
 GROUP BY p.name
 ORDER BY p.name;
+
+-- Holds the budgets until the transaction ends, so a comparison with the stored
+-- list stays true until it is replaced. Reading stays possible.
+-- name: LockAccountBudgets :exec
+LOCK TABLE account_budgets IN EXCLUSIVE MODE;

@@ -232,6 +232,8 @@ tags:
     description: Live updates for the web app.
   - name: runner
     description: The connection a runner keeps to the server.
+  - name: orchestrator
+    description: The orchestrator of the installation, its authority and the log of what it did.
 security:
   - session: []
   - token: []
@@ -508,6 +510,7 @@ paths:
         - session: []
         - token: []
         - run: []
+        - orchestrator: []
       responses:
         "200":
           description: A page of projects.
@@ -544,6 +547,7 @@ paths:
         - session: []
         - token: []
         - run: []
+        - orchestrator: []
       responses:
         "200":
           description: The project.
@@ -604,6 +608,7 @@ paths:
         - session: []
         - token: []
         - run: []
+        - orchestrator: []
       responses:
         "200":
           description: The board.
@@ -664,6 +669,7 @@ paths:
         - session: []
         - token: []
         - run: []
+        - orchestrator: []
       responses:
         "200":
           description: A page of releases.
@@ -690,6 +696,7 @@ paths:
         - session: []
         - token: []
         - run: []
+        - orchestrator: []
       responses:
         "200":
           description: The release.
@@ -750,6 +757,7 @@ paths:
         - session: []
         - token: []
         - run: []
+        - orchestrator: []
       responses:
         "200":
           description: A page of workflows.
@@ -811,6 +819,7 @@ paths:
         - session: []
         - token: []
         - run: []
+        - orchestrator: []
       responses:
         "200":
           description: The workflow.
@@ -831,6 +840,12 @@ paths:
         `needs_attention` with the reason `step_missing`. Send the `version` you
         read. The server answers `conflict` when the workflow changed in
         between.
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
+      parameters:
+        - { $ref: "#/components/parameters/OrchestratorReason" }
       requestBody:
         required: true
         content:
@@ -842,6 +857,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Workflow" }
+        "202": { $ref: "#/components/responses/OrchestratorProposed" }
         default: { $ref: "#/components/responses/Problem" }
     delete:
       tags: [workflows]
@@ -916,6 +932,7 @@ paths:
         - session: []
         - token: []
         - run: []
+        - orchestrator: []
       responses:
         "200":
           description: The revision.
@@ -935,6 +952,7 @@ paths:
         - session: []
         - token: []
         - run: []
+        - orchestrator: []
       responses:
         "200":
           description: The workflow as YAML.
@@ -956,6 +974,7 @@ paths:
         - session: []
         - token: []
         - run: []
+        - orchestrator: []
       responses:
         "200":
           description: A page of runners.
@@ -992,6 +1011,7 @@ paths:
         - session: []
         - token: []
         - run: []
+        - orchestrator: []
       responses:
         "200":
           description: The runner.
@@ -1510,6 +1530,7 @@ paths:
         - session: []
         - token: []
         - run: []
+        - orchestrator: []
       responses:
         "200":
           description: A page of tasks.
@@ -1527,6 +1548,12 @@ paths:
         given. The workflow is the one `workflow_id` names, else the one of the
         project. Set `state` to `backlog` to park it. `activate` makes such a
         task `new`.
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
+      parameters:
+        - { $ref: "#/components/parameters/OrchestratorReason" }
       requestBody:
         required: true
         content:
@@ -1538,6 +1565,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Task" }
+        "202": { $ref: "#/components/responses/OrchestratorProposed" }
         default: { $ref: "#/components/responses/Problem" }
   /tasks/similar:
     get:
@@ -1567,6 +1595,7 @@ paths:
         - session: []
         - token: []
         - run: []
+        - orchestrator: []
       responses:
         "200":
           description: The similar tasks.
@@ -1582,6 +1611,12 @@ paths:
       description: |
         Sets the target release of 1 to 200 tasks in any state, also `done`.
         `null` clears it. An unknown ID changes nothing.
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
+      parameters:
+        - { $ref: "#/components/parameters/OrchestratorReason" }
       requestBody:
         required: true
         content:
@@ -1593,6 +1628,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/TargetReleaseResult" }
+        "202": { $ref: "#/components/responses/OrchestratorProposed" }
         default: { $ref: "#/components/responses/Problem" }
   /tasks/{task_id}:
     parameters:
@@ -1606,6 +1642,7 @@ paths:
         - session: []
         - token: []
         - run: []
+        - orchestrator: []
       responses:
         "200":
           description: The task.
@@ -1623,6 +1660,12 @@ paths:
         also in the backlog and in `needs_attention`, a changed description is
         answered with `invalid_state`: reject the approval first. The same text
         passes.
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
+      parameters:
+        - { $ref: "#/components/parameters/OrchestratorReason" }
       requestBody:
         required: true
         content:
@@ -1634,6 +1677,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Task" }
+        "202": { $ref: "#/components/responses/OrchestratorProposed" }
         default: { $ref: "#/components/responses/Problem" }
   /tasks/{task_id}/usage:
     parameters:
@@ -1645,6 +1689,10 @@ paths:
       description: |
         Returns the usage of the runs of a task that ended, in total and by step. A run counts under the step of
         its session. A run that reported no usage adds a run and its run time, but no tokens.
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
       responses:
         "200":
           description: The usage.
@@ -1683,6 +1731,12 @@ paths:
         answers become a comment on the task. An approval of a step with
         `person_only` needs a session: an API token is answered with
         `session_required`, for `approve` and for `reject`.
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
+      parameters:
+        - { $ref: "#/components/parameters/OrchestratorReason" }
       requestBody:
         required: true
         content:
@@ -1694,6 +1748,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Task" }
+        "202": { $ref: "#/components/responses/OrchestratorProposed" }
         default: { $ref: "#/components/responses/Problem" }
   /tasks/{task_id}/defer:
     parameters:
@@ -1733,6 +1788,12 @@ paths:
       operationId: escalateTask
       summary: Send an operator inbox item to the owner
       description: Keeps the current step, reason and open request. Only operator items allow this action.
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
+      parameters:
+        - { $ref: "#/components/parameters/OrchestratorReason" }
       requestBody:
         description: What the owner needs to decide or do.
         required: true
@@ -1745,6 +1806,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Task" }
+        "202": { $ref: "#/components/responses/OrchestratorProposed" }
         default: { $ref: "#/components/responses/Problem" }
   /tasks/{task_id}/start-anyway:
     parameters:
@@ -1759,12 +1821,19 @@ paths:
         runs the step again. The open links are marked as waived and stay
         visible. A dependency added later holds the task again when it comes
         back to a queue step.
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
+      parameters:
+        - { $ref: "#/components/parameters/OrchestratorReason" }
       responses:
         "200":
           description: The task.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Task" }
+        "202": { $ref: "#/components/responses/OrchestratorProposed" }
         default: { $ref: "#/components/responses/Problem" }
   /tasks/{task_id}/retry:
     parameters:
@@ -1777,12 +1846,19 @@ paths:
         Valid in `needs_attention`. Resets the failure count and the visit count of the step and puts the task on it.
         The run waits for the bound runner. A task with the reason `limit_reached` is refused while it is still over
         a limit: raise the limit of the task or the default in the settings first.
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
+      parameters:
+        - { $ref: "#/components/parameters/OrchestratorReason" }
       responses:
         "200":
           description: The task.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Task" }
+        "202": { $ref: "#/components/responses/OrchestratorProposed" }
         default: { $ref: "#/components/responses/Problem" }
   /tasks/{task_id}/move:
     parameters:
@@ -1796,6 +1872,12 @@ paths:
         the failure count and the visit count of that step. A move past a step
         with `person_only`, from that step or an earlier one to a later one,
         needs a session: an API token is answered with `session_required`.
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
+      parameters:
+        - { $ref: "#/components/parameters/OrchestratorReason" }
       requestBody:
         required: true
         content:
@@ -1807,6 +1889,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Task" }
+        "202": { $ref: "#/components/responses/OrchestratorProposed" }
         default: { $ref: "#/components/responses/Problem" }
   /tasks/{task_id}/rebind:
     parameters:
@@ -1820,6 +1903,12 @@ paths:
         the binding. The task returns to its step. The scheduler binds it to the
         given runner, or to any allowed runner when none is given. The new
         runner works from the pushed branch.
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
+      parameters:
+        - { $ref: "#/components/parameters/OrchestratorReason" }
       requestBody:
         required: true
         content:
@@ -1831,6 +1920,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Task" }
+        "202": { $ref: "#/components/responses/OrchestratorProposed" }
         default: { $ref: "#/components/responses/Problem" }
   /tasks/{task_id}/cancel:
     parameters:
@@ -1843,6 +1933,12 @@ paths:
         Ends the task in `canceled`. A running run is stopped and the workspace on the runner is removed.
         The body is optional. Its `reason` says why the task is not needed. The statistics count the reasons of
         tasks that agents filed.
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
+      parameters:
+        - { $ref: "#/components/parameters/OrchestratorReason" }
       requestBody:
         required: false
         content:
@@ -1854,6 +1950,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Task" }
+        "202": { $ref: "#/components/responses/OrchestratorProposed" }
         default: { $ref: "#/components/responses/Problem" }
   /tasks/{task_id}/reopen:
     parameters:
@@ -1906,6 +2003,7 @@ paths:
         - session: []
         - token: []
         - run: []
+        - orchestrator: []
       responses:
         "200":
           description: A page of comments.
@@ -1918,6 +2016,12 @@ paths:
       operationId: createComment
       summary: Comment on a task
       description: Adds a comment of the signed-in user. The next agent step reads it in its brief.
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
+      parameters:
+        - { $ref: "#/components/parameters/OrchestratorReason" }
       requestBody:
         required: true
         content:
@@ -1929,6 +2033,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Comment" }
+        "202": { $ref: "#/components/responses/OrchestratorProposed" }
         default: { $ref: "#/components/responses/Problem" }
 
   /initiatives:
@@ -1953,6 +2058,7 @@ paths:
         - session: []
         - token: []
         - run: []
+        - orchestrator: []
       responses:
         "200":
           description: A page of initiatives.
@@ -1991,6 +2097,7 @@ paths:
         - session: []
         - token: []
         - run: []
+        - orchestrator: []
       responses:
         "200":
           description: The initiative.
@@ -2265,6 +2372,7 @@ paths:
         - session: []
         - token: []
         - run: []
+        - orchestrator: []
       responses:
         "200":
           description: A page of inbox items.
@@ -2282,6 +2390,10 @@ paths:
         Returns the tasks in `done` that nobody marked as seen, the task finished
         last first. `total` is the number of all of them, for the title of the
         section. They do not count in `GET /inbox`.
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
       parameters:
         - { $ref: "#/components/parameters/Limit" }
         - { $ref: "#/components/parameters/Cursor" }
@@ -2329,6 +2441,7 @@ paths:
         - session: []
         - token: []
         - run: []
+        - orchestrator: []
       responses:
         "200":
           description: A page of sessions.
@@ -2348,6 +2461,7 @@ paths:
         - session: []
         - token: []
         - run: []
+        - orchestrator: []
       responses:
         "200":
           description: The session.
@@ -2363,12 +2477,19 @@ paths:
       operationId: stopRun
       summary: Stop a run
       description: Stops the agent process of a running run. The task moves to `needs_attention` with the reason `stopped`. The run is not repeated.
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
+      parameters:
+        - { $ref: "#/components/parameters/OrchestratorReason" }
       responses:
         "200":
           description: The run.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Run" }
+        "202": { $ref: "#/components/responses/OrchestratorProposed" }
         default: { $ref: "#/components/responses/Problem" }
   /runs/{run_id}/recording:
     parameters:
@@ -2383,6 +2504,10 @@ paths:
         of bytes the server holds, which a client can read. The server keeps at
         most 50 MiB per run and drops later output. A generated client must
         read the body as bytes.
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
       parameters:
         - name: offset
           in: query
@@ -2426,6 +2551,10 @@ paths:
         A run is live from its creation, when it takes its slot, to its end, or until now. Every run counts,
         also turns of a chat and sortings of messages. The buckets start at `from`. A bucket in which no run
         was live has no point. The range is at most 366 days with at most 1000 buckets.
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
       parameters:
         - name: from
           in: query
@@ -2472,6 +2601,10 @@ paths:
         Counts the runs that ended in the range by how they ended. Each run is in exactly one of `done`,
         `sent_back`, `failed`, `timeout` and `other`. The buckets start at `from`. A bucket without an ended
         run has no point. The range is at most 366 days with at most 1000 buckets.
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
       parameters:
         - name: from
           in: query
@@ -2628,6 +2761,10 @@ paths:
         Counts the open tasks (every task except `backlog`, `done` and `canceled`), the backlog, and the tasks
         closed today. `open` is always `running` plus `waiting.total`. `running` counts the tasks whose step
         runs or is checking.
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
       parameters:
         - name: time_zone
           in: query
@@ -2657,6 +2794,10 @@ paths:
         a value is unknown, not 0, and there is no point. Waits count at their end. Waits that are still open
         are reported apart. A wait for a runner leaves out the time with another recorded reason. The range is
         at most 366 days with at most 1000 buckets.
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
       parameters:
         - name: from
           in: query
@@ -2699,6 +2840,10 @@ paths:
         the next one, at most 6 hours and never past its reset. The slots are those of enabled runners at the
         end of the bucket. A bucket without a value has no point. The range is at most 366 days with at most
         1000 buckets.
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
       parameters:
         - name: from
           in: query
@@ -2736,6 +2881,10 @@ paths:
       description: |
         Findings from fixed rules over the whole installation, as keys and numbers without prose. The finding
         with the most held time comes first and `not_recorded` last.
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
       parameters:
         - name: from
           in: query
@@ -2795,6 +2944,7 @@ paths:
         - session: []
         - token: []
         - run: []
+        - orchestrator: []
       responses:
         "200":
           description: The state.
@@ -2830,6 +2980,10 @@ paths:
         their capacities with more than 0 slots count. The entries are in the order of the values of
         `kind`, then by name. A runner that is older than the server is not listed as not ready as well.
         The list does not hold signed-out programs, limit pauses, spent budgets or a paused scheduler.
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
       responses:
         "200":
           description: The entries, empty when nothing blocks.
@@ -2855,6 +3009,10 @@ paths:
         runs. A run of a chat or of the sorting of a message has no project and no task. A run without a
         project, task or account has the key and label `""` in that group. `merged_pull_requests` counts the tasks whose pull request was merged in the range: see
         `UsageReport`. A range that is empty, longer than 366 days or malformed is answered with a problem.
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
       parameters:
         - name: from
           in: query
@@ -2893,6 +3051,10 @@ paths:
         dimension, for a chart over time such as a burn-down line. The buckets start at `from`. A bucket
         without a run has no point, unless a pull request was merged in it. The range may be from a minute to 31
         days, with at most 1000 buckets. `project` and `account` narrow the runs as at `getUsage`.
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
       parameters:
         - name: from
           in: query
@@ -2932,6 +3094,10 @@ paths:
       operationId: listBudgets
       summary: List the budgets of the accounts
       description: Returns the budget of every account that has one, with what it spent in the current UTC day and month.
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
       responses:
         "200":
           description: The budgets, sorted by account.
@@ -2950,6 +3116,12 @@ paths:
         run for an account that spent its daily budget in the current UTC day or its monthly budget
         in the current UTC month. A run that is running finishes. An account twice in the list, an account with
         neither a daily nor a monthly value or an amount that is not above zero is answered with a problem.
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
+      parameters:
+        - { $ref: "#/components/parameters/OrchestratorReason" }
       requestBody:
         required: true
         content:
@@ -2966,6 +3138,7 @@ paths:
               schema:
                 type: array
                 items: { $ref: "#/components/schemas/Budget" }
+        "202": { $ref: "#/components/responses/OrchestratorProposed" }
         default: { $ref: "#/components/responses/Problem" }
 
   /provider-accounts:
@@ -2977,6 +3150,10 @@ paths:
         Returns every provider account with its limits as the program of the account reported them, the tokens
         it used today and this week, the runners it is on with the sign-in state of each, and the reason that
         blocks it now, if any.
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
       responses:
         "200":
           description: The accounts, sorted by name, and the models the programs offer.
@@ -3322,7 +3499,7 @@ paths:
       description: |
         A stream of server-sent events. The event name says what changed:
         `task`, `comment`, `session`, `run`, `runner`, `host`, `scheduler`, `inbox`,
-        `workflow`, `project`, `initiative`, `message`, `incoming`. A `host` event has the ID of the host and means that the host or one of its operations changed. The data is an `Event`. The web app then reads
+        `workflow`, `project`, `initiative`, `message`, `incoming`, `orchestrator`. A `host` event has the ID of the host and means that the host or one of its operations changed. The data is an `Event`. The web app then reads
         the object again. The event `resync` has an empty object as data: the
         client was too slow and lost events, so it reloads everything it shows. The stream sends a comment line every 20 seconds.
         After a reconnect the client reads everything again. There is no replay.
@@ -3422,6 +3599,170 @@ paths:
         "101": { description: Switching to the websocket protocol. }
         default: { $ref: "#/components/responses/Problem" }
 
+  /orchestrator:
+    get:
+      tags: [orchestrator]
+      operationId: getOrchestrator
+      summary: Get the orchestrator
+      description: The mode, the authority per key, the token without its value and the number of open proposals.
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
+      responses:
+        "200":
+          description: The orchestrator.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Orchestrator" }
+        default: { $ref: "#/components/responses/Problem" }
+    patch:
+      tags: [orchestrator]
+      operationId: updateOrchestrator
+      summary: Change the mode and the authority
+      description: |
+        Only a session may call it: a call with a token is answered with `session_required`. The mode
+        `built-in` is refused with `invalid_state` until the server brings the turns. A fixed key
+        cannot change, and a key takes only one of its `allowed` modes.
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OrchestratorUpdate" }
+            example: { mode: external, authority: [{ key: plan, mode: ask }] }
+      responses:
+        "200":
+          description: The orchestrator.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Orchestrator" }
+        default: { $ref: "#/components/responses/Problem" }
+  /orchestrator/token:
+    post:
+      tags: [orchestrator]
+      operationId: createOrchestratorToken
+      summary: Make the token of the orchestrator
+      description: |
+        Only a session may call it. There is one token: a new one replaces the old one. The value is
+        returned once.
+      security:
+        - session: []
+      responses:
+        "201":
+          description: The token. Its value is shown this once.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OrchestratorTokenCreated" }
+              example: { token: "wko_…", orchestrator_token: { created_at: "2026-12-23T10:00:00Z", created_by: octocat, last_used_at: null } }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [orchestrator]
+      operationId: deleteOrchestratorToken
+      summary: Revoke the token of the orchestrator
+      description: Only a session may call it. The token stops working at once.
+      security:
+        - session: []
+      responses:
+        "204": { description: Revoked. }
+        default: { $ref: "#/components/responses/Problem" }
+  /orchestrator/log:
+    get:
+      tags: [orchestrator]
+      operationId: listOrchestratorLog
+      summary: List what the orchestrator did
+      description: Newest first. Each entry says whether a person can take it back.
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+        - name: state
+          in: query
+          schema: { $ref: "#/components/schemas/OrchestratorEntryState" }
+        - name: key
+          in: query
+          schema: { $ref: "#/components/schemas/OrchestratorKey" }
+        - name: task_id
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: A page of entries.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OrchestratorLogList" }
+        default: { $ref: "#/components/responses/Problem" }
+  /orchestrator/log/{entry_id}/accept:
+    parameters:
+      - { $ref: "#/components/parameters/OrchestratorEntryId" }
+    post:
+      tags: [orchestrator]
+      operationId: acceptOrchestratorProposal
+      summary: Accept a proposal
+      description: |
+        Only a session may call it. The server checks the authority again, performs the stored request
+        as the orchestrator and records who accepted. When it refuses, the proposal stays open.
+      security:
+        - session: []
+      responses:
+        "200":
+          description: The entry.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OrchestratorLogEntry" }
+        default: { $ref: "#/components/responses/Problem" }
+  /orchestrator/log/{entry_id}/decline:
+    parameters:
+      - { $ref: "#/components/parameters/OrchestratorEntryId" }
+    post:
+      tags: [orchestrator]
+      operationId: declineOrchestratorProposal
+      summary: Decline a proposal
+      description: Only a session may call it.
+      security:
+        - session: []
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OrchestratorDecline" }
+            example: { comment: Not before the release. }
+      responses:
+        "200":
+          description: The entry.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OrchestratorLogEntry" }
+        default: { $ref: "#/components/responses/Problem" }
+  /orchestrator/log/{entry_id}/take-back:
+    parameters:
+      - { $ref: "#/components/parameters/OrchestratorEntryId" }
+    post:
+      tags: [orchestrator]
+      operationId: takeBackOrchestratorAction
+      summary: Take an action back
+      description: |
+        Only a session may call it. `take_back` of the entry says whether it is possible and what the
+        call needs. A value someone changed since the action is not overwritten: the answer is
+        `conflict`.
+      security:
+        - session: []
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OrchestratorTakeBackRequest" }
+            example: { comment: The plan misses the German texts. }
+      responses:
+        "200":
+          description: The entry.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OrchestratorLogEntry" }
+        default: { $ref: "#/components/responses/Problem" }
+
 components:
   securitySchemes:
     session:
@@ -3445,8 +3786,29 @@ components:
       type: http
       scheme: bearer
       description: A read-only token of one agent run. Valid while the run lasts, on GET of the listed routes only.
+    orchestrator:
+      type: http
+      scheme: bearer
+      description: |
+        The token of the orchestrator, which starts with `wko_`. It is valid while the mode of the
+        orchestrator is `external`, on the listed routes only. Every write needs the header
+        `Windkraft-Reason`. A write is one action of the orchestrator: the server checks the authority,
+        acts and logs it, or answers `202` with a proposal that waits for a person, or `403`.
 
   parameters:
+    OrchestratorReason:
+      name: Windkraft-Reason
+      in: header
+      description: |
+        Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+        orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+      schema: { type: string }
+      example: The plan covers every point of the task.
+    OrchestratorEntryId:
+      name: entry_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
     Search:
       name: q
       in: query
@@ -3540,6 +3902,11 @@ components:
       schema: { type: string, format: uuid }
 
   responses:
+    OrchestratorProposed:
+      description: Only for the orchestrator. The action waits for a person, as the returned entry of the log.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/OrchestratorLogEntry" }
     Problem:
       description: An error.
       content:
@@ -3547,6 +3914,169 @@ components:
           schema: { $ref: "#/components/schemas/Problem" }
 
   schemas:
+    OrchestratorMode:
+      type: string
+      description: |
+        `off`: everything goes to a person. `external`: a session outside acts with the token of the
+        orchestrator. `built-in`: the server runs it itself. No server offers it yet.
+      enum: [off, built-in, external]
+      x-enum-varnames: [ModeOff, ModeBuiltIn, ModeExternal]
+    OrchestratorKey:
+      type: string
+      description: |
+        One row of the authority. `tasks`: create a task, comment, change title, description, priority,
+        dependencies, target release. `triage`: approve or reject at the approval a task of a person
+        skips. `plan`: approve or reject at every other approval. `answers`: answer questions. `pass_on`:
+        pass an item to a person. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
+        stop a run. `step_settings`: time limit and account of an agent step. `limits`: raise or remove
+        a limit of a task or a budget. `confirm_action`: confirm a step a person has to act on.
+      enum: [tasks, triage, plan, answers, pass_on, cancel, runs, step_settings, limits, confirm_action]
+      x-enum-varnames: [KeyTasks, KeyTriage, KeyPlan, KeyAnswers, KeyPassOn, KeyCancel, KeyRuns, KeyStepSettings, KeyLimits, KeyConfirmAction]
+    OrchestratorAuthorityMode:
+      type: string
+      description: "`alone`: it acts. `ask`: it proposes and a person accepts. `never`: refused."
+      enum: [alone, ask, never]
+      x-enum-varnames: [AuthorityAlone, AuthorityAsk, AuthorityNever]
+    OrchestratorAuthority:
+      type: object
+      required: [key, mode, default, allowed, fixed]
+      properties:
+        key: { $ref: "#/components/schemas/OrchestratorKey" }
+        mode: { $ref: "#/components/schemas/OrchestratorAuthorityMode" }
+        default: { $ref: "#/components/schemas/OrchestratorAuthorityMode" }
+        allowed:
+          type: array
+          items: { $ref: "#/components/schemas/OrchestratorAuthorityMode" }
+        fixed: { type: boolean, description: A person cannot change it. }
+    OrchestratorToken:
+      type: object
+      required: [created_at, created_by, last_used_at]
+      properties:
+        created_at: { type: string, format: date-time }
+        created_by: { type: string, description: The GitHub login of the person who made it., example: octocat }
+        last_used_at: { type: string, format: date-time, nullable: true }
+    Orchestrator:
+      type: object
+      required: [mode, authority, token, open_proposals]
+      properties:
+        mode: { $ref: "#/components/schemas/OrchestratorMode" }
+        authority:
+          type: array
+          items: { $ref: "#/components/schemas/OrchestratorAuthority" }
+        token:
+          allOf:
+            - { $ref: "#/components/schemas/OrchestratorToken" }
+          type: object
+          nullable: true
+        open_proposals: { type: integer, example: 2 }
+    OrchestratorUpdate:
+      type: object
+      properties:
+        mode: { $ref: "#/components/schemas/OrchestratorMode" }
+        authority:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            required: [key, mode]
+            properties:
+              key: { $ref: "#/components/schemas/OrchestratorKey" }
+              mode: { $ref: "#/components/schemas/OrchestratorAuthorityMode" }
+    OrchestratorTokenCreated:
+      type: object
+      required: [token, orchestrator_token]
+      properties:
+        token: { type: string, example: "wko_…" }
+        orchestrator_token: { $ref: "#/components/schemas/OrchestratorToken" }
+    OrchestratorEntryState:
+      type: string
+      enum: [proposed, done, declined, refused, failed, taken_back]
+      x-enum-varnames: [EntryProposed, EntryDone, EntryDeclined, EntryRefused, EntryFailed, EntryTakenBack]
+    OrchestratorTakeBack:
+      type: object
+      required: [possible, reason, comment_required, confirm_required]
+      properties:
+        possible: { type: boolean }
+        reason:
+          type: string
+          nullable: true
+          description: |
+            Why not. `not_done`: the entry is not done. `no_way_back`: an action of this kind stays.
+            `task_finished`: the task is done or canceled. `task_in_backlog`: start the task first.
+            `merged`: the pull request was merged since. `step_not_agent`: the step to go back to is
+            no agent step.
+          enum: [not_done, no_way_back, task_finished, task_in_backlog, merged, step_not_agent]
+          x-enum-varnames: [TakeBackNotDone, TakeBackNoWayBack, TakeBackTaskFinished, TakeBackTaskInBacklog, TakeBackMerged, TakeBackStepNotAgent]
+        comment_required: { type: boolean }
+        confirm_required: { type: boolean, description: A run of the task has started. }
+    OrchestratorTaskRef:
+      type: object
+      required: [id, number, project_id, title]
+      properties:
+        id: { type: string, format: uuid }
+        number: { type: integer }
+        project_id: { type: string, format: uuid }
+        title: { type: string }
+    OrchestratorLogEntry:
+      type: object
+      required:
+        [id, source, key, operation, task, workflow_id, run_id, request, before, result, reason, state, detail,
+         decided_by, decided_at, comment, created_at, take_back]
+      properties:
+        id: { type: string, format: uuid }
+        source:
+          type: string
+          enum: [external, built_in]
+          x-enum-varnames: [SourceExternal, SourceBuiltIn]
+        key: { $ref: "#/components/schemas/OrchestratorKey" }
+        operation: { type: string, description: The operationId of the request., example: respondToTask }
+        task:
+          allOf:
+            - { $ref: "#/components/schemas/OrchestratorTaskRef" }
+          type: object
+          nullable: true
+        workflow_id: { type: string, format: uuid, nullable: true }
+        run_id: { type: string, format: uuid, nullable: true }
+        request:
+          type: object
+          additionalProperties: true
+          description: The body of the request. Its text comes from the orchestrator and is untrusted.
+        before:
+          type: object
+          additionalProperties: true
+          nullable: true
+          description: The values before the action, or the current ones of a proposal.
+        result: { type: object, additionalProperties: true, nullable: true }
+        reason: { type: string, description: Untrusted text of the orchestrator. }
+        state: { $ref: "#/components/schemas/OrchestratorEntryState" }
+        detail: { type: string, nullable: true, description: Why it was refused or failed. }
+        decided_by:
+          allOf:
+            - { $ref: "#/components/schemas/User" }
+          type: object
+          nullable: true
+          description: The person who accepted, declined or took it back.
+        decided_at: { type: string, format: date-time, nullable: true }
+        comment: { type: string, nullable: true, description: The comment of that person. }
+        created_at: { type: string, format: date-time }
+        take_back: { $ref: "#/components/schemas/OrchestratorTakeBack" }
+    OrchestratorLogList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/OrchestratorLogEntry" }
+        next_cursor: { type: string, nullable: true }
+    OrchestratorDecline:
+      type: object
+      properties:
+        comment: { type: string, maxLength: 20000 }
+    OrchestratorTakeBackRequest:
+      type: object
+      properties:
+        comment: { type: string, maxLength: 20000 }
+        confirm: { type: boolean }
     InstanceColor:
       type: string
       enum: [gray, blue, green, yellow, orange, red, purple]
@@ -4467,7 +4997,8 @@ components:
         `user`: a person, also one who accepted an incoming item. `agent`: an
         agent step of another task, through `new_tasks` or `suggestions`.
         `source`: an incoming item whose rule started it by itself.
-      enum: [user, agent, source]
+        `orchestrator`: the orchestrator.
+      enum: [user, agent, source, orchestrator]
     QuestionKind:
       type: string
       description: |
@@ -5432,11 +5963,14 @@ components:
       enum: [comment, result, response, system]
     Comment:
       type: object
-      required: [id, task_id, kind, body, created_at]
+      required: [id, task_id, kind, body, created_at, by_orchestrator]
       properties:
         id: { type: string, format: uuid }
         task_id: { type: string, format: uuid }
         kind: { $ref: "#/components/schemas/CommentKind" }
+        by_orchestrator:
+          type: boolean
+          description: The orchestrator wrote the comment or gave the answer. Then `user` is `null`.
         user:
           allOf:
             - { $ref: "#/components/schemas/User" }

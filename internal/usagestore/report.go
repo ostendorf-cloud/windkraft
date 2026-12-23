@@ -346,6 +346,17 @@ func (s *Store) spent(ctx context.Context, since time.Time) (map[string]int64, e
 // ReplaceBudgets replaces the budgets by a list. An invalid account, a value
 // that is not positive or an account twice gives ErrInvalid and changes nothing.
 func (s *Store) ReplaceBudgets(ctx context.Context, budgets []Budget) error {
+	data, err := encodeBudgets(budgets)
+	if err != nil {
+		return err
+	}
+	return db.InTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
+		return writeBudgets(ctx, q, data)
+	})
+}
+
+// encodeBudgets checks the list and writes it as the query takes it.
+func encodeBudgets(budgets []Budget) ([]byte, error) {
 	seen := make(map[string]bool, len(budgets))
 	type entry struct {
 		Account string `json:"account"`
@@ -355,37 +366,48 @@ func (s *Store) ReplaceBudgets(ctx context.Context, budgets []Budget) error {
 	entries := make([]entry, 0, len(budgets))
 	for _, b := range budgets {
 		if !accountPattern.MatchString(b.Account) || len(b.Account) > maxAccountLen {
-			return invalid("the account %q is not valid", b.Account)
+			return nil, invalid("the account %q is not valid", b.Account)
 		}
 		if b.MonthlyMicros == nil && b.DailyMicros == nil {
-			return invalid("the account %q has neither a daily nor a monthly budget", b.Account)
+			return nil, invalid("the account %q has neither a daily nor a monthly budget", b.Account)
 		}
 		if (b.MonthlyMicros != nil && *b.MonthlyMicros <= 0) || (b.DailyMicros != nil && *b.DailyMicros <= 0) {
-			return invalid("the budget of %q is not positive", b.Account)
+			return nil, invalid("the budget of %q is not positive", b.Account)
 		}
 		if seen[b.Account] {
-			return invalid("the account %q is twice in the list", b.Account)
+			return nil, invalid("the account %q is twice in the list", b.Account)
 		}
 		seen[b.Account] = true
 		entries = append(entries, entry{b.Account, b.MonthlyMicros, b.DailyMicros})
 	}
 	data, err := json.Marshal(entries)
 	if err != nil {
-		return fmt.Errorf("encode the budgets: %w", err)
+		return nil, fmt.Errorf("encode the budgets: %w", err)
 	}
-	return db.InTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
-		// A rename of an account waits, or waits for this list.
-		if err := q.LockProviderAccounts(ctx); err != nil {
-			return fmt.Errorf("lock provider accounts: %w", err)
-		}
-		if err := q.DeleteAccountBudgets(ctx); err != nil {
-			return fmt.Errorf("delete the budgets: %w", err)
-		}
-		if _, err := q.InsertAccountBudgets(ctx, data); err != nil {
-			return fmt.Errorf("store the budgets: %w", err)
-		}
-		return nil
-	})
+	return data, nil
+}
+
+// ReplaceBudgetsIn is ReplaceBudgets inside the transaction of the caller.
+func ReplaceBudgetsIn(ctx context.Context, q *sqlcgen.Queries, budgets []Budget) error {
+	data, err := encodeBudgets(budgets)
+	if err != nil {
+		return err
+	}
+	return writeBudgets(ctx, q, data)
+}
+
+func writeBudgets(ctx context.Context, q *sqlcgen.Queries, data []byte) error {
+	// A rename of an account waits, or waits for this list.
+	if err := q.LockProviderAccounts(ctx); err != nil {
+		return fmt.Errorf("lock provider accounts: %w", err)
+	}
+	if err := q.DeleteAccountBudgets(ctx); err != nil {
+		return fmt.Errorf("delete the budgets: %w", err)
+	}
+	if _, err := q.InsertAccountBudgets(ctx, data); err != nil {
+		return fmt.Errorf("store the budgets: %w", err)
+	}
+	return nil
 }
 
 // OverBudget returns the accounts that spent their daily budget in the UTC day

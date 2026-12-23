@@ -23,4 +23,7 @@ SELECT
   (SELECT count(*) FROM human_requests) AS human_requests,
   (SELECT count(*) FROM checks) AS checks,
   (SELECT count(*) FROM initiative_turns) AS initiative_turns,
-  (SELECT count(*) FROM host_operations) AS host_operations;
+  (SELECT count(*) FROM host_operations) AS host_operations,
+  (SELECT count(*) FROM orchestrator) AS orchestrator,
+  (SELECT count(*) FROM orchestrator_authority) AS orchestrator_authority,
+  (SELECT count(*) FROM orchestrator_log) AS orchestrator_log;
