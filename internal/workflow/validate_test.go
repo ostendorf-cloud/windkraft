@@ -389,6 +389,30 @@ func TestThePlanStepRebasesAndNeverMerges(t *testing.T) {
 	}
 }
 
+func TestTheBuiltinStepsCiteOnlyTasksThatExist(t *testing.T) {
+	t.Parallel()
+
+	wants := map[string][]string{
+		"plan":      {"A file on the branch cannot cite a task that Implement returns"},
+		"implement": {"Never cite a task in a file on the branch that this run returns in", "task_created"},
+	}
+	for _, key := range []string{workflow.BuiltinDefault, workflow.BuiltinWaitForMerge} {
+		instructions := map[string]string{}
+		for _, s := range builtin(t, key).Steps {
+			if s.Type == gen.StepTypeAgent {
+				instructions[s.Key] = s.Agent.Instruction
+			}
+		}
+		for step, texts := range wants {
+			for _, want := range texts {
+				if !strings.Contains(instructions[step], want) {
+					t.Errorf("the step %s of %s lacks %q", step, key, want)
+				}
+			}
+		}
+	}
+}
+
 func TestTheBuiltinTextsSaySeriousThings(t *testing.T) {
 	t.Parallel()
 
