@@ -745,6 +745,17 @@ func TestProviderAccountTools(t *testing.T) {
 	if c := f.last(); c.method != http.MethodPatch || c.body != `{"reserve_percent":0}` {
 		t.Errorf("update call = %+v", c)
 	}
+	if res := callTool(t, cs, "update_provider_account", map[string]any{"name": "simon-max", "new_name": "ultra"}); res.IsError {
+		t.Fatal(text(res))
+	}
+	if c := f.last(); c.path != "/v1/provider-accounts/simon-max" || c.body != `{"name":"ultra"}` {
+		t.Errorf("rename call = %+v", c)
+	}
+	f.problem = map[string]gen.ErrorCode{"/v1/provider-accounts/simon-max": gen.ValidationFailed}
+	if res := callTool(t, cs, "update_provider_account", map[string]any{"name": "simon-max", "new_name": "old"}); !res.IsError || !strings.Contains(text(res), string(gen.ValidationFailed)) {
+		t.Errorf("a refused rename = %s", text(res))
+	}
+	f.problem = nil
 	if res := callTool(t, cs, "update_provider_account", map[string]any{"name": "simon-max"}); !res.IsError {
 		t.Error("an update without a field is refused")
 	}
