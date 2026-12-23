@@ -65,7 +65,9 @@ func connect(ctx context.Context, s *Session, t Target) (bool, string, error) {
 		return false, fmt.Sprintf("The host key changed. Pinned: %s. Now: %s. Nothing was sent to the host. If the change is expected, forget the host key and confirm the new one.", ssh.FingerprintSHA256(hk.Pinned), ssh.FingerprintSHA256(hk.Offered)), nil
 	case errors.Is(err, ErrLogin):
 		return false, fmt.Sprintf("The host refused the key. Add the public key of this host entry to ~/.ssh/authorized_keys of the user %s.", t.Dial.User), nil
-	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+	// A dial timeout also matches context.DeadlineExceeded, so only the
+	// context says whether the run ended.
+	case ctx.Err() != nil:
 		return false, "", err
 	}
 	return false, fmt.Sprintf("Cannot connect to %s:%d. Check the address, the port and the firewall. (%v)", t.Dial.Address, t.Dial.Port, err), nil

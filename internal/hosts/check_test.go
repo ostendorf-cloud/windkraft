@@ -203,3 +203,35 @@ func TestCheckRefusedLoginAndUnreachable(t *testing.T) {
 		t.Errorf("unreachable: %q", last[0].Message)
 	}
 }
+
+func TestCheckConnectTimeoutAndEndedRun(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		timeout time.Duration
+		ended   bool
+		message string
+	}{
+		{name: "connect timeout", timeout: time.Nanosecond, message: "Cannot connect to 127.0.0.1:1"},
+		{name: "ended run", ended: true, message: "The step could not run"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithCancel(t.Context())
+			t.Cleanup(cancel)
+			if tt.ended {
+				cancel()
+			}
+			steps := hosts.CheckSteps(hosts.Target{
+				Dial:  hosts.DialConfig{Address: "127.0.0.1", Port: 1, User: "admin", Signer: hoststest.NewSigner(t), Timeout: tt.timeout},
+				Store: &memStore{},
+			})
+			var last []gen.HostStep
+			hosts.Run(ctx, steps, &hosts.Session{}, time.Now, func(l []gen.HostStep) { last = l })
+			if last[0].State != "failed" || !strings.Contains(last[0].Message, tt.message) {
+				t.Errorf("connect: %s %q, want failed with %q", last[0].State, last[0].Message, tt.message)
+			}
+		})
+	}
+}
