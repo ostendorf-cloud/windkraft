@@ -83,6 +83,12 @@ func plainCase(raw []byte) string {
 	return spaces.ReplaceAllString(s, " ")
 }
 
+// LastLines returns the last n lines of terminal output that hold text, without
+// the control sequences of the terminal.
+func LastLines(raw []byte, n int) string {
+	return lastRows(plainCase(positionedText(raw)), n)
+}
+
 // nextClock returns the next time after now at which the wall clock in the zone shows the given time.
 func nextClock(hourText, minuteText, meridiem, zone string, now time.Time) (time.Time, bool) {
 	hour, err := strconv.Atoi(hourText)
