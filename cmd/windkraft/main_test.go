@@ -667,6 +667,18 @@ func TestTasksShowNamesAWaitingCheck(t *testing.T) {
 	}
 }
 
+func TestTasksShowNamesAHeldMerge(t *testing.T) {
+	t.Parallel()
+	f, srv := newFake(t)
+	since := time.Date(2026, 12, 22, 12, 10, 0, 0, time.FixedZone("", 3600))
+	f.edit = func(task *gen.Task) { task.MergeHeldSince = &since }
+
+	r := run(t, envFor(srv), "", "tasks", "show", "42")
+	if r.code != 0 || !strings.Contains(r.out, "merge held:") || !strings.Contains(r.out, "since 2026-12-22T11:10:00Z, the default branch is red") {
+		t.Errorf("show = %d:\n%s%s", r.code, r.out, r.errOut)
+	}
+}
+
 func TestTasksShow(t *testing.T) {
 	t.Parallel()
 	_, srv := newFake(t)

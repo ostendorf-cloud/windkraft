@@ -79,6 +79,20 @@ func TestBriefOfATaskOfAPersonOnAReturnVisit(t *testing.T) {
 	golden(t, "person_task_resume.golden", got)
 }
 
+func TestBriefNamesATaskThatWindkraftCreated(t *testing.T) {
+	t.Parallel()
+	in := input()
+	in.CreatedByAgent, in.ParentNumber, in.SuggestionTarget = false, 0, ""
+	in.CreatedBySystem = true
+	got, err := brief.Build(in)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if !strings.Contains(got, "Created by windkraft because the default branch is red.") {
+		t.Errorf("the brief does not say who created the task:\n%s", got)
+	}
+}
+
 func TestBriefWithoutATaskURLHasNoLineForIt(t *testing.T) {
 	in := input()
 	in.TaskURL = ""
