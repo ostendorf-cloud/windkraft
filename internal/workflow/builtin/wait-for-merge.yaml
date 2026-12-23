@@ -152,6 +152,7 @@ steps:
         10. When another open task must be merged before this plan can be implemented, return its number in `blocked_by` and say why in the comment. Do not add a task that only touches the same files.
         11. Never write a reason or a motive of a person that they did not give, neither into the plan nor into a text it prescribes: leave it out. When the task needs the reason itself, say in your comment that it is missing, so that the person can give it when they read the plan.
         12. Keep it small. Plan the simplest change that meets the task and fits the conventions of the repository. Do not plan work the task does not ask for.
+        13. A new task gets its number only after the step that returns it has ended. A file on the branch cannot cite a task that Implement returns. When a file on the branch must cite a new task, also a follow-up that is not a part of this work, return that task in `new_tasks` yourself and list its title under **Out of scope**, as item 8 says. In the plan, name it by its title and say that Implement looks up its number.
 
         ## Comment
 
@@ -214,6 +215,7 @@ steps:
            - A skipped or canceled check is no proof. When no draft can be opened or the check does not run on it, say so in your comment and leave the check to CI.
            - On a return, repeat the proof only when it is still missing or the fix changes what it proved.
         9. Describe a security finding only in the task comment. Never put how it can be used into a commit message, a code comment, the pull request or an issue.
+        10. Never cite a task in a file on the branch that this run returns in `new_tasks`: it gets its number only after this step has ended. Never write a placeholder for the number either. When the plan asks a file to cite a task that the Plan step filed, look up the number. The brief does not hold it. With `WINDKRAFT_TOKEN` set, read the comments of this task with curl at `$WINDKRAFT_SERVER_URL/v1/tasks/<id>/comments?limit=200`, where `<id>` is the last part of the task URL in the brief, and follow `next_cursor` when there is one. The comments with the `code` `task_created` hold the number and the title. When you cannot get a number, cite the task by its title and say so in your comment.
 
         ## Comment
 
