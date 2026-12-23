@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -20,12 +21,14 @@ interface Run {
   stdout: string
   stderr: string
   repeats: string[]
+  // Set by a suite: the server of the fixture got its SIGTERM.
+  cleaned?: boolean
 }
 
 function run(
   args: string[],
   env: Record<string, string>,
-  onStdout?: (kill: () => void) => void,
+  onOutput?: (output: string, kill: (signal: NodeJS.Signals) => void) => void,
 ): Promise<Run> {
   const childEnv: NodeJS.ProcessEnv = {
     ...process.env,
@@ -38,11 +41,15 @@ function run(
     const child = spawn(process.execPath, args, { env: childEnv })
     let stdout = ''
     let stderr = ''
+    const seen = () => onOutput?.(stdout + stderr, (signal) => child.kill(signal))
     child.stdout.on('data', (chunk: Buffer) => {
       stdout += chunk.toString()
-      onStdout?.(() => child.kill('SIGTERM'))
+      seen()
     })
-    child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString()))
+    child.stderr.on('data', (chunk: Buffer) => {
+      stderr += chunk.toString()
+      seen()
+    })
     child.on('error', reject)
     child.on('close', (code) => {
       const plain = stripVTControlCharacters(stderr)
@@ -57,16 +64,26 @@ function run(
 }
 
 // Runs the fixture suite with the real Playwright, in a temporary folder of its own.
-async function suite(env: Record<string, string>, wrapped = true): Promise<Run> {
+async function suite(
+  env: Record<string, string>,
+  { wrapped = true, stop }: { wrapped?: boolean; stop?: { at: string; signal: NodeJS.Signals } } = {},
+): Promise<Run> {
   const dir = await mkdtemp(join(tmpdir(), 'windkraft-repeat-start-'))
   const playwright = ['test', '--config', config, '--output', join(dir, 'results')]
+  let sent = false
   try {
-    return await run(
+    const result = await run(
       wrapped
         ? [wrapper, 'playwright', ...playwright]
         : [join(bin, '../@playwright/test/cli.js'), ...playwright],
       { ...env, REPEAT_DIR: dir },
+      (output, kill) => {
+        if (!stop || sent || !output.includes(stop.at)) return
+        sent = true
+        kill(stop.signal)
+      },
     )
+    return { ...result, cleaned: existsSync(join(dir, 'cleaned')) }
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
@@ -82,7 +99,7 @@ describe.concurrent('repeat-start', { timeout: 60_000 }, () => {
   })
 
   it('fails without the wrapper when the port of a server was taken', async ({ expect }) => {
-    const result = await suite({ REPEAT_CASE: 'taken-once' }, false)
+    const result = await suite({ REPEAT_CASE: 'taken-once' }, { wrapped: false })
     expect(result.stderr).toContain('EADDRINUSE')
     expect(result.code).not.toBe(0)
   })
@@ -117,19 +134,36 @@ describe.concurrent('repeat-start', { timeout: 60_000 }, () => {
     expect(result.code).not.toBe(0)
   })
 
-  it('passes SIGTERM on, waits for the command and does not start it again', async ({ expect }) => {
+  it.for([
+    ['SIGTERM', 'while its tests run', 'slow-test', 'the test is running'],
+    ['SIGHUP', 'while its tests run', 'slow-test', 'the test is running'],
+    ['SIGTERM', 'while a server starts', 'slow-start', 'the server is starting'],
+  ] as const)('lets the server clean up on %s %s', async ([signal, , name, at], { expect }) => {
+    const result = await suite({ REPEAT_CASE: name }, { stop: { at, signal } })
+    expect(result.cleaned).toBe(true)
+    expect(result.repeats).toEqual([])
+    expect(result.code).toBe(130)
+  })
+
+  it('sends one SIGINT, waits for the command and does not start it again', async ({ expect }) => {
     // Takes a while to stop, as the stack does, and then fails like a taken port.
     const command = `
-      process.on('SIGTERM', () => setTimeout(() => { console.log('cleaned up'); process.exit(1) }, 200))
+      let count = 0
+      process.on('SIGINT', () => {
+        count++
+        setTimeout(() => { console.log('cleaned up after ' + count); process.exit(1) }, 500)
+      })
       console.log('EADDRINUSE')
       setInterval(() => {}, 1000)
     `
     let sent = false
-    const result = await run([wrapper, process.execPath, '-e', command], {}, (kill) => {
-      if (!sent) kill()
+    const result = await run([wrapper, process.execPath, '-e', command], {}, (_output, kill) => {
+      if (sent) return
       sent = true
+      kill('SIGTERM')
+      setTimeout(() => kill('SIGHUP'), 100)
     })
-    expect(result.stdout).toContain('cleaned up')
+    expect(result.stdout).toContain('cleaned up after 1')
     expect(result.repeats).toEqual([])
     expect(result.code).toBe(1)
   })

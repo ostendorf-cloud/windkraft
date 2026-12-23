@@ -75,13 +75,14 @@ function attempt(command: string, args: string[], env: NodeJS.ProcessEnv): Promi
 }
 
 async function run(command: string, args: string[]): Promise<number> {
-  // The terminal sends SIGINT to the whole group, and Playwright may take a second one as a
-  // forced stop. The others reach only this process. In each case it waits for the command, so
-  // the stack can remove its PostgreSQL.
+  // Playwright stops its servers on SIGINT only, and ends at once on SIGTERM and SIGHUP, which
+  // would leave the stack and its PostgreSQL running. So these two go on as SIGINT. A SIGINT of
+  // the terminal reaches the whole group already, and Playwright may take a second one as a forced
+  // stop, so the command gets at most one. In each case the wrapper waits for the command.
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
     process.on(signal, () => {
+      if (signal !== 'SIGINT' && !interrupted) running?.kill('SIGINT')
       interrupted = true
-      if (signal !== 'SIGINT') running?.kill(signal)
     })
   }
   const env = { ...process.env }

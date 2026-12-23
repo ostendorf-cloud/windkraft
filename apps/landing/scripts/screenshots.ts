@@ -7,7 +7,6 @@
 // public/screenshots. The files are committed. Run it again when the web app changes its look.
 //
 // The static build of the app must exist: the task builds it first.
-import { type ChildProcess, spawn } from 'node:child_process'
 import { mkdir, readdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -16,6 +15,7 @@ import sharp from 'sharp'
 import { ports } from '../../app/e2e/ports.ts'
 import { locales } from '../shared/settings.ts'
 import { shotHeight, shotName, shotScales, shotWidth, themes } from '../shared/shots.ts'
+import { servers } from './servers.ts'
 
 const appDir = fileURLToPath(new URL('../../app', import.meta.url))
 const outDir = fileURLToPath(new URL('../public/screenshots', import.meta.url))
@@ -56,31 +56,6 @@ async function showcase(context: BrowserContext, locale: string) {
   })
 }
 
-const children: ChildProcess[] = []
-let stopping = false
-
-function stop() {
-  stopping = true
-  for (const child of children) child.kill()
-}
-
-// A server says on stderr why it stopped. A taken port shows there, and e2e/repeat-start.ts of
-// the app then runs this script again.
-function start(script: string, env: Record<string, string>) {
-  const child = spawn('node', [script], {
-    cwd: appDir,
-    env: { ...process.env, ...env },
-    stdio: ['ignore', 'ignore', 'inherit'],
-  })
-  child.once('exit', (code, signal) => {
-    if (stopping) return
-    console.error(`${script} stopped (${signal ?? code})`)
-    stop()
-    process.exit(1)
-  })
-  children.push(child)
-}
-
 async function waitFor(url: string) {
   for (let attempt = 0; attempt < 100; attempt++) {
     try {
@@ -92,6 +67,8 @@ async function waitFor(url: string) {
   }
   throw new Error(`${url} did not answer`)
 }
+
+const { start, stop } = servers(appDir)
 
 try {
   start('e2e/mock-api.ts', { E2E_API_PORT: String(apiPort), E2E_APP_ORIGIN: appOrigin })

@@ -18,5 +18,7 @@ export default defineConfig({
     command: 'node server.ts',
     url: `http://127.0.0.1:${port}`,
     reuseExistingServer: false,
+    // As the stack of the real suite: it cleans up when it gets SIGTERM.
+    gracefulShutdown: { signal: 'SIGTERM', timeout: 10_000 },
   },
 })

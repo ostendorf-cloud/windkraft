@@ -25,7 +25,18 @@ function first(): boolean {
   }
 }
 
+// Records its cleanup, as the stack removes its PostgreSQL.
+process.on('SIGTERM', () => {
+  writeFileSync(join(process.env.REPEAT_DIR!, 'cleaned'), '')
+  process.exit(0)
+})
+
 if (process.env.REPEAT_CASE === 'other-failure') throw new Error('the server is broken')
+// Never answers, so the suite is stopped while Playwright waits for it.
+if (process.env.REPEAT_CASE === 'slow-start') {
+  console.error('the server is starting')
+  await new Promise((resolve) => setTimeout(resolve, 60_000))
+}
 // Takes the port before it binds it, as another process could.
 if (process.env.REPEAT_CASE === 'taken-once' && first()) await listen()
 await listen()
