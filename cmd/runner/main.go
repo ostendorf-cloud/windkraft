@@ -76,7 +76,9 @@ type app struct {
 	requirePlugins bool
 	// repositoryDir is the flag of check.
 	repositoryDir string
-	flags         config.Sources
+	// smoke is the flag --run of check.
+	smoke bool
+	flags config.Sources
 }
 
 func (a *app) command() *cobra.Command {
@@ -114,11 +116,12 @@ func (a *app) command() *cobra.Command {
 
 	checkCmd := &cobra.Command{
 		Use:   "check",
-		Short: "Verify the host: git, gh login, the agent program, the plugins, a read of a repository over HTTPS and SSH and the checks of the allowed repositories",
+		Short: "Verify the host: git, gh login, the agent program, the plugins, a read of a repository over HTTPS and SSH and the checks of the allowed repositories; with --run also one run of each agent program",
 		Args:  cobra.NoArgs,
 		RunE:  a.check,
 	}
 	checkCmd.Flags().StringVar(&a.repositoryDir, "repository-dir", "", "a clone of a repository: also verify that the plugins it enables are loaded")
+	checkCmd.Flags().BoolVar(&a.smoke, "run", false, "also start every agent program that was found once and check that it can work, which spends quota")
 	root.AddCommand(&cobra.Command{
 		Use:   "run",
 		Short: "Connect to the server and run work (the default)",
@@ -211,6 +214,11 @@ func (a *app) run(cmd *cobra.Command, _ []string) error {
 }
 
 func (a *app) check(cmd *cobra.Command, _ []string) error {
+	if a.smoke {
+		if err := runner.PlatformProblem(); err != nil {
+			return a.fail(err)
+		}
+	}
 	if err := keepProgramVersions(); err != nil {
 		return a.fail(err)
 	}
@@ -223,6 +231,15 @@ func (a *app) check(cmd *cobra.Command, _ []string) error {
 	required, err := config.RequiredPlugins(a.flags, file, a.lookup)
 	if err != nil {
 		return a.fail(err)
+	}
+	var smoke smokeSettings
+	if a.smoke {
+		if smoke.workDir, err = config.ResolveWorkDir(a.flags, file, a.lookup); err != nil {
+			return a.fail(err)
+		}
+		if smoke.agentEnv, err = config.AgentEnv(a.flags, file, a.lookup); err != nil {
+			return a.fail(err)
+		}
 	}
 	pre := preflight{required: required, exec: checks.OSExec(os.TempDir())}
 	types, problems := runner.Probe(cmd.Context(), adapters, func(ctx context.Context) []string {
@@ -253,11 +270,28 @@ func (a *app) check(cmd *cobra.Command, _ []string) error {
 		warnings = append(warnings, access.Warnings...)
 	}
 	problems = append(problems, a.checkPlugins(cmd.Context(), binaries.Claude, slices.Contains(types, gen.Claude))...)
+	// screens holds the last output of a failed smoke run, below the line of its problem.
+	screens := map[string]string{}
+	switch {
+	case !a.smoke:
+	// No quota is spent on a host that is not ready.
+	case len(problems) > 0:
+		_, _ = fmt.Fprintln(a.stdout, "smoke run skipped: fix the problems first")
+	case len(types) == 0:
+		problems = append(problems, "no agent program was found, so the smoke run started nothing")
+	default:
+		problems = append(problems, a.smokeRuns(cmd.Context(), smoke, adapters, screens)...)
+	}
 	if len(problems) == 0 {
 		_, _ = fmt.Fprintln(a.stdout, "the host is ready")
 	}
 	for _, p := range problems {
 		_, _ = fmt.Fprintln(a.stdout, "problem:", p)
+		if screen := screens[p]; screen != "" {
+			for _, line := range strings.Split(screen, "\n") {
+				_, _ = fmt.Fprintln(a.stdout, "  "+line)
+			}
+		}
 	}
 	for _, w := range warnings {
 		_, _ = fmt.Fprintln(a.stdout, "warning:", w)

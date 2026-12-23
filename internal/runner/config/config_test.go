@@ -426,3 +426,27 @@ func TestAgentEnvFromFlagEnvironmentAndFile(t *testing.T) {
 		}
 	}
 }
+
+// check --run reads the list without the rest of the settings.
+func TestAgentEnv(t *testing.T) {
+	t.Parallel()
+	file := config.File{AgentEnv: []string{"FROM_FILE"}}
+	env := map[string]string{"WINDKRAFT_RUNNER_AGENT_ENV": "FROM_ENV, SECOND"}
+	for name, c := range map[string]struct {
+		flags []string
+		env   map[string]string
+		want  []string
+	}{
+		"file":                  {want: []string{"FROM_FILE"}},
+		"environment over file": {env: env, want: []string{"FROM_ENV", "SECOND"}},
+		"flag over environment": {flags: []string{"FROM_FLAG"}, env: env, want: []string{"FROM_FLAG"}},
+	} {
+		got, err := config.AgentEnv(config.Sources{AgentEnv: c.flags}, file, lookup(c.env))
+		if err != nil || !slices.Equal(got, c.want) {
+			t.Errorf("%s: %v %v, want %v", name, got, err, c.want)
+		}
+	}
+	if _, err := config.AgentEnv(config.Sources{AgentEnv: []string{"TERM"}}, config.File{}, lookup(nil)); err == nil {
+		t.Error("TERM was not refused")
+	}
+}

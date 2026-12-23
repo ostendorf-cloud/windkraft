@@ -21,6 +21,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -196,6 +197,8 @@ func main() {
 	case "exit1":
 		fmt.Println("something broke")
 		os.Exit(1)
+	case "smoke", "smoke_wrong_token", "smoke_no_42", "smoke_no_commit":
+		smoke(mode, string(brief), resultPath)
 	case "noresult":
 	case "invalid":
 		writeResult(resultPath, "this is not json")
@@ -222,6 +225,13 @@ func main() {
 	case "bigresult":
 		writeResult(resultPath, `{"outcome":"done","comment":"`+strings.Repeat("a", 2<<20)+`"}`)
 	case "hang":
+		// A test that watches the process finds its PID in agent.pid in FAKE_AGENT_DIR.
+		if dir := os.Getenv("FAKE_AGENT_DIR"); dir != "" {
+			tmp := filepath.Join(dir, "agent.pid.tmp")
+			if err := os.WriteFile(tmp, []byte(strconv.Itoa(os.Getpid())), 0o600); err == nil {
+				_ = os.Rename(tmp, filepath.Join(dir, "agent.pid"))
+			}
+		}
 		time.Sleep(time.Hour)
 	case "detach", "detach_hang":
 		// Leaves a child in a session of its own, as a test server does, and writes its PID to
@@ -271,6 +281,39 @@ func main() {
 		fmt.Println("unknown mode")
 		os.Exit(4)
 	}
+}
+
+// smoke does what the brief of a smoke run asks: it reads the token from the file the brief
+// names, makes a repository with one commit and writes the token and 42 into the result. The
+// other modes each leave out one of these.
+func smoke(mode, brief, resultPath string) {
+	m := regexp.MustCompile("`([^`]*SKILL\\.md)`").FindStringSubmatch(brief)
+	if m == nil {
+		fmt.Println("the brief names no SKILL.md")
+		os.Exit(5)
+	}
+	data, err := os.ReadFile(m[1])
+	if err != nil {
+		fmt.Println("cannot read the skill:", err)
+		os.Exit(5)
+	}
+	token, answer := regexp.MustCompile(`smoke-[0-9a-f]{16}`).FindString(string(data)), "42"
+	git := [][]string{{"init", "--quiet"}, {"-c", "user.name=smoke", "-c", "user.email=smoke@invalid", "-c", "commit.gpgsign=false", "commit", "--quiet", "--allow-empty", "-m", "smoke"}}
+	switch mode {
+	case "smoke_wrong_token":
+		token = "smoke-0000000000000000"
+	case "smoke_no_42":
+		answer = "python3: not found"
+	case "smoke_no_commit":
+		git = git[:1]
+	}
+	for _, args := range git {
+		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+			fmt.Printf("git failed: %v %s\n", err, out)
+			os.Exit(5)
+		}
+	}
+	writeResult(resultPath, fmt.Sprintf(`{"outcome":"smoke_passed","comment":"%s %s"}`, token, answer))
 }
 
 // useTempDir prints the temporary folder of the run. The brief line "tmp=write" makes it leave a
