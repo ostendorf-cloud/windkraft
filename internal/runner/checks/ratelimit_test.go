@@ -202,16 +202,33 @@ func TestLimitWaitDoesNotUseUpTheGracePeriod(t *testing.T) {
 }
 
 func TestLimitPastTheMaximumEndsWithTheTimeout(t *testing.T) {
-	limitGH(t, limitScript{
-		script:    script{View: []step{view("OPEN", "a", "")}, Checks: []step{limitReached}},
-		RateLimit: []step{rateFails},
+	// On the clock of the bubble only the waits take time, however slow the host is.
+	synctest.Test(t, func(t *testing.T) {
+		started := time.Now()
+		timeout, most := 500*time.Millisecond, 100*time.Millisecond
+		s := script{View: []step{view("OPEN", "a", "")}, Checks: []step{limitReached}}
+		s.setDefaults()
+		c := limitChecker()
+		c.Opts.LimitMaxWait = most
+		c.Exec = func(ctx context.Context, name string, args ...string) (checks.Output, error) {
+			answer, ok := rateFails, true
+			if !slices.Equal(args, []string{"api", "rate_limit"}) {
+				answer, ok = s.answer(name, args)
+			}
+			if !ok {
+				t.Errorf("no scripted answer for %s %q", name, args)
+			}
+			return checks.Output{Stdout: answer.Stdout, Stderr: answer.Stderr, ExitCode: answer.Exit}, ctx.Err()
+		}
+		res, _ := limited(t, c, checks.Request{Confirm: confirmYes, Action: gen.WaitForCi, Timeout: timeout})
+		want := "no result after 500ms, not counting 100ms of waiting for the API limit of GitHub"
+		if res.Outcome != wire.OutcomeTimeout || res.Detail != want {
+			t.Fatalf("got %+v, want the detail %q", res, want)
+		}
+		if took := time.Since(started); took != most+timeout {
+			t.Errorf("the check took %s, want %s", took, most+timeout)
+		}
 	})
-	c := limitChecker()
-	c.Opts.LimitMaxWait = 100 * time.Millisecond
-	res, _ := limited(t, c, checks.Request{Confirm: confirmYes, Action: gen.WaitForCi, Timeout: 500 * time.Millisecond})
-	if res.Outcome != wire.OutcomeTimeout || !strings.Contains(res.Detail, "API limit of GitHub") {
-		t.Fatalf("got %+v", res)
-	}
 }
 
 func TestCancelEndsTheLimitWait(t *testing.T) {
