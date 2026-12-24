@@ -20,7 +20,8 @@
 4. If it must not be researched or planned yet, or its workflow has no queue step, do not approve. Park it: `windkraft tasks park <task>`.
 5. A parked task does not come back by itself. When all the other tasks are done, run `windkraft tasks start <task>` and answer the approval, which is asked again.
 
-- With the token of the orchestrator (`wko_`) the server refuses `tasks park` and `tasks start`. Leave the approval open instead and hold it: `windkraft tasks hold <task> --reason "..." --until <other>`. Approve when all the other tasks are done.
+- With the token of the orchestrator (`wko_`), `tasks start` works only for a task it filed into the backlog or parked, and that nobody took out since. Leave every other task in the backlog to the user.
+- With `wko_`, `tasks park` is refused for a task that waits for the user. Leave the approval open and hold it: `windkraft tasks hold <task> --reason "..." --until <other>`. Approve when all the other tasks are done.
 - `--until` takes one task. When the hold ends, check all of them, and hold again while one is open.
 - A canceled task also ends the hold. Then check whether the work still makes sense before you approve.
 
