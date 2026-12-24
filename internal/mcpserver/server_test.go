@@ -49,6 +49,7 @@ var wantTools = []string{
 	"workflow_set_timeout", "workflow_copy", "workflow_replace", "workflow_compare", "workflow_delete",
 	"default_run_show", "default_run_set", "default_run_clear", "opinion_runs_set",
 	"orchestrator_show", "orchestrator_log",
+	"orchestrator_brief", "orchestrator_message", "orchestrator_save_notes", "orchestrator_set_time", "orchestrator_drop_time", "orchestrator_close_question", "orchestrator_propose_rule",
 }
 
 type call struct{ method, path, query, body string }
@@ -323,7 +324,7 @@ func TestToolList(t *testing.T) {
 			t.Errorf("tool %s offers approval", tool.Name)
 		}
 		switch tool.Name {
-		case "status", "projects_list", "project_show", "priority_groups_list", "list_provider_accounts", "initiatives_list", "initiative_show", "tasks_list", "tasks_similar", "tasks_done", "task_show", "runs_list", "runs_activity", "runs_endings", "activity_today", "activity_tasks", "activity_resources", "activity_limits", "activity_reading", "run_show", "run_recording", "runners_list", "runner_show", "runner_metrics", "list_messages", "hosts_list", "host_show", "host_operation_show", "runner_login_show", "workflows_list", "workflow_show", "workflow_compare", "default_run_show", "task_opinions", "runs_statistics", "runs_statistics_tasks", "task_rounds", "orchestrator_show", "orchestrator_log":
+		case "status", "projects_list", "project_show", "priority_groups_list", "list_provider_accounts", "initiatives_list", "initiative_show", "tasks_list", "tasks_similar", "tasks_done", "task_show", "runs_list", "runs_activity", "runs_endings", "activity_today", "activity_tasks", "activity_resources", "activity_limits", "activity_reading", "run_show", "run_recording", "runners_list", "runner_show", "runner_metrics", "list_messages", "hosts_list", "host_show", "host_operation_show", "runner_login_show", "workflows_list", "workflow_show", "workflow_compare", "default_run_show", "task_opinions", "runs_statistics", "runs_statistics_tasks", "task_rounds", "orchestrator_show", "orchestrator_log", "orchestrator_brief":
 			if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
 				t.Errorf("%s is not read only", tool.Name)
 			}

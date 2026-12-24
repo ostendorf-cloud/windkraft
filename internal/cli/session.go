@@ -5,8 +5,10 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -49,6 +51,18 @@ func (c *Client) setMessage(ctx context.Context, req *http.Request) {
 	if id = strings.TrimSpace(id); id != "" {
 		req.Header.Set(messageHeader, id)
 	}
+}
+
+// ParseAt reads a time in RFC 3339, or a duration from now.
+func ParseAt(v string, now time.Time) (time.Time, error) {
+	if d, err := time.ParseDuration(v); err == nil {
+		return now.Add(d).UTC(), nil
+	}
+	at, err := time.Parse(time.RFC3339, v)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("%q is no time: use one such as 2026-01-02T15:04:05Z or a duration such as 2h", v)
+	}
+	return at, nil
 }
 
 // UnreachableError says that no answer of the server arrived.

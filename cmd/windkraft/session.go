@@ -226,18 +226,6 @@ func (a *app) orchestratorSaveNotes() *cobra.Command {
 	return cmd
 }
 
-// parseAt reads a time in RFC 3339 or a duration from now.
-func parseAt(v string, now time.Time) (time.Time, error) {
-	if d, err := time.ParseDuration(v); err == nil {
-		return now.Add(d).UTC(), nil
-	}
-	at, err := time.Parse(time.RFC3339, v)
-	if err != nil {
-		return time.Time{}, usagef("--at is %q: use a time such as 2026-01-02T15:04:05Z or a duration such as 2h", v)
-	}
-	return at, nil
-}
-
 func (a *app) orchestratorSetTime() *cobra.Command {
 	var turn, at, note string
 	cmd := &cobra.Command{
@@ -254,9 +242,9 @@ func (a *app) orchestratorSetTime() *cobra.Command {
 			if at == "" || strings.TrimSpace(note) == "" {
 				return usagef("--at and --note are required")
 			}
-			when, err := parseAt(at, time.Now())
+			when, err := cli.ParseAt(at, time.Now())
 			if err != nil {
-				return err
+				return usagef("--at: %v", err)
 			}
 			c, err := a.client()
 			if err != nil {
