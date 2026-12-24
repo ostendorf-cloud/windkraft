@@ -110,7 +110,7 @@ func (h *Handlers) UpdateOrchestrator(ctx context.Context, req gen.UpdateOrchest
 	if req.Body != nil {
 		body = *req.Body
 	}
-	turns, err := h.turnSettings(ctx, body)
+	turns, err := turnSettings(body)
 	if err != nil {
 		return nil, err
 	}
@@ -135,6 +135,9 @@ func (h *Handlers) UpdateOrchestrator(ctx context.Context, req gen.UpdateOrchest
 	var out gen.Orchestrator
 	err = h.change(ctx, func(tx *engine.Tx) error {
 		q := tx.Queries()
+		if err := turns.checkRuns(ctx, q); err != nil {
+			return err
+		}
 		if err := turns.store(ctx, q); err != nil {
 			return err
 		}

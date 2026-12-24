@@ -203,6 +203,22 @@ SET default_run = CASE WHEN default_run ->> 'account' = @old_name::text
 WHERE default_run ->> 'account' = @old_name::text OR initiative_run ->> 'account' = @old_name::text
     OR EXISTS (SELECT 1 FROM jsonb_array_elements(opinion_runs) c WHERE c ->> 'account' = @old_name::text);
 
+-- name: LockOrchestratorNamingAccount :exec
+-- An action of the orchestrator holds its row and then takes the lock of the
+-- accounts, which a rename holds. So a rename does not wait for the row.
+SELECT singleton FROM orchestrator
+WHERE sort_run ->> 'account' = @name::text OR decide_run ->> 'account' = @name::text
+FOR UPDATE NOWAIT;
+
+-- name: RenameOrchestratorAccount :exec
+UPDATE orchestrator
+SET sort_run = CASE WHEN sort_run ->> 'account' = @old_name::text
+        THEN jsonb_set(sort_run, '{account}', to_jsonb(@new_name::text)) ELSE sort_run END,
+    decide_run = CASE WHEN decide_run ->> 'account' = @old_name::text
+        THEN jsonb_set(decide_run, '{account}', to_jsonb(@new_name::text)) ELSE decide_run END,
+    updated_at = now()
+WHERE sort_run ->> 'account' = @old_name::text OR decide_run ->> 'account' = @old_name::text;
+
 -- name: LockRunningOpinionRounds :exec
 -- A report copies the choice of an opinion into its reaction under the lock of
 -- the round, so a rename waits for it.

@@ -34,7 +34,9 @@ const namingRows = `SELECT
 	(SELECT count(*) FROM settings WHERE default_run ->> 'account' = $1) +
 	(SELECT count(*) FROM settings, jsonb_array_elements(opinion_runs) c WHERE c ->> 'account' = $1) +
 	(SELECT count(*) FROM opinion_jobs WHERE choice ->> 'account' = $1) +
-	(SELECT count(*) FROM settings WHERE initiative_run ->> 'account' = $1)`
+	(SELECT count(*) FROM settings WHERE initiative_run ->> 'account' = $1) +
+	(SELECT count(*) FROM orchestrator WHERE sort_run ->> 'account' = $1) +
+	(SELECT count(*) FROM orchestrator WHERE decide_run ->> 'account' = $1)`
 
 func (e *env) countRows(sql string, args ...any) int {
 	e.t.Helper()
@@ -75,6 +77,27 @@ func accountSettings(account string) map[string]any {
 	}
 }
 
+// orchestratorRuns are the two run choices of the orchestrator, each with a model.
+func orchestratorRuns(small, strong string) map[string]any {
+	return map[string]any{
+		"sort_run":   map[string]any{"provider": "claude", "account": small, "model": "haiku"},
+		"decide_run": map[string]any{"provider": "claude", "account": strong, "model": "opus"},
+	}
+}
+
+// expectRuns checks the account and the model of both choices of the orchestrator.
+func (e *env) expectRuns(small, strong string) {
+	e.t.Helper()
+	o := decode[gen.Orchestrator](e.t, e.do(http.MethodGet, "/orchestrator", nil), http.StatusOK)
+	want := []*gen.RunChoice{
+		{Provider: "claude", Account: &small, Model: new("haiku")},
+		{Provider: "claude", Account: &strong, Model: new("opus")},
+	}
+	if diff := cmp.Diff(want, []*gen.RunChoice{o.SortRun, o.DecideRun}); diff != "" {
+		e.t.Errorf("the runs of the orchestrator differ (-want +got):\n%s", diff)
+	}
+}
+
 func flowOf(name, first, second string) map[string]any {
 	return map[string]any{"name": name, "steps": []map[string]any{choiceStep("build",
 		map[string]any{"provider": "claude", "account": first},
@@ -99,6 +122,7 @@ func TestRenameAccountTakesEverythingAlong(t *testing.T) {
 		{"account": "claude", "monthly_usd": 9, "daily_usd": 1},
 		{"account": "other", "monthly_usd": 7},
 	}), http.StatusOK)
+	decode[gen.Orchestrator](t, e.do(http.MethodPatch, "/orchestrator", orchestratorRuns("claude", "claude")), http.StatusOK)
 	e.limit("claude", "five_hour", 40)
 	e.exec("INSERT INTO limit_pauses (account, agent_type, paused_until) VALUES ('claude', 'claude', $1), ('ultra', 'claude', $1)",
 		e.clock.Now().Add(time.Hour))
@@ -129,6 +153,7 @@ func TestRenameAccountTakesEverythingAlong(t *testing.T) {
 	if diff := cmp.Diff(otherBefore, e.account("other")); diff != "" {
 		t.Errorf("the other account changed (-want +got):\n%s", diff)
 	}
+	e.expectRuns("ultra", "ultra")
 	after := decode[gen.Workflow](t, e.do(http.MethodGet, "/workflows/"+w.Id.String(), nil), http.StatusOK)
 	agent := after.Steps[0].Agent
 	fallbacks := *agent.Fallbacks
@@ -139,6 +164,82 @@ func TestRenameAccountTakesEverythingAlong(t *testing.T) {
 		t.Errorf("a workflow without the account got version %d", v)
 	}
 	expectProblem(t, e.patchAccount("claude", map[string]any{"reserve_percent": 5}), http.StatusNotFound, gen.NotFound)
+}
+
+func TestRenameAccountKeepsAnotherAccountOfTheOrchestrator(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.newAccount("claude")
+	e.newAccount("other")
+	decode[gen.Orchestrator](t, e.do(http.MethodPatch, "/orchestrator", orchestratorRuns("claude", "other")), http.StatusOK)
+
+	decode[gen.ProviderAccount](t, e.patchAccount("claude", map[string]any{"name": "ultra"}), http.StatusOK)
+
+	e.expectRuns("ultra", "other")
+}
+
+// An action of the orchestrator holds its row and then takes the lock of the
+// accounts, so a rename does not wait for the row.
+func TestRenameAccountDoesNotWaitForTheOrchestrator(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, chosen string
+		status       int
+	}{
+		{"a choice names the account", "claude", http.StatusConflict},
+		{"no choice names the account", "other", http.StatusOK},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			e.newAccount("claude")
+			e.newAccount("other")
+			decode[gen.Orchestrator](t, e.do(http.MethodPatch, "/orchestrator", orchestratorRuns(c.chosen, "other")), http.StatusOK)
+			e.exec("INSERT INTO account_budgets (account, monthly_cost_micros) VALUES ('claude', 1)")
+			held := e.countRows(namingRows, "claude")
+
+			rec := e.whileTheOrchestratorIsHeld(func() *httptest.ResponseRecorder {
+				return e.patchAccount("claude", map[string]any{"name": "ultra"})
+			})
+
+			if c.status == http.StatusOK {
+				decode[gen.ProviderAccount](t, rec, http.StatusOK)
+				e.expectRuns("other", "other")
+				return
+			}
+			expectProblem(t, rec, http.StatusConflict, gen.Conflict)
+			if n := e.countRows(namingRows, "claude"); n != held {
+				t.Errorf("%d places hold the old name, want %d", n, held)
+			}
+			e.expectRuns("claude", "other")
+			decode[gen.ProviderAccount](t, e.patchAccount("claude", map[string]any{"name": "ultra"}), http.StatusOK)
+			e.expectRuns("ultra", "other")
+		})
+	}
+}
+
+// whileTheOrchestratorIsHeld sends a request while a transaction holds the row of
+// the orchestrator, as an action does, and fails when the request waits for it.
+func (e *env) whileTheOrchestratorIsHeld(request func() *httptest.ResponseRecorder) *httptest.ResponseRecorder {
+	e.t.Helper()
+	answer := make(chan *httptest.ResponseRecorder, 1)
+	var rec *httptest.ResponseRecorder
+	err := db.InTx(context.Background(), e.pool, func(q *sqlcgen.Queries) error {
+		if _, err := q.GetOrchestratorForShare(e.t.Context()); err != nil {
+			return err
+		}
+		go func() { answer <- request() }()
+		select {
+		case rec = <-answer:
+			return nil
+		case <-time.After(10 * time.Second):
+			return errors.New("the request waits for the row of the orchestrator")
+		}
+	})
+	if err != nil {
+		e.t.Fatalf("transaction: %v", err)
+	}
+	return rec
 }
 
 func TestRenameAccountRefused(t *testing.T) {
@@ -350,6 +451,16 @@ func TestSavesWaitForARename(t *testing.T) {
 	}{
 		{"workflow", http.MethodPost, "/workflows", "steps[0].agent.run.account", flowOf("flow", "claude", "claude"), gen.UnknownProviderAccount},
 		{"settings", http.MethodPut, "/settings", "default_run.account", accountSettings("claude"), gen.UnknownProviderAccount},
+		{
+			"small model of the orchestrator", http.MethodPatch, "/orchestrator", "sort_run.account",
+			map[string]any{"sort_run": map[string]any{"provider": "claude", "account": "claude"}},
+			gen.UnknownProviderAccount,
+		},
+		{
+			"strong model of the orchestrator", http.MethodPatch, "/orchestrator", "decide_run.account",
+			map[string]any{"decide_run": map[string]any{"provider": "claude", "account": "claude"}},
+			gen.UnknownProviderAccount,
+		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()

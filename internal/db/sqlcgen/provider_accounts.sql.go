@@ -568,6 +568,19 @@ func (q *Queries) ListWorkflowsNamingAccount(ctx context.Context, account string
 	return items, nil
 }
 
+const lockOrchestratorNamingAccount = `-- name: LockOrchestratorNamingAccount :exec
+SELECT singleton FROM orchestrator
+WHERE sort_run ->> 'account' = $1::text OR decide_run ->> 'account' = $1::text
+FOR UPDATE NOWAIT
+`
+
+// An action of the orchestrator holds its row and then takes the lock of the
+// accounts, which a rename holds. So a rename does not wait for the row.
+func (q *Queries) LockOrchestratorNamingAccount(ctx context.Context, name string) error {
+	_, err := q.db.Exec(ctx, lockOrchestratorNamingAccount, name)
+	return err
+}
+
 const lockProviderAccounts = `-- name: LockProviderAccounts :exec
 SELECT pg_advisory_xact_lock(hashtext('provider_accounts'))
 `
@@ -643,6 +656,26 @@ type RenameOpinionJobsAccountParams struct {
 
 func (q *Queries) RenameOpinionJobsAccount(ctx context.Context, arg RenameOpinionJobsAccountParams) error {
 	_, err := q.db.Exec(ctx, renameOpinionJobsAccount, arg.NewName, arg.OldName)
+	return err
+}
+
+const renameOrchestratorAccount = `-- name: RenameOrchestratorAccount :exec
+UPDATE orchestrator
+SET sort_run = CASE WHEN sort_run ->> 'account' = $1::text
+        THEN jsonb_set(sort_run, '{account}', to_jsonb($2::text)) ELSE sort_run END,
+    decide_run = CASE WHEN decide_run ->> 'account' = $1::text
+        THEN jsonb_set(decide_run, '{account}', to_jsonb($2::text)) ELSE decide_run END,
+    updated_at = now()
+WHERE sort_run ->> 'account' = $1::text OR decide_run ->> 'account' = $1::text
+`
+
+type RenameOrchestratorAccountParams struct {
+	OldName string
+	NewName string
+}
+
+func (q *Queries) RenameOrchestratorAccount(ctx context.Context, arg RenameOrchestratorAccountParams) error {
+	_, err := q.db.Exec(ctx, renameOrchestratorAccount, arg.OldName, arg.NewName)
 	return err
 }
 

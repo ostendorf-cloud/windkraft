@@ -23,15 +23,21 @@ const maxDailyLimit = 1e9
 
 // turnChange is what an update changes about the turns. A nil field stays.
 type turnChange struct {
+	runs               []runChange
 	sortRun, decideRun *[]byte
 	limit              **int64
 }
 
-// turnSettings checks the fields of the turns of an update. Absent keeps a
-// value and null clears it.
-func (h *Handlers) turnSettings(ctx context.Context, body gen.OrchestratorUpdate) (turnChange, error) {
+// runChange is a run choice that an update sets.
+type runChange struct {
+	field  string
+	choice gen.RunChoice
+}
+
+// turnSettings reads the fields of the turns of an update. Absent keeps a value
+// and null clears it. checkRuns checks the choices, in the transaction.
+func turnSettings(body gen.OrchestratorUpdate) (turnChange, error) {
 	var out turnChange
-	q := sqlcgen.New(h.gate.svc.Pool())
 	run := func(field string, raw json.RawMessage) (*[]byte, error) {
 		if len(raw) == 0 {
 			return nil, nil
@@ -41,13 +47,7 @@ func (h *Handlers) turnSettings(ctx context.Context, body gen.OrchestratorUpdate
 			return nil, problem.Invalid(problem.Field(field, gen.InvalidFormat))
 		}
 		if choice != nil {
-			fields, err := settings.ValidateRun(ctx, q, field, *choice)
-			if err != nil {
-				return nil, err
-			}
-			if len(fields) > 0 {
-				return nil, problem.Invalid(fields...)
-			}
+			out.runs = append(out.runs, runChange{field, *choice})
 		}
 		stored, err := workflow.ChoiceToJSON(choice)
 		if err != nil {
@@ -77,6 +77,28 @@ func (h *Handlers) turnSettings(ctx context.Context, body gen.OrchestratorUpdate
 		out.limit = &m
 	}
 	return out, nil
+}
+
+// checkRuns checks the run choices under the lock of the accounts, so a rename
+// cannot change a name between the check and the write. The caller holds the row
+// of the orchestrator: the actions take the two locks in this order too.
+func (c turnChange) checkRuns(ctx context.Context, q *sqlcgen.Queries) error {
+	if c.sortRun == nil && c.decideRun == nil {
+		return nil
+	}
+	if err := lockAccounts(ctx, q); err != nil {
+		return err
+	}
+	for _, r := range c.runs {
+		fields, err := settings.ValidateRun(ctx, q, r.field, r.choice)
+		if err != nil {
+			return err
+		}
+		if len(fields) > 0 {
+			return problem.Invalid(fields...)
+		}
+	}
+	return nil
 }
 
 func (c turnChange) store(ctx context.Context, q *sqlcgen.Queries) error {

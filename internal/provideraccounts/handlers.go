@@ -379,7 +379,7 @@ func (h *Handlers) UpdateProviderAccount(ctx context.Context, req gen.UpdateProv
 		return nil
 	})
 	var pgErr *pgconn.PgError
-	if renamed && errors.As(err, &pgErr) && pgErr.Code == deadlockDetected {
+	if renamed && errors.As(err, &pgErr) && (pgErr.Code == deadlockDetected || pgErr.Code == lockNotAvailable) {
 		return nil, problem.Conflict("The account was in use at the same moment and nothing was changed. Try again")
 	}
 	if err != nil {
@@ -403,6 +403,9 @@ func (h *Handlers) UpdateProviderAccount(ctx context.Context, req gen.UpdateProv
 // deadlockDetected is the SQLSTATE of a transaction that PostgreSQL ended to resolve a deadlock.
 const deadlockDetected = "40P01"
 
+// lockNotAvailable is the SQLSTATE of a lock that NOWAIT did not get.
+const lockNotAvailable = "55P03"
+
 // checkNewName returns the field errors of a new name of an account.
 func checkNewName(ctx context.Context, q *sqlcgen.Queries, name string) ([]gen.FieldError, error) {
 	if _, err := q.GetProviderAccount(ctx, name); err == nil {
@@ -425,7 +428,10 @@ func checkNewName(ctx context.Context, q *sqlcgen.Queries, name string) ([]gen.F
 // first: a report locks its run before anything else, so it ends before the
 // rename or reads the new name. The settings come next: a round that starts by
 // itself locks them before it writes its models, so the rename waits here and
-// then sees these models.
+// then sees these models. The runs of the orchestrator come last: an action of
+// the orchestrator holds its row and then takes the lock of the accounts, and a
+// report locks its run and then the row. So the rename takes the row when it
+// waits for nothing after it, and does not wait for it (NOWAIT).
 func rename(ctx context.Context, q *sqlcgen.Queries, from, to string) error {
 	steps := []struct {
 		what string
@@ -459,6 +465,12 @@ func rename(ctx context.Context, q *sqlcgen.Queries, from, to string) error {
 		{"the workflows", func() error { return workflow.RenameAccount(ctx, q, from, to) }},
 		{"the account", func() error {
 			return q.RenameProviderAccount(ctx, sqlcgen.RenameProviderAccountParams{OldName: from, NewName: to})
+		}},
+		{"the runs of the orchestrator", func() error {
+			if err := q.LockOrchestratorNamingAccount(ctx, from); err != nil {
+				return err
+			}
+			return q.RenameOrchestratorAccount(ctx, sqlcgen.RenameOrchestratorAccountParams{OldName: from, NewName: to})
 		}},
 	}
 	for _, s := range steps {
