@@ -453,7 +453,7 @@ func newRig(t *testing.T, opts ...rigOption) *rig {
 	if err := setRunnerToken(); err != nil {
 		t.Fatal(err)
 	}
-	ws, err := workspace.New(t.TempDir())
+	ws, err := workspace.New(shortDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -562,4 +562,20 @@ func newStart(brief string, opts ...startOption) wire.Start {
 
 func (fakeAdapter) TelemetryEnv(endpoint string) []string {
 	return agent.Claude{}.TelemetryEnv(endpoint)
+}
+
+// shortDir is a directory of this test with a short path. The runner puts a unix socket below its
+// work directory, and t.TempDir holds the name of the test, which makes the path too long.
+func shortDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "ws") //nolint:usetesting // t.TempDir is too long, see above
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Errorf("remove the work directory: %v", err)
+		}
+	})
+	return dir
 }

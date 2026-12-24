@@ -35,11 +35,21 @@ func smokeRig(t *testing.T, mode, output string) (runner.Options, fakeAdapter, s
 	if err := os.WriteFile(filepath.Join(dir, "queue.json"), []byte(queue), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	ws, err := workspace.New(t.TempDir())
+	// The git configuration of the host never enters a test: it can sign with a key only the host has.
+	own := t.TempDir()
+	config := filepath.Join(own, "gitconfig")
+	content := "[user]\n\tname = Test Runner\n\temail = runner@example.com\n\tsigningkey = " + signingKey(t, own) +
+		"\n[gpg]\n\tformat = ssh\n[commit]\n\tgpgsign = true\n"
+	if err := os.WriteFile(config, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ws, err := workspace.New(shortDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	ws.Environ = func() []string { return append(os.Environ(), "FAKE_AGENT_DIR="+dir) }
+	ws.Environ = func() []string {
+		return append(os.Environ(), "FAKE_AGENT_DIR="+dir, "GIT_CONFIG_GLOBAL="+config, "GIT_CONFIG_NOSYSTEM=1")
+	}
 	options := runner.Options{
 		Workspace: ws, AgentEnv: []string{"FAKE_AGENT_DIR"}, TermGrace: time.Second,
 		GitHubToken: func(context.Context) (string, error) { return ghLogin, nil },
