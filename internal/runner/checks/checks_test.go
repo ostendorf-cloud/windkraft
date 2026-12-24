@@ -1308,6 +1308,31 @@ func TestMergeWithRebase(t *testing.T) {
 			rebase: &rebaser{err: errors.New("gpg failed to sign the data")}, outcome: wire.OutcomeError, detail: "gpg failed to sign the data",
 		},
 		{
+			name:   "merged during the rebase, the push fails",
+			script: script{View: []step{view("OPEN", "old", ""), view("MERGED", "old", "")}, Checks: green},
+			rebase: &rebaser{err: errors.New("cannot lock ref")}, outcome: wire.OutcomeOK, detail: "already merged",
+		},
+		{
+			name:   "merged during the rebase, which conflicts",
+			script: script{View: []step{view("OPEN", "old", ""), view("MERGED", "old", "")}, Checks: green},
+			rebase: &rebaser{err: workspace.ErrConflict}, outcome: wire.OutcomeOK, detail: "already merged",
+		},
+		{
+			name:   "closed during the rebase, the push fails",
+			script: script{View: []step{view("OPEN", "old", ""), view("CLOSED", "old", "")}, Checks: green},
+			rebase: &rebaser{err: errors.New("cannot lock ref")}, outcome: wire.OutcomeFailed, detail: "pull request is closed",
+		},
+		{
+			name:   "closed during the rebase, which conflicts",
+			script: script{View: []step{view("OPEN", "old", ""), view("CLOSED", "old", "")}, Checks: green},
+			rebase: &rebaser{err: workspace.ErrConflict}, outcome: wire.OutcomeFailed, detail: "pull request is closed",
+		},
+		{
+			name:   "the push fails and the state cannot be read",
+			script: script{View: []step{view("OPEN", "old", ""), {Stderr: "HTTP 502", Exit: 1}}, Checks: green},
+			rebase: &rebaser{err: errors.New("cannot lock ref")}, outcome: wire.OutcomeError, detail: "cannot lock ref",
+		},
+		{
 			name:   "the new head turns red",
 			script: script{View: []step{view("OPEN", "old", ""), view("OPEN", "new", "")}, Checks: []step{list("c", "pass"), list("c", "fail")}},
 			rebase: &rebaser{head: "new"}, outcome: wire.OutcomeFailed, detail: "Checks failed: c",
