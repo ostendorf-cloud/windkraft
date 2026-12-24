@@ -5217,6 +5217,14 @@ export interface components {
             step_entered_at?: string | null;
             /** Format: uri */
             pull_request_url?: string | null;
+            /**
+             * Format: uri
+             * @description The address of the task in the web app. It has no language, because the app
+             *     opens it in the language of the reader. Missing when the server knows no
+             *     address of the web app.
+             * @example https://windkraft.example.com/tasks/01900000-0000-7000-8000-000000000042
+             */
+            web_url?: string;
             attention_detail?: string | null;
             /**
              * Format: date-time

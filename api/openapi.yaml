@@ -6926,6 +6926,14 @@ components:
               description: Where the task enters the workflow. `null` is the first step.
             step_entered_at: { type: string, format: date-time, nullable: true }
             pull_request_url: { type: string, format: uri, nullable: true }
+            web_url:
+              type: string
+              format: uri
+              description: |
+                The address of the task in the web app. It has no language, because the app
+                opens it in the language of the reader. Missing when the server knows no
+                address of the web app.
+              example: https://windkraft.example.com/tasks/01900000-0000-7000-8000-000000000042
             attention_detail: { type: string, nullable: true }
             check_limited_until:
               type: string

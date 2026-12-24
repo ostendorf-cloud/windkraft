@@ -164,7 +164,7 @@ func questionOf(r sqlcgen.ListRequestQuestionsRow) (gen.Question, error) {
 }
 
 // load returns one task in the full form.
-func load(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (gen.Task, error) {
+func load(ctx context.Context, svc *engine.Service, q *sqlcgen.Queries, id uuid.UUID) (gen.Task, error) {
 	t, err := q.GetTask(ctx, id)
 	if err != nil {
 		return gen.Task{}, err
@@ -186,6 +186,9 @@ func load(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (gen.Task, erro
 		return gen.Task{}, err
 	}
 	out := full(t, pending, holds[t.ID], held, paused)
+	if u := svc.TaskURL(t.ID); u != "" {
+		out.WebUrl = &u
+	}
 	if err := fillDependencies(ctx, q, &out); err != nil {
 		return gen.Task{}, err
 	}

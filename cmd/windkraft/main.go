@@ -250,6 +250,9 @@ func (a *app) tasksCreate() *cobra.Command {
 			}
 			_, _ = fmt.Fprintf(a.stdout, "Created task #%d in %s\n", task.Number, oneLine(p.Name))
 			_, _ = fmt.Fprintf(a.stdout, "id:    %s\nstate: %s\n", task.Id, task.State)
+			if task.WebUrl != nil {
+				_, _ = fmt.Fprintf(a.stdout, "url:   %s\n", oneLine(*task.WebUrl))
+			}
 			if d := task.LikelyDuplicate; d != nil {
 				_, _ = fmt.Fprintf(a.stdout, "Likely duplicate of #%d: %s\n", d.Number, oneLine(d.Title))
 			}
@@ -610,6 +613,9 @@ func (a *app) printTask(t gen.Task, runner *cli.TaskRunner) {
 	w2 := tabwriter.NewWriter(w, 0, 8, 2, ' ', 0)
 	row := func(k, v string) { _, _ = fmt.Fprintf(w2, "%s\t%s\n", k, v) }
 	row("id:", t.Id.String())
+	if t.WebUrl != nil {
+		row("url:", oneLine(*t.WebUrl))
+	}
 	row("project:", t.ProjectId.String())
 	row("state:", string(t.State))
 	if t.StepKey != nil {

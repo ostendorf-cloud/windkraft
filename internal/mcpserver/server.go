@@ -585,6 +585,8 @@ type taskBrief struct {
 	Branch     string  `json:"branch"`
 	StepKey    *string `json:"step_key"`
 	StepStatus *string `json:"step_status"`
+	// The address of the task in the web app, when the server knows one.
+	WebURL *string `json:"web_url,omitempty"`
 	// The release the task is planned for and the version that contains it.
 	TargetRelease *string `json:"target_release,omitempty"`
 	ReleasedIn    *string `json:"released_in,omitempty"`
@@ -605,7 +607,7 @@ type dependencyBrief struct {
 }
 
 func briefTask(t gen.Task) taskBrief {
-	b := taskBrief{Number: t.Number, ID: t.Id.String(), Title: t.Title, State: string(t.State), Priority: string(t.Priority), Branch: t.Branch, StepKey: t.StepKey, TargetRelease: t.TargetRelease, ReleasedIn: t.ReleasedIn}
+	b := taskBrief{Number: t.Number, ID: t.Id.String(), Title: t.Title, State: string(t.State), Priority: string(t.Priority), Branch: t.Branch, StepKey: t.StepKey, TargetRelease: t.TargetRelease, ReleasedIn: t.ReleasedIn, WebURL: t.WebUrl}
 	if t.StepStatus != nil {
 		b.StepStatus = ptr(string(*t.StepStatus))
 	}

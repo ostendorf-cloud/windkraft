@@ -314,17 +314,14 @@ func (s *Service) runNotSent(ctx context.Context, taskID, runID uuid.UUID, unbin
 	})
 }
 
-// appLocale is the default locale of the web app. Every path of the app starts
-// with a locale, and the server does not know the language of a reader.
-const appLocale = "en-US"
-
 // TaskURL is the address of a task in the web app, empty when the server has no
-// address of the web app.
+// address of the web app. It has no language: the server does not know the
+// language of a reader, and the app adds it.
 func (s *Service) TaskURL(id uuid.UUID) string {
 	if s.appURL == "" {
 		return ""
 	}
-	return s.appURL + "/" + appLocale + "/tasks/" + id.String()
+	return s.appURL + "/tasks/" + id.String()
 }
 
 // buildBrief writes the brief of a run from the task, its comments and the step.

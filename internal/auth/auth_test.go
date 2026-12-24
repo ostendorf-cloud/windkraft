@@ -14,7 +14,7 @@ import (
 func TestCleanReturnTo(t *testing.T) {
 	t.Parallel()
 
-	valid := []string{"", "/", "/en-US/inbox", "/a/b?x=1&y=2#f", "/a?next=https://x.example//y", "/a/b.c/.d/..e", "/a%2Fb", "/" + strings.Repeat("a", 511)}
+	valid := []string{"", "/", "/en-US/inbox", "/tasks/01900000-0000-7000-8000-000000000042", "/a/b?x=1&y=2#f", "/a?next=https://x.example//y", "/a/b.c/.d/..e", "/a%2Fb", "/" + strings.Repeat("a", 511)}
 	for _, v := range valid {
 		got, err := auth.CleanReturnTo(v)
 		if err != nil {

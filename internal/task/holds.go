@@ -21,7 +21,7 @@ func Hold(ctx context.Context, tx *engine.Tx, actor engine.Actor, id uuid.UUID, 
 	if err != nil {
 		return gen.Task{}, uuid.Nil, err
 	}
-	out, err := load(ctx, tx.Queries(), id)
+	out, err := load(ctx, tx.Service(), tx.Queries(), id)
 	return out, hold, err
 }
 
@@ -30,7 +30,7 @@ func EndHold(ctx context.Context, tx *engine.Tx, id uuid.UUID, reason string) (g
 	if err := tx.EndHold(ctx, id, reason); err != nil {
 		return gen.Task{}, err
 	}
-	return load(ctx, tx.Queries(), id)
+	return load(ctx, tx.Service(), tx.Queries(), id)
 }
 
 // HoldTask holds a waiting task.

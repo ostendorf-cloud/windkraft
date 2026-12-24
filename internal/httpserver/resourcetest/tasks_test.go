@@ -671,3 +671,34 @@ func (e *env) outcome(id uuid.UUID, c engine.Command) {
 	}
 	e.apply(id, c)
 }
+
+func TestTaskAnswersNameTheWebAddress(t *testing.T) {
+	t.Parallel()
+	for name, appURL := range map[string]string{"with an app address": "https://app.example.com/app", "without one": ""} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnvOptions(t, nil, nil, nil, func(o *engine.Options) { o.AppURL = appURL })
+			_, p := e.taskFlow()
+			var id uuid.UUID
+			check := func(call string, rec *httptest.ResponseRecorder, status int) {
+				t.Helper()
+				got := decode[map[string]any](t, rec, status)
+				if raw, ok := got["id"].(string); ok {
+					id = uuid.MustParse(raw)
+				}
+				value, ok := got["web_url"]
+				switch {
+				case appURL == "" && ok:
+					t.Errorf("%s: web_url = %v, want no key", call, value)
+				case appURL != "" && value != appURL+"/tasks/"+id.String():
+					t.Errorf("%s: web_url = %v", call, value)
+				}
+			}
+			check("create", e.do(http.MethodPost, "/tasks", map[string]any{"project_id": p.Id, "title": "Link"}), http.StatusCreated)
+			check("get", e.do(http.MethodGet, "/tasks/"+id.String(), nil), http.StatusOK)
+			check("update", e.do(http.MethodPatch, "/tasks/"+id.String(), map[string]any{"title": "Linked"}), http.StatusOK)
+			check("cancel", e.do(http.MethodPost, "/tasks/"+id.String()+"/cancel", nil), http.StatusOK)
+			check("reopen", e.do(http.MethodPost, "/tasks/"+id.String()+"/reopen", nil), http.StatusOK)
+		})
+	}
+}

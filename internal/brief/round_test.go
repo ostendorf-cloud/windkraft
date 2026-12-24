@@ -18,7 +18,7 @@ import (
 func huge() brief.EndedRound {
 	long := strings.Repeat("ü>>>", 5000)
 	r := brief.EndedRound{
-		TaskID: uuid.NewString(), Number: 7, Title: long, Link: "https://app.example.com/en-US/tasks/x", State: "done",
+		TaskID: uuid.NewString(), Number: 7, Title: long, Link: "https://app.example.com/tasks/x", State: "done",
 		Reason: long, Failure: long, Recommendation: "RECOMMEND " + long, Decision: "DECIDE " + long, Agreed: 3,
 	}
 	for n := 1; n <= 5; n++ {
