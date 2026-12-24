@@ -3055,12 +3055,14 @@ paths:
       tags: [scheduler]
       operationId: replaceSettings
       summary: Replace the settings of the instance
-      description: Replaces the settings. Every project named must exist and must not be archived.
+      description: |
+        Writes the settings. A field the body does not have keeps its current value, so a client sends only what it
+        changes. Every project named must exist and must not be archived.
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/Settings" }
+            schema: { $ref: "#/components/schemas/SettingsWrite" }
       responses:
         "200":
           description: The settings.
@@ -9224,14 +9226,7 @@ components:
         independent_family:
           type: boolean
           description: A step marked independent never runs on a model family that wrote on the task.
-        suggestion_projects:
-          type: object
-          description: The project that receives the suggestions of a target. `null` keeps them as comments only.
-          required: [tool, prompt, skill]
-          properties:
-            tool: { type: string, format: uuid, nullable: true }
-            prompt: { type: string, format: uuid, nullable: true }
-            skill: { type: string, format: uuid, nullable: true }
+        suggestion_projects: { $ref: "#/components/schemas/SuggestionProjects" }
         default_run:
           allOf:
             - { $ref: "#/components/schemas/RunChoice" }
@@ -9254,6 +9249,44 @@ components:
             round starts by itself. Otherwise 2 to 5 different choices: one alone is `too_short`,
             two equal ones are `not_unique`. Replacing the settings keeps the current list when the field is
             missing, and `[]` empties it.
+    SuggestionProjects:
+      type: object
+      description: The project that receives the suggestions of a target. `null` keeps them as comments only.
+      required: [tool, prompt, skill]
+      properties:
+        tool: { type: string, format: uuid, nullable: true }
+        prompt: { type: string, format: uuid, nullable: true }
+        skill: { type: string, format: uuid, nullable: true }
+    SettingsWrite:
+      type: object
+      description: The fields of the settings to change. A missing field keeps its value.
+      properties:
+        task_limits:
+          allOf:
+            - { $ref: "#/components/schemas/TaskLimits" }
+          description: The default limits of every task.
+        independent_family:
+          type: boolean
+          description: A step marked independent never runs on a model family that wrote on the task.
+        suggestion_projects: { $ref: "#/components/schemas/SuggestionProjects" }
+        default_run:
+          allOf:
+            - { $ref: "#/components/schemas/RunChoice" }
+          nullable: true
+          # The server tells a missing field from null, which a pointer cannot.
+          x-go-type: json.RawMessage
+          x-go-type-import: { path: encoding/json }
+          x-go-type-skip-optional-pointer: true
+          description: |
+            What runs a step that has no `run` of its own. `null`: no default, so such a step takes any signed-in
+            account of any provider.
+        opinion_runs:
+          type: array
+          maxItems: 5
+          items: { $ref: "#/components/schemas/RunChoice" }
+          description: |
+            The models that give their view when a person asks several models about a task, and on each new text of
+            a concept. `[]` empties the list. Otherwise 2 to 5 different choices.
     NewTask:
       type: object
       required: [title]
