@@ -3,6 +3,7 @@
 package runner
 
 import (
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -159,5 +160,62 @@ func TestAgentEnvWithoutAReadTokenSetsNeitherVariable(t *testing.T) {
 	}
 	if got, n := envValue(env, agent.EnvBriefFile); got != "/run/brief.md" || n != 1 {
 		t.Errorf("brief file = %q (%d)", got, n)
+	}
+}
+
+func newTurnRunner(t *testing.T) (*Runner, *workspace.Workspace) {
+	t.Helper()
+	ws, err := workspace.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return New(Options{Workspace: ws}), ws
+}
+
+func newTurnDir(t *testing.T, ws *workspace.Workspace) (initiativeID, runID uuid.UUID, dir string) {
+	t.Helper()
+	initiativeID, runID = uuid.New(), uuid.New()
+	p, err := ws.PrepareScratch(initiativeID, runID, "brief")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return initiativeID, runID, p.RunDir
+}
+
+func TestAnAcknowledgedTurnIsForgotten(t *testing.T) {
+	t.Parallel()
+	r, ws := newTurnRunner(t)
+	for range 3 {
+		initiativeID, runID, dir := newTurnDir(t, ws)
+		u := newRun(runID, uuid.Nil, uuid.New(), 0, 1<<20, r.log)
+		u.initiativeID = initiativeID
+		if err := u.setDir(dir); err != nil {
+			t.Fatal(err)
+		}
+		u.finish(wire.Finished{})
+		r.runs[runID] = u
+
+		r.handleAck(&wire.FinishedAck{RunID: runID})
+	}
+	if n := len(r.runs); n != 0 {
+		t.Errorf("%d turns stay in memory", n)
+	}
+}
+
+func TestAnAcknowledgedTurnLeftOnDiskIsRemovedAtStart(t *testing.T) {
+	t.Parallel()
+	r, ws := newTurnRunner(t)
+	_, _, dir := newTurnDir(t, ws)
+	if err := os.WriteFile(filepath.Join(dir, ackedName), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	r.recoverRuns(t.Context())
+
+	if n := len(r.runs); n != 0 {
+		t.Errorf("%d turns in memory", n)
+	}
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the directory of the turn stays: %v", err)
 	}
 }

@@ -838,6 +838,10 @@ func (r *Runner) handleAck(f *wire.FinishedAck) {
 		if err := r.o.Workspace.RemoveInitiativeRun(run.initiativeID, run.id); err != nil {
 			r.log.Warn("remove the directory of a turn", "run_id", f.RunID, "error", err)
 		}
+		// No cleanup of a task ever reaches a turn: forget it here.
+		r.mu.Lock()
+		delete(r.runs, run.id)
+		r.mu.Unlock()
 	}
 }
 

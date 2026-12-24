@@ -11,12 +11,14 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -1377,5 +1379,131 @@ func TestVariablesOfTheRunnerFromTheHookDoNotReachTheAgent(t *testing.T) {
 	}
 	if !strings.Contains(out, "runner-env-leak=false") {
 		t.Errorf("a variable of the runner reached the agent:\n%s", out)
+	}
+}
+
+func TestAFinishedRunWithAnUnreadableRecordingKeepsItsResult(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		damage func(spool string) error
+		size   int64
+	}{
+		"removed":        {damage: os.Remove, size: 0},
+		"cut to 5 bytes": {damage: func(spool string) error { return os.Truncate(spool, 5) }, size: 5},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			g := newRig(t)
+			start, first := runOne(t, g, "mode=ok\n")
+			if err := tc.damage(filepath.Join(mustRunDir(t, g, start), "output.spool")); err != nil {
+				t.Fatal(err)
+			}
+			g.srv.forget(start.RunID)
+			g.srv.dropCurrent()
+
+			fin := g.srv.waitFinished(start.RunID, 2)
+			if fin.OutputSize != tc.size || int64(len(g.srv.output(start.RunID))) != tc.size {
+				t.Errorf("output size %d, received %d, want %d", fin.OutputSize, len(g.srv.output(start.RunID)), tc.size)
+			}
+			if fin.Error != nil || fin.Result == nil || first.Result == nil || *fin.Result != *first.Result {
+				t.Errorf("finished = %+v, want the result of the run", fin)
+			}
+		})
+	}
+}
+
+func TestRestartWithoutTheRecordingNamesTheSizeThatIsSent(t *testing.T) {
+	t.Parallel()
+	g := newRig(t)
+	start, first := runOne(t, g, "mode=ok\n")
+	spool := filepath.Join(mustRunDir(t, g, start), "output.spool")
+	if err := g.stop(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(spool); err != nil {
+		t.Fatal(err)
+	}
+	g.srv.forget(start.RunID)
+	g.runner = runner.New(g.options)
+	g.start()
+
+	fin := g.srv.waitFinished(start.RunID, 2)
+	if fin.OutputSize != 0 || g.srv.output(start.RunID) != "" {
+		t.Errorf("output size %d, received %d, want 0", fin.OutputSize, len(g.srv.output(start.RunID)))
+	}
+	if fin.Result == nil || first.Result == nil || *fin.Result != *first.Result {
+		t.Errorf("finished = %+v, want the result of the run", fin)
+	}
+}
+
+func TestAnActiveRunWithAnUnreadableRecordingEnds(t *testing.T) {
+	t.Parallel()
+	g := newRig(t)
+	gate := filepath.Join(t.TempDir(), "never")
+	start := newStart("mode=big\ngate=" + gate + "\n")
+	g.start()
+	g.srv.send(start)
+	g.srv.waitFor("all output before the gate", func() bool {
+		return strings.Contains(string(g.srv.received[start.RunID]), "line 004999")
+	})
+	if err := os.Remove(filepath.Join(mustRunDir(t, g, start), "output.spool")); err != nil {
+		t.Fatal(err)
+	}
+	g.srv.forget(start.RunID)
+	g.srv.dropCurrent()
+
+	fin := g.srv.waitFinished(start.RunID, 1)
+	if fin.Error == nil || !strings.Contains(*fin.Error, "the terminal output could not be read") {
+		t.Fatalf("finished = %+v, want the read error", fin)
+	}
+	if fin.OutputSize != 0 || g.srv.output(start.RunID) != "" {
+		t.Errorf("output size %d, received %d, want 0", fin.OutputSize, len(g.srv.output(start.RunID)))
+	}
+}
+
+// onLog calls a function for every log line with the message, before the
+// runner goes on.
+type onLog struct {
+	slog.Handler
+	message string
+	call    func()
+}
+
+func (h onLog) Handle(_ context.Context, r slog.Record) error {
+	if strings.Contains(r.Message, h.message) {
+		h.call()
+	}
+	return nil
+}
+
+func (h onLog) Enabled(context.Context, slog.Level) bool { return true }
+func (h onLog) WithAttrs([]slog.Attr) slog.Handler       { return h }
+
+func TestARecordingThatComesBackIsSentWhole(t *testing.T) {
+	t.Parallel()
+	var spool, away string
+	var restored sync.Once
+	g := newRig(t, func(o *runner.Options) {
+		o.Logger = slog.New(onLog{Handler: slog.DiscardHandler, message: "trying again", call: func() {
+			restored.Do(func() {
+				if err := os.Rename(away, spool); err != nil {
+					t.Error(err)
+				}
+			})
+		}})
+	})
+	start, first := runOne(t, g, "mode=ok\n")
+	whole := g.srv.output(start.RunID)
+	spool = filepath.Join(mustRunDir(t, g, start), "output.spool")
+	away = spool + ".away"
+	if err := os.Rename(spool, away); err != nil {
+		t.Fatal(err)
+	}
+	g.srv.forget(start.RunID)
+	g.srv.dropCurrent()
+
+	fin := g.srv.waitFinished(start.RunID, 2)
+	if got := g.srv.output(start.RunID); got != whole || fin.OutputSize != first.OutputSize {
+		t.Errorf("received %d bytes, output size %d, want %d", len(got), fin.OutputSize, first.OutputSize)
 	}
 }

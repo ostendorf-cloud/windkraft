@@ -461,6 +461,13 @@ func (r *Runner) recoverRuns(ctx context.Context) {
 	r.warnLongTempDir()
 	r.sweepTemp()
 	for _, ref := range refs {
+		if _, err := os.Stat(filepath.Join(ref.Dir, ackedName)); err == nil && ref.InitiativeID != uuid.Nil {
+			// The runner ended between the acknowledgment and the removal.
+			if err := r.o.Workspace.RemoveInitiativeRun(ref.InitiativeID, ref.RunID); err != nil {
+				r.log.Warn("remove the directory of a turn", "run_id", ref.RunID, "error", err)
+			}
+			continue
+		}
 		run := newRun(ref.RunID, ref.TaskID, uuid.Nil, 0, r.o.SpoolLimit, r.log)
 		run.initiativeID = ref.InitiativeID
 		r.reportCatches(run)
@@ -568,40 +575,49 @@ func (r *Runner) finishRecovered(ctx context.Context, run *run, ref workspace.Ru
 	r.log.Warn("run ended with the runner", "run_id", ref.RunID)
 }
 
-// pump sends the output of a run from offset on, then its finished frame.
+// A recording that cannot be read is tried again a few times on a connection.
+const (
+	readTries = 3
+	readPause = 200 * time.Millisecond
+)
+
+// pump sends the output of a run from offset on, then its finished frame. When
+// the recording cannot be read, the output ends there: a run that is still
+// active is stopped, and the finished frame names the size that was sent.
 func (r *Runner) pump(s *session, run *run, offset int64) {
-	var spool *os.File
-	defer func() {
-		if spool != nil {
-			_ = spool.Close()
-		}
-	}()
 	buf := make([]byte, wire.MaxOutputPayload)
+	failed, lost := 0, false
 	for {
 		size, fin, acked, changed := run.snapshot()
 		if acked {
 			return
 		}
 		offset = min(offset, size)
-		if offset < size {
-			if spool == nil {
-				f, err := os.Open(run.spoolPath())
-				if err != nil {
-					run.log.Error("open spool for sending", "error", err)
+		if offset < size && !lost {
+			n, err := readSpool(run.spoolPath(), buf[:min(size-offset, int64(len(buf)))], offset)
+			if n == 0 {
+				// The acknowledgment removes the recording.
+				if !run.pendingAck() {
 					return
 				}
-				spool = f
+				failed++
+				if failed < readTries {
+					run.log.Warn("read the recording, trying again", "error", err)
+					select {
+					case <-time.After(readPause):
+					case <-s.ctx.Done():
+						return
+					}
+					continue
+				}
+				lost = true
+				run.log.Error("the recording cannot be read, the output ends here", "offset", offset, "size", size, "error", err)
+				if fin == nil {
+					run.fail("the terminal output could not be read: " + err.Error())
+				}
+				continue
 			}
-			n := int(min(size-offset, int64(len(buf))))
-			read, err := spool.ReadAt(buf[:n], offset)
-			if read != n && err != nil && !errors.Is(err, io.EOF) {
-				run.log.Error("read spool", "error", err)
-				return
-			}
-			if read != n {
-				run.log.Error("spool is shorter than its size", "want", n, "got", read)
-				return
-			}
+			failed = 0
 			frame, err := wire.EncodeOutput(run.id, offset, buf[:n])
 			if err != nil {
 				run.log.Error("encode output", "error", err)
@@ -614,7 +630,13 @@ func (r *Runner) pump(s *session, run *run, offset int64) {
 			continue
 		}
 		if fin != nil {
-			data, err := wire.Marshal(fin)
+			// The server waits for every byte the frame names.
+			last := *fin
+			if offset < last.OutputSize {
+				run.log.Warn("the recording is shorter than the output of the run", "sent", offset, "output_size", last.OutputSize)
+				last.OutputSize = offset
+			}
+			data, err := wire.Marshal(last)
 			if err != nil {
 				run.log.Error("encode finished frame", "error", err)
 				return
@@ -623,7 +645,7 @@ func (r *Runner) pump(s *session, run *run, offset int64) {
 				return
 			}
 			run.markSent()
-			run.log.Info("finished frame sent", "output_size", fin.OutputSize)
+			run.log.Info("finished frame sent", "output_size", last.OutputSize)
 			return
 		}
 		select {
@@ -632,6 +654,20 @@ func (r *Runner) pump(s *session, run *run, offset int64) {
 			return
 		}
 	}
+}
+
+// readSpool reads the recording at offset. It returns an error only with no bytes.
+func readSpool(path string, buf []byte, offset int64) (int, error) {
+	f, err := os.Open(path) //nolint:gosec // the path is built by workspace.SafeJoin
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = f.Close() }()
+	n, err := f.ReadAt(buf, offset)
+	if n > 0 {
+		return n, nil
+	}
+	return 0, err
 }
 
 // handleStart starts a run. The run belongs to the runner, not to the connection:
