@@ -75,8 +75,8 @@ class FakeCli:
         if args == ["--help"]:
             return 0, "Commands: projects tasks\n --token-file"
         if self.broken == "exit":
-            return 1, "error: the server is required"
-        return 2, "error: the server is required: --server or WINDKRAFT_SERVER"
+            return 1, "error: no server configured"
+        return 2, "error: no server configured: set WINDKRAFT_SERVER"
 
 
 class SmokeCliTest(unittest.TestCase):
