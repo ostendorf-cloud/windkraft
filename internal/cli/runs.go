@@ -86,7 +86,7 @@ func (c *Client) GetSession(ctx context.Context, id uuid.UUID) (gen.Session, err
 // the run.
 func (c *Client) FindRun(ctx context.Context, id uuid.UUID) (gen.Session, gen.Run, error) {
 	cursor := ""
-	for range maxNumberPages {
+	for {
 		var page gen.SessionList
 		if err := c.do(ctx, http.MethodGet, "/sessions", SessionFilter{}.query(pageSize, cursor), nil, &page); err != nil {
 			return gen.Session{}, gen.Run{}, err
@@ -100,6 +100,9 @@ func (c *Client) FindRun(ctx context.Context, id uuid.UUID) (gen.Session, gen.Ru
 		}
 		if page.NextCursor == nil || *page.NextCursor == "" || len(page.Items) == 0 {
 			break
+		}
+		if *page.NextCursor == cursor {
+			return gen.Session{}, gen.Run{}, errSamePage
 		}
 		cursor = *page.NextCursor
 	}
