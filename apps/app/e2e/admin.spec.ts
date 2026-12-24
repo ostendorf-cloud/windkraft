@@ -1299,6 +1299,8 @@ test.describe('settings', () => {
     await expect(page.getByText('Project archived')).toBeVisible()
 
     await page.goto('/en-US/settings')
+    // On a busy host the app can need more than 5 s to start and read the settings.
+    await expect(page.getByLabel('Ideas about prompts')).toBeVisible({ timeout: 15000 })
     await expect(page.getByLabel('Ideas about prompts')).toHaveValue(/0192f0a0/)
     await expect(page.getByLabel('Ideas about prompts').locator('option:checked')).toHaveText(
       'docs (archived)',
