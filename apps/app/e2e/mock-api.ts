@@ -20,6 +20,7 @@ import {
   releaseList,
   tagCheck,
 } from './mock-releases.ts'
+import { createMockReviews } from './mock-reviews.ts'
 import { createSessions, ids as sessionIds } from './mock-sessions.ts'
 import { runHeader } from './own-server.ts'
 
@@ -914,6 +915,7 @@ let state = fresh()
 let otherUser = false
 
 const sessions = createSessions({ cookieName })
+const reviews = createMockReviews()
 
 const orchestrator = createOrchestrator(user)
 const chat = createChat(user)
@@ -1483,6 +1485,8 @@ function route(
     }
   }
   if (adminAnswer) return adminAnswer
+  const reviewAnswer = reviews.route(method, path, input)
+  if (reviewAnswer) return reviewAnswer
   const sessionAnswer = sessions.route(method, path, url, input)
   if (sessionAnswer) return sessionAnswer
   const taskUsage = /^\/v1\/tasks\/[^/]+\/usage$/.exec(path)
@@ -1809,6 +1813,7 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     chat.reset()
     otherUser = false
     sessions.reset()
+    reviews.reset()
     instance = { ...noInstance }
     response.writeHead(204).end()
     return

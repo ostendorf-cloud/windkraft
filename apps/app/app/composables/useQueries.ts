@@ -1158,3 +1158,33 @@ export function useOrchestratorRulesQuery() {
     query: async ({ signal }) => body(await $api.GET('/orchestrator/rules', { signal })),
   })
 }
+
+/** The usage reviews, newest first, without their numbers. Under `usage-reviews`, which its events read again. */
+export function useUsageReviewsQuery() {
+  const { $api } = useNuxtApp()
+  return useCursorList<Schemas['UsageReview'], Schemas['UsageReviewList']>(
+    () => ['usage-reviews', 'list'],
+    async (cursor, signal) =>
+      body(
+        await $api.GET('/usage/reviews', {
+          params: { query: { limit: 20, ...(cursor ? { cursor } : {}) } },
+          signal,
+        }),
+      ),
+  )
+}
+
+/** One usage review with the numbers its run read. */
+export function useUsageReviewQuery(id: MaybeRefOrGetter<string>) {
+  const { $api } = useNuxtApp()
+  return useQuery({
+    key: () => ['usage-reviews', 'detail', toValue(id)],
+    query: async ({ signal }) =>
+      body(
+        await $api.GET('/usage/reviews/{review_id}', {
+          params: { path: { review_id: toValue(id) } },
+          signal,
+        }),
+      ),
+  })
+}

@@ -16,6 +16,7 @@ const runPath: Record<LiveRun['kind'], string> = {
   chat: 'sessions',
   sort: 'sessions',
   orchestrator: 'sessions',
+  review: 'sessions',
 }
 
 const { t, locale } = useI18n()
@@ -125,9 +126,11 @@ const used = computed(() => props.runner.capacity.filter((item) => item.slots > 
                         ? t('overview.hosts.sorting')
                         : run.kind === 'orchestrator'
                           ? t('orchestrator.name')
-                          : run.kind === 'chat'
-                            ? t('session.earlierChat')
-                            : run.title
+                          : run.kind === 'review'
+                            ? t('session.usageReview')
+                            : run.kind === 'chat'
+                              ? t('session.earlierChat')
+                              : run.title
                     }}</span>
                   </UiItemTitle>
                   <UiItemDescription class="line-clamp-none wrap-anywhere">

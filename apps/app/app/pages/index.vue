@@ -180,6 +180,8 @@ const runsFailed = computed(() => sessions.query.error.value)
         </div>
         <p class="max-w-3xl text-sm text-muted-foreground">{{ t('overview.usage.hint') }}</p>
       </OverviewSection>
+
+      <OverviewUsageReview />
     </div>
     <template #detail>
       <ProposalDetail

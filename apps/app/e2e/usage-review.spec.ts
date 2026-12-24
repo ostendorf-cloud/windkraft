@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+import { accessibilityFindings, expect, expectFormFits, signIn, test } from './fixtures'
+import { reviewId } from './mock-reviews'
+
+// The settings page asks for a webhook, and a person without one gets 404.
+test.use({ allowStatuses: [404] })
+
+test.beforeEach(async ({ context }) => {
+  await signIn(context)
+})
+
+test('the overview and the page Usage lead to the reviews', async ({ page }) => {
+  await page.goto('/en-US')
+  const section = page.getByTestId('overview-usage-review')
+  await expect(section).toContainText('Runs end at the time limit')
+  await section.getByRole('link', { name: 'All reviews' }).click()
+  await expect(page.getByRole('heading', { name: 'Usage reviews', level: 1 })).toBeVisible()
+  const list = page.getByRole('list', { name: 'Usage reviews, newest first' })
+  await expect(list.getByRole('listitem')).toHaveCount(1)
+  await expect(list).toContainText('2 wastes named')
+
+  await page.goto('/en-US/usage')
+  await page.getByRole('link', { name: 'Usage reviews' }).click()
+  await expect(page).toHaveURL(/\/en-US\/usage\/reviews$/)
+})
+
+test('a review asked for waits, and no second one can start', async ({ page }) => {
+  await page.goto('/en-US/usage/reviews')
+  await page.getByLabel('Range to review').selectOption('24h')
+  const start = page.getByRole('button', { name: 'Review now' })
+  await start.click()
+  const list = page.getByRole('list', { name: 'Usage reviews, newest first' })
+  await expect(list.getByRole('listitem')).toHaveCount(2)
+  await expect(list.getByRole('listitem').first()).toContainText('Waiting')
+  await expect(start).toBeDisabled()
+})
+
+test('the report shows the wastes and makes a task of a proposal', async ({ page }) => {
+  await page.goto(`/en-US/usage/reviews/${reviewId}`)
+  await expect(page.getByTestId('review-totals')).toContainText('480,000')
+  await expect(page.getByTestId('review-totals')).toContainText('Runs that reported no usage: 2.')
+  await expect(page.getByTestId('review-usage')).toContainText('2,500')
+  await expect(page.getByRole('link', { name: 'Open the session of the review' })).toBeVisible()
+  const findings = page.getByTestId('review-finding')
+  await expect(findings).toHaveCount(2)
+  await expect(findings.first()).toContainText('Failed runs: timeout')
+  await expect(findings.last().getByRole('link', { name: '#2 Use a smaller model' })).toBeVisible()
+  expect(await accessibilityFindings(page)).toEqual([])
+
+  await findings.first().getByRole('button', { name: 'Create task' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Create task' })
+  await expect(dialog.getByLabel('Title')).toHaveValue('Run only the changed tests')
+  await expect(dialog).toContainText('Say it in the skill.')
+  await dialog.getByRole('button', { name: 'Create task' }).click()
+  await expect(dialog.getByLabel('Project')).toHaveAttribute('aria-invalid', 'true')
+  await dialog.getByLabel('Project').selectOption({ index: 1 })
+  await dialog.getByRole('button', { name: 'Create task' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(findings.first().getByRole('link', { name: '#3 Run only the changed tests' })).toBeVisible()
+  await expect(findings.first().getByRole('button', { name: 'Create task' })).toBeHidden()
+})
+
+test('the settings switch the weekly review on', async ({ page }) => {
+  await page.goto('/en-US/settings')
+  const card = page.getByTestId('settings-usage-review')
+  const weekly = card.getByRole('switch', { name: 'Review the usage every Monday at 06:00 UTC' })
+  await expect(weekly).not.toBeChecked()
+  await weekly.click()
+  await card.getByRole('button', { name: 'Save usage review' }).click()
+  await expect(page.getByText('The usage review setting was saved')).toBeVisible()
+  await page.reload()
+  await expect(weekly).toBeChecked()
+})
+
+test('a long title stays inside a phone, in German and dark', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  for (const path of ['', '/usage/reviews', `/usage/reviews/${reviewId}`]) {
+    await page.goto(`/de-DE${path}`)
+    await expect(page.getByText(/Accounts_unbroken/).first()).toBeVisible()
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    )
+    expect(overflow, path).toBe(0)
+  }
+  expect(await accessibilityFindings(page)).toEqual([])
+  await page.goto('/de-DE/settings')
+  await expectFormFits(page, 'Verbrauchsprüfung speichern')
+})

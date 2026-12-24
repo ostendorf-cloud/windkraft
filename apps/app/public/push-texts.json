@@ -17,7 +17,8 @@
       "orchestrator_not_reacting": "Der Orchestrator reagiert nicht",
       "orchestrator_daily_limit": "Das Tageslimit des Orchestrators ist erreicht",
       "orchestrator_failed_turns": "Der Orchestrator reagiert nicht: Seine Durchgänge sind fehlgeschlagen",
-      "orchestrator_no_call": "Der Orchestrator reagiert nicht: Die externe Session meldet sich nicht"
+      "orchestrator_no_call": "Der Orchestrator reagiert nicht: Die externe Session meldet sich nicht",
+      "usage_review": "Eine Verbrauchsprüfung ist fertig"
     },
     "causes": {
       "login": "Git-Anmeldung fehlgeschlagen",
@@ -50,7 +51,8 @@
       "orchestrator_not_reacting": "The orchestrator does not react",
       "orchestrator_daily_limit": "The daily cost limit of the orchestrator is reached",
       "orchestrator_failed_turns": "The orchestrator does not react: its turns failed",
-      "orchestrator_no_call": "The orchestrator does not react: the outside session makes no call"
+      "orchestrator_no_call": "The orchestrator does not react: the outside session makes no call",
+      "usage_review": "A usage review is ready"
     },
     "causes": {
       "login": "git sign-in failed",

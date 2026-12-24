@@ -71,6 +71,7 @@ function session(id: string, runner: string, runs: Schemas['Run'][], ended = fal
     message_id: null,
     opinion_round_id: null,
     orchestrator_turn_id: null,
+    usage_review_id: null,
     projects: [{ id: `project-${id}`, name: `Project ${id}` }],
     step_key: 'implement',
     step_name: 'Implement',
@@ -158,6 +159,7 @@ describe('runsByRunner', () => {
       task_number: null,
       task_title: null,
       orchestrator_turn_id: 'turn-1',
+      usage_review_id: null,
     }
     expect(runsByRunner([turn]).get('r1')?.[0]).toMatchObject({
       kind: 'orchestrator',
@@ -165,10 +167,15 @@ describe('runsByRunner', () => {
       number: null,
     })
     expect(sessionOwnerKey(turn)).toBe('orchestrator.name')
-    expect(sessionOwnerKey({ task_id: null, message_id: 'm', orchestrator_turn_id: null })).toBe(
-      'session.sorting',
-    )
-    expect(sessionOwnerKey({ task_id: 't', message_id: null, orchestrator_turn_id: null })).toBeNull()
+    expect(
+      sessionOwnerKey({ task_id: null, message_id: 'm', orchestrator_turn_id: null, usage_review_id: null }),
+    ).toBe('session.sorting')
+    expect(
+      sessionOwnerKey({ task_id: 't', message_id: null, orchestrator_turn_id: null, usage_review_id: null }),
+    ).toBeNull()
+    expect(
+      sessionOwnerKey({ task_id: null, message_id: null, orchestrator_turn_id: null, usage_review_id: 'r' }),
+    ).toBe('session.usageReview')
   })
 
   it('falls back to the creation of a run that has not started', () => {

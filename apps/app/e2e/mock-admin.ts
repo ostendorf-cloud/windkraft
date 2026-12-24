@@ -324,6 +324,7 @@ export function createAdmin(seed: Seed) {
     settings = {
       independent_family: false,
       suggestion_projects: { tool: null, prompt: null, skill: null },
+      usage_review: { weekly: false, run: null },
     }
     scheduler = {
       paused: false,
@@ -1177,6 +1178,7 @@ export function createAdmin(seed: Seed) {
         task_limits: body.task_limits ?? settings.task_limits,
         default_run: body.default_run === undefined ? (settings.default_run ?? null) : body.default_run,
         opinion_runs: body.opinion_runs ?? settings.opinion_runs ?? [],
+        usage_review: body.usage_review ?? settings.usage_review,
       }
       return { status: 200, body: settings }
     }

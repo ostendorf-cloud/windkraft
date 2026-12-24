@@ -889,6 +889,15 @@
       "save": "Modelle speichern",
       "done": "Modelle gespeichert",
       "auto": "Jeder neue Konzepttext startet von selbst eine Runde. Mit 3 Modellen sind das bis zu 8 Läufe je Text, und ein neu geschriebener Text startet erneut."
+    },
+    "usageReview": {
+      "title": "Verbrauchsprüfung",
+      "text": "Wähle, ob windkraft seinen Verbrauch jede Woche prüft und welches Modell das tut. Jede Prüfung ist ein Agentenlauf und kostet Tokens.",
+      "weekly": "Den Verbrauch jeden Montag um 06:00 UTC prüfen",
+      "own": "Anbieter, Konto und Modell wählen",
+      "ownHint": "Ohne Auswahl läuft eine Prüfung mit dem Standard der Installation, sonst mit einem beliebigen Konto.",
+      "save": "Verbrauchsprüfung speichern",
+      "done": "Die Einstellung zur Verbrauchsprüfung wurde gespeichert"
     }
   },
   "a11y": {
@@ -1581,7 +1590,8 @@
     },
     "rules": "Regeln: {repository} bei {commit}",
     "workflow": "Workflow-Revision {version}",
-    "release": "Version {release}"
+    "release": "Version {release}",
+    "usageReview": "Verbrauchsprüfung"
   },
   "terminal": {
     "title": "Terminal von Versuch {attempt}",
@@ -1638,7 +1648,8 @@
       "orchestrator_not_reacting": "Der Orchestrator reagiert nicht",
       "orchestrator_daily_limit": "Das Tageslimit des Orchestrators ist erreicht",
       "orchestrator_failed_turns": "Der Orchestrator reagiert nicht: Seine Durchgänge sind fehlgeschlagen",
-      "orchestrator_no_call": "Der Orchestrator reagiert nicht: Die externe Session meldet sich nicht"
+      "orchestrator_no_call": "Der Orchestrator reagiert nicht: Die externe Session meldet sich nicht",
+      "usage_review": "Eine Verbrauchsprüfung ist fertig"
     },
     "cause": {
       "login": "Git-Anmeldung fehlgeschlagen",
@@ -1791,7 +1802,8 @@
     "approx": "ca. {cost}",
     "approxPartial": "ca. {cost} (unvollständig)",
     "noAccount": "Kein Konto",
-    "noProject": "Kein Projekt"
+    "noProject": "Kein Projekt",
+    "reviewsLink": "Verbrauchsprüfungen"
   },
   "limits": {
     "title": "Limits",
@@ -1912,6 +1924,11 @@
     },
     "section": {
       "failed": "Dieser Teil konnte nicht geladen werden."
+    },
+    "review": {
+      "title": "Verbrauchsprüfung",
+      "link": "Prüfung öffnen",
+      "all": "Alle Prüfungen"
     }
   },
   "statusLine": {
@@ -2577,7 +2594,8 @@
         "count": "Anzahl",
         "none": "Keine Antwort"
       }
-    }
+    },
+    "usageReviews": "Verbrauchsprüfungen"
   },
   "dependencies": {
     "title": "Abhängigkeiten",
@@ -3166,6 +3184,118 @@
       "changed": "Geändert",
       "diff": "Änderung zu den vorherigen Notizen anzeigen",
       "sortHasNone": "Beim Einsortieren entstehen keine Notizen. Die vorherigen bleiben."
+    }
+  },
+  "usageReview": {
+    "title": "Verbrauchsprüfungen",
+    "text": "Eine Verbrauchsprüfung ist ein kurzer Agentenlauf über den Verbrauch eines Zeitraums. Sie nennt höchstens fünf Verschwendungen, jede mit einer wahrscheinlichen Ursache und einem Vorschlag. Jede Prüfung kostet Tokens.",
+    "back": "Verbrauchsprüfungen",
+    "toUsage": "Verbrauch",
+    "rangeLabel": "Zu prüfender Zeitraum",
+    "range": {
+      "24h": "Letzte 24 Stunden",
+      "7d": "Letzte 7 Tage",
+      "30d": "Letzte 30 Tage"
+    },
+    "start": "Jetzt prüfen",
+    "started": "Die Prüfung wurde gestartet",
+    "open": "Eine Prüfung ist offen. Die nächste lässt sich starten, wenn sie fertig ist.",
+    "empty": {
+      "title": "Noch keine Verbrauchsprüfung",
+      "text": "Starte hier eine Prüfung der letzten 7 Tage oder schalte die wöchentliche Prüfung in den Einstellungen ein."
+    },
+    "listLabel": "Verbrauchsprüfungen, neueste zuerst",
+    "of": "{from} bis {to}",
+    "weekly": "Wöchentliche Prüfung",
+    "requestedBy": "Angefragt von {user}",
+    "findings": "Keine Verschwendung genannt | 1 Verschwendung genannt | {count} Verschwendungen genannt",
+    "largest": "Größte Verschwendung",
+    "state": {
+      "waiting": "Wartet",
+      "running": "Läuft",
+      "done": "Fertig",
+      "failed": "Fehlgeschlagen"
+    },
+    "waiting": "Die Prüfung wartet auf ein Konto, das ihren Lauf übernehmen kann.",
+    "running": "Ein Agent liest die Zahlen. Der Bericht erscheint hier, wenn der Lauf endet.",
+    "comment": "Was der Agent sagt",
+    "totals": {
+      "title": "Summen des Zeitraums",
+      "tokens": "Tokens",
+      "cost": "Geschätzte Kosten",
+      "runs": "Läufe",
+      "accounts": "Aufteilung nach Konto",
+      "noUsage": "Läufe ohne gemeldeten Verbrauch: {count}. Ihre Tokens fehlen in diesen Zahlen."
+    },
+    "wastes": {
+      "title": "Verschwendungen",
+      "none": "Diese Prüfung nennt keine Verschwendung.",
+      "overlap": "Ein Lauf kann bei mehreren Verschwendungen zählen, ihre Zahlen ergeben also keine Summe.",
+      "cause": "Wahrscheinliche Ursache",
+      "proposal": "Vorschlag",
+      "task": "Aufgabe",
+      "create": "Aufgabe erstellen"
+    },
+    "kind": {
+      "skill_rule": "Regel für einen Skill",
+      "skip_step": "Einen Schritt auslassen",
+      "model": "Anderes Modell",
+      "check": "Eine Prüfung",
+      "other": "Andere Änderung"
+    },
+    "row": {
+      "totals": "Alle Läufe",
+      "account": "Konto {name}",
+      "step": "Schritt {name}",
+      "project": "Projekt {name}",
+      "task": "Aufgabe {name}",
+      "failed": "Fehlgeschlagene Läufe: {name}",
+      "after_failure": "Läufe nach einem Fehler im Schritt {name}",
+      "another_round": "Weitere Runde im Schritt {name}",
+      "blocked": "Blockierte Läufe im Schritt {name}",
+      "canceled": "Abgebrochene Aufgaben: {name}",
+      "visit_limit": "Aufgaben, die am Besuchslimit anhielten",
+      "returns": "Zurückgegebene Aufgaben: {name}",
+      "check": "Rote Prüfung {name}",
+      "filed_by_agents": "Von Agenten angelegte Aufgaben",
+      "other": "{name}"
+    },
+    "number": {
+      "tokens": "Tokens",
+      "share": "Anteil an allen Tokens",
+      "cost": "Geschätzte Kosten",
+      "runs": "Läufe",
+      "tasks": "Aufgaben",
+      "tokensPerTask": "Tokens je Aufgabe",
+      "rounds": "Runden",
+      "merged": "Gemergte Pull Requests",
+      "tokensPerMerge": "Tokens je gemergtem Pull Request",
+      "count": "Anzahl",
+      "passedOnRepeat": "Beim Wiederholen grün",
+      "done": "Erledigt",
+      "backlog": "Im Backlog",
+      "duplicate": "Als Duplikat abgelehnt",
+      "notWanted": "Als nicht gewünscht abgelehnt",
+      "notRecorded": "Ohne Grund abgelehnt"
+    },
+    "topTasks": "Aufgaben mit den meisten Tokens",
+    "own": {
+      "title": "Was diese Prüfung verbraucht hat",
+      "line": "Läufe: {runs}. Tokens: {tokens}. Geschätzte Kosten: {cost}.",
+      "none": "Die Prüfung hat keinen Agentenlauf gebraucht.",
+      "noUsage": "Läufe der Prüfung ohne gemeldeten Verbrauch: {count}.",
+      "session": "Sitzung der Prüfung öffnen"
+    },
+    "create": {
+      "title": "Aufgabe erstellen",
+      "text": "windkraft schreibt die Beschreibung: die Verschwendung mit ihren Zahlen, die Ursache und den Vorschlag. Die Aufgabe startet wie eine aus „Neue Aufgabe“.",
+      "titleLabel": "Titel",
+      "proposal": "Vorschlag",
+      "project": "Projekt",
+      "chooseProject": "Projekt wählen",
+      "priority": "Priorität",
+      "submit": "Aufgabe erstellen",
+      "done": "Aufgabe #{number} wurde erstellt"
     }
   }
 }

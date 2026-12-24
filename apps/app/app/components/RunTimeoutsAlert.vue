@@ -18,6 +18,7 @@ function work(run: Schemas['TimedOutRun']): string {
   if (run.step_key === '@sort') return t('activity.sorting')
   if (run.step_key === '@orchestrator') return t('orchestrator.name')
   if (run.step_key === '@opinion') return t('activity.opinions')
+  if (run.step_key === '@usage_review') return t('activity.usageReviews')
   return run.step_name
 }
 </script>

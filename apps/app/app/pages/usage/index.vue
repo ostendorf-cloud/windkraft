@@ -2,6 +2,7 @@
 <script setup lang="ts">
 const { t } = useI18n()
 const format = useFormat()
+const localePath = useLocalePath()
 useHead({ title: () => t('nav.usage') })
 
 // The range and the filters live in the URL, so that a reload and a shared link show the same page.
@@ -154,6 +155,11 @@ function retry() {
     </template>
 
     <p class="max-w-3xl text-sm text-muted-foreground">{{ t('usage.text') }}</p>
+    <div>
+      <UiButton as-child variant="outline" size="sm">
+        <NuxtLink :to="localePath('/usage/reviews')">{{ t('usage.reviewsLink') }}</NuxtLink>
+      </UiButton>
+    </div>
 
     <UiAlert v-if="!range" variant="destructive" role="alert">
       <UiAlertDescription>{{ t('usage.invalidRange') }}</UiAlertDescription>

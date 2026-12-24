@@ -71,6 +71,7 @@ const session = {
   task_number: 1,
   task_title: 'Check the policy',
   orchestrator_turn_id: null,
+  usage_review_id: null,
   message_id: null,
   opinion_round_id: null,
   projects: [{ id: id(10), name: 'shop-api' }],
