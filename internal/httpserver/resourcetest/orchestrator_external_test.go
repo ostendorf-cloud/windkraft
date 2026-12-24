@@ -286,6 +286,42 @@ func TestTwoFirstQuestionsOpenOneTurn(t *testing.T) {
 	}
 }
 
+// refused is one write of a turn that must not be taken: a message, a time or
+// the notes, and what the refusal says when the check has its own words.
+type refused struct {
+	message map[string]any
+	time    map[string]any
+	notes   map[string]any
+	says    string
+}
+
+// earlierTurn stores a finished turn with notes, as the state before a case.
+func (e *conversationEnv) earlierTurn(open string) uuid.UUID {
+	e.t.Helper()
+	var id uuid.UUID
+	if err := e.pool.QueryRow(e.t.Context(), `INSERT INTO orchestrator_turns (stage, state, notes) VALUES ('decide', 'done', $1) RETURNING id`,
+		`{"text":"Before.","open":[`+open+`],"closed":[]}`).Scan(&id); err != nil {
+		e.t.Fatal(err)
+	}
+	return id
+}
+
+// waitingForOnlyAPerson makes a task that waits for an approval that only a
+// person gives.
+func (e *conversationEnv) waitingForOnlyAPerson() uuid.UUID {
+	e.t.Helper()
+	approve := personStep("approve", "approval", "approve")
+	approve["human"].(map[string]any)["person_only"] = true
+	flow := decode[gen.Workflow](e.t, e.do(http.MethodPost, "/workflows",
+		map[string]any{"name": "concepts", "steps": []map[string]any{approve, agentStep("build")}}), http.StatusCreated)
+	task := e.newTask(e.env.project("concepts", flow.Id).Id, "A concept")
+	e.tick()
+	if n := e.countRows("SELECT count(*) FROM tasks WHERE id = $1 AND step_status = 'waiting_for_person'", task.Id); n != 1 {
+		e.t.Fatal("the task does not wait for its approval")
+	}
+	return task.Id
+}
+
 // The writes of a session are checked like the result of a built-in turn: each
 // case is refused by both.
 func TestTheChecksOfATurnHoldForASessionToo(t *testing.T) {
@@ -297,56 +333,95 @@ func TestTheChecksOfATurnHoldForASessionToo(t *testing.T) {
 		}
 		return out
 	}
-	now := time.Now()
+	message := func(questions ...any) map[string]any {
+		return map[string]any{"body": "x", "questions": questions}
+	}
+	in := func(d time.Duration) map[string]any {
+		return map[string]any{"at": time.Now().Add(d), "note": "x"}
+	}
+	static := func(r refused) func(*conversationEnv) refused {
+		return func(*conversationEnv) refused { return r }
+	}
 	cases := []struct {
-		name    string
-		message map[string]any
-		times   []map[string]any
-		notes   map[string]any
+		name  string
+		setup func(e *conversationEnv) refused
 	}{
-		{name: "6 questions", message: map[string]any{"body": "x", "questions": []any{
-			question(nil), question(nil), question(nil), question(nil), question(nil), question(nil),
-		}}},
-		{name: "recommends no option", message: map[string]any{"body": "x", "questions": []any{question(map[string]any{"recommended": 4})}}},
-		{name: "a task that does not exist", message: map[string]any{"body": "x", "cards": []any{
+		{"6 questions", static(refused{message: message(question(nil), question(nil), question(nil), question(nil), question(nil), question(nil))})},
+		{"recommends no option", static(refused{message: message(question(map[string]any{"recommended": 4}))})},
+		{"a task that does not exist", static(refused{message: map[string]any{"body": "x", "cards": []any{
 			map[string]any{"title": "Do", "body": "", "task_ids": []uuid.UUID{uuid.New()}},
-		}}},
-		{name: "a time of 4 minutes", times: []map[string]any{{"at": now.Add(4 * time.Minute), "note": "x"}}},
-		{name: "a time of 8 days", times: []map[string]any{{"at": now.Add(8 * 24 * time.Hour), "note": "x"}}},
-		{name: "notes that are too long", notes: map[string]any{"text": strings.Repeat("ü", 3500), "open": []any{}, "closed": []any{}}},
-		{name: "an id that is open and closed", notes: map[string]any{
+		}}})},
+		{"an effect on a step only a person approves", func(e *conversationEnv) refused {
+			task := e.waitingForOnlyAPerson()
+			effect := []any{map[string]any{"task_id": task, "outcome": "approve"}}
+			return refused{message: message(question(map[string]any{
+				"options": []any{map[string]any{"label": "a", "effects": effect}, map[string]any{"label": "b"}},
+			})), says: "only a person gives"}
+		}},
+		{"the 21st open question", func(e *conversationEnv) refused {
+			e.exec(`WITH m AS (INSERT INTO orchestrator_messages (author, turn_id, body) VALUES ('orchestrator', $1, 'x') RETURNING id)
+				INSERT INTO orchestrator_questions (message_id, kind, title, body) SELECT m.id, 'card', 'x', '' FROM m, generate_series(1, 20)`, e.earlierTurn(""))
+			return refused{message: map[string]any{"body": "x", "cards": []any{map[string]any{"title": "Do", "body": ""}}}, says: "20"}
+		}},
+		{"a time of 4 minutes", static(refused{time: in(4 * time.Minute)})},
+		{"a time of 8 days", static(refused{time: in(8 * 24 * time.Hour)})},
+		{"the 11th time", func(e *conversationEnv) refused {
+			e.exec(`INSERT INTO orchestrator_times (at, note, turn_id) SELECT now() + interval '1 day', 'x', $1 FROM generate_series(1, 10)`, e.earlierTurn(""))
+			return refused{time: in(time.Hour), says: "10"}
+		}},
+		{"a dropped open point", func(e *conversationEnv) refused {
+			e.earlierTurn(`{"id":"typo","text":"The typo"}`)
+			return refused{notes: notes("x"), says: "typo"}
+		}},
+		{"notes that are too long", static(refused{notes: map[string]any{"text": strings.Repeat("ü", 3500), "open": []any{}, "closed": []any{}}})},
+		{"an id that is open and closed", static(refused{notes: map[string]any{
 			"text": "x",
 			"open": []any{map[string]any{"id": "a", "text": "A"}}, "closed": []any{map[string]any{"id": "a", "reason": "r"}},
-		}},
+		}})},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			e := newSessionEnv(t)
+			write := c.setup(e.conversationEnv)
 			e.say("Fix it")
 			turn := e.take()
 			var rec *httptest.ResponseRecorder
-			result := done(nil)
 			switch {
-			case c.message != nil:
-				rec = e.call(http.MethodPost, turnPath(turn.Id, "message"), c.message)
-				result["message"] = c.message
-			case c.times != nil:
-				rec = e.call(http.MethodPost, turnPath(turn.Id, "times"), c.times[0])
-				result["set_times"] = c.times
+			case write.message != nil:
+				rec = e.call(http.MethodPost, turnPath(turn.Id, "message"), write.message)
+			case write.time != nil:
+				rec = e.call(http.MethodPost, turnPath(turn.Id, "times"), write.time)
 			default:
-				rec = e.saveNotes(turn.Id, c.notes)
-				result["notes"] = c.notes
+				rec = e.saveNotes(turn.Id, write.notes)
 			}
-			expectProblem(t, rec, http.StatusBadRequest, gen.ValidationFailed)
+			p := expectProblem(t, rec, http.StatusBadRequest, gen.ValidationFailed)
+			if write.says != "" && (p.Detail == nil || !strings.Contains(*p.Detail, write.says)) {
+				t.Errorf("the route does not say %q: %s", write.says, rec.Body)
+			}
 
 			b := newConversationEnv(t)
+			write = c.setup(b)
 			b.say("Fix it")
 			b.finish2(b.turn(), `{"outcome":"decide","comment":"Needs a look."}`)
 			all := b.starts()
+			result := done(nil)
+			switch {
+			case write.message != nil:
+				result["message"] = write.message
+			case write.time != nil:
+				result["set_times"] = []any{write.time}
+			default:
+				result["notes"] = write.notes
+			}
 			b.finish(all[len(all)-1], result)
-			if got := b.turns()[0]; got.State == gen.TurnDone || got.State == gen.TurnPerforming {
+			// The newest turn is the one of the message.
+			got := b.turns()[0]
+			if got.State == gen.TurnDone || got.State == gen.TurnPerforming {
 				t.Errorf("a built-in turn takes it: %+v", got)
+			}
+			if write.says != "" && (got.FailureDetail == nil || !strings.Contains(*got.FailureDetail, write.says)) {
+				t.Errorf("the built-in turn does not say %q: %v", write.says, got.FailureDetail)
 			}
 		})
 	}
@@ -531,7 +606,7 @@ func TestWhoMayUseTheRoutesOfASession(t *testing.T) {
 	e.mode("built-in")
 	e.say("Fix it")
 	start := e.turn()
-	for _, w := range append(writes[:2:2], writes[0]) {
+	for _, w := range writes {
 		if rec := doWith(e.tokens, start.ReadToken, w.method, w.path, w.body); rec.Code != http.StatusForbidden {
 			t.Errorf("the turn calls %s %s = %d", w.method, w.path, rec.Code)
 		}

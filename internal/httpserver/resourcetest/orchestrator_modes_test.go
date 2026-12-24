@@ -361,7 +361,6 @@ func TestNoTokenDoesWhatAPersonDoes(t *testing.T) {
 	var routes []string
 	for path, item := range spec.Paths.Map() {
 		for method := range item.Operations() {
-			// A personal token may write a message.
 			op := item.Operations()[method]
 			// A personal token may write a message. The writes of a turn are for
 			// the session outside only and have their own test.
