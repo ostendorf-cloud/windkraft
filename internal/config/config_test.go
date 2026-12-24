@@ -233,6 +233,23 @@ func TestValidateServe(t *testing.T) {
 	}
 }
 
+// A pass of the scheduler holds one connection and needs a second one.
+func TestValidateServeRefusesAPoolThatIsTooSmall(t *testing.T) {
+	t.Parallel()
+	for conns, refused := range map[string]bool{"": false, "?pool_max_conns=1": true, "?pool_max_conns=2": false} {
+		env := validEnv()
+		env["WINDKRAFT_DATABASE_URL"] = "postgres://user:s3cr3t@db/w" + conns
+		cfg, err := config.Load(lookup(env))
+		if err != nil {
+			t.Fatalf("Load %q: %v", conns, err)
+		}
+		err = cfg.ValidateServe() // The other required settings are missing.
+		if err == nil || strings.Contains(err.Error(), "pool_max_conns is 1, the server needs at least 2") != refused || strings.Contains(err.Error(), "s3cr3t") {
+			t.Errorf("%q: ValidateServe = %v, refused = %v", conns, err, refused)
+		}
+	}
+}
+
 func TestSecretFromFile(t *testing.T) {
 	t.Parallel()
 

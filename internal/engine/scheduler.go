@@ -443,12 +443,12 @@ func (t *tick) goneRunners(ctx context.Context, q *sqlcgen.Queries) error {
 }
 
 // returnedRunners puts the tasks that wait for a lost runner back on their step
-// once that runner is connected and enabled. It looks at the stored tasks, so it
+// once that runner is connected, enabled and ready. It looks at the stored tasks, so it
 // also finds them after a crash of the server.
 func (t *tick) returnedRunners(ctx context.Context, q *sqlcgen.Queries) error {
 	var back []uuid.UUID
 	for id, r := range t.runners {
-		if r.connected && r.enabled {
+		if r.connected && r.enabled && !r.notReady {
 			back = append(back, id)
 		}
 	}
@@ -697,6 +697,23 @@ func (t *tick) placeWaiting(ctx context.Context, q *sqlcgen.Queries) error {
 
 // maxPages bounds the pages of the waiting list one tick reads.
 const maxPages = 20
+
+// allRows reads a list page by page until it ends, so rows that wait never hide the
+// ones behind them. next moves the cursor behind the last row of a page.
+func allRows[R any](read func() ([]R, error), next func(last R)) ([]R, error) {
+	var all []R
+	for {
+		page, err := read()
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, page...)
+		if len(page) < batch {
+			return all, nil
+		}
+		next(page[len(page)-1])
+	}
+}
 
 // anyFree reports whether any runner has a free slot of any type now.
 func (t *tick) anyFree() bool {
@@ -1250,7 +1267,11 @@ func deref(s *string) string {
 // takes no slot, so any connected, enabled and allowed runner will do: the one
 // with the highest runner priority, then the lowest ID.
 func (t *tick) openChecks(ctx context.Context, q *sqlcgen.Queries) error {
-	rows, err := q.ListCheckingTasksWithoutCheck(ctx, batch)
+	cursor := sqlcgen.ListCheckingTasksWithoutCheckParams{PageSize: batch}
+	rows, err := allRows(func() ([]sqlcgen.ListCheckingTasksWithoutCheckRow, error) {
+		return q.ListCheckingTasksWithoutCheck(ctx, cursor)
+	},
+		func(last sqlcgen.ListCheckingTasksWithoutCheckRow) { cursor.AfterID = last.ID })
 	if err != nil {
 		return fmt.Errorf("list tasks without a check: %w", err)
 	}

@@ -147,12 +147,15 @@ SELECT t.id, t.number, t.project_id, t.runner_id, t.step_key, v.waiting_since::t
 FROM waiting_tasks v
 JOIN tasks t ON t.id = v.task_id
 WHERE NOT v.paused AND v.waiting_since < $1::timestamptz
-ORDER BY v.waiting_since
-LIMIT $2
+  AND (v.waiting_since, t.id) > ($2::timestamptz, $3::uuid)
+ORDER BY v.waiting_since, t.id
+LIMIT $4
 `
 
 type ListLongWaitingTasksParams struct {
 	EnteredBefore time.Time
+	AfterSince    time.Time
+	AfterID       uuid.UUID
 	PageSize      int32
 }
 
@@ -167,7 +170,12 @@ type ListLongWaitingTasksRow struct {
 
 // The wait counts as for OldestWaitingTasks.
 func (q *Queries) ListLongWaitingTasks(ctx context.Context, arg ListLongWaitingTasksParams) ([]ListLongWaitingTasksRow, error) {
-	rows, err := q.db.Query(ctx, listLongWaitingTasks, arg.EnteredBefore, arg.PageSize)
+	rows, err := q.db.Query(ctx, listLongWaitingTasks,
+		arg.EnteredBefore,
+		arg.AfterSince,
+		arg.AfterID,
+		arg.PageSize,
+	)
 	if err != nil {
 		return nil, err
 	}

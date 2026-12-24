@@ -153,11 +153,18 @@ WHERE id = @id AND state = 'starting';
 -- name: EndRun :one
 UPDATE runs
 SET state = @state, outcome = @outcome, failure = @failure, failure_detail = @failure_detail,
-    exit_code = @exit_code, diff_identity = @diff_identity, moved_tip_pushed = @moved_tip_pushed,
+    exit_code = @exit_code, diff_identity = @diff_identity, moved_tip_pushed = @moved_tip_pushed, not_sent = @not_sent,
     read_token_hash = NULL, ended_at = now(), updated_at = now()
 WHERE runs.id = @id AND runs.state IN ('starting', 'running')
 RETURNING state, failure, created_at, started_at, ended_at,
           (SELECT s.agent_type FROM sessions s WHERE s.id = runs.session_id)::text AS agent_type;
+
+-- Marks a run that was never sent and that a reconnect of the runner ended as lost
+-- before the server saw the failed send. EndRun marks every other one: a second
+-- update of a run in a transaction locks its session, which comes after the round.
+-- name: MarkLostRunNotSent :exec
+UPDATE runs SET not_sent = true, updated_at = now()
+WHERE id = @id AND state = 'lost' AND started_at IS NULL AND NOT not_sent;
 
 -- name: StepPushedSince :one
 -- Whether a run of a step that was written after a comment of the task moved the
@@ -217,7 +224,7 @@ WHERE runner_id = @runner_id AND agent_type = @agent_type AND login = @login AND
 SELECT DISTINCT s.step_key, r.family
 FROM runs r
 JOIN sessions s ON s.id = r.session_id
-WHERE s.task_id = @task_id AND r.family IS NOT NULL;
+WHERE s.task_id = @task_id AND r.family IS NOT NULL AND NOT r.not_sent;
 
 -- name: UnbindWaitingTask :execrows
 -- Frees a waiting task of its runner so the scheduler places it again.
@@ -252,11 +259,12 @@ LIMIT @page_size::int;
 
 -- The newest run is the one written last, as the clock of the database host can
 -- step back. Runs from before the upgrade have write_order 0: they sort below
--- every newer run and by their times among themselves.
+-- every newer run and by their times among themselves. A run that was never sent
+-- left nothing on a runner.
 -- name: LastRunStateOfTask :one
 SELECT r.state FROM runs r
 JOIN sessions s ON s.id = r.session_id
-WHERE s.task_id = @task_id
+WHERE s.task_id = @task_id AND NOT r.not_sent
 ORDER BY r.write_order DESC, r.created_at DESC, r.id DESC
 LIMIT 1;
 
@@ -340,11 +348,14 @@ DELETE FROM push_subscriptions WHERE id = @id AND user_id = @user_id;
 DELETE FROM push_subscriptions WHERE id = @id;
 
 -- name: ListCheckingTasksWithoutCheck :many
+-- A page of the tasks after the ID of the cursor.
 SELECT t.id, t.project_id, t.runner_id, t.step_key, t.workflow_revision_id, t.workflow_id,
        EXISTS (SELECT 1 FROM merge_held_tasks h WHERE h.task_id = t.id) AS merge_held
 FROM tasks t
 WHERE t.state = 'active' AND t.step_status = 'checking'
   AND NOT EXISTS (SELECT 1 FROM checks c WHERE c.task_id = t.id AND c.state = 'pending')
+  AND t.id > @after_id::uuid
+ORDER BY t.id
 LIMIT @page_size::int;
 
 -- name: SecretCommentExists :one

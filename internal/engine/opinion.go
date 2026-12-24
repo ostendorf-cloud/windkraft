@@ -405,7 +405,9 @@ func lockOpinionOfRun(ctx context.Context, q *sqlcgen.Queries, runID uuid.UUID) 
 // take the run. A model that no runner can run is left out. It runs after the
 // tasks, so they get the slots first.
 func (t *tick) placeOpinions(ctx context.Context, q *sqlcgen.Queries) error {
-	rows, err := q.ListPendingOpinionJobs(ctx, batch)
+	cursor := sqlcgen.ListPendingOpinionJobsParams{PageSize: batch}
+	rows, err := allRows(func() ([]sqlcgen.ListPendingOpinionJobsRow, error) { return q.ListPendingOpinionJobs(ctx, cursor) },
+		func(last sqlcgen.ListPendingOpinionJobsRow) { cursor.AfterID = last.OpinionJob.ID })
 	if err != nil {
 		return fmt.Errorf("list pending opinion jobs: %w", err)
 	}
@@ -1005,8 +1007,8 @@ func (s *Service) opinionNotSent(ctx context.Context, runID uuid.UUID, detail st
 	s.logger.WarnContext(ctx, "start frame of an opinion not sent", "run_id", runID, "error", detail)
 	return s.Do(ctx, func(tx *Tx) error {
 		q := tx.Queries()
-		d := "The start frame could not be sent."
-		if err := tx.endRun(ctx, sqlcgen.EndRunParams{ID: runID, State: "lost", FailureDetail: &d}); err != nil {
+		d, err := tx.endUnsentRun(ctx, runID)
+		if err != nil {
 			return err
 		}
 		// The round and the job before the session, in the order

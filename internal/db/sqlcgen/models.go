@@ -759,6 +759,7 @@ type Run struct {
 	WorkflowRevision         *int32
 	MovedTipPushed           bool
 	WriteOrder               int64
+	NotSent                  bool
 }
 
 type RunRecording struct {

@@ -410,8 +410,8 @@ func (s *Service) turnRunNotSent(ctx context.Context, runID uuid.UUID, detail st
 	s.logger.WarnContext(ctx, "start frame of a turn of the orchestrator not sent", "run_id", runID, "error", detail)
 	return s.Do(ctx, func(tx *Tx) error {
 		q := tx.Queries()
-		d := "The start frame could not be sent."
-		if err := tx.endRun(ctx, sqlcgen.EndRunParams{ID: runID, State: "lost", FailureDetail: &d}); err != nil {
+		d, err := tx.endUnsentRun(ctx, runID)
+		if err != nil {
 			return err
 		}
 		if err := q.EndSessionOfRunIfUnstarted(ctx, runID); err != nil {

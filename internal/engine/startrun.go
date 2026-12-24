@@ -219,7 +219,7 @@ func pinRevision(ctx context.Context, q *sqlcgen.Queries, taskID uuid.UUID) erro
 var errSkip = fmt.Errorf("skip")
 
 // runNotSent undoes a run whose start frame could not be sent: the run is lost
-// and the task waits again. No failure is counted.
+// and the task waits again. No failure is counted, and no run against its limits.
 //
 // When the start made the binding of the task to the runner, the binding is
 // undone, and a session no run of which started is ended, so the next start may
@@ -228,8 +228,7 @@ func (s *Service) runNotSent(ctx context.Context, taskID, runID uuid.UUID, unbin
 	s.logger.WarnContext(ctx, "start frame not sent", "task_id", taskID, "run_id", runID, "error", detail)
 	return s.Do(ctx, func(tx *Tx) error {
 		q := tx.Queries()
-		d := "The start frame could not be sent."
-		if err := tx.endRun(ctx, sqlcgen.EndRunParams{ID: runID, State: "lost", FailureDetail: &d}); err != nil {
+		if _, err := tx.endUnsentRun(ctx, runID); err != nil {
 			return err
 		}
 		if unbind {

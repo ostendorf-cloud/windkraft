@@ -57,7 +57,11 @@ func (t *tick) alarms(ctx context.Context, q *sqlcgen.Queries) error {
 	t.noRunnerAlarm(ctx)
 
 	cutoff := t.now.Add(-s.waitThreshold)
-	rows, err := q.ListLongWaitingTasks(ctx, sqlcgen.ListLongWaitingTasksParams{EnteredBefore: cutoff, PageSize: batch})
+	cursor := sqlcgen.ListLongWaitingTasksParams{EnteredBefore: cutoff, PageSize: batch}
+	rows, err := allRows(func() ([]sqlcgen.ListLongWaitingTasksRow, error) { return q.ListLongWaitingTasks(ctx, cursor) },
+		func(last sqlcgen.ListLongWaitingTasksRow) {
+			cursor.AfterSince, cursor.AfterID = last.WaitingSince, last.ID
+		})
 	if err != nil {
 		return fmt.Errorf("list long waiting tasks: %w", err)
 	}
