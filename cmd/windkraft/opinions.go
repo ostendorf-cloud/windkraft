@@ -183,11 +183,12 @@ func (a *app) providersOpinions() *cobra.Command {
 }
 
 var leftOutText = map[gen.OpinionLeftOut]string{
-	gen.OpinionLeftOutLimit:     "its accounts are at a limit",
-	gen.OpinionLeftOutNoAccount: "no account can run it",
-	gen.OpinionLeftOutNoRunner:  "no runner took it",
-	gen.OpinionLeftOutFailed:    "its run failed",
-	gen.OpinionLeftOutStopped:   "its run was stopped",
+	gen.OpinionLeftOutLimit:        "its accounts are at a limit",
+	gen.OpinionLeftOutNoAccount:    "no account can run it",
+	gen.OpinionLeftOutNoRunner:     "no runner took it",
+	gen.OpinionLeftOutRunnerPaused: "the runner that could run it is paused",
+	gen.OpinionLeftOutFailed:       "its run failed",
+	gen.OpinionLeftOutStopped:      "its run was stopped",
 }
 
 // usd writes a cost. A cost no run reported is not known, which is not zero.

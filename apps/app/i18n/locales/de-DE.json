@@ -2896,6 +2896,7 @@
       "limit": "Seine Konten sind an einem Limit.",
       "no_account": "Kein Konto kann es ausführen.",
       "no_runner": "Kein Runner hat es rechtzeitig übernommen.",
+      "runner_paused": "Der Runner, der es ausführen könnte, ist pausiert.",
       "failed": "Sein Lauf ist fehlgeschlagen.",
       "stopped": "Sein Lauf wurde gestoppt."
     },
