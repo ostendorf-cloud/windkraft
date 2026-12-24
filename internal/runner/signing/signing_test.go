@@ -8,6 +8,7 @@ import (
 	"crypto/rsa"
 	"crypto/sha512"
 	"encoding/pem"
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
@@ -57,6 +58,49 @@ func serve(t *testing.T, key *signing.Key) (agent.ExtendedAgent, string) {
 	}
 	t.Cleanup(func() { _ = conn.Close() })
 	return agent.NewClient(conn), socket
+}
+
+func TestServeNamesTheLimitOfASocketPath(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("no agent runs on Windows")
+	}
+	limit := 107
+	if runtime.GOOS == "darwin" {
+		limit = 103
+	}
+	_, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := signing.Load(t.Context(), keyFile(t, private), "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := os.MkdirTemp("", "sign") //nolint:usetesting // t.TempDir can be longer than the limit
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	pad := limit - len(dir) - 1
+	if pad < 1 {
+		t.Fatalf("the temporary folder %s leaves no room below the limit of %d bytes", dir, limit)
+	}
+
+	stop, err := key.Serve(t.Context(), filepath.Join(dir, strings.Repeat("a", pad)))
+	if err != nil {
+		t.Fatalf("a path of %d bytes: %v", limit, err)
+	}
+	stop()
+
+	want := fmt.Sprintf("has %d bytes and this system allows %d, use a shorter work directory", limit+1, limit)
+	stop, err = key.Serve(t.Context(), filepath.Join(dir, strings.Repeat("b", pad+1)))
+	if err == nil {
+		stop()
+	}
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("a path of %d bytes: %v, want %q", limit+1, err, want)
+	}
 }
 
 func signedData(namespace string) []byte {

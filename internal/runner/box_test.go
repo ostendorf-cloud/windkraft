@@ -83,6 +83,19 @@ func TestARunnerMayWorkWithoutABoxWhenItsOperatorSaysSo(t *testing.T) {
 	}
 }
 
+// signingKey makes an SSH key without a passphrase in dir and returns its path.
+func signingKey(t *testing.T, dir string) string {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	key := filepath.Join(dir, "id_ed25519")
+	if out, err := exec.CommandContext(t.Context(), "ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key).CombinedOutput(); err != nil { //nolint:gosec // a key of the test
+		t.Fatalf("ssh-keygen: %v %s", err, out)
+	}
+	return key
+}
+
 // boxedRig is a rig whose runner uses the real box, with a runner user of its
 // own: a home with a git configuration that signs and the logins of the host.
 func boxedRig(t *testing.T, opts ...rigOption) (*rig, string) {
@@ -98,13 +111,7 @@ func boxedRig(t *testing.T, opts ...rigOption) (*rig, string) {
 			t.Fatal(err)
 		}
 	}
-	key := filepath.Join(home, ".ssh", "id_ed25519")
-	if err := os.MkdirAll(filepath.Dir(key), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if out, err := exec.CommandContext(t.Context(), "ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key).CombinedOutput(); err != nil { //nolint:gosec // a key of the test
-		t.Fatalf("ssh-keygen: %v %s", err, out)
-	}
+	key := signingKey(t, filepath.Join(home, ".ssh"))
 	var hosted string
 	g := newRig(t, append([]rigOption{func(o *runner.Options) {
 		o.Boundary, o.Home = box, home
