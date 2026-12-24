@@ -71,7 +71,7 @@ func (m *machine) stub(t *testing.T, name, body string) {
 
 func (m *machine) run(args ...string) (string, error) {
 	cmd := exec.CommandContext(context.Background(), "sh", append([]string{m.script}, args...)...) //nolint:gosec // The script of the test.
-	cmd.Env = []string{"PATH=" + m.bin + ":" + os.Getenv("PATH")}
+	cmd.Env = []string{"PATH=" + m.bin + ":" + os.Getenv("PATH"), "WSL_DISTRO_NAME=Ubuntu-24.04"}
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
@@ -143,5 +143,63 @@ func TestTheScriptInstallsNothingItCannotVerify(t *testing.T) {
 	out, err := m.run("--token", commandToken, "--yes")
 	if err == nil || !strings.Contains(out, "does not match its pinned checksum") {
 		t.Errorf("%v:\n%s", err, out)
+	}
+}
+
+// wslMachine is a distribution on which the script reaches its end.
+func wslMachine(t *testing.T) *machine {
+	t.Helper()
+	m := newMachine(t)
+	m.write(t, m.root+"/proc/sys/kernel/osrelease", "5.15.167.4-microsoft-standard-WSL2\n", 0o600)
+	m.write(t, m.root+"/etc/wsl.conf", "[boot]\nsystemd=true\n[automount]\nenabled=false\nmountFsTab=false\n[interop]\nenabled=false\nappendWindowsPath=false\n", 0o600)
+	opt := m.root + "/opt/windkraft-host"
+	m.stub(t, "sha256sum", "exit 0")
+	// The link "current" points to /opt of the real machine, so the test writes the program itself.
+	m.stub(t, "ln", "exit 0")
+	m.write(t, opt+"/cosign", "", 0o600)
+	m.write(t, opt+"/1.2.3/windkraft-runner", "#!/bin/sh\n", 0o700)
+	m.write(t, opt+"/current/windkraft-runner", "#!/bin/sh\ncat >/dev/null\n", 0o700)
+	return m
+}
+
+func TestTheScriptPrintsATaskForPowerShell(t *testing.T) {
+	t.Parallel()
+	m := wslMachine(t)
+	// Another sleep does not count as a process that keeps the distribution running.
+	m.write(t, m.root+"/proc/7/cmdline", "sleep\x00100\x00", 0o600)
+	out, err := m.run("--token", commandToken, "--yes")
+	if err != nil {
+		t.Fatalf("%v:\n%s", err, out)
+	}
+	for _, want := range []string{
+		"Open PowerShell as administrator",
+		"not tried on Windows",
+		"  $action = New-ScheduledTaskAction -Execute conhost.exe -Argument '--headless wsl.exe -d Ubuntu-24.04 -u root -e sleep infinity'\n",
+		"  $trigger = New-ScheduledTaskTrigger -AtLogOn -User \"$env:USERDOMAIN\\$env:USERNAME\"\n",
+		"  $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries\n",
+		"  $settings.ExecutionTimeLimit = 'PT0S'\n",
+		"  Register-ScheduledTask -TaskName windkraft -Action $action -Trigger $trigger -Settings $settings -Force\n",
+		"  Start-ScheduledTask -TaskName windkraft\n",
+		"somebody\nmust sign in",
+		"needs the password of the account",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the output lacks %q:\n%s", want, out)
+		}
+	}
+	for _, bad := range []string{"schtasks", "%USERNAME%"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("the output has %q:\n%s", bad, out)
+		}
+	}
+}
+
+func TestTheScriptSuggestsNoSecondTask(t *testing.T) {
+	t.Parallel()
+	m := wslMachine(t)
+	m.write(t, m.root+"/proc/8/cmdline", "sleep\x00infinity\x00", 0o600)
+	out, err := m.run("--token", commandToken, "--yes")
+	if err != nil || !strings.Contains(out, "you need no second task") || strings.Contains(out, "ScheduledTask") {
+		t.Fatalf("%v:\n%s", err, out)
 	}
 }

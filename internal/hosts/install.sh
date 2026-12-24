@@ -16,6 +16,7 @@ COSIGN_URL_ARM64=@@COSIGN_URL_ARM64@@
 COSIGN_SHA_ARM64=@@COSIGN_SHA_ARM64@@
 # Where the file system of the machine starts. Only a test sets another one.
 ROOT=''
+KEEP_RUNNING=https://docs.windkraft.dev/guides/run-a-runner-on-windows#keep-wsl-running
 
 say() { printf '%s\n' "$*"; }
 die() {
@@ -214,14 +215,39 @@ install_program() {
 	ln -sfn "/opt/windkraft-host/$VERSION" "$opt/current"
 }
 
+# held_open says whether a process like the one of the task keeps the distribution running. It
+# cannot see the task itself, because the start of Windows programs is off.
+held_open() {
+	for file in "$ROOT"/proc/[0-9]*/cmdline; do
+		[ "$(tr '\0' ' ' <"$file")" = "sleep infinity " ] && return 0
+	done 2>/dev/null
+	return 1
+}
+
 after_wsl() {
-	name=$(distro)
 	say ""
-	say "WSL stops a distribution that nothing uses. Run these in a Windows terminal as administrator."
-	say "They keep this one running and start it with Windows:"
+	if held_open; then
+		say "WSL stops a distribution that nothing uses. A process 'sleep infinity' keeps this one running"
+		say "now, so you need no second task. The script cannot see whether a task starts it again after"
+		say "a restart of Windows. How to set that up:"
+		say "  $KEEP_RUNNING"
+		return
+	fi
+	say "WSL stops a distribution that nothing uses. This task keeps it running and starts it when you"
+	say "sign in to Windows. Open PowerShell as administrator, with the Windows account that installed"
+	say "the distribution, and run these commands. They were not tried on Windows yet."
 	say ""
-	say "  schtasks /create /tn windkraft /sc onstart /ru %USERNAME% /rp * /tr \"wsl.exe -d $name --exec sleep infinity\""
-	say "  schtasks /run /tn windkraft"
+	say "  \$action = New-ScheduledTaskAction -Execute conhost.exe -Argument '--headless wsl.exe -d $(distro) -u root -e sleep infinity'"
+	say "  \$trigger = New-ScheduledTaskTrigger -AtLogOn -User \"\$env:USERDOMAIN\\\$env:USERNAME\""
+	say "  \$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries"
+	say "  \$settings.ExecutionTimeLimit = 'PT0S'"
+	say "  Register-ScheduledTask -TaskName windkraft -Action \$action -Trigger \$trigger -Settings \$settings -Force"
+	say "  Start-ScheduledTask -TaskName windkraft"
+	say ""
+	say "The task opens no window. This way needs no password, but after a restart of Windows somebody"
+	say "must sign in. A start with Windows, without a sign-in, needs the password of the account and is"
+	say "not tested:"
+	say "  $KEEP_RUNNING"
 }
 
 main() {
