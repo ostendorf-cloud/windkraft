@@ -111,7 +111,7 @@
     },
     "workflows": {
       "title": "Your own steps",
-      "text": "A workflow is an ordered list of agent, person, check and queue steps. The default workflow and the rules of its steps come with the release. Your conventions stay in your repository, for example in AGENTS.md, or in agent plugins. Customize the workflow in the web app to change its steps."
+      "text": "A workflow is an ordered list of agent, person, check and queue steps. The default workflow and the rules of its steps come with the release. Your conventions stay in your repository, for example in AGENTS.md, or in agent plugins. Customize the workflow in the web app to change its steps. With each task, an agent gets the titles of the accepted decision records in your repository and is told to read its CONCEPT.md, the concept of the product."
     },
     "runners": {
       "title": "Agents run on your hosts",

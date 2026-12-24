@@ -111,7 +111,7 @@
     },
     "workflows": {
       "title": "Eigene Schritte",
-      "text": "Ein Workflow ist eine geordnete Liste aus Agenten-, Personen-, Prüf- und Warteschlangenschritten. Der Standard-Workflow und die Regeln seiner Schritte kommen mit dem Release. Deine Konventionen bleiben in deinem Repository, zum Beispiel in AGENTS.md, oder in Agent-Plugins. Passe den Workflow in der Web-App an, um seine Schritte zu ändern."
+      "text": "Ein Workflow ist eine geordnete Liste aus Agenten-, Personen-, Prüf- und Warteschlangenschritten. Der Standard-Workflow und die Regeln seiner Schritte kommen mit dem Release. Deine Konventionen bleiben in deinem Repository, zum Beispiel in AGENTS.md, oder in Agent-Plugins. Passe den Workflow in der Web-App an, um seine Schritte zu ändern. Mit jeder Aufgabe bekommt ein Agent die Titel der akzeptierten Entscheidungen aus deinem Repository und liest dessen CONCEPT.md, das Konzept des Produkts."
     },
     "runners": {
       "title": "Agenten laufen auf deinen Hosts",
