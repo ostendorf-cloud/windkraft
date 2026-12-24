@@ -6,7 +6,10 @@ with kube-router, the controller of production, and a new pod waits about two se
 kube-router lets it through a policy. The default network of kind (kindnet) enforces no policy at
 all, so a start-up that fails in that gap passes on kind and fails in production.
 
-The check loads the images that `task image` built, starts a PostgreSQL pod from a fixture in the
+The check loads the images that `task image` built and the image of `helm test` that the chart
+values name, so the cluster pulls neither. A pull on the host is tried again a few times.
+
+It starts a PostgreSQL pod from a fixture in the
 namespace `windkraft-database` behind a NetworkPolicy that allows only the namespace `windkraft`,
 proves that the policy blocks a pod of another namespace, creates the two Secrets the chart reads,
 and installs the chart with the NetworkPolicy, the persistence and the Ingress on. The install
@@ -29,6 +32,7 @@ from __future__ import annotations
 
 import os
 import platform
+import re
 import shlex
 import socket
 import subprocess
@@ -58,7 +62,10 @@ BUILT_IMAGES = (
     "windkraft-landing:local",
 )
 POSTGRES_IMAGE = "windkraft-ci-postgres:local"
-IMAGES = tuple(f"localhost/{name}" for name in (*BUILT_IMAGES, POSTGRES_IMAGE))
+CURL_IMAGE = "windkraft-ci-curl:local"
+IMAGES = tuple(f"localhost/{name}" for name in (*BUILT_IMAGES, POSTGRES_IMAGE, CURL_IMAGE))
+# A pull from a registry can fail for a moment, so it is tried again this often.
+PULL_RETRIES = 3
 # The image of the database fixture, as in compose.yaml. The check tags it with the name
 # the fixture uses, because pulling inside the cluster is slow and not reliable.
 POSTGRES_PINNED = (
@@ -108,6 +115,27 @@ def engine_of(compose: str) -> str:
     return shlex.split(compose)[0]
 
 
+def test_image_of(values: str) -> str:
+    """Returns the image of `helm test` that the block `testImage` of the chart values names."""
+    block = re.search(r"^testImage:[ \t]*\n((?:(?:[ \t#].*)?\n)*)", values, re.MULTILINE)
+    fields = dict(
+        re.findall(
+            r"""^[ \t]+(repository|tag|digest):[ \t]*["']?([^"'\s#]*)""",
+            block.group(1) if block else "",
+            re.MULTILINE,
+        )
+    )
+    repository, tag = fields.get("repository"), fields.get("tag")
+    if not repository or not tag:
+        raise ValueError("values.yaml: testImage needs a repository and a tag")
+    # Podman can refuse a short name without a terminal, so the registry is always named.
+    first, slash, _ = repository.partition("/")
+    if not (slash and ("." in first or ":" in first or first == "localhost")):
+        repository = f"docker.io/{repository}"
+    digest = fields.get("digest")
+    return f"{repository}:{tag}@{digest}" if digest else f"{repository}:{tag}"
+
+
 def save_command(engine: str, image: str, archive: str, machine: str) -> list[str]:
     """Saves one image to an archive. Docker saves only the platform of the cluster: an image
     pulled by digest has no content for the other platforms, and the import would fail."""
@@ -148,6 +176,9 @@ def install_arguments() -> list[str]:
         "landing.imageRepository": "localhost/windkraft-landing",
         "landing.imageTag": "local",
         "landing.imagePullPolicy": "Never",
+        "testImage.repository": "localhost/windkraft-ci-curl",
+        "testImage.tag": "local",
+        "testImage.digest": "",
         "networkPolicyEnabled": "true",
         "ingressEnabled": "true",
         "api.persistenceEnabled": "true",
@@ -189,8 +220,10 @@ def setup_steps(engine: str, name: str, archive_dir: str, port: int) -> list[Ste
     kubectl = ["kubectl", "--kubeconfig", kubeconfig]
     database = [*kubectl, "--namespace", DATABASE_NAMESPACE]
     namespaced = [*kubectl, "--namespace", NAMESPACE]
+    test_image = test_image_of((CHART / "values.yaml").read_text(encoding="utf-8"))
     plan = [
-        Step("pull the PostgreSQL image", [engine, "pull", POSTGRES_PINNED]),
+        Step("pull the PostgreSQL image", [engine, "pull", POSTGRES_PINNED], retries=PULL_RETRIES),
+        Step("pull the image of helm test", [engine, "pull", test_image], retries=PULL_RETRIES),
         Step("start the cluster", cluster_command(engine, name, port)),
         Step(
             "read the kubeconfig",
@@ -205,7 +238,7 @@ def setup_steps(engine: str, name: str, archive_dir: str, port: int) -> list[Ste
             retries=30,
         ),
     ]
-    sources = (*BUILT_IMAGES, POSTGRES_PINNED)
+    sources = (*BUILT_IMAGES, POSTGRES_PINNED, test_image)
     for source, target in zip(sources, IMAGES, strict=True):
         plan.append(Step(f"tag {target}", [engine, "tag", source, target]))
     for image in IMAGES:
@@ -248,7 +281,7 @@ def setup_steps(engine: str, name: str, archive_dir: str, port: int) -> list[Ste
                 "--stdin",
                 "--restart=Never",
                 "--image",
-                IMAGES[-1],
+                f"localhost/{POSTGRES_IMAGE}",
                 "--image-pull-policy=Never",
                 "--command",
                 "--",

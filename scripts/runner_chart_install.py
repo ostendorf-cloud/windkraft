@@ -34,6 +34,7 @@ from pathlib import Path
 
 from chart_install import (
     POSTGRES_PINNED,
+    PULL_RETRIES,
     ROOT,
     Capture,
     Runner,
@@ -146,7 +147,7 @@ def setup_steps(engine: str, name: str, work: str, port: int) -> list[Step]:
     other = [*kubectl, "--namespace", OTHER_NAMESPACE]
     key = str(Path(work) / "signing-key")
     plan = [
-        Step("pull the PostgreSQL image", [engine, "pull", POSTGRES_PINNED]),
+        Step("pull the PostgreSQL image", [engine, "pull", POSTGRES_PINNED], retries=PULL_RETRIES),
         Step("start the cluster", cluster_command(engine, name, port)),
         Step(
             "read the kubeconfig",
