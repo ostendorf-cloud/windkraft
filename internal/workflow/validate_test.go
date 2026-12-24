@@ -4,6 +4,7 @@ package workflow_test
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -229,6 +230,78 @@ func TestValidate(t *testing.T) {
 				t.Errorf("field errors mismatch (-want +got):\n%s", diff)
 			}
 		})
+	}
+}
+
+func TestValidateRefusesACircleInWhichNoStepWaits(t *testing.T) {
+	t.Parallel()
+
+	step := func(key, to string) gen.Step {
+		s := queue("go")
+		s.Key, s.Name, s.Outcomes[0].To = key, key, to
+		return s
+	}
+	answers := func(key, to string, skips bool) gen.Step {
+		s := human(key, gen.Answers, "answered")
+		s.Human.SkipWithoutQuestions = &skips
+		s.Outcomes[0].To = to
+		return s
+	}
+	skipped := func(s gen.Step) gen.Step {
+		s.SkipForUserTasks = ptr(true)
+		return s
+	}
+	judge := agent("b", "a")
+	judge.Agent.Independent = ptr(true)
+	circle := func(i int, way string) []gen.FieldError {
+		return []gen.FieldError{{Field: fmt.Sprintf("steps[%d].outcomes[0].to", i), Code: gen.StepCycle, Detail: &way}}
+	}
+
+	for name, tt := range map[string]struct {
+		steps []gen.Step
+		want  []gen.FieldError
+	}{
+		"two queue steps":        {[]gen.Step{step("a", "b"), step("b", "a")}, circle(0, "a → b → a")},
+		"a queue step to itself": {[]gen.Step{step("a", "a")}, circle(0, "a → a")},
+		"a skipping answers step": {
+			[]gen.Step{step("a", "b"), answers("b", "a", true)}, circle(0, "a → b → a"),
+		},
+		"behind a step that is not part of it": {
+			[]gen.Step{step("x", "c"), step("b", "c"), step("c", "b")}, circle(1, "b → c → b"),
+		},
+		// Only the tasks that skip x stay in it: the others wait on x.
+		"only for tasks of a person": {
+			[]gen.Step{step("a", "x"), skipped(agent("x", "done")), step("b", "a")}, circle(0, "a → b → a"),
+		},
+		// The tasks of a person pass over x and leave.
+		"only for tasks of an agent": {
+			[]gen.Step{step("a", "x"), skipped(step("x", "a")), step("y", "done")}, circle(0, "a → x → a"),
+		},
+		"two circles": {
+			[]gen.Step{step("a", "a"), step("b", "b")},
+			append(circle(0, "a → a"), circle(1, "b → b")...),
+		},
+		"through an agent step":                 {[]gen.Step{step("a", "b"), agent("b", "a")}, nil},
+		"through an answers step that waits":    {[]gen.Step{step("a", "b"), answers("b", "a", false)}, nil},
+		"through a judging step":                {[]gen.Step{step("a", "b"), judge}, nil},
+		"queue steps in a row are not a circle": {[]gen.Step{step("a", "next"), step("b", "next")}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if diff := cmp.Diff(tt.want, workflow.Validate(tt.steps, accounts), cmpopts.EquateEmpty()); diff != "" {
+				t.Errorf("(-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// A workflow stored with a circle stays readable.
+func TestLoadReadsACircle(t *testing.T) {
+	t.Parallel()
+
+	raw := `{"shape":1,"steps":[{"key":"a","name":"A","type":"queue","outcomes":[{"key":"go","to":"a"}]}]}`
+	if _, steps, err := workflow.Load([]byte(raw)); err != nil || len(steps) != 1 {
+		t.Errorf("Load = %+v, %v", steps, err)
 	}
 }
 

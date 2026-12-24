@@ -122,6 +122,7 @@
       "unknown_task": "Die Aufgabe existiert nicht.",
       "task_canceled": "Diese Aufgabe wurde abgebrochen. Wähle eine andere.",
       "dependency_cycle": "Diese Aufgaben würden aufeinander warten.",
+      "step_cycle": "Diese Schritte führen im Kreis, und keiner davon wartet. Einer von ihnen muss zu einem anderen Schritt führen.",
       "unknown_priority_group": "Die Prioritätsgruppe existiert nicht."
     }
   },

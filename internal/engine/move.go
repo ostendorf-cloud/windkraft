@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
 // Move is a task that is to be put on another step.
@@ -25,9 +26,7 @@ func (m Move) waitsForPerson(s gen.Step) bool {
 	if s.Type != gen.StepTypeHuman || skippedFor(s, m.CreatedBy) {
 		return false
 	}
-	skip := s.Human != nil && s.Human.Kind == gen.Answers &&
-		s.Human.SkipWithoutQuestions != nil && *s.Human.SkipWithoutQuestions
-	return !skip || m.Questions > 0
+	return !workflow.SkipsWithoutQuestions(s) || m.Questions > 0
 }
 
 // reachable returns the steps the outcomes lead to from the step at from, that

@@ -59,10 +59,17 @@ const (
 // Validate checks the steps of a workflow beyond the schema: unique and not
 // reserved keys, outcomes that point at a step or at next, done and canceled,
 // outcomes that fit the type of the step, and choices that name an account that
-// exists and fits the provider. accounts maps the name of each account to its
+// exists and fits the provider. Steps that are sound in themselves must not lead
+// in a circle in which none waits. accounts maps the name of each account to its
 // family. It returns one field error per problem, with the path of the field.
 func Validate(steps []gen.Step, accounts map[string]string) []gen.FieldError {
-	return append(ValidateStructure(steps), ValidateAccounts(steps, accounts)...)
+	errs := ValidateStructure(steps)
+	if len(errs) == 0 {
+		// The circle check needs outcomes that exist and fit. It is not part of
+		// ValidateStructure: a stored workflow with a circle stays readable.
+		errs = validateCircles(steps)
+	}
+	return append(errs, ValidateAccounts(steps, accounts)...)
 }
 
 // ValidateAccounts checks that every account a choice of an agent step names

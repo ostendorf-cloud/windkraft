@@ -122,6 +122,7 @@
       "unknown_task": "The task does not exist.",
       "task_canceled": "This task was canceled. Choose another one.",
       "dependency_cycle": "These tasks would wait for each other.",
+      "step_cycle": "These steps lead in a circle in which none waits. One of them has to lead to another step.",
       "unknown_priority_group": "The priority group does not exist."
     }
   },
