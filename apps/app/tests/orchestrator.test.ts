@@ -2,7 +2,9 @@
 
 import type { Schemas } from '@windkraft/api-client'
 import { describe, expect, it } from 'vitest'
-import { changeRows } from '../app/utils/orchestrator'
+import de from '../i18n/locales/de-DE.json'
+import en from '../i18n/locales/en-US.json'
+import { changeRows, endingOperations, operationKeys } from '../app/utils/orchestrator'
 
 function entry(
   operation: string,
@@ -140,5 +142,16 @@ describe('changeRows', () => {
     expect(
       changeRows(entry('updateTask', { blocked_by: ['a', 'gone'] }, { blocked_by: [] }, names))[0]?.to,
     ).toBe('#1 First, gone')
+  })
+})
+
+describe('operationKeys', () => {
+  it('names a park and a start in both languages, and neither ends work', () => {
+    for (const operation of ['deferTask', 'activateTask'] as const) {
+      expect(operationKeys[operation]).toBe(`orchestrator.operation.${operation}`)
+      expect(en.orchestrator.operation[operation]).toBeTruthy()
+      expect(de.orchestrator.operation[operation]).toBeTruthy()
+      expect(endingOperations).not.toContain(operation)
+    }
   })
 })

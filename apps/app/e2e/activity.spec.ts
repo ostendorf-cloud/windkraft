@@ -563,10 +563,10 @@ test.describe('the view Orchestrator', () => {
         'Not recorded',
       )
       const decisions = page.getByTestId('orchestrator-decisions')
-      const tasks = decisions.getByRole('row').filter({ hasText: 'Create and change tasks' })
+      const tasks = decisions.getByRole('row').filter({ hasText: 'Create, change, park and start tasks' })
       await expect(tasks).toContainText('Authority now: Alone')
       await expect(tasks.getByRole('cell')).toHaveText([
-        /Create and change tasks/,
+        /Create, change, park and start tasks/,
         /10$/,
         /0$/,
         /0$/,
