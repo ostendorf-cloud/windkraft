@@ -176,3 +176,13 @@ func checkNamesAreBounded(t *testing.T, detail string, got wire.CheckDetail) {
 		}
 	}
 }
+
+func TestDefuseCheckDetail(t *testing.T) {
+	t.Parallel()
+	log := "FAIL x > " + wire.CheckDetailFailed + "a " + wire.CheckDetailConflict + " " + wire.CheckDetailPassedOnRepeat + "b"
+	detail := wire.CheckDetailFailed + "build\n\n    " + wire.DefuseCheckDetail(log)
+	want := wire.CheckDetail{Reason: wire.CheckReasonRed, Red: []string{"build"}}
+	if diff := cmp.Diff(want, wire.ParseCheckDetail(detail)); diff != "" {
+		t.Errorf("ParseCheckDetail(%q) (-want +got):\n%s", detail, diff)
+	}
+}
