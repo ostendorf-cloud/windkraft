@@ -454,6 +454,7 @@ func TestAnApprovalAndARoundOfTheOrchestrator(t *testing.T) {
 	t.Run("a new text cancels it", func(t *testing.T) {
 		t.Parallel()
 		a := newApprovalEnv(t, "")
+		a.mode("external")
 		a.apply(a.task.Id, engine.Command{Kind: engine.CmdStart})
 		ask(a)
 		a.stepRun(map[string]any{"outcome": "no_questions", "comment": "None."})
@@ -461,6 +462,15 @@ func TestAnApprovalAndARoundOfTheOrchestrator(t *testing.T) {
 		r := a.rounds()
 		if len(r) != 2 || !r[0].ForApproval || !r[1].ByOrchestrator || r[1].State != gen.OpinionRoundStateCanceled {
 			t.Fatalf("rounds = %+v", r)
+		}
+		// The person in the conversation waits for it, so a turn hears of it.
+		if n := a.count("SELECT count(*) FROM orchestrator_events WHERE kind = 'round_ended' AND opinion_round_id = $1", r[1].Id); n != 1 {
+			t.Errorf("%d events about the replaced round", n)
+		}
+		// The round that started by itself stays quiet when the approval ends it.
+		a.answerTask("approve")
+		if n := a.count("SELECT count(*) FROM orchestrator_events WHERE kind = 'round_ended'"); n != 1 {
+			t.Errorf("%d events about ended rounds", n)
 		}
 	})
 	t.Run("it goes on after the approval", func(t *testing.T) {

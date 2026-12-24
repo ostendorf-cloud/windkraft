@@ -251,3 +251,57 @@ func TestASessionOutsideTakesAMessageToAPlan(t *testing.T) {
 		t.Errorf("brief = %s", next.Brief)
 	}
 }
+
+// A message asks to discuss a subject: the task waits in the backlog, two models
+// answer and disagree on one point, and the conversation gets the answer.
+func TestTheBuiltInOrchestratorDiscussesASubjectWithSeveralModels(t *testing.T) {
+	w := newWorld(t, 2)
+	mode := gen.ModeBuiltIn
+	if status, data := w.do(http.MethodPatch, "/orchestrator", map[string]any{
+		"mode": mode, "authority": []map[string]any{{"key": "opinions", "mode": "alone"}},
+	}); status != http.StatusOK {
+		t.Fatalf("turn on: %d %s", status, data)
+	}
+	create := `{"outcome":"done","comment":"A discussion.","notes":{"text":"Asked two models.","open":[],"closed":[]},"actions":[` +
+		`{"operation":"createTask","reason":"No task yet.","body":{"project_id":"` + w.project.Id.String() +
+		`","title":"Should we do X?","description":"Should we do X?","state":"backlog"}},` +
+		`{"operation":"requestTaskOpinions","after":0,"reason":"A person asked for it.","body":{"models":[` +
+		`{"provider":"claude","model":"opus"},{"provider":"claude","model":"sonnet"}]}}]}`
+	reactions := `{"outcome":"reactions","comment":"c","reactions":[{"id":"p1","reaction":"disagree","reason":"Load differs."}]}`
+	answer := `{"outcome":"done","comment":"Answered.","notes":{"text":"Answered.","open":[],"closed":[]},` +
+		`"message":{"body":"They disagree on the setting."}}`
+	w.script(
+		ok(`{"outcome":"decide","comment":"Several models."}`), ok(create),
+		ok(result("opinion", "First view.")), ok(result("opinion", "Second view.")),
+		ok(`{"outcome":"summary","comment":"c","agreed":[],"disputed":[{"id":"p1","statement":"It needs a setting.",`+
+			`"positions":[{"number":1,"position":"No."},{"number":2,"position":"Yes."}]}],"recommendation":"Do it.","decision":"Start now?"}`),
+		ok(reactions), ok(reactions),
+		ok(`{"outcome":"recommendation","comment":"c","recommendation":"Make it a setting.","decision":"Which number?"}`),
+		ok(answer),
+	)
+	post[gen.OrchestratorMessage](w, "/orchestrator/messages", map[string]any{"body": "Discuss with the others whether we should do X"}, http.StatusCreated)
+
+	var messages gen.OrchestratorMessageList
+	w.eventually("the answer in the conversation", func() bool {
+		messages = get[gen.OrchestratorMessageList](w, "/orchestrator/messages")
+		return messages.Items[0].Body == "They disagree on the setting."
+	})
+	asked := messages.Items[len(messages.Items)-1]
+	if len(asked.Actions) != 2 || asked.Actions[1].Task == nil || asked.Actions[1].Round == nil || *asked.Actions[1].Round != gen.OpinionRoundStateDone {
+		t.Fatalf("actions = %+v", asked.Actions)
+	}
+	id := asked.Actions[1].Task.Id
+	// The turn that answered got the round with the link to the task.
+	got := w.brief(w.starts())
+	for _, want := range []string{"A round of opinions ended", "It needs a setting.", "/en-US/tasks/" + id.String()} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the brief lacks %q:\n%s", want, got)
+		}
+	}
+	if task := w.task(id); task.State != gen.TaskStateBacklog || task.CurrentRunId != nil {
+		t.Errorf("the workflow started: %+v", task)
+	}
+	if n := w.starts(); n != 9 {
+		t.Errorf("%d runs started, want 9", n)
+	}
+}

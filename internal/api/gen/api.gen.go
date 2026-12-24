@@ -5409,6 +5409,9 @@ type OrchestratorMessageAction struct {
 	// Reason Untrusted text of the orchestrator.
 	Reason string `json:"reason"`
 
+	// Round Of `requestTaskOpinions` that started a round: how the round is now. `null` for everything else.
+	Round *OpinionRoundState `json:"round"`
+
 	// State `pending`: not performed yet. `done`. `proposed`: it waits for a person. `refused` or `failed`,
 	// with the text of the refusal. `dropped`: the mode changed first. `declined` and `taken_back`:
 	// a person decided.
@@ -5681,6 +5684,10 @@ type OrchestratorTurn struct {
 
 // OrchestratorTurnAction defines model for OrchestratorTurnAction.
 type OrchestratorTurnAction struct {
+	// After Only of `requestTaskOpinions`, instead of `task_id`: the position, from 0, of an earlier `createTask` or
+	// `createComment` of the list. The round runs on the task of that action, and only when it was performed.
+	After *int `json:"after,omitempty"`
+
 	// BlockedByNew Only of `createTask`: positions, from 0, of earlier `createTask` actions of the list.
 	BlockedByNew *[]int `json:"blocked_by_new,omitempty"`
 

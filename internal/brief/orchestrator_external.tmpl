@@ -17,6 +17,12 @@ No turn is open. Take one with `windkraft orchestrator wait` before you write in
 - Questions to a person go into the conversation, with options and a recommendation, not to the question tool of your session.
 - Save your notes last, then run `windkraft orchestrator wait` again. Never start a second wait before the notes are saved: it takes this turn over.
 
+{{template "several" .}}
+
+With your session:
+- A new task is `tasks create --backlog` (`task_create` with `backlog`), the question on an existing task `tasks comment` (`task_comment`). Then `tasks ask-models` (`task_ask_models`), once that change is done and does not wait for a person.
+- Models that a person named are `--model provider=P[,model=M][,account=A][,thinking=T]` for each (`models`). `tasks opinions` (`task_opinions`) shows a round that runs. The answer is `orchestrator message`.
+
 # How to act
 Each change needs a log reason: `--log-reason "..."`, in a tool call `log_reason`. A change that your authority leaves to a person is answered as waiting for a person: nothing changed, and you do not send it again.
 

@@ -111,6 +111,13 @@ func (g *Gate) performStored(ctx context.Context, s storedAction, earlier []stor
 		return gen.ActionFailed, nil, g.settle(ctx, s.id, gen.ActionFailed, "The body does not fit the operation.")
 	}
 	a.StoredID = &s.id
+	if s.action.After != nil {
+		task, why := afterTask(s.action, earlier)
+		if why != "" {
+			return gen.ActionFailed, nil, g.settle(ctx, s.id, gen.ActionFailed, why)
+		}
+		a.TaskID = task
+	}
 	if waits := list(s.action.BlockedByNew); len(waits) > 0 {
 		body, ok := a.Body.(gen.TaskCreate)
 		if !ok {
@@ -150,6 +157,32 @@ func (g *Gate) performStored(ctx context.Context, s storedAction, earlier []stor
 		return s.state, nil, fmt.Errorf("read the action after %d: %w", res.Status, err)
 	}
 	return gen.OrchestratorActionState(row.State), row.TaskID, nil
+}
+
+// afterTask returns the task of the earlier action that a round names with
+// after, or why the round cannot start. A turn does not know the ID of a task it
+// creates in the same result, and a question that did not reach its task must
+// not be asked.
+func afterTask(a gen.OrchestratorTurnAction, earlier []storedAction) (*uuid.UUID, string) {
+	at := *a.After
+	switch {
+	case a.Operation != opRequestOpinions:
+		return nil, "Not performed: only a round of opinions takes after."
+	case a.TaskId != nil:
+		return nil, "Not performed: a round takes either task_id or after."
+	case at < 0 || at >= len(earlier):
+		return nil, "Not performed: after names no earlier action."
+	}
+	first := earlier[at]
+	switch {
+	case first.action.Operation != opCreateTask && first.action.Operation != opCreateComment:
+		return nil, "Not performed: after names an action that creates no task and no comment."
+	case first.state == gen.ActionProposed:
+		return nil, fmt.Sprintf("Not performed: action %d waits for a person, so the question is not on the task yet.", at+1)
+	case first.state != gen.ActionDone || first.taskID == nil:
+		return nil, fmt.Sprintf("Not performed: action %d was not performed, so the question is not on the task.", at+1)
+	}
+	return first.taskID, ""
 }
 
 func refusalText(e *problem.Error) string {

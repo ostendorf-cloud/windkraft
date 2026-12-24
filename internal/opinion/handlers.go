@@ -140,6 +140,20 @@ func Newest(ctx context.Context, q *sqlcgen.Queries, taskID, roundID uuid.UUID) 
 	return items[0], nil
 }
 
+// Round returns one round in the form of the contract.
+func Round(ctx context.Context, q *sqlcgen.Queries, roundID uuid.UUID) (gen.OpinionRound, error) {
+	row, err := q.GetOpinionRound(ctx, roundID)
+	if err != nil {
+		return gen.OpinionRound{}, fmt.Errorf("load round: %w", err)
+	}
+	// Without the person who asked: the caller does not need the name.
+	items, err := convert(ctx, q, []sqlcgen.ListOpinionRoundsOfTaskRow{{OpinionRound: row}})
+	if err != nil {
+		return gen.OpinionRound{}, err
+	}
+	return items[0], nil
+}
+
 // cost is what runs cost. It stays unknown until one of them reports a cost.
 type cost struct {
 	micros int64

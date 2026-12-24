@@ -3744,6 +3744,8 @@ export interface components {
             task: components["schemas"]["OrchestratorTaskRef"] | null;
             /** @description The entry of the log, which says whether a person can take it back. */
             entry: components["schemas"]["OrchestratorLogEntry"] | null;
+            /** @description Of `requestTaskOpinions` that started a round: how the round is now. `null` for everything else. */
+            round: components["schemas"]["OpinionRoundState"] | null;
         };
         /** @enum {string} */
         OrchestratorQuestionKind: "question" | "card";
@@ -3933,6 +3935,11 @@ export interface components {
             message_id?: string;
             /** @description Only of `createTask`: positions, from 0, of earlier `createTask` actions of the list. */
             blocked_by_new?: number[];
+            /**
+             * @description Only of `requestTaskOpinions`, instead of `task_id`: the position, from 0, of an earlier `createTask` or
+             *     `createComment` of the list. The round runs on the task of that action, and only when it was performed.
+             */
+            after?: number;
         };
         OrchestratorTurnMessage: {
             body: string;

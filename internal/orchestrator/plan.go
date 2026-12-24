@@ -76,6 +76,8 @@ func eventLine(e event) string {
 		return "The time you set is reached: " + detail
 	case engine.WakeFallback:
 		return "Items wait with you for more than 30 minutes without an action. Look at GET /v1/inbox."
+	case engine.WakeRoundEnded:
+		return "A round of opinions ended: " + task
 	case engine.WakePersonDecided:
 		if task != "" {
 			return detail + " " + task
@@ -122,6 +124,9 @@ func (g *Gate) Plan(ctx context.Context, q *sqlcgen.Queries, turn *sqlcgen.Orche
 		sort = sort && e.Kind == engine.WakeMessage && e.CorrectsID == nil && e.MessageID != nil && e.Detail == nil
 	}
 	in := brief.OrchestratorInput{Input: newInput(rows), Now: g.svc.Now()}
+	if err := g.endedRounds(ctx, q, rows, in.Input); err != nil {
+		return engine.TurnPlan{}, err
+	}
 	if turn != nil && turn.FailureDetail != nil && turn.Attempts > 0 {
 		in.Failure = *turn.FailureDetail
 	}
@@ -299,6 +304,9 @@ func (g *Gate) state(ctx context.Context, q *sqlcgen.Queries, turnID uuid.UUID, 
 			text += fmt.Sprintf(" #%d", *p.TaskNumber)
 		}
 		in.Proposals = append(in.Proposals, brief.OpenItem{Text: text + " waits for a person: " + p.Reason})
+	}
+	if in.Models, err = opinionModels(ctx, q); err != nil {
+		return err
 	}
 	raw, err := q.GetNotesBefore(ctx)
 	if err != nil && !db.IsNoRows(err) {

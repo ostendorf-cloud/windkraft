@@ -5016,7 +5016,7 @@ components:
       x-enum-varnames: [ActionPending, ActionDone, ActionProposed, ActionRefused, ActionFailed, ActionDropped, ActionDeclined, ActionTakenBack]
     OrchestratorMessageAction:
       type: object
-      required: [turn_id, position, operation, state, reason, detail, task, entry]
+      required: [turn_id, position, operation, state, reason, detail, task, entry, round]
       properties:
         turn_id: { type: string, format: uuid }
         position: { type: integer }
@@ -5035,6 +5035,11 @@ components:
           type: object
           nullable: true
           description: The entry of the log, which says whether a person can take it back.
+        round:
+          allOf:
+            - { $ref: "#/components/schemas/OpinionRoundState" }
+          nullable: true
+          description: "Of `requestTaskOpinions` that started a round: how the round is now. `null` for everything else."
     OrchestratorQuestionKind:
       type: string
       enum: [question, card]
@@ -5261,6 +5266,11 @@ components:
           maxItems: 20
           description: "Only of `createTask`: positions, from 0, of earlier `createTask` actions of the list."
           items: { type: integer, minimum: 0, maximum: 19 }
+        after:
+          type: integer
+          description: |
+            Only of `requestTaskOpinions`, instead of `task_id`: the position, from 0, of an earlier `createTask` or
+            `createComment` of the list. The round runs on the task of that action, and only when it was performed.
     OrchestratorTurnMessage:
       type: object
       additionalProperties: false
