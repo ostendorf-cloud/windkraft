@@ -950,3 +950,36 @@ func TestTasksCreateNamesALikelyDuplicate(t *testing.T) {
 		t.Errorf("json = %q", r.out)
 	}
 }
+
+func TestTasksShowNamesTheHandover(t *testing.T) {
+	t.Parallel()
+	f, srv := newFake(t)
+	labels := []string{"lease:", "last step:", "pushed commit:", "usage:", "rules:", "release url:", "deployment url:"}
+
+	r := run(t, envFor(srv), "", "tasks", "show", "42")
+	for _, label := range labels {
+		if r.code != 0 || strings.Contains(r.out, label) {
+			t.Errorf("show of an empty record = %d, has %q:\n%s%s", r.code, label, r.out, r.errOut)
+		}
+	}
+
+	lease, commit, revision, release := int64(3), strings.Repeat("ab", 20), 4, "0.9.0"
+	releaseURL, deploymentURL := "https://example.com/release", "https://example.com/deployment"
+	f.edit = func(task *gen.Task) {
+		task.Handover = gen.TaskHandover{
+			Lease:        &lease,
+			LastStep:     &gen.TaskHandoverStep{Key: "implement", Name: "Implement", FinishedAt: time.Date(2026, 12, 22, 11, 10, 0, 0, time.UTC)},
+			PushedCommit: &commit,
+			Usage:        &gen.UsageSums{Runs: 2, Requests: 3, CostedRequests: 3, CostUsd: 1.25, RunSeconds: 720},
+			Rules:        &gen.TaskHandoverRules{WorkflowRevision: &revision, Release: &release},
+			ReleaseUrl:   &releaseURL, DeploymentUrl: &deploymentURL,
+		}
+	}
+	r = run(t, envFor(srv), "", "tasks", "show", "42")
+	for _, want := range append(labels,
+		"Implement, finished 2026-12-22T11:10:00Z", commit, "about $1.25, run time 12m0s, runs: 2", "revision 4, release 0.9.0", releaseURL, deploymentURL) {
+		if r.code != 0 || !strings.Contains(r.out, want) {
+			t.Errorf("show = %d, lacks %q:\n%s%s", r.code, want, r.out, r.errOut)
+		}
+	}
+}

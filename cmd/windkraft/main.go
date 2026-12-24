@@ -512,6 +512,50 @@ func parseState(v string) (gen.TaskState, error) {
 	}
 }
 
+// handoverLines are the rows of the handover record that have a value, as pairs
+// of label and text.
+type handoverLines struct{ responsibility, links [][2]string }
+
+func handoverRows(h gen.TaskHandover) handoverLines {
+	var out handoverLines
+	add := func(rows *[][2]string, label, text string) { *rows = append(*rows, [2]string{label, text}) }
+	if h.Lease != nil {
+		add(&out.responsibility, "lease:", strconv.FormatInt(*h.Lease, 10))
+	}
+	if s := h.LastStep; s != nil {
+		add(&out.responsibility, "last step:", oneLine(s.Name)+", finished "+s.FinishedAt.UTC().Format(time.RFC3339))
+	}
+	if h.PushedCommit != nil {
+		add(&out.responsibility, "pushed commit:", oneLine(*h.PushedCommit))
+	}
+	if u := h.Usage; u != nil {
+		cost := usd(&u.CostUsd)
+		if u.CostedRequests < u.Requests {
+			cost += " or more"
+		}
+		add(&out.responsibility, "usage:", fmt.Sprintf("%s, run time %s, runs: %d", cost, time.Duration(u.RunSeconds*float64(time.Second)).Round(time.Second), u.Runs))
+	}
+	if r := h.Rules; r != nil {
+		var parts []string
+		if r.WorkflowRevision != nil {
+			parts = append(parts, fmt.Sprintf("revision %d", *r.WorkflowRevision))
+		}
+		if r.Release != nil {
+			parts = append(parts, "release "+oneLine(*r.Release))
+		}
+		if len(parts) > 0 {
+			add(&out.responsibility, "rules:", strings.Join(parts, ", "))
+		}
+	}
+	if h.ReleaseUrl != nil {
+		add(&out.links, "release url:", oneLine(*h.ReleaseUrl))
+	}
+	if h.DeploymentUrl != nil {
+		add(&out.links, "deployment url:", oneLine(*h.DeploymentUrl))
+	}
+	return out
+}
+
 func (a *app) tasksShow() *cobra.Command {
 	var comments bool
 	cmd := &cobra.Command{
@@ -623,6 +667,10 @@ func (a *app) printTask(t gen.Task, runner *cli.TaskRunner) {
 	for _, r := range t.RunnersNotReady {
 		row("waiting for:", fmt.Sprintf("runner %s, not ready (%s): %s", oneLine(r.Name), oneLine(string(r.Cause)), oneLine(r.Reason)))
 	}
+	handover := handoverRows(t.Handover)
+	for _, r := range handover.responsibility {
+		row(r[0], r[1])
+	}
 	row("ask level:", string(t.AskLevel))
 	if t.BranchPushed {
 		row("branch:", t.Branch)
@@ -634,6 +682,9 @@ func (a *app) printTask(t gen.Task, runner *cli.TaskRunner) {
 	row("updated:", t.UpdatedAt.UTC().Format(time.RFC3339))
 	if t.PullRequestUrl != nil {
 		row("pull request:", *t.PullRequestUrl)
+	}
+	for _, r := range handover.links {
+		row(r[0], r[1])
 	}
 	if t.AttentionAudience != nil {
 		row("audience:", string(*t.AttentionAudience))
