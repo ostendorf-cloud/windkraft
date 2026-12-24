@@ -636,6 +636,10 @@ type ghScriptT struct {
 	Jobs  []ghStep `json:"jobs,omitempty"`
 	// Repo answers the read of the merge settings before a pull request is queued.
 	Repo []ghStep `json:"repo,omitempty"`
+	// MergeState, Rules and Alerts answer the reads after a refused merge.
+	MergeState []ghStep `json:"merge_state,omitempty"`
+	Rules      []ghStep `json:"rules,omitempty"`
+	Alerts     []ghStep `json:"alerts,omitempty"`
 }
 
 func prState(state string) ghStep {

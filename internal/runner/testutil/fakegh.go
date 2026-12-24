@@ -16,7 +16,8 @@ import (
 // head_ref whose commit replaces @HEAD@ in an answer: gh api with PATCH answers
 // from edit, gh api graphql from graphql, gh api with a path that contains
 // /compare/ from compare, a path that contains /rules/branches/ from rules (no
-// rule without one), another with /branches/ from branch (no protection without
+// rule without one), a path that ends in /code-scanning/alerts from alerts (no
+// alert without one), another with /branches/ from branch (no protection without
 // one), a path with /actions/runs from runs (no run without
 // one), one workflow run from run, a path that ends in /jobs from jobs or in
 // /rerun-failed-jobs from rerun, a path that ends in /status from statuses and

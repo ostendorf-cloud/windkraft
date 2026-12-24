@@ -54,6 +54,7 @@ func (s *script) setDefaults() {
 		{&s.Compare, upToDate()},
 		{&s.Rules, noRules()},
 		{&s.Branch, noProtection()},
+		{&s.Alerts, []step{{Stdout: "[]"}}},
 		{&s.Runs, []step{runsStep()}},
 		{&s.MergeState, []step{mergeStateStep("OPEN", "MERGEABLE", "CLEAN", false)}},
 		{&s.Rerun, []step{{}}},
@@ -102,6 +103,8 @@ func (s *script) answer(name string, args []string) (step, bool) {
 			list = &s.Graphql
 		case strings.Contains(path, "/rules/branches/"):
 			list = &s.Rules
+		case strings.HasSuffix(path, "/code-scanning/alerts"):
+			list = &s.Alerts
 		case strings.Contains(path, "/branches/"):
 			list = &s.Branch
 		case path == "repos/example/shop":

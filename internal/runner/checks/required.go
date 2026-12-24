@@ -124,33 +124,17 @@ func (c *Checker) readRequired(ctx context.Context, into any, path string) *refu
 
 // rulesetChecks reads the required checks the rulesets hold for a branch.
 func (c *Checker) rulesetChecks(ctx context.Context, pr PullRequest, base string) ([]requiredCheck, *refusal) {
+	rules, ref := c.branchRules(ctx, pr, base)
+	if ref != nil {
+		return nil, ref
+	}
 	var out []requiredCheck
-	for page := 1; ; page++ {
-		var rules []struct {
-			Type       string `json:"type"`
-			Parameters struct {
-				Checks []struct {
-					Context       string `json:"context"`
-					IntegrationID int64  `json:"integration_id"`
-				} `json:"required_status_checks"`
-			} `json:"parameters"`
-		}
-		path := "repos/" + pr.Owner + "/" + pr.Repo + "/rules/branches/" + base + "?per_page=100&page=" + strconv.Itoa(page)
-		if ref := c.readRequired(ctx, &rules, path); ref != nil {
-			return nil, ref
-		}
-		for _, rule := range rules {
-			if rule.Type != "required_status_checks" {
-				continue
-			}
-			for _, ch := range rule.Parameters.Checks {
-				out = append(out, requiredCheck{name: ch.Context, app: ch.IntegrationID})
-			}
-		}
-		if len(rules) < 100 {
-			return out, nil
+	for _, rule := range rules {
+		for _, ch := range rule.Parameters.Checks {
+			out = append(out, requiredCheck{name: ch.Context, app: ch.IntegrationID})
 		}
 	}
+	return out, nil
 }
 
 // protectionChecks reads the required checks of the classic branch protection.

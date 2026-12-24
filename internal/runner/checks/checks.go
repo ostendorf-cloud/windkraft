@@ -327,11 +327,17 @@ type mergeState struct {
 	Status string `json:"mergeStateStatus"`
 	// AutoMerge is set while GitHub is to merge the pull request on its own.
 	AutoMerge *struct{} `json:"autoMergeRequest"`
+	// Review is the review decision, empty when no rule asks for a review.
+	Review string `json:"reviewDecision"`
 }
+
+// mergeBlocked is the merge state of a pull request that a rule of its base
+// branch blocks.
+const mergeBlocked = "BLOCKED"
 
 // mergeState is its own read, so that view does not depend on its fields.
 func (c *Checker) mergeState(ctx context.Context, pr PullRequest) (mergeState, error) {
-	out, err := c.Exec(ctx, "gh", "pr", "view", pr.URL(), "--json", "state,mergeable,mergeStateStatus,autoMergeRequest")
+	out, err := c.Exec(ctx, "gh", "pr", "view", pr.URL(), "--json", "state,mergeable,mergeStateStatus,autoMergeRequest,reviewDecision")
 	if err != nil {
 		return mergeState{}, err
 	}
@@ -1091,7 +1097,7 @@ func (c *Checker) queueState(ctx context.Context, pr PullRequest, base string) (
 // GitHub says about the merge state. GitHub computes mergeable again after the
 // base branch moved, so an UNKNOWN is looked at again. A result without an
 // outcome means that ctx ended.
-func (c *Checker) outsideQueue(ctx context.Context, pr PullRequest, line string) Result {
+func (c *Checker) outsideQueue(ctx context.Context, pr PullRequest, base, line string) Result {
 	var st mergeState
 	var err error
 	for look := 1; ; look++ {
@@ -1124,6 +1130,11 @@ func (c *Checker) outsideQueue(ctx context.Context, pr PullRequest, line string)
 		return Result{Outcome: wire.OutcomeFailed, Detail: line + " " + conflictDetail, Conflict: true}
 	default:
 		line += " GitHub reports it as " + st.Mergeable + ", merge state " + st.Status + "."
+		if st.Status == mergeBlocked {
+			if text, _ := c.whyBlocked(ctx, pr, base, st.Review); text != "" {
+				line += "\n\n" + text
+			}
+		}
 	}
 	return Result{Outcome: wire.OutcomeFailed, Detail: line}
 }
@@ -1144,10 +1155,10 @@ func (c *Checker) mergeByQueue(ctx context.Context, pr PullRequest, st prState, 
 		}
 
 		if removed.Removals <= before.Removals {
-			return c.kept.report(c.outsideQueue(ctx, pr, "The pull request is not in the merge queue, and GitHub shows no removal."))
+			return c.kept.report(c.outsideQueue(ctx, pr, st.BaseRef, "The pull request is not in the merge queue, and GitHub shows no removal."))
 		}
 		if removed.Reason == "" {
-			return c.kept.report(c.outsideQueue(ctx, pr, "The merge queue removed the pull request; GitHub named no reason."))
+			return c.kept.report(c.outsideQueue(ctx, pr, st.BaseRef, "The merge queue removed the pull request; GitHub named no reason."))
 		}
 		line := wire.CheckDetailRemoved + removed.Reason + "."
 		class, jobs := c.classifyRemoval(ctx, pr, *removed)
@@ -1197,7 +1208,7 @@ func (c *Checker) queueOnce(ctx context.Context, pr PullRequest, st prState, bef
 		q, err := repeatRead(ctx, c, func(ctx context.Context) (queue, error) { return c.queueState(ctx, pr, st.BaseRef) })
 		return err == nil && q.InQueue
 	}
-	if res, done := c.mergeCall(ctx, pr, inQueue, "--match-head-commit", st.HeadSHA); done {
+	if res, done := c.mergeCall(ctx, pr, st.BaseRef, inQueue, "--match-head-commit", st.HeadSHA); done {
 		return res, nil
 	}
 	queued()
@@ -1465,7 +1476,7 @@ func (c *Checker) squashMerge(ctx context.Context, pr PullRequest, st prState) R
 		return failure(ctx, err)
 	}
 	body := mergeBody(st.Body, signoff)
-	if res, done := c.mergeCall(ctx, pr, nil, "--squash", "--match-head-commit", st.HeadSHA, "--delete-branch", "--subject="+strings.TrimSpace(st.Title)+" (#"+strconv.Itoa(pr.Number)+")", "--body="+body); done {
+	if res, done := c.mergeCall(ctx, pr, st.BaseRef, nil, "--squash", "--match-head-commit", st.HeadSHA, "--delete-branch", "--subject="+strings.TrimSpace(st.Title)+" (#"+strconv.Itoa(pr.Number)+")", "--body="+body); done {
 		return res
 	}
 	state, err := c.stateNow(ctx, pr)
@@ -1483,7 +1494,8 @@ func (c *Checker) squashMerge(ctx context.Context, pr PullRequest, st prState) R
 // an error or a timeout the call may have gone through, so the pull request is
 // looked at before anything else: merged counts as done, and so does arrived,
 // which may be nil. done is false when the caller goes on to read the state.
-func (c *Checker) mergeCall(ctx context.Context, pr PullRequest, arrived func(context.Context) bool, args ...string) (res Result, done bool) {
+// A refusal by a rule of the base branch is answered by refusedMerge.
+func (c *Checker) mergeCall(ctx context.Context, pr PullRequest, base string, arrived func(context.Context) bool, args ...string) (res Result, done bool) {
 	var last error
 	for attempt := range 2 {
 		if c.confirm == nil {
@@ -1519,7 +1531,10 @@ func (c *Checker) mergeCall(ctx context.Context, pr PullRequest, arrived func(co
 			break
 		}
 	}
-	return failure(ctx, last), true
+	if ctx.Err() != nil {
+		return Result{}, true
+	}
+	return c.refusedMerge(ctx, pr, base, failure(ctx, last)), true
 }
 
 // stateNow asks GitHub for the state of a pull request. When the time of the
