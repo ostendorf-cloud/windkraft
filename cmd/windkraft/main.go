@@ -120,7 +120,7 @@ func (a *app) command() *cobra.Command {
 	tasks := &cobra.Command{Use: "tasks", Short: "Work with tasks", Args: cobra.NoArgs, RunE: helpRun}
 	tasks.AddCommand(a.tasksCreate(), a.tasksSimilar(), a.tasksList(), a.tasksShow(), a.tasksRespond(), a.tasksComment(), a.tasksMove(), a.tasksRebind(), a.tasksPassOn(), a.tasksLevel(), a.tasksHold(), a.tasksEndHold(), a.tasksRetry(), a.tasksCancel(), a.tasksReopen(), a.tasksStartAnyway(), a.tasksUpdate(), a.tasksPark(), a.tasksStart(), a.tasksAcknowledge(), a.tasksDone(), a.tasksTarget(), a.tasksOpinions(), a.tasksAskModels(), a.tasksRounds())
 
-	root.AddCommand(a.projectsCommand(), a.priorityGroupsCommand(), tasks, a.sendCommand(), a.messagesCommand(), a.runsCommand(), a.activityCommand(), a.usageCommand(), a.schedulerCommand(), a.runnersCommand(), a.providersCommand(), a.workflowsCommand(), a.hostsCommand(), a.runnerLoginCommand(), a.releasesCommand(), a.orchestratorCommand(), a.sourcesCommand(), a.incomingCommand(), a.statusCommand(), a.mcpCommand(), a.contextCommand(), &cobra.Command{
+	root.AddCommand(a.projectsCommand(), a.priorityGroupsCommand(), tasks, a.sendCommand(), a.messagesCommand(), a.runsCommand(), a.activityCommand(), a.usageCommand(), a.schedulerCommand(), a.usageReviewsCommand(), a.runnersCommand(), a.providersCommand(), a.workflowsCommand(), a.hostsCommand(), a.runnerLoginCommand(), a.releasesCommand(), a.orchestratorCommand(), a.sourcesCommand(), a.incomingCommand(), a.statusCommand(), a.mcpCommand(), a.contextCommand(), &cobra.Command{
 		Use:   "version",
 		Short: "Print the version and the revision",
 		Args:  cobra.NoArgs,

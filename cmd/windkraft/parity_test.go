@@ -22,6 +22,10 @@ import (
 var commands = map[string]string{
 	"listProjects":              "projects list",
 	"listTaskOpinions":          "tasks opinions",
+	"listUsageReviews":          "usage-reviews list",
+	"getUsageReview":            "usage-reviews show",
+	"requestUsageReview":        "usage-reviews run",
+	"createUsageReviewTask":     "usage-reviews create-task",
 	"requestTaskOpinions":       "tasks ask-models",
 	"getProject":                "projects show",
 	"createProject":             "projects create",

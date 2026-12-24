@@ -522,14 +522,17 @@ func (h *Hub) publish(kind events.Kind, id uuid.UUID, taskID *uuid.UUID) {
 
 // scratchKey is the ID the runner names the scratch directory of a run with. A
 // turn of the orchestrator has the ID of its turn. The sorting of a message has
-// the ID of its message, and a run of an opinion round the ID of its job, which the runner
-// treats the same way: it holds no task, no repository and no branch.
+// the ID of its message, a run of an opinion round the ID of its job and the run of a usage
+// review the ID of the review, which the runner treats the same way: it holds no task, no repository and no branch.
 func scratchKey(s engine.RunStart) uuid.UUID {
 	if s.TurnID != uuid.Nil {
 		return s.TurnID
 	}
 	if s.OpinionJobID != uuid.Nil {
 		return s.OpinionJobID
+	}
+	if s.UsageReviewID != uuid.Nil {
+		return s.UsageReviewID
 	}
 	return s.InitiativeID
 }

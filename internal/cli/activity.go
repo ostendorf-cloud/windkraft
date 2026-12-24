@@ -128,6 +128,8 @@ func WorkName(key, label string) string {
 		return "Sorting"
 	case "@opinion":
 		return "Opinions"
+	case "@usage_review":
+		return "Usage reviews"
 	}
 	return label
 }

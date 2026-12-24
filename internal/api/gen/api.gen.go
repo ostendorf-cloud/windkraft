@@ -834,6 +834,7 @@ const (
 	NotificationReasonProposal                NotificationReason = "proposal"
 	NotificationReasonRunnerNotReady          NotificationReason = "runner_not_ready"
 	NotificationReasonSecretCaught            NotificationReason = "secret_caught"
+	NotificationReasonUsageReview             NotificationReason = "usage_review"
 )
 
 // Valid indicates whether the value is a known member of the NotificationReason enum.
@@ -856,6 +857,8 @@ func (e NotificationReason) Valid() bool {
 	case NotificationReasonRunnerNotReady:
 		return true
 	case NotificationReasonSecretCaught:
+		return true
+	case NotificationReasonUsageReview:
 		return true
 	default:
 		return false
@@ -3166,6 +3169,93 @@ func (e UsageGroupBy) Valid() bool {
 	}
 }
 
+// Defines values for UsageReviewProposalKind.
+const (
+	ProposalCheck     UsageReviewProposalKind = "check"
+	ProposalModel     UsageReviewProposalKind = "model"
+	ProposalOther     UsageReviewProposalKind = "other"
+	ProposalSkillRule UsageReviewProposalKind = "skill_rule"
+	ProposalSkipStep  UsageReviewProposalKind = "skip_step"
+)
+
+// Valid indicates whether the value is a known member of the UsageReviewProposalKind enum.
+func (e UsageReviewProposalKind) Valid() bool {
+	switch e {
+	case ProposalCheck:
+		return true
+	case ProposalModel:
+		return true
+	case ProposalOther:
+		return true
+	case ProposalSkillRule:
+		return true
+	case ProposalSkipStep:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UsageReviewResultOutcome.
+const (
+	UsageReviewResultOutcomeBlocked UsageReviewResultOutcome = "blocked"
+	UsageReviewResultOutcomeReport  UsageReviewResultOutcome = "report"
+)
+
+// Valid indicates whether the value is a known member of the UsageReviewResultOutcome enum.
+func (e UsageReviewResultOutcome) Valid() bool {
+	switch e {
+	case UsageReviewResultOutcomeBlocked:
+		return true
+	case UsageReviewResultOutcomeReport:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UsageReviewState.
+const (
+	ReviewDone    UsageReviewState = "done"
+	ReviewFailed  UsageReviewState = "failed"
+	ReviewRunning UsageReviewState = "running"
+	ReviewWaiting UsageReviewState = "waiting"
+)
+
+// Valid indicates whether the value is a known member of the UsageReviewState enum.
+func (e UsageReviewState) Valid() bool {
+	switch e {
+	case ReviewDone:
+		return true
+	case ReviewFailed:
+		return true
+	case ReviewRunning:
+		return true
+	case ReviewWaiting:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UsageReviewTaskRequestState.
+const (
+	UsageReviewTaskRequestStateBacklog UsageReviewTaskRequestState = "backlog"
+	UsageReviewTaskRequestStateNew     UsageReviewTaskRequestState = "new"
+)
+
+// Valid indicates whether the value is a known member of the UsageReviewTaskRequestState enum.
+func (e UsageReviewTaskRequestState) Valid() bool {
+	switch e {
+	case UsageReviewTaskRequestStateBacklog:
+		return true
+	case UsageReviewTaskRequestStateNew:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for UsageSeriesBucket.
 const (
 	UsageSeriesBucketN15m UsageSeriesBucket = "15m"
@@ -4641,6 +4731,7 @@ type NotificationPreferences struct {
 // `default_branch_red`: the merges of a project are held; the task is the
 // repair task. `orchestrator_not_reacting`: the orchestrator does not react
 // and its items went to a person; see `orchestrator`. It is about no task.
+// `usage_review`: a usage review has its report. It is about no task.
 type NotificationReason string
 
 // NotificationSecret The secret a runner caught. It names the login to replace and never holds the value.
@@ -6121,6 +6212,7 @@ type PushPayload struct {
 	// `default_branch_red`: the merges of a project are held; the task is the
 	// repair task. `orchestrator_not_reacting`: the orchestrator does not react
 	// and its items went to a person; see `orchestrator`. It is about no task.
+	// `usage_review`: a usage review has its report. It is about no task.
 	Reason NotificationReason `json:"reason"`
 
 	// RunnerId Present only for `runner_not_ready`.
@@ -6520,7 +6612,7 @@ type RunActivity struct {
 
 	// GroupBy `runner` splits by the runner of the session, `account` by the provider account of the run and `step`
 	// by the kind of work: the key of the workflow step, `@chat` for an old turn of a chat, `@sort` for an old
-	// sorting of a message, `@orchestrator` for a turn of the orchestrator and `@opinion` for a run of an opinion round.
+	// sorting of a message, `@orchestrator` for a turn of the orchestrator, `@opinion` for a run of an opinion round and `@usage_review` for a run of a usage review.
 	GroupBy RunGroupBy `json:"group_by"`
 
 	// Points Each bucket split by the group.
@@ -6682,7 +6774,7 @@ type RunFailure string
 
 // RunGroupBy `runner` splits by the runner of the session, `account` by the provider account of the run and `step`
 // by the kind of work: the key of the workflow step, `@chat` for an old turn of a chat, `@sort` for an old
-// sorting of a message, `@orchestrator` for a turn of the orchestrator and `@opinion` for a run of an opinion round.
+// sorting of a message, `@orchestrator` for a turn of the orchestrator, `@opinion` for a run of an opinion round and `@usage_review` for a run of a usage review.
 type RunGroupBy string
 
 // RunLoad defines model for RunLoad.
@@ -7658,6 +7750,7 @@ type SecretSource string
 // before the chats became concept tasks, names the concept task of its chat. A chat without a project became
 // no task, and its sessions name none.
 // A session of an opinion round is one run of the round. It names the task of the round, and the run is no step of that task.
+// A session of a usage review has no task.
 type Session struct {
 	// Account The provider account the session runs on. Empty for a session from before accounts.
 	//
@@ -7710,6 +7803,9 @@ type Session struct {
 	// Example: high
 	Thinking  string    `json:"thinking"`
 	UpdatedAt time.Time `json:"updated_at"`
+
+	// UsageReviewId The usage review of the run. `null` for every other session.
+	UsageReviewId *openapi_types.UUID `json:"usage_review_id"`
 }
 
 // SessionList defines model for SessionList.
@@ -7757,6 +7853,10 @@ type Settings struct {
 
 	// TaskLimits The default limits of every task. A replace without it keeps the current ones.
 	TaskLimits *TaskLimits `json:"task_limits,omitempty"`
+
+	// UsageReview The weekly usage review, which is off until a person switches it on. Replacing the settings keeps
+	// the current value when the field is missing.
+	UsageReview *UsageReviewSettings `json:"usage_review,omitempty"`
 }
 
 // SettingsWrite The fields of the settings to change. A missing field keeps its value.
@@ -7777,6 +7877,9 @@ type SettingsWrite struct {
 
 	// TaskLimits The default limits of every task.
 	TaskLimits *TaskLimits `json:"task_limits,omitempty"`
+
+	// UsageReview The weekly usage review, which is off until a person switches it on. The object replaces the current one.
+	UsageReview *UsageReviewSettings `json:"usage_review,omitempty"`
 }
 
 // SignIn A sign-in to an agent program that the runner runs on its host. It lives in the memory of the server.
@@ -8918,6 +9021,266 @@ type UsageReportRow struct {
 	Runs int64 `json:"runs"`
 }
 
+// UsageReview defines model for UsageReview.
+type UsageReview struct {
+	// Comment What the agent said about its report.
+	Comment   *string   `json:"comment"`
+	CreatedAt time.Time `json:"created_at"`
+
+	// FailureDetail Why the review failed, or why its last run did.
+	FailureDetail *string              `json:"failure_detail"`
+	Findings      []UsageReviewFinding `json:"findings"`
+	FinishedAt    *time.Time           `json:"finished_at"`
+	From          time.Time            `json:"from"`
+	Id            openapi_types.UUID   `json:"id"`
+
+	// Numbers Only of `getUsageReview`, and absent until the review got its first slot.
+	Numbers *UsageReviewNumbers `json:"numbers,omitempty"`
+
+	// RequestedBy The login of the person who asked, `null` for a weekly review.
+	RequestedBy *string `json:"requested_by"`
+
+	// ScheduledFor The due time of a weekly review, `null` for a requested one.
+	ScheduledFor *time.Time `json:"scheduled_for"`
+
+	// SessionId The newest session of the review.
+	SessionId *openapi_types.UUID `json:"session_id"`
+
+	// State `waiting`: no run yet, or another run follows. `running`: the run is alive. `done`: the report is
+	// stored. `failed`: see `failure_detail`.
+	State UsageReviewState `json:"state"`
+	To    time.Time        `json:"to"`
+
+	// Usage What the runs of the review itself used, repeats included.
+	Usage UsageReviewUsage `json:"usage"`
+}
+
+// UsageReviewFinding defines model for UsageReviewFinding.
+type UsageReviewFinding struct {
+	Cause string `json:"cause"`
+
+	// Number 1 to 5, the largest waste first.
+	Number   int                 `json:"number"`
+	Proposal UsageReviewProposal `json:"proposal"`
+
+	// Refs The rows of the input the finding is about. The first one is the main one.
+	Refs []UsageReviewRow `json:"refs"`
+
+	// Task The task a person made of the proposal.
+	Task  *UsageReviewTaskRef `json:"task"`
+	Title string              `json:"title"`
+}
+
+// UsageReviewList defines model for UsageReviewList.
+type UsageReviewList struct {
+	Items      []UsageReview `json:"items"`
+	NextCursor *string       `json:"next_cursor"`
+}
+
+// UsageReviewNumbers The input of a review, at most 60,000 bytes: aggregated numbers and names, never a transcript, a
+// comment or a description of a task.
+type UsageReviewNumbers struct {
+	// Accounts The 10 with the most tokens.
+	Accounts []UsageReviewRow `json:"accounts"`
+
+	// Counts Numbers without tokens.
+	Counts []UsageReviewRow `json:"counts"`
+	From   time.Time        `json:"from"`
+
+	// MissingSignals How many signals were left out to stay within the bounds.
+	MissingSignals int `json:"missing_signals"`
+
+	// Projects The 10 with the most tokens.
+	Projects []UsageReviewRow `json:"projects"`
+
+	// Signals The 30 with the most tokens.
+	Signals []UsageReviewRow `json:"signals"`
+
+	// Steps The 15 with the most tokens.
+	Steps []UsageReviewRow `json:"steps"`
+
+	// Tasks The 10 with the most tokens.
+	Tasks []UsageReviewRow `json:"tasks"`
+	To    time.Time        `json:"to"`
+
+	// Totals One row of the input of a review. `id` says what it is: `totals`, `account:<name>`, `step:<key>`,
+	// `project:<id>`, `task:<number>`, the signals `failed:<reason>`, `after_failure:<step>`,
+	// `another_round:<step>`, `blocked:<step>`, `canceled:<reason>` and `visit_limit`, and the counts
+	// `returns:<reason>`, `check:<name>` and `filed_by_agents`. A field that does not apply is absent.
+	// One run can be in several signals, so signals do not add up.
+	Totals UsageReviewRow `json:"totals"`
+}
+
+// UsageReviewProposal defines model for UsageReviewProposal.
+type UsageReviewProposal struct {
+	// Kind What a proposal changes.
+	Kind  UsageReviewProposalKind `json:"kind"`
+	Text  string                  `json:"text"`
+	Title string                  `json:"title"`
+}
+
+// UsageReviewProposalKind What a proposal changes.
+type UsageReviewProposalKind string
+
+// UsageReviewRejected defines model for UsageReviewRejected.
+type UsageReviewRejected struct {
+	Duplicate   int64 `json:"duplicate"`
+	NotRecorded int64 `json:"not_recorded"`
+	NotWanted   int64 `json:"not_wanted"`
+}
+
+// UsageReviewRequest defines model for UsageReviewRequest.
+type UsageReviewRequest struct {
+	From *time.Time `json:"from,omitempty"`
+	To   *time.Time `json:"to,omitempty"`
+}
+
+// UsageReviewResult What the agent of a usage review writes at the end.
+type UsageReviewResult struct {
+	// Comment About the report. For `blocked` it is the reason.
+	Comment  string                      `json:"comment"`
+	Findings *[]UsageReviewResultFinding `json:"findings,omitempty"`
+	Outcome  UsageReviewResultOutcome    `json:"outcome"`
+}
+
+// UsageReviewResultOutcome defines model for UsageReviewResult.Outcome.
+type UsageReviewResultOutcome string
+
+// UsageReviewResultFinding defines model for UsageReviewResultFinding.
+type UsageReviewResultFinding struct {
+	Cause    string              `json:"cause"`
+	Proposal UsageReviewProposal `json:"proposal"`
+	Refs     []string            `json:"refs"`
+	Title    string              `json:"title"`
+}
+
+// UsageReviewRow One row of the input of a review. `id` says what it is: `totals`, `account:<name>`, `step:<key>`,
+// `project:<id>`, `task:<number>`, the signals `failed:<reason>`, `after_failure:<step>`,
+// `another_round:<step>`, `blocked:<step>`, `canceled:<reason>` and `visit_limit`, and the counts
+// `returns:<reason>`, `check:<name>` and `filed_by_agents`. A field that does not apply is absent.
+// One run can be in several signals, so signals do not add up.
+type UsageReviewRow struct {
+	// Backlog Of the tasks filed by agents.
+	Backlog             *int64 `json:"backlog,omitempty"`
+	CacheCreationTokens *int64 `json:"cache_creation_tokens,omitempty"`
+	CacheReadTokens     *int64 `json:"cache_read_tokens,omitempty"`
+
+	// CostUsd An estimate at list price, only of the requests that report a cost.
+	CostUsd *float64 `json:"cost_usd,omitempty"`
+
+	// CostedRequests Of the totals: the requests that report a cost.
+	CostedRequests *int64 `json:"costed_requests,omitempty"`
+
+	// Count Of returns, of red checks and of the tasks filed by agents.
+	Count *int64 `json:"count,omitempty"`
+
+	// Done Of the tasks filed by agents.
+	Done               *int64 `json:"done,omitempty"`
+	Id                 string `json:"id"`
+	InputTokens        *int64 `json:"input_tokens,omitempty"`
+	MergedPullRequests *int64 `json:"merged_pull_requests,omitempty"`
+
+	// Name The name of the account, step, project or check, or the title of the task. At most 80 characters.
+	Name         *string `json:"name,omitempty"`
+	OutputTokens *int64  `json:"output_tokens,omitempty"`
+
+	// PassedOnRepeat Of a check.
+	PassedOnRepeat *int64               `json:"passed_on_repeat,omitempty"`
+	Rejected       *UsageReviewRejected `json:"rejected,omitempty"`
+
+	// Requests Of the totals.
+	Requests *int64 `json:"requests,omitempty"`
+
+	// Rounds Of a task: 1 plus its returns.
+	Rounds     *int     `json:"rounds,omitempty"`
+	RunSeconds *float64 `json:"run_seconds,omitempty"`
+	Runs       *int64   `json:"runs,omitempty"`
+
+	// RunsWithoutUsage Of the totals.
+	RunsWithoutUsage *int64 `json:"runs_without_usage,omitempty"`
+
+	// Share Of a signal: its tokens of all tokens, 0 to 1.
+	Share *float64 `json:"share,omitempty"`
+
+	// State Of a task.
+	State      *TaskState          `json:"state,omitempty"`
+	TaskId     *openapi_types.UUID `json:"task_id,omitempty"`
+	TaskNumber *int64              `json:"task_number,omitempty"`
+
+	// Tasks Of a step: the tasks that ran on it.
+	Tasks                      *int64              `json:"tasks,omitempty"`
+	TokensPerMergedPullRequest *int64              `json:"tokens_per_merged_pull_request,omitempty"`
+	TokensPerTask              *int64              `json:"tokens_per_task,omitempty"`
+	TopAccounts                *[]UsageReviewShare `json:"top_accounts,omitempty"`
+	TopTasks                   *[]UsageReviewShare `json:"top_tasks,omitempty"`
+
+	// TotalTokens The sum of the four token kinds.
+	TotalTokens *int64 `json:"total_tokens,omitempty"`
+}
+
+// UsageReviewSettings defines model for UsageReviewSettings.
+type UsageReviewSettings struct {
+	// Run What a review runs on. `null`: the default run choice of the installation, else any account.
+	Run *RunChoice `json:"run"`
+
+	// Weekly Whether windkraft reviews its usage every Monday at 06:00 UTC.
+	Weekly bool `json:"weekly"`
+}
+
+// UsageReviewShare One account or task with the most tokens of a signal.
+type UsageReviewShare struct {
+	// Name The account or the title of the task.
+	Name       *string             `json:"name,omitempty"`
+	TaskId     *openapi_types.UUID `json:"task_id,omitempty"`
+	TaskNumber *int64              `json:"task_number,omitempty"`
+	Tokens     int64               `json:"tokens"`
+}
+
+// UsageReviewState `waiting`: no run yet, or another run follows. `running`: the run is alive. `done`: the report is
+// stored. `failed`: see `failure_detail`.
+type UsageReviewState string
+
+// UsageReviewTaskRef defines model for UsageReviewTaskRef.
+type UsageReviewTaskRef struct {
+	Id     openapi_types.UUID `json:"id"`
+	Number int64              `json:"number"`
+
+	// State See "Life of a task" in the description of the API.
+	//
+	// Example: active
+	State TaskState `json:"state"`
+	Title string    `json:"title"`
+}
+
+// UsageReviewTaskRequest defines model for UsageReviewTaskRequest.
+type UsageReviewTaskRequest struct {
+	// Priority Example: normal
+	Priority  *Priority          `json:"priority,omitempty"`
+	ProjectId openapi_types.UUID `json:"project_id"`
+
+	// State `new`, the default, starts the task like one from "New task". `backlog` parks it.
+	State *UsageReviewTaskRequestState `json:"state,omitempty"`
+
+	// Title Without it, the title of the proposal.
+	Title *string `json:"title,omitempty"`
+}
+
+// UsageReviewTaskRequestState `new`, the default, starts the task like one from "New task". `backlog` parks it.
+type UsageReviewTaskRequestState string
+
+// UsageReviewUsage What the runs of the review itself used, repeats included.
+type UsageReviewUsage struct {
+	CacheCreationTokens int64   `json:"cache_creation_tokens"`
+	CacheReadTokens     int64   `json:"cache_read_tokens"`
+	CostUsd             float64 `json:"cost_usd"`
+	CostedRequests      int64   `json:"costed_requests"`
+	InputTokens         int64   `json:"input_tokens"`
+	OutputTokens        int64   `json:"output_tokens"`
+	Requests            int64   `json:"requests"`
+	Runs                int64   `json:"runs"`
+	RunsWithoutUsage    int64   `json:"runs_without_usage"`
+}
+
 // UsageSeries defines model for UsageSeries.
 type UsageSeries struct {
 	Bucket  UsageSeriesBucket `json:"bucket"`
@@ -10004,6 +10367,15 @@ type GetUsageParams struct {
 	Account *string `form:"account,omitempty" json:"account,omitempty"`
 }
 
+// ListUsageReviewsParams defines parameters for ListUsageReviews.
+type ListUsageReviewsParams struct {
+	// Limit Page size.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor The `next_cursor` of the page before.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
 // GetUsageSeriesParams defines parameters for GetUsageSeries.
 type GetUsageSeriesParams struct {
 	From time.Time `form:"from" json:"from"`
@@ -10197,6 +10569,12 @@ type RebindTaskJSONRequestBody = TaskRebind
 
 // RespondToTaskJSONRequestBody defines body for RespondToTask for application/json ContentType.
 type RespondToTaskJSONRequestBody = HumanResponse
+
+// RequestUsageReviewJSONRequestBody defines body for RequestUsageReview for application/json ContentType.
+type RequestUsageReviewJSONRequestBody = UsageReviewRequest
+
+// CreateUsageReviewTaskJSONRequestBody defines body for CreateUsageReviewTask for application/json ContentType.
+type CreateUsageReviewTaskJSONRequestBody = UsageReviewTaskRequest
 
 // CreateWorkflowJSONRequestBody defines body for CreateWorkflow for application/json ContentType.
 type CreateWorkflowJSONRequestBody = WorkflowWrite
@@ -10659,6 +11037,18 @@ type ServerInterface interface {
 	// GetUsage Report the usage of runs by day
 	// (GET /usage)
 	GetUsage(w http.ResponseWriter, r *http.Request, params GetUsageParams)
+	// ListUsageReviews List the usage reviews
+	// (GET /usage/reviews)
+	ListUsageReviews(w http.ResponseWriter, r *http.Request, params ListUsageReviewsParams)
+	// RequestUsageReview Start a usage review
+	// (POST /usage/reviews)
+	RequestUsageReview(w http.ResponseWriter, r *http.Request)
+	// GetUsageReview Read a usage review
+	// (GET /usage/reviews/{review_id})
+	GetUsageReview(w http.ResponseWriter, r *http.Request, reviewId openapi_types.UUID)
+	// CreateUsageReviewTask Make a task of a proposal
+	// (POST /usage/reviews/{review_id}/findings/{number}/task)
+	CreateUsageReviewTask(w http.ResponseWriter, r *http.Request, reviewId openapi_types.UUID, number int)
 	// GetUsageSeries Report the usage of runs over time
 	// (GET /usage/series)
 	GetUsageSeries(w http.ResponseWriter, r *http.Request, params GetUsageSeriesParams)
@@ -16551,6 +16941,127 @@ func (siw *ServerInterfaceWrapper) GetUsage(w http.ResponseWriter, r *http.Reque
 	handler.ServeHTTP(w, r)
 }
 
+// ListUsageReviews operation middleware
+func (siw *ServerInterfaceWrapper) ListUsageReviews(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListUsageReviewsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListUsageReviews(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RequestUsageReview operation middleware
+func (siw *ServerInterfaceWrapper) RequestUsageReview(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RequestUsageReview(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetUsageReview operation middleware
+func (siw *ServerInterfaceWrapper) GetUsageReview(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "review_id" -------------
+	var reviewId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "review_id", r.PathValue("review_id"), &reviewId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "review_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetUsageReview(w, r, reviewId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateUsageReviewTask operation middleware
+func (siw *ServerInterfaceWrapper) CreateUsageReviewTask(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "review_id" -------------
+	var reviewId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "review_id", r.PathValue("review_id"), &reviewId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "review_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "number" -------------
+	var number int
+
+	err = runtime.BindStyledParameterWithOptions("simple", "number", r.PathValue("number"), &number, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "number", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateUsageReviewTask(w, r, reviewId, number)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetUsageSeries operation middleware
 func (siw *ServerInterfaceWrapper) GetUsageSeries(w http.ResponseWriter, r *http.Request) {
 
@@ -17193,6 +17704,10 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/scheduler", wrapper.UpdateScheduler)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/run-blockers", wrapper.ListRunBlockers)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/usage", wrapper.GetUsage)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/usage/reviews", wrapper.ListUsageReviews)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/usage/reviews", wrapper.RequestUsageReview)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/usage/reviews/{review_id}", wrapper.GetUsageReview)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/usage/reviews/{review_id}/findings/{number}/task", wrapper.CreateUsageReviewTask)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/usage/series", wrapper.GetUsageSeries)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/budgets", wrapper.ListBudgets)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/budgets", wrapper.ReplaceBudgets)
@@ -23492,6 +24007,164 @@ func (response GetUsagedefaultApplicationProblemPlusJSONResponse) VisitGetUsageR
 	return err
 }
 
+type ListUsageReviewsRequestObject struct {
+	Params ListUsageReviewsParams
+}
+
+type ListUsageReviewsResponseObject interface {
+	VisitListUsageReviewsResponse(w http.ResponseWriter) error
+}
+
+type ListUsageReviews200JSONResponse UsageReviewList
+
+func (response ListUsageReviews200JSONResponse) VisitListUsageReviewsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListUsageReviewsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListUsageReviewsdefaultApplicationProblemPlusJSONResponse) VisitListUsageReviewsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RequestUsageReviewRequestObject struct {
+	Body *RequestUsageReviewJSONRequestBody
+}
+
+type RequestUsageReviewResponseObject interface {
+	VisitRequestUsageReviewResponse(w http.ResponseWriter) error
+}
+
+type RequestUsageReview201JSONResponse UsageReview
+
+func (response RequestUsageReview201JSONResponse) VisitRequestUsageReviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RequestUsageReviewdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response RequestUsageReviewdefaultApplicationProblemPlusJSONResponse) VisitRequestUsageReviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUsageReviewRequestObject struct {
+	ReviewId openapi_types.UUID `json:"review_id"`
+}
+
+type GetUsageReviewResponseObject interface {
+	VisitGetUsageReviewResponse(w http.ResponseWriter) error
+}
+
+type GetUsageReview200JSONResponse UsageReview
+
+func (response GetUsageReview200JSONResponse) VisitGetUsageReviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUsageReviewdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetUsageReviewdefaultApplicationProblemPlusJSONResponse) VisitGetUsageReviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateUsageReviewTaskRequestObject struct {
+	ReviewId openapi_types.UUID `json:"review_id"`
+	Number   int                `json:"number"`
+	Body     *CreateUsageReviewTaskJSONRequestBody
+}
+
+type CreateUsageReviewTaskResponseObject interface {
+	VisitCreateUsageReviewTaskResponse(w http.ResponseWriter) error
+}
+
+type CreateUsageReviewTask201JSONResponse Task
+
+func (response CreateUsageReviewTask201JSONResponse) VisitCreateUsageReviewTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateUsageReviewTaskdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response CreateUsageReviewTaskdefaultApplicationProblemPlusJSONResponse) VisitCreateUsageReviewTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetUsageSeriesRequestObject struct {
 	Params GetUsageSeriesParams
 }
@@ -24393,6 +25066,18 @@ type StrictServerInterface interface {
 	// GetUsage Report the usage of runs by day
 	// (GET /usage)
 	GetUsage(ctx context.Context, request GetUsageRequestObject) (GetUsageResponseObject, error)
+	// ListUsageReviews List the usage reviews
+	// (GET /usage/reviews)
+	ListUsageReviews(ctx context.Context, request ListUsageReviewsRequestObject) (ListUsageReviewsResponseObject, error)
+	// RequestUsageReview Start a usage review
+	// (POST /usage/reviews)
+	RequestUsageReview(ctx context.Context, request RequestUsageReviewRequestObject) (RequestUsageReviewResponseObject, error)
+	// GetUsageReview Read a usage review
+	// (GET /usage/reviews/{review_id})
+	GetUsageReview(ctx context.Context, request GetUsageReviewRequestObject) (GetUsageReviewResponseObject, error)
+	// CreateUsageReviewTask Make a task of a proposal
+	// (POST /usage/reviews/{review_id}/findings/{number}/task)
+	CreateUsageReviewTask(ctx context.Context, request CreateUsageReviewTaskRequestObject) (CreateUsageReviewTaskResponseObject, error)
 	// GetUsageSeries Report the usage of runs over time
 	// (GET /usage/series)
 	GetUsageSeries(ctx context.Context, request GetUsageSeriesRequestObject) (GetUsageSeriesResponseObject, error)
@@ -28686,6 +29371,123 @@ func (sh *strictHandler) GetUsage(w http.ResponseWriter, r *http.Request, params
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetUsageResponseObject); ok {
 		if err := validResponse.VisitGetUsageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListUsageReviews operation middleware
+func (sh *strictHandler) ListUsageReviews(w http.ResponseWriter, r *http.Request, params ListUsageReviewsParams) {
+	var request ListUsageReviewsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListUsageReviews(ctx, request.(ListUsageReviewsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListUsageReviews")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListUsageReviewsResponseObject); ok {
+		if err := validResponse.VisitListUsageReviewsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RequestUsageReview operation middleware
+func (sh *strictHandler) RequestUsageReview(w http.ResponseWriter, r *http.Request) {
+	var request RequestUsageReviewRequestObject
+
+	var body RequestUsageReviewJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RequestUsageReview(ctx, request.(RequestUsageReviewRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RequestUsageReview")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RequestUsageReviewResponseObject); ok {
+		if err := validResponse.VisitRequestUsageReviewResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetUsageReview operation middleware
+func (sh *strictHandler) GetUsageReview(w http.ResponseWriter, r *http.Request, reviewId openapi_types.UUID) {
+	var request GetUsageReviewRequestObject
+
+	request.ReviewId = reviewId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetUsageReview(ctx, request.(GetUsageReviewRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetUsageReview")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetUsageReviewResponseObject); ok {
+		if err := validResponse.VisitGetUsageReviewResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateUsageReviewTask operation middleware
+func (sh *strictHandler) CreateUsageReviewTask(w http.ResponseWriter, r *http.Request, reviewId openapi_types.UUID, number int) {
+	var request CreateUsageReviewTaskRequestObject
+
+	request.ReviewId = reviewId
+	request.Number = number
+
+	var body CreateUsageReviewTaskJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateUsageReviewTask(ctx, request.(CreateUsageReviewTaskRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateUsageReviewTask")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateUsageReviewTaskResponseObject); ok {
+		if err := validResponse.VisitCreateUsageReviewTaskResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

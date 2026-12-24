@@ -732,8 +732,11 @@ SET default_run = CASE WHEN default_run ->> 'account' = $1::text
         SELECT jsonb_agg(CASE WHEN e.choice ->> 'account' = $1::text
             THEN jsonb_set(e.choice, '{account}', to_jsonb($2::text)) ELSE e.choice END ORDER BY e.n)
         FROM jsonb_array_elements(opinion_runs) WITH ORDINALITY AS e(choice, n)), opinion_runs),
+    usage_review_run = CASE WHEN usage_review_run ->> 'account' = $1::text
+        THEN jsonb_set(usage_review_run, '{account}', to_jsonb($2::text)) ELSE usage_review_run END,
     updated_at = now()
 WHERE default_run ->> 'account' = $1::text
+    OR usage_review_run ->> 'account' = $1::text
     OR EXISTS (SELECT 1 FROM jsonb_array_elements(opinion_runs) c WHERE c ->> 'account' = $1::text)
 `
 
@@ -798,6 +801,8 @@ SELECT n::text AS setting FROM (
     SELECT 'sort_run' FROM orchestrator WHERE sort_run ->> 'account' = $1::text
     UNION ALL
     SELECT 'decide_run' FROM orchestrator WHERE decide_run ->> 'account' = $1::text
+    UNION ALL
+    SELECT 'usage_review.run' FROM settings WHERE usage_review_run ->> 'account' = $1::text
     UNION ALL
     SELECT 'opinion_runs' FROM settings
     WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(opinion_runs) c WHERE c ->> 'account' = $1::text)

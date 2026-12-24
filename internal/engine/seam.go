@@ -68,8 +68,11 @@ type RunStart struct {
 	// OpinionJobID is set for a run of an opinion round. It has no task, no
 	// repository and no branch either, and runs in a scratch directory.
 	OpinionJobID uuid.UUID
-	StepKey      string
-	Resume       bool
+	// UsageReviewID is set for the run of a usage review. It has no task, no
+	// repository and no branch either, and runs in a scratch directory.
+	UsageReviewID uuid.UUID
+	StepKey       string
+	Resume        bool
 	// Push says the runner pushes the branch after the step.
 	Push bool
 	// PushRule is what the runner checks right before the push.

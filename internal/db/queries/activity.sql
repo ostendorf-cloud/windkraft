@@ -3,8 +3,9 @@
 -- The runs that were live in a half open range: created before its end, and
 -- ended after its start or still live. group_by is 'runner', 'account' or
 -- 'step'. A run that is no step of a task, a turn of a chat, a sorting of a
--- message, a turn of the orchestrator or a run of an opinion round, counts too
--- and has the step key '@chat', '@sort', '@orchestrator' or '@opinion'. The order is by creation,
+-- message, a turn of the orchestrator, a run of an opinion round or a usage
+-- review, counts too and has the step key '@chat', '@sort', '@orchestrator',
+-- '@opinion' or '@usage_review'. The order is by creation,
 -- so the newest label of a key comes last.
 -- name: ListRunsLiveInRange :many
 SELECT
@@ -18,6 +19,7 @@ SELECT
             WHEN s.message_id IS NOT NULL THEN '@sort'
             WHEN s.orchestrator_turn_id IS NOT NULL THEN '@orchestrator'
             WHEN s.opinion_job_id IS NOT NULL THEN '@opinion'
+            WHEN s.usage_review_id IS NOT NULL THEN '@usage_review'
             ELSE s.step_key
         END
     END::text AS key,
@@ -48,7 +50,11 @@ ORDER BY r.created_at, r.id;
 SELECT
     date_bin(@bucket::interval, r.ended_at, @range_start::timestamptz)::timestamptz AS bucket_start,
     COALESCE(t.workflow_revision_id, w.revision_id) AS revision_id,
-    CASE WHEN s.opinion_job_id IS NOT NULL THEN '@opinion' ELSE COALESCE(s.step_key, '') END::text AS step_key,
+    CASE
+        WHEN s.opinion_job_id IS NOT NULL THEN '@opinion'
+        WHEN s.usage_review_id IS NOT NULL THEN '@usage_review'
+        ELSE COALESCE(s.step_key, '')
+    END::text AS step_key,
     COALESCE(r.outcome, '')::text AS outcome,
     r.state,
     COALESCE(r.failure, '')::text AS failure,
@@ -80,6 +86,7 @@ SELECT
         WHEN s.message_id IS NOT NULL THEN '@sort'
         WHEN s.orchestrator_turn_id IS NOT NULL THEN '@orchestrator'
         WHEN s.opinion_job_id IS NOT NULL THEN '@opinion'
+        WHEN s.usage_review_id IS NOT NULL THEN '@usage_review'
         ELSE s.step_key
     END::text AS step_key,
     s.step_name,
@@ -285,7 +292,10 @@ ORDER BY c.task_id, c.created_at, c.id;
 SELECT s.task_id::uuid AS task_id, s.step_key, s.step_name, s.agent_type, s.model, s.runner_id, rn.name AS runner_name,
        r.state, COALESCE(r.outcome, '')::text AS outcome, COALESCE(r.failure, '')::text AS failure,
        COALESCE(r.account, '')::text AS account, r.created_at, r.started_at, r.ended_at,
-       (r.usage_requests IS NOT NULL)::boolean AS has_usage, COALESCE(r.usage_cost_micros, 0)::bigint AS cost_micros
+       (r.usage_requests IS NOT NULL)::boolean AS has_usage, COALESCE(r.usage_cost_micros, 0)::bigint AS cost_micros,
+       COALESCE(r.usage_input_tokens, 0)::bigint AS input_tokens, COALESCE(r.usage_output_tokens, 0)::bigint AS output_tokens,
+       COALESCE(r.usage_cache_read_tokens, 0)::bigint AS cache_read_tokens,
+       COALESCE(r.usage_cache_creation_tokens, 0)::bigint AS cache_creation_tokens
 FROM runs r
 JOIN sessions s ON s.id = r.session_id
 JOIN runners rn ON rn.id = s.runner_id

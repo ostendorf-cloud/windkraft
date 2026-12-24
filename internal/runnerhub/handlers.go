@@ -133,17 +133,19 @@ type sessionRow struct {
 	OpinionRoundID *uuid.UUID
 	// OrchestratorTurnID is set for a turn of the orchestrator.
 	OrchestratorTurnID *uuid.UUID
-	StepKey            string
-	StepName           string
-	RunnerID           uuid.UUID
-	RunnerName         string
-	Account            string
-	AgentType          string
-	Model              string
-	Thinking           string
-	Ended              bool
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
+	// UsageReviewID is set for the run of a usage review.
+	UsageReviewID *uuid.UUID
+	StepKey       string
+	StepName      string
+	RunnerID      uuid.UUID
+	RunnerName    string
+	Account       string
+	AgentType     string
+	Model         string
+	Thinking      string
+	Ended         bool
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
 }
 
 func sessionToAPI(s sessionRow, runs []gen.Run, projects []gen.SessionProject) gen.Session {
@@ -155,7 +157,7 @@ func sessionToAPI(s sessionRow, runs []gen.Run, projects []gen.SessionProject) g
 	}
 	return gen.Session{
 		Id: s.ID, TaskId: s.TaskID, TaskNumber: intOf(s.TaskNumber), TaskTitle: s.TaskTitle,
-		MessageId: s.MessageID, OpinionRoundId: s.OpinionRoundID, OrchestratorTurnId: s.OrchestratorTurnID, Projects: projects,
+		MessageId: s.MessageID, OpinionRoundId: s.OpinionRoundID, OrchestratorTurnId: s.OrchestratorTurnID, UsageReviewId: s.UsageReviewID, Projects: projects,
 		StepKey: s.StepKey, StepName: s.StepName, RunnerId: s.RunnerID, RunnerName: s.RunnerName, Account: s.Account,
 		AgentType: gen.AgentType(s.AgentType), Model: s.Model, Thinking: s.Thinking, Runs: runs, Ended: s.Ended,
 		CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt,

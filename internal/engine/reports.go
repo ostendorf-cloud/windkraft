@@ -191,6 +191,11 @@ func (r *ReportsHandler) RunRefused(ctx context.Context, runnerID, runID uuid.UU
 				return err
 			}
 		}
+		if run.UsageReviewID != nil {
+			if _, _, err := lockUsageReviewOfRun(ctx, q, runID); err != nil {
+				return err
+			}
+		}
 		if err := tx.endRun(ctx, sqlcgen.EndRunParams{ID: runID, State: "lost", FailureDetail: &detail}); err != nil {
 			return err
 		}
@@ -206,6 +211,9 @@ func (r *ReportsHandler) RunRefused(ctx context.Context, runnerID, runID uuid.UU
 		}
 		if run.OpinionJobID != nil {
 			return s.refusedOpinion(ctx, tx, run, detail)
+		}
+		if run.UsageReviewID != nil {
+			return s.refusedUsageReview(ctx, tx, run, detail)
 		}
 		taskID := *run.TaskID
 		started, err := q.TaskHasStartedRun(ctx, run.TaskID)
@@ -312,6 +320,9 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, fin R
 		}
 		if run.OpinionJobID != nil {
 			return r.opinionFinished(ctx, tx, run, fin, forced)
+		}
+		if run.UsageReviewID != nil {
+			return r.usageReviewFinished(ctx, tx, run, fin, forced)
 		}
 		if run.TaskID == nil {
 			return nil // A session of none of these: nothing to move.

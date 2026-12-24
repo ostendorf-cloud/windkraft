@@ -44,6 +44,8 @@ func (r RunChange) raw() (json.RawMessage, error) {
 type settingsRuns struct {
 	DefaultRun  json.RawMessage  `json:"default_run,omitempty"`
 	OpinionRuns *[]gen.RunChoice `json:"opinion_runs,omitempty"`
+	// UsageReview is set only when it changes.
+	UsageReview *gen.UsageReviewSettings `json:"usage_review,omitempty"`
 }
 
 // SetDefaultRun changes default_run. It sends no other field, so the server keeps them. It returns the
