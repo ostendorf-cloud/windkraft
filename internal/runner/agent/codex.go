@@ -28,9 +28,6 @@ import (
 // turn.failed. ReadEvent reads it as UsageLimitReachedError of
 // codex-rs/protocol/src/error.rs builds it at the tag rust-v0.179.0. No real
 // event of a limit was seen: the fixture headless-quota-end is not recorded.
-//
-// Command and Startup describe the interactive session of the terminal. The
-// Adapter interface asks for them and the runner no longer uses them for Codex.
 type Codex struct {
 	// Binary is the program name or path.
 	Binary string
@@ -51,10 +48,6 @@ func (c Codex) Probe() error {
 	}
 	return nil
 }
-
-// Resumable is false: Codex picks the session ID itself, so the runner cannot
-// hand it one. It resumes through Headless.ResumeWith with the ID of the stream.
-func (Codex) Resumable() bool { return false }
 
 // EnvVars are the variables of Codex.
 func (Codex) EnvVars() []string { return []string{"OPENAI_*", "CODEX_*"} }
@@ -198,81 +191,8 @@ func codexUsageLimit(message string, now time.Time) UsageLimit {
 	return limit
 }
 
-// Command builds an interactive session of the terminal without approvals and without the
-// sandbox, so that an unattended run never waits for a person. --no-daemon
-// keeps the session out of the shared background server: that server would keep
-// the environment of the first run. `--` ends the options so that the prompt is
-// never read as a value. The session ID of the spec is not used and Resume is ignored.
-func (c Codex) Command(spec Spec) (Command, error) {
-	args := append([]string{"--no-daemon"}, modelArgs(spec.Model)...)
-	args = append(args, reasoningArgs(spec.Thinking)...)
-	for _, dir := range spec.AddDirs {
-		args = append(args, "--add-dir", dir)
-	}
-	args = append(args, "--dangerously-bypass-approvals-and-sandbox")
-	args = append(args, "--", Prompt)
-	return Command{Path: c.Binary, Args: args}, nil
-}
-
-// DetectUsageLimit finds no limit on a screen: a headless run has none, and
-// ReadEvent reads the limit from the event stream.
-func (Codex) DetectUsageLimit([]byte, time.Time) UsageLimit { return UsageLimit{} }
-
-// VerifiedVersion is the Codex version the screens and options were observed with.
+// VerifiedVersion is the Codex version the options and events were observed with.
 func (Codex) VerifiedVersion() string { return "0.179.0" }
 
 // TelemetryEnv is nil: Codex has no OTLP export, the usage comes from the event stream.
 func (Codex) TelemetryEnv(string) []string { return nil }
-
-var (
-	// "Trust this folder? ... 1. Trust and continue (selected) 2. Back to Agent Command Center".
-	codexTrustDialog = regexp.MustCompile(`trust this folder\?.*trust and continue.*back to agent command center(?: enter to continue . esc back . \^c quit)?`)
-	// A running session shows the interrupt hint, or the row "permissions: YOLO mode" that the
-	// option --dangerously-bypass-approvals-and-sandbox sets.
-	codexWorking = regexp.MustCompile(`esc to interrupt|permissions: yolo mode`)
-	// The same waiting prompts as for Claude Code, and the sign-in screen: "Press enter to continue".
-	codexWaiting = regexp.MustCompile(`enter to continue|enter to confirm|esc to cancel|\(y/n\)|\[y/n\]`)
-)
-
-// Startup reads the screen of a starting Codex session. The trust dialog
-// selects "Trust and continue", so Enter answers it. Codex draws every word at
-// a screen position, which positionedText turns into spaces and line breaks.
-func (Codex) Startup(screen []byte) Startup {
-	rows := lastRows(plainCase(positionedText(afterLastErase(screen))), screenRows)
-	flat := strings.ToLower(strings.Join(strings.Fields(rows), " "))
-	end := func(re *regexp.Regexp) int {
-		if m := re.FindAllStringIndex(flat, -1); len(m) > 0 {
-			return m[len(m)-1][1]
-		}
-		return -1
-	}
-	trust, work, wait := end(codexTrustDialog), end(codexWorking), end(codexWaiting)
-	newest := max(trust, work, wait)
-	switch {
-	case newest < 0:
-	case newest == work:
-		return Startup{Working: true}
-	case newest == trust:
-		return Startup{Dialog: "workspace trust", Keys: []KeyStep{{Keys: keyEnter}}}
-	default:
-		return Startup{Blocked: firstPromptLine(rows)}
-	}
-	return Startup{}
-}
-
-// absoluteMove is "ESC [ row ; column H", the cursor move Codex puts before every run of text.
-var absoluteMove = regexp.MustCompile(`\x1b\[(\d+);(\d+)H`)
-
-// positionedText replaces each absolute cursor move by a line break when the
-// row changes and by a space when it stays in the row.
-func positionedText(raw []byte) []byte {
-	last := -1
-	return absoluteMove.ReplaceAllFunc(raw, func(m []byte) []byte {
-		row, _ := strconv.Atoi(string(absoluteMove.FindSubmatch(m)[1]))
-		defer func() { last = row }()
-		if row == last {
-			return []byte(" ")
-		}
-		return []byte("\r\n")
-	})
-}

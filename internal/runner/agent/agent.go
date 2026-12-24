@@ -98,7 +98,8 @@ type UsageLimit struct {
 	Until *time.Time
 }
 
-// Adapter knows how to start one agent program and how to read its output.
+// Adapter knows one agent program. How the runner runs it, the adapter says by
+// implementing Headless or Terminal. One with both runs headless.
 type Adapter interface {
 	// Type is the agent type of the contract.
 	Type() gen.AgentType
@@ -110,19 +111,10 @@ type Adapter interface {
 	// reads, its login above all. A name that ends in * is a prefix. No other
 	// program gets them.
 	EnvVars() []string
-	// Command builds the command of a start. The prompt tells the agent to read the brief and write the result.
-	Command(spec Spec) (Command, error)
-	// Resumable tells that the agent continues a session with the session ID the
-	// runner chose. An agent that is not resumable starts a fresh session in every run.
-	Resumable() bool
-	// DetectUsageLimit reads the tail of the terminal output.
-	DetectUsageLimit(tail []byte, now time.Time) UsageLimit
 	// TelemetryEnv returns the environment that makes the agent export the
 	// usage of its requests as OTLP logs to the endpoint. It returns nil for an
 	// agent that has no such export.
 	TelemetryEnv(endpoint string) []string
-	// Startup reads the output since the last answer and tells whether the session works, shows a known dialog or waits at an unknown prompt.
-	Startup(screen []byte) Startup
 	// Limits returns the limits of the account the program is signed in with: the five hour
 	// window, the week and the limit of a model. It reads them from the program itself and
 	// guesses none. A limit the program does not show has a reason instead of a value.
@@ -159,8 +151,8 @@ type Event struct {
 
 // Headless is implemented by an adapter whose agent runs without a terminal:
 // the runner starts it with closed standard input and pipes, and reads its event
-// stream instead of a screen. Such an agent never meets a start-up screen. An
-// adapter without it keeps the terminal path.
+// stream instead of a screen. Such an agent never meets a start-up screen. It
+// is one of the two ways to run an agent, the other is Terminal.
 type Headless interface {
 	// HeadlessCommand builds the command of a start. The prompt tells the agent to
 	// read the brief and write the result. With Spec.Resume it continues the session
@@ -171,6 +163,20 @@ type Headless interface {
 	// ResumeWith is true when the adapter resumes with the ID it read from its own
 	// stream. The runner passes only such an ID back.
 	ResumeWith(id string) bool
+}
+
+// Terminal is implemented by an adapter whose agent runs in a pseudo terminal: the
+// runner reads its screen and answers the known start-up dialogs.
+type Terminal interface {
+	// Command builds the command of a start. The prompt tells the agent to read the brief and write the result.
+	Command(spec Spec) (Command, error)
+	// Resumable tells that the agent continues a session with the session ID the
+	// runner chose. An agent that is not resumable starts a fresh session in every run.
+	Resumable() bool
+	// Startup reads the output since the last answer and tells whether the session works, shows a known dialog or waits at an unknown prompt.
+	Startup(screen []byte) Startup
+	// DetectUsageLimit reads the tail of the terminal output.
+	DetectUsageLimit(tail []byte, now time.Time) UsageLimit
 }
 
 // KeyStep is a write to the terminal of the agent, then a pause.

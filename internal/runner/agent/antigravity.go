@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os/exec"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -30,9 +29,6 @@ import (
 // fixture headless-quota-end), and a run on a Linux host is not proven yet. The
 // recordings of a signed-in run were made by hand on macOS.
 // The report page docs/04.reference/9.agent-programs.md lists what is open.
-//
-// Command and Startup describe the interactive session of the terminal. The
-// Adapter interface asks for them and the runner no longer uses them for agy.
 type Antigravity struct {
 	// Binary is the program name or path.
 	Binary string
@@ -49,14 +45,10 @@ func (a Antigravity) Probe() error {
 	return nil
 }
 
-// Resumable is false: agy picks the conversation ID itself, so the runner cannot
-// hand it one. It resumes through Headless.ResumeWith with the ID of the result line.
-func (Antigravity) Resumable() bool { return false }
-
 // EnvVars are the variables of Antigravity.
 func (Antigravity) EnvVars() []string { return []string{"GEMINI_*", "GOOGLE_API_KEY", "AGY_*"} }
 
-// VerifiedVersion is the agy version the options and the sign-in screen were observed with.
+// VerifiedVersion is the agy version the options and the events were observed with.
 func (Antigravity) VerifiedVersion() string { return "1.6.1" }
 
 // Program is the program name or path.
@@ -171,53 +163,5 @@ func (Antigravity) ReadEvent(line []byte, now time.Time) Event {
 	return ev
 }
 
-// Command builds an interactive session that approves every tool call itself, so
-// that an unattended run never waits for a person. -i starts the session with the
-// prompt and keeps it open; `--no-server` keeps it out of the shared background
-// server, which would keep the environment of the first run. The session ID of the spec is not used and Resume
-// is ignored.
-func (a Antigravity) Command(spec Spec) (Command, error) {
-	args := append([]string{"--dangerously-skip-permissions", "--no-server"}, modelArgs(spec.Model)...)
-	args = append(args, effortArgs(spec.Thinking)...)
-	for _, dir := range spec.AddDirs {
-		args = append(args, "--add-dir", dir)
-	}
-	args = append(args, "-i", Prompt)
-	return Command{Path: a.Binary, Args: args}, nil
-}
-
-// DetectUsageLimit finds no limit: the limit message of agy is not recorded.
-func (Antigravity) DetectUsageLimit([]byte, time.Time) UsageLimit { return UsageLimit{} }
-
 // TelemetryEnv is nil: the runner collects no usage of agy.
 func (Antigravity) TelemetryEnv(string) []string { return nil }
-
-var (
-	// "Welcome to the Antigravity CLI. You are currently not signed in." with "Select login method".
-	antigravityLogin = regexp.MustCompile(`you are currently not signed in|select login method|authentication required`)
-	// The same waiting prompts as for the other programs.
-	antigravityWaiting = regexp.MustCompile(`enter to confirm|esc to cancel|\(y/n\)|\[y/n\]`)
-)
-
-// Startup reads the screen of a starting session. It knows the sign-in screen only: a login
-// is never automated, so the answer is a stop. A screen of a working session is not recorded,
-// so Working is never reported and the start watch ends with its window.
-func (Antigravity) Startup(screen []byte) Startup {
-	rows := lastRows(plainCase(afterLastErase(screen)), screenRows)
-	lower := strings.ToLower(strings.Join(strings.Fields(rows), " "))
-	end := func(re *regexp.Regexp) int {
-		if m := re.FindAllStringIndex(lower, -1); len(m) > 0 {
-			return m[len(m)-1][1]
-		}
-		return -1
-	}
-	login, wait := end(antigravityLogin), end(antigravityWaiting)
-	switch {
-	case login < 0 && wait < 0:
-		return Startup{}
-	case login >= wait:
-		return Startup{Blocked: "Antigravity is not signed in: sign in once as the user of the runner"}
-	default:
-		return Startup{Blocked: firstPromptLine(rows)}
-	}
-}

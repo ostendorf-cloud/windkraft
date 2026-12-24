@@ -13,11 +13,12 @@ the standard output in `<case>.bin` and the error output in `<case>.err`.
 Two kinds of case exist:
 
 - Automatic cases need no sign-in and run with an empty HOME: `version`, `help` and
-  `signed-out` (the screen of a program that is not signed in).
-- Guided cases need a signed-in program on the host that runs this script, and a person
-  who drives it: `signed-in-start`, `denied-tool`, `sandbox`, `quota-end`, `resume` and
-  `quota-reading`. The script starts the program with the real HOME, shows what to do,
-  relays the keys of the person and records the output until the program ends.
+  `signed-out` (the screen of a program that is not signed in, for Claude Code only).
+- Guided cases exist for Claude Code only, the one program here with a terminal session.
+  They need a signed-in program on the host that runs this script, and a person who drives it:
+  `signed-in-start`, `denied-tool`, `sandbox`, `quota-end`, `resume` and `quota-reading`. The
+  script starts the program with the real HOME, shows what to do, relays the keys of the person
+  and records the output until the program ends.
 - Headless cases: `headless-signed-out` needs no sign-in. `headless-run`,
   `headless-resume` and `headless-quota-end` need a signed-in program and run
   without a person at the keys: `headless-resume` runs twice, the second time with
@@ -30,7 +31,7 @@ query of a URL and the home directory never reach the disk. The script asks befo
 writes a guided case and refuses a file in which a pattern of a secret is left.
 
 Usage:
-    python scripts/record_agent_fixtures.py --agent codex --case signed-out
+    python scripts/record_agent_fixtures.py --agent claude --case signed-out
     python scripts/record_agent_fixtures.py --agent all --automatic
     python scripts/record_agent_fixtures.py --agent claude --case quota-end --signed-in
     python scripts/record_agent_fixtures.py --agent codex --case headless-signed-out
@@ -100,7 +101,8 @@ class Agent:
     binary: str
     version_args: tuple[str, ...]
     help_args: tuple[str, ...]
-    session_args: tuple[str, ...]
+    # The start of a session in a terminal. Empty for a program the runner starts without one.
+    session_args: tuple[str, ...] = ()
     # The start of a run without a terminal, up to the prompt. Empty when the agent has none yet.
     headless_args: tuple[str, ...] = ()
     # The start that resumes a session, with a placeholder for its ID.
@@ -119,7 +121,6 @@ AGENTS = {
         "codex",
         ("--version",),
         ("--help",),
-        ("--no-daemon", "--dangerously-bypass-approvals-and-sandbox", "--", PROMPT),
         home_dirs=(".codex",),
         headless_args=(
             "exec",
@@ -141,7 +142,6 @@ AGENTS = {
         "agy",
         ("--version",),
         ("--help",),
-        ("--dangerously-skip-permissions", "--no-server", "-i", PROMPT),
         headless_args=(
             "--output-format",
             "stream-json",
@@ -344,6 +344,8 @@ def command_for(agent: Agent, case: str) -> list[str]:
         if not agent.headless_args:
             raise SystemExit(f"{agent.name} has no headless start yet")
         return [agent.binary, *agent.headless_args, *prompt_args(agent)]
+    if not agent.session_args:
+        raise SystemExit(f"the runner starts {agent.name} without a terminal: use a headless case")
     return [agent.binary, *agent.session_args]
 
 
@@ -470,6 +472,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         for case in cases:
             if args.automatic and case in HEADLESS and not agent.headless_args:
                 continue  # the agent has no headless start yet
+            if args.automatic and case == "signed-out" and not agent.session_args:
+                continue  # the runner starts it without a terminal
             for path in record(agent, case, args.signed_in, args.out, args.yes):
                 print(f"wrote {path.relative_to(ROOT) if path.is_relative_to(ROOT) else path}")
     return 0
