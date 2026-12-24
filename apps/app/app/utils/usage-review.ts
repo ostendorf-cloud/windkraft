@@ -47,11 +47,25 @@ const rowKinds = [
 ] as const
 export type RowKind = (typeof rowKinds)[number] | 'other'
 
+/** The families of values a row can end in, by its kind. */
+const rowValues = {
+  failed: 'activity.results.failureReason',
+  returns: 'activity.results.returnReason',
+  canceled: 'task.cancelReason',
+} as const
+
+export interface RowSubject {
+  kind: RowKind
+  name: string
+  /** Set when the name is a value of the contract, which has a text in each language. */
+  family?: (typeof rowValues)[keyof typeof rowValues]
+}
+
 /**
  * What a row of the input is about: its kind from the id and the name to show, which is the name of the row or
  * else the part of the id after the colon.
  */
-export function rowSubject(row: Pick<Row, 'id' | 'name' | 'task_number'>): { kind: RowKind; name: string } {
+export function rowSubject(row: Pick<Row, 'id' | 'name' | 'task_number'>): RowSubject {
   const colon = row.id.indexOf(':')
   const prefix = colon < 0 ? row.id : row.id.slice(0, colon)
   const kind = (rowKinds as readonly string[]).includes(prefix) ? (prefix as RowKind) : 'other'
@@ -59,6 +73,11 @@ export function rowSubject(row: Pick<Row, 'id' | 'name' | 'task_number'>): { kin
   if (kind === 'task') {
     const number = `#${row.task_number ?? rest}`
     return { kind, name: row.name ? `${number} ${row.name}` : number }
+  }
+  if (!row.name && (kind === 'failed' || kind === 'returns' || kind === 'canceled')) {
+    // A cancel without a reason is no value of the tasks, so it takes the text of the returns.
+    const family = rest === 'not_recorded' ? rowValues.returns : rowValues[kind]
+    return { kind, name: rest, family }
   }
   return { kind, name: row.name || (kind === 'other' ? row.id : rest) }
 }

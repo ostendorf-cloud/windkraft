@@ -3225,7 +3225,8 @@
       "cost": "Estimated cost",
       "runs": "Runs",
       "accounts": "Split by account",
-      "noUsage": "Runs that reported no usage: {count}. Their tokens are missing from these numbers."
+      "noUsage": "Runs that reported no usage: {count}. Their tokens are missing from these numbers.",
+      "missingSignals": "Signals left out of the input, those with the fewest tokens: {count}."
     },
     "wastes": {
       "title": "Wastes",
@@ -3296,6 +3297,7 @@
       "priority": "Priority",
       "submit": "Create task",
       "done": "Task #{number} was created"
-    }
+    },
+    "lastAttempt": "The last attempt did not finish: {detail}"
   }
 }

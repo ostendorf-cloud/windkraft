@@ -58,9 +58,13 @@ const chosen = ref<Schemas['UsageReviewFinding'] | null>(null)
         <span v-if="review.state === 'waiting'">{{ t('usageReview.waiting') }}</span>
         <span v-if="review.state === 'running'">{{ t('usageReview.running') }}</span>
       </div>
-      <UiAlert v-if="review.failure_detail" variant="destructive" role="alert">
+      <UiAlert v-if="review.state === 'failed' && review.failure_detail" variant="destructive" role="alert">
         <UiAlertDescription class="min-w-0 wrap-anywhere">{{ review.failure_detail }}</UiAlertDescription>
       </UiAlert>
+      <!-- An open review keeps why its last attempt ended, and it has not failed. -->
+      <p v-else-if="review.failure_detail" class="text-sm text-muted-foreground wrap-anywhere">
+        {{ t('usageReview.lastAttempt', { detail: review.failure_detail }) }}
+      </p>
 
       <div v-if="review.comment" class="flex min-w-0 flex-col gap-1">
         <h2 class="text-lg font-semibold">{{ t('usageReview.comment') }}</h2>
@@ -96,6 +100,13 @@ const chosen = ref<Schemas['UsageReviewFinding'] | null>(null)
           </template>
           <p v-if="totals.runs_without_usage !== undefined" class="text-sm text-muted-foreground">
             {{ t('usageReview.totals.noUsage', { count: format.number(totals.runs_without_usage) }) }}
+          </p>
+          <p v-if="review.numbers?.missing_signals" class="text-sm text-muted-foreground">
+            {{
+              t('usageReview.totals.missingSignals', {
+                count: format.number(review.numbers.missing_signals),
+              })
+            }}
           </p>
         </UiCardContent>
       </UiCard>

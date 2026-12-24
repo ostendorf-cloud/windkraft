@@ -10,7 +10,13 @@ const { t } = useI18n()
 const format = useFormat()
 const localePath = useLocalePath()
 
+const label = useEnumLabel()
+
 const subject = computed(() => rowSubject(props.row))
+const title = computed(() => {
+  const { kind, name, family } = subject.value
+  return t(`usageReview.row.${kind}`, { name: family ? label(family, name) : name })
+})
 const numbers = computed(() => rowNumbers(props.row))
 const tasks = computed(() => (props.row.top_tasks ?? []).filter((task) => task.task_id !== undefined))
 function show(number: RowNumber): string {
@@ -24,9 +30,9 @@ function show(number: RowNumber): string {
   <div class="flex min-w-0 flex-col gap-1 rounded-md border p-3 text-sm">
     <p class="font-medium wrap-anywhere">
       <NuxtLink v-if="row.task_id" :to="localePath(`/tasks/${row.task_id}`)" class="underline">
-        {{ t(`usageReview.row.${subject.kind}`, { name: subject.name }) }}
+        {{ title }}
       </NuxtLink>
-      <template v-else>{{ t(`usageReview.row.${subject.kind}`, { name: subject.name }) }}</template>
+      <template v-else>{{ title }}</template>
     </p>
     <dl class="flex flex-wrap gap-x-4 gap-y-1">
       <div v-for="number in numbers" :key="number.key" class="flex gap-1">

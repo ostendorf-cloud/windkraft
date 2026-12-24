@@ -40,11 +40,14 @@ test('the report shows the wastes and makes a task of a proposal', async ({ page
   await page.goto(`/en-US/usage/reviews/${reviewId}`)
   await expect(page.getByTestId('review-totals')).toContainText('480,000')
   await expect(page.getByTestId('review-totals')).toContainText('Runs that reported no usage: 2.')
+  await expect(page.getByTestId('review-totals')).toContainText(
+    'Signals left out of the input, those with the fewest tokens: 3.',
+  )
   await expect(page.getByTestId('review-usage')).toContainText('2,500')
   await expect(page.getByRole('link', { name: 'Open the session of the review' })).toBeVisible()
   const findings = page.getByTestId('review-finding')
   await expect(findings).toHaveCount(2)
-  await expect(findings.first()).toContainText('Failed runs: timeout')
+  await expect(findings.first()).toContainText('Failed runs: Timeout')
   await expect(findings.last().getByRole('link', { name: '#2 Use a smaller model' })).toBeVisible()
   expect(await accessibilityFindings(page)).toEqual([])
 

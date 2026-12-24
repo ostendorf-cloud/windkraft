@@ -28,7 +28,14 @@ describe('usage review', () => {
 
   it('names what a row is about', () => {
     expect(rowSubject({ id: 'step:build', name: 'Build' })).toEqual({ kind: 'step', name: 'Build' })
-    expect(rowSubject({ id: 'failed:timeout' })).toEqual({ kind: 'failed', name: 'timeout' })
+    expect(rowSubject({ id: 'failed:timeout' })).toEqual({
+      kind: 'failed',
+      name: 'timeout',
+      family: 'activity.results.failureReason',
+    })
+    expect(rowSubject({ id: 'returns:red_check' }).family).toBe('activity.results.returnReason')
+    expect(rowSubject({ id: 'canceled:not_wanted' }).family).toBe('task.cancelReason')
+    expect(rowSubject({ id: 'canceled:not_recorded' }).family).toBe('activity.results.returnReason')
     expect(rowSubject({ id: 'visit_limit' })).toEqual({ kind: 'visit_limit', name: '' })
     expect(rowSubject({ id: 'task:7', name: 'Fix it', task_number: 7 })).toEqual({
       kind: 'task',

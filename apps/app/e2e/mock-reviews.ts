@@ -59,7 +59,7 @@ function seed(): Schemas['UsageReview'] {
       tasks: [],
       signals: [signal],
       counts: [],
-      missing_signals: 0,
+      missing_signals: 3,
     },
     findings: [
       {

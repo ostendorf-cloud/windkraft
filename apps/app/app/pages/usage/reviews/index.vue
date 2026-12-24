@@ -11,7 +11,7 @@ useHead({ title: () => t('usageReview.title') })
 
 const reviews = useUsageReviewsQuery()
 const status = useViewState(reviews.query, () => reviews.items.value.length)
-// At most one review is open, and it is the newest or older than every finished one.
+// At most one review is open, and it is the newest one.
 const open = computed(() => reviews.items.value.some(isOpenReview))
 
 const range = ref<string>(defaultReviewRange)

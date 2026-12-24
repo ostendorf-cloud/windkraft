@@ -3225,7 +3225,8 @@
       "cost": "Geschätzte Kosten",
       "runs": "Läufe",
       "accounts": "Aufteilung nach Konto",
-      "noUsage": "Läufe ohne gemeldeten Verbrauch: {count}. Ihre Tokens fehlen in diesen Zahlen."
+      "noUsage": "Läufe ohne gemeldeten Verbrauch: {count}. Ihre Tokens fehlen in diesen Zahlen.",
+      "missingSignals": "Signale, die nicht in die Eingabe kamen, die mit den wenigsten Tokens: {count}."
     },
     "wastes": {
       "title": "Verschwendungen",
@@ -3296,6 +3297,7 @@
       "priority": "Priorität",
       "submit": "Aufgabe erstellen",
       "done": "Aufgabe #{number} wurde erstellt"
-    }
+    },
+    "lastAttempt": "Der letzte Versuch wurde nicht fertig: {detail}"
   }
 }
