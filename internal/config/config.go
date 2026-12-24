@@ -27,7 +27,8 @@ const MaxDrainDelay = 60 * time.Second
 // MaxDatabaseWait is the longest time to wait for the database the server accepts.
 const MaxDatabaseWait = 10 * time.Minute
 
-// Prefix is the prefix of every environment variable of the server.
+// Prefix is the prefix of every environment variable of the server itself. The
+// standard variables of OpenTelemetry keep their own names.
 const Prefix = "WINDKRAFT_"
 
 // MaxInstanceLabel is the most characters the label of an instance takes: it
@@ -109,6 +110,8 @@ type Config struct {
 	// Incoming holds the credentials of the sources issues come from. A kind
 	// is off without them.
 	Incoming Incoming
+	// OTLPMetrics holds the settings of the export of the metrics over OTLP.
+	OTLPMetrics OTLPMetrics
 }
 
 // Lookup reads one environment variable. os.LookupEnv is the production value.
@@ -166,6 +169,8 @@ func Load(lookup Lookup) (Config, error) {
 	cfg.DemoData = demo
 
 	cfg.Instance = loadInstance(&r)
+
+	cfg.OTLPMetrics = loadOTLPMetrics(&r)
 
 	drain, err := time.ParseDuration(r.value("SHUTDOWN_DRAIN_DELAY", "0s"))
 	if err != nil || drain < 0 || drain > MaxDrainDelay {
@@ -264,12 +269,17 @@ func (r *reader) checkAddr(name, addr string) {
 
 // value returns the trimmed variable, or the fallback when it is empty.
 func (r *reader) value(name, fallback string) string {
-	if v, ok := r.lookup(Prefix + name); ok {
-		if v = strings.TrimSpace(v); v != "" {
-			return v
-		}
+	if v := r.env(Prefix + name); v != "" {
+		return v
 	}
 	return fallback
+}
+
+// env returns the trimmed variable of a full name, for the variables of a
+// standard that do not have the prefix.
+func (r *reader) env(name string) string {
+	v, _ := r.lookup(name)
+	return strings.TrimSpace(v)
 }
 
 // secret reads NAME or, when it is not set, the file named in NAME_FILE.
