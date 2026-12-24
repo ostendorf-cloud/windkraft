@@ -33,6 +33,10 @@ func (a *readAuth) AuthenticateRunRead(r *http.Request) (uuid.UUID, bool, error)
 // noSession refuses every session, so only the read token can let a request in.
 type noSession struct{}
 
+func (noSession) CheckSession(context.Context, string) error {
+	return auth.ErrUnauthenticated
+}
+
 func (noSession) Authenticate(context.Context, string) (auth.User, uuid.UUID, error) {
 	return auth.User{}, uuid.Nil, auth.ErrUnauthenticated
 }

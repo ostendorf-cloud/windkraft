@@ -380,6 +380,10 @@ func (s *fakeStopper) StopRunByUser(_ context.Context, id uuid.UUID) error {
 // sessionAuth accepts one cookie.
 type sessionAuth struct{}
 
+func (sessionAuth) CheckSession(context.Context, string) error {
+	return nil
+}
+
 func (sessionAuth) Authenticate(_ context.Context, tok string) (auth.User, uuid.UUID, error) {
 	if tok != sessionCookie {
 		return auth.User{}, uuid.Nil, auth.ErrUnauthenticated

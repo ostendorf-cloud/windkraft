@@ -38,6 +38,9 @@ type HandlerOptions struct {
 	AllowedOrigins []string
 	// Shutdown is closed when the server begins to shut down.
 	Shutdown <-chan struct{}
+	// SignInCheckInterval is how often an open terminal checks that its sign-in
+	// still holds. The default is 20 seconds.
+	SignInCheckInterval time.Duration
 }
 
 // Handlers implements the session and run operations of the contract and the
@@ -49,6 +52,8 @@ type Handlers struct {
 	stopper  RunStopper
 	origins  []string
 	shutdown <-chan struct{}
+	// signInEvery is how often a terminal checks its sign-in.
+	signInEvery time.Duration
 
 	watchMu  sync.Mutex
 	watching map[uuid.UUID]*runWatch
@@ -56,9 +61,12 @@ type Handlers struct {
 
 // NewHandlers builds the handlers.
 func NewHandlers(o HandlerOptions) *Handlers {
+	if o.SignInCheckInterval <= 0 {
+		o.SignInCheckInterval = defaultSignInCheckInterval
+	}
 	return &Handlers{
 		pool: o.Pool, q: sqlcgen.New(o.Pool), store: o.Store, stopper: o.Stopper,
-		origins: OriginPatterns(o.AllowedOrigins), shutdown: o.Shutdown, watching: map[uuid.UUID]*runWatch{},
+		origins: OriginPatterns(o.AllowedOrigins), shutdown: o.Shutdown, signInEvery: o.SignInCheckInterval, watching: map[uuid.UUID]*runWatch{},
 	}
 }
 

@@ -44,6 +44,11 @@ const (
 // tokenAuth accepts one fixed API token as the test user.
 type tokenAuth struct{ user auth.User }
 
+func (t tokenAuth) CheckToken(ctx context.Context, value string) error {
+	_, _, err := t.AuthenticateToken(ctx, value)
+	return err
+}
+
 func (t tokenAuth) AuthenticateToken(_ context.Context, v string) (auth.User, uuid.UUID, error) {
 	if v != personalTok {
 		return auth.User{}, uuid.Nil, auth.ErrUnauthenticated

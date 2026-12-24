@@ -32,7 +32,8 @@ const patternEvents = "GET " + apiBasePath + "/events"
 // eventsHandler serves the event stream: server-sent events on the bus. The
 // name of an event says what changed and the data is an Event of the contract.
 // A comment line keeps the connection open. The handler ends when the client
-// goes, when the shutdown begins, or when the bus closes the subscription.
+// goes, when the shutdown begins, when the bus closes the subscription, or when
+// the sign-in of the request is gone, which it checks before each comment line.
 // There is no replay: a client reads everything again after each connection.
 func eventsHandler(bus events.Bus, keepAlive time.Duration, perUser int) http.Handler {
 	streams := &streamCounter{open: map[uuid.UUID]int{}, limit: perUser}
@@ -79,6 +80,9 @@ func eventsHandler(bus events.Bus, keepAlive time.Duration, perUser int) http.Ha
 			case <-ShuttingDown(r.Context()):
 				return
 			case <-ticker.C:
+				if auth.SignInGone(r.Context()) {
+					return
+				}
 				if err := write(func() error { _, err := fmt.Fprint(w, ": keep-alive\n\n"); return err }); err != nil {
 					return
 				}

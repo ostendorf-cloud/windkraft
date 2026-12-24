@@ -50,6 +50,10 @@ const (
 // allowAll is the session helper of the tests: every request is the same user.
 type allowAll struct{ user auth.User }
 
+func (allowAll) CheckSession(context.Context, string) error {
+	return nil
+}
+
 func (a allowAll) Authenticate(context.Context, string) (auth.User, uuid.UUID, error) {
 	return a.user, uuid.Nil, nil
 }

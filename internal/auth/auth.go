@@ -162,7 +162,23 @@ const (
 	keyRun
 	keyAPIToken
 	keyOrchestrator
+	keySignInGone
 )
+
+// WithSignInGone returns a context that carries the check whether the sign-in
+// of the request ended since the request arrived. A connection that stays open
+// asks it now and then.
+func WithSignInGone(ctx context.Context, gone func(context.Context) bool) context.Context {
+	return context.WithValue(ctx, keySignInGone, gone)
+}
+
+// SignInGone reports whether the sign-in of the request ended. A context
+// without a check reports true, so a route that is mounted without the sign-in
+// fails closed.
+func SignInGone(ctx context.Context) bool {
+	gone, ok := ctx.Value(keySignInGone).(func(context.Context) bool)
+	return !ok || gone(ctx)
+}
 
 // WithUser returns a context that carries the signed-in user.
 func WithUser(ctx context.Context, u User) context.Context {

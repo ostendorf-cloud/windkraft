@@ -142,29 +142,11 @@ func IsAPIToken(value string) bool { return strings.HasPrefix(value, token.Perso
 // token is unknown or expired, or when the owner is no longer on the list of
 // allowed logins. The time of the last use is updated at most once a minute.
 func (s *Service) AuthenticateToken(ctx context.Context, value string) (User, uuid.UUID, error) {
-	if !token.Shape(value, token.PersonalPrefix) {
-		return User{}, uuid.Nil, ErrUnauthenticated
-	}
-	hash := hashToken(value)
-	row, err := sqlcgen.New(s.db).GetAPITokenByHash(ctx, hash)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return User{}, uuid.Nil, ErrUnauthenticated
-	}
+	row, err := s.findToken(ctx, value)
 	if err != nil {
-		return User{}, uuid.Nil, fmt.Errorf("find the API token: %w", err)
-	}
-	// The lookup went by the hash already. The comparison keeps the check of
-	// the secret in one place that does not depend on the database.
-	if !equal(row.TokenHash, hash) {
-		return User{}, uuid.Nil, ErrUnauthenticated
+		return User{}, uuid.Nil, err
 	}
 	now := s.now()
-	if row.ExpiresAt != nil && !now.Before(*row.ExpiresAt) {
-		return User{}, uuid.Nil, ErrUnauthenticated
-	}
-	if !s.cfg.Allowed(row.GithubID, row.GithubLogin) {
-		return User{}, uuid.Nil, ErrUnauthenticated
-	}
 	if row.LastUsedAt == nil || now.Sub(*row.LastUsedAt) >= touchInterval {
 		// The token is valid either way: a failed update must not refuse the request.
 		if err := sqlcgen.New(s.db).TouchAPIToken(ctx, sqlcgen.TouchAPITokenParams{ID: row.ID, Now: &now}); err != nil {
@@ -172,4 +154,41 @@ func (s *Service) AuthenticateToken(ctx context.Context, value string) (User, uu
 		}
 	}
 	return User{ID: row.UserID, GitHubID: row.GithubID, Login: row.GithubLogin, Name: row.UserName, AvatarURL: row.AvatarUrl}, row.ID, nil
+}
+
+// CheckToken is AuthenticateToken without the use: it leaves the time of the
+// last use as it is. An open connection asks with it whether its token still
+// holds.
+func (s *Service) CheckToken(ctx context.Context, value string) error {
+	_, err := s.findToken(ctx, value)
+	return err
+}
+
+// findToken returns the valid API token of a value with its owner, or
+// ErrUnauthenticated.
+func (s *Service) findToken(ctx context.Context, value string) (sqlcgen.GetAPITokenByHashRow, error) {
+	var none sqlcgen.GetAPITokenByHashRow
+	if !token.Shape(value, token.PersonalPrefix) {
+		return none, ErrUnauthenticated
+	}
+	hash := hashToken(value)
+	row, err := sqlcgen.New(s.db).GetAPITokenByHash(ctx, hash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return none, ErrUnauthenticated
+	}
+	if err != nil {
+		return none, fmt.Errorf("find the API token: %w", err)
+	}
+	// The lookup went by the hash already. The comparison keeps the check of
+	// the secret in one place that does not depend on the database.
+	if !equal(row.TokenHash, hash) {
+		return none, ErrUnauthenticated
+	}
+	if row.ExpiresAt != nil && !s.now().Before(*row.ExpiresAt) {
+		return none, ErrUnauthenticated
+	}
+	if !s.cfg.Allowed(row.GithubID, row.GithubLogin) {
+		return none, ErrUnauthenticated
+	}
+	return row, nil
 }

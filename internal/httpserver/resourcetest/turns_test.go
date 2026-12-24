@@ -26,6 +26,10 @@ const (
 // noSessions refuses every session, so only a token lets a request in.
 type noSessions struct{}
 
+func (noSessions) CheckSession(context.Context, string) error {
+	return auth.ErrUnauthenticated
+}
+
 func (noSessions) Authenticate(context.Context, string) (auth.User, uuid.UUID, error) {
 	return auth.User{}, uuid.Nil, auth.ErrUnauthenticated
 }
@@ -34,6 +38,11 @@ func (noSessions) SessionCookieName() string { return "__Host-session" }
 
 // fakeTokens accepts one personal token and one read token of a run.
 type fakeTokens struct{ user auth.User }
+
+func (f fakeTokens) CheckToken(ctx context.Context, value string) error {
+	_, _, err := f.AuthenticateToken(ctx, value)
+	return err
+}
 
 func (f fakeTokens) AuthenticateToken(_ context.Context, value string) (auth.User, uuid.UUID, error) {
 	if value != personalToken {

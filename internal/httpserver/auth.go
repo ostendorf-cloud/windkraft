@@ -54,6 +54,9 @@ var ErrRateLimited = &Error{Code: gen.RateLimited, Title: "Too many requests"}
 type SessionAuthenticator interface {
 	// Authenticate returns auth.ErrUnauthenticated for a token that is not valid.
 	Authenticate(ctx context.Context, token string) (auth.User, uuid.UUID, error)
+	// CheckSession is Authenticate for a connection that is open already: it
+	// does not count as use of the session.
+	CheckSession(ctx context.Context, token string) error
 	SessionCookieName() string
 }
 
@@ -62,6 +65,9 @@ type TokenAuthenticator interface {
 	// AuthenticateToken returns auth.ErrUnauthenticated for a token that is not
 	// valid. It returns the ID of the token as well.
 	AuthenticateToken(ctx context.Context, token string) (auth.User, uuid.UUID, error)
+	// CheckToken is AuthenticateToken for a connection that is open already: it
+	// does not count as use of the token.
+	CheckToken(ctx context.Context, token string) error
 }
 
 // RunnerAuthenticator checks the bearer token of a runner. The route
@@ -211,6 +217,8 @@ func sessionMiddleware(sessions SessionAuthenticator, tokens TokenAuthenticator,
 					return
 				}
 				ctx := auth.WithAPIToken(auth.WithUser(r.Context(), user), tokenID)
+				_, value, _ := strings.Cut(header, " ")
+				ctx = withSignInCheck(ctx, func(ctx context.Context) error { return tokens.CheckToken(ctx, value) })
 				next.ServeHTTP(w, r.WithContext(ctx))
 				return
 			}
@@ -229,9 +237,31 @@ func sessionMiddleware(sessions SessionAuthenticator, tokens TokenAuthenticator,
 				return
 			}
 			ctx := auth.WithSessionID(auth.WithUser(r.Context(), user), sessionID)
+			ctx = withSignInCheck(ctx, func(ctx context.Context) error { return sessions.CheckSession(ctx, sessionToken) })
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
+}
+
+// signInCheckTimeout is how long one repeated check of a sign-in may take.
+const signInCheckTimeout = 5 * time.Second
+
+// withSignInCheck hands an open connection the way to ask whether its sign-in
+// ended. Only auth.ErrUnauthenticated says so: a check that fails for another
+// reason, like a database that is away for a moment, keeps the connection.
+func withSignInCheck(ctx context.Context, check func(context.Context) error) context.Context {
+	return auth.WithSignInGone(ctx, func(ctx context.Context) bool {
+		checkCtx, cancel := context.WithTimeout(ctx, signInCheckTimeout)
+		defer cancel()
+		err := check(checkCtx)
+		switch {
+		case errors.Is(err, auth.ErrUnauthenticated):
+			return true
+		case err != nil && ctx.Err() == nil:
+			loggerFrom(ctx).WarnContext(ctx, "check of the sign-in of an open connection failed", "error", err)
+		}
+		return false
+	})
 }
 
 // serveRunRead answers a request with the read token of an agent run: no user,
