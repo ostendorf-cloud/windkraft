@@ -110,9 +110,11 @@ func (OpenCode) BoxFiles(home string, env func(string) string) BoxFiles {
 func (Antigravity) BoxFiles(home string, _ func(string) string) BoxFiles {
 	dir := filepath.Join(home, ".gemini")
 	return BoxFiles{
-		Read:  below(dir, "config", "GEMINI.md", "antigravity-cli/settings.json"),
-		Copy:  below(dir, "antigravity-cli/installation_id"),
-		Login: below(dir, "antigravity-cli/antigravity-oauth-token", "oauth_creds.json"),
+		Read: below(dir, "config", "GEMINI.md", "antigravity-cli/settings.json"),
+		// The empty -session file tells agy to use the -unified login: without
+		// it agy does not look at that file. It is not JSON, so it is no Login.
+		Copy:  below(dir, "antigravity-cli/installation_id", "antigravity-cli/antigravity-oauth-token-unified-session"),
+		Login: below(dir, "antigravity-cli/antigravity-oauth-token-unified", "antigravity-cli/antigravity-oauth-token", "oauth_creds.json"),
 		State: []string{dir},
 	}
 }
