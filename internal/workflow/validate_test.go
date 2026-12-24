@@ -424,11 +424,21 @@ func TestTheBuiltinStepsRebaseOnce(t *testing.T) {
 	}
 	// Security only reads here, so it has no rebase of its own.
 	wants := map[string][]string{
-		"implement": append([]string{"Rebase at most once in a run", "even if this run already did"}, both...),
+		"implement": append([]string{
+			"Rebase at most once in a run",
+			"even if this run already did",
+			"Do this last, right before you end with `implemented`",
+			"git merge-tree --write-tree",
+			"On a conflict, rebase once more",
+			"a rebase for a conflict in step 8 counts",
+			"merge without a conflict",
+			"no rebase or merge in progress",
+		}, both...),
 	}
 	unwanted := []string{
 		"or the default branch moved on, rebase as",
 		"Rebase onto the current default branch, because",
+		"finish the checks, push and end the step",
 	}
 	for _, key := range []string{workflow.BuiltinDefault, workflow.BuiltinWaitForMerge} {
 		instructions := map[string]string{}
@@ -589,7 +599,12 @@ func TestTheBuiltinReviewChecksThatTheBranchMerges(t *testing.T) {
 				p = s.Agent.Instruction
 			}
 		}
-		for _, want := range []string{"git merge-tree --write-tree", "Do not resolve a conflict yourself"} {
+		for _, want := range []string{
+			"git merge-tree --write-tree",
+			"Do not resolve a conflict yourself",
+			"git log --oneline HEAD..origin/<default branch>",
+			"That the default branch moved on is no finding by itself",
+		} {
 			if !strings.Contains(p, want) {
 				t.Errorf("the review instruction of %s lacks %q", key, want)
 			}
