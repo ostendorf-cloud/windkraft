@@ -5,6 +5,7 @@ package checks
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -90,6 +91,8 @@ func (c *Checker) request(ctx context.Context, args ...string) (string, *refusal
 	return "", &refusal{text: text, transient: transient}
 }
 
+func (r *refusal) Error() string { return r.text }
+
 func (c *Checker) read(ctx context.Context, into any, path string) *refusal {
 	body, ref := c.request(ctx, path)
 	if ref != nil {
@@ -160,10 +163,24 @@ func (c *Checker) settle(ctx context.Context, pr PullRequest, st prState, v verd
 
 	// All runs of the commit, not grouped by workflow: one workflow can have a
 	// push run and a pull request run.
-	var body struct {
-		WorkflowRuns []workflowRun `json:"workflow_runs"`
-	}
-	if ref := c.read(ctx, &body, actionsPath(pr)+"?head_sha="+st.HeadSHA+"&per_page=100"); ref != nil {
+	pages := 0
+	all, err := workflowRuns(pr, st.HeadSHA, func(into any, path string) error {
+		pages++
+		ref := c.read(ctx, into, path)
+		if ref == nil {
+			return nil
+		}
+		// Behind a first page even a refusal leaves a part of the list, which
+		// must not end green.
+		ref.transient = ref.transient || pages > 1
+		return ref
+	})
+	if err != nil {
+		var ref *refusal
+		if !errors.As(err, &ref) {
+			// The list is not complete.
+			ref = &refusal{text: err.Error(), transient: true}
+		}
 		if ref.transient {
 			w.readErrors++
 			if w.readErrors < c.maxErrors() {
@@ -187,7 +204,7 @@ func (c *Checker) settle(ctx context.Context, pr PullRequest, st prState, v verd
 
 	runs := map[int64]workflowRun{}
 	repeated, running := false, false
-	for _, r := range body.WorkflowRuns {
+	for _, r := range all {
 		runs[r.ID] = r
 		_, asked := w.asked[r.ID]
 		switch {
@@ -211,7 +228,7 @@ func (c *Checker) settle(ctx context.Context, pr PullRequest, st prState, v verd
 	}
 	// A required check can still report while a run of the commit goes on. Once
 	// all ended it may never come, and the red checks get their answer.
-	if len(v.missing) > 0 && slices.ContainsFunc(body.WorkflowRuns, func(r workflowRun) bool { return r.Status != "completed" }) {
+	if len(v.missing) > 0 && slices.ContainsFunc(all, func(r workflowRun) bool { return r.Status != "completed" }) {
 		return Result{}, false
 	}
 
@@ -336,18 +353,24 @@ func (c *Checker) failedFirst(ctx context.Context, pr PullRequest, source string
 		if r.RunAttempt <= 1 {
 			continue
 		}
-		var body struct {
-			Jobs []struct {
-				Name       string `json:"name"`
-				Status     string `json:"status"`
-				Conclusion string `json:"conclusion"`
-			} `json:"jobs"`
+		type attemptJob struct {
+			ID         int64  `json:"id"`
+			Name       string `json:"name"`
+			Status     string `json:"status"`
+			Conclusion string `json:"conclusion"`
 		}
-		path := fmt.Sprintf("%s/%d/attempts/1/jobs?per_page=100", actionsPath(pr), id)
-		if c.read(ctx, &body, path) != nil {
+		path := fmt.Sprintf("%s/%d/attempts/1/jobs", actionsPath(pr), id)
+		jobs, err := allPages(path, "jobs", "jobs", func(j attemptJob) int64 { return j.ID },
+			func(into any, path string) error {
+				if ref := c.read(ctx, into, path); ref != nil {
+					return ref
+				}
+				return nil
+			})
+		if err != nil {
 			continue
 		}
-		for _, job := range body.Jobs {
+		for _, job := range jobs {
 			if b := runBucket(workflowRun{Status: job.Status, Conclusion: job.Conclusion}); b != "fail" && b != "cancel" {
 				continue
 			}
