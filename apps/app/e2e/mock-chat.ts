@@ -64,6 +64,7 @@ export function createChat(user: Schemas['User']) {
       detail: null,
       task: task(1, longTitle),
       entry: null,
+      round: null,
       ...extra,
     } satisfies Schemas['OrchestratorMessageAction']
   }
@@ -217,6 +218,35 @@ export function createChat(user: Schemas['User']) {
       })
   }
 
+  /** A wish to discuss a subject, with the round in `state`, and its answer once it ended. */
+  function discuss(state: string) {
+    reset()
+    const round =
+      state === 'proposed' || state === 'taken_back' ? null : (state as Schemas['OpinionRoundState'])
+    messages = [
+      message({
+        body: 'Discuss with the others whether we should do X.',
+        actions: [
+          action(0, {
+            operation: 'requestTaskOpinions',
+            state: state === 'proposed' || state === 'taken_back' ? state : 'done',
+            reason: 'A person asked for it.',
+            round: state === 'taken_back' ? 'canceled' : round,
+          }),
+        ],
+      }),
+    ]
+    if (state !== 'done') return
+    messages.push(
+      message({
+        author: 'orchestrator',
+        user: null,
+        created_at: at(10),
+        body: `They disagree on the default. ${pasted}\n\n[${longTitle}](https://example.com/tasks/1)`,
+      }),
+    )
+  }
+
   function long() {
     messages.push(message({ body: 'A'.repeat(20) + '…', length: 5000, truncated: true, created_at: at(11) }))
   }
@@ -336,5 +366,5 @@ export function createChat(user: Schemas['User']) {
     return null
   }
 
-  return { reset, fill, older, long, interrupted, refuse, addRules, route }
+  return { reset, fill, older, discuss, long, interrupted, refuse, addRules, route }
 }

@@ -176,6 +176,38 @@ test('without a message the page says what to do', async ({ page, request }) => 
   expect(await accessibilityFindings(page)).toEqual([])
 })
 
+test('a round of several models shows its state under the message and its answer', async ({
+  page,
+  request,
+}) => {
+  const came = page.getByRole('list', { name: 'What came of it' })
+  for (const [state, text] of [
+    ['proposed', 'Waits for you'],
+    ['running', 'Running'],
+    ['failed', 'Failed'],
+    ['taken_back', 'Taken back'],
+    ['done', 'Done'],
+  ]) {
+    await fill(request, `discuss=${state}`)
+    await page.goto('/en-US/chat')
+    await expect(came).toContainText('Ask several models')
+    await expect(came).toContainText(text!)
+    await expect(came.getByRole('link', { name: `#1 ${longTitle}` })).toBeVisible()
+  }
+  await expect(page.getByRole('link', { name: longTitle, exact: true })).toHaveAttribute(
+    'href',
+    'https://example.com/tasks/1',
+  )
+  await expect(page.getByText(pasted)).toBeVisible()
+  await expect(page.locator('img[src="x"]')).toHaveCount(0)
+  expect(await accessibilityFindings(page)).toEqual([])
+
+  await page.setViewportSize({ width: 360, height: 740 })
+  await page.goto('/de-DE/chat')
+  await expect(page.getByRole('list', { name: 'Was daraus wurde' })).toContainText('Fertig')
+  expect(await sideways(page)).toBe(0)
+})
+
 test('the notes show each turn and the change to the ones before', async ({ page, request }) => {
   await fill(request)
   await page.goto('/en-US/chat?view=notes')

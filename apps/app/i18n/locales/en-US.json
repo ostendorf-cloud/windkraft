@@ -2832,7 +2832,7 @@
         "sort_run": "Own choice for the small model",
         "sort_runHint": "It sorts your new messages.",
         "decide_run": "Own choice for the strong model",
-        "decide_runHint": "It takes every decision and every event.",
+        "decide_runHint": "It takes every decision and every event. When several models are asked, it writes the summary and the recommendation, also while the orchestrator is off.",
         "suggestion": "Suggested: {small} as the small model, {strong} as the strong one.",
         "useSuggestion": "Use the suggestion",
         "save": "Save models and limit"

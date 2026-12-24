@@ -2832,7 +2832,7 @@
         "sort_run": "Eigene Wahl für das kleine Modell",
         "sort_runHint": "Es sortiert deine neuen Nachrichten ein.",
         "decide_run": "Eigene Wahl für das starke Modell",
-        "decide_runHint": "Es trifft jede Entscheidung und bearbeitet jedes Ereignis.",
+        "decide_runHint": "Es trifft jede Entscheidung und bearbeitet jedes Ereignis. Werden mehrere Modelle gefragt, schreibt es die Zusammenfassung und die Empfehlung, auch wenn der Orchestrator aus ist.",
         "suggestion": "Vorschlag: {small} als kleines Modell, {strong} als starkes.",
         "useSuggestion": "Vorschlag übernehmen",
         "save": "Modelle und Limit speichern"
