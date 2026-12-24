@@ -64,6 +64,18 @@ class RunTest(unittest.TestCase):
         self.assertEqual(cluster.go(), 0)
         self.assertEqual(cluster.commands[-1], "docker rm --force --volumes c1")
 
+    def test_a_pull_that_fails_once_is_tried_again(self) -> None:
+        class Limited(Cluster):
+            def __call__(self, command: Sequence[str]) -> int:
+                first = not self.commands
+                super().__call__(command)
+                return 1 if first else 0
+
+        cluster = Limited()
+        self.assertEqual(cluster.go(), 0)
+        self.assertIn(" pull ", cluster.commands[0])
+        self.assertEqual(cluster.commands[0], cluster.commands[1])
+
     def test_the_namespace_is_restricted_before_the_install(self) -> None:
         cluster = Cluster()
         cluster.go()

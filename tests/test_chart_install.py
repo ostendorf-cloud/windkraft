@@ -12,6 +12,9 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import chart_install  # noqa: E402
 
 FIXTURE = (ROOT / "charts" / "windkraft" / "ci" / "postgres-fixture.yaml").read_text()
+TEST_IMAGE = chart_install.test_image_of(
+    (ROOT / "charts" / "windkraft" / "values.yaml").read_text()
+)
 
 
 class Recorder:
@@ -74,6 +77,47 @@ class SaveCommandTest(unittest.TestCase):
         )
 
 
+class TestImageTest(unittest.TestCase):
+    def test_reads_the_image_of_the_block(self) -> None:
+        cases = {
+            "with a digest": (
+                '  repository: org/tool\n  tag: "1.2"\n  digest: "sha256:ab"\n',
+                "docker.io/org/tool:1.2@sha256:ab",
+            ),
+            "with an empty digest": (
+                '  repository: org/tool\n  tag: "1.2"\n  digest: ""\n',
+                "docker.io/org/tool:1.2",
+            ),
+            "without an organization": (
+                "  repository: tool\n  tag: a\n",
+                "docker.io/tool:a",
+            ),
+            "with a registry": (
+                "  repository: ghcr.io/org/tool\n  tag: '1.2'\n",
+                "ghcr.io/org/tool:1.2",
+            ),
+            "with a port": ("  repository: host:5000/tool\n  tag: a\n", "host:5000/tool:a"),
+            "with localhost": ("  repository: localhost/tool\n  tag: a\n", "localhost/tool:a"),
+            "with comments": (
+                "  # tag: no\n  repository: org/tool\n\n# note\n  # -- Tag.\n  tag: a\n",
+                "docker.io/org/tool:a",
+            ),
+        }
+        for name, (block, image) in cases.items():
+            with self.subTest(name):
+                values = f"testImage:\n{block}other:\n  repository: wrong/image\n  tag: wrong\n"
+                self.assertEqual(chart_install.test_image_of(values), image)
+
+    def test_a_missing_repository_or_tag_is_an_error(self) -> None:
+        for values in (
+            "testImage:\n  repository: org/tool\nother:\n  tag: wrong\n",
+            'testImage:\n  tag: "1.2"\n',
+            "other:\n  repository: org/tool\n  tag: a\n",
+        ):
+            with self.subTest(values), self.assertRaisesRegex(ValueError, "repository and a tag"):
+                chart_install.test_image_of(values)
+
+
 class ClusterTest(unittest.TestCase):
     def test_k3s_is_pinned_by_tag_and_digest(self) -> None:
         self.assertRegex(
@@ -105,6 +149,15 @@ class InstallArgumentsTest(unittest.TestCase):
         self.assertIn("landing.imageRepository=localhost/windkraft-landing", joined)
         self.assertEqual(joined.count("imagePullPolicy=Never"), 4)
 
+    def test_points_helm_test_at_the_loaded_image(self) -> None:
+        arguments = chart_install.install_arguments()
+        for value in (
+            "testImage.repository=localhost/windkraft-ci-curl",
+            "testImage.tag=local",
+            "testImage.digest=",
+        ):
+            self.assertIn(value, arguments)
+
     def test_switches_on_what_production_has(self) -> None:
         joined = " ".join(chart_install.install_arguments())
         for part in ("networkPolicyEnabled=true", "ingressEnabled=true", "persistenceEnabled=true"):
@@ -129,8 +182,46 @@ class RunInstallTest(unittest.TestCase):
         flat = run.flat()
         imports = [i for i, c in enumerate(flat) if " images import " in c]
         install = next(i for i, c in enumerate(flat) if c.startswith("helm install"))
-        self.assertEqual(len(imports), 5)
+        self.assertEqual(len(imports), 6)
         self.assertTrue(all(i < install for i in imports))
+
+    def test_loads_the_image_of_helm_test_before_the_install(self) -> None:
+        run = Recorder()
+        run.go()
+        flat = run.flat()
+        pull = flat.index(f"docker pull {TEST_IMAGE}")
+        tag = flat.index(f"docker tag {TEST_IMAGE} localhost/windkraft-ci-curl:local")
+        imported = next(
+            i for i, c in enumerate(flat) if c.endswith("images import /tmp/windkraft-ci-curl.tar")
+        )
+        install = next(i for i, c in enumerate(flat) if c.startswith("helm install"))
+        self.assertTrue(pull < tag < imported < install)
+
+    def test_the_policy_probe_runs_the_postgresql_image(self) -> None:
+        run = Recorder()
+        run.go()
+        probe = next(c for c in run.commands if "policy-probe" in c)
+        self.assertEqual(probe[probe.index("--image") + 1], "localhost/windkraft-ci-postgres:local")
+
+    def test_a_pull_that_fails_once_is_tried_again(self) -> None:
+        class Limited(Recorder):
+            def __call__(self, command: Sequence[str]) -> int:
+                first = not self.commands
+                code = super().__call__(command)
+                return 1 if first else code
+
+        run = Limited()
+        self.assertEqual(run.go(), 0)
+        self.assertEqual(run.pauses, [2])
+        self.assertIn("pull", run.commands[0])
+        self.assertEqual(run.commands[0], run.commands[1])
+
+    def test_a_pull_that_always_fails_ends_before_the_cluster_starts(self) -> None:
+        run = Recorder(failing=TEST_IMAGE)
+        self.assertEqual(run.go(), 1)
+        self.assertEqual(run.flat().count(f"docker pull {TEST_IMAGE}"), 4)
+        self.assertEqual(run.pauses, [2, 2, 2])
+        self.assertFalse(any(c.startswith("docker run") for c in run.flat()))
 
     def test_installs_with_the_flags_that_make_the_hook_count(self) -> None:
         run = Recorder()
