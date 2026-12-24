@@ -128,3 +128,59 @@ WHERE project_id = @project_id AND state = 'done' AND released_in IS NULL
            AND (target_release IS NOT NULL
                 OR (pull_request_url IS NOT NULL
                     AND state_changed_at > sqlc.narg('previous_published_at')::timestamptz))));
+
+-- One row for each task whose target really changes. It runs before the update,
+-- while the tasks are locked.
+-- name: InsertReleaseMoves :exec
+INSERT INTO task_release_moves (task_id, from_release, to_release, user_id, by_orchestrator, reason)
+SELECT id, target_release, sqlc.narg('target_release')::text, sqlc.narg('user_id')::uuid,
+       @by_orchestrator::boolean, sqlc.narg('reason')::text
+FROM tasks
+WHERE id = ANY(@task_ids::uuid[]) AND target_release IS DISTINCT FROM sqlc.narg('target_release')::text
+ORDER BY id;
+
+-- "next" became a version: the moves stay with the release they belong to.
+-- name: RenameNextInReleaseMoves :exec
+UPDATE task_release_moves m
+SET from_release = CASE WHEN m.from_release = 'next' THEN @version::text ELSE m.from_release END,
+    to_release   = CASE WHEN m.to_release = 'next' THEN @version::text ELSE m.to_release END,
+    updated_at   = now()
+FROM tasks t
+WHERE t.id = m.task_id AND t.project_id = @project_id
+  AND (m.from_release = 'next' OR m.to_release = 'next');
+
+-- The newest move of each task away from the release, unless the task is
+-- canceled, planned for it again or contained in it.
+-- name: ListMovedOut :many
+SELECT m.task_id, m.created_at, m.user_id, m.by_orchestrator, m.reason,
+       u.github_login, u.name AS user_name, u.avatar_url
+FROM (
+    SELECT DISTINCT ON (x.task_id) x.task_id, x.write_order, x.created_at, x.user_id, x.by_orchestrator, x.reason
+    FROM task_release_moves x
+    JOIN tasks t ON t.id = x.task_id
+    WHERE t.project_id = @project_id AND x.from_release = @release::text
+      AND t.state <> 'canceled'
+      AND t.target_release IS DISTINCT FROM @release::text
+      AND t.released_in IS DISTINCT FROM @release::text
+    ORDER BY x.task_id, x.write_order DESC
+) m
+LEFT JOIN users u ON u.id = m.user_id
+ORDER BY m.write_order DESC
+LIMIT 50;
+
+-- What the orchestrator took out of a version and nobody planned again: the
+-- newest move of the task is its own, from this version to no release.
+-- name: ListTasksToPlanAgain :many
+SELECT t.id, t.number, t.title, m.reason
+FROM tasks t
+JOIN LATERAL (
+    SELECT x.from_release, x.to_release, x.by_orchestrator, x.reason
+    FROM task_release_moves x
+    WHERE x.task_id = t.id
+    ORDER BY x.write_order DESC
+    LIMIT 1
+) m ON true
+WHERE t.project_id = @project_id AND t.target_release IS NULL AND t.state NOT IN ('done', 'canceled')
+  AND m.by_orchestrator AND m.from_release = @version::text AND m.to_release IS NULL
+ORDER BY t.number
+LIMIT 50;

@@ -123,6 +123,7 @@ func notEmpty(c sqlcgen.CountDemoDataRow) []string {
 		{"orchestrator_authority", c.OrchestratorAuthority},
 		{"orchestrator_log", c.OrchestratorLog},
 		{"task_holds", c.TaskHolds},
+		{"task_release_moves", c.TaskReleaseMoves},
 	} {
 		if t.count > 0 {
 			out = append(out, t.name)

@@ -1015,6 +1015,19 @@ type TaskHold struct {
 	UpdatedAt      time.Time
 }
 
+type TaskReleaseMove struct {
+	ID             uuid.UUID
+	TaskID         uuid.UUID
+	FromRelease    *string
+	ToRelease      *string
+	UserID         *uuid.UUID
+	ByOrchestrator bool
+	Reason         *string
+	WriteOrder     int64
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+}
+
 type TaskReport struct {
 	TaskID     uuid.UUID
 	ReporterID uuid.UUID

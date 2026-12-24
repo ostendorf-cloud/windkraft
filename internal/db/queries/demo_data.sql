@@ -26,4 +26,5 @@ SELECT
   (SELECT count(*) FROM orchestrator) AS orchestrator,
   (SELECT count(*) FROM orchestrator_authority) AS orchestrator_authority,
   (SELECT count(*) FROM orchestrator_log) AS orchestrator_log,
-  (SELECT count(*) FROM task_holds) AS task_holds;
+  (SELECT count(*) FROM task_holds) AS task_holds,
+  (SELECT count(*) FROM task_release_moves) AS task_release_moves;

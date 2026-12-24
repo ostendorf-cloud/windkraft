@@ -55,7 +55,7 @@ func (h *Handlers) SetTargetRelease(ctx context.Context, req gen.SetTargetReleas
 	var items []gen.TaskSummary
 	err := h.svc.Do(ctx, func(tx *engine.Tx) error {
 		var err error
-		items, err = SetRelease(ctx, tx, req.Body.TaskIds, req.Body.TargetRelease)
+		items, err = SetRelease(ctx, tx, actorOf(ctx), req.Body.TaskIds, req.Body.TargetRelease, nil)
 		return err
 	})
 	if err != nil {
@@ -71,8 +71,12 @@ func SortedIDs(ids []uuid.UUID) []uuid.UUID {
 	return slices.Compact(out)
 }
 
-// SetRelease plans every named task for the release, or none.
-func SetRelease(ctx context.Context, tx *engine.Tx, taskIDs []uuid.UUID, release *string) ([]gen.TaskSummary, error) {
+// SetRelease plans every named task for the release, or none. It stores a move,
+// by actor and with the reason when there is one, for each task whose target
+// changes.
+func SetRelease(
+	ctx context.Context, tx *engine.Tx, actor engine.Actor, taskIDs []uuid.UUID, release, reason *string,
+) ([]gen.TaskSummary, error) {
 	ids := SortedIDs(taskIDs)
 	q := tx.Queries()
 	locked, err := q.LockTasksForRelease(ctx, ids)
@@ -81,6 +85,11 @@ func SetRelease(ctx context.Context, tx *engine.Tx, taskIDs []uuid.UUID, release
 	}
 	if len(locked) != len(ids) {
 		return nil, problem.ErrNotFound
+	}
+	if err := q.InsertReleaseMoves(ctx, sqlcgen.InsertReleaseMovesParams{
+		TaskIds: ids, TargetRelease: release, UserID: actor.UserID, ByOrchestrator: actor.Orchestrator, Reason: reason,
+	}); err != nil {
+		return nil, fmt.Errorf("store the moves: %w", err)
 	}
 	if err := q.SetTargetRelease(ctx, sqlcgen.SetTargetReleaseParams{TaskIds: ids, TargetRelease: release}); err != nil {
 		return nil, fmt.Errorf("set the target release: %w", err)
@@ -307,7 +316,7 @@ func releaseDetail(ctx context.Context, q *sqlcgen.Queries, project uuid.UUID, n
 	out := gen.ReleaseDetail{Release: name, Groups: gen.ReleaseGroups{
 		Done: []gen.TaskSummary{}, Late: []gen.TaskSummary{}, Running: []gen.TaskSummary{},
 		Waiting: []gen.TaskSummary{}, NotStarted: []gen.TaskSummary{},
-	}}
+	}, MovedOut: []gen.MovedOutTask{}}
 	if i := slices.IndexFunc(all, func(r gen.Release) bool { return r.Release == name }); i >= 0 {
 		out.PublishedAt, out.Counts = all[i].PublishedAt, all[i].Counts
 	}
@@ -333,7 +342,54 @@ func releaseDetail(ctx context.Context, q *sqlcgen.Queries, project uuid.UUID, n
 	if err := attachLinks(ctx, q, refs(g.Done, g.Late, g.Running, g.Waiting, g.NotStarted)...); err != nil {
 		return gen.ReleaseDetail{}, err
 	}
+	if out.MovedOut, err = movedOut(ctx, q, project, name); err != nil {
+		return gen.ReleaseDetail{}, err
+	}
 	return out, nil
+}
+
+// movedOut returns the tasks that were taken out of a release, newest move
+// first.
+func movedOut(ctx context.Context, q *sqlcgen.Queries, project uuid.UUID, release string) ([]gen.MovedOutTask, error) {
+	moves, err := q.ListMovedOut(ctx, sqlcgen.ListMovedOutParams{ProjectID: project, Release: release})
+	if err != nil {
+		return nil, fmt.Errorf("list the moved tasks: %w", err)
+	}
+	out := make([]gen.MovedOutTask, 0, len(moves))
+	if len(moves) == 0 {
+		return out, nil
+	}
+	ids := make([]uuid.UUID, len(moves))
+	for i, m := range moves {
+		ids[i] = m.TaskID
+	}
+	rows, err := q.ListTasksByIDs(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("list tasks: %w", err)
+	}
+	tasks := make(map[uuid.UUID]gen.TaskSummary, len(rows))
+	for _, r := range rows {
+		tasks[r.ID] = summary(r)
+	}
+	for _, m := range moves {
+		item := gen.MovedOutTask{
+			Task: tasks[m.TaskID], MovedAt: m.CreatedAt, Reason: m.Reason,
+			MovedBy: gen.TaskHoldAuthor{ByOrchestrator: m.ByOrchestrator},
+		}
+		if m.UserID != nil && m.GithubLogin != nil {
+			u := gen.User{Id: *m.UserID, GithubLogin: *m.GithubLogin, Name: m.UserName}
+			if m.AvatarUrl != nil {
+				u.AvatarUrl = *m.AvatarUrl
+			}
+			item.MovedBy.User = &u
+		}
+		out = append(out, item)
+	}
+	items := make([]*gen.TaskSummary, len(out))
+	for i := range out {
+		items[i] = &out[i].Task
+	}
+	return out, attachLinks(ctx, q, items...)
 }
 
 // GetRelease returns one release with its tasks.
@@ -360,12 +416,17 @@ func (h *Handlers) PublishRelease(ctx context.Context, req gen.PublishReleaseReq
 	}
 	var out gen.ReleaseDetail
 	err := h.svc.Do(ctx, func(tx *engine.Tx) error {
-		if err := publish(ctx, tx.Queries(), req.ProjectId, req.Release, given, time.Now()); err != nil {
+		added, err := publish(ctx, tx.Queries(), req.ProjectId, req.Release, given, time.Now())
+		if err != nil {
 			return err
+		}
+		if added {
+			if err := wakePublished(ctx, tx, req.ProjectId, req.Release); err != nil {
+				return err
+			}
 		}
 		pid := req.ProjectId
 		tx.Publish(events.Event{Kind: events.KindProject, ID: pid, ProjectID: &pid})
-		var err error
 		out, err = releaseDetail(ctx, tx.Queries(), pid, req.Release)
 		return err
 	})
@@ -375,35 +436,69 @@ func (h *Handlers) PublishRelease(ctx context.Context, req gen.PublishReleaseReq
 	return gen.PublishRelease200JSONResponse(out), nil
 }
 
-// publish runs inside one transaction. given is the time of the publication,
-// nil for now.
-func publish(ctx context.Context, q *sqlcgen.Queries, project uuid.UUID, version string, given *time.Time, now time.Time) error {
-	if given != nil && given.After(now) {
-		return problem.Invalid(problem.Field("published_at", gen.OutOfRange))
-	}
-	if _, err := q.GetProject(ctx, project); db.IsNoRows(err) {
-		return problem.ErrNotFound
-	} else if err != nil {
+// wakePublished tells the orchestrator that a version is published, with the
+// tasks it took out of it and has to plan again.
+func wakePublished(ctx context.Context, tx *engine.Tx, project uuid.UUID, version string) error {
+	q := tx.Queries()
+	p, err := q.GetProject(ctx, project)
+	if err != nil {
 		return fmt.Errorf("get project: %w", err)
 	}
+	rows, err := q.ListTasksToPlanAgain(ctx, sqlcgen.ListTasksToPlanAgainParams{ProjectID: project, Version: version})
+	if err != nil {
+		return fmt.Errorf("list the tasks to plan again: %w", err)
+	}
+	var text strings.Builder
+	fmt.Fprintf(&text, "Version %s of %s is published.", version, p.Name)
+	if len(rows) > 0 {
+		text.WriteString(" You took these tasks out of it, to plan them for next now:")
+	}
+	for _, r := range rows {
+		fmt.Fprintf(&text, " #%d %s (task %s)", r.Number, r.Title, r.ID)
+		if r.Reason != nil {
+			fmt.Fprintf(&text, ", taken out because: %s", *r.Reason)
+		}
+		text.WriteByte(';')
+	}
+	return tx.WakeOrchestrator(ctx, engine.WakeEvent{
+		Kind: engine.WakeReleasePublished, ProjectID: &project, Release: version,
+		Detail: strings.TrimSuffix(text.String(), ";"), Delay: engine.WakeWindow,
+	})
+}
+
+// publish runs inside one transaction. given is the time of the publication,
+// nil for now. It reports whether the version was not published before.
+func publish(
+	ctx context.Context, q *sqlcgen.Queries, project uuid.UUID, version string, given *time.Time, now time.Time,
+) (bool, error) {
+	if given != nil && given.After(now) {
+		return false, problem.Invalid(problem.Field("published_at", gen.OutOfRange))
+	}
+	if _, err := q.GetProject(ctx, project); db.IsNoRows(err) {
+		return false, problem.ErrNotFound
+	} else if err != nil {
+		return false, fmt.Errorf("get project: %w", err)
+	}
 	if err := q.LockReleasePublication(ctx, project.String()); err != nil {
-		return fmt.Errorf("lock the publication: %w", err)
+		return false, fmt.Errorf("lock the publication: %w", err)
 	}
 	published, err := q.ListPublishedReleases(ctx, project)
 	if err != nil {
-		return fmt.Errorf("list the published releases: %w", err)
+		return false, fmt.Errorf("list the published releases: %w", err)
 	}
 	if _, err := q.LockTasksForPublish(ctx, project); err != nil {
-		return fmt.Errorf("lock tasks: %w", err)
+		return false, fmt.Errorf("lock tasks: %w", err)
 	}
+	added := false
 	assign := sqlcgen.AssignReleasedInParams{ProjectID: project, Version: version}
 	if i := slices.IndexFunc(published, func(r sqlcgen.ListPublishedReleasesRow) bool { return r.Version == version }); i >= 0 {
 		// A repeat: only the tasks of this target.
 		if given != nil && !given.Equal(published[i].PublishedAt) {
-			return problem.InvalidState("The version was published at another time")
+			return false, problem.InvalidState("The version was published at another time")
 		}
 		assign.PublishedAt = published[i].PublishedAt
 	} else {
+		added = true
 		assign.PublishedAt = now.Truncate(time.Microsecond)
 		if given != nil {
 			assign.PublishedAt = *given
@@ -418,17 +513,22 @@ func publish(ctx context.Context, q *sqlcgen.Queries, project uuid.UUID, version
 		}
 		if assign.Newest {
 			if _, err := q.MoveNextToVersion(ctx, sqlcgen.MoveNextToVersionParams{ProjectID: project, Version: version}); err != nil {
-				return fmt.Errorf("move next to the version: %w", err)
+				return false, fmt.Errorf("move next to the version: %w", err)
+			}
+			if err := q.RenameNextInReleaseMoves(ctx, sqlcgen.RenameNextInReleaseMovesParams{
+				ProjectID: project, Version: version,
+			}); err != nil {
+				return false, fmt.Errorf("rename next in the moves: %w", err)
 			}
 		}
 		if err := q.InsertProjectRelease(ctx, sqlcgen.InsertProjectReleaseParams{
 			ProjectID: project, Version: version, PublishedAt: assign.PublishedAt,
 		}); err != nil {
-			return fmt.Errorf("insert the release: %w", err)
+			return false, fmt.Errorf("insert the release: %w", err)
 		}
 	}
 	if err := q.AssignReleasedIn(ctx, assign); err != nil {
-		return fmt.Errorf("assign the finished tasks: %w", err)
+		return false, fmt.Errorf("assign the finished tasks: %w", err)
 	}
-	return nil
+	return added, nil
 }

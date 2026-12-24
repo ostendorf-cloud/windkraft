@@ -505,7 +505,10 @@ export interface paths {
          * One release with its tasks
          * @description The counts and the first 50 tasks of each group, by priority. Canceled
          *     tasks do not count. A release that no task names and that was not
-         *     published is an empty release.
+         *     published is an empty release. `moved_out` holds what was taken out of
+         *     the release: the newest move of each task away from it, newest first, at
+         *     most 50, without canceled tasks and tasks that are planned for it again
+         *     or contained in it.
          */
         get: operations["getRelease"];
         put?: never;
@@ -540,7 +543,9 @@ export interface paths {
          *     target. A new highest version also takes the finished tasks with any
          *     target, and those without a target that have a pull request and were
          *     finished after the highest version published before. Unfinished tasks
-         *     keep their target.
+         *     keep their target. The stored moves out of and into `next` then name the
+         *     version, and the publication of a version that was not published wakes
+         *     the orchestrator.
          *
          *     A repeat without `published_at`, or with the same one, only assigns the
          *     finished tasks of this target. A repeat with another time is
@@ -4801,7 +4806,7 @@ export interface components {
             title: string;
             state: components["schemas"]["TaskState"];
         };
-        /** @description Who holds the task, a person or the orchestrator. */
+        /** @description Who holds or moved the task, a person or the orchestrator. */
         TaskHoldAuthor: {
             by_orchestrator: boolean;
             user?: components["schemas"]["User"];
@@ -5347,6 +5352,17 @@ export interface components {
         };
         ReleaseDetail: components["schemas"]["Release"] & {
             groups: components["schemas"]["ReleaseGroups"];
+            /** @description The newest move of each task that was taken out of this release, newest first. */
+            moved_out: components["schemas"]["MovedOutTask"][];
+        };
+        MovedOutTask: {
+            /** @description The task as it is now, with its target release of now. */
+            task: components["schemas"]["TaskSummary"];
+            /** Format: date-time */
+            moved_at: string;
+            moved_by: components["schemas"]["TaskHoldAuthor"];
+            /** @description Why it was moved. Only a move of the orchestrator has one. */
+            reason?: string;
         };
         /**
          * @description `running`, `done`, `failed` or `canceled`. A round fails with fewer than 2 answers or without a summary.

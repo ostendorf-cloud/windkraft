@@ -548,41 +548,50 @@ test.describe('the view Hold-ups', () => {
 })
 
 test.describe('the view Orchestrator', () => {
-  test('shows turns, decisions and answer times', async ({ page }) => {
-    await page.goto('/en-US/activity')
-    await page.getByRole('button', { name: 'Orchestrator', exact: true }).click()
-    await expect(page).toHaveURL(/view=orchestrator/)
-    const turns = page.getByTestId('orchestrator-turns')
-    await expect(turns.getByRole('row').filter({ hasText: 'Sort' })).toContainText('$0.84')
-    await expect(turns).toContainText('11 of 13 runs reported usage')
-    await expect(turns.getByRole('row').filter({ hasText: 'Outside session' })).toContainText('Not recorded')
-    const decisions = page.getByTestId('orchestrator-decisions')
-    const tasks = decisions.getByRole('row').filter({ hasText: 'Create and change tasks' })
-    await expect(tasks).toContainText('Authority now: Alone')
-    await expect(tasks.getByRole('cell')).toHaveText([
-      /Create and change tasks/,
-      /10$/,
-      /0$/,
-      /0$/,
-      /0$/,
-      /2$/,
-    ])
-    await expect(decisions.getByRole('row').filter({ hasText: 'Total' }).getByRole('cell')).toHaveText([
-      'Total',
-      /10$/,
-      /3$/,
-      /4$/,
-      /1$/,
-      /2$/,
-    ])
-    const answers = page.getByTestId('orchestrator-answers')
-    await expect(answers.getByRole('row').filter({ hasText: 'Questions in the chat' })).toContainText(
-      'No answer',
-    )
-    await expect(answers.getByRole('row').filter({ hasText: 'Tasks passed on' })).toContainText('1h')
-    expect(await accessibilityFindings(page)).toEqual([])
-    await decisions.getByRole('link', { name: 'Change the authority' }).click()
-    await expect(page).toHaveURL(/\/settings#orchestrator-authority$/)
+  test.describe('with a link to the settings', () => {
+    // 404: the settings page asks for a webhook the person does not have yet.
+    test.use({ allowStatuses: [404] })
+
+    test('shows turns, decisions and answer times', async ({ page }) => {
+      await page.goto('/en-US/activity')
+      await page.getByRole('button', { name: 'Orchestrator', exact: true }).click()
+      await expect(page).toHaveURL(/view=orchestrator/)
+      const turns = page.getByTestId('orchestrator-turns')
+      await expect(turns.getByRole('row').filter({ hasText: 'Sort' })).toContainText('$0.84')
+      await expect(turns).toContainText('11 of 13 runs reported usage')
+      await expect(turns.getByRole('row').filter({ hasText: 'Outside session' })).toContainText(
+        'Not recorded',
+      )
+      const decisions = page.getByTestId('orchestrator-decisions')
+      const tasks = decisions.getByRole('row').filter({ hasText: 'Create and change tasks' })
+      await expect(tasks).toContainText('Authority now: Alone')
+      await expect(tasks.getByRole('cell')).toHaveText([
+        /Create and change tasks/,
+        /10$/,
+        /0$/,
+        /0$/,
+        /0$/,
+        /2$/,
+      ])
+      await expect(decisions.getByRole('row').filter({ hasText: 'Total' }).getByRole('cell')).toHaveText([
+        'Total',
+        /10$/,
+        /3$/,
+        /4$/,
+        /1$/,
+        /2$/,
+      ])
+      const answers = page.getByTestId('orchestrator-answers')
+      await expect(answers.getByRole('row').filter({ hasText: 'Questions in the chat' })).toContainText(
+        'No answer',
+      )
+      await expect(answers.getByRole('row').filter({ hasText: 'Tasks passed on' })).toContainText('1h')
+      expect(await accessibilityFindings(page)).toEqual([])
+      await decisions.getByRole('link', { name: 'Change the authority' }).click()
+      await expect(page).toHaveURL(/\/settings#orchestrator-authority$/)
+      // Waits for the webhook, so its 404 is logged while the test still listens, on every run.
+      await expect(page.getByRole('button', { name: 'Save address' })).toBeVisible()
+    })
   })
 
   test('says so when the range has nothing', async ({ page }) => {

@@ -343,6 +343,10 @@ UPDATE tasks SET target_release = '0.9.0', released_in = '0.8.0' WHERE id = pg_t
 UPDATE tasks SET target_release = '0.8.0' WHERE id = pg_temp.u(312);
 UPDATE tasks SET target_release = '0.9.0' WHERE id IN (pg_temp.u(301), pg_temp.u(306), pg_temp.u(308), pg_temp.u(310), pg_temp.u(327));
 UPDATE tasks SET target_release = 'next' WHERE id IN (pg_temp.u(304), pg_temp.u(307));
+-- Both were planned for 0.9.0 first. Only the move of the orchestrator has a reason.
+INSERT INTO task_release_moves (task_id, from_release, to_release, user_id, by_orchestrator, reason, created_at) VALUES
+(pg_temp.u(304), '0.9.0', 'next', pg_temp.u(101), false, NULL, pg_temp.ago(60*30)),
+(pg_temp.u(307), '0.9.0', 'next', NULL, true, 'The research is not finished, and it held the release back.', pg_temp.ago(60*20));
 
 -- The orchestrator is off, so every waiting task needs a person. One was passed on before it was switched off.
 UPDATE tasks SET passed_on_reason = 'The agent cannot read the repository of the map data. Only a person can grant the access.', person_reason = 'passed_on' WHERE id = pg_temp.u(319);

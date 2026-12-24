@@ -19,7 +19,14 @@ func releaseFake(t *testing.T) (*fakeServer, map[string]string) {
 	planned, shipped := "0.10.0", "0.9.0"
 	task := summary(42, task42, "Ship it")
 	task.TargetRelease, task.ReleasedIn = &planned, &shipped
+	later, dropped, why := "next", summary(7, task42, "Later"), "too\nlarge"
+	moved := summary(8, task42, "Moved on")
+	moved.TargetRelease = &later
 	detail := gen.ReleaseDetail{
+		MovedOut: []gen.MovedOutTask{
+			{Task: moved, MovedAt: created, MovedBy: gen.TaskHoldAuthor{ByOrchestrator: true}, Reason: &why},
+			{Task: dropped, MovedAt: created, MovedBy: gen.TaskHoldAuthor{User: &gen.User{GithubLogin: "octocat"}}},
+		},
 		Release: "0.9.0", PublishedAt: &created, Counts: gen.ReleaseCounts{Done: 1, Waiting: 2},
 		Groups: gen.ReleaseGroups{Done: []gen.TaskSummary{task}, Waiting: []gen.TaskSummary{summary(3, task42, "Open")}},
 	}
@@ -72,7 +79,10 @@ func TestReleasesCommands(t *testing.T) {
 		{
 			name: "show drops the v", args: []string{"releases", "show", "--project", "shop-api", "v0.9.0"},
 			method: http.MethodGet, path: "/releases/0.9.0",
-			want: []string{"1 of 3 done", "published 2026-12-19T10:00:00Z", "not checked against the tag", "0.9.0 (planned 0.10.0)", "Waiting (2)", "showing 1 of 2"},
+			want: []string{
+				"1 of 3 done", "published 2026-12-19T10:00:00Z", "not checked against the tag", "0.9.0 (planned 0.10.0)", "Waiting (2)", "showing 1 of 2",
+				"Moved out (2)", "orchestrator", "too large", "octocat", "no reason recorded",
+			},
 		},
 		{
 			name: "publish now", args: []string{"releases", "publish", "--project", "shop-api", "v0.9.0"},
@@ -166,5 +176,18 @@ func TestReleasesListJSON(t *testing.T) {
 	}
 	if res := run(t, env, "", "releases", "list", "-o", "json"); strings.TrimSpace(res.out) != "[]" {
 		t.Errorf("no releases = %q", res.out)
+	}
+}
+
+func TestReleasesShowJSONHasWhatWasMovedOut(t *testing.T) {
+	t.Parallel()
+	_, env := releaseFake(t)
+	res := run(t, env, "", "releases", "show", "--project", "shop-api", "0.9.0", "-o", "json")
+	var out gen.ReleaseDetail
+	if err := json.Unmarshal([]byte(res.out), &out); err != nil || res.code != 0 {
+		t.Fatalf("code %d: %v: %s%s", res.code, err, res.out, res.errOut)
+	}
+	if len(out.MovedOut) != 2 || out.MovedOut[0].Task.Number != 8 || out.MovedOut[1].Reason != nil {
+		t.Errorf("moved_out = %+v", out.MovedOut)
 	}
 }

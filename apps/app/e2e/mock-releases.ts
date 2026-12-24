@@ -38,7 +38,7 @@ export function releaseDetail(
     waiting: groups.waiting.length,
     not_started: groups.not_started.length,
   }
-  return { release, published_at: at, counts, groups }
+  return { release, published_at: at, counts, groups, moved_out: [] }
 }
 
 export function releaseList(
@@ -54,7 +54,11 @@ export function releaseList(
   const order = (a: string, b: string) =>
     a === 'next' ? -1 : b === 'next' ? 1 : b.localeCompare(a, undefined, { numeric: true })
   const items = [...names].sort(order).map((name) => {
-    const { groups: _groups, ...release } = releaseDetail(tasks, published, name, summary)
+    const {
+      groups: _groups,
+      moved_out: _movedOut,
+      ...release
+    } = releaseDetail(tasks, published, name, summary)
     return release
   })
   return { items, next_cursor: null }

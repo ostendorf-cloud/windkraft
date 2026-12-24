@@ -60,7 +60,12 @@ func TestATokenPlansAndPublishesARelease(t *testing.T) {
 	if _, err := c.SetTargetRelease(ctx, []uuid.UUID{planned.Id, later.Id}, nil); err != nil {
 		t.Fatalf("clear: %v", err)
 	}
-	if shown, err := c.GetRelease(ctx, w.project.Id, version); err != nil || shown.Counts.NotStarted != 0 {
+	shown, err = c.GetRelease(ctx, w.project.Id, version)
+	if err != nil || shown.Counts.NotStarted != 0 {
 		t.Errorf("after taking the tasks out = %+v, %v", shown, err)
+	}
+	// "next" became the version, so both stand as moved out of it.
+	if len(shown.MovedOut) != 2 || shown.MovedOut[0].MovedBy.User == nil || shown.MovedOut[0].Reason != nil {
+		t.Errorf("moved_out = %+v", shown.MovedOut)
 	}
 }

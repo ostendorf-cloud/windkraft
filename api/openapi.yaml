@@ -844,7 +844,10 @@ paths:
       description: |
         The counts and the first 50 tasks of each group, by priority. Canceled
         tasks do not count. A release that no task names and that was not
-        published is an empty release.
+        published is an empty release. `moved_out` holds what was taken out of
+        the release: the newest move of each task away from it, newest first, at
+        most 50, without canceled tasks and tasks that are planned for it again
+        or contained in it.
       security:
         - session: []
         - token: []
@@ -879,7 +882,9 @@ paths:
         target. A new highest version also takes the finished tasks with any
         target, and those without a target that have a pull request and were
         finished after the highest version published before. Unfinished tasks
-        keep their target.
+        keep their target. The stored moves out of and into `next` then name the
+        version, and the publication of a version that was not published wakes
+        the orchestrator.
 
         A repeat without `published_at`, or with the same one, only assigns the
         finished tasks of this target. A repeat with another time is
@@ -6382,7 +6387,7 @@ components:
         state: { $ref: "#/components/schemas/TaskState" }
     TaskHoldAuthor:
       type: object
-      description: Who holds the task, a person or the orchestrator.
+      description: Who holds or moved the task, a person or the orchestrator.
       required: [by_orchestrator]
       properties:
         by_orchestrator: { type: boolean }
@@ -7104,9 +7109,27 @@ components:
       allOf:
         - { $ref: "#/components/schemas/Release" }
         - type: object
-          required: [groups]
+          required: [groups, moved_out]
           properties:
             groups: { $ref: "#/components/schemas/ReleaseGroups" }
+            moved_out:
+              type: array
+              maxItems: 50
+              description: The newest move of each task that was taken out of this release, newest first.
+              items: { $ref: "#/components/schemas/MovedOutTask" }
+    MovedOutTask:
+      type: object
+      required: [task, moved_at, moved_by]
+      properties:
+        task:
+          allOf:
+            - { $ref: "#/components/schemas/TaskSummary" }
+          description: The task as it is now, with its target release of now.
+        moved_at: { type: string, format: date-time }
+        moved_by: { $ref: "#/components/schemas/TaskHoldAuthor" }
+        reason:
+          type: string
+          description: Why it was moved. Only a move of the orchestrator has one.
 
     OpinionRoundState:
       type: string

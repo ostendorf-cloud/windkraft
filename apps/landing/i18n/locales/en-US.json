@@ -107,7 +107,7 @@
     "intro": "A small core. Everything else is steps in your workflow.",
     "conversation": {
       "title": "One conversation",
-      "text": "You write what should happen in one place. An orchestrator, off until you switch it on, starts the work and watches it within limits you set. Every action it takes in windkraft is logged with its reason. You can ask it to discuss a task with several models, and it answers in the conversation. In windkraft, approving a concept and publishing a release stay with you."
+      "text": "You write what should happen in one place. An orchestrator, off until you switch it on, starts the work and watches it within limits you set. It says when a release is ready to approve, or what holds it back. Every action it takes in windkraft is logged with its reason. You can ask it to discuss a task with several models, and it answers in the conversation. In windkraft, approving a concept and publishing a release stay with you."
     },
     "workflows": {
       "title": "Your own steps",
