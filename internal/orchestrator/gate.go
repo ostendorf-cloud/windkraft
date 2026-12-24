@@ -69,6 +69,9 @@ type Action struct {
 	Reason     string
 	// Source is how the orchestrator reached the server.
 	Source gen.OrchestratorLogEntrySource
+	// MessageID is the message a session outside says it answers. The action
+	// shows under it.
+	MessageID *uuid.UUID
 	// StoredID is the stored action of a turn. Perform updates it in the
 	// transaction of the log and skips one that is not pending any more.
 	StoredID *uuid.UUID
@@ -154,6 +157,11 @@ func (g *Gate) Perform(ctx context.Context, a Action) (Result, error) {
 		if err := lockStored(ctx, q, a); err != nil {
 			return err
 		}
+		// Before the plan: nothing is performed for a message that is none.
+		delivery, err := deliveryOf(ctx, q, a.MessageID)
+		if err != nil {
+			return err
+		}
 		p, err := g.plan(ctx, tx, a)
 		if err != nil {
 			return err
@@ -177,6 +185,9 @@ func (g *Gate) Perform(ctx context.Context, a Action) (Result, error) {
 				return err
 			}
 			res = Result{Status: http.StatusAccepted, Body: got, EntryID: id}
+			if err := underMessage(ctx, tx, delivery, a, gen.ActionProposed, "", id, p.taskID); err != nil {
+				return err
+			}
 			return settleStored(ctx, tx, a, gen.ActionProposed, "", &id, p.taskID)
 		case gen.AuthorityAlone:
 		}
@@ -194,6 +205,9 @@ func (g *Gate) Perform(ctx context.Context, a Action) (Result, error) {
 		}
 		after = done
 		res = Result{Status: done.status, Body: done.body, EntryID: id}
+		if err := underMessage(ctx, tx, delivery, a, gen.ActionDone, "", id, e.taskID); err != nil {
+			return err
+		}
 		return settleStored(ctx, tx, a, gen.ActionDone, "", &id, e.taskID)
 	})
 	if errors.Is(err, errRefused) {
@@ -203,6 +217,13 @@ func (g *Gate) Perform(ctx context.Context, a Action) (Result, error) {
 			}
 			id, err := write(ctx, tx, *refused)
 			if err != nil {
+				return err
+			}
+			delivery, err := deliveryOf(ctx, tx.Queries(), a.MessageID)
+			if err != nil {
+				return err
+			}
+			if err := underMessage(ctx, tx, delivery, a, gen.ActionRefused, errNever.Detail, id, refused.taskID); err != nil {
 				return err
 			}
 			return settleStored(ctx, tx, a, gen.ActionRefused, errNever.Detail, &id, refused.taskID)
@@ -225,6 +246,65 @@ func (g *Gate) Perform(ctx context.Context, a Action) (Result, error) {
 		}
 	}
 	return res, nil
+}
+
+// messageHeader names the message a session outside answers.
+const messageHeader = "Windkraft-Message"
+
+// errNotDelivered refuses a message header that names no message a session
+// outside got.
+func errNotDelivered() error {
+	return problem.Invalid(problem.FieldWithDetail(messageHeader, gen.InvalidFormat,
+		"Name a message of a person that was delivered to a session outside."))
+}
+
+// deliveryOf returns the turn from outside that delivered the message last, or
+// nil without a message.
+func deliveryOf(ctx context.Context, q *sqlcgen.Queries, message *uuid.UUID) (*uuid.UUID, error) {
+	if message == nil {
+		return nil, nil
+	}
+	turn, err := q.GetDeliveryOfMessage(ctx, message)
+	if db.IsNoRows(err) {
+		return nil, errNotDelivered()
+	}
+	if err != nil {
+		return nil, fmt.Errorf("find the delivery of the message: %w", err)
+	}
+	return &turn, nil
+}
+
+// underMessage stores the action of a session outside under the message it
+// named, in the transaction of the entry of the log.
+func underMessage(ctx context.Context, tx *engine.Tx, turn *uuid.UUID, a Action, state gen.OrchestratorActionState,
+	detail string, entry uuid.UUID, taskID *uuid.UUID,
+) error {
+	if turn == nil {
+		return nil
+	}
+	q := tx.Queries()
+	// Held, so two actions do not take the same position.
+	if _, err := q.GetOrchestratorTurnForUpdate(ctx, *turn); err != nil {
+		return fmt.Errorf("lock turn: %w", err)
+	}
+	raw, err := json.Marshal(gen.OrchestratorTurnAction{
+		Operation: a.Operation, Reason: a.Reason, MessageId: a.MessageID, TaskId: a.TaskID,
+		WorkflowId: a.WorkflowID, RunId: a.RunID, RuleId: a.RuleID,
+	})
+	if err != nil {
+		return fmt.Errorf("store an action: %w", err)
+	}
+	p := sqlcgen.AddDeliveryActionParams{
+		TurnID: *turn, MessageID: *a.MessageID, Action: raw, State: string(state), EntryID: entry, TaskID: taskID,
+	}
+	if detail != "" {
+		p.Detail = &detail
+	}
+	if err := q.AddDeliveryAction(ctx, p); err != nil {
+		return fmt.Errorf("store an action: %w", err)
+	}
+	tx.Publish(events.Event{Kind: events.KindOrchestrator, ID: *turn})
+	return nil
 }
 
 // errSettled says that a stored action was performed or dropped already.

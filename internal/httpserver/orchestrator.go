@@ -20,6 +20,9 @@ import (
 // reasonHeader says why the orchestrator does something.
 const reasonHeader = "Windkraft-Log-Reason"
 
+// messageHeader names the message an action of the orchestrator answers.
+const messageHeader = "Windkraft-Message"
+
 // Orchestrator is the gate of the orchestrator as the router needs it.
 type Orchestrator interface {
 	// Authenticate returns auth.ErrUnauthenticated for a token that is not
@@ -27,7 +30,7 @@ type Orchestrator interface {
 	Authenticate(ctx context.Context, token string) error
 	// Handle performs a writing request, given as the request object of the
 	// generated server. It returns the status and body of the answer.
-	Handle(ctx context.Context, request any, reason string) (int, any, error)
+	Handle(ctx context.Context, request any, reason, message string) (int, any, error)
 }
 
 // orchestratorReadRoutes lists the routes the token of the orchestrator reads:
@@ -39,7 +42,8 @@ var orchestratorReadRoutes = func() map[string]bool {
 		"/tasks/{task_id}/usage", "/usage", "/usage/series", "/budgets", "/provider-accounts", "/run-blockers",
 		"/inbox/done", "/runs/{run_id}/recording", "/runs/activity", "/runs/endings", "/activity/today",
 		"/activity/tasks", "/activity/resources", "/activity/reading", "/orchestrator", "/orchestrator/log",
-		"/tasks/{task_id}/opinions",
+		"/tasks/{task_id}/opinions", "/orchestrator/messages", "/orchestrator/messages/{message_id}",
+		"/orchestrator/turns", "/orchestrator/rules", "/orchestrator/brief",
 	} {
 		out["GET "+apiBasePath+path] = true
 	}
@@ -49,15 +53,11 @@ var orchestratorReadRoutes = func() map[string]bool {
 }()
 
 // orchestratorTurnReadRoutes lists the routes the read token of a turn of the
-// orchestrator reads: those of its own token and the conversation. The notes and
-// messages are closed to the token of a session outside and to every other run.
+// orchestrator reads: those of its own token except the brief of a session
+// outside. The conversation is closed to every other run.
 var orchestratorTurnReadRoutes = func() map[string]bool {
 	out := maps.Clone(orchestratorReadRoutes)
-	for _, path := range []string{
-		"/orchestrator/messages", "/orchestrator/messages/{message_id}", "/orchestrator/turns", "/orchestrator/rules",
-	} {
-		out["GET "+apiBasePath+path] = true
-	}
+	delete(out, "GET "+apiBasePath+"/orchestrator/brief")
 	return out
 }()
 
@@ -82,6 +82,27 @@ var orchestratorWriteRoutes = map[string]bool{
 	"POST " + apiBasePath + "/runs/{run_id}/stop":           true,
 	"PUT " + apiBasePath + "/workflows/{workflow_id}":       true,
 	"PUT " + apiBasePath + "/budgets":                       true,
+	// A rule of the orchestrator is a proposal that a person accepts.
+	"POST " + apiBasePath + "/orchestrator/rules":            true,
+	"PATCH " + apiBasePath + "/orchestrator/rules/{rule_id}": true,
+}
+
+// orchestratorTurnRoutes are what a session outside writes into the
+// conversation with its open turn. Only the token of the orchestrator calls
+// them, and they reach their own handler instead of the gate.
+var orchestratorTurnRoutes = map[string]bool{
+	"POST " + apiBasePath + "/orchestrator/turns":                                         true,
+	"POST " + apiBasePath + "/orchestrator/turns/{turn_id}/message":                       true,
+	"PUT " + apiBasePath + "/orchestrator/turns/{turn_id}/notes":                          true,
+	"POST " + apiBasePath + "/orchestrator/turns/{turn_id}/times":                         true,
+	"DELETE " + apiBasePath + "/orchestrator/turns/{turn_id}/times/{time_id}":             true,
+	"POST " + apiBasePath + "/orchestrator/turns/{turn_id}/questions/{question_id}/close": true,
+}
+
+// orchestratorTurnOperations are the operations of orchestratorTurnRoutes.
+var orchestratorTurnOperations = map[string]bool{
+	"TakeOrchestratorTurn": true, "WriteOrchestratorMessage": true, "SaveOrchestratorNotes": true,
+	"SetOrchestratorTime": true, "DropOrchestratorTime": true, "CloseOrchestratorQuestion": true,
 }
 
 // orchestratorPersonRoutes are what a person does with the orchestrator. They
@@ -128,15 +149,15 @@ func serveOrchestrator(w http.ResponseWriter, r *http.Request, next http.Handler
 	}
 	read := r.Method == http.MethodGet || r.Method == http.MethodHead
 	switch {
-	case orchestratorPersonRoutes[pattern]:
-		WriteProblem(w, r, ErrSessionRequired)
-		return
-	case read && orchestratorReadRoutes[pattern]:
-	case !read && orchestratorWriteRoutes[pattern]:
+	case !read && (orchestratorWriteRoutes[pattern] || orchestratorTurnRoutes[pattern]):
 		if err := orchestrator.CheckReason(r.Header.Get(reasonHeader)); err != nil {
 			WriteProblem(w, r, err)
 			return
 		}
+	case orchestratorPersonRoutes[pattern]:
+		WriteProblem(w, r, ErrSessionRequired)
+		return
+	case read && orchestratorReadRoutes[pattern]:
 	default:
 		WriteProblem(w, r, ErrForbidden)
 		return
@@ -147,15 +168,15 @@ func serveOrchestrator(w http.ResponseWriter, r *http.Request, next http.Handler
 // orchestratorWrites hands every writing operation of the orchestrator to the
 // gate, so it never reaches the handler of a person.
 func orchestratorWrites(orch Orchestrator) gen.StrictMiddlewareFunc {
-	return func(next gen.StrictHandlerFunc, _ string) gen.StrictHandlerFunc {
+	return func(next gen.StrictHandlerFunc, operation string) gen.StrictHandlerFunc {
 		return func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-			if !auth.IsOrchestrator(ctx) || r.Method == http.MethodGet || r.Method == http.MethodHead {
+			if !auth.IsOrchestrator(ctx) || r.Method == http.MethodGet || r.Method == http.MethodHead || orchestratorTurnOperations[operation] {
 				return next(ctx, w, r, request)
 			}
 			if orch == nil {
 				return nil, ErrForbidden
 			}
-			status, body, err := orch.Handle(ctx, request, r.Header.Get(reasonHeader))
+			status, body, err := orch.Handle(ctx, request, r.Header.Get(reasonHeader), r.Header.Get(messageHeader))
 			if err != nil {
 				return nil, err
 			}

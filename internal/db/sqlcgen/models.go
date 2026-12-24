@@ -435,6 +435,8 @@ type Orchestrator struct {
 	SortRun           []byte
 	DecideRun         []byte
 	DailyLimitMicros  *int64
+	WaitID            *uuid.UUID
+	WaitSeenAt        *time.Time
 }
 
 type OrchestratorAuthority struct {
@@ -564,18 +566,21 @@ type OrchestratorTime struct {
 }
 
 type OrchestratorTurn struct {
-	ID            uuid.UUID
-	WriteOrder    int64
-	Stage         string
-	State         string
-	RunID         *uuid.UUID
-	Attempts      int32
-	Comment       *string
-	FailureDetail *string
-	BriefBytes    *int32
-	Notes         []byte
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
+	ID              uuid.UUID
+	WriteOrder      int64
+	Stage           string
+	State           string
+	RunID           *uuid.UUID
+	Attempts        int32
+	Comment         *string
+	FailureDetail   *string
+	BriefBytes      *int32
+	Notes           []byte
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	Source          string
+	WaitID          *uuid.UUID
+	InterruptedFrom *uuid.UUID
 }
 
 type OrchestratorTurnAction struct {

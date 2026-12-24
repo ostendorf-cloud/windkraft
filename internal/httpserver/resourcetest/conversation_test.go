@@ -465,31 +465,23 @@ func TestWhoReadsAndWritesTheConversation(t *testing.T) {
 			t.Errorf("the turn writes %s: %d %s", path, rec.Code, rec.Body)
 		}
 	}
+	// A session outside works with the same conversation, so it reads it and
+	// what failed. It writes a message with its turn only, and never into a run.
 	e.mode("off")
 	outside := e.orchestratorToken()
-	for _, path := range append(reads[:3], "/runs/"+start.RunID.String()+"/recording") {
-		expectProblem(t, e.asToken(outside, http.MethodGet, path, "", nil), http.StatusForbidden, gen.Forbidden)
-	}
-	expectProblem(t, e.asToken(outside, http.MethodPost, "/orchestrator/rules", "why", map[string]any{"text": "x"}), http.StatusForbidden, gen.SessionRequired)
-	expectProblem(t, e.asToken(outside, http.MethodPost, "/orchestrator/messages", "why", map[string]any{"body": "x"}), http.StatusForbidden, gen.Forbidden)
-
-	// What failed says what a turn was about, so the token of an outside
-	// session learns that it failed and nothing of it.
-	e.mode("external")
-	outside = e.orchestratorToken()
-	e.exec("UPDATE orchestrator_events SET state = 'failed', detail = 'WHAT-A-PERSON-WROTE'")
-	e.exec("UPDATE orchestrator_turns SET state = 'failed', failure_detail = 'WHAT-THE-TURN-SAID'")
-	whole := e.do(http.MethodGet, "/orchestrator", nil).Body.String()
-	for _, secret := range []string{"WHAT-A-PERSON-WROTE", "WHAT-THE-TURN-SAID"} {
-		if !strings.Contains(whole, secret) {
-			t.Fatalf("a person does not see %s: %s", secret, whole)
+	for _, path := range reads {
+		if rec := e.asToken(outside, http.MethodGet, path, "", nil); rec.Code != http.StatusOK {
+			t.Errorf("the session reads %s: %d %s", path, rec.Code, rec.Body)
 		}
 	}
-	got := decode[gen.Orchestrator](t, e.asToken(outside, http.MethodGet, "/orchestrator", "", nil), http.StatusOK)
-	if len(got.FailedEvents) == 0 || got.LastFailure == nil {
-		t.Fatalf("state = %+v", got)
-	}
-	if body := e.asToken(outside, http.MethodGet, "/orchestrator", "", nil).Body.String(); strings.Contains(body, "WHAT-") {
-		t.Errorf("the outside session reads the details: %s", body)
+	expectProblem(t, e.asToken(outside, http.MethodGet, "/runs/"+start.RunID.String()+"/recording", "", nil), http.StatusForbidden, gen.Forbidden)
+	expectProblem(t, e.asToken(outside, http.MethodPost, "/orchestrator/messages", "why", map[string]any{"body": "x"}), http.StatusForbidden, gen.Forbidden)
+	e.exec("UPDATE orchestrator_events SET state = 'failed', detail = 'WHAT-A-PERSON-WROTE'")
+	e.exec("UPDATE orchestrator_turns SET state = 'failed', failure_detail = 'WHAT-THE-TURN-SAID'")
+	body := e.asToken(outside, http.MethodGet, "/orchestrator", "", nil).Body.String()
+	for _, detail := range []string{"WHAT-A-PERSON-WROTE", "WHAT-THE-TURN-SAID"} {
+		if !strings.Contains(body, detail) {
+			t.Errorf("the session does not see %s: %s", detail, body)
+		}
 	}
 }

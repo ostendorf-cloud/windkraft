@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 
+	"github.com/google/uuid"
+
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
 	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
@@ -19,14 +21,21 @@ func budgetError(err error) error {
 }
 
 // Handle performs the writing request of an external session: the request
-// object of the generated server, with the reason of the header. A request
-// the table does not name is refused and writes no entry.
-func (g *Gate) Handle(ctx context.Context, request any, reason string) (status int, body any, err error) {
+// object of the generated server, with the reason and the message of the
+// headers. A request the table does not name is refused and writes no entry.
+func (g *Gate) Handle(ctx context.Context, request any, reason, message string) (status int, body any, err error) {
 	a, ok := actionOf(request)
 	if !ok {
 		return 0, nil, closed("This route is closed to the orchestrator.")
 	}
 	a.Reason, a.Source = reason, gen.SourceExternal
+	if message != "" {
+		id, err := uuid.Parse(message)
+		if err != nil {
+			return 0, nil, errNotDelivered()
+		}
+		a.MessageID = &id
+	}
 	res, err := g.Perform(ctx, a)
 	if err != nil {
 		return 0, nil, err
@@ -73,6 +82,10 @@ func actionOf(request any) (Action, bool) {
 		return Action{Operation: opRequestOpinions, TaskID: &r.TaskId, Body: deref(r.Body)}, true
 	case gen.ReplaceBudgetsRequestObject:
 		return Action{Operation: opReplaceBudgets, Body: deref(r.Body)}, true
+	case gen.CreateOrchestratorRuleRequestObject:
+		return Action{Operation: opCreateRule, Body: deref(r.Body)}, true
+	case gen.UpdateOrchestratorRuleRequestObject:
+		return Action{Operation: opUpdateRule, RuleID: &r.RuleId, Body: deref(r.Body)}, true
 	}
 	return Action{}, false
 }

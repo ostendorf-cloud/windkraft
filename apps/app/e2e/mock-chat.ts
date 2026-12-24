@@ -166,6 +166,7 @@ export function createChat(user: Schemas['User']) {
     })
     const turn = (n: number, extra: Partial<Schemas['OrchestratorTurn']>): Schemas['OrchestratorTurn'] => ({
       id: mid(n),
+      source: 'built_in',
       stage: 'decide',
       state: 'done',
       run_id: null,

@@ -1000,6 +1000,7 @@ paths:
         - orchestrator: []
       parameters:
         - { $ref: "#/components/parameters/OrchestratorReason" }
+        - { $ref: "#/components/parameters/OrchestratorAnsweredMessage" }
       requestBody:
         required: true
         content:
@@ -1708,6 +1709,7 @@ paths:
         - orchestrator: []
       parameters:
         - { $ref: "#/components/parameters/OrchestratorReason" }
+        - { $ref: "#/components/parameters/OrchestratorAnsweredMessage" }
       requestBody:
         required: true
         content:
@@ -1771,6 +1773,7 @@ paths:
         - orchestrator: []
       parameters:
         - { $ref: "#/components/parameters/OrchestratorReason" }
+        - { $ref: "#/components/parameters/OrchestratorAnsweredMessage" }
       requestBody:
         required: true
         content:
@@ -1820,6 +1823,7 @@ paths:
         - orchestrator: []
       parameters:
         - { $ref: "#/components/parameters/OrchestratorReason" }
+        - { $ref: "#/components/parameters/OrchestratorAnsweredMessage" }
       requestBody:
         required: true
         content:
@@ -1920,6 +1924,7 @@ paths:
         - orchestrator: []
       parameters:
         - { $ref: "#/components/parameters/OrchestratorReason" }
+        - { $ref: "#/components/parameters/OrchestratorAnsweredMessage" }
       requestBody:
         description: The models of this round.
         required: false
@@ -1954,6 +1959,7 @@ paths:
         - orchestrator: []
       parameters:
         - { $ref: "#/components/parameters/OrchestratorReason" }
+        - { $ref: "#/components/parameters/OrchestratorAnsweredMessage" }
       requestBody:
         required: true
         content:
@@ -2013,6 +2019,7 @@ paths:
         - orchestrator: []
       parameters:
         - { $ref: "#/components/parameters/OrchestratorReason" }
+        - { $ref: "#/components/parameters/OrchestratorAnsweredMessage" }
       requestBody:
         description: What the person needs to decide or do.
         required: true
@@ -2047,6 +2054,7 @@ paths:
         - orchestrator: []
       parameters:
         - { $ref: "#/components/parameters/OrchestratorReason" }
+        - { $ref: "#/components/parameters/OrchestratorAnsweredMessage" }
       requestBody:
         required: true
         content:
@@ -2071,6 +2079,7 @@ paths:
         - orchestrator: []
       parameters:
         - { $ref: "#/components/parameters/OrchestratorReason" }
+        - { $ref: "#/components/parameters/OrchestratorAnsweredMessage" }
       responses:
         "200":
           description: The task.
@@ -2106,6 +2115,7 @@ paths:
         - orchestrator: []
       parameters:
         - { $ref: "#/components/parameters/OrchestratorReason" }
+        - { $ref: "#/components/parameters/OrchestratorAnsweredMessage" }
       requestBody:
         required: true
         content:
@@ -2138,6 +2148,7 @@ paths:
         - orchestrator: []
       parameters:
         - { $ref: "#/components/parameters/OrchestratorReason" }
+        - { $ref: "#/components/parameters/OrchestratorAnsweredMessage" }
       responses:
         "200":
           description: The task.
@@ -2164,6 +2175,7 @@ paths:
         - orchestrator: []
       parameters:
         - { $ref: "#/components/parameters/OrchestratorReason" }
+        - { $ref: "#/components/parameters/OrchestratorAnsweredMessage" }
       responses:
         "200":
           description: The task.
@@ -2192,6 +2204,7 @@ paths:
         - orchestrator: []
       parameters:
         - { $ref: "#/components/parameters/OrchestratorReason" }
+        - { $ref: "#/components/parameters/OrchestratorAnsweredMessage" }
       requestBody:
         required: true
         content:
@@ -2225,6 +2238,7 @@ paths:
         - orchestrator: []
       parameters:
         - { $ref: "#/components/parameters/OrchestratorReason" }
+        - { $ref: "#/components/parameters/OrchestratorAnsweredMessage" }
       requestBody:
         required: true
         content:
@@ -2255,6 +2269,7 @@ paths:
         - orchestrator: []
       parameters:
         - { $ref: "#/components/parameters/OrchestratorReason" }
+        - { $ref: "#/components/parameters/OrchestratorAnsweredMessage" }
       requestBody:
         required: false
         content:
@@ -2338,6 +2353,7 @@ paths:
         - orchestrator: []
       parameters:
         - { $ref: "#/components/parameters/OrchestratorReason" }
+        - { $ref: "#/components/parameters/OrchestratorAnsweredMessage" }
       requestBody:
         required: true
         content:
@@ -2762,6 +2778,7 @@ paths:
         - orchestrator: []
       parameters:
         - { $ref: "#/components/parameters/OrchestratorReason" }
+        - { $ref: "#/components/parameters/OrchestratorAnsweredMessage" }
       responses:
         "200":
           description: The run.
@@ -3436,6 +3453,7 @@ paths:
         - orchestrator: []
       parameters:
         - { $ref: "#/components/parameters/OrchestratorReason" }
+        - { $ref: "#/components/parameters/OrchestratorAnsweredMessage" }
       requestBody:
         required: true
         content:
@@ -4102,7 +4120,12 @@ paths:
       description: |
         The one conversation of the installation, newest first. Each message carries what came of it,
         its questions and cards, and `days` counts what the orchestrator did on each day of the page.
-        Only a session, a personal token and a turn of the orchestrator read it.
+        Only a session, a personal token and the orchestrator read it: a turn of the built-in one, and a
+        session outside with its token.
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
       parameters:
         - { $ref: "#/components/parameters/Limit" }
         - { $ref: "#/components/parameters/Cursor" }
@@ -4132,7 +4155,7 @@ paths:
       summary: Write into the conversation
       description: |
         Only a session and a personal token may write. With the mode `built-in` the message wakes a
-        turn. With `external` it is stored for the session outside. With `off` it is answered with
+        turn. With `external` it wakes the session outside, which takes it with `takeOrchestratorTurn`. With `off` it is answered with
         `conflict`.
       requestBody:
         required: true
@@ -4154,6 +4177,10 @@ paths:
       tags: [orchestrator]
       operationId: getOrchestratorMessage
       summary: Get a message with its whole text
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
       responses:
         "200":
           description: The message.
@@ -4198,6 +4225,10 @@ paths:
       operationId: listOrchestratorTurns
       summary: List the turns of the built-in orchestrator
       description: Newest first, each with its notes and its cost.
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
       parameters:
         - { $ref: "#/components/parameters/Limit" }
         - { $ref: "#/components/parameters/Cursor" }
@@ -4207,6 +4238,34 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/OrchestratorTurnList" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [orchestrator]
+      operationId: takeOrchestratorTurn
+      summary: Take what waits for a session outside
+      description: |
+        Only the token of the orchestrator may call it, in the mode `external`. `windkraft orchestrator wait`
+        asks every 5 seconds. The first question has no `wait_id`: the answer holds a new one and no turn,
+        and it makes this wait the newest one. Every later question sends it. When an event is due and no
+        turn is open, the answer holds a turn with all open events and its brief. The same question again
+        returns the same turn. A newer wait takes an unfinished turn over: the old one becomes `dropped`
+        and its events are due again. A `wait_id` that is not the newest answers `conflict`.
+      security:
+        - orchestrator: []
+      parameters:
+        - { $ref: "#/components/parameters/OrchestratorReason" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OrchestratorTakeTurn" }
+            example: { wait_id: 01a2a6d4-3c78-7718-8af7-000000000001 }
+      responses:
+        "200":
+          description: The wait and its turn, or no turn when nothing is due.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OrchestratorDelivery" }
         default: { $ref: "#/components/responses/Problem" }
   /orchestrator/turns/{turn_id}/retry:
     parameters:
@@ -4230,11 +4289,180 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/OrchestratorTurn" }
         default: { $ref: "#/components/responses/Problem" }
+  /orchestrator/turns/{turn_id}/message:
+    parameters:
+      - name: turn_id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      tags: [orchestrator]
+      operationId: writeOrchestratorMessage
+      summary: Write the message of a turn
+      description: |
+        Only the token of the orchestrator may call it, with the open turn of a session outside. A turn
+        writes at most one message, with at most 5 questions and 5 cards, and at most 20 are open. A second
+        one answers `conflict`. A turn that is not open any more answers `invalid_state` and stores nothing.
+      security:
+        - orchestrator: []
+      parameters:
+        - { $ref: "#/components/parameters/OrchestratorReason" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OrchestratorTurnMessage" }
+            example: { body: I filed a task for the typo. }
+      responses:
+        "201":
+          description: The message.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OrchestratorMessage" }
+        default: { $ref: "#/components/responses/Problem" }
+  /orchestrator/turns/{turn_id}/notes:
+    parameters:
+      - name: turn_id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    put:
+      tags: [orchestrator]
+      operationId: saveOrchestratorNotes
+      summary: Save the notes and end the turn
+      description: |
+        Only the token of the orchestrator may call it. Saving the notes confirms the delivery: the turn is
+        `done` and its events are closed. Every open point of the notes before is in `open` or in `closed`.
+        The same notes again for the same turn change nothing. A turn that is not open any more answers
+        `invalid_state`.
+      security:
+        - orchestrator: []
+      parameters:
+        - { $ref: "#/components/parameters/OrchestratorReason" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OrchestratorNotes" }
+            example: { text: The typo has a task., open: [], closed: [] }
+      responses:
+        "200":
+          description: The turn.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OrchestratorTurn" }
+        default: { $ref: "#/components/responses/Problem" }
+  /orchestrator/turns/{turn_id}/times:
+    parameters:
+      - name: turn_id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      tags: [orchestrator]
+      operationId: setOrchestratorTime
+      summary: Set a time to wake at
+      description: |
+        Only the token of the orchestrator may call it, with the open turn. A time lies 5 minutes to 7
+        days ahead, and at most 10 are open.
+      security:
+        - orchestrator: []
+      parameters:
+        - { $ref: "#/components/parameters/OrchestratorReason" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OrchestratorTimeSet" }
+            example: { at: "2026-12-24T12:00:00Z", note: Look at the release. }
+      responses:
+        "201":
+          description: The time.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OrchestratorTimeCreated" }
+        default: { $ref: "#/components/responses/Problem" }
+  /orchestrator/turns/{turn_id}/times/{time_id}:
+    parameters:
+      - name: turn_id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: time_id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    delete:
+      tags: [orchestrator]
+      operationId: dropOrchestratorTime
+      summary: Drop a time
+      description: |
+        Only the token of the orchestrator may call it, with the open turn. The time must be open.
+      security:
+        - orchestrator: []
+      parameters:
+        - { $ref: "#/components/parameters/OrchestratorReason" }
+      responses:
+        "204": { description: Dropped. }
+        default: { $ref: "#/components/responses/Problem" }
+  /orchestrator/turns/{turn_id}/questions/{question_id}/close:
+    parameters:
+      - name: turn_id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: question_id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      tags: [orchestrator]
+      operationId: closeOrchestratorQuestion
+      summary: Close a question or card
+      description: |
+        Only the token of the orchestrator may call it, with the open turn, for one that no longer matters.
+      security:
+        - orchestrator: []
+      parameters:
+        - { $ref: "#/components/parameters/OrchestratorReason" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OrchestratorQuestionClose" }
+            example: { reason: The task was canceled. }
+      responses:
+        "204": { description: Closed. }
+        default: { $ref: "#/components/responses/Problem" }
+  /orchestrator/brief:
+    get:
+      tags: [orchestrator]
+      operationId: getOrchestratorBrief
+      summary: Read the brief of a session outside
+      description: |
+        Builds the brief with the state of now and changes nothing. With an open turn of a session outside
+        it holds the input of that turn. A session, a personal token and the token of the orchestrator read
+        it. In another mode than `external` it answers `invalid_state`.
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
+      responses:
+        "200":
+          description: The brief.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OrchestratorBrief" }
+        default: { $ref: "#/components/responses/Problem" }
   /orchestrator/rules:
     get:
       tags: [orchestrator]
       operationId: listOrchestratorRules
       summary: List the rules of a person
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
       responses:
         "200":
           description: The rules.
@@ -4247,11 +4475,15 @@ paths:
       operationId: createOrchestratorRule
       summary: Add a rule
       description: |
-        Only a session may call it. A turn of the orchestrator proposes one instead, and a person
-        accepts it. There are at most 100 rules, and `conflict` answers one that would make the
+        A session adds it at once. With the token of the orchestrator it is a proposal, answered with
+        `202`, that a person accepts; a turn of the built-in one proposes it in its result. There are at most 100 rules, and `conflict` answers one that would make the
         enabled rules exceed 8,000 bytes in the brief.
       security:
         - session: []
+        - orchestrator: []
+      parameters:
+        - { $ref: "#/components/parameters/OrchestratorReason" }
+        - { $ref: "#/components/parameters/OrchestratorAnsweredMessage" }
       requestBody:
         required: true
         content:
@@ -4264,6 +4496,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/OrchestratorRule" }
+        "202": { $ref: "#/components/responses/OrchestratorProposed" }
         default: { $ref: "#/components/responses/Problem" }
   /orchestrator/rules/{rule_id}:
     parameters:
@@ -4275,9 +4508,15 @@ paths:
       tags: [orchestrator]
       operationId: updateOrchestratorRule
       summary: Change a rule
-      description: Only a session may call it. A field that is absent stays.
+      description: |
+        A field that is absent stays. A session changes the rule at once. With the token of the
+        orchestrator it is a proposal, answered with `202`, that a person accepts.
       security:
         - session: []
+        - orchestrator: []
+      parameters:
+        - { $ref: "#/components/parameters/OrchestratorReason" }
+        - { $ref: "#/components/parameters/OrchestratorAnsweredMessage" }
       requestBody:
         required: true
         content:
@@ -4290,6 +4529,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/OrchestratorRule" }
+        "202": { $ref: "#/components/responses/OrchestratorProposed" }
         default: { $ref: "#/components/responses/Problem" }
     delete:
       tags: [orchestrator]
@@ -4312,7 +4552,7 @@ components:
     token:
       type: http
       scheme: bearer
-      description: "A personal API token that starts with `wkp_`. It has the rights of its owner. It is valid on every operation a session may call, except the three operations on `/me/tokens`, `approveInitiative`, the four on `/me/webhook` and what only a person does with the orchestrator: its settings and token, accepting, declining and taking back an entry of its log, its rules, answering its questions and trying a turn again."
+      description: "A personal API token that starts with `wkp_`. It has the rights of its owner. It is valid on every operation a session may call, except the three operations on `/me/tokens`, `approveInitiative`, the four on `/me/webhook` and what only a person does with the orchestrator: its settings and token, accepting, declining and taking back an entry of its log, writing its rules, answering its questions, trying a turn again and the turns of a session outside."
     runner:
       type: http
       scheme: bearer
@@ -4343,6 +4583,15 @@ components:
         orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
       schema: { type: string }
       example: The plan covers every point of the task.
+    OrchestratorAnsweredMessage:
+      name: Windkraft-Message
+      in: header
+      description: |
+        The message of a person this write answers, so that it shows under that message. It was
+        delivered to a session outside, in this turn or an earlier one. With the token of the
+        orchestrator another value is answered with 400 and nothing is performed. Ignored otherwise.
+      schema: { type: string }
+      example: 01a2a6d4-3c78-7718-8af7-000000000002
     OrchestratorEntryId:
       name: entry_id
       in: path
@@ -4502,7 +4751,7 @@ components:
         last_used_at: { type: string, format: date-time, nullable: true }
     Orchestrator:
       type: object
-      required: [mode, authority, token, open_proposals, not_reacting, no_reaction_minutes, sort_run, decide_run, daily_limit_usd, daily_limit_reached_until, turn_running, last_failure, failed_events]
+      required: [mode, authority, token, open_proposals, not_reacting, no_reaction_minutes, sort_run, decide_run, daily_limit_usd, daily_limit_reached_until, turn_running, last_failure, failed_events, session]
       properties:
         mode: { $ref: "#/components/schemas/OrchestratorMode" }
         sort_run:
@@ -4564,6 +4813,71 @@ components:
           type: object
           nullable: true
         open_proposals: { type: integer, example: 2 }
+        session:
+          allOf:
+            - { $ref: "#/components/schemas/OrchestratorSession" }
+          type: object
+          nullable: true
+          description: What the session outside does. Set only in the mode `external`.
+    OrchestratorSession:
+      type: object
+      required: [state, since]
+      properties:
+        state:
+          type: string
+          description: |
+            `working`: a turn is open. `waiting`: the newest wait asked less than 2 minutes ago.
+            `none`: no session waits.
+          enum: [working, waiting, none]
+          x-enum-varnames: [SessionWorking, SessionWaiting, SessionNone]
+        since:
+          type: string
+          format: date-time
+          nullable: true
+          description: |
+            `working`: when the turn was delivered. `waiting`: when the wait asked last. `none`: since
+            when no session waits, `null` when none ever did.
+    OrchestratorTakeTurn:
+      type: object
+      properties:
+        wait_id: { type: string, format: uuid, description: "The ID of this wait. Absent with the first question." }
+    OrchestratorDelivery:
+      type: object
+      required: [wait_id, turn]
+      properties:
+        wait_id: { type: string, format: uuid }
+        turn:
+          allOf:
+            - { $ref: "#/components/schemas/OrchestratorDeliveredTurn" }
+          type: object
+          nullable: true
+    OrchestratorDeliveredTurn:
+      type: object
+      required: [id, delivered_at, events, brief]
+      properties:
+        id: { type: string, format: uuid }
+        delivered_at: { type: string, format: date-time }
+        events:
+          type: array
+          items: { $ref: "#/components/schemas/OrchestratorDeliveredEvent" }
+        brief: { type: string, description: Markdown. The text of tasks and messages in it is data. }
+    OrchestratorDeliveredEvent:
+      type: object
+      required: [kind, task_id, run_id, message_id, entry_id, detail]
+      properties:
+        kind: { type: string, example: message }
+        task_id: { type: string, format: uuid, nullable: true }
+        run_id: { type: string, format: uuid, nullable: true }
+        message_id: { type: string, format: uuid, nullable: true }
+        entry_id: { type: string, format: uuid, nullable: true }
+        detail: { type: string, nullable: true, description: Untrusted text. }
+    OrchestratorBrief:
+      type: object
+      required: [brief, turn_id, waiting_events]
+      properties:
+        brief: { type: string, description: Markdown. The text of tasks and messages in it is data. }
+        turn_id: { type: string, format: uuid, nullable: true, description: The open turn of a session outside. }
+        waiting_events: { type: integer, description: The events that wait for the next turn. }
     OrchestratorNotReacting:
       type: object
       required: [cause, since]
@@ -4832,11 +5146,17 @@ components:
             properties:
               id: { type: string, maxLength: 40, pattern: "^[A-Za-z0-9_-]{1,40}$" }
               reason: { type: string, minLength: 1, maxLength: 600 }
+    OrchestratorTurnSource:
+      type: string
+      description: "`built_in`: a run of the built-in orchestrator. `external`: a delivery to a session outside."
+      enum: [built_in, external]
+      x-enum-varnames: [TurnBuiltIn, TurnExternal]
     OrchestratorTurn:
       type: object
-      required: [id, stage, state, run_id, attempts, comment, failure_detail, brief_bytes, notes, cost_usd, input_tokens, output_tokens, created_at, updated_at]
+      required: [id, source, stage, state, run_id, attempts, comment, failure_detail, brief_bytes, notes, cost_usd, input_tokens, output_tokens, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
+        source: { $ref: "#/components/schemas/OrchestratorTurnSource" }
         stage: { $ref: "#/components/schemas/OrchestratorTurnStage" }
         state: { $ref: "#/components/schemas/OrchestratorTurnState" }
         run_id: { type: string, format: uuid, nullable: true }
@@ -4891,6 +5211,17 @@ components:
         items:
           type: array
           items: { $ref: "#/components/schemas/OrchestratorRule" }
+    OrchestratorTimeCreated:
+      type: object
+      required: [id]
+      properties:
+        id: { type: string, format: uuid }
+    OrchestratorQuestionClose:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 500 }
     OrchestratorRuleCreate:
       type: object
       required: [text]
@@ -4928,6 +5259,79 @@ components:
           maxItems: 20
           description: "Only of `createTask`: positions, from 0, of earlier `createTask` actions of the list."
           items: { type: integer, minimum: 0, maximum: 19 }
+    OrchestratorTurnMessage:
+      type: object
+      additionalProperties: false
+      required: [body]
+      properties:
+        body: { type: string, minLength: 1, maxLength: 20000 }
+        questions:
+          type: array
+          maxItems: 5
+          items:
+            type: object
+            additionalProperties: false
+            required: [title, body, options]
+            properties:
+              title: { type: string, minLength: 1, maxLength: 200 }
+              body: { type: string, maxLength: 4000 }
+              recommended: { type: integer, minimum: 0, maximum: 4 }
+              task_ids:
+                type: array
+                maxItems: 20
+                items: { type: string, format: uuid }
+              options:
+                type: array
+                minItems: 2
+                maxItems: 5
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [label]
+                  properties:
+                    label: { type: string, minLength: 1, maxLength: 200 }
+                    description: { type: string, maxLength: 500 }
+                    effects:
+                      type: array
+                      maxItems: 20
+                      items:
+                        type: object
+                        additionalProperties: false
+                        required: [task_id, outcome]
+                        properties:
+                          task_id: { type: string, format: uuid }
+                          outcome: { type: string, minLength: 1, maxLength: 40 }
+                          comment: { type: string, maxLength: 20000 }
+                          answers:
+                            type: array
+                            maxItems: 20
+                            items: { $ref: "#/components/schemas/Answer" }
+        cards:
+          type: array
+          maxItems: 5
+          items:
+            type: object
+            additionalProperties: false
+            required: [title, body]
+            properties:
+              title: { type: string, minLength: 1, maxLength: 200 }
+              body: { type: string, maxLength: 4000 }
+              commands:
+                type: array
+                maxItems: 10
+                items: { type: string, minLength: 1, maxLength: 4000 }
+              expected: { type: string, maxLength: 2000 }
+              task_ids:
+                type: array
+                maxItems: 20
+                items: { type: string, format: uuid }
+    OrchestratorTimeSet:
+      type: object
+      additionalProperties: false
+      required: [at, note]
+      properties:
+        at: { type: string, format: date-time }
+        note: { type: string, minLength: 1, maxLength: 500 }
     OrchestratorTurnResult:
       type: object
       description: |
@@ -4938,72 +5342,7 @@ components:
       properties:
         outcome: { $ref: "#/components/schemas/OrchestratorTurnOutcome" }
         comment: { type: string, maxLength: 20000 }
-        message:
-          type: object
-          additionalProperties: false
-          required: [body]
-          properties:
-            body: { type: string, minLength: 1, maxLength: 20000 }
-            questions:
-              type: array
-              maxItems: 5
-              items:
-                type: object
-                additionalProperties: false
-                required: [title, body, options]
-                properties:
-                  title: { type: string, minLength: 1, maxLength: 200 }
-                  body: { type: string, maxLength: 4000 }
-                  recommended: { type: integer, minimum: 0, maximum: 4 }
-                  task_ids:
-                    type: array
-                    maxItems: 20
-                    items: { type: string, format: uuid }
-                  options:
-                    type: array
-                    minItems: 2
-                    maxItems: 5
-                    items:
-                      type: object
-                      additionalProperties: false
-                      required: [label]
-                      properties:
-                        label: { type: string, minLength: 1, maxLength: 200 }
-                        description: { type: string, maxLength: 500 }
-                        effects:
-                          type: array
-                          maxItems: 20
-                          items:
-                            type: object
-                            additionalProperties: false
-                            required: [task_id, outcome]
-                            properties:
-                              task_id: { type: string, format: uuid }
-                              outcome: { type: string, minLength: 1, maxLength: 40 }
-                              comment: { type: string, maxLength: 20000 }
-                              answers:
-                                type: array
-                                maxItems: 20
-                                items: { $ref: "#/components/schemas/Answer" }
-            cards:
-              type: array
-              maxItems: 5
-              items:
-                type: object
-                additionalProperties: false
-                required: [title, body]
-                properties:
-                  title: { type: string, minLength: 1, maxLength: 200 }
-                  body: { type: string, maxLength: 4000 }
-                  commands:
-                    type: array
-                    maxItems: 10
-                    items: { type: string, minLength: 1, maxLength: 4000 }
-                  expected: { type: string, maxLength: 2000 }
-                  task_ids:
-                    type: array
-                    maxItems: 20
-                    items: { type: string, format: uuid }
+        message: { $ref: "#/components/schemas/OrchestratorTurnMessage" }
         actions:
           type: array
           maxItems: 20
@@ -5012,13 +5351,7 @@ components:
         set_times:
           type: array
           maxItems: 10
-          items:
-            type: object
-            additionalProperties: false
-            required: [at, note]
-            properties:
-              at: { type: string, format: date-time }
-              note: { type: string, minLength: 1, maxLength: 500 }
+          items: { $ref: "#/components/schemas/OrchestratorTimeSet" }
         drop_times:
           type: array
           maxItems: 10

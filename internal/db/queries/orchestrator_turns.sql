@@ -183,7 +183,7 @@ WHERE id = @id AND state IN ('waiting', 'running', 'performing', 'failed');
 
 -- name: ListOrchestratorTurns :many
 -- Newest first, each with the usage of all its runs.
-SELECT t.id, t.write_order, t.stage, t.state, t.run_id, t.attempts, t.comment, t.failure_detail, t.brief_bytes, t.notes,
+SELECT t.id, t.write_order, t.source, t.stage, t.state, t.run_id, t.attempts, t.comment, t.failure_detail, t.brief_bytes, t.notes,
        t.created_at, t.updated_at,
        u.cost_micros, u.input_tokens, u.output_tokens
 FROM orchestrator_turns t
@@ -245,11 +245,12 @@ UPDATE orchestrator_turn_actions SET state = 'dropped', detail = @detail::text, 
 
 -- name: ListActionsOfMessages :many
 -- The actions under messages, with what the log says since.
-SELECT a.id, a.turn_id, a.position, a.message_id, a.action, a.state, a.detail, a.entry_id, a.task_id,
+-- A task that came with accepting a proposal is named by the log only.
+SELECT a.id, a.turn_id, a.position, a.message_id, a.action, a.state, a.detail, a.entry_id, t.id AS task_id,
        l.state AS entry_state, t.number AS task_number, t.title AS task_title, t.project_id AS task_project_id
 FROM orchestrator_turn_actions a
 LEFT JOIN orchestrator_log l ON l.id = a.entry_id
-LEFT JOIN tasks t ON t.id = a.task_id
+LEFT JOIN tasks t ON t.id = COALESCE(a.task_id, l.task_id)
 WHERE a.message_id = ANY(@message_ids::uuid[])
 ORDER BY a.turn_id, a.position;
 
@@ -323,8 +324,8 @@ SELECT id, number, project_id, title FROM tasks WHERE id = ANY(@ids::uuid[]) ORD
 
 -- Times.
 
--- name: InsertTime :exec
-INSERT INTO orchestrator_times (at, note, turn_id) VALUES (@at, @note, @turn_id);
+-- name: InsertTime :one
+INSERT INTO orchestrator_times (at, note, turn_id) VALUES (@at, @note, @turn_id) RETURNING id;
 
 -- name: CountOpenTimes :one
 SELECT count(*) FROM orchestrator_times WHERE state = 'open';
@@ -474,3 +475,90 @@ RETURNING failures;
 
 -- name: ListQuestionTitlesOfRequests :many
 SELECT request_id, question_id, title FROM human_request_questions WHERE request_id = ANY(@request_ids::uuid[]);
+
+-- The turns of a session outside (decisions/0009).
+
+-- name: GetOrchestratorWait :one
+SELECT mode, wait_id, wait_seen_at FROM orchestrator WHERE singleton;
+
+-- A new wait is the newest one from now on.
+-- name: SetOrchestratorWait :exec
+UPDATE orchestrator SET wait_id = @wait_id, wait_seen_at = @seen_at::timestamptz, updated_at = now() WHERE singleton;
+
+-- name: ClearOrchestratorWait :exec
+UPDATE orchestrator SET wait_id = NULL, wait_seen_at = NULL, updated_at = now() WHERE singleton;
+
+-- name: TouchOrchestratorWait :execrows
+UPDATE orchestrator SET wait_seen_at = @seen_at::timestamptz
+WHERE singleton AND wait_id = @wait_id
+  AND (wait_seen_at IS NULL OR wait_seen_at <= @noted_before::timestamptz);
+
+-- name: InsertExternalTurn :one
+INSERT INTO orchestrator_turns (source, stage, state, wait_id, interrupted_from)
+VALUES ('external', 'decide', 'running', @wait_id, sqlc.narg('interrupted_from'))
+RETURNING id;
+
+-- name: SetExternalTurnBriefBytes :exec
+UPDATE orchestrator_turns SET brief_bytes = @brief_bytes, attempts = 1 WHERE id = @id;
+
+-- name: GetNewestExternalTurn :one
+SELECT * FROM orchestrator_turns WHERE source = 'external' ORDER BY write_order DESC LIMIT 1;
+
+-- A run of a turn of the built-in orchestrator that has not ended yet.
+-- name: HasLiveTurnRun :one
+SELECT EXISTS (
+    SELECT 1 FROM runs r JOIN sessions s ON s.id = r.session_id
+    WHERE s.orchestrator_turn_id IS NOT NULL AND r.state IN ('starting', 'running')
+);
+
+-- name: WakeTwinsOfTurn :exec
+-- An open event that says what one of the turn says is due at once.
+UPDATE orchestrator_events o SET due_at = @now::timestamptz, parked = false, updated_at = now()
+FROM orchestrator_events e
+WHERE e.turn_id = @turn_id AND e.state = 'taken' AND o.dedupe = e.dedupe AND o.state = 'open';
+
+-- name: ReturnTurnEvents :exec
+-- The events of a turn that a newer wait took over are due again. They keep the
+-- turn, which delivered them last. One that has a newer twin goes.
+UPDATE orchestrator_events e
+SET state = CASE WHEN EXISTS (SELECT 1 FROM orchestrator_events o WHERE o.dedupe = e.dedupe AND o.state = 'open')
+                 THEN 'done' ELSE 'open' END,
+    due_at = @now::timestamptz, updated_at = now()
+WHERE e.turn_id = @turn_id AND e.state = 'taken';
+
+-- name: CountOpenEvents :one
+SELECT count(*) FROM orchestrator_events WHERE state = 'open';
+
+-- What the session did since a turn: the entries of the log and its messages.
+-- name: ListSessionEntriesSince :many
+SELECT l.operation, l.state, l.reason, t.number AS task_number
+FROM orchestrator_log l
+LEFT JOIN tasks t ON t.id = l.task_id
+WHERE l.source = 'external' AND l.created_at >= @since::timestamptz
+ORDER BY l.created_at, l.id
+LIMIT 100;
+
+-- name: ListSessionMessagesSince :many
+SELECT id, body FROM orchestrator_messages
+WHERE author = 'orchestrator' AND write_order > @after_order::bigint
+ORDER BY write_order
+LIMIT 20;
+
+-- name: GetMessageOfTurn :one
+SELECT id FROM orchestrator_messages WHERE turn_id = @turn_id AND author = 'orchestrator' LIMIT 1;
+
+-- The turn from outside that delivered a message of a person last.
+-- name: GetDeliveryOfMessage :one
+SELECT u.id
+FROM orchestrator_events e
+JOIN orchestrator_turns u ON u.id = e.turn_id
+WHERE e.message_id = @message_id AND u.source = 'external'
+ORDER BY u.write_order DESC
+LIMIT 1;
+
+-- name: AddDeliveryAction :exec
+-- The same open proposal sent again adds no second row.
+INSERT INTO orchestrator_turn_actions (turn_id, position, message_id, action, state, detail, entry_id, task_id)
+SELECT @turn_id::uuid, COALESCE((SELECT max(position) + 1 FROM orchestrator_turn_actions WHERE turn_id = @turn_id::uuid), 0),
+       @message_id::uuid, @action::jsonb, @state::text, sqlc.narg('detail')::text, @entry_id::uuid, sqlc.narg('task_id')::uuid
+WHERE NOT EXISTS (SELECT 1 FROM orchestrator_turn_actions WHERE entry_id = @entry_id::uuid);

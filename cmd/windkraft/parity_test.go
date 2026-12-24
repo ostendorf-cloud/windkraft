@@ -141,7 +141,15 @@ var commands = map[string]string{
 // planned maps an operation to the command a task will add and the task. The
 // pull request that adds the command moves the entry to commands. The test
 // fails when a planned command already exists.
-var planned = map[string]struct{ command, task string }{}
+var planned = map[string]struct{ command, task string }{
+	"takeOrchestratorTurn":      {"orchestrator wait", "#1356"},
+	"getOrchestratorBrief":      {"orchestrator brief", "#1356"},
+	"writeOrchestratorMessage":  {"orchestrator message", "#1356"},
+	"saveOrchestratorNotes":     {"orchestrator save-notes", "#1356"},
+	"setOrchestratorTime":       {"orchestrator set-time", "#1356"},
+	"dropOrchestratorTime":      {"orchestrator drop-time", "#1356"},
+	"closeOrchestratorQuestion": {"orchestrator close-question", "#1356"},
+}
 
 // exceptions maps an operation without a command to the reason, or to the
 // task that covers it. The same reasons are in the docs, in the section

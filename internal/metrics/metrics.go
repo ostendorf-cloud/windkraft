@@ -86,8 +86,8 @@ func NewDomain(logger *slog.Logger) *Domain {
 		}, []string{"stage"}),
 		orchestratorEnded: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "windkraft_orchestrator_turns_finished_total",
-			Help: "Turns of the orchestrator that ended, by stage and by end: done, failed or dropped. Per process.",
-		}, []string{"stage", "end"}),
+			Help: "Turns of the orchestrator that ended, by stage, by source: built_in or external, and by end: done, failed or dropped. Per process.",
+		}, []string{"stage", "source", "end"}),
 		orchestratorBrief: prometheus.NewHistogram(prometheus.HistogramOpts{
 			Name:    "windkraft_orchestrator_turn_brief_bytes",
 			Help:    "Size of the input of a turn of the orchestrator, in bytes. Per process.",
@@ -111,8 +111,8 @@ func (d *Domain) OrchestratorTurnStarted(stage string, bytes int) {
 }
 
 // OrchestratorTurnEnded implements engine.OrchestratorObserver.
-func (d *Domain) OrchestratorTurnEnded(stage, end string) {
-	d.orchestratorEnded.WithLabelValues(stage, end).Inc()
+func (d *Domain) OrchestratorTurnEnded(stage, source, end string) {
+	d.orchestratorEnded.WithLabelValues(stage, source, end).Inc()
 }
 
 // OrchestratorTokens implements engine.OrchestratorObserver.

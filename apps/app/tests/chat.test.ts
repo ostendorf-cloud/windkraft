@@ -60,6 +60,7 @@ function orchestrator(over: Partial<Schemas['Orchestrator']>): Schemas['Orchestr
     turn_running: false,
     last_failure: null,
     failed_events: [],
+    session: null,
     ...over,
   }
 }

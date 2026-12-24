@@ -501,6 +501,31 @@ func (g *Gate) Store(ctx context.Context, tx *engine.Tx, turn sqlcgen.Orchestrat
 	return false, store(ctx, tx, turn, r, notes, actions, asked)
 }
 
+// storeMessage writes the message of a turn with its checked questions and
+// cards.
+func storeMessage(ctx context.Context, q *sqlcgen.Queries, turnID uuid.UUID, body string, asked []question) (uuid.UUID, error) {
+	id, err := q.InsertOrchestratorMessage(ctx, sqlcgen.InsertOrchestratorMessageParams{
+		Author: string(gen.AuthorOrchestrator), TurnID: &turnID, Body: body,
+	})
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("store the message: %w", err)
+	}
+	for _, item := range asked {
+		item.params.MessageID = id
+		qid, err := q.InsertQuestion(ctx, item.params)
+		if err != nil {
+			return uuid.Nil, fmt.Errorf("store a question: %w", err)
+		}
+		for _, e := range item.effects {
+			e.QuestionID = qid
+			if err := q.InsertQuestionEffect(ctx, e); err != nil {
+				return uuid.Nil, fmt.Errorf("store an effect: %w", err)
+			}
+		}
+	}
+	return id, nil
+}
+
 // store writes a checked result. Nothing in it can make the result invalid.
 func store(ctx context.Context, tx *engine.Tx, turn sqlcgen.OrchestratorTurn, r gen.OrchestratorTurnResult,
 	notes []byte, actions []gen.OrchestratorTurnAction, asked []question,
@@ -512,24 +537,8 @@ func store(ctx context.Context, tx *engine.Tx, turn sqlcgen.OrchestratorTurn, r 
 		}
 	}
 	if r.Message != nil {
-		id, err := q.InsertOrchestratorMessage(ctx, sqlcgen.InsertOrchestratorMessageParams{
-			Author: string(gen.AuthorOrchestrator), TurnID: &turn.ID, Body: r.Message.Body,
-		})
-		if err != nil {
-			return fmt.Errorf("store the message: %w", err)
-		}
-		for _, item := range asked {
-			item.params.MessageID = id
-			qid, err := q.InsertQuestion(ctx, item.params)
-			if err != nil {
-				return fmt.Errorf("store a question: %w", err)
-			}
-			for _, e := range item.effects {
-				e.QuestionID = qid
-				if err := q.InsertQuestionEffect(ctx, e); err != nil {
-					return fmt.Errorf("store an effect: %w", err)
-				}
-			}
+		if _, err := storeMessage(ctx, q, turn.ID, r.Message.Body, asked); err != nil {
+			return err
 		}
 	}
 	// An action that names no message stands under the newest one of the input.
@@ -560,7 +569,7 @@ func store(ctx context.Context, tx *engine.Tx, turn sqlcgen.OrchestratorTurn, r 
 		}
 	}
 	for _, t := range list(r.SetTimes) {
-		if err := q.InsertTime(ctx, sqlcgen.InsertTimeParams{At: t.At, Note: t.Note, TurnID: turn.ID}); err != nil {
+		if _, err := q.InsertTime(ctx, sqlcgen.InsertTimeParams{At: t.At, Note: t.Note, TurnID: turn.ID}); err != nil {
 			return fmt.Errorf("store a time: %w", err)
 		}
 	}

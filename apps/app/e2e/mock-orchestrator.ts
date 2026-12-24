@@ -101,6 +101,7 @@ export function createOrchestrator(user: Schemas['User']) {
     open_proposals: entries.filter((e) => e.state === 'proposed').length,
     not_reacting: notReacting,
     no_reaction_minutes: minutes,
+    session: null,
     ...turns,
   })
 

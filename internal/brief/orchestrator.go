@@ -20,10 +20,23 @@ var decideSource string
 //go:embed orchestrator_sort.tmpl
 var sortStageSource string
 
+//go:embed orchestrator_external.tmpl
+var externalSource string
+
+// sharedSource holds what the built-in turn and a session outside are told alike.
+//
+//go:embed orchestrator_shared.tmpl
+var sharedSource string
+
 var (
-	decideTmpl    = template.Must(template.New("decide").Parse(decideSource))
+	decideTmpl    = withShared("decide", decideSource)
+	externalTmpl  = withShared("external", externalSource)
 	sortStageTmpl = template.Must(template.New("sort").Parse(sortStageSource))
 )
+
+func withShared(name, source string) *template.Template {
+	return template.Must(template.Must(template.New(name).Parse(source)).Parse(sharedSource))
+}
 
 // The limits of the parts of the input of the strong model, in bytes. The fixed
 // text of a turn comes with the release and has a limit of its own.
@@ -140,6 +153,8 @@ type OrchestratorInput struct {
 	// TaskTotal counts all open tasks, also those not given.
 	TaskTotal int
 
+	// Done is what a session outside did in a turn it did not finish.
+	Done      []OpenItem
 	Questions []OpenItem
 	Times     []OpenItem
 	Holds     []OpenItem
@@ -159,7 +174,9 @@ type OrchestratorInput struct {
 
 type orchestratorView struct {
 	Rules, Records, State, Items, Notes, Recent, Input, Projects, Failure, Now string
-	ReadAccess                                                                 bool
+	// TurnID and Interrupted are of a session outside.
+	TurnID, Interrupted string
+	ReadAccess          bool
 }
 
 // cutLines joins lines while they fit, and says how many did not and how to
@@ -345,6 +362,8 @@ func itemLines(in OrchestratorInput) string {
 			lines = append(lines, "- "+l+": "+cutText(data(oneLine(i.Text)), maxItemLine, route))
 		}
 	}
+	// First: what a session did must not be what gets cut.
+	add("done since", in.Done, "GET /v1/orchestrator/log")
 	add("open", in.Questions, "GET /v1/orchestrator/messages")
 	add("time", in.Times, "GET /v1/orchestrator/turns has the whole note in open_times")
 	add("hold", in.Holds, "GET /v1/tasks")
@@ -362,28 +381,72 @@ func execute(t *template.Template, v orchestratorView) (string, error) {
 	return strings.TrimSpace(b.String()) + "\n", nil
 }
 
-// BuildDecide writes the input of the strong model. It returns the events of
-// the new input that fits into it.
-func BuildDecide(in OrchestratorInput, readAccess bool) (string, []uuid.UUID, error) {
+// decideView fills what the strong model and a session outside are both given.
+func decideView(in OrchestratorInput) (orchestratorView, []uuid.UUID) {
 	input, taken := fitInput(in.Input, MaxTurnInputBytes)
 	v := orchestratorView{
 		// A rule is never cut: saving one checks RulesBytes against the limit.
-		Rules:      ruleLines(in.Rules),
-		State:      stateText(in.Tasks, in.TaskTotal),
-		Items:      itemLines(in),
-		Notes:      orNone(cutText(data(in.Notes), MaxTurnNotesBytes, "GET /v1/orchestrator/turns"), "Empty: there are no notes yet."),
-		Recent:     orNone(recentText(in.Recent, MaxTurnRecentBytes), "None."),
-		Input:      orNone(input, "Nothing new."),
-		Projects:   projectLines(in.Projects, MaxTurnProjectsBytes),
-		Failure:    cutBytes(data(oneLine(in.Failure)), 500),
-		Now:        in.Now.UTC().Format(time.RFC3339),
-		ReadAccess: readAccess,
+		Rules:    ruleLines(in.Rules),
+		State:    stateText(in.Tasks, in.TaskTotal),
+		Items:    itemLines(in),
+		Notes:    orNone(cutText(data(in.Notes), MaxTurnNotesBytes, "GET /v1/orchestrator/turns"), "Empty: there are no notes yet."),
+		Recent:   orNone(recentText(in.Recent, MaxTurnRecentBytes), "None."),
+		Input:    orNone(input, "Nothing new."),
+		Projects: projectLines(in.Projects, MaxTurnProjectsBytes),
+		Failure:  cutBytes(data(oneLine(in.Failure)), 500),
+		Now:      in.Now.UTC().Format(time.RFC3339),
 	}
 	if len(in.Records) > 0 {
 		v.Records = recordLines(in.Records)
 	}
+	return v, taken
+}
+
+// BuildDecide writes the input of the strong model. It returns the events of
+// the new input that fits into it.
+func BuildDecide(in OrchestratorInput, readAccess bool) (string, []uuid.UUID, error) {
+	v, taken := decideView(in)
+	v.ReadAccess = readAccess
 	out, err := execute(decideTmpl, v)
 	return out, taken, err
+}
+
+// ExternalTurn is what the brief of a session outside says about its turn.
+type ExternalTurn struct {
+	// ID is the open turn, or nil without one.
+	ID *uuid.UUID
+	// InterruptedAt is when the first of the unfinished turns before this one
+	// was delivered, or zero.
+	InterruptedAt time.Time
+	// Waiting is how many events wait, for the brief without a turn.
+	Waiting int
+}
+
+// FitExternal returns the events a turn of a session outside takes: what does
+// not fit into its brief stays for the next one.
+func FitExternal(input []NewInput) []uuid.UUID {
+	_, taken := fitInput(input, MaxTurnInputBytes)
+	return taken
+}
+
+// BuildExternal writes the brief of a session outside.
+func BuildExternal(in OrchestratorInput, turn ExternalTurn) (string, error) {
+	v, taken := decideView(in)
+	switch {
+	case turn.ID == nil && turn.Waiting > 0:
+		v.Input = fmt.Sprintf("%d events wait. `windkraft orchestrator wait` delivers them.", turn.Waiting)
+	case turn.ID == nil:
+		v.Input = "Nothing new. `windkraft orchestrator wait` waits for the next event."
+	case len(taken) < len(in.Input):
+		v.Input += fmt.Sprintf("\n[cut: %d more of this turn, GET /v1/orchestrator/messages]", len(in.Input)-len(taken))
+	}
+	if turn.ID != nil {
+		v.TurnID = turn.ID.String()
+	}
+	if !turn.InterruptedAt.IsZero() {
+		v.Interrupted = turn.InterruptedAt.UTC().Format(time.RFC3339)
+	}
+	return execute(externalTmpl, v)
 }
 
 // BuildSortStage writes the input of the small model. ok is false when the new

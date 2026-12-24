@@ -69,8 +69,8 @@ type OrchestratorObserver interface {
 	// size of its input.
 	OrchestratorTurnStarted(stage string, bytes int)
 	// OrchestratorTurnEnded is called when a turn ended: done, failed or
-	// dropped.
-	OrchestratorTurnEnded(stage, end string)
+	// dropped. source says whether it was built in or a delivery outside.
+	OrchestratorTurnEnded(stage, source, end string)
 	// OrchestratorTokens is called with the tokens of a run of a turn.
 	OrchestratorTokens(input, output, cacheRead int64)
 }
@@ -475,14 +475,14 @@ func (s *Service) failOrchestratorTurn(ctx context.Context, tx *Tx, turn sqlcgen
 		return err
 	}
 	tx.publishTurn(turn.ID)
-	tx.observeTurnEnd(turn.Stage, gen.TurnFailed)
+	tx.observeTurnEnd(turn.Stage, turn.Source, gen.TurnFailed)
 	tx.After(func(context.Context) { s.Wake() })
 	return tx.TurnEnded(ctx, false)
 }
 
-func (t *Tx) observeTurnEnd(stage string, end gen.OrchestratorTurnState) {
+func (t *Tx) observeTurnEnd(stage, source string, end gen.OrchestratorTurnState) {
 	if obs, ok := t.s.observer.(OrchestratorObserver); ok {
-		t.After(func(context.Context) { obs.OrchestratorTurnEnded(stage, string(end)) })
+		t.After(func(context.Context) { obs.OrchestratorTurnEnded(stage, source, string(end)) })
 	}
 }
 
@@ -499,7 +499,7 @@ func (t *Tx) FinishTurnActions(ctx context.Context, turnID uuid.UUID) error {
 		return fmt.Errorf("finish turn: %w", err)
 	}
 	t.publishTurn(turnID)
-	t.observeTurnEnd(turn.Stage, gen.TurnDone)
+	t.observeTurnEnd(turn.Stage, turn.Source, gen.TurnDone)
 	t.After(func(context.Context) { t.s.Wake() })
 	return nil
 }
@@ -656,6 +656,10 @@ func (s *Service) loseOrchestratorRun(ctx context.Context, tx *Tx, run sqlcgen.G
 // changes: the open events, the times, the running turn and the actions it did
 // not perform yet. The row of the orchestrator must be locked.
 func (t *Tx) EndTurns(ctx context.Context) error {
+	// A wait of the mode before is not the newest one of the next.
+	if err := t.q.ClearOrchestratorWait(ctx); err != nil {
+		return fmt.Errorf("forget the wait: %w", err)
+	}
 	if err := t.q.DropEvents(ctx); err != nil {
 		return fmt.Errorf("drop the events: %w", err)
 	}
@@ -680,7 +684,7 @@ func (t *Tx) EndTurns(ctx context.Context) error {
 		return err
 	}
 	t.publishTurn(turn.ID)
-	t.observeTurnEnd(turn.Stage, gen.TurnDropped)
+	t.observeTurnEnd(turn.Stage, turn.Source, gen.TurnDropped)
 	if turn.State != string(gen.TurnRunning) || turn.RunID == nil {
 		return nil
 	}
