@@ -910,6 +910,30 @@ test.describe('a conflict', () => {
       await expect(page.getByText('Response sent')).toBeVisible()
     })
 
+    test('a proposal to approve a text that is not shown yet cannot be accepted', async ({
+      page,
+      request,
+    }) => {
+      await page.goto(`/en-US/tasks/${taskId(3)}`)
+      await expect(approve(page)).toBeEnabled()
+      await expect
+        .poll(async () => (await (await request.get(`${apiOrigin}/__mock/streams`)).json()).open)
+        .toBe(1)
+      await request.post(`${apiOrigin}/__mock/replace-text/${taskId(3)}`)
+      await request.post(`${apiOrigin}/__mock/propose?task=3&approve`)
+      await request.post(`${apiOrigin}/__mock/emit/task`)
+      await request.post(`${apiOrigin}/__mock/emit/orchestrator`)
+
+      const accept = page.getByRole('button', { name: 'Accept proposal' })
+      await expect(changedNotice(page)).toBeVisible()
+      await expect(accept).toBeDisabled()
+      await expect(page.getByRole('button', { name: 'Decline proposal' })).toBeEnabled()
+
+      await loadNewVersion(page)
+      await expect(page.getByText('Another plan.')).toBeVisible()
+      await expect(accept).toBeEnabled()
+    })
+
     test('other questions under the same IDs do not get the old answers', async ({ page, request }) => {
       await page.goto(`/en-US/tasks/${taskId(4)}`)
       const send = page.getByRole('button', { name: 'Send answers' })

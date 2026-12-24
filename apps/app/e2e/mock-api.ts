@@ -1791,6 +1791,7 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     orchestrator.propose(
       found ? { id: found.id, number: found.number, project_id: found.project_id, title: found.title } : null,
       url.searchParams.get('reason') ?? 'The limit is too low.',
+      url.searchParams.has('approve') ? found?.pending_request?.id : undefined,
     )
     response.writeHead(204).end()
     return

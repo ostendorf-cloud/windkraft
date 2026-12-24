@@ -319,7 +319,10 @@ const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
         <component :is="variant === 'page' ? 'h2' : 'h3'" class="text-sm font-semibold">
           {{ t('orchestrator.proposals') }}
         </component>
-        <OrchestratorEntries :entries="proposals.items.value" />
+        <OrchestratorEntries
+          :entries="proposals.items.value"
+          :answerable="changed ? null : (shown?.request.id ?? null)"
+        />
       </section>
 
       <RespondForm

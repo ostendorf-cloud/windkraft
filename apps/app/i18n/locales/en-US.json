@@ -2783,6 +2783,7 @@
       "accepted": "Proposal accepted",
       "declined": "Proposal declined",
       "takenBack": "Action taken back",
+      "unseen": "This proposal answers a version of the task that is not shown here, so you cannot accept it.",
       "never": "The authority for this kind of action is \"Never\". Change it in the settings, or decline the proposal."
     },
     "accept": {

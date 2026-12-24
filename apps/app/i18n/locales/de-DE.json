@@ -2783,6 +2783,7 @@
       "accepted": "Vorschlag angenommen",
       "declined": "Vorschlag abgelehnt",
       "takenBack": "Handlung zurückgenommen",
+      "unseen": "Dieser Vorschlag beantwortet eine Fassung der Aufgabe, die hier nicht zu sehen ist. Du kannst ihn deshalb nicht annehmen.",
       "never": "Die Befugnis für diese Art von Handlung steht auf „Nie“. Ändere sie in den Einstellungen oder lehne den Vorschlag ab."
     },
     "accept": {
