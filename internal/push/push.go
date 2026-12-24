@@ -8,7 +8,6 @@ package push
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -77,9 +76,9 @@ func (s *Service) GetPushConfig(context.Context, gen.GetPushConfigRequestObject)
 // CreatePushSubscription stores the subscription of the browser. The same
 // endpoint twice is one subscription.
 func (s *Service) CreatePushSubscription(ctx context.Context, req gen.CreatePushSubscriptionRequestObject) (gen.CreatePushSubscriptionResponseObject, error) {
-	u, ok := auth.UserFrom(ctx)
-	if !ok || u.ID == uuid.Nil {
-		return nil, problem.ErrInternal.WithCause(errors.New("no signed-in user on a protected route"))
+	u, err := auth.SessionUser(ctx)
+	if err != nil {
+		return nil, err
 	}
 	row, err := sqlcgen.New(s.pool).UpsertPushSubscription(ctx, sqlcgen.UpsertPushSubscriptionParams{
 		UserID: u.ID, Endpoint: req.Body.Endpoint, P256dh: req.Body.Keys.P256dh, Auth: req.Body.Keys.Auth, Locale: req.Body.Locale,
@@ -92,9 +91,9 @@ func (s *Service) CreatePushSubscription(ctx context.Context, req gen.CreatePush
 
 // DeletePushSubscription removes a subscription of the signed-in user.
 func (s *Service) DeletePushSubscription(ctx context.Context, req gen.DeletePushSubscriptionRequestObject) (gen.DeletePushSubscriptionResponseObject, error) {
-	u, ok := auth.UserFrom(ctx)
-	if !ok || u.ID == uuid.Nil {
-		return nil, problem.ErrInternal.WithCause(errors.New("no signed-in user on a protected route"))
+	u, err := auth.SessionUser(ctx)
+	if err != nil {
+		return nil, err
 	}
 	n, err := sqlcgen.New(s.pool).DeletePushSubscription(ctx, sqlcgen.DeletePushSubscriptionParams{ID: req.PushSubscriptionId, UserID: u.ID})
 	if err != nil {

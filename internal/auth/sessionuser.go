@@ -9,8 +9,9 @@ import (
 )
 
 // SessionUser returns the user of the request when it came with a session. A
-// request with an API token gets problem.ErrSessionRequired: no token mints or
-// revokes tokens.
+// request with an API token gets problem.ErrSessionRequired. It guards
+// everything only a session may do, for example that no token mints tokens,
+// redirects the notifications of its owner or approves in their place.
 func SessionUser(ctx context.Context) (User, error) {
 	if _, ok := APITokenFrom(ctx); ok {
 		return User{}, problem.ErrSessionRequired

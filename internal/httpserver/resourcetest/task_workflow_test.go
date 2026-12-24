@@ -160,3 +160,37 @@ func TestATokenCannotMovePastAPersonOnlyStep(t *testing.T) {
 		t.Errorf("a session moved to %s", stepOf(moved))
 	}
 }
+
+func TestATokenCannotMovePastAPersonOnlyStepListedLast(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	draft, build := agentStep("draft"), agentStep("build")
+	draft["outcomes"] = []map[string]any{{"key": "done", "to": "sign"}}
+	build["outcomes"] = []map[string]any{{"key": "done", "to": "done"}}
+	steps := []map[string]any{draft, build, {
+		"key": "sign", "name": "Sign", "type": "human",
+		"human":    map[string]any{"kind": "approval", "person_only": true},
+		"outcomes": []map[string]any{{"key": "approve", "to": "build"}, {"key": "reject", "to": "draft"}},
+	}}
+	flow := decode[gen.Workflow](t, e.do(http.MethodPost, "/workflows", map[string]any{"name": "signed", "steps": steps}), http.StatusCreated)
+	project := e.project("shop", flow.Id)
+	task := e.started(project.Id)
+	path := "/tasks/" + task.Id.String() + "/move"
+	stop := func() { e.apply(task.Id, engine.Command{Kind: engine.CmdAttention, Reason: engine.ReasonStopped}) }
+	toBuild := map[string]any{"step_key": "build"}
+
+	stop()
+	expectProblem(t, e.withToken(http.MethodPost, path, toBuild), http.StatusForbidden, gen.SessionRequired)
+	e.outcome(task.Id, engine.Command{Kind: engine.CmdMove, StepKey: "sign"})
+	stop()
+	expectProblem(t, e.withToken(http.MethodPost, path, toBuild), http.StatusForbidden, gen.SessionRequired)
+	back := decode[gen.Task](t, e.withToken(http.MethodPost, path, map[string]any{"step_key": "draft"}), http.StatusOK)
+	if stepOf(back) != "draft" {
+		t.Errorf("a token moved back to %s", stepOf(back))
+	}
+	stop()
+	moved := decode[gen.Task](t, e.do(http.MethodPost, path, toBuild), http.StatusOK)
+	if stepOf(moved) != "build" {
+		t.Errorf("a session moved to %s", stepOf(moved))
+	}
+}

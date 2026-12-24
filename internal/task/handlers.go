@@ -591,9 +591,10 @@ func PrepareRetry(ctx context.Context) Prepare {
 
 // PrepareMove puts a task on another step.
 func PrepareMove(ctx context.Context, body gen.TaskMove) Prepare {
-	return func(_ *engine.Tx, row sqlcgen.Task, _ engine.Task, steps []gen.Step) (engine.Command, error) {
+	return func(_ *engine.Tx, row sqlcgen.Task, snap engine.Task, steps []gen.Step) (engine.Command, error) {
+		m := engine.Move{CreatedBy: snap.CreatedBy, Questions: snap.QuestionCount, From: row.StepKey, To: body.StepKey}
 		// A move in another state is answered by the transition.
-		if row.State == engine.StateNeedsAttention && engine.PassesPersonStep(steps, row.StepKey, body.StepKey) {
+		if row.State == engine.StateNeedsAttention && m.PassesPersonOnly(steps) {
 			if _, err := auth.SessionUser(ctx); err != nil {
 				return engine.Command{}, err
 			}

@@ -714,7 +714,7 @@
     },
     "tokens": {
       "title": "API-Tokens",
-      "text": "Mit einem Token nutzt ein Skript oder eine Claude-Sitzung windkraft mit deinen Rechten, zum Beispiel um Aufgaben mit dem Kommandozeilenprogramm anzulegen. Es kann alles, was du kannst, außer Tokens erstellen oder widerrufen.",
+      "text": "Mit einem Token nutzt ein Skript oder eine Claude-Sitzung windkraft mit deinen Rechten, zum Beispiel um Aufgaben mit dem Kommandozeilenprogramm anzulegen. Für manches braucht es dich in der Web-App, zum Beispiel um ein Konzept freizugeben.",
       "empty": "Du hast keine API-Tokens.",
       "new": "Neues Token",
       "name": "Name",

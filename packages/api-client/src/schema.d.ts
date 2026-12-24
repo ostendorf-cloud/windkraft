@@ -1649,9 +1649,11 @@ export interface paths {
          * @description Valid in `needs_attention`. Puts the task on the given step and resets
          *     the failure count and the visit count of that step and the count of
          *     returns without a visit. A move past a step
-         *     with `person_only`, from that step or an earlier one to a later one,
-         *     needs a session: an API token and the orchestrator are answered with
-         *     `session_required`. The orchestrator also gets `403` when the move would get the task past a step that waits for a person, or take it off one.
+         *     with `person_only` needs a session: an API token and the orchestrator
+         *     are answered with `session_required`. The outcomes of the steps decide
+         *     what is past such a step, not the order of the list. A token can still
+         *     move a task onto such a step, or back from it to an earlier one.
+         *     The orchestrator also gets `403` when the move would get the task past a step that waits for a person, or take it off one.
          */
         post: operations["moveTask"];
         delete?: never;
@@ -2524,6 +2526,8 @@ export interface paths {
          * @description Stores the subscription of the browser. The server sends a `PushPayload`
          *     for items that need a person and completed tasks. Users can opt into what
          *     waits with the orchestrator under `/me/notifications`. The same endpoint twice is one subscription.
+         *     Only a session may call it: a call with a token is answered with
+         *     `session_required`.
          */
         post: operations["createPushSubscription"];
         delete?: never;
@@ -2547,6 +2551,8 @@ export interface paths {
         /**
          * End a web push subscription
          * @description Removes the subscription. A subscription has no history, so it is deleted.
+         *     Only a session may call it: a call with a token is answered with
+         *     `session_required`.
          */
         delete: operations["deletePushSubscription"];
         options?: never;

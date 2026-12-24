@@ -36,19 +36,6 @@ type Handlers struct {
 // NewHandlers returns the handlers of the webhook routes.
 func NewHandlers(pool *pgxpool.Pool) *Handlers { return &Handlers{pool: pool, now: time.Now} }
 
-// sessionUser returns the user of the request when it came with a session. A
-// token must not redirect the notifications of its owner.
-func sessionUser(ctx context.Context) (uuid.UUID, error) {
-	if _, ok := auth.APITokenFrom(ctx); ok {
-		return uuid.Nil, problem.ErrSessionRequired
-	}
-	u, ok := auth.UserFrom(ctx)
-	if !ok || u.ID == uuid.Nil {
-		return uuid.Nil, problem.ErrInternal.WithCause(errors.New("no signed-in user on a protected route"))
-	}
-	return u.ID, nil
-}
-
 // newSecret makes 32 random bytes in base64url.
 func newSecret() (string, error) {
 	b := make([]byte, 32)
@@ -103,11 +90,11 @@ func (h *Handlers) load(ctx context.Context, q *sqlcgen.Queries, userID uuid.UUI
 // GetMyNotifications reads how the user is notified. An absence that is over
 // reads as none.
 func (h *Handlers) GetMyNotifications(ctx context.Context, _ gen.GetMyNotificationsRequestObject) (gen.GetMyNotificationsResponseObject, error) {
-	id, err := sessionUser(ctx)
+	u, err := auth.SessionUser(ctx)
 	if err != nil {
 		return nil, err
 	}
-	row, err := sqlcgen.New(h.pool).GetNotificationPreferences(ctx, id)
+	row, err := sqlcgen.New(h.pool).GetNotificationPreferences(ctx, u.ID)
 	if err != nil {
 		return nil, wrap(err)
 	}
@@ -123,14 +110,14 @@ func (h *Handlers) GetMyNotifications(ctx context.Context, _ gen.GetMyNotificati
 
 // PutMyNotifications replaces how the user is notified.
 func (h *Handlers) PutMyNotifications(ctx context.Context, req gen.PutMyNotificationsRequestObject) (gen.PutMyNotificationsResponseObject, error) {
-	id, err := sessionUser(ctx)
+	u, err := auth.SessionUser(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if req.Body == nil {
 		return nil, problem.Invalid(problem.Field("include_orchestrator", gen.Required))
 	}
-	p := sqlcgen.SetNotificationPreferencesParams{ID: id, NotifyOrchestrator: req.Body.IncludeOrchestrator}
+	p := sqlcgen.SetNotificationPreferencesParams{ID: u.ID, NotifyOrchestrator: req.Body.IncludeOrchestrator}
 	var fields []gen.FieldError
 	if hours := req.Body.QuietHours; hours != nil {
 		from, fromOK := minuteOfDay(hours.From)
@@ -178,11 +165,11 @@ func clockTime(minute int16) string { return fmt.Sprintf("%02d:%02d", minute/60,
 
 // GetMyWebhook returns the webhook of the user, without its secret.
 func (h *Handlers) GetMyWebhook(ctx context.Context, _ gen.GetMyWebhookRequestObject) (gen.GetMyWebhookResponseObject, error) {
-	id, err := sessionUser(ctx)
+	u, err := auth.SessionUser(ctx)
 	if err != nil {
 		return nil, err
 	}
-	w, err := h.load(ctx, sqlcgen.New(h.pool), id)
+	w, err := h.load(ctx, sqlcgen.New(h.pool), u.ID)
 	if err != nil {
 		return nil, wrap(err)
 	}
@@ -191,7 +178,7 @@ func (h *Handlers) GetMyWebhook(ctx context.Context, _ gen.GetMyWebhookRequestOb
 
 // PutMyWebhook creates or changes the webhook of the user.
 func (h *Handlers) PutMyWebhook(ctx context.Context, req gen.PutMyWebhookRequestObject) (gen.PutMyWebhookResponseObject, error) {
-	id, err := sessionUser(ctx)
+	u, err := auth.SessionUser(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -206,19 +193,19 @@ func (h *Handlers) PutMyWebhook(ctx context.Context, req gen.PutMyWebhookRequest
 		return nil, problem.ErrInternal.WithCause(err)
 	}
 	q := sqlcgen.New(h.pool)
-	created, err := q.InsertUserWebhook(ctx, sqlcgen.InsertUserWebhookParams{UserID: id, Url: req.Body.Url, Secret: secret, Enabled: req.Body.Enabled})
+	created, err := q.InsertUserWebhook(ctx, sqlcgen.InsertUserWebhookParams{UserID: u.ID, Url: req.Body.Url, Secret: secret, Enabled: req.Body.Enabled})
 	if err != nil {
 		return nil, problem.ErrInternal.WithCause(fmt.Errorf("insert webhook: %w", err))
 	}
 	out := gen.WebhookSaved{}
 	if created == 1 {
 		out.Secret = &secret
-	} else if n, err := q.UpdateUserWebhook(ctx, sqlcgen.UpdateUserWebhookParams{UserID: id, Url: req.Body.Url, Enabled: req.Body.Enabled}); err != nil {
+	} else if n, err := q.UpdateUserWebhook(ctx, sqlcgen.UpdateUserWebhookParams{UserID: u.ID, Url: req.Body.Url, Enabled: req.Body.Enabled}); err != nil {
 		return nil, problem.ErrInternal.WithCause(fmt.Errorf("update webhook: %w", err))
 	} else if n == 0 {
 		return nil, problem.ErrConflict // Deleted between the two statements.
 	}
-	w, err := h.load(ctx, q, id)
+	w, err := h.load(ctx, q, u.ID)
 	if err != nil {
 		return nil, wrap(err)
 	}
@@ -228,7 +215,7 @@ func (h *Handlers) PutMyWebhook(ctx context.Context, req gen.PutMyWebhookRequest
 
 // RotateMyWebhookSecret replaces the secret and returns the new one.
 func (h *Handlers) RotateMyWebhookSecret(ctx context.Context, _ gen.RotateMyWebhookSecretRequestObject) (gen.RotateMyWebhookSecretResponseObject, error) {
-	id, err := sessionUser(ctx)
+	u, err := auth.SessionUser(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -236,7 +223,7 @@ func (h *Handlers) RotateMyWebhookSecret(ctx context.Context, _ gen.RotateMyWebh
 	if err != nil {
 		return nil, problem.ErrInternal.WithCause(err)
 	}
-	n, err := sqlcgen.New(h.pool).RotateUserWebhookSecret(ctx, sqlcgen.RotateUserWebhookSecretParams{UserID: id, Secret: secret})
+	n, err := sqlcgen.New(h.pool).RotateUserWebhookSecret(ctx, sqlcgen.RotateUserWebhookSecretParams{UserID: u.ID, Secret: secret})
 	if err != nil {
 		return nil, problem.ErrInternal.WithCause(fmt.Errorf("rotate secret: %w", err))
 	}
@@ -248,11 +235,11 @@ func (h *Handlers) RotateMyWebhookSecret(ctx context.Context, _ gen.RotateMyWebh
 
 // DeleteMyWebhook deletes the webhook of the user.
 func (h *Handlers) DeleteMyWebhook(ctx context.Context, _ gen.DeleteMyWebhookRequestObject) (gen.DeleteMyWebhookResponseObject, error) {
-	id, err := sessionUser(ctx)
+	u, err := auth.SessionUser(ctx)
 	if err != nil {
 		return nil, err
 	}
-	n, err := sqlcgen.New(h.pool).DeleteUserWebhook(ctx, id)
+	n, err := sqlcgen.New(h.pool).DeleteUserWebhook(ctx, u.ID)
 	if err != nil {
 		return nil, problem.ErrInternal.WithCause(fmt.Errorf("delete webhook: %w", err))
 	}

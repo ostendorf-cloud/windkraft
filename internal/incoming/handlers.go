@@ -387,27 +387,17 @@ func (h *Handlers) ListIncomingItems(ctx context.Context, req gen.ListIncomingIt
 	return gen.ListIncomingItems200JSONResponse{Items: items, NextCursor: next, WaitingCount: int(waiting)}, nil
 }
 
-// sessionUserID returns the person of a web session. A call with an API token
-// is refused: only a person at the web app decides about an item.
-func sessionUserID(ctx context.Context) (uuid.UUID, error) {
-	if _, ok := auth.APITokenFrom(ctx); ok {
+func (h *Handlers) decide(ctx context.Context, id uuid.UUID, do func(context.Context, uuid.UUID, uuid.UUID) (sqlcgen.IncomingItem, error)) (gen.IncomingItem, error) {
+	user, err := auth.SessionUser(ctx)
+	if errors.Is(err, problem.ErrSessionRequired) {
 		e := *problem.ErrSessionRequired
 		e.Title = "Sign in with the web app to decide about an incoming item"
-		return uuid.Nil, &e
+		return gen.IncomingItem{}, &e
 	}
-	u, ok := auth.UserFrom(ctx)
-	if !ok || u.ID == uuid.Nil {
-		return uuid.Nil, &problem.Error{Code: gen.Unauthenticated, Title: "Sign in to continue"}
-	}
-	return u.ID, nil
-}
-
-func (h *Handlers) decide(ctx context.Context, id uuid.UUID, do func(context.Context, uuid.UUID, uuid.UUID) (sqlcgen.IncomingItem, error)) (gen.IncomingItem, error) {
-	user, err := sessionUserID(ctx)
 	if err != nil {
 		return gen.IncomingItem{}, err
 	}
-	item, err := do(ctx, id, user)
+	item, err := do(ctx, id, user.ID)
 	switch {
 	case db.IsNoRows(err):
 		return gen.IncomingItem{}, problem.ErrNotFound
