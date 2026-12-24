@@ -196,6 +196,9 @@ type Decisions struct {
 	// GlobalDir is the directory of the repository of the global records below
 	// WINDKRAFT_READONLY_DIR, empty when the step has no checkout of it.
 	GlobalDir string
+	// OwnIsGlobal says that the repository of the task is the one of the global
+	// records, so they are in its `decisions/`.
+	OwnIsGlobal bool
 	// At is when the list was read.
 	At time.Time
 	// API says that the run can read the API.

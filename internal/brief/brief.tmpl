@@ -62,12 +62,12 @@ The person asks you to ask only what is a decision of the owner: scope, cost, a 
 {{end}}{{with .Decisions}}
 # Concept and decision records
 {{if .Concept}}`CONCEPT.md` in the root of the repository says what the product does and what it leaves out. Read it before you change either.
-{{end}}{{if .Records}}These accepted records bind this task. Read each one whose title touches your change: a record of this repository is in `decisions/`{{if and .HasGlobal .GlobalDir}}, a global one in {{.GlobalDir}}/decisions/ of WINDKRAFT_READONLY_DIR{{end}}.
+{{end}}{{if .Records}}These accepted records bind this task. Read each one whose title touches your change: a record of this repository is in `decisions/`{{if and .HasGlobal .GlobalDir}}, a global one in {{.GlobalDir}}/decisions/ of WINDKRAFT_READONLY_DIR{{end}}{{if .OwnIsGlobal}}. This repository holds the records that bind every project, so those marked global are in `decisions/` too{{end}}.
 <<<
 {{range .Records}}- {{printf "%04d" .Number}} {{data .Title}}{{if .Global}} (global){{end}}
 {{end}}>>>
 The list is from {{.At.UTC.Format "2006-01-02 15:04"}}. The files are newer when they differ.
-{{if .API}}To search the records, call `GET /v1/decisions?project_id={{$.ProjectID}}&q=<words>`, and `GET /v1/decisions/<id>` for the text of one{{if and .HasGlobal (not .GlobalDir)}}. That is the way to a global record: this step has no copy of its repository{{end}}.
+{{if .API}}To search the records, call `GET /v1/decisions?project_id={{$.ProjectID}}&q=<words>`, and `GET /v1/decisions/<id>` for the text of one{{if and .HasGlobal (not .GlobalDir) (not .OwnIsGlobal)}}. That is the way to a global record: this step has no copy of its repository{{end}}.
 {{end}}{{end}}{{end}}{{if .ReadonlyRepositories}}
 # Other repositories (read only)
 Other projects of this server use these repositories:

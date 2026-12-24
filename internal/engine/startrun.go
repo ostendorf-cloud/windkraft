@@ -399,7 +399,7 @@ func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcg
 	if err != nil {
 		return "", err
 	}
-	in.Decisions = decisionsOf(binding, readonly, api)
+	in.Decisions = decisionsOf(binding, repositoryURL, readonly, api)
 	if person, ok := personReturn(comments, steps); ok {
 		in.Person = &person
 	}
@@ -448,12 +448,16 @@ func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcg
 }
 
 // decisionsOf is what the brief says about the concept and the records. The
-// global records are in a checkout when the step reads their repository.
-func decisionsOf(b decisions.Binding, readonly []ReadonlyRepository, api bool) *brief.Decisions {
+// global records are in the worktree when the task is of their repository, and
+// in a checkout when the step reads it.
+func decisionsOf(b decisions.Binding, repositoryURL string, readonly []ReadonlyRepository, api bool) *brief.Decisions {
 	if !b.Concept && len(b.Records) == 0 {
 		return nil
 	}
 	out := &brief.Decisions{Concept: b.Concept, At: b.At, API: api}
+	if repo, err := wire.ParseRepository(repositoryURL); err == nil {
+		out.OwnIsGlobal = repo.Key() == b.Global
+	}
 	for _, r := range b.Records {
 		out.Records = append(out.Records, brief.DecisionRecord{Number: r.Number, Title: r.Title, Global: r.Global})
 	}
