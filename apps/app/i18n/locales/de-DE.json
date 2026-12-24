@@ -2631,7 +2631,8 @@
     "edit": {
       "open": "Bearbeiten",
       "title": "Quelle bearbeiten",
-      "description": "Ändere die Regel oder das Projekt. Art und Ort bleiben.",
+      "description": "Ändere die Regel oder das Projekt. Die Art bleibt, und das Repository auch, sobald die Quelle Einträge hat.",
+      "repositoryFixed": "Diese Quelle hat Einträge, deshalb lässt sich ihr Repository nicht ändern. Lege für das andere Repository eine neue Quelle an.",
       "submit": "Speichern",
       "done": "Quelle gespeichert"
     },

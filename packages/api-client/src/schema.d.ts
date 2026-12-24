@@ -2575,7 +2575,9 @@ export interface paths {
         head?: never;
         /**
          * Change a source
-         * @description Changes the fields that are sent. The kind never changes.
+         * @description Changes the fields that are sent. The kind never changes. A GitHub source
+         *     with items refuses another repository with `conflict`: add a new source
+         *     instead. The same repository in another case is no change.
          */
         patch: operations["updateSource"];
         trace?: never;

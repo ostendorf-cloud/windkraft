@@ -201,7 +201,7 @@ func (a *app) sourcesUpdate() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "update <id>",
 		Short: "Change a source",
-		Long:  "Changes the fields that are given. --start-label and --start-author replace their list. --no-start-rule empties both, so every item waits.",
+		Long:  "Changes the fields that are given. --start-label and --start-author replace their list. --no-start-rule empties both, so every item waits. The repository of a source with items cannot change.",
 		Example: "  windkraft sources update <id> --disable\n" +
 			"  windkraft sources update <id> --start-label agent --start-label bug",
 		Args: cobra.ExactArgs(1),

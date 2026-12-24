@@ -40,6 +40,12 @@ const projectOptions = computed(() => [
   ...projects.items.value.map((p) => ({ value: p.id, label: p.name })),
 ])
 
+// The server compares repositories without their case.
+function repositoryChanged(): boolean {
+  const before = props.source?.repository
+  return !!before && values.value.repository.trim().toLowerCase() !== before.toLowerCase()
+}
+
 async function submit() {
   failure.value = null
   errors.value = validateSource(values.value)
@@ -59,8 +65,13 @@ async function submit() {
     open.value = false
   } catch (error) {
     const result = describeFailure(error)
-    errors.value = result.fields
-    failure.value = t(result.messageKey)
+    // A GitHub source with items keeps its repository. Reloading does not help, so the field says why.
+    if (result.code === 'conflict' && repositoryChanged()) {
+      errors.value = { repository: 'source.edit.repositoryFixed' }
+    } else {
+      errors.value = result.fields
+      failure.value = t(result.messageKey)
+    }
     dialog.value?.focusInvalid()
   } finally {
     busy.value = false

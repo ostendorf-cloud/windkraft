@@ -884,3 +884,64 @@ func TestIncomingDeletedCommentIsWrittenAgain(t *testing.T) {
 		return len(c) == 1 && c[0].ID != old.ID && c[0].Repo == old.Repo && c[0].Issue == old.Issue && strings.Contains(c[0].Body, "canceled")
 	})
 }
+
+// The status comment is addressed by the number of the issue, so the items of a
+// source keep it on its repository.
+func TestIncomingSourceWithItemsKeepsItsRepository(t *testing.T) {
+	t.Parallel()
+	e := newIncomingEnv(t, incomingOptions{github: true})
+	src, _ := e.githubSource()
+	path := "/sources/" + src.Id.String()
+	for _, repo := range []string{"example/other", "Example/Web"} {
+		decode[gen.Source](t, e.do(http.MethodPatch, path, map[string]any{"repository": repo}), http.StatusOK)
+	}
+
+	e.githubHook("issues", "opened")
+	expectProblem(t, e.do(http.MethodPatch, path, map[string]any{"repository": "example/other"}), http.StatusConflict, gen.Conflict)
+	got := decode[gen.Source](t, e.do(http.MethodGet, path, nil), http.StatusOK)
+	if got.Repository == nil || *got.Repository != "example/web" {
+		t.Errorf("repository after the refusal = %v", got.Repository)
+	}
+	// The same repository in another case is no change.
+	decode[gen.Source](t, e.do(http.MethodPatch, path, map[string]any{"repository": "Example/Web", "name": "Renamed"}), http.StatusOK)
+}
+
+// A delivery and a change of the repository at the same time: either the change
+// is refused and the item is stored, or it is made and there is no item.
+func TestIncomingRepositoryChangeDuringADelivery(t *testing.T) {
+	t.Parallel()
+	e := newIncomingEnv(t, incomingOptions{github: true})
+	wf := e.workflow("wf", "work")
+	proj := e.project("web", wf.Id)
+	for i := range 40 {
+		repo := fmt.Sprint("example/repo-", i)
+		src := decode[gen.Source](t, e.do(http.MethodPost, "/sources", map[string]any{
+			"kind": "github", "name": repo, "repository": repo, "project_id": proj.Id,
+		}), http.StatusCreated)
+		var wg sync.WaitGroup
+		var rec *httptest.ResponseRecorder
+		wg.Go(func() {
+			err := e.svc.Ingest(context.Background(), incoming.KindGitHub, []incoming.Issue{{
+				SourceKey: repo, ExternalID: fmt.Sprint("I_", i), NumberLabel: "#1",
+				URL: "https://github.com/" + repo + "/issues/1", Title: "At once", Open: true,
+			}})
+			if err != nil {
+				t.Error(err)
+			}
+		})
+		wg.Go(func() {
+			rec = e.do(http.MethodPatch, "/sources/"+src.Id.String(), map[string]any{"repository": repo + "-new"})
+		})
+		wg.Wait()
+
+		var items int
+		if err := e.pool.QueryRow(t.Context(), `SELECT count(*) FROM incoming_items WHERE source_id = $1`, src.Id).Scan(&items); err != nil {
+			t.Fatal(err)
+		}
+		refused := rec.Code == http.StatusConflict && items == 1
+		changed := rec.Code == http.StatusOK && items == 0
+		if !refused && !changed {
+			t.Fatalf("round %d: change = %d with %d items", i, rec.Code, items)
+		}
+	}
+}

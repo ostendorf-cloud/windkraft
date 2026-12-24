@@ -101,6 +101,7 @@ const findSource = `-- name: FindSource :one
 SELECT id, kind, name, external_key, project_id, start_labels, start_authors, enabled, reconciled_at, created_at, updated_at
 FROM sources
 WHERE kind = $1 AND external_key = $2
+FOR KEY SHARE
 `
 
 type FindSourceParams struct {
@@ -108,6 +109,7 @@ type FindSourceParams struct {
 	ExternalKey string
 }
 
+// A change of the repository waits until the item of a delivery is stored.
 func (q *Queries) FindSource(ctx context.Context, arg FindSourceParams) (Source, error) {
 	row := q.db.QueryRow(ctx, findSource, arg.Kind, arg.ExternalKey)
 	var i Source
