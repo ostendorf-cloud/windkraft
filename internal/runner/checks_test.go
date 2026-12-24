@@ -234,18 +234,26 @@ func TestDuplicateCheckRunsOnce(t *testing.T) {
 	g.start()
 	check := newCheck(gen.WaitForMerge, "https://github.com/example/shop/pull/5")
 	g.srv.send(check)
-	g.srv.send(check) // the runner reads frames in order: the second one meets a living job
+	g.srv.send(check)
+	// The runner handles frames in order: the answer to a later check shows that
+	// it has handled the duplicate, while the first check still waits for the merge.
+	barrier := newCheck(gen.WaitForMerge, "https://github.com/evil/other/pull/5")
+	g.srv.send(barrier)
+	g.srv.waitCheck(barrier.CheckID)
 	testutil.WriteGHScript(t, dir, prState("MERGED"))
 	g.srv.waitCheck(check.CheckID)
-	ends.wait(t, check.CheckID)
-	// A marker check ends after the first one: a duplicate job would have answered by now.
-	marker := newCheck(gen.WaitForMerge, "https://github.com/example/shop/pull/5")
-	g.srv.send(marker)
-	g.srv.waitCheck(marker.CheckID)
-	g.srv.mu.Lock()
-	defer g.srv.mu.Unlock()
-	if len(g.srv.checkFinished) != 2 {
-		t.Fatalf("answered %d times, want the check and the marker", len(g.srv.checkFinished))
+	// The shutdown waits for every check job, so a second job counts even when it did not answer.
+	if err := g.stop(); err != nil {
+		t.Fatal(err)
+	}
+	jobs := 0
+	for len(ends.ch) > 0 {
+		if end := <-ends.ch; end.id == check.CheckID {
+			jobs++
+		}
+	}
+	if jobs != 1 {
+		t.Fatalf("%d jobs ran for the check, want 1", jobs)
 	}
 }
 
