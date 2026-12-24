@@ -585,7 +585,8 @@
     },
     "status": {
       "notReady": "Not ready: {cause}",
-      "refused": "Refuses runs until {time}"
+      "refused": "Refuses runs until {time}",
+      "refusedProject": "Refuses runs of {project} until {time}"
     },
     "slots": "{used} of {n} slots | {used} of {n} slot | {used} of {n} slots",
     "slotsLabel": "Slots in use of {program}",
@@ -1197,6 +1198,7 @@
     "noCapacity": "no slots",
     "problems": "Problems of the runner",
     "refused": "Refuses runs until {time}: {reason}",
+    "refusedProject": "Refuses runs of {project} until {time}: {reason}",
     "start": {
       "title": "Start the runner",
       "text": "Run this command on the computer of the runner. Save the token in the file the command names first.",

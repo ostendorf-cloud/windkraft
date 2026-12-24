@@ -2,7 +2,14 @@
 
 import { describe, expect, it } from 'vitest'
 import type { Schemas } from '@windkraft/api-client'
-import { messageLines, needsSignIn, pauseView, programRows, runnerMessages } from '../app/utils/runner-card'
+import {
+  heldOffProjects,
+  messageLines,
+  needsSignIn,
+  pauseView,
+  programRows,
+  runnerMessages,
+} from '../app/utils/runner-card'
 
 type Capacity = Schemas['RunnerCapacityState']
 
@@ -68,6 +75,24 @@ describe('programRows', () => {
       ['claude:work', 1],
     ])
     expect(rows.map((row) => row.id)).toEqual(['claude-personal', 'claude-work'])
+  })
+})
+
+describe('heldOffProjects', () => {
+  const entry = (id: string, until: string): Schemas['RunnerProjectRefusal'] => ({
+    project_id: id,
+    project_name: id,
+    reason: 'mise install failed',
+    until,
+  })
+
+  it('keeps the projects whose time has not passed', () => {
+    const refused_projects = [entry('shop', '2026-12-21T12:05:00Z'), entry('site', '2026-12-21T11:59:00Z')]
+    expect(heldOffProjects({ refused_projects }, now).map((e) => e.project_id)).toEqual(['shop'])
+  })
+
+  it('is empty for a runner without the field', () => {
+    expect(heldOffProjects({}, now)).toEqual([])
   })
 })
 
