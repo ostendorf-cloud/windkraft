@@ -101,10 +101,21 @@ SELECT id, task_id, runner_id, step_key, action, state, timeout_seconds
 FROM checks
 WHERE id = @id;
 
--- name: FinishCheck :exec
+-- No row changes when the check has ended meanwhile.
+-- name: FinishCheck :execrows
 UPDATE checks
 SET state = 'finished', outcome = @outcome, detail = @detail, finished_at = now(), updated_at = now()
 WHERE id = @id AND state = 'pending';
+
+-- Ends a check at its deadline. The condition is the one of ListOverdueChecks: the
+-- check may have ended or got more time since it was listed.
+-- name: TimeOutCheck :execrows
+UPDATE checks c
+SET state = 'finished', outcome = 'timeout', detail = @detail, finished_at = now(), updated_at = now()
+FROM runners r
+WHERE c.id = @id AND r.id = c.runner_id
+  AND c.state = 'pending' AND (c.sent_at IS NOT NULL OR r.enabled OR r.deleted_at IS NOT NULL)
+  AND greatest(c.created_at, r.resumed_at) + make_interval(secs => c.timeout_seconds) + make_interval(secs => c.limit_waited_seconds) + make_interval(secs => @margin_seconds::int) < now();
 
 -- name: GetAliveSession :one
 SELECT id, task_id, step_key, step_name, runner_id, account, login, agent_type, model, thinking, ended, agent_session_id
@@ -162,6 +173,11 @@ SELECT EXISTS (
       AND (r.write_order > c.write_order
            OR (r.write_order = 0 AND c.write_order = 0 AND r.created_at >= c.created_at))
 );
+
+-- When the runner was last seen, held until the transaction ends: a hello of the
+-- runner waits, and then finds what the transaction did to its runs.
+-- name: ShareRunnerLastSeen :one
+SELECT last_seen_at FROM runners WHERE id = @id FOR SHARE;
 
 -- name: GetRunnerReadAccess :one
 SELECT read_access FROM runners WHERE id = @id AND deleted_at IS NULL;

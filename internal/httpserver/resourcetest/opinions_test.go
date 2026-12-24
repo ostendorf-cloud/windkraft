@@ -718,6 +718,7 @@ func TestOpinionRunsThatAreLostRefusedStoppedOrHitALimit(t *testing.T) {
 		e := newOpinionEnv(t, 4)
 		e.askModels("alpha", "beta")
 		s := e.runs(2)
+		e.clock.Advance(engine.RunnerGoneAfter + time.Minute)
 		if err := e.svc.LoseRun(t.Context(), s[0].RunID, "away", engine.LossRunnerAway); err != nil {
 			t.Fatal(err)
 		}

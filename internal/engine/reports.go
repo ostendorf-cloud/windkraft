@@ -604,8 +604,18 @@ func (r *ReportsHandler) checkFinished(ctx context.Context, checkID uuid.UUID, l
 			r.s.logger.InfoContext(ctx, "dropped a check answer with an old lease", "check_id", checkID, "task_id", c.TaskID, "lease", *lease, "task_lease", row.Lease)
 			return nil
 		}
-		if err := q.FinishCheck(ctx, sqlcgen.FinishCheckParams{ID: checkID, Outcome: &outcome, Detail: &detail}); err != nil {
+		// The check may have ended, or got more time, while this waited for the task.
+		var ended int64
+		if lease == nil {
+			ended, err = q.TimeOutCheck(ctx, sqlcgen.TimeOutCheckParams{ID: checkID, Detail: &detail, MarginSeconds: int32(CheckMargin / time.Second)})
+		} else {
+			ended, err = q.FinishCheck(ctx, sqlcgen.FinishCheckParams{ID: checkID, Outcome: &outcome, Detail: &detail})
+		}
+		if err != nil {
 			return fmt.Errorf("finish check: %w", err)
+		}
+		if ended == 0 {
+			return nil
 		}
 		var cmd Command
 		switch outcome {
