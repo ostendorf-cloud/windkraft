@@ -1088,3 +1088,20 @@ func TestTheBuiltinReviewsSayHowToEndUnfinished(t *testing.T) {
 		}
 	}
 }
+
+func TestTheBuiltinStepsKeepTheDecisionRecords(t *testing.T) {
+	t.Parallel()
+
+	for _, key := range []string{workflow.BuiltinDefault, workflow.BuiltinWaitForMerge} {
+		wants := map[string]string{
+			"research":  "name in your comment each record that applies",
+			"plan":      "the section **Decisions**",
+			"implement": "Write the decision records the plan names",
+		}
+		for _, s := range builtin(t, key).Steps {
+			if want, ok := wants[s.Key]; ok && !strings.Contains(s.Agent.Instruction, want) {
+				t.Errorf("the %s instruction of %s lacks %q", s.Key, key, want)
+			}
+		}
+	}
+}
