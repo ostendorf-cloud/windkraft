@@ -162,6 +162,18 @@ test.describe('with a session', () => {
     await expect(page.getByRole('alert')).toHaveCount(0)
   })
 
+  test('the view Orchestrator reads its report', async ({ page }) => {
+    const answer = page.waitForResponse((r) =>
+      new URL(r.url()).pathname.endsWith('/v1/activity/orchestrator'),
+    )
+    await page.goto('/en-US/activity?view=orchestrator')
+    expect((await answer).status()).toBe(200)
+    await expect(
+      page.getByText('No work of the orchestrator').or(page.getByTestId('orchestrator-turns')),
+    ).toBeVisible()
+    await expect(page.getByRole('alert')).toHaveCount(0)
+  })
+
   test('the view "Results" reads the statistics and lists tasks', async ({ page }) => {
     await page.goto('/en-US/activity?view=results')
     await expect(page.getByTestId('results-returns')).toContainText('All returns')

@@ -6,6 +6,8 @@ import {
   activityRange,
   activitySlots,
   activityStarts,
+  activityView,
+  activityViews,
   countTop,
   endingSlots,
   otherKey,
@@ -130,5 +132,14 @@ describe('countTop', () => {
     expect(countTop(0)).toBe(2)
     expect(countTop(6)).toBe(8)
     expect(countTop(1)).toBe(2)
+  })
+})
+
+describe('activityView', () => {
+  it('takes the views of the URL and falls back to Runs', () => {
+    expect(activityViews).toEqual(['runs', 'results', 'hold-ups', 'orchestrator'])
+    expect(activityView('orchestrator')).toBe('orchestrator')
+    expect(activityView('other')).toBe('runs')
+    expect(activityView(null)).toBe('runs')
   })
 })

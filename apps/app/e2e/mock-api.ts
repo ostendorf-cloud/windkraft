@@ -309,8 +309,91 @@ function limitBody(url: URL): Schemas['LimitActivity'] {
   return { from, to, accounts }
 }
 
+/** What the orchestrator did: turns with and without usage, decisions on two rows and answers. */
+function orchestratorActivityBody(from: string, to: string): Schemas['OrchestratorActivity'] {
+  const none = {
+    input_tokens: null,
+    output_tokens: null,
+    cache_read_tokens: null,
+    cache_creation_tokens: null,
+    cost_usd: null,
+  }
+  const keys = [
+    'tasks',
+    'triage',
+    'plan',
+    'answers',
+    'pass_on',
+    'hold',
+    'cancel',
+    'runs',
+    'opinions',
+    'step_settings',
+    'limits',
+    'confirm_action',
+    'rules',
+  ] as const
+  const counts: Partial<Record<(typeof keys)[number], Partial<Schemas['OrchestratorActivityDecisions']>>> = {
+    tasks: { alone: 10, taken_back: 2 },
+    plan: { accepted: 3, declined: 1 },
+    pass_on: { passed_on: 4 },
+  }
+  const times = (count: number, median: number, slowest: number) => ({
+    count,
+    median_seconds: median,
+    slowest_tenth_seconds: slowest,
+  })
+  return {
+    from,
+    to,
+    turns: [
+      {
+        source: 'built_in',
+        stage: 'sort',
+        turns: 12,
+        runs: 13,
+        runs_with_usage: 11,
+        input_tokens: 52000,
+        output_tokens: 6100,
+        cache_read_tokens: 310000,
+        cache_creation_tokens: 22000,
+        cost_usd: 0.84,
+      },
+      {
+        source: 'built_in',
+        stage: 'decide',
+        turns: 7,
+        runs: 7,
+        runs_with_usage: 7,
+        input_tokens: 41000,
+        output_tokens: 9800,
+        cache_read_tokens: 520000,
+        cache_creation_tokens: 31000,
+        cost_usd: 2.1,
+      },
+      { source: 'external', stage: 'decide', turns: 2, runs: 0, runs_with_usage: 0, ...none },
+    ],
+    decisions: keys.map((key) => ({
+      key,
+      mode: key === 'opinions' || key === 'limits' || key === 'rules' ? 'ask' : 'alone',
+      alone: 0,
+      accepted: 0,
+      passed_on: 0,
+      declined: 0,
+      taken_back: 0,
+      ...counts[key],
+    })),
+    answers: {
+      total: times(6, 540, 7200),
+      proposals: times(4, 480, 3600),
+      questions: { count: 0, median_seconds: null, slowest_tenth_seconds: null },
+      passed_on: times(2, 3600, 7200),
+    },
+  }
+}
+
 /**
- * The bodies of the four `/v1/activity` operations: history over the whole range, two runners, two
+ * The bodies of the `/v1/activity` operations but limits: history over the whole range, two runners, two
  * accounts and two findings.
  */
 function activityBody(
@@ -319,7 +402,8 @@ function activityBody(
   | Schemas['ActivityToday']
   | Schemas['TaskActivity']
   | Schemas['ResourceActivity']
-  | Schemas['ActivityReading'] {
+  | Schemas['ActivityReading']
+  | Schemas['OrchestratorActivity'] {
   if (url.pathname === '/v1/activity/today') {
     return {
       date: '2026-12-21',
@@ -333,6 +417,7 @@ function activityBody(
   }
   const from = url.searchParams.get('from')!
   const to = url.searchParams.get('to')!
+  if (url.pathname === '/v1/activity/orchestrator') return orchestratorActivityBody(from, to)
   if (url.pathname === '/v1/activity/reading') {
     return {
       from,
@@ -1365,7 +1450,10 @@ function route(
   if ((path === '/v1/usage/series' || path === '/v1/usage') && method === 'GET') {
     return { status: 200, body: usageBody(url, path === '/v1/usage/series') }
   }
-  if (/^\/v1\/activity\/(today|tasks|resources|reading|limits)$/.test(path) && method === 'GET') {
+  if (
+    /^\/v1\/activity\/(today|tasks|resources|reading|limits|orchestrator)$/.test(path) &&
+    method === 'GET'
+  ) {
     return {
       status: 200,
       body: url.pathname === '/v1/activity/limits' ? limitBody(url) : activityBody(url),

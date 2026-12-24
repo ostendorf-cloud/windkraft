@@ -195,7 +195,7 @@ export function countTop(largest: number): number {
 }
 
 /** The views of the Activity page. The first one is the default. */
-export const activityViews = ['runs', 'results', 'hold-ups'] as const
+export const activityViews = ['runs', 'results', 'hold-ups', 'orchestrator'] as const
 export type ActivityView = (typeof activityViews)[number]
 
 export function activityView(value: string | null | undefined): ActivityView {

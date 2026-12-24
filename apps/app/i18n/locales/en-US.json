@@ -2221,7 +2221,8 @@
     "view": {
       "runs": "Runs",
       "results": "Results",
-      "hold-ups": "Hold-ups"
+      "hold-ups": "Hold-ups",
+      "orchestrator": "Orchestrator"
     },
     "results": {
       "text": "How often work goes back, what fails and what the repeats cost. Only runs of tasks count, not turns of earlier chats or of the orchestrator. Times are in UTC. A percentage, median or slowest tenth needs at least 10 cases.",
@@ -2475,7 +2476,58 @@
       "canceled": "Canceled"
     },
     "utcDays": "The days are in UTC, because the server does not know the time zone {zone}.",
-    "opinions": "Opinions"
+    "opinions": "Opinions",
+    "orchestrator": {
+      "text": "What the orchestrator did in this range, over all projects. This view follows only the range, not the project, account and runner.",
+      "notRecorded": "Not recorded",
+      "empty": {
+        "title": "No work of the orchestrator",
+        "text": "This range has no turn, no decision and no answer. Choose a longer range."
+      },
+      "turns": {
+        "title": "Turns and cost",
+        "text": "A turn counts by the time it was created, with the tokens and cost of all its runs. An outside session reports no usage.",
+        "caption": "Turns of the orchestrator with tokens and cost",
+        "kind": "Turn",
+        "sort": "Sort",
+        "decide": "Decide",
+        "external": "Outside session",
+        "turns": "Turns",
+        "input": "Input tokens",
+        "output": "Output tokens",
+        "cacheRead": "Cache read",
+        "cacheWrite": "Cache written",
+        "cost": "Cost"
+      },
+      "decisions": {
+        "title": "Decisions",
+        "text": "Actions count by the time they were created. A taken back action is also counted as alone or accepted.",
+        "caption": "Decisions by kind of action",
+        "action": "Kind of action",
+        "now": "Authority now: {mode}",
+        "alone": "Alone",
+        "accepted": "Accepted",
+        "passed_on": "Passed on",
+        "declined": "Declined",
+        "taken_back": "Taken back",
+        "total": "Total",
+        "change": "Change the authority"
+      },
+      "answers": {
+        "title": "Time you took to answer",
+        "text": "Answers count by the time you gave them. The slowest tenth is the time that 9 of 10 answers stayed within.",
+        "caption": "Median and slowest tenth of the time to answer",
+        "kind": "Answer to",
+        "total": "All",
+        "proposals": "Proposals",
+        "questions": "Questions in the chat",
+        "passed_on": "Tasks passed on",
+        "median": "Median",
+        "slowestTenth": "Slowest tenth from",
+        "count": "Number",
+        "none": "No answer"
+      }
+    }
   },
   "dependencies": {
     "title": "Dependencies",

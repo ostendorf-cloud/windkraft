@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
+import type { Schemas } from '@windkraft/api-client'
 import { accessibilityFindings, apiOrigin, expect, signIn, taskId, test } from './fixtures'
 
 test.beforeEach(async ({ page: _page, context }) => {
@@ -543,5 +544,95 @@ test.describe('the view Hold-ups', () => {
       await expect(page.getByTestId('wait-person-median')).toContainText('5 min')
       await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0)
     })
+  })
+})
+
+test.describe('the view Orchestrator', () => {
+  test('shows turns, decisions and answer times', async ({ page }) => {
+    await page.goto('/en-US/activity')
+    await page.getByRole('button', { name: 'Orchestrator', exact: true }).click()
+    await expect(page).toHaveURL(/view=orchestrator/)
+    const turns = page.getByTestId('orchestrator-turns')
+    await expect(turns.getByRole('row').filter({ hasText: 'Sort' })).toContainText('$0.84')
+    await expect(turns).toContainText('11 of 13 runs reported usage')
+    await expect(turns.getByRole('row').filter({ hasText: 'Outside session' })).toContainText('Not recorded')
+    const decisions = page.getByTestId('orchestrator-decisions')
+    const tasks = decisions.getByRole('row').filter({ hasText: 'Create and change tasks' })
+    await expect(tasks).toContainText('Authority now: Alone')
+    await expect(tasks.getByRole('cell')).toHaveText([
+      /Create and change tasks/,
+      /10$/,
+      /0$/,
+      /0$/,
+      /0$/,
+      /2$/,
+    ])
+    await expect(decisions.getByRole('row').filter({ hasText: 'Total' }).getByRole('cell')).toHaveText([
+      'Total',
+      /10$/,
+      /3$/,
+      /4$/,
+      /1$/,
+      /2$/,
+    ])
+    const answers = page.getByTestId('orchestrator-answers')
+    await expect(answers.getByRole('row').filter({ hasText: 'Questions in the chat' })).toContainText(
+      'No answer',
+    )
+    await expect(answers.getByRole('row').filter({ hasText: 'Tasks passed on' })).toContainText('1h')
+    expect(await accessibilityFindings(page)).toEqual([])
+    await decisions.getByRole('link', { name: 'Change the authority' }).click()
+    await expect(page).toHaveURL(/\/settings#orchestrator-authority$/)
+  })
+
+  test('says so when the range has nothing', async ({ page }) => {
+    await page.route(/\/v1\/activity\/orchestrator/, async (route) => {
+      const response = await route.fetch()
+      const body = JSON.parse(await response.text()) as Schemas['OrchestratorActivity']
+      for (const row of body.turns) row.turns = 0
+      for (const row of body.decisions)
+        Object.assign(row, { alone: 0, accepted: 0, passed_on: 0, declined: 0, taken_back: 0 })
+      body.answers.total.count = 0
+      await route.fulfill({ response, json: body })
+    })
+    await page.goto('/en-US/activity?view=orchestrator')
+    await expect(page.getByText('No work of the orchestrator')).toBeVisible()
+    await expect(page.getByTestId('orchestrator-turns')).toHaveCount(0)
+  })
+
+  test.describe('with a failing report', () => {
+    test.use({ allowStatuses: [500] })
+
+    test('offers a retry after an error', async ({ page }) => {
+      let fail = true
+      await page.route(/\/v1\/activity\/orchestrator/, async (route) => {
+        if (!fail) return route.fallback()
+        await route.fulfill({
+          status: 500,
+          contentType: 'application/problem+json',
+          body: JSON.stringify({ type: 'about:blank', title: 'Internal', status: 500, code: 'internal' }),
+        })
+      })
+      await page.goto('/en-US/activity?view=orchestrator')
+      const retry = page.getByRole('button', { name: 'Try again' })
+      await expect(retry).toBeVisible()
+      fail = false
+      await retry.click()
+      await expect(page.getByTestId('orchestrator-turns')).toBeVisible()
+    })
+  })
+
+  test('reads in German, dark and at phone width without sideways scrolling', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 800 })
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await page.goto('/de-DE/activity?view=orchestrator')
+    await expect(page.getByTestId('orchestrator-turns')).toContainText('Sitzung außerhalb')
+    await expect(page.getByTestId('orchestrator-decisions')).toContainText('Befugnis jetzt')
+    await expect(page.getByTestId('orchestrator-answers')).toContainText('Weitergegebene Aufgaben')
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    )
+    expect(overflow).toBeLessThanOrEqual(0)
+    expect(await accessibilityFindings(page)).toEqual([])
   })
 })

@@ -772,6 +772,23 @@ export function useLimitActivityQuery(
   })
 }
 
+/** What the orchestrator does and costs, over the whole installation. */
+export function useOrchestratorActivityQuery(
+  query: MaybeRefOrGetter<Pick<ActivitySpan, 'from' | 'to'>>,
+  enabled: MaybeRefOrGetter<boolean> = true,
+) {
+  const { $api } = useNuxtApp()
+  return useQuery<Schemas['OrchestratorActivity']>({
+    key: () => ['activity', 'orchestrator', toValue(query)],
+    enabled: () => toValue(enabled),
+    placeholderData: (previous) => previous,
+    query: async ({ signal }) => {
+      const { from, to } = toValue(query)
+      return body(await $api.GET('/activity/orchestrator', { params: { query: { from, to } }, signal }))
+    },
+  })
+}
+
 /** What holds the work up, over the whole installation. */
 export function useActivityReadingQuery(
   query: MaybeRefOrGetter<Pick<ActivitySpan, 'from' | 'to'>>,

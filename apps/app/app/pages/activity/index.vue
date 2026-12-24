@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
 import ActivityHoldUps from '~/components/ActivityHoldUps.vue'
+import ActivityOrchestrator from '~/components/ActivityOrchestrator.vue'
 import ActivityResultsView from '~/components/ActivityResultsView.vue'
 import ActivityRuns from '~/components/ActivityRuns.vue'
 
@@ -11,7 +12,12 @@ useHead({ title: () => t('nav.activity') })
 const viewParam = useQueryParam('view')
 const view = computed(() => activityView(viewParam.value))
 const setView = (value: ActivityView) => (viewParam.value = value === 'runs' ? null : value)
-const components = { runs: ActivityRuns, results: ActivityResultsView, 'hold-ups': ActivityHoldUps }
+const components = {
+  runs: ActivityRuns,
+  results: ActivityResultsView,
+  'hold-ups': ActivityHoldUps,
+  orchestrator: ActivityOrchestrator,
+}
 
 const filters = useActivityFilters()
 const { now, range, report } = filters
