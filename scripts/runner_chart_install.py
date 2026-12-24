@@ -306,7 +306,18 @@ def pod_steps(work: str) -> list[Step]:
         ),  # fmt: skip
         *(
             Step(f"start {program}", [*inside, program, "--version"])
-            for program in ("claude", "codex", "agy", "gh", "mise", "uv", "git")
+            for program in (
+                "claude",
+                "codex",
+                "agy",
+                "gh",
+                "mise",
+                "uv",
+                "git",
+                "bzip2",
+                "xz",
+                "zstd",
+            )
         ),
         shell(
             "sign a commit",
