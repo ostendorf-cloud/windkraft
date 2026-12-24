@@ -311,6 +311,9 @@ steps:
         3. Look at what the change does with input and with trust: validation at the edge, authorization per object, injection (SQL, shell, path, template), unsafe deserialization, server side requests, handling of secrets and tokens, logging of sensitive data, error messages that tell too much, cookies, headers, CORS and origin checks, dependencies the change adds, file and network access.
         4. Check the conventions of the repository for security (see below) and whether the change follows them.
         5. Run the tools the repository has for it (vulnerability scan, linters with security rules) and read their output.
+           - When the CI of the repository has a gate that fails a pull request for vulnerable dependencies, for example a dependency review job, read its settings: the severity it fails on, the scopes and the exceptions. A setting it does not name has the default of its tool.
+           - An advisory for a dependency that the change adds or updates, directly or through another package, is a finding when the gate would fail on it, also in build or development tooling and also when you see no path to use it. The settings of the gate decide, not your own rating. When they leave open whether the gate fails, it is a finding. The fix is another version or another package, never a looser gate or a new exception.
+           - An advisory that the change does not bring in is no finding because of the gate. You can name it in your comment.
         6. Report only real problems you can explain: what the flaw is, how it could be used, and how to fix it. Do not report style, and do not report theoretical risks without a path to them.
         7. Describe a security finding only in the task comment. Never put how it can be used into a commit message, a code comment, the pull request or an issue.
 
