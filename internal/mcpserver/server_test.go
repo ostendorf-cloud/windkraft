@@ -1312,13 +1312,13 @@ func TestDefaultRunTools(t *testing.T) {
 		t.Fatal(text(res))
 	}
 	m := body()
-	if string(m["default_run"]) != `{"model":"opus","provider":"claude","thinking":"high"}` || m["task_limits"] == nil {
+	if string(m["default_run"]) != `{"model":"opus","provider":"claude","thinking":"high"}` || len(m) != 1 {
 		t.Errorf("PUT = %s", f.last().body)
 	}
 	if res := callTool(t, cs, "default_run_clear", map[string]any{}); res.IsError {
 		t.Fatal(text(res))
 	}
-	if m := body(); string(m["default_run"]) != "null" {
+	if m := body(); string(m["default_run"]) != "null" || len(m) != 1 {
 		t.Errorf("PUT = %s", f.last().body)
 	}
 	if res := callTool(t, cs, "default_run_set", map[string]any{"provider": "gpt"}); !res.IsError {

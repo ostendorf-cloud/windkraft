@@ -5,7 +5,9 @@ package cli
 import (
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
@@ -37,21 +39,11 @@ func settingsServer(t *testing.T, put *map[string]json.RawMessage) *Client {
 	return c
 }
 
-func checkPassedOn(t *testing.T, put map[string]json.RawMessage) {
+// checkOnly checks that the PUT holds the field `name` and no other one.
+func checkOnly(t *testing.T, put map[string]json.RawMessage, name string) {
 	t.Helper()
-	for k, want := range map[string]string{
-		"independent_family":  `true`,
-		"suggestion_projects": `{"prompt":null,"skill":null,"tool":"0192f0a0-0000-7000-8000-000000000101"}`,
-		"task_limits":         `{"cost_usd":5,"run_seconds":null,"runs":12}`,
-	} {
-		var a, b any
-		_ = json.Unmarshal(put[k], &a)
-		_ = json.Unmarshal([]byte(want), &b)
-		x, _ := json.Marshal(a)
-		y, _ := json.Marshal(b)
-		if string(x) != string(y) || put[k] == nil {
-			t.Errorf("%s = %s, want %s", k, put[k], want)
-		}
+	if _, ok := put[name]; !ok || len(put) != 1 {
+		t.Errorf("PUT holds %v, want only %s", slices.Sorted(maps.Keys(put)), name)
 	}
 }
 
@@ -65,7 +57,7 @@ func TestSetDefaultRunSets(t *testing.T) {
 	if string(put["default_run"]) != `{"provider":"codex","thinking":"high"}` {
 		t.Errorf("default_run = %s", put["default_run"])
 	}
-	checkPassedOn(t, put)
+	checkOnly(t, put, "default_run")
 }
 
 func TestSetDefaultRunClearsWithNull(t *testing.T) {
@@ -77,7 +69,7 @@ func TestSetDefaultRunClearsWithNull(t *testing.T) {
 	if string(put["default_run"]) != "null" {
 		t.Errorf("default_run = %s", put["default_run"])
 	}
-	checkPassedOn(t, put)
+	checkOnly(t, put, "default_run")
 }
 
 func TestSetDefaultRunNeedsAChange(t *testing.T) {
@@ -100,7 +92,7 @@ func TestRunOf(t *testing.T) {
 	}
 }
 
-func TestSetOpinionRunsSendsNoOtherChoice(t *testing.T) {
+func TestSetOpinionRunsSendsOnlyTheList(t *testing.T) {
 	for name, c := range map[string]struct {
 		runs []gen.RunChoice
 		want string
@@ -119,10 +111,7 @@ func TestSetOpinionRunsSendsNoOtherChoice(t *testing.T) {
 			if raw, _ := json.Marshal(got); string(raw) != c.want {
 				t.Errorf("opinion_runs = %s, want %s", raw, c.want)
 			}
-			if _, ok := put["default_run"]; ok {
-				t.Errorf("default_run is sent: %s", put["default_run"])
-			}
-			checkPassedOn(t, put)
+			checkOnly(t, put, "opinion_runs")
 		})
 	}
 }
