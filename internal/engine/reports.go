@@ -88,6 +88,12 @@ func (r *ReportsHandler) RunnerConnected(ctx context.Context, runnerID uuid.UUID
 
 	// Pending checks the runner does not list are sent again. A check that was
 	// never sent waits for sendChecks, which looks at the pauses.
+	// sendChecks may have sent one on the old connection and not marked it yet.
+	// It holds the runner until then, so lock the runner before the list is read.
+	// A deleted runner has no row and nothing to wait for.
+	if _, err := q.GetRunnerEnabled(ctx, runnerID); err != nil && !db.IsNoRows(err) {
+		return out, fmt.Errorf("wait for a check on its way: %w", err)
+	}
 	checks, err := q.ListPendingChecksOfRunner(ctx, runnerID)
 	if err != nil {
 		return out, fmt.Errorf("list pending checks: %w", err)

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -195,6 +196,42 @@ func TestAConnectionDuringAPauseSendsNoNewCheck(t *testing.T) {
 	rec, err = e.svc.Reports().RunnerConnected(t.Context(), runner, engine.Hello{})
 	if err != nil || len(rec.ResendChecks) != 1 {
 		t.Errorf("a sent check is sent again during the pause: %+v, %v", rec.ResendChecks, err)
+	}
+}
+
+// The runner connects again while its check is on the way over the old connection
+// and not marked as sent yet. The new connection gets it.
+func TestAConnectionWhileACheckIsSentGetsIt(t *testing.T) {
+	t.Parallel()
+	e, _, runner := unsentCheck(t)
+	type answer struct {
+		rec engine.Reconcile
+		err error
+	}
+	answered := make(chan answer, 1)
+	var once sync.Once
+	e.hub.onCheck = func() {
+		once.Do(func() {
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				rec, err := e.svc.Reports().RunnerConnected(t.Context(), runner, engine.Hello{})
+				answered <- answer{rec, err}
+			}()
+			// It waits for the send, so give it time to get there.
+			select {
+			case <-done:
+			case <-time.After(time.Second):
+			}
+		})
+	}
+	e.tick()
+	if n := len(e.hub.checks); n != 1 {
+		t.Fatalf("%d checks sent, want 1", n)
+	}
+	got := <-answered
+	if got.err != nil || len(got.rec.ResendChecks) != 1 {
+		t.Errorf("resend = %+v, %v, want the check that was on the way", got.rec.ResendChecks, got.err)
 	}
 }
 

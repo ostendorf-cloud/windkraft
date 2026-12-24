@@ -32,6 +32,8 @@ type fakeHub struct {
 	failStart error
 	// onStart runs first in StartRun, without the lock.
 	onStart func()
+	// onCheck runs after StartCheck took a check, without the lock.
+	onCheck func()
 	// onConnected runs once, first in Connected, without the lock. The
 	// scheduler calls Connected after it has read the runners.
 	onConnected func()
@@ -168,11 +170,17 @@ func (h *fakeHub) StopRun(_ context.Context, runner, run uuid.UUID) error {
 
 func (h *fakeHub) StartCheck(_ context.Context, runner uuid.UUID, c engine.CheckStart) error {
 	h.mu.Lock()
-	defer h.mu.Unlock()
-	if _, ok := h.connected[runner]; !ok {
+	_, ok := h.connected[runner]
+	if ok {
+		h.checks = append(h.checks, c)
+	}
+	h.mu.Unlock()
+	if !ok {
 		return engine.ErrRunnerGone
 	}
-	h.checks = append(h.checks, c)
+	if h.onCheck != nil {
+		h.onCheck()
+	}
 	return nil
 }
 
