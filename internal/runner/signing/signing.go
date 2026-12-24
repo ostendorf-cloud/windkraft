@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
@@ -187,8 +188,15 @@ func (restricted) Extension(string, []byte) ([]byte, error) {
 	return nil, agent.ErrExtensionUnsupported
 }
 
+// maxSocketPath is the longest path of a unix socket on this system: the last byte of the field
+// stays zero.
+const maxSocketPath = len(syscall.RawSockaddrUnix{}.Path) - 1
+
 // Serve listens on a new socket at path until the returned function is called.
 func (k *Key) Serve(ctx context.Context, path string) (stop func(), err error) {
+	if len(path) > maxSocketPath {
+		return nil, fmt.Errorf("the path of the signing socket has %d bytes and this system allows %d, use a shorter work directory for the runner: %s", len(path), maxSocketPath, path)
+	}
 	listener, err := (&net.ListenConfig{}).Listen(ctx, "unix", path)
 	if err != nil {
 		return nil, fmt.Errorf("listen for signing requests: %w", err)
