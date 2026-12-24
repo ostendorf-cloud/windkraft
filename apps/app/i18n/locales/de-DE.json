@@ -2281,7 +2281,7 @@
     "other": "Sonstige",
     "live": {
       "title": "Läufe zur gleichen Zeit",
-      "text": "Jeder Balken ist die durchschnittliche Zahl der Läufe, die in seinem Abschnitt liefen. Zeige auf einen Balken, um die höchste Zahl in einem Moment zu sehen. Jeder Lauf zählt, auch Runden eines Chats und das Einsortieren von Nachrichten. Ein Projektfilter lässt diese beiden weg.",
+      "text": "Jeder Balken ist die durchschnittliche Zahl der Läufe, die in seinem Abschnitt liefen. Zeige auf einen Balken, um die höchste Zahl in einem Moment zu sehen. Jeder Lauf zählt, auch Runden eines Chats und Züge des Orchestrators. Ein Projektfilter lässt diese beiden weg.",
       "split": "Aufteilen nach",
       "by": {
         "runner": "Runner",

@@ -104,7 +104,13 @@ export function createChat(user: Schemas['User']) {
         task: ref,
         outcome,
         comment: outcome === 'approve' ? 'Looks right.' : 'Too large.',
-        answers: [],
+        answers:
+          outcome === 'approve'
+            ? [
+                { question_id: 'q1', question_title: 'Ship the export?', selected: ['Yes'] },
+                { question_id: 'q2', question_title: '', decide_yourself: true },
+              ]
+            : [],
         state: null,
       }))
     const question: Schemas['OrchestratorQuestion'] = {

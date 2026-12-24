@@ -51,10 +51,6 @@ async function copy(command: string) {
 function outcome(value: string): string {
   return value === 'approve' || value === 'reject' ? t(`chat.question.outcome.${value}`) : value
 }
-
-function answerLine(answer: Schemas['Answer']): string {
-  return [...(answer.selected ?? []), answer.answer].filter(Boolean).join(', ')
-}
 </script>
 
 <template>
@@ -125,7 +121,7 @@ function answerLine(answer: Schemas['Answer']): string {
             {{ outcome(effect.outcome) }}
             <span v-if="effect.comment" class="whitespace-pre-wrap">· {{ effect.comment }}</span>
             <span v-for="answer in effect.answers" :key="answer.question_id">
-              · {{ answerLine(answer) }}</span
+              · {{ effectAnswerLine(answer, t('respond.decideYourself')) }}</span
             >
             <span v-if="effect.state" class="text-muted-foreground">
               ({{ t(`chat.question.effect.${effect.state}`) }})

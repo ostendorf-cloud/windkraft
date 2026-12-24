@@ -471,3 +471,6 @@ LIMIT 100;
 UPDATE orchestrator_turn_actions SET failures = failures + 1, updated_at = now()
 WHERE id = @id AND state = 'pending'
 RETURNING failures;
+
+-- name: ListQuestionTitlesOfRequests :many
+SELECT request_id, question_id, title FROM human_request_questions WHERE request_id = ANY(@request_ids::uuid[]);

@@ -189,6 +189,11 @@ export function changeRows(entry: Entry): ChangeRow[] {
       const to = record(entry.result).level ?? level
       return to ? [...rows, row('level', before.level, to)] : rows
     }
+    case 'updateOrchestratorRule': {
+      const rows = requestRows(request, before, entry.names)
+      // A person who accepts sees which rule it is, also when its text stays.
+      return 'text' in request ? rows : [row('other', null, before.text, 'text'), ...rows]
+    }
     default:
       return requestRows(request, before, entry.names)
   }

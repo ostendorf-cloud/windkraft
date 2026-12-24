@@ -207,3 +207,15 @@ export function notesChange(before: Notes | null, after: Notes): NotesChange {
       .map((point) => point.id),
   }
 }
+
+/**
+ * One answer of an effect, as a person reads it before they pick: which question of the task it answers
+ * (its title, else its ID) and what it says.
+ */
+export function effectAnswerLine(
+  answer: Schemas['OrchestratorEffectAnswer'],
+  decideYourself: string,
+): string {
+  const said = [...(answer.selected ?? []), answer.answer, answer.decide_yourself ? decideYourself : '']
+  return `${answer.question_title || answer.question_id}: ${said.filter(Boolean).join(', ')}`
+}

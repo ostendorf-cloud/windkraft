@@ -368,7 +368,7 @@ func BuildDecide(in OrchestratorInput, readAccess bool) (string, []uuid.UUID, er
 		Recent:     orNone(recentText(in.Recent, MaxTurnRecentBytes), "None."),
 		Input:      orNone(input, "Nothing new."),
 		Projects:   projectLines(in.Projects, MaxTurnProjectsBytes),
-		Failure:    cutBytes(oneLine(in.Failure), 500),
+		Failure:    cutBytes(data(oneLine(in.Failure)), 500),
 		Now:        in.Now.UTC().Format(time.RFC3339),
 		ReadAccess: readAccess,
 	}
@@ -393,7 +393,7 @@ func BuildSortStage(in OrchestratorInput, readAccess bool) (out string, taken []
 		Recent:     orNone(recentText(in.Recent, MaxSortRecentBytes), "None."),
 		Input:      input,
 		Projects:   projectLines(in.Projects, MaxSortStageProjBytes),
-		Failure:    cutBytes(oneLine(in.Failure), 500),
+		Failure:    cutBytes(data(oneLine(in.Failure)), 500),
 		Now:        in.Now.UTC().Format(time.RFC3339),
 		ReadAccess: readAccess,
 	}

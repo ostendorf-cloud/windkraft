@@ -1560,6 +1560,36 @@ func (q *Queries) ListQuestionTaskRefs(ctx context.Context, ids []uuid.UUID) ([]
 	return items, nil
 }
 
+const listQuestionTitlesOfRequests = `-- name: ListQuestionTitlesOfRequests :many
+SELECT request_id, question_id, title FROM human_request_questions WHERE request_id = ANY($1::uuid[])
+`
+
+type ListQuestionTitlesOfRequestsRow struct {
+	RequestID  uuid.UUID
+	QuestionID string
+	Title      string
+}
+
+func (q *Queries) ListQuestionTitlesOfRequests(ctx context.Context, requestIds []uuid.UUID) ([]ListQuestionTitlesOfRequestsRow, error) {
+	rows, err := q.db.Query(ctx, listQuestionTitlesOfRequests, requestIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListQuestionTitlesOfRequestsRow{}
+	for rows.Next() {
+		var i ListQuestionTitlesOfRequestsRow
+		if err := rows.Scan(&i.RequestID, &i.QuestionID, &i.Title); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listQuestionsOfMessages = `-- name: ListQuestionsOfMessages :many
 SELECT q.id, q.write_order, q.message_id, q.kind, q.title, q.body, q.options, q.recommended, q.task_ids, q.commands, q.expected, q.state, q.answer_option, q.answer_id, q.answered_by, q.closed_reason, q.created_at, q.updated_at, u.github_login AS answered_login
 FROM orchestrator_questions q

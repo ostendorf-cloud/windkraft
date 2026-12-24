@@ -31,6 +31,29 @@ func taskRef(id uuid.UUID, number int64, project uuid.UUID, title string) gen.Or
 	return gen.OrchestratorTaskRef{Id: id, Number: int(number), ProjectId: project, Title: title}
 }
 
+type titleKey struct {
+	request  uuid.UUID
+	question string
+}
+
+// questionTitles returns the titles of the questions that effects answer, so
+// that a person sees what each answer is for.
+func questionTitles(ctx context.Context, q *sqlcgen.Queries, effects []sqlcgen.ListEffectsOfQuestionsRow) (map[titleKey]string, error) {
+	requests := make([]uuid.UUID, 0, len(effects))
+	for _, e := range effects {
+		requests = append(requests, e.RequestID)
+	}
+	rows, err := q.ListQuestionTitlesOfRequests(ctx, requests)
+	if err != nil {
+		return nil, fmt.Errorf("list the titles of the questions: %w", err)
+	}
+	titles := make(map[titleKey]string, len(rows))
+	for _, r := range rows {
+		titles[titleKey{r.RequestID, r.QuestionID}] = r.Title
+	}
+	return titles, nil
+}
+
 // questionsToAPI reads the effects and tasks of questions.
 func questionsToAPI(ctx context.Context, q *sqlcgen.Queries, rows []sqlcgen.ListQuestionsOfMessagesRow) ([]gen.OrchestratorQuestion, error) {
 	if len(rows) == 0 {
@@ -48,6 +71,10 @@ func questionsToAPI(ctx context.Context, q *sqlcgen.Queries, rows []sqlcgen.List
 	found, err := q.ListQuestionTaskRefs(ctx, tasks)
 	if err != nil {
 		return nil, fmt.Errorf("list the tasks of the questions: %w", err)
+	}
+	titles, err := questionTitles(ctx, q, effects)
+	if err != nil {
+		return nil, err
 	}
 	refs := map[uuid.UUID]gen.OrchestratorTaskRef{}
 	for _, t := range found {
@@ -70,12 +97,17 @@ func questionsToAPI(ctx context.Context, q *sqlcgen.Queries, rows []sqlcgen.List
 				if err := json.Unmarshal(e.Response, &resp); err != nil {
 					return nil, fmt.Errorf("read an effect: %w", err)
 				}
-				comment, answers := "", []gen.Answer{}
+				comment, answers := "", []gen.OrchestratorEffectAnswer{}
 				if resp.Comment != nil {
 					comment = *resp.Comment
 				}
 				if resp.Answers != nil {
-					answers = *resp.Answers
+					for _, a := range *resp.Answers {
+						answers = append(answers, gen.OrchestratorEffectAnswer{
+							QuestionId: a.QuestionId, QuestionTitle: titles[titleKey{e.RequestID, a.QuestionId}],
+							Answer: a.Answer, Selected: a.Selected, DecideYourself: a.DecideYourself,
+						})
+					}
 				}
 				list = append(list, map[string]any{
 					"task": taskRef(e.TaskID, e.TaskNumber, e.TaskProjectID, e.TaskTitle), "outcome": resp.Outcome,

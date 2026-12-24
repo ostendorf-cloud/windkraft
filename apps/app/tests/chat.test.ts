@@ -9,6 +9,7 @@ import {
   conversationDays,
   dayParts,
   diffLines,
+  effectAnswerLine,
   isSendShortcut,
   localDate,
   messageMaxLength,
@@ -135,6 +136,15 @@ describe('the conversation', () => {
     expect(dayParts([{ key: 'pass_on', operation: 'setTaskLevel', outcome: '', count: 4 }])).toEqual([
       { phrase: 'changed', count: 4 },
     ])
+  })
+
+  it('names the question each answer of an effect is for, and says decide yourself in words', () => {
+    const line = (answer: object) =>
+      effectAnswerLine({ question_id: 'q1', question_title: '', ...answer }, 'Decide yourself')
+    expect(line({ question_title: 'Ship it?', selected: ['Yes'], answer: 'today' })).toBe(
+      'Ship it?: Yes, today',
+    )
+    expect(line({ decide_yourself: true })).toBe('q1: Decide yourself')
   })
 
   it('is read again on the events that change it, and no message event is left', () => {

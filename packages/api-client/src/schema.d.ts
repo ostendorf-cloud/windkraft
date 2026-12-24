@@ -3551,7 +3551,7 @@ export interface components {
                     task: components["schemas"]["OrchestratorTaskRef"];
                     outcome: string;
                     comment: string;
-                    answers: components["schemas"]["Answer"][];
+                    answers: components["schemas"]["OrchestratorEffectAnswer"][];
                     /**
                      * @description `skipped`: the request was answered meanwhile.
                      * @enum {string|null}
@@ -3576,6 +3576,10 @@ export interface components {
             closed_reason: string | null;
             /** Format: date-time */
             created_at: string;
+        };
+        OrchestratorEffectAnswer: components["schemas"]["Answer"] & {
+            /** @description The title of the question of the task that this answers. Empty when it has none. */
+            question_title: string;
         };
         /** @description One of `option` and `text`. A card takes `text`, its output. */
         OrchestratorQuestionAnswer: {

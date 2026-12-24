@@ -92,6 +92,8 @@ test.describe('a refused answer', () => {
       '#3 Update the changelog: Approve',
     )
     await expect(question).toContainText('Recommended')
+    await expect(question).toContainText('Ship the export?: Yes')
+    await expect(question).toContainText('q2: Decide yourself')
     await request.post(`${apiOrigin}/__mock/chat-refuse`)
     const pick = question.getByRole('button', { name: 'Pick this option' }).first()
     await pick.click()

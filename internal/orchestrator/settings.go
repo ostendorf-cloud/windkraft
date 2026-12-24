@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/auth"
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
@@ -124,6 +125,9 @@ func (h *Handlers) turnView(ctx context.Context, q *sqlcgen.Queries, out *gen.Or
 		return fmt.Errorf("read the open turn: %w", err)
 	}
 	out.TurnRunning = err == nil && turn.State != string(gen.TurnWaiting)
+	// What a turn was about holds messages, notes and decisions, which the token
+	// of an outside session does not read.
+	outside := auth.IsOrchestrator(ctx)
 	failed := []map[string]any{}
 	rows, err := q.ListFailedEvents(ctx)
 	if err != nil {
@@ -131,7 +135,7 @@ func (h *Handlers) turnView(ctx context.Context, q *sqlcgen.Queries, out *gen.Or
 	}
 	for _, r := range rows {
 		detail := ""
-		if r.Detail != nil {
+		if r.Detail != nil && !outside {
 			detail = *r.Detail
 		}
 		failed = append(failed, map[string]any{"kind": r.Kind, "detail": detail, "at": r.UpdatedAt})
@@ -147,7 +151,7 @@ func (h *Handlers) turnView(ctx context.Context, q *sqlcgen.Queries, out *gen.Or
 		return fmt.Errorf("read the last turn: %w", err)
 	}
 	detail := ""
-	if last.FailureDetail != nil {
+	if last.FailureDetail != nil && !outside {
 		detail = *last.FailureDetail
 	}
 	return remarshal(map[string]any{"turn_id": last.ID, "detail": detail, "at": last.UpdatedAt}, &out.LastFailure)

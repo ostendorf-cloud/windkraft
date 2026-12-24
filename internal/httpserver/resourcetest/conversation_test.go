@@ -236,7 +236,7 @@ func TestTheStrongModelTakesOverAndKeepsNotes(t *testing.T) {
 	e.finishRun(start.RunID, string(raw))
 	e.tick()
 	repeat := e.starts()[len(e.starts())-1]
-	if repeat.RunID == start.RunID || !strings.Contains(repeat.Brief, "billing") || !strings.Contains(repeat.Brief, "The run before failed") {
+	if repeat.RunID == start.RunID || !strings.Contains(repeat.Brief, "billing") || !strings.Contains(repeat.Brief, "The run before of this turn failed") {
 		t.Errorf("the repeat does not say what was wrong:\n%s", repeat.Brief)
 	}
 }
@@ -472,4 +472,24 @@ func TestWhoReadsAndWritesTheConversation(t *testing.T) {
 	}
 	expectProblem(t, e.asToken(outside, http.MethodPost, "/orchestrator/rules", "why", map[string]any{"text": "x"}), http.StatusForbidden, gen.SessionRequired)
 	expectProblem(t, e.asToken(outside, http.MethodPost, "/orchestrator/messages", "why", map[string]any{"body": "x"}), http.StatusForbidden, gen.Forbidden)
+
+	// What failed says what a turn was about, so the token of an outside
+	// session learns that it failed and nothing of it.
+	e.mode("external")
+	outside = e.orchestratorToken()
+	e.exec("UPDATE orchestrator_events SET state = 'failed', detail = 'WHAT-A-PERSON-WROTE'")
+	e.exec("UPDATE orchestrator_turns SET state = 'failed', failure_detail = 'WHAT-THE-TURN-SAID'")
+	whole := e.do(http.MethodGet, "/orchestrator", nil).Body.String()
+	for _, secret := range []string{"WHAT-A-PERSON-WROTE", "WHAT-THE-TURN-SAID"} {
+		if !strings.Contains(whole, secret) {
+			t.Fatalf("a person does not see %s: %s", secret, whole)
+		}
+	}
+	got := decode[gen.Orchestrator](t, e.asToken(outside, http.MethodGet, "/orchestrator", "", nil), http.StatusOK)
+	if len(got.FailedEvents) == 0 || got.LastFailure == nil {
+		t.Fatalf("state = %+v", got)
+	}
+	if body := e.asToken(outside, http.MethodGet, "/orchestrator", "", nil).Body.String(); strings.Contains(body, "WHAT-") {
+		t.Errorf("the outside session reads the details: %s", body)
+	}
 }

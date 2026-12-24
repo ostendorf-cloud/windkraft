@@ -4756,7 +4756,7 @@ components:
                     comment: { type: string }
                     answers:
                       type: array
-                      items: { $ref: "#/components/schemas/Answer" }
+                      items: { $ref: "#/components/schemas/OrchestratorEffectAnswer" }
                     state:
                       type: string
                       nullable: true
@@ -4777,6 +4777,15 @@ components:
         answered_by: { type: string, nullable: true }
         closed_reason: { type: string, nullable: true }
         created_at: { type: string, format: date-time }
+    OrchestratorEffectAnswer:
+      allOf:
+        - { $ref: "#/components/schemas/Answer" }
+        - type: object
+          required: [question_title]
+          properties:
+            question_title:
+              type: string
+              description: The title of the question of the task that this answers. Empty when it has none.
     OrchestratorQuestionAnswer:
       type: object
       description: One of `option` and `text`. A card takes `text`, its output.
@@ -4808,7 +4817,7 @@ components:
             additionalProperties: false
             required: [id, text]
             properties:
-              id: { type: string, minLength: 1, maxLength: 40 }
+              id: { type: string, maxLength: 40, pattern: "^[A-Za-z0-9_-]{1,40}$" }
               text: { type: string, minLength: 1, maxLength: 600 }
         closed:
           type: array
@@ -4818,7 +4827,7 @@ components:
             additionalProperties: false
             required: [id, reason]
             properties:
-              id: { type: string, minLength: 1, maxLength: 40 }
+              id: { type: string, maxLength: 40, pattern: "^[A-Za-z0-9_-]{1,40}$" }
               reason: { type: string, minLength: 1, maxLength: 600 }
     OrchestratorTurn:
       type: object

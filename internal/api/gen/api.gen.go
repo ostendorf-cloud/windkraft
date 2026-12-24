@@ -5193,6 +5193,27 @@ type OrchestratorDecline struct {
 	Comment *string `json:"comment,omitempty"`
 }
 
+// OrchestratorEffectAnswer defines model for OrchestratorEffectAnswer.
+type OrchestratorEffectAnswer struct {
+	// Answer Required for a `text` question. An optional note on a `single` or
+	// `multiple` question.
+	Answer *string `json:"answer,omitempty"`
+
+	// DecideYourself The person leaves this decision to the agent. Valid for every kind
+	// of question. When it is `true`, `answer` and `selected` must be
+	// absent or empty.
+	DecideYourself *bool  `json:"decide_yourself,omitempty"`
+	QuestionId     string `json:"question_id"`
+
+	// QuestionTitle The title of the question of the task that this answers. Empty when it has none.
+	QuestionTitle string `json:"question_title"`
+
+	// Selected The labels of the chosen options. Absent or empty for a `text`
+	// question. Exactly one for `single`, at least one for `multiple`, each
+	// an option of the question, none twice.
+	Selected *[]string `json:"selected,omitempty"`
+}
+
 // OrchestratorEntryState defines model for OrchestratorEntryState.
 type OrchestratorEntryState string
 
@@ -5381,9 +5402,9 @@ type OrchestratorQuestion struct {
 
 		// Effects What picking it does, as your answer to the open request of each task.
 		Effects []struct {
-			Answers []Answer `json:"answers"`
-			Comment string   `json:"comment"`
-			Outcome string   `json:"outcome"`
+			Answers []OrchestratorEffectAnswer `json:"answers"`
+			Comment string                     `json:"comment"`
+			Outcome string                     `json:"outcome"`
 
 			// State `skipped`: the request was answered meanwhile.
 			State *OrchestratorQuestionOptionsEffectsState `json:"state"`
