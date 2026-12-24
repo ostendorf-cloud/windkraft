@@ -19,6 +19,11 @@ func TestAChangeWithTheTokenOfTheOrchestrator(t *testing.T) {
 	reason := ""
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(io.Discard, r.Body)
+		// A command reads its task before it changes it.
+		if r.Method == http.MethodGet {
+			_, _ = io.WriteString(w, `{"id":"0192f0a0-0000-7000-8000-000000000042","number":42}`)
+			return
+		}
 		calls++
 		reason = r.Header.Get("Windkraft-Log-Reason")
 		w.WriteHeader(http.StatusAccepted)
@@ -42,6 +47,12 @@ func TestAChangeWithTheTokenOfTheOrchestrator(t *testing.T) {
 	code, out, errOut := run(append(stop, "--log-reason", "It loops.")...)
 	if code != 0 || !strings.Contains(out, "waits for a person: entry 0192f0a0-0000-7000-8000-0000000000ee") || reason != "It loops." {
 		t.Errorf("proposal: %d %q %q, reason %q", code, out, errOut, reason)
+	}
+	for _, command := range []string{"park", "start"} {
+		code, out, errOut := run("tasks", command, "0192f0a0-0000-7000-8000-000000000042", "--log-reason", "Later.")
+		if code != 0 || !strings.Contains(out, "waits for a person") || reason != "Later." {
+			t.Errorf("%s: %d %q %q, reason %q", command, code, out, errOut, reason)
+		}
 	}
 }
 

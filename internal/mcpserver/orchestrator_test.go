@@ -84,12 +84,17 @@ func TestTheReasonAndAProposal(t *testing.T) {
 	if text, failed := call("task_ask_models", map[string]any{"ref": ref, "log_reason": "Two views help."}); failed || !strings.Contains(text, "waits_for_a_person") {
 		t.Errorf("a round: %v %s", failed, text)
 	}
+	for _, tool := range []string{"task_park", "task_start"} {
+		if text, failed := call(tool, map[string]any{"ref": ref, "log_reason": "Later."}); failed || !strings.Contains(text, "waits_for_a_person") {
+			t.Errorf("%s: %v %s", tool, failed, text)
+		}
+	}
 	mu.Lock()
 	defer mu.Unlock()
 	if !strings.Contains(bodies[3], `"until_task_id":"`+ref+`"`) {
 		t.Errorf("hold body = %q", bodies[3])
 	}
-	if want := []string{"Überholt.", "Decide the scope.", "Filed twice.", "Waits for the release.", "Released.", "Two views help."}; !slices.Equal(reasons, want) {
+	if want := []string{"Überholt.", "Decide the scope.", "Filed twice.", "Waits for the release.", "Released.", "Two views help.", "Later.", "Later."}; !slices.Equal(reasons, want) {
 		t.Fatalf("log reasons = %q", reasons)
 	}
 	if !strings.Contains(bodies[1], `"reason":"Decide\nthe scope."`) || !strings.Contains(bodies[2], `"reason":"duplicate"`) {
@@ -143,6 +148,8 @@ func TestTheToolsOfASession(t *testing.T) {
 		{"orchestrator_propose_rule", map[string]any{"text": "Ask first.", "log_reason": "Said so.", "message_id": id}, `POST|/rules|Said so.|` + id + `|{"project_id":null,"text":"Ask first."}`},
 		{"task_cancel", map[string]any{"ref": id, "log_reason": "Twice.", "message_id": id}, `POST|/v1/tasks/` + id + `/cancel|Twice.|` + id + `|`},
 		{"task_pass_on", map[string]any{"ref": id, "reason": "Decide.", "message_id": id}, `POST|/v1/tasks/` + id + `/pass-on|Decide.|` + id + `|{"reason":"Decide."}`},
+		{"task_park", map[string]any{"ref": id, "log_reason": "Later.", "message_id": id}, `POST|/v1/tasks/` + id + `/defer|Later.|` + id + `|`},
+		{"task_start", map[string]any{"ref": id, "log_reason": "Now.", "message_id": id}, `POST|/v1/tasks/` + id + `/activate|Now.|` + id + `|`},
 		{"task_hold", map[string]any{"ref": id, "reason": "Later.", "message_id": id}, `POST|/v1/tasks/` + id + `/hold|Later.|` + id + `|{"reason":"Later.","until_task_id":null}`},
 	} {
 		res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: c.tool, Arguments: c.args})

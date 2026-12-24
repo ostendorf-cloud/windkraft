@@ -531,8 +531,8 @@ func (s *Server) addTools() {
 	add(s, "task_update", "Change the title, the description, the priority or the dependencies of a task.", writes, s.taskUpdate)
 	add(s, "task_reopen", "Start a canceled task again. A task of an agent waits for the triage approval, a task of a person goes to the backlog. Ask the person first.", writes, s.taskReopen)
 	add(s, "task_start_anyway", "Start a task although its dependencies are open. It waives them, so ask the person first.", writes, s.taskStartAnyway)
-	add(s, "task_park", "Move a task into the backlog.", writes, s.taskPark)
-	add(s, "task_start", "Start a task from the backlog.", writes, s.taskStart)
+	add(s, "task_park", "Move a task into the backlog. The token of the orchestrator cannot park a task that waits for a person.", writes, s.taskPark)
+	add(s, "task_start", "Start a task from the backlog. The token of the orchestrator starts only a task that it filed into the backlog or parked, and that nobody took out since.", writes, s.taskStart)
 
 	add(s, "releases_list", "List releases with the number of tasks done, late, running, waiting and not started. With a project: all its releases, next first. Without one: of all projects that are not archived, every unpublished release, the latest published version of each and older ones that need a decision, the unpublished ones by project, then the published ones, newest first.", readOnly, s.releasesList)
 	add(s, "release_show", "Show the tasks of a release of a project by group, and in moved_out the tasks that were taken out of it: their target now, who moved them and, for a move of the orchestrator, why. In a published release everything outside done needs a decision. Tasks are assigned by the time they were finished, which stands for the merge time. tag_check of a published version compares this with the Git tags: in the state done, differences lists tasks whose first version tag differs and not_checked those without a result; in every other state the assignment was not checked against the tag. Fixes that were cherry-picked are not found.", readOnly, s.releaseShow)
@@ -1203,15 +1203,15 @@ func (s *Server) taskRounds(ctx context.Context, in refIn) (any, error) {
 	return s.c.TaskRounds(ctx, t.Id)
 }
 
-func (s *Server) taskPark(ctx context.Context, in refIn) (any, error) {
+func (s *Server) taskPark(ctx context.Context, in actionIn) (any, error) {
 	return s.change(ctx, in.Ref, s.c.DeferTask)
 }
 
-func (s *Server) taskStart(ctx context.Context, in refIn) (any, error) {
+func (s *Server) taskStart(ctx context.Context, in actionIn) (any, error) {
 	return s.change(ctx, in.Ref, s.c.ActivateTask)
 }
 
-func (s *Server) taskReopen(ctx context.Context, in refIn) (any, error) {
+func (s *Server) taskReopen(ctx context.Context, in actionIn) (any, error) {
 	return s.change(ctx, in.Ref, s.c.ReopenTask)
 }
 
