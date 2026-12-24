@@ -68,10 +68,7 @@ async function attachAll(name: string, ids: readonly string[], replace: boolean)
   if (failed.length > 0) {
     failure.value = t('providers.dialog.attachFailed', {
       runners: runnerNames(failed.map((item) => item.id)),
-      reason:
-        severalAccounts(props.provider) && isReplaceConflict(failed[0]?.error)
-          ? t('providers.account.runnerOutdated')
-          : failureText(failed[0]?.error, t),
+      reason: failureText(failed[0]?.error, t),
     })
   }
   conflicts.value = asked

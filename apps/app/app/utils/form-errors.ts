@@ -31,12 +31,13 @@ export function describeFailure(error: unknown): Failure {
 }
 
 /**
- * The text of a failed request. A refused `invalid_state` carries the reason of the server, for
- * example a delivery target that is not ready. It follows the message.
+ * The text of a failed request. A `conflict` or `invalid_state` carries the reason of the server in
+ * `detail`, for example a delivery target that is not ready. It follows one message for both codes,
+ * so that "reload and try again" shows only for a `conflict` without a reason.
  */
 export function failureText(error: unknown, t: (key: string) => string): string {
   const failure = describeFailure(error)
-  const message = t(failure.messageKey)
   const detail = error instanceof ApiError ? error.problem?.detail : undefined
-  return failure.code === 'invalid_state' && detail ? `${message} ${detail}` : message
+  const refused = failure.code === 'conflict' || failure.code === 'invalid_state'
+  return refused && detail ? `${t('errors.code.invalid_state')} ${detail}` : t(failure.messageKey)
 }

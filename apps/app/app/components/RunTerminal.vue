@@ -81,8 +81,6 @@ async function readRecording(offset: number): Promise<RecordingStream> {
     // The client throws for an answer that is not a success.
     throw new FeedError(error instanceof ApiError && error.status === 404 ? 'recording_expired' : 'unknown')
   }
-  if (!result.response.ok)
-    throw new FeedError(result.response.status === 404 ? 'recording_expired' : 'unknown')
   const size = Number(result.response.headers.get('X-Recording-Size') ?? props.run.recording_size)
   return { stream: (result.data as ReadableStream<Uint8Array> | undefined) ?? null, size }
 }
@@ -97,7 +95,6 @@ async function runState(): Promise<'running' | 'ended' | 'missing'> {
     if (error instanceof ApiError && error.status === 404) return 'missing'
     throw error
   }
-  if (result.response.status === 404) return 'missing'
   const current = result.data?.runs.find((item) => item.id === props.run.id)
   if (!current) return 'missing'
   return ['starting', 'running'].includes(current.state) ? 'running' : 'ended'
@@ -182,11 +179,18 @@ const statusLabel = computed(() => t(`terminal.status.${status.value}`))
 
 /** The whole recording as a file. It is read again from the server, with every byte, not only what shows. */
 async function download() {
-  const result = await $api.GET('/runs/{run_id}/recording', {
-    params: { path: { run_id: props.run.id }, query: { offset: 0 } },
-    parseAs: 'blob',
-  })
-  if (!result.response.ok || !result.data) {
+  let result
+  try {
+    result = await $api.GET('/runs/{run_id}/recording', {
+      params: { path: { run_id: props.run.id }, query: { offset: 0 } },
+      parseAs: 'blob',
+    })
+  } catch {
+    // The client throws for an answer that is not a success, and when the server does not answer.
+    notify.error(t('terminal.downloadFailed'))
+    return
+  }
+  if (!result.data) {
     notify.error(t('terminal.downloadFailed'))
     return
   }

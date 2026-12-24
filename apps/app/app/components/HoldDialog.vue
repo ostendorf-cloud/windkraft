@@ -41,7 +41,7 @@ async function submit() {
   } catch (error) {
     // The input stays.
     const result = describeFailure(error)
-    failure.value = t(result.messageKey)
+    failure.value = failureText(error, t)
     errors.value = result.fields
   } finally {
     busy.value = false

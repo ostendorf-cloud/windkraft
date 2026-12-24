@@ -982,8 +982,7 @@
       "title": "{name} archivieren?",
       "lost": "Ein archiviertes Projekt verschwindet aus den Listen und vom Board und bekommt keine neuen Aufgaben. Du kannst es später wiederherstellen. Archivieren geht nur, wenn alle seine Aufgaben erledigt oder abgebrochen sind.",
       "confirm": "Projekt archivieren",
-      "done": "Projekt archiviert",
-      "refused": "Dieses Projekt hat noch offene Aufgaben. Erledige oder brich sie ab und archiviere es dann."
+      "done": "Projekt archiviert"
     },
     "restore": {
       "button": "Wiederherstellen",
@@ -1994,8 +1993,7 @@
       "replace": "Konto ersetzen",
       "removeTitle": "Konto {name} entfernen?",
       "removeText": "Es verlässt {count} Runner und seine Limits gehen verloren. Bereits gestartete Läufe enden normal. | Es verlässt {count} Runner und seine Limits gehen verloren. Bereits gestartete Läufe enden normal.",
-      "removed": "Das Konto {name} ist entfernt",
-      "runnerOutdated": "Der Runner ist zu alt für ein zweites Konto. Aktualisiere den Runner und lege das Konto danach erneut auf ihn."
+      "removed": "Das Konto {name} ist entfernt"
     },
     "limit": {
       "five_hour": "5 Stunden",

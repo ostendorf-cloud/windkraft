@@ -49,7 +49,7 @@ async function run(action: () => Promise<unknown>, done: string, closeDialog: bo
     notify.success(done)
   } catch (error) {
     // The input stays. The dialog shows the message, a plain button shows a toast.
-    if (closeDialog) failure.value = t(describeFailure(error).messageKey)
+    if (closeDialog) failure.value = failureText(error, t)
     else notify.failure(error)
   } finally {
     busy.value = false

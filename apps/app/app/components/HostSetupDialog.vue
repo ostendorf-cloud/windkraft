@@ -54,7 +54,7 @@ watch(
 watch(
   () => runner.error.value,
   (error) => {
-    if (error) failure.value = t(describeFailure(error).messageKey)
+    if (error) failure.value = failureText(error, t)
   },
 )
 
@@ -73,7 +73,7 @@ async function submit() {
   } catch (error) {
     const result = describeFailure(error)
     errors.value = Object.fromEntries(Object.entries(result.fields).map(([k, v]) => [setupFieldName(k), v]))
-    failure.value = t(result.messageKey)
+    failure.value = failureText(error, t)
     dialog.value?.focusInvalid()
   } finally {
     busy.value = false

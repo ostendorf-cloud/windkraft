@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-import { ApiError, type Schemas } from '@windkraft/api-client'
+import type { Schemas } from '@windkraft/api-client'
 import { CircleAlert, Copy } from '@lucide/vue'
 
 // A question of the orchestrator, or a card with something only a person can do. What picking an option
@@ -30,8 +30,7 @@ async function send(answer: Schemas['OrchestratorQuestionAnswer']) {
     notify.success(t(card.value ? 'chat.card.sent' : 'chat.question.sent'))
   } catch (error) {
     // The server says why it took nothing. The input stays.
-    const detail = error instanceof ApiError ? error.problem?.detail : undefined
-    failure.value = [t(describeFailure(error).messageKey), detail].filter(Boolean).join(' ')
+    failure.value = failureText(error, t)
   }
 }
 

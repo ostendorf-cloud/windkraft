@@ -83,7 +83,7 @@ async function send(outcome: string, decideAll = false) {
       // The task changed. The reads that end the mutation load it again.
       conflict.value = true
     } else {
-      failure.value = t(result.messageKey)
+      failure.value = failureText(error, t)
       errors.value = respondErrorsFromServer(result.fields, questions.value)
       await nextTick()
       form.value?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()

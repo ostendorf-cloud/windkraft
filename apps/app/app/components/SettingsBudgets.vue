@@ -82,7 +82,7 @@ async function save() {
     touched.value = false
     notify.success(t('settings.budgets.done'))
   } catch (error) {
-    failure.value = t(describeFailure(error).messageKey)
+    failure.value = failureText(error, t)
   } finally {
     busy.value = false
   }

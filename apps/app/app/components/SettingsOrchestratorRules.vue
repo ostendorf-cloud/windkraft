@@ -20,7 +20,7 @@ const failure = ref<string | null>(null)
 function refusal(error: unknown): string {
   return error instanceof ApiError && error.code === 'conflict'
     ? t('orchestrator.settings.rules.conflict')
-    : t(describeFailure(error).messageKey)
+    : failureText(error, t)
 }
 
 async function setEnabled(rule: Rule, enabled: boolean) {

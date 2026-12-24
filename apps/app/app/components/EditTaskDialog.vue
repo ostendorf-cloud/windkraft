@@ -106,7 +106,7 @@ async function submit() {
     if (result.code === 'conflict' && branchChange(props.task, values.value.branch) !== undefined) {
       errors.value = { ...errors.value, branch: 'task.form.branchConflict' }
     }
-    failure.value = t(result.messageKey)
+    failure.value = failureText(error, t)
     detail.value = dependencyDetail(error)
     await focusInvalid()
   } finally {

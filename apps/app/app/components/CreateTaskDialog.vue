@@ -98,7 +98,7 @@ async function submit() {
   } catch (error) {
     const result = describeFailure(error)
     errors.value = result.fields
-    failure.value = t(result.messageKey)
+    failure.value = failureText(error, t)
     detail.value = dependencyDetail(error)
     await focusInvalid()
   } finally {

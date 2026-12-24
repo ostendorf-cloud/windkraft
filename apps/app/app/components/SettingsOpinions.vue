@@ -40,7 +40,7 @@ async function save() {
     notify.success(t('settings.opinions.done'))
   } catch (error) {
     const result = describeFailure(error)
-    failure.value = t(result.messageKey)
+    failure.value = failureText(error, t)
     errors.value = result.fields
   } finally {
     busy.value = false

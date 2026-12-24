@@ -143,7 +143,7 @@ async function save() {
     const result = describeFailure(error)
     if (result.code === 'conflict') stale.value = 'conflict'
     else {
-      failure.value = t(result.messageKey)
+      failure.value = failureText(error, t)
       errors.value = splitFieldErrors(result.fields)
       openFailed(errors.value)
       await focusFirstInvalid()

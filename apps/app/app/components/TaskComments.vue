@@ -70,7 +70,7 @@ async function submit() {
   } catch (error) {
     // The text stays in the field.
     const result = describeFailure(error)
-    fieldError.value = t(result.fields.body ?? result.messageKey)
+    fieldError.value = result.fields.body ? t(result.fields.body) : failureText(error, t)
   } finally {
     busy.value = false
   }

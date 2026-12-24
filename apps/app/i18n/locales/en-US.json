@@ -982,8 +982,7 @@
       "title": "Archive {name}?",
       "lost": "An archived project disappears from the lists and the board and gets no new tasks. You can restore it later. You can only archive it when all its tasks are done or canceled.",
       "confirm": "Archive project",
-      "done": "Project archived",
-      "refused": "This project still has open tasks. Finish or cancel them, then archive it."
+      "done": "Project archived"
     },
     "restore": {
       "button": "Restore",
@@ -1994,8 +1993,7 @@
       "replace": "Replace account",
       "removeTitle": "Remove the account {name}?",
       "removeText": "It leaves {count} runner and its limits are forgotten. Runs that already started finish. | It leaves {count} runners and its limits are forgotten. Runs that already started finish.",
-      "removed": "The account {name} is removed",
-      "runnerOutdated": "The runner is too old for a second account. Update the runner, then put the account on it again."
+      "removed": "The account {name} is removed"
     },
     "limit": {
       "five_hour": "5 hours",

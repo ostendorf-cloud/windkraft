@@ -70,7 +70,7 @@ async function submit() {
       errors.value = { repository: 'source.edit.repositoryFixed' }
     } else {
       errors.value = result.fields
-      failure.value = t(result.messageKey)
+      failure.value = failureText(error, t)
     }
     dialog.value?.focusInvalid()
   } finally {
