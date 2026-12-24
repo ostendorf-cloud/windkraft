@@ -475,10 +475,11 @@ func (a account) String() string {
 }
 
 // usableKey reports whether a line of authorized_keys lets a person in. windkraft is true for such
-// a line whose comment is the one of windkraft: it may be left from an earlier release, which kept the
-// private key on the server, so it does not count as the way in of a person. A key that is bound to a command, an address or a time, or that gives no terminal, does not
-// count: cloud images put such a key on root that only prints a notice. authority is true for a
-// line that trusts a certificate authority.
+// a line whose comment is the one of windkraft: it may be left from an earlier release, which kept
+// the private key on the server, so it does not count as the way in of a person. A key that is bound
+// to a command, an address or a time, or that gives no terminal, does not count: cloud images put
+// such a key on root that only prints a notice. authority is true for a line that trusts a
+// certificate authority.
 func usableKey(line string) (usable, windkraft, authority bool) {
 	_, comment, options, _, err := ssh.ParseAuthorizedKey([]byte(line))
 	if err != nil {

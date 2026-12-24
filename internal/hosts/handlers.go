@@ -160,7 +160,8 @@ func (h *Handlers) enabled() error {
 
 func (h *Handlers) toHost(r sqlcgen.GetHostRow, last *gen.HostOperation) gen.Host {
 	out := gen.Host{
-		Id: r.ID, Name: r.Name, Connected: h.Connected(r.ID), ServiceVersion: r.ServiceVersion, RunnerId: r.RunnerID, LastOperation: last, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+		Id: r.ID, Name: r.Name, Connected: h.Connected(r.ID), ServiceVersion: r.ServiceVersion,
+		RunnerId: r.RunnerID, LastOperation: last, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 		HasLogin: r.HasLogin, LoginState: gen.HostLoginState(r.LoginState), LastSeenAt: r.LastSeenAt,
 	}
 	return out
