@@ -63,7 +63,6 @@ const (
 	jobSucceeded = "succeeded"
 	jobFailed    = "failed"
 	jobLeftOut   = "left_out"
-	jobCanceled  = "canceled"
 
 	leftOutLimit        = "limit"
 	leftOutNoAccount    = "no_account"
