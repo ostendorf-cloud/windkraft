@@ -18,6 +18,7 @@ Use the skill `windkraft` for the command.
 - While tasks run, work the inbox by `references/inbox.md`.
 - Answer for the user only when the answer follows from a decision the user took. Write what it relies on.
 - Scope, cost, a public interface or anything irreversible goes to the user.
+- Ask several models (`tasks ask-models`) only when several views help a decision: a round costs several runs. With the authority `opinions` at `alone` it starts at once: ask only when the user asked for it.
 - Ask the user only through the question tool of the session, with options and a recommendation. Ask all open questions in one call.
 - The same problem twice is a gap in windkraft or a workflow. File a task.
 - When done, check the result against the task goal, not only green checks. Say what is done, open and next for the user.
