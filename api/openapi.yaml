@@ -6165,7 +6165,16 @@ components:
           allOf:
             - { $ref: "#/components/schemas/RunnerRefusal" }
           nullable: true
-          description: Set while the runner refused a run and gets no new one. `null` otherwise.
+          description: >-
+            Set while the runner refused a run and gets no new one. A failed check of the repository
+            shows in `refused_projects` instead, except from a runner of an earlier version. `null`
+            otherwise.
+        refused_projects:
+          type: array
+          description: >-
+            The projects the runner gets no run of, because the check of their repository failed on
+            it. Sorted by name, and only those whose time has not ended. Absent when there is none.
+          items: { $ref: "#/components/schemas/RunnerProjectRefusal" }
         not_ready:
           allOf:
             - { $ref: "#/components/schemas/RunnerNotReady" }
@@ -6204,10 +6213,22 @@ components:
     RunnerRefusal:
       type: object
       description: >-
-        A runner that refused a run because its host or the repository failed the preflight. The
-        scheduler gives it no run until `until`, or until it connects again.
+        A runner that refused a run because its preflight failed. The scheduler gives it no run
+        until `until`, or until it connects again. A failed check of the repository shows in
+        `refused_projects` instead, except from a runner of an earlier version.
       required: [reason, until]
       properties:
+        reason: { type: string }
+        until: { type: string, format: date-time }
+    RunnerProjectRefusal:
+      type: object
+      description: >-
+        The check of the repository of a project failed on a runner. The scheduler gives the runner
+        no run of the project until `until`, or until it connects again. Other projects go on.
+      required: [project_id, project_name, reason, until]
+      properties:
+        project_id: { type: string, format: uuid }
+        project_name: { type: string }
         reason: { type: string }
         until: { type: string, format: date-time }
     RunnerNotReadyCause:

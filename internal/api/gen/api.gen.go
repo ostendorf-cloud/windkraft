@@ -6625,9 +6625,12 @@ type Runner struct {
 	// ReadAccess Whether the runs of this runner get a read-only token for this API, in the variable WINDKRAFT_TOKEN.
 	ReadAccess bool `json:"read_access"`
 
-	// Refused Set while the runner refused a run and gets no new one. `null` otherwise.
-	Refused   *RunnerRefusal `json:"refused"`
-	UpdatedAt time.Time      `json:"updated_at"`
+	// Refused Set while the runner refused a run and gets no new one. A failed check of the repository shows in `refused_projects` instead, except from a runner of an earlier version. `null` otherwise.
+	Refused *RunnerRefusal `json:"refused"`
+
+	// RefusedProjects The projects the runner gets no run of, because the check of their repository failed on it. Sorted by name, and only those whose time has not ended. Absent when there is none.
+	RefusedProjects *[]RunnerProjectRefusal `json:"refused_projects,omitempty"`
+	UpdatedAt       time.Time               `json:"updated_at"`
 
 	// Version Example: 0.1.0
 	Version *string `json:"version"`
@@ -7096,6 +7099,14 @@ type RunnerNotReady struct {
 // plugin or commit signing).
 type RunnerNotReadyCause string
 
+// RunnerProjectRefusal The check of the repository of a project failed on a runner. The scheduler gives the runner no run of the project until `until`, or until it connects again. Other projects go on.
+type RunnerProjectRefusal struct {
+	ProjectId   openapi_types.UUID `json:"project_id"`
+	ProjectName string             `json:"project_name"`
+	Reason      string             `json:"reason"`
+	Until       time.Time          `json:"until"`
+}
+
 // RunnerReady The check of the host passed. The server gives the runner runs again.
 type RunnerReady struct {
 	Type RunnerReadyType `json:"type"`
@@ -7104,7 +7115,7 @@ type RunnerReady struct {
 // RunnerReadyType defines model for RunnerReady.Type.
 type RunnerReadyType string
 
-// RunnerRefusal A runner that refused a run because its host or the repository failed the preflight. The scheduler gives it no run until `until`, or until it connects again.
+// RunnerRefusal A runner that refused a run because its preflight failed. The scheduler gives it no run until `until`, or until it connects again. A failed check of the repository shows in `refused_projects` instead, except from a runner of an earlier version.
 type RunnerRefusal struct {
 	Reason string    `json:"reason"`
 	Until  time.Time `json:"until"`

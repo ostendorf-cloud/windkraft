@@ -871,7 +871,8 @@ func (c *conn) onRefused(f *wire.Refused) bool {
 		return true
 	}
 	reason := clean(f.Reason, wire.MaxRefusedReason)
-	accepted, err := c.h.reports.RunRefused(c.hctx, c.runnerID, f.RunID, reason, hostFailure(f.Host))
+	accepted, err := c.h.reports.RunRefused(c.hctx, c.runnerID, f.RunID,
+		engine.Refusal{Reason: reason, Host: hostFailure(f.Host), Repository: f.Repository})
 	if err != nil {
 		c.h.log.ErrorContext(c.hctx, "the engine could not take a refused run", "run_id", f.RunID, "error", err)
 		c.fail(websocket.StatusInternalError, "the server failed")

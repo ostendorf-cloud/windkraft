@@ -277,6 +277,8 @@ type Runner struct {
 	// sandbox is the box, or none where work without it is allowed.
 	sandbox *boundary.Selected
 	logins  logins
+	// installs serializes `mise install` per data folder.
+	installs installLocks
 	// ghUnread is set while the login of gh cannot be read.
 	ghUnread atomic.Bool
 }

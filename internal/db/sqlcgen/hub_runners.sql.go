@@ -151,6 +151,34 @@ func (q *Queries) SetRunnerNotReady(ctx context.Context, arg SetRunnerNotReadyPa
 	return err
 }
 
+const setRunnerProjectRefused = `-- name: SetRunnerProjectRefused :exec
+INSERT INTO runner_project_refusals (runner_id, project_id, reason, refused_until, created_at, updated_at)
+VALUES ($1, $2, $3, $4::timestamptz, $5::timestamptz, $5::timestamptz)
+ON CONFLICT (runner_id, project_id) DO UPDATE
+SET reason = excluded.reason, refused_until = excluded.refused_until, updated_at = excluded.updated_at
+`
+
+type SetRunnerProjectRefusedParams struct {
+	RunnerID  uuid.UUID
+	ProjectID uuid.UUID
+	Reason    string
+	Until     time.Time
+	Now       time.Time
+}
+
+// The check of the repository failed on a runner: it gets no run of the project
+// until the given time.
+func (q *Queries) SetRunnerProjectRefused(ctx context.Context, arg SetRunnerProjectRefusedParams) error {
+	_, err := q.db.Exec(ctx, setRunnerProjectRefused,
+		arg.RunnerID,
+		arg.ProjectID,
+		arg.Reason,
+		arg.Until,
+		arg.Now,
+	)
+	return err
+}
+
 const setRunnerRefused = `-- name: SetRunnerRefused :exec
 UPDATE runners
 SET refused_reason = $1, refused_until = $2::timestamptz
@@ -197,6 +225,9 @@ func (q *Queries) TouchRunner(ctx context.Context, arg TouchRunnerParams) (Touch
 }
 
 const updateRunnerHello = `-- name: UpdateRunnerHello :exec
+WITH projects_cleared AS (
+    DELETE FROM runner_project_refusals WHERE runner_id = $8
+)
 UPDATE runners
 SET version = $1, agent_types = $2::text[], problems = $3::text[],
     last_seen_at = $4::timestamptz, updated_at = $4::timestamptz,
@@ -223,6 +254,7 @@ type UpdateRunnerHelloParams struct {
 	ID             uuid.UUID
 }
 
+// A new connection ends every hold-off of the runner.
 func (q *Queries) UpdateRunnerHello(ctx context.Context, arg UpdateRunnerHelloParams) error {
 	_, err := q.db.Exec(ctx, updateRunnerHello,
 		arg.Version,

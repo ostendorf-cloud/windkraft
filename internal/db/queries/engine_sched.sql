@@ -7,6 +7,29 @@ SELECT id FROM tasks WHERE state = 'new' ORDER BY id LIMIT @page_size::int;
 SELECT id, enabled, last_seen_at, read_access, refused_until, not_ready_since, priority
 FROM runners_public;
 
+-- The projects runners get no run of at the given time.
+-- name: ListRunnerProjectRefusals :many
+SELECT runner_id, project_id FROM runner_project_refusals WHERE refused_until > @now::timestamptz;
+
+-- name: IsRunnerProjectRefused :one
+SELECT EXISTS (
+    SELECT 1 FROM runner_project_refusals
+    WHERE runner_id = @runner_id AND project_id = @project_id AND refused_until > @now::timestamptz
+);
+
+-- name: GetProjectOfTask :one
+SELECT project_id FROM tasks WHERE id = @id;
+
+-- The project of a run of a task or of an opinion round. No row for another run.
+-- name: GetProjectOfRun :one
+SELECT t.project_id
+FROM runs r
+JOIN sessions s ON s.id = r.session_id
+LEFT JOIN opinion_jobs j ON j.id = s.opinion_job_id
+LEFT JOIN opinion_rounds o ON o.id = j.round_id
+JOIN tasks t ON t.id = COALESCE(s.task_id, o.task_id)
+WHERE r.id = @run_id;
+
 -- name: CountLiveRunsByRunner :many
 SELECT s.runner_id, s.agent_type, s.account, count(*) AS running
 FROM runs r

@@ -171,3 +171,11 @@ WHERE id = @id AND deleted_at IS NULL;
 -- name: GetRunnerName :one
 -- Also of a deleted runner: the history keeps the name.
 SELECT name FROM runners WHERE id = @id;
+
+-- The projects the runners get no run of at the given time, with their names.
+-- name: ListRunnerRefusedProjects :many
+SELECT f.runner_id, f.project_id, p.name AS project_name, f.reason, f.refused_until
+FROM runner_project_refusals f
+JOIN projects p ON p.id = f.project_id
+WHERE f.runner_id = ANY(@runner_ids::uuid[]) AND f.refused_until > @now::timestamptz
+ORDER BY p.name, p.id;

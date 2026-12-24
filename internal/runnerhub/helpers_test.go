@@ -131,6 +131,7 @@ type refusedCall struct {
 	RunnerID, RunID uuid.UUID
 	Reason          string
 	Host            *engine.HostFailure
+	Repository      bool
 }
 
 type checkCall struct {
@@ -279,8 +280,8 @@ func (f *fakeReports) RunnerReady(_ context.Context, runnerID uuid.UUID) error {
 	return nil
 }
 
-func (f *fakeReports) RunRefused(_ context.Context, runnerID, runID uuid.UUID, reason string, host *engine.HostFailure) (bool, error) {
-	f.refused <- refusedCall{runnerID, runID, reason, host}
+func (f *fakeReports) RunRefused(_ context.Context, runnerID, runID uuid.UUID, refusal engine.Refusal) (bool, error) {
+	f.refused <- refusedCall{runnerID, runID, refusal.Reason, refusal.Host, refusal.Repository}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return !f.refuseIgnored, nil

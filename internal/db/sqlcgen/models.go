@@ -834,6 +834,15 @@ type RunnerLogin struct {
 	UpdatedAt            time.Time
 }
 
+type RunnerProjectRefusal struct {
+	RunnerID     uuid.UUID
+	ProjectID    uuid.UUID
+	Reason       string
+	RefusedUntil time.Time
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+}
+
 type RunnerSample struct {
 	ID               uuid.UUID
 	RunnerID         uuid.UUID

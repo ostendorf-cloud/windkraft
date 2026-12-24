@@ -22,7 +22,7 @@ func TestToAPICarriesTheBox(t *testing.T) {
 		{"said nothing", sqlcgen.RunnersPublic{}, ""},
 		{"off", sqlcgen.RunnersPublic{BoundaryState: &off, BoundaryReason: &reason}, `"boundary":{"reason":"bwrap is missing","state":"off"}`},
 	} {
-		data, err := json.Marshal(toAPI(c.row, nil, false, nil, false, sqlcgen.CountLiveWorkByRunnerRow{}))
+		data, err := json.Marshal(toAPI(c.row, nil, false, nil, false, sqlcgen.CountLiveWorkByRunnerRow{}, nil))
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -585,7 +585,8 @@
     },
     "status": {
       "notReady": "Nicht bereit: {cause}",
-      "refused": "Nimmt keine Läufe an bis {time}"
+      "refused": "Nimmt keine Läufe an bis {time}",
+      "refusedProject": "Nimmt bis {time} keine Läufe von {project} an"
     },
     "slots": "{used} von {n} Plätzen | {used} von {n} Platz | {used} von {n} Plätzen",
     "slotsLabel": "Belegte Plätze von {program}",
@@ -1197,6 +1198,7 @@
     "noCapacity": "keine Plätze",
     "problems": "Probleme des Runners",
     "refused": "Nimmt keine Läufe an bis {time}: {reason}",
+    "refusedProject": "Nimmt bis {time} keine Läufe von {project} an: {reason}",
     "start": {
       "title": "Runner starten",
       "text": "Führe diesen Befehl auf dem Rechner des Runners aus. Speichere vorher das Token in der Datei, die der Befehl nennt.",

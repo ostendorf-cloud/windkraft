@@ -30,6 +30,14 @@ export function pauseView(runner: Pick<Runner, 'enabled' | 'live_runs' | 'live_c
   return { badge: 'paused', text: 'done', count: 0 }
 }
 
+/** The projects the runner gets no run of at `now`: a list that was read earlier may hold ended ones. */
+export function heldOffProjects(
+  runner: Pick<Runner, 'refused_projects'>,
+  now: number = Date.now(),
+): Schemas['RunnerProjectRefusal'][] {
+  return (runner.refused_projects ?? []).filter((entry) => new Date(entry.until).getTime() > now)
+}
+
 /** One row of a card: an agent program with one of its accounts. */
 export interface ProgramRow {
   /** Unique in a card, also when a program has several accounts. */

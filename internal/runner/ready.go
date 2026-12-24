@@ -54,6 +54,8 @@ type failure struct {
 	push       bool
 	// agent is the agent type whose host preflight failed.
 	agent gen.AgentType
+	// check says that the check of the repository failed.
+	check bool
 }
 
 // addLocked puts the runner into the state. The caller holds n.mu.

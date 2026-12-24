@@ -211,6 +211,11 @@ func (a *app) printRunner(r gen.Runner, used int) {
 	} else {
 		row("refuses work", "no")
 	}
+	if r.RefusedProjects != nil {
+		for _, f := range *r.RefusedProjects {
+			row("refuses project", fmt.Sprintf("%s: %s, until %s", oneLine(f.ProjectName), oneLine(f.Reason), f.Until.UTC().Format(time.RFC3339)))
+		}
+	}
 	if m := r.Metrics; m != nil {
 		row("metrics", fmt.Sprintf("%s: cpu %s, memory %s, disk %s", m.SampledAt.UTC().Format(time.RFC3339),
 			percent(m.CpuPercent), usage(m.MemoryUsedBytes, m.MemoryTotalBytes), usage(m.DiskUsedBytes, m.DiskTotalBytes)))

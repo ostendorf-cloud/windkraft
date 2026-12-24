@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -101,7 +102,7 @@ func NewHandlers(pool *pgxpool.Pool, bus events.Bus) *Handlers {
 	return &Handlers{pool: pool, bus: bus, usage: usagestore.New(pool), newToken: token.Generate}
 }
 
-func toAPI(r sqlcgen.RunnersPublic, capacities []sqlcgen.RunnerCapacity, connected bool, metrics *gen.RunnerMetrics, checking bool, work sqlcgen.CountLiveWorkByRunnerRow) gen.Runner {
+func toAPI(r sqlcgen.RunnersPublic, capacities []sqlcgen.RunnerCapacity, connected bool, metrics *gen.RunnerMetrics, checking bool, work sqlcgen.CountLiveWorkByRunnerRow, projects []gen.RunnerProjectRefusal) gen.Runner {
 	types := make([]gen.AgentType, 0, len(r.AgentTypes))
 	for _, t := range r.AgentTypes {
 		types = append(types, gen.AgentType(t))
@@ -122,6 +123,10 @@ func toAPI(r sqlcgen.RunnersPublic, capacities []sqlcgen.RunnerCapacity, connect
 	if r.RefusedReason != nil && r.RefusedUntil != nil {
 		refused = &gen.RunnerRefusal{Reason: *r.RefusedReason, Until: *r.RefusedUntil}
 	}
+	var refusedProjects *[]gen.RunnerProjectRefusal
+	if len(projects) > 0 {
+		refusedProjects = &projects
+	}
 	var notReady *gen.RunnerNotReady
 	if r.NotReadyCause != nil && r.NotReadyReason != nil && r.NotReadySince != nil {
 		notReady = &gen.RunnerNotReady{Cause: gen.RunnerNotReadyCause(*r.NotReadyCause), Reason: *r.NotReadyReason, Since: *r.NotReadySince}
@@ -134,7 +139,7 @@ func toAPI(r sqlcgen.RunnersPublic, capacities []sqlcgen.RunnerCapacity, connect
 		Boundary: box,
 		Id:       r.ID, Name: r.Name, Enabled: r.Enabled, ReadAccess: r.ReadAccess, Priority: int(r.Priority),
 		Connected: connected, LiveRuns: int(work.LiveRuns), LiveChecks: int(work.LiveChecks), LastSeenAt: r.LastSeenAt, Version: r.Version,
-		AgentTypes: &types, Capacity: capacity, Problems: problems, Refused: refused, NotReady: notReady, Metrics: metrics,
+		AgentTypes: &types, Capacity: capacity, Problems: problems, Refused: refused, RefusedProjects: refusedProjects, NotReady: notReady, Metrics: metrics,
 		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 	}
 }
@@ -151,6 +156,19 @@ func capacities(ctx context.Context, q *sqlcgen.Queries, ids []uuid.UUID) (map[u
 			RunnerID: r.RunnerID, AgentType: r.AgentType, Slots: r.Slots, Account: r.Account, Login: r.Login,
 			SignInState: r.SignInState, SignInKind: r.SignInKind, SignInEndsAt: r.SignInEndsAt, SignInReason: r.SignInReason, SignInCheckedAt: r.SignInCheckedAt,
 		})
+	}
+	return out, nil
+}
+
+// refusedProjects loads the projects runners get no run of now, grouped by runner.
+func refusedProjects(ctx context.Context, q *sqlcgen.Queries, ids []uuid.UUID) (map[uuid.UUID][]gen.RunnerProjectRefusal, error) {
+	rows, err := q.ListRunnerRefusedProjects(ctx, sqlcgen.ListRunnerRefusedProjectsParams{RunnerIds: ids, Now: time.Now()})
+	if err != nil {
+		return nil, fmt.Errorf("list refused projects: %w", err)
+	}
+	out := make(map[uuid.UUID][]gen.RunnerProjectRefusal)
+	for _, r := range rows {
+		out[r.RunnerID] = append(out[r.RunnerID], gen.RunnerProjectRefusal{ProjectId: r.ProjectID, ProjectName: r.ProjectName, Reason: r.Reason, Until: r.RefusedUntil})
 	}
 	return out, nil
 }
@@ -395,7 +413,11 @@ func (h *Handlers) read(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (
 	if err != nil {
 		return gen.Runner{}, err
 	}
-	return toAPI(row, caps[id], h.connected()[id], h.metrics(id), h.checking(id), work[id]), nil
+	refused, err := refusedProjects(ctx, q, []uuid.UUID{id})
+	if err != nil {
+		return gen.Runner{}, err
+	}
+	return toAPI(row, caps[id], h.connected()[id], h.metrics(id), h.checking(id), work[id], refused[id]), nil
 }
 
 // ListRunners returns a page of runners ordered by name.
@@ -424,6 +446,10 @@ func (h *Handlers) ListRunners(ctx context.Context, req gen.ListRunnersRequestOb
 	if err != nil {
 		return nil, err
 	}
+	refused, err := refusedProjects(ctx, q, ids)
+	if err != nil {
+		return nil, err
+	}
 	items := make([]gen.Runner, 0, len(rows))
 	live := h.connected()
 	for _, r := range rows {
@@ -431,7 +457,7 @@ func (h *Handlers) ListRunners(ctx context.Context, req gen.ListRunnersRequestOb
 		if live[r.ID] {
 			m = h.metrics(r.ID)
 		}
-		items = append(items, toAPI(r, caps[r.ID], live[r.ID], m, h.checking(r.ID), work[r.ID]))
+		items = append(items, toAPI(r, caps[r.ID], live[r.ID], m, h.checking(r.ID), work[r.ID], refused[r.ID]))
 	}
 	return gen.ListRunners200JSONResponse{Items: items, NextCursor: next}, nil
 }

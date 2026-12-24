@@ -71,7 +71,7 @@ func (t *tick) waitReason(p *placement, runners []*runnerState) Reason {
 					}
 				case r.notReady:
 					notReady = true
-				case r.refusedUntil != nil && r.refusedUntil.After(t.now):
+				case (r.refusedUntil != nil && r.refusedUntil.After(t.now)) || r.refusedProjects[p.project]:
 					refused = true
 				default:
 					// An account could take the run, so only a slot is missing.

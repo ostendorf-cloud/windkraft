@@ -39,6 +39,7 @@ const refused = computed(() => {
   const found = props.runner.refused
   return found && new Date(found.until).getTime() > Date.now() ? found : null
 })
+const refusedProjects = computed(() => heldOffProjects(props.runner))
 const messages = computed(() => runnerMessages(props.runner))
 const lines = computed(() => messageLines(messages.value))
 function lineText(line: ProblemLine): string {
@@ -99,6 +100,7 @@ const hasDetails = computed(
     laterEnds.value.length > 0 ||
     !!props.runner.not_ready ||
     !!refused.value ||
+    refusedProjects.value.length > 0 ||
     messages.value.length > 0,
 )
 const open = ref(false)
@@ -185,6 +187,19 @@ function closed() {
       </p>
       <p v-if="refused" class="text-sm text-destructive" data-testid="runner-refused">
         {{ t('runners.status.refused', { time: format.dateTime(refused.until) }) }}
+      </p>
+      <p
+        v-for="entry in refusedProjects"
+        :key="entry.project_id"
+        class="min-w-0 text-sm break-words text-destructive [overflow-wrap:anywhere]"
+        data-testid="runner-refused-project"
+      >
+        {{
+          t('runners.status.refusedProject', {
+            project: entry.project_name,
+            time: format.dateTime(entry.until),
+          })
+        }}
       </p>
       <UiAlert
         v-if="boxNote === 'off' || boxNote === 'unavailable'"
@@ -289,6 +304,19 @@ function closed() {
           </template>
           <p v-if="refused" class="text-destructive">
             {{ t('runner.refused', { time: format.dateTime(refused.until), reason: refused.reason }) }}
+          </p>
+          <p
+            v-for="entry in refusedProjects"
+            :key="entry.project_id"
+            class="min-w-0 text-destructive [overflow-wrap:anywhere]"
+          >
+            {{
+              t('runner.refusedProject', {
+                project: entry.project_name,
+                time: format.dateTime(entry.until),
+                reason: entry.reason,
+              })
+            }}
           </p>
           <ul v-if="messages.length">
             <li

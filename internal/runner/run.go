@@ -858,16 +858,22 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start, earlier [
 		}
 	}
 	if r.o.RepositoryPreflight != nil && f.InitiativeID == uuid.Nil { // A scratch directory has no repository.
-		checkout := host.Checkout{Worktree: prep.Worktree, Mirror: prep.Mirror, Ref: prep.Ref, RunID: f.RunID.String()}
+		checkout := host.Checkout{
+			Worktree: prep.Worktree, Mirror: prep.Mirror, Ref: prep.Ref, RunID: f.RunID.String(),
+			LockInstall: r.lockInstall(f.TaskID, box != nil),
+		}
 		if box != nil {
 			checkout.Install = box.exec(r.o.Workspace.BaseEnv(), prep.Worktree, host.MiseTimeout)
 		}
 		result := r.o.RepositoryPreflight(prepCtx, checkout)
+		if result.Retried != "" {
+			run.log.Warn("ran mise install a second time", "first_failure", clip(run.redact(wire.PlaceError, result.Retried), wire.MaxRefusedReason))
+		}
 		if r.finishStopped(run) {
 			return
 		}
 		if len(result.Problems) > 0 {
-			r.refuse(run, result.Problems, failure{cause: result.Cause, repository: f.RepositoryURL, push: result.Push})
+			r.refuse(run, result.Problems, failure{cause: result.Cause, repository: f.RepositoryURL, push: result.Push, check: true})
 			return
 		}
 	}
@@ -1017,6 +1023,7 @@ func (r *Runner) refuse(run *run, problems []string, f failure) {
 	r.mu.Unlock()
 	frame := wire.Refused{Type: wire.TypeRefused, RunID: run.id, Reason: reason}
 	if f.cause == "" {
+		frame.Repository = f.check
 		r.emit(frame, uuid.Nil)
 		return
 	}

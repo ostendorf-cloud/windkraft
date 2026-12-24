@@ -65,6 +65,9 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 		if row.State != StateActive || row.StepStatus == nil || *row.StepStatus != StatusWaiting || row.StepKey == nil || *row.StepKey != step.Key {
 			return errSkip // The task moved on while the tick ran.
 		}
+		if err := skipRefusedProject(ctx, q, runnerID, row.ProjectID, s.now()); err != nil {
+			return err
+		}
 		madeBinding = row.RunnerID == nil
 		startedAt := s.now()
 		session, err := q.GetAliveSession(ctx, sqlcgen.GetAliveSessionParams{TaskID: &taskID, StepKey: step.Key})
