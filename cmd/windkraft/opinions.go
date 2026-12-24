@@ -188,7 +188,7 @@ var leftOutText = map[gen.OpinionLeftOut]string{
 	gen.OpinionLeftOutLimit:                "its accounts are at a limit",
 	gen.OpinionLeftOutNoAccount:            "no account can run it",
 	gen.OpinionLeftOutNoRunner:             "no runner took it",
-	gen.OpinionLeftOutRunnerPaused:         "the runner that could run it is paused",
+	gen.OpinionLeftOutRunnerPaused:         "the runner that could run it is paused or outside its hours",
 	gen.OpinionLeftOutFailed:               "its run failed",
 	gen.OpinionLeftOutStopped:              "its run was stopped",
 	gen.OpinionLeftOutRepositoryNotAllowed: "no runner may work on this repository",

@@ -68,6 +68,18 @@ for (const text of cases) {
     await second.getByLabel(text.from).fill('00:00')
     await second.getByLabel(text.to).fill('00:00')
     await fits()
+    // A narrower time field cuts off AM and PM of a 12-hour clock: each is as wide as its content.
+    for (const input of await dialog.locator('input[type=time]').all()) {
+      const cut = await input.evaluate((element) => {
+        const copy = element.cloneNode() as HTMLInputElement
+        copy.style.width = 'max-content'
+        element.parentElement!.append(copy)
+        const missing = copy.getBoundingClientRect().width - element.getBoundingClientRect().width
+        copy.remove()
+        return missing
+      })
+      expect(cut).toBeLessThanOrEqual(0)
+    }
     const written = page.waitForRequest((request) => request.method() === 'PUT')
     await dialog.getByRole('button', { name: text.save }).click()
     expect((await written).postDataJSON().hours.windows).toEqual([

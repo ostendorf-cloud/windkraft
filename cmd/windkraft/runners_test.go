@@ -756,7 +756,7 @@ func TestARunnerThatIsNotReadyShowsWhyAndWhatToDo(t *testing.T) {
 	}
 
 	f.edit = func(task *gen.Task) { task.WaitsForPausedRunner = true }
-	if task = run(t, env, "", "tasks", "show", "42"); !regexp.MustCompile(`(?m)^waiting for:\s+a paused runner$`).MatchString(task.out) {
+	if task = run(t, env, "", "tasks", "show", "42"); !regexp.MustCompile(`(?m)^waiting for:\s+a runner that is paused or outside its hours$`).MatchString(task.out) {
 		t.Errorf("tasks show:\n%s%s", task.out, task.errOut)
 	}
 

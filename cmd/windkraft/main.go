@@ -668,7 +668,7 @@ func (a *app) printTask(t gen.Task, runner *cli.TaskRunner) {
 		row("runner:", text)
 	}
 	if t.WaitsForPausedRunner {
-		row("waiting for:", "a paused runner")
+		row("waiting for:", "a runner that is paused or outside its hours")
 	}
 	for _, r := range t.RunnersNotReady {
 		row("waiting for:", fmt.Sprintf("runner %s, not ready (%s): %s", oneLine(r.Name), oneLine(string(r.Cause)), oneLine(r.Reason)))

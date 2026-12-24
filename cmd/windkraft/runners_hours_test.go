@@ -56,6 +56,7 @@ func TestRunnersHoursFlagsThatConflict(t *testing.T) {
 	for _, args := range [][]string{
 		{"--hours", "mon 18:00-23:00"},
 		{"--time-zone", "UTC"},
+		{"--time-zone", ""},
 		{"--hours", "monday 18:00-23:00", "--time-zone", "UTC"},
 		{"--no-hours", "--hours", "mon 18:00-23:00", "--time-zone", "UTC"},
 		{"--no-hours", "--time-zone", "UTC"},

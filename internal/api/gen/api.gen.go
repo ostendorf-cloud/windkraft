@@ -3872,7 +3872,7 @@ type AgentTypeState struct {
 	AgentType AgentType `json:"agent_type"`
 	Running   int       `json:"running"`
 
-	// Slots Sum over the connected and enabled runners.
+	// Slots Sum over the connected runners that take work.
 	Slots int `json:"slots"`
 }
 
@@ -7429,7 +7429,7 @@ type RunnerLoadPoint struct {
 	CpuPercent    *float64 `json:"cpu_percent"`
 	MemoryPercent *float64 `json:"memory_percent"`
 
-	// Slots Slots at the end of the bucket, 0 while disabled.
+	// Slots Slots at the end of the bucket, 0 while paused or outside its hours.
 	Slots *int      `json:"slots"`
 	Start time.Time `json:"start"`
 }
@@ -8597,8 +8597,8 @@ type Task struct {
 	RunnerName *string `json:"runner_name"`
 
 	// RunnersNotReady The runners that are not ready and that this task waits for. A
-	// bound task lists its runner, an unbound one the enabled runners
-	// its project allows. Empty unless the task is `active` and
+	// bound task lists its runner, an unbound one the runners
+	// its project allows that take work. Empty unless the task is `active` and
 	// `waiting`.
 	RunnersNotReady []TaskRunnerNotReady `json:"runners_not_ready"`
 

@@ -2199,7 +2199,7 @@ export interface paths {
          * Report the load of the hosts, the quota and the slots over time
          * @description CPU and memory are the averages of the samples of a runner in a bucket, memory as a share of its total.
          *     The quota of an account is the lowest share left over its limits in the bucket. A reading holds until
-         *     the next one, at most 6 hours and never past its reset. The slots are those of enabled runners at the
+         *     the next one, at most 6 hours and never past its reset. The slots are those of runners that take work at the
          *     end of the bucket. A bucket without a value has no point. The range is at most 366 days with at most
          *     1000 buckets.
          */
@@ -2338,7 +2338,7 @@ export interface paths {
         };
         /**
          * List what blocks runs
-         * @description Returns what a person must change before runs start where they are meant to. Only enabled runners and
+         * @description Returns what a person must change before runs start where they are meant to. Only runners that take work and
          *     their capacities with more than 0 slots count. The entries are in the order of the values of
          *     `kind`, then by name. A runner that is older than the server is not listed as not ready as well.
          *     The list does not hold signed-out programs, limit pauses, spent budgets or a paused scheduler.
@@ -2964,7 +2964,7 @@ export interface paths {
          *     `RunnerConfirmed` with `ok`. After a timeout of the push or the merge it
          *     first looks at the remote branch or the pull request.
          *
-         *     A bound task of an enabled runner that stayed away for 15 minutes
+         *     A bound task of a runner that takes work and stayed away for 15 minutes
          *     moves to another runner, which starts from the pushed branch, when the
          *     branch is pushed or no step that may push finished yet. It needs
          *     attention with the reason `runner_lost` when finished work may be only
@@ -5292,8 +5292,8 @@ export interface components {
             workflow_revision: number;
             /**
              * @description The runners that are not ready and that this task waits for. A
-             *     bound task lists its runner, an unbound one the enabled runners
-             *     its project allows. Empty unless the task is `active` and
+             *     bound task lists its runner, an unbound one the runners
+             *     its project allows that take work. Empty unless the task is `active` and
              *     `waiting`.
              */
             runners_not_ready: components["schemas"]["TaskRunnerNotReady"][];
@@ -6585,7 +6585,7 @@ export interface components {
         };
         AgentTypeState: {
             agent_type: components["schemas"]["AgentType"];
-            /** @description Sum over the connected and enabled runners. */
+            /** @description Sum over the connected runners that take work. */
             slots: number;
             running: number;
         };
@@ -7042,7 +7042,7 @@ export interface components {
             cpu_percent?: number | null;
             /** Format: double */
             memory_percent?: number | null;
-            /** @description Slots at the end of the bucket, 0 while disabled. */
+            /** @description Slots at the end of the bucket, 0 while paused or outside its hours. */
             slots?: number | null;
         };
         RunnerLoad: {

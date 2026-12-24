@@ -375,7 +375,7 @@ func (a *app) runnersSet() *cobra.Command {
 			if !hasSlots && !hasPriority && !hasHours && !noHours {
 				return usagef("give --slots, --priority, --hours or --no-hours")
 			}
-			next, err := hours.parse()
+			next, err := hours.parse(cmd)
 			if err != nil {
 				return usageError{err}
 			}
@@ -444,9 +444,10 @@ func (h *hoursFlags) register(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&h.zone, "time-zone", "", "the IANA time zone of --hours, for example Europe/Berlin")
 }
 
-// parse is nil without --hours and --time-zone.
-func (h *hoursFlags) parse() (*gen.RunnerHours, error) {
-	if len(h.windows) == 0 && h.zone == "" {
+// parse is nil without --hours and --time-zone. A flag given with an empty value
+// counts as given.
+func (h *hoursFlags) parse(cmd *cobra.Command) (*gen.RunnerHours, error) {
+	if !cmd.Flags().Changed("hours") && !cmd.Flags().Changed("time-zone") {
 		return nil, nil
 	}
 	if len(h.windows) == 0 {
@@ -766,7 +767,7 @@ func (a *app) runnersCreate() *cobra.Command {
 			if err := cli.ApplySlots(&in, set); err != nil {
 				return usageError{err}
 			}
-			next, err := hours.parse()
+			next, err := hours.parse(cmd)
 			if err != nil {
 				return usageError{err}
 			}

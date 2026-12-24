@@ -62,7 +62,7 @@ function remove(index: number) {
             <UiField
               v-for="end in ['from', 'to'] as const"
               :key="end"
-              class="w-32"
+              class="w-36"
               :data-invalid="!!errors[`hours.windows[${index}].${end}`]"
             >
               <UiFieldLabel :for="`${id}-${end}-${index}`">{{ t(`runner.hours.${end}`) }}</UiFieldLabel>
