@@ -25,4 +25,4 @@ The runner sends the raw files and the server parses them.
 
 - A copy is as fresh as the last run that prepared the repository. A repository without a run has none.
 - No credential of the server and no webhook is needed, and private repositories work.
-- A change of the format needs a new server only.
+- A change of the format needs a new server only, not new runners. It reaches the copy of a repository with the next report after the default branch moved.
