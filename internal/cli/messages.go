@@ -109,8 +109,12 @@ func WhatCameOf(m gen.OrchestratorMessage) string {
 		if a.Task != nil {
 			text += " #" + strconv.Itoa(a.Task.Number)
 		}
-		if a.State != gen.ActionDone {
+		switch {
+		case a.State != gen.ActionDone:
 			text += " (" + string(a.State) + ")"
+		// A round that started is done as an action, so its own state says more.
+		case a.Round != nil && *a.Round != gen.OpinionRoundStateDone:
+			text += " (round " + string(*a.Round) + ")"
 		}
 		add(text)
 	}
