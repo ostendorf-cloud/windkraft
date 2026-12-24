@@ -43,7 +43,8 @@ type Store struct {
 type runFile struct {
 	mu sync.Mutex
 	// counted is the number of bytes counted, also the dropped ones. -1 means
-	// it is not loaded yet.
+	// it is not loaded yet. Below the limit it is the size of the file, which
+	// load reads on every call.
 	counted int64
 	// watchers are told when the recording grew or ended.
 	watchers map[chan struct{}]struct{}
@@ -126,13 +127,11 @@ func (s *Store) size(id uuid.UUID) (int64, error) {
 	return st.Size(), nil
 }
 
-// load sets the counted size from the file and from the size the database
+// load sets the counted size. The size of the file decides it: a lost or cut
+// file counts only what it still holds, so the runner sends the rest again.
+// Only a full file takes the counter in memory and the size the database
 // remembers. The caller holds r.mu.
 func (s *Store) load(id uuid.UUID, r *runFile, known int64) error {
-	if r.counted >= 0 {
-		r.counted = max(r.counted, known)
-		return nil
-	}
 	n, err := s.size(id)
 	if err != nil {
 		return err
@@ -142,7 +141,7 @@ func (s *Store) load(id uuid.UUID, r *runFile, known int64) error {
 	if n < s.max {
 		r.counted = n
 	} else {
-		r.counted = max(n, known)
+		r.counted = max(n, r.counted, known)
 	}
 	return nil
 }

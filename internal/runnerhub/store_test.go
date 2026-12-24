@@ -264,3 +264,54 @@ func TestOpenStoreRefusesAnUnwritableDirectory(t *testing.T) {
 		t.Errorf("error = %v, want it to name the directory and say it is not writable", err)
 	}
 }
+
+func TestStoreTheFileDecidesWhatIsHeld(t *testing.T) {
+	t.Parallel()
+	t.Run("the database is ahead of an empty store", func(t *testing.T) {
+		t.Parallel()
+		s, err := openStore(t.TempDir(), 1<<20)
+		if err != nil {
+			t.Fatalf("openStore: %v", err)
+		}
+		t.Cleanup(func() { _ = s.Close() })
+		id := uuid.New()
+
+		for range 2 {
+			if n, err := s.Received(id, 8); n != 0 || err != nil {
+				t.Fatalf("Received = %d, %v, want 0", n, err)
+			}
+			if n, err := s.Held(id, 8); n != 0 || err != nil {
+				t.Fatalf("Held = %d, %v, want 0", n, err)
+			}
+		}
+		if _, err := s.Append(id, 8, 0, []byte("abcdefghi")); err != nil {
+			t.Fatalf("Append: %v", err)
+		}
+		if got := readAll(t, s, id, 0); got != "abcdefghi" {
+			t.Errorf("recording = %q", got)
+		}
+	})
+	t.Run("the file is lost while the store runs", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		s, err := openStore(dir, 1<<20)
+		if err != nil {
+			t.Fatalf("openStore: %v", err)
+		}
+		t.Cleanup(func() { _ = s.Close() })
+		id := uuid.New()
+		if _, err := s.Append(id, 0, 0, []byte("hello")); err != nil {
+			t.Fatalf("Append: %v", err)
+		}
+		if err := os.Remove(filepath.Join(dir, recordingDir, FileName(id))); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := s.Append(id, 5, 5, []byte("x")); !errors.Is(err, ErrGap) {
+			t.Errorf("Append after the loss = %v, want ErrGap", err)
+		}
+		if n, err := s.Received(id, 5); n != 0 || err != nil {
+			t.Errorf("Received = %d, %v, want 0", n, err)
+		}
+	})
+}
