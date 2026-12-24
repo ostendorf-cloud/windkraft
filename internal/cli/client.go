@@ -453,9 +453,14 @@ func (c *Client) FindRunner(ctx context.Context, ref string) (uuid.UUID, error) 
 }
 
 // PassOnTask passes an item of the orchestrator to a person.
-func (c *Client) PassOnTask(ctx context.Context, id uuid.UUID, reason string) (gen.Task, error) {
+// level may be empty: only the orchestrator sends one.
+func (c *Client) PassOnTask(ctx context.Context, id uuid.UUID, reason string, level gen.NotificationLevel) (gen.Task, error) {
+	body := gen.TaskPassOn{Reason: reason}
+	if level != "" {
+		body.Level = &level
+	}
 	var out gen.Task
-	err := c.do(ctx, http.MethodPost, "/tasks/"+id.String()+"/pass-on", nil, gen.TaskPassOn{Reason: reason}, &out)
+	err := c.do(ctx, http.MethodPost, "/tasks/"+id.String()+"/pass-on", nil, body, &out)
 	return out, err
 }
 
@@ -471,6 +476,23 @@ func (c *Client) EndTaskHold(ctx context.Context, id uuid.UUID) (gen.Task, error
 	var out gen.Task
 	err := c.do(ctx, http.MethodDelete, "/tasks/"+id.String()+"/hold", nil, nil, &out)
 	return out, err
+}
+
+// SetTaskLevel says how urgent the item of a task is. Only the token of the
+// orchestrator may.
+func (c *Client) SetTaskLevel(ctx context.Context, id uuid.UUID, level gen.NotificationLevel) (gen.Task, error) {
+	var out gen.Task
+	err := c.do(ctx, http.MethodPut, "/tasks/"+id.String()+"/level", nil, gen.TaskLevelSet{Level: level}, &out)
+	return out, err
+}
+
+// ParseLevel reads a level of urgency.
+func ParseLevel(s string) (gen.NotificationLevel, error) {
+	level := gen.NotificationLevel(strings.TrimSpace(s))
+	if !level.Valid() {
+		return "", fmt.Errorf("%q is not a level: use normal, important or urgent", s)
+	}
+	return level, nil
 }
 
 // RetryTask runs the step of a task in needs_attention again.

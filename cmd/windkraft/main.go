@@ -114,7 +114,7 @@ func (a *app) command() *cobra.Command {
 	f.StringVarP(&a.output, "output", "o", "text", "output format: text or json")
 
 	tasks := &cobra.Command{Use: "tasks", Short: "Work with tasks", Args: cobra.NoArgs, RunE: helpRun}
-	tasks.AddCommand(a.tasksCreate(), a.tasksSimilar(), a.tasksList(), a.tasksShow(), a.tasksRespond(), a.tasksComment(), a.tasksMove(), a.tasksRebind(), a.tasksPassOn(), a.tasksHold(), a.tasksEndHold(), a.tasksRetry(), a.tasksCancel(), a.tasksReopen(), a.tasksStartAnyway(), a.tasksUpdate(), a.tasksPark(), a.tasksStart(), a.tasksAcknowledge(), a.tasksDone(), a.tasksTarget(), a.tasksOpinions(), a.tasksAskModels(), a.tasksRounds())
+	tasks.AddCommand(a.tasksCreate(), a.tasksSimilar(), a.tasksList(), a.tasksShow(), a.tasksRespond(), a.tasksComment(), a.tasksMove(), a.tasksRebind(), a.tasksPassOn(), a.tasksLevel(), a.tasksHold(), a.tasksEndHold(), a.tasksRetry(), a.tasksCancel(), a.tasksReopen(), a.tasksStartAnyway(), a.tasksUpdate(), a.tasksPark(), a.tasksStart(), a.tasksAcknowledge(), a.tasksDone(), a.tasksTarget(), a.tasksOpinions(), a.tasksAskModels(), a.tasksRounds())
 
 	root.AddCommand(a.projectsCommand(), a.priorityGroupsCommand(), tasks, a.initiativesCommand(), a.sendCommand(), a.messagesCommand(), a.runsCommand(), a.activityCommand(), a.runnersCommand(), a.providersCommand(), a.workflowsCommand(), a.hostsCommand(), a.runnerLoginCommand(), a.releasesCommand(), a.orchestratorCommand(), a.sourcesCommand(), a.incomingCommand(), a.statusCommand(), a.mcpCommand(), &cobra.Command{
 		Use:   "version",
@@ -633,6 +633,9 @@ func (a *app) printTask(t gen.Task, runner *cli.TaskRunner) {
 	}
 	if t.AttentionAudience != nil {
 		row("audience:", string(*t.AttentionAudience))
+	}
+	if t.AttentionLevel != nil {
+		row("level:", string(*t.AttentionLevel))
 	}
 	if t.PersonReason != nil {
 		row("needs a person:", string(*t.PersonReason))

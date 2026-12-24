@@ -113,3 +113,25 @@ WHERE d.blocked_by_id = @task_id;
 -- name: ResetStepEntered :exec
 -- A held task that a removed link frees starts its wait for a runner now.
 UPDATE tasks SET step_entered_at = @at, updated_at = now() WHERE id = @id;
+
+-- name: WaitingOnTask :one
+-- The reverse of the chain: the open tasks that wait for a task, directly or
+-- indirectly, and whether the task or one of them has a target release. A waived
+-- link and a finished task end their branch. UNION ends a cycle.
+WITH RECURSIVE waiting (id) AS (
+    SELECT d.task_id
+    FROM task_dependencies d
+    JOIN tasks w ON w.id = d.task_id
+    WHERE d.blocked_by_id = @task_id AND d.waived_at IS NULL AND w.state NOT IN ('done', 'canceled')
+    UNION
+    SELECT d.task_id
+    FROM waiting c
+    JOIN task_dependencies d ON d.blocked_by_id = c.id
+    JOIN tasks w ON w.id = d.task_id
+    WHERE d.waived_at IS NULL AND w.state NOT IN ('done', 'canceled')
+)
+SELECT (SELECT count(*) FROM waiting AS w WHERE w.id <> @task_id)::bigint AS open_tasks,
+       EXISTS (
+           SELECT 1 FROM tasks t
+           WHERE t.target_release IS NOT NULL AND (t.id = @task_id OR t.id IN (SELECT w.id FROM waiting AS w))
+       )::boolean AS has_release;

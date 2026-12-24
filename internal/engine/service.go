@@ -412,8 +412,9 @@ func fromRow(r sqlcgen.Task) Task {
 		AttentionAt: r.AttentionAt, DeferredState: r.DeferredState, DeferredStepStatus: r.DeferredStepStatus,
 		AttentionAudience: gen.AttentionAudience(r.AttentionAudience), PassedOnReason: r.PassedOnReason,
 		PersonReason: (*gen.PersonReason)(r.PersonReason), NoReactionSince: r.NoReactionSince,
-		CancelReason: r.CancelReason,
-		Visits:       map[string]int{}, Failures: map[string]int{}, Interruptions: map[string]int{}, Approvals: map[string]Approval{},
+		AttentionLevel: (*Level)(r.AttentionLevel),
+		CancelReason:   r.CancelReason,
+		Visits:         map[string]int{}, Failures: map[string]int{}, Interruptions: map[string]int{}, Approvals: map[string]Approval{},
 		ConflictReturns: map[string]int{},
 	}
 	var q []gen.Question
@@ -487,7 +488,7 @@ func (t *Tx) save(ctx context.Context, row sqlcgen.Task, c Change) error {
 		StepEnteredAt: task.StepEntered, PullRequestUrl: task.PullRequestURL,
 		AttentionReason: task.AttentionReason, AttentionDetail: task.AttentionDetail, AttentionAt: task.AttentionAt,
 		AttentionAudience: string(task.AttentionAudience), PassedOnReason: task.PassedOnReason,
-		PersonReason: (*string)(task.PersonReason), NoReactionSince: task.NoReactionSince,
+		PersonReason: (*string)(task.PersonReason), NoReactionSince: task.NoReactionSince, AttentionLevel: (*string)(task.AttentionLevel),
 		RunnerID: task.RunnerID, Lease: task.Lease, DeferredState: task.DeferredState, DeferredStepStatus: task.DeferredStepStatus,
 		CurrentRunID: task.CurrentRunID, KeptQuestions: kept, CancelReason: task.CancelReason,
 	}); err != nil {
@@ -764,6 +765,14 @@ func (t *Tx) notifyChange(ctx context.Context, title string, c Change, done bool
 		n.Kind, n.Reason, n.Level = NotifyNeedsPerson, ReasonHumanStep, LevelImportant
 		if c.Task.State == StateNeedsAttention {
 			n.Reason = ReasonNeedsAttention
+		}
+		if c.Task.AttentionLevel != nil && inInbox(c.Task) {
+			n.Level = *c.Task.AttentionLevel
+		}
+		// The released push of an older urgent item is tried again without
+		// another look, so it ends here.
+		if err := t.q.SkipUrgentPushes(ctx, c.Task.ID); err != nil {
+			return fmt.Errorf("skip the older urgent pushes: %w", err)
 		}
 		if err := t.s.notify.Notify(ctx, t.q, n); err != nil {
 			return fmt.Errorf("store the notification: %w", err)

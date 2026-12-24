@@ -353,6 +353,10 @@ func (unimplemented) RespondToTask(context.Context, gen.RespondToTaskRequestObje
 	return nil, ErrNotImplemented
 }
 
+func (unimplemented) SetTaskLevel(context.Context, gen.SetTaskLevelRequestObject) (gen.SetTaskLevelResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
 func (unimplemented) PassOnTask(context.Context, gen.PassOnTaskRequestObject) (gen.PassOnTaskResponseObject, error) {
 	return nil, ErrNotImplemented
 }

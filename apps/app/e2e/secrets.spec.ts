@@ -70,20 +70,23 @@ test.describe('a secret closed in the meantime', () => {
   })
 })
 
-for (const [locale, title, button] of [
-  ['en-US', 'Variable', 'Login replaced'],
-  ['de-DE', 'Variable', 'Login ersetzt'],
+for (const [locale, title, button, level] of [
+  ['en-US', 'Variable', 'Login replaced', 'Notification: urgent'],
+  ['de-DE', 'Variable', 'Login ersetzt', 'Benachrichtigung: dringend'],
 ] as const) {
   for (const scheme of ['light', 'dark'] as const) {
     test(`a long name stays inside the row at 360 pixels, ${locale} ${scheme}`, async ({ page, request }) => {
       await page.setViewportSize({ width: 360, height: 800 })
       await page.emulateMedia({ colorScheme: scheme })
       const name = 'UNBROKEN_NAME_'.repeat(7)
+      // With the orchestrator on, the row also says how urgent it is.
+      await request.post(`${apiOrigin}/__mock/levels`)
       await add(request, 'variable', name, 1)
       await page.goto(`/${locale}/inbox`)
       const secret = row(page, `${title} ${name}`)
       const close = secret.getByRole('button', { name: button })
       await expect(close).toBeVisible()
+      await expect(secret.getByTestId('item-level')).toHaveAttribute('title', level)
       expect(await page.evaluate(overflow)).toBeLessThanOrEqual(0)
       // The buttons stand below the text.
       const text = await secret.getByRole('link').boundingBox()

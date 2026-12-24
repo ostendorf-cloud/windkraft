@@ -12,6 +12,7 @@ export type LabelFamily =
   | 'task.attention'
   | 'task.priority'
   | 'task.askLevel'
+  | 'task.level'
   | 'task.suggestionTarget'
   | 'task.comment.kind'
   | 'inbox.reason'

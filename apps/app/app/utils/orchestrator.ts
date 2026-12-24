@@ -29,6 +29,7 @@ export const operationKeys: Record<string, string> = {
   setTargetRelease: 'orchestrator.operation.setTargetRelease',
   respondToTask: 'orchestrator.operation.respondToTask',
   passOnTask: 'orchestrator.operation.passOnTask',
+  setTaskLevel: 'orchestrator.operation.setTaskLevel',
   cancelTask: 'orchestrator.operation.cancelTask',
   retryTask: 'orchestrator.operation.retryTask',
   moveTask: 'orchestrator.operation.moveTask',
@@ -163,6 +164,14 @@ export function changeRows(entry: Entry): ChangeRow[] {
       const { answers: _answers, ...others } = request
       const rest = requestRows(others, {}, entry.names)
       return [row('step', null, before.step_name), ...rest, ...answers]
+    }
+    case 'passOnTask':
+    case 'setTaskLevel': {
+      // The level is in the result too: passing on without one sets it as well.
+      const { level, ...others } = request
+      const rows = requestRows(others, before, entry.names)
+      const to = record(entry.result).level ?? level
+      return to ? [...rows, row('level', before.level, to)] : rows
     }
     default:
       return requestRows(request, before, entry.names)

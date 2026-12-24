@@ -65,7 +65,7 @@ func TestTheOrchestratorPassesAPlanToAPerson(t *testing.T) {
 	w.waitAt(task.Id, "plan_approval", "waiting_for_person")
 
 	c := windkraftcli.NewClient(windkraftcli.Config{Server: "http://" + w.addr, Token: windkraftcli.Secret(secret)}, "e2e").WithReason("The cost is high.")
-	if _, err := c.PassOnTask(t.Context(), task.Id, "Decide the cost."); err != nil {
+	if _, err := c.PassOnTask(t.Context(), task.Id, "Decide the cost.", ""); err != nil {
 		t.Fatalf("PassOnTask: %v", err)
 	}
 	status, data := w.do(http.MethodGet, "/inbox?audience=person", nil)
@@ -77,6 +77,13 @@ func TestTheOrchestratorPassesAPlanToAPerson(t *testing.T) {
 	if item.Task == nil || item.Task.Id != task.Id || item.Task.PersonReason == nil || *item.Task.PersonReason != gen.PersonReasonPassedOn ||
 		item.Task.PassedOnReason == nil || *item.Task.PassedOnReason != "Decide the cost." {
 		t.Errorf("item = %s", data)
+	}
+	if item.Level != gen.NotificationLevelNormal {
+		t.Errorf("level without one = %q, want normal", item.Level)
+	}
+	changed, err := c.SetTaskLevel(t.Context(), task.Id, gen.NotificationLevelImportant)
+	if err != nil || changed.AttentionLevel == nil || *changed.AttentionLevel != gen.NotificationLevelImportant {
+		t.Fatalf("SetTaskLevel = %v, %v", changed.AttentionLevel, err)
 	}
 }
 

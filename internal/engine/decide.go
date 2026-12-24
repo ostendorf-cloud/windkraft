@@ -122,6 +122,8 @@ type Task struct {
 	// NoReactionSince is when the clock of an item started that went to a person
 	// without a reaction of the orchestrator.
 	NoReactionSince *time.Time
+	// AttentionLevel is how urgent the waiting item is. Nil while nothing waits.
+	AttentionLevel *Level
 
 	DeferredState      *string
 	DeferredStepStatus *string
@@ -221,6 +223,7 @@ const (
 	CmdPassOn          CommandKind = "pass_on"          // pass an item of the orchestrator to a person
 	CmdReassign        CommandKind = "reassign"         // the orchestrator may not keep the item any more
 	CmdNoReaction      CommandKind = "no_reaction"      // the orchestrator did not react to the item
+	CmdSetLevel        CommandKind = "set_level"        // the orchestrator says how urgent an item is
 	CmdStartAnyway     CommandKind = "start_anyway"     // waive the open dependencies
 	CmdReopen          CommandKind = "reopen"           // start a canceled task again
 	CmdTakeBack        CommandKind = "take_back"        // undo an approval or answer of the orchestrator
@@ -285,6 +288,10 @@ type Command struct {
 	ReturnReason string
 	// CancelReason: why a cancel says the task is not needed, or empty.
 	CancelReason string
+
+	// Level: how urgent the item is, for set_level and for pass_on, where it
+	// may be empty.
+	Level Level
 
 	// Reason and Detail: why a task needs attention, or why a run failed.
 	Reason string
@@ -524,6 +531,8 @@ func (d *decision) run() error {
 		return d.reassign()
 	case CmdNoReaction:
 		return d.noReaction()
+	case CmdSetLevel:
+		return d.setLevel()
 	case CmdWorkflowChanged:
 		return d.workflowChanged()
 	case CmdStartAnyway:
@@ -603,6 +612,11 @@ func (d *decision) passOn() error {
 	d.t.PassedOnReason = &reason
 	passedOn := gen.PersonReasonPassedOn
 	d.t.AttentionAudience, d.t.PersonReason = gen.AttentionAudiencePerson, &passedOn
+	level := d.c.Level
+	if level == "" {
+		level = d.c.Standing.defaultLevel(d.t.AttentionAudience, d.t.PersonReason)
+	}
+	d.t.AttentionLevel = &level
 	d.fx.Inbox = true
 	d.t.NoReactionSince = nil
 	d.system(CodePassedOn, reason)
@@ -684,6 +698,7 @@ func (d *decision) leaveStep() {
 		d.t.OpenRequestID = nil
 	}
 	d.t.StepStatus = nil
+	d.t.AttentionLevel = nil
 }
 
 func (d *decision) setState(state string) {
@@ -832,7 +847,7 @@ func (d *decision) enterStep(idx int, count, byOutcome bool) {
 		d.t.StepEntered = &now
 		d.setState(StateActive)
 		d.t.AttentionReason, d.t.AttentionDetail, d.t.AttentionAt = nil, nil, nil
-		d.t.PassedOnReason, d.t.PersonReason = nil, nil
+		d.t.PassedOnReason, d.t.PersonReason, d.t.AttentionLevel = nil, nil, nil
 
 		switch s.Type {
 		case gen.StepTypeAgent:
@@ -1716,7 +1731,7 @@ func (d *decision) runnerReturned() error {
 		return d.invalid("The task does not wait for this runner")
 	}
 	d.t.AttentionReason, d.t.AttentionDetail, d.t.AttentionAt = nil, nil, nil
-	d.t.PassedOnReason, d.t.PersonReason = nil, nil
+	d.t.PassedOnReason, d.t.PersonReason, d.t.AttentionLevel = nil, nil, nil
 	d.system(CodeRunnerReturned, "The runner of the task is back. The task continues.")
 	idx, ok := d.currentStep()
 	if !ok {

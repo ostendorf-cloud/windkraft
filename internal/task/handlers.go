@@ -510,13 +510,45 @@ func PrepareCancel(reason *gen.CancelReason) (Prepare, error) {
 }
 
 // PreparePassOn passes an item of the orchestrator to a person.
-func PreparePassOn(body *gen.TaskPassOn) (Prepare, error) {
+func PreparePassOn(ctx context.Context, body *gen.TaskPassOn) (Prepare, error) {
 	if body == nil {
 		return nil, problem.Invalid(problem.Field("reason", gen.Required))
 	}
-	return func(*engine.Tx, sqlcgen.Task, engine.Task, []gen.Step) (engine.Command, error) {
-		return engine.Command{Kind: engine.CmdPassOn, Reason: body.Reason}, nil
+	var level engine.Level
+	if body.Level != nil {
+		if !body.Level.Valid() {
+			return nil, problem.Invalid(problem.Field("level", gen.InvalidFormat))
+		}
+		level = engine.Level(*body.Level)
+	}
+	return func(tx *engine.Tx, _ sqlcgen.Task, snap engine.Task, _ []gen.Step) (engine.Command, error) {
+		return engine.Command{Kind: engine.CmdPassOn, Reason: body.Reason, Level: level}, tx.CheckLevel(ctx, snap, engine.CmdPassOn, level)
 	}, nil
+}
+
+// PrepareSetLevel says how urgent the item of a task is.
+func PrepareSetLevel(ctx context.Context, body gen.TaskLevelSet) (Prepare, error) {
+	if !body.Level.Valid() {
+		return nil, problem.Invalid(problem.Field("level", gen.InvalidFormat))
+	}
+	level := engine.Level(body.Level)
+	return func(tx *engine.Tx, _ sqlcgen.Task, snap engine.Task, _ []gen.Step) (engine.Command, error) {
+		return engine.Command{Kind: engine.CmdSetLevel, Level: level}, tx.CheckLevel(ctx, snap, engine.CmdSetLevel, level)
+	}, nil
+}
+
+// SetTaskLevel is closed to persons: the gate of the orchestrator answers its
+// requests before they get here.
+func (h *Handlers) SetTaskLevel(context.Context, gen.SetTaskLevelRequestObject) (gen.SetTaskLevelResponseObject, error) {
+	return nil, errLevelOfPerson()
+}
+
+// errLevelOfPerson refuses a level from a person: only the orchestrator says how
+// urgent an item is (decisions/0009).
+func errLevelOfPerson() error {
+	e := *problem.ErrForbidden
+	e.Title = "Only the orchestrator says how urgent an item is"
+	return &e
 }
 
 // PrepareStartAnyway waives the open dependencies. person names who does it.
@@ -621,7 +653,10 @@ func (h *Handlers) ActivateTask(ctx context.Context, req gen.ActivateTaskRequest
 
 // PassOnTask leaves the current wait open for a person.
 func (h *Handlers) PassOnTask(ctx context.Context, req gen.PassOnTaskRequestObject) (gen.PassOnTaskResponseObject, error) {
-	prepare, err := PreparePassOn(req.Body)
+	if req.Body != nil && req.Body.Level != nil {
+		return nil, errLevelOfPerson()
+	}
+	prepare, err := PreparePassOn(ctx, req.Body)
 	if err != nil {
 		return nil, err
 	}

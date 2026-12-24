@@ -28,6 +28,29 @@ SELECT pg_advisory_xact_lock(hashtext('notification_urgent'));
 -- name: CountUrgent :one
 SELECT count(*) FROM notifications WHERE level = 'urgent' AND expanded_at > sqlc.arg(since)::timestamptz;
 
+-- The urgent notifications that went out in the window or still will. The
+-- check of a level the orchestrator sets counts them.
+-- name: CountUrgentPromised :one
+SELECT count(*) FROM notifications
+WHERE level = 'urgent' AND (expanded_at IS NULL OR expanded_at > sqlc.arg(since)::timestamptz);
+
+-- Whether the task has a caught secret that nobody closed.
+-- name: TaskHasCaughtSecret :one
+SELECT EXISTS (
+    SELECT 1 FROM caught_secrets WHERE task_id = @task_id::uuid AND closed_at IS NULL
+);
+
+-- A push of an urgent item that is released already is tried again without
+-- another look. It stops when the level of the item changes. The push of a
+-- caught secret and the webhook stay.
+-- name: SkipUrgentPushes :exec
+UPDATE notification_deliveries d
+SET status = 'skipped', updated_at = now()
+FROM notifications n
+WHERE n.id = d.notification_id AND n.task_id = @task_id::uuid
+  AND n.level = 'urgent' AND n.reason IN ('human_step', 'needs_attention')
+  AND d.channel <> 'webhook' AND d.status = 'pending' AND d.released_at IS NOT NULL;
+
 -- The urgent notifications of the batch beyond the oldest @keep become important.
 -- name: DemoteUrgent :exec
 UPDATE notifications SET level = 'important', updated_at = now()
@@ -55,6 +78,12 @@ JOIN users u ON u.id = s.user_id
 WHERE n.id = ANY(@ids::uuid[])
   AND (n.kind = 'done' OR n.audience = 'person' OR u.notify_orchestrator)
   AND n.level IS DISTINCT FROM 'normal'
+  -- An urgent item whose level changed before it was expanded is not pushed.
+  AND NOT (n.level = 'urgent' AND n.reason IN ('human_step', 'needs_attention') AND EXISTS (
+      SELECT 1 FROM notifications newer
+      WHERE newer.task_id = n.task_id AND newer.reason IN ('human_step', 'needs_attention')
+        AND (newer.created_at, newer.id) > (n.created_at, n.id)
+  ))
 ON CONFLICT DO NOTHING;
 
 -- name: ExpandWebhookDeliveries :exec

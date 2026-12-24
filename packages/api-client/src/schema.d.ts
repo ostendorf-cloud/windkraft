@@ -1499,6 +1499,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tasks/{task_id}/level": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Say how urgent an item is
+         * @description Only the orchestrator sets the level of an item, under the authority
+         *     `pass_on`, on an item that waits for a person. An item that waits with
+         *     the orchestrator, and a task without an item, answer `invalid_state`:
+         *     pass the item on with a level. A person and a personal token get
+         *     `forbidden`.
+         *
+         *     The same level again changes nothing. Another one is stored, and one
+         *     new notification is sent with the timing of the new level. A level has
+         *     no way back: set another one.
+         *
+         *     `urgent` needs at least one of these: 3 open tasks wait for the task,
+         *     directly or indirectly; the task or an open task that waits for it has
+         *     a target release; or the task has a caught secret that nobody closed.
+         *     At most 3 urgent notifications go out in 24 hours. A refusal answers
+         *     `invalid_state`, names the reason and changes nothing.
+         */
+        put: operations["setTaskLevel"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tasks/{task_id}/start-anyway": {
         parameters: {
             query?: never;
@@ -4297,9 +4333,14 @@ export interface components {
         };
         TaskPassOn: {
             reason: string;
+            /** @description How urgent the item is for the person, `normal` without it. Only the orchestrator may send it, under the rules of `setTaskLevel`. When it is refused, the item is not passed on. */
+            level?: components["schemas"]["NotificationLevel"];
+        };
+        TaskLevelSet: {
+            level: components["schemas"]["NotificationLevel"];
         };
         NotificationPreferences: {
-            /** @description Whether what waits with the orchestrator, and runners that are not ready, are sent too, on both channels. */
+            /** @description Whether what waits with the orchestrator, and runners that are not ready, are sent too. While the orchestrator is on, what waits with it goes to the webhook only, as its level is `normal`. */
             include_orchestrator: boolean;
             /** @description The hours of every day in which only urgent messages are pushed, or `null` for none. The webhook is not held back. */
             quiet_hours: components["schemas"]["QuietHours"] | null;
@@ -4555,6 +4596,8 @@ export interface components {
         };
         TaskDependencyIds: string[];
         Task: components["schemas"]["TaskSummary"] & {
+            /** @description How urgent the item of the task is. `null` while the task is in neither list. */
+            attention_level: (string & components["schemas"]["NotificationLevel"]) | null;
             /** @description Whether the task waits only for runners that are paused. It goes on when one of them is enabled again. */
             waits_for_paused_runner: boolean;
             /** @description The description cannot change, because the task stands on a step only a person approves. */
@@ -5444,6 +5487,7 @@ export interface components {
             /** @enum {string} */
             kind: "task" | "proposal" | "secret";
             audience: components["schemas"]["AttentionAudience"];
+            level: components["schemas"]["NotificationLevel"];
             /** @description Null for a proposal without a task and for a secret that a run without a task printed. */
             task: components["schemas"]["TaskSummary"] | null;
             /** @description The project of the task. `null` without a task. */
@@ -9975,6 +10019,41 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description The task. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            202: components["responses"]["OrchestratorProposed"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    setTaskLevel: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+                 *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+                 * @example The plan covers every point of the task.
+                 */
+                "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
+            };
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskLevelSet"];
+            };
+        };
         responses: {
             /** @description The task. */
             200: {

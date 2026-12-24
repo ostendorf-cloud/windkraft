@@ -110,6 +110,8 @@ func (d *decision) place(step *gen.Step, fault string) {
 	d.t.AttentionAudience, d.t.PersonReason = d.c.Standing.whoActs(waitingItem{
 		passedOn: d.t.PassedOnReason != nil, step: step, fault: fault,
 	})
+	level := d.c.Standing.defaultLevel(d.t.AttentionAudience, d.t.PersonReason)
+	d.t.AttentionLevel = &level
 	d.startClock(d.c.Now)
 }
 
@@ -148,6 +150,10 @@ func (d *decision) reassign() error {
 	}
 	if audience, reason := standing.whoActs(i); audience != d.t.AttentionAudience {
 		d.t.AttentionAudience, d.t.PersonReason = audience, reason
+		// Nobody dealt with it, so it is as urgent as any other item that
+		// needs the person.
+		level := LevelImportant
+		d.t.AttentionLevel = &level
 		since := d.c.Since
 		if since.IsZero() {
 			since = d.c.Now
@@ -166,6 +172,9 @@ func (d *decision) noReaction() error {
 	reason := d.c.PersonReason
 	d.t.AttentionAudience, d.t.PersonReason = gen.AttentionAudiencePerson, &reason
 	d.startClock(d.c.Since)
+	// The level from its time with the orchestrator would send no push.
+	level := LevelImportant
+	d.t.AttentionLevel = &level
 	d.fx.Inbox = true
 	return nil
 }

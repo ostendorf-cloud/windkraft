@@ -45,6 +45,14 @@ func suggestionOf(s *string) *gen.SuggestionTarget {
 
 func personReasonOf(r *string) *gen.PersonReason { return (*gen.PersonReason)(r) }
 
+// levelOf is the level of the item of a task, nil while nothing waits.
+func levelOf(audience *gen.AttentionAudience, level *string) *gen.NotificationLevel {
+	if audience == nil {
+		return nil
+	}
+	return (*gen.NotificationLevel)(level)
+}
+
 func audienceOf(state string, status *string, audience string) *gen.AttentionAudience {
 	if state == engine.StateNeedsAttention || (state == engine.StateActive && status != nil && *status == engine.StatusWaitingForPerson) {
 		a := gen.AttentionAudience(audience)
@@ -93,6 +101,7 @@ func full(t sqlcgen.Task, pending *gen.HumanRequest, hold *gen.TaskHold, held, p
 			AttentionReason: t.AttentionReason, AttentionAudience: gen.AttentionAudience(t.AttentionAudience),
 		}),
 	}
+	out.AttentionLevel = levelOf(out.AttentionAudience, t.AttentionLevel)
 	if out.AttentionAudience != nil {
 		out.PassedOnReason, out.PersonReason = t.PassedOnReason, personReasonOf(t.PersonReason)
 		out.NoReactionSince = t.NoReactionSince

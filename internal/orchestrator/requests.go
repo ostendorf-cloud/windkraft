@@ -53,6 +53,8 @@ func actionOf(request any) (Action, bool) {
 		return Action{Operation: opHoldTask, TaskID: &r.TaskId, Body: deref(r.Body)}, true
 	case gen.EndTaskHoldRequestObject:
 		return Action{Operation: opEndTaskHold, TaskID: &r.TaskId}, true
+	case gen.SetTaskLevelRequestObject:
+		return Action{Operation: opSetTaskLevel, TaskID: &r.TaskId, Body: deref(r.Body)}, true
 	case gen.CancelTaskRequestObject:
 		return Action{Operation: opCancelTask, TaskID: &r.TaskId, Body: deref(r.Body)}, true
 	case gen.RetryTaskRequestObject:

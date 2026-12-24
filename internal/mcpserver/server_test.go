@@ -38,7 +38,7 @@ var wantTools = []string{
 	"list_provider_accounts", "add_provider_account", "update_provider_account", "remove_provider_account", "attach_provider_account", "detach_provider_account",
 	"initiatives_list", "initiative_show", "initiative_create", "initiative_save_round", "initiative_answer", "initiative_request_changes", "initiative_cancel",
 	"send_message", "list_messages",
-	"tasks_list", "tasks_done", "task_show", "tasks_similar", "task_create", "task_respond", "task_comment", "task_move", "task_rebind", "task_pass_on", "task_retry", "task_cancel", "task_opinions", "task_ask_models", "task_rounds", "task_update", "task_park", "task_hold", "task_end_hold", "task_start", "task_start_anyway", "task_reopen",
+	"tasks_list", "tasks_done", "task_show", "tasks_similar", "task_create", "task_respond", "task_comment", "task_level", "task_move", "task_rebind", "task_pass_on", "task_retry", "task_cancel", "task_opinions", "task_ask_models", "task_rounds", "task_update", "task_park", "task_hold", "task_end_hold", "task_start", "task_start_anyway", "task_reopen",
 	"runs_list", "run_show", "run_recording", "run_stop", "runs_activity", "runs_endings", "runs_statistics", "runs_statistics_tasks",
 	"activity_today", "activity_tasks", "activity_resources", "activity_limits", "activity_reading",
 	"releases_list", "release_show", "task_set_target_release", "release_publish",
@@ -1495,5 +1495,26 @@ func TestPriorityGroupTools(t *testing.T) {
 		if res := callTool(t, cs, tool, args); !res.IsError || len(writes) != 0 {
 			t.Errorf("%s %v = %s, wrote %v", tool, args, text(res), writes)
 		}
+	}
+}
+
+func TestTaskLevel(t *testing.T) {
+	f := &fakeAPI{}
+	cs := connect(t, f)
+	path := "/v1/tasks/" + taskID.String() + "/level"
+	res := callTool(t, cs, "task_level", map[string]any{"ref": taskID.String(), "level": "urgent", "log_reason": "Work stands still."})
+	if c := f.last(); res.IsError || c.method != http.MethodPut || c.path != path || !strings.Contains(c.body, `"level":"urgent"`) {
+		t.Fatalf("task_level: %+v %s", c, text(res))
+	}
+	res = callTool(t, cs, "task_pass_on", map[string]any{"ref": taskID.String(), "reason": "Decide.", "level": "important"})
+	if c := f.last(); res.IsError || !strings.Contains(c.body, `"level":"important"`) {
+		t.Fatalf("task_pass_on: %+v %s", c, text(res))
+	}
+	if res := callTool(t, cs, "task_level", map[string]any{"ref": taskID.String(), "level": "loud"}); !res.IsError {
+		t.Error("accepted the level loud")
+	}
+	f.problem = map[string]gen.ErrorCode{path: gen.InvalidState}
+	if res := callTool(t, cs, "task_level", map[string]any{"ref": taskID.String(), "level": "urgent"}); !res.IsError || !strings.Contains(text(res), "The step changed") {
+		t.Errorf("refusal = %s", text(res))
 	}
 }

@@ -40,6 +40,7 @@ const families: Family[] = [
   { prefix: 'inbox.personReason', values: contract.personReasons },
   { prefix: 'inbox.secret.title', values: contract.secretSources },
   { prefix: 'inbox.secret.text', values: contract.secretSources },
+  { prefix: 'task.level', values: contract.notificationLevels },
   // The texts of the push notification. The service worker reads them from public/push-texts.json.
   // A caught secret has one more text per source of the secret, each cause of a silent orchestrator
   // one of its own.

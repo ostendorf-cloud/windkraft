@@ -11,6 +11,7 @@ function item(extra: Partial<Item>, task: Partial<Schemas['TaskSummary']> | null
     id: 'a',
     kind: 'task',
     audience: 'person',
+    level: 'important',
     reason: 'human_step',
     human_kind: 'approval',
     open_proposals: 0,

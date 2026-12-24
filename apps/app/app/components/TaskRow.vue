@@ -11,6 +11,8 @@ const props = defineProps<{
   note?: string
   /** The orchestrator has an open proposal for the task. */
   proposes?: boolean
+  /** How urgent the item is, in the inbox. */
+  level?: Schemas['NotificationLevel']
 }>()
 
 const { t } = useI18n()
@@ -63,6 +65,7 @@ const release = computed(() => {
         <UiItemDescription v-if="proposes">{{ t('inbox.proposes') }}</UiItemDescription>
       </UiItemContent>
       <UiItemActions class="max-w-full flex-wrap justify-end">
+        <ItemLevelBadge v-if="level" :level="level" />
         <span class="text-sm text-muted-foreground">{{ priority }}</span>
         <UiBadge v-if="release" variant="outline">
           <span class="sr-only">{{ t('task.field.release') }}: </span>{{ release }}

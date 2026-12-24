@@ -53,7 +53,7 @@ func (d *decision) keepApproval(idx int) bool {
 	}
 	d.setState(StateActive)
 	d.t.AttentionReason, d.t.AttentionDetail, d.t.AttentionAt = nil, nil, nil
-	d.t.PassedOnReason, d.t.PersonReason = nil, nil
+	d.t.PassedOnReason, d.t.PersonReason, d.t.AttentionLevel = nil, nil, nil
 	d.t.StepStatus = nil
 	d.stepNote(s, CodeApprovalKept, fmt.Sprintf("%s keeps its approval: the hand-written change of the branch is unchanged.", s.Name))
 	d.follow(idx, outcomeTo(s, a.Outcome))

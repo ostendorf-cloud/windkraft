@@ -59,7 +59,12 @@ async function store(change: Partial<Schemas['NotificationPreferences']>, messag
           :disabled="busy"
           @update:model-value="save.mutate({ include_orchestrator: $event })"
         />
-        <UiFieldLabel for="notify-orchestrator">{{ t('settings.notifications.orchestrator') }}</UiFieldLabel>
+        <UiFieldContent>
+          <UiFieldLabel for="notify-orchestrator">{{
+            t('settings.notifications.orchestrator')
+          }}</UiFieldLabel>
+          <UiFieldDescription>{{ t('settings.notifications.orchestratorText') }}</UiFieldDescription>
+        </UiFieldContent>
       </UiField>
       <PushDeviceSetting />
       <template v-if="current">

@@ -10,7 +10,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { components } from '@windkraft/api-client'
 import { createAdmin, type HostScenario } from './mock-admin.ts'
 import { buildingInitiative, createInitiatives } from './mock-initiatives.ts'
-import { createOrchestrator } from './mock-orchestrator.ts'
+import { createOrchestrator, longTitle } from './mock-orchestrator.ts'
 import { allReleaseList, inRelease, publish, releaseDetail, releaseList } from './mock-releases.ts'
 import { createSessions, ids as sessionIds } from './mock-sessions.ts'
 import { runHeader } from './own-server.ts'
@@ -603,6 +603,7 @@ function task(n: number, title: string, extra: Partial<Schemas['Task']>): Schema
     step_status: null,
     current_run_id: null,
     attention_reason: null,
+    attention_level: null,
     runner_id: null,
     created_by: 'user',
     initiative_id: null,
@@ -946,6 +947,7 @@ function catchSecret(source: Schemas['SecretSource'], name: string, number: numb
     id: id(900 + state.secrets.length),
     kind: 'secret',
     audience: 'person',
+    level: 'urgent',
     task: t ? summary(t) : null,
     project_name: t ? project.name : null,
     secret: { source, name, runner: runner.name, caught_at: '2026-12-17T07:00:00Z' },
@@ -981,6 +983,7 @@ function inbox(audience: string | null): Schemas['InboxList'] {
       kind: 'task',
       secret: null,
       audience: next,
+      level: t.attention_level ?? 'important',
       task: summary(t),
       project_name: project.name,
       proposal: null,
@@ -1001,6 +1004,7 @@ function inbox(audience: string | null): Schemas['InboxList'] {
         kind: 'proposal',
         secret: null,
         audience: 'person',
+        level: 'important',
         task: t ? summary(t) : null,
         project_name: t ? project.name : null,
         proposal: p,
@@ -1729,6 +1733,18 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   }
   if (url.pathname === '/__mock/orchestrator-off' && method === 'POST') {
     orchestrator.off()
+    response.writeHead(204).end()
+    return
+  }
+  // Every waiting task waits for a person, with the levels urgent, important and normal in turn.
+  // The urgent one gets a long, unbroken title.
+  if (url.pathname === '/__mock/levels' && method === 'POST') {
+    const levels = ['urgent', 'important', 'normal'] as const
+    waiting().forEach((t, index) => {
+      t.attention_audience = 'person'
+      t.attention_level = levels[index] ?? 'normal'
+      if (index === 0) t.title = longTitle
+    })
     response.writeHead(204).end()
     return
   }

@@ -271,7 +271,7 @@ func (h *Handlers) inboxItems(ctx context.Context, q *sqlcgen.Queries, keys []sq
 		}
 		item := gen.InboxItem{
 			Id: e.Id, Kind: gen.InboxKindProposal, Reason: gen.InboxReasonProposal, Audience: gen.AttentionAudiencePerson,
-			WaitingSince: e.CreatedAt, Proposal: &e, OpenProposals: 1,
+			Level: gen.NotificationLevelImportant, WaitingSince: e.CreatedAt, Proposal: &e, OpenProposals: 1,
 		}
 		if e.Task != nil {
 			taskOf(&item, e.Task.Id)
@@ -320,6 +320,14 @@ func otherTasks(ctx context.Context, q *sqlcgen.Queries, named []uuid.UUID, wait
 	return out, nil
 }
 
+// itemLevel is the level of a waiting item.
+func itemLevel(level *string) gen.NotificationLevel {
+	if level == nil {
+		return gen.NotificationLevelImportant
+	}
+	return gen.NotificationLevel(*level)
+}
+
 // inboxTask is the item of a waiting task.
 func inboxTask(r sqlcgen.ListInboxTasksRow) gen.InboxItem {
 	summary := gen.TaskSummary{
@@ -332,7 +340,7 @@ func inboxTask(r sqlcgen.ListInboxTasksRow) gen.InboxItem {
 		TargetRelease: r.TargetRelease, ReleasedIn: r.ReleasedIn,
 	}
 	item := gen.InboxItem{
-		Id: r.ID, Kind: gen.InboxKindTask, Audience: gen.AttentionAudience(r.AttentionAudience),
+		Id: r.ID, Kind: gen.InboxKindTask, Audience: gen.AttentionAudience(r.AttentionAudience), Level: itemLevel(r.AttentionLevel),
 		ProjectName: &r.ProjectName, WaitingSince: r.WaitingSince, Task: &summary, OpenProposals: int(r.OpenProposals),
 	}
 	if r.State == engine.StateNeedsAttention {
@@ -355,6 +363,7 @@ func inboxTask(r sqlcgen.ListInboxTasksRow) gen.InboxItem {
 func secretItem(c sqlcgen.ListInboxSecretsRow) gen.InboxItem {
 	return gen.InboxItem{
 		Id: c.ID, Kind: gen.InboxKindSecret, Reason: gen.InboxReasonSecretCaught, Audience: gen.AttentionAudiencePerson,
+		Level:        gen.NotificationLevel(engine.LevelUrgent),
 		WaitingSince: c.CaughtAt,
 		Secret:       &gen.CaughtSecret{Source: gen.SecretSource(c.Source), Name: c.Name, Runner: c.Runner, CaughtAt: c.CaughtAt},
 	}

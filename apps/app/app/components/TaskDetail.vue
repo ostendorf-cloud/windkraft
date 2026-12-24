@@ -321,6 +321,7 @@ const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
         <dt class="text-muted-foreground">{{ t('task.field.state') }}</dt>
         <dd class="flex flex-wrap items-center gap-2">
           <TaskStateBadge :state="task.state" />
+          <ItemLevelBadge v-if="task.attention_level" :level="task.attention_level" />
           <UiBadge v-if="suggestion" variant="secondary">{{ suggestion }}</UiBadge>
           <UiBadge v-if="task.created_by === 'system'" variant="secondary">
             {{ t('task.createdBySystem') }}

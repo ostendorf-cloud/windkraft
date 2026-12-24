@@ -404,7 +404,13 @@
       "byOrchestrator": "By the orchestrator, {time}",
       "waitsFor": "Until this task is done:",
       "row": "Until #{number} is done"
-    }
+    },
+    "level": {
+      "normal": "Normal",
+      "important": "Important",
+      "urgent": "Urgent"
+    },
+    "levelBadge": "Notification: {level}"
   },
   "inbox": {
     "orchestrator": {
@@ -751,6 +757,7 @@
     },
     "notifications": {
       "orchestrator": "Also notify me about what is with the orchestrator, and runners that are not ready",
+      "orchestratorText": "What is with the orchestrator goes to your webhook only, without a push. Runners that are not ready send a push too.",
       "title": "Notifications",
       "text": "Choose where windkraft tells you that a task waits for you or is done. Every task also appears in the inbox, whatever you choose here.",
       "webhook": {
@@ -2770,7 +2777,8 @@
       "replaceWorkflow": "Change steps of a workflow",
       "replaceBudgets": "Change budgets",
       "holdTask": "Hold a task",
-      "endTaskHold": "End a hold"
+      "endTaskHold": "End a hold",
+      "setTaskLevel": "Set how urgent an item is"
     },
     "field": {
       "title": "Title",
@@ -2794,7 +2802,8 @@
       "timeout_seconds": "Time limit in seconds",
       "account": "Account",
       "other": "Field",
-      "until_task_id": "Until this task is done"
+      "until_task_id": "Until this task is done",
+      "level": "Notification"
     },
     "settings": {
       "text": "Choose whether a session outside of windkraft acts with its own token, and what it may do. Every action is logged with its reason.",
