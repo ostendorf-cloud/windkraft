@@ -3,6 +3,7 @@
 
 import contextlib
 import io
+import json
 import socket
 import subprocess
 import sys
@@ -376,8 +377,8 @@ def good_landing_fetch(path: str) -> tuple[int, dict[str, str], str]:
     bodies = {
         "/healthz": '{"status":"ok"}',
         "/": '<script src="/choose-language.js"></script>',
-        "/en-US": "Coding agents work through your tasks. You approve where you choose.",
-        "/de-DE": "Coding-Agenten arbeiten deine Aufgaben ab. Du gibst frei, wo du willst.",
+        "/en-US": "State an idea. Approve one concept. Get merged pull requests.",
+        "/de-DE": "Nenne eine Idee. Gib ein Konzept frei. Bekomme gemergte Pull Requests.",
         "/robots.txt": "Sitemap: https://windkraft.dev/sitemap.xml",
         "/sitemap.xml": "<urlset></urlset>",
         "/no-such-page": "not found",
@@ -386,6 +387,13 @@ def good_landing_fetch(path: str) -> tuple[int, dict[str, str], str]:
 
 
 class LandingProblemsTest(unittest.TestCase):
+    def test_the_expected_headlines_are_those_of_the_landing_page(self) -> None:
+        wanted = {path: part for path, _status, part in image_run.LANDING_PAGES}
+        for locale in ("en-US", "de-DE"):
+            file = ROOT / "apps" / "landing" / "i18n" / "locales" / f"{locale}.json"
+            messages = json.loads(file.read_text(encoding="utf-8"))
+            self.assertEqual(wanted[f"/{locale}"], messages["hero"]["title"])
+
     def test_a_good_landing_page_has_no_problems(self) -> None:
         self.assertEqual(image_run.landing_problems(good_landing_fetch), [])
 
