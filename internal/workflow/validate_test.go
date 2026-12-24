@@ -469,6 +469,28 @@ func TestThePlanStepRecordsATemporaryChangeAsCode(t *testing.T) {
 	}
 }
 
+func TestThePlanStepReadsTheSchemaRules(t *testing.T) {
+	t.Parallel()
+
+	rules := []string{
+		"read what the repository requires of its schema",
+		"Read such a test also when it cannot run on this host",
+	}
+	for _, key := range []string{workflow.BuiltinDefault, workflow.BuiltinWaitForMerge} {
+		var instruction string
+		for _, s := range builtin(t, key).Steps {
+			if s.Key == "plan" && s.Type == gen.StepTypeAgent {
+				instruction = s.Agent.Instruction
+			}
+		}
+		for _, rule := range rules {
+			if !strings.Contains(instruction, rule) {
+				t.Errorf("the step plan of %s lacks %q", key, rule)
+			}
+		}
+	}
+}
+
 func TestTheBuiltinStepsCiteOnlyTasksThatExist(t *testing.T) {
 	t.Parallel()
 
