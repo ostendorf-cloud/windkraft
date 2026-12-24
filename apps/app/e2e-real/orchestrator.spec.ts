@@ -180,7 +180,7 @@ test.describe('orchestrator', () => {
     const title = unique('Approve the export plan')
     await createProject(page, project)
     await page.goto('/en-US/settings')
-    await page.getByLabel('Mode').selectOption('external')
+    await page.getByLabel('Mode', { exact: true }).selectOption('external')
     await expect(page.getByText('Orchestrator saved').first()).toBeVisible()
     await page.getByRole('button', { name: /^(Create|Replace) token$/ }).click()
     const confirm = page.getByRole('alertdialog')
@@ -228,7 +228,7 @@ test.describe('orchestrator', () => {
 
     // The other tests find the orchestrator as they expect it: off.
     await page.goto('/en-US/settings')
-    await page.getByLabel('Mode').selectOption('off')
+    await page.getByLabel('Mode', { exact: true }).selectOption('off')
     await expect(page.getByText('Orchestrator saved').first()).toBeVisible()
   })
 })
