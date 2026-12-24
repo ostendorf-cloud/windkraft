@@ -95,7 +95,7 @@
     "typeQueue": "Warteschlangenschritt",
     "typeCheck": "Prüfschritt",
     "stopsTitle": "Wo er auf dich wartet",
-    "stopsText": "Bei Antworten, wenn der Agent Fragen hat, und bei Plan freigeben. Danach laufen Review, Sicherheitsprüfung, CI und Merge ohne dich. Ist der Orchestrator an, antwortet und genehmigt er in deinen Grenzen.",
+    "stopsText": "Bei Antworten, wenn der Agent Fragen hat, und bei Plan freigeben. Danach laufen Review, Sicherheitsprüfung, CI und Merge ohne dich. Ist der Orchestrator an, antwortet er und gibt in deinen Grenzen frei.",
     "mergeTitle": "Er mergt selbst",
     "mergeText": "Der letzte Schritt mergt den Pull Request, sobald die CI grün ist. Ersetze ihn durch einen Schritt, der auf deinen Merge wartet, oder entferne ihn. Mit einer GitHub App warten Merges, solange der Standard-Branch rot ist.",
     "triageTitle": "Zwei Schritte mehr für Agenten-Aufgaben",
