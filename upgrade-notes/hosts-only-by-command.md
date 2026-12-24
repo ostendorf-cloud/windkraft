@@ -1,0 +1,5 @@
+### A host is added only with its command, and the connection over SSH is gone
+
+**Do:** Before the upgrade, move each host that uses SSH to its command or remove it, while you still run 0.10.x. Change scripts that use what is gone: in the API the host fields `connection`, `address`, `port`, `login_user`, `public_key`, `host_key_fingerprint`, `pending_host_key_fingerprint`, `key_source` and `private_key`, the routes `/hosts/{id}/host-key` and the operation `move`; on the command line `hosts create --command`, `--address`, `--user`, `--port`, `--generate-key`, `--private-key-file`, the same flags of `hosts update`, `hosts confirm-key`, `hosts forget-key` and `hosts operation <host> move`. `hosts create --name` now prints the command of the host.
+**Where:** Page Hosts, Move to the command or Remove, before the upgrade.
+**Otherwise:** The migration stops and names the hosts that still use SSH, and they are not changed: start 0.10.x again, move or remove them, then upgrade. A script that sends a removed field or calls a removed route gets an error.

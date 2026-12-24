@@ -330,6 +330,10 @@ def good_docs_fetch(path: str) -> tuple[int, dict[str, str], str]:
         "/": '<a href="/getting-started/what-is-windkraft">',
         "/de-DE": '<a href="/de-DE/getting-started/what-is-windkraft">',
         "/guides/run-a-runner": "a runner",
+        "/guides/set-up-a-runner-host-over-ssh": "url=/guides/add-a-host-with-one-command",
+        "/de-DE/guides/set-up-a-runner-host-over-ssh": (
+            "url=/de-DE/guides/add-a-host-with-one-command"
+        ),
         "/llms.txt": "# windkraft",
         "/no-such-page": "not found",
     }
