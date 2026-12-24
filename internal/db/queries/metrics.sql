@@ -48,5 +48,6 @@ SELECT t.id, t.number, t.project_id, t.runner_id, t.step_key, v.waiting_since::t
 FROM waiting_tasks v
 JOIN tasks t ON t.id = v.task_id
 WHERE NOT v.paused AND v.waiting_since < @entered_before::timestamptz
-ORDER BY v.waiting_since
+  AND (v.waiting_since, t.id) > (@after_since::timestamptz, @after_id::uuid)
+ORDER BY v.waiting_since, t.id
 LIMIT @page_size;

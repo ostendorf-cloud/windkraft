@@ -612,10 +612,15 @@ FROM opinion_jobs j
 JOIN opinion_rounds o ON o.id = j.round_id
 JOIN tasks t ON t.id = o.task_id
 JOIN projects p ON p.id = t.project_id
-WHERE j.state = 'pending' AND o.state = 'running'
+WHERE j.state = 'pending' AND o.state = 'running' AND j.id > $1::uuid
 ORDER BY j.id
-LIMIT $1::int
+LIMIT $2::int
 `
+
+type ListPendingOpinionJobsParams struct {
+	AfterID  uuid.UUID
+	PageSize int32
+}
 
 type ListPendingOpinionJobsRow struct {
 	OpinionJob    OpinionJob
@@ -625,8 +630,8 @@ type ListPendingOpinionJobsRow struct {
 }
 
 // The jobs that wait for a runner, oldest first, with the project of the task.
-func (q *Queries) ListPendingOpinionJobs(ctx context.Context, pageSize int32) ([]ListPendingOpinionJobsRow, error) {
-	rows, err := q.db.Query(ctx, listPendingOpinionJobs, pageSize)
+func (q *Queries) ListPendingOpinionJobs(ctx context.Context, arg ListPendingOpinionJobsParams) ([]ListPendingOpinionJobsRow, error) {
+	rows, err := q.db.Query(ctx, listPendingOpinionJobs, arg.AfterID, arg.PageSize)
 	if err != nil {
 		return nil, err
 	}

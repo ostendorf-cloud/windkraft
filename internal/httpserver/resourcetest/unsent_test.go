@@ -5,6 +5,7 @@ package resourcetest
 import (
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -124,4 +125,89 @@ func TestAnUnsentStartPutsNoWorkAtRisk(t *testing.T) {
 			t.Errorf("writer families = %+v, %v, want none", rows, err)
 		}
 	})
+}
+
+// fullPage is the page size of the lists a pass reads.
+const fullPage = 500
+
+func TestBlockedChecksHideNoOther(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	project := e.project("shop", e.checkFlow().Id)
+	away, here := e.runnerOf("away", "a", 1, false), e.runnerOf("here", "b", 1, true)
+	add := func(n int, runner uuid.UUID) {
+		t.Helper()
+		e.exec(`INSERT INTO tasks (project_id, title, state, step_key, step_status, step_entered_at, runner_id, created_by, pull_request_url)
+			SELECT $1, 'task', 'active', 'ci', 'checking', $2, $3, 'agent', 'https://github.com/example/shop/pull/7' FROM generate_series(1, $4::int)`,
+			project.Id, e.clock.Now(), runner, n)
+	}
+	add(fullPage, away)
+	add(1, here)
+	e.tick()
+	if len(e.hub.checks) != 1 {
+		t.Errorf("checks sent = %d, want the one of the connected runner", len(e.hub.checks))
+	}
+}
+
+func TestWaitingOpinionsHideNoOther(t *testing.T) {
+	t.Parallel()
+	e := newOpinionEnv(t, 1)
+	e.hub.disconnect(e.runner)
+	// The jobs of a project whose only runner is away wait in front of one that can start.
+	e.exec(`WITH t AS (
+			INSERT INTO tasks (project_id, title, state, created_by) SELECT $1, 'task', 'backlog', 'agent' FROM generate_series(1, $3::int) RETURNING id),
+		r AS (INSERT INTO opinion_rounds (task_id, requested_by_user_id, subject) SELECT id, $2, 's' FROM t RETURNING id)
+		INSERT INTO opinion_jobs (round_id, kind, number, choice, waiting_since)
+		SELECT id, 'opinion', 1, '{"provider":"claude","model":"opus"}', $4 FROM r`, e.project.Id, e.user.ID, fullPage, e.clock.Now())
+	e.exec("INSERT INTO project_runners (project_id, runner_id) VALUES ($1, $2)", e.project.Id, e.runner)
+	e.runnerOf("r2", "other", 1, true)
+	other := e.schedEnv.project("other", e.project.WorkflowId)
+	task := e.newTask(other.Id, "Other")
+	e.exec("UPDATE tasks SET state = 'backlog', description = 'Text.' WHERE id = $1", task.Id)
+	e.task = e.getTask(task.Id)
+	e.askModels("opus", "sonnet")
+	e.tick()
+	if len(e.hub.starts) != 1 {
+		t.Errorf("starts = %d, want the opinion of the other project", len(e.hub.starts))
+	}
+}
+
+func TestAlertedTasksHideNoNewer(t *testing.T) {
+	t.Parallel()
+	e := newAlarmEnv(t, 10*time.Minute)
+	project := e.project("shop", e.workflow("flow", "build").Id)
+	add := func(n int) {
+		t.Helper()
+		e.exec(`INSERT INTO tasks (project_id, title, state, step_key, step_status, step_entered_at, created_by)
+			SELECT $1, 'task', 'active', 'build', 'waiting', $2, 'agent' FROM generate_series(1, $3::int)`, project.Id, e.clock.Now(), n)
+	}
+	// All of the first page wait since the same moment.
+	add(fullPage + 1)
+	e.clock.Advance(time.Minute)
+	add(1)
+	e.clock.Advance(11 * time.Minute)
+	e.tick()
+	e.tick()
+	if n := len(e.alerts.all()); n != fullPage+2 {
+		t.Errorf("alerts = %d, want one for each of the %d tasks", n, fullPage+2)
+	}
+}
+
+func TestTasksOfARunnerThatIsNotReadyHideNoOther(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	project := e.project("shop", e.workflow("flow", "build").Id)
+	broken, back := e.runnerOf("broken", "a", 1, true), e.runnerOf("back", "b", 1, true)
+	e.exec("UPDATE runners SET not_ready_cause = 'disk', not_ready_reason = 'full', not_ready_since = now() WHERE id = $1", broken)
+	add := func(n int, runner uuid.UUID) {
+		t.Helper()
+		e.exec(`INSERT INTO tasks (project_id, title, state, attention_reason, step_key, runner_id, created_by)
+			SELECT $1, 'task', 'needs_attention', 'runner_lost', 'build', $2, 'agent' FROM generate_series(1, $3::int)`, project.Id, runner, n)
+	}
+	add(fullPage, broken)
+	add(1, back)
+	e.tick()
+	if len(e.hub.starts) != 1 {
+		t.Errorf("starts = %d, want the task of the runner that is back", len(e.hub.starts))
+	}
 }

@@ -405,7 +405,9 @@ func lockOpinionOfRun(ctx context.Context, q *sqlcgen.Queries, runID uuid.UUID) 
 // take the run. A model that no runner can run is left out. It runs after the
 // tasks, so they get the slots first.
 func (t *tick) placeOpinions(ctx context.Context, q *sqlcgen.Queries) error {
-	rows, err := q.ListPendingOpinionJobs(ctx, batch)
+	cursor := sqlcgen.ListPendingOpinionJobsParams{PageSize: batch}
+	rows, err := allRows(func() ([]sqlcgen.ListPendingOpinionJobsRow, error) { return q.ListPendingOpinionJobs(ctx, cursor) },
+		func(last sqlcgen.ListPendingOpinionJobsRow) { cursor.AfterID = last.OpinionJob.ID })
 	if err != nil {
 		return fmt.Errorf("list pending opinion jobs: %w", err)
 	}

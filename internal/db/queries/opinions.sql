@@ -93,7 +93,7 @@ FROM opinion_jobs j
 JOIN opinion_rounds o ON o.id = j.round_id
 JOIN tasks t ON t.id = o.task_id
 JOIN projects p ON p.id = t.project_id
-WHERE j.state = 'pending' AND o.state = 'running'
+WHERE j.state = 'pending' AND o.state = 'running' AND j.id > @after_id::uuid
 ORDER BY j.id
 LIMIT @page_size::int;
 

@@ -332,11 +332,14 @@ DELETE FROM push_subscriptions WHERE id = @id AND user_id = @user_id;
 DELETE FROM push_subscriptions WHERE id = @id;
 
 -- name: ListCheckingTasksWithoutCheck :many
+-- A page of the tasks after the ID of the cursor.
 SELECT t.id, t.project_id, t.runner_id, t.step_key, t.workflow_revision_id, t.workflow_id,
        EXISTS (SELECT 1 FROM merge_held_tasks h WHERE h.task_id = t.id) AS merge_held
 FROM tasks t
 WHERE t.state = 'active' AND t.step_status = 'checking'
   AND NOT EXISTS (SELECT 1 FROM checks c WHERE c.task_id = t.id AND c.state = 'pending')
+  AND t.id > @after_id::uuid
+ORDER BY t.id
 LIMIT @page_size::int;
 
 -- name: SecretCommentExists :one

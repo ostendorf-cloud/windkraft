@@ -688,8 +688,15 @@ SELECT t.id, t.project_id, t.runner_id, t.step_key, t.workflow_revision_id, t.wo
 FROM tasks t
 WHERE t.state = 'active' AND t.step_status = 'checking'
   AND NOT EXISTS (SELECT 1 FROM checks c WHERE c.task_id = t.id AND c.state = 'pending')
-LIMIT $1::int
+  AND t.id > $1::uuid
+ORDER BY t.id
+LIMIT $2::int
 `
+
+type ListCheckingTasksWithoutCheckParams struct {
+	AfterID  uuid.UUID
+	PageSize int32
+}
 
 type ListCheckingTasksWithoutCheckRow struct {
 	ID                 uuid.UUID
@@ -701,8 +708,9 @@ type ListCheckingTasksWithoutCheckRow struct {
 	MergeHeld          bool
 }
 
-func (q *Queries) ListCheckingTasksWithoutCheck(ctx context.Context, pageSize int32) ([]ListCheckingTasksWithoutCheckRow, error) {
-	rows, err := q.db.Query(ctx, listCheckingTasksWithoutCheck, pageSize)
+// A page of the tasks after the ID of the cursor.
+func (q *Queries) ListCheckingTasksWithoutCheck(ctx context.Context, arg ListCheckingTasksWithoutCheckParams) ([]ListCheckingTasksWithoutCheckRow, error) {
+	rows, err := q.db.Query(ctx, listCheckingTasksWithoutCheck, arg.AfterID, arg.PageSize)
 	if err != nil {
 		return nil, err
 	}
