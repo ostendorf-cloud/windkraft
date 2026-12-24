@@ -9,6 +9,7 @@ import (
 	"strconv"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/auth"
@@ -355,7 +356,15 @@ func checkEntryStep(ctx context.Context, q *sqlcgen.Queries, workflowID uuid.UUI
 
 // GetTask returns one task with its pending request.
 func (h *Handlers) GetTask(ctx context.Context, req gen.GetTaskRequestObject) (gen.GetTaskResponseObject, error) {
-	out, err := load(ctx, sqlcgen.New(h.svc.Pool()), req.TaskId)
+	// One snapshot for all reads: the request ID stands for the text of the task, so an edit
+	// in between must not pair the old text with the new ID.
+	var out gen.Task
+	snapshot := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
+	err := pgx.BeginTxFunc(ctx, h.svc.Pool(), snapshot, func(tx pgx.Tx) error {
+		var err error
+		out, err = load(ctx, sqlcgen.New(tx), req.TaskId)
+		return err
+	})
 	if db.IsNoRows(err) {
 		return nil, problem.ErrNotFound
 	}

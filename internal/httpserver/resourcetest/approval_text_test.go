@@ -3,7 +3,9 @@
 package resourcetest
 
 import (
+	"context"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -117,5 +119,49 @@ func TestAProposalForAnOlderPlanIsNotAccepted(t *testing.T) {
 	w.at("plan_approval", "waiting_for_person")
 	if got := w.e.newest(); got.State != gen.EntryProposed {
 		t.Errorf("state = %s", got.State)
+	}
+}
+
+// TestAReadNeverPairsTheOldTextWithTheNewRequest holds a read between the
+// task and its request and changes both there.
+func TestAReadNeverPairsTheOldTextWithTheNewRequest(t *testing.T) {
+	t.Parallel()
+	w := toPlanApproval(t)
+	before := w.e.getTask(w.task)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+
+	// The lock stops the read when it comes to the request: the task is read by then.
+	edit, err := w.e.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = edit.Rollback(context.WithoutCancel(ctx)) }()
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := edit.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec("LOCK TABLE human_requests IN ACCESS EXCLUSIVE MODE")
+
+	read := make(chan *httptest.ResponseRecorder, 1)
+	go func() { read <- w.e.do(http.MethodGet, "/tasks/"+w.task.String(), nil) }()
+	for waits := false; !waits; {
+		err := w.e.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_locks l JOIN pg_database d ON d.oid = l.database
+			WHERE d.datname = current_database() AND NOT l.granted AND l.relation = 'human_requests'::regclass)`).Scan(&waits)
+		if err != nil {
+			t.Fatalf("wait for the read: %v", err)
+		}
+	}
+	exec("UPDATE tasks SET description = '## Another plan' WHERE id = $1", w.task)
+	exec("UPDATE human_requests SET id = uuidv7() WHERE task_id = $1 AND closed_at IS NULL", w.task)
+	if err := edit.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	got := decode[gen.Task](t, recv(t, read, "the read"), http.StatusOK)
+	if got.PendingRequest == nil || got.PendingRequest.Id != before.PendingRequest.Id || got.Description != before.Description {
+		t.Errorf("read %q with request %+v, want %q with %s", got.Description, got.PendingRequest, before.Description, before.PendingRequest.Id)
 	}
 }
