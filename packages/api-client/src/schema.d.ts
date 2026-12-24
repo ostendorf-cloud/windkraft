@@ -2767,9 +2767,9 @@ export interface paths {
          *     with `RunnerSignInFinished`. `RunnerSignInCancel` ends it. A sign-in ends with the connection. The link and
          *     the code are never stored or logged.
          *
-         *     Lease: every task has a lease that rises when its runner changes. The
-         *     server writes it into `RunnerStart` and `RunnerCheck`, the runner echoes
-         *     it, and the server drops a `started`, `finished` or `check_finished` with
+         *     Lease: every task has a lease that rises with every run and every check,
+         *     and when its runner changes. The server writes it into `RunnerStart` and
+         *     `RunnerCheck`, the runner echoes it, and the server drops a `started`, `finished` or `check_finished` with
          *     a lower number, while it still confirms the `finished`. Before a push and
          *     before a merge the runner sends `RunnerConfirm` and acts only on a
          *     `RunnerConfirmed` with `ok`. After a timeout of the push or the merge it
@@ -7972,7 +7972,7 @@ export interface components {
             type: "confirmed";
             /** Format: uuid */
             confirm_id: string;
-            /** @description True when the task is bound to this runner, its lease is the one of the frame and its run or open check is the one that asks. */
+            /** @description True when the task is bound to this runner, its lease is the one of the frame and its run or open check is the one that asks. A merge needs an open `merge_pull_request` check. */
             ok: boolean;
             /** @description Why not, when `ok` is false. */
             reason?: string;

@@ -101,8 +101,9 @@ type Task struct {
 	StepEntered  *time.Time
 
 	RunnerID *uuid.UUID
-	// Lease rises every time the runner of the task changes. A report of a
-	// runner with a lower number is stale.
+	// Lease rises with every run and every check, and when the task is bound to
+	// another runner or unbound. A report or a request with a lower number is
+	// stale.
 	Lease int64
 	// UnsavedWork is true when a finished step may have left work that is only
 	// on the runner: the branch is not pushed, a step that may push ended with
@@ -719,13 +720,13 @@ func (d *decision) clearInterruptions() {
 	}
 }
 
-// setRunner binds the task to a runner, or unbinds it with nil. The lease rises
-// with every change, so the reports of the runner that had the task are stale.
-func (d *decision) setRunner(id *uuid.UUID) {
-	if (d.t.RunnerID == nil && id == nil) || sameID(d.t.RunnerID, id) {
+// unbindRunner takes the task from its runner. The lease rises, so the reports
+// of the runner that had the task are stale.
+func (d *decision) unbindRunner() {
+	if d.t.RunnerID == nil {
 		return
 	}
-	d.t.RunnerID = id
+	d.t.RunnerID = nil
 	d.t.Lease++
 }
 
@@ -968,6 +969,7 @@ func (d *decision) openCheckOn(s gen.Step, runner uuid.UUID) {
 	}
 	check := &CheckOpen{ID: d.c.NewID(), StepKey: s.Key, Action: action, TimeoutSeconds: timeout, RunnerID: runner}
 	d.fx.OpenCheck = check
+	d.t.Lease++
 	d.t.PendingCheckID = &check.ID
 	d.t.StepStatus = str(StatusChecking)
 }
@@ -983,7 +985,7 @@ func (d *decision) openCheckCommand() error {
 	if d.t.RunnerID != nil && *d.t.RunnerID != *d.c.RunnerID {
 		return d.invalid("The task is bound to another runner")
 	}
-	d.setRunner(d.c.RunnerID)
+	d.t.RunnerID = d.c.RunnerID
 	d.openCheckOn(d.steps[idx], *d.c.RunnerID)
 	return nil
 }
@@ -1334,11 +1336,11 @@ func (d *decision) releaseRunner() error {
 	if status == StatusChecking {
 		// The open check ends. The scheduler binds a runner and opens it again.
 		d.leaveStep()
-		d.setRunner(nil)
+		d.unbindRunner()
 		d.unboundCheck = true
 		d.enter(idx, false)
 	} else {
-		d.setRunner(nil)
+		d.unbindRunner()
 	}
 	d.fx.EndSessions = true
 	d.fx.Cleanup = &old
@@ -1356,7 +1358,7 @@ func (d *decision) runnerDeleted() error {
 	if !sameID(d.t.RunnerID, d.c.RunnerID) || d.t.State == StateDone || d.t.State == StateCanceled {
 		return nil
 	}
-	d.setRunner(nil)
+	d.unbindRunner()
 	status := deref(d.t.StepStatus)
 	waits := status == StatusWaiting || status == StatusWaitingForPerson
 	if d.t.State != StateActive || (waits && d.c.ReadAccess && !d.c.CommitsAtRisk) {
@@ -1643,7 +1645,10 @@ func (d *decision) runStarting() error {
 	if d.t.RunnerID != nil && *d.t.RunnerID != *d.c.RunnerID {
 		return d.invalid("The task is bound to another runner")
 	}
-	d.setRunner(d.c.RunnerID)
+	// Every run gets its own lease, so an earlier run on the same runner cannot
+	// push any more.
+	d.t.RunnerID = d.c.RunnerID
+	d.t.Lease++
 	d.t.StepStatus = str(StatusRunning)
 	d.t.CurrentRunID = d.c.RunID
 	return nil
@@ -1664,7 +1669,7 @@ func (d *decision) runNotStarted() error {
 	d.t.StepStatus = str(StatusWaiting)
 	d.t.CurrentRunID = nil
 	if d.c.Unbind {
-		d.setRunner(nil)
+		d.unbindRunner()
 	}
 	return nil
 }

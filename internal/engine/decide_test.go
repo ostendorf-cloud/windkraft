@@ -1058,13 +1058,37 @@ func TestLease(t *testing.T) {
 			t.Errorf("lease = %d", ch.Task.Lease)
 		}
 	})
-	t.Run("a run on the runner the task already has keeps the lease", func(t *testing.T) {
+	t.Run("a run on the runner the task already has raises the lease", func(t *testing.T) {
 		c := cmd(engine.CmdRunStarting)
 		c.RunID, c.RunnerID = &theRun, &runner
 		tk := task("active", "plan", "waiting")
 		tk.RunnerID, tk.Lease = &runner, 3
-		if ch := decide(t, tk, flow(), c); ch.Task.Lease != 3 {
+		if ch := decide(t, tk, flow(), c); ch.Task.Lease != 4 {
 			t.Errorf("lease = %d", ch.Task.Lease)
+		}
+	})
+	t.Run("a check raises the lease", func(t *testing.T) {
+		// The outcome of an agent step opens the check on the runner the task has.
+		tk := task("active", "build", "running")
+		tk.CurrentRunID, tk.PullRequestURL = &theRun, sp("https://github.com/example/shop/pull/7")
+		tk.RunnerID, tk.Lease = &runner, 3
+		c := cmd(engine.CmdOutcome)
+		c.Outcome, c.RunID = "ok", &theRun
+		steps := []gen.Step{agent("build", o("ok", "next")), check("ci", gen.WaitForCi, o("ok", "next"))}
+		ch := decide(t, tk, steps, c)
+		if ch.Effects.OpenCheck == nil || ch.Task.Lease != 4 {
+			t.Errorf("check = %+v, lease = %d", ch.Effects.OpenCheck, ch.Task.Lease)
+		}
+	})
+	t.Run("a check that binds an unbound task raises the lease once", func(t *testing.T) {
+		tk := task("active", "ci", "checking")
+		tk.PullRequestURL, tk.Lease = sp("https://github.com/example/shop/pull/7"), 3
+		tk.PendingCheckID = nil
+		c := cmd(engine.CmdOpenCheck)
+		c.RunnerID = &runner
+		ch := decide(t, tk, []gen.Step{check("ci", gen.WaitForCi)}, c)
+		if ch.Effects.OpenCheck == nil || ch.Task.Lease != 4 || ch.Task.RunnerID == nil || *ch.Task.RunnerID != runner {
+			t.Errorf("check = %+v, task = %+v", ch.Effects.OpenCheck, ch.Task)
 		}
 	})
 	t.Run("a rebind raises the lease, to the same runner too", func(t *testing.T) {

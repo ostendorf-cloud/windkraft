@@ -146,8 +146,9 @@ type Reports interface {
 	CheckFinished(ctx context.Context, checkID uuid.UUID, lease int64, outcome, detail string, conflict bool) error
 	// Confirm answers whether the runner is still responsible for the task
 	// before it pushes or merges. ok is true only when the task is bound to the
-	// runner, its lease is the lease asked about and its live run, or its open
-	// check for a merge, is the one that asks. reason says why not.
+	// runner, its lease is the lease asked about and its live run, or for a
+	// merge its open merge_pull_request check, is on that runner. Every run and
+	// check has its own lease, so that is the one that asks. reason says why not.
 	Confirm(ctx context.Context, runnerID, taskID uuid.UUID, lease int64, effect string) (ok bool, reason string, err error)
 	// CheckRepeating is called for a check_repeat frame: the failed checks of
 	// a pending check run again, or with no name none does any more.

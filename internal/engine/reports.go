@@ -126,7 +126,7 @@ func (r *ReportsHandler) RunnerDisconnected(ctx context.Context, runnerID uuid.U
 }
 
 // RunStarted marks a run as running. A repeated call changes nothing, and so
-// does a frame with a lease lower than the lease of the task: the runner was
+// does a frame with a lease lower than the lease of the task: the run was
 // replaced.
 func (r *ReportsHandler) RunStarted(ctx context.Context, runID uuid.UUID, lease int64) error {
 	return r.s.Do(ctx, func(tx *Tx) error {
@@ -333,15 +333,18 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, fin R
 			s.logger.InfoContext(ctx, "dropped the result of a finished frame with an old lease", "run_id", runID, "task_id", run.TaskID, "lease", fin.Lease, "task_lease", row.Lease)
 		}
 		if stale && !current {
-			// The runner was replaced. The run ends, the task stays as the new
-			// runner has it. A push is a fact about the remote, so the branch
+			// The run was replaced, on this or another runner. It ends and the task
+			// stays as it is. A push is a fact about the remote, so the branch
 			// counts as pushed.
 			if fin.Pushed != nil && *fin.Pushed {
 				if err := q.MarkTaskBranchPushed(ctx, row.ID); err != nil {
 					return fmt.Errorf("mark the branch as pushed: %w", err)
 				}
 			}
-			return end("stopped", nil, &failure{kind: "runner_error", detail: "The task moved to another runner while the run was alive."})
+			if fin.Stopped {
+				return end("stopped", nil, nil) // Stopped on purpose, for example by a deferral.
+			}
+			return end("stopped", nil, &failure{kind: "runner_error", detail: "The task moved on while the run was alive."})
 		}
 		if fin.Stopped && !stale {
 			if err := end("stopped", nil, nil); err != nil {
@@ -654,62 +657,80 @@ const (
 
 // Confirm tells a runner whether it may change something outside before it
 // does: push the branch or merge the pull request. It says yes only when the
-// task is bound to the runner, the lease is the one the runner holds and the
-// run of the task, or for a merge the open check, is the runner's own.
+// task is bound to the runner, the lease is the one of the task and the run of
+// the task, or for a merge the open check that merges, is the runner's own. It
+// answers under the lock of the task, so the task cannot move in between.
 func (r *ReportsHandler) Confirm(ctx context.Context, runnerID, taskID uuid.UUID, lease int64, effect string) (bool, string, error) {
-	q := sqlcgen.New(r.s.pool)
-	task, err := q.GetTask(ctx, taskID)
+	var refusal string
+	err := r.s.Do(ctx, func(tx *Tx) error {
+		var err error
+		refusal, err = confirmRefusal(ctx, tx.Queries(), runnerID, taskID, lease, effect)
+		return err
+	})
+	if err != nil {
+		return false, "", err
+	}
+	return refusal == "", refusal, nil
+}
+
+// confirmRefusal locks the task and says why Confirm refuses, or "" when it
+// allows. A push it allows is noted on the task.
+func confirmRefusal(ctx context.Context, q *sqlcgen.Queries, runnerID, taskID uuid.UUID, lease int64, effect string) (string, error) {
+	task, err := q.GetTaskForUpdate(ctx, taskID)
 	if db.IsNoRows(err) {
-		return false, "the task does not exist", nil
+		return "the task does not exist", nil
 	}
 	if err != nil {
-		return false, "", fmt.Errorf("load task: %w", err)
+		return "", fmt.Errorf("lock task: %w", err)
 	}
 	switch {
 	case task.State != StateActive:
-		return false, "the task is not active", nil
+		return "the task is not active", nil
 	case task.RunnerID == nil || *task.RunnerID != runnerID:
-		return false, "the task is bound to another runner", nil
+		return "the task is bound to another runner", nil
 	case task.Lease != lease:
-		return false, "the lease of the task changed", nil
+		return "the lease of the task changed", nil
 	}
 	switch effect {
 	case EffectPush:
 		if task.CurrentRunID == nil {
-			return false, "the task has no live run", nil
+			return "the task has no live run", nil
 		}
 		run, err := q.GetRunRunner(ctx, *task.CurrentRunID)
 		if db.IsNoRows(err) {
-			return false, "the run does not exist", nil
+			return "the run does not exist", nil
 		}
 		if err != nil {
-			return false, "", fmt.Errorf("load run: %w", err)
+			return "", fmt.Errorf("load run: %w", err)
 		}
 		if run.RunnerID != runnerID || (run.State != "starting" && run.State != "running") {
-			return false, "the run of the task is not live on this runner", nil
+			return "the run of the task is not live on this runner", nil
 		}
 		if err := q.MarkTaskPushConfirmed(ctx, sqlcgen.MarkTaskPushConfirmedParams{ID: taskID, RunID: task.CurrentRunID}); err != nil {
-			return false, "", fmt.Errorf("note the confirmed push: %w", err)
+			return "", fmt.Errorf("note the confirmed push: %w", err)
 		}
-		return true, "", nil
+		return "", nil
 	case EffectMerge:
 		id, err := q.GetPendingCheckID(ctx, taskID)
 		if db.IsNoRows(err) {
-			return false, "the task has no open check", nil
+			return "the task has no open check", nil
 		}
 		if err != nil {
-			return false, "", fmt.Errorf("load check: %w", err)
+			return "", fmt.Errorf("load check: %w", err)
 		}
 		check, err := q.GetCheck(ctx, id)
 		if err != nil {
-			return false, "", fmt.Errorf("load check: %w", err)
+			return "", fmt.Errorf("load check: %w", err)
 		}
 		if check.RunnerID != runnerID {
-			return false, "the open check belongs to another runner", nil
+			return "the open check belongs to another runner", nil
 		}
-		return true, "", nil
+		if check.Action != string(gen.MergePullRequest) {
+			return "the open check does not merge", nil
+		}
+		return "", nil
 	}
-	return false, "the effect is unknown", nil
+	return "the effect is unknown", nil
 }
 
 // StopRunByUser asks the runner to stop a live run. The run ends with the

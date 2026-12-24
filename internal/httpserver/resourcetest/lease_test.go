@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -236,5 +237,178 @@ func TestConfirm(t *testing.T) {
 	e.finishRun(start.RunID, okResult("questions"))
 	if ok, _ := ask(runner, task.Id, start.Lease, engine.EffectPush); ok {
 		t.Error("a push was confirmed after the run ended")
+	}
+}
+
+func (e *schedEnv) ask(runner, task uuid.UUID, lease int64, effect string) (bool, string) {
+	e.t.Helper()
+	ok, reason, err := e.svc.Reports().Confirm(e.t.Context(), runner, task, lease, effect)
+	if err != nil {
+		e.t.Fatalf("Confirm: %v", err)
+	}
+	return ok, reason
+}
+
+// deferredRunning is a task that was deferred and activated again, so a second
+// run is live on the same runner while the frames of the first may still come.
+func (e *schedEnv) deferredRunning(project uuid.UUID) (first, second engine.RunStart) {
+	e.t.Helper()
+	task, first := e.running(project)
+	decode[gen.Task](e.t, e.do(http.MethodPost, "/tasks/"+task.Id.String()+"/defer", nil), http.StatusOK)
+	decode[gen.Task](e.t, e.do(http.MethodPost, "/tasks/"+task.Id.String()+"/activate", nil), http.StatusOK)
+	e.tick()
+	second = e.hub.startOf(e.t, task.Id)
+	if second.RunID == first.RunID {
+		e.t.Fatal("no second run started")
+	}
+	return first, second
+}
+
+func TestConfirmRefusesAStaleRunOnTheSameRunner(t *testing.T) {
+	t.Parallel()
+	e, project, runner := reportsEnv(t)
+	first, second := e.deferredRunning(project.Id)
+
+	if ok, _ := e.ask(runner, first.TaskID, first.Lease, engine.EffectPush); ok {
+		t.Error("the push of the first run was confirmed")
+	}
+	if got := e.confirmedPush(first.TaskID); got != nil {
+		t.Errorf("a refused push was noted for %v", got)
+	}
+	e.confirmPush(runner, second)
+	if got := e.confirmedPush(second.TaskID); got == nil || *got != second.RunID {
+		t.Errorf("confirmed push = %v, want the one of %v", got, second.RunID)
+	}
+}
+
+func TestConfirmAllowsAMergeOnlyToTheMergeCheck(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	check := func(key, action string) map[string]any {
+		return map[string]any{
+			"key": key, "name": key, "type": "check", "check": map[string]any{"action": action},
+			"outcomes": []map[string]any{{"key": "ok", "to": "next"}, {"key": "failed", "to": "build"}},
+		}
+	}
+	steps := []map[string]any{agentStep("build"), check("ci", "wait_for_ci"), check("merge", "merge_pull_request")}
+	w := decode[gen.Workflow](t, e.do(http.MethodPost, "/workflows", map[string]any{"name": "c", "steps": steps}), http.StatusCreated)
+	project := e.project("shop", w.Id)
+	runner := e.runnerOf("r1", "a", 1, true)
+	task := e.started(project.Id)
+	e.tick()
+	e.finishRun(e.hub.lastStart(t).RunID, `{"outcome":"ok","comment":"Done.","pull_request_url":"https://github.com/example/shop/pull/7"}`)
+	e.tick()
+	if len(e.hub.checks) != 1 {
+		t.Fatalf("checks = %d", len(e.hub.checks))
+	}
+	ci := e.hub.checks[0]
+
+	if ok, _ := e.ask(runner, task.Id, ci.Lease, engine.EffectMerge); ok {
+		t.Error("a merge was confirmed to the check that waits for CI")
+	}
+
+	if err := e.checkFinished(ci.CheckID, "ok", "All green."); err != nil {
+		t.Fatalf("CheckFinished: %v", err)
+	}
+	e.tick()
+	if len(e.hub.checks) != 2 {
+		t.Fatalf("checks = %d", len(e.hub.checks))
+	}
+	merge := e.hub.checks[1]
+	if ok, _ := e.ask(runner, task.Id, ci.Lease, engine.EffectMerge); ok {
+		t.Error("a merge was confirmed with the lease of the finished check")
+	}
+	if ok, reason := e.ask(runner, task.Id, merge.Lease, engine.EffectMerge); !ok {
+		t.Errorf("the merge check was refused: %q", reason)
+	}
+}
+
+func TestConfirmAnswersUnderTheLockOfTheTask(t *testing.T) {
+	t.Parallel()
+	e, project, runner := reportsEnv(t)
+	task, start := e.running(project.Id)
+
+	ctx := t.Context()
+	other, err := e.pool.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	defer func() { _ = other.Rollback(ctx) }()
+	if _, err := other.Exec(ctx, "UPDATE tasks SET lease = lease + 1 WHERE id = $1", task.Id); err != nil {
+		t.Fatalf("raise the lease: %v", err)
+	}
+
+	type answer struct {
+		ok  bool
+		err error
+	}
+	done := make(chan answer, 1)
+	go func() {
+		ok, _, err := e.svc.Reports().Confirm(ctx, runner, task.Id, start.Lease, engine.EffectPush)
+		done <- answer{ok, err}
+	}()
+	// Confirm now waits for the lock of the task.
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		var waiting int
+		if err := e.pool.QueryRow(ctx,
+			"SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+		).Scan(&waiting); err != nil {
+			t.Fatalf("count the waiting: %v", err)
+		}
+		if waiting > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("Confirm does not wait for the task")
+		}
+	}
+	if err := other.Commit(ctx); err != nil {
+		t.Fatalf("commit: %v", err)
+	}
+	got := <-done
+	if got.err != nil || got.ok {
+		t.Errorf("Confirm = %v, %v, want a refusal", got.ok, got.err)
+	}
+}
+
+func TestFinishedFrameOfAReplacedRunOnTheSameRunner(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		stopped bool
+		detail  string
+	}{
+		"stopped": {true, ""},
+		"ended":   {false, "The task moved on while the run was alive."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e, project, _ := reportsEnv(t)
+			first, second := e.deferredRunning(project.Id)
+			// The first run is still live for the server, as before its finished frame.
+			e.exec("UPDATE runs SET state = 'running', ended_at = NULL, failure_detail = NULL WHERE id = $1", first.RunID)
+			before := e.getTask(first.TaskID)
+
+			zero := 0
+			if err := e.svc.Reports().RunFinished(t.Context(), first.RunID, engine.RunFinished{
+				Lease: first.Lease, ExitCode: &zero, Stopped: c.stopped, Pushed: new(true), Result: ptr(okResult("no_questions")),
+			}); err != nil {
+				t.Fatalf("RunFinished: %v", err)
+			}
+			var state, detail string
+			if err := e.pool.QueryRow(t.Context(), "SELECT state, coalesce(failure_detail, '') FROM runs WHERE id = $1", first.RunID).Scan(&state, &detail); err != nil || state != "stopped" || detail != c.detail {
+				t.Errorf("first run = %q %q, %v", state, detail, err)
+			}
+			if err := e.pool.QueryRow(t.Context(), "SELECT state FROM runs WHERE id = $1", second.RunID).Scan(&state); err != nil || state != "running" {
+				t.Errorf("second run = %q, %v", state, err)
+			}
+			after := e.getTask(first.TaskID)
+			if stepOf(after) != stepOf(before) || after.State != before.State || after.CurrentRunId == nil || *after.CurrentRunId != second.RunID {
+				t.Errorf("the task moved: before %+v, after %+v", before, after)
+			}
+			var pushed bool
+			if err := e.pool.QueryRow(t.Context(), "SELECT branch_pushed FROM tasks WHERE id = $1", first.TaskID).Scan(&pushed); err != nil || !pushed {
+				t.Errorf("branch pushed = %v, %v", pushed, err)
+			}
+		})
 	}
 }
