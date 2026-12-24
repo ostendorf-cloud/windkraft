@@ -225,7 +225,7 @@ INSERT INTO projects (id, name, repository_url, workflow_id, archived, default_a
 (pg_temp.u(202), 'Shop frontend', 'git@github.com:example-org/shop-frontend.git', (SELECT id FROM workflows WHERE name = 'Wait for merge'), false, 'owner_decisions', true, 'develop', pg_temp.ago(60*24*25)),
 (pg_temp.u(203), 'Überwachung & Straßenkarte', 'https://github.com/example-org/ueberwachung', (SELECT id FROM workflows WHERE name = 'Default'), false, 'everything', false, 'main', pg_temp.ago(60*24*14)),
 (pg_temp.u(204), 'Legacy importer (archived)', 'https://github.com/example-org/legacy-importer', (SELECT id FROM workflows WHERE name = 'Default'), true, 'everything', true, 'master', pg_temp.ago(60*24*90)),
-(pg_temp.u(205), 'Brand new project without tasks', 'https://github.com/example-org/brand-new', (SELECT id FROM workflows WHERE name = 'Default'), false, 'everything', false, 'main', pg_temp.ago(60));
+(pg_temp.u(205), 'BrandNewProjectWithoutTasksForTheCustomerNotificationDeliveryService', 'https://github.com/example-org/brand-new', (SELECT id FROM workflows WHERE name = 'Default'), false, 'everything', false, 'main', pg_temp.ago(60));
 
 -- A runner whose check of one repository failed: it gets no run of that project for now.
 INSERT INTO runner_project_refusals (runner_id, project_id, reason, refused_until, created_at, updated_at) VALUES

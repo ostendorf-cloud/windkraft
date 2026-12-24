@@ -207,7 +207,7 @@ func TestLoadHasTheShapesThatBreakALayout(t *testing.T) {
 		{"a runner that is online", "SELECT 'x' FROM runners WHERE last_seen_at > now() - interval '1 minute' LIMIT 1"},
 		{"a runner that is offline", "SELECT 'x' FROM runners WHERE last_seen_at < now() - interval '1 day' LIMIT 1"},
 		{"a runner that is refused", "SELECT 'x' FROM runners WHERE refused_until > now() LIMIT 1"},
-		{"a runner that holds a project off", "SELECT 'x' FROM runner_project_refusals WHERE refused_until > now() LIMIT 1"},
+		{"a runner that holds off a project with a long name", "SELECT 'x' FROM runner_project_refusals f JOIN projects p ON p.id = f.project_id WHERE f.refused_until > now() AND char_length(p.name) >= 60 AND position(' ' IN p.name) = 0 LIMIT 1"},
 		{"a task that waits for a runner that is not ready", "SELECT 'x' FROM tasks t JOIN runners r ON r.id = t.runner_id WHERE r.not_ready_since IS NOT NULL AND t.step_status = 'waiting' LIMIT 1"},
 		{"a limit pause", "SELECT 'x' FROM limit_pauses WHERE paused_until > now() LIMIT 1"},
 		{"a task that waits for a person", "SELECT 'x' FROM tasks t JOIN human_requests h ON h.task_id = t.id AND h.closed_at IS NULL WHERE t.step_status = 'waiting_for_person' LIMIT 1"},
