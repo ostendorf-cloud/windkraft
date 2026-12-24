@@ -317,7 +317,7 @@ func TestChatsMigrationKeepsOrderAndAuthor(t *testing.T) {
 	chat := f.chat("chat", "idea", "building")
 	f.version(chat, 1, "first concept", project)
 	f.version(chat, 2, "second concept", project)
-	f.exec(`UPDATE initiatives SET approved_version = 2, approved_sha256 = sha256('x'), approved_by_user_id = $2, approved_at = '2026-01-05' WHERE id = $1`, chat, f.user)
+	f.exec(`UPDATE initiatives SET approved_version = 2, approved_sha256 = sha256('x'), approved_by_user_id = $2, approved_at = '2026-01-05 00:00+00' WHERE id = $1`, chat, f.user)
 	// A round at the moment of the first concept, answered before a message.
 	round := f.id(`INSERT INTO initiative_rounds (initiative_id, number, created_at, answered_at, answered_by_user_id)
 		VALUES ($1, 1, '2026-01-02', '2026-01-03', $2) RETURNING id`, chat, f.user)
