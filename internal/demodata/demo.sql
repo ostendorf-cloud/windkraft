@@ -6,7 +6,7 @@
 -- The ids are made by pg_temp.u(n): the same n gives the same id. The ranges are only for reading:
 --   users 1xx, projects 2xx (priority groups 25x), tasks 3xx, runners 4xx, sessions 5xx, runs 6xx, initiatives 7xx,
 --   human requests 8xx, checks 9xx, hosts 10xx, sources and incoming items 11xx,
---   messages 12xx, opinion rounds 13xx, turns and questions of the orchestrator 14xx.
+--   messages 12xx, opinion rounds 13xx, turns, questions and log entries of the orchestrator 14xx.
 -- Logins have an underscore, which GitHub does not allow, so no real account can be one of them.
 -- Hosts use example.com and the documentation addresses of RFC 5737 and RFC 3849.
 -- Session recordings are files, not rows: the run pages show their empty state.
@@ -657,15 +657,22 @@ INSERT INTO orchestrator_turns (id, stage, state, attempts, comment, failure_det
  '{"now": ["The footer is filed as a task."], "decided": [], "open": ["Who decides the plan of the rate limit."]}', pg_temp.ago(60*4), pg_temp.ago(60*4 - 2)),
 (pg_temp.u(1402), 'decide', 'done', 1, 'Asked how to go on with the plan.', NULL, 18400,
  '{"now": ["Two tasks wait for a person."], "decided": ["Typos are filed without a question."], "open": ["The plan of the export waits for an answer."]}', pg_temp.ago(60*3), pg_temp.ago(60*3 - 4)),
-(pg_temp.u(1403), 'decide', 'failed', 2, NULL, 'The agent ended without a result file.', 12100, NULL, pg_temp.ago(60*2), pg_temp.ago(60*2 - 8));
+(pg_temp.u(1404), 'decide', 'done', 1, 'Asked three models about the rate limit.', NULL, 16800,
+ '{"now": ["A round of opinions runs."], "decided": [], "open": []}', pg_temp.ago(121), pg_temp.ago(120)),
+(pg_temp.u(1405), 'decide', 'done', 1, 'Answered with the round of opinions.', NULL, 19100,
+ '{"now": ["The setting of the rate limit waits for a person."], "decided": [], "open": []}', pg_temp.ago(100), pg_temp.ago(99)),
+(pg_temp.u(1403), 'decide', 'failed', 2, NULL, 'The agent ended without a result file.', 12100, NULL, pg_temp.ago(60), pg_temp.ago(60 - 8));
 
 INSERT INTO orchestrator_messages (id, author, user_id, turn_id, body, created_at, updated_at) VALUES
 (pg_temp.u(1201), 'person', pg_temp.u(101), NULL, 'The footer shows the year 2025. Please fix it, and file small fixes like this without asking me.', pg_temp.ago(60*4 + 1), pg_temp.ago(60*4 + 1)),
 (pg_temp.u(1202), 'orchestrator', NULL, pg_temp.u(1401), 'I filed it as a task. Should small fixes always be filed without a question? I proposed that as a rule.', pg_temp.ago(60*4 - 2), pg_temp.ago(60*4 - 2)),
-(pg_temp.u(1203), 'orchestrator', NULL, pg_temp.u(1402), 'The plan of one task waits. Mach die Entscheidung: Straßennamen zuerst, oder die Öffnungszeiten?', pg_temp.ago(60*3 - 4), pg_temp.ago(60*3 - 4));
+(pg_temp.u(1203), 'orchestrator', NULL, pg_temp.u(1402), 'The plan of one task waits. Mach die Entscheidung: Straßennamen zuerst, oder die Öffnungszeiten?', pg_temp.ago(60*3 - 4), pg_temp.ago(60*3 - 4)),
+(pg_temp.u(1204), 'person', pg_temp.u(101), NULL, 'Discuss with opus, sonnet and haiku how the rate limit of the public API should count.', pg_temp.ago(122), pg_temp.ago(122)),
+(pg_temp.u(1205), 'orchestrator', NULL, pg_temp.u(1405), E'Sonnet wants to count per address and route and to make the number a setting. Opus prefers one fixed number per address.\n\nRecommendation: limit the routes without a sign-in per address, answer 429 with Retry-After and make the number a setting with 60 as its default.\n\nTo decide: is the number of requests a minute a setting or fixed? Haiku was left out, every account was at a limit.', pg_temp.ago(99), pg_temp.ago(99));
 
 INSERT INTO orchestrator_events (kind, message_id, dedupe, due_at, turn_id, state, created_at, updated_at) VALUES
-('message', pg_temp.u(1201), 'message:1201', pg_temp.ago(60*4 + 1), pg_temp.u(1401), 'done', pg_temp.ago(60*4 + 1), pg_temp.ago(60*4));
+('message', pg_temp.u(1201), 'message:1201', pg_temp.ago(60*4 + 1), pg_temp.u(1401), 'done', pg_temp.ago(60*4 + 1), pg_temp.ago(60*4)),
+('message', pg_temp.u(1204), 'message:1204', pg_temp.ago(122), pg_temp.u(1404), 'done', pg_temp.ago(122), pg_temp.ago(120));
 
 INSERT INTO orchestrator_turn_actions (turn_id, position, message_id, action, state, detail, task_id, created_at, updated_at) VALUES
 (pg_temp.u(1401), 0, pg_temp.u(1201), '{"operation": "createTask", "reason": "Asked for in the message.", "body": {"title": "Fix the year in the footer"}}', 'done', NULL, pg_temp.u(304), pg_temp.ago(60*4), pg_temp.ago(60*4)),
@@ -694,12 +701,24 @@ INSERT INTO orchestrator_release_marks (project_id, release, open_tasks, noted) 
 
 -- Several models give their view on a task --------------------------------------------------------------------------------
 
-INSERT INTO opinion_rounds (id, task_id, requested_by_user_id, state, stage, subject, agreed, disputed, recommendation, decision, finished_at, created_at, updated_at) VALUES
-(pg_temp.u(1301), pg_temp.u(301), pg_temp.u(101), 'done', 'recommendation', 'Task #1: Add rate limiting to the public API',
+INSERT INTO opinion_rounds (id, task_id, by_orchestrator, state, stage, subject, agreed, disputed, recommendation, decision, finished_at, created_at, updated_at) VALUES
+(pg_temp.u(1301), pg_temp.u(301), true, 'done', 'recommendation', 'Task #1: Add rate limiting to the public API',
  '["Answer 429 with a Retry-After header.", "Count in the process first, no shared store."]',
  '[{"id": "p1", "statement": "The limit counts per client address.", "positions": [{"number": 1, "position": "Per address is enough for the routes without a sign-in.", "reaction": "disagree", "reason": "Offices behind one address are the exception, and the limit is generous for them."}, {"number": 2, "position": "Count per address and route, or one noisy route blocks the others.", "reaction": "open", "reason": "It depends on how often the health route is polled."}]}, {"id": "p2", "statement": "The limit needs a setting.", "positions": [{"number": 1, "position": "A fixed 60 a minute is simpler.", "reaction": "disagree", "reason": "Nothing shows that 60 fits every installation."}, {"number": 2, "position": "Every installation needs its own number.", "reaction": "agree", "reason": "Load differs between installations."}]}]',
  'Limit the routes without a sign-in per address, answer 429 with Retry-After and make the number a setting with 60 as its default.',
  'Whether the number of requests a minute is a setting or fixed.', pg_temp.ago(100), pg_temp.ago(120), pg_temp.ago(100));
+
+-- The round was asked for in the conversation: the action under that message and
+-- the event that woke the turn which answered.
+INSERT INTO orchestrator_log (id, source, key, operation, task_id, request, dedupe, result, reason, state, created_at, updated_at) VALUES
+(pg_temp.u(1461), 'built_in', 'opinions', 'requestTaskOpinions', pg_temp.u(301), '{"models": [{"provider": "claude", "model": "opus"}, {"provider": "claude", "model": "sonnet"}, {"provider": "claude", "model": "haiku"}]}',
+ '\x1461', jsonb_build_object('round_id', pg_temp.u(1301)), 'A person asked for it.', 'done', pg_temp.ago(120), pg_temp.ago(120));
+
+INSERT INTO orchestrator_turn_actions (turn_id, position, message_id, action, state, detail, task_id, entry_id, created_at, updated_at) VALUES
+(pg_temp.u(1404), 0, pg_temp.u(1204), '{"operation": "requestTaskOpinions", "reason": "A person asked for it."}', 'done', NULL, pg_temp.u(301), pg_temp.u(1461), pg_temp.ago(120), pg_temp.ago(120));
+
+INSERT INTO orchestrator_events (kind, task_id, opinion_round_id, dedupe, due_at, turn_id, state, created_at, updated_at) VALUES
+('round_ended', pg_temp.u(301), pg_temp.u(1301), 'round_ended:1301', pg_temp.ago(100), pg_temp.u(1405), 'done', pg_temp.ago(100), pg_temp.ago(99));
 
 INSERT INTO opinion_jobs (id, round_id, kind, number, choice, state, left_out, attempts, result, failure_detail, waiting_since, created_at, updated_at) VALUES
 (pg_temp.u(1311), pg_temp.u(1301), 'opinion', 1, '{"provider": "claude", "model": "opus"}', 'succeeded', NULL, 1, '{"outcome": "opinion", "comment": "I would do it.\n\n- Limit the routes without a sign-in only.\n- Answer `429` with `Retry-After`.\n- One fixed number is enough to start."}', NULL, pg_temp.ago(120), pg_temp.ago(120), pg_temp.ago(100)),

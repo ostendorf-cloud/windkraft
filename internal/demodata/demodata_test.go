@@ -236,7 +236,7 @@ func TestLoadHasTheShapesThatBreakALayout(t *testing.T) {
 
 // The tables that stay empty on purpose: people who sign in, files, the
 // migrations and the orchestrator, which is off.
-var emptyOnPurpose = []string{"login_attempts", "orchestrator", "orchestrator_authority", "orchestrator_log", "run_recordings", "web_sessions"}
+var emptyOnPurpose = []string{"login_attempts", "orchestrator", "orchestrator_authority", "run_recordings", "web_sessions"}
 
 func TestEveryTableHasRowsOrAReason(t *testing.T) {
 	t.Parallel()
