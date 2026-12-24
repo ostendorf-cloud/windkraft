@@ -818,7 +818,7 @@ paths:
         - name: status
           in: query
           description: Only records with one of these statuses.
-          explode: true
+          explode: false
           schema:
             type: array
             maxItems: 4

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -37,8 +38,8 @@ func (c *Client) DecisionPage(ctx context.Context, f DecisionFilter, limit int, 
 	if f.Scope != "" {
 		q.Set("scope", f.Scope)
 	}
-	for _, s := range f.Statuses {
-		q.Add("status", s)
+	if len(f.Statuses) > 0 {
+		q.Set("status", strings.Join(f.Statuses, ","))
 	}
 	if limit > 0 {
 		q.Set("limit", strconv.Itoa(limit))

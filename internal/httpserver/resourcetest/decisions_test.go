@@ -116,7 +116,7 @@ func TestDecisionsFromARunToTheAPIAndTheNextBrief(t *testing.T) {
 	for query, want := range map[string][]string{
 		"?project_id=" + shop.Id.String():                      {"Sign every commit", "Use one database", "Add a cache"},
 		"?project_id=" + shop.Id.String() + "&status=proposed": {"Add a cache"},
-		"?status=proposed&status=accepted&scope=project":       {"Use one database", "Add a cache", "Render on the server"},
+		"?status=proposed,accepted&scope=project":              {"Use one database", "Add a cache", "Render on the server"},
 		"?scope=global":           {"Sign every commit"},
 		"?q=postgresql":           {"Use one database"},
 		"?q=slow&status=accepted": {"Render on the server"},
