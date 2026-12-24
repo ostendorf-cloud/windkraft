@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 )
@@ -28,7 +30,7 @@ func sentBackThen(t *testing.T, beforeRun func(*walker)) *walker {
 	w.respond(map[string]any{"outcome": "approve"})
 	w.settle()
 	w.agentStep("implement", okResult("implemented"))
-	w.agentStep("review", `{"outcome":"changes_requested","comment":"The test misses the empty page."}`)
+	w.agentStep("review", `{"outcome":"changes_requested","comment":"The test misses the empty page.","return_reason":"finding"}`)
 	beforeRun(w)
 	w.settle()
 	w.at("implement", "running")
@@ -252,7 +254,7 @@ func TestAPushedChangeOfARefusedRunCountsForTheRepeat(t *testing.T) {
 			fixed := refused
 			fixed.Result = &valid
 			w.finishFrame(fixed)
-			w.agentStep("review", `{"outcome":"changes_requested","comment":"Still no test of the empty page."}`)
+			w.agentStep("review", `{"outcome":"changes_requested","comment":"Still no test of the empty page.","return_reason":"finding"}`)
 			w.settle()
 			w.at("implement", "running")
 			w.finishFrame(still)
@@ -286,4 +288,72 @@ func TestTheBriefAfterARetryNamesThePersonAndKeepsTheFinding(t *testing.T) {
 	// The retry took the finding out of the check of a moved branch, as before.
 	w.finishWith(okResult("implemented"), &still)
 	w.at("review", "waiting")
+}
+
+// A result that only fills the file of an unfinished review names no reason:
+// it does not send the task back.
+func TestAReturnWithoutAReasonIsNotAccepted(t *testing.T) {
+	t.Parallel()
+	reviewing := func(t *testing.T) *walker {
+		t.Helper()
+		w := newWalker(t, false)
+		w.settle()
+		w.agentStep("research", okResult("no_questions"))
+		w.agentStep("plan", `{"outcome":"planned","comment":"Plan ready.","description":"## Plan"}`)
+		w.respond(map[string]any{"outcome": "approve"})
+		w.settle()
+		w.agentStep("implement", okResult("implemented"))
+		w.at("review", "waiting")
+		w.e.tick()
+		w.at("review", "running")
+		return w
+	}
+	const provisional = `{"outcome":"changes_requested","comment":"The review did not finish."}`
+	// refused checks that the last run failed for the missing reason and that
+	// the task did not leave Review.
+	refused := func(t *testing.T, w *walker, run uuid.UUID) {
+		t.Helper()
+		var failure, detail string
+		if err := w.e.pool.QueryRow(t.Context(), "SELECT failure, failure_detail FROM runs WHERE id = $1", run).Scan(&failure, &detail); err != nil || failure != "invalid_result" {
+			t.Fatalf("failure = %q, %v", failure, err)
+		}
+		if !contains2(detail, "needs the field return_reason") {
+			t.Errorf("detail = %q", detail)
+		}
+	}
+
+	for name, result := range map[string]string{
+		"a missing reason": provisional,
+		"an unknown value": `{"outcome":"changes_requested","comment":"The review did not finish.","return_reason":"timeout"}`,
+	} {
+		t.Run(name+" repeats the step", func(t *testing.T) {
+			t.Parallel()
+			w := reviewing(t)
+			run := w.e.hub.lastStart(t).RunID
+			w.finishWith(result, nil)
+			refused(t, w, run)
+			w.at("review", "waiting")
+
+			w.e.tick()
+			w.at("review", "running")
+			if brief := w.e.hub.lastStart(t).Brief; !contains2(brief, "# Why your last run was not accepted") || !contains2(brief, "needs the field return_reason") {
+				t.Errorf("the brief of the repeat lacks the refusal:\n%s", brief)
+			}
+			w.finishWith(`{"outcome":"changes_requested","comment":"The test misses the empty page.","return_reason":"finding"}`, nil)
+			w.at("implement", "waiting")
+		})
+	}
+	t.Run("a second refusal needs attention", func(t *testing.T) {
+		t.Parallel()
+		w := reviewing(t)
+		w.finishWith(provisional, nil)
+		w.e.tick()
+		run := w.e.hub.lastStart(t).RunID
+		w.finishWith(provisional, nil)
+		refused(t, w, run)
+		got := w.e.getTask(w.task)
+		if got.State != gen.TaskState("needs_attention") || *got.AttentionReason != gen.AttentionReason("run_failed") {
+			t.Errorf("task = %+v", got)
+		}
+	})
 }

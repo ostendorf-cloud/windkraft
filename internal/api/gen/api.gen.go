@@ -3619,7 +3619,8 @@ type AgentResult struct {
 
 	// ReturnReason Why the step sends the task back: `conflict` when the return only asks for a rebase onto the default
 	// branch, `finding` for everything else, also when both apply. Stored only for an outcome that leads
-	// to an earlier step. Any other value is dropped.
+	// to an earlier step. The outcome `changes_requested` that leads to an earlier step needs the field,
+	// without it the run fails with `invalid_result`. Any other value is dropped and counts as missing.
 	ReturnReason *AgentResultReturnReason `json:"return_reason,omitempty"`
 
 	// Suggestions See "Suggestions" in the description of the API.
@@ -3628,7 +3629,8 @@ type AgentResult struct {
 
 // AgentResultReturnReason Why the step sends the task back: `conflict` when the return only asks for a rebase onto the default
 // branch, `finding` for everything else, also when both apply. Stored only for an outcome that leads
-// to an earlier step. Any other value is dropped.
+// to an earlier step. The outcome `changes_requested` that leads to an earlier step needs the field,
+// without it the run fails with `invalid_result`. Any other value is dropped and counts as missing.
 type AgentResultReturnReason string
 
 // AgentStep defines model for AgentStep.

@@ -442,6 +442,9 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, fin R
 			perr = checkResult(result, step, row, q, ctx)
 		}
 		if perr == nil {
+			perr = checkReturnReason(result, steps, step)
+		}
+		if perr == nil {
 			// A frame without the field counts as pushed, as below.
 			perr = checkPlanBranch(result, *fin.Result, row.Branch, pushed || fin.Pushed == nil)
 		}

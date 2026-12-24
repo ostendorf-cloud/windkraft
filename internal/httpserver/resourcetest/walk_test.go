@@ -148,7 +148,7 @@ func (w *walker) fromResearch() {
 	// The queue releases the task when a slot is free, then it implements.
 	w.settle()
 	w.agentStep("implement", okResult("implemented"))
-	w.agentStep("review", `{"outcome":"changes_requested","comment":"Fix the cursor."}`)
+	w.agentStep("review", `{"outcome":"changes_requested","comment":"Fix the cursor.","return_reason":"finding"}`)
 	w.agentStep("implement", okResult("implemented"))
 	w.agentStep("review", okResult("approved"))
 	w.agentStep("security", okResult("approved"))

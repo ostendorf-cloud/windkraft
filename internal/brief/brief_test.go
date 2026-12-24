@@ -1021,6 +1021,24 @@ func TestOnlyAStepThatCanSendBackNamesTheReturnReason(t *testing.T) {
 			if has := strings.Contains(got, "`return_reason`: `conflict` when"); has != canReturn {
 				t.Errorf("%s, can return %v: named %v", schema, canReturn, has)
 			}
+			if has := strings.Contains(got, "The server refuses `changes_requested` without it."); has != canReturn {
+				t.Errorf("%s, can return %v: refusal named %v", schema, canReturn, has)
+			}
+		}
+	}
+}
+
+func TestOnlyAStepThatCanSendBackSaysHowToEndUnfinished(t *testing.T) {
+	t.Parallel()
+	for _, canReturn := range []bool{false, true} {
+		for _, seconds := range []int{0, 3600} {
+			in := input()
+			in.CanReturn, in.TimeoutSeconds = canReturn, seconds
+			got := build(t, in)
+			want := canReturn && seconds > 0
+			if has := strings.Contains(got, "When you cannot finish before that, end with `blocked`"); has != want {
+				t.Errorf("can return %v, limit %ds: said %v", canReturn, seconds, has)
+			}
 		}
 	}
 }

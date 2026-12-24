@@ -23,8 +23,13 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
-// plannedOutcome is the outcome with which a Plan step hands its plan over.
-const plannedOutcome = "planned"
+const (
+	// plannedOutcome is the outcome with which a Plan step hands its plan over.
+	plannedOutcome = "planned"
+	// changesRequestedOutcome is the outcome with which a step that judges a
+	// change sends it back.
+	changesRequestedOutcome = "changes_requested"
+)
 
 // unknownOutcomeDetail says which outcome a result named and which the step
 // takes, so a person sees what went wrong without the result file. The outcome
@@ -109,6 +114,21 @@ func checkPlanBranch(res gen.AgentResult, raw, branch string, pushed bool) error
 		}
 	}
 	return &errInvalidResult{detail + " Write the whole result again with it."}
+}
+
+// checkReturnReason refuses a changes_requested that sends the task back to an
+// earlier step and names no return_reason. A result that only fills the file of
+// a run that could not finish names none. It does not judge the comment.
+func checkReturnReason(res gen.AgentResult, steps []gen.Step, step gen.Step) error {
+	if res.Outcome != changesRequestedOutcome || res.ReturnReason != nil {
+		return nil
+	}
+	if _, back := EarlierTarget(steps, step.Key, res.Outcome); !back {
+		return nil
+	}
+	return &errInvalidResult{`The outcome changes_requested needs the field return_reason: "finding" when something must change, and the comment names it, ` +
+		`or "conflict" when the return only asks for a rebase onto the default branch. ` +
+		`When the step could not finish and has no finding, end with blocked instead and say in the comment what is open. Write the whole result again.`}
 }
 
 // chooseBranch names the branch of a task after the proposal of an agent. When

@@ -8,7 +8,7 @@
 You continue your earlier session of this step.{{end}}
 
 The rules of this step are the rules at the start of this file and the section Instruction. Read them first.{{if .TimeLimit}}
-Time limit of this run: {{.TimeLimit}}. Then the run is stopped and counts as failed. Write your result before that, and when this step commits, commit finished work as you go.{{end}}
+Time limit of this run: {{.TimeLimit}}. Then the run is stopped and counts as failed. Write your result before that, and when this step commits, commit finished work as you go.{{if .CanReturn}} When you cannot finish before that, end with `blocked` and say what you checked and what is open. When you already have findings you checked that must change, send the task back with them instead and say which part is open. Never write a provisional result to leave one.{{end}}{{end}}
 {{if .Instruction}}
 # Instruction
 {{.Instruction}}
@@ -121,7 +121,7 @@ Choose exactly one:
 Write a JSON file at the path in $WINDKRAFT_RESULT_FILE when you are done. Nothing else counts.
 Fields: `outcome` (required, one of the outcomes above), `comment` (required, Markdown, at most 20000 characters, for the person who reads the task){{if .IsWork}}, and when your step asks for it: `description`, `questions` (a list of `id`, `title`, `body`, `kind`, which is `text`, `single` or `multiple`, `options`, a list of objects with `label` and an optional `description`, `recommended_options`, a list of labels, and `recommended`), `pull_request_url`, `branch` (the name of the branch of the task as `<type>/<slug>`, only from a step that names it), `new_tasks` (a list of `title`, `description`, `priority`, which is one of `low`, `normal`, `high` or `urgent`{{if .ReadonlyRepositories}}, and `project`, the URL of another repository listed above{{end}}; at most 10; `blocked_by`: task numbers, `blocked_by_new`: positions from 0), `blocked_by` (waits for), `suggestions` (a list of `target`, `title`, `description`; at most 5) and `reports` (`task_number`, `facts`; at most 5){{else}}, and when your step asks for it: `description`, `questions` (a list of `id`, `title`, `body`, `kind`, which is `text`, `single` or `multiple`, `options`, a list of objects with `label` and an optional `description`, `recommended_options`, a list of labels, and `recommended`), `pull_request_url` and `blocked_by` (task numbers this task waits for){{end}}.{{if .Duplicate}}
 With the outcome `duplicate` return `duplicate_of` too, it is required: `task_number` of the original and `facts`, in Markdown, what the original does not say yet.{{end}}{{if .CanReturn}}
-When your outcome sends the task back to an earlier step, also set `return_reason`: `conflict` when the return only asks for a rebase onto the default branch, `finding` for everything else, also when both apply.{{end}}
+When your outcome sends the task back to an earlier step, also set `return_reason`: `conflict` when the return only asks for a rebase onto the default branch, `finding` for everything else, also when both apply. The server refuses `changes_requested` without it.{{end}}
 Example: {"outcome":"{{if .Outcomes}}{{(index .Outcomes 0).Key}}{{else}}blocked{{end}}","comment":"What I did and found."}
 {{if .IsWork}}
 ## New tasks and suggestions
