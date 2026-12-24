@@ -33,8 +33,8 @@ const test = base.extend({
 })
 
 const pages = [
-  { locale: 'en-US', heading: 'Coding agents work through your tasks. You approve where you choose.' },
-  { locale: 'de-DE', heading: 'Coding-Agenten arbeiten deine Aufgaben ab. Du gibst frei, wo du willst.' },
+  { locale: 'en-US', heading: 'State an idea. Approve one concept. Get merged pull requests.' },
+  { locale: 'de-DE', heading: 'Nenne eine Idee. Gib ein Konzept frei. Bekomme gemergte Pull Requests.' },
 ]
 
 for (const { locale, heading } of pages) {
@@ -47,11 +47,28 @@ for (const { locale, heading } of pages) {
       await expect(page.getByRole('banner')).toBeVisible()
       await expect(page.getByRole('main')).toBeVisible()
       await expect(page.getByRole('contentinfo')).toBeVisible()
-      // The workflow, the features, the setup, the comparison and the closing call to action.
-      await expect(page.getByRole('heading', { level: 2 })).toHaveCount(5)
+      // How it works, the workflow, the features, the setup, the comparison and the closing call
+      // to action.
+      await expect(page.getByRole('heading', { level: 2 })).toHaveCount(6)
       await expect(
         page.getByRole('listitem').filter({ has: page.getByRole('heading', { level: 3 }) }),
       ).not.toHaveCount(0)
+    })
+
+    test('shows the five steps from an idea and says what is planned', async ({ page }) => {
+      await page.goto(`/${locale}`)
+      const flow = page.locator('section[aria-labelledby="flow"]')
+      await expect(flow.getByRole('listitem')).toHaveCount(5)
+      await expect(flow.getByText(/Release/)).toContainText(locale === 'en-US' ? 'planned' : 'geplant')
+    })
+
+    test('names the two subscriptions that work and claims no open source', async ({ page }) => {
+      await page.goto(`/${locale}`)
+      const hero = page.locator('section.hero')
+      await expect(hero).toContainText('Claude')
+      await expect(hero).toContainText('Codex')
+      await expect(hero).not.toContainText('Antigravity')
+      await expect(page.locator('body')).not.toContainText(/open source/i)
     })
 
     test('has the head of a page that search engines read', async ({ page }) => {

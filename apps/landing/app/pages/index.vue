@@ -27,6 +27,7 @@ useHead(() =>
 <template>
   <div>
     <HeroSection />
+    <FlowSection />
     <WorkflowSection />
     <FeaturesSection />
     <SetupSection />

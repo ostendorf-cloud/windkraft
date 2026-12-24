@@ -3,7 +3,7 @@
 // `task landing:screenshots`: takes the pictures of the hero from the real web app.
 //
 // It starts the mock API of the browser tests of the app and the static build of the app, opens
-// the board in Chromium in both languages and both themes, and writes optimized WebP files into
+// the inbox in Chromium in both languages and both themes, and writes optimized WebP files into
 // public/screenshots. The files are committed. Run it again when the web app changes its look.
 //
 // The static build of the app must exist: the task builds it first.
@@ -26,34 +26,84 @@ const { E2E_API_PORT: apiPort, E2E_APP_PORT: appPort } = ports(['E2E_API_PORT', 
 const apiOrigin = `http://127.0.0.1:${apiPort}`
 const appOrigin = `http://127.0.0.1:${appPort}`
 // The clock stands still, so a relative time reads the same on every run.
-const now = new Date('2026-12-17T10:00:00Z')
+const now = new Date('2026-12-19T10:00:00Z')
+// The app is laid out in a window that is 1.5 times the picture in each direction and scaled down,
+// so the approval form and the concept below it are both in the picture.
+const layout = 1.5
 
-// The picture shows the task list with the first task open. The mock API holds test data for the
-// browser tests of the app, among it text that provokes the sanitizer. Two answers are replaced
-// here, so the picture shows a plain task. Every other answer is the mock as it is.
-const shownTask = '0192f0a0-0000-7000-8000-000000000101'
-const shownDescriptions: Record<string, string> = {
-  'en-US':
-    'The order list returns every order at once. Add cursor pagination to the list endpoint.\n\n' +
-    '- A cursor instead of an offset\n- A page size of 50\n- Update the client',
-  'de-DE':
-    'Die Bestellliste liefert alle Bestellungen auf einmal. Baue Cursor-Paginierung in den Endpunkt ein.\n\n' +
-    '- Ein Cursor statt eines Offsets\n- Eine Seitengröße von 50\n- Den Client anpassen',
+// The picture shows the inbox with a concept that waits for approval. The mock API holds test
+// data for the browser tests of the app, and its task in this state is a plan approval. The answers
+// for that task are replaced here by an invented concept of the built-in workflow Concept. Every
+// other answer is the mock as it is.
+const shownTask = '0192f0a0-0000-7000-8000-000000000103'
+// The ID of the workflow Concept in the mock API.
+const conceptWorkflow = '0192f0a0-0000-7000-8000-000000000021'
+const concepts: Record<string, { title: string; description: string; instruction: string }> = {
+  'en-US': {
+    title: 'Export orders as CSV',
+    description:
+      '**Goal** Staff of the shop download their orders as a CSV file.\n\n' +
+      '**Acceptance criteria**\n\n' +
+      '- The order list has a button that exports the filtered orders\n' +
+      '- One row for each order, with number, date, status and total\n\n' +
+      '**Out of scope** Excel files, scheduled exports\n\n' +
+      '**Cost** Two build tasks, no new service\n\n' +
+      '**Projects** shop-api\n\n' +
+      '**Assumptions** UTF-8, comma as the separator',
+    instruction: 'Approve the concept, or reject it with a comment.',
+  },
+  'de-DE': {
+    title: 'Bestellungen als CSV exportieren',
+    description:
+      '**Ziel** Mitarbeitende des Shops laden ihre Bestellungen als CSV-Datei herunter.\n\n' +
+      '**Akzeptanzkriterien**\n\n' +
+      '- Die Bestellliste hat einen Knopf, der die gefilterten Bestellungen exportiert\n' +
+      '- Eine Zeile je Bestellung, mit Nummer, Datum, Status und Summe\n\n' +
+      '**Nicht Teil davon** Excel-Dateien, geplante Exporte\n\n' +
+      '**Kosten** Zwei Bauaufgaben, kein neuer Dienst\n\n' +
+      '**Projekte** shop-api\n\n' +
+      '**Annahmen** UTF-8, Komma als Trennzeichen',
+    instruction: 'Gib das Konzept frei oder lehne es mit einem Kommentar ab.',
+  },
 }
-// The system comments with a code the app knows.
-const shownComments = new Set(['usage_limit', 'run_repeated', 'step_changed'])
+const conceptSteps = [
+  { key: 'research', name: 'Research', type: 'agent', outcomes: [] },
+  { key: 'answers', name: 'Answers', type: 'human', outcomes: [] },
+  { key: 'concept', name: 'Concept', type: 'agent', outcomes: [] },
+  {
+    key: 'concept_approval',
+    name: 'Concept approval',
+    type: 'human',
+    human: { kind: 'approval', skip_without_questions: false, person_only: true },
+    outcomes: [],
+  },
+].map((step) => ({ skip_for_user_tasks: false, ...step }))
+
+type Task = { id: string; pending_request?: object }
 
 async function showcase(context: BrowserContext, locale: string) {
+  const { title, description, instruction } = concepts[locale]!
+  const concept = { title, workflow_id: conceptWorkflow, step_key: 'concept_approval' }
   await context.route(`${apiOrigin}/v1/tasks/${shownTask}`, async (route) => {
     const response = await route.fetch()
-    const task = (await response.json()) as Record<string, unknown>
-    await route.fulfill({ response, json: { ...task, description: shownDescriptions[locale] } })
+    const task = (await response.json()) as Task
+    const pending_request = { ...task.pending_request, instruction }
+    await route.fulfill({ response, json: { ...task, ...concept, description, pending_request } })
   })
-  await context.route(new RegExp(`${apiOrigin}/v1/tasks/${shownTask}/comments`), async (route) => {
+  await context.route(new RegExp(`${apiOrigin}/v1/inbox(\\?|$)`), async (route) => {
     const response = await route.fetch()
-    const page = (await response.json()) as { items: { code?: string }[] }
-    const items = page.items.filter((item) => item.code && shownComments.has(item.code))
-    await route.fulfill({ response, json: { ...page, items } })
+    const inbox = (await response.json()) as { items: { id: string; task: Task | null }[] }
+    const items = inbox.items.map((item) =>
+      item.id === shownTask ? { ...item, task: { ...item.task, ...concept } } : item,
+    )
+    await route.fulfill({ response, json: { ...inbox, items } })
+  })
+  await context.route(`${apiOrigin}/v1/workflows/${conceptWorkflow}/revisions/*`, async (route) => {
+    await route.fulfill({
+      // The answer of another origin needs the headers that let the app read it.
+      headers: { 'access-control-allow-origin': appOrigin, 'access-control-allow-credentials': 'true' },
+      json: { workflow_id: conceptWorkflow, number: 1, name: 'Concept', rules: '', steps: conceptSteps },
+    })
   })
 }
 
@@ -90,7 +140,7 @@ try {
     for (const locale of locales) {
       for (const theme of themes) {
         const context = await browser.newContext({
-          viewport: { width: shotWidth, height: shotHeight },
+          viewport: { width: shotWidth * layout, height: shotHeight * layout },
           deviceScaleFactor: Math.max(...shotScales),
           colorScheme: theme,
           locale,
@@ -100,9 +150,9 @@ try {
         await showcase(context, locale)
         const page = await context.newPage()
         await page.clock.setFixedTime(now)
-        await page.goto(`${appOrigin}/${locale}/tasks?task=${shownTask}`, { waitUntil: 'networkidle' })
-        // The board has columns with tasks in them. Wait for a card, then for the fonts.
-        await page.getByText('Add cursor pagination').first().waitFor()
+        await page.goto(`${appOrigin}/${locale}/inbox?task=${shownTask}`, { waitUntil: 'networkidle' })
+        // Wait for the concept in the open task, then for the fonts.
+        await page.getByText(concepts[locale]!.title).first().waitFor()
         await page.evaluate(() => document.fonts.ready)
         const picture = await page.screenshot({ type: 'png' })
         await context.close()

@@ -3,8 +3,8 @@
     "name": "windkraft"
   },
   "meta": {
-    "title": "windkraft: Coding-Agenten, die deine Aufgaben abarbeiten",
-    "description": "windkraft führt jede Aufgabe durch einen Workflow aus Agenten-, Personen- und Prüfschritten, von der Recherche bis zum gemergten Pull Request. Die Agenten laufen auf deinen eigenen Rechnern. Source available, selbst betrieben."
+    "title": "windkraft: von der Idee zu gemergten Pull Requests",
+    "description": "Nenne eine Idee und gib ein Konzept frei. Coding-Agenten auf deinen Rechnern planen, bauen, prüfen und mergen sie, mit deinen Abos von Claude und Codex. Source available, selbst betrieben."
   },
   "a11y": {
     "skip": "Zum Inhalt springen"
@@ -38,22 +38,47 @@
   },
   "hero": {
     "badge": "Frühe Entwicklung, source available",
-    "title": "Coding-Agenten arbeiten deine Aufgaben ab. Du gibst frei, wo du willst.",
-    "lead": "windkraft führt jede Aufgabe durch einen Workflow aus Agenten-, Personen- und Prüfschritten, von der Recherche bis zum gemergten Pull Request. Die Agenten laufen auf deinen eigenen Rechnern, mit deinen eigenen Logins.",
+    "title": "Nenne eine Idee. Gib ein Konzept frei. Bekomme gemergte Pull Requests.",
+    "lead": "windkraft fragt, was nur du entscheiden kannst, und schreibt ein Konzept mit Akzeptanzkriterien. Nach deiner Freigabe planen, bauen, prüfen und mergen Coding-Agenten die Arbeit auf deinen eigenen Rechnern, mit den Abos von Claude und Codex, die du schon hast.",
     "start": "Erste Schritte",
     "compare": "Tools vergleichen",
     "source": "Auf GitHub ansehen",
-    "factSteps": "Schrittarten",
-    "factRepository": "Repository je Projekt",
     "factLogins": "deiner Agenten-Logins gespeichert",
     "note": "Ein gehosteter Dienst ist geplant. Kommt später.",
     "windowTitle": "Die Web-App",
-    "pictureAlt": "Die Aufgabenliste der windkraft-Web-App. Eine Aufgabe ist geöffnet und zeigt ihren Status, die Schritte ihres Workflows, ihre Beschreibung und ihre Kommentare."
+    "pictureAlt": "Der Posteingang der windkraft-Web-App. Ein Konzept für einen CSV-Export von Bestellungen ist geöffnet, mit Ziel, Akzeptanzkriterien und den Knöpfen zum Freigeben oder Ablehnen.",
+    "factApproval": "Freigabe je Konzept"
+  },
+  "flow": {
+    "eyebrow": "So läuft es",
+    "title": "Von deiner Idee zu gemergten Pull Requests",
+    "intro": "Du nennst die Idee und gibst das Konzept frei. Agenten übernehmen die Schritte dazwischen und danach.",
+    "idea": {
+      "title": "Du nennst eine Idee",
+      "text": "Du schreibst sie in den Chat. Der Orchestrator, aus, bis du ihn einschaltest, legt daraus eine Konzept-Aufgabe an."
+    },
+    "ask": {
+      "title": "Es liest und fragt",
+      "text": "Ein Agent liest deinen Code, AGENTS.md und Entscheidungsdokumente. Seine Fragen kommen in einer Runde, jede mit einer Empfehlung."
+    },
+    "approve": {
+      "title": "Du gibst das Konzept frei",
+      "text": "Es enthält das Ziel, Akzeptanzkriterien, was nicht dazugehört und die Kosten. Nur eine Person kann es freigeben, auch am Telefon. Mit Web Push bekommst du eine Benachrichtigung."
+    },
+    "build": {
+      "title": "Agenten bauen es",
+      "text": "Der Orchestrator legt die Bauaufgaben an und gibt ihre Pläne in den Grenzen frei, die du setzt. Einen Plan mit einer Entscheidung über Umfang oder Kosten reicht er an dich weiter."
+    },
+    "merge": {
+      "title": "Es wird geprüft und gemergt",
+      "text": "Vor dem Merge laufen ein Review, eine Sicherheitsprüfung und die CI. Eine Einstellung hält beide Prüfungen von der Modellfamilie fern, die die Änderung geschrieben hat."
+    },
+    "planned": "Release, Deployment und eine Prüfung der laufenden Funktion sind geplant. Heute endet der Ablauf beim gemergten Pull Request."
   },
   "workflow": {
     "eyebrow": "Der Standard-Workflow",
-    "title": "Von der Aufgabe zum gemergten Pull Request",
-    "intro": "Dieser Workflow kommt mit jedem Release. Passe ihn in der Web-App an und mache daraus deinen eigenen.",
+    "title": "Was jede Bauaufgabe durchläuft",
+    "intro": "Jede Bauaufgabe und jede einzelne Aufgabe, die du selbst anlegst, durchläuft diese Schritte. Der Workflow kommt mit jedem Release. Passe ihn in der Web-App an und mache daraus deinen eigenen.",
     "research": "Recherche",
     "answers": "Antworten",
     "plan": "Plan",
@@ -70,7 +95,7 @@
     "typeQueue": "Warteschlangenschritt",
     "typeCheck": "Prüfschritt",
     "stopsTitle": "Wo er auf dich wartet",
-    "stopsText": "Bei Antworten, wenn der Agent Fragen hat, und bei Plan freigeben. Danach laufen Review, Sicherheitsprüfung, CI und Merge ohne dich.",
+    "stopsText": "Bei Antworten, wenn der Agent Fragen hat, und bei Plan freigeben. Danach laufen Review, Sicherheitsprüfung, CI und Merge ohne dich. Ist der Orchestrator an, antwortet und genehmigt er in deinen Grenzen.",
     "mergeTitle": "Er mergt selbst",
     "mergeText": "Der letzte Schritt mergt den Pull Request, sobald die CI grün ist. Ersetze ihn durch einen Schritt, der auf deinen Merge wartet, oder entferne ihn. Mit einer GitHub App warten Merges, solange der Standard-Branch rot ist.",
     "triageTitle": "Zwei Schritte mehr für Agenten-Aufgaben",
@@ -86,7 +111,7 @@
     },
     "workflows": {
       "title": "Eigene Schritte",
-      "text": "Ein Workflow ist eine geordnete Liste aus Agenten-, Personen-, Prüf- und Warteschlangenschritten. Der Standard-Workflow kommt mit jedem Release. Passe ihn in der Web-App an und mache daraus deinen eigenen."
+      "text": "Ein Workflow ist eine geordnete Liste aus Agenten-, Personen-, Prüf- und Warteschlangenschritten. Der Standard-Workflow und die Regeln seiner Schritte kommen mit dem Release. Deine Konventionen bleiben in deinem Repository, zum Beispiel in AGENTS.md, oder in Agent-Plugins. Passe den Workflow in der Web-App an, um seine Schritte zu ändern."
     },
     "runners": {
       "title": "Agenten laufen auf deinen Hosts",
@@ -94,15 +119,15 @@
     },
     "inbox": {
       "title": "Ein Posteingang für alles, was dich braucht",
-      "text": "Fragen, Plan-Freigaben und Aufgaben, die Aufmerksamkeit brauchen, warten dort. Mit einem Orchestrator steht in deiner Liste nur, was eine Person braucht, und nur was wichtig oder dringend ist, sendet einen Push. Reagiert der Orchestrator nicht, kommen seine Einträge zu dir. Du gibst frei, antwortest oder schickst eine Aufgabe zurück. Mit Web Push erreicht eine Frage dein Telefon, und Ruhezeiten halten sie zurück. Neue Issues aus GitHub oder Linear starten nach einer Regel eine Aufgabe oder warten auf dich. Zu einer Aufgabe kannst du vorher mehrere Modelle fragen. Sind die Modelle festgelegt, bekommt jedes Konzept ihre Sicht von selbst."
+      "text": "Fragen, Freigaben und Aufgaben, die Aufmerksamkeit brauchen, warten dort. Ist der Orchestrator an, steht in deiner Liste nur, was eine Person braucht. Mit Web Push schickt eine wartende Konzept-Freigabe eine Benachrichtigung an dein Telefon."
     },
     "terminal": {
       "title": "Eine Sitzung live ansehen",
       "text": "Der Browser zeigt das Terminal einer laufenden Agenten-Sitzung. Es ist schreibgeschützt, du kannst den Agenten also nicht stören."
     },
-    "triage": {
-      "title": "Triage für Aufgaben von Agenten",
-      "text": "Im Standard-Workflow beurteilt ein Agent eine solche Aufgabe, und du gibst sie frei, bevor sie läuft. Agenten können auch Änderungen an windkraft selbst vorschlagen. Jeder Vorschlag wird zu einer Aufgabe. Eine Wiederholung wird geschlossen und beim Original gezählt."
+    "usage": {
+      "title": "Verbrauch und Limits",
+      "text": "Eingabe-, Ausgabe- und Cache-Tokens je Modell, Projekt und Konto und was von den Fünf-Stunden- und Wochenlimits übrig ist, die ein Programm meldet. Die Kosten sind eine Schätzung zum Listenpreis, und Codex meldet keine."
     },
     "scheduler": {
       "title": "Prioritäten und Limits",
@@ -120,7 +145,7 @@
     "helmSecrets": "Lege die Secrets an. Das Chart hält nie einen geheimen Wert.",
     "helmValues": "Schreibe die Values-Datei.",
     "helmInstall": "Installiere eine veröffentlichte Version aus der OCI-Registry.",
-    "runnerNeeds": "Ein Runner ist ein Programm auf dem Host, auf dem die Agenten arbeiten. Der Host braucht git mit einer Identität, ein angemeldetes gh und ein angemeldetes Agentenprogramm: standardmäßig Claude Code, sonst Codex, Antigravity oder OpenCode. Registriere den Runner in der Web-App und kopiere seinen Token. Die App zeigt ihn nur einmal.",
+    "runnerNeeds": "Ein Runner ist ein Programm auf dem Host, auf dem die Agenten arbeiten. Der Host braucht git mit einer Identität, ein angemeldetes gh und ein angemeldetes Agentenprogramm: standardmäßig Claude Code, sonst Codex. Registriere den Runner in der Web-App und kopiere seinen Token. Die App zeigt ihn nur einmal.",
     "runnerToken": "Speichere den Token in einer Datei, die nur der Runner-Benutzer lesen kann. Führe den zweiten Befehl aus, füge den Token ein und drücke Ctrl-D.",
     "runnerStart": "Prüfe den Host und starte dann den Runner.",
     "brewNeeds": "Homebrew installiert den Runner ab Version 0.1.0 unter Linux und macOS. Der Host braucht dasselbe wie für die Runner-Binary: git mit einer Identität, ein angemeldetes gh und ein angemeldetes Agentenprogramm, standardmäßig Claude Code. Das Programm heißt windkraft-runner.",

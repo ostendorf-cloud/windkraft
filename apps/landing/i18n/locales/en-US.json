@@ -3,8 +3,8 @@
     "name": "windkraft"
   },
   "meta": {
-    "title": "windkraft: coding agents that work through your tasks",
-    "description": "windkraft moves each task through a workflow of agent, person and check steps, from research to a merged pull request. Agents run on your own machines. Source available, self-hosted."
+    "title": "windkraft: from an idea to merged pull requests",
+    "description": "State an idea and approve one concept. Coding agents on your own machines plan, build, review and merge it, with your Claude and Codex subscriptions. Source available, self-hosted."
   },
   "a11y": {
     "skip": "Skip to the content"
@@ -38,22 +38,47 @@
   },
   "hero": {
     "badge": "Early development, source available",
-    "title": "Coding agents work through your tasks. You approve where you choose.",
-    "lead": "windkraft moves each task through a workflow of agent, person and check steps, from research to a merged pull request. The agents run on your own machines, with your own logins.",
+    "title": "State an idea. Approve one concept. Get merged pull requests.",
+    "lead": "windkraft asks what only you can decide and writes a concept with acceptance criteria. After your approval, coding agents plan, build, review and merge the work on your own machines, with the Claude and Codex subscriptions you already have.",
     "start": "Get started",
     "compare": "Compare tools",
     "source": "View on GitHub",
-    "factSteps": "step types",
-    "factRepository": "repository per project",
     "factLogins": "of your agent logins stored",
     "note": "A hosted service is planned. Coming later.",
     "windowTitle": "The web app",
-    "pictureAlt": "The task list of the windkraft web app. One task is open and shows its state, the steps of its workflow, its description and its comments."
+    "pictureAlt": "The inbox of the windkraft web app. A concept for a CSV export of orders is open with its goal, its acceptance criteria and the buttons to approve or reject it.",
+    "factApproval": "approval per concept"
+  },
+  "flow": {
+    "eyebrow": "How it works",
+    "title": "From your idea to merged pull requests",
+    "intro": "You state the idea and approve the concept. Agents do the steps between and after.",
+    "idea": {
+      "title": "You state an idea",
+      "text": "You write it in the chat. The orchestrator, off until you switch it on, makes a concept task of it."
+    },
+    "ask": {
+      "title": "It reads and asks",
+      "text": "An agent reads your code, AGENTS.md and decision records. Its questions come in one round, with a recommendation each."
+    },
+    "approve": {
+      "title": "You approve the concept",
+      "text": "It holds the goal, acceptance criteria, what is out of scope and the cost. Only a person can approve it, on the phone too. With web push on, you get a notification."
+    },
+    "build": {
+      "title": "Agents build it",
+      "text": "The orchestrator creates the build tasks and approves their plans within limits you set. It passes a plan with a decision about scope or cost on to you."
+    },
+    "merge": {
+      "title": "It is checked and merged",
+      "text": "A review, a security review and CI run before the merge. A setting keeps both reviews off the model family that wrote the change."
+    },
+    "planned": "Release, deployment and a check of the live function are planned. Today the flow ends at the merged pull request."
   },
   "workflow": {
     "eyebrow": "The default workflow",
-    "title": "From a task to a merged pull request",
-    "intro": "This workflow comes with every release. Customize it in the web app to make your own.",
+    "title": "What each build task runs through",
+    "intro": "Each build task, and each single task you create yourself, runs through these steps. The workflow comes with every release. Customize it in the web app to make your own.",
     "research": "Research",
     "answers": "Answers",
     "plan": "Plan",
@@ -70,7 +95,7 @@
     "typeQueue": "Queue step",
     "typeCheck": "Check step",
     "stopsTitle": "Where it stops for you",
-    "stopsText": "At Answers, when the agent has questions, and at Plan approval. After that, review, security review, CI and merge run without you.",
+    "stopsText": "At Answers, when the agent has questions, and at Plan approval. After that, review, security review, CI and merge run without you. With the orchestrator on, it answers and approves within your limits.",
     "mergeTitle": "It merges by itself",
     "mergeText": "The last step merges the pull request after CI passed. Replace it with a step that waits for your merge, or remove it. With a GitHub App, merges wait while the default branch is red.",
     "triageTitle": "Two more steps for agent tasks",
@@ -86,7 +111,7 @@
     },
     "workflows": {
       "title": "Your own steps",
-      "text": "A workflow is an ordered list of agent, person, check and queue steps. The default workflow comes with every release. Customize it in the web app to make your own."
+      "text": "A workflow is an ordered list of agent, person, check and queue steps. The default workflow and the rules of its steps come with the release. Your conventions stay in your repository, for example in AGENTS.md, or in agent plugins. Customize the workflow in the web app to change its steps."
     },
     "runners": {
       "title": "Agents run on your hosts",
@@ -94,15 +119,15 @@
     },
     "inbox": {
       "title": "One inbox for what needs you",
-      "text": "Questions, plan approvals and tasks that need attention wait there. With an orchestrator, only what needs a person stands in your list, and only what is important or urgent sends a push. When the orchestrator does not react, its items come to you. You approve, answer or send a task back. With web push on, a question reaches your phone, and quiet hours hold it back. New issues from GitHub or Linear can start a task by a rule, or wait for you. On a task you can ask several models for their view first. Once you set the models, each concept gets their view by itself."
+      "text": "Questions, approvals and tasks that need attention wait there. With the orchestrator on, your list holds only what needs a person. With web push on, a waiting concept approval sends a push to your phone."
     },
     "terminal": {
       "title": "Watch a session live",
       "text": "The browser shows the terminal of a running agent session. It is read-only, so you cannot disturb the agent."
     },
-    "triage": {
-      "title": "Triage for tasks that agents create",
-      "text": "In the default workflow an agent judges such a task and you approve it before it runs. Agents can also suggest changes to windkraft itself. Each suggestion becomes a task. A repeat is closed and counted on the original."
+    "usage": {
+      "title": "Usage and limits",
+      "text": "Tokens in, out and cache for each model, project and account, and what is left of the five hour and weekly limits a program reports. The cost is an estimate at list price, and Codex reports none."
     },
     "scheduler": {
       "title": "Priorities and limits",
@@ -120,7 +145,7 @@
     "helmSecrets": "Create the Secrets. The chart never holds a secret value.",
     "helmValues": "Write the values file.",
     "helmInstall": "Install a released version from the OCI registry.",
-    "runnerNeeds": "A runner is a program on the host where agents work. The host needs git with an identity, a logged-in gh and a logged-in agent program: Claude Code by default, or Codex, Antigravity or OpenCode. Register the runner in the web app and copy its token. The app shows it once.",
+    "runnerNeeds": "A runner is a program on the host where agents work. The host needs git with an identity, a logged-in gh and a logged-in agent program: Claude Code by default, or Codex. Register the runner in the web app and copy its token. The app shows it once.",
     "runnerToken": "Save the token in a file that only the runner user can read. Run the second command, paste the token, then press Ctrl-D.",
     "runnerStart": "Check the host, then start the runner.",
     "brewNeeds": "Homebrew installs the runner on Linux and macOS from version 0.1.0 on. The host needs the same things as for the runner binary: git with an identity, a logged-in gh and a logged-in agent program, Claude Code by default. The program is called windkraft-runner.",
