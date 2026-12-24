@@ -7,8 +7,9 @@ license: Elastic-2.0
 # windkraft
 
 - Install from the release archive or the package named in the windkraft documentation. Check with `windkraft version`.
-- Set the server with `WINDKRAFT_SERVER` or `--server`. Use https, except for loopback.
-- Give the token as a file with mode 600 in `WINDKRAFT_TOKEN_FILE` or `--token-file`, or in `WINDKRAFT_TOKEN`. The windkraft documentation says how to create one.
+- Settings come from `--server` and `--token-file`, the environment or a context. Check with `windkraft context show`. Use https, except for loopback.
+- Set the server with `WINDKRAFT_SERVER` or `--server`.
+- Give the token as a file with mode 600 in `WINDKRAFT_TOKEN_FILE` or `--token-file`, or in `WINDKRAFT_TOKEN`. `windkraft context create <name> --server <url>` stores it for later calls. The windkraft documentation says how to create one.
 - Find subcommands and flags with `windkraft --help` and `windkraft <command> --help`. Do not rely on memory: the command grows.
 - Read with `--output json`. Exit codes: 0 ok, 1 error, 2 usage.
 
