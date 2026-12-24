@@ -64,11 +64,12 @@ export function budgetsWith(
 }
 
 /** Why the runner takes no run at all. */
-export type RunnerMissing = 'disabled' | 'disconnected' | 'notReady' | 'refused'
+export type RunnerMissing = 'disabled' | 'outsideHours' | 'disconnected' | 'notReady' | 'refused'
 
 export function runnerMissing(runner: Runner, now: number = Date.now()): RunnerMissing[] {
   const out: RunnerMissing[] = []
   if (!runner.enabled) out.push('disabled')
+  else if (runner.outside_hours_until) out.push('outsideHours')
   if (!runner.connected) out.push('disconnected')
   if (runner.not_ready) out.push('notReady')
   if (runner.refused && new Date(runner.refused.until).getTime() > now) out.push('refused')

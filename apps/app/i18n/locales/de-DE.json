@@ -409,7 +409,7 @@
     "createdBySystem": "Von windkraft angelegt",
     "keptOnRunner": "{runner} hat den letzten Lauf nicht gestartet und gibt seinen Agenten keinen Lesezugriff. Die Aufgabe wechselt nicht von selbst zu einem Runner mit Lesezugriff. Du kannst sie zu einem anderen Runner verschieben.",
     "runnerPaused": {
-      "text": "Die Aufgabe wartet auf einen pausierten Runner. Sie geht weiter, wenn der Runner fortgesetzt wird.",
+      "text": "Die Aufgabe wartet auf einen Runner, der pausiert oder außerhalb seiner Zeiten ist. Sie geht weiter, wenn er fortgesetzt wird oder seine Zeiten beginnen.",
       "link": "Runner öffnen"
     },
     "hold": {
@@ -593,7 +593,8 @@
       "disconnected": "Nicht verbunden",
       "notReady": "Nicht bereit",
       "pausing": "Wird pausiert",
-      "paused": "Pausiert"
+      "paused": "Pausiert",
+      "outsideHours": "Außerhalb der Zeiten"
     },
     "lastSeen": "Zuletzt gesehen {time}",
     "empty": {
@@ -639,12 +640,19 @@
       "count": "{text} ({count}-mal)"
     },
     "details": {
-      "uptime": "Laufzeit {time}"
+      "uptime": "Laufzeit {time}",
+      "hours": "Nimmt zu diesen Zeiten Arbeit an ({zone}):"
     },
     "pause": {
       "runsLeft": "Wird pausiert, noch {count} Lauf | Wird pausiert, noch {count} Läufe",
       "checksLeft": "Wird pausiert, noch {count} Prüfung | Wird pausiert, noch {count} Prüfungen",
       "done": "Pausiert: Die Maschine kann ausgeschaltet werden"
+    },
+    "outside": {
+      "runsLeft": "{count} Lauf läuft noch. | {count} Läufe laufen noch.",
+      "checksLeft": "{count} Prüfung läuft noch. | {count} Prüfungen laufen noch.",
+      "done": "Die Maschine kann ausgeschaltet werden.",
+      "again": "Nimmt wieder Arbeit an: {time}."
     }
   },
   "hosts": {
@@ -1199,7 +1207,7 @@
     "edit": {
       "button": "Bearbeiten",
       "title": "Runner bearbeiten",
-      "description": "Ändere Name, Runner-Priorität oder Plätze. Ein pausierter Runner führt seine laufenden Läufe zu Ende und nimmt keine neue Arbeit an.",
+      "description": "Ändere Name, Runner-Priorität, Plätze oder Zeiten. Ein pausierter Runner führt seine laufenden Läufe zu Ende und nimmt keine neue Arbeit an.",
       "submit": "Speichern",
       "done": "Runner gespeichert"
     },
@@ -1312,6 +1320,18 @@
     "resume": {
       "button": "Fortsetzen",
       "done": "Runner fortgesetzt"
+    },
+    "hours": {
+      "title": "Zeiten",
+      "switch": "Nur zu bestimmten Zeiten",
+      "hint": "Außerhalb dieser Zeiten startet kein neuer Lauf und keine neue Prüfung, laufende Arbeit wird fertig. 00:00 bis 00:00 ist der ganze Tag. Ein Ende vor dem Beginn liegt am nächsten Tag.",
+      "days": "Wochentage",
+      "from": "Beginn",
+      "to": "Ende",
+      "add": "Zeiten hinzufügen",
+      "remove": "Zeiten {number} entfernen",
+      "zone": "Zeitzone",
+      "zoneHint": "Ein IANA-Name, zum Beispiel Europe/Berlin."
     }
   },
   "host": {
@@ -1496,7 +1516,8 @@
         "api_without_budget": "Gib dem Konto ein Tages- oder ein Monatsbudget.",
         "limit_pause": "Das Konto pausiert nach einem Nutzungslimit. Läufe starten wieder, wenn die Pause endet.",
         "budget_spent": "Das Konto hat sein Budget verbraucht. Erhöhe das Budget in den Einstellungen oder warte auf den nächsten Tag oder Monat.",
-        "below_reserve": "Das Konto hat seine Reserve erreicht. Warte, bis das Limit zurückgesetzt wird, oder senke die Reserve auf der Seite Anbieter."
+        "below_reserve": "Das Konto hat seine Reserve erreicht. Warte, bis das Limit zurückgesetzt wird, oder senke die Reserve auf der Seite Anbieter.",
+        "outsideHours": "Der Runner ist außerhalb seiner Zeiten. Er nimmt wieder Arbeit an: {time}."
       },
       "account": {
         "label": "Konto für {program}",
@@ -2999,7 +3020,7 @@
       "no_account": "Kein Konto kann es ausführen.",
       "repository_not_allowed": "Kein Runner darf an diesem Repository arbeiten.",
       "no_runner": "Kein Runner hat es rechtzeitig übernommen.",
-      "runner_paused": "Der Runner, der es ausführen könnte, ist pausiert.",
+      "runner_paused": "Der Runner, der es ausführen könnte, ist pausiert oder außerhalb seiner Zeiten.",
       "failed": "Sein Lauf ist fehlgeschlagen.",
       "stopped": "Sein Lauf wurde gestoppt."
     },

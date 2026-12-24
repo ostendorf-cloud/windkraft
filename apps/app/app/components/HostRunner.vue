@@ -190,6 +190,13 @@ async function copy(text: string) {
               t('host.runner.enable')
             }}</UiButton>
           </template>
+          <template v-else-if="reason === 'outsideHours'">
+            <p>
+              {{
+                t('host.runner.missing.outsideHours', { time: format.dayTime(runner.outside_hours_until) })
+              }}
+            </p>
+          </template>
           <template v-else-if="reason === 'notReady' && runner.not_ready">
             <p class="text-destructive">
               {{

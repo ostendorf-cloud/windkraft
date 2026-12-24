@@ -2,8 +2,8 @@
 <script setup lang="ts">
 import type { Schemas } from '@windkraft/api-client'
 
-// Create or edit a runner: name, runner priority and the slots per agent type. A created runner
-// reports its token to the parent, which shows it once.
+// Create or edit a runner: name, runner priority, the slots per agent type and the hours. A created
+// runner reports its token to the parent, which shows it once.
 const props = defineProps<{ runner?: Schemas['Runner'] }>()
 const open = defineModel<boolean>('open', { required: true })
 const emit = defineEmits<{ created: [token: string] }>()
@@ -14,7 +14,7 @@ const mutations = useAdminMutations()
 const dialog = ref<{ focusInvalid: () => void } | null>(null)
 
 function blank(): RunnerValues {
-  return props.runner
+  const out = props.runner
     ? runnerValues(props.runner)
     : {
         name: '',
@@ -23,6 +23,7 @@ function blank(): RunnerValues {
         readAccess: true,
         slots: emptySlots(),
       }
+  return { ...out, hours: hoursValues(props.runner?.hours) }
 }
 
 const values = ref<RunnerValues>(blank())
@@ -128,6 +129,7 @@ async function submit() {
           @update:model-value="values.slots[field.key] = $event"
         />
       </UiFieldSet>
+      <RunnerHoursField v-model="values.hours!" :errors="errors" />
     </UiFieldGroup>
   </FormDialog>
 </template>

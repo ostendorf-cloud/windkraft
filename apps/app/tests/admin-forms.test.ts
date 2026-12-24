@@ -14,6 +14,7 @@ import {
   runnerChanges,
   validateProvider,
   runnerBody,
+  type RunnerValues,
   runnerValues,
   settingsBody,
   storedSignInWarning,
@@ -22,6 +23,7 @@ import {
   validateRunner,
   type ProjectValues,
 } from '../app/utils/admin-forms'
+import { hoursValues } from '../app/utils/runner-hours'
 
 const project: ProjectValues = {
   name: ' shop-api ',
@@ -299,5 +301,43 @@ describe('storedSignInWarning', () => {
     ['claude', 'subscription'],
   ] as const)('does not warn for %s with %s', (provider, billing) => {
     expect(storedSignInWarning(provider, billing)).toBe(false)
+  })
+})
+
+describe('the hours of a runner', () => {
+  const values: RunnerValues = {
+    name: 'a',
+    priority: '0',
+    enabled: true,
+    readAccess: true,
+    slots: {},
+  }
+  const stored = { time_zone: 'UTC', windows: [{ days: ['mon' as const], from: '18:00', to: '23:00' }] }
+
+  it('proposes the zone of the browser and keeps a stored one', () => {
+    expect(hoursValues(null, 'Europe/Berlin')).toMatchObject({ on: false, timeZone: 'Europe/Berlin' })
+    expect(hoursValues(stored, 'Europe/Berlin')).toMatchObject({ on: true, timeZone: 'UTC' })
+  })
+
+  it('sends hours in the order of the week, null when off and nothing without the field', () => {
+    const hours = hoursValues(stored, 'UTC')
+    hours.windows[0]!.days = ['sun', 'mon']
+    expect(runnerBody({ ...values, hours }).hours).toEqual({
+      time_zone: 'UTC',
+      windows: [{ days: ['mon', 'sun'], from: '18:00', to: '23:00' }],
+    })
+    expect(runnerBody({ ...values, hours: { ...hours, on: false } }).hours).toBeNull()
+    expect(runnerBody(values)).not.toHaveProperty('hours')
+  })
+
+  it('names every field that is wrong, and none while the switch is off', () => {
+    const hours = { on: true, timeZone: ' ', windows: [{ days: [], from: '', to: '24:00' }] }
+    expect(Object.keys(validateRunner({ ...values, hours })).sort()).toEqual([
+      'hours.time_zone',
+      'hours.windows[0].days',
+      'hours.windows[0].from',
+      'hours.windows[0].to',
+    ])
+    expect(validateRunner({ ...values, hours: { ...hours, on: false } })).toEqual({})
   })
 })

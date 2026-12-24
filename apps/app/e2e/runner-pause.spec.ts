@@ -35,7 +35,8 @@ const cases = [
     runs: 'Pausing, 2 runs left',
     check: 'Pausing, 1 check left',
     done: 'Paused: the machine can be switched off',
-    notice: 'Waits for a paused runner. It continues when the runner is resumed.',
+    notice:
+      'Waits for a runner that is paused or outside its hours. It continues when the runner is resumed or its hours begin.',
     link: 'Open Runners',
   },
   {
@@ -48,7 +49,7 @@ const cases = [
     check: 'Wird pausiert, noch 1 Prüfung',
     done: 'Pausiert: Die Maschine kann ausgeschaltet werden',
     notice:
-      'Die Aufgabe wartet auf einen pausierten Runner. Sie geht weiter, wenn der Runner fortgesetzt wird.',
+      'Die Aufgabe wartet auf einen Runner, der pausiert oder außerhalb seiner Zeiten ist. Sie geht weiter, wenn er fortgesetzt wird oder seine Zeiten beginnen.',
     link: 'Runner öffnen',
   },
 ]

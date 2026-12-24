@@ -166,9 +166,11 @@ test('a summary that waited for a paused runner names the pause in both language
   ])
   await page.goto(`/en-US/tasks/${taskId(1)}`)
   const section = page.getByTestId('task-opinions')
-  await expect(section).toContainText('The runner that could run it is paused.')
+  await expect(section).toContainText('The runner that could run it is paused or outside its hours.')
   await page.goto(`/de-DE/tasks/${taskId(1)}`)
-  await expect(section).toContainText('Der Runner, der es ausführen könnte, ist pausiert.')
+  await expect(section).toContainText(
+    'Der Runner, der es ausführen könnte, ist pausiert oder außerhalb seiner Zeiten.',
+  )
 })
 
 test('a canceled round of the orchestrator says who asked, in both languages', async ({ page }) => {

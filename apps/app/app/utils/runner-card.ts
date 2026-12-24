@@ -15,19 +15,35 @@ export function hasLogin(agentType: AgentType): boolean {
   return agentType !== 'opencode'
 }
 
-/** What a paused runner still does: the key of its badge and of its sentence, and the count in it. */
+/**
+ * What a runner that takes no new work still does: the key of its badge and of its sentence, and the
+ * count in it. `until` is set for a runner outside its hours: when it takes work again.
+ */
 export interface PauseView {
-  badge: 'pausing' | 'paused'
+  badge: 'pausing' | 'paused' | 'outsideHours'
   text: 'runsLeft' | 'checksLeft' | 'done'
   count: number
+  until: string | null
 }
 
-/** `null` for a runner that is not paused. The server counts the work, so it also covers checks. */
-export function pauseView(runner: Pick<Runner, 'enabled' | 'live_runs' | 'live_checks'>): PauseView | null {
-  if (runner.enabled) return null
-  if (runner.live_runs > 0) return { badge: 'pausing', text: 'runsLeft', count: runner.live_runs }
-  if (runner.live_checks > 0) return { badge: 'pausing', text: 'checksLeft', count: runner.live_checks }
-  return { badge: 'paused', text: 'done', count: 0 }
+/**
+ * `null` for a runner that takes work. A pause by a person comes before the hours. The server counts
+ * the work, so it also covers checks.
+ */
+export function pauseView(
+  runner: Pick<Runner, 'enabled' | 'live_runs' | 'live_checks' | 'outside_hours_until'>,
+): PauseView | null {
+  const until = runner.enabled ? runner.outside_hours_until : null
+  if (runner.enabled && !until) return null
+  const view = (text: PauseView['text'], count: number): PauseView => ({
+    badge: until ? 'outsideHours' : count > 0 ? 'pausing' : 'paused',
+    text,
+    count,
+    until,
+  })
+  if (runner.live_runs > 0) return view('runsLeft', runner.live_runs)
+  if (runner.live_checks > 0) return view('checksLeft', runner.live_checks)
+  return view('done', 0)
 }
 
 /** The projects the runner gets no run of at `now`: a list that was read earlier may hold ended ones. */

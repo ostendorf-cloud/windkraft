@@ -179,16 +179,30 @@ describe('runnerMessages', () => {
 })
 
 describe('pauseView', () => {
-  const view = (enabled: boolean, live_runs: number, live_checks: number) =>
-    pauseView({ enabled, live_runs, live_checks })
+  const view = (
+    enabled: boolean,
+    live_runs: number,
+    live_checks: number,
+    outside_hours_until: string | null = null,
+  ) => pauseView({ enabled, live_runs, live_checks, outside_hours_until })
 
   it('shows nothing for a runner that is not paused', () => {
     expect(view(true, 2, 1)).toBeNull()
   })
 
   it('counts the runs first, then the checks, then says that nothing is left', () => {
-    expect(view(false, 2, 1)).toEqual({ badge: 'pausing', text: 'runsLeft', count: 2 })
-    expect(view(false, 0, 1)).toEqual({ badge: 'pausing', text: 'checksLeft', count: 1 })
-    expect(view(false, 0, 0)).toEqual({ badge: 'paused', text: 'done', count: 0 })
+    expect(view(false, 2, 1)).toEqual({ badge: 'pausing', text: 'runsLeft', count: 2, until: null })
+    expect(view(false, 0, 1)).toEqual({ badge: 'pausing', text: 'checksLeft', count: 1, until: null })
+    expect(view(false, 0, 0)).toEqual({ badge: 'paused', text: 'done', count: 0, until: null })
+  })
+
+  it('names the work left and the time of a runner outside its hours', () => {
+    const until = '2026-12-21T18:00:00Z'
+    expect(view(true, 1, 0, until)).toEqual({ badge: 'outsideHours', text: 'runsLeft', count: 1, until })
+    expect(view(true, 0, 0, until)).toEqual({ badge: 'outsideHours', text: 'done', count: 0, until })
+  })
+
+  it('shows a pause by a person before the hours', () => {
+    expect(view(false, 0, 0, '2026-12-21T18:00:00Z')).toMatchObject({ badge: 'paused', until: null })
   })
 })
