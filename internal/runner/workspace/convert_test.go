@@ -21,7 +21,11 @@ func TestPrepareConvertsTheWorktreeOfAnEarlierReleaseAndKeepsItsWork(t *testing.
 	h := newHost(t)
 	ws := h.workspace(t)
 	taskID := uuid.New()
-	old, _, head := oldLayout(t, h, ws, taskID)
+	old, worktree, head := oldLayout(t, h, ws, taskID)
+	// The converted worktree has the hooks of the repository.
+	if err := os.MkdirAll(filepath.Join(worktree, "hooks", "git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	marker := filepath.Join(t.TempDir(), "ran")
 	if err := os.WriteFile(filepath.Join(old, "hooks", "reference-transaction"), []byte("#!/bin/sh\necho ran >>'"+marker+"'\n"), 0o700); err != nil { //nolint:gosec // a hook must run to fail the test
 		t.Fatal(err)
@@ -41,6 +45,9 @@ func TestPrepareConvertsTheWorktreeOfAnEarlierReleaseAndKeepsItsWork(t *testing.
 	}
 	if status := h.git(t, p2.Worktree, "status", "--porcelain"); !strings.Contains(status, "README.md") || strings.Contains(status, "work.txt") {
 		t.Errorf("status = %q", status)
+	}
+	if got := hooksPath(t, h, p2.Worktree); got != "hooks/git" {
+		t.Errorf("core.hooksPath = %q, want hooks/git", got)
 	}
 	if _, err := os.Stat(old); !os.IsNotExist(err) {
 		t.Errorf("the shared clone is still there: %v", err)
