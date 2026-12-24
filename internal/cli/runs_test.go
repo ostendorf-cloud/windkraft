@@ -206,3 +206,58 @@ func TestAcknowledgeReturnsTheProblemText(t *testing.T) {
 		t.Errorf("AcknowledgeAllInboxDone error = %v", err)
 	}
 }
+
+func TestFindWalksPastPage100(t *testing.T) {
+	t.Parallel()
+	const last = 101
+	c, _ := newClient(t, func(w http.ResponseWriter, r *http.Request) {
+		page := 1
+		if s := r.URL.Query().Get("cursor"); s != "" {
+			page, _ = strconv.Atoi(s)
+		}
+		var next *string
+		if page < last {
+			s := strconv.Itoa(page + 1)
+			next = &s
+		}
+		switch r.URL.Path {
+		case "/v1/sessions":
+			run := gen.Run{Id: id(1)}
+			if page == last {
+				run.Id = id(2)
+			}
+			_ = json.NewEncoder(w).Encode(gen.SessionList{Items: []gen.Session{{Runs: []gen.Run{run}}}, NextCursor: next})
+		case "/v1/tasks":
+			_ = json.NewEncoder(w).Encode(gen.TaskList{Items: []gen.TaskSummary{{Id: id(3), Number: 1000 - page}}, NextCursor: next})
+		default:
+			_ = json.NewEncoder(w).Encode(gen.Task{Id: id(3), Number: 1000 - last})
+		}
+	})
+	if _, run, err := c.FindRun(t.Context(), id(2)); err != nil || run.Id != id(2) {
+		t.Errorf("FindRun = %v, %v", run.Id, err)
+	}
+	if task, err := c.FindTask(t.Context(), strconv.Itoa(1000-last)); err != nil || task.Number != 1000-last {
+		t.Errorf("FindTask = %d, %v", task.Number, err)
+	}
+}
+
+func TestFindStopsAtARepeatedCursor(t *testing.T) {
+	t.Parallel()
+	c, seen := newClient(t, func(w http.ResponseWriter, r *http.Request) {
+		next := "same"
+		if r.URL.Path == "/v1/sessions" {
+			_ = json.NewEncoder(w).Encode(gen.SessionList{Items: []gen.Session{{}}, NextCursor: &next})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(gen.TaskList{Items: []gen.TaskSummary{{Number: 1}}, NextCursor: &next})
+	})
+	if _, _, err := c.FindRun(t.Context(), id(2)); err == nil || !strings.Contains(err.Error(), "same page twice") {
+		t.Errorf("FindRun: %v", err)
+	}
+	if _, err := c.FindTask(t.Context(), "2"); err == nil || !strings.Contains(err.Error(), "same page twice") {
+		t.Errorf("FindTask: %v", err)
+	}
+	if len(seen()) != 4 {
+		t.Errorf("calls = %d, want 4", len(seen()))
+	}
+}

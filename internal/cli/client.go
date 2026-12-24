@@ -27,9 +27,10 @@ const (
 	maxResponse = 16 << 20
 	// pageSize is the page size the client asks for: the most the API allows.
 	pageSize = 200
-	// maxNumberPages bounds the search for a task by its number.
-	maxNumberPages = 100
 )
+
+// errSamePage ends a walk through a list that would never end.
+var errSamePage = errors.New("the server returned the same page twice, so the search is incomplete")
 
 // Client calls the API with an API token.
 type Client struct {
@@ -314,7 +315,7 @@ func (c *Client) FindTask(ctx context.Context, ref string) (gen.Task, error) {
 	}
 	filter := TaskFilter{Search: strconv.Itoa(number)}
 	cursor := ""
-	for range maxNumberPages {
+	for {
 		var page gen.TaskList
 		if err := c.do(ctx, http.MethodGet, "/tasks", filter.query(pageSize, cursor), nil, &page); err != nil {
 			return gen.Task{}, err
@@ -326,6 +327,9 @@ func (c *Client) FindTask(ctx context.Context, ref string) (gen.Task, error) {
 		}
 		if page.NextCursor == nil || *page.NextCursor == "" || len(page.Items) == 0 {
 			break
+		}
+		if *page.NextCursor == cursor {
+			return gen.Task{}, errSamePage
 		}
 		cursor = *page.NextCursor
 	}
