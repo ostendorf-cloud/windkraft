@@ -767,7 +767,7 @@ func TestADisabledRunnerStaysAndAsksAgain(t *testing.T) {
 	g.srv.waitFor("a heartbeat on a working connection", func() bool { return g.srv.heartbeats > 0 })
 }
 
-func TestReconnectsForeverWithBackoff(t *testing.T) {
+func TestReconnectsForever(t *testing.T) {
 	t.Parallel()
 	g := newRig(t)
 	g.srv.closeCode = 1011
@@ -777,6 +777,15 @@ func TestReconnectsForeverWithBackoff(t *testing.T) {
 	g.srv.closeCode = 0
 	g.srv.mu.Unlock()
 	g.srv.waitFor("a heartbeat on a working connection", func() bool { return g.srv.heartbeats > 0 })
+}
+
+// It takes one heartbeat and the 10 seconds a ping may stay without an answer.
+func TestLeavesASilentServer(t *testing.T) {
+	t.Parallel()
+	g := newRig(t)
+	g.srv.silent = true
+	g.start()
+	g.srv.waitConns(2)
 }
 
 func TestWrongTokenIsRetried(t *testing.T) {

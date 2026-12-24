@@ -77,6 +77,7 @@ type server struct {
 
 	mu       sync.Mutex
 	cond     chan struct{}
+	gone     chan struct{} // closed at the end of the test
 	conns    []*conn
 	received map[uuid.UUID][]byte // contiguous output per run
 	finished map[uuid.UUID][]wire.Finished
@@ -109,16 +110,19 @@ type server struct {
 	onOutput func(c *conn, run uuid.UUID, total int)
 	// closeCode closes every new connection right after the hello with this code, when not zero.
 	closeCode int
+	// silent makes the server stop reading after the welcome, so no ping gets an answer.
+	silent bool
 }
 
 func newServer(t *testing.T) *server {
 	t.Helper()
 	s := &server{
-		t: t, cond: make(chan struct{}),
+		t: t, cond: make(chan struct{}), gone: make(chan struct{}),
 		received: map[uuid.UUID][]byte{}, finished: map[uuid.UUID][]wire.Finished{}, started: map[uuid.UUID]int{}, refused: map[uuid.UUID][]wire.Refused{},
 	}
 	s.srv = httptest.NewServer(http.HandlerFunc(s.handle))
 	t.Cleanup(s.srv.Close)
+	t.Cleanup(func() { close(s.gone) })
 	return s
 }
 
@@ -192,8 +196,13 @@ func (s *server) handle(w http.ResponseWriter, r *http.Request) {
 	// The connection counts as open only after the welcome, so a test never sends before it.
 	s.mu.Lock()
 	s.conns = append(s.conns, c)
+	silent := s.silent
 	s.broadcast()
 	s.mu.Unlock()
+	if silent {
+		<-s.gone
+		return
+	}
 	for {
 		typ, raw, err := ws.Read(ctx)
 		if err != nil {

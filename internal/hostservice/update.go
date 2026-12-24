@@ -122,6 +122,13 @@ func (u *Updater) Update(ctx context.Context, current, want string) error {
 		"--certificate-identity", u.Identity, "--certificate-oidc-issuer", u.Issuer, archive)
 	verify.Env = append(os.Environ(), "TUF_ROOT="+filepath.Join(u.Dir, "sigstore"))
 	if out, err := verify.CombinedOutput(); err != nil {
+		// Only a cosign that ran to its end and said no speaks against the release.
+		if exit := (*exec.ExitError)(nil); !errors.As(err, &exit) || !exit.Exited() {
+			if ctx.Err() != nil {
+				err = ctx.Err()
+			}
+			return fmt.Errorf("the signature of %s could not be checked: %w: %s", name, err, strings.TrimSpace(string(out)))
+		}
 		return fmt.Errorf("the signature of %s is not the one of the release workflow: %s", name, strings.TrimSpace(string(out)))
 	}
 	program := filepath.Join(tmp, binaryName)

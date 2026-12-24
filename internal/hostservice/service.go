@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -27,6 +28,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/ops"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/setup"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/config"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/link"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/runnerlogin/form"
 )
@@ -58,6 +60,8 @@ type Service struct {
 	Log              *slog.Logger
 	// Remote runs the steps. The default runs them on this machine. A test replaces it.
 	Remote ops.Remote
+	// client opens the connection. The default is noRedirect. A test replaces it.
+	client *http.Client
 }
 
 // Run keeps the connection until ctx ends. It returns ErrDeleted when the server withdrew the
@@ -66,7 +70,7 @@ func (s *Service) Run(ctx context.Context) error {
 	if err := config.ValidateServerURL(s.Server); err != nil {
 		return err
 	}
-	backoff := firstBackoff
+	backoff := link.Backoff{Min: firstBackoff, Max: longestBackoff}
 	for {
 		welcomed, err := s.serve(ctx)
 		switch {
@@ -76,15 +80,15 @@ func (s *Service) Run(ctx context.Context) error {
 			return err
 		}
 		if welcomed {
-			backoff = firstBackoff
+			backoff.Reset()
 		}
-		s.Log.Warn("connection to the server ended", "error", err, "retry_in", backoff.String())
+		pause := backoff.Next()
+		s.Log.Warn("connection to the server ended", "error", err, "retry_in", pause.String())
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-time.After(backoff):
+		case <-time.After(pause):
 		}
-		backoff = min(backoff*2, longestBackoff)
 	}
 }
 
@@ -103,6 +107,8 @@ type session struct {
 	// running is the registrar of the operation that runs, nil when none does.
 	running *registrar
 	wg      sync.WaitGroup
+	// updating says that an update runs. It runs in the loop that reads, so no ping is answered.
+	updating atomic.Bool
 }
 
 //nolint:contextcheck // A write ends with the connection, not with a caller.
@@ -123,9 +129,13 @@ func (s *Service) serve(ctx context.Context) (welcomed bool, err error) {
 	if err != nil {
 		return false, err
 	}
+	client := s.client
+	if client == nil {
+		client = noRedirect
+	}
 	dctx, dcancel := context.WithTimeout(ctx, dialTimeout)
 	ws, resp, err := websocket.Dial(dctx, url, &websocket.DialOptions{
-		HTTPClient: noRedirect,
+		HTTPClient: client,
 		HTTPHeader: http.Header{"Authorization": []string{"Bearer " + s.Token}},
 	})
 	dcancel()
@@ -174,18 +184,10 @@ func (s *Service) serve(ctx context.Context) (welcomed bool, err error) {
 
 	interval := time.Duration(min(max(welcome.HeartbeatSeconds, 1), 300)) * time.Second
 	c.wg.Go(func() {
-		t := time.NewTicker(interval)
-		defer t.Stop()
-		for {
-			select {
-			case <-sctx.Done():
-				return
-			case <-t.C:
-				if err := c.send(hostwire.Heartbeat{Type: wire.TypeHeartbeat}); err != nil {
-					cancel()
-					return
-				}
-			}
+		beat := func(context.Context) error { return c.send(hostwire.Heartbeat{Type: wire.TypeHeartbeat}) }
+		if err := link.Heartbeat(sctx, interval, beat, ws.Ping, c.updating.Load); err != nil {
+			s.Log.Warn("heartbeat failed", "error", err)
+			cancel()
 		}
 	})
 
@@ -202,7 +204,10 @@ func (s *Service) serve(ctx context.Context) (welcomed bool, err error) {
 		}
 		switch f := frame.(type) {
 		case *hostwire.HostServiceUpdate:
-			if err := s.update(sctx, c, f.Version); err != nil {
+			c.updating.Store(true)
+			err := s.update(sctx, c, f.Version)
+			c.updating.Store(false)
+			if err != nil {
 				return true, err
 			}
 		case *hostwire.HostOperation:

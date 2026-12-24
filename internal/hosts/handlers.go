@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -28,6 +29,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/ops"
 	"github.com/ostendorf-cloud/windkraft/internal/page"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/link"
 )
 
 // operationTimeout is how long a check may run. A setup has setupTimeout.
@@ -457,16 +459,16 @@ func (h *Handlers) start(ctx context.Context, hostID uuid.UUID, kind gen.HostOpe
 	if err != nil {
 		return none, fmt.Errorf("encode steps: %w", err)
 	}
-	opID, err := q.CreateHostOperation(ctx, sqlcgen.CreateHostOperationParams{HostID: hostID, Kind: string(kind), Steps: initial, StartedBy: startedBy})
+	// The answer has all of the row, and a client that leaves does not cut it off: a row without its
+	// goroutine would keep the host busy until the next start.
+	wctx, wcancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer wcancel()
+	op, err := q.CreateHostOperation(wctx, sqlcgen.CreateHostOperationParams{HostID: hostID, Kind: string(kind), Steps: initial, StartedBy: startedBy})
 	if err != nil {
 		if pg, ok := asPg(err); ok && pg.Code == "23505" {
 			return none, problem.Conflict("An operation is already running on this host")
 		}
 		return none, fmt.Errorf("create host operation: %w", err)
-	}
-	op, err := q.GetHostOperation(ctx, sqlcgen.GetHostOperationParams{ID: opID, HostID: hostID})
-	if err != nil {
-		return none, fmt.Errorf("get host operation: %w", err)
 	}
 	out, err := toOperation(op)
 	if err != nil {
@@ -477,7 +479,7 @@ func (h *Handlers) start(ctx context.Context, hostID uuid.UUID, kind gen.HostOpe
 		return h.runOnService(ctx, serviceOperation{hostID: hostID, kind: kind, frame: frame}, save)
 	}
 	h.wg.Add(1)
-	go h.execute(opID, hostID, run, timeout) //nolint:contextcheck // The operation outlives the request and ends with h.ctx.
+	go h.execute(op.ID, hostID, run, timeout) //nolint:contextcheck // The operation outlives the request and ends with h.ctx.
 	return out, nil
 }
 
@@ -519,30 +521,57 @@ func (h *Handlers) execute(opID, hostID uuid.UUID, run func(context.Context, fun
 	ctx, cancel := context.WithTimeout(h.ctx, timeout)
 	defer cancel()
 	q := sqlcgen.New(h.pool)
-	save := func(state string, list []gen.HostStep, ended *time.Time) {
-		data, err := json.Marshal(list)
+	save := func(state string, list []gen.HostStep, ended *time.Time) error {
+		data, err := json.Marshal(storable(list))
 		if err != nil {
-			h.logger.Error("encode host steps", slog.Any("error", err))
-			return
+			return fmt.Errorf("encode host steps: %w", err)
 		}
 		// A write that ends the operation must survive the end of ctx.
 		wctx, wcancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer wcancel()
 		if err := q.UpdateHostOperation(wctx, sqlcgen.UpdateHostOperationParams{ID: opID, State: state, Steps: data, EndedAt: ended}); err != nil {
-			h.logger.Error("update host operation", slog.String("host_id", hostID.String()), slog.Any("error", err))
-			return
+			return fmt.Errorf("update host operation: %w", err)
 		}
 		h.bus.Publish(events.Event{Kind: events.KindHost, ID: hostID})
+		return nil
 	}
 	var last []gen.HostStep
 	ok := run(ctx, func(list []gen.HostStep) {
 		last = list
-		save("running", list, nil)
+		if err := save("running", list, nil); err != nil {
+			h.logger.Error("save the steps of a host operation", slog.String("host_id", hostID.String()), slog.Any("error", err))
+		}
 	})
 	end := h.now().UTC()
 	state := "succeeded"
 	if !ok {
 		state = "failed"
 	}
-	save(state, last, &end)
+	// While the row says running, the host takes no operation. So this write is repeated until it
+	// succeeds or the server stops: then Recover ends the row at the next start.
+	pause := link.Backoff{Min: time.Second, Max: 30 * time.Second}
+	for {
+		err := save(state, last, &end)
+		if err == nil {
+			return
+		}
+		wait := pause.Next()
+		h.logger.Error("save the end of a host operation", slog.String("host_id", hostID.String()), slog.Any("error", err), slog.String("retry_in", wait.String()))
+		select {
+		case <-h.ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+	}
+}
+
+// storable returns the steps without the NUL character, which jsonb refuses. The messages come from
+// the machine, and a list that is refused would never be saved.
+func storable(list []gen.HostStep) []gen.HostStep {
+	out := slices.Clone(list)
+	for i := range out {
+		out[i].Key = strings.ReplaceAll(out[i].Key, "\x00", "\uFFFD")
+		out[i].Message = strings.ReplaceAll(out[i].Message, "\x00", "\uFFFD")
+	}
+	return out
 }
