@@ -115,7 +115,8 @@ func parseRecord(path, text string) (Record, string) {
 	pairs := doc.Content[0].Content
 	for i := 0; i+1 < len(pairs); i += 2 {
 		if v := pairs[i+1]; v.Kind == yaml.ScalarNode && v.Tag != "!!null" {
-			values[pairs[i].Value] = strings.TrimSpace(v.Value)
+			// Cleaned again: an escape such as "\0" is a NUL byte only now.
+			values[pairs[i].Value] = strings.TrimSpace(clean(v.Value))
 		}
 	}
 	r := Record{Path: path, Status: values["status"], Body: body}

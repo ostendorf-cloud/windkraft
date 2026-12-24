@@ -50,6 +50,10 @@ func TestReadRecord(t *testing.T) {
 			want: with(func(r *decisions.Record) { r.Status, r.RetiredTo = "retired", "skill scripts" }),
 		},
 		{
+			name: "an escaped NUL byte is removed", content: record(`status: "accepted\0"`+"\n"+`superseded_by: "00\x0010"`+"\n"+`retired_to: "\0"`+"\ndate: 2026-03-02", body),
+			want: with(func(r *decisions.Record) { r.SupersededBy = "0010" }),
+		},
+		{
 			name: "wrong date", content: record("status: accepted\ndate: 2.3.2026", body),
 			want: with(func(r *decisions.Record) { r.Date = "" }),
 		},
