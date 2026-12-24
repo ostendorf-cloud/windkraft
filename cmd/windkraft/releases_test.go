@@ -215,10 +215,11 @@ func TestReleaseTagCheckOutput(t *testing.T) {
 			"2 matching, 60 different, 1 not checked", "Released in 0.9.0, first tag 0.9.1", "Released in 0.9.0, in no version tag",
 			"Finished, not contained, first tag 0.9.0", "showing 3 of 60", "no pull request",
 		}},
-		"pending": {check: gen.ReleaseTagCheck{Available: true, State: gen.ReleaseTagCheckStatePending}, want: []string{"being read"}, note: true},
-		"failed":  {check: gen.ReleaseTagCheck{Available: true, State: gen.ReleaseTagCheckStateFailed, Reason: &reason}, want: []string{"Pull requests: read"}, note: true},
-		"none":    {check: gen.ReleaseTagCheck{Available: true, State: gen.ReleaseTagCheckStateNone}, want: []string{"releases check"}, note: true},
-		"no app":  {check: gen.ReleaseTagCheck{State: gen.ReleaseTagCheckStateNone}, want: []string{"no GitHub App"}, note: true},
+		"pending":             {check: gen.ReleaseTagCheck{Available: true, State: gen.ReleaseTagCheckStatePending}, want: []string{"being read"}, note: true},
+		"failed":              {check: gen.ReleaseTagCheck{Available: true, State: gen.ReleaseTagCheckStateFailed, Reason: &reason}, want: []string{"Pull requests: read"}, note: true},
+		"none":                {check: gen.ReleaseTagCheck{Available: true, State: gen.ReleaseTagCheckStateNone}, want: []string{"releases check"}, note: true},
+		"no app":              {check: gen.ReleaseTagCheck{State: gen.ReleaseTagCheckStateNone}, want: []string{"no GitHub App"}, note: true},
+		"pending without app": {check: gen.ReleaseTagCheck{State: gen.ReleaseTagCheckStatePending}, want: []string{"no GitHub App"}, note: true},
 	} {
 		f, srv := newFake(t)
 		f.answer = func(w http.ResponseWriter, r *http.Request) bool {

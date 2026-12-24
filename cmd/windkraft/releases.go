@@ -251,7 +251,8 @@ func (a *app) printTagCheck(version string, c gen.ReleaseTagCheck) error {
 	if c.State != gen.ReleaseTagCheckStateDone {
 		_, _ = fmt.Fprintln(a.stdout, releaseNote)
 		switch {
-		case c.State == gen.ReleaseTagCheckStatePending:
+		// Without the App nothing reads the tags of a check that still waits.
+		case c.Available && c.State == gen.ReleaseTagCheckStatePending:
 			_, _ = fmt.Fprintln(a.stdout, "Tag check: pending, the tags are being read.")
 		case c.State == gen.ReleaseTagCheckStateFailed:
 			reason := "unknown reason"
