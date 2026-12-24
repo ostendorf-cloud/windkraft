@@ -204,6 +204,23 @@
     },
     "suggestion": "Vorschlag: {target}",
     "number": "Aufgabe {number}",
+    "handover": {
+      "title": "Übergabe",
+      "runner": "Runner",
+      "noRunner": "Kein Runner",
+      "lease": "Lease {lease}",
+      "lastStep": "Letzter fertiger Schritt",
+      "none": "Noch nichts",
+      "commit": "Commit",
+      "usageLine": "{cost}, Laufzeit {time}",
+      "release": "Release",
+      "openRelease": "Release öffnen",
+      "deployment": "Deployment",
+      "openDeployment": "Deployment öffnen",
+      "rules": "Regeln",
+      "revision": "Revision {revision}",
+      "writtenBy": "Release {release}"
+    },
     "field": {
       "state": "Status",
       "step": "Schritt",

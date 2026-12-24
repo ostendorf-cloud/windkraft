@@ -1,15 +1,6 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-import {
-  CircleAlert,
-  CirclePause,
-  ExternalLink,
-  GitMerge,
-  Maximize2,
-  Pencil,
-  RefreshCw,
-  X,
-} from '@lucide/vue'
+import { CircleAlert, CirclePause, GitMerge, Maximize2, Pencil, RefreshCw, X } from '@lucide/vue'
 import { priorities, type Schemas } from '@windkraft/api-client'
 
 // A task in full: header, the form for the human step it waits on, state and step, the
@@ -74,10 +65,6 @@ const editing = ref(false)
 const revealed = ref<{ id: string } | null>(null)
 watch(id, () => (revealed.value = null))
 
-const pullRequest = computed(() => {
-  const url = task.value?.pull_request_url
-  return url && /^https:\/\//.test(url) ? url : null
-})
 const suggestion = computed(() =>
   task.value?.suggestion_target
     ? t('task.suggestion', { target: label('task.suggestionTarget', task.value.suggestion_target) })
@@ -415,30 +402,11 @@ const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
         </dd>
         <dt class="text-muted-foreground">{{ t('task.field.askLevel') }}</dt>
         <dd>{{ label('task.askLevel', task.ask_level) }}</dd>
-        <dt class="text-muted-foreground">{{ t('task.field.branch') }}</dt>
-        <dd class="min-w-0 break-all">
-          <code class="font-mono text-sm">{{ task.branch }}</code>
-          <span v-if="!task.branch_pushed" class="text-sm text-muted-foreground">
-            ({{ t('task.field.branchNotPushed') }})
-          </span>
-        </dd>
         <dt class="text-muted-foreground">{{ t('task.field.updated') }}</dt>
         <dd>{{ format.dateTime(task.updated_at) }}</dd>
-        <template v-if="pullRequest">
-          <dt class="text-muted-foreground">{{ t('task.field.pullRequest') }}</dt>
-          <dd>
-            <a
-              :href="pullRequest"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="inline-flex items-center gap-1 text-primary underline underline-offset-4"
-            >
-              {{ t('task.detail.pullRequest') }}
-              <ExternalLink class="size-3.5" aria-hidden="true" />
-            </a>
-          </dd>
-        </template>
       </dl>
+
+      <TaskHandover :task="task" :level="variant === 'page' ? 'h2' : 'h3'" />
 
       <WorkflowProgress
         v-if="workflow.data.value"
