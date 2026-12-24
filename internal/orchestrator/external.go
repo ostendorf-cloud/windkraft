@@ -168,7 +168,10 @@ func (g *Gate) deliver(ctx context.Context, tx *engine.Tx, waitID uuid.UUID) (*g
 	if err != nil {
 		return nil, err
 	}
-	input := newInput(rows)
+	input, err := g.input(ctx, q, rows)
+	if err != nil {
+		return nil, err
+	}
 	// Before the fit: a round takes far more than its line.
 	if err := g.endedRounds(ctx, q, rows, input); err != nil {
 		return nil, err
@@ -238,7 +241,11 @@ func (g *Gate) externalBrief(ctx context.Context, q *sqlcgen.Queries, turn *sqlc
 		}
 		head.Waiting = int(n)
 	}
-	in := brief.OrchestratorInput{Input: newInput(rows), Now: g.svc.Now()}
+	input, err := g.input(ctx, q, rows)
+	if err != nil {
+		return "", nil, err
+	}
+	in := brief.OrchestratorInput{Input: input, Now: g.svc.Now()}
 	if err := g.endedRounds(ctx, q, rows, in.Input); err != nil {
 		return "", nil, err
 	}

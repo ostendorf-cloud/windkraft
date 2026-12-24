@@ -223,6 +223,7 @@ func New(o Options) (*App, error) {
 	}
 	routes := []httpserver.Route{
 		{Pattern: "GET /v1/runner/connect", Handler: hub.ServeConnect()},
+		{Pattern: httpserver.PatternRunnerFile, Handler: hub.ServeRunFile()},
 		{Pattern: "GET /v1/runs/{run_id}/terminal", Handler: runHandlers.ServeTerminal()},
 	}
 	var branches *branchwatch.Watcher

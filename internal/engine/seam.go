@@ -43,6 +43,8 @@ type ConnectedRunner struct {
 	// Accounts tells that the runner can use further accounts of one program, each with a
 	// login directory of its own.
 	Accounts bool
+	// Files tells that the runner downloads the files of a start.
+	Files bool
 	// ReportsRepositories tells that the runner said which repositories it serves. A runner
 	// that did not gets no run of an opinion round. It still gets runs and checks of
 	// tasks and compares the repository by itself.
@@ -104,6 +106,15 @@ type RunStart struct {
 	// empty when the runner does not allow read access. It is sent in the start
 	// frame only and never stored or logged: the server keeps its hash.
 	ReadToken string
+	// Files are the files of a turn. The runner downloads their content.
+	Files []RunFile
+}
+
+// RunFile is one file of a start frame.
+type RunFile struct {
+	ID        uuid.UUID
+	MediaType string
+	Size      int64
 }
 
 // IndexRepository is a repository whose index a runner reports.

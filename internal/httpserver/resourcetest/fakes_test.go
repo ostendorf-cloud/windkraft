@@ -24,6 +24,8 @@ type fakeHub struct {
 	connected map[uuid.UUID][]string
 	// outdated holds the runners that cannot use further accounts.
 	outdated map[uuid.UUID]bool
+	// downloads holds the runners that download the files of a start.
+	downloads map[uuid.UUID]bool
 	// repositories holds the list of a runner. A runner without one here reports an empty list.
 	repositories map[uuid.UUID][]string
 	// unreported holds the runners that do not report a list.
@@ -56,7 +58,7 @@ type fakeHub struct {
 
 func newFakeHub() *fakeHub {
 	return &fakeHub{
-		connected: map[uuid.UUID][]string{}, checking: map[uuid.UUID]bool{}, outdated: map[uuid.UUID]bool{},
+		connected: map[uuid.UUID][]string{}, checking: map[uuid.UUID]bool{}, outdated: map[uuid.UUID]bool{}, downloads: map[uuid.UUID]bool{},
 		repositories: map[uuid.UUID][]string{}, unreported: map[uuid.UUID]bool{},
 	}
 }
@@ -135,7 +137,7 @@ func (h *fakeHub) Connected() []engine.ConnectedRunner {
 	var out []engine.ConnectedRunner
 	for id, types := range h.connected {
 		out = append(out, engine.ConnectedRunner{
-			ID: id, AgentTypes: types, Accounts: !h.outdated[id],
+			ID: id, AgentTypes: types, Accounts: !h.outdated[id], Files: h.downloads[id],
 			ReportsRepositories: !h.unreported[id], Repositories: h.repositories[id],
 		})
 	}

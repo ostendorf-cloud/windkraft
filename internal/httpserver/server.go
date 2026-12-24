@@ -228,7 +228,7 @@ func New(opts Options) (http.Handler, error) {
 		originMiddleware(opts.AllowedOrigins, route),
 		rateLimitMiddleware(opts.LoginLimiter, opts.ClientIPHeader, route),
 		sessionMiddleware(opts.Sessions, opts.Tokens, opts.RunnerAuth, opts.RunReadAuth, opts.Orchestrator, route),
-		bodyLimitMiddleware(opts.BodyReadTimeout),
+		bodyLimitMiddleware(opts.BodyReadTimeout, route),
 	), nil
 }
 

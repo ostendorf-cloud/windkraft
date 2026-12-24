@@ -36,7 +36,7 @@ var wantTools = []string{
 	"status", "projects_list", "project_show",
 	"priority_groups_list", "priority_group_create", "priority_group_update", "priority_group_delete", "project_set_priority_group",
 	"list_provider_accounts", "add_provider_account", "update_provider_account", "remove_provider_account", "attach_provider_account", "detach_provider_account",
-	"send_message", "list_messages", "orchestrator_rules", "orchestrator_notes",
+	"send_message", "message_file", "list_messages", "orchestrator_rules", "orchestrator_notes",
 	"tasks_list", "tasks_done", "task_show", "tasks_similar", "task_create", "task_respond", "task_comment", "task_level", "task_move", "task_rebind", "task_pass_on", "task_retry", "task_cancel", "task_opinions", "task_ask_models", "task_rounds", "task_usage", "task_update", "task_park", "task_hold", "task_end_hold", "task_start", "task_start_anyway", "task_reopen",
 	"runs_list", "run_show", "run_recording", "run_stop", "runs_activity", "runs_endings", "runs_statistics", "runs_statistics_tasks",
 	"activity_today", "activity_tasks", "activity_resources", "activity_limits", "activity_reading", "activity_orchestrator",

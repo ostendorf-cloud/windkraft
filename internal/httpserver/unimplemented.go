@@ -605,6 +605,18 @@ func (unimplemented) PostOrchestratorMessage(context.Context, gen.PostOrchestrat
 	return nil, ErrNotImplemented
 }
 
+func (unimplemented) UploadOrchestratorFile(context.Context, gen.UploadOrchestratorFileRequestObject) (gen.UploadOrchestratorFileResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) GetOrchestratorFile(context.Context, gen.GetOrchestratorFileRequestObject) (gen.GetOrchestratorFileResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) DeleteOrchestratorFile(context.Context, gen.DeleteOrchestratorFileRequestObject) (gen.DeleteOrchestratorFileResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
 func (unimplemented) GetOrchestratorMessage(context.Context, gen.GetOrchestratorMessageRequestObject) (gen.GetOrchestratorMessageResponseObject, error) {
 	return nil, ErrNotImplemented
 }

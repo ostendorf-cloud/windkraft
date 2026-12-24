@@ -237,7 +237,7 @@ func TestLoadHasTheShapesThatBreakALayout(t *testing.T) {
 // which take no writes any more.
 var emptyOnPurpose = []string{
 	"initiative_messages", "initiative_questions", "initiative_rounds", "initiative_turns",
-	"initiative_version_projects", "initiative_versions", "initiatives", "login_attempts", "orchestrator", "orchestrator_authority", "run_recordings", "web_sessions",
+	"initiative_version_projects", "initiative_versions", "initiatives", "login_attempts", "orchestrator", "orchestrator_authority", "orchestrator_files", "run_recordings", "web_sessions",
 }
 
 func TestEveryTableHasRowsOrAReason(t *testing.T) {

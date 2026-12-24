@@ -127,13 +127,15 @@ type helloContent struct {
 	// BoundaryState and BoundaryReason are nil when the runner says nothing.
 	BoundaryState  *string
 	BoundaryReason *string
+	// Files says that the runner downloads the files of a start.
+	Files bool
 }
 
 // readHelloContent keeps what is usable in a hello: texts are cleaned and cut,
 // lists are cut, entries that make no sense are left out, and agent types are
 // filtered to the ones this server knows, without duplicates.
 func readHelloContent(h *wire.Hello) helloContent {
-	out := helloContent{Version: clean(h.Version, maxVersionLength), ReadyCheck: h.ReadyCheck, Accounts: slices.Contains(h.Features, wire.FeatureAccounts)}
+	out := helloContent{Version: clean(h.Version, maxVersionLength), ReadyCheck: h.ReadyCheck, Accounts: slices.Contains(h.Features, wire.FeatureAccounts), Files: slices.Contains(h.Features, wire.FeatureFiles)}
 	out.BoundaryState, out.BoundaryReason = readBoundary(h.Boundary)
 	out.Repositories, out.ReportsRepositories = readRepositories(h)
 	for _, p := range h.Problems {

@@ -277,6 +277,9 @@ type Start struct {
 	// the server asks for. The runner reports those this run prepared. An older
 	// runner ignores the field.
 	IndexRepositories []IndexRepository `json:"index_repositories,omitempty"`
+	// Files are the files of a turn. Only a runner with the feature files gets
+	// them, and it downloads each before the agent starts.
+	Files []File `json:"files,omitempty"`
 }
 
 // MarshalJSON leaves out the fields that belong to the other kind of run, so a
@@ -889,6 +892,17 @@ func (s *Start) Validate(policy Policy) error {
 		}
 		if !ValidBranch(r.DefaultBranch) {
 			errs = append(errs, fmt.Errorf("readonly_repositories[%d]: default_branch is not a valid branch name", i))
+		}
+	}
+	if len(s.Files) > MaxFiles {
+		errs = append(errs, fmt.Errorf("files holds more than %d entries", MaxFiles))
+	}
+	if len(s.Files) > 0 && s.InitiativeID == uuid.Nil {
+		errs = append(errs, errors.New("a run of a task carries no files"))
+	}
+	for i, f := range s.Files {
+		if f.ID == uuid.Nil || FileName(f.ID, f.MediaType) == "" || f.Size < 1 || f.Size > MaxFileBytes {
+			errs = append(errs, fmt.Errorf("files[%d] is not a valid file", i))
 		}
 	}
 	return errors.Join(errs...)

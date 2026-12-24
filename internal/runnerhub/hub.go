@@ -222,7 +222,7 @@ func (h *Hub) Connected() []engine.ConnectedRunner {
 			continue
 		}
 		out = append(out, engine.ConnectedRunner{
-			ID: id, AgentTypes: append([]string(nil), c.agentTypes...), Accounts: c.accounts,
+			ID: id, AgentTypes: append([]string(nil), c.agentTypes...), Accounts: c.accounts, Files: c.files,
 			ReportsRepositories: c.reportsRepositories, Repositories: slices.Clone(c.repositories),
 		})
 	}
@@ -300,13 +300,20 @@ func (h *Hub) StartRun(_ context.Context, runnerID uuid.UUID, s engine.RunStart)
 	for _, r := range s.IndexRepositories {
 		indexed = append(indexed, wire.IndexRepository{RepositoryURL: r.URL, Commit: r.Commit})
 	}
+	var files []wire.File
+	// A runner without the feature would ignore them: the brief names them then.
+	if c.files {
+		for _, f := range s.Files {
+			files = append(files, wire.File{ID: f.ID, MediaType: f.MediaType, Size: f.Size})
+		}
+	}
 	return c.sendJSON(wire.Start{
 		Type: wire.TypeStart, RunID: s.RunID, Lease: s.Lease, SessionID: s.SessionID, TaskID: s.TaskID, TaskNumber: s.TaskNumber, Branch: s.Branch, BranchPushed: s.BranchPushed,
 		InitiativeID: scratchKey(s),
 		StepKey:      s.StepKey, Resume: s.Resume, Push: s.Push, PushRule: pushRule(s.PushRule), RepositoryURL: s.RepositoryURL, DefaultBranch: s.DefaultBranch,
 		AgentType: gen.AgentType(s.AgentType), Model: s.Model, Thinking: s.Thinking, Account: s.Account, Login: s.Login, Brief: s.Brief,
 		TimeoutSecs: int64(s.TimeoutSeconds), Cols: s.Cols, Rows: s.Rows,
-		ReadonlyRepositories: readonly, ReadToken: s.ReadToken, IndexRepositories: indexed,
+		ReadonlyRepositories: readonly, ReadToken: s.ReadToken, IndexRepositories: indexed, Files: files,
 	})
 }
 
@@ -385,8 +392,8 @@ func (h *Hub) cleanupDone(runnerID, taskID uuid.UUID) {
 	}
 }
 
-// RunRetention deletes the recordings and the usage requests whose time has come, now and then every
-// interval, until ctx ends.
+// RunRetention deletes the recordings, the usage requests and the files of the conversation whose
+// time has come, now and then every interval, until ctx ends.
 func (h *Hub) RunRetention(ctx context.Context, interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -396,6 +403,9 @@ func (h *Hub) RunRetention(ctx context.Context, interval time.Duration) {
 		}
 		if err := h.ExpireUsage(ctx); err != nil && ctx.Err() == nil {
 			h.log.ErrorContext(ctx, "deleting expired usage requests failed", "error", err)
+		}
+		if err := h.ExpireFiles(ctx); err != nil && ctx.Err() == nil {
+			h.log.ErrorContext(ctx, "removing expired files of the conversation failed", "error", err)
 		}
 		if err := h.PruneCleanups(ctx); err != nil && ctx.Err() == nil {
 			h.log.ErrorContext(ctx, "pruning the pending clean-ups failed", "error", err)

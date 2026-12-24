@@ -2991,6 +2991,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/runner/runs/{run_id}/files/{file_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: components["parameters"]["RunId"];
+                file_id: components["parameters"]["FileId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Download a file of a turn
+         * @description The runner calls it for each entry of `RunnerStart.files` before it starts the agent, with its
+         *     own token. It answers `not_found` unless the runner is enabled, the run is its own and `starting`
+         *     or `running`, the run belongs to a turn of the orchestrator, and the file belongs to a message
+         *     of that turn. The token of a host service is refused.
+         */
+        get: operations["getRunnerRunFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/orchestrator": {
         parameters: {
             query?: never;
@@ -3176,6 +3202,61 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orchestrator/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload a file for a message
+         * @description Only a session and a personal token may upload. The body is the content of one file, at most
+         *     10,485,760 bytes: PNG, JPEG, WebP, PDF or UTF-8 text without a zero byte. The server takes the
+         *     media type from the content, never from the name or a header. Anything else is answered with the
+         *     field code `unsupported_file_type`. A message then names the file in `file_ids`. A file that no
+         *     message took is removed after 24 hours.
+         */
+        post: operations["uploadOrchestratorFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orchestrator/files/{file_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: components["parameters"]["FileId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Download a file of a message
+         * @description The content of a file that a message took. A removed file and one that no message took yet are
+         *     answered with `not_found`. Only a session, a personal token and the orchestrator read it: a turn
+         *     of the built-in one, and a session outside with its token. File content is untrusted data.
+         */
+        get: operations["getOrchestratorFile"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete a file
+         * @description Only a session and a personal token may delete, any signed-in person: all share the
+         *     conversation. The content of a file of a message is removed for good and the message keeps its
+         *     name and size. A file that no message took is removed entirely. Deleting it again is answered
+         *     with 204 as well. Database dumps made before still hold the file.
+         */
+        delete: operations["deleteOrchestratorFile"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3644,6 +3725,37 @@ export interface components {
              * @description The message of a person this one corrects. It goes to the strong model.
              */
             corrects_id?: string;
+            /** @description Uploaded files of this message, in this order. Each must be uploaded by the same person, still have content and belong to no message. A message with a file goes to the strong model. */
+            file_ids?: string[];
+        };
+        /**
+         * @description Why the content of a file is gone: a person deleted it, or its 90 days ended.
+         * @enum {string}
+         */
+        OrchestratorFileRemoval: "deleted" | "expired";
+        OrchestratorFile: {
+            /** Format: uuid */
+            id: string;
+            /** @description Untrusted text. */
+            name: string;
+            /**
+             * @description `image/png`, `image/jpeg`, `image/webp`, `application/pdf` or `text/plain`, taken from the content.
+             * @example image/png
+             */
+            media_type: string;
+            /**
+             * Format: int64
+             * @description The size in bytes.
+             */
+            size: number;
+            /**
+             * Format: date-time
+             * @description The time of the upload. The content is removed 90 days later.
+             */
+            created_at: string;
+            /** Format: date-time */
+            removed_at: string | null;
+            removed_reason: (string & components["schemas"]["OrchestratorFileRemoval"]) | null;
         };
         OrchestratorMessage: {
             /** Format: uuid */
@@ -3668,6 +3780,8 @@ export interface components {
             /** @description What came of it. */
             actions: components["schemas"]["OrchestratorMessageAction"][];
             questions: components["schemas"]["OrchestratorQuestion"][];
+            /** @description The files of the message, in the order of `file_ids`. A removed one stays listed. */
+            files: components["schemas"]["OrchestratorFile"][];
         };
         OrchestratorMessageList: {
             items: components["schemas"]["OrchestratorMessage"][];
@@ -4093,7 +4207,7 @@ export interface components {
          * @example unknown_step
          * @enum {string}
          */
-        FieldErrorCode: "required" | "invalid_format" | "too_long" | "too_short" | "out_of_range" | "not_unique" | "unknown_step" | "unknown_provider_account" | "name_in_history" | "provider_account_mismatch" | "invalid_model" | "invalid_thinking" | "unknown_runner" | "unknown_workflow" | "unknown_priority_group" | "reserved_key" | "outcomes_do_not_fit" | "not_a_queue_step" | "not_in_repository" | "in_use" | "unknown_project" | "archived_project" | "invalid_repository_url" | "invalid_ref" | "unknown_task" | "task_canceled" | "dependency_cycle" | "step_cycle";
+        FieldErrorCode: "required" | "invalid_format" | "too_long" | "too_short" | "out_of_range" | "not_unique" | "unknown_step" | "unknown_provider_account" | "name_in_history" | "provider_account_mismatch" | "invalid_model" | "invalid_thinking" | "unknown_runner" | "unknown_workflow" | "unknown_priority_group" | "reserved_key" | "outcomes_do_not_fit" | "not_a_queue_step" | "not_in_repository" | "in_use" | "unknown_project" | "archived_project" | "invalid_repository_url" | "invalid_ref" | "unknown_task" | "task_canceled" | "dependency_cycle" | "step_cycle" | "unsupported_file_type";
         User: {
             /** Format: uuid */
             id: string;
@@ -8419,7 +8533,7 @@ export interface components {
             /**
              * @description What the runner can do beyond the protocol version. `accounts`: it can use further accounts of one
              *     program, each with a login directory of its own. `repositories`: it reports its list of repositories
-             *     in `allowed_repositories`.
+             *     in `allowed_repositories`. `files`: it downloads the files of a start frame.
              */
             features?: string[];
             /**
@@ -8547,6 +8661,8 @@ export interface components {
             login?: string;
             /** @description The full text of the brief. */
             brief: string;
+            /** @description The files of the new messages of a turn, without content. Only a runner with the feature `files` gets them: it downloads each with `getRunnerRunFile` and writes it to `files/<id>.<png|jpg|webp|pdf|txt>` in the directory where the agent starts. */
+            files?: components["schemas"]["RunnerFile"][];
             timeout_seconds: number;
             /** @example 200 */
             cols: number;
@@ -8641,6 +8757,14 @@ export interface components {
             /** Format: date-time */
             indexed_at: string | null;
             skipped: components["schemas"]["SkippedFile"][] | null;
+        };
+        RunnerFile: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            media_type: "image/png" | "image/jpeg" | "image/webp" | "application/pdf" | "text/plain";
+            /** Format: int64 */
+            size: number;
         };
         RunnerStarted: {
             /** @enum {string} */
@@ -8950,6 +9074,7 @@ export interface components {
         HostId: string;
         RunnerId: string;
         SignInId: string;
+        FileId: string;
         MessageId: string;
         TaskId: string;
         SessionId: string;
@@ -13131,6 +13256,30 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    getRunnerRunFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: components["parameters"]["RunId"];
+                file_id: components["parameters"]["FileId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The content of the file. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     getOrchestrator: {
         parameters: {
             query?: never;
@@ -13444,6 +13593,81 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["OrchestratorMessage"];
                 };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    uploadOrchestratorFile: {
+        parameters: {
+            query: {
+                /** @description The name of the file. The server keeps its last part, without control characters, at most 200 characters. */
+                name: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /** @example 2026-12-24T10:00:00Z ERROR the request failed */
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description The file. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrchestratorFile"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getOrchestratorFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: components["parameters"]["FileId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The content of the file. */
+            200: {
+                headers: {
+                    /** @description Always `attachment`, with the name of the file. */
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteOrchestratorFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: components["parameters"]["FileId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Problem"];
         };

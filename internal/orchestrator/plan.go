@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -101,6 +102,64 @@ func restOf(e event) string {
 	return "GET /v1/orchestrator/messages"
 }
 
+// input turns the events of a turn into its new input, each message with its
+// files.
+func (g *Gate) input(ctx context.Context, q *sqlcgen.Queries, rows []event) ([]brief.NewInput, error) {
+	ids := []uuid.UUID{}
+	for _, e := range rows {
+		if e.MessageID != nil {
+			ids = append(ids, *e.MessageID)
+		}
+	}
+	files, err := briefFiles(ctx, q, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := newInput(rows)
+	for i := range out {
+		if out[i].MessageID != nil {
+			out[i].Files = files[*out[i].MessageID]
+		}
+	}
+	return out, nil
+}
+
+// briefFiles lists the files of each message as a brief names them.
+func briefFiles(ctx context.Context, q *sqlcgen.Queries, ids []uuid.UUID) (map[uuid.UUID][]brief.File, error) {
+	rows, err := filesOfMessages(ctx, q, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := map[uuid.UUID][]brief.File{}
+	for message, files := range rows {
+		for _, f := range files {
+			file := brief.File{ID: f.ID, Name: f.Name, MediaType: f.MediaType, Size: f.Size}
+			if f.RemovedReason != nil {
+				file.Removed = *f.RemovedReason
+			}
+			out[message] = append(out[message], file)
+		}
+	}
+	return out, nil
+}
+
+// runFiles are the files a start of the turn carries: those of the messages it
+// takes that still have content.
+func runFiles(input []brief.NewInput, taken []uuid.UUID) []engine.RunFile {
+	var out []engine.RunFile
+	for _, in := range input {
+		if !slices.Contains(taken, in.Event) {
+			continue
+		}
+		for _, f := range in.Files {
+			if f.Removed == "" {
+				out = append(out, engine.RunFile{ID: f.ID, MediaType: f.MediaType, Size: f.Size})
+			}
+		}
+	}
+	return out
+}
+
 func newInput(rows []event) []brief.NewInput {
 	out := make([]brief.NewInput, 0, len(rows))
 	for _, e := range rows {
@@ -134,7 +193,15 @@ func (g *Gate) Plan(ctx context.Context, q *sqlcgen.Queries, turn *sqlcgen.Orche
 	for _, e := range rows {
 		sort = sort && e.Kind == engine.WakeMessage && e.CorrectsID == nil && e.MessageID != nil && e.Detail == nil
 	}
-	in := brief.OrchestratorInput{Input: newInput(rows), Now: g.svc.Now()}
+	input, err := g.input(ctx, q, rows)
+	if err != nil {
+		return engine.TurnPlan{}, err
+	}
+	// The small model gets no files.
+	for _, i := range input {
+		sort = sort && len(i.Files) == 0
+	}
+	in := brief.OrchestratorInput{Input: input, Now: g.svc.Now()}
 	if err := g.endedRounds(ctx, q, rows, in.Input); err != nil {
 		return engine.TurnPlan{}, err
 	}
@@ -150,7 +217,7 @@ func (g *Gate) Plan(ctx context.Context, q *sqlcgen.Queries, turn *sqlcgen.Orche
 			return engine.TurnPlan{}, err
 		}
 		if ok {
-			return engine.TurnPlan{Stage: gen.StageSort, Take: taken, Brief: func(access bool) (string, error) {
+			return engine.TurnPlan{Stage: gen.StageSort, Take: taken, Brief: func(access, _ bool) (string, error) {
 				out, _, _, err := brief.BuildSortStage(in, access)
 				return out, err
 			}}, nil
@@ -170,7 +237,9 @@ func (g *Gate) Plan(ctx context.Context, q *sqlcgen.Queries, turn *sqlcgen.Orche
 	if err != nil {
 		return engine.TurnPlan{}, err
 	}
-	return engine.TurnPlan{Stage: gen.StageDecide, Take: taken, Brief: func(access bool) (string, error) {
+	return engine.TurnPlan{Stage: gen.StageDecide, Take: taken, Files: runFiles(in.Input, taken), Brief: func(access, localFiles bool) (string, error) {
+		in := in
+		in.LocalFiles = localFiles
 		out, _, err := brief.BuildDecide(in, access)
 		return out, err
 	}}, nil
@@ -204,6 +273,17 @@ func (g *Gate) shared(ctx context.Context, q *sqlcgen.Queries, rows []event, in 
 			author = *m.GithubLogin
 		}
 		in.Recent = append(in.Recent, brief.PastMessage{ID: m.ID, Author: author, At: m.CreatedAt, Body: m.Body})
+	}
+	ids := make([]uuid.UUID, len(in.Recent))
+	for i, m := range in.Recent {
+		ids[i] = m.ID
+	}
+	files, err := briefFiles(ctx, q, ids)
+	if err != nil {
+		return err
+	}
+	for i := range in.Recent {
+		in.Recent[i].Files = files[in.Recent[i].ID]
 	}
 	projects, err := q.ListProjectsForLookup(ctx)
 	if err != nil {

@@ -523,6 +523,7 @@ const (
 	UnknownStep             FieldErrorCode = "unknown_step"
 	UnknownTask             FieldErrorCode = "unknown_task"
 	UnknownWorkflow         FieldErrorCode = "unknown_workflow"
+	UnsupportedFileType     FieldErrorCode = "unsupported_file_type"
 )
 
 // Valid indicates whether the value is a known member of the FieldErrorCode enum.
@@ -583,6 +584,8 @@ func (e FieldErrorCode) Valid() bool {
 	case UnknownTask:
 		return true
 	case UnknownWorkflow:
+		return true
+	case UnsupportedFileType:
 		return true
 	default:
 		return false
@@ -1267,6 +1270,24 @@ func (e OrchestratorEntryState) Valid() bool {
 	case EntryRefused:
 		return true
 	case EntryTakenBack:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for OrchestratorFileRemoval.
+const (
+	FileDeleted OrchestratorFileRemoval = "deleted"
+	FileExpired OrchestratorFileRemoval = "expired"
+)
+
+// Valid indicates whether the value is a known member of the OrchestratorFileRemoval enum.
+func (e OrchestratorFileRemoval) Valid() bool {
+	switch e {
+	case FileDeleted:
+		return true
+	case FileExpired:
 		return true
 	default:
 		return false
@@ -2287,6 +2308,33 @@ const (
 func (e RunnerConfirmedType) Valid() bool {
 	switch e {
 	case Confirmed:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RunnerFileMediaType.
+const (
+	Applicationpdf RunnerFileMediaType = "application/pdf"
+	Imagejpeg      RunnerFileMediaType = "image/jpeg"
+	Imagepng       RunnerFileMediaType = "image/png"
+	Imagewebp      RunnerFileMediaType = "image/webp"
+	Textplain      RunnerFileMediaType = "text/plain"
+)
+
+// Valid indicates whether the value is a known member of the RunnerFileMediaType enum.
+func (e RunnerFileMediaType) Valid() bool {
+	switch e {
+	case Applicationpdf:
+		return true
+	case Imagejpeg:
+		return true
+	case Imagepng:
+		return true
+	case Imagewebp:
+		return true
+	case Textplain:
 		return true
 	default:
 		return false
@@ -5401,6 +5449,29 @@ type OrchestratorEffectAnswer struct {
 // OrchestratorEntryState defines model for OrchestratorEntryState.
 type OrchestratorEntryState string
 
+// OrchestratorFile defines model for OrchestratorFile.
+type OrchestratorFile struct {
+	// CreatedAt The time of the upload. The content is removed 90 days later.
+	CreatedAt time.Time          `json:"created_at"`
+	Id        openapi_types.UUID `json:"id"`
+
+	// MediaType `image/png`, `image/jpeg`, `image/webp`, `application/pdf` or `text/plain`, taken from the content.
+	//
+	// Example: image/png
+	MediaType string `json:"media_type"`
+
+	// Name Untrusted text.
+	Name          string                   `json:"name"`
+	RemovedAt     *time.Time               `json:"removed_at"`
+	RemovedReason *OrchestratorFileRemoval `json:"removed_reason"`
+
+	// Size The size in bytes.
+	Size int64 `json:"size"`
+}
+
+// OrchestratorFileRemoval Why the content of a file is gone: a person deleted it, or its 90 days ended.
+type OrchestratorFileRemoval string
+
 // OrchestratorKey One row of the authority. `tasks`: create a task, comment, change title, description, priority,
 // dependencies, target release. `triage`: approve or reject at the approval a task of a person
 // skips. `plan`: approve or reject at every other approval. `answers`: answer questions. `pass_on`:
@@ -5480,7 +5551,10 @@ type OrchestratorMessage struct {
 	Body       string              `json:"body"`
 	CorrectsId *openapi_types.UUID `json:"corrects_id"`
 	CreatedAt  time.Time           `json:"created_at"`
-	Id         openapi_types.UUID  `json:"id"`
+
+	// Files The files of the message, in the order of `file_ids`. A removed one stays listed.
+	Files []OrchestratorFile `json:"files"`
+	Id    openapi_types.UUID `json:"id"`
 
 	// Length The number of characters of the whole text.
 	Length    int                    `json:"length"`
@@ -5526,6 +5600,9 @@ type OrchestratorMessageCreate struct {
 
 	// CorrectsId The message of a person this one corrects. It goes to the strong model.
 	CorrectsId *openapi_types.UUID `json:"corrects_id,omitempty"`
+
+	// FileIds Uploaded files of this message, in this order. Each must be uploaded by the same person, still have content and belong to no message. A message with a file goes to the strong model.
+	FileIds *[]openapi_types.UUID `json:"file_ids,omitempty"`
 }
 
 // OrchestratorMessageList defines model for OrchestratorMessageList.
@@ -7285,6 +7362,16 @@ type RunnerConfirmed struct {
 // RunnerConfirmedType defines model for RunnerConfirmed.Type.
 type RunnerConfirmedType string
 
+// RunnerFile defines model for RunnerFile.
+type RunnerFile struct {
+	Id        openapi_types.UUID  `json:"id"`
+	MediaType RunnerFileMediaType `json:"media_type"`
+	Size      int64               `json:"size"`
+}
+
+// RunnerFileMediaType defines model for RunnerFile.MediaType.
+type RunnerFileMediaType string
+
 // RunnerFinished defines model for RunnerFinished.
 type RunnerFinished struct {
 	// Error Why the runner could not start or run the agent. A frame with an `error` and no result is the failure `runner_error`. A non-empty result wins over a non-zero exit code and over an error of the runner.
@@ -7364,7 +7451,7 @@ type RunnerHello struct {
 
 	// Features What the runner can do beyond the protocol version. `accounts`: it can use further accounts of one
 	// program, each with a login directory of its own. `repositories`: it reports its list of repositories
-	// in `allowed_repositories`.
+	// in `allowed_repositories`. `files`: it downloads the files of a start frame.
 	Features *[]string `json:"features,omitempty"`
 	Problems []string  `json:"problems"`
 
@@ -7809,6 +7896,9 @@ type RunnerStart struct {
 	// Cols Example: 200
 	Cols          int     `json:"cols"`
 	DefaultBranch *string `json:"default_branch,omitempty"`
+
+	// Files The files of the new messages of a turn, without content. Only a runner with the feature `files` gets them: it downloads each with `getRunnerRunFile` and writes it to `files/<id>.<png|jpg|webp|pdf|txt>` in the directory where the agent starts.
+	Files *[]RunnerFile `json:"files,omitempty"`
 
 	// IndexRepositories Repositories whose decision records and concept the server asks for: the own one and the one
 	// of the global records. The runner reports those this run prepared with `repository_index`. A
@@ -9850,6 +9940,9 @@ type ApiTokenId = openapi_types.UUID
 // Cursor defines model for Cursor.
 type Cursor = string
 
+// FileId defines model for FileId.
+type FileId = openapi_types.UUID
+
 // HostId defines model for HostId.
 type HostId = openapi_types.UUID
 
@@ -10077,6 +10170,12 @@ type ListIncomingItemsParams struct {
 	// Cursor The `next_cursor` of the page before.
 	Cursor *Cursor        `form:"cursor,omitempty" json:"cursor,omitempty"`
 	State  *IncomingState `form:"state,omitempty" json:"state,omitempty"`
+}
+
+// UploadOrchestratorFileParams defines parameters for UploadOrchestratorFile.
+type UploadOrchestratorFileParams struct {
+	// Name The name of the file. The server keeps its last part, without control characters, at most 200 characters.
+	Name string `form:"name" json:"name"`
 }
 
 // ListOrchestratorLogParams defines parameters for ListOrchestratorLog.
@@ -11052,6 +11151,15 @@ type ServerInterface interface {
 	// GetOrchestratorBrief Read the brief of a session outside
 	// (GET /orchestrator/brief)
 	GetOrchestratorBrief(w http.ResponseWriter, r *http.Request)
+	// UploadOrchestratorFile Upload a file for a message
+	// (POST /orchestrator/files)
+	UploadOrchestratorFile(w http.ResponseWriter, r *http.Request, params UploadOrchestratorFileParams)
+	// DeleteOrchestratorFile Delete a file
+	// (DELETE /orchestrator/files/{file_id})
+	DeleteOrchestratorFile(w http.ResponseWriter, r *http.Request, fileId FileId)
+	// GetOrchestratorFile Download a file of a message
+	// (GET /orchestrator/files/{file_id})
+	GetOrchestratorFile(w http.ResponseWriter, r *http.Request, fileId FileId)
 	// ListOrchestratorLog List what the orchestrator did
 	// (GET /orchestrator/log)
 	ListOrchestratorLog(w http.ResponseWriter, r *http.Request, params ListOrchestratorLogParams)
@@ -12821,6 +12929,91 @@ func (siw *ServerInterfaceWrapper) GetOrchestratorBrief(w http.ResponseWriter, r
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetOrchestratorBrief(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UploadOrchestratorFile operation middleware
+func (siw *ServerInterfaceWrapper) UploadOrchestratorFile(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UploadOrchestratorFileParams
+
+	// ------------- Required query parameter "name" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "name", r.URL.Query(), &params.Name, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "name"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UploadOrchestratorFile(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteOrchestratorFile operation middleware
+func (siw *ServerInterfaceWrapper) DeleteOrchestratorFile(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "file_id" -------------
+	var fileId FileId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "file_id", r.PathValue("file_id"), &fileId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "file_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteOrchestratorFile(w, r, fileId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetOrchestratorFile operation middleware
+func (siw *ServerInterfaceWrapper) GetOrchestratorFile(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "file_id" -------------
+	var fileId FileId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "file_id", r.PathValue("file_id"), &fileId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "file_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetOrchestratorFile(w, r, fileId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -18276,6 +18469,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/orchestrator/messages", wrapper.ListOrchestratorMessages)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/orchestrator/messages", wrapper.PostOrchestratorMessage)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/orchestrator/messages/{message_id}", wrapper.GetOrchestratorMessage)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/orchestrator/files", wrapper.UploadOrchestratorFile)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/orchestrator/files/{file_id}", wrapper.DeleteOrchestratorFile)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/orchestrator/files/{file_id}", wrapper.GetOrchestratorFile)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/orchestrator/questions/{question_id}/answer", wrapper.AnswerOrchestratorQuestion)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/orchestrator/turns", wrapper.ListOrchestratorTurns)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/orchestrator/turns", wrapper.TakeOrchestratorTurn)
@@ -19990,6 +20186,138 @@ type GetOrchestratorBriefdefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response GetOrchestratorBriefdefaultApplicationProblemPlusJSONResponse) VisitGetOrchestratorBriefResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadOrchestratorFileRequestObject struct {
+	Params UploadOrchestratorFileParams
+	Body   io.Reader
+}
+
+type UploadOrchestratorFileResponseObject interface {
+	VisitUploadOrchestratorFileResponse(w http.ResponseWriter) error
+}
+
+type UploadOrchestratorFile201JSONResponse OrchestratorFile
+
+func (response UploadOrchestratorFile201JSONResponse) VisitUploadOrchestratorFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadOrchestratorFiledefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response UploadOrchestratorFiledefaultApplicationProblemPlusJSONResponse) VisitUploadOrchestratorFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteOrchestratorFileRequestObject struct {
+	FileId FileId `json:"file_id"`
+}
+
+type DeleteOrchestratorFileResponseObject interface {
+	VisitDeleteOrchestratorFileResponse(w http.ResponseWriter) error
+}
+
+type DeleteOrchestratorFile204Response struct {
+}
+
+func (response DeleteOrchestratorFile204Response) VisitDeleteOrchestratorFileResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteOrchestratorFiledefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response DeleteOrchestratorFiledefaultApplicationProblemPlusJSONResponse) VisitDeleteOrchestratorFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOrchestratorFileRequestObject struct {
+	FileId FileId `json:"file_id"`
+}
+
+type GetOrchestratorFileResponseObject interface {
+	VisitGetOrchestratorFileResponse(w http.ResponseWriter) error
+}
+
+type GetOrchestratorFile200ResponseHeaders struct {
+	ContentDisposition *string
+}
+
+type GetOrchestratorFile200ApplicationoctetStreamResponse struct {
+	Body          io.Reader
+	Headers       GetOrchestratorFile200ResponseHeaders
+	ContentLength int64
+}
+
+func (response GetOrchestratorFile200ApplicationoctetStreamResponse) VisitGetOrchestratorFileResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "application/octet-stream")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	if response.Headers.ContentDisposition != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Content-Disposition", *response.Headers.ContentDisposition, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Content-Disposition: %w", err)
+			}
+			w.Header().Set("Content-Disposition", v)
+		}
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetOrchestratorFiledefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetOrchestratorFiledefaultApplicationProblemPlusJSONResponse) VisitGetOrchestratorFileResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -25358,6 +25686,15 @@ type StrictServerInterface interface {
 	// GetOrchestratorBrief Read the brief of a session outside
 	// (GET /orchestrator/brief)
 	GetOrchestratorBrief(ctx context.Context, request GetOrchestratorBriefRequestObject) (GetOrchestratorBriefResponseObject, error)
+	// UploadOrchestratorFile Upload a file for a message
+	// (POST /orchestrator/files)
+	UploadOrchestratorFile(ctx context.Context, request UploadOrchestratorFileRequestObject) (UploadOrchestratorFileResponseObject, error)
+	// DeleteOrchestratorFile Delete a file
+	// (DELETE /orchestrator/files/{file_id})
+	DeleteOrchestratorFile(ctx context.Context, request DeleteOrchestratorFileRequestObject) (DeleteOrchestratorFileResponseObject, error)
+	// GetOrchestratorFile Download a file of a message
+	// (GET /orchestrator/files/{file_id})
+	GetOrchestratorFile(ctx context.Context, request GetOrchestratorFileRequestObject) (GetOrchestratorFileResponseObject, error)
 	// ListOrchestratorLog List what the orchestrator did
 	// (GET /orchestrator/log)
 	ListOrchestratorLog(ctx context.Context, request ListOrchestratorLogRequestObject) (ListOrchestratorLogResponseObject, error)
@@ -26931,6 +27268,86 @@ func (sh *strictHandler) GetOrchestratorBrief(w http.ResponseWriter, r *http.Req
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetOrchestratorBriefResponseObject); ok {
 		if err := validResponse.VisitGetOrchestratorBriefResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UploadOrchestratorFile operation middleware
+func (sh *strictHandler) UploadOrchestratorFile(w http.ResponseWriter, r *http.Request, params UploadOrchestratorFileParams) {
+	var request UploadOrchestratorFileRequestObject
+
+	request.Params = params
+
+	request.Body = r.Body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UploadOrchestratorFile(ctx, request.(UploadOrchestratorFileRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UploadOrchestratorFile")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UploadOrchestratorFileResponseObject); ok {
+		if err := validResponse.VisitUploadOrchestratorFileResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteOrchestratorFile operation middleware
+func (sh *strictHandler) DeleteOrchestratorFile(w http.ResponseWriter, r *http.Request, fileId FileId) {
+	var request DeleteOrchestratorFileRequestObject
+
+	request.FileId = fileId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteOrchestratorFile(ctx, request.(DeleteOrchestratorFileRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteOrchestratorFile")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteOrchestratorFileResponseObject); ok {
+		if err := validResponse.VisitDeleteOrchestratorFileResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetOrchestratorFile operation middleware
+func (sh *strictHandler) GetOrchestratorFile(w http.ResponseWriter, r *http.Request, fileId FileId) {
+	var request GetOrchestratorFileRequestObject
+
+	request.FileId = fileId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetOrchestratorFile(ctx, request.(GetOrchestratorFileRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetOrchestratorFile")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetOrchestratorFileResponseObject); ok {
+		if err := validResponse.VisitGetOrchestratorFileResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
