@@ -294,8 +294,8 @@ WHERE s.task_id = @task_id::uuid OR s.opinion_job_id = ANY(ARRAY(
 GROUP BY s.step_key, s.step_name
 ORDER BY min(r.created_at), 1;
 
--- What a task used against its limits: the runs that were sent (any state), and
--- the cost and the run time of the runs that ended. The runs of opinion rounds
+-- What a task used against its limits: the runs of any state, without those that
+-- were never sent to a runner, and the cost and the run time of the runs that ended. The runs of opinion rounds
 -- are left out on purpose: their sessions have no task_id, so a round never
 -- moves a task to needs attention.
 -- name: TaskLimitSums :one
@@ -305,7 +305,7 @@ SELECT
     COALESCE(sum(EXTRACT(EPOCH FROM (r.ended_at - r.started_at))) FILTER (WHERE r.started_at IS NOT NULL AND r.ended_at IS NOT NULL), 0)::float8 AS run_seconds
 FROM runs r
 JOIN sessions s ON s.id = r.session_id
-WHERE s.task_id = @task_id;
+WHERE s.task_id = @task_id AND NOT r.not_sent;
 
 -- The sums of all ended runs with usage, for the metrics. The labels are
 -- bounded: the current project name, the account, the agent type and the model

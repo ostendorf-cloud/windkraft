@@ -467,7 +467,7 @@ func (q *Queries) ListTaskNumbers(ctx context.Context, ids []uuid.UUID) ([]ListT
 const listTasksOfDeletedRunners = `-- name: ListTasksOfDeletedRunners :many
 SELECT t.id, r.id AS runner_id, r.read_access,
        COALESCE((SELECT ru.state FROM runs ru JOIN sessions s ON s.id = ru.session_id
-                 WHERE s.task_id = t.id ORDER BY ru.write_order DESC, ru.created_at DESC, ru.id DESC LIMIT 1), '')::text AS last_run_state
+                 WHERE s.task_id = t.id AND NOT ru.not_sent ORDER BY ru.write_order DESC, ru.created_at DESC, ru.id DESC LIMIT 1), '')::text AS last_run_state
 FROM tasks t
 JOIN runners r ON r.id = t.runner_id
 WHERE r.deleted_at IS NOT NULL AND t.state NOT IN ('done', 'canceled')
@@ -509,7 +509,7 @@ func (q *Queries) ListTasksOfDeletedRunners(ctx context.Context, pageSize int32)
 const listUnfinishedTasksOfRunner = `-- name: ListUnfinishedTasksOfRunner :many
 SELECT t.id, t.number, t.title,
        COALESCE((SELECT r.state FROM runs r JOIN sessions s ON s.id = r.session_id
-                 WHERE s.task_id = t.id ORDER BY r.write_order DESC, r.created_at DESC, r.id DESC LIMIT 1), '')::text AS last_run_state
+                 WHERE s.task_id = t.id AND NOT r.not_sent ORDER BY r.write_order DESC, r.created_at DESC, r.id DESC LIMIT 1), '')::text AS last_run_state
 FROM tasks t
 WHERE t.runner_id = $1::uuid AND t.state NOT IN ('done', 'canceled')
 ORDER BY t.number
@@ -523,7 +523,7 @@ type ListUnfinishedTasksOfRunnerRow struct {
 }
 
 // The tasks bound to a runner that are not finished, with the state of their
-// newest run, empty when they have none.
+// newest run that was sent, empty when they have none.
 func (q *Queries) ListUnfinishedTasksOfRunner(ctx context.Context, runnerID uuid.UUID) ([]ListUnfinishedTasksOfRunnerRow, error) {
 	rows, err := q.db.Query(ctx, listUnfinishedTasksOfRunner, runnerID)
 	if err != nil {

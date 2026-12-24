@@ -90,9 +90,9 @@ func (q *Queries) DeletePushSubscriptionByID(ctx context.Context, id uuid.UUID) 
 const endRun = `-- name: EndRun :one
 UPDATE runs
 SET state = $1, outcome = $2, failure = $3, failure_detail = $4,
-    exit_code = $5, diff_identity = $6, moved_tip_pushed = $7,
+    exit_code = $5, diff_identity = $6, moved_tip_pushed = $7, not_sent = $8,
     read_token_hash = NULL, ended_at = now(), updated_at = now()
-WHERE runs.id = $8 AND runs.state IN ('starting', 'running')
+WHERE runs.id = $9 AND runs.state IN ('starting', 'running')
 RETURNING state, failure, created_at, started_at, ended_at,
           (SELECT s.agent_type FROM sessions s WHERE s.id = runs.session_id)::text AS agent_type
 `
@@ -105,6 +105,7 @@ type EndRunParams struct {
 	ExitCode       *int32
 	DiffIdentity   *string
 	MovedTipPushed bool
+	NotSent        bool
 	ID             uuid.UUID
 }
 
@@ -126,6 +127,7 @@ func (q *Queries) EndRun(ctx context.Context, arg EndRunParams) (EndRunRow, erro
 		arg.ExitCode,
 		arg.DiffIdentity,
 		arg.MovedTipPushed,
+		arg.NotSent,
 		arg.ID,
 	)
 	var i EndRunRow
@@ -563,14 +565,15 @@ func (q *Queries) LastFinishedRunOfStep(ctx context.Context, arg LastFinishedRun
 const lastRunStateOfTask = `-- name: LastRunStateOfTask :one
 SELECT r.state FROM runs r
 JOIN sessions s ON s.id = r.session_id
-WHERE s.task_id = $1
+WHERE s.task_id = $1 AND NOT r.not_sent
 ORDER BY r.write_order DESC, r.created_at DESC, r.id DESC
 LIMIT 1
 `
 
 // The newest run is the one written last, as the clock of the database host can
 // step back. Runs from before the upgrade have write_order 0: they sort below
-// every newer run and by their times among themselves.
+// every newer run and by their times among themselves. A run that was never sent
+// left nothing on a runner.
 func (q *Queries) LastRunStateOfTask(ctx context.Context, taskID *uuid.UUID) (string, error) {
 	row := q.db.QueryRow(ctx, lastRunStateOfTask, taskID)
 	var state string
@@ -1336,7 +1339,7 @@ const listWriterFamilies = `-- name: ListWriterFamilies :many
 SELECT DISTINCT s.step_key, r.family
 FROM runs r
 JOIN sessions s ON s.id = r.session_id
-WHERE s.task_id = $1 AND r.family IS NOT NULL
+WHERE s.task_id = $1 AND r.family IS NOT NULL AND NOT r.not_sent
 `
 
 type ListWriterFamiliesRow struct {
@@ -1382,6 +1385,19 @@ UPDATE checks SET sent_at = now(), updated_at = now() WHERE id = $1 AND state = 
 
 func (q *Queries) MarkCheckSent(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, markCheckSent, id)
+	return err
+}
+
+const markLostRunNotSent = `-- name: MarkLostRunNotSent :exec
+UPDATE runs SET not_sent = true, updated_at = now()
+WHERE id = $1 AND state = 'lost' AND started_at IS NULL AND NOT not_sent
+`
+
+// Marks a run that was never sent and that a reconnect of the runner ended as lost
+// before the server saw the failed send. EndRun marks every other one: a second
+// update of a run in a transaction locks its session, which comes after the round.
+func (q *Queries) MarkLostRunNotSent(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, markLostRunNotSent, id)
 	return err
 }
 

@@ -91,3 +91,16 @@ func (t *Tx) endRun(ctx context.Context, p sqlcgen.EndRunParams) error {
 	}
 	return nil
 }
+
+// endUnsentRun ends a run whose start frame could not be sent as lost, and marks
+// it, so that it counts as no run of the task. It returns the detail of the run.
+func (t *Tx) endUnsentRun(ctx context.Context, runID uuid.UUID) (string, error) {
+	d := "The start frame could not be sent."
+	if err := t.endRun(ctx, sqlcgen.EndRunParams{ID: runID, State: "lost", FailureDetail: &d, NotSent: true}); err != nil {
+		return "", err
+	}
+	if err := t.q.MarkLostRunNotSent(ctx, runID); err != nil {
+		return "", fmt.Errorf("mark run not sent: %w", err)
+	}
+	return d, nil
+}
