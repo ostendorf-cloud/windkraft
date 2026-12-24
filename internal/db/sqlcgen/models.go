@@ -510,6 +510,8 @@ type OrchestratorLog struct {
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
 	RuleID     *uuid.UUID
+	// When a person accepted or declined the proposal. Null for an action done alone.
+	AnsweredAt *time.Time
 }
 
 type OrchestratorMessage struct {
