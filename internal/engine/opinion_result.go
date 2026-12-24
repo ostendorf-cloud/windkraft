@@ -113,6 +113,9 @@ func parseOpinionResult(kind, raw string) (opinionAnswer, error) {
 		if utf8.RuneCountInString(comment) > 20000 {
 			return none, &errInvalidResult{"The result does not match the contract: comment (too_long)."}
 		}
+		if SaysNothing(comment) {
+			return none, errPlaceholder()
+		}
 		return opinionAnswer{Outcome: outcomeBlocked, Comment: comment}, nil
 	}
 	if outcome != rule.outcome {
@@ -142,10 +145,17 @@ func parseOpinionResult(kind, raw string) (opinionAnswer, error) {
 		return none, &errInvalidResult{"The result file cannot be read."}
 	}
 	// The opinion is the comment: it has to say something.
-	if kind == brief.OpinionKindOpinion && saysNothing(out.Comment) {
+	if kind == brief.OpinionKindOpinion && SaysNothing(out.Comment) {
 		return none, &errInvalidResult{"The comment holds no opinion."}
 	}
+	if SaysNothing(out.Comment) {
+		return none, errPlaceholder()
+	}
 	return out, nil
+}
+
+func errPlaceholder() error {
+	return &errInvalidResult{PlaceholderDetail}
 }
 
 // checkSummary checks what the schema cannot: an agreed point names every

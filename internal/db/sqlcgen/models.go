@@ -417,6 +417,7 @@ type OpinionJob struct {
 	FailureDetail *string
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
+	Interruptions int32
 }
 
 type OpinionRound struct {
@@ -604,6 +605,7 @@ type OrchestratorTurn struct {
 	Source          string
 	WaitID          *uuid.UUID
 	InterruptedFrom *uuid.UUID
+	Interruptions   int32
 }
 
 type OrchestratorTurnAction struct {

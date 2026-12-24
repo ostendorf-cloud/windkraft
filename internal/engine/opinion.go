@@ -1031,7 +1031,7 @@ func (s *Service) opinionNotSent(ctx context.Context, runID uuid.UUID, detail st
 			return nil
 		}
 		tx.Publish(events.Event{Kind: events.KindRun, ID: runID})
-		return s.requeueOpinion(ctx, tx, round, job, d, 1)
+		return s.requeueOpinion(ctx, tx, round, job, d, 1, job.Interruptions)
 	})
 }
 
@@ -1040,14 +1040,14 @@ func (s *Service) opinionNotSent(ctx context.Context, runID uuid.UUID, detail st
 // attempt is given back (refund) does not restart the wait: a runner that
 // refuses every start, or an account that is always at its limit, would
 // otherwise keep the round running for ever.
-func (s *Service) requeueOpinion(ctx context.Context, tx *Tx, round sqlcgen.OpinionRound, job sqlcgen.OpinionJob, detail string, refund int32) error {
+func (s *Service) requeueOpinion(ctx context.Context, tx *Tx, round sqlcgen.OpinionRound, job sqlcgen.OpinionJob, detail string, refund, interruptions int32) error {
 	detail = boundDetail(detail)
 	since := s.now()
-	if refund > 0 {
+	if refund > 0 && interruptions <= job.Interruptions {
 		since = job.WaitingSince
 	}
 	if err := tx.Queries().RequeueOpinionJob(ctx, sqlcgen.RequeueOpinionJobParams{
-		ID: job.ID, FailureDetail: &detail, Refund: refund, WaitingSince: since,
+		ID: job.ID, FailureDetail: &detail, Refund: refund, Interruptions: interruptions, WaitingSince: since,
 	}); err != nil {
 		return fmt.Errorf("requeue job: %w", err)
 	}
@@ -1085,6 +1085,13 @@ func (r *ReportsHandler) opinionFinished(ctx context.Context, tx *Tx, run sqlcge
 	if !live {
 		return end("stopped", nil, &failure{kind: "runner_error", detail: "The round moved on while the run was alive."})
 	}
+	if forced == nil && interrupted(fin) {
+		detail := interruptionDetail(fin)
+		if err := end("lost", nil, &failure{detail: detail}); err != nil {
+			return err
+		}
+		return s.interruptedOpinion(ctx, tx, round, job, detail)
+	}
 	f := classify(fin)
 	if forced != nil {
 		f = forced
@@ -1098,10 +1105,10 @@ func (r *ReportsHandler) opinionFinished(ctx context.Context, tx *Tx, run sqlcge
 				return err
 			}
 			tx.Publish(events.Event{Kind: events.KindScheduler})
-			return s.requeueOpinion(ctx, tx, round, job, f.detail, 1)
+			return s.requeueOpinion(ctx, tx, round, job, f.detail, 1, 0)
 		}
 		if f.kind != "invalid_result" && job.Attempts < maxFailures {
-			return s.requeueOpinion(ctx, tx, round, job, f.detail, 0)
+			return s.requeueOpinion(ctx, tx, round, job, f.detail, 0, 0)
 		}
 		return s.failRun(ctx, tx, round, job, leftOutFailed, f.detail)
 	}
@@ -1162,9 +1169,10 @@ func checkOpinionAnswer(ctx context.Context, q *sqlcgen.Queries, round sqlcgen.O
 	return nil
 }
 
-// loseOpinionRun ends the run of a job that was lost. A lost runner fails the
-// job. A run that never started repeats like a failed run.
-func (s *Service) loseOpinionRun(ctx context.Context, tx *Tx, run sqlcgen.GetRunForUpdateRow, detail string, noRepeat bool) error {
+// loseOpinionRun ends the run of a job that was lost. A runner that stayed away
+// fails the job. A run the runner does not list was interrupted, and a run that
+// never started repeats like a failed run.
+func (s *Service) loseOpinionRun(ctx context.Context, tx *Tx, run sqlcgen.GetRunForUpdateRow, detail string, loss Loss) error {
 	d := detail
 	if err := tx.endRun(ctx, sqlcgen.EndRunParams{ID: run.ID, State: "lost", FailureDetail: &d}); err != nil {
 		return err
@@ -1174,10 +1182,22 @@ func (s *Service) loseOpinionRun(ctx context.Context, tx *Tx, run sqlcgen.GetRun
 	if err != nil || !live {
 		return err
 	}
-	if !noRepeat && job.Attempts < maxFailures {
-		return s.requeueOpinion(ctx, tx, round, job, detail, 0)
+	if loss == LossNotReported {
+		return s.interruptedOpinion(ctx, tx, round, job, detail)
+	}
+	if loss != LossRunnerAway && job.Attempts < maxFailures {
+		return s.requeueOpinion(ctx, tx, round, job, detail, 0, 0)
 	}
 	return s.failRun(ctx, tx, round, job, leftOutFailed, detail)
+}
+
+// interruptedOpinion repeats the job of a run that ended with its runner. It
+// counts no attempt, and the third in a row ends the job.
+func (s *Service) interruptedOpinion(ctx context.Context, tx *Tx, round sqlcgen.OpinionRound, job sqlcgen.OpinionJob, detail string) error {
+	if n := job.Interruptions + 1; n >= maxInterruptions {
+		return s.failRun(ctx, tx, round, job, leftOutFailed, interruptedTooOften(n, detail))
+	}
+	return s.requeueOpinion(ctx, tx, round, job, detail, 1, job.Interruptions+1)
 }
 
 // refusedOpinion puts the job of a run the runner refused back in the queue.
@@ -1188,7 +1208,7 @@ func (s *Service) refusedOpinion(ctx context.Context, tx *Tx, run sqlcgen.GetRun
 	if err != nil || !live {
 		return err
 	}
-	return s.requeueOpinion(ctx, tx, round, job, detail, 1)
+	return s.requeueOpinion(ctx, tx, round, job, detail, 1, job.Interruptions)
 }
 
 // boundDetail bounds the failure detail of a run, which the database holds up

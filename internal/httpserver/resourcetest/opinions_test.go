@@ -693,7 +693,7 @@ func TestOpinionRepeatsThatGiveTheAttemptBackEndAfterTwoHours(t *testing.T) {
 
 func TestOpinionRunsThatAreLostRefusedStoppedOrHitALimit(t *testing.T) {
 	t.Parallel()
-	t.Run("a lost run repeats once", func(t *testing.T) {
+	t.Run("a lost run uses no attempt", func(t *testing.T) {
 		t.Parallel()
 		e := newOpinionEnv(t, 4)
 		e.askModels("alpha", "beta")
@@ -707,7 +707,9 @@ func TestOpinionRunsThatAreLostRefusedStoppedOrHitALimit(t *testing.T) {
 		if again.SessionID != s[0].SessionID || strings.Contains(again.Brief, "quartz") {
 			t.Errorf("repeat = %+v", again)
 		}
+		// The lost run was an interruption, so one failure still repeats.
 		e.failRun(again.RunID, false)
+		e.failRun(e.runs(1)[0].RunID, false)
 		got := e.round()
 		if got.State != gen.OpinionRoundStateFailed || got.Opinions[0].LeftOut == nil || *got.Opinions[0].LeftOut != gen.OpinionLeftOutFailed {
 			t.Fatalf("round = %+v", got)

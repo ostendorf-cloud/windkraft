@@ -53,9 +53,12 @@ func agentResultSchema() (*openapi3.SchemaRef, error) {
 	return schemaRef, schemaErr
 }
 
-// saysNothing reports whether a comment is empty, only whitespace or only a
+// PlaceholderDetail refuses a result whose comment SaysNothing.
+const PlaceholderDetail = "The comment of the result is empty or only a placeholder. Write what you did, what you found and why you chose the outcome."
+
+// SaysNothing reports whether a comment is empty, only whitespace or only a
 // filler word. It does not judge whether any other comment is good enough.
-func saysNothing(comment string) bool {
+func SaysNothing(comment string) bool {
 	text := strings.TrimSpace(comment)
 	if text == "" {
 		return true
@@ -126,8 +129,8 @@ func ParseResult(raw string) (gen.AgentResult, error) {
 	if err := json.NewDecoder(bytes.NewReader([]byte(raw))).Decode(&out); err != nil {
 		return gen.AgentResult{}, &errInvalidResult{"The result file cannot be read."}
 	}
-	if saysNothing(out.Comment) {
-		return gen.AgentResult{}, &errInvalidResult{"The comment of the result is empty or only a placeholder. Write what you did, what you found and why you chose the outcome."}
+	if SaysNothing(out.Comment) {
+		return gen.AgentResult{}, &errInvalidResult{PlaceholderDetail}
 	}
 	if out.Questions != nil {
 		seen := map[string]bool{}

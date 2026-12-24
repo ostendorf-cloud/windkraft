@@ -100,7 +100,7 @@ func (q *Queries) GetAliveOpinionSession(ctx context.Context, arg GetAliveOpinio
 }
 
 const getOpinionJob = `-- name: GetOpinionJob :one
-SELECT id, round_id, kind, number, choice, state, left_out, run_id, attempts, waiting_since, result, failure_detail, created_at, updated_at FROM opinion_jobs WHERE id = $1
+SELECT id, round_id, kind, number, choice, state, left_out, run_id, attempts, waiting_since, result, failure_detail, created_at, updated_at, interruptions FROM opinion_jobs WHERE id = $1
 `
 
 func (q *Queries) GetOpinionJob(ctx context.Context, id uuid.UUID) (OpinionJob, error) {
@@ -121,12 +121,13 @@ func (q *Queries) GetOpinionJob(ctx context.Context, id uuid.UUID) (OpinionJob, 
 		&i.FailureDetail,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Interruptions,
 	)
 	return i, err
 }
 
 const getOpinionJobForUpdate = `-- name: GetOpinionJobForUpdate :one
-SELECT id, round_id, kind, number, choice, state, left_out, run_id, attempts, waiting_since, result, failure_detail, created_at, updated_at FROM opinion_jobs WHERE id = $1 FOR UPDATE
+SELECT id, round_id, kind, number, choice, state, left_out, run_id, attempts, waiting_since, result, failure_detail, created_at, updated_at, interruptions FROM opinion_jobs WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetOpinionJobForUpdate(ctx context.Context, id uuid.UUID) (OpinionJob, error) {
@@ -147,6 +148,7 @@ func (q *Queries) GetOpinionJobForUpdate(ctx context.Context, id uuid.UUID) (Opi
 		&i.FailureDetail,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Interruptions,
 	)
 	return i, err
 }
@@ -409,7 +411,7 @@ func (q *Queries) ListOpinionJobCosts(ctx context.Context, roundIds []uuid.UUID)
 }
 
 const listOpinionJobs = `-- name: ListOpinionJobs :many
-SELECT id, round_id, kind, number, choice, state, left_out, run_id, attempts, waiting_since, result, failure_detail, created_at, updated_at FROM opinion_jobs WHERE round_id = $1 ORDER BY kind, number
+SELECT id, round_id, kind, number, choice, state, left_out, run_id, attempts, waiting_since, result, failure_detail, created_at, updated_at, interruptions FROM opinion_jobs WHERE round_id = $1 ORDER BY kind, number
 `
 
 func (q *Queries) ListOpinionJobs(ctx context.Context, roundID uuid.UUID) ([]OpinionJob, error) {
@@ -436,6 +438,7 @@ func (q *Queries) ListOpinionJobs(ctx context.Context, roundID uuid.UUID) ([]Opi
 			&i.FailureDetail,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Interruptions,
 		); err != nil {
 			return nil, err
 		}
@@ -448,7 +451,7 @@ func (q *Queries) ListOpinionJobs(ctx context.Context, roundID uuid.UUID) ([]Opi
 }
 
 const listOpinionJobsForUpdate = `-- name: ListOpinionJobsForUpdate :many
-SELECT id, round_id, kind, number, choice, state, left_out, run_id, attempts, waiting_since, result, failure_detail, created_at, updated_at FROM opinion_jobs WHERE round_id = $1 ORDER BY kind, number FOR UPDATE
+SELECT id, round_id, kind, number, choice, state, left_out, run_id, attempts, waiting_since, result, failure_detail, created_at, updated_at, interruptions FROM opinion_jobs WHERE round_id = $1 ORDER BY kind, number FOR UPDATE
 `
 
 func (q *Queries) ListOpinionJobsForUpdate(ctx context.Context, roundID uuid.UUID) ([]OpinionJob, error) {
@@ -475,6 +478,7 @@ func (q *Queries) ListOpinionJobsForUpdate(ctx context.Context, roundID uuid.UUI
 			&i.FailureDetail,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Interruptions,
 		); err != nil {
 			return nil, err
 		}
@@ -487,7 +491,7 @@ func (q *Queries) ListOpinionJobsForUpdate(ctx context.Context, roundID uuid.UUI
 }
 
 const listOpinionJobsOfRounds = `-- name: ListOpinionJobsOfRounds :many
-SELECT j.id, j.round_id, j.kind, j.number, j.choice, j.state, j.left_out, j.run_id, j.attempts, j.waiting_since, j.result, j.failure_detail, j.created_at, j.updated_at, r.session_id
+SELECT j.id, j.round_id, j.kind, j.number, j.choice, j.state, j.left_out, j.run_id, j.attempts, j.waiting_since, j.result, j.failure_detail, j.created_at, j.updated_at, j.interruptions, r.session_id
 FROM opinion_jobs j
 LEFT JOIN runs r ON r.id = j.run_id
 WHERE j.round_id = ANY($1::uuid[])
@@ -524,6 +528,7 @@ func (q *Queries) ListOpinionJobsOfRounds(ctx context.Context, roundIds []uuid.U
 			&i.OpinionJob.FailureDetail,
 			&i.OpinionJob.CreatedAt,
 			&i.OpinionJob.UpdatedAt,
+			&i.OpinionJob.Interruptions,
 			&i.SessionID,
 		); err != nil {
 			return nil, err
@@ -607,7 +612,7 @@ func (q *Queries) ListOpinionRoundsOfTask(ctx context.Context, arg ListOpinionRo
 }
 
 const listPendingOpinionJobs = `-- name: ListPendingOpinionJobs :many
-SELECT j.id, j.round_id, j.kind, j.number, j.choice, j.state, j.left_out, j.run_id, j.attempts, j.waiting_since, j.result, j.failure_detail, j.created_at, j.updated_at, o.task_id, t.project_id, p.repository_url
+SELECT j.id, j.round_id, j.kind, j.number, j.choice, j.state, j.left_out, j.run_id, j.attempts, j.waiting_since, j.result, j.failure_detail, j.created_at, j.updated_at, j.interruptions, o.task_id, t.project_id, p.repository_url
 FROM opinion_jobs j
 JOIN opinion_rounds o ON o.id = j.round_id
 JOIN tasks t ON t.id = o.task_id
@@ -654,6 +659,7 @@ func (q *Queries) ListPendingOpinionJobs(ctx context.Context, arg ListPendingOpi
 			&i.OpinionJob.FailureDetail,
 			&i.OpinionJob.CreatedAt,
 			&i.OpinionJob.UpdatedAt,
+			&i.OpinionJob.Interruptions,
 			&i.TaskID,
 			&i.ProjectID,
 			&i.RepositoryUrl,
@@ -671,13 +677,14 @@ func (q *Queries) ListPendingOpinionJobs(ctx context.Context, arg ListPendingOpi
 const requeueOpinionJob = `-- name: RequeueOpinionJob :exec
 UPDATE opinion_jobs
 SET state = 'pending', attempts = GREATEST(attempts - $1::int, 0), failure_detail = $2,
-    waiting_since = $3, updated_at = now()
-WHERE id = $4
+    interruptions = $3, waiting_since = $4, updated_at = now()
+WHERE id = $5
 `
 
 type RequeueOpinionJobParams struct {
 	Refund        int32
 	FailureDetail *string
+	Interruptions int32
 	WaitingSince  time.Time
 	ID            uuid.UUID
 }
@@ -686,6 +693,7 @@ func (q *Queries) RequeueOpinionJob(ctx context.Context, arg RequeueOpinionJobPa
 	_, err := q.db.Exec(ctx, requeueOpinionJob,
 		arg.Refund,
 		arg.FailureDetail,
+		arg.Interruptions,
 		arg.WaitingSince,
 		arg.ID,
 	)

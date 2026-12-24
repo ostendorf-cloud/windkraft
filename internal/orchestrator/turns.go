@@ -137,8 +137,8 @@ func parseResult(raw string) (gen.OrchestratorTurnResult, error) {
 	if err := d.Decode(&out); err != nil {
 		return out, invalid("The result file holds a field the contract does not have.")
 	}
-	if strings.TrimSpace(out.Comment) == "" {
-		return out, invalid("The result does not match the contract: comment (required).")
+	if engine.SaysNothing(out.Comment) {
+		return out, invalid(engine.PlaceholderDetail)
 	}
 	return out, nil
 }
@@ -232,8 +232,8 @@ func checkActions(actions []gen.OrchestratorTurnAction, messages map[uuid.UUID]b
 			return invalid("%s.body cannot be read.", what)
 		}
 		if a.Body != nil {
-			if _, err := action(a, raw); err != nil {
-				return invalid("%s.body does not fit the operation.", what)
+			if err := operations[a.Operation].strict(raw); err != nil {
+				return invalid("%s.body does not fit the operation or holds a field the contract does not have.", what)
 			}
 		}
 	}

@@ -180,6 +180,26 @@ func (q *Queries) DropTimes(ctx context.Context) error {
 	return err
 }
 
+const eventsWaitSince = `-- name: EventsWaitSince :one
+SELECT COALESCE(min(GREATEST(due_at, updated_at)), $1::timestamptz)::timestamptz
+FROM orchestrator_events
+WHERE id = ANY($2::uuid[]) AND state = 'open' AND NOT parked
+`
+
+type EventsWaitSinceParams struct {
+	Now time.Time
+	Ids []uuid.UUID
+}
+
+// Since when the oldest of the events could have started a turn. A parked event
+// starts none, and one that was parked waits since it woke again.
+func (q *Queries) EventsWaitSince(ctx context.Context, arg EventsWaitSinceParams) (time.Time, error) {
+	row := q.db.QueryRow(ctx, eventsWaitSince, arg.Now, arg.Ids)
+	var column_1 time.Time
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const finishOrchestratorTurn = `-- name: FinishOrchestratorTurn :exec
 UPDATE orchestrator_turns
 SET state = $1, failure_detail = COALESCE($2, failure_detail), updated_at = now()
@@ -329,7 +349,7 @@ func (q *Queries) GetMessageOfTurn(ctx context.Context, turnID *uuid.UUID) (uuid
 }
 
 const getNewestExternalTurn = `-- name: GetNewestExternalTurn :one
-SELECT id, write_order, stage, state, run_id, attempts, comment, failure_detail, brief_bytes, notes, created_at, updated_at, source, wait_id, interrupted_from FROM orchestrator_turns WHERE source = 'external' ORDER BY write_order DESC LIMIT 1
+SELECT id, write_order, stage, state, run_id, attempts, comment, failure_detail, brief_bytes, notes, created_at, updated_at, source, wait_id, interrupted_from, interruptions FROM orchestrator_turns WHERE source = 'external' ORDER BY write_order DESC LIMIT 1
 `
 
 func (q *Queries) GetNewestExternalTurn(ctx context.Context) (OrchestratorTurn, error) {
@@ -351,6 +371,7 @@ func (q *Queries) GetNewestExternalTurn(ctx context.Context) (OrchestratorTurn, 
 		&i.Source,
 		&i.WaitID,
 		&i.InterruptedFrom,
+		&i.Interruptions,
 	)
 	return i, err
 }
@@ -368,7 +389,7 @@ func (q *Queries) GetNotesBefore(ctx context.Context) ([]byte, error) {
 }
 
 const getOpenTurn = `-- name: GetOpenTurn :one
-SELECT id, write_order, stage, state, run_id, attempts, comment, failure_detail, brief_bytes, notes, created_at, updated_at, source, wait_id, interrupted_from FROM orchestrator_turns WHERE state IN ('waiting', 'running', 'performing')
+SELECT id, write_order, stage, state, run_id, attempts, comment, failure_detail, brief_bytes, notes, created_at, updated_at, source, wait_id, interrupted_from, interruptions FROM orchestrator_turns WHERE state IN ('waiting', 'running', 'performing')
 `
 
 func (q *Queries) GetOpenTurn(ctx context.Context) (OrchestratorTurn, error) {
@@ -390,12 +411,13 @@ func (q *Queries) GetOpenTurn(ctx context.Context) (OrchestratorTurn, error) {
 		&i.Source,
 		&i.WaitID,
 		&i.InterruptedFrom,
+		&i.Interruptions,
 	)
 	return i, err
 }
 
 const getOpenTurnForUpdate = `-- name: GetOpenTurnForUpdate :one
-SELECT id, write_order, stage, state, run_id, attempts, comment, failure_detail, brief_bytes, notes, created_at, updated_at, source, wait_id, interrupted_from FROM orchestrator_turns WHERE state IN ('waiting', 'running', 'performing') FOR UPDATE
+SELECT id, write_order, stage, state, run_id, attempts, comment, failure_detail, brief_bytes, notes, created_at, updated_at, source, wait_id, interrupted_from, interruptions FROM orchestrator_turns WHERE state IN ('waiting', 'running', 'performing') FOR UPDATE
 `
 
 func (q *Queries) GetOpenTurnForUpdate(ctx context.Context) (OrchestratorTurn, error) {
@@ -417,6 +439,7 @@ func (q *Queries) GetOpenTurnForUpdate(ctx context.Context) (OrchestratorTurn, e
 		&i.Source,
 		&i.WaitID,
 		&i.InterruptedFrom,
+		&i.Interruptions,
 	)
 	return i, err
 }
@@ -497,7 +520,7 @@ func (q *Queries) GetOrchestratorRule(ctx context.Context, id uuid.UUID) (GetOrc
 }
 
 const getOrchestratorTurn = `-- name: GetOrchestratorTurn :one
-SELECT id, write_order, stage, state, run_id, attempts, comment, failure_detail, brief_bytes, notes, created_at, updated_at, source, wait_id, interrupted_from FROM orchestrator_turns WHERE id = $1
+SELECT id, write_order, stage, state, run_id, attempts, comment, failure_detail, brief_bytes, notes, created_at, updated_at, source, wait_id, interrupted_from, interruptions FROM orchestrator_turns WHERE id = $1
 `
 
 func (q *Queries) GetOrchestratorTurn(ctx context.Context, id uuid.UUID) (OrchestratorTurn, error) {
@@ -519,12 +542,13 @@ func (q *Queries) GetOrchestratorTurn(ctx context.Context, id uuid.UUID) (Orches
 		&i.Source,
 		&i.WaitID,
 		&i.InterruptedFrom,
+		&i.Interruptions,
 	)
 	return i, err
 }
 
 const getOrchestratorTurnForUpdate = `-- name: GetOrchestratorTurnForUpdate :one
-SELECT id, write_order, stage, state, run_id, attempts, comment, failure_detail, brief_bytes, notes, created_at, updated_at, source, wait_id, interrupted_from FROM orchestrator_turns WHERE id = $1 FOR UPDATE
+SELECT id, write_order, stage, state, run_id, attempts, comment, failure_detail, brief_bytes, notes, created_at, updated_at, source, wait_id, interrupted_from, interruptions FROM orchestrator_turns WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetOrchestratorTurnForUpdate(ctx context.Context, id uuid.UUID) (OrchestratorTurn, error) {
@@ -546,6 +570,7 @@ func (q *Queries) GetOrchestratorTurnForUpdate(ctx context.Context, id uuid.UUID
 		&i.Source,
 		&i.WaitID,
 		&i.InterruptedFrom,
+		&i.Interruptions,
 	)
 	return i, err
 }
@@ -675,7 +700,7 @@ func (q *Queries) GetTurnAction(ctx context.Context, id uuid.UUID) (GetTurnActio
 }
 
 const getTurnOfRunForUpdate = `-- name: GetTurnOfRunForUpdate :one
-SELECT id, write_order, stage, state, run_id, attempts, comment, failure_detail, brief_bytes, notes, created_at, updated_at, source, wait_id, interrupted_from FROM orchestrator_turns WHERE run_id = $1 FOR UPDATE
+SELECT id, write_order, stage, state, run_id, attempts, comment, failure_detail, brief_bytes, notes, created_at, updated_at, source, wait_id, interrupted_from, interruptions FROM orchestrator_turns WHERE run_id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetTurnOfRunForUpdate(ctx context.Context, runID *uuid.UUID) (OrchestratorTurn, error) {
@@ -697,6 +722,7 @@ func (q *Queries) GetTurnOfRunForUpdate(ctx context.Context, runID *uuid.UUID) (
 		&i.Source,
 		&i.WaitID,
 		&i.InterruptedFrom,
+		&i.Interruptions,
 	)
 	return i, err
 }
@@ -2276,14 +2302,15 @@ func (q *Queries) ReopenTurnEvents(ctx context.Context, turnID *uuid.UUID) error
 const requeueOrchestratorTurn = `-- name: RequeueOrchestratorTurn :exec
 UPDATE orchestrator_turns
 SET state = 'waiting', stage = $1, failure_detail = $2,
-    attempts = GREATEST(attempts - $3::int, 0), updated_at = now()
-WHERE id = $4
+    attempts = GREATEST(attempts - $3::int, 0), interruptions = $4, updated_at = now()
+WHERE id = $5
 `
 
 type RequeueOrchestratorTurnParams struct {
 	Stage         string
 	FailureDetail *string
 	Refund        int32
+	Interruptions int32
 	ID            uuid.UUID
 }
 
@@ -2292,6 +2319,7 @@ func (q *Queries) RequeueOrchestratorTurn(ctx context.Context, arg RequeueOrches
 		arg.Stage,
 		arg.FailureDetail,
 		arg.Refund,
+		arg.Interruptions,
 		arg.ID,
 	)
 	return err
