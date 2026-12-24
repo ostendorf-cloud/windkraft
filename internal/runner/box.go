@@ -230,7 +230,7 @@ func (r *Runner) newRunBox(ctx context.Context, run *run, f *wire.Start, adapter
 		readable = append(readable, file)
 	}
 	b.box.Write, b.box.Read = writable, readable
-	b.addPrograms(ctx, base, programName(adapter))
+	b.addPrograms(ctx, base, adapter.Program())
 	if r.o.BoxExtra != nil {
 		r.o.BoxExtra(&b.box)
 	}
@@ -472,17 +472,6 @@ func mountPoint(root, path, source string) error {
 	return os.WriteFile(path, nil, 0o600)
 }
 
-// programName is the program an adapter starts, empty when it names none.
-func programName(adapter agent.Adapter) string {
-	switch p := adapter.(type) {
-	case interface{ Program() string }:
-		return p.Program()
-	case interface{ ProgramPath() string }:
-		return p.ProgramPath()
-	}
-	return ""
-}
-
 // addPrograms mounts what the box needs of the host to run the tools of a run,
 // the runner and the agent program name.
 func (b *runBox) addPrograms(ctx context.Context, env []string, name string) {
@@ -645,7 +634,7 @@ func (r *Runner) probeBox(ctx context.Context, adapter agent.Adapter) []string {
 		return []string{gpgInBox}
 	}
 	var problems []string
-	if program := programName(adapter); program != "" {
+	if program := adapter.Program(); program != "" {
 		box := &runBox{sandbox: r.sandbox, box: boundary.Box{Read: slices.Clone(r.o.BoundaryReadPaths), Write: []string{dir}}}
 		box.addPrograms(ctx, base, program)
 		if out, err := box.exec(base, dir, 30*time.Second)(ctx, program, "--version"); err != nil || out.ExitCode != 0 {

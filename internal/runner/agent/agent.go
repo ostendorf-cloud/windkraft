@@ -102,6 +102,8 @@ type UsageLimit struct {
 type Adapter interface {
 	// Type is the agent type of the contract.
 	Type() gen.AgentType
+	// Program is the name or path of the program, which the checks of the host and the box start.
+	Program() string
 	// Probe checks that the program is present. The error text is a problem of the hello.
 	Probe() error
 	// EnvVars names the variables of the environment of the runner this program
@@ -132,8 +134,6 @@ type Adapter interface {
 type Versioned interface {
 	// VerifiedVersion is the version the adapter was verified with.
 	VerifiedVersion() string
-	// ProgramPath is the program to ask for its version.
-	ProgramPath() string
 }
 
 // Event is what an adapter reads from one line of the event stream of a
@@ -211,7 +211,7 @@ func VersionWarning(ctx context.Context, a Adapter) string {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, v.ProgramPath(), "--version") //nolint:gosec // The program is the one of the adapter.
+	cmd := exec.CommandContext(ctx, a.Program(), "--version") //nolint:gosec // The program is the one of the adapter.
 	cmd.WaitDelay = waitDelay
 	out, err := cmd.Output()
 	if err != nil {

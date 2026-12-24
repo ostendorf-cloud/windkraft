@@ -59,8 +59,8 @@ func (Antigravity) EnvVars() []string { return []string{"GEMINI_*", "GOOGLE_API_
 // VerifiedVersion is the agy version the options and the sign-in screen were observed with.
 func (Antigravity) VerifiedVersion() string { return "1.6.1" }
 
-// ProgramPath is the program of the adapter.
-func (a Antigravity) ProgramPath() string { return a.Binary }
+// Program is the program name or path.
+func (a Antigravity) Program() string { return a.Binary }
 
 // ResumeWith accepts the ID agy reported as `conversation_id`.
 func (Antigravity) ResumeWith(id string) bool { return sessionIDPattern.MatchString(id) }

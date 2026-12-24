@@ -414,16 +414,11 @@ type preflight struct {
 func agentsOf(adapters []agent.Adapter) []host.Agent {
 	var out []host.Agent
 	for _, ad := range adapters {
-		a := host.Agent{Type: string(ad.Type())}
-		if p, ok := ad.(interface{ Program() string }); ok {
-			a.Program = p.Program()
-		}
+		a := host.Agent{Type: string(ad.Type()), Program: ad.Program()}
 		if p, ok := ad.(interface{ PluginBinary() string }); ok {
 			a.PluginProgram = p.PluginBinary()
 		}
-		if a.Program != "" {
-			out = append(out, a)
-		}
+		out = append(out, a)
 	}
 	return out
 }

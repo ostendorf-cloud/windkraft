@@ -28,6 +28,7 @@ import (
 type fakeAdapter struct{ bin string }
 
 func (fakeAdapter) Type() gen.AgentType { return gen.Claude }
+func (a fakeAdapter) Program() string   { return a.bin }
 func (fakeAdapter) Probe() error        { return nil }
 func (fakeAdapter) Resumable() bool     { return true }
 func (fakeAdapter) EnvVars() []string   { return agent.Claude{}.EnvVars() }

@@ -221,9 +221,6 @@ func (Codex) DetectUsageLimit([]byte, time.Time) UsageLimit { return UsageLimit{
 // VerifiedVersion is the Codex version the screens and options were observed with.
 func (Codex) VerifiedVersion() string { return "0.179.0" }
 
-// ProgramPath is the program of the adapter.
-func (c Codex) ProgramPath() string { return c.Binary }
-
 // TelemetryEnv is nil: Codex has no OTLP export, the usage comes from the event stream.
 func (Codex) TelemetryEnv(string) []string { return nil }
 
