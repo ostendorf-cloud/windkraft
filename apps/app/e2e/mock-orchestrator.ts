@@ -120,15 +120,22 @@ export function createOrchestrator(user: Schemas['User']) {
     mode = 'off'
   }
 
-  function propose(task: Entry['task'], reason: string) {
+  /** A proposal to raise a limit, or with `requestId` one to approve that request. */
+  function propose(task: Entry['task'], reason: string, requestId?: string) {
+    const action = requestId
+      ? {
+          key: 'plan' as const,
+          operation: 'respondToTask',
+          request: { request_id: requestId, outcome: 'approve' },
+          before: { step_key: 'plan_approval', step_name: 'Approve plan', kind: 'approval', target: 'plan' },
+        }
+      : { key: 'limits' as const, request: { limits: { runs: 20 } }, before: { limits: { runs: 10 } } }
     entries.push(
       entry(10 + entries.length, {
-        key: 'limits',
+        ...action,
         state: 'proposed',
         task,
         reason,
-        request: { limits: { runs: 20 } },
-        before: { limits: { runs: 10 } },
         take_back: noWayBack('not_done'),
       }),
     )

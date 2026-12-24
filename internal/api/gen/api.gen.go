@@ -4244,7 +4244,8 @@ type HumanKind string
 
 // HumanRequest What a human step asks of a person.
 type HumanRequest struct {
-	// Id New every time the task enters the step.
+	// Id New every time the task enters the step, and when the title or the
+	// description changes while an approval waits.
 	Id          openapi_types.UUID `json:"id"`
 	Instruction *string            `json:"instruction,omitempty"`
 

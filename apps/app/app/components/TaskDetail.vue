@@ -31,10 +31,14 @@ const mutations = useTaskMutations()
 const id = computed(() => props.taskId)
 const taskQuery = useTaskQuery(id)
 const task = computed(() => taskQuery.data.value)
+// While a request is open, title and description are the ones the person was shown with it.
+const { shown, changed, showNew, answered, edited } = useShownRequest(id, task)
+const title = computed(() => shown.value?.title ?? task.value?.title)
+const description = computed(() => shown.value?.description ?? task.value?.description ?? '')
 // The plan names tasks that overlap with this one. It shows above the plan while a person
 // decides on it.
 const overlap = computed(() =>
-  task.value?.step_status === 'waiting_for_person' ? overlapOf(task.value.description) : undefined,
+  task.value?.step_status === 'waiting_for_person' ? overlapOf(description.value) : undefined,
 )
 const status = useViewState(taskQuery, () => (task.value ? 1 : 0))
 // What the orchestrator proposes for this task waits for a person, above the form of the step.
@@ -164,6 +168,16 @@ watch(
   },
   { immediate: true },
 )
+// The person asked for the new version: it starts at the top.
+async function loadNewVersion() {
+  showNew()
+  await nextTick()
+  heading.value?.focus()
+}
+function respondedTo(requestId: string) {
+  answered(requestId)
+  emit('responded', task.value?.attention_audience)
+}
 // The agent stopped and explains why. The explanation is the most important text of the task.
 const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
 </script>
@@ -202,7 +216,7 @@ const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
             tabindex="-1"
             class="text-xl font-semibold break-words outline-none"
           >
-            {{ task.title }}
+            {{ title }}
           </component>
         </div>
         <div class="flex shrink-0 gap-1">
@@ -305,16 +319,22 @@ const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
         <component :is="variant === 'page' ? 'h2' : 'h3'" class="text-sm font-semibold">
           {{ t('orchestrator.proposals') }}
         </component>
-        <OrchestratorEntries :entries="proposals.items.value" />
+        <OrchestratorEntries
+          :entries="proposals.items.value"
+          :answerable="changed ? null : (shown?.request.id ?? null)"
+        />
       </section>
 
       <RespondForm
-        v-if="task.pending_request"
+        v-if="shown"
+        :key="task.id"
         :task-id="task.id"
-        :request="task.pending_request"
+        :request="shown.request"
+        :changed="changed"
         :level="variant === 'page' ? 'h2' : 'h3'"
         :canceling-outcomes="cancelingOutcomes"
-        @responded="emit('responded', task.attention_audience)"
+        @show-new="loadNewVersion"
+        @responded="respondedTo"
       />
 
       <dl class="grid grid-cols-[auto_1fr] items-center gap-x-6 gap-y-3 text-sm">
@@ -458,7 +478,7 @@ const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
       </UiAlert>
 
       <section class="flex flex-col gap-2" :aria-label="t('task.field.description')">
-        <MarkdownText v-if="task.description" :source="task.description" />
+        <MarkdownText v-if="description" :source="description" />
         <p v-else class="text-sm text-muted-foreground">{{ t('task.detail.noDescription') }}</p>
       </section>
 
@@ -486,7 +506,7 @@ const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
       <UiSeparator />
       <TaskComments :task-id="task.id" :level="variant === 'page' ? 'h2' : 'h3'" :reveal="revealed" />
 
-      <EditTaskDialog v-model:open="editing" :task="task" />
+      <EditTaskDialog v-model:open="editing" :task="task" @saved="edited" />
     </template>
   </section>
 </template>

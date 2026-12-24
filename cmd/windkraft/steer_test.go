@@ -323,6 +323,13 @@ func TestTasksRespond(t *testing.T) {
 			t.Errorf("stdin: code = %d, err = %q", r.code, r.errOut)
 		}
 	})
+	t.Run("the request that was read", func(t *testing.T) {
+		withRequest(f, approval())
+		r := run(t, envFor(srv), "", "tasks", "respond", "42", "--approve", "--request", requestID.String())
+		if r.code != 0 || decodeBody(t, f).RequestId != requestID {
+			t.Errorf("code = %d, err = %q, body = %s", r.code, r.errOut, f.lastBody())
+		}
+	})
 	t.Run("json", func(t *testing.T) {
 		withRequest(f, approval())
 		validJSON(t, run(t, envFor(srv), "", "tasks", "respond", "42", "--approve", "-o", "json"))
@@ -349,6 +356,8 @@ func TestTasksRespondRefusals(t *testing.T) {
 		want string
 	}{
 		{"no outcome", []string{"42"}, "approve, reject"},
+		{"request is no ID", []string{"42", "--approve", "--request", "abc"}, "not the ID of a request"},
+		{"empty request", []string{"42", "--approve", "--request", ""}, "not the ID of a request"},
 		{"approve and reject", []string{"42", "--approve", "--reject"}, "only one of"},
 		{"outcome and approve", []string{"42", "--outcome", "approve", "--approve"}, "only one of"},
 		{"outcome outside the list", []string{"42", "--outcome", "maybe"}, "approve, reject"},
@@ -383,6 +392,17 @@ func TestTasksRespondRefusals(t *testing.T) {
 		r := run(t, envFor(srv), "", "tasks", "respond", "42", "--approve")
 		if r.code != exitFailed || !strings.Contains(r.errOut, "task #42 waits for no answer") {
 			t.Errorf("code = %d, stderr = %q", r.code, r.errOut)
+		}
+	})
+	t.Run("another request than the one that was read", func(t *testing.T) {
+		withRequest(f, approval())
+		before := f.count()
+		r := run(t, envFor(srv), "", "tasks", "respond", "42", "--approve", "--request", uuid.NewString())
+		if r.code != exitFailed || !strings.Contains(r.errOut, "nothing was sent") || !strings.Contains(r.errOut, "run `windkraft tasks show` again") {
+			t.Errorf("code = %d, stderr = %q", r.code, r.errOut)
+		}
+		for _, c := range changesSince(f, before) {
+			t.Errorf("sent %s", c)
 		}
 	})
 	t.Run("conflict", func(t *testing.T) {

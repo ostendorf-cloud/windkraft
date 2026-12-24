@@ -6,6 +6,7 @@ import type { Schemas } from '@windkraft/api-client'
 // "Edit task": title, description, branch, dependencies and limits. The input stays when the request fails.
 const props = defineProps<{ task: Schemas['Task'] }>()
 const open = defineModel<boolean>('open', { required: true })
+const emit = defineEmits<{ saved: [task: Schemas['Task']] }>()
 
 const { t } = useI18n()
 const notify = useNotify()
@@ -83,7 +84,7 @@ async function submit() {
   }
   busy.value = true
   try {
-    await mutations.update.mutateAsync({
+    const saved = await mutations.update.mutateAsync({
       id: props.task.id,
       changes: {
         title: values.value.title.trim(),
@@ -95,6 +96,7 @@ async function submit() {
         blocked_by: dependencyChange(props.task, values.value.blocked_by),
       },
     })
+    emit('saved', saved)
     open.value = false
     notify.success(t('task.edit.done'))
   } catch (error) {

@@ -888,7 +888,9 @@
   },
   "respond": {
     "title": "Wartet auf deine Antwort",
-    "conflict": "Die Aufgabe hat sich in der Zwischenzeit geändert. Sie wird neu geladen und zeigt die aktuelle Anfrage.",
+    "conflict": "Deine Antwort wurde nicht gesendet, weil sich die Aufgabe inzwischen geändert hat.",
+    "changed": "Diese Aufgabe hat sich geändert, während du sie offen hattest. Du siehst noch die alte Fassung. Lade die neue, bevor du antwortest.",
+    "showNew": "Neue Fassung zeigen",
     "useAll": "Alle Empfehlungen übernehmen",
     "decideYourself": "Entscheide selbst",
     "decideYourselfHint": "Der Agent entscheidet diese Frage und nennt sie als Annahme.",
@@ -2781,6 +2783,7 @@
       "accepted": "Vorschlag angenommen",
       "declined": "Vorschlag abgelehnt",
       "takenBack": "Handlung zurückgenommen",
+      "unseen": "Dieser Vorschlag beantwortet eine Fassung der Aufgabe, die hier nicht zu sehen ist. Du kannst ihn deshalb nicht annehmen.",
       "never": "Die Befugnis für diese Art von Handlung steht auf „Nie“. Ändere sie in den Einstellungen oder lehne den Vorschlag ab."
     },
     "accept": {

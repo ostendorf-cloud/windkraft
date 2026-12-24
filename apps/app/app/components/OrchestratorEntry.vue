@@ -5,7 +5,12 @@ import type { Schemas } from '@windkraft/api-client'
 
 // One entry of the log of the orchestrator: what it is about, why, what it changes and what a person
 // can do with it. Every text of the orchestrator shows as text, never as markup.
-const props = defineProps<{ entry: Schemas['OrchestratorLogEntry']; busy: boolean }>()
+const props = defineProps<{
+  entry: Schemas['OrchestratorLogEntry']
+  busy: boolean
+  /** The proposal answers a version of the task that the page does not show: only declining works. */
+  unseen?: boolean
+}>()
 const emit = defineEmits<{ accept: []; decline: []; takeBack: [] }>()
 
 const { t } = useI18n()
@@ -92,10 +97,17 @@ const name = computed(() =>
       {{ t('orchestrator.entry.decidedBy', { name: entry.decided_by.github_login }) }}
       <template v-if="entry.comment">{{ entry.comment }}</template>
     </p>
+    <p v-if="entry.state === 'proposed' && unseen" :id="`${id}-unseen`" class="text-sm text-muted-foreground">
+      {{ t('orchestrator.entry.unseen') }}
+    </p>
     <div v-if="entry.state === 'proposed'" class="flex flex-wrap gap-2">
-      <UiButton size="sm" :disabled="busy" @click="emit('accept')">{{
-        t('orchestrator.entry.accept')
-      }}</UiButton>
+      <UiButton
+        size="sm"
+        :disabled="busy || unseen"
+        :aria-describedby="unseen ? `${id}-unseen` : undefined"
+        @click="emit('accept')"
+        >{{ t('orchestrator.entry.accept') }}</UiButton
+      >
       <UiButton size="sm" variant="outline" :disabled="busy" @click="emit('decline')">{{
         t('orchestrator.entry.decline')
       }}</UiButton>
