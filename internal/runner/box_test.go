@@ -591,3 +591,64 @@ func realMise(t *testing.T) string {
 	}
 	return path
 }
+
+// leftAntigravity is the fake agent with the files of Antigravity.
+type leftAntigravity struct{ fakeAdapter }
+
+func (leftAntigravity) Type() gen.AgentType { return gen.Antigravity }
+
+func (leftAntigravity) BoxFiles(home string, env func(string) string) agent.BoxFiles {
+	return agent.Antigravity{}.BoxFiles(home, env)
+}
+
+func TestAntigravityLoginInABox(t *testing.T) {
+	t.Parallel()
+	const dir = ".gemini/antigravity-cli/"
+	for name, c := range map[string]struct{ login, flag string }{
+		"new": {dir + "antigravity-oauth-token-unified", dir + "antigravity-oauth-token-unified-session"},
+		"old": {dir + "antigravity-oauth-token", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			g, home := boxedRig(t, func(o *runner.Options) {
+				o.Adapters = []agent.Adapter{leftAntigravity{o.Adapters[0].(fakeAdapter)}}
+			})
+			login := filepath.Join(home, c.login)
+			if err := os.MkdirAll(filepath.Dir(login), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(login, []byte(`{"token":"first"}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			paths := []string{login}
+			if c.flag != "" {
+				flag := filepath.Join(home, c.flag)
+				if err := os.WriteFile(flag, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				paths = append(paths, flag)
+			}
+			start := newStart("mode=probe\n" + strings.Join(paths, "\n") + "\nrenew=" + login + "\n")
+			start.AgentType = gen.Antigravity
+			g.start()
+			g.srv.send(start)
+			fin := g.srv.waitFinished(start.RunID, 1)
+			if fin.Result == nil {
+				t.Fatalf("finished = %+v %v\n%s", fin, deref(fin.Error), g.srv.output(start.RunID))
+			}
+			for _, path := range paths {
+				if !strings.Contains(*fin.Result, "read "+path+`\n`) {
+					t.Errorf("the agent cannot read %s: %s", path, *fin.Result)
+				}
+			}
+			left := filepath.Join(g.ws.Root(), "tasks", start.TaskID.String(), "home", c.login)
+			g.srv.waitFor("the end of the box", func() bool {
+				_, err := os.Stat(left)
+				return errors.Is(err, fs.ErrNotExist)
+			})
+			if data, err := os.ReadFile(login); err != nil || string(data) != `{"token":"renewed"}` { //nolint:gosec // a file of the test
+				t.Errorf("the login of the host = %q, %v, want the renewed one", data, err)
+			}
+		})
+	}
+}

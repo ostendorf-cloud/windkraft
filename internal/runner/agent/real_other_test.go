@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -243,5 +244,57 @@ func TestRealAntigravityHeadlessRun(t *testing.T) {
 	}
 	if !final {
 		t.Fatalf("no result in:\n%s", stdout)
+	}
+}
+
+// TestRealAntigravityFindsItsLoginInTheBox gives the real agy a home that holds only the files
+// BoxFiles names, copied from a host with a made-up login. agy must find that login: it then
+// says that it cannot use the saved credentials, not only that nobody is signed in.
+func TestRealAntigravityFindsItsLoginInTheBox(t *testing.T) {
+	path := realProgram(t, "agy")
+	a := agent.Antigravity{Binary: path}
+	realVersion(t, path, a)
+	const login = `{"token":{"access_token":"fake","token_type":"Bearer","refresh_token":"fake","expiry":"2020-01-01T00:00:00Z"},"auth_method":"consumer"}`
+	for name, host := range map[string]map[string]string{
+		"unified":  {"antigravity-oauth-token-unified": login, "antigravity-oauth-token-unified-session": ""},
+		"old name": {"antigravity-oauth-token": login},
+	} {
+		t.Run(name, func(t *testing.T) {
+			hostHome, boxHome := t.TempDir(), t.TempDir()
+			put := func(file, data string) {
+				t.Helper()
+				if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(file, []byte(data), 0o600); err != nil { //nolint:gosec // a file of the test
+					t.Fatal(err)
+				}
+			}
+			for file, data := range host {
+				put(filepath.Join(hostHome, ".gemini", "antigravity-cli", file), data)
+			}
+			files := a.BoxFiles(hostHome, func(string) string { return "" })
+			for _, file := range slices.Concat(files.Login, files.Copy) {
+				data, err := os.ReadFile(file) //nolint:gosec // a file of the test
+				if errors.Is(err, os.ErrNotExist) {
+					continue
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				put(filepath.Join(boxHome, strings.TrimPrefix(file, hostHome)), string(data))
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+			c := exec.CommandContext(ctx, path, "login", "--status") //nolint:gosec // the program of the test
+			// A box has no session bus of the host. With one, agy asks the keyring first and,
+			// without a secret service there, does not read the new token file. An empty
+			// runtime directory keeps agy from the bus below /run/user.
+			c.Env = append(startEnv(boxHome), "XDG_RUNTIME_DIR="+t.TempDir())
+			out, _ := c.CombinedOutput() // it fails: the login is made up
+			if !strings.Contains(string(out), "saved credentials") {
+				t.Fatalf("agy finds no login in the box: %s", out)
+			}
+		})
 	}
 }

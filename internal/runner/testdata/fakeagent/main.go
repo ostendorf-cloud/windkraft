@@ -147,12 +147,18 @@ func main() {
 		}
 		writeResult(resultPath, scripted)
 	case "probe":
-		// Tries to read every path of the brief, then commits, signed, and pushes.
+		// Tries to read every path of the brief, renews the login files it names with
+		// renew=, then commits, signed, and pushes.
 		var report strings.Builder
 		for _, line := range strings.Split(string(brief), "\n") {
 			if strings.HasPrefix(line, "/") {
 				if _, err := os.ReadFile(line); err == nil {
 					fmt.Fprintf(&report, "read %s\n", line)
+				}
+			}
+			if path, ok := strings.CutPrefix(line, "renew="); ok {
+				if err := os.WriteFile(path, []byte(`{"token":"renewed"}`), 0o600); err != nil {
+					fmt.Fprintf(&report, "renew failed: %s\n", err)
 				}
 			}
 		}
