@@ -730,3 +730,32 @@ func TestPluginsAreNamedOrNone(t *testing.T) {
 		}
 	}
 }
+
+// A person who only wants a warning for a missing plugin wrote that into the configuration.
+func TestARepeatKeepsRequireEnabledPluginsOff(t *testing.T) {
+	const off = "require_enabled_plugins: false\n"
+	for _, tc := range []struct {
+		name, before string
+		want         bool
+	}{
+		{"off", off, true},
+		{"on", "require_enabled_plugins: true\n", false},
+		{"not set", "log_level: info\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t, "0.7.1")
+			r.fake.SetContent(runnerConfig, tc.before)
+			steps, ok := r.run(baseBody())
+			if !ok {
+				t.Fatalf("setup failed: %+v", failedStep(steps))
+			}
+			c := r.fake.Content(runnerConfig)
+			if !strings.Contains(c, "server: ") || strings.Contains(c, off) != tc.want || strings.Contains(c, "require_enabled_plugins") != tc.want {
+				t.Errorf("config = %q", c)
+			}
+			if steps, ok = r.run(baseBody()); !ok || !strings.Contains(step(steps, "register").Message, "already done") {
+				t.Errorf("repeat: %+v", step(steps, "register"))
+			}
+		})
+	}
+}

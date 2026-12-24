@@ -67,7 +67,7 @@ type Config struct {
 	AllowMergeWithoutChecks bool
 	// Usage turns the collection of the usage of agent runs on. It is on by default.
 	Usage bool
-	// RequireEnabledPlugins fails a run whose repository enables a plugin that is not loaded. It is false by default: the run warns.
+	// RequireEnabledPlugins fails a run whose repository enables a plugin that is not loaded. It is true by default: the run fails. With false the run warns.
 	RequireEnabledPlugins bool
 	// RequiredPlugins are the plugins the host must have loaded before a run starts.
 	RequiredPlugins []PluginRequirement
@@ -155,8 +155,8 @@ type File struct {
 	AllowMergeWithoutChecks bool `yaml:"allow_merge_without_checks"`
 	// Usage turns the collection of the usage of agent runs on or off. Unset means on.
 	Usage *bool `yaml:"usage"`
-	// RequireEnabledPlugins fails a run whose repository enables a plugin that is not loaded.
-	RequireEnabledPlugins bool `yaml:"require_enabled_plugins"`
+	// RequireEnabledPlugins fails a run whose repository enables a plugin that is not loaded. Unset means true.
+	RequireEnabledPlugins *bool `yaml:"require_enabled_plugins"`
 	// AllowedRepositories limits the repositories: "owner" or "owner/repository".
 	AllowedRepositories []string `yaml:"allowed_repositories"`
 	// RequiredPlugins are plugins the host must have loaded, as name@marketplace or name@marketplace:version.
@@ -265,7 +265,10 @@ func Resolve(flags Sources, file File, lookup Lookup) (Config, error) {
 		cfg.AllowMergeWithoutChecks = *flags.AllowMergeWithoutChecks
 	}
 
-	cfg.RequireEnabledPlugins = file.RequireEnabledPlugins
+	cfg.RequireEnabledPlugins = true
+	if file.RequireEnabledPlugins != nil {
+		cfg.RequireEnabledPlugins = *file.RequireEnabledPlugins
+	}
 	if text := env("REQUIRE_ENABLED_PLUGINS"); text != "" {
 		on, err := strconv.ParseBool(text)
 		if err != nil {
