@@ -151,7 +151,6 @@ func New(o Options) (*App, error) {
 		return nil, fmt.Errorf("build the runner hub: %w", err)
 	}
 	engineService.SetHub(hub)
-	// No source of decision records exists yet: a turn reads none.
 	domain.Register(metrics.Registry(), o.Pool, hub.Connected)
 
 	runHandlers := runnerhub.NewHandlers(runnerhub.HandlerOptions{

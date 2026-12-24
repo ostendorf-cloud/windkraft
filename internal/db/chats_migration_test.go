@@ -201,6 +201,25 @@ func TestChatsMigrationKeepsEveryText(t *testing.T) {
 	}
 }
 
+// TestChatsMigrationClosesOpenTurns checks that a turn that waits or runs
+// during the upgrade fails, and says why.
+func TestChatsMigrationClosesOpenTurns(t *testing.T) {
+	t.Parallel()
+	f := newChatFixture(t)
+	for _, state := range []string{"pending", "running"} {
+		f.exec(`INSERT INTO initiative_turns (initiative_id, trigger, state) VALUES ($1, 'message', $2)`,
+			f.chat(state, "i", "asking"), state)
+	}
+
+	f.upgrade()
+
+	got := f.strings(`SELECT state || ': ' || failure_detail FROM initiative_turns`)
+	want := []string{"failed: The upgrade converted the chat.", "failed: The upgrade converted the chat."}
+	if !slices.Equal(got, want) {
+		t.Errorf("turns = %q, want %q", got, want)
+	}
+}
+
 // TestChatsMigrationMapsStates checks what each state of a chat with a project
 // becomes.
 func TestChatsMigrationMapsStates(t *testing.T) {

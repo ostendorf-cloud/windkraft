@@ -90,6 +90,34 @@ test.describe('sessions', () => {
     await expect(page).not.toHaveTitle(/null/)
   })
 
+  test('a session of a chat without a project fits a phone in the dark theme', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 800 })
+    await page.emulateMedia({ colorScheme: 'dark' })
+    const chat = { task_id: null, task_number: null, task_title: null, projects: [] }
+    await page.route(`${apiOrigin}/v1/sessions?*`, async (route) => {
+      const response = await route.fetch()
+      const body = await response.json()
+      body.items[0] = { ...body.items[0], ...chat }
+      await route.fulfill({ response, json: body })
+    })
+    await page.route(`${apiOrigin}/v1/sessions/${liveSession}`, async (route) => {
+      const response = await route.fetch()
+      await route.fulfill({ response, json: { ...(await response.json()), ...chat } })
+    })
+    const overflow = () =>
+      page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+
+    await page.goto('/en-US/sessions')
+    await expect(page.getByRole('link', { name: /Earlier chat/ })).toBeVisible()
+    expect(await overflow()).toBeLessThanOrEqual(0)
+    expect(await accessibilityFindings(page)).toEqual([])
+
+    await page.getByRole('link', { name: /Earlier chat/ }).click()
+    await expect(page.getByRole('heading', { name: 'Earlier chat', level: 1 })).toBeVisible()
+    expect(await overflow()).toBeLessThanOrEqual(0)
+    expect(await accessibilityFindings(page)).toEqual([])
+  })
+
   test('a long project name stays inside its row on a phone', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     const name = 'x'.repeat(150)

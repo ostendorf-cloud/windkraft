@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 // Package demodata fills an empty database of a test instance with invented data, so every page of
-// the web app has something to show: tasks in every state, runs, chats, runners, hosts and usage.
+// the web app has something to show: tasks in every state, runs, the
+// conversation, runners, hosts and usage.
 //
 // Two guards keep it away from a real instance. The instance must opt in with
 // WINDKRAFT_DEMO_DATA=true, and the database must hold none of the data that people make. The check

@@ -703,7 +703,8 @@ func (t *Tx) EndTurns(ctx context.Context) error {
 	return nil
 }
 
-// endOldRun closes the run of a sorting that was live during the upgrade.
+// endOldRun closes the run of a sorting or of a turn of a chat that was live
+// during the upgrade.
 // Nothing else happens: no code performs its result any more.
 func (t *Tx) endOldRun(ctx context.Context, run sqlcgen.GetRunForUpdateRow, state, detail string) error {
 	d := bound(detail)
