@@ -357,6 +357,8 @@ func TestUsageAndBudgetsCountForTheAccountOfTheRun(t *testing.T) {
 	run("task_id", e.doneTask(claude.Id), "claude", "ultra", 1_000_000)
 	run("task_id", e.doneTask(codex.Id), "codex", "pro", 2_000_000)
 	var initiative, message uuid.UUID
+	// A turn of a chat from before the upgrade keeps its usage.
+	e.exec("ALTER TABLE initiatives DISABLE TRIGGER USER")
 	for sql, id := range map[string]*uuid.UUID{
 		`INSERT INTO initiatives (title, idea, state, created_by_user_id) SELECT 'i', 'idea', 'asking', id FROM users LIMIT 1 RETURNING id`: &initiative,
 		`INSERT INTO messages (body, created_by_user_id) SELECT 'm', id FROM users LIMIT 1 RETURNING id`:                                    &message,

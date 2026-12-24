@@ -118,12 +118,12 @@ func (c *Client) RunEndings(ctx context.Context, r RunReport, now time.Time) (ge
 }
 
 // WorkName is the name of a key of the group step: a step has its own name, a
-// turn of a chat, the sorting of a message and a run of an opinion round have no
+// turn of an earlier chat, the sorting of a message and a run of an opinion round have no
 // step.
 func WorkName(key, label string) string {
 	switch key {
 	case "@chat":
-		return "Chat"
+		return "Earlier chat"
 	case "@sort":
 		return "Sorting"
 	case "@opinion":

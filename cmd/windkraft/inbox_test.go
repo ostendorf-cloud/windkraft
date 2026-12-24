@@ -18,7 +18,7 @@ import (
 // with open proposals says so.
 func TestStatusShowsProposals(t *testing.T) {
 	t.Parallel()
-	f, srv := initiativeFake(t, 0)
+	f, srv := statusFake(t)
 	reason := gen.PersonReasonAuthority
 	waiting := summary(42, task42, "Plan the thing")
 	waiting.PersonReason = &reason

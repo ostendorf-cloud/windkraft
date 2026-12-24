@@ -1176,9 +1176,6 @@ export function createAdmin(seed: Seed) {
         ...body,
         task_limits: body.task_limits ?? settings.task_limits,
         default_run: body.default_run === undefined ? (settings.default_run ?? null) : body.default_run,
-        initiative_run:
-          body.initiative_run === undefined ? (settings.initiative_run ?? null) : body.initiative_run,
-        initiative_turns: body.initiative_turns ?? settings.initiative_turns ?? false,
         opinion_runs: body.opinion_runs ?? settings.opinion_runs ?? [],
       }
       return { status: 200, body: settings }

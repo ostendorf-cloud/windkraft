@@ -10,7 +10,7 @@ import (
 
 // SessionUser returns the user of the request when it came with a session. A
 // request with an API token gets problem.ErrSessionRequired: no token mints or
-// revokes tokens, and none approves an initiative.
+// revokes tokens.
 func SessionUser(ctx context.Context) (User, error) {
 	if _, ok := APITokenFrom(ctx); ok {
 		return User{}, problem.ErrSessionRequired

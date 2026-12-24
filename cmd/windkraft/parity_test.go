@@ -61,14 +61,6 @@ var commands = map[string]string{
 	"listInboxDone":             "tasks done",
 	"acknowledgeTask":           "tasks acknowledge",
 	"acknowledgeAllInboxDone":   "tasks acknowledge",
-	"retryInitiativeTurn":       "initiatives retry-turn",
-	"listInitiatives":           "initiatives list",
-	"createInitiative":          "initiatives create",
-	"getInitiative":             "initiatives show",
-	"saveInitiativeRound":       "initiatives save-round",
-	"answerInitiativeRound":     "initiatives answer",
-	"requestInitiativeChanges":  "initiatives request-changes",
-	"cancelInitiative":          "initiatives cancel",
 	"postOrchestratorMessage":   "send",
 	"listOrchestratorMessages":  "messages",
 	"getOrchestratorMessage":    "send",
@@ -156,7 +148,6 @@ var planned = map[string]struct{ command, task string }{}
 // task that covers it. The same reasons are in the docs, in the section
 // "Only in the web app".
 var exceptions = map[string]string{
-	"approveInitiative":           "only a person approves a concept (decision 0002)",
 	"acceptIncomingItem":          "session only: only a person in the web app starts an incoming item",
 	"ignoreIncomingItem":          "session only: only a person in the web app ignores an incoming item",
 	"closeCaughtSecret":           "session only: secrets stay with a person (decision 0009)",
@@ -201,7 +192,6 @@ var exceptions = map[string]string{
 	"updateScheduler":             "#738",
 	"createWorkflow":              "`workflows import` does the same from YAML",
 	"getWorkflowRevision":         "display only: the web app shows the steps of a task with it",
-	"postInitiativeMessage":       "#737",
 	"answerOrchestratorQuestion":  "session only: a person answers a question or a card",
 	"retryOrchestratorTurn":       "session only: a person lets a failed turn start again",
 	"deleteOrchestratorRule":      "session only: a person writes the rules",

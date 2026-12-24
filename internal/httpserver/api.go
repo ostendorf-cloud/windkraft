@@ -17,7 +17,6 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts"
 	"github.com/ostendorf-cloud/windkraft/internal/incoming"
-	"github.com/ostendorf-cloud/windkraft/internal/initiative"
 	"github.com/ostendorf-cloud/windkraft/internal/notify"
 	"github.com/ostendorf-cloud/windkraft/internal/opinion"
 	"github.com/ostendorf-cloud/windkraft/internal/orchestrator"
@@ -35,23 +34,22 @@ import (
 
 // The handlers of the domains, under names that do not clash as embedded fields.
 type (
-	workflowHandlers   = workflow.Handlers
-	projectHandlers    = project.Handlers
-	initiativeHandlers = initiative.Handlers
-	opinionHandlers    = opinion.Handlers
-	runnerHandlers     = runners.Handlers
-	hostHandlers       = hosts.Handlers
-	loginHandlers      = runnerlogin.Handlers
-	runHandlers        = runnerhub.Handlers
-	activityHandlers   = activity.Handlers
-	settingsHandlers   = settings.Handlers
-	taskHandlers       = task.Handlers
-	usageHandlers      = usagestore.Handlers
-	providerHandlers   = provideraccounts.Handlers
-	pushHandlers       = push.Service
-	notifyHandlers     = notify.Handlers
-	blockerHandlers    = blockers.Handlers
-	incomingHandlers   = incoming.Handlers
+	workflowHandlers = workflow.Handlers
+	projectHandlers  = project.Handlers
+	opinionHandlers  = opinion.Handlers
+	runnerHandlers   = runners.Handlers
+	hostHandlers     = hosts.Handlers
+	loginHandlers    = runnerlogin.Handlers
+	runHandlers      = runnerhub.Handlers
+	activityHandlers = activity.Handlers
+	settingsHandlers = settings.Handlers
+	taskHandlers     = task.Handlers
+	usageHandlers    = usagestore.Handlers
+	providerHandlers = provideraccounts.Handlers
+	pushHandlers     = push.Service
+	notifyHandlers   = notify.Handlers
+	blockerHandlers  = blockers.Handlers
+	incomingHandlers = incoming.Handlers
 
 	orchestratorHandlers = orchestrator.Handlers
 )
@@ -63,7 +61,6 @@ type API struct {
 	pool *pgxpool.Pool
 	*workflowHandlers
 	*projectHandlers
-	*initiativeHandlers
 	*opinionHandlers
 	*runnerHandlers
 	*hostHandlers
@@ -100,25 +97,24 @@ func NewAPI(pool *pgxpool.Pool, authService *auth.Service, logger *slog.Logger, 
 		return nil, fmt.Errorf("build workflow handlers: %w", err)
 	}
 	api := &API{
-		pool:               pool,
-		runHandlers:        runnerhub.NewHandlers(runnerhub.HandlerOptions{Pool: pool}),
-		workflowHandlers:   workflows,
-		initiativeHandlers: initiative.NewHandlers(pool, svc.Bus()),
-		opinionHandlers:    opinion.NewHandlers(pool, svc),
-		projectHandlers:    project.NewHandlers(pool, logger, svc.Bus(), svc.ProjectSwitched),
-		runnerHandlers:     runners.NewHandlers(pool, svc.Bus()),
-		hostHandlers:       hosts.NewHandlers(pool, svc.Bus(), logger, nil),
-		loginHandlers:      runnerlogin.NewHandlers(pool, nil),
-		activityHandlers:   activity.NewHandlers(activity.New(pool, config.DefaultUsageRetention), nil),
-		settingsHandlers:   settings.NewHandlers(pool),
-		taskHandlers:       task.NewHandlers(svc),
-		usageHandlers:      usagestore.NewHandlers(usagestore.New(pool), nil),
-		providerHandlers:   provideraccounts.NewHandlers(pool, svc.Bus(), nil),
-		pushHandlers:       push.New(push.Options{Pool: pool, Logger: logger}),
-		notifyHandlers:     notify.NewHandlers(pool),
-		blockerHandlers:    blockers.NewHandlers(pool),
-		incomingHandlers:   incoming.NewHandlers(pool, incoming.New(incoming.Options{Engine: svc, Logger: logger})),
-		Server:             Server{Auth: authService},
+		pool:             pool,
+		runHandlers:      runnerhub.NewHandlers(runnerhub.HandlerOptions{Pool: pool}),
+		workflowHandlers: workflows,
+		opinionHandlers:  opinion.NewHandlers(pool, svc),
+		projectHandlers:  project.NewHandlers(pool, logger, svc.Bus(), svc.ProjectSwitched),
+		runnerHandlers:   runners.NewHandlers(pool, svc.Bus()),
+		hostHandlers:     hosts.NewHandlers(pool, svc.Bus(), logger, nil),
+		loginHandlers:    runnerlogin.NewHandlers(pool, nil),
+		activityHandlers: activity.NewHandlers(activity.New(pool, config.DefaultUsageRetention), nil),
+		settingsHandlers: settings.NewHandlers(pool),
+		taskHandlers:     task.NewHandlers(svc),
+		usageHandlers:    usagestore.NewHandlers(usagestore.New(pool), nil),
+		providerHandlers: provideraccounts.NewHandlers(pool, svc.Bus(), nil),
+		pushHandlers:     push.New(push.Options{Pool: pool, Logger: logger}),
+		notifyHandlers:   notify.NewHandlers(pool),
+		blockerHandlers:  blockers.NewHandlers(pool),
+		incomingHandlers: incoming.NewHandlers(pool, incoming.New(incoming.Options{Engine: svc, Logger: logger})),
+		Server:           Server{Auth: authService},
 	}
 	// The gate reads runs and budgets through the API, so it follows the options.
 	api.gate = orchestrator.NewGate(svc, workflows, api, api, logger)
@@ -195,12 +191,6 @@ func WithPush(s *push.Service) APIOption {
 // builds with the recording store and the engine.
 func WithRunHandlers(h *runnerhub.Handlers) APIOption {
 	return func(a *API) { a.runHandlers = h }
-}
-
-// WithDeliveryCheck sets the check of the delivery target that approving an
-// initiative runs before the approval is stored.
-func WithDeliveryCheck(c initiative.DeliveryCheck) APIOption {
-	return func(a *API) { a.SetDeliveryCheck(c) }
 }
 
 // WithIncoming replaces the handlers of sources and incoming items, which have

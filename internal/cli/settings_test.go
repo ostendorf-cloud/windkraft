@@ -13,8 +13,6 @@ import (
 
 const settingsRead = `{
  "default_run": {"provider":"claude"},
- "initiative_run": {"provider":"codex","model":"gpt-5"},
- "initiative_turns": true,
  "independent_family": true,
  "suggestion_projects": {"tool":"0192f0a0-0000-7000-8000-000000000101","prompt":null,"skill":null},
  "task_limits": {"cost_usd": 5, "run_seconds": null, "runs": 12}
@@ -55,20 +53,14 @@ func checkPassedOn(t *testing.T, put map[string]json.RawMessage) {
 			t.Errorf("%s = %s, want %s", k, put[k], want)
 		}
 	}
-	if _, ok := put["initiative_turns"]; ok {
-		t.Errorf("initiative_turns is sent: %s", put["initiative_turns"])
-	}
 }
 
-func TestSetRunsSetsOnlyTheDefault(t *testing.T) {
+func TestSetDefaultRunSets(t *testing.T) {
 	var put map[string]json.RawMessage
 	c := settingsServer(t, &put)
 	run := runOf("codex", "", "", "high")
-	if _, err := c.SetRuns(t.Context(), RunChange{Set: run}, RunChange{}); err != nil {
+	if _, err := c.SetDefaultRun(t.Context(), RunChange{Set: run}); err != nil {
 		t.Fatal(err)
-	}
-	if _, ok := put["initiative_run"]; ok {
-		t.Errorf("initiative_run is sent: %s", put["initiative_run"])
 	}
 	if string(put["default_run"]) != `{"provider":"codex","thinking":"high"}` {
 		t.Errorf("default_run = %s", put["default_run"])
@@ -76,10 +68,10 @@ func TestSetRunsSetsOnlyTheDefault(t *testing.T) {
 	checkPassedOn(t, put)
 }
 
-func TestSetRunsClearsWithNull(t *testing.T) {
+func TestSetDefaultRunClearsWithNull(t *testing.T) {
 	var put map[string]json.RawMessage
 	c := settingsServer(t, &put)
-	if _, err := c.SetRuns(t.Context(), RunChange{Clear: true}, RunChange{}); err != nil {
+	if _, err := c.SetDefaultRun(t.Context(), RunChange{Clear: true}); err != nil {
 		t.Fatal(err)
 	}
 	if string(put["default_run"]) != "null" {
@@ -88,35 +80,10 @@ func TestSetRunsClearsWithNull(t *testing.T) {
 	checkPassedOn(t, put)
 }
 
-func TestSetRunsInitiativeChangesOnlyInitiativeRun(t *testing.T) {
+func TestSetDefaultRunNeedsAChange(t *testing.T) {
 	var put map[string]json.RawMessage
 	c := settingsServer(t, &put)
-	if _, err := c.SetRuns(t.Context(), RunChange{}, RunChange{Set: runOf("claude", "", "opus", "")}); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := put["default_run"]; ok {
-		t.Errorf("default_run is sent: %s", put["default_run"])
-	}
-	if string(put["initiative_run"]) != `{"model":"opus","provider":"claude"}` {
-		t.Errorf("initiative_run = %s", put["initiative_run"])
-	}
-	checkPassedOn(t, put)
-
-	if _, err := c.SetRuns(t.Context(), RunChange{}, RunChange{Clear: true}); err != nil {
-		t.Fatal(err)
-	}
-	if string(put["initiative_run"]) != "null" {
-		t.Errorf("initiative_run = %s", put["initiative_run"])
-	}
-	if _, ok := put["default_run"]; ok {
-		t.Error("default_run is sent")
-	}
-}
-
-func TestSetRunsNeedsAChange(t *testing.T) {
-	var put map[string]json.RawMessage
-	c := settingsServer(t, &put)
-	if _, err := c.SetRuns(t.Context(), RunChange{}, RunChange{}); err == nil || put != nil {
+	if _, err := c.SetDefaultRun(t.Context(), RunChange{}); err == nil || put != nil {
 		t.Errorf("err = %v, PUT %v", err, put)
 	}
 }
@@ -152,10 +119,8 @@ func TestSetOpinionRunsSendsNoOtherChoice(t *testing.T) {
 			if raw, _ := json.Marshal(got); string(raw) != c.want {
 				t.Errorf("opinion_runs = %s, want %s", raw, c.want)
 			}
-			for _, k := range []string{"default_run", "initiative_run"} {
-				if _, ok := put[k]; ok {
-					t.Errorf("%s is sent: %s", k, put[k])
-				}
+			if _, ok := put["default_run"]; ok {
+				t.Errorf("default_run is sent: %s", put["default_run"])
 			}
 			checkPassedOn(t, put)
 		})

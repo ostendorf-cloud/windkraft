@@ -29,7 +29,7 @@ type conversationEnv struct {
 
 func newConversationEnv(t *testing.T) *conversationEnv {
 	t.Helper()
-	e := &conversationEnv{turnEnv: newTurnEnv(t, false)}
+	e := &conversationEnv{turnEnv: newTurnEnv(t)}
 	e.mode("built-in")
 	store, err := runnerhub.OpenStore(t.TempDir())
 	if err != nil {

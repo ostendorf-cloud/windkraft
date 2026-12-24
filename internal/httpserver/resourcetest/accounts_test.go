@@ -342,15 +342,15 @@ func TestTheSecondChoiceRunsWhileTheAccountOfTheFirstIsFull(t *testing.T) {
 	}
 }
 
-func TestChatsAndTurnsOfTheOrchestratorCountPerAccount(t *testing.T) {
+func TestTurnsOfTheOrchestratorCountPerAccount(t *testing.T) {
 	t.Parallel()
-	e := newTurnEnv(t, true)
+	e := newTurnEnv(t)
 	e.exec("UPDATE runner_capacities SET slots = 1 WHERE runner_id = $1", e.runner)
 	e.secondAccount(e.runner)
 
 	decode[gen.Orchestrator](t, e.do(http.MethodPatch, "/orchestrator", map[string]any{"mode": "built-in"}), http.StatusOK)
 	decode[gen.OrchestratorMessage](t, e.do(http.MethodPost, "/orchestrator/messages", map[string]any{"body": "Fix the typo in the login hint"}), http.StatusCreated)
-	e.create("Billing per project")
+	e.taskOfPriority(e.project.Id, "Billing per project", "normal")
 	e.tick()
 	e.tick()
 

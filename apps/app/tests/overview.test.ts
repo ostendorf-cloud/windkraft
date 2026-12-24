@@ -68,8 +68,6 @@ function session(id: string, runner: string, runs: Schemas['Run'][], ended = fal
     task_id: `task-${id}`,
     task_number: 7,
     task_title: `Title ${id}`,
-    initiative_id: null,
-    initiative_number: null,
     message_id: null,
     opinion_round_id: null,
     orchestrator_turn_id: null,
@@ -119,22 +117,22 @@ describe('runsByRunner', () => {
     })
   })
 
-  it('links a turn of an initiative to the initiative', () => {
+  it('links a turn of an earlier chat without a task to its session', () => {
     const turn: Schemas['Session'] = {
       ...session('t', 'r1', [run('running')]),
       task_id: null,
       task_number: null,
       task_title: null,
-      initiative_id: 'init-1',
-      initiative_number: 4,
       message_id: null,
       opinion_round_id: null,
     }
     expect(runsByRunner([turn]).get('r1')?.[0]).toMatchObject({
-      kind: 'initiative',
-      targetId: 'init-1',
-      number: 4,
+      kind: 'chat',
+      targetId: 't',
+      number: null,
     })
+    expect(sessionOwnerKey(turn)).toBe('session.earlierChat')
+    expect(sessionOwnerKey({ ...turn, task_id: 'task-4' })).toBeNull()
   })
 
   it('links the sorting of a message to its session and gives it no number', () => {
@@ -167,8 +165,10 @@ describe('runsByRunner', () => {
       number: null,
     })
     expect(sessionOwnerKey(turn)).toBe('orchestrator.name')
-    expect(sessionOwnerKey({ message_id: 'm', orchestrator_turn_id: null })).toBe('session.sorting')
-    expect(sessionOwnerKey({ message_id: null, orchestrator_turn_id: null })).toBeNull()
+    expect(sessionOwnerKey({ task_id: null, message_id: 'm', orchestrator_turn_id: null })).toBe(
+      'session.sorting',
+    )
+    expect(sessionOwnerKey({ task_id: 't', message_id: null, orchestrator_turn_id: null })).toBeNull()
   })
 
   it('falls back to the creation of a run that has not started', () => {

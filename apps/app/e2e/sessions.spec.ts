@@ -66,33 +66,56 @@ test.describe('sessions', () => {
     await expect(page.getByLabel('Project').locator('option:checked')).toHaveText('shop-legacy')
   })
 
-  test('a turn shows all of its projects, and a turn and a sorting have their own tab title', async ({
+  test('a turn of an earlier chat without a task and a sorting have their own tab title', async ({
     page,
   }) => {
     const change = (fields: Record<string, unknown>) => async (route: Route) => {
       const response = await route.fetch()
       await route.fulfill({ response, json: { ...(await response.json()), ...fields } })
     }
-    const turn = { task_id: null, task_number: null, task_title: null, initiative_number: 12 }
-    const projects = [
-      { id: '0192f0a0-0000-7000-8000-000000000010', name: 'shop-api' },
-      { id: legacyProject, name: 'shop-legacy' },
-    ]
-    await page.route(
-      `${apiOrigin}/v1/sessions/${liveSession}`,
-      change({ ...turn, initiative_id: taskId(12), projects }),
-    )
+    const turn = { task_id: null, task_number: null, task_title: null }
+    await page.route(`${apiOrigin}/v1/sessions/${liveSession}`, change({ ...turn, projects: [] }))
     await page.goto(`/en-US/sessions/${liveSession}`)
-    await expect(page.locator('header p')).toHaveText(/^\s*shop-api, shop-legacy ·/)
-    await expect(page).toHaveTitle(/#12/)
+    await expect(page).toHaveTitle(/Earlier chat/)
+    await expect(page).not.toHaveTitle(/null/)
+    await page.goto(`/de-DE/sessions/${liveSession}`)
+    await expect(page.getByRole('heading', { name: 'Früherer Chat', level: 1 })).toBeVisible()
 
     await page.route(
       `${apiOrigin}/v1/sessions/${doneSession}`,
-      change({ ...turn, initiative_number: null, message_id: taskId(13), projects: [] }),
+      change({ ...turn, message_id: taskId(13), projects: [] }),
     )
     await page.goto(`/en-US/sessions/${doneSession}`)
     await expect(page).toHaveTitle(/Sorting/)
     await expect(page).not.toHaveTitle(/null/)
+  })
+
+  test('a session of a chat without a project fits a phone in the dark theme', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 800 })
+    await page.emulateMedia({ colorScheme: 'dark' })
+    const chat = { task_id: null, task_number: null, task_title: null, projects: [] }
+    await page.route(`${apiOrigin}/v1/sessions?*`, async (route) => {
+      const response = await route.fetch()
+      const body = await response.json()
+      body.items[0] = { ...body.items[0], ...chat }
+      await route.fulfill({ response, json: body })
+    })
+    await page.route(`${apiOrigin}/v1/sessions/${liveSession}`, async (route) => {
+      const response = await route.fetch()
+      await route.fulfill({ response, json: { ...(await response.json()), ...chat } })
+    })
+    const overflow = () =>
+      page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+
+    await page.goto('/en-US/sessions')
+    await expect(page.getByRole('link', { name: /Earlier chat/ })).toBeVisible()
+    expect(await overflow()).toBeLessThanOrEqual(0)
+    expect(await accessibilityFindings(page)).toEqual([])
+
+    await page.getByRole('link', { name: /Earlier chat/ }).click()
+    await expect(page.getByRole('heading', { name: 'Earlier chat', level: 1 })).toBeVisible()
+    expect(await overflow()).toBeLessThanOrEqual(0)
+    expect(await accessibilityFindings(page)).toEqual([])
   })
 
   test('a long project name stays inside its row on a phone', async ({ page }) => {

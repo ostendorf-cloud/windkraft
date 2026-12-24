@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -771,72 +770,6 @@ func TestAnswersLeftToTheAgent(t *testing.T) {
 		if !strings.Contains(brief, want) {
 			t.Errorf("the brief of the plan lacks %q:\n%s", want, brief)
 		}
-	}
-}
-
-// The conversation of an initiative: every turn is a short session of its own
-// that reads the state and not older rounds.
-func TestInitiativeConversationReadsStateNotHistory(t *testing.T) {
-	w := newWorld(t, 1)
-	status, data := w.do(http.MethodPut, "/settings", map[string]any{
-		"suggestion_projects": map[string]any{"tool": nil, "prompt": nil, "skill": nil}, "independent_family": false, "initiative_turns": true,
-	})
-	if status != http.StatusOK {
-		t.Fatalf("PUT /settings = %d: %s", status, data)
-	}
-	question := func(state string) agentEntry {
-		return ok(`{"outcome":"questions","comment":"One question.","working_state":"` + state + `","questions":[{"id":"q1","title":"Paging","body":"Which kind?","recommended":"cursor"}]}`)
-	}
-	concept := ok(`{"outcome":"concept","comment":"The concept.","working_state":"Aim: invoices. Round 4.","concept":{"concept":"Invoices at checkout.",` +
-		`"acceptance_criteria":["An invoice can be chosen."],"out_of_scope":[],"cost_frame":{"text":"Small."},"project_ids":["` + w.project.Id.String() + `"]}}`)
-	w.script(question("Aim: invoices. Round 1."), question("Aim: invoices. Round 2."), question("Aim: invoices. Round 3."), concept)
-
-	i := post[gen.Initiative](w, "/initiatives", map[string]any{"title": "Invoices", "idea": "Let people pay by invoice."}, http.StatusCreated)
-	answer := func(round int) {
-		t.Helper()
-		w.eventually("the questions of round "+strconv.Itoa(round), func() bool {
-			return len(get[gen.Initiative](w, "/initiatives/"+i.Id.String()).Rounds) == round
-		})
-		post[gen.Initiative](w, "/initiatives/"+i.Id.String()+"/answers", map[string]any{
-			"round": round, "answers": []map[string]any{{"question_id": "q1", "answer": "cursor paging " + strconv.Itoa(round)}},
-		}, http.StatusOK)
-	}
-	answer(1)
-	answer(2)
-	answer(3)
-	w.eventually("the concept", func() bool { return get[gen.Initiative](w, "/initiatives/"+i.Id.String()).State == "concept_ready" })
-
-	got := get[gen.Initiative](w, "/initiatives/"+i.Id.String())
-	if len(got.Turns) != 4 || w.starts() != 4 {
-		t.Fatalf("%d turns and %d starts, want 4 each", len(got.Turns), w.starts())
-	}
-	for _, turn := range got.Turns {
-		if turn.State != "succeeded" || turn.BriefBytes == nil {
-			t.Fatalf("turn = %+v", turn)
-		}
-	}
-	// No brief has to hold the newest answer: a database clock that steps back
-	// leaves it out of the turn.
-	for n := 2; n <= 4; n++ {
-		brief := w.brief(n)
-		if want := "Aim: invoices. Round " + strconv.Itoa(n-1) + "."; !strings.Contains(brief, want) {
-			t.Errorf("the brief of turn %d lacks %q", n, want)
-		}
-		for old := 1; old < n-1; old++ {
-			for _, unwanted := range []string{"Aim: invoices. Round " + strconv.Itoa(old) + ".", "cursor paging " + strconv.Itoa(old)} {
-				if strings.Contains(brief, unwanted) {
-					t.Errorf("the brief of turn %d holds %q of an older round", n, unwanted)
-				}
-			}
-		}
-	}
-	// No turn ran in a repository.
-	if status, _ := w.do(http.MethodGet, "/sessions", nil); status != http.StatusOK {
-		t.Errorf("GET /sessions = %d", status)
-	}
-	post[gen.Initiative](w, "/initiatives/"+i.Id.String()+"/approve", map[string]any{"version": got.Concept.Version, "sha256": got.Concept.Sha256}, http.StatusOK)
-	if state := get[gen.Initiative](w, "/initiatives/"+i.Id.String()).State; state != "approved" {
-		t.Errorf("state = %s", state)
 	}
 }
 

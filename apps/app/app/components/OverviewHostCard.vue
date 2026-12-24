@@ -10,10 +10,10 @@ const props = defineProps<{
   compact: boolean
 }>()
 
-// The sorting of a message and a turn of the orchestrator have no page: their link is the session.
+// A run that belongs to no task has no page: its link is the session.
 const runPath: Record<LiveRun['kind'], string> = {
   task: 'tasks',
-  initiative: 'initiatives',
+  chat: 'sessions',
   sort: 'sessions',
   orchestrator: 'sessions',
 }
@@ -125,7 +125,9 @@ const used = computed(() => props.runner.capacity.filter((item) => item.slots > 
                         ? t('overview.hosts.sorting')
                         : run.kind === 'orchestrator'
                           ? t('orchestrator.name')
-                          : run.title
+                          : run.kind === 'chat'
+                            ? t('session.earlierChat')
+                            : run.title
                     }}</span>
                   </UiItemTitle>
                   <UiItemDescription class="line-clamp-none wrap-anywhere">

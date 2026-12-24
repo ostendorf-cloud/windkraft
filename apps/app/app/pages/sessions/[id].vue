@@ -19,9 +19,9 @@ useHead({
   title: () => {
     const value = session.value
     if (!value) return t('nav.sessions')
-    // A sorting and a turn of the orchestrator have no number, and a turn of a chat has that of its chat.
+    // A run that belongs to no task has no number.
     const owner = sessionOwnerKey(value)
-    return owner ? t(owner) : `#${value.task_number ?? value.initiative_number}`
+    return owner ? t(owner) : `#${value.task_number}`
   },
 })
 
@@ -86,7 +86,7 @@ async function stop(item: Schemas['Run']) {
       <header class="flex flex-col gap-1">
         <h1 tabindex="-1" class="text-xl font-semibold break-words outline-none">
           <span v-if="!sessionOwnerKey(session)" class="tabular-nums text-muted-foreground"
-            >#{{ session.task_number ?? session.initiative_number }}</span
+            >#{{ session.task_number }}</span
           >
           {{
             sessionOwnerKey(session)

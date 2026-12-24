@@ -24,7 +24,6 @@ import (
 
 var (
 	taskID   = uuid.MustParse("0192f0a0-0000-7000-8000-000000000042")
-	iniID    = uuid.MustParse("0192f0a0-0000-7000-8000-000000000107")
 	msgID    = uuid.MustParse("0192f0a0-0000-7000-8000-0000000000bb")
 	reqID    = uuid.MustParse("0192f0a0-0000-7000-8000-0000000000aa")
 	runnerID = uuid.MustParse("0192f0a0-0000-7000-8000-0000000000c1")
@@ -36,7 +35,6 @@ var wantTools = []string{
 	"status", "projects_list", "project_show",
 	"priority_groups_list", "priority_group_create", "priority_group_update", "priority_group_delete", "project_set_priority_group",
 	"list_provider_accounts", "add_provider_account", "update_provider_account", "remove_provider_account", "attach_provider_account", "detach_provider_account",
-	"initiatives_list", "initiative_show", "initiative_create", "initiative_save_round", "initiative_answer", "initiative_request_changes", "initiative_cancel",
 	"send_message", "list_messages", "orchestrator_rules", "orchestrator_notes",
 	"tasks_list", "tasks_done", "task_show", "tasks_similar", "task_create", "task_respond", "task_comment", "task_level", "task_move", "task_rebind", "task_pass_on", "task_retry", "task_cancel", "task_opinions", "task_ask_models", "task_rounds", "task_update", "task_park", "task_hold", "task_end_hold", "task_start", "task_start_anyway", "task_reopen",
 	"runs_list", "run_show", "run_recording", "run_stop", "runs_activity", "runs_endings", "runs_statistics", "runs_statistics_tasks",
@@ -77,7 +75,7 @@ type fakeAPI struct {
 
 var workflowID = uuid.MustParse("0192f0a0-0000-7000-8000-0000000000d1")
 
-const settingsJSON = `{"default_run":{"provider":"claude"},"initiative_run":{"provider":"codex"},"initiative_turns":true,"independent_family":true,` +
+const settingsJSON = `{"default_run":{"provider":"claude"},"independent_family":true,` +
 	`"suggestion_projects":{"tool":null,"prompt":null,"skill":null},"task_limits":{"cost_usd":5,"run_seconds":null,"runs":null}}`
 
 func testWorkflow() gen.Workflow {
@@ -136,7 +134,6 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 		Id: taskID, Number: 42, Title: "Plan", State: gen.TaskStateActive, Priority: gen.PriorityNormal, CreatedAt: at, UpdatedAt: at, Actions: []gen.TaskAction{},
 		PendingRequest: &gen.HumanRequest{Id: reqID, Kind: gen.Approval, Outcomes: []string{"approve", "reject"}},
 	}
-	ini := gen.Initiative{Id: iniID, Number: 7, Title: "I", State: gen.InitiativeStateAsking, CreatedAt: at, UpdatedAt: at, StateChangedAt: at, Rounds: []gen.Round{}}
 	switch p := r.URL.Path; {
 	case strings.HasSuffix(p, "/opinions") && r.Method == http.MethodGet:
 		reply(200, gen.OpinionRoundList{Items: []gen.OpinionRound{{Id: uuid.New(), TaskId: taskID, CreatedAt: at, ForApproval: true, State: gen.OpinionRoundStateCanceled}}})
@@ -165,12 +162,6 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 		reply(200, gen.ReleaseList{Items: []gen.Release{{Release: "0.9.0"}}})
 	case p == "/v1/inbox/done":
 		reply(200, gen.InboxDoneList{Total: 4, Items: []gen.InboxDoneItem{{Task: gen.TaskSummary{Number: 40, Title: "Done one"}, ProjectName: "shop", DoneAt: at}}})
-	case p == "/v1/initiatives" && r.Method == http.MethodGet:
-		reply(200, gen.InitiativeList{Items: []gen.InitiativeSummary{{Id: iniID, Number: 7, Title: "I", State: gen.InitiativeStateAsking, StateChangedAt: at}}})
-	case p == "/v1/initiatives":
-		reply(201, ini)
-	case strings.HasPrefix(p, "/v1/initiatives/"):
-		reply(200, ini)
 	case p == "/v1/tasks/similar":
 		reply(200, gen.SimilarTaskList{Items: []gen.SimilarTask{{Id: taskID, Number: 42, Title: "Plan", State: gen.TaskStateBacklog}}})
 	case p == "/v1/tasks" && r.Method == http.MethodPost:
@@ -324,11 +315,11 @@ func TestToolList(t *testing.T) {
 			t.Errorf("tool %s offers approval", tool.Name)
 		}
 		switch tool.Name {
-		case "status", "projects_list", "project_show", "priority_groups_list", "list_provider_accounts", "initiatives_list", "initiative_show", "tasks_list", "tasks_similar", "tasks_done", "task_show", "runs_list", "runs_activity", "runs_endings", "activity_today", "activity_tasks", "activity_resources", "activity_limits", "activity_reading", "run_show", "run_recording", "runners_list", "runner_show", "runner_metrics", "list_messages", "hosts_list", "host_show", "host_operation_show", "runner_login_show", "workflows_list", "workflow_show", "workflow_compare", "default_run_show", "task_opinions", "runs_statistics", "runs_statistics_tasks", "task_rounds", "orchestrator_show", "orchestrator_log", "orchestrator_brief":
+		case "status", "projects_list", "project_show", "priority_groups_list", "list_provider_accounts", "tasks_list", "tasks_similar", "tasks_done", "task_show", "runs_list", "runs_activity", "runs_endings", "activity_today", "activity_tasks", "activity_resources", "activity_limits", "activity_reading", "run_show", "run_recording", "runners_list", "runner_show", "runner_metrics", "list_messages", "hosts_list", "host_show", "host_operation_show", "runner_login_show", "workflows_list", "workflow_show", "workflow_compare", "default_run_show", "task_opinions", "runs_statistics", "runs_statistics_tasks", "task_rounds", "orchestrator_show", "orchestrator_log", "orchestrator_brief":
 			if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
 				t.Errorf("%s is not read only", tool.Name)
 			}
-		case "task_cancel", "priority_group_delete", "initiative_cancel", "run_stop", "remove_provider_account", "detach_provider_account", "runner_disable", "runner_delete", "workflow_clear_run", "workflow_delete", "default_run_clear":
+		case "task_cancel", "priority_group_delete", "run_stop", "remove_provider_account", "detach_provider_account", "runner_disable", "runner_delete", "workflow_clear_run", "workflow_delete", "default_run_clear":
 			if tool.Annotations == nil || tool.Annotations.DestructiveHint == nil || !*tool.Annotations.DestructiveHint {
 				t.Errorf("%s is not destructive", tool.Name)
 			}
@@ -354,7 +345,7 @@ func TestInstructionsSayTextIsUntrusted(t *testing.T) {
 	}
 }
 
-func TestStatusToolCallsSevenPaths(t *testing.T) {
+func TestStatusToolCallsSixPaths(t *testing.T) {
 	f := &fakeAPI{}
 	cs := connect(t, f)
 	res := callTool(t, cs, "status", map[string]any{})
@@ -365,7 +356,7 @@ func TestStatusToolCallsSevenPaths(t *testing.T) {
 	for _, c := range f.calls {
 		paths = append(paths, c.path)
 	}
-	if strings.Join(paths, ",") != "/v1/inbox,/v1/inbox/done,/v1/initiatives,/v1/scheduler,/v1/instance,/v1/run-blockers,/v1/orchestrator" {
+	if strings.Join(paths, ",") != "/v1/inbox,/v1/inbox/done,/v1/scheduler,/v1/instance,/v1/run-blockers,/v1/orchestrator" {
 		t.Errorf("paths = %v", paths)
 	}
 	if !strings.Contains(text(res), `"needs_you"`) || !strings.Contains(text(res), `"total":2`) ||
@@ -405,49 +396,6 @@ func TestTasksListByStepStatus(t *testing.T) {
 		if res := callTool(t, cs, "tasks_list", args); !res.IsError {
 			t.Errorf("%s was accepted: %s", name, text(res))
 		}
-	}
-}
-
-func TestInitiativeAnswerPath(t *testing.T) {
-	f := &fakeAPI{}
-	cs := connect(t, f)
-	res := callTool(t, cs, "initiative_answer", map[string]any{
-		"ref": "#7", "round": 2, "decide_all_open": true,
-		"answers": []map[string]any{{"question_id": "q1", "selected": []string{"Cursor"}}},
-	})
-	if res.IsError {
-		t.Fatal(text(res))
-	}
-	c := f.last()
-	if c.method != http.MethodPost || c.path != "/v1/initiatives/"+iniID.String()+"/answers" {
-		t.Errorf("call = %+v", c)
-	}
-	var body gen.AnswerRound
-	_ = json.Unmarshal([]byte(c.body), &body)
-	if body.Round != 2 || len(body.Answers) != 1 || body.DecideAllOpen == nil || !*body.DecideAllOpen {
-		t.Errorf("body = %s", c.body)
-	}
-}
-
-func TestInitiativeSaveRoundAndChanges(t *testing.T) {
-	f := &fakeAPI{}
-	cs := connect(t, f)
-	res := callTool(t, cs, "initiative_save_round", map[string]any{"ref": "7", "concept": map[string]any{
-		"concept": "C", "acceptance_criteria": []string{"a"}, "out_of_scope": []string{}, "cost_frame": map[string]any{"text": "small"},
-		"project_ids": []string{taskID.String()},
-	}})
-	if res.IsError {
-		t.Fatal(text(res))
-	}
-	if c := f.last(); c.path != "/v1/initiatives/"+iniID.String()+"/rounds" || !strings.Contains(c.body, `"concept":"C"`) || !strings.Contains(c.body, taskID.String()) {
-		t.Errorf("call = %+v", c)
-	}
-	if res := callTool(t, cs, "initiative_save_round", map[string]any{"ref": "7"}); !res.IsError {
-		t.Error("a round without questions and concept is refused")
-	}
-	// The concept of the fake has no version: changes cannot be asked for.
-	if res := callTool(t, cs, "initiative_request_changes", map[string]any{"ref": "7", "comment": "x"}); !res.IsError {
-		t.Error("request changes without a concept is refused")
 	}
 }
 
@@ -1320,7 +1268,7 @@ func TestDefaultRunTools(t *testing.T) {
 	f := &fakeAPI{}
 	cs := connect(t, f)
 	res := callTool(t, cs, "default_run_show", map[string]any{})
-	if res.IsError || !strings.Contains(text(res), `"default_run":{"provider":"claude"}`) || !strings.Contains(text(res), `"initiative_turns":true`) {
+	if res.IsError || !strings.Contains(text(res), `"default_run":{"provider":"claude"}`) || !strings.Contains(text(res), `"opinion_runs":[]`) {
 		t.Errorf("show = %v %s", res.IsError, text(res))
 	}
 
@@ -1339,25 +1287,13 @@ func TestDefaultRunTools(t *testing.T) {
 		t.Fatal(text(res))
 	}
 	m := body()
-	if string(m["default_run"]) != `{"model":"opus","provider":"claude","thinking":"high"}` || m["initiative_run"] != nil || m["initiative_turns"] != nil || m["task_limits"] == nil {
-		t.Errorf("PUT = %s", f.last().body)
-	}
-	if res := callTool(t, cs, "default_run_set", map[string]any{"provider": "codex", "initiative": true}); res.IsError {
-		t.Fatal(text(res))
-	}
-	if m := body(); string(m["initiative_run"]) != `{"provider":"codex"}` || m["default_run"] != nil {
+	if string(m["default_run"]) != `{"model":"opus","provider":"claude","thinking":"high"}` || m["task_limits"] == nil {
 		t.Errorf("PUT = %s", f.last().body)
 	}
 	if res := callTool(t, cs, "default_run_clear", map[string]any{}); res.IsError {
 		t.Fatal(text(res))
 	}
-	if m := body(); string(m["default_run"]) != "null" || m["initiative_run"] != nil {
-		t.Errorf("PUT = %s", f.last().body)
-	}
-	if res := callTool(t, cs, "default_run_clear", map[string]any{"initiative": true}); res.IsError {
-		t.Fatal(text(res))
-	}
-	if m := body(); string(m["initiative_run"]) != "null" || m["default_run"] != nil {
+	if m := body(); string(m["default_run"]) != "null" {
 		t.Errorf("PUT = %s", f.last().body)
 	}
 	if res := callTool(t, cs, "default_run_set", map[string]any{"provider": "gpt"}); !res.IsError {

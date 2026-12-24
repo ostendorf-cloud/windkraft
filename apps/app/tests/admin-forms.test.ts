@@ -207,7 +207,6 @@ describe('settingsBody', () => {
       independent_family: false,
       suggestion_projects: { tool: 'p1', prompt: null, skill: null },
       default_run: null,
-      initiative_run: null,
     })
   })
 
@@ -315,20 +314,16 @@ describe('storedSignInWarning', () => {
 describe('keepRuns', () => {
   const run = { provider: 'codex', model: 'gpt-5.5' } as const
 
-  it('passes the default and the conversation on, so that another form does not clear them', () => {
-    expect(keepRuns({ default_run: run, initiative_turns: true, initiative_run: null })).toEqual({
-      default_run: run,
-      initiative_turns: true,
-      initiative_run: null,
-    })
+  it('passes the default on, so that another form does not clear it', () => {
+    expect(keepRuns({ default_run: run })).toEqual({ default_run: run })
   })
 
   it('sends null for a choice that is not set', () => {
-    expect(keepRuns({ initiative_turns: false }).default_run).toBeNull()
+    expect(keepRuns({}).default_run).toBeNull()
   })
 
   it('is part of the body of the suggestions form', () => {
-    const rest = { default_run: run, initiative_turns: true }
+    const rest = { default_run: run }
     expect(settingsBody({ tool: '', prompt: '', skill: '' }, rest).default_run).toEqual(run)
   })
 })

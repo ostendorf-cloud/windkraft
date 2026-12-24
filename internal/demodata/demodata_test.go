@@ -89,7 +89,7 @@ func TestLoadFillsTheDatabase(t *testing.T) {
 	for name, n := range map[string]int64{
 		"users": got.Users, "projects": got.Projects, "tasks": got.Tasks, "sessions": got.Sessions,
 		"runs": got.Runs, "comments": got.Comments, "human requests": got.HumanRequests,
-		"checks": got.Checks, "initiatives": got.Initiatives, "turns": got.InitiativeTurns,
+		"checks":  got.Checks,
 		"runners": got.Runners, "hosts": got.Hosts, "host operations": got.HostOperations,
 		"usage events": got.UsageEvents, "provider accounts": got.ProviderAccounts,
 		"notifications": got.Notifications,
@@ -138,24 +138,12 @@ func TestLoadCoversEveryState(t *testing.T) {
 			[]string{"exit_code", "invalid_result", "no_result", "runner_error", "timeout", "usage_limit"},
 		},
 		{
-			"turn state", "SELECT DISTINCT state FROM initiative_turns ORDER BY 1",
-			[]string{"failed", "pending", "running", "succeeded"},
-		},
-		{
-			"turn trigger", "SELECT DISTINCT trigger FROM initiative_turns ORDER BY 1",
-			[]string{"answered", "changes_requested", "created", "message", "retry"},
-		},
-		{
 			"message state", "SELECT DISTINCT state FROM messages ORDER BY 1",
 			[]string{"failed", "pending", "running", "sorted"},
 		},
 		{
 			"message action", "SELECT DISTINCT action FROM messages WHERE action IS NOT NULL ORDER BY 1",
-			[]string{"chat", "continue", "task"},
-		},
-		{
-			"initiative state", "SELECT DISTINCT state FROM initiatives ORDER BY 1",
-			[]string{"approved", "asking", "building", "canceled", "concept_ready", "failed", "live", "waiting_for_owner"},
+			[]string{"task"},
 		},
 		{
 			"check state", "SELECT DISTINCT state FROM checks ORDER BY 1",
@@ -174,7 +162,7 @@ func TestLoadCoversEveryState(t *testing.T) {
 			[]string{"answers", "approval"},
 		},
 		{
-			"question kind", "SELECT DISTINCT kind FROM human_request_questions UNION SELECT DISTINCT kind FROM initiative_questions ORDER BY 1",
+			"question kind", "SELECT DISTINCT kind FROM human_request_questions ORDER BY 1",
 			[]string{"multiple", "single", "text"},
 		},
 		{
@@ -216,7 +204,6 @@ func TestLoadHasTheShapesThatBreakALayout(t *testing.T) {
 		{"an archived project", "SELECT 'x' FROM projects WHERE archived LIMIT 1"},
 		{"a failed run with a message", "SELECT 'x' FROM runs WHERE state = 'failed' AND failure_detail <> '' LIMIT 1"},
 		{"a failed check with a message", "SELECT 'x' FROM checks WHERE outcome IN ('failed', 'error', 'timeout') AND detail <> '' LIMIT 1"},
-		{"a failed turn with a message", "SELECT 'x' FROM initiative_turns WHERE state = 'failed' AND failure_detail <> '' LIMIT 1"},
 		{"a runner that is online", "SELECT 'x' FROM runners WHERE last_seen_at > now() - interval '1 minute' LIMIT 1"},
 		{"a runner that is offline", "SELECT 'x' FROM runners WHERE last_seen_at < now() - interval '1 day' LIMIT 1"},
 		{"a runner that is refused", "SELECT 'x' FROM runners WHERE refused_until > now() LIMIT 1"},
@@ -235,8 +222,12 @@ func TestLoadHasTheShapesThatBreakALayout(t *testing.T) {
 }
 
 // The tables that stay empty on purpose: people who sign in, files, the
-// migrations and the orchestrator, which is off.
-var emptyOnPurpose = []string{"login_attempts", "orchestrator", "orchestrator_authority", "run_recordings", "web_sessions"}
+// migrations, the orchestrator, which is off, and the tables of the old chats,
+// which take no writes any more.
+var emptyOnPurpose = []string{
+	"initiative_messages", "initiative_questions", "initiative_rounds", "initiative_turns",
+	"initiative_version_projects", "initiative_versions", "initiatives", "login_attempts", "orchestrator", "orchestrator_authority", "run_recordings", "web_sessions",
+}
 
 func TestEveryTableHasRowsOrAReason(t *testing.T) {
 	t.Parallel()

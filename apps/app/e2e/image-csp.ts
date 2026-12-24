@@ -70,8 +70,6 @@ const session = {
   task_id: id(101),
   task_number: 1,
   task_title: 'Check the policy',
-  initiative_id: null,
-  initiative_number: null,
   orchestrator_turn_id: null,
   message_id: null,
   opinion_round_id: null,

@@ -34,7 +34,6 @@ const namingRows = `SELECT
 	(SELECT count(*) FROM settings WHERE default_run ->> 'account' = $1) +
 	(SELECT count(*) FROM settings, jsonb_array_elements(opinion_runs) c WHERE c ->> 'account' = $1) +
 	(SELECT count(*) FROM opinion_jobs WHERE choice ->> 'account' = $1) +
-	(SELECT count(*) FROM settings WHERE initiative_run ->> 'account' = $1) +
 	(SELECT count(*) FROM orchestrator WHERE sort_run ->> 'account' = $1) +
 	(SELECT count(*) FROM orchestrator WHERE decide_run ->> 'account' = $1)`
 
@@ -73,7 +72,7 @@ func accountSettings(account string) map[string]any {
 	choice := map[string]any{"provider": "claude", "account": account}
 	return map[string]any{
 		"independent_family": false, "suggestion_projects": map[string]any{"tool": nil, "prompt": nil, "skill": nil},
-		"default_run": choice, "initiative_run": choice,
+		"default_run": choice,
 	}
 }
 

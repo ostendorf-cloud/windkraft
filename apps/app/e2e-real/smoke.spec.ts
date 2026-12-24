@@ -48,6 +48,19 @@ test.describe('with the real sign-in', () => {
 })
 
 test.describe('with a session', () => {
+  // A chat that the upgrade converted has the ID of its task, so any task stands for one here.
+  test('an old link to a chat leads to the task with its ID', async ({ page }) => {
+    const project = unique('links')
+    const title = unique('Converted chat')
+    await createProject(page, project)
+    await createTask(page, project, title)
+    const tasks = await (await page.request.get(`${process.env.E2E_API_URL}/v1/tasks?q=${title}`)).json()
+
+    await page.goto(`/de-DE/initiatives/${tasks.items[0].id}`)
+    await expect(page).toHaveURL(new RegExp(`/de-DE/tasks/${tasks.items[0].id}$`))
+    await expect(page.getByRole('heading', { name: title })).toBeVisible()
+  })
+
   test('a task is created, changed and kept by the server', async ({ page }) => {
     const project = unique('shop')
     const title = unique('Export orders')

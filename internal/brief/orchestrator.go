@@ -143,7 +143,19 @@ type NewInput struct {
 }
 
 // ProjectRef is a project of the installation.
-type ProjectRef = TurnProject
+type ProjectRef struct {
+	ID            string
+	Name          string
+	RepositoryURL string
+}
+
+// TurnDecision is the short form of a decision that applies.
+type TurnDecision struct {
+	ID    string
+	Scope string
+	Short string
+	Link  string
+}
 
 // OrchestratorInput is what a turn of the orchestrator is built from.
 type OrchestratorInput struct {
@@ -479,4 +491,19 @@ func BuildSortStage(in OrchestratorInput, readAccess bool) (out string, taken []
 	}
 	out, err = execute(sortStageTmpl, v)
 	return out, taken, err == nil, err
+}
+
+func orNone(s, none string) string {
+	if strings.TrimSpace(s) == "" {
+		return none
+	}
+	return s
+}
+
+// cutBytes cuts a text to at most limit bytes on a rune boundary and marks the cut.
+func cutBytes(s string, limit int) string {
+	if len(s) <= limit {
+		return s
+	}
+	return head(s, limit) + " [cut]"
 }

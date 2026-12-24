@@ -66,7 +66,7 @@ func TestRunsActivity(t *testing.T) {
 	if res.code != 0 {
 		t.Fatal(res.errOut)
 	}
-	for _, want := range []string{"START", "STEP", "AVERAGE", "PEAK", "2026-12-21 10:00", "Implement", "1.50", "Chat", "0.25"} {
+	for _, want := range []string{"START", "STEP", "AVERAGE", "PEAK", "2026-12-21 10:00", "Implement", "1.50", "Earlier chat", "0.25"} {
 		if !strings.Contains(res.out, want) {
 			t.Errorf("output lacks %q:\n%s", want, res.out)
 		}

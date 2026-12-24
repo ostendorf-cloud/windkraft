@@ -16,7 +16,6 @@
     "inboxCount": "{count} Eintrag wartet auf dich | {count} Einträge warten auf dich",
     "sidebar": "Seitenleiste",
     "usage": "Verbrauch",
-    "initiatives": "Frühere Chats",
     "hosts": "Hosts",
     "overview": "Übersicht",
     "providers": "Anbieter",
@@ -817,16 +816,6 @@
         "invalid": "Wähle einen Zeitpunkt in der Zukunft."
       }
     },
-    "conversation": {
-      "title": "Gespräch in Chats",
-      "text": "Ein Agent dieser Installation kann die Nachrichten eines früheren Chats beantworten.",
-      "turns": "Mit einem Agenten der Installation antworten",
-      "turnsHint": "Ist es aus, antwortet der Client deines eigenen Agenten.",
-      "own": "Eigene Wahl für das Gespräch",
-      "ownHint": "Ohne sie läuft das Gespräch auf dem Standard der Installation.",
-      "save": "Gespräch speichern",
-      "done": "Gespräch gespeichert"
-    },
     "runnerLogin": {
       "title": "GitHub-Login der Runner-Hosts",
       "text": "windkraft speichert ein GitHub-Login verschlüsselt und schreibt es auf die Hosts, die es einrichtet. Ein von Hand installierter Runner behält die Zugangsdaten seines Rechners.",
@@ -1549,6 +1538,7 @@
     "done": "Ich habe es kopiert"
   },
   "session": {
+    "earlierChat": "Früherer Chat",
     "openTask": "Aufgabe öffnen",
     "sorting": "Nachricht wird einsortiert",
     "runs": "Läufe",
@@ -1793,100 +1783,6 @@
       "cost": "Gib einen Betrag über null ein.",
       "runs": "Gib eine ganze Zahl über null ein.",
       "minutes": "Gib eine Zeit über null ein."
-    }
-  },
-  "initiatives": {
-    "title": "Frühere Chats",
-    "number": "Chat #{number}",
-    "state": {
-      "asking": "Fragen",
-      "concept_ready": "Konzept bereit",
-      "approved": "Freigegeben",
-      "building": "Wird gebaut",
-      "waiting_for_owner": "Wartet auf Besitzer",
-      "live": "Live",
-      "failed": "Fehlgeschlagen",
-      "canceled": "Abgebrochen"
-    },
-    "updated": "Aktualisiert {time}",
-    "filter": "Status",
-    "empty": {
-      "title": "Noch keine Chats",
-      "text": "Ein Chat beginnt mit einer Idee. Der Agent stellt Fragen und schreibt ein Konzept, das du einmal freigibst."
-    },
-    "create": {
-      "button": "Neue Idee",
-      "title": "Neue Idee",
-      "description": "Beschreibe in eigenen Worten, was du willst. Der Agent stellt Fragen und schreibt dann ein Konzept zur Freigabe. Die Idee lässt sich danach nicht mehr ändern.",
-      "submit": "Chat starten",
-      "done": "Chat gestartet"
-    },
-    "field": {
-      "title": "Titel",
-      "idea": "Idee"
-    },
-    "back": "Alle Chats",
-    "idea": "Idee",
-    "timeline": "Verlauf",
-    "round": "Runde {number}",
-    "questionsRound": "Fragen",
-    "conceptVersion": "Version {version}",
-    "changeRequest": "Du hast Änderungen verlangt",
-    "leftToAgent": "Dem Agenten überlassen",
-    "noAnswer": "Keine Antwort",
-    "form": {
-      "title": "Der Agent fragt",
-      "description": "Beantworte die Fragen. Was du dem Agenten überlässt, steht im Konzept als Annahme.",
-      "send": "Antworten senden",
-      "decideAll": "Alle offenen selbst entscheiden lassen",
-      "done": "Antworten gesendet"
-    },
-    "waiting": "Der Agent arbeitet an der nächsten Runde. Diese Seite aktualisiert sich, sobald er sie speichert.",
-    "conflict": "Es gibt eine neuere Version, sie wird jetzt angezeigt.",
-    "concept": {
-      "title": "Konzept, Version {version}",
-      "criteria": "Akzeptanzkriterien",
-      "outOfScope": "Nicht enthalten",
-      "cost": "Kostenrahmen",
-      "projects": "Projekte",
-      "costLimit": "Obergrenze: {amount} US-Dollar",
-      "none": "Nichts aufgeführt"
-    },
-    "approve": {
-      "button": "Version {version} freigeben",
-      "done": "Version freigegeben"
-    },
-    "changes": {
-      "button": "Änderungen verlangen",
-      "title": "Änderungen an Version {version} verlangen",
-      "description": "Sag, was sich am Konzept ändern muss. Der Agent fragt dann nach oder schreibt eine neue Version.",
-      "comment": "Was soll sich ändern?",
-      "submit": "Änderungen senden",
-      "done": "Änderungen verlangt"
-    },
-    "actions": "Entscheidung über das Konzept",
-    "approved": {
-      "title": "Freigegebene Version {version}"
-    },
-    "progress": {
-      "title": "Fortschritt",
-      "none": "Noch keine Aufgaben. Aufgaben entstehen später aus dem Konzept.",
-      "done": "Erledigt",
-      "waiting": "Wartend",
-      "running": "Laufend",
-      "empty": "Keine"
-    },
-    "cancel": {
-      "button": "Chat abbrechen",
-      "title": "Chat #{number} abbrechen?",
-      "description": "Der Chat endet ohne Ergebnis. Bestehende Aufgaben behalten ihren Status, und du kannst ihn nicht wieder öffnen.",
-      "confirm": "Chat abbrechen",
-      "keep": "Chat behalten",
-      "done": "Chat abgebrochen"
-    },
-    "notFound": {
-      "title": "Chat nicht gefunden",
-      "text": "Es existiert nicht oder du darfst es nicht lesen."
     }
   },
   "provider": {
@@ -2277,12 +2173,12 @@
       "ended": "In diesem Zeitraum endete kein Lauf."
     },
     "noAccount": "Kein Account",
-    "chat": "Chat",
+    "chat": "Früherer Chat",
     "sorting": "Einsortieren",
     "other": "Sonstige",
     "live": {
       "title": "Läufe zur gleichen Zeit",
-      "text": "Jeder Balken ist die durchschnittliche Zahl der Läufe, die in seinem Abschnitt liefen. Zeige auf einen Balken, um die höchste Zahl in einem Moment zu sehen. Jeder Lauf zählt, auch Runden eines Chats und Züge des Orchestrators. Ein Projektfilter lässt diese beiden weg.",
+      "text": "Jeder Balken ist die durchschnittliche Zahl der Läufe, die in seinem Abschnitt liefen. Zeige auf einen Balken, um die höchste Zahl in einem Moment zu sehen. Jeder Lauf zählt, auch Runden früherer Chats und Züge des Orchestrators. Ein Projektfilter lässt diese beiden weg.",
       "split": "Aufteilen nach",
       "by": {
         "runner": "Runner",
@@ -2326,7 +2222,7 @@
       "hold-ups": "Engpässe"
     },
     "results": {
-      "text": "Wie oft Arbeit zurückgeht, was fehlschlägt und was die Wiederholungen kosten. Nur Läufe von Aufgaben zählen, keine Chatbeiträge und keine Züge des Orchestrators. Zeiten sind in UTC. Ein Prozentwert, ein Median und das langsamste Zehntel brauchen mindestens 10 Fälle.",
+      "text": "Wie oft Arbeit zurückgeht, was fehlschlägt und was die Wiederholungen kosten. Nur Läufe von Aufgaben zählen, keine Runden früherer Chats und keine Züge des Orchestrators. Zeiten sind in UTC. Ein Prozentwert, ein Median und das langsamste Zehntel brauchen mindestens 10 Fälle.",
       "by": {
         "step": "Schritt",
         "project": "Projekt",

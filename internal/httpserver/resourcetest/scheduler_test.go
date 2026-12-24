@@ -100,11 +100,12 @@ func TestRunningTasksAndTheStepStatusFilter(t *testing.T) {
 
 	// A run that is no run of a task does not count.
 	e.runnerOf("r1", "personal", 3, true)
-	i := decode[gen.Initiative](t, e.do(http.MethodPost, "/initiatives", map[string]any{"title": "idea", "idea": "Pay by invoice."}), http.StatusCreated)
-	e.exec(`WITH s AS (
-			INSERT INTO sessions (initiative_id, step_key, step_name, runner_id, account, agent_type, model)
-			SELECT $1, 'concept', 'Concept', id, 'personal', 'claude', '' FROM runners LIMIT 1 RETURNING id)
-		INSERT INTO runs (session_id, attempt, state, started_at) SELECT id, 1, 'running', now() FROM s`, i.Id)
+	e.exec(`WITH m AS (
+			INSERT INTO messages (body, created_by_user_id) SELECT 'idea', id FROM users LIMIT 1 RETURNING id),
+		s AS (
+			INSERT INTO sessions (message_id, step_key, step_name, runner_id, account, agent_type, model)
+			SELECT m.id, 'sort', 'Sorting', r.id, 'personal', 'claude', '' FROM m, (SELECT id FROM runners LIMIT 1) r RETURNING id)
+		INSERT INTO runs (session_id, attempt, state, started_at) SELECT id, 1, 'running', now() FROM s`)
 
 	scheduler := decode[gen.Scheduler](t, e.do(http.MethodGet, "/scheduler", nil), http.StatusOK)
 	if scheduler.RunningTasks != 3 || scheduler.Waiting != 1 {

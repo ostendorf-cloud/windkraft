@@ -96,15 +96,6 @@ describe('queryKeysForEvent', () => {
     expect(queryKeysForEvent('run')).toEqual(expect.arrayContaining(['usage', 'budgets', 'scheduler']))
   })
 
-  it('refreshes the initiatives on an initiative event', () => {
-    expect(queryKeysForEvent('initiative')).toEqual(['initiatives', 'initiative', 'sessions', 'session'])
-  })
-
-  it('refreshes the tasks of an initiative when a task or a run changes', () => {
-    expect(queryKeysForEvent('task')).toContain('initiative-tasks')
-    expect(queryKeysForEvent('run')).toContain('initiative-tasks')
-  })
-
   it('ignores an unknown event', () => {
     expect(queryKeysForEvent('from_the_future')).toEqual([])
   })
@@ -239,11 +230,9 @@ describe('createEventStream', () => {
 })
 
 describe('the sessions name their projects', () => {
-  for (const event of ['project', 'initiative']) {
-    it(`reads them again on the event ${event}`, () => {
-      expect(queryKeysForEvent(event)).toEqual(expect.arrayContaining(['sessions', 'session']))
-    })
-  }
+  it('reads them again on the event project', () => {
+    expect(queryKeysForEvent('project')).toEqual(expect.arrayContaining(['sessions', 'session']))
+  })
 })
 
 describe('a saved workflow', () => {

@@ -5,6 +5,7 @@ package brief
 import (
 	"bytes"
 	_ "embed" // The template is embedded.
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -164,6 +165,9 @@ type opinionView struct {
 	PointsText string
 	AgreedText string
 }
+
+// ErrOverBound says the input of a run is larger than its bound.
+var ErrOverBound = errors.New("input over the bound")
 
 // BuildOpinion writes the brief of a run of a round. It returns ErrOverBound
 // when the text exceeds MaxOpinionBytes.

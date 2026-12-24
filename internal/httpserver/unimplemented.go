@@ -421,46 +421,6 @@ func (unimplemented) ExportWorkflow(context.Context, gen.ExportWorkflowRequestOb
 	return nil, ErrNotImplemented
 }
 
-func (unimplemented) ListInitiatives(context.Context, gen.ListInitiativesRequestObject) (gen.ListInitiativesResponseObject, error) {
-	return nil, ErrNotImplemented
-}
-
-func (unimplemented) CreateInitiative(context.Context, gen.CreateInitiativeRequestObject) (gen.CreateInitiativeResponseObject, error) {
-	return nil, ErrNotImplemented
-}
-
-func (unimplemented) GetInitiative(context.Context, gen.GetInitiativeRequestObject) (gen.GetInitiativeResponseObject, error) {
-	return nil, ErrNotImplemented
-}
-
-func (unimplemented) SaveInitiativeRound(context.Context, gen.SaveInitiativeRoundRequestObject) (gen.SaveInitiativeRoundResponseObject, error) {
-	return nil, ErrNotImplemented
-}
-
-func (unimplemented) AnswerInitiativeRound(context.Context, gen.AnswerInitiativeRoundRequestObject) (gen.AnswerInitiativeRoundResponseObject, error) {
-	return nil, ErrNotImplemented
-}
-
-func (unimplemented) ApproveInitiative(context.Context, gen.ApproveInitiativeRequestObject) (gen.ApproveInitiativeResponseObject, error) {
-	return nil, ErrNotImplemented
-}
-
-func (unimplemented) RequestInitiativeChanges(context.Context, gen.RequestInitiativeChangesRequestObject) (gen.RequestInitiativeChangesResponseObject, error) {
-	return nil, ErrNotImplemented
-}
-
-func (unimplemented) PostInitiativeMessage(context.Context, gen.PostInitiativeMessageRequestObject) (gen.PostInitiativeMessageResponseObject, error) {
-	return nil, ErrNotImplemented
-}
-
-func (unimplemented) RetryInitiativeTurn(context.Context, gen.RetryInitiativeTurnRequestObject) (gen.RetryInitiativeTurnResponseObject, error) {
-	return nil, ErrNotImplemented
-}
-
-func (unimplemented) CancelInitiative(context.Context, gen.CancelInitiativeRequestObject) (gen.CancelInitiativeResponseObject, error) {
-	return nil, ErrNotImplemented
-}
-
 func (unimplemented) GetMyNotifications(context.Context, gen.GetMyNotificationsRequestObject) (gen.GetMyNotificationsResponseObject, error) {
 	return nil, ErrNotImplemented
 }

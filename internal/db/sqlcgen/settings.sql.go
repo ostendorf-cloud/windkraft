@@ -78,9 +78,8 @@ SET suggestion_project_tool = $1, suggestion_project_prompt = $2,
     suggestion_project_skill = $3, task_limit_cost_micros = $4,
     task_limit_runs = $5, task_limit_run_seconds = $6,
     independent_family = $7,
-    default_run = $8, initiative_run = $9,
-    initiative_turns = COALESCE($10::boolean, initiative_turns),
-    opinion_runs = $11,
+    default_run = $8,
+    opinion_runs = $9,
     updated_at = now()
 WHERE singleton
 RETURNING singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at, task_limit_cost_micros, task_limit_runs, task_limit_run_seconds, independent_family, default_run, initiative_turns, initiative_run, opinion_runs
@@ -95,8 +94,6 @@ type UpdateSettingsParams struct {
 	LimitRunSeconds   *int32
 	IndependentFamily bool
 	DefaultRun        []byte
-	InitiativeRun     []byte
-	InitiativeTurns   *bool
 	OpinionRuns       []byte
 }
 
@@ -110,8 +107,6 @@ func (q *Queries) UpdateSettings(ctx context.Context, arg UpdateSettingsParams) 
 		arg.LimitRunSeconds,
 		arg.IndependentFamily,
 		arg.DefaultRun,
-		arg.InitiativeRun,
-		arg.InitiativeTurns,
 		arg.OpinionRuns,
 	)
 	var i Setting

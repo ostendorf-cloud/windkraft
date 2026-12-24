@@ -55,7 +55,7 @@ func workflowsServer(t *testing.T) (*workflowsFake, *httptest.Server) {
 				{Key: "approve", Name: "Approve plan", Type: "human", Human: &gen.HumanStep{Kind: gen.Approval}},
 			},
 		},
-		settings: `{"default_run":{"provider":"claude"},"initiative_run":null,"initiative_turns":true,"independent_family":false,` +
+		settings: `{"default_run":{"provider":"claude"},"independent_family":false,` +
 			`"suggestion_projects":{"tool":null,"prompt":null,"skill":null}}`,
 	}
 	f, srv := newFake(t)
@@ -245,12 +245,12 @@ func TestProvidersDefaultShows(t *testing.T) {
 	t.Parallel()
 	_, srv := workflowsServer(t)
 	r := run(t, envFor(srv), "", "providers", "default")
-	want := "default_run:      provider=claude\ninitiative_run:   default_run\ninitiative_turns: on\n"
+	want := "default_run: provider=claude\n"
 	if r.code != 0 || r.out != want {
 		t.Errorf("code %d: %q, want %q", r.code, r.out, want)
 	}
 	r = run(t, envFor(srv), "", "providers", "default", "--output", "json")
-	if !strings.Contains(r.out, `"initiative_turns": true`) || !strings.Contains(r.out, `"initiative_run": null`) {
+	if !strings.Contains(r.out, `"provider": "claude"`) {
 		t.Errorf("json = %s", r.out)
 	}
 }
@@ -265,13 +265,6 @@ func TestProvidersDefaultSetAndClear(t *testing.T) {
 	if string(m["default_run"]) != `{"model":"gpt-5","provider":"codex","thinking":"high"}` {
 		t.Errorf("default_run = %s", m["default_run"])
 	}
-	if _, ok := m["initiative_run"]; ok {
-		t.Error("initiative_run is sent")
-	}
-	if _, ok := m["initiative_turns"]; ok {
-		t.Error("initiative_turns is sent")
-	}
-
 	w.puts = map[string]string{}
 	if r := run(t, envFor(srv), "", "providers", "default", "--clear"); r.code != 0 {
 		t.Fatalf("clear: %d %q", r.code, r.errOut)
@@ -279,30 +272,17 @@ func TestProvidersDefaultSetAndClear(t *testing.T) {
 	if m := settingsPut(t, w); string(m["default_run"]) != "null" {
 		t.Errorf("default_run = %s", m["default_run"])
 	}
-
-	w.puts = map[string]string{}
-	if r := run(t, envFor(srv), "", "providers", "default", "--set", "--initiative", "--provider", "claude"); r.code != 0 {
-		t.Fatalf("initiative: %d %q", r.code, r.errOut)
-	}
-	m = settingsPut(t, w)
-	if string(m["initiative_run"]) != `{"provider":"claude"}` {
-		t.Errorf("initiative_run = %s", m["initiative_run"])
-	}
-	if _, ok := m["default_run"]; ok {
-		t.Error("default_run is sent")
-	}
 }
 
 func TestProvidersDefaultUsageErrors(t *testing.T) {
 	t.Parallel()
 	w, srv := workflowsServer(t)
 	for name, args := range map[string][]string{
-		"set without provider":   {"providers", "default", "--set"},
-		"set and clear":          {"providers", "default", "--set", "--clear", "--provider", "claude"},
-		"flags without set":      {"providers", "default", "--provider", "claude"},
-		"initiative without set": {"providers", "default", "--initiative"},
-		"clear with provider":    {"providers", "default", "--clear", "--provider", "claude"},
-		"unknown provider":       {"providers", "default", "--set", "--provider", "gpt"},
+		"set without provider": {"providers", "default", "--set"},
+		"set and clear":        {"providers", "default", "--set", "--clear", "--provider", "claude"},
+		"flags without set":    {"providers", "default", "--provider", "claude"},
+		"clear with provider":  {"providers", "default", "--clear", "--provider", "claude"},
+		"unknown provider":     {"providers", "default", "--set", "--provider", "gpt"},
 	} {
 		if r := run(t, envFor(srv), "", args...); r.code != 2 || len(w.puts) != 0 {
 			t.Errorf("%s: code %d, %d PUTs: %q", name, r.code, len(w.puts), r.errOut)

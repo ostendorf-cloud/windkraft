@@ -361,15 +361,14 @@ func runText(raw json.RawMessage, none string) (string, error) {
 
 func (a *app) providersDefault() *cobra.Command {
 	var (
-		set, clearIt, initiative           bool
+		set, clearIt                       bool
 		provider, account, model, thinking string
 	)
 	cmd := &cobra.Command{
 		Use:   "default",
 		Short: "Show or change what runs a step without a run choice of its own",
-		Long: "Shows default_run, initiative_run and whether an agent of the installation runs the turns of initiatives.\n" +
-			"--set sets default_run from --provider and, optionally, --account, --model and --thinking. --clear removes it, so a step without a run choice takes any signed-in account. --initiative makes --set and --clear act on initiative_run instead, which runs the turns of the conversation about an initiative; without it they take default_run.\n" +
-			"The other choice and the switch for the turns of initiatives stay as they are.",
+		Long: "Shows default_run.\n" +
+			"--set sets default_run from --provider and, optionally, --account, --model and --thinking. --clear removes it, so a step without a run choice takes any signed-in account.",
 		Example: "  windkraft providers default --set --provider claude --thinking high",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -378,8 +377,8 @@ func (a *app) providersDefault() *cobra.Command {
 			switch {
 			case set && clearIt:
 				return usagef("--set and --clear exclude each other")
-			case (given || initiative) && !set && !clearIt:
-				return usagef("--provider, --account, --model, --thinking and --initiative need --set or --clear")
+			case given && !set && !clearIt:
+				return usagef("--provider, --account, --model and --thinking need --set or --clear")
 			case clearIt && given:
 				return usagef("--clear takes no --provider, --account, --model or --thinking")
 			}
@@ -401,13 +400,7 @@ func (a *app) providersDefault() *cobra.Command {
 			}
 			var s gen.Settings
 			if set || clearIt {
-				var def, ini cli.RunChange
-				if initiative {
-					ini = change
-				} else {
-					def = change
-				}
-				s, err = c.SetRuns(cmd.Context(), def, ini)
+				s, err = c.SetDefaultRun(cmd.Context(), change)
 			} else {
 				s, err = c.GetSettings(cmd.Context())
 			}
@@ -420,7 +413,6 @@ func (a *app) providersDefault() *cobra.Command {
 	f := cmd.Flags()
 	f.BoolVar(&set, "set", false, "set the choice from --provider, --account, --model and --thinking")
 	f.BoolVar(&clearIt, "clear", false, "remove the choice")
-	f.BoolVar(&initiative, "initiative", false, "act on initiative_run, the run of the turns of initiatives, instead of default_run")
 	runFlags(cmd, &provider, &account, &model, &thinking)
 	return cmd
 }
@@ -430,19 +422,10 @@ func (a *app) printDefaults(s gen.Settings) error {
 	if err != nil {
 		return err
 	}
-	ini, err := runText(s.InitiativeRun, "default_run")
-	if err != nil {
-		return err
-	}
-	turns := s.InitiativeTurns != nil && *s.InitiativeTurns
 	if a.output == "json" {
-		return a.json(map[string]any{"default_run": orNull(s.DefaultRun), "initiative_run": orNull(s.InitiativeRun), "initiative_turns": turns})
+		return a.json(map[string]any{"default_run": orNull(s.DefaultRun)})
 	}
-	onOff := "off"
-	if turns {
-		onOff = "on"
-	}
-	_, _ = fmt.Fprintf(a.stdout, "default_run:      %s\ninitiative_run:   %s\ninitiative_turns: %s\n", def, ini, onOff)
+	_, _ = fmt.Fprintf(a.stdout, "default_run: %s\n", def)
 	return nil
 }
 

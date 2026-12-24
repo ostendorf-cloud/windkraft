@@ -106,7 +106,13 @@ var noRetryBackoff = []time.Duration{time.Hour}
 // that refuses private addresses, which a test server on loopback is.
 func newEnvNotify(t *testing.T, hub engine.Hub, clock func() time.Time, pushOptions *push.Options, change func(*engine.Options), webhookClient *http.Client, apiOptions ...httpserver.APIOption) *env {
 	t.Helper()
-	pool, err := db.Connect(t.Context(), dbtest.NewMigrated(t))
+	return newEnvOn(t, dbtest.NewMigrated(t), hub, clock, pushOptions, change, webhookClient, apiOptions...)
+}
+
+// newEnvOn is the server on a database that a test has prepared.
+func newEnvOn(t *testing.T, databaseURL string, hub engine.Hub, clock func() time.Time, pushOptions *push.Options, change func(*engine.Options), webhookClient *http.Client, apiOptions ...httpserver.APIOption) *env {
+	t.Helper()
+	pool, err := db.Connect(t.Context(), databaseURL)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}

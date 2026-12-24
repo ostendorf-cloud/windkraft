@@ -16,15 +16,13 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
-	"github.com/ostendorf-cloud/windkraft/internal/initiative"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
 // NotificationKind says what happened that a person should hear about.
 //
-// An initiative adds its kinds here and an optional InitiativeID to
-// Notification. The dispatcher sends every kind through every channel, so a
+// The dispatcher sends every kind through every channel, so a
 // new kind needs no change to a channel.
 type NotificationKind string
 
@@ -177,8 +175,6 @@ type Service struct {
 	alarms alarmState
 	// startedAt is when this process built the service.
 	startedAt time.Time
-	// decisions says which decisions apply to an initiative.
-	decisions initiative.DecisionSource
 	// standingSource reads what the orchestrator may do, or is nil.
 	standingSource StandingSource
 	// turns builds, stores and performs the turns of the built-in orchestrator.
@@ -207,7 +203,7 @@ func NewService(o Options) *Service {
 		pool:    o.Pool, bus: o.Bus, hub: o.Hub, notify: o.Notify, logger: o.Logger,
 		now: o.Now, newID: o.NewID, wake: make(chan struct{}, 1),
 		standingSource: o.Standing,
-		observer:       o.Observe, alerter: o.Alert, waitThreshold: o.AlertWaitThreshold, decisions: initiative.NoDecisions{}, resumeSessions: o.ResumeSessions,
+		observer:       o.Observe, alerter: o.Alert, waitThreshold: o.AlertWaitThreshold, resumeSessions: o.ResumeSessions,
 	}
 	if s.waitThreshold <= 0 {
 		s.waitThreshold = DefaultAlertWaitThreshold

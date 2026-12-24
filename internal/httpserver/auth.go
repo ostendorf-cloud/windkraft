@@ -109,8 +109,6 @@ var runReadRoutes = map[string]bool{
 	"GET " + apiBasePath + "/sessions":                                   true,
 	"GET " + apiBasePath + "/sessions/{session_id}":                      true,
 	"GET " + apiBasePath + "/scheduler":                                  true,
-	"GET " + apiBasePath + "/initiatives":                                true,
-	"GET " + apiBasePath + "/initiatives/{initiative_id}":                true,
 }
 
 // hasRunReadToken reports whether an Authorization header holds a bearer token

@@ -4,7 +4,7 @@
 -- an empty database. Everything is fixed: no randomness, and every time is relative to now().
 --
 -- The ids are made by pg_temp.u(n): the same n gives the same id. The ranges are only for reading:
---   users 1xx, projects 2xx (priority groups 25x), tasks 3xx, runners 4xx, sessions 5xx, runs 6xx, initiatives 7xx,
+--   users 1xx, projects 2xx (priority groups 25x), tasks 3xx, runners 4xx, sessions 5xx, runs 6xx,
 --   human requests 8xx, checks 9xx, hosts 10xx, sources and incoming items 11xx,
 --   messages 12xx, opinion rounds 13xx, turns, questions and log entries of the orchestrator 14xx.
 -- Logins have an underscore, which GitHub does not allow, so no real account can be one of them.
@@ -244,53 +244,6 @@ UPDATE settings SET
   task_limit_cost_micros = 8000000, task_limit_runs = 25, task_limit_run_seconds = 7200,
   suggestion_project_tool = pg_temp.u(201), suggestion_project_prompt = pg_temp.u(201), suggestion_project_skill = pg_temp.u(201);
 
--- Initiatives, their versions, rounds, questions and messages ---------------------------------------------
-
-INSERT INTO initiatives (id, title, idea, state, current_version, approved_version, approved_sha256, approved_by_user_id, approved_at, created_by_user_id, state_changed_at, created_at, updated_at, working_state) VALUES
-(pg_temp.u(701), 'Push messages for the owner', 'I want a message on my phone when a task needs me. Not for every comment: only when an agent waits for a decision, and when a task is done.', 'asking', NULL, NULL, NULL, NULL, NULL, pg_temp.u(101), pg_temp.ago(60*3), pg_temp.ago(60*3), pg_temp.ago(30), ''),
-(pg_temp.u(702), 'Export of the usage as CSV', 'The usage page shows what the agents cost. The finance team needs the same numbers every month as a file they can open in a spreadsheet. Please keep the account and the model in the columns.', 'concept_ready', 2, NULL, NULL, NULL, NULL, pg_temp.u(102), pg_temp.ago(60*24), pg_temp.ago(60*24*3), pg_temp.ago(20), ''),
-(pg_temp.u(703), 'Dark mode for the board', 'The board hurts my eyes at night.', 'approved', 1, 1, pg_temp.hash('demo concept dark mode'), pg_temp.u(101), pg_temp.ago(60*20), pg_temp.u(101), pg_temp.ago(60*20), pg_temp.ago(60*24*4), pg_temp.ago(60*20), ''),
-(pg_temp.u(704), 'Weekly summary by mail', 'A mail every Monday: what was done last week, what is stuck and what it cost. Short.', 'building', 1, 1, pg_temp.hash('demo concept weekly mail'), pg_temp.u(103), pg_temp.ago(60*24*3), pg_temp.u(103), pg_temp.ago(60*24*2), pg_temp.ago(60*24*6), pg_temp.ago(60*24*2), 'Two of three tasks are done. The mail template waits for the review.'),
-(pg_temp.u(705), 'Single sign-on with the company directory', 'We want to sign in with the account of the company and not with GitHub.', 'waiting_for_owner', 1, 1, pg_temp.hash('demo concept sso'), pg_temp.u(101), pg_temp.ago(60*24*8), pg_temp.u(101), pg_temp.ago(60*5), pg_temp.ago(60*24*10), pg_temp.ago(60*5), 'The change is built. It needs a client id and a secret of the directory in the settings of the server: only you can create them.'),
-(pg_temp.u(706), 'Archive projects', 'A project that is not used any more should leave the lists but keep its tasks.', 'live', 1, 1, pg_temp.hash('demo concept archive'), pg_temp.u(102), pg_temp.ago(60*24*20), pg_temp.u(102), pg_temp.ago(60*24*12), pg_temp.ago(60*24*22), pg_temp.ago(60*24*12), 'Done and live since the last release.'),
-(pg_temp.u(707), 'Translate the whole app into Klingon', 'tlhIngan Hol, with a language switch.', 'failed', NULL, NULL, NULL, NULL, NULL, pg_temp.u(104), pg_temp.ago(60*24*2), pg_temp.ago(60*24*2 + 30), pg_temp.ago(60*24*2), ''),
-(pg_temp.u(708), 'A very small idea that was dropped', 'Make the logo bigger.', 'canceled', NULL, NULL, NULL, NULL, NULL, pg_temp.u(104), pg_temp.ago(60*24*7), pg_temp.ago(60*24*8), pg_temp.ago(60*24*7), '');
-
-INSERT INTO initiative_versions (id, initiative_id, version, concept, acceptance_criteria, out_of_scope, cost_text, cost_max_micros, sha256, created_by_user_id, created_at) VALUES
-(pg_temp.u(711), pg_temp.u(702), 1, E'## Concept\n\nThe usage page gets a button **Export**. It downloads a CSV file with one row per run.', '{"A CSV file with the columns project, account, model, tokens and cost","The file opens in a spreadsheet without a warning"}', '{"A scheduled export"}', 'About 3 runs of the default workflow, around 2 USD.', 3000000, pg_temp.hash('demo concept csv 1'), NULL, pg_temp.ago(60*24*2)),
-(pg_temp.u(712), pg_temp.u(702), 2, E'## Concept\n\nThe usage page gets a button **Export**. It downloads a CSV file with one row per run, for the month that is shown.\n\nThe columns are the same as in the table. The cost is written in US dollars with six decimals.', '{"A CSV file with the columns project, account, model, tokens and cost","The file opens in a spreadsheet without a warning","The month of the page decides the rows"}', '{"A scheduled export","Other formats than CSV"}', 'About 4 runs of the default workflow, around 3 USD.', 4000000, pg_temp.hash('demo concept csv 2'), NULL, pg_temp.ago(60*20)),
-(pg_temp.u(713), pg_temp.u(703), 1, E'## Concept\n\nThe board follows the theme of the system.', '{"The board has a dark theme","The theme follows the system setting"}', '{}', 'One run, under 1 USD.', 1000000, pg_temp.hash('demo concept dark mode'), NULL, pg_temp.ago(60*24*3)),
-(pg_temp.u(714), pg_temp.u(704), 1, E'## Concept\n\nA mail every Monday at 07:00 local time.', '{"The mail lists done, stuck and cost","Nobody gets a mail twice"}', '{"Mail for a single project"}', 'Three tasks, around 5 USD.', 6000000, pg_temp.hash('demo concept weekly mail'), pg_temp.u(103), pg_temp.ago(60*24*5)),
-(pg_temp.u(715), pg_temp.u(705), 1, E'## Concept\n\nOpenID Connect next to GitHub.', '{"A person can sign in with the directory"}', '{"SCIM"}', 'Five tasks, around 12 USD.', 12000000, pg_temp.hash('demo concept sso'), pg_temp.u(101), pg_temp.ago(60*24*9)),
-(pg_temp.u(716), pg_temp.u(706), 1, E'## Concept\n\nA project gets an archived flag.', '{"An archived project is not in the lists","Its tasks stay readable"}', '{}', 'Two tasks, around 3 USD.', 3000000, pg_temp.hash('demo concept archive'), pg_temp.u(102), pg_temp.ago(60*24*21));
-
-INSERT INTO initiative_version_projects (version_id, project_id) VALUES
-(pg_temp.u(711), pg_temp.u(201)), (pg_temp.u(712), pg_temp.u(201)), (pg_temp.u(712), pg_temp.u(202)),
-(pg_temp.u(713), pg_temp.u(202)), (pg_temp.u(714), pg_temp.u(201)), (pg_temp.u(714), pg_temp.u(203)),
-(pg_temp.u(715), pg_temp.u(201)), (pg_temp.u(716), pg_temp.u(204));
-
-INSERT INTO initiative_rounds (id, initiative_id, number, version_id, change_request, decide_all_open, answered_at, answered_by_user_id, change_requested_at, created_at) VALUES
-(pg_temp.u(721), pg_temp.u(701), 1, NULL, NULL, false, NULL, NULL, NULL, pg_temp.ago(60*3)),
-(pg_temp.u(722), pg_temp.u(702), 1, pg_temp.u(711), NULL, false, pg_temp.ago(60*24*2 - 30), pg_temp.u(102), NULL, pg_temp.ago(60*24*3)),
-(pg_temp.u(723), pg_temp.u(702), 2, pg_temp.u(712), 'Please write the cost with six decimals and let the month of the page decide the rows.', true, pg_temp.ago(60*20), pg_temp.u(102), pg_temp.ago(60*21), pg_temp.ago(60*24*2));
-
-INSERT INTO initiative_questions (round_id, question_id, "position", title, body, recommended, kind, options, recommended_options, answer, selected, decide_yourself) VALUES
-(pg_temp.u(721), 'q1', 0, 'Which events send a message?', 'Pick every event that should reach your phone.', 'A waiting agent and a finished task are enough. A comment is noise.', 'multiple',
-  '[{"label":"An agent waits for a decision"},{"label":"A task is done"},{"label":"A task needs attention","description":"A run failed or a limit was reached."},{"label":"A comment"}]'::jsonb, '{"An agent waits for a decision","A task is done"}', NULL, '{}', false),
-(pg_temp.u(721), 'q2', 1, 'Quiet hours?', 'Should the app stay silent at night?', 'Yes, from 22:00 to 07:00.', 'single',
-  '[{"label":"Never silent"},{"label":"Silent from 22:00 to 07:00"},{"label":"Let me set the hours"}]'::jsonb, '{"Silent from 22:00 to 07:00"}', NULL, '{}', false),
-(pg_temp.u(721), 'q3', 2, 'Anything else?', 'Free text. Name a device or a browser that you use.', NULL, 'text', '[]'::jsonb, '{}', NULL, '{}', false),
-(pg_temp.u(722), 'q1', 0, 'Which months?', 'Should the file hold one month or a range?', 'One month, the one that the page shows.', 'single',
-  '[{"label":"One month"},{"label":"A range"}]'::jsonb, '{"One month"}', NULL, '{"One month"}', false),
-(pg_temp.u(722), 'q2', 1, 'Columns', 'Which columns does finance need?', 'Project, account, model, tokens and cost.', 'text', '[]'::jsonb, '{}', 'Project, account, model, input and output tokens, cost.', '{}', false),
-(pg_temp.u(722), 'q3', 2, 'Separator', 'Comma or semicolon?', 'Comma.', 'single',
-  '[{"label":"Comma"},{"label":"Semicolon"}]'::jsonb, '{"Comma"}', NULL, '{}', true);
-
-INSERT INTO initiative_messages (initiative_id, body, created_by_user_id, created_at) VALUES
-(pg_temp.u(702), 'Can the file also carry the number of runs per project?', pg_temp.u(102), pg_temp.ago(60*22)),
-(pg_temp.u(702), 'Thanks, that is what finance asked for. Ä, ö, ü and ß must survive in the project names.', pg_temp.u(102), pg_temp.ago(25)),
-(pg_temp.u(704), 'Please keep it short: ten lines at most.', pg_temp.u(103), pg_temp.ago(60*24*5));
-
 -- Tasks ---------------------------------------------------------------------------------------------------------
 
 -- Backlog, new and canceled tasks of people, with the deferred states of a task that was set aside.
@@ -354,14 +307,14 @@ INSERT INTO task_holds (task_id, reason, until_task_id, user_id, created_at) VAL
 (pg_temp.u(308), 'The plan builds on the list of logins of the other task.', pg_temp.u(309), pg_temp.u(101), pg_temp.ago(120));
 
 -- Done tasks.
-INSERT INTO tasks (id, project_id, title, description, priority, state, step_key, entry_step_key, pull_request_url, runner_id, created_by, created_by_user_id, parent_task_id, suggestion_target, state_changed_at, created_at, updated_at, done_acknowledged_at, initiative_id) VALUES
-(pg_temp.u(321), pg_temp.u(201), 'Add the field `closed_at` to the task list', E'The list shows the state only. A person wants to see **when** it was closed.\n\n- Add the field to the API.\n- Show it in the table.\n- Write the migration so that it does not lock the table.', 'normal', 'done', NULL, 'research', 'https://github.com/example-org/demo-api/pull/412', pg_temp.u(401), 'user', pg_temp.u(101), NULL, NULL, pg_temp.ago(60*24*5), pg_temp.ago(60*24*9), pg_temp.ago(60*24*5), NULL, NULL),
-(pg_temp.u(322), pg_temp.u(203), 'Öffnungszeiten der Büros anzeigen', 'Die Karte zeigt die Öffnungszeiten der Büros: „Mo–Fr 8–17 Uhr“, am Samstag geschlossen. Größere Schrift für die Überschrift.', 'high', 'done', NULL, 'research', 'https://github.com/example-org/ueberwachung/pull/18', pg_temp.u(401), 'user', pg_temp.u(103), NULL, NULL, pg_temp.ago(60*24*2), pg_temp.ago(60*24*5), pg_temp.ago(60*24*2), pg_temp.ago(60*24), NULL),
-(pg_temp.u(324), pg_temp.u(201), 'The skill for the review should name the generated files', 'Seen while a review ran: it read a generated file line by line.', 'low', 'done', NULL, 'triage', 'https://github.com/example-org/demo-api/pull/415', pg_temp.u(401), 'agent', NULL, pg_temp.u(321), 'skill', pg_temp.ago(60*24*3), pg_temp.ago(60*24*5), pg_temp.ago(60*24*3), NULL, NULL),
-(pg_temp.u(327), pg_temp.u(201), 'Mail template of the weekly summary', 'The template of the first mail of the weekly summary.', 'normal', 'done', NULL, 'research', 'https://github.com/example-org/demo-api/pull/419', pg_temp.u(401), 'user', pg_temp.u(103), NULL, NULL, pg_temp.ago(60*24*2), pg_temp.ago(60*24*4), pg_temp.ago(60*24*2), NULL, pg_temp.u(704)),
-(pg_temp.u(329), pg_temp.u(202), 'Update the footer links', 'The legal links changed.', 'low', 'done', NULL, 'research', 'https://github.com/example-org/shop-frontend/pull/77', pg_temp.u(401), 'user', pg_temp.u(102), NULL, NULL, pg_temp.ago(60*24*6), pg_temp.ago(60*24*8), pg_temp.ago(60*24*6), pg_temp.ago(60*24*5), NULL),
-(pg_temp.u(330), pg_temp.u(204), 'Last fix before the archive', 'The importer stops here.', 'low', 'done', NULL, 'research', NULL, pg_temp.u(402), 'user', pg_temp.u(101), NULL, NULL, pg_temp.ago(60*24*75), pg_temp.ago(60*24*80), pg_temp.ago(60*24*75), pg_temp.ago(60*24*74), NULL),
-(pg_temp.u(332), pg_temp.u(201), 'A description with more than 300 characters', repeat('This sentence makes the description longer than three hundred characters, on purpose. ', 5), 'normal', 'done', NULL, 'research', 'https://github.com/example-org/demo-api/pull/420', pg_temp.u(401), 'user', pg_temp.u(104), NULL, NULL, pg_temp.ago(60*24*4), pg_temp.ago(60*24*6), pg_temp.ago(60*24*4), pg_temp.ago(60*24*3), NULL);
+INSERT INTO tasks (id, project_id, title, description, priority, state, step_key, entry_step_key, pull_request_url, runner_id, created_by, created_by_user_id, parent_task_id, suggestion_target, state_changed_at, created_at, updated_at, done_acknowledged_at) VALUES
+(pg_temp.u(321), pg_temp.u(201), 'Add the field `closed_at` to the task list', E'The list shows the state only. A person wants to see **when** it was closed.\n\n- Add the field to the API.\n- Show it in the table.\n- Write the migration so that it does not lock the table.', 'normal', 'done', NULL, 'research', 'https://github.com/example-org/demo-api/pull/412', pg_temp.u(401), 'user', pg_temp.u(101), NULL, NULL, pg_temp.ago(60*24*5), pg_temp.ago(60*24*9), pg_temp.ago(60*24*5), NULL),
+(pg_temp.u(322), pg_temp.u(203), 'Öffnungszeiten der Büros anzeigen', 'Die Karte zeigt die Öffnungszeiten der Büros: „Mo–Fr 8–17 Uhr“, am Samstag geschlossen. Größere Schrift für die Überschrift.', 'high', 'done', NULL, 'research', 'https://github.com/example-org/ueberwachung/pull/18', pg_temp.u(401), 'user', pg_temp.u(103), NULL, NULL, pg_temp.ago(60*24*2), pg_temp.ago(60*24*5), pg_temp.ago(60*24*2), pg_temp.ago(60*24)),
+(pg_temp.u(324), pg_temp.u(201), 'The skill for the review should name the generated files', 'Seen while a review ran: it read a generated file line by line.', 'low', 'done', NULL, 'triage', 'https://github.com/example-org/demo-api/pull/415', pg_temp.u(401), 'agent', NULL, pg_temp.u(321), 'skill', pg_temp.ago(60*24*3), pg_temp.ago(60*24*5), pg_temp.ago(60*24*3), NULL),
+(pg_temp.u(327), pg_temp.u(201), 'Mail template of the weekly summary', 'The template of the first mail of the weekly summary.', 'normal', 'done', NULL, 'research', 'https://github.com/example-org/demo-api/pull/419', pg_temp.u(401), 'user', pg_temp.u(103), NULL, NULL, pg_temp.ago(60*24*2), pg_temp.ago(60*24*4), pg_temp.ago(60*24*2), NULL),
+(pg_temp.u(329), pg_temp.u(202), 'Update the footer links', 'The legal links changed.', 'low', 'done', NULL, 'research', 'https://github.com/example-org/shop-frontend/pull/77', pg_temp.u(401), 'user', pg_temp.u(102), NULL, NULL, pg_temp.ago(60*24*6), pg_temp.ago(60*24*8), pg_temp.ago(60*24*6), pg_temp.ago(60*24*5)),
+(pg_temp.u(330), pg_temp.u(204), 'Last fix before the archive', 'The importer stops here.', 'low', 'done', NULL, 'research', NULL, pg_temp.u(402), 'user', pg_temp.u(101), NULL, NULL, pg_temp.ago(60*24*75), pg_temp.ago(60*24*80), pg_temp.ago(60*24*75), pg_temp.ago(60*24*74)),
+(pg_temp.u(332), pg_temp.u(201), 'A description with more than 300 characters', repeat('This sentence makes the description longer than three hundred characters, on purpose. ', 5), 'normal', 'done', NULL, 'research', 'https://github.com/example-org/demo-api/pull/420', pg_temp.u(401), 'user', pg_temp.u(104), NULL, NULL, pg_temp.ago(60*24*4), pg_temp.ago(60*24*6), pg_temp.ago(60*24*4), pg_temp.ago(60*24*3));
 
 -- A concept task: it named the workflow Concept and waits for the approval that only a person gives.
 INSERT INTO tasks (id, project_id, title, description, priority, state, step_key, step_status, step_entered_at, created_by, created_by_user_id, state_changed_at, created_at, updated_at, workflow_id, attention_audience) VALUES
@@ -386,10 +339,6 @@ UPDATE tasks SET target_release = '0.9.0', released_in = '0.8.0' WHERE id = pg_t
 UPDATE tasks SET target_release = '0.8.0' WHERE id = pg_temp.u(312);
 UPDATE tasks SET target_release = '0.9.0' WHERE id IN (pg_temp.u(301), pg_temp.u(306), pg_temp.u(308), pg_temp.u(310), pg_temp.u(327));
 UPDATE tasks SET target_release = 'next' WHERE id IN (pg_temp.u(304), pg_temp.u(307));
-
--- Two more tasks that belong to initiatives.
-UPDATE tasks SET initiative_id = pg_temp.u(705) WHERE id = pg_temp.u(310);
-UPDATE tasks SET initiative_id = pg_temp.u(706) WHERE id = pg_temp.u(329);
 
 -- The orchestrator is off, so every waiting task needs a person. One was passed on before it was switched off.
 UPDATE tasks SET passed_on_reason = 'The agent cannot read the repository of the map data. Only a person can grant the access.', person_reason = 'passed_on' WHERE id = pg_temp.u(319);
@@ -425,29 +374,26 @@ INSERT INTO incoming_items (id, source_id, kind, external_id, number_label, url,
 
 -- Sessions and runs ------------------------------------------------------------------------------------------------
 
-INSERT INTO sessions (id, task_id, initiative_id, step_key, step_name, runner_id, account, agent_type, model, ended, agent_session_id, created_at) VALUES
-(pg_temp.u(536), pg_temp.u(343), NULL, 'concept', 'Concept', pg_temp.u(401), 'team-anthropic', 'claude', 'opus', true, 'demo-agent-session-536', pg_temp.ago(62)),
-(pg_temp.u(501), pg_temp.u(306), NULL, 'implement', 'Implement', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', false, 'demo-agent-session-501', pg_temp.ago(20)),
-(pg_temp.u(502), pg_temp.u(307), NULL, 'research', 'Research', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', false, NULL, pg_temp.ago(1)),
-(pg_temp.u(503), pg_temp.u(321), NULL, 'research', 'Research', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', true, 'demo-agent-session-503', pg_temp.ago(60*24*9)),
-(pg_temp.u(504), pg_temp.u(321), NULL, 'plan', 'Plan', pg_temp.u(401), 'team-anthropic', 'claude', 'opus', true, 'demo-agent-session-504', pg_temp.ago(60*24*8)),
-(pg_temp.u(505), pg_temp.u(321), NULL, 'implement', 'Implement', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', true, 'demo-agent-session-505', pg_temp.ago(60*24*7)),
-(pg_temp.u(506), pg_temp.u(321), NULL, 'review', 'Review', pg_temp.u(401), 'team-openai', 'codex', 'gpt-5', true, 'demo-agent-session-506', pg_temp.ago(60*24*6)),
-(pg_temp.u(507), pg_temp.u(312), NULL, 'implement', 'Implement', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', false, 'demo-agent-session-507', pg_temp.ago(60*5)),
-(pg_temp.u(508), pg_temp.u(313), NULL, 'review', 'Review', pg_temp.u(401), 'team-anthropic', 'claude', 'opus', false, 'demo-agent-session-508', pg_temp.ago(60*24)),
-(pg_temp.u(510), pg_temp.u(315), NULL, 'implement', 'Implement', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', false, NULL, pg_temp.ago(60*9)),
-(pg_temp.u(511), pg_temp.u(316), NULL, 'implement', 'Implement', pg_temp.u(402), 'team-openai', 'codex', 'gpt-5', false, NULL, pg_temp.ago(60*24*3 + 20)),
-(pg_temp.u(512), pg_temp.u(319), NULL, 'implement', 'Implement', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', false, 'demo-agent-session-512', pg_temp.ago(60*4)),
-(pg_temp.u(513), pg_temp.u(320), NULL, 'implement', 'Implement', pg_temp.u(404), 'google-lab', 'antigravity', 'gemini-pro', false, NULL, pg_temp.ago(60*3)),
-(pg_temp.u(514), pg_temp.u(322), NULL, 'implement', 'Implement', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', true, 'demo-agent-session-514', pg_temp.ago(60*24*4)),
-(pg_temp.u(515), pg_temp.u(331), NULL, 'review', 'Review', pg_temp.u(404), 'team-anthropic', 'claude', 'opus', false, 'demo-agent-session-515', pg_temp.ago(7)),
-(pg_temp.u(516), pg_temp.u(336), NULL, 'implement', 'Implement', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', false, NULL, pg_temp.ago(60*16)),
-(pg_temp.u(517), pg_temp.u(337), NULL, 'research', 'Research', pg_temp.u(404), 'local-models', 'opencode', 'local/qwen', false, NULL, pg_temp.ago(60*14)),
-(pg_temp.u(518), pg_temp.u(338), NULL, 'plan', 'Plan', pg_temp.u(401), 'team-anthropic', 'claude', 'opus', false, NULL, pg_temp.ago(60*15)),
-(pg_temp.u(519), pg_temp.u(339), NULL, 'implement', 'Implement', pg_temp.u(403), 'team-anthropic', 'claude', 'sonnet', false, NULL, pg_temp.ago(60*16)),
-(pg_temp.u(520), NULL, pg_temp.u(701), 'concept', 'Concept', pg_temp.u(401), 'team-anthropic', 'claude', 'opus', true, 'demo-agent-session-520', pg_temp.ago(60*3)),
-(pg_temp.u(521), NULL, pg_temp.u(702), 'concept', 'Concept', pg_temp.u(401), 'team-anthropic', 'claude', 'opus', false, 'demo-agent-session-521', pg_temp.ago(60*24*3)),
-(pg_temp.u(522), NULL, pg_temp.u(707), 'concept', 'Concept', pg_temp.u(401), 'team-anthropic', 'claude', 'opus', false, NULL, pg_temp.ago(60*24*2 + 25));
+INSERT INTO sessions (id, task_id, step_key, step_name, runner_id, account, agent_type, model, ended, agent_session_id, created_at) VALUES
+(pg_temp.u(536), pg_temp.u(343), 'concept', 'Concept', pg_temp.u(401), 'team-anthropic', 'claude', 'opus', true, 'demo-agent-session-536', pg_temp.ago(62)),
+(pg_temp.u(501), pg_temp.u(306), 'implement', 'Implement', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', false, 'demo-agent-session-501', pg_temp.ago(20)),
+(pg_temp.u(502), pg_temp.u(307), 'research', 'Research', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', false, NULL, pg_temp.ago(1)),
+(pg_temp.u(503), pg_temp.u(321), 'research', 'Research', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', true, 'demo-agent-session-503', pg_temp.ago(60*24*9)),
+(pg_temp.u(504), pg_temp.u(321), 'plan', 'Plan', pg_temp.u(401), 'team-anthropic', 'claude', 'opus', true, 'demo-agent-session-504', pg_temp.ago(60*24*8)),
+(pg_temp.u(505), pg_temp.u(321), 'implement', 'Implement', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', true, 'demo-agent-session-505', pg_temp.ago(60*24*7)),
+(pg_temp.u(506), pg_temp.u(321), 'review', 'Review', pg_temp.u(401), 'team-openai', 'codex', 'gpt-5', true, 'demo-agent-session-506', pg_temp.ago(60*24*6)),
+(pg_temp.u(507), pg_temp.u(312), 'implement', 'Implement', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', false, 'demo-agent-session-507', pg_temp.ago(60*5)),
+(pg_temp.u(508), pg_temp.u(313), 'review', 'Review', pg_temp.u(401), 'team-anthropic', 'claude', 'opus', false, 'demo-agent-session-508', pg_temp.ago(60*24)),
+(pg_temp.u(510), pg_temp.u(315), 'implement', 'Implement', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', false, NULL, pg_temp.ago(60*9)),
+(pg_temp.u(511), pg_temp.u(316), 'implement', 'Implement', pg_temp.u(402), 'team-openai', 'codex', 'gpt-5', false, NULL, pg_temp.ago(60*24*3 + 20)),
+(pg_temp.u(512), pg_temp.u(319), 'implement', 'Implement', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', false, 'demo-agent-session-512', pg_temp.ago(60*4)),
+(pg_temp.u(513), pg_temp.u(320), 'implement', 'Implement', pg_temp.u(404), 'google-lab', 'antigravity', 'gemini-pro', false, NULL, pg_temp.ago(60*3)),
+(pg_temp.u(514), pg_temp.u(322), 'implement', 'Implement', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', true, 'demo-agent-session-514', pg_temp.ago(60*24*4)),
+(pg_temp.u(515), pg_temp.u(331), 'review', 'Review', pg_temp.u(404), 'team-anthropic', 'claude', 'opus', false, 'demo-agent-session-515', pg_temp.ago(7)),
+(pg_temp.u(516), pg_temp.u(336), 'implement', 'Implement', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', false, NULL, pg_temp.ago(60*16)),
+(pg_temp.u(517), pg_temp.u(337), 'research', 'Research', pg_temp.u(404), 'local-models', 'opencode', 'local/qwen', false, NULL, pg_temp.ago(60*14)),
+(pg_temp.u(518), pg_temp.u(338), 'plan', 'Plan', pg_temp.u(401), 'team-anthropic', 'claude', 'opus', false, NULL, pg_temp.ago(60*15)),
+(pg_temp.u(519), pg_temp.u(339), 'implement', 'Implement', pg_temp.u(403), 'team-anthropic', 'claude', 'sonnet', false, NULL, pg_temp.ago(60*16));
 
 INSERT INTO runs (id, session_id, attempt, state, outcome, failure, failure_detail, exit_code, started_at, ended_at, created_at, finished_received_at,
   usage_requests, usage_costed_requests, usage_input_tokens, usage_output_tokens, usage_cache_read_tokens, usage_cache_creation_tokens, usage_cost_micros, usage_models, account, family, skills_repository_url, skills_commit) VALUES
@@ -477,13 +423,7 @@ INSERT INTO runs (id, session_id, attempt, state, outcome, failure, failure_deta
 -- stopped, lost and blocked
 (pg_temp.u(618), pg_temp.u(510), 1, 'stopped', NULL, NULL, NULL, NULL, pg_temp.ago(60*9), pg_temp.ago(60*8), pg_temp.ago(60*9), NULL, 17, 17, 66000, 12000, 500000, 30000, 760000, '{claude-sonnet-5-5}', 'team-anthropic', 'anthropic', NULL, NULL),
 (pg_temp.u(619), pg_temp.u(511), 1, 'lost', NULL, NULL, NULL, NULL, pg_temp.ago(60*24*3 + 20), pg_temp.ago(60*24*3), pg_temp.ago(60*24*3 + 20), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'team-openai', 'openai', NULL, NULL),
-(pg_temp.u(620), pg_temp.u(512), 1, 'succeeded', 'blocked', NULL, NULL, 0, pg_temp.ago(60*4), pg_temp.ago(60*3 + 50), pg_temp.ago(60*4), pg_temp.ago(60*3 + 50), 6, 6, 21000, 2800, 90000, 9000, 150000, '{claude-sonnet-5-5}', 'team-anthropic', 'anthropic', NULL, NULL),
--- the turns of the initiatives
-(pg_temp.u(621), pg_temp.u(520), 1, 'succeeded', 'asked', NULL, NULL, 0, pg_temp.ago(60*3), pg_temp.ago(60*3 - 6), pg_temp.ago(60*3), pg_temp.ago(60*3 - 6), 7, 7, 40000, 6000, 100000, 10000, 520000, '{claude-opus-5-5}', 'team-anthropic', 'anthropic', NULL, NULL),
-(pg_temp.u(622), pg_temp.u(521), 1, 'succeeded', 'asked', NULL, NULL, 0, pg_temp.ago(60*24*3), pg_temp.ago(60*24*3 - 8), pg_temp.ago(60*24*3), pg_temp.ago(60*24*3 - 8), 9, 9, 52000, 8000, 130000, 11000, 610000, '{claude-opus-5-5}', 'team-anthropic', 'anthropic', NULL, NULL),
-(pg_temp.u(623), pg_temp.u(521), 2, 'succeeded', 'concept', NULL, NULL, 0, pg_temp.ago(60*24*2), pg_temp.ago(60*24*2 - 11), pg_temp.ago(60*24*2), pg_temp.ago(60*24*2 - 11), 11, 11, 61000, 11000, 150000, 12000, 700000, '{claude-opus-5-5}', 'team-anthropic', 'anthropic', NULL, NULL),
-(pg_temp.u(624), pg_temp.u(521), 3, 'running', NULL, NULL, NULL, NULL, pg_temp.ago(2), NULL, pg_temp.ago(2), NULL, 2, 2, 9000, 800, 20000, 3000, 90000, '{claude-opus-5-5}', 'team-anthropic', 'anthropic', NULL, NULL),
-(pg_temp.u(625), pg_temp.u(522), 1, 'failed', NULL, 'runner_error', 'The agent program could not start: the binary claude was not found in the path of the runner.', NULL, pg_temp.ago(60*24*2 + 25), pg_temp.ago(60*24*2 + 24), pg_temp.ago(60*24*2 + 25), pg_temp.ago(60*24*2 + 24), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'team-anthropic', 'anthropic', NULL, NULL);
+(pg_temp.u(620), pg_temp.u(512), 1, 'succeeded', 'blocked', NULL, NULL, 0, pg_temp.ago(60*4), pg_temp.ago(60*3 + 50), pg_temp.ago(60*4), pg_temp.ago(60*3 + 50), 6, 6, 21000, 2800, 90000, 9000, 150000, '{claude-sonnet-5-5}', 'team-anthropic', 'anthropic', NULL, NULL);
 
 UPDATE tasks SET current_run_id = pg_temp.u(601) WHERE id = pg_temp.u(306);
 UPDATE tasks SET current_run_id = pg_temp.u(602) WHERE id = pg_temp.u(307);
@@ -605,28 +545,16 @@ INSERT INTO notification_deliveries (notification_id, user_id, channel, push_sub
 -- Each of them had its turn.
 UPDATE notification_deliveries SET released_at = created_at;
 
--- The turns of the initiatives ---------------------------------------------------------------------------------------------------
-
-INSERT INTO initiative_turns (initiative_id, trigger, state, run_id, input_until, brief_bytes, failure_detail, comment, attempts, created_at) VALUES
-(pg_temp.u(701), 'created', 'succeeded', pg_temp.u(621), NULL, 4210, NULL, 'Three questions, for the events, the quiet hours and the device.', 1, pg_temp.ago(60*3)),
-(pg_temp.u(701), 'answered', 'pending', NULL, pg_temp.ahead(4), NULL, NULL, NULL, 0, pg_temp.ago(1)),
-(pg_temp.u(702), 'created', 'succeeded', pg_temp.u(622), NULL, 4390, NULL, 'Which months, which columns, which separator?', 1, pg_temp.ago(60*24*3)),
-(pg_temp.u(702), 'answered', 'succeeded', pg_temp.u(623), NULL, 5120, NULL, 'The concept is ready: one file per month.', 1, pg_temp.ago(60*24*2)),
-(pg_temp.u(702), 'message', 'running', pg_temp.u(624), NULL, 5480, NULL, NULL, 1, pg_temp.ago(2)),
-(pg_temp.u(707), 'created', 'failed', pg_temp.u(625), NULL, 3900, 'The agent program could not start: the binary claude was not found in the path of the runner.', NULL, 3, pg_temp.ago(60*24*2 + 25)),
-(pg_temp.u(703), 'changes_requested', 'succeeded', NULL, NULL, 3000, NULL, 'Version 1 stays as it is.', 1, pg_temp.ago(60*24*3)),
-(pg_temp.u(708), 'retry', 'failed', NULL, NULL, NULL, 'The initiative was canceled while the turn waited.', NULL, 1, pg_temp.ago(60*24*7));
-
 -- The messages of the start page and their sorting ------------------------------------------------------------------------------
 
-INSERT INTO messages (id, body, created_by_user_id, state, attempts, action, task_id, initiative_id, comment, failure_detail, created_at, updated_at) VALUES
-(pg_temp.u(1201), 'The footer shows the year 2025. Please fix it.', pg_temp.u(101), 'pending', 0, NULL, NULL, NULL, NULL, NULL, pg_temp.ago(1), pg_temp.ago(1)),
-(pg_temp.u(1202), 'Show the cost of a task in its row of the list.', pg_temp.u(101), 'running', 1, NULL, NULL, NULL, NULL, NULL, pg_temp.ago(3), pg_temp.ago(2)),
-(pg_temp.u(1203), 'Fix the typo in the README: "recieve" must be "receive".', pg_temp.u(101), 'sorted', 1, 'task', pg_temp.u(304), NULL, 'A small change in one file, filed as a task of the project demo-api.', NULL, pg_temp.ago(40), pg_temp.ago(38)),
-(pg_temp.u(1204), 'I want a message on my phone when a task needs me.', pg_temp.u(101), 'sorted', 1, 'chat', NULL, pg_temp.u(701), 'This needs questions first, so I opened a chat.', NULL, pg_temp.ago(60*3 + 2), pg_temp.ago(60*3)),
-(pg_temp.u(1205), 'Can the file also carry the number of runs per project?', pg_temp.u(102), 'sorted', 1, 'continue', NULL, pg_temp.u(702), 'This belongs to the open chat about the export of the usage.', NULL, pg_temp.ago(60*22 + 2), pg_temp.ago(60*22)),
-(pg_temp.u(1206), 'Mach die Karte schneller: Straßennamen, Öffnungszeiten, Überschriften.', pg_temp.u(103), 'failed', 2, NULL, NULL, NULL, NULL, 'The agent ended without a result file.', pg_temp.ago(60*5), pg_temp.ago(60*5 - 10)),
-(pg_temp.u(1207), 'Do something about it.', pg_temp.u(104), 'failed', 1, NULL, NULL, NULL, 'I cannot tell what "it" is. Please say which page or task you mean.', 'The agent could not sort the message.', pg_temp.ago(60*6), pg_temp.ago(60*6 - 5));
+INSERT INTO messages (id, body, created_by_user_id, state, attempts, action, task_id, comment, failure_detail, created_at, updated_at) VALUES
+(pg_temp.u(1201), 'The footer shows the year 2025. Please fix it.', pg_temp.u(101), 'pending', 0, NULL, NULL, NULL, NULL, pg_temp.ago(1), pg_temp.ago(1)),
+(pg_temp.u(1202), 'Show the cost of a task in its row of the list.', pg_temp.u(101), 'running', 1, NULL, NULL, NULL, NULL, pg_temp.ago(3), pg_temp.ago(2)),
+(pg_temp.u(1203), 'Fix the typo in the README: "recieve" must be "receive".', pg_temp.u(101), 'sorted', 1, 'task', pg_temp.u(304), 'A small change in one file, filed as a task of the project demo-api.', NULL, pg_temp.ago(40), pg_temp.ago(38)),
+(pg_temp.u(1204), 'I want a message on my phone when a task needs me.', pg_temp.u(101), 'sorted', 1, 'task', pg_temp.u(343), 'This needs a concept first, so I filed a concept task.', NULL, pg_temp.ago(60*3 + 2), pg_temp.ago(60*3)),
+(pg_temp.u(1205), 'Can the file also carry the number of runs per project?', pg_temp.u(102), 'sorted', 1, 'task', pg_temp.u(304), 'Filed as a task.', NULL, pg_temp.ago(60*22 + 2), pg_temp.ago(60*22)),
+(pg_temp.u(1206), 'Mach die Karte schneller: Straßennamen, Öffnungszeiten, Überschriften.', pg_temp.u(103), 'failed', 2, NULL, NULL, NULL, 'The agent ended without a result file.', pg_temp.ago(60*5), pg_temp.ago(60*5 - 10)),
+(pg_temp.u(1207), 'Do something about it.', pg_temp.u(104), 'failed', 1, NULL, NULL, 'I cannot tell what "it" is. Please say which page or task you mean.', 'The agent could not sort the message.', pg_temp.ago(60*6), pg_temp.ago(60*6 - 5));
 
 INSERT INTO sessions (id, message_id, step_key, step_name, runner_id, account, agent_type, model, ended, agent_session_id, created_at) VALUES
 (pg_temp.u(530), pg_temp.u(1202), 'sort', 'Sort', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', false, NULL, pg_temp.ago(2)),

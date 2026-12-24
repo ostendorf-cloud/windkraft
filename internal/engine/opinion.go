@@ -400,8 +400,8 @@ func lockOpinionOfRun(ctx context.Context, q *sqlcgen.Queries, runID uuid.UUID) 
 
 // placeOpinions starts the pending jobs on a runner of the project that offers
 // the choice, has a free slot and an account that may take the run. A model that
-// no runner can run is left out. It runs after the tasks and the chats, so they
-// get the slots first.
+// no runner can run is left out. It runs after the tasks, so they get the slots
+// first.
 func (t *tick) placeOpinions(ctx context.Context, q *sqlcgen.Queries) error {
 	rows, err := q.ListPendingOpinionJobs(ctx, batch)
 	if err != nil {

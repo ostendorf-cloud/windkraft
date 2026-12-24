@@ -728,14 +728,12 @@ const renameSettingsAccount = `-- name: RenameSettingsAccount :exec
 UPDATE settings
 SET default_run = CASE WHEN default_run ->> 'account' = $1::text
         THEN jsonb_set(default_run, '{account}', to_jsonb($2::text)) ELSE default_run END,
-    initiative_run = CASE WHEN initiative_run ->> 'account' = $1::text
-        THEN jsonb_set(initiative_run, '{account}', to_jsonb($2::text)) ELSE initiative_run END,
     opinion_runs = COALESCE((
         SELECT jsonb_agg(CASE WHEN e.choice ->> 'account' = $1::text
             THEN jsonb_set(e.choice, '{account}', to_jsonb($2::text)) ELSE e.choice END ORDER BY e.n)
         FROM jsonb_array_elements(opinion_runs) WITH ORDINALITY AS e(choice, n)), opinion_runs),
     updated_at = now()
-WHERE default_run ->> 'account' = $1::text OR initiative_run ->> 'account' = $1::text
+WHERE default_run ->> 'account' = $1::text
     OR EXISTS (SELECT 1 FROM jsonb_array_elements(opinion_runs) c WHERE c ->> 'account' = $1::text)
 `
 
@@ -796,8 +794,6 @@ func (q *Queries) SetCapacitySlots(ctx context.Context, arg SetCapacitySlotsPara
 const settingsNamingAccount = `-- name: SettingsNamingAccount :many
 SELECT n::text AS setting FROM (
     SELECT 'default_run' AS n FROM settings WHERE default_run ->> 'account' = $1::text
-    UNION ALL
-    SELECT 'initiative_run' FROM settings WHERE initiative_run ->> 'account' = $1::text
     UNION ALL
     SELECT 'sort_run' FROM orchestrator WHERE sort_run ->> 'account' = $1::text
     UNION ALL

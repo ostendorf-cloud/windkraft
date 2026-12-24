@@ -40,22 +40,19 @@ func (r RunChange) raw() (json.RawMessage, error) {
 }
 
 // settingsRuns is the body of the replace. gen.Settings cannot be used: it writes a run that is not set as
-// null, and null clears the run. Here a run that is not set is left out, so the server keeps it, and so is
-// initiative_turns.
+// null, and null clears the run. Here a run that is not set is left out, so the server keeps it.
 type settingsRuns struct {
 	DefaultRun         json.RawMessage  `json:"default_run,omitempty"`
-	InitiativeRun      json.RawMessage  `json:"initiative_run,omitempty"`
 	IndependentFamily  bool             `json:"independent_family"`
 	SuggestionProjects any              `json:"suggestion_projects"`
 	TaskLimits         *gen.TaskLimits  `json:"task_limits,omitempty"`
 	OpinionRuns        *[]gen.RunChoice `json:"opinion_runs,omitempty"`
 }
 
-// SetRuns changes default_run and initiative_run. It reads the settings, passes on the fields the API
-// requires and task_limits as read, and sends a run only when it changes: the other one and initiative_turns
-// are left out, so the server keeps them. It returns the settings as the server has them after the write.
-func (c *Client) SetRuns(ctx context.Context, defaultRun, initiativeRun RunChange) (gen.Settings, error) {
-	if !defaultRun.active() && !initiativeRun.active() {
+// SetDefaultRun changes default_run. It reads the settings and passes on the fields the API requires
+// and task_limits as read. It returns the settings as the server has them after the write.
+func (c *Client) SetDefaultRun(ctx context.Context, change RunChange) (gen.Settings, error) {
+	if !change.active() {
 		return gen.Settings{}, fmt.Errorf("no change: give a run choice or clear one")
 	}
 	cur, err := c.GetSettings(ctx)
@@ -67,15 +64,8 @@ func (c *Client) SetRuns(ctx context.Context, defaultRun, initiativeRun RunChang
 		IndependentFamily:  cur.IndependentFamily,
 		TaskLimits:         cur.TaskLimits,
 	}
-	if defaultRun.active() {
-		if in.DefaultRun, err = defaultRun.raw(); err != nil {
-			return gen.Settings{}, err
-		}
-	}
-	if initiativeRun.active() {
-		if in.InitiativeRun, err = initiativeRun.raw(); err != nil {
-			return gen.Settings{}, err
-		}
+	if in.DefaultRun, err = change.raw(); err != nil {
+		return gen.Settings{}, err
 	}
 	var out gen.Settings
 	err = c.do(ctx, http.MethodPut, "/settings", nil, in, &out)

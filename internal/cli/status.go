@@ -19,15 +19,9 @@ import (
 // The sizes of the lists in a status. They keep the answer small: a status is
 // the question a cheap session asks often.
 const (
-	statusInbox       = 10
-	statusDone        = 5
-	statusInitiatives = 20
+	statusInbox = 10
+	statusDone  = 5
 )
-
-// statusStates are the states of an initiative that still need a look.
-var statusStates = []gen.InitiativeState{
-	gen.InitiativeStateAsking, gen.InitiativeStateConceptReady, gen.InitiativeStateWaitingForOwner, gen.InitiativeStateBuilding,
-}
 
 // HoldText says that an item waits on purpose, and for which task.
 func HoldText(h gen.TaskHold) string {
@@ -44,7 +38,7 @@ func NotReactingText(n gen.OrchestratorNotReacting) string {
 }
 
 // Status is the short answer to "what needs me?". It holds counts and short
-// items, never a description or a round.
+// items, never a description.
 type Status struct {
 	// Instance is the label of the server, left out without one.
 	Instance *StatusInstance `json:"instance,omitempty"`
@@ -57,9 +51,8 @@ type Status struct {
 	// Running are the active tasks with a running run or check.
 	Running int `json:"running"`
 	// WaitingForSlot are the active tasks that wait for a free slot.
-	WaitingForSlot int                `json:"waiting_for_slot"`
-	DoneUnseen     StatusDone         `json:"done_unseen"`
-	Initiatives    []StatusInitiative `json:"initiatives"`
+	WaitingForSlot int        `json:"waiting_for_slot"`
+	DoneUnseen     StatusDone `json:"done_unseen"`
 }
 
 // StatusInstance is the label an operator gave a server, and its color.
@@ -193,24 +186,13 @@ type StatusDoneItem struct {
 	DoneAt  time.Time `json:"done_at"`
 }
 
-// StatusInitiative is one initiative in an open state.
-type StatusInitiative struct {
-	Number          int       `json:"number"`
-	Title           string    `json:"title"`
-	State           string    `json:"state"`
-	CurrentVersion  *int      `json:"current_version"`
-	ApprovedVersion *int      `json:"approved_version"`
-	StateChangedAt  time.Time `json:"state_changed_at"`
-}
-
-// Status asks the server seven small questions, one after the other: the inbox, the finished
-// tasks, the initiatives in an open state, the scheduler, the label of the instance, what
-// blocks runs and whether the orchestrator reacts.
+// Status asks the server six small questions, one after the other: the inbox, the finished
+// tasks, the scheduler, the label of the instance, what blocks runs and whether the
+// orchestrator reacts.
 func (c *Client) Status(ctx context.Context) (Status, error) {
 	out := Status{
-		NeedsYou:    StatusNeedsYou{Items: []StatusNeedsItem{}},
-		DoneUnseen:  StatusDone{Items: []StatusDoneItem{}},
-		Initiatives: []StatusInitiative{},
+		NeedsYou:   StatusNeedsYou{Items: []StatusNeedsItem{}},
+		DoneUnseen: StatusDone{Items: []StatusDoneItem{}},
 	}
 	var inbox gen.InboxList
 	if err := c.do(ctx, http.MethodGet, "/inbox", url.Values{"limit": {strconv.Itoa(statusInbox)}, "audience": {"person"}}, nil, &inbox); err != nil {
@@ -228,17 +210,6 @@ func (c *Client) Status(ctx context.Context) (Status, error) {
 	for _, d := range done.Items {
 		out.DoneUnseen.Items = append(out.DoneUnseen.Items, StatusDoneItem{
 			Number: d.Task.Number, Title: d.Task.Title, Project: d.ProjectName, DoneAt: d.DoneAt,
-		})
-	}
-	var inits gen.InitiativeList
-	q := InitiativeFilter{States: statusStates}.query(statusInitiatives, "")
-	if err := c.do(ctx, http.MethodGet, "/initiatives", q, nil, &inits); err != nil {
-		return Status{}, err
-	}
-	for _, i := range inits.Items {
-		out.Initiatives = append(out.Initiatives, StatusInitiative{
-			Number: i.Number, Title: i.Title, State: string(i.State),
-			CurrentVersion: i.CurrentVersion, ApprovedVersion: i.ApprovedVersion, StateChangedAt: i.StateChangedAt,
 		})
 	}
 	var scheduler gen.Scheduler

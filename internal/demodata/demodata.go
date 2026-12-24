@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 // Package demodata fills an empty database of a test instance with invented data, so every page of
-// the web app has something to show: tasks in every state, runs, chats, runners, hosts and usage.
+// the web app has something to show: tasks in every state, runs, the
+// conversation, runners, hosts and usage.
 //
 // Two guards keep it away from a real instance. The instance must opt in with
 // WINDKRAFT_DEMO_DATA=true, and the database must hold none of the data that people make. The check
@@ -41,18 +42,18 @@ func (e *NotEmptyError) Error() string {
 
 // Summary counts the rows of the main tables after the load.
 type Summary struct {
-	Users, Projects, Tasks, Sessions, Runs, Comments, HumanRequests, Checks   int64
-	Initiatives, InitiativeTurns, Runners, Hosts, HostOperations, UsageEvents int64
-	ProviderAccounts, Notifications                                           int64
+	Users, Projects, Tasks, Sessions, Runs, Comments, HumanRequests, Checks int64
+	Runners, Hosts, HostOperations, UsageEvents                             int64
+	ProviderAccounts, Notifications                                         int64
 }
 
 // String is the short summary the command prints.
 func (s Summary) String() string {
 	return fmt.Sprintf("inserted demo data: %d users, %d projects, %d tasks, %d comments, %d human requests, "+
-		"%d checks, %d sessions, %d runs, %d usage events, %d initiatives, %d initiative turns, "+
+		"%d checks, %d sessions, %d runs, %d usage events, "+
 		"%d runners, %d hosts, %d host operations, %d provider accounts, %d notifications",
 		s.Users, s.Projects, s.Tasks, s.Comments, s.HumanRequests, s.Checks, s.Sessions, s.Runs,
-		s.UsageEvents, s.Initiatives, s.InitiativeTurns, s.Runners, s.Hosts, s.HostOperations,
+		s.UsageEvents, s.Runners, s.Hosts, s.HostOperations,
 		s.ProviderAccounts, s.Notifications)
 }
 
@@ -134,8 +135,8 @@ func summary(c sqlcgen.CountDemoDataRow) Summary {
 	return Summary{
 		Users: c.Users, Projects: c.Projects, Tasks: c.Tasks, Sessions: c.Sessions, Runs: c.Runs,
 		Comments: c.Comments, HumanRequests: c.HumanRequests, Checks: c.Checks,
-		Initiatives: c.Initiatives, InitiativeTurns: c.InitiativeTurns, Runners: c.Runners,
-		Hosts: c.Hosts, HostOperations: c.HostOperations, UsageEvents: c.UsageEvents,
+		Runners: c.Runners,
+		Hosts:   c.Hosts, HostOperations: c.HostOperations, UsageEvents: c.UsageEvents,
 		ProviderAccounts: c.ProviderAccounts, Notifications: c.Notifications,
 	}
 }

@@ -93,7 +93,7 @@ test('the range, the filters and the split live in the address', async ({ page }
 
   await page.getByRole('button', { name: 'Step', exact: true }).click()
   await expect(page).toHaveURL(/by=step/)
-  await expect(page.getByTestId('activity-live-legend')).toContainText('Chat')
+  await expect(page.getByTestId('activity-live-legend')).toContainText('Earlier chat')
 
   await page.getByRole('button', { name: 'Account', exact: true }).click()
   await expect(page.getByTestId('activity-live-legend')).toContainText('No account')

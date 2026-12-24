@@ -128,29 +128,3 @@ func (a *app) tasksDone() *cobra.Command {
 	cmd.Flags().IntVar(&limit, "limit", defaultDone, "most tasks to list")
 	return cmd
 }
-
-func (a *app) initiativesRetryTurn() *cobra.Command {
-	return &cobra.Command{
-		Use:   "retry-turn <id|number>",
-		Short: "Repeat the failed newest turn of an initiative",
-		Long: "Repeats the newest turn of an initiative when it failed, and prints the initiative.\n" +
-			"When the newest turn did not fail, or the initiative is final, the server says so and the command shows its text unchanged.",
-		Example: "  windkraft initiatives retry-turn 12",
-		Args:    cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			c, err := a.client()
-			if err != nil {
-				return err
-			}
-			in, err := c.FindInitiative(cmd.Context(), args[0])
-			if err != nil {
-				return err
-			}
-			out, err := c.RetryInitiativeTurn(cmd.Context(), in.Id)
-			if err != nil {
-				return err
-			}
-			return a.printInitiativeResult("Retried the turn of", out)
-		},
-	}
-}

@@ -17,7 +17,7 @@ import (
 )
 
 // catch lets a new run of the runner report a secret and returns the ID of the
-// open item of this login. A nil task is a run of a chat.
+// open item of this login. A nil task is a run that belongs to no task.
 func (e *env) catch(runner uuid.UUID, task *uuid.UUID, source, name string) uuid.UUID {
 	e.t.Helper()
 	one := func(sql string, args ...any) uuid.UUID {
@@ -27,12 +27,13 @@ func (e *env) catch(runner uuid.UUID, task *uuid.UUID, source, name string) uuid
 		}
 		return id
 	}
-	var initiative *uuid.UUID
+	// A run without a task is the sorting of a message.
+	var message *uuid.UUID
 	if task == nil {
-		initiative = new(one(`INSERT INTO initiatives (title, idea, state, created_by_user_id) VALUES ('c', 'idea', 'asking', $1) RETURNING id`, e.user.ID))
+		message = new(one(`INSERT INTO messages (body, created_by_user_id) VALUES ('c', $1) RETURNING id`, e.user.ID))
 	}
-	session := one(`INSERT INTO sessions (task_id, initiative_id, step_key, step_name, runner_id, account, agent_type, model, ended)
-		VALUES ($1, $2, 'research', 'Research', $3, 'p', 'claude', 'm', true) RETURNING id`, task, initiative, runner)
+	session := one(`INSERT INTO sessions (task_id, message_id, step_key, step_name, runner_id, account, agent_type, model, ended)
+		VALUES ($1, $2, 'research', 'Research', $3, 'p', 'claude', 'm', true) RETURNING id`, task, message, runner)
 	run := one(`INSERT INTO runs (session_id, attempt, state) VALUES ($1, 1, 'running') RETURNING id`, session)
 	if err := e.svc.Reports().SecretCaught(e.t.Context(), runner, run, engine.SecretCatch{Place: "output", Source: source, Name: name}); err != nil {
 		e.t.Fatalf("SecretCaught: %v", err)

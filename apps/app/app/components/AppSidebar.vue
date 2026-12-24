@@ -9,7 +9,6 @@ import {
   HardDrive,
   Inbox,
   LayoutDashboard,
-  Lightbulb,
   ListChecks,
   MessagesSquare,
   Milestone,
@@ -31,7 +30,6 @@ const proposals = computed(() => orchestrator.data.value?.open_proposals ?? 0)
 const items = [
   { to: '/', icon: LayoutDashboard, labelKey: 'nav.overview' },
   { to: '/chat', icon: MessagesSquare, labelKey: 'nav.chat' },
-  { to: '/initiatives', icon: Lightbulb, labelKey: 'nav.initiatives' },
   { to: '/inbox', icon: Inbox, labelKey: 'nav.inbox' },
   { to: '/incoming', icon: ArrowDownToLine, labelKey: 'nav.incoming' },
   { to: '/orchestrator', icon: Navigation, labelKey: 'nav.orchestrator' },

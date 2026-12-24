@@ -34,6 +34,8 @@ func newSecretWorld(t *testing.T) *secretWorld {
 		VALUES ($1, 'implement', 'Implement', $2, 'p', 'claude', 'm') RETURNING id`, w.task, w.runner)
 	w.run = w.insert(`INSERT INTO runs (session_id, attempt, state) VALUES ($1, 1, 'running') RETURNING id`, session)
 	user := w.user()
+	// A chat from before the upgrade: its turn can still be live.
+	w.exec(`ALTER TABLE initiatives DISABLE TRIGGER USER`)
 	chat := w.insert(`INSERT INTO initiatives (title, idea, state, created_by_user_id) VALUES ('c', 'idea', 'asking', $1) RETURNING id`, user)
 	turn := w.insert(`INSERT INTO sessions (initiative_id, step_key, step_name, runner_id, account, agent_type, model)
 		VALUES ($1, 'refine', 'Refine', $2, 'p', 'claude', 'm') RETURNING id`, chat, w.runner)

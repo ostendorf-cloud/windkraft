@@ -9,7 +9,6 @@ import { createServer } from 'node:http'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { components } from '@windkraft/api-client'
 import { createAdmin, type HostScenario } from './mock-admin.ts'
-import { buildingInitiative, createInitiatives } from './mock-initiatives.ts'
 import { createChat } from './mock-chat.ts'
 import { createOrchestrator, longTitle } from './mock-orchestrator.ts'
 import { allReleaseList, inRelease, publish, releaseDetail, releaseList } from './mock-releases.ts'
@@ -607,7 +606,6 @@ function task(n: number, title: string, extra: Partial<Schemas['Task']>): Schema
     attention_level: null,
     runner_id: null,
     created_by: 'user',
-    initiative_id: null,
     target_release: null,
     released_in: null,
     runners_not_ready: [],
@@ -755,12 +753,6 @@ function fresh(): State {
       system(22, '2/5', 'conflict_return'),
     ],
   }
-  // Four tasks belong to the initiative that is being built: one runs, two wait (one on a
-  // person), one is done.
-  for (const n of [1, 2, 4, 6]) {
-    const own = tasks.find((t) => t.number === n)
-    if (own) own.initiative_id = buildingInitiative
-  }
   const published = new Map<string, string>()
   return {
     tasks,
@@ -784,7 +776,6 @@ let otherUser = false
 
 const sessions = createSessions({ cookieName })
 
-const initiatives = createInitiatives()
 const orchestrator = createOrchestrator(user)
 const chat = createChat(user)
 
@@ -1330,8 +1321,6 @@ function route(
   if (chatAnswer) return chatAnswer
   const orchestratorAnswer = orchestrator.route(method, path, url.searchParams, input)
   if (orchestratorAnswer) return orchestratorAnswer
-  const initiativeAnswer = initiatives.route(method, path, input, url.searchParams)
-  if (initiativeAnswer) return initiativeAnswer
   const adminAnswer = admin.route(method, path, url, input, raw)
   // The counts of tasks come from the tasks of this mock, everything else of the scheduler from the admin part.
   if (adminAnswer && path === '/v1/scheduler' && adminAnswer.status === 200) {
@@ -1493,7 +1482,6 @@ function route(
 
   if (path === '/v1/tasks' && method === 'GET') {
     const wanted = url.searchParams.get('state')?.split(',')
-    const initiative = url.searchParams.get('initiative_id')
     const release = url.searchParams.get('release')
     const steps = url.searchParams.get('step_status')?.split(',')
     const q = url.searchParams.get('q') ?? ''
@@ -1502,7 +1490,6 @@ function route(
       .filter((t) => !steps || steps.includes(t.step_status ?? ''))
       .filter((t) => !release || inRelease(t, state.published, release))
       .filter((t) => !wanted || wanted.includes(t.state))
-      .filter((t) => !initiative || t.initiative_id === initiative)
       .map(summary)
     return { status: 200, body: page(items, q ? { hidden_matches: matches.length - items.length } : {}) }
   }
@@ -1661,7 +1648,6 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     noUsage = false
     state = fresh()
     admin.reset()
-    initiatives.reset()
     orchestrator.reset()
     chat.reset()
     otherUser = false
@@ -1850,18 +1836,6 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   if (url.pathname === '/__mock/archive-project' && method === 'POST') {
     admin.archiveProject(project.id)
     response.writeHead(204).end()
-    return
-  }
-  const newVersion = /^\/__mock\/initiative-version\/([^/]+)$/.exec(url.pathname)
-  if (newVersion && method === 'POST') {
-    initiatives.newVersion(newVersion[1] ?? '')
-    response.writeHead(204).end()
-    return
-  }
-  if (url.pathname === '/__mock/initiative-requests') {
-    response
-      .writeHead(200, { 'Content-Type': 'application/json' })
-      .end(JSON.stringify(initiatives.requests()))
     return
   }
   const rotate = /^\/__mock\/new-request\/([^/]+)$/.exec(url.pathname)

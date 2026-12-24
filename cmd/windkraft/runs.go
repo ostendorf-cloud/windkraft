@@ -54,7 +54,7 @@ func (a *app) runsList() *cobra.Command {
 		Short: "List the runs of a task, or all runs, newest first",
 		Long: "Lists the runs of the sessions with their step, state, outcome, runner, start and duration.\n" +
 			"Without a task it lists the runs of the most recently active sessions of all tasks. --running keeps the work that is running now. --runner keeps the runs of one runner, named by ID or name. --project keeps the runs of the sessions that belong to one project, named by ID or name.\n" +
-			"PROJECT names the project of the task. A turn of an initiative has all projects of its concept.\n" +
+			"PROJECT names the project of the task.\n" +
 			"-o json prints the sessions as the API returns them.",
 		Example: "  windkraft runs list 42\n  windkraft runs list --running\n  windkraft runs list --project shop\n  windkraft runs list --runner workstation --running -o json",
 		Args:    cobra.MaximumNArgs(1),
@@ -134,16 +134,12 @@ func runRows(sessions []gen.Session) []runRow {
 	return rows
 }
 
-// subject names the task or the initiative of a session.
+// subject names the task of a session.
 func subject(s gen.Session) string {
-	switch {
-	case s.TaskNumber != nil:
+	if s.TaskNumber != nil {
 		return fmt.Sprintf("#%d", *s.TaskNumber)
-	case s.InitiativeNumber != nil:
-		return fmt.Sprintf("initiative #%d", *s.InitiativeNumber)
-	default:
-		return "-"
 	}
+	return "-"
 }
 
 // projectNames names the projects of a session, or "-" when it has none.

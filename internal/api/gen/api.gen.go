@@ -766,42 +766,6 @@ func (e IncomingState) Valid() bool {
 	}
 }
 
-// Defines values for InitiativeState.
-const (
-	InitiativeStateApproved        InitiativeState = "approved"
-	InitiativeStateAsking          InitiativeState = "asking"
-	InitiativeStateBuilding        InitiativeState = "building"
-	InitiativeStateCanceled        InitiativeState = "canceled"
-	InitiativeStateConceptReady    InitiativeState = "concept_ready"
-	InitiativeStateFailed          InitiativeState = "failed"
-	InitiativeStateLive            InitiativeState = "live"
-	InitiativeStateWaitingForOwner InitiativeState = "waiting_for_owner"
-)
-
-// Valid indicates whether the value is a known member of the InitiativeState enum.
-func (e InitiativeState) Valid() bool {
-	switch e {
-	case InitiativeStateApproved:
-		return true
-	case InitiativeStateAsking:
-		return true
-	case InitiativeStateBuilding:
-		return true
-	case InitiativeStateCanceled:
-		return true
-	case InitiativeStateConceptReady:
-		return true
-	case InitiativeStateFailed:
-		return true
-	case InitiativeStateLive:
-		return true
-	case InitiativeStateWaitingForOwner:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for InstanceColor.
 const (
 	InstanceColorBlue   InstanceColor = "blue"
@@ -3652,16 +3616,6 @@ type Answer struct {
 	Selected *[]string `json:"selected,omitempty"`
 }
 
-// AnswerRound defines model for AnswerRound.
-type AnswerRound struct {
-	Answers []Answer `json:"answers"`
-
-	// DecideAllOpen Answers each question of the round that has no entry in `answers`
-	// with "decide yourself".
-	DecideAllOpen *bool `json:"decide_all_open,omitempty"`
-	Round         int   `json:"round"`
-}
-
 // ApiToken A personal API token without the token itself.
 type ApiToken struct {
 	CreatedAt time.Time `json:"created_at"`
@@ -3703,13 +3657,6 @@ type ApiTokenCreated struct {
 // ApiTokenList defines model for ApiTokenList.
 type ApiTokenList struct {
 	Items []ApiToken `json:"items"`
-}
-
-// ApproveInitiative defines model for ApproveInitiative.
-type ApproveInitiative struct {
-	// Sha256 Example: 0000000000000000000000000000000000000000000000000000000000000000
-	Sha256  string `json:"sha256"`
-	Version int    `json:"version"`
 }
 
 // AskLevel How much the agent of a task asks the person.
@@ -3941,54 +3888,6 @@ type CommentKind string
 type CommentList struct {
 	Items      []Comment `json:"items"`
 	NextCursor *string   `json:"next_cursor"`
-}
-
-// ConceptInput The scope of an initiative. A change of any field is a new version.
-type ConceptInput struct {
-	AcceptanceCriteria []string `json:"acceptance_criteria"`
-
-	// Concept Markdown.
-	Concept    string    `json:"concept"`
-	CostFrame  CostFrame `json:"cost_frame"`
-	OutOfScope []string  `json:"out_of_scope"`
-
-	// ProjectIds The projects, that is the repositories, the initiative changes.
-	ProjectIds []openapi_types.UUID `json:"project_ids"`
-}
-
-// ConceptVersion defines model for ConceptVersion.
-type ConceptVersion struct {
-	AcceptanceCriteria []string `json:"acceptance_criteria"`
-
-	// Concept Markdown.
-	Concept    string    `json:"concept"`
-	CostFrame  CostFrame `json:"cost_frame"`
-	CreatedAt  time.Time `json:"created_at"`
-	OutOfScope []string  `json:"out_of_scope"`
-
-	// ProjectIds The projects, that is the repositories, the initiative changes.
-	ProjectIds []openapi_types.UUID `json:"project_ids"`
-
-	// Sha256 Lowercase hex SHA-256 over the idea, the concept, the acceptance
-	// criteria, the list of what is left out, the cost frame and the
-	// project IDs sorted ascending. The server computes it. A client
-	// sends it back to approve.
-	Sha256  string `json:"sha256"`
-	Version int    `json:"version"`
-}
-
-// CostFrame defines model for CostFrame.
-type CostFrame struct {
-	// MaxCostMicros An upper limit in millionths of a US dollar. It is stored and not enforced yet.
-	MaxCostMicros *int64 `json:"max_cost_micros,omitempty"`
-	Text          string `json:"text"`
-}
-
-// CreateInitiative defines model for CreateInitiative.
-type CreateInitiative struct {
-	// Idea The idea in the words of the person. It cannot be changed.
-	Idea  string `json:"idea"`
-	Title string `json:"title"`
 }
 
 // DefaultBranchChecks defines model for DefaultBranchChecks.
@@ -4515,209 +4414,6 @@ type IncomingItemList struct {
 // works on it, also an issue that was closed while it waited.
 type IncomingState string
 
-// Initiative defines model for Initiative.
-type Initiative struct {
-	Approval *InitiativeApproval `json:"approval"`
-
-	// ApprovedVersion The version of the approval.
-	ApprovedVersion *int `json:"approved_version"`
-
-	// Concept The latest version.
-	Concept         *ConceptVersion    `json:"concept"`
-	CreatedAt       time.Time          `json:"created_at"`
-	CreatedByUserId openapi_types.UUID `json:"created_by_user_id"`
-
-	// CurrentVersion The latest concept version.
-	CurrentVersion *int               `json:"current_version"`
-	Id             openapi_types.UUID `json:"id"`
-	Idea           string             `json:"idea"`
-
-	// Messages The newest 200 free messages, oldest first.
-	Messages []InitiativeMessage `json:"messages"`
-
-	// Number Short number for people, unique in the instance.
-	Number int `json:"number"`
-
-	// Rounds Oldest first.
-	Rounds []Round `json:"rounds"`
-
-	// State `asking`: the idea is being clarified. `concept_ready`: a concept waits
-	// for the approval of a person. `approved`: the person approved one version.
-	// `building`, `waiting_for_owner`, `live` and `failed` are set by the
-	// system. `canceled` is final.
-	State          InitiativeState `json:"state"`
-	StateChangedAt time.Time       `json:"state_changed_at"`
-	Title          string          `json:"title"`
-
-	// Turns The newest 20 turns of the conversation, newest first.
-	Turns     []InitiativeTurn `json:"turns"`
-	UpdatedAt time.Time        `json:"updated_at"`
-
-	// WorkingState The structured state the agent rewrites in every turn: aim,
-	// decisions taken with a reason, open questions, exclusions. At
-	// most 6000 characters. Empty before the first turn.
-	WorkingState string `json:"working_state"`
-}
-
-// InitiativeApproval defines model for InitiativeApproval.
-type InitiativeApproval struct {
-	ApprovedAt       time.Time          `json:"approved_at"`
-	ApprovedByUserId openapi_types.UUID `json:"approved_by_user_id"`
-
-	// Sha256 Example: 0000000000000000000000000000000000000000000000000000000000000000
-	Sha256  string `json:"sha256"`
-	Version int    `json:"version"`
-}
-
-// InitiativeList defines model for InitiativeList.
-type InitiativeList struct {
-	Items      []InitiativeSummary `json:"items"`
-	NextCursor *string             `json:"next_cursor"`
-}
-
-// InitiativeMessage defines model for InitiativeMessage.
-type InitiativeMessage struct {
-	Body            string             `json:"body"`
-	CreatedAt       time.Time          `json:"created_at"`
-	CreatedByUserId openapi_types.UUID `json:"created_by_user_id"`
-	Id              openapi_types.UUID `json:"id"`
-}
-
-// InitiativeMessageCreate defines model for InitiativeMessageCreate.
-type InitiativeMessageCreate struct {
-	Body string `json:"body"`
-}
-
-// InitiativeQuestion defines model for InitiativeQuestion.
-type InitiativeQuestion struct {
-	Answer         *string `json:"answer"`
-	Body           string  `json:"body"`
-	DecideYourself *bool   `json:"decide_yourself"`
-
-	// Id Example: q1
-	Id string `json:"id"`
-
-	// Kind How the person answers. `text`: free text. `single`: pick one option.
-	// `multiple`: pick one or more options. A question without a kind is `text`.
-	Kind *QuestionKind `json:"kind,omitempty"`
-
-	// Options The options of a `single` or `multiple` question: 2 to 10, with
-	// labels that differ after trimming. Absent or empty for `text`.
-	Options *[]QuestionOption `json:"options,omitempty"`
-
-	// Recommended For a `text` question, the answer the agent recommends. For a `single`
-	// or `multiple` question, the reason for the recommended options.
-	Recommended *string `json:"recommended,omitempty"`
-
-	// RecommendedOptions The labels of the options the agent recommends, each one an option of
-	// the question, none twice. `single` allows at most one. Absent or empty
-	// for `text`.
-	RecommendedOptions *[]string `json:"recommended_options,omitempty"`
-	Selected           *[]string `json:"selected"`
-
-	// Title Example: Pagination
-	Title string `json:"title"`
-}
-
-// InitiativeState `asking`: the idea is being clarified. `concept_ready`: a concept waits
-// for the approval of a person. `approved`: the person approved one version.
-// `building`, `waiting_for_owner`, `live` and `failed` are set by the
-// system. `canceled` is final.
-type InitiativeState string
-
-// InitiativeSummary The short form of an initiative, for lists.
-type InitiativeSummary struct {
-	// ApprovedVersion The version of the approval.
-	ApprovedVersion *int      `json:"approved_version"`
-	CreatedAt       time.Time `json:"created_at"`
-
-	// CurrentVersion The latest concept version.
-	CurrentVersion *int               `json:"current_version"`
-	Id             openapi_types.UUID `json:"id"`
-
-	// Number Short number for people, unique in the instance.
-	Number int `json:"number"`
-
-	// State `asking`: the idea is being clarified. `concept_ready`: a concept waits
-	// for the approval of a person. `approved`: the person approved one version.
-	// `building`, `waiting_for_owner`, `live` and `failed` are set by the
-	// system. `canceled` is final.
-	State          InitiativeState `json:"state"`
-	StateChangedAt time.Time       `json:"state_changed_at"`
-	Title          string          `json:"title"`
-	UpdatedAt      time.Time       `json:"updated_at"`
-}
-
-// InitiativeTurn One turn of the conversation: a fresh agent session with a bounded input.
-// The tokens are those of the runs of the turn and `null` until a run
-// reported them. `brief_bytes` is the size of the input of the newest run.
-type InitiativeTurn struct {
-	BriefBytes      *int   `json:"brief_bytes"`
-	CacheReadTokens *int64 `json:"cache_read_tokens"`
-
-	// Comment The comment of the agent of a turn that succeeded. Markdown.
-	Comment       *string             `json:"comment"`
-	CostMicros    *int64              `json:"cost_micros"`
-	CreatedAt     time.Time           `json:"created_at"`
-	FailureDetail *string             `json:"failure_detail"`
-	Id            openapi_types.UUID  `json:"id"`
-	InputTokens   *int64              `json:"input_tokens"`
-	OutputTokens  *int64              `json:"output_tokens"`
-	RunId         *openapi_types.UUID `json:"run_id"`
-
-	// State One of `pending`, `running`, `succeeded` or `failed`.
-	//
-	// Example: running
-	State InitiativeTurnState `json:"state"`
-
-	// Trigger What started the turn. `created`: a new initiative. `answered`: the
-	// person answered a round of questions. `changes_requested`: the person
-	// asked for changes to the concept. `message`: a free message. `retry`:
-	// the person repeated a failed turn.
-	//
-	//
-	// Example: answered
-	Trigger InitiativeTurnTrigger `json:"trigger"`
-}
-
-// InitiativeTurnOutcome One of `questions`, `concept` or `blocked`.
-//
-// Example: questions
-type InitiativeTurnOutcome = string
-
-// InitiativeTurnResult What the agent of a turn writes at the end. The server validates it
-// like a `SaveRound` and stores it. The agent cannot approve, cancel or
-// answer.
-type InitiativeTurnResult struct {
-	// Comment Markdown. For `blocked` it is the reason.
-	Comment string `json:"comment"`
-
-	// Concept The scope of an initiative. A change of any field is a new version.
-	Concept *ConceptInput `json:"concept,omitempty"`
-
-	// Outcome One of `questions`, `concept` or `blocked`.
-	//
-	// Example: questions
-	Outcome   InitiativeTurnOutcome `json:"outcome"`
-	Questions *[]Question           `json:"questions,omitempty"`
-
-	// WorkingState The whole working state of the initiative after this turn.
-	WorkingState string `json:"working_state"`
-}
-
-// InitiativeTurnState One of `pending`, `running`, `succeeded` or `failed`.
-//
-// Example: running
-type InitiativeTurnState = string
-
-// InitiativeTurnTrigger What started the turn. `created`: a new initiative. `answered`: the
-// person answered a round of questions. `changes_requested`: the person
-// asked for changes to the concept. `message`: a free message. `retry`:
-// the person repeated a failed turn.
-//
-// Example: answered
-type InitiativeTurnTrigger = string
-
 // Instance defines model for Instance.
 type Instance struct {
 	Color *InstanceColor `json:"color"`
@@ -4889,7 +4585,7 @@ type NotificationWebhookPayload struct {
 	// Secret Set for `secret_caught`, `null` otherwise.
 	Secret *NotificationSecret `json:"secret"`
 
-	// Task `null` for `secret_caught` of a run without a task, such as a turn of a chat, and for `proposal` of an action without a task.
+	// Task `null` for `secret_caught` of a run without a task, such as a turn of the orchestrator, and for `proposal` of an action without a task.
 	Task *struct {
 		Id        openapi_types.UUID `json:"id"`
 		Number    int64              `json:"number"`
@@ -6443,12 +6139,6 @@ type RepeatCosts struct {
 // Example: git@github.com:example/shop-api.git
 type RepositoryUrl = string
 
-// RequestChanges defines model for RequestChanges.
-type RequestChanges struct {
-	Comment string `json:"comment"`
-	Version int    `json:"version"`
-}
-
 // ResourceActivity defines model for ResourceActivity.
 type ResourceActivity struct {
 	Accounts []AccountQuota         `json:"accounts"`
@@ -6481,23 +6171,6 @@ type ReturnCounts struct {
 // ReturnReason `finding` and `conflict` are what an agent step said, `red_check`, `conflict` and `other` what a check
 // step saw. `not_recorded` is a return of an agent step that gave no reason.
 type ReturnReason string
-
-// Round defines model for Round.
-type Round struct {
-	AnsweredAt       *time.Time          `json:"answered_at"`
-	AnsweredByUserId *openapi_types.UUID `json:"answered_by_user_id"`
-
-	// ChangeRequest The comment of `request-changes` on this concept round.
-	ChangeRequest *string `json:"change_request"`
-
-	// ConceptVersion Set for a concept round.
-	ConceptVersion *int      `json:"concept_version"`
-	CreatedAt      time.Time `json:"created_at"`
-	Number         int       `json:"number"`
-
-	// Questions Empty for a concept round.
-	Questions []InitiativeQuestion `json:"questions"`
-}
 
 // Run defines model for Run.
 type Run struct {
@@ -6550,7 +6223,7 @@ type Run struct {
 	// Usage What the agent used in this run. `null` when the runner reported nothing, for example an agent type that exports no usage or a runner that does not collect it.
 	Usage *RunUsage `json:"usage"`
 
-	// WorkflowId The workflow of the run. `null` for a turn of an initiative or of the orchestrator, an old sorting and older runs.
+	// WorkflowId The workflow of the run. `null` for a turn of the orchestrator, an old turn of a chat, an old sorting and older runs.
 	WorkflowId *openapi_types.UUID `json:"workflow_id"`
 
 	// WorkflowRevision The revision of the workflow the run took its text from. `null` like `workflow_id`, and for runs older than revisions.
@@ -6568,7 +6241,7 @@ type RunActivity struct {
 	From    time.Time `json:"from"`
 
 	// GroupBy `runner` splits by the runner of the session, `account` by the provider account of the run and `step`
-	// by the kind of work: the key of the workflow step, `@chat` for a turn of a chat, `@sort` for an old
+	// by the kind of work: the key of the workflow step, `@chat` for an old turn of a chat, `@sort` for an old
 	// sorting of a message, `@orchestrator` for a turn of the orchestrator and `@opinion` for a run of an opinion round.
 	GroupBy RunGroupBy `json:"group_by"`
 
@@ -6730,7 +6403,7 @@ type RunEndingsBucket string
 type RunFailure string
 
 // RunGroupBy `runner` splits by the runner of the session, `account` by the provider account of the run and `step`
-// by the kind of work: the key of the workflow step, `@chat` for a turn of a chat, `@sort` for an old
+// by the kind of work: the key of the workflow step, `@chat` for an old turn of a chat, `@sort` for an old
 // sorting of a message, `@orchestrator` for a turn of the orchestrator and `@opinion` for a run of an opinion round.
 type RunGroupBy string
 
@@ -7519,7 +7192,7 @@ type RunnerSignInStatusType string
 
 // RunnerStart Exactly one of `task_id` and `initiative_id` is set. A run of a task
 // carries `task_id`, `task_number`, `branch`, `branch_pushed`, `repository_url` and `default_branch`.
-// A turn of an initiative carries `initiative_id` and none of them: the
+// A run without a task, such as a turn of the orchestrator, carries `initiative_id` and none of them: the
 // runner prepares an empty scratch directory without a repository.
 type RunnerStart struct {
 	// Account The provider account the run uses.
@@ -7540,9 +7213,11 @@ type RunnerStart struct {
 	Brief string `json:"brief"`
 
 	// Cols Example: 200
-	Cols          int                 `json:"cols"`
-	DefaultBranch *string             `json:"default_branch,omitempty"`
-	InitiativeId  *openapi_types.UUID `json:"initiative_id,omitempty"`
+	Cols          int     `json:"cols"`
+	DefaultBranch *string `json:"default_branch,omitempty"`
+
+	// InitiativeId The key of the scratch directory of a run without a task. The name is from the chats of earlier releases, and runners of those releases read it.
+	InitiativeId *openapi_types.UUID `json:"initiative_id,omitempty"`
 
 	// Lease The lease of the task for this run. The runner echoes it in `started`, `finished` and `confirm`. The server drops a frame with a lower number.
 	Lease int64 `json:"lease"`
@@ -7658,15 +7333,6 @@ type RunnerWrite struct {
 	ReadAccess bool `json:"read_access"`
 }
 
-// SaveRound Either `questions` or `concept`.
-//
-// Example: {"questions":[{"body":"Which kind of paging?","id":"q1","title":"Paging"}]}
-type SaveRound struct {
-	// Concept The scope of an initiative. A change of any field is a new version.
-	Concept   *ConceptInput `json:"concept,omitempty"`
-	Questions *[]Question   `json:"questions,omitempty"`
-}
-
 // Scheduler defines model for Scheduler.
 type Scheduler struct {
 	AgentTypes  []AgentTypeState `json:"agent_types"`
@@ -7674,7 +7340,7 @@ type Scheduler struct {
 	LimitPauses []LimitPause     `json:"limit_pauses"`
 	Paused      bool             `json:"paused"`
 
-	// RunningTasks Active tasks with a running run or check. Runs of initiatives and messages do not count.
+	// RunningTasks Active tasks with a running run or check. Runs without a task do not count.
 	RunningTasks int `json:"running_tasks"`
 
 	// Waiting Tasks that wait for a free slot.
@@ -7690,7 +7356,9 @@ type SchedulerUpdate struct {
 type SecretSource string
 
 // Session One agent session per task and step. Sessions end when the task is done, canceled or rebound.
-// A session of an initiative is one turn of its conversation: it has no task. A session of a message is the sorting of that message: it has neither a task nor an initiative.
+// A session of a message is the sorting of that message: it has no task. A session of a turn of a chat, from
+// before the chats became concept tasks, names the concept task of its chat. A chat without a project became
+// no task, and its sessions name none.
 // A session of an opinion round is one run of the round. It names the task of the round, and the run is no step of that task.
 type Session struct {
 	// Account The provider account the session runs on. Empty for a session from before accounts.
@@ -7706,11 +7374,7 @@ type Session struct {
 	Ended     bool               `json:"ended"`
 	Id        openapi_types.UUID `json:"id"`
 
-	// InitiativeId The initiative of a turn. `null` for a session of a task.
-	InitiativeId     *openapi_types.UUID `json:"initiative_id"`
-	InitiativeNumber *int                `json:"initiative_number"`
-
-	// MessageId The message of a sorting. `null` for a session of a task and for a turn of an initiative.
+	// MessageId The message of a sorting. `null` for every other session.
 	MessageId *openapi_types.UUID `json:"message_id"`
 
 	// Model The model the session started with. Empty for the default of the program.
@@ -7723,8 +7387,8 @@ type Session struct {
 	OrchestratorTurnId *openapi_types.UUID `json:"orchestrator_turn_id"`
 
 	// Projects The projects the session belongs to, sorted by name. Empty when there is none.
-	// A session of a task has the project of the task. A turn of an initiative has all projects of the current version of the concept, and none before the first concept.
-	// The sorting of a message has the projects of the task it created, or of the initiative it opened or continued, and none while it sorts or when it failed.
+	// A session of a task has the project of the task, also a turn of an old chat that became a concept task.
+	// The sorting of a message has the project of the task it created or of the concept task of the chat it opened or continued, and none while it sorts or when it failed.
 	Projects []SessionProject   `json:"projects"`
 	RunnerId openapi_types.UUID `json:"runner_id"`
 
@@ -7738,7 +7402,7 @@ type Session struct {
 	StepKey  StepKey `json:"step_key"`
 	StepName string  `json:"step_name"`
 
-	// TaskId The task of the session, also of a run of an opinion round. `null` for a turn of an initiative and for the sorting of a message.
+	// TaskId The task of the session, also of a run of an opinion round. `null` for a turn of the orchestrator, for the sorting of a message and for a turn of an old chat without a project.
 	TaskId     *openapi_types.UUID `json:"task_id"`
 	TaskNumber *int                `json:"task_number"`
 	TaskTitle  *string             `json:"task_title"`
@@ -7781,15 +7445,6 @@ type Settings struct {
 
 	// IndependentFamily A step marked independent never runs on a model family that wrote on the task.
 	IndependentFamily bool `json:"independent_family"`
-
-	// InitiativeRun What runs the turns of the conversation. `null`: `default_run`. Replacing the settings keeps the current
-	// value when the field is missing.
-	InitiativeRun json.RawMessage `json:"initiative_run"`
-
-	// InitiativeTurns Whether an agent of the installation runs the turns of the conversation about an initiative. When it
-	// is off, the client of an agent handles initiatives. Replacing the settings keeps the value when the
-	// field is missing.
-	InitiativeTurns *bool `json:"initiative_turns,omitempty"`
 
 	// OpinionRuns The models that give their view when a person asks several models about a task. They also give it by
 	// themselves on each new text of a concept, before a person approves it: every approval that only a
@@ -8210,9 +7865,6 @@ type Task struct {
 	// Hold The open hold of a task that waits on purpose, or `null`.
 	Hold *TaskHold          `json:"hold"`
 	Id   openapi_types.UUID `json:"id"`
-
-	// InitiativeId The initiative the task belongs to, or `null`.
-	InitiativeId *openapi_types.UUID `json:"initiative_id"`
 
 	// LikelyDuplicate An open task of the project with a similar title. Only the
 	// answer of `createTask` sets it. The task is created either way.
@@ -8683,9 +8335,6 @@ type TaskSummary struct {
 	// Hold The open hold of a task that waits on purpose, or `null`.
 	Hold *TaskHold          `json:"hold"`
 	Id   openapi_types.UUID `json:"id"`
-
-	// InitiativeId The initiative the task belongs to, or `null`.
-	InitiativeId *openapi_types.UUID `json:"initiative_id"`
 
 	// NoReactionSince Since when the item waited for the orchestrator. Set for `no_reaction` and `orchestrator_limit`.
 	NoReactionSince *time.Time `json:"no_reaction_since"`
@@ -9167,9 +8816,6 @@ type HostId = openapi_types.UUID
 // IncomingItemId defines model for IncomingItemId.
 type IncomingItemId = openapi_types.UUID
 
-// InitiativeId defines model for InitiativeId.
-type InitiativeId = openapi_types.UUID
-
 // Limit defines model for Limit.
 type Limit = int
 
@@ -9361,18 +9007,6 @@ type ListIncomingItemsParams struct {
 	// Cursor The `next_cursor` of the page before.
 	Cursor *Cursor        `form:"cursor,omitempty" json:"cursor,omitempty"`
 	State  *IncomingState `form:"state,omitempty" json:"state,omitempty"`
-}
-
-// ListInitiativesParams defines parameters for ListInitiatives.
-type ListInitiativesParams struct {
-	// Limit Page size.
-	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
-
-	// Cursor The `next_cursor` of the page before.
-	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
-
-	// State One or more states. Repeat the parameter to list more than one.
-	State *[]InitiativeState `form:"state,omitempty" json:"state,omitempty"`
 }
 
 // ListOrchestratorLogParams defines parameters for ListOrchestratorLog.
@@ -9576,7 +9210,7 @@ type GetRunActivityParams struct {
 	// GroupBy Split each bucket by this dimension. Default is `runner`.
 	GroupBy *RunGroupBy `form:"group_by,omitempty" json:"group_by,omitempty"`
 
-	// Project Only the runs of tasks of this project. Turns of a chat, turns of the orchestrator and old sortings of messages have no project.
+	// Project Only the runs of tasks of this project. Old turns of chats, turns of the orchestrator and old sortings of messages have no project.
 	Project *openapi_types.UUID `form:"project,omitempty" json:"project,omitempty"`
 
 	// Account Only the runs of this provider account.
@@ -9599,7 +9233,7 @@ type GetRunEndingsParams struct {
 	// Bucket The size of a bucket. Default is `1h`.
 	Bucket *GetRunEndingsParamsBucket `form:"bucket,omitempty" json:"bucket,omitempty"`
 
-	// Project Only the runs of tasks of this project. Turns of a chat, turns of the orchestrator and old sortings of messages have no project.
+	// Project Only the runs of tasks of this project. Old turns of chats, turns of the orchestrator and old sortings of messages have no project.
 	Project *openapi_types.UUID `form:"project,omitempty" json:"project,omitempty"`
 
 	// Account Only the runs of this provider account.
@@ -9735,9 +9369,6 @@ type ListTasksParams struct {
 	StepStatus *[]StepStatus `form:"step_status,omitempty" json:"step_status,omitempty"`
 	StepKey    *StepKey      `form:"step_key,omitempty" json:"step_key,omitempty"`
 	Priority   *Priority     `form:"priority,omitempty" json:"priority,omitempty"`
-
-	// InitiativeId Only the tasks of this initiative.
-	InitiativeId *openapi_types.UUID `form:"initiative_id,omitempty" json:"initiative_id,omitempty"`
 
 	// Release Only the tasks of this release: `released_in` is the release, or it is
 	// the `target_release` and the task has no `released_in` or the release
@@ -10034,24 +9665,6 @@ type StartHostOperationJSONRequestBody = HostOperationStart
 // CloseCaughtSecretJSONRequestBody defines body for CloseCaughtSecret for application/json ContentType.
 type CloseCaughtSecretJSONRequestBody = CaughtSecretClose
 
-// CreateInitiativeJSONRequestBody defines body for CreateInitiative for application/json ContentType.
-type CreateInitiativeJSONRequestBody = CreateInitiative
-
-// AnswerInitiativeRoundJSONRequestBody defines body for AnswerInitiativeRound for application/json ContentType.
-type AnswerInitiativeRoundJSONRequestBody = AnswerRound
-
-// ApproveInitiativeJSONRequestBody defines body for ApproveInitiative for application/json ContentType.
-type ApproveInitiativeJSONRequestBody = ApproveInitiative
-
-// PostInitiativeMessageJSONRequestBody defines body for PostInitiativeMessage for application/json ContentType.
-type PostInitiativeMessageJSONRequestBody = InitiativeMessageCreate
-
-// RequestInitiativeChangesJSONRequestBody defines body for RequestInitiativeChanges for application/json ContentType.
-type RequestInitiativeChangesJSONRequestBody = RequestChanges
-
-// SaveInitiativeRoundJSONRequestBody defines body for SaveInitiativeRound for application/json ContentType.
-type SaveInitiativeRoundJSONRequestBody = SaveRound
-
 // PutMyNotificationsJSONRequestBody defines body for PutMyNotifications for application/json ContentType.
 type PutMyNotificationsJSONRequestBody = NotificationPreferences
 
@@ -10282,36 +9895,6 @@ type ServerInterface interface {
 	// IgnoreIncomingItem Ignore a waiting item
 	// (POST /incoming/{item_id}/ignore)
 	IgnoreIncomingItem(w http.ResponseWriter, r *http.Request, itemId IncomingItemId)
-	// ListInitiatives List initiatives
-	// (GET /initiatives)
-	ListInitiatives(w http.ResponseWriter, r *http.Request, params ListInitiativesParams)
-	// CreateInitiative Create an initiative
-	// (POST /initiatives)
-	CreateInitiative(w http.ResponseWriter, r *http.Request)
-	// GetInitiative Get an initiative
-	// (GET /initiatives/{initiative_id})
-	GetInitiative(w http.ResponseWriter, r *http.Request, initiativeId InitiativeId)
-	// AnswerInitiativeRound Answer the open round of questions
-	// (POST /initiatives/{initiative_id}/answers)
-	AnswerInitiativeRound(w http.ResponseWriter, r *http.Request, initiativeId InitiativeId)
-	// ApproveInitiative Approve a concept version
-	// (POST /initiatives/{initiative_id}/approve)
-	ApproveInitiative(w http.ResponseWriter, r *http.Request, initiativeId InitiativeId)
-	// CancelInitiative Cancel an initiative
-	// (POST /initiatives/{initiative_id}/cancel)
-	CancelInitiative(w http.ResponseWriter, r *http.Request, initiativeId InitiativeId)
-	// PostInitiativeMessage Send a free message to an initiative
-	// (POST /initiatives/{initiative_id}/messages)
-	PostInitiativeMessage(w http.ResponseWriter, r *http.Request, initiativeId InitiativeId)
-	// RequestInitiativeChanges Ask for changes to the concept
-	// (POST /initiatives/{initiative_id}/request-changes)
-	RequestInitiativeChanges(w http.ResponseWriter, r *http.Request, initiativeId InitiativeId)
-	// RetryInitiativeTurn Repeat the turn that failed
-	// (POST /initiatives/{initiative_id}/retry-turn)
-	RetryInitiativeTurn(w http.ResponseWriter, r *http.Request, initiativeId InitiativeId)
-	// SaveInitiativeRound Save a round of questions or a concept
-	// (POST /initiatives/{initiative_id}/rounds)
-	SaveInitiativeRound(w http.ResponseWriter, r *http.Request, initiativeId InitiativeId)
 	// GetInstance The label of this installation
 	// (GET /instance)
 	GetInstance(w http.ResponseWriter, r *http.Request)
@@ -11779,287 +11362,6 @@ func (siw *ServerInterfaceWrapper) IgnoreIncomingItem(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.IgnoreIncomingItem(w, r, itemId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ListInitiatives operation middleware
-func (siw *ServerInterfaceWrapper) ListInitiatives(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params ListInitiativesParams
-
-	// ------------- Optional query parameter "limit" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
-		}
-		return
-	}
-
-	// ------------- Optional query parameter "cursor" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
-		}
-		return
-	}
-
-	// ------------- Optional query parameter "state" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "state", r.URL.Query(), &params.State, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "state"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "state", Err: err})
-		}
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListInitiatives(w, r, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// CreateInitiative operation middleware
-func (siw *ServerInterfaceWrapper) CreateInitiative(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.CreateInitiative(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// GetInitiative operation middleware
-func (siw *ServerInterfaceWrapper) GetInitiative(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "initiative_id" -------------
-	var initiativeId InitiativeId
-
-	err = runtime.BindStyledParameterWithOptions("simple", "initiative_id", r.PathValue("initiative_id"), &initiativeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "initiative_id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetInitiative(w, r, initiativeId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// AnswerInitiativeRound operation middleware
-func (siw *ServerInterfaceWrapper) AnswerInitiativeRound(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "initiative_id" -------------
-	var initiativeId InitiativeId
-
-	err = runtime.BindStyledParameterWithOptions("simple", "initiative_id", r.PathValue("initiative_id"), &initiativeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "initiative_id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.AnswerInitiativeRound(w, r, initiativeId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ApproveInitiative operation middleware
-func (siw *ServerInterfaceWrapper) ApproveInitiative(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "initiative_id" -------------
-	var initiativeId InitiativeId
-
-	err = runtime.BindStyledParameterWithOptions("simple", "initiative_id", r.PathValue("initiative_id"), &initiativeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "initiative_id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ApproveInitiative(w, r, initiativeId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// CancelInitiative operation middleware
-func (siw *ServerInterfaceWrapper) CancelInitiative(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "initiative_id" -------------
-	var initiativeId InitiativeId
-
-	err = runtime.BindStyledParameterWithOptions("simple", "initiative_id", r.PathValue("initiative_id"), &initiativeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "initiative_id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.CancelInitiative(w, r, initiativeId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// PostInitiativeMessage operation middleware
-func (siw *ServerInterfaceWrapper) PostInitiativeMessage(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "initiative_id" -------------
-	var initiativeId InitiativeId
-
-	err = runtime.BindStyledParameterWithOptions("simple", "initiative_id", r.PathValue("initiative_id"), &initiativeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "initiative_id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.PostInitiativeMessage(w, r, initiativeId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// RequestInitiativeChanges operation middleware
-func (siw *ServerInterfaceWrapper) RequestInitiativeChanges(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "initiative_id" -------------
-	var initiativeId InitiativeId
-
-	err = runtime.BindStyledParameterWithOptions("simple", "initiative_id", r.PathValue("initiative_id"), &initiativeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "initiative_id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.RequestInitiativeChanges(w, r, initiativeId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// RetryInitiativeTurn operation middleware
-func (siw *ServerInterfaceWrapper) RetryInitiativeTurn(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "initiative_id" -------------
-	var initiativeId InitiativeId
-
-	err = runtime.BindStyledParameterWithOptions("simple", "initiative_id", r.PathValue("initiative_id"), &initiativeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "initiative_id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.RetryInitiativeTurn(w, r, initiativeId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// SaveInitiativeRound operation middleware
-func (siw *ServerInterfaceWrapper) SaveInitiativeRound(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "initiative_id" -------------
-	var initiativeId InitiativeId
-
-	err = runtime.BindStyledParameterWithOptions("simple", "initiative_id", r.PathValue("initiative_id"), &initiativeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "initiative_id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.SaveInitiativeRound(w, r, initiativeId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -15284,19 +14586,6 @@ func (siw *ServerInterfaceWrapper) ListTasks(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	// ------------- Optional query parameter "initiative_id" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "initiative_id", r.URL.Query(), &params.InitiativeId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "initiative_id"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "initiative_id", Err: err})
-		}
-		return
-	}
-
 	// ------------- Optional query parameter "release" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "release", r.URL.Query(), &params.Release, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
@@ -17391,16 +16680,6 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks/{task_id}/acknowledge", wrapper.AcknowledgeTask)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/tasks/{task_id}/comments", wrapper.ListComments)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks/{task_id}/comments", wrapper.CreateComment)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/initiatives", wrapper.ListInitiatives)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/initiatives", wrapper.CreateInitiative)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/initiatives/{initiative_id}", wrapper.GetInitiative)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/initiatives/{initiative_id}/rounds", wrapper.SaveInitiativeRound)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/initiatives/{initiative_id}/answers", wrapper.AnswerInitiativeRound)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/initiatives/{initiative_id}/approve", wrapper.ApproveInitiative)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/initiatives/{initiative_id}/request-changes", wrapper.RequestInitiativeChanges)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/initiatives/{initiative_id}/messages", wrapper.PostInitiativeMessage)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/initiatives/{initiative_id}/retry-turn", wrapper.RetryInitiativeTurn)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/initiatives/{initiative_id}/cancel", wrapper.CancelInitiative)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/inbox", wrapper.ListInbox)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/inbox/done", wrapper.ListInboxDone)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/inbox/done/acknowledge", wrapper.AcknowledgeAllInboxDone)
@@ -18612,401 +17891,6 @@ type IgnoreIncomingItemdefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response IgnoreIncomingItemdefaultApplicationProblemPlusJSONResponse) VisitIgnoreIncomingItemResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ListInitiativesRequestObject struct {
-	Params ListInitiativesParams
-}
-
-type ListInitiativesResponseObject interface {
-	VisitListInitiativesResponse(w http.ResponseWriter) error
-}
-
-type ListInitiatives200JSONResponse InitiativeList
-
-func (response ListInitiatives200JSONResponse) VisitListInitiativesResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ListInitiativesdefaultApplicationProblemPlusJSONResponse struct {
-	Body       Problem
-	StatusCode int
-}
-
-func (response ListInitiativesdefaultApplicationProblemPlusJSONResponse) VisitListInitiativesResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateInitiativeRequestObject struct {
-	Body *CreateInitiativeJSONRequestBody
-}
-
-type CreateInitiativeResponseObject interface {
-	VisitCreateInitiativeResponse(w http.ResponseWriter) error
-}
-
-type CreateInitiative201JSONResponse Initiative
-
-func (response CreateInitiative201JSONResponse) VisitCreateInitiativeResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(201)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateInitiativedefaultApplicationProblemPlusJSONResponse struct {
-	Body       Problem
-	StatusCode int
-}
-
-func (response CreateInitiativedefaultApplicationProblemPlusJSONResponse) VisitCreateInitiativeResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetInitiativeRequestObject struct {
-	InitiativeId InitiativeId `json:"initiative_id"`
-}
-
-type GetInitiativeResponseObject interface {
-	VisitGetInitiativeResponse(w http.ResponseWriter) error
-}
-
-type GetInitiative200JSONResponse Initiative
-
-func (response GetInitiative200JSONResponse) VisitGetInitiativeResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetInitiativedefaultApplicationProblemPlusJSONResponse struct {
-	Body       Problem
-	StatusCode int
-}
-
-func (response GetInitiativedefaultApplicationProblemPlusJSONResponse) VisitGetInitiativeResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type AnswerInitiativeRoundRequestObject struct {
-	InitiativeId InitiativeId `json:"initiative_id"`
-	Body         *AnswerInitiativeRoundJSONRequestBody
-}
-
-type AnswerInitiativeRoundResponseObject interface {
-	VisitAnswerInitiativeRoundResponse(w http.ResponseWriter) error
-}
-
-type AnswerInitiativeRound200JSONResponse Initiative
-
-func (response AnswerInitiativeRound200JSONResponse) VisitAnswerInitiativeRoundResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type AnswerInitiativeRounddefaultApplicationProblemPlusJSONResponse struct {
-	Body       Problem
-	StatusCode int
-}
-
-func (response AnswerInitiativeRounddefaultApplicationProblemPlusJSONResponse) VisitAnswerInitiativeRoundResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ApproveInitiativeRequestObject struct {
-	InitiativeId InitiativeId `json:"initiative_id"`
-	Body         *ApproveInitiativeJSONRequestBody
-}
-
-type ApproveInitiativeResponseObject interface {
-	VisitApproveInitiativeResponse(w http.ResponseWriter) error
-}
-
-type ApproveInitiative200JSONResponse Initiative
-
-func (response ApproveInitiative200JSONResponse) VisitApproveInitiativeResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ApproveInitiativedefaultApplicationProblemPlusJSONResponse struct {
-	Body       Problem
-	StatusCode int
-}
-
-func (response ApproveInitiativedefaultApplicationProblemPlusJSONResponse) VisitApproveInitiativeResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CancelInitiativeRequestObject struct {
-	InitiativeId InitiativeId `json:"initiative_id"`
-}
-
-type CancelInitiativeResponseObject interface {
-	VisitCancelInitiativeResponse(w http.ResponseWriter) error
-}
-
-type CancelInitiative200JSONResponse Initiative
-
-func (response CancelInitiative200JSONResponse) VisitCancelInitiativeResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CancelInitiativedefaultApplicationProblemPlusJSONResponse struct {
-	Body       Problem
-	StatusCode int
-}
-
-func (response CancelInitiativedefaultApplicationProblemPlusJSONResponse) VisitCancelInitiativeResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type PostInitiativeMessageRequestObject struct {
-	InitiativeId InitiativeId `json:"initiative_id"`
-	Body         *PostInitiativeMessageJSONRequestBody
-}
-
-type PostInitiativeMessageResponseObject interface {
-	VisitPostInitiativeMessageResponse(w http.ResponseWriter) error
-}
-
-type PostInitiativeMessage201JSONResponse Initiative
-
-func (response PostInitiativeMessage201JSONResponse) VisitPostInitiativeMessageResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(201)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type PostInitiativeMessagedefaultApplicationProblemPlusJSONResponse struct {
-	Body       Problem
-	StatusCode int
-}
-
-func (response PostInitiativeMessagedefaultApplicationProblemPlusJSONResponse) VisitPostInitiativeMessageResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type RequestInitiativeChangesRequestObject struct {
-	InitiativeId InitiativeId `json:"initiative_id"`
-	Body         *RequestInitiativeChangesJSONRequestBody
-}
-
-type RequestInitiativeChangesResponseObject interface {
-	VisitRequestInitiativeChangesResponse(w http.ResponseWriter) error
-}
-
-type RequestInitiativeChanges200JSONResponse Initiative
-
-func (response RequestInitiativeChanges200JSONResponse) VisitRequestInitiativeChangesResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type RequestInitiativeChangesdefaultApplicationProblemPlusJSONResponse struct {
-	Body       Problem
-	StatusCode int
-}
-
-func (response RequestInitiativeChangesdefaultApplicationProblemPlusJSONResponse) VisitRequestInitiativeChangesResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type RetryInitiativeTurnRequestObject struct {
-	InitiativeId InitiativeId `json:"initiative_id"`
-}
-
-type RetryInitiativeTurnResponseObject interface {
-	VisitRetryInitiativeTurnResponse(w http.ResponseWriter) error
-}
-
-type RetryInitiativeTurn200JSONResponse Initiative
-
-func (response RetryInitiativeTurn200JSONResponse) VisitRetryInitiativeTurnResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type RetryInitiativeTurndefaultApplicationProblemPlusJSONResponse struct {
-	Body       Problem
-	StatusCode int
-}
-
-func (response RetryInitiativeTurndefaultApplicationProblemPlusJSONResponse) VisitRetryInitiativeTurnResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type SaveInitiativeRoundRequestObject struct {
-	InitiativeId InitiativeId `json:"initiative_id"`
-	Body         *SaveInitiativeRoundJSONRequestBody
-}
-
-type SaveInitiativeRoundResponseObject interface {
-	VisitSaveInitiativeRoundResponse(w http.ResponseWriter) error
-}
-
-type SaveInitiativeRound200JSONResponse Initiative
-
-func (response SaveInitiativeRound200JSONResponse) VisitSaveInitiativeRoundResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type SaveInitiativeRounddefaultApplicationProblemPlusJSONResponse struct {
-	Body       Problem
-	StatusCode int
-}
-
-func (response SaveInitiativeRounddefaultApplicationProblemPlusJSONResponse) VisitSaveInitiativeRoundResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -24577,36 +23461,6 @@ type StrictServerInterface interface {
 	// IgnoreIncomingItem Ignore a waiting item
 	// (POST /incoming/{item_id}/ignore)
 	IgnoreIncomingItem(ctx context.Context, request IgnoreIncomingItemRequestObject) (IgnoreIncomingItemResponseObject, error)
-	// ListInitiatives List initiatives
-	// (GET /initiatives)
-	ListInitiatives(ctx context.Context, request ListInitiativesRequestObject) (ListInitiativesResponseObject, error)
-	// CreateInitiative Create an initiative
-	// (POST /initiatives)
-	CreateInitiative(ctx context.Context, request CreateInitiativeRequestObject) (CreateInitiativeResponseObject, error)
-	// GetInitiative Get an initiative
-	// (GET /initiatives/{initiative_id})
-	GetInitiative(ctx context.Context, request GetInitiativeRequestObject) (GetInitiativeResponseObject, error)
-	// AnswerInitiativeRound Answer the open round of questions
-	// (POST /initiatives/{initiative_id}/answers)
-	AnswerInitiativeRound(ctx context.Context, request AnswerInitiativeRoundRequestObject) (AnswerInitiativeRoundResponseObject, error)
-	// ApproveInitiative Approve a concept version
-	// (POST /initiatives/{initiative_id}/approve)
-	ApproveInitiative(ctx context.Context, request ApproveInitiativeRequestObject) (ApproveInitiativeResponseObject, error)
-	// CancelInitiative Cancel an initiative
-	// (POST /initiatives/{initiative_id}/cancel)
-	CancelInitiative(ctx context.Context, request CancelInitiativeRequestObject) (CancelInitiativeResponseObject, error)
-	// PostInitiativeMessage Send a free message to an initiative
-	// (POST /initiatives/{initiative_id}/messages)
-	PostInitiativeMessage(ctx context.Context, request PostInitiativeMessageRequestObject) (PostInitiativeMessageResponseObject, error)
-	// RequestInitiativeChanges Ask for changes to the concept
-	// (POST /initiatives/{initiative_id}/request-changes)
-	RequestInitiativeChanges(ctx context.Context, request RequestInitiativeChangesRequestObject) (RequestInitiativeChangesResponseObject, error)
-	// RetryInitiativeTurn Repeat the turn that failed
-	// (POST /initiatives/{initiative_id}/retry-turn)
-	RetryInitiativeTurn(ctx context.Context, request RetryInitiativeTurnRequestObject) (RetryInitiativeTurnResponseObject, error)
-	// SaveInitiativeRound Save a round of questions or a concept
-	// (POST /initiatives/{initiative_id}/rounds)
-	SaveInitiativeRound(ctx context.Context, request SaveInitiativeRoundRequestObject) (SaveInitiativeRoundResponseObject, error)
 	// GetInstance The label of this installation
 	// (GET /instance)
 	GetInstance(ctx context.Context, request GetInstanceRequestObject) (GetInstanceResponseObject, error)
@@ -25819,306 +24673,6 @@ func (sh *strictHandler) IgnoreIncomingItem(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(IgnoreIncomingItemResponseObject); ok {
 		if err := validResponse.VisitIgnoreIncomingItemResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ListInitiatives operation middleware
-func (sh *strictHandler) ListInitiatives(w http.ResponseWriter, r *http.Request, params ListInitiativesParams) {
-	var request ListInitiativesRequestObject
-
-	request.Params = params
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.ListInitiatives(ctx, request.(ListInitiativesRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ListInitiatives")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ListInitiativesResponseObject); ok {
-		if err := validResponse.VisitListInitiativesResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// CreateInitiative operation middleware
-func (sh *strictHandler) CreateInitiative(w http.ResponseWriter, r *http.Request) {
-	var request CreateInitiativeRequestObject
-
-	var body CreateInitiativeJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.CreateInitiative(ctx, request.(CreateInitiativeRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "CreateInitiative")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(CreateInitiativeResponseObject); ok {
-		if err := validResponse.VisitCreateInitiativeResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// GetInitiative operation middleware
-func (sh *strictHandler) GetInitiative(w http.ResponseWriter, r *http.Request, initiativeId InitiativeId) {
-	var request GetInitiativeRequestObject
-
-	request.InitiativeId = initiativeId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.GetInitiative(ctx, request.(GetInitiativeRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetInitiative")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(GetInitiativeResponseObject); ok {
-		if err := validResponse.VisitGetInitiativeResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// AnswerInitiativeRound operation middleware
-func (sh *strictHandler) AnswerInitiativeRound(w http.ResponseWriter, r *http.Request, initiativeId InitiativeId) {
-	var request AnswerInitiativeRoundRequestObject
-
-	request.InitiativeId = initiativeId
-
-	var body AnswerInitiativeRoundJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.AnswerInitiativeRound(ctx, request.(AnswerInitiativeRoundRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "AnswerInitiativeRound")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(AnswerInitiativeRoundResponseObject); ok {
-		if err := validResponse.VisitAnswerInitiativeRoundResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ApproveInitiative operation middleware
-func (sh *strictHandler) ApproveInitiative(w http.ResponseWriter, r *http.Request, initiativeId InitiativeId) {
-	var request ApproveInitiativeRequestObject
-
-	request.InitiativeId = initiativeId
-
-	var body ApproveInitiativeJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.ApproveInitiative(ctx, request.(ApproveInitiativeRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ApproveInitiative")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ApproveInitiativeResponseObject); ok {
-		if err := validResponse.VisitApproveInitiativeResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// CancelInitiative operation middleware
-func (sh *strictHandler) CancelInitiative(w http.ResponseWriter, r *http.Request, initiativeId InitiativeId) {
-	var request CancelInitiativeRequestObject
-
-	request.InitiativeId = initiativeId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.CancelInitiative(ctx, request.(CancelInitiativeRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "CancelInitiative")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(CancelInitiativeResponseObject); ok {
-		if err := validResponse.VisitCancelInitiativeResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// PostInitiativeMessage operation middleware
-func (sh *strictHandler) PostInitiativeMessage(w http.ResponseWriter, r *http.Request, initiativeId InitiativeId) {
-	var request PostInitiativeMessageRequestObject
-
-	request.InitiativeId = initiativeId
-
-	var body PostInitiativeMessageJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.PostInitiativeMessage(ctx, request.(PostInitiativeMessageRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "PostInitiativeMessage")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(PostInitiativeMessageResponseObject); ok {
-		if err := validResponse.VisitPostInitiativeMessageResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// RequestInitiativeChanges operation middleware
-func (sh *strictHandler) RequestInitiativeChanges(w http.ResponseWriter, r *http.Request, initiativeId InitiativeId) {
-	var request RequestInitiativeChangesRequestObject
-
-	request.InitiativeId = initiativeId
-
-	var body RequestInitiativeChangesJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.RequestInitiativeChanges(ctx, request.(RequestInitiativeChangesRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "RequestInitiativeChanges")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(RequestInitiativeChangesResponseObject); ok {
-		if err := validResponse.VisitRequestInitiativeChangesResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// RetryInitiativeTurn operation middleware
-func (sh *strictHandler) RetryInitiativeTurn(w http.ResponseWriter, r *http.Request, initiativeId InitiativeId) {
-	var request RetryInitiativeTurnRequestObject
-
-	request.InitiativeId = initiativeId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.RetryInitiativeTurn(ctx, request.(RetryInitiativeTurnRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "RetryInitiativeTurn")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(RetryInitiativeTurnResponseObject); ok {
-		if err := validResponse.VisitRetryInitiativeTurnResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// SaveInitiativeRound operation middleware
-func (sh *strictHandler) SaveInitiativeRound(w http.ResponseWriter, r *http.Request, initiativeId InitiativeId) {
-	var request SaveInitiativeRoundRequestObject
-
-	request.InitiativeId = initiativeId
-
-	var body SaveInitiativeRoundJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.SaveInitiativeRound(ctx, request.(SaveInitiativeRoundRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "SaveInitiativeRound")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(SaveInitiativeRoundResponseObject); ok {
-		if err := validResponse.VisitSaveInitiativeRoundResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
