@@ -161,7 +161,7 @@ func (q *Queries) EndSessionOfRunIfUnstarted(ctx context.Context, runID uuid.UUI
 	return err
 }
 
-const finishCheck = `-- name: FinishCheck :exec
+const finishCheck = `-- name: FinishCheck :execrows
 UPDATE checks
 SET state = 'finished', outcome = $1, detail = $2, finished_at = now(), updated_at = now()
 WHERE id = $3 AND state = 'pending'
@@ -173,9 +173,13 @@ type FinishCheckParams struct {
 	ID      uuid.UUID
 }
 
-func (q *Queries) FinishCheck(ctx context.Context, arg FinishCheckParams) error {
-	_, err := q.db.Exec(ctx, finishCheck, arg.Outcome, arg.Detail, arg.ID)
-	return err
+// No row changes when the check has ended meanwhile.
+func (q *Queries) FinishCheck(ctx context.Context, arg FinishCheckParams) (int64, error) {
+	result, err := q.db.Exec(ctx, finishCheck, arg.Outcome, arg.Detail, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const getAliveSession = `-- name: GetAliveSession :one
@@ -1453,6 +1457,19 @@ func (q *Queries) SecretNotificationExists(ctx context.Context, arg SecretNotifi
 	return exists, err
 }
 
+const shareRunnerLastSeen = `-- name: ShareRunnerLastSeen :one
+SELECT last_seen_at FROM runners WHERE id = $1 FOR SHARE
+`
+
+// When the runner was last seen, held until the transaction ends: a hello of the
+// runner waits, and then finds what the transaction did to its runs.
+func (q *Queries) ShareRunnerLastSeen(ctx context.Context, id uuid.UUID) (*time.Time, error) {
+	row := q.db.QueryRow(ctx, shareRunnerLastSeen, id)
+	var last_seen_at *time.Time
+	err := row.Scan(&last_seen_at)
+	return last_seen_at, err
+}
+
 const stepPushedSince = `-- name: StepPushedSince :one
 SELECT EXISTS (
     SELECT 1
@@ -1496,6 +1513,31 @@ func (q *Queries) TaskHasStartedRun(ctx context.Context, taskID *uuid.UUID) (boo
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const timeOutCheck = `-- name: TimeOutCheck :execrows
+UPDATE checks c
+SET state = 'finished', outcome = 'timeout', detail = $1, finished_at = now(), updated_at = now()
+FROM runners r
+WHERE c.id = $2 AND r.id = c.runner_id
+  AND c.state = 'pending' AND (c.sent_at IS NOT NULL OR r.enabled OR r.deleted_at IS NOT NULL)
+  AND greatest(c.created_at, r.resumed_at) + make_interval(secs => c.timeout_seconds) + make_interval(secs => c.limit_waited_seconds) + make_interval(secs => $3::int) < now()
+`
+
+type TimeOutCheckParams struct {
+	Detail        *string
+	ID            uuid.UUID
+	MarginSeconds int32
+}
+
+// Ends a check at its deadline. The condition is the one of ListOverdueChecks: the
+// check may have ended or got more time since it was listed.
+func (q *Queries) TimeOutCheck(ctx context.Context, arg TimeOutCheckParams) (int64, error) {
+	result, err := q.db.Exec(ctx, timeOutCheck, arg.Detail, arg.ID, arg.MarginSeconds)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const unbindWaitingTask = `-- name: UnbindWaitingTask :execrows

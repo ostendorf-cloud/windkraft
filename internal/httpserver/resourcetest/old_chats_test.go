@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -146,6 +147,7 @@ func TestATurnThatWasLiveDuringTheUpgradeIsClosed(t *testing.T) {
 			}
 		}},
 		"is lost": {"running", "lost", func(e *schedEnv, _, run uuid.UUID) {
+			e.clock.Advance(engine.RunnerGoneAfter + time.Minute)
 			if err := e.svc.LoseRun(e.t.Context(), run, "The runner was away for too long.", engine.LossRunnerAway); err != nil {
 				e.t.Fatalf("LoseRun: %v", err)
 			}

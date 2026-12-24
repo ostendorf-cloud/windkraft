@@ -388,23 +388,26 @@ func (t *tick) stepsOf(ctx context.Context, q *sqlcgen.Queries, revision uuid.UU
 	return version.Steps, nil
 }
 
+// awayTooLong reports whether a runner that was last seen then is gone. The
+// absence counts from the later of the last sight and the start of this process,
+// so a long outage of the server loses no run on the first tick.
+func (s *Service) awayTooLong(lastSeen *time.Time, now time.Time) bool {
+	if lastSeen == nil {
+		return false
+	}
+	since := *lastSeen
+	if s.startedAt.After(since) {
+		since = s.startedAt
+	}
+	return now.Sub(since) >= RunnerGoneAfter
+}
+
 // goneRunners deals with runners that stayed away for 15 minutes and with
 // runners that are paused (disabled). A paused runner, connected or not, gives
 // away what can be handed over safely and keeps every other task until it is
 // resumed. The live runs of a runner that stays away are lost, paused or not.
 func (t *tick) goneRunners(ctx context.Context, q *sqlcgen.Queries) error {
-	// The absence counts from the later of the last sight and the start of this
-	// process, so a long outage of the server loses no run on the first tick.
-	gone := func(r *runnerState) bool {
-		if r.connected || r.lastSeen == nil {
-			return false
-		}
-		since := *r.lastSeen
-		if t.s.startedAt.After(since) {
-			since = t.s.startedAt
-		}
-		return t.now.Sub(since) >= RunnerGoneAfter
-	}
+	gone := func(r *runnerState) bool { return !r.connected && t.s.awayTooLong(r.lastSeen, t.now) }
 	var errs []error
 
 	live, err := q.ListLiveRuns(ctx)
@@ -591,6 +594,23 @@ func (s *Service) LoseRun(ctx context.Context, runID uuid.UUID, detail string, l
 		}
 		if run.State != "starting" && run.State != "running" {
 			return nil
+		}
+		// The tick chose the run before the lock: the run may have started and the
+		// runner may be back.
+		switch loss {
+		case LossNotStarted:
+			if run.State != "starting" {
+				return nil
+			}
+		case LossRunnerAway:
+			seen, err := q.ShareRunnerLastSeen(ctx, run.RunnerID)
+			if err != nil {
+				return fmt.Errorf("hold runner: %w", err)
+			}
+			if !s.awayTooLong(seen, s.now()) {
+				return nil
+			}
+		case LossNotReported:
 		}
 		if run.OrchestratorTurnID != nil {
 			return s.loseOrchestratorRun(ctx, tx, run, detail, noRepeat)
