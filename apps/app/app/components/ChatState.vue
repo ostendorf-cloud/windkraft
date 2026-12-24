@@ -61,6 +61,9 @@ async function retry(turnId: string) {
       <span v-if="state.kind === 'limit'" class="min-w-0">
         {{ t('chat.state.limit', { time: format.dateTime(state.until) }) }}
       </span>
+      <span v-else-if="state.kind === 'sessionWorking' && state.since" class="min-w-0">
+        {{ t('chat.state.sessionWorkingSince', { time: format.dateTime(state.since) }) }}
+      </span>
       <span v-else-if="state.kind === 'sessionNone' && state.since" class="min-w-0">
         {{ t('chat.state.sessionNoneSince', { time: format.dateTime(state.since) }) }}
       </span>

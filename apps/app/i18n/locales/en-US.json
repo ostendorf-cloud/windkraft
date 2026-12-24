@@ -3063,9 +3063,10 @@
     "state": {
       "off": "The orchestrator is off. Old messages stay readable.",
       "sessionWorking": "A session outside of windkraft works on what is new.",
+      "sessionWorkingSince": "A session outside of windkraft has worked on what is new since {time}.",
       "sessionWaiting": "A session outside of windkraft waits for events.",
       "sessionNone": "No session outside of windkraft waits yet.",
-      "sessionNoneSince": "No session outside of windkraft waits since {time}.",
+      "sessionNoneSince": "No session outside of windkraft has waited since {time}.",
       "startSession": "Start one with",
       "sessionGuide": "How to set it up",
       "limit": "The daily cost limit is reached. No turn starts until {time}.",

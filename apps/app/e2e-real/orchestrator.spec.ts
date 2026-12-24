@@ -284,7 +284,9 @@ test.describe('orchestrator', () => {
     await page.getByRole('button', { name: 'I have copied it' }).click()
 
     await page.goto('/en-US/chat')
-    await expect(page.getByTestId('chat-state')).toContainText('No session outside of windkraft waits')
+    await expect(page.getByTestId('chat-state')).toContainText(
+      /No session outside of windkraft (waits yet|has waited since)/,
+    )
     await page.getByRole('textbox', { name: 'What should happen?' }).fill(text)
     await page.getByRole('button', { name: 'Send', exact: true }).click()
     await expect(page.getByRole('article').filter({ hasText: text })).toBeVisible()
@@ -317,7 +319,7 @@ test.describe('orchestrator', () => {
     await call(`/orchestrator/turns/${turn!.id}/message`, { body: reply })
 
     await page.reload()
-    await expect(page.getByTestId('chat-state')).toContainText('works on what is new')
+    await expect(page.getByTestId('chat-state')).toContainText('has worked on what is new since')
     await expect(page.getByRole('article').filter({ hasText: reply })).toBeVisible()
     const asked = page.getByRole('article').filter({ hasText: text }).first()
     await expect(asked.getByRole('list', { name: 'What came of it' })).toContainText(text)

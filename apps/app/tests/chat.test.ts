@@ -71,7 +71,7 @@ describe('the state line', () => {
     const at = Date.parse(since)
     const external = (state: 'working' | 'waiting' | 'none', s: string | null) =>
       orchestrator({ mode: 'external', session: { state, since: s } })
-    expect(chatState(external('working', since), at + 3_600_000)).toEqual({ kind: 'sessionWorking' })
+    expect(chatState(external('working', since), at + 3_600_000)).toEqual({ kind: 'sessionWorking', since })
     expect(chatState(external('waiting', since), at + 119_000)).toEqual({ kind: 'sessionWaiting' })
     expect(chatState(external('waiting', since), at + 120_000)).toEqual({ kind: 'sessionNone', since })
     expect(chatState(external('none', null), at)).toEqual({ kind: 'sessionNone', since: null })

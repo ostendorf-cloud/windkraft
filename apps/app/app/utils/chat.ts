@@ -26,7 +26,7 @@ export function taskFromText(text: string): { title: string; description: string
 
 export type ChatState =
   | { kind: 'off' }
-  | { kind: 'sessionWorking' }
+  | { kind: 'sessionWorking'; since: string | null }
   | { kind: 'sessionWaiting' }
   | { kind: 'sessionNone'; since: string | null }
   | { kind: 'limit'; until: string }
@@ -39,8 +39,8 @@ export const sessionFreshMs = 2 * 60_000
 
 /** What a session outside does at `now`: the clock of the page ends a wait that stopped asking. */
 function sessionState(session: Schemas['Orchestrator']['session'], now: number): ChatState {
-  if (session?.state === 'working') return { kind: 'sessionWorking' }
   const since = session?.since ?? null
+  if (session?.state === 'working') return { kind: 'sessionWorking', since }
   if (session?.state === 'waiting' && (since === null || now - Date.parse(since) < sessionFreshMs))
     return { kind: 'sessionWaiting' }
   return { kind: 'sessionNone', since }

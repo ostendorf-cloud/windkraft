@@ -124,9 +124,9 @@ test('the state line says what the orchestrator does', async ({ page, request })
   await page.reload()
   await expect(state).toContainText('The daily cost limit is reached.')
   for (const [session, text] of [
-    ['working', 'A session outside of windkraft works on what is new.'],
+    ['working', /has worked on what is new since .*2026/],
     ['waiting', 'A session outside of windkraft waits for events.'],
-    ['none', 'No session outside of windkraft waits since'],
+    ['none', 'No session outside of windkraft has waited since'],
   ]) {
     await fill(request, `mode=external&session=${session}`)
     await page.reload()
@@ -196,7 +196,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme })
     await page.setViewportSize({ width: 360, height: 740 })
     for (const [locale, gone, notes, interrupted] of [
-      ['en-US', 'No session outside of windkraft waits since', 'Notes', 'Interrupted'],
+      ['en-US', 'No session outside of windkraft has waited since', 'Notes', 'Interrupted'],
       ['de-DE', 'wartet keine Sitzung außerhalb von windkraft', 'Notizen', 'Unterbrochen'],
     ]) {
       await page.goto(`/${locale}/chat`)
@@ -207,6 +207,10 @@ for (const scheme of ['light', 'dark'] as const) {
       await expect(page.getByRole('article').first()).toContainText(interrupted!)
       expect(await sideways(page)).toBe(0)
     }
+    await fill(request, 'mode=external&session=working')
+    await page.goto('/de-DE/chat')
+    await expect(page.getByTestId('chat-state')).toContainText(/bearbeitet seit .*2026.* das Neue/)
+    expect(await sideways(page)).toBe(0)
   })
 
   test(`the chat fits a phone in both languages, in the ${scheme} theme`, async ({ page, request }) => {
