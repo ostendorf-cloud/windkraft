@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -35,13 +36,14 @@ type smokeSettings struct {
 
 // signInWarnings names the agents that report to be signed out, asked as a run sees its login.
 // The boxes of these checks lie in a root of their own, which is removed at the end: they hold
-// copies of logins.
-func (a *app) signInWarnings(ctx context.Context, pre preflight, s smokeSettings, adapters []agent.Adapter) []string {
+// copies of logins. An interrupt ends the checks and is returned as an error, so that the command
+// does not go on.
+func (a *app) signInWarnings(ctx context.Context, pre preflight, s smokeSettings, adapters []agent.Adapter) ([]string, error) {
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 
-	fail := func(err error) []string {
-		return []string{"the sign-in of the agents cannot be checked: " + err.Error()}
+	fail := func(err error) ([]string, error) {
+		return []string{"the sign-in of the agents cannot be checked: " + err.Error()}, nil
 	}
 	root, err := os.MkdirTemp("", "windkraft-check-")
 	if err != nil {
@@ -69,7 +71,11 @@ func (a *app) signInWarnings(ctx context.Context, pre preflight, s smokeSettings
 			}
 		}
 	}
-	return host.SignInProblems(ctx, pre.exec, agents)
+	warnings := host.SignInProblems(ctx, pre.exec, agents)
+	if ctx.Err() != nil {
+		return nil, errors.New("the check was interrupted")
+	}
+	return warnings, nil
 }
 
 // options are those of a runner that only looks at this host.
@@ -119,10 +125,12 @@ func (a *app) smokeRuns(ctx context.Context, s smokeSettings, adapters []agent.A
 		if ad.Probe() != nil {
 			continue
 		}
+		signedOut := s.signedInOnly && ctx.Err() == nil && runner.SignedOut(ctx, options, ad)
+		// Also after the sign-in check: a check that an interrupt cut off does not say signed out.
 		if ctx.Err() != nil {
 			return append(problems, "the smoke run was interrupted before every agent program was started")
 		}
-		if s.signedInOnly && runner.SignedOut(ctx, options, ad) {
+		if signedOut {
 			_, _ = fmt.Fprintf(a.stdout, "smoke run of %s left out: it is not signed in\n", ad.Type())
 			continue
 		}

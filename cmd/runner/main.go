@@ -276,7 +276,10 @@ func (a *app) check(cmd *cobra.Command, _ []string) error {
 	}
 	// A version that differs from the verified one is a warning: the program may still work.
 	// A signed-out agent never refuses a run, so it is a warning here too.
-	warnings := a.signInWarnings(cmd.Context(), pre, smoke, adapters)
+	warnings, err := a.signInWarnings(cmd.Context(), pre, smoke, adapters)
+	if err != nil {
+		return a.fail(err)
+	}
 	boxProblems, boxWarnings := a.checkBoundary(cmd.Context(), file)
 	warnings = append(warnings, boxWarnings...)
 	problems = slices.DeleteFunc(problems, func(p string) bool {

@@ -148,8 +148,9 @@ func Smoke(ctx context.Context, o Options, adapter agent.Adapter, limit time.Dur
 }
 
 // SignedOut reports whether the program of an adapter says that nobody is signed in, asked with
-// the environment of a run and, with a box, in a box with the files of a run. A program that cannot say, or whose status command fails, counts as
-// signed in: a broken program must not hide behind it.
+// the environment of a run and, with a box, in a box with the files of a run. A program that
+// cannot say, or whose status command fails, counts as signed in: a broken program must not hide
+// behind it.
 func SignedOut(ctx context.Context, o Options, adapter agent.Adapter) bool {
 	reporter, ok := adapter.(agent.SignInReporter)
 	if !ok {
