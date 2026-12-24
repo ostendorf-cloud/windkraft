@@ -341,3 +341,114 @@ func TestPlacementFollowsTheRepositoryListOfARunner(t *testing.T) {
 		})
 	}
 }
+
+// cannotServe are the two reasons for which a waiting task leaves a bound runner
+// that is connected and enabled.
+var cannotServe = map[string]func(e *schedEnv, runner uuid.UUID){
+	"repository list": func(e *schedEnv, runner uuid.UUID) { e.hub.allow(runner, "trusted/x") },
+	"not ready": func(e *schedEnv, runner uuid.UUID) {
+		e.exec("UPDATE runners SET not_ready_cause = 'login', not_ready_reason = 'r', not_ready_since = now() WHERE id = $1", runner)
+	},
+}
+
+// moveEnv has a runner without read access, another one without it and one with
+// read access and a higher runner priority, which no move may choose.
+func moveEnv(t *testing.T) (e *schedEnv, old, narrow, wide uuid.UUID) {
+	t.Helper()
+	e = newSchedEnv(t)
+	old = e.runnerOf("old", "a", 1, true)
+	narrow = e.runnerOf("narrow", "b", 3, true)
+	wide = e.runnerOf("wide", "c", 3, true)
+	e.exec("UPDATE runners SET read_access = false WHERE id IN ($1, $2)", old, narrow)
+	e.exec("UPDATE runners SET priority = 5 WHERE id = $1", wide)
+	return e, old, narrow, wide
+}
+
+// wantOn fails when the task is not bound to the runner.
+func (e *schedEnv) wantOn(task, runner uuid.UUID, when string) {
+	e.t.Helper()
+	if got := e.runnerOfTask(task); got == nil || *got != runner {
+		e.t.Fatalf("%s the task is on %v, want %v", when, got, runner)
+	}
+}
+
+func TestASkippedStartKeepsTheTaskOnItsRunner(t *testing.T) {
+	t.Parallel()
+	for name, unable := range cannotServe {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e, old, narrow, _ := moveEnv(t)
+			project := e.project("shop", e.workflow("flow", "build").Id)
+			// The first task of the pass pauses the scheduler before the second one moves.
+			first := e.boundTask(project.Id, narrow, "")
+			moving := e.boundTask(project.Id, old, "")
+			e.oldestFirst(first, moving)
+			unable(e, old)
+			e.afterFirstStart(func() { e.pauseScheduler(true) })
+
+			e.tick()
+			e.wantOn(moving.Id, old, "during the pause")
+			e.pauseScheduler(false)
+			e.tick()
+			e.wantOn(moving.Id, narrow, "after the resume")
+			if n := len(e.hub.started()); n != 2 {
+				t.Errorf("%d starts, want 2", n)
+			}
+		})
+	}
+}
+
+func TestAQueueStepKeepsTheTaskOnItsRunner(t *testing.T) {
+	t.Parallel()
+	for name, unable := range cannotServe {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e, old, narrow, _ := moveEnv(t)
+			w := decode[gen.Workflow](t, e.do(http.MethodPost, "/workflows", map[string]any{"name": "gated", "steps": []map[string]any{
+				{"key": "ready", "name": "Ready", "type": "queue", "outcomes": []map[string]any{{"key": "go", "to": "next"}}},
+				agentStep("build"),
+			}}), http.StatusCreated)
+			task := e.boundTask(e.project("shop", w.Id).Id, old, "")
+			unable(e, old)
+
+			e.tick()
+			e.wantOn(task.Id, old, "after it left the queue")
+			e.tick()
+			e.wantOn(task.Id, narrow, "with its run")
+		})
+	}
+}
+
+func TestAStartThatIsNotSentKeepsTheTaskOnItsRunner(t *testing.T) {
+	t.Parallel()
+	for name, unable := range cannotServe {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e, old, narrow, _ := moveEnv(t)
+			task := e.boundTask(e.project("shop", e.workflow("flow", "build").Id).Id, old, "")
+			unable(e, old)
+			e.hub.failStart = engine.ErrRunnerGone
+
+			e.tick()
+			e.wantOn(task.Id, old, "after the frame was not sent")
+			e.hub.failStart = nil
+			e.tick()
+			e.wantOn(task.Id, narrow, "with its run")
+		})
+	}
+}
+
+func TestAMoveLooksAtTheReadAccessAgain(t *testing.T) {
+	t.Parallel()
+	e, old, narrow, wide := moveEnv(t)
+	e.exec("UPDATE runners SET enabled = false WHERE id = $1", wide)
+	project := e.project("shop", e.workflow("flow", "build").Id)
+	first := e.boundTask(project.Id, narrow, "")
+	moving := e.boundTask(project.Id, old, "")
+	e.oldestFirst(first, moving)
+	e.hub.allow(old, "trusted/x")
+	e.afterFirstStart(func() { e.exec("UPDATE runners SET read_access = true WHERE id = $1", narrow) })
+
+	e.tick()
+	e.wantOn(moving.Id, old, "after the access of the other runner was switched on,")
+}

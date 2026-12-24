@@ -790,6 +790,8 @@ type option struct {
 	account   string
 	// quota is the quota left in percent, or -1 when unknown.
 	quota int
+	// from is the bound runner a task leaves with this option, nil when it moves from none.
+	from *uuid.UUID
 }
 
 // placement is what the choice for one task at one step needs.
@@ -1054,8 +1056,8 @@ func (t *tick) shouldMove(p *placement, bound *runnerState) bool {
 // choose picks where a task at an agent step starts: on its bound runner, or
 // on the allowed runner by the order of bestOption. A waiting task whose bound
 // runner has no eligible account moves to another allowed runner that reads no
-// more than the bound one. It returns nil when nothing can take the run now,
-// and notes why.
+// more than the bound one: the option names the runner it leaves, and startRun
+// moves the task. It returns nil when nothing can take the run now, and notes why.
 func (t *tick) choose(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWaitingTasksRow, step gen.Step, steps []gen.Step) (*option, error) {
 	p, err := t.newPlacement(ctx, q, w, step, steps)
 	if err != nil || p == nil {
@@ -1114,14 +1116,7 @@ func (t *tick) choose(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWai
 			t.noteWait(w, t.waitReason(p, append(others, own...)))
 			return nil, nil
 		}
-		moved, err := q.UnbindWaitingTask(ctx, sqlcgen.UnbindWaitingTaskParams{ID: w.ID, RunnerID: &bound.id})
-		if err != nil {
-			return nil, fmt.Errorf("unbind task %d: %w", w.Number, err)
-		}
-		if moved == 0 {
-			return nil, nil
-		}
-		t.s.logger.InfoContext(ctx, "task moved to another runner", "task_id", w.ID, "from", bound.id, "to", opt.r.id, "account", opt.account)
+		opt.from = &bound.id
 		return opt, nil
 	}
 	cands, err := t.candidates(ctx, q, w.ProjectID, nil)
@@ -1209,7 +1204,7 @@ func (t *tick) place(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWait
 			return err
 		}
 		opt.c.busy++
-		if err := t.s.startRun(ctx, w.ID, opt.r.id, step, t.startChoiceOf(opt), t.settings); err != nil {
+		if err := t.s.startRun(ctx, w.ID, opt.from, opt.r.id, step, t.startChoiceOf(opt), t.settings); err != nil {
 			opt.c.busy--
 			return fmt.Errorf("start run of task %d: %w", w.Number, err)
 		}
@@ -1238,7 +1233,8 @@ func (t *tick) release(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWa
 	if err != nil || opt == nil {
 		return err
 	}
-	// The slot is reserved for the task that leaves the queue.
+	// The slot is reserved for the task that leaves the queue. A task that has to
+	// move keeps its runner until the run of the agent step starts.
 	c := opt.c
 	c.busy++
 	if _, err := t.s.Apply(ctx, w.ID, Command{Kind: CmdOutcome, Outcome: step.Outcomes[0].Key}); err != nil {

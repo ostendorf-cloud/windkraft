@@ -43,9 +43,10 @@ type startChoice struct {
 // startRun starts a run for a waiting task on a runner: it creates or resumes
 // the session of task and step, inserts the run with the next attempt, binds
 // the task to the runner, writes the brief and, after the commit, sends the
-// start frame. When the runner cannot be reached the task waits again and the
+// start frame. from is the runner the task leaves with this start, nil when it
+// does not move: the task keeps it unless the start is committed. When the runner cannot be reached the task waits again and the
 // failed start counts no failure.
-func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step gen.Step, choice startChoice, seen sqlcgen.Setting) error {
+func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, from *uuid.UUID, runnerID uuid.UUID, step gen.Step, choice startChoice, seen sqlcgen.Setting) error {
 	var start RunStart
 	var runID uuid.UUID
 	var madeBinding bool
@@ -61,6 +62,12 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 		// of the workflow is read.
 		if err := pinRevision(ctx, q, taskID); err != nil {
 			return err
+		}
+		if from != nil {
+			// A skip below rolls this back.
+			if err := leaveRunner(ctx, q, taskID, *from, runnerID); err != nil {
+				return err
+			}
 		}
 		row, snap, _, err := tx.Snapshot(ctx, taskID, true)
 		if err != nil {
@@ -202,11 +209,14 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 		return err
 	}
 
+	if from != nil {
+		s.logger.InfoContext(ctx, "task moved to another runner", "task_id", taskID, "from", *from, "to", runnerID, "account", choice.account)
+	}
 	if s.hub == nil {
-		return s.runNotSent(ctx, taskID, runID, madeBinding, "No runner hub is connected.")
+		return s.runNotSent(ctx, taskID, runID, madeBinding, from, "No runner hub is connected.")
 	}
 	if err := s.hub.StartRun(ctx, runnerID, start); err != nil {
-		return s.runNotSent(ctx, taskID, runID, madeBinding, err.Error())
+		return s.runNotSent(ctx, taskID, runID, madeBinding, from, err.Error())
 	}
 	return nil
 }
@@ -216,6 +226,33 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 func sameChoice(a, b gen.Step) bool {
 	return reflect.DeepEqual(a.Agent.Run, b.Agent.Run) && reflect.DeepEqual(a.Agent.Fallbacks, b.Agent.Fallbacks) &&
 		reflect.DeepEqual(a.Agent.Independent, b.Agent.Independent)
+}
+
+// leaveRunner frees a waiting task of the runner it leaves, in the transaction
+// that starts its run on another one. It answers errSkip when the task is not
+// free to leave, or when the other runner reads more than the one it leaves by now.
+func leaveRunner(ctx context.Context, q *sqlcgen.Queries, taskID, from, to uuid.UUID) error {
+	wide, err := q.GetRunnerReadAccess(ctx, to)
+	if err != nil {
+		return fmt.Errorf("load read access of the runner: %w", err)
+	}
+	if wide {
+		had, err := q.GetRunnerReadAccess(ctx, from)
+		if db.IsNoRows(err) || (err == nil && !had) {
+			return errSkip
+		}
+		if err != nil {
+			return fmt.Errorf("load read access of the runner: %w", err)
+		}
+	}
+	moved, err := q.UnbindWaitingTask(ctx, sqlcgen.UnbindWaitingTaskParams{ID: taskID, RunnerID: &from})
+	if err != nil {
+		return fmt.Errorf("unbind task: %w", err)
+	}
+	if moved == 0 {
+		return errSkip
+	}
+	return nil
 }
 
 // pinRevision pins a task without one to the newest revision of its workflow.
@@ -242,15 +279,25 @@ var errSkip = fmt.Errorf("skip")
 //
 // When the start made the binding of the task to the runner, the binding is
 // undone, and a session no run of which started is ended, so the next start may
-// choose another runner.
-func (s *Service) runNotSent(ctx context.Context, taskID, runID uuid.UUID, unbind bool, detail string) error {
+// choose another runner. A task that moved with the start goes back to the runner
+// it left, and stays on the new one, which reads no more, when that was deleted.
+func (s *Service) runNotSent(ctx context.Context, taskID, runID uuid.UUID, unbind bool, from *uuid.UUID, detail string) error {
 	s.logger.WarnContext(ctx, "start frame not sent", "task_id", taskID, "run_id", runID, "error", detail)
 	return s.Do(ctx, func(tx *Tx) error {
 		q := tx.Queries()
+		undo := unbind
+		if from != nil {
+			// Held, so it is not deleted until the task is back on it.
+			_, err := q.ShareRunner(ctx, *from)
+			if err != nil && !db.IsNoRows(err) {
+				return fmt.Errorf("hold runner: %w", err)
+			}
+			undo = err == nil
+		}
 		if _, err := tx.endUnsentRun(ctx, runID); err != nil {
 			return err
 		}
-		if unbind {
+		if undo {
 			if err := q.EndSessionOfRunIfUnstarted(ctx, runID); err != nil {
 				return fmt.Errorf("end session: %w", err)
 			}
@@ -259,7 +306,7 @@ func (s *Service) runNotSent(ctx context.Context, taskID, runID uuid.UUID, unbin
 		if err != nil {
 			return err
 		}
-		_, err = tx.TransitionFrom(ctx, row, snap, steps, Command{Kind: CmdRunNotStarted, RunID: &runID, Unbind: unbind})
+		_, err = tx.TransitionFrom(ctx, row, snap, steps, Command{Kind: CmdRunNotStarted, RunID: &runID, Unbind: undo, RunnerID: from})
 		if isInvalidState(err) {
 			return nil
 		}
