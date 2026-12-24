@@ -276,7 +276,7 @@ func TestUpdateAndRemoveNeedASucceededSetup(t *testing.T) {
 	for _, kind := range []string{"update", "remove"} {
 		// A host that no setup of this server succeeded on, with no runner.
 		p := expectProblem(t, e.startOperation(hostID, kind), http.StatusConflict, gen.Conflict)
-		if !strings.Contains(p.Title, "was not set up from windkraft") {
+		if !strings.Contains(deref(p.Detail), "was not set up from windkraft") {
 			t.Errorf("%s: %+v", kind, p)
 		}
 		// A runner_id alone is not enough: Ansible or a person may have set the host up.
@@ -298,7 +298,7 @@ func TestRemoveRefusesWhileARunIsActive(t *testing.T) {
 	e.liveRun(runnerID)
 	before := len(fake.Applied())
 	p := expectProblem(t, e.startOperation(hostID, "remove"), http.StatusConflict, gen.Conflict)
-	if !strings.Contains(p.Title, "A run is active on the runner of this host. Pause the runner on the Runners page, wait until its runs have ended, then remove it.") {
+	if !strings.Contains(deref(p.Detail), "A run is active on the runner of this host. Pause the runner on the Runners page, wait until its runs have ended, then remove it.") {
 		t.Errorf("the refusal does not say what to do: %+v", p)
 	}
 	if len(fake.Applied()) != before || e.count(`SELECT count(*) FROM host_operations WHERE kind = 'remove'`) != 0 {
@@ -326,7 +326,7 @@ func TestRemoveAndUpdateOfASetUpHost(t *testing.T) {
 
 	// The record of a runner that a host holds cannot be deleted by itself.
 	p := expectProblem(t, e.do(http.MethodDelete, "/runners/"+runnerID.String(), nil), http.StatusConflict, gen.InvalidState)
-	if !strings.Contains(p.Title, "Remove runner") {
+	if !strings.Contains(deref(p.Detail), "Remove runner") {
 		t.Errorf("the refusal does not say what to do: %+v", p)
 	}
 
@@ -534,7 +534,7 @@ func TestRemoveRefusesTheOnlyRunnerOfAProject(t *testing.T) {
 	e.exec(`INSERT INTO project_runners (project_id, runner_id) VALUES ($1, $2)`, project.Id, runnerID)
 	before := len(fake.Applied())
 	p := expectProblem(t, e.startOperation(hostID, "remove"), http.StatusConflict, gen.InvalidState)
-	if !strings.Contains(p.Title, "shop") {
+	if !strings.Contains(deref(p.Detail), "shop") {
 		t.Errorf("the refusal does not name the project: %+v", p)
 	}
 	if len(fake.Applied()) != before || e.count(`SELECT count(*) FROM host_operations WHERE kind = 'remove'`) != 0 {

@@ -71,13 +71,8 @@ func (s *Service) DeleteHostRunner(ctx context.Context, hostID uuid.UUID) (*uuid
 	return deleted, nil
 }
 
-// refuse is a refusal of a delete. The sentence says what to do first. It is
-// the title too, which is what a step of a host operation shows.
-func refuse(sentence string) error {
-	e := problem.InvalidState(sentence)
-	e.Detail = sentence
-	return e
-}
+// refuse is a refusal of a delete. The sentence says what to do first.
+func refuse(sentence string) error { return problem.InvalidState(sentence) }
 
 // CheckNotOnlyRunner refuses when a project, archived or not, allows no other
 // runner: an empty list would allow every runner.

@@ -5416,9 +5416,17 @@ components:
       required: [type, title, status, code]
       properties:
         type: { type: string, example: about:blank }
-        title: { type: string, example: The task does not wait on a human step }
+        title:
+          type: string
+          description: A short, fixed text. It does not say why, read `detail` for that.
+          example: The request conflicts with the current state
         status: { type: integer, example: 409 }
-        detail: { type: string }
+        detail:
+          type: string
+          description: |
+            The reason, for a person. A `conflict` or `invalid_state` carries it when the server knows
+            one. The text is English and can change, so a program reads `code`.
+          example: The task does not wait on a human step
         code: { $ref: "#/components/schemas/ErrorCode" }
         errors:
           type: array

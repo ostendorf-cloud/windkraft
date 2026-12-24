@@ -659,7 +659,7 @@ func InitialState(createdBy, requested string, steps []gen.Step) string {
 	return StateBacklog
 }
 
-func (d *decision) invalid(title string) error { return problem.InvalidState(title) }
+func (d *decision) invalid(reason string) error { return problem.InvalidState(reason) }
 
 func (d *decision) require(states ...string) error {
 	if slices.Contains(states, d.t.State) {

@@ -48,8 +48,8 @@ func TestHostsAreOffWithoutAMasterKey(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	p := expectProblem(t, e.do(http.MethodGet, "/hosts", nil), http.StatusConflict, gen.Conflict)
-	if !strings.Contains(p.Title, "WINDKRAFT_HOSTS_SECRET") {
-		t.Errorf("title = %q", p.Title)
+	if !strings.Contains(deref(p.Detail), "WINDKRAFT_HOSTS_SECRET") {
+		t.Errorf("detail = %q", deref(p.Detail))
 	}
 	expectProblem(t, e.do(http.MethodPost, "/hosts", map[string]any{"name": "a"}), http.StatusConflict, gen.Conflict)
 }
@@ -115,8 +115,8 @@ func TestHostOneOperationAtATime(t *testing.T) {
 	path := "/hosts/" + id.String() + "/operations"
 	e.exec(`INSERT INTO host_operations (host_id, kind) VALUES ($1, 'check')`, id)
 	p := expectProblem(t, e.do(http.MethodPost, path, map[string]any{"kind": "check"}), http.StatusConflict, gen.Conflict)
-	if !strings.Contains(p.Title, "already running") {
-		t.Errorf("title = %q", p.Title)
+	if !strings.Contains(deref(p.Detail), "already running") {
+		t.Errorf("detail = %q", deref(p.Detail))
 	}
 	expectProblem(t, e.do(http.MethodPost, path, map[string]any{"kind": "setup"}), http.StatusBadRequest, gen.ValidationFailed)
 	expectProblem(t, e.do(http.MethodPost, "/hosts/"+uuid.NewString()+"/operations", map[string]any{"kind": "check"}), http.StatusNotFound, gen.NotFound)

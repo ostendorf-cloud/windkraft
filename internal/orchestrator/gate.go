@@ -352,7 +352,7 @@ func (g *Gate) send(ctx context.Context, id uuid.UUID, send func(context.Context
 	detail := "The frame to the runner could not be sent."
 	var pe *problem.Error
 	if errors.As(err, &pe) {
-		detail = pe.Title
+		detail = pe.Reason()
 	}
 	if uerr := g.svc.Do(ctx, func(tx *engine.Tx) error {
 		return setState(ctx, tx, sqlcgen.SetOrchestratorEntryStateParams{ID: id, State: string(gen.EntryFailed), Detail: &detail})

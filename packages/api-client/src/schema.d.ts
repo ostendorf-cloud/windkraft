@@ -3975,10 +3975,18 @@ export interface components {
         Problem: {
             /** @example about:blank */
             type: string;
-            /** @example The task does not wait on a human step */
+            /**
+             * @description A short, fixed text. It does not say why, read `detail` for that.
+             * @example The request conflicts with the current state
+             */
             title: string;
             /** @example 409 */
             status: number;
+            /**
+             * @description The reason, for a person. A `conflict` or `invalid_state` carries it when the server knows
+             *     one. The text is English and can change, so a program reads `code`.
+             * @example The task does not wait on a human step
+             */
             detail?: string;
             code: components["schemas"]["ErrorCode"];
             /** @description The fields that failed validation. */
