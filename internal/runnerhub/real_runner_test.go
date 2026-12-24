@@ -79,7 +79,9 @@ func TestRealRunnerAgainstTheHub(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv("FAKE_AGENT_ROOT", ws.Root())
 	r := runner.New(runner.Options{
+		AgentEnv:    []string{"FAKE_AGENT_ROOT"},
 		GitHubToken: func(context.Context) (string, error) { return "", nil },
 		ConnectURL:  e.wsURL("/v1/runner/connect"), Token: config.Secret(e.token), Version: "0.0.1-test", Workspace: ws,
 		Adapters: []agent.Adapter{fakeAdapter{bin: buildFakeAgent(t)}},

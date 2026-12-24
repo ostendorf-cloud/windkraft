@@ -44,11 +44,12 @@ func newSmokeHost(t *testing.T, ghScript map[string]any, modes ...string) smokeH
 	}
 	// The fake agent gets it only with --agent-env.
 	t.Setenv("FAKE_AGENT_DIR", h.agentDir)
+	t.Setenv("FAKE_AGENT_ROOT", h.workDir)
 	return h
 }
 
 func (h smokeHost) args(more ...string) []string {
-	return append([]string{"check", "--run", "--work-dir", h.workDir, "--agent-env", "FAKE_AGENT_DIR"}, more...)
+	return append([]string{"check", "--run", "--work-dir", h.workDir, "--agent-env", "FAKE_AGENT_DIR,FAKE_AGENT_ROOT"}, more...)
 }
 
 // briefs counts the starts of the fake agent.

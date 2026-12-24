@@ -468,13 +468,13 @@ func newRig(t *testing.T, opts ...rigOption) *rig {
 	}
 	// os.Environ is read on every call, so a test that stays serial can still
 	// set variables after the rig exists.
-	ws.Environ = func() []string { return append(os.Environ(), env...) }
+	ws.Environ = func() []string { return append(append(os.Environ(), env...), "FAKE_AGENT_ROOT="+ws.Root()) }
 	g := &rig{t: t, srv: newServer(t), ws: ws, remote: remote, env: env}
 	o := runner.Options{
 		ConnectURL: g.srv.url(), Token: "", Version: "0.0.1-test", Workspace: ws,
 		Adapters: []agent.Adapter{fakeAdapter{bin: testutil.BuildTool(t, "fakeagent")}},
 		// The variables of the fake agent are none of the list every agent gets.
-		AgentEnv: []string{"FAKE_AGENT_DIR", "FAKE_GH_DIR", "FAKE_LINGER_IGNORE_TERM", "FAKE_PLUGIN_LIST"},
+		AgentEnv: []string{"FAKE_AGENT_DIR", "FAKE_AGENT_ROOT", "FAKE_GH_DIR", "FAKE_LINGER_IGNORE_TERM", "FAKE_PLUGIN_LIST"},
 		Checker:  &checks.Checker{Exec: checks.OSExec(t.TempDir()), Opts: checks.Options{Poll: 20 * time.Millisecond, NoChecksGrace: 50 * time.Millisecond, MaxErrors: 3}},
 		Settle:   400 * time.Millisecond, TermGrace: 600 * time.Millisecond, ShutdownGrace: 10 * time.Second,
 		QuietLimit: 300 * time.Millisecond, BackoffMin: 20 * time.Millisecond, BackoffMax: 100 * time.Millisecond,

@@ -2,7 +2,8 @@
 
 // Command fakeagent stands in for the agent program in tests. It reads the
 // brief named by WINDKRAFT_BRIEF_FILE. The line "mode=<name>" of the brief
-// picks what it does. When FAKE_AGENT_DIR is set, the first entry of its
+// picks what it does. It works only in the folder FAKE_AGENT_ROOT names, or below it, and refuses
+// without the variable. When FAKE_AGENT_DIR is set, the first entry of its
 // queue.json picks the mode and the result instead, and the entry is removed:
 // a test scripts the agent from outside. The brief and the arguments of every
 // start are kept in the directory as brief-<n>.txt and args-<n>.txt. The line "gate=<path>" names a file it waits for in the
@@ -27,6 +28,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
 )
 
 func main() {
@@ -62,6 +65,11 @@ func main() {
 		fmt.Println("the fake agent has no sign-in")
 		os.Exit(3)
 	}
+	cwd, _ := os.Getwd()
+	if root := os.Getenv("FAKE_AGENT_ROOT"); !inside(root, cwd) {
+		fmt.Printf("the fake agent works only in the folder a test made for it: %s is not in FAKE_AGENT_ROOT=%q\n", cwd, root)
+		os.Exit(3)
+	}
 	briefPath := os.Getenv("WINDKRAFT_BRIEF_FILE")
 	resultPath := os.Getenv("WINDKRAFT_RESULT_FILE")
 	brief, err := os.ReadFile(briefPath)
@@ -92,7 +100,6 @@ func main() {
 			gate = strings.TrimSpace(v)
 		}
 	}
-	cwd, _ := os.Getwd()
 	scripted, noCommit := "", false
 	if dir := os.Getenv("FAKE_AGENT_DIR"); dir != "" {
 		e := nextEntry(dir, brief)
@@ -642,8 +649,14 @@ type entry struct {
 }
 
 // nextEntry removes and returns the first entry of queue.json and keeps the
-// brief of the start. Starts run one at a time in the tests.
+// brief of the start. Agents that start at the same time take turns.
 func nextEntry(dir string, brief []byte) entry {
+	unlock, err := testutil.LockAgentDir(dir)
+	if err != nil {
+		fmt.Println(err)
+		os.Exit(5)
+	}
+	defer unlock()
 	var queue []entry
 	path := filepath.Join(dir, "queue.json")
 	if data, err := os.ReadFile(path); err == nil { //nolint:gosec // A path of the test.
@@ -665,8 +678,13 @@ func nextEntry(dir string, brief []byte) entry {
 		}
 		n++
 	}
-	_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("brief-%d.txt", n)), brief, 0o600)
+	// A test counts the briefs and reads them at once: the arguments are there first, and the brief is
+	// renamed into place, so it is never half written.
 	_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("args-%d.txt", n)), []byte(strings.Join(os.Args[1:], " ")), 0o600)
+	tmp := filepath.Join(dir, "brief.tmp")
+	if err := os.WriteFile(tmp, brief, 0o600); err == nil {
+		_ = os.Rename(tmp, filepath.Join(dir, fmt.Sprintf("brief-%d.txt", n)))
+	}
 	return e
 }
 
@@ -675,6 +693,24 @@ func nextEntry(dir string, brief []byte) entry {
 func isRepositoryRoot(dir string) bool {
 	_, err := os.Lstat(filepath.Join(dir, ".git"))
 	return err == nil
+}
+
+// inside reports whether dir is root or a folder below it. Links are resolved, because the
+// temporary folder of macOS is one.
+func inside(root, dir string) bool {
+	if root == "" {
+		return false
+	}
+	root, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return false
+	}
+	dir, err = filepath.EvalSymlinks(dir)
+	if err != nil {
+		return false
+	}
+	rel, err := filepath.Rel(root, dir)
+	return err == nil && filepath.IsLocal(rel)
 }
 
 // commit makes an empty commit in dir, and does nothing when dir is not the root of a repository.
