@@ -37,6 +37,8 @@ export interface StatisticsCell {
 export interface StatisticsRow {
   id: string
   name: string
+  /** A second line below the name. */
+  note?: string
   cells: StatisticsCell[]
   total?: boolean
 }

@@ -30,9 +30,10 @@ const { t } = useI18n()
         class="max-sm:block max-sm:py-2"
         :class="row.total ? 'font-semibold' : undefined"
       >
-        <UiTableCell class="font-medium whitespace-normal wrap-anywhere max-sm:block">{{
-          row.name
-        }}</UiTableCell>
+        <UiTableCell class="font-medium whitespace-normal wrap-anywhere max-sm:block">
+          {{ row.name }}
+          <span v-if="row.note" class="block text-xs font-normal text-muted-foreground">{{ row.note }}</span>
+        </UiTableCell>
         <UiTableCell
           v-for="(cell, i) in row.cells"
           :key="columns[i]"

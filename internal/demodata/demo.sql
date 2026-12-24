@@ -648,6 +648,48 @@ INSERT INTO orchestrator_turn_actions (turn_id, position, message_id, action, st
 INSERT INTO orchestrator_events (kind, task_id, opinion_round_id, dedupe, due_at, turn_id, state, created_at, updated_at) VALUES
 ('round_ended', pg_temp.u(301), pg_temp.u(1301), 'round_ended:1301', pg_temp.ago(100), pg_temp.u(1405), 'done', pg_temp.ago(100), pg_temp.ago(99));
 
+-- One run for each of these turns, with what it used.
+INSERT INTO sessions (id, orchestrator_turn_id, step_key, step_name, runner_id, account, agent_type, model, ended, created_at) VALUES
+(pg_temp.u(571), pg_temp.u(1401), 'orchestrator', 'Orchestrator', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', true, pg_temp.ago(60*4)),
+(pg_temp.u(572), pg_temp.u(1402), 'orchestrator', 'Orchestrator', pg_temp.u(401), 'team-anthropic', 'claude', 'opus', true, pg_temp.ago(60*3)),
+(pg_temp.u(574), pg_temp.u(1404), 'orchestrator', 'Orchestrator', pg_temp.u(401), 'team-anthropic', 'claude', 'opus', true, pg_temp.ago(121)),
+(pg_temp.u(575), pg_temp.u(1405), 'orchestrator', 'Orchestrator', pg_temp.u(401), 'team-anthropic', 'claude', 'opus', true, pg_temp.ago(100));
+
+INSERT INTO runs (id, session_id, attempt, state, started_at, ended_at, created_at, finished_received_at,
+  usage_requests, usage_costed_requests, usage_input_tokens, usage_output_tokens, usage_cache_read_tokens, usage_cache_creation_tokens, usage_cost_micros, usage_models, account, family)
+SELECT pg_temp.u(h.run), pg_temp.u(h.session), 1, 'succeeded', pg_temp.ago(h.since), pg_temp.ago(h.since - 2), pg_temp.ago(h.since), pg_temp.ago(h.since - 2),
+       1, 1, h.input, h.output, h.cache_read, h.cache_write, h.cost, ARRAY[h.model], 'team-anthropic', 'anthropic'
+FROM (VALUES
+(691, 571, 60*4, 4200, 900, 18000, 3000, 41000, 'claude-sonnet-5-5'),
+(692, 572, 60*3, 18400, 2600, 96000, 11000, 420000, 'claude-opus-5-5'),
+(694, 574, 121, 16800, 1400, 88000, 9000, 350000, 'claude-opus-5-5'),
+(695, 575, 100, 19100, 2100, 104000, 8000, 390000, 'claude-opus-5-5')
+) AS h(run, session, since, input, output, cache_read, cache_write, cost, model);
+INSERT INTO usage_events (run_id, request_id, model, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, cost_micros, duration_ms, query_source, speed, occurred_at)
+SELECT r.id, 'req_turn', r.usage_models[1], r.usage_input_tokens, r.usage_output_tokens, r.usage_cache_read_tokens, r.usage_cache_creation_tokens,
+       r.usage_cost_micros, 4000, 'main', '', r.started_at
+FROM runs r JOIN sessions s ON s.id = r.session_id
+WHERE s.orchestrator_turn_id IS NOT NULL;
+
+-- What else it did, so the statistics have every kind of decision: alone,
+-- accepted, accepted and then taken back, declined and passed on.
+INSERT INTO orchestrator_log (id, source, key, operation, task_id, request, dedupe, reason, state, decided_by, decided_at, answered_at, comment, created_at, updated_at) VALUES
+(pg_temp.u(1462), 'built_in', 'tasks', 'createTask', pg_temp.u(304), '{"title": "Fix the year in the footer"}', '\x1462', 'Asked for in the message.', 'done',
+ NULL, NULL, NULL, NULL, pg_temp.ago(60*4), pg_temp.ago(60*4)),
+(pg_temp.u(1463), 'built_in', 'plan', 'respondToTask', pg_temp.u(321), '{"outcome": "approve"}', '\x1463', 'The plan changes one file and adds a test.', 'done',
+ pg_temp.u(101), pg_temp.ago(60*3 - 25), pg_temp.ago(60*3 - 25), NULL, pg_temp.ago(60*3), pg_temp.ago(60*3 - 25)),
+(pg_temp.u(1464), 'built_in', 'tasks', 'updateTask', pg_temp.u(304), '{"priority": "urgent"}', '\x1464', 'The footer is on every page.', 'taken_back',
+ pg_temp.u(101), pg_temp.ago(90), pg_temp.ago(150), 'A typo can wait.', pg_temp.ago(160), pg_temp.ago(90)),
+(pg_temp.u(1465), 'built_in', 'cancel', 'cancelTask', pg_temp.u(301), '{"reason": "not_wanted"}', '\x1465', 'Nobody asked for it since it was filed.', 'declined',
+ pg_temp.u(101), pg_temp.ago(70), pg_temp.ago(70), 'Keep it.', pg_temp.ago(110), pg_temp.ago(70)),
+(pg_temp.u(1466), 'built_in', 'pass_on', 'passOnTask', pg_temp.u(321), '{"reason": "Only a person can grant the access."}', '\x1466', 'Only a person can grant the access.', 'done',
+ NULL, NULL, NULL, NULL, pg_temp.ago(60*3 + 30), pg_temp.ago(60*3 + 30));
+
+-- A question of the conversation that was answered.
+INSERT INTO orchestrator_questions (id, message_id, kind, title, body, state, answered_by, created_at, updated_at) VALUES
+(pg_temp.u(1453), pg_temp.u(1202), 'question', 'File small fixes without a question?', 'This would become a rule.', 'answered', pg_temp.u(101),
+ pg_temp.ago(60*4 - 2), pg_temp.ago(60*4 - 14));
+
 INSERT INTO opinion_jobs (id, round_id, kind, number, choice, state, left_out, attempts, result, failure_detail, waiting_since, created_at, updated_at) VALUES
 (pg_temp.u(1311), pg_temp.u(1301), 'opinion', 1, '{"provider": "claude", "model": "opus"}', 'succeeded', NULL, 1, '{"outcome": "opinion", "comment": "I would do it.\n\n- Limit the routes without a sign-in only.\n- Answer `429` with `Retry-After`.\n- One fixed number is enough to start."}', NULL, pg_temp.ago(120), pg_temp.ago(120), pg_temp.ago(100)),
 (pg_temp.u(1312), pg_temp.u(1301), 'opinion', 2, '{"provider": "claude", "model": "sonnet"}', 'succeeded', NULL, 1, '{"outcome": "opinion", "comment": "Do it, but count per address **and** route, and make the number a setting."}', NULL, pg_temp.ago(120), pg_temp.ago(120), pg_temp.ago(100)),
@@ -739,6 +781,10 @@ FROM (VALUES
 -- The orchestrator was on for a while: a failure waited with it.
 INSERT INTO task_stays (task_id, state, step_key, step_status, audience, started_at, ended_at) VALUES
 (pg_temp.u(313), 'needs_attention', 'ci', NULL, 'orchestrator', pg_temp.ago(60*6), pg_temp.ago(60*5));
+
+-- The task the orchestrator passed on waited 25 minutes for a person.
+INSERT INTO task_stays (task_id, state, audience, started_at, ended_at) VALUES
+(pg_temp.u(321), 'needs_attention', 'person', pg_temp.ago(60*3 + 30), pg_temp.ago(60*3 + 5));
 
 -- The history counts from its oldest row, as if the server had recorded it all along.
 UPDATE task_stays SET created_at = (SELECT min(started_at) FROM task_stays);

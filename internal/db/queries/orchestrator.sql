@@ -107,6 +107,7 @@ SET state = @state, detail = COALESCE(sqlc.narg('detail')::text, detail),
     run_id = COALESCE(sqlc.narg('run_id')::uuid, run_id), task_id = COALESCE(sqlc.narg('task_id')::uuid, task_id),
     decided_by = COALESCE(sqlc.narg('decided_by')::uuid, decided_by),
     decided_at = CASE WHEN sqlc.narg('decided_by')::uuid IS NULL THEN decided_at ELSE now() END,
+    answered_at = CASE WHEN state = 'proposed' AND sqlc.narg('decided_by')::uuid IS NOT NULL THEN now() ELSE answered_at END,
     comment = COALESCE(sqlc.narg('comment')::text, comment), rule_id = COALESCE(sqlc.narg('rule_id')::uuid, rule_id),
     updated_at = now()
 WHERE id = @id;

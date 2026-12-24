@@ -2221,7 +2221,8 @@
     "view": {
       "runs": "Läufe",
       "results": "Ergebnisse",
-      "hold-ups": "Engpässe"
+      "hold-ups": "Engpässe",
+      "orchestrator": "Orchestrator"
     },
     "results": {
       "text": "Wie oft Arbeit zurückgeht, was fehlschlägt und was die Wiederholungen kosten. Nur Läufe von Aufgaben zählen, keine Runden früherer Chats und keine Züge des Orchestrators. Zeiten sind in UTC. Ein Prozentwert, ein Median und das langsamste Zehntel brauchen mindestens 10 Fälle.",
@@ -2475,7 +2476,58 @@
       "canceled": "Abgebrochen"
     },
     "utcDays": "Die Tage sind in UTC, weil der Server die Zeitzone {zone} nicht kennt.",
-    "opinions": "Meinungen"
+    "opinions": "Meinungen",
+    "orchestrator": {
+      "text": "Was der Orchestrator in diesem Zeitraum getan hat, über alle Projekte. Diese Ansicht folgt nur dem Zeitraum, nicht dem Projekt, dem Konto und dem Runner.",
+      "notRecorded": "Nicht erfasst",
+      "empty": {
+        "title": "Keine Arbeit des Orchestrators",
+        "text": "In diesem Zeitraum gibt es keinen Zug, keine Entscheidung und keine Antwort. Wähle einen längeren Zeitraum."
+      },
+      "turns": {
+        "title": "Züge und Kosten",
+        "text": "Ein Zug zählt nach der Zeit, zu der er angelegt wurde, mit Tokens und Kosten all seiner Läufe. Eine Sitzung außerhalb meldet keinen Verbrauch.",
+        "caption": "Züge des Orchestrators mit Tokens und Kosten",
+        "kind": "Zug",
+        "sort": "Sortieren",
+        "decide": "Entscheiden",
+        "external": "Sitzung außerhalb",
+        "turns": "Züge",
+        "input": "Eingabe-Tokens",
+        "output": "Ausgabe-Tokens",
+        "cacheRead": "Aus dem Cache",
+        "cacheWrite": "In den Cache",
+        "cost": "Kosten"
+      },
+      "decisions": {
+        "title": "Entscheidungen",
+        "text": "Aktionen zählen nach der Zeit, zu der sie angelegt wurden. Eine zurückgenommene Aktion zählt auch als allein oder angenommen.",
+        "caption": "Entscheidungen nach Art der Aktion",
+        "action": "Art der Aktion",
+        "now": "Befugnis jetzt: {mode}",
+        "alone": "Allein",
+        "accepted": "Angenommen",
+        "passed_on": "Weitergegeben",
+        "declined": "Abgelehnt",
+        "taken_back": "Zurückgenommen",
+        "total": "Gesamt",
+        "change": "Befugnisse ändern"
+      },
+      "answers": {
+        "title": "Deine Zeit bis zur Antwort",
+        "text": "Antworten zählen nach der Zeit, zu der du sie gegeben hast. Das langsamste Zehntel ist die Zeit, die 9 von 10 Antworten nicht überschritten haben.",
+        "caption": "Median und langsamstes Zehntel der Zeit bis zur Antwort",
+        "kind": "Antwort auf",
+        "total": "Alle",
+        "proposals": "Vorschläge",
+        "questions": "Fragen im Chat",
+        "passed_on": "Weitergegebene Aufgaben",
+        "median": "Median",
+        "slowestTenth": "Langsamstes Zehntel ab",
+        "count": "Anzahl",
+        "none": "Keine Antwort"
+      }
+    }
   },
   "dependencies": {
     "title": "Abhängigkeiten",

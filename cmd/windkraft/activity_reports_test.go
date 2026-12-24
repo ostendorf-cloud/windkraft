@@ -47,6 +47,26 @@ func activityAPI(t *testing.T) map[string]string {
 				{From: at, To: at.Add(time.Hour), LeftPercent: left, ResetsAt: &reset},
 				{From: at.Add(time.Hour), To: at.Add(2 * time.Hour), LeftPercent: 29},
 			}}}}}}
+		case "/v1/activity/orchestrator":
+			if req.URL.Query().Has("bucket") {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			tokens, cost := int64(5200), 1.5
+			answer = gen.OrchestratorActivity{
+				Turns: []gen.OrchestratorActivityTurns{
+					{Source: gen.TurnBuiltIn, Stage: gen.StageSort, Turns: 4, Runs: 5, RunsWithUsage: 3, InputTokens: &tokens, CostUsd: &cost},
+					{Source: gen.TurnExternal, Stage: gen.StageDecide, Turns: 2},
+				},
+				Decisions: []gen.OrchestratorActivityDecisions{
+					{Key: gen.KeyTasks, Mode: gen.AuthorityAlone, Alone: 10, TakenBack: 2},
+					{Key: gen.KeyOpinions, Mode: gen.AuthorityAsk, Accepted: 3, Declined: 1},
+				},
+				Answers: gen.OrchestratorActivityAnswers{
+					Total:     gen.ActivityDurations{Count: 4, MedianSeconds: number(540), SlowestTenthSeconds: number(7200)},
+					Proposals: gen.ActivityDurations{Count: 4, MedianSeconds: number(540), SlowestTenthSeconds: number(7200)},
+				},
+			}
 		case "/v1/activity/reading":
 			answer = gen.ActivityReading{Findings: []gen.ActivityFinding{
 				{Key: gen.ActivityFindingKeyLimit, HeldSeconds: number(7200), Share: number(0.5), Account: &account, LeftPercent: &left},
@@ -73,6 +93,8 @@ func TestActivityCommands(t *testing.T) {
 		"activity limits --window week -o json":    {`"left_percent": 30`, `"window": "week"`},
 		"activity reading":                         {"- Tasks waited 2 h at a limit (50% of the held time). The lowest quota was 30% left on the account claude-a."},
 		"activity reading -o json":                 {`"key": "limit"`},
+		"activity orchestrator --range 7d":         {"CACHE WRITE", "built-in", "5200", "$1.50", "outside session", "ACTION", "opinions", "ask", "TOTAL", "SLOWEST TENTH", "Tasks passed on", "9 min", "2 h"},
+		"activity orchestrator -o json":            {`"taken_back": 2`, `"cost_usd": null`},
 		"activity today -o json":                   {`"open": 5`},
 	} {
 		res := run(t, env, "", strings.Fields(args)...)
@@ -88,7 +110,7 @@ func TestActivityCommands(t *testing.T) {
 			t.Errorf("%s: a control character reached the terminal", args)
 		}
 	}
-	for _, args := range []string{"activity tasks --range 1y", "activity resources --project x", "activity reading --range 2h", "activity today --range 24h", "activity limits --range 1y"} {
+	for _, args := range []string{"activity tasks --range 1y", "activity resources --project x", "activity reading --range 2h", "activity today --range 24h", "activity limits --range 1y", "activity orchestrator --range 1y"} {
 		if res := run(t, env, "", strings.Fields(args)...); res.code == 0 {
 			t.Errorf("%s: no error", args)
 		}

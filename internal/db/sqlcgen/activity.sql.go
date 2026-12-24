@@ -159,6 +159,134 @@ func (q *Queries) CountOpenTasks(ctx context.Context, projectID *uuid.UUID) ([]C
 	return items, nil
 }
 
+const countOrchestratorDecisions = `-- name: CountOrchestratorDecisions :many
+SELECT key,
+       count(*) FILTER (WHERE state IN ('done', 'taken_back') AND answered_at IS NULL AND operation <> 'passOnTask') AS alone,
+       count(*) FILTER (WHERE state IN ('done', 'taken_back') AND answered_at IS NOT NULL) AS accepted,
+       count(*) FILTER (WHERE state = 'done' AND operation = 'passOnTask') AS passed_on,
+       count(*) FILTER (WHERE state = 'declined') AS declined,
+       count(*) FILTER (WHERE state = 'taken_back') AS taken_back
+FROM orchestrator_log
+WHERE created_at >= $1::timestamptz AND created_at < $2::timestamptz
+GROUP BY key
+ORDER BY key
+LIMIT 100
+`
+
+type CountOrchestratorDecisionsParams struct {
+	RangeStart time.Time
+	RangeEnd   time.Time
+}
+
+type CountOrchestratorDecisionsRow struct {
+	Key       string
+	Alone     int64
+	Accepted  int64
+	PassedOn  int64
+	Declined  int64
+	TakenBack int64
+}
+
+// The decisions on the entries of the log created in a half open range, by row
+// of the authority. An entry with answered_at was a proposal. An open proposal,
+// a refused and a failed entry count nowhere.
+func (q *Queries) CountOrchestratorDecisions(ctx context.Context, arg CountOrchestratorDecisionsParams) ([]CountOrchestratorDecisionsRow, error) {
+	rows, err := q.db.Query(ctx, countOrchestratorDecisions, arg.RangeStart, arg.RangeEnd)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountOrchestratorDecisionsRow{}
+	for rows.Next() {
+		var i CountOrchestratorDecisionsRow
+		if err := rows.Scan(
+			&i.Key,
+			&i.Alone,
+			&i.Accepted,
+			&i.PassedOn,
+			&i.Declined,
+			&i.TakenBack,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const countOrchestratorTurnUsage = `-- name: CountOrchestratorTurnUsage :many
+SELECT t.source, t.stage, count(DISTINCT t.id) AS turns, count(r.id) AS runs,
+       count(r.usage_requests) AS runs_with_usage, count(r.usage_cost_micros) AS runs_with_cost,
+       COALESCE(sum(r.usage_input_tokens), 0)::bigint AS input_tokens,
+       COALESCE(sum(r.usage_output_tokens), 0)::bigint AS output_tokens,
+       COALESCE(sum(r.usage_cache_read_tokens), 0)::bigint AS cache_read_tokens,
+       COALESCE(sum(r.usage_cache_creation_tokens), 0)::bigint AS cache_creation_tokens,
+       COALESCE(sum(r.usage_cost_micros), 0)::bigint AS cost_micros
+FROM orchestrator_turns t
+LEFT JOIN sessions s ON s.orchestrator_turn_id = t.id
+LEFT JOIN runs r ON r.session_id = s.id
+WHERE t.created_at >= $1::timestamptz AND t.created_at < $2::timestamptz
+GROUP BY t.source, t.stage
+ORDER BY t.source, t.stage
+LIMIT 10
+`
+
+type CountOrchestratorTurnUsageParams struct {
+	RangeStart time.Time
+	RangeEnd   time.Time
+}
+
+type CountOrchestratorTurnUsageRow struct {
+	Source              string
+	Stage               string
+	Turns               int64
+	Runs                int64
+	RunsWithUsage       int64
+	RunsWithCost        int64
+	InputTokens         int64
+	OutputTokens        int64
+	CacheReadTokens     int64
+	CacheCreationTokens int64
+	CostMicros          int64
+}
+
+// The turns of the orchestrator created in a half open range, by source and
+// stage, with the sums of all their runs, also of a run that ended later.
+func (q *Queries) CountOrchestratorTurnUsage(ctx context.Context, arg CountOrchestratorTurnUsageParams) ([]CountOrchestratorTurnUsageRow, error) {
+	rows, err := q.db.Query(ctx, countOrchestratorTurnUsage, arg.RangeStart, arg.RangeEnd)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountOrchestratorTurnUsageRow{}
+	for rows.Next() {
+		var i CountOrchestratorTurnUsageRow
+		if err := rows.Scan(
+			&i.Source,
+			&i.Stage,
+			&i.Turns,
+			&i.Runs,
+			&i.RunsWithUsage,
+			&i.RunsWithCost,
+			&i.InputTokens,
+			&i.OutputTokens,
+			&i.CacheReadTokens,
+			&i.CacheCreationTokens,
+			&i.CostMicros,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countRunEndings = `-- name: CountRunEndings :many
 SELECT
     date_bin($1::interval, r.ended_at, $2::timestamptz)::timestamptz AS bucket_start,
@@ -405,6 +533,67 @@ func (q *Queries) ListLimitReadings(ctx context.Context, arg ListLimitReadingsPa
 			&i.FirstObservedAt,
 			&i.LastObservedAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOrchestratorAnswerTimes = `-- name: ListOrchestratorAnswerTimes :many
+SELECT a.kind::text AS kind, a.seconds::double precision AS seconds
+FROM (
+    SELECT 'proposal' AS kind, extract(epoch FROM l.answered_at - l.created_at) AS seconds
+    FROM orchestrator_log l
+    WHERE l.answered_at >= $1::timestamptz AND l.answered_at < $2::timestamptz
+    UNION ALL
+    SELECT 'question', extract(epoch FROM q.updated_at - q.created_at)
+    FROM orchestrator_questions q
+    WHERE q.state = 'answered'
+      AND q.updated_at >= $1::timestamptz AND q.updated_at < $2::timestamptz
+    UNION ALL
+    SELECT 'passed_on', extract(epoch FROM s.ended_at - s.started_at)
+    FROM task_stays s
+    WHERE s.audience = 'person'
+      AND s.ended_at >= $1::timestamptz AND s.ended_at < $2::timestamptz
+      AND EXISTS (
+          SELECT 1 FROM orchestrator_log l
+          WHERE l.task_id = s.task_id AND l.created_at = s.started_at
+            AND l.operation = 'passOnTask' AND l.state = 'done')
+      AND NOT EXISTS (
+          SELECT 1 FROM orchestrator_question_effects f
+          WHERE f.task_id = s.task_id AND f.state = 'applied' AND f.updated_at = s.ended_at)
+) a
+ORDER BY a.seconds, a.kind
+`
+
+type ListOrchestratorAnswerTimesParams struct {
+	RangeStart time.Time
+	RangeEnd   time.Time
+}
+
+type ListOrchestratorAnswerTimesRow struct {
+	Kind    string
+	Seconds float64
+}
+
+// The answers a person gave in a half open range, with how long each took. A
+// task passed on is the stay its entry opened, both written in one transaction.
+// When a picked option of a question answered the task, the answer to the
+// question is the one case. Shortest first.
+func (q *Queries) ListOrchestratorAnswerTimes(ctx context.Context, arg ListOrchestratorAnswerTimesParams) ([]ListOrchestratorAnswerTimesRow, error) {
+	rows, err := q.db.Query(ctx, listOrchestratorAnswerTimes, arg.RangeStart, arg.RangeEnd)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOrchestratorAnswerTimesRow{}
+	for rows.Next() {
+		var i ListOrchestratorAnswerTimesRow
+		if err := rows.Scan(&i.Kind, &i.Seconds); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

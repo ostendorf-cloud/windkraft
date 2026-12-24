@@ -2993,6 +2993,51 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ActivityReading" }
         default: { $ref: "#/components/responses/Problem" }
+  /activity/orchestrator:
+    get:
+      tags: [activity]
+      operationId: getOrchestratorActivity
+      summary: Report what the orchestrator does and costs
+      description: |
+        The turns of the orchestrator with their tokens and cost, its decisions per row of the authority and
+        the time a person took to answer, over the whole installation. The range is half open, `from` up to
+        but not including `to`. Turns and decisions go by the time the turn or the entry of the log was
+        created, answers by the time of the answer.
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          required: true
+          description: The end of the range, exclusive.
+          schema: { type: string, format: date-time }
+      responses:
+        "200":
+          description: The report.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OrchestratorActivity" }
+              example:
+                from: "2026-12-01T00:00:00Z"
+                to: "2026-12-08T00:00:00Z"
+                turns:
+                  - { source: built_in, stage: sort, turns: 12, runs: 13, runs_with_usage: 13, input_tokens: 52000, output_tokens: 6100, cache_read_tokens: 310000, cache_creation_tokens: 22000, cost_usd: 0.84 }
+                  - { source: built_in, stage: decide, turns: 7, runs: 7, runs_with_usage: 7, input_tokens: 41000, output_tokens: 9800, cache_read_tokens: 520000, cache_creation_tokens: 31000, cost_usd: 2.1 }
+                  - { source: external, stage: decide, turns: 2, runs: 0, runs_with_usage: 0, input_tokens: null, output_tokens: null, cache_read_tokens: null, cache_creation_tokens: null, cost_usd: null }
+                decisions:
+                  - { key: tasks, mode: alone, alone: 10, accepted: 0, passed_on: 0, declined: 0, taken_back: 2 }
+                answers:
+                  total: { count: 3, median_seconds: 540, slowest_tenth_seconds: 3600 }
+                  proposals: { count: 1, median_seconds: 540, slowest_tenth_seconds: 540 }
+                  questions: { count: 1, median_seconds: 120, slowest_tenth_seconds: 120 }
+                  passed_on: { count: 1, median_seconds: 3600, slowest_tenth_seconds: 3600 }
+        default: { $ref: "#/components/responses/Problem" }
   /settings:
     get:
       tags: [scheduler]
@@ -8096,6 +8141,77 @@ components:
         account: { type: string }
         window: { type: string }
         left_percent: { type: integer }
+    OrchestratorActivity:
+      type: object
+      required: [from, to, turns, decisions, answers]
+      properties:
+        from: { type: string, format: date-time }
+        to: { type: string, format: date-time }
+        turns:
+          type: array
+          description: |
+            Always three items, `built_in`/`sort`, `built_in`/`decide` and `external`/`decide`.
+          items: { $ref: "#/components/schemas/OrchestratorActivityTurns" }
+        decisions:
+          type: array
+          description: |
+            One item for every row of the authority, in its order. All five numbers go by the time the entry of
+            the log was created, so a later take back changes the number of the range in which the action
+            happened. Refused and failed entries and open proposals are in none of them.
+          items: { $ref: "#/components/schemas/OrchestratorActivityDecisions" }
+        answers: { $ref: "#/components/schemas/OrchestratorActivityAnswers" }
+    OrchestratorActivityTurns:
+      type: object
+      required: [source, stage, turns, runs, runs_with_usage, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, cost_usd]
+      properties:
+        source: { $ref: "#/components/schemas/OrchestratorTurnSource" }
+        stage: { $ref: "#/components/schemas/OrchestratorTurnStage" }
+        turns: { type: integer, format: int64, description: "The turns created in the range, in every state. A repeated attempt is not a second turn." }
+        runs: { type: integer, format: int64, description: "The runs of these turns, also those that ended after the range." }
+        runs_with_usage: { type: integer, format: int64, description: "The runs that reported usage. With 0, the tokens and the cost are null." }
+        input_tokens: { type: integer, format: int64, nullable: true }
+        output_tokens: { type: integer, format: int64, nullable: true }
+        cache_read_tokens: { type: integer, format: int64, nullable: true }
+        cache_creation_tokens: { type: integer, format: int64, nullable: true }
+        cost_usd: { type: number, format: double, nullable: true, description: "At list price. Null when no run reported a cost." }
+    OrchestratorActivityDecisions:
+      type: object
+      required: [key, mode, alone, accepted, passed_on, declined, taken_back]
+      properties:
+        key: { $ref: "#/components/schemas/OrchestratorKey" }
+        mode:
+          allOf:
+            - { $ref: "#/components/schemas/OrchestratorAuthorityMode" }
+          description: The mode of the row now.
+        alone: { type: integer, format: int64, description: "Done or taken back, and never a proposal. Passing a task on is left out." }
+        accepted: { type: integer, format: int64, description: "Proposals a person accepted, done or taken back." }
+        passed_on: { type: integer, format: int64, description: "Tasks passed on to a person. Setting the level of a task counts as alone." }
+        declined: { type: integer, format: int64, description: "Proposals a person declined." }
+        taken_back: { type: integer, format: int64, description: "Actions a person took back. Each one is also in alone or accepted." }
+    OrchestratorActivityAnswers:
+      type: object
+      description: |
+        How long a person took to answer, for the answers given in the range.
+      required: [total, proposals, questions, passed_on]
+      properties:
+        total:
+          allOf:
+            - { $ref: "#/components/schemas/ActivityDurations" }
+          description: All cases of the three kinds together.
+        proposals:
+          allOf:
+            - { $ref: "#/components/schemas/ActivityDurations" }
+          description: From the proposal to the first decision, accepted or declined.
+        questions:
+          allOf:
+            - { $ref: "#/components/schemas/ActivityDurations" }
+          description: Answered questions and cards of the conversation, from asked to answered. Closed ones do not count.
+        passed_on:
+          allOf:
+            - { $ref: "#/components/schemas/ActivityDurations" }
+          description: |
+            Tasks passed on to a person, for as long as they waited for the person. A task that a picked option of a
+            question answered counts only as that question. They reach back only as far as the usage retention.
     ActivityReading:
       type: object
       required: [from, to, recorded_from, findings]

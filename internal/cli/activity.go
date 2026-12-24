@@ -201,6 +201,19 @@ func (c *Client) ActivityReading(ctx context.Context, rangeName string, now time
 	return out, err
 }
 
+// OrchestratorActivity reports the turns of the orchestrator, its decisions and
+// the time a person took to answer. The report takes the range.
+func (c *Client) OrchestratorActivity(ctx context.Context, rangeName string, now time.Time) (gen.OrchestratorActivity, error) {
+	var out gen.OrchestratorActivity
+	q, err := c.runQuery(ctx, RunReport{Range: rangeName}, now)
+	if err != nil {
+		return out, err
+	}
+	q.Del("bucket")
+	err = c.do(ctx, http.MethodGet, "/activity/orchestrator", q, nil, &out)
+	return out, err
+}
+
 func zoneName(zone string) string {
 	if strings.TrimSpace(zone) == "" {
 		return "UTC"

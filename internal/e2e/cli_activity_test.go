@@ -43,6 +43,9 @@ func TestATokenReadsTheActivity(t *testing.T) {
 	if got, err := c.LimitActivity(t.Context(), windkraftcli.RunReport{Range: "7d"}, "week", now); err != nil || got.Accounts == nil {
 		t.Errorf("LimitActivity = %+v, %v", got, err)
 	}
+	if got, err := c.OrchestratorActivity(t.Context(), "", now); err != nil || len(got.Turns) != 3 || len(got.Decisions) == 0 {
+		t.Errorf("OrchestratorActivity = %+v, %v", got, err)
+	}
 	if got, err := c.ActivityReading(t.Context(), "", now); err != nil || len(windkraftcli.FindingSentences(got.Findings)) == 0 {
 		t.Errorf("ActivityReading = %+v, %v", got, err)
 	}
