@@ -414,18 +414,22 @@ func TestOpinionModelsThatCannotRunAreLeftOut(t *testing.T) {
 
 func TestOpinionWaitsForASlotAndARunnerForTwoHours(t *testing.T) {
 	t.Parallel()
-	for name, block := range map[string]func(e *opinionEnv){
-		"a busy slot": func(e *opinionEnv) {
+	for name, c := range map[string]struct {
+		block func(e *opinionEnv)
+		want  gen.OpinionLeftOut
+	}{
+		"a busy slot": {want: gen.OpinionLeftOutNoRunner, block: func(e *opinionEnv) {
 			e.exec(`WITH s AS (INSERT INTO sessions (task_id, step_key, step_name, runner_id, account, agent_type, model)
 					VALUES ($1, 'x', 'X', $2, 'personal', 'claude', '') RETURNING id)
 				INSERT INTO runs (session_id, attempt, state, started_at) SELECT id, 1, 'running', now() FROM s`, e.task.Id, e.runner)
-		},
-		"a disconnected runner": func(e *opinionEnv) { e.hub.disconnect(e.runner) },
+		}},
+		"a disconnected runner": {want: gen.OpinionLeftOutNoRunner, block: func(e *opinionEnv) { e.hub.disconnect(e.runner) }},
+		"a paused runner":       {want: gen.OpinionLeftOutRunnerPaused, block: func(e *opinionEnv) { e.switchRunner(e.runner, false) }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			e := newOpinionEnv(t, 1)
-			block(e)
+			c.block(e)
 			e.askModels("alpha", "beta")
 			e.runs(0)
 			e.clock.Advance(2*time.Hour - time.Minute)
@@ -436,7 +440,7 @@ func TestOpinionWaitsForASlotAndARunnerForTwoHours(t *testing.T) {
 			e.clock.Advance(2 * time.Minute)
 			e.runs(0)
 			got := e.round()
-			if got.State != gen.OpinionRoundStateFailed || got.Opinions[0].LeftOut == nil || *got.Opinions[0].LeftOut != gen.OpinionLeftOutNoRunner {
+			if got.State != gen.OpinionRoundStateFailed || got.Opinions[0].LeftOut == nil || *got.Opinions[0].LeftOut != c.want {
 				t.Fatalf("round = %+v", got)
 			}
 		})
@@ -454,6 +458,171 @@ func TestOpinionSummaryWaitsForAnAccountAtItsLimit(t *testing.T) {
 	}
 	e.clock.Advance(61 * time.Minute)
 	e.runs(1)
+}
+
+func TestOpinionSummaryWaitsForAPausedRunner(t *testing.T) {
+	t.Parallel()
+	e := newOpinionEnv(t, 4)
+	e.opinions()
+	e.switchRunner(e.runner, false)
+	e.runs(0)
+	if got := e.round(); got.State != gen.OpinionRoundStateRunning || got.SummaryRuns[0].State != gen.OpinionRunStatePending {
+		t.Fatalf("round = %+v", got)
+	}
+	e.resumeRunner(e.runner)
+	if s := e.runs(1)[0]; s.StepKey != "opinion_summary" {
+		t.Errorf("start = %s", s.StepKey)
+	}
+}
+
+func TestOpinionSummaryIsLeftOutAfterAPauseOfTwoHours(t *testing.T) {
+	t.Parallel()
+	e := newOpinionEnv(t, 4)
+	e.opinions()
+	e.switchRunner(e.runner, false)
+	e.runs(0)
+	e.clock.Advance(2*time.Hour - time.Minute)
+	e.runs(0)
+	if got := e.round(); got.State != gen.OpinionRoundStateRunning || got.SummaryRuns[0].State != gen.OpinionRunStatePending {
+		t.Fatalf("round before the 2 hours end = %+v", got)
+	}
+	e.clock.Advance(2 * time.Minute)
+	e.runs(0)
+	got := e.round()
+	if s := got.SummaryRuns[0]; got.State != gen.OpinionRoundStateFailed || s.State != gen.OpinionRunStateLeftOut ||
+		s.LeftOut == nil || *s.LeftOut != gen.OpinionLeftOutRunnerPaused {
+		t.Fatalf("round = %+v", got)
+	}
+	want := "The summary is missing. It waited for 2 hours, and only a paused runner has an account that could run it."
+	if got.FailureDetail == nil || *got.FailureDetail != want {
+		t.Errorf("failure detail = %v", got.FailureDetail)
+	}
+}
+
+func TestOpinionReactionsAndRecommendationWaitForAPausedRunner(t *testing.T) {
+	t.Parallel()
+	e := newOpinionEnv(t, 4)
+	e.opinions()
+	e.finishRun(e.runs(1)[0].RunID, summary(true))
+	// The resumed runner has 1 slot, so 1 run starts per pass.
+	pauseAndResume := func(stage gen.OpinionStage) engine.RunStart {
+		t.Helper()
+		e.switchRunner(e.runner, false)
+		e.runs(0)
+		if got := e.round(); got.State != gen.OpinionRoundStateRunning || got.Stage != stage {
+			t.Fatalf("round = %+v", got)
+		}
+		e.resumeRunner(e.runner)
+		return e.runs(1)[0]
+	}
+	first := pauseAndResume(gen.OpinionStageReactions)
+	e.finishRun(first.RunID, reactions("disagree", "agree"))
+	e.finishRun(e.runs(1)[0].RunID, reactions("open", "agree"))
+	if last := pauseAndResume(gen.OpinionStageRecommendation); last.StepKey != "opinion_recommendation" {
+		t.Errorf("start = %s", last.StepKey)
+	}
+}
+
+func TestOpinionWaitForAPausedRunnerBesideOtherRunners(t *testing.T) {
+	t.Parallel()
+	// The models name the account of the runner r1, which is paused.
+	ask := func(e *opinionEnv) {
+		e.t.Helper()
+		models := modelChoices("alpha", "beta")
+		for _, m := range models {
+			m["account"] = "personal"
+		}
+		e.ask(map[string]any{"models": models})
+	}
+	// leftOutAfterTwoHours ticks until just before the 2 hours end, then past them.
+	leftOutAfterTwoHours := func(e *opinionEnv, want gen.OpinionLeftOut) {
+		e.t.Helper()
+		e.runs(0)
+		e.clock.Advance(2*time.Hour - time.Minute)
+		e.runs(0)
+		if o := e.round().Opinions[0]; o.State != gen.OpinionRunStatePending {
+			e.t.Fatalf("opinion before the 2 hours end = %+v", o)
+		}
+		e.clock.Advance(2 * time.Minute)
+		e.runs(0)
+		for _, o := range e.round().Opinions {
+			if o.LeftOut == nil || *o.LeftOut != want {
+				e.t.Errorf("opinion = %+v", o)
+			}
+		}
+	}
+	t.Run("one without a fitting account", func(t *testing.T) {
+		t.Parallel()
+		e := newOpinionEnv(t, 4)
+		e.runnerOf("r2", "other", 4, true)
+		e.switchRunner(e.runner, false)
+		ask(e)
+		leftOutAfterTwoHours(e, gen.OpinionLeftOutRunnerPaused)
+	})
+	t.Run("one with a fitting account that is offline", func(t *testing.T) {
+		t.Parallel()
+		e := newOpinionEnv(t, 4)
+		e.runnerOf("r2", "personal", 4, false)
+		e.switchRunner(e.runner, false)
+		ask(e)
+		leftOutAfterTwoHours(e, gen.OpinionLeftOutNoRunner)
+	})
+	t.Run("one whose account is at a limit", func(t *testing.T) {
+		t.Parallel()
+		e := newOpinionEnv(t, 4)
+		e.runnerOf("r2", "other", 4, true)
+		e.exec("INSERT INTO limit_pauses (account, agent_type, paused_until) VALUES ('other', 'claude', $1)", e.clock.Now().Add(3*time.Hour))
+		e.switchRunner(e.runner, false)
+		e.askModels("alpha", "beta")
+		e.runs(0)
+		if o := e.round().Opinions[0]; o.State != gen.OpinionRunStatePending {
+			t.Fatalf("opinion = %+v", o)
+		}
+		e.resumeRunner(e.runner)
+		if s := e.runs(1)[0]; s.Account != "personal" {
+			t.Errorf("the run is on %q", s.Account)
+		}
+	})
+}
+
+func TestOpinionDoesNotWaitForAPausedRunnerThatCannotRunIt(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		setup  func(e *opinionEnv)
+		models []map[string]any
+		want   gen.OpinionLeftOut
+		detail string
+	}{
+		"no account fits": {
+			models: []map[string]any{{"provider": "codex"}, {"provider": "codex", "model": "x"}},
+			want:   gen.OpinionLeftOutNoAccount,
+			detail: "No runner of the project has an account that may run it.",
+		},
+		"the account is at a limit": {
+			setup: func(e *opinionEnv) {
+				e.exec("INSERT INTO limit_pauses (account, agent_type, paused_until) VALUES ('personal', 'claude', $1)", e.clock.Now().Add(time.Hour))
+			},
+			models: modelChoices("alpha", "beta"),
+			want:   gen.OpinionLeftOutLimit,
+			detail: "The accounts that may run it are at a limit.",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newOpinionEnv(t, 4)
+			e.switchRunner(e.runner, false)
+			e.ask(map[string]any{"models": c.models})
+			if c.setup != nil {
+				c.setup(e)
+			}
+			e.runs(0)
+			for _, o := range e.round().Opinions {
+				if o.LeftOut == nil || *o.LeftOut != c.want || o.Detail == nil || *o.Detail != c.detail {
+					t.Errorf("opinion = %+v", o)
+				}
+			}
+		})
+	}
 }
 
 // A run that is refused or hits a limit gives its attempt back and repeats. The

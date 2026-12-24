@@ -5032,11 +5032,12 @@ export interface components {
         OpinionRunState: "pending" | "running" | "succeeded" | "failed" | "left_out";
         /**
          * @description Why a model has no run. `limit`: its accounts are at a limit, spent their budget or are below their
-         *     reserve. `no_account`: no enabled runner of the project has an account that may run it. `no_runner`: it
-         *     waited for 2 hours. `failed`: the run failed. `stopped`: a person stopped the run.
+         *     reserve. `no_account`: no runner of the project has an account that may run it. `no_runner`: it
+         *     waited for 2 hours. `runner_paused`: it waited for 2 hours, and only a paused runner has an account
+         *     that could run it. `failed`: the run failed. `stopped`: a person stopped the run.
          * @enum {string}
          */
-        OpinionLeftOut: "limit" | "no_account" | "no_runner" | "failed" | "stopped";
+        OpinionLeftOut: "limit" | "no_account" | "no_runner" | "runner_paused" | "failed" | "stopped";
         /** @enum {string} */
         OpinionReactionKind: "agree" | "disagree" | "open";
         OpinionRoundRequest: {

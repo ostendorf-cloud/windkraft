@@ -1035,11 +1035,12 @@ func (e NotificationWebhookPayloadReason) Valid() bool {
 
 // Defines values for OpinionLeftOut.
 const (
-	OpinionLeftOutFailed    OpinionLeftOut = "failed"
-	OpinionLeftOutLimit     OpinionLeftOut = "limit"
-	OpinionLeftOutNoAccount OpinionLeftOut = "no_account"
-	OpinionLeftOutNoRunner  OpinionLeftOut = "no_runner"
-	OpinionLeftOutStopped   OpinionLeftOut = "stopped"
+	OpinionLeftOutFailed       OpinionLeftOut = "failed"
+	OpinionLeftOutLimit        OpinionLeftOut = "limit"
+	OpinionLeftOutNoAccount    OpinionLeftOut = "no_account"
+	OpinionLeftOutNoRunner     OpinionLeftOut = "no_runner"
+	OpinionLeftOutRunnerPaused OpinionLeftOut = "runner_paused"
+	OpinionLeftOutStopped      OpinionLeftOut = "stopped"
 )
 
 // Valid indicates whether the value is a known member of the OpinionLeftOut enum.
@@ -1052,6 +1053,8 @@ func (e OpinionLeftOut) Valid() bool {
 	case OpinionLeftOutNoAccount:
 		return true
 	case OpinionLeftOutNoRunner:
+		return true
+	case OpinionLeftOutRunnerPaused:
 		return true
 	case OpinionLeftOutStopped:
 		return true
@@ -4727,8 +4730,9 @@ type OpinionDisputedPoint struct {
 }
 
 // OpinionLeftOut Why a model has no run. `limit`: its accounts are at a limit, spent their budget or are below their
-// reserve. `no_account`: no enabled runner of the project has an account that may run it. `no_runner`: it
-// waited for 2 hours. `failed`: the run failed. `stopped`: a person stopped the run.
+// reserve. `no_account`: no runner of the project has an account that may run it. `no_runner`: it
+// waited for 2 hours. `runner_paused`: it waited for 2 hours, and only a paused runner has an account
+// that could run it. `failed`: the run failed. `stopped`: a person stopped the run.
 type OpinionLeftOut string
 
 // OpinionPosition defines model for OpinionPosition.

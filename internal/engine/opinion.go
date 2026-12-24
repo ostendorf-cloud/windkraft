@@ -30,7 +30,8 @@ import (
 const (
 	// opinionTimeout is how long one run of a round may run.
 	opinionTimeout = 1800
-	// opinionWait is how long a job waits for a runner before it is left out.
+	// opinionWait is how long a job waits for a runner before it is left out. A
+	// paused runner is waited for like a busy or an offline one.
 	opinionWait = 2 * time.Hour
 	// MinOpinionModels and MaxOpinionModels bound the models of a round.
 	MinOpinionModels = 2
@@ -54,11 +55,12 @@ const (
 	jobFailed    = "failed"
 	jobLeftOut   = "left_out"
 
-	leftOutLimit     = "limit"
-	leftOutNoAccount = "no_account"
-	leftOutNoRunner  = "no_runner"
-	leftOutFailed    = "failed"
-	leftOutStopped   = "stopped"
+	leftOutLimit        = "limit"
+	leftOutNoAccount    = "no_account"
+	leftOutNoRunner     = "no_runner"
+	leftOutRunnerPaused = "runner_paused"
+	leftOutFailed       = "failed"
+	leftOutStopped      = "stopped"
 )
 
 // opinionSteps are the step key and the step name of the session of each kind of
@@ -242,7 +244,9 @@ func (t *tick) placeOpinion(ctx context.Context, q *sqlcgen.Queries, row sqlcgen
 		}
 		t.private[row.ProjectID] = private
 	}
-	runners, err := t.candidates(ctx, q, row.ProjectID, func(r *runnerState) bool { return r.enabled })
+	// Paused runners too: a run waits for one that could take it. optionsOn
+	// starts nothing on it.
+	runners, err := t.candidates(ctx, q, row.ProjectID, nil)
 	if err != nil {
 		return err
 	}
@@ -257,10 +261,15 @@ func (t *tick) placeOpinion(ctx context.Context, q *sqlcgen.Queries, row sqlcgen
 	}
 	switch reason := t.leftOutReason(p, runners); {
 	case reason == leftOutNoAccount:
-		return t.s.leaveOut(ctx, job.ID, reason, "No enabled runner of the project has an account that may run it.")
+		return t.s.leaveOut(ctx, job.ID, reason, "No runner of the project has an account that may run it.")
 	case reason == leftOutLimit && !strongJob(job.Kind):
 		return t.s.leaveOut(ctx, job.ID, reason, "The accounts that may run it are at a limit.")
 	case t.now.Sub(job.WaitingSince) >= opinionWait:
+		// The pause is named only when it alone held the run.
+		enabled := slices.DeleteFunc(slices.Clone(runners), func(r *runnerState) bool { return !r.enabled })
+		if reason == "" && t.leftOutReason(p, enabled) != "" {
+			return t.s.leaveOut(ctx, job.ID, leftOutRunnerPaused, "It waited for 2 hours, and only a paused runner has an account that could run it.")
+		}
 		return t.s.leaveOut(ctx, job.ID, leftOutNoRunner, "No runner could take it for 2 hours.")
 	}
 	return nil
@@ -268,7 +277,7 @@ func (t *tick) placeOpinion(ctx context.Context, q *sqlcgen.Queries, row sqlcgen
 
 // leftOutReason says why no runner can run the choice: limit or no_account. It
 // is empty while an account may run it, so that only a slot or a runner that is
-// away or not ready is missing.
+// paused, away or not ready is missing.
 func (t *tick) leftOutReason(p *placement, runners []*runnerState) string {
 	limited := false
 	for _, r := range runners {

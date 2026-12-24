@@ -133,6 +133,30 @@ test('a failed round names the reason and older rounds are folded', async ({ pag
   await expect(section.getByTestId('opinion-decision').last()).toBeVisible()
 })
 
+test('a summary that waited for a paused runner names the pause in both languages', async ({ page }) => {
+  await answer(page, [
+    round({
+      state: 'failed',
+      stage: 'summary',
+      summary_runs: [
+        {
+          kind: 'summary',
+          state: 'left_out',
+          left_out: 'runner_paused',
+          detail: null,
+          session_id: null,
+          cost_usd: null,
+        },
+      ],
+    }),
+  ])
+  await page.goto(`/en-US/tasks/${taskId(1)}`)
+  const section = page.getByTestId('task-opinions')
+  await expect(section).toContainText('The runner that could run it is paused.')
+  await page.goto(`/de-DE/tasks/${taskId(1)}`)
+  await expect(section).toContainText('Der Runner, der es ausführen könnte, ist pausiert.')
+})
+
 test('long model names stay inside their rows at phone width, in German and dark', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 })
   await page.emulateMedia({ colorScheme: 'dark' })
