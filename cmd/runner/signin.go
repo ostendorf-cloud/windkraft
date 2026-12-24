@@ -37,7 +37,7 @@ func (a *app) signIn(cmd *cobra.Command, args []string) error {
 	if !accounts.Supported(agentType) {
 		return a.fail(fmt.Errorf("sign-in works for claude and codex, not %q", args[0]))
 	}
-	file, err := a.file()
+	file, err := a.file(cmd)
 	if err != nil {
 		return a.fail(err)
 	}

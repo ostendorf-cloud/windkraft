@@ -14,7 +14,6 @@ import (
 	"os/signal"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 
@@ -148,16 +147,8 @@ func (a *app) command() *cobra.Command {
 	return root
 }
 
-func (a *app) file() (config.File, error) {
-	path := a.configFile
-	if path == "" {
-		path, _ = a.lookup(config.Prefix + "CONFIG")
-	}
-	a.flags.ConfigFile = path
-	return config.LoadFile(path)
-}
-
-func (a *app) run(cmd *cobra.Command, _ []string) error {
+// file reads the config file and takes over the flags that are true or false, which count only when given.
+func (a *app) file(cmd *cobra.Command) (config.File, error) {
 	if cmd.Flags().Changed("allow-merge-without-checks") {
 		a.flags.AllowMergeWithoutChecks = &a.mergeWithoutChecks
 	}
@@ -170,7 +161,16 @@ func (a *app) run(cmd *cobra.Command, _ []string) error {
 	if cmd.Flags().Changed("allow-without-boundary") {
 		a.flags.AllowWithoutBoundary = &a.withoutBoundary
 	}
-	file, err := a.file()
+	path := a.configFile
+	if path == "" {
+		path, _ = a.lookup(config.Prefix + "CONFIG")
+	}
+	a.flags.ConfigFile = path
+	return config.LoadFile(path)
+}
+
+func (a *app) run(cmd *cobra.Command, _ []string) error {
+	file, err := a.file(cmd)
 	if err != nil {
 		return a.fail(err)
 	}
@@ -194,7 +194,7 @@ func (a *app) run(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return a.fail(err)
 	}
-	adapters := adaptersFor(config.Binaries{Claude: cfg.ClaudeBinary, Codex: cfg.CodexBinary, OpenCode: cfg.OpenCodeBinary, Antigravity: cfg.AntigravityBinary})
+	adapters := adaptersFor(cfg.Binaries())
 	for i, ad := range adapters {
 		if claude, ok := ad.(agent.Claude); ok {
 			claude.StatusLineCommand, claude.StatusLineFile = statusLineFor(cfg.WorkDir)
@@ -251,34 +251,24 @@ func (a *app) check(cmd *cobra.Command, _ []string) error {
 	if err := keepProgramVersions(); err != nil {
 		return a.fail(err)
 	}
-	file, err := a.file()
+	file, err := a.file(cmd)
 	if err != nil {
 		return a.fail(err)
 	}
-	binaries := config.ResolveBinaries(a.flags, file, a.lookup)
-	adapters := adaptersFor(binaries)
-	required, err := config.RequiredPlugins(a.flags, file, a.lookup)
-	if err != nil {
-		return a.fail(err)
+	// The same reading as in run. The host is checked also with a wrong setting, so that one call names everything.
+	cfg, missing, wrong := config.Read(a.flags, file, a.lookup)
+	adapters := adaptersFor(cfg.Binaries())
+	smoke := smokeSettings{
+		workDir: cfg.WorkDir, agentEnv: cfg.AgentEnv, signedInOnly: a.signedInOnly,
+		allowWithoutBoundary: cfg.AllowWithoutBoundary, readPaths: cfg.BoundaryReadPaths, secretFiles: cfg.SecretFiles,
 	}
-	smoke := smokeSettings{signedInOnly: a.signedInOnly}
-	if smoke.workDir, err = config.ResolveWorkDir(a.flags, file, a.lookup); err != nil {
-		return a.fail(err)
-	}
-	if smoke.agentEnv, err = config.AgentEnv(a.flags, file, a.lookup); err != nil {
-		return a.fail(err)
-	}
-	if smoke.readPaths, smoke.secretFiles, err = config.BoxPaths(a.flags, file, a.lookup, smoke.workDir); err != nil {
-		return a.fail(err)
-	}
-	if cmd.Flags().Changed("allow-without-boundary") {
-		a.flags.AllowWithoutBoundary = &a.withoutBoundary
-	}
-	smoke.allowWithoutBoundary = a.allowsWithoutBoundary(file)
-	pre := preflight{required: required, exec: checks.OSExec(os.TempDir())}
+	pre := preflight{required: cfg.RequiredPlugins, exec: checks.OSExec(os.TempDir())}
 	types, problems := runner.Probe(cmd.Context(), adapters, func(ctx context.Context) []string {
 		return append(host.Problems(ctx, pre.exec), pre.preflightProblems(ctx, adapters)...)
 	})
+	for _, err := range wrong {
+		problems = append(problems, err.Error())
+	}
 	for _, t := range types {
 		_, _ = fmt.Fprintf(a.stdout, "found agent type %s\n", t)
 	}
@@ -288,7 +278,10 @@ func (a *app) check(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return a.fail(err)
 	}
-	boxProblems, boxWarnings := a.checkBoundary(cmd.Context(), file)
+	boxProblems, boxWarnings := a.checkBoundary(cmd.Context(), cfg.AllowWithoutBoundary)
+	for _, err := range missing {
+		warnings = append(warnings, err.Error())
+	}
 	warnings = append(warnings, boxWarnings...)
 	problems = slices.DeleteFunc(problems, func(p string) bool {
 		if strings.HasPrefix(p, agent.WarningPrefix) {
@@ -299,7 +292,7 @@ func (a *app) check(cmd *cobra.Command, _ []string) error {
 	})
 	// Only a host that passed the other checks can have its repositories probed: gh must work.
 	if len(problems) == 0 {
-		allowed := config.AllowedRepositories(a.flags, file, a.lookup)
+		allowed := cfg.Policy.Repositories
 		warnings = append(warnings, host.RepositoryWarnings(cmd.Context(), pre.exec, allowed)...)
 		access := host.CheckRepositoryAccess(cmd.Context(), pre.exec, workspace.ReadBranches, allowed)
 		if access.Read != "" {
@@ -308,7 +301,7 @@ func (a *app) check(cmd *cobra.Command, _ []string) error {
 		problems = append(problems, access.Problems...)
 		warnings = append(warnings, access.Warnings...)
 	}
-	problems = append(problems, a.checkPlugins(cmd.Context(), binaries.Claude, slices.Contains(types, gen.Claude))...)
+	problems = append(problems, a.checkPlugins(cmd.Context(), cfg.ClaudeBinary, slices.Contains(types, gen.Claude))...)
 	problems = append(problems, boxProblems...)
 	// screens holds the last output of a failed smoke run, below the line of its problem.
 	screens := map[string]string{}
@@ -363,8 +356,8 @@ func hidden(files []string) []string {
 }
 
 // checkBoundary reports whether an agent can run in a box.
-func (a *app) checkBoundary(ctx context.Context, file config.File) (problems, warnings []string) {
-	sandbox := boundary.Select(newBoundary(), a.allowsWithoutBoundary(file))
+func (a *app) checkBoundary(ctx context.Context, allowWithout bool) (problems, warnings []string) {
+	sandbox := boundary.Select(newBoundary(), allowWithout)
 	if err := sandbox.Probe(ctx); err != nil {
 		return []string{"agents cannot run in a box: " + err.Error()}, nil
 	}
@@ -373,18 +366,6 @@ func (a *app) checkBoundary(ctx context.Context, file config.File) (problems, wa
 	}
 	_, _ = fmt.Fprintln(a.stdout, "agents run in a box")
 	return nil, nil
-}
-
-// allowsWithoutBoundary is the setting that lets agents run without a box.
-func (a *app) allowsWithoutBoundary(file config.File) bool {
-	allow := file.AllowWithoutBoundary
-	if text, ok := a.lookup(config.Prefix + "ALLOW_WITHOUT_BOUNDARY"); ok && text != "" {
-		allow, _ = strconv.ParseBool(text)
-	}
-	if a.flags.AllowWithoutBoundary != nil {
-		allow = *a.flags.AllowWithoutBoundary
-	}
-	return allow
 }
 
 // newBoundary is the box of this system. A test replaces it.

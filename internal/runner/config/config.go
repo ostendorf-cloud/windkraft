@@ -194,7 +194,28 @@ func LoadFile(path string) (File, error) {
 
 // Resolve merges the sources and validates the result. It reports every problem at once.
 func Resolve(flags Sources, file File, lookup Lookup) (Config, error) {
-	var errs []error
+	cfg, missing, wrong := Read(flags, file, lookup)
+	if err := errors.Join(slices.Concat(missing, wrong)...); err != nil {
+		return Config{}, err
+	}
+	return cfg, nil
+}
+
+// Read merges the sources and checks every setting. It tells a required setting that no source
+// names (missing) from a value the runner refuses (wrong). The Config is for the check of a host,
+// which goes on with a wrong setting: it holds no refused agent variable, read path or plugin.
+// A runner starts only with the Config of Resolve.
+func Read(flags Sources, file File, lookup Lookup) (cfg Config, missing, wrong []error) {
+	refuse := func(err error) {
+		var several interface{ Unwrap() []error }
+		switch {
+		case err == nil:
+		case errors.As(err, &several):
+			wrong = append(wrong, several.Unwrap()...)
+		default:
+			wrong = append(wrong, err)
+		}
+	}
 	env := func(name string) string {
 		v, _ := lookup(Prefix + name)
 		return v
@@ -208,7 +229,7 @@ func Resolve(flags Sources, file File, lookup Lookup) (Config, error) {
 		return ""
 	}
 
-	cfg := Config{
+	cfg = Config{
 		ServerURL:         pick(flags.ServerURL, env("SERVER"), file.Server),
 		ClaudeBinary:      pick(flags.ClaudeBinary, env("CLAUDE_BINARY"), claudeFromFile(file)),
 		CodexBinary:       pick(flags.CodexBinary, env("CODEX_BINARY"), file.CodexBinary),
@@ -219,27 +240,19 @@ func Resolve(flags Sources, file File, lookup Lookup) (Config, error) {
 	cfg.Policy = wire.Policy{
 		Repositories: AllowedRepositories(flags, file, lookup),
 	}
-	if err := wire.ValidatePolicy(cfg.Policy); err != nil {
-		errs = append(errs, err)
-	}
+	refuse(wire.ValidatePolicy(cfg.Policy))
 
-	required, err := RequiredPlugins(flags, file, lookup)
-	if err != nil {
-		errs = append(errs, err)
-	}
-	cfg.RequiredPlugins = required
-
-	agentEnv, err := AgentEnv(flags, file, lookup)
-	if err != nil {
-		errs = append(errs, err)
-	}
-	cfg.AgentEnv = agentEnv
+	var err error
+	cfg.RequiredPlugins, err = RequiredPlugins(flags, file, lookup)
+	refuse(err)
+	cfg.AgentEnv, err = AgentEnv(flags, file, lookup)
+	refuse(err)
 
 	cfg.MaxOutputMiB = 256
 	if text := env("MAX_OUTPUT_MIB"); flags.MaxOutputMiB == 0 && text != "" {
 		n, err := strconv.Atoi(text)
 		if err != nil {
-			errs = append(errs, fmt.Errorf("max output %q is not a number of MiB", text))
+			refuse(fmt.Errorf("max output %q is not a number of MiB", text))
 		}
 		flags.MaxOutputMiB = n
 	}
@@ -250,93 +263,62 @@ func Resolve(flags Sources, file File, lookup Lookup) (Config, error) {
 		}
 	}
 	if cfg.MaxOutputMiB < 1 || cfg.MaxOutputMiB > 100000 {
-		errs = append(errs, errors.New("max output must be between 1 and 100000 MiB"))
+		refuse(errors.New("max output must be between 1 and 100000 MiB"))
 	}
 
-	cfg.AllowMergeWithoutChecks = file.AllowMergeWithoutChecks
-	if text := env("ALLOW_MERGE_WITHOUT_CHECKS"); text != "" {
-		on, err := strconv.ParseBool(text)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("allow merge without checks %q is not true or false", text))
-		}
-		cfg.AllowMergeWithoutChecks = on
+	boolean := func(name, variable string, flag, fromFile *bool, fallback bool) bool {
+		on, err := readBool(name, flag, env(variable), fromFile, fallback)
+		refuse(err)
+		return on
 	}
-	if flags.AllowMergeWithoutChecks != nil {
-		cfg.AllowMergeWithoutChecks = *flags.AllowMergeWithoutChecks
-	}
+	cfg.AllowMergeWithoutChecks = boolean("allow merge without checks", "ALLOW_MERGE_WITHOUT_CHECKS", flags.AllowMergeWithoutChecks, &file.AllowMergeWithoutChecks, false)
+	cfg.RequireEnabledPlugins = boolean("require enabled plugins", "REQUIRE_ENABLED_PLUGINS", flags.RequireEnabledPlugins, file.RequireEnabledPlugins, true)
+	cfg.Usage = boolean("usage", "USAGE", flags.Usage, file.Usage, true)
+	cfg.AllowWithoutBoundary = boolean("allow without boundary", "ALLOW_WITHOUT_BOUNDARY", flags.AllowWithoutBoundary, &file.AllowWithoutBoundary, false)
 
-	cfg.RequireEnabledPlugins = true
-	if file.RequireEnabledPlugins != nil {
-		cfg.RequireEnabledPlugins = *file.RequireEnabledPlugins
-	}
-	if text := env("REQUIRE_ENABLED_PLUGINS"); text != "" {
-		on, err := strconv.ParseBool(text)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("require enabled plugins %q is not true or false", text))
-		}
-		cfg.RequireEnabledPlugins = on
-	}
-	if flags.RequireEnabledPlugins != nil {
-		cfg.RequireEnabledPlugins = *flags.RequireEnabledPlugins
-	}
-
-	cfg.Usage = true
-	if file.Usage != nil {
-		cfg.Usage = *file.Usage
-	}
-	if text := env("USAGE"); text != "" {
-		on, err := strconv.ParseBool(text)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("usage %q is not true or false", text))
-		}
-		cfg.Usage = on
-	}
-	if flags.Usage != nil {
-		cfg.Usage = *flags.Usage
-	}
-
-	cfg.AllowWithoutBoundary = file.AllowWithoutBoundary
-	if text := env("ALLOW_WITHOUT_BOUNDARY"); text != "" {
-		on, err := strconv.ParseBool(text)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("allow without boundary %q is not true or false", text))
-		}
-		cfg.AllowWithoutBoundary = on
-	}
-	if flags.AllowWithoutBoundary != nil {
-		cfg.AllowWithoutBoundary = *flags.AllowWithoutBoundary
-	}
 	level := pick(flags.LogLevel, env("LOG_LEVEL"), file.LogLevel, "info")
 	if err := cfg.LogLevel.UnmarshalText([]byte(level)); err != nil {
-		errs = append(errs, fmt.Errorf("log level %q is not debug, info, warn or error", level))
+		refuse(fmt.Errorf("log level %q is not debug, info, warn or error", level))
 	}
 
 	if cfg.ServerURL == "" {
-		errs = append(errs, errors.New("server URL is required: flag --server or "+Prefix+"SERVER"))
-	} else if err := validateServerURL(cfg.ServerURL); err != nil {
-		errs = append(errs, err)
+		missing = append(missing, errors.New("server URL is required: flag --server or "+Prefix+"SERVER"))
+	} else {
+		refuse(validateServerURL(cfg.ServerURL))
 	}
 
-	if cfg.WorkDir, err = ResolveWorkDir(flags, file, lookup); err != nil {
-		errs = append(errs, err)
-	}
+	cfg.WorkDir, err = ResolveWorkDir(flags, file, lookup)
+	refuse(err)
+	cfg.BoundaryReadPaths, cfg.SecretFiles, err = BoxPaths(flags, file, lookup, cfg.WorkDir)
+	refuse(err)
 
 	tokenFile := pick(flags.TokenFile, env("TOKEN_FILE"), file.TokenFile)
-	cfg.BoundaryReadPaths, cfg.SecretFiles, err = BoxPaths(flags, file, lookup, cfg.WorkDir)
-	if err != nil {
-		errs = append(errs, err)
+	cfg.Token, err = loadToken(env("TOKEN"), tokenFile)
+	if env("TOKEN") == "" && tokenFile == "" {
+		missing = append(missing, err)
+	} else {
+		refuse(err)
 	}
+	return cfg, missing, wrong
+}
 
-	token, err := loadToken(env("TOKEN"), tokenFile)
-	if err != nil {
-		errs = append(errs, err)
+// readBool reads a true or false setting: the flag, else the environment, else the file, else the
+// fallback. A text in the environment that is neither is refused, also below a flag.
+func readBool(name string, flag *bool, env string, fromFile *bool, fallback bool) (bool, error) {
+	on := fallback
+	if fromFile != nil {
+		on = *fromFile
 	}
-	cfg.Token = token
-
-	if len(errs) > 0 {
-		return Config{}, errors.Join(errs...)
+	var err error
+	if env != "" {
+		if on, err = strconv.ParseBool(env); err != nil {
+			err = fmt.Errorf("%s %q is not true or false", name, env)
+		}
 	}
-	return cfg, nil
+	if flag != nil {
+		on = *flag
+	}
+	return on, err
 }
 
 // checkReadPath refuses a path that would show a box what it must not see: one
@@ -387,7 +369,6 @@ func checkAgentEnv(name string) error {
 // would show a secret of the runner is reported.
 func BoxPaths(flags Sources, file File, lookup Lookup, workDir string) (read, secretFiles []string, err error) {
 	env, _ := lookup(Prefix + "BOUNDARY_READ_PATHS")
-	read = list(flags.BoundaryReadPaths, env, file.BoundaryReadPaths)
 	tokenFile := flags.TokenFile
 	if tokenFile == "" {
 		tokenFile, _ = lookup(Prefix + "TOKEN_FILE")
@@ -405,10 +386,12 @@ func BoxPaths(flags Sources, file File, lookup Lookup, workDir string) (read, se
 	}
 	home, _ := lookup("HOME")
 	var errs []error
-	for _, path := range read {
+	for _, path := range list(flags.BoundaryReadPaths, env, file.BoundaryReadPaths) {
 		if err := checkReadPath(path, home, workDir, secretFiles); err != nil {
 			errs = append(errs, err)
+			continue
 		}
+		read = append(read, path)
 	}
 	return read, secretFiles, errors.Join(errs...)
 }
@@ -418,12 +401,14 @@ func BoxPaths(flags Sources, file File, lookup Lookup, workDir string) (read, se
 // Every refused name is reported.
 func AgentEnv(flags Sources, file File, lookup Lookup) ([]string, error) {
 	env, _ := lookup(Prefix + "AGENT_ENV")
-	names := list(flags.AgentEnv, env, file.AgentEnv)
+	var names []string
 	var errs []error
-	for _, name := range names {
+	for _, name := range list(flags.AgentEnv, env, file.AgentEnv) {
 		if err := checkAgentEnv(name); err != nil {
 			errs = append(errs, err)
+			continue
 		}
+		names = append(names, name)
 	}
 	return names, errors.Join(errs...)
 }
@@ -537,6 +522,11 @@ type Binaries struct {
 	Claude, Codex, OpenCode, Antigravity string
 }
 
+// Binaries returns the agent programs of the settings.
+func (c Config) Binaries() Binaries {
+	return Binaries{Claude: c.ClaudeBinary, Codex: c.CodexBinary, OpenCode: c.OpenCodeBinary, Antigravity: c.AntigravityBinary}
+}
+
 // ResolveWorkDir returns the absolute work directory: the one set, or
 // .windkraft-runner in the home directory.
 func ResolveWorkDir(flags Sources, file File, lookup Lookup) (string, error) {
@@ -562,7 +552,7 @@ func ResolveWorkDir(flags Sources, file File, lookup Lookup) (string, error) {
 }
 
 // ResolveBinaries returns the agent programs without the rest of the
-// configuration. The check command needs nothing else.
+// configuration. The command sign-in needs nothing else.
 func ResolveBinaries(flags Sources, file File, lookup Lookup) Binaries {
 	pick := func(flag, name, fromFile, fallback string) string {
 		if flag != "" {

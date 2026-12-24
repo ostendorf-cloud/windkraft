@@ -468,3 +468,19 @@ func TestAgentEnv(t *testing.T) {
 		t.Error("TERM was not refused")
 	}
 }
+
+// The check of a host starts programs with these settings, so a refused value must not reach them.
+func TestReadLeavesRefusedValuesOut(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	cfg, missing, wrong := config.Read(config.Sources{}, config.File{
+		AgentEnv:          []string{"GOOD", "WINDKRAFT_RUNNER_TOKEN", "TERM"},
+		BoundaryReadPaths: []string{"/opt/tools", home},
+	}, lookup(map[string]string{"HOME": home}))
+	if !slices.Equal(cfg.AgentEnv, []string{"GOOD"}) || !slices.Equal(cfg.BoundaryReadPaths, []string{"/opt/tools"}) {
+		t.Errorf("agent env %v, read paths %v", cfg.AgentEnv, cfg.BoundaryReadPaths)
+	}
+	if len(missing) != 2 || len(wrong) != 3 {
+		t.Errorf("missing %v, wrong %v, want the server and the token, and one error for each refused value", missing, wrong)
+	}
+}
