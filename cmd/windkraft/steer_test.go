@@ -622,7 +622,7 @@ func inboxItem(n int, project string, projectID uuid.UUID, reason gen.InboxReaso
 		a := gen.AttentionReason("run_failed")
 		s.AttentionReason = &a
 	}
-	return gen.InboxItem{Task: &s, ProjectName: &project, Reason: reason, HumanKind: kind, WaitingSince: created.Add(time.Duration(n) * time.Minute)}
+	return gen.InboxItem{Id: s.Id, Kind: gen.InboxKindTask, Task: &s, ProjectName: &project, Reason: reason, HumanKind: kind, WaitingSince: created.Add(time.Duration(n) * time.Minute)}
 }
 
 func TestInvalidAttentionAudience(t *testing.T) {

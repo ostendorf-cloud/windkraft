@@ -234,6 +234,23 @@ func (q *Queries) ClearTaskPushConfirmed(ctx context.Context, arg ClearTaskPushC
 	return err
 }
 
+const closeCaughtSecret = `-- name: CloseCaughtSecret :exec
+UPDATE caught_secrets
+SET closed_at = now(), closed_by_user_id = $1::uuid, resolution = $2::text, updated_at = now()
+WHERE id = $3
+`
+
+type CloseCaughtSecretParams struct {
+	UserID     uuid.UUID
+	Resolution string
+	ID         uuid.UUID
+}
+
+func (q *Queries) CloseCaughtSecret(ctx context.Context, arg CloseCaughtSecretParams) error {
+	_, err := q.db.Exec(ctx, closeCaughtSecret, arg.UserID, arg.Resolution, arg.ID)
+	return err
+}
+
 const closeRequest = `-- name: CloseRequest :one
 UPDATE human_requests
 SET closed_at = now(), resolution = $1, outcome = $2, answered_by_user_id = $3,
@@ -339,16 +356,20 @@ SELECT ((SELECT count(*)
          LEFT JOIN tasks t ON t.id = l.task_id
          WHERE l.state = 'proposed' AND $2::boolean AND $1::text IN ('all', 'person')
            AND NOT COALESCE((t.state = 'needs_attention' OR (t.state = 'active' AND t.step_status = 'waiting_for_person'))
-                            AND t.attention_audience = 'person', false)))::bigint AS items
+                            AND t.attention_audience = 'person', false))
+      + (SELECT count(*)
+         FROM caught_secrets
+         WHERE closed_at IS NULL AND $3::boolean AND $1::text IN ('all', 'person')))::bigint AS items
 `
 
 type CountInboxParams struct {
 	Audience  string
 	Proposals bool
+	Secrets   bool
 }
 
 func (q *Queries) CountInbox(ctx context.Context, arg CountInboxParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countInbox, arg.Audience, arg.Proposals)
+	row := q.db.QueryRow(ctx, countInbox, arg.Audience, arg.Proposals, arg.Secrets)
 	var items int64
 	err := row.Scan(&items)
 	return items, err
@@ -496,6 +517,33 @@ WHERE task_id = $1 AND NOT ended
 func (q *Queries) EndSessionsOfTask(ctx context.Context, taskID *uuid.UUID) error {
 	_, err := q.db.Exec(ctx, endSessionsOfTask, taskID)
 	return err
+}
+
+const getCaughtSecretForUpdate = `-- name: GetCaughtSecretForUpdate :one
+SELECT c.source, c.task_id, c.closed_at, t.project_id
+FROM caught_secrets c
+LEFT JOIN tasks t ON t.id = c.task_id
+WHERE c.id = $1
+FOR UPDATE OF c
+`
+
+type GetCaughtSecretForUpdateRow struct {
+	Source    string
+	TaskID    *uuid.UUID
+	ClosedAt  *time.Time
+	ProjectID *uuid.UUID
+}
+
+func (q *Queries) GetCaughtSecretForUpdate(ctx context.Context, id uuid.UUID) (GetCaughtSecretForUpdateRow, error) {
+	row := q.db.QueryRow(ctx, getCaughtSecretForUpdate, id)
+	var i GetCaughtSecretForUpdateRow
+	err := row.Scan(
+		&i.Source,
+		&i.TaskID,
+		&i.ClosedAt,
+		&i.ProjectID,
+	)
+	return i, err
 }
 
 const getCheckLimit = `-- name: GetCheckLimit :one
@@ -1339,15 +1387,20 @@ FROM (
     WHERE l.state = 'proposed' AND $2::boolean AND $1::text IN ('all', 'person')
       AND NOT COALESCE((t.state = 'needs_attention' OR (t.state = 'active' AND t.step_status = 'waiting_for_person'))
                        AND t.attention_audience = 'person', false)
+    UNION ALL
+    SELECT 'secret', s.id, -1, s.caught_at
+    FROM caught_secrets s
+    WHERE s.closed_at IS NULL AND $3::boolean AND $1::text IN ('all', 'person')
 ) items
-WHERE (items.place, items.since, items.id) > ($3::int, $4::timestamptz, $5::uuid)
+WHERE (items.place, items.since, items.id) > ($4::int, $5::timestamptz, $6::uuid)
 ORDER BY items.place, items.since, items.id
-LIMIT $6::int
+LIMIT $7::int
 `
 
 type ListInboxParams struct {
 	Audience   string
 	Proposals  bool
+	Secrets    bool
 	AfterPlace int32
 	AfterSince time.Time
 	AfterID    uuid.UUID
@@ -1361,13 +1414,15 @@ type ListInboxRow struct {
 	Since time.Time
 }
 
-// The keys of one page of the inbox: what waits, tasks and open proposals of the
-// orchestrator in one order. A proposal on a task that waits for a person
+// The keys of one page of the inbox: what waits, tasks, open proposals of the
+// orchestrator and open caught secrets in one order. A caught secret ranks as
+// urgent and waits for a person. A proposal on a task that waits for a person
 // already adds no row: the row of the task stands for it.
 func (q *Queries) ListInbox(ctx context.Context, arg ListInboxParams) ([]ListInboxRow, error) {
 	rows, err := q.db.Query(ctx, listInbox,
 		arg.Audience,
 		arg.Proposals,
+		arg.Secrets,
 		arg.AfterPlace,
 		arg.AfterSince,
 		arg.AfterID,
@@ -1474,6 +1529,50 @@ func (q *Queries) ListInboxDone(ctx context.Context, arg ListInboxDoneParams) ([
 			&i.ReleasedIn,
 			&i.ProjectName,
 			&i.DoneAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listInboxSecrets = `-- name: ListInboxSecrets :many
+SELECT c.id, c.task_id, c.source, c.name, r.name AS runner, c.caught_at
+FROM caught_secrets c
+JOIN runners r ON r.id = c.runner_id
+WHERE c.id = ANY($1::uuid[]) AND c.closed_at IS NULL
+`
+
+type ListInboxSecretsRow struct {
+	ID       uuid.UUID
+	TaskID   *uuid.UUID
+	Source   string
+	Name     string
+	Runner   string
+	CaughtAt time.Time
+}
+
+// The caught secrets of a page of the inbox.
+func (q *Queries) ListInboxSecrets(ctx context.Context, ids []uuid.UUID) ([]ListInboxSecretsRow, error) {
+	rows, err := q.db.Query(ctx, listInboxSecrets, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListInboxSecretsRow{}
+	for rows.Next() {
+		var i ListInboxSecretsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TaskID,
+			&i.Source,
+			&i.Name,
+			&i.Runner,
+			&i.CaughtAt,
 		); err != nil {
 			return nil, err
 		}

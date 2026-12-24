@@ -140,6 +140,19 @@ export const inboxReasons = listOf<Schemas['InboxReason']>({
   human_step: true,
   needs_attention: true,
   proposal: true,
+  secret_caught: true,
+})
+
+export const secretSources = listOf<Schemas['SecretSource']>({
+  github_login: true,
+  runner_token: true,
+  variable: true,
+  pattern: true,
+})
+
+export const caughtSecretResolutions = listOf<Schemas['CaughtSecretResolution']>({
+  replaced: true,
+  not_a_login: true,
 })
 
 export const personReasons = listOf<Schemas['PersonReason']>({

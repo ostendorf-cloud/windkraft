@@ -3,8 +3,8 @@
 import { Navigation } from '@lucide/vue'
 import type { Schemas } from '@windkraft/api-client'
 
-// One item of the inbox: a waiting task, or a proposal of the orchestrator, which may have no task.
-// The row is a link: the selection lives in the URL. Every text of the orchestrator shows as text.
+// One item of the inbox: a waiting task, a proposal of the orchestrator or a caught secret, the last
+// two with or without a task. A secret has buttons and a row of its own. Any other row is a link: the selection lives in the URL. Every text of the orchestrator shows as text.
 const props = defineProps<{ item: Schemas['InboxItem']; selected: string | null }>()
 
 const { t } = useI18n()
@@ -26,8 +26,14 @@ const about = computed(() => {
 </script>
 
 <template>
+  <InboxSecretRow
+    v-if="item.secret"
+    :item="item"
+    :secret="item.secret"
+    :selected="props.selected !== null && props.selected === item.task?.id"
+  />
   <UiItem
-    v-if="item.kind === 'proposal'"
+    v-else-if="item.kind === 'proposal'"
     as-child
     variant="outline"
     size="sm"

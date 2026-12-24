@@ -92,4 +92,11 @@ func TestAPrintedLoginReachesNeitherTheRecordingNorTheTask(t *testing.T) {
 	if strings.Contains(comments, ghLogin) || !strings.Contains(comments, `"secret_caught"`) {
 		t.Errorf("comments = %s", comments)
 	}
+	inbox := string(w.list("/inbox"))
+	if strings.Contains(inbox, ghLogin) || !strings.Contains(inbox, `"kind":"secret"`) || !strings.Contains(inbox, `"source":"github_login"`) {
+		t.Errorf("inbox = %s", inbox)
+	}
+	if strings.Contains(w.logs.String(), ghLogin) {
+		t.Error("the log of the server holds the login")
+	}
 }

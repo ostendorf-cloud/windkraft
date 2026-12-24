@@ -424,6 +424,42 @@ func (q *Queries) GetTaskNumber(ctx context.Context, id uuid.UUID) (GetTaskNumbe
 	return i, err
 }
 
+const insertCaughtSecret = `-- name: InsertCaughtSecret :one
+INSERT INTO caught_secrets (source, name, runner_id, run_id, task_id, caught_at)
+SELECT $1::text, $2::text, $3::uuid, $4::uuid, $5::uuid, $6::timestamptz
+WHERE NOT EXISTS (
+    SELECT 1 FROM caught_secrets c
+    WHERE c.run_id = $4::uuid AND c.source = $1::text AND c.name = $2::text
+)
+ON CONFLICT (runner_id, source, name) WHERE closed_at IS NULL DO NOTHING
+RETURNING id
+`
+
+type InsertCaughtSecretParams struct {
+	Source   string
+	Name     string
+	RunnerID uuid.UUID
+	RunID    uuid.UUID
+	TaskID   *uuid.UUID
+	CaughtAt time.Time
+}
+
+// The partial index holds one open item for a login of a runner, also against a
+// catch of another run at the same time. A run that was closed once stays closed.
+func (q *Queries) InsertCaughtSecret(ctx context.Context, arg InsertCaughtSecretParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, insertCaughtSecret,
+		arg.Source,
+		arg.Name,
+		arg.RunnerID,
+		arg.RunID,
+		arg.TaskID,
+		arg.CaughtAt,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const insertRun = `-- name: InsertRun :one
 INSERT INTO runs (session_id, attempt, state, account, family, workflow_id, workflow_revision, release, rules_hash)
 VALUES ($1, $2, 'starting', $3, $4, $5, $6,

@@ -573,6 +573,10 @@ INSERT INTO comments (task_id, kind, user_id, step_key, step_name, outcome, run_
 
 -- Notifications ------------------------------------------------------------------------------------------------------------------
 
+-- A secret a runner caught that nobody has closed yet.
+INSERT INTO caught_secrets (id, source, name, runner_id, run_id, task_id, caught_at, created_at, updated_at) VALUES
+(pg_temp.u(1301), 'variable', 'NPM_PUBLISH_TOKEN', pg_temp.u(401), pg_temp.u(604), pg_temp.u(321), pg_temp.ago(60*24*8 - 20), pg_temp.ago(60*24*8 - 20), pg_temp.ago(60*24*8 - 20));
+
 INSERT INTO notifications (id, kind, reason, task_id, project_id, task_number, title, created_at, expanded_at) VALUES
 (pg_temp.u(1101), 'needs_person', 'human_step', pg_temp.u(308), pg_temp.u(201), (SELECT number FROM tasks WHERE id = pg_temp.u(308)), 'Move the sign-in cleanup into its own job', pg_temp.ago(180), NULL),
 (pg_temp.u(1102), 'needs_person', 'human_step', pg_temp.u(309), pg_temp.u(201), (SELECT number FROM tasks WHERE id = pg_temp.u(309)), 'Support more than one GitHub organization', pg_temp.ago(95), pg_temp.ago(60)),

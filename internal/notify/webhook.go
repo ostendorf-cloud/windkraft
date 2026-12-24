@@ -132,7 +132,7 @@ func Secret(n engine.Notification) *gen.NotificationSecret {
 	if n.Secret == nil {
 		return nil
 	}
-	return &gen.NotificationSecret{Source: gen.NotificationSecretSource(n.Secret.Source), Name: n.Secret.Name, Runner: n.Secret.Runner}
+	return &gen.NotificationSecret{Source: gen.SecretSource(n.Secret.Source), Name: n.Secret.Name, Runner: n.Secret.Runner}
 }
 
 // hostOf returns the host of a URL, for the log. It is empty when the URL does not parse.

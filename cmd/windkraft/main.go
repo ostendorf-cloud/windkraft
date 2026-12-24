@@ -394,11 +394,12 @@ func (a *app) tasksList() *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "List tasks, newest first, or the tasks that wait for a person",
+		Short: "List tasks, newest first, or what waits for a person",
 		Long: "Lists tasks, newest first.\n" +
 			"With --search it lists the tasks that have every word in their title or description, without regard to case, in every state unless --state narrows them. " +
 			"A number such as 42 or #42 also finds that task. The task with the number comes first, then the tasks with all words in the title, then the rest, each group newest first.\n" +
-			"With --attention it lists what waits, tasks and open proposals of the orchestrator, across all projects instead: ordered by the priority group of the project and the priority of the task, then the longest waiting first. The column GROUP is the number of the priority group of the task, - without groups or a task.",
+			"With --attention it lists what waits, tasks, open proposals of the orchestrator and caught secrets, across all projects instead: ordered by the priority group of the project and the priority of the task, then the longest waiting first. A caught secret stands with the urgent tasks. The column GROUP is the number of the priority group of the task, - without groups or a task. " +
+			"Only a person closes a caught secret, in the web app. With --project, an item without a task is left out.",
 		Example: "  windkraft tasks list --project shop-api --state active\n" +
 			"  windkraft tasks list --step-status running,checking\n" +
 			"  windkraft tasks list --search \"login timeout\"\n" +

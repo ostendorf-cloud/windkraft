@@ -31,6 +31,21 @@ type ApiToken struct {
 	UpdatedAt  time.Time
 }
 
+type CaughtSecret struct {
+	ID             uuid.UUID
+	Source         string
+	Name           string
+	RunnerID       uuid.UUID
+	RunID          uuid.UUID
+	TaskID         *uuid.UUID
+	CaughtAt       time.Time
+	ClosedAt       *time.Time
+	ClosedByUserID *uuid.UUID
+	Resolution     *string
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+}
+
 type Check struct {
 	ID                 uuid.UUID
 	TaskID             uuid.UUID

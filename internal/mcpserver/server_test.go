@@ -54,6 +54,8 @@ var wantTools = []string{
 type call struct{ method, path, query, body string }
 
 type fakeAPI struct {
+	// inbox replaces the one item of the inbox.
+	inbox *gen.InboxList
 	// noBlockers is a server older than the list of what blocks runs.
 	noBlockers bool
 	mu         sync.Mutex
@@ -145,6 +147,8 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 		reply(200, gen.RunBlockerList{Items: []gen.RunBlocker{{Kind: gen.RunBlockerKindBillingUnknown, Account: &account}}})
 	case p == "/v1/scheduler":
 		reply(200, gen.Scheduler{RunningTasks: 24, Waiting: 3})
+	case p == "/v1/inbox" && f.inbox != nil:
+		reply(200, *f.inbox)
 	case p == "/v1/inbox":
 		reply(200, gen.InboxList{Total: 2, Items: []gen.InboxItem{
 			{Task: &gen.TaskSummary{Number: 42, Title: "Plan"}, ProjectName: new("shop"), Reason: gen.InboxReasonHumanStep, WaitingSince: at},
@@ -236,6 +240,9 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 			items[0].DefaultBranchChecks = &gen.DefaultBranchChecks{
 				State: "red", RedChecks: []gen.RedCheck{{Name: "e2e"}}, MergeHold: &gen.MergeHold{Since: *f.mergeHeld},
 			}
+		}
+		if f.inbox != nil {
+			items[0].Id = projectID
 		}
 		if r.URL.Query().Get("archived") == "true" {
 			items = append(items, gen.Project{Id: projectID, Name: "old-shop", Archived: true, RepositoryUrl: "git@github.com:example/old-shop.git", DefaultBranch: "main", RunnerIds: []uuid.UUID{}})
@@ -584,6 +591,49 @@ func TestProjectShowFindsAnArchivedProjectByName(t *testing.T) {
 	}
 	if res := callTool(t, cs, "project_show", map[string]any{"ref": "missing"}); !res.IsError {
 		t.Error("an unknown name is an error")
+	}
+}
+
+func TestTasksListWithAttentionShowsCaughtSecrets(t *testing.T) {
+	project := projectID
+	secret := &gen.CaughtSecret{Source: gen.SecretSourceVariable, Name: "DB_PASSWORD", Runner: "build-01"}
+	f := &fakeAPI{inbox: &gen.InboxList{Total: 2, Items: []gen.InboxItem{
+		{Kind: gen.InboxKindSecret, Reason: gen.InboxReasonSecretCaught, Secret: secret},
+		{
+			Kind: gen.InboxKindSecret, Reason: gen.InboxReasonSecretCaught, Secret: secret, ProjectName: new("shop"),
+			Task: &gen.TaskSummary{Number: 7, ProjectId: project},
+		},
+	}}}
+	cs := connect(t, f)
+	read := func(args map[string]any) []cli.StatusNeedsItem {
+		t.Helper()
+		res := callTool(t, cs, "tasks_list", args)
+		var out []cli.StatusNeedsItem
+		if err := json.Unmarshal([]byte(text(res)), &out); err != nil {
+			t.Fatalf("result = %s, %v", text(res), err)
+		}
+		return out
+	}
+	all := read(map[string]any{"attention": "person"})
+	if len(all) != 2 || all[0].Number != 0 || all[0].Kind != gen.InboxKindSecret || all[0].Reason != "secret_caught/variable" ||
+		all[0].Title != "Replace the value of the variable DB_PASSWORD of build-01. Close it in the web app." ||
+		all[1].Number != 7 || all[1].Project != "shop" {
+		t.Fatalf("items = %+v", all)
+	}
+	if mine := read(map[string]any{"attention": "person", "project": "shop"}); len(mine) != 1 || mine[0].Number == 0 {
+		t.Errorf("items of the project = %+v", mine)
+	}
+}
+
+func TestTasksListTakesAnItemWithoutAKindAsATask(t *testing.T) {
+	// A server without caught secrets sends no kind and no ID.
+	f := &fakeAPI{inbox: &gen.InboxList{Total: 1, Items: []gen.InboxItem{
+		{Reason: gen.InboxReasonHumanStep, ProjectName: new("shop"), Task: &gen.TaskSummary{Number: 7}},
+	}}}
+	res := callTool(t, connect(t, f), "tasks_list", map[string]any{"attention": "person"})
+	var out []cli.StatusNeedsItem
+	if err := json.Unmarshal([]byte(text(res)), &out); err != nil || len(out) != 1 || out[0].Kind != gen.InboxKindTask {
+		t.Fatalf("result = %s, %v", text(res), err)
 	}
 }
 

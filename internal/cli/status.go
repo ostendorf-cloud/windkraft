@@ -71,20 +71,22 @@ type StatusNeedsYou struct {
 	Items []StatusNeedsItem `json:"items"`
 }
 
-// StatusNeedsItem is one item of the inbox: a waiting task or an open proposal
-// of the orchestrator.
+// StatusNeedsItem is one item of the inbox: a waiting task, an open proposal of
+// the orchestrator or a caught secret.
 type StatusNeedsItem struct {
+	Kind     gen.InboxItemKind     `json:"kind"`
 	Audience gen.AttentionAudience `json:"audience"`
 	// PersonReason says why the item needs a person, and PassedOnReason what
 	// the one who passed it on wrote.
 	PersonReason   *gen.PersonReason `json:"person_reason,omitempty"`
 	PassedOnReason *string           `json:"passed_on_reason,omitempty"`
-	// Number, Title and Project are empty for a proposal without a task.
+	// Number and Project are empty for an item without a task, and Title for a
+	// proposal without one.
 	Number  int    `json:"number,omitempty"`
 	Title   string `json:"title,omitempty"`
 	Project string `json:"project,omitempty"`
-	// Priority and PriorityGroup of the task explain the place in the order. The
-	// group is null without priority groups and without a task.
+	// Priority and PriorityGroup explain the place in the order. The group is
+	// null without priority groups, without a task and for a caught secret.
 	Priority      gen.Priority            `json:"priority,omitempty"`
 	PriorityGroup *gen.PriorityGroupPlace `json:"priority_group"`
 	Reason        string                  `json:"reason"`
@@ -94,6 +96,8 @@ type StatusNeedsItem struct {
 	Proposal *StatusProposal `json:"proposal,omitempty"`
 	// OpenProposals counts the proposals the row of a task stands for.
 	OpenProposals int `json:"open_proposals,omitempty"`
+	// Secret is set for a caught secret, and Title then says what to do.
+	Secret *gen.CaughtSecret `json:"secret,omitempty"`
 }
 
 // StatusProposal is what the orchestrator proposes.
@@ -108,9 +112,13 @@ type StatusProposal struct {
 // ProposalNote says where a proposal is decided.
 const ProposalNote = "Only the web app can accept or decline a proposal."
 
-// NeedsItem is the short form of an item of the inbox.
+// NeedsItem is the short form of an item of the inbox. An answer of an older
+// server has no kind: it holds tasks only.
 func NeedsItem(i gen.InboxItem) StatusNeedsItem {
-	out := StatusNeedsItem{Audience: i.Audience, Reason: string(i.Reason), WaitingSince: i.WaitingSince}
+	out := StatusNeedsItem{Kind: i.Kind, Audience: i.Audience, Reason: string(i.Reason), WaitingSince: i.WaitingSince}
+	if out.Kind == "" {
+		out.Kind = gen.InboxKindTask
+	}
 	if i.Task != nil {
 		out.Number, out.Title = i.Task.Number, i.Task.Title
 		out.Priority, out.PriorityGroup = i.Task.Priority, i.Task.PriorityGroup
@@ -120,6 +128,13 @@ func NeedsItem(i gen.InboxItem) StatusNeedsItem {
 	}
 	if p := i.Proposal; p != nil {
 		out.Proposal = &StatusProposal{ID: p.Id, Operation: p.Operation, Reason: p.Reason, Note: ProposalNote}
+		return out
+	}
+	if i.Secret != nil {
+		// The task of a secret, when it has one, waits for nothing by it.
+		out.Secret, out.Title = i.Secret, SecretText(*i.Secret)
+		out.Priority, out.PriorityGroup = gen.PriorityUrgent, nil
+		out.Reason += "/" + string(i.Secret.Source)
 		return out
 	}
 	out.OpenProposals = i.OpenProposals

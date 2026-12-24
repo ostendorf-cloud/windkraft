@@ -42,6 +42,16 @@ export function useTaskMutations() {
     onSettled: refresh,
   })
 
+  const closeSecret = useMutation({
+    mutation: async (input: { id: string; resolution: Schemas['CaughtSecretResolution'] }) => {
+      await $api.POST('/inbox/secrets/{secret_id}/close', {
+        params: { path: { secret_id: input.id } },
+        body: { resolution: input.resolution },
+      })
+    },
+    onSettled: refresh,
+  })
+
   const setPriority = useMutation({
     mutation: async (input: { id: string; priority: Schemas['Priority'] }) =>
       body(
@@ -207,6 +217,7 @@ export function useTaskMutations() {
 
   return {
     askModels,
+    closeSecret,
     create,
     update,
     setTargetRelease,
