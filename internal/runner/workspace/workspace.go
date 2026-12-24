@@ -432,6 +432,9 @@ func (w *Workspace) prepareOwn(ctx context.Context, in PrepareInput, repo wire.R
 		return Prepared{}, err
 	}
 	staleBase := w.startFromDefault(ctx, worktree, in)
+	if err := w.useRepositoryHooks(ctx, worktree); err != nil {
+		return Prepared{}, err
+	}
 	if err := os.MkdirAll(filepath.Join(runDir, OutDir), 0o700); err != nil {
 		return Prepared{}, fmt.Errorf("create run directory: %w", err)
 	}
@@ -444,6 +447,20 @@ func (w *Workspace) prepareOwn(ctx context.Context, in PrepareInput, repo wire.R
 		return Prepared{}, fmt.Errorf("write brief: %w", err)
 	}
 	return Prepared{Mirror: repoDir, Ref: "refs/heads/" + in.Branch, Worktree: worktree, RunDir: runDir, BriefFile: brief, ResultFile: filepath.Join(runDir, OutDir, ResultFile), staleReadonly: stale, StaleBase: staleBase}, nil
+}
+
+// repositoryHooks is the directory a repository keeps its git hooks in.
+const repositoryHooks = "hooks/git"
+
+// useRepositoryHooks makes git run the hooks of the repository for the commits
+// of the agent, when the files of the clone have the directory. Without it the
+// configuration of the clone stays as it is.
+func (w *Workspace) useRepositoryHooks(ctx context.Context, worktree string) error {
+	info, err := os.Stat(filepath.Join(worktree, filepath.FromSlash(repositoryHooks)))
+	if err != nil || !info.IsDir() {
+		return nil //nolint:nilerr // a repository without the directory has no hooks to set up
+	}
+	return w.git(ctx, gitQuickTimeout, worktree, "config", "--local", "--replace-all", "core.hooksPath", repositoryHooks)
 }
 
 // prepareReadonly makes a fresh detached checkout of the default branch of a
@@ -1225,14 +1242,18 @@ func (w *Workspace) gitOutput(ctx context.Context, timeout time.Duration, dir st
 	return w.run(ctx, timeout, dir, args[0], nil, nil, args)
 }
 
-// run runs git with the limits and the environment of the runner: in a box when
-// dir is in a clone an agent can write, with the paths of write besides it. name
-// is what an error calls the command. The caller vouches for every argument.
+// run runs git with the limits and the environment of the runner. In a clone an
+// agent can write, git runs no hook and no fsmonitor program, because both come
+// from content the runner does not trust. When the sandbox boxes, git also runs
+// in a box there, with the paths of write besides the clone. name is what an
+// error calls the command. The caller vouches for every argument.
 func (w *Workspace) run(ctx context.Context, timeout time.Duration, dir, name string, stdin io.Reader, env, args []string, write ...string) (string, error) {
 	base := w.BaseEnv()
-	if clone, key, ok := w.cloneOf(dir); ok && w.sandbox().Boxed() {
+	if clone, key, ok := w.cloneOf(dir); ok {
 		args = append([]string{"-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"}, args...)
-		return w.runProgram(ctx, timeout, name, w.gitBox(clone, key, dir, env, write...), "git", stdin, args...)
+		if w.sandbox().Boxed() {
+			return w.runProgram(ctx, timeout, name, w.gitBox(clone, key, dir, env, write...), "git", stdin, args...)
+		}
 	}
 	full := config.ChildEnv(base, append([]string{"GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=true", "LC_ALL=C"}, env...)...)
 	if !hasVariable(base, "GIT_SSH_COMMAND") {
@@ -1303,7 +1324,7 @@ var gitFlags = map[string]bool{
 	"--walk-reflogs": true, "--max-count=1": true, "--format=%H %gs": true, "--format=%H %gd": true, "--date=unix": true,
 	"--grep-reflog=^update by push$": true, "--git-path": true,
 	"--name-only": true, "--no-renames": true, "--diff-filter=A": true, "--others": true, "--get": true, "--file": true, "--no-includes": true, "--symref": true, "-z": true,
-	"--count=1": true, "--contains": true,
+	"--count=1": true, "--contains": true, "--local": true, "--replace-all": true,
 	"--stdin": true, "--create-reflog": true, "-e": true, "-B": true,
 	"--format=%(refname) %(objectname) %(symref)": true, "--format=%(objectname)": true,
 	"--diff-merges=combined": true, "--format=": true, "--format=%H%x1f%(trailers:key=Signed-off-by,valueonly,separator=%x2c)%x1e": true, "--header": true,
