@@ -1060,3 +1060,31 @@ func TestTheBuiltinConceptWorkflow(t *testing.T) {
 		t.Error("the export lacks person_only")
 	}
 }
+
+// A step that judges a change and cannot finish does not send the task back
+// without a finding.
+func TestTheBuiltinReviewsSayHowToEndUnfinished(t *testing.T) {
+	t.Parallel()
+	for _, key := range []string{workflow.BuiltinDefault, workflow.BuiltinWaitForMerge} {
+		seen := 0
+		for _, s := range builtin(t, key).Steps {
+			if s.Key != "review" && s.Key != "security" {
+				continue
+			}
+			seen++
+			for _, want := range []string{
+				"\n- `blocked`: you could not finish, for example because time ran out or the session was cut off, and you have no finding.",
+				"Never write a provisional `changes_requested` to leave a result",
+				"When you could not finish but already have findings you checked, end with `changes_requested` too",
+				"what your earlier review says it did not review",
+			} {
+				if !strings.Contains(s.Agent.Instruction, want) {
+					t.Errorf("%s: step %s lacks %q", key, s.Key, want)
+				}
+			}
+		}
+		if seen != 2 {
+			t.Errorf("%s: found %d of review and security", key, seen)
+		}
+	}
+}
