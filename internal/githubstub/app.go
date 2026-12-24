@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -44,6 +45,7 @@ type appState struct {
 	comments  []*AppComment
 	nextID    int64
 	mints     int
+	reinstall int
 	failWrite int
 }
 
@@ -91,7 +93,34 @@ func (s *Stub) FailCommentWrites(n int) {
 	s.app.failWrite = n
 }
 
+// stubInstallationID is the ID of the first installation. Every Reinstall counts it up.
 const stubInstallationID = 4242
+
+// Reinstall installs the App again: the installation gets a new ID, and the old
+// ID and its token are refused.
+func (s *Stub) Reinstall() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.app.reinstall++
+}
+
+// DeleteComment removes a comment, as a person on GitHub can.
+func (s *Stub) DeleteComment(id int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.app.comments = slices.DeleteFunc(s.app.comments, func(c *AppComment) bool { return c.ID == id })
+}
+
+func (s *Stub) installationID() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return stubInstallationID + s.app.reinstall
+}
+
+// installationToken is the token of the current installation.
+func (s *Stub) installationToken() string {
+	return "ghs_stub_" + strconv.Itoa(s.installationID())
+}
 
 func (s *Stub) registerApp(mux *http.ServeMux) {
 	mux.HandleFunc("GET /repos/{owner}/{repo}/installation", s.appInstallation)
@@ -149,9 +178,9 @@ func (s *Stub) checkJWT(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-// checkInstallationToken accepts the tokens the stub minted.
+// checkInstallationToken accepts the token of the current installation.
 func (s *Stub) checkInstallationToken(w http.ResponseWriter, r *http.Request) bool {
-	if r.Header.Get("Authorization") != "Bearer ghs_stub" {
+	if r.Header.Get("Authorization") != "Bearer "+s.installationToken() {
 		http.Error(w, "the installation token is not valid", http.StatusUnauthorized)
 		return false
 	}
@@ -162,21 +191,21 @@ func (s *Stub) appInstallation(w http.ResponseWriter, r *http.Request) {
 	if !s.checkJWT(w, r) {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"id": stubInstallationID})
+	writeJSON(w, http.StatusOK, map[string]any{"id": s.installationID()})
 }
 
 func (s *Stub) appToken(w http.ResponseWriter, r *http.Request) {
 	if !s.checkJWT(w, r) {
 		return
 	}
-	if r.PathValue("id") != strconv.Itoa(stubInstallationID) {
+	if r.PathValue("id") != strconv.Itoa(s.installationID()) {
 		http.NotFound(w, r)
 		return
 	}
 	s.mu.Lock()
 	s.app.mints++
 	s.mu.Unlock()
-	writeJSON(w, http.StatusCreated, map[string]any{"token": "ghs_stub", "expires_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339)})
+	writeJSON(w, http.StatusCreated, map[string]any{"token": s.installationToken(), "expires_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339)})
 }
 
 func (s *Stub) appListIssues(w http.ResponseWriter, r *http.Request) {

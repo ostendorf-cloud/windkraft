@@ -831,3 +831,56 @@ func TestIncomingSourceTakenNamesItsField(t *testing.T) {
 		t.Errorf("update = %d %s, want the error on team_id", rec.Code, rec.Body)
 	}
 }
+
+// A new installation of the App has a new ID. windkraft holds the old one for
+// every repository and must find the new one by itself.
+func TestIncomingNewInstallation(t *testing.T) {
+	t.Parallel()
+	e := newIncomingEnv(t, incomingOptions{github: true})
+	wf := e.workflow("wf", "work")
+	proj := e.project("web", wf.Id)
+	other := e.project("api", wf.Id)
+	for repo, p := range map[string]gen.Project{"example/web": proj, "example/api": other} {
+		decode[gen.Source](t, e.do(http.MethodPost, "/sources", map[string]any{
+			"kind": "github", "name": repo, "repository": repo, "project_id": p.Id,
+		}), http.StatusCreated)
+	}
+	e.svc.Reconcile(t.Context())
+
+	e.stub.Reinstall()
+	e.stub.SetIssues("example/web", githubstub.AppIssue{NodeID: "I_web", Number: 1, Title: "web", Author: "octocat", UpdatedAt: time.Now()})
+	e.stub.SetIssues("example/api", githubstub.AppIssue{NodeID: "I_api", Number: 2, Title: "api", Author: "octocat", UpdatedAt: time.Now()})
+	e.svc.Reconcile(t.Context())
+
+	if n := e.count("incoming_items"); n != 2 {
+		t.Fatalf("%d items, want 2", n)
+	}
+	if n := e.stub.TokenMints(); n != 2 {
+		t.Errorf("%d installation tokens, want one for each installation", n)
+	}
+}
+
+func TestIncomingDeletedCommentIsWrittenAgain(t *testing.T) {
+	t.Parallel()
+	e := newIncomingEnv(t, incomingOptions{github: true})
+	_, _ = e.githubSource("windkraft")
+	e.githubHook("issues", "opened", "windkraft")
+	eventually(t, "the stored comment", func() bool {
+		var n int
+		if err := e.pool.QueryRow(t.Context(), `SELECT count(*) FROM incoming_items WHERE status_comment_id IS NOT NULL`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n == 1
+	})
+	old := e.stub.Comments()[0]
+	e.stub.DeleteComment(old.ID)
+
+	task := e.items("started").Items[0].TaskId
+	if rec := e.do(http.MethodPost, "/tasks/"+task.String()+"/cancel", nil); rec.Code != http.StatusOK {
+		t.Fatalf("cancel = %d: %s", rec.Code, rec.Body)
+	}
+	eventually(t, "a new comment", func() bool {
+		c := e.stub.Comments()
+		return len(c) == 1 && c[0].ID != old.ID && c[0].Repo == old.Repo && c[0].Issue == old.Issue && strings.Contains(c[0].Body, "canceled")
+	})
+}
