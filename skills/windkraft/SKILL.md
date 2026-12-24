@@ -33,7 +33,11 @@ Groups:
 - `windkraft tasks level <id|#n> <normal|important|urgent>`: how urgent an item that waits for a person is. `tasks pass-on --level` sets it while passing on.
 - `waits for a person` means nothing changed yet. Do not reach the same change another way.
 - `windkraft orchestrator show` says what is allowed, `windkraft orchestrator log` what was done and proposed.
-- `windkraft orchestrator rules` lists the rules of the user, `windkraft orchestrator notes` the notes of the built-in orchestrator. Both need a personal token.
+- `windkraft orchestrator rules` lists the rules of the user, `windkraft orchestrator notes` the notes of the orchestrator.
+- With a `wko_` token in the mode Outside session: `windkraft orchestrator wait` prints the brief of the next turn, `orchestrator brief` shows it without taking it.
+- `orchestrator message`, `orchestrator save-notes`, `orchestrator set-time`, `orchestrator drop-time`, `orchestrator close-question`: write in a turn, each with `--turn <id>`.
+- `orchestrator propose-rule "<text>"`: a rule that waits for the user.
+- `--message-id <id>`: the message of the user that a change answers.
 
 ## Never
 

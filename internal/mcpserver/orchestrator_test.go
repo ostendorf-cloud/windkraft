@@ -96,3 +96,64 @@ func TestTheReasonAndAProposal(t *testing.T) {
 		t.Errorf("bodies = %q", bodies)
 	}
 }
+
+// Each tool of a session calls its route, a turn write with a fixed reason, and
+// a write that answers a message names it.
+func TestTheToolsOfASession(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	var calls []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		calls = append(calls, strings.Join([]string{r.Method, strings.TrimPrefix(r.URL.Path, "/v1/orchestrator"), r.Header.Get("Windkraft-Log-Reason"), r.Header.Get("Windkraft-Message"), string(body)}, "|"))
+		mu.Unlock()
+		if r.URL.Path == "/v1/tasks/0192f0a0-0000-7000-8000-000000000042" {
+			_, _ = io.WriteString(w, `{"id":"0192f0a0-0000-7000-8000-000000000042"}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{}`)
+	}))
+	t.Cleanup(srv.Close)
+	client := cli.NewClient(cli.Config{Server: srv.URL, Token: cli.Secret("wko_" + strings.Repeat("a", 43))}, "test")
+	server, transport := mcp.NewInMemoryTransports()
+	if _, err := mcpserver.New(client, "test").MCP().Connect(context.Background(), server, nil); err != nil {
+		t.Fatal(err)
+	}
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "t"}, nil).Connect(context.Background(), transport, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cs.Close() })
+
+	const id = "0192f0a0-0000-7000-8000-000000000042"
+	turn := "/turns/" + id
+	for _, c := range []struct {
+		tool string
+		args map[string]any
+		want string
+	}{
+		{"orchestrator_brief", map[string]any{}, "GET|/brief|||"},
+		{"orchestrator_message", map[string]any{"turn": id, "body": "Done."}, "POST|" + turn + `/message|Write a message into the conversation.||{"body":"Done."}`},
+		{"orchestrator_save_notes", map[string]any{"turn": id, "text": "x", "open": []any{}, "closed": []any{}}, "PUT|" + turn + `/notes|Save the notes of the turn.||{"closed":[],"open":[],"text":"x"}`},
+		{"orchestrator_set_time", map[string]any{"turn": id, "at": "2026-01-02T15:04:05Z", "note": "Look."}, "POST|" + turn + `/times|Set a time to look again.||{"at":"2026-01-02T15:04:05Z","note":"Look."}`},
+		{"orchestrator_drop_time", map[string]any{"turn": id, "time": id}, "DELETE|" + turn + "/times/" + id + "|Drop a time to look again.||"},
+		{"orchestrator_close_question", map[string]any{"turn": id, "question": id, "reason": "Answered."}, "POST|" + turn + "/questions/" + id + `/close|Close a question of the conversation.||{"reason":"Answered."}`},
+		{"orchestrator_propose_rule", map[string]any{"text": "Ask first.", "log_reason": "Said so."}, `POST|/rules|Said so.||{"project_id":null,"text":"Ask first."}`},
+		{"orchestrator_propose_rule", map[string]any{"text": "Ask first.", "log_reason": "Said so.", "message_id": id}, `POST|/rules|Said so.|` + id + `|{"project_id":null,"text":"Ask first."}`},
+		{"task_cancel", map[string]any{"ref": id, "log_reason": "Twice.", "message_id": id}, `POST|/v1/tasks/` + id + `/cancel|Twice.|` + id + `|`},
+		{"task_pass_on", map[string]any{"ref": id, "reason": "Decide.", "message_id": id}, `POST|/v1/tasks/` + id + `/pass-on|Decide.|` + id + `|{"reason":"Decide."}`},
+		{"task_hold", map[string]any{"ref": id, "reason": "Later.", "message_id": id}, `POST|/v1/tasks/` + id + `/hold|Later.|` + id + `|{"reason":"Later.","until_task_id":null}`},
+	} {
+		res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: c.tool, Arguments: c.args})
+		if err != nil || res.IsError {
+			t.Fatalf("%s: %v %+v", c.tool, err, res)
+		}
+		mu.Lock()
+		got := calls[len(calls)-1]
+		mu.Unlock()
+		if got != c.want {
+			t.Errorf("%s calls %q, want %q", c.tool, got, c.want)
+		}
+	}
+}

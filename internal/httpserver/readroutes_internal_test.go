@@ -88,11 +88,22 @@ func TestOrchestratorRoutesFollowTheContract(t *testing.T) {
 		}
 		listed[pattern] = true
 	}
+	for pattern := range orchestratorTurnRoutes {
+		if strings.HasPrefix(pattern, "GET ") || listed[pattern] {
+			t.Errorf("%q is not a write route of a turn", pattern)
+		}
+		listed[pattern] = true
+	}
+	// A rule is changed by a person and proposed by the orchestrator.
+	both := map[string]bool{
+		"POST " + apiBasePath + "/orchestrator/rules":            true,
+		"PATCH " + apiBasePath + "/orchestrator/rules/{rule_id}": true,
+	}
 	for pattern := range listed {
 		if !fromContract[pattern] {
 			t.Errorf("%q is open to the orchestrator, but the contract does not say so", pattern)
 		}
-		if orchestratorPersonRoutes[pattern] {
+		if orchestratorPersonRoutes[pattern] != both[pattern] {
 			t.Errorf("%q is for a person and open to the orchestrator", pattern)
 		}
 	}

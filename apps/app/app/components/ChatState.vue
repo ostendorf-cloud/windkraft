@@ -10,11 +10,27 @@ const localePath = useLocalePath()
 const orchestrator = useOrchestratorQuery()
 const chat = useChatMutations()
 
-const state = computed(() => (orchestrator.data.value ? chatState(orchestrator.data.value) : null))
+const { $settings } = useNuxtApp()
+const waitCommand = 'windkraft orchestrator wait'
+
+// A session that stops asking sends no event, so the page looks at its own clock.
+const now = ref(Date.now())
+let timer: ReturnType<typeof setInterval> | undefined
+onMounted(() => {
+  timer = setInterval(() => {
+    now.value = Date.now()
+    if (orchestrator.data.value?.mode === 'external') void orchestrator.refetch()
+  }, 30_000)
+})
+onUnmounted(() => clearInterval(timer))
+
+const state = computed(() => (orchestrator.data.value ? chatState(orchestrator.data.value, now.value) : null))
 const failed = computed(() => orchestrator.data.value?.failed_events ?? [])
 const icons = {
   off: CircleSlash,
-  external: Radio,
+  sessionWorking: LoaderCircle,
+  sessionWaiting: Radio,
+  sessionNone: CircleSlash,
   limit: CirclePause,
   working: LoaderCircle,
   failed: CircleAlert,
@@ -37,13 +53,19 @@ async function retry(turnId: string) {
         :is="icons[state.kind]"
         class="size-4 shrink-0"
         :class="{
-          'motion-safe:animate-spin': state.kind === 'working',
+          'motion-safe:animate-spin': state.kind === 'working' || state.kind === 'sessionWorking',
           'text-destructive': state.kind === 'failed',
         }"
         aria-hidden="true"
       />
       <span v-if="state.kind === 'limit'" class="min-w-0">
         {{ t('chat.state.limit', { time: format.dateTime(state.until) }) }}
+      </span>
+      <span v-else-if="state.kind === 'sessionWorking' && state.since" class="min-w-0">
+        {{ t('chat.state.sessionWorkingSince', { time: format.dateTime(state.since) }) }}
+      </span>
+      <span v-else-if="state.kind === 'sessionNone' && state.since" class="min-w-0">
+        {{ t('chat.state.sessionNoneSince', { time: format.dateTime(state.since) }) }}
       </span>
       <span v-else class="min-w-0">{{ t(`chat.state.${state.kind}`) }}</span>
       <NuxtLink
@@ -63,6 +85,18 @@ async function retry(turnId: string) {
         {{ t('states.error.retry') }}
       </UiButton>
     </div>
+    <p v-if="state.kind === 'sessionNone'" class="text-muted-foreground wrap-anywhere">
+      {{ t('chat.state.startSession') }}
+      <code class="rounded bg-muted px-1 py-0.5 text-foreground">{{ waitCommand }}</code>
+      <a
+        :href="orchestratorGuideUrl($settings.docs_url)"
+        target="_blank"
+        rel="noreferrer"
+        class="underline underline-offset-4"
+      >
+        {{ t('chat.state.sessionGuide') }}
+      </a>
+    </p>
     <p v-if="state.kind === 'failed' && state.detail" class="text-muted-foreground wrap-anywhere">
       {{ state.detail }}
     </p>

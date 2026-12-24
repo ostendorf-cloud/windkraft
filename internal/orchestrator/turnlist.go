@@ -19,7 +19,7 @@ import (
 
 func turnToAPI(r sqlcgen.ListOrchestratorTurnsRow) (gen.OrchestratorTurn, error) {
 	out := gen.OrchestratorTurn{
-		Id: r.ID, Stage: gen.OrchestratorTurnStage(r.Stage), State: gen.OrchestratorTurnState(r.State), RunId: r.RunID,
+		Id: r.ID, Source: gen.OrchestratorTurnSource(r.Source), Stage: gen.OrchestratorTurnStage(r.Stage), State: gen.OrchestratorTurnState(r.State), RunId: r.RunID,
 		Attempts: int(r.Attempts), Comment: r.Comment, FailureDetail: r.FailureDetail,
 		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 	}
@@ -113,7 +113,7 @@ func (h *Handlers) RetryOrchestratorTurn(ctx context.Context, req gen.RetryOrche
 		tx.Publish(events.Event{Kind: events.KindOrchestrator, ID: turn.ID})
 		tx.After(func(context.Context) { h.gate.svc.Wake() })
 		out, err = turnToAPI(sqlcgen.ListOrchestratorTurnsRow{
-			ID: turn.ID, Stage: turn.Stage, State: turn.State, RunID: turn.RunID, Attempts: turn.Attempts,
+			ID: turn.ID, Source: turn.Source, Stage: turn.Stage, State: turn.State, RunID: turn.RunID, Attempts: turn.Attempts,
 			Comment: turn.Comment, FailureDetail: turn.FailureDetail, BriefBytes: turn.BriefBytes, Notes: turn.Notes,
 			CreatedAt: turn.CreatedAt, UpdatedAt: turn.UpdatedAt,
 		})

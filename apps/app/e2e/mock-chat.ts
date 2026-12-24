@@ -166,6 +166,7 @@ export function createChat(user: Schemas['User']) {
     })
     const turn = (n: number, extra: Partial<Schemas['OrchestratorTurn']>): Schemas['OrchestratorTurn'] => ({
       id: mid(n),
+      source: 'built_in',
       stage: 'decide',
       state: 'done',
       run_id: null,
@@ -199,6 +200,21 @@ export function createChat(user: Schemas['User']) {
     )
     messages = [...old, ...messages]
     pageSize = 2
+  }
+
+  /** Adds the turn of a session outside that ended before it saved its notes. */
+  function interrupted() {
+    const [newest] = turns
+    if (newest)
+      turns.unshift({
+        ...newest,
+        id: mid(90),
+        source: 'external',
+        state: 'dropped',
+        notes: null,
+        cost_usd: null,
+        comment: null,
+      })
   }
 
   function long() {
@@ -320,5 +336,5 @@ export function createChat(user: Schemas['User']) {
     return null
   }
 
-  return { reset, fill, older, long, refuse, addRules, route }
+  return { reset, fill, older, long, interrupted, refuse, addRules, route }
 }

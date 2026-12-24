@@ -361,9 +361,12 @@ func TestNoTokenDoesWhatAPersonDoes(t *testing.T) {
 	var routes []string
 	for path, item := range spec.Paths.Map() {
 		for method := range item.Operations() {
-			// A personal token may write a message.
-			if method == http.MethodGet || !slices.Contains(item.Operations()[method].Tags, "orchestrator") ||
-				(path == "/orchestrator/messages" && method == http.MethodPost) {
+			op := item.Operations()[method]
+			// A personal token may write a message. The writes of a turn are for
+			// the session outside only and have their own test.
+			if method == http.MethodGet || !slices.Contains(op.Tags, "orchestrator") ||
+				(path == "/orchestrator/messages" && method == http.MethodPost) ||
+				(strings.HasPrefix(path, "/orchestrator/turns") && !strings.HasSuffix(path, "/retry")) {
 				continue
 			}
 			routes = append(routes, method+" "+path)
@@ -384,6 +387,10 @@ func TestNoTokenDoesWhatAPersonDoes(t *testing.T) {
 				"wkt": doWith(tokens, readToken, method, target, body),
 				"wko": e.asToken(token, method, target, "why", body),
 			} {
+				// The orchestrator proposes a rule.
+				if name == "wko" && strings.HasPrefix(path, "/orchestrator/rules") && method != http.MethodDelete {
+					continue
+				}
 				if rec.Code != http.StatusForbidden {
 					t.Errorf("%s %s with %s = %d %s, want 403", method, path, name, rec.Code, rec.Body.String())
 					continue

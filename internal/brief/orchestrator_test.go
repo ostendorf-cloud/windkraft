@@ -265,3 +265,33 @@ func TestOnlyTheStrongModelHearsAboutLevels(t *testing.T) {
 		}
 	}
 }
+
+func TestTheBriefOfASessionStaysInsideItsLimits(t *testing.T) {
+	t.Parallel()
+	id := uuid.New()
+	turn := brief.ExternalTurn{ID: &id, InterruptedAt: at}
+	fixed, err := brief.BuildExternal(brief.OrchestratorInput{Now: at}, turn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fixed) > brief.MaxFixedBytes {
+		t.Errorf("the fixed text has %d bytes, the limit is %d", len(fixed), brief.MaxFixedBytes)
+	}
+	in := full()
+	for range 100 {
+		in.Done = append(in.Done, brief.OpenItem{Text: "createTask #1 (done): " + strings.Repeat("ü", 400)})
+	}
+	out, err := brief.BuildExternal(in, turn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) > brief.MaxDecideBytes {
+		t.Errorf("the brief has %d bytes", len(out))
+	}
+	if !strings.HasPrefix(out, "**The turn before was not finished.**") || !strings.Contains(out, "- done since: createTask #1") {
+		t.Error("the brief does not say what was done before")
+	}
+	if !utf8.ValidString(out) {
+		t.Error("a character was cut apart")
+	}
+}

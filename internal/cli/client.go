@@ -39,6 +39,8 @@ type Client struct {
 	agent string
 	// reason says why a write happens. The token of the orchestrator needs it.
 	reason string
+	// message is the message of a person a write answers.
+	message string
 }
 
 // Server is the address of the server the client talks to.
@@ -138,6 +140,7 @@ func (c *Client) send(ctx context.Context, method, path string, query url.Values
 		if err := c.setReason(ctx, req); err != nil {
 			return nil, nil, err
 		}
+		c.setMessage(ctx, req)
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", contentType)
@@ -145,12 +148,12 @@ func (c *Client) send(ctx context.Context, method, path string, query url.Values
 	resp, err := c.http.Do(req)
 	if err != nil {
 		// The error of the http package names the URL and never a header.
-		return nil, nil, fmt.Errorf("call the server: %w", err)
+		return nil, nil, &UnreachableError{Err: err}
 	}
 	defer func() { _ = resp.Body.Close() }()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
-		return nil, nil, fmt.Errorf("read the answer: %w", err)
+		return nil, nil, &UnreachableError{Err: fmt.Errorf("read the answer: %w", err)}
 	}
 	if int64(len(data)) > limit {
 		return nil, nil, errors.New("the answer of the server is too large")

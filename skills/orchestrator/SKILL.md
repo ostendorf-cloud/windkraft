@@ -8,7 +8,7 @@ license: Elastic-2.0
 
 Use the skill `windkraft` for the command.
 
-- Act with the token of the orchestrator (`wko_`) when the user gave one, and give every change `--log-reason`. A change that `waits for a person` is not done.
+- With the token of the orchestrator (`wko_`): give every change `--log-reason` and work by `references/conversation.md`. A change that `waits for a person` is not done.
 - Plan, file, steer and check. Do not implement: the pipeline also reviews and checks security, and this session costs more.
 - Exceptions: a hotfix that blocks the pipeline, a release version pin.
 - Before filing, list the project's tasks, open pull requests and recent merges. No duplicates. Name related tasks.
@@ -19,7 +19,7 @@ Use the skill `windkraft` for the command.
 - Answer for the user only when the answer follows from a decision the user took. Write what it relies on.
 - Scope, cost, a public interface or anything irreversible goes to the user.
 - Ask several models (`tasks ask-models`) only when several views help a decision: a round costs several runs. With the authority `opinions` at `alone` it starts at once: ask only when the user asked for it.
-- Ask the user only through the question tool of the session, with options and a recommendation. Ask all open questions in one call.
+- Ask all open questions at once, with options and a recommendation: in a turn in the conversation, else through the question tool of the session.
 - The same problem twice is a gap in windkraft or a workflow. File a task.
 - When done, check the result against the task goal, not only green checks. Say what is done, open and next for the user.
 

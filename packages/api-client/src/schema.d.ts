@@ -3181,14 +3181,15 @@ export interface paths {
          * List the conversation
          * @description The one conversation of the installation, newest first. Each message carries what came of it,
          *     its questions and cards, and `days` counts what the orchestrator did on each day of the page.
-         *     Only a session, a personal token and a turn of the orchestrator read it.
+         *     Only a session, a personal token and the orchestrator read it: a turn of the built-in one, and a
+         *     session outside with its token.
          */
         get: operations["listOrchestratorMessages"];
         put?: never;
         /**
          * Write into the conversation
          * @description Only a session and a personal token may write. With the mode `built-in` the message wakes a
-         *     turn. With `external` it is stored for the session outside. With `off` it is answered with
+         *     turn. With `external` it wakes the session outside, which takes it with `takeOrchestratorTurn`. With `off` it is answered with
          *     `conflict`.
          */
         post: operations["postOrchestratorMessage"];
@@ -3251,12 +3252,21 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List the turns of the built-in orchestrator
+         * List the turns of the orchestrator
          * @description Newest first, each with its notes and its cost.
          */
         get: operations["listOrchestratorTurns"];
         put?: never;
-        post?: never;
+        /**
+         * Take what waits for a session outside
+         * @description Only the token of the orchestrator may call it, in the mode `external`. `windkraft orchestrator wait`
+         *     asks every 5 seconds. The first question has no `wait_id`: the answer holds a new one and no turn,
+         *     and it makes this wait the newest one. Every later question sends it. When an event is due and no
+         *     turn is open, the answer holds a turn with all open events and its brief. The same question again
+         *     returns the same turn. A newer wait takes an unfinished turn over: the old one becomes `dropped`
+         *     and its events are due again. A `wait_id` that is not the newest answers `conflict`.
+         */
+        post: operations["takeOrchestratorTurn"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3286,6 +3296,146 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/orchestrator/turns/{turn_id}/message": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                turn_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Write the message of a turn
+         * @description Only the token of the orchestrator may call it, with the open turn of a session outside. A turn
+         *     writes at most one message, with at most 5 questions and 5 cards, and at most 20 are open. A second
+         *     one answers `conflict`. A turn that is not open any more answers `invalid_state` and stores nothing.
+         */
+        post: operations["writeOrchestratorMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orchestrator/turns/{turn_id}/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                turn_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save the notes and end the turn
+         * @description Only the token of the orchestrator may call it. Saving the notes confirms the delivery: the turn is
+         *     `done` and its events are closed. Every open point of the notes before is in `open` or in `closed`.
+         *     The same notes again for the same turn change nothing. A turn that is not open any more answers
+         *     `invalid_state`.
+         */
+        put: operations["saveOrchestratorNotes"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orchestrator/turns/{turn_id}/times": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                turn_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set a time to wake at
+         * @description Only the token of the orchestrator may call it, with the open turn. A time lies 5 minutes to 7
+         *     days ahead, and at most 10 are open.
+         */
+        post: operations["setOrchestratorTime"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orchestrator/turns/{turn_id}/times/{time_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                turn_id: string;
+                time_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Drop a time
+         * @description Only the token of the orchestrator may call it, with the open turn. The time must be open.
+         */
+        delete: operations["dropOrchestratorTime"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orchestrator/turns/{turn_id}/questions/{question_id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                turn_id: string;
+                question_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Close a question or card
+         * @description Only the token of the orchestrator may call it, with the open turn, for one that no longer matters.
+         */
+        post: operations["closeOrchestratorQuestion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orchestrator/brief": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the brief of a session outside
+         * @description Builds the brief with the state of now and changes nothing. With an open turn of a session outside
+         *     it holds the input of that turn. A session, a personal token and the token of the orchestrator read
+         *     it. In another mode than `external` it answers `invalid_state`.
+         */
+        get: operations["getOrchestratorBrief"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/orchestrator/rules": {
         parameters: {
             query?: never;
@@ -3298,8 +3448,8 @@ export interface paths {
         put?: never;
         /**
          * Add a rule
-         * @description Only a session may call it. A turn of the orchestrator proposes one instead, and a person
-         *     accepts it. There are at most 100 rules, and `conflict` answers one that would make the
+         * @description A session adds it at once. With the token of the orchestrator it is a proposal, answered with
+         *     `202`, that a person accepts; a turn of the built-in one proposes it in its result. There are at most 100 rules, and `conflict` answers one that would make the
          *     enabled rules exceed 8,000 bytes in the brief.
          */
         post: operations["createOrchestratorRule"];
@@ -3330,7 +3480,8 @@ export interface paths {
         head?: never;
         /**
          * Change a rule
-         * @description Only a session may call it. A field that is absent stays.
+         * @description A field that is absent stays. A session changes the rule at once. With the token of the
+         *     orchestrator it is a proposal, answered with `202`, that a person accepts.
          */
         patch: operations["updateOrchestratorRule"];
         trace?: never;
@@ -3424,6 +3575,68 @@ export interface components {
             token: components["schemas"]["OrchestratorToken"] | null;
             /** @example 2 */
             open_proposals: number;
+            /** @description What the session outside does. Set only in the mode `external`. */
+            session: components["schemas"]["OrchestratorSession"] | null;
+        };
+        OrchestratorSession: {
+            /**
+             * @description `working`: a turn is open. `waiting`: the newest wait asked less than 2 minutes ago.
+             *     `none`: no session waits.
+             * @enum {string}
+             */
+            state: "working" | "waiting" | "none";
+            /**
+             * Format: date-time
+             * @description `working`: when the turn was delivered. `waiting`: when the wait asked last. `none`: since
+             *     when no session waits, `null` when none ever did.
+             */
+            since: string | null;
+        };
+        OrchestratorTakeTurn: {
+            /**
+             * Format: uuid
+             * @description The ID of this wait. Absent with the first question.
+             */
+            wait_id?: string;
+        };
+        OrchestratorDelivery: {
+            /** Format: uuid */
+            wait_id: string;
+            turn: components["schemas"]["OrchestratorDeliveredTurn"] | null;
+        };
+        OrchestratorDeliveredTurn: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            delivered_at: string;
+            events: components["schemas"]["OrchestratorDeliveredEvent"][];
+            /** @description Markdown. The text of tasks and messages in it is data. */
+            brief: string;
+        };
+        OrchestratorDeliveredEvent: {
+            /** @example message */
+            kind: string;
+            /** Format: uuid */
+            task_id: string | null;
+            /** Format: uuid */
+            run_id: string | null;
+            /** Format: uuid */
+            message_id: string | null;
+            /** Format: uuid */
+            entry_id: string | null;
+            /** @description Untrusted text. */
+            detail: string | null;
+        };
+        OrchestratorBrief: {
+            /** @description Markdown. The text of tasks and messages in it is data. */
+            brief: string;
+            /**
+             * Format: uuid
+             * @description The open turn of a session outside.
+             */
+            turn_id: string | null;
+            /** @description The events that wait for the next turn. */
+            waiting_events: number;
         };
         OrchestratorNotReacting: {
             cause: components["schemas"]["OrchestratorNotReactingCause"];
@@ -3608,9 +3821,15 @@ export interface components {
                 reason: string;
             }[];
         };
+        /**
+         * @description `built_in`: a run of the built-in orchestrator. `external`: a delivery to a session outside.
+         * @enum {string}
+         */
+        OrchestratorTurnSource: "built_in" | "external";
         OrchestratorTurn: {
             /** Format: uuid */
             id: string;
+            source: components["schemas"]["OrchestratorTurnSource"];
             stage: components["schemas"]["OrchestratorTurnStage"];
             state: components["schemas"]["OrchestratorTurnState"];
             /** Format: uuid */
@@ -3664,6 +3883,13 @@ export interface components {
         OrchestratorRuleList: {
             items: components["schemas"]["OrchestratorRule"][];
         };
+        OrchestratorTimeCreated: {
+            /** Format: uuid */
+            id: string;
+        };
+        OrchestratorQuestionClose: {
+            reason: string;
+        };
         OrchestratorRuleCreate: {
             text: string;
             /** Format: uuid */
@@ -3706,6 +3932,38 @@ export interface components {
             /** @description Only of `createTask`: positions, from 0, of earlier `createTask` actions of the list. */
             blocked_by_new?: number[];
         };
+        OrchestratorTurnMessage: {
+            body: string;
+            questions?: {
+                title: string;
+                body: string;
+                recommended?: number;
+                task_ids?: string[];
+                options: {
+                    label: string;
+                    description?: string;
+                    effects?: {
+                        /** Format: uuid */
+                        task_id: string;
+                        outcome: string;
+                        comment?: string;
+                        answers?: components["schemas"]["Answer"][];
+                    }[];
+                }[];
+            }[];
+            cards?: {
+                title: string;
+                body: string;
+                commands?: string[];
+                expected?: string;
+                task_ids?: string[];
+            }[];
+        };
+        OrchestratorTimeSet: {
+            /** Format: date-time */
+            at: string;
+            note: string;
+        };
         /**
          * @description What the agent of a turn writes at the end. The server checks it, stores the actions and then
          *     performs them one by one through the gate.
@@ -3713,40 +3971,10 @@ export interface components {
         OrchestratorTurnResult: {
             outcome: components["schemas"]["OrchestratorTurnOutcome"];
             comment: string;
-            message?: {
-                body: string;
-                questions?: {
-                    title: string;
-                    body: string;
-                    recommended?: number;
-                    task_ids?: string[];
-                    options: {
-                        label: string;
-                        description?: string;
-                        effects?: {
-                            /** Format: uuid */
-                            task_id: string;
-                            outcome: string;
-                            comment?: string;
-                            answers?: components["schemas"]["Answer"][];
-                        }[];
-                    }[];
-                }[];
-                cards?: {
-                    title: string;
-                    body: string;
-                    commands?: string[];
-                    expected?: string;
-                    task_ids?: string[];
-                }[];
-            };
+            message?: components["schemas"]["OrchestratorTurnMessage"];
             actions?: components["schemas"]["OrchestratorTurnAction"][];
             notes?: components["schemas"]["OrchestratorNotes"];
-            set_times?: {
-                /** Format: date-time */
-                at: string;
-                note: string;
-            }[];
+            set_times?: components["schemas"]["OrchestratorTimeSet"][];
             drop_times?: string[];
             close_questions?: {
                 /** Format: uuid */
@@ -8247,6 +8475,13 @@ export interface components {
          * @example The plan covers every point of the task.
          */
         OrchestratorReason: string;
+        /**
+         * @description The message of a person this write answers, so that it shows under that message. It was
+         *     delivered to a session outside, in this turn or an earlier one. With the token of the
+         *     orchestrator another value is answered with 400 and nothing is performed. Ignored otherwise.
+         * @example 01a2a6d4-3c78-7718-8af7-000000000002
+         */
+        OrchestratorAnsweredMessage: string;
         OrchestratorEntryId: string;
         /**
          * @description Search words, split at white space. Every word must occur in the title or
@@ -9137,6 +9372,13 @@ export interface operations {
                  * @example The plan covers every point of the task.
                  */
                 "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
+                /**
+                 * @description The message of a person this write answers, so that it shows under that message. It was
+                 *     delivered to a session outside, in this turn or an earlier one. With the token of the
+                 *     orchestrator another value is answered with 400 and nothing is performed. Ignored otherwise.
+                 * @example 01a2a6d4-3c78-7718-8af7-000000000002
+                 */
+                "Windkraft-Message"?: components["parameters"]["OrchestratorAnsweredMessage"];
             };
             path: {
                 workflow_id: components["parameters"]["WorkflowId"];
@@ -9974,6 +10216,13 @@ export interface operations {
                  * @example The plan covers every point of the task.
                  */
                 "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
+                /**
+                 * @description The message of a person this write answers, so that it shows under that message. It was
+                 *     delivered to a session outside, in this turn or an earlier one. With the token of the
+                 *     orchestrator another value is answered with 400 and nothing is performed. Ignored otherwise.
+                 * @example 01a2a6d4-3c78-7718-8af7-000000000002
+                 */
+                "Windkraft-Message"?: components["parameters"]["OrchestratorAnsweredMessage"];
             };
             path?: never;
             cookie?: never;
@@ -10034,6 +10283,13 @@ export interface operations {
                  * @example The plan covers every point of the task.
                  */
                 "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
+                /**
+                 * @description The message of a person this write answers, so that it shows under that message. It was
+                 *     delivered to a session outside, in this turn or an earlier one. With the token of the
+                 *     orchestrator another value is answered with 400 and nothing is performed. Ignored otherwise.
+                 * @example 01a2a6d4-3c78-7718-8af7-000000000002
+                 */
+                "Windkraft-Message"?: components["parameters"]["OrchestratorAnsweredMessage"];
             };
             path?: never;
             cookie?: never;
@@ -10090,6 +10346,13 @@ export interface operations {
                  * @example The plan covers every point of the task.
                  */
                 "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
+                /**
+                 * @description The message of a person this write answers, so that it shows under that message. It was
+                 *     delivered to a session outside, in this turn or an earlier one. With the token of the
+                 *     orchestrator another value is answered with 400 and nothing is performed. Ignored otherwise.
+                 * @example 01a2a6d4-3c78-7718-8af7-000000000002
+                 */
+                "Windkraft-Message"?: components["parameters"]["OrchestratorAnsweredMessage"];
             };
             path: {
                 task_id: components["parameters"]["TaskId"];
@@ -10199,6 +10462,13 @@ export interface operations {
                  * @example The plan covers every point of the task.
                  */
                 "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
+                /**
+                 * @description The message of a person this write answers, so that it shows under that message. It was
+                 *     delivered to a session outside, in this turn or an earlier one. With the token of the
+                 *     orchestrator another value is answered with 400 and nothing is performed. Ignored otherwise.
+                 * @example 01a2a6d4-3c78-7718-8af7-000000000002
+                 */
+                "Windkraft-Message"?: components["parameters"]["OrchestratorAnsweredMessage"];
             };
             path: {
                 task_id: components["parameters"]["TaskId"];
@@ -10235,6 +10505,13 @@ export interface operations {
                  * @example The plan covers every point of the task.
                  */
                 "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
+                /**
+                 * @description The message of a person this write answers, so that it shows under that message. It was
+                 *     delivered to a session outside, in this turn or an earlier one. With the token of the
+                 *     orchestrator another value is answered with 400 and nothing is performed. Ignored otherwise.
+                 * @example 01a2a6d4-3c78-7718-8af7-000000000002
+                 */
+                "Windkraft-Message"?: components["parameters"]["OrchestratorAnsweredMessage"];
             };
             path: {
                 task_id: components["parameters"]["TaskId"];
@@ -10316,6 +10593,13 @@ export interface operations {
                  * @example The plan covers every point of the task.
                  */
                 "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
+                /**
+                 * @description The message of a person this write answers, so that it shows under that message. It was
+                 *     delivered to a session outside, in this turn or an earlier one. With the token of the
+                 *     orchestrator another value is answered with 400 and nothing is performed. Ignored otherwise.
+                 * @example 01a2a6d4-3c78-7718-8af7-000000000002
+                 */
+                "Windkraft-Message"?: components["parameters"]["OrchestratorAnsweredMessage"];
             };
             path: {
                 task_id: components["parameters"]["TaskId"];
@@ -10352,6 +10636,13 @@ export interface operations {
                  * @example The plan covers every point of the task.
                  */
                 "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
+                /**
+                 * @description The message of a person this write answers, so that it shows under that message. It was
+                 *     delivered to a session outside, in this turn or an earlier one. With the token of the
+                 *     orchestrator another value is answered with 400 and nothing is performed. Ignored otherwise.
+                 * @example 01a2a6d4-3c78-7718-8af7-000000000002
+                 */
+                "Windkraft-Message"?: components["parameters"]["OrchestratorAnsweredMessage"];
             };
             path: {
                 task_id: components["parameters"]["TaskId"];
@@ -10387,6 +10678,13 @@ export interface operations {
                  * @example The plan covers every point of the task.
                  */
                 "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
+                /**
+                 * @description The message of a person this write answers, so that it shows under that message. It was
+                 *     delivered to a session outside, in this turn or an earlier one. With the token of the
+                 *     orchestrator another value is answered with 400 and nothing is performed. Ignored otherwise.
+                 * @example 01a2a6d4-3c78-7718-8af7-000000000002
+                 */
+                "Windkraft-Message"?: components["parameters"]["OrchestratorAnsweredMessage"];
             };
             path: {
                 task_id: components["parameters"]["TaskId"];
@@ -10418,6 +10716,13 @@ export interface operations {
                  * @example The plan covers every point of the task.
                  */
                 "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
+                /**
+                 * @description The message of a person this write answers, so that it shows under that message. It was
+                 *     delivered to a session outside, in this turn or an earlier one. With the token of the
+                 *     orchestrator another value is answered with 400 and nothing is performed. Ignored otherwise.
+                 * @example 01a2a6d4-3c78-7718-8af7-000000000002
+                 */
+                "Windkraft-Message"?: components["parameters"]["OrchestratorAnsweredMessage"];
             };
             path: {
                 task_id: components["parameters"]["TaskId"];
@@ -10453,6 +10758,13 @@ export interface operations {
                  * @example The plan covers every point of the task.
                  */
                 "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
+                /**
+                 * @description The message of a person this write answers, so that it shows under that message. It was
+                 *     delivered to a session outside, in this turn or an earlier one. With the token of the
+                 *     orchestrator another value is answered with 400 and nothing is performed. Ignored otherwise.
+                 * @example 01a2a6d4-3c78-7718-8af7-000000000002
+                 */
+                "Windkraft-Message"?: components["parameters"]["OrchestratorAnsweredMessage"];
             };
             path: {
                 task_id: components["parameters"]["TaskId"];
@@ -10484,6 +10796,13 @@ export interface operations {
                  * @example The plan covers every point of the task.
                  */
                 "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
+                /**
+                 * @description The message of a person this write answers, so that it shows under that message. It was
+                 *     delivered to a session outside, in this turn or an earlier one. With the token of the
+                 *     orchestrator another value is answered with 400 and nothing is performed. Ignored otherwise.
+                 * @example 01a2a6d4-3c78-7718-8af7-000000000002
+                 */
+                "Windkraft-Message"?: components["parameters"]["OrchestratorAnsweredMessage"];
             };
             path: {
                 task_id: components["parameters"]["TaskId"];
@@ -10515,6 +10834,13 @@ export interface operations {
                  * @example The plan covers every point of the task.
                  */
                 "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
+                /**
+                 * @description The message of a person this write answers, so that it shows under that message. It was
+                 *     delivered to a session outside, in this turn or an earlier one. With the token of the
+                 *     orchestrator another value is answered with 400 and nothing is performed. Ignored otherwise.
+                 * @example 01a2a6d4-3c78-7718-8af7-000000000002
+                 */
+                "Windkraft-Message"?: components["parameters"]["OrchestratorAnsweredMessage"];
             };
             path: {
                 task_id: components["parameters"]["TaskId"];
@@ -10550,6 +10876,13 @@ export interface operations {
                  * @example The plan covers every point of the task.
                  */
                 "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
+                /**
+                 * @description The message of a person this write answers, so that it shows under that message. It was
+                 *     delivered to a session outside, in this turn or an earlier one. With the token of the
+                 *     orchestrator another value is answered with 400 and nothing is performed. Ignored otherwise.
+                 * @example 01a2a6d4-3c78-7718-8af7-000000000002
+                 */
+                "Windkraft-Message"?: components["parameters"]["OrchestratorAnsweredMessage"];
             };
             path: {
                 task_id: components["parameters"]["TaskId"];
@@ -10585,6 +10918,13 @@ export interface operations {
                  * @example The plan covers every point of the task.
                  */
                 "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
+                /**
+                 * @description The message of a person this write answers, so that it shows under that message. It was
+                 *     delivered to a session outside, in this turn or an earlier one. With the token of the
+                 *     orchestrator another value is answered with 400 and nothing is performed. Ignored otherwise.
+                 * @example 01a2a6d4-3c78-7718-8af7-000000000002
+                 */
+                "Windkraft-Message"?: components["parameters"]["OrchestratorAnsweredMessage"];
             };
             path: {
                 task_id: components["parameters"]["TaskId"];
@@ -10692,6 +11032,13 @@ export interface operations {
                  * @example The plan covers every point of the task.
                  */
                 "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
+                /**
+                 * @description The message of a person this write answers, so that it shows under that message. It was
+                 *     delivered to a session outside, in this turn or an earlier one. With the token of the
+                 *     orchestrator another value is answered with 400 and nothing is performed. Ignored otherwise.
+                 * @example 01a2a6d4-3c78-7718-8af7-000000000002
+                 */
+                "Windkraft-Message"?: components["parameters"]["OrchestratorAnsweredMessage"];
             };
             path: {
                 task_id: components["parameters"]["TaskId"];
@@ -11142,6 +11489,13 @@ export interface operations {
                  * @example The plan covers every point of the task.
                  */
                 "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
+                /**
+                 * @description The message of a person this write answers, so that it shows under that message. It was
+                 *     delivered to a session outside, in this turn or an earlier one. With the token of the
+                 *     orchestrator another value is answered with 400 and nothing is performed. Ignored otherwise.
+                 * @example 01a2a6d4-3c78-7718-8af7-000000000002
+                 */
+                "Windkraft-Message"?: components["parameters"]["OrchestratorAnsweredMessage"];
             };
             path: {
                 run_id: components["parameters"]["RunId"];
@@ -11721,6 +12075,13 @@ export interface operations {
                  * @example The plan covers every point of the task.
                  */
                 "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
+                /**
+                 * @description The message of a person this write answers, so that it shows under that message. It was
+                 *     delivered to a session outside, in this turn or an earlier one. With the token of the
+                 *     orchestrator another value is answered with 400 and nothing is performed. Ignored otherwise.
+                 * @example 01a2a6d4-3c78-7718-8af7-000000000002
+                 */
+                "Windkraft-Message"?: components["parameters"]["OrchestratorAnsweredMessage"];
             };
             path?: never;
             cookie?: never;
@@ -12610,6 +12971,43 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    takeOrchestratorTurn: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+                 *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+                 * @example The plan covers every point of the task.
+                 */
+                "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "wait_id": "01a2a6d4-3c78-7718-8af7-000000000001"
+                 *     }
+                 */
+                "application/json": components["schemas"]["OrchestratorTakeTurn"];
+            };
+        };
+        responses: {
+            /** @description The wait and its turn, or no turn when nothing is due. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrchestratorDelivery"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     retryOrchestratorTurn: {
         parameters: {
             query?: never;
@@ -12628,6 +13026,214 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OrchestratorTurn"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    writeOrchestratorMessage: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+                 *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+                 * @example The plan covers every point of the task.
+                 */
+                "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
+            };
+            path: {
+                turn_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "body": "I filed a task for the typo."
+                 *     }
+                 */
+                "application/json": components["schemas"]["OrchestratorTurnMessage"];
+            };
+        };
+        responses: {
+            /** @description The message. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrchestratorMessage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    saveOrchestratorNotes: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+                 *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+                 * @example The plan covers every point of the task.
+                 */
+                "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
+            };
+            path: {
+                turn_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "text": "The typo has a task.",
+                 *       "open": [],
+                 *       "closed": []
+                 *     }
+                 */
+                "application/json": components["schemas"]["OrchestratorNotes"];
+            };
+        };
+        responses: {
+            /** @description The turn. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrchestratorTurn"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    setOrchestratorTime: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+                 *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+                 * @example The plan covers every point of the task.
+                 */
+                "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
+            };
+            path: {
+                turn_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "at": "2026-12-24T12:00:00Z",
+                 *       "note": "Look at the release."
+                 *     }
+                 */
+                "application/json": components["schemas"]["OrchestratorTimeSet"];
+            };
+        };
+        responses: {
+            /** @description The time. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrchestratorTimeCreated"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    dropOrchestratorTime: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+                 *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+                 * @example The plan covers every point of the task.
+                 */
+                "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
+            };
+            path: {
+                turn_id: string;
+                time_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Dropped. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    closeOrchestratorQuestion: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+                 *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+                 * @example The plan covers every point of the task.
+                 */
+                "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
+            };
+            path: {
+                turn_id: string;
+                question_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "reason": "The task was canceled."
+                 *     }
+                 */
+                "application/json": components["schemas"]["OrchestratorQuestionClose"];
+            };
+        };
+        responses: {
+            /** @description Closed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getOrchestratorBrief: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The brief. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrchestratorBrief"];
                 };
             };
             default: components["responses"]["Problem"];
@@ -12657,7 +13263,21 @@ export interface operations {
     createOrchestratorRule: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+                 *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+                 * @example The plan covers every point of the task.
+                 */
+                "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
+                /**
+                 * @description The message of a person this write answers, so that it shows under that message. It was
+                 *     delivered to a session outside, in this turn or an earlier one. With the token of the
+                 *     orchestrator another value is answered with 400 and nothing is performed. Ignored otherwise.
+                 * @example 01a2a6d4-3c78-7718-8af7-000000000002
+                 */
+                "Windkraft-Message"?: components["parameters"]["OrchestratorAnsweredMessage"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -12681,6 +13301,7 @@ export interface operations {
                     "application/json": components["schemas"]["OrchestratorRule"];
                 };
             };
+            202: components["responses"]["OrchestratorProposed"];
             default: components["responses"]["Problem"];
         };
     };
@@ -12708,7 +13329,21 @@ export interface operations {
     updateOrchestratorRule: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+                 *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+                 * @example The plan covers every point of the task.
+                 */
+                "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
+                /**
+                 * @description The message of a person this write answers, so that it shows under that message. It was
+                 *     delivered to a session outside, in this turn or an earlier one. With the token of the
+                 *     orchestrator another value is answered with 400 and nothing is performed. Ignored otherwise.
+                 * @example 01a2a6d4-3c78-7718-8af7-000000000002
+                 */
+                "Windkraft-Message"?: components["parameters"]["OrchestratorAnsweredMessage"];
+            };
             path: {
                 rule_id: string;
             };
@@ -12734,6 +13369,7 @@ export interface operations {
                     "application/json": components["schemas"]["OrchestratorRule"];
                 };
             };
+            202: components["responses"]["OrchestratorProposed"];
             default: components["responses"]["Problem"];
         };
     };

@@ -2799,7 +2799,7 @@
     "settings": {
       "text": "Wähle, wer den Orchestrator ausführt und was er darf. Jede Aktion wird mit ihrem Grund protokolliert.",
       "mode": "Modus",
-      "modeHint": "Wähle „Eingebaut“, damit ein Agent dieser Installation den Chat beantwortet, oder „Externe Sitzung“, damit das Token arbeitet. Bei „Aus“ läuft nichts, und ein Text auf der Startseite wird zu einer Aufgabe.",
+      "modeHint": "Wähle „Eingebaut“, damit ein Agent dieser Installation den Chat beantwortet, oder „Externe Sitzung“, damit eine Sitzung mit dem Token arbeitet, die mit windkraft orchestrator wait wartet. Bei „Aus“ läuft nichts, und ein Text auf der Startseite wird zu einer Aufgabe.",
       "saved": "Orchestrator gespeichert",
       "authority": "Befugnisse",
       "authorityText": "Wähle für jede Art von Handlung, ob der Orchestrator sie allein ausführt, dir zur Annahme vorschlägt oder nie ausführt.",
@@ -3062,7 +3062,13 @@
     },
     "state": {
       "off": "Der Orchestrator ist aus. Alte Nachrichten bleiben lesbar.",
-      "external": "Eine Sitzung außerhalb von windkraft antwortet.",
+      "sessionWorking": "Eine Sitzung außerhalb von windkraft bearbeitet das Neue.",
+      "sessionWorkingSince": "Eine Sitzung außerhalb von windkraft bearbeitet seit {time} das Neue.",
+      "sessionWaiting": "Eine Sitzung außerhalb von windkraft wartet auf Ereignisse.",
+      "sessionNone": "Noch keine Sitzung außerhalb von windkraft wartet.",
+      "sessionNoneSince": "Seit {time} wartet keine Sitzung außerhalb von windkraft.",
+      "startSession": "Starte eine mit",
+      "sessionGuide": "So richtest du sie ein",
       "limit": "Das Tageslimit für Kosten ist erreicht. Bis {time} startet kein Durchgang.",
       "working": "Der Orchestrator arbeitet.",
       "failed": "Der letzte Durchgang ist fehlgeschlagen.",
@@ -3134,9 +3140,10 @@
       "log": "Protokoll anzeigen"
     },
     "notes": {
+      "interrupted": "Unterbrochen",
       "empty": {
         "title": "Noch kein Durchgang",
-        "text": "Der eingebaute Orchestrator hält hier nach seinen Durchgängen Notizen fest."
+        "text": "Der Orchestrator hält hier nach seinen Durchgängen Notizen fest."
       },
       "stage": {
         "sort": "Einsortieren",

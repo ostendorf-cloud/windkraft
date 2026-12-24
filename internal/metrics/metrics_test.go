@@ -278,7 +278,7 @@ func TestOrchestratorCounters(t *testing.T) {
 	reg.MustRegister(histogramsOnly{d})
 	d.OrchestratorTurnStarted("sort", 3000)
 	d.OrchestratorTurnStarted("decide", 9000)
-	d.OrchestratorTurnEnded("decide", "done")
+	d.OrchestratorTurnEnded("decide", "built_in", "done")
 	d.OrchestratorTokens(10, 4, -1)
 	want := `
 # HELP windkraft_orchestrator_turn_runs_started_total Runs that started for a turn of the orchestrator, by stage: sort or decide. A repeat of a failed run counts again. Per process.
@@ -290,9 +290,9 @@ windkraft_orchestrator_turn_runs_started_total{stage="sort"} 1
 windkraft_orchestrator_turn_tokens_total{kind="cache_read"} 0
 windkraft_orchestrator_turn_tokens_total{kind="input"} 10
 windkraft_orchestrator_turn_tokens_total{kind="output"} 4
-# HELP windkraft_orchestrator_turns_finished_total Turns of the orchestrator that ended, by stage and by end: done, failed or dropped. Per process.
+# HELP windkraft_orchestrator_turns_finished_total Turns of the orchestrator that ended, by stage, by source: built_in or external, and by end: done, failed or dropped. Per process.
 # TYPE windkraft_orchestrator_turns_finished_total counter
-windkraft_orchestrator_turns_finished_total{end="done",stage="decide"} 1
+windkraft_orchestrator_turns_finished_total{end="done",source="built_in",stage="decide"} 1
 `
 	if err := testutil.GatherAndCompare(reg, strings.NewReader(want), "windkraft_orchestrator_turn_runs_started_total",
 		"windkraft_orchestrator_turn_tokens_total", "windkraft_orchestrator_turns_finished_total"); err != nil {

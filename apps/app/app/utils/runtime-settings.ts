@@ -21,6 +21,15 @@ export function runnerGuideUrl(docsUrl: string | null): string {
   return docsUrl === null ? sourceRunnerGuideUrl : `${docsUrl}/guides/run-a-runner`
 }
 
+/** The guide to the orchestrator in the documentation source, until a documentation site is set. */
+export const sourceOrchestratorGuideUrl =
+  'https://github.com/ostendorf-cloud/windkraft/blob/main/docs/02.guides/14.let-an-orchestrator-act.md'
+
+/** The address of the guide that sets up a session outside as the orchestrator. */
+export function orchestratorGuideUrl(docsUrl: string | null): string {
+  return docsUrl === null ? sourceOrchestratorGuideUrl : `${docsUrl}/guides/let-an-orchestrator-act`
+}
+
 /** The guide to update an installation, in the documentation source. */
 export const sourceUpgradeGuideUrl =
   'https://github.com/ostendorf-cloud/windkraft/blob/main/docs/05.operations/1.upgrade.md'
