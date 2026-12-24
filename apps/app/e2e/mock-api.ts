@@ -705,8 +705,24 @@ function task(n: number, title: string, extra: Partial<Schemas['Task']>): Schema
     actions: ['defer', 'cancel'],
     updated_at: '2026-12-17T09:00:00Z',
     created_at: '2026-12-16T09:00:00Z',
+    handover: emptyHandover(),
     ...extra,
   } satisfies Schemas['Task']
+}
+
+// The handover of a task no run has worked on. `view` adds the runner and the pull request.
+function emptyHandover(): Schemas['TaskHandover'] {
+  return {
+    runner_id: null,
+    lease: 0,
+    last_step: null,
+    pushed_commit: null,
+    usage: null,
+    pull_request_url: null,
+    release_url: null,
+    deployment_url: null,
+    rules: null,
+  }
 }
 
 function fresh(): State {
@@ -727,6 +743,33 @@ function fresh(): State {
       created_by: 'agent',
       attention_reason: 'run_failed',
       attention_detail: 'The agent exited with code 2.',
+      // The full record. Task 1 and the others have the empty one.
+      runner_id: id(2),
+      runner_name: 'build-host',
+      pull_request_url: 'https://github.com/example/shop/pull/12',
+      handover: {
+        ...emptyHandover(),
+        lease: 3,
+        last_step: { key: 'implement', name: 'Implement', finished_at: '2026-12-17T08:30:00Z' },
+        pushed_commit: '3f2a9c1d8e7b6a5f4c3d2e1f0a9b8c7d6e5f4a3b',
+        usage: {
+          runs: 2,
+          requests: 40,
+          costed_requests: 40,
+          input_tokens: 12000,
+          output_tokens: 3400,
+          cache_read_tokens: 50000,
+          cache_creation_tokens: 8000,
+          cost_usd: 1.25,
+          run_seconds: 720,
+        },
+        rules: {
+          workflow_id: workflow.id,
+          workflow_revision: 3,
+          release: '0.9.0',
+          rules_hash: 'a'.repeat(64),
+        },
+      },
       actions: ['retry', 'move', 'rebind', 'defer', 'cancel', 'pass_on'],
     }),
     task(3, 'Plan the export', {
@@ -958,6 +1001,7 @@ function view(t: Schemas['Task']): Schemas['Task'] {
   }
   return {
     ...t,
+    handover: { ...t.handover, runner_id: t.runner_id ?? null, pull_request_url: t.pull_request_url ?? null },
     duplicate_of: t.duplicate_of ? now(t.duplicate_of) : t.duplicate_of,
     reports: t.reports.map((r) => ({ ...r, task: now(r.task) })),
     blocked_by: t.blocked_by.map(current),

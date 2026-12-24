@@ -1087,6 +1087,7 @@ func (c *conn) onFinished(ctx context.Context, f *wire.Finished) bool {
 		ExitCode: f.ExitCode, OutputSize: f.OutputSize, TimedOut: f.TimedOut, Stopped: f.Stopped, Interrupted: f.Interrupted,
 		UsageLimit: f.UsageLimit, UsageLimitUntil: usageLimitUntil(f), Result: f.Result, Error: f.Error,
 		Lease: f.Lease, BranchMoved: f.BranchMoved, Pushed: f.Pushed, MovedTipPushed: f.MovedTipPushed, DiffIdentity: f.DiffIdentity,
+		PushedCommit: f.PushedCommit,
 	})
 	if err != nil {
 		// No acknowledgment: the runner keeps the frame and sends it after it reconnects.

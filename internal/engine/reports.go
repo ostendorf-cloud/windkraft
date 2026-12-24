@@ -30,6 +30,9 @@ var _ Reports = (*ReportsHandler)(nil)
 // Reports returns what the hub calls with the news of the runners.
 func (s *Service) Reports() *ReportsHandler { return &ReportsHandler{s: s} }
 
+// commitID is the form of a commit ID, with SHA-1 or SHA-256.
+var commitID = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
+
 // maxDetail bounds the text of a failure or a check detail that becomes a comment.
 const maxDetail = 20000
 
@@ -330,6 +333,15 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, fin R
 		stale := fin.Lease < row.Lease
 		if stale {
 			s.logger.InfoContext(ctx, "dropped the result of a finished frame with an old lease", "run_id", runID, "task_id", run.TaskID, "lease", fin.Lease, "task_lease", row.Lease)
+		}
+		// The commit is a fact about the remote: a stopped or failed run counts too.
+		// The query drops a report with an old lease.
+		if c := fin.PushedCommit; c != nil {
+			if !commitID.MatchString(*c) {
+				s.logger.WarnContext(ctx, "dropped a pushed commit that is not a commit ID", "run_id", runID, "task_id", row.ID)
+			} else if err := q.SetTaskPushedCommit(ctx, sqlcgen.SetTaskPushedCommitParams{ID: row.ID, Lease: fin.Lease, Commit: *c}); err != nil {
+				return fmt.Errorf("store the pushed commit: %w", err)
+			}
 		}
 		if stale && !current {
 			// The run was replaced, on this or another runner. It ends and the task

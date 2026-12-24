@@ -6720,7 +6720,7 @@ components:
       allOf:
         - { $ref: "#/components/schemas/TaskSummary" }
         - type: object
-          required: [attention_level, description, description_locked, ask_level, branch, branch_pushed, actions, created_at, runners_not_ready, waits_for_paused_runner, blocking, blocked_by_indirect, workflow_id, workflow_revision, reports]
+          required: [attention_level, description, description_locked, ask_level, branch, branch_pushed, actions, created_at, runners_not_ready, waits_for_paused_runner, blocking, blocked_by_indirect, workflow_id, workflow_revision, reports, handover]
           properties:
             attention_level:
               allOf:
@@ -6850,6 +6850,86 @@ components:
                 An open task of the project with a similar title. Only the
                 answer of `createTask` sets it. The task is created either way.
             created_at: { type: string, format: date-time }
+            handover: { $ref: "#/components/schemas/TaskHandover" }
+    TaskHandover:
+      type: object
+      description: |
+        Who is responsible for the task and where it stands. Every field is
+        present, and `null` when there is nothing to say.
+      required: [runner_id, lease, last_step, pushed_commit, usage, pull_request_url, release_url, deployment_url, rules]
+      properties:
+        runner_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: The responsible runner, `runner_id` of the task. Its name is `runner_name` of the task.
+        lease:
+          type: integer
+          format: int64
+          nullable: true
+          description: The number of the current responsibility for the task. It grows when the task moves to another runner.
+        last_step:
+          allOf:
+            - { $ref: "#/components/schemas/TaskHandoverStep" }
+          type: object
+          nullable: true
+          description: |
+            The step of the succeeded run of the task that ended last. Failed,
+            stopped and lost runs finished no step, opinion runs do not count,
+            and check and person steps have no runs.
+        pushed_commit:
+          type: string
+          nullable: true
+          description: |
+            The commit of the task branch on the remote, as the runner last saw
+            it when a run ended. `null` while `branch_pushed` is `false`, and
+            for runs of older runners. The merge check may rebase and push the
+            branch afterwards: the value then stays at the commit of the last
+            run until another run ends.
+          example: 3f2a9c1d8e7b6a5f4c3d2e1f0a9b8c7d6e5f4a3b
+        usage:
+          allOf:
+            - { $ref: "#/components/schemas/UsageSums" }
+          type: object
+          nullable: true
+          description: The total of `GET /tasks/{task_id}/usage`, opinion rounds included. `null` while no run ended.
+        pull_request_url:
+          type: string
+          format: uri
+          nullable: true
+          description: The same as `pull_request_url` of the task.
+        release_url:
+          type: string
+          format: uri
+          nullable: true
+          description: The release that holds the task. Nothing sets it yet.
+        deployment_url:
+          type: string
+          format: uri
+          nullable: true
+          description: The deployment of the task. Nothing sets it yet.
+        rules:
+          allOf:
+            - { $ref: "#/components/schemas/TaskHandoverRules" }
+          type: object
+          nullable: true
+          description: What the run of `last_step` took its rules from. `null` without such a run.
+    TaskHandoverStep:
+      type: object
+      required: [key, name, finished_at]
+      properties:
+        key: { $ref: "#/components/schemas/StepKey" }
+        name: { type: string, example: Implement }
+        finished_at: { type: string, format: date-time }
+    TaskHandoverRules:
+      type: object
+      description: The rules a run took, as `Run` names them.
+      required: [workflow_id, workflow_revision, release, rules_hash]
+      properties:
+        workflow_id: { type: string, format: uuid, nullable: true }
+        workflow_revision: { type: integer, nullable: true, example: 3 }
+        release: { type: string, nullable: true, description: The version of the server that wrote the brief., example: 0.9.0 }
+        rules_hash: { type: string, nullable: true, description: The SHA-256 of the rules and the instruction in the brief. }
     TaskReference:
       type: object
       description: A task as another task links to it.
@@ -9696,6 +9776,14 @@ components:
           description: >-
             The branch of the task is on the remote after the run. Absent counts as
             pushed, so the server never changes a name it cannot be sure about.
+        pushed_commit:
+          type: string
+          pattern: "^([0-9a-f]{40}|[0-9a-f]{64})$"
+          description: >-
+            The commit of the task branch on the remote, as the runner saw it
+            when the run ended. Absent when the branch is not on the remote or
+            the runner could not read it. An older runner does not send it, an
+            older server ignores it.
         error:
           type: string
           nullable: true

@@ -192,6 +192,14 @@ func TestThePlanNamesTheBranchAndImplementPushesIt(t *testing.T) {
 	if w.branchOnRemote(got.Number) {
 		t.Errorf("windkraft/%d is on the remote", got.Number)
 	}
+	h := got.Handover
+	tip := strings.TrimSpace(testutil.Git(t, w.bare, "rev-parse", "refs/heads/feat/some-change"))
+	if h.PushedCommit == nil || *h.PushedCommit != tip {
+		t.Errorf("pushed commit of the handover = %v, want %s", h.PushedCommit, tip)
+	}
+	if h.LastStep == nil || h.Usage == nil || h.Rules == nil {
+		t.Errorf("handover = %+v", h)
+	}
 }
 
 func TestDefaultWorkflowOfAPerson(t *testing.T) {

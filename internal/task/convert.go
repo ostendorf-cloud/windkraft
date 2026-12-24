@@ -252,5 +252,41 @@ func load(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (gen.Task, erro
 	limits := usagestore.LimitsToAPI(own)
 	effective := usagestore.LimitsEffectiveToAPI(usagestore.Effective(own, def), usagestore.Used{Runs: sums.Runs, CostMicros: sums.CostMicros, RunSeconds: sums.RunSeconds})
 	out.Limits, out.LimitsEffective = &limits, &effective
+	if err := fillHandover(ctx, q, t, &out); err != nil {
+		return gen.Task{}, err
+	}
 	return out, nil
+}
+
+// fillHandover sets who is responsible for the task and where it stands.
+func fillHandover(ctx context.Context, q *sqlcgen.Queries, t sqlcgen.Task, out *gen.Task) error {
+	h := gen.TaskHandover{RunnerId: t.RunnerID, Lease: &t.Lease, PullRequestUrl: t.PullRequestUrl}
+	// A run whose agent pushed by itself and failed may report a commit before
+	// the branch counts as pushed: the two never contradict each other.
+	if t.BranchPushed {
+		h.PushedCommit = t.PushedCommit
+	}
+	last, err := q.LastFinishedRunOfTask(ctx, t.ID)
+	switch {
+	case db.IsNoRows(err):
+	case err != nil:
+		return fmt.Errorf("read the last finished run: %w", err)
+	default:
+		h.LastStep = &gen.TaskHandoverStep{Key: last.StepKey, Name: last.StepName, FinishedAt: last.EndedAt}
+		h.Rules = &gen.TaskHandoverRules{WorkflowId: last.WorkflowID, Release: last.Release, RulesHash: last.RulesHash}
+		if last.WorkflowRevision != nil {
+			revision := int(*last.WorkflowRevision)
+			h.Rules.WorkflowRevision = &revision
+		}
+	}
+	usage, err := usagestore.TaskUsageOf(ctx, q, t.ID)
+	if err != nil {
+		return err
+	}
+	if usage.Total.Runs > 0 {
+		total := usagestore.ToSums(usage.Total)
+		h.Usage = &total
+	}
+	out.Handover = h
+	return nil
 }

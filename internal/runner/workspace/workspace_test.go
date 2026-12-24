@@ -758,3 +758,27 @@ func TestReadBranches(t *testing.T) {
 		t.Errorf("a missing repository: %v", err)
 	}
 }
+
+func TestRemoteCommitNamesTheTipOfTheRemoteBranch(t *testing.T) {
+	t.Parallel()
+	h := newHost(t)
+	ws := h.workspace(t)
+	ctx := context.Background()
+	taskID := uuid.New()
+	p, err := ws.Prepare(ctx, input(taskID, 3))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ws.RemoteCommit(ctx, taskID, branchOf(3)); err != nil || got != "" {
+		t.Fatalf("RemoteCommit of a branch that is not on the remote = %q, %v", got, err)
+	}
+	h.git(t, p.Worktree, "commit", "--quiet", "--allow-empty", "-m", "feat: work")
+	if err := push(ctx, ws, taskID, 3); err != nil {
+		t.Fatal(err)
+	}
+	h.git(t, p.Worktree, "commit", "--quiet", "--allow-empty", "-m", "feat: not pushed")
+	want := strings.TrimSpace(h.git(t, h.remote, "rev-parse", "refs/heads/"+branchOf(3)))
+	if got, err := ws.RemoteCommit(ctx, taskID, branchOf(3)); err != nil || got != want {
+		t.Fatalf("RemoteCommit = %q, %v, want %q", got, err, want)
+	}
+}

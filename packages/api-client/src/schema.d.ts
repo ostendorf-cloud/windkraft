@@ -5165,6 +5165,78 @@ export interface components {
             likely_duplicate?: components["schemas"]["SimilarTask"];
             /** Format: date-time */
             created_at: string;
+            handover: components["schemas"]["TaskHandover"];
+        };
+        /**
+         * @description Who is responsible for the task and where it stands. Every field is
+         *     present, and `null` when there is nothing to say.
+         */
+        TaskHandover: {
+            /**
+             * Format: uuid
+             * @description The responsible runner, `runner_id` of the task. Its name is `runner_name` of the task.
+             */
+            runner_id: string | null;
+            /**
+             * Format: int64
+             * @description The number of the current responsibility for the task. It grows when the task moves to another runner.
+             */
+            lease: number | null;
+            /**
+             * @description The step of the succeeded run of the task that ended last. Failed,
+             *     stopped and lost runs finished no step, opinion runs do not count,
+             *     and check and person steps have no runs.
+             */
+            last_step: components["schemas"]["TaskHandoverStep"] | null;
+            /**
+             * @description The commit of the task branch on the remote, as the runner last saw
+             *     it when a run ended. `null` while `branch_pushed` is `false`, and
+             *     for runs of older runners. The merge check may rebase and push the
+             *     branch afterwards: the value then stays at the commit of the last
+             *     run until another run ends.
+             * @example 3f2a9c1d8e7b6a5f4c3d2e1f0a9b8c7d6e5f4a3b
+             */
+            pushed_commit: string | null;
+            /** @description The total of `GET /tasks/{task_id}/usage`, opinion rounds included. `null` while no run ended. */
+            usage: components["schemas"]["UsageSums"] | null;
+            /**
+             * Format: uri
+             * @description The same as `pull_request_url` of the task.
+             */
+            pull_request_url: string | null;
+            /**
+             * Format: uri
+             * @description The release that holds the task. Nothing sets it yet.
+             */
+            release_url: string | null;
+            /**
+             * Format: uri
+             * @description The deployment of the task. Nothing sets it yet.
+             */
+            deployment_url: string | null;
+            /** @description What the run of `last_step` took its rules from. `null` without such a run. */
+            rules: components["schemas"]["TaskHandoverRules"] | null;
+        };
+        TaskHandoverStep: {
+            key: components["schemas"]["StepKey"];
+            /** @example Implement */
+            name: string;
+            /** Format: date-time */
+            finished_at: string;
+        };
+        /** @description The rules a run took, as `Run` names them. */
+        TaskHandoverRules: {
+            /** Format: uuid */
+            workflow_id: string | null;
+            /** @example 3 */
+            workflow_revision: number | null;
+            /**
+             * @description The version of the server that wrote the brief.
+             * @example 0.9.0
+             */
+            release: string | null;
+            /** @description The SHA-256 of the rules and the instruction in the brief. */
+            rules_hash: string | null;
         };
         /** @description A task as another task links to it. */
         TaskReference: {
@@ -7963,6 +8035,8 @@ export interface components {
             result?: string | null;
             /** @description The branch of the task is on the remote after the run. Absent counts as pushed, so the server never changes a name it cannot be sure about. */
             pushed?: boolean;
+            /** @description The commit of the task branch on the remote, as the runner saw it when the run ended. Absent when the branch is not on the remote or the runner could not read it. An older runner does not send it, an older server ignores it. */
+            pushed_commit?: string;
             /** @description Why the runner could not start or run the agent. A frame with an `error` and no result is the failure `runner_error`. A non-empty result wins over a non-zero exit code and over an error of the runner. */
             error?: string | null;
         };
