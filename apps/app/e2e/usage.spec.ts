@@ -206,7 +206,8 @@ test('the range switch changes the endpoint and the bucket', async ({ page }) =>
   requests.length = 0
   await page.getByRole('combobox', { name: 'Range' }).selectOption('90d')
   await expect.poll(() => requests.some((url) => /\/v1\/usage\?/.test(url))).toBe(true)
-  expect(requests.some((url) => url.includes('/v1/usage/series'))).toBe(false)
+  // A late request of 7d can still arrive here. It has the bucket 6h, a series for 90d would have 1d.
+  expect(requests.filter((url) => url.includes('/v1/usage/series') && !url.includes('bucket=6h'))).toEqual([])
 
   await page.getByRole('combobox', { name: 'Range' }).selectOption('custom')
   await expect(page.getByLabel('From')).toBeVisible()
