@@ -1930,6 +1930,7 @@
     "close": "Schließen",
     "check": "Erneut prüfen",
     "startFailed": "Die Anmeldung ist nicht gestartet. Prüfe, ob der Runner verbunden ist, und versuche es erneut.",
+    "lost": "Diese Anmeldung gibt es nicht mehr. Versuche es erneut, um einen neuen Code zu bekommen.",
     "end": {
       "failed": "Die Anmeldung ist fehlgeschlagen. Versuche es erneut.",
       "noPrompt": "{agent} hat innerhalb von 30 Sekunden weder Link noch Code ausgegeben. Vielleicht ist die Geräteanmeldung in den Einstellungen des Kontos beim Anbieter aus. Schalte sie dort ein und versuche es erneut.",

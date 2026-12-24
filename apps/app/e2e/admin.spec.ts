@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-import type { Page } from '@playwright/test'
+import type { Page, Request, Route } from '@playwright/test'
 import type { components } from '@windkraft/api-client'
 import { accessibilityFindings, apiOrigin, expect, sentSettings, signIn, taskId, test } from './fixtures'
 
@@ -977,6 +977,126 @@ test.describe('runners', () => {
     // The next sign-in starts: the first one does not block it.
     await page.getByRole('button', { name: 'Sign in', exact: true }).click()
     await expect(page.getByTestId('sign-in-code')).toBeVisible()
+  })
+
+  test.describe('a Codex sign-in that goes wrong', () => {
+    // The requests fail on purpose, and the browser logs them. The events make the app read again.
+    test.use({ allowStatuses: [404, 500], liveEvents: true })
+
+    const signInStart = `${apiOrigin}/v1/runners/*/sign-ins`
+    const signInOne = `${apiOrigin}/v1/runners/*/sign-ins/*`
+
+    /** Answers a request with a problem of the server. */
+    const fail = (route: Route, status: number, code: string) =>
+      route.fulfill({
+        status,
+        contentType: 'application/problem+json',
+        headers: {
+          'access-control-allow-origin': process.env.E2E_APP_ORIGIN!,
+          'access-control-allow-credentials': 'true',
+        },
+        body: JSON.stringify({ type: 'about:blank', title: code, status, code }),
+      })
+
+    /** A request that waits until `release` is called. */
+    const hold = () => {
+      let release = () => {}
+      const held = new Promise<void>((resolve) => (release = resolve))
+      return { held, release }
+    }
+
+    const openDialog = async (page: Page) => {
+      await page.goto('/en-US/runners')
+      await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+      return page.getByRole('dialog', { name: 'Sign in to Codex on workstation' })
+    }
+
+    const isDelete = (request: Request) =>
+      request.method() === 'DELETE' && /\/sign-ins\/[^/]+$/.test(request.url())
+
+    test('a sign-in the server no longer knows says so and starts again', async ({ page }) => {
+      await page.setViewportSize({ width: 360, height: 740 })
+      let gone = true
+      await page.route(signInOne, (route) =>
+        gone && route.request().method() === 'GET' ? fail(route, 404, 'not_found') : route.continue(),
+      )
+      const dialog = await openDialog(page)
+      await expect(dialog.getByRole('alert')).toContainText('This sign-in no longer exists.')
+      await expect(dialog.getByText('Waiting for Codex')).toHaveCount(0)
+      expect(await accessibilityFindings(page)).toEqual([])
+      expect(await dialog.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0)
+      gone = false
+      await dialog.getByRole('button', { name: 'Try again' }).click()
+      await expect(dialog.getByTestId('sign-in-code')).toHaveValue('WXYZ-12345')
+      await expect(dialog.getByRole('alert')).toHaveCount(0)
+    })
+
+    test('link and code go when the server forgets the sign-in', async ({ page, request }) => {
+      const dialog = await openDialog(page)
+      await expect(dialog.getByTestId('sign-in-code')).toBeVisible()
+      await page.route(signInOne, (route) => fail(route, 404, 'not_found'))
+      await request.post(`${apiOrigin}/__mock/emit/runner`)
+      await expect(dialog.getByRole('alert')).toContainText('This sign-in no longer exists.')
+      await expect(dialog.getByTestId('sign-in-code')).toHaveCount(0)
+      await expect(dialog.getByTestId('sign-in-link')).toHaveCount(0)
+    })
+
+    test('a failed read is tried again without a second sign-in', async ({ page }) => {
+      let broken = true
+      await page.route(signInOne, (route) =>
+        broken && route.request().method() === 'GET' ? fail(route, 500, 'internal') : route.continue(),
+      )
+      let starts = 0
+      page.on('request', (request) => {
+        if (request.method() === 'POST' && request.url().endsWith('/sign-ins')) starts += 1
+      })
+      const dialog = await openDialog(page)
+      await expect(dialog.getByRole('alert')).toBeVisible()
+      await expect(dialog.getByText('Waiting for Codex')).toHaveCount(0)
+      broken = false
+      await dialog.getByRole('button', { name: 'Try again' }).click()
+      await expect(dialog.getByTestId('sign-in-code')).toHaveValue('WXYZ-12345')
+      expect(starts).toBe(1)
+    })
+
+    test('a sign-in that starts after the dialog closed is canceled', async ({ page }) => {
+      const { held, release } = hold()
+      let id = ''
+      await page.route(signInStart, async (route) => {
+        const response = await route.fetch()
+        id = (await response.json()).id
+        await held
+        await route.fulfill({ response })
+      })
+      const dialog = await openDialog(page)
+      await expect.poll(() => id).not.toBe('')
+      await page.keyboard.press('Escape')
+      await expect(dialog).toHaveCount(0)
+      const canceled = page.waitForRequest(isDelete)
+      release()
+      expect((await canceled).url()).toContain(`/sign-ins/${id}`)
+    })
+
+    test('a sign-in whose first read is still open is canceled with the dialog', async ({ page }) => {
+      const { held, release } = hold()
+      await page.route(signInOne, async (route) => {
+        if (route.request().method() === 'GET') await held
+        await route.continue()
+      })
+      let deletes = 0
+      page.on('request', (request) => {
+        if (isDelete(request)) deletes += 1
+      })
+      const read = page.waitForRequest((request) => /\/sign-ins\/[^/]+$/.test(request.url()))
+      const dialog = await openDialog(page)
+      await read
+      const canceled = page.waitForResponse((response) => isDelete(response.request()))
+      await page.keyboard.press('Escape')
+      await canceled
+      await expect(dialog).toHaveCount(0)
+      release()
+      expect(deletes).toBe(1)
+    })
   })
 
   test('Claude Code and Antigravity show the command of the host', async ({ page }) => {

@@ -1930,6 +1930,7 @@
     "close": "Close",
     "check": "Check again",
     "startFailed": "The sign-in did not start. Check that the runner is connected, then try again.",
+    "lost": "This sign-in no longer exists. Try again to get a new code.",
     "end": {
       "failed": "The sign-in failed. Try again.",
       "noPrompt": "{agent} printed no link and no code within 30 seconds. Device sign-in may be off in the settings of the account at the vendor. Turn it on there, then try again.",
