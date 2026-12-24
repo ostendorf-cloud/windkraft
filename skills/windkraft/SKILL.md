@@ -22,6 +22,7 @@ Groups:
 - `tasks similar --project <p> "<title>"`: tasks with a similar title, before you file one. `--closed` also lists canceled and unreleased done tasks.
 - `tasks reopen <id|#n>`: start a canceled task again. Ask the user first.
 - `tasks create --project <p> --title "..." --description-file <file>`: file a task. Put long text in a file. Add `--backlog` to file it without starting it. Add `--blocked-by <id or number>`: the task waits until the other one is done. Add `--workflow Concept` for an idea that gets a concept a person approves in the web app.
+- `tasks hold <id|#n> --reason "..."`: say that a waiting item waits on purpose. `--until <id or number>` ends the hold with that task. `tasks end-hold <id|#n>` ends it.
 - Steering a task (answer, approve, comment, move, retry, reopen): see `windkraft tasks --help`.
 
 ## Orchestrator

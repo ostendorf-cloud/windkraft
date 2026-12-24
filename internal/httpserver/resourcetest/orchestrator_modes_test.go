@@ -100,6 +100,10 @@ func actingOn(t *testing.T) map[gen.OrchestratorKey]func() acting {
 			e.exec("UPDATE tasks SET attention_audience = 'orchestrator' WHERE id = $1", task)
 			return send(e, token, http.StatusOK, http.MethodPost, "/tasks/"+task.String()+"/pass-on", map[string]any{"reason": "Look at this."})
 		},
+		gen.KeyHold: func() acting {
+			w := toPlanApproval(t)
+			return send(w.e, w.e.orchestratorToken(), http.StatusOK, http.MethodPost, "/tasks/"+w.task.String()+"/hold", map[string]any{"reason": "Waits for the release."})
+		},
 		gen.KeyCancel: func() acting {
 			w := toPlanApproval(t)
 			return send(w.e, w.e.orchestratorToken(), http.StatusOK, http.MethodPost, "/tasks/"+w.task.String()+"/cancel", nil)

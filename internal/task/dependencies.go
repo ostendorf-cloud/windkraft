@@ -25,7 +25,7 @@ func dependencyOf(id uuid.UUID, number int64, project uuid.UUID, title, state st
 }
 
 // attachLinks fills what the summaries take from other rows, blocked_by,
-// report_count and priority_group, with one query each.
+// report_count, priority_group and the hold, with one query each.
 func attachLinks(ctx context.Context, q *sqlcgen.Queries, summaries ...*gen.TaskSummary) error {
 	if len(summaries) == 0 {
 		return nil
@@ -47,6 +47,10 @@ func attachLinks(ctx context.Context, q *sqlcgen.Queries, summaries ...*gen.Task
 	for _, c := range counts {
 		reported[c.TaskID] = int(c.Reporters)
 	}
+	holds, err := holdsOf(ctx, q, ids)
+	if err != nil {
+		return err
+	}
 	byTask := map[uuid.UUID][]gen.TaskDependency{}
 	for _, r := range rows {
 		byTask[r.TaskID] = append(byTask[r.TaskID], dependencyOf(r.ID, r.Number, r.ProjectID, r.Title, r.State, r.PullRequestUrl, r.CreatedBy, r.Waived))
@@ -62,6 +66,7 @@ func attachLinks(ctx context.Context, q *sqlcgen.Queries, summaries ...*gen.Task
 	for _, s := range summaries {
 		s.PriorityGroup = groups[s.ProjectId]
 		s.ReportCount = 1 + reported[s.Id]
+		s.Hold = holds[s.Id]
 		if d := byTask[s.Id]; d != nil {
 			s.BlockedBy = d
 		}

@@ -128,6 +128,16 @@ test.describe('orchestrator', () => {
     await page.getByRole('heading', { name: /^With the orchestrator/ }).click()
     await expect(row).toContainText('Plan approval')
 
+    // A person holds the waiting item and ends the hold.
+    await row.click()
+    await page.getByRole('button', { name: 'Hold', exact: true }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel('Reason').fill('Waits for the release.')
+    await dialog.getByRole('button', { name: 'Hold', exact: true }).click()
+    await expect(row).toContainText('Held: Waits for the release.')
+    await page.getByRole('button', { name: 'End hold' }).click()
+    await expect(row).not.toContainText('Held:')
+
     await page.goto('/en-US/settings')
     await plan.selectOption('ask')
     await expect(plan).toHaveValue('ask')

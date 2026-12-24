@@ -22,6 +22,13 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/token"
 )
 
+// The bounds of the minutes without a reaction. The column has the same ones.
+const (
+	defaultNoReactionMinutes = 60
+	minNoReactionMinutes     = 5
+	maxNoReactionMinutes     = 7 * 24 * 60
+)
+
 // Handlers implements the operations of the contract about the orchestrator.
 // What a person does needs a session: no model accepts its own proposal.
 type Handlers struct {
@@ -32,7 +39,7 @@ type Handlers struct {
 func NewHandlers(gate *Gate) *Handlers { return &Handlers{gate: gate} }
 
 func (h *Handlers) view(ctx context.Context, q *sqlcgen.Queries) (gen.Orchestrator, error) {
-	out := gen.Orchestrator{Mode: gen.ModeOff}
+	out := gen.Orchestrator{Mode: gen.ModeOff, NoReactionMinutes: defaultNoReactionMinutes}
 	o, err := q.GetOrchestrator(ctx)
 	switch {
 	case db.IsNoRows(err):
@@ -40,6 +47,12 @@ func (h *Handlers) view(ctx context.Context, q *sqlcgen.Queries) (gen.Orchestrat
 		return out, fmt.Errorf("read the orchestrator: %w", err)
 	default:
 		out.Mode = gen.OrchestratorMode(o.Mode)
+		out.NoReactionMinutes = int(o.NoReactionMinutes)
+		if o.NotReactingCause != nil && o.NotReactingSince != nil {
+			out.NotReacting = &gen.OrchestratorNotReacting{
+				Cause: gen.OrchestratorNotReactingCause(*o.NotReactingCause), Since: *o.NotReactingSince,
+			}
+		}
 		if o.TokenCreatedAt != nil && o.TokenCreatedBy != nil {
 			login, err := q.GetUserLogin(ctx, *o.TokenCreatedBy)
 			if err != nil {
@@ -97,6 +110,9 @@ func (h *Handlers) UpdateOrchestrator(ctx context.Context, req gen.UpdateOrchest
 	if body.Mode != nil && *body.Mode == gen.ModeBuiltIn {
 		return nil, problem.InvalidState("This server cannot run the built-in orchestrator yet")
 	}
+	if m := body.NoReactionMinutes; m != nil && (*m < minNoReactionMinutes || *m > maxNoReactionMinutes) {
+		return nil, problem.Invalid(problem.Field("no_reaction_minutes", gen.OutOfRange))
+	}
 	if body.Authority != nil {
 		for i, a := range *body.Authority {
 			r, ok := rowOf(a.Key)
@@ -116,8 +132,27 @@ func (h *Handlers) UpdateOrchestrator(ctx context.Context, req gen.UpdateOrchest
 	err := h.change(ctx, func(tx *engine.Tx) error {
 		q := tx.Queries()
 		if body.Mode != nil {
+			before, err := q.GetOrchestrator(ctx)
+			if err != nil {
+				return fmt.Errorf("read the orchestrator: %w", err)
+			}
 			if err := q.SetOrchestratorMode(ctx, string(*body.Mode)); err != nil {
 				return fmt.Errorf("set the mode: %w", err)
+			}
+			// Both belong to the orchestrator that was on before.
+			if before.Mode != string(*body.Mode) {
+				if err := q.SetFailedTurns(ctx, 0); err != nil {
+					return fmt.Errorf("reset the failed turns: %w", err)
+				}
+				if err := q.SetNotReacting(ctx, sqlcgen.SetNotReactingParams{}); err != nil {
+					return fmt.Errorf("reset the state: %w", err)
+				}
+				tx.Publish(events.Event{Kind: events.KindInbox})
+			}
+		}
+		if m := body.NoReactionMinutes; m != nil {
+			if err := q.SetNoReactionMinutes(ctx, int32(*m)); err != nil { //nolint:gosec // At most 10080.
+				return fmt.Errorf("set the minutes without a reaction: %w", err)
 			}
 		}
 		if body.Authority != nil {

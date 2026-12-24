@@ -30,16 +30,17 @@ func (s *Service) setNotReady(ctx context.Context, tx *Tx, runnerID uuid.UUID, h
 	if host.RepositoryURL != "" {
 		url = &host.RepositoryURL
 	}
+	standing, err := tx.standing(ctx)
+	if err != nil {
+		return err
+	}
 	if err := q.SetRunnerNotReady(ctx, sqlcgen.SetRunnerNotReadyParams{
-		ID: runnerID, Cause: string(host.Cause), Reason: reason, Since: now, RepositoryUrl: url, Push: host.Push,
+		Audience: string(standing.audience()),
+		ID:       runnerID, Cause: string(host.Cause), Reason: reason, Since: now, RepositoryUrl: url, Push: host.Push,
 	}); err != nil {
 		return fmt.Errorf("mark runner not ready: %w", err)
 	}
 	if s.notify != nil {
-		standing, err := tx.standing(ctx)
-		if err != nil {
-			return err
-		}
 		n := Notification{
 			Kind: NotifyRunnerNotReady, Reason: string(host.Cause), Audience: standing.audience(),
 			RunnerID: runnerID, Title: runner.Name, OccurredAt: now,

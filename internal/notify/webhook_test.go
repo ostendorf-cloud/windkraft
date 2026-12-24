@@ -135,7 +135,10 @@ func TestWebhookSendsASignedJSONBody(t *testing.T) {
 	if secret, ok := body["secret"]; !ok || secret != nil {
 		t.Errorf("secret = %v, want null", secret)
 	}
-	if len(body) != len(want)+2 {
+	if o, ok := body["orchestrator"]; !ok || o != nil {
+		t.Errorf("orchestrator = %v, want null", o)
+	}
+	if len(body) != len(want)+3 {
 		t.Errorf("body has other keys: %s", got.body)
 	}
 }

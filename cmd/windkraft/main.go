@@ -101,7 +101,7 @@ func (a *app) command() *cobra.Command {
 	root := &cobra.Command{
 		Use:     "windkraft",
 		Short:   "The command line tool of windkraft",
-		Long:    "windkraft lists, shows, creates and changes projects, orders them in priority groups, and creates, lists, shows and steers tasks and initiatives of a windkraft server with a personal API token. tasks similar lists the open tasks with a similar title, so that a task is not filed twice.\nSteering means to answer the questions of agents, approve or reject plans, comment, move, rebind, retry, cancel, reopen, update, park and start, and to list the finished tasks not seen yet and acknowledge them. For initiatives it files, shows, saves and answers rounds, asks for changes, retries a failed turn and cancels. send hands one message to windkraft, which sorts it into a task or a chat. runs lists the runs of agents, shows one, reads what its agent wrote in the terminal and stops it. activity shows what holds the work up: the numbers of today, waiting times, host load, quota and a reading in words. runners lists and shows runners, switches them on and off, sets their slots, reads their metrics, checks their sign-in, creates one and makes a new token. hosts lists, shows, creates, changes and deletes hosts, pins their host key and runs an operation on a host (check, setup, update, remove) and follows it; the private key and the setup secrets come from files only. status tells what needs a person, and mcp serves all of it to an AI client. A concept is approved in the web app only.\nWith the token of the orchestrator every change needs --log-reason, and a change that the settings let only a person decide waits as a proposal: the command says so and names the entry of the log. orchestrator show and orchestrator log read what the orchestrator may do and what it did.\nThe token comes from " + cli.EnvToken + " or from the file named by --token-file or " + cli.EnvTokenFile + ", never from the command line.",
+		Long:    "windkraft lists, shows, creates and changes projects, orders them in priority groups, and creates, lists, shows and steers tasks and initiatives of a windkraft server with a personal API token. tasks similar lists the open tasks with a similar title, so that a task is not filed twice.\nSteering means to answer the questions of agents, approve or reject plans, comment, move, rebind, retry, hold, cancel, reopen, update, park and start, and to list the finished tasks not seen yet and acknowledge them. For initiatives it files, shows, saves and answers rounds, asks for changes, retries a failed turn and cancels. send hands one message to windkraft, which sorts it into a task or a chat. runs lists the runs of agents, shows one, reads what its agent wrote in the terminal and stops it. activity shows what holds the work up: the numbers of today, waiting times, host load, quota and a reading in words. runners lists and shows runners, switches them on and off, sets their slots, reads their metrics, checks their sign-in, creates one and makes a new token. hosts lists, shows, creates, changes and deletes hosts, pins their host key and runs an operation on a host (check, setup, update, remove) and follows it; the private key and the setup secrets come from files only. status tells what needs a person, and mcp serves all of it to an AI client. A concept is approved in the web app only.\nWith the token of the orchestrator every change needs --log-reason, and a change that the settings let only a person decide waits as a proposal: the command says so and names the entry of the log. orchestrator show and orchestrator log read what the orchestrator may do and what it did.\nThe token comes from " + cli.EnvToken + " or from the file named by --token-file or " + cli.EnvTokenFile + ", never from the command line.",
 		Version: version + " (" + revision + ")",
 		Args:    cobra.NoArgs,
 		RunE:    func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
@@ -114,7 +114,7 @@ func (a *app) command() *cobra.Command {
 	f.StringVarP(&a.output, "output", "o", "text", "output format: text or json")
 
 	tasks := &cobra.Command{Use: "tasks", Short: "Work with tasks", Args: cobra.NoArgs, RunE: helpRun}
-	tasks.AddCommand(a.tasksCreate(), a.tasksSimilar(), a.tasksList(), a.tasksShow(), a.tasksRespond(), a.tasksComment(), a.tasksMove(), a.tasksRebind(), a.tasksPassOn(), a.tasksRetry(), a.tasksCancel(), a.tasksReopen(), a.tasksStartAnyway(), a.tasksUpdate(), a.tasksPark(), a.tasksStart(), a.tasksAcknowledge(), a.tasksDone(), a.tasksTarget(), a.tasksOpinions(), a.tasksAskModels(), a.tasksRounds())
+	tasks.AddCommand(a.tasksCreate(), a.tasksSimilar(), a.tasksList(), a.tasksShow(), a.tasksRespond(), a.tasksComment(), a.tasksMove(), a.tasksRebind(), a.tasksPassOn(), a.tasksHold(), a.tasksEndHold(), a.tasksRetry(), a.tasksCancel(), a.tasksReopen(), a.tasksStartAnyway(), a.tasksUpdate(), a.tasksPark(), a.tasksStart(), a.tasksAcknowledge(), a.tasksDone(), a.tasksTarget(), a.tasksOpinions(), a.tasksAskModels(), a.tasksRounds())
 
 	root.AddCommand(a.projectsCommand(), a.priorityGroupsCommand(), tasks, a.initiativesCommand(), a.sendCommand(), a.messagesCommand(), a.runsCommand(), a.activityCommand(), a.runnersCommand(), a.providersCommand(), a.workflowsCommand(), a.hostsCommand(), a.runnerLoginCommand(), a.releasesCommand(), a.orchestratorCommand(), a.sourcesCommand(), a.incomingCommand(), a.statusCommand(), a.mcpCommand(), &cobra.Command{
 		Use:   "version",
@@ -639,6 +639,12 @@ func (a *app) printTask(t gen.Task, runner *cli.TaskRunner) {
 	}
 	if t.PassedOnReason != nil {
 		row("passed on:", oneLine(*t.PassedOnReason))
+	}
+	if t.NoReactionSince != nil {
+		row("no reaction:", "of the orchestrator since "+t.NoReactionSince.UTC().Format(time.RFC3339))
+	}
+	if t.Hold != nil {
+		row("hold:", oneLine(cli.HoldText(*t.Hold)))
 	}
 	if t.CheckLimitedUntil != nil {
 		row("check waits:", "for the API limit of GitHub until "+t.CheckLimitedUntil.UTC().Format(time.RFC3339))

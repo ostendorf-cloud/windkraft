@@ -1,8 +1,8 @@
 -- SPDX-License-Identifier: Elastic-2.0
 
 -- name: InsertNotification :one
-INSERT INTO notifications (kind, reason, task_id, project_id, task_number, title, created_at, audience, secret, level)
-VALUES (@kind, sqlc.narg('reason'), sqlc.narg('task_id'), sqlc.narg('project_id'), sqlc.narg('task_number'), @title, @created_at, @audience, sqlc.narg('secret'), sqlc.narg('level'))
+INSERT INTO notifications (kind, reason, task_id, project_id, task_number, title, created_at, audience, secret, level, orchestrator)
+VALUES (@kind, sqlc.narg('reason'), sqlc.narg('task_id'), sqlc.narg('project_id'), sqlc.narg('task_number'), @title, @created_at, @audience, sqlc.narg('secret'), sqlc.narg('level'), sqlc.narg('orchestrator'))
 RETURNING id;
 
 -- A message about a runner. Its title is the name of the runner
@@ -128,11 +128,12 @@ SELECT EXISTS (
 
 -- Releases what is due for one user: one delivery per destination leads, and
 -- the others are merged into it. The leader needs a person when one does, then
--- it is the newest. A caught secret always goes out on its own.
+-- it is the newest. A caught secret and a silent orchestrator always go out on
+-- their own.
 -- name: ReleaseDeliveries :exec
 WITH due AS (
     SELECT d.id, d.channel, d.push_subscription_id, n.audience, n.created_at,
-           n.reason IS NOT DISTINCT FROM 'secret_caught' AS alone
+           COALESCE(n.reason IN ('secret_caught', 'orchestrator_not_reacting'), false) AS alone
     FROM notification_deliveries d
     JOIN notifications n ON n.id = d.notification_id
     JOIN users u ON u.id = d.user_id
@@ -175,7 +176,7 @@ WITH due AS (
     RETURNING d.id, d.notification_id, d.user_id, d.channel, d.push_subscription_id, d.attempts
 )
 SELECT c.id, c.notification_id, c.user_id, c.channel, c.push_subscription_id, c.attempts,
-       n.kind, n.reason, n.task_id, n.project_id, n.task_number, n.runner_id, n.title, n.secret, n.created_at AS occurred_at,
+       n.kind, n.reason, n.task_id, n.project_id, n.task_number, n.runner_id, n.title, n.secret, n.orchestrator, n.created_at AS occurred_at,
        n.level, (SELECT count(*) FROM notification_deliveries m WHERE m.merged_into = c.id AND m.status = 'merged') AS merged
 FROM claimed c
 JOIN notifications n ON n.id = c.notification_id

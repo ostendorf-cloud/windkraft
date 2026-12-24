@@ -71,6 +71,10 @@ function retry() {
       <FilterSelect v-model="stateModel" :label="t('orchestrator.filter.state')" :options="stateOptions" />
       <FilterSelect v-model="keyModel" :label="t('orchestrator.filter.key')" :options="keyOptions" />
     </template>
+    <!-- This slot shows in every state of the view, also an empty log. -->
+    <template #switch>
+      <OrchestratorNotice class="max-w-3xl" />
+    </template>
     <template #empty-action>
       <UiButton as-child>
         <NuxtLink :to="localePath('/settings')">{{ t('orchestrator.empty.action') }}</NuxtLink>

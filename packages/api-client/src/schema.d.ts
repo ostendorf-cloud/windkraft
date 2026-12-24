@@ -1468,6 +1468,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tasks/{task_id}/hold": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Hold a waiting task, with a reason
+         * @description Marks a task that waits on purpose in one of the two lists. The item keeps its list, its
+         *     place and its count, and nothing stops: dependencies do that. An item with the orchestrator
+         *     does not go to a person for a missing reaction while it is held. The hold ends when the
+         *     awaited task is done or canceled, when somebody ends it, when the item ends or when it is
+         *     passed on. `409 invalid_state` for a task that does not wait, `409 conflict` for one that is
+         *     held already.
+         */
+        post: operations["holdTask"];
+        /**
+         * End the hold of a task
+         * @description `409 invalid_state` for a task without a hold.
+         */
+        delete: operations["endTaskHold"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tasks/{task_id}/start-anyway": {
         parameters: {
             query?: never;
@@ -3187,12 +3218,12 @@ export interface components {
          * @description One row of the authority. `tasks`: create a task, comment, change title, description, priority,
          *     dependencies, target release. `triage`: approve or reject at the approval a task of a person
          *     skips. `plan`: approve or reject at every other approval. `answers`: answer questions. `pass_on`:
-         *     pass an item to a person. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
+         *     pass an item to a person. `hold`: hold a waiting item and end a hold. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
          *     stop a run. `step_settings`: time limit and account of an agent step. `limits`: raise or remove
          *     a limit of a task or a budget. `confirm_action`: confirm a step a person has to act on.
          * @enum {string}
          */
-        OrchestratorKey: "tasks" | "triage" | "plan" | "answers" | "pass_on" | "cancel" | "runs" | "step_settings" | "limits" | "confirm_action";
+        OrchestratorKey: "tasks" | "triage" | "plan" | "answers" | "pass_on" | "hold" | "cancel" | "runs" | "step_settings" | "limits" | "confirm_action";
         /**
          * @description `alone`: it acts. `ask`: it proposes and a person accepts. `never`: refused.
          * @enum {string}
@@ -3219,13 +3250,33 @@ export interface components {
         };
         Orchestrator: {
             mode: components["schemas"]["OrchestratorMode"];
+            /** @description Set while the orchestrator does not react. Its items go to a person then. */
+            not_reacting: components["schemas"]["OrchestratorNotReacting"] | null;
+            /**
+             * @description After so many minutes without a reaction an item of the orchestrator goes to a person.
+             * @example 60
+             */
+            no_reaction_minutes: number;
             authority: components["schemas"]["OrchestratorAuthority"][];
             token: components["schemas"]["OrchestratorToken"] | null;
             /** @example 2 */
             open_proposals: number;
         };
+        OrchestratorNotReacting: {
+            cause: components["schemas"]["OrchestratorNotReactingCause"];
+            /** Format: date-time */
+            since: string;
+        };
+        /**
+         * @description `failed_turns`: 3 turns of the built-in orchestrator failed in a row. `no_call`: an item
+         *     waited 30 minutes without a call of the external session. `daily_limit`: the daily cost
+         *     limit is reached.
+         * @enum {string}
+         */
+        OrchestratorNotReactingCause: "failed_turns" | "no_call" | "daily_limit";
         OrchestratorUpdate: {
             mode?: components["schemas"]["OrchestratorMode"];
+            no_reaction_minutes?: number;
             authority?: {
                 key: components["schemas"]["OrchestratorKey"];
                 mode: components["schemas"]["OrchestratorAuthorityMode"];
@@ -3244,10 +3295,10 @@ export interface components {
              * @description Why not. `not_done`: the entry is not done. `no_way_back`: an action of this kind stays.
              *     `task_finished`: the task is done or canceled. `task_in_backlog`: start the task first.
              *     `merged`: the pull request was merged since. `step_not_agent`: the step to go back to is
-             *     no agent step.
+             *     no agent step. `hold_ended`: the hold of the action ended already.
              * @enum {string|null}
              */
-            reason: "not_done" | "no_way_back" | "task_finished" | "task_in_backlog" | "merged" | "step_not_agent" | null;
+            reason: "not_done" | "no_way_back" | "task_finished" | "task_in_backlog" | "merged" | "step_not_agent" | "hold_ended" | null;
             comment_required: boolean;
             /** @description A run of the task has started. */
             confirm_required: boolean;
@@ -4214,7 +4265,36 @@ export interface components {
          */
         StepStatus: "waiting" | "running" | "waiting_for_person" | "checking";
         /** @enum {string} */
-        TaskAction: "respond" | "defer" | "activate" | "retry" | "move" | "rebind" | "cancel" | "pass_on" | "start_anyway" | "reopen";
+        TaskAction: "respond" | "defer" | "activate" | "retry" | "move" | "rebind" | "cancel" | "pass_on" | "hold" | "end_hold" | "start_anyway" | "reopen";
+        TaskHoldCreate: {
+            reason: string;
+            /**
+             * Format: uuid
+             * @description A task the item waits for. The hold ends when it is done or canceled.
+             */
+            until_task_id?: string | null;
+        };
+        TaskHold: {
+            reason: string;
+            until_task: components["schemas"]["TaskHoldUntil"] | null;
+            held_by: components["schemas"]["TaskHoldAuthor"];
+            /** Format: date-time */
+            created_at: string;
+        };
+        TaskHoldUntil: {
+            /** Format: uuid */
+            id: string;
+            number: number;
+            /** Format: uuid */
+            project_id: string;
+            title: string;
+            state: components["schemas"]["TaskState"];
+        };
+        /** @description Who holds the task, a person or the orchestrator. */
+        TaskHoldAuthor: {
+            by_orchestrator: boolean;
+            user?: components["schemas"]["User"];
+        };
         TaskPassOn: {
             reason: string;
         };
@@ -4266,10 +4346,12 @@ export interface components {
          *     `person_only`: only a signed-in person approves the step. `limit`: the
          *     task used a limit. `authority`: the authority of the orchestrator asks
          *     first or forbids it. `authority` is never set while the orchestrator is off: an item
-         *     without another reason has null then.
+         *     without another reason has null then. `no_reaction`: the orchestrator did
+         *     not react, see `no_reaction_since`. `orchestrator_limit`: its daily cost
+         *     limit is reached.
          * @enum {string}
          */
-        PersonReason: "passed_on" | "action" | "person_only" | "limit" | "authority";
+        PersonReason: "passed_on" | "action" | "person_only" | "limit" | "authority" | "no_reaction" | "orchestrator_limit";
         /**
          * @description Why a task is in `needs_attention`. `limit_reached`: the task used its cost, run or run time limit, see
          *     `limits_effective`. Raise the limit of the task or the default in the settings, then retry.
@@ -4415,6 +4497,13 @@ export interface components {
             person_reason?: (string & components["schemas"]["PersonReason"]) | null;
             /** @description What the person needs to decide or do, as the one who passed the item on wrote it. */
             passed_on_reason?: string;
+            /**
+             * Format: date-time
+             * @description Since when the item waited for the orchestrator. Set for `no_reaction` and `orchestrator_limit`.
+             */
+            no_reaction_since?: string | null;
+            /** @description The open hold of a task that waits on purpose, or `null`. */
+            hold?: components["schemas"]["TaskHold"] | null;
             attention_reason?: (string & components["schemas"]["AttentionReason"]) | null;
             /**
              * Format: uuid
@@ -5282,10 +5371,11 @@ export interface components {
          *     `proposal`: the orchestrator proposes an action. It may be about no task.
          *     `grouped`: one push that stands for several notifications, see `count`.
          *     `default_branch_red`: the merges of a project are held; the task is the
-         *     repair task.
+         *     repair task. `orchestrator_not_reacting`: the orchestrator does not react
+         *     and its items went to a person; see `orchestrator`. It is about no task.
          * @enum {string}
          */
-        NotificationReason: "human_step" | "needs_attention" | "done" | "runner_not_ready" | "secret_caught" | "proposal" | "grouped" | "default_branch_red";
+        NotificationReason: "human_step" | "needs_attention" | "done" | "runner_not_ready" | "secret_caught" | "proposal" | "grouped" | "default_branch_red" | "orchestrator_not_reacting";
         /**
          * @description `github_login`: the login of `gh` on the runner. `runner_token`: the token of the runner. `variable`: a variable of the runner. `pattern`: something that looks like a token, from a login windkraft does not know.
          * @enum {string}
@@ -5304,6 +5394,21 @@ export interface components {
              * @example build-01
              */
             runner: string;
+        };
+        /** @description The orchestrator that does not react. */
+        NotificationOrchestrator: {
+            cause: components["schemas"]["OrchestratorNotReactingCause"];
+            /** Format: date-time */
+            since: string;
+            /** @description How many waiting items went to a person. */
+            moved: number;
+            /** @description How many held items stay with the orchestrator. */
+            held_total: number;
+            held: {
+                number: number;
+                /** @description Empty in a push, which has room for the numbers only. */
+                title: string;
+            }[];
         };
         /** @description A caught secret nobody has closed. It names the login to replace and never holds the value. */
         CaughtSecret: {
@@ -6705,6 +6810,7 @@ export interface components {
             cause?: components["schemas"]["RunnerNotReadyCause"];
             locale: string;
             secret?: components["schemas"]["NotificationSecret"];
+            orchestrator?: components["schemas"]["NotificationOrchestrator"];
             level?: components["schemas"]["NotificationLevel"];
             /** @description Present only for the reason `grouped`: how many notifications the push stands for. `title` is then the title of one of them, and `task_id`, `task_number`, `runner_id` and `cause` are absent. */
             count?: number;
@@ -6763,10 +6869,10 @@ export interface components {
             /** @enum {string} */
             event: "task.needs_person" | "task.done";
             /**
-             * @description Why a person is needed. `null` for `task.done`. `secret_caught` comes with the event `task.needs_person`, also for a run without a task. `proposal` comes with the same event, also for an action without a task. `default_branch_red` comes with `task.needs_person` and the repair task.
+             * @description Why a person is needed. `null` for `task.done`. `secret_caught` comes with the event `task.needs_person`, also for a run without a task. `proposal` comes with the same event, also for an action without a task. `default_branch_red` comes with `task.needs_person` and the repair task. `orchestrator_not_reacting` comes with the same event and no task.
              * @enum {string|null}
              */
-            reason: "human_step" | "needs_attention" | "secret_caught" | "proposal" | "default_branch_red" | null;
+            reason: "human_step" | "needs_attention" | "secret_caught" | "proposal" | "default_branch_red" | "orchestrator_not_reacting" | null;
             /**
              * @description How urgent the item is, see `NotificationLevel`. `null` for `task.done`. The webhook is called at once for every level.
              * @enum {string|null}
@@ -6774,6 +6880,8 @@ export interface components {
             level: "normal" | "important" | "urgent" | null;
             /** @description Set for `secret_caught`, `null` otherwise. */
             secret: components["schemas"]["NotificationSecret"] | null;
+            /** @description Set for `orchestrator_not_reacting`, `null` otherwise. */
+            orchestrator: components["schemas"]["NotificationOrchestrator"] | null;
             /** @description `null` for `secret_caught` of a run without a task, such as a turn of a chat, and for `proposal` of an action without a task. */
             task: {
                 /** Format: uuid */
@@ -9801,6 +9909,72 @@ export interface operations {
                 "application/json": components["schemas"]["TaskPassOn"];
             };
         };
+        responses: {
+            /** @description The task. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            202: components["responses"]["OrchestratorProposed"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    holdTask: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+                 *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+                 * @example The plan covers every point of the task.
+                 */
+                "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
+            };
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskHoldCreate"];
+            };
+        };
+        responses: {
+            /** @description The task. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            202: components["responses"]["OrchestratorProposed"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    endTaskHold: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+                 *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+                 * @example The plan covers every point of the task.
+                 */
+                "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
+            };
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description The task. */
             200: {

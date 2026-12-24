@@ -108,7 +108,7 @@ func (q *Queries) BoardCounts(ctx context.Context, arg BoardCountsParams) ([]Boa
 
 const boardTasks = `-- name: BoardTasks :many
 SELECT t.id, t.number, t.project_id, t.title, t.priority, t.state, t.step_key, t.step_status,
-       t.current_run_id, t.suggestion_target, t.attention_reason, t.runner_id, t.created_by, t.initiative_id, t.updated_at, t.attention_audience, t.passed_on_reason, t.person_reason, t.target_release, t.released_in
+       t.current_run_id, t.suggestion_target, t.attention_reason, t.runner_id, t.created_by, t.initiative_id, t.updated_at, t.attention_audience, t.passed_on_reason, t.person_reason, t.no_reaction_since, t.target_release, t.released_in
 FROM (
     SELECT s AS col_state, ''::text AS col_step FROM unnest($1::text[]) AS s
     UNION ALL
@@ -116,7 +116,7 @@ FROM (
 ) cols
 CROSS JOIN LATERAL (
     SELECT id, number, project_id, title, priority, priority_rank, state, step_key, step_status, current_run_id,
-           suggestion_target, attention_reason, runner_id, created_by, initiative_id, updated_at, attention_audience, passed_on_reason, person_reason, target_release, released_in
+           suggestion_target, attention_reason, runner_id, created_by, initiative_id, updated_at, attention_audience, passed_on_reason, person_reason, no_reaction_since, target_release, released_in
     FROM tasks
     WHERE tasks.project_id = $3 AND state = cols.col_state AND (cols.col_step = '' OR step_key = cols.col_step)
     AND ($4::text IS NULL
@@ -157,6 +157,7 @@ type BoardTasksRow struct {
 	AttentionAudience string
 	PassedOnReason    *string
 	PersonReason      *string
+	NoReactionSince   *time.Time
 	TargetRelease     *string
 	ReleasedIn        *string
 }
@@ -196,6 +197,7 @@ func (q *Queries) BoardTasks(ctx context.Context, arg BoardTasksParams) ([]Board
 			&i.AttentionAudience,
 			&i.PassedOnReason,
 			&i.PersonReason,
+			&i.NoReactionSince,
 			&i.TargetRelease,
 			&i.ReleasedIn,
 		); err != nil {
@@ -753,7 +755,7 @@ const getTask = `-- name: GetTask :one
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, passed_on_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason, lease, push_confirmed_run, person_reason
+       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, passed_on_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason, lease, push_confirmed_run, person_reason, no_reaction_since
 FROM tasks
 WHERE id = $1
 `
@@ -808,6 +810,7 @@ func (q *Queries) GetTask(ctx context.Context, id uuid.UUID) (Task, error) {
 		&i.Lease,
 		&i.PushConfirmedRun,
 		&i.PersonReason,
+		&i.NoReactionSince,
 	)
 	return i, err
 }
@@ -816,7 +819,7 @@ const getTaskForUpdate = `-- name: GetTaskForUpdate :one
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, passed_on_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason, lease, push_confirmed_run, person_reason
+       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, passed_on_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason, lease, push_confirmed_run, person_reason, no_reaction_since
 FROM tasks
 WHERE id = $1
 FOR NO KEY UPDATE
@@ -873,6 +876,7 @@ func (q *Queries) GetTaskForUpdate(ctx context.Context, id uuid.UUID) (Task, err
 		&i.Lease,
 		&i.PushConfirmedRun,
 		&i.PersonReason,
+		&i.NoReactionSince,
 	)
 	return i, err
 }
@@ -1050,7 +1054,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7,
 RETURNING id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
           entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
           created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-          current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, passed_on_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason, lease, push_confirmed_run, person_reason
+          current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, passed_on_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason, lease, push_confirmed_run, person_reason, no_reaction_since
 `
 
 type InsertTaskParams struct {
@@ -1136,6 +1140,7 @@ func (q *Queries) InsertTask(ctx context.Context, arg InsertTaskParams) (Task, e
 		&i.Lease,
 		&i.PushConfirmedRun,
 		&i.PersonReason,
+		&i.NoReactionSince,
 	)
 	return i, err
 }
@@ -1587,7 +1592,7 @@ func (q *Queries) ListInboxSecrets(ctx context.Context, ids []uuid.UUID) ([]List
 const listInboxTasks = `-- name: ListInboxTasks :many
 SELECT t.id, t.number, t.project_id, t.title, t.priority, t.state, t.step_key, t.step_status, t.current_run_id,
        t.suggestion_target, t.attention_reason, t.runner_id, t.created_by, t.initiative_id, t.updated_at,
-       t.attention_audience, t.passed_on_reason, t.person_reason, t.target_release, t.released_in, p.name AS project_name,
+       t.attention_audience, t.passed_on_reason, t.person_reason, t.no_reaction_since, t.target_release, t.released_in, p.name AS project_name,
        COALESCE(t.attention_at, t.step_entered_at, t.updated_at)::timestamptz AS waiting_since,
        hr.kind AS human_kind,
        (SELECT count(*) FROM orchestrator_log l
@@ -1623,6 +1628,7 @@ type ListInboxTasksRow struct {
 	AttentionAudience string
 	PassedOnReason    *string
 	PersonReason      *string
+	NoReactionSince   *time.Time
 	TargetRelease     *string
 	ReleasedIn        *string
 	ProjectName       string
@@ -1661,6 +1667,7 @@ func (q *Queries) ListInboxTasks(ctx context.Context, arg ListInboxTasksParams) 
 			&i.AttentionAudience,
 			&i.PassedOnReason,
 			&i.PersonReason,
+			&i.NoReactionSince,
 			&i.TargetRelease,
 			&i.ReleasedIn,
 			&i.ProjectName,
@@ -1989,7 +1996,7 @@ const listTasks = `-- name: ListTasks :many
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, passed_on_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason, lease, push_confirmed_run, person_reason
+       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, passed_on_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason, lease, push_confirmed_run, person_reason, no_reaction_since
 FROM tasks
 WHERE ($1::uuid IS NULL OR project_id = $1)
   AND (cardinality($2::text[]) = 0 OR state = ANY($2::text[]))
@@ -2088,6 +2095,7 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]Task, e
 			&i.Lease,
 			&i.PushConfirmedRun,
 			&i.PersonReason,
+			&i.NoReactionSince,
 		); err != nil {
 			return nil, err
 		}
@@ -2179,17 +2187,18 @@ SET state = $1,
     attention_audience = $8,
     passed_on_reason = $9,
     person_reason = $10,
-    attention_at = $11,
-    runner_id = $12,
-    lease = $13,
-    deferred_state = $14,
-    deferred_step_status = $15,
-    current_run_id = $16,
-    kept_questions = $17,
-    cancel_reason = $18,
+    no_reaction_since = $11,
+    attention_at = $12,
+    runner_id = $13,
+    lease = $14,
+    deferred_state = $15,
+    deferred_step_status = $16,
+    current_run_id = $17,
+    kept_questions = $18,
+    cancel_reason = $19,
     state_changed_at = CASE WHEN state IS DISTINCT FROM $1 THEN now() ELSE state_changed_at END,
     updated_at = now()
-WHERE id = $19
+WHERE id = $20
 `
 
 type SaveTaskParams struct {
@@ -2203,6 +2212,7 @@ type SaveTaskParams struct {
 	AttentionAudience  string
 	PassedOnReason     *string
 	PersonReason       *string
+	NoReactionSince    *time.Time
 	AttentionAt        *time.Time
 	RunnerID           *uuid.UUID
 	Lease              int64
@@ -2226,6 +2236,7 @@ func (q *Queries) SaveTask(ctx context.Context, arg SaveTaskParams) error {
 		arg.AttentionAudience,
 		arg.PassedOnReason,
 		arg.PersonReason,
+		arg.NoReactionSince,
 		arg.AttentionAt,
 		arg.RunnerID,
 		arg.Lease,
@@ -2257,7 +2268,7 @@ WITH found AS MATERIALIZED (
     SELECT tasks.id, tasks.number, tasks.project_id, tasks.title, tasks.priority, tasks.priority_rank, tasks.state,
            tasks.step_key, tasks.step_status, tasks.current_run_id, tasks.suggestion_target, tasks.attention_reason,
            tasks.runner_id, tasks.created_by, tasks.initiative_id, tasks.updated_at, tasks.attention_audience,
-           tasks.passed_on_reason, tasks.person_reason, tasks.target_release, tasks.released_in, found.match_rank,
+           tasks.passed_on_reason, tasks.person_reason, tasks.no_reaction_since, tasks.target_release, tasks.released_in, found.match_rank,
            CASE WHEN tasks.state = 'active' THEN tasks.step_key ELSE '' END AS column_step
     FROM found
     JOIN tasks ON tasks.id = found.id
@@ -2270,14 +2281,14 @@ WITH found AS MATERIALIZED (
                  SELECT 1 FROM project_releases r
                  WHERE r.project_id = tasks.project_id AND r.version = $7::text))))
 ), numbered AS (
-    SELECT matched.id, matched.number, matched.project_id, matched.title, matched.priority, matched.priority_rank, matched.state, matched.step_key, matched.step_status, matched.current_run_id, matched.suggestion_target, matched.attention_reason, matched.runner_id, matched.created_by, matched.initiative_id, matched.updated_at, matched.attention_audience, matched.passed_on_reason, matched.person_reason, matched.target_release, matched.released_in, matched.match_rank, matched.column_step,
+    SELECT matched.id, matched.number, matched.project_id, matched.title, matched.priority, matched.priority_rank, matched.state, matched.step_key, matched.step_status, matched.current_run_id, matched.suggestion_target, matched.attention_reason, matched.runner_id, matched.created_by, matched.initiative_id, matched.updated_at, matched.attention_audience, matched.passed_on_reason, matched.person_reason, matched.no_reaction_since, matched.target_release, matched.released_in, matched.match_rank, matched.column_step,
            count(*) OVER (PARTITION BY matched.state, matched.column_step) AS column_tasks,
            row_number() OVER (PARTITION BY matched.state, matched.column_step
                               ORDER BY matched.match_rank, matched.priority_rank, matched.id) AS place
     FROM matched
 )
 SELECT id, number, project_id, title, priority, state, step_key, step_status, current_run_id, suggestion_target,
-       attention_reason, runner_id, created_by, initiative_id, updated_at, attention_audience, passed_on_reason, person_reason,
+       attention_reason, runner_id, created_by, initiative_id, updated_at, attention_audience, passed_on_reason, person_reason, no_reaction_since,
        target_release, released_in, column_tasks
 FROM numbered
 WHERE place <= 50
@@ -2313,6 +2324,7 @@ type SearchBoardRow struct {
 	AttentionAudience string
 	PassedOnReason    *string
 	PersonReason      *string
+	NoReactionSince   *time.Time
 	TargetRelease     *string
 	ReleasedIn        *string
 	ColumnTasks       int64
@@ -2357,6 +2369,7 @@ func (q *Queries) SearchBoard(ctx context.Context, arg SearchBoardParams) ([]Sea
 			&i.AttentionAudience,
 			&i.PassedOnReason,
 			&i.PersonReason,
+			&i.NoReactionSince,
 			&i.TargetRelease,
 			&i.ReleasedIn,
 			&i.ColumnTasks,
@@ -2386,7 +2399,7 @@ WITH found AS MATERIALIZED (
       AND s.body LIKE ALL (string_to_array(lower(array_to_string($15::text[], E'\n')), E'\n'))
       AND t.number IS DISTINCT FROM $12::bigint
 )
-SELECT tasks.id, tasks.number, tasks.project_id, tasks.title, tasks.description, tasks.priority, tasks.state, tasks.step_key, tasks.step_status, tasks.step_entered_at, tasks.entry_step_key, tasks.pull_request_url, tasks.attention_reason, tasks.attention_detail, tasks.runner_id, tasks.created_by, tasks.created_by_user_id, tasks.parent_task_id, tasks.suggestion_target, tasks.deferred_state, tasks.deferred_step_status, tasks.priority_rank, tasks.attention_at, tasks.state_changed_at, tasks.created_at, tasks.updated_at, tasks.current_run_id, tasks.kept_questions, tasks.done_acknowledged_at, tasks.ask_level, tasks.initiative_id, tasks.limit_cost_micros, tasks.limit_runs, tasks.limit_run_seconds, tasks.attention_audience, tasks.passed_on_reason, tasks.branch, tasks.branch_pushed, tasks.target_release, tasks.released_in, tasks.workflow_revision_id, tasks.workflow_id, tasks.cancel_reason, tasks.lease, tasks.push_confirmed_run, tasks.person_reason, found.match_rank
+SELECT tasks.id, tasks.number, tasks.project_id, tasks.title, tasks.description, tasks.priority, tasks.state, tasks.step_key, tasks.step_status, tasks.step_entered_at, tasks.entry_step_key, tasks.pull_request_url, tasks.attention_reason, tasks.attention_detail, tasks.runner_id, tasks.created_by, tasks.created_by_user_id, tasks.parent_task_id, tasks.suggestion_target, tasks.deferred_state, tasks.deferred_step_status, tasks.priority_rank, tasks.attention_at, tasks.state_changed_at, tasks.created_at, tasks.updated_at, tasks.current_run_id, tasks.kept_questions, tasks.done_acknowledged_at, tasks.ask_level, tasks.initiative_id, tasks.limit_cost_micros, tasks.limit_runs, tasks.limit_run_seconds, tasks.attention_audience, tasks.passed_on_reason, tasks.branch, tasks.branch_pushed, tasks.target_release, tasks.released_in, tasks.workflow_revision_id, tasks.workflow_id, tasks.cancel_reason, tasks.lease, tasks.push_confirmed_run, tasks.person_reason, tasks.no_reaction_since, found.match_rank
 FROM found
 JOIN tasks ON tasks.id = found.id
 WHERE ($1::uuid IS NULL OR tasks.project_id = $1)
@@ -2506,6 +2519,7 @@ func (q *Queries) SearchTasks(ctx context.Context, arg SearchTasksParams) ([]Sea
 			&i.Task.Lease,
 			&i.Task.PushConfirmedRun,
 			&i.Task.PersonReason,
+			&i.Task.NoReactionSince,
 			&i.MatchRank,
 		); err != nil {
 			return nil, err

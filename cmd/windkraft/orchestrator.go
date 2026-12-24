@@ -45,7 +45,15 @@ func (a *app) orchestratorShow() *cobra.Command {
 			if a.output == "json" {
 				return a.json(o)
 			}
-			_, _ = fmt.Fprintf(a.stdout, "mode: %s\nopen proposals: %d\n\n", o.Mode, o.OpenProposals)
+			state := "reacts"
+			switch {
+			case o.Mode == gen.ModeOff:
+				state = "off"
+			case o.NotReacting != nil:
+				state = cli.NotReactingText(*o.NotReacting)
+			}
+			_, _ = fmt.Fprintf(a.stdout, "mode: %s\nstate: %s\nan item without a reaction goes to a person after: %d minutes\nopen proposals: %d\n\n",
+				o.Mode, state, o.NoReactionMinutes, o.OpenProposals)
 			t := a.table()
 			_, _ = fmt.Fprintln(t, "KEY\tMODE")
 			for _, item := range o.Authority {

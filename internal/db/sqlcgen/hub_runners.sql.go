@@ -15,7 +15,7 @@ import (
 const clearRunnerNotReady = `-- name: ClearRunnerNotReady :one
 UPDATE runners
 SET not_ready_cause = NULL, not_ready_reason = NULL, not_ready_since = NULL,
-    not_ready_repository_url = NULL, not_ready_push = NULL
+    not_ready_repository_url = NULL, not_ready_push = NULL, not_ready_audience = NULL
 WHERE id = $1 AND not_ready_since IS NOT NULL
 RETURNING name
 `
@@ -123,8 +123,9 @@ func (q *Queries) MarkRunnerOutdated(ctx context.Context, arg MarkRunnerOutdated
 const setRunnerNotReady = `-- name: SetRunnerNotReady :exec
 UPDATE runners
 SET not_ready_cause = $1::text, not_ready_reason = $2::text, not_ready_since = $3::timestamptz,
-    not_ready_repository_url = $4, not_ready_push = $5::boolean
-WHERE id = $6
+    not_ready_repository_url = $4, not_ready_push = $5::boolean,
+    not_ready_audience = $6::text
+WHERE id = $7
 `
 
 type SetRunnerNotReadyParams struct {
@@ -133,6 +134,7 @@ type SetRunnerNotReadyParams struct {
 	Since         time.Time
 	RepositoryUrl *string
 	Push          bool
+	Audience      string
 	ID            uuid.UUID
 }
 
@@ -143,6 +145,7 @@ func (q *Queries) SetRunnerNotReady(ctx context.Context, arg SetRunnerNotReadyPa
 		arg.Since,
 		arg.RepositoryUrl,
 		arg.Push,
+		arg.Audience,
 		arg.ID,
 	)
 	return err
@@ -203,6 +206,7 @@ SET version = $1, agent_types = $2::text[], problems = $3::text[],
     not_ready_cause = CASE WHEN $7::boolean THEN not_ready_cause END,
     not_ready_reason = CASE WHEN $7::boolean THEN not_ready_reason END,
     not_ready_since = CASE WHEN $7::boolean THEN not_ready_since END,
+    not_ready_audience = CASE WHEN $7::boolean THEN not_ready_audience END,
     not_ready_repository_url = CASE WHEN $7::boolean THEN not_ready_repository_url END,
     not_ready_push = CASE WHEN $7::boolean THEN not_ready_push END
 WHERE id = $8

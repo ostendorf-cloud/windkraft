@@ -34,6 +34,8 @@ export const operationKeys: Record<string, string> = {
   moveTask: 'orchestrator.operation.moveTask',
   rebindTask: 'orchestrator.operation.rebindTask',
   startTaskAnyway: 'orchestrator.operation.startTaskAnyway',
+  holdTask: 'orchestrator.operation.holdTask',
+  endTaskHold: 'orchestrator.operation.endTaskHold',
   stopRun: 'orchestrator.operation.stopRun',
   replaceWorkflow: 'orchestrator.operation.replaceWorkflow',
   replaceBudgets: 'orchestrator.operation.replaceBudgets',
@@ -71,7 +73,7 @@ function named(value: unknown, names: Entry['names']): unknown {
 }
 
 /** The fields of a request that hold the ID of something with a name. */
-const references = ['project_id', 'runner_id', 'blocked_by']
+const references = ['project_id', 'runner_id', 'blocked_by', 'until_task_id']
 
 const knownFields = [
   'title',
@@ -88,6 +90,7 @@ const knownFields = [
   'reason',
   'step_key',
   'runner_id',
+  'until_task_id',
 ]
 
 /** The fields of a request that are no field of the thing it changes. */

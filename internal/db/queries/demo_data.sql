@@ -26,4 +26,5 @@ SELECT
   (SELECT count(*) FROM host_operations) AS host_operations,
   (SELECT count(*) FROM orchestrator) AS orchestrator,
   (SELECT count(*) FROM orchestrator_authority) AS orchestrator_authority,
-  (SELECT count(*) FROM orchestrator_log) AS orchestrator_log;
+  (SELECT count(*) FROM orchestrator_log) AS orchestrator_log,
+  (SELECT count(*) FROM task_holds) AS task_holds;

@@ -12,6 +12,7 @@ const { task, proposal, selected, selectNext } = useInboxSelection()
 <template>
   <SplitView :detail="selected !== null">
     <div class="flex flex-col gap-8">
+      <OrchestratorNotice link />
       <ViewFrame
         :title="
           total > 0 ? t('overview.needsYou.titleWithCount', { count: total }) : t('overview.needsYou.title')

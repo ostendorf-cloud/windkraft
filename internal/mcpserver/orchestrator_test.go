@@ -74,9 +74,19 @@ func TestTheReasonAndAProposal(t *testing.T) {
 		t.Error("an escalation needs no second reason")
 	}
 	call("task_cancel", map[string]any{"ref": ref, "log_reason": "Filed twice.", "reason": "duplicate"})
+	if _, failed := call("task_hold", map[string]any{"ref": ref, "reason": "Waits for\nthe release.", "until": ref}); failed {
+		t.Error("a hold needs no second reason")
+	}
+	if _, failed := call("task_end_hold", map[string]any{"ref": ref}); !failed {
+		t.Error("the end of a hold needs a log reason")
+	}
+	call("task_end_hold", map[string]any{"ref": ref, "log_reason": "Released."})
 	mu.Lock()
 	defer mu.Unlock()
-	if want := []string{"Überholt.", "Decide the scope.", "Filed twice."}; !slices.Equal(reasons, want) {
+	if !strings.Contains(bodies[3], `"until_task_id":"`+ref+`"`) {
+		t.Errorf("hold body = %q", bodies[3])
+	}
+	if want := []string{"Überholt.", "Decide the scope.", "Filed twice.", "Waits for the release.", "Released."}; !slices.Equal(reasons, want) {
 		t.Fatalf("log reasons = %q", reasons)
 	}
 	if !strings.Contains(bodies[1], `"reason":"Decide\nthe scope."`) || !strings.Contains(bodies[2], `"reason":"duplicate"`) {

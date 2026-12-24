@@ -51,6 +51,32 @@ const mode = computed({
     ),
 })
 
+// The field follows the server until the person types in it.
+const minutes = ref('')
+const minutesError = ref<string>()
+const touched = ref(false)
+watch(
+  () => orchestrator.data.value?.no_reaction_minutes,
+  (value) => {
+    if (value !== undefined && !touched.value) minutes.value = String(value)
+  },
+  { immediate: true },
+)
+async function saveMinutes() {
+  minutesError.value = undefined
+  busy.value = true
+  try {
+    await mutations.update.mutateAsync({ no_reaction_minutes: Number(minutes.value) })
+    touched.value = false
+    notify.success(t('orchestrator.settings.saved'))
+  } catch (error) {
+    minutesError.value = describeFailure(error).fields.no_reaction_minutes
+    notify.failure(error)
+  } finally {
+    busy.value = false
+  }
+}
+
 function setAuthority(key: Schemas['OrchestratorKey'], value: string) {
   void run(
     () =>
@@ -100,6 +126,22 @@ const revoke = () => run(() => mutations.revokeToken.mutateAsync(), t('orchestra
           :hint="t('orchestrator.settings.modeHint')"
           :options="modeOptions"
         />
+
+        <form novalidate class="flex flex-col items-start gap-3" @submit.prevent="saveMinutes">
+          <TextField
+            v-model="minutes"
+            type="number"
+            :min="5"
+            :max="10080"
+            :label="t('orchestrator.settings.noReaction')"
+            :hint="t('orchestrator.settings.noReactionHint')"
+            :error="minutesError"
+            @update:model-value="touched = true"
+          />
+          <UiButton type="submit" variant="outline" size="sm" :disabled="busy">
+            {{ t('orchestrator.settings.noReactionSave') }}
+          </UiButton>
+        </form>
 
         <section class="flex flex-col gap-3" :aria-label="t('orchestrator.settings.authority')">
           <h3 class="text-sm font-semibold">{{ t('orchestrator.settings.authority') }}</h3>

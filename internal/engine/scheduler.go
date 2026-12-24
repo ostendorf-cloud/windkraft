@@ -170,8 +170,12 @@ func (s *Service) Tick(ctx context.Context) error {
 	if err := t.repairSteps(ctx, q); err != nil {
 		errs = append(errs, err)
 	}
-	if err := s.Reassign(ctx); err != nil {
-		errs = append(errs, err)
+	// Before the pause returns: holds end and items are handed over while the
+	// scheduler is paused too.
+	for _, step := range []func(context.Context) error{s.EndFinishedHolds, s.Reassign, s.CheckReaction} {
+		if err := step(ctx); err != nil {
+			errs = append(errs, err)
+		}
 	}
 	if err := t.load(ctx, q); err != nil {
 		return errors.Join(append(errs, err)...)

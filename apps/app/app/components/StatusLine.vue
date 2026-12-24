@@ -13,6 +13,8 @@ const paceText = usePaceText()
 const waiting = useInboxCountQuery()
 const scheduler = useSchedulerQuery()
 const accounts = useProviderAccountsQuery()
+const orchestrator = useOrchestratorQuery()
+const silent = computed(() => orchestrator.data.value?.not_reacting ?? null)
 
 // Reset times pass without an event: read again and count from a new "now" every minute.
 const now = useNow()
@@ -82,6 +84,14 @@ const details = computed(() =>
         class="inline-flex min-h-6 items-center whitespace-nowrap font-medium underline-offset-4 hover:underline"
       >
         {{ t('statusLine.needYou', { count: left.needYou ?? 0 }, left.needYou ?? 0) }}
+      </NuxtLink>
+      <NuxtLink
+        v-if="silent"
+        :to="localePath('/orchestrator')"
+        class="inline-flex min-h-6 items-center font-medium text-destructive underline-offset-4 hover:underline"
+        data-testid="status-orchestrator"
+      >
+        {{ silent.cause === 'daily_limit' ? t('statusLine.limitReached') : t('statusLine.notReacting') }}
       </NuxtLink>
       <NuxtLink
         v-if="left.running !== null"

@@ -376,7 +376,7 @@ func TestRespondToTask(t *testing.T) {
 	pending := waiting.PendingRequest
 	if waiting.State != gen.TaskState("active") || stepOf(waiting) != "answers" || pending == nil || pending.Kind != gen.Answers ||
 		pending.Questions == nil || len(*pending.Questions) != 2 || (*pending.Questions)[0].Recommended == nil ||
-		!slices.Equal(waiting.Actions, []gen.TaskAction{gen.Respond, gen.Defer, gen.Cancel}) {
+		!slices.Equal(waiting.Actions, []gen.TaskAction{gen.Respond, gen.Defer, gen.Cancel, gen.Hold}) {
 		t.Fatalf("waiting = %+v", waiting)
 	}
 	path := "/tasks/" + task.Id.String() + "/respond"

@@ -9,9 +9,12 @@ const props = defineProps<{ item: Schemas['InboxItem']; selected: string | null 
 
 const { t } = useI18n()
 const label = useEnumLabel()
+const format = useFormat()
 const route = useRoute()
 
-const note = computed(() => inboxNote(props.item, label))
+const note = computed(() =>
+  inboxNote(props.item, label, (since) => t('inbox.noReactionSince', { time: format.dateTime(since) })),
+)
 const selected = computed(() => props.selected === props.item.id)
 const to = computed(() => ({ query: { ...route.query, task: undefined, proposal: props.item.id } }))
 const operation = computed(() => {

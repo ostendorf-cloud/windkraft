@@ -259,6 +259,39 @@ const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
         </UiAlertDescription>
       </UiAlert>
 
+      <UiAlert v-if="task.hold" role="status" data-testid="task-hold">
+        <UiAlertTitle>{{ t('task.hold.heading') }}</UiAlertTitle>
+        <UiAlertDescription class="min-w-0 wrap-anywhere">
+          <p>{{ task.hold.reason }}</p>
+          <p v-if="task.hold.until_task">
+            {{ t('task.hold.waitsFor') }}
+            <NuxtLink
+              :to="localePath(`/tasks/${task.hold.until_task.id}`)"
+              class="underline underline-offset-4"
+              >#{{ task.hold.until_task.number }} {{ task.hold.until_task.title }}</NuxtLink
+            >
+          </p>
+          <p>
+            {{
+              task.hold.held_by.by_orchestrator
+                ? t('task.hold.byOrchestrator', { time: format.dateTime(task.hold.created_at) })
+                : t('task.hold.byPerson', {
+                    name: task.hold.held_by.user?.github_login ?? '',
+                    time: format.dateTime(task.hold.created_at),
+                  })
+            }}
+          </p>
+        </UiAlertDescription>
+      </UiAlert>
+
+      <UiAlert v-if="task.no_reaction_since" role="status">
+        <UiAlertTitle class="line-clamp-none">{{
+          task.person_reason === 'orchestrator_limit'
+            ? t('orchestrator.notReacting.limitTitle')
+            : t('inbox.noReactionSince', { time: format.dateTime(task.no_reaction_since) })
+        }}</UiAlertTitle>
+      </UiAlert>
+
       <UiAlert v-if="task.passed_on_reason">
         <UiAlertTitle>{{ t('task.action.passedOn') }}</UiAlertTitle>
         <UiAlertDescription class="min-w-0 wrap-anywhere">{{ task.passed_on_reason }}</UiAlertDescription>

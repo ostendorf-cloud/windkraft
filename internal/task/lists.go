@@ -324,7 +324,7 @@ func otherTasks(ctx context.Context, q *sqlcgen.Queries, named []uuid.UUID, wait
 func inboxTask(r sqlcgen.ListInboxTasksRow) gen.InboxItem {
 	summary := gen.TaskSummary{
 		AttentionAudience: audienceOf(r.State, r.StepStatus, r.AttentionAudience),
-		PassedOnReason:    r.PassedOnReason, PersonReason: personReasonOf(r.PersonReason),
+		PassedOnReason:    r.PassedOnReason, PersonReason: personReasonOf(r.PersonReason), NoReactionSince: r.NoReactionSince,
 		Id: r.ID, Number: int(r.Number), ProjectId: r.ProjectID, Title: r.Title, Priority: gen.Priority(r.Priority),
 		State: gen.TaskState(r.State), StepKey: r.StepKey, StepStatus: stepStatusOf(r.StepStatus),
 		CurrentRunId: r.CurrentRunID, SuggestionTarget: suggestionOf(r.SuggestionTarget), RunnerId: r.RunnerID,
@@ -653,6 +653,7 @@ func boardSummary(r sqlcgen.BoardTasksRow) gen.TaskSummary {
 	}
 	if s.AttentionAudience != nil {
 		s.PassedOnReason, s.PersonReason = r.PassedOnReason, personReasonOf(r.PersonReason)
+		s.NoReactionSince = r.NoReactionSince
 	}
 	if r.State == engine.StateNeedsAttention && r.AttentionReason != nil {
 		a := gen.AttentionReason(*r.AttentionReason)

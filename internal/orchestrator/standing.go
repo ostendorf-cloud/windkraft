@@ -37,6 +37,10 @@ func ReadStanding(ctx context.Context, q *sqlcgen.Queries) (engine.Standing, err
 	for _, r := range table {
 		out.Alone[r.key] = modeOf(r.key, stored) == gen.AuthorityAlone
 	}
+	if o.NotReactingCause != nil && o.NotReactingSince != nil {
+		cause := gen.OrchestratorNotReactingCause(*o.NotReactingCause)
+		out.NotReacting, out.NotReactingSince = &cause, *o.NotReactingSince
+	}
 	return out, nil
 }
 

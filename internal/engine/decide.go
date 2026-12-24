@@ -119,6 +119,9 @@ type Task struct {
 	AttentionAudience gen.AttentionAudience
 	PersonReason      *gen.PersonReason
 	PassedOnReason    *string
+	// NoReactionSince is when the clock of an item started that went to a person
+	// without a reaction of the orchestrator.
+	NoReactionSince *time.Time
 
 	DeferredState      *string
 	DeferredStepStatus *string
@@ -157,6 +160,9 @@ type Task struct {
 	// Held says that a dependency holds the task on its queue step. Only
 	// Actions reads it, the transitions work it out from the steps.
 	Held bool
+	// OnHold says that a person or the orchestrator holds the waiting item. Only
+	// Actions reads it.
+	OnHold bool
 }
 
 // Approval is what a judging step approved.
@@ -214,6 +220,7 @@ const (
 	CmdAttention       CommandKind = "attention"        // needs attention for a given reason
 	CmdPassOn          CommandKind = "pass_on"          // pass an item of the orchestrator to a person
 	CmdReassign        CommandKind = "reassign"         // the orchestrator may not keep the item any more
+	CmdNoReaction      CommandKind = "no_reaction"      // the orchestrator did not react to the item
 	CmdStartAnyway     CommandKind = "start_anyway"     // waive the open dependencies
 	CmdReopen          CommandKind = "reopen"           // start a canceled task again
 	CmdTakeBack        CommandKind = "take_back"        // undo an approval or answer of the orchestrator
@@ -230,6 +237,13 @@ type Command struct {
 	Standing Standing
 	// UserID is the person behind the command, if any.
 	UserID *uuid.UUID
+	// Since is when the clock of an item started that goes to a person, and
+	// PersonReason why CmdNoReaction moves it there.
+	Since        time.Time
+	PersonReason gen.PersonReason
+	// StaysWhileNotReacting keeps a reassigned item with an orchestrator that
+	// does not react, as a hold does.
+	StaysWhileNotReacting bool
 	// Orchestrator marks a command of the orchestrator: what it writes names the
 	// orchestrator and no user.
 	Orchestrator bool
@@ -508,6 +522,8 @@ func (d *decision) run() error {
 		return d.passOn()
 	case CmdReassign:
 		return d.reassign()
+	case CmdNoReaction:
+		return d.noReaction()
 	case CmdWorkflowChanged:
 		return d.workflowChanged()
 	case CmdStartAnyway:
@@ -552,6 +568,13 @@ func Actions(t Task) []gen.TaskAction {
 	if t.canPassOn() {
 		actions = append(actions, gen.PassOn)
 	}
+	switch {
+	case !inInbox(t):
+	case t.OnHold:
+		actions = append(actions, gen.EndHold)
+	default:
+		actions = append(actions, gen.Hold)
+	}
 	return actions
 }
 
@@ -581,6 +604,7 @@ func (d *decision) passOn() error {
 	passedOn := gen.PersonReasonPassedOn
 	d.t.AttentionAudience, d.t.PersonReason = gen.AttentionAudiencePerson, &passedOn
 	d.fx.Inbox = true
+	d.t.NoReactionSince = nil
 	d.system(CodePassedOn, reason)
 	return nil
 }

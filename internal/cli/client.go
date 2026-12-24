@@ -459,6 +459,20 @@ func (c *Client) PassOnTask(ctx context.Context, id uuid.UUID, reason string) (g
 	return out, err
 }
 
+// HoldTask holds a waiting task. until is a task it waits for, or nil.
+func (c *Client) HoldTask(ctx context.Context, id uuid.UUID, reason string, until *uuid.UUID) (gen.Task, error) {
+	var out gen.Task
+	err := c.do(ctx, http.MethodPost, "/tasks/"+id.String()+"/hold", nil, gen.TaskHoldCreate{Reason: reason, UntilTaskId: until}, &out)
+	return out, err
+}
+
+// EndTaskHold ends the hold of a task.
+func (c *Client) EndTaskHold(ctx context.Context, id uuid.UUID) (gen.Task, error) {
+	var out gen.Task
+	err := c.do(ctx, http.MethodDelete, "/tasks/"+id.String()+"/hold", nil, nil, &out)
+	return out, err
+}
+
 // RetryTask runs the step of a task in needs_attention again.
 func (c *Client) RetryTask(ctx context.Context, id uuid.UUID) (gen.Task, error) {
 	var out gen.Task

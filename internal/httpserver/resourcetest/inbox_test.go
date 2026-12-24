@@ -232,6 +232,9 @@ func TestNotificationsFollowTheMode(t *testing.T) {
 			if got := e.count(`SELECT count(*) FROM notifications WHERE kind = 'runner_not_ready' AND audience = $1`, want); got != 1 {
 				t.Errorf("notifications about the runner for %s = %d, want 1", want, got)
 			}
+			if got := e.count(`SELECT count(*) FROM runners WHERE id = $1 AND not_ready_audience = $2`, runner, want); got != 1 {
+				t.Errorf("the runner does not wait for %s", want)
+			}
 		})
 	}
 }

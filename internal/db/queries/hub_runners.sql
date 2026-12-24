@@ -18,6 +18,7 @@ SET version = @version, agent_types = @agent_types::text[], problems = @problems
     not_ready_cause = CASE WHEN @ready_check::boolean THEN not_ready_cause END,
     not_ready_reason = CASE WHEN @ready_check::boolean THEN not_ready_reason END,
     not_ready_since = CASE WHEN @ready_check::boolean THEN not_ready_since END,
+    not_ready_audience = CASE WHEN @ready_check::boolean THEN not_ready_audience END,
     not_ready_repository_url = CASE WHEN @ready_check::boolean THEN not_ready_repository_url END,
     not_ready_push = CASE WHEN @ready_check::boolean THEN not_ready_push END
 WHERE id = @id;
@@ -49,14 +50,15 @@ SELECT name, not_ready_since FROM runners WHERE id = @id FOR NO KEY UPDATE;
 -- name: SetRunnerNotReady :exec
 UPDATE runners
 SET not_ready_cause = @cause::text, not_ready_reason = @reason::text, not_ready_since = @since::timestamptz,
-    not_ready_repository_url = sqlc.narg('repository_url'), not_ready_push = @push::boolean
+    not_ready_repository_url = sqlc.narg('repository_url'), not_ready_push = @push::boolean,
+    not_ready_audience = @audience::text
 WHERE id = @id;
 
 -- No row when the runner was ready already.
 -- name: ClearRunnerNotReady :one
 UPDATE runners
 SET not_ready_cause = NULL, not_ready_reason = NULL, not_ready_since = NULL,
-    not_ready_repository_url = NULL, not_ready_push = NULL
+    not_ready_repository_url = NULL, not_ready_push = NULL, not_ready_audience = NULL
 WHERE id = @id AND not_ready_since IS NOT NULL
 RETURNING name;
 

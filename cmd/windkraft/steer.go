@@ -98,6 +98,8 @@ func (a *app) tasksAttention(ctx context.Context, project string, limit int, aud
 		}
 		if p := i.Proposal; p != nil {
 			title = strings.TrimSpace(title + " (" + p.Reason + ")")
+		} else if t := i.Task; t != nil && t.Hold != nil {
+			title += " [" + cli.HoldText(*t.Hold) + "]"
 		}
 		if i.Secret != nil {
 			// A caught secret ranks as urgent, whatever its task has.
@@ -519,6 +521,57 @@ func (a *app) tasksPassOn() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&reason, "reason", "", "what the person needs to decide or do")
 	return cmd
+}
+
+func (a *app) tasksHold() *cobra.Command {
+	var reason, until string
+	cmd := &cobra.Command{
+		Use:     "hold <id|number> --reason <text> [--until <id|number>]",
+		Short:   "Hold an item that waits on purpose, with a reason",
+		Long:    "Marks a waiting task of one of the two lists as held. It keeps its place and nothing stops: a dependency does that. A held item of the orchestrator does not go to a person for a missing reaction. The hold ends by itself when the task of --until is done or canceled, and when the item ends or is passed on.",
+		Example: `  windkraft tasks hold 42 --reason "Waits for the release of the library." --until 41`,
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			reason = strings.TrimSpace(reason)
+			if reason == "" {
+				return usagef("--reason is required")
+			}
+			// The reason of the hold says why, so nobody has to write it twice.
+			if strings.TrimSpace(a.reason) == "" {
+				a.reason = cli.PassOnLogReason(reason)
+			}
+			var untilID *uuid.UUID
+			if cmd.Flags().Changed("until") {
+				c, err := a.client()
+				if err != nil {
+					return err
+				}
+				awaited, err := c.FindTask(cmd.Context(), until)
+				if err != nil {
+					return err
+				}
+				untilID = &awaited.Id
+			}
+			return a.change(cmd.Context(), args[0], "Held", func(c *cli.Client, ctx context.Context, id uuid.UUID) (gen.Task, error) {
+				return c.HoldTask(ctx, id, reason, untilID)
+			})
+		},
+	}
+	cmd.Flags().StringVar(&reason, "reason", "", "why the item waits, up to 500 characters")
+	cmd.Flags().StringVar(&until, "until", "", "the ID or the number of a task the item waits for")
+	return cmd
+}
+
+func (a *app) tasksEndHold() *cobra.Command {
+	return &cobra.Command{
+		Use:     "end-hold <id|number>",
+		Short:   "End the hold of a task",
+		Example: "  windkraft tasks end-hold 42",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return a.change(cmd.Context(), args[0], "Hold ended of", (*cli.Client).EndTaskHold)
+		},
+	}
 }
 
 func (a *app) tasksRetry() *cobra.Command {

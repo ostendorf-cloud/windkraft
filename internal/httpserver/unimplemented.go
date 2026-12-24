@@ -357,6 +357,14 @@ func (unimplemented) PassOnTask(context.Context, gen.PassOnTaskRequestObject) (g
 	return nil, ErrNotImplemented
 }
 
+func (unimplemented) HoldTask(context.Context, gen.HoldTaskRequestObject) (gen.HoldTaskResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) EndTaskHold(context.Context, gen.EndTaskHoldRequestObject) (gen.EndTaskHoldResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
 func (unimplemented) ReopenTask(context.Context, gen.ReopenTaskRequestObject) (gen.ReopenTaskResponseObject, error) {
 	return nil, ErrNotImplemented
 }

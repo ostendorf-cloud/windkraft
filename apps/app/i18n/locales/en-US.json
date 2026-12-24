@@ -284,7 +284,11 @@
       "canceled": "Task canceled",
       "startAnyway": "Start anyway",
       "reopen": "Reopen",
-      "reopened": "Task reopened"
+      "reopened": "Task reopened",
+      "hold": "Hold",
+      "endHold": "End hold",
+      "held": "Task held",
+      "holdEnded": "Hold ended"
     },
     "move": {
       "title": "Move the task",
@@ -343,7 +347,8 @@
       "task_not_created": "The result named a project that does not exist, so the task stays a note.",
       "restored_as": "An action of the orchestrator was taken back. The new task is",
       "restored_from": "This task takes the place of a canceled one:",
-      "passed_on": "Passed to a person:"
+      "passed_on": "Passed to a person:",
+      "hold_task_canceled": "The hold ended, because the task it waited for was canceled:"
     },
     "usage": {
       "title": "Usage",
@@ -386,6 +391,19 @@
     "runnerPaused": {
       "text": "Waits for a paused runner. It continues when the runner is resumed.",
       "link": "Open Runners"
+    },
+    "hold": {
+      "title": "Hold task {number}",
+      "description": "Say why this item waits on purpose. It stays in its list and nothing stops. While it is held, a silent orchestrator does not pass it to you.",
+      "reason": "Reason",
+      "until": "Until this task is done",
+      "untilHint": "Choose a task, and the hold ends when it is done or canceled. Leave it empty and the hold stays until someone ends it.",
+      "held": "Held: {reason}",
+      "heading": "Held",
+      "byPerson": "By {name}, {time}",
+      "byOrchestrator": "By the orchestrator, {time}",
+      "waitsFor": "Until this task is done:",
+      "row": "Until #{number} is done"
     }
   },
   "inbox": {
@@ -438,8 +456,11 @@
       "action": "Only a person can do this step",
       "person_only": "Only a signed-in person approves this step",
       "limit": "The task used up a limit",
-      "authority": "The orchestrator may not decide this alone"
-    }
+      "authority": "The orchestrator may not decide this alone",
+      "no_reaction": "No reaction of the orchestrator",
+      "orchestrator_limit": "The daily cost limit of the orchestrator is reached"
+    },
+    "noReactionSince": "No reaction of the orchestrator since {time}"
   },
   "tasks": {
     "empty": {
@@ -1592,7 +1613,11 @@
       "secret_pattern": "Secret caught on {runner}: {name}, from a login windkraft does not know",
       "grouped": "{count} new notifications",
       "default_branch_red": "Default branch is red: task {number} repairs it",
-      "proposal": "The orchestrator proposes an action"
+      "proposal": "The orchestrator proposes an action",
+      "orchestrator_not_reacting": "The orchestrator does not react",
+      "orchestrator_daily_limit": "The daily cost limit of the orchestrator is reached",
+      "orchestrator_failed_turns": "The orchestrator does not react: its turns failed",
+      "orchestrator_no_call": "The orchestrator does not react: the outside session makes no call"
     },
     "cause": {
       "login": "git sign-in failed",
@@ -1603,7 +1628,8 @@
     },
     "message": {
       "urgent": "Urgent: {text}",
-      "grouped_body": "{title} and {more} more"
+      "grouped_body": "{title} and {more} more",
+      "orchestrator_counts": "Moved to you: {moved}. Still held: {held}"
     }
   },
   "usage": {
@@ -1988,7 +2014,9 @@
     "limit": "{percent}, {time}",
     "unavailable": "n/a",
     "running": "{count} running | {count} running",
-    "runningLabel": "{count} running, show tasks | {count} running, show tasks"
+    "runningLabel": "{count} running, show tasks | {count} running, show tasks",
+    "notReacting": "Orchestrator does not react",
+    "limitReached": "Orchestrator at its daily limit"
   },
   "signIn": {
     "agent": {
@@ -2701,7 +2729,8 @@
       "runs": "Stop runs, retry, move, rebind and start tasks anyway",
       "step_settings": "Change the time limit and account of a step",
       "limits": "Raise or remove limits and budgets",
-      "confirm_action": "Confirm that an action of yours is done"
+      "confirm_action": "Confirm that an action of yours is done",
+      "hold": "Hold a waiting item"
     },
     "authority": {
       "alone": "Alone",
@@ -2722,7 +2751,8 @@
       "task_finished": "The task is finished, so the action stays.",
       "task_in_backlog": "The task is in the backlog. Start it first, then take the action back.",
       "merged": "The work is merged, so the action stays.",
-      "step_not_agent": "The workflow has no agent step to go back to."
+      "step_not_agent": "The workflow has no agent step to go back to.",
+      "hold_ended": "The hold has ended, so there is nothing to take back."
     },
     "operation": {
       "createTask": "Create a task",
@@ -2738,7 +2768,9 @@
       "startTaskAnyway": "Start a task anyway",
       "stopRun": "Stop a run",
       "replaceWorkflow": "Change steps of a workflow",
-      "replaceBudgets": "Change budgets"
+      "replaceBudgets": "Change budgets",
+      "holdTask": "Hold a task",
+      "endTaskHold": "End a hold"
     },
     "field": {
       "title": "Title",
@@ -2761,7 +2793,8 @@
       "daily_usd": "Daily budget in USD",
       "timeout_seconds": "Time limit in seconds",
       "account": "Account",
-      "other": "Field"
+      "other": "Field",
+      "until_task_id": "Until this task is done"
     },
     "settings": {
       "text": "Choose whether a session outside of windkraft acts with its own token, and what it may do. Every action is logged with its reason.",
@@ -2787,7 +2820,10 @@
         "revoked": "Token revoked",
         "dialogTitle": "Token of the orchestrator",
         "dialogHint": "Copy the token now. It shows only once."
-      }
+      },
+      "noReaction": "Minutes without a reaction",
+      "noReactionHint": "Choose after how many minutes an item the orchestrator does nothing with comes to you. From 5 to 10080.",
+      "noReactionSave": "Save minutes"
     },
     "proposals": "Waiting for you",
     "log": "Log",
@@ -2836,6 +2872,14 @@
       "startedTask": "A run of the created task started already. Canceling the task stops it.",
       "canceledTask": "A new task with the same content is created in the backlog. The canceled one stays canceled.",
       "values": "The values from before the action return, unless somebody changed them since."
+    },
+    "notReacting": {
+      "title": "The orchestrator does not react",
+      "limitTitle": "The daily cost limit of the orchestrator is reached",
+      "failed_turns": "Since {time}: its last turns failed. Its items come to you. Answer them yourself and look up the cause in the log.",
+      "no_call": "Since {time}: the outside session makes no call. Its items come to you. Start the session again or answer them yourself.",
+      "daily_limit": "Since {time}. Its items come to you until the limit is free again. Answer them yourself or wait for the next day.",
+      "link": "Show the orchestrator"
     }
   },
   "priorityGroup": {

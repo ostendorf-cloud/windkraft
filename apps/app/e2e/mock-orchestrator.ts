@@ -17,6 +17,7 @@ function authority(stored: Map<string, Schemas['OrchestratorAuthorityMode']>) {
   const rows: [Schemas['OrchestratorKey'], Schemas['OrchestratorAuthorityMode'], string[]][] = [
     ['tasks', 'alone', ['alone', 'ask', 'never']],
     ['plan', 'alone', ['alone', 'ask', 'never']],
+    ['hold', 'alone', ['alone', 'ask', 'never']],
     ['limits', 'ask', ['ask', 'never']],
     ['confirm_action', 'ask', ['ask']],
   ]
@@ -66,13 +67,21 @@ export function createOrchestrator(user: Schemas['User']) {
   let token: Schemas['OrchestratorToken'] | null = null
   let entries: Entry[] = []
   const stored = new Map<string, Schemas['OrchestratorAuthorityMode']>()
+  let notReacting: Schemas['Orchestrator']['not_reacting'] = null
+  let minutes = 60
 
   const view = (): Schemas['Orchestrator'] => ({
     mode,
     authority: authority(stored),
     token,
     open_proposals: entries.filter((e) => e.state === 'proposed').length,
+    not_reacting: notReacting,
+    no_reaction_minutes: minutes,
   })
+
+  const silent = (cause: string) => {
+    notReacting = { cause: cause as 'no_call', since: at }
+  }
 
   const proposals = () => entries.filter((e) => e.state === 'proposed')
   const isOff = () => mode === 'off'
@@ -99,6 +108,8 @@ export function createOrchestrator(user: Schemas['User']) {
     token = null
     entries = []
     stored.clear()
+    notReacting = null
+    minutes = 60
   }
 
   function fill() {
@@ -142,6 +153,7 @@ export function createOrchestrator(user: Schemas['User']) {
       if (method === 'PATCH') {
         const update = input as Schemas['OrchestratorUpdate']
         if (update.mode) mode = update.mode
+        if (update.no_reaction_minutes) minutes = update.no_reaction_minutes
         for (const a of update.authority ?? []) stored.set(a.key, a.mode)
       }
       return { status: 200, body: view() }
@@ -169,5 +181,5 @@ export function createOrchestrator(user: Schemas['User']) {
     return null
   }
 
-  return { reset, fill, route, proposals, isOff, off, propose }
+  return { reset, fill, route, proposals, isOff, off, propose, silent }
 }

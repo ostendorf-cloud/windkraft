@@ -5,6 +5,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -28,6 +29,20 @@ var statusStates = []gen.InitiativeState{
 	gen.InitiativeStateAsking, gen.InitiativeStateConceptReady, gen.InitiativeStateWaitingForOwner, gen.InitiativeStateBuilding,
 }
 
+// HoldText says that an item waits on purpose, and for which task.
+func HoldText(h gen.TaskHold) string {
+	out := "held: " + h.Reason
+	if u := h.UntilTask; u != nil {
+		out += fmt.Sprintf(" (until #%d)", u.Number)
+	}
+	return out
+}
+
+// NotReactingText says why the orchestrator does not react and since when.
+func NotReactingText(n gen.OrchestratorNotReacting) string {
+	return fmt.Sprintf("does not react (%s) since %s", n.Cause, n.Since.UTC().Format(time.RFC3339))
+}
+
 // Status is the short answer to "what needs me?". It holds counts and short
 // items, never a description or a round.
 type Status struct {
@@ -36,7 +51,9 @@ type Status struct {
 	// Blockers is what a person must change before runs start. A server older than the list
 	// leaves it out.
 	Blockers *[]gen.RunBlocker `json:"blockers,omitempty"`
-	NeedsYou StatusNeedsYou    `json:"needs_you"`
+	// Orchestrator is set while the orchestrator does not react.
+	Orchestrator *gen.OrchestratorNotReacting `json:"orchestrator_not_reacting,omitempty"`
+	NeedsYou     StatusNeedsYou               `json:"needs_you"`
 	// Running are the active tasks with a running run or check.
 	Running int `json:"running"`
 	// WaitingForSlot are the active tasks that wait for a free slot.
@@ -80,6 +97,10 @@ type StatusNeedsItem struct {
 	// the one who passed it on wrote.
 	PersonReason   *gen.PersonReason `json:"person_reason,omitempty"`
 	PassedOnReason *string           `json:"passed_on_reason,omitempty"`
+	// NoReactionSince is set for an item the orchestrator did not react to, Hold
+	// for one that waits on purpose.
+	NoReactionSince *time.Time    `json:"no_reaction_since,omitempty"`
+	Hold            *gen.TaskHold `json:"hold,omitempty"`
 	// Number and Project are empty for an item without a task, and Title for a
 	// proposal without one.
 	Number  int    `json:"number,omitempty"`
@@ -128,6 +149,9 @@ func NeedsItem(i gen.InboxItem) StatusNeedsItem {
 	}
 	if p := i.Proposal; p != nil {
 		out.Proposal = &StatusProposal{ID: p.Id, Operation: p.Operation, Reason: p.Reason, Note: ProposalNote}
+		if i.Task != nil {
+			out.Hold = i.Task.Hold
+		}
 		return out
 	}
 	if i.Secret != nil {
@@ -141,7 +165,9 @@ func NeedsItem(i gen.InboxItem) StatusNeedsItem {
 	if i.Task == nil {
 		return out
 	}
+	out.Hold = i.Task.Hold
 	out.PersonReason, out.PassedOnReason = i.Task.PersonReason, i.Task.PassedOnReason
+	out.NoReactionSince = i.Task.NoReactionSince
 	switch {
 	case i.HumanKind != nil:
 		out.HumanKind = string(*i.HumanKind)
@@ -175,9 +201,9 @@ type StatusInitiative struct {
 	StateChangedAt  time.Time `json:"state_changed_at"`
 }
 
-// Status asks the server six small questions, one after the other: the inbox, the finished
-// tasks, the initiatives in an open state, the scheduler, the label of the instance and what
-// blocks runs.
+// Status asks the server seven small questions, one after the other: the inbox, the finished
+// tasks, the initiatives in an open state, the scheduler, the label of the instance, what
+// blocks runs and whether the orchestrator reacts.
 func (c *Client) Status(ctx context.Context) (Status, error) {
 	out := Status{
 		NeedsYou:    StatusNeedsYou{Items: []StatusNeedsItem{}},
@@ -226,6 +252,14 @@ func (c *Client) Status(ctx context.Context) (Status, error) {
 		out.Blockers = &blockers.Items
 	// A newer command line tool can meet an older server, which does not know the list.
 	case !errors.As(err, &problem) || problem.Status != http.StatusNotFound:
+		return Status{}, err
+	}
+	var orchestrator gen.Orchestrator
+	switch err := c.do(ctx, http.MethodGet, "/orchestrator", nil, nil, &orchestrator); {
+	case err == nil:
+		out.Orchestrator = orchestrator.NotReacting
+	// An older server does not know it, and the token of a run may not read it.
+	case !errors.As(err, &problem) || (problem.Status != http.StatusNotFound && problem.Status != http.StatusForbidden):
 		return Status{}, err
 	}
 	return out, nil

@@ -535,6 +535,9 @@ func (a *app) status(ctx context.Context) error {
 		}
 		_, _ = fmt.Fprintln(w)
 	}
+	if s.Orchestrator != nil {
+		_, _ = fmt.Fprintf(w, "The orchestrator %s\n\n", cli.NotReactingText(*s.Orchestrator))
+	}
 	_, _ = fmt.Fprintf(w, "Needs you: %d\n", s.NeedsYou.Total)
 	proposals := false
 	for _, i := range s.NeedsYou.Items {
@@ -554,12 +557,18 @@ func (a *app) status(ctx context.Context) error {
 		if i.PersonReason != nil {
 			reason += " (" + string(*i.PersonReason) + ")"
 		}
+		if i.NoReactionSince != nil {
+			reason += " since " + i.NoReactionSince.UTC().Format(time.RFC3339)
+		}
 		if i.PassedOnReason != nil {
 			reason += ": " + *i.PassedOnReason
 		}
 		if i.OpenProposals > 0 {
 			proposals = true
 			reason += fmt.Sprintf(" [%d proposed by the orchestrator]", i.OpenProposals)
+		}
+		if i.Hold != nil {
+			reason += " [" + cli.HoldText(*i.Hold) + "]"
 		}
 		number, project := "-", i.Project
 		if i.Number > 0 {

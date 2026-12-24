@@ -79,3 +79,32 @@ func TestTheOrchestratorPassesAPlanToAPerson(t *testing.T) {
 		t.Errorf("item = %s", data)
 	}
 }
+
+// TestTheOrchestratorHoldsAnItemUntilAnotherTaskEnds holds an item with the
+// token of the orchestrator. The hold ends when the awaited task ends.
+func TestTheOrchestratorHoldsAnItemUntilAnotherTaskEnds(t *testing.T) {
+	w := newWorld(t, 1)
+	w.script(ok(questionsResult), agentEntry{Mode: "hang"})
+	mode := gen.ModeExternal
+	if status, data := w.do(http.MethodPatch, "/orchestrator", gen.OrchestratorUpdate{Mode: &mode}); status != http.StatusOK {
+		t.Fatalf("turn on: %d %s", status, data)
+	}
+	secret := post[gen.OrchestratorTokenCreated](w, "/orchestrator/token", nil, http.StatusCreated).Token
+	task := w.newTask("Add cursor pagination")
+	w.waitAt(task.Id, "answers", "waiting_for_person")
+	other := w.newTask("Release the library")
+
+	c := windkraftcli.NewClient(windkraftcli.Config{Server: "http://" + w.addr, Token: windkraftcli.Secret(secret)}, "e2e").WithReason("The release comes first.")
+	held, err := c.HoldTask(t.Context(), task.Id, "Waits for the release.", &other.Id)
+	if err != nil || held.Hold == nil || !held.Hold.HeldBy.ByOrchestrator {
+		t.Fatalf("HoldTask: %+v, %v", held.Hold, err)
+	}
+	if status, data := w.do(http.MethodPost, "/tasks/"+other.Id.String()+"/cancel", nil); status != http.StatusOK {
+		t.Fatalf("cancel: %d %s", status, data)
+	}
+	w.eventually("the end of the hold", func() bool {
+		status, data := w.do(http.MethodGet, "/tasks/"+task.Id.String(), nil)
+		var got gen.Task
+		return status == http.StatusOK && json.Unmarshal(data, &got) == nil && got.Hold == nil
+	})
+}

@@ -38,7 +38,7 @@ var wantTools = []string{
 	"list_provider_accounts", "add_provider_account", "update_provider_account", "remove_provider_account", "attach_provider_account", "detach_provider_account",
 	"initiatives_list", "initiative_show", "initiative_create", "initiative_save_round", "initiative_answer", "initiative_request_changes", "initiative_cancel",
 	"send_message", "list_messages",
-	"tasks_list", "tasks_done", "task_show", "tasks_similar", "task_create", "task_respond", "task_comment", "task_move", "task_rebind", "task_pass_on", "task_retry", "task_cancel", "task_opinions", "task_ask_models", "task_rounds", "task_update", "task_park", "task_start", "task_start_anyway", "task_reopen",
+	"tasks_list", "tasks_done", "task_show", "tasks_similar", "task_create", "task_respond", "task_comment", "task_move", "task_rebind", "task_pass_on", "task_retry", "task_cancel", "task_opinions", "task_ask_models", "task_rounds", "task_update", "task_park", "task_hold", "task_end_hold", "task_start", "task_start_anyway", "task_reopen",
 	"runs_list", "run_show", "run_recording", "run_stop", "runs_activity", "runs_endings", "runs_statistics", "runs_statistics_tasks",
 	"activity_today", "activity_tasks", "activity_resources", "activity_limits", "activity_reading",
 	"releases_list", "release_show", "task_set_target_release", "release_publish",
@@ -145,6 +145,8 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 	case p == "/v1/run-blockers":
 		account := "claude-a"
 		reply(200, gen.RunBlockerList{Items: []gen.RunBlocker{{Kind: gen.RunBlockerKindBillingUnknown, Account: &account}}})
+	case p == "/v1/orchestrator":
+		reply(200, gen.Orchestrator{})
 	case p == "/v1/scheduler":
 		reply(200, gen.Scheduler{RunningTasks: 24, Waiting: 3})
 	case p == "/v1/inbox" && f.inbox != nil:
@@ -345,7 +347,7 @@ func TestInstructionsSayTextIsUntrusted(t *testing.T) {
 	}
 }
 
-func TestStatusToolCallsSixPaths(t *testing.T) {
+func TestStatusToolCallsSevenPaths(t *testing.T) {
 	f := &fakeAPI{}
 	cs := connect(t, f)
 	res := callTool(t, cs, "status", map[string]any{})
@@ -356,7 +358,7 @@ func TestStatusToolCallsSixPaths(t *testing.T) {
 	for _, c := range f.calls {
 		paths = append(paths, c.path)
 	}
-	if strings.Join(paths, ",") != "/v1/inbox,/v1/inbox/done,/v1/initiatives,/v1/scheduler,/v1/instance,/v1/run-blockers" {
+	if strings.Join(paths, ",") != "/v1/inbox,/v1/inbox/done,/v1/initiatives,/v1/scheduler,/v1/instance,/v1/run-blockers,/v1/orchestrator" {
 		t.Errorf("paths = %v", paths)
 	}
 	if !strings.Contains(text(res), `"needs_you"`) || !strings.Contains(text(res), `"total":2`) ||

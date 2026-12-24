@@ -33,6 +33,7 @@ export const codesWithDetail: readonly string[] = [
   'restored_as',
   'restored_from',
   'conflict_return',
+  'hold_task_canceled',
 ]
 
 const attentionPrefix = 'needs_attention.'

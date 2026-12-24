@@ -17,7 +17,7 @@ const runners = useRunnerListQuery()
 
 const has = (action: Schemas['TaskAction']) => props.task.actions.includes(action)
 
-type Dialog = 'move' | 'rebind' | 'cancel' | 'pass_on' | null
+type Dialog = 'move' | 'rebind' | 'cancel' | 'pass_on' | 'hold' | null
 const reason = ref('')
 const dialog = ref<Dialog>(null)
 const open = computed({
@@ -66,6 +66,7 @@ const passOn = () =>
     t('task.action.passedOn'),
     true,
   )
+const endHold = () => run(() => mutations.endHold.mutateAsync(id.value), t('task.action.holdEnded'), false)
 const move = () =>
   run(() => mutations.move.mutateAsync({ id: id.value, step_key: step.value }), t('task.action.moved'), true)
 const rebind = () =>
@@ -95,6 +96,12 @@ const cancel = () => {
   <div class="flex flex-wrap gap-2">
     <UiButton v-if="has('pass_on')" variant="outline" size="sm" @click="dialog = 'pass_on'">
       {{ t('task.action.passOn') }}
+    </UiButton>
+    <UiButton v-if="has('hold')" variant="outline" size="sm" @click="dialog = 'hold'">
+      {{ t('task.action.hold') }}
+    </UiButton>
+    <UiButton v-if="has('end_hold')" variant="outline" size="sm" :disabled="busy" @click="endHold">
+      {{ t('task.action.endHold') }}
     </UiButton>
     <UiButton v-if="has('activate')" variant="outline" size="sm" :disabled="busy" @click="activate">
       {{ t('task.action.activate') }}
@@ -126,6 +133,8 @@ const cancel = () => {
     <UiButton v-if="has('cancel')" variant="outline" size="sm" @click="dialog = 'cancel'">
       {{ t('task.action.cancel') }}
     </UiButton>
+
+    <HoldDialog v-if="dialog === 'hold'" :task="task" @close="dialog = null" />
 
     <UiDialog :open="dialog === 'pass_on'" @update:open="open = $event">
       <CustomDialogContent :close-label="t('dialog.close')">
