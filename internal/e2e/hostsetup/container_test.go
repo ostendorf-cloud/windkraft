@@ -44,9 +44,9 @@ func engineName() string {
 	return "podman"
 }
 
-// startContainer builds the image of the host and runs it. The container is removed when the test
-// ends.
-func startContainer(t *testing.T) *container {
+// startContainer builds the image of the host and runs it. stage is the stage of the Containerfile
+// the host is built from: bare or with-curl. The container is removed when the test ends.
+func startContainer(t *testing.T, stage string) *container {
 	t.Helper()
 	c := &container{engine: engineName(), name: "windkraft-host-setup-" + randomHex(t, 6)}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
@@ -54,7 +54,7 @@ func startContainer(t *testing.T) *container {
 
 	// The test runs the image by its ID: a shared tag could be moved by another run.
 	idFile := filepath.Join(t.TempDir(), "image-id")
-	if out, err := c.command(ctx, "build", "--iidfile", idFile, "--file", "Containerfile", "."); err != nil {
+	if out, err := c.command(ctx, "build", "--target", stage, "--iidfile", idFile, "--file", "Containerfile", "."); err != nil {
 		t.Fatalf("build the host image: %v\n%s", err, out)
 	}
 	id, err := os.ReadFile(idFile) //nolint:gosec // The test made the path.

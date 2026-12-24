@@ -58,7 +58,7 @@ func TestSetupOfARealHost(t *testing.T) {
 		t.Logf("GITHUB_TOKEN is not set: the check of the runner has to fail with %q, and the service start is not tested", noLogin)
 	}
 
-	host := startContainer(t)
+	host := startContainer(t, "bare")
 	t.Cleanup(func() {
 		if !t.Failed() {
 			return

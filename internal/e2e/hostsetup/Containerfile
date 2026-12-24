@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: Elastic-2.0
 #
 # The host of check:host-setup: an Ubuntu server with systemd and sshd, and a login user that is
-# not root and may use sudo. Only the test builds it, and it is never published. curl,
-# ca-certificates, git and gpg are left out on purpose: the setup has to bring them.
-FROM ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
+# not root and may use sudo. Only the test builds it, and it is never published. The stage bare
+# leaves out curl, ca-certificates, git and gpg on purpose: the setup over SSH has to bring them.
+# The stage with-curl is the host on which a person runs the command of a host, which needs curl.
+FROM ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09 AS bare
 
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends systemd systemd-sysv dbus openssh-server sudo \
@@ -20,3 +21,9 @@ RUN useradd --create-home --shell /bin/bash admin \
 # sshd stays as Ubuntu ships it: started by ssh.socket, with its default configuration.
 STOPSIGNAL SIGRTMIN+3
 CMD ["/sbin/init"]
+
+FROM bare AS with-curl
+
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends curl ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
