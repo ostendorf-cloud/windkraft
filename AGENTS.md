@@ -18,7 +18,7 @@ Change all of them in the same pull request, or say in the pull request why one 
 
 - Others use windkraft too. Nothing may assume this owner, their repositories, hosts or addresses (pull request 132).
 - No new mechanism without the owner. Ask in the result and do not build one (core rules, `decisions/`).
-- Tests leave the run around them alone: no `WINDKRAFT_*` variables (`testutil.Main` clears them), no result file, no fixed port or shared folder that another run on the host also uses (pull request 147, task #582).
+- Tests leave the run around them alone: no `WINDKRAFT_*` or `GIT_*` variables (`testutil.Main` and `testutil.ClearEnvironment` clear them in Go, `tests/clean_environment.py` in Python), no result file, no fixed port or shared folder that another run on the host also uses (pull request 147, task #582).
 - Every list keeps a long, unbroken title inside its row (task #764).
 - After a rebase, generate the generated files again instead of merging them by hand.
 - Name a new migration `<version>_<name>.sql`. The version is the output of `date -u +%Y%m%d%H%M%S`, from the real clock and not rounded (task #1423).

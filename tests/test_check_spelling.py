@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import check_spelling  # noqa: E402
+import clean_environment  # noqa: E402, F401
 
 # The exempt paths differ per repository. The tests use their own list.
 TEST_EXEMPT = ("docs/de/", "apps/*/i18n/locales/de-*", "scripts/check_spelling.py")
