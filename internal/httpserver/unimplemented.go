@@ -101,6 +101,10 @@ func (unimplemented) GetActivityReading(context.Context, gen.GetActivityReadingR
 	return nil, ErrNotImplemented
 }
 
+func (unimplemented) GetOrchestratorActivity(context.Context, gen.GetOrchestratorActivityRequestObject) (gen.GetOrchestratorActivityResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
 func (unimplemented) GetRunActivity(context.Context, gen.GetRunActivityRequestObject) (gen.GetRunActivityResponseObject, error) {
 	return nil, ErrNotImplemented
 }

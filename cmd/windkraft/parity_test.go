@@ -86,6 +86,7 @@ var commands = map[string]string{
 	"getResourceActivity":       "activity resources",
 	"getLimitActivity":          "activity limits",
 	"getActivityReading":        "activity reading",
+	"getOrchestratorActivity":   "activity orchestrator",
 	"getRunStatistics":          "runs statistics",
 	"listStatisticsTasks":       "runs statistics",
 	"getTaskRounds":             "tasks rounds",

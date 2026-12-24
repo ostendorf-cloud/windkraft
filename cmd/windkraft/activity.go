@@ -150,13 +150,13 @@ func (a *app) runsEndings() *cobra.Command {
 func (a *app) activityCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "activity",
-		Short: "Show what holds the work up: tasks by state, waiting times, host load and quota",
-		Long: "today shows the numbers of today, tasks the open tasks by state and the waiting times, resources the load of the hosts, the slots and the quota, limits what was left of each limit, and reading says in words what holds the work up.\n" +
+		Short: "Show what holds the work up and what the orchestrator does: tasks, waiting times, host load, quota and decisions",
+		Long: "today shows the numbers of today, tasks the open tasks by state and the waiting times, resources the load of the hosts, the slots and the quota, limits what was left of each limit, reading says in words what holds the work up, and orchestrator shows what the orchestrator does and costs.\n" +
 			"-o json prints each report as the API returns it.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
-	cmd.AddCommand(a.activityToday(), a.activityTasks(), a.activityResources(), a.activityLimits(), a.activityReading())
+	cmd.AddCommand(a.activityToday(), a.activityTasks(), a.activityResources(), a.activityLimits(), a.activityReading(), a.activityOrchestrator())
 	return cmd
 }
 
@@ -455,4 +455,103 @@ func (a *app) activityReading() *cobra.Command {
 	}
 	rangeFlag(cmd, &report)
 	return cmd
+}
+
+// orchestratorTurnNames are the source and the stage as the columns name them.
+var orchestratorTurnNames = map[string]string{
+	string(gen.TurnBuiltIn): "built-in", string(gen.TurnExternal): "outside session",
+}
+
+func (a *app) activityOrchestrator() *cobra.Command {
+	var report cli.RunReport
+	cmd := &cobra.Command{
+		Use:   "orchestrator",
+		Short: "Show the turns, cost and decisions of the orchestrator and how long you took to answer",
+		Long: "Prints the turns of the orchestrator by source and stage with their tokens and cost, its decisions per action of the authority with the authority now, and the median and the slowest tenth of the time a person took to answer. " +
+			"Turns and decisions go by the time the turn or the action was created, answers by the time of the answer. A value that is not recorded shows as -.\n" +
+			"-o json prints the report as the API returns it.",
+		Example: "  windkraft activity orchestrator\n  windkraft activity orchestrator --range 30d",
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := checkRunRange(report); err != nil {
+				return err
+			}
+			c, err := a.client()
+			if err != nil {
+				return err
+			}
+			out, err := c.OrchestratorActivity(cmd.Context(), report.Range, time.Now())
+			if err != nil {
+				return err
+			}
+			if a.output == "json" {
+				return a.json(out)
+			}
+			return a.printOrchestratorActivity(out)
+		},
+	}
+	rangeFlag(cmd, &report)
+	return cmd
+}
+
+func (a *app) printOrchestratorActivity(out gen.OrchestratorActivity) error {
+	count := func(v *int64) string {
+		if v == nil {
+			return "-"
+		}
+		return strconv.FormatInt(*v, 10)
+	}
+	w := a.table()
+	_, _ = fmt.Fprintln(w, "SOURCE\tSTAGE\tTURNS\tRUNS\tWITH USAGE\tINPUT\tOUTPUT\tCACHE READ\tCACHE WRITE\tCOST")
+	for _, t := range out.Turns {
+		cost := "-"
+		if t.CostUsd != nil {
+			cost = fmt.Sprintf("$%.2f", *t.CostUsd)
+		}
+		_, _ = fmt.Fprintf(w, "%s\t%s\t%d\t%d\t%d\t%s\t%s\t%s\t%s\t%s\n", orchestratorTurnNames[string(t.Source)], oneLine(string(t.Stage)),
+			t.Turns, t.Runs, t.RunsWithUsage, count(t.InputTokens), count(t.OutputTokens), count(t.CacheReadTokens), count(t.CacheCreationTokens), cost)
+	}
+	if err := w.Flush(); err != nil {
+		return err
+	}
+	_, _ = fmt.Fprintln(a.stdout)
+	w = a.table()
+	_, _ = fmt.Fprintln(w, "ACTION\tAUTHORITY\tALONE\tACCEPTED\tPASSED ON\tDECLINED\tTAKEN BACK")
+	var total gen.OrchestratorActivityDecisions
+	row := func(action, authority string, d gen.OrchestratorActivityDecisions) {
+		_, _ = fmt.Fprintf(w, "%s\t%s\t%d\t%d\t%d\t%d\t%d\n", action, authority, d.Alone, d.Accepted, d.PassedOn, d.Declined, d.TakenBack)
+	}
+	for _, d := range out.Decisions {
+		row(oneLine(string(d.Key)), oneLine(string(d.Mode)), d)
+		total.Alone += d.Alone
+		total.Accepted += d.Accepted
+		total.PassedOn += d.PassedOn
+		total.Declined += d.Declined
+		total.TakenBack += d.TakenBack
+	}
+	row("TOTAL", "-", total)
+	if err := w.Flush(); err != nil {
+		return err
+	}
+	_, _ = fmt.Fprintln(a.stdout)
+	duration := func(v *float64) string {
+		if v == nil {
+			return "-"
+		}
+		return cli.Duration(v)
+	}
+	w = a.table()
+	_, _ = fmt.Fprintln(w, "ANSWER\tMEDIAN\tSLOWEST TENTH\tNUMBER")
+	for _, r := range []struct {
+		name string
+		d    gen.ActivityDurations
+	}{
+		{"All", out.Answers.Total},
+		{"Proposals", out.Answers.Proposals},
+		{"Questions", out.Answers.Questions},
+		{"Tasks passed on", out.Answers.PassedOn},
+	} {
+		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%d\n", r.name, duration(r.d.MedianSeconds), duration(r.d.SlowestTenthSeconds), r.d.Count)
+	}
+	return w.Flush()
 }

@@ -2179,6 +2179,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/activity/orchestrator": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Report what the orchestrator does and costs
+         * @description The turns of the orchestrator with their tokens and cost, its decisions per row of the authority and
+         *     the time a person took to answer, over the whole installation. The range is half open, `from` up to
+         *     but not including `to`. Turns and decisions go by the time the turn or the entry of the log was
+         *     created, answers by the time of the answer.
+         */
+        get: operations["getOrchestratorActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/settings": {
         parameters: {
             query?: never;
@@ -6442,6 +6465,97 @@ export interface components {
             account?: string;
             window?: string;
             left_percent?: number;
+        };
+        OrchestratorActivity: {
+            /** Format: date-time */
+            from: string;
+            /** Format: date-time */
+            to: string;
+            /** @description Always three items, `built_in`/`sort`, `built_in`/`decide` and `external`/`decide`. */
+            turns: components["schemas"]["OrchestratorActivityTurns"][];
+            /**
+             * @description One item for every row of the authority, in its order. All five numbers go by the time the entry of
+             *     the log was created, so a later take back changes the number of the range in which the action
+             *     happened. Refused and failed entries and open proposals are in none of them.
+             */
+            decisions: components["schemas"]["OrchestratorActivityDecisions"][];
+            answers: components["schemas"]["OrchestratorActivityAnswers"];
+        };
+        OrchestratorActivityTurns: {
+            source: components["schemas"]["OrchestratorTurnSource"];
+            stage: components["schemas"]["OrchestratorTurnStage"];
+            /**
+             * Format: int64
+             * @description The turns created in the range, in every state. A repeated attempt is not a second turn.
+             */
+            turns: number;
+            /**
+             * Format: int64
+             * @description The runs of these turns, also those that ended after the range.
+             */
+            runs: number;
+            /**
+             * Format: int64
+             * @description The runs that reported usage. With 0, the tokens and the cost are null.
+             */
+            runs_with_usage: number;
+            /** Format: int64 */
+            input_tokens: number | null;
+            /** Format: int64 */
+            output_tokens: number | null;
+            /** Format: int64 */
+            cache_read_tokens: number | null;
+            /** Format: int64 */
+            cache_creation_tokens: number | null;
+            /**
+             * Format: double
+             * @description At list price. Null when no run reported a cost.
+             */
+            cost_usd: number | null;
+        };
+        OrchestratorActivityDecisions: {
+            key: components["schemas"]["OrchestratorKey"];
+            /** @description The mode of the row now. */
+            mode: components["schemas"]["OrchestratorAuthorityMode"];
+            /**
+             * Format: int64
+             * @description Done or taken back, and never a proposal. Passing a task on is left out.
+             */
+            alone: number;
+            /**
+             * Format: int64
+             * @description Proposals a person accepted, done or taken back.
+             */
+            accepted: number;
+            /**
+             * Format: int64
+             * @description Tasks passed on to a person. Setting the level of a task counts as alone.
+             */
+            passed_on: number;
+            /**
+             * Format: int64
+             * @description Proposals a person declined.
+             */
+            declined: number;
+            /**
+             * Format: int64
+             * @description Actions a person took back. Each one is also in alone or accepted.
+             */
+            taken_back: number;
+        };
+        /** @description How long a person took to answer, for the answers given in the range. */
+        OrchestratorActivityAnswers: {
+            /** @description All cases of the three kinds together. */
+            total: components["schemas"]["ActivityDurations"];
+            /** @description From the proposal to the first decision, accepted or declined. */
+            proposals: components["schemas"]["ActivityDurations"];
+            /** @description Answered questions and cards of the conversation, from asked to answered. Closed ones do not count. */
+            questions: components["schemas"]["ActivityDurations"];
+            /**
+             * @description Tasks passed on to a person, for as long as they waited for the person. A task that a picked option of a
+             *     question answered counts only as that question. They reach back only as far as the usage retention.
+             */
+            passed_on: components["schemas"]["ActivityDurations"];
         };
         ActivityReading: {
             /** Format: date-time */
@@ -11154,6 +11268,108 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ActivityReading"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getOrchestratorActivity: {
+        parameters: {
+            query: {
+                from: string;
+                /** @description The end of the range, exclusive. */
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The report. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "from": "2026-12-01T00:00:00Z",
+                     *       "to": "2026-12-08T00:00:00Z",
+                     *       "turns": [
+                     *         {
+                     *           "source": "built_in",
+                     *           "stage": "sort",
+                     *           "turns": 12,
+                     *           "runs": 13,
+                     *           "runs_with_usage": 13,
+                     *           "input_tokens": 52000,
+                     *           "output_tokens": 6100,
+                     *           "cache_read_tokens": 310000,
+                     *           "cache_creation_tokens": 22000,
+                     *           "cost_usd": 0.84
+                     *         },
+                     *         {
+                     *           "source": "built_in",
+                     *           "stage": "decide",
+                     *           "turns": 7,
+                     *           "runs": 7,
+                     *           "runs_with_usage": 7,
+                     *           "input_tokens": 41000,
+                     *           "output_tokens": 9800,
+                     *           "cache_read_tokens": 520000,
+                     *           "cache_creation_tokens": 31000,
+                     *           "cost_usd": 2.1
+                     *         },
+                     *         {
+                     *           "source": "external",
+                     *           "stage": "decide",
+                     *           "turns": 2,
+                     *           "runs": 0,
+                     *           "runs_with_usage": 0,
+                     *           "input_tokens": null,
+                     *           "output_tokens": null,
+                     *           "cache_read_tokens": null,
+                     *           "cache_creation_tokens": null,
+                     *           "cost_usd": null
+                     *         }
+                     *       ],
+                     *       "decisions": [
+                     *         {
+                     *           "key": "tasks",
+                     *           "mode": "alone",
+                     *           "alone": 10,
+                     *           "accepted": 0,
+                     *           "passed_on": 0,
+                     *           "declined": 0,
+                     *           "taken_back": 2
+                     *         }
+                     *       ],
+                     *       "answers": {
+                     *         "total": {
+                     *           "count": 3,
+                     *           "median_seconds": 540,
+                     *           "slowest_tenth_seconds": 3600
+                     *         },
+                     *         "proposals": {
+                     *           "count": 1,
+                     *           "median_seconds": 540,
+                     *           "slowest_tenth_seconds": 540
+                     *         },
+                     *         "questions": {
+                     *           "count": 1,
+                     *           "median_seconds": 120,
+                     *           "slowest_tenth_seconds": 120
+                     *         },
+                     *         "passed_on": {
+                     *           "count": 1,
+                     *           "median_seconds": 3600,
+                     *           "slowest_tenth_seconds": 3600
+                     *         }
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["OrchestratorActivity"];
                 };
             };
             default: components["responses"]["Problem"];

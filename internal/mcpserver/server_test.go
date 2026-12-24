@@ -38,7 +38,7 @@ var wantTools = []string{
 	"send_message", "list_messages", "orchestrator_rules", "orchestrator_notes",
 	"tasks_list", "tasks_done", "task_show", "tasks_similar", "task_create", "task_respond", "task_comment", "task_level", "task_move", "task_rebind", "task_pass_on", "task_retry", "task_cancel", "task_opinions", "task_ask_models", "task_rounds", "task_update", "task_park", "task_hold", "task_end_hold", "task_start", "task_start_anyway", "task_reopen",
 	"runs_list", "run_show", "run_recording", "run_stop", "runs_activity", "runs_endings", "runs_statistics", "runs_statistics_tasks",
-	"activity_today", "activity_tasks", "activity_resources", "activity_limits", "activity_reading",
+	"activity_today", "activity_tasks", "activity_resources", "activity_limits", "activity_reading", "activity_orchestrator",
 	"releases_list", "release_show", "task_set_target_release", "release_publish",
 	"sources_list", "incoming_list",
 	"runners_list", "runner_show", "runner_metrics", "runner_enable", "runner_set", "runner_check_sign_in", "runner_disable", "runner_delete",
@@ -315,7 +315,7 @@ func TestToolList(t *testing.T) {
 			t.Errorf("tool %s offers approval", tool.Name)
 		}
 		switch tool.Name {
-		case "status", "projects_list", "project_show", "priority_groups_list", "list_provider_accounts", "tasks_list", "tasks_similar", "tasks_done", "task_show", "runs_list", "runs_activity", "runs_endings", "activity_today", "activity_tasks", "activity_resources", "activity_limits", "activity_reading", "run_show", "run_recording", "runners_list", "runner_show", "runner_metrics", "list_messages", "hosts_list", "host_show", "host_operation_show", "runner_login_show", "workflows_list", "workflow_show", "workflow_compare", "default_run_show", "task_opinions", "runs_statistics", "runs_statistics_tasks", "task_rounds", "orchestrator_show", "orchestrator_log", "orchestrator_brief":
+		case "status", "projects_list", "project_show", "priority_groups_list", "list_provider_accounts", "tasks_list", "tasks_similar", "tasks_done", "task_show", "runs_list", "runs_activity", "runs_endings", "activity_today", "activity_tasks", "activity_resources", "activity_limits", "activity_reading", "activity_orchestrator", "run_show", "run_recording", "runners_list", "runner_show", "runner_metrics", "list_messages", "hosts_list", "host_show", "host_operation_show", "runner_login_show", "workflows_list", "workflow_show", "workflow_compare", "default_run_show", "task_opinions", "runs_statistics", "runs_statistics_tasks", "task_rounds", "orchestrator_show", "orchestrator_log", "orchestrator_brief":
 			if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
 				t.Errorf("%s is not read only", tool.Name)
 			}

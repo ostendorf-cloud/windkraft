@@ -41,7 +41,7 @@ var orchestratorReadRoutes = func() map[string]bool {
 	for _, path := range []string{
 		"/tasks/{task_id}/usage", "/usage", "/usage/series", "/budgets", "/provider-accounts", "/run-blockers",
 		"/inbox/done", "/runs/{run_id}/recording", "/runs/activity", "/runs/endings", "/activity/today",
-		"/activity/tasks", "/activity/resources", "/activity/reading", "/orchestrator", "/orchestrator/log",
+		"/activity/tasks", "/activity/resources", "/activity/reading", "/activity/orchestrator", "/orchestrator", "/orchestrator/log",
 		"/tasks/{task_id}/opinions", "/orchestrator/messages", "/orchestrator/messages/{message_id}",
 		"/orchestrator/turns", "/orchestrator/rules", "/orchestrator/brief",
 	} {

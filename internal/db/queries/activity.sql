@@ -309,3 +309,67 @@ JOIN projects p ON p.id = t.project_id
 WHERE t.created_by = 'agent' AND t.created_at >= @range_start::timestamptz AND t.created_at < @range_end::timestamptz
   AND (sqlc.narg('project_id')::uuid IS NULL OR t.project_id = sqlc.narg('project_id'))
 ORDER BY t.created_at, t.id;
+
+-- The turns of the orchestrator created in a half open range, by source and
+-- stage, with the sums of all their runs, also of a run that ended later.
+-- name: CountOrchestratorTurnUsage :many
+SELECT t.source, t.stage, count(DISTINCT t.id) AS turns, count(r.id) AS runs,
+       count(r.usage_requests) AS runs_with_usage, count(r.usage_cost_micros) AS runs_with_cost,
+       COALESCE(sum(r.usage_input_tokens), 0)::bigint AS input_tokens,
+       COALESCE(sum(r.usage_output_tokens), 0)::bigint AS output_tokens,
+       COALESCE(sum(r.usage_cache_read_tokens), 0)::bigint AS cache_read_tokens,
+       COALESCE(sum(r.usage_cache_creation_tokens), 0)::bigint AS cache_creation_tokens,
+       COALESCE(sum(r.usage_cost_micros), 0)::bigint AS cost_micros
+FROM orchestrator_turns t
+LEFT JOIN sessions s ON s.orchestrator_turn_id = t.id
+LEFT JOIN runs r ON r.session_id = s.id
+WHERE t.created_at >= @range_start::timestamptz AND t.created_at < @range_end::timestamptz
+GROUP BY t.source, t.stage
+ORDER BY t.source, t.stage
+LIMIT 10;
+
+-- The decisions on the entries of the log created in a half open range, by row
+-- of the authority. An entry with answered_at was a proposal. An open proposal,
+-- a refused and a failed entry count nowhere.
+-- name: CountOrchestratorDecisions :many
+SELECT key,
+       count(*) FILTER (WHERE state IN ('done', 'taken_back') AND answered_at IS NULL AND operation <> 'passOnTask') AS alone,
+       count(*) FILTER (WHERE state IN ('done', 'taken_back') AND answered_at IS NOT NULL) AS accepted,
+       count(*) FILTER (WHERE state = 'done' AND operation = 'passOnTask') AS passed_on,
+       count(*) FILTER (WHERE state = 'declined') AS declined,
+       count(*) FILTER (WHERE state = 'taken_back') AS taken_back
+FROM orchestrator_log
+WHERE created_at >= @range_start::timestamptz AND created_at < @range_end::timestamptz
+GROUP BY key
+ORDER BY key
+LIMIT 100;
+
+-- The answers a person gave in a half open range, with how long each took. A
+-- task passed on is the stay its entry opened, both written in one transaction.
+-- When a picked option of a question answered the task, the answer to the
+-- question is the one case. Shortest first.
+-- name: ListOrchestratorAnswerTimes :many
+SELECT a.kind::text AS kind, a.seconds::double precision AS seconds
+FROM (
+    SELECT 'proposal' AS kind, extract(epoch FROM l.answered_at - l.created_at) AS seconds
+    FROM orchestrator_log l
+    WHERE l.answered_at >= @range_start::timestamptz AND l.answered_at < @range_end::timestamptz
+    UNION ALL
+    SELECT 'question', extract(epoch FROM q.updated_at - q.created_at)
+    FROM orchestrator_questions q
+    WHERE q.state = 'answered'
+      AND q.updated_at >= @range_start::timestamptz AND q.updated_at < @range_end::timestamptz
+    UNION ALL
+    SELECT 'passed_on', extract(epoch FROM s.ended_at - s.started_at)
+    FROM task_stays s
+    WHERE s.audience = 'person'
+      AND s.ended_at >= @range_start::timestamptz AND s.ended_at < @range_end::timestamptz
+      AND EXISTS (
+          SELECT 1 FROM orchestrator_log l
+          WHERE l.task_id = s.task_id AND l.created_at = s.started_at
+            AND l.operation = 'passOnTask' AND l.state = 'done')
+      AND NOT EXISTS (
+          SELECT 1 FROM orchestrator_question_effects f
+          WHERE f.task_id = s.task_id AND f.state = 'applied' AND f.updated_at = s.ended_at)
+) a
+ORDER BY a.seconds, a.kind;

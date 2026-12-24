@@ -6,9 +6,11 @@
 package orchestrator
 
 import (
+	"context"
 	"slices"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 )
 
 // MaxActions is how many actions one list holds.
@@ -68,6 +70,16 @@ func modeOf(key gen.OrchestratorKey, stored map[string]string) gen.OrchestratorA
 		return m
 	}
 	return r.def
+}
+
+// CurrentAuthority returns every row of the authority with its mode now, in the
+// order of the table.
+func CurrentAuthority(ctx context.Context, q *sqlcgen.Queries) ([]gen.OrchestratorAuthority, error) {
+	stored, err := storedAuthority(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	return authority(stored), nil
 }
 
 // Authority returns every key with its mode, in the order of the table.

@@ -113,6 +113,15 @@ func (h *Handlers) GetActivityReading(ctx context.Context, req gen.GetActivityRe
 	return gen.GetActivityReading200JSONResponse(out), nil
 }
 
+// GetOrchestratorActivity reports what the orchestrator does and costs.
+func (h *Handlers) GetOrchestratorActivity(ctx context.Context, req gen.GetOrchestratorActivityRequestObject) (gen.GetOrchestratorActivityResponseObject, error) {
+	out, err := h.store.Orchestrator(ctx, req.Params.From, req.Params.To)
+	if err != nil {
+		return nil, asProblem(err)
+	}
+	return gen.GetOrchestratorActivity200JSONResponse(out), nil
+}
+
 func zoneOf(zone *string) string {
 	if zone == nil {
 		return "UTC"

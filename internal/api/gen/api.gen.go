@@ -4889,6 +4889,92 @@ type Orchestrator struct {
 // a person decided.
 type OrchestratorActionState string
 
+// OrchestratorActivity defines model for OrchestratorActivity.
+type OrchestratorActivity struct {
+	// Answers How long a person took to answer, for the answers given in the range.
+	Answers OrchestratorActivityAnswers `json:"answers"`
+
+	// Decisions One item for every row of the authority, in its order. All five numbers go by the time the entry of
+	// the log was created, so a later take back changes the number of the range in which the action
+	// happened. Refused and failed entries and open proposals are in none of them.
+	Decisions []OrchestratorActivityDecisions `json:"decisions"`
+	From      time.Time                       `json:"from"`
+	To        time.Time                       `json:"to"`
+
+	// Turns Always three items, `built_in`/`sort`, `built_in`/`decide` and `external`/`decide`.
+	Turns []OrchestratorActivityTurns `json:"turns"`
+}
+
+// OrchestratorActivityAnswers How long a person took to answer, for the answers given in the range.
+type OrchestratorActivityAnswers struct {
+	// PassedOn Tasks passed on to a person, for as long as they waited for the person. A task that a picked option of a
+	// question answered counts only as that question. They reach back only as far as the usage retention.
+	PassedOn ActivityDurations `json:"passed_on"`
+
+	// Proposals From the proposal to the first decision, accepted or declined.
+	Proposals ActivityDurations `json:"proposals"`
+
+	// Questions Answered questions and cards of the conversation, from asked to answered. Closed ones do not count.
+	Questions ActivityDurations `json:"questions"`
+
+	// Total All cases of the three kinds together.
+	Total ActivityDurations `json:"total"`
+}
+
+// OrchestratorActivityDecisions defines model for OrchestratorActivityDecisions.
+type OrchestratorActivityDecisions struct {
+	// Accepted Proposals a person accepted, done or taken back.
+	Accepted int64 `json:"accepted"`
+
+	// Alone Done or taken back, and never a proposal. Passing a task on is left out.
+	Alone int64 `json:"alone"`
+
+	// Declined Proposals a person declined.
+	Declined int64 `json:"declined"`
+
+	// Key One row of the authority. `tasks`: create a task, comment, change title, description, priority,
+	// dependencies, target release. `triage`: approve or reject at the approval a task of a person
+	// skips. `plan`: approve or reject at every other approval. `answers`: answer questions. `pass_on`:
+	// pass an item to a person. `hold`: hold a waiting item and end a hold. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
+	// stop a run. `step_settings`: time limit and account of an agent step. `limits`: raise or remove
+	// a limit of a task or a budget. `confirm_action`: confirm a step a person has to act on. `opinions`:
+	// ask several models for their view on a task. `rules`: add or change a rule of a person.
+	Key OrchestratorKey `json:"key"`
+
+	// Mode The mode of the row now.
+	Mode OrchestratorAuthorityMode `json:"mode"`
+
+	// PassedOn Tasks passed on to a person. Setting the level of a task counts as alone.
+	PassedOn int64 `json:"passed_on"`
+
+	// TakenBack Actions a person took back. Each one is also in alone or accepted.
+	TakenBack int64 `json:"taken_back"`
+}
+
+// OrchestratorActivityTurns defines model for OrchestratorActivityTurns.
+type OrchestratorActivityTurns struct {
+	CacheCreationTokens *int64 `json:"cache_creation_tokens"`
+	CacheReadTokens     *int64 `json:"cache_read_tokens"`
+
+	// CostUsd At list price. Null when no run reported a cost.
+	CostUsd      *float64 `json:"cost_usd"`
+	InputTokens  *int64   `json:"input_tokens"`
+	OutputTokens *int64   `json:"output_tokens"`
+
+	// Runs The runs of these turns, also those that ended after the range.
+	Runs int64 `json:"runs"`
+
+	// RunsWithUsage The runs that reported usage. With 0, the tokens and the cost are null.
+	RunsWithUsage int64 `json:"runs_with_usage"`
+
+	// Source `built_in`: a run of the built-in orchestrator. `external`: a delivery to a session outside.
+	Source OrchestratorTurnSource `json:"source"`
+	Stage  OrchestratorTurnStage  `json:"stage"`
+
+	// Turns The turns created in the range, in every state. A repeated attempt is not a second turn.
+	Turns int64 `json:"turns"`
+}
+
 // OrchestratorAuthority defines model for OrchestratorAuthority.
 type OrchestratorAuthority struct {
 	Allowed []OrchestratorAuthorityMode `json:"allowed"`
@@ -8894,6 +8980,14 @@ type GetLimitActivityParams struct {
 	Window *string `form:"window,omitempty" json:"window,omitempty"`
 }
 
+// GetOrchestratorActivityParams defines parameters for GetOrchestratorActivity.
+type GetOrchestratorActivityParams struct {
+	From time.Time `form:"from" json:"from"`
+
+	// To The end of the range, exclusive.
+	To time.Time `form:"to" json:"to"`
+}
+
 // GetActivityReadingParams defines parameters for GetActivityReading.
 type GetActivityReadingParams struct {
 	From time.Time `form:"from" json:"from"`
@@ -9824,6 +9918,9 @@ type ServerInterface interface {
 	// GetLimitActivity Report what was left of the limits of the accounts over time
 	// (GET /activity/limits)
 	GetLimitActivity(w http.ResponseWriter, r *http.Request, params GetLimitActivityParams)
+	// GetOrchestratorActivity Report what the orchestrator does and costs
+	// (GET /activity/orchestrator)
+	GetOrchestratorActivity(w http.ResponseWriter, r *http.Request, params GetOrchestratorActivityParams)
 	// GetActivityReading Say what holds the work up
 	// (GET /activity/reading)
 	GetActivityReading(w http.ResponseWriter, r *http.Request, params GetActivityReadingParams)
@@ -10372,6 +10469,52 @@ func (siw *ServerInterfaceWrapper) GetLimitActivity(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetLimitActivity(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetOrchestratorActivity operation middleware
+func (siw *ServerInterfaceWrapper) GetOrchestratorActivity(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetOrchestratorActivityParams
+
+	// ------------- Required query parameter "from" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "from", r.URL.Query(), &params.From, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "from"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "from", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "to" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "to", r.URL.Query(), &params.To, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "to"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "to", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetOrchestratorActivity(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -16710,6 +16853,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/activity/resources", wrapper.GetResourceActivity)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/activity/limits", wrapper.GetLimitActivity)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/activity/reading", wrapper.GetActivityReading)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/activity/orchestrator", wrapper.GetOrchestratorActivity)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/settings", wrapper.GetSettings)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/settings", wrapper.ReplaceSettings)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/scheduler", wrapper.GetScheduler)
@@ -16797,6 +16941,45 @@ type GetLimitActivitydefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response GetLimitActivitydefaultApplicationProblemPlusJSONResponse) VisitGetLimitActivityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOrchestratorActivityRequestObject struct {
+	Params GetOrchestratorActivityParams
+}
+
+type GetOrchestratorActivityResponseObject interface {
+	VisitGetOrchestratorActivityResponse(w http.ResponseWriter) error
+}
+
+type GetOrchestratorActivity200JSONResponse OrchestratorActivity
+
+func (response GetOrchestratorActivity200JSONResponse) VisitGetOrchestratorActivityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOrchestratorActivitydefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetOrchestratorActivitydefaultApplicationProblemPlusJSONResponse) VisitGetOrchestratorActivityResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -23390,6 +23573,9 @@ type StrictServerInterface interface {
 	// GetLimitActivity Report what was left of the limits of the accounts over time
 	// (GET /activity/limits)
 	GetLimitActivity(ctx context.Context, request GetLimitActivityRequestObject) (GetLimitActivityResponseObject, error)
+	// GetOrchestratorActivity Report what the orchestrator does and costs
+	// (GET /activity/orchestrator)
+	GetOrchestratorActivity(ctx context.Context, request GetOrchestratorActivityRequestObject) (GetOrchestratorActivityResponseObject, error)
 	// GetActivityReading Say what holds the work up
 	// (GET /activity/reading)
 	GetActivityReading(ctx context.Context, request GetActivityReadingRequestObject) (GetActivityReadingResponseObject, error)
@@ -23927,6 +24113,32 @@ func (sh *strictHandler) GetLimitActivity(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetLimitActivityResponseObject); ok {
 		if err := validResponse.VisitGetLimitActivityResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetOrchestratorActivity operation middleware
+func (sh *strictHandler) GetOrchestratorActivity(w http.ResponseWriter, r *http.Request, params GetOrchestratorActivityParams) {
+	var request GetOrchestratorActivityRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetOrchestratorActivity(ctx, request.(GetOrchestratorActivityRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetOrchestratorActivity")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetOrchestratorActivityResponseObject); ok {
+		if err := validResponse.VisitGetOrchestratorActivityResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
