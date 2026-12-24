@@ -24,6 +24,8 @@ Groups:
 - `tasks create --project <p> --title "..." --description-file <file>`: file a task. Put long text in a file. Add `--backlog` to file it without starting it. Add `--blocked-by <id or number>`: the task waits until the other one is done. Add `--workflow Concept` for an idea that gets a concept a person approves in the web app.
 - `tasks hold <id|#n> --reason "..."`: say that a waiting item waits on purpose. `--until <id or number>` ends the hold with that task. `tasks end-hold <id|#n>` ends it.
 - Steering a task (answer, approve, comment, move, retry, reopen): see `windkraft tasks --help`.
+- `send "<text>"`: write into the conversation of the orchestrator. Prints the message ID and returns. `--wait` waits for the turn. The server refuses it while the orchestrator is off.
+- `messages`: the conversation. `--search "<words>"` searches it.
 
 ## Orchestrator
 
@@ -31,6 +33,7 @@ Groups:
 - `windkraft tasks level <id|#n> <normal|important|urgent>`: how urgent an item that waits for a person is. `tasks pass-on --level` sets it while passing on.
 - `waits for a person` means nothing changed yet. Do not reach the same change another way.
 - `windkraft orchestrator show` says what is allowed, `windkraft orchestrator log` what was done and proposed.
+- `windkraft orchestrator rules` lists the rules of the user, `windkraft orchestrator notes` the notes of the built-in orchestrator. Both need a personal token.
 
 ## Never
 

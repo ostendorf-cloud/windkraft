@@ -80,6 +80,10 @@
     "eyebrow": "Funktionen",
     "title": "Was es tut",
     "intro": "Ein kleiner Kern. Alles andere sind Schritte in deinem Workflow.",
+    "conversation": {
+      "title": "Eine Unterhaltung",
+      "text": "Du schreibst an einer Stelle, was passieren soll. Ein Orchestrator, aus, bis du ihn einschaltest, startet die Arbeit und begleitet sie in den Grenzen, die du setzt. Jede seiner Handlungen in windkraft steht mit Begründung im Protokoll. In windkraft bleiben die Freigabe eines Konzepts und das Veröffentlichen eines Releases bei dir."
+    },
     "workflows": {
       "title": "Eigene Schritte",
       "text": "Ein Workflow ist eine geordnete Liste aus Agenten-, Personen-, Prüf- und Warteschlangenschritten. Der Standard-Workflow kommt mit jedem Release. Passe ihn in der Web-App an und mache daraus deinen eigenen."
