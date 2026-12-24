@@ -17,16 +17,13 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/ops"
 )
 
-// maxOutput is how much of the output of a command is kept, as over SSH.
+// maxOutput is how much of the output of a command is kept.
 const maxOutput = 1 << 20
 
 // local runs the steps on the machine itself. The service runs as root.
 type local struct{}
 
 var _ ops.Remote = local{}
-
-// Root reports true: the service is root.
-func (local) Root() bool { return true }
 
 // Close has nothing to end.
 func (local) Close() error { return nil }

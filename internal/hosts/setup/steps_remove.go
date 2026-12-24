@@ -29,7 +29,7 @@ const binDir = "/usr/local/bin"
 // package: no path is read from the host.
 func (s *Setup) RemoveSteps(t ops.Target, hostID uuid.UUID) ([]ops.Step, error) {
 	st := &state{s: s, hostID: hostID, target: t}
-	steps := ops.CheckSteps(t)
+	steps := ops.CheckSteps()
 	steps = append(steps,
 		st.guardStep(false),
 		st.step("idle", st.idleCheck, st.idleApply),
@@ -494,10 +494,6 @@ func (st *state) packagesStayCheck(context.Context) (bool, string, error) {
 	if st.target.WSL {
 		fmt.Fprintf(&b, "- clock, if systemd-timesyncd is masked: %s\n", clockUndo)
 	}
-	if st.local() {
-		b.WriteString("The service of windkraft and the host record stay: set the host up again, or delete it in the list of hosts and run `sudo /opt/windkraft-host/current/windkraft-runner host-service uninstall` on the machine.")
-	} else {
-		b.WriteString("The host record with its key and its pinned host key stays in windkraft: delete it in the list of hosts, or set the host up again.")
-	}
+	b.WriteString("The service of windkraft and the host record stay: set the host up again, or delete it in the list of hosts and run `sudo /opt/windkraft-host/current/windkraft-runner host-service uninstall` on the machine.")
 	return true, b.String(), nil
 }

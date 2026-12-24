@@ -6,10 +6,12 @@ package hostsetup
 
 import (
 	"context"
-	"encoding/base64"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -21,13 +23,18 @@ import (
 	windkraftcli "github.com/ostendorf-cloud/windkraft/internal/cli"
 )
 
-// TestHostOfACommand adds a machine with the command of a host and runs the operations of that host
-// on it. SSH serves the test alone here: it brings the loopback of the container to the server.
+// TestHostOfACommand adds a machine with the command of a host, checks it, sets it up, waits for its
+// runner, sets it up again, updates it and removes the runner. SSH serves the test alone here: it
+// brings the loopback of the container to the server, and it is what the hardening has to protect.
 func TestHostOfACommand(t *testing.T) {
 	token := os.Getenv("GITHUB_TOKEN")
 	if token == "" && os.Getenv("CI") != "" {
 		t.Fatal("CI is set and GITHUB_TOKEN is not: the start of the runner service would go untested")
 	}
+	if token == "" {
+		t.Logf("GITHUB_TOKEN is not set: the check of the runner has to fail with %q, and the service start is not tested", noLogin)
+	}
+
 	host := startContainer(t, "with-curl")
 	t.Cleanup(func() {
 		if !t.Failed() {
@@ -35,10 +42,17 @@ func TestHostOfACommand(t *testing.T) {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
-		out, err := host.command(ctx, "exec", host.name, "journalctl", "--no-pager", "--lines", "200", "--unit", "windkraft-host", "--unit", "windkraft-runner")
-		t.Logf("journal (error: %v)\n%s", err, hide(out, token))
+		for _, args := range [][]string{
+			{"systemctl", "--failed", "--no-pager"},
+			{"journalctl", "--no-pager", "--lines", "200", "--unit", "windkraft-host", "--unit", "windkraft-runner", "--unit", "ssh"},
+		} {
+			out, err := host.command(ctx, append([]string{"exec", host.name}, args...)...)
+			t.Logf("%s (error: %v)\n%s", strings.Join(args, " "), err, hide(out, token))
+		}
 	})
 
+	// The way back to the server: a service takes plain HTTP on loopback only, so the container
+	// listens on its own loopback and SSH brings each connection to the server of the test.
 	testKey, _ := newKey(t)
 	host.authorize(t, string(ssh.MarshalAuthorizedKey(testKey.PublicKey())))
 	tunnel, err := host.dial(t, testKey).Listen("tcp", "127.0.0.1:0")
@@ -53,8 +67,14 @@ func TestHostOfACommand(t *testing.T) {
 	client, addr := startServer(t, "http://127.0.0.1:"+tunnelPort)
 	go forward(context.WithoutCancel(t.Context()), tunnel, addr)
 
-	connection := gen.HostConnectionCommand
-	created, err := client.CreateHost(t.Context(), gen.HostCreate{Name: "host-command", Connection: &connection})
+	// A password, so that the test sees the hardening close it.
+	password := randomHex(t, 16)
+	host.shell(t, "echo '"+loginUser+":"+password+"' | chpasswd")
+	if err := host.passwordLogin(t, password); err != nil {
+		t.Fatalf("password login before the setup: %v", err)
+	}
+
+	created, err := client.CreateHost(t.Context(), gen.HostCreate{Name: runnerName})
 	if err != nil {
 		t.Fatalf("CreateHost: %v", err)
 	}
@@ -64,19 +84,48 @@ func TestHostOfACommand(t *testing.T) {
 	succeeded(t, operate(t, client, created.Id, token, "check", gen.HostOperationStart{Kind: gen.HostOperationKindCheck}))
 
 	form := setupForm(t, token)
-	form.RunnerName = &created.Name
 	setup := gen.HostOperationStart{Kind: gen.HostOperationKindSetup, Setup: &form}
 	expect := succeeded
 	if token == "" {
 		expect = failedAtRunnerCheck
 	}
-	expect(t, operate(t, client, created.Id, token, "first setup", setup))
-	before := host.snapshot(t, token != "")
-	expect(t, operate(t, client, created.Id, token, "second setup", setup))
-	unchanged(t, before, host.snapshot(t, token != ""))
+	first := operate(t, client, created.Id, token, "first setup", setup)
+	expect(t, first)
+	if token != "" {
+		triedNoProgram(t, first)
+		waitConnected(t, client)
+	}
 
-	update := operate(t, client, created.Id, token, "update", gen.HostOperationStart{Kind: gen.HostOperationKindUpdate})
-	expect(t, update)
+	// The hardening keeps the way in with a key and closes the one with a password.
+	if _, err := host.tryDial(t, testKey); err != nil {
+		t.Errorf("no login with a key after the setup: %v", err)
+	}
+	if err := host.passwordLogin(t, password); err == nil {
+		t.Error("a login with a password works after the setup")
+	}
+
+	before := host.snapshot(t, token != "")
+	again := operate(t, client, created.Id, token, "second setup", setup)
+	expect(t, again)
+	unchanged(t, before, host.snapshot(t, token != ""))
+	if token != "" {
+		triedNoProgram(t, again)
+	}
+	for _, s := range again.Steps {
+		// A step that failed or was skipped was judged by expect.
+		if s.State != gen.HostStepStateSucceeded || slices.Contains(unchanging, s.Key) {
+			continue
+		}
+		if !strings.Contains(s.Message, "already done") {
+			t.Errorf("the step %s of the second setup does not say already done: %s", s.Key, s.Message)
+		}
+	}
+
+	// After the snapshots: mise writes into the home of the runner user.
+	host.findsPinnedPrograms(t)
+	host.installsFromPyPI(t, token)
+
+	expect(t, operate(t, client, created.Id, token, "update", gen.HostOperationStart{Kind: gen.HostOperationKindUpdate}))
 	succeeded(t, operate(t, client, created.Id, token, "remove", gen.HostOperationStart{Kind: gen.HostOperationKindRemove}))
 
 	// A deleted host stops its service for good.
@@ -116,23 +165,22 @@ func (c *container) runsTheCommand(t *testing.T, client *windkraftcli.Client, ho
 	t.Log(hide(out, secret))
 }
 
-// movesToTheCommand moves a host that was set up over SSH and checks that the server keeps no SSH
-// data and the machine no key of windkraft.
-func (c *container) movesToTheCommand(t *testing.T, client *windkraftcli.Client, hostID uuid.UUID, publicKey string) {
+// buildRunner builds the runner of this tree for Linux, static and with the version of the test.
+func buildRunner(t *testing.T) []byte {
 	t.Helper()
-	c.runsTheCommand(t, client, hostID)
-	waitFor(t, "the host to move", func() bool { return getHost(t, client, hostID).Connection == gen.HostConnectionCommand })
-	moved := getHost(t, client, hostID)
-	if moved.Address != nil || moved.Port != nil || moved.LoginUser != nil || moved.PublicKey != nil {
-		t.Fatalf("the moved host keeps SSH data: %+v", moved)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
+	defer cancel()
+	binary := filepath.Join(t.TempDir(), "windkraft-runner")
+	cmd := exec.CommandContext(ctx, "go", "build", "-trimpath", "-ldflags", "-s -w -X main.version="+version, "-o", binary, "../../../cmd/runner") //nolint:gosec // The test made the path.
+	cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux", "GOARCH="+runtime.GOARCH)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build the runner: %v\n%s", err, out)
 	}
-	fields := strings.Fields(publicKey)
-	if _, err := base64.StdEncoding.DecodeString(fields[1]); err != nil {
-		t.Fatalf("not a public key: %v", err)
+	content, err := os.ReadFile(binary) //nolint:gosec // The test made the path.
+	if err != nil {
+		t.Fatal(err)
 	}
-	if keys := c.shell(t, "cat /home/"+loginUser+"/.ssh/authorized_keys"); strings.Contains(keys, fields[1]) {
-		t.Fatal("authorized_keys still holds the key of windkraft")
-	}
+	return content
 }
 
 func getHost(t *testing.T, client *windkraftcli.Client, id uuid.UUID) gen.Host {
@@ -144,7 +192,7 @@ func getHost(t *testing.T, client *windkraftcli.Client, id uuid.UUID) gen.Host {
 	return host
 }
 
-// waitFor waits until done reports true. A move installs packages, so it may take minutes.
+// waitFor waits until done reports true.
 func waitFor(t *testing.T, what string, done func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Minute)

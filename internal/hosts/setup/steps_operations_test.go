@@ -4,7 +4,6 @@ package setup_test
 
 import (
 	"context"
-	"net"
 	"slices"
 	"strings"
 	"testing"
@@ -249,7 +248,7 @@ func TestUpdateStepAfterTheDrainSaysTheRunnerStaysDisabled(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.setup = newer
-	r.fake.FailDownload = "windkraft-runner_"
+	r.fake.FailDownload = "windkraft-host"
 	steps, ok := r.update(t.Context())
 	f := failedStep(steps)
 	if ok || f.Key != "runner-binary" || !strings.HasSuffix(f.Message, hosts.RunnerStaysDisabled) {
@@ -626,36 +625,6 @@ func TestRemoveAgainChangesNothing(t *testing.T) {
 		if m := step(steps, key).Message; !strings.Contains(m, "already done") {
 			t.Errorf("step %s on the second run: %q", key, m)
 		}
-	}
-}
-
-func TestRemoveOfAnUnreachableHostChangesNothing(t *testing.T) {
-	r := newRig(t, "0.7.1")
-	r.setUp()
-	l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.port = l.Addr().(*net.TCPAddr).Port
-	// The listener keeps the port and drops every connection, so no other process can answer on it.
-	t.Cleanup(func() { _ = l.Close() })
-	go func() {
-		for {
-			c, err := l.Accept()
-			if err != nil {
-				return
-			}
-			_ = c.Close()
-		}
-	}()
-	var steps []gen.HostStep
-	var ok bool
-	got := changes(t, r, func() { steps, ok = r.remove() })
-	if ok || failedStep(steps).Key != "connect" {
-		t.Fatalf("ok = %v, failed = %+v", ok, failedStep(steps))
-	}
-	if len(got) > 0 || r.reg.cutOffCalls != 0 || len(r.reg.setEnabled) > 0 || !r.reg.enabled {
-		t.Errorf("changes = %v, cut = %d, set = %v", got, r.reg.cutOffCalls, r.reg.setEnabled)
 	}
 }
 

@@ -13,7 +13,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
-	"github.com/ostendorf-cloud/windkraft/internal/hosts"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/ops"
 )
 
@@ -268,7 +267,7 @@ func (r lostRemote) Sudo(ctx context.Context, command string, stdin []byte) (ops
 
 func TestLostSmokeRunWarns(t *testing.T) {
 	r := newRig(t, "0.7.1")
-	steps, ok := r.runOp(t.Context(), func(target ops.Target, id uuid.UUID) ([]hosts.Step, error) {
+	steps, ok := r.runOp(t.Context(), func(target ops.Target, id uuid.UUID) ([]ops.Step, error) {
 		list, err := r.setup.Steps(target, id, fullBody(), r.hostLogin())
 		if err != nil {
 			return nil, err
@@ -296,7 +295,7 @@ func TestSmokeRunFailsWhenTheOperationEnds(t *testing.T) {
 			cancel()
 		}
 	}
-	steps, ok := r.runOp(ctx, func(target ops.Target, id uuid.UUID) ([]hosts.Step, error) {
+	steps, ok := r.runOp(ctx, func(target ops.Target, id uuid.UUID) ([]ops.Step, error) {
 		return r.setup.Steps(target, id, fullBody(), r.hostLogin())
 	})
 	if s := step(steps, "smoke-run"); ok || s.State != gen.HostStepStateFailed || !strings.Contains(s.Message, "the smoke run was stopped") {

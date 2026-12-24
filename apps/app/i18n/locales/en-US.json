@@ -646,11 +646,11 @@
   "hosts": {
     "empty": {
       "title": "No hosts yet",
-      "text": "A host is a Linux machine that runs a runner. Add one with a single command, or connect over SSH."
+      "text": "A host is a Linux machine that runs a runner. Add one with a single command."
     },
     "off": {
       "title": "Hosts are off",
-      "text": "The server has no master key for the SSH keys of hosts. Set WINDKRAFT_HOSTS_SECRET (or WINDKRAFT_HOSTS_SECRET_FILE) to 32 random bytes in base64 and restart the server."
+      "text": "The server has no master key for the stored GitHub login, which hosts need. Set WINDKRAFT_HOSTS_SECRET (or WINDKRAFT_HOSTS_SECRET_FILE) to 32 random bytes in base64 and restart the server."
     }
   },
   "board": {
@@ -1302,46 +1302,23 @@
     }
   },
   "host": {
-    "summary": "{user}{'@'}{address}:{port}",
     "create": {
       "button": "Add host",
       "title": "Add host",
-      "description": "windkraft connects to the host over SSH with a key it keeps encrypted. After you save, you get the public key to put on the host.",
-      "submit": "Add host",
-      "commandDescription": "Name the machine. You then get one command to run on it, and the machine connects to windkraft by itself. This also works behind a router."
+      "description": "Name the machine. You then get one command to run on it, and the machine connects to windkraft by itself. This also works behind a router.",
+      "submit": "Add host"
     },
     "edit": {
-      "button": "Edit",
-      "title": "Edit host",
-      "description": "A new address or port forgets the pinned host key.",
+      "button": "Rename",
+      "title": "Rename host",
+      "description": "Change the name of the host.",
       "submit": "Save",
-      "done": "Host saved",
-      "commandDescription": "Change the name of the host.",
-      "rename": "Rename"
+      "done": "Host saved"
     },
     "field": {
-      "name": "Name",
-      "address": "Address",
-      "addressHint": "A host name or an IP address that the server can reach.",
-      "port": "SSH port",
-      "user": "Login user",
-      "userHint": "root, or an admin user that can use sudo without a password. windkraft creates its own user for the runner.",
-      "key": "SSH key",
-      "keyKeep": "Keep the current key",
-      "keyGenerate": "Generate a new key",
-      "keyPaste": "Paste a private key",
-      "privateKey": "Private key",
-      "privateKeyHint": "In OpenSSH or PEM form, without a passphrase. The server stores it encrypted and never shows it again.",
-      "connection": "How to add the machine",
-      "connectionCommand": "Run a command",
-      "connectionSsh": "Connect over SSH"
+      "name": "Name"
     },
     "key": {
-      "title": "Public key of {name}",
-      "description": "Add this key to ~/.ssh/authorized_keys of the user {user} on the host. Then run the check.",
-      "public": "Public key",
-      "publicHint": "This is the public part. It is safe to share.",
-      "command": "Command on the host, as {user}",
       "copyKey": "Copy key",
       "copyCommand": "Copy command",
       "copied": "Copied",
@@ -1351,25 +1328,12 @@
     "check": {
       "button": "Run check"
     },
-    "hostKey": {
-      "pendingTitle": "Confirm the host key",
-      "pendingText": "The host showed this key. Compare it with the key on the host, for example with ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub. Confirm it only if it matches.",
-      "confirm": "Confirm the key",
-      "confirmed": "Host key pinned",
-      "pinned": "Pinned host key:",
-      "none": "No host key is pinned yet. Run the check to see it.",
-      "forget": "Forget host key",
-      "forgetTitle": "Forget the host key of {name}?",
-      "forgetText": "The next check shows the key again and you confirm it again. Do this when the host was set up again.",
-      "forgotten": "Host key forgotten"
-    },
     "remove": {
       "button": "Remove",
       "title": "Remove {name}?",
-      "text": "This removes the record and the stored key. Anything installed on the host stays there.",
+      "text": "This removes the record of the host and stops its service. The runner stays on the machine. To delete the service there, run: {command}",
       "confirm": "Remove host",
-      "done": "Host removed",
-      "commandText": "This removes the record of the host and stops its service. The runner stays on the machine. To delete the service there, run: {command}"
+      "done": "Host removed"
     },
     "operation": {
       "none": "No check ran yet.",
@@ -1379,8 +1343,7 @@
         "setup": "Setup",
         "update": "Update",
         "remove": "Removal",
-        "logins": "Login",
-        "move": "Move to the command"
+        "logins": "Login"
       },
       "state": {
         "running": "Running",
@@ -1389,8 +1352,8 @@
       }
     },
     "step": {
-      "connect": "Connect and verify the host key",
-      "privileges": "Rights of the login user",
+      "connect": "Connection to the machine",
+      "privileges": "Rights of the service",
       "os": "Operating system",
       "arch": "Architecture",
       "systemd": "systemd",
@@ -1448,20 +1411,14 @@
         "packages-stay": "What stays on the host"
       },
       "login": "Look for a login",
-      "connectService": "Connection to the machine",
       "host-service": "Update the service on the machine",
       "wsl": "Keep Windows out of reach",
-      "wsl-clock": "Leave the clock to Windows",
-      "ssh-key": "Remove the SSH key of windkraft",
-      "ssh-data": "Delete the stored SSH data",
-      "move": {
-        "guard": "Check that this is the machine of the host"
-      }
+      "wsl-clock": "Leave the clock to Windows"
     },
     "setup": {
       "button": "Set up",
       "title": "Set up {name} as a runner",
-      "description": "windkraft logs in over SSH, hardens the host and installs the runner, the agent programs and the services. This takes a few minutes. Run it again at any time: what is done stays.",
+      "description": "windkraft hardens the host and installs the runner, the agent programs and the services. This takes a few minutes. Run it again at any time: what is done stays.",
       "submit": "Start setup",
       "started": "Setup started",
       "agentsTitle": "Agent programs",
@@ -1488,7 +1445,7 @@
     "removeRunner": {
       "button": "Remove runner",
       "title": "Remove the runner from {name}?",
-      "text": "This stops the runner on {address} and deletes from the host: the user windkraft with its home /var/lib/windkraft (logins of the agents, tool caches, the work directory of every task), /etc/windkraft-runner, /opt/windkraft-runner and the systemd units windkraft-*. The runner is deleted and its token stops working. Its sessions and usage keep its name. windkraft cannot know before the removal how many tasks have work on this host that was never pushed: that work is deleted too. The step list names these tasks afterwards. Packages, apt repositories and the hardening stay. This cannot be undone.",
+      "text": "This stops the runner on {name} and deletes from the host: the user windkraft with its home /var/lib/windkraft (logins of the agents, tool caches, the work directory of every task), /etc/windkraft-runner, /opt/windkraft-runner and the systemd units windkraft-*. The runner is deleted and its token stops working. Its sessions and usage keep its name. windkraft cannot know before the removal how many tasks have work on this host that was never pushed: that work is deleted too. The step list names these tasks afterwards. Packages, apt repositories and the hardening stay. This cannot be undone.",
       "confirm": "Remove runner"
     },
     "login": {
@@ -1546,12 +1503,10 @@
     "command": {
       "title": "Command for {name}",
       "description": "Run this command on the machine as a user that can use sudo. It installs a service that does the operations of this host and nothing else.",
-      "moveDescription": "Run this command on the machine of this host. windkraft then removes its SSH key from the machine and deletes the SSH data it stored. The runner and its logins stay.",
       "expires": "The command works once, until {time}.",
       "waiting": "Waiting for the machine",
       "connected": "Connected",
-      "new": "New command",
-      "move": "Move to the command"
+      "new": "New command"
     },
     "state": {
       "waiting": "Waits for the machine",

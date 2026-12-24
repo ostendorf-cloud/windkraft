@@ -88,7 +88,7 @@ func (p *peer) closed() websocket.StatusCode {
 // commandHost adds a host with its command and returns the token of its service.
 func (e *commandEnv) commandHost() (gen.Host, string) {
 	e.t.Helper()
-	created := decode[gen.Host](e.t, e.do(http.MethodPost, "/hosts", map[string]any{"name": "pc", "connection": "command"}), http.StatusCreated)
+	created := decode[gen.Host](e.t, e.do(http.MethodPost, "/hosts", map[string]any{"name": "pc"}), http.StatusCreated)
 	cfg, err := e.enroll(e.newCommand(created.Id))
 	if err != nil {
 		e.t.Fatal(err)

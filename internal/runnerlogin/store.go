@@ -2,7 +2,7 @@
 
 // Package runnerlogin stores the GitHub login of the installation once, sealed
 // with the master key, together with the list of plugins the hosts get. It
-// knows nothing of hosts, so a runner that is not reached over SSH can use it.
+// knows nothing of hosts, so a runner that is not on a host can use it too.
 package runnerlogin
 
 import (

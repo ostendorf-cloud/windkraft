@@ -646,11 +646,11 @@
   "hosts": {
     "empty": {
       "title": "Noch keine Hosts",
-      "text": "Ein Host ist eine Linux-Maschine, die einen Runner ausführt. Füge eine mit einem einzigen Befehl hinzu oder verbinde dich über SSH."
+      "text": "Ein Host ist eine Linux-Maschine, die einen Runner ausführt. Füge eine mit einem einzigen Befehl hinzu."
     },
     "off": {
       "title": "Hosts sind aus",
-      "text": "Der Server hat keinen Hauptschlüssel für die SSH-Schlüssel der Hosts. Setze WINDKRAFT_HOSTS_SECRET (oder WINDKRAFT_HOSTS_SECRET_FILE) auf 32 Zufallsbytes in base64 und starte den Server neu."
+      "text": "Der Server hat keinen Hauptschlüssel für den gespeicherten GitHub-Login, den Hosts brauchen. Setze WINDKRAFT_HOSTS_SECRET (oder WINDKRAFT_HOSTS_SECRET_FILE) auf 32 Zufallsbytes in base64 und starte den Server neu."
     }
   },
   "board": {
@@ -1302,46 +1302,23 @@
     }
   },
   "host": {
-    "summary": "{user}{'@'}{address}:{port}",
     "create": {
       "button": "Host hinzufügen",
       "title": "Host hinzufügen",
-      "description": "windkraft verbindet sich über SSH mit dem Host, mit einem Schlüssel, den es verschlüsselt speichert. Nach dem Speichern bekommst du den öffentlichen Schlüssel, den du auf den Host legst.",
-      "submit": "Host hinzufügen",
-      "commandDescription": "Gib der Maschine einen Namen. Danach bekommst du einen Befehl, den du auf ihr ausführst, und die Maschine verbindet sich selbst mit windkraft. Das geht auch hinter einem Router."
+      "description": "Gib der Maschine einen Namen. Danach bekommst du einen Befehl, den du auf ihr ausführst, und die Maschine verbindet sich selbst mit windkraft. Das geht auch hinter einem Router.",
+      "submit": "Host hinzufügen"
     },
     "edit": {
-      "button": "Bearbeiten",
-      "title": "Host bearbeiten",
-      "description": "Eine neue Adresse oder ein neuer Port vergisst den festgehaltenen Host-Schlüssel.",
+      "button": "Umbenennen",
+      "title": "Host umbenennen",
+      "description": "Ändere den Namen des Hosts.",
       "submit": "Speichern",
-      "done": "Host gespeichert",
-      "commandDescription": "Ändere den Namen des Hosts.",
-      "rename": "Umbenennen"
+      "done": "Host gespeichert"
     },
     "field": {
-      "name": "Name",
-      "address": "Adresse",
-      "addressHint": "Ein Hostname oder eine IP-Adresse, die der Server erreicht.",
-      "port": "SSH-Port",
-      "user": "Login-Benutzer",
-      "userHint": "root oder ein Admin-Benutzer, der sudo ohne Passwort nutzen darf. windkraft legt für den Runner einen eigenen Benutzer an.",
-      "key": "SSH-Schlüssel",
-      "keyKeep": "Aktuellen Schlüssel behalten",
-      "keyGenerate": "Neuen Schlüssel erzeugen",
-      "keyPaste": "Privaten Schlüssel einfügen",
-      "privateKey": "Privater Schlüssel",
-      "privateKeyHint": "Im OpenSSH- oder PEM-Format, ohne Passphrase. Der Server speichert ihn verschlüsselt und zeigt ihn nie wieder an.",
-      "connection": "Wie die Maschine hinzukommt",
-      "connectionCommand": "Befehl ausführen",
-      "connectionSsh": "Über SSH verbinden"
+      "name": "Name"
     },
     "key": {
-      "title": "Öffentlicher Schlüssel von {name}",
-      "description": "Trage diesen Schlüssel in ~/.ssh/authorized_keys des Benutzers {user} auf dem Host ein. Starte dann die Prüfung.",
-      "public": "Öffentlicher Schlüssel",
-      "publicHint": "Das ist der öffentliche Teil. Du kannst ihn weitergeben.",
-      "command": "Befehl auf dem Host, als {user}",
       "copyKey": "Schlüssel kopieren",
       "copyCommand": "Befehl kopieren",
       "copied": "Kopiert",
@@ -1351,25 +1328,12 @@
     "check": {
       "button": "Prüfung starten"
     },
-    "hostKey": {
-      "pendingTitle": "Host-Schlüssel bestätigen",
-      "pendingText": "Der Host hat diesen Schlüssel gezeigt. Vergleiche ihn mit dem Schlüssel auf dem Host, zum Beispiel mit ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub. Bestätige ihn nur, wenn er passt.",
-      "confirm": "Schlüssel bestätigen",
-      "confirmed": "Host-Schlüssel festgehalten",
-      "pinned": "Festgehaltener Host-Schlüssel:",
-      "none": "Noch ist kein Host-Schlüssel festgehalten. Starte die Prüfung, um ihn zu sehen.",
-      "forget": "Host-Schlüssel vergessen",
-      "forgetTitle": "Host-Schlüssel von {name} vergessen?",
-      "forgetText": "Die nächste Prüfung zeigt den Schlüssel wieder und du bestätigst ihn neu. Tu das, wenn der Host neu aufgesetzt wurde.",
-      "forgotten": "Host-Schlüssel vergessen"
-    },
     "remove": {
       "button": "Entfernen",
       "title": "{name} entfernen?",
-      "text": "Das entfernt den Eintrag und den gespeicherten Schlüssel. Was auf dem Host installiert ist, bleibt dort.",
+      "text": "Das entfernt den Eintrag des Hosts und stoppt seinen Dienst. Der Runner bleibt auf der Maschine. Um dort den Dienst zu löschen, führe aus: {command}",
       "confirm": "Host entfernen",
-      "done": "Host entfernt",
-      "commandText": "Das entfernt den Eintrag des Hosts und stoppt seinen Dienst. Der Runner bleibt auf der Maschine. Um dort den Dienst zu löschen, führe aus: {command}"
+      "done": "Host entfernt"
     },
     "operation": {
       "none": "Noch keine Prüfung gelaufen.",
@@ -1379,8 +1343,7 @@
         "setup": "Einrichtung",
         "update": "Aktualisierung",
         "remove": "Entfernung",
-        "logins": "Login",
-        "move": "Umstellung auf den Befehl"
+        "logins": "Login"
       },
       "state": {
         "running": "Läuft",
@@ -1389,8 +1352,8 @@
       }
     },
     "step": {
-      "connect": "Verbinden und Host-Schlüssel prüfen",
-      "privileges": "Rechte des Login-Benutzers",
+      "connect": "Verbindung zur Maschine",
+      "privileges": "Rechte des Dienstes",
       "os": "Betriebssystem",
       "arch": "Architektur",
       "systemd": "systemd",
@@ -1448,20 +1411,14 @@
         "packages-stay": "Was auf dem Host bleibt"
       },
       "login": "Nach einem Login suchen",
-      "connectService": "Verbindung zur Maschine",
       "host-service": "Dienst auf der Maschine aktualisieren",
       "wsl": "Windows unerreichbar halten",
-      "wsl-clock": "Uhr Windows überlassen",
-      "ssh-key": "SSH-Schlüssel von windkraft entfernen",
-      "ssh-data": "Gespeicherte SSH-Daten löschen",
-      "move": {
-        "guard": "Prüfen, dass dies die Maschine des Hosts ist"
-      }
+      "wsl-clock": "Uhr Windows überlassen"
     },
     "setup": {
       "button": "Einrichten",
       "title": "{name} als Runner einrichten",
-      "description": "windkraft meldet sich per SSH an, härtet den Host ab und installiert den Runner, die Agent-Programme und die Dienste. Das dauert einige Minuten. Du kannst es jederzeit wiederholen: Was fertig ist, bleibt.",
+      "description": "windkraft härtet den Host ab und installiert den Runner, die Agent-Programme und die Dienste. Das dauert einige Minuten. Du kannst es jederzeit wiederholen: Was fertig ist, bleibt.",
       "submit": "Einrichtung starten",
       "started": "Einrichtung gestartet",
       "agentsTitle": "Agent-Programme",
@@ -1488,7 +1445,7 @@
     "removeRunner": {
       "button": "Runner entfernen",
       "title": "Runner von {name} entfernen?",
-      "text": "Das stoppt den Runner auf {address} und löscht auf dem Host: den Benutzer windkraft mit seinem Home /var/lib/windkraft (Zugangsdaten der Agents, Tool-Caches, das Arbeitsverzeichnis jeder Aufgabe), /etc/windkraft-runner, /opt/windkraft-runner und die systemd-Units windkraft-*. Der Runner wird gelöscht und sein Token funktioniert nicht mehr. Seine Sitzungen und sein Verbrauch behalten seinen Namen. windkraft kann vor dem Entfernen nicht wissen, bei wie vielen Aufgaben auf diesem Host Arbeit liegt, die nie gepusht wurde: Auch diese Arbeit wird gelöscht. Die Schrittliste nennt diese Aufgaben danach. Pakete, apt-Repositories und die Härtung bleiben. Das lässt sich nicht rückgängig machen.",
+      "text": "Das stoppt den Runner auf {name} und löscht auf dem Host: den Benutzer windkraft mit seinem Home /var/lib/windkraft (Zugangsdaten der Agents, Tool-Caches, das Arbeitsverzeichnis jeder Aufgabe), /etc/windkraft-runner, /opt/windkraft-runner und die systemd-Units windkraft-*. Der Runner wird gelöscht und sein Token funktioniert nicht mehr. Seine Sitzungen und sein Verbrauch behalten seinen Namen. windkraft kann vor dem Entfernen nicht wissen, bei wie vielen Aufgaben auf diesem Host Arbeit liegt, die nie gepusht wurde: Auch diese Arbeit wird gelöscht. Die Schrittliste nennt diese Aufgaben danach. Pakete, apt-Repositories und die Härtung bleiben. Das lässt sich nicht rückgängig machen.",
       "confirm": "Runner entfernen"
     },
     "login": {
@@ -1546,12 +1503,10 @@
     "command": {
       "title": "Befehl für {name}",
       "description": "Führe diesen Befehl auf der Maschine als Benutzer aus, der sudo nutzen darf. Er installiert einen Dienst, der die Vorgänge dieses Hosts ausführt und sonst nichts.",
-      "moveDescription": "Führe diesen Befehl auf der Maschine dieses Hosts aus. windkraft entfernt dann seinen SSH-Schlüssel von der Maschine und löscht die gespeicherten SSH-Daten. Der Runner und seine Zugangsdaten bleiben.",
       "expires": "Der Befehl funktioniert einmal, bis {time}.",
       "waiting": "Wartet auf die Maschine",
       "connected": "Verbunden",
-      "new": "Neuer Befehl",
-      "move": "Auf den Befehl umstellen"
+      "new": "Neuer Befehl"
     },
     "state": {
       "waiting": "Wartet auf die Maschine",

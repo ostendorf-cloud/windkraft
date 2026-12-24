@@ -8,7 +8,7 @@
 --   human requests 8xx, checks 9xx, hosts 10xx, sources and incoming items 11xx,
 --   messages 12xx, opinion rounds 13xx, turns, questions and log entries of the orchestrator 14xx, usage reviews 15xx.
 -- Logins have an underscore, which GitHub does not allow, so no real account can be one of them.
--- Hosts use example.com and the documentation addresses of RFC 5737 and RFC 3849.
+-- Addresses use example.com.
 -- Session recordings are files, not rows: the run pages show their empty state.
 -- A table that stays empty on purpose: login_attempts and web_sessions (they belong to people who
 -- sign in), run_recordings (files), goose_db_version (the migrations).
@@ -128,25 +128,22 @@ FROM (VALUES (401, 22.0::real, 6100000000::bigint, 91000000000::bigint, 1800000:
              (404, 3.0::real, 2200000000::bigint, 40000000000::bigint, 5000000::bigint)) AS r(id, cpu, mem, disk, up)
 CROSS JOIN generate_series(0, 287) AS s(n);
 
-INSERT INTO hosts (id, name, address, port, login_user, public_key, private_key_ciphertext, key_version, host_key, pending_host_key, runner_id) VALUES
-(pg_temp.u(1001), 'build-01', 'build-01.example.com', 22, 'windkraft', 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAADemoKeyNotReal01 windkraft-demo', pg_temp.hash('demo host key 1'), 1, 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAADemoHostKeyNotReal1', NULL, pg_temp.u(401)),
-(pg_temp.u(1002), 'build-02-new', '203.0.113.20', 22, 'windkraft', 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAADemoKeyNotReal02 windkraft-demo', pg_temp.hash('demo host key 2'), 1, NULL, 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAADemoHostKeyNotReal2', NULL),
-(pg_temp.u(1003), 'mac-mini', 'mac-mini.example.com', 2222, 'builder', 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAADemoKeyNotReal03 windkraft-demo', pg_temp.hash('demo host key 3'), 2, 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAADemoHostKeyNotReal3', NULL, pg_temp.u(404)),
-(pg_temp.u(1004), 'edge-ipv6', '2001:db8::10', 22, 'ci_user', 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAADemoKeyNotReal04 windkraft-demo', pg_temp.hash('demo host key 4'), 1, 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAADemoHostKeyNotReal4', NULL, NULL),
-(pg_temp.u(1005), 'build-03', 'build-03.example.com', 22, 'windkraft', 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAADemoKeyNotReal05 windkraft-demo', pg_temp.hash('demo host key 5'), 1, 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAADemoHostKeyNotReal5', NULL, pg_temp.u(407));
-
--- Hosts that were added with their command: no SSH data. One is connected to nothing in the demo,
--- one waits for its machine with a command that is still valid.
-INSERT INTO hosts (id, name, connection, port, key_version, service_version, last_seen_at) VALUES
-(pg_temp.u(1011), 'pc-at-home', 'command', NULL, NULL, '0.10.0', pg_temp.ago(60*5));
-INSERT INTO hosts (id, name, connection, port, key_version) VALUES
-(pg_temp.u(1012), 'hetzner-new', 'command', NULL, NULL);
+-- The machine of a host runs the service that its command installed. No machine is connected to the
+-- demo. One host waits for its machine with a command that is still valid.
+INSERT INTO hosts (id, name, runner_id, service_version, last_seen_at) VALUES
+(pg_temp.u(1001), 'build-01', pg_temp.u(401), '0.10.0', pg_temp.ago(2)),
+(pg_temp.u(1002), 'build-02-new', NULL, '0.10.0', pg_temp.ago(48)),
+(pg_temp.u(1003), 'mac-mini', pg_temp.u(404), '0.10.0', pg_temp.ago(1)),
+(pg_temp.u(1004), 'edge-ipv6', NULL, '0.10.0', pg_temp.ago(60*24*6)),
+(pg_temp.u(1005), 'build-03', pg_temp.u(407), '0.10.0', pg_temp.ago(14)),
+(pg_temp.u(1011), 'pc-at-home', NULL, '0.10.0', pg_temp.ago(60*5)),
+(pg_temp.u(1012), 'hetzner-new', NULL, NULL, NULL);
 INSERT INTO host_enrollments (host_id, token_hash, expires_at) VALUES
 (pg_temp.u(1012), pg_temp.hash('demo host command 1'), now() + interval '45 minutes');
 
 INSERT INTO host_operations (host_id, kind, state, steps, started_by, started_at, ended_at) VALUES
 (pg_temp.u(1005), 'setup', 'succeeded', '[
- {"key":"connect","state":"succeeded","message":"Connected to build-03.example.com:22 as windkraft. The host key matches the pinned one.","started_at":null,"ended_at":null},
+ {"key":"connect","state":"succeeded","message":"The machine is connected.","started_at":null,"ended_at":null},
  {"key":"sign-in","state":"succeeded","message":"Choose the account of each agent and sign in on the page Hosts, in the section Accounts and sign-in of this host. A signed-out agent gets no run, and neither does one without an account. The commands to sign in on the host, as the user windkraft:\nclaude: sudo -u windkraft -i claude auth login\ncodex: sudo -u windkraft -i codex login --device-auth","started_at":null,"ended_at":null}]'::jsonb, pg_temp.u(101), pg_temp.ago(20), pg_temp.ago(14));
 
 -- The stored GitHub login. The secrets are no ciphertexts of any key, so nothing can be sent.
@@ -162,29 +159,29 @@ UPDATE hosts SET login_version = 2, has_login = true WHERE id = pg_temp.u(1003);
 
 INSERT INTO host_operations (host_id, kind, state, steps, started_by, started_at, ended_at) VALUES
 (pg_temp.u(1001), 'check', 'succeeded', '[
- {"key":"connect","state":"succeeded","message":"Connected to build-01.example.com:22 as windkraft. The host key matches the pinned one.","started_at":null,"ended_at":null},
- {"key":"privileges","state":"succeeded","message":"The user may use sudo without a password.","started_at":null,"ended_at":null},
+ {"key":"connect","state":"succeeded","message":"The machine is connected.","started_at":null,"ended_at":null},
+ {"key":"privileges","state":"succeeded","message":"The service on the machine runs as root.","started_at":null,"ended_at":null},
  {"key":"os","state":"succeeded","message":"Debian GNU/Linux 13.","started_at":null,"ended_at":null},
  {"key":"arch","state":"succeeded","message":"x86_64.","started_at":null,"ended_at":null},
  {"key":"systemd","state":"succeeded","message":"systemd is running.","started_at":null,"ended_at":null},
  {"key":"disk","state":"succeeded","message":"182 GiB are free.","started_at":null,"ended_at":null}]'::jsonb, pg_temp.u(101), pg_temp.ago(60*24*2), pg_temp.ago(60*24*2 - 1)),
 (pg_temp.u(1002), 'check', 'failed', '[
- {"key":"connect","state":"failed","message":"The host key is not pinned yet. Confirm the offered key in the host dialog and run the check again.","started_at":null,"ended_at":null},
+ {"key":"connect","state":"failed","message":"The machine is not connected.","started_at":null,"ended_at":null},
  {"key":"privileges","state":"skipped","message":"","started_at":null,"ended_at":null},
  {"key":"os","state":"skipped","message":"","started_at":null,"ended_at":null},
  {"key":"arch","state":"skipped","message":"","started_at":null,"ended_at":null},
  {"key":"systemd","state":"skipped","message":"","started_at":null,"ended_at":null},
  {"key":"disk","state":"skipped","message":"","started_at":null,"ended_at":null}]'::jsonb, pg_temp.u(102), pg_temp.ago(50), pg_temp.ago(49)),
 (pg_temp.u(1003), 'check', 'running', '[
- {"key":"connect","state":"succeeded","message":"Connected to mac-mini.example.com:2222 as builder. The host key matches the pinned one.","started_at":null,"ended_at":null},
+ {"key":"connect","state":"succeeded","message":"The machine is connected.","started_at":null,"ended_at":null},
  {"key":"privileges","state":"running","message":"","started_at":null,"ended_at":null},
  {"key":"os","state":"pending","message":"","started_at":null,"ended_at":null},
  {"key":"arch","state":"pending","message":"","started_at":null,"ended_at":null},
  {"key":"systemd","state":"pending","message":"","started_at":null,"ended_at":null},
  {"key":"disk","state":"pending","message":"","started_at":null,"ended_at":null}]'::jsonb, pg_temp.u(103), pg_temp.ago(1), NULL),
 (pg_temp.u(1004), 'check', 'failed', '[
- {"key":"connect","state":"succeeded","message":"Connected to 2001:db8::10:22 as ci_user. The host key matches the pinned one.","started_at":null,"ended_at":null},
- {"key":"privileges","state":"succeeded","message":"The user may use sudo without a password.","started_at":null,"ended_at":null},
+ {"key":"connect","state":"succeeded","message":"The machine is connected.","started_at":null,"ended_at":null},
+ {"key":"privileges","state":"succeeded","message":"The service on the machine runs as root.","started_at":null,"ended_at":null},
  {"key":"os","state":"succeeded","message":"Ubuntu 24.04.","started_at":null,"ended_at":null},
  {"key":"arch","state":"succeeded","message":"aarch64.","started_at":null,"ended_at":null},
  {"key":"systemd","state":"failed","message":"systemd does not run on this host. The setup needs it: use a host that boots with systemd.","started_at":null,"ended_at":null},
@@ -194,8 +191,8 @@ INSERT INTO host_operations (host_id, kind, state, steps, started_by, started_at
  {"key":"connect","state":"failed","message":"The connection timed out after 10 seconds.","started_at":null,"ended_at":null}]'::jsonb, pg_temp.u(101), pg_temp.ago(60*24*20), pg_temp.ago(60*24*20 - 1));
 INSERT INTO host_operations (host_id, kind, state, steps, started_by, started_at, ended_at) VALUES
 (pg_temp.u(1001), 'setup', 'succeeded', '[
- {"key":"connect","state":"succeeded","message":"Connected to build-01.example.com:22 as windkraft. The host key matches the pinned one.","started_at":null,"ended_at":null},
- {"key":"privileges","state":"succeeded","message":"The user may use sudo without a password.","started_at":null,"ended_at":null},
+ {"key":"connect","state":"succeeded","message":"The machine is connected.","started_at":null,"ended_at":null},
+ {"key":"privileges","state":"succeeded","message":"The service on the machine runs as root.","started_at":null,"ended_at":null},
  {"key":"os","state":"succeeded","message":"Debian GNU/Linux 13.","started_at":null,"ended_at":null},
  {"key":"arch","state":"succeeded","message":"x86_64.","started_at":null,"ended_at":null},
  {"key":"systemd","state":"succeeded","message":"systemd is running.","started_at":null,"ended_at":null},
@@ -205,7 +202,7 @@ INSERT INTO host_operations (host_id, kind, state, steps, started_by, started_at
  {"key":"packages","state":"succeeded","message":"The packages are installed.","started_at":null,"ended_at":null},
  {"key":"security-updates","state":"succeeded","message":"Security updates are installed every day, without an automatic reboot (already done). A reboot is pending: restart the host when no run is active.","started_at":null,"ended_at":null},
  {"key":"firewall","state":"succeeded","message":"Incoming traffic to services of the host is dropped except SSH on port 22, ICMP, DHCP and answers to own connections. Forwarded traffic, such as published container ports, is not filtered (already done).","started_at":null,"ended_at":null},
- {"key":"ssh","state":"succeeded","message":"Password login and root login stay as they are: windkraft found no SSH key besides its own that gives you a way in. It looked at root (no key). Password login is on and PermitRootLogin is yes. The key windkraft logs in with does not count, also when you pasted it. To close them, add your key to ~/.ssh/authorized_keys of root or of an account that can use sudo, then run Set up again.","started_at":null,"ended_at":null},
+ {"key":"ssh","state":"succeeded","message":"Password login and root login stay as they are: windkraft found no SSH key that gives you a way in. It looked at root (no key). Password login is on and PermitRootLogin is yes. To close them, add your key to ~/.ssh/authorized_keys of root or of an account that can use sudo, then run Set up again.","started_at":null,"ended_at":null},
  {"key":"uv","state":"succeeded","message":"uv 0.14.0 is installed, owned by root (already done).","started_at":null,"ended_at":null},
  {"key":"mise","state":"succeeded","message":"mise v2026.12.16 is installed, owned by root (already done).","started_at":null,"ended_at":null},
  {"key":"gh","state":"succeeded","message":"gh v2.108.0 is installed, owned by root (already done).","started_at":null,"ended_at":null},

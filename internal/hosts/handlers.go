@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
+// Package hosts keeps the Linux hosts, takes the connection of the service on each machine and runs
+// its operations as steps with a result each.
 package hosts
 
 import (
@@ -8,8 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -25,6 +25,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/hostwire"
+	"github.com/ostendorf-cloud/windkraft/internal/hosts/ops"
 	"github.com/ostendorf-cloud/windkraft/internal/page"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
 )
@@ -157,100 +158,10 @@ func (h *Handlers) enabled() error {
 	return nil
 }
 
-var (
-	userPattern = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
-	labelRe     = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
-)
-
-func validAddress(s string) bool {
-	if net.ParseIP(s) != nil {
-		return true
-	}
-	if s == "" || len(s) > 253 {
-		return false
-	}
-	for label := range strings.SplitSeq(s, ".") {
-		if !labelRe.MatchString(label) {
-			return false
-		}
-	}
-	return true
-}
-
-type hostFields struct {
-	name, address, user string
-	port                int
-}
-
-func validateFields(name, address, user string, port *int) (hostFields, []gen.FieldError) {
-	var fields []gen.FieldError
-	f := hostFields{name: strings.TrimSpace(name), address: strings.TrimSpace(address), user: user, port: 22}
-	if f.name == "" || len(f.name) > 60 {
-		fields = append(fields, problem.Field("name", gen.InvalidFormat))
-	}
-	if !validAddress(f.address) {
-		fields = append(fields, problem.Field("address", gen.InvalidFormat))
-	}
-	if !userPattern.MatchString(user) {
-		fields = append(fields, problem.Field("login_user", gen.InvalidFormat))
-	}
-	if port != nil {
-		if *port < 1 || *port > 65535 {
-			fields = append(fields, problem.Field("port", gen.OutOfRange))
-		}
-		f.port = *port
-	}
-	return f, fields
-}
-
-// newKey makes or reads the key of a request and seals it.
-func (h *Handlers) newKey(id uuid.UUID, source gen.HostKeySource, pasted *string) (public string, sealed []byte, field []gen.FieldError, err error) {
-	var private []byte
-	switch source {
-	case "generate":
-		if pasted != nil && *pasted != "" {
-			return "", nil, []gen.FieldError{problem.Field("private_key", gen.InvalidFormat)}, nil
-		}
-		private, public, err = GenerateKey()
-		if err != nil {
-			return "", nil, nil, err
-		}
-	case "paste":
-		if pasted == nil || strings.TrimSpace(*pasted) == "" {
-			return "", nil, []gen.FieldError{problem.Field("private_key", gen.Required)}, nil
-		}
-		var perr error
-		private, public, perr = ParseKey(*pasted)
-		if perr != nil {
-			return "", nil, []gen.FieldError{problem.FieldWithDetail("private_key", gen.InvalidFormat, perr.Error())}, nil
-		}
-	default:
-		return "", nil, []gen.FieldError{problem.Field("key_source", gen.InvalidFormat)}, nil
-	}
-	sealed, err = Seal(h.masterKey, id, private)
-	return public, sealed, nil, err
-}
-
 func (h *Handlers) toHost(r sqlcgen.GetHostRow, last *gen.HostOperation) gen.Host {
 	out := gen.Host{
-		Id: r.ID, Name: r.Name, Connection: gen.HostConnection(r.Connection), Connected: h.Connected(r.ID),
-		ServiceVersion: r.ServiceVersion, Address: r.Address, LoginUser: r.LoginUser,
-		PublicKey: r.PublicKey, RunnerId: r.RunnerID, LastOperation: last, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+		Id: r.ID, Name: r.Name, Connected: h.Connected(r.ID), ServiceVersion: r.ServiceVersion, RunnerId: r.RunnerID, LastOperation: last, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 		HasLogin: r.HasLogin, LoginState: gen.HostLoginState(r.LoginState), LastSeenAt: r.LastSeenAt,
-	}
-	if r.Port != nil {
-		port := int(*r.Port)
-		out.Port = &port
-	}
-	if r.HostKey != nil {
-		if fp := Fingerprint(*r.HostKey); fp != "" {
-			out.HostKeyFingerprint = &fp
-		}
-	}
-	if r.PendingHostKey != nil {
-		if fp := Fingerprint(*r.PendingHostKey); fp != "" {
-			out.PendingHostKeyFingerprint = &fp
-		}
 	}
 	return out
 }
@@ -268,7 +179,7 @@ func toOperation(r sqlcgen.HostOperation) (gen.HostOperation, error) {
 	if r.Kind == "setup" && r.State == "succeeded" {
 		for _, st := range steps {
 			if st.Key == "sign-in" {
-				signIn := SignInFromMessage(st.Message)
+				signIn := ops.SignInFromMessage(st.Message)
 				op.SignIn = &signIn
 			}
 		}
@@ -338,62 +249,31 @@ func (h *Handlers) ListHosts(ctx context.Context, req gen.ListHostsRequestObject
 	return gen.ListHosts200JSONResponse{Items: items, NextCursor: next}, nil
 }
 
-// CreateHost adds a host: one with SSH data and a generated or pasted key, or one that gets a
-// command.
+// hostName is the name of a request without the space around it.
+func hostName(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || len(name) > 60 {
+		return "", problem.Invalid(problem.Field("name", gen.InvalidFormat))
+	}
+	return name, nil
+}
+
+// CreateHost adds a host. The command of the host then adds the machine.
 func (h *Handlers) CreateHost(ctx context.Context, req gen.CreateHostRequestObject) (gen.CreateHostResponseObject, error) {
 	if err := h.enabled(); err != nil {
 		return nil, err
 	}
-	b := req.Body
-	connection := gen.HostConnectionSsh
-	if b.Connection != nil {
-		connection = *b.Connection
+	name, err := hostName(req.Body.Name)
+	if err != nil {
+		return nil, err
 	}
 	id, err := uuid.NewV7()
 	if err != nil {
 		return nil, fmt.Errorf("make host id: %w", err)
 	}
-	var create func(q *sqlcgen.Queries) error
-	switch connection {
-	case gen.HostConnectionCommand:
-		name := strings.TrimSpace(b.Name)
-		fields := sshFields(b.Address, b.Port, b.LoginUser, b.KeySource, b.PrivateKey)
-		if name == "" || len(name) > 60 {
-			fields = append(fields, problem.Field("name", gen.InvalidFormat))
-		}
-		if len(fields) > 0 {
-			return nil, problem.Invalid(fields...)
-		}
-		create = func(q *sqlcgen.Queries) error {
-			return q.CreateCommandHost(ctx, sqlcgen.CreateCommandHostParams{ID: id, Name: name})
-		}
-	case gen.HostConnectionSsh:
-		f, fields := validateFields(b.Name, deref(b.Address), deref(b.LoginUser), b.Port)
-		var source gen.HostKeySource
-		if b.KeySource != nil {
-			source = *b.KeySource
-		}
-		public, sealed, keyFields, err := h.newKey(id, source, b.PrivateKey)
-		if err != nil {
-			return nil, fmt.Errorf("make host key: %w", err)
-		}
-		if fields = append(fields, keyFields...); len(fields) > 0 {
-			return nil, problem.Invalid(fields...)
-		}
-		create = func(q *sqlcgen.Queries) error {
-			port, version := int32(f.port), int32(KeyVersion) //nolint:gosec // Validated to 65535.
-			_, err := q.CreateHost(ctx, sqlcgen.CreateHostParams{
-				ID: id, Name: f.name, Address: &f.address, Port: &port, LoginUser: &f.user,
-				PublicKey: &public, PrivateKeyCiphertext: sealed, KeyVersion: &version,
-			})
-			return err
-		}
-	default:
-		return nil, problem.Invalid(problem.Field("connection", gen.InvalidFormat))
-	}
 	var out gen.Host
 	err = db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
-		if err := create(q); err != nil {
+		if err := q.CreateHost(ctx, sqlcgen.CreateHostParams{ID: id, Name: name}); err != nil {
 			if uniqueName(err) {
 				return problem.Invalid(problem.Field("name", gen.NotUnique))
 			}
@@ -409,27 +289,6 @@ func (h *Handlers) CreateHost(ctx context.Context, req gen.CreateHostRequestObje
 	return gen.CreateHost201JSONResponse(out), nil
 }
 
-// sshFields refuses the fields of SSH on a host that has none. A port of 22 is the default of the
-// contract, which a generated client may send by itself.
-func sshFields(address *string, port *int, user *string, source *gen.HostKeySource, key *string) []gen.FieldError {
-	var out []gen.FieldError
-	for _, f := range []struct {
-		name string
-		sent bool
-	}{
-		{"address", address != nil},
-		{"port", port != nil && *port != 22},
-		{"login_user", user != nil},
-		{"key_source", source != nil},
-		{"private_key", key != nil},
-	} {
-		if f.sent {
-			out = append(out, problem.Field(f.name, gen.InvalidFormat))
-		}
-	}
-	return out
-}
-
 // GetHost returns one host.
 func (h *Handlers) GetHost(ctx context.Context, req gen.GetHostRequestObject) (gen.GetHostResponseObject, error) {
 	if err := h.enabled(); err != nil {
@@ -442,42 +301,24 @@ func (h *Handlers) GetHost(ctx context.Context, req gen.GetHostRequestObject) (g
 	return gen.GetHost200JSONResponse(out), nil
 }
 
-// ReplaceHost changes a host.
+// ReplaceHost renames a host.
 func (h *Handlers) ReplaceHost(ctx context.Context, req gen.ReplaceHostRequestObject) (gen.ReplaceHostResponseObject, error) {
 	if err := h.enabled(); err != nil {
 		return nil, err
 	}
-	b := req.Body
+	name, err := hostName(req.Body.Name)
+	if err != nil {
+		return nil, err
+	}
 	var out gen.Host
-	err := db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
-		row, err := q.GetHost(ctx, req.HostId)
-		if db.IsNoRows(err) {
-			return problem.ErrNotFound
-		} else if err != nil {
-			return fmt.Errorf("get host: %w", err)
-		}
-		if row.Connection == string(gen.HostConnectionCommand) {
-			name := strings.TrimSpace(b.Name)
-			fields := sshFields(b.Address, b.Port, b.LoginUser, b.KeySource, b.PrivateKey)
-			if name == "" || len(name) > 60 {
-				fields = append(fields, problem.Field("name", gen.InvalidFormat))
+	err = db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
+		if err := q.RenameHost(ctx, sqlcgen.RenameHostParams{ID: req.HostId, Name: name}); err != nil {
+			if uniqueName(err) {
+				return problem.Invalid(problem.Field("name", gen.NotUnique))
 			}
-			if len(fields) > 0 {
-				return problem.Invalid(fields...)
-			}
-			err = q.RenameHost(ctx, sqlcgen.RenameHostParams{ID: req.HostId, Name: name})
-		} else {
-			err = h.replaceSSH(ctx, q, req.HostId, b)
+			return fmt.Errorf("rename host: %w", err)
 		}
-		var pe *problem.Error
-		switch {
-		case uniqueName(err):
-			return problem.Invalid(problem.Field("name", gen.NotUnique))
-		case errors.As(err, &pe):
-			return err
-		case err != nil:
-			return fmt.Errorf("update host: %w", err)
-		}
+		// An unknown host was not renamed and is not found here.
 		out, err = h.read(ctx, q, req.HostId)
 		return err
 	})
@@ -486,33 +327,6 @@ func (h *Handlers) ReplaceHost(ctx context.Context, req gen.ReplaceHostRequestOb
 	}
 	h.bus.Publish(events.Event{Kind: events.KindHost, ID: out.Id})
 	return gen.ReplaceHost200JSONResponse(out), nil
-}
-
-// replaceSSH changes the SSH data of a host.
-func (h *Handlers) replaceSSH(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, b *gen.HostUpdate) error {
-	f, fields := validateFields(b.Name, deref(b.Address), deref(b.LoginUser), b.Port)
-	var public string
-	var sealed []byte
-	if b.KeySource != nil {
-		var keyFields []gen.FieldError
-		var err error
-		public, sealed, keyFields, err = h.newKey(id, *b.KeySource, b.PrivateKey)
-		if err != nil {
-			return fmt.Errorf("make host key: %w", err)
-		}
-		fields = append(fields, keyFields...)
-	}
-	if len(fields) > 0 {
-		return problem.Invalid(fields...)
-	}
-	port, version := int32(f.port), int32(KeyVersion) //nolint:gosec // Validated to 65535.
-	if _, err := q.UpdateHost(ctx, sqlcgen.UpdateHostParams{ID: id, Name: f.name, Address: &f.address, Port: &port, LoginUser: &f.user}); err != nil {
-		return err
-	}
-	if sealed == nil {
-		return nil
-	}
-	return q.ReplaceHostKey(ctx, sqlcgen.ReplaceHostKeyParams{ID: id, PublicKey: &public, PrivateKeyCiphertext: sealed, KeyVersion: &version})
 }
 
 // DeleteHost removes the record of a host.
@@ -530,67 +344,6 @@ func (h *Handlers) DeleteHost(ctx context.Context, req gen.DeleteHostRequestObje
 	h.dropService(req.HostId, "the host was deleted")
 	h.bus.Publish(events.Event{Kind: events.KindHost, ID: req.HostId})
 	return gen.DeleteHost204Response{}, nil
-}
-
-// ConfirmHostKey pins the key the host showed, when the fingerprint is its one.
-func (h *Handlers) ConfirmHostKey(ctx context.Context, req gen.ConfirmHostKeyRequestObject) (gen.ConfirmHostKeyResponseObject, error) {
-	if err := h.enabled(); err != nil {
-		return nil, err
-	}
-	var out gen.Host
-	err := db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
-		row, err := q.GetHost(ctx, req.HostId)
-		if db.IsNoRows(err) {
-			return problem.ErrNotFound
-		}
-		if err != nil {
-			return fmt.Errorf("get host: %w", err)
-		}
-		if row.Connection == string(gen.HostConnectionCommand) {
-			return problem.InvalidState("A host that was added with its command has no host key")
-		}
-		if row.PendingHostKey == nil {
-			return problem.InvalidState("The host showed no key to confirm: run a check first")
-		}
-		if Fingerprint(*row.PendingHostKey) != strings.TrimSpace(req.Body.Fingerprint) {
-			return problem.Conflict("The fingerprint is not the one of the key the host showed: run the check again")
-		}
-		// Pin exactly the key whose fingerprint the person confirmed.
-		if _, err := q.PinHostKey(ctx, sqlcgen.PinHostKeyParams{ID: req.HostId, PendingHostKey: *row.PendingHostKey}); db.IsNoRows(err) {
-			return problem.Conflict("The host showed another key meanwhile: run the check again")
-		} else if err != nil {
-			return fmt.Errorf("pin host key: %w", err)
-		}
-		out, err = h.read(ctx, q, req.HostId)
-		return err
-	})
-	if err != nil {
-		return nil, err
-	}
-	h.bus.Publish(events.Event{Kind: events.KindHost, ID: out.Id})
-	return gen.ConfirmHostKey200JSONResponse(out), nil
-}
-
-// ForgetHostKey removes the pinned host key.
-func (h *Handlers) ForgetHostKey(ctx context.Context, req gen.ForgetHostKeyRequestObject) (gen.ForgetHostKeyResponseObject, error) {
-	if err := h.enabled(); err != nil {
-		return nil, err
-	}
-	q := sqlcgen.New(h.pool)
-	if row, err := q.GetHost(ctx, req.HostId); err == nil && row.Connection == string(gen.HostConnectionCommand) {
-		return nil, problem.InvalidState("A host that was added with its command has no host key")
-	}
-	if _, err := q.ForgetHostKey(ctx, req.HostId); db.IsNoRows(err) {
-		return nil, problem.ErrNotFound
-	} else if err != nil {
-		return nil, fmt.Errorf("forget host key: %w", err)
-	}
-	out, err := h.read(ctx, q, req.HostId)
-	if err != nil {
-		return nil, err
-	}
-	h.bus.Publish(events.Event{Kind: events.KindHost, ID: out.Id})
-	return gen.ForgetHostKey200JSONResponse(out), nil
 }
 
 // GetHostOperation returns one operation.
@@ -647,33 +400,15 @@ func (h *Handlers) StartHostOperation(ctx context.Context, req gen.StartHostOper
 func (h *Handlers) start(ctx context.Context, hostID uuid.UUID, kind gen.HostOperationKind, form *gen.HostSetup) (gen.HostOperation, error) {
 	var none gen.HostOperation
 	q := sqlcgen.New(h.pool)
-	secret, err := q.GetHostSecret(ctx, hostID)
+	row, err := q.GetHost(ctx, hostID)
 	if db.IsNoRows(err) {
 		return none, problem.ErrNotFound
 	}
 	if err != nil {
-		return none, fmt.Errorf("get host secret: %w", err)
+		return none, fmt.Errorf("get host: %w", err)
 	}
-	service := onService(secret.Connection, kind)
-	var target Target
-	if service {
-		if err := h.checkOnService(secret.Connection, hostID, kind); err != nil {
-			return none, err
-		}
-	} else {
-		private, err := Open(h.masterKey, hostID, secret.PrivateKeyCiphertext)
-		if err != nil {
-			h.logger.Error("open host key", slog.String("host_id", hostID.String()), slog.Any("error", err))
-			return none, problem.Conflict("The stored key of this host does not open with the master key: replace the key of the host")
-		}
-		signer, err := Signer(private)
-		if err != nil {
-			return none, fmt.Errorf("read host key: %w", err)
-		}
-		target = Target{
-			Dial:  DialConfig{Address: deref(secret.Address), Port: int(derefPort(secret.Port)), User: deref(secret.LoginUser), Signer: signer, Pinned: deref(secret.HostKey)},
-			Store: offerStore{pool: h.pool, hostID: hostID},
-		}
+	if !h.Connected(hostID) {
+		return none, problem.Conflict(msgNotConnected)
 	}
 	var startedBy *uuid.UUID
 	if u, ok := auth.UserFrom(ctx); ok && u.ID != uuid.Nil {
@@ -685,25 +420,21 @@ func (h *Handlers) start(ctx context.Context, hostID uuid.UUID, kind gen.HostOpe
 			return none, err
 		}
 	}
-	row, err := q.GetHost(ctx, hostID)
-	if err != nil {
-		return none, fmt.Errorf("get host: %w", err)
-	}
-	// The form with the logins lives in memory, in the steps or in the frame, and nowhere else.
+	// The form with the logins lives in memory, in the frame, and nowhere else.
 	var body *gen.HostSetup
 	var login *HostLogin
 	switch kind {
 	case gen.HostOperationKindSetup:
 		copied := *form
 		if copied.RunnerName == nil {
-			copied.RunnerName = &secret.Name
+			copied.RunnerName = &row.Name
 		}
 		body = &copied
 	case gen.HostOperationKindLogins:
 		if row.LoginState == string(gen.HostLoginStateNone) {
 			return none, problem.Conflict("windkraft has written no login to this host: set it up first")
 		}
-	case gen.HostOperationKindCheck, gen.HostOperationKindUpdate, gen.HostOperationKindRemove, gen.HostOperationKindMove:
+	case gen.HostOperationKindCheck, gen.HostOperationKindUpdate, gen.HostOperationKindRemove:
 	}
 	if kind == gen.HostOperationKindSetup || kind == gen.HostOperationKindLogins || (kind == gen.HostOperationKindUpdate && row.LoginState == string(gen.HostLoginStateOutdated)) {
 		of, err := h.loginOf(ctx, row)
@@ -716,48 +447,12 @@ func (h *Handlers) start(ctx context.Context, hostID uuid.UUID, kind gen.HostOpe
 	if kind == gen.HostOperationKindCheck || kind == gen.HostOperationKindLogins {
 		timeout = operationTimeout
 	}
-	var run func(ctx context.Context, save func([]gen.HostStep)) bool
-	var pending []gen.HostStep
-	if service {
-		frame := hostwire.HostOperation{Kind: string(kind), Setup: body}
-		if login != nil {
-			frame.Login = &hostwire.HostLogin{Login: login.Login, Version: login.Version, Installed: login.Installed}
-		}
-		if kind == gen.HostOperationKindMove {
-			frame.PublicKey = deref(secret.PublicKey)
-		}
-		var conn *serviceConn
-		pending = Pending(h.serviceSteps(hostID, &conn))
-		op := serviceOperation{hostID: hostID, kind: kind, frame: frame}
-		run = func(ctx context.Context, save func([]gen.HostStep)) bool {
-			var last []gen.HostStep
-			keep := func(l []gen.HostStep) {
-				last = l
-				save(l)
-			}
-			ok := h.runOnService(ctx, op, keep)
-			if kind == gen.HostOperationKindMove {
-				ok = h.finishMove(ctx, hostID, ok, last, keep)
-			}
-			return ok
-		}
-	} else {
-		steps, err := h.sshSteps(target, hostID, kind, body, login)
-		if err != nil {
-			return none, fmt.Errorf("build %s steps: %w", kind, err)
-		}
-		pending = Pending(steps)
-		run = func(ctx context.Context, save func([]gen.HostStep)) bool {
-			sess := &Session{}
-			defer func() {
-				if sess.Remote != nil {
-					_ = sess.Remote.Close()
-				}
-			}()
-			return Run(ctx, steps, sess, h.now, save)
-		}
+	frame := hostwire.HostOperation{Kind: string(kind), Setup: body}
+	if login != nil {
+		frame.Login = &hostwire.HostLogin{Login: login.Login, Version: login.Version, Installed: login.Installed}
 	}
-	initial, err := json.Marshal(pending)
+	var conn *serviceConn
+	initial, err := json.Marshal(Pending(h.serviceSteps(hostID, &conn)))
 	if err != nil {
 		return none, fmt.Errorf("encode steps: %w", err)
 	}
@@ -777,31 +472,12 @@ func (h *Handlers) start(ctx context.Context, hostID uuid.UUID, kind gen.HostOpe
 		return none, err
 	}
 	h.bus.Publish(events.Event{Kind: events.KindHost, ID: hostID})
+	run := func(ctx context.Context, save func([]gen.HostStep)) bool {
+		return h.runOnService(ctx, serviceOperation{hostID: hostID, kind: kind, frame: frame}, save)
+	}
 	h.wg.Add(1)
 	go h.execute(opID, hostID, run, timeout) //nolint:contextcheck // The operation outlives the request and ends with h.ctx.
 	return out, nil
-}
-
-// sshSteps builds the steps of an operation over SSH.
-func (h *Handlers) sshSteps(t Target, hostID uuid.UUID, kind gen.HostOperationKind, body *gen.HostSetup, login *HostLogin) ([]Step, error) {
-	switch kind {
-	case gen.HostOperationKindCheck:
-		steps := CheckSteps(t)
-		if h.setup != nil {
-			steps = append(steps, h.setup.LoginCheckStep(hostID))
-		}
-		return steps, nil
-	case gen.HostOperationKindSetup:
-		return h.setup.Steps(t.Ops(), hostID, *body, *login)
-	case gen.HostOperationKindUpdate:
-		return h.setup.UpdateSteps(t.Ops(), hostID, login)
-	case gen.HostOperationKindLogins:
-		return h.setup.LoginSteps(t.Ops(), hostID, *login)
-	case gen.HostOperationKindRemove:
-		return h.setup.RemoveSteps(t.Ops(), hostID)
-	case gen.HostOperationKindMove:
-	}
-	return nil, fmt.Errorf("no steps for %s", kind)
 }
 
 // checkSetUpHere refuses an update or a remove on a host that this server did not set up. A
@@ -836,20 +512,6 @@ func (h *Handlers) checkSetUpHere(ctx context.Context, q *sqlcgen.Queries, hostI
 	return engine.CheckNotOnlyRunner(ctx, q, *id)
 }
 
-func deref(s *string) string {
-	if s == nil {
-		return ""
-	}
-	return *s
-}
-
-func derefPort(p *int32) int32 {
-	if p == nil {
-		return 0
-	}
-	return *p
-}
-
 // execute runs the steps of an operation and keeps its row current.
 func (h *Handlers) execute(opID, hostID uuid.UUID, run func(context.Context, func([]gen.HostStep)) bool, timeout time.Duration) {
 	defer h.wg.Done()
@@ -882,14 +544,4 @@ func (h *Handlers) execute(opID, hostID uuid.UUID, run func(context.Context, fun
 		state = "failed"
 	}
 	save(state, last, &end)
-}
-
-// offerStore saves the key a host showed while none was pinned.
-type offerStore struct {
-	pool   *pgxpool.Pool
-	hostID uuid.UUID
-}
-
-func (o offerStore) Offer(ctx context.Context, key string) error {
-	return sqlcgen.New(o.pool).SetPendingHostKey(ctx, sqlcgen.SetPendingHostKeyParams{ID: o.hostID, PendingHostKey: &key})
 }

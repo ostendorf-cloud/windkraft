@@ -57,7 +57,7 @@ func (s *Setup) UpdateSteps(t ops.Target, hostID uuid.UUID, login *ops.HostLogin
 		st.sync.gitOnly = true
 		st.useStore(*login)
 	}
-	steps := ops.CheckSteps(t)
+	steps := ops.CheckSteps()
 	steps = append(steps,
 		st.guardStep(true),
 		st.step("installed", st.installedCheck, nil),

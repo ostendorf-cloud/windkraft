@@ -22,12 +22,8 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 )
 
-const (
-	// MaxPrivateKey is the most bytes of a private key the API takes.
-	MaxPrivateKey = 8000
-	// maxSetupFile is the most bytes the client reads from a setup file.
-	maxSetupFile = 1 << 20
-)
+// maxSetupFile is the most bytes the client reads from a setup file.
+const maxSetupFile = 1 << 20
 
 func hostPath(id uuid.UUID) string { return "/hosts/" + id.String() }
 
@@ -96,15 +92,14 @@ func (c *Client) FindHost(ctx context.Context, ref string) (gen.Host, error) {
 	return gen.Host{}, fmt.Errorf("no host named %q", ref)
 }
 
-// CreateHost adds a host. The answer holds the public key, never the private one.
+// CreateHost adds a host. CreateHostCommand then gives the command that adds its machine.
 func (c *Client) CreateHost(ctx context.Context, in gen.HostCreate) (gen.Host, error) {
 	var out gen.Host
 	err := c.do(ctx, http.MethodPost, "/hosts", nil, in, &out)
 	return out, err
 }
 
-// ReplaceHost writes the whole host. A field the body leaves out is reset, except the key: without
-// key_source it stays. Change a host with ChangeHost.
+// ReplaceHost renames a host.
 func (c *Client) ReplaceHost(ctx context.Context, id uuid.UUID, in gen.HostUpdate) (gen.Host, error) {
 	var out gen.Host
 	err := c.do(ctx, http.MethodPut, hostPath(id), nil, in, &out)
@@ -121,47 +116,6 @@ func (c *Client) DeleteHost(ctx context.Context, id uuid.UUID) error {
 func (c *Client) CreateHostCommand(ctx context.Context, id uuid.UUID) (gen.HostCommand, error) {
 	var out gen.HostCommand
 	err := c.do(ctx, http.MethodPost, hostPath(id)+"/command", nil, nil, &out)
-	return out, err
-}
-
-// HostUpdateOf copies the fields of a read host that a write takes. It sets no key_source and no
-// private_key, so the key stays.
-func HostUpdateOf(h gen.Host) gen.HostUpdate {
-	return gen.HostUpdate{Name: h.Name, Address: h.Address, Port: h.Port, LoginUser: h.LoginUser}
-}
-
-// ChangeHost reads a host, lets change edit what the API takes, and writes the whole object back. The
-// API has no change of single fields, so a change made in the web app between the read and the write
-// is lost.
-func (c *Client) ChangeHost(ctx context.Context, ref string, change func(*gen.HostUpdate) error) (gen.Host, error) {
-	found, err := c.FindHost(ctx, ref)
-	if err != nil {
-		return gen.Host{}, err
-	}
-	// The list may be a little older than the host: read it again before the write.
-	h, err := c.GetHost(ctx, found.Id)
-	if err != nil {
-		return gen.Host{}, err
-	}
-	in := HostUpdateOf(h)
-	if err := change(&in); err != nil {
-		return gen.Host{}, err
-	}
-	return c.ReplaceHost(ctx, h.Id, in)
-}
-
-// ConfirmHostKey pins the key the host showed. The server pins it only when the fingerprint is the one
-// it holds.
-func (c *Client) ConfirmHostKey(ctx context.Context, id uuid.UUID, fingerprint string) (gen.Host, error) {
-	var out gen.Host
-	err := c.do(ctx, http.MethodPost, hostPath(id)+"/host-key", nil, gen.HostKeyConfirm{Fingerprint: fingerprint}, &out)
-	return out, err
-}
-
-// ForgetHostKey removes the pinned and the shown host key.
-func (c *Client) ForgetHostKey(ctx context.Context, id uuid.UUID) (gen.Host, error) {
-	var out gen.Host
-	err := c.do(ctx, http.MethodDelete, hostPath(id)+"/host-key", nil, nil, &out)
 	return out, err
 }
 
@@ -220,19 +174,6 @@ func (c *Client) WaitHostOperation(ctx context.Context, hostID, opID uuid.UUID, 
 		case <-time.After(every):
 		}
 	}
-}
-
-// ReadPrivateKeyFile reads the private key of a host from a file. It refuses an empty file and a file
-// over MaxPrivateKey bytes. An error names the file and never the content.
-func ReadPrivateKeyFile(path string) (string, error) {
-	data, err := readLimited(path, MaxPrivateKey)
-	if err != nil {
-		return "", fmt.Errorf("the private key file %s: %w", path, err)
-	}
-	if len(bytes.TrimSpace(data)) == 0 {
-		return "", fmt.Errorf("the private key file %s is empty", path)
-	}
-	return string(data), nil
 }
 
 // readLimited reads a file of at most limit bytes. The error says why and never holds the content.

@@ -134,18 +134,6 @@ func (c *container) hostKeys(t *testing.T) []ssh.PublicKey {
 	return out
 }
 
-// fingerprints are the fingerprints ssh-keygen prints for the host keys in the container.
-func (c *container) fingerprints(t *testing.T) []string {
-	t.Helper()
-	var out []string
-	for line := range strings.SplitSeq(c.shell(t, `for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done`), "\n") {
-		if f := strings.Fields(line); len(f) > 1 {
-			out = append(out, f[1])
-		}
-	}
-	return out
-}
-
 // dial logs in as the login user with the key of the test. It tries until the host has booted: sshd
 // refuses a user that is not root before that.
 func (c *container) dial(t *testing.T, signer ssh.Signer) *ssh.Client {
@@ -195,6 +183,28 @@ func (c *container) tryDial(t *testing.T, signer ssh.Signer) (*ssh.Client, error
 	}
 	_ = raw.SetDeadline(time.Time{})
 	return ssh.NewClient(conn, chans, reqs), nil
+}
+
+// passwordLogin logs in over SSH as the login user with a password, and reports why it cannot.
+func (c *container) passwordLogin(t *testing.T, password string) error {
+	t.Helper()
+	keys := c.hostKeys(t)
+	conf := &ssh.ClientConfig{
+		User: loginUser, Auth: []ssh.AuthMethod{ssh.Password(password)}, Timeout: 10 * time.Second,
+		HostKeyCallback: func(_ string, _ net.Addr, got ssh.PublicKey) error {
+			for _, k := range keys {
+				if string(k.Marshal()) == string(got.Marshal()) {
+					return nil
+				}
+			}
+			return fmt.Errorf("unknown host key %s", ssh.FingerprintSHA256(got))
+		},
+	}
+	client, err := ssh.Dial("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(c.port)), conf)
+	if err != nil {
+		return err
+	}
+	return client.Close()
 }
 
 // forward connects every connection of the listener inside the container to target.

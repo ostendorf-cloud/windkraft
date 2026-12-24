@@ -24,11 +24,6 @@ func init() {
 	hostPoll = 2 * time.Millisecond
 }
 
-const (
-	privateKeyText = "-----BEGIN OPENSSH PRIVATE KEY-----\nTHE-PRIVATE-KEY-BODY\n-----END OPENSSH PRIVATE KEY-----\n"
-	publicKeyText  = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPublic windkraft"
-)
-
 var (
 	buildHostID = uuid.MustParse("0192f0a0-0000-7000-8000-0000000000f1")
 	otherHostID = uuid.MustParse("0192f0a0-0000-7000-8000-0000000000f2")
@@ -46,19 +41,13 @@ type hostsAPI struct {
 	final  gen.HostOperationState
 	signIn []gen.HostSignIn
 	reads  int
-	// pendingAfter is set on the host when the operation ends.
-	pendingAfter string
 	// bodies maps "METHOD path" to the last body.
 	bodies map[string]string
 	f      *fakeServer
 }
 
 func fakeHost(id uuid.UUID, name string) gen.Host {
-	fp, address, port, user, key := "SHA256:pinnedfingerprint", "build.example.com", 2222, "admin", publicKeyText
-	return gen.Host{
-		Id: id, Name: name, Connection: gen.HostConnectionSsh, Address: &address, Port: &port, LoginUser: &user, PublicKey: &key, HostKeyFingerprint: &fp,
-		CreatedAt: checkedOld, UpdatedAt: checkedOld,
-	}
+	return gen.Host{Id: id, Name: name, CreatedAt: checkedOld, UpdatedAt: checkedOld}
 }
 
 func newHostsAPI(t *testing.T) (*hostsAPI, map[string]string) {
@@ -123,13 +112,6 @@ func (h *hostsAPI) answer(w http.ResponseWriter, req *http.Request) bool {
 			var in gen.HostCreate
 			_ = json.Unmarshal([]byte(h.f.lastBody()), &in)
 			created := fakeHost(uuid.New(), in.Name)
-			created.Address, created.LoginUser, created.HostKeyFingerprint = in.Address, in.LoginUser, nil
-			if in.Port != nil {
-				created.Port = in.Port
-			}
-			if in.Connection != nil && *in.Connection == gen.HostConnectionCommand {
-				created.Connection, created.Port, created.PublicKey = gen.HostConnectionCommand, nil, nil
-			}
 			reply(201, created)
 		}
 		return true
@@ -150,21 +132,10 @@ func (h *hostsAPI) answer(w http.ResponseWriter, req *http.Request) bool {
 	case action == "" && req.Method == http.MethodPut:
 		var in gen.HostUpdate
 		_ = json.Unmarshal([]byte(h.f.lastBody()), &in)
-		host.Name, host.Address, host.LoginUser = in.Name, in.Address, in.LoginUser
-		if in.Port != nil {
-			host.Port = in.Port
-		}
+		host.Name = in.Name
 		reply(200, *host)
 	case action == "" && req.Method == http.MethodDelete:
 		w.WriteHeader(http.StatusNoContent)
-	case action == "host-key" && req.Method == http.MethodPost:
-		var in gen.HostKeyConfirm
-		_ = json.Unmarshal([]byte(h.f.lastBody()), &in)
-		host.HostKeyFingerprint, host.PendingHostKeyFingerprint = &in.Fingerprint, nil
-		reply(200, *host)
-	case action == "host-key" && req.Method == http.MethodDelete:
-		host.HostKeyFingerprint, host.PendingHostKeyFingerprint = nil, nil
-		reply(200, *host)
 	case action == "operations" && req.Method == http.MethodPost:
 		h.reads = 0
 		var in gen.HostOperationStart
@@ -180,9 +151,6 @@ func (h *hostsAPI) answer(w http.ResponseWriter, req *http.Request) bool {
 		}
 		op := h.operation()
 		h.reads++
-		if op.State != gen.HostOperationStateRunning && h.pendingAfter != "" {
-			host.PendingHostKeyFingerprint, host.HostKeyFingerprint = &h.pendingAfter, nil
-		}
 		reply(200, op)
 	default:
 		return false
@@ -206,9 +174,9 @@ func writeFile(t *testing.T, name, content string) string {
 func TestHostsListKeepsALongNameInItsRow(t *testing.T) {
 	t.Parallel()
 	api, env := newHostsAPI(t)
+	seen := checkedOld
 	api.hosts[0].Name = longName
-	pending := "SHA256:waiting"
-	api.hosts[1].HostKeyFingerprint, api.hosts[1].PendingHostKeyFingerprint = nil, &pending
+	api.hosts[0].Connected, api.hosts[0].LastSeenAt = true, &seen
 	runnerRef := runnerID
 	api.hosts[0].RunnerId = &runnerRef
 	ended := checkedOld.Add(time.Minute)
@@ -221,22 +189,27 @@ func TestHostsListKeepsALongNameInItsRow(t *testing.T) {
 	if len(lines) != 3 || strings.ContainsRune(res.out, 0x1b) {
 		t.Fatalf("a row broke or an escape got through:\n%q", res.out)
 	}
-	for _, want := range []string{"HOST KEY", "RUNNER", "LAST OPERATION"} {
+	for _, want := range []string{"CONNECTION", "RUNNER", "LAST OPERATION"} {
 		if !strings.Contains(lines[0], want) {
 			t.Errorf("header lacks %s: %s", want, lines[0])
 		}
 	}
-	for _, want := range []string{buildHostID.String(), "that-goes-on-and-on", "build.example.com:2222", "admin", "pinned SHA256:pinnedfingerprint", runnerRef.String(), "check succeeded 2026-12-21T09:01:00Z"} {
+	for _, gone := range []string{"ADDRESS", "USER", "HOST KEY"} {
+		if strings.Contains(lines[0], gone) {
+			t.Errorf("header has %s: %s", gone, lines[0])
+		}
+	}
+	for _, want := range []string{buildHostID.String(), "that-goes-on-and-on", " connected", runnerRef.String(), "check succeeded 2026-12-21T09:01:00Z"} {
 		if !strings.Contains(lines[1], want) {
 			t.Errorf("row 1 lacks %q: %s", want, lines[1])
 		}
 	}
-	if !strings.Contains(lines[2], "waits for confirmation SHA256:waiting") || !strings.Contains(lines[2], " -") {
+	if !strings.Contains(lines[2], "never connected") || !strings.Contains(lines[2], " -") {
 		t.Errorf("row 2: %s", lines[2])
 	}
-	api.hosts[1].PendingHostKeyFingerprint = nil
-	if res := run(t, env, "", "hosts", "list"); !strings.Contains(res.out, "none") {
-		t.Errorf("a host without a key does not say none: %s", res.out)
+	api.hosts[1].LastSeenAt = &seen
+	if res := run(t, env, "", "hosts", "list"); !strings.Contains(res.out, "not connected since 2026-12-21T09:00:00Z") {
+		t.Errorf("a host that is gone does not say since when: %s", res.out)
 	}
 	var got []gen.Host
 	if res := run(t, env, "", "hosts", "list", "-o", "json"); json.Unmarshal([]byte(res.out), &got) != nil || len(got) != 2 {
@@ -244,20 +217,27 @@ func TestHostsListKeepsALongNameInItsRow(t *testing.T) {
 	}
 }
 
-func TestHostsShowHasThePublicKeyAndTheSteps(t *testing.T) {
+func TestHostsShowHasTheConnectionAndTheSteps(t *testing.T) {
 	t.Parallel()
 	api, env := newHostsAPI(t)
+	seen, serviceVersion := checkedOld, "1.2.3"
+	api.hosts[0].Connected, api.hosts[0].LastSeenAt, api.hosts[0].ServiceVersion = true, &seen, &serviceVersion
 	api.hosts[0].LastOperation = &gen.HostOperation{
 		Kind: gen.HostOperationKindCheck, State: gen.HostOperationStateFailed, StartedAt: checkedOld,
-		Steps: []gen.HostStep{step("connect", gen.HostStepStateSucceeded, "connected"), step("os", gen.HostStepStateFailed, "Debian 11\nis too old")},
+		Steps: []gen.HostStep{step("connect", gen.HostStepStateSucceeded, "the machine"), step("os", gen.HostStepStateFailed, "Debian 11\nis too old")},
 	}
 	res := run(t, env, "", "hosts", "show", "build-01")
 	if res.code != 0 {
 		t.Fatalf("code %d: %s", res.code, res.errOut)
 	}
-	for _, want := range []string{publicKeyText, "connect", "succeeded", "Debian 11 is too old", "pinned SHA256:pinnedfingerprint", "STEP"} {
+	for _, want := range []string{"1.2.3", "connected", "Debian 11 is too old", "STEP"} {
 		if !strings.Contains(res.out, want) {
 			t.Errorf("output lacks %q:\n%s", want, res.out)
+		}
+	}
+	for _, gone := range []string{"address", "login user", "host key", "public key"} {
+		if strings.Contains(res.out, gone) {
+			t.Errorf("output has %q:\n%s", gone, res.out)
 		}
 	}
 	if res := run(t, env, "", "hosts", "show", "nobody"); res.code != 1 || !strings.Contains(res.errOut, `no host named "nobody"`) {
@@ -269,183 +249,67 @@ func TestHostsShowHasThePublicKeyAndTheSteps(t *testing.T) {
 	}
 }
 
-func TestHostsCreateWithAKeyFileNeverPrintsTheKey(t *testing.T) {
+func TestHostsCreatePrintsTheCommand(t *testing.T) {
 	t.Parallel()
 	api, env := newHostsAPI(t)
-	keyFile := writeFile(t, "key", privateKeyText)
-	args := []string{"hosts", "create", "--name", "new", "--address", "10.0.0.7", "--user", "root", "--private-key-file", keyFile}
-	res := run(t, env, "", args...)
-	if res.code != 0 {
-		t.Fatalf("code %d: %s", res.code, res.errOut)
-	}
-	var sent gen.HostCreate
-	if err := json.Unmarshal([]byte(api.body("POST /v1/hosts")), &sent); err != nil || *sent.KeySource != gen.Paste || sent.PrivateKey == nil || *sent.PrivateKey != privateKeyText {
-		t.Fatalf("body = %s, %v", api.body("POST /v1/hosts"), err)
-	}
-	if sent.Port == nil || *sent.Port != 22 || sent.Name != "new" || *sent.LoginUser != "root" {
-		t.Errorf("body = %+v", sent)
-	}
-	asJSON := run(t, env, "", append(args, "-o", "json")...)
-	// A 409 and a bad file print no key either.
-	api.mu.Lock()
-	api.conflict = true
-	api.mu.Unlock()
-	refused := run(t, env, "", args...)
-	for name, r := range map[string]result{"text": res, "json": asJSON, "conflict": refused} {
-		if strings.Contains(r.out+r.errOut, "THE-PRIVATE-KEY-BODY") {
-			t.Errorf("%s: the private key was printed:\n%s%s", name, r.out, r.errOut)
-		}
-	}
-	if refused.code != 1 || !strings.Contains(refused.errOut, "WINDKRAFT_HOSTS_SECRET") {
-		t.Errorf("409: %d %q", refused.code, refused.errOut)
-	}
-	var h gen.Host
-	if json.Unmarshal([]byte(asJSON.out), &h) != nil || h.Name != "new" {
-		t.Errorf("json = %s", asJSON.out)
-	}
-}
-
-func TestHostsCreateGenerateKeyPrintsThePublicKey(t *testing.T) {
-	t.Parallel()
-	api, env := newHostsAPI(t)
-	res := run(t, env, "", "hosts", "create", "--name", "new", "--address", "10.0.0.7", "--port", "2200", "--user", "admin", "--generate-key")
-	if res.code != 0 {
-		t.Fatalf("code %d: %s", res.code, res.errOut)
-	}
-	for _, want := range []string{publicKeyText, "authorized_keys", "hosts operation"} {
-		if !strings.Contains(res.out, want) {
-			t.Errorf("output lacks %q:\n%s", want, res.out)
-		}
-	}
-	var sent map[string]any
-	_ = json.Unmarshal([]byte(api.body("POST /v1/hosts")), &sent)
-	if sent["key_source"] != "generate" || sent["port"] != float64(2200) {
-		t.Errorf("body = %v", sent)
-	}
-	if _, ok := sent["private_key"]; ok {
-		t.Errorf("a generated key sends a private key: %v", sent)
-	}
-}
-
-func TestHostsCreateRefusesWrongFlags(t *testing.T) {
-	t.Parallel()
-	_, env := newHostsAPI(t)
-	key := writeFile(t, "key", privateKeyText)
-	base := []string{"hosts", "create", "--name", "n", "--address", "a", "--user", "u"}
-	for name, args := range map[string][]string{
-		"no key source": base,
-		"both":          append(append([]string{}, base...), "--generate-key", "--private-key-file", key),
-		"no name":       {"hosts", "create", "--address", "a", "--user", "u", "--generate-key"},
-		"bad port":      append(append([]string{}, base...), "--generate-key", "--port", "70000"),
-		"empty file":    append(append([]string{}, base...), "--private-key-file", writeFile(t, "empty", "\n")),
-		"missing file":  append(append([]string{}, base...), "--private-key-file", filepath.Join(t.TempDir(), "none")),
-	} {
-		if res := run(t, env, "", args...); res.code != 2 {
-			t.Errorf("%s: code %d, %s", name, res.code, res.errOut)
-		}
-	}
-}
-
-func TestHostsListAndShowACommandHost(t *testing.T) {
-	t.Parallel()
-	api, env := newHostsAPI(t)
-	seen, serviceVersion := checkedOld, "1.2.3"
-	api.hosts = []gen.Host{
-		{Id: buildHostID, Name: longName, Connection: gen.HostConnectionCommand, Connected: true, LastSeenAt: &seen, ServiceVersion: &serviceVersion},
-		{Id: otherHostID, Name: "waiting", Connection: gen.HostConnectionCommand},
-	}
-	res := run(t, env, "", "hosts", "list")
-	if res.code != 0 {
-		t.Fatalf("code %d: %s", res.code, res.errOut)
-	}
-	lines := strings.Split(strings.TrimRight(res.out, "\n"), "\n")
-	if len(lines) != 3 || !strings.Contains(lines[1], "command, connected") || !strings.Contains(lines[2], "command, waits for the machine") {
-		t.Errorf("list = %q", res.out)
-	}
-	res = run(t, env, "", "hosts", "show", buildHostID.String())
-	if res.code != 0 || !strings.Contains(res.out, "1.2.3") || !strings.Contains(res.out, "command, connected") {
-		t.Errorf("show: %d %s %s", res.code, res.out, res.errOut)
-	}
-}
-
-func TestHostsCreateWithCommandPrintsTheCommand(t *testing.T) {
-	t.Parallel()
-	api, env := newHostsAPI(t)
-	res := run(t, env, "", "hosts", "create", "--name", "pc", "--command")
+	res := run(t, env, "", "hosts", "create", "--name", "pc")
 	if res.code != 0 || !strings.Contains(res.out, "sudo sh -s -- --token wke_example") {
 		t.Errorf("create: %d %s %s", res.code, res.out, res.errOut)
 	}
-	if got := api.body("POST /v1/hosts"); got != `{"connection":"command","name":"pc"}` {
+	if got := api.body("POST /v1/hosts"); got != `{"name":"pc"}` {
 		t.Errorf("body = %s", got)
 	}
 	res = run(t, env, "", "hosts", "command", "build-01")
 	if res.code != 0 || !strings.Contains(res.out, "wke_example") {
 		t.Errorf("command: %d %s %s", res.code, res.out, res.errOut)
 	}
+	if res := run(t, env, "", "hosts", "create"); res.code != 2 {
+		t.Errorf("create without a name: %d", res.code)
+	}
+	api.mu.Lock()
+	api.conflict = true
+	api.mu.Unlock()
+	if res := run(t, env, "", "hosts", "create", "--name", "pc"); res.code != 1 || !strings.Contains(res.errOut, "WINDKRAFT_HOSTS_SECRET") {
+		t.Errorf("409: %d %q", res.code, res.errOut)
+	}
 }
 
-func TestHostsCreateWithCommandRefusesTheFlagsOfSSH(t *testing.T) {
+func TestHostsRefuseWhatOnlySSHUsed(t *testing.T) {
 	t.Parallel()
 	api, env := newHostsAPI(t)
-	for _, args := range [][]string{
-		{"--address", "a"}, {"--user", "u"}, {"--port", "22"}, {"--generate-key"}, {"--private-key-file", "k"},
-	} {
-		res := run(t, env, "", append([]string{"hosts", "create", "--name", "pc", "--command"}, args...)...)
-		if res.code != 2 {
-			t.Errorf("%v: code %d, %s", args, res.code, res.errOut)
+	var args [][]string
+	for _, flag := range [][]string{{"--command"}, {"--address", "x"}, {"--user", "u"}, {"--port", "22"}, {"--generate-key"}, {"--private-key-file", "k"}} {
+		args = append(args, append([]string{"hosts", "create", "--name", "pc"}, flag...))
+	}
+	for _, flag := range [][]string{{"--address", "x"}, {"--user", "u"}, {"--port", "22"}, {"--private-key-file", "k"}} {
+		args = append(args, append([]string{"hosts", "update", "build-01", "--name", "pc"}, flag...))
+	}
+	args = append(args,
+		[]string{"hosts", "confirm-key", "build-01", "--fingerprint", "SHA256:x"},
+		[]string{"hosts", "forget-key", "build-01"},
+		[]string{"hosts", "operation", "build-01", "move"},
+	)
+	for _, a := range args {
+		if res := run(t, env, "", a...); res.code != 2 {
+			t.Errorf("%v: code %d, %s", a, res.code, res.errOut)
 		}
 	}
-	if got := api.body("POST /v1/hosts"); got != "" {
-		t.Errorf("a request was sent: %s", got)
+	if n := api.f.count(); n != 0 {
+		t.Errorf("a refused command sent %d requests", n)
 	}
 }
 
-func TestHostsUpdateSendsTheOldPortAndNoKey(t *testing.T) {
+func TestHostsUpdateRenamesAndDeleteRemoves(t *testing.T) {
 	t.Parallel()
 	api, env := newHostsAPI(t)
-	res := run(t, env, "", "hosts", "update", "build-01", "--address", "10.0.0.9")
-	if res.code != 0 {
-		t.Fatalf("code %d: %s", res.code, res.errOut)
+	if res := run(t, env, "", "hosts", "update", "build-01", "--name", "build-main"); res.code != 0 || !strings.Contains(res.out, "Updated host build-main") {
+		t.Errorf("update: %d %s %s", res.code, res.out, res.errOut)
 	}
-	raw := api.body("PUT /v1/hosts/" + buildHostID.String())
-	var sent map[string]any
-	_ = json.Unmarshal([]byte(raw), &sent)
-	if sent["port"] != float64(2222) || sent["address"] != "10.0.0.9" || sent["name"] != "build-01" || sent["login_user"] != "admin" {
-		t.Errorf("body = %s", raw)
+	if got := api.body("PUT /v1/hosts/" + buildHostID.String()); got != `{"name":"build-main"}` {
+		t.Errorf("body = %s", got)
 	}
-	if strings.Contains(raw, "key_source") || strings.Contains(raw, "private_key") {
-		t.Errorf("the body carries a key: %s", raw)
-	}
-	// A key file sets paste and the key, and the key is not printed.
-	keyFile := writeFile(t, "key", privateKeyText)
-	res = run(t, env, "", "hosts", "update", "build-01", "--private-key-file", keyFile, "--port", "22")
-	var withKey gen.HostUpdate
-	_ = json.Unmarshal([]byte(api.body("PUT /v1/hosts/"+buildHostID.String())), &withKey)
-	if res.code != 0 || withKey.KeySource == nil || *withKey.KeySource != gen.Paste || withKey.PrivateKey == nil || *withKey.PrivateKey != privateKeyText || *withKey.Port != 22 {
-		t.Errorf("update with a key: %d %+v %s", res.code, withKey, res.errOut)
-	}
-	if strings.Contains(res.out+res.errOut, "THE-PRIVATE-KEY-BODY") {
-		t.Error("the private key was printed")
-	}
-	if res := run(t, env, "", "hosts", "update", "build-01"); res.code != 2 {
-		t.Errorf("update without a flag: %d", res.code)
-	}
-}
-
-func TestHostsDeleteConfirmAndForgetKey(t *testing.T) {
-	t.Parallel()
-	api, env := newHostsAPI(t)
-	if res := run(t, env, "", "hosts", "confirm-key", "build-01", "--fingerprint", "SHA256:new"); res.code != 0 || !strings.Contains(res.out, "pinned SHA256:new") {
-		t.Errorf("confirm-key: %d %s %s", res.code, res.out, res.errOut)
-	}
-	if got := api.body("POST /v1/hosts/" + buildHostID.String() + "/host-key"); got != `{"fingerprint":"SHA256:new"}` {
-		t.Errorf("confirm body = %s", got)
-	}
-	if res := run(t, env, "", "hosts", "confirm-key", "build-01"); res.code != 2 {
-		t.Errorf("confirm-key without a fingerprint: %d", res.code)
-	}
-	if res := run(t, env, "", "hosts", "forget-key", "build-01"); res.code != 0 || !strings.Contains(res.out, "host key none") {
-		t.Errorf("forget-key: %d %s %s", res.code, res.out, res.errOut)
+	if res := run(t, env, "", "hosts", "update", "build-02"); res.code != 2 {
+		t.Errorf("update without a name: %d", res.code)
 	}
 	if res := run(t, env, "", "hosts", "delete", "build-02"); res.code != 0 || !strings.Contains(res.out, "Deleted host build-02") {
 		t.Errorf("delete: %d %s %s", res.code, res.out, res.errOut)
@@ -481,18 +345,6 @@ func TestHostsOperationCheckWaitPrintsTheStepsAndExitsByState(t *testing.T) {
 		if tc.code == 1 && !strings.Contains(res.errOut, "check operation failed") {
 			t.Errorf("error = %q", res.errOut)
 		}
-	}
-}
-
-func TestHostsOperationCheckHintsAtAWaitingKey(t *testing.T) {
-	t.Parallel()
-	api, env := newHostsAPI(t)
-	api.final, api.pendingAfter = gen.HostOperationStateFailed, "SHA256:shown"
-	api.polls = [][]gen.HostStep{{step("connect", gen.HostStepStateFailed, "the host key SHA256:shown is new")}}
-	res := run(t, env, "", "hosts", "operation", "build-01", "check", "--wait")
-	want := "hosts confirm-key " + buildHostID.String() + " --fingerprint SHA256:shown"
-	if res.code != 1 || !strings.Contains(res.out, want) {
-		t.Errorf("code %d, output lacks %q:\n%s", res.code, want, res.out)
 	}
 }
 

@@ -22,8 +22,8 @@ type Options struct {
 	ServerURL string
 	// Registrar makes or rotates the runner of the host.
 	Registrar ops.Registrar
-	// SelfProgram is the path of the running program, on a machine that runs the steps itself. The
-	// runner is installed from it. Empty downloads the release.
+	// SelfProgram is the path of the running program. The runner is installed from it, so a machine
+	// that runs the steps needs it. The server, which only reads the release, leaves it empty.
 	SelfProgram string
 }
 
@@ -92,7 +92,7 @@ type state struct {
 func (s *Setup) Steps(t ops.Target, hostID uuid.UUID, body gen.HostSetup, login ops.HostLogin) ([]ops.Step, error) {
 	st := &state{s: s, body: body, hostID: hostID, target: t, version: strings.TrimPrefix(s.opt.Version, "v")}
 	st.useStore(login)
-	steps := ops.CheckSteps(t)
+	steps := ops.CheckSteps()
 	if t.WSL {
 		steps = append(steps, WSLStep(), st.step("wsl-clock", st.wslClockCheck, st.wslClockApply))
 	}

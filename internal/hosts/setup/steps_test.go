@@ -4,7 +4,6 @@ package setup_test
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -17,7 +16,6 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
-	"github.com/ostendorf-cloud/windkraft/internal/hosts"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/hoststest"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/ops"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/setup"
@@ -26,14 +24,13 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/token"
 )
 
+// selfProgram is the program on the machine that the runner is installed from.
+const selfProgram = "/opt/windkraft-host/current/windkraft-runner"
+
 //nolint:gosec // A canary the tests look for, not a credential.
 const canaryToken = "wkr_CANARY_RUNNER_TOKEN_1f9"
 
-type memStore struct{}
-
-func (memStore) Offer(context.Context, string) error { return nil }
-
-type capacity = hosts.Capacity
+type capacity = ops.Capacity
 
 type fakeRegistrar struct {
 	calls int
@@ -92,12 +89,12 @@ func (r *fakeRegistrar) HasRunner(context.Context, uuid.UUID) (bool, error) {
 	return r.calls > 0 && !r.gone && !r.cut, nil
 }
 
-func (r *fakeRegistrar) Register(_ context.Context, _ uuid.UUID, p hosts.RegisterParams) (hosts.Registration, error) {
+func (r *fakeRegistrar) Register(_ context.Context, _ uuid.UUID, p ops.RegisterParams) (ops.Registration, error) {
 	r.calls++
 	r.capacity = p.Capacity
 	r.gone, r.cut, r.enabled = false, false, true
 	r.owner = token.Hash(canaryToken)
-	return hosts.Registration{RunnerID: uuid.New(), Token: canaryToken, Created: true}, nil
+	return ops.Registration{RunnerID: uuid.New(), Token: canaryToken, Created: true}, nil
 }
 
 func (r *fakeRegistrar) Enabled(context.Context, uuid.UUID) (bool, error) {
@@ -146,31 +143,25 @@ type rig struct {
 	t      *testing.T
 	fake   *setuptest.Host
 	host   *hoststest.Host
-	client ssh.Signer
 	reg    *fakeRegistrar
 	setup  *setup.Setup
 	hostID uuid.UUID
-	// port overrides the port of the host: a closed one makes it unreachable.
-	port int
-	// user is the login user, root when empty.
-	user string
 	// store is the stored login the operations use.
 	store runnerlogin.Login
 }
 
 // hostLogin is the store and what the host has of it, as the handlers give it to an operation.
-func (r *rig) hostLogin() hosts.HostLogin {
-	return hosts.HostLogin{Login: r.store, Version: r.reg.loginVersion, Installed: r.reg.loginPlugins}
+func (r *rig) hostLogin() ops.HostLogin {
+	return ops.HostLogin{Login: r.store, Version: r.reg.loginVersion, Installed: r.reg.loginPlugins}
 }
 
 func newRig(t *testing.T, version string) *rig {
 	t.Helper()
-	client := hoststest.NewSigner(t)
 	fake := setuptest.New()
-	host := hoststest.Start(t, client.PublicKey(), nil)
+	host := hoststest.New(nil)
 	host.Handle(fake.Answer)
 	reg := &fakeRegistrar{}
-	s, err := setup.New(setup.Options{Version: version, ServerURL: "https://windkraft.example.com", Registrar: reg})
+	s, err := setup.New(setup.Options{Version: version, ServerURL: "https://windkraft.example.com", Registrar: reg, SelfProgram: selfProgram})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,13 +169,13 @@ func newRig(t *testing.T, version string) *rig {
 	// A test that expects the failure sets a short one itself.
 	s.SetReconnect(time.Millisecond, 10*time.Millisecond, 30*time.Second)
 	s.SetRestart(time.Millisecond, time.Millisecond, 30*time.Second)
-	return &rig{t: t, fake: fake, host: host, client: client, reg: reg, setup: s, hostID: uuid.New()}
+	return &rig{t: t, fake: fake, host: host, reg: reg, setup: s, hostID: uuid.New()}
 }
 
 // run runs a setup and returns its steps.
 func (r *rig) run(body gen.HostSetup) ([]gen.HostStep, bool) {
 	r.t.Helper()
-	return r.runOp(r.t.Context(), func(t ops.Target, id uuid.UUID) ([]hosts.Step, error) {
+	return r.runOp(r.t.Context(), func(t ops.Target, id uuid.UUID) ([]ops.Step, error) {
 		return r.setup.Steps(t, id, body, r.hostLogin())
 	})
 }
@@ -192,7 +183,7 @@ func (r *rig) run(body gen.HostSetup) ([]gen.HostStep, bool) {
 // update runs an update.
 func (r *rig) update(ctx context.Context) ([]gen.HostStep, bool) {
 	r.t.Helper()
-	return r.runOp(ctx, func(t ops.Target, id uuid.UUID) ([]hosts.Step, error) { return r.setup.UpdateSteps(t, id, nil) })
+	return r.runOp(ctx, func(t ops.Target, id uuid.UUID) ([]ops.Step, error) { return r.setup.UpdateSteps(t, id, nil) })
 }
 
 // remove runs a remove.
@@ -202,22 +193,14 @@ func (r *rig) remove() ([]gen.HostStep, bool) {
 }
 
 // hostID is the host of the rig: the same one in every operation.
-func (r *rig) runOp(ctx context.Context, build func(ops.Target, uuid.UUID) ([]hosts.Step, error)) ([]gen.HostStep, bool) {
+func (r *rig) runOp(ctx context.Context, build func(ops.Target, uuid.UUID) ([]ops.Step, error)) ([]gen.HostStep, bool) {
 	r.t.Helper()
-	target := hosts.Target{
-		Dial:  hosts.DialConfig{Address: r.host.Addr, Port: cmp.Or(r.port, r.host.Port), User: cmp.Or(r.user, "root"), Signer: r.client, Pinned: r.host.HostKeyLine()},
-		Store: memStore{},
-	}
-	steps, err := build(target.Ops(), r.hostID)
+	steps, err := build(ops.Target{Prove: r.host.Prove}, r.hostID)
 	if err != nil {
 		r.t.Fatal(err)
 	}
 	var last []gen.HostStep
-	sess := &hosts.Session{}
-	ok := hosts.Run(ctx, steps, sess, time.Now, func(l []gen.HostStep) { last = append([]gen.HostStep(nil), l...) })
-	if sess.Remote != nil {
-		_ = sess.Remote.Close()
-	}
+	ok := ops.Run(ctx, steps, &ops.Session{Remote: r.host}, time.Now, func(l []gen.HostStep) { last = append([]gen.HostStep(nil), l...) })
 	return last, ok
 }
 
@@ -268,7 +251,7 @@ func TestSetupThenRepeatChangesNothing(t *testing.T) {
 	if r.reg.calls != 1 {
 		t.Errorf("registrations = %d, want 1", r.reg.calls)
 	}
-	signIn := hosts.SignInFromMessage(step(steps, "sign-in").Message)
+	signIn := ops.SignInFromMessage(step(steps, "sign-in").Message)
 	if len(signIn) != 3 || signIn[0].AgentType != gen.Claude || !strings.Contains(signIn[2].Command, "agy login --no-browser") {
 		t.Errorf("sign-in = %+v", signIn)
 	}
@@ -326,23 +309,19 @@ func TestSetupInstallsUVWithoutAnAgentToChoose(t *testing.T) {
 	}
 }
 
-// check:host-setup serves the runner itself, so this test holds the address and the file names that a
-// real server downloads.
-func TestSetupDownloadsTheRunnerOfItsRelease(t *testing.T) {
+// The runner comes from the program of the service, which the script of the command downloads from
+// the releases and verifies. This holds the address of the releases.
+func TestSetupInstallsTheRunnerFromItsOwnProgram(t *testing.T) {
 	r := newRig(t, "1.2.3")
 	if steps, ok := r.run(baseBody()); !ok {
 		t.Fatalf("setup failed: %+v", failedStep(steps))
 	}
 	commands := strings.Join(r.fake.Applied(), "\n")
-	const base = "https://github.com/ostendorf-cloud/windkraft/releases/download/v1.2.3/"
-	for _, want := range []string{
-		base + "windkraft-runner_1.2.3_linux_amd64.tar.gz",
-		base + "windkraft-runner_1.2.3_checksums.txt",
-		"| sha256sum -c -",
-	} {
-		if !strings.Contains(commands, want) {
-			t.Errorf("no command of the setup holds %q", want)
-		}
+	if !strings.Contains(commands, "install -m 0755 -o root -g root '"+selfProgram+"' /opt/windkraft-runner/1.2.3/windkraft-runner") || strings.Contains(commands, "windkraft-runner_") {
+		t.Errorf("the runner is not installed from the program of the service: %s", commands)
+	}
+	if _, base, _, _ := r.setup.Release(); base != "https://github.com/ostendorf-cloud/windkraft/releases/download/" {
+		t.Errorf("releases = %q", base)
 	}
 }
 

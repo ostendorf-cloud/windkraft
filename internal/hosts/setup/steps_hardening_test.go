@@ -11,12 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"golang.org/x/crypto/ssh"
-
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/hoststest"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/setup"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/setup/setuptest"
+	"github.com/ostendorf-cloud/windkraft/internal/seal"
 )
 
 const (
@@ -25,10 +24,15 @@ const (
 	configFile   = "/etc/windkraft-runner/config.yaml"
 )
 
-// publicKeyLine is a line of authorized_keys with a key that is not the one of windkraft.
+// publicKeyLine is a line of authorized_keys with a new key and no comment.
 func publicKeyLine(t *testing.T) string {
 	t.Helper()
-	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(hoststest.NewSigner(t).PublicKey())))
+	_, public, err := seal.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := strings.Fields(public)
+	return f[0] + " " + f[1]
 }
 
 // accounts puts an admin with sudo and a user without it next to root.
@@ -46,88 +50,87 @@ const (
 func TestHardeningTurnsOffOnlyWhatCannotLockAnyoneOut(t *testing.T) {
 	tests := []struct {
 		name    string
-		login   string
 		prepare func(t *testing.T, r *rig)
 		// root is the PermitRootLogin of the file, or "" when nothing is written.
 		root string
 		want string
 	}{
 		{
-			name: "another key on an account with sudo", login: "admin", root: "no", want: "Root login is off",
+			name: "a key on an account with sudo", root: "prohibit-password", want: "key only",
 			prepare: func(t *testing.T, r *rig) { r.fake.Keys[adminKeys] = publicKeyLine(t) },
 		},
 		{
-			name: "another key on root only", login: "admin", root: "prohibit-password", want: "key only",
+			name: "a key on root only", root: "prohibit-password", want: "key only",
 			prepare: func(t *testing.T, r *rig) { r.fake.Keys[rootKeys] = publicKeyLine(t) },
 		},
 		{
-			name: "only the key of windkraft", login: "admin", want: "stay as they are",
-			prepare: func(_ *testing.T, r *rig) {
-				own := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(r.client.PublicKey())))
-				r.fake.Keys[adminKeys], r.fake.Keys[rootKeys] = own, own+" comment"
+			// It may be left from an earlier release, whose private key is gone.
+			name: "only a key with the comment windkraft", want: "A key with the comment windkraft does not count",
+			prepare: func(t *testing.T, r *rig) {
+				r.fake.Keys[adminKeys], r.fake.Keys[rootKeys] = publicKeyLine(t)+" windkraft", publicKeyLine(t)+" windkraft"
 			},
 		},
 		{
-			name: "a key on an account without sudo", login: "admin", want: "stay as they are",
+			name: "the same kind of key with another comment", root: "prohibit-password", want: "key only",
+			prepare: func(t *testing.T, r *rig) { r.fake.Keys[rootKeys] = publicKeyLine(t) + " windkraft@laptop" },
+		},
+		{name: "no key at all", want: "stay as they are"},
+		{
+			name: "a key on an account without sudo", want: "stay as they are",
 			prepare: func(t *testing.T, r *rig) { r.fake.Keys[plainKeys] = publicKeyLine(t) },
 		},
 		{
-			name: "a key of the runner user", login: "admin", want: "stay as they are",
+			name: "a key of the runner user", want: "stay as they are",
 			prepare: func(t *testing.T, r *rig) {
 				r.fake.Keys["/var/lib/windkraft/.ssh/authorized_keys"] = publicKeyLine(t)
 			},
 		},
 		{
-			name: "a key bound to a command, as cloud images put on root", login: "admin", want: "stay as they are",
+			name: "a key bound to a command, as cloud images put on root", want: "stay as they are",
 			prepare: func(t *testing.T, r *rig) {
 				r.fake.Keys[rootKeys] = `no-port-forwarding,command="echo Please login as admin;exit 142" ` + publicKeyLine(t)
 			},
 		},
 		{
-			name: "a root key while root may not log in", login: "admin", want: "PermitRootLogin is no",
+			name: "a root key while root may not log in", want: "PermitRootLogin is no",
 			prepare: func(t *testing.T, r *rig) {
 				r.fake.Keys[rootKeys] = publicKeyLine(t)
 				r.fake.Sshd["permitrootlogin"] = []string{"no"}
 			},
 		},
 		{
-			name: "an authorized keys command", login: "admin", want: "authorizedkeyscommand",
+			name: "an authorized keys command", want: "authorizedkeyscommand",
 			prepare: func(t *testing.T, r *rig) {
 				r.fake.Keys[adminKeys] = publicKeyLine(t)
 				r.fake.Sshd["authorizedkeyscommand"] = []string{"/usr/bin/fetch"}
 			},
 		},
 		{
-			name: "authentication methods", login: "admin", want: "authenticationmethods",
+			name: "authentication methods", want: "authenticationmethods",
 			prepare: func(t *testing.T, r *rig) {
 				r.fake.Keys[adminKeys] = publicKeyLine(t)
 				r.fake.Sshd["authenticationmethods"] = []string{"publickey,password"}
 			},
 		},
 		{
-			name: "a trusted certificate authority", login: "admin", want: "certificate authority",
+			name: "a trusted certificate authority", want: "certificate authority",
 			prepare: func(t *testing.T, r *rig) { r.fake.Keys[adminKeys] = "cert-authority " + publicKeyLine(t) },
 		},
 		{
-			name: "root logs in and a person has a key", login: "root", root: "prohibit-password", want: "key only",
-			prepare: func(t *testing.T, r *rig) { r.fake.Keys[plainKeys] = publicKeyLine(t) },
-		},
-		{name: "root logs in with the only key", login: "root", want: "stay as they are"},
-		{
-			name: "the keys of an account cannot be read", login: "admin", want: "windkraft cannot tell who else can log in",
+			name: "the keys of an account cannot be read", want: "windkraft cannot tell who else can log in",
 			prepare: func(_ *testing.T, r *rig) {
 				r.fake.KeyReads[adminKeys] = hoststest.Answer{Code: 1, Err: "cat: Input/output error"}
 			},
 		},
 		{
-			name: "sudo says no with an error code", login: "admin", want: "plain (1 key, 1 counts, sudo no)",
+			name: "sudo says no with an error code", want: "plain (1 key, 1 counts, sudo no)",
 			prepare: func(t *testing.T, r *rig) {
 				r.fake.Keys[plainKeys] = publicKeyLine(t)
 				r.fake.SudoLists["plain"] = hoststest.Answer{Code: 1, Out: "User plain is not allowed to run sudo on host.\n"}
 			},
 		},
 		{
-			name: "a failure beside a key that is a way in", login: "admin", root: "no", want: "Root login is off",
+			name: "a failure beside a key that is a way in", root: "prohibit-password", want: "key only",
 			prepare: func(t *testing.T, r *rig) {
 				r.fake.Keys[adminKeys] = publicKeyLine(t)
 				r.fake.KeyReads[plainKeys] = hoststest.Answer{Code: 1, Err: "cat: Input/output error"}
@@ -135,7 +138,7 @@ func TestHardeningTurnsOffOnlyWhatCannotLockAnyoneOut(t *testing.T) {
 		},
 		{
 			// sshd -T does not show what the block asks of one account.
-			name: "a Match block that asks an account for more than a key", login: "admin", want: "/etc/ssh/sshd_config.d/50-bob.conf has a Match block",
+			name: "a Match block that asks an account for more than a key", want: "/etc/ssh/sshd_config.d/50-bob.conf has a Match block",
 			prepare: func(t *testing.T, r *rig) {
 				r.fake.Keys[adminKeys] = publicKeyLine(t)
 				r.fake.MatchFile = "/etc/ssh/sshd_config.d/50-bob.conf"
@@ -145,7 +148,6 @@ func TestHardeningTurnsOffOnlyWhatCannotLockAnyoneOut(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			r := newRig(t, "0.7.1")
-			r.user = tt.login
 			accounts(r.fake)
 			if tt.prepare != nil {
 				tt.prepare(t, r)
@@ -174,23 +176,21 @@ func TestHardeningTurnsOffOnlyWhatCannotLockAnyoneOut(t *testing.T) {
 	}
 }
 
-// The state of a host that cloud-init set up: the key of the owner and then the one of windkraft
-// on the account windkraft logs in with, and an empty file of root.
-func TestHardeningClosesRootLoginBesideTheKeyOfTheOwner(t *testing.T) {
+// A machine of an earlier release: the key of the owner and then the one windkraft logged in with,
+// on the same account, and an empty file of root.
+func TestHardeningClosesPasswordLoginBesideTheKeyOfTheOwner(t *testing.T) {
 	r := newRig(t, "0.7.1")
 	accounts(r.fake)
-	r.user = "admin"
-	own := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(r.client.PublicKey())))
-	r.fake.Keys[adminKeys], r.fake.Keys[rootKeys] = publicKeyLine(t)+" owner@example.com\n"+own, ""
+	r.fake.Keys[adminKeys], r.fake.Keys[rootKeys] = publicKeyLine(t)+" owner@example.com\n"+publicKeyLine(t)+" windkraft", ""
 	r.fake.Sshd["permitrootlogin"] = []string{"yes"}
 	steps, ok := r.run(baseBody())
 	if !ok {
 		t.Fatalf("setup failed: %+v", failedStep(steps))
 	}
-	if got := r.fake.Content(sshdFile); !strings.Contains(got, "PermitRootLogin no\n") {
+	if got := r.fake.Content(sshdFile); !strings.Contains(got, "PermitRootLogin prohibit-password\n") {
 		t.Errorf("file = %q", got)
 	}
-	if m := step(steps, "ssh").Message; !strings.Contains(m, "Root login is off") {
+	if m := step(steps, "ssh").Message; !strings.Contains(m, "Root logs in with a key only") {
 		t.Errorf("message = %q", m)
 	}
 }
@@ -200,7 +200,6 @@ func TestTheSSHStepSaysWhatEachAccountGave(t *testing.T) {
 		t.Helper()
 		r := newRig(t, "0.7.1")
 		accounts(r.fake)
-		r.user = "admin"
 		prepare(r)
 		steps, ok := r.run(baseBody())
 		if !ok {
@@ -225,15 +224,16 @@ func TestTheSSHStepSaysWhatEachAccountGave(t *testing.T) {
 		}
 	}
 
-	t.Run("only the key of windkraft", func(t *testing.T) {
-		var key string
-		message := run(t, func(r *rig) {
-			key = strings.Fields(string(ssh.MarshalAuthorizedKey(r.client.PublicKey())))[1]
-			r.fake.Keys[adminKeys] = "ssh-ed25519 " + key + " secret-comment"
-		})
+	t.Run("only a key with the comment of windkraft", func(t *testing.T) {
+		line := publicKeyLine(t)
+		message := run(t, func(r *rig) { r.fake.Keys[adminKeys] = line + " windkraft" })
 		check(t, message,
-			[]string{"found no SSH key", "It looked at admin (1 key, 0 count, sudo yes), root (no key) and plain (no key).", "also when you pasted it"},
-			[]string{key, "secret-comment"})
+			[]string{"found no SSH key", "It looked at admin (1 key, 0 count, sudo yes), root (no key) and plain (no key).", "A key with the comment windkraft does not count", "change its comment"},
+			[]string{strings.Fields(line)[1]})
+	})
+	t.Run("a key that does not count for another reason", func(t *testing.T) {
+		message := run(t, func(r *rig) { r.fake.Keys[plainKeys] = publicKeyLine(t) + " windkraft" })
+		check(t, message, []string{"found no SSH key"}, []string{"comment windkraft"})
 	})
 	t.Run("a read that fails", func(t *testing.T) {
 		line := publicKeyLine(t) + " secret-comment"
@@ -275,7 +275,6 @@ func TestTheSSHStepSaysWhatEachAccountGave(t *testing.T) {
 func TestPasswordLoginIsNotReportedOffBesideAMatchBlock(t *testing.T) {
 	r := newRig(t, "0.7.1")
 	accounts(r.fake)
-	r.user = "admin"
 	r.fake.Keys[adminKeys] = publicKeyLine(t)
 	if steps, ok := r.run(baseBody()); !ok || !strings.Contains(step(steps, "ssh").Message, "Password login is turned off") && r.fake.Content(sshdFile) == "" {
 		t.Fatalf("setup failed: %+v", failedStep(steps))
@@ -350,19 +349,18 @@ func TestClaudeCodeTurnedOffStopsTheUpdateOfThePlugins(t *testing.T) {
 
 func TestFirewallLeavesEveryPortOfSSHOpen(t *testing.T) {
 	for name, tc := range map[string]struct {
-		connection string
-		ports      []string
-		listen     []string
-		want       string
+		socket string
+		ports  []string
+		listen []string
+		want   string
 	}{
-		"behind NAT":           {"203.0.113.5 5000 10.0.0.2 22022", []string{"22"}, nil, "tcp dport { 22, 22022 } accept"},
-		"ssh.socket":           {"203.0.113.5 5000 10.0.0.2 2222", []string{"22"}, []string{"0.0.0.0:22", "[::]:22"}, "tcp dport { 22, 2222 } accept"},
+		"ssh.socket":           {"Listen=[::]:2222 (Stream)\n", []string{"22"}, []string{"0.0.0.0:22", "[::]:22"}, "tcp dport { 22, 2222 } accept"},
 		"a listen address":     {"", []string{"22"}, []string{"10.0.0.2:2200"}, "tcp dport { 22, 2200 } accept"},
-		"the ports of sshd -T": {"203.0.113.5 5000 10.0.0.2 22", []string{"22", "8022"}, nil, "tcp dport { 22, 8022 } accept"},
+		"the ports of sshd -T": {"", []string{"22", "8022"}, nil, "tcp dport { 22, 8022 } accept"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newRig(t, "0.7.1")
-			r.fake.SSHConnection, r.fake.Sshd["port"], r.fake.Sshd["listenaddress"] = tc.connection, tc.ports, tc.listen
+			r.fake.SSHSocket, r.fake.Sshd["port"], r.fake.Sshd["listenaddress"] = tc.socket, tc.ports, tc.listen
 			if steps, ok := r.run(baseBody()); !ok {
 				t.Fatalf("setup failed: %+v", failedStep(steps))
 			}
@@ -412,11 +410,11 @@ func TestHardeningUndoesWhatDoesNotWork(t *testing.T) {
 	}{
 		{
 			name: "no second connection after the firewall", step: "firewall", gone: firewallFile,
-			want: []string{"a new SSH connection to the host does not work", "The change was undone"},
+			want: []string{"a new connection to the server does not work", "The change was undone"},
 			prepare: func(r *rig) {
 				r.fake.Hook = func(c string) {
 					if strings.Contains(c, "nft -c -f") {
-						r.host.RefuseLogins(true)
+						r.host.RefuseConnections(true)
 						r.setup.SetReconnect(time.Millisecond, 10*time.Millisecond, 2*time.Second)
 					}
 				}
@@ -424,11 +422,11 @@ func TestHardeningUndoesWhatDoesNotWork(t *testing.T) {
 		},
 		{
 			name: "no second connection after sshd", step: "ssh", gone: sshdFile,
-			want: []string{"a new SSH connection to the host does not work", "The change was undone"},
+			want: []string{"a new connection to the server does not work", "The change was undone"},
 			prepare: func(r *rig) {
 				r.fake.Hook = func(c string) {
 					if strings.Contains(c, "sshd -t") {
-						r.host.RefuseLogins(true)
+						r.host.RefuseConnections(true)
 						r.setup.SetReconnect(time.Millisecond, 10*time.Millisecond, 2*time.Second)
 					}
 				}

@@ -18,6 +18,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
+	"github.com/ostendorf-cloud/windkraft/internal/hosts/ops"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
 	"github.com/ostendorf-cloud/windkraft/internal/token"
 )
@@ -127,10 +128,10 @@ func (h *Handlers) InstallScript() (string, error) {
 	}
 	cosign, base, identity, issuer := h.setup.Release()
 	r := strings.NewReplacer(
-		"@@SERVER@@", Quote(h.publicURL), "@@VERSION@@", Quote(h.version),
-		"@@RELEASE_BASE@@", Quote(base), "@@IDENTITY@@", Quote(identity), "@@ISSUER@@", Quote(issuer),
-		"@@COSIGN_URL_AMD64@@", Quote(cosign.URL["amd64"]), "@@COSIGN_SHA_AMD64@@", Quote(cosign.SHA256["amd64"]),
-		"@@COSIGN_URL_ARM64@@", Quote(cosign.URL["arm64"]), "@@COSIGN_SHA_ARM64@@", Quote(cosign.SHA256["arm64"]),
+		"@@SERVER@@", ops.Quote(h.publicURL), "@@VERSION@@", ops.Quote(h.version),
+		"@@RELEASE_BASE@@", ops.Quote(base), "@@IDENTITY@@", ops.Quote(identity), "@@ISSUER@@", ops.Quote(issuer),
+		"@@COSIGN_URL_AMD64@@", ops.Quote(cosign.URL["amd64"]), "@@COSIGN_SHA_AMD64@@", ops.Quote(cosign.SHA256["amd64"]),
+		"@@COSIGN_URL_ARM64@@", ops.Quote(cosign.URL["arm64"]), "@@COSIGN_SHA_ARM64@@", ops.Quote(cosign.SHA256["arm64"]),
 	)
 	return r.Replace(installScript), nil
 }

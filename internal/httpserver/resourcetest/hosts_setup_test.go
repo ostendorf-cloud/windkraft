@@ -13,42 +13,18 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	"golang.org/x/crypto/ssh"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts"
-	"github.com/ostendorf-cloud/windkraft/internal/hosts/hoststest"
-	"github.com/ostendorf-cloud/windkraft/internal/hosts/setup"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/setup/setuptest"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
 )
 
-// setupHost makes a host entry that points to a fake Debian host, with its host key pinned.
-func setupHost(t *testing.T, e *env) (uuid.UUID, *setuptest.Host) {
+// setupHost adds a host whose machine, a fake Debian host, is connected.
+func setupHost(t *testing.T, e *commandEnv) (uuid.UUID, *setuptest.Host) {
 	t.Helper()
-	return setupHostNamed(t, e, "0.7.1", "vm")
-}
-
-// setupHostNamed is setupHost for a test that needs a second host.
-func setupHostNamed(t *testing.T, e *env, version, name string) (uuid.UUID, *setuptest.Host) {
-	t.Helper()
-	s, err := setup.New(setup.Options{Version: version, ServerURL: "https://windkraft.example.com", Registrar: e.api.Hosts().Registrar()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	e.api.Hosts().SetSetup(s)
-	created := decode[gen.Host](t, e.do(http.MethodPost, "/hosts", hostBody(name, "127.0.0.1", 22)), http.StatusCreated)
-	pub, _, _, _, err := ssh.ParseAuthorizedKey([]byte(*created.PublicKey))
-	if err != nil {
-		t.Fatal(err)
-	}
 	fake := setuptest.New()
-	vm := hoststest.Start(t, pub, nil)
-	vm.Handle(fake.Answer)
-	upd := map[string]any{"name": name, "address": vm.Addr, "port": vm.Port, "login_user": "root"}
-	decode[gen.Host](t, e.do(http.MethodPut, "/hosts/"+created.Id.String(), upd), http.StatusOK)
-	e.exec(`UPDATE hosts SET host_key = $2 WHERE id = $1`, created.Id, vm.HostKeyLine())
-	return created.Id, fake
+	return e.connect("vm", fake), fake
 }
 
 //nolint:gosec // The logins are canaries the test looks for, not credentials.
@@ -73,7 +49,7 @@ func (e *env) startSetup(hostID uuid.UUID, body map[string]any) gen.HostOperatio
 
 func TestHostSetupKeepsNoLogin(t *testing.T) {
 	t.Parallel()
-	e := newHostsEnv(t)
+	e := newCommandEnv(t)
 	hostID, fake := setupHost(t, e)
 
 	done := e.startSetup(hostID, setupBody())
@@ -158,7 +134,7 @@ func TestHostSetupKeepsNoLogin(t *testing.T) {
 
 func TestHostSetupRefusesWhatIsWrong(t *testing.T) {
 	t.Parallel()
-	e := newHostsEnv(t)
+	e := newCommandEnv(t)
 	hostID, _ := setupHost(t, e)
 	path := "/hosts/" + hostID.String() + "/operations"
 
@@ -208,7 +184,7 @@ func TestHostSetupRefusesWhatIsWrong(t *testing.T) {
 
 func TestHostSetupNeedsOnlyTheChoiceOfPrograms(t *testing.T) {
 	t.Parallel()
-	e := newHostsEnv(t)
+	e := newCommandEnv(t)
 	hostID, fake := setupHost(t, e)
 	if done := e.startSetup(hostID, map[string]any{"agents": map[string]any{}, "git_name": "Person", "git_email": "person@example.com"}); done.State != "succeeded" {
 		t.Fatalf("setup = %+v", done)
@@ -241,7 +217,7 @@ func TestHostSetupNeedsOnlyTheChoiceOfPrograms(t *testing.T) {
 
 func TestHostSetupRegistersADeletedRunnerAgain(t *testing.T) {
 	t.Parallel()
-	e := newHostsEnv(t)
+	e := newCommandEnv(t)
 	hostID, _ := setupHost(t, e)
 	if done := e.startSetup(hostID, setupBody()); done.State != "succeeded" {
 		t.Fatalf("setup = %+v", done)
@@ -266,7 +242,7 @@ func TestHostSetupRegistersADeletedRunnerAgain(t *testing.T) {
 }
 
 // setUpHost makes a host with a succeeded setup, and so with a runner.
-func setUpHost(t *testing.T, e *env) (uuid.UUID, uuid.UUID, *setuptest.Host) {
+func setUpHost(t *testing.T, e *commandEnv) (uuid.UUID, uuid.UUID, *setuptest.Host) {
 	t.Helper()
 	hostID, fake := setupHost(t, e)
 	if done := e.startSetup(hostID, setupBody()); done.State != "succeeded" {
@@ -295,7 +271,7 @@ func (e *env) startOperation(hostID uuid.UUID, kind string) *httptest.ResponseRe
 
 func TestUpdateAndRemoveNeedASucceededSetup(t *testing.T) {
 	t.Parallel()
-	e := newHostsEnv(t)
+	e := newCommandEnv(t)
 	hostID, _ := setupHost(t, e)
 	for _, kind := range []string{"update", "remove"} {
 		// A host that no setup of this server succeeded on, with no runner.
@@ -317,7 +293,7 @@ func TestUpdateAndRemoveNeedASucceededSetup(t *testing.T) {
 
 func TestRemoveRefusesWhileARunIsActive(t *testing.T) {
 	t.Parallel()
-	e := newHostsEnv(t)
+	e := newCommandEnv(t)
 	hostID, runnerID, fake := setUpHost(t, e)
 	e.liveRun(runnerID)
 	before := len(fake.Applied())
@@ -332,7 +308,7 @@ func TestRemoveRefusesWhileARunIsActive(t *testing.T) {
 
 func TestRemoveAndUpdateOfASetUpHost(t *testing.T) {
 	t.Parallel()
-	e := newHostsEnv(t)
+	e := newCommandEnv(t)
 	hostID, runnerID, fake := setUpHost(t, e)
 
 	// An update runs on the host: the runner is disabled while it runs and enabled at the end.
@@ -410,7 +386,7 @@ func (d *dropRecorder) Drop(id uuid.UUID) {
 
 func TestRegistrarControlsTheRunnerOfAHost(t *testing.T) {
 	t.Parallel()
-	e := newHostsEnv(t)
+	e := newCommandEnv(t)
 	hub := &dropRecorder{}
 	e.api.Hosts().SetHub(hub)
 	hostID, runnerID, _ := setUpHost(t, e)
@@ -418,7 +394,7 @@ func TestRegistrarControlsTheRunnerOfAHost(t *testing.T) {
 	ctx := t.Context()
 
 	// Without a runner nothing changes.
-	bare, _ := setupHostNamed(t, e, "0.7.1", "bare")
+	bare := e.connect("bare", setuptest.New())
 	if was, err := reg.SetEnabled(ctx, bare, false); err != nil || was {
 		t.Errorf("SetEnabled without a runner = %v, %v", was, err)
 	}
@@ -508,7 +484,7 @@ func TestRegistrarControlsTheRunnerOfAHost(t *testing.T) {
 
 func TestRegistrarReadsTaskNumbers(t *testing.T) {
 	t.Parallel()
-	e := newHostsEnv(t)
+	e := newCommandEnv(t)
 	w := e.workflow("flow-numbers", "build")
 	task := e.task(e.project("numbers", w.Id).Id, "active", "build")
 	got, err := e.api.Hosts().Registrar().TaskNumbers(t.Context(), []uuid.UUID{task, uuid.New()})
@@ -520,12 +496,12 @@ func TestRegistrarReadsTaskNumbers(t *testing.T) {
 // The server stops while an update has disabled the runner: the operation says so when it starts again.
 func TestARestartDuringAnUpdateLeavesTheNote(t *testing.T) {
 	t.Parallel()
-	e := newHostsEnv(t)
+	e := newCommandEnv(t)
 	hostID, _ := setupHost(t, e)
 	steps := `[{"key":"connect","state":"succeeded"},{"key":"drain","state":"succeeded"},{"key":"packages","state":"running"},{"key":"enable","state":"pending"}]`
 	e.exec(`INSERT INTO host_operations (host_id, kind, state, steps) VALUES ($1, 'update', 'running', $2::jsonb)`, hostID, steps)
 	// A remove has no runner to enable again.
-	other, _ := setupHostNamed(t, e, "0.7.1", "other")
+	other := e.connect("other", setuptest.New())
 	e.exec(`INSERT INTO host_operations (host_id, kind, state, steps) VALUES ($1, 'remove', 'running', $2::jsonb)`, other, steps)
 	if err := e.api.Hosts().Recover(t.Context()); err != nil {
 		t.Fatal(err)
@@ -552,7 +528,7 @@ func isInvalidState(err error) bool {
 
 func TestRemoveRefusesTheOnlyRunnerOfAProject(t *testing.T) {
 	t.Parallel()
-	e := newHostsEnv(t)
+	e := newCommandEnv(t)
 	hostID, runnerID, fake := setUpHost(t, e)
 	project := e.project("shop", e.workflow("flow", "build").Id)
 	e.exec(`INSERT INTO project_runners (project_id, runner_id) VALUES ($1, $2)`, project.Id, runnerID)
@@ -569,7 +545,7 @@ func TestRemoveRefusesTheOnlyRunnerOfAProject(t *testing.T) {
 // A program with exactly one account gets it at the setup.
 func TestHostSetupGivesAProgramItsOnlyAccount(t *testing.T) {
 	t.Parallel()
-	e := newHostsEnv(t)
+	e := newCommandEnv(t)
 	decode[gen.ProviderAccount](t, e.do(http.MethodPost, "/provider-accounts", providerBody("work", "anthropic", "subscription", 20)), http.StatusCreated)
 	hostID, _ := setupHost(t, e)
 	if done := e.startSetup(hostID, setupBody()); done.State != "succeeded" {

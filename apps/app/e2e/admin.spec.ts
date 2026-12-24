@@ -1621,8 +1621,9 @@ test.describe('hosts', () => {
     await page.goto('/en-US/hosts')
     await page.getByRole('button', { name: 'Add host' }).first().click()
     const form = page.getByRole('dialog', { name: 'Add host' })
-    await expect(form.getByLabel('How to add the machine')).toHaveValue('command')
-    await expect(form.getByLabel('Address')).toHaveCount(0)
+    // A host is only a name.
+    await expect(form.getByRole('textbox')).toHaveCount(1)
+    await expect(form.getByRole('combobox')).toHaveCount(0)
     await form.getByLabel('Name').fill('pc-at-home')
     await form.getByRole('button', { name: 'Add host' }).click()
     const dialog = page.getByRole('dialog', { name: 'Command for pc-at-home' })
@@ -1639,13 +1640,8 @@ test.describe('hosts', () => {
     await expect(page.getByRole('alertdialog')).toContainText('host-service uninstall')
   })
 
-  test('the states of a command host, and an SSH host offers the move', async ({ page }) => {
+  test('the states of a host, and no button for a move or a host key', async ({ page }) => {
     const host = {
-      connection: 'command',
-      address: null,
-      port: null,
-      login_user: null,
-      public_key: null,
       login_state: 'none',
       created_at: '2026-12-20T10:00:00Z',
       updated_at: '2026-12-20T10:00:00Z',
@@ -1671,6 +1667,7 @@ test.describe('hosts', () => {
     const connected = page.getByTestId(`host-${items[0]!.name}`)
     await expect(connected.getByTestId('host-summary')).toHaveText('Connected')
     await expect(connected.getByRole('button', { name: 'Run check' })).toBeEnabled()
+    await expect(connected.getByRole('button', { name: /Move|host key/ })).toHaveCount(0)
     await expect(page.getByTestId('host-gone').getByTestId('host-summary')).toContainText(
       'Not connected since',
     )
@@ -1689,11 +1686,6 @@ test.describe('hosts', () => {
     const host = {
       id: '0192f0a0-0000-7000-8000-000000000005',
       name: 'smoked',
-      connection: 'command',
-      address: null,
-      port: null,
-      login_user: null,
-      public_key: null,
       login_state: 'none',
       connected: true,
       created_at: '2026-12-20T10:00:00Z',
@@ -1721,34 +1713,21 @@ test.describe('hosts', () => {
     expect(overflow).toBeLessThanOrEqual(0)
   })
 
-  test('a move shows that it runs through the service, not over SSH', async ({ page }) => {
-    const step = { key: 'connect', state: 'succeeded', message: 'The machine is connected.' }
-    const host = {
-      id: '0192f0a0-0000-7000-8000-000000000003',
-      name: 'moving',
-      connection: 'ssh',
-      address: 'build.example.com',
-      port: 22,
-      login_user: 'root',
-      public_key: 'ssh-ed25519 AAAA windkraft',
-      login_state: 'none',
-      connected: true,
-      created_at: '2026-12-20T10:00:00Z',
-      updated_at: '2026-12-20T10:00:00Z',
-      last_operation: {
-        id: '0192f0a0-0000-7000-8000-000000000004',
-        host_id: '0192f0a0-0000-7000-8000-000000000003',
-        kind: 'move',
-        state: 'running',
-        steps: [step],
-        started_at: '2026-12-20T10:00:00Z',
-      },
-    }
-    await page.route(/\/v1\/hosts(\?|$)/, (route) => route.fulfill({ json: { items: [host] } }))
+  test('a host is renamed and removed', async ({ page }) => {
     await page.goto('/en-US/hosts')
-    const card = page.getByTestId('host-moving')
-    await expect(card).toContainText('Connection to the machine')
-    await expect(card).not.toContainText('verify the host key')
+    await page.getByTestId('host-vm-new').getByRole('button', { name: 'Rename' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Rename host' })
+    await dialog.getByLabel('Name').fill('build-box')
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByText('Host saved')).toBeVisible()
+    const card = page.getByTestId('host-build-box')
+    await card.getByRole('button', { name: 'Remove', exact: true }).click()
+    await page
+      .getByRole('alertdialog', { name: 'Remove build-box?' })
+      .getByRole('button', { name: 'Remove host' })
+      .click()
+    await expect(page.getByText('Host removed')).toBeVisible()
+    await expect(card).toHaveCount(0)
   })
 
   for (const scheme of ['light', 'dark'] as const) {
@@ -1756,7 +1735,7 @@ test.describe('hosts', () => {
       await page.emulateMedia({ colorScheme: scheme })
       await page.setViewportSize({ width: 375, height: 800 })
       await page.goto('/de-DE/hosts')
-      await page.getByTestId('host-vm-new').getByRole('button', { name: 'Auf den Befehl umstellen' }).click()
+      await page.getByTestId('host-vm-new').getByRole('button', { name: 'Neuer Befehl' }).click()
       const dialog = page.getByRole('dialog', { name: 'Befehl für vm-new' })
       await expect(dialog.getByTestId('host-command')).toContainText('wke_')
       const overflow = await dialog
@@ -1767,14 +1746,10 @@ test.describe('hosts', () => {
     })
   }
 
-  test('Set up checks a new host, and the form opens after the key is confirmed', async ({ page }) => {
+  test('Set up opens the form of a connected host', async ({ page }) => {
     const bodies = started(page)
     await page.goto('/en-US/hosts')
-    const card = page.getByTestId('host-vm-new')
-    await card.getByRole('button', { name: 'Set up' }).click()
-    await expect(card.getByTestId('host-fingerprint')).toHaveText('SHA256:offered')
-    expect(bodies).toEqual([{ kind: 'check' }])
-    await card.getByRole('button', { name: 'Confirm the key' }).click()
+    await page.getByTestId('host-vm-new').getByRole('button', { name: 'Set up' }).click()
 
     const dialog = page.getByRole('dialog', { name: 'Set up vm-new as a runner' })
     for (const name of ['Claude Code', 'Codex', 'Antigravity'])
@@ -1785,7 +1760,7 @@ test.describe('hosts', () => {
     await dialog.getByLabel('Slots for Codex').fill('3')
     await dialog.getByRole('button', { name: 'Start setup' }).click()
     await expect(dialog).toBeHidden()
-    expect(bodies[1]).toEqual({
+    expect(bodies[0]).toEqual({
       kind: 'setup',
       setup: { agents: { claude: false, codex: true, antigravity: false }, codex_slots: 3 },
     })
@@ -1827,7 +1802,6 @@ test.describe('hosts', () => {
       await page.goto('/de-DE/hosts')
       const card = page.getByTestId('host-vm-new')
       await card.getByRole('button', { name: 'Einrichten' }).click()
-      await card.getByRole('button', { name: 'Schlüssel bestätigen' }).click()
       const dialog = page.getByRole('dialog', { name: 'vm-new als Runner einrichten' })
       await dialog.getByRole('checkbox', { name: 'Codex' }).check()
       await expect(dialog.getByLabel('Slots für Codex')).toBeVisible()

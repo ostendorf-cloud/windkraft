@@ -115,8 +115,6 @@ type Host struct {
 	// stdin is the one of the command that is answered.
 	stdin []byte
 
-	// SSHConnection is what SSH_CONNECTION holds for the login user.
-	SSHConnection string
 	// Sshd are the effective settings of sshd before the file of windkraft: one line per value.
 	Sshd map[string][]string
 	// SshdWins are keywords that another setting keeps against the file of windkraft.
@@ -181,7 +179,6 @@ func New() *Host {
 		Files: map[string]File{}, Marketplaces: map[string]string{}, MarketRepos: map[string]string{}, catalogFiles: map[string]string{}, marketSources: map[string]string{}, Symlinks: map[string]string{}, dirs: map[string]string{}, links: map[string]string{}, targets: map[string]bool{}, pkgs: map[string]string{}, held: map[string]bool{},
 		Groups: "windkraft", Arch: "x86_64",
 		TimesyncLoad: "loaded", TimesyncActive: "active", PTP: true,
-		SSHConnection: "203.0.113.5 50000 10.0.0.2 22",
 		Sshd: map[string][]string{
 			"port": {"22"}, "listenaddress": {"0.0.0.0:22", "[::]:22"}, "passwordauthentication": {"yes"}, "kbdinteractiveauthentication": {"no"},
 			"permitrootlogin": {"without-password"}, "authorizedkeysfile": {".ssh/authorized_keys .ssh/authorized_keys2"},
@@ -219,12 +216,6 @@ install -d -m 0755 -o root -g root (\S+)
 install -m 0755 -o root -g root '[^']+' (\S+)
 ln -sfn \S+ (\S+)
 ln -sfn \S+ /usr/local/bin/windkraft-runner$`)
-
-// The commands of a move that read and write a file of keys, in the home of an account.
-var (
-	reReadKeys  = regexp.MustCompile(`^if \[ -f '?([^' ]+authorized_keys2?)'? \]; then cat '?[^' ]+'?; fi$`)
-	reWriteKeys = regexp.MustCompile(`^cat > '?([^' ]+authorized_keys2?)'?$`)
-)
 
 // reWrite is the script that writes a file. Its groups are the size, the owner and the group
 // (both empty as the runner user), the mode and the path.
@@ -267,7 +258,7 @@ func fields(s string) []string {
 	return out
 }
 
-// Answer is the handler of the fake SSH host: pass it to hoststest.Host.Handle.
+// Answer is the handler of the fake machine: pass it to hoststest.Host.Handle.
 func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 	if f.Hook != nil {
 		f.Hook(command)
@@ -869,10 +860,8 @@ const sshdFile = "/etc/ssh/sshd_config.d/00-windkraft.conf"
 func (f *Host) hardening(cmd string, mutate func()) (hoststest.Answer, bool) {
 	ok := hoststest.Answer{}
 	switch {
-	case cmd == "true", cmd == "sudo -n true", cmd == "mkdir -p /etc/ssh/sshd_config.d", strings.HasPrefix(cmd, "/usr/sbin/nft -c -f "):
+	case cmd == "mkdir -p /etc/ssh/sshd_config.d", strings.HasPrefix(cmd, "/usr/sbin/nft -c -f "):
 		return ok, true
-	case cmd == `echo "$SSH_CONNECTION"`:
-		return hoststest.Answer{Out: f.SSHConnection + "\n"}, true
 	case cmd == "mkdir -p /run/sshd && /usr/sbin/sshd -T":
 		return hoststest.Answer{Out: f.sshd()}, true
 	case cmd == "mkdir -p /run/sshd && /usr/sbin/sshd -t":
@@ -892,6 +881,9 @@ func (f *Host) hardening(cmd string, mutate func()) (hoststest.Answer, bool) {
 		// The service installs the runner from its own program.
 		m := reSelfInstall.FindStringSubmatch(cmd)
 		mutate()
+		if f.FailDownload != "" && strings.Contains(cmd, f.FailDownload) {
+			return hoststest.Answer{Code: 1}, true
+		}
 		f.targets[m[2]] = true
 		f.links[m[3]] = m[1]
 		f.links["/usr/local/bin/windkraft-runner"] = m[3] + "/windkraft-runner"
@@ -903,12 +895,6 @@ func (f *Host) hardening(cmd string, mutate func()) (hoststest.Answer, bool) {
 		return ok, true
 	case strings.HasPrefix(cmd, "systemctl show --property Listen ssh.socket"):
 		return hoststest.Answer{Out: f.SSHSocket}, true
-	case reReadKeys.MatchString(cmd):
-		return hoststest.Answer{Out: f.Keys[reReadKeys.FindStringSubmatch(cmd)[1]]}, true
-	case reWriteKeys.MatchString(cmd):
-		mutate()
-		f.Keys[reWriteKeys.FindStringSubmatch(cmd)[1]] = string(f.stdin)
-		return ok, true
 	case cmd == "systemctl show --property LoadState --property ActiveState systemd-timesyncd.service":
 		// systemd prints the properties in its own order, not in the one that was asked for.
 		return hoststest.Answer{Out: "ActiveState=" + f.TimesyncActive + "\nLoadState=" + f.TimesyncLoad + "\n"}, true

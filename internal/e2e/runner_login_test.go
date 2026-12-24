@@ -11,8 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"golang.org/x/crypto/ssh"
-
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	windkraftcli "github.com/ostendorf-cloud/windkraft/internal/cli"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/hoststest"
@@ -20,12 +18,10 @@ import (
 )
 
 // TestTheStoredLoginReachesTheHosts stores a login, sets a host up without one, then changes, clears
-// and deletes it: the server, its database and the SSH side are real, the host is one in memory.
+// and deletes it: the server, its database and the service of the host are real, its machine is one in memory.
 func TestTheStoredLoginReachesTheHosts(t *testing.T) {
 	w := newWorld(t, 1)
-	w.stopServer()
-	w.version = "0.7.1"
-	w.startServer(w.addr)
+	w.serveHosts("0.7.1")
 	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "cli", nil)
 	if err != nil {
 		t.Fatalf("CreateAPIToken: %v", err)
@@ -34,24 +30,14 @@ func TestTheStoredLoginReachesTheHosts(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
 
-	created, err := c.CreateHost(ctx, gen.HostCreate{Name: "build-01", Address: new("127.0.0.1"), LoginUser: new("root"), KeySource: new(gen.Generate)})
+	host, err := c.CreateHost(ctx, gen.HostCreate{Name: "build-01"})
 	if err != nil {
 		t.Fatalf("CreateHost: %v", err)
 	}
-	pub, _, _, _, err := ssh.ParseAuthorizedKey([]byte(*created.PublicKey))
-	if err != nil {
-		t.Fatal(err)
-	}
 	fake := setuptest.New()
-	vm := hoststest.Start(t, pub, nil)
-	vm.Handle(fake.Answer)
-	host, err := c.ChangeHost(ctx, "build-01", func(u *gen.HostUpdate) error {
-		u.Address, u.Port = &vm.Addr, &vm.Port
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("ChangeHost: %v", err)
-	}
+	machine := hoststest.New(nil)
+	machine.Handle(fake.Answer)
+	w.connectHost(c, host.Id, machine)
 
 	read := func() gen.Host {
 		t.Helper()
@@ -78,10 +64,7 @@ func TestTheStoredLoginReachesTheHosts(t *testing.T) {
 		return wait(op)
 	}
 	start(gen.HostOperationStart{Kind: gen.HostOperationKindCheck})
-	if _, err := c.ConfirmHostKey(ctx, host.Id, *read().PendingHostKeyFingerprint); err != nil {
-		t.Fatal(err)
-	}
-	if h := read(); h.LoginState != gen.HostLoginStateNone || h.HasLogin != nil {
+	if h := read(); h.LoginState != gen.HostLoginStateNone || h.HasLogin != nil && *h.HasLogin {
 		t.Fatalf("a new host = %s, %v", h.LoginState, h.HasLogin)
 	}
 	// Nothing is written to a host before a setup.
@@ -149,6 +132,7 @@ func TestTheStoredLoginReachesTheHosts(t *testing.T) {
 // the hosts windkraft wrote a login to, and that are free, get the operation.
 func TestAChangeOfTheLoginStartsOnTheHostsThatHoldOne(t *testing.T) {
 	w := newWorld(t, 1)
+	w.serveHosts("0.7.1")
 	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "cli", nil)
 	if err != nil {
 		t.Fatalf("CreateAPIToken: %v", err)
@@ -156,10 +140,11 @@ func TestAChangeOfTheLoginStartsOnTheHostsThatHoldOne(t *testing.T) {
 	c := windkraftcli.NewClient(windkraftcli.Config{Server: "http://" + w.addr, Token: windkraftcli.Secret(secret)}, "e2e")
 	ids := map[string]gen.Host{}
 	for _, name := range []string{"never", "holds", "busy"} {
-		h, err := c.CreateHost(t.Context(), gen.HostCreate{Name: name, Address: new("127.0.0.1"), LoginUser: new("root"), KeySource: new(gen.Generate)})
+		h, err := c.CreateHost(t.Context(), gen.HostCreate{Name: name})
 		if err != nil {
 			t.Fatalf("CreateHost: %v", err)
 		}
+		w.connectHost(c, h.Id, hoststest.New(nil))
 		ids[name] = h
 	}
 	w.exec(`UPDATE hosts SET login_version = 0 WHERE name IN ('holds', 'busy')`)

@@ -53,9 +53,7 @@ async function copy(text: string) {
         <UiDialogTitle class="wrap-anywhere">{{
           t('host.command.title', { name: host.name })
         }}</UiDialogTitle>
-        <UiDialogDescription>{{
-          host.connection === 'ssh' ? t('host.command.moveDescription') : t('host.command.description')
-        }}</UiDialogDescription>
+        <UiDialogDescription>{{ t('host.command.description') }}</UiDialogDescription>
       </UiDialogHeader>
       <UiAlert v-if="failure" variant="destructive" role="alert">
         <CircleAlert />

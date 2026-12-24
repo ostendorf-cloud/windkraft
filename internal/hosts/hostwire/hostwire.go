@@ -65,8 +65,6 @@ type HostOperation struct {
 	Setup *gen.HostSetup `json:"setup,omitempty"`
 	// Login is the stored login for a setup, an update and a send of the login.
 	Login *HostLogin `json:"login,omitempty"`
-	// PublicKey is the SSH key of windkraft that a move removes from the machine.
-	PublicKey string `json:"public_key,omitempty"`
 }
 
 // HostLogin is the stored login and what the host has of it.

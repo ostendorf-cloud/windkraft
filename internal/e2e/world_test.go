@@ -161,6 +161,8 @@ type world struct {
 	version string
 	// githubChecksApp is the App of the server. A test of the default branch sets one and restarts.
 	githubChecksApp config.GitHubChecksApp
+	// publicURL is the public address of the server. A test with hosts sets one and restarts.
+	publicURL string
 
 	agentDir string
 	ghDir    string
@@ -279,7 +281,7 @@ func (w *world) startServer(addr string) {
 	cfg := config.Config{
 		AllowedOrigins: []string{origin}, AllowedHosts: []string{"127.0.0.1"},
 		GitHubChecksApp: w.githubChecksApp,
-		Auth:            config.Auth{WebPath: "/app"},
+		Auth:            config.Auth{WebPath: "/app", PublicURL: w.publicURL},
 		Recordings:      config.Recordings{DataDir: w.dataDir, Retention: config.DefaultRecordingRetention},
 		Usage:           config.Usage{Retention: config.DefaultUsageRetention},
 		// The hosts feature is on: the master key is made for this test and is never used elsewhere.

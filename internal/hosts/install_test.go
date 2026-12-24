@@ -10,6 +10,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/ostendorf-cloud/windkraft/internal/hosts/setup"
 )
 
 type releaseOnly struct{ SetupSteps }
@@ -201,5 +203,30 @@ func TestTheScriptSuggestsNoSecondTask(t *testing.T) {
 	out, err := m.run("--token", commandToken, "--yes")
 	if err != nil || !strings.Contains(out, "you need no second task") || strings.Contains(out, "ScheduledTask") {
 		t.Fatalf("%v:\n%s", err, out)
+	}
+}
+
+// The script downloads the runner of the release of the server, under the names a release builds.
+func TestInstallScriptDownloadsTheRunnerOfTheRelease(t *testing.T) {
+	t.Parallel()
+	steps, err := setup.New(setup.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := NewHandlers(nil, nil, nil, nil)
+	h.SetSetup(steps)
+	h.SetCommand("1.2.3", "https://windkraft.example.com")
+	script, err := h.InstallScript()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"https://github.com/ostendorf-cloud/windkraft/releases/download/",
+		`archive="windkraft-runner_${VERSION}_linux_${arch}.tar.gz"`,
+		`"${RELEASE_BASE}v$VERSION/$archive"`,
+	} {
+		if !strings.Contains(script, want) {
+			t.Errorf("the script lacks %s", want)
+		}
 	}
 }

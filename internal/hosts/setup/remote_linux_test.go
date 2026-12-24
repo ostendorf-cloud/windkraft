@@ -15,7 +15,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ostendorf-cloud/windkraft/internal/hosts"
+	"github.com/ostendorf-cloud/windkraft/internal/hosts/ops"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/setup"
 )
 
@@ -41,7 +41,7 @@ func needSudo(t *testing.T) {
 func sudo(t *testing.T, dir, command string, input []byte) (string, error) {
 	t.Helper()
 	// Not t.Context: the cleanup runs commands after it ended.
-	cmd := exec.CommandContext(context.Background(), "sh", "-c", hosts.SudoCommand(false, command)) //nolint:gosec // The commands of this test.
+	cmd := exec.CommandContext(context.Background(), "sh", "-c", "sudo -n sh -c "+ops.Quote(command)) //nolint:gosec // The commands of this test.
 	cmd.Dir = dir
 	cmd.Stdin = bytes.NewReader(input)
 	out, err := cmd.CombinedOutput()
@@ -62,8 +62,8 @@ func mustSudo(t *testing.T, command string) string {
 func newDir(t *testing.T, owner string) string {
 	t.Helper()
 	dir := mustSudo(t, "mktemp -d")
-	t.Cleanup(func() { mustSudo(t, "rm -rf -- "+hosts.Quote(dir)) })
-	mustSudo(t, "chown "+owner+" "+hosts.Quote(dir))
+	t.Cleanup(func() { mustSudo(t, "rm -rf -- "+ops.Quote(dir)) })
+	mustSudo(t, "chown "+owner+" "+ops.Quote(dir))
 	return dir
 }
 
@@ -76,12 +76,12 @@ func writeAs(t *testing.T, home, path string, content []byte, size int) (string,
 // state is mode, owner, group and type of a path, without following a link.
 func state(t *testing.T, path string) string {
 	t.Helper()
-	return mustSudo(t, "stat -c '%a %U %G %F' "+hosts.Quote(path))
+	return mustSudo(t, "stat -c '%a %U %G %F' "+ops.Quote(path))
 }
 
 func content(t *testing.T, path string) string {
 	t.Helper()
-	return mustSudo(t, "cat "+hosts.Quote(path))
+	return mustSudo(t, "cat "+ops.Quote(path))
 }
 
 func TestWriteScriptOnARealHost(t *testing.T) {
@@ -96,7 +96,7 @@ func TestWriteScriptOnARealHost(t *testing.T) {
 	t.Run("the input cannot be opened by name", func(t *testing.T) {
 		home := newDir(t, otherUser)
 		install := func(source, name string) (string, error) {
-			return sudo(t, "", setup.AsUserIn(otherUser, home, "install -m 0600 "+source+" "+hosts.Quote(home+"/"+name)), secret)
+			return sudo(t, "", setup.AsUserIn(otherUser, home, "install -m 0600 "+source+" "+ops.Quote(home+"/"+name)), secret)
 		}
 		if out, err := install("/dev/null", "from-file"); err != nil {
 			t.Fatalf("install from a file: %v: %s", err, out)

@@ -3,7 +3,6 @@
 package setup
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -16,6 +15,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/ops"
+	"github.com/ostendorf-cloud/windkraft/internal/seal"
 )
 
 // The files of the hardening. They are not below configDir: a removal of the runner keeps them.
@@ -229,11 +229,6 @@ WantedBy=sysinit.target
 
 const firewallLoaded = "/usr/sbin/nft list table inet windkraft >/dev/null 2>&1"
 
-// local says that the steps run on the machine itself: windkraft has no SSH key on it.
-func (st *state) local() bool {
-	return st.target.OwnKey == nil && st.target.Connect == nil && st.target.Prove != nil
-}
-
 func (st *state) hasSSHD(ctx context.Context) (bool, error) {
 	res, err := st.h.sudo(ctx, "test -x "+sshdBinary, nil)
 	if err != nil {
@@ -290,41 +285,26 @@ func (st *state) sshdSettings(ctx context.Context) (map[string][]string, error) 
 	return out, nil
 }
 
-// sshPorts are the ports SSH must stay reachable on: the port of the running connection as the
-// host sees it, which differs from the port of the host entry behind NAT, and the ports of sshd.
+// sshPorts are the ports SSH must stay reachable on: the ports of sshd and of its socket.
 func (st *state) sshPorts(ctx context.Context) ([]int, error) {
-	// A machine that was added with its command may have no SSH server at all.
-	if st.local() {
-		if installed, err := st.hasSSHD(ctx); err != nil || !installed {
-			return nil, err
-		}
+	// A machine may have no SSH server at all.
+	if installed, err := st.hasSSHD(ctx); err != nil || !installed {
+		return nil, err
 	}
 	settings, err := st.sshdSettings(ctx)
 	if err != nil {
 		return nil, err
 	}
-	// As the login user: sudo drops the variable.
-	res, err := st.h.r.Run(ctx, `echo "$SSH_CONNECTION"`, nil)
+	found := slices.Clone(settings["port"])
+	// A socket of systemd can listen on another port than sshd names.
+	sock, err := st.h.sudo(ctx, "systemctl show --property Listen ssh.socket 2>/dev/null; true", nil)
 	if err != nil {
 		return nil, err
 	}
-	var found []string
-	if f := strings.Fields(res.Stdout); len(f) == 4 {
-		found = append(found, f[3])
-	}
-	found = append(found, settings["port"]...)
-	if st.local() {
-		// No connection of windkraft shows the port: a socket of systemd can listen on another one
-		// than sshd names.
-		sock, err := st.h.sudo(ctx, "systemctl show --property Listen ssh.socket 2>/dev/null; true", nil)
-		if err != nil {
-			return nil, err
-		}
-		for line := range strings.SplitSeq(sock.Stdout, "\n") {
-			addr, _, _ := strings.Cut(strings.TrimPrefix(line, "Listen="), " ")
-			if i := strings.LastIndexByte(addr, ':'); i >= 0 {
-				found = append(found, addr[i+1:])
-			}
+	for line := range strings.SplitSeq(sock.Stdout, "\n") {
+		addr, _, _ := strings.Cut(strings.TrimPrefix(line, "Listen="), " ")
+		if i := strings.LastIndexByte(addr, ':'); i >= 0 {
+			found = append(found, addr[i+1:])
 		}
 	}
 	for _, a := range settings["listenaddress"] {
@@ -425,13 +405,14 @@ type sshPlan struct {
 	open string
 	// matchFile is a file of the settings of sshd that has a Match block.
 	matchFile string
-	// noWayIn says that no key of a person was found that gives a way in, or that it could not be
-	// read. accounts is then what each account gave.
-	noWayIn  bool
+	// accounts is what each account gave, when no way in was found.
 	accounts []account
+	// windkraftKey says that a key which does not count for its comment is all that would let a
+	// person in.
+	windkraftKey bool
 }
 
-// accessKeys says who can get in besides windkraft.
+// accessKeys says who can get in.
 type accessKeys struct {
 	// root: an account with the user ID 0 has a key. sudoer: another account that can use sudo has one.
 	root, sudoer bool
@@ -439,6 +420,8 @@ type accessKeys struct {
 	unknown string
 	// accounts is what each account with a login shell gave.
 	accounts []account
+	// windkraft: root or an account with sudo has a key with the comment of windkraft.
+	windkraft bool
 }
 
 // account is what the search for keys found for one account.
@@ -448,6 +431,8 @@ type account struct {
 	skipped bool
 	// read is the number of keys in its files, count how many of them let a person in.
 	read, count int
+	// windkraft is the number of keys that would let a person in but have the comment of windkraft.
+	windkraft int
 	// sudo is "yes" or "no", and empty when sudo was not asked or did not answer.
 	sudo string
 	// writable are its key files that others can write, which are not read.
@@ -489,25 +474,27 @@ func (a account) String() string {
 	return a.name + " (" + strings.Join(parts, ", ") + ")"
 }
 
-// usableKey reports whether a line of authorized_keys lets a person in who holds another key than
-// own. A key that is bound to a command, an address or a time, or that gives no terminal, does not
+// usableKey reports whether a line of authorized_keys lets a person in. windkraft is true for such
+// a line whose comment is the one of windkraft: it may be left from an earlier release, which kept the
+// private key on the server, so it does not count as the way in of a person. A key that is bound to a command, an address or a time, or that gives no terminal, does not
 // count: cloud images put such a key on root that only prints a notice. authority is true for a
 // line that trusts a certificate authority.
-func usableKey(line string, own []byte) (usable, authority bool) {
-	key, _, options, _, err := ssh.ParseAuthorizedKey([]byte(line))
+func usableKey(line string) (usable, windkraft, authority bool) {
+	_, comment, options, _, err := ssh.ParseAuthorizedKey([]byte(line))
 	if err != nil {
-		return false, false
+		return false, false, false
 	}
 	for _, o := range options {
 		name, _, _ := strings.Cut(strings.ToLower(o), "=")
 		switch name {
 		case "cert-authority":
-			return false, true
+			return false, false, true
 		case "command", "from", "expiry-time", "principals", "restrict", "no-pty":
-			return false, false
+			return false, false, false
 		}
 	}
-	return !bytes.Equal(key.Marshal(), own), false
+	ours := comment == seal.KeyComment
+	return !ours, ours, false
 }
 
 // keyFiles are the files sshd reads the keys of an account from.
@@ -560,7 +547,7 @@ func (h host) failureText(res ops.Result) string {
 
 // readKeys adds to a what the key files of an account hold. authority is true when one of them
 // trusts a certificate authority.
-func (st *state) readKeys(ctx context.Context, a *account, files []string, home string, own []byte) (authority bool, err error) {
+func (st *state) readKeys(ctx context.Context, a *account, files []string, home string) (authority bool, err error) {
 	res, err := st.h.sudo(ctx, keyScript(files, home), nil)
 	if err != nil {
 		return false, err
@@ -580,12 +567,15 @@ func (st *state) readKeys(ctx context.Context, a *account, files []string, home 
 			continue
 		}
 		a.read++
-		usable, ca := usableKey(l, own)
+		usable, windkraft, ca := usableKey(l)
 		if ca {
 			return true, nil
 		}
 		if usable {
 			a.count++
+		}
+		if windkraft {
+			a.windkraft++
 		}
 	}
 	return false, nil
@@ -609,9 +599,9 @@ func (st *state) askSudo(ctx context.Context, a *account) error {
 	return nil
 }
 
-// otherKeys counts the accounts with a login shell, without the runner user, that hold a key
-// other than the one of windkraft. rootCounts is false while root cannot log in with a key.
-func (st *state) otherKeys(ctx context.Context, settings map[string][]string, rootCounts bool) (accessKeys, error) {
+// personKeys counts the accounts with a login shell, without the runner user, that hold a key
+// of a person. rootCounts is false while root cannot log in with a key.
+func (st *state) personKeys(ctx context.Context, settings map[string][]string, rootCounts bool) (accessKeys, error) {
 	var out accessKeys
 	for _, c := range []struct{ keyword, none string }{
 		{"authenticationmethods", "any"},
@@ -634,7 +624,6 @@ func (st *state) otherKeys(ctx context.Context, settings map[string][]string, ro
 	if err != nil {
 		return out, err
 	}
-	own := st.target.OwnKey
 	for line := range strings.SplitSeq(res.Stdout, "\n") {
 		f := strings.Split(strings.TrimSpace(line), ":")
 		if len(f) != 7 || f[0] == runnerUser {
@@ -655,7 +644,7 @@ func (st *state) otherKeys(ctx context.Context, settings map[string][]string, ro
 			continue
 		}
 		a := account{name: name}
-		authority, err := st.readKeys(ctx, &a, files, home, own)
+		authority, err := st.readKeys(ctx, &a, files, home)
 		if err != nil {
 			return out, err
 		}
@@ -663,18 +652,21 @@ func (st *state) otherKeys(ctx context.Context, settings map[string][]string, ro
 			out.unknown = "the account " + name + " trusts a certificate authority"
 			return out, nil
 		}
-		// The root login user needs no sudo: any key is a way in then.
-		if uid != "0" && a.read > 0 && (!st.h.r.Root() || st.local()) {
+		if uid != "0" && a.read > 0 {
 			if err := st.askSudo(ctx, &a); err != nil {
 				return out, err
 			}
 		}
 		out.accounts = append(out.accounts, a)
+		if uid != "0" && a.sudo != "yes" {
+			continue
+		}
+		out.windkraft = out.windkraft || a.windkraft > 0
 		switch {
 		case a.count == 0:
 		case uid == "0":
 			out.root = true
-		case (st.h.r.Root() && !st.local()) || a.sudo == "yes":
+		default:
 			out.sudoer = true
 		}
 	}
@@ -722,30 +714,22 @@ func (st *state) planSSH(ctx context.Context) (sshPlan, map[string][]string, err
 		return sshPlan{matchFile: file}, settings, nil
 	}
 	rootLogin := first(settings, "permitrootlogin")
-	keys, err := st.otherKeys(ctx, settings, rootLogin != "no" && rootLogin != "forced-commands-only")
+	keys, err := st.personKeys(ctx, settings, rootLogin != "no" && rootLogin != "forced-commands-only")
 	if err != nil {
 		return sshPlan{}, nil, err
 	}
 	switch {
 	case keys.unknown != "":
 		return sshPlan{open: "windkraft cannot tell who else can log in (" + keys.unknown + ")"}, settings, nil
-	case st.h.r.Root() && (keys.root || keys.sudoer):
-		return sshPlan{passwordsOff: true, root: "prohibit-password"}, settings, nil
-	case !st.h.r.Root() && keys.sudoer:
-		return sshPlan{passwordsOff: true, root: "no"}, settings, nil
-	case !st.h.r.Root() && keys.root:
+	case keys.root || keys.sudoer:
 		return sshPlan{passwordsOff: true, root: "prohibit-password"}, settings, nil
 	}
 	// A failure matters only here: a key that was found is a way in whatever else failed.
-	open := "windkraft found no SSH key besides its own that gives you a way in"
-	if st.local() {
-		open = "windkraft found no SSH key that gives you a way in"
-	}
+	open, windkraftKey := "windkraft found no SSH key that gives you a way in", keys.windkraft
 	if slices.ContainsFunc(keys.accounts, account.failed) {
-		open = "windkraft cannot tell who else can log in, because reading the keys or asking sudo failed"
+		open, windkraftKey = "windkraft cannot tell who else can log in, because reading the keys or asking sudo failed", false
 	}
-	// A service on the machine logs in with no key, so none of them is left out.
-	return sshPlan{open: open, noWayIn: !st.local(), accounts: keys.accounts}, settings, nil
+	return sshPlan{open: open, windkraftKey: windkraftKey, accounts: keys.accounts}, settings, nil
 }
 
 func first(settings map[string][]string, key string) string {
@@ -822,8 +806,8 @@ func openSSH(plan sshPlan, settings map[string][]string) string {
 			plan.matchFile, on("passwordauthentication"), root)
 	}
 	own := ""
-	if plan.noWayIn {
-		own = " The key windkraft logs in with does not count, also when you pasted it."
+	if plan.windkraftKey {
+		own = " A key with the comment " + seal.KeyComment + " does not count, because it may be left from an earlier release of windkraft that held its private key. If a person uses that key, change its comment in authorized_keys and run Set up again."
 	}
 	return fmt.Sprintf("Password login and root login stay as they are: %s.%s Password login is %s and PermitRootLogin is %s.%s To close them, add your key to ~/.ssh/authorized_keys of root or of an account that can use sudo, then run Set up again.",
 		plan.open, lookedAt(plan.accounts), on("passwordauthentication"), root, own)
@@ -833,14 +817,12 @@ func (st *state) sshCheck(ctx context.Context) (bool, string, error) {
 	if st.target.WSL {
 		return true, msgNotInWSL, nil
 	}
-	if st.local() {
-		installed, err := st.hasSSHD(ctx)
-		if err != nil {
-			return false, "", err
-		}
-		if !installed {
-			return true, "No SSH server is installed on this machine (already done).", nil
-		}
+	installed, err := st.hasSSHD(ctx)
+	if err != nil {
+		return false, "", err
+	}
+	if !installed {
+		return true, "No SSH server is installed on this machine (already done).", nil
 	}
 	plan, settings, err := st.planSSH(ctx)
 	if err != nil {

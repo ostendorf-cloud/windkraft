@@ -97,7 +97,7 @@ type Config struct {
 	VAPID VAPID
 	// Alert holds the settings of the alarm webhook. It is off without a URL.
 	Alert Alert
-	// Hosts holds the settings of the hosts set up over SSH. They are off without a master key.
+	// Hosts holds the settings of the hosts the server sets up. They are off without a master key.
 	Hosts Hosts
 	// ResumeSessions lets a repeated run continue the session of the agent on
 	// the same runner. Off: every run starts a fresh agent from the brief and
