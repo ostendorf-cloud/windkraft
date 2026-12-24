@@ -419,6 +419,13 @@ func (s *server) output(run uuid.UUID) string {
 	return string(bytes.Clone(s.received[run]))
 }
 
+// forget drops the output the server holds of a run, as a storage loss would.
+func (s *server) forget(run uuid.UUID) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.received, run)
+}
+
 func (s *server) ack(run uuid.UUID) {
 	s.t.Helper()
 	s.send(wire.FinishedAck{Type: wire.TypeFinishedAck, RunID: run})
@@ -430,7 +437,9 @@ type rig struct {
 	srv    *server
 	ws     *workspace.Workspace
 	runner *runner.Runner
-	remote string
+	// options built the runner: a test starts a second one with them.
+	options runner.Options
+	remote  string
 	// env selects the git configuration of the rig. The workspace of the rig
 	// adds it to the environment of this process.
 	env    []string
@@ -476,6 +485,7 @@ func newRig(t *testing.T, opts ...rigOption) *rig {
 	for _, opt := range opts {
 		opt(&o)
 	}
+	g.options = o
 	g.runner = runner.New(o)
 	return g
 }
@@ -485,12 +495,13 @@ func (g *rig) start() {
 	g.t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	g.cancel = cancel
-	g.done = make(chan error, 1)
-	go func() { g.done <- g.runner.Run(ctx) }()
+	done, run := make(chan error, 1), g.runner
+	g.done = done
+	go func() { done <- run.Run(ctx) }()
 	g.t.Cleanup(func() {
 		cancel()
 		select {
-		case err := <-g.done:
+		case err := <-done:
 			if err != nil {
 				g.t.Logf("the runner ended with %v", err)
 			}
