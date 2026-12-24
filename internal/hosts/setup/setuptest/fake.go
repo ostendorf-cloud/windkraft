@@ -92,6 +92,13 @@ type Host struct {
 	FailRunuser string
 	// running is the directory of the release the service runs.
 	running string
+	// Restarted replaces the main process of the service after a restart of it. It gets the number
+	// of the read, from 0.
+	Restarted func(read int) MainProcess
+	// main is the process that the last read of the unit named, reads counts them since the restart.
+	main      MainProcess
+	reads     int
+	restarted bool
 
 	// NoSSHD says that no SSH server is installed. SSHSocket is what systemd says about the
 	// socket of sshd.
@@ -145,6 +152,12 @@ type Host struct {
 	Undo    map[string]string
 	backups map[string]File
 	units   map[string]bool
+}
+
+// MainProcess is the main process of the service. PID 0 is a service that waits for its next start.
+type MainProcess struct {
+	PID int
+	Exe string
 }
 
 // Catalog is a marketplace of plugins as its repository holds it.
@@ -610,11 +623,25 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 			return hoststest.Answer{Code: 1}
 		}
 		return hoststest.Answer{Out: string(fl.content)}
-	case strings.HasPrefix(cmd, "readlink '/proc/"), strings.HasPrefix(cmd, "readlink /proc/"):
+	case strings.HasPrefix(cmd, "systemctl show --property MainPID,"):
+		f.main = MainProcess{}
 		if f.Active && f.running != "" {
-			return hoststest.Answer{Out: f.running + "/windkraft-runner\n"}
+			f.main = MainProcess{PID: 100, Exe: f.running + "/windkraft-runner"}
 		}
-		return hoststest.Answer{Code: 1}
+		if f.restarted && f.Restarted != nil {
+			f.main = f.Restarted(f.reads)
+			f.reads++
+		}
+		unit := "ActiveState=active\nSubState=running\nResult=success\nExecMainStatus=0\nNRestarts=0\n"
+		if f.main.PID == 0 {
+			unit = "ActiveState=activating\nSubState=auto-restart\nResult=exit-code\nExecMainStatus=1\nNRestarts=3\n"
+		}
+		return hoststest.Answer{Out: fmt.Sprintf("MainPID=%d\n%s", f.main.PID, unit)}
+	case strings.HasPrefix(cmd, "readlink '/proc/"):
+		if f.main.PID == 0 || cmd != fmt.Sprintf("readlink '/proc/%d/exe'", f.main.PID) {
+			return hoststest.Answer{Code: 1}
+		}
+		return hoststest.Answer{Out: f.main.Exe + "\n"}
 	case strings.HasPrefix(cmd, "readlink "):
 		if target, in := f.links[fields(cmd[len("readlink "):])[0]]; in {
 			return hoststest.Answer{Out: target + "\n"}
@@ -652,6 +679,7 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 		return hoststest.Answer{Out: "inactive\ninactive\ninactive\n"}
 	case cmd == "systemctl restart windkraft-runner.service":
 		mutate()
+		f.restarted, f.reads = true, 0
 		f.Active, f.running = true, f.links["/opt/windkraft-runner/current"]
 		return ok
 	case strings.HasPrefix(cmd, "pkill -u windkraft;"):

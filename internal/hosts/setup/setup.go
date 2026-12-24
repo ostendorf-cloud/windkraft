@@ -37,6 +37,8 @@ type Setup struct {
 	reconnect reconnectConfig
 	// smoke is how long the smoke run of the agent programs may take.
 	smoke smokeConfig
+	// restart is how an update waits for the restarted service.
+	restart restartConfig
 }
 
 // New returns a Setup. It fails when versions.yaml is broken.
@@ -45,7 +47,7 @@ func New(opt Options) (*Setup, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Setup{opt: opt, v: v, drain: defaultDrain, reconnect: defaultReconnect, smoke: defaultSmoke}, nil
+	return &Setup{opt: opt, v: v, drain: defaultDrain, reconnect: defaultReconnect, smoke: defaultSmoke, restart: defaultRestart}, nil
 }
 
 // state is what the steps of one operation share. It lives in memory and ends with the operation.

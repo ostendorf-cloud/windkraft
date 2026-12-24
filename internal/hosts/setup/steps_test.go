@@ -177,6 +177,7 @@ func newRig(t *testing.T, version string) *rig {
 	// The limit only ends a connection that hangs, so a slow machine does not reach it.
 	// A test that expects the failure sets a short one itself.
 	s.SetReconnect(time.Millisecond, 10*time.Millisecond, 30*time.Second)
+	s.SetRestart(time.Millisecond, time.Millisecond, 30*time.Second)
 	return &rig{t: t, fake: fake, host: host, client: client, reg: reg, setup: s, hostID: uuid.New()}
 }
 

@@ -326,23 +326,114 @@ func (st *state) restartCheck(ctx context.Context) (bool, string, error) {
 	if err != nil {
 		return false, err.Error(), nil
 	}
-	want := optDir + "/" + v + "/windkraft-runner"
-	res, err := st.h.sudo(ctx, "readlink /proc/$(systemctl show --property MainPID --value windkraft-runner.service)/exe", nil)
+	p, err := st.mainProcess(ctx)
 	if err != nil {
 		return false, "", err
 	}
-	if res.ExitCode == 0 && strings.TrimSpace(res.Stdout) == want {
+	if p.exe == runnerProgram(v) {
 		return true, "The service runs the runner " + v + " (already done).", nil
 	}
 	return false, "The service does not run the runner " + v + " yet.", nil
 }
 
 func (st *state) restartApply(ctx context.Context) error {
+	v, err := st.releaseVersion()
+	if err != nil {
+		return err
+	}
 	if _, err := st.h.run(ctx, "restart the runner", "systemctl restart windkraft-runner.service"); err != nil {
 		return err
 	}
 	st.unitChanged = false
-	return nil
+	return st.awaitRunner(ctx, v)
+}
+
+// restartConfig is how long an update waits until the restarted service runs the new runner.
+type restartConfig struct {
+	// poll is the time between two looks at the service.
+	poll time.Duration
+	// settle is how long the same process has to run the new runner, so that a service that keeps
+	// failing does not pass.
+	settle time.Duration
+	// limit is the longest wait.
+	limit time.Duration
+}
+
+var defaultRestart = restartConfig{poll: time.Second, settle: 5 * time.Second, limit: 30 * time.Second}
+
+// runnerProgram is the path of the runner of a release.
+func runnerProgram(version string) string { return optDir + "/" + version + "/windkraft-runner" }
+
+// mainProcess is the main process of the service of the runner.
+type mainProcess struct {
+	// pid is "0" when there is none, exe is empty when it cannot be read.
+	pid, exe string
+	// state is what systemd says about the unit.
+	state string
+}
+
+func (st *state) mainProcess(ctx context.Context) (mainProcess, error) {
+	res, err := st.h.run(ctx, "read the state of the runner", "systemctl show --property MainPID,ActiveState,SubState,Result,ExecMainStatus,NRestarts windkraft-runner.service")
+	if err != nil {
+		return mainProcess{}, err
+	}
+	var p mainProcess
+	var unit []string
+	for line := range strings.Lines(res.Stdout) {
+		line = strings.TrimSpace(line)
+		if pid, ok := strings.CutPrefix(line, "MainPID="); ok {
+			p.pid = pid
+		} else if line != "" {
+			unit = append(unit, line)
+		}
+	}
+	p.state = strings.Join(unit, ", ")
+	if p.pid == "" || p.pid == "0" {
+		return p, nil
+	}
+	// The process can end between the two commands: then readlink fails and exe stays empty.
+	res, err = st.h.sudo(ctx, "readlink "+ops.Quote("/proc/"+p.pid+"/exe"), nil)
+	if err != nil {
+		return mainProcess{}, err
+	}
+	if res.ExitCode == 0 {
+		p.exe = strings.TrimSpace(res.Stdout)
+	}
+	return p, nil
+}
+
+// awaitRunner waits until the same process of the service has run the runner of the release for a
+// while. systemd reports the unit as started before it executes the program, so the first look can
+// still show a program of systemd.
+func (st *state) awaitRunner(ctx context.Context, version string) error {
+	cfg := st.s.restart
+	deadline := time.Now().Add(cfg.limit)
+	var pid string
+	var since time.Time
+	for {
+		p, err := st.mainProcess(ctx)
+		if err != nil {
+			return err
+		}
+		switch {
+		case p.exe != runnerProgram(version):
+			pid = ""
+		case p.pid != pid:
+			pid, since = p.pid, time.Now()
+		case time.Since(since) >= cfg.settle:
+			return nil
+		}
+		if !time.Now().Before(deadline) {
+			msg := fmt.Sprintf("the service did not keep the runner %s running within %s. State of the unit: %s.", version, cfg.limit, p.state)
+			return errors.New(msg)
+		}
+		select {
+		case <-ctx.Done():
+			msg := fmt.Sprintf("the update stopped while it waited for the runner to start: %v.", ctx.Err())
+			return errors.New(msg)
+		case <-time.After(cfg.poll):
+		}
+	}
 }
 
 func (st *state) enableCheck(context.Context) (bool, string, error) {
