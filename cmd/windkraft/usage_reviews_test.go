@@ -23,6 +23,7 @@ func TestUsageReviewCommands(t *testing.T) {
 	count := int64(3)
 	review := gen.UsageReview{
 		Id: id, State: gen.ReviewDone, From: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), To: time.Date(2026, 1, 8, 0, 0, 0, 0, time.UTC),
+		Numbers: &gen.UsageReviewNumbers{MissingSignals: 3, Totals: gen.UsageReviewRow{Runs: &count, TotalTokens: &count}},
 		Findings: []gen.UsageReviewFinding{{
 			Number: 1, Title: "Repeated\x1b[2J checks", Cause: "A flaky check.",
 			Refs:     []gen.UsageReviewRow{{Id: "check:test", Count: &count}},
@@ -74,7 +75,7 @@ func TestUsageReviewCommands(t *testing.T) {
 		want []string
 	}{
 		{[]string{"usage-reviews", "list"}, []string{id.String(), "done", "2026-01-01 00:00Z"}},
-		{[]string{"usage-reviews", "show"}, []string{"1. Repeated", "check:test: 3 times", "proposal (check): Fix the check"}},
+		{[]string{"usage-reviews", "show"}, []string{"1. Repeated", "3 signals with the fewest tokens were left out", "check:test: 3 times", "proposal (check): Fix the check"}},
 		{[]string{"usage-reviews", "show", id.String(), "-o", "json"}, []string{`"state": "done"`}},
 		{[]string{"usage-reviews", "run"}, []string{"waits for its run"}},
 		{[]string{"usage-reviews", "create-task", id.String(), "1", "--project", "shop"}, []string{"task #7"}},

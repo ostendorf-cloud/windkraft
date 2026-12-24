@@ -78,7 +78,9 @@ func (s *Store) Review(ctx context.Context, from, to time.Time, extra []uuid.UUI
 	if err != nil {
 		return Review{}, err
 	}
-	stopped, err := s.q.ListTasksStoppedAtVisitLimit(ctx, sqlcgen.ListTasksStoppedAtVisitLimitParams{RangeStart: from, RangeEnd: to})
+	stopped, err := s.q.ListTasksStoppedAtVisitLimit(ctx, sqlcgen.ListTasksStoppedAtVisitLimitParams{
+		Code: engine.CodeAttentionPrefix + engine.ReasonVisitLimit, RangeStart: from, RangeEnd: to,
+	})
 	if err != nil {
 		return Review{}, fmt.Errorf("list the tasks stopped at the visit limit: %w", err)
 	}

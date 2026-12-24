@@ -7162,8 +7162,8 @@ export interface components {
         };
         RunActivityPoint: components["schemas"]["RunLoad"] & {
             /**
-             * @description The ID of the runner, the name of the account, the step key, `@chat`, `@sort`, `@orchestrator` or `@opinion`.
-             *     Empty for a run without an account.
+             * @description The ID of the runner, the name of the account, the step key, `@chat`, `@sort`, `@orchestrator`, `@opinion` or
+             *     `@usage_review`. Empty for a run without an account.
              */
             key: string;
             /** @description The name of the runner, of the account or of the step. Empty for a run without an account. */

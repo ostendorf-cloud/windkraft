@@ -6629,8 +6629,8 @@ type RunActivityPoint struct {
 	// average. A bucket that is not over divides by the time that has passed.
 	Average float64 `json:"average"`
 
-	// Key The ID of the runner, the name of the account, the step key, `@chat`, `@sort`, `@orchestrator` or `@opinion`.
-	// Empty for a run without an account.
+	// Key The ID of the runner, the name of the account, the step key, `@chat`, `@sort`, `@orchestrator`, `@opinion` or
+	// `@usage_review`. Empty for a run without an account.
 	Key string `json:"key"`
 
 	// Label The name of the runner, of the account or of the step. Empty for a run without an account.

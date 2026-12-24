@@ -5,15 +5,19 @@ package resourcetest
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/SherClockHolmes/webpush-go"
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
+	"github.com/ostendorf-cloud/windkraft/internal/push"
+	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
 )
 
 // reviewEnv is a server with a runner and one ended run of a task with usage.
@@ -561,30 +565,23 @@ func TestUsageReviewSignals(t *testing.T) {
 	// Two steps, so the task is still open after its first one.
 	project := e.schedEnv.project("api", e.workflow("two", "build", "check").Id)
 	task := e.newTask(project.Id, "Flaky")
-	usage := func(run uuid.UUID, tokens int) {
-		e.exec(`UPDATE runs SET usage_requests = 1, usage_costed_requests = 0, usage_input_tokens = $2, usage_output_tokens = 0,
-			usage_cache_read_tokens = 0, usage_cache_creation_tokens = 0 WHERE id = $1`, run, tokens)
-	}
 	e.tick()
 	first := e.hub.lastStart(t)
 	one := 1
 	if err := e.run(engine.RunFinished{ExitCode: &one}, first.RunID); err != nil {
 		t.Fatal(err)
 	}
-	usage(first.RunID, 300)
+	e.usedInput(first.RunID, 300)
 	e.tick()
 	second := e.hub.lastStart(t)
 	e.finishRun(second.RunID, okResult("ok"))
-	usage(second.RunID, 40)
+	e.usedInput(second.RunID, 40)
 	decode[gen.Task](t, e.do(http.MethodPost, "/tasks/"+task.Id.String()+"/cancel", map[string]any{"reason": "not_wanted"}), http.StatusOK)
 
 	asked := e.request()
 	e.next()
 	n := e.review(asked.Id).Numbers
-	got := map[string]int64{}
-	for _, r := range n.Signals {
-		got[r.Id] = *r.TotalTokens
-	}
+	got := e.signalTokens(asked.Id)
 	// The failed run is in the signal of its failure and in the one of the canceled task.
 	want := map[string]int64{"canceled:not_wanted": 340, "failed:exit_code": 300, "after_failure:build": 40}
 	for id, tokens := range want {
@@ -594,5 +591,199 @@ func TestUsageReviewSignals(t *testing.T) {
 	}
 	if *n.Totals.TotalTokens != 340 || len(n.Accounts) != 1 || *n.Accounts[0].TotalTokens != 340 || *n.Steps[0].Tasks != 1 {
 		t.Errorf("numbers = %+v", n)
+	}
+}
+
+// A task that stops at the visit limit puts its runs into that signal.
+func TestUsageReviewSignalOfTheVisitLimit(t *testing.T) {
+	t.Parallel()
+	e := newReviewEnv(t)
+	step := agentStep("build")
+	step["outcomes"] = []map[string]any{{"key": "ok", "to": "next"}, {"key": "again", "to": "build"}}
+	step["max_visits"] = 1
+	flow := decode[gen.Workflow](t, e.do(http.MethodPost, "/workflows", map[string]any{"name": "loop", "steps": []any{step}}), http.StatusCreated)
+	task := e.newTask(e.schedEnv.project("api", flow.Id).Id, "Loops")
+	e.tick()
+	start := e.hub.lastStart(t)
+	e.finishRun(start.RunID, okResult("again"))
+	e.usedInput(start.RunID, 70)
+	if got := e.getTask(task.Id); got.AttentionReason == nil || *got.AttentionReason != engine.ReasonVisitLimit {
+		t.Fatalf("task = %+v", got)
+	}
+
+	asked := e.request()
+	e.next()
+	got := e.signalTokens(asked.Id)
+	if got["visit_limit"] != 70 {
+		t.Errorf("visit_limit = %d, want 70: %v", got["visit_limit"], got)
+	}
+}
+
+// usedInput gives an ended run a usage of input tokens only.
+func (e *reviewEnv) usedInput(run uuid.UUID, tokens int) {
+	e.t.Helper()
+	e.exec(`UPDATE runs SET usage_requests = 1, usage_costed_requests = 0, usage_input_tokens = $2, usage_output_tokens = 0,
+		usage_cache_read_tokens = 0, usage_cache_creation_tokens = 0 WHERE id = $1`, run, tokens)
+}
+
+// signalTokens are the tokens of the signals of a review.
+func (e *reviewEnv) signalTokens(id uuid.UUID) map[string]int64 {
+	e.t.Helper()
+	out := map[string]int64{}
+	for _, r := range e.review(id).Numbers.Signals {
+		out[r.Id] = *r.TotalTokens
+	}
+	return out
+}
+
+// A canceled duplicate has its own signal. A run without usage counts in the
+// signals and in runs_without_usage.
+func TestUsageReviewOfADuplicateAndARunWithoutUsage(t *testing.T) {
+	t.Parallel()
+	e := newReviewEnv(t)
+	project := e.schedEnv.project("api", e.workflow("two", "build", "check").Id)
+	task := e.newTask(project.Id, "Twice")
+	e.tick()
+	// The run of the first step reports no usage.
+	e.finishRun(e.hub.lastStart(t).RunID, okResult("ok"))
+	decode[gen.Task](t, e.do(http.MethodPost, "/tasks/"+task.Id.String()+"/cancel", map[string]any{"reason": "duplicate"}), http.StatusOK)
+
+	asked := e.request()
+	e.tick()
+	n := e.review(asked.Id).Numbers
+	if n == nil || len(n.Signals) != 1 || n.Signals[0].Id != "canceled:duplicate" || *n.Signals[0].Runs != 1 || *n.Signals[0].TotalTokens != 0 {
+		t.Fatalf("numbers = %+v", n)
+	}
+	if *n.Totals.Runs != 1 || *n.Totals.RunsWithoutUsage != 1 {
+		t.Errorf("totals = %+v", n.Totals)
+	}
+}
+
+// The totals of a review are those of the usage report for the same range.
+func TestUsageReviewTotalsAreThoseOfTheUsageReport(t *testing.T) {
+	t.Parallel()
+	e := newReviewEnv(t)
+	task := e.work()
+	e.exec("UPDATE runs SET started_at = ended_at - interval '90 seconds'")
+	// The task has a merged pull request.
+	e.exec(`INSERT INTO checks (task_id, runner_id, step_key, action, state, timeout_seconds, outcome, finished_at)
+		VALUES ($1, $2, 'build', 'merge_pull_request', 'finished', 60, 'ok', now() - interval '1 minute')`, task.Id, e.runner)
+
+	asked := e.request()
+	want, err := usagestore.New(e.pool).Report(t.Context(), asked.From, asked.To, usagestore.GroupNone, usagestore.Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.next()
+	got := e.review(asked.Id).Numbers.Totals
+	s := want.Totals
+	if s.Runs == 0 || s.RunSeconds == 0 || want.Merged == 0 {
+		t.Fatalf("the report is empty: %+v", want)
+	}
+	tokens := s.InputTokens + s.OutputTokens + s.CacheReadTokens + s.CacheCreationTokens
+	for name, v := range map[string][2]int64{
+		"runs": {*got.Runs, s.Runs}, "requests": {*got.Requests, s.Requests}, "costed requests": {*got.CostedRequests, s.CostedRequests},
+		"input": {*got.InputTokens, s.InputTokens}, "output": {*got.OutputTokens, s.OutputTokens},
+		"cache read": {*got.CacheReadTokens, s.CacheReadTokens}, "cache creation": {*got.CacheCreationTokens, s.CacheCreationTokens},
+		"total":  {*got.TotalTokens, tokens},
+		"merged": {*got.MergedPullRequests, want.Merged}, "tokens per merge": {*got.TokensPerMergedPullRequest, tokens / want.Merged},
+	} {
+		if v[0] != v[1] {
+			t.Errorf("%s = %d, the usage report has %d", name, v[0], v[1])
+		}
+	}
+	if *got.RunSeconds != s.RunSeconds {
+		t.Errorf("run seconds = %v, the usage report has %v", *got.RunSeconds, s.RunSeconds)
+	}
+	if *got.CostUsd != float64(s.CostMicros)/1e6 {
+		t.Errorf("cost = %v, the usage report has %d millionths", *got.CostUsd, s.CostMicros)
+	}
+}
+
+// The read token of a run and the orchestrator read reviews. They start none and
+// make no task from one.
+func TestWhoStartsAUsageReview(t *testing.T) {
+	t.Parallel()
+	e := newConversationEnv(t)
+	e.say("Fix it")
+	turn := e.turn()
+	running := e.taskOfPriority(e.project.Id, "A task", "normal")
+	e.tick()
+	var read string
+	for _, s := range e.hub.starts {
+		if s.TaskID == running.Id {
+			read = s.ReadToken
+		}
+	}
+	if read == "" {
+		t.Fatal("the run of the task has no read token")
+	}
+	tasks := e.taskCount()
+	create := "/usage/reviews/" + uuid.NewString() + "/findings/1/task"
+	body := `{"project_id":"` + e.project.Id.String() + `"}`
+	send := func(token, path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1"+path, strings.NewReader(body))
+		req.Host = host
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		e.tokens.ServeHTTP(rec, req)
+		return rec
+	}
+	for _, token := range []string{read, turn.ReadToken} {
+		expectProblem(t, send(token, "/usage/reviews", "{}"), http.StatusForbidden, gen.Forbidden)
+		expectProblem(t, send(token, create, body), http.StatusForbidden, gen.Forbidden)
+	}
+	e.mode("off")
+	outside := e.orchestratorToken()
+	if rec := e.asToken(outside, http.MethodGet, "/usage/reviews", "", nil); rec.Code != http.StatusOK {
+		t.Errorf("the orchestrator reads the reviews: %d %s", rec.Code, rec.Body)
+	}
+	expectProblem(t, e.asToken(outside, http.MethodPost, "/usage/reviews", "why", map[string]any{}), http.StatusForbidden, gen.Forbidden)
+	expectProblem(t, e.asToken(outside, http.MethodPost, create, "why", map[string]any{"project_id": e.project.Id}), http.StatusForbidden, gen.Forbidden)
+	var reviews int
+	if err := e.pool.QueryRow(t.Context(), "SELECT count(*) FROM usage_reviews").Scan(&reviews); err != nil || reviews != 0 {
+		t.Errorf("reviews = %d, %v", reviews, err)
+	}
+	if n := e.taskCount(); n != tasks {
+		t.Errorf("tasks went from %d to %d", tasks, n)
+	}
+}
+
+// A finished review is one push and no webhook call.
+func TestUsageReviewIsPushedAndNotSentToTheWebhook(t *testing.T) {
+	t.Parallel()
+	service := newPushService(t)
+	private, public, err := webpush.GenerateVAPIDKeys()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rcv := newHookReceiver(t, http.StatusOK)
+	hub, clk := newFakeHub(), newClock()
+	e := &reviewEnv{schedEnv: &schedEnv{
+		env: newEnvNotify(t, hub, clk.Now, &push.Options{
+			PublicKey: public, PrivateKey: private, Subject: "mailto:ops@example.com", Client: service.srv.Client(),
+		}, nil, rcv.srv.Client()),
+		hub: hub, clock: clk,
+	}}
+	e.project = e.schedEnv.project("shop", e.workflow("flow", "build").Id)
+	e.runner = e.runnerOf("r1", "personal", 1, true)
+	e.work()
+	// The notification of the done task is expanded before anyone listens.
+	e.pushNow()
+	e.subscribe(service.srv.URL + "/endpoint")
+	e.pointWebhook(rcv.srv.URL, true)
+
+	e.request()
+	e.finishRun(e.next().RunID, report([]string{"totals"}))
+	e.pushNow()
+	service.waitCount(t, 1)
+	rcv.waitHits(t, 0)
+	deliveries := func(channel string) int {
+		return e.count(`SELECT count(*) FROM notification_deliveries d JOIN notifications n ON n.id = d.notification_id
+			WHERE n.kind = 'usage_review' AND d.channel = $1`, channel)
+	}
+	if p, w := deliveries("push"), deliveries("webhook"); p != 1 || w != 0 {
+		t.Errorf("deliveries: %d push, %d webhook", p, w)
 	}
 }

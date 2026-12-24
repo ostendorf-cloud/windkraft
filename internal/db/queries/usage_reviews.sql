@@ -134,10 +134,11 @@ UPDATE settings SET usage_review_since = sqlc.narg('since'), usage_review_run = 
 SELECT count(*)::bigint FROM runs
 WHERE ended_at >= @range_start::timestamptz AND ended_at < @range_end::timestamptz AND usage_requests IS NULL;
 
--- The tasks that stopped at the visit limit in a half open range.
+-- The tasks that stopped at the visit limit in a half open range. @code is the
+-- code of the system comment the engine writes then.
 -- name: ListTasksStoppedAtVisitLimit :many
 SELECT DISTINCT task_id FROM comments
-WHERE kind = 'system' AND code = 'needs_attention:visit_limit'
+WHERE kind = 'system' AND code = @code::text
   AND created_at >= @range_start::timestamptz AND created_at < @range_end::timestamptz;
 
 -- name: ListLoginsOfUsers :many

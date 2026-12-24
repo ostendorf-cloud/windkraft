@@ -419,18 +419,20 @@ func (q *Queries) ListSessionsOfReviews(ctx context.Context, reviewIds []uuid.UU
 
 const listTasksStoppedAtVisitLimit = `-- name: ListTasksStoppedAtVisitLimit :many
 SELECT DISTINCT task_id FROM comments
-WHERE kind = 'system' AND code = 'needs_attention:visit_limit'
-  AND created_at >= $1::timestamptz AND created_at < $2::timestamptz
+WHERE kind = 'system' AND code = $1::text
+  AND created_at >= $2::timestamptz AND created_at < $3::timestamptz
 `
 
 type ListTasksStoppedAtVisitLimitParams struct {
+	Code       string
 	RangeStart time.Time
 	RangeEnd   time.Time
 }
 
-// The tasks that stopped at the visit limit in a half open range.
+// The tasks that stopped at the visit limit in a half open range. @code is the
+// code of the system comment the engine writes then.
 func (q *Queries) ListTasksStoppedAtVisitLimit(ctx context.Context, arg ListTasksStoppedAtVisitLimitParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, listTasksStoppedAtVisitLimit, arg.RangeStart, arg.RangeEnd)
+	rows, err := q.db.Query(ctx, listTasksStoppedAtVisitLimit, arg.Code, arg.RangeStart, arg.RangeEnd)
 	if err != nil {
 		return nil, err
 	}

@@ -226,6 +226,7 @@ func TestReasonOfTheMessage(t *testing.T) {
 		{engine.Notification{Kind: engine.NotifyNeedsPerson, Reason: engine.ReasonNeedsAttention}, gen.NotificationReasonNeedsAttention},
 		{engine.Notification{Kind: engine.NotifyDone}, gen.NotificationReasonDone},
 		{engine.Notification{Kind: engine.NotifyRunnerNotReady, Reason: "login"}, gen.NotificationReasonRunnerNotReady},
+		{engine.Notification{Kind: engine.NotifyUsageReview}, gen.NotificationReasonUsageReview},
 	}
 	for _, tt := range tests {
 		if got := reasonOf(tt.n); got != tt.want {

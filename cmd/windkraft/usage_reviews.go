@@ -97,12 +97,20 @@ func (a *app) usageReviewsShow() *cobra.Command {
 func (a *app) printUsageReview(r gen.UsageReview) {
 	_, _ = fmt.Fprintf(a.stdout, "review %s: %s\nfrom %s to %s\n", r.Id, r.State, reviewTime(r.From), reviewTime(r.To))
 	if r.FailureDetail != nil {
-		_, _ = fmt.Fprintf(a.stdout, "failed: %s\n", oneLine(*r.FailureDetail))
+		// An open review keeps why its last attempt ended, and it has not failed.
+		what := "last attempt"
+		if r.State == gen.ReviewFailed {
+			what = "failed"
+		}
+		_, _ = fmt.Fprintf(a.stdout, "%s: %s\n", what, oneLine(*r.FailureDetail))
 	}
 	if n := r.Numbers; n != nil && n.Totals.Runs != nil && n.Totals.TotalTokens != nil {
 		_, _ = fmt.Fprintf(a.stdout, "usage of the range: %d runs, %d tokens\n", *n.Totals.Runs, *n.Totals.TotalTokens)
 		if n.Totals.RunsWithoutUsage != nil && *n.Totals.RunsWithoutUsage > 0 {
 			_, _ = fmt.Fprintf(a.stdout, "%d runs reported no usage\n", *n.Totals.RunsWithoutUsage)
+		}
+		if n.MissingSignals > 0 {
+			_, _ = fmt.Fprintf(a.stdout, "%d signals with the fewest tokens were left out of the input\n", n.MissingSignals)
 		}
 	}
 	// The texts of the run are shown plain: they come from a model.
