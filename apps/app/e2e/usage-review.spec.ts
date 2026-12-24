@@ -70,7 +70,12 @@ test('the settings switch the weekly review on', async ({ page }) => {
   const weekly = card.getByRole('switch', { name: 'Review the usage every Monday at 06:00 UTC' })
   await expect(weekly).not.toBeChecked()
   await weekly.click()
+  const saved = page.waitForRequest(
+    (request) => request.method() === 'PUT' && request.url().endsWith('/v1/settings'),
+  )
   await card.getByRole('button', { name: 'Save usage review' }).click()
+  // Only the changed setting goes out, so that no other one is overwritten.
+  expect(Object.keys((await saved).postDataJSON())).toEqual(['usage_review'])
   await expect(page.getByText('The usage review setting was saved')).toBeVisible()
   await page.reload()
   await expect(weekly).toBeChecked()

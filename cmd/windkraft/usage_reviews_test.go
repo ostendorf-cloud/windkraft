@@ -96,7 +96,8 @@ func TestUsageReviewCommands(t *testing.T) {
 		}
 	}
 	// What the switch does not name stays.
-	if got := sent("PUT /v1/settings"); !strings.Contains(got, `"usage_review":{"run":{"provider":"claude"},"weekly":true}`) {
+	got := sent("PUT /v1/settings")
+	if strings.TrimSpace(got) != `{"usage_review":{"run":{"provider":"claude"},"weekly":true}}` {
 		t.Errorf("the settings sent = %s", got)
 	}
 	for _, args := range [][]string{
