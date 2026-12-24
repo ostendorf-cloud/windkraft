@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -478,8 +479,8 @@ func trapGit() {
 }
 
 // useTempDir prints the temporary folder of the run. The brief line "tmp=write" makes it leave a
-// file and a read-only folder there, as a Go module cache has them, and "tmplink=<path>" a symbolic
-// link to the path.
+// file and a read-only folder there, as a Go module cache has them, "tmpsocket=<name>" opens a unix
+// socket of that name there, and "tmplink=<path>" makes a symbolic link to the path.
 func useTempDir(brief []byte) {
 	dir := os.Getenv("TMPDIR")
 	info, err := os.Stat(dir)
@@ -499,6 +500,16 @@ func useTempDir(brief []byte) {
 				fmt.Println("cannot write to the temporary folder:", err)
 				os.Exit(5)
 			}
+		}
+		if name, ok := strings.CutPrefix(line, "tmpsocket="); ok {
+			socket := filepath.Join(dir, strings.TrimSpace(name))
+			listener, err := net.Listen("unix", socket)
+			if err != nil {
+				fmt.Println("cannot listen:", err)
+				os.Exit(5)
+			}
+			_ = listener.Close()
+			fmt.Printf("tmpsocket=%s\n", socket)
 		}
 		if target, ok := strings.CutPrefix(line, "tmplink="); ok {
 			if err := os.Symlink(strings.TrimSpace(target), filepath.Join(dir, "link")); err != nil {
