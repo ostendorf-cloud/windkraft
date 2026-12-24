@@ -70,6 +70,10 @@ function setup() {
 }
 
 describe('queryKeysForEvent', () => {
+  it('reads the decisions again when the index of a repository changes', () => {
+    expect(queryKeysForEvent('project')).toContain('decisions')
+  })
+
   it('reads the runners again when work ends, and the open task when a runner changes', () => {
     expect(queryKeysForEvent('run')).toContain('runners')
     expect(queryKeysForEvent('task')).toContain('runners')

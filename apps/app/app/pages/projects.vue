@@ -156,6 +156,11 @@ async function setArchived(project: Schemas['Project'], value: boolean) {
           />
           <UiItemActions class="flex-wrap">
             <UiButton as-child variant="outline" size="sm">
+              <NuxtLink :to="{ path: localePath('/decisions'), query: { project: project.id } }">
+                {{ t('projects.openDecisions') }}
+              </NuxtLink>
+            </UiButton>
+            <UiButton as-child variant="outline" size="sm">
               <NuxtLink :to="{ path: localePath('/board'), query: { project: project.id } }">
                 {{ t('projects.openBoard') }}
               </NuxtLink>

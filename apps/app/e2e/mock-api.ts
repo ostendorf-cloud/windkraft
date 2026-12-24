@@ -10,6 +10,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { components } from '@windkraft/api-client'
 import { createAdmin, type HostScenario } from './mock-admin.ts'
 import { createChat } from './mock-chat.ts'
+import { createDecisions } from './mock-decisions.ts'
 import { createOrchestrator, longTitle } from './mock-orchestrator.ts'
 import { problem } from './mock-problem.ts'
 import {
@@ -915,6 +916,7 @@ let state = fresh()
 /** A test can switch to another person without a new sign-in. */
 let otherUser = false
 
+const decisions = createDecisions()
 const sessions = createSessions({ cookieName })
 const reviews = createMockReviews()
 
@@ -1459,6 +1461,8 @@ function route(
   if (chatAnswer) return chatAnswer
   const orchestratorAnswer = orchestrator.route(method, path, url.searchParams, input)
   if (orchestratorAnswer) return orchestratorAnswer
+  const decisionAnswer = method === 'GET' ? decisions.route(path, url.searchParams, project.id) : null
+  if (decisionAnswer) return decisionAnswer
   const adminAnswer = admin.route(method, path, url, input, raw)
   // The counts of tasks come from the tasks of this mock, everything else of the scheduler from the admin part.
   if (adminAnswer && path === '/v1/scheduler' && adminAnswer.status === 200) {
@@ -1813,6 +1817,7 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     otherUser = false
     sessions.reset()
     reviews.reset()
+    decisions.reset()
     instance = { ...noInstance }
     response.writeHead(204).end()
     return
@@ -1955,6 +1960,13 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
       url.searchParams.get('reason') ?? 'The limit is too low.',
       url.searchParams.has('approve') ? found?.pending_request?.id : undefined,
     )
+    response.writeHead(204).end()
+    return
+  }
+  // The repository of the project was read: with records, or with `?empty` without any.
+  if (url.pathname === '/__mock/decisions' && method === 'POST') {
+    if (url.searchParams.has('empty')) decisions.readEmpty()
+    else decisions.fill()
     response.writeHead(204).end()
     return
   }
