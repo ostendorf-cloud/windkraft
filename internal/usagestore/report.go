@@ -309,15 +309,21 @@ func NextDayStart(t time.Time) time.Time { return DayStart(t).AddDate(0, 0, 1) }
 // Budgets returns the budgets with what each account spent in the UTC day and
 // month of now, sorted by account.
 func (s *Store) Budgets(ctx context.Context, now time.Time) ([]Budget, error) {
-	rows, err := s.q.ListAccountBudgets(ctx)
+	return BudgetsIn(ctx, s.q, now)
+}
+
+// BudgetsIn is Budgets with the queries of the caller. A transaction must pass its
+// own: a second connection inside it can wait for ever on a full pool.
+func BudgetsIn(ctx context.Context, q *sqlcgen.Queries, now time.Time) ([]Budget, error) {
+	rows, err := q.ListAccountBudgets(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list the budgets: %w", err)
 	}
-	month, err := s.spent(ctx, MonthStart(now))
+	month, err := spent(ctx, q, MonthStart(now))
 	if err != nil {
 		return nil, err
 	}
-	day, err := s.spent(ctx, DayStart(now))
+	day, err := spent(ctx, q, DayStart(now))
 	if err != nil {
 		return nil, err
 	}
@@ -331,8 +337,8 @@ func (s *Store) Budgets(ctx context.Context, now time.Time) ([]Budget, error) {
 	return out, nil
 }
 
-func (s *Store) spent(ctx context.Context, since time.Time) (map[string]int64, error) {
-	rows, err := s.q.AccountCostSince(ctx, since)
+func spent(ctx context.Context, q *sqlcgen.Queries, since time.Time) (map[string]int64, error) {
+	rows, err := q.AccountCostSince(ctx, since)
 	if err != nil {
 		return nil, fmt.Errorf("sum the cost since %s: %w", since.Format(time.RFC3339), err)
 	}

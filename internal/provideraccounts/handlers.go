@@ -140,7 +140,7 @@ func (h *Handlers) list(ctx context.Context, q *sqlcgen.Queries) ([]gen.Provider
 	if err != nil {
 		return nil, fmt.Errorf("list pauses: %w", err)
 	}
-	budgets, err := usagestore.New(h.pool).Budgets(ctx, now)
+	budgets, err := usagestore.BudgetsIn(ctx, q, now)
 	if err != nil {
 		return nil, fmt.Errorf("read budgets: %w", err)
 	}
