@@ -227,6 +227,10 @@ INSERT INTO projects (id, name, repository_url, workflow_id, archived, default_a
 (pg_temp.u(204), 'Legacy importer (archived)', 'https://github.com/example-org/legacy-importer', (SELECT id FROM workflows WHERE name = 'Default'), true, 'everything', true, 'master', pg_temp.ago(60*24*90)),
 (pg_temp.u(205), 'Brand new project without tasks', 'https://github.com/example-org/brand-new', (SELECT id FROM workflows WHERE name = 'Default'), false, 'everything', false, 'main', pg_temp.ago(60));
 
+-- A runner whose check of one repository failed: it gets no run of that project for now.
+INSERT INTO runner_project_refusals (runner_id, project_id, reason, refused_until, created_at, updated_at) VALUES
+(pg_temp.u(401), pg_temp.u(205), 'mise install failed in the repository: mise ERROR tool node@0.0.0 not found', pg_temp.ahead(8), pg_temp.ago(2), pg_temp.ago(2));
+
 -- Two priority groups with one project each. The other projects count as in the last one.
 INSERT INTO priority_groups (id, name, position) VALUES
 (pg_temp.u(251), 'Customer work', 1),

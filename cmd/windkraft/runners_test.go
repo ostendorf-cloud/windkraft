@@ -906,3 +906,25 @@ func TestRunnersShowTheBox(t *testing.T) {
 		})
 	}
 }
+
+func TestRunnersShowPrintsTheRefusedProjects(t *testing.T) {
+	t.Parallel()
+	api, _, env := newRunnersAPI(t)
+	until := checkedOld.Add(3 * time.Hour)
+	api.runners[0].RefusedProjects = &[]gen.RunnerProjectRefusal{{ProjectId: uuid.New(), ProjectName: "shop", Reason: "mise install failed\nin the repository", Until: until}}
+	res := run(t, env, "", "runners", "show", "workstation")
+	if res.code != 0 {
+		t.Fatalf("code %d: %s", res.code, res.errOut)
+	}
+	var line string
+	for _, l := range strings.Split(res.out, "\n") {
+		if strings.HasPrefix(l, "refuses project") {
+			line = l
+		}
+	}
+	for _, want := range []string{"shop: mise install failed", "in the repository", "until 2026-12-21T12:00:00Z"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("line %q lacks %q:\n%s", line, want, res.out)
+		}
+	}
+}

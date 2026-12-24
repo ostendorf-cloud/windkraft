@@ -88,6 +88,8 @@ type runnerState struct {
 	lastSeen            *time.Time
 	// refusedUntil is when the runner may get runs again after it refused one.
 	refusedUntil *time.Time
+	// refusedProjects are the projects the runner gets no run of for now.
+	refusedProjects map[uuid.UUID]bool
 	// notReady says that the host of the runner cannot prepare runs.
 	notReady bool
 	// types are the agent types the runner reported.
@@ -282,6 +284,18 @@ func (t *tick) load(ctx context.Context, q *sqlcgen.Queries) error {
 			}
 		}
 		t.runners[r.ID] = rs
+	}
+	refusals, err := q.ListRunnerProjectRefusals(ctx, t.now)
+	if err != nil {
+		return fmt.Errorf("list refused projects: %w", err)
+	}
+	for _, f := range refusals {
+		if rs := t.runners[f.RunnerID]; rs != nil {
+			if rs.refusedProjects == nil {
+				rs.refusedProjects = map[uuid.UUID]bool{}
+			}
+			rs.refusedProjects[f.ProjectID] = true
+		}
 	}
 	for _, sl := range slots {
 		if rs := t.runners[sl.ID]; rs != nil {
@@ -757,6 +771,8 @@ type option struct {
 
 // placement is what the choice for one task at one step needs.
 type placement struct {
+	// project is nil for work without one, such as a turn of the orchestrator.
+	project     uuid.UUID
 	refs        []choiceRef
 	private     bool
 	independent bool
@@ -862,7 +878,7 @@ func (t *tick) newPlacement(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.L
 		}
 		t.private[w.ProjectID] = private
 	}
-	p := &placement{refs: refs, private: private}
+	p := &placement{project: w.ProjectID, refs: refs, private: private}
 	p.independent = step.Agent != nil && step.Agent.Independent != nil && *step.Agent.Independent
 	if p.independent && t.independentFamily {
 		if p.writers, err = t.writerFamilies(ctx, q, w.ID, steps); err != nil {
@@ -927,7 +943,7 @@ func (t *tick) optionsOn(p *placement, runners []*runnerState) []option {
 	for _, r := range runners {
 		for _, ref := range p.refs {
 			for _, c := range r.capacities {
-				if c.account == "" || c.agentType != ref.agentType || !ref.takes(c.account) || !t.reaches(r, c) || t.reasonFor(p, c) != "" {
+				if c.account == "" || c.agentType != ref.agentType || !ref.takes(c.account) || !t.reaches(r, c) || r.refusedProjects[p.project] || t.reasonFor(p, c) != "" {
 					continue
 				}
 				resumes := p.session.continues(r, c, ref)

@@ -382,6 +382,54 @@ func (q *Queries) ListRunnerCapacities(ctx context.Context, runnerIds []uuid.UUI
 	return items, nil
 }
 
+const listRunnerRefusedProjects = `-- name: ListRunnerRefusedProjects :many
+SELECT f.runner_id, f.project_id, p.name AS project_name, f.reason, f.refused_until
+FROM runner_project_refusals f
+JOIN projects p ON p.id = f.project_id
+WHERE f.runner_id = ANY($1::uuid[]) AND f.refused_until > $2::timestamptz
+ORDER BY p.name, p.id
+`
+
+type ListRunnerRefusedProjectsParams struct {
+	RunnerIds []uuid.UUID
+	Now       time.Time
+}
+
+type ListRunnerRefusedProjectsRow struct {
+	RunnerID     uuid.UUID
+	ProjectID    uuid.UUID
+	ProjectName  string
+	Reason       string
+	RefusedUntil time.Time
+}
+
+// The projects the runners get no run of at the given time, with their names.
+func (q *Queries) ListRunnerRefusedProjects(ctx context.Context, arg ListRunnerRefusedProjectsParams) ([]ListRunnerRefusedProjectsRow, error) {
+	rows, err := q.db.Query(ctx, listRunnerRefusedProjects, arg.RunnerIds, arg.Now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRunnerRefusedProjectsRow{}
+	for rows.Next() {
+		var i ListRunnerRefusedProjectsRow
+		if err := rows.Scan(
+			&i.RunnerID,
+			&i.ProjectID,
+			&i.ProjectName,
+			&i.Reason,
+			&i.RefusedUntil,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRunners = `-- name: ListRunners :many
 SELECT id, name, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at, read_access, refused_reason, refused_until, not_ready_cause, not_ready_reason, not_ready_since, priority, boundary_state, boundary_reason
 FROM runners_public

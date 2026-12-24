@@ -667,7 +667,7 @@ func TestOpinionRepeatsThatGiveTheAttemptBackEndAfterTwoHours(t *testing.T) {
 		e := newOpinionEnv(t, 4)
 		e.askModels("alpha", "beta")
 		got := repeat(t, e, engine.RefusalHoldOff+time.Minute, func(run uuid.UUID) {
-			if ok, err := e.svc.Reports().RunRefused(t.Context(), e.runner, run, "a required plugin is missing", nil); err != nil || !ok {
+			if ok, err := e.svc.Reports().RunRefused(t.Context(), e.runner, run, engine.Refusal{Reason: "a required plugin is missing"}); err != nil || !ok {
 				t.Fatalf("refused = %v, %v", ok, err)
 			}
 		})
@@ -735,7 +735,7 @@ func TestOpinionRunsThatAreLostRefusedStoppedOrHitALimit(t *testing.T) {
 			t.Fatal(err)
 		}
 		run := e.hub.lastStart(t).RunID
-		if ok, err := e.svc.Reports().RunRefused(t.Context(), e.runner, run, "no", nil); err != nil || !ok {
+		if ok, err := e.svc.Reports().RunRefused(t.Context(), e.runner, run, engine.Refusal{Reason: "no"}); err != nil || !ok {
 			t.Fatalf("refused = %v, %v", ok, err)
 		}
 		if n := e.count("SELECT count(*) FROM opinion_jobs WHERE state = 'pending' AND attempts = 0"); n != 1 {

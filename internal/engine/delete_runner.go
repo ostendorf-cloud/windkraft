@@ -219,6 +219,19 @@ func holdRunnerForRun(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, now
 	return err
 }
 
+// skipRefusedProject answers errSkip while the runner gets no run of the
+// project. It reads again: a tick may have loaded the runner before the refusal.
+func skipRefusedProject(ctx context.Context, q *sqlcgen.Queries, runnerID, projectID uuid.UUID, now time.Time) error {
+	refused, err := q.IsRunnerProjectRefused(ctx, sqlcgen.IsRunnerProjectRefusedParams{RunnerID: runnerID, ProjectID: projectID, Now: now})
+	if err != nil {
+		return fmt.Errorf("look up the refusals of the runner: %w", err)
+	}
+	if refused {
+		return errSkip
+	}
+	return nil
+}
+
 func shareRunner(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (sqlcgen.ShareRunnerRow, error) {
 	runner, err := q.ShareRunner(ctx, id)
 	if db.IsNoRows(err) || (err == nil && (!runner.Enabled || runner.NotReadySince != nil)) {

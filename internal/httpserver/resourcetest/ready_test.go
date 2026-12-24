@@ -25,7 +25,7 @@ func (h *fakeHub) allStarts() []engine.RunStart {
 func (e *schedEnv) refuseHost(runner, run uuid.UUID) {
 	e.t.Helper()
 	host := &engine.HostFailure{Cause: gen.Login, RepositoryURL: "https://github.com/acme/shop"}
-	if _, err := e.svc.Reports().RunRefused(e.t.Context(), runner, run, "git fetch: Authentication failed", host); err != nil {
+	if _, err := e.svc.Reports().RunRefused(e.t.Context(), runner, run, engine.Refusal{Reason: "git fetch: Authentication failed", Host: host}); err != nil {
 		e.t.Fatalf("RunRefused: %v", err)
 	}
 }

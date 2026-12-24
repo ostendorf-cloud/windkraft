@@ -165,3 +165,35 @@ func TestTheStateNotReadySurvivesAReconnectOfARunnerThatChecks(t *testing.T) {
 		t.Errorf("runners in the state = %d, %v", n, err)
 	}
 }
+
+func TestTheRepositoryFlagReachesTheEngine(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	s := e.seedRun(e.runnerID, "starting")
+	c, _ := e.connect(wire.Hello{Version: "1"})
+	recv(t, e.reports.hellos, "hello")
+
+	c.sendJSON(wire.Refused{Type: wire.TypeRefused, RunID: s.RunID, Reason: "r", Repository: true})
+	if got := recv(t, e.reports.refused, "RunRefused"); !got.Repository {
+		t.Errorf("RunRefused = %+v", got)
+	}
+}
+
+func TestHelloClearsTheRefusedProjectsOfTheRunnerOnly(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	other, _ := e.addRunner("other", true)
+	e.seedRun(e.runnerID, "starting")
+	e.exec(`INSERT INTO runner_project_refusals (runner_id, project_id, reason, refused_until)
+		SELECT r.id, p.id, 'mise install failed', now() + interval '10 minutes' FROM runners r, projects p`)
+	e.connect(wire.Hello{Version: "1"})
+	recv(t, e.reports.hellos, "hello")
+
+	var left []uuid.UUID
+	if err := e.pool.QueryRow(t.Context(), `SELECT array_agg(runner_id) FROM runner_project_refusals`).Scan(&left); err != nil {
+		t.Fatal(err)
+	}
+	if len(left) != 1 || left[0] != other {
+		t.Errorf("refusals left of %v, want only %v", left, other)
+	}
+}

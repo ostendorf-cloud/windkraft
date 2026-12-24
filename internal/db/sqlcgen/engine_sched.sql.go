@@ -294,6 +294,35 @@ func (q *Queries) GetLimitPause(ctx context.Context, arg GetLimitPauseParams) (t
 	return paused_until, err
 }
 
+const getProjectOfRun = `-- name: GetProjectOfRun :one
+SELECT t.project_id
+FROM runs r
+JOIN sessions s ON s.id = r.session_id
+LEFT JOIN opinion_jobs j ON j.id = s.opinion_job_id
+LEFT JOIN opinion_rounds o ON o.id = j.round_id
+JOIN tasks t ON t.id = COALESCE(s.task_id, o.task_id)
+WHERE r.id = $1
+`
+
+// The project of a run of a task or of an opinion round. No row for another run.
+func (q *Queries) GetProjectOfRun(ctx context.Context, runID uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, getProjectOfRun, runID)
+	var project_id uuid.UUID
+	err := row.Scan(&project_id)
+	return project_id, err
+}
+
+const getProjectOfTask = `-- name: GetProjectOfTask :one
+SELECT project_id FROM tasks WHERE id = $1
+`
+
+func (q *Queries) GetProjectOfTask(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, getProjectOfTask, id)
+	var project_id uuid.UUID
+	err := row.Scan(&project_id)
+	return project_id, err
+}
+
 const getProjectPrivate = `-- name: GetProjectPrivate :one
 SELECT private FROM projects WHERE id = $1
 `
@@ -533,6 +562,26 @@ func (q *Queries) InsertSession(ctx context.Context, arg InsertSessionParams) (u
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const isRunnerProjectRefused = `-- name: IsRunnerProjectRefused :one
+SELECT EXISTS (
+    SELECT 1 FROM runner_project_refusals
+    WHERE runner_id = $1 AND project_id = $2 AND refused_until > $3::timestamptz
+)
+`
+
+type IsRunnerProjectRefusedParams struct {
+	RunnerID  uuid.UUID
+	ProjectID uuid.UUID
+	Now       time.Time
+}
+
+func (q *Queries) IsRunnerProjectRefused(ctx context.Context, arg IsRunnerProjectRefusedParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isRunnerProjectRefused, arg.RunnerID, arg.ProjectID, arg.Now)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const lastFinishedRunOfStep = `-- name: LastFinishedRunOfStep :one
@@ -1093,6 +1142,36 @@ func (q *Queries) ListRunnerLostTasks(ctx context.Context, arg ListRunnerLostTas
 	for rows.Next() {
 		var i ListRunnerLostTasksRow
 		if err := rows.Scan(&i.ID, &i.RunnerID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRunnerProjectRefusals = `-- name: ListRunnerProjectRefusals :many
+SELECT runner_id, project_id FROM runner_project_refusals WHERE refused_until > $1::timestamptz
+`
+
+type ListRunnerProjectRefusalsRow struct {
+	RunnerID  uuid.UUID
+	ProjectID uuid.UUID
+}
+
+// The projects runners get no run of at the given time.
+func (q *Queries) ListRunnerProjectRefusals(ctx context.Context, now time.Time) ([]ListRunnerProjectRefusalsRow, error) {
+	rows, err := q.db.Query(ctx, listRunnerProjectRefusals, now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRunnerProjectRefusalsRow{}
+	for rows.Next() {
+		var i ListRunnerProjectRefusalsRow
+		if err := rows.Scan(&i.RunnerID, &i.ProjectID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

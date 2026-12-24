@@ -129,9 +129,7 @@ type Reports interface {
 	// RunRefused is called for a refused frame of the runner of the run: the
 	// agent never started. It returns false when the frame changed nothing: the
 	// run is unknown, belongs to another runner or is not starting any more.
-	// With host, the failure is one of the host: the runner is not ready until
-	// RunnerReady.
-	RunRefused(ctx context.Context, runnerID, runID uuid.UUID, reason string, host *HostFailure) (bool, error)
+	RunRefused(ctx context.Context, runnerID, runID uuid.UUID, refusal Refusal) (bool, error)
 	// RunnerReady is called for a ready frame: the check of the runner passed.
 	RunnerReady(ctx context.Context, runnerID uuid.UUID) error
 	// SecretCaught is called for a secret_caught frame of the runner of the run.
@@ -223,8 +221,20 @@ type RunFinished struct {
 	Lease int64
 }
 
+// Refusal is what a runner says about a run it will not start.
+type Refusal struct {
+	Reason string
+	// Host is set when the failure is one of the host: the runner is not ready
+	// until RunnerReady.
+	Host *HostFailure
+	// Repository says that the check of the repository failed, without an error
+	// of the host.
+	Repository bool
+}
+
 // RefusalHoldOff is how long the scheduler gives a runner no run after it
-// refused one, unless the runner connects again before.
+// refused one, or no run of the project when the check of its repository
+// failed, unless the runner connects again before.
 const RefusalHoldOff = 10 * time.Minute
 
 // HostFailure is an error of the host of a runner, as a refused frame names it.

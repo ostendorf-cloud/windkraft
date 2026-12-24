@@ -150,9 +150,11 @@ func (r *ReportsHandler) RunStarted(ctx context.Context, runID uuid.UUID, lease 
 // RunRefused ends a run the runner refused to start. The run is lost and
 // counts no failure, the task waits again and, when no run of the task ever
 // started, is unbound from the runner, so another runner may take it. The
-// runner gets no run for RefusalHoldOff, or until it connects again. With an
-// error of the host it gets none until it reports that its check passed.
-func (r *ReportsHandler) RunRefused(ctx context.Context, runnerID, runID uuid.UUID, reason string, host *HostFailure) (bool, error) {
+// runner gets no run for RefusalHoldOff, or until it connects again. When the
+// check of the repository failed it gets none of the project of the run for that
+// time, and other projects go on. With an error of the host it gets no run until
+// it reports that its check passed.
+func (r *ReportsHandler) RunRefused(ctx context.Context, runnerID, runID uuid.UUID, refusal Refusal) (bool, error) {
 	s := r.s
 	accepted := false
 	err := s.Do(ctx, func(tx *Tx) error {
@@ -168,20 +170,17 @@ func (r *ReportsHandler) RunRefused(ctx context.Context, runnerID, runID uuid.UU
 			return nil // Not this runner's, or handled already.
 		}
 		accepted = true
-		reason = bound(reason)
+		reason := bound(refusal.Reason)
 		s.logger.WarnContext(ctx, "runner refused a run", "runner_id", runnerID, "run_id", runID, "reason", reason)
 		detail := "Refused by the runner: " + reason
 		// Locks in the order of a start and of a cancellation: the runner, the
 		// round, the job and then the session.
-		if host != nil {
-			if err := s.setNotReady(ctx, tx, runnerID, *host, reason); err != nil {
+		if refusal.Host != nil {
+			if err := s.setNotReady(ctx, tx, runnerID, *refusal.Host, reason); err != nil {
 				return err
 			}
-		} else {
-			until := s.now().Add(RefusalHoldOff)
-			if err := q.SetRunnerRefused(ctx, sqlcgen.SetRunnerRefusedParams{ID: runnerID, Reason: &reason, Until: until}); err != nil {
-				return fmt.Errorf("mark runner refused: %w", err)
-			}
+		} else if err := s.holdOff(ctx, q, runnerID, runID, reason, refusal.Repository); err != nil {
+			return err
 		}
 		if run.OpinionJobID != nil {
 			if _, _, err := lockOpinion(ctx, q, *run.OpinionJobID); err != nil {
@@ -782,6 +781,30 @@ func (s *Service) sendStop(ctx context.Context, runnerID, runID uuid.UUID) error
 			return problem.InvalidState("The runner of the run is not connected")
 		}
 		return fmt.Errorf("stop run: %w", err)
+	}
+	return nil
+}
+
+// holdOff keeps work from a runner that refused a run without an error of its
+// host: the project of the run when the check of the repository failed, else
+// every run.
+func (s *Service) holdOff(ctx context.Context, q *sqlcgen.Queries, runnerID, runID uuid.UUID, reason string, repository bool) error {
+	now := s.now()
+	until := now.Add(RefusalHoldOff)
+	if repository {
+		project, err := q.GetProjectOfRun(ctx, runID)
+		if err == nil {
+			if err := q.SetRunnerProjectRefused(ctx, sqlcgen.SetRunnerProjectRefusedParams{RunnerID: runnerID, ProjectID: project, Reason: reason, Until: until, Now: now}); err != nil {
+				return fmt.Errorf("mark project refused: %w", err)
+			}
+			return nil
+		}
+		if !db.IsNoRows(err) {
+			return fmt.Errorf("look up the project of the run: %w", err)
+		}
+	}
+	if err := q.SetRunnerRefused(ctx, sqlcgen.SetRunnerRefusedParams{ID: runnerID, Reason: &reason, Until: until}); err != nil {
+		return fmt.Errorf("mark runner refused: %w", err)
 	}
 	return nil
 }

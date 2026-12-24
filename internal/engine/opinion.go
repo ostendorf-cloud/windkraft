@@ -475,7 +475,7 @@ func (t *tick) placeOpinion(ctx context.Context, q *sqlcgen.Queries, row sqlcgen
 	// its list: the server does.
 	repo, repoErr := wire.ParseRepository(row.RepositoryUrl)
 	runners := slices.DeleteFunc(slices.Clone(all), func(r *runnerState) bool { return !r.mayReadForOpinion(repo, repoErr == nil) })
-	p := &placement{refs: refs, private: private}
+	p := &placement{project: row.ProjectID, refs: refs, private: private}
 	if opt := t.best(t.optionsOn(p, runners)); opt != nil {
 		opt.c.busy++
 		if err := t.s.startOpinion(ctx, job.ID, opt.r.id, t.startChoiceOf(opt)); err != nil {
@@ -843,6 +843,13 @@ func (s *Service) startOpinion(ctx context.Context, jobID, runnerID uuid.UUID, c
 		}
 		if round.State != roundRunning || job.State != jobPending {
 			return errSkip
+		}
+		project, err := q.GetProjectOfTask(ctx, round.TaskID)
+		if err != nil {
+			return fmt.Errorf("look up the project of the round: %w", err)
+		}
+		if err := skipRefusedProject(ctx, q, runnerID, project, s.now()); err != nil {
+			return err
 		}
 		text, err := s.opinionBrief(ctx, q, round, job)
 		if errors.Is(err, brief.ErrOverBound) {

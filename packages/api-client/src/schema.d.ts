@@ -4602,8 +4602,10 @@ export interface components {
             capacity: components["schemas"]["RunnerCapacityState"][];
             /** @description What the runner found missing on its host at start, for example the GitHub login. */
             problems: string[];
-            /** @description Set while the runner refused a run and gets no new one. `null` otherwise. */
+            /** @description Set while the runner refused a run and gets no new one. A failed check of the repository shows in `refused_projects` instead, except from a runner of an earlier version. `null` otherwise. */
             refused?: components["schemas"]["RunnerRefusal"] | null;
+            /** @description The projects the runner gets no run of, because the check of their repository failed on it. Sorted by name, and only those whose time has not ended. Absent when there is none. */
+            refused_projects?: components["schemas"]["RunnerProjectRefusal"][];
             /** @description Set while the host of the runner cannot prepare runs. The runner gets no new run until its own check passes. `null` otherwise. */
             not_ready?: components["schemas"]["RunnerNotReady"] | null;
             /** @description The latest sample of the host. `null` while the runner is not connected or has not sent one. */
@@ -4627,8 +4629,17 @@ export interface components {
             /** @description Why no box can be built. Absent while `state` is `active`. */
             reason?: string;
         };
-        /** @description A runner that refused a run because its host or the repository failed the preflight. The scheduler gives it no run until `until`, or until it connects again. */
+        /** @description A runner that refused a run because its preflight failed. The scheduler gives it no run until `until`, or until it connects again. A failed check of the repository shows in `refused_projects` instead, except from a runner of an earlier version. */
         RunnerRefusal: {
+            reason: string;
+            /** Format: date-time */
+            until: string;
+        };
+        /** @description The check of the repository of a project failed on a runner. The scheduler gives the runner no run of the project until `until`, or until it connects again. Other projects go on. */
+        RunnerProjectRefusal: {
+            /** Format: uuid */
+            project_id: string;
+            project_name: string;
             reason: string;
             /** Format: date-time */
             until: string;

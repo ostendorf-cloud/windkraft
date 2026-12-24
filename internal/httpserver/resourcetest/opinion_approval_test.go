@@ -322,7 +322,7 @@ func TestReportsOfACanceledRound(t *testing.T) {
 		"a refusal": func(a *approvalEnv, run uuid.UUID) {
 			// A runner refuses only a run it has not started.
 			a.exec("UPDATE runs SET state = 'starting' WHERE id = $1", run)
-			if ok, err := a.svc.Reports().RunRefused(a.t.Context(), a.runner, run, "no", nil); err != nil || !ok {
+			if ok, err := a.svc.Reports().RunRefused(a.t.Context(), a.runner, run, engine.Refusal{Reason: "no"}); err != nil || !ok {
 				a.t.Fatalf("refused = %v, %v", ok, err)
 			}
 		},
@@ -626,7 +626,7 @@ func commit(t *testing.T, tx pgx.Tx) {
 const sessionOfRun = "SELECT 1 FROM sessions WHERE id = (SELECT session_id FROM runs WHERE id = $1) FOR UPDATE"
 
 func (a *approvalEnv) refuse(run uuid.UUID) {
-	if ok, err := a.svc.Reports().RunRefused(a.t.Context(), a.runner, run, "no", nil); err != nil || !ok {
+	if ok, err := a.svc.Reports().RunRefused(a.t.Context(), a.runner, run, engine.Refusal{Reason: "no"}); err != nil || !ok {
 		a.t.Errorf("refused = %v, %v", ok, err)
 	}
 }

@@ -8,7 +8,11 @@ SELECT id, name, enabled, token_hash
 FROM runners
 WHERE token_hash = @token_hash AND deleted_at IS NULL;
 
+-- A new connection ends every hold-off of the runner.
 -- name: UpdateRunnerHello :exec
+WITH projects_cleared AS (
+    DELETE FROM runner_project_refusals WHERE runner_id = @id
+)
 UPDATE runners
 SET version = @version, agent_types = @agent_types::text[], problems = @problems::text[],
     last_seen_at = @seen_at::timestamptz, updated_at = @seen_at::timestamptz,
@@ -41,6 +45,14 @@ RETURNING (old.outdated_since IS NULL OR old.version IS DISTINCT FROM @version::
 UPDATE runners
 SET refused_reason = @reason, refused_until = @until::timestamptz
 WHERE id = @id;
+
+-- The check of the repository failed on a runner: it gets no run of the project
+-- until the given time.
+-- name: SetRunnerProjectRefused :exec
+INSERT INTO runner_project_refusals (runner_id, project_id, reason, refused_until, created_at, updated_at)
+VALUES (@runner_id, @project_id, @reason, @until::timestamptz, @now::timestamptz, @now::timestamptz)
+ON CONFLICT (runner_id, project_id) DO UPDATE
+SET reason = excluded.reason, refused_until = excluded.refused_until, updated_at = excluded.updated_at;
 
 -- The row lock makes one of two refusals at the same time the one that enters
 -- the state "not ready".
