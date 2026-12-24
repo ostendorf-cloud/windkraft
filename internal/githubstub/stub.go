@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 // Package githubstub imitates the three endpoints of GitHub that the sign-in
-// uses, the endpoints of a GitHub App for issues (app.go) and those a default
-// branch is read with (checks.go), so a person can sign in during local development without a GitHub
+// uses, the endpoints of a GitHub App for issues (app.go), those a default
+// branch is read with (checks.go) and those a release is compared with the tags
+// with (releases.go), so a person can sign in during local development without a GitHub
 // App, and the tests can run the whole flow over real HTTP. It approves every
 // sign-in as one configured test user. It is not secure and never part of a
 // release.
@@ -63,11 +64,14 @@ type Stub struct {
 	// heads are the branches with checks, commits counts the changes.
 	heads   map[string]branchHead
 	commits int
+	// releases are the tags and pull requests by "owner/repo" in lower case.
+	releases          map[string]Releases
+	refusePullRequest bool
 }
 
 // New returns a Stub.
 func New(cfg Config) *Stub {
-	return &Stub{cfg: cfg, now: time.Now, user: cfg.User, codes: map[string]grant{}, tokens: map[string]User{}, heads: map[string]branchHead{}}
+	return &Stub{cfg: cfg, now: time.Now, user: cfg.User, codes: map[string]grant{}, tokens: map[string]User{}, heads: map[string]branchHead{}, releases: map[string]Releases{}}
 }
 
 // SetUser changes the user the next sign-ins approve.
@@ -103,6 +107,7 @@ func (s *Stub) Handler() http.Handler {
 	mux.HandleFunc("GET /user", s.userInfo)
 	s.registerApp(mux)
 	s.registerChecks(mux)
+	s.registerReleases(mux)
 	return mux
 }
 

@@ -173,6 +173,9 @@ func (s *Stub) appToken(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if s.refusesToken(w, r) {
+		return
+	}
 	s.mu.Lock()
 	s.app.mints++
 	s.mu.Unlock()
