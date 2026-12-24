@@ -246,6 +246,7 @@ func TestUsageReviewRuns(t *testing.T) {
 		{name: "unknown kind", run: result(strings.Replace(report([]string{"totals"}), "skill_rule", "magic", 1)), detail: "contract"},
 		{name: "placeholder comment", run: result(`{"outcome":"blocked","comment":"TODO"}`), detail: "placeholder"},
 		{name: "runner away", run: func(e *reviewEnv, start engine.RunStart) {
+			e.clock.Advance(engine.RunnerGoneAfter + time.Minute)
 			if err := e.svc.LoseRun(e.t.Context(), start.RunID, "away", engine.LossRunnerAway); err != nil {
 				e.t.Fatal(err)
 			}
