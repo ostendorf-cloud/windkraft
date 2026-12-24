@@ -65,6 +65,7 @@ func (c *Client) VersionTags(ctx context.Context, owner, repo string) ([]Tag, in
 
 // MergeCommit returns the merge commit of a pull request, or "" when it is not
 // merged. GitHub names a commit for an open pull request too, which is not one.
+// A merged one without a commit is ErrUnreadable.
 func (c *Client) MergeCommit(ctx context.Context, owner, repo string, number int) (string, error) {
 	var out struct {
 		Merged         bool   `json:"merged"`
@@ -79,7 +80,8 @@ func (c *Client) MergeCommit(ctx context.Context, owner, repo string, number int
 	case !out.Merged:
 		return "", nil
 	case !validSHA(out.MergeCommitSHA):
-		return "", errors.New("GitHub named no merge commit")
+		// Asking again brings the same answer, so only this task is not checked.
+		return "", ErrUnreadable
 	}
 	return out.MergeCommitSHA, nil
 }
@@ -110,7 +112,8 @@ func (c *Client) Contains(ctx context.Context, owner, repo, commit, tagCommit st
 }
 
 // read runs requests with the token of the releases, within the API limit of the
-// owner.
+// owner. It returns ErrUnreadable for what GitHub does not know and
+// ErrNotInstalled when the App was removed.
 func (c *Client) read(ctx context.Context, owner, repo string, call func(token, base string) error) error {
 	return c.limitedByOwner(owner, func() error {
 		token, err := c.token(ctx, owner, repo, tagPermissions)
@@ -125,7 +128,14 @@ func (c *Client) read(ctx context.Context, owner, repo string, call func(token, 
 		switch status.status {
 		case http.StatusUnauthorized:
 			c.forget(owner, repo)
-		case http.StatusNotFound, http.StatusUnprocessableEntity:
+		case http.StatusNotFound:
+			// A removed App gets this answer too, so ask which it is. The token
+			// stays while the App is there: what a task names can be missing.
+			if _, _, err := c.installation(ctx, owner, repo); err != nil {
+				return err
+			}
+			return ErrUnreadable
+		case http.StatusUnprocessableEntity:
 			return ErrUnreadable
 		}
 		return err

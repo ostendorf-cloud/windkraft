@@ -5418,7 +5418,8 @@ export interface components {
         /**
          * @description Why one task is not checked. `no_pull_request`, `other_repository`: its
          *     pull request is of another repository than the project's. `not_merged`.
-         *     `unreadable`: GitHub does not know the pull request or its commit.
+         *     `unreadable`: GitHub does not know the pull request or its commit, or
+         *     names no merge commit for the merged pull request.
          * @enum {string}
          */
         ReleaseTagSkipReason: "no_pull_request" | "other_repository" | "not_merged" | "unreadable";

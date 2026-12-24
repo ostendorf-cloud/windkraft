@@ -259,26 +259,7 @@ func (c *Client) token(ctx context.Context, owner, repo string, p permissions) (
 	if ok && c.now().Add(renewBefore).Before(t.expires) {
 		return t.value, nil
 	}
-	now := c.now()
-	signed, err := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.RegisteredClaims{
-		Issuer: c.appID,
-		// GitHub refuses a time in its future, so the clock may be a minute ahead.
-		IssuedAt:  jwt.NewNumericDate(now.Add(-time.Minute)),
-		ExpiresAt: jwt.NewNumericDate(now.Add(9 * time.Minute)),
-	}).SignedString(c.key)
-	if err != nil {
-		return "", errors.New("cannot sign the token of the GitHub App")
-	}
-	var installation struct {
-		ID int64 `json:"id"`
-	}
-	path := "/repos/" + url.PathEscape(owner) + "/" + url.PathEscape(repo) + "/installation"
-	err = c.do(ctx, http.MethodGet, path, signed, nil, &installation, "the installation of the App")
-	var status *statusError
-	if errors.As(err, &status) && status.status == http.StatusNotFound {
-		c.forget(owner, repo)
-		return "", ErrNotInstalled
-	}
+	installation, signed, err := c.installation(ctx, owner, repo)
 	if err != nil {
 		return "", err
 	}
@@ -290,8 +271,9 @@ func (c *Client) token(ctx context.Context, owner, repo string, p permissions) (
 		Token     string    `json:"token"`
 		ExpiresAt time.Time `json:"expires_at"`
 	}
-	path = "/app/installations/" + strconv.FormatInt(installation.ID, 10) + "/access_tokens"
+	path := "/app/installations/" + strconv.FormatInt(installation, 10) + "/access_tokens"
 	if err := c.do(ctx, http.MethodPost, path, signed, body, &out, "the request for a token"); err != nil {
+		var status *statusError
 		if errors.As(err, &status) && status.status == http.StatusUnprocessableEntity {
 			return "", ErrNoPermission
 		}
@@ -304,6 +286,36 @@ func (c *Client) token(ctx context.Context, owner, repo string, p permissions) (
 	c.tokens[key] = installationToken{value: out.Token, expires: out.ExpiresAt}
 	c.mu.Unlock()
 	return out.Token, nil
+}
+
+// installation returns the installation of the App on the repository and the
+// token of the App itself that asked for it. Without one it drops the tokens of
+// the repository and returns ErrNotInstalled.
+func (c *Client) installation(ctx context.Context, owner, repo string) (int64, string, error) {
+	now := c.now()
+	signed, err := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.RegisteredClaims{
+		Issuer: c.appID,
+		// GitHub refuses a time in its future, so the clock may be a minute ahead.
+		IssuedAt:  jwt.NewNumericDate(now.Add(-time.Minute)),
+		ExpiresAt: jwt.NewNumericDate(now.Add(9 * time.Minute)),
+	}).SignedString(c.key)
+	if err != nil {
+		return 0, "", errors.New("cannot sign the token of the GitHub App")
+	}
+	var out struct {
+		ID int64 `json:"id"`
+	}
+	path := "/repos/" + url.PathEscape(owner) + "/" + url.PathEscape(repo) + "/installation"
+	err = c.do(ctx, http.MethodGet, path, signed, nil, &out, "the installation of the App")
+	var status *statusError
+	if errors.As(err, &status) && status.status == http.StatusNotFound {
+		c.forget(owner, repo)
+		return 0, "", ErrNotInstalled
+	}
+	if err != nil {
+		return 0, "", err
+	}
+	return out.ID, signed, nil
 }
 
 func (c *Client) do(ctx context.Context, method, path, bearer string, body, into any, what string) error {
