@@ -43,7 +43,8 @@ const (
 	roundRunning = "running"
 	roundDone    = "done"
 	roundFailed  = "failed"
-	// roundCanceled and jobCanceled: a person stopped the round.
+	// roundCanceled: a person stopped the round. The query CancelOpinionJobs
+	// writes the same state to its jobs.
 	roundCanceled = "canceled"
 
 	stageOpinions       = "opinions"
@@ -825,12 +826,16 @@ func (s *Service) opinionNotSent(ctx context.Context, runID uuid.UUID, detail st
 		if err := tx.endRun(ctx, sqlcgen.EndRunParams{ID: runID, State: "lost", FailureDetail: &d}); err != nil {
 			return err
 		}
+		// The round before the session, in the order CancelOpinionRound takes them.
+		round, job, live, err := lockOpinionOfRun(ctx, q, runID)
+		if err != nil {
+			return err
+		}
 		if err := q.EndSessionOfRunIfUnstarted(ctx, runID); err != nil {
 			return fmt.Errorf("end session: %w", err)
 		}
-		round, job, live, err := lockOpinionOfRun(ctx, q, runID)
-		if err != nil || !live {
-			return err
+		if !live {
+			return nil
 		}
 		tx.Publish(events.Event{Kind: events.KindRun, ID: runID})
 		return s.requeueOpinion(ctx, tx, round, job, d, 1)

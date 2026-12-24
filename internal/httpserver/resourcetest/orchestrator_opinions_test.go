@@ -7,8 +7,10 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/engine"
 )
 
 // askingEnv is an opinionEnv with the token of the orchestrator.
@@ -159,6 +161,79 @@ func TestAProposalAsksTheModelsItShows(t *testing.T) {
 	}
 	if a := round.Opinions[0].Run.Account; a == nil || *a != "office" {
 		t.Errorf("account = %v", a)
+	}
+}
+
+// A rename can make two open proposals ask the same models. It still succeeds,
+// and a person decides both.
+func TestARenameThatMakesTwoProposalsEqual(t *testing.T) {
+	t.Parallel()
+	e := newAskingEnv(t, 4)
+	on := func(account string) map[string]any {
+		return map[string]any{"models": []map[string]any{
+			{"provider": "claude", "model": "alpha", "account": account}, {"provider": "claude", "model": "beta"},
+		}}
+	}
+	e.newAccount("office")
+	first := e.propose(on("office"))
+	if rec := e.do(http.MethodDelete, "/provider-accounts/office", nil); rec.Code != http.StatusNoContent {
+		t.Fatalf("delete: %d %s", rec.Code, rec.Body.String())
+	}
+	e.newAccount("work")
+	second := e.propose(on("work"))
+	if rec := e.patchAccount("work", map[string]any{"name": "office"}); rec.Code != http.StatusOK {
+		t.Fatalf("rename: %d %s", rec.Code, rec.Body.String())
+	}
+	if open := e.entries("?state=proposed"); len(open) != 2 {
+		t.Fatalf("open proposals = %+v", open)
+	}
+	if again := e.propose(on("office")); again.Id != first.Id {
+		t.Errorf("a third entry %s", again.Id)
+	}
+	e.accept(second)
+	decode[gen.OrchestratorLogEntry](t, e.decide(first.Id, "decline", nil), http.StatusOK)
+}
+
+// A start frame that fails while a round is canceled locks the round before the
+// session, as the cancel does. The other order is a deadlock.
+func TestAFailedStartAndACancelDoNotDeadlock(t *testing.T) {
+	t.Parallel()
+	e := newAskingEnv(t, 4)
+	round := e.askModels("alpha", "beta")
+	ctx := t.Context()
+	cancel, err := e.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cancel.Rollback(ctx) }()
+	var once sync.Once
+	e.hub.failStart = engine.ErrRunnerGone
+	e.hub.onStart = func() {
+		once.Do(func() {
+			if _, err := cancel.Exec(ctx, "SELECT id FROM opinion_rounds WHERE id = $1 FOR UPDATE", round.Id); err != nil {
+				t.Errorf("lock the round: %v", err)
+			}
+		})
+	}
+	tick := make(chan error, 1)
+	go func() { tick <- e.svc.Tick(ctx) }()
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if e.count("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'") > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the failed start does not wait for the round")
+		}
+	}
+	// What the cancel does next.
+	if _, err := cancel.Exec(ctx, "UPDATE sessions SET ended = true WHERE opinion_job_id IN (SELECT id FROM opinion_jobs WHERE round_id = $1)", round.Id); err != nil {
+		t.Fatalf("end the sessions: %v", err)
+	}
+	if err := cancel.Commit(ctx); err != nil {
+		t.Fatalf("commit: %v", err)
+	}
+	if err := <-tick; err != nil {
+		t.Fatalf("tick: %v", err)
 	}
 }
 

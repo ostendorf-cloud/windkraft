@@ -5,14 +5,17 @@ package orchestrator
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 )
 
 // RenameAccount moves the models that open proposals of a round name to the new
-// name of an account, so that a person can still accept them. The caller holds
-// the lock of the provider accounts.
+// name of an account, so that a person can still accept them. Two proposals can
+// ask the same models afterwards: both stay open for the person. The caller
+// holds the lock of the provider accounts.
 func RenameAccount(ctx context.Context, q *sqlcgen.Queries, from, to string) error {
 	rows, err := q.LockOpenProposalsOf(ctx, opRequestOpinions)
 	if err != nil {
@@ -39,8 +42,16 @@ func RenameAccount(ctx context.Context, q *sqlcgen.Queries, from, to string) err
 			return err
 		}
 		a := Action{Operation: l.Operation, TaskID: l.TaskID}
+		key := dedupe(a, request)
+		if _, err := q.GetOpenProposalID(ctx, key); err == nil {
+			// Only one open proposal may have the dedupe of this request, so the
+			// renamed one gets its own.
+			key = dedupe(a, append(slices.Clone(request), l.ID.String()...))
+		} else if !db.IsNoRows(err) {
+			return fmt.Errorf("find the open proposal: %w", err)
+		}
 		if err := q.SetOrchestratorEntryRequest(ctx, sqlcgen.SetOrchestratorEntryRequestParams{
-			ID: l.ID, Request: request, Dedupe: dedupe(a, request),
+			ID: l.ID, Request: request, Dedupe: key,
 		}); err != nil {
 			return fmt.Errorf("change the proposal: %w", err)
 		}
