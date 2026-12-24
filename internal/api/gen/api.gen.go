@@ -328,6 +328,48 @@ func (e CommentKind) Valid() bool {
 	}
 }
 
+// Defines values for DecisionScope.
+const (
+	DecisionScopeGlobal  DecisionScope = "global"
+	DecisionScopeProject DecisionScope = "project"
+)
+
+// Valid indicates whether the value is a known member of the DecisionScope enum.
+func (e DecisionScope) Valid() bool {
+	switch e {
+	case DecisionScopeGlobal:
+		return true
+	case DecisionScopeProject:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DecisionStatus.
+const (
+	Accepted   DecisionStatus = "accepted"
+	Proposed   DecisionStatus = "proposed"
+	Retired    DecisionStatus = "retired"
+	Superseded DecisionStatus = "superseded"
+)
+
+// Valid indicates whether the value is a known member of the DecisionStatus enum.
+func (e DecisionStatus) Valid() bool {
+	switch e {
+	case Accepted:
+		return true
+	case Proposed:
+		return true
+	case Retired:
+		return true
+	case Superseded:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for DefaultBranchState.
 const (
 	DefaultBranchStateGreen    DefaultBranchState = "green"
@@ -2419,6 +2461,21 @@ func (e RunnerRefusedType) Valid() bool {
 	}
 }
 
+// Defines values for RunnerRepositoryIndexType.
+const (
+	RepositoryIndex RunnerRepositoryIndexType = "repository_index"
+)
+
+// Valid indicates whether the value is a known member of the RunnerRepositoryIndexType enum.
+func (e RunnerRepositoryIndexType) Valid() bool {
+	switch e {
+	case RepositoryIndex:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for RunnerRunReportState.
 const (
 	RunnerRunReportStateFinished RunnerRunReportState = "finished"
@@ -2764,6 +2821,30 @@ func (e SignInProgress) Valid() bool {
 	case SignInProgressSucceeded:
 		return true
 	case SignInProgressWaiting:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SkippedFileReason.
+const (
+	SkippedFileReasonNoFrontMatter SkippedFileReason = "no_front_matter"
+	SkippedFileReasonOverLimit     SkippedFileReason = "over_limit"
+	SkippedFileReasonTooLarge      SkippedFileReason = "too_large"
+	SkippedFileReasonUnknownStatus SkippedFileReason = "unknown_status"
+)
+
+// Valid indicates whether the value is a known member of the SkippedFileReason enum.
+func (e SkippedFileReason) Valid() bool {
+	switch e {
+	case SkippedFileReasonNoFrontMatter:
+		return true
+	case SkippedFileReasonOverLimit:
+		return true
+	case SkippedFileReasonTooLarge:
+		return true
+	case SkippedFileReasonUnknownStatus:
 		return true
 	default:
 		return false
@@ -4053,6 +4134,87 @@ type CommentList struct {
 	Items      []Comment `json:"items"`
 	NextCursor *string   `json:"next_cursor"`
 }
+
+// Decision defines model for Decision.
+type Decision struct {
+	// Date `YYYY-MM-DD`, `null` when the file names none.
+	Date *string            `json:"date"`
+	Id   openapi_types.UUID `json:"id"`
+
+	// Number The four digits of the file name. Two files can have the same number.
+	Number int    `json:"number"`
+	Path   string `json:"path"`
+
+	// RepositoryUrl A repository on GitHub, in the SSH or the HTTPS form.
+	//
+	// Example: git@github.com:example/shop-api.git
+	RepositoryUrl RepositoryUrl `json:"repository_url"`
+
+	// RetiredTo The text of the file.
+	RetiredTo *string       `json:"retired_to"`
+	Scope     DecisionScope `json:"scope"`
+
+	// Status Only an `accepted` record binds.
+	Status DecisionStatus `json:"status"`
+
+	// Summary The first paragraph of the context, empty when there is none.
+	Summary string `json:"summary"`
+
+	// SupersededBy The text of the file.
+	SupersededBy *string `json:"superseded_by"`
+	Title        string  `json:"title"`
+
+	// Url The file on GitHub at the commit that was read.
+	Url string `json:"url"`
+}
+
+// DecisionDetail defines model for DecisionDetail.
+type DecisionDetail struct {
+	// Body The Markdown after the front matter.
+	Body string `json:"body"`
+
+	// Date `YYYY-MM-DD`, `null` when the file names none.
+	Date *string            `json:"date"`
+	Id   openapi_types.UUID `json:"id"`
+
+	// Number The four digits of the file name. Two files can have the same number.
+	Number int    `json:"number"`
+	Path   string `json:"path"`
+
+	// RepositoryUrl A repository on GitHub, in the SSH or the HTTPS form.
+	//
+	// Example: git@github.com:example/shop-api.git
+	RepositoryUrl RepositoryUrl `json:"repository_url"`
+
+	// RetiredTo The text of the file.
+	RetiredTo *string       `json:"retired_to"`
+	Scope     DecisionScope `json:"scope"`
+
+	// Status Only an `accepted` record binds.
+	Status DecisionStatus `json:"status"`
+
+	// Summary The first paragraph of the context, empty when there is none.
+	Summary string `json:"summary"`
+
+	// SupersededBy The text of the file.
+	SupersededBy *string `json:"superseded_by"`
+	Title        string  `json:"title"`
+
+	// Url The file on GitHub at the commit that was read.
+	Url string `json:"url"`
+}
+
+// DecisionList defines model for DecisionList.
+type DecisionList struct {
+	Items      []Decision `json:"items"`
+	NextCursor *string    `json:"next_cursor"`
+}
+
+// DecisionScope defines model for DecisionScope.
+type DecisionScope string
+
+// DecisionStatus Only an `accepted` record binds.
+type DecisionStatus string
 
 // DefaultBranchChecks defines model for DefaultBranchChecks.
 type DefaultBranchChecks struct {
@@ -5864,6 +6026,14 @@ type Project struct {
 	WorkflowId openapi_types.UUID   `json:"workflow_id"`
 }
 
+// ProjectConcept defines model for ProjectConcept.
+type ProjectConcept struct {
+	Commit    *string        `json:"commit"`
+	Concept   *string        `json:"concept"`
+	IndexedAt *time.Time     `json:"indexed_at"`
+	Skipped   *[]SkippedFile `json:"skipped"`
+}
+
 // ProjectCreate defines model for ProjectCreate.
 type ProjectCreate struct {
 	// DefaultAskLevel Defaults to `everything`.
@@ -7375,6 +7545,31 @@ type RunnerRefused struct {
 // RunnerRefusedType defines model for RunnerRefused.Type.
 type RunnerRefusedType string
 
+// RunnerRepositoryIndex The decision records and the concept on the default branch of one repository, as the files are.
+// It is the whole state: the server drops what it does not name. The server accepts the own
+// repository of the run and the one of the global records only. A server of an earlier release
+// ignores the frame.
+type RunnerRepositoryIndex struct {
+	Commit string `json:"commit"`
+	Files  []struct {
+		Content string `json:"content"`
+
+		// Path `CONCEPT.md` or `decisions/NNNN-<slug>.md`.
+		Path string `json:"path"`
+	} `json:"files"`
+
+	// RepositoryUrl A repository on GitHub, in the SSH or the HTTPS form.
+	//
+	// Example: git@github.com:example/shop-api.git
+	RepositoryUrl RepositoryUrl             `json:"repository_url"`
+	RunId         openapi_types.UUID        `json:"run_id"`
+	Skipped       []SkippedFile             `json:"skipped"`
+	Type          RunnerRepositoryIndexType `json:"type"`
+}
+
+// RunnerRepositoryIndexType defines model for RunnerRepositoryIndex.Type.
+type RunnerRepositoryIndexType string
+
 // RunnerRunOffset defines model for RunnerRunOffset.
 type RunnerRunOffset struct {
 	// ReceivedOffset The runner sends output from this offset on.
@@ -7552,6 +7747,19 @@ type RunnerStart struct {
 	// Cols Example: 200
 	Cols          int     `json:"cols"`
 	DefaultBranch *string `json:"default_branch,omitempty"`
+
+	// IndexRepositories Repositories whose decision records and concept the server asks for: the own one and the one
+	// of the global records. The runner reports those this run prepared with `repository_index`. A
+	// runner of an earlier release ignores the field.
+	IndexRepositories *[]struct {
+		// Commit The commit the server holds, empty when nothing. The runner reports nothing while the default branch is there.
+		Commit string `json:"commit"`
+
+		// RepositoryUrl A repository on GitHub, in the SSH or the HTTPS form.
+		//
+		// Example: git@github.com:example/shop-api.git
+		RepositoryUrl RepositoryUrl `json:"repository_url"`
+	} `json:"index_repositories,omitempty"`
 
 	// InitiativeId The key of the scratch directory of a run without a task. The name is from the chats of earlier releases, and runners of those releases read it.
 	InitiativeId *openapi_types.UUID `json:"initiative_id,omitempty"`
@@ -7780,6 +7988,9 @@ type SetTargetRelease struct {
 
 // Settings defines model for Settings.
 type Settings struct {
+	// DecisionsProject The project whose decision records bind every project, or `null`.
+	DecisionsProject json.RawMessage `json:"decisions_project"`
+
 	// DefaultRun What runs a step that has no `run` of its own. `null`: no default, so such a step takes any signed-in
 	// account of any provider. Replacing the settings keeps the current value when the field is missing.
 	DefaultRun json.RawMessage `json:"default_run"`
@@ -7808,6 +8019,10 @@ type Settings struct {
 
 // SettingsWrite The fields of the settings to change. A missing field keeps its value.
 type SettingsWrite struct {
+	// DecisionsProject The project whose decision records bind every project, or `null` for none. The project must exist
+	// and must not be archived.
+	DecisionsProject json.RawMessage `json:"decisions_project"`
+
 	// DefaultRun What runs a step that has no `run` of its own. `null`: no default, so such a step takes any signed-in
 	// account of any provider.
 	DefaultRun json.RawMessage `json:"default_run"`
@@ -7893,6 +8108,21 @@ type SimilarTask struct {
 type SimilarTaskList struct {
 	Items []SimilarTask `json:"items"`
 }
+
+// SkippedFile A file of `decisions/`, or `CONCEPT.md`, that was not read.
+type SkippedFile struct {
+	Path string `json:"path"`
+
+	// Reason `no_front_matter`: the file does not start with front matter. `unknown_status`: the status is
+	// missing or unknown. `too_large`: over 64 KiB. `over_limit`: it did not fit the report, or the
+	// repository has more than 300 records.
+	Reason SkippedFileReason `json:"reason"`
+}
+
+// SkippedFileReason `no_front_matter`: the file does not start with front matter. `unknown_status`: the status is
+// missing or unknown. `too_large`: over 64 KiB. `over_limit`: it did not fit the report, or the
+// repository has more than 300 records.
+type SkippedFileReason string
 
 // Source defines model for Source.
 type Source struct {
@@ -9686,6 +9916,28 @@ type ReplaceBudgetsParams struct {
 	WindkraftMessage *OrchestratorAnsweredMessage `json:"Windkraft-Message,omitempty"`
 }
 
+// ListDecisionsParams defines parameters for ListDecisions.
+type ListDecisionsParams struct {
+	// ProjectId Only the records of this project and the global ones.
+	ProjectId *openapi_types.UUID `form:"project_id,omitempty" json:"project_id,omitempty"`
+
+	// Q Words to search in the title and the text, without regard to case. `"a phrase"`, `or` and
+	// `-word` work as in a web search. A blank text is no search.
+	Q *string `form:"q,omitempty" json:"q,omitempty"`
+
+	// Scope Only the global records, or only those that are not global.
+	Scope *DecisionScope `form:"scope,omitempty" json:"scope,omitempty"`
+
+	// Status Only records with one of these statuses.
+	Status *[]DecisionStatus `form:"status,omitempty" json:"status,omitempty"`
+
+	// Limit Page size.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor The `next_cursor` of the page before.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
 // ListHostsParams defines parameters for ListHosts.
 type ListHostsParams struct {
 	// Limit Page size.
@@ -10596,6 +10848,12 @@ type ServerInterface interface {
 	// ReplaceBudgets Replace the budgets of the accounts
 	// (PUT /budgets)
 	ReplaceBudgets(w http.ResponseWriter, r *http.Request, params ReplaceBudgetsParams)
+	// ListDecisions List decision records
+	// (GET /decisions)
+	ListDecisions(w http.ResponseWriter, r *http.Request, params ListDecisionsParams)
+	// GetDecision Get a decision record
+	// (GET /decisions/{decision_id})
+	GetDecision(w http.ResponseWriter, r *http.Request, decisionId openapi_types.UUID)
 	// EnrollHost Exchange the token of a command for the token of the host
 	// (POST /host-enrollments)
 	EnrollHost(w http.ResponseWriter, r *http.Request)
@@ -10782,6 +11040,9 @@ type ServerInterface interface {
 	// GetProjectBoard The board of a project
 	// (GET /projects/{project_id}/board)
 	GetProjectBoard(w http.ResponseWriter, r *http.Request, projectId ProjectId, params GetProjectBoardParams)
+	// GetProjectConcept The concept of a project and the state of its index
+	// (GET /projects/{project_id}/concept)
+	GetProjectConcept(w http.ResponseWriter, r *http.Request, projectId ProjectId)
 	// LiftMergeHold Lift the merge hold of a project
 	// (POST /projects/{project_id}/lift-merge-hold)
 	LiftMergeHold(w http.ResponseWriter, r *http.Request, projectId ProjectId)
@@ -11614,6 +11875,130 @@ func (siw *ServerInterfaceWrapper) ReplaceBudgets(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ReplaceBudgets(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListDecisions operation middleware
+func (siw *ServerInterfaceWrapper) ListDecisions(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListDecisionsParams
+
+	// ------------- Optional query parameter "project_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "project_id", r.URL.Query(), &params.ProjectId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "project_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "scope" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "scope", r.URL.Query(), &params.Scope, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "scope"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "scope", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", r.URL.Query(), &params.Status, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "status"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListDecisions(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetDecision operation middleware
+func (siw *ServerInterfaceWrapper) GetDecision(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "decision_id" -------------
+	var decisionId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "decision_id", r.PathValue("decision_id"), &decisionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "decision_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetDecision(w, r, decisionId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -13496,6 +13881,32 @@ func (siw *ServerInterfaceWrapper) GetProjectBoard(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetProjectBoard(w, r, projectId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetProjectConcept operation middleware
+func (siw *ServerInterfaceWrapper) GetProjectConcept(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "project_id" -------------
+	var projectId ProjectId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "project_id", r.PathValue("project_id"), &projectId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetProjectConcept(w, r, projectId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -17617,6 +18028,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/projects/{project_id}/priority-group", wrapper.SetProjectPriorityGroup)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/projects/{project_id}/lift-merge-hold", wrapper.LiftMergeHold)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/projects/{project_id}/board", wrapper.GetProjectBoard)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/decisions", wrapper.ListDecisions)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/decisions/{decision_id}", wrapper.GetDecision)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/projects/{project_id}/concept", wrapper.GetProjectConcept)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/releases", wrapper.ListAllReleases)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/projects/{project_id}/releases", wrapper.ListReleases)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/projects/{project_id}/releases/{release}", wrapper.GetRelease)
@@ -18206,6 +18620,84 @@ type ReplaceBudgetsdefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response ReplaceBudgetsdefaultApplicationProblemPlusJSONResponse) VisitReplaceBudgetsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDecisionsRequestObject struct {
+	Params ListDecisionsParams
+}
+
+type ListDecisionsResponseObject interface {
+	VisitListDecisionsResponse(w http.ResponseWriter) error
+}
+
+type ListDecisions200JSONResponse DecisionList
+
+func (response ListDecisions200JSONResponse) VisitListDecisionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDecisionsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListDecisionsdefaultApplicationProblemPlusJSONResponse) VisitListDecisionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetDecisionRequestObject struct {
+	DecisionId openapi_types.UUID `json:"decision_id"`
+}
+
+type GetDecisionResponseObject interface {
+	VisitGetDecisionResponse(w http.ResponseWriter) error
+}
+
+type GetDecision200JSONResponse DecisionDetail
+
+func (response GetDecision200JSONResponse) VisitGetDecisionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetDecisiondefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetDecisiondefaultApplicationProblemPlusJSONResponse) VisitGetDecisionResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -20605,6 +21097,45 @@ type GetProjectBoarddefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response GetProjectBoarddefaultApplicationProblemPlusJSONResponse) VisitGetProjectBoardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectConceptRequestObject struct {
+	ProjectId ProjectId `json:"project_id"`
+}
+
+type GetProjectConceptResponseObject interface {
+	VisitGetProjectConceptResponse(w http.ResponseWriter) error
+}
+
+type GetProjectConcept200JSONResponse ProjectConcept
+
+func (response GetProjectConcept200JSONResponse) VisitGetProjectConceptResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectConceptdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetProjectConceptdefaultApplicationProblemPlusJSONResponse) VisitGetProjectConceptResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -24606,6 +25137,12 @@ type StrictServerInterface interface {
 	// ReplaceBudgets Replace the budgets of the accounts
 	// (PUT /budgets)
 	ReplaceBudgets(ctx context.Context, request ReplaceBudgetsRequestObject) (ReplaceBudgetsResponseObject, error)
+	// ListDecisions List decision records
+	// (GET /decisions)
+	ListDecisions(ctx context.Context, request ListDecisionsRequestObject) (ListDecisionsResponseObject, error)
+	// GetDecision Get a decision record
+	// (GET /decisions/{decision_id})
+	GetDecision(ctx context.Context, request GetDecisionRequestObject) (GetDecisionResponseObject, error)
 	// EnrollHost Exchange the token of a command for the token of the host
 	// (POST /host-enrollments)
 	EnrollHost(ctx context.Context, request EnrollHostRequestObject) (EnrollHostResponseObject, error)
@@ -24792,6 +25329,9 @@ type StrictServerInterface interface {
 	// GetProjectBoard The board of a project
 	// (GET /projects/{project_id}/board)
 	GetProjectBoard(ctx context.Context, request GetProjectBoardRequestObject) (GetProjectBoardResponseObject, error)
+	// GetProjectConcept The concept of a project and the state of its index
+	// (GET /projects/{project_id}/concept)
+	GetProjectConcept(ctx context.Context, request GetProjectConceptRequestObject) (GetProjectConceptResponseObject, error)
 	// LiftMergeHold Lift the merge hold of a project
 	// (POST /projects/{project_id}/lift-merge-hold)
 	LiftMergeHold(ctx context.Context, request LiftMergeHoldRequestObject) (LiftMergeHoldResponseObject, error)
@@ -25388,6 +25928,58 @@ func (sh *strictHandler) ReplaceBudgets(w http.ResponseWriter, r *http.Request, 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ReplaceBudgetsResponseObject); ok {
 		if err := validResponse.VisitReplaceBudgetsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListDecisions operation middleware
+func (sh *strictHandler) ListDecisions(w http.ResponseWriter, r *http.Request, params ListDecisionsParams) {
+	var request ListDecisionsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListDecisions(ctx, request.(ListDecisionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListDecisions")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListDecisionsResponseObject); ok {
+		if err := validResponse.VisitListDecisionsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetDecision operation middleware
+func (sh *strictHandler) GetDecision(w http.ResponseWriter, r *http.Request, decisionId openapi_types.UUID) {
+	var request GetDecisionRequestObject
+
+	request.DecisionId = decisionId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetDecision(ctx, request.(GetDecisionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetDecision")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetDecisionResponseObject); ok {
+		if err := validResponse.VisitGetDecisionResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -27129,6 +27721,32 @@ func (sh *strictHandler) GetProjectBoard(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetProjectBoardResponseObject); ok {
 		if err := validResponse.VisitGetProjectBoardResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetProjectConcept operation middleware
+func (sh *strictHandler) GetProjectConcept(w http.ResponseWriter, r *http.Request, projectId ProjectId) {
+	var request GetProjectConceptRequestObject
+
+	request.ProjectId = projectId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetProjectConcept(ctx, request.(GetProjectConceptRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetProjectConcept")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetProjectConceptResponseObject); ok {
+		if err := validResponse.VisitGetProjectConceptResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

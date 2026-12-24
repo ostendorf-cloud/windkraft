@@ -186,6 +186,34 @@ type TaskLine struct {
 	At time.Time
 }
 
+// Decisions is what the brief says about the concept and the decision records.
+type Decisions struct {
+	// Concept says that the repository of the task has a CONCEPT.md.
+	Concept bool
+	// Records are the accepted records, global first, then by number. Their
+	// titles come from files of a repository.
+	Records []DecisionRecord
+	// GlobalDir is the directory of the repository of the global records below
+	// WINDKRAFT_READONLY_DIR, empty when the step has no checkout of it.
+	GlobalDir string
+	// At is when the list was read.
+	At time.Time
+	// API says that the run can read the API.
+	API bool
+}
+
+// DecisionRecord is one accepted record.
+type DecisionRecord struct {
+	Number int
+	Title  string
+	Global bool
+}
+
+// HasGlobal says whether a record of the list is a global one.
+func (d *Decisions) HasGlobal() bool {
+	return slices.ContainsFunc(d.Records, func(r DecisionRecord) bool { return r.Global })
+}
+
 // Input is what the brief is built from.
 type Input struct {
 	StepName string
@@ -254,6 +282,9 @@ type Input struct {
 	// ReadonlyRepositories are the URLs of the repositories of other projects
 	// the agent may read. Empty when the step gets none.
 	ReadonlyRepositories []string
+	// Decisions are the concept and the accepted decision records that bind the
+	// task, nil when there is neither.
+	Decisions *Decisions
 	// OtherTasks are the other open tasks of the project, newest first, at most
 	// MaxOtherTasks. OtherTasksLeftOut counts those that did not fit.
 	OtherTasks        []TaskLine
@@ -338,6 +369,17 @@ func prepare(in Input) view {
 	in.Title = oneLine(in.Title)
 	in.StepName = oneLine(in.StepName)
 	in.Rules = strings.TrimSpace(in.Rules)
+	if d := in.Decisions; d != nil {
+		list := *d
+		list.Records = slices.Clone(d.Records)
+		for i := range list.Records {
+			list.Records[i].Title = oneLine(list.Records[i].Title)
+		}
+		in.Decisions = &list
+		if !list.Concept && len(list.Records) == 0 {
+			in.Decisions = nil
+		}
+	}
 	in.OtherTasks = taskLines(in.OtherTasks)
 	in.RecentlyMerged = taskLines(in.RecentlyMerged)
 	v := view{Input: in, Description: cut(in.Description, MaxDescriptionChars), IsWork: in.ResultSchema != "judgment", TimeLimit: timeLimit(in.TimeoutSeconds)}

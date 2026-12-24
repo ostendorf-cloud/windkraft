@@ -347,7 +347,7 @@ func recordLines(ds []TurnDecision) string {
 	for _, d := range ds {
 		lines = append(lines, data(fmt.Sprintf("- %s (%s): %s %s", oneLine(d.ID), oneLine(d.Scope), oneLine(d.Short), oneLine(d.Link))))
 	}
-	return cutLines(lines, MaxTurnRecordsBytes, "read the decisions/ of the repository")
+	return cutLines(lines, MaxTurnRecordsBytes, "GET /v1/decisions lists them")
 }
 
 func stateText(ts []StateTask, total int) string {

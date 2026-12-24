@@ -341,6 +341,18 @@ func (unimplemented) ActivateTask(context.Context, gen.ActivateTaskRequestObject
 	return nil, ErrNotImplemented
 }
 
+func (unimplemented) ListDecisions(context.Context, gen.ListDecisionsRequestObject) (gen.ListDecisionsResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) GetDecision(context.Context, gen.GetDecisionRequestObject) (gen.GetDecisionResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) GetProjectConcept(context.Context, gen.GetProjectConceptRequestObject) (gen.GetProjectConceptResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
 func (unimplemented) GetSettings(context.Context, gen.GetSettingsRequestObject) (gen.GetSettingsResponseObject, error) {
 	return nil, ErrNotImplemented
 }

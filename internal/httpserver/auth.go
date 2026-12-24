@@ -95,6 +95,9 @@ type RunReadAuthenticator interface {
 // route added later.
 var runReadRoutes = map[string]bool{
 	"GET " + apiBasePath + "/priority-groups":                            true,
+	"GET " + apiBasePath + "/decisions":                                  true,
+	"GET " + apiBasePath + "/decisions/{decision_id}":                    true,
+	"GET " + apiBasePath + "/projects/{project_id}/concept":              true,
 	"GET " + apiBasePath + "/projects":                                   true,
 	"GET " + apiBasePath + "/projects/{project_id}":                      true,
 	"GET " + apiBasePath + "/projects/{project_id}/board":                true,

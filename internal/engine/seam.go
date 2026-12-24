@@ -96,10 +96,20 @@ type RunStart struct {
 	// ReadonlyRepositories are the repositories of the other projects the
 	// agent may read.
 	ReadonlyRepositories []ReadonlyRepository
+	// IndexRepositories are the repositories whose decision records and concept
+	// the runner reports.
+	IndexRepositories []IndexRepository
 	// ReadToken is the read token of the run for the API, in plain text. It is
 	// empty when the runner does not allow read access. It is sent in the start
 	// frame only and never stored or logged: the server keeps its hash.
 	ReadToken string
+}
+
+// IndexRepository is a repository whose index a runner reports.
+type IndexRepository struct {
+	URL string
+	// Commit is the commit of the stored index, empty when there is none.
+	Commit string
 }
 
 // ReadonlyRepository is a repository of another project.

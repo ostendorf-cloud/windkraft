@@ -248,6 +248,9 @@ func (g *Gate) externalBrief(ctx context.Context, q *sqlcgen.Queries, turn *sqlc
 	if err := g.state(ctx, q, turnID, &in); err != nil {
 		return "", nil, err
 	}
+	if err := g.records(ctx, q, rows, &in); err != nil {
+		return "", nil, err
+	}
 	if turn != nil && turn.InterruptedFrom != nil {
 		first, err := q.GetOrchestratorTurn(ctx, *turn.InterruptedFrom)
 		if err != nil {

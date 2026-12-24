@@ -296,13 +296,17 @@ func (h *Hub) StartRun(_ context.Context, runnerID uuid.UUID, s engine.RunStart)
 	for _, r := range s.ReadonlyRepositories {
 		readonly = append(readonly, wire.ReadonlyRepository{RepositoryURL: r.URL, DefaultBranch: r.DefaultBranch})
 	}
+	var indexed []wire.IndexRepository
+	for _, r := range s.IndexRepositories {
+		indexed = append(indexed, wire.IndexRepository{RepositoryURL: r.URL, Commit: r.Commit})
+	}
 	return c.sendJSON(wire.Start{
 		Type: wire.TypeStart, RunID: s.RunID, Lease: s.Lease, SessionID: s.SessionID, TaskID: s.TaskID, TaskNumber: s.TaskNumber, Branch: s.Branch, BranchPushed: s.BranchPushed,
 		InitiativeID: scratchKey(s),
 		StepKey:      s.StepKey, Resume: s.Resume, Push: s.Push, PushRule: pushRule(s.PushRule), RepositoryURL: s.RepositoryURL, DefaultBranch: s.DefaultBranch,
 		AgentType: gen.AgentType(s.AgentType), Model: s.Model, Thinking: s.Thinking, Account: s.Account, Login: s.Login, Brief: s.Brief,
 		TimeoutSecs: int64(s.TimeoutSeconds), Cols: s.Cols, Rows: s.Rows,
-		ReadonlyRepositories: readonly, ReadToken: s.ReadToken,
+		ReadonlyRepositories: readonly, ReadToken: s.ReadToken, IndexRepositories: indexed,
 	})
 }
 

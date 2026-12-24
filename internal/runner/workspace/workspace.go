@@ -263,7 +263,10 @@ type Prepared struct {
 	// ReadonlySkipped lists the repositories that could not be prepared,
 	// with the reason.
 	ReadonlySkipped []string
-	staleReadonly   []string
+	// ReadonlyPrepared lists the keys of the read-only repositories that have a
+	// checkout of this run.
+	ReadonlyPrepared []string
+	staleReadonly    []string
 	// StaleBase says why an empty branch could not move to the current default
 	// branch. It is empty when the branch moved or had no reason to.
 	StaleBase  string
@@ -307,6 +310,7 @@ func (w *Workspace) Prepare(ctx context.Context, in PrepareInput) (Prepared, err
 			continue
 		}
 		prep.ReadonlyDir = dir
+		prep.ReadonlyPrepared = append(prep.ReadonlyPrepared, r.repo.Key())
 	}
 	return prep, nil
 }
@@ -1348,7 +1352,7 @@ var gitFlags = map[string]bool{
 	"--count=1": true, "--contains": true, "--local": true, "--replace-all": true,
 	"--stdin": true, "--create-reflog": true, "-e": true, "-B": true,
 	"--format=%(refname) %(objectname) %(symref)": true, "--format=%(objectname)": true,
-	"--diff-merges=combined": true, "--format=": true, "--format=%H%x1f%(trailers:key=Signed-off-by,valueonly,separator=%x2c)%x1e": true, "--header": true,
+	"--diff-merges=combined": true, "--format=": true, "-l": true, "--batch": true, "--format=%H%x1f%(trailers:key=Signed-off-by,valueonly,separator=%x2c)%x1e": true, "--header": true,
 }
 
 // leasePattern is the lease of a push that names the commit the remote branch

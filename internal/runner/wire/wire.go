@@ -72,6 +72,9 @@ const (
 	TypeCleanup         = "cleanup"
 	TypeCleanupFinished = "cleanup_finished"
 	TypeAccounts        = "accounts"
+	// TypeRepositoryIndex reports the decision records and the concept of a
+	// repository. A server that does not know the frame ignores it.
+	TypeRepositoryIndex = "repository_index"
 
 	// Sign-in frames. The runner sends the status, the prompt and the end of a
 	// sign-in. The server sends the check, the start and the cancel.
@@ -270,6 +273,10 @@ type Start struct {
 	// ReadToken is the read-only token of the run for the API of the server.
 	// It is empty when the runner does not allow read access.
 	ReadToken string `json:"read_token,omitempty"`
+	// IndexRepositories are the repositories whose decision records and concept
+	// the server asks for. The runner reports those this run prepared. An older
+	// runner ignores the field.
+	IndexRepositories []IndexRepository `json:"index_repositories,omitempty"`
 }
 
 // MarshalJSON leaves out the fields that belong to the other kind of run, so a
@@ -385,6 +392,68 @@ const MaxReadonlyRepositories = 100
 type ReadonlyRepository struct {
 	RepositoryURL string `json:"repository_url"`
 	DefaultBranch string `json:"default_branch"`
+}
+
+// IndexRepository is a repository whose index the server asks for.
+type IndexRepository struct {
+	RepositoryURL string `json:"repository_url"`
+	// Commit is the commit of the index the server holds, empty when it holds
+	// none. The runner reports nothing while the default branch is there.
+	Commit string `json:"commit"`
+}
+
+// Limits of the index of a repository.
+const (
+	// ConceptFile is the file of the concept, in the root of the repository.
+	ConceptFile = "CONCEPT.md"
+	// DecisionsDir holds the decision records.
+	DecisionsDir = "decisions"
+	// MaxIndexFile is the size of one file of an index at most.
+	MaxIndexFile = 64 << 10
+	// MaxDecisionRecords is how many records of one repository are read.
+	MaxDecisionRecords = 300
+	// MaxIndexSkipped is how many files a report names as not read at most.
+	MaxIndexSkipped = 500
+)
+
+// The reasons a file of an index is not read.
+const (
+	SkipNoFrontMatter = "no_front_matter"
+	SkipUnknownStatus = "unknown_status"
+	SkipTooLarge      = "too_large"
+	SkipOverLimit     = "over_limit"
+)
+
+var recordPattern = regexp.MustCompile(`^decisions/[0-9]{4}-[A-Za-z0-9._-]{1,150}\.md$`)
+
+// RecordPath reports whether a path is the one of a decision record:
+// decisions/NNNN-<slug>.md.
+func RecordPath(p string) bool { return recordPattern.MatchString(p) }
+
+// IndexPath reports whether a path may be part of an index.
+func IndexPath(p string) bool { return p == ConceptFile || RecordPath(p) }
+
+// IndexFile is one file of a repository, as it is.
+type IndexFile struct {
+	Path    string `json:"path"`
+	Content string `json:"content"`
+}
+
+// SkippedFile is a file of an index that is not read, with the reason.
+type SkippedFile struct {
+	Path   string `json:"path"`
+	Reason string `json:"reason"`
+}
+
+// RepositoryIndex reports the decision records and the concept on the default
+// branch of a repository. It is the whole state: what it does not name is gone.
+type RepositoryIndex struct {
+	Type          string        `json:"type"`
+	RunID         uuid.UUID     `json:"run_id"`
+	RepositoryURL string        `json:"repository_url"`
+	Commit        string        `json:"commit"`
+	Files         []IndexFile   `json:"files"`
+	Skipped       []SkippedFile `json:"skipped"`
 }
 
 // Started tells that the agent runs.

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type AccountBudget struct {
@@ -102,6 +103,23 @@ type Comment struct {
 	ReturnReason   *string
 	WriteOrder     int64
 	ByOrchestrator bool
+}
+
+type DecisionRecord struct {
+	ID            uuid.UUID
+	RepositoryKey string
+	Path          string
+	Number        int32
+	Title         string
+	Status        string
+	DecidedOn     pgtype.Date
+	SupersededBy  *string
+	RetiredTo     *string
+	Summary       string
+	Body          string
+	Search        interface{}
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
 }
 
 type DefaultBranchCheck struct {
@@ -730,6 +748,17 @@ type RepairTask struct {
 	UpdatedAt time.Time
 }
 
+type RepositoryIndex struct {
+	RepositoryKey string
+	RepositoryUrl string
+	CommitSha     string
+	Concept       *string
+	Skipped       []byte
+	IndexedAt     time.Time
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+}
+
 type Run struct {
 	ID                       uuid.UUID
 	SessionID                uuid.UUID
@@ -940,6 +969,7 @@ type Setting struct {
 	OpinionRuns             []byte
 	UsageReviewSince        *time.Time
 	UsageReviewRun          []byte
+	DecisionsProjectID      *uuid.UUID
 }
 
 type Source struct {

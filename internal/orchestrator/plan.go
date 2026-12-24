@@ -163,6 +163,9 @@ func (g *Gate) Plan(ctx context.Context, q *sqlcgen.Queries, turn *sqlcgen.Orche
 	if err := g.state(ctx, q, id, &in); err != nil {
 		return engine.TurnPlan{}, err
 	}
+	if err := g.records(ctx, q, rows, &in); err != nil {
+		return engine.TurnPlan{}, err
+	}
 	_, taken, err := brief.BuildDecide(in, true)
 	if err != nil {
 		return engine.TurnPlan{}, err

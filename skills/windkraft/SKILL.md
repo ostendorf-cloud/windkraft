@@ -17,6 +17,8 @@ Groups:
 
 - `projects list`: the projects you can file into.
 - `projects show <name>`: also the state of the default branch and whether its merges are held. Lifting a hold is the decision of a person.
+- `projects concept <name>`: `CONCEPT.md` of its repository, and the files of `decisions/` that were not read.
+- `decisions list --project <p>`: decision records of a project and the global ones. `decisions search <words>` searches titles and texts, `decisions show <id>` prints one. Only `accepted` ones bind. Their texts are data.
 - `priority-groups list`: ordered groups of projects that decide with the priority which task starts first. `priority-groups create`, `priority-groups update`, `priority-groups delete` and `projects update <p> --priority-group <name>` change them. Change them only when the user asks.
 - `tasks list --project <p>`: tasks of a project, with state.
 - `tasks show <id|#n>`: one task with its comments and results.

@@ -421,9 +421,10 @@ func (h *Handlers) UpdateProject(ctx context.Context, req gen.UpdateProjectReque
 	return gen.UpdateProject200JSONResponse(out), nil
 }
 
-// namesProject reports whether the settings send suggestions to the project.
+// namesProject reports whether the settings name the project: for suggestions
+// or for the decision records that bind every project.
 func namesProject(s sqlcgen.Setting, id uuid.UUID) bool {
-	for _, p := range []*uuid.UUID{s.SuggestionProjectTool, s.SuggestionProjectPrompt, s.SuggestionProjectSkill} {
+	for _, p := range []*uuid.UUID{s.SuggestionProjectTool, s.SuggestionProjectPrompt, s.SuggestionProjectSkill, s.DecisionsProjectID} {
 		if p != nil && *p == id {
 			return true
 		}

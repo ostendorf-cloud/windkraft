@@ -19,7 +19,9 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/brief"
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
+	"github.com/ostendorf-cloud/windkraft/internal/decisions"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/token"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
@@ -165,7 +167,12 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, from *uuid.UUI
 		tx.Publish(events.Event{Kind: events.KindRun, ID: runID, TaskID: &taskID, ProjectID: &row.ProjectID})
 
 		var readonly []ReadonlyRepository
-		if step.Agent.ReadOtherRepositories != nil && *step.Agent.ReadOtherRepositories {
+		readsOthers := step.Agent.ReadOtherRepositories != nil && *step.Agent.ReadOtherRepositories
+		wanted, global, err := decisions.ForRun(ctx, q, project.RepositoryUrl, project.DefaultBranch, readsOthers)
+		if err != nil {
+			return err
+		}
+		if readsOthers {
 			others, err := q.ListReadonlyRepositories(ctx, project.RepositoryUrl)
 			if err != nil {
 				return fmt.Errorf("list repositories to read: %w", err)
@@ -173,6 +180,13 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, from *uuid.UUI
 			for _, o := range others {
 				readonly = append(readonly, ReadonlyRepository{URL: o.RepositoryUrl, DefaultBranch: o.DefaultBranch})
 			}
+		}
+		if global != nil {
+			readonly = withRepository(readonly, ReadonlyRepository{URL: global.URL, DefaultBranch: global.DefaultBranch})
+		}
+		var indexed []IndexRepository
+		for _, w := range wanted {
+			indexed = append(indexed, IndexRepository{URL: w.URL, Commit: w.Commit})
 		}
 		// A fresh agent starts from the brief and the pushed branch, unless the
 		// setting asks to continue the session on the same runner.
@@ -185,7 +199,7 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, from *uuid.UUI
 		if step.Agent.TimeoutSeconds != nil {
 			timeout = *step.Agent.TimeoutSeconds
 		}
-		text, err := s.buildBrief(ctx, q, row, project.DefaultBranch, readonly, rules, step, steps, resume, runnerID, timeout)
+		text, err := s.buildBrief(ctx, q, row, project.RepositoryUrl, project.DefaultBranch, readToken != "", readonly, rules, step, steps, resume, runnerID, timeout)
 		if err != nil {
 			return err
 		}
@@ -199,6 +213,7 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, from *uuid.UUI
 			Resume: resume, Push: step.Agent.Push == nil || *step.Agent.Push, PushRule: rule, RepositoryURL: project.RepositoryUrl, DefaultBranch: project.DefaultBranch,
 			AgentType: choice.agentType, Model: choice.model, Thinking: choice.thinking, Account: choice.account, Login: choice.login, Brief: text, TimeoutSeconds: timeout,
 			Cols: terminalCols, Rows: terminalRows, ReadonlyRepositories: readonly, ReadToken: readToken,
+			IndexRepositories: indexed,
 		}
 		return nil
 	})
@@ -253,6 +268,22 @@ func leaveRunner(ctx context.Context, q *sqlcgen.Queries, taskID, from, to uuid.
 		return errSkip
 	}
 	return nil
+}
+
+// withRepository puts the repository first in the list, in place of every
+// entry of the same repository, so that the list of at most 100 holds it with
+// its default branch.
+func withRepository(list []ReadonlyRepository, repo ReadonlyRepository) []ReadonlyRepository {
+	key := func(url string) string {
+		r, err := wire.ParseRepository(url)
+		if err != nil {
+			return url
+		}
+		return r.Key()
+	}
+	list = slices.DeleteFunc(list, func(o ReadonlyRepository) bool { return key(o.URL) == key(repo.URL) })
+	list = append([]ReadonlyRepository{repo}, list...)
+	return list[:min(len(list), wire.MaxReadonlyRepositories)]
 }
 
 // pinRevision pins a task without one to the newest revision of its workflow.
@@ -325,7 +356,7 @@ func (s *Service) TaskURL(id uuid.UUID) string {
 }
 
 // buildBrief writes the brief of a run from the task, its comments and the step.
-func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcgen.Task, defaultBranch string, readonly []ReadonlyRepository, rules string, step gen.Step, steps []gen.Step, resume bool, runnerID uuid.UUID, timeout int) (string, error) {
+func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcgen.Task, repositoryURL, defaultBranch string, api bool, readonly []ReadonlyRepository, rules string, step gen.Step, steps []gen.Step, resume bool, runnerID uuid.UUID, timeout int) (string, error) {
 	rows, err := q.ListRecentComments(ctx, task.ID)
 	if err != nil {
 		return "", fmt.Errorf("list comments: %w", err)
@@ -364,6 +395,11 @@ func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcg
 		return "", fmt.Errorf("load the last finished run of the step: %w", err)
 	}
 	in.TaskURL = s.TaskURL(task.ID)
+	binding, err := decisions.ForTask(ctx, q, repositoryURL)
+	if err != nil {
+		return "", err
+	}
+	in.Decisions = decisionsOf(binding, readonly, api)
 	if person, ok := personReturn(comments, steps); ok {
 		in.Person = &person
 	}
@@ -409,6 +445,24 @@ func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcg
 		return "", err
 	}
 	return brief.Build(in)
+}
+
+// decisionsOf is what the brief says about the concept and the records. The
+// global records are in a checkout when the step reads their repository.
+func decisionsOf(b decisions.Binding, readonly []ReadonlyRepository, api bool) *brief.Decisions {
+	if !b.Concept && len(b.Records) == 0 {
+		return nil
+	}
+	out := &brief.Decisions{Concept: b.Concept, At: b.At, API: api}
+	for _, r := range b.Records {
+		out.Records = append(out.Records, brief.DecisionRecord{Number: r.Number, Title: r.Title, Global: r.Global})
+	}
+	for _, ro := range readonly {
+		if repo, err := wire.ParseRepository(ro.URL); err == nil && repo.Key() == b.Global {
+			out.GlobalDir = repo.Key()
+		}
+	}
+	return out
 }
 
 // fillProjectTasks adds the other open tasks of the project and the tasks that

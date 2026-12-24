@@ -442,6 +442,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List decision records
+         * @description Returns decision records without their text. With `project_id` they are the records of that
+         *     project and the global ones, without it those of every project that is not archived. The records
+         *     of the project that the setting `decisions_project` names have the scope `global`.
+         *
+         *     The order is: global first, then repository, number and path. With `q` the best matches come
+         *     first instead, at most `limit` of them, and there is no next page: `next_cursor` is `null`.
+         */
+        get: operations["listDecisions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/decisions/{decision_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                decision_id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Get a decision record
+         * @description Returns one record with its text. The ID stays while the file keeps its path.
+         */
+        get: operations["getDecision"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project_id}/concept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The concept of a project and the state of its index
+         * @description Returns the text of `CONCEPT.md` in the root of the default branch, `null` when there is none,
+         *     and what was read when: the commit, the time and the files of `decisions/` and `CONCEPT.md` that
+         *     were not read. Every field is `null` before a run reported the repository.
+         */
+        get: operations["getProjectConcept"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/releases": {
         parameters: {
             query?: never;
@@ -8096,6 +8167,11 @@ export interface components {
             task_limits?: components["schemas"]["TaskLimits"];
             /** @description A step marked independent never runs on a model family that wrote on the task. */
             independent_family: boolean;
+            /**
+             * Format: uuid
+             * @description The project whose decision records bind every project, or `null`.
+             */
+            decisions_project?: string | null;
             suggestion_projects: components["schemas"]["SuggestionProjects"];
             /**
              * @description What runs a step that has no `run` of its own. `null`: no default, so such a step takes any signed-in
@@ -8132,6 +8208,12 @@ export interface components {
             task_limits?: components["schemas"]["TaskLimits"];
             /** @description A step marked independent never runs on a model family that wrote on the task. */
             independent_family?: boolean;
+            /**
+             * Format: uuid
+             * @description The project whose decision records bind every project, or `null` for none. The project must exist
+             *     and must not be archived.
+             */
+            decisions_project?: string | null;
             suggestion_projects?: components["schemas"]["SuggestionProjects"];
             /**
              * @description What runs a step that has no `run` of its own. `null`: no default, so such a step takes any signed-in
@@ -8405,6 +8487,90 @@ export interface components {
                 repository_url: components["schemas"]["RepositoryUrl"];
                 default_branch: string;
             }[];
+            /**
+             * @description Repositories whose decision records and concept the server asks for: the own one and the one
+             *     of the global records. The runner reports those this run prepared with `repository_index`. A
+             *     runner of an earlier release ignores the field.
+             */
+            index_repositories?: {
+                repository_url: components["schemas"]["RepositoryUrl"];
+                /** @description The commit the server holds, empty when nothing. The runner reports nothing while the default branch is there. */
+                commit: string;
+            }[];
+        };
+        /**
+         * @description The decision records and the concept on the default branch of one repository, as the files are.
+         *     It is the whole state: the server drops what it does not name. The server accepts the own
+         *     repository of the run and the one of the global records only. A server of an earlier release
+         *     ignores the frame.
+         */
+        RunnerRepositoryIndex: {
+            /** @enum {string} */
+            type: "repository_index";
+            /** Format: uuid */
+            run_id: string;
+            repository_url: components["schemas"]["RepositoryUrl"];
+            commit: string;
+            files: {
+                /** @description `CONCEPT.md` or `decisions/NNNN-<slug>.md`. */
+                path: string;
+                content: string;
+            }[];
+            skipped: components["schemas"]["SkippedFile"][];
+        };
+        /** @description A file of `decisions/`, or `CONCEPT.md`, that was not read. */
+        SkippedFile: {
+            path: string;
+            /**
+             * @description `no_front_matter`: the file does not start with front matter. `unknown_status`: the status is
+             *     missing or unknown. `too_large`: over 64 KiB. `over_limit`: it did not fit the report, or the
+             *     repository has more than 300 records.
+             * @enum {string}
+             */
+            reason: "no_front_matter" | "unknown_status" | "too_large" | "over_limit";
+        };
+        /**
+         * @description Only an `accepted` record binds.
+         * @enum {string}
+         */
+        DecisionStatus: "proposed" | "accepted" | "superseded" | "retired";
+        /** @enum {string} */
+        DecisionScope: "global" | "project";
+        Decision: {
+            /** Format: uuid */
+            id: string;
+            /** @description The four digits of the file name. Two files can have the same number. */
+            number: number;
+            title: string;
+            status: components["schemas"]["DecisionStatus"];
+            scope: components["schemas"]["DecisionScope"];
+            /** @description `YYYY-MM-DD`, `null` when the file names none. */
+            date: string | null;
+            /** @description The text of the file. */
+            superseded_by: string | null;
+            /** @description The text of the file. */
+            retired_to: string | null;
+            /** @description The first paragraph of the context, empty when there is none. */
+            summary: string;
+            repository_url: components["schemas"]["RepositoryUrl"];
+            path: string;
+            /** @description The file on GitHub at the commit that was read. */
+            url: string;
+        };
+        DecisionDetail: components["schemas"]["Decision"] & {
+            /** @description The Markdown after the front matter. */
+            body: string;
+        };
+        DecisionList: {
+            items: components["schemas"]["Decision"][];
+            next_cursor: string | null;
+        };
+        ProjectConcept: {
+            concept: string | null;
+            commit: string | null;
+            /** Format: date-time */
+            indexed_at: string | null;
+            skipped: components["schemas"]["SkippedFile"][] | null;
         };
         RunnerStarted: {
             /** @enum {string} */
@@ -9359,6 +9525,140 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Board"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listDecisions: {
+        parameters: {
+            query?: {
+                /** @description Only the records of this project and the global ones. */
+                project_id?: string;
+                /**
+                 * @description Words to search in the title and the text, without regard to case. `"a phrase"`, `or` and
+                 *     `-word` work as in a web search. A blank text is no search.
+                 */
+                q?: string;
+                /** @description Only the global records, or only those that are not global. */
+                scope?: components["schemas"]["DecisionScope"];
+                /** @description Only records with one of these statuses. */
+                status?: components["schemas"]["DecisionStatus"][];
+                /** @description Page size. */
+                limit?: components["parameters"]["Limit"];
+                /** @description The `next_cursor` of the page before. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of records. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "id": "01a2a6d4-3c78-7718-8af7-000000000010",
+                     *           "number": 1,
+                     *           "title": "Store sessions in PostgreSQL",
+                     *           "status": "accepted",
+                     *           "scope": "project",
+                     *           "date": "2026-03-02",
+                     *           "superseded_by": null,
+                     *           "retired_to": null,
+                     *           "summary": "Sessions must survive a restart.",
+                     *           "repository_url": "git@github.com:example-org/shop.git",
+                     *           "path": "decisions/0001-store-sessions-in-postgresql.md",
+                     *           "url": "https://github.com/example-org/shop/blob/0123456789012345678901234567890123456789/decisions/0001-store-sessions-in-postgresql.md"
+                     *         }
+                     *       ],
+                     *       "next_cursor": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["DecisionList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getDecision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                decision_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The record. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "01a2a6d4-3c78-7718-8af7-000000000010",
+                     *       "number": 1,
+                     *       "title": "Store sessions in PostgreSQL",
+                     *       "status": "accepted",
+                     *       "scope": "project",
+                     *       "date": "2026-03-02",
+                     *       "superseded_by": null,
+                     *       "retired_to": null,
+                     *       "summary": "Sessions must survive a restart.",
+                     *       "repository_url": "git@github.com:example-org/shop.git",
+                     *       "path": "decisions/0001-store-sessions-in-postgresql.md",
+                     *       "url": "https://github.com/example-org/shop/blob/0123456789012345678901234567890123456789/decisions/0001-store-sessions-in-postgresql.md",
+                     *       "body": "# Store sessions in PostgreSQL\n\n## Context\n\nSessions must survive a restart.\n"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["DecisionDetail"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getProjectConcept: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The concept and the state of the index. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "concept": "# Shop\n\nSells mugs.\n",
+                     *       "commit": "0123456789012345678901234567890123456789",
+                     *       "indexed_at": "2026-03-02T09:00:00Z",
+                     *       "skipped": [
+                     *         {
+                     *           "path": "decisions/0002-no-front-matter.md",
+                     *           "reason": "no_front_matter"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ProjectConcept"];
                 };
             };
             default: components["responses"]["Problem"];

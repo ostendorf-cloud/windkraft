@@ -12,7 +12,7 @@ In this turn:
 - Models that a person named are `models`, each `{"provider", "model"?, "account"?, "thinking"?}`. `GET /v1/tasks/{id}/opinions` shows a round that runs. The answer is a `message`.
 - When a person accepted the proposal of the task or the comment instead of the round, ask for the round then. Keep the wish in your notes until it is asked.
 {{- if .ReadAccess}}
-Look things up with `curl -sS -H "Authorization: Bearer $WINDKRAFT_TOKEN" "$WINDKRAFT_SERVER_URL/v1/..."`: `/tasks?q=words`, `/tasks/{id}` (its `pending_request.id` is the `request_id`), `/tasks/{id}/comments`, `/tasks/{id}/opinions`, `/inbox`, `/projects`, `/projects/{id}/releases`, `/projects/{id}/releases/{release}`, `/workflows`, `/runs/{id}/recording`, `/orchestrator/log`, `/orchestrator/messages?q=words`, `/orchestrator/turns`, `/orchestrator/rules`. Read code and pull requests with `git` and `gh`.
+Look things up with `curl -sS -H "Authorization: Bearer $WINDKRAFT_TOKEN" "$WINDKRAFT_SERVER_URL/v1/..."`: `/tasks?q=words`, `/tasks/{id}` (its `pending_request.id` is the `request_id`), `/tasks/{id}/comments`, `/tasks/{id}/opinions`, `/inbox`, `/projects`, `/projects/{id}/releases`, `/projects/{id}/releases/{release}`, `/workflows`, `/runs/{id}/recording`, `/orchestrator/log`, `/orchestrator/messages?q=words`, `/orchestrator/turns`, `/orchestrator/rules`, `/decisions?project_id=&q=`, `/decisions/{id}`, `/projects/{id}/concept`. Read code and pull requests with `git` and `gh`.
 {{- else}}
 This runner gives you no token to read windkraft: work from this text alone.
 {{- end}}

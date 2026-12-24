@@ -102,6 +102,7 @@ type server struct {
 	signInStatuses  []wire.SignInStatus
 	signInPrompts   []wire.SignInPrompt
 	signInFinished  []wire.SignInFinished
+	indexes         []wire.RepositoryIndex
 	caught          []wire.SecretCaught
 	heartbeats      int
 	badToken        int
@@ -252,6 +253,11 @@ func (s *server) receive(c *conn, typ websocket.MessageType, raw []byte) {
 		_ = json.Unmarshal(raw, &f)
 		s.started[f.RunID]++
 		s.frames = append(s.frames, "started "+f.RunID.String())
+	case wire.TypeRepositoryIndex:
+		var f wire.RepositoryIndex
+		_ = json.Unmarshal(raw, &f)
+		s.indexes = append(s.indexes, f)
+		s.frames = append(s.frames, "repository_index "+f.RunID.String())
 	case wire.TypeReady:
 		s.ready++
 	case wire.TypeSecretCaught:
