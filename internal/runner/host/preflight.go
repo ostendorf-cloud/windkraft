@@ -220,7 +220,7 @@ func installTools(ctx context.Context, install checks.Exec, in Checkout, result 
 	if in.LockInstall != nil {
 		unlock, err := in.LockInstall(ctx)
 		if err != nil {
-			result.Problems = append(result.Problems, "mise install did not run: the run waited for another mise install until its end: "+err.Error())
+			result.Problems = append(result.Problems, "mise install did not run: the run waited for another mise install until its time ran out: "+err.Error())
 			return
 		}
 		defer unlock()
