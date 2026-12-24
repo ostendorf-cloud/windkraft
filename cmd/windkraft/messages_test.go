@@ -15,37 +15,62 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 )
 
-var message1 = uuid.MustParse("0192f0a0-0000-7000-8000-0000000000b1")
+var (
+	message1 = uuid.MustParse("0192f0a0-0000-7000-8000-0000000000b1")
+	reply1   = uuid.MustParse("0192f0a0-0000-7000-8000-0000000000b2")
+	turn1    = uuid.MustParse("0192f0a0-0000-7000-8000-0000000000b3")
+)
 
-// messageFake answers the message calls. The sorting is over after sortedAfter reads of the message.
-func messageFake(t *testing.T, sortedAfter int, final gen.Message) (*fakeServer, *httptest.Server) {
+// conversation answers the calls of send and messages. The turn is over after
+// overAfter reads of the message.
+type conversation struct {
+	overAfter    int
+	state        gen.OrchestratorTurnState
+	orchestrator gen.Orchestrator
+	// slowState keeps the read of the orchestrator open until the client leaves.
+	slowState bool
+}
+
+func messageFake(t *testing.T, c conversation) (*fakeServer, *httptest.Server) {
 	t.Helper()
 	f, srv := newFake(t)
 	reads := 0
+	detail := "The run failed."
 	f.answer = func(w http.ResponseWriter, r *http.Request) bool {
 		reply := func(status int, v any) {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(status)
 			_ = json.NewEncoder(w).Encode(v)
 		}
+		actions := []gen.OrchestratorMessageAction{{
+			Operation: "createTask", State: gen.ActionDone,
+			Task: &gen.OrchestratorTaskRef{Number: 812, Title: "Login hint\x1b[2J"},
+		}}
 		switch {
-		case r.Method == http.MethodPost && r.URL.Path == "/v1/messages":
-			var in gen.CreateMessage
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/orchestrator/messages":
+			var in gen.OrchestratorMessageCreate
 			_ = json.NewDecoder(strings.NewReader(f.lastBody())).Decode(&in)
-			reply(http.StatusCreated, gen.Message{Id: message1, Body: in.Body, State: gen.MessageStatePending, CreatedAt: created, UpdatedAt: created})
-		case r.Method == http.MethodGet && r.URL.Path == "/v1/messages/"+message1.String():
+			reply(http.StatusCreated, gen.OrchestratorMessage{Id: message1, Author: gen.AuthorPerson, Body: in.Body, CreatedAt: created})
+		case r.URL.Path == "/v1/orchestrator/messages/"+message1.String():
 			reads++
-			if reads < sortedAfter {
-				reply(http.StatusOK, gen.Message{Id: message1, State: gen.MessageStateRunning})
+			m := gen.OrchestratorMessage{Id: message1, Author: gen.AuthorPerson, CreatedAt: created}
+			if reads >= c.overAfter {
+				m.TurnId, m.Actions = &turn1, actions
+			}
+			reply(http.StatusOK, m)
+		case r.URL.Path == "/v1/orchestrator":
+			if c.slowState {
+				<-r.Context().Done()
 				return true
 			}
-			final.Id = message1
-			reply(http.StatusOK, final)
-		case r.Method == http.MethodGet && r.URL.Path == "/v1/messages":
-			task, n := gen.MessageActionTask, int64(812)
-			reply(http.StatusOK, gen.MessageList{Items: []gen.Message{
-				{Id: message1, Body: "Fix the typo in the login hint", State: gen.MessageStateSorted, Action: &task, TaskNumber: &n},
-				{Id: uuid.New(), Body: "Rename runners", State: gen.MessageStateRunning},
+			reply(http.StatusOK, c.orchestrator)
+		case r.URL.Path == "/v1/orchestrator/turns":
+			reply(http.StatusOK, gen.OrchestratorTurnList{Items: []gen.OrchestratorTurn{{Id: turn1, State: c.state, FailureDetail: &detail}}})
+		case r.URL.Path == "/v1/orchestrator/messages":
+			reply(http.StatusOK, gen.OrchestratorMessageList{Items: []gen.OrchestratorMessage{
+				{Id: reply1, Author: gen.AuthorOrchestrator, TurnId: &turn1, Body: "Task created.\x1b]0;x\a"},
+				{Id: message1, Author: gen.AuthorPerson, Body: "Fix the typo in the login hint", Actions: actions},
+				{Id: uuid.New(), Author: gen.AuthorPerson, Body: "Rename runners"},
 			}})
 		default:
 			return false
@@ -55,94 +80,87 @@ func messageFake(t *testing.T, sortedAfter int, final gen.Message) (*fakeServer,
 	return f, srv
 }
 
-func TestSendWaitsForTheSorting(t *testing.T) {
-	sendPoll = time.Millisecond
-	task, n := gen.MessageActionTask, int64(812)
-	f, srv := messageFake(t, 3, gen.Message{State: gen.MessageStateSorted, Action: &task, TaskNumber: &n})
-	r := run(t, envFor(srv), "", "send", "Fix the typo in the login hint")
-	if r.code != 0 {
-		t.Fatalf("exit %d: %s", r.code, r.errOut)
-	}
-	if !strings.Contains(r.out, "Sorted into task #812") || !strings.Contains(r.out, message1.String()) {
-		t.Errorf("out = %q", r.out)
-	}
-	if len(f.requests) != 4 { // post and three reads
-		t.Errorf("%d requests, want 4", len(f.requests))
-	}
-	var in gen.CreateMessage
-	_ = json.Unmarshal([]byte(f.bodies[0]), &in)
-	if in.Body != "Fix the typo in the login hint" {
-		t.Errorf("body = %q", f.bodies[0])
-	}
+func builtIn() gen.Orchestrator { return gen.Orchestrator{Mode: gen.ModeBuiltIn} }
 
-	var m gen.Message
-	if r := run(t, envFor(srv), "", "send", "Again", "-o", "json"); r.code != 0 || json.Unmarshal([]byte(r.out), &m) != nil || m.State != gen.MessageStateSorted {
-		t.Errorf("json: exit %d, state %q, out %q", r.code, m.State, r.out)
-	}
-}
-
-func TestSendSaysWhatHappened(t *testing.T) {
-	chat, n := gen.MessageActionChat, int64(14)
-	cont := gen.MessageActionContinue
-	for name, c := range map[string]struct {
-		m    gen.Message
-		want string
-	}{
-		"a chat":     {gen.Message{State: gen.MessageStateSorted, Action: &chat, InitiativeNumber: &n}, "Opened chat #14"},
-		"a continue": {gen.Message{State: gen.MessageStateSorted, Action: &cont, InitiativeNumber: &n}, "Added to chat #14"},
-	} {
-		sendPoll = time.Millisecond
-		_, srv := messageFake(t, 1, c.m)
-		if r := run(t, envFor(srv), "", "send", "x"); r.code != 0 || !strings.Contains(r.out, c.want) {
-			t.Errorf("%s: exit %d, out %q", name, r.code, r.out)
-		}
-	}
-}
-
-func TestSendReadsTheStandardInput(t *testing.T) {
-	sendPoll = time.Millisecond
-	f, srv := messageFake(t, 1, gen.Message{State: gen.MessageStateFailed})
-	run(t, envFor(srv), "Fix it\nnow\n", "send", "--no-wait", "-")
-	var in gen.CreateMessage
-	_ = json.Unmarshal([]byte(f.bodies[0]), &in)
-	if in.Body != "Fix it\nnow" {
-		t.Errorf("body = %q", in.Body)
-	}
-}
-
-func TestSendNoWaitPrintsTheID(t *testing.T) {
-	sendPoll = time.Millisecond
-	f, srv := messageFake(t, 1, gen.Message{State: gen.MessageStateSorted})
-	r := run(t, envFor(srv), "", "send", "--no-wait", "Billing per project")
+func TestSendPrintsTheID(t *testing.T) {
+	f, srv := messageFake(t, conversation{})
+	r := run(t, envFor(srv), "Billing per project\nnow\n", "send", "-")
 	if r.code != 0 || strings.TrimSpace(r.out) != "message "+message1.String() {
 		t.Errorf("exit %d, out %q, err %q", r.code, r.out, r.errOut)
 	}
 	if len(f.requests) != 1 {
 		t.Errorf("%d requests, want only the post", len(f.requests))
 	}
+	var in gen.OrchestratorMessageCreate
+	_ = json.Unmarshal([]byte(f.bodies[0]), &in)
+	if in.Body != "Billing per project\nnow" {
+		t.Errorf("body = %q", in.Body)
+	}
 }
 
-func TestSendFailureExitsWithTheDetail(t *testing.T) {
+func TestSendWaitsForTheTurn(t *testing.T) {
 	sendPoll = time.Millisecond
-	detail := "The sorting was refused: The project of the task is archived."
-	_, srv := messageFake(t, 1, gen.Message{State: gen.MessageStateFailed, FailureDetail: &detail})
-	r := run(t, envFor(srv), "", "send", "Fix it")
-	if r.code != exitFailed || !strings.Contains(r.errOut, "is archived") {
-		t.Errorf("exit %d, err %q", r.code, r.errOut)
+	_, srv := messageFake(t, conversation{overAfter: 3, state: gen.TurnDone, orchestrator: builtIn()})
+	r := run(t, envFor(srv), "", "send", "--wait", "Fix the typo in the login hint")
+	if r.code != 0 {
+		t.Fatalf("exit %d: %s", r.code, r.errOut)
+	}
+	for _, want := range []string{message1.String(), "done: createTask #812", "Task created."} {
+		if !strings.Contains(r.out, want) {
+			t.Errorf("out lacks %q: %q", want, r.out)
+		}
+	}
+	if strings.ContainsAny(r.out, "\x1b\a") {
+		t.Errorf("out holds control characters: %q", r.out)
+	}
+	var out turnResult
+	_, srv = messageFake(t, conversation{overAfter: 1, state: gen.TurnDone})
+	if r := run(t, envFor(srv), "", "send", "--wait", "Again", "-o", "json"); r.code != 0 ||
+		json.Unmarshal([]byte(r.out), &out) != nil || out.Turn.Id != turn1 || len(out.Replies) != 1 {
+		t.Errorf("json: exit %d, out %q, err %q", r.code, r.out, r.errOut)
+	}
+}
+
+func TestSendSaysWhyNoTurnAnswers(t *testing.T) {
+	sendPoll = time.Millisecond
+	until := time.Date(2030, 1, 2, 0, 0, 0, 0, time.UTC)
+	for name, c := range map[string]struct {
+		c    conversation
+		want string
+	}{
+		"a failed turn":   {conversation{overAfter: 1, state: gen.TurnFailed}, "The run failed."},
+		"outside":         {conversation{overAfter: 99, orchestrator: gen.Orchestrator{Mode: gen.ModeExternal}}, "session outside"},
+		"turned off":      {conversation{overAfter: 99, orchestrator: gen.Orchestrator{Mode: gen.ModeOff}}, "turned off"},
+		"the daily limit": {conversation{overAfter: 99, orchestrator: gen.Orchestrator{Mode: gen.ModeBuiltIn, DailyLimitReachedUntil: &until}}, "daily limit"},
+	} {
+		_, srv := messageFake(t, c.c)
+		if r := run(t, envFor(srv), "", "send", "--wait", "Fix it"); r.code != exitFailed || !strings.Contains(r.errOut, c.want) {
+			t.Errorf("%s: exit %d, err %q", name, r.code, r.errOut)
+		}
 	}
 }
 
 func TestSendTimeout(t *testing.T) {
 	sendPoll = time.Millisecond
-	_, srv := messageFake(t, 1_000_000, gen.Message{})
-	r := run(t, envFor(srv), "", "send", "--timeout", "50ms", "Fix it")
-	if r.code != exitFailed || !strings.Contains(r.errOut, "still being sorted") || !strings.Contains(r.errOut, message1.String()) {
+	_, srv := messageFake(t, conversation{overAfter: 1_000_000, orchestrator: builtIn()})
+	r := run(t, envFor(srv), "", "send", "--wait", "--timeout", "50ms", "Fix it")
+	if r.code != exitFailed || !strings.Contains(r.errOut, "no turn finished") || !strings.Contains(r.errOut, message1.String()) {
+		t.Errorf("exit %d, err %q", r.code, r.errOut)
+	}
+}
+
+// The deadline can end while the command asks why no turn took the message.
+func TestSendTimeoutDuringACall(t *testing.T) {
+	sendPoll = time.Millisecond
+	_, srv := messageFake(t, conversation{overAfter: 1_000_000, orchestrator: builtIn(), slowState: true})
+	r := run(t, envFor(srv), "", "send", "--wait", "--timeout", "200ms", "Fix it")
+	if r.code != exitFailed || !strings.Contains(r.errOut, "no turn finished") {
 		t.Errorf("exit %d, err %q", r.code, r.errOut)
 	}
 }
 
 func TestSendRefusesWrongUse(t *testing.T) {
-	_, srv := messageFake(t, 1, gen.Message{})
+	_, srv := messageFake(t, conversation{})
 	for name, args := range map[string][]string{
 		"empty text":   {"send", "  "},
 		"long text":    {"send", strings.Repeat("a", maxMessage+1)},
@@ -152,10 +170,6 @@ func TestSendRefusesWrongUse(t *testing.T) {
 			t.Errorf("%s exits %d, want %d (%s)", name, r.code, exitUsage, r.errOut)
 		}
 	}
-}
-
-func TestSendTakesExactlyOneText(t *testing.T) {
-	_, srv := messageFake(t, 1, gen.Message{})
 	for name, args := range map[string][]string{"no text": {"send"}, "two texts": {"send", "a", "b"}} {
 		if r := run(t, envFor(srv), "", args...); r.code == 0 {
 			t.Errorf("%s was taken", name)
@@ -164,24 +178,24 @@ func TestSendTakesExactlyOneText(t *testing.T) {
 }
 
 func TestMessagesList(t *testing.T) {
-	f, srv := messageFake(t, 1, gen.Message{})
-	r := run(t, envFor(srv), "", "messages", "--limit", "2")
+	f, srv := messageFake(t, conversation{})
+	r := run(t, envFor(srv), "", "messages", "--limit", "3", "--search", "login")
 	if r.code != 0 {
 		t.Fatalf("exit %d: %s", r.code, r.errOut)
 	}
-	for _, want := range []string{"task #812", "Fix the typo in the login hint", "sorting", "Rename runners"} {
+	for _, want := range []string{"createTask #812", "Fix the typo in the login hint", "waiting", "Rename runners"} {
 		if !strings.Contains(r.out, want) {
 			t.Errorf("out lacks %q:\n%s", want, r.out)
 		}
 	}
-	if got := f.last().URL.Query().Get("limit"); got != "2" {
-		t.Errorf("limit = %q", got)
+	if q := f.last().URL.Query(); q.Get("limit") != "3" || q.Get("q") != "login" {
+		t.Errorf("query = %v", q)
 	}
 	if r := run(t, envFor(srv), "", "messages", "--limit", "0"); r.code != exitUsage {
 		t.Errorf("a zero limit exits %d", r.code)
 	}
-	var list []gen.Message
-	if r := run(t, envFor(srv), "", "messages", "-o", "json"); r.code != 0 || json.Unmarshal([]byte(r.out), &list) != nil || len(list) != 2 {
+	var list []gen.OrchestratorMessage
+	if r := run(t, envFor(srv), "", "messages", "-o", "json"); r.code != 0 || json.Unmarshal([]byte(r.out), &list) != nil || len(list) != 3 {
 		t.Errorf("json: exit %d, %d items", r.code, len(list))
 	}
 }

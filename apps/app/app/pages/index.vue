@@ -89,8 +89,7 @@ const runsFailed = computed(() => sessions.query.error.value)
       <OverviewBlockers />
 
       <section class="flex flex-col gap-3">
-        <MessageField />
-        <MessageResults />
+        <ChatField link />
       </section>
 
       <TasksToday />

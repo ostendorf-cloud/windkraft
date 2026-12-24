@@ -128,7 +128,7 @@ VALUES (@session_id, @attempt, 'starting', @account, @family, sqlc.narg('workflo
 RETURNING id;
 
 -- name: GetRunForUpdate :one
-SELECT r.id, r.session_id, r.attempt, r.state, s.task_id, s.initiative_id, s.message_id, s.opinion_job_id, s.runner_id, s.step_key, s.agent_type, s.ended, r.account
+SELECT r.id, r.session_id, r.attempt, r.state, s.task_id, s.initiative_id, s.message_id, s.opinion_job_id, s.orchestrator_turn_id, s.runner_id, s.step_key, s.agent_type, s.ended, r.account
 FROM runs r
 JOIN sessions s ON s.id = r.session_id
 WHERE r.id = @id

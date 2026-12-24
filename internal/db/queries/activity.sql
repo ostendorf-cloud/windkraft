@@ -3,8 +3,8 @@
 -- The runs that were live in a half open range: created before its end, and
 -- ended after its start or still live. group_by is 'runner', 'account' or
 -- 'step'. A run that is no step of a task, a turn of a chat, a sorting of a
--- message or a run of an opinion round, counts too and has the step key
--- '@chat', '@sort' or '@opinion'. The order is by creation,
+-- message, a turn of the orchestrator or a run of an opinion round, counts too
+-- and has the step key '@chat', '@sort', '@orchestrator' or '@opinion'. The order is by creation,
 -- so the newest label of a key comes last.
 -- name: ListRunsLiveInRange :many
 SELECT
@@ -16,6 +16,7 @@ SELECT
         ELSE CASE
             WHEN s.initiative_id IS NOT NULL THEN '@chat'
             WHEN s.message_id IS NOT NULL THEN '@sort'
+            WHEN s.orchestrator_turn_id IS NOT NULL THEN '@orchestrator'
             WHEN s.opinion_job_id IS NOT NULL THEN '@opinion'
             ELSE s.step_key
         END
@@ -77,6 +78,7 @@ SELECT
     CASE
         WHEN s.initiative_id IS NOT NULL THEN '@chat'
         WHEN s.message_id IS NOT NULL THEN '@sort'
+        WHEN s.orchestrator_turn_id IS NOT NULL THEN '@orchestrator'
         WHEN s.opinion_job_id IS NOT NULL THEN '@opinion'
         ELSE s.step_key
     END::text AS step_key,

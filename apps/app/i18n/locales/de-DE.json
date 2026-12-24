@@ -16,7 +16,7 @@
     "inboxCount": "{count} Eintrag wartet auf dich | {count} Einträge warten auf dich",
     "sidebar": "Seitenleiste",
     "usage": "Verbrauch",
-    "initiatives": "Chat",
+    "initiatives": "Frühere Chats",
     "hosts": "Hosts",
     "overview": "Übersicht",
     "providers": "Anbieter",
@@ -25,7 +25,8 @@
     "incoming": "Eingang",
     "incomingCount": "{count} Issue wartet auf eine Entscheidung | {count} Issues warten auf eine Entscheidung",
     "orchestrator": "Orchestrator",
-    "proposalCount": "{count} Vorschlag wartet auf dich | {count} Vorschläge warten auf dich"
+    "proposalCount": "{count} Vorschlag wartet auf dich | {count} Vorschläge warten auf dich",
+    "chat": "Chat"
   },
   "preferences": {
     "language": "Sprache",
@@ -818,7 +819,7 @@
     },
     "conversation": {
       "title": "Gespräch in Chats",
-      "text": "Ein Agent dieser Installation kann die Nachrichten eines Chats beantworten und die Nachrichten der Startseite sortieren.",
+      "text": "Ein Agent dieser Installation kann die Nachrichten eines früheren Chats beantworten.",
       "turns": "Mit einem Agenten der Installation antworten",
       "turnsHint": "Ist es aus, antwortet der Client deines eigenen Agenten.",
       "own": "Eigene Wahl für das Gespräch",
@@ -1794,7 +1795,7 @@
     }
   },
   "initiatives": {
-    "title": "Chats",
+    "title": "Frühere Chats",
     "number": "Chat #{number}",
     "state": {
       "asking": "Fragen",
@@ -1885,25 +1886,6 @@
     "notFound": {
       "title": "Chat nicht gefunden",
       "text": "Es existiert nicht oder du darfst es nicht lesen."
-    }
-  },
-  "messages": {
-    "label": "Was soll passieren?",
-    "hint": "Strg+Eingabe sendet. windkraft sortiert die Nachricht in eine Aufgabe oder einen Chat ein.",
-    "send": "Senden",
-    "sending": "Wird gesendet",
-    "off": "Schalte in den Einstellungen das Gespräch ein.",
-    "offLink": "Einstellungen öffnen",
-    "results": "Deine letzten Nachrichten",
-    "sorting": "wird sortiert ...",
-    "failed": "Das Sortieren ist fehlgeschlagen.",
-    "retry": "Erneut versuchen",
-    "task": "Aufgabe #{number}",
-    "chat": "Chat #{number}",
-    "result": {
-      "task": "Neue Aufgabe:",
-      "chat": "Neuer Chat:",
-      "continue": "Hinzugefügt zu"
     }
   },
   "provider": {
@@ -2738,7 +2720,8 @@
       "limits": "Limits und Budgets erhöhen oder entfernen",
       "confirm_action": "Bestätigen, dass eine Handlung von dir erledigt ist",
       "hold": "Wartende Einträge zurückstellen",
-      "opinions": "Mehrere Modelle nach ihrer Sicht fragen"
+      "opinions": "Mehrere Modelle nach ihrer Sicht fragen",
+      "rules": "Regel anlegen oder ändern"
     },
     "authority": {
       "alone": "Allein",
@@ -2781,7 +2764,9 @@
       "holdTask": "Aufgabe zurückstellen",
       "endTaskHold": "Zurückstellung beenden",
       "setTaskLevel": "Festlegen, wie dringend ein Eintrag ist",
-      "requestTaskOpinions": "Mehrere Modelle fragen"
+      "requestTaskOpinions": "Mehrere Modelle fragen",
+      "createOrchestratorRule": "Regel anlegen",
+      "updateOrchestratorRule": "Regel ändern"
     },
     "field": {
       "title": "Titel",
@@ -2811,9 +2796,9 @@
       "max_runs": "Läufe höchstens"
     },
     "settings": {
-      "text": "Wähle, ob eine Sitzung außerhalb von windkraft mit eigenem Token handelt und was sie darf. Jede Handlung wird mit ihrer Begründung protokolliert.",
+      "text": "Wähle, wer den Orchestrator ausführt und was er darf. Jede Aktion wird mit ihrem Grund protokolliert.",
       "mode": "Modus",
-      "modeHint": "Wähle „Externe Sitzung“, damit das Token funktioniert. Bei „Aus“ wird jede Anfrage damit abgewiesen.",
+      "modeHint": "Wähle „Eingebaut“, damit ein Agent dieser Installation den Chat beantwortet, oder „Externe Sitzung“, damit das Token arbeitet. Bei „Aus“ läuft nichts, und ein Text auf der Startseite wird zu einer Aufgabe.",
       "saved": "Orchestrator gespeichert",
       "authority": "Befugnisse",
       "authorityText": "Wähle für jede Art von Handlung, ob der Orchestrator sie allein ausführt, dir zur Annahme vorschlägt oder nie ausführt.",
@@ -2837,7 +2822,39 @@
       },
       "noReaction": "Minuten ohne Reaktion",
       "noReactionHint": "Wähle, nach wie vielen Minuten ein Eintrag zu dir kommt, mit dem der Orchestrator nichts tut. Von 5 bis 10080.",
-      "noReactionSave": "Minuten speichern"
+      "noReactionSave": "Minuten speichern",
+      "limit": "Tageslimit in USD",
+      "limitHint": "Lege fest, wie viel die Durchgänge pro UTC-Tag höchstens kosten dürfen. Ohne Wert gibt es kein Limit. Ein Lauf ohne gemeldete Kosten zählt nicht.",
+      "models": {
+        "title": "Modelle",
+        "text": "Wähle, was die zwei Stufen des eingebauten Orchestrators ausführt. Ohne eigene Wahl nimmt eine Stufe den Standard der Installation.",
+        "sort_run": "Eigene Wahl für das kleine Modell",
+        "sort_runHint": "Es sortiert deine neuen Nachrichten ein.",
+        "decide_run": "Eigene Wahl für das starke Modell",
+        "decide_runHint": "Es trifft jede Entscheidung und bearbeitet jedes Ereignis.",
+        "suggestion": "Vorschlag: {small} als kleines Modell, {strong} als starkes.",
+        "useSuggestion": "Vorschlag übernehmen",
+        "save": "Modelle und Limit speichern"
+      },
+      "rules": {
+        "title": "Deine Regeln",
+        "text": "Schreib in einem Satz, wie der Orchestrator handeln soll, für alle Projekte oder für eines, etwa „Frag, bevor du eine Aufgabe abbrichst.“",
+        "empty": "Es gibt noch keine Regel.",
+        "add": "Regel anlegen",
+        "edit": "Regel ändern",
+        "editTitle": "Regel ändern",
+        "delete": "Regel löschen",
+        "deleteTitle": "Diese Regel löschen?",
+        "enabled": "Regel ist an",
+        "save": "Regel speichern",
+        "saved": "Regel gespeichert",
+        "deleted": "Regel gelöscht",
+        "rule": "Regel",
+        "ruleHint": "Ein Satz.",
+        "project": "Gilt für",
+        "allProjects": "Alle Projekte",
+        "conflict": "Die Regel wurde nicht gespeichert: Es gibt höchstens 100 Regeln, und die eingeschalteten müssen in 8.000 Byte passen. Schalte zuerst eine aus, kürze oder lösche sie."
+      }
     },
     "proposals": "Wartet auf dich",
     "log": "Protokoll",
@@ -2851,7 +2868,7 @@
     },
     "empty": {
       "title": "Noch keine Handlung des Orchestrators",
-      "off": "Der Orchestrator ist aus. Schalte ihn in den Einstellungen ein und erstelle sein Token.",
+      "off": "Der Orchestrator ist aus. Schalte ihn in den Einstellungen ein.",
       "on": "Was der Orchestrator tut und vorschlägt, erscheint hier.",
       "action": "Einstellungen öffnen"
     },
@@ -2895,6 +2912,16 @@
       "no_call": "Seit {time}: Die externe Session meldet sich nicht. Seine Einträge kommen zu dir. Starte die Session neu oder beantworte sie selbst.",
       "daily_limit": "Seit {time}. Seine Einträge kommen zu dir, bis das Limit wieder frei ist. Beantworte sie selbst oder warte bis zum nächsten Tag.",
       "link": "Orchestrator anzeigen"
+    },
+    "actionState": {
+      "pending": "Noch nicht ausgeführt",
+      "done": "Erledigt",
+      "proposed": "Wartet auf dich",
+      "refused": "Abgelehnt",
+      "failed": "Fehlgeschlagen",
+      "dropped": "Verworfen",
+      "declined": "Zurückgewiesen",
+      "taken_back": "Zurückgenommen"
     }
   },
   "priorityGroup": {
@@ -2995,5 +3022,137 @@
     "session": "Sitzung öffnen",
     "fullText": "Ganze Meinung",
     "askedByOrchestrator": "gefragt vom Orchestrator am {time}"
+  },
+  "chat": {
+    "title": "Chat",
+    "viewLabel": "Ansicht",
+    "view": {
+      "messages": "Gespräch",
+      "notes": "Notizen"
+    },
+    "older": "Ältere Nachrichten laden",
+    "empty": {
+      "title": "Noch keine Nachricht",
+      "text": "Schreib unten, was passieren soll."
+    },
+    "search": {
+      "label": "Nachrichten durchsuchen",
+      "submit": "Suchen",
+      "none": "Keine Nachricht passt",
+      "noneText": "Ändere die Suche oder leere sie."
+    },
+    "field": {
+      "label": "Was soll passieren?",
+      "hint": "Strg+Enter sendet.",
+      "offHint": "Der Orchestrator ist aus. Dein Text wird zu einer Aufgabe in dem Projekt, das du wählst.",
+      "offLink": "Einstellungen öffnen",
+      "noProject": "Der Orchestrator ist aus, also wird dein Text zu einer Aufgabe. Eine Aufgabe braucht ein Projekt.",
+      "createProject": "Projekt anlegen",
+      "project": "Projekt",
+      "pick": "Projekt wählen",
+      "send": "Senden",
+      "sending": "Wird gesendet",
+      "create": "Aufgabe anlegen",
+      "created": "Aufgabe {number} angelegt",
+      "openTask": "Aufgabe öffnen",
+      "sent": "Nachricht gesendet.",
+      "openChat": "Chat anzeigen"
+    },
+    "state": {
+      "off": "Der Orchestrator ist aus. Alte Nachrichten bleiben lesbar.",
+      "external": "Eine Sitzung außerhalb von windkraft antwortet.",
+      "limit": "Das Tageslimit für Kosten ist erreicht. Bis {time} startet kein Durchgang.",
+      "working": "Der Orchestrator arbeitet.",
+      "failed": "Der letzte Durchgang ist fehlgeschlagen.",
+      "waiting": "Der Orchestrator wartet.",
+      "closed": "{count} Ereignis ist 3-mal fehlgeschlagen und geschlossen | {count} Ereignisse sind 3-mal fehlgeschlagen und geschlossen"
+    },
+    "message": {
+      "person": "Eine Person",
+      "corrects": "Korrigiert eine frühere Nachricht",
+      "cut": "Nur der Anfang wird angezeigt. Die Nachricht hat {count} Zeichen.",
+      "showAll": "Ganze Nachricht anzeigen",
+      "what": "Was hast du gemeint?"
+    },
+    "outcome": {
+      "label": "Was daraus wurde",
+      "decide": "Im Protokoll entscheiden"
+    },
+    "question": {
+      "state": {
+        "open": "Offen",
+        "answered": "Beantwortet",
+        "closed": "Geschlossen"
+      },
+      "tasks": "Betroffene Aufgaben",
+      "recommended": "Empfohlen",
+      "picked": "Gewählt",
+      "pick": "Diese Option wählen",
+      "effects": "Was die Wahl als deine Antwort bewirkt",
+      "noEffect": "Ändert von sich aus keine Aufgabe.",
+      "effect": {
+        "applied": "angewendet",
+        "skipped": "übersprungen, inzwischen beantwortet"
+      },
+      "outcome": {
+        "approve": "Freigeben",
+        "reject": "Zurückschicken"
+      },
+      "own": "Oder antworte mit eigenen Worten",
+      "ownHint": "Dein Text geht an den Orchestrator und ändert keine Aufgabe.",
+      "send": "Antwort senden",
+      "sent": "Antwort gespeichert",
+      "answeredBy": "Beantwortet von {name}."
+    },
+    "card": {
+      "copy": "Befehl kopieren",
+      "copied": "Befehl kopiert",
+      "copyFailed": "Der Befehl ließ sich nicht kopieren. Markiere ihn und kopiere ihn selbst.",
+      "expected": "Erwartetes Ergebnis:",
+      "output": "Ausgabe",
+      "outputHint": "Füge ein, was die Befehle ausgegeben haben. Entferne vorher Geheimnisse.",
+      "send": "Ausgabe senden",
+      "sent": "Ausgabe gespeichert"
+    },
+    "day": {
+      "approved": "{count} Plan freigegeben | {count} Pläne freigegeben",
+      "sentBack": "{count} Plan zurückgeschickt | {count} Pläne zurückgeschickt",
+      "triaged": "{count} Aufgabe gesichtet | {count} Aufgaben gesichtet",
+      "answered": "{count} Frage beantwortet | {count} Fragen beantwortet",
+      "created": "{count} Aufgabe angelegt | {count} Aufgaben angelegt",
+      "commented": "{count} Kommentar geschrieben | {count} Kommentare geschrieben",
+      "changed": "{count} Aufgabe geändert | {count} Aufgaben geändert",
+      "passedOn": "{count} Eintrag an eine Person gegeben | {count} Einträge an eine Person gegeben",
+      "canceled": "{count} Aufgabe abgebrochen | {count} Aufgaben abgebrochen",
+      "held": "{count} Zurückstellung gesetzt oder beendet | {count} Zurückstellungen gesetzt oder beendet",
+      "runs": "{count} Aktion an Läufen | {count} Aktionen an Läufen",
+      "settings": "{count} Änderung an Schritten oder Budgets | {count} Änderungen an Schritten oder Budgets",
+      "other": "{count} weitere Aktion | {count} weitere Aktionen",
+      "log": "Protokoll anzeigen"
+    },
+    "notes": {
+      "empty": {
+        "title": "Noch kein Durchgang",
+        "text": "Der eingebaute Orchestrator hält hier nach seinen Durchgängen Notizen fest."
+      },
+      "stage": {
+        "sort": "Einsortieren",
+        "decide": "Entscheiden"
+      },
+      "state": {
+        "waiting": "Wartet",
+        "running": "Läuft",
+        "performing": "Führt Aktionen aus",
+        "done": "Fertig",
+        "failed": "Fehlgeschlagen",
+        "dropped": "Verworfen"
+      },
+      "open": "Offene Punkte",
+      "closed": "Geschlossene Punkte",
+      "added": "Neu",
+      "changed": "Geändert",
+      "diff": "Änderung zu den vorherigen Notizen anzeigen",
+      "sortHasNone": "Beim Einsortieren entstehen keine Notizen. Die vorherigen bleiben."
+    }
   }
 }

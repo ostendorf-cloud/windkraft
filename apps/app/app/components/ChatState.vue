@@ -1,0 +1,80 @@
+<!-- SPDX-License-Identifier: Elastic-2.0 -->
+<script setup lang="ts">
+import { CircleAlert, CirclePause, CircleSlash, Clock, LoaderCircle, Radio } from '@lucide/vue'
+
+// One line that says what the orchestrator does now, and what stays failed.
+const { t } = useI18n()
+const format = useFormat()
+const notify = useNotify()
+const localePath = useLocalePath()
+const orchestrator = useOrchestratorQuery()
+const chat = useChatMutations()
+
+const state = computed(() => (orchestrator.data.value ? chatState(orchestrator.data.value) : null))
+const failed = computed(() => orchestrator.data.value?.failed_events ?? [])
+const icons = {
+  off: CircleSlash,
+  external: Radio,
+  limit: CirclePause,
+  working: LoaderCircle,
+  failed: CircleAlert,
+  waiting: Clock,
+}
+
+async function retry(turnId: string) {
+  try {
+    await chat.retry.mutateAsync(turnId)
+  } catch (error) {
+    notify.failure(error)
+  }
+}
+</script>
+
+<template>
+  <div v-if="state" class="flex flex-col gap-2 text-sm">
+    <div role="status" data-testid="chat-state" class="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <component
+        :is="icons[state.kind]"
+        class="size-4 shrink-0"
+        :class="{
+          'motion-safe:animate-spin': state.kind === 'working',
+          'text-destructive': state.kind === 'failed',
+        }"
+        aria-hidden="true"
+      />
+      <span v-if="state.kind === 'limit'" class="min-w-0">
+        {{ t('chat.state.limit', { time: format.dateTime(state.until) }) }}
+      </span>
+      <span v-else class="min-w-0">{{ t(`chat.state.${state.kind}`) }}</span>
+      <NuxtLink
+        v-if="state.kind === 'off'"
+        :to="localePath('/settings')"
+        class="underline underline-offset-4"
+      >
+        {{ t('chat.field.offLink') }}
+      </NuxtLink>
+      <UiButton
+        v-if="state.kind === 'failed'"
+        variant="outline"
+        size="sm"
+        :disabled="chat.retry.asyncStatus.value === 'loading'"
+        @click="retry(state.turnId)"
+      >
+        {{ t('states.error.retry') }}
+      </UiButton>
+    </div>
+    <p v-if="state.kind === 'failed' && state.detail" class="text-muted-foreground wrap-anywhere">
+      {{ state.detail }}
+    </p>
+    <details v-if="failed.length > 0">
+      <summary class="cursor-pointer py-1">
+        {{ t('chat.state.closed', { count: failed.length }, failed.length) }}
+      </summary>
+      <ul class="flex flex-col gap-1 pl-4 text-muted-foreground">
+        <li v-for="(event, index) in failed" :key="index" class="wrap-anywhere">
+          {{ format.dateTime(event.at) }} · {{ event.detail || event.kind }}
+        </li>
+      </ul>
+    </details>
+  </div>
+</template>

@@ -46,6 +46,7 @@ var table = []row{
 	{gen.KeyStepSettings, gen.AuthorityAlone, anyMode},
 	{gen.KeyLimits, gen.AuthorityAsk, notAlone},
 	{gen.KeyConfirmAction, gen.AuthorityAsk, fixedAsk},
+	{gen.KeyRules, gen.AuthorityAsk, fixedAsk},
 }
 
 func rowOf(key gen.OrchestratorKey) (row, bool) {

@@ -36,13 +36,6 @@ test('the overview shows both lists, and one with the orchestrator off', async (
   await expect(page.getByText(/With the orchestrator/)).toHaveCount(0)
 })
 
-test('the message field is off while the conversation is off', async ({ page }) => {
-  await page.goto('/en-US')
-  await expect(page.getByLabel('What should happen?')).toBeDisabled()
-  await expect(page.getByText('Turn on the conversation in the settings.')).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Open the settings' })).toBeVisible()
-})
-
 test('the sorting of a message on a host has no number and links to its session', async ({ page }) => {
   await page.route(`${apiOrigin}/v1/sessions?*`, async (route) => {
     const response = await route.fetch()

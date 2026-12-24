@@ -1,0 +1,467 @@
+-- SPDX-License-Identifier: Elastic-2.0
+
+-- The conversation and the turns of the built-in orchestrator. write_order says
+-- which row is newer: the wall clock can step back.
+
+-- Settings of the turns.
+
+-- name: GetOrchestratorTurnSettings :one
+SELECT sort_run, decide_run, daily_limit_micros FROM orchestrator WHERE singleton;
+
+-- name: SetOrchestratorSortRun :exec
+UPDATE orchestrator SET sort_run = sqlc.narg('choice')::jsonb, updated_at = now() WHERE singleton;
+
+-- name: SetOrchestratorDecideRun :exec
+UPDATE orchestrator SET decide_run = sqlc.narg('choice')::jsonb, updated_at = now() WHERE singleton;
+
+-- name: SetOrchestratorDailyLimit :exec
+UPDATE orchestrator SET daily_limit_micros = sqlc.narg('micros')::bigint, updated_at = now() WHERE singleton;
+
+-- name: SumTurnCost :one
+SELECT COALESCE(sum(r.usage_cost_micros), 0)::bigint
+FROM runs r
+JOIN sessions s ON s.id = r.session_id
+WHERE s.orchestrator_turn_id IS NOT NULL AND COALESCE(r.ended_at, r.created_at) >= @since::timestamptz;
+
+-- Messages.
+
+-- name: InsertOrchestratorMessage :one
+INSERT INTO orchestrator_messages (author, user_id, turn_id, body, corrects_id)
+VALUES (@author, sqlc.narg('user_id'), sqlc.narg('turn_id'), @body, sqlc.narg('corrects_id'))
+RETURNING id;
+
+-- name: GetOrchestratorMessage :one
+SELECT m.id, m.write_order, m.author, m.user_id, COALESCE(m.turn_id, (SELECT e.turn_id FROM orchestrator_events e WHERE e.message_id = m.id AND e.turn_id IS NOT NULL
+                     ORDER BY e.write_order DESC LIMIT 1)) AS turn_id,
+       m.body, m.corrects_id, m.created_at,
+       u.github_login, u.name AS user_name, u.avatar_url
+FROM orchestrator_messages m
+LEFT JOIN users u ON u.id = m.user_id
+WHERE m.id = @id;
+
+-- name: ListOrchestratorMessages :many
+-- Newest first. words are lower case LIKE patterns that must all match.
+SELECT m.id, m.write_order, m.author, m.user_id, COALESCE(m.turn_id, (SELECT e.turn_id FROM orchestrator_events e WHERE e.message_id = m.id AND e.turn_id IS NOT NULL
+                     ORDER BY e.write_order DESC LIMIT 1)) AS turn_id,
+       m.body, m.corrects_id, m.created_at,
+       u.github_login, u.name AS user_name, u.avatar_url
+FROM orchestrator_messages m
+LEFT JOIN users u ON u.id = m.user_id
+WHERE (NOT @has_cursor::boolean OR m.write_order < @before_order::bigint)
+  AND (cardinality(@words::text[]) = 0 OR lower(m.body) LIKE ALL (@words::text[]))
+  AND (sqlc.narg('from_time')::timestamptz IS NULL OR m.created_at >= sqlc.narg('from_time')::timestamptz)
+  AND (sqlc.narg('to_time')::timestamptz IS NULL OR m.created_at < sqlc.narg('to_time')::timestamptz)
+ORDER BY m.write_order DESC
+LIMIT @page_size::int;
+
+-- name: ListRecentOrchestratorMessages :many
+-- The newest messages that are not part of the input, newest first.
+SELECT m.id, m.author, m.body, m.created_at, u.github_login
+FROM orchestrator_messages m
+LEFT JOIN users u ON u.id = m.user_id
+WHERE NOT (m.id = ANY(@skip_ids::uuid[]))
+  AND NOT EXISTS (SELECT 1 FROM orchestrator_events e WHERE e.message_id = m.id AND e.state = 'open')
+ORDER BY m.write_order DESC
+LIMIT @page_size::int;
+
+-- name: NewestMessageOfInput :one
+SELECT m.id
+FROM orchestrator_events e
+JOIN orchestrator_messages m ON m.id = e.message_id
+WHERE e.turn_id = @turn_id
+ORDER BY m.write_order DESC
+LIMIT 1;
+
+-- Events.
+
+-- name: InsertOrchestratorEvent :exec
+-- An open event of the same kind and object exists once. A new one wakes a
+-- parked one again.
+INSERT INTO orchestrator_events (kind, task_id, run_id, message_id, entry_id, project_id, release, detail, dedupe, due_at)
+VALUES (@kind, sqlc.narg('task_id'), sqlc.narg('run_id'), sqlc.narg('message_id'), sqlc.narg('entry_id'),
+        sqlc.narg('project_id'), sqlc.narg('release'), sqlc.narg('detail'), @dedupe, @due_at)
+ON CONFLICT (dedupe) WHERE state = 'open'
+DO UPDATE SET parked = false, detail = EXCLUDED.detail,
+    due_at = LEAST(orchestrator_events.due_at, EXCLUDED.due_at), updated_at = now()
+WHERE orchestrator_events.parked;
+
+-- name: HasDueEvent :one
+SELECT EXISTS (SELECT 1 FROM orchestrator_events WHERE state = 'open' AND NOT parked AND due_at <= @now::timestamptz);
+
+-- name: ListOpenEvents :many
+SELECT e.id, e.kind, e.task_id, e.run_id, e.message_id, e.entry_id, e.project_id, e.release, e.detail, e.turn_id,
+       m.body AS message_body, m.corrects_id, u.github_login AS message_login,
+       t.number AS task_number, t.title AS task_title
+FROM orchestrator_events e
+LEFT JOIN orchestrator_messages m ON m.id = e.message_id
+LEFT JOIN users u ON u.id = m.user_id
+LEFT JOIN tasks t ON t.id = e.task_id
+WHERE e.state = 'open'
+ORDER BY e.write_order
+LIMIT @page_size::int;
+
+-- name: ListEventsOfTurn :many
+SELECT e.id, e.kind, e.task_id, e.run_id, e.message_id, e.entry_id, e.project_id, e.release, e.detail, e.turn_id,
+       m.body AS message_body, m.corrects_id, u.github_login AS message_login,
+       t.number AS task_number, t.title AS task_title
+FROM orchestrator_events e
+LEFT JOIN orchestrator_messages m ON m.id = e.message_id
+LEFT JOIN users u ON u.id = m.user_id
+LEFT JOIN tasks t ON t.id = e.task_id
+WHERE e.turn_id = @turn_id AND e.state = 'taken'
+ORDER BY e.write_order;
+
+-- name: TakeEvents :exec
+UPDATE orchestrator_events SET state = 'taken', turn_id = @turn_id, parked = false, updated_at = now()
+WHERE id = ANY(@ids::uuid[]) AND state = 'open';
+
+-- name: FinishTurnEvents :exec
+UPDATE orchestrator_events SET state = 'done', updated_at = now() WHERE turn_id = @turn_id AND state = 'taken';
+
+-- name: ReopenTurnEvents :exec
+-- The events of a failed turn open again but start nothing. After 3 failed
+-- turns one is closed as failed. One that has a newer twin goes.
+UPDATE orchestrator_events e
+SET failures = e.failures + 1,
+    state = CASE
+        WHEN e.failures + 1 >= 3 THEN 'failed'
+        WHEN EXISTS (SELECT 1 FROM orchestrator_events o WHERE o.dedupe = e.dedupe AND o.state = 'open') THEN 'done'
+        ELSE 'open' END,
+    parked = true, turn_id = CASE WHEN e.failures + 1 >= 3 THEN e.turn_id END, updated_at = now()
+WHERE e.turn_id = @turn_id AND e.state = 'taken';
+
+-- name: UnparkEvents :execrows
+UPDATE orchestrator_events SET parked = false, due_at = LEAST(due_at, @now::timestamptz), updated_at = now()
+WHERE state = 'open' AND parked;
+
+-- name: DropEvents :exec
+UPDATE orchestrator_events SET state = 'dropped', updated_at = now() WHERE state IN ('open', 'taken');
+
+-- name: ListFailedEvents :many
+SELECT kind, detail, updated_at FROM orchestrator_events WHERE state = 'failed' ORDER BY write_order DESC LIMIT 20;
+
+-- Turns.
+
+-- name: InsertOrchestratorTurn :one
+INSERT INTO orchestrator_turns (stage) VALUES (@stage) RETURNING id;
+
+-- name: GetOpenTurnForUpdate :one
+SELECT * FROM orchestrator_turns WHERE state IN ('waiting', 'running', 'performing') FOR UPDATE;
+
+-- name: GetOpenTurn :one
+SELECT * FROM orchestrator_turns WHERE state IN ('waiting', 'running', 'performing');
+
+-- name: GetOrchestratorTurnForUpdate :one
+SELECT * FROM orchestrator_turns WHERE id = @id FOR UPDATE;
+
+-- name: GetOrchestratorTurn :one
+SELECT * FROM orchestrator_turns WHERE id = @id;
+
+-- name: GetTurnOfRunForUpdate :one
+SELECT * FROM orchestrator_turns WHERE run_id = @run_id FOR UPDATE;
+
+-- name: StartOrchestratorTurn :exec
+UPDATE orchestrator_turns
+SET state = 'running', stage = @stage, run_id = @run_id, attempts = attempts + 1, brief_bytes = @brief_bytes, updated_at = now()
+WHERE id = @id;
+
+-- name: RequeueOrchestratorTurn :exec
+UPDATE orchestrator_turns
+SET state = 'waiting', stage = @stage, failure_detail = @failure_detail,
+    attempts = GREATEST(attempts - @refund::int, 0), updated_at = now()
+WHERE id = @id;
+
+-- name: SetOrchestratorTurnResult :exec
+UPDATE orchestrator_turns
+SET state = @state, comment = sqlc.narg('comment'), notes = sqlc.narg('notes')::jsonb, failure_detail = NULL, updated_at = now()
+WHERE id = @id;
+
+-- name: FinishOrchestratorTurn :exec
+UPDATE orchestrator_turns
+SET state = @state, failure_detail = COALESCE(sqlc.narg('failure_detail'), failure_detail), updated_at = now()
+WHERE id = @id AND state IN ('waiting', 'running', 'performing', 'failed');
+
+-- name: ListOrchestratorTurns :many
+-- Newest first, each with the usage of all its runs.
+SELECT t.id, t.write_order, t.stage, t.state, t.run_id, t.attempts, t.comment, t.failure_detail, t.brief_bytes, t.notes,
+       t.created_at, t.updated_at,
+       u.cost_micros, u.input_tokens, u.output_tokens
+FROM orchestrator_turns t
+LEFT JOIN LATERAL (
+    SELECT COALESCE(sum(r.usage_cost_micros), 0)::bigint AS cost_micros, COALESCE(sum(r.usage_input_tokens), 0)::bigint AS input_tokens,
+           COALESCE(sum(r.usage_output_tokens), 0)::bigint AS output_tokens
+    FROM runs r JOIN sessions s ON s.id = r.session_id
+    WHERE s.orchestrator_turn_id = t.id
+) u ON true
+WHERE (NOT @has_cursor::boolean OR t.write_order < @before_order::bigint)
+ORDER BY t.write_order DESC
+LIMIT @page_size::int;
+
+-- name: GetNotesBefore :one
+-- The newest notes of a turn that wrote some.
+SELECT notes FROM orchestrator_turns WHERE notes IS NOT NULL ORDER BY write_order DESC LIMIT 1;
+
+-- name: GetLastFailedTurn :one
+-- The newest turn that ended, when it failed.
+SELECT id, state, failure_detail, updated_at FROM orchestrator_turns
+WHERE state IN ('done', 'failed')
+ORDER BY write_order DESC
+LIMIT 1;
+
+-- name: InsertOrchestratorTurnSession :one
+INSERT INTO sessions (orchestrator_turn_id, step_key, step_name, runner_id, account, login, agent_type, model, thinking)
+VALUES (@turn_id, @step_key, @step_name, @runner_id, @account, @login, @agent_type, @model, @thinking)
+RETURNING id;
+
+-- name: GetAliveTurnSession :one
+SELECT id, runner_id, account, login, agent_type, model, thinking
+FROM sessions
+WHERE orchestrator_turn_id = @turn_id AND step_key = @step_key AND NOT ended;
+
+-- Actions.
+
+-- name: InsertTurnAction :one
+INSERT INTO orchestrator_turn_actions (turn_id, position, message_id, action, state, detail)
+VALUES (@turn_id, @position, sqlc.narg('message_id'), @action, @state, sqlc.narg('detail'))
+RETURNING id;
+
+-- name: ListActionsOfTurn :many
+SELECT id, turn_id, position, message_id, action, state, detail, entry_id, task_id
+FROM orchestrator_turn_actions WHERE turn_id = @turn_id ORDER BY position;
+
+-- name: LockPendingAction :one
+SELECT id FROM orchestrator_turn_actions WHERE id = @id AND state = 'pending' FOR UPDATE;
+
+-- name: SetTurnActionState :exec
+UPDATE orchestrator_turn_actions
+SET state = @state, detail = sqlc.narg('detail'), entry_id = sqlc.narg('entry_id'), task_id = sqlc.narg('task_id'), updated_at = now()
+WHERE id = @id AND state = 'pending';
+
+-- name: GetTurnAction :one
+SELECT state, task_id FROM orchestrator_turn_actions WHERE id = @id;
+
+-- name: DropPendingActions :exec
+UPDATE orchestrator_turn_actions SET state = 'dropped', detail = @detail::text, updated_at = now() WHERE state = 'pending';
+
+-- name: ListActionsOfMessages :many
+-- The actions under messages, with what the log says since.
+SELECT a.id, a.turn_id, a.position, a.message_id, a.action, a.state, a.detail, a.entry_id, a.task_id,
+       l.state AS entry_state, t.number AS task_number, t.title AS task_title, t.project_id AS task_project_id
+FROM orchestrator_turn_actions a
+LEFT JOIN orchestrator_log l ON l.id = a.entry_id
+LEFT JOIN tasks t ON t.id = a.task_id
+WHERE a.message_id = ANY(@message_ids::uuid[])
+ORDER BY a.turn_id, a.position;
+
+-- name: ListRefusedActions :many
+-- What was refused or failed since the last turn that decided, also the
+-- actions that the log holds no entry of.
+SELECT a.position, a.action, a.state, a.detail, l.state AS entry_state, l.detail AS entry_detail, t.number AS task_number
+FROM orchestrator_turn_actions a
+JOIN orchestrator_turns u ON u.id = a.turn_id
+LEFT JOIN orchestrator_log l ON l.id = a.entry_id
+LEFT JOIN tasks t ON t.id = a.task_id
+WHERE u.write_order >= COALESCE(
+          (SELECT max(d.write_order) FROM orchestrator_turns d
+           WHERE d.stage = 'decide' AND d.state = 'done' AND d.id <> @turn_id), 0)
+  AND (a.state IN ('refused', 'failed', 'dropped') OR l.state IN ('failed', 'declined'))
+ORDER BY u.write_order, a.position
+LIMIT 100;
+
+-- Questions and cards.
+
+-- name: InsertQuestion :one
+INSERT INTO orchestrator_questions (message_id, kind, title, body, options, recommended, task_ids, commands, expected)
+VALUES (@message_id, @kind, @title, @body, @options, sqlc.narg('recommended'), @task_ids, @commands, @expected)
+RETURNING id;
+
+-- name: InsertQuestionEffect :exec
+INSERT INTO orchestrator_question_effects (question_id, option_index, task_id, request_id, response)
+VALUES (@question_id, @option_index, @task_id, @request_id, @response);
+
+-- name: CountOpenQuestions :one
+SELECT count(*) FROM orchestrator_questions WHERE state = 'open';
+
+-- name: ListOpenQuestions :many
+SELECT * FROM orchestrator_questions WHERE state = 'open' ORDER BY write_order LIMIT 100;
+
+-- name: GetQuestionForUpdate :one
+SELECT * FROM orchestrator_questions WHERE id = @id FOR UPDATE;
+
+-- name: ListQuestionsOfMessages :many
+SELECT q.*, u.github_login AS answered_login
+FROM orchestrator_questions q
+LEFT JOIN users u ON u.id = q.answered_by
+WHERE q.message_id = ANY(@message_ids::uuid[])
+ORDER BY q.write_order;
+
+-- name: ListEffectsOfQuestions :many
+SELECT e.question_id, e.option_index, e.task_id, e.request_id, e.response, e.state,
+       t.number AS task_number, t.title AS task_title, t.project_id AS task_project_id
+FROM orchestrator_question_effects e
+JOIN tasks t ON t.id = e.task_id
+WHERE e.question_id = ANY(@question_ids::uuid[])
+ORDER BY e.question_id, e.option_index, t.number;
+
+-- name: SetQuestionAnswered :exec
+UPDATE orchestrator_questions
+SET state = 'answered', answer_option = sqlc.narg('answer_option'), answer_id = sqlc.narg('answer_id'),
+    answered_by = @answered_by, updated_at = now()
+WHERE id = @id;
+
+-- name: CloseQuestion :execrows
+UPDATE orchestrator_questions SET state = 'closed', closed_reason = @reason, updated_at = now()
+WHERE id = @id AND state = 'open';
+
+-- name: SetEffectState :exec
+UPDATE orchestrator_question_effects SET state = @state, updated_at = now()
+WHERE question_id = @question_id AND option_index = @option_index AND task_id = @task_id;
+
+-- name: ListQuestionTaskRefs :many
+SELECT id, number, project_id, title FROM tasks WHERE id = ANY(@ids::uuid[]) ORDER BY number;
+
+-- Times.
+
+-- name: InsertTime :exec
+INSERT INTO orchestrator_times (at, note, turn_id) VALUES (@at, @note, @turn_id);
+
+-- name: CountOpenTimes :one
+SELECT count(*) FROM orchestrator_times WHERE state = 'open';
+
+-- name: ListOpenTimes :many
+SELECT id, at, note FROM orchestrator_times WHERE state = 'open' ORDER BY at, id LIMIT 20;
+
+-- name: DropTime :execrows
+UPDATE orchestrator_times SET state = 'dropped', updated_at = now() WHERE id = @id AND state = 'open';
+
+-- name: FireDueTimes :many
+UPDATE orchestrator_times SET state = 'fired', updated_at = now()
+WHERE state = 'open' AND at <= @now::timestamptz
+RETURNING id, note;
+
+-- name: DropTimes :exec
+UPDATE orchestrator_times SET state = 'dropped', updated_at = now() WHERE state = 'open';
+
+-- Rules.
+
+-- name: ListOrchestratorRules :many
+SELECT r.id, r.text, r.project_id, r.enabled, r.created_at, r.updated_at, p.name AS project_name
+FROM orchestrator_rules r
+LEFT JOIN projects p ON p.id = r.project_id
+ORDER BY r.created_at, r.id
+LIMIT 200;
+
+-- name: GetOrchestratorRule :one
+SELECT r.id, r.text, r.project_id, r.enabled, r.created_at, r.updated_at, p.name AS project_name
+FROM orchestrator_rules r
+LEFT JOIN projects p ON p.id = r.project_id
+WHERE r.id = @id;
+
+-- name: LockOrchestratorRules :exec
+SELECT pg_advisory_xact_lock(hashtext('orchestrator_rules'));
+
+-- name: InsertOrchestratorRule :one
+INSERT INTO orchestrator_rules (text, project_id, enabled) VALUES (@text, sqlc.narg('project_id'), @enabled) RETURNING id;
+
+-- name: UpdateOrchestratorRule :exec
+UPDATE orchestrator_rules SET text = @text, project_id = sqlc.narg('project_id'), enabled = @enabled, updated_at = now()
+WHERE id = @id;
+
+-- name: DeleteOrchestratorRule :execrows
+DELETE FROM orchestrator_rules WHERE id = @id;
+
+-- What the orchestrator is woken for by a check.
+
+-- name: ListRunningTaskRuns :many
+-- The running runs of tasks that run for at least 15 minutes and have no event
+-- yet.
+SELECT r.id AS run_id, r.workflow_id, r.started_at::timestamptz AS started_at, t.id AS task_id, t.number AS task_number,
+       s.step_key, s.step_name
+FROM runs r
+JOIN sessions s ON s.id = r.session_id
+JOIN tasks t ON t.id = s.task_id
+WHERE r.state = 'running' AND r.started_at < @started_before::timestamptz
+  AND NOT EXISTS (SELECT 1 FROM orchestrator_events e WHERE e.run_id = r.id AND e.kind = 'run_slow')
+ORDER BY r.id
+LIMIT 200;
+
+-- name: ListStepDurations :many
+-- How long the last 50 ended runs of a workflow step took, in seconds.
+SELECT EXTRACT(epoch FROM r.ended_at - r.started_at)::float8 AS seconds
+FROM runs r
+JOIN sessions s ON s.id = r.session_id
+WHERE r.workflow_id = sqlc.narg('workflow_id')::uuid AND s.step_key = @step_key
+  AND r.ended_at IS NOT NULL AND r.started_at IS NOT NULL
+ORDER BY r.ended_at DESC
+LIMIT 50;
+
+-- name: ListPlannedReleases :many
+-- The unpublished releases that tasks are planned for.
+SELECT t.project_id, t.target_release::text AS release, p.name AS project_name,
+       count(*) FILTER (WHERE t.state = 'done') AS done,
+       count(*) FILTER (WHERE t.state <> 'done') AS open,
+       COALESCE(string_agg(t.id::text, ',' ORDER BY t.id) FILTER (WHERE t.state <> 'done'), '')::text AS open_tasks,
+       COALESCE(max(t.state_changed_at) FILTER (WHERE t.state = 'done'), 'epoch')::timestamptz AS last_done_at
+FROM tasks t
+JOIN projects p ON p.id = t.project_id AND NOT p.archived
+WHERE t.target_release IS NOT NULL AND t.state <> 'canceled'
+  AND NOT EXISTS (SELECT 1 FROM project_releases x WHERE x.project_id = t.project_id AND x.version = t.target_release)
+GROUP BY t.project_id, t.target_release, p.name
+ORDER BY t.project_id, t.target_release;
+
+-- name: GetReleaseMark :one
+SELECT open_tasks, noted FROM orchestrator_release_marks WHERE project_id = @project_id AND release = @release;
+
+-- name: SetReleaseMark :exec
+INSERT INTO orchestrator_release_marks (project_id, release, open_tasks, noted)
+VALUES (@project_id, @release, @open_tasks, @noted)
+ON CONFLICT (project_id, release) DO UPDATE SET open_tasks = EXCLUDED.open_tasks, noted = EXCLUDED.noted, updated_at = now();
+
+-- name: NeedsFallback :one
+-- An item that is not held was with the orchestrator for over 30 minutes
+-- without an entry of the log, and no check of the last 2 hours said so.
+SELECT EXISTS (
+    SELECT 1 FROM tasks t
+    LEFT JOIN task_stays s ON s.task_id = t.id AND s.ended_at IS NULL
+    WHERE t.attention_audience = 'orchestrator'
+      AND (t.state = 'needs_attention' OR (t.state = 'active' AND t.step_status = 'waiting_for_person'))
+      AND NOT EXISTS (SELECT 1 FROM task_holds h WHERE h.task_id = t.id AND h.ended_at IS NULL)
+      AND COALESCE(s.started_at, t.attention_at, t.step_entered_at, t.updated_at) < @waiting_before::timestamptz
+      AND NOT EXISTS (SELECT 1 FROM orchestrator_log l
+                      WHERE l.task_id = t.id
+                        AND l.created_at >= COALESCE(s.started_at, t.attention_at, t.step_entered_at, t.updated_at))
+) AND NOT EXISTS (
+    SELECT 1 FROM orchestrator_events WHERE kind = 'fallback' AND due_at > @checked_after::timestamptz
+);
+
+-- name: ListStateTasks :many
+-- One line per open task for the brief, the waiting ones first.
+SELECT t.id, t.number, t.title, t.project_id, t.state, t.step_key, t.step_status, t.attention_audience,
+       t.attention_reason, t.target_release
+FROM tasks t
+JOIN projects p ON p.id = t.project_id AND NOT p.archived
+WHERE t.state NOT IN ('done', 'canceled')
+ORDER BY (t.state = 'needs_attention' OR (t.state = 'active' AND t.step_status = 'waiting_for_person')) IS TRUE DESC,
+         (t.state = 'backlog'), t.priority_rank, t.number DESC
+LIMIT @page_size::int;
+
+-- name: CountOpenStateTasks :one
+SELECT count(*) FROM tasks t
+JOIN projects p ON p.id = t.project_id AND NOT p.archived
+WHERE t.state NOT IN ('done', 'canceled');
+
+-- name: ListBriefHolds :many
+SELECT t.number, h.reason
+FROM task_holds h
+JOIN tasks t ON t.id = h.task_id
+WHERE h.ended_at IS NULL
+ORDER BY t.number
+LIMIT 100;
+
+-- name: ListBriefProposals :many
+SELECT l.operation, l.reason, t.number AS task_number
+FROM orchestrator_log l
+LEFT JOIN tasks t ON t.id = l.task_id
+WHERE l.state = 'proposed'
+ORDER BY l.id
+LIMIT 100;

@@ -121,55 +121,6 @@ func TestSessionsNameTheirProjectsAndFilterByThem(t *testing.T) {
 	e.wantSessions(app.Id, chatSessions)
 	e.wantSessions(e.project.Id, taskSessions)
 
-	// A sorting has no project while it runs, then that of its task.
-	toTask := e.send("Fix the typo")
-	sortRun := e.nextSort(toTask.Id)
-	ofSort := func(m gen.Message) func(gen.Session) bool {
-		return func(s gen.Session) bool { return s.MessageId != nil && *s.MessageId == m.Id }
-	}
-	e.projectsOfSessions(ofSort(toTask))
-	e.finishRun(sortRun.RunID, e.taskResult("Fix the typo"))
-	sorted := e.projectsOfSessions(ofSort(toTask), "shop")
-
-	failed := e.send("Something odd")
-	// The task of the sorted message starts in the same tick.
-	e.tick()
-	e.finishRun(e.runOfMessage(failed.Id), `{"outcome":"continue","comment":"c","initiative_number":99999,"text":"More"}`)
-	e.projectsOfSessions(ofSort(failed))
-
-	// A sorting that continued a chat has the projects of the chat.
-	toChat := e.send("Also show the cost")
-	sortRun = e.nextSort(toChat.Id)
-	e.finishRun(sortRun.RunID, fmt.Sprintf(`{"outcome":"continue","comment":"c","initiative_number":%d,"text":"Also show the cost"}`, chat.Number))
-	continued := e.projectsOfSessions(ofSort(toChat), "app")
-
-	e.wantSessions(app.Id, chatSessions, continued)
-	shop := e.sessions("&project_id=" + e.project.Id.String())
-	if len(shop) != 3 {
-		t.Errorf("sessions of shop = %d, want the two tasks and the sorting", len(shop))
-	}
-	if !slices.ContainsFunc(shop, func(s gen.Session) bool { return s.Id == sorted[0] }) {
-		t.Error("the filter does not find the sorting that created a task")
-	}
-	// Together with running: only the sessions of the two tasks still run.
-	running := e.sessions("&running=true&project_id=" + e.project.Id.String())
-	if len(running) != 2 || slices.ContainsFunc(running, func(s gen.Session) bool { return s.TaskId == nil }) {
-		t.Errorf("running sessions of shop = %+v", running)
-	}
 	e.wantSessions(other.Id)
 	e.wantSessions(uuid.New())
-}
-
-// runOfMessage is the run that sorts a message.
-func (e *turnEnv) runOfMessage(id uuid.UUID) uuid.UUID {
-	e.t.Helper()
-	e.hub.mu.Lock()
-	defer e.hub.mu.Unlock()
-	for _, start := range e.hub.starts {
-		if start.MessageID == id {
-			return start.RunID
-		}
-	}
-	e.t.Fatalf("no run sorts message %s", id)
-	return uuid.Nil
 }

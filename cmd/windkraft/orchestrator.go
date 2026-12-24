@@ -5,6 +5,7 @@ package main
 import (
 	"fmt"
 	"strconv"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -12,18 +13,21 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/cli"
 )
 
+// pageOfTurns is how many turns `orchestrator notes` looks through.
+const pageOfTurns = 100
+
 // defaultEntries is how many entries `orchestrator log` reads.
 const defaultEntries = 50
 
 func (a *app) orchestratorCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "orchestrator",
-		Short: "Look at what the orchestrator may do and what it did",
+		Short: "Look at what the orchestrator may do, what it did and what it keeps",
 		Long:  "The orchestrator acts with its own token. A person turns it on, sets what it may do, accepts its proposals and takes actions back in the web app; these commands only read.",
 		Args:  cobra.NoArgs,
 		RunE:  helpRun,
 	}
-	cmd.AddCommand(a.orchestratorShow(), a.orchestratorLog())
+	cmd.AddCommand(a.orchestratorShow(), a.orchestratorLog(), a.orchestratorRules(), a.orchestratorNotes())
 	return cmd
 }
 
@@ -106,6 +110,92 @@ func (a *app) orchestratorLog() *cobra.Command {
 	cmd.Flags().StringVar(&filter.State, "state", "", "only this state: proposed, done, declined, refused, failed or taken_back")
 	cmd.Flags().StringVar(&filter.Key, "key", "", "only this kind of action, such as plan or limits")
 	cmd.Flags().IntVar(&limit, "limit", defaultEntries, "most entries")
+	return cmd
+}
+
+func (a *app) orchestratorRules() *cobra.Command {
+	return &cobra.Command{
+		Use:     "rules",
+		Short:   "List the rules of the person for the orchestrator",
+		Long:    "Lists the rules. A person adds, changes and deletes them in the web app.",
+		Example: "  windkraft orchestrator rules",
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			c, err := a.client()
+			if err != nil {
+				return err
+			}
+			items, err := c.ListOrchestratorRules(cmd.Context())
+			if err != nil {
+				return err
+			}
+			if a.output == "json" {
+				return a.json(append([]gen.OrchestratorRule{}, items...))
+			}
+			t := a.table()
+			_, _ = fmt.Fprintln(t, "ID\tON\tPROJECT\tRULE")
+			for _, r := range items {
+				project := "all"
+				if r.ProjectName != nil {
+					project = *r.ProjectName
+				}
+				_, _ = fmt.Fprintf(t, "%s\t%t\t%s\t%s\n", r.Id, r.Enabled, project, oneLine(printable(r.Text)))
+			}
+			return t.Flush()
+		},
+	}
+}
+
+func (a *app) orchestratorNotes() *cobra.Command {
+	var limit int
+	cmd := &cobra.Command{
+		Use:     "notes",
+		Short:   "Show what the built-in orchestrator keeps from turn to turn",
+		Long:    "Prints the newest notes. With --limit it prints the notes of the newest turns that have some.\n-o json prints the turns as the API returns them, with their state and cost.",
+		Example: "  windkraft orchestrator notes\n  windkraft orchestrator notes --limit 3",
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if limit < 1 {
+				return usagef("--limit must be at least 1")
+			}
+			c, err := a.client()
+			if err != nil {
+				return err
+			}
+			// Turns of the small model write no notes.
+			turns, err := c.ListOrchestratorTurns(cmd.Context(), pageOfTurns)
+			if err != nil {
+				return err
+			}
+			items := []gen.OrchestratorTurn{}
+			for _, t := range turns {
+				if t.Notes != nil && len(items) < limit {
+					items = append(items, t)
+				}
+			}
+			if a.output == "json" {
+				return a.json(items)
+			}
+			if len(items) == 0 {
+				_, _ = fmt.Fprintln(a.stdout, "There are no notes yet.")
+				return nil
+			}
+			for i, t := range items {
+				if i > 0 {
+					_, _ = fmt.Fprintln(a.stdout)
+				}
+				_, _ = fmt.Fprintf(a.stdout, "turn %s of %s\n%s\n", t.Id, t.CreatedAt.UTC().Format(time.RFC3339), printable(t.Notes.Text))
+				for _, open := range t.Notes.Open {
+					_, _ = fmt.Fprintf(a.stdout, "open %s: %s\n", printable(open.Id), oneLine(printable(open.Text)))
+				}
+				for _, closed := range t.Notes.Closed {
+					_, _ = fmt.Fprintf(a.stdout, "closed %s: %s\n", printable(closed.Id), oneLine(printable(closed.Reason)))
+				}
+			}
+			return nil
+		},
+	}
+	cmd.Flags().IntVar(&limit, "limit", 1, "most turns with notes")
 	return cmd
 }
 

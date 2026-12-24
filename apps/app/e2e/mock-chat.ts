@@ -1,0 +1,316 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+// The conversation of the mock API: messages, questions, turns and rules. `/__mock/chat` fills it and
+// switches the orchestrator to `built-in`.
+import type { components } from '@windkraft/api-client'
+import { longTitle } from './mock-orchestrator.ts'
+
+type Schemas = components['schemas']
+type Message = Schemas['OrchestratorMessage']
+type Answer = { status: number; body?: unknown }
+
+const mid = (n: number) => `0192f0a0-0000-7000-8000-${String(700 + n).padStart(12, '0')}`
+const day = '2026-12-20'
+const at = (hour: number) => `${day}T${String(hour).padStart(2, '0')}:00:00Z`
+
+export const pasted = '<img src=x onerror="alert(1)"><b>pasted output</b>'
+
+const task = (n: number, title: string): Schemas['OrchestratorTaskRef'] => ({
+  id: `0192f0a0-0000-7000-8000-${String(100 + n).padStart(12, '0')}`,
+  number: n,
+  project_id: mid(90),
+  title,
+})
+
+const problem = (status: number, code: Schemas['ErrorCode'], detail?: string): Answer => ({
+  status,
+  body: { type: 'about:blank', title: code, status, code, ...(detail ? { detail } : {}) },
+})
+
+export function createChat(user: Schemas['User']) {
+  let messages: Message[] = [] // Oldest first.
+  let days: Schemas['OrchestratorDay'][] = []
+  let turns: Schemas['OrchestratorTurn'][] = []
+  let rules: Schemas['OrchestratorRule'][] = []
+  let pageSize = 30
+  let refusal: string | null = null
+  let next = 100
+
+  function message(extra: Partial<Message>): Message {
+    const body = extra.body ?? 'Hello'
+    return {
+      id: mid(next++),
+      author: 'person',
+      user,
+      turn_id: null,
+      length: body.length,
+      truncated: false,
+      corrects_id: null,
+      created_at: at(9),
+      actions: [],
+      questions: [],
+      ...extra,
+      body,
+    }
+  }
+
+  function action(position: number, extra: Partial<Schemas['OrchestratorMessageAction']>) {
+    return {
+      turn_id: mid(1),
+      position,
+      operation: 'createTask',
+      state: 'done',
+      reason: 'No task for it yet.',
+      detail: null,
+      task: task(1, longTitle),
+      entry: null,
+      ...extra,
+    } satisfies Schemas['OrchestratorMessageAction']
+  }
+
+  function reset() {
+    messages = []
+    days = []
+    turns = []
+    rules = []
+    pageSize = 30
+    refusal = null
+    next = 100
+  }
+
+  /** `entry` is a performed entry of the log that a person can take back. */
+  function fill(entry: Schemas['OrchestratorLogEntry']) {
+    reset()
+    const asked = message({
+      body: `The export is broken.\n${pasted}`,
+      actions: [
+        action(0, { entry }),
+        action(1, {
+          operation: 'cancelTask',
+          state: 'refused',
+          detail: 'The task is already finished.',
+          task: task(2, 'Fix login redirect'),
+        }),
+      ],
+    })
+    const reply = message({
+      author: 'orchestrator',
+      user: null,
+      created_at: at(10),
+      body: `I made a task. ${pasted}\n\n**Two things** are yours.`,
+    })
+    const effects = (outcome: string) =>
+      [task(3, 'Update the changelog'), task(4, longTitle)].map((ref) => ({
+        task: ref,
+        outcome,
+        comment: outcome === 'approve' ? 'Looks right.' : 'Too large.',
+        answers: [],
+        state: null,
+      }))
+    const question: Schemas['OrchestratorQuestion'] = {
+      id: mid(10),
+      message_id: reply.id,
+      kind: 'question',
+      title: 'Which plan goes first?',
+      body: 'Both touch the export.',
+      options: [
+        { label: 'Both now', description: 'They run in parallel.', effects: effects('approve') },
+        { label: 'Neither', description: '', effects: effects('reject') },
+      ],
+      recommended: 0,
+      tasks: [task(3, 'Update the changelog'), task(4, longTitle)],
+      commands: [],
+      expected: '',
+      state: 'open',
+      answer_option: null,
+      answer_id: null,
+      answered_by: null,
+      closed_reason: null,
+      created_at: at(10),
+    }
+    reply.questions = [
+      question,
+      {
+        ...question,
+        id: mid(11),
+        kind: 'card',
+        title: 'Check the disk',
+        body: '',
+        options: [],
+        recommended: null,
+        tasks: [],
+        commands: ['df -h /var/lib/windkraft', pasted],
+        expected: 'More than 10 GB free.',
+      },
+    ]
+    messages = [asked, reply]
+    days = [
+      {
+        date: day,
+        counts: [
+          { key: 'plan', operation: 'respondToTask', outcome: 'approve', count: 6 },
+          { key: 'answers', operation: 'respondToTask', outcome: 'answer', count: 2 },
+        ],
+      },
+    ]
+    const notes = (text: string, open: { id: string; text: string }[]): Schemas['OrchestratorNotes'] => ({
+      text,
+      open,
+      closed: [],
+    })
+    const turn = (n: number, extra: Partial<Schemas['OrchestratorTurn']>): Schemas['OrchestratorTurn'] => ({
+      id: mid(n),
+      stage: 'decide',
+      state: 'done',
+      run_id: null,
+      attempts: 1,
+      comment: 'Sorted the message.',
+      failure_detail: null,
+      brief_bytes: 100,
+      notes: null,
+      cost_usd: 0.25,
+      input_tokens: 10,
+      output_tokens: 5,
+      created_at: at(9 + n),
+      updated_at: at(9 + n),
+      ...extra,
+    })
+    turns = [
+      turn(2, {
+        notes: notes('The export is fixed first.\nThe release waits.', [
+          { id: 'p1', text: 'Watch the export.' },
+          { id: 'p2', text: `Ask about ${longTitle}` },
+        ]),
+      }),
+      turn(1, { notes: notes('The export is fixed first.', [{ id: 'p1', text: 'Watch the export.' }]) }),
+    ]
+  }
+
+  /** Adds old messages and cuts the pages, so that there is something older to load. */
+  function older() {
+    const old = [1, 2, 3].map((n) =>
+      message({ body: `Old message ${n}`, created_at: `2026-12-1${n}T09:00:00Z` }),
+    )
+    messages = [...old, ...messages]
+    pageSize = 2
+  }
+
+  function long() {
+    messages.push(message({ body: 'A'.repeat(20) + '…', length: 5000, truncated: true, created_at: at(11) }))
+  }
+
+  function refuse(detail: string) {
+    refusal = detail
+  }
+
+  function rule(text: string, extra: Partial<Schemas['OrchestratorRule']> = {}): Schemas['OrchestratorRule'] {
+    return {
+      id: mid(next++),
+      text,
+      project_id: null,
+      project_name: null,
+      enabled: true,
+      created_at: at(9),
+      updated_at: at(9),
+      ...extra,
+    }
+  }
+
+  function addRules() {
+    rules = [rule('Ask before you cancel a task.'), rule(longTitle, { enabled: false })]
+  }
+
+  function route(
+    method: string,
+    path: string,
+    query: URLSearchParams,
+    input: Record<string, unknown>,
+    off: boolean,
+  ): Answer | null {
+    if (path === '/v1/orchestrator/messages' && method === 'GET') {
+      const words = (query.get('q') ?? '').toLowerCase().split(/\s+/).filter(Boolean)
+      const found = [...messages]
+        .reverse()
+        .filter((m) => words.every((w) => m.body.toLowerCase().includes(w)))
+      const start = Number(query.get('cursor') ?? 0)
+      const items = found.slice(start, start + pageSize)
+      const more = start + pageSize < found.length
+      return {
+        status: 200,
+        body: {
+          items,
+          next_cursor: more ? String(start + pageSize) : null,
+          days: words.length || start ? [] : days,
+        },
+      }
+    }
+    if (path === '/v1/orchestrator/messages' && method === 'POST') {
+      if (off) return problem(409, 'conflict', 'The orchestrator is off: nobody reads the conversation.')
+      const created = message({
+        body: String(input.body),
+        corrects_id: (input.corrects_id as string | undefined) ?? null,
+        created_at: at(12),
+      })
+      messages.push(created)
+      return { status: 201, body: created }
+    }
+    const one = /^\/v1\/orchestrator\/messages\/([^/]+)$/.exec(path)
+    if (one && method === 'GET') {
+      const found = messages.find((m) => m.id === one[1])
+      if (!found) return problem(404, 'not_found')
+      return {
+        status: 200,
+        body: { ...found, body: `${'A'.repeat(20)} and the whole end`, truncated: false },
+      }
+    }
+    const answer = /^\/v1\/orchestrator\/questions\/([^/]+)\/answer$/.exec(path)
+    if (answer && method === 'POST') {
+      const question = messages.flatMap((m) => m.questions).find((q) => q.id === answer[1])
+      if (!question) return problem(404, 'not_found')
+      if (refusal) {
+        const detail = refusal
+        refusal = null
+        return problem(409, 'conflict', detail)
+      }
+      question.state = 'answered'
+      question.answered_by = user.github_login
+      if (typeof input.option === 'number') {
+        question.answer_option = input.option
+        for (const effect of question.options[input.option]?.effects ?? []) effect.state = 'applied'
+      }
+      return { status: 200, body: question }
+    }
+    if (path === '/v1/orchestrator/turns' && method === 'GET')
+      return { status: 200, body: { items: turns, next_cursor: null } }
+    const retry = /^\/v1\/orchestrator\/turns\/([^/]+)\/retry$/.exec(path)
+    if (retry && method === 'POST') return { status: 200, body: { id: retry[1] } }
+    if (path === '/v1/orchestrator/rules') {
+      if (method === 'GET') return { status: 200, body: { items: rules } }
+      // The mock holds two rules at most, so that a test reaches the bound.
+      if (rules.length >= 3) return problem(409, 'conflict', 'There are 100 rules already.')
+      const created = rule(String(input.text), { project_id: (input.project_id as string | null) ?? null })
+      rules.push(created)
+      return { status: 201, body: created }
+    }
+    const single = /^\/v1\/orchestrator\/rules\/([^/]+)$/.exec(path)
+    if (single) {
+      const found = rules.find((r) => r.id === single[1])
+      if (!found) return problem(404, 'not_found')
+      if (method === 'DELETE') {
+        rules = rules.filter((r) => r !== found)
+        return { status: 204 }
+      }
+      if (input.enabled === true && refusal) {
+        const detail = refusal
+        refusal = null
+        return problem(409, 'conflict', detail)
+      }
+      if (typeof input.text === 'string') found.text = input.text
+      if (typeof input.enabled === 'boolean') found.enabled = input.enabled
+      return { status: 200, body: found }
+    }
+    return null
+  }
+
+  return { reset, fill, older, long, refuse, addRules, route }
+}

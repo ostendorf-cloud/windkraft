@@ -73,6 +73,7 @@ function groupName(key: string, label: string): string {
   if (key === otherKey) return t('activity.other')
   if (data.value?.group_by === 'step' && key === '@chat') return t('activity.chat')
   if (data.value?.group_by === 'step' && key === '@sort') return t('activity.sorting')
+  if (data.value?.group_by === 'step' && key === '@orchestrator') return t('orchestrator.name')
   if (data.value?.group_by === 'step' && key === '@opinion') return t('activity.opinions')
   return label || t('activity.noAccount')
 }

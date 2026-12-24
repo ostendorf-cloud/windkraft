@@ -2,8 +2,8 @@
 <script setup lang="ts">
 import { orchestratorModes, type Schemas } from '@windkraft/api-client'
 
-// The orchestrator: off or an outside session, what it may do alone, and its one token. The token
-// shows once and is gone when its dialog closes.
+// The orchestrator: off, built in or an outside session, what it may do alone, its models, limit and
+// rules, and its one token. The token shows once and is gone when its dialog closes.
 const { t } = useI18n()
 const format = useFormat()
 const label = useEnumLabel()
@@ -23,11 +23,8 @@ const tokenOpen = computed({
   },
 })
 
-// The server cannot run the built-in orchestrator yet, so the app does not offer it.
 const modeOptions = computed(() =>
-  orchestratorModes
-    .filter((mode) => mode !== 'built-in')
-    .map((value) => ({ value, label: label('orchestrator.mode', value) })),
+  orchestratorModes.map((value) => ({ value, label: label('orchestrator.mode', value) })),
 )
 
 async function run(action: () => Promise<unknown>, done: string) {
@@ -126,6 +123,9 @@ const revoke = () => run(() => mutations.revokeToken.mutateAsync(), t('orchestra
           :hint="t('orchestrator.settings.modeHint')"
           :options="modeOptions"
         />
+
+        <SettingsOrchestratorModels :orchestrator="orchestrator.data.value" />
+        <SettingsOrchestratorRules />
 
         <form novalidate class="flex flex-col items-start gap-3" @submit.prevent="saveMinutes">
           <TextField

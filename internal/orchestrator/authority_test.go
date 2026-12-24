@@ -33,6 +33,7 @@ func TestTheApprovedTable(t *testing.T) {
 		{gen.KeyStepSettings, alone, any3},
 		{gen.KeyLimits, ask, []gen.OrchestratorAuthorityMode{ask, never}},
 		{gen.KeyConfirmAction, ask, []gen.OrchestratorAuthorityMode{ask}},
+		{gen.KeyRules, ask, []gen.OrchestratorAuthorityMode{ask}},
 	}
 	got := authority(nil)
 	if len(got) != len(want) {
@@ -54,7 +55,7 @@ func TestTheApprovedTable(t *testing.T) {
 			}
 		}
 	}
-	if got := modeOf("rules", map[string]string{"rules": string(alone)}); got != never {
+	if got := modeOf("merge", map[string]string{"merge": string(alone)}); got != never {
 		t.Errorf("an unknown key = %s, want never", got)
 	}
 }

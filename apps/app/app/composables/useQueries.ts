@@ -98,15 +98,6 @@ export function useInitiativesQuery(filters: MaybeRefOrGetter<InitiativeFilters>
   )
 }
 
-/** The newest messages of the signed-in person, newest first. A `message` event reads them again. */
-export function useMessagesQuery(limit = 5) {
-  const { $api } = useNuxtApp()
-  return useQuery({
-    key: () => ['messages', limit],
-    query: async ({ signal }) => body(await $api.GET('/messages', { params: { query: { limit } }, signal })),
-  })
-}
-
 export function useInitiativeQuery(id: MaybeRefOrGetter<string | null>) {
   const { $api } = useNuxtApp()
   return useQuery({
@@ -1146,5 +1137,66 @@ export function useIncomingCountQuery() {
     key: () => ['incoming', 'count'],
     query: async ({ signal }) =>
       body(await $api.GET('/incoming', { params: { query: { limit: 1 } }, signal })).waiting_count,
+  })
+}
+
+/** The time zone of the browser: the server counts the days of the conversation in it. */
+const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone
+
+/** The conversation, newest first. With `search` it holds the matching messages only. */
+export function useOrchestratorMessagesQuery(search: MaybeRefOrGetter<string>) {
+  const { $api } = useNuxtApp()
+  return useCursorList<Schemas['OrchestratorMessage'], Schemas['OrchestratorMessageList']>(
+    () => ['orchestrator-messages', 'list', toValue(search)],
+    async (cursor, signal) => {
+      const q = toValue(search)
+      return body(
+        await $api.GET('/orchestrator/messages', {
+          params: {
+            query: { limit: 30, time_zone: timeZone(), ...(q ? { q } : {}), ...(cursor ? { cursor } : {}) },
+          },
+          signal,
+        }),
+      )
+    },
+  )
+}
+
+/** One message with its whole text. It is read only when a person asks for it. */
+export function useOrchestratorMessageQuery(id: MaybeRefOrGetter<string | null>) {
+  const { $api } = useNuxtApp()
+  return useQuery({
+    key: () => ['orchestrator-messages', 'one', toValue(id)],
+    enabled: () => toValue(id) !== null,
+    query: async ({ signal }) =>
+      body(
+        await $api.GET('/orchestrator/messages/{message_id}', {
+          params: { path: { message_id: toValue(id) ?? '' } },
+          signal,
+        }),
+      ),
+  })
+}
+
+/** The turns of the built-in orchestrator, newest first. */
+export function useOrchestratorTurnsQuery() {
+  const { $api } = useNuxtApp()
+  return useCursorList<Schemas['OrchestratorTurn'], Schemas['OrchestratorTurnList']>(
+    () => ['orchestrator-turns'],
+    async (cursor, signal) =>
+      body(
+        await $api.GET('/orchestrator/turns', {
+          params: { query: { limit: 20, ...(cursor ? { cursor } : {}) } },
+          signal,
+        }),
+      ),
+  )
+}
+
+export function useOrchestratorRulesQuery() {
+  const { $api } = useNuxtApp()
+  return useQuery({
+    key: () => ['orchestrator-rules'],
+    query: async ({ signal }) => body(await $api.GET('/orchestrator/rules', { signal })),
   })
 }

@@ -172,16 +172,16 @@ func writeError(w http.ResponseWriter, err error) {
 // token, a token of an ended run and a token of a switched-off runner give
 // auth.ErrUnauthenticated. A failure counts against the client address, like
 // the check of a runner token.
-func (h *Hub) AuthenticateRunRead(r *http.Request) (uuid.UUID, error) {
+func (h *Hub) AuthenticateRunRead(r *http.Request) (uuid.UUID, bool, error) {
 	key := auth.ClientKey(r, h.ipHeader)
 	if over, wait := h.failedAuth.Over(key); over {
-		return uuid.Nil, errRateLimited(wait)
+		return uuid.Nil, false, errRateLimited(wait)
 	}
-	fail := func() (uuid.UUID, error) {
+	fail := func() (uuid.UUID, bool, error) {
 		if ok, wait := h.failedAuth.Allow(key); !ok {
-			return uuid.Nil, errRateLimited(wait)
+			return uuid.Nil, false, errRateLimited(wait)
 		}
-		return uuid.Nil, auth.ErrUnauthenticated
+		return uuid.Nil, false, auth.ErrUnauthenticated
 	}
 	tok, ok := bearer(r)
 	if !ok || !token.Shape(tok, token.ReadPrefix) {
@@ -192,7 +192,7 @@ func (h *Hub) AuthenticateRunRead(r *http.Request) (uuid.UUID, error) {
 		return fail()
 	}
 	if err != nil {
-		return uuid.Nil, fmt.Errorf("look up the run of a read token: %w", err)
+		return uuid.Nil, false, fmt.Errorf("look up the run of a read token: %w", err)
 	}
-	return row.ID, nil
+	return row.ID, row.OrchestratorTurnID != nil, nil
 }

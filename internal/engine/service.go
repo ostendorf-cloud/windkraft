@@ -178,8 +178,10 @@ type Service struct {
 	decisions initiative.DecisionSource
 	// standingSource reads what the orchestrator may do, or is nil.
 	standingSource StandingSource
-	// sortActions performs the result of the sorting of a message.
-	sortActions SortActions
+	// turns builds, stores and performs the turns of the built-in orchestrator.
+	turns Turns
+	// watched is when the checks of the orchestrator ran last.
+	watched time.Time
 }
 
 // SetHub sets the hub after the service was built, because the hub needs the
@@ -462,6 +464,9 @@ func (t *Tx) TransitionFrom(ctx context.Context, row sqlcgen.Task, snap Task, st
 		return Change{}, err
 	}
 	if err := t.publishChange(ctx, row.Title, snap, change); err != nil {
+		return Change{}, err
+	}
+	if err := t.wakeForChange(ctx, snap, cmd, change); err != nil {
 		return Change{}, err
 	}
 	return change, nil

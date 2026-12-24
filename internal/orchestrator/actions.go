@@ -45,6 +45,8 @@ const (
 	opRequestOpinions  = "requestTaskOpinions"
 	opReplaceWorkflow  = "replaceWorkflow"
 	opReplaceBudgets   = "replaceBudgets"
+	opCreateRule       = "createOrchestratorRule"
+	opUpdateRule       = "updateOrchestratorRule"
 )
 
 // plan is an action that passed the checks of its fields, with its target
@@ -67,8 +69,9 @@ type performed struct {
 	body   any
 	// result holds the values after the action.
 	result any
-	// taskID is the task the action created.
+	// taskID is the task the action created, ruleID the rule.
 	taskID *uuid.UUID
+	ruleID *uuid.UUID
 	// send sends what follows the commit.
 	send func(context.Context) error
 	// read reads the body after the commit, when the transaction cannot.
@@ -113,6 +116,8 @@ func init() { //nolint:gochecknoinits // Breaks an initialization cycle; no side
 		opRequestOpinions:  {decodeAs[gen.OpinionRoundRequest], (*Gate).planOpinions},
 		opReplaceWorkflow:  {decodeAs[gen.WorkflowReplace], (*Gate).planWorkflow},
 		opReplaceBudgets:   {decodeAs[[]gen.BudgetUpdate], (*Gate).planBudgets},
+		opCreateRule:       {decodeAs[gen.OrchestratorRuleCreate], (*Gate).planCreateRule},
+		opUpdateRule:       {decodeAs[gen.OrchestratorRuleUpdate], (*Gate).planUpdateRule},
 	}
 }
 
@@ -152,14 +157,29 @@ type createdResult struct {
 	Number int       `json:"number"`
 }
 
-func (g *Gate) planCreate(_ context.Context, _ *engine.Tx, a Action) (plan, error) {
+var errCreateFields = closed("A task of the orchestrator takes no ask_level, branch or entry_step_key, and no workflow_id but the one of Concept.")
+
+func (g *Gate) planCreate(ctx context.Context, tx *engine.Tx, a Action) (plan, error) {
 	body, err := bodyOf[gen.TaskCreate](a)
 	if err != nil {
 		return plan{}, err
 	}
 	// An entry step or another workflow could skip triage and plan.
-	if body.AskLevel != nil || body.Branch != nil || body.EntryStepKey != nil || body.WorkflowId != nil {
-		return plan{}, closed("A task of the orchestrator takes no ask_level, branch, entry_step_key or workflow_id.")
+	if body.AskLevel != nil || body.Branch != nil || body.EntryStepKey != nil {
+		return plan{}, errCreateFields
+	}
+	// The one workflow it may name: a concept, which only a person approves.
+	if body.WorkflowId != nil {
+		row, err := tx.Queries().GetWorkflow(ctx, *body.WorkflowId)
+		if db.IsNoRows(err) {
+			return plan{}, errCreateFields
+		}
+		if err != nil {
+			return plan{}, fmt.Errorf("read the workflow: %w", err)
+		}
+		if row.Builtin == nil || *row.Builtin != workflow.BuiltinConcept {
+			return plan{}, errCreateFields
+		}
 	}
 	return plan{key: gen.KeyTasks, perform: func(ctx context.Context, tx *engine.Tx, actor engine.Actor) (performed, error) {
 		out, err := task.CreateAndLoad(ctx, tx, actor, body)

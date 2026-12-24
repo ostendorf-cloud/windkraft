@@ -18,7 +18,6 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/hosts"
 	"github.com/ostendorf-cloud/windkraft/internal/incoming"
 	"github.com/ostendorf-cloud/windkraft/internal/initiative"
-	"github.com/ostendorf-cloud/windkraft/internal/message"
 	"github.com/ostendorf-cloud/windkraft/internal/notify"
 	"github.com/ostendorf-cloud/windkraft/internal/opinion"
 	"github.com/ostendorf-cloud/windkraft/internal/orchestrator"
@@ -39,7 +38,6 @@ type (
 	workflowHandlers   = workflow.Handlers
 	projectHandlers    = project.Handlers
 	initiativeHandlers = initiative.Handlers
-	messageHandlers    = message.Handlers
 	opinionHandlers    = opinion.Handlers
 	runnerHandlers     = runners.Handlers
 	hostHandlers       = hosts.Handlers
@@ -66,7 +64,6 @@ type API struct {
 	*workflowHandlers
 	*projectHandlers
 	*initiativeHandlers
-	*messageHandlers
 	*opinionHandlers
 	*runnerHandlers
 	*hostHandlers
@@ -107,7 +104,6 @@ func NewAPI(pool *pgxpool.Pool, authService *auth.Service, logger *slog.Logger, 
 		runHandlers:        runnerhub.NewHandlers(runnerhub.HandlerOptions{Pool: pool}),
 		workflowHandlers:   workflows,
 		initiativeHandlers: initiative.NewHandlers(pool, svc.Bus()),
-		messageHandlers:    message.NewHandlers(pool, svc.Bus(), svc.Wake),
 		opinionHandlers:    opinion.NewHandlers(pool, svc),
 		projectHandlers:    project.NewHandlers(pool, logger, svc.Bus(), svc.ProjectSwitched),
 		runnerHandlers:     runners.NewHandlers(pool, svc.Bus()),
@@ -127,6 +123,8 @@ func NewAPI(pool *pgxpool.Pool, authService *auth.Service, logger *slog.Logger, 
 	// The gate reads runs and budgets through the API, so it follows the options.
 	api.gate = orchestrator.NewGate(svc, workflows, api, api, logger)
 	api.orchestratorHandlers = orchestrator.NewHandlers(api.gate)
+	// The gate knows what the turns of the built-in orchestrator read and write.
+	svc.SetTurns(api.gate)
 	api.SetDefaultBranch(svc.LiftMergeHold, svc.BranchChanged)
 	api.SetProposals(api.gate)
 	api.runnerHandlers.SetDeleter(svc)

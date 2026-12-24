@@ -248,8 +248,6 @@ tags:
     description: The work items and the actions on them.
   - name: initiatives
     description: An idea that becomes an approved concept and then tasks.
-  - name: messages
-    description: A message of a person that windkraft sorts into a task or a chat.
   - name: inbox
     description: Everything that waits for a person.
   - name: sessions
@@ -2590,82 +2588,6 @@ paths:
               schema: { $ref: "#/components/schemas/Initiative" }
         default: { $ref: "#/components/responses/Problem" }
 
-  /messages:
-    get:
-      tags: [messages]
-      operationId: listMessages
-      summary: List the messages of the signed-in person
-      description: |
-        Returns the messages of the signed-in person, newest first, each with
-        what the sorting did with it.
-      parameters:
-        - { $ref: "#/components/parameters/Limit" }
-        - { $ref: "#/components/parameters/Cursor" }
-      responses:
-        "200":
-          description: A page of messages.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/MessageList" }
-        default: { $ref: "#/components/responses/Problem" }
-    post:
-      tags: [messages]
-      operationId: postMessage
-      summary: Send a message to be sorted
-      description: |
-        Stores a message of the person in state `pending`. One short agent run
-        sorts it: a small, clear change becomes a task that starts at once, a
-        new subject opens a chat, and a message that fits an open chat joins
-        it. The conversation settings (`initiative_turns`, `initiative_run`) run the
-        sorting. With `initiative_turns` off the message is refused with
-        `conflict`.
-      requestBody:
-        description: The message of the person.
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/CreateMessage" }
-      responses:
-        "201":
-          description: The message.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Message" }
-        default: { $ref: "#/components/responses/Problem" }
-  /messages/{message_id}:
-    parameters:
-      - { $ref: "#/components/parameters/MessageId" }
-    get:
-      tags: [messages]
-      operationId: getMessage
-      summary: Get a message
-      description: Returns one message of the signed-in person. The message of another person is `not_found`.
-      responses:
-        "200":
-          description: The message.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Message" }
-        default: { $ref: "#/components/responses/Problem" }
-  /messages/{message_id}/retry:
-    parameters:
-      - { $ref: "#/components/parameters/MessageId" }
-    post:
-      tags: [messages]
-      operationId: retryMessage
-      summary: Sort a message again
-      description: |
-        Valid when the sorting of the message failed. The message waits for a
-        new run. Answers `conflict` when the sorting did not fail or when the
-        conversation is off in the settings.
-      responses:
-        "200":
-          description: The message.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Message" }
-        default: { $ref: "#/components/responses/Problem" }
-
   /inbox:
     get:
       tags: [inbox]
@@ -2903,7 +2825,7 @@ paths:
       summary: Report how many runs were live over time
       description: |
         A run is live from its creation, when it takes its slot, to its end, or until now. Every run counts,
-        also turns of a chat and sortings of messages. The buckets start at `from`. A bucket in which no run
+        also turns of a chat, turns of the orchestrator and old sortings of messages. The buckets start at `from`. A bucket in which no run
         was live has no point. The range is at most 366 days with at most 1000 buckets.
       security:
         - session: []
@@ -2929,7 +2851,7 @@ paths:
           schema: { $ref: "#/components/schemas/RunGroupBy" }
         - name: project
           in: query
-          description: Only the runs of tasks of this project. Turns of a chat and sortings of messages have no project.
+          description: Only the runs of tasks of this project. Turns of a chat, turns of the orchestrator and old sortings of messages have no project.
           schema: { type: string, format: uuid }
         - name: account
           in: query
@@ -2975,7 +2897,7 @@ paths:
           schema: { type: string, enum: [5m, 15m, 1h, 6h, 1d], default: 1h }
         - name: project
           in: query
-          description: Only the runs of tasks of this project. Turns of a chat and sortings of messages have no project.
+          description: Only the runs of tasks of this project. Turns of a chat, turns of the orchestrator and old sortings of messages have no project.
           schema: { type: string, format: uuid }
         - name: account
           in: query
@@ -2998,7 +2920,7 @@ paths:
       operationId: getRunStatistics
       summary: Report returns, rounds, failures, repeats and findings
       description: |
-        Counts tasks and the runs of tasks. Turns of a chat and sortings of messages are left out.
+        Counts tasks and the runs of tasks. Turns of a chat, turns of the orchestrator and old sortings of messages are left out.
 
         A return is a result of an agent or check step whose outcome leads to an earlier step of the revision of
         the task. A task without a revision takes the newest one of the workflow it names, or else of the workflow
@@ -3395,7 +3317,7 @@ paths:
         `run_seconds` sums the time between start and end of the runs that started. The groups are `project`,
         `account`, `model`, `task`, `step`, `provider`, which is the account of the run and its agent type,
         and `agent_type`, which is the agent program of the session. `project` and `account` narrow the
-        runs. A run of a chat or of the sorting of a message has no project and no task. A run without a
+        runs. A run of a chat, of a turn of the orchestrator or of an old sorting has no project and no task. A run without a
         project, task or account has the key and label `""` in that group. `merged_pull_requests` counts the tasks whose pull request was merged in the range: see
         `UsageReport`. A range that is empty, longer than 366 days or malformed is answered with a problem.
       security:
@@ -3888,7 +3810,7 @@ paths:
       description: |
         A stream of server-sent events. The event name says what changed:
         `task`, `comment`, `session`, `run`, `runner`, `host`, `scheduler`, `inbox`,
-        `workflow`, `project`, `initiative`, `message`, `incoming`, `orchestrator`. A `host` event has the ID of the host and means that the host or one of its operations changed. The data is an `Event`. The web app then reads
+        `workflow`, `project`, `initiative`, `incoming`, `orchestrator`. `orchestrator` also covers its messages, turns and rules. A `host` event has the ID of the host and means that the host or one of its operations changed. The data is an `Event`. The web app then reads
         the object again. The event `resync` has an empty object as data: the
         client was too slow and lost events, so it reloads everything it shows. The stream sends a comment line every 20 seconds.
         The client reads everything again each time the stream opens, the first time included. There is no replay.
@@ -3932,7 +3854,7 @@ paths:
         the hello does not list is `lost`. For a task this is an interruption
         and no failed run: the task waits again, and the third interruption in
         a row at one step moves it to `needs_attention`. A turn of an
-        initiative and the sorting of a message repeat such a run once. The
+        initiative and a turn of the orchestrator repeat such a run once. The
         server sends no `RunnerStart` on a connection before it has compared
         the hello. When the runner finds a secret in a run it sends
         `RunnerSecretCaught` at once, before the frame that ends the run.
@@ -4027,8 +3949,8 @@ paths:
       summary: Change the mode and the authority
       description: |
         Only a session may call it: a call with a token is answered with `session_required`. The mode
-        `built-in` is refused with `invalid_state` until the server brings the turns. A fixed key
-        cannot change, and a key takes only one of its `allowed` modes.
+        `built-in` makes the server run the turns itself. A fixed key cannot change, and a key takes only
+        one of its `allowed` modes. A change of the mode ends the running turn.
       security:
         - session: []
       requestBody:
@@ -4169,6 +4091,213 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/OrchestratorLogEntry" }
         default: { $ref: "#/components/responses/Problem" }
+  /orchestrator/messages:
+    get:
+      tags: [orchestrator]
+      operationId: listOrchestratorMessages
+      summary: List the conversation
+      description: |
+        The one conversation of the installation, newest first. Each message carries what came of it,
+        its questions and cards, and `days` counts what the orchestrator did on each day of the page.
+        Only a session, a personal token and a turn of the orchestrator read it.
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+        - { $ref: "#/components/parameters/Search" }
+        - name: from
+          in: query
+          description: Only messages written at or after this time.
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          description: Only messages written before this time.
+          schema: { type: string, format: date-time }
+        - name: time_zone
+          in: query
+          description: "The IANA name of the time zone the days are counted in. Default: UTC."
+          schema: { type: string, maxLength: 64, example: Europe/Berlin }
+      responses:
+        "200":
+          description: A page of messages.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OrchestratorMessageList" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [orchestrator]
+      operationId: postOrchestratorMessage
+      summary: Write into the conversation
+      description: |
+        Only a session and a personal token may write. With the mode `built-in` the message wakes a
+        turn. With `external` it is stored for the session outside. With `off` it is answered with
+        `conflict`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OrchestratorMessageCreate" }
+            example: { body: The login page shows a typo. }
+      responses:
+        "201":
+          description: The message.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OrchestratorMessage" }
+        default: { $ref: "#/components/responses/Problem" }
+  /orchestrator/messages/{message_id}:
+    parameters:
+      - { $ref: "#/components/parameters/MessageId" }
+    get:
+      tags: [orchestrator]
+      operationId: getOrchestratorMessage
+      summary: Get a message with its whole text
+      responses:
+        "200":
+          description: The message.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OrchestratorMessage" }
+        default: { $ref: "#/components/responses/Problem" }
+  /orchestrator/questions/{question_id}/answer:
+    parameters:
+      - name: question_id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      tags: [orchestrator]
+      operationId: answerOrchestratorQuestion
+      summary: Answer a question or a card
+      description: |
+        Only a session may call it. A pick of an option is applied at once as the answer of the person
+        to each task the option names, in one transaction. A request that was answered meanwhile is
+        skipped. When the server refuses one of the others, nothing is stored. Free text is applied to
+        no task and goes to the orchestrator. The output of a card is stored as a message and closes
+        the card.
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OrchestratorQuestionAnswer" }
+            example: { option: 0 }
+      responses:
+        "200":
+          description: The question.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OrchestratorQuestion" }
+        default: { $ref: "#/components/responses/Problem" }
+  /orchestrator/turns:
+    get:
+      tags: [orchestrator]
+      operationId: listOrchestratorTurns
+      summary: List the turns of the built-in orchestrator
+      description: Newest first, each with its notes and its cost.
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+      responses:
+        "200":
+          description: A page of turns.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OrchestratorTurnList" }
+        default: { $ref: "#/components/responses/Problem" }
+  /orchestrator/turns/{turn_id}/retry:
+    parameters:
+      - name: turn_id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      tags: [orchestrator]
+      operationId: retryOrchestratorTurn
+      summary: Try a failed turn again
+      description: |
+        Only a session may call it. The events of the failed turns wake a new turn. It answers
+        `conflict` when the turn did not fail or nothing is left of it.
+      security:
+        - session: []
+      responses:
+        "200":
+          description: The failed turn.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OrchestratorTurn" }
+        default: { $ref: "#/components/responses/Problem" }
+  /orchestrator/rules:
+    get:
+      tags: [orchestrator]
+      operationId: listOrchestratorRules
+      summary: List the rules of a person
+      responses:
+        "200":
+          description: The rules.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OrchestratorRuleList" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [orchestrator]
+      operationId: createOrchestratorRule
+      summary: Add a rule
+      description: |
+        Only a session may call it. A turn of the orchestrator proposes one instead, and a person
+        accepts it. There are at most 100 rules, and `conflict` answers one that would make the
+        enabled rules exceed 8,000 bytes in the brief.
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OrchestratorRuleCreate" }
+            example: { text: Ask before you cancel a task. }
+      responses:
+        "201":
+          description: The rule.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OrchestratorRule" }
+        default: { $ref: "#/components/responses/Problem" }
+  /orchestrator/rules/{rule_id}:
+    parameters:
+      - name: rule_id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    patch:
+      tags: [orchestrator]
+      operationId: updateOrchestratorRule
+      summary: Change a rule
+      description: Only a session may call it. A field that is absent stays.
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OrchestratorRuleUpdate" }
+            example: { enabled: false }
+      responses:
+        "200":
+          description: The rule.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OrchestratorRule" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [orchestrator]
+      operationId: deleteOrchestratorRule
+      summary: Delete a rule
+      description: Only a session may call it.
+      security:
+        - session: []
+      responses:
+        "204": { description: Deleted. }
+        default: { $ref: "#/components/responses/Problem" }
 
 components:
   securitySchemes:
@@ -4180,7 +4309,7 @@ components:
     token:
       type: http
       scheme: bearer
-      description: A personal API token that starts with `wkp_`. It has the rights of its owner. It is valid on every operation a session may call, except the three operations on `/me/tokens`, `approveInitiative` and the four on `/me/webhook`.
+      description: "A personal API token that starts with `wkp_`. It has the rights of its owner. It is valid on every operation a session may call, except the three operations on `/me/tokens`, `approveInitiative`, the four on `/me/webhook` and what only a person does with the orchestrator: its settings and token, accepting, declining and taking back an entry of its log, its rules, answering its questions and trying a turn again."
     runner:
       type: http
       scheme: bearer
@@ -4330,7 +4459,7 @@ components:
       type: string
       description: |
         `off`: everything goes to a person. `external`: a session outside acts with the token of the
-        orchestrator. `built-in`: the server runs it itself. No server offers it yet.
+        orchestrator. `built-in`: the server runs it itself, in turns.
       enum: [off, built-in, external]
       x-enum-varnames: [ModeOff, ModeBuiltIn, ModeExternal]
     OrchestratorKey:
@@ -4342,9 +4471,9 @@ components:
         pass an item to a person. `hold`: hold a waiting item and end a hold. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
         stop a run. `step_settings`: time limit and account of an agent step. `limits`: raise or remove
         a limit of a task or a budget. `confirm_action`: confirm a step a person has to act on. `opinions`:
-        ask several models for their view on a task.
-      enum: [tasks, triage, plan, answers, pass_on, hold, cancel, runs, opinions, step_settings, limits, confirm_action]
-      x-enum-varnames: [KeyTasks, KeyTriage, KeyPlan, KeyAnswers, KeyPassOn, KeyHold, KeyCancel, KeyRuns, KeyOpinions, KeyStepSettings, KeyLimits, KeyConfirmAction]
+        ask several models for their view on a task. `rules`: add or change a rule of a person.
+      enum: [tasks, triage, plan, answers, pass_on, hold, cancel, runs, opinions, step_settings, limits, confirm_action, rules]
+      x-enum-varnames: [KeyTasks, KeyTriage, KeyPlan, KeyAnswers, KeyPassOn, KeyHold, KeyCancel, KeyRuns, KeyOpinions, KeyStepSettings, KeyLimits, KeyConfirmAction, KeyRules]
     OrchestratorAuthorityMode:
       type: string
       description: "`alone`: it acts. `ask`: it proposes and a person accepts. `never`: refused."
@@ -4370,9 +4499,49 @@ components:
         last_used_at: { type: string, format: date-time, nullable: true }
     Orchestrator:
       type: object
-      required: [mode, authority, token, open_proposals, not_reacting, no_reaction_minutes]
+      required: [mode, authority, token, open_proposals, not_reacting, no_reaction_minutes, sort_run, decide_run, daily_limit_usd, daily_limit_reached_until, turn_running, last_failure, failed_events]
       properties:
         mode: { $ref: "#/components/schemas/OrchestratorMode" }
+        sort_run:
+          allOf:
+            - { $ref: "#/components/schemas/RunChoice" }
+          nullable: true
+          description: What runs the small model that sorts messages. `null` takes `default_run`.
+        decide_run:
+          allOf:
+            - { $ref: "#/components/schemas/RunChoice" }
+          nullable: true
+          description: What runs the strong model that decides. `null` takes `default_run`.
+        daily_limit_usd:
+          type: number
+          format: double
+          nullable: true
+          description: The most the turns may cost per UTC day, by reported cost. `null` is no limit.
+        daily_limit_reached_until:
+          type: string
+          format: date-time
+          nullable: true
+          description: Set while the daily limit is reached. No turn starts until then.
+        turn_running: { type: boolean, description: A turn is open. }
+        last_failure:
+          type: object
+          nullable: true
+          description: The newest turn that ended, when it failed.
+          required: [turn_id, detail, at]
+          properties:
+            turn_id: { type: string, format: uuid }
+            detail: { type: string }
+            at: { type: string, format: date-time }
+        failed_events:
+          type: array
+          description: What woke 3 failed turns and is closed, newest first.
+          items:
+            type: object
+            required: [kind, detail, at]
+            properties:
+              kind: { type: string }
+              detail: { type: string }
+              at: { type: string, format: date-time }
         not_reacting:
           allOf:
             - { $ref: "#/components/schemas/OrchestratorNotReacting" }
@@ -4411,6 +4580,33 @@ components:
       properties:
         mode: { $ref: "#/components/schemas/OrchestratorMode" }
         no_reaction_minutes: { type: integer, minimum: 5, maximum: 10080 }
+        sort_run:
+          allOf:
+            - { $ref: "#/components/schemas/RunChoice" }
+          nullable: true
+          x-go-type: json.RawMessage
+          x-go-type-import: { path: encoding/json }
+          x-go-type-skip-optional-pointer: true
+          description: "`null` takes `default_run`. Absent keeps the current choice."
+        decide_run:
+          allOf:
+            - { $ref: "#/components/schemas/RunChoice" }
+          nullable: true
+          x-go-type: json.RawMessage
+          x-go-type-import: { path: encoding/json }
+          x-go-type-skip-optional-pointer: true
+          description: "`null` takes `default_run`. Absent keeps the current choice."
+        daily_limit_usd:
+          type: number
+          format: double
+          nullable: true
+          exclusiveMinimum: true
+          minimum: 0
+          maximum: 1000000
+          x-go-type: json.RawMessage
+          x-go-type-import: { path: encoding/json }
+          x-go-type-skip-optional-pointer: true
+          description: "US dollars. `null` removes the limit. Absent keeps it."
         authority:
           type: array
           maxItems: 20
@@ -4426,6 +4622,394 @@ components:
       properties:
         token: { type: string, example: "wko_…" }
         orchestrator_token: { $ref: "#/components/schemas/OrchestratorToken" }
+    OrchestratorMessageAuthor:
+      type: string
+      enum: [person, orchestrator]
+      x-enum-varnames: [AuthorPerson, AuthorOrchestrator]
+    OrchestratorMessageCreate:
+      type: object
+      required: [body]
+      properties:
+        body: { type: string, minLength: 1, maxLength: 100000 }
+        corrects_id:
+          type: string
+          format: uuid
+          description: The message of a person this one corrects. It goes to the strong model.
+    OrchestratorMessage:
+      type: object
+      required: [id, author, user, turn_id, body, length, truncated, corrects_id, created_at, actions, questions]
+      properties:
+        id: { type: string, format: uuid }
+        author: { $ref: "#/components/schemas/OrchestratorMessageAuthor" }
+        user:
+          allOf:
+            - { $ref: "#/components/schemas/User" }
+          type: object
+          nullable: true
+          description: The person who wrote it.
+        turn_id: { type: string, format: uuid, nullable: true, description: "The turn that wrote it, or that took it." }
+        body: { type: string, description: "Untrusted text. A list cuts a long one, `GET` of the message has all of it." }
+        length: { type: integer, description: The number of characters of the whole text. }
+        truncated: { type: boolean }
+        corrects_id: { type: string, format: uuid, nullable: true }
+        created_at: { type: string, format: date-time }
+        actions:
+          type: array
+          description: What came of it.
+          items: { $ref: "#/components/schemas/OrchestratorMessageAction" }
+        questions:
+          type: array
+          items: { $ref: "#/components/schemas/OrchestratorQuestion" }
+    OrchestratorMessageList:
+      type: object
+      required: [items, next_cursor, days]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/OrchestratorMessage" }
+        next_cursor: { type: string, nullable: true }
+        days:
+          type: array
+          items: { $ref: "#/components/schemas/OrchestratorDay" }
+    OrchestratorDay:
+      type: object
+      description: What the orchestrator did on one day, counted from the log.
+      required: [date, counts]
+      properties:
+        date: { type: string, example: "2026-12-23" }
+        counts:
+          type: array
+          items:
+            type: object
+            required: [key, operation, outcome, count]
+            properties:
+              key: { $ref: "#/components/schemas/OrchestratorKey" }
+              operation: { type: string }
+              outcome: { type: string, description: "The outcome of an answer, else empty." }
+              count: { type: integer }
+    OrchestratorActionState:
+      type: string
+      description: |
+        `pending`: not performed yet. `done`. `proposed`: it waits for a person. `refused` or `failed`,
+        with the text of the refusal. `dropped`: the mode changed first. `declined` and `taken_back`:
+        a person decided.
+      enum: [pending, done, proposed, refused, failed, dropped, declined, taken_back]
+      x-enum-varnames: [ActionPending, ActionDone, ActionProposed, ActionRefused, ActionFailed, ActionDropped, ActionDeclined, ActionTakenBack]
+    OrchestratorMessageAction:
+      type: object
+      required: [turn_id, position, operation, state, reason, detail, task, entry]
+      properties:
+        turn_id: { type: string, format: uuid }
+        position: { type: integer }
+        operation: { type: string }
+        state: { $ref: "#/components/schemas/OrchestratorActionState" }
+        reason: { type: string, description: Untrusted text of the orchestrator. }
+        detail: { type: string, nullable: true }
+        task:
+          allOf:
+            - { $ref: "#/components/schemas/OrchestratorTaskRef" }
+          type: object
+          nullable: true
+        entry:
+          allOf:
+            - { $ref: "#/components/schemas/OrchestratorLogEntry" }
+          type: object
+          nullable: true
+          description: The entry of the log, which says whether a person can take it back.
+    OrchestratorQuestionKind:
+      type: string
+      enum: [question, card]
+      x-enum-varnames: [KindQuestion, KindCard]
+    OrchestratorQuestionState:
+      type: string
+      enum: [open, answered, closed]
+      x-enum-varnames: [QuestionOpen, QuestionAnswered, QuestionClosed]
+    OrchestratorQuestion:
+      type: object
+      description: |
+        A question the orchestrator asks, or a card with something only a person can do. All its text
+        is untrusted.
+      required: [id, message_id, kind, title, body, options, recommended, tasks, commands, expected, state, answer_option, answer_id, answered_by, closed_reason, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        message_id: { type: string, format: uuid }
+        kind: { $ref: "#/components/schemas/OrchestratorQuestionKind" }
+        title: { type: string }
+        body: { type: string }
+        options:
+          type: array
+          items:
+            type: object
+            required: [label, description, effects]
+            properties:
+              label: { type: string }
+              description: { type: string }
+              effects:
+                type: array
+                description: What picking it does, as your answer to the open request of each task.
+                items:
+                  type: object
+                  required: [task, outcome, comment, answers, state]
+                  properties:
+                    task: { $ref: "#/components/schemas/OrchestratorTaskRef" }
+                    outcome: { type: string }
+                    comment: { type: string }
+                    answers:
+                      type: array
+                      items: { $ref: "#/components/schemas/Answer" }
+                    state:
+                      type: string
+                      nullable: true
+                      enum: [applied, skipped]
+                      description: "`skipped`: the request was answered meanwhile."
+        recommended: { type: integer, nullable: true, description: The position of the recommended option. }
+        tasks:
+          type: array
+          items: { $ref: "#/components/schemas/OrchestratorTaskRef" }
+        commands:
+          type: array
+          description: Commands to copy. Plain text.
+          items: { type: string }
+        expected: { type: string }
+        state: { $ref: "#/components/schemas/OrchestratorQuestionState" }
+        answer_option: { type: integer, nullable: true }
+        answer_id: { type: string, format: uuid, nullable: true, description: The message with the free text or output. }
+        answered_by: { type: string, nullable: true }
+        closed_reason: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+    OrchestratorQuestionAnswer:
+      type: object
+      description: One of `option` and `text`. A card takes `text`, its output.
+      properties:
+        option: { type: integer, minimum: 0, maximum: 4 }
+        text: { type: string, minLength: 1, maxLength: 100000 }
+    OrchestratorTurnStage:
+      type: string
+      enum: [sort, decide]
+      x-enum-varnames: [StageSort, StageDecide]
+    OrchestratorTurnState:
+      type: string
+      enum: [waiting, running, performing, done, failed, dropped]
+      x-enum-varnames: [TurnWaiting, TurnRunning, TurnPerforming, TurnDone, TurnFailed, TurnDropped]
+    OrchestratorNotes:
+      type: object
+      description: |
+        What the orchestrator keeps from turn to turn, at most 6,000 bytes. Every open point of the
+        notes before is in `open` or in `closed` with a reason.
+      additionalProperties: false
+      required: [text, open, closed]
+      properties:
+        text: { type: string, maxLength: 6000 }
+        open:
+          type: array
+          maxItems: 60
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, text]
+            properties:
+              id: { type: string, minLength: 1, maxLength: 40 }
+              text: { type: string, minLength: 1, maxLength: 600 }
+        closed:
+          type: array
+          maxItems: 60
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, reason]
+            properties:
+              id: { type: string, minLength: 1, maxLength: 40 }
+              reason: { type: string, minLength: 1, maxLength: 600 }
+    OrchestratorTurn:
+      type: object
+      required: [id, stage, state, run_id, attempts, comment, failure_detail, brief_bytes, notes, cost_usd, input_tokens, output_tokens, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        stage: { $ref: "#/components/schemas/OrchestratorTurnStage" }
+        state: { $ref: "#/components/schemas/OrchestratorTurnState" }
+        run_id: { type: string, format: uuid, nullable: true }
+        attempts: { type: integer }
+        comment: { type: string, nullable: true }
+        failure_detail: { type: string, nullable: true }
+        brief_bytes: { type: integer, nullable: true }
+        notes:
+          allOf:
+            - { $ref: "#/components/schemas/OrchestratorNotes" }
+          type: object
+          nullable: true
+        cost_usd: { type: number, format: double, nullable: true }
+        input_tokens: { type: integer, format: int64, nullable: true }
+        output_tokens: { type: integer, format: int64, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    OrchestratorTurnList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/OrchestratorTurn" }
+        next_cursor: { type: string, nullable: true }
+    OrchestratorRule:
+      type: object
+      required: [id, text, project_id, project_name, enabled, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        text: { type: string }
+        project_id: { type: string, format: uuid, nullable: true, description: "`null`: for all projects." }
+        project_name: { type: string, nullable: true }
+        enabled: { type: boolean }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    OrchestratorRuleList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/OrchestratorRule" }
+    OrchestratorRuleCreate:
+      type: object
+      required: [text]
+      properties:
+        text: { type: string, minLength: 1, maxLength: 500 }
+        project_id: { type: string, format: uuid, nullable: true }
+        enabled: { type: boolean, default: true }
+    OrchestratorRuleUpdate:
+      type: object
+      properties:
+        text: { type: string, minLength: 1, maxLength: 500 }
+        project_id: { type: string, format: uuid }
+        all_projects: { type: boolean, description: "`true` makes the rule apply to all projects." }
+        enabled: { type: boolean }
+    OrchestratorTurnOutcome:
+      type: string
+      description: "`done`, `decide` (only the small model: the strong one takes over) or `blocked`."
+      enum: [done, decide, blocked]
+      x-enum-varnames: [OutcomeDone, OutcomeDecide, OutcomeBlocked]
+    OrchestratorTurnAction:
+      type: object
+      additionalProperties: false
+      required: [operation, reason]
+      properties:
+        operation: { type: string, maxLength: 60, description: The operationId of the request. }
+        task_id: { type: string, format: uuid }
+        workflow_id: { type: string, format: uuid }
+        run_id: { type: string, format: uuid }
+        rule_id: { type: string, format: uuid }
+        body: { description: The body of the request of the operation. }
+        reason: { type: string, minLength: 1, maxLength: 1000 }
+        message_id: { type: string, format: uuid, description: "The message of a person it answers, which is part of the input." }
+        blocked_by_new:
+          type: array
+          maxItems: 20
+          description: "Only of `createTask`: positions, from 0, of earlier `createTask` actions of the list."
+          items: { type: integer, minimum: 0, maximum: 19 }
+    OrchestratorTurnResult:
+      type: object
+      description: |
+        What the agent of a turn writes at the end. The server checks it, stores the actions and then
+        performs them one by one through the gate.
+      additionalProperties: false
+      required: [outcome, comment]
+      properties:
+        outcome: { $ref: "#/components/schemas/OrchestratorTurnOutcome" }
+        comment: { type: string, maxLength: 20000 }
+        message:
+          type: object
+          additionalProperties: false
+          required: [body]
+          properties:
+            body: { type: string, minLength: 1, maxLength: 20000 }
+            questions:
+              type: array
+              maxItems: 5
+              items:
+                type: object
+                additionalProperties: false
+                required: [title, body, options]
+                properties:
+                  title: { type: string, minLength: 1, maxLength: 200 }
+                  body: { type: string, maxLength: 4000 }
+                  recommended: { type: integer, minimum: 0, maximum: 4 }
+                  task_ids:
+                    type: array
+                    maxItems: 20
+                    items: { type: string, format: uuid }
+                  options:
+                    type: array
+                    minItems: 2
+                    maxItems: 5
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [label]
+                      properties:
+                        label: { type: string, minLength: 1, maxLength: 200 }
+                        description: { type: string, maxLength: 500 }
+                        effects:
+                          type: array
+                          maxItems: 20
+                          items:
+                            type: object
+                            additionalProperties: false
+                            required: [task_id, outcome]
+                            properties:
+                              task_id: { type: string, format: uuid }
+                              outcome: { type: string, minLength: 1, maxLength: 40 }
+                              comment: { type: string, maxLength: 20000 }
+                              answers:
+                                type: array
+                                maxItems: 20
+                                items: { $ref: "#/components/schemas/Answer" }
+            cards:
+              type: array
+              maxItems: 5
+              items:
+                type: object
+                additionalProperties: false
+                required: [title, body]
+                properties:
+                  title: { type: string, minLength: 1, maxLength: 200 }
+                  body: { type: string, maxLength: 4000 }
+                  commands:
+                    type: array
+                    maxItems: 10
+                    items: { type: string, minLength: 1, maxLength: 4000 }
+                  expected: { type: string, maxLength: 2000 }
+                  task_ids:
+                    type: array
+                    maxItems: 20
+                    items: { type: string, format: uuid }
+        actions:
+          type: array
+          maxItems: 20
+          items: { $ref: "#/components/schemas/OrchestratorTurnAction" }
+        notes: { $ref: "#/components/schemas/OrchestratorNotes" }
+        set_times:
+          type: array
+          maxItems: 10
+          items:
+            type: object
+            additionalProperties: false
+            required: [at, note]
+            properties:
+              at: { type: string, format: date-time }
+              note: { type: string, minLength: 1, maxLength: 500 }
+        drop_times:
+          type: array
+          maxItems: 10
+          items: { type: string, format: uuid }
+        close_questions:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, reason]
+            properties:
+              id: { type: string, format: uuid }
+              reason: { type: string, minLength: 1, maxLength: 500 }
     OrchestratorEntryState:
       type: string
       enum: [proposed, done, declined, refused, failed, taken_back]
@@ -6158,6 +6742,13 @@ components:
           description: |
             The tasks this task depends on. A canceled or unknown task and a
             cycle are refused.
+        parent_task_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: |
+            The task this one was made from, such as the concept of a build task. It does not change
+            where the task enters its workflow.
     TaskUpdate:
       type: object
       properties:
@@ -6605,81 +7196,6 @@ components:
           maxItems: 20
           items: { $ref: "#/components/schemas/Question" }
         concept: { $ref: "#/components/schemas/ConceptInput" }
-    MessageState:
-      type: string
-      description: |
-        `pending`: waits for a run of the sorting. `running`: the sorting runs.
-        `sorted`: the sorting did one thing with the message. `failed`: it did
-        nothing, and the person may try again.
-      enum: [pending, running, sorted, failed]
-    MessageAction:
-      type: string
-      description: |
-        What the sorting did. `task`: it created a task, which starts at once.
-        `chat`: it opened a chat. `continue`: it added the message to an open chat.
-      enum: [task, chat, continue]
-    CreateMessage:
-      type: object
-      required: [body]
-      properties:
-        body: { type: string, minLength: 1, maxLength: 4000, description: "What should happen, in the words of the person." }
-    Message:
-      type: object
-      description: |
-        A message of a person and what the sorting did with it. `task_id` and
-        `task_number` are set after `task`, `initiative_id` and
-        `initiative_number` after `chat` and `continue`.
-      required: [id, body, state, action, task_id, task_number, initiative_id, initiative_number, comment, failure_detail, created_at, updated_at]
-      properties:
-        id: { type: string, format: uuid }
-        body: { type: string }
-        state: { $ref: "#/components/schemas/MessageState" }
-        action:
-          allOf:
-            - { $ref: "#/components/schemas/MessageAction" }
-          nullable: true
-        task_id: { type: string, format: uuid, nullable: true }
-        task_number: { type: integer, format: int64, nullable: true }
-        initiative_id: { type: string, format: uuid, nullable: true }
-        initiative_number: { type: integer, format: int64, nullable: true }
-        comment: { type: string, nullable: true, description: The comment of the agent of the sorting. Markdown. }
-        failure_detail: { type: string, nullable: true, description: Why the sorting failed. }
-        created_at: { type: string, format: date-time }
-        updated_at: { type: string, format: date-time }
-    MessageList:
-      type: object
-      required: [items, next_cursor]
-      properties:
-        items:
-          type: array
-          items: { $ref: "#/components/schemas/Message" }
-        next_cursor: { type: string, nullable: true }
-    MessageSortOutcome:
-      type: string
-      description: One of `task`, `chat`, `continue` or `blocked`.
-      enum: [task, chat, continue, blocked]
-    MessageSortResult:
-      type: object
-      description: |
-        What the agent of the sorting writes at the end. The server checks it
-        and performs the one action. The agent cannot approve, cancel, answer
-        or change anything else. `task` needs `project_id`, `title` and
-        `description`; `chat` needs `title` and `idea`; `continue` needs
-        `initiative_number` and `text`. `blocked` needs the comment only.
-      required: [outcome, comment]
-      properties:
-        outcome: { $ref: "#/components/schemas/MessageSortOutcome" }
-        comment:
-          type: string
-          maxLength: 20000
-          description: Markdown. Why the message was sorted this way. For `blocked` it is the reason.
-        project_id: { type: string, format: uuid, description: "The project of a `task`." }
-        title: { type: string, minLength: 1, maxLength: 200, description: "The title of a `task` or a `chat`." }
-        description: { type: string, maxLength: 20000, description: "The description of a `task`." }
-        priority: { $ref: "#/components/schemas/Priority" }
-        idea: { type: string, minLength: 1, maxLength: 20000, description: "The idea of a `chat`, in the words of the person." }
-        initiative_number: { type: integer, format: int64, minimum: 1, description: "The number of the open chat of a `continue`." }
-        text: { type: string, minLength: 1, maxLength: 4000, description: "The text added to the chat of a `continue`." }
     OpinionRoundState:
       type: string
       description: |
@@ -7153,7 +7669,7 @@ components:
           type: string
           format: uuid
           nullable: true
-          description: The workflow of the run. `null` for a turn of an initiative, a sorting and older runs.
+          description: The workflow of the run. `null` for a turn of an initiative or of the orchestrator, an old sorting and older runs.
         workflow_revision:
           type: integer
           nullable: true
@@ -7232,7 +7748,7 @@ components:
         One agent session per task and step. Sessions end when the task is done, canceled or rebound.
         A session of an initiative is one turn of its conversation: it has no task. A session of a message is the sorting of that message: it has neither a task nor an initiative.
         A session of an opinion round is one run of the round. It names the task of the round, and the run is no step of that task.
-      required: [id, task_id, task_number, task_title, initiative_id, initiative_number, message_id, opinion_round_id, projects, step_key, step_name, runner_id, runner_name, account, agent_type, model, thinking, runs, ended, created_at, updated_at]
+      required: [id, task_id, task_number, task_title, initiative_id, initiative_number, message_id, opinion_round_id, orchestrator_turn_id, projects, step_key, step_name, runner_id, runner_name, account, agent_type, model, thinking, runs, ended, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         task_id: { type: string, format: uuid, nullable: true, description: "The task of the session, also of a run of an opinion round. `null` for a turn of an initiative and for the sorting of a message." }
@@ -7240,6 +7756,7 @@ components:
         task_title: { type: string, nullable: true }
         initiative_id: { type: string, format: uuid, nullable: true, description: The initiative of a turn. `null` for a session of a task. }
         initiative_number: { type: integer, nullable: true }
+        orchestrator_turn_id: { type: string, format: uuid, nullable: true, description: The turn of the orchestrator. Its owner is shown as "Orchestrator". }
         message_id: { type: string, format: uuid, nullable: true, description: The message of a sorting. `null` for a session of a task and for a turn of an initiative. }
         opinion_round_id: { type: string, format: uuid, nullable: true, description: The opinion round of the run. `null` for every other session. }
         projects:
@@ -7751,8 +8268,8 @@ components:
       enum: [runner, account, step]
       description: |
         `runner` splits by the runner of the session, `account` by the provider account of the run and `step`
-        by the kind of work: the key of the workflow step, `@chat` for a turn of a chat, `@sort` for the
-        sorting of a message and `@opinion` for a run of an opinion round.
+        by the kind of work: the key of the workflow step, `@chat` for a turn of a chat, `@sort` for an old
+        sorting of a message, `@orchestrator` for a turn of the orchestrator and `@opinion` for a run of an opinion round.
     RunLoad:
       type: object
       required: [start, run_seconds, average, peak]
@@ -7775,7 +8292,7 @@ components:
             key:
               type: string
               description: |
-                The ID of the runner, the name of the account, the step key, `@chat`, `@sort` or `@opinion`.
+                The ID of the runner, the name of the account, the step key, `@chat`, `@sort`, `@orchestrator` or `@opinion`.
                 Empty for a run without an account.
             label: { type: string, description: "The name of the runner, of the account or of the step. Empty for a run without an account." }
     RunActivity:

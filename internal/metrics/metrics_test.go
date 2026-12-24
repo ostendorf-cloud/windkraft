@@ -271,27 +271,31 @@ type histogramsOnly struct{ d *metrics.Domain }
 func (h histogramsOnly) Describe(ch chan<- *prometheus.Desc) { h.d.DescribeHistograms(ch) }
 func (h histogramsOnly) Collect(ch chan<- prometheus.Metric) { h.d.CollectHistograms(ch) }
 
-func TestSortCounters(t *testing.T) {
+func TestOrchestratorCounters(t *testing.T) {
 	t.Parallel()
 	d := metrics.NewDomain(slog.New(slog.DiscardHandler))
 	reg := prometheus.NewRegistry()
 	reg.MustRegister(histogramsOnly{d})
-	d.SortStarted()
-	d.SortStarted()
-	d.SortStarted()
-	d.SortFinished("task")
-	d.SortFinished("task")
-	d.SortFinished("failed")
+	d.OrchestratorTurnStarted("sort", 3000)
+	d.OrchestratorTurnStarted("decide", 9000)
+	d.OrchestratorTurnEnded("decide", "done")
+	d.OrchestratorTokens(10, 4, -1)
 	want := `
-# HELP windkraft_message_sorts_finished_total Messages whose sorting ended, by action: task, chat, continue, blocked or failed. Per process.
-# TYPE windkraft_message_sorts_finished_total counter
-windkraft_message_sorts_finished_total{action="failed"} 1
-windkraft_message_sorts_finished_total{action="task"} 2
-# HELP windkraft_message_sorts_started_total Runs that started to sort a message. A repeat of a failed run counts again. Per process.
-# TYPE windkraft_message_sorts_started_total counter
-windkraft_message_sorts_started_total 3
+# HELP windkraft_orchestrator_turn_runs_started_total Runs that started for a turn of the orchestrator, by stage: sort or decide. A repeat of a failed run counts again. Per process.
+# TYPE windkraft_orchestrator_turn_runs_started_total counter
+windkraft_orchestrator_turn_runs_started_total{stage="decide"} 1
+windkraft_orchestrator_turn_runs_started_total{stage="sort"} 1
+# HELP windkraft_orchestrator_turn_tokens_total Tokens of the runs of turns of the orchestrator, by kind: input, output or cache_read. Per process.
+# TYPE windkraft_orchestrator_turn_tokens_total counter
+windkraft_orchestrator_turn_tokens_total{kind="cache_read"} 0
+windkraft_orchestrator_turn_tokens_total{kind="input"} 10
+windkraft_orchestrator_turn_tokens_total{kind="output"} 4
+# HELP windkraft_orchestrator_turns_finished_total Turns of the orchestrator that ended, by stage and by end: done, failed or dropped. Per process.
+# TYPE windkraft_orchestrator_turns_finished_total counter
+windkraft_orchestrator_turns_finished_total{end="done",stage="decide"} 1
 `
-	if err := testutil.GatherAndCompare(reg, strings.NewReader(want), "windkraft_message_sorts_started_total", "windkraft_message_sorts_finished_total"); err != nil {
+	if err := testutil.GatherAndCompare(reg, strings.NewReader(want), "windkraft_orchestrator_turn_runs_started_total",
+		"windkraft_orchestrator_turn_tokens_total", "windkraft_orchestrator_turns_finished_total"); err != nil {
 		t.Error(err)
 	}
 }

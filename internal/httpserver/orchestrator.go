@@ -48,6 +48,19 @@ var orchestratorReadRoutes = func() map[string]bool {
 	return out
 }()
 
+// orchestratorTurnReadRoutes lists the routes the read token of a turn of the
+// orchestrator reads: those of its own token and the conversation. The notes and
+// messages are closed to the token of a session outside and to every other run.
+var orchestratorTurnReadRoutes = func() map[string]bool {
+	out := maps.Clone(orchestratorReadRoutes)
+	for _, path := range []string{
+		"/orchestrator/messages", "/orchestrator/messages/{message_id}", "/orchestrator/turns", "/orchestrator/rules",
+	} {
+		out["GET "+apiBasePath+path] = true
+	}
+	return out
+}()
+
 // orchestratorWriteRoutes lists the writes the gate knows. It never hands one
 // to the handler of a person.
 var orchestratorWriteRoutes = map[string]bool{
@@ -81,6 +94,12 @@ var orchestratorPersonRoutes = map[string]bool{
 	"POST " + apiBasePath + "/orchestrator/log/{entry_id}/accept":    true,
 	"POST " + apiBasePath + "/orchestrator/log/{entry_id}/decline":   true,
 	"POST " + apiBasePath + "/orchestrator/log/{entry_id}/take-back": true,
+	"POST " + apiBasePath + "/orchestrator/rules":                    true,
+	"PATCH " + apiBasePath + "/orchestrator/rules/{rule_id}":         true,
+	"DELETE " + apiBasePath + "/orchestrator/rules/{rule_id}":        true,
+	"POST " + apiBasePath + "/orchestrator/turns/{turn_id}/retry":    true,
+
+	"POST " + apiBasePath + "/orchestrator/questions/{question_id}/answer": true,
 }
 
 // hasOrchestratorToken reports whether an Authorization header holds a bearer

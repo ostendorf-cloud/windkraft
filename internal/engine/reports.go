@@ -191,8 +191,11 @@ func (r *ReportsHandler) RunRefused(ctx context.Context, runnerID, runID uuid.UU
 		if run.InitiativeID != nil {
 			return s.refusedTurn(ctx, tx, run, detail)
 		}
+		if run.OrchestratorTurnID != nil {
+			return s.requeueOfRun(ctx, tx, run.ID, detail)
+		}
 		if run.MessageID != nil {
-			return s.refusedSort(ctx, tx, run, detail)
+			return tx.endOldSorting(ctx, run, "lost", detail)
 		}
 		if run.OpinionJobID != nil {
 			return s.refusedOpinion(ctx, tx, run, detail)
@@ -281,8 +284,11 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, fin R
 		if run.InitiativeID != nil {
 			return r.turnFinished(ctx, tx, run, fin, forced)
 		}
+		if run.OrchestratorTurnID != nil {
+			return r.orchestratorFinished(ctx, tx, run, fin, forced)
+		}
 		if run.MessageID != nil {
-			return r.sortFinished(ctx, tx, run, fin, forced)
+			return tx.endOldSorting(ctx, run, "stopped", "Nothing sorts a message any more.")
 		}
 		if run.OpinionJobID != nil {
 			return r.opinionFinished(ctx, tx, run, fin, forced)

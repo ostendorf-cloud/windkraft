@@ -150,6 +150,10 @@ SELECT n::text AS setting FROM (
     UNION ALL
     SELECT 'initiative_run' FROM settings WHERE initiative_run ->> 'account' = @account::text
     UNION ALL
+    SELECT 'sort_run' FROM orchestrator WHERE sort_run ->> 'account' = @account::text
+    UNION ALL
+    SELECT 'decide_run' FROM orchestrator WHERE decide_run ->> 'account' = @account::text
+    UNION ALL
     SELECT 'opinion_runs' FROM settings
     WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(opinion_runs) c WHERE c ->> 'account' = @account::text)
 ) s;

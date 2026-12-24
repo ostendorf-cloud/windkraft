@@ -430,6 +430,9 @@ type Orchestrator struct {
 	FailedTurns       int32
 	NotReactingSince  *time.Time
 	NotReactingCause  *string
+	SortRun           []byte
+	DecideRun         []byte
+	DailyLimitMicros  *int64
 }
 
 type OrchestratorAuthority struct {
@@ -438,6 +441,27 @@ type OrchestratorAuthority struct {
 	Mode      string
 	CreatedAt time.Time
 	UpdatedAt time.Time
+}
+
+type OrchestratorEvent struct {
+	ID         uuid.UUID
+	WriteOrder int64
+	Kind       string
+	TaskID     *uuid.UUID
+	RunID      *uuid.UUID
+	MessageID  *uuid.UUID
+	EntryID    *uuid.UUID
+	ProjectID  *uuid.UUID
+	Release    *string
+	Detail     *string
+	Dedupe     string
+	DueAt      time.Time
+	TurnID     *uuid.UUID
+	Failures   int32
+	Parked     bool
+	State      string
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
 }
 
 type OrchestratorLog struct {
@@ -460,6 +484,110 @@ type OrchestratorLog struct {
 	Comment    *string
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
+	RuleID     *uuid.UUID
+}
+
+type OrchestratorMessage struct {
+	ID         uuid.UUID
+	WriteOrder int64
+	Author     string
+	UserID     *uuid.UUID
+	TurnID     *uuid.UUID
+	Body       string
+	CorrectsID *uuid.UUID
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+}
+
+type OrchestratorQuestion struct {
+	ID           uuid.UUID
+	WriteOrder   int64
+	MessageID    uuid.UUID
+	Kind         string
+	Title        string
+	Body         string
+	Options      []byte
+	Recommended  *int32
+	TaskIds      []uuid.UUID
+	Commands     []byte
+	Expected     string
+	State        string
+	AnswerOption *int32
+	AnswerID     *uuid.UUID
+	AnsweredBy   *uuid.UUID
+	ClosedReason *string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+}
+
+type OrchestratorQuestionEffect struct {
+	ID          uuid.UUID
+	QuestionID  uuid.UUID
+	OptionIndex int32
+	TaskID      uuid.UUID
+	RequestID   uuid.UUID
+	Response    []byte
+	State       *string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
+type OrchestratorReleaseMark struct {
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+	Release   string
+	OpenTasks string
+	Noted     bool
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+type OrchestratorRule struct {
+	ID        uuid.UUID
+	Text      string
+	ProjectID *uuid.UUID
+	Enabled   bool
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+type OrchestratorTime struct {
+	ID        uuid.UUID
+	At        time.Time
+	Note      string
+	TurnID    uuid.UUID
+	State     string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+type OrchestratorTurn struct {
+	ID            uuid.UUID
+	WriteOrder    int64
+	Stage         string
+	State         string
+	RunID         *uuid.UUID
+	Attempts      int32
+	Comment       *string
+	FailureDetail *string
+	BriefBytes    *int32
+	Notes         []byte
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+}
+
+type OrchestratorTurnAction struct {
+	ID        uuid.UUID
+	TurnID    uuid.UUID
+	Position  int32
+	MessageID *uuid.UUID
+	Action    []byte
+	State     string
+	Detail    *string
+	EntryID   *uuid.UUID
+	TaskID    *uuid.UUID
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 type PriorityGroup struct {
@@ -721,23 +849,24 @@ type RunnersPublic struct {
 }
 
 type Session struct {
-	ID             uuid.UUID
-	TaskID         *uuid.UUID
-	StepKey        string
-	StepName       string
-	RunnerID       uuid.UUID
-	AgentType      string
-	Model          string
-	Ended          bool
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
-	AgentSessionID *string
-	InitiativeID   *uuid.UUID
-	MessageID      *uuid.UUID
-	Account        string
-	Thinking       string
-	Login          string
-	OpinionJobID   *uuid.UUID
+	ID                 uuid.UUID
+	TaskID             *uuid.UUID
+	StepKey            string
+	StepName           string
+	RunnerID           uuid.UUID
+	AgentType          string
+	Model              string
+	Ended              bool
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+	AgentSessionID     *string
+	InitiativeID       *uuid.UUID
+	MessageID          *uuid.UUID
+	Account            string
+	Thinking           string
+	Login              string
+	OpinionJobID       *uuid.UUID
+	OrchestratorTurnID *uuid.UUID
 }
 
 type Setting struct {

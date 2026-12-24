@@ -10,6 +10,7 @@ import {
   overviewRanges,
   providerCards,
   runsByRunner,
+  sessionOwnerKey,
   seriesWindow,
   statusLineLeft,
 } from '../app/utils/overview'
@@ -71,6 +72,7 @@ function session(id: string, runner: string, runs: Schemas['Run'][], ended = fal
     initiative_number: null,
     message_id: null,
     opinion_round_id: null,
+    orchestrator_turn_id: null,
     projects: [{ id: `project-${id}`, name: `Project ${id}` }],
     step_key: 'implement',
     step_name: 'Implement',
@@ -149,6 +151,24 @@ describe('runsByRunner', () => {
       targetId: 's',
       number: null,
     })
+  })
+
+  it('names a turn of the orchestrator, links its session and gives it no number', () => {
+    const turn: Schemas['Session'] = {
+      ...session('o', 'r1', [run('running')]),
+      task_id: null,
+      task_number: null,
+      task_title: null,
+      orchestrator_turn_id: 'turn-1',
+    }
+    expect(runsByRunner([turn]).get('r1')?.[0]).toMatchObject({
+      kind: 'orchestrator',
+      targetId: 'o',
+      number: null,
+    })
+    expect(sessionOwnerKey(turn)).toBe('orchestrator.name')
+    expect(sessionOwnerKey({ message_id: 'm', orchestrator_turn_id: null })).toBe('session.sorting')
+    expect(sessionOwnerKey({ message_id: null, orchestrator_turn_id: null })).toBeNull()
   })
 
   it('falls back to the creation of a run that has not started', () => {

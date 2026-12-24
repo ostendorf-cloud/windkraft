@@ -82,7 +82,7 @@ func ValidateModels(ctx context.Context, q *sqlcgen.Queries, field string, runs 
 	var fields []gen.FieldError
 	seen := map[string]bool{}
 	for i, choice := range runs {
-		found, err := validateRun(ctx, q, fmt.Sprintf("%s[%d]", field, i), choice)
+		found, err := ValidateRun(ctx, q, fmt.Sprintf("%s[%d]", field, i), choice)
 		if err != nil {
 			return nil, err
 		}
@@ -99,9 +99,9 @@ func ValidateModels(ctx context.Context, q *sqlcgen.Queries, field string, runs 
 	return fields, nil
 }
 
-// validateRun checks a choice and, when it names an account, that the account
+// ValidateRun checks a choice and, when it names an account, that the account
 // exists and fits the provider.
-func validateRun(ctx context.Context, q *sqlcgen.Queries, field string, choice gen.RunChoice) ([]gen.FieldError, error) {
+func ValidateRun(ctx context.Context, q *sqlcgen.Queries, field string, choice gen.RunChoice) ([]gen.FieldError, error) {
 	if fields := workflow.ValidateChoice(field, choice); len(fields) > 0 || choice.Account == nil {
 		return fields, nil
 	}
@@ -220,7 +220,7 @@ func (h *Handlers) ReplaceSettings(ctx context.Context, req gen.ReplaceSettingsR
 			if err := dec.Decode(&choice); err != nil {
 				return problem.Invalid(problem.Field(c.field, gen.InvalidFormat))
 			}
-			fields, err := validateRun(ctx, q, c.field, choice)
+			fields, err := ValidateRun(ctx, q, c.field, choice)
 			if err != nil {
 				return err
 			}

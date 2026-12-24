@@ -42,6 +42,8 @@ export const operationKeys: Record<string, string> = {
   replaceWorkflow: 'orchestrator.operation.replaceWorkflow',
   replaceBudgets: 'orchestrator.operation.replaceBudgets',
   requestTaskOpinions: 'orchestrator.operation.requestTaskOpinions',
+  createOrchestratorRule: 'orchestrator.operation.createOrchestratorRule',
+  updateOrchestratorRule: 'orchestrator.operation.updateOrchestratorRule',
 }
 
 /** The operations that end work: accepting one asks once more. */

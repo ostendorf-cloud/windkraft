@@ -37,7 +37,7 @@ var wantTools = []string{
 	"priority_groups_list", "priority_group_create", "priority_group_update", "priority_group_delete", "project_set_priority_group",
 	"list_provider_accounts", "add_provider_account", "update_provider_account", "remove_provider_account", "attach_provider_account", "detach_provider_account",
 	"initiatives_list", "initiative_show", "initiative_create", "initiative_save_round", "initiative_answer", "initiative_request_changes", "initiative_cancel",
-	"send_message", "list_messages",
+	"send_message", "list_messages", "orchestrator_rules", "orchestrator_notes",
 	"tasks_list", "tasks_done", "task_show", "tasks_similar", "task_create", "task_respond", "task_comment", "task_level", "task_move", "task_rebind", "task_pass_on", "task_retry", "task_cancel", "task_opinions", "task_ask_models", "task_rounds", "task_update", "task_park", "task_hold", "task_end_hold", "task_start", "task_start_anyway", "task_reopen",
 	"runs_list", "run_show", "run_recording", "run_stop", "runs_activity", "runs_endings", "runs_statistics", "runs_statistics_tasks",
 	"activity_today", "activity_tasks", "activity_resources", "activity_limits", "activity_reading",
@@ -232,10 +232,14 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(204)
 	case strings.HasPrefix(p, "/v1/provider-accounts/") && r.Method == http.MethodPatch:
 		reply(200, providerAccount())
-	case p == "/v1/messages" && r.Method == http.MethodGet:
-		reply(200, gen.MessageList{Items: []gen.Message{{Id: msgID, Body: "Fix it", State: gen.MessageStatePending, CreatedAt: at, UpdatedAt: at}}})
-	case p == "/v1/messages":
-		reply(201, gen.Message{Id: msgID, Body: "Fix it", State: gen.MessageStatePending, CreatedAt: at, UpdatedAt: at})
+	case p == "/v1/orchestrator/messages" && r.Method == http.MethodGet:
+		reply(200, gen.OrchestratorMessageList{Items: []gen.OrchestratorMessage{{Id: msgID, Body: "Fix it", CreatedAt: at}}})
+	case p == "/v1/orchestrator/rules":
+		reply(200, gen.OrchestratorRuleList{Items: []gen.OrchestratorRule{{Id: msgID, Text: "Ask first."}}})
+	case p == "/v1/orchestrator/turns":
+		reply(200, gen.OrchestratorTurnList{Items: []gen.OrchestratorTurn{{Id: msgID, Notes: &gen.OrchestratorNotes{Text: "Waiting for CI."}}}})
+	case p == "/v1/orchestrator/messages":
+		reply(201, gen.OrchestratorMessage{Id: msgID, Body: "Fix it", CreatedAt: at})
 	case p == "/v1/projects":
 		items := []gen.Project{{Id: uuid.New(), Name: "shop", RunnerIds: []uuid.UUID{}}}
 		if f.mergeHeld != nil {
@@ -1070,10 +1074,10 @@ func TestSendMessageAndListMessages(t *testing.T) {
 		t.Fatal(text(res))
 	}
 	c := f.last()
-	if c.method != http.MethodPost || c.path != "/v1/messages" || !strings.Contains(c.body, `"body":"Fix it"`) {
+	if c.method != http.MethodPost || c.path != "/v1/orchestrator/messages" || !strings.Contains(c.body, `"body":"Fix it"`) {
 		t.Errorf("call = %+v", c)
 	}
-	if !strings.Contains(text(res), msgID.String()) || !strings.Contains(text(res), `"pending"`) {
+	if !strings.Contains(text(res), msgID.String()) {
 		t.Errorf("result = %s", text(res))
 	}
 	if res := callTool(t, cs, "send_message", map[string]any{"text": " "}); !res.IsError {
@@ -1084,7 +1088,7 @@ func TestSendMessageAndListMessages(t *testing.T) {
 	if res.IsError {
 		t.Fatal(text(res))
 	}
-	if c := f.last(); c.method != http.MethodGet || c.path != "/v1/messages" || c.query != "limit=5" {
+	if c := f.last(); c.method != http.MethodGet || c.path != "/v1/orchestrator/messages" || c.query != "limit=5" {
 		t.Errorf("call = %+v", c)
 	}
 	if !strings.Contains(text(res), "Fix it") {
@@ -1092,6 +1096,11 @@ func TestSendMessageAndListMessages(t *testing.T) {
 	}
 	if res := callTool(t, cs, "list_messages", map[string]any{"limit": -1}); !res.IsError {
 		t.Error("a negative limit was taken")
+	}
+	for tool, want := range map[string]string{"orchestrator_rules": "Ask first.", "orchestrator_notes": "Waiting for CI."} {
+		if res := callTool(t, cs, tool, map[string]any{}); res.IsError || !strings.Contains(text(res), want) {
+			t.Errorf("%s = %s", tool, text(res))
+		}
 	}
 }
 

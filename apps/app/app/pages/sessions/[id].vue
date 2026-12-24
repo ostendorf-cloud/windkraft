@@ -19,8 +19,9 @@ useHead({
   title: () => {
     const value = session.value
     if (!value) return t('nav.sessions')
-    // A sorting has no number, and a turn has the number of its chat.
-    return value.message_id ? t('session.sorting') : `#${value.task_number ?? value.initiative_number}`
+    // A sorting and a turn of the orchestrator have no number, and a turn of a chat has that of its chat.
+    const owner = sessionOwnerKey(value)
+    return owner ? t(owner) : `#${value.task_number ?? value.initiative_number}`
   },
 })
 
@@ -84,10 +85,14 @@ async function stop(item: Schemas['Run']) {
     <template v-else-if="session">
       <header class="flex flex-col gap-1">
         <h1 tabindex="-1" class="text-xl font-semibold break-words outline-none">
-          <span v-if="!session.message_id" class="tabular-nums text-muted-foreground"
+          <span v-if="!sessionOwnerKey(session)" class="tabular-nums text-muted-foreground"
             >#{{ session.task_number ?? session.initiative_number }}</span
           >
-          {{ session.message_id ? t('session.sorting') : (session.task_title ?? session.step_name) }}
+          {{
+            sessionOwnerKey(session)
+              ? t(sessionOwnerKey(session)!)
+              : (session.task_title ?? session.step_name)
+          }}
         </h1>
         <p class="text-sm wrap-anywhere text-muted-foreground">
           <template v-if="session.projects.length">{{ sessionProjects(session) }} · </template>

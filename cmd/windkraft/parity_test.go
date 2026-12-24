@@ -69,9 +69,11 @@ var commands = map[string]string{
 	"answerInitiativeRound":    "initiatives answer",
 	"requestInitiativeChanges": "initiatives request-changes",
 	"cancelInitiative":         "initiatives cancel",
-	"postMessage":              "send",
-	"listMessages":             "messages",
-	"getMessage":               "send",
+	"postOrchestratorMessage":  "send",
+	"listOrchestratorMessages": "messages",
+	"getOrchestratorMessage":   "send",
+	"listOrchestratorTurns":    "orchestrator notes",
+	"listOrchestratorRules":    "orchestrator rules",
 	"listSessions":             "runs list",
 	"getSession":               "runs recording",
 	"getRunRecording":          "runs recording",
@@ -191,7 +193,11 @@ var exceptions = map[string]string{
 	"createWorkflow":              "`workflows import` does the same from YAML",
 	"getWorkflowRevision":         "display only: the web app shows the steps of a task with it",
 	"postInitiativeMessage":       "#737",
-	"retryMessage":                "`windkraft send` posts the text of a failed message again",
+	"answerOrchestratorQuestion":  "session only: a person answers a question or a card",
+	"retryOrchestratorTurn":       "session only: a person lets a failed turn start again",
+	"createOrchestratorRule":      "session only: a person writes the rules",
+	"updateOrchestratorRule":      "session only: a person writes the rules",
+	"deleteOrchestratorRule":      "session only: a person writes the rules",
 }
 
 // operations reads the operation IDs of the API description.

@@ -95,7 +95,7 @@ WHERE id = @run_id AND state IN ('starting', 'running');
 -- The run a read token belongs to, only while the run lives and its runner is
 -- enabled and allows read access.
 -- name: GetRunByReadToken :one
-SELECT r.id, s.runner_id, s.task_id
+SELECT r.id, s.runner_id, s.task_id, s.orchestrator_turn_id
 FROM runs r
 JOIN sessions s ON s.id = r.session_id
 JOIN runners n ON n.id = s.runner_id

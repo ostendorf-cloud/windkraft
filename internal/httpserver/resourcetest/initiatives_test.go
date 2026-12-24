@@ -48,11 +48,11 @@ func (f fakeTokens) AuthenticateToken(_ context.Context, value string) (auth.Use
 	return f.user, uuid.New(), nil
 }
 
-func (fakeTokens) AuthenticateRunRead(r *http.Request) (uuid.UUID, error) {
+func (fakeTokens) AuthenticateRunRead(r *http.Request) (uuid.UUID, bool, error) {
 	if r.Header.Get("Authorization") != "Bearer "+readToken {
-		return uuid.Nil, auth.ErrUnauthenticated
+		return uuid.Nil, false, auth.ErrUnauthenticated
 	}
-	return uuid.New(), nil
+	return uuid.New(), false, nil
 }
 
 // withTokens returns a handler on the same database that accepts the two

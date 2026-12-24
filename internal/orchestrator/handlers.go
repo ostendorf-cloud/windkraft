@@ -66,6 +66,9 @@ func (h *Handlers) view(ctx context.Context, q *sqlcgen.Queries) (gen.Orchestrat
 		return out, err
 	}
 	out.Authority = authority(stored)
+	if err := h.turnView(ctx, q, &out); err != nil {
+		return out, err
+	}
 	n, err := q.CountOpenProposals(ctx)
 	if err != nil {
 		return out, fmt.Errorf("count the proposals: %w", err)
@@ -107,8 +110,9 @@ func (h *Handlers) UpdateOrchestrator(ctx context.Context, req gen.UpdateOrchest
 	if req.Body != nil {
 		body = *req.Body
 	}
-	if body.Mode != nil && *body.Mode == gen.ModeBuiltIn {
-		return nil, problem.InvalidState("This server cannot run the built-in orchestrator yet")
+	turns, err := h.turnSettings(ctx, body)
+	if err != nil {
+		return nil, err
 	}
 	if m := body.NoReactionMinutes; m != nil && (*m < minNoReactionMinutes || *m > maxNoReactionMinutes) {
 		return nil, problem.Invalid(problem.Field("no_reaction_minutes", gen.OutOfRange))
@@ -129,8 +133,11 @@ func (h *Handlers) UpdateOrchestrator(ctx context.Context, req gen.UpdateOrchest
 		}
 	}
 	var out gen.Orchestrator
-	err := h.change(ctx, func(tx *engine.Tx) error {
+	err = h.change(ctx, func(tx *engine.Tx) error {
 		q := tx.Queries()
+		if err := turns.store(ctx, q); err != nil {
+			return err
+		}
 		if body.Mode != nil {
 			before, err := q.GetOrchestrator(ctx)
 			if err != nil {
@@ -141,6 +148,9 @@ func (h *Handlers) UpdateOrchestrator(ctx context.Context, req gen.UpdateOrchest
 			}
 			// Both belong to the orchestrator that was on before.
 			if before.Mode != string(*body.Mode) {
+				if err := tx.EndTurns(ctx); err != nil {
+					return err
+				}
 				if err := q.SetFailedTurns(ctx, 0); err != nil {
 					return fmt.Errorf("reset the failed turns: %w", err)
 				}

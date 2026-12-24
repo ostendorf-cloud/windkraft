@@ -10,6 +10,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { components } from '@windkraft/api-client'
 import { createAdmin, type HostScenario } from './mock-admin.ts'
 import { buildingInitiative, createInitiatives } from './mock-initiatives.ts'
+import { createChat } from './mock-chat.ts'
 import { createOrchestrator, longTitle } from './mock-orchestrator.ts'
 import { allReleaseList, inRelease, publish, releaseDetail, releaseList } from './mock-releases.ts'
 import { createSessions, ids as sessionIds } from './mock-sessions.ts'
@@ -785,6 +786,7 @@ const sessions = createSessions({ cookieName })
 
 const initiatives = createInitiatives()
 const orchestrator = createOrchestrator(user)
+const chat = createChat(user)
 
 const admin = createAdmin({
   project,
@@ -1324,8 +1326,8 @@ function route(
     for (const t of state.tasks) if (t.state === 'done') state.seen.add(t.id)
     return { status: 204 }
   }
-  if (path === '/v1/messages' && method === 'GET')
-    return { status: 200, body: { items: [], next_cursor: null } }
+  const chatAnswer = chat.route(method, path, url.searchParams, input, orchestrator.isOff())
+  if (chatAnswer) return chatAnswer
   const orchestratorAnswer = orchestrator.route(method, path, url.searchParams, input)
   if (orchestratorAnswer) return orchestratorAnswer
   const initiativeAnswer = initiatives.route(method, path, input, url.searchParams)
@@ -1660,6 +1662,7 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     admin.reset()
     initiatives.reset()
     orchestrator.reset()
+    chat.reset()
     otherUser = false
     sessions.reset()
     instance = { ...noInstance }
@@ -1723,6 +1726,32 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   }
   if (url.pathname === '/__mock/orchestrator' && method === 'POST') {
     orchestrator.fill()
+    response.writeHead(204).end()
+    return
+  }
+  // The conversation with `?mode=` and `?state=`. `&older` adds older messages, `&long` a cut one.
+  if (url.pathname === '/__mock/chat' && method === 'POST') {
+    const query = url.searchParams
+    orchestrator.built(
+      (query.get('mode') ?? 'built-in') as Schemas['OrchestratorMode'],
+      query.get('state') ?? '',
+    )
+    if (!query.has('empty')) {
+      chat.fill(orchestrator.performed({ id: id(101), number: 1, project_id: project.id, title: longTitle }))
+      if (query.has('older')) chat.older()
+      if (query.has('long')) chat.long()
+    }
+    response.writeHead(204).end()
+    return
+  }
+  // The next answer to a question, or the next rule that is turned on, is refused.
+  if (url.pathname === '/__mock/chat-refuse' && method === 'POST') {
+    chat.refuse(url.searchParams.get('detail') ?? 'The task is in the backlog.')
+    response.writeHead(204).end()
+    return
+  }
+  if (url.pathname === '/__mock/rules' && method === 'POST') {
+    chat.addRules()
     response.writeHead(204).end()
     return
   }

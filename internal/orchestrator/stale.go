@@ -69,6 +69,18 @@ func unchanged(ctx context.Context, q *sqlcgen.Queries, a Action, before []byte)
 			return errStale
 		}
 		return nil
+	case opUpdateRule:
+		if a.RuleID == nil {
+			return errStale
+		}
+		rule, err := q.GetOrchestratorRule(ctx, *a.RuleID)
+		if db.IsNoRows(err) {
+			return errStale
+		}
+		if err != nil {
+			return fmt.Errorf("read the rule: %w", err)
+		}
+		now = ruleValuesOf(rule)
 	case opReplaceBudgets:
 		var err error
 		if now, err = lockBudgets(ctx, q); err != nil {

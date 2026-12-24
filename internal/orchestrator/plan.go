@@ -1,0 +1,291 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package orchestrator
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+
+	"github.com/google/uuid"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/brief"
+	"github.com/ostendorf-cloud/windkraft/internal/db"
+	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
+	"github.com/ostendorf-cloud/windkraft/internal/engine"
+)
+
+const (
+	// eventPage is how many open events a turn looks at. What is beyond goes
+	// into the next one.
+	eventPage = 500
+	// recentPage is how many past messages may go into a brief.
+	recentPage = 60
+	// stateTasks is how many open tasks the state may list.
+	stateTasks = 400
+)
+
+// event is one row of the events a turn reads.
+type event = sqlcgen.ListOpenEventsRow
+
+func (g *Gate) events(ctx context.Context, q *sqlcgen.Queries, turn *sqlcgen.OrchestratorTurn) ([]event, error) {
+	if turn == nil {
+		rows, err := q.ListOpenEvents(ctx, eventPage)
+		if err != nil {
+			return nil, fmt.Errorf("list the events: %w", err)
+		}
+		return rows, nil
+	}
+	rows, err := q.ListEventsOfTurn(ctx, &turn.ID)
+	if err != nil {
+		return nil, fmt.Errorf("list the events of the turn: %w", err)
+	}
+	out := make([]event, len(rows))
+	for i, r := range rows {
+		out[i] = event(r)
+	}
+	return out, nil
+}
+
+// eventLine says what happened, for an event that is no message.
+func eventLine(e event) string {
+	task := ""
+	if e.TaskNumber != nil && e.TaskTitle != nil {
+		task = fmt.Sprintf("#%d %s", *e.TaskNumber, *e.TaskTitle)
+		if e.TaskID != nil {
+			task += " (task " + e.TaskID.String() + ")"
+		}
+	}
+	detail := ""
+	if e.Detail != nil {
+		detail = *e.Detail
+	}
+	switch e.Kind {
+	case engine.WakeTaskWaiting:
+		return "Waits for an answer: " + task
+	case engine.WakeTaskAttention:
+		return "Needs attention: " + task
+	case engine.WakeTaskDone:
+		return "Done: " + task
+	case engine.WakeTaskCanceled:
+		return "A person canceled: " + task
+	case engine.WakeRunSlow:
+		return "A run takes unusually long, " + detail + ": " + task
+	case engine.WakeTime:
+		return "The time you set is reached: " + detail
+	case engine.WakeFallback:
+		return "Items wait with you for more than 30 minutes without an action. Look at GET /v1/inbox."
+	case engine.WakePersonDecided:
+		if task != "" {
+			return detail + " " + task
+		}
+	}
+	return detail
+}
+
+func newInput(rows []event) []brief.NewInput {
+	out := make([]brief.NewInput, 0, len(rows))
+	for _, e := range rows {
+		in := brief.NewInput{Event: e.ID}
+		switch {
+		case e.MessageID != nil && e.MessageBody != nil:
+			in.MessageID, in.Corrects, in.Text = e.MessageID, e.CorrectsID, *e.MessageBody
+			if e.MessageLogin != nil {
+				in.Author = *e.MessageLogin
+			}
+			if e.Detail != nil {
+				in.Author += ", " + *e.Detail
+			}
+		default:
+			in.Text = eventLine(e)
+		}
+		out = append(out, in)
+	}
+	return out
+}
+
+// Plan implements engine.Turns.
+func (g *Gate) Plan(ctx context.Context, q *sqlcgen.Queries, turn *sqlcgen.OrchestratorTurn) (engine.TurnPlan, error) {
+	rows, err := g.events(ctx, q, turn)
+	if err != nil {
+		return engine.TurnPlan{}, err
+	}
+	// The small model sorts a turn with nothing but new messages of people.
+	sort := turn == nil || turn.Stage == string(gen.StageSort)
+	for _, e := range rows {
+		sort = sort && e.Kind == engine.WakeMessage && e.CorrectsID == nil && e.MessageID != nil && e.Detail == nil
+	}
+	in := brief.OrchestratorInput{Input: newInput(rows), Now: g.svc.Now()}
+	if turn != nil && turn.FailureDetail != nil && turn.Attempts > 0 {
+		in.Failure = *turn.FailureDetail
+	}
+	if err := g.shared(ctx, q, rows, &in); err != nil {
+		return engine.TurnPlan{}, err
+	}
+	if sort {
+		_, taken, ok, err := brief.BuildSortStage(in, true)
+		if err != nil {
+			return engine.TurnPlan{}, err
+		}
+		if ok {
+			return engine.TurnPlan{Stage: gen.StageSort, Take: taken, Brief: func(access bool) (string, error) {
+				out, _, _, err := brief.BuildSortStage(in, access)
+				return out, err
+			}}, nil
+		}
+	}
+	id := uuid.Nil
+	if turn != nil {
+		id = turn.ID
+	}
+	if err := g.state(ctx, q, id, &in); err != nil {
+		return engine.TurnPlan{}, err
+	}
+	_, taken, err := brief.BuildDecide(in, true)
+	if err != nil {
+		return engine.TurnPlan{}, err
+	}
+	return engine.TurnPlan{Stage: gen.StageDecide, Take: taken, Brief: func(access bool) (string, error) {
+		out, _, err := brief.BuildDecide(in, access)
+		return out, err
+	}}, nil
+}
+
+// shared reads what both stages get: the rules, the last messages and the
+// projects.
+func (g *Gate) shared(ctx context.Context, q *sqlcgen.Queries, rows []event, in *brief.OrchestratorInput) error {
+	rules, err := q.ListOrchestratorRules(ctx)
+	if err != nil {
+		return fmt.Errorf("list the rules: %w", err)
+	}
+	for _, r := range rules {
+		if r.Enabled {
+			in.Rules = append(in.Rules, brief.OwnerRule{Text: r.Text, ProjectID: r.ProjectID})
+		}
+	}
+	skip := []uuid.UUID{}
+	for _, e := range rows {
+		if e.MessageID != nil {
+			skip = append(skip, *e.MessageID)
+		}
+	}
+	msgs, err := q.ListRecentOrchestratorMessages(ctx, sqlcgen.ListRecentOrchestratorMessagesParams{SkipIds: skip, PageSize: recentPage})
+	if err != nil {
+		return fmt.Errorf("list the last messages: %w", err)
+	}
+	for _, m := range msgs {
+		author := "orchestrator"
+		if m.GithubLogin != nil {
+			author = *m.GithubLogin
+		}
+		in.Recent = append(in.Recent, brief.PastMessage{ID: m.ID, Author: author, At: m.CreatedAt, Body: m.Body})
+	}
+	projects, err := q.ListProjectsForLookup(ctx)
+	if err != nil {
+		return fmt.Errorf("list projects: %w", err)
+	}
+	for _, p := range projects {
+		in.Projects = append(in.Projects, brief.ProjectRef{ID: p.ID.String(), Name: p.Name, RepositoryURL: p.RepositoryUrl})
+	}
+	return nil
+}
+
+// state reads what only the strong model gets: the open tasks, the open items
+// and the notes.
+func (g *Gate) state(ctx context.Context, q *sqlcgen.Queries, turnID uuid.UUID, in *brief.OrchestratorInput) error {
+	tasks, err := q.ListStateTasks(ctx, stateTasks)
+	if err != nil {
+		return fmt.Errorf("list the open tasks: %w", err)
+	}
+	for _, t := range tasks {
+		status := t.State
+		if t.StepKey != nil && t.StepStatus != nil {
+			status += " " + *t.StepKey + " " + *t.StepStatus
+		}
+		if t.AttentionReason != nil && t.State == engine.StateNeedsAttention {
+			status += " " + *t.AttentionReason
+		}
+		if t.State == engine.StateNeedsAttention || (t.StepStatus != nil && *t.StepStatus == engine.StatusWaitingForPerson) {
+			status += ", waits for " + t.AttentionAudience
+		}
+		if t.TargetRelease != nil {
+			status += ", release " + *t.TargetRelease
+		}
+		in.Tasks = append(in.Tasks, brief.StateTask{Number: t.Number, Title: t.Title, Status: status})
+	}
+	total, err := q.CountOpenStateTasks(ctx)
+	if err != nil {
+		return fmt.Errorf("count the open tasks: %w", err)
+	}
+	in.TaskTotal = int(total)
+
+	questions, err := q.ListOpenQuestions(ctx)
+	if err != nil {
+		return fmt.Errorf("list the open questions: %w", err)
+	}
+	for _, o := range questions {
+		in.Questions = append(in.Questions, brief.OpenItem{ID: o.ID.String(), Text: o.Kind + " " + o.Title})
+	}
+	times, err := q.ListOpenTimes(ctx)
+	if err != nil {
+		return fmt.Errorf("list the times: %w", err)
+	}
+	for _, t := range times {
+		in.Times = append(in.Times, brief.OpenItem{ID: t.ID.String(), Text: t.At.UTC().Format("2006-01-02T15:04Z") + " " + t.Note})
+	}
+	holds, err := q.ListBriefHolds(ctx)
+	if err != nil {
+		return fmt.Errorf("list the holds: %w", err)
+	}
+	for _, h := range holds {
+		in.Holds = append(in.Holds, brief.OpenItem{Text: fmt.Sprintf("#%d %s", h.Number, h.Reason)})
+	}
+	refused, err := q.ListRefusedActions(ctx, turnID)
+	if err != nil {
+		return fmt.Errorf("list the refused actions: %w", err)
+	}
+	for _, r := range refused {
+		var a gen.OrchestratorTurnAction
+		if err := json.Unmarshal(r.Action, &a); err != nil {
+			return fmt.Errorf("read a stored action: %w", err)
+		}
+		state, detail := r.State, r.Detail
+		if r.EntryState != nil && *r.EntryState != string(gen.EntryDone) {
+			state = *r.EntryState
+			if r.EntryDetail != nil {
+				detail = r.EntryDetail
+			}
+		}
+		text := a.Operation
+		if r.TaskNumber != nil {
+			text += fmt.Sprintf(" #%d", *r.TaskNumber)
+		}
+		text += " was " + state
+		if detail != nil {
+			text += ": " + *detail
+		}
+		in.Refused = append(in.Refused, brief.OpenItem{Text: text})
+	}
+	proposals, err := q.ListBriefProposals(ctx)
+	if err != nil {
+		return fmt.Errorf("list the proposals: %w", err)
+	}
+	for _, p := range proposals {
+		text := p.Operation
+		if p.TaskNumber != nil {
+			text += fmt.Sprintf(" #%d", *p.TaskNumber)
+		}
+		in.Proposals = append(in.Proposals, brief.OpenItem{Text: text + " waits for a person: " + p.Reason})
+	}
+	raw, err := q.GetNotesBefore(ctx)
+	if err != nil && !db.IsNoRows(err) {
+		return fmt.Errorf("read the notes: %w", err)
+	}
+	notes, err := decodeNotes(raw)
+	if err != nil {
+		return err
+	}
+	in.Notes = renderNotes(notes)
+	return nil
+}
