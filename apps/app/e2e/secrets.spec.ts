@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-import AxeBuilder from '@axe-core/playwright'
 import type { APIRequestContext, Page } from '@playwright/test'
-import { apiOrigin, expect, signIn, test } from './fixtures'
+import { accessibilityFindings, apiOrigin, expect, signIn, test } from './fixtures'
 
 const add = async (request: APIRequestContext, source: string, name = '', task = 0): Promise<string> => {
   const query = new URLSearchParams({ source, name, task: String(task) })
@@ -89,8 +88,7 @@ for (const [locale, title, button] of [
       // The buttons stand below the text.
       const text = await secret.getByRole('link').boundingBox()
       expect((await close.boundingBox())!.y).toBeGreaterThanOrEqual(text!.y + text!.height)
-      const result = await new AxeBuilder({ page }).analyze()
-      expect(result.violations.map((v) => v.id)).toEqual([])
+      expect(await accessibilityFindings(page)).toEqual([])
     })
   }
 }

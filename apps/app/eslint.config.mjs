@@ -18,4 +18,22 @@ export default withNuxt(
       'vue/html-closing-bracket-newline': 'off',
     },
   },
+  {
+    files: ['e2e/**/*.ts'],
+    ignores: ['e2e/fixtures.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: '@axe-core/playwright',
+              message:
+                'Scan with accessibilityFindings from e2e/fixtures.ts, which turns animations off first.',
+            },
+          ],
+        },
+      ],
+    },
+  },
 )
