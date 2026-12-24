@@ -65,7 +65,7 @@ func loginHosts(ctx context.Context, c *cli.Client) (string, error) {
 	}
 	var names []string
 	for _, h := range hosts {
-		if h.LoginState != gen.None {
+		if h.LoginState != gen.HostLoginStateNone {
 			names = append(names, oneLine(h.Name))
 		}
 	}

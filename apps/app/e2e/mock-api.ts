@@ -11,7 +11,15 @@ import type { components } from '@windkraft/api-client'
 import { createAdmin, type HostScenario } from './mock-admin.ts'
 import { createChat } from './mock-chat.ts'
 import { createOrchestrator, longTitle } from './mock-orchestrator.ts'
-import { allReleaseList, inRelease, publish, releaseDetail, releaseList } from './mock-releases.ts'
+import {
+  allReleaseList,
+  inRelease,
+  noTagCheck,
+  publish,
+  releaseDetail,
+  releaseList,
+  tagCheck,
+} from './mock-releases.ts'
 import { createSessions, ids as sessionIds } from './mock-sessions.ts'
 import { runHeader } from './own-server.ts'
 
@@ -194,6 +202,8 @@ interface State {
   nextId: number
   /** The published releases: version and time. */
   published: Map<string, string>
+  /** What the comparison with the tags shows on the published releases. */
+  tagCheck: Schemas['ReleaseTagCheck']
 }
 
 interface UsageFact {
@@ -840,6 +850,7 @@ function fresh(): State {
   }
   const published = new Map<string, string>()
   return {
+    tagCheck: noTagCheck(),
     tasks,
     comments,
     opinions: {} as Record<string, Schemas['OpinionRound'][]>,
@@ -1513,10 +1524,15 @@ function route(
   if (further && further[1] !== project.id && admin.projects().some((p) => p.id === further[1])) {
     return { status: 200, body: { items: [], next_cursor: null } }
   }
-  const releases = new RegExp(`^/v1/projects/${project.id}/releases(?:/([^/]+))?(/publish)?$`).exec(path)
+  const releases = new RegExp(`^/v1/projects/${project.id}/releases(?:/([^/]+))?(/publish|/check)?$`).exec(
+    path,
+  )
   if (releases) {
     const [, release, publishing] = releases
-    if (publishing && method === 'POST') {
+    if (publishing === '/check' && method === 'POST') {
+      state.tagCheck = { ...noTagCheck(), state: 'pending' }
+    }
+    if (publishing === '/publish' && method === 'POST') {
       const at = typeof input.published_at === 'string' ? input.published_at : new Date().toISOString()
       if (Date.parse(at) > Date.now()) {
         return problem(400, 'validation_failed', [{ field: 'published_at', code: 'out_of_range' }])
@@ -1526,7 +1542,7 @@ function route(
     return {
       status: 200,
       body: release
-        ? releaseDetail(state.tasks, state.published, release, summary)
+        ? releaseDetail(state.tasks, state.published, release, summary, state.tagCheck)
         : releaseList(state.tasks, state.published, summary),
     }
   }
@@ -1797,6 +1813,11 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   }
   if (url.pathname === '/__mock/last-workflow') {
     response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(admin.lastWorkflow()))
+    return
+  }
+  if (url.pathname === '/__mock/tag-check' && method === 'POST') {
+    state.tagCheck = tagCheck(url.searchParams.get('kind') ?? '', state.tasks)
+    response.writeHead(204).end()
     return
   }
   if (url.pathname === '/__mock/instance' && method === 'POST') {

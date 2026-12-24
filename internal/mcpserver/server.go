@@ -453,6 +453,10 @@ type (
 		Project string `json:"project" jsonschema:"name or ID of the project"`
 		Release string `json:"release" jsonschema:"next or a version such as 0.9.0"`
 	}
+	releaseCheckIn struct {
+		Project string `json:"project" jsonschema:"name or ID of the project"`
+		Version string `json:"version" jsonschema:"the published version such as 0.9.0"`
+	}
 	taskTargetIn struct {
 		why
 		Refs    []string `json:"refs" jsonschema:"the IDs or numbers of 1 to 200 tasks"`
@@ -530,7 +534,8 @@ func (s *Server) addTools() {
 	add(s, "task_start", "Start a task from the backlog.", writes, s.taskStart)
 
 	add(s, "releases_list", "List releases with the number of tasks done, late, running, waiting and not started. With a project: all its releases, next first. Without one: of all projects that are not archived, every unpublished release, the latest published version of each and older ones that need a decision, the unpublished ones by project, then the published ones, newest first.", readOnly, s.releasesList)
-	add(s, "release_show", "Show the tasks of a release of a project by group, and in moved_out the tasks that were taken out of it: their target now, who moved them and, for a move of the orchestrator, why. In a published release everything outside done needs a decision. Tasks are assigned by the time they were finished, which stands for the merge time and was not checked against the tag.", readOnly, s.releaseShow)
+	add(s, "release_show", "Show the tasks of a release of a project by group, and in moved_out the tasks that were taken out of it: their target now, who moved them and, for a move of the orchestrator, why. In a published release everything outside done needs a decision. Tasks are assigned by the time they were finished, which stands for the merge time. tag_check of a published version compares this with the Git tags: in the state done, differences lists tasks whose first version tag differs and not_checked those without a result; in every other state the assignment was not checked against the tag. Fixes that were cherry-picked are not found.", readOnly, s.releaseShow)
+	add(s, "release_check", "Ask to compare a published version of a project with the Git tags, through the GitHub App of the server. It changes nothing of a task or a release and does not wait: release_show has the result in tag_check.", writes, s.releaseCheck)
 	add(s, "task_set_target_release", "Set the release 1 to 200 tasks are planned for, or clear it. It works in every state. All named tasks change or none.", writes, s.taskSetTargetRelease)
 	add(s, "release_publish", "Say that a version of a project is published. It cannot be undone, so ask the person first. A new highest version takes over every next, and finished tasks get the version as their real one.", destructive, s.releasePublish)
 

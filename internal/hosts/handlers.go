@@ -700,12 +700,12 @@ func (h *Handlers) start(ctx context.Context, hostID uuid.UUID, kind gen.HostOpe
 		}
 		body = &copied
 	case gen.HostOperationKindLogins:
-		if row.LoginState == string(gen.None) {
+		if row.LoginState == string(gen.HostLoginStateNone) {
 			return none, problem.Conflict("windkraft has written no login to this host: set it up first")
 		}
 	case gen.HostOperationKindCheck, gen.HostOperationKindUpdate, gen.HostOperationKindRemove, gen.HostOperationKindMove:
 	}
-	if kind == gen.HostOperationKindSetup || kind == gen.HostOperationKindLogins || (kind == gen.HostOperationKindUpdate && row.LoginState == string(gen.Outdated)) {
+	if kind == gen.HostOperationKindSetup || kind == gen.HostOperationKindLogins || (kind == gen.HostOperationKindUpdate && row.LoginState == string(gen.HostLoginStateOutdated)) {
 		of, err := h.loginOf(ctx, row)
 		if err != nil {
 			return none, err

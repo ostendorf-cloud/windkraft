@@ -535,9 +535,11 @@ export interface paths {
         put?: never;
         /**
          * Say that a version is published
-         * @description Records that the version is published. It cannot be undone. windkraft
-         *     does not read tags: finished tasks are assigned by the time they were
-         *     finished, which stands for the merge time.
+         * @description Records that the version is published. It cannot be undone. Finished
+         *     tasks are assigned by the time they were finished, which stands for the
+         *     merge time. A server with the GitHub App then compares the assignment with
+         *     the Git tags: the call asks for that check, also on a repeat, and does not
+         *     wait for it. The check changes nothing of a task or a release.
          *
          *     When the version is higher than every published one, every `next` of the
          *     project becomes the version. Finished tasks that were done by
@@ -554,6 +556,34 @@ export interface paths {
          *     `invalid_state`. A time in the future is `out_of_range`.
          */
         post: operations["publishRelease"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project_id}/releases/{release}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+                release: components["schemas"]["Version"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Compare a published version with the Git tags
+         * @description Asks the server to compare the version with the version tags of the
+         *     repository, through its GitHub App. The answer has the state `pending`
+         *     and does not wait for the result: read the release again. While a check
+         *     is pending, the call changes nothing. A version that is not published,
+         *     and a server without the GitHub App, is `invalid_state`, with a title
+         *     that says which. The check changes nothing of a task or a release.
+         */
+        post: operations["checkRelease"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5358,6 +5388,7 @@ export interface components {
             groups: components["schemas"]["ReleaseGroups"];
             /** @description The newest move of each task that was taken out of this release, newest first. */
             moved_out: components["schemas"]["MovedOutTask"][];
+            tag_check: components["schemas"]["ReleaseTagCheck"];
         };
         MovedOutTask: {
             /** @description The task as it is now, with its target release of now. */
@@ -5367,6 +5398,73 @@ export interface components {
             moved_by: components["schemas"]["TaskHoldAuthor"];
             /** @description Why it was moved. Only a move of the orchestrator has one. */
             reason?: string;
+        };
+        /**
+         * @description `none`: not checked, also every version that is not published.
+         *     `pending`: a check is asked for. `done`: the result is there. `failed`:
+         *     the release is not checked, `reason` says why.
+         * @enum {string}
+         */
+        ReleaseTagCheckState: "none" | "pending" | "done" | "failed";
+        /**
+         * @description Why the whole check failed. `not_installed`: the GitHub App is not
+         *     installed on the repository. `no_permission`: it lacks Pull requests:
+         *     read. `no_tag`: the version has no version tag. `too_large`: the check
+         *     needs more requests than one check may make. `unreadable`: GitHub could
+         *     not be read.
+         * @enum {string|null}
+         */
+        ReleaseTagCheckFailure: "not_installed" | "no_permission" | "no_tag" | "too_large" | "unreadable" | null;
+        /**
+         * @description Why one task is not checked. `no_pull_request`, `other_repository`: its
+         *     pull request is of another repository than the project's. `not_merged`.
+         *     `unreadable`: GitHub does not know the pull request or its commit.
+         * @enum {string}
+         */
+        ReleaseTagSkipReason: "no_pull_request" | "other_repository" | "not_merged" | "unreadable";
+        /**
+         * @description The comparison of the assignment with the version tags, `X.Y.Z` or
+         *     `vX.Y.Z`. A task differs when it is released in this version and the
+         *     lowest version tag that contains its merge commit is another or none, or
+         *     when it is finished, planned for this version, released in none, and
+         *     that tag is this version or lower. Fixes that were cherry-picked are not
+         *     found. Counts and lists are filled in the state `done` only.
+         */
+        ReleaseTagCheck: {
+            /** @description The server has the GitHub App that the check needs. */
+            available: boolean;
+            state: components["schemas"]["ReleaseTagCheckState"];
+            reason: components["schemas"]["ReleaseTagCheckFailure"];
+            /** Format: date-time */
+            checked_at: string | null;
+            counts: {
+                matching: number;
+                different: number;
+                not_checked: number;
+            };
+            /** @description The first 50 tasks that differ, by number. */
+            differences: components["schemas"]["ReleaseTagDifference"][];
+            /** @description The first 50 tasks that were not checked, by number. */
+            not_checked: components["schemas"]["ReleaseTagSkipped"][];
+        };
+        ReleaseTagDifference: {
+            /** Format: uuid */
+            task_id: string;
+            /** Format: int64 */
+            number: number;
+            title: string;
+            /** @description The version windkraft assigned. */
+            released_in: string | null;
+            /** @description The lowest version tag that contains the task, null for none. */
+            tag_version: string | null;
+        };
+        ReleaseTagSkipped: {
+            /** Format: uuid */
+            task_id: string;
+            /** Format: int64 */
+            number: number;
+            title: string;
+            reason: components["schemas"]["ReleaseTagSkipReason"];
         };
         /**
          * @description `running`, `done`, `failed` or `canceled`. A round fails with fewer than 2 answers or without a summary.
@@ -8970,6 +9068,30 @@ export interface operations {
         };
         responses: {
             /** @description The release after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReleaseDetail"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    checkRelease: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+                release: components["schemas"]["Version"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The release, with the check asked for. */
             200: {
                 headers: {
                     [name: string]: unknown;

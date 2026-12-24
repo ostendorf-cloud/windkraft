@@ -41,6 +41,23 @@ func TestReleaseTools(t *testing.T) {
 		t.Error("publish accepted next")
 	}
 
+	res = callTool(t, cs, "release_check", map[string]any{"project": "shop", "version": "v0.9.0"})
+	if got := f.last(); res.IsError || got.method != http.MethodPost || !strings.HasSuffix(got.path, "/releases/0.9.0/check") {
+		t.Errorf("check: %+v: %s", got, text(res))
+	}
+	if res := callTool(t, cs, "release_check", map[string]any{"project": "shop", "version": "next"}); !res.IsError {
+		t.Error("check accepted next")
+	}
+
+	for version, want := range map[string]string{
+		"0.9.0": `"state":"pending"`, "1.0.0": `"state":"none"`, "2.0.0": `"reason":"no_permission"`, "3.0.0": `"title":"moved"`,
+	} {
+		res := callTool(t, cs, "release_show", map[string]any{"project": "shop", "release": version})
+		if res.IsError || !strings.Contains(strings.ReplaceAll(text(res), `": `, `":`), want) {
+			t.Errorf("%s lacks %s: %s", version, want, text(res))
+		}
+	}
+
 	res = callTool(t, cs, "releases_list", map[string]any{})
 	if res.IsError || f.last().path != "/v1/releases" || !strings.Contains(text(res), `"project_name"`) {
 		t.Errorf("releases of all projects: %+v: %s", f.last(), text(res))

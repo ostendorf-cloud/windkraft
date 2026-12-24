@@ -390,6 +390,15 @@ func (h *Handlers) UpdateProject(ctx context.Context, req gen.UpdateProjectReque
 				return fmt.Errorf("forget the default branch: %w", err)
 			}
 		}
+		// Merge commits and tags of another repository say nothing about this one.
+		if row.RepositoryUrl != current.RepositoryUrl {
+			if err := q.DeleteTaskTagChecks(ctx, row.ID); err != nil {
+				return fmt.Errorf("forget the tag checks of the tasks: %w", err)
+			}
+			if err := q.ResetTagChecks(ctx, row.ID); err != nil {
+				return fmt.Errorf("forget the tag checks of the releases: %w", err)
+			}
+		}
 		updated := []gen.Project{toAPI(row, runners[row.ID])}
 		if err := fillDefaultBranch(ctx, q, updated); err != nil {
 			return err

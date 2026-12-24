@@ -585,19 +585,19 @@ func (e HostKeySource) Valid() bool {
 
 // Defines values for HostLoginState.
 const (
-	Current  HostLoginState = "current"
-	None     HostLoginState = "none"
-	Outdated HostLoginState = "outdated"
+	HostLoginStateCurrent  HostLoginState = "current"
+	HostLoginStateNone     HostLoginState = "none"
+	HostLoginStateOutdated HostLoginState = "outdated"
 )
 
 // Valid indicates whether the value is a known member of the HostLoginState enum.
 func (e HostLoginState) Valid() bool {
 	switch e {
-	case Current:
+	case HostLoginStateCurrent:
 		return true
-	case None:
+	case HostLoginStateNone:
 		return true
-	case Outdated:
+	case HostLoginStateOutdated:
 		return true
 	default:
 		return false
@@ -1744,6 +1744,84 @@ func (e QuestionKind) Valid() bool {
 	case Single:
 		return true
 	case Text:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReleaseTagCheckFailure.
+const (
+	ReleaseTagCheckFailureLessThannil  ReleaseTagCheckFailure = "<nil>"
+	ReleaseTagCheckFailureNoPermission ReleaseTagCheckFailure = "no_permission"
+	ReleaseTagCheckFailureNoTag        ReleaseTagCheckFailure = "no_tag"
+	ReleaseTagCheckFailureNotInstalled ReleaseTagCheckFailure = "not_installed"
+	ReleaseTagCheckFailureTooLarge     ReleaseTagCheckFailure = "too_large"
+	ReleaseTagCheckFailureUnreadable   ReleaseTagCheckFailure = "unreadable"
+)
+
+// Valid indicates whether the value is a known member of the ReleaseTagCheckFailure enum.
+func (e ReleaseTagCheckFailure) Valid() bool {
+	switch e {
+	case ReleaseTagCheckFailureLessThannil:
+		return true
+	case ReleaseTagCheckFailureNoPermission:
+		return true
+	case ReleaseTagCheckFailureNoTag:
+		return true
+	case ReleaseTagCheckFailureNotInstalled:
+		return true
+	case ReleaseTagCheckFailureTooLarge:
+		return true
+	case ReleaseTagCheckFailureUnreadable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReleaseTagCheckState.
+const (
+	ReleaseTagCheckStateDone    ReleaseTagCheckState = "done"
+	ReleaseTagCheckStateFailed  ReleaseTagCheckState = "failed"
+	ReleaseTagCheckStateNone    ReleaseTagCheckState = "none"
+	ReleaseTagCheckStatePending ReleaseTagCheckState = "pending"
+)
+
+// Valid indicates whether the value is a known member of the ReleaseTagCheckState enum.
+func (e ReleaseTagCheckState) Valid() bool {
+	switch e {
+	case ReleaseTagCheckStateDone:
+		return true
+	case ReleaseTagCheckStateFailed:
+		return true
+	case ReleaseTagCheckStateNone:
+		return true
+	case ReleaseTagCheckStatePending:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReleaseTagSkipReason.
+const (
+	ReleaseTagSkipReasonNoPullRequest   ReleaseTagSkipReason = "no_pull_request"
+	ReleaseTagSkipReasonNotMerged       ReleaseTagSkipReason = "not_merged"
+	ReleaseTagSkipReasonOtherRepository ReleaseTagSkipReason = "other_repository"
+	ReleaseTagSkipReasonUnreadable      ReleaseTagSkipReason = "unreadable"
+)
+
+// Valid indicates whether the value is a known member of the ReleaseTagSkipReason enum.
+func (e ReleaseTagSkipReason) Valid() bool {
+	switch e {
+	case ReleaseTagSkipReasonNoPullRequest:
+		return true
+	case ReleaseTagSkipReasonNotMerged:
+		return true
+	case ReleaseTagSkipReasonOtherRepository:
+		return true
+	case ReleaseTagSkipReasonUnreadable:
 		return true
 	default:
 		return false
@@ -6205,6 +6283,14 @@ type ReleaseDetail struct {
 	//
 	// Example: next
 	Release TargetRelease `json:"release"`
+
+	// TagCheck The comparison of the assignment with the version tags, `X.Y.Z` or
+	// `vX.Y.Z`. A task differs when it is released in this version and the
+	// lowest version tag that contains its merge commit is another or none, or
+	// when it is finished, planned for this version, released in none, and
+	// that tag is this version or lower. Fixes that were cherry-picked are not
+	// found. Counts and lists are filled in the state `done` only.
+	TagCheck ReleaseTagCheck `json:"tag_check"`
 }
 
 // ReleaseGroups The first 50 tasks of each group, by priority.
@@ -6220,6 +6306,83 @@ type ReleaseGroups struct {
 type ReleaseList struct {
 	Items      []Release `json:"items"`
 	NextCursor *string   `json:"next_cursor"`
+}
+
+// ReleaseTagCheck The comparison of the assignment with the version tags, `X.Y.Z` or
+// `vX.Y.Z`. A task differs when it is released in this version and the
+// lowest version tag that contains its merge commit is another or none, or
+// when it is finished, planned for this version, released in none, and
+// that tag is this version or lower. Fixes that were cherry-picked are not
+// found. Counts and lists are filled in the state `done` only.
+type ReleaseTagCheck struct {
+	// Available The server has the GitHub App that the check needs.
+	Available bool       `json:"available"`
+	CheckedAt *time.Time `json:"checked_at"`
+	Counts    struct {
+		Different  int `json:"different"`
+		Matching   int `json:"matching"`
+		NotChecked int `json:"not_checked"`
+	} `json:"counts"`
+
+	// Differences The first 50 tasks that differ, by number.
+	Differences []ReleaseTagDifference `json:"differences"`
+
+	// NotChecked The first 50 tasks that were not checked, by number.
+	NotChecked []ReleaseTagSkipped `json:"not_checked"`
+
+	// Reason Why the whole check failed. `not_installed`: the GitHub App is not
+	// installed on the repository. `no_permission`: it lacks Pull requests:
+	// read. `no_tag`: the version has no version tag. `too_large`: the check
+	// needs more requests than one check may make. `unreadable`: GitHub could
+	// not be read.
+	Reason *ReleaseTagCheckFailure `json:"reason"`
+
+	// State `none`: not checked, also every version that is not published.
+	// `pending`: a check is asked for. `done`: the result is there. `failed`:
+	// the release is not checked, `reason` says why.
+	State ReleaseTagCheckState `json:"state"`
+}
+
+// ReleaseTagCheckFailure Why the whole check failed. `not_installed`: the GitHub App is not
+// installed on the repository. `no_permission`: it lacks Pull requests:
+// read. `no_tag`: the version has no version tag. `too_large`: the check
+// needs more requests than one check may make. `unreadable`: GitHub could
+// not be read.
+type ReleaseTagCheckFailure string
+
+// ReleaseTagCheckState `none`: not checked, also every version that is not published.
+// `pending`: a check is asked for. `done`: the result is there. `failed`:
+// the release is not checked, `reason` says why.
+type ReleaseTagCheckState string
+
+// ReleaseTagDifference defines model for ReleaseTagDifference.
+type ReleaseTagDifference struct {
+	Number int64 `json:"number"`
+
+	// ReleasedIn The version windkraft assigned.
+	ReleasedIn *string `json:"released_in"`
+
+	// TagVersion The lowest version tag that contains the task, null for none.
+	TagVersion *string            `json:"tag_version"`
+	TaskId     openapi_types.UUID `json:"task_id"`
+	Title      string             `json:"title"`
+}
+
+// ReleaseTagSkipReason Why one task is not checked. `no_pull_request`, `other_repository`: its
+// pull request is of another repository than the project's. `not_merged`.
+// `unreadable`: GitHub does not know the pull request or its commit.
+type ReleaseTagSkipReason string
+
+// ReleaseTagSkipped defines model for ReleaseTagSkipped.
+type ReleaseTagSkipped struct {
+	Number int64 `json:"number"`
+
+	// Reason Why one task is not checked. `no_pull_request`, `other_repository`: its
+	// pull request is of another repository than the project's. `not_merged`.
+	// `unreadable`: GitHub does not know the pull request or its commit.
+	Reason ReleaseTagSkipReason `json:"reason"`
+	TaskId openapi_types.UUID   `json:"task_id"`
+	Title  string               `json:"title"`
 }
 
 // RepeatCost defines model for RepeatCost.
@@ -10206,6 +10369,9 @@ type ServerInterface interface {
 	// GetRelease One release with its tasks
 	// (GET /projects/{project_id}/releases/{release})
 	GetRelease(w http.ResponseWriter, r *http.Request, projectId ProjectId, release TargetRelease)
+	// CheckRelease Compare a published version with the Git tags
+	// (POST /projects/{project_id}/releases/{release}/check)
+	CheckRelease(w http.ResponseWriter, r *http.Request, projectId ProjectId, release Version)
 	// PublishRelease Say that a version is published
 	// (POST /projects/{project_id}/releases/{release}/publish)
 	PublishRelease(w http.ResponseWriter, r *http.Request, projectId ProjectId, release Version)
@@ -13087,6 +13253,41 @@ func (siw *ServerInterfaceWrapper) GetRelease(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetRelease(w, r, projectId, release)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CheckRelease operation middleware
+func (siw *ServerInterfaceWrapper) CheckRelease(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "project_id" -------------
+	var projectId ProjectId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "project_id", r.PathValue("project_id"), &projectId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "release" -------------
+	var release Version
+
+	err = runtime.BindStyledParameterWithOptions("simple", "release", r.PathValue("release"), &release, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "release", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CheckRelease(w, r, projectId, release)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -16828,6 +17029,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/projects/{project_id}/releases", wrapper.ListReleases)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/projects/{project_id}/releases/{release}", wrapper.GetRelease)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/projects/{project_id}/releases/{release}/publish", wrapper.PublishRelease)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/projects/{project_id}/releases/{release}/check", wrapper.CheckRelease)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/workflows", wrapper.ListWorkflows)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/workflows", wrapper.CreateWorkflow)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/workflows/import", wrapper.ImportWorkflow)
@@ -20047,6 +20249,46 @@ type GetReleasedefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response GetReleasedefaultApplicationProblemPlusJSONResponse) VisitGetReleaseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckReleaseRequestObject struct {
+	ProjectId ProjectId `json:"project_id"`
+	Release   Version   `json:"release"`
+}
+
+type CheckReleaseResponseObject interface {
+	VisitCheckReleaseResponse(w http.ResponseWriter) error
+}
+
+type CheckRelease200JSONResponse ReleaseDetail
+
+func (response CheckRelease200JSONResponse) VisitCheckReleaseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckReleasedefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response CheckReleasedefaultApplicationProblemPlusJSONResponse) VisitCheckReleaseResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -23861,6 +24103,9 @@ type StrictServerInterface interface {
 	// GetRelease One release with its tasks
 	// (GET /projects/{project_id}/releases/{release})
 	GetRelease(ctx context.Context, request GetReleaseRequestObject) (GetReleaseResponseObject, error)
+	// CheckRelease Compare a published version with the Git tags
+	// (POST /projects/{project_id}/releases/{release}/check)
+	CheckRelease(ctx context.Context, request CheckReleaseRequestObject) (CheckReleaseResponseObject, error)
 	// PublishRelease Say that a version is published
 	// (POST /projects/{project_id}/releases/{release}/publish)
 	PublishRelease(ctx context.Context, request PublishReleaseRequestObject) (PublishReleaseResponseObject, error)
@@ -26343,6 +26588,33 @@ func (sh *strictHandler) GetRelease(w http.ResponseWriter, r *http.Request, proj
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetReleaseResponseObject); ok {
 		if err := validResponse.VisitGetReleaseResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CheckRelease operation middleware
+func (sh *strictHandler) CheckRelease(w http.ResponseWriter, r *http.Request, projectId ProjectId, release Version) {
+	var request CheckReleaseRequestObject
+
+	request.ProjectId = projectId
+	request.Release = release
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CheckRelease(ctx, request.(CheckReleaseRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CheckRelease")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CheckReleaseResponseObject); ok {
+		if err := validResponse.VisitCheckReleaseResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

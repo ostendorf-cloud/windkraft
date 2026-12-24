@@ -81,7 +81,7 @@ func TestTheStoredLoginReachesTheHosts(t *testing.T) {
 	if _, err := c.ConfirmHostKey(ctx, host.Id, *read().PendingHostKeyFingerprint); err != nil {
 		t.Fatal(err)
 	}
-	if h := read(); h.LoginState != gen.None || h.HasLogin != nil {
+	if h := read(); h.LoginState != gen.HostLoginStateNone || h.HasLogin != nil {
 		t.Fatalf("a new host = %s, %v", h.LoginState, h.HasLogin)
 	}
 	// Nothing is written to a host before a setup.
@@ -100,7 +100,7 @@ func TestTheStoredLoginReachesTheHosts(t *testing.T) {
 	if setup.State != gen.HostOperationStateSucceeded {
 		t.Fatalf("setup = %+v", setup.Steps)
 	}
-	if h := read(); h.LoginState != gen.Current || h.HasLogin == nil || !*h.HasLogin {
+	if h := read(); h.LoginState != gen.HostLoginStateCurrent || h.HasLogin == nil || !*h.HasLogin {
 		t.Fatalf("after the setup: %s, %v", h.LoginState, h.HasLogin)
 	}
 
@@ -123,7 +123,7 @@ func TestTheStoredLoginReachesTheHosts(t *testing.T) {
 	if err := c.DeleteRunnerLogin(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if h := read(); h.LoginState != gen.Current || h.LastOperation.Id != op.Id || !fake.Exists("/var/lib/windkraft/.config/gh/hosts.yml") {
+	if h := read(); h.LoginState != gen.HostLoginStateCurrent || h.LastOperation.Id != op.Id || !fake.Exists("/var/lib/windkraft/.config/gh/hosts.yml") {
 		t.Errorf("a delete touched the host: %s", h.LoginState)
 	}
 
@@ -173,9 +173,9 @@ func TestAChangeOfTheLoginStartsOnTheHostsThatHoldOne(t *testing.T) {
 		state gen.HostLoginState
 		kind  gen.HostOperationKind
 	}{
-		"never": {gen.None, ""},
-		"holds": {gen.Outdated, gen.HostOperationKindLogins},
-		"busy":  {gen.Outdated, gen.HostOperationKindCheck},
+		"never": {gen.HostLoginStateNone, ""},
+		"holds": {gen.HostLoginStateOutdated, gen.HostOperationKindLogins},
+		"busy":  {gen.HostLoginStateOutdated, gen.HostOperationKindCheck},
 	} {
 		got, err := c.GetHost(t.Context(), ids[host].Id)
 		if err != nil {
