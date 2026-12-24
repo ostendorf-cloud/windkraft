@@ -89,7 +89,8 @@ type OpinionObserver interface {
 }
 
 // strongJob tells whether a job is written by the strong model: the summary and
-// the recommendation. It runs on default_run and belongs to no model.
+// the recommendation. It runs on the choice of the strong model of the
+// orchestrator, else on default_run, and belongs to none of the asked models.
 func strongJob(kind string) bool {
 	return kind == brief.OpinionKindSummary || kind == brief.OpinionKindRecommendation
 }
@@ -399,22 +400,45 @@ func (t *tick) placeOpinions(ctx context.Context, q *sqlcgen.Queries) error {
 	if err != nil {
 		return fmt.Errorf("list pending opinion jobs: %w", err)
 	}
+	if len(rows) == 0 {
+		return nil
+	}
+	strong, err := t.strongRun(ctx, q)
+	if err != nil {
+		return err
+	}
 	var errs []error
 	for _, row := range rows {
-		if err := t.placeOpinion(ctx, q, row); err != nil {
+		if err := t.placeOpinion(ctx, q, row, strong); err != nil {
 			errs = append(errs, fmt.Errorf("place opinion job %s: %w", row.OpinionJob.ID, err))
 		}
 	}
 	return errors.Join(errs...)
 }
 
-func (t *tick) placeOpinion(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.ListPendingOpinionJobsRow) error {
+// strongRun is what writes the summary and the recommendation: the setting of
+// the strong model of the orchestrator, whatever its mode, else default_run.
+func (t *tick) strongRun(ctx context.Context, q *sqlcgen.Queries) (*gen.RunChoice, error) {
+	set, err := q.GetOrchestratorTurnSettings(ctx)
+	if err != nil && !db.IsNoRows(err) {
+		return nil, fmt.Errorf("read the orchestrator: %w", err)
+	}
+	choice, err := workflow.ChoiceFromJSON(set.DecideRun)
+	if err != nil || choice != nil {
+		return choice, err
+	}
+	return t.defaultRun, nil
+}
+
+func (t *tick) placeOpinion(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.ListPendingOpinionJobsRow, strong *gen.RunChoice) error {
 	job := row.OpinionJob
 	choice, err := workflow.ChoiceFromJSON(job.Choice)
 	if err != nil {
 		return err
 	}
-	if choice == nil {
+	if strongJob(job.Kind) {
+		choice = strong
+	} else if choice == nil {
 		choice = t.defaultRun
 	}
 	var choices []gen.RunChoice

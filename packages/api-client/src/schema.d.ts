@@ -1358,8 +1358,10 @@ export interface paths {
         put?: never;
         /**
          * Ask several models for their view on a task
-         * @description Starts a round. Every model answers alone, one run on `default_run` sums the answers up and, when
-         *     points are disputed, every model reacts to them once and a last run writes the recommendation. A round
+         * @description Starts a round. Every model answers alone, one run of the strong model sums the answers up and, when
+         *     points are disputed, every model reacts to them once and a last run writes the recommendation. The
+         *     strong model is the setting `decide_run` of the orchestrator, also while it is off, else
+         *     `default_run`. A round
          *     of `n` models takes at most `2n + 2` runs, repeats of failed runs not counted. The task keeps its
          *     state, step and actions. The runs count in usage and budgets and in no limit of the task.
          *
