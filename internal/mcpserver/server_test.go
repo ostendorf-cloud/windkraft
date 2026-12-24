@@ -137,6 +137,8 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	ini := gen.Initiative{Id: iniID, Number: 7, Title: "I", State: gen.InitiativeStateAsking, CreatedAt: at, UpdatedAt: at, StateChangedAt: at, Rounds: []gen.Round{}}
 	switch p := r.URL.Path; {
+	case strings.HasSuffix(p, "/opinions") && r.Method == http.MethodGet:
+		reply(200, gen.OpinionRoundList{Items: []gen.OpinionRound{{Id: uuid.New(), TaskId: taskID, CreatedAt: at, ForApproval: true, State: gen.OpinionRoundStateCanceled}}})
 	case p == "/v1/instance":
 		label, color := "stage", gen.InstanceColor("orange")
 		reply(200, gen.Instance{Label: &label, Color: &color})
@@ -445,6 +447,16 @@ func TestInitiativeSaveRoundAndChanges(t *testing.T) {
 	// The concept of the fake has no version: changes cannot be asked for.
 	if res := callTool(t, cs, "initiative_request_changes", map[string]any{"ref": "7", "comment": "x"}); !res.IsError {
 		t.Error("request changes without a concept is refused")
+	}
+}
+
+func TestTaskOpinionsShowsARoundOfAnApproval(t *testing.T) {
+	cs := connect(t, &fakeAPI{})
+	res := callTool(t, cs, "task_opinions", map[string]any{"ref": taskID.String()})
+	for _, want := range []string{`"for_approval":true`, `"state":"canceled"`} {
+		if res.IsError || !strings.Contains(text(res), want) {
+			t.Errorf("task_opinions lacks %s: %s", want, text(res))
+		}
 	}
 }
 

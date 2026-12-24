@@ -18,9 +18,15 @@ const names = computed(
   () => new Map(props.round.opinions.map((opinion) => [opinion.number, name(opinion.run)])),
 )
 const askedBy = computed(() => {
-  const { requested_by: user, by_orchestrator: orchestrator, created_at: at } = props.round
+  const {
+    requested_by: user,
+    by_orchestrator: orchestrator,
+    for_approval: approval,
+    created_at: at,
+  } = props.round
   const time = format.dateTime(at)
   if (orchestrator) return t('opinions.askedByOrchestrator', { time })
+  if (approval) return t('opinions.startedByWindkraft', { time })
   return t('opinions.askedBy', { user: user?.github_login ?? 'windkraft', time })
 })
 function cost(value: number | null): string {

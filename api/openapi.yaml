@@ -1905,9 +1905,12 @@ paths:
         of `n` models takes at most `2n + 2` runs, repeats of failed runs not counted. The task keeps its
         state, step and actions. The runs count in usage and budgets and in no limit of the task.
 
+        A round also starts by itself when the task asks for an approval that only a signed-in person gives and
+        `opinion_runs` names models.
+
         `models` names the models of this round. Without it the setting `opinion_runs` is used, and when that
         is empty too the answer is `validation_failed` with `models` `required`. Answers `conflict` while a
-        round of the task runs.
+        round of the task runs, also one that started by itself.
 
         The authority `opinions` of the orchestrator decides what its request does: with `ask`, the default,
         it becomes a proposal that holds the models it would ask.
@@ -7220,7 +7223,8 @@ components:
       type: string
       description: |
         `running`, `done`, `failed` or `canceled`. A round fails with fewer than 2 answers or without a summary.
-        It is canceled when a person takes back the action of the orchestrator that started it.
+        It is canceled when a person takes back the action of the orchestrator that started it, when a new text
+        replaces it or, for a round of an approval, when the request it was for ends.
       enum: [running, done, failed, canceled]
     OpinionStage:
       type: string
@@ -7328,7 +7332,7 @@ components:
         cost_usd: { type: number, format: double, nullable: true }
     OpinionRound:
       type: object
-      required: [id, task_id, state, stage, requested_by, by_orchestrator, disputed, agreed, recommendation, decision, opinions, summary_runs, cost_usd, failure_detail, created_at, finished_at]
+      required: [id, task_id, state, stage, requested_by, by_orchestrator, for_approval, disputed, agreed, recommendation, decision, opinions, summary_runs, cost_usd, failure_detail, created_at, finished_at]
       properties:
         id: { type: string, format: uuid }
         task_id: { type: string, format: uuid }
@@ -7338,8 +7342,11 @@ components:
           allOf:
             - { $ref: "#/components/schemas/User" }
           nullable: true
-          description: "The person who asked. `null`: no person, `by_orchestrator` says who."
+          description: "The person who asked. `null`: no person, `by_orchestrator` or `for_approval` says why."
         by_orchestrator: { type: boolean, description: The orchestrator asked for the round. }
+        for_approval:
+          type: boolean
+          description: The round started by itself, for a text that only a signed-in person approves.
         disputed:
           type: array
           description: Empty before the summary.
@@ -9325,8 +9332,10 @@ components:
           maxItems: 5
           items: { $ref: "#/components/schemas/RunChoice" }
           description: |
-            The models that give their view when a person asks several models about a task. Empty: none are
-            set, so a request must name them. Otherwise 2 to 5 different choices: one alone is `too_short`,
+            The models that give their view when a person asks several models about a task. They also give it by
+            themselves on each new text of a concept, before a person approves it: every approval that only a
+            signed-in person gives starts such a round. Empty: none are set, so a request must name them and no
+            round starts by itself. Otherwise 2 to 5 different choices: one alone is `too_short`,
             two equal ones are `not_unique`. Replacing the settings keeps the current list when the field is
             missing, and `[]` empties it.
     NewTask:

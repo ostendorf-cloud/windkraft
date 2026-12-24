@@ -171,12 +171,8 @@ func (r *ReportsHandler) RunRefused(ctx context.Context, runnerID, runID uuid.UU
 		reason = bound(reason)
 		s.logger.WarnContext(ctx, "runner refused a run", "runner_id", runnerID, "run_id", runID, "reason", reason)
 		detail := "Refused by the runner: " + reason
-		if err := tx.endRun(ctx, sqlcgen.EndRunParams{ID: runID, State: "lost", FailureDetail: &detail}); err != nil {
-			return err
-		}
-		if err := q.EndSessionOfRunIfUnstarted(ctx, runID); err != nil {
-			return fmt.Errorf("end session: %w", err)
-		}
+		// Locks in the order of a start and of a cancellation: the runner, the
+		// round, the job and then the session.
 		if host != nil {
 			if err := s.setNotReady(ctx, tx, runnerID, *host, reason); err != nil {
 				return err
@@ -186,6 +182,17 @@ func (r *ReportsHandler) RunRefused(ctx context.Context, runnerID, runID uuid.UU
 			if err := q.SetRunnerRefused(ctx, sqlcgen.SetRunnerRefusedParams{ID: runnerID, Reason: &reason, Until: until}); err != nil {
 				return fmt.Errorf("mark runner refused: %w", err)
 			}
+		}
+		if run.OpinionJobID != nil {
+			if _, _, err := lockOpinion(ctx, q, *run.OpinionJobID); err != nil {
+				return err
+			}
+		}
+		if err := tx.endRun(ctx, sqlcgen.EndRunParams{ID: runID, State: "lost", FailureDetail: &detail}); err != nil {
+			return err
+		}
+		if err := q.EndSessionOfRunIfUnstarted(ctx, runID); err != nil {
+			return fmt.Errorf("end session: %w", err)
 		}
 		tx.Publish(events.Event{Kind: events.KindRunner, ID: runnerID})
 		if run.InitiativeID != nil {

@@ -1363,9 +1363,12 @@ export interface paths {
          *     of `n` models takes at most `2n + 2` runs, repeats of failed runs not counted. The task keeps its
          *     state, step and actions. The runs count in usage and budgets and in no limit of the task.
          *
+         *     A round also starts by itself when the task asks for an approval that only a signed-in person gives and
+         *     `opinion_runs` names models.
+         *
          *     `models` names the models of this round. Without it the setting `opinion_runs` is used, and when that
          *     is empty too the answer is `validation_failed` with `models` `required`. Answers `conflict` while a
-         *     round of the task runs.
+         *     round of the task runs, also one that started by itself.
          *
          *     The authority `opinions` of the orchestrator decides what its request does: with `ask`, the default,
          *     it becomes a proposal that holds the models it would ask.
@@ -5524,7 +5527,8 @@ export interface components {
         };
         /**
          * @description `running`, `done`, `failed` or `canceled`. A round fails with fewer than 2 answers or without a summary.
-         *     It is canceled when a person takes back the action of the orchestrator that started it.
+         *     It is canceled when a person takes back the action of the orchestrator that started it, when a new text
+         *     replaces it or, for a round of an approval, when the request it was for ends.
          * @enum {string}
          */
         OpinionRoundState: "running" | "done" | "failed" | "canceled";
@@ -5621,10 +5625,12 @@ export interface components {
             task_id: string;
             state: components["schemas"]["OpinionRoundState"];
             stage: components["schemas"]["OpinionStage"];
-            /** @description The person who asked. `null`: no person, `by_orchestrator` says who. */
+            /** @description The person who asked. `null`: no person, `by_orchestrator` or `for_approval` says why. */
             requested_by: components["schemas"]["User"] | null;
             /** @description The orchestrator asked for the round. */
             by_orchestrator: boolean;
+            /** @description The round started by itself, for a text that only a signed-in person approves. */
+            for_approval: boolean;
             /** @description Empty before the summary. */
             disputed: components["schemas"]["OpinionDisputedPoint"][];
             /**
@@ -7708,8 +7714,10 @@ export interface components {
              */
             initiative_run?: components["schemas"]["RunChoice"] | null;
             /**
-             * @description The models that give their view when a person asks several models about a task. Empty: none are
-             *     set, so a request must name them. Otherwise 2 to 5 different choices: one alone is `too_short`,
+             * @description The models that give their view when a person asks several models about a task. They also give it by
+             *     themselves on each new text of a concept, before a person approves it: every approval that only a
+             *     signed-in person gives starts such a round. Empty: none are set, so a request must name them and no
+             *     round starts by itself. Otherwise 2 to 5 different choices: one alone is `too_short`,
              *     two equal ones are `not_unique`. Replacing the settings keeps the current list when the field is
              *     missing, and `[]` empties it.
              */

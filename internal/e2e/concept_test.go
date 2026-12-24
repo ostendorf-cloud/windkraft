@@ -73,3 +73,50 @@ func TestAConceptTaskIsDoneOnlyAfterAPersonApprovesIt(t *testing.T) {
 		t.Errorf("the agent started %d times, want 2", w.starts())
 	}
 }
+
+// With models in opinion_runs a concept reaches its approval, the models give
+// their view while the person can already decide, and the person approves.
+func TestSeveralModelsGiveTheirViewOnAConcept(t *testing.T) {
+	w := newWorld(t, 1)
+	w.script(
+		agentEntry{Mode: "ok_no_commit", Result: `{"outcome":"no_questions","comment":"Nothing to ask."}`},
+		agentEntry{Mode: "ok_no_commit", Result: `{"outcome":"written","comment":"Written.","description":"## Goal\n\nPage the list."}`},
+		ok(result("opinion", "First view.")), ok(result("opinion", "Second view.")),
+		ok(`{"outcome":"summary","comment":"c","agreed":[{"statement":"Page it.","opinions":[1,2]}],"disputed":[],"recommendation":"Do it.","decision":"Now?"}`),
+	)
+	if status, body := w.do(http.MethodPut, "/settings", map[string]any{
+		"independent_family": false, "suggestion_projects": map[string]any{"tool": nil, "prompt": nil, "skill": nil},
+		"opinion_runs": []map[string]any{{"provider": "claude", "model": "opus"}, {"provider": "claude", "model": "sonnet"}},
+	}); status != http.StatusOK {
+		t.Fatalf("settings = %d: %s", status, body)
+	}
+	var concept gen.Workflow
+	for _, item := range get[gen.WorkflowList](w, "/workflows").Items {
+		if item.Name == workflow.ConceptWorkflowName {
+			concept = item
+		}
+	}
+	created := post[gen.Task](w, "/tasks", map[string]any{
+		"project_id": w.project.Id, "workflow_id": concept.Id, "title": "Page the list", "description": "An idea.",
+	}, http.StatusCreated)
+
+	task := w.waitAt(created.Id, "concept_approval", "waiting_for_person")
+	path := "/tasks/" + task.Id.String() + "/opinions"
+	var round gen.OpinionRound
+	w.eventually("the round is done", func() bool {
+		items := get[gen.OpinionRoundList](w, path).Items
+		if len(items) == 0 {
+			return false
+		}
+		round = items[0]
+		return round.State != gen.OpinionRoundStateRunning
+	})
+	if round.State != gen.OpinionRoundStateDone || !round.ForApproval || round.RequestedBy != nil || round.Recommendation == nil {
+		t.Fatalf("round = %+v", round)
+	}
+	post[gen.Task](w, "/tasks/"+task.Id.String()+"/respond", map[string]any{"request_id": task.PendingRequest.Id, "outcome": "approve"}, http.StatusOK)
+	w.waitState(task.Id, "done")
+	if w.starts() != 5 {
+		t.Errorf("the agent started %d times, want 5", w.starts())
+	}
+}

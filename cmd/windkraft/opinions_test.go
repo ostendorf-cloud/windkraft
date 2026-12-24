@@ -48,6 +48,22 @@ func TestPrintRound(t *testing.T) {
 	}
 }
 
+func TestPrintRoundOfAnApproval(t *testing.T) {
+	t.Parallel()
+	var out bytes.Buffer
+	a := &app{stdout: &out}
+	a.printOpinionRound(gen.OpinionRound{
+		State: gen.OpinionRoundStateCanceled, ForApproval: true,
+		Opinions: []gen.Opinion{{Number: 1, Run: gen.RunChoice{Provider: "claude"}, State: gen.OpinionRunStateCanceled}},
+	})
+	got := out.String()
+	for _, want := range []string{"by windkraft for the approval: canceled", "- provider=claude: canceled, cost unknown"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the output lacks %q:\n%s", want, got)
+		}
+	}
+}
+
 func TestModelCount(t *testing.T) {
 	t.Parallel()
 	for n, ok := range map[int]bool{0: false, 1: false, 2: true, 5: true, 6: false} {

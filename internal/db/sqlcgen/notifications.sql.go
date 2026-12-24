@@ -174,6 +174,25 @@ func (q *Queries) DemoteUrgent(ctx context.Context, arg DemoteUrgentParams) erro
 	return err
 }
 
+const dropHeldNotifications = `-- name: DropHeldNotifications :exec
+UPDATE notifications SET expanded_at = $1::timestamptz, updated_at = now(),
+    level = CASE WHEN level = 'urgent' THEN 'important' ELSE level END
+WHERE task_id = $2::uuid AND expanded_at IS NULL AND held_until IS NOT NULL
+`
+
+type DropHeldNotificationsParams struct {
+	At     time.Time
+	TaskID uuid.UUID
+}
+
+// The held notifications of a task are never sent: they count as expanded and
+// get no delivery. A released one keeps held_until, so this also drops it. A
+// dropped urgent one takes no place of the urgent ones of the day.
+func (q *Queries) DropHeldNotifications(ctx context.Context, arg DropHeldNotificationsParams) error {
+	_, err := q.db.Exec(ctx, dropHeldNotifications, arg.At, arg.TaskID)
+	return err
+}
+
 const expandPushDeliveries = `-- name: ExpandPushDeliveries :exec
 INSERT INTO notification_deliveries (notification_id, user_id, channel, push_subscription_id, next_attempt_at, released_at, created_at)
 SELECT n.id, s.user_id, 'push', s.id,
@@ -231,6 +250,25 @@ type ExpandWebhookDeliveriesParams struct {
 func (q *Queries) ExpandWebhookDeliveries(ctx context.Context, arg ExpandWebhookDeliveriesParams) error {
 	_, err := q.db.Exec(ctx, expandWebhookDeliveries, arg.At, arg.Ids)
 	return err
+}
+
+const getHeldUntil = `-- name: GetHeldUntil :one
+SELECT held_until FROM notifications
+WHERE task_id = $1::uuid AND expanded_at IS NULL AND held_until > $2::timestamptz
+ORDER BY held_until DESC LIMIT 1
+`
+
+type GetHeldUntilParams struct {
+	TaskID uuid.UUID
+	At     time.Time
+}
+
+// Until when a message about the task still waits.
+func (q *Queries) GetHeldUntil(ctx context.Context, arg GetHeldUntilParams) (*time.Time, error) {
+	row := q.db.QueryRow(ctx, getHeldUntil, arg.TaskID, arg.At)
+	var held_until *time.Time
+	err := row.Scan(&held_until)
+	return held_until, err
 }
 
 const getNotificationPreferences = `-- name: GetNotificationPreferences :one
@@ -298,8 +336,8 @@ func (q *Queries) HasUrgent(ctx context.Context, ids []uuid.UUID) (bool, error) 
 
 const insertNotification = `-- name: InsertNotification :one
 
-INSERT INTO notifications (kind, reason, task_id, project_id, task_number, title, created_at, audience, secret, level, orchestrator)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+INSERT INTO notifications (kind, reason, task_id, project_id, task_number, title, created_at, audience, secret, level, orchestrator, held_until)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 RETURNING id
 `
 
@@ -315,6 +353,7 @@ type InsertNotificationParams struct {
 	Secret       []byte
 	Level        *string
 	Orchestrator []byte
+	HeldUntil    *time.Time
 }
 
 // SPDX-License-Identifier: Elastic-2.0
@@ -331,6 +370,7 @@ func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotification
 		arg.Secret,
 		arg.Level,
 		arg.Orchestrator,
+		arg.HeldUntil,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)
@@ -443,16 +483,21 @@ func (q *Queries) ListUsersToRelease(ctx context.Context, at time.Time) ([]uuid.
 
 const lockUnexpandedNotifications = `-- name: LockUnexpandedNotifications :many
 SELECT id FROM notifications
-WHERE expanded_at IS NULL
+WHERE expanded_at IS NULL AND (held_until IS NULL OR held_until <= $1::timestamptz)
 ORDER BY created_at
-LIMIT $1
+LIMIT $2
 FOR UPDATE SKIP LOCKED
 `
 
+type LockUnexpandedNotificationsParams struct {
+	At      time.Time
+	MaxRows int32
+}
+
 // The rows stay locked until the transaction ends, so two servers do not
-// expand the same notification.
-func (q *Queries) LockUnexpandedNotifications(ctx context.Context, maxRows int32) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, lockUnexpandedNotifications, maxRows)
+// expand the same notification. A held one waits.
+func (q *Queries) LockUnexpandedNotifications(ctx context.Context, arg LockUnexpandedNotificationsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, lockUnexpandedNotifications, arg.At, arg.MaxRows)
 	if err != nil {
 		return nil, err
 	}
@@ -634,6 +679,22 @@ type ReleaseDeliveriesParams struct {
 // their own.
 func (q *Queries) ReleaseDeliveries(ctx context.Context, arg ReleaseDeliveriesParams) error {
 	_, err := q.db.Exec(ctx, releaseDeliveries, arg.At, arg.UserID)
+	return err
+}
+
+const releaseHeldNotifications = `-- name: ReleaseHeldNotifications :exec
+UPDATE notifications SET held_until = $1::timestamptz, updated_at = now()
+WHERE task_id = $2::uuid AND expanded_at IS NULL AND held_until > $1::timestamptz
+`
+
+type ReleaseHeldNotificationsParams struct {
+	At     time.Time
+	TaskID uuid.UUID
+}
+
+// What waited for the round of a task goes out with the next pass.
+func (q *Queries) ReleaseHeldNotifications(ctx context.Context, arg ReleaseHeldNotificationsParams) error {
+	_, err := q.db.Exec(ctx, releaseHeldNotifications, arg.At, arg.TaskID)
 	return err
 }
 

@@ -4,6 +4,8 @@ package engine
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -33,6 +35,9 @@ const (
 	// opinionWait is how long a job waits for a runner before it is left out. A
 	// paused runner is waited for like a busy or an offline one.
 	opinionWait = 2 * time.Hour
+	// opinionHold is how long the message about an approval waits for its round
+	// at most.
+	opinionHold = 30 * time.Minute
 	// MinOpinionModels and MaxOpinionModels bound the models of a round.
 	MinOpinionModels = 2
 	MaxOpinionModels = 5
@@ -43,8 +48,9 @@ const (
 	roundRunning = "running"
 	roundDone    = "done"
 	roundFailed  = "failed"
-	// roundCanceled: a person stopped the round. The query CancelOpinionJobs
-	// writes the same state to its jobs.
+	// roundCanceled: a person took back the round, a new text replaced it or the
+	// request it was for ended. The query CancelOpinionJobs writes the same state
+	// to its jobs.
 	roundCanceled = "canceled"
 
 	stageOpinions       = "opinions"
@@ -93,6 +99,12 @@ func strongJob(kind string) bool {
 // conflict while a round of the task runs. The round, its state and its actions
 // stay apart from the task.
 func (s *Service) StartOpinionRound(ctx context.Context, tx *Tx, taskID uuid.UUID, models []gen.RunChoice, actor Actor) (uuid.UUID, error) {
+	return s.startRound(ctx, tx, taskID, models, actor, nil)
+}
+
+// startRound is StartOpinionRound. textSHA256 is set for a round that starts by
+// itself, which nobody asked for: it is the hash of the text it started with.
+func (s *Service) startRound(ctx context.Context, tx *Tx, taskID uuid.UUID, models []gen.RunChoice, actor Actor, textSHA256 *string) (uuid.UUID, error) {
 	if len(models) < MinOpinionModels || len(models) > MaxOpinionModels {
 		return uuid.Nil, fmt.Errorf("a round has %d to %d models, not %d", MinOpinionModels, MaxOpinionModels, len(models))
 	}
@@ -130,7 +142,7 @@ func (s *Service) StartOpinionRound(ctx context.Context, tx *Tx, taskID uuid.UUI
 		Branch: branch, PullRequestURL: deref(task.PullRequestUrl), Description: task.Description, Comments: commentsOf(rows),
 	}
 	roundID, err := q.InsertOpinionRound(ctx, sqlcgen.InsertOpinionRoundParams{
-		TaskID: taskID, RequestedByUserID: actor.UserID, ByOrchestrator: actor.Orchestrator, Subject: subject.Text(),
+		TaskID: taskID, RequestedByUserID: actor.UserID, ByOrchestrator: actor.Orchestrator, TextSha256: textSHA256, Subject: subject.Text(),
 	})
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("insert round: %w", err)
@@ -147,6 +159,89 @@ func (s *Service) StartOpinionRound(ctx context.Context, tx *Tx, taskID uuid.UUI
 	publishOpinion(tx, taskID, task.ProjectID)
 	tx.After(func(context.Context) { s.Wake() })
 	return roundID, nil
+}
+
+// startApprovalRound starts the round of an approval a person has to answer,
+// with the models of opinion_runs, and reports whether it did. The same text as
+// that of the last such round gets none. A round of the task that still runs,
+// also one somebody asked for, is canceled first. The caller holds the lock of
+// the task, and read the setting with GetOpinionRunsForShare before it locked a
+// round.
+func (s *Service) startApprovalRound(ctx context.Context, tx *Tx, taskID uuid.UUID, stored []byte) (bool, error) {
+	q := tx.Queries()
+	var models []gen.RunChoice
+	// A round that cannot start holds no approval back.
+	if err := json.Unmarshal(stored, &models); err != nil {
+		s.logger.ErrorContext(ctx, "no round for the approval: the setting opinion_runs is unreadable", "task_id", taskID, "error", err)
+		return false, nil
+	}
+	if len(models) == 0 {
+		return false, nil
+	}
+	if len(models) < MinOpinionModels || len(models) > MaxOpinionModels {
+		s.logger.ErrorContext(ctx, "no round for the approval: opinion_runs has a wrong number of models", "task_id", taskID, "models", len(models))
+		return false, nil
+	}
+	// Read again: the step that ended may have written a new description.
+	task, err := q.GetTask(ctx, taskID)
+	if err != nil {
+		return false, fmt.Errorf("load task: %w", err)
+	}
+	sum := sha256.Sum256([]byte(task.Description))
+	hash := hex.EncodeToString(sum[:])
+	last, err := q.LastApprovalRoundText(ctx, taskID)
+	switch {
+	case db.IsNoRows(err):
+	case err != nil:
+		return false, fmt.Errorf("look up the last round of an approval: %w", err)
+	case deref(last) == hash:
+		return false, nil
+	}
+	running, err := q.GetRunningOpinionRound(ctx, taskID)
+	switch {
+	case db.IsNoRows(err):
+	case err != nil:
+		return false, fmt.Errorf("look up the running round: %w", err)
+	default:
+		if err := s.cancelIfRunning(ctx, tx, running.ID); err != nil {
+			return false, err
+		}
+	}
+	if _, err := s.startRound(ctx, tx, taskID, models, Actor{}, &hash); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// endApprovalRound ends what belongs to a request that closed: the running round
+// of the approval is canceled and a held message is never sent. A round somebody
+// asked for goes on. The caller holds the lock of the task.
+func (s *Service) endApprovalRound(ctx context.Context, tx *Tx, taskID uuid.UUID) error {
+	q := tx.Queries()
+	running, err := q.GetRunningOpinionRound(ctx, taskID)
+	switch {
+	case db.IsNoRows(err):
+	case err != nil:
+		return fmt.Errorf("look up the running round: %w", err)
+	case running.TextSha256 != nil:
+		if err := s.cancelIfRunning(ctx, tx, running.ID); err != nil {
+			return err
+		}
+	}
+	// After the cancellation, which releases what it held: the drop wins.
+	if err := q.DropHeldNotifications(ctx, sqlcgen.DropHeldNotificationsParams{TaskID: taskID, At: s.now()}); err != nil {
+		return fmt.Errorf("drop the held notifications: %w", err)
+	}
+	return nil
+}
+
+// cancelIfRunning cancels a round that was read without a lock: its last run may
+// have ended it since.
+func (s *Service) cancelIfRunning(ctx context.Context, tx *Tx, roundID uuid.UUID) error {
+	if err := s.CancelOpinionRound(ctx, tx, roundID); err != nil && !errors.Is(err, ErrRoundNotRunning) {
+		return err
+	}
+	return nil
 }
 
 // ErrRoundNotRunning refuses to cancel a round that ended already.
@@ -188,7 +283,7 @@ func (s *Service) CancelOpinionRound(ctx context.Context, tx *Tx, roundID uuid.U
 	if err := q.CancelOpinionJobs(ctx, roundID); err != nil {
 		return fmt.Errorf("cancel jobs: %w", err)
 	}
-	if err := s.finishRound(ctx, tx, roundID, roundCanceled, ""); err != nil {
+	if err := s.finishRound(ctx, tx, round, roundCanceled, ""); err != nil {
 		return err
 	}
 	tx.After(func(context.Context) { s.Wake() })
@@ -476,7 +571,7 @@ func (s *Service) advanceRound(ctx context.Context, tx *Tx, round sqlcgen.Opinio
 	switch round.Stage {
 	case stageOpinions:
 		if len(done) < MinOpinionModels {
-			return s.finishRound(ctx, tx, round.ID, roundFailed, "Fewer than 2 models answered, so there is nothing to compare.")
+			return s.finishRound(ctx, tx, round, roundFailed, "Fewer than 2 models answered, so there is nothing to compare.")
 		}
 		if err := s.insertOpinionJob(ctx, q, round.ID, brief.OpinionKindSummary, 0, nil); err != nil {
 			return err
@@ -484,18 +579,18 @@ func (s *Service) advanceRound(ctx context.Context, tx *Tx, round sqlcgen.Opinio
 		return setStage(ctx, q, round.ID, stageSummary)
 	case stageSummary:
 		if len(done) == 0 {
-			return s.finishRound(ctx, tx, round.ID, roundFailed, "The summary is missing. "+deref(all[0].FailureDetail))
+			return s.finishRound(ctx, tx, round, roundFailed, "The summary is missing. "+deref(all[0].FailureDetail))
 		}
 		return s.summarized(ctx, tx, round, done[0], jobs)
 	case stageReactions:
 		if len(done) == 0 {
 			// The recommendation of the summary stands.
-			return s.finishRound(ctx, tx, round.ID, roundDone, "")
+			return s.finishRound(ctx, tx, round, roundDone, "")
 		}
 		return s.reacted(ctx, tx, round, done)
 	default:
 		if len(done) == 0 {
-			return s.finishRound(ctx, tx, round.ID, roundDone,
+			return s.finishRound(ctx, tx, round, roundDone,
 				"The recommendation after the reactions is missing, so the one of the summary stands. "+deref(all[0].FailureDetail))
 		}
 		a, err := storedAnswer(done[0])
@@ -505,7 +600,7 @@ func (s *Service) advanceRound(ctx context.Context, tx *Tx, round sqlcgen.Opinio
 		if err := q.SetOpinionRoundRecommendation(ctx, sqlcgen.SetOpinionRoundRecommendationParams{ID: round.ID, Recommendation: a.Recommendation, Decision: a.Decision}); err != nil {
 			return fmt.Errorf("store the recommendation: %w", err)
 		}
-		return s.finishRound(ctx, tx, round.ID, roundDone, "")
+		return s.finishRound(ctx, tx, round, roundDone, "")
 	}
 }
 
@@ -545,7 +640,7 @@ func (s *Service) summarized(ctx context.Context, tx *Tx, round sqlcgen.OpinionR
 		return fmt.Errorf("store the recommendation: %w", err)
 	}
 	if len(disputed) == 0 {
-		return s.finishRound(ctx, tx, round.ID, roundDone, "")
+		return s.finishRound(ctx, tx, round, roundDone, "")
 	}
 	for _, j := range jobs {
 		if j.Kind == brief.OpinionKindOpinion && j.State == jobSucceeded {
@@ -626,14 +721,24 @@ func setStage(ctx context.Context, q *sqlcgen.Queries, roundID uuid.UUID, stage 
 	return nil
 }
 
-func (s *Service) finishRound(ctx context.Context, tx *Tx, roundID uuid.UUID, state, detail string) error {
+// finishRound ends a round as done, failed or canceled. Every end goes through
+// it: the message that waited for the round of an approval goes out.
+func (s *Service) finishRound(ctx context.Context, tx *Tx, round sqlcgen.OpinionRound, state, detail string) error {
 	var d *string
 	if detail != "" {
 		v := boundDetail(detail)
 		d = &v
 	}
-	if err := tx.Queries().FinishOpinionRound(ctx, sqlcgen.FinishOpinionRoundParams{ID: roundID, State: state, FailureDetail: d}); err != nil {
+	if err := tx.Queries().FinishOpinionRound(ctx, sqlcgen.FinishOpinionRoundParams{ID: round.ID, State: state, FailureDetail: d}); err != nil {
 		return fmt.Errorf("finish round: %w", err)
+	}
+	if round.TextSha256 != nil {
+		if err := tx.Queries().ReleaseHeldNotifications(ctx, sqlcgen.ReleaseHeldNotificationsParams{TaskID: round.TaskID, At: s.now()}); err != nil {
+			return fmt.Errorf("release the held notifications: %w", err)
+		}
+		if notifier := s.notify; notifier != nil {
+			tx.After(func(context.Context) { notifier.Wake() })
+		}
 	}
 	if obs, ok := s.observer.(OpinionObserver); ok {
 		tx.After(func(context.Context) { obs.OpinionRoundFinished(state) })
@@ -826,7 +931,8 @@ func (s *Service) opinionNotSent(ctx context.Context, runID uuid.UUID, detail st
 		if err := tx.endRun(ctx, sqlcgen.EndRunParams{ID: runID, State: "lost", FailureDetail: &d}); err != nil {
 			return err
 		}
-		// The round before the session, in the order CancelOpinionRound takes them.
+		// The round and the job before the session, in the order
+		// CancelOpinionRound takes them.
 		round, job, live, err := lockOpinionOfRun(ctx, q, runID)
 		if err != nil {
 			return err

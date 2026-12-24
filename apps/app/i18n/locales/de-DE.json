@@ -877,9 +877,10 @@
     "opinions": {
       "title": "Modelle für Meinungen",
       "text": "Wähle die 2 bis 5 Modelle, die gefragt werden, wenn du mehrere Modelle zu einer Aufgabe fragst. Jede Runde kostet mehrere Läufe.",
-      "none": "Keine Modelle festgelegt. Du wählst sie dann bei jeder Runde.",
+      "none": "Keine Modelle festgelegt. Du wählst sie dann bei jeder Runde, und keine Runde startet von selbst.",
       "save": "Modelle speichern",
-      "done": "Modelle gespeichert"
+      "done": "Modelle gespeichert",
+      "auto": "Jeder neue Konzepttext startet von selbst eine Runde. Mit 3 Modellen sind das bis zu 8 Läufe je Text, und ein neu geschriebener Text startet erneut."
     }
   },
   "a11y": {
@@ -3021,7 +3022,8 @@
     "models": "Modelle",
     "session": "Sitzung öffnen",
     "fullText": "Ganze Meinung",
-    "askedByOrchestrator": "gefragt vom Orchestrator am {time}"
+    "askedByOrchestrator": "gefragt vom Orchestrator am {time}",
+    "startedByWindkraft": "Von windkraft für dieses Konzept gestartet am {time}"
   },
   "chat": {
     "title": "Chat",

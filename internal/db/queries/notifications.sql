@@ -1,8 +1,8 @@
 -- SPDX-License-Identifier: Elastic-2.0
 
 -- name: InsertNotification :one
-INSERT INTO notifications (kind, reason, task_id, project_id, task_number, title, created_at, audience, secret, level, orchestrator)
-VALUES (@kind, sqlc.narg('reason'), sqlc.narg('task_id'), sqlc.narg('project_id'), sqlc.narg('task_number'), @title, @created_at, @audience, sqlc.narg('secret'), sqlc.narg('level'), sqlc.narg('orchestrator'))
+INSERT INTO notifications (kind, reason, task_id, project_id, task_number, title, created_at, audience, secret, level, orchestrator, held_until)
+VALUES (@kind, sqlc.narg('reason'), sqlc.narg('task_id'), sqlc.narg('project_id'), sqlc.narg('task_number'), @title, @created_at, @audience, sqlc.narg('secret'), sqlc.narg('level'), sqlc.narg('orchestrator'), sqlc.narg('held_until'))
 RETURNING id;
 
 -- A message about a runner. Its title is the name of the runner
@@ -13,12 +13,31 @@ VALUES ('runner_not_ready', @cause::text, @runner_id::uuid, @title, @created_at,
 
 -- name: LockUnexpandedNotifications :many
 -- The rows stay locked until the transaction ends, so two servers do not
--- expand the same notification.
+-- expand the same notification. A held one waits.
 SELECT id FROM notifications
-WHERE expanded_at IS NULL
+WHERE expanded_at IS NULL AND (held_until IS NULL OR held_until <= sqlc.arg(at)::timestamptz)
 ORDER BY created_at
 LIMIT @max_rows
 FOR UPDATE SKIP LOCKED;
+
+-- What waited for the round of a task goes out with the next pass.
+-- name: ReleaseHeldNotifications :exec
+UPDATE notifications SET held_until = sqlc.arg(at)::timestamptz, updated_at = now()
+WHERE task_id = sqlc.arg(task_id)::uuid AND expanded_at IS NULL AND held_until > sqlc.arg(at)::timestamptz;
+
+-- Until when a message about the task still waits.
+-- name: GetHeldUntil :one
+SELECT held_until FROM notifications
+WHERE task_id = sqlc.arg(task_id)::uuid AND expanded_at IS NULL AND held_until > sqlc.arg(at)::timestamptz
+ORDER BY held_until DESC LIMIT 1;
+
+-- The held notifications of a task are never sent: they count as expanded and
+-- get no delivery. A released one keeps held_until, so this also drops it. A
+-- dropped urgent one takes no place of the urgent ones of the day.
+-- name: DropHeldNotifications :exec
+UPDATE notifications SET expanded_at = sqlc.arg(at)::timestamptz, updated_at = now(),
+    level = CASE WHEN level = 'urgent' THEN 'important' ELSE level END
+WHERE task_id = sqlc.arg(task_id)::uuid AND expanded_at IS NULL AND held_until IS NOT NULL;
 
 -- Serializes the expansion of urgent notifications, so that two servers
 -- together keep the daily limit.

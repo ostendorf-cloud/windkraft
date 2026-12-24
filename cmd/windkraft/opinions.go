@@ -38,7 +38,7 @@ func (a *app) tasksOpinions() *cobra.Command {
 	return &cobra.Command{
 		Use:   "opinions <id|number>",
 		Short: "Show what several models said about a task",
-		Long: "Shows the rounds of a task, newest first: what the models disagree on, what all of them say, the recommendation, the decision it leaves to you, the single opinions and the cost.\n" +
+		Long: "Shows the rounds of a task, newest first, with who started each one: what the models disagree on, what all of them say, the recommendation, the decision it leaves to you, the single opinions and the cost.\n" +
 			"A round runs on its own. While it runs, the command shows the stage and the state of every model.",
 		Example: "  windkraft tasks opinions 42\n  windkraft tasks opinions 42 --output json",
 		Args:    cobra.ExactArgs(1),
@@ -126,6 +126,7 @@ func (a *app) providersOpinions() *cobra.Command {
 		Use:   "opinions",
 		Short: "Show or change the models that are asked about a task",
 		Long: "Shows opinion_runs, the models a round asks when it names none.\n" +
+			"With models set, a round also starts by itself on each new text a signed-in person has to approve, such as a concept: with 3 models that is up to 8 runs for each text. An empty list turns that off.\n" +
 			"--set replaces them with the --model given, 2 to 5, each different. --clear removes them. There is no default: without them every round names its models.\n" +
 			"Every round costs several runs, so choose the models with their price in mind.",
 		Example: "  windkraft providers opinions --set --model provider=claude,model=opus --model provider=codex",
@@ -205,6 +206,8 @@ func askedBy(r gen.OpinionRound) string {
 	switch {
 	case r.ByOrchestrator:
 		return "the orchestrator"
+	case r.ForApproval:
+		return "windkraft for the approval"
 	case r.RequestedBy != nil:
 		return oneLine(r.RequestedBy.GithubLogin)
 	}
