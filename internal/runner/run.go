@@ -1658,6 +1658,8 @@ func agentEnv(base []string, allow envAllow, prep workspace.Prepared, serverURL,
 		agent.EnvBriefFile + "=" + prep.BriefFile,
 		agent.EnvResultFile + "=" + prep.ResultFile,
 		agent.EnvRunMarker + "=" + runID.String(),
+		// The command windkraft of the run never reads a context of the host.
+		agent.EnvNoConfig + "=1",
 		// For every agent type: a session of any agent may start agy or Claude Code.
 		agent.EnvAgyNoUpdate + "=" + agent.AgyNoUpdateValue,
 		agent.EnvClaudeNoUpdate + "=" + agent.ClaudeNoUpdateValue,

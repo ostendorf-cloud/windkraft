@@ -279,7 +279,16 @@ type result struct {
 func run(t *testing.T, env map[string]string, stdin string, args ...string) result {
 	t.Helper()
 	var out, errOut bytes.Buffer
-	lookup := func(k string) (string, bool) { v, ok := env[k]; return v, ok }
+	// A test without a config directory of its own gets an empty one, so no
+	// context of this machine reaches it.
+	empty := t.TempDir()
+	lookup := func(k string) (string, bool) {
+		v, ok := env[k]
+		if !ok && k == "XDG_CONFIG_HOME" {
+			return empty, true
+		}
+		return v, ok
+	}
 	code := execute(t.Context(), args, strings.NewReader(stdin), &out, &errOut, lookup)
 	return result{code, out.String(), errOut.String()}
 }
@@ -329,14 +338,14 @@ func TestSettings(t *testing.T) {
 		{"flag file wins over environment file", map[string]string{"WINDKRAFT_SERVER": srv.URL, "WINDKRAFT_TOKEN_FILE": otherToken}, []string{"--token-file", good}, 0, ""},
 		{"file wins over the variable", map[string]string{"WINDKRAFT_SERVER": srv.URL, "WINDKRAFT_TOKEN": "wkp_wrong", "WINDKRAFT_TOKEN_FILE": good}, nil, 0, ""},
 		{"server flag wins over environment", map[string]string{"WINDKRAFT_SERVER": "http://127.0.0.1:1", "WINDKRAFT_TOKEN": secret}, []string{"--server", srv.URL}, 0, ""},
-		{"no server", map[string]string{"WINDKRAFT_TOKEN": secret}, nil, exitUsage, "the server is required"},
-		{"no token", map[string]string{"WINDKRAFT_SERVER": srv.URL}, nil, exitUsage, "the token is required"},
+		{"no server", map[string]string{"WINDKRAFT_TOKEN": secret}, nil, exitUsage, "no server configured: run \"windkraft context create"},
+		{"no token", map[string]string{"WINDKRAFT_SERVER": srv.URL}, nil, exitUsage, "no token configured: run \"windkraft context create"},
 		{"server over http", map[string]string{"WINDKRAFT_SERVER": "http://api.example.com", "WINDKRAFT_TOKEN": secret}, nil, exitUsage, "must use https"},
 		{"server with user info", map[string]string{"WINDKRAFT_SERVER": "https://u:p@api.example.com", "WINDKRAFT_TOKEN": secret}, nil, exitUsage, "no user info"}, //nolint:gosec // A test value.
 		{"server is no url", map[string]string{"WINDKRAFT_SERVER": "api.example.com", "WINDKRAFT_TOKEN": secret}, nil, exitUsage, "not a valid URL"},
 		{"token with a space", map[string]string{"WINDKRAFT_SERVER": srv.URL, "WINDKRAFT_TOKEN": "wkp_a b"}, nil, exitUsage, "white space"},
 		{"missing file", map[string]string{"WINDKRAFT_SERVER": srv.URL}, []string{"--token-file", filepath.Join(t.TempDir(), "nope")}, exitUsage, "read the token file"},
-		{"empty file", map[string]string{"WINDKRAFT_SERVER": srv.URL}, []string{"--token-file", tokenFile(t, "\n", 0o600)}, exitUsage, "the token is required"},
+		{"empty file", map[string]string{"WINDKRAFT_SERVER": srv.URL}, []string{"--token-file", tokenFile(t, "\n", 0o600)}, exitUsage, "is empty"},
 		{"bad output", envFor(srv), []string{"--output", "yaml"}, exitUsage, "use text or json"},
 	}
 	for _, tt := range tests {

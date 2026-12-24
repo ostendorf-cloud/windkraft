@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 // Package cli holds what the command windkraft needs besides its commands: the
-// settings, a client of the API and the errors it reports. The token comes
+// settings, a client of the API and the errors it reports. The settings come
+// from flags, the environment or a context of the config file. The token comes
 // from the environment or from a file, never from an argument, so it does not
 // land in the history of the shell or in the list of processes.
 package cli
@@ -28,10 +29,11 @@ const (
 type Lookup func(string) (string, bool)
 
 // Sources are the values of the flags. An empty value falls back to the
-// environment.
+// environment and then to the context.
 type Sources struct {
 	Server    string
 	TokenFile string
+	Context   string
 }
 
 // Config is what the client needs.
@@ -52,27 +54,55 @@ func (Secret) String() string { return "[redacted]" }
 // GoString hides the value.
 func (Secret) GoString() string { return `"[redacted]"` }
 
-// Resolve reads the settings. A flag wins over the environment. The token
-// comes from WINDKRAFT_TOKEN, or from the file of the flag --token-file or of
-// WINDKRAFT_TOKEN_FILE. The flag wins over the variable for the file.
+// Resolve reads the settings, the server and the token each on their own. A
+// flag wins over the environment, and the environment over the context. The
+// token comes from the file of --token-file or of WINDKRAFT_TOKEN_FILE, else
+// from WINDKRAFT_TOKEN, else from the token file of the context. The config
+// file is read only when one of the two is missing or a context is named.
 func Resolve(flags Sources, lookup Lookup) (Config, error) {
 	env := func(name string) string {
 		v, _ := lookup(name)
 		return strings.TrimSpace(v)
 	}
-	cfg := Config{Server: strings.TrimRight(pick(flags.Server, env(EnvServer)), "/")}
+	server := pick(flags.Server, env(EnvServer))
+	tokenFile := pick(flags.TokenFile, env(EnvTokenFile))
+	envToken := env(EnvToken)
+	named := pick(flags.Context, env(EnvContext))
+	noConfig := env(EnvNoConfig) != ""
+	if noConfig && named != "" {
+		return Config{}, fmt.Errorf("%s is set, so the context %q cannot be read", EnvNoConfig, named)
+	}
+
+	var selected selectedContext
+	if !noConfig && (named != "" || server == "" || (tokenFile == "" && envToken == "")) {
+		var err error
+		if selected, err = selectContext(named, lookup); err != nil {
+			return Config{}, err
+		}
+	}
 
 	var errs []error
+	cfg := Config{Server: strings.TrimRight(pick(server, selected.server), "/")}
 	switch cfg.Server {
 	case "":
-		errs = append(errs, errors.New("the server is required: --server or "+EnvServer))
+		errs = append(errs, NotConfigured("server", noConfig))
 	default:
 		if err := validateServerURL(cfg.Server); err != nil {
 			errs = append(errs, err)
 		}
 	}
 
-	token, err := loadToken(flags.TokenFile, env)
+	var token Secret
+	var err error
+	switch {
+	case tokenFile != "" || envToken != "":
+		token, err = loadToken(tokenFile, envToken, noConfig)
+	case selected.tokenFile != "":
+		token, err = CheckTokenFile(selected.tokenFile)
+	case cfg.Server != "":
+		// Without a server the first error already says how to set up both.
+		err = NotConfigured("token", noConfig)
+	}
 	if err != nil {
 		errs = append(errs, err)
 	}
@@ -81,6 +111,49 @@ func Resolve(flags Sources, lookup Lookup) (Config, error) {
 		return Config{}, errors.Join(errs...)
 	}
 	return cfg, nil
+}
+
+// NotConfigured says that a setting is missing and how to set it up. what
+// names the setting. noConfig leaves out the context, which is not read then.
+func NotConfigured(what string, noConfig bool) error {
+	setEnv := "set " + EnvServer + " and " + EnvTokenFile
+	if noConfig {
+		return fmt.Errorf("no %s configured: %s (%s is set, so no context is read)", what, setEnv, EnvNoConfig)
+	}
+	return fmt.Errorf("no %s configured: run \"windkraft context create <name> --server <url>\", or %s", what, setEnv)
+}
+
+// selectedContext is what the context gives. Both are empty without one.
+type selectedContext struct{ server, tokenFile string }
+
+// selectContext reads the context named, or the current one for no name. A
+// named context must exist.
+func selectContext(named string, lookup Lookup) (selectedContext, error) {
+	dir, err := ConfigDir(lookup, runtime.GOOS)
+	if err != nil {
+		if named != "" {
+			return selectedContext{}, err
+		}
+		return selectedContext{}, nil
+	}
+	file, err := LoadFile(dir)
+	if err != nil {
+		return selectedContext{}, err
+	}
+	name := pick(named, file.Current)
+	if name == "" {
+		return selectedContext{}, nil
+	}
+	c, ok := file.Contexts[name]
+	if !ok {
+		return selectedContext{}, UnknownContext(name)
+	}
+	return selectedContext{server: c.Server, tokenFile: file.TokenPath(dir, name)}, nil
+}
+
+// UnknownContext says that no context has the name.
+func UnknownContext(name string) error {
+	return fmt.Errorf("there is no context %q: \"windkraft context list\" shows the contexts", name)
 }
 
 func pick(values ...string) string {
@@ -92,28 +165,25 @@ func pick(values ...string) string {
 	return ""
 }
 
-// loadToken reads the token. A token file wins over the variable WINDKRAFT_TOKEN,
-// because a file is the safer place and the person who names one means it.
-func loadToken(flagFile string, env func(string) string) (Secret, error) {
-	file := pick(flagFile, env(EnvTokenFile))
-	var token string
+// loadToken reads the token of a flag or of the environment. A token file wins
+// over the variable WINDKRAFT_TOKEN, because a file is the safer place and the
+// person who names one means it.
+func loadToken(file, envToken string, noConfig bool) (Secret, error) {
+	token := envToken
 	if file != "" {
 		data, err := readTokenFile(file)
 		if err != nil {
 			return "", err
 		}
 		token = data
-	} else {
-		token = env(EnvToken)
 	}
-	token = strings.TrimSpace(token)
-	if token == "" {
-		return "", errors.New("the token is required: " + EnvToken + ", or a file with --token-file or " + EnvTokenFile)
+	if strings.TrimSpace(token) == "" {
+		if file != "" {
+			return "", fmt.Errorf("the token file %s is empty", file)
+		}
+		return "", NotConfigured("token", noConfig)
 	}
-	if strings.ContainsAny(token, "\r\n\x00 \t") {
-		return "", errors.New("the token holds white space or control characters")
-	}
-	return Secret(token), nil
+	return CheckToken(token)
 }
 
 // maxTokenFile bounds what the client reads of a token file.

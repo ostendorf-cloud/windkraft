@@ -33,6 +33,13 @@ const (
 	// EnvToken. The runner never passes it on, so the command cannot pick up a
 	// personal token in place of the token of the run.
 	EnvTokenFile = "WINDKRAFT_TOKEN_FILE"
+	// EnvContext names a context of the config file of the windkraft command. The
+	// runner never passes it on.
+	EnvContext = "WINDKRAFT_CONTEXT"
+	// EnvNoConfig makes the windkraft command ignore its config directory. The
+	// runner always sets it: the contexts and token files there belong to the
+	// person who runs the host, and a run without read access would use them.
+	EnvNoConfig = "WINDKRAFT_NO_CONFIG"
 	// EnvRunMarker carries the ID of the run to every process the agent starts, so the runner
 	// finds them again at the end of the run, also outside the process group of the agent. The
 	// name stays outside WINDKRAFT_RUNNER_, which config.ChildEnv strips, and outside

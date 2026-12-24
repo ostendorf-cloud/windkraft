@@ -117,19 +117,23 @@ func TestAgentEnvWithAReadToken(t *testing.T) {
 	base := []string{
 		"PATH=/usr/bin", "TERM=dumb", "WINDKRAFT_RUNNER_TOKEN=secret",
 		agent.EnvServerURL + "=https://inherited.example.com", agent.EnvServer + "=https://inherited.example.com", agent.EnvToken + "=wkt_inherited", agent.EnvTokenFile + "=/home/me/personal-token",
+		agent.EnvContext + "=personal", agent.EnvNoConfig + "=",
 	}
 	env := agentEnv(base, claudeAllow, prep, "https://api.example.com", "wkt_run", uuid.Nil)
 
 	for name, want := range map[string]string{
 		agent.EnvServerURL: "https://api.example.com", agent.EnvServer: "https://api.example.com", agent.EnvToken: "wkt_run",
 		agent.EnvBriefFile: "/run/brief.md", agent.EnvResultFile: "/run/result.json", "TERM": "xterm-256color",
+		agent.EnvNoConfig: "1",
 	} {
 		if got, n := envValue(env, name); got != want || n != 1 {
 			t.Errorf("%s = %q (set %d times), want %q once", name, got, n, want)
 		}
 	}
-	if got, n := envValue(env, agent.EnvTokenFile); n != 0 {
-		t.Errorf("%s = %q, want it dropped", agent.EnvTokenFile, got)
+	for _, name := range []string{agent.EnvTokenFile, agent.EnvContext} {
+		if got, n := envValue(env, name); n != 0 {
+			t.Errorf("%s = %q, want it dropped", name, got)
+		}
 	}
 	if _, n := envValue(env, "WINDKRAFT_RUNNER_TOKEN"); n != 0 {
 		t.Error("a setting of the runner reached the agent")
@@ -142,10 +146,13 @@ func TestAgentEnvWithAReadToken(t *testing.T) {
 func TestAgentEnvWithoutAReadTokenSetsNeitherVariable(t *testing.T) {
 	t.Parallel()
 	prep := workspace.Prepared{BriefFile: "/run/brief.md", ResultFile: "/run/result.json"}
-	base := []string{"PATH=/usr/bin", agent.EnvServerURL + "=https://inherited.example.com", agent.EnvServer + "=https://inherited.example.com", agent.EnvToken + "=wkt_inherited", agent.EnvTokenFile + "=/home/me/personal-token"}
+	base := []string{"PATH=/usr/bin", agent.EnvServerURL + "=https://inherited.example.com", agent.EnvServer + "=https://inherited.example.com", agent.EnvToken + "=wkt_inherited", agent.EnvTokenFile + "=/home/me/personal-token", agent.EnvContext + "=personal"}
 	env := agentEnv(base, claudeAllow, prep, "https://api.example.com", "", uuid.Nil)
 
-	for _, name := range []string{agent.EnvServerURL, agent.EnvServer, agent.EnvToken, agent.EnvTokenFile} {
+	if got, n := envValue(env, agent.EnvNoConfig); got != "1" || n != 1 {
+		t.Errorf("%s = %q (set %d times), want 1 once", agent.EnvNoConfig, got, n)
+	}
+	for _, name := range []string{agent.EnvServerURL, agent.EnvServer, agent.EnvToken, agent.EnvTokenFile, agent.EnvContext} {
 		if got, n := envValue(env, name); n != 0 {
 			t.Errorf("%s = %q, want it unset", name, got)
 		}
