@@ -88,10 +88,11 @@ GROUP BY j.id;
 
 -- The jobs that wait for a runner, oldest first, with the project of the task.
 -- name: ListPendingOpinionJobs :many
-SELECT sqlc.embed(j), o.task_id, t.project_id
+SELECT sqlc.embed(j), o.task_id, t.project_id, p.repository_url
 FROM opinion_jobs j
 JOIN opinion_rounds o ON o.id = j.round_id
 JOIN tasks t ON t.id = o.task_id
+JOIN projects p ON p.id = t.project_id
 WHERE j.state = 'pending' AND o.state = 'running'
 ORDER BY j.id
 LIMIT @page_size::int;

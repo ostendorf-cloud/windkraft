@@ -85,6 +85,9 @@ type conn struct {
 	// accounts tells that the runner can use further accounts. It is set from the hello, before
 	// the connection is visible.
 	accounts bool
+	// reportsRepositories and repositories are the list of the runner, set like accounts.
+	reportsRepositories bool
+	repositories        []string
 	// accountsMu guards sentAccounts, the list of the last accounts frame.
 	accountsMu   sync.Mutex
 	sentAccounts []wire.AccountRef
@@ -266,6 +269,7 @@ func (c *conn) serve(ctx context.Context) {
 	c.disarm()
 	c.agentTypes = hello.AgentTypes
 	c.accounts = hello.Accounts
+	c.reportsRepositories, c.repositories = hello.ReportsRepositories, hello.Repositories
 
 	// Order of the first steps: store the hello, answer with the welcome, then
 	// become visible to the engine and let it decide.

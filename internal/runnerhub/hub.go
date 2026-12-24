@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"slices"
 	"sync"
 	"time"
 
@@ -220,7 +221,10 @@ func (h *Hub) Connected() []engine.ConnectedRunner {
 		if !c.ready.Load() {
 			continue
 		}
-		out = append(out, engine.ConnectedRunner{ID: id, AgentTypes: append([]string(nil), c.agentTypes...), Accounts: c.accounts})
+		out = append(out, engine.ConnectedRunner{
+			ID: id, AgentTypes: append([]string(nil), c.agentTypes...), Accounts: c.accounts,
+			ReportsRepositories: c.reportsRepositories, Repositories: slices.Clone(c.repositories),
+		})
 	}
 	return out
 }

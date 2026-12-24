@@ -96,3 +96,33 @@ func TestAProposedRoundIsAcceptedAndTakenBack(t *testing.T) {
 		return err == nil && n == 2
 	})
 }
+
+// The real runner reports its list, and the server gives it no run about another repository.
+func TestRoundOfOpinionsAboutARepositoryTheRunnerDoesNotAllow(t *testing.T) {
+	w := newWorld(t, 1)
+	w.stopRunner()
+	w.waitConnected(false)
+	w.repositories = []string{"example/docs"}
+	w.startRunner(w.token)
+	w.waitConnected(true)
+
+	task := post[gen.Task](w, "/tasks", map[string]any{"project_id": w.project.Id, "title": "Add a rate limit", "description": "Please.", "state": "backlog"}, http.StatusCreated)
+	path := "/tasks/" + task.Id.String() + "/opinions"
+	post[gen.OpinionRound](w, path, map[string]any{"models": []map[string]any{
+		{"provider": "claude", "model": "opus"}, {"provider": "claude", "model": "sonnet"},
+	}}, http.StatusCreated)
+
+	var round gen.OpinionRound
+	w.eventually("the round failed", func() bool {
+		round = get[gen.OpinionRoundList](w, path).Items[0]
+		return round.State != gen.OpinionRoundStateRunning
+	})
+	for _, o := range round.Opinions {
+		if o.LeftOut == nil || *o.LeftOut != gen.OpinionLeftOutRepositoryNotAllowed {
+			t.Errorf("opinion = %+v", o)
+		}
+	}
+	if n := w.starts(); n != 0 {
+		t.Errorf("the agent started %d times, want 0", n)
+	}
+}

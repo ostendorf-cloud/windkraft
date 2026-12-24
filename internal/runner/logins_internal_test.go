@@ -79,6 +79,21 @@ func TestTheRunnerAnnouncesThatItKnowsAccounts(t *testing.T) {
 	}
 }
 
+// Without a list the feature alone says that the runner serves every repository.
+func TestTheRunnerReportsItsListOfRepositories(t *testing.T) {
+	t.Parallel()
+	ws, err := workspace.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, list := range [][]string{nil, {"example", "example/shop"}} {
+		h := New(Options{Workspace: ws, Home: t.TempDir(), Policy: wire.Policy{Repositories: list}}).buildHello(context.Background())
+		if !slices.Contains(h.Features, wire.FeatureRepositories) || !slices.Equal(h.AllowedRepositories, list) {
+			t.Errorf("list %v: features %v, repositories %v", list, h.Features, h.AllowedRepositories)
+		}
+	}
+}
+
 func TestAWarningOfALoginDirectoryIsLoggedOnceUntilItChanges(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()

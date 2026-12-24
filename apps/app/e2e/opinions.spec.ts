@@ -238,6 +238,39 @@ test('long model names stay inside their rows at phone width, in German and dark
   expect(await dialog.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0)
 })
 
+for (const { locale, text } of [
+  { locale: 'en-US', text: 'No runner may work on this repository.' },
+  { locale: 'de-DE', text: 'Kein Runner darf an diesem Repository arbeiten.' },
+]) {
+  test(`a model left out by the repository list says so in ${locale} at phone width`, async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 800 })
+    await answer(page, [
+      round({
+        opinions: [
+          opinion(1),
+          opinion(2, {
+            state: 'left_out',
+            left_out: 'repository_not_allowed',
+            text: null,
+            detail: `No runner with an account for it may take a run about ${long}.`,
+          }),
+        ],
+      }),
+    ])
+    await page.goto(`/${locale}/tasks/${taskId(1)}`)
+    const models = page.getByTestId('task-opinions').getByTestId('opinion-models')
+    await expect(models).toContainText(text)
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    )
+    expect(overflow).toBe(0)
+    const rows = await models
+      .getByRole('listitem')
+      .evaluateAll((items) => items.map((item) => item.scrollWidth - item.clientWidth))
+    expect(rows.every((value) => value <= 0)).toBe(true)
+  })
+}
+
 test.describe('the setting', () => {
   // The settings page asks for a webhook, and there is none.
   test.use({ allowStatuses: [404] })

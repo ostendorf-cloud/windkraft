@@ -36,6 +36,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
 	rconfig "github.com/ostendorf-cloud/windkraft/internal/runner/config"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
@@ -169,6 +170,8 @@ type world struct {
 
 	// settle is how long the result file stays unchanged before the runner ends the agent.
 	settle time.Duration
+	// repositories is the list of allowed repositories of the runner. A test sets one and restarts it.
+	repositories []string
 
 	run *runnerProc
 
@@ -414,6 +417,7 @@ func (w *world) startRunner(token string) {
 		ConnectURL: "ws://" + w.addr + "/v1/runner/connect", Token: rconfig.Secret(token), Version: "0.0.1-e2e", Workspace: ws,
 		Adapters: []agent.Adapter{fakeAdapter{bin: w.fakeBin, agentType: w.program}},
 		AgentEnv: []string{"FAKE_AGENT_DIR"},
+		Policy:   wire.Policy{Repositories: w.repositories},
 		// The login of gh of the host never enters a test.
 		GitHubToken: func(context.Context) (string, error) { return ghLogin, nil },
 		Checker: &checks.Checker{

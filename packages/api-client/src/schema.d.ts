@@ -5338,9 +5338,12 @@ export interface components {
          *     reserve. `no_account`: no runner of the project has an account that may run it. `no_runner`: it
          *     waited for 2 hours. `runner_paused`: it waited for 2 hours, and only a paused runner has an account
          *     that could run it. `failed`: the run failed. `stopped`: a person stopped the run.
+         *     `repository_not_allowed`: an account may run it, and no runner that has one may take a run about the
+         *     repository of the project: it is not on the list of the runner, or the runner is older and does not
+         *     report its list.
          * @enum {string}
          */
-        OpinionLeftOut: "limit" | "no_account" | "no_runner" | "runner_paused" | "failed" | "stopped";
+        OpinionLeftOut: "limit" | "no_account" | "no_runner" | "runner_paused" | "failed" | "stopped" | "repository_not_allowed";
         /** @enum {string} */
         OpinionReactionKind: "agree" | "disagree" | "open";
         OpinionRoundRequest: {
@@ -7611,9 +7614,16 @@ export interface components {
             ready_check?: boolean;
             /**
              * @description What the runner can do beyond the protocol version. `accounts`: it can use further accounts of one
-             *     program, each with a login directory of its own.
+             *     program, each with a login directory of its own. `repositories`: it reports its list of repositories
+             *     in `allowed_repositories`.
              */
             features?: string[];
+            /**
+             * @description The repositories the runner serves, each `owner` or `owner/repository`. With the feature
+             *     `repositories` and without entries it serves every repository. Without that feature the list has
+             *     no meaning, and the runner gets no run of an opinion round.
+             */
+            allowed_repositories?: string[];
         };
         RunnerRunOffset: {
             /** Format: uuid */

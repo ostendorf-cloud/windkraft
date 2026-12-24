@@ -607,19 +607,21 @@ func (q *Queries) ListOpinionRoundsOfTask(ctx context.Context, arg ListOpinionRo
 }
 
 const listPendingOpinionJobs = `-- name: ListPendingOpinionJobs :many
-SELECT j.id, j.round_id, j.kind, j.number, j.choice, j.state, j.left_out, j.run_id, j.attempts, j.waiting_since, j.result, j.failure_detail, j.created_at, j.updated_at, o.task_id, t.project_id
+SELECT j.id, j.round_id, j.kind, j.number, j.choice, j.state, j.left_out, j.run_id, j.attempts, j.waiting_since, j.result, j.failure_detail, j.created_at, j.updated_at, o.task_id, t.project_id, p.repository_url
 FROM opinion_jobs j
 JOIN opinion_rounds o ON o.id = j.round_id
 JOIN tasks t ON t.id = o.task_id
+JOIN projects p ON p.id = t.project_id
 WHERE j.state = 'pending' AND o.state = 'running'
 ORDER BY j.id
 LIMIT $1::int
 `
 
 type ListPendingOpinionJobsRow struct {
-	OpinionJob OpinionJob
-	TaskID     uuid.UUID
-	ProjectID  uuid.UUID
+	OpinionJob    OpinionJob
+	TaskID        uuid.UUID
+	ProjectID     uuid.UUID
+	RepositoryUrl string
 }
 
 // The jobs that wait for a runner, oldest first, with the project of the task.
@@ -649,6 +651,7 @@ func (q *Queries) ListPendingOpinionJobs(ctx context.Context, pageSize int32) ([
 			&i.OpinionJob.UpdatedAt,
 			&i.TaskID,
 			&i.ProjectID,
+			&i.RepositoryUrl,
 		); err != nil {
 			return nil, err
 		}

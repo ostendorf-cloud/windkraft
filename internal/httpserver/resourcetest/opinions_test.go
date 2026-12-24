@@ -989,3 +989,152 @@ func TestTheStrongModelWritesSummaryAndRecommendation(t *testing.T) {
 		})
 	}
 }
+
+// wantNotListed checks that every model was left out because of the lists, and the round failed.
+func wantNotListed(e *opinionEnv) {
+	e.t.Helper()
+	got := e.round()
+	if got.State != gen.OpinionRoundStateFailed {
+		e.t.Fatalf("round = %+v", got)
+	}
+	for _, o := range got.Opinions {
+		if o.State != gen.OpinionRunStateLeftOut || o.LeftOut == nil || *o.LeftOut != gen.OpinionLeftOutRepositoryNotAllowed ||
+			o.Detail == nil || !strings.Contains(*o.Detail, "about example/shop.") {
+			e.t.Errorf("opinion = %+v", o)
+		}
+	}
+}
+
+func TestOpinionRunsFollowTheRepositoryListOfARunner(t *testing.T) {
+	t.Parallel()
+	t.Run("another repository is not on the list", func(t *testing.T) {
+		t.Parallel()
+		e := newOpinionEnv(t, 4)
+		e.hub.allow(e.runner, "trusted/x")
+		e.askModels("alpha", "beta")
+		e.runs(0)
+		wantNotListed(e)
+	})
+	t.Run("a runner of an earlier release", func(t *testing.T) {
+		t.Parallel()
+		e := newOpinionEnv(t, 4)
+		e.hub.reportsNoList(e.runner)
+		e.askModels("alpha", "beta")
+		e.runs(0)
+		wantNotListed(e)
+		// Its task runs are placed as before.
+		task := e.started(e.project.Id)
+		e.tick()
+		if got := e.hub.lastStart(t); got.TaskID != task.Id {
+			t.Errorf("start = %+v", got)
+		}
+	})
+	for name, list := range map[string][]string{
+		"no list":            nil,
+		"the owner":          {"Example"},
+		"the repository":     {"EXAMPLE/Shop"},
+		"one of the entries": {"trusted/x", "example/shop"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newOpinionEnv(t, 4)
+			e.hub.allow(e.runner, list...)
+			e.askModels("alpha", "beta")
+			e.runs(2)
+		})
+	}
+	t.Run("another runner that allows it takes every run", func(t *testing.T) {
+		t.Parallel()
+		e := newOpinionEnv(t, 4)
+		e.hub.allow(e.runner, "trusted/x")
+		other := e.runnerOf("r2", "personal", 4, true)
+		e.hub.allow(other, "example/shop")
+		e.opinions()
+		e.finishRun(e.runs(1)[0].RunID, summary(true))
+		for _, re := range e.runs(2) {
+			e.finishRun(re.RunID, reactions("agree", "disagree"))
+		}
+		e.runs(1)
+		if n := e.count("SELECT count(*) FROM sessions WHERE opinion_job_id IS NOT NULL AND runner_id = '" + e.runner.String() + "'"); n != 0 {
+			t.Errorf("%d runs of the round are on the runner that does not allow the repository", n)
+		}
+		if n := e.count("SELECT count(*) FROM sessions WHERE opinion_job_id IS NOT NULL"); n != 6 {
+			t.Errorf("%d sessions, want 6", n)
+		}
+	})
+	t.Run("the summary is left out at once", func(t *testing.T) {
+		t.Parallel()
+		e := newOpinionEnv(t, 4)
+		e.opinions()
+		e.hub.allow(e.runner, "trusted/x")
+		e.runs(0)
+		got := e.round()
+		if got.State != gen.OpinionRoundStateFailed || got.SummaryRuns[0].LeftOut == nil || *got.SummaryRuns[0].LeftOut != gen.OpinionLeftOutRepositoryNotAllowed {
+			t.Errorf("round = %+v", got)
+		}
+	})
+	t.Run("a provider no runner offers", func(t *testing.T) {
+		t.Parallel()
+		e := newOpinionEnv(t, 4)
+		e.hub.allow(e.runner, "trusted/x")
+		e.ask(map[string]any{"models": []map[string]any{{"provider": "codex"}, {"provider": "codex", "model": "x"}}})
+		e.runs(0)
+		if o := e.round().Opinions[0]; o.LeftOut == nil || *o.LeftOut != gen.OpinionLeftOutNoAccount {
+			t.Errorf("opinion = %+v", o)
+		}
+	})
+	t.Run("an allowed runner at a limit", func(t *testing.T) {
+		t.Parallel()
+		e := newOpinionEnv(t, 4)
+		other := e.runnerOf("r2", "personal", 4, true)
+		e.hub.allow(other, "trusted/x")
+		e.exec("INSERT INTO limit_pauses (account, agent_type, paused_until) VALUES ('personal', 'claude', $1)", e.clock.Now().Add(time.Hour))
+		e.askModels("alpha", "beta")
+		e.runs(0)
+		if o := e.round().Opinions[0]; o.LeftOut == nil || *o.LeftOut != gen.OpinionLeftOutLimit {
+			t.Errorf("opinion = %+v", o)
+		}
+	})
+	t.Run("an allowed runner that is paused is waited for", func(t *testing.T) {
+		t.Parallel()
+		e := newOpinionEnv(t, 4)
+		e.hub.allow(e.runner, "trusted/x")
+		paused := e.runnerOf("r2", "personal", 4, true)
+		e.switchRunner(paused, false)
+		e.askModels("alpha", "beta")
+		e.runs(0)
+		if got := e.round(); got.State != gen.OpinionRoundStateRunning || got.Opinions[0].State != gen.OpinionRunStatePending {
+			t.Fatalf("round = %+v", got)
+		}
+		e.clock.Advance(2*time.Hour + time.Minute)
+		e.runs(0)
+		if o := e.round().Opinions[0]; o.LeftOut == nil || *o.LeftOut != gen.OpinionLeftOutRunnerPaused {
+			t.Errorf("opinion = %+v", o)
+		}
+	})
+	t.Run("a paused runner that does not allow it is not waited for", func(t *testing.T) {
+		t.Parallel()
+		e := newOpinionEnv(t, 4)
+		e.switchRunner(e.runner, false)
+		e.hub.allow(e.runner, "trusted/x")
+		e.askModels("alpha", "beta")
+		e.runs(0)
+		wantNotListed(e)
+	})
+	t.Run("an allowed runner that is away is waited for", func(t *testing.T) {
+		t.Parallel()
+		e := newOpinionEnv(t, 4)
+		e.hub.allow(e.runner, "trusted/x")
+		away := e.runnerOf("r2", "personal", 4, false)
+		e.askModels("alpha", "beta")
+		e.runs(0)
+		if got := e.round(); got.State != gen.OpinionRoundStateRunning || got.Opinions[0].State != gen.OpinionRunStatePending {
+			t.Fatalf("round = %+v", got)
+		}
+		// It comes back with a list that does not allow the repository.
+		e.hub.connect(away)
+		e.hub.allow(away, "trusted/x")
+		e.runs(0)
+		wantNotListed(e)
+	})
+}

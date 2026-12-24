@@ -2900,6 +2900,7 @@
     "leftOut": {
       "limit": "Its accounts are at a limit.",
       "no_account": "No account can run it.",
+      "repository_not_allowed": "No runner may work on this repository.",
       "no_runner": "No runner took it in time.",
       "runner_paused": "The runner that could run it is paused.",
       "failed": "Its run failed.",

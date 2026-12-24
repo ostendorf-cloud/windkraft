@@ -42,6 +42,11 @@ type ConnectedRunner struct {
 	// Accounts tells that the runner can use further accounts of one program, each with a
 	// login directory of its own.
 	Accounts bool
+	// ReportsRepositories tells that the runner said which repositories it serves. A runner
+	// that did not gets no run of an opinion round.
+	ReportsRepositories bool
+	// Repositories is that list, "owner" or "owner/repository". Empty: every repository.
+	Repositories []string
 }
 
 // RunStart mirrors the frame RunnerStart of the API contract.
