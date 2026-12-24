@@ -41,6 +41,10 @@ const (
 	envClaudeTempDir = "CLAUDE_CODE_TMPDIR"
 )
 
+// boxTempDir is where a box shows the temporary folder of its run. The path is short, because
+// programs put unix sockets below it.
+const boxTempDir = "/tmp"
+
 type stopReason int32
 
 const (
@@ -1153,7 +1157,9 @@ func (r *Runner) launch(ctx context.Context, run *run, f *wire.Start, adapter ag
 		// The box of this start: its temporary folder, the signing socket in it
 		// and the renewed logins that are copied back while it runs.
 		started := *box
-		started.box.Write = append(slices.Clone(box.box.Write), tmp)
+		// The last mount of a path wins, so nothing else takes the place of the folder.
+		started.box.Mounts = append(slices.Clone(box.box.Mounts), boundary.Mount{Source: tmp, Target: boxTempDir, Writable: true})
+		prep.TempDir = boxTempDir
 		if box.signer != nil {
 			socket := filepath.Join(tmp, "sign")
 			stop, err := box.signer.Serve(ctx, socket)
@@ -1161,7 +1167,7 @@ func (r *Runner) launch(ctx context.Context, run *run, f *wire.Start, adapter ag
 				return outcome{}, nil, fmt.Errorf("serve the signing key: %w", err)
 			}
 			defer stop()
-			started.env = append(slices.Clone(box.env), "SSH_AUTH_SOCK="+socket)
+			started.env = append(slices.Clone(box.env), "SSH_AUTH_SOCK="+boxTempDir+"/sign")
 		}
 		inBox = &started
 		done := make(chan struct{})
@@ -1657,8 +1663,8 @@ func (r *Runner) pullRequestTitleProblem(ctx context.Context, repositoryURL stri
 const maxTempDirLen = 59
 
 func (r *Runner) warnLongTempDir() {
-	if runtime.GOOS == "windows" {
-		return // no agent starts there
+	if runtime.GOOS == "windows" || r.sandbox.Boxed() {
+		return // Windows starts no agent, and a box shows the folder under a short path
 	}
 	if dir, err := r.o.Workspace.TempDir(uuid.Nil); err == nil && len(dir) > maxTempDirLen {
 		r.log.Warn("the temporary folders of the runs have long paths, programs may fail to make a socket there: use a shorter work directory",

@@ -659,3 +659,29 @@ func TestAntigravityLoginInABox(t *testing.T) {
 		})
 	}
 }
+
+func TestABoxShowsTheTemporaryFolderOfItsRunAsTmp(t *testing.T) {
+	t.Parallel()
+	g, _ := boxedRig(t)
+	writable(t, g.ws.Root())
+	// A test of Go puts its whole name into the path of its folder: 85 bytes fit below /tmp, and not
+	// below the folder on the host.
+	name := strings.Repeat("s", 85)
+	start, fin := runOne(t, g, "mode=probe\ntmp=write\ntmpsocket="+name+"\n")
+	out := g.srv.output(start.RunID)
+	if fin.Result == nil {
+		t.Fatalf("finished = %+v %v\n%s", fin, deref(fin.Error), out)
+	}
+	for _, want := range []string{"tmpdir=/tmp", "claude-tmpdir=/tmp", "tmpsocket=/tmp/" + name} {
+		if !strings.Contains(out, want+"\r\n") {
+			t.Errorf("the output lacks %q:\n%s", want, out)
+		}
+	}
+	// The signing socket lies in the same folder.
+	if !strings.Contains(*fin.Result, "signed commit ok") {
+		t.Errorf("comment = %s", *fin.Result)
+	}
+	if _, err := os.Lstat(tempDirOf(g, start.RunID)); !os.IsNotExist(err) {
+		t.Errorf("the folder on the host is still there: %v", err)
+	}
+}

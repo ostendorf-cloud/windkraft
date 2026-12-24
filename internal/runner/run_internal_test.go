@@ -3,10 +3,12 @@
 package runner
 
 import (
+	"bytes"
 	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/boundary"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 )
@@ -217,5 +220,37 @@ func TestAnAcknowledgedTurnLeftOnDiskIsRemovedAtStart(t *testing.T) {
 	}
 	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the directory of the turn stays: %v", err)
+	}
+}
+
+// boxedHost is a host whose agents run in a box, without one being built.
+type boxedHost struct{ boundary.None }
+
+func (boxedHost) Boxed() bool { return true }
+
+func TestOnlyARunnerWithoutABoxWarnsOfLongTemporaryFolders(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("no agent starts on Windows")
+	}
+	for name, c := range map[string]struct {
+		box  boundary.Boundary
+		want int
+	}{
+		"box":    {boxedHost{}, 0},
+		"no box": {boundary.None{}, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ws, err := workspace.New(filepath.Join(t.TempDir(), strings.Repeat("w", maxTempDirLen)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var log bytes.Buffer
+			New(Options{Logger: slog.New(slog.NewTextHandler(&log, nil)), Workspace: ws, Boundary: c.box}).warnLongTempDir()
+			if n := strings.Count(log.String(), "long paths"); n != c.want {
+				t.Errorf("warned %d times, want %d:\n%s", n, c.want, log.String())
+			}
+		})
 	}
 }
