@@ -183,3 +183,43 @@ func TestAFailedRepositoryOfAnOpinionRunHoldsOffItsProject(t *testing.T) {
 		t.Errorf("%d runs started after the hold-off, want 2", n-before)
 	}
 }
+
+// refuseOnFirstStart refuses the repository while the tick that read no refusal
+// still starts runs.
+func (e *schedEnv) refuseOnFirstStart(runner uuid.UUID) {
+	e.hub.onStart = func() {
+		e.hub.onStart = nil
+		var run uuid.UUID
+		if err := e.pool.QueryRow(e.t.Context(), "SELECT id FROM runs WHERE state = 'starting'").Scan(&run); err != nil {
+			e.t.Fatal(err)
+		}
+		e.refuseRepository(runner, run)
+	}
+}
+
+func TestARepositoryRefusalDuringATickStartsNoSecondRun(t *testing.T) {
+	t.Parallel()
+	t.Run("task runs", func(t *testing.T) {
+		t.Parallel()
+		e := newSchedEnv(t)
+		project := e.project("shop", e.workflow("flow", "build").Id)
+		runner := e.runnerOf("r1", "a", 4, true)
+		e.started(project.Id)
+		e.started(project.Id)
+		e.refuseOnFirstStart(runner)
+		e.tickOnly()
+		if n := len(e.allStarts()); n != 1 {
+			t.Errorf("runs started = %d, want only the refused one", n)
+		}
+	})
+	t.Run("opinion runs", func(t *testing.T) {
+		t.Parallel()
+		e := newOpinionEnv(t, 4)
+		e.askModels("alpha", "beta")
+		e.refuseOnFirstStart(e.runner)
+		e.tickOnly()
+		if n := len(e.allStarts()); n != 1 {
+			t.Errorf("runs started = %d, want only the refused one", n)
+		}
+	})
+}
