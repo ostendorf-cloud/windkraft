@@ -529,3 +529,101 @@ func TestATurnAsksSeveralModelsOnlyThroughAProposal(t *testing.T) {
 		t.Fatalf("proposals = %+v", entries)
 	}
 }
+
+// move is the action of a turn that sets or, with nil, clears the target.
+func move(release any, reason string, ids ...uuid.UUID) map[string]any {
+	return map[string]any{
+		"operation": "setTargetRelease", "reason": reason,
+		"body": map[string]any{"task_ids": ids, "target_release": release},
+	}
+}
+
+func (e *conversationEnv) planned(title string) gen.Task {
+	e.t.Helper()
+	return decode[gen.Task](e.t, e.do(http.MethodPost, "/tasks", map[string]any{
+		"project_id": e.project.Id, "title": title, "state": "backlog", "target_release": "1.0.0",
+	}), http.StatusCreated)
+}
+
+func (e *conversationEnv) finished(id uuid.UUID) {
+	e.exec("UPDATE tasks SET state = 'done', step_key = NULL, step_status = NULL, state_changed_at = $2 WHERE id = $1", id, e.clock.Now())
+}
+
+func TestAHeldReleaseIsPlannedAgainAfterItsPublication(t *testing.T) {
+	t.Parallel()
+	e := newConversationEnv(t)
+	ready, held := e.planned("Ready"), e.planned("Held back")
+	e.finished(ready.Id)
+	project := "Project " + e.project.Id.String() + ": "
+
+	e.later(25 * time.Hour)
+	e.tick()
+	e.later(61 * time.Second)
+	start := e.turn()
+	if !strings.Contains(start.Brief, project+"One task holds release 1.0.0") {
+		t.Fatalf("brief:\n%s", start.Brief)
+	}
+	e.finish(start, done(map[string]any{"actions": []any{move(nil, "Not reviewed, next follows.", held.Id)}}))
+	e.expectRelease("taken out", held.Id, "", "")
+
+	// The rest of the release is complete now, which wakes a turn.
+	e.later(61 * time.Second)
+	e.tick()
+	e.later(61 * time.Second)
+	start = e.turn()
+	if !strings.Contains(start.Brief, project+"Every task planned for release 1.0.0") {
+		t.Fatalf("brief:\n%s", start.Brief)
+	}
+	e.quiet(start)
+
+	e.publish(e.project.Id, "1.0.0", nil)
+	e.noTurn()
+	e.later(61 * time.Second)
+	start = e.turn()
+	for _, want := range []string{project + "Version 1.0.0 of shop is published.", "Held back (task " + held.Id.String() + ")", "Not reviewed, next follows."} {
+		if !strings.Contains(start.Brief, want) {
+			t.Errorf("the brief lacks %q:\n%s", want, start.Brief)
+		}
+	}
+	e.finish(start, done(map[string]any{"actions": []any{move("next", "1.0.0 is published.", held.Id)}}))
+	e.expectRelease("planned again", held.Id, "next", "")
+}
+
+func TestOnlyWhatTheOrchestratorTookOutIsPlannedAgain(t *testing.T) {
+	t.Parallel()
+	e := newConversationEnv(t)
+	mine, theirs := e.planned("Mine"), e.planned("Theirs")
+	again, finished := e.planned("Planned again"), e.planned("Finished")
+	_, start := e.decide("Take these out of 1.0.0.")
+	e.finish(start, done(map[string]any{"actions": []any{move(nil, "Too late.", mine.Id, again.Id, finished.Id)}}))
+	e.target("", theirs.Id)
+	e.target("2.0.0", again.Id)
+	e.finished(finished.Id)
+
+	e.publish(e.project.Id, "1.0.0", nil)
+	e.publish(e.project.Id, "1.0.0", nil)
+	if n := e.events("kind = 'release_published'"); n != 1 {
+		t.Fatalf("%d release_published events, want 1", n)
+	}
+	e.later(61 * time.Second)
+	start = e.turn()
+	_, input, _ := strings.Cut(start.Brief, "\nNew:\n")
+	if !strings.Contains(input, "Mine (task "+mine.Id.String()) {
+		t.Errorf("the brief lacks the task to plan again:\n%s", input)
+	}
+	for _, task := range []gen.Task{theirs, again, finished} {
+		if strings.Contains(input, task.Id.String()) {
+			t.Errorf("the brief names %q:\n%s", task.Title, input)
+		}
+	}
+}
+
+func TestAPublicationWakesNobodyWhileTheOrchestratorIsOff(t *testing.T) {
+	t.Parallel()
+	e := newConversationEnv(t)
+	e.mode("off")
+	e.publish(e.project.Id, "1.0.0", nil)
+	if n := e.events("kind = 'release_published'"); n != 0 {
+		t.Errorf("%d events", n)
+	}
+}

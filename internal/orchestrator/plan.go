@@ -76,6 +76,10 @@ func eventLine(e event) string {
 		return "The time you set is reached: " + detail
 	case engine.WakeFallback:
 		return "Items wait with you for more than 30 minutes without an action. Look at GET /v1/inbox."
+	case engine.WakeReleaseDone, engine.WakeReleaseHeld, engine.WakeReleasePublished:
+		if e.ProjectID != nil {
+			return "Project " + e.ProjectID.String() + ": " + detail
+		}
 	case engine.WakeRoundEnded:
 		return "A round of opinions ended: " + task
 	case engine.WakePersonDecided:
@@ -84,6 +88,17 @@ func eventLine(e event) string {
 		}
 	}
 	return detail
+}
+
+// restOf names where all of a cut line of an event can be read.
+func restOf(e event) string {
+	switch {
+	case e.EntryID != nil:
+		return "GET /v1/orchestrator/log, entry " + e.EntryID.String()
+	case e.ProjectID != nil && e.Release != nil:
+		return "GET /v1/projects/" + e.ProjectID.String() + "/releases/" + *e.Release
+	}
+	return "GET /v1/orchestrator/messages"
 }
 
 func newInput(rows []event) []brief.NewInput {
@@ -101,11 +116,7 @@ func newInput(rows []event) []brief.NewInput {
 			}
 		default:
 			in.Text = eventLine(e)
-			if e.EntryID != nil {
-				in.Rest = "GET /v1/orchestrator/log, entry " + e.EntryID.String()
-			} else {
-				in.Rest = "GET /v1/orchestrator/messages"
-			}
+			in.Rest = restOf(e)
 		}
 		out = append(out, in)
 	}

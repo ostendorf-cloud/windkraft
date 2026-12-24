@@ -10,7 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/go-cmp/cmp"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/page"
@@ -445,5 +447,116 @@ func TestListAllReleasesWithEqualAndLongNames(t *testing.T) {
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
 		t.Errorf("releases = %q, want %q", got, want)
+	}
+}
+
+// moves lists the stored moves of a task, oldest first, as "from>to by reason".
+func (e *env) moves(id uuid.UUID) []string {
+	e.t.Helper()
+	rows, err := e.pool.Query(e.t.Context(), `SELECT concat(COALESCE(from_release, '-'), '>', COALESCE(to_release, '-'),
+		' ', CASE WHEN by_orchestrator THEN 'orchestrator' WHEN user_id IS NOT NULL THEN 'person' END,
+		' ', COALESCE(reason, '-'))
+		FROM task_release_moves WHERE task_id = $1 ORDER BY write_order`, id)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	out, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return out
+}
+
+func TestEveryMoveBetweenReleasesIsStored(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	_, project := e.taskFlow()
+	token := e.orchestratorToken()
+	task := decode[gen.Task](t, e.do(http.MethodPost, "/tasks",
+		map[string]any{"project_id": project.Id, "title": "planned", "state": "backlog", "target_release": "1.0.0"}), http.StatusCreated)
+	if got := e.moves(task.Id); len(got) != 0 {
+		t.Fatalf("a task created with a target has moves: %q", got)
+	}
+
+	e.target("next", task.Id)
+	e.target("next", task.Id) // The same target again is no move.
+	decode[gen.TargetReleaseResult](t, e.asToken(token, http.MethodPost, "/tasks/target-release", "Too large for it.",
+		map[string]any{"task_ids": []uuid.UUID{task.Id}, "target_release": nil}), http.StatusOK)
+	decode[gen.OrchestratorLogEntry](t, e.decide(e.newest().Id, "take-back", nil), http.StatusOK)
+
+	want := []string{
+		"1.0.0>next person -",
+		"next>- orchestrator Too large for it.",
+		"->next person -",
+	}
+	if diff := cmp.Diff(want, e.moves(task.Id)); diff != "" {
+		t.Errorf("moves (-want +got):\n%s", diff)
+	}
+}
+
+// movedOut returns the tasks a release lists as taken out of it.
+func movedOut(r gen.ReleaseDetail) []uuid.UUID {
+	out := []uuid.UUID{}
+	for _, m := range r.MovedOut {
+		out = append(out, m.Task.Id)
+	}
+	return out
+}
+
+func TestAReleaseListsWhatWasMovedOut(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	_, project := e.taskFlow()
+	token := e.orchestratorToken()
+	planned := func() uuid.UUID {
+		id := e.task(project.Id, "backlog", "")
+		e.exec("UPDATE tasks SET target_release = '1.0.0' WHERE id = $1", id)
+		return id
+	}
+	out, back, canceled, contained, twice := planned(), planned(), planned(), planned(), planned()
+
+	e.target("2.0.0", twice)
+	e.target("", out, back, canceled, contained)
+	e.target("1.0.0", back)
+	e.exec("UPDATE tasks SET state = 'canceled' WHERE id = $1", canceled)
+	e.exec("UPDATE tasks SET released_in = '1.0.0' WHERE id = $1", contained)
+	// Back and out again, this time by the orchestrator: only this move counts.
+	e.target("1.0.0", twice)
+	decode[gen.TargetReleaseResult](t, e.asToken(token, http.MethodPost, "/tasks/target-release", "Not reviewed yet.",
+		map[string]any{"task_ids": []uuid.UUID{twice}, "target_release": "1.1.0"}), http.StatusOK)
+
+	got := e.release(project.Id, "1.0.0")
+	if diff := cmp.Diff([]uuid.UUID{twice, out}, movedOut(got)); diff != "" {
+		t.Fatalf("moved_out (-want +got):\n%s", diff)
+	}
+	newest, older := got.MovedOut[0], got.MovedOut[1]
+	if !newest.MovedBy.ByOrchestrator || newest.MovedBy.User != nil || newest.Reason == nil || *newest.Reason != "Not reviewed yet." ||
+		newest.Task.TargetRelease == nil || *newest.Task.TargetRelease != "1.1.0" {
+		t.Errorf("the newest move = %+v", newest)
+	}
+	if older.MovedBy.ByOrchestrator || older.MovedBy.User == nil || older.Reason != nil || older.Task.TargetRelease != nil {
+		t.Errorf("the move of a person = %+v", older)
+	}
+}
+
+func TestAPublicationKeepsTheMovesWithTheirRelease(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	_, project := e.taskFlow()
+	id := e.task(project.Id, "backlog", "")
+	e.target("next", id)
+	e.target("", id)
+	if got := movedOut(e.release(project.Id, "next")); len(got) != 1 {
+		t.Fatalf("moved out of next = %v", got)
+	}
+
+	if got := movedOut(e.publish(project.Id, "1.0.0", nil)); !cmp.Equal(got, []uuid.UUID{id}) {
+		t.Errorf("moved out of the version = %v", got)
+	}
+	if got := movedOut(e.release(project.Id, "next")); len(got) != 0 {
+		t.Errorf("moved out of next after the publication = %v", got)
+	}
+	if diff := cmp.Diff([]string{"->1.0.0 person -", "1.0.0>- person -"}, e.moves(id)); diff != "" {
+		t.Errorf("moves (-want +got):\n%s", diff)
 	}
 }

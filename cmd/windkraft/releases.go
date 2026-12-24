@@ -138,6 +138,7 @@ func (a *app) releasesShow() *cobra.Command {
 		Use:   "show <next|version>",
 		Short: "Show what is done and what is missing for a release",
 		Long: "Shows the tasks of a release by group: done, late, running, waiting and not started. Canceled tasks do not count.\n" +
+			"Moved out lists the tasks that were taken out of the release, with their target now, who moved them and why.\n" +
 			"In a published release everything outside done needs a decision: move it with `tasks target` or take it out with `tasks target --clear`.\n" +
 			"Each group shows its first 50 tasks. " + releaseNote,
 		Example: "  windkraft releases show --project shop-api next\n  windkraft releases show --project shop-api 0.9.0 -o json",
@@ -197,7 +198,29 @@ func (a *app) printRelease(r gen.ReleaseDetail) error {
 			_, _ = fmt.Fprintf(a.stdout, "showing %d of %d; `tasks list --release %s` lists more\n", len(g.tasks), g.count, r.Release)
 		}
 	}
-	return nil
+	return a.printMovedOut(r.MovedOut)
+}
+
+// printMovedOut lists what was taken out of a release.
+func (a *app) printMovedOut(moved []gen.MovedOutTask) error {
+	if len(moved) == 0 {
+		return nil
+	}
+	_, _ = fmt.Fprintf(a.stdout, "\nMoved out (%d)\n", len(moved))
+	w := a.table()
+	for _, m := range moved {
+		by := "orchestrator"
+		if !m.MovedBy.ByOrchestrator && m.MovedBy.User != nil {
+			by = oneLine(m.MovedBy.User.GithubLogin)
+		}
+		reason := "no reason recorded"
+		if m.Reason != nil {
+			reason = oneLine(*m.Reason)
+		}
+		_, _ = fmt.Fprintf(w, "#%d\t%s\t%s\t%s\t%s\n",
+			m.Task.Number, releaseText(m.Task.TargetRelease, m.Task.ReleasedIn), by, taskTitle(m.Task), reason)
+	}
+	return w.Flush()
 }
 
 // releaseText is the release of a task on one line: the version that contains

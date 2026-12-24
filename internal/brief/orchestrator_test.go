@@ -302,3 +302,31 @@ func TestTheBriefOfASessionStaysInsideItsLimits(t *testing.T) {
 		t.Error("a character was cut apart")
 	}
 }
+
+func TestTheStrongModelAndASessionHearAboutReleases(t *testing.T) {
+	t.Parallel()
+	in := brief.OrchestratorInput{Now: at}
+	decide, _, err := brief.BuildDecide(in, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := brief.BuildExternal(in, brief.ExternalTurn{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	small, _, ok, err := brief.BuildSortStage(in, true)
+	if err != nil || !ok {
+		t.Fatalf("ok = %v, err = %v", ok, err)
+	}
+	for name, out := range map[string]string{"decide": decide, "session": session} {
+		if !strings.Contains(out, "# Releases\n") || !strings.Contains(out, "stage first, then production") {
+			t.Errorf("%s lacks the release section", name)
+		}
+		if strings.Contains(out, "only noted in your notes") {
+			t.Errorf("%s still says that a release is only noted", name)
+		}
+	}
+	if strings.Contains(small, "# Releases") {
+		t.Error("the small model has the release section")
+	}
+}

@@ -50,6 +50,11 @@ func TestReleaseTools(t *testing.T) {
 		t.Errorf("releases of one project: %s: %s", got, text(res))
 	}
 
+	res = callTool(t, cs, "release_show", map[string]any{"project": "shop", "release": "0.9.0"})
+	if res.IsError || !strings.Contains(text(res), `"moved_out"`) || !strings.Contains(text(res), `"too large"`) {
+		t.Errorf("release_show: %s", text(res))
+	}
+
 	list, err := cs.ListTools(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)

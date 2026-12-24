@@ -160,6 +160,11 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 		reply(200, gen.ProjectReleaseList{Items: []gen.ProjectRelease{{ProjectId: projectID, ProjectName: "shop", Release: "next"}}})
 	case strings.HasPrefix(p, "/v1/projects/") && strings.HasSuffix(p, "/releases"):
 		reply(200, gen.ReleaseList{Items: []gen.Release{{Release: "0.9.0"}}})
+	case strings.HasPrefix(p, "/v1/projects/") && strings.HasSuffix(p, "/releases/0.9.0"):
+		why := "too large"
+		reply(200, gen.ReleaseDetail{Release: "0.9.0", MovedOut: []gen.MovedOutTask{
+			{Task: gen.TaskSummary{Number: 8, Title: "Moved on"}, MovedAt: at, MovedBy: gen.TaskHoldAuthor{ByOrchestrator: true}, Reason: &why},
+		}})
 	case p == "/v1/inbox/done":
 		reply(200, gen.InboxDoneList{Total: 4, Items: []gen.InboxDoneItem{{Task: gen.TaskSummary{Number: 40, Title: "Done one"}, ProjectName: "shop", DoneAt: at}}})
 	case p == "/v1/tasks/similar":

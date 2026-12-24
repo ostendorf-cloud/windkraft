@@ -4479,6 +4479,20 @@ type MergeHold struct {
 	Since            time.Time           `json:"since"`
 }
 
+// MovedOutTask defines model for MovedOutTask.
+type MovedOutTask struct {
+	MovedAt time.Time `json:"moved_at"`
+
+	// MovedBy Who holds or moved the task, a person or the orchestrator.
+	MovedBy TaskHoldAuthor `json:"moved_by"`
+
+	// Reason Why it was moved. Only a move of the orchestrator has one.
+	Reason *string `json:"reason,omitempty"`
+
+	// Task The task as it is now, with its target release of now.
+	Task TaskSummary `json:"task"`
+}
+
 // NewTask defines model for NewTask.
 type NewTask struct {
 	// BlockedBy Numbers of tasks the new task depends on. The number of the current task is allowed.
@@ -6178,8 +6192,11 @@ type ReleaseDetail struct {
 	Counts ReleaseCounts `json:"counts"`
 
 	// Groups The first 50 tasks of each group, by priority.
-	Groups      ReleaseGroups `json:"groups"`
-	PublishedAt *time.Time    `json:"published_at"`
+	Groups ReleaseGroups `json:"groups"`
+
+	// MovedOut The newest move of each task that was taken out of this release, newest first.
+	MovedOut    []MovedOutTask `json:"moved_out"`
+	PublishedAt *time.Time     `json:"published_at"`
 
 	// Release `next`, or a version `X.Y.Z`.
 	//
@@ -8215,13 +8232,13 @@ type TaskDependencyIds = []openapi_types.UUID
 type TaskHold struct {
 	CreatedAt time.Time `json:"created_at"`
 
-	// HeldBy Who holds the task, a person or the orchestrator.
+	// HeldBy Who holds or moved the task, a person or the orchestrator.
 	HeldBy    TaskHoldAuthor `json:"held_by"`
 	Reason    string         `json:"reason"`
 	UntilTask *TaskHoldUntil `json:"until_task"`
 }
 
-// TaskHoldAuthor Who holds the task, a person or the orchestrator.
+// TaskHoldAuthor Who holds or moved the task, a person or the orchestrator.
 type TaskHoldAuthor struct {
 	ByOrchestrator bool  `json:"by_orchestrator"`
 	User           *User `json:"user,omitempty"`

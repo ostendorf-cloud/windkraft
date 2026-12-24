@@ -140,6 +140,101 @@ func (q *Queries) InsertProjectRelease(ctx context.Context, arg InsertProjectRel
 	return err
 }
 
+const insertReleaseMoves = `-- name: InsertReleaseMoves :exec
+INSERT INTO task_release_moves (task_id, from_release, to_release, user_id, by_orchestrator, reason)
+SELECT id, target_release, $1::text, $2::uuid,
+       $3::boolean, $4::text
+FROM tasks
+WHERE id = ANY($5::uuid[]) AND target_release IS DISTINCT FROM $1::text
+ORDER BY id
+`
+
+type InsertReleaseMovesParams struct {
+	TargetRelease  *string
+	UserID         *uuid.UUID
+	ByOrchestrator bool
+	Reason         *string
+	TaskIds        []uuid.UUID
+}
+
+// One row for each task whose target really changes. It runs before the update,
+// while the tasks are locked.
+func (q *Queries) InsertReleaseMoves(ctx context.Context, arg InsertReleaseMovesParams) error {
+	_, err := q.db.Exec(ctx, insertReleaseMoves,
+		arg.TargetRelease,
+		arg.UserID,
+		arg.ByOrchestrator,
+		arg.Reason,
+		arg.TaskIds,
+	)
+	return err
+}
+
+const listMovedOut = `-- name: ListMovedOut :many
+SELECT m.task_id, m.created_at, m.user_id, m.by_orchestrator, m.reason,
+       u.github_login, u.name AS user_name, u.avatar_url
+FROM (
+    SELECT DISTINCT ON (x.task_id) x.task_id, x.write_order, x.created_at, x.user_id, x.by_orchestrator, x.reason
+    FROM task_release_moves x
+    JOIN tasks t ON t.id = x.task_id
+    WHERE t.project_id = $1 AND x.from_release = $2::text
+      AND t.state <> 'canceled'
+      AND t.target_release IS DISTINCT FROM $2::text
+      AND t.released_in IS DISTINCT FROM $2::text
+    ORDER BY x.task_id, x.write_order DESC
+) m
+LEFT JOIN users u ON u.id = m.user_id
+ORDER BY m.write_order DESC
+LIMIT 50
+`
+
+type ListMovedOutParams struct {
+	ProjectID uuid.UUID
+	Release   string
+}
+
+type ListMovedOutRow struct {
+	TaskID         uuid.UUID
+	CreatedAt      time.Time
+	UserID         *uuid.UUID
+	ByOrchestrator bool
+	Reason         *string
+	GithubLogin    *string
+	UserName       *string
+	AvatarUrl      *string
+}
+
+// The newest move of each task away from the release, unless the task is
+// canceled, planned for it again or contained in it.
+func (q *Queries) ListMovedOut(ctx context.Context, arg ListMovedOutParams) ([]ListMovedOutRow, error) {
+	rows, err := q.db.Query(ctx, listMovedOut, arg.ProjectID, arg.Release)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMovedOutRow{}
+	for rows.Next() {
+		var i ListMovedOutRow
+		if err := rows.Scan(
+			&i.TaskID,
+			&i.CreatedAt,
+			&i.UserID,
+			&i.ByOrchestrator,
+			&i.Reason,
+			&i.GithubLogin,
+			&i.UserName,
+			&i.AvatarUrl,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPublishedReleases = `-- name: ListPublishedReleases :many
 SELECT version, published_at FROM project_releases WHERE project_id = $1
 `
@@ -237,6 +332,61 @@ func (q *Queries) ListTasksByIDs(ctx context.Context, taskIds []uuid.UUID) ([]Ta
 			&i.PersonReason,
 			&i.NoReactionSince,
 			&i.AttentionLevel,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTasksToPlanAgain = `-- name: ListTasksToPlanAgain :many
+SELECT t.id, t.number, t.title, m.reason
+FROM tasks t
+JOIN LATERAL (
+    SELECT x.from_release, x.to_release, x.by_orchestrator, x.reason
+    FROM task_release_moves x
+    WHERE x.task_id = t.id
+    ORDER BY x.write_order DESC
+    LIMIT 1
+) m ON true
+WHERE t.project_id = $1 AND t.target_release IS NULL AND t.state NOT IN ('done', 'canceled')
+  AND m.by_orchestrator AND m.from_release = $2::text AND m.to_release IS NULL
+ORDER BY t.number
+LIMIT 50
+`
+
+type ListTasksToPlanAgainParams struct {
+	ProjectID uuid.UUID
+	Version   string
+}
+
+type ListTasksToPlanAgainRow struct {
+	ID     uuid.UUID
+	Number int64
+	Title  string
+	Reason *string
+}
+
+// What the orchestrator took out of a version and nobody planned again: the
+// newest move of the task is its own, from this version to no release.
+func (q *Queries) ListTasksToPlanAgain(ctx context.Context, arg ListTasksToPlanAgainParams) ([]ListTasksToPlanAgainRow, error) {
+	rows, err := q.db.Query(ctx, listTasksToPlanAgain, arg.ProjectID, arg.Version)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTasksToPlanAgainRow{}
+	for rows.Next() {
+		var i ListTasksToPlanAgainRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Number,
+			&i.Title,
+			&i.Reason,
 		); err != nil {
 			return nil, err
 		}
@@ -454,6 +604,27 @@ func (q *Queries) ReleaseTasks(ctx context.Context, arg ReleaseTasksParams) ([]R
 		return nil, err
 	}
 	return items, nil
+}
+
+const renameNextInReleaseMoves = `-- name: RenameNextInReleaseMoves :exec
+UPDATE task_release_moves m
+SET from_release = CASE WHEN m.from_release = 'next' THEN $1::text ELSE m.from_release END,
+    to_release   = CASE WHEN m.to_release = 'next' THEN $1::text ELSE m.to_release END,
+    updated_at   = now()
+FROM tasks t
+WHERE t.id = m.task_id AND t.project_id = $2
+  AND (m.from_release = 'next' OR m.to_release = 'next')
+`
+
+type RenameNextInReleaseMovesParams struct {
+	Version   string
+	ProjectID uuid.UUID
+}
+
+// "next" became a version: the moves stay with the release they belong to.
+func (q *Queries) RenameNextInReleaseMoves(ctx context.Context, arg RenameNextInReleaseMovesParams) error {
+	_, err := q.db.Exec(ctx, renameNextInReleaseMoves, arg.Version, arg.ProjectID)
+	return err
 }
 
 const setTargetRelease = `-- name: SetTargetRelease :exec

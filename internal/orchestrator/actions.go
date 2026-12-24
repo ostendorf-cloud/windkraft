@@ -383,8 +383,13 @@ func (g *Gate) planRelease(ctx context.Context, tx *engine.Tx, a Action) (plan, 
 	if len(ids) == 1 {
 		target = &ids[0]
 	}
+	var reason *string
+	if a.Reason != "" {
+		reason = &a.Reason
+	}
 	return plan{key: gen.KeyTasks, taskID: target, before: before, perform: func(ctx context.Context, tx *engine.Tx, _ engine.Actor) (performed, error) {
-		items, err := task.SetRelease(ctx, tx, ids, body.TargetRelease)
+		// The move is the orchestrator's, also when a person accepted the proposal.
+		items, err := task.SetRelease(ctx, tx, engine.Orchestrator(), ids, body.TargetRelease, reason)
 		if err != nil {
 			return performed{}, err
 		}

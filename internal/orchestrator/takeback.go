@@ -348,7 +348,7 @@ func restoreFields(ctx context.Context, tx *engine.Tx, l sqlcgen.OrchestratorLog
 	return nil, err
 }
 
-func restoreReleases(ctx context.Context, tx *engine.Tx, l sqlcgen.OrchestratorLog, _ takeBackRequest) (map[string]any, error) {
+func restoreReleases(ctx context.Context, tx *engine.Tx, l sqlcgen.OrchestratorLog, r takeBackRequest) (map[string]any, error) {
 	before, err := decode[releaseValues](l.Before)
 	if err != nil {
 		return nil, err
@@ -373,7 +373,7 @@ func restoreReleases(ctx context.Context, tx *engine.Tx, l sqlcgen.OrchestratorL
 		return nil, errChanged
 	}
 	for _, t := range before.Tasks {
-		if _, err := task.SetRelease(ctx, tx, []uuid.UUID{t.ID}, t.TargetRelease); err != nil {
+		if _, err := task.SetRelease(ctx, tx, engine.Person(&r.person), []uuid.UUID{t.ID}, t.TargetRelease, nil); err != nil {
 			return nil, err
 		}
 	}

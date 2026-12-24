@@ -33,6 +33,8 @@ const (
 	WakeFallback      = "fallback"
 	// WakeRoundEnded: a round of opinions the orchestrator asked for ended.
 	WakeRoundEnded = "round_ended"
+	// WakeReleasePublished: a version was published for the first time.
+	WakeReleasePublished = "release_published"
 )
 
 // WakeWindow is how long a change of a task waits, so that what follows it goes
