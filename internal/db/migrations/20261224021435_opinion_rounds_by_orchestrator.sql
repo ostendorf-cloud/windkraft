@@ -21,10 +21,16 @@ ALTER TABLE opinion_jobs
 ALTER TABLE opinion_jobs VALIDATE CONSTRAINT opinion_jobs_state_check;
 
 -- +goose Down
--- The rounds of the orchestrator go with their jobs, sessions and runs: without
--- it they have no origin.
+-- The rounds of the orchestrator go with their jobs, sessions and runs, and with
+-- what those runs left: without the column they have no origin.
 UPDATE opinion_jobs SET run_id = NULL
 WHERE round_id IN (SELECT id FROM opinion_rounds WHERE by_orchestrator);
+DELETE FROM caught_secrets WHERE run_id IN (
+    SELECT r.id FROM runs r
+    JOIN sessions s ON s.id = r.session_id
+    JOIN opinion_jobs j ON j.id = s.opinion_job_id
+    JOIN opinion_rounds o ON o.id = j.round_id
+    WHERE o.by_orchestrator);
 DELETE FROM usage_events WHERE run_id IN (
     SELECT r.id FROM runs r
     JOIN sessions s ON s.id = r.session_id

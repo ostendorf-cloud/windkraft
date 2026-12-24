@@ -51,6 +51,11 @@ func TestOpinionOrchestratorMigration(t *testing.T) {
 	exec(`INSERT INTO runs (session_id, attempt, state, ended_at) SELECT id, 1, 'stopped', now() FROM sessions`)
 	exec(`UPDATE opinion_jobs j SET run_id = r.id FROM runs r JOIN sessions s ON s.id = r.session_id WHERE s.opinion_job_id = j.id`)
 
+	// Each run caught a secret, which points at it.
+	exec(`INSERT INTO caught_secrets (source, name, runner_id, run_id, caught_at)
+		SELECT 'pattern', o.subject, s.runner_id, r.id, now() FROM runs r JOIN sessions s ON s.id = r.session_id
+		JOIN opinion_jobs j ON j.id = s.opinion_job_id JOIN opinion_rounds o ON o.id = j.round_id`)
+
 	for name, q := range map[string]string{
 		"both origins": `INSERT INTO opinion_rounds (task_id, requested_by_user_id, by_orchestrator, subject, state)
 			SELECT t.id, u.id, true, 's', 'done' FROM tasks t, users u`,
@@ -66,8 +71,9 @@ func TestOpinionOrchestratorMigration(t *testing.T) {
 	}
 	var got string
 	if err := conn.QueryRowContext(ctx, `SELECT string_agg(o.subject || ' ' || o.state || ' ' || j.state, ',') ||
-		' ' || (SELECT count(*) FROM sessions) || ' ' || (SELECT count(*) FROM runs)
-		FROM opinion_rounds o JOIN opinion_jobs j ON j.round_id = o.id`).Scan(&got); err != nil || got != "person failed failed 1 1" {
+		' ' || (SELECT count(*) FROM sessions) || ' ' || (SELECT count(*) FROM runs) || ' ' ||
+		(SELECT string_agg(name, ',') FROM caught_secrets)
+		FROM opinion_rounds o JOIN opinion_jobs j ON j.round_id = o.id`).Scan(&got); err != nil || got != "person failed failed 1 1 person" {
 		t.Errorf("after down = %q, %v", got, err)
 	}
 	if _, err := provider.UpTo(ctx, version); err != nil {
