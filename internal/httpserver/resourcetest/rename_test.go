@@ -32,6 +32,8 @@ const namingRows = `SELECT
 	(SELECT count(*) FROM runner_capacities WHERE account = $1) +
 	(SELECT count(*) FROM workflows WHERE run_settings::text LIKE '%"account": "' || $1 || '"%') +
 	(SELECT count(*) FROM settings WHERE default_run ->> 'account' = $1) +
+	(SELECT count(*) FROM settings, jsonb_array_elements(opinion_runs) c WHERE c ->> 'account' = $1) +
+	(SELECT count(*) FROM opinion_jobs WHERE choice ->> 'account' = $1) +
 	(SELECT count(*) FROM settings WHERE initiative_run ->> 'account' = $1)`
 
 func (e *env) countRows(sql string, args ...any) int {

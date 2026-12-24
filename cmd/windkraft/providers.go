@@ -23,7 +23,7 @@ func (a *app) providersCommand() *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE:  helpRun,
 	}
-	providers.AddCommand(a.providersList(), a.providersAdd(), a.providersEdit(), a.providersRemove(), a.providersAttach(), a.providersDetach(), a.providersDefault())
+	providers.AddCommand(a.providersList(), a.providersAdd(), a.providersEdit(), a.providersRemove(), a.providersAttach(), a.providersDetach(), a.providersDefault(), a.providersOpinions())
 	return providers
 }
 

@@ -236,6 +236,21 @@ export function useTaskQuery(id: MaybeRefOrGetter<string | null>) {
   })
 }
 
+/** The rounds of opinions on a task, newest first. A change of the task reads them again. */
+export function useOpinionRoundsQuery(id: MaybeRefOrGetter<string>) {
+  const { $api } = useNuxtApp()
+  return useCursorList<Schemas['OpinionRound'], Schemas['OpinionRoundList']>(
+    () => ['task', toValue(id), 'opinions'],
+    async (cursor, signal) =>
+      body(
+        await $api.GET('/tasks/{task_id}/opinions', {
+          params: { path: { task_id: toValue(id) }, query: { limit: 20, ...(cursor ? { cursor } : {}) } },
+          signal,
+        }),
+      ),
+  )
+}
+
 export function useCommentsQuery(id: MaybeRefOrGetter<string | null>) {
   const { $api } = useNuxtApp()
   return useCursorList<Schemas['Comment'], Schemas['CommentList']>(

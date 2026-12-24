@@ -125,7 +125,7 @@ type TaskUsage struct {
 // TaskUsage sums the runs of a task that ended, by the step of their session
 // in the order of the first run.
 func (s *Store) TaskUsage(ctx context.Context, taskID uuid.UUID) (TaskUsage, error) {
-	rows, err := s.q.TaskUsageByStep(ctx, &taskID)
+	rows, err := s.q.TaskUsageByStep(ctx, taskID)
 	if err != nil {
 		return TaskUsage{}, fmt.Errorf("sum the usage of the task by step: %w", err)
 	}

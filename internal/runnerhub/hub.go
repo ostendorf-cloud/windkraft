@@ -518,11 +518,14 @@ func (h *Hub) publish(kind events.Kind, id uuid.UUID, taskID *uuid.UUID) {
 
 // scratchKey is the ID the runner names the scratch directory of a run with. A
 // turn of a chat has the ID of its chat. The sorting of a message has the ID of
-// its message, which the runner treats the same way: it holds no task, no
-// repository and no branch.
+// its message, and a run of an opinion round the ID of its job, which the runner
+// treats the same way: it holds no task, no repository and no branch.
 func scratchKey(s engine.RunStart) uuid.UUID {
 	if s.MessageID != uuid.Nil {
 		return s.MessageID
+	}
+	if s.OpinionJobID != uuid.Nil {
+		return s.OpinionJobID
 	}
 	return s.InitiativeID
 }

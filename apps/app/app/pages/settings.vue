@@ -18,6 +18,7 @@ const session = useSessionStore()
       </UiCard>
       <SettingsSuggestions />
       <SettingsConversation />
+      <SettingsOpinions />
       <SettingsOrchestrator />
       <SettingsScheduler />
       <SettingsRunnerLogin />

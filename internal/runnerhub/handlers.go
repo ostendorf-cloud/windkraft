@@ -123,6 +123,7 @@ type sessionRow struct {
 	InitiativeID     *uuid.UUID
 	InitiativeNumber *int64
 	MessageID        *uuid.UUID
+	OpinionRoundID   *uuid.UUID
 	StepKey          string
 	StepName         string
 	RunnerID         uuid.UUID
@@ -145,7 +146,7 @@ func sessionToAPI(s sessionRow, runs []gen.Run, projects []gen.SessionProject) g
 	}
 	return gen.Session{
 		Id: s.ID, TaskId: s.TaskID, TaskNumber: intOf(s.TaskNumber), TaskTitle: s.TaskTitle,
-		InitiativeId: s.InitiativeID, InitiativeNumber: intOf(s.InitiativeNumber), MessageId: s.MessageID, Projects: projects,
+		InitiativeId: s.InitiativeID, InitiativeNumber: intOf(s.InitiativeNumber), MessageId: s.MessageID, OpinionRoundId: s.OpinionRoundID, Projects: projects,
 		StepKey: s.StepKey, StepName: s.StepName, RunnerId: s.RunnerID, RunnerName: s.RunnerName, Account: s.Account,
 		AgentType: gen.AgentType(s.AgentType), Model: s.Model, Thinking: s.Thinking, Runs: runs, Ended: s.Ended,
 		CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt,

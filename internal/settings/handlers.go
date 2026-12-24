@@ -15,6 +15,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
+	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
 	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
@@ -36,17 +37,82 @@ func rawChoice(stored []byte) json.RawMessage {
 	return json.RawMessage(stored)
 }
 
-func toAPI(s sqlcgen.Setting) gen.Settings {
+func toAPI(s sqlcgen.Setting) (gen.Settings, error) {
 	turns := s.InitiativeTurns
 	out := gen.Settings{IndependentFamily: s.IndependentFamily, InitiativeTurns: &turns}
 	out.DefaultRun = rawChoice(s.DefaultRun)
 	out.InitiativeRun = rawChoice(s.InitiativeRun)
+	// The column holds a list that was checked when it was written.
+	runs, err := OpinionRuns(s.OpinionRuns)
+	if err != nil {
+		return gen.Settings{}, err
+	}
+	out.OpinionRuns = &runs
 	out.SuggestionProjects.Tool = s.SuggestionProjectTool
 	out.SuggestionProjects.Prompt = s.SuggestionProjectPrompt
 	out.SuggestionProjects.Skill = s.SuggestionProjectSkill
 	limits := usagestore.LimitsToAPI(usagestore.Limits{CostMicros: s.TaskLimitCostMicros, Runs: s.TaskLimitRuns, RunSeconds: s.TaskLimitRunSeconds})
 	out.TaskLimits = &limits
-	return out
+	return out, nil
+}
+
+// OpinionRuns reads the models of the setting opinion_runs. It is never nil.
+func OpinionRuns(stored []byte) ([]gen.RunChoice, error) {
+	runs := []gen.RunChoice{}
+	if len(stored) == 0 {
+		return runs, nil
+	}
+	if err := json.Unmarshal(stored, &runs); err != nil {
+		return nil, fmt.Errorf("read the setting opinion_runs: %w", err)
+	}
+	return runs, nil
+}
+
+// ValidateModels checks the models of a round: 2 to 5 different choices, each
+// checked like default_run. An empty list is valid: it names none.
+func ValidateModels(ctx context.Context, q *sqlcgen.Queries, field string, runs []gen.RunChoice) ([]gen.FieldError, error) {
+	switch {
+	case len(runs) == 0:
+		return nil, nil
+	case len(runs) < engine.MinOpinionModels:
+		return []gen.FieldError{problem.Field(field, gen.TooShort)}, nil
+	case len(runs) > engine.MaxOpinionModels:
+		return []gen.FieldError{problem.Field(field, gen.TooLong)}, nil
+	}
+	var fields []gen.FieldError
+	seen := map[string]bool{}
+	for i, choice := range runs {
+		found, err := validateRun(ctx, q, fmt.Sprintf("%s[%d]", field, i), choice)
+		if err != nil {
+			return nil, err
+		}
+		fields = append(fields, found...)
+		raw, err := workflow.ChoiceToJSON(&choice)
+		if err != nil {
+			return nil, err
+		}
+		if seen[string(raw)] {
+			fields = append(fields, problem.Field(field, gen.NotUnique))
+		}
+		seen[string(raw)] = true
+	}
+	return fields, nil
+}
+
+// validateRun checks a choice and, when it names an account, that the account
+// exists and fits the provider.
+func validateRun(ctx context.Context, q *sqlcgen.Queries, field string, choice gen.RunChoice) ([]gen.FieldError, error) {
+	if fields := workflow.ValidateChoice(field, choice); len(fields) > 0 || choice.Account == nil {
+		return fields, nil
+	}
+	row, err := q.GetProviderAccount(ctx, *choice.Account)
+	switch {
+	case db.IsNoRows(err):
+		return []gen.FieldError{problem.FieldWithDetail(field+".account", gen.UnknownProviderAccount, *choice.Account)}, nil
+	case err != nil:
+		return nil, fmt.Errorf("look up the provider account: %w", err)
+	}
+	return workflow.ValidateChoiceAccount(field, choice, map[string]string{row.Name: row.Family}), nil
 }
 
 // GetSettings returns the settings.
@@ -55,7 +121,11 @@ func (h *Handlers) GetSettings(ctx context.Context, _ gen.GetSettingsRequestObje
 	if err != nil {
 		return nil, fmt.Errorf("get settings: %w", err)
 	}
-	return gen.GetSettings200JSONResponse(toAPI(row)), nil
+	out, err := toAPI(row)
+	if err != nil {
+		return nil, err
+	}
+	return gen.GetSettings200JSONResponse(out), nil
 }
 
 // ReplaceSettings replaces the settings. Every project named must exist and
@@ -150,25 +220,30 @@ func (h *Handlers) ReplaceSettings(ctx context.Context, req gen.ReplaceSettingsR
 			if err := dec.Decode(&choice); err != nil {
 				return problem.Invalid(problem.Field(c.field, gen.InvalidFormat))
 			}
-			if fields := workflow.ValidateChoice(c.field, choice); len(fields) > 0 {
-				return problem.Invalid(fields...)
+			fields, err := validateRun(ctx, q, c.field, choice)
+			if err != nil {
+				return err
 			}
-			if choice.Account != nil {
-				row, err := q.GetProviderAccount(ctx, *choice.Account)
-				switch {
-				case db.IsNoRows(err):
-					accountErrs = append(accountErrs, problem.FieldWithDetail(c.field+".account", gen.UnknownProviderAccount, *choice.Account))
-				case err != nil:
-					return fmt.Errorf("look up the provider account: %w", err)
-				default:
-					accountErrs = append(accountErrs, workflow.ValidateChoiceAccount(c.field, choice, map[string]string{row.Name: row.Family})...)
-				}
-			}
+			accountErrs = append(accountErrs, fields...)
 			raw, err := workflow.ChoiceToJSON(&choice)
 			if err != nil {
 				return err
 			}
 			*c.dest = raw
+		}
+		// A missing list keeps the current one, and an empty one turns the setting off.
+		params.OpinionRuns = current.OpinionRuns
+		if req.Body.OpinionRuns != nil {
+			fields, err := ValidateModels(ctx, q, "opinion_runs", *req.Body.OpinionRuns)
+			if err != nil {
+				return err
+			}
+			accountErrs = append(accountErrs, fields...)
+			raw, err := json.Marshal(*req.Body.OpinionRuns)
+			if err != nil {
+				return fmt.Errorf("write the setting opinion_runs: %w", err)
+			}
+			params.OpinionRuns = raw
 		}
 		if len(accountErrs) > 0 {
 			return problem.Invalid(accountErrs...)
@@ -182,5 +257,9 @@ func (h *Handlers) ReplaceSettings(ctx context.Context, req gen.ReplaceSettingsR
 	if err != nil {
 		return nil, err
 	}
-	return gen.ReplaceSettings200JSONResponse(toAPI(out)), nil
+	body, err := toAPI(out)
+	if err != nil {
+		return nil, err
+	}
+	return gen.ReplaceSettings200JSONResponse(body), nil
 }

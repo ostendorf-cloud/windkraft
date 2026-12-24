@@ -194,6 +194,9 @@ func (r *ReportsHandler) RunRefused(ctx context.Context, runnerID, runID uuid.UU
 		if run.MessageID != nil {
 			return s.refusedSort(ctx, tx, run, detail)
 		}
+		if run.OpinionJobID != nil {
+			return s.refusedOpinion(ctx, tx, run, detail)
+		}
 		taskID := *run.TaskID
 		started, err := q.TaskHasStartedRun(ctx, run.TaskID)
 		if err != nil {
@@ -281,8 +284,11 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, fin R
 		if run.MessageID != nil {
 			return r.sortFinished(ctx, tx, run, fin, forced)
 		}
+		if run.OpinionJobID != nil {
+			return r.opinionFinished(ctx, tx, run, fin, forced)
+		}
 		if run.TaskID == nil {
-			return nil // A session of neither: nothing to move.
+			return nil // A session of none of these: nothing to move.
 		}
 		taskID := *run.TaskID
 		row, snap, steps, err := tx.Snapshot(ctx, taskID, true)

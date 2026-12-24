@@ -431,6 +431,11 @@ func rename(ctx context.Context, q *sqlcgen.Queries, from, to string) error {
 		{"the runs", func() error {
 			return q.RenameRunsAccount(ctx, sqlcgen.RenameRunsAccountParams{OldName: from, NewName: to})
 		}},
+		// A change of a round locks its run first and then the round.
+		{"the rounds of opinions", func() error { return q.LockRunningOpinionRounds(ctx) }},
+		{"the models of the rounds", func() error {
+			return q.RenameOpinionJobsAccount(ctx, sqlcgen.RenameOpinionJobsAccountParams{OldName: from, NewName: to})
+		}},
 		{"the sessions", func() error {
 			return q.RenameSessionsAccount(ctx, sqlcgen.RenameSessionsAccountParams{OldName: from, NewName: to})
 		}},

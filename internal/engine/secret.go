@@ -27,8 +27,8 @@ const (
 
 // SecretCaught writes the comment on the task of the run and tells a person
 // which login to replace. The token of a run ends with the run, so it needs no
-// notification: nobody has anything to do. A run of a chat or of the sorting
-// has no task, and gets the notification alone. The state of the task does not
+// notification: nobody has anything to do. A run of a chat, of the sorting or of
+// a round of opinions has no task, and gets the notification alone. The state of the task does not
 // change.
 func (r *ReportsHandler) SecretCaught(ctx context.Context, runnerID, runID uuid.UUID, caught SecretCatch) error {
 	s := r.s

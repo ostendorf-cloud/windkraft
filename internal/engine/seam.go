@@ -59,8 +59,11 @@ type RunStart struct {
 	// MessageID is set for the sorting of a message. It has no task, no
 	// repository and no branch, and runs in a scratch directory like a turn.
 	MessageID uuid.UUID
-	StepKey   string
-	Resume    bool
+	// OpinionJobID is set for a run of an opinion round. It has no task, no
+	// repository and no branch either, and runs in a scratch directory.
+	OpinionJobID uuid.UUID
+	StepKey      string
+	Resume       bool
 	// Push says the runner pushes the branch after the step.
 	Push bool
 	// PushRule is what the runner checks right before the push.

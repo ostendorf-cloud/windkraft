@@ -185,6 +185,7 @@ interface State {
   awayUntil: unknown
   tasks: Schemas['Task'][]
   comments: Record<string, Schemas['Comment'][]>
+  opinions: Record<string, Schemas['OpinionRound'][]>
   /** The ids of the finished tasks that a person marked as seen. */
   seen: Set<string>
   nextNumber: number
@@ -758,6 +759,7 @@ function fresh(): State {
   return {
     tasks,
     comments,
+    opinions: {} as Record<string, Schemas['OpinionRound'][]>,
     published,
     seen: new Set<string>(),
     nextNumber: 7,
@@ -1501,6 +1503,40 @@ function route(
       } satisfies Schemas['Comment']
       list.push(comment)
       return { status: 201, body: comment }
+    }
+    if (action === 'opinions') {
+      const rounds = (state.opinions[found.id] ??= [])
+      if (method === 'GET') return { status: 200, body: page(rounds) }
+      const models = (input.models ?? []) as Schemas['RunChoice'][]
+      const round = {
+        id: id(state.nextId++),
+        task_id: found.id,
+        state: 'running',
+        stage: 'opinions',
+        requested_by: user,
+        opinions: models.map((run, i) => ({
+          number: i + 1,
+          run,
+          state: 'pending',
+          left_out: null,
+          text: null,
+          detail: null,
+          session_id: null,
+          reaction_run: null,
+          cost_usd: null,
+        })),
+        agreed: [],
+        disputed: [],
+        recommendation: null,
+        decision: null,
+        summary_runs: [],
+        cost_usd: null,
+        failure_detail: null,
+        created_at: new Date().toISOString(),
+        finished_at: null,
+      } satisfies Schemas['OpinionRound']
+      rounds.unshift(round)
+      return { status: 201, body: round }
     }
     if (action === 'acknowledge' && method === 'POST') {
       if (found.state !== 'done') return problem(409, 'invalid_state')

@@ -36,7 +36,9 @@ type Domain struct {
 	turnTokens  *prometheus.CounterVec
 	sortStarted prometheus.Counter
 	sortEnded   *prometheus.CounterVec
-	logger      *slog.Logger
+
+	opinionRounds *prometheus.CounterVec
+	logger        *slog.Logger
 }
 
 var (
@@ -84,6 +86,10 @@ func NewDomain(logger *slog.Logger) *Domain {
 			Name: "windkraft_message_sorts_finished_total",
 			Help: "Messages whose sorting ended, by action: task, chat, continue, blocked or failed. Per process.",
 		}, []string{"action"}),
+		opinionRounds: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "windkraft_opinion_rounds_finished_total",
+			Help: "Rounds of opinions that ended, by state: done or failed. Per process.",
+		}, []string{"state"}),
 	}
 }
 
@@ -92,6 +98,9 @@ func (d *Domain) SortStarted() { d.sortStarted.Inc() }
 
 // SortFinished implements engine.SortObserver.
 func (d *Domain) SortFinished(action string) { d.sortEnded.WithLabelValues(action).Inc() }
+
+// OpinionRoundFinished implements engine.OpinionObserver.
+func (d *Domain) OpinionRoundFinished(state string) { d.opinionRounds.WithLabelValues(state).Inc() }
 
 // TurnBrief implements engine.TurnObserver.
 func (d *Domain) TurnBrief(bytes int) { d.turnBrief.Observe(float64(bytes)) }
@@ -128,6 +137,7 @@ func (d *Domain) DescribeHistograms(ch chan<- *prometheus.Desc) {
 	d.turnTokens.Describe(ch)
 	d.sortStarted.Describe(ch)
 	d.sortEnded.Describe(ch)
+	d.opinionRounds.Describe(ch)
 }
 
 // CollectHistograms is the other half of DescribeHistograms.
@@ -139,12 +149,13 @@ func (d *Domain) CollectHistograms(ch chan<- prometheus.Metric) {
 	d.turnTokens.Collect(ch)
 	d.sortStarted.Collect(ch)
 	d.sortEnded.Collect(ch)
+	d.opinionRounds.Collect(ch)
 }
 
 // Register adds the histograms and the scrape-time collector to the registry.
 // connected lists the runners with a live connection in this process.
 func (d *Domain) Register(reg prometheus.Registerer, pool *pgxpool.Pool, connected func() []engine.ConnectedRunner) {
-	reg.MustRegister(d.runDuration, d.queueWait, d.personWait, d.turnBrief, d.turnTokens, d.sortStarted, d.sortEnded, newCollector(pool, connected, d.logger))
+	reg.MustRegister(d.runDuration, d.queueWait, d.personWait, d.turnBrief, d.turnTokens, d.sortStarted, d.sortEnded, d.opinionRounds, newCollector(pool, connected, d.logger))
 }
 
 var (

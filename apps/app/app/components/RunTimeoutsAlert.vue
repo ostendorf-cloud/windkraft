@@ -16,6 +16,7 @@ const localePath = useLocalePath()
 function work(run: Schemas['TimedOutRun']): string {
   if (run.step_key === '@chat') return t('activity.chat')
   if (run.step_key === '@sort') return t('activity.sorting')
+  if (run.step_key === '@opinion') return t('activity.opinions')
   return run.step_name
 }
 </script>

@@ -577,6 +577,17 @@ func (q *Queries) LockProviderAccounts(ctx context.Context) error {
 	return err
 }
 
+const lockRunningOpinionRounds = `-- name: LockRunningOpinionRounds :exec
+SELECT id FROM opinion_rounds WHERE state = 'running' ORDER BY id FOR UPDATE
+`
+
+// A report copies the choice of an opinion into its reaction under the lock of
+// the round, so a rename waits for it.
+func (q *Queries) LockRunningOpinionRounds(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockRunningOpinionRounds)
+	return err
+}
+
 const renameBudgetAccount = `-- name: RenameBudgetAccount :exec
 UPDATE account_budgets SET account = $1::text, updated_at = now() WHERE account = $2::text
 `
@@ -617,6 +628,21 @@ type RenameLimitPausesAccountParams struct {
 
 func (q *Queries) RenameLimitPausesAccount(ctx context.Context, arg RenameLimitPausesAccountParams) error {
 	_, err := q.db.Exec(ctx, renameLimitPausesAccount, arg.NewName, arg.OldName)
+	return err
+}
+
+const renameOpinionJobsAccount = `-- name: RenameOpinionJobsAccount :exec
+UPDATE opinion_jobs SET choice = jsonb_set(choice, '{account}', to_jsonb($1::text)), updated_at = now()
+WHERE choice ->> 'account' = $2::text
+`
+
+type RenameOpinionJobsAccountParams struct {
+	NewName string
+	OldName string
+}
+
+func (q *Queries) RenameOpinionJobsAccount(ctx context.Context, arg RenameOpinionJobsAccountParams) error {
+	_, err := q.db.Exec(ctx, renameOpinionJobsAccount, arg.NewName, arg.OldName)
 	return err
 }
 
@@ -671,8 +697,13 @@ SET default_run = CASE WHEN default_run ->> 'account' = $1::text
         THEN jsonb_set(default_run, '{account}', to_jsonb($2::text)) ELSE default_run END,
     initiative_run = CASE WHEN initiative_run ->> 'account' = $1::text
         THEN jsonb_set(initiative_run, '{account}', to_jsonb($2::text)) ELSE initiative_run END,
+    opinion_runs = COALESCE((
+        SELECT jsonb_agg(CASE WHEN e.choice ->> 'account' = $1::text
+            THEN jsonb_set(e.choice, '{account}', to_jsonb($2::text)) ELSE e.choice END ORDER BY e.n)
+        FROM jsonb_array_elements(opinion_runs) WITH ORDINALITY AS e(choice, n)), opinion_runs),
     updated_at = now()
 WHERE default_run ->> 'account' = $1::text OR initiative_run ->> 'account' = $1::text
+    OR EXISTS (SELECT 1 FROM jsonb_array_elements(opinion_runs) c WHERE c ->> 'account' = $1::text)
 `
 
 type RenameSettingsAccountParams struct {
@@ -734,6 +765,9 @@ SELECT n::text AS setting FROM (
     SELECT 'default_run' AS n FROM settings WHERE default_run ->> 'account' = $1::text
     UNION ALL
     SELECT 'initiative_run' FROM settings WHERE initiative_run ->> 'account' = $1::text
+    UNION ALL
+    SELECT 'opinion_runs' FROM settings
+    WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(opinion_runs) c WHERE c ->> 'account' = $1::text)
 ) s
 `
 

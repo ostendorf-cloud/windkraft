@@ -192,7 +192,21 @@ export function useTaskMutations() {
     },
   })
 
+  const askModels = useMutation({
+    mutation: async (input: { taskId: string; models: Schemas['RunChoice'][] }) =>
+      body(
+        await $api.POST('/tasks/{task_id}/opinions', {
+          params: { path: { task_id: input.taskId } },
+          body: { models: input.models },
+        }),
+      ),
+    onSettled: (_data, _error, input) => {
+      void cache.invalidateQueries({ key: ['task', input.taskId] })
+    },
+  })
+
   return {
+    askModels,
     create,
     update,
     setTargetRelease,

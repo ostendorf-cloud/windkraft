@@ -43,11 +43,12 @@ func (r RunChange) raw() (json.RawMessage, error) {
 // null, and null clears the run. Here a run that is not set is left out, so the server keeps it, and so is
 // initiative_turns.
 type settingsRuns struct {
-	DefaultRun         json.RawMessage `json:"default_run,omitempty"`
-	InitiativeRun      json.RawMessage `json:"initiative_run,omitempty"`
-	IndependentFamily  bool            `json:"independent_family"`
-	SuggestionProjects any             `json:"suggestion_projects"`
-	TaskLimits         *gen.TaskLimits `json:"task_limits,omitempty"`
+	DefaultRun         json.RawMessage  `json:"default_run,omitempty"`
+	InitiativeRun      json.RawMessage  `json:"initiative_run,omitempty"`
+	IndependentFamily  bool             `json:"independent_family"`
+	SuggestionProjects any              `json:"suggestion_projects"`
+	TaskLimits         *gen.TaskLimits  `json:"task_limits,omitempty"`
+	OpinionRuns        *[]gen.RunChoice `json:"opinion_runs,omitempty"`
 }
 
 // SetRuns changes default_run and initiative_run. It reads the settings, passes on the fields the API

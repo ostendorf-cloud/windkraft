@@ -436,6 +436,13 @@ const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
       />
 
       <UiSeparator />
+      <TaskOpinions
+        :key="`opinions-${task.id}`"
+        :task-id="task.id"
+        :level="variant === 'page' ? 'h2' : 'h3'"
+      />
+
+      <UiSeparator />
       <TaskUsage
         :task-id="task.id"
         :limits="task.limits_effective"

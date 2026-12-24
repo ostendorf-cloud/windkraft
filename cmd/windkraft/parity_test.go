@@ -21,6 +21,8 @@ import (
 // path in the cobra tree. A command may call more than one operation.
 var commands = map[string]string{
 	"listProjects":             "projects list",
+	"listTaskOpinions":         "tasks opinions",
+	"requestTaskOpinions":      "tasks ask-models",
 	"getProject":               "projects show",
 	"createProject":            "projects create",
 	"updateProject":            "projects update",

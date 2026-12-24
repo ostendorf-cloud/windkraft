@@ -827,6 +827,13 @@
         "submit": "Save",
         "hosts": "These hosts get the change now, and a login entered there by hand is overwritten: {hosts}."
       }
+    },
+    "opinions": {
+      "title": "Models for opinions",
+      "text": "Choose the 2 to 5 models that are asked when you ask several models about a task. Each round costs several runs.",
+      "none": "No models are set. You then choose them for every round.",
+      "save": "Save the models",
+      "done": "Models saved"
     }
   },
   "a11y": {
@@ -2534,7 +2541,8 @@
       "done": "Done",
       "canceled": "Canceled"
     },
-    "utcDays": "The days are in UTC, because the server does not know the time zone {zone}."
+    "utcDays": "The days are in UTC, because the server does not know the time zone {zone}.",
+    "opinions": "Opinions"
   },
   "dependencies": {
     "title": "Dependencies",
@@ -2840,5 +2848,72 @@
     "place": "Group {number}, {priority}",
     "placeWithoutGroup": "{place}. The project has no group and counts as in the last one.",
     "urgent": "The priority Urgent comes before every priority group."
+  },
+  "opinions": {
+    "title": "Opinions",
+    "ask": "Ask several models",
+    "askText": "Each model reads the task and gives its view without seeing the others. One run sums the views up. If they disagree, each reacts once and a last run writes the recommendation.",
+    "start": "Start the round",
+    "started": "Round started",
+    "none": "No model was asked about this task yet.",
+    "loadFailed": "The opinions could not be loaded.",
+    "model": "Model {number}",
+    "addModel": "Add model",
+    "remove": "Remove",
+    "removeModel": "Remove model {number}",
+    "price": "{models} models: {runs} runs, up to {max} if they disagree. The runs count in usage and budgets, not in the limits of the task.",
+    "noSetting": "No models are set in the settings, so choose them here.",
+    "openSettings": "Open settings",
+    "error": {
+      "tooFew": "Choose at least 2 models.",
+      "tooMany": "Choose at most 5 models.",
+      "notUnique": "Two models are the same. Change or remove one."
+    },
+    "older": "Round of {time}",
+    "askedBy": "asked by {user} on {time}",
+    "total": "cost {cost}",
+    "costUnknown": "cost unknown",
+    "state": {
+      "running": "Running",
+      "done": "Done",
+      "failed": "Failed"
+    },
+    "stage": {
+      "opinions": "The models are giving their views",
+      "summary": "Summing up",
+      "reactions": "The models are reacting",
+      "recommendation": "Writing the recommendation"
+    },
+    "run": {
+      "pending": "Waiting",
+      "running": "Running",
+      "succeeded": "Answered",
+      "failed": "Failed",
+      "left_out": "Left out"
+    },
+    "reactionRun": "Reaction",
+    "leftOut": {
+      "limit": "Its accounts are at a limit.",
+      "no_account": "No account can run it.",
+      "no_runner": "No runner took it in time.",
+      "failed": "Its run failed.",
+      "stopped": "Its run was stopped."
+    },
+    "reaction": {
+      "agree": "Agrees",
+      "disagree": "Disagrees",
+      "open": "Open"
+    },
+    "kind": {
+      "summary": "Summary",
+      "recommendation": "Recommendation"
+    },
+    "disputed": "Disputed",
+    "agreed": "All say",
+    "recommendation": "Recommendation",
+    "decision": "You decide",
+    "models": "Models",
+    "session": "Open session",
+    "fullText": "Full opinion"
   }
 }
