@@ -999,7 +999,7 @@ test.describe('runners', () => {
 
   test.describe('a Codex sign-in that goes wrong', () => {
     // The requests fail on purpose, and the browser logs them. The events make the app read again.
-    test.use({ allowStatuses: [404, 500], liveEvents: true })
+    test.use({ allowStatuses: [404, 409, 500], liveEvents: true })
 
     const signInStart = `${apiOrigin}/v1/runners/*/sign-ins`
     const signInOne = `${apiOrigin}/v1/runners/*/sign-ins/*`
@@ -1031,6 +1031,22 @@ test.describe('runners', () => {
 
     const isDelete = (request: Request) =>
       request.method() === 'DELETE' && /\/sign-ins\/[^/]+$/.test(request.url())
+
+    test('a refused start says why', async ({ page }) => {
+      await page.route(signInStart, (route) =>
+        route.fulfill({
+          status: 409,
+          contentType: 'application/problem+json',
+          headers: {
+            'access-control-allow-origin': process.env.E2E_APP_ORIGIN!,
+            'access-control-allow-credentials': 'true',
+          },
+          body: JSON.stringify(problem(409, 'conflict', 'A sign-in of this account runs already').body),
+        }),
+      )
+      const dialog = await openDialog(page)
+      await expect(dialog.getByRole('alert')).toContainText('A sign-in of this account runs already')
+    })
 
     test('a sign-in the server no longer knows says so and starts again', async ({ page }) => {
       await page.setViewportSize({ width: 360, height: 740 })
