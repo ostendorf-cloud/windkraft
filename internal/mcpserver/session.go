@@ -25,7 +25,7 @@ type (
 	turnMessageIn struct {
 		turnIn
 		Body      string           `json:"body" jsonschema:"the text of the message, Markdown"`
-		Questions []map[string]any `json:"questions,omitempty" jsonschema:"at most 5 questions: title, body, options (label, description) and recommended, the index of one option"`
+		Questions []map[string]any `json:"questions,omitempty" jsonschema:"at most 5 questions: title, body, options (label, description, effects with task_id, outcome, comment and answers), recommended (the index of one option) and task_ids"`
 		Cards     []map[string]any `json:"cards,omitempty" jsonschema:"at most 5 cards for what only a person can do: title, body, commands, expected and task_ids"`
 	}
 	notesOpenIn struct {

@@ -4223,7 +4223,7 @@ paths:
     get:
       tags: [orchestrator]
       operationId: listOrchestratorTurns
-      summary: List the turns of the built-in orchestrator
+      summary: List the turns of the orchestrator
       description: Newest first, each with its notes and its cost.
       security:
         - session: []

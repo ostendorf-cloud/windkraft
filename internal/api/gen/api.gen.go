@@ -10389,7 +10389,7 @@ type ServerInterface interface {
 	// CreateOrchestratorToken Make the token of the orchestrator
 	// (POST /orchestrator/token)
 	CreateOrchestratorToken(w http.ResponseWriter, r *http.Request)
-	// ListOrchestratorTurns List the turns of the built-in orchestrator
+	// ListOrchestratorTurns List the turns of the orchestrator
 	// (GET /orchestrator/turns)
 	ListOrchestratorTurns(w http.ResponseWriter, r *http.Request, params ListOrchestratorTurnsParams)
 	// TakeOrchestratorTurn Take what waits for a session outside
@@ -24684,7 +24684,7 @@ type StrictServerInterface interface {
 	// CreateOrchestratorToken Make the token of the orchestrator
 	// (POST /orchestrator/token)
 	CreateOrchestratorToken(ctx context.Context, request CreateOrchestratorTokenRequestObject) (CreateOrchestratorTokenResponseObject, error)
-	// ListOrchestratorTurns List the turns of the built-in orchestrator
+	// ListOrchestratorTurns List the turns of the orchestrator
 	// (GET /orchestrator/turns)
 	ListOrchestratorTurns(ctx context.Context, request ListOrchestratorTurnsRequestObject) (ListOrchestratorTurnsResponseObject, error)
 	// TakeOrchestratorTurn Take what waits for a session outside

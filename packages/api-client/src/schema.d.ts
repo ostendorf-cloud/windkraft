@@ -3252,7 +3252,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List the turns of the built-in orchestrator
+         * List the turns of the orchestrator
          * @description Newest first, each with its notes and its cost.
          */
         get: operations["listOrchestratorTurns"];

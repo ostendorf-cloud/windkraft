@@ -152,7 +152,7 @@ func (a *app) orchestratorNotes() *cobra.Command {
 	var limit int
 	cmd := &cobra.Command{
 		Use:     "notes",
-		Short:   "Show what the built-in orchestrator keeps from turn to turn",
+		Short:   "Show what the orchestrator keeps from turn to turn",
 		Long:    "Prints the newest notes. With --limit it prints the notes of the newest turns that have some.\n-o json prints the turns as the API returns them, with their state and cost.",
 		Example: "  windkraft orchestrator notes\n  windkraft orchestrator notes --limit 3",
 		Args:    cobra.NoArgs,
