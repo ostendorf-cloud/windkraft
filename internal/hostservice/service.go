@@ -270,7 +270,10 @@ func (c *session) start(f *hostwire.HostOperation) {
 	c.mu.Unlock()
 	done := func() {
 		c.mu.Lock()
-		c.running = nil
+		// The next operation may already run.
+		if c.running == reg {
+			c.running = nil
+		}
 		c.mu.Unlock()
 	}
 	steps, err := c.s.steps(f, reg)
