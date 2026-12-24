@@ -58,3 +58,17 @@ export function progressSegments(counts: Schemas['ReleaseCounts']) {
 
 /** The most tasks one change of the release takes. */
 export const maxReleaseTasks = 200
+
+/** What the page shows of the comparison with the tags. Without the GitHub App it shows no result. */
+export function tagCheckView(check: Pick<Schemas['ReleaseTagCheck'], 'available' | 'state'>) {
+  if (!check.available) return 'noApp'
+  return check.state === 'none' ? 'open' : check.state
+}
+
+/** How a task differs: released in the version, or finished and not contained in it. */
+export function tagDifference(
+  difference: Pick<Schemas['ReleaseTagDifference'], 'released_in' | 'tag_version'>,
+) {
+  if (difference.released_in === null) return 'notContained'
+  return difference.tag_version === null ? 'noTag' : 'otherTag'
+}

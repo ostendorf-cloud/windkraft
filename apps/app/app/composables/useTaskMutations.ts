@@ -107,6 +107,16 @@ export function useTaskMutations() {
     onSettled: refresh,
   })
 
+  const checkRelease = useMutation({
+    mutation: async (input: { projectId: string; version: string }) =>
+      body(
+        await $api.POST('/projects/{project_id}/releases/{release}/check', {
+          params: { path: { project_id: input.projectId, release: input.version } },
+        }),
+      ),
+    onSettled: refresh,
+  })
+
   type Plain = 'defer' | 'activate' | 'retry' | 'startAnyway' | 'reopen'
   function plain(action: Plain) {
     const paths = {
@@ -244,6 +254,7 @@ export function useTaskMutations() {
     update,
     setTargetRelease,
     publishRelease,
+    checkRelease,
     setPriority,
     defer: plain('defer'),
     activate: plain('activate'),

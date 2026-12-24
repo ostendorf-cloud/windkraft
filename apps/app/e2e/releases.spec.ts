@@ -155,6 +155,66 @@ test('a published release shows what needs a decision and moves it to next', asy
   await expect(page.getByRole('heading', { name: 'Needs a decision' })).toHaveCount(0)
 })
 
+const published = `/en-US/releases?project=${shop}&release=0.9.0`
+const tagCheck = (request: import('@playwright/test').APIRequestContext, kind: string) =>
+  request.post(`${apiOrigin}/__mock/tag-check?kind=${kind}`)
+
+test('a published release is checked against the tags on request', async ({ page }) => {
+  await page.goto(published)
+  await page.getByRole('button', { name: 'Check against the tags' }).click()
+  await expect(page.getByText('The tags are being read.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Check against the tags' })).toHaveCount(0)
+})
+
+test('a checked release shows where tag and assignment differ and what was not checked', async ({
+  page,
+  request,
+}) => {
+  await tagCheck(request, 'done')
+  await page.goto(published)
+  await expect(page.getByText('3 matching, 1 different, 1 not checked.')).toBeVisible()
+  const differ = page.getByRole('list', { name: 'Tag and assignment differ' })
+  await expect(differ).toContainText('Released in 0.9.0, first tag 0.9.1')
+  await expect(page.getByRole('list', { name: 'Not checked' })).toContainText('No pull request')
+  await expect(page.getByRole('button', { name: 'Check again' })).toBeVisible()
+  expect(await accessibilityFindings(page)).toEqual([])
+  await differ.getByRole('link').click()
+  await expect(page).toHaveURL(/task=/)
+})
+
+test('a failed check says why and links the guide', async ({ page, request }) => {
+  await tagCheck(request, 'failed')
+  await page.goto(published)
+  await expect(page.getByText('lacks the permission Pull requests: read')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'How to set up the check' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Check again' })).toBeVisible()
+  expect(await accessibilityFindings(page)).toEqual([])
+})
+
+test('without the GitHub App the release links the guide and offers no check', async ({ page, request }) => {
+  await tagCheck(request, 'no-app')
+  await page.goto(published)
+  await expect(page.getByText('Assigned by merge time, not checked against the tag.')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'How to set up the check' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Check/ })).toHaveCount(0)
+})
+
+test('a long title of a difference stays inside its row on a phone, in German and dark', async ({
+  page,
+  request,
+}) => {
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.setViewportSize({ width: 360, height: 740 })
+  await tagCheck(request, 'done')
+  await page.goto(`/de-DE/releases?project=${shop}&release=0.9.0`)
+  const row = page.getByRole('list', { name: 'Tag und Zuordnung weichen ab' }).getByRole('link')
+  await expect(row).toBeVisible()
+  const box = (await row.boundingBox())!
+  expect(box.x + box.width).toBeLessThanOrEqual(360)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+  expect(await accessibilityFindings(page)).toEqual([])
+})
+
 test('a published release moves a task to another version or takes it out', async ({ page }) => {
   await page.goto(`/en-US/releases?project=${shop}&release=0.9.0`)
   await page.getByRole('checkbox', { name: 'Choose task 2' }).check()

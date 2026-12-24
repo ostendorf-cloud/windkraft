@@ -7,6 +7,8 @@ import {
   parseVersion,
   progressSegments,
   releaseProgress,
+  tagCheckView,
+  tagDifference,
   taskRelease,
   versionsOf,
 } from '../app/utils/releases'
@@ -54,6 +56,20 @@ describe('the events of the server', () => {
   it('read the releases again', () => {
     for (const name of ['task', 'run', 'project']) expect(queryKeysForEvent(name)).toContain('releases')
     expect(queryKeysForEvent('project')).toEqual(expect.arrayContaining(['tasks', 'task', 'inbox']))
+  })
+})
+
+describe('the comparison with the tags', () => {
+  it('shows one view for every state, and none of them without the GitHub App', () => {
+    for (const state of ['none', 'pending', 'done', 'failed'] as const) {
+      expect(tagCheckView({ available: true, state })).toBe(state === 'none' ? 'open' : state)
+      expect(tagCheckView({ available: false, state })).toBe('noApp')
+    }
+  })
+  it('says how a task differs', () => {
+    expect(tagDifference({ released_in: '0.9.0', tag_version: '0.9.1' })).toBe('otherTag')
+    expect(tagDifference({ released_in: '0.9.0', tag_version: null })).toBe('noTag')
+    expect(tagDifference({ released_in: null, tag_version: '0.9.0' })).toBe('notContained')
   })
 })
 

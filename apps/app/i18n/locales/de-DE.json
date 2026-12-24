@@ -2087,6 +2087,35 @@
     "version": "Release {version}",
     "all": "Alle Releases",
     "note": "Nach Merge-Zeit zugeordnet, nicht gegen den Tag geprüft.",
+    "tagCheck": {
+      "label": "Vergleich mit den Git-Tags",
+      "start": "Gegen die Tags prüfen",
+      "again": "Erneut prüfen",
+      "pending": "Die Tags werden gelesen.",
+      "summary": "{matching} passend, {different} abweichend, {skipped} nicht geprüft. Geprüft {time}.",
+      "limit": "Ein Fix, der per Cherry-Pick in einen Release-Branch kam, wird nicht gefunden.",
+      "differ": "Tag und Zuordnung weichen ab",
+      "notChecked": "Nicht geprüft",
+      "difference": {
+        "otherTag": "Veröffentlicht in {released}, erster Tag {tag}",
+        "noTag": "Veröffentlicht in {released}, in keinem Versions-Tag",
+        "notContained": "Fertig, nicht enthalten, erster Tag {tag}"
+      },
+      "skipped": {
+        "no_pull_request": "Kein Pull Request",
+        "other_repository": "Pull Request eines anderen Repositorys",
+        "not_merged": "Pull Request nicht gemergt",
+        "unreadable": "GitHub kann den Pull Request oder seinen Commit nicht lesen"
+      },
+      "failed": {
+        "not_installed": "Nicht geprüft: Die GitHub App ist für das Repository nicht installiert. Installiere sie auf GitHub und prüfe dann erneut.",
+        "no_permission": "Nicht geprüft: Der GitHub App fehlt die Berechtigung Pull requests: read. Ergänze sie in der App, bestätige sie für die Installation und prüfe dann erneut.",
+        "no_tag": "Nicht geprüft: Das Repository hat keinen Tag {version} oder v{version}. Lege den Tag an und prüfe dann erneut.",
+        "too_large": "Nicht geprüft: Dieses Release braucht mehr Anfragen an GitHub, als eine Prüfung stellen darf. Vergleiche es auf GitHub mit den Tags.",
+        "unreadable": "Nicht geprüft: GitHub konnte nicht gelesen werden. Prüfe später erneut."
+      },
+      "guide": "So richtest du die Prüfung ein"
+    },
     "publishedAt": "Veröffentlicht {time}",
     "releasedIn": "Veröffentlicht in {version}",
     "openRelease": "Release öffnen",
