@@ -3,6 +3,7 @@
 package resourcetest
 
 import (
+	"context"
 	"net/http"
 	"testing"
 	"time"
@@ -39,14 +40,26 @@ func overdueCheck(t *testing.T) (*schedEnv, gen.Task, uuid.UUID) {
 	return e, task, e.hub.checks[0].CheckID
 }
 
-// holdTask locks the row of a task until the transaction ends.
-func (e *schedEnv) holdTask(task uuid.UUID) pgx.Tx {
+// ownConn is a connection beside the pool of the server. The pool is as small as
+// four connections, and the calls that wait for a lock keep theirs.
+func (e *schedEnv) ownConn() *pgx.Conn {
 	e.t.Helper()
-	tx, err := e.pool.Begin(e.t.Context())
+	conn, err := pgx.ConnectConfig(e.t.Context(), e.pool.Config().ConnConfig)
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	e.t.Cleanup(func() { _ = tx.Rollback(e.t.Context()) })
+	// Closing releases the locks, also after a failed test.
+	e.t.Cleanup(func() { _ = conn.Close(context.WithoutCancel(e.t.Context())) })
+	return conn
+}
+
+// holdTask locks the row of a task until the transaction ends.
+func (e *schedEnv) holdTask(task uuid.UUID) pgx.Tx {
+	e.t.Helper()
+	tx, err := e.ownConn().Begin(e.t.Context())
+	if err != nil {
+		e.t.Fatal(err)
+	}
 	if _, err := tx.Exec(e.t.Context(), "SELECT 1 FROM tasks WHERE id = $1 FOR UPDATE", task); err != nil {
 		e.t.Fatal(err)
 	}
@@ -56,12 +69,12 @@ func (e *schedEnv) holdTask(task uuid.UUID) pgx.Tx {
 // waitForLocks returns when this many connections wait for a lock.
 func (e *schedEnv) waitForLocks(want int) {
 	e.t.Helper()
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		if e.count("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'") >= want {
-			return
-		}
-		if time.Now().After(deadline) {
-			e.t.Fatalf("fewer than %d connections wait for a lock", want)
+	conn := e.ownConn()
+	ctx, cancel := context.WithTimeout(e.t.Context(), 10*time.Second)
+	defer cancel()
+	for waiting := 0; waiting < want; time.Sleep(10 * time.Millisecond) {
+		if err := conn.QueryRow(ctx, "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'").Scan(&waiting); err != nil {
+			e.t.Fatalf("%d of %d connections wait for a lock: %v", waiting, want, err)
 		}
 	}
 }
