@@ -28,7 +28,7 @@ func TestHostOfACommand(t *testing.T) {
 	if token == "" && os.Getenv("CI") != "" {
 		t.Fatal("CI is set and GITHUB_TOKEN is not: the start of the runner service would go untested")
 	}
-	host := startContainer(t)
+	host := startContainer(t, "with-curl")
 	t.Cleanup(func() {
 		if !t.Failed() {
 			return
@@ -98,7 +98,6 @@ func (c *container) runsTheCommand(t *testing.T, client *windkraftcli.Client, ho
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
 	defer cancel()
-	c.shell(t, "command -v curl >/dev/null || { apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends curl ca-certificates; }")
 	binary := filepath.Join(t.TempDir(), "windkraft-runner")
 	if err := os.WriteFile(binary, buildRunner(t), 0o700); err != nil { //nolint:gosec // A program.
 		t.Fatal(err)
