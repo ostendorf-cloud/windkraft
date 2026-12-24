@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { test } from 'node:test'
+import { after, test } from 'node:test'
 import {
   checkDocs,
   checkFrontMatter,
@@ -17,8 +17,14 @@ import {
 const page = (title: string, body = 'Text.', extra = '') =>
   `---\ntitle: ${title}\ndescription: A page.\nicon: lucide:book\n${extra}---\n\n${body}\n`
 
+const dirs: string[] = []
+after(() => {
+  for (const dir of dirs) rmSync(dir, { recursive: true, force: true })
+})
+
 function docs(files: Record<string, string>): string {
   const dir = mkdtempSync(join(tmpdir(), 'docs-i18n-'))
+  dirs.push(dir)
   for (const [name, text] of Object.entries(files)) {
     const full = join(dir, name)
     mkdirSync(dirname(full), { recursive: true })
