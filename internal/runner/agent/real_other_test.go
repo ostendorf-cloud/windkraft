@@ -287,7 +287,10 @@ func TestRealAntigravityFindsItsLoginInTheBox(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 			defer cancel()
 			c := exec.CommandContext(ctx, path, "login", "--status") //nolint:gosec // the program of the test
-			c.Env = startEnv(boxHome)
+			// A box has no session bus of the host. With one, agy asks the keyring first and,
+			// without a secret service there, does not read the new token file. An empty
+			// runtime directory keeps agy from the bus below /run/user.
+			c.Env = append(startEnv(boxHome), "XDG_RUNTIME_DIR="+t.TempDir())
 			out, _ := c.CombinedOutput() // it fails: the login is made up
 			if !strings.Contains(string(out), "saved credentials") {
 				t.Fatalf("agy finds no login in the box: %s", out)
