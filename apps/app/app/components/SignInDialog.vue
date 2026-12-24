@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
 import { Copy, ExternalLink } from '@lucide/vue'
-import type { Schemas } from '@windkraft/api-client'
+import { ApiError, type Schemas } from '@windkraft/api-client'
 
 // Signs in to an agent program on the host of a runner. The runner starts the sign-in command of the
 // program and the server hands on the link and the one-time code it prints. The person enters the code at
@@ -29,7 +29,14 @@ const query = useSignInQuery(
   () => props.runner.id,
   () => signInId.value,
 )
-const signIn = computed(() => (signInId.value ? (query.data.value ?? null) : null))
+/** Why the last read of the sign-in failed. */
+const readFailure = computed(() => (signInId.value ? query.error.value : null))
+// The server keeps sign-ins in memory, so a restart loses them. Its link and code are of no use then.
+const lost = computed(() => readFailure.value instanceof ApiError && readFailure.value.status === 404)
+const readFailureText = computed(() =>
+  t(lost.value ? 'signIn.lost' : describeFailure(readFailure.value).messageKey),
+)
+const signIn = computed(() => (signInId.value && !lost.value ? (query.data.value ?? null) : null))
 const active = computed(() => !!signIn.value && !signInEnded(signIn.value.state))
 const left = computed(() => (signIn.value ? secondsLeft(signIn.value.expires_at, now.value) : 0))
 const agentName = computed(() => t(`signIn.agent.${props.agentType}`))
@@ -40,30 +47,57 @@ const title = computed(() => {
   return several && props.account ? t('signIn.titleAccount', params) : t('signIn.title', params)
 })
 
+// Every start and every end of the dialog is a new attempt. A late answer of an earlier one changes nothing.
+let attempt = 0
+
 async function begin() {
+  const mine = ++attempt
+  const runnerId = props.runner.id
   signInId.value = null
   startFailure.value = null
   busy.value = true
   try {
-    signInId.value = (await mutations.startSignIn(props.runner.id, props.agentType, props.account)).id
+    const { id } = await mutations.startSignIn(runnerId, props.agentType, props.account)
+    if (mine === attempt) signInId.value = id
+    // The dialog closed before the server answered: the sign-in ends here.
+    else void mutations.cancelSignIn(runnerId, id).catch(() => undefined)
   } catch (error) {
-    startFailure.value = error
+    if (mine === attempt) startFailure.value = error
   } finally {
-    busy.value = false
+    if (mine === attempt) busy.value = false
   }
 }
 
 async function cancel() {
   const id = signInId.value
   if (!id) return
+  const mine = attempt
   busy.value = true
   try {
     await mutations.cancelSignIn(props.runner.id, id)
   } catch (error) {
     notify.failure(error)
   } finally {
-    busy.value = false
+    if (mine === attempt) busy.value = false
   }
+}
+
+/** A sign-in that may still run ends with the dialog, and the code goes with it. */
+function end() {
+  attempt += 1
+  busy.value = false
+  const id = signInId.value
+  // Without fetched data the sign-in can still run, so only a known end keeps it from being canceled.
+  const over = lost.value || (!!signIn.value && signInEnded(signIn.value.state))
+  if (!id || over) return
+  signInId.value = null
+  void mutations.cancelSignIn(props.runner.id, id).catch(() => undefined)
+}
+
+function retry() {
+  // A lost sign-in cannot come back. Any other one may still run, and a second start would be refused.
+  if (lost.value) void begin()
+  else void query.refetch()
 }
 
 watch(
@@ -75,25 +109,15 @@ watch(
       ticker = setInterval(() => (now.value = Date.now()), 1000)
       void begin()
     } else {
-      // A sign-in that runs ends with the dialog, and the code goes with it.
-      if (active.value) {
-        const id = signInId.value
-        signInId.value = null
-        if (id) void mutations.cancelSignIn(props.runner.id, id).catch(() => undefined)
-      }
+      end()
     }
   },
   { immediate: true },
 )
-// The page unmounts the dialog when it closes, so the watch above may never see `false`. A sign-in that
-// still runs ends here, and the code goes with it.
+// The page unmounts the dialog when it closes, so the watch above may never see `false`.
 onBeforeUnmount(() => {
   clearInterval(ticker)
-  const id = signInId.value
-  if (id && active.value) {
-    signInId.value = null
-    void mutations.cancelSignIn(props.runner.id, id).catch(() => undefined)
-  }
+  end()
 })
 
 // A sign-in that worked closes the dialog and asks the runner for its new state.
@@ -139,12 +163,25 @@ const endText = computed(() => {
         <UiAlertDescription>{{ t('signIn.startFailed') }}</UiAlertDescription>
       </UiAlert>
 
-      <p v-else-if="busy || !signIn || signIn.state === 'starting'" role="status" class="text-sm">
+      <UiAlert v-if="!startFailure && readFailure" variant="destructive" role="alert">
+        <UiAlertDescription>
+          <p>{{ readFailureText }}</p>
+          <UiButton type="button" variant="outline" size="sm" class="mt-3" @click="retry">
+            {{ t('states.error.retry') }}
+          </UiButton>
+        </UiAlertDescription>
+      </UiAlert>
+
+      <p
+        v-if="!startFailure && !readFailure && (busy || !signIn || signIn.state === 'starting')"
+        role="status"
+        class="text-sm"
+      >
         {{ t('signIn.starting', { agent: agentName }) }}
       </p>
 
       <div
-        v-else-if="signIn.state === 'waiting' && signIn.url && signIn.user_code"
+        v-else-if="!startFailure && signIn?.state === 'waiting' && signIn.url && signIn.user_code"
         class="flex flex-col gap-4"
       >
         <ol class="list-decimal space-y-3 pl-5 text-sm">

@@ -2,7 +2,7 @@
 
 import type { components } from '@windkraft/api-client'
 import type { Page } from '@playwright/test'
-import { accessibilityFindings, expect, signIn, taskId, test } from './fixtures'
+import { accessibilityFindings, expect, sentSettings, signIn, taskId, test } from './fixtures'
 
 type Schemas = components['schemas']
 type Round = Schemas['OpinionRound']
@@ -97,6 +97,18 @@ test('a round is started with two models and shows as running', async ({ page })
   await expect(section).toContainText('The models are giving their views')
   await expect(section.getByTestId('opinion-models').getByRole('listitem')).toHaveCount(2)
   await expect(section.getByRole('button', { name: 'Ask several models' })).toBeDisabled()
+})
+
+test.describe('the models of the settings', () => {
+  // The settings page asks for a webhook the person does not have yet.
+  test.use({ allowStatuses: [404] })
+
+  test('are saved alone', async ({ page }) => {
+    await page.goto('/en-US/settings')
+    const save = page.getByRole('button', { name: 'Save the models' })
+    await expect(save).toBeEnabled()
+    expect(await sentSettings(page, () => save.click())).toEqual(['opinion_runs'])
+  })
 })
 
 test('a finished round shows the dispute, the recommendation and who was left out', async ({ page }) => {

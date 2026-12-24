@@ -2216,7 +2216,8 @@ export interface paths {
         get: operations["getSettings"];
         /**
          * Replace the settings of the instance
-         * @description Replaces the settings. Every project named must exist and must not be archived.
+         * @description Writes the settings. A field the body does not have keeps its current value, so a client sends only what it
+         *     changes. Every project named must exist and must not be archived.
          */
         put: operations["replaceSettings"];
         post?: never;
@@ -7585,15 +7586,7 @@ export interface components {
             task_limits?: components["schemas"]["TaskLimits"];
             /** @description A step marked independent never runs on a model family that wrote on the task. */
             independent_family: boolean;
-            /** @description The project that receives the suggestions of a target. `null` keeps them as comments only. */
-            suggestion_projects: {
-                /** Format: uuid */
-                tool: string | null;
-                /** Format: uuid */
-                prompt: string | null;
-                /** Format: uuid */
-                skill: string | null;
-            };
+            suggestion_projects: components["schemas"]["SuggestionProjects"];
             /**
              * @description What runs a step that has no `run` of its own. `null`: no default, so such a step takes any signed-in
              *     account of any provider. Replacing the settings keeps the current value when the field is missing.
@@ -7606,6 +7599,33 @@ export interface components {
              *     round starts by itself. Otherwise 2 to 5 different choices: one alone is `too_short`,
              *     two equal ones are `not_unique`. Replacing the settings keeps the current list when the field is
              *     missing, and `[]` empties it.
+             */
+            opinion_runs?: components["schemas"]["RunChoice"][];
+        };
+        /** @description The project that receives the suggestions of a target. `null` keeps them as comments only. */
+        SuggestionProjects: {
+            /** Format: uuid */
+            tool: string | null;
+            /** Format: uuid */
+            prompt: string | null;
+            /** Format: uuid */
+            skill: string | null;
+        };
+        /** @description The fields of the settings to change. A missing field keeps its value. */
+        SettingsWrite: {
+            /** @description The default limits of every task. */
+            task_limits?: components["schemas"]["TaskLimits"];
+            /** @description A step marked independent never runs on a model family that wrote on the task. */
+            independent_family?: boolean;
+            suggestion_projects?: components["schemas"]["SuggestionProjects"];
+            /**
+             * @description What runs a step that has no `run` of its own. `null`: no default, so such a step takes any signed-in
+             *     account of any provider.
+             */
+            default_run?: components["schemas"]["RunChoice"] | null;
+            /**
+             * @description The models that give their view when a person asks several models about a task, and on each new text of
+             *     a concept. `[]` empties the list. Otherwise 2 to 5 different choices.
              */
             opinion_runs?: components["schemas"]["RunChoice"][];
         };
@@ -11405,7 +11425,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Settings"];
+                "application/json": components["schemas"]["SettingsWrite"];
             };
         };
         responses: {

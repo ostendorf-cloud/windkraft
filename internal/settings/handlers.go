@@ -126,10 +126,14 @@ func (h *Handlers) GetSettings(ctx context.Context, _ gen.GetSettingsRequestObje
 	return gen.GetSettings200JSONResponse(out), nil
 }
 
-// ReplaceSettings replaces the settings. Every project named must exist and
-// must not be archived.
+// ReplaceSettings writes the settings. A field the body does not have keeps its value. Every project
+// named must exist and must not be archived.
 func (h *Handlers) ReplaceSettings(ctx context.Context, req gen.ReplaceSettingsRequestObject) (gen.ReplaceSettingsResponseObject, error) {
-	sp := req.Body.SuggestionProjects
+	// Only the projects the body names are checked: a kept one can be archived by now.
+	var sp gen.SuggestionProjects
+	if req.Body.SuggestionProjects != nil {
+		sp = *req.Body.SuggestionProjects
+	}
 	named := []struct {
 		field string
 		id    *uuid.UUID
@@ -187,9 +191,15 @@ func (h *Handlers) ReplaceSettings(ctx context.Context, req gen.ReplaceSettingsR
 		}
 		// A missing choice keeps its current value and null clears it.
 		params := sqlcgen.UpdateSettingsParams{
-			Tool: sp.Tool, Prompt: sp.Prompt, Skill: sp.Skill,
+			Tool: current.SuggestionProjectTool, Prompt: current.SuggestionProjectPrompt, Skill: current.SuggestionProjectSkill,
 			LimitCostMicros: limits.CostMicros, LimitRuns: limits.Runs, LimitRunSeconds: limits.RunSeconds,
-			IndependentFamily: req.Body.IndependentFamily,
+			IndependentFamily: current.IndependentFamily,
+		}
+		if req.Body.SuggestionProjects != nil {
+			params.Tool, params.Prompt, params.Skill = sp.Tool, sp.Prompt, sp.Skill
+		}
+		if req.Body.IndependentFamily != nil {
+			params.IndependentFamily = *req.Body.IndependentFamily
 		}
 		var accountErrs []gen.FieldError
 		for _, c := range []struct {

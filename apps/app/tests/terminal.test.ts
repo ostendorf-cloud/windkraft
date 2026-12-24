@@ -189,10 +189,14 @@ class FakeSocket implements SocketLike {
   onclose: (() => void) | null = null
   onerror: (() => void) | null = null
   closed = false
-  constructor(readonly offset: number) {}
+  constructor(
+    readonly offset: number,
+    private readonly lateClose = false,
+  ) {}
   close() {
     this.closed = true
-    this.onclose?.()
+    // A browser sends the close event later. With `lateClose` the test calls `onclose` itself.
+    if (!this.lateClose) this.onclose?.()
   }
   open() {
     this.onopen?.()
@@ -216,7 +220,12 @@ function streamOf(...chunks: Uint8Array[]): ReadableStream<Uint8Array> {
 }
 
 function setup(
-  options: { state?: 'running' | 'ended' | 'missing'; recording?: Uint8Array; chunk?: number } = {},
+  options: {
+    state?: 'running' | 'ended' | 'missing'
+    recording?: Uint8Array
+    chunk?: number
+    lateClose?: boolean
+  } = {},
 ) {
   const written: string[] = []
   const statuses: [FeedStatus, FeedErrorCode | undefined][] = []
@@ -235,7 +244,7 @@ function setup(
   const feed = createFeed({
     readRecording,
     openSocket: (offset) => {
-      const socket = new FakeSocket(offset)
+      const socket = new FakeSocket(offset, options.lateClose)
       sockets.push(socket)
       return socket
     },
@@ -455,6 +464,78 @@ describe('createFeed', () => {
       t.feed.resume()
       expect(t.sockets).toHaveLength(2)
       expect(t.sockets[1]!.offset).toBe(3)
+    })
+
+    /** A live feed that wrote `abc` and was suspended and resumed. The old close event is still to come. */
+    const resumed = () => {
+      const t = setup({ state: 'running', lateClose: true })
+      void t.feed.start(true)
+      t.sockets[0]!.open()
+      t.sockets[0]!.frame('abc')
+      t.feed.suspend()
+      t.feed.resume()
+      t.sockets[1]!.open()
+      return t
+    }
+    const runTimers = (t: ReturnType<typeof setup>) => {
+      for (const timer of t.timers.filter((item) => !item.cleared)) timer.fn()
+    }
+
+    it('ignores the close of the old socket that arrives after the resume', async () => {
+      const t = resumed()
+      t.sockets[1]!.frame('x')
+      t.sockets[0]!.onclose?.()
+      await t.flush()
+      runTimers(t)
+      t.sockets[2]?.frame('x')
+      await t.flush()
+      expect(t.sockets).toHaveLength(2)
+      expect(t.written.join('')).toBe('abcx')
+    })
+
+    it('ignores a frame of the old socket that arrives after the resume', async () => {
+      const t = resumed()
+      t.sockets[0]!.frame('x')
+      t.sockets[1]!.frame('x')
+      await t.flush()
+      expect(t.written.join('')).toBe('abcx')
+    })
+
+    it('ignores the answer about the run that was asked before the suspend', async () => {
+      const t = setup()
+      let answer = (_state: 'running') => {}
+      t.runState.mockImplementation(() => new Promise((resolve) => (answer = resolve)))
+      void t.feed.start(true)
+      t.sockets[0]!.open()
+      t.sockets[0]!.onclose?.()
+      t.feed.suspend()
+      t.feed.resume()
+      answer('running')
+      await t.flush()
+      runTimers(t)
+      expect(t.sockets).toHaveLength(2)
+    })
+
+    it('opens no socket beside the recording of an ended run', async () => {
+      const t = setup({ state: 'ended' })
+      let release = () => {}
+      const held = new Promise<void>((resolve) => (release = resolve))
+      t.readRecording.mockImplementation(async (offset) => {
+        await held
+        return { stream: streamOf(bytes('abcdef').slice(offset)), size: 6 }
+      })
+      void t.feed.start(true)
+      t.sockets[0]!.open()
+      t.sockets[0]!.frame('abc')
+      t.sockets[0]!.onclose?.()
+      await t.flush()
+      t.feed.suspend()
+      t.feed.resume()
+      t.sockets[1]?.frame('def')
+      release()
+      await t.flush()
+      expect(t.sockets).toHaveLength(1)
+      expect(t.written.join('')).toBe('abcdef')
     })
 
     it('does nothing for a run that ended', async () => {

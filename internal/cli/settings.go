@@ -39,36 +39,25 @@ func (r RunChange) raw() (json.RawMessage, error) {
 	return b, nil
 }
 
-// settingsRuns is the body of the replace. gen.Settings cannot be used: it writes a run that is not set as
-// null, and null clears the run. Here a run that is not set is left out, so the server keeps it.
+// settingsRuns is the body of a change of run choices. gen.SettingsWrite cannot be used: it writes a run that
+// is not set as null, and null clears the run. Here a field that is not set is left out, so the server keeps it.
 type settingsRuns struct {
-	DefaultRun         json.RawMessage  `json:"default_run,omitempty"`
-	IndependentFamily  bool             `json:"independent_family"`
-	SuggestionProjects any              `json:"suggestion_projects"`
-	TaskLimits         *gen.TaskLimits  `json:"task_limits,omitempty"`
-	OpinionRuns        *[]gen.RunChoice `json:"opinion_runs,omitempty"`
+	DefaultRun  json.RawMessage  `json:"default_run,omitempty"`
+	OpinionRuns *[]gen.RunChoice `json:"opinion_runs,omitempty"`
 }
 
-// SetDefaultRun changes default_run. It reads the settings and passes on the fields the API requires
-// and task_limits as read. It returns the settings as the server has them after the write.
+// SetDefaultRun changes default_run. It sends no other field, so the server keeps them. It returns the
+// settings as the server has them after the write.
 func (c *Client) SetDefaultRun(ctx context.Context, change RunChange) (gen.Settings, error) {
 	if !change.active() {
 		return gen.Settings{}, fmt.Errorf("no change: give a run choice or clear one")
 	}
-	cur, err := c.GetSettings(ctx)
+	raw, err := change.raw()
 	if err != nil {
 		return gen.Settings{}, err
 	}
-	in := settingsRuns{
-		SuggestionProjects: cur.SuggestionProjects,
-		IndependentFamily:  cur.IndependentFamily,
-		TaskLimits:         cur.TaskLimits,
-	}
-	if in.DefaultRun, err = change.raw(); err != nil {
-		return gen.Settings{}, err
-	}
 	var out gen.Settings
-	err = c.do(ctx, http.MethodPut, "/settings", nil, in, &out)
+	err = c.do(ctx, http.MethodPut, "/settings", nil, settingsRuns{DefaultRun: raw}, &out)
 	return out, err
 }
 

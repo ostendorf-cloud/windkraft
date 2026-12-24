@@ -7554,13 +7554,29 @@ type Settings struct {
 	OpinionRuns *[]RunChoice `json:"opinion_runs,omitempty"`
 
 	// SuggestionProjects The project that receives the suggestions of a target. `null` keeps them as comments only.
-	SuggestionProjects struct {
-		Prompt *openapi_types.UUID `json:"prompt"`
-		Skill  *openapi_types.UUID `json:"skill"`
-		Tool   *openapi_types.UUID `json:"tool"`
-	} `json:"suggestion_projects"`
+	SuggestionProjects SuggestionProjects `json:"suggestion_projects"`
 
 	// TaskLimits The default limits of every task. A replace without it keeps the current ones.
+	TaskLimits *TaskLimits `json:"task_limits,omitempty"`
+}
+
+// SettingsWrite The fields of the settings to change. A missing field keeps its value.
+type SettingsWrite struct {
+	// DefaultRun What runs a step that has no `run` of its own. `null`: no default, so such a step takes any signed-in
+	// account of any provider.
+	DefaultRun json.RawMessage `json:"default_run"`
+
+	// IndependentFamily A step marked independent never runs on a model family that wrote on the task.
+	IndependentFamily *bool `json:"independent_family,omitempty"`
+
+	// OpinionRuns The models that give their view when a person asks several models about a task, and on each new text of
+	// a concept. `[]` empties the list. Otherwise 2 to 5 different choices.
+	OpinionRuns *[]RunChoice `json:"opinion_runs,omitempty"`
+
+	// SuggestionProjects The project that receives the suggestions of a target. `null` keeps them as comments only.
+	SuggestionProjects *SuggestionProjects `json:"suggestion_projects,omitempty"`
+
+	// TaskLimits The default limits of every task.
 	TaskLimits *TaskLimits `json:"task_limits,omitempty"`
 }
 
@@ -7869,6 +7885,13 @@ type Suggestion struct {
 	// `skill`: a convention skill the agents load.
 	Target SuggestionTarget `json:"target"`
 	Title  string           `json:"title"`
+}
+
+// SuggestionProjects The project that receives the suggestions of a target. `null` keeps them as comments only.
+type SuggestionProjects struct {
+	Prompt *openapi_types.UUID `json:"prompt"`
+	Skill  *openapi_types.UUID `json:"skill"`
+	Tool   *openapi_types.UUID `json:"tool"`
 }
 
 // SuggestionTarget `tool`: windkraft itself. `prompt`: the prompt of a workflow step.
@@ -9860,7 +9883,7 @@ type StartRunnerSignInJSONRequestBody = SignInStart
 type UpdateSchedulerJSONRequestBody = SchedulerUpdate
 
 // ReplaceSettingsJSONRequestBody defines body for ReplaceSettings for application/json ContentType.
-type ReplaceSettingsJSONRequestBody = Settings
+type ReplaceSettingsJSONRequestBody = SettingsWrite
 
 // CreateSourceJSONRequestBody defines body for CreateSource for application/json ContentType.
 type CreateSourceJSONRequestBody = SourceCreate

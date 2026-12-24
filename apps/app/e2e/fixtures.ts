@@ -13,6 +13,15 @@ export function signIn(context: BrowserContext) {
   return context.addCookies([{ name: 'mock_session', value: '1', url: apiOrigin }])
 }
 
+/** The fields of the settings that `save` sends. */
+export async function sentSettings(page: Page, save: () => Promise<void>): Promise<string[]> {
+  const sent = page.waitForRequest(
+    (request) => request.method() === 'PUT' && request.url().endsWith('/v1/settings'),
+  )
+  await save()
+  return Object.keys((await sent).postDataJSON())
+}
+
 /**
  * Neither the form with the button `label` nor the page scrolls sideways. The card can hide an
  * overflow of the form from the page, so both are measured.

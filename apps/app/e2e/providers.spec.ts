@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-import { accessibilityFindings, apiOrigin, expect, signIn, test } from './fixtures'
+import { accessibilityFindings, apiOrigin, expect, sentSettings, signIn, test } from './fixtures'
 import { account, green, red, useAccounts, yellow } from './provider-limits'
 
 // Putting an account of a program with one login on a runner that holds another one answers 409 first; the
@@ -167,7 +167,8 @@ test('an OpenAI subscription shows the warning for public repositories', async (
 
 test('the independent review setting is saved', async ({ page }) => {
   await page.goto('/en-US/providers')
-  await page.getByLabel('Independent review').click()
+  const sent = await sentSettings(page, () => page.getByLabel('Independent review').click())
+  expect(sent).toEqual(['independent_family'])
   await expect(page.getByText('Setting saved')).toBeVisible()
   await page.reload()
   await expect(page.getByLabel('Independent review')).toBeChecked()

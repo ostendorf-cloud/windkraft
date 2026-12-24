@@ -54,24 +54,13 @@ func (c *Client) AskModels(ctx context.Context, task uuid.UUID, models []gen.Run
 	return out, err
 }
 
-// SetOpinionRuns replaces the setting opinion_runs. An empty list clears it.
-// Like SetRuns it leaves the other choices and the switch out, so the server
-// keeps them.
+// SetOpinionRuns replaces the setting opinion_runs. An empty list clears it. It sends no other field, so
+// the server keeps them.
 func (c *Client) SetOpinionRuns(ctx context.Context, runs []gen.RunChoice) (gen.Settings, error) {
-	cur, err := c.GetSettings(ctx)
-	if err != nil {
-		return gen.Settings{}, err
-	}
 	if runs == nil {
 		runs = []gen.RunChoice{}
 	}
-	in := settingsRuns{
-		SuggestionProjects: cur.SuggestionProjects,
-		IndependentFamily:  cur.IndependentFamily,
-		TaskLimits:         cur.TaskLimits,
-		OpinionRuns:        &runs,
-	}
 	var out gen.Settings
-	err = c.do(ctx, http.MethodPut, "/settings", nil, in, &out)
+	err := c.do(ctx, http.MethodPut, "/settings", nil, settingsRuns{OpinionRuns: &runs}, &out)
 	return out, err
 }
