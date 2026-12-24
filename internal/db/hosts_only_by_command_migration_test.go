@@ -34,7 +34,11 @@ func TestHostsOnlyByCommandMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range names {
-		if strings.HasSuffix(name, "_hosts_only_by_command.sql") {
+		v, err := goose.NumericComponent(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v > before {
 			continue
 		}
 		data, err := fs.ReadFile(all, name)

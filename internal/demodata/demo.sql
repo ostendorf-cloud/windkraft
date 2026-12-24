@@ -188,7 +188,7 @@ INSERT INTO host_operations (host_id, kind, state, steps, started_by, started_at
  {"key":"disk","state":"skipped","message":"","started_at":null,"ended_at":null}]'::jsonb, NULL, pg_temp.ago(60*24*6), pg_temp.ago(60*24*6 - 1));
 INSERT INTO host_operations (host_id, kind, state, steps, started_by, started_at, ended_at) VALUES
 (pg_temp.u(1001), 'check', 'failed', '[
- {"key":"connect","state":"failed","message":"The connection timed out after 10 seconds.","started_at":null,"ended_at":null}]'::jsonb, pg_temp.u(101), pg_temp.ago(60*24*20), pg_temp.ago(60*24*20 - 1));
+ {"key":"connect","state":"failed","message":"The machine is not connected.","started_at":null,"ended_at":null}]'::jsonb, pg_temp.u(101), pg_temp.ago(60*24*20), pg_temp.ago(60*24*20 - 1));
 INSERT INTO host_operations (host_id, kind, state, steps, started_by, started_at, ended_at) VALUES
 (pg_temp.u(1001), 'setup', 'succeeded', '[
  {"key":"connect","state":"succeeded","message":"The machine is connected.","started_at":null,"ended_at":null},
