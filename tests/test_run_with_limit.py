@@ -82,7 +82,8 @@ class RunWithLimitTest(unittest.TestCase):
             def wait(self, timeout: float | None = None) -> int:
                 if timeout is None:  # The last call of stop_group.
                     code = super().wait()
-                    durations.append(time.monotonic() - ready[-1])
+                    if ready:  # Empty when the wait below raised in the first try.
+                        durations.append(time.monotonic() - ready[-1])
                     return code
                 deadline = time.monotonic() + READY_SECONDS
                 while not (test.log.exists() and test.log.read_text().count("\n") > len(ready)):
@@ -146,6 +147,10 @@ class RunWithLimitTest(unittest.TestCase):
     def test_limit_starts_when_a_slow_child_is_ready(self) -> None:
         slow_start = f"import time\ntime.sleep({LIMIT + GRACE + 0.5})\n"
         self.check_ignored_sigterm(slow_start + IGNORE_TERM)
+
+    def test_child_that_exits_before_it_is_ready_is_reported(self) -> None:
+        with self.assertRaisesRegex(AssertionError, "the child exited early: 3"):
+            self.run_hanging("raise SystemExit(3)")
 
     def test_no_command_is_wrong_usage(self) -> None:
         with contextlib.redirect_stderr(io.StringIO()):
