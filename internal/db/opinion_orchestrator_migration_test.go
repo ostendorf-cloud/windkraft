@@ -17,7 +17,7 @@ import (
 // up again.
 func TestOpinionOrchestratorMigration(t *testing.T) {
 	t.Parallel()
-	const before, version = 20261224005655, 20261224021435
+	const before, version = 20261224021819, 20261224044738
 	ctx := t.Context()
 	conn, err := sql.Open("pgx", dbtest.New(t))
 	if err != nil {
