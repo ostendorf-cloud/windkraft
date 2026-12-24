@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -249,5 +250,64 @@ func TestAnItemMovedToAPersonIsImportant(t *testing.T) {
 	got := l.getTask(item)
 	if got.AttentionLevel == nil || *got.AttentionLevel != gen.NotificationLevelImportant || len(l.notifications()) != before {
 		t.Errorf("attention_level = %v, notifications %d", got.AttentionLevel, len(l.notifications())-before)
+	}
+}
+
+// level checks how urgent the item of a task is.
+func (e *env) level(task uuid.UUID, want gen.NotificationLevel) {
+	e.t.Helper()
+	switch got := e.getTask(task).AttentionLevel; {
+	case got == nil:
+		e.t.Errorf("attention_level = null, want %s", want)
+	case *got != want:
+		e.t.Errorf("attention_level = %s, want %s", *got, want)
+	}
+}
+
+// needsPerson counts the notifications of the item of a task, those of one
+// level or all of them for an empty level.
+func (e *env) needsPerson(task uuid.UUID, level string) int {
+	e.t.Helper()
+	return e.count("SELECT count(*) FROM notifications WHERE kind = 'needs_person' AND task_id = $1 AND ($2 = '' OR level = $2)", task, level)
+}
+
+func TestAnItemHandedOverAfterTheMinutesIsImportant(t *testing.T) {
+	t.Parallel()
+	e := newSilentEnv(t)
+	task := e.failedTask()
+	e.level(task, gen.NotificationLevelNormal)
+	before, important := e.needsPerson(task, ""), e.needsPerson(task, "important")
+
+	e.pass(61 * time.Minute)
+	e.stands(task, gen.AttentionAudiencePerson, gen.PersonReasonNoReaction)
+	e.level(task, gen.NotificationLevelImportant)
+	if all, loud := e.needsPerson(task, "")-before, e.needsPerson(task, "important")-important; all != 1 || loud != 1 {
+		t.Errorf("new notifications = %d, important ones = %d, want one important one", all, loud)
+	}
+}
+
+func TestItemsOfAnOrchestratorThatDoesNotReactAreImportant(t *testing.T) {
+	t.Parallel()
+	e := newSilentEnv(t)
+	moved := e.failedTask()
+	e.level(moved, gen.NotificationLevelNormal)
+	before := e.needsPerson(moved, "")
+
+	e.silence(31 * time.Minute)
+	e.stands(moved, gen.AttentionAudiencePerson, gen.PersonReasonNoReaction)
+	e.level(moved, gen.NotificationLevelImportant)
+	if n := e.needsPerson(moved, "") - before; n != 0 {
+		t.Errorf("notifications of its own = %d, want none", n)
+	}
+	if n := e.count("SELECT count(*) FROM notifications WHERE reason = 'orchestrator_not_reacting' AND level = 'important'"); n != 1 {
+		t.Errorf("important notifications about the orchestrator = %d, want 1", n)
+	}
+
+	// An item that starts now goes to a person with the same level.
+	started := e.failedTask()
+	e.stands(started, gen.AttentionAudiencePerson, gen.PersonReasonNoReaction)
+	e.level(started, gen.NotificationLevelImportant)
+	if n := e.needsPerson(started, "important"); n != 1 {
+		t.Errorf("important notifications of the new item = %d, want 1", n)
 	}
 }
