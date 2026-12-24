@@ -6752,7 +6752,7 @@ type RunnerConfirmType string
 type RunnerConfirmed struct {
 	ConfirmId openapi_types.UUID `json:"confirm_id"`
 
-	// Ok True when the task is bound to this runner, its lease is the one of the frame and its run or open check is the one that asks.
+	// Ok True when the task is bound to this runner, its lease is the one of the frame and its run or open check is the one that asks. A merge needs an open `merge_pull_request` check.
 	Ok bool `json:"ok"`
 
 	// Reason Why not, when `ok` is false.

@@ -189,9 +189,10 @@ info:
     itself on its step once its runner is connected and enabled. `retry` waits
     for the bound runner.
 
-    Every task has a lease that rises when its runner changes. The server drops
-    what a replaced runner reports, and the runner asks the server to confirm
-    the lease before it pushes or merges.
+    Every task has a lease that rises with every run and every check, and when
+    its runner changes. The server drops what a replaced run or check reports,
+    and the runner asks the server to confirm the lease before it pushes or
+    merges.
 
     After every run that ended with a valid result the runner pushes the branch
     of the task, unless the step has `push` off, the push rule of the project
@@ -3676,9 +3677,9 @@ paths:
         with `RunnerSignInFinished`. `RunnerSignInCancel` ends it. A sign-in ends with the connection. The link and
         the code are never stored or logged.
 
-        Lease: every task has a lease that rises when its runner changes. The
-        server writes it into `RunnerStart` and `RunnerCheck`, the runner echoes
-        it, and the server drops a `started`, `finished` or `check_finished` with
+        Lease: every task has a lease that rises with every run and every check,
+        and when its runner changes. The server writes it into `RunnerStart` and
+        `RunnerCheck`, the runner echoes it, and the server drops a `started`, `finished` or `check_finished` with
         a lower number, while it still confirms the `finished`. Before a push and
         before a merge the runner sends `RunnerConfirm` and acts only on a
         `RunnerConfirmed` with `ok`. After a timeout of the push or the merge it
@@ -9679,7 +9680,7 @@ components:
         confirm_id: { type: string, format: uuid }
         ok:
           type: boolean
-          description: True when the task is bound to this runner, its lease is the one of the frame and its run or open check is the one that asks.
+          description: True when the task is bound to this runner, its lease is the one of the frame and its run or open check is the one that asks. A merge needs an open `merge_pull_request` check.
         reason: { type: string, maxLength: 500, description: "Why not, when `ok` is false." }
     RunnerCleanup:
       type: object
