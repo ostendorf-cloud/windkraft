@@ -1,11 +1,11 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
 import {
+  ChartColumn,
   Gauge,
   Inbox,
   Layers,
   ListOrdered,
-  Lightbulb,
   MessagesSquare,
   Server,
   SquareTerminal,
@@ -19,7 +19,7 @@ const features = [
   { icon: Server, title: 'features.runners.title', text: 'features.runners.text' },
   { icon: Inbox, title: 'features.inbox.title', text: 'features.inbox.text' },
   { icon: SquareTerminal, title: 'features.terminal.title', text: 'features.terminal.text' },
-  { icon: Lightbulb, title: 'features.triage.title', text: 'features.triage.text' },
+  { icon: ChartColumn, title: 'features.usage.title', text: 'features.usage.text' },
   { icon: Gauge, title: 'features.scheduler.title', text: 'features.scheduler.text' },
 ]
 </script>

@@ -6,8 +6,7 @@ const { t } = useI18n()
 const links = useSiteLinks()
 // Facts of the product that the documentation states. Not measurements.
 const facts = [
-  { value: '4', label: 'hero.factSteps' },
-  { value: '1', label: 'hero.factRepository' },
+  { value: '1', label: 'hero.factApproval' },
   { value: '0', label: 'hero.factLogins' },
 ]
 </script>

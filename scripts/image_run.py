@@ -206,8 +206,8 @@ DOCS_HEADERS = (
 LANDING_PAGES = (
     ("/healthz", 200, '"ok"'),
     ("/", 200, "choose-language.js"),
-    ("/en-US", 200, "Coding agents work through your tasks. You approve where you choose."),
-    ("/de-DE", 200, "Coding-Agenten arbeiten deine Aufgaben ab. Du gibst frei, wo du willst."),
+    ("/en-US", 200, "State an idea. Approve one concept. Get merged pull requests."),
+    ("/de-DE", 200, "Nenne eine Idee. Gib ein Konzept frei. Bekomme gemergte Pull Requests."),
     ("/robots.txt", 200, "Sitemap:"),
     ("/sitemap.xml", 200, "<urlset"),
     ("/no-such-page", 404, ""),
