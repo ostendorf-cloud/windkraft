@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -44,13 +45,16 @@ type startChoice struct {
 // the task to the runner, writes the brief and, after the commit, sends the
 // start frame. When the runner cannot be reached the task waits again and the
 // failed start counts no failure.
-func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step gen.Step, choice startChoice) error {
+func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step gen.Step, choice startChoice, seen sqlcgen.Setting) error {
 	var start RunStart
 	var runID uuid.UUID
 	var madeBinding bool
 	err := s.Do(ctx, func(tx *Tx) error {
 		q := tx.Queries()
 		if err := holdRunnerForRun(ctx, q, runnerID, s.now()); err != nil {
+			return err
+		}
+		if err := holdSettings(ctx, q, seen); err != nil {
 			return err
 		}
 		// The first run pins the task to the newest revision, before anything
@@ -69,6 +73,28 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 			return err
 		}
 		madeBinding = row.RunnerID == nil
+		if madeBinding {
+			if err := holdAllowed(ctx, q, row.ProjectID, runnerID); err != nil {
+				return err
+			}
+		}
+		project, err := q.GetProject(ctx, row.ProjectID)
+		if err != nil {
+			return fmt.Errorf("load project: %w", err)
+		}
+		// The choice, the text of the brief and the record of the run come from
+		// one read of the revision and its run settings.
+		version, err := workflow.OfTask(ctx, q, row.WorkflowRevisionID, row.WorkflowID, project.WorkflowID)
+		if err != nil {
+			return err
+		}
+		rules, steps := version.Rules, version.Steps
+		i := slices.IndexFunc(steps, func(o gen.Step) bool { return o.Key == step.Key && o.Agent != nil })
+		if i < 0 || !sameChoice(steps[i], step) {
+			return errSkip // The step left the workflow or got another choice while the tick ran.
+		}
+		step = steps[i]
+
 		startedAt := s.now()
 		session, err := q.GetAliveSession(ctx, sqlcgen.GetAliveSessionParams{TaskID: &taskID, StepKey: step.Key})
 		if err == nil && (session.RunnerID != runnerID || session.AgentType != choice.agentType || session.Account != choice.account || session.Login != choice.login || session.Model != choice.model || session.Thinking != choice.thinking) {
@@ -100,23 +126,6 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 		if err != nil {
 			return fmt.Errorf("next attempt: %w", err)
 		}
-		project, err := q.GetProject(ctx, row.ProjectID)
-		if err != nil {
-			return fmt.Errorf("load project: %w", err)
-		}
-		// The text of the brief and the record of the run come from one read
-		// of the revision.
-		version, err := workflow.OfTask(ctx, q, row.WorkflowRevisionID, row.WorkflowID, project.WorkflowID)
-		if err != nil {
-			return err
-		}
-		rules, steps := version.Rules, version.Steps
-		i := slices.IndexFunc(steps, func(o gen.Step) bool { return o.Key == step.Key && o.Agent != nil })
-		if i < 0 {
-			return errSkip // The step left the workflow while the tick ran.
-		}
-		step = steps[i]
-
 		account, family := choice.account, choice.family
 		hash := rulesHash(rules, instructionOf(step))
 		number := int32(version.Number) //nolint:gosec // The number of a stored revision fits.
@@ -200,6 +209,13 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 		return s.runNotSent(ctx, taskID, runID, madeBinding, err.Error())
 	}
 	return nil
+}
+
+// sameChoice reports whether the scheduler would choose from the same accounts for
+// both readings of an agent step.
+func sameChoice(a, b gen.Step) bool {
+	return reflect.DeepEqual(a.Agent.Run, b.Agent.Run) && reflect.DeepEqual(a.Agent.Fallbacks, b.Agent.Fallbacks) &&
+		reflect.DeepEqual(a.Agent.Independent, b.Agent.Independent)
 }
 
 // pinRevision pins a task without one to the newest revision of its workflow.

@@ -43,9 +43,12 @@ type ConnectedRunner struct {
 	// login directory of its own.
 	Accounts bool
 	// ReportsRepositories tells that the runner said which repositories it serves. A runner
-	// that did not gets no run of an opinion round.
+	// that did not gets no run of an opinion round. It still gets runs and checks of
+	// tasks and compares the repository by itself.
 	ReportsRepositories bool
 	// Repositories is that list, "owner" or "owner/repository". Empty: every repository.
+	// The scheduler places runs of tasks, opinion runs and checks of tasks without a
+	// runner by it.
 	Repositories []string
 }
 

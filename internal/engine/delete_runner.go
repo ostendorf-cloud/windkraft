@@ -3,9 +3,11 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -227,6 +229,49 @@ func skipRefusedProject(ctx context.Context, q *sqlcgen.Queries, runnerID, proje
 		return fmt.Errorf("look up the refusals of the runner: %w", err)
 	}
 	if refused {
+		return errSkip
+	}
+	return nil
+}
+
+// holdUnpaused keeps the scheduler from being paused until the transaction ends,
+// and answers errSkip when it is paused. Whoever paused it knows after the answer
+// that nothing new starts. Take it after the runner and before the task.
+func holdUnpaused(ctx context.Context, q *sqlcgen.Queries) (sqlcgen.Setting, error) {
+	settings, err := q.GetSettingsForShare(ctx)
+	if err != nil {
+		return settings, fmt.Errorf("hold the settings: %w", err)
+	}
+	if settings.SchedulerPaused {
+		return settings, errSkip
+	}
+	return settings, nil
+}
+
+// holdSettings is holdUnpaused for the start of an agent run. It also answers
+// errSkip when a setting the choice of the tick depends on is another one now.
+func holdSettings(ctx context.Context, q *sqlcgen.Queries, seen sqlcgen.Setting) error {
+	now, err := holdUnpaused(ctx, q)
+	if err != nil {
+		return err
+	}
+	if now.IndependentFamily != seen.IndependentFamily || !bytes.Equal(now.DefaultRun, seen.DefaultRun) {
+		return errSkip
+	}
+	return nil
+}
+
+// holdAllowed keeps the list of runners of the project as it is until the
+// transaction ends, and answers errSkip when the runner is not on it.
+func holdAllowed(ctx context.Context, q *sqlcgen.Queries, project, runner uuid.UUID) error {
+	if _, err := q.GetProjectForShareTask(ctx, project); err != nil {
+		return fmt.Errorf("lock project: %w", err)
+	}
+	allowed, err := q.ListProjectRunners(ctx, []uuid.UUID{project})
+	if err != nil {
+		return fmt.Errorf("list project runners: %w", err)
+	}
+	if len(allowed) > 0 && !slices.ContainsFunc(allowed, func(r sqlcgen.ListProjectRunnersRow) bool { return r.RunnerID == runner }) {
 		return errSkip
 	}
 	return nil
