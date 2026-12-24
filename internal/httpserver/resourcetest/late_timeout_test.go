@@ -160,3 +160,30 @@ func TestALateLossKeepsTheRunOfARunnerThatIsBack(t *testing.T) {
 		t.Error("the run was lost")
 	}
 }
+
+func TestALateTimeoutLeavesAnUnsentCheckOfARunnerOutsideItsHours(t *testing.T) {
+	t.Parallel()
+	e, task, check := overdueCheck(t)
+	var runner uuid.UUID
+	if err := e.pool.QueryRow(t.Context(), "SELECT runner_id FROM checks WHERE id = $1", check).Scan(&runner); err != nil {
+		t.Fatal(err)
+	}
+	// Not sent, and the runner is away, so the tick does not send it.
+	e.hub.disconnect(runner)
+	e.exec("UPDATE checks SET sent_at = NULL WHERE id = $1", check)
+	tx := e.holdTask(task.Id)
+	ticked := make(chan error, 1)
+	go func() { ticked <- e.svc.Tick(t.Context()) }()
+	e.waitForLocks(1)
+	// The hours of the runner end after the check was listed.
+	e.exec("UPDATE runners SET outside_hours_until = now() + interval '1 hour' WHERE id = $1", runner)
+	if err := tx.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-ticked; err != nil {
+		t.Fatal(err)
+	}
+	if st, status := e.state(task.Id); st != "active" || status != "checking" {
+		t.Errorf("task = %s/%s, want active/checking", st, status)
+	}
+}
