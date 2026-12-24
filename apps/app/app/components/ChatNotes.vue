@@ -50,7 +50,11 @@ const rows = computed(() =>
         <h2 class="min-w-0 flex-1 basis-40 font-medium">{{ format.dateTime(turn.created_at) }}</h2>
         <UiBadge variant="secondary">{{ t(`chat.notes.stage.${turn.stage}`) }}</UiBadge>
         <UiBadge :variant="turn.state === 'failed' ? 'destructive' : 'secondary'">
-          {{ t(`chat.notes.state.${turn.state}`) }}
+          {{
+            turn.source === 'external' && turn.state === 'dropped'
+              ? t('chat.notes.interrupted')
+              : t(`chat.notes.state.${turn.state}`)
+          }}
         </UiBadge>
       </div>
       <p v-if="turn.cost_usd !== null" class="text-muted-foreground">{{ format.cost(turn.cost_usd) }}</p>

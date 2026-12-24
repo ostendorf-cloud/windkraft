@@ -26,16 +26,30 @@ export function taskFromText(text: string): { title: string; description: string
 
 export type ChatState =
   | { kind: 'off' }
-  | { kind: 'external' }
+  | { kind: 'sessionWorking' }
+  | { kind: 'sessionWaiting' }
+  | { kind: 'sessionNone'; since: string | null }
   | { kind: 'limit'; until: string }
   | { kind: 'working' }
   | { kind: 'failed'; turnId: string; detail: string }
   | { kind: 'waiting' }
 
+/** How long after its last question a session outside counts as waiting, as the server counts it. */
+export const sessionFreshMs = 2 * 60_000
+
+/** What a session outside does at `now`: the clock of the page ends a wait that stopped asking. */
+function sessionState(session: Schemas['Orchestrator']['session'], now: number): ChatState {
+  if (session?.state === 'working') return { kind: 'sessionWorking' }
+  const since = session?.since ?? null
+  if (session?.state === 'waiting' && (since === null || now - Date.parse(since) < sessionFreshMs))
+    return { kind: 'sessionWaiting' }
+  return { kind: 'sessionNone', since }
+}
+
 /** The one line that says what the orchestrator does now. */
-export function chatState(orchestrator: Schemas['Orchestrator']): ChatState {
+export function chatState(orchestrator: Schemas['Orchestrator'], now = Date.now()): ChatState {
   if (orchestrator.mode === 'off') return { kind: 'off' }
-  if (orchestrator.mode === 'external') return { kind: 'external' }
+  if (orchestrator.mode === 'external') return sessionState(orchestrator.session, now)
   if (orchestrator.daily_limit_reached_until)
     return { kind: 'limit', until: orchestrator.daily_limit_reached_until }
   if (orchestrator.turn_running) return { kind: 'working' }

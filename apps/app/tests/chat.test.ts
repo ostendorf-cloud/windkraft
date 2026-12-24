@@ -66,11 +66,22 @@ function orchestrator(over: Partial<Schemas['Orchestrator']>): Schemas['Orchestr
 }
 
 describe('the state line', () => {
+  it('says what a session outside does, and ends a wait by the clock of the page', () => {
+    const since = '2026-12-20T09:00:00Z'
+    const at = Date.parse(since)
+    const external = (state: 'working' | 'waiting' | 'none', s: string | null) =>
+      orchestrator({ mode: 'external', session: { state, since: s } })
+    expect(chatState(external('working', since), at + 3_600_000)).toEqual({ kind: 'sessionWorking' })
+    expect(chatState(external('waiting', since), at + 119_000)).toEqual({ kind: 'sessionWaiting' })
+    expect(chatState(external('waiting', since), at + 120_000)).toEqual({ kind: 'sessionNone', since })
+    expect(chatState(external('none', null), at)).toEqual({ kind: 'sessionNone', since: null })
+  })
+
   const failure = { turn_id: 't', detail: 'broken', at: '2026-12-20T09:00:00Z' }
 
   it('says one thing, the most blocking first', () => {
     expect(chatState(orchestrator({ mode: 'off', turn_running: true })).kind).toBe('off')
-    expect(chatState(orchestrator({ mode: 'external' })).kind).toBe('external')
+    expect(chatState(orchestrator({ mode: 'external' })).kind).toBe('sessionNone')
     expect(chatState(orchestrator({ daily_limit_reached_until: 'x', turn_running: true }))).toEqual({
       kind: 'limit',
       until: 'x',

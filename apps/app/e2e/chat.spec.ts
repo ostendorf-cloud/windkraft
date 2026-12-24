@@ -123,9 +123,20 @@ test('the state line says what the orchestrator does', async ({ page, request })
   await fill(request, 'state=limit')
   await page.reload()
   await expect(state).toContainText('The daily cost limit is reached.')
-  await fill(request, 'mode=external')
-  await page.reload()
-  await expect(state).toContainText('A session outside of windkraft answers.')
+  for (const [session, text] of [
+    ['working', 'A session outside of windkraft works on what is new.'],
+    ['waiting', 'A session outside of windkraft waits for events.'],
+    ['none', 'No session outside of windkraft waits since'],
+  ]) {
+    await fill(request, `mode=external&session=${session}`)
+    await page.reload()
+    await expect(state).toContainText(text!)
+  }
+  await expect(page.getByText('windkraft orchestrator wait')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'How to set it up' })).toHaveAttribute(
+    'href',
+    /let-an-orchestrator-act/,
+  )
   await fill(request, 'state=failed')
   await page.reload()
   await expect(state).toContainText('The last turn failed.')
@@ -177,6 +188,27 @@ test('the notes show each turn and the change to the ones before', async ({ page
 })
 
 for (const scheme of ['light', 'dark'] as const) {
+  test(`a session that is gone fits a phone in both languages, in the ${scheme} theme`, async ({
+    page,
+    request,
+  }) => {
+    await fill(request, 'mode=external&session=none&interrupted')
+    await page.emulateMedia({ colorScheme: scheme })
+    await page.setViewportSize({ width: 360, height: 740 })
+    for (const [locale, gone, notes, interrupted] of [
+      ['en-US', 'No session outside of windkraft waits since', 'Notes', 'Interrupted'],
+      ['de-DE', 'wartet keine Sitzung außerhalb von windkraft', 'Notizen', 'Unterbrochen'],
+    ]) {
+      await page.goto(`/${locale}/chat`)
+      await expect(page.getByTestId('chat-state')).toContainText(gone!)
+      expect(await sideways(page)).toBe(0)
+      expect(await accessibilityFindings(page)).toEqual([])
+      await page.getByRole('button', { name: notes!, exact: true }).click()
+      await expect(page.getByRole('article').first()).toContainText(interrupted!)
+      expect(await sideways(page)).toBe(0)
+    }
+  })
+
   test(`the chat fits a phone in both languages, in the ${scheme} theme`, async ({ page, request }) => {
     await fill(request, 'state=failed')
     await page.emulateMedia({ colorScheme: scheme })

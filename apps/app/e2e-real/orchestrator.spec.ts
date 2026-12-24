@@ -267,4 +267,64 @@ test.describe('orchestrator', () => {
     await page.getByLabel('Mode', { exact: true }).selectOption('off')
     await expect(page.getByText('Orchestrator saved').first()).toBeVisible()
   })
+
+  test('a session with the token answers a message, and the chat shows what it did', async ({ page }) => {
+    const project = unique('session')
+    const text = unique('Fix the login typo')
+    const reply = unique('I filed it')
+    await createProject(page, project)
+    await page.goto('/en-US/settings')
+    await page.getByLabel('Mode', { exact: true }).selectOption('external')
+    await expect(page.getByText('Orchestrator saved').first()).toBeVisible()
+    await page.getByLabel('Create and change tasks, comment and set target releases').selectOption('alone')
+    await page.getByRole('button', { name: /^(Create|Replace) token$/ }).click()
+    const confirm = page.getByRole('alertdialog')
+    if (await confirm.isVisible()) await confirm.getByRole('button', { name: 'Replace token' }).click()
+    const token = await page.getByRole('textbox', { name: 'Token' }).inputValue()
+    await page.getByRole('button', { name: 'I have copied it' }).click()
+
+    await page.goto('/en-US/chat')
+    await expect(page.getByTestId('chat-state')).toContainText('No session outside of windkraft waits')
+    await page.getByRole('textbox', { name: 'What should happen?' }).fill(text)
+    await page.getByRole('button', { name: 'Send', exact: true }).click()
+    await expect(page.getByRole('article').filter({ hasText: text })).toBeVisible()
+
+    const call = async (path: string, body?: unknown, message?: string, method = body ? 'POST' : 'GET') => {
+      const response = await fetch(`${apiUrl}/v1${path}`, {
+        method,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Windkraft-Log-Reason': 'The person asked for it.',
+          'Content-Type': 'application/json',
+          ...(message ? { 'Windkraft-Message': message } : {}),
+        },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      })
+      expect(response.ok, `${method} ${path}: ${response.status}`).toBe(true)
+      return response.json()
+    }
+    type Delivery = {
+      wait_id: string
+      turn: { id: string; events: { message_id: string | null }[] } | null
+    }
+    const first = (await call('/orchestrator/turns', {})) as Delivery
+    const { turn } = (await call('/orchestrator/turns', { wait_id: first.wait_id })) as Delivery
+    const message = turn?.events.find((event) => event.message_id)?.message_id
+    expect(message).toBeTruthy()
+    const projects = (await call('/projects?limit=200')) as { items: { id: string; name: string }[] }
+    const projectId = projects.items.find((p) => p.name === project)?.id
+    await call('/tasks', { project_id: projectId, title: text, state: 'backlog' }, message!)
+    await call(`/orchestrator/turns/${turn!.id}/message`, { body: reply })
+
+    await page.reload()
+    await expect(page.getByTestId('chat-state')).toContainText('works on what is new')
+    await expect(page.getByRole('article').filter({ hasText: reply })).toBeVisible()
+    const asked = page.getByRole('article').filter({ hasText: text }).first()
+    await expect(asked.getByRole('list', { name: 'What came of it' })).toContainText(text)
+
+    // The other tests find the orchestrator as they expect it: off.
+    await page.goto('/en-US/settings')
+    await page.getByLabel('Mode', { exact: true }).selectOption('off')
+    await expect(page.getByText('Orchestrator saved').first()).toBeVisible()
+  })
 })

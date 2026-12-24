@@ -1737,10 +1737,14 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
       (query.get('mode') ?? 'built-in') as Schemas['OrchestratorMode'],
       query.get('state') ?? '',
     )
+    orchestrator.outside(
+      (query.get('session') ?? 'waiting') as NonNullable<Schemas['Orchestrator']['session']>['state'],
+    )
     if (!query.has('empty')) {
       chat.fill(orchestrator.performed({ id: id(101), number: 1, project_id: project.id, title: longTitle }))
       if (query.has('older')) chat.older()
       if (query.has('long')) chat.long()
+      if (query.has('interrupted')) chat.interrupted()
     }
     response.writeHead(204).end()
     return

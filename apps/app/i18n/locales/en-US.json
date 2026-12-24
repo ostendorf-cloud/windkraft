@@ -2799,7 +2799,7 @@
     "settings": {
       "text": "Choose who runs the orchestrator and what it may do. Every action is logged with its reason.",
       "mode": "Mode",
-      "modeHint": "Choose \"Built in\" to let an agent of this installation answer the chat, or \"Outside session\" to let the token work. With \"Off\" nothing runs, and a text on the start page becomes a task.",
+      "modeHint": "Choose \"Built in\" to let an agent of this installation answer the chat, or \"Outside session\" to let a session with the token work, which waits with windkraft orchestrator wait. With \"Off\" nothing runs, and a text on the start page becomes a task.",
       "saved": "Orchestrator saved",
       "authority": "Authority",
       "authorityText": "Choose for each kind of action whether the orchestrator does it alone, proposes it for you to accept, or never does it.",
@@ -3062,7 +3062,12 @@
     },
     "state": {
       "off": "The orchestrator is off. Old messages stay readable.",
-      "external": "A session outside of windkraft answers.",
+      "sessionWorking": "A session outside of windkraft works on what is new.",
+      "sessionWaiting": "A session outside of windkraft waits for events.",
+      "sessionNone": "No session outside of windkraft waits yet.",
+      "sessionNoneSince": "No session outside of windkraft waits since {time}.",
+      "startSession": "Start one with",
+      "sessionGuide": "How to set it up",
       "limit": "The daily cost limit is reached. No turn starts until {time}.",
       "working": "The orchestrator works.",
       "failed": "The last turn failed.",
@@ -3134,9 +3139,10 @@
       "log": "Show the log"
     },
     "notes": {
+      "interrupted": "Interrupted",
       "empty": {
         "title": "No turn yet",
-        "text": "The built-in orchestrator keeps notes here after its turns."
+        "text": "The orchestrator keeps notes here after its turns."
       },
       "stage": {
         "sort": "Sorting",

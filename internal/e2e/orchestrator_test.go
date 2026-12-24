@@ -176,3 +176,78 @@ func TestTheBuiltInOrchestratorTakesAMessageToAnApprovedPlan(t *testing.T) {
 		return false
 	})
 }
+
+// TestASessionOutsideTakesAMessageToAPlan takes the way of a session outside:
+// a person writes a message, the session waits for it, creates a task that
+// names the message, answers and saves its notes. It hears nothing until the
+// task waits for its plan. A turn it does not finish is delivered again.
+func TestASessionOutsideTakesAMessageToAPlan(t *testing.T) {
+	w := newWorld(t, 1)
+	mode := gen.ModeExternal
+	if status, data := w.do(http.MethodPatch, "/orchestrator", gen.OrchestratorUpdate{Mode: &mode}); status != http.StatusOK {
+		t.Fatalf("turn on: %d %s", status, data)
+	}
+	secret := post[gen.OrchestratorTokenCreated](w, "/orchestrator/token", nil, http.StatusCreated).Token
+	client := func() *windkraftcli.Client {
+		return windkraftcli.NewClient(windkraftcli.Config{Server: "http://" + w.addr, Token: windkraftcli.Secret(secret)}, "e2e")
+	}
+	c := client()
+	// wait asks like `orchestrator wait`: the first question registers it.
+	wait := func() (func() *gen.OrchestratorDeliveredTurn, *gen.OrchestratorDeliveredTurn) {
+		first, err := c.TakeTurn(t.Context(), nil)
+		if err != nil || first.Turn != nil {
+			t.Fatalf("first question = %+v, %v", first, err)
+		}
+		ask := func() *gen.OrchestratorDeliveredTurn {
+			d, err := c.TakeTurn(t.Context(), &first.WaitId)
+			if err != nil {
+				t.Fatalf("TakeTurn: %v", err)
+			}
+			return d.Turn
+		}
+		return ask, ask()
+	}
+
+	m := post[gen.OrchestratorMessage](w, "/orchestrator/messages", map[string]any{"body": "Add cursor pagination"}, http.StatusCreated)
+	_, turn := wait()
+	if turn == nil || !strings.Contains(turn.Brief, "Add cursor pagination") {
+		t.Fatalf("turn = %+v", turn)
+	}
+	// A new wait before the notes gets the message again.
+	_, again := wait()
+	if again == nil || again.Id == turn.Id || !strings.Contains(again.Brief, "The turn before was not finished") {
+		t.Fatalf("again = %+v", again)
+	}
+
+	w.script(ok(result("no_questions", "Clear.")), ok(namedPlanResult))
+	writer := client().WithReason("No open task covers it.").WithMessage(m.Id.String())
+	task, err := writer.CreateTask(t.Context(), gen.TaskCreate{ProjectId: w.project.Id, Title: "Add cursor pagination"})
+	if err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+	if _, err := c.WriteTurnMessage(t.Context(), again.Id, gen.OrchestratorTurnMessage{Body: "I filed it."}); err != nil {
+		t.Fatalf("WriteTurnMessage: %v", err)
+	}
+	notes := map[string]any{"text": "Filed the pagination.", "open": []any{}, "closed": []any{}}
+	if _, err := c.SaveTurnNotes(t.Context(), again.Id, notes); err != nil {
+		t.Fatalf("SaveTurnNotes: %v", err)
+	}
+	got := get[gen.OrchestratorMessage](w, "/orchestrator/messages/"+m.Id.String())
+	if len(got.Actions) != 1 || got.Actions[0].Task == nil || got.Actions[0].Task.Id != task.Id {
+		t.Fatalf("actions of the message = %+v", got.Actions)
+	}
+
+	ask, next := wait()
+	if next != nil {
+		t.Fatalf("a turn without news: %s", next.Brief)
+	}
+	w.waitAt(task.Id, "plan_approval", "waiting_for_person")
+	w.clock.Advance(2 * time.Minute)
+	w.eventually("the turn of the waiting plan", func() bool {
+		next = ask()
+		return next != nil
+	})
+	if !strings.Contains(next.Brief, "Add cursor pagination") || !strings.Contains(next.Brief, "Filed the pagination.") {
+		t.Errorf("brief = %s", next.Brief)
+	}
+}

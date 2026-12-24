@@ -83,6 +83,7 @@ export function createOrchestrator(user: Schemas['User']) {
   const stored = new Map<string, Schemas['OrchestratorAuthorityMode']>()
   let notReacting: Schemas['Orchestrator']['not_reacting'] = null
   let minutes = 60
+  let session: NonNullable<Schemas['Orchestrator']['session']>['state'] = 'waiting'
   let turns: Pick<
     Schemas['Orchestrator'],
     | 'sort_run'
@@ -101,7 +102,11 @@ export function createOrchestrator(user: Schemas['User']) {
     open_proposals: entries.filter((e) => e.state === 'proposed').length,
     not_reacting: notReacting,
     no_reaction_minutes: minutes,
-    session: null,
+    // A session outside: waiting asked just now, the others at a fixed time.
+    session:
+      mode === 'external'
+        ? { state: session, since: session === 'waiting' ? new Date().toISOString() : at }
+        : null,
     ...turns,
   })
 
@@ -136,6 +141,7 @@ export function createOrchestrator(user: Schemas['User']) {
     stored.clear()
     notReacting = null
     minutes = 60
+    session = 'waiting'
     turns = quiet()
   }
 
@@ -149,6 +155,11 @@ export function createOrchestrator(user: Schemas['User']) {
       last_failure: state === 'failed' ? { turn_id: eid(70), detail: 'The result was invalid.', at } : null,
       failed_events: state === 'failed' ? [{ kind: 'message', detail: 'A message was not read.', at }] : [],
     }
+  }
+
+  /** What the session outside does in the mode external. */
+  function outside(state: typeof session) {
+    session = state
   }
 
   /** A performed action that a person can take back. */
@@ -250,5 +261,5 @@ export function createOrchestrator(user: Schemas['User']) {
     return null
   }
 
-  return { reset, fill, opinions, route, proposals, isOff, off, propose, silent, built, performed }
+  return { reset, fill, opinions, route, proposals, isOff, off, propose, silent, built, outside, performed }
 }

@@ -202,6 +202,21 @@ export function createChat(user: Schemas['User']) {
     pageSize = 2
   }
 
+  /** Adds the turn of a session outside that ended before it saved its notes. */
+  function interrupted() {
+    const [newest] = turns
+    if (newest)
+      turns.unshift({
+        ...newest,
+        id: mid(90),
+        source: 'external',
+        state: 'dropped',
+        notes: null,
+        cost_usd: null,
+        comment: null,
+      })
+  }
+
   function long() {
     messages.push(message({ body: 'A'.repeat(20) + '…', length: 5000, truncated: true, created_at: at(11) }))
   }
@@ -321,5 +336,5 @@ export function createChat(user: Schemas['User']) {
     return null
   }
 
-  return { reset, fill, older, long, refuse, addRules, route }
+  return { reset, fill, older, long, interrupted, refuse, addRules, route }
 }
