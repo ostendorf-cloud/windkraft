@@ -82,6 +82,8 @@ export function createFeed(options: FeedOptions): Feed {
   let attempt = 0
   let failedOpens = 0
   let suspended = false
+  // Raised by `suspend`. A connection of an earlier generation is obsolete: its events and answers say nothing.
+  let generation = 0
   let live = false
   let ended = false
   let size = 0
@@ -143,14 +145,18 @@ export function createFeed(options: FeedOptions): Feed {
     const current = options.openSocket(offset)
     current.binaryType = 'arraybuffer'
     socket = current
+    const mine = generation
+    const obsolete = () => stopped || mine !== generation
     let opened = false
     current.onopen = () => {
+      if (obsolete()) return
       opened = true
       attempt = 0
       failedOpens = 0
       options.onStatus('live')
     }
     current.onmessage = (event) => {
+      if (obsolete()) return
       if (typeof event.data === 'string') {
         try {
           if ((JSON.parse(event.data) as { type?: string }).type === 'end') {
@@ -169,7 +175,7 @@ export function createFeed(options: FeedOptions): Feed {
     }
     const dropped = () => {
       if (socket === current) socket = null
-      if (ended || stopped || suspended) return
+      if (ended || obsolete()) return
       if (!opened) failedOpens += 1
       // A refused upgrade tells the browser nothing. After three failed opens the feed asks the server.
       const ask = failedOpens >= failedOpensBeforeAsking
@@ -178,7 +184,7 @@ export function createFeed(options: FeedOptions): Feed {
         .runState()
         .catch(() => 'unreachable' as const)
         .then((state) => {
-          if (stopped || suspended) return
+          if (obsolete()) return
           // The question itself failed. After three failed opens that is a network problem, not a refusal.
           if (state === 'unreachable') {
             if (ask) {
@@ -188,7 +194,11 @@ export function createFeed(options: FeedOptions): Feed {
             state = 'running'
           }
           // The run ended while the connection was down: the recording has the rest.
-          if (state === 'ended') return finishFromRecording()
+          if (state === 'ended') {
+            // Ended from here on, so that a resume while the recording is read opens no socket beside it.
+            ended = true
+            return finishFromRecording()
+          }
           if (state === 'missing') {
             options.onStatus('error', 'run_not_found')
             return
@@ -222,6 +232,7 @@ export function createFeed(options: FeedOptions): Feed {
     suspend() {
       if (!live || ended || stopped) return
       suspended = true
+      generation += 1
       if (retry !== null) clearTimer(retry)
       retry = null
       const current = socket
