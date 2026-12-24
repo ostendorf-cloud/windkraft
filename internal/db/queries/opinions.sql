@@ -1,12 +1,26 @@
 -- SPDX-License-Identifier: Elastic-2.0
 
 -- name: InsertOpinionRound :one
-INSERT INTO opinion_rounds (task_id, requested_by_user_id, by_orchestrator, subject)
-VALUES (@task_id, sqlc.narg('requested_by_user_id'), @by_orchestrator, @subject)
+INSERT INTO opinion_rounds (task_id, requested_by_user_id, by_orchestrator, text_sha256, subject)
+VALUES (@task_id, sqlc.narg('requested_by_user_id'), @by_orchestrator, sqlc.narg('text_sha256'), @subject)
 RETURNING id;
 
 -- name: HasRunningOpinionRound :one
 SELECT EXISTS (SELECT 1 FROM opinion_rounds WHERE task_id = @task_id AND state = 'running')::boolean;
+
+-- name: GetRunningOpinionRound :one
+SELECT id, text_sha256 FROM opinion_rounds WHERE task_id = @task_id AND state = 'running';
+
+-- The hash of the text of the last round that started by itself.
+-- name: LastApprovalRoundText :one
+SELECT text_sha256 FROM opinion_rounds
+WHERE task_id = @task_id AND text_sha256 IS NOT NULL
+ORDER BY id DESC
+LIMIT 1;
+
+-- A rename of an account waits, so that a new round stores no old name.
+-- name: GetOpinionRunsForShare :one
+SELECT opinion_runs FROM settings WHERE singleton FOR SHARE;
 
 -- name: GetOpinionRound :one
 SELECT * FROM opinion_rounds WHERE id = @id;
@@ -14,7 +28,8 @@ SELECT * FROM opinion_rounds WHERE id = @id;
 -- name: GetOpinionRoundForUpdate :one
 SELECT * FROM opinion_rounds WHERE id = @id FOR UPDATE;
 
--- The rounds of a task with who asked, newest first.
+-- The rounds of a task with who asked, newest first. A round of the
+-- orchestrator and one that started by itself have no person.
 -- name: ListOpinionRoundsOfTask :many
 SELECT sqlc.embed(o), u.github_login, u.name, u.avatar_url
 FROM opinion_rounds o

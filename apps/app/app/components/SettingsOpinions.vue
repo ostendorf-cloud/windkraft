@@ -58,6 +58,7 @@ async function save() {
     <UiCardHeader>
       <h2 class="leading-none font-semibold">{{ t('settings.opinions.title') }}</h2>
       <UiCardDescription>{{ t('settings.opinions.text') }}</UiCardDescription>
+      <UiCardDescription data-testid="opinions-auto">{{ t('settings.opinions.auto') }}</UiCardDescription>
     </UiCardHeader>
     <UiCardContent>
       <form class="flex flex-col gap-4" novalidate @submit.prevent="save">

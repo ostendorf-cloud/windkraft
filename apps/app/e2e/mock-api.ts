@@ -1584,6 +1584,7 @@ function route(
         task_id: found.id,
         state: 'running',
         stage: 'opinions',
+        for_approval: false,
         requested_by: user,
         by_orchestrator: false,
         opinions: models.map((run, i) => ({

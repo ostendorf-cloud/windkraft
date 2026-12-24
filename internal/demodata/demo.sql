@@ -731,6 +731,34 @@ UPDATE opinion_jobs j SET run_id = r.id FROM (VALUES
   (pg_temp.u(1311), pg_temp.u(640)), (pg_temp.u(1312), pg_temp.u(641)), (pg_temp.u(1314), pg_temp.u(642)), (pg_temp.u(1315), pg_temp.u(643)), (pg_temp.u(1316), pg_temp.u(644)), (pg_temp.u(1317), pg_temp.u(645))
 ) AS r (job_id, id) WHERE j.id = r.job_id;
 
+-- The round that started by itself for the concept that waits for its approval.
+INSERT INTO opinion_rounds (id, task_id, text_sha256, state, stage, subject, agreed, disputed, recommendation, decision, finished_at, created_at, updated_at)
+SELECT pg_temp.u(1302), t.id, encode(sha256(convert_to(t.description, 'UTF8')), 'hex'), 'done', 'summary', 'Task: ' || t.title,
+  '["A key of its own for each partner is the right cut.", "Revoking a key must take effect at once."]', '[]',
+  'Approve the concept. Say in it that a key is shown once, when it is created.',
+  'Whether a key may stay valid without an end.', pg_temp.ago(40), pg_temp.ago(50), pg_temp.ago(40)
+FROM tasks t WHERE t.id = pg_temp.u(343);
+
+INSERT INTO opinion_jobs (id, round_id, kind, number, choice, state, attempts, result, waiting_since, created_at, updated_at) VALUES
+(pg_temp.u(1321), pg_temp.u(1302), 'opinion', 1, '{"provider": "claude", "model": "opus"}', 'succeeded', 1, '{"outcome": "opinion", "comment": "The concept holds. Show a key only once, when it is created."}', pg_temp.ago(50), pg_temp.ago(50), pg_temp.ago(44)),
+(pg_temp.u(1322), pg_temp.u(1302), 'opinion', 2, '{"provider": "claude", "model": "sonnet"}', 'succeeded', 1, '{"outcome": "opinion", "comment": "I would build it. A key without an end is a risk worth naming."}', pg_temp.ago(50), pg_temp.ago(50), pg_temp.ago(45)),
+(pg_temp.u(1323), pg_temp.u(1302), 'summary', 0, NULL, 'succeeded', 1, '{"outcome": "summary", "comment": "Both would build it."}', pg_temp.ago(44), pg_temp.ago(44), pg_temp.ago(40));
+
+INSERT INTO sessions (id, opinion_job_id, step_key, step_name, runner_id, account, agent_type, model, ended, created_at) VALUES
+(pg_temp.u(546), pg_temp.u(1321), 'opinion', 'Opinion', pg_temp.u(401), 'team-anthropic', 'claude', 'opus', true, pg_temp.ago(49)),
+(pg_temp.u(547), pg_temp.u(1322), 'opinion', 'Opinion', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', true, pg_temp.ago(49)),
+(pg_temp.u(548), pg_temp.u(1323), 'opinion_summary', 'Opinion summary', pg_temp.u(401), 'team-anthropic', 'claude', 'opus', true, pg_temp.ago(44));
+
+INSERT INTO runs (id, session_id, attempt, state, outcome, exit_code, started_at, ended_at, created_at, finished_received_at,
+  usage_requests, usage_costed_requests, usage_input_tokens, usage_output_tokens, usage_cache_read_tokens, usage_cache_creation_tokens, usage_cost_micros, usage_models, account, family) VALUES
+(pg_temp.u(646), pg_temp.u(546), 1, 'succeeded', 'opinion', 0, pg_temp.ago(49), pg_temp.ago(44), pg_temp.ago(49), pg_temp.ago(44), 3, 3, 12000, 1200, 48000, 6000, 240000, '{claude-opus-5-5}', 'team-anthropic', 'anthropic'),
+(pg_temp.u(647), pg_temp.u(547), 1, 'succeeded', 'opinion', 0, pg_temp.ago(49), pg_temp.ago(45), pg_temp.ago(49), pg_temp.ago(45), 3, 3, 8000, 800, 32000, 4000, 160000, '{claude-sonnet-5-5}', 'team-anthropic', 'anthropic'),
+(pg_temp.u(648), pg_temp.u(548), 1, 'succeeded', 'summary', 0, pg_temp.ago(44), pg_temp.ago(40), pg_temp.ago(44), pg_temp.ago(40), 3, 3, 9000, 900, 36000, 4500, 180000, '{claude-opus-5-5}', 'team-anthropic', 'anthropic');
+
+UPDATE opinion_jobs j SET run_id = r.id FROM (VALUES
+  (pg_temp.u(1321), pg_temp.u(646)), (pg_temp.u(1322), pg_temp.u(647)), (pg_temp.u(1323), pg_temp.u(648))
+) AS r (job_id, id) WHERE j.id = r.job_id;
+
 -- The history of the work ----------------------------------------------------------------------------------------
 
 -- One open stay for every task that is not done or canceled, and the stays a waiting task had before.

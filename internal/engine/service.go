@@ -103,6 +103,9 @@ type Notification struct {
 	Secret *CaughtSecret
 	// Orchestrator is set for ReasonOrchestratorNotReacting.
 	Orchestrator *NotReacting
+	// HeldUntil is the latest time the notification goes out, when it waits for
+	// the round of the task. Nil: it goes out at once.
+	HeldUntil *time.Time
 }
 
 // Notifier tells people about what happens to a task, for example by web push
@@ -460,10 +463,11 @@ func (t *Tx) TransitionFrom(ctx context.Context, row sqlcgen.Task, snap Task, st
 	if !change.Changed {
 		return change, nil // Nothing to write and nothing to publish.
 	}
-	if err := t.save(ctx, row, change); err != nil {
+	round, err := t.save(ctx, row, change)
+	if err != nil {
 		return Change{}, err
 	}
-	if err := t.publishChange(ctx, row.Title, snap, change); err != nil {
+	if err := t.publishChange(ctx, row.Title, snap, change, round); err != nil {
 		return Change{}, err
 	}
 	if err := t.wakeForChange(ctx, snap, cmd, change); err != nil {
@@ -472,21 +476,32 @@ func (t *Tx) TransitionFrom(ctx context.Context, row sqlcgen.Task, snap Task, st
 	return change, nil
 }
 
-func (t *Tx) save(ctx context.Context, row sqlcgen.Task, c Change) error {
+// save writes a change. It reports whether a round of opinions started for the
+// approval the change opened.
+func (t *Tx) save(ctx context.Context, row sqlcgen.Task, c Change) (bool, error) {
 	task, fx := c.Task, c.Effects
 	kept := row.KeptQuestions
 	if fx.SetQuestions != nil {
 		raw, err := json.Marshal(*fx.SetQuestions)
 		if err != nil {
-			return fmt.Errorf("encode questions: %w", err)
+			return false, fmt.Errorf("encode questions: %w", err)
 		}
 		kept = raw
 	}
 	if task.PersonReason == nil || !missedReaction(*task.PersonReason) {
 		task.NoReactionSince = nil
 	}
+	// The setting is locked before any round, as a rename of an account does.
+	approval := fx.OpenRequest != nil && fx.OpenRequest.PersonOnly
+	var opinionRuns []byte
+	if approval {
+		var err error
+		if opinionRuns, err = t.q.GetOpinionRunsForShare(ctx); err != nil {
+			return false, fmt.Errorf("read the setting opinion_runs: %w", err)
+		}
+	}
 	if err := t.endHoldWithItem(ctx, row, c); err != nil {
-		return err
+		return false, err
 	}
 	if err := t.q.SaveTask(ctx, sqlcgen.SaveTaskParams{
 		ID: task.ID, State: task.State, StepKey: task.StepKey, StepStatus: task.StepStatus,
@@ -497,13 +512,13 @@ func (t *Tx) save(ctx context.Context, row sqlcgen.Task, c Change) error {
 		RunnerID: task.RunnerID, Lease: task.Lease, DeferredState: task.DeferredState, DeferredStepStatus: task.DeferredStepStatus,
 		CurrentRunID: task.CurrentRunID, KeptQuestions: kept, CancelReason: task.CancelReason,
 	}); err != nil {
-		return fmt.Errorf("save task: %w", err)
+		return false, fmt.Errorf("save task: %w", err)
 	}
 	if err := t.RecordStay(ctx, task.ID); err != nil {
-		return err
+		return false, err
 	}
 	if err := t.saveCounters(ctx, task); err != nil {
-		return err
+		return false, err
 	}
 
 	if fx.CloseRequest != nil {
@@ -515,26 +530,29 @@ func (t *Tx) save(ctx context.Context, row sqlcgen.Task, c Change) error {
 		case db.IsNoRows(err):
 			// The request was closed already: nothing to observe.
 		case err != nil:
-			return fmt.Errorf("close request: %w", err)
+			return false, fmt.Errorf("close request: %w", err)
 		case t.s.observer != nil && closed.ClosedAt != nil && closed.Resolution != nil:
 			resolution, d := *closed.Resolution, max(closed.ClosedAt.Sub(closed.CreatedAt), 0)
 			obs := t.s.observer
 			t.After(func(context.Context) { obs.PersonWaitEnded(resolution, d) })
 		}
+		if err := t.s.endApprovalRound(ctx, t, task.ID); err != nil {
+			return false, err
+		}
 	}
 	if fx.WaiveDependencies {
 		if err := t.q.WaiveDependencies(ctx, task.ID); err != nil {
-			return fmt.Errorf("waive dependencies: %w", err)
+			return false, fmt.Errorf("waive dependencies: %w", err)
 		}
 	}
 	if fx.CancelCheck != nil {
 		if err := t.q.CancelCheck(ctx, *fx.CancelCheck); err != nil {
-			return fmt.Errorf("cancel check: %w", err)
+			return false, fmt.Errorf("cancel check: %w", err)
 		}
 	}
 	if fx.OpenRequest != nil {
 		if err := t.openRequest(ctx, task, fx.OpenRequest, kept); err != nil {
-			return err
+			return false, err
 		}
 	}
 	if fx.OpenCheck != nil {
@@ -542,13 +560,13 @@ func (t *Tx) save(ctx context.Context, row sqlcgen.Task, c Change) error {
 			ID: fx.OpenCheck.ID, TaskID: task.ID, RunnerID: fx.OpenCheck.RunnerID, StepKey: fx.OpenCheck.StepKey,
 			Action: fx.OpenCheck.Action, TimeoutSeconds: int32(fx.OpenCheck.TimeoutSeconds), //nolint:gosec // The schema limits the timeout to a week.
 		}); err != nil {
-			return fmt.Errorf("insert check: %w", err)
+			return false, fmt.Errorf("insert check: %w", err)
 		}
 		t.s.Wake()
 	}
 	if fx.EndSessions {
 		if err := t.q.EndSessionsOfTask(ctx, &task.ID); err != nil {
-			return fmt.Errorf("end sessions: %w", err)
+			return false, fmt.Errorf("end sessions: %w", err)
 		}
 	}
 	for _, c := range fx.Comments {
@@ -561,12 +579,19 @@ func (t *Tx) save(ctx context.Context, row sqlcgen.Task, c Change) error {
 			Outcome: c.Outcome, RunID: c.RunID, Body: c.Body, ReturnReason: c.ReturnReason, ByOrchestrator: c.ByOrchestrator,
 		})
 		if err != nil {
-			return fmt.Errorf("insert comment: %w", err)
+			return false, fmt.Errorf("insert comment: %w", err)
 		}
 		pid, tid := task.ProjectID, task.ID
 		t.Publish(events.Event{Kind: events.KindComment, ID: id.ID, TaskID: &tid, ProjectID: &pid})
 	}
-	return t.hubEffects(ctx, task, fx)
+	if err := t.hubEffects(ctx, task, fx); err != nil {
+		return false, err
+	}
+	// After the comments: the models read the one of the step that just ended.
+	if approval {
+		return t.s.startApprovalRound(ctx, t, task.ID, opinionRuns)
+	}
+	return false, nil
 }
 
 func (t *Tx) saveCounters(ctx context.Context, task Task) error {
@@ -724,7 +749,7 @@ func inInbox(t Task) bool {
 		(t.State == StateActive && t.StepStatus != nil && *t.StepStatus == StatusWaitingForPerson)
 }
 
-func (t *Tx) publishChange(ctx context.Context, title string, before Task, c Change) error {
+func (t *Tx) publishChange(ctx context.Context, title string, before Task, c Change, round bool) error {
 	pid, tid := c.Task.ProjectID, c.Task.ID
 	t.Publish(events.Event{Kind: events.KindTask, ID: tid, TaskID: &tid, ProjectID: &pid})
 	done := before.State != StateDone && c.Task.State == StateDone
@@ -744,7 +769,7 @@ func (t *Tx) publishChange(ctx context.Context, title string, before Task, c Cha
 			})
 		}
 	}
-	if err := t.notifyChange(ctx, title, c, done); err != nil {
+	if err := t.notifyChange(ctx, title, c, done, round); err != nil {
 		return err
 	}
 	if t.s.alerter != nil && before.State != StateNeedsAttention && c.Task.State == StateNeedsAttention {
@@ -756,8 +781,9 @@ func (t *Tx) publishChange(ctx context.Context, title string, before Task, c Cha
 }
 
 // notifyChange stores the notification of a change in the transaction: a new
-// inbox item needs a person, and a task that is done says so.
-func (t *Tx) notifyChange(ctx context.Context, title string, c Change, done bool) error {
+// inbox item needs a person, and a task that is done says so. With a round that
+// started for the approval, the message about the item waits for it.
+func (t *Tx) notifyChange(ctx context.Context, title string, c Change, done, round bool) error {
 	if t.s.notify == nil || (!c.Effects.Inbox && !done) {
 		return nil
 	}
@@ -768,8 +794,20 @@ func (t *Tx) notifyChange(ctx context.Context, title string, c Change, done bool
 	if c.Effects.Inbox {
 		n.Audience = c.Task.AttentionAudience
 		n.Kind, n.Reason, n.Level = NotifyNeedsPerson, ReasonHumanStep, LevelImportant
-		if c.Task.State == StateNeedsAttention {
+		switch {
+		case c.Task.State == StateNeedsAttention:
 			n.Reason = ReasonNeedsAttention
+		case round:
+			until := n.OccurredAt.Add(opinionHold)
+			n.HeldUntil = &until
+		default:
+			// A further message about an item whose first one still waits for
+			// the round, for example after a new level, waits as long.
+			until, err := t.q.GetHeldUntil(ctx, sqlcgen.GetHeldUntilParams{TaskID: c.Task.ID, At: n.OccurredAt})
+			if err != nil && !db.IsNoRows(err) {
+				return fmt.Errorf("look up the held notification: %w", err)
+			}
+			n.HeldUntil = until
 		}
 		if c.Task.AttentionLevel != nil && inInbox(c.Task) {
 			n.Level = *c.Task.AttentionLevel
@@ -784,7 +822,7 @@ func (t *Tx) notifyChange(ctx context.Context, title string, c Change, done bool
 		}
 	}
 	if done {
-		n.Kind, n.Reason, n.Level = NotifyDone, "", ""
+		n.Kind, n.Reason, n.Level, n.HeldUntil = NotifyDone, "", "", nil
 		if err := t.s.notify.Notify(ctx, t.q, n); err != nil {
 			return fmt.Errorf("store the notification: %w", err)
 		}

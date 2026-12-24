@@ -877,9 +877,10 @@
     "opinions": {
       "title": "Models for opinions",
       "text": "Choose the 2 to 5 models that are asked when you ask several models about a task. Each round costs several runs.",
-      "none": "No models are set. You then choose them for every round.",
+      "none": "No models are set. You then choose them for every round, and no round starts by itself.",
       "save": "Save the models",
-      "done": "Models saved"
+      "done": "Models saved",
+      "auto": "Every new concept text starts a round by itself. With 3 models that is up to 8 runs for each text, and a rewritten text starts again."
     }
   },
   "a11y": {
@@ -3021,7 +3022,8 @@
     "models": "Models",
     "session": "Open session",
     "fullText": "Full opinion",
-    "askedByOrchestrator": "asked by the orchestrator on {time}"
+    "askedByOrchestrator": "asked by the orchestrator on {time}",
+    "startedByWindkraft": "Started by windkraft for this concept on {time}"
   },
   "chat": {
     "title": "Chat",

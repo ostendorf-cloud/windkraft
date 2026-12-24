@@ -360,6 +360,7 @@ type Notification struct {
 	Secret       []byte
 	Level        *string
 	Orchestrator []byte
+	HeldUntil    *time.Time
 }
 
 type NotificationDelivery struct {
@@ -414,6 +415,7 @@ type OpinionRound struct {
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
 	ByOrchestrator    bool
+	TextSha256        *string
 }
 
 type Orchestrator struct {

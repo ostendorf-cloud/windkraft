@@ -31,6 +31,7 @@ const round = (more: Partial<Round> = {}): Round => ({
   task_id: taskId(1),
   state: 'done',
   stage: 'recommendation',
+  for_approval: false,
   requested_by: { id: taskId(900), github_login: 'octocat', name: 'Mona Lisa', avatar_url: '' },
   by_orchestrator: false,
   opinions: [
@@ -178,6 +179,41 @@ test('a canceled round of the orchestrator says who asked, in both languages', a
   await expect(section.getByRole('status')).toContainText('gefragt vom Orchestrator am')
 })
 
+test('a round that started by itself and was canceled says so in both languages', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 })
+  await answer(page, [
+    round({
+      state: 'canceled',
+      stage: 'opinions',
+      for_approval: true,
+      requested_by: null,
+      opinions: [opinion(1), opinion(2, { state: 'canceled', text: null })],
+      disputed: [],
+      agreed: [],
+      recommendation: null,
+      decision: null,
+      summary_runs: [],
+    }),
+  ])
+  await page.goto(`/en-US/tasks/${taskId(1)}`)
+  const section = page.getByTestId('task-opinions')
+  await expect(section.getByRole('status')).toContainText('Canceled')
+  await expect(section.getByRole('status')).toContainText('Started by windkraft for this concept')
+  // The opinion that arrived before the cancellation stays.
+  await section.getByText('Full opinion').click()
+  await expect(section.getByText('I would do it.')).toBeVisible()
+  await expect(section.getByRole('button', { name: 'Ask several models' })).toBeEnabled()
+  expect(await accessibilityFindings(page, '[data-testid="task-opinions"]')).toEqual([])
+
+  await page.goto(`/de-DE/tasks/${taskId(1)}`)
+  await expect(section.getByRole('status')).toContainText('Abgebrochen')
+  await expect(section.getByRole('status')).toContainText('Von windkraft für dieses Konzept gestartet')
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  )
+  expect(overflow).toBe(0)
+})
+
 test('long model names stay inside their rows at phone width, in German and dark', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 })
   await page.emulateMedia({ colorScheme: 'dark' })
@@ -210,6 +246,9 @@ test.describe('the setting', () => {
     await page.goto('/en-US/settings')
     const card = page.locator('form', { has: page.getByRole('button', { name: 'Save the models' }) })
     await expect(card).toContainText('No models are set.')
+    await expect(page.getByTestId('opinions-auto')).toContainText(
+      'Every new concept text starts a round by itself.',
+    )
     await card.getByRole('button', { name: 'Add model' }).click()
     await card.getByRole('button', { name: 'Add model' }).click()
     await card.getByRole('group', { name: 'Model 2' }).getByLabel('Model', { exact: true }).fill('opus')

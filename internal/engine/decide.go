@@ -369,6 +369,9 @@ type RequestOpen struct {
 	Outcomes    []string
 	// WithQuestions copies the kept questions into the request.
 	WithQuestions bool
+	// PersonOnly: only a signed-in person answers. Several models give their view
+	// on the text first.
+	PersonOnly bool
 }
 
 // RequestClose closes a request.
@@ -921,6 +924,7 @@ func (d *decision) openRequest(s gen.Step) {
 	req := &RequestOpen{
 		ID: d.c.NewID(), StepKey: s.Key, Kind: string(h.Kind), Instruction: h.Instruction,
 		WithQuestions: h.Kind == gen.Answers && d.t.QuestionCount > 0,
+		PersonOnly:    workflow.PersonOnly(s),
 	}
 	switch h.Kind {
 	case gen.Approval:

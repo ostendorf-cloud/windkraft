@@ -423,7 +423,9 @@ func checkNewName(ctx context.Context, q *sqlcgen.Queries, name string) ([]gen.F
 
 // rename moves everything that names an account to its new name. Runs come
 // first: a report locks its run before anything else, so it ends before the
-// rename or reads the new name.
+// rename or reads the new name. The settings come next: a round that starts by
+// itself locks them before it writes its models, so the rename waits here and
+// then sees these models.
 func rename(ctx context.Context, q *sqlcgen.Queries, from, to string) error {
 	steps := []struct {
 		what string
@@ -431,6 +433,9 @@ func rename(ctx context.Context, q *sqlcgen.Queries, from, to string) error {
 	}{
 		{"the runs", func() error {
 			return q.RenameRunsAccount(ctx, sqlcgen.RenameRunsAccountParams{OldName: from, NewName: to})
+		}},
+		{"the settings", func() error {
+			return q.RenameSettingsAccount(ctx, sqlcgen.RenameSettingsAccountParams{OldName: from, NewName: to})
 		}},
 		// A change of a round locks its run first and then the round.
 		{"the rounds of opinions", func() error { return q.LockRunningOpinionRounds(ctx) }},
@@ -452,9 +457,6 @@ func rename(ctx context.Context, q *sqlcgen.Queries, from, to string) error {
 			return q.RenameCapacitiesAccount(ctx, sqlcgen.RenameCapacitiesAccountParams{OldName: from, NewName: to})
 		}},
 		{"the workflows", func() error { return workflow.RenameAccount(ctx, q, from, to) }},
-		{"the settings", func() error {
-			return q.RenameSettingsAccount(ctx, sqlcgen.RenameSettingsAccountParams{OldName: from, NewName: to})
-		}},
 		{"the account", func() error {
 			return q.RenameProviderAccount(ctx, sqlcgen.RenameProviderAccountParams{OldName: from, NewName: to})
 		}},

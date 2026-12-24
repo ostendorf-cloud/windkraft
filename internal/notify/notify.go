@@ -8,6 +8,9 @@
 // and sends it. The state of a delivery is in the database, so a failed send
 // is tried again, also after a restart. Delivery is at least once.
 //
+// A notification of the engine can be held until a time: it gets no delivery
+// before. The engine releases it earlier or drops it.
+//
 // The webhook sends at once. A push follows the level of the item: a normal one
 // is not pushed, an urgent one goes out at once, and every other one waits for
 // Release, which holds it back while the person is away or in quiet hours,
@@ -186,7 +189,7 @@ func (s *Service) Notify(ctx context.Context, tx *sqlcgen.Queries, n engine.Noti
 	p := sqlcgen.InsertNotificationParams{
 		Level: level, Audience: string(n.Audience),
 		Kind: string(n.Kind), Reason: reason,
-		Title: n.Title, CreatedAt: n.OccurredAt,
+		Title: n.Title, CreatedAt: n.OccurredAt, HeldUntil: n.HeldUntil,
 	}
 	if n.TaskID != uuid.Nil {
 		p.TaskID, p.ProjectID, p.TaskNumber = &n.TaskID, &n.ProjectID, &n.TaskNumber
@@ -315,7 +318,7 @@ func (s *Service) Expand(ctx context.Context) error {
 		var count int
 		now := s.now()
 		err := db.InTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
-			ids, err := q.LockUnexpandedNotifications(ctx, expandBatchSize)
+			ids, err := q.LockUnexpandedNotifications(ctx, sqlcgen.LockUnexpandedNotificationsParams{At: now, MaxRows: expandBatchSize})
 			if err != nil {
 				return fmt.Errorf("lock notifications: %w", err)
 			}

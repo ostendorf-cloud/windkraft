@@ -581,6 +581,7 @@ test.describe('opinions', () => {
 
     await page.goto('/en-US/settings')
     const card = page.locator('form', { has: page.getByRole('button', { name: 'Save the models' }) })
+    await expect(page.getByTestId('opinions-auto')).toContainText('starts a round by itself')
     await card.getByRole('button', { name: 'Add model' }).click()
     await card.getByRole('button', { name: 'Add model' }).click()
     await card.getByRole('group', { name: 'Model 2' }).getByLabel('Model', { exact: true }).fill('opus')

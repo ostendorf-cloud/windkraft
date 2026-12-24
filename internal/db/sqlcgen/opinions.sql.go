@@ -172,7 +172,7 @@ func (q *Queries) GetOpinionJobOfRun(ctx context.Context, runID uuid.UUID) (GetO
 }
 
 const getOpinionRound = `-- name: GetOpinionRound :one
-SELECT id, task_id, requested_by_user_id, state, stage, subject, agreed, disputed, recommendation, decision, failure_detail, finished_at, created_at, updated_at, by_orchestrator FROM opinion_rounds WHERE id = $1
+SELECT id, task_id, requested_by_user_id, state, stage, subject, agreed, disputed, recommendation, decision, failure_detail, finished_at, created_at, updated_at, by_orchestrator, text_sha256 FROM opinion_rounds WHERE id = $1
 `
 
 func (q *Queries) GetOpinionRound(ctx context.Context, id uuid.UUID) (OpinionRound, error) {
@@ -194,12 +194,13 @@ func (q *Queries) GetOpinionRound(ctx context.Context, id uuid.UUID) (OpinionRou
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ByOrchestrator,
+		&i.TextSha256,
 	)
 	return i, err
 }
 
 const getOpinionRoundForUpdate = `-- name: GetOpinionRoundForUpdate :one
-SELECT id, task_id, requested_by_user_id, state, stage, subject, agreed, disputed, recommendation, decision, failure_detail, finished_at, created_at, updated_at, by_orchestrator FROM opinion_rounds WHERE id = $1 FOR UPDATE
+SELECT id, task_id, requested_by_user_id, state, stage, subject, agreed, disputed, recommendation, decision, failure_detail, finished_at, created_at, updated_at, by_orchestrator, text_sha256 FROM opinion_rounds WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetOpinionRoundForUpdate(ctx context.Context, id uuid.UUID) (OpinionRound, error) {
@@ -221,7 +222,36 @@ func (q *Queries) GetOpinionRoundForUpdate(ctx context.Context, id uuid.UUID) (O
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ByOrchestrator,
+		&i.TextSha256,
 	)
+	return i, err
+}
+
+const getOpinionRunsForShare = `-- name: GetOpinionRunsForShare :one
+SELECT opinion_runs FROM settings WHERE singleton FOR SHARE
+`
+
+// A rename of an account waits, so that a new round stores no old name.
+func (q *Queries) GetOpinionRunsForShare(ctx context.Context) ([]byte, error) {
+	row := q.db.QueryRow(ctx, getOpinionRunsForShare)
+	var opinion_runs []byte
+	err := row.Scan(&opinion_runs)
+	return opinion_runs, err
+}
+
+const getRunningOpinionRound = `-- name: GetRunningOpinionRound :one
+SELECT id, text_sha256 FROM opinion_rounds WHERE task_id = $1 AND state = 'running'
+`
+
+type GetRunningOpinionRoundRow struct {
+	ID         uuid.UUID
+	TextSha256 *string
+}
+
+func (q *Queries) GetRunningOpinionRound(ctx context.Context, taskID uuid.UUID) (GetRunningOpinionRoundRow, error) {
+	row := q.db.QueryRow(ctx, getRunningOpinionRound, taskID)
+	var i GetRunningOpinionRoundRow
+	err := row.Scan(&i.ID, &i.TextSha256)
 	return i, err
 }
 
@@ -262,8 +292,8 @@ func (q *Queries) InsertOpinionJob(ctx context.Context, arg InsertOpinionJobPara
 
 const insertOpinionRound = `-- name: InsertOpinionRound :one
 
-INSERT INTO opinion_rounds (task_id, requested_by_user_id, by_orchestrator, subject)
-VALUES ($1, $2, $3, $4)
+INSERT INTO opinion_rounds (task_id, requested_by_user_id, by_orchestrator, text_sha256, subject)
+VALUES ($1, $2, $3, $4, $5)
 RETURNING id
 `
 
@@ -271,6 +301,7 @@ type InsertOpinionRoundParams struct {
 	TaskID            uuid.UUID
 	RequestedByUserID *uuid.UUID
 	ByOrchestrator    bool
+	TextSha256        *string
 	Subject           string
 }
 
@@ -280,6 +311,7 @@ func (q *Queries) InsertOpinionRound(ctx context.Context, arg InsertOpinionRound
 		arg.TaskID,
 		arg.RequestedByUserID,
 		arg.ByOrchestrator,
+		arg.TextSha256,
 		arg.Subject,
 	)
 	var id uuid.UUID
@@ -320,6 +352,21 @@ func (q *Queries) InsertOpinionSession(ctx context.Context, arg InsertOpinionSes
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const lastApprovalRoundText = `-- name: LastApprovalRoundText :one
+SELECT text_sha256 FROM opinion_rounds
+WHERE task_id = $1 AND text_sha256 IS NOT NULL
+ORDER BY id DESC
+LIMIT 1
+`
+
+// The hash of the text of the last round that started by itself.
+func (q *Queries) LastApprovalRoundText(ctx context.Context, taskID uuid.UUID) (*string, error) {
+	row := q.db.QueryRow(ctx, lastApprovalRoundText, taskID)
+	var text_sha256 *string
+	err := row.Scan(&text_sha256)
+	return text_sha256, err
 }
 
 const listOpinionJobCosts = `-- name: ListOpinionJobCosts :many
@@ -490,7 +537,7 @@ func (q *Queries) ListOpinionJobsOfRounds(ctx context.Context, roundIds []uuid.U
 }
 
 const listOpinionRoundsOfTask = `-- name: ListOpinionRoundsOfTask :many
-SELECT o.id, o.task_id, o.requested_by_user_id, o.state, o.stage, o.subject, o.agreed, o.disputed, o.recommendation, o.decision, o.failure_detail, o.finished_at, o.created_at, o.updated_at, o.by_orchestrator, u.github_login, u.name, u.avatar_url
+SELECT o.id, o.task_id, o.requested_by_user_id, o.state, o.stage, o.subject, o.agreed, o.disputed, o.recommendation, o.decision, o.failure_detail, o.finished_at, o.created_at, o.updated_at, o.by_orchestrator, o.text_sha256, u.github_login, u.name, u.avatar_url
 FROM opinion_rounds o
 LEFT JOIN users u ON u.id = o.requested_by_user_id
 WHERE o.task_id = $1 AND (NOT $2::bool OR o.id < $3::uuid)
@@ -512,7 +559,8 @@ type ListOpinionRoundsOfTaskRow struct {
 	AvatarUrl    *string
 }
 
-// The rounds of a task with who asked, newest first.
+// The rounds of a task with who asked, newest first. A round of the
+// orchestrator and one that started by itself have no person.
 func (q *Queries) ListOpinionRoundsOfTask(ctx context.Context, arg ListOpinionRoundsOfTaskParams) ([]ListOpinionRoundsOfTaskRow, error) {
 	rows, err := q.db.Query(ctx, listOpinionRoundsOfTask,
 		arg.TaskID,
@@ -543,6 +591,7 @@ func (q *Queries) ListOpinionRoundsOfTask(ctx context.Context, arg ListOpinionRo
 			&i.OpinionRound.CreatedAt,
 			&i.OpinionRound.UpdatedAt,
 			&i.OpinionRound.ByOrchestrator,
+			&i.OpinionRound.TextSha256,
 			&i.GithubLogin,
 			&i.Name,
 			&i.AvatarUrl,

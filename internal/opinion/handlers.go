@@ -198,10 +198,13 @@ func convertRound(r sqlcgen.ListOpinionRoundsOfTaskRow, jobs []sqlcgen.ListOpini
 	o := r.OpinionRound
 	out := gen.OpinionRound{
 		Id: o.ID, TaskId: o.TaskID, State: gen.OpinionRoundState(o.State), Stage: gen.OpinionStage(o.Stage),
-		RequestedBy: requester(r), ByOrchestrator: o.ByOrchestrator,
+		RequestedBy: requester(r), ByOrchestrator: o.ByOrchestrator, ForApproval: o.TextSha256 != nil,
 		Recommendation: o.Recommendation, Decision: o.Decision, FailureDetail: o.FailureDetail,
 		CreatedAt: o.CreatedAt, FinishedAt: o.FinishedAt,
 		Opinions: []gen.Opinion{}, SummaryRuns: []gen.OpinionStrongRun{},
+	}
+	if o.RequestedByUserID != nil {
+		out.RequestedBy = &gen.User{Id: *o.RequestedByUserID, GithubLogin: deref(r.GithubLogin), Name: r.Name, AvatarUrl: deref(r.AvatarUrl)}
 	}
 	var agreed []string
 	var disputed []gen.OpinionDisputedPoint
@@ -310,4 +313,11 @@ func convertOpinion(row sqlcgen.ListOpinionJobsOfRoundsRow, reactions map[int32]
 	}
 	out.CostUsd = sum.usd()
 	return out, nil
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }

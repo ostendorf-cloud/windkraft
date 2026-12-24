@@ -4994,15 +4994,18 @@ type OpinionRound struct {
 	Disputed []OpinionDisputedPoint `json:"disputed"`
 
 	// FailureDetail Why the round failed. On a `done` round: why the recommendation of the summary stands.
-	FailureDetail *string            `json:"failure_detail"`
-	FinishedAt    *time.Time         `json:"finished_at"`
-	Id            openapi_types.UUID `json:"id"`
-	Opinions      []Opinion          `json:"opinions"`
+	FailureDetail *string    `json:"failure_detail"`
+	FinishedAt    *time.Time `json:"finished_at"`
+
+	// ForApproval The round started by itself, for a text that only a signed-in person approves.
+	ForApproval bool               `json:"for_approval"`
+	Id          openapi_types.UUID `json:"id"`
+	Opinions    []Opinion          `json:"opinions"`
 
 	// Recommendation Markdown written by an agent.
 	Recommendation *string `json:"recommendation"`
 
-	// RequestedBy The person who asked. `null`: no person, `by_orchestrator` says who.
+	// RequestedBy The person who asked. `null`: no person, `by_orchestrator` or `for_approval` says why.
 	RequestedBy *User `json:"requested_by"`
 
 	// Stage `opinions`: every model answers alone. `summary`: one run sums the answers up. `reactions`: every model
@@ -5011,7 +5014,8 @@ type OpinionRound struct {
 	Stage OpinionStage `json:"stage"`
 
 	// State `running`, `done`, `failed` or `canceled`. A round fails with fewer than 2 answers or without a summary.
-	// It is canceled when a person takes back the action of the orchestrator that started it.
+	// It is canceled when a person takes back the action of the orchestrator that started it, when a new text
+	// replaces it or, for a round of an approval, when the request it was for ends.
 	State       OpinionRoundState  `json:"state"`
 	SummaryRuns []OpinionStrongRun `json:"summary_runs"`
 	TaskId      openapi_types.UUID `json:"task_id"`
@@ -5030,7 +5034,8 @@ type OpinionRoundRequest struct {
 }
 
 // OpinionRoundState `running`, `done`, `failed` or `canceled`. A round fails with fewer than 2 answers or without a summary.
-// It is canceled when a person takes back the action of the orchestrator that started it.
+// It is canceled when a person takes back the action of the orchestrator that started it, when a new text
+// replaces it or, for a round of an approval, when the request it was for ends.
 type OpinionRoundState string
 
 // OpinionRunState The state of one run of a round. `pending`: it waits for a runner. `left_out`: the round goes on
@@ -7654,8 +7659,10 @@ type Settings struct {
 	// field is missing.
 	InitiativeTurns *bool `json:"initiative_turns,omitempty"`
 
-	// OpinionRuns The models that give their view when a person asks several models about a task. Empty: none are
-	// set, so a request must name them. Otherwise 2 to 5 different choices: one alone is `too_short`,
+	// OpinionRuns The models that give their view when a person asks several models about a task. They also give it by
+	// themselves on each new text of a concept, before a person approves it: every approval that only a
+	// signed-in person gives starts such a round. Empty: none are set, so a request must name them and no
+	// round starts by itself. Otherwise 2 to 5 different choices: one alone is `too_short`,
 	// two equal ones are `not_unique`. Replacing the settings keeps the current list when the field is
 	// missing, and `[]` empties it.
 	OpinionRuns *[]RunChoice `json:"opinion_runs,omitempty"`
