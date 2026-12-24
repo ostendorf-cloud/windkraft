@@ -101,10 +101,6 @@ const (
 	// bundleWindow is the shortest time between two pushes to a person that are
 	// not urgent. What comes in between goes out as one.
 	bundleWindow = 5 * time.Minute
-	// maxUrgent is how many notifications of the installation are urgent within
-	// urgentWindow at most. The others become important.
-	maxUrgent    = 3
-	urgentWindow = 24 * time.Hour
 )
 
 // DefaultBackoff is the wait after the first, second and further failed sends.
@@ -368,11 +364,11 @@ func limitUrgent(ctx context.Context, q *sqlcgen.Queries, ids []uuid.UUID, now t
 	if err := q.LockUrgentLimit(ctx); err != nil {
 		return fmt.Errorf("lock the urgent limit: %w", err)
 	}
-	used, err := q.CountUrgent(ctx, now.Add(-urgentWindow))
+	used, err := q.CountUrgent(ctx, now.Add(-engine.UrgentWindow))
 	if err != nil {
 		return fmt.Errorf("count urgent notifications: %w", err)
 	}
-	keep := int32(max(0, maxUrgent-used)) //nolint:gosec // At most maxUrgent.
+	keep := int32(max(0, engine.MaxUrgent-used)) //nolint:gosec // At most engine.MaxUrgent.
 	if err := q.DemoteUrgent(ctx, sqlcgen.DemoteUrgentParams{Ids: ids, Keep: keep}); err != nil {
 		return fmt.Errorf("demote urgent notifications: %w", err)
 	}

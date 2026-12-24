@@ -91,6 +91,8 @@ func TestReadTokenRefusesWritesAndClosedRoutes(t *testing.T) {
 		{http.MethodPost, "/v1/projects/" + id + "/lift-merge-hold"},
 		{http.MethodPost, "/v1/tasks/" + id + "/start-anyway"},
 		{http.MethodPost, "/v1/tasks/" + id + "/reopen"},
+		{http.MethodPost, "/v1/tasks/" + id + "/pass-on"},
+		{http.MethodPut, "/v1/tasks/" + id + "/level"},
 		{http.MethodPost, "/v1/projects/" + id + "/releases/0.9.0/publish"},
 		{http.MethodPost, "/v1/tasks/" + id + "/comments"},
 		{http.MethodPatch, "/v1/tasks/" + id},

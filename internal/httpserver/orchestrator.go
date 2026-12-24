@@ -58,6 +58,7 @@ var orchestratorWriteRoutes = map[string]bool{
 	"POST " + apiBasePath + "/tasks/{task_id}/pass-on":      true,
 	"POST " + apiBasePath + "/tasks/{task_id}/hold":         true,
 	"DELETE " + apiBasePath + "/tasks/{task_id}/hold":       true,
+	"PUT " + apiBasePath + "/tasks/{task_id}/level":         true,
 	"POST " + apiBasePath + "/tasks/{task_id}/cancel":       true,
 	"POST " + apiBasePath + "/tasks/{task_id}/retry":        true,
 	"POST " + apiBasePath + "/tasks/{task_id}/move":         true,

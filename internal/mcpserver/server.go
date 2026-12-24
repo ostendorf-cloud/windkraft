@@ -268,6 +268,12 @@ type (
 	taskPassOnIn struct {
 		Ref    string `json:"ref" jsonschema:"the ID or the number of the task"`
 		Reason string `json:"reason" jsonschema:"what the person needs to decide or do"`
+		Level  string `json:"level,omitempty" jsonschema:"how urgent it is: normal, important or urgent; only with the token of the orchestrator. Without it normal, and the person gets no push"`
+	}
+	taskLevelIn struct {
+		why
+		Ref   string `json:"ref" jsonschema:"the ID or the number of the task"`
+		Level string `json:"level" jsonschema:"normal, important or urgent"`
 	}
 	taskHoldIn struct {
 		Ref    string `json:"ref" jsonschema:"the ID or the number of the task"`
@@ -536,7 +542,8 @@ func (s *Server) addTools() {
 	add(s, "task_rebind", "Move a task that needs attention, or one that waits for its paused runner, to another runner. Commits of the last run that were not pushed are lost.", writes, s.taskRebind)
 	add(s, "task_hold", "Hold an item that waits on purpose, for a task or a date, with the reason. It stops nothing: use a dependency when work must wait.", writes, s.taskHold)
 	add(s, "task_end_hold", "End the hold of a task.", writes, s.taskEndHold)
-	add(s, "task_pass_on", "Pass an item that waits with the orchestrator to a person.", writes, s.taskPassOn)
+	add(s, "task_pass_on", "Pass an item that waits with the orchestrator to a person. level says how urgent it is, under the rules of task_level. Without a level the person gets no push.", writes, s.taskPassOn)
+	add(s, "task_level", "Say how urgent an item is that waits for a person, only with the token of the orchestrator. normal sends no push, important one after 2 minutes, urgent one at once, also in quiet hours. urgent needs one of these: 3 open tasks wait for the task, directly or indirectly; the task or one that waits for it has a target release; it has a caught secret that nobody closed. At most 3 urgent notifications go out in 24 hours, the server refuses more. Use important after a refusal. The same level again changes nothing and a level has no way back.", writes, s.taskLevel)
 	add(s, "task_retry", "Run the step of a task that needs attention again.", writes, s.taskRetry)
 	add(s, "task_cancel", "Cancel a task, optionally with the reason duplicate or not_wanted.", destructive, s.taskCancel)
 	add(s, "task_rounds", "How often a task was sent back to an earlier step, and each return with its reason.", readOnly, s.taskRounds)
@@ -1258,8 +1265,25 @@ func (s *Server) taskPassOn(ctx context.Context, in taskPassOnIn) (any, error) {
 	if reason == "" {
 		return nil, errors.New("reason is required")
 	}
+	var level gen.NotificationLevel
+	if in.Level != "" {
+		var err error
+		if level, err = cli.ParseLevel(in.Level); err != nil {
+			return nil, err
+		}
+	}
 	return s.change(ctx, in.Ref, func(ctx context.Context, id uuid.UUID) (gen.Task, error) {
-		return s.c.PassOnTask(ctx, id, reason)
+		return s.c.PassOnTask(ctx, id, reason, level)
+	})
+}
+
+func (s *Server) taskLevel(ctx context.Context, in taskLevelIn) (any, error) {
+	level, err := cli.ParseLevel(in.Level)
+	if err != nil {
+		return nil, err
+	}
+	return s.change(ctx, in.Ref, func(ctx context.Context, id uuid.UUID) (gen.Task, error) {
+		return s.c.SetTaskLevel(ctx, id, level)
 	})
 }
 

@@ -79,7 +79,7 @@ func (a *app) tasksAttention(ctx context.Context, project string, limit int, aud
 		return a.json(items)
 	}
 	w := a.table()
-	_, _ = fmt.Fprintln(w, "NUMBER\tID\tPROJECT\tPRIORITY\tGROUP\tAUDIENCE\tREASON\tWAITING\tTITLE")
+	_, _ = fmt.Fprintln(w, "NUMBER\tID\tPROJECT\tPRIORITY\tGROUP\tAUDIENCE\tLEVEL\tREASON\tWAITING\tTITLE")
 	proposals := false
 	for _, i := range items {
 		number, id, project, priority, group, title := "-", i.Id.String(), "-", string(gen.PriorityNormal), "-", ""
@@ -106,7 +106,7 @@ func (a *app) tasksAttention(ctx context.Context, project string, limit int, aud
 			priority, group, title = string(gen.PriorityUrgent), "-", cli.SecretText(*i.Secret)
 		}
 		proposals = proposals || i.Proposal != nil || i.OpenProposals > 0
-		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", number, id, oneLine(project), priority, group, i.Audience,
+		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", number, id, oneLine(project), priority, group, i.Audience, oneLine(string(i.Level)),
 			inboxReason(i), i.WaitingSince.UTC().Format(time.RFC3339), oneLine(title))
 	}
 	if err := w.Flush(); err != nil {
@@ -500,26 +500,37 @@ func (a *app) tasksRebind() *cobra.Command {
 }
 
 func (a *app) tasksPassOn() *cobra.Command {
-	var reason string
+	var reason, level string
 	cmd := &cobra.Command{
-		Use:   "pass-on <id|number> --reason <text>",
+		Use:   "pass-on <id|number> --reason <text> [--level normal|important|urgent]",
 		Short: "Pass an item of the orchestrator to a person",
-		Args:  cobra.ExactArgs(1),
+		Long: "Passes an item that waits with the orchestrator to a person. --level says how urgent it is, only with the token of the orchestrator. " +
+			"Without it the item is normal and the person gets no push. The rules of tasks level apply: a refused level does not pass the item on.",
+		Example: "  windkraft tasks pass-on 42 --reason \"Pick the database\" --level important",
+		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			reason = strings.TrimSpace(reason)
 			if reason == "" {
 				return usagef("--reason is required")
+			}
+			var parsed gen.NotificationLevel
+			if cmd.Flags().Changed("level") {
+				var err error
+				if parsed, err = cli.ParseLevel(level); err != nil {
+					return usagef("--level: %v", err)
+				}
 			}
 			// The text passed on says why, so nobody has to write it twice.
 			if strings.TrimSpace(a.reason) == "" {
 				a.reason = cli.PassOnLogReason(reason)
 			}
 			return a.change(cmd.Context(), args[0], "Passed on", func(c *cli.Client, ctx context.Context, id uuid.UUID) (gen.Task, error) {
-				return c.PassOnTask(ctx, id, reason)
+				return c.PassOnTask(ctx, id, reason, parsed)
 			})
 		},
 	}
 	cmd.Flags().StringVar(&reason, "reason", "", "what the person needs to decide or do")
+	cmd.Flags().StringVar(&level, "level", "", "how urgent it is: normal, important or urgent")
 	return cmd
 }
 
@@ -570,6 +581,29 @@ func (a *app) tasksEndHold() *cobra.Command {
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return a.change(cmd.Context(), args[0], "Hold ended of", (*cli.Client).EndTaskHold)
+		},
+	}
+}
+
+func (a *app) tasksLevel() *cobra.Command {
+	return &cobra.Command{
+		Use:   "level <id|number> <normal|important|urgent> --log-reason <text>",
+		Short: "Say how urgent an item is that waits for a person",
+		Long: "Sets the level of an item that waits for a person. Only the token of the orchestrator may. " +
+			"normal sends no push, important one after 2 minutes unless the item is answered by then, urgent one at once, also in quiet hours. " +
+			"Another level sends one new notification, the same level again changes nothing. A level has no way back.\n" +
+			"urgent needs one of these: 3 open tasks wait for the task, directly or indirectly; the task or one that waits for it has a target release; " +
+			"it has a caught secret that nobody closed. At most 3 urgent notifications go out in 24 hours. A refusal names the reason.",
+		Example: "  windkraft tasks level 42 important --log-reason \"Three tasks wait for the answer\"",
+		Args:    cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			level, err := cli.ParseLevel(args[1])
+			if err != nil {
+				return usagef("%v", err)
+			}
+			return a.change(cmd.Context(), args[0], "Level set", func(c *cli.Client, ctx context.Context, id uuid.UUID) (gen.Task, error) {
+				return c.SetTaskLevel(ctx, id, level)
+			})
 		},
 	}
 }

@@ -38,6 +38,7 @@ async function close(resolution: Schemas['CaughtSecretResolution']) {
         <span class="min-w-0 wrap-anywhere">
           {{ t(`inbox.secret.title.${secret.source}`, { name: secret.name, runner: secret.runner }) }}
         </span>
+        <ItemLevelBadge :level="item.level" />
       </UiItemTitle>
       <p class="text-sm text-muted-foreground">{{ t(`inbox.secret.text.${secret.source}`) }}</p>
       <p v-if="item.task" class="text-sm wrap-anywhere">

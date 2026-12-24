@@ -1,9 +1,53 @@
 // SPDX-License-Identifier: Elastic-2.0
 
+import type { Page } from '@playwright/test'
 import { createProject, expect, test, unique } from './fixtures'
 
 // The real server of this suite, see playwright.real.config.ts.
 const apiUrl = process.env.E2E_API_URL!
+
+/** A task that waits on the approval of a plan: no runner is needed to get there. */
+async function createPlanApproval(page: Page, project: string, title: string) {
+  // The page sends the requests, so that they have the session and the origin of the app.
+  const status = await page.evaluate(
+    async ([api, name, taskTitle, projectName]) => {
+      const send = (path: string, body?: unknown) =>
+        fetch(`${api}/v1${path}`, {
+          method: body ? 'POST' : 'GET',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          ...(body ? { body: JSON.stringify(body) } : {}),
+        })
+      const workflow = await (
+        await send('/workflows', {
+          name,
+          steps: [
+            {
+              key: 'plan_approval',
+              name: 'Plan approval',
+              type: 'human',
+              human: { kind: 'approval', instruction: 'Read the plan and decide.' },
+              outcomes: [
+                { key: 'approve', to: 'done' },
+                { key: 'reject', to: 'canceled' },
+              ],
+            },
+          ],
+        })
+      ).json()
+      const projects = await (await send('/projects?limit=200')).json()
+      const found = projects.items.find((item: { name: string }) => item.name === projectName)
+      const task = await send('/tasks', {
+        project_id: found.id,
+        title: taskTitle,
+        workflow_id: workflow.id,
+      })
+      return task.status
+    },
+    [apiUrl, unique('approval'), title, project] as const,
+  )
+  expect(status).toBe(201)
+}
 
 test.describe('orchestrator', () => {
   test('a session proposes a task with its token, a person accepts it and takes it back', async ({
@@ -79,46 +123,7 @@ test.describe('orchestrator', () => {
     await plan.selectOption('alone')
     await expect(plan).toHaveValue('alone')
 
-    // A workflow whose first step is the approval of a plan: no runner is needed to get there.
-    // The page sends the requests, so that they have the session and the origin of the app.
-    const status = await page.evaluate(
-      async ([api, name, taskTitle, projectName]) => {
-        const send = (path: string, body?: unknown) =>
-          fetch(`${api}/v1${path}`, {
-            method: body ? 'POST' : 'GET',
-            credentials: 'include',
-            headers: { 'Content-Type': 'application/json' },
-            ...(body ? { body: JSON.stringify(body) } : {}),
-          })
-        const workflow = await (
-          await send('/workflows', {
-            name,
-            steps: [
-              {
-                key: 'plan_approval',
-                name: 'Plan approval',
-                type: 'human',
-                human: { kind: 'approval', instruction: 'Read the plan and decide.' },
-                outcomes: [
-                  { key: 'approve', to: 'done' },
-                  { key: 'reject', to: 'canceled' },
-                ],
-              },
-            ],
-          })
-        ).json()
-        const projects = await (await send('/projects?limit=200')).json()
-        const found = projects.items.find((item: { name: string }) => item.name === projectName)
-        const task = await send('/tasks', {
-          project_id: found.id,
-          title: taskTitle,
-          workflow_id: workflow.id,
-        })
-        return task.status
-      },
-      [apiUrl, unique('approval'), title, project] as const,
-    )
-    expect(status).toBe(201)
+    await createPlanApproval(page, project, title)
 
     const row = page.getByRole('link', { name: new RegExp(title) })
     const needs = page.getByRole('heading', { name: /^Needs you/, level: 1 })
@@ -150,6 +155,63 @@ test.describe('orchestrator', () => {
     await page.goto('/en-US/settings')
     await plan.selectOption('alone')
     await expect(plan).toHaveValue('alone')
+    await page.getByLabel('Mode').selectOption('off')
+    await expect(page.getByText('Orchestrator saved').first()).toBeVisible()
+  })
+
+  test('a level the session sets with its token shows in the inbox', async ({ page }) => {
+    const project = unique('levels')
+    const title = unique('Approve the export plan')
+    await createProject(page, project)
+    await page.goto('/en-US/settings')
+    await page.getByLabel('Mode').selectOption('external')
+    await expect(page.getByText('Orchestrator saved').first()).toBeVisible()
+    await page.getByRole('button', { name: /^(Create|Replace) token$/ }).click()
+    const confirm = page.getByRole('alertdialog')
+    if (await confirm.isVisible()) await confirm.getByRole('button', { name: 'Replace token' }).click()
+    const token = await page.getByRole('textbox', { name: 'Token' }).inputValue()
+    await page.getByRole('button', { name: 'I have copied it' }).click()
+    await createPlanApproval(page, project, title)
+
+    const call = (path: string, init?: RequestInit) =>
+      fetch(`${apiUrl}/v1${path}`, {
+        ...init,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Windkraft-Log-Reason': 'Three tasks wait for the plan.',
+          'Content-Type': 'application/json',
+        },
+      })
+    // The server takes a new task to its step after the answer to the request.
+    let id: string | undefined
+    await expect
+      .poll(async () => {
+        const inbox = (await (await call('/inbox?audience=orchestrator&limit=200')).json()) as {
+          items: { id: string; task: { title: string } | null }[]
+        }
+        id = inbox.items.find((item) => item.task?.title === title)?.id
+        return id
+      })
+      .toBeDefined()
+    const passed = await call(`/tasks/${id}/pass-on`, {
+      method: 'POST',
+      body: JSON.stringify({ reason: 'Decide the plan.' }),
+    })
+    expect(passed.status).toBe(200)
+    const row = page.getByRole('link', { name: new RegExp(title) })
+    await page.goto('/en-US/inbox')
+    await expect(row).toBeVisible()
+    await expect(row.getByTestId('item-level')).toHaveCount(0)
+
+    const set = await call(`/tasks/${id}/level`, {
+      method: 'PUT',
+      body: JSON.stringify({ level: 'important' }),
+    })
+    expect(set.status).toBe(200)
+    await expect(row.getByTestId('item-level')).toContainText('Notification: important')
+
+    // The other tests find the orchestrator as they expect it: off.
+    await page.goto('/en-US/settings')
     await page.getByLabel('Mode').selectOption('off')
     await expect(page.getByText('Orchestrator saved').first()).toBeVisible()
   })

@@ -404,7 +404,13 @@
       "byOrchestrator": "Vom Orchestrator, {time}",
       "waitsFor": "Bis diese Aufgabe erledigt ist:",
       "row": "Bis #{number} erledigt ist"
-    }
+    },
+    "level": {
+      "normal": "Normal",
+      "important": "Wichtig",
+      "urgent": "Dringend"
+    },
+    "levelBadge": "Benachrichtigung: {level}"
   },
   "inbox": {
     "orchestrator": {
@@ -751,6 +757,7 @@
     },
     "notifications": {
       "orchestrator": "Mich auch über das benachrichtigen, was beim Orchestrator liegt, und über nicht bereite Runner",
+      "orchestratorText": "Was beim Orchestrator liegt, geht nur an deinen Webhook, ohne Push. Nicht bereite Runner senden auch einen Push.",
       "title": "Benachrichtigungen",
       "text": "Wähle, wo windkraft dir meldet, dass eine Aufgabe auf dich wartet oder erledigt ist. Jede Aufgabe erscheint außerdem im Posteingang, egal was du hier wählst.",
       "webhook": {
@@ -2770,7 +2777,8 @@
       "replaceWorkflow": "Schritte eines Workflows ändern",
       "replaceBudgets": "Budgets ändern",
       "holdTask": "Aufgabe zurückstellen",
-      "endTaskHold": "Zurückstellung beenden"
+      "endTaskHold": "Zurückstellung beenden",
+      "setTaskLevel": "Festlegen, wie dringend ein Eintrag ist"
     },
     "field": {
       "title": "Titel",
@@ -2794,7 +2802,8 @@
       "timeout_seconds": "Zeitlimit in Sekunden",
       "account": "Konto",
       "other": "Feld",
-      "until_task_id": "Bis diese Aufgabe erledigt ist"
+      "until_task_id": "Bis diese Aufgabe erledigt ist",
+      "level": "Benachrichtigung"
     },
     "settings": {
       "text": "Wähle, ob eine Sitzung außerhalb von windkraft mit eigenem Token handelt und was sie darf. Jede Handlung wird mit ihrer Begründung protokolliert.",

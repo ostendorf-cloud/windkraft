@@ -93,6 +93,8 @@ type StatusNeedsYou struct {
 type StatusNeedsItem struct {
 	Kind     gen.InboxItemKind     `json:"kind"`
 	Audience gen.AttentionAudience `json:"audience"`
+	// Level is how urgent the item is.
+	Level gen.NotificationLevel `json:"level"`
 	// PersonReason says why the item needs a person, and PassedOnReason what
 	// the one who passed it on wrote.
 	PersonReason   *gen.PersonReason `json:"person_reason,omitempty"`
@@ -136,7 +138,7 @@ const ProposalNote = "Only the web app can accept or decline a proposal."
 // NeedsItem is the short form of an item of the inbox. An answer of an older
 // server has no kind: it holds tasks only.
 func NeedsItem(i gen.InboxItem) StatusNeedsItem {
-	out := StatusNeedsItem{Kind: i.Kind, Audience: i.Audience, Reason: string(i.Reason), WaitingSince: i.WaitingSince}
+	out := StatusNeedsItem{Kind: i.Kind, Audience: i.Audience, Level: i.Level, Reason: string(i.Reason), WaitingSince: i.WaitingSince}
 	if out.Kind == "" {
 		out.Kind = gen.InboxKindTask
 	}

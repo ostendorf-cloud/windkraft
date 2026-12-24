@@ -819,6 +819,7 @@ type Task struct {
 	PushConfirmedRun   *uuid.UUID
 	PersonReason       *string
 	NoReactionSince    *time.Time
+	AttentionLevel     *string
 }
 
 type TaskDependency struct {

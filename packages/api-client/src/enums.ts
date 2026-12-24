@@ -104,6 +104,12 @@ export const priorities = listOf<Schemas['Priority']>({
   low: true,
 })
 
+export const notificationLevels = listOf<Schemas['NotificationLevel']>({
+  normal: true,
+  important: true,
+  urgent: true,
+})
+
 export const askLevels = listOf<Schemas['AskLevel']>({
   everything: true,
   owner_decisions: true,

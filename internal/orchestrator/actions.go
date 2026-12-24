@@ -34,6 +34,7 @@ const (
 	opPassOnTask       = "passOnTask"
 	opHoldTask         = "holdTask"
 	opEndTaskHold      = "endTaskHold"
+	opSetTaskLevel     = "setTaskLevel"
 	opCancelTask       = "cancelTask"
 	opRetryTask        = "retryTask"
 	opMoveTask         = "moveTask"
@@ -97,6 +98,7 @@ func init() { //nolint:gochecknoinits // Breaks an initialization cycle; no side
 		opPassOnTask:       {decodeAs[gen.TaskPassOn], (*Gate).planTask},
 		opHoldTask:         {decodeAs[gen.TaskHoldCreate], (*Gate).planHold},
 		opEndTaskHold:      {noBody, (*Gate).planEndHold},
+		opSetTaskLevel:     {decodeAs[gen.TaskLevelSet], (*Gate).planTask},
 		opCancelTask:       {decodeAs[gen.TaskCancel], (*Gate).planTask},
 		opRetryTask:        {noBody, (*Gate).planTask},
 		opMoveTask:         {decodeAs[gen.TaskMove], (*Gate).planTask},
@@ -496,6 +498,17 @@ type titleValue struct {
 	Title string `json:"title"`
 }
 
+// levelValue is the level of the item of a task before an action.
+type levelValue struct {
+	Title string  `json:"title"`
+	Level *string `json:"level"`
+}
+
+type levelResult struct {
+	State gen.TaskState          `json:"state"`
+	Level *gen.NotificationLevel `json:"level"`
+}
+
 // errPassesPerson refuses a move that would do what a person decides, under the
 // key of the runs.
 var errPassesPerson = closed("The move passes a step that a person decides on. Answer that step, or a person moves the task.")
@@ -536,7 +549,16 @@ func (g *Gate) planTask(ctx context.Context, tx *engine.Tx, a Action) (plan, err
 			return plan{}, err
 		}
 		key = gen.KeyPassOn
-		if prepare, err = task.PreparePassOn(&body); err != nil {
+		if prepare, err = task.PreparePassOn(ctx, &body); err != nil {
+			return plan{}, err
+		}
+	case opSetTaskLevel:
+		body, err := bodyOf[gen.TaskLevelSet](a)
+		if err != nil {
+			return plan{}, err
+		}
+		key = gen.KeyPassOn
+		if prepare, err = task.PrepareSetLevel(ctx, body); err != nil {
 			return plan{}, err
 		}
 	case opCancelTask:
@@ -564,12 +586,22 @@ func (g *Gate) planTask(ctx context.Context, tx *engine.Tx, a Action) (plan, err
 	case opStartTaskAnyway:
 		prepare = task.PrepareStartAnyway(brief.OrchestratorName)
 	}
-	return plan{key: key, taskID: &row.ID, before: titleValue{Title: row.Title}, perform: func(ctx context.Context, tx *engine.Tx, actor engine.Actor) (performed, error) {
+	// The log shows the level from before and after of the actions that set one.
+	levels := a.Operation == opPassOnTask || a.Operation == opSetTaskLevel
+	var before any = titleValue{Title: row.Title}
+	if levels {
+		before = levelValue{Title: row.Title, Level: row.AttentionLevel}
+	}
+	return plan{key: key, taskID: &row.ID, before: before, perform: func(ctx context.Context, tx *engine.Tx, actor engine.Actor) (performed, error) {
 		out, err := task.Act(ctx, tx, actor, row.ID, prepare)
 		if err != nil {
 			return performed{}, err
 		}
-		return performed{status: http.StatusOK, body: out, result: map[string]gen.TaskState{"state": out.State}}, nil
+		var result any = map[string]gen.TaskState{"state": out.State}
+		if levels {
+			result = levelResult{State: out.State, Level: out.AttentionLevel}
+		}
+		return performed{status: http.StatusOK, body: out, result: result}, nil
 	}}, nil
 }
 

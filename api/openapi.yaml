@@ -2064,6 +2064,46 @@ paths:
               schema: { $ref: "#/components/schemas/Task" }
         "202": { $ref: "#/components/responses/OrchestratorProposed" }
         default: { $ref: "#/components/responses/Problem" }
+  /tasks/{task_id}/level:
+    parameters:
+      - { $ref: "#/components/parameters/TaskId" }
+    put:
+      tags: [tasks]
+      operationId: setTaskLevel
+      summary: Say how urgent an item is
+      description: |
+        Only the orchestrator sets the level of an item, under the authority
+        `pass_on`, on an item that waits for a person. An item that waits with
+        the orchestrator, and a task without an item, answer `invalid_state`:
+        pass the item on with a level. A person and a personal token get
+        `forbidden`.
+
+        The same level again changes nothing. Another one is stored, and one
+        new notification is sent with the timing of the new level. A level has
+        no way back: set another one.
+
+        `urgent` needs at least one of these: 3 open tasks wait for the task,
+        directly or indirectly; the task or an open task that waits for it has
+        a target release; or the task has a caught secret that nobody closed.
+        At most 3 urgent notifications go out in 24 hours. A refusal answers
+        `invalid_state`, names the reason and changes nothing.
+      security:
+        - orchestrator: []
+      parameters:
+        - { $ref: "#/components/parameters/OrchestratorReason" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TaskLevelSet" }
+      responses:
+        "200":
+          description: The task.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Task" }
+        "202": { $ref: "#/components/responses/OrchestratorProposed" }
+        default: { $ref: "#/components/responses/Problem" }
   /tasks/{task_id}/start-anyway:
     parameters:
       - { $ref: "#/components/parameters/TaskId" }
@@ -5563,11 +5603,22 @@ components:
       required: [reason]
       properties:
         reason: { type: string, minLength: 1, maxLength: 500 }
+        level:
+          allOf:
+            - { $ref: "#/components/schemas/NotificationLevel" }
+          description: >-
+            How urgent the item is for the person, `normal` without it. Only the orchestrator may send it, under the
+            rules of `setTaskLevel`. When it is refused, the item is not passed on.
+    TaskLevelSet:
+      type: object
+      required: [level]
+      properties:
+        level: { $ref: "#/components/schemas/NotificationLevel" }
     NotificationPreferences:
       type: object
       required: [include_orchestrator, quiet_hours, away_until]
       properties:
-        include_orchestrator: { type: boolean, description: "Whether what waits with the orchestrator, and runners that are not ready, are sent too, on both channels." }
+        include_orchestrator: { type: boolean, description: "Whether what waits with the orchestrator, and runners that are not ready, are sent too. While the orchestrator is on, what waits with it goes to the webhook only, as its level is `normal`." }
         quiet_hours:
           nullable: true
           description: The hours of every day in which only urgent messages are pushed, or `null` for none. The webhook is not held back.
@@ -5874,8 +5925,14 @@ components:
       allOf:
         - { $ref: "#/components/schemas/TaskSummary" }
         - type: object
-          required: [description, description_locked, ask_level, branch, branch_pushed, actions, created_at, runners_not_ready, waits_for_paused_runner, blocking, blocked_by_indirect, workflow_id, workflow_revision, reports]
+          required: [attention_level, description, description_locked, ask_level, branch, branch_pushed, actions, created_at, runners_not_ready, waits_for_paused_runner, blocking, blocked_by_indirect, workflow_id, workflow_revision, reports]
           properties:
+            attention_level:
+              allOf:
+                - { $ref: "#/components/schemas/NotificationLevel" }
+              type: string
+              nullable: true
+              description: How urgent the item of the task is. `null` while the task is in neither list.
             waits_for_paused_runner:
               type: boolean
               description: >-
@@ -6988,7 +7045,7 @@ components:
         resolution: { $ref: "#/components/schemas/CaughtSecretResolution" }
     InboxItem:
       type: object
-      required: [id, kind, task, project_name, secret, reason, audience, waiting_since, proposal, open_proposals]
+      required: [id, kind, task, project_name, secret, reason, audience, level, waiting_since, proposal, open_proposals]
       properties:
         id: { type: string, format: uuid, description: "The ID of the task, of the entry of a proposal, or of the caught secret." }
         kind:
@@ -6996,6 +7053,7 @@ components:
           enum: [task, proposal, secret]
           x-enum-varnames: [InboxKindTask, InboxKindProposal, InboxKindSecret]
         audience: { $ref: "#/components/schemas/AttentionAudience" }
+        level: { $ref: "#/components/schemas/NotificationLevel" }
         task:
           allOf:
             - { $ref: "#/components/schemas/TaskSummary" }

@@ -4269,6 +4269,12 @@ type InboxItem struct {
 	Id   openapi_types.UUID `json:"id"`
 	Kind InboxItemKind      `json:"kind"`
 
+	// Level How urgent an item is that needs a person. `normal`: it waits in the
+	// inbox and nothing is pushed. `important`: it is pushed after 2 minutes,
+	// unless it is answered by then. `urgent`: it is pushed at once, also in
+	// quiet hours and during an absence.
+	Level NotificationLevel `json:"level"`
+
 	// OpenProposals How many open proposals this item stands for.
 	OpenProposals int `json:"open_proposals"`
 
@@ -4743,7 +4749,7 @@ type NotificationPreferences struct {
 	// AwayUntil Until then only urgent messages are pushed. It must be in the future when it is set. A time that has passed reads as `null`.
 	AwayUntil *time.Time `json:"away_until"`
 
-	// IncludeOrchestrator Whether what waits with the orchestrator, and runners that are not ready, are sent too, on both channels.
+	// IncludeOrchestrator Whether what waits with the orchestrator, and runners that are not ready, are sent too. While the orchestrator is on, what waits with it goes to the webhook only, as its level is `normal`.
 	IncludeOrchestrator bool `json:"include_orchestrator"`
 
 	// QuietHours The hours of every day in which only urgent messages are pushed, or `null` for none. The webhook is not held back.
@@ -7582,7 +7588,10 @@ type Task struct {
 	// AttentionAudience Who acts next on a waiting item.
 	AttentionAudience *AttentionAudience `json:"attention_audience,omitempty"`
 	AttentionDetail   *string            `json:"attention_detail"`
-	AttentionReason   *AttentionReason   `json:"attention_reason"`
+
+	// AttentionLevel How urgent the item of the task is. `null` while the task is in neither list.
+	AttentionLevel  *NotificationLevel `json:"attention_level"`
+	AttentionReason *AttentionReason   `json:"attention_reason"`
 
 	// BlockedBy The tasks this task depends on, by number. Empty without dependencies.
 	BlockedBy []TaskDependency `json:"blocked_by"`
@@ -7921,6 +7930,15 @@ type TaskHoldUntil struct {
 	Title string    `json:"title"`
 }
 
+// TaskLevelSet defines model for TaskLevelSet.
+type TaskLevelSet struct {
+	// Level How urgent an item is that needs a person. `normal`: it waits in the
+	// inbox and nothing is pushed. `important`: it is pushed after 2 minutes,
+	// unless it is answered by then. `urgent`: it is pushed at once, also in
+	// quiet hours and during an absence.
+	Level NotificationLevel `json:"level"`
+}
+
 // TaskLimits The limits of a task. A task that reaches one stops at the next step boundary with the attention reason
 // `limit_reached`. The cost is the estimate at list price and counts only runs that report usage.
 // On a task, `null` means "use the default of the settings". In the settings, `null` means no limit.
@@ -7971,7 +7989,9 @@ type TaskMove struct {
 
 // TaskPassOn defines model for TaskPassOn.
 type TaskPassOn struct {
-	Reason string `json:"reason"`
+	// Level How urgent the item is for the person, `normal` without it. Only the orchestrator may send it, under the rules of `setTaskLevel`. When it is refused, the item is not passed on.
+	Level  *NotificationLevel `json:"level,omitempty"`
+	Reason string             `json:"reason"`
 }
 
 // TaskRebind defines model for TaskRebind.
@@ -9122,6 +9142,13 @@ type HoldTaskParams struct {
 	WindkraftLogReason *OrchestratorReason `json:"Windkraft-Log-Reason,omitempty"`
 }
 
+// SetTaskLevelParams defines parameters for SetTaskLevel.
+type SetTaskLevelParams struct {
+	// WindkraftLogReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+	// orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+	WindkraftLogReason *OrchestratorReason `json:"Windkraft-Log-Reason,omitempty"`
+}
+
 // MoveTaskParams defines parameters for MoveTask.
 type MoveTaskParams struct {
 	// WindkraftLogReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
@@ -9355,6 +9382,9 @@ type CreateCommentJSONRequestBody = CommentCreate
 
 // HoldTaskJSONRequestBody defines body for HoldTask for application/json ContentType.
 type HoldTaskJSONRequestBody = TaskHoldCreate
+
+// SetTaskLevelJSONRequestBody defines body for SetTaskLevel for application/json ContentType.
+type SetTaskLevelJSONRequestBody = TaskLevelSet
 
 // MoveTaskJSONRequestBody defines body for MoveTask for application/json ContentType.
 type MoveTaskJSONRequestBody = TaskMove
@@ -9778,6 +9808,9 @@ type ServerInterface interface {
 	// HoldTask Hold a waiting task, with a reason
 	// (POST /tasks/{task_id}/hold)
 	HoldTask(w http.ResponseWriter, r *http.Request, taskId TaskId, params HoldTaskParams)
+	// SetTaskLevel Say how urgent an item is
+	// (PUT /tasks/{task_id}/level)
+	SetTaskLevel(w http.ResponseWriter, r *http.Request, taskId TaskId, params SetTaskLevelParams)
 	// MoveTask Put a task on another step
 	// (POST /tasks/{task_id}/move)
 	MoveTask(w http.ResponseWriter, r *http.Request, taskId TaskId, params MoveTaskParams)
@@ -14362,6 +14395,56 @@ func (siw *ServerInterfaceWrapper) HoldTask(w http.ResponseWriter, r *http.Reque
 	handler.ServeHTTP(w, r)
 }
 
+// SetTaskLevel operation middleware
+func (siw *ServerInterfaceWrapper) SetTaskLevel(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "task_id" -------------
+	var taskId TaskId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "task_id", r.PathValue("task_id"), &taskId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "task_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params SetTaskLevelParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Windkraft-Log-Reason" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Log-Reason")]; found {
+		var WindkraftLogReason OrchestratorReason
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Log-Reason", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Log-Reason", valueList[0], &WindkraftLogReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Log-Reason", Err: err})
+			return
+		}
+
+		params.WindkraftLogReason = &WindkraftLogReason
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetTaskLevel(w, r, taskId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // MoveTask operation middleware
 func (siw *ServerInterfaceWrapper) MoveTask(w http.ResponseWriter, r *http.Request) {
 
@@ -15494,6 +15577,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks/{task_id}/pass-on", wrapper.PassOnTask)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/tasks/{task_id}/hold", wrapper.EndTaskHold)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks/{task_id}/hold", wrapper.HoldTask)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/tasks/{task_id}/level", wrapper.SetTaskLevel)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks/{task_id}/start-anyway", wrapper.StartTaskAnyway)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks/{task_id}/retry", wrapper.RetryTask)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks/{task_id}/move", wrapper.MoveTask)
@@ -20953,6 +21037,63 @@ func (response HoldTaskdefaultApplicationProblemPlusJSONResponse) VisitHoldTaskR
 	return err
 }
 
+type SetTaskLevelRequestObject struct {
+	TaskId TaskId `json:"task_id"`
+	Params SetTaskLevelParams
+	Body   *SetTaskLevelJSONRequestBody
+}
+
+type SetTaskLevelResponseObject interface {
+	VisitSetTaskLevelResponse(w http.ResponseWriter) error
+}
+
+type SetTaskLevel200JSONResponse Task
+
+func (response SetTaskLevel200JSONResponse) VisitSetTaskLevelResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetTaskLevel202JSONResponse struct {
+	OrchestratorProposedJSONResponse
+}
+
+func (response SetTaskLevel202JSONResponse) VisitSetTaskLevelResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.OrchestratorProposedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetTaskLeveldefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response SetTaskLeveldefaultApplicationProblemPlusJSONResponse) VisitSetTaskLevelResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type MoveTaskRequestObject struct {
 	TaskId TaskId `json:"task_id"`
 	Params MoveTaskParams
@@ -22376,6 +22517,9 @@ type StrictServerInterface interface {
 	// HoldTask Hold a waiting task, with a reason
 	// (POST /tasks/{task_id}/hold)
 	HoldTask(ctx context.Context, request HoldTaskRequestObject) (HoldTaskResponseObject, error)
+	// SetTaskLevel Say how urgent an item is
+	// (PUT /tasks/{task_id}/level)
+	SetTaskLevel(ctx context.Context, request SetTaskLevelRequestObject) (SetTaskLevelResponseObject, error)
 	// MoveTask Put a task on another step
 	// (POST /tasks/{task_id}/move)
 	MoveTask(ctx context.Context, request MoveTaskRequestObject) (MoveTaskResponseObject, error)
@@ -26162,6 +26306,40 @@ func (sh *strictHandler) HoldTask(w http.ResponseWriter, r *http.Request, taskId
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(HoldTaskResponseObject); ok {
 		if err := validResponse.VisitHoldTaskResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetTaskLevel operation middleware
+func (sh *strictHandler) SetTaskLevel(w http.ResponseWriter, r *http.Request, taskId TaskId, params SetTaskLevelParams) {
+	var request SetTaskLevelRequestObject
+
+	request.TaskId = taskId
+	request.Params = params
+
+	var body SetTaskLevelJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetTaskLevel(ctx, request.(SetTaskLevelRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetTaskLevel")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetTaskLevelResponseObject); ok {
+		if err := validResponse.VisitSetTaskLevelResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

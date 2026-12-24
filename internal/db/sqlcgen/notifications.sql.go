@@ -115,6 +115,20 @@ func (q *Queries) CountUrgent(ctx context.Context, since time.Time) (int64, erro
 	return count, err
 }
 
+const countUrgentPromised = `-- name: CountUrgentPromised :one
+SELECT count(*) FROM notifications
+WHERE level = 'urgent' AND (expanded_at IS NULL OR expanded_at > $1::timestamptz)
+`
+
+// The urgent notifications that went out in the window or still will. The
+// check of a level the orchestrator sets counts them.
+func (q *Queries) CountUrgentPromised(ctx context.Context, since time.Time) (int64, error) {
+	row := q.db.QueryRow(ctx, countUrgentPromised, since)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteOldNotifications = `-- name: DeleteOldNotifications :execrows
 DELETE FROM notifications WHERE created_at < $1
 `
@@ -172,6 +186,12 @@ JOIN users u ON u.id = s.user_id
 WHERE n.id = ANY($2::uuid[])
   AND (n.kind = 'done' OR n.audience = 'person' OR u.notify_orchestrator)
   AND n.level IS DISTINCT FROM 'normal'
+  -- An urgent item whose level changed before it was expanded is not pushed.
+  AND NOT (n.level = 'urgent' AND n.reason IN ('human_step', 'needs_attention') AND EXISTS (
+      SELECT 1 FROM notifications newer
+      WHERE newer.task_id = n.task_id AND newer.reason IN ('human_step', 'needs_attention')
+        AND (newer.created_at, newer.id) > (n.created_at, n.id)
+  ))
 ON CONFLICT DO NOTHING
 `
 
@@ -722,6 +742,37 @@ type SkipDeliveriesParams struct {
 func (q *Queries) SkipDeliveries(ctx context.Context, arg SkipDeliveriesParams) error {
 	_, err := q.db.Exec(ctx, skipDeliveries, arg.UserID, arg.At)
 	return err
+}
+
+const skipUrgentPushes = `-- name: SkipUrgentPushes :exec
+UPDATE notification_deliveries d
+SET status = 'skipped', updated_at = now()
+FROM notifications n
+WHERE n.id = d.notification_id AND n.task_id = $1::uuid
+  AND n.level = 'urgent' AND n.reason IN ('human_step', 'needs_attention')
+  AND d.channel <> 'webhook' AND d.status = 'pending' AND d.released_at IS NOT NULL
+`
+
+// A push of an urgent item that is released already is tried again without
+// another look. It stops when the level of the item changes. The push of a
+// caught secret and the webhook stay.
+func (q *Queries) SkipUrgentPushes(ctx context.Context, taskID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, skipUrgentPushes, taskID)
+	return err
+}
+
+const taskHasCaughtSecret = `-- name: TaskHasCaughtSecret :one
+SELECT EXISTS (
+    SELECT 1 FROM caught_secrets WHERE task_id = $1::uuid AND closed_at IS NULL
+)
+`
+
+// Whether the task has a caught secret that nobody closed.
+func (q *Queries) TaskHasCaughtSecret(ctx context.Context, taskID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, taskHasCaughtSecret, taskID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const updateUserWebhook = `-- name: UpdateUserWebhook :execrows

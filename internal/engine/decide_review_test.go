@@ -61,6 +61,8 @@ func TestWholeChanges(t *testing.T) {
 		want.Visits = map[string]int{"plan_ok": 1}
 		want.CurrentRunID = nil
 		want.OpenRequestID = got.Task.OpenRequestID
+		level := engine.LevelImportant
+		want.AttentionLevel = &level
 		wantFx := engine.Effects{
 			Inbox: true,
 			Comments: []engine.NewComment{{

@@ -53,6 +53,9 @@ const about = computed(() => {
         <UiItemDescription class="wrap-anywhere">{{ note }}</UiItemDescription>
         <UiItemDescription v-if="about" class="wrap-anywhere">{{ about }}</UiItemDescription>
       </UiItemContent>
+      <UiItemActions>
+        <ItemLevelBadge :level="item.level" />
+      </UiItemActions>
     </NuxtLink>
   </UiItem>
   <TaskRow
@@ -62,5 +65,6 @@ const about = computed(() => {
     :project-name="item.project_name ?? undefined"
     :note="note"
     :proposes="item.open_proposals > 0"
+    :level="item.level"
   />
 </template>

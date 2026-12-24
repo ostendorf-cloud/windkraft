@@ -90,7 +90,7 @@
     },
     "inbox": {
       "title": "Ein Posteingang für alles, was dich braucht",
-      "text": "Fragen, Plan-Freigaben und Aufgaben, die Aufmerksamkeit brauchen, warten dort. Mit einem Orchestrator steht in deiner Liste nur, was eine Person braucht. Reagiert der Orchestrator nicht, kommen seine Einträge zu dir. Du gibst frei, antwortest oder schickst eine Aufgabe zurück. Mit Web Push erreicht eine Frage dein Telefon, und Ruhezeiten halten sie zurück. Neue Issues aus GitHub oder Linear starten nach einer Regel eine Aufgabe oder warten auf dich. Zu einer Aufgabe kannst du vorher mehrere Modelle fragen."
+      "text": "Fragen, Plan-Freigaben und Aufgaben, die Aufmerksamkeit brauchen, warten dort. Mit einem Orchestrator steht in deiner Liste nur, was eine Person braucht, und nur was wichtig oder dringend ist, sendet einen Push. Reagiert der Orchestrator nicht, kommen seine Einträge zu dir. Du gibst frei, antwortest oder schickst eine Aufgabe zurück. Mit Web Push erreicht eine Frage dein Telefon, und Ruhezeiten halten sie zurück. Neue Issues aus GitHub oder Linear starten nach einer Regel eine Aufgabe oder warten auf dich. Zu einer Aufgabe kannst du vorher mehrere Modelle fragen."
     },
     "terminal": {
       "title": "Eine Sitzung live ansehen",

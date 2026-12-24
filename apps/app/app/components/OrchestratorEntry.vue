@@ -27,7 +27,18 @@ const operation = computed(() => {
   const key = operationKeys[props.entry.operation]
   return key ? t(key) : props.entry.operation
 })
-const rows = computed(() => changeRows(props.entry))
+// The levels are values of the contract and show as their words.
+const rows = computed(() =>
+  changeRows(props.entry).map((row) =>
+    row.field === 'level'
+      ? {
+          ...row,
+          from: row.from && label('task.level', row.from),
+          to: row.to && label('task.level', row.to),
+        }
+      : row,
+  ),
+)
 const name = computed(() =>
   props.entry.task ? `#${props.entry.task.number} ${props.entry.task.title}` : operation.value,
 )

@@ -649,3 +649,39 @@ test.describe('what blocks runs', () => {
     )
   })
 })
+
+for (const [locale, needs, urgent, important] of [
+  ['en-US', /^Needs you/, 'Notification: urgent', 'Notification: important'],
+  ['de-DE', /^Braucht dich/, 'Benachrichtigung: dringend', 'Benachrichtigung: wichtig'],
+] as const) {
+  test(`the rows that need you say how urgent they are (${locale})`, async ({ page, request }) => {
+    await request.post(`${apiOrigin}/__mock/levels`)
+    await page.setViewportSize({ width: 360, height: 740 })
+    for (const [path, level] of [
+      [`/${locale}`, 2],
+      [`/${locale}/inbox`, 1],
+    ] as const) {
+      await page.goto(path)
+      await expect(page.getByRole('heading', { name: needs, level })).toBeVisible()
+      // One urgent, one important and no badge for a normal item.
+      const badges = page.getByTestId('item-level')
+      await expect(badges.filter({ hasText: urgent })).toHaveCount(1)
+      await expect(badges.filter({ hasText: important })).toHaveCount(1)
+      await expect(badges).toHaveCount(2)
+      await expect(badges.filter({ hasText: urgent })).toHaveAttribute('title', urgent)
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      )
+      expect(overflow).toBeLessThanOrEqual(0)
+    }
+  })
+}
+
+test('no row says how urgent it is while the orchestrator is off', async ({ page, request }) => {
+  await request.post(`${apiOrigin}/__mock/levels`)
+  await request.post(`${apiOrigin}/__mock/orchestrator-off`)
+  await page.goto('/en-US/inbox')
+  await expect(page.getByRole('heading', { name: /^Needs you/, level: 1 })).toBeVisible()
+  await expect(page.getByRole('link', { name: /Unbroken/ })).toBeVisible()
+  await expect(page.getByTestId('item-level')).toHaveCount(0)
+})

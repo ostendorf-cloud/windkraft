@@ -394,6 +394,10 @@ UPDATE tasks SET initiative_id = pg_temp.u(706) WHERE id = pg_temp.u(329);
 -- The orchestrator is off, so every waiting task needs a person. One was passed on before it was switched off.
 UPDATE tasks SET passed_on_reason = 'The agent cannot read the repository of the map data. Only a person can grant the access.', person_reason = 'passed_on' WHERE id = pg_temp.u(319);
 UPDATE users SET notify_orchestrator = true WHERE id = pg_temp.u(102);
+-- How urgent each waiting item is: the app shows it while the orchestrator is on.
+UPDATE tasks SET attention_level = 'important' WHERE state = 'needs_attention' OR step_status = 'waiting_for_person';
+UPDATE tasks SET attention_level = 'urgent' WHERE id = pg_temp.u(316);
+UPDATE tasks SET attention_level = 'normal' WHERE id = pg_temp.u(314);
 
 -- The questions that an agent kept at the step Answers.
 UPDATE tasks SET kept_questions = '[
