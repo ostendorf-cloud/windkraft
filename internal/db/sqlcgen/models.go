@@ -835,6 +835,9 @@ type Runner struct {
 	BoundaryReason         *string
 	ResumedAt              *time.Time
 	NotReadyAudience       *string
+	Hours                  json.RawMessage
+	OutsideHoursUntil      *time.Time
+	TakesWork              bool
 	DisconnectedSince      *time.Time
 	DisconnectedReportedAt *time.Time
 	DisconnectedAudience   *string
@@ -909,24 +912,27 @@ type RunnerSlotChange struct {
 }
 
 type RunnersPublic struct {
-	ID             uuid.UUID
-	Name           string
-	Enabled        bool
-	LastSeenAt     *time.Time
-	Version        *string
-	AgentTypes     []string
-	Problems       []string
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
-	ReadAccess     bool
-	RefusedReason  *string
-	RefusedUntil   *time.Time
-	NotReadyCause  *string
-	NotReadyReason *string
-	NotReadySince  *time.Time
-	Priority       int32
-	BoundaryState  *string
-	BoundaryReason *string
+	ID                uuid.UUID
+	Name              string
+	Enabled           bool
+	LastSeenAt        *time.Time
+	Version           *string
+	AgentTypes        []string
+	Problems          []string
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+	ReadAccess        bool
+	RefusedReason     *string
+	RefusedUntil      *time.Time
+	NotReadyCause     *string
+	NotReadyReason    *string
+	NotReadySince     *time.Time
+	Priority          int32
+	BoundaryState     *string
+	BoundaryReason    *string
+	Hours             json.RawMessage
+	OutsideHoursUntil *time.Time
+	TakesWork         bool
 }
 
 type Session struct {

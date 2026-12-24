@@ -252,22 +252,22 @@ SELECT id
 FROM checks
 WHERE task_id = @task_id AND state = 'pending';
 
--- Whether the runner of a task is paused and got no pending check of it, so
+-- Whether the runner of a task takes no work and got no pending check of it, so
 -- that a person may move the task while it waits.
 -- name: TaskCanLeavePausedRunner :one
 SELECT EXISTS (
     SELECT 1
     FROM tasks t
     JOIN runners r ON r.id = t.runner_id
-    WHERE t.id = @task_id AND r.deleted_at IS NULL AND NOT r.enabled
+    WHERE t.id = @task_id AND r.deleted_at IS NULL AND NOT r.takes_work
       AND NOT EXISTS (SELECT 1 FROM checks c WHERE c.task_id = t.id AND c.state = 'pending' AND c.sent_at IS NOT NULL)
 )::boolean AS can_leave;
 
 -- Why the runner of a task did not start its last run, with a row only while
 -- the task stays with it because an automatic move never widens read access: it
--- waits, no run of it ever started, and its runner is enabled, gives its agents
--- no read access and lost a start. A paused runner is left to
--- TaskCanLeavePausedRunner.
+-- waits, no run of it ever started, and its runner takes work, gives its agents
+-- no read access and lost a start. A runner that is paused or outside its hours
+-- is left to TaskCanLeavePausedRunner.
 -- name: TaskKeptOnRunner :one
 SELECT coalesce(l.failure_detail, '')::text AS reason
 FROM tasks t
@@ -275,7 +275,7 @@ JOIN runners r ON r.id = t.runner_id
 JOIN sessions s ON s.task_id = t.id AND s.runner_id = r.id
 JOIN runs l ON l.session_id = s.id AND l.state = 'lost'
 WHERE t.id = @task_id AND t.state = 'active' AND t.step_status = 'waiting'
-  AND r.deleted_at IS NULL AND r.enabled AND NOT r.read_access
+  AND r.deleted_at IS NULL AND r.takes_work AND NOT r.read_access
   AND NOT EXISTS (SELECT 1 FROM runs started JOIN sessions of_task ON of_task.id = started.session_id
                   WHERE of_task.task_id = t.id AND started.started_at IS NOT NULL)
 ORDER BY l.write_order DESC, l.created_at DESC, l.id DESC
@@ -541,7 +541,7 @@ ORDER BY state, column_step, place;
 UPDATE settings SET scheduler_paused = @paused, updated_at = now() WHERE singleton AND scheduler_paused <> @paused;
 
 -- name: ListRunnerSlots :many
-SELECT r.id, c.account, c.login, r.enabled, c.agent_type, c.slots, c.sign_in_state, c.sign_in_kind
+SELECT r.id, c.account, c.login, r.takes_work, c.agent_type, c.slots, c.sign_in_state, c.sign_in_kind
 FROM runners r
 JOIN runner_capacities c ON c.runner_id = r.id
 WHERE r.deleted_at IS NULL
@@ -657,9 +657,9 @@ SELECT (
     EXISTS (SELECT 1 FROM waiting_tasks w WHERE w.task_id = t.id AND w.paused)
     OR (t.state = 'active' AND t.step_status = 'checking'
         AND CASE WHEN t.runner_id IS NOT NULL
-            THEN EXISTS (SELECT 1 FROM runners r WHERE r.id = t.runner_id AND r.deleted_at IS NULL AND NOT r.enabled)
+            THEN EXISTS (SELECT 1 FROM runners r WHERE r.id = t.runner_id AND r.deleted_at IS NULL AND NOT r.takes_work)
                  AND NOT EXISTS (SELECT 1 FROM checks c WHERE c.task_id = t.id AND c.state = 'pending' AND c.sent_at IS NOT NULL)
-            ELSE coalesce((SELECT NOT bool_or(r.enabled)
+            ELSE coalesce((SELECT NOT bool_or(r.takes_work)
                            FROM runners r
                            WHERE r.deleted_at IS NULL
                              AND (NOT EXISTS (SELECT 1 FROM project_runners pr WHERE pr.project_id = t.project_id)

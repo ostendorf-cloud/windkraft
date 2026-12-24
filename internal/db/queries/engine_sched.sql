@@ -3,9 +3,14 @@
 -- name: ListNewTaskIDs :many
 SELECT id FROM tasks WHERE state = 'new' ORDER BY id LIMIT @page_size::int;
 
+-- resumed_at is not part of runners_public, so the runners are read from their table.
 -- name: ListRunnersForScheduling :many
-SELECT id, enabled, last_seen_at, read_access, refused_until, not_ready_since, priority
-FROM runners_public;
+SELECT id, takes_work, last_seen_at, resumed_at, read_access, refused_until, not_ready_since, priority
+FROM runners
+WHERE deleted_at IS NULL;
+
+-- name: ListRunnersWithHours :many
+SELECT id, hours, outside_hours_until FROM runners WHERE hours IS NOT NULL AND deleted_at IS NULL;
 
 -- The projects runners get no run of at the given time.
 -- name: ListRunnerProjectRefusals :many
@@ -68,13 +73,13 @@ WHERE state = 'starting' AND created_at < now() - make_interval(secs => @timeout
 LIMIT @page_size::int;
 
 -- The time a check waited for the API limit of GitHub extends its deadline.
--- A check that was not sent waits while its runner or the scheduler is paused, and
--- its time starts again at the resume.
+-- A check that was not sent waits while its runner takes no work (paused or
+-- outside its hours) or the scheduler is paused, and its time starts again after that.
 -- name: ListOverdueChecks :many
 SELECT c.id FROM checks c
 JOIN runners r ON r.id = c.runner_id
 WHERE c.state = 'pending' AND (c.sent_at IS NOT NULL
-    OR ((r.enabled OR r.deleted_at IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM settings WHERE scheduler_paused)))
+    OR ((r.takes_work OR r.deleted_at IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM settings WHERE scheduler_paused)))
   AND greatest(c.created_at, r.resumed_at, c.scheduler_resumed_at) + make_interval(secs => c.timeout_seconds) + make_interval(secs => c.limit_waited_seconds) + make_interval(secs => @margin_seconds::int) < now()
 LIMIT @page_size::int;
 
@@ -107,7 +112,8 @@ ORDER BY c.id;
 
 -- name: ListPendingChecksOfRunner :many
 -- Only what the runner was sent before: the scheduler sends a check for the first
--- time, so that a pause of the scheduler or of the runner holds it back.
+-- time, so that a pause or the hours of the runner, or a pause of the scheduler,
+-- hold it back.
 SELECT c.id, c.task_id, c.runner_id, c.action, c.timeout_seconds, t.pull_request_url, p.repository_url, t.lease
 FROM checks c
 JOIN tasks t ON t.id = c.task_id
@@ -144,7 +150,7 @@ SET state = 'finished', outcome = 'timeout', detail = @detail, finished_at = now
 FROM runners r
 WHERE c.id = @id AND r.id = c.runner_id
   AND c.state = 'pending' AND (c.sent_at IS NOT NULL
-    OR ((r.enabled OR r.deleted_at IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM settings WHERE scheduler_paused)))
+    OR ((r.takes_work OR r.deleted_at IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM settings WHERE scheduler_paused)))
   AND greatest(c.created_at, r.resumed_at, c.scheduler_resumed_at) + make_interval(secs => c.timeout_seconds) + make_interval(secs => c.limit_waited_seconds) + make_interval(secs => @margin_seconds::int) < now();
 
 -- name: GetAliveSession :one
@@ -318,14 +324,14 @@ ORDER BY r.write_order DESC, r.created_at DESC, r.id DESC
 LIMIT 1;
 
 -- The runners that are not ready and that a waiting task waits for: its own
--- one, or while it is unbound the enabled ones its project allows. A task held
+-- one, or while it is unbound those that take work and its project allows. A task held
 -- by a dependency waits for no runner.
 -- name: ListNotReadyRunnersOfTask :many
 SELECT r.id, r.name, r.not_ready_cause, r.not_ready_reason, r.not_ready_since
 FROM tasks t
 JOIN runners_public r ON r.not_ready_since IS NOT NULL AND (
     r.id = t.runner_id
-    OR (t.runner_id IS NULL AND r.enabled AND (
+    OR (t.runner_id IS NULL AND r.takes_work AND (
         NOT EXISTS (SELECT 1 FROM project_runners p WHERE p.project_id = t.project_id)
         OR EXISTS (SELECT 1 FROM project_runners p WHERE p.project_id = t.project_id AND p.runner_id = r.id)))
 )

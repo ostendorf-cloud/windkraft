@@ -85,9 +85,12 @@ type runnerState struct {
 	reportsRepositories bool
 	repositories        []string
 	readAccess          bool
-	enabled             bool
-	connected           bool
-	lastSeen            *time.Time
+	// takesWork is false while the runner is paused or outside its hours.
+	takesWork bool
+	connected bool
+	lastSeen  *time.Time
+	// resumedAt is when the runner last started to take work again.
+	resumedAt *time.Time
 	// refusedUntil is when the runner may get runs again after it refused one.
 	refusedUntil *time.Time
 	// refusedProjects are the projects the runner gets no run of for now.
@@ -173,6 +176,10 @@ func (s *Service) Tick(ctx context.Context) error {
 	q := sqlcgen.New(s.pool)
 
 	var errs []error
+	// First, also while the scheduler is paused: everything below asks whether a runner takes work.
+	if err := t.hours(ctx, q); err != nil {
+		errs = append(errs, err)
+	}
 	if err := t.repairRunners(ctx, q); err != nil {
 		errs = append(errs, err)
 	}
@@ -281,7 +288,7 @@ func (t *tick) load(ctx context.Context, q *sqlcgen.Queries) error {
 	t.runners = map[uuid.UUID]*runnerState{}
 	for _, r := range runners {
 		rs := &runnerState{
-			id: r.ID, priority: r.Priority, readAccess: r.ReadAccess, enabled: r.Enabled, lastSeen: r.LastSeenAt,
+			id: r.ID, priority: r.Priority, readAccess: r.ReadAccess, takesWork: r.TakesWork, lastSeen: r.LastSeenAt, resumedAt: r.ResumedAt,
 			refusedUntil: r.RefusedUntil, notReady: r.NotReadySince != nil,
 			types: map[string]bool{},
 		}
@@ -386,7 +393,7 @@ func (r *runnerState) capacity(agentType, account string) *capacityState {
 // reaches reports whether the runner can run anything on the account now, whether or not a
 // slot is free. An account with a login of its own needs a runner that can use one.
 func (t *tick) reaches(r *runnerState, c *capacityState) bool {
-	if r == nil || !r.connected || !r.enabled || r.notReady || !r.types[c.agentType] || (c.login != "" && !r.further) {
+	if r == nil || !r.connected || !r.takesWork || r.notReady || !r.types[c.agentType] || (c.login != "" && !r.further) {
 		return false
 	}
 	// A runner that refused a run gets none until the hold-off ends.
@@ -427,11 +434,21 @@ func (s *Service) awayTooLong(lastSeen *time.Time, now time.Time) bool {
 }
 
 // goneRunners deals with runners that stayed away for 15 minutes and with
-// runners that are paused (disabled). A paused runner, connected or not, gives
-// away what can be handed over safely and keeps every other task until it is
-// resumed. The live runs of a runner that stays away are lost, paused or not.
+// runners that take no work: paused (disabled) or outside their hours. Such a
+// runner, connected or not, gives away what can be handed over safely and keeps
+// every other task until it takes work again. The live runs of a runner that
+// stays away are lost, whether it takes work or not.
 func (t *tick) goneRunners(ctx context.Context, q *sqlcgen.Queries) error {
 	gone := func(r *runnerState) bool { return !r.connected && t.s.awayTooLong(r.lastSeen, t.now) }
+	// Tasks count from when the runner last started to take work: a machine that was off outside
+	// its hours, or paused, gets the whole time to start. A live run does not wait for that.
+	goneForTasks := func(r *runnerState) bool {
+		since := r.lastSeen
+		if since != nil && r.resumedAt != nil && r.resumedAt.After(*since) {
+			since = r.resumedAt
+		}
+		return !r.connected && t.s.awayTooLong(since, t.now)
+	}
 	var errs []error
 
 	live, err := q.ListLiveRuns(ctx)
@@ -446,14 +463,14 @@ func (t *tick) goneRunners(ctx context.Context, q *sqlcgen.Queries) error {
 		}
 	}
 	for _, r := range t.runners {
-		if !r.enabled || gone(r) {
+		if !r.takesWork || goneForTasks(r) {
 			ids, err := q.ListBoundTasksOfRunner(ctx, &r.id)
 			if err != nil {
 				errs = append(errs, fmt.Errorf("list bound tasks: %w", err))
 				continue
 			}
 			handle := t.releaseOrLose
-			if !r.enabled {
+			if !r.takesWork {
 				handle = t.releasePaused
 			}
 			for _, bt := range ids {
@@ -467,12 +484,12 @@ func (t *tick) goneRunners(ctx context.Context, q *sqlcgen.Queries) error {
 }
 
 // returnedRunners puts the tasks that wait for a lost runner back on their step
-// once that runner is connected, enabled and ready. It looks at the stored tasks, so it
+// once that runner is connected, takes work and is ready. It looks at the stored tasks, so it
 // also finds them after a crash of the server.
 func (t *tick) returnedRunners(ctx context.Context, q *sqlcgen.Queries) error {
 	var back []uuid.UUID
 	for id, r := range t.runners {
-		if r.connected && r.enabled && !r.notReady {
+		if r.connected && r.takesWork && !r.notReady {
 			back = append(back, id)
 		}
 	}
@@ -535,8 +552,8 @@ func (t *tick) releaseRunner(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
-// releasePaused frees a task of a paused runner when nothing can be lost. Every
-// other task stays as it is and goes on after the resume.
+// releasePaused frees a task of a runner that takes no work when nothing can be
+// lost. Every other task stays as it is and goes on once the runner takes work.
 func (t *tick) releasePaused(ctx context.Context, q *sqlcgen.Queries, r *runnerState, bt sqlcgen.ListBoundTasksOfRunnerRow) error {
 	ok, err := releasable(ctx, q, r, bt)
 	if err != nil || !ok {
@@ -1090,8 +1107,8 @@ func (t *tick) choose(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWai
 		if opt := t.best(t.optionsOn(p, own)); opt != nil {
 			return opt, nil
 		}
-		// A paused runner hands over only what goneRunners released. The task waits for the resume.
-		if !bound.enabled {
+		// A runner that takes no work hands over only what goneRunners released. The task waits for it.
+		if !bound.takesWork {
 			t.noteWait(w, t.waitReason(p, own))
 			return nil, nil
 		}
@@ -1266,8 +1283,8 @@ func (t *tick) sendChecks(ctx context.Context, q *sqlcgen.Queries) error {
 	}
 	var errs []error
 	for _, c := range rows {
-		if r := t.runners[c.RunnerID]; r == nil || !r.connected || !r.enabled {
-			continue // A disabled runner takes no new check.
+		if r := t.runners[c.RunnerID]; r == nil || !r.connected || !r.takesWork {
+			continue // A runner that takes no work gets no new check.
 		}
 		start := CheckStart{
 			CheckID: c.ID, TaskID: c.TaskID, Action: c.Action, RepositoryURL: c.RepositoryUrl,
@@ -1285,7 +1302,7 @@ func (t *tick) sendChecks(ctx context.Context, q *sqlcgen.Queries) error {
 func (s *Service) sendCheck(ctx context.Context, runnerID uuid.UUID, start CheckStart) error {
 	err := s.Do(ctx, func(tx *Tx) error {
 		runner, err := tx.q.ShareRunner(ctx, runnerID)
-		if db.IsNoRows(err) || (err == nil && !runner.Enabled) {
+		if db.IsNoRows(err) || (err == nil && !runner.TakesWork) {
 			return errSkip
 		}
 		if err != nil {
@@ -1329,7 +1346,7 @@ func deref(s *string) string {
 
 // openChecks binds a runner to the tasks that wait on a check step without a
 // check, after a rebind without a named runner, and opens their check. A check
-// takes no slot, so any connected, enabled and allowed runner will do: the one
+// takes no slot, so any connected, allowed runner that takes work will do: the one
 // with the highest runner priority, then the lowest ID.
 func (t *tick) openChecks(ctx context.Context, q *sqlcgen.Queries) error {
 	cursor := sqlcgen.ListCheckingTasksWithoutCheckParams{PageSize: batch}
@@ -1362,7 +1379,7 @@ func (t *tick) openChecks(ctx context.Context, q *sqlcgen.Queries) error {
 		}
 		var pick *runnerState
 		for _, r := range runners {
-			if !r.connected || !r.enabled || r.notReady || (len(allowed) > 0 && !slices.Contains(allowed, r.id)) {
+			if !r.connected || !r.takesWork || r.notReady || (len(allowed) > 0 && !slices.Contains(allowed, r.id)) {
 				continue
 			}
 			if w.RunnerID != nil && *w.RunnerID != r.id {

@@ -493,7 +493,7 @@ func TestOpinionSummaryIsLeftOutAfterAPauseOfTwoHours(t *testing.T) {
 		s.LeftOut == nil || *s.LeftOut != gen.OpinionLeftOutRunnerPaused {
 		t.Fatalf("round = %+v", got)
 	}
-	want := "The summary is missing. It waited for 2 hours, and only a paused runner has an account that could run it."
+	want := "The summary is missing. It waited for 2 hours, and only a runner that is paused or outside its hours has an account that could run it."
 	if got.FailureDetail == nil || *got.FailureDetail != want {
 		t.Errorf("failure detail = %v", got.FailureDetail)
 	}

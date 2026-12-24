@@ -61,7 +61,7 @@ func (s *Service) SchedulerState(ctx context.Context) (gen.Scheduler, error) {
 	connected := s.connectedSet()
 	perType := map[string]int{}
 	for _, r := range slots {
-		if r.Enabled && connected[r.ID] {
+		if r.TakesWork && connected[r.ID] {
 			perType[r.AgentType] += int(r.Slots)
 		}
 	}

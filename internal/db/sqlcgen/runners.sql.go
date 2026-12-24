@@ -7,6 +7,7 @@ package sqlcgen
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/google/uuid"
@@ -151,7 +152,7 @@ func (q *Queries) ExistingRunnerIDs(ctx context.Context, ids []uuid.UUID) ([]uui
 }
 
 const getRunner = `-- name: GetRunner :one
-SELECT id, name, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at, read_access, refused_reason, refused_until, not_ready_cause, not_ready_reason, not_ready_since, priority, boundary_state, boundary_reason
+SELECT id, name, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at, read_access, refused_reason, refused_until, not_ready_cause, not_ready_reason, not_ready_since, priority, boundary_state, boundary_reason, hours, outside_hours_until, takes_work
 FROM runners_public
 WHERE id = $1
 `
@@ -178,6 +179,9 @@ func (q *Queries) GetRunner(ctx context.Context, id uuid.UUID) (RunnersPublic, e
 		&i.Priority,
 		&i.BoundaryState,
 		&i.BoundaryReason,
+		&i.Hours,
+		&i.OutsideHoursUntil,
+		&i.TakesWork,
 	)
 	return i, err
 }
@@ -229,6 +233,17 @@ func (q *Queries) GetRunnerEnabled(ctx context.Context, id uuid.UUID) (bool, err
 	var enabled bool
 	err := row.Scan(&enabled)
 	return enabled, err
+}
+
+const getRunnerHours = `-- name: GetRunnerHours :one
+SELECT hours FROM runners WHERE id = $1 AND deleted_at IS NULL
+`
+
+func (q *Queries) GetRunnerHours(ctx context.Context, id uuid.UUID) (json.RawMessage, error) {
+	row := q.db.QueryRow(ctx, getRunnerHours, id)
+	var hours json.RawMessage
+	err := row.Scan(&hours)
+	return hours, err
 }
 
 const getRunnerName = `-- name: GetRunnerName :one
@@ -431,7 +446,7 @@ func (q *Queries) ListRunnerRefusedProjects(ctx context.Context, arg ListRunnerR
 }
 
 const listRunners = `-- name: ListRunners :many
-SELECT id, name, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at, read_access, refused_reason, refused_until, not_ready_cause, not_ready_reason, not_ready_since, priority, boundary_state, boundary_reason
+SELECT id, name, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at, read_access, refused_reason, refused_until, not_ready_cause, not_ready_reason, not_ready_since, priority, boundary_state, boundary_reason, hours, outside_hours_until, takes_work
 FROM runners_public
 WHERE (name, id) > ($1::text, $2::uuid)
 ORDER BY name, id
@@ -472,6 +487,9 @@ func (q *Queries) ListRunners(ctx context.Context, arg ListRunnersParams) ([]Run
 			&i.Priority,
 			&i.BoundaryState,
 			&i.BoundaryReason,
+			&i.Hours,
+			&i.OutsideHoursUntil,
+			&i.TakesWork,
 		); err != nil {
 			return nil, err
 		}
@@ -730,7 +748,7 @@ func (q *Queries) SetDefaultCapacityAccount(ctx context.Context, arg SetDefaultC
 
 const setRunnerEnabled = `-- name: SetRunnerEnabled :one
 UPDATE runners SET enabled = $1, updated_at = now(),
-    resumed_at = CASE WHEN $1 AND NOT enabled THEN now() ELSE resumed_at END
+    resumed_at = CASE WHEN $1 AND NOT enabled AND outside_hours_until IS NULL THEN now() ELSE resumed_at END
 WHERE id = $2 AND deleted_at IS NULL RETURNING id
 `
 
@@ -744,6 +762,39 @@ func (q *Queries) SetRunnerEnabled(ctx context.Context, arg SetRunnerEnabledPara
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const setRunnerHours = `-- name: SetRunnerHours :execrows
+UPDATE runners
+SET hours = $1::jsonb, outside_hours_until = $2::timestamptz,
+    resumed_at = CASE WHEN enabled AND outside_hours_until IS NOT NULL AND $2::timestamptz IS NULL
+                      THEN $3::timestamptz ELSE resumed_at END
+WHERE id = $4 AND deleted_at IS NULL AND hours IS NOT DISTINCT FROM $5::jsonb
+`
+
+type SetRunnerHoursParams struct {
+	Hours             []byte
+	OutsideHoursUntil *time.Time
+	Now               time.Time
+	ID                uuid.UUID
+	ReadHours         []byte
+}
+
+// Writes the hours and until when the runner is outside them, only while the stored hours are
+// still the ones that were read. An enabled runner that comes back into its hours is resumed at
+// the time of the server.
+func (q *Queries) SetRunnerHours(ctx context.Context, arg SetRunnerHoursParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setRunnerHours,
+		arg.Hours,
+		arg.OutsideHoursUntil,
+		arg.Now,
+		arg.ID,
+		arg.ReadHours,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const setRunnerTokenHash = `-- name: SetRunnerTokenHash :one
@@ -766,11 +817,11 @@ func (q *Queries) SetRunnerTokenHash(ctx context.Context, arg SetRunnerTokenHash
 }
 
 const shareRunner = `-- name: ShareRunner :one
-SELECT enabled, not_ready_since, refused_until FROM runners WHERE id = $1 AND deleted_at IS NULL FOR SHARE
+SELECT takes_work, not_ready_since, refused_until FROM runners WHERE id = $1 AND deleted_at IS NULL FOR SHARE
 `
 
 type ShareRunnerRow struct {
-	Enabled       bool
+	TakesWork     bool
 	NotReadySince *time.Time
 	RefusedUntil  *time.Time
 }
@@ -780,7 +831,7 @@ type ShareRunnerRow struct {
 func (q *Queries) ShareRunner(ctx context.Context, id uuid.UUID) (ShareRunnerRow, error) {
 	row := q.db.QueryRow(ctx, shareRunner, id)
 	var i ShareRunnerRow
-	err := row.Scan(&i.Enabled, &i.NotReadySince, &i.RefusedUntil)
+	err := row.Scan(&i.TakesWork, &i.NotReadySince, &i.RefusedUntil)
 	return i, err
 }
 
@@ -817,7 +868,7 @@ func (q *Queries) ShareRunnerIDs(ctx context.Context, ids []uuid.UUID) ([]uuid.U
 const updateRunner = `-- name: UpdateRunner :one
 UPDATE runners
 SET name = $1, enabled = $2, read_access = $3, priority = COALESCE($4::int, priority), updated_at = now(),
-    resumed_at = CASE WHEN $2 AND NOT enabled THEN now() ELSE resumed_at END
+    resumed_at = CASE WHEN $2 AND NOT enabled AND outside_hours_until IS NULL THEN now() ELSE resumed_at END
 WHERE id = $5 AND deleted_at IS NULL
 RETURNING id
 `
@@ -831,7 +882,7 @@ type UpdateRunnerParams struct {
 }
 
 // Without a priority the stored one stays. resumed_at changes only when a
-// paused runner is enabled again.
+// paused runner is enabled again inside its hours.
 func (q *Queries) UpdateRunner(ctx context.Context, arg UpdateRunnerParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, updateRunner,
 		arg.Name,

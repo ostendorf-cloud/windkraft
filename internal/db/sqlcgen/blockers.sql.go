@@ -19,7 +19,7 @@ SELECT r.id AS runner_id, r.name AS runner_name, r.version, r.not_ready_cause, r
        r.disconnected_since, c.agent_type, c.account
 FROM runners r
 JOIN runner_capacities c ON c.runner_id = r.id AND c.slots > 0
-WHERE r.enabled AND r.deleted_at IS NULL
+WHERE r.takes_work AND r.deleted_at IS NULL
 ORDER BY r.name, r.id, c.agent_type
 `
 
@@ -37,7 +37,7 @@ type ListBlockerCapacitiesRow struct {
 }
 
 // SPDX-License-Identifier: Elastic-2.0
-// The capacities that could start a run: enabled, not deleted runners and more than 0 slots,
+// The capacities that could start a run: runners that take work and are not deleted, more than 0 slots,
 // with what can keep their runner from starting one.
 func (q *Queries) ListBlockerCapacities(ctx context.Context) ([]ListBlockerCapacitiesRow, error) {
 	rows, err := q.db.Query(ctx, listBlockerCapacities)

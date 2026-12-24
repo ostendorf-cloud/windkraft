@@ -602,7 +602,7 @@ func Actions(t Task) []gen.TaskAction {
 }
 
 // canLeaveRunner reports whether a person may move an active task off its
-// runner: the runner is paused and the task waits for a run, or for a check the
+// runner: the runner is paused or outside its hours and the task waits for a run, or for a check the
 // runner never got, or the task waits and is kept on a runner that did not start
 // its run.
 func (t Task) canLeaveRunner() bool {

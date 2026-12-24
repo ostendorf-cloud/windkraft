@@ -2353,6 +2353,39 @@ func (e RunnerHelloType) Valid() bool {
 	}
 }
 
+// Defines values for RunnerHoursDay.
+const (
+	Fri RunnerHoursDay = "fri"
+	Mon RunnerHoursDay = "mon"
+	Sat RunnerHoursDay = "sat"
+	Sun RunnerHoursDay = "sun"
+	Thu RunnerHoursDay = "thu"
+	Tue RunnerHoursDay = "tue"
+	Wed RunnerHoursDay = "wed"
+)
+
+// Valid indicates whether the value is a known member of the RunnerHoursDay enum.
+func (e RunnerHoursDay) Valid() bool {
+	switch e {
+	case Fri:
+		return true
+	case Mon:
+		return true
+	case Sat:
+		return true
+	case Sun:
+		return true
+	case Thu:
+		return true
+	case Tue:
+		return true
+	case Wed:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for RunnerLoginField.
 const (
 	GhToken    RunnerLoginField = "gh_token"
@@ -4920,7 +4953,7 @@ type OpinionDisputedPoint struct {
 
 // OpinionLeftOut Why a model has no run. `limit`: its accounts are at a limit, spent their budget or are below their
 // reserve. `no_account`: no runner of the project has an account that may run it. `no_runner`: it
-// waited for 2 hours. `runner_paused`: it waited for 2 hours, and only a paused runner has an account
+// waited for 2 hours. `runner_paused`: it waited for 2 hours, and only a runner that is paused or outside its hours has an account
 // that could run it. `failed`: the run failed. `stopped`: a person stopped the run.
 // `repository_not_allowed`: an account may run it, and no runner that has one may take a run about the
 // repository of the project: it is not on the list of the runner, or the runner is older and does not
@@ -6990,8 +7023,11 @@ type Runner struct {
 	Connected bool                  `json:"connected"`
 	CreatedAt time.Time             `json:"created_at"`
 
-	// Enabled `false` pauses the runner. It gets no new work, running work finishes, and a task that cannot leave it safely waits until it is enabled again. When `enabled` is `false` and `live_runs` and `live_checks` are both 0, the machine can be switched off.
-	Enabled    bool               `json:"enabled"`
+	// Enabled `false` pauses the runner. It gets no new work, running work finishes, and a task that cannot leave it safely waits until it is enabled again. When `enabled` is `false` and `live_runs` and `live_checks` are both 0, the machine can be switched off. The hours of a runner never change it.
+	Enabled bool `json:"enabled"`
+
+	// Hours The hours in which the runner takes work. `null` while it always does.
+	Hours      *RunnerHours       `json:"hours"`
 	Id         openapi_types.UUID `json:"id"`
 	LastSeenAt *time.Time         `json:"last_seen_at"`
 
@@ -7009,6 +7045,9 @@ type Runner struct {
 
 	// NotReady Set while the host of the runner cannot prepare runs. The runner gets no new run until its own check passes. `null` otherwise.
 	NotReady *RunnerNotReady `json:"not_ready"`
+
+	// OutsideHoursUntil When the runner takes work again by its hours. `null` while it is inside them or has none. It is set for a paused runner too.
+	OutsideHoursUntil *time.Time `json:"outside_hours_until"`
 
 	// Priority The runner priority. When several runners could take a run, the one with the higher number gets it.
 	Priority int `json:"priority"`
@@ -7348,6 +7387,29 @@ type RunnerHello struct {
 
 // RunnerHelloType defines model for RunnerHello.Type.
 type RunnerHelloType string
+
+// RunnerHours The hours in which a runner takes work: it does while any window is open. Outside them it gets no new run and no new check, and running work finishes.
+type RunnerHours struct {
+	// TimeZone An IANA time zone name. The clock of this zone counts.
+	//
+	// Example: Europe/Berlin
+	TimeZone string              `json:"time_zone"`
+	Windows  []RunnerHoursWindow `json:"windows"`
+}
+
+// RunnerHoursDay defines model for RunnerHoursDay.
+type RunnerHoursDay string
+
+// RunnerHoursWindow One window on some weekdays. An end that is not later than the start is on the next day, and the window belongs to the day it starts: `00:00` to `00:00` is the whole day. The end minute no longer counts.
+type RunnerHoursWindow struct {
+	Days []RunnerHoursDay `json:"days"`
+
+	// From Example: 18:00
+	From string `json:"from"`
+
+	// To Example: 23:00
+	To string `json:"to"`
+}
 
 // RunnerList defines model for RunnerList.
 type RunnerList struct {
@@ -7869,7 +7931,10 @@ type RunnerWithToken struct {
 type RunnerWrite struct {
 	Capacity []RunnerCapacity `json:"capacity"`
 	Enabled  bool             `json:"enabled"`
-	Name     string           `json:"name"`
+
+	// Hours The hours in which the runner takes work. `null` removes them. Left out, a new runner has none and a replace keeps the stored ones.
+	Hours json.RawMessage `json:"hours,omitempty"`
+	Name  string          `json:"name"`
 
 	// Priority The runner priority: when several runners could take a run, the one with the higher number gets it. Left out, a new runner gets 0 and a replace keeps the stored value.
 	Priority *int `json:"priority,omitempty"`
@@ -8471,7 +8536,7 @@ type Task struct {
 	Hold *TaskHold          `json:"hold"`
 	Id   openapi_types.UUID `json:"id"`
 
-	// KeptOnRunnerReason Why the runner did not start the last run, while the task stays with it because it gives its agents no read access. Set only while the task is `active` and `waiting`, the runner is enabled and no run of the task ever started. Such a task can be moved with `rebind`.
+	// KeptOnRunnerReason Why the runner did not start the last run, while the task stays with it because it gives its agents no read access. Set only while the task is `active` and `waiting`, the runner takes work and no run of the task ever started. Such a task can be moved with `rebind`.
 	KeptOnRunnerReason *string `json:"kept_on_runner_reason"`
 
 	// LikelyDuplicate An open task of the project with a similar title. Only the
@@ -8559,7 +8624,7 @@ type Task struct {
 	Title     string    `json:"title"`
 	UpdatedAt time.Time `json:"updated_at"`
 
-	// WaitsForPausedRunner Whether the task waits only for runners that are paused. It goes on when one of them is enabled again.
+	// WaitsForPausedRunner Whether the task waits only for runners that are paused or outside their hours. It goes on when one of them is enabled again or its hours begin.
 	WaitsForPausedRunner bool `json:"waits_for_paused_runner"`
 
 	// WebUrl The address of the task in the web app. It has no language, because the app

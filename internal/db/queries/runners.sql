@@ -7,12 +7,12 @@ VALUES (@name, @enabled, @read_access, @token_hash, COALESCE(sqlc.narg(priority)
 RETURNING id;
 
 -- name: GetRunner :one
-SELECT id, name, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at, read_access, refused_reason, refused_until, not_ready_cause, not_ready_reason, not_ready_since, priority, boundary_state, boundary_reason
+SELECT id, name, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at, read_access, refused_reason, refused_until, not_ready_cause, not_ready_reason, not_ready_since, priority, boundary_state, boundary_reason, hours, outside_hours_until, takes_work
 FROM runners_public
 WHERE id = @id;
 
 -- name: ListRunners :many
-SELECT id, name, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at, read_access, refused_reason, refused_until, not_ready_cause, not_ready_reason, not_ready_since, priority, boundary_state, boundary_reason
+SELECT id, name, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at, read_access, refused_reason, refused_until, not_ready_cause, not_ready_reason, not_ready_since, priority, boundary_state, boundary_reason, hours, outside_hours_until, takes_work
 FROM runners_public
 WHERE (name, id) > (@after_name::text, @after_id::uuid)
 ORDER BY name, id
@@ -20,10 +20,10 @@ LIMIT @page_size::int;
 
 -- name: UpdateRunner :one
 -- Without a priority the stored one stays. resumed_at changes only when a
--- paused runner is enabled again.
+-- paused runner is enabled again inside its hours.
 UPDATE runners
 SET name = @name, enabled = @enabled, read_access = @read_access, priority = COALESCE(sqlc.narg(priority)::int, priority), updated_at = now(),
-    resumed_at = CASE WHEN @enabled AND NOT enabled THEN now() ELSE resumed_at END
+    resumed_at = CASE WHEN @enabled AND NOT enabled AND outside_hours_until IS NULL THEN now() ELSE resumed_at END
 WHERE id = @id AND deleted_at IS NULL
 RETURNING id;
 
@@ -97,8 +97,21 @@ SELECT enabled FROM runners WHERE id = @id AND deleted_at IS NULL FOR UPDATE;
 
 -- name: SetRunnerEnabled :one
 UPDATE runners SET enabled = @enabled, updated_at = now(),
-    resumed_at = CASE WHEN @enabled AND NOT enabled THEN now() ELSE resumed_at END
+    resumed_at = CASE WHEN @enabled AND NOT enabled AND outside_hours_until IS NULL THEN now() ELSE resumed_at END
 WHERE id = @id AND deleted_at IS NULL RETURNING id;
+
+-- name: GetRunnerHours :one
+SELECT hours FROM runners WHERE id = @id AND deleted_at IS NULL;
+
+-- name: SetRunnerHours :execrows
+-- Writes the hours and until when the runner is outside them, only while the stored hours are
+-- still the ones that were read. An enabled runner that comes back into its hours is resumed at
+-- the time of the server.
+UPDATE runners
+SET hours = sqlc.narg(hours)::jsonb, outside_hours_until = sqlc.narg(outside_hours_until)::timestamptz,
+    resumed_at = CASE WHEN enabled AND outside_hours_until IS NOT NULL AND sqlc.narg(outside_hours_until)::timestamptz IS NULL
+                      THEN @now::timestamptz ELSE resumed_at END
+WHERE id = @id AND deleted_at IS NULL AND hours IS NOT DISTINCT FROM sqlc.narg(read_hours)::jsonb;
 
 -- name: ListTaskNumbers :many
 SELECT id, number FROM tasks WHERE id = ANY(@ids::uuid[]);
@@ -115,7 +128,7 @@ FOR SHARE;
 -- name: ShareRunner :one
 -- Held by everything that starts work on a runner, before it locks the task.
 -- The lock waits for a refusal that is committing, so the row is the newest one.
-SELECT enabled, not_ready_since, refused_until FROM runners WHERE id = @id AND deleted_at IS NULL FOR SHARE;
+SELECT takes_work, not_ready_since, refused_until FROM runners WHERE id = @id AND deleted_at IS NULL FOR SHARE;
 
 -- name: LockRunnerDeletes :exec
 -- One delete at a time, so two of them cannot empty the list of a project together.

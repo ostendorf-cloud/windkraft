@@ -6,6 +6,7 @@ package runners
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"slices"
@@ -23,6 +24,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/page"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
 	"github.com/ostendorf-cloud/windkraft/internal/provider"
+	"github.com/ostendorf-cloud/windkraft/internal/runnerhours"
 	"github.com/ostendorf-cloud/windkraft/internal/runnerhub"
 	"github.com/ostendorf-cloud/windkraft/internal/token"
 	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
@@ -39,6 +41,8 @@ type Handlers struct {
 	usage *usagestore.Store
 	// newToken makes a token and its hash.
 	newToken func() (string, []byte, error)
+	// now is the clock the hours of a runner count on, the one of the engine.
+	now func() time.Time
 }
 
 // Hub is what the handlers need of the runner hub: which runners are connected
@@ -94,12 +98,15 @@ func (h *Handlers) metrics(id uuid.UUID) *gen.RunnerMetrics {
 	}
 }
 
-// NewHandlers returns the handlers on a pool.
-func NewHandlers(pool *pgxpool.Pool, bus events.Bus) *Handlers {
+// NewHandlers returns the handlers on a pool. now is the clock of the engine; nil is time.Now.
+func NewHandlers(pool *pgxpool.Pool, bus events.Bus, now func() time.Time) *Handlers {
 	if bus == nil {
 		bus = events.Discard{}
 	}
-	return &Handlers{pool: pool, bus: bus, usage: usagestore.New(pool), newToken: token.Generate}
+	if now == nil {
+		now = time.Now
+	}
+	return &Handlers{pool: pool, bus: bus, usage: usagestore.New(pool), newToken: token.Generate, now: now}
 }
 
 func toAPI(r sqlcgen.RunnersPublic, capacities []sqlcgen.RunnerCapacity, connected bool, metrics *gen.RunnerMetrics, checking bool, work sqlcgen.CountLiveWorkByRunnerRow, projects []gen.RunnerProjectRefusal) gen.Runner {
@@ -137,7 +144,8 @@ func toAPI(r sqlcgen.RunnersPublic, capacities []sqlcgen.RunnerCapacity, connect
 	}
 	return gen.Runner{
 		Boundary: box,
-		Id:       r.ID, Name: r.Name, Enabled: r.Enabled, ReadAccess: r.ReadAccess, Priority: int(r.Priority),
+		Hours:    hoursToAPI(r.Hours), OutsideHoursUntil: r.OutsideHoursUntil,
+		Id: r.ID, Name: r.Name, Enabled: r.Enabled, ReadAccess: r.ReadAccess, Priority: int(r.Priority),
 		Connected: connected, LiveRuns: int(work.LiveRuns), LiveChecks: int(work.LiveChecks), LastSeenAt: r.LastSeenAt, Version: r.Version,
 		AgentTypes: &types, Capacity: capacity, Problems: problems, Refused: refused, RefusedProjects: refusedProjects, NotReady: notReady, Metrics: metrics,
 		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
@@ -186,9 +194,64 @@ func liveWork(ctx context.Context, q *sqlcgen.Queries, ids []uuid.UUID) (map[uui
 	return out, nil
 }
 
-// validate checks what the schema cannot: one capacity per account.
-func validate(body *gen.RunnerWrite) error {
+// hoursToAPI reads stored hours. Stored hours that cannot be read are shown as none.
+func hoursToAPI(raw json.RawMessage) *gen.RunnerHours {
+	var out *gen.RunnerHours
+	if len(raw) == 0 || json.Unmarshal(raw, &out) != nil {
+		return nil
+	}
+	return out
+}
+
+// hoursWrite is what a write says about the hours of a runner.
+type hoursWrite struct {
+	// keep is true for a write that leaves the hours out.
+	keep bool
+	// hours are the new ones, nil to remove them.
+	hours *runnerhours.Hours
+}
+
+// setHours writes the hours of a runner and until when it is outside them, so that the answer is
+// right at once. A write that keeps the hours computes the time again from the stored ones.
+func (h *Handlers) setHours(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, w hoursWrite) error {
+	stored, err := q.GetRunnerHours(ctx, id)
+	if err != nil {
+		return fmt.Errorf("get the hours of the runner: %w", err)
+	}
+	next := w.hours
+	if w.keep {
+		if next, err = runnerhours.Parse(stored); err != nil {
+			return err
+		}
+	}
+	if len(stored) == 0 && next == nil {
+		return nil
+	}
+	params := sqlcgen.SetRunnerHoursParams{ID: id, ReadHours: stored, Now: h.now()}
+	if next != nil {
+		if params.Hours, err = json.Marshal(next); err != nil {
+			return fmt.Errorf("encode the hours: %w", err)
+		}
+		params.OutsideHoursUntil = next.ClosedUntil(params.Now)
+	}
+	if _, err := q.SetRunnerHours(ctx, params); err != nil {
+		return fmt.Errorf("set the hours of the runner: %w", err)
+	}
+	return nil
+}
+
+// validate checks what the schema cannot: one capacity per account, a known time zone and no
+// weekday twice in a window. It returns what the write says about the hours.
+func validate(body *gen.RunnerWrite) (hoursWrite, error) {
 	var fields []gen.FieldError
+	out := hoursWrite{keep: len(body.Hours) == 0}
+	if !out.keep {
+		if err := json.Unmarshal(body.Hours, &out.hours); err != nil {
+			fields = append(fields, problem.Field("hours", gen.InvalidFormat))
+		} else if out.hours != nil {
+			fields = append(fields, out.hours.Validate("hours")...)
+		}
+	}
 	seen := map[string]bool{}
 	for i, c := range body.Capacity {
 		key := string(c.AgentType)
@@ -201,9 +264,9 @@ func validate(body *gen.RunnerWrite) error {
 		seen[key] = true
 	}
 	if len(fields) > 0 {
-		return problem.Invalid(fields...)
+		return hoursWrite{}, problem.Invalid(fields...)
 	}
-	return nil
+	return out, nil
 }
 
 // writeCapacities stores the capacities of a runner. A capacity keeps its account and its login:
@@ -524,12 +587,13 @@ func RotateToken(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, newToken
 
 // CreateRunner registers a runner and returns its token once.
 func (h *Handlers) CreateRunner(ctx context.Context, req gen.CreateRunnerRequestObject) (gen.CreateRunnerResponseObject, error) {
-	if err := validate(req.Body); err != nil {
+	hours, err := validate(req.Body)
+	if err != nil {
 		return nil, err
 	}
 	var out gen.Runner
 	var tok string
-	err := db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
+	err = db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
 		id, t, err := Register(ctx, q, RegisterParams{
 			Name: req.Body.Name, Enabled: req.Body.Enabled, ReadAccess: req.Body.ReadAccess,
 			Priority: req.Body.Priority, Capacity: req.Body.Capacity, NewToken: h.newToken,
@@ -538,6 +602,12 @@ func (h *Handlers) CreateRunner(ctx context.Context, req gen.CreateRunnerRequest
 			return err
 		}
 		tok = t
+		// A new runner that leaves the hours out has none.
+		if hours.hours != nil {
+			if err := h.setHours(ctx, q, id, hours); err != nil {
+				return err
+			}
+		}
 		out, err = h.read(ctx, q, id)
 		return err
 	})
@@ -559,12 +629,13 @@ func (h *Handlers) GetRunner(ctx context.Context, req gen.GetRunnerRequestObject
 
 // ReplaceRunner changes name, capacity and enabled.
 func (h *Handlers) ReplaceRunner(ctx context.Context, req gen.ReplaceRunnerRequestObject) (gen.ReplaceRunnerResponseObject, error) {
-	if err := validate(req.Body); err != nil {
+	hours, err := validate(req.Body)
+	if err != nil {
 		return nil, err
 	}
 	var out gen.Runner
 	var gained bool
-	err := db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
+	err = db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
 		// First, so that no family changes under the check, and before the runner row, as in AttachProviderAccount.
 		if err := q.LockProviderAccounts(ctx); err != nil {
 			return fmt.Errorf("lock provider accounts: %w", err)
@@ -578,6 +649,9 @@ func (h *Handlers) ReplaceRunner(ctx context.Context, req gen.ReplaceRunnerReque
 		}
 		if err != nil {
 			return fmt.Errorf("update runner: %w", err)
+		}
+		if err := h.setHours(ctx, q, id, hours); err != nil {
+			return err
 		}
 		before, err := q.ListRunnerCapacities(ctx, []uuid.UUID{id})
 		if err != nil {
