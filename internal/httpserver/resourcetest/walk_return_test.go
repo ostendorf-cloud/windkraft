@@ -143,6 +143,25 @@ func TestAnUnchangedBranchAfterAReturnIsNotAccepted(t *testing.T) {
 	})
 }
 
+func TestTheBriefOfARepeatNamesTheContractError(t *testing.T) {
+	t.Parallel()
+	w := newWalker(t, false)
+	w.settle()
+	w.at("research", "running")
+	if brief := w.e.hub.lastStart(t).Brief; contains2(brief, "Why your last run was not accepted") {
+		t.Fatalf("the first brief names a failure:\n%s", brief)
+	}
+	w.finishWith(`{"outcome":"no_questions","comment":"Done.","new_tasks":[{"title":"T","description":"D","priority":"medium"}]}`, nil)
+	w.at("research", "waiting")
+	w.e.tick()
+	w.at("research", "running")
+	brief := w.e.hub.lastStart(t).Brief
+	want := "# Why your last run was not accepted\n<<<\nThe result does not match the contract: new_tasks[0].priority (invalid_format).\n>>>"
+	if !contains2(brief, want) {
+		t.Errorf("the brief of the repeat lacks %q:\n%s", want, brief)
+	}
+}
+
 // A run that pushed a change and was then refused counts for the runs after it:
 // the repeat starts on the fix and has nothing left to commit.
 func TestAPushedChangeOfARefusedRunCountsForTheRepeat(t *testing.T) {
