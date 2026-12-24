@@ -182,10 +182,14 @@ func TestInboxWithProposals(t *testing.T) {
 	// A push that still waits for its turn is dropped once nothing is left to decide.
 	e.exec("INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, locale) VALUES ($1, 'https://push.example.com/1', 'k', 'a', 'en')", e.user.ID)
 	e.exec(`INSERT INTO notification_deliveries (notification_id, user_id, channel, push_subscription_id, next_attempt_at)
-		SELECT n.id, $1, 'push', s.id, now() FROM notifications n, push_subscriptions s WHERE n.reason = 'proposal'`, e.user.ID)
+		SELECT n.id, $1, 'push', s.id, now() + interval '1 hour' FROM notifications n, push_subscriptions s WHERE n.reason = 'proposal'`, e.user.ID)
+	// The worker of the notifier can run at any moment. This pass must leave the pushes alone.
+	if err := e.notifier.Release(t.Context()); err != nil {
+		t.Fatalf("Release: %v", err)
+	}
 	skipped := func() int {
 		t.Helper()
-		err := sqlcgen.New(e.pool).SkipDeliveries(t.Context(), sqlcgen.SkipDeliveriesParams{UserID: e.user.ID, At: time.Now().Add(time.Minute)})
+		err := sqlcgen.New(e.pool).SkipDeliveries(t.Context(), sqlcgen.SkipDeliveriesParams{UserID: e.user.ID, At: time.Now().Add(2 * time.Hour)})
 		if err != nil {
 			t.Fatalf("SkipDeliveries: %v", err)
 		}
