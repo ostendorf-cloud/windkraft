@@ -1319,11 +1319,8 @@ func (c *Checker) mergeDirect(ctx context.Context, pr PullRequest, st prState, r
 			return Result{Outcome: wire.OutcomeError, Detail: "GitHub did not name the head branch"}
 		}
 		pushed, err := rebase(ctx, st.HeadRef, st.BaseRef, st.HeadSHA)
-		if errors.Is(err, workspace.ErrConflict) {
-			return Result{Outcome: wire.OutcomeFailed, Detail: conflictDetail, Conflict: true}
-		}
 		if err != nil {
-			return failure(ctx, fmt.Errorf("rebase the branch: %w", err))
+			return c.rebaseFailed(ctx, pr, err)
 		}
 		if res, done := c.waitForNewHead(ctx, pr, st.HeadSHA, pushed); done {
 			return res
@@ -1335,6 +1332,22 @@ func (c *Checker) mergeDirect(ctx context.Context, pr PullRequest, st prState, r
 		st, repeated = fresh, text
 	}
 	return withRepeat(c.squashMerge(ctx, pr, st), repeated)
+}
+
+// rebaseFailed is the result of a rebase or its push that failed with err. The
+// pull request may have been merged or closed in the meantime, and GitHub may
+// have deleted the branch, so its state counts before the error.
+func (c *Checker) rebaseFailed(ctx context.Context, pr PullRequest, err error) Result {
+	switch c.stateNow(ctx, pr) {
+	case "MERGED":
+		return Result{Outcome: wire.OutcomeOK, Detail: alreadyMergedDetail}
+	case "CLOSED":
+		return Result{Outcome: wire.OutcomeFailed, Detail: "pull request is closed"}
+	}
+	if errors.Is(err, workspace.ErrConflict) {
+		return Result{Outcome: wire.OutcomeFailed, Detail: conflictDetail, Conflict: true}
+	}
+	return failure(ctx, fmt.Errorf("rebase the branch: %w", err))
 }
 
 // withRepeat puts the text of a repeat in front of the detail of a merge that
@@ -1484,7 +1497,7 @@ func (c *Checker) mergeCall(ctx context.Context, pr PullRequest, arrived func(co
 			last = ghError("gh pr merge", out)
 		}
 		// Ask GitHub with a time of its own: the merge may have used up the time of the check.
-		if c.mergedNow(ctx, pr) {
+		if c.stateNow(ctx, pr) == "MERGED" {
 			return Result{Outcome: wire.OutcomeOK, Detail: alreadyMergedDetail}, true
 		}
 		if arrived != nil && arrived(ctx) {
@@ -1497,12 +1510,16 @@ func (c *Checker) mergeCall(ctx context.Context, pr PullRequest, arrived func(co
 	return failure(ctx, last), true
 }
 
-// mergedNow asks GitHub whether a pull request is merged.
-func (c *Checker) mergedNow(ctx context.Context, pr PullRequest) bool {
+// stateNow asks GitHub for the state of a pull request, with a time of its own.
+// It is empty when GitHub does not answer.
+func (c *Checker) stateNow(ctx context.Context, pr PullRequest) string {
 	vctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 	defer cancel()
 	st, err := c.view(vctx, pr)
-	return err == nil && st.State == "MERGED"
+	if err != nil {
+		return ""
+	}
+	return st.State
 }
 
 // verdictAfterGrace reads the checks. A pull request without any check is
