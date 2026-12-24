@@ -210,11 +210,15 @@ func (st *state) listPending(ctx context.Context) (listWork, error) {
 	return out, nil
 }
 
-// foreignUser reports whether the marketplace has a plugin that the list did not bring and that
-// would not come back after a removal of the marketplace.
+// foreignUser reports whether the marketplace has a plugin that would be lost by a removal of the
+// marketplace: it would not come back, and the list still names it or did not bring it. A plugin
+// that left the list is uninstalled anyway.
 func (st *state) foreignUser(f installedFile, market string, back map[string]bool) bool {
 	for id, installs := range f.Plugins {
-		if len(installs) > 0 && strings.Contains(id, "@") && marketplaceName(id) == market && !back[id] && !slices.Contains(st.sync.installed, id) {
+		if len(installs) == 0 || !strings.Contains(id, "@") || marketplaceName(id) != market {
+			continue
+		}
+		if comesBack, listed := back[id]; !comesBack && (listed || !slices.Contains(st.sync.installed, id)) {
 			return true
 		}
 	}
@@ -323,7 +327,7 @@ func (st *state) listApply(ctx context.Context) error {
 	}
 	if err := st.addPlugins(ctx, add); err != nil {
 		if len(work.moved) > 0 {
-			// Their marketplace is gone already, so the failure names them.
+			// Their marketplace may be gone already, so the failure names them.
 			return fmt.Errorf("move %s: %w", strings.Join(work.moved, "; "), err)
 		}
 		return err

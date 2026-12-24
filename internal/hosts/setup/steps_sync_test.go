@@ -666,6 +666,18 @@ func TestAPluginThatWouldNotComeBackKeepsItsMarketplace(t *testing.T) {
 	}
 }
 
+func TestAListedPluginThatWouldNotComeBackKeepsItsMarketplace(t *testing.T) {
+	t.Parallel()
+	r := listRig(t, pinned("v1.0.0", "one@skills"))
+	steps := r.toList(append(pinned("v2.0.0", "two@skills"), pinned("v1.0.0", "one@skills")...))
+	r.wantPlugins([]string{"one@skills"}, "one@skills")
+	r.wantRef("v1.0.0")
+	msg := step(steps, "plugins").Message
+	if want := "two@skills is not installed: another plugin uses its marketplace"; !strings.Contains(msg, want) {
+		t.Errorf("the message lacks %q: %s", want, msg)
+	}
+}
+
 func TestATakeOverRepeatsAfterAFailure(t *testing.T) {
 	t.Parallel()
 	r := setupFileRig(t)
