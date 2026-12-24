@@ -1461,7 +1461,10 @@ export interface paths {
         put?: never;
         /**
          * Move a task to the backlog
-         * @description Parks the task in `backlog`. A running run is stopped. State and step are remembered. This is also how a person sends a task to the backlog from an approval.
+         * @description Parks the task in `backlog`. A running run is stopped. State and step are remembered. This is
+         *     also how a person sends a task to the backlog from an approval. The orchestrator cannot park
+         *     an item that waits for a person: `409 invalid_state`. While a run of the task runs, its park
+         *     follows the stricter of the authority keys `tasks` and `runs`.
          */
         post: operations["deferTask"];
         delete?: never;
@@ -1483,7 +1486,9 @@ export interface paths {
         put?: never;
         /**
          * Take a task out of the backlog
-         * @description Restores the state and the step the task had before `defer`. A step that was running starts a new run.
+         * @description Restores the state and the step the task had before `defer`. A step that was running starts a
+         *     new run. The orchestrator starts only a task that it filed into the backlog or parked itself,
+         *     and that nobody took out of the backlog since: every other task is `409 invalid_state`.
          */
         post: operations["activateTask"];
         delete?: never;
@@ -3920,10 +3925,10 @@ export interface components {
              *     `task_finished`: the task is done or canceled. `task_in_backlog`: start the task first.
              *     `merged`: the pull request was merged since. `step_not_agent`: the step to go back to is
              *     no agent step. `hold_ended`: the hold of the action ended already. `round_finished`: the round of
-             *     opinions ended.
+             *     opinions ended. `backlog_changed`: the task was parked or started since.
              * @enum {string|null}
              */
-            reason: "not_done" | "no_way_back" | "task_finished" | "task_in_backlog" | "merged" | "step_not_agent" | "hold_ended" | "round_finished" | null;
+            reason: "not_done" | "no_way_back" | "task_finished" | "task_in_backlog" | "merged" | "step_not_agent" | "hold_ended" | "round_finished" | "backlog_changed" | null;
             comment_required: boolean;
             /** @description A run of the task has started. */
             confirm_required: boolean;
@@ -10825,7 +10830,21 @@ export interface operations {
     deferTask: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+                 *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+                 * @example The plan covers every point of the task.
+                 */
+                "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
+                /**
+                 * @description The message of a person this write answers, so that it shows under that message. It was
+                 *     delivered to a session outside, in this turn or an earlier one. With the token of the
+                 *     orchestrator another value is answered with 400 and nothing is performed. Ignored otherwise.
+                 * @example 01a2a6d4-3c78-7718-8af7-000000000002
+                 */
+                "Windkraft-Message"?: components["parameters"]["OrchestratorAnsweredMessage"];
+            };
             path: {
                 task_id: components["parameters"]["TaskId"];
             };
@@ -10842,13 +10861,28 @@ export interface operations {
                     "application/json": components["schemas"]["Task"];
                 };
             };
+            202: components["responses"]["OrchestratorProposed"];
             default: components["responses"]["Problem"];
         };
     };
     activateTask: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+                 *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+                 * @example The plan covers every point of the task.
+                 */
+                "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
+                /**
+                 * @description The message of a person this write answers, so that it shows under that message. It was
+                 *     delivered to a session outside, in this turn or an earlier one. With the token of the
+                 *     orchestrator another value is answered with 400 and nothing is performed. Ignored otherwise.
+                 * @example 01a2a6d4-3c78-7718-8af7-000000000002
+                 */
+                "Windkraft-Message"?: components["parameters"]["OrchestratorAnsweredMessage"];
+            };
             path: {
                 task_id: components["parameters"]["TaskId"];
             };
@@ -10865,6 +10899,7 @@ export interface operations {
                     "application/json": components["schemas"]["Task"];
                 };
             };
+            202: components["responses"]["OrchestratorProposed"];
             default: components["responses"]["Problem"];
         };
     };

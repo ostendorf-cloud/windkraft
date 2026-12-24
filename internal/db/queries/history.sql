@@ -141,6 +141,14 @@ WHERE a.name = @name AND l.left_percent IS NOT NULL
                          OR COALESCE(abs(EXTRACT(EPOCH FROM (l.resets_at - r.resets_at))) <= 300, false))
                     AND l.observed_at <= r.last_observed_at + make_interval(secs => @max_age_seconds::int))));
 
+-- The newest stay of a task in the backlog. The way back of a park or a start of
+-- the orchestrator holds while it is the one the action left.
+-- name: GetNewestBacklogStay :one
+SELECT id, ended_at FROM task_stays
+WHERE task_id = @task_id AND state = 'backlog'
+ORDER BY started_at DESC, id DESC
+LIMIT 1;
+
 -- name: ExpireTaskStays :execrows
 DELETE FROM task_stays
 WHERE id IN (

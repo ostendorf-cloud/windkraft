@@ -87,6 +87,8 @@ func (g *Gate) wayBack(ctx context.Context, q *sqlcgen.Queries, l sqlcgen.Orches
 		return back{apply: restoreBudgets}, nil
 	case opRequestOpinions:
 		return g.wayBackRound(ctx, q, l)
+	case opDeferTask, opActivateTask:
+		return wayBackBacklog(ctx, q, l)
 	case opReplaceWorkflow:
 		v, err := decode[stepValues](l.Result)
 		if err != nil || len(v.Steps) == 0 {
@@ -127,6 +129,71 @@ func wayBackHold(ctx context.Context, q *sqlcgen.Queries, l sqlcgen.Orchestrator
 		}
 		return nil, tx.EndHold(ctx, hold.TaskID, engine.HoldTakenBack)
 	}}, nil
+}
+
+// wayBackBacklog covers a park and a start: it does the other one as the person,
+// until somebody parked or started the task since.
+func wayBackBacklog(ctx context.Context, q *sqlcgen.Queries, l sqlcgen.OrchestratorLog) (back, error) {
+	reason, err := backlogChanged(ctx, q, l)
+	if err != nil {
+		return back{}, err
+	}
+	if reason != "" {
+		return none(reason), nil
+	}
+	return back{apply: restoreBacklog}, nil
+}
+
+// backlogChanged says why a park or a start cannot be taken back, or nothing. It
+// compares stays in the backlog and no times: a started task goes on by itself.
+func backlogChanged(ctx context.Context, q *sqlcgen.Queries, l sqlcgen.OrchestratorLog) (gen.OrchestratorTakeBackReason, error) {
+	after, err := decode[backlogResult](l.Result)
+	if err != nil {
+		return "", err
+	}
+	if after.BacklogStayID == nil || l.TaskID == nil {
+		return gen.TakeBackNoWayBack, nil
+	}
+	row, err := q.GetTask(ctx, *l.TaskID)
+	if err != nil {
+		return "", fmt.Errorf("get task: %w", err)
+	}
+	if finished(row.State) {
+		return gen.TakeBackTaskFinished, nil
+	}
+	stay, err := q.GetNewestBacklogStay(ctx, row.ID)
+	if db.IsNoRows(err) {
+		return gen.TakeBackBacklogChanged, nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("read the stay in the backlog: %w", err)
+	}
+	// A park holds while the task is still in the stay it opened.
+	if stay.ID != *after.BacklogStayID || (l.Operation == opDeferTask && stay.EndedAt != nil) {
+		return gen.TakeBackBacklogChanged, nil
+	}
+	return "", nil
+}
+
+func restoreBacklog(ctx context.Context, tx *engine.Tx, l sqlcgen.OrchestratorLog, req takeBackRequest) (map[string]any, error) {
+	row, err := lockTask(ctx, tx.Queries(), l.TaskID)
+	if err != nil {
+		return nil, err
+	}
+	// Checked again under the lock: the task may have changed meanwhile.
+	reason, err := backlogChanged(ctx, tx.Queries(), l)
+	if err != nil {
+		return nil, err
+	}
+	if reason != "" {
+		return nil, refusedBack(reason)
+	}
+	prepare := task.PrepareActivate()
+	if l.Operation == opActivateTask {
+		prepare = task.PrepareDefer()
+	}
+	_, err = task.Act(ctx, tx, engine.Person(&req.person), row.ID, prepare)
+	return nil, err
 }
 
 // wayBackRound covers a round of opinions: it is canceled while it runs.

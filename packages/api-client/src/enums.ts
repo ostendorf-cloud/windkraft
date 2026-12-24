@@ -337,6 +337,7 @@ export const takeBackReasons = listOf<NonNullable<Schemas['OrchestratorTakeBack'
   step_not_agent: true,
   hold_ended: true,
   round_finished: true,
+  backlog_changed: true,
 })
 
 /** The names of the events of `watchEvents`. The contract describes them in text only. */

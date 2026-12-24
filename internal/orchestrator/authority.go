@@ -72,6 +72,18 @@ func modeOf(key gen.OrchestratorKey, stored map[string]string) gen.OrchestratorA
 	return r.def
 }
 
+// strictness orders the modes: the higher one leaves the orchestrator less.
+var strictness = map[gen.OrchestratorAuthorityMode]int{gen.AuthorityAlone: 0, gen.AuthorityAsk: 1, gen.AuthorityNever: 2}
+
+// stricterKey returns other when its mode is stricter than the one of key, for
+// an action that does what both keys decide on.
+func stricterKey(key, other gen.OrchestratorKey, stored map[string]string) gen.OrchestratorKey {
+	if strictness[modeOf(other, stored)] > strictness[modeOf(key, stored)] {
+		return other
+	}
+	return key
+}
+
 // CurrentAuthority returns every row of the authority with its mode now, in the
 // order of the table.
 func CurrentAuthority(ctx context.Context, q *sqlcgen.Queries) ([]gen.OrchestratorAuthority, error) {

@@ -1105,3 +1105,32 @@ func TestLease(t *testing.T) {
 		}
 	})
 }
+
+// The flag says who put the task into the backlog last.
+func TestWhoPutATaskIntoTheBacklog(t *testing.T) {
+	byOrchestrator := func(kind engine.CommandKind) engine.Command {
+		c := cmd(kind)
+		c.Orchestrator = true
+		return c
+	}
+	parked := decide(t, task("active", "plan", "waiting"), flow(), byOrchestrator(engine.CmdDefer))
+	if !parked.Task.BacklogByOrchestrator {
+		t.Error("a park of the orchestrator does not count as its own")
+	}
+	if decide(t, task("active", "plan", "waiting"), flow(), cmd(engine.CmdDefer)).Task.BacklogByOrchestrator {
+		t.Error("a park of a person counts as one of the orchestrator")
+	}
+	for name, c := range map[string]engine.Command{
+		"start": cmd(engine.CmdActivate), "start of the orchestrator": byOrchestrator(engine.CmdActivate),
+		"cancel": byOrchestrator(engine.CmdCancel),
+	} {
+		if decide(t, parked.Task, flow(), c).Task.BacklogByOrchestrator {
+			t.Errorf("the flag stays after %s", name)
+		}
+	}
+	canceled := decide(t, parked.Task, flow(), byOrchestrator(engine.CmdCancel))
+	reopened := decide(t, canceled.Task, flow(), cmd(engine.CmdReopen))
+	if reopened.Task.State != "backlog" || reopened.Task.BacklogByOrchestrator {
+		t.Errorf("reopened = %s, flag %v", reopened.Task.State, reopened.Task.BacklogByOrchestrator)
+	}
+}

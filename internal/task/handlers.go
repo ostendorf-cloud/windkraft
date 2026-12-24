@@ -318,11 +318,13 @@ func Create(ctx context.Context, tx *engine.Tx, actor engine.Actor, body gen.Tas
 			return sqlcgen.Task{}, fmt.Errorf("load the parent task: %w", err)
 		}
 	}
+	state := engine.InitialState(actor.Creator(), requested, nil)
 	row, err := q.InsertTask(ctx, sqlcgen.InsertTaskParams{
 		ProjectID: body.ProjectId, Title: body.Title, Description: description, Priority: priority,
-		State: engine.InitialState(actor.Creator(), requested, nil), EntryStepKey: body.EntryStepKey,
+		State: state, EntryStepKey: body.EntryStepKey,
 		CreatedBy: actor.Creator(), CreatedByUserID: actor.UserID, AskLevel: askLevel, Branch: body.Branch,
 		TargetRelease: body.TargetRelease, WorkflowID: body.WorkflowId, ParentTaskID: body.ParentTaskId,
+		BacklogByOrchestrator: actor.Orchestrator && state == engine.StateBacklog,
 	})
 	if err != nil {
 		return sqlcgen.Task{}, fmt.Errorf("insert task: %w", err)
@@ -657,9 +659,15 @@ func simple(kind engine.CommandKind) Prepare {
 	}
 }
 
+// PrepareDefer moves a task to the backlog.
+func PrepareDefer() Prepare { return simple(engine.CmdDefer) }
+
+// PrepareActivate takes a task out of the backlog.
+func PrepareActivate() Prepare { return simple(engine.CmdActivate) }
+
 // DeferTask moves a task to the backlog.
 func (h *Handlers) DeferTask(ctx context.Context, req gen.DeferTaskRequestObject) (gen.DeferTaskResponseObject, error) {
-	t, err := h.act(ctx, req.TaskId, simple(engine.CmdDefer))
+	t, err := h.act(ctx, req.TaskId, PrepareDefer())
 	if err != nil {
 		return nil, err
 	}
@@ -668,7 +676,7 @@ func (h *Handlers) DeferTask(ctx context.Context, req gen.DeferTaskRequestObject
 
 // ActivateTask takes a task out of the backlog.
 func (h *Handlers) ActivateTask(ctx context.Context, req gen.ActivateTaskRequestObject) (gen.ActivateTaskResponseObject, error) {
-	t, err := h.act(ctx, req.TaskId, simple(engine.CmdActivate))
+	t, err := h.act(ctx, req.TaskId, PrepareActivate())
 	if err != nil {
 		return nil, err
 	}

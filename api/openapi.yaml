@@ -2020,13 +2020,25 @@ paths:
       tags: [tasks]
       operationId: deferTask
       summary: Move a task to the backlog
-      description: Parks the task in `backlog`. A running run is stopped. State and step are remembered. This is also how a person sends a task to the backlog from an approval.
+      description: |
+        Parks the task in `backlog`. A running run is stopped. State and step are remembered. This is
+        also how a person sends a task to the backlog from an approval. The orchestrator cannot park
+        an item that waits for a person: `409 invalid_state`. While a run of the task runs, its park
+        follows the stricter of the authority keys `tasks` and `runs`.
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
+      parameters:
+        - { $ref: "#/components/parameters/OrchestratorReason" }
+        - { $ref: "#/components/parameters/OrchestratorAnsweredMessage" }
       responses:
         "200":
           description: The task.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Task" }
+        "202": { $ref: "#/components/responses/OrchestratorProposed" }
         default: { $ref: "#/components/responses/Problem" }
   /tasks/{task_id}/activate:
     parameters:
@@ -2035,13 +2047,24 @@ paths:
       tags: [tasks]
       operationId: activateTask
       summary: Take a task out of the backlog
-      description: Restores the state and the step the task had before `defer`. A step that was running starts a new run.
+      description: |
+        Restores the state and the step the task had before `defer`. A step that was running starts a
+        new run. The orchestrator starts only a task that it filed into the backlog or parked itself,
+        and that nobody took out of the backlog since: every other task is `409 invalid_state`.
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
+      parameters:
+        - { $ref: "#/components/parameters/OrchestratorReason" }
+        - { $ref: "#/components/parameters/OrchestratorAnsweredMessage" }
       responses:
         "200":
           description: The task.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Task" }
+        "202": { $ref: "#/components/responses/OrchestratorProposed" }
         default: { $ref: "#/components/responses/Problem" }
   /tasks/{task_id}/pass-on:
     parameters:
@@ -5342,9 +5365,9 @@ components:
             `task_finished`: the task is done or canceled. `task_in_backlog`: start the task first.
             `merged`: the pull request was merged since. `step_not_agent`: the step to go back to is
             no agent step. `hold_ended`: the hold of the action ended already. `round_finished`: the round of
-            opinions ended.
-          enum: [not_done, no_way_back, task_finished, task_in_backlog, merged, step_not_agent, hold_ended, round_finished]
-          x-enum-varnames: [TakeBackNotDone, TakeBackNoWayBack, TakeBackTaskFinished, TakeBackTaskInBacklog, TakeBackMerged, TakeBackStepNotAgent, TakeBackHoldEnded, TakeBackRoundFinished]
+            opinions ended. `backlog_changed`: the task was parked or started since.
+          enum: [not_done, no_way_back, task_finished, task_in_backlog, merged, step_not_agent, hold_ended, round_finished, backlog_changed]
+          x-enum-varnames: [TakeBackNotDone, TakeBackNoWayBack, TakeBackTaskFinished, TakeBackTaskInBacklog, TakeBackMerged, TakeBackStepNotAgent, TakeBackHoldEnded, TakeBackRoundFinished, TakeBackBacklogChanged]
         comment_required: { type: boolean }
         confirm_required: { type: boolean, description: A run of the task has started. }
     OrchestratorTaskRef:
