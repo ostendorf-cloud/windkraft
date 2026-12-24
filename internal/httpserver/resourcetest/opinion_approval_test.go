@@ -487,19 +487,18 @@ func TestAnApprovalAndTheEndOfItsRoundAtTheSameTime(t *testing.T) {
 		a.finishRun(starts[1].RunID, opinionText("Yes."))
 		last := a.runs(1)[0]
 		body := map[string]any{"request_id": a.task.PendingRequest.Id, "outcome": "approve"}
-		var wg sync.WaitGroup
-		wg.Go(func() {
+		report := async(func() {
 			zero, result := 0, summary(false)
 			if err := a.run(engine.RunFinished{ExitCode: &zero, Result: &result}, last.RunID); err != nil {
 				t.Errorf("RunFinished: %v", err)
 			}
 		})
-		wg.Go(func() {
+		approval := async(func() {
 			if rec := a.do(http.MethodPost, respondPath(a.task), body); rec.Code != http.StatusOK {
 				t.Errorf("approve = %d: %s", rec.Code, rec.Body.String())
 			}
 		})
-		wg.Wait()
+		await(t, report, approval)
 		r := a.rounds()[0]
 		if r.State != gen.OpinionRoundStateDone && r.State != gen.OpinionRoundStateCanceled {
 			t.Errorf("round = %+v", r)
@@ -512,36 +511,103 @@ func TestAnApprovalAndTheEndOfItsRoundAtTheSameTime(t *testing.T) {
 	}
 }
 
-// lockTx is a transaction of the test that holds locks until it ends.
-func (a *approvalEnv) lockTx(query string, args ...any) pgx.Tx {
+// waitLimit bounds every wait of the tests that force an order with locks, so a
+// mistake fails one test and does not hang the package.
+const waitLimit = 20 * time.Second
+
+// conn is a connection of the test itself. The pool of the server can be as
+// small as 4, and the server needs all of it while the test holds a lock and
+// looks who waits.
+func (a *approvalEnv) conn() *pgx.Conn {
 	a.t.Helper()
-	tx, err := a.pool.Begin(a.t.Context())
+	ctx, cancel := context.WithTimeout(a.t.Context(), waitLimit)
+	defer cancel()
+	c, err := pgx.Connect(ctx, a.pool.Config().ConnString())
 	if err != nil {
 		a.t.Fatal(err)
 	}
-	a.t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
-	if _, err := tx.Exec(a.t.Context(), query, args...); err != nil {
+	a.t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), waitLimit)
+		defer cancel()
+		_ = c.Close(ctx)
+	})
+	return c
+}
+
+// lock starts a transaction on c and runs query, which takes the locks. It does
+// not stop the test, so it can run on another goroutine.
+func (a *approvalEnv) lock(c *pgx.Conn, query string, args ...any) (pgx.Tx, error) {
+	ctx, cancel := context.WithTimeout(a.t.Context(), waitLimit)
+	defer cancel()
+	tx, err := c.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, query, args...); err != nil {
+		return nil, errors.Join(err, tx.Rollback(ctx))
+	}
+	return tx, nil
+}
+
+// lockTx is a transaction of the test that holds locks until it ends. The end
+// of the test closes its connection, which releases them.
+func (a *approvalEnv) lockTx(query string, args ...any) pgx.Tx {
+	a.t.Helper()
+	tx, err := a.lock(a.conn(), query, args...)
+	if err != nil {
 		a.t.Fatal(err)
 	}
 	return tx
 }
 
-// waitForLocks returns once n transactions of the database wait for a lock.
-func (a *approvalEnv) waitForLocks(n int) {
+// waitForLocks returns once n transactions of the database wait for a lock. It
+// asks on watch, a connection of the test.
+func (a *approvalEnv) waitForLocks(watch *pgx.Conn, n int) {
 	a.t.Helper()
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		if a.count("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'") >= n {
+	ctx, cancel := context.WithTimeout(a.t.Context(), waitLimit)
+	defer cancel()
+	for {
+		var waiting int
+		if err := watch.QueryRow(ctx,
+			"SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+		).Scan(&waiting); err != nil {
+			a.t.Fatalf("fewer than %d transactions wait for a lock: %v", n, err)
+		}
+		if waiting >= n {
 			return
 		}
-		if time.Now().After(deadline) {
-			a.t.Fatalf("fewer than %d transactions wait for a lock", n)
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// async runs one side of an overlap. The channel closes when it returned.
+func async(f func()) <-chan struct{} {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		f()
+	}()
+	return done
+}
+
+// await waits for the sides of an overlap.
+func await(t *testing.T, sides ...<-chan struct{}) {
+	t.Helper()
+	limit := time.After(waitLimit)
+	for _, done := range sides {
+		select {
+		case <-done:
+		case <-limit:
+			t.Fatal("a side of the overlap does not return")
 		}
 	}
 }
 
 func commit(t *testing.T, tx pgx.Tx) {
 	t.Helper()
-	if err := tx.Commit(t.Context()); err != nil {
+	ctx, cancel := context.WithTimeout(t.Context(), waitLimit)
+	defer cancel()
+	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -564,20 +630,20 @@ func TestAnApprovalAndARefusalAtTheSameTime(t *testing.T) {
 	run := a.runs(2)[0].RunID
 	// A runner refuses only a run it has not started.
 	a.exec("UPDATE runs SET state = 'starting', started_at = NULL WHERE id = $1", run)
+	watch := a.conn()
 	held := a.lockTx(sessionOfRun, run)
 
-	var wg sync.WaitGroup
-	wg.Go(func() { a.refuse(run) })
-	a.waitForLocks(1)
+	refusal := async(func() { a.refuse(run) })
+	a.waitForLocks(watch, 1)
 	body := map[string]any{"request_id": a.task.PendingRequest.Id, "outcome": "approve"}
-	wg.Go(func() {
+	approval := async(func() {
 		if rec := a.do(http.MethodPost, respondPath(a.task), body); rec.Code != http.StatusOK {
 			t.Errorf("approve = %d: %s", rec.Code, rec.Body.String())
 		}
 	})
-	a.waitForLocks(2)
+	a.waitForLocks(watch, 2)
 	commit(t, held)
-	wg.Wait()
+	await(t, refusal, approval)
 	if r := a.rounds()[0]; r.State != gen.OpinionRoundStateCanceled {
 		t.Errorf("round = %+v", r)
 	}
@@ -594,15 +660,15 @@ func TestARefusalWhileTheNextRunOfTheRoundStarts(t *testing.T) {
 	run := a.runs(1)[0].RunID
 	a.exec("UPDATE runs SET state = 'starting', started_at = NULL WHERE id = $1", run)
 	a.exec("UPDATE runner_capacities SET slots = 4 WHERE runner_id = $1", a.runner)
+	watch := a.conn()
 	held := a.lockTx(sessionOfRun, run)
 
-	var wg sync.WaitGroup
-	wg.Go(func() { a.refuse(run) })
-	a.waitForLocks(1)
-	wg.Go(a.tick)
-	a.waitForLocks(2)
+	refusal := async(func() { a.refuse(run) })
+	a.waitForLocks(watch, 1)
+	tick := async(a.tick)
+	a.waitForLocks(watch, 2)
 	commit(t, held)
-	wg.Wait()
+	await(t, refusal, tick)
 	if n := a.count("SELECT count(*) FROM opinion_jobs WHERE state = 'pending'"); n != 2 {
 		t.Errorf("%d jobs wait, want both until the runner takes runs again", n)
 	}
@@ -614,21 +680,40 @@ func TestAStartThatFailsLocksTheRoundBeforeTheSession(t *testing.T) {
 	t.Parallel()
 	a := newApprovalEnv(t, "")
 	a.concept("Text.")
-	locked := make(chan pgx.Tx, 1)
+	// Connected here: the hook runs on the goroutine of the tick.
+	watch, holder, other := a.conn(), a.conn(), a.conn()
+	type lockResult struct {
+		tx  pgx.Tx
+		err error
+	}
+	locked := make(chan lockResult, 1)
 	var once sync.Once
 	a.hub.failStart = errors.New("gone")
 	a.hub.onStart = func() {
-		once.Do(func() { locked <- a.lockTx("SELECT 1 FROM opinion_rounds FOR UPDATE") })
+		once.Do(func() {
+			tx, err := a.lock(holder, "SELECT 1 FROM opinion_rounds FOR UPDATE")
+			locked <- lockResult{tx, err}
+		})
 	}
-	var wg sync.WaitGroup
-	wg.Go(a.tick)
-	held := <-locked
-	a.waitForLocks(1)
+	tick := async(a.tick)
+	var held lockResult
+	select {
+	case held = <-locked:
+	case <-time.After(waitLimit):
+		t.Fatal("the tick sends no start")
+	}
+	if held.err != nil {
+		t.Fatal(held.err)
+	}
+	a.waitForLocks(watch, 1)
 	// Fails at once when the session is locked already.
-	free := a.lockTx("SELECT 1 FROM sessions WHERE opinion_job_id IS NOT NULL FOR UPDATE NOWAIT")
+	free, err := a.lock(other, "SELECT 1 FROM sessions WHERE opinion_job_id IS NOT NULL FOR UPDATE NOWAIT")
+	if err != nil {
+		t.Fatal(err)
+	}
 	commit(t, free)
-	commit(t, held)
-	wg.Wait()
+	commit(t, held.tx)
+	await(t, tick)
 }
 
 // A rename of an account runs while the round of an approval is not committed.
@@ -640,19 +725,20 @@ func TestARenameWhileARoundStarts(t *testing.T) {
 	a.apply(a.task.Id, engine.Command{Kind: engine.CmdStart})
 	a.stepRun(map[string]any{"outcome": "no_questions", "comment": "None."})
 	// The message about the approval is written after the round.
+	watch := a.conn()
 	held := a.lockTx("LOCK TABLE notifications IN EXCLUSIVE MODE")
 
-	var wg sync.WaitGroup
-	wg.Go(func() { a.write("Text.") })
-	a.waitForLocks(1)
-	wg.Go(func() {
+	// write can stop the test, which on this goroutine only ends the side.
+	report := async(func() { a.write("Text.") })
+	a.waitForLocks(watch, 1)
+	rename := async(func() {
 		if rec := a.do(http.MethodPatch, "/provider-accounts/oldname", map[string]any{"name": "newname"}); rec.Code != http.StatusOK {
 			t.Errorf("rename = %d: %s", rec.Code, rec.Body.String())
 		}
 	})
-	a.waitForLocks(2)
+	a.waitForLocks(watch, 2)
 	commit(t, held)
-	wg.Wait()
+	await(t, report, rename)
 	if n := a.count("SELECT count(*) FROM opinion_jobs WHERE choice ->> 'account' = 'newname'"); n != 2 {
 		t.Errorf("%d jobs name the new account, want 2", n)
 	}
