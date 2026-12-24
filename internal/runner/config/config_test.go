@@ -82,6 +82,8 @@ func TestResolve(t *testing.T) {
 		},
 		{name: "loopback http allowed", env: map[string]string{"WINDKRAFT_RUNNER_SERVER": "http://127.0.0.1:8080", "WINDKRAFT_RUNNER_TOKEN": "x"}},
 		{name: "remote http refused", env: map[string]string{"WINDKRAFT_RUNNER_SERVER": "http://api.example.com", "WINDKRAFT_RUNNER_TOKEN": "x"}, wantErr: "https"},
+		{name: "wss refused", env: map[string]string{"WINDKRAFT_RUNNER_SERVER": "wss://api.example.com", "WINDKRAFT_RUNNER_TOKEN": "x"}, wantErr: `scheme "wss" is not https`},
+		{name: "loopback ws refused", env: map[string]string{"WINDKRAFT_RUNNER_SERVER": "ws://127.0.0.1:8080", "WINDKRAFT_RUNNER_TOKEN": "x"}, wantErr: `scheme "ws" is not https`},
 		{name: "no server", env: map[string]string{"WINDKRAFT_RUNNER_TOKEN": "x"}, wantErr: "server URL is required"},
 		{name: "no token", env: map[string]string{"WINDKRAFT_RUNNER_SERVER": "https://a.example.com"}, wantErr: "token is required"},
 		{name: "token with space", env: map[string]string{"WINDKRAFT_RUNNER_SERVER": "https://a.example.com", "WINDKRAFT_RUNNER_TOKEN": "a b"}, wantErr: "white space"},

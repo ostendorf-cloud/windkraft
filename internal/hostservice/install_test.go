@@ -65,3 +65,12 @@ func TestEnrollKeepsATokenThatStillCounts(t *testing.T) {
 		}
 	}
 }
+
+func TestEnrollRefusesAWebsocketAddress(t *testing.T) {
+	in := Install{Root: t.TempDir(), Systemctl: func(context.Context, ...string) error { return nil }}
+	for _, server := range []string{"ws://127.0.0.1:1", "wss://api.example.com"} {
+		if err := in.Enroll(t.Context(), server, "no token"); err == nil || !strings.Contains(err.Error(), "is not https") {
+			t.Errorf("%s: %v", server, err)
+		}
+	}
+}

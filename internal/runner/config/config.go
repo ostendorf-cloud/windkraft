@@ -500,9 +500,9 @@ func validateServerURL(raw string) error {
 		return errors.New("server URL must have no user info, query or fragment")
 	}
 	switch u.Scheme {
-	case "https", "wss":
+	case "https":
 		return nil
-	case "http", "ws":
+	case "http":
 		host := u.Hostname()
 		if host == "localhost" {
 			return nil
