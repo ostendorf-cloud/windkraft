@@ -44,6 +44,12 @@ func SchemaErrors(err error) []*openapi3.SchemaError {
 		switch v := e.(type) { //nolint:errorlint // The walk handles each wrapper type itself.
 		case nil:
 		case *openapi3.SchemaError:
+			// The error of an allOf names the outer field only. The errors below
+			// it already hold the full path.
+			if v.SchemaField == "allOf" && v.Origin != nil {
+				walk(v.Origin)
+				return
+			}
 			out = append(out, v)
 		case openapi3.MultiError:
 			for _, item := range v {

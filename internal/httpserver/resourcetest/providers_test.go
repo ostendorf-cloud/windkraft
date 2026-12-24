@@ -660,9 +660,9 @@ func TestAWorkflowStepTakesARunAndFallbacks(t *testing.T) {
 		}
 	})
 	t.Run("a thinking level outside the enum of the contract", func(t *testing.T) {
-		// The schema refuses it before the provider is asked, so the error names the run.
+		// The schema refuses it before the provider is asked.
 		p := expectProblem(t, post(choiceStep("build", map[string]any{"provider": "claude", "thinking": "max"})), http.StatusBadRequest, gen.ValidationFailed)
-		expectField(t, p, "steps[0].agent.run", gen.InvalidFormat)
+		expectField(t, p, "steps[0].agent.run.thinking", gen.InvalidFormat)
 	})
 	t.Run("a thinking level on opencode", func(t *testing.T) {
 		p := expectProblem(t, post(choiceStep("build", map[string]any{"provider": "opencode", "thinking": "high"})), http.StatusBadRequest, gen.ValidationFailed)

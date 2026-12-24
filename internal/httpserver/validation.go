@@ -199,6 +199,12 @@ func forbidUnknownProperties(spec *openapi3.T) {
 		s := ref.Value
 		seen[s] = true
 		combined := len(s.AllOf) > 0 || len(s.OneOf) > 0 || len(s.AnyOf) > 0
+		// An allOf with one entry only adds a description or `nullable` to a
+		// reference, so the entry is closed like any object. Entries of other
+		// combinations would refuse the fields of each other.
+		if len(s.AllOf) == 1 && len(s.OneOf) == 0 && len(s.AnyOf) == 0 && len(s.Properties) == 0 {
+			walk(s.AllOf[0])
+		}
 		if s.Type.Is("object") && len(s.Properties) > 0 && !combined &&
 			s.AdditionalProperties.Has == nil && s.AdditionalProperties.Schema == nil {
 			no := false
