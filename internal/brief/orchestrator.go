@@ -49,6 +49,7 @@ const (
 	MaxTurnRecentBytes    = 8000
 	MaxTurnInputBytes     = 8000
 	MaxTurnProjectsBytes  = 4000
+	MaxTurnModelsBytes    = 2000
 	MaxDecideBytes        = 60000
 	MaxFixedBytes         = 12000
 )
@@ -137,6 +138,8 @@ type NewInput struct {
 	Text string
 	// Rest is where all of a long line that is no message can be read.
 	Rest string
+	// Round is set for a round of opinions that ended.
+	Round *EndedRound
 }
 
 // ProjectRef is a project of the installation.
@@ -167,13 +170,16 @@ type OrchestratorInput struct {
 	Input    []NewInput    // oldest first
 	Projects []ProjectRef
 
+	// Models is what a round of opinions can ask. Only the strong model gets it.
+	Models OpinionModels
+
 	// Failure says what was wrong with the run before of this turn.
 	Failure string
 	Now     time.Time
 }
 
 type orchestratorView struct {
-	Rules, Records, State, Items, Notes, Recent, Input, Projects, Failure, Now string
+	Rules, Records, State, Items, Notes, Recent, Input, Projects, Models, Failure, Now string
 	// TurnID and Interrupted are of a session outside.
 	TurnID, Interrupted string
 	ReadAccess          bool
@@ -246,6 +252,9 @@ func excerpt(text, rest string) string {
 
 // inputText renders one new thing.
 func inputText(in NewInput) string {
+	if in.Round != nil {
+		return roundText(*in.Round)
+	}
 	if in.MessageID == nil {
 		return "- " + excerpt(oneLine(in.Text), in.Rest)
 	}
@@ -393,6 +402,7 @@ func decideView(in OrchestratorInput) (orchestratorView, []uuid.UUID) {
 		Recent:   orNone(recentText(in.Recent, MaxTurnRecentBytes), "None."),
 		Input:    orNone(input, "Nothing new."),
 		Projects: projectLines(in.Projects, MaxTurnProjectsBytes),
+		Models:   modelText(in.Models),
 		Failure:  cutBytes(data(oneLine(in.Failure)), 500),
 		Now:      in.Now.UTC().Format(time.RFC3339),
 	}

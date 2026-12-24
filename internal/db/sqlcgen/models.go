@@ -448,24 +448,25 @@ type OrchestratorAuthority struct {
 }
 
 type OrchestratorEvent struct {
-	ID         uuid.UUID
-	WriteOrder int64
-	Kind       string
-	TaskID     *uuid.UUID
-	RunID      *uuid.UUID
-	MessageID  *uuid.UUID
-	EntryID    *uuid.UUID
-	ProjectID  *uuid.UUID
-	Release    *string
-	Detail     *string
-	Dedupe     string
-	DueAt      time.Time
-	TurnID     *uuid.UUID
-	Failures   int32
-	Parked     bool
-	State      string
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
+	ID             uuid.UUID
+	WriteOrder     int64
+	Kind           string
+	TaskID         *uuid.UUID
+	RunID          *uuid.UUID
+	MessageID      *uuid.UUID
+	EntryID        *uuid.UUID
+	ProjectID      *uuid.UUID
+	Release        *string
+	Detail         *string
+	Dedupe         string
+	DueAt          time.Time
+	TurnID         *uuid.UUID
+	Failures       int32
+	Parked         bool
+	State          string
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+	OpinionRoundID *uuid.UUID
 }
 
 type OrchestratorLog struct {

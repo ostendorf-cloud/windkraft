@@ -1358,8 +1358,10 @@ export interface paths {
         put?: never;
         /**
          * Ask several models for their view on a task
-         * @description Starts a round. Every model answers alone, one run on `default_run` sums the answers up and, when
-         *     points are disputed, every model reacts to them once and a last run writes the recommendation. A round
+         * @description Starts a round. Every model answers alone, one run of the strong model sums the answers up and, when
+         *     points are disputed, every model reacts to them once and a last run writes the recommendation. The
+         *     strong model is the setting `decide_run` of the orchestrator, also while it is off, else
+         *     `default_run`. A round
          *     of `n` models takes at most `2n + 2` runs, repeats of failed runs not counted. The task keeps its
          *     state, step and actions. The runs count in usage and budgets and in no limit of the task.
          *
@@ -3742,6 +3744,8 @@ export interface components {
             task: components["schemas"]["OrchestratorTaskRef"] | null;
             /** @description The entry of the log, which says whether a person can take it back. */
             entry: components["schemas"]["OrchestratorLogEntry"] | null;
+            /** @description Of `requestTaskOpinions` that started a round: how the round is now. `null` for everything else. */
+            round: components["schemas"]["OpinionRoundState"] | null;
         };
         /** @enum {string} */
         OrchestratorQuestionKind: "question" | "card";
@@ -3931,6 +3935,11 @@ export interface components {
             message_id?: string;
             /** @description Only of `createTask`: positions, from 0, of earlier `createTask` actions of the list. */
             blocked_by_new?: number[];
+            /**
+             * @description Only of `requestTaskOpinions`, instead of `task_id`: the position, from 0, of an earlier `createTask` or
+             *     `createComment` of the list. The round runs on the task of that action, and only when it was performed.
+             */
+            after?: number;
         };
         OrchestratorTurnMessage: {
             body: string;

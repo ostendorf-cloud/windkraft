@@ -31,6 +31,8 @@ const (
 	WakeReleaseHeld   = "release_held"
 	WakeTime          = "time"
 	WakeFallback      = "fallback"
+	// WakeRoundEnded: a round of opinions the orchestrator asked for ended.
+	WakeRoundEnded = "round_ended"
 )
 
 // WakeWindow is how long a change of a task waits, so that what follows it goes
@@ -46,6 +48,7 @@ type WakeEvent struct {
 	MessageID *uuid.UUID
 	EntryID   *uuid.UUID
 	ProjectID *uuid.UUID
+	RoundID   *uuid.UUID
 	Release   string
 	// Detail is a line for the brief.
 	Detail string
@@ -65,7 +68,7 @@ func (e WakeEvent) dedupe() string {
 		sum := sha256.Sum256([]byte(e.Detail))
 		key += ":" + hex.EncodeToString(sum[:8])
 	}
-	for _, id := range []*uuid.UUID{e.EntryID, e.MessageID, e.RunID, e.TaskID, e.ProjectID} {
+	for _, id := range []*uuid.UUID{e.RoundID, e.EntryID, e.MessageID, e.RunID, e.TaskID, e.ProjectID} {
 		if id != nil {
 			return key + ":" + id.String() + ":" + e.Release
 		}
@@ -88,7 +91,7 @@ func (t *Tx) WakeOrchestrator(ctx context.Context, e WakeEvent) error {
 	}
 	p := sqlcgen.InsertOrchestratorEventParams{
 		Kind: e.Kind, TaskID: e.TaskID, RunID: e.RunID, MessageID: e.MessageID, EntryID: e.EntryID, ProjectID: e.ProjectID,
-		Dedupe: e.dedupe(), DueAt: t.s.now().Add(e.Delay),
+		OpinionRoundID: e.RoundID, Dedupe: e.dedupe(), DueAt: t.s.now().Add(e.Delay),
 	}
 	if e.Release != "" {
 		p.Release = &e.Release

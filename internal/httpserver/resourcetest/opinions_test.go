@@ -953,3 +953,39 @@ func TestOpinionTextStaysData(t *testing.T) {
 		t.Errorf("an opinion left its fence:\n%s", sum.Brief)
 	}
 }
+
+// The strong model of the orchestrator writes the summary and the
+// recommendation of every round, also one a person asked for while the
+// orchestrator is off. The opinions and the reactions keep their own models.
+func TestTheStrongModelWritesSummaryAndRecommendation(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct{ strong, want string }{
+		"with the setting": {`{"provider":"claude","model":"strong"}`, "strong"},
+		"without it":       {"", "fallback"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newOpinionEnv(t, 4)
+			e.exec(`UPDATE settings SET default_run = '{"provider":"claude","model":"fallback"}'`)
+			if c.strong != "" {
+				decode[gen.Orchestrator](t, e.do(http.MethodPatch, "/orchestrator", map[string]any{"decide_run": json.RawMessage(c.strong)}), http.StatusOK)
+			}
+			e.opinions()
+			sum := e.runs(1)[0]
+			if sum.Model != c.want {
+				t.Errorf("the summary runs on %q, want %q", sum.Model, c.want)
+			}
+			e.finishRun(sum.RunID, summary(true))
+			starts := e.runs(2)
+			for _, s := range starts {
+				if s.Model != "alpha" && s.Model != "beta" {
+					t.Errorf("a reaction runs on %q", s.Model)
+				}
+				e.finishRun(s.RunID, reactions("agree", "disagree"))
+			}
+			if last := e.runs(1)[0]; last.Model != c.want {
+				t.Errorf("the recommendation runs on %q, want %q", last.Model, c.want)
+			}
+		})
+	}
+}

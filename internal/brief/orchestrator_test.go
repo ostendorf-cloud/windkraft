@@ -23,6 +23,7 @@ func message(text string) brief.NewInput {
 func full() brief.OrchestratorInput {
 	long := strings.Repeat("ü", 400)
 	in := brief.OrchestratorInput{Now: at, TaskTotal: 100, Notes: strings.Repeat("ä", 6000)}
+	in.Models.Setting = slices.Repeat([]string{long}, 10)
 	for range 40 {
 		in.Rules = append(in.Rules, brief.OwnerRule{Text: strings.Repeat("r", 150)})
 	}
@@ -58,8 +59,13 @@ func TestAFullInputStaysInsideItsLimits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(out) > brief.MaxDecideBytes {
-		t.Errorf("the input has %d bytes", len(out))
+	// The fixed instructions come on top and have a limit of their own.
+	fixed, _, err := brief.BuildDecide(brief.OrchestratorInput{Now: at}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out)-len(fixed) > brief.MaxDecideBytes {
+		t.Errorf("the input has %d bytes besides the fixed text", len(out)-len(fixed))
 	}
 	if !utf8.ValidString(out) {
 		t.Error("a character was cut apart")
@@ -285,8 +291,9 @@ func TestTheBriefOfASessionStaysInsideItsLimits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(out) > brief.MaxDecideBytes {
-		t.Errorf("the brief has %d bytes", len(out))
+	// The fixed instructions come on top and have a limit of their own.
+	if len(out)-len(fixed) > brief.MaxDecideBytes {
+		t.Errorf("the brief has %d bytes besides the fixed text", len(out)-len(fixed))
 	}
 	if !strings.HasPrefix(out, "**The turn before was not finished.**") || !strings.Contains(out, "- done since: createTask #1") {
 		t.Error("the brief does not say what was done before")

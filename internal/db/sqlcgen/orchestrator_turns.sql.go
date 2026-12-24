@@ -644,6 +644,20 @@ func (q *Queries) GetReleaseMark(ctx context.Context, arg GetReleaseMarkParams) 
 	return i, err
 }
 
+const getRoundReason = `-- name: GetRoundReason :one
+SELECT reason FROM orchestrator_log
+WHERE operation = 'requestTaskOpinions' AND result ->> 'round_id' = $1::text
+LIMIT 1
+`
+
+// The reason of the entry of the log that started a round.
+func (q *Queries) GetRoundReason(ctx context.Context, roundID string) (string, error) {
+	row := q.db.QueryRow(ctx, getRoundReason, roundID)
+	var reason string
+	err := row.Scan(&reason)
+	return reason, err
+}
+
 const getTurnAction = `-- name: GetTurnAction :one
 SELECT state, task_id FROM orchestrator_turn_actions WHERE id = $1
 `
@@ -733,9 +747,9 @@ func (q *Queries) InsertExternalTurn(ctx context.Context, arg InsertExternalTurn
 
 const insertOrchestratorEvent = `-- name: InsertOrchestratorEvent :exec
 
-INSERT INTO orchestrator_events (kind, task_id, run_id, message_id, entry_id, project_id, release, detail, dedupe, due_at)
+INSERT INTO orchestrator_events (kind, task_id, run_id, message_id, entry_id, project_id, opinion_round_id, release, detail, dedupe, due_at)
 VALUES ($1, $2, $3, $4, $5,
-        $6, $7, $8, $9, $10)
+        $6, $7, $8, $9, $10, $11)
 ON CONFLICT (dedupe) WHERE state = 'open'
 DO UPDATE SET parked = false, detail = EXCLUDED.detail,
     due_at = LEAST(orchestrator_events.due_at, EXCLUDED.due_at), updated_at = now()
@@ -743,16 +757,17 @@ WHERE orchestrator_events.parked
 `
 
 type InsertOrchestratorEventParams struct {
-	Kind      string
-	TaskID    *uuid.UUID
-	RunID     *uuid.UUID
-	MessageID *uuid.UUID
-	EntryID   *uuid.UUID
-	ProjectID *uuid.UUID
-	Release   *string
-	Detail    *string
-	Dedupe    string
-	DueAt     time.Time
+	Kind           string
+	TaskID         *uuid.UUID
+	RunID          *uuid.UUID
+	MessageID      *uuid.UUID
+	EntryID        *uuid.UUID
+	ProjectID      *uuid.UUID
+	OpinionRoundID *uuid.UUID
+	Release        *string
+	Detail         *string
+	Dedupe         string
+	DueAt          time.Time
 }
 
 // Events.
@@ -766,6 +781,7 @@ func (q *Queries) InsertOrchestratorEvent(ctx context.Context, arg InsertOrchest
 		arg.MessageID,
 		arg.EntryID,
 		arg.ProjectID,
+		arg.OpinionRoundID,
 		arg.Release,
 		arg.Detail,
 		arg.Dedupe,
@@ -981,9 +997,11 @@ func (q *Queries) InsertTurnAction(ctx context.Context, arg InsertTurnActionPara
 
 const listActionsOfMessages = `-- name: ListActionsOfMessages :many
 SELECT a.id, a.turn_id, a.position, a.message_id, a.action, a.state, a.detail, a.entry_id, t.id AS task_id,
-       l.state AS entry_state, t.number AS task_number, t.title AS task_title, t.project_id AS task_project_id
+       l.state AS entry_state, t.number AS task_number, t.title AS task_title, t.project_id AS task_project_id,
+       o.state AS round_state
 FROM orchestrator_turn_actions a
 LEFT JOIN orchestrator_log l ON l.id = a.entry_id
+LEFT JOIN opinion_rounds o ON l.operation = 'requestTaskOpinions' AND o.id = (l.result ->> 'round_id')::uuid
 LEFT JOIN tasks t ON t.id = COALESCE(a.task_id, l.task_id)
 WHERE a.message_id = ANY($1::uuid[])
 ORDER BY a.turn_id, a.position
@@ -1003,6 +1021,7 @@ type ListActionsOfMessagesRow struct {
 	TaskNumber    *int64
 	TaskTitle     *string
 	TaskProjectID *uuid.UUID
+	RoundState    *string
 }
 
 // The actions under messages, with what the log says since.
@@ -1030,6 +1049,7 @@ func (q *Queries) ListActionsOfMessages(ctx context.Context, messageIds []uuid.U
 			&i.TaskNumber,
 			&i.TaskTitle,
 			&i.TaskProjectID,
+			&i.RoundState,
 		); err != nil {
 			return nil, err
 		}
@@ -1209,7 +1229,7 @@ func (q *Queries) ListEffectsOfQuestions(ctx context.Context, questionIds []uuid
 }
 
 const listEventsOfTurn = `-- name: ListEventsOfTurn :many
-SELECT e.id, e.kind, e.task_id, e.run_id, e.message_id, e.entry_id, e.project_id, e.release, e.detail, e.turn_id,
+SELECT e.id, e.kind, e.task_id, e.run_id, e.message_id, e.entry_id, e.project_id, e.release, e.detail, e.turn_id, e.opinion_round_id,
        m.body AS message_body, m.corrects_id, u.github_login AS message_login,
        t.number AS task_number, t.title AS task_title
 FROM orchestrator_events e
@@ -1221,21 +1241,22 @@ ORDER BY e.write_order
 `
 
 type ListEventsOfTurnRow struct {
-	ID           uuid.UUID
-	Kind         string
-	TaskID       *uuid.UUID
-	RunID        *uuid.UUID
-	MessageID    *uuid.UUID
-	EntryID      *uuid.UUID
-	ProjectID    *uuid.UUID
-	Release      *string
-	Detail       *string
-	TurnID       *uuid.UUID
-	MessageBody  *string
-	CorrectsID   *uuid.UUID
-	MessageLogin *string
-	TaskNumber   *int64
-	TaskTitle    *string
+	ID             uuid.UUID
+	Kind           string
+	TaskID         *uuid.UUID
+	RunID          *uuid.UUID
+	MessageID      *uuid.UUID
+	EntryID        *uuid.UUID
+	ProjectID      *uuid.UUID
+	Release        *string
+	Detail         *string
+	TurnID         *uuid.UUID
+	OpinionRoundID *uuid.UUID
+	MessageBody    *string
+	CorrectsID     *uuid.UUID
+	MessageLogin   *string
+	TaskNumber     *int64
+	TaskTitle      *string
 }
 
 func (q *Queries) ListEventsOfTurn(ctx context.Context, turnID *uuid.UUID) ([]ListEventsOfTurnRow, error) {
@@ -1258,6 +1279,7 @@ func (q *Queries) ListEventsOfTurn(ctx context.Context, turnID *uuid.UUID) ([]Li
 			&i.Release,
 			&i.Detail,
 			&i.TurnID,
+			&i.OpinionRoundID,
 			&i.MessageBody,
 			&i.CorrectsID,
 			&i.MessageLogin,
@@ -1305,7 +1327,7 @@ func (q *Queries) ListFailedEvents(ctx context.Context) ([]ListFailedEventsRow, 
 }
 
 const listOpenEvents = `-- name: ListOpenEvents :many
-SELECT e.id, e.kind, e.task_id, e.run_id, e.message_id, e.entry_id, e.project_id, e.release, e.detail, e.turn_id,
+SELECT e.id, e.kind, e.task_id, e.run_id, e.message_id, e.entry_id, e.project_id, e.release, e.detail, e.turn_id, e.opinion_round_id,
        m.body AS message_body, m.corrects_id, u.github_login AS message_login,
        t.number AS task_number, t.title AS task_title
 FROM orchestrator_events e
@@ -1318,21 +1340,22 @@ LIMIT $1::int
 `
 
 type ListOpenEventsRow struct {
-	ID           uuid.UUID
-	Kind         string
-	TaskID       *uuid.UUID
-	RunID        *uuid.UUID
-	MessageID    *uuid.UUID
-	EntryID      *uuid.UUID
-	ProjectID    *uuid.UUID
-	Release      *string
-	Detail       *string
-	TurnID       *uuid.UUID
-	MessageBody  *string
-	CorrectsID   *uuid.UUID
-	MessageLogin *string
-	TaskNumber   *int64
-	TaskTitle    *string
+	ID             uuid.UUID
+	Kind           string
+	TaskID         *uuid.UUID
+	RunID          *uuid.UUID
+	MessageID      *uuid.UUID
+	EntryID        *uuid.UUID
+	ProjectID      *uuid.UUID
+	Release        *string
+	Detail         *string
+	TurnID         *uuid.UUID
+	OpinionRoundID *uuid.UUID
+	MessageBody    *string
+	CorrectsID     *uuid.UUID
+	MessageLogin   *string
+	TaskNumber     *int64
+	TaskTitle      *string
 }
 
 func (q *Queries) ListOpenEvents(ctx context.Context, pageSize int32) ([]ListOpenEventsRow, error) {
@@ -1355,6 +1378,7 @@ func (q *Queries) ListOpenEvents(ctx context.Context, pageSize int32) ([]ListOpe
 			&i.Release,
 			&i.Detail,
 			&i.TurnID,
+			&i.OpinionRoundID,
 			&i.MessageBody,
 			&i.CorrectsID,
 			&i.MessageLogin,

@@ -77,9 +77,9 @@ LIMIT 1;
 -- name: InsertOrchestratorEvent :exec
 -- An open event of the same kind and object exists once. A new one wakes a
 -- parked one again.
-INSERT INTO orchestrator_events (kind, task_id, run_id, message_id, entry_id, project_id, release, detail, dedupe, due_at)
+INSERT INTO orchestrator_events (kind, task_id, run_id, message_id, entry_id, project_id, opinion_round_id, release, detail, dedupe, due_at)
 VALUES (@kind, sqlc.narg('task_id'), sqlc.narg('run_id'), sqlc.narg('message_id'), sqlc.narg('entry_id'),
-        sqlc.narg('project_id'), sqlc.narg('release'), sqlc.narg('detail'), @dedupe, @due_at)
+        sqlc.narg('project_id'), sqlc.narg('opinion_round_id'), sqlc.narg('release'), sqlc.narg('detail'), @dedupe, @due_at)
 ON CONFLICT (dedupe) WHERE state = 'open'
 DO UPDATE SET parked = false, detail = EXCLUDED.detail,
     due_at = LEAST(orchestrator_events.due_at, EXCLUDED.due_at), updated_at = now()
@@ -89,7 +89,7 @@ WHERE orchestrator_events.parked;
 SELECT EXISTS (SELECT 1 FROM orchestrator_events WHERE state = 'open' AND NOT parked AND due_at <= @now::timestamptz);
 
 -- name: ListOpenEvents :many
-SELECT e.id, e.kind, e.task_id, e.run_id, e.message_id, e.entry_id, e.project_id, e.release, e.detail, e.turn_id,
+SELECT e.id, e.kind, e.task_id, e.run_id, e.message_id, e.entry_id, e.project_id, e.release, e.detail, e.turn_id, e.opinion_round_id,
        m.body AS message_body, m.corrects_id, u.github_login AS message_login,
        t.number AS task_number, t.title AS task_title
 FROM orchestrator_events e
@@ -101,7 +101,7 @@ ORDER BY e.write_order
 LIMIT @page_size::int;
 
 -- name: ListEventsOfTurn :many
-SELECT e.id, e.kind, e.task_id, e.run_id, e.message_id, e.entry_id, e.project_id, e.release, e.detail, e.turn_id,
+SELECT e.id, e.kind, e.task_id, e.run_id, e.message_id, e.entry_id, e.project_id, e.release, e.detail, e.turn_id, e.opinion_round_id,
        m.body AS message_body, m.corrects_id, u.github_login AS message_login,
        t.number AS task_number, t.title AS task_title
 FROM orchestrator_events e
@@ -247,9 +247,11 @@ UPDATE orchestrator_turn_actions SET state = 'dropped', detail = @detail::text, 
 -- The actions under messages, with what the log says since.
 -- A task that came with accepting a proposal is named by the log only.
 SELECT a.id, a.turn_id, a.position, a.message_id, a.action, a.state, a.detail, a.entry_id, t.id AS task_id,
-       l.state AS entry_state, t.number AS task_number, t.title AS task_title, t.project_id AS task_project_id
+       l.state AS entry_state, t.number AS task_number, t.title AS task_title, t.project_id AS task_project_id,
+       o.state AS round_state
 FROM orchestrator_turn_actions a
 LEFT JOIN orchestrator_log l ON l.id = a.entry_id
+LEFT JOIN opinion_rounds o ON l.operation = 'requestTaskOpinions' AND o.id = (l.result ->> 'round_id')::uuid
 LEFT JOIN tasks t ON t.id = COALESCE(a.task_id, l.task_id)
 WHERE a.message_id = ANY(@message_ids::uuid[])
 ORDER BY a.turn_id, a.position;
@@ -472,6 +474,12 @@ LIMIT 100;
 UPDATE orchestrator_turn_actions SET failures = failures + 1, updated_at = now()
 WHERE id = @id AND state = 'pending'
 RETURNING failures;
+
+-- name: GetRoundReason :one
+-- The reason of the entry of the log that started a round.
+SELECT reason FROM orchestrator_log
+WHERE operation = 'requestTaskOpinions' AND result ->> 'round_id' = @round_id::text
+LIMIT 1;
 
 -- name: ListQuestionTitlesOfRequests :many
 SELECT request_id, question_id, title FROM human_request_questions WHERE request_id = ANY(@request_ids::uuid[]);

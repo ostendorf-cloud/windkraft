@@ -1740,7 +1740,9 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     orchestrator.outside(
       (query.get('session') ?? 'waiting') as NonNullable<Schemas['Orchestrator']['session']>['state'],
     )
-    if (!query.has('empty')) {
+    const discussed = query.get('discuss')
+    if (discussed) chat.discuss(discussed)
+    else if (!query.has('empty')) {
       chat.fill(orchestrator.performed({ id: id(101), number: 1, project_id: project.id, title: longTitle }))
       if (query.has('older')) chat.older()
       if (query.has('long')) chat.long()

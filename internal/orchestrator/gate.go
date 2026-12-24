@@ -3,6 +3,7 @@
 package orchestrator
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -539,7 +540,8 @@ func (g *Gate) Accept(ctx context.Context, id, person uuid.UUID) (gen.Orchestrat
 		}); err != nil {
 			return err
 		}
-		if err := wakeDecided(ctx, tx, id, l.TaskID, "A person accepted the proposal of "+l.Operation+"."); err != nil {
+		// An accepted createTask names its task only now: the turn goes on with it.
+		if err := wakeDecided(ctx, tx, id, cmp.Or(done.taskID, l.TaskID), "A person accepted the proposal of "+l.Operation+"."); err != nil {
 			return err
 		}
 		out, err = g.read(ctx, q, id)

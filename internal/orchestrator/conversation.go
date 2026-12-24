@@ -196,6 +196,10 @@ func (h *Handlers) messageActions(ctx context.Context, q *sqlcgen.Queries, ids [
 			TurnId: r.TurnID, Position: int(r.Position), Operation: a.Operation, Reason: a.Reason,
 			State: actionState(r.State, r.EntryState), Detail: r.Detail,
 		}
+		if r.RoundState != nil {
+			state := gen.OpinionRoundState(*r.RoundState)
+			item.Round = &state
+		}
 		if r.TaskID != nil && r.TaskNumber != nil && r.TaskTitle != nil && r.TaskProjectID != nil {
 			item.Task = &gen.OrchestratorTaskRef{Id: *r.TaskID, Number: int(*r.TaskNumber), Title: *r.TaskTitle, ProjectId: *r.TaskProjectID}
 		}

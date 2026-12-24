@@ -89,7 +89,8 @@ type OpinionObserver interface {
 }
 
 // strongJob tells whether a job is written by the strong model: the summary and
-// the recommendation. It runs on default_run and belongs to no model.
+// the recommendation. It runs on the choice of the strong model of the
+// orchestrator, else on default_run, and belongs to none of the asked models.
 func strongJob(kind string) bool {
 	return kind == brief.OpinionKindSummary || kind == brief.OpinionKindRecommendation
 }
@@ -236,12 +237,16 @@ func (s *Service) endApprovalRound(ctx context.Context, tx *Tx, taskID uuid.UUID
 }
 
 // cancelIfRunning cancels a round that was read without a lock: its last run may
-// have ended it since.
+// have ended it since. Nobody took it back, so a turn hears of one that the
+// orchestrator asked for.
 func (s *Service) cancelIfRunning(ctx context.Context, tx *Tx, roundID uuid.UUID) error {
-	if err := s.CancelOpinionRound(ctx, tx, roundID); err != nil && !errors.Is(err, ErrRoundNotRunning) {
+	switch err := s.CancelOpinionRound(ctx, tx, roundID); {
+	case errors.Is(err, ErrRoundNotRunning):
+		return nil
+	case err != nil:
 		return err
 	}
-	return nil
+	return tx.wakeForRound(ctx, roundID)
 }
 
 // ErrRoundNotRunning refuses to cancel a round that ended already.
@@ -250,6 +255,9 @@ var ErrRoundNotRunning = problem.InvalidState("The round is not running")
 // CancelOpinionRound cancels a running round in the transaction of the caller:
 // waiting jobs never start and live runs get a stop after the commit. A report
 // of such a run changes no round any more; its usage is recorded as usual.
+//
+// It wakes no turn of the orchestrator. Taking an action back wakes one itself;
+// cancelIfRunning wakes one for a round that nobody took back.
 func (s *Service) CancelOpinionRound(ctx context.Context, tx *Tx, roundID uuid.UUID) error {
 	q := tx.Queries()
 	// The round first and then the jobs, as every change of a round locks them.
@@ -399,22 +407,45 @@ func (t *tick) placeOpinions(ctx context.Context, q *sqlcgen.Queries) error {
 	if err != nil {
 		return fmt.Errorf("list pending opinion jobs: %w", err)
 	}
+	if len(rows) == 0 {
+		return nil
+	}
+	strong, err := t.strongRun(ctx, q)
+	if err != nil {
+		return err
+	}
 	var errs []error
 	for _, row := range rows {
-		if err := t.placeOpinion(ctx, q, row); err != nil {
+		if err := t.placeOpinion(ctx, q, row, strong); err != nil {
 			errs = append(errs, fmt.Errorf("place opinion job %s: %w", row.OpinionJob.ID, err))
 		}
 	}
 	return errors.Join(errs...)
 }
 
-func (t *tick) placeOpinion(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.ListPendingOpinionJobsRow) error {
+// strongRun is what writes the summary and the recommendation: the setting of
+// the strong model of the orchestrator, whatever its mode, else default_run.
+func (t *tick) strongRun(ctx context.Context, q *sqlcgen.Queries) (*gen.RunChoice, error) {
+	set, err := q.GetOrchestratorTurnSettings(ctx)
+	if err != nil && !db.IsNoRows(err) {
+		return nil, fmt.Errorf("read the orchestrator: %w", err)
+	}
+	choice, err := workflow.ChoiceFromJSON(set.DecideRun)
+	if err != nil || choice != nil {
+		return choice, err
+	}
+	return t.defaultRun, nil
+}
+
+func (t *tick) placeOpinion(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.ListPendingOpinionJobsRow, strong *gen.RunChoice) error {
 	job := row.OpinionJob
 	choice, err := workflow.ChoiceFromJSON(job.Choice)
 	if err != nil {
 		return err
 	}
-	if choice == nil {
+	if strongJob(job.Kind) {
+		choice = strong
+	} else if choice == nil {
 		choice = t.defaultRun
 	}
 	var choices []gen.RunChoice
@@ -743,7 +774,24 @@ func (s *Service) finishRound(ctx context.Context, tx *Tx, round sqlcgen.Opinion
 	if obs, ok := s.observer.(OpinionObserver); ok {
 		tx.After(func(context.Context) { obs.OpinionRoundFinished(state) })
 	}
-	return nil
+	if state == roundCanceled {
+		return nil
+	}
+	return tx.wakeForRound(ctx, round.ID)
+}
+
+// wakeForRound wakes a turn about an ended round the orchestrator asked for, so
+// that it answers in the conversation. A round of a person or of the server
+// stays quiet there.
+func (t *Tx) wakeForRound(ctx context.Context, roundID uuid.UUID) error {
+	round, err := t.q.GetOpinionRound(ctx, roundID)
+	if err != nil {
+		return fmt.Errorf("load round: %w", err)
+	}
+	if !round.ByOrchestrator {
+		return nil
+	}
+	return t.WakeOrchestrator(ctx, WakeEvent{Kind: WakeRoundEnded, TaskID: &round.TaskID, RoundID: &roundID})
 }
 
 // startOpinion starts the run of a pending job: it builds the brief, creates the
