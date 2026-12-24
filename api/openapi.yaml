@@ -1883,6 +1883,10 @@ paths:
       description: |
         Returns the rounds in which several models gave their view on the task, newest first. A read token of a
         run does not reach this route: the models of a round must not read each other.
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
       parameters:
         - { $ref: "#/components/parameters/Limit" }
         - { $ref: "#/components/parameters/Cursor" }
@@ -1906,6 +1910,15 @@ paths:
         `models` names the models of this round. Without it the setting `opinion_runs` is used, and when that
         is empty too the answer is `validation_failed` with `models` `required`. Answers `conflict` while a
         round of the task runs.
+
+        The authority `opinions` of the orchestrator decides what its request does: with `ask`, the default,
+        it becomes a proposal that holds the models it would ask.
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
+      parameters:
+        - { $ref: "#/components/parameters/OrchestratorReason" }
       requestBody:
         description: The models of this round.
         required: false
@@ -1918,6 +1931,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/OpinionRound" }
+        "202": { $ref: "#/components/responses/OrchestratorProposed" }
         default: { $ref: "#/components/responses/Problem" }
   /tasks/{task_id}/respond:
     parameters:
@@ -4327,9 +4341,10 @@ components:
         skips. `plan`: approve or reject at every other approval. `answers`: answer questions. `pass_on`:
         pass an item to a person. `hold`: hold a waiting item and end a hold. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
         stop a run. `step_settings`: time limit and account of an agent step. `limits`: raise or remove
-        a limit of a task or a budget. `confirm_action`: confirm a step a person has to act on.
-      enum: [tasks, triage, plan, answers, pass_on, hold, cancel, runs, step_settings, limits, confirm_action]
-      x-enum-varnames: [KeyTasks, KeyTriage, KeyPlan, KeyAnswers, KeyPassOn, KeyHold, KeyCancel, KeyRuns, KeyStepSettings, KeyLimits, KeyConfirmAction]
+        a limit of a task or a budget. `confirm_action`: confirm a step a person has to act on. `opinions`:
+        ask several models for their view on a task.
+      enum: [tasks, triage, plan, answers, pass_on, hold, cancel, runs, opinions, step_settings, limits, confirm_action]
+      x-enum-varnames: [KeyTasks, KeyTriage, KeyPlan, KeyAnswers, KeyPassOn, KeyHold, KeyCancel, KeyRuns, KeyOpinions, KeyStepSettings, KeyLimits, KeyConfirmAction]
     OrchestratorAuthorityMode:
       type: string
       description: "`alone`: it acts. `ask`: it proposes and a person accepts. `never`: refused."
@@ -4427,9 +4442,10 @@ components:
             Why not. `not_done`: the entry is not done. `no_way_back`: an action of this kind stays.
             `task_finished`: the task is done or canceled. `task_in_backlog`: start the task first.
             `merged`: the pull request was merged since. `step_not_agent`: the step to go back to is
-            no agent step. `hold_ended`: the hold of the action ended already.
-          enum: [not_done, no_way_back, task_finished, task_in_backlog, merged, step_not_agent, hold_ended]
-          x-enum-varnames: [TakeBackNotDone, TakeBackNoWayBack, TakeBackTaskFinished, TakeBackTaskInBacklog, TakeBackMerged, TakeBackStepNotAgent, TakeBackHoldEnded]
+            no agent step. `hold_ended`: the hold of the action ended already. `round_finished`: the round of
+            opinions ended.
+          enum: [not_done, no_way_back, task_finished, task_in_backlog, merged, step_not_agent, hold_ended, round_finished]
+          x-enum-varnames: [TakeBackNotDone, TakeBackNoWayBack, TakeBackTaskFinished, TakeBackTaskInBacklog, TakeBackMerged, TakeBackStepNotAgent, TakeBackHoldEnded, TakeBackRoundFinished]
         comment_required: { type: boolean }
         confirm_required: { type: boolean, description: A run of the task has started. }
     OrchestratorTaskRef:
@@ -6666,8 +6682,10 @@ components:
         text: { type: string, minLength: 1, maxLength: 4000, description: "The text added to the chat of a `continue`." }
     OpinionRoundState:
       type: string
-      description: "`running`, `done` or `failed`. A round fails with fewer than 2 answers or without a summary."
-      enum: [running, done, failed]
+      description: |
+        `running`, `done`, `failed` or `canceled`. A round fails with fewer than 2 answers or without a summary.
+        It is canceled when a person takes back the action of the orchestrator that started it.
+      enum: [running, done, failed, canceled]
     OpinionStage:
       type: string
       description: |
@@ -6679,8 +6697,8 @@ components:
       type: string
       description: |
         The state of one run of a round. `pending`: it waits for a runner. `left_out`: the round goes on
-        without it, `left_out` says why.
-      enum: [pending, running, succeeded, failed, left_out]
+        without it, `left_out` says why. `canceled`: the round was canceled before the run ended.
+      enum: [pending, running, succeeded, failed, left_out, canceled]
     OpinionLeftOut:
       type: string
       description: |
@@ -6774,13 +6792,18 @@ components:
         cost_usd: { type: number, format: double, nullable: true }
     OpinionRound:
       type: object
-      required: [id, task_id, state, stage, requested_by, disputed, agreed, recommendation, decision, opinions, summary_runs, cost_usd, failure_detail, created_at, finished_at]
+      required: [id, task_id, state, stage, requested_by, by_orchestrator, disputed, agreed, recommendation, decision, opinions, summary_runs, cost_usd, failure_detail, created_at, finished_at]
       properties:
         id: { type: string, format: uuid }
         task_id: { type: string, format: uuid }
         state: { $ref: "#/components/schemas/OpinionRoundState" }
         stage: { $ref: "#/components/schemas/OpinionStage" }
-        requested_by: { $ref: "#/components/schemas/User" }
+        requested_by:
+          allOf:
+            - { $ref: "#/components/schemas/User" }
+          nullable: true
+          description: "The person who asked. `null`: no person, `by_orchestrator` says who."
+        by_orchestrator: { type: boolean, description: The orchestrator asked for the round. }
         disputed:
           type: array
           description: Empty before the summary.

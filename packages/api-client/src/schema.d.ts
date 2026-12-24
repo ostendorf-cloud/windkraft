@@ -1366,6 +1366,9 @@ export interface paths {
          *     `models` names the models of this round. Without it the setting `opinion_runs` is used, and when that
          *     is empty too the answer is `validation_failed` with `models` `required`. Answers `conflict` while a
          *     round of the task runs.
+         *
+         *     The authority `opinions` of the orchestrator decides what its request does: with `ask`, the default,
+         *     it becomes a proposal that holds the models it would ask.
          */
         post: operations["requestTaskOpinions"];
         delete?: never;
@@ -3256,10 +3259,11 @@ export interface components {
          *     skips. `plan`: approve or reject at every other approval. `answers`: answer questions. `pass_on`:
          *     pass an item to a person. `hold`: hold a waiting item and end a hold. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
          *     stop a run. `step_settings`: time limit and account of an agent step. `limits`: raise or remove
-         *     a limit of a task or a budget. `confirm_action`: confirm a step a person has to act on.
+         *     a limit of a task or a budget. `confirm_action`: confirm a step a person has to act on. `opinions`:
+         *     ask several models for their view on a task.
          * @enum {string}
          */
-        OrchestratorKey: "tasks" | "triage" | "plan" | "answers" | "pass_on" | "hold" | "cancel" | "runs" | "step_settings" | "limits" | "confirm_action";
+        OrchestratorKey: "tasks" | "triage" | "plan" | "answers" | "pass_on" | "hold" | "cancel" | "runs" | "opinions" | "step_settings" | "limits" | "confirm_action";
         /**
          * @description `alone`: it acts. `ask`: it proposes and a person accepts. `never`: refused.
          * @enum {string}
@@ -3331,10 +3335,11 @@ export interface components {
              * @description Why not. `not_done`: the entry is not done. `no_way_back`: an action of this kind stays.
              *     `task_finished`: the task is done or canceled. `task_in_backlog`: start the task first.
              *     `merged`: the pull request was merged since. `step_not_agent`: the step to go back to is
-             *     no agent step. `hold_ended`: the hold of the action ended already.
+             *     no agent step. `hold_ended`: the hold of the action ended already. `round_finished`: the round of
+             *     opinions ended.
              * @enum {string|null}
              */
-            reason: "not_done" | "no_way_back" | "task_finished" | "task_in_backlog" | "merged" | "step_not_agent" | "hold_ended" | null;
+            reason: "not_done" | "no_way_back" | "task_finished" | "task_in_backlog" | "merged" | "step_not_agent" | "hold_ended" | "round_finished" | null;
             comment_required: boolean;
             /** @description A run of the task has started. */
             confirm_required: boolean;
@@ -5173,10 +5178,11 @@ export interface components {
             text?: string;
         };
         /**
-         * @description `running`, `done` or `failed`. A round fails with fewer than 2 answers or without a summary.
+         * @description `running`, `done`, `failed` or `canceled`. A round fails with fewer than 2 answers or without a summary.
+         *     It is canceled when a person takes back the action of the orchestrator that started it.
          * @enum {string}
          */
-        OpinionRoundState: "running" | "done" | "failed";
+        OpinionRoundState: "running" | "done" | "failed" | "canceled";
         /**
          * @description `opinions`: every model answers alone. `summary`: one run sums the answers up. `reactions`: every model
          *     that answered reacts to the disputed points. `recommendation`: one run writes the recommendation again.
@@ -5186,10 +5192,10 @@ export interface components {
         OpinionStage: "opinions" | "summary" | "reactions" | "recommendation";
         /**
          * @description The state of one run of a round. `pending`: it waits for a runner. `left_out`: the round goes on
-         *     without it, `left_out` says why.
+         *     without it, `left_out` says why. `canceled`: the round was canceled before the run ended.
          * @enum {string}
          */
-        OpinionRunState: "pending" | "running" | "succeeded" | "failed" | "left_out";
+        OpinionRunState: "pending" | "running" | "succeeded" | "failed" | "left_out" | "canceled";
         /**
          * @description Why a model has no run. `limit`: its accounts are at a limit, spent their budget or are below their
          *     reserve. `no_account`: no runner of the project has an account that may run it. `no_runner`: it
@@ -5270,7 +5276,10 @@ export interface components {
             task_id: string;
             state: components["schemas"]["OpinionRoundState"];
             stage: components["schemas"]["OpinionStage"];
-            requested_by: components["schemas"]["User"];
+            /** @description The person who asked. `null`: no person, `by_orchestrator` says who. */
+            requested_by: components["schemas"]["User"] | null;
+            /** @description The orchestrator asked for the round. */
+            by_orchestrator: boolean;
             /** @description Empty before the summary. */
             disputed: components["schemas"]["OpinionDisputedPoint"][];
             /**
@@ -9825,7 +9834,14 @@ export interface operations {
     requestTaskOpinions: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+                 *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+                 * @example The plan covers every point of the task.
+                 */
+                "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
+            };
             path: {
                 task_id: components["parameters"]["TaskId"];
             };
@@ -9847,6 +9863,7 @@ export interface operations {
                     "application/json": components["schemas"]["OpinionRound"];
                 };
             };
+            202: components["responses"]["OrchestratorProposed"];
             default: components["responses"]["Problem"];
         };
     };

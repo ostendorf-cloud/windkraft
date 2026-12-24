@@ -153,3 +153,10 @@ UPDATE orchestrator SET failed_turns = @failed_turns, updated_at = now() WHERE s
 UPDATE orchestrator
 SET not_reacting_cause = sqlc.narg('cause')::text, not_reacting_since = sqlc.narg('since')::timestamptz, updated_at = now()
 WHERE singleton;
+
+-- The open proposals of one operation, locked for a change of their request.
+-- name: LockOpenProposalsOf :many
+SELECT * FROM orchestrator_log WHERE state = 'proposed' AND operation = @operation ORDER BY id FOR UPDATE;
+
+-- name: SetOrchestratorEntryRequest :exec
+UPDATE orchestrator_log SET request = @request, dedupe = @dedupe, updated_at = now() WHERE id = @id;

@@ -2737,7 +2737,8 @@
       "step_settings": "Zeitlimit und Konto eines Schritts ändern",
       "limits": "Limits und Budgets erhöhen oder entfernen",
       "confirm_action": "Bestätigen, dass eine Handlung von dir erledigt ist",
-      "hold": "Wartende Einträge zurückstellen"
+      "hold": "Wartende Einträge zurückstellen",
+      "opinions": "Mehrere Modelle nach ihrer Sicht fragen"
     },
     "authority": {
       "alone": "Allein",
@@ -2759,7 +2760,8 @@
       "task_in_backlog": "Die Aufgabe liegt im Backlog. Starte sie zuerst und nimm die Handlung dann zurück.",
       "merged": "Die Arbeit ist gemergt, deshalb bleibt die Handlung bestehen.",
       "step_not_agent": "Der Workflow hat keinen Agentenschritt, zu dem die Aufgabe zurück kann.",
-      "hold_ended": "Die Zurückstellung ist beendet, es gibt nichts zurückzunehmen."
+      "hold_ended": "Die Zurückstellung ist beendet, es gibt nichts zurückzunehmen.",
+      "round_finished": "Die Runde ist beendet und ihre Kosten sind angefallen, deshalb bleibt die Handlung bestehen."
     },
     "operation": {
       "createTask": "Aufgabe anlegen",
@@ -2778,7 +2780,8 @@
       "replaceBudgets": "Budgets ändern",
       "holdTask": "Aufgabe zurückstellen",
       "endTaskHold": "Zurückstellung beenden",
-      "setTaskLevel": "Festlegen, wie dringend ein Eintrag ist"
+      "setTaskLevel": "Festlegen, wie dringend ein Eintrag ist",
+      "requestTaskOpinions": "Mehrere Modelle fragen"
     },
     "field": {
       "title": "Titel",
@@ -2803,7 +2806,9 @@
       "account": "Konto",
       "other": "Feld",
       "until_task_id": "Bis diese Aufgabe erledigt ist",
-      "level": "Benachrichtigung"
+      "level": "Benachrichtigung",
+      "model": "Modell",
+      "max_runs": "Läufe höchstens"
     },
     "settings": {
       "text": "Wähle, ob eine Sitzung außerhalb von windkraft mit eigenem Token handelt und was sie darf. Jede Handlung wird mit ihrer Begründung protokolliert.",
@@ -2880,7 +2885,8 @@
       "createdTask": "Die angelegte Aufgabe wird abgebrochen.",
       "startedTask": "Ein Lauf der angelegten Aufgabe hat schon begonnen. Der Abbruch der Aufgabe stoppt ihn.",
       "canceledTask": "Im Backlog entsteht eine neue Aufgabe mit demselben Inhalt. Die abgebrochene bleibt abgebrochen.",
-      "values": "Die Werte von vor der Handlung kommen zurück, außer jemand hat sie seitdem geändert."
+      "values": "Die Werte von vor der Handlung kommen zurück, außer jemand hat sie seitdem geändert.",
+      "round": "Die Runde wird abgebrochen. Laufende Läufe stoppen, wartende starten nicht mehr. Der bisherige Verbrauch bleibt erfasst."
     },
     "notReacting": {
       "title": "Der Orchestrator reagiert nicht",
@@ -2946,7 +2952,8 @@
     "state": {
       "running": "Läuft",
       "done": "Fertig",
-      "failed": "Fehlgeschlagen"
+      "failed": "Fehlgeschlagen",
+      "canceled": "Abgebrochen"
     },
     "stage": {
       "opinions": "Die Modelle geben ihre Sicht",
@@ -2959,7 +2966,8 @@
       "running": "Läuft",
       "succeeded": "Geantwortet",
       "failed": "Fehlgeschlagen",
-      "left_out": "Ausgelassen"
+      "left_out": "Ausgelassen",
+      "canceled": "Abgebrochen"
     },
     "reactionRun": "Reaktion",
     "leftOut": {
@@ -2985,6 +2993,7 @@
     "decision": "Du entscheidest",
     "models": "Modelle",
     "session": "Sitzung öffnen",
-    "fullText": "Ganze Meinung"
+    "fullText": "Ganze Meinung",
+    "askedByOrchestrator": "gefragt vom Orchestrator am {time}"
   }
 }

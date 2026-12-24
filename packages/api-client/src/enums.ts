@@ -293,6 +293,7 @@ export const orchestratorKeys = listOf<Schemas['OrchestratorKey']>({
   hold: true,
   cancel: true,
   runs: true,
+  opinions: true,
   step_settings: true,
   limits: true,
   confirm_action: true,
@@ -321,6 +322,7 @@ export const takeBackReasons = listOf<NonNullable<Schemas['OrchestratorTakeBack'
   merged: true,
   step_not_agent: true,
   hold_ended: true,
+  round_finished: true,
 })
 
 /** The names of the events of `watchEvents`. The contract describes them in text only. */

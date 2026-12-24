@@ -1583,6 +1583,7 @@ function route(
         state: 'running',
         stage: 'opinions',
         requested_by: user,
+        by_orchestrator: false,
         opinions: models.map((run, i) => ({
           number: i + 1,
           run,
@@ -1728,6 +1729,11 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   // The orchestrator stops reacting, for `?cause=`.
   if (url.pathname === '/__mock/silent' && method === 'POST') {
     orchestrator.silent(url.searchParams.get('cause') ?? 'no_call')
+    response.writeHead(204).end()
+    return
+  }
+  if (url.pathname === '/__mock/opinion-proposals' && method === 'POST') {
+    orchestrator.opinions()
     response.writeHead(204).end()
     return
   }

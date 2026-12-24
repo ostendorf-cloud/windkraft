@@ -58,7 +58,7 @@ test.describe('orchestrator', () => {
     await createProject(page, project)
 
     await page.goto('/en-US/settings')
-    await page.getByLabel('Mode').selectOption('external')
+    await page.getByLabel('Mode', { exact: true }).selectOption('external')
     await expect(page.getByText('Orchestrator saved').first()).toBeVisible()
     await page.getByLabel('Create and change tasks, comment and set target releases').selectOption('ask')
     await page.getByRole('button', { name: /^(Create|Replace) token$/ }).click()
@@ -108,8 +108,24 @@ test.describe('orchestrator', () => {
 
     // The other tests find the orchestrator as they expect it: off.
     await page.goto('/en-US/settings')
-    await page.getByLabel('Mode').selectOption('off')
+    await page.getByLabel('Mode', { exact: true }).selectOption('off')
     await expect(page.getByText('Orchestrator saved').first()).toBeVisible()
+  })
+
+  test('a person sets whether the orchestrator may ask several models', async ({ page }) => {
+    await page.goto('/en-US/settings')
+    const opinions = page.getByLabel('Ask several models for their view')
+    await expect(opinions).toHaveValue('ask')
+    await opinions.selectOption('never')
+    await expect(page.getByText('Orchestrator saved').first()).toBeVisible()
+    await page.reload()
+    await expect(opinions).toHaveValue('never')
+
+    // The other tests find the key as it was.
+    await opinions.selectOption('ask')
+    await expect(opinions).toHaveValue('ask')
+    await page.reload()
+    await expect(opinions).toHaveValue('ask')
   })
 
   test('a plan approval waits with the orchestrator until the key asks first', async ({ page }) => {
@@ -117,7 +133,7 @@ test.describe('orchestrator', () => {
     const title = unique('Approve the import plan')
     await createProject(page, project)
     await page.goto('/en-US/settings')
-    await page.getByLabel('Mode').selectOption('external')
+    await page.getByLabel('Mode', { exact: true }).selectOption('external')
     await expect(page.getByText('Orchestrator saved').first()).toBeVisible()
     const plan = page.getByLabel('Approve plans and send them back')
     await plan.selectOption('alone')
@@ -155,7 +171,7 @@ test.describe('orchestrator', () => {
     await page.goto('/en-US/settings')
     await plan.selectOption('alone')
     await expect(plan).toHaveValue('alone')
-    await page.getByLabel('Mode').selectOption('off')
+    await page.getByLabel('Mode', { exact: true }).selectOption('off')
     await expect(page.getByText('Orchestrator saved').first()).toBeVisible()
   })
 
@@ -164,7 +180,7 @@ test.describe('orchestrator', () => {
     const title = unique('Approve the export plan')
     await createProject(page, project)
     await page.goto('/en-US/settings')
-    await page.getByLabel('Mode').selectOption('external')
+    await page.getByLabel('Mode', { exact: true }).selectOption('external')
     await expect(page.getByText('Orchestrator saved').first()).toBeVisible()
     await page.getByRole('button', { name: /^(Create|Replace) token$/ }).click()
     const confirm = page.getByRole('alertdialog')
@@ -212,7 +228,7 @@ test.describe('orchestrator', () => {
 
     // The other tests find the orchestrator as they expect it: off.
     await page.goto('/en-US/settings')
-    await page.getByLabel('Mode').selectOption('off')
+    await page.getByLabel('Mode', { exact: true }).selectOption('off')
     await expect(page.getByText('Orchestrator saved').first()).toBeVisible()
   })
 })

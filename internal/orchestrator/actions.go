@@ -18,6 +18,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
+	"github.com/ostendorf-cloud/windkraft/internal/opinion"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
 	"github.com/ostendorf-cloud/windkraft/internal/task"
 	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
@@ -41,6 +42,7 @@ const (
 	opRebindTask       = "rebindTask"
 	opStartTaskAnyway  = "startTaskAnyway"
 	opStopRun          = "stopRun"
+	opRequestOpinions  = "requestTaskOpinions"
 	opReplaceWorkflow  = "replaceWorkflow"
 	opReplaceBudgets   = "replaceBudgets"
 )
@@ -52,7 +54,10 @@ type plan struct {
 	taskID *uuid.UUID
 	// before holds the values from before, for the way back and for the person
 	// who reads a proposal.
-	before  any
+	before any
+	// request replaces the body of the action in the log, when the plan
+	// completed it. Accepting then performs what the person saw.
+	request any
 	perform func(ctx context.Context, tx *engine.Tx, actor engine.Actor) (performed, error)
 }
 
@@ -105,6 +110,7 @@ func init() { //nolint:gochecknoinits // Breaks an initialization cycle; no side
 		opRebindTask:       {decodeAs[gen.TaskRebind], (*Gate).planTask},
 		opStartTaskAnyway:  {noBody, (*Gate).planTask},
 		opStopRun:          {noBody, (*Gate).planStop},
+		opRequestOpinions:  {decodeAs[gen.OpinionRoundRequest], (*Gate).planOpinions},
 		opReplaceWorkflow:  {decodeAs[gen.WorkflowReplace], (*Gate).planWorkflow},
 		opReplaceBudgets:   {decodeAs[[]gen.BudgetUpdate], (*Gate).planBudgets},
 	}
@@ -633,6 +639,42 @@ func (g *Gate) planStop(ctx context.Context, tx *engine.Tx, a Action) (plan, err
 		return performed{status: http.StatusOK, send: send, read: func(ctx context.Context) (any, error) {
 			return g.runs.Run(ctx, runID)
 		}}, nil
+	}}, nil
+}
+
+// roundResult is what the log keeps of a started round.
+type roundResult struct {
+	RoundID uuid.UUID `json:"round_id"`
+}
+
+// planOpinions plans a round of opinions. Without models it takes those of the
+// setting now, and the log keeps them: a person accepts what they saw.
+func (g *Gate) planOpinions(ctx context.Context, tx *engine.Tx, a Action) (plan, error) {
+	// The body is optional.
+	body, _ := a.Body.(gen.OpinionRoundRequest)
+	q := tx.Queries()
+	if err := lockAccounts(ctx, q); err != nil {
+		return plan{}, err
+	}
+	row, err := lockTask(ctx, q, a.TaskID)
+	if err != nil {
+		return plan{}, err
+	}
+	models, err := opinion.Models(ctx, q, body.Models)
+	if err != nil {
+		return plan{}, err
+	}
+	request := gen.OpinionRoundRequest{Models: &models}
+	return plan{key: gen.KeyOpinions, taskID: &row.ID, request: request, perform: func(ctx context.Context, tx *engine.Tx, actor engine.Actor) (performed, error) {
+		id, err := g.svc.StartOpinionRound(ctx, tx, row.ID, models, actor)
+		if err != nil {
+			return performed{}, err
+		}
+		round, err := opinion.Newest(ctx, tx.Queries(), row.ID, id)
+		if err != nil {
+			return performed{}, err
+		}
+		return performed{status: http.StatusCreated, body: round, result: roundResult{RoundID: id}}, nil
 	}}, nil
 }
 

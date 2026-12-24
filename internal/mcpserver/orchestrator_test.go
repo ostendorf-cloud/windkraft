@@ -81,12 +81,15 @@ func TestTheReasonAndAProposal(t *testing.T) {
 		t.Error("the end of a hold needs a log reason")
 	}
 	call("task_end_hold", map[string]any{"ref": ref, "log_reason": "Released."})
+	if text, failed := call("task_ask_models", map[string]any{"ref": ref, "log_reason": "Two views help."}); failed || !strings.Contains(text, "waits_for_a_person") {
+		t.Errorf("a round: %v %s", failed, text)
+	}
 	mu.Lock()
 	defer mu.Unlock()
 	if !strings.Contains(bodies[3], `"until_task_id":"`+ref+`"`) {
 		t.Errorf("hold body = %q", bodies[3])
 	}
-	if want := []string{"Überholt.", "Decide the scope.", "Filed twice.", "Waits for the release.", "Released."}; !slices.Equal(reasons, want) {
+	if want := []string{"Überholt.", "Decide the scope.", "Filed twice.", "Waits for the release.", "Released.", "Two views help."}; !slices.Equal(reasons, want) {
 		t.Fatalf("log reasons = %q", reasons)
 	}
 	if !strings.Contains(bodies[1], `"reason":"Decide\nthe scope."`) || !strings.Contains(bodies[2], `"reason":"duplicate"`) {

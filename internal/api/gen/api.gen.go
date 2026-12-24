@@ -1146,14 +1146,17 @@ func (e OpinionResultOutcome) Valid() bool {
 
 // Defines values for OpinionRoundState.
 const (
-	OpinionRoundStateDone    OpinionRoundState = "done"
-	OpinionRoundStateFailed  OpinionRoundState = "failed"
-	OpinionRoundStateRunning OpinionRoundState = "running"
+	OpinionRoundStateCanceled OpinionRoundState = "canceled"
+	OpinionRoundStateDone     OpinionRoundState = "done"
+	OpinionRoundStateFailed   OpinionRoundState = "failed"
+	OpinionRoundStateRunning  OpinionRoundState = "running"
 )
 
 // Valid indicates whether the value is a known member of the OpinionRoundState enum.
 func (e OpinionRoundState) Valid() bool {
 	switch e {
+	case OpinionRoundStateCanceled:
+		return true
 	case OpinionRoundStateDone:
 		return true
 	case OpinionRoundStateFailed:
@@ -1167,6 +1170,7 @@ func (e OpinionRoundState) Valid() bool {
 
 // Defines values for OpinionRunState.
 const (
+	OpinionRunStateCanceled  OpinionRunState = "canceled"
 	OpinionRunStateFailed    OpinionRunState = "failed"
 	OpinionRunStateLeftOut   OpinionRunState = "left_out"
 	OpinionRunStatePending   OpinionRunState = "pending"
@@ -1177,6 +1181,8 @@ const (
 // Valid indicates whether the value is a known member of the OpinionRunState enum.
 func (e OpinionRunState) Valid() bool {
 	switch e {
+	case OpinionRunStateCanceled:
+		return true
 	case OpinionRunStateFailed:
 		return true
 	case OpinionRunStateLeftOut:
@@ -1310,6 +1316,7 @@ const (
 	KeyConfirmAction OrchestratorKey = "confirm_action"
 	KeyHold          OrchestratorKey = "hold"
 	KeyLimits        OrchestratorKey = "limits"
+	KeyOpinions      OrchestratorKey = "opinions"
 	KeyPassOn        OrchestratorKey = "pass_on"
 	KeyPlan          OrchestratorKey = "plan"
 	KeyRuns          OrchestratorKey = "runs"
@@ -1330,6 +1337,8 @@ func (e OrchestratorKey) Valid() bool {
 	case KeyHold:
 		return true
 	case KeyLimits:
+		return true
+	case KeyOpinions:
 		return true
 	case KeyPassOn:
 		return true
@@ -1414,6 +1423,7 @@ const (
 	TakeBackMerged        OrchestratorTakeBackReason = "merged"
 	TakeBackNoWayBack     OrchestratorTakeBackReason = "no_way_back"
 	TakeBackNotDone       OrchestratorTakeBackReason = "not_done"
+	TakeBackRoundFinished OrchestratorTakeBackReason = "round_finished"
 	TakeBackStepNotAgent  OrchestratorTakeBackReason = "step_not_agent"
 	TakeBackTaskFinished  OrchestratorTakeBackReason = "task_finished"
 	TakeBackTaskInBacklog OrchestratorTakeBackReason = "task_in_backlog"
@@ -1429,6 +1439,8 @@ func (e OrchestratorTakeBackReason) Valid() bool {
 	case TakeBackNoWayBack:
 		return true
 	case TakeBackNotDone:
+		return true
+	case TakeBackRoundFinished:
 		return true
 	case TakeBackStepNotAgent:
 		return true
@@ -4907,7 +4919,7 @@ type OpinionReactionRun struct {
 	LeftOut *OpinionLeftOut `json:"left_out"`
 
 	// State The state of one run of a round. `pending`: it waits for a runner. `left_out`: the round goes on
-	// without it, `left_out` says why.
+	// without it, `left_out` says why. `canceled`: the round was canceled before the run ended.
 	State OpinionRunState `json:"state"`
 }
 
@@ -4938,6 +4950,9 @@ type OpinionRound struct {
 	// them reacted to with `agree`.
 	Agreed []string `json:"agreed"`
 
+	// ByOrchestrator The orchestrator asked for the round.
+	ByOrchestrator bool `json:"by_orchestrator"`
+
 	// CostUsd The estimated cost of all runs of the round that report one. `null`: none does.
 	CostUsd   *float64  `json:"cost_usd"`
 	CreatedAt time.Time `json:"created_at"`
@@ -4956,14 +4971,17 @@ type OpinionRound struct {
 
 	// Recommendation Markdown written by an agent.
 	Recommendation *string `json:"recommendation"`
-	RequestedBy    User    `json:"requested_by"`
+
+	// RequestedBy The person who asked. `null`: no person, `by_orchestrator` says who.
+	RequestedBy *User `json:"requested_by"`
 
 	// Stage `opinions`: every model answers alone. `summary`: one run sums the answers up. `reactions`: every model
 	// that answered reacts to the disputed points. `recommendation`: one run writes the recommendation again.
 	// A finished round keeps the last stage it reached.
 	Stage OpinionStage `json:"stage"`
 
-	// State `running`, `done` or `failed`. A round fails with fewer than 2 answers or without a summary.
+	// State `running`, `done`, `failed` or `canceled`. A round fails with fewer than 2 answers or without a summary.
+	// It is canceled when a person takes back the action of the orchestrator that started it.
 	State       OpinionRoundState  `json:"state"`
 	SummaryRuns []OpinionStrongRun `json:"summary_runs"`
 	TaskId      openapi_types.UUID `json:"task_id"`
@@ -4981,11 +4999,12 @@ type OpinionRoundRequest struct {
 	Models *[]RunChoice `json:"models,omitempty"`
 }
 
-// OpinionRoundState `running`, `done` or `failed`. A round fails with fewer than 2 answers or without a summary.
+// OpinionRoundState `running`, `done`, `failed` or `canceled`. A round fails with fewer than 2 answers or without a summary.
+// It is canceled when a person takes back the action of the orchestrator that started it.
 type OpinionRoundState string
 
 // OpinionRunState The state of one run of a round. `pending`: it waits for a runner. `left_out`: the round goes on
-// without it, `left_out` says why.
+// without it, `left_out` says why. `canceled`: the round was canceled before the run ended.
 type OpinionRunState string
 
 // OpinionStage `opinions`: every model answers alone. `summary`: one run sums the answers up. `reactions`: every model
@@ -5002,7 +5021,7 @@ type OpinionStrongRun struct {
 	SessionId *openapi_types.UUID  `json:"session_id"`
 
 	// State The state of one run of a round. `pending`: it waits for a runner. `left_out`: the round goes on
-	// without it, `left_out` says why.
+	// without it, `left_out` says why. `canceled`: the round was canceled before the run ended.
 	State OpinionRunState `json:"state"`
 }
 
@@ -5071,7 +5090,8 @@ type OrchestratorAuthority struct {
 	// skips. `plan`: approve or reject at every other approval. `answers`: answer questions. `pass_on`:
 	// pass an item to a person. `hold`: hold a waiting item and end a hold. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
 	// stop a run. `step_settings`: time limit and account of an agent step. `limits`: raise or remove
-	// a limit of a task or a budget. `confirm_action`: confirm a step a person has to act on.
+	// a limit of a task or a budget. `confirm_action`: confirm a step a person has to act on. `opinions`:
+	// ask several models for their view on a task.
 	Key OrchestratorKey `json:"key"`
 
 	// Mode `alone`: it acts. `ask`: it proposes and a person accepts. `never`: refused.
@@ -5094,7 +5114,8 @@ type OrchestratorEntryState string
 // skips. `plan`: approve or reject at every other approval. `answers`: answer questions. `pass_on`:
 // pass an item to a person. `hold`: hold a waiting item and end a hold. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
 // stop a run. `step_settings`: time limit and account of an agent step. `limits`: raise or remove
-// a limit of a task or a budget. `confirm_action`: confirm a step a person has to act on.
+// a limit of a task or a budget. `confirm_action`: confirm a step a person has to act on. `opinions`:
+// ask several models for their view on a task.
 type OrchestratorKey string
 
 // OrchestratorLogEntry defines model for OrchestratorLogEntry.
@@ -5120,7 +5141,8 @@ type OrchestratorLogEntry struct {
 	// skips. `plan`: approve or reject at every other approval. `answers`: answer questions. `pass_on`:
 	// pass an item to a person. `hold`: hold a waiting item and end a hold. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
 	// stop a run. `step_settings`: time limit and account of an agent step. `limits`: raise or remove
-	// a limit of a task or a budget. `confirm_action`: confirm a step a person has to act on.
+	// a limit of a task or a budget. `confirm_action`: confirm a step a person has to act on. `opinions`:
+	// ask several models for their view on a task.
 	Key OrchestratorKey `json:"key"`
 
 	// Names The name of each task, project, runner and workflow that `workflow_id`, `request` or
@@ -5185,14 +5207,16 @@ type OrchestratorTakeBack struct {
 	// Reason Why not. `not_done`: the entry is not done. `no_way_back`: an action of this kind stays.
 	// `task_finished`: the task is done or canceled. `task_in_backlog`: start the task first.
 	// `merged`: the pull request was merged since. `step_not_agent`: the step to go back to is
-	// no agent step. `hold_ended`: the hold of the action ended already.
+	// no agent step. `hold_ended`: the hold of the action ended already. `round_finished`: the round of
+	// opinions ended.
 	Reason *OrchestratorTakeBackReason `json:"reason"`
 }
 
 // OrchestratorTakeBackReason Why not. `not_done`: the entry is not done. `no_way_back`: an action of this kind stays.
 // `task_finished`: the task is done or canceled. `task_in_backlog`: start the task first.
 // `merged`: the pull request was merged since. `step_not_agent`: the step to go back to is
-// no agent step. `hold_ended`: the hold of the action ended already.
+// no agent step. `hold_ended`: the hold of the action ended already. `round_finished`: the round of
+// opinions ended.
 type OrchestratorTakeBackReason string
 
 // OrchestratorTakeBackRequest defines model for OrchestratorTakeBackRequest.
@@ -5236,7 +5260,8 @@ type OrchestratorUpdate struct {
 		// skips. `plan`: approve or reject at every other approval. `answers`: answer questions. `pass_on`:
 		// pass an item to a person. `hold`: hold a waiting item and end a hold. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
 		// stop a run. `step_settings`: time limit and account of an agent step. `limits`: raise or remove
-		// a limit of a task or a budget. `confirm_action`: confirm a step a person has to act on.
+		// a limit of a task or a budget. `confirm_action`: confirm a step a person has to act on. `opinions`:
+		// ask several models for their view on a task.
 		Key OrchestratorKey `json:"key"`
 
 		// Mode `alone`: it acts. `ask`: it proposes and a person accepts. `never`: refused.
@@ -9165,6 +9190,13 @@ type ListTaskOpinionsParams struct {
 	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
+// RequestTaskOpinionsParams defines parameters for RequestTaskOpinions.
+type RequestTaskOpinionsParams struct {
+	// WindkraftLogReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+	// orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+	WindkraftLogReason *OrchestratorReason `json:"Windkraft-Log-Reason,omitempty"`
+}
+
 // PassOnTaskParams defines parameters for PassOnTask.
 type PassOnTaskParams struct {
 	// WindkraftLogReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
@@ -9819,7 +9851,7 @@ type ServerInterface interface {
 	ListTaskOpinions(w http.ResponseWriter, r *http.Request, taskId TaskId, params ListTaskOpinionsParams)
 	// RequestTaskOpinions Ask several models for their view on a task
 	// (POST /tasks/{task_id}/opinions)
-	RequestTaskOpinions(w http.ResponseWriter, r *http.Request, taskId TaskId)
+	RequestTaskOpinions(w http.ResponseWriter, r *http.Request, taskId TaskId, params RequestTaskOpinionsParams)
 	// PassOnTask Pass an item of the orchestrator to a person
 	// (POST /tasks/{task_id}/pass-on)
 	PassOnTask(w http.ResponseWriter, r *http.Request, taskId TaskId, params PassOnTaskParams)
@@ -14565,8 +14597,32 @@ func (siw *ServerInterfaceWrapper) RequestTaskOpinions(w http.ResponseWriter, r 
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RequestTaskOpinionsParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Windkraft-Log-Reason" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Log-Reason")]; found {
+		var WindkraftLogReason OrchestratorReason
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Log-Reason", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Log-Reason", valueList[0], &WindkraftLogReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Log-Reason", Err: err})
+			return
+		}
+
+		params.WindkraftLogReason = &WindkraftLogReason
+
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.RequestTaskOpinions(w, r, taskId)
+		siw.Handler.RequestTaskOpinions(w, r, taskId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -21193,6 +21249,7 @@ func (response ListTaskOpinionsdefaultApplicationProblemPlusJSONResponse) VisitL
 
 type RequestTaskOpinionsRequestObject struct {
 	TaskId TaskId `json:"task_id"`
+	Params RequestTaskOpinionsParams
 	Body   *RequestTaskOpinionsJSONRequestBody
 }
 
@@ -21210,6 +21267,22 @@ func (response RequestTaskOpinions201JSONResponse) VisitRequestTaskOpinionsRespo
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RequestTaskOpinions202JSONResponse struct {
+	OrchestratorProposedJSONResponse
+}
+
+func (response RequestTaskOpinions202JSONResponse) VisitRequestTaskOpinionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.OrchestratorProposedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -26409,10 +26482,11 @@ func (sh *strictHandler) ListTaskOpinions(w http.ResponseWriter, r *http.Request
 }
 
 // RequestTaskOpinions operation middleware
-func (sh *strictHandler) RequestTaskOpinions(w http.ResponseWriter, r *http.Request, taskId TaskId) {
+func (sh *strictHandler) RequestTaskOpinions(w http.ResponseWriter, r *http.Request, taskId TaskId, params RequestTaskOpinionsParams) {
 	var request RequestTaskOpinionsRequestObject
 
 	request.TaskId = taskId
+	request.Params = params
 
 	var body RequestTaskOpinionsJSONRequestBody
 	if err := runtime.BindJSONBody(r, &body); err != nil {

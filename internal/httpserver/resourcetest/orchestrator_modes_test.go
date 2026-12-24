@@ -114,6 +114,10 @@ func actingOn(t *testing.T) map[gen.OrchestratorKey]func() acting {
 			w.settle()
 			return send(w.e, token, http.StatusOK, http.MethodPost, "/runs/"+w.e.hub.lastStart(t).RunID.String()+"/stop", nil)
 		},
+		gen.KeyOpinions: func() acting {
+			e := newAskingEnv(t, 1)
+			return send(e.schedEnv, e.token, http.StatusCreated, http.MethodPost, e.path(), models("alpha", "beta"))
+		},
 		gen.KeyStepSettings: func() acting {
 			e, _, token := actingEnv(t)
 			own := e.workflow("own", "build")

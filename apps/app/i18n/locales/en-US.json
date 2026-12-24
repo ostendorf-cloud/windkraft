@@ -2737,7 +2737,8 @@
       "step_settings": "Change the time limit and account of a step",
       "limits": "Raise or remove limits and budgets",
       "confirm_action": "Confirm that an action of yours is done",
-      "hold": "Hold a waiting item"
+      "hold": "Hold a waiting item",
+      "opinions": "Ask several models for their view"
     },
     "authority": {
       "alone": "Alone",
@@ -2759,7 +2760,8 @@
       "task_in_backlog": "The task is in the backlog. Start it first, then take the action back.",
       "merged": "The work is merged, so the action stays.",
       "step_not_agent": "The workflow has no agent step to go back to.",
-      "hold_ended": "The hold has ended, so there is nothing to take back."
+      "hold_ended": "The hold has ended, so there is nothing to take back.",
+      "round_finished": "The round ended and its cost is spent, so the action stays."
     },
     "operation": {
       "createTask": "Create a task",
@@ -2778,7 +2780,8 @@
       "replaceBudgets": "Change budgets",
       "holdTask": "Hold a task",
       "endTaskHold": "End a hold",
-      "setTaskLevel": "Set how urgent an item is"
+      "setTaskLevel": "Set how urgent an item is",
+      "requestTaskOpinions": "Ask several models"
     },
     "field": {
       "title": "Title",
@@ -2803,7 +2806,9 @@
       "account": "Account",
       "other": "Field",
       "until_task_id": "Until this task is done",
-      "level": "Notification"
+      "level": "Notification",
+      "model": "Model",
+      "max_runs": "Runs at most"
     },
     "settings": {
       "text": "Choose whether a session outside of windkraft acts with its own token, and what it may do. Every action is logged with its reason.",
@@ -2880,7 +2885,8 @@
       "createdTask": "The created task is canceled.",
       "startedTask": "A run of the created task started already. Canceling the task stops it.",
       "canceledTask": "A new task with the same content is created in the backlog. The canceled one stays canceled.",
-      "values": "The values from before the action return, unless somebody changed them since."
+      "values": "The values from before the action return, unless somebody changed them since.",
+      "round": "The round is canceled. Running runs stop and waiting ones never start. What was spent stays in the usage."
     },
     "notReacting": {
       "title": "The orchestrator does not react",
@@ -2946,7 +2952,8 @@
     "state": {
       "running": "Running",
       "done": "Done",
-      "failed": "Failed"
+      "failed": "Failed",
+      "canceled": "Canceled"
     },
     "stage": {
       "opinions": "The models are giving their views",
@@ -2959,7 +2966,8 @@
       "running": "Running",
       "succeeded": "Answered",
       "failed": "Failed",
-      "left_out": "Left out"
+      "left_out": "Left out",
+      "canceled": "Canceled"
     },
     "reactionRun": "Reaction",
     "leftOut": {
@@ -2985,6 +2993,7 @@
     "decision": "You decide",
     "models": "Models",
     "session": "Open session",
-    "fullText": "Full opinion"
+    "fullText": "Full opinion",
+    "askedByOrchestrator": "asked by the orchestrator on {time}"
   }
 }

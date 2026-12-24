@@ -80,7 +80,8 @@ func (a *app) tasksAskModels() *cobra.Command {
 		Short: "Ask several models for their view on a task",
 		Long: "Starts a round: every model reads the task and gives its view without seeing the others. One run sums the views up and, when the models disagree, each reacts once and a last run writes the recommendation. A round of n models costs n+1 runs, or 2n+2 with disagreement. The task does not move.\n" +
 			"A --model is key=value pairs divided by commas: provider (required), account, model and thinking. Give 2 to 5, each different. Without --model the models of `windkraft providers opinions` are asked.\n" +
-			"One round runs at a time per task. `windkraft tasks opinions` shows the result.",
+			"One round runs at a time per task. `windkraft tasks opinions` shows the result.\n" +
+			"With the token of the orchestrator give --log-reason. By default the request waits for a person, who sees the models before a run starts.",
 		Example: "  windkraft tasks ask-models 42\n  windkraft tasks ask-models 42 --model provider=claude,model=opus --model provider=codex,thinking=high",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -199,6 +200,17 @@ func usd(v *float64) string {
 	return fmt.Sprintf("about $%.2f", *v)
 }
 
+// askedBy names who asked for a round.
+func askedBy(r gen.OpinionRound) string {
+	switch {
+	case r.ByOrchestrator:
+		return "the orchestrator"
+	case r.RequestedBy != nil:
+		return oneLine(r.RequestedBy.GithubLogin)
+	}
+	return "windkraft"
+}
+
 // printOpinionRound writes a round. Everything a model wrote is stripped of control
 // characters.
 func (a *app) printOpinionRound(r gen.OpinionRound) {
@@ -207,7 +219,7 @@ func (a *app) printOpinionRound(r gen.OpinionRound) {
 	if r.State == gen.OpinionRoundStateRunning {
 		state += ", stage " + string(r.Stage)
 	}
-	_, _ = fmt.Fprintf(w, "Round of %s by %s: %s, %s\n", r.CreatedAt.UTC().Format(time.DateTime), oneLine(r.RequestedBy.GithubLogin), state, usd(r.CostUsd))
+	_, _ = fmt.Fprintf(w, "Round of %s by %s: %s, %s\n", r.CreatedAt.UTC().Format(time.DateTime), askedBy(r), state, usd(r.CostUsd))
 	if r.FailureDetail != nil {
 		_, _ = fmt.Fprintf(w, "%s\n", oneLine(*r.FailureDetail))
 	}

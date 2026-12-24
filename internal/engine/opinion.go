@@ -43,6 +43,9 @@ const (
 	roundRunning = "running"
 	roundDone    = "done"
 	roundFailed  = "failed"
+	// roundCanceled: a person stopped the round. The query CancelOpinionJobs
+	// writes the same state to its jobs.
+	roundCanceled = "canceled"
 
 	stageOpinions       = "opinions"
 	stageSummary        = "summary"
@@ -75,7 +78,7 @@ var opinionSteps = map[string]struct{ key, name string }{
 // OpinionObserver is the part of an Observer that counts the rounds of
 // opinions. An observer that does not implement it counts nothing.
 type OpinionObserver interface {
-	// OpinionRoundFinished is called when a round ended: done or failed.
+	// OpinionRoundFinished is called when a round ended: done, failed or canceled.
 	OpinionRoundFinished(state string)
 }
 
@@ -86,9 +89,10 @@ func strongJob(kind string) bool {
 }
 
 // StartOpinionRound stores a round with one job per model in the transaction of
-// the caller, who checked the choices. It answers a conflict while a round of
-// the task runs. The round, its state and its actions stay apart from the task.
-func (s *Service) StartOpinionRound(ctx context.Context, tx *Tx, taskID uuid.UUID, models []gen.RunChoice, userID uuid.UUID) (uuid.UUID, error) {
+// the caller, who checked the choices. actor is who asked for it. It answers a
+// conflict while a round of the task runs. The round, its state and its actions
+// stay apart from the task.
+func (s *Service) StartOpinionRound(ctx context.Context, tx *Tx, taskID uuid.UUID, models []gen.RunChoice, actor Actor) (uuid.UUID, error) {
 	if len(models) < MinOpinionModels || len(models) > MaxOpinionModels {
 		return uuid.Nil, fmt.Errorf("a round has %d to %d models, not %d", MinOpinionModels, MaxOpinionModels, len(models))
 	}
@@ -125,7 +129,9 @@ func (s *Service) StartOpinionRound(ctx context.Context, tx *Tx, taskID uuid.UUI
 		Number: task.Number, Title: task.Title, RepositoryURL: project.RepositoryUrl, DefaultBranch: project.DefaultBranch,
 		Branch: branch, PullRequestURL: deref(task.PullRequestUrl), Description: task.Description, Comments: commentsOf(rows),
 	}
-	roundID, err := q.InsertOpinionRound(ctx, sqlcgen.InsertOpinionRoundParams{TaskID: taskID, RequestedByUserID: userID, Subject: subject.Text()})
+	roundID, err := q.InsertOpinionRound(ctx, sqlcgen.InsertOpinionRoundParams{
+		TaskID: taskID, RequestedByUserID: actor.UserID, ByOrchestrator: actor.Orchestrator, Subject: subject.Text(),
+	})
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("insert round: %w", err)
 	}
@@ -141,6 +147,93 @@ func (s *Service) StartOpinionRound(ctx context.Context, tx *Tx, taskID uuid.UUI
 	publishOpinion(tx, taskID, task.ProjectID)
 	tx.After(func(context.Context) { s.Wake() })
 	return roundID, nil
+}
+
+// ErrRoundNotRunning refuses to cancel a round that ended already.
+var ErrRoundNotRunning = problem.InvalidState("The round is not running")
+
+// CancelOpinionRound cancels a running round in the transaction of the caller:
+// waiting jobs never start and live runs get a stop after the commit. A report
+// of such a run changes no round any more; its usage is recorded as usual.
+func (s *Service) CancelOpinionRound(ctx context.Context, tx *Tx, roundID uuid.UUID) error {
+	q := tx.Queries()
+	// The round first and then the jobs, as every change of a round locks them.
+	round, err := q.GetOpinionRoundForUpdate(ctx, roundID)
+	if db.IsNoRows(err) {
+		return problem.ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("lock round: %w", err)
+	}
+	if round.State != roundRunning {
+		return ErrRoundNotRunning
+	}
+	jobs, err := q.ListOpinionJobsForUpdate(ctx, roundID)
+	if err != nil {
+		return fmt.Errorf("lock jobs: %w", err)
+	}
+	for _, job := range jobs {
+		if job.State != jobPending && job.State != jobRunning {
+			continue
+		}
+		if err := endOpinionSession(ctx, tx, job); err != nil {
+			return err
+		}
+		if job.State == jobRunning && job.RunID != nil {
+			if err := s.stopAfterCommit(ctx, tx, *job.RunID); err != nil {
+				return err
+			}
+		}
+	}
+	if err := q.CancelOpinionJobs(ctx, roundID); err != nil {
+		return fmt.Errorf("cancel jobs: %w", err)
+	}
+	if err := s.finishRound(ctx, tx, roundID, roundCanceled, ""); err != nil {
+		return err
+	}
+	tx.After(func(context.Context) { s.Wake() })
+	return s.publishRound(ctx, tx, round.TaskID)
+}
+
+// stopAfterCommit sends the stop of a live run once the transaction is done.
+// A runner that is away stops nothing now: the report of the run is ignored.
+func (s *Service) stopAfterCommit(ctx context.Context, tx *Tx, runID uuid.UUID) error {
+	if s.hub == nil {
+		return nil
+	}
+	run, err := tx.Queries().GetRunRunner(ctx, runID)
+	if db.IsNoRows(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("find the runner of the run: %w", err)
+	}
+	if run.State != "starting" && run.State != "running" {
+		return nil
+	}
+	tx.After(func(ctx context.Context) {
+		if err := s.hub.StopRun(ctx, run.RunnerID, run.RunID); err != nil {
+			s.logger.WarnContext(ctx, "stop run", "run_id", run.RunID, "error", err)
+		}
+	})
+	return nil
+}
+
+// endOpinionSession ends the session of a job, when it has a live one.
+func endOpinionSession(ctx context.Context, tx *Tx, job sqlcgen.OpinionJob) error {
+	q := tx.Queries()
+	alive, err := q.GetAliveOpinionSession(ctx, sqlcgen.GetAliveOpinionSessionParams{OpinionJobID: &job.ID, StepKey: opinionSteps[job.Kind].key})
+	if db.IsNoRows(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("load session: %w", err)
+	}
+	if err := q.EndSession(ctx, alive.ID); err != nil {
+		return fmt.Errorf("end session: %w", err)
+	}
+	tx.Publish(events.Event{Kind: events.KindSession, ID: alive.ID})
+	return nil
 }
 
 func (s *Service) insertOpinionJob(ctx context.Context, q *sqlcgen.Queries, roundID uuid.UUID, kind string, number int, choice []byte) error {
@@ -342,16 +435,8 @@ func (s *Service) failRun(ctx context.Context, tx *Tx, round sqlcgen.OpinionRoun
 }
 
 func (s *Service) jobEnded(ctx context.Context, tx *Tx, round sqlcgen.OpinionRound, job sqlcgen.OpinionJob) error {
-	q := tx.Queries()
-	alive, err := q.GetAliveOpinionSession(ctx, sqlcgen.GetAliveOpinionSessionParams{OpinionJobID: &job.ID, StepKey: opinionSteps[job.Kind].key})
-	switch {
-	case err == nil:
-		if err := q.EndSession(ctx, alive.ID); err != nil {
-			return fmt.Errorf("end session: %w", err)
-		}
-		tx.Publish(events.Event{Kind: events.KindSession, ID: alive.ID})
-	case !db.IsNoRows(err):
-		return fmt.Errorf("load session: %w", err)
+	if err := endOpinionSession(ctx, tx, job); err != nil {
+		return err
 	}
 	if err := s.advanceRound(ctx, tx, round); err != nil {
 		return err
@@ -741,12 +826,16 @@ func (s *Service) opinionNotSent(ctx context.Context, runID uuid.UUID, detail st
 		if err := tx.endRun(ctx, sqlcgen.EndRunParams{ID: runID, State: "lost", FailureDetail: &d}); err != nil {
 			return err
 		}
+		// The round before the session, in the order CancelOpinionRound takes them.
+		round, job, live, err := lockOpinionOfRun(ctx, q, runID)
+		if err != nil {
+			return err
+		}
 		if err := q.EndSessionOfRunIfUnstarted(ctx, runID); err != nil {
 			return fmt.Errorf("end session: %w", err)
 		}
-		round, job, live, err := lockOpinionOfRun(ctx, q, runID)
-		if err != nil || !live {
-			return err
+		if !live {
+			return nil
 		}
 		tx.Publish(events.Event{Kind: events.KindRun, ID: runID})
 		return s.requeueOpinion(ctx, tx, round, job, d, 1)

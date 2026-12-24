@@ -12,6 +12,16 @@ import (
 	"github.com/google/uuid"
 )
 
+const cancelOpinionJobs = `-- name: CancelOpinionJobs :exec
+UPDATE opinion_jobs SET state = 'canceled', updated_at = now()
+WHERE round_id = $1 AND state IN ('pending', 'running')
+`
+
+func (q *Queries) CancelOpinionJobs(ctx context.Context, roundID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, cancelOpinionJobs, roundID)
+	return err
+}
+
 const endOpinionJob = `-- name: EndOpinionJob :exec
 UPDATE opinion_jobs
 SET state = $1, left_out = $2, failure_detail = $3, updated_at = now()
@@ -162,7 +172,7 @@ func (q *Queries) GetOpinionJobOfRun(ctx context.Context, runID uuid.UUID) (GetO
 }
 
 const getOpinionRound = `-- name: GetOpinionRound :one
-SELECT id, task_id, requested_by_user_id, state, stage, subject, agreed, disputed, recommendation, decision, failure_detail, finished_at, created_at, updated_at FROM opinion_rounds WHERE id = $1
+SELECT id, task_id, requested_by_user_id, state, stage, subject, agreed, disputed, recommendation, decision, failure_detail, finished_at, created_at, updated_at, by_orchestrator FROM opinion_rounds WHERE id = $1
 `
 
 func (q *Queries) GetOpinionRound(ctx context.Context, id uuid.UUID) (OpinionRound, error) {
@@ -183,12 +193,13 @@ func (q *Queries) GetOpinionRound(ctx context.Context, id uuid.UUID) (OpinionRou
 		&i.FinishedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ByOrchestrator,
 	)
 	return i, err
 }
 
 const getOpinionRoundForUpdate = `-- name: GetOpinionRoundForUpdate :one
-SELECT id, task_id, requested_by_user_id, state, stage, subject, agreed, disputed, recommendation, decision, failure_detail, finished_at, created_at, updated_at FROM opinion_rounds WHERE id = $1 FOR UPDATE
+SELECT id, task_id, requested_by_user_id, state, stage, subject, agreed, disputed, recommendation, decision, failure_detail, finished_at, created_at, updated_at, by_orchestrator FROM opinion_rounds WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetOpinionRoundForUpdate(ctx context.Context, id uuid.UUID) (OpinionRound, error) {
@@ -209,6 +220,7 @@ func (q *Queries) GetOpinionRoundForUpdate(ctx context.Context, id uuid.UUID) (O
 		&i.FinishedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ByOrchestrator,
 	)
 	return i, err
 }
@@ -250,20 +262,26 @@ func (q *Queries) InsertOpinionJob(ctx context.Context, arg InsertOpinionJobPara
 
 const insertOpinionRound = `-- name: InsertOpinionRound :one
 
-INSERT INTO opinion_rounds (task_id, requested_by_user_id, subject)
-VALUES ($1, $2, $3)
+INSERT INTO opinion_rounds (task_id, requested_by_user_id, by_orchestrator, subject)
+VALUES ($1, $2, $3, $4)
 RETURNING id
 `
 
 type InsertOpinionRoundParams struct {
 	TaskID            uuid.UUID
-	RequestedByUserID uuid.UUID
+	RequestedByUserID *uuid.UUID
+	ByOrchestrator    bool
 	Subject           string
 }
 
 // SPDX-License-Identifier: Elastic-2.0
 func (q *Queries) InsertOpinionRound(ctx context.Context, arg InsertOpinionRoundParams) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, insertOpinionRound, arg.TaskID, arg.RequestedByUserID, arg.Subject)
+	row := q.db.QueryRow(ctx, insertOpinionRound,
+		arg.TaskID,
+		arg.RequestedByUserID,
+		arg.ByOrchestrator,
+		arg.Subject,
+	)
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
@@ -382,6 +400,45 @@ func (q *Queries) ListOpinionJobs(ctx context.Context, roundID uuid.UUID) ([]Opi
 	return items, nil
 }
 
+const listOpinionJobsForUpdate = `-- name: ListOpinionJobsForUpdate :many
+SELECT id, round_id, kind, number, choice, state, left_out, run_id, attempts, waiting_since, result, failure_detail, created_at, updated_at FROM opinion_jobs WHERE round_id = $1 ORDER BY kind, number FOR UPDATE
+`
+
+func (q *Queries) ListOpinionJobsForUpdate(ctx context.Context, roundID uuid.UUID) ([]OpinionJob, error) {
+	rows, err := q.db.Query(ctx, listOpinionJobsForUpdate, roundID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OpinionJob{}
+	for rows.Next() {
+		var i OpinionJob
+		if err := rows.Scan(
+			&i.ID,
+			&i.RoundID,
+			&i.Kind,
+			&i.Number,
+			&i.Choice,
+			&i.State,
+			&i.LeftOut,
+			&i.RunID,
+			&i.Attempts,
+			&i.WaitingSince,
+			&i.Result,
+			&i.FailureDetail,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOpinionJobsOfRounds = `-- name: ListOpinionJobsOfRounds :many
 SELECT j.id, j.round_id, j.kind, j.number, j.choice, j.state, j.left_out, j.run_id, j.attempts, j.waiting_since, j.result, j.failure_detail, j.created_at, j.updated_at, r.session_id
 FROM opinion_jobs j
@@ -433,9 +490,9 @@ func (q *Queries) ListOpinionJobsOfRounds(ctx context.Context, roundIds []uuid.U
 }
 
 const listOpinionRoundsOfTask = `-- name: ListOpinionRoundsOfTask :many
-SELECT o.id, o.task_id, o.requested_by_user_id, o.state, o.stage, o.subject, o.agreed, o.disputed, o.recommendation, o.decision, o.failure_detail, o.finished_at, o.created_at, o.updated_at, u.github_login, u.name, u.avatar_url
+SELECT o.id, o.task_id, o.requested_by_user_id, o.state, o.stage, o.subject, o.agreed, o.disputed, o.recommendation, o.decision, o.failure_detail, o.finished_at, o.created_at, o.updated_at, o.by_orchestrator, u.github_login, u.name, u.avatar_url
 FROM opinion_rounds o
-JOIN users u ON u.id = o.requested_by_user_id
+LEFT JOIN users u ON u.id = o.requested_by_user_id
 WHERE o.task_id = $1 AND (NOT $2::bool OR o.id < $3::uuid)
 ORDER BY o.id DESC
 LIMIT $4::int
@@ -450,9 +507,9 @@ type ListOpinionRoundsOfTaskParams struct {
 
 type ListOpinionRoundsOfTaskRow struct {
 	OpinionRound OpinionRound
-	GithubLogin  string
+	GithubLogin  *string
 	Name         *string
-	AvatarUrl    string
+	AvatarUrl    *string
 }
 
 // The rounds of a task with who asked, newest first.
@@ -485,6 +542,7 @@ func (q *Queries) ListOpinionRoundsOfTask(ctx context.Context, arg ListOpinionRo
 			&i.OpinionRound.FinishedAt,
 			&i.OpinionRound.CreatedAt,
 			&i.OpinionRound.UpdatedAt,
+			&i.OpinionRound.ByOrchestrator,
 			&i.GithubLogin,
 			&i.Name,
 			&i.AvatarUrl,

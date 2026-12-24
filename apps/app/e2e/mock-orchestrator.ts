@@ -9,6 +9,7 @@ type Schemas = components['schemas']
 type Entry = Schemas['OrchestratorLogEntry']
 
 export const longTitle = 'Unbroken'.repeat(24)
+export const longModel = 'unbrokenmodel'.repeat(12)
 
 const at = '2026-12-20T09:00:00Z'
 const eid = (n: number) => `0192f0a0-0000-7000-8000-${String(900 + n).padStart(12, '0')}`
@@ -18,6 +19,7 @@ function authority(stored: Map<string, Schemas['OrchestratorAuthorityMode']>) {
     ['tasks', 'alone', ['alone', 'ask', 'never']],
     ['plan', 'alone', ['alone', 'ask', 'never']],
     ['hold', 'alone', ['alone', 'ask', 'never']],
+    ['opinions', 'ask', ['alone', 'ask', 'never']],
     ['limits', 'ask', ['ask', 'never']],
     ['confirm_action', 'ask', ['ask']],
   ]
@@ -137,6 +139,22 @@ export function createOrchestrator(user: Schemas['User']) {
     ]
   }
 
+  /** A proposed round with a long model name, and a performed one whose round ended. */
+  function opinions() {
+    mode = 'external'
+    const request = {
+      models: [
+        { provider: 'claude', account: 'personal', model: longModel },
+        { provider: 'codex', thinking: 'high' },
+      ],
+    }
+    const round = { key: 'opinions' as const, operation: 'requestTaskOpinions', request }
+    entries = [
+      entry(1, { ...round, state: 'proposed', take_back: noWayBack('not_done') }),
+      entry(2, { ...round, take_back: noWayBack('round_finished') }),
+    ]
+  }
+
   function decide(id: string, what: string, comment: string | null) {
     const found = entries.find((e) => e.id === id)
     if (!found) return null
@@ -144,7 +162,11 @@ export function createOrchestrator(user: Schemas['User']) {
     found.decided_by = user
     found.decided_at = at
     found.comment = comment
-    found.take_back = noWayBack(what === 'accept' ? 'no_way_back' : 'not_done')
+    // An accepted round runs, so it can be taken back.
+    found.take_back =
+      what === 'accept' && found.operation === 'requestTaskOpinions'
+        ? { possible: true, reason: null, comment_required: false, confirm_required: false }
+        : noWayBack(what === 'accept' ? 'no_way_back' : 'not_done')
     return { status: 200, body: found }
   }
 
@@ -181,5 +203,5 @@ export function createOrchestrator(user: Schemas['User']) {
     return null
   }
 
-  return { reset, fill, route, proposals, isOff, off, propose, silent }
+  return { reset, fill, opinions, route, proposals, isOff, off, propose, silent }
 }
