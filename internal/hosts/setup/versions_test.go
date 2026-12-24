@@ -170,3 +170,17 @@ func TestBubblewrapIsAPackageOfTheDistribution(t *testing.T) {
 		t.Errorf("distribution = %v", v.Distribution)
 	}
 }
+
+// A runner on a host and the one of the image unpack downloads with the same tools.
+func TestArchiveToolsArePackagesOfTheDistribution(t *testing.T) {
+	t.Parallel()
+	v, err := LoadVersions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"bzip2", "xz-utils", "zstd"} {
+		if !slices.Contains(v.Distribution, name) {
+			t.Errorf("%s is missing in distribution = %v", name, v.Distribution)
+		}
+	}
+}

@@ -32,6 +32,8 @@ distribution:
   - acl
   # bwrap builds the box every agent runs in.
   - bubblewrap
+  # bzip2, xz-utils and zstd unpack downloads.
+  - bzip2
   - ca-certificates
   - curl
   - gcc
@@ -41,6 +43,8 @@ distribution:
   - make
   - python3
   - unzip
+  - xz-utils
+  - zstd
 
 # The libraries of Chromium (what `playwright install-deps chromium` installs),
 # for the browser checks of the repositories. Debian 13, Ubuntu 24.04 and 26.04 use the
