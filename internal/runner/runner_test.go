@@ -1054,6 +1054,7 @@ func TestARecoveredRunSaysWhetherTheRemoteHoldsTheMovedTip(t *testing.T) {
 		brief           string
 		setup           func(t *testing.T, g *rig, dir, worktree string)
 		want            *bool
+		wantMoved       *bool
 		wantInterrupted bool
 		wantError       string
 	}{
@@ -1062,12 +1063,12 @@ func TestARecoveredRunSaysWhetherTheRemoteHoldsTheMovedTip(t *testing.T) {
 			setup: func(t *testing.T, _ *rig, dir, _ string) {
 				remove(t, filepath.Join(dir, workspace.OutDir, workspace.ResultFile))
 			},
-			want: &yes, wantInterrupted: true, wantError: "the runner restarted",
+			want: &yes, wantMoved: &yes, wantInterrupted: true, wantError: "the runner restarted",
 		},
 		{
 			name: "a valid result whose commit the runner pushes", brief: "mode=ok_no_commit\n",
 			setup: func(_ *testing.T, g *rig, _, worktree string) { commit(g, worktree) },
-			want:  &yes,
+			want:  &yes, wantMoved: &yes,
 		},
 		{
 			name: "an unpushed commit of an earlier run", brief: "mode=ok_no_commit\n",
@@ -1078,12 +1079,12 @@ func TestARecoveredRunSaysWhetherTheRemoteHoldsTheMovedTip(t *testing.T) {
 					t.Fatal(err)
 				}
 			},
-			want: &yes,
+			want: &yes, wantMoved: &yes,
 		},
 		{
 			name: "no new commit", brief: "mode=ok_no_commit\n",
 			setup: func(*testing.T, *rig, string, string) {},
-			want:  &no,
+			want:  &no, wantMoved: &no,
 		},
 		{
 			name: "a push the remote refuses", brief: "mode=ok\n",
@@ -1094,7 +1095,7 @@ func TestARecoveredRunSaysWhetherTheRemoteHoldsTheMovedTip(t *testing.T) {
 					t.Fatal(err)
 				}
 			},
-			want: &no, wantError: "push the branch",
+			want: &no, wantMoved: &yes, wantError: "push the branch",
 		},
 		{
 			name: "no start tip", brief: "mode=ok\n",
@@ -1129,8 +1130,8 @@ func TestARecoveredRunSaysWhetherTheRemoteHoldsTheMovedTip(t *testing.T) {
 			if !reflect.DeepEqual(fin.MovedTipPushed, tt.want) {
 				t.Errorf("moved_tip_pushed = %s, want %s", optionalBool(fin.MovedTipPushed), optionalBool(tt.want))
 			}
-			if fin.BranchMoved != nil {
-				t.Errorf("branch_moved = %v, want it left out", *fin.BranchMoved)
+			if !reflect.DeepEqual(fin.BranchMoved, tt.wantMoved) {
+				t.Errorf("branch_moved = %s, want %s", optionalBool(fin.BranchMoved), optionalBool(tt.wantMoved))
 			}
 			if fin.Interrupted != tt.wantInterrupted {
 				t.Errorf("interrupted = %v, want %v", fin.Interrupted, tt.wantInterrupted)
