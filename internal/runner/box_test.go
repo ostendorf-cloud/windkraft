@@ -784,13 +784,15 @@ func npmRegistry(t *testing.T) (string, *atomic.Int32) {
 	return srv.URL, &downloads
 }
 
-// realPnpm is the pnpm mise.toml pins, not its shim, which needs mise.
+// realPnpm is the pnpm mise.toml pins, not its shim, which needs mise. A host
+// without it skips the test, except in CI on Linux, where the test has a box. The
+// job for macOS installs no pnpm.
 func realPnpm(t *testing.T) string {
 	t.Helper()
 	out, err := exec.CommandContext(t.Context(), "mise", "which", "pnpm").Output()
 	path := strings.TrimSpace(string(out))
 	if err != nil || path == "" {
-		if os.Getenv("CI") != "" {
+		if os.Getenv("CI") != "" && runtime.GOOS == "linux" {
 			t.Fatalf("pnpm is missing: %v", err)
 		}
 		t.Skip("mise has no pnpm")
