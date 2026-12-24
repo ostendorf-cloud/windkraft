@@ -461,6 +461,13 @@ func (r *Runner) recoverRuns(ctx context.Context) {
 	r.warnLongTempDir()
 	r.sweepTemp()
 	for _, ref := range refs {
+		if _, err := os.Stat(filepath.Join(ref.Dir, ackedName)); err == nil && ref.InitiativeID != uuid.Nil {
+			// The runner ended between the acknowledgment and the removal.
+			if err := r.o.Workspace.RemoveInitiativeRun(ref.InitiativeID, ref.RunID); err != nil {
+				r.log.Warn("remove the directory of a turn", "run_id", ref.RunID, "error", err)
+			}
+			continue
+		}
 		run := newRun(ref.RunID, ref.TaskID, uuid.Nil, 0, r.o.SpoolLimit, r.log)
 		run.initiativeID = ref.InitiativeID
 		r.reportCatches(run)
