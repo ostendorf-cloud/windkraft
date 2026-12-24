@@ -37,7 +37,7 @@ func TestRealSignInStatusWithAnEmptyConfig(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			path := runningProgram(t, tt.program)
-			got := tt.reporter(path).SignInStatus(context.Background(), emptyConfigEnv(t))
+			got := tt.reporter(path).SignInStatus(context.Background(), emptyConfigEnv(t), nil)
 			if got.State != agent.StateSignedOut {
 				t.Fatalf("state = %q (reason %q), want %q", got.State, got.Reason, agent.StateSignedOut)
 			}
@@ -89,7 +89,7 @@ func TestRealCodexSignInStatusWithAKey(t *testing.T) {
 					t.Fatalf("codex login --with-api-key: %v: %s", err, out)
 				}
 			}
-			if got := (agent.Codex{Binary: path}).SignInStatus(t.Context(), env); got != tt.want {
+			if got := (agent.Codex{Binary: path}).SignInStatus(t.Context(), env, nil); got != tt.want {
 				t.Fatalf("got %+v, want %+v", got, tt.want)
 			}
 		})

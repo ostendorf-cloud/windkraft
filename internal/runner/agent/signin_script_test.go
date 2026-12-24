@@ -94,7 +94,7 @@ func TestCodexSignInStatus(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			c := agent.Codex{Binary: fakeProgramWithStderr(t, "", tt.stderr, tt.exit)}
-			if got := c.SignInStatus(context.Background(), tt.env); got != tt.want {
+			if got := c.SignInStatus(context.Background(), tt.env, nil); got != tt.want {
 				t.Fatalf("got %+v, want %+v", got, tt.want)
 			}
 		})
@@ -103,7 +103,7 @@ func TestCodexSignInStatus(t *testing.T) {
 
 func TestCodexSignInStatusOfAMissingProgram(t *testing.T) {
 	t.Parallel()
-	got := agent.Codex{Binary: filepath.Join(t.TempDir(), "missing")}.SignInStatus(context.Background(), nil)
+	got := agent.Codex{Binary: filepath.Join(t.TempDir(), "missing")}.SignInStatus(context.Background(), nil, nil)
 	if got.State != "unknown" || got.Reason != "status_failed" {
 		t.Fatalf("got %+v", got)
 	}
@@ -128,7 +128,7 @@ func TestAntigravitySignInStatus(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			a := agent.Antigravity{Binary: fakeProgram(t, "", tt.exit)}
-			if got := a.SignInStatus(context.Background(), tt.env); got != tt.want {
+			if got := a.SignInStatus(context.Background(), tt.env, nil); got != tt.want {
 				t.Fatalf("got %+v, want %+v", got, tt.want)
 			}
 		})
@@ -138,7 +138,7 @@ func TestAntigravitySignInStatus(t *testing.T) {
 func TestClaudeSignInStatusUsesTheOutputNotTheExitCode(t *testing.T) {
 	t.Parallel()
 	c := agent.Claude{Binary: fakeProgram(t, `{"loggedIn": false}`, 1)}
-	if got := c.SignInStatus(context.Background(), nil); got.State != "signed_out" {
+	if got := c.SignInStatus(context.Background(), nil, nil); got.State != "signed_out" {
 		t.Fatalf("got %+v", got)
 	}
 }
@@ -153,7 +153,7 @@ func TestCallsEndWhenAChildKeepsTheOutputOpen(t *testing.T) {
 	}{
 		{"codex limits", func(ctx context.Context, path string) { agent.Codex{Binary: path}.Limits(ctx) }},
 		{"antigravity limits", func(ctx context.Context, path string) { agent.Antigravity{Binary: path}.Limits(ctx) }},
-		{"sign-in status", func(ctx context.Context, path string) { agent.Codex{Binary: path}.SignInStatus(ctx, nil) }},
+		{"sign-in status", func(ctx context.Context, path string) { agent.Codex{Binary: path}.SignInStatus(ctx, nil, nil) }},
 		{"version", func(ctx context.Context, path string) { agent.VersionWarning(ctx, agent.Codex{Binary: path}) }},
 	}
 	for _, tt := range tests {

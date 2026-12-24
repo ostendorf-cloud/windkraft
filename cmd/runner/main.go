@@ -254,17 +254,19 @@ func (a *app) check(cmd *cobra.Command, _ []string) error {
 		return a.fail(err)
 	}
 	smoke := smokeSettings{signedInOnly: a.signedInOnly}
-	if a.smoke {
-		if smoke.workDir, err = config.ResolveWorkDir(a.flags, file, a.lookup); err != nil {
-			return a.fail(err)
-		}
-		if smoke.agentEnv, err = config.AgentEnv(a.flags, file, a.lookup); err != nil {
-			return a.fail(err)
-		}
-		if smoke.readPaths, smoke.secretFiles, err = config.BoxPaths(a.flags, file, a.lookup, smoke.workDir); err != nil {
-			return a.fail(err)
-		}
+	if smoke.workDir, err = config.ResolveWorkDir(a.flags, file, a.lookup); err != nil {
+		return a.fail(err)
 	}
+	if smoke.agentEnv, err = config.AgentEnv(a.flags, file, a.lookup); err != nil {
+		return a.fail(err)
+	}
+	if smoke.readPaths, smoke.secretFiles, err = config.BoxPaths(a.flags, file, a.lookup, smoke.workDir); err != nil {
+		return a.fail(err)
+	}
+	if cmd.Flags().Changed("allow-without-boundary") {
+		a.flags.AllowWithoutBoundary = &a.withoutBoundary
+	}
+	smoke.allowWithoutBoundary = a.allowsWithoutBoundary(file)
 	pre := preflight{required: required, exec: checks.OSExec(os.TempDir())}
 	types, problems := runner.Probe(cmd.Context(), adapters, func(ctx context.Context) []string {
 		return append(host.Problems(ctx, pre.exec), pre.preflightProblems(ctx, adapters)...)
@@ -274,9 +276,9 @@ func (a *app) check(cmd *cobra.Command, _ []string) error {
 	}
 	// A version that differs from the verified one is a warning: the program may still work.
 	// A signed-out agent never refuses a run, so it is a warning here too.
-	warnings := pre.signInProblems(cmd.Context(), adapters)
-	if cmd.Flags().Changed("allow-without-boundary") {
-		a.flags.AllowWithoutBoundary = &a.withoutBoundary
+	warnings, err := a.signInWarnings(cmd.Context(), pre, smoke, adapters)
+	if err != nil {
+		return a.fail(err)
 	}
 	boxProblems, boxWarnings := a.checkBoundary(cmd.Context(), file)
 	warnings = append(warnings, boxWarnings...)
@@ -310,7 +312,6 @@ func (a *app) check(cmd *cobra.Command, _ []string) error {
 	case len(types) == 0:
 		problems = append(problems, "no agent program was found, so the smoke run started nothing")
 	default:
-		smoke.allowWithoutBoundary = a.allowsWithoutBoundary(file)
 		problems = append(problems, a.smokeRuns(cmd.Context(), smoke, adapters, screens)...)
 	}
 	if len(problems) == 0 {
@@ -411,14 +412,6 @@ func agentsOf(adapters []agent.Adapter) []host.Agent {
 		}
 		if p, ok := ad.(interface{ PluginBinary() string }); ok {
 			a.PluginProgram = p.PluginBinary()
-		}
-		// Codex alone: its status command does not see CODEX_API_KEY, the adapter does. The
-		// environment is the one of this process, not the filtered one of a run: that filter knows
-		// PATH, and Windows usually names it Path.
-		if codex, ok := ad.(agent.Codex); ok {
-			a.SignedOut = func(ctx context.Context) bool {
-				return codex.SignInStatus(ctx, config.ChildEnv(os.Environ())).State == agent.StateSignedOut
-			}
 		}
 		if a.Program != "" {
 			out = append(out, a)

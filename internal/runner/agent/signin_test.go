@@ -46,7 +46,7 @@ func TestParseClaudeStatus(t *testing.T) {
 
 func TestOpenCodeSignInStatusIsUnknown(t *testing.T) {
 	t.Parallel()
-	if got := (agent.OpenCode{}).SignInStatus(context.Background(), nil); got.State != "unknown" {
+	if got := (agent.OpenCode{}).SignInStatus(context.Background(), nil, nil); got.State != "unknown" {
 		t.Fatalf("got %+v", got)
 	}
 }

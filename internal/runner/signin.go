@@ -64,7 +64,11 @@ func (r *Runner) signInEnv(a agent.Adapter) []string {
 	if r.o.SignInEnv != nil {
 		return loginEnv(a, r.o.SignInEnv())
 	}
-	return loginEnv(a, statusEnv(os.Environ(), r.envAllow(a)))
+	base := os.Environ()
+	if r.o.Workspace != nil {
+		base = r.o.Workspace.BaseEnv()
+	}
+	return loginEnv(a, statusEnv(base, r.envAllow(a)))
 }
 
 // collectSignIn runs the status command of every agent type of the host, once
@@ -92,7 +96,7 @@ func (r *Runner) collectSignIn(ctx context.Context) wire.SignInStatus {
 			if err != nil {
 				r.log.Warn("cannot read a sign-in state", "agent_type", agentType, "account", login, "error", err)
 			} else if rep, ok := a.(agent.SignInReporter); ok {
-				st := rep.SignInStatus(ctx, r.signInEnv(a))
+				st := r.signInStatus(ctx, a, rep)
 				entry.State, entry.Kind, entry.EndsAt, entry.Reason = st.State, st.Kind, st.EndsAt, st.Reason
 			}
 			add(entry)
@@ -109,8 +113,14 @@ func (r *Runner) collectSignIn(ctx context.Context) wire.SignInStatus {
 }
 
 // checkSignIn reads the sign-in state of the host and sends it. A check that
-// runs already is not repeated at once: one more follows it.
+// runs already is not repeated at once: one more follows it. A shutdown waits
+// for the check, so a login it renewed is not lost.
 func (r *Runner) checkSignIn() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.accepting {
+		return
+	}
 	r.signIn.mu.Lock()
 	if r.signIn.checking {
 		r.signIn.again = true
@@ -119,7 +129,9 @@ func (r *Runner) checkSignIn() {
 	}
 	r.signIn.checking = true
 	r.signIn.mu.Unlock()
+	r.jobs.Add(1)
 	go func() {
+		defer r.jobs.Done()
 		for {
 			// A host with no program that can report sends nothing: it has no state to show.
 			if frame := r.collectSignIn(r.workCtx); r.workCtx.Err() == nil && len(frame.Statuses) > 0 {

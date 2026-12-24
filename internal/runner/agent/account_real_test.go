@@ -58,7 +58,7 @@ func TestRealSignInStatusOfANewLoginDirectory(t *testing.T) {
 			}
 			a := tt.adapter(path).(agent.MultiAccount).ForLogin(dir)
 			env := a.(agent.LoginEnv).LoginEnv(append(hostEnv(home), "ANTHROPIC_API_KEY=of-the-host", "OPENAI_API_KEY=of-the-host"))
-			if got := a.(agent.SignInReporter).SignInStatus(context.Background(), env); got.State != agent.StateSignedOut {
+			if got := a.(agent.SignInReporter).SignInStatus(context.Background(), env, nil); got.State != agent.StateSignedOut {
 				t.Fatalf("state = %q (reason %q), want %q", got.State, got.Reason, agent.StateSignedOut)
 			}
 		})
@@ -92,7 +92,7 @@ func TestRealClaudeAccountTakesNoLoginFromOutsideItsDirectory(t *testing.T) {
 	}
 	a := agent.Claude{Binary: path}.ForLogin(dir)
 	env := a.(agent.LoginEnv).LoginEnv(append(hostEnv(home), "CLAUDE_SECURESTORAGE_CONFIG_DIR="+store))
-	if got := a.(agent.SignInReporter).SignInStatus(context.Background(), env); got.State != agent.StateSignedOut {
+	if got := a.(agent.SignInReporter).SignInStatus(context.Background(), env, nil); got.State != agent.StateSignedOut {
 		t.Fatalf("state = %q (reason %q), want %q", got.State, got.Reason, agent.StateSignedOut)
 	}
 }
