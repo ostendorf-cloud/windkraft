@@ -9072,7 +9072,7 @@ components:
         claude_json: { type: string, maxLength: 65536, writeOnly: true, description: "JSON for ~/.claude.json." }
         plugins:
           type: array
-          description: Claude Code plugins to install. Missing or empty means none.
+          description: Claude Code plugins to install instead of the stored list. Missing means the stored list, empty means none. The stored list decides again the next time the login is written to the host.
           maxItems: 20
           items: { $ref: "#/components/schemas/HostSetupPlugin" }
     HostSignIn:

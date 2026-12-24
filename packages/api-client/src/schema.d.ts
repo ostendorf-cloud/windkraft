@@ -7432,7 +7432,7 @@ export interface components {
             claude_settings?: string;
             /** @description JSON for ~/.claude.json. */
             claude_json?: string;
-            /** @description Claude Code plugins to install. Missing or empty means none. */
+            /** @description Claude Code plugins to install instead of the stored list. Missing means the stored list, empty means none. The stored list decides again the next time the login is written to the host. */
             plugins?: components["schemas"]["HostSetupPlugin"][];
         };
         HostSignIn: {
