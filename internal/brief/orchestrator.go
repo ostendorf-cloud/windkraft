@@ -91,6 +91,9 @@ type StateTask struct {
 	Number int64
 	Title  string
 	Status string
+	// Level is how urgent the item of a task that waits for a person is, and
+	// empty for every other task.
+	Level string
 }
 
 // OpenItem is one open thing of the conversation, on one line.
@@ -314,7 +317,11 @@ func stateText(ts []StateTask, total int) string {
 	shown := 0
 	const room = 200
 	for _, t := range ts {
-		l := data(fmt.Sprintf("- #%d %s: %s", t.Number, oneLine(t.Status), cutBytes(oneLine(t.Title), maxStateTitle)))
+		status := oneLine(t.Status)
+		if t.Level != "" {
+			status += ", level " + t.Level
+		}
+		l := data(fmt.Sprintf("- #%d %s: %s", t.Number, status, cutBytes(oneLine(t.Title), maxStateTitle)))
 		if b.Len()+len(l)+room > MaxTurnStateLineBytes {
 			break
 		}

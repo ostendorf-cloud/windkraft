@@ -438,7 +438,7 @@ SELECT EXISTS (
 -- name: ListStateTasks :many
 -- One line per open task for the brief, the waiting ones first.
 SELECT t.id, t.number, t.title, t.project_id, t.state, t.step_key, t.step_status, t.attention_audience,
-       t.attention_reason, t.target_release
+       t.attention_reason, t.attention_level, t.target_release
 FROM tasks t
 JOIN projects p ON p.id = t.project_id AND NOT p.archived
 WHERE t.state NOT IN ('done', 'canceled')

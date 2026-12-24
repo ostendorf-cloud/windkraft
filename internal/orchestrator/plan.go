@@ -196,6 +196,16 @@ func (g *Gate) shared(ctx context.Context, q *sqlcgen.Queries, rows []event, in 
 	return nil
 }
 
+// askedLevel is the level an action asked for, or empty.
+func askedLevel(a gen.OrchestratorTurnAction) string {
+	if a.Operation != opPassOnTask && a.Operation != opSetTaskLevel {
+		return ""
+	}
+	body, _ := a.Body.(map[string]any)
+	level, _ := body["level"].(string)
+	return level
+}
+
 // state reads what only the strong model gets: the open tasks, the open items
 // and the notes.
 func (g *Gate) state(ctx context.Context, q *sqlcgen.Queries, turnID uuid.UUID, in *brief.OrchestratorInput) error {
@@ -211,13 +221,17 @@ func (g *Gate) state(ctx context.Context, q *sqlcgen.Queries, turnID uuid.UUID, 
 		if t.AttentionReason != nil && t.State == engine.StateNeedsAttention {
 			status += " " + *t.AttentionReason
 		}
+		level := ""
 		if t.State == engine.StateNeedsAttention || (t.StepStatus != nil && *t.StepStatus == engine.StatusWaitingForPerson) {
 			status += ", waits for " + t.AttentionAudience
+			if t.AttentionLevel != nil && t.AttentionAudience == string(gen.AttentionAudiencePerson) {
+				level = *t.AttentionLevel
+			}
 		}
 		if t.TargetRelease != nil {
 			status += ", release " + *t.TargetRelease
 		}
-		in.Tasks = append(in.Tasks, brief.StateTask{Number: t.Number, Title: t.Title, Status: status})
+		in.Tasks = append(in.Tasks, brief.StateTask{Number: t.Number, Title: t.Title, Status: status, Level: level})
 	}
 	total, err := q.CountOpenStateTasks(ctx)
 	if err != nil {
@@ -265,6 +279,9 @@ func (g *Gate) state(ctx context.Context, q *sqlcgen.Queries, turnID uuid.UUID, 
 		text := a.Operation
 		if r.TaskNumber != nil {
 			text += fmt.Sprintf(" #%d", *r.TaskNumber)
+		}
+		if level := askedLevel(a); level != "" {
+			text += " with level " + level
 		}
 		text += " was " + state
 		if detail != nil {
