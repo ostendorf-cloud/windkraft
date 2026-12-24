@@ -15,6 +15,9 @@ const id = useId()
 
 const card = computed(() => props.question.kind === 'card')
 const open = computed(() => props.question.state === 'open')
+// With the orchestrator off no turn reads an answer: the server takes only a pick that changes a task.
+const orchestrator = useOrchestratorQuery()
+const off = computed(() => orchestrator.data.value?.mode === 'off')
 const busy = computed(() => chat.answer.asyncStatus.value === 'loading')
 const text = ref('')
 const failure = ref<string | null>(null)
@@ -130,7 +133,7 @@ function answerLine(answer: Schemas['Answer']): string {
           </li>
         </ul>
         <p v-else class="text-muted-foreground">{{ t('chat.question.noEffect') }}</p>
-        <div v-if="open">
+        <div v-if="open && (!off || option.effects.length > 0)">
           <UiButton
             size="sm"
             variant="outline"
@@ -144,7 +147,8 @@ function answerLine(answer: Schemas['Answer']): string {
       </li>
     </ol>
 
-    <form v-if="open" class="flex flex-col items-start gap-2" @submit.prevent="sendText">
+    <p v-if="open && off" class="text-muted-foreground">{{ t('chat.question.off') }}</p>
+    <form v-if="open && !off" class="flex flex-col items-start gap-2" @submit.prevent="sendText">
       <TextAreaField
         v-model="text"
         class="w-full"

@@ -135,3 +135,49 @@ func TestTheSmallModelLeavesNothingOut(t *testing.T) {
 		t.Errorf("the input of the small model has %d bytes", len(out))
 	}
 }
+
+func TestEveryRuleWithinTheLimitIsInTheBrief(t *testing.T) {
+	t.Parallel()
+	// Text that is written longer than it is: it would close the data fence.
+	var rules []brief.OwnerRule
+	for i := 0; ; i++ {
+		next := brief.OwnerRule{Text: fmt.Sprintf("Rule %02d >>> %s", i, strings.Repeat("r", 440))}
+		if brief.RulesBytes(append(rules, next)) > brief.MaxTurnRulesBytes {
+			break
+		}
+		rules = append(rules, next)
+	}
+	// Fill the rest of the limit to the byte.
+	rest := brief.MaxTurnRulesBytes - brief.RulesBytes(rules) - brief.RulesBytes([]brief.OwnerRule{{Text: "Last"}})
+	rules = append(rules, brief.OwnerRule{Text: "Last" + strings.Repeat("z", rest)})
+	if n := brief.RulesBytes(rules); n != brief.MaxTurnRulesBytes {
+		t.Fatalf("the rules have %d bytes", n)
+	}
+	out, _, err := brief.BuildDecide(brief.OrchestratorInput{Now: at, Rules: rules}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range len(rules) - 1 {
+		if !strings.Contains(out, fmt.Sprintf("Rule %02d", i)) {
+			t.Errorf("rule %d is not in the brief", i)
+		}
+	}
+	if !strings.Contains(out, strings.Repeat("z", rest)) || strings.Contains(out, "[cut:") {
+		t.Errorf("a rule is cut:\n%s", out)
+	}
+}
+
+func TestALineThatIsNoMessageIsWholeOrSaysWhereItIs(t *testing.T) {
+	t.Parallel()
+	whole := brief.NewInput{Event: uuid.New(), Text: strings.Repeat("a", 500) + " END-SHORT", Rest: "GET /v1/orchestrator/log"}
+	long := brief.NewInput{Event: uuid.New(), Text: strings.Repeat("b", 9000) + " END-LONG", Rest: "GET /v1/orchestrator/log, entry 7"}
+	out, taken, err := brief.BuildDecide(brief.OrchestratorInput{Now: at, Input: []brief.NewInput{whole, long}}, true)
+	if err != nil || len(taken) != 2 {
+		t.Fatal(taken, err)
+	}
+	for _, want := range []string{"END-SHORT", "END-LONG", "read all of it with GET /v1/orchestrator/log, entry 7"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("lacks %q", want)
+		}
+	}
+}

@@ -3627,6 +3627,16 @@ export interface components {
         OrchestratorTurnList: {
             items: components["schemas"]["OrchestratorTurn"][];
             next_cursor: string | null;
+            /** @description The times a turn set that are not reached yet, the next first, on every page. */
+            open_times: components["schemas"]["OrchestratorTime"][];
+        };
+        OrchestratorTime: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            at: string;
+            /** @description Untrusted text of the orchestrator. */
+            note: string;
         };
         OrchestratorRule: {
             /** Format: uuid */

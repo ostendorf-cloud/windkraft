@@ -2325,7 +2325,7 @@
       "hold-ups": "Engpässe"
     },
     "results": {
-      "text": "Wie oft Arbeit zurückgeht, was fehlschlägt und was die Wiederholungen kosten. Nur Läufe von Aufgaben zählen, keine Chatbeiträge und kein Sortieren von Nachrichten. Zeiten sind in UTC. Ein Prozentwert, ein Median und das langsamste Zehntel brauchen mindestens 10 Fälle.",
+      "text": "Wie oft Arbeit zurückgeht, was fehlschlägt und was die Wiederholungen kosten. Nur Läufe von Aufgaben zählen, keine Chatbeiträge und keine Züge des Orchestrators. Zeiten sind in UTC. Ein Prozentwert, ein Median und das langsamste Zehntel brauchen mindestens 10 Fälle.",
       "by": {
         "step": "Schritt",
         "project": "Projekt",
@@ -3102,7 +3102,8 @@
       "ownHint": "Dein Text geht an den Orchestrator und ändert keine Aufgabe.",
       "send": "Antwort senden",
       "sent": "Antwort gespeichert",
-      "answeredBy": "Beantwortet von {name}."
+      "answeredBy": "Beantwortet von {name}.",
+      "off": "Der Orchestrator ist aus und liest keine Antwort. Wählbar ist nur eine Option, die eine Aufgabe ändert."
     },
     "card": {
       "copy": "Befehl kopieren",

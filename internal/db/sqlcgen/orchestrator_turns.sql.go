@@ -30,6 +30,19 @@ func (q *Queries) CloseQuestion(ctx context.Context, arg CloseQuestionParams) (i
 	return result.RowsAffected(), nil
 }
 
+const countActionFailure = `-- name: CountActionFailure :one
+UPDATE orchestrator_turn_actions SET failures = failures + 1, updated_at = now()
+WHERE id = $1 AND state = 'pending'
+RETURNING failures
+`
+
+func (q *Queries) CountActionFailure(ctx context.Context, id uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, countActionFailure, id)
+	var failures int32
+	err := row.Scan(&failures)
+	return failures, err
+}
+
 const countOpenQuestions = `-- name: CountOpenQuestions :one
 SELECT count(*) FROM orchestrator_questions WHERE state = 'open'
 `
@@ -1672,7 +1685,7 @@ SELECT a.position, a.action, a.state, a.detail, l.state AS entry_state, l.detail
 FROM orchestrator_turn_actions a
 JOIN orchestrator_turns u ON u.id = a.turn_id
 LEFT JOIN orchestrator_log l ON l.id = a.entry_id
-LEFT JOIN tasks t ON t.id = a.task_id
+LEFT JOIN tasks t ON t.id = COALESCE(a.task_id, (a.action->>'task_id')::uuid)
 WHERE u.write_order >= COALESCE(
           (SELECT max(d.write_order) FROM orchestrator_turns d
            WHERE d.stage = 'decide' AND d.state = 'done' AND d.id <> $1), 0)
@@ -1693,6 +1706,7 @@ type ListRefusedActionsRow struct {
 
 // What was refused or failed since the last turn that decided, also the
 // actions that the log holds no entry of.
+// A failed action keeps no task of its own: the one it was about is in it.
 func (q *Queries) ListRefusedActions(ctx context.Context, turnID uuid.UUID) ([]ListRefusedActionsRow, error) {
 	rows, err := q.db.Query(ctx, listRefusedActions, turnID)
 	if err != nil {

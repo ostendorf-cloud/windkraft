@@ -65,7 +65,16 @@ func (h *Handlers) ListOrchestratorTurns(ctx context.Context, req gen.ListOrches
 	rows, next := page.Cut(rows, size, func(r sqlcgen.ListOrchestratorTurnsRow) page.Cursor {
 		return page.Cursor{Name: strconv.FormatInt(r.WriteOrder, 10), ID: r.ID}
 	})
-	out := gen.ListOrchestratorTurns200JSONResponse{Items: make([]gen.OrchestratorTurn, 0, len(rows)), NextCursor: next}
+	times, err := sqlcgen.New(h.gate.svc.Pool()).ListOpenTimes(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list the times: %w", err)
+	}
+	out := gen.ListOrchestratorTurns200JSONResponse{
+		Items: make([]gen.OrchestratorTurn, 0, len(rows)), NextCursor: next, OpenTimes: make([]gen.OrchestratorTime, 0, len(times)),
+	}
+	for _, t := range times {
+		out.OpenTimes = append(out.OpenTimes, gen.OrchestratorTime{Id: t.ID, At: t.At, Note: t.Note})
+	}
 	for _, r := range rows {
 		item, err := turnToAPI(r)
 		if err != nil {

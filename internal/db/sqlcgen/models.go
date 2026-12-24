@@ -584,6 +584,7 @@ type OrchestratorTurnAction struct {
 	Action    []byte
 	State     string
 	Detail    *string
+	Failures  int32
 	EntryID   *uuid.UUID
 	TaskID    *uuid.UUID
 	CreatedAt time.Time

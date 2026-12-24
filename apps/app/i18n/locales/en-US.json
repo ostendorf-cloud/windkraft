@@ -2281,7 +2281,7 @@
     "other": "Other",
     "live": {
       "title": "Runs at the same time",
-      "text": "Each bar is the average number of runs that were live in its stretch of time. Point at a bar to see the most at one moment. Every run counts, also turns of a chat and the sorting of messages. A project filter leaves those two out.",
+      "text": "Each bar is the average number of runs that were live in its stretch of time. Point at a bar to see the most at one moment. Every run counts, also turns of a chat and of the orchestrator. A project filter leaves those two out.",
       "split": "Split by",
       "by": {
         "runner": "Runner",
@@ -2325,7 +2325,7 @@
       "hold-ups": "Hold-ups"
     },
     "results": {
-      "text": "How often work goes back, what fails and what the repeats cost. Only runs of tasks count, not turns of a chat or the sorting of messages. Times are in UTC. A percentage, median or slowest tenth needs at least 10 cases.",
+      "text": "How often work goes back, what fails and what the repeats cost. Only runs of tasks count, not turns of a chat or of the orchestrator. Times are in UTC. A percentage, median or slowest tenth needs at least 10 cases.",
       "by": {
         "step": "Step",
         "project": "Project",
@@ -3102,7 +3102,8 @@
       "ownHint": "Your text goes to the orchestrator and changes no task.",
       "send": "Send answer",
       "sent": "Answer saved",
-      "answeredBy": "Answered by {name}."
+      "answeredBy": "Answered by {name}.",
+      "off": "The orchestrator is off, so it reads no answer. Only an option that changes a task can be picked."
     },
     "card": {
       "copy": "Copy command",

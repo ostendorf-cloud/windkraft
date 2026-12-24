@@ -81,7 +81,7 @@ func RuleLine(r OwnerRule) string {
 func RulesBytes(rs []OwnerRule) int {
 	n := 0
 	for _, r := range rs {
-		n += len(RuleLine(r)) + 1
+		n += len(data(RuleLine(r))) + 1
 	}
 	return n
 }
@@ -119,6 +119,8 @@ type NewInput struct {
 	Corrects *uuid.UUID
 	// Text is the message, or the line that says what happened.
 	Text string
+	// Rest is where all of a long line that is no message can be read.
+	Rest string
 }
 
 // ProjectRef is a project of the installation.
@@ -210,24 +212,28 @@ func tail(s string, n int) string {
 	return s[at:]
 }
 
-// inputText renders one new thing. A long text shows its start and end, its
-// length and the route that returns all of it.
+// excerpt returns a text as it is, or the start and end of a long one with its
+// length and where all of it is.
+func excerpt(text, rest string) string {
+	body := data(text)
+	if utf8.RuneCountInString(text) <= maxWholeChars && len(body) <= maxWholeBytes {
+		return body
+	}
+	return head(body, excerptStart) +
+		fmt.Sprintf("\n[cut: the text has %d characters, read all of it with %s]\n", utf8.RuneCountInString(text), rest) +
+		tail(body, excerptEnd)
+}
+
+// inputText renders one new thing.
 func inputText(in NewInput) string {
 	if in.MessageID == nil {
-		return "- " + cutText(data(oneLine(in.Text)), maxItemLine, "read the task")
+		return "- " + excerpt(oneLine(in.Text), in.Rest)
 	}
 	head1 := fmt.Sprintf("Message %s of %s", in.MessageID, data(oneLine(in.Author)))
 	if in.Corrects != nil {
 		head1 += fmt.Sprintf(", which corrects message %s", in.Corrects)
 	}
-	body := data(in.Text)
-	if utf8.RuneCountInString(in.Text) > maxWholeChars || len(body) > maxWholeBytes {
-		body = head(body, excerptStart) +
-			fmt.Sprintf("\n[cut: the text has %d characters, read all of it with GET /v1/orchestrator/messages/%s]\n",
-				utf8.RuneCountInString(in.Text), in.MessageID) +
-			tail(body, excerptEnd)
-	}
-	return head1 + ":\n" + body + "\n"
+	return head1 + ":\n" + excerpt(in.Text, "GET /v1/orchestrator/messages/"+in.MessageID.String()) + "\n"
 }
 
 // fitInput returns the new input that fits into limit, oldest first, and the
@@ -333,7 +339,7 @@ func itemLines(in OrchestratorInput) string {
 		}
 	}
 	add("open", in.Questions, "GET /v1/orchestrator/messages")
-	add("time", in.Times, "GET /v1/orchestrator")
+	add("time", in.Times, "GET /v1/orchestrator/turns has the whole note in open_times")
 	add("hold", in.Holds, "GET /v1/tasks")
 	add("refused", in.Refused, "GET /v1/orchestrator/log")
 	add("proposal", in.Proposals, "GET /v1/orchestrator/log?state=proposed")
@@ -354,7 +360,8 @@ func execute(t *template.Template, v orchestratorView) (string, error) {
 func BuildDecide(in OrchestratorInput, readAccess bool) (string, []uuid.UUID, error) {
 	input, taken := fitInput(in.Input, MaxTurnInputBytes)
 	v := orchestratorView{
-		Rules:      cutLines(strings.Split(ruleLines(in.Rules), "\n"), MaxTurnRulesBytes, "GET /v1/orchestrator/rules lists all"),
+		// A rule is never cut: saving one checks RulesBytes against the limit.
+		Rules:      ruleLines(in.Rules),
 		State:      stateText(in.Tasks, in.TaskTotal),
 		Items:      itemLines(in),
 		Notes:      orNone(cutText(data(in.Notes), MaxTurnNotesBytes, "GET /v1/orchestrator/turns"), "Empty: there are no notes yet."),

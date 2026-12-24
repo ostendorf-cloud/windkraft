@@ -135,6 +135,12 @@ func (h *Handlers) AnswerOrchestratorQuestion(ctx context.Context, req gen.Answe
 	var out gen.OrchestratorQuestion
 	err = h.gate.svc.Do(ctx, func(tx *engine.Tx) error {
 		q := tx.Queries()
+		// Held, so the mode cannot change while the answer is stored.
+		o, err := q.GetOrchestratorForShare(ctx)
+		if err != nil && !db.IsNoRows(err) {
+			return fmt.Errorf("read the orchestrator: %w", err)
+		}
+		off := err != nil || o.Mode == string(gen.ModeOff)
 		row, err := q.GetQuestionForUpdate(ctx, req.QuestionId)
 		if db.IsNoRows(err) {
 			return problem.ErrNotFound
@@ -144,6 +150,17 @@ func (h *Handlers) AnswerOrchestratorQuestion(ctx context.Context, req gen.Answe
 		}
 		if row.State != string(gen.QuestionOpen) {
 			return problem.Conflict("The question is not open any more.")
+		}
+		// With the orchestrator off no turn reads an answer, so only one that
+		// acts by itself is taken: an option with effects.
+		if off {
+			acts, err := optionActs(ctx, q, row.ID, body.Option)
+			if err != nil {
+				return err
+			}
+			if !acts {
+				return problem.Conflict("The orchestrator is off: nobody reads this answer. Pick an option that changes a task, or switch the orchestrator on.")
+			}
 		}
 		answered := sqlcgen.SetQuestionAnsweredParams{ID: row.ID, AnsweredBy: &u.ID}
 		if body.Text != nil {
@@ -174,6 +191,18 @@ func (h *Handlers) AnswerOrchestratorQuestion(ctx context.Context, req gen.Answe
 		return nil, err
 	}
 	return gen.AnswerOrchestratorQuestion200JSONResponse(out), nil
+}
+
+// optionActs reports whether picking the option changes a task by itself.
+func optionActs(ctx context.Context, q *sqlcgen.Queries, question uuid.UUID, option *int) (bool, error) {
+	if option == nil {
+		return false, nil
+	}
+	effects, err := q.ListEffectsOfQuestions(ctx, []uuid.UUID{question})
+	if err != nil {
+		return false, fmt.Errorf("list the effects: %w", err)
+	}
+	return slices.ContainsFunc(effects, func(e sqlcgen.ListEffectsOfQuestionsRow) bool { return int(e.OptionIndex) == *option }), nil
 }
 
 // answerText stores free text or the output of a card as a message. It goes to

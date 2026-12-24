@@ -43,7 +43,7 @@ func (a *app) runsActivity() *cobra.Command {
 		Use:   "activity",
 		Short: "Show how many runs were live over time, by runner, account or step",
 		Long: "Prints one row for each bucket of time and group in which a run was live. AVERAGE is the number of runs live at the same time on average, PEAK the most at one moment. " +
-			"Times are UTC. The buckets are 15 minutes for 24h, 1 hour for 7d, 6 hours for 30d and 1 day for 90d. Turns of a chat and sortings of messages count too and have no project.\n" +
+			"Times are UTC. The buckets are 15 minutes for 24h, 1 hour for 7d, 6 hours for 30d and 1 day for 90d. Turns of a chat and of the orchestrator count too and have no project.\n" +
 			"-o json prints the report as the API returns it.",
 		Example: "  windkraft runs activity\n  windkraft runs activity --range 7d --by step\n  windkraft runs activity --runner workstation -o json",
 		Args:    cobra.NoArgs,

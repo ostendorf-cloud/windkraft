@@ -140,6 +140,20 @@ test('the state line says what the orchestrator does', async ({ page, request })
   await expect(page.getByRole('button', { name: 'What did you mean?' })).toHaveCount(0)
 })
 
+test('with the orchestrator off a question offers only a pick that changes a task', async ({
+  page,
+  request,
+}) => {
+  await fill(request, 'mode=off')
+  await page.goto('/en-US/chat')
+  const question = page.getByRole('region', { name: 'Which plan goes first?' })
+  await expect(question).toContainText('The orchestrator is off, so it reads no answer.')
+  await expect(question.getByRole('textbox')).toHaveCount(0)
+  await expect(question.getByRole('button', { name: 'Pick this option' }).first()).toBeVisible()
+  const card = page.getByRole('region', { name: 'Check the disk' })
+  await expect(card.getByRole('button', { name: 'Send output' })).toHaveCount(0)
+})
+
 test('without a message the page says what to do', async ({ page, request }) => {
   await fill(request, 'empty')
   await page.goto('/en-US/chat')

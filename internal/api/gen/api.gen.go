@@ -5485,6 +5485,15 @@ type OrchestratorTaskRef struct {
 	Title     string             `json:"title"`
 }
 
+// OrchestratorTime defines model for OrchestratorTime.
+type OrchestratorTime struct {
+	At time.Time          `json:"at"`
+	Id openapi_types.UUID `json:"id"`
+
+	// Note Untrusted text of the orchestrator.
+	Note string `json:"note"`
+}
+
 // OrchestratorToken defines model for OrchestratorToken.
 type OrchestratorToken struct {
 	CreatedAt time.Time `json:"created_at"`
@@ -5546,6 +5555,9 @@ type OrchestratorTurnAction struct {
 type OrchestratorTurnList struct {
 	Items      []OrchestratorTurn `json:"items"`
 	NextCursor *string            `json:"next_cursor"`
+
+	// OpenTimes The times a turn set that are not reached yet, the next first, on every page.
+	OpenTimes []OrchestratorTime `json:"open_times"`
 }
 
 // OrchestratorTurnOutcome `done`, `decide` (only the small model: the strong one takes over) or `blocked`.

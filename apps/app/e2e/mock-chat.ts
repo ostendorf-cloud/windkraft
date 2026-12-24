@@ -265,6 +265,8 @@ export function createChat(user: Schemas['User']) {
     }
     const answer = /^\/v1\/orchestrator\/questions\/([^/]+)\/answer$/.exec(path)
     if (answer && method === 'POST') {
+      if (off && typeof input.option !== 'number')
+        return problem(409, 'conflict', 'The orchestrator is off: nobody reads this answer.')
       const question = messages.flatMap((m) => m.questions).find((q) => q.id === answer[1])
       if (!question) return problem(404, 'not_found')
       if (refusal) {
@@ -281,7 +283,7 @@ export function createChat(user: Schemas['User']) {
       return { status: 200, body: question }
     }
     if (path === '/v1/orchestrator/turns' && method === 'GET')
-      return { status: 200, body: { items: turns, next_cursor: null } }
+      return { status: 200, body: { items: turns, next_cursor: null, open_times: [] } }
     const retry = /^\/v1\/orchestrator\/turns\/([^/]+)\/retry$/.exec(path)
     if (retry && method === 'POST') return { status: 200, body: { id: retry[1] } }
     if (path === '/v1/orchestrator/rules') {

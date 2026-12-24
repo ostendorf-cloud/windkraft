@@ -97,6 +97,8 @@ CREATE TABLE orchestrator_turn_actions (
     state      text        NOT NULL DEFAULT 'pending'
                CHECK (state IN ('pending', 'done', 'proposed', 'refused', 'failed', 'dropped')),
     detail     text,
+    -- How often the server could not perform it, so it gives up in the end.
+    failures   integer     NOT NULL DEFAULT 0 CHECK (failures >= 0),
     entry_id   uuid        REFERENCES orchestrator_log (id),
     task_id    uuid        REFERENCES tasks (id) ON DELETE SET NULL,
     created_at timestamptz NOT NULL DEFAULT now(),

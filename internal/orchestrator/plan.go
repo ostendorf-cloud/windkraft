@@ -99,6 +99,11 @@ func newInput(rows []event) []brief.NewInput {
 			}
 		default:
 			in.Text = eventLine(e)
+			if e.EntryID != nil {
+				in.Rest = "GET /v1/orchestrator/log, entry " + e.EntryID.String()
+			} else {
+				in.Rest = "GET /v1/orchestrator/messages"
+			}
 		}
 		out = append(out, in)
 	}

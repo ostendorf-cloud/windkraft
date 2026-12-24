@@ -260,7 +260,8 @@ SELECT a.position, a.action, a.state, a.detail, l.state AS entry_state, l.detail
 FROM orchestrator_turn_actions a
 JOIN orchestrator_turns u ON u.id = a.turn_id
 LEFT JOIN orchestrator_log l ON l.id = a.entry_id
-LEFT JOIN tasks t ON t.id = a.task_id
+-- A failed action keeps no task of its own: the one it was about is in it.
+LEFT JOIN tasks t ON t.id = COALESCE(a.task_id, (a.action->>'task_id')::uuid)
 WHERE u.write_order >= COALESCE(
           (SELECT max(d.write_order) FROM orchestrator_turns d
            WHERE d.stage = 'decide' AND d.state = 'done' AND d.id <> @turn_id), 0)
@@ -465,3 +466,8 @@ LEFT JOIN tasks t ON t.id = l.task_id
 WHERE l.state = 'proposed'
 ORDER BY l.id
 LIMIT 100;
+
+-- name: CountActionFailure :one
+UPDATE orchestrator_turn_actions SET failures = failures + 1, updated_at = now()
+WHERE id = @id AND state = 'pending'
+RETURNING failures;

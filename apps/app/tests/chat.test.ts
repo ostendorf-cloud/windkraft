@@ -131,6 +131,12 @@ describe('the conversation', () => {
     ])
   })
 
+  it('counts a level of an item as a change of a task', () => {
+    expect(dayParts([{ key: 'pass_on', operation: 'setTaskLevel', outcome: '', count: 4 }])).toEqual([
+      { phrase: 'changed', count: 4 },
+    ])
+  })
+
   it('is read again on the events that change it, and no message event is left', () => {
     expect(queryKeysForEvent('orchestrator')).toEqual(
       expect.arrayContaining(['orchestrator-messages', 'orchestrator-turns', 'orchestrator-rules']),

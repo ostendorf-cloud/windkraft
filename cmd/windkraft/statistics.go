@@ -54,7 +54,7 @@ func (a *app) runsStatistics() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "statistics",
 		Short: "Show how often work goes back and why, what fails and what the repeats cost",
-		Long: "Counts tasks and the runs of tasks, not turns of a chat or sortings of messages. A return is a result of an agent or check step that sends the task to an earlier step. " +
+		Long: "Counts tasks and the runs of tasks, not turns of a chat or of the orchestrator. A return is a result of an agent or check step that sends the task to an earlier step. " +
 			"A dash stands for a percentage, median or slowest tenth that rests on fewer than 10 cases.\n" +
 			"--tasks lists the tasks behind one number: " + strings.Join(cli.StatisticsMetrics(), ", ") + ". --key narrows it to one group of --by, --reason and --check to one reason or check.\n" +
 			"-o json prints what the API returns.",

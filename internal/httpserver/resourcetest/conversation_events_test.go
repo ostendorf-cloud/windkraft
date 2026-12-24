@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/brief"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 )
 
@@ -332,19 +333,78 @@ func TestAUsageLimitCountsNoFailureOfTheTurn(t *testing.T) {
 	e.turn()
 }
 
-// The input of a turn does not grow with the history of the conversation.
-func TestTheInputStaysSmallAfterManyTurns(t *testing.T) {
+// What matters from turn 1 is still in the brief of turn 200, and the brief
+// does not grow with the history of the conversation.
+func TestTurn200StillHoldsWhatMattersOfTurn1(t *testing.T) {
 	t.Parallel()
 	e := newConversationEnv(t)
-	var last int
-	for n := range 200 {
-		e.say(fmt.Sprintf("Message %d: %s", n, strings.Repeat("words of a person ", 30)))
-		start := e.turn()
-		e.finish(start, map[string]any{"outcome": "done", "comment": "Read.", "message": map[string]any{"body": strings.Repeat("an answer ", 40)}})
-		last = len(start.Brief)
+	decode[gen.Orchestrator](t, e.do(http.MethodPatch, "/orchestrator", map[string]any{"no_reaction_minutes": 1440}), http.StatusOK)
+	decode[gen.OrchestratorRule](t, e.do(http.MethodPost, "/orchestrator/rules", map[string]any{"text": "Never file a task on a Friday."}), http.StatusCreated)
+	held := e.approvals(1)[0]
+	// The text of the fixed rules of the release comes before the input.
+	body := func(start engine.RunStart) int {
+		return len(start.Brief) - strings.Index(start.Brief, "You are an agent of windkraft")
 	}
-	_, start := e.decide("And now?")
-	if len(start.Brief) > 60000+20000 || last > 12000+20000 {
-		t.Errorf("the briefs have %d and %d bytes", len(start.Brief), last)
+	decideWith := func(text string, result map[string]any) engine.RunStart {
+		_, start := e.decide(text)
+		if n := body(start); n > brief.MaxDecideBytes+brief.MaxFixedBytes {
+			t.Fatalf("the input of the strong model has %d bytes", n)
+		}
+		e.finish(start, result)
+		return start
+	}
+	point := func(id string) map[string]any { return map[string]any{"id": id, "text": "Open point " + id + "."} }
+	noted := func(open []any, closed []any) map[string]any {
+		return map[string]any{"text": strings.Repeat("What happened so far. ", 100), "open": open, "closed": closed}
+	}
+
+	first := done(map[string]any{
+		"actions": []any{map[string]any{"operation": "holdTask", "task_id": held, "reason": "r", "body": map[string]any{"reason": "Waits for the holidays."}}},
+		"message": map[string]any{"body": "One question.", "questions": []any{map[string]any{
+			"title": "Which database for the export?", "body": "b", "options": []any{map[string]any{"label": "A"}, map[string]any{"label": "B"}},
+		}}},
+	})
+	first["notes"] = noted([]any{point("first")}, []any{})
+	decideWith("Start.", first)
+
+	last := ""
+	for n := 2; n < 200; n++ {
+		switch {
+		case n%20 == 0:
+			// An event: a person cancels a task.
+			task := e.taskOfPriority(e.project.Id, fmt.Sprintf("Task %d %s", n, strings.Repeat("long ", 30)), "normal")
+			e.cancel(task.Id)
+			e.later(61 * time.Second)
+			start := e.turn()
+			result := done(nil)
+			result["notes"] = noted([]any{point("first"), point(last)}, []any{})
+			e.finish(start, result)
+		case n%5 == 0:
+			id := fmt.Sprintf("p%d", n)
+			closed := []any{}
+			if last != "" {
+				closed = append(closed, map[string]any{"id": last, "reason": "Done."})
+			}
+			result := done(nil)
+			result["notes"] = noted([]any{point("first"), point(id)}, closed)
+			decideWith(fmt.Sprintf("Change %d: %s", n, strings.Repeat("words of a person ", 40)), result)
+			last = id
+		default:
+			e.say(fmt.Sprintf("Message %d: %s", n, strings.Repeat("words of a person ", 30)))
+			start := e.turn()
+			if got := body(start); got > brief.MaxSortStageBytes+brief.MaxFixedBytes {
+				t.Fatalf("the input of the small model has %d bytes", got)
+			}
+			e.finish(start, map[string]any{"outcome": "done", "comment": "Read.", "message": map[string]any{"body": strings.Repeat("an answer ", 40)}})
+		}
+	}
+	start := decideWith("And now?", done(map[string]any{"notes": noted([]any{point("first"), point(last)}, []any{})}))
+	if n := e.countRows("SELECT count(*) FROM orchestrator_turns WHERE state = 'done'"); n != 200 {
+		t.Fatalf("%d turns, want 200", n)
+	}
+	for _, want := range []string{"Waits for the holidays.", "Which database for the export?", "Never file a task on a Friday.", "Open point first."} {
+		if !strings.Contains(start.Brief, want) {
+			t.Errorf("the brief of turn 200 lacks %q:\n%s", want, start.Brief)
+		}
 	}
 }

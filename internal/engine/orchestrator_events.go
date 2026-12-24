@@ -4,7 +4,10 @@ package engine
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -52,10 +55,17 @@ type WakeEvent struct {
 	Delay time.Duration
 }
 
-// dedupe names the kind and the object: an open event of both exists once.
+// dedupe names the kind and the object: an open event of both exists once. The
+// object is the narrowest one: two entries of one task are two objects.
 func (e WakeEvent) dedupe() string {
 	key := e.Kind + ":" + e.Object
-	for _, id := range []*uuid.UUID{e.TaskID, e.RunID, e.MessageID, e.EntryID, e.ProjectID} {
+	// Accepting an entry and taking it back are two decisions on one object, so
+	// what a person decided is told apart by what it says.
+	if e.Kind == WakePersonDecided {
+		sum := sha256.Sum256([]byte(e.Detail))
+		key += ":" + hex.EncodeToString(sum[:8])
+	}
+	for _, id := range []*uuid.UUID{e.EntryID, e.MessageID, e.RunID, e.TaskID, e.ProjectID} {
 		if id != nil {
 			return key + ":" + id.String() + ":" + e.Release
 		}
@@ -84,7 +94,11 @@ func (t *Tx) WakeOrchestrator(ctx context.Context, e WakeEvent) error {
 		p.Release = &e.Release
 	}
 	if e.Detail != "" {
-		d := bound(e.Detail)
+		// What a person decided is stored whole: the contract bounds it.
+		d := strings.ReplaceAll(e.Detail, "\x00", "")
+		if e.Kind != WakePersonDecided {
+			d = bound(d)
+		}
 		p.Detail = &d
 	}
 	if err := t.q.InsertOrchestratorEvent(ctx, p); err != nil {

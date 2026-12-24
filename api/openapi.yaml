@@ -4844,12 +4844,23 @@ components:
         updated_at: { type: string, format: date-time }
     OrchestratorTurnList:
       type: object
-      required: [items, next_cursor]
+      required: [items, next_cursor, open_times]
       properties:
         items:
           type: array
           items: { $ref: "#/components/schemas/OrchestratorTurn" }
         next_cursor: { type: string, nullable: true }
+        open_times:
+          type: array
+          description: The times a turn set that are not reached yet, the next first, on every page.
+          items: { $ref: "#/components/schemas/OrchestratorTime" }
+    OrchestratorTime:
+      type: object
+      required: [id, at, note]
+      properties:
+        id: { type: string, format: uuid }
+        at: { type: string, format: date-time }
+        note: { type: string, description: Untrusted text of the orchestrator. }
     OrchestratorRule:
       type: object
       required: [id, text, project_id, project_name, enabled, created_at, updated_at]

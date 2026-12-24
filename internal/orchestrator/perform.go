@@ -30,6 +30,8 @@ const (
 	releaseHeld    = 24 * time.Hour
 	fallbackWait   = 30 * time.Minute
 	fallbackRepeat = 2 * time.Hour
+	// maxTries is how often the server tries an action that it fails at.
+	maxTries = 20
 )
 
 // storedAction is one action of a result, as it waits to be performed.
@@ -55,7 +57,10 @@ func (g *Gate) PerformTurn(ctx context.Context, turnID uuid.UUID) error {
 		}
 		if s.state == gen.ActionPending {
 			if s.state, s.taskID, err = g.performStored(ctx, s, done[:i]); err != nil {
-				return err
+				if err := g.giveUp(ctx, s.id, err); err != nil {
+					return err
+				}
+				s.state = gen.ActionFailed
 			}
 			if err := g.svc.Do(ctx, func(tx *engine.Tx) error {
 				tx.Publish(events.Event{Kind: events.KindOrchestrator, ID: turnID})
@@ -67,6 +72,27 @@ func (g *Gate) PerformTurn(ctx context.Context, turnID uuid.UUID) error {
 		done[i] = s
 	}
 	return g.svc.Do(ctx, func(tx *engine.Tx) error { return tx.FinishTurnActions(ctx, turnID) })
+}
+
+// giveUp counts a try the server failed at and returns the error, so the action
+// is tried again. After maxTries it is stored as failed, so that one action
+// does not hold every later turn.
+func (g *Gate) giveUp(ctx context.Context, id uuid.UUID, cause error) error {
+	// A shutdown is no failure of the action.
+	if ctx.Err() != nil {
+		return cause
+	}
+	n, err := sqlcgen.New(g.svc.Pool()).CountActionFailure(ctx, id)
+	if db.IsNoRows(err) {
+		return cause
+	}
+	if err != nil {
+		return errors.Join(cause, fmt.Errorf("count the failure: %w", err))
+	}
+	if n < maxTries {
+		return cause
+	}
+	return g.settle(ctx, id, gen.ActionFailed, "The server could not perform the action.")
 }
 
 // performStored performs one stored action and returns what came of it. An
