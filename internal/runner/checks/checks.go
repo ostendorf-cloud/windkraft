@@ -215,6 +215,11 @@ type Result struct {
 	// Conflict says that the check failed only because the pull request
 	// conflicts with its base branch.
 	Conflict bool
+
+	// red are the checks a failure names and base the branch the pull request
+	// merges into. Run writes their notes from them.
+	red  []redCheck
+	base string
 }
 
 // Run runs one check. The pull request is refused before any program runs. It
@@ -249,6 +254,7 @@ func (c *Checker) Run(ctx context.Context, req Request) (Result, error) {
 	default:
 		return Result{Outcome: wire.OutcomeError, Detail: fmt.Sprintf("unknown action %q", req.Action)}, nil
 	}
+	res = c.addRedNotes(runCtx, pr, res)
 	if ctx.Err() != nil {
 		return Result{}, ctx.Err()
 	}
@@ -375,13 +381,17 @@ type check struct {
 	Name   string `json:"name"`
 	Bucket string `json:"bucket"`
 	Link   string `json:"link"`
-	// run is the ID of the workflow run of the check, 0 when it has none.
-	run int64
+	// Workflow is the name of the workflow of a check of GitHub Actions.
+	Workflow string `json:"workflow"`
+	// run is the ID of the workflow run of the check, 0 when it has none, and
+	// job that of its job.
+	run, job int64
 }
 
 type redCheck struct {
-	name string
-	run  int64
+	name     string
+	run, job int64
+	workflow string
 }
 
 type verdict struct {
@@ -433,7 +443,7 @@ func (c *Checker) verdict(ctx context.Context, pr PullRequest, st prState) (verd
 		switch ch.Bucket {
 		case "pass", "skipping":
 		case "fail", "cancel":
-			v.red = append(v.red, redCheck{name: ch.Name, run: ch.run})
+			v.red = append(v.red, redCheck{name: ch.Name, run: ch.run, job: ch.job, workflow: ch.Workflow})
 		default:
 			v.pending = true
 		}
@@ -476,7 +486,7 @@ func (c *Checker) verdict(ctx context.Context, pr PullRequest, st prState) (verd
 }
 
 func (c *Checker) listChecks(ctx context.Context, pr PullRequest) ([]check, error) {
-	out, err := c.Exec(ctx, "gh", "pr", "checks", pr.URL(), "--json", "name,bucket,link")
+	out, err := c.Exec(ctx, "gh", "pr", "checks", pr.URL(), "--json", "name,bucket,link,workflow")
 	if err != nil {
 		return nil, err
 	}
@@ -494,6 +504,7 @@ func (c *Checker) listChecks(ctx context.Context, pr PullRequest) ([]check, erro
 	}
 	for i := range list {
 		list[i].run = runOfLink(pr, list[i].Link)
+		list[i].job = jobOfLink(pr, list[i].Link)
 	}
 	return list, nil
 }
@@ -631,8 +642,10 @@ func redDetail(red []redCheck, onBase map[string]bool, baseRef string) string {
 	return wire.CheckDetailFailed + strings.Join(names, ", ")
 }
 
-func (c *Checker) redFailure(ctx context.Context, pr PullRequest, st prState, v verdict) string {
-	return redDetail(v.red, c.redOnBase(ctx, pr, st.BaseRef, v.source), st.BaseRef)
+// redFailed is the failure for red checks. Run adds their notes to it.
+func (c *Checker) redFailed(ctx context.Context, pr PullRequest, st prState, v verdict) Result {
+	detail := redDetail(v.red, c.redOnBase(ctx, pr, st.BaseRef, v.source), st.BaseRef)
+	return Result{Outcome: wire.OutcomeFailed, Detail: detail, red: v.red, base: st.BaseRef}
 }
 
 func runBucket(r workflowRun) string {
@@ -921,7 +934,7 @@ func (c *Checker) mergePass(ctx context.Context, pr PullRequest, rebase Rebase, 
 			}
 			st = fresh
 		} else if len(v.red) > 0 {
-			return Result{Outcome: wire.OutcomeFailed, Detail: c.redFailure(ctx, pr, st, v)}
+			return c.redFailed(ctx, pr, st, v)
 		}
 	} else {
 		if st.HeadSHA != before {

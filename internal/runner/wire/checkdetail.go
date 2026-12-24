@@ -64,6 +64,16 @@ var detailMarkers = []string{
 	CheckDetailPassedOnRepeat, CheckDetailAlsoPassed,
 }
 
+// DefuseCheckDetail returns text that ParseCheckDetail reads no marker in, for
+// text from a repository that goes into a detail. It replaces the first space of
+// a marker with a no-break space.
+func DefuseCheckDetail(text string) string {
+	for _, m := range detailMarkers {
+		text = strings.ReplaceAll(text, m, strings.Replace(m, " ", "\u00a0", 1))
+	}
+	return text
+}
+
 // ParseCheckDetail reads the detail of a finished check. A detail can hold
 // several events, one after the other: the last marker decides the reason.
 //

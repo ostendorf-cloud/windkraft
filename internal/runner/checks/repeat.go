@@ -115,8 +115,8 @@ type repeatWait struct {
 	asked map[int64][]string
 	// todo holds the runs whose request has to be made, with their red checks.
 	todo map[int64][]string
-	// failure is the text of the red checks the requests of todo are for.
-	failure string
+	// failure is the answer for the red checks the requests of todo are for.
+	failure Result
 	// names are the checks that run again now.
 	names     []string
 	announced bool
@@ -150,12 +150,17 @@ func (c *Checker) settle(ctx context.Context, pr PullRequest, st prState, v verd
 	failed := func(detail string) (Result, bool) {
 		return Result{Outcome: wire.OutcomeFailed, Detail: detail}, true
 	}
+	red := func(suffix string) (Result, bool) {
+		res := c.redFailed(ctx, pr, st, v)
+		res.Detail += suffix
+		return res, true
+	}
 	green := Result{Outcome: wire.OutcomeOK}
 	if !fullSHA.MatchString(st.HeadSHA) {
 		if len(v.red) == 0 {
 			return green, true
 		}
-		return failed(c.redFailure(ctx, pr, st, v))
+		return red("")
 	}
 
 	// All runs of the commit, not grouped by workflow: one workflow can have a
@@ -172,9 +177,9 @@ func (c *Checker) settle(ctx context.Context, pr PullRequest, st prState, v verd
 		}
 		switch {
 		case len(v.red) > 0 && len(w.asked) > 0:
-			return failed(c.redFailure(ctx, pr, st, v) + wire.CheckDetailRepeatUnknown + ref.reason())
+			return red(wire.CheckDetailRepeatUnknown + ref.reason())
 		case len(v.red) > 0:
-			return failed(c.redFailure(ctx, pr, st, v) + wire.CheckDetailNotRepeated + ref.reason())
+			return red(wire.CheckDetailNotRepeated + ref.reason())
 		case len(w.asked) > 0:
 			return failed("The result of the repeat could not be read: " + ref.reason())
 		case ref.transient:
@@ -224,14 +229,14 @@ func (c *Checker) settle(ctx context.Context, pr PullRequest, st prState, v verd
 
 	for _, ch := range v.red {
 		if runs[ch.run].RunAttempt > 1 {
-			detail := c.redFailure(ctx, pr, st, v) + wire.CheckDetailRepeatedOnce
+			suffix := wire.CheckDetailRepeatedOnce
 			passed := slices.DeleteFunc(c.failedFirst(ctx, pr, v.source, runs, w.asked), func(name string) bool {
-				return slices.ContainsFunc(v.red, func(red redCheck) bool { return red.name == name })
+				return slices.ContainsFunc(v.red, func(ch redCheck) bool { return ch.name == name })
 			})
 			if len(passed) > 0 {
-				detail += wire.CheckDetailAlsoPassed + strings.Join(passed, ", ") + "."
+				suffix += wire.CheckDetailAlsoPassed + strings.Join(passed, ", ") + "."
 			}
-			return failed(detail)
+			return red(suffix)
 		}
 	}
 
@@ -253,7 +258,7 @@ func (c *Checker) settle(ctx context.Context, pr PullRequest, st prState, v verd
 		if len(foreign) > 1 {
 			verb = " do not come from GitHub Actions."
 		}
-		return failed(c.redFailure(ctx, pr, st, v) + wire.CheckDetailNotRepeated + strings.Join(foreign, ", ") + verb)
+		return red(wire.CheckDetailNotRepeated + strings.Join(foreign, ", ") + verb)
 	}
 	if open {
 		// GitHub has jobs of the run that the list does not show yet, and it
@@ -264,7 +269,7 @@ func (c *Checker) settle(ctx context.Context, pr PullRequest, st prState, v verd
 	if w.asked == nil {
 		w.asked = map[int64][]string{}
 	}
-	w.failure = c.redFailure(ctx, pr, st, v)
+	w.failure = c.redFailed(ctx, pr, st, v)
 	// A repeat that was requested earlier for this commit has ended.
 	w.names = nil
 	for _, ch := range v.red {
@@ -293,7 +298,9 @@ func (c *Checker) requestRepeat(ctx context.Context, pr PullRequest, w *repeatWa
 		if !taken {
 			if _, ref := c.request(ctx, "-X", "POST", path+"/rerun-failed-jobs"); ref != nil && !c.runTaken(ctx, path) {
 				if !ref.transient {
-					return Result{Outcome: wire.OutcomeFailed, Detail: w.failure + wire.CheckDetailNotRepeated + ref.reason()}, true
+					res := w.failure
+					res.Detail += wire.CheckDetailNotRepeated + ref.reason()
+					return res, true
 				}
 				last = ref
 				continue
@@ -309,7 +316,9 @@ func (c *Checker) requestRepeat(ctx context.Context, pr PullRequest, w *repeatWa
 	}
 	w.postErrors++
 	if w.postErrors >= c.maxErrors() {
-		return Result{Outcome: wire.OutcomeFailed, Detail: w.failure + wire.CheckDetailNotRepeated + last.reason()}, true
+		res := w.failure
+		res.Detail += wire.CheckDetailNotRepeated + last.reason()
+		return res, true
 	}
 	return Result{}, false
 }

@@ -111,6 +111,10 @@ type script struct {
 
 	MergeState  []step `json:"merge_state"`
 	DisableAuto []step `json:"disable_auto"`
+
+	RunList []step `json:"run_list"`
+	RunJobs []step `json:"run_jobs"`
+	RunLog  []step `json:"run_log"`
 }
 
 // fakeGH installs the fake gh. A script without a graphql step has no merge

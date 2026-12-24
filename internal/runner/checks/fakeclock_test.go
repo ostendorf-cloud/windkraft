@@ -76,6 +76,9 @@ func (s *script) answer(name string, args []string) (step, bool) {
 	case line == "git config --get user.email":
 		return step{Stdout: "owner@example.com\n"}, true
 	case name != "gh" || len(args) < 2:
+	case args[0] == "run":
+		// The notes of red checks: without a script a call answers nothing.
+		return step{}, true
 	case args[0] == "pr" && args[1] == "view" && strings.Contains(line, "autoMergeRequest"):
 		list = &s.MergeState
 	case args[0] == "pr" && args[1] == "view":

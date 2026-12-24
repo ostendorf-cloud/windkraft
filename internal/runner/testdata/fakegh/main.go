@@ -61,6 +61,11 @@ type state struct {
 	NoBucket bool   `json:"no_bucket"`
 	// RateLimit answers gh api rate_limit.
 	RateLimit []step `json:"rate_limit"`
+	// RunList answers gh run list, RunJobs gh run view with --json jobs and
+	// RunLog gh run view with --log-failed.
+	RunList []step `json:"run_list"`
+	RunJobs []step `json:"run_jobs"`
+	RunLog  []step `json:"run_log"`
 	// HeadRepo and HeadRef name a bare repository and a ref in it. The commit
 	// of the ref replaces headPlaceholder in an answer.
 	HeadRepo string `json:"head_repo"`
@@ -100,7 +105,7 @@ func main() {
 	}
 
 	args := os.Args[1:]
-	if len(args) < 2 || (args[0] != "pr" && args[0] != "auth" && args[0] != "api") {
+	if len(args) < 2 || (args[0] != "pr" && args[0] != "auth" && args[0] != "api" && args[0] != "run") {
 		fmt.Fprintln(os.Stderr, "unexpected call")
 		os.Exit(98)
 	}
@@ -116,6 +121,16 @@ func main() {
 	var list *[]step
 	if args[0] == "auth" {
 		args = []string{"auth", "auth"}
+	}
+	if args[0] == "run" {
+		switch {
+		case args[1] == "list":
+			args = []string{"run", "run_list"}
+		case slices.Contains(args, "--log-failed"):
+			args = []string{"run", "run_log"}
+		default:
+			args = []string{"run", "run_jobs"}
+		}
 	}
 	if args[0] == "api" {
 		target := args[1]
@@ -211,6 +226,12 @@ func main() {
 		list = &st.RateLimit
 	case "compare":
 		list = &st.Compare
+	case "run_list":
+		list = &st.RunList
+	case "run_jobs":
+		list = &st.RunJobs
+	case "run_log":
+		list = &st.RunLog
 	case "view":
 		list = &st.View
 	case "merge":
