@@ -36,16 +36,13 @@ const none = computed({
 })
 
 async function save() {
-  const current = settings.data.value
-  if (!current) return
+  if (!settings.data.value) return
   failure.value = null
   errors.value = choice.value ? validateChoice('default_run', choice.value, accounts.value) : {}
   if (Object.keys(errors.value).length > 0) return
   busy.value = true
   try {
     await mutations.replaceSettings.mutateAsync({
-      ...current,
-      ...keepRuns(current),
       default_run: choice.value ? choiceBody(choice.value) : null,
     })
     touched.value = false

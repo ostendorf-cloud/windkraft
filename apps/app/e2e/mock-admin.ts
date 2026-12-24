@@ -1160,9 +1160,9 @@ export function createAdmin(seed: Seed) {
     // Settings and scheduler
     if (path === '/v1/settings' && method === 'GET') return { status: 200, body: settings }
     if (path === '/v1/settings' && method === 'PUT') {
-      const body = input as unknown as Schemas['Settings']
+      const body = input as unknown as Schemas['SettingsWrite']
       const errors: Schemas['FieldError'][] = []
-      for (const [target, projectId] of Object.entries(body.suggestion_projects)) {
+      for (const [target, projectId] of Object.entries(body.suggestion_projects ?? {})) {
         const found = projects.find((p) => p.id === projectId)
         if (projectId && !found)
           errors.push({ field: `suggestion_projects.${target}`, code: 'unknown_project' })
@@ -1170,10 +1170,10 @@ export function createAdmin(seed: Seed) {
           errors.push({ field: `suggestion_projects.${target}`, code: 'archived_project' })
       }
       if (errors.length > 0) return invalid(errors)
-      // A body without task_limits keeps the limits, as the server does. A missing choice or switch keeps its
-      // value and null clears a choice.
+      // A missing field keeps its value, as on the server, and null clears the default run.
       settings = {
-        ...body,
+        independent_family: body.independent_family ?? settings.independent_family,
+        suggestion_projects: body.suggestion_projects ?? settings.suggestion_projects,
         task_limits: body.task_limits ?? settings.task_limits,
         default_run: body.default_run === undefined ? (settings.default_run ?? null) : body.default_run,
         opinion_runs: body.opinion_runs ?? settings.opinion_runs ?? [],

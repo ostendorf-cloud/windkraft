@@ -2,7 +2,7 @@
 
 import type { Page } from '@playwright/test'
 import type { components } from '@windkraft/api-client'
-import { accessibilityFindings, apiOrigin, expect, signIn, taskId, test } from './fixtures'
+import { accessibilityFindings, apiOrigin, expect, sentSettings, signIn, taskId, test } from './fixtures'
 
 type Schemas = components['schemas']
 
@@ -1241,7 +1241,10 @@ test.describe('settings', () => {
   test('the project for suggestions is chosen', async ({ page }) => {
     await page.goto('/en-US/settings')
     await page.getByLabel('Ideas about windkraft itself').selectOption({ label: 'shop-api' })
-    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    const sent = await sentSettings(page, () =>
+      page.getByRole('button', { name: 'Save', exact: true }).click(),
+    )
+    expect(sent).toEqual(['suggestion_projects'])
     await expect(page.getByText('Settings saved')).toBeVisible()
     await page.reload()
     await expect(page.getByLabel('Ideas about windkraft itself')).toHaveValue(/0192f0a0/)
@@ -1256,7 +1259,8 @@ test.describe('settings', () => {
     await page.getByRole('button', { name: 'Save limits' }).click()
     await expect(page.getByText('Enter an amount above zero.')).toBeVisible()
     await page.getByLabel('Cost (USD)').fill('5,5')
-    await page.getByRole('button', { name: 'Save limits' }).click()
+    const sent = await sentSettings(page, () => page.getByRole('button', { name: 'Save limits' }).click())
+    expect(sent).toEqual(['task_limits'])
     await expect(page.getByText('Limits saved')).toBeVisible()
     await page.reload()
     await expect(page.getByLabel('Runs')).toHaveValue('12')
@@ -1375,7 +1379,10 @@ test.describe('settings', () => {
     await card.getByRole('switch', { name: 'No default' }).click()
     await card.getByLabel('Provider').selectOption({ label: 'Codex' })
     await card.getByLabel('Model').fill('gpt-5.5')
-    await card.getByRole('button', { name: 'Save the default' }).click()
+    const sent = await sentSettings(page, () =>
+      card.getByRole('button', { name: 'Save the default' }).click(),
+    )
+    expect(sent).toEqual(['default_run'])
     await expect(page.getByText('Default saved')).toBeVisible()
 
     await page.reload()

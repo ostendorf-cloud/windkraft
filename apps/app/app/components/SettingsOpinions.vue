@@ -29,18 +29,13 @@ function change(value: ChoiceValues[]) {
 }
 
 async function save() {
-  const current = settings.data.value
-  if (!current) return
+  if (!settings.data.value) return
   failure.value = null
   errors.value = validateModels('opinion_runs', models.value, providers.data.value?.items ?? [], true)
   if (Object.keys(errors.value).length > 0) return
   busy.value = true
   try {
-    await mutations.replaceSettings.mutateAsync({
-      ...current,
-      ...keepRuns(current),
-      opinion_runs: models.value.map(choiceBody),
-    })
+    await mutations.replaceSettings.mutateAsync({ opinion_runs: models.value.map(choiceBody) })
     touched.value = false
     notify.success(t('settings.opinions.done'))
   } catch (error) {

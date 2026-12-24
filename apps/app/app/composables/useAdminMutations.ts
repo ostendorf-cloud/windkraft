@@ -318,7 +318,7 @@ export function useAdminMutations() {
   })
 
   const replaceSettings = useMutation({
-    mutation: async (input: Schemas['Settings']) => body(await $api.PUT('/settings', { body: input })),
+    mutation: async (input: Schemas['SettingsWrite']) => body(await $api.PUT('/settings', { body: input })),
     onSettled: () => refresh('settings'),
   })
 

@@ -24,20 +24,14 @@ watch(
 )
 
 async function save() {
-  const current = settings.data.value
-  if (!current) return
+  if (!settings.data.value) return
   failure.value = null
   const result = limitsBody(drafts.value)
   errors.value = result.errors
   if (Object.keys(result.errors).length > 0) return
   busy.value = true
   try {
-    const saved = await mutations.replaceSettings.mutateAsync({
-      suggestion_projects: current.suggestion_projects,
-      independent_family: current.independent_family,
-      ...keepRuns(current),
-      task_limits: result.body,
-    })
+    const saved = await mutations.replaceSettings.mutateAsync({ task_limits: result.body })
     drafts.value = limitDrafts(saved.task_limits)
     touched.value = false
     notify.success(t('settings.limits.done'))

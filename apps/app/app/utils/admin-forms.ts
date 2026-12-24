@@ -185,32 +185,11 @@ export function toggleRunner(ids: readonly string[], id: string | null): string[
   return ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id]
 }
 
-/** The parts of the settings that a form of another part passes on unchanged. */
-export type SettingsRest = Partial<Pick<Schemas['Settings'], 'independent_family' | 'default_run'>>
-
-/**
- * What runs the steps. A replace of the settings sets the choice as sent, so every form passes the
- * current one on, or it would be cleared.
- */
-export function keepRuns(
-  current: Pick<Schemas['Settings'], 'default_run'>,
-): Pick<Schemas['Settings'], 'default_run'> {
-  return { default_run: current.default_run ?? null }
-}
-
-/**
- * The change a settings form sends. The settings are replaced as a whole, so the form of one part
- * passes the current value of the other. An empty choice is `null`: the suggestions stay comments.
- */
-export function settingsBody(
-  choice: Record<'tool' | 'prompt' | 'skill', string>,
-  rest: SettingsRest = {},
-): Schemas['Settings'] {
+/** The change the form of the suggestions sends. An empty choice is `null`: the suggestions stay comments. */
+export function settingsBody(choice: Record<'tool' | 'prompt' | 'skill', string>): Schemas['SettingsWrite'] {
   const pick = (value: string) => (value === '' ? null : value)
   return {
-    independent_family: rest.independent_family ?? false,
     suggestion_projects: { tool: pick(choice.tool), prompt: pick(choice.prompt), skill: pick(choice.skill) },
-    ...keepRuns({ default_run: rest.default_run }),
   }
 }
 

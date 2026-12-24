@@ -61,11 +61,10 @@ async function remove(account: Account) {
 
 const independentBusy = ref(false)
 async function setIndependent(value: boolean) {
-  const current = settings.data.value
-  if (!current) return
+  if (!settings.data.value) return
   independentBusy.value = true
   try {
-    await mutations.replaceSettings.mutateAsync({ ...current, independent_family: value })
+    await mutations.replaceSettings.mutateAsync({ independent_family: value })
     notify.success(t('providers.independent.done'))
   } catch (error) {
     notify.failure(error)

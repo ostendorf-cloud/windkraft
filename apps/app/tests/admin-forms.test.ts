@@ -15,7 +15,6 @@ import {
   validateProvider,
   runnerBody,
   runnerValues,
-  keepRuns,
   settingsBody,
   storedSignInWarning,
   toggleRunner,
@@ -202,18 +201,10 @@ describe('runners', () => {
 })
 
 describe('settingsBody', () => {
-  it('turns an empty choice into null', () => {
-    expect(settingsBody({ tool: 'p1', prompt: '', skill: '' })).toEqual({
-      independent_family: false,
+  it('sends only the suggestion projects and turns an empty choice into null', () => {
+    expect(settingsBody({ tool: 'p1', prompt: '', skill: '' })).toStrictEqual({
       suggestion_projects: { tool: 'p1', prompt: null, skill: null },
-      default_run: null,
     })
-  })
-
-  it('carries the family rule', () => {
-    expect(
-      settingsBody({ tool: '', prompt: '', skill: '' }, { independent_family: true }).independent_family,
-    ).toBe(true)
   })
 })
 
@@ -308,22 +299,5 @@ describe('storedSignInWarning', () => {
     ['claude', 'subscription'],
   ] as const)('does not warn for %s with %s', (provider, billing) => {
     expect(storedSignInWarning(provider, billing)).toBe(false)
-  })
-})
-
-describe('keepRuns', () => {
-  const run = { provider: 'codex', model: 'gpt-5.5' } as const
-
-  it('passes the default on, so that another form does not clear it', () => {
-    expect(keepRuns({ default_run: run })).toEqual({ default_run: run })
-  })
-
-  it('sends null for a choice that is not set', () => {
-    expect(keepRuns({}).default_run).toBeNull()
-  })
-
-  it('is part of the body of the suggestions form', () => {
-    const rest = { default_run: run }
-    expect(settingsBody({ tool: '', prompt: '', skill: '' }, rest).default_run).toEqual(run)
   })
 })
