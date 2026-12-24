@@ -111,6 +111,8 @@ func (s *script) answer(name string, args []string) (step, bool) {
 			list = &s.Rerun
 		case strings.Contains(path, "/compare/"):
 			list = &s.Compare
+		case strings.HasSuffix(path, "/check-runs"):
+			list = &s.CheckRuns
 		// The path of a commit status holds /commits/ too.
 		case strings.HasSuffix(path, "/status"):
 			list = &s.Statuses

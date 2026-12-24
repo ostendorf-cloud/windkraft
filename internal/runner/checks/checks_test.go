@@ -186,7 +186,11 @@ func checkRunOf(name, status, conclusion string) map[string]string {
 }
 
 func checkRunsStep(runs ...map[string]string) step {
-	b, _ := json.Marshal(map[string]any{"check_runs": runs})
+	var all []map[string]any
+	for i, r := range runs {
+		all = append(all, map[string]any{"id": i + 1, "name": r["name"], "status": r["status"], "conclusion": r["conclusion"]})
+	}
+	b, _ := json.Marshal(map[string]any{"check_runs": all})
 	return step{Stdout: string(b)}
 }
 
@@ -1486,9 +1490,9 @@ func runOf(workflow int, name string, number, attempt int, status, conclusion st
 }
 
 func statusesStep(pairs ...string) step {
-	var all []map[string]string
+	var all []map[string]any
 	for i := 0; i+1 < len(pairs); i += 2 {
-		all = append(all, map[string]string{"context": pairs[i], "state": pairs[i+1]})
+		all = append(all, map[string]any{"id": i/2 + 1, "context": pairs[i], "state": pairs[i+1]})
 	}
 	b, _ := json.Marshal(map[string]any{"statuses": all})
 	return step{Stdout: string(b)}
@@ -1517,7 +1521,7 @@ func TestChecksThroughRESTForAFineGrainedToken(t *testing.T) {
 		for _, c := range calls(t, dir) {
 			joined += strings.Join(c, " ") + "\n"
 		}
-		for _, want := range []string{"api repos/example/shop/actions/runs?head_sha=" + headSHA + "&per_page=100", "api repos/example/shop/commits/" + headSHA + "/status"} {
+		for _, want := range []string{"api repos/example/shop/actions/runs?head_sha=" + headSHA + "&per_page=100&page=1", "api repos/example/shop/commits/" + headSHA + "/status?per_page=100&page=1"} {
 			if !strings.Contains(joined, want) {
 				t.Errorf("calls lack %q:\n%s", want, joined)
 			}

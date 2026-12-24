@@ -85,13 +85,11 @@ var errTooManyJobs = errors.New("a run has more than 100 jobs")
 // commit. Runs that succeeded are left out.
 func (c *Checker) queueJobs(ctx context.Context, pr PullRequest, sha string) ([]workflowJob, error) {
 	base := actionsPath(pr)
-	var runs struct {
-		WorkflowRuns []workflowRun `json:"workflow_runs"`
-	}
-	if err := c.api(ctx, &runs, base+"?head_sha="+sha+"&per_page=100"); err != nil {
+	runs, err := workflowRuns(pr, sha, c.getter(ctx))
+	if err != nil {
 		return nil, err
 	}
-	queued := slices.DeleteFunc(runs.WorkflowRuns, func(r workflowRun) bool { return r.Event != "merge_group" })
+	queued := slices.DeleteFunc(runs, func(r workflowRun) bool { return r.Event != "merge_group" })
 	newest := newestRuns(queued)
 	slices.SortFunc(newest, func(a, b workflowRun) int { return cmp.Compare(a.WorkflowID, b.WorkflowID) })
 

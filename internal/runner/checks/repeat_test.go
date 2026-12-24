@@ -94,9 +94,9 @@ func scriptOf(rest bool, looks ...look) script {
 }
 
 func jobsStep(pairs ...string) step {
-	var jobs []map[string]string
+	var jobs []map[string]any
 	for i := 0; i+1 < len(pairs); i += 2 {
-		jobs = append(jobs, map[string]string{"name": pairs[i], "status": "completed", "conclusion": pairs[i+1]})
+		jobs = append(jobs, map[string]any{"id": i/2 + 1, "name": pairs[i], "status": "completed", "conclusion": pairs[i+1]})
 	}
 	b, _ := json.Marshal(map[string]any{"jobs": jobs})
 	return step{Stdout: string(b)}
@@ -205,7 +205,7 @@ func TestRepeatFailedChecks(t *testing.T) {
 					if got := posts(calls(t, dir)); len(got) != 0 {
 						t.Fatalf("POST calls %q", got)
 					}
-					if findCall(calls(t, dir), "repos/example/shop/actions/runs/11/attempts/1/jobs?per_page=100") == nil {
+					if findCall(calls(t, dir), "repos/example/shop/actions/runs/11/attempts/1/jobs?per_page=100&page=1") == nil {
 						t.Fatal("the jobs of the first attempt were not read")
 					}
 				}

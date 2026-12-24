@@ -509,8 +509,31 @@ type workflowRun struct {
 	Conclusion string `json:"conclusion"`
 }
 
+type commitStatus struct {
+	ID      int64  `json:"id"`
+	Context string `json:"context"`
+	State   string `json:"state"`
+}
+
+// workflowRuns reads every workflow run of a commit. get reads one page.
+func workflowRuns(pr PullRequest, sha string, get func(into any, path string) error) ([]workflowRun, error) {
+	return allPages(actionsPath(pr)+"?head_sha="+sha, "workflow_runs", "workflow runs",
+		func(r workflowRun) int64 { return r.ID }, get)
+}
+
+// commitStatuses reads the newest status of every context of a commit.
+func commitStatuses(pr PullRequest, sha string, get func(into any, path string) error) ([]commitStatus, error) {
+	return allPages("repos/"+pr.Owner+"/"+pr.Repo+"/commits/"+sha+"/status", "statuses", "commit statuses",
+		func(s commitStatus) int64 { return s.ID }, get)
+}
+
+// getter reads a page through api.
+func (c *Checker) getter(ctx context.Context) func(any, string) error {
+	return func(into any, path string) error { return c.api(ctx, into, path) }
+}
+
 // restChecks reads the checks of a commit through the REST API: the newest
-// run of every workflow and the commit statuses. It needs Actions: read and
+// run of every workflow and event, and the commit statuses, all pages of both. It needs Actions: read and
 // Commit statuses: read, which a fine-grained token can have. It cannot see
 // check runs of GitHub Apps other than GitHub Actions.
 func (c *Checker) restChecks(ctx context.Context, pr PullRequest, headSHA string) ([]check, error) {
@@ -520,39 +543,36 @@ func (c *Checker) restChecks(ctx context.Context, pr PullRequest, headSHA string
 	if !fullSHA.MatchString(headSHA) {
 		return nil, errors.New("GitHub named a head commit that is not a SHA")
 	}
-	base := "repos/" + pr.Owner + "/" + pr.Repo
-	var runs struct {
-		WorkflowRuns []workflowRun `json:"workflow_runs"`
-	}
-	if err := c.api(ctx, &runs, base+"/actions/runs?head_sha="+headSHA+"&per_page=100"); err != nil {
+	runs, err := workflowRuns(pr, headSHA, c.getter(ctx))
+	if err != nil {
 		return nil, err
 	}
-	var statuses struct {
-		Statuses []struct {
-			Context string `json:"context"`
-			State   string `json:"state"`
-		} `json:"statuses"`
-	}
-	if err := c.api(ctx, &statuses, base+"/commits/"+headSHA+"/status"); err != nil {
+	statuses, err := commitStatuses(pr, headSHA, c.getter(ctx))
+	if err != nil {
 		return nil, err
 	}
 
 	var list []check
-	for _, r := range newestRuns(runs.WorkflowRuns) {
+	for _, r := range newestRuns(runs) {
 		list = append(list, check{Name: r.Name, Bucket: runBucket(r), run: r.ID})
 	}
-	for _, s := range statuses.Statuses {
+	for _, s := range statuses {
 		list = append(list, check{Name: s.Context, Bucket: statusBucket(s.State)})
 	}
 	return list, nil
 }
 
-// newestRuns returns the newest run of every workflow.
+// newestRuns returns the newest run of every workflow and event.
 func newestRuns(runs []workflowRun) []workflowRun {
-	newest := map[int64]workflowRun{}
+	type key struct {
+		workflow int64
+		event    string
+	}
+	newest := map[key]workflowRun{}
 	for _, r := range runs {
-		if old, ok := newest[r.WorkflowID]; !ok || r.RunNumber > old.RunNumber || (r.RunNumber == old.RunNumber && r.RunAttempt > old.RunAttempt) {
-			newest[r.WorkflowID] = r
+		k := key{r.WorkflowID, r.Event}
+		if old, ok := newest[k]; !ok || r.RunNumber > old.RunNumber || (r.RunNumber == old.RunNumber && r.RunAttempt > old.RunAttempt) {
+			newest[k] = r
 		}
 	}
 	return slices.Collect(maps.Values(newest))
@@ -584,29 +604,25 @@ func (c *Checker) redOnBase(ctx context.Context, pr PullRequest, baseRef, source
 		}
 		list = l
 	} else {
-		var runs struct {
-			CheckRuns []struct {
-				Name       string `json:"name"`
-				Status     string `json:"status"`
-				Conclusion string `json:"conclusion"`
-			} `json:"check_runs"`
+		type checkRun struct {
+			ID         int64  `json:"id"`
+			Name       string `json:"name"`
+			Status     string `json:"status"`
+			Conclusion string `json:"conclusion"`
 		}
-		if err := c.api(ctx, &runs, repo+"/commits/"+commit.SHA+"/check-runs?per_page=100"); err != nil {
+		runs, err := allPages(repo+"/commits/"+commit.SHA+"/check-runs", "check_runs", "check runs",
+			func(r checkRun) int64 { return r.ID }, c.getter(ctx))
+		if err != nil {
 			return red
 		}
-		var statuses struct {
-			Statuses []struct {
-				Context string `json:"context"`
-				State   string `json:"state"`
-			} `json:"statuses"`
-		}
-		if err := c.api(ctx, &statuses, repo+"/commits/"+commit.SHA+"/status"); err != nil {
+		statuses, err := commitStatuses(pr, commit.SHA, c.getter(ctx))
+		if err != nil {
 			return red
 		}
-		for _, r := range runs.CheckRuns {
+		for _, r := range runs {
 			list = append(list, check{Name: r.Name, Bucket: runBucket(workflowRun{Status: r.Status, Conclusion: r.Conclusion})})
 		}
-		for _, s := range statuses.Statuses {
+		for _, s := range statuses {
 			list = append(list, check{Name: s.Context, Bucket: statusBucket(s.State)})
 		}
 	}
@@ -618,7 +634,7 @@ func (c *Checker) redOnBase(ctx context.Context, pr PullRequest, baseRef, source
 	return red
 }
 
-// redDetail names the red checks. A check that is also red on the base branch
+// redDetail names the red checks, each name once. A check that is also red on the base branch
 // gets a note after its name.
 func redDetail(red []redCheck, onBase map[string]bool, baseRef string) string {
 	names := make([]string, len(red))
@@ -628,7 +644,8 @@ func redDetail(red []redCheck, onBase map[string]bool, baseRef string) string {
 			names[i] += wire.CheckDetailAlsoRed + baseRef + ")"
 		}
 	}
-	return wire.CheckDetailFailed + strings.Join(names, ", ")
+	// red is sorted by name, so two checks of one name are neighbors.
+	return wire.CheckDetailFailed + strings.Join(slices.Compact(names), ", ")
 }
 
 func (c *Checker) redFailure(ctx context.Context, pr PullRequest, st prState, v verdict) string {
