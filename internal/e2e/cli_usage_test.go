@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+//go:build e2e
+
+package e2e
+
+import (
+	"testing"
+
+	windkraftcli "github.com/ostendorf-cloud/windkraft/internal/cli"
+)
+
+// TestATokenReadsUsageBudgetsAndScheduler calls the server with an API token
+// the way `windkraft usage` and `windkraft scheduler` do, after a run ended.
+func TestATokenReadsUsageBudgetsAndScheduler(t *testing.T) {
+	w := newWorld(t, 2)
+	w.script(
+		agentEntry{Mode: "ok_no_commit", Result: `{"outcome":"no_questions","comment":"Nothing to ask."}`},
+		agentEntry{Mode: "ok_no_commit", Result: `{"outcome":"planned","comment":"Plan ready.","description":"## Plan","branch":"feat/some-change"}`},
+	)
+	task := w.newTask("Count my usage")
+	w.waitAt(task.Id, "plan_approval", "waiting_for_person")
+
+	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "cli", nil)
+	if err != nil {
+		t.Fatalf("CreateAPIToken: %v", err)
+	}
+	c := windkraftcli.NewClient(windkraftcli.Config{Server: "http://" + w.addr, Token: windkraftcli.Secret(secret)}, "e2e")
+
+	report, err := c.Usage(t.Context(), windkraftcli.UsageQuery{By: "task"})
+	if err != nil {
+		t.Fatalf("Usage: %v", err)
+	}
+	groups := windkraftcli.UsageByGroup(report)
+	if report.Totals.Runs < 2 || len(groups) != 1 || groups[0].Key != task.Id.String() || groups[0].Sums.Runs != report.Totals.Runs {
+		t.Errorf("Usage = %+v, groups %+v", report.Totals, groups)
+	}
+	if got, err := c.Budgets(t.Context()); err != nil || got == nil || len(got) != 0 {
+		t.Errorf("Budgets = %+v, %v", got, err)
+	}
+	if got, err := c.Scheduler(t.Context()); err != nil || got.Paused || len(got.AgentTypes) == 0 {
+		t.Errorf("Scheduler = %+v, %v", got, err)
+	}
+}

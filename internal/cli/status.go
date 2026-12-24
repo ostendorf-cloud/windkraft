@@ -212,8 +212,8 @@ func (c *Client) Status(ctx context.Context) (Status, error) {
 			Number: d.Task.Number, Title: d.Task.Title, Project: d.ProjectName, DoneAt: d.DoneAt,
 		})
 	}
-	var scheduler gen.Scheduler
-	if err := c.do(ctx, http.MethodGet, "/scheduler", nil, nil, &scheduler); err != nil {
+	scheduler, err := c.Scheduler(ctx)
+	if err != nil {
 		return Status{}, err
 	}
 	out.Running, out.WaitingForSlot = scheduler.RunningTasks, scheduler.Waiting
