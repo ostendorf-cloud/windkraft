@@ -360,6 +360,15 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, fin R
 				return fmt.Errorf("clear the confirmed push: %w", err)
 			}
 		}
+		// The runner says whether the branch is on the remote. A run that pushed it
+		// makes the name final, also when it was stopped or its result does not count.
+		pushed := row.BranchPushed || (fin.Pushed != nil && *fin.Pushed)
+		if pushed && !row.BranchPushed {
+			if err := q.MarkTaskBranchPushed(ctx, row.ID); err != nil {
+				return fmt.Errorf("mark the branch as pushed: %w", err)
+			}
+		}
+
 		// A report with an old lease: its result does not count.
 		stale := fin.Lease < row.Lease
 		if stale {
@@ -376,13 +385,7 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, fin R
 		}
 		if stale && !current {
 			// The run was replaced, on this or another runner. It ends and the task
-			// stays as it is. A push is a fact about the remote, so the branch
-			// counts as pushed.
-			if fin.Pushed != nil && *fin.Pushed {
-				if err := q.MarkTaskBranchPushed(ctx, row.ID); err != nil {
-					return fmt.Errorf("mark the branch as pushed: %w", err)
-				}
-			}
+			// stays as it is.
 			if fin.Stopped {
 				return end("stopped", nil, nil) // Stopped on purpose, for example by a deferral.
 			}
@@ -408,15 +411,6 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, fin R
 				return err
 			}
 			return r.move(ctx, tx, row, snap, steps, Command{Kind: CmdWorkflowChanged})
-		}
-
-		// The runner says whether the branch is on the remote. A run that pushed it
-		// makes the name final, also when its result is not usable.
-		pushed := row.BranchPushed || (fin.Pushed != nil && *fin.Pushed)
-		if pushed && !row.BranchPushed {
-			if err := q.MarkTaskBranchPushed(ctx, row.ID); err != nil {
-				return fmt.Errorf("mark the branch as pushed: %w", err)
-			}
 		}
 
 		// A stale report of the run that is still the current one, for example of a

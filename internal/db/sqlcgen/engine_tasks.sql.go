@@ -2653,7 +2653,9 @@ func (q *Queries) SetTaskBranch(ctx context.Context, arg SetTaskBranchParams) (i
 
 const setTaskBranchIdle = `-- name: SetTaskBranchIdle :execrows
 UPDATE tasks SET branch = $1, push_confirmed_run = NULL, pushed_commit = NULL, updated_at = now()
-WHERE id = $2 AND NOT branch_pushed AND current_run_id IS NULL
+WHERE tasks.id = $2 AND NOT branch_pushed AND current_run_id IS NULL
+  AND NOT EXISTS (SELECT 1 FROM runs r JOIN sessions s ON s.id = r.session_id
+                  WHERE s.task_id = tasks.id AND r.state IN ('starting', 'running'))
 `
 
 type SetTaskBranchIdleParams struct {
