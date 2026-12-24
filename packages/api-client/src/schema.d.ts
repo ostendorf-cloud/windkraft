@@ -1289,7 +1289,8 @@ export interface paths {
          *     the actions. While the task stands on a step only a person approves,
          *     also in the backlog and in `needs_attention`, a changed description is
          *     answered with `invalid_state`: reject the approval first. The same text
-         *     passes.
+         *     passes. A changed title or description gives a waiting approval a new
+         *     request ID.
          */
         patch: operations["updateTask"];
         trace?: never;
@@ -1396,7 +1397,8 @@ export interface paths {
         /**
          * Answer the human step a task waits on
          * @description Valid while the task waits on a human step. `request_id` is the ID of
-         *     the pending request. Another ID is answered with `conflict`. For the
+         *     the pending request. Another ID is answered with `conflict`, so is an
+         *     approval given for an older text. For the
          *     kind `answers` every question needs an answer. The comment and the
          *     answers become a comment on the task. An approval of a step with
          *     `person_only` needs a session: an API token and the orchestrator are
@@ -4886,7 +4888,8 @@ export interface components {
         HumanRequest: {
             /**
              * Format: uuid
-             * @description New every time the task enters the step.
+             * @description New every time the task enters the step, and when the title or the
+             *     description changes while an approval waits.
              */
             id: string;
             kind: components["schemas"]["HumanKind"];

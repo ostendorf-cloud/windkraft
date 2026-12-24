@@ -2175,6 +2175,18 @@ func (q *Queries) NewestJudgedRunStateOfTask(ctx context.Context, taskID *uuid.U
 	return state, err
 }
 
+const renewApprovalRequest = `-- name: RenewApprovalRequest :exec
+UPDATE human_requests
+SET id = uuidv7(), updated_at = now()
+WHERE task_id = $1 AND closed_at IS NULL AND kind = 'approval'
+`
+
+// A new ID refuses the answers to the text before. The row stays, so the waiting time runs on.
+func (q *Queries) RenewApprovalRequest(ctx context.Context, taskID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, renewApprovalRequest, taskID)
+	return err
+}
+
 const saveTask = `-- name: SaveTask :exec
 UPDATE tasks
 SET state = $1,

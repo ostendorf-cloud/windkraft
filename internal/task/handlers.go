@@ -437,6 +437,12 @@ func Update(ctx context.Context, tx *engine.Tx, actor engine.Actor, id uuid.UUID
 	if err := q.UpdateTaskFields(ctx, p); err != nil {
 		return gen.Task{}, fmt.Errorf("update task: %w", err)
 	}
+	// An approval counts for the text the person saw: an answer for the old one is a conflict.
+	if p.Title != row.Title || p.Description != row.Description {
+		if err := q.RenewApprovalRequest(ctx, row.ID); err != nil {
+			return gen.Task{}, fmt.Errorf("renew the approval request: %w", err)
+		}
+	}
 	if b.BlockedBy != nil {
 		if err := setDependencies(ctx, tx, actor, row, *b.BlockedBy); err != nil {
 			return gen.Task{}, err

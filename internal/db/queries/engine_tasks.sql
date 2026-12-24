@@ -195,6 +195,12 @@ SELECT id, task_id, step_key, kind, outcomes
 FROM human_requests
 WHERE id = @id AND closed_at IS NULL;
 
+-- name: RenewApprovalRequest :exec
+-- A new ID refuses the answers to the text before. The row stays, so the waiting time runs on.
+UPDATE human_requests
+SET id = uuidv7(), updated_at = now()
+WHERE task_id = @task_id AND closed_at IS NULL AND kind = 'approval';
+
 -- name: InsertRequest :exec
 INSERT INTO human_requests (id, task_id, step_key, kind, instruction, outcomes)
 VALUES (@id, @task_id, @step_key, @kind, @instruction, @outcomes);
