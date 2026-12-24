@@ -212,7 +212,7 @@ func (s *Service) Tick(ctx context.Context) error {
 	if t.defaultRun, err = workflow.ChoiceFromJSON(settings.DefaultRun); err != nil {
 		return errors.Join(append(errs, err)...)
 	}
-	for _, step := range []func(context.Context, *sqlcgen.Queries) error{t.startNew, t.holds, t.placeWaiting, t.placeTurns, t.placeOrchestrator, t.placeOpinions, t.cancelHeldMerges, t.openChecks, t.sendChecks, t.alarms} {
+	for _, step := range []func(context.Context, *sqlcgen.Queries) error{t.startNew, t.holds, t.placeWaiting, t.placeOrchestrator, t.placeOpinions, t.cancelHeldMerges, t.openChecks, t.sendChecks, t.alarms} {
 		if err := step(ctx, q); err != nil {
 			errs = append(errs, err)
 		}
@@ -572,7 +572,7 @@ const (
 // LoseRun marks a live run as lost. For a task, a run the runner does not list
 // is an interruption and repeats. A task of a run of a runner that stayed away
 // moves to another runner when nothing can be lost, and else waits for it with
-// the reason runner_lost. A run that never started counts as a failed run. A turn of an initiative or of the orchestrator and a run of an
+// the reason runner_lost. A run that never started counts as a failed run. A turn of the orchestrator and a run of an
 // opinion round fail when the runner stayed away and otherwise repeat once.
 func (s *Service) LoseRun(ctx context.Context, runID uuid.UUID, detail string, loss Loss) error {
 	noRepeat := loss == LossRunnerAway
@@ -588,14 +588,11 @@ func (s *Service) LoseRun(ctx context.Context, runID uuid.UUID, detail string, l
 		if run.State != "starting" && run.State != "running" {
 			return nil
 		}
-		if run.InitiativeID != nil {
-			return s.loseTurnRun(ctx, tx, run, detail, noRepeat)
-		}
 		if run.OrchestratorTurnID != nil {
 			return s.loseOrchestratorRun(ctx, tx, run, detail, noRepeat)
 		}
-		if run.MessageID != nil {
-			return tx.endOldSorting(ctx, run, "lost", detail)
+		if run.MessageID != nil || run.InitiativeID != nil {
+			return tx.endOldRun(ctx, run, "lost", detail)
 		}
 		if run.OpinionJobID != nil {
 			return s.loseOpinionRun(ctx, tx, run, detail, noRepeat)

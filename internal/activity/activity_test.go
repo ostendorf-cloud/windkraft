@@ -102,6 +102,10 @@ func (w *world) run(r run) uuid.UUID {
 	key, name := r.step, "Step "+r.step
 	switch r.step {
 	case "chat":
+		// A turn of a chat from before the upgrade keeps its place in the history.
+		if _, err := w.pool.Exec(w.t.Context(), `ALTER TABLE initiatives DISABLE TRIGGER USER`); err != nil {
+			w.t.Fatalf("seed: %v", err)
+		}
 		id := w.insert(`INSERT INTO initiatives (title, idea, state, created_by_user_id) VALUES ('Talk', 'Talk', 'asking', $1) RETURNING id`, w.user)
 		initiative, key, name = &id, "converse", "Conversation"
 	case "sort":

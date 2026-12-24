@@ -246,8 +246,6 @@ tags:
     description: Linux hosts windkraft reaches over SSH to check them and, later, to set up a runner on them.
   - name: tasks
     description: The work items and the actions on them.
-  - name: initiatives
-    description: An idea that becomes an approved concept and then tasks.
   - name: inbox
     description: Everything that waits for a person.
   - name: sessions
@@ -1670,10 +1668,6 @@ paths:
         - name: priority
           in: query
           schema: { $ref: "#/components/schemas/Priority" }
-        - name: initiative_id
-          in: query
-          description: Only the tasks of this initiative.
-          schema: { type: string, format: uuid }
         - name: release
           in: query
           description: |
@@ -2370,245 +2364,6 @@ paths:
         "202": { $ref: "#/components/responses/OrchestratorProposed" }
         default: { $ref: "#/components/responses/Problem" }
 
-  /initiatives:
-    get:
-      tags: [initiatives]
-      operationId: listInitiatives
-      summary: List initiatives
-      description: Returns initiatives in their short form, newest first.
-      parameters:
-        - { $ref: "#/components/parameters/Limit" }
-        - { $ref: "#/components/parameters/Cursor" }
-        - name: state
-          in: query
-          description: One or more states. Repeat the parameter to list more than one.
-          style: form
-          explode: true
-          schema:
-            type: array
-            maxItems: 8
-            items: { $ref: "#/components/schemas/InitiativeState" }
-      security:
-        - session: []
-        - token: []
-        - run: []
-        - orchestrator: []
-      responses:
-        "200":
-          description: A page of initiatives.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/InitiativeList" }
-        default: { $ref: "#/components/responses/Problem" }
-    post:
-      tags: [initiatives]
-      operationId: createInitiative
-      summary: Create an initiative
-      description: |
-        Creates an initiative in state `asking` with the idea in the words of
-        the person. The idea cannot be changed later.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/CreateInitiative" }
-      responses:
-        "201":
-          description: The initiative.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Initiative" }
-        default: { $ref: "#/components/responses/Problem" }
-  /initiatives/{initiative_id}:
-    parameters:
-      - { $ref: "#/components/parameters/InitiativeId" }
-    get:
-      tags: [initiatives]
-      operationId: getInitiative
-      summary: Get an initiative
-      description: Returns the initiative with its latest concept, its approval and all its rounds.
-      security:
-        - session: []
-        - token: []
-        - run: []
-        - orchestrator: []
-      responses:
-        "200":
-          description: The initiative.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Initiative" }
-        default: { $ref: "#/components/responses/Problem" }
-  /initiatives/{initiative_id}/rounds:
-    parameters:
-      - { $ref: "#/components/parameters/InitiativeId" }
-    post:
-      tags: [initiatives]
-      operationId: saveInitiativeRound
-      summary: Save a round of questions or a concept
-      description: |
-        Saves the next round: either bundled questions or a concept, never both.
-        Questions leave the state at `asking`, or move `concept_ready` back to
-        `asking`. A concept is stored as a new immutable version and moves the
-        initiative to `concept_ready`, also after an approval: the approval
-        names the old version until a new approval replaces it. A round is
-        refused with `invalid_state` while the initiative is `live`, `failed`
-        or `canceled`, and when it holds 50 rounds. A newer round
-        makes an open round of questions unanswerable: `answers` then gives
-        `conflict`.
-        Each project of `project_ids` must exist, else the field is
-        `unknown_project`.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/SaveRound" }
-      responses:
-        "200":
-          description: The initiative.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Initiative" }
-        default: { $ref: "#/components/responses/Problem" }
-  /initiatives/{initiative_id}/answers:
-    parameters:
-      - { $ref: "#/components/parameters/InitiativeId" }
-    post:
-      tags: [initiatives]
-      operationId: answerInitiativeRound
-      summary: Answer the open round of questions
-      description: |
-        Closes the round of questions `round` with the answers. It answers
-        `conflict` when `round` is not the latest round, when it holds no
-        questions or when it was answered. Every question needs an answer, as
-        in `respondToTask`. The state does not change: the client of the agent
-        saves the next round.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/AnswerRound" }
-      responses:
-        "200":
-          description: The initiative.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Initiative" }
-        default: { $ref: "#/components/responses/Problem" }
-  /initiatives/{initiative_id}/approve:
-    parameters:
-      - { $ref: "#/components/parameters/InitiativeId" }
-    post:
-      tags: [initiatives]
-      operationId: approveInitiative
-      summary: Approve a concept version
-      description: |
-        Approves exactly one version of the concept. `version` must be the
-        latest version and `sha256` the hash of that version, else the answer is
-        `conflict`: a stale tab or a second client cannot approve a newer text.
-        The initiative must be `concept_ready`, else the answer is
-        `invalid_state`. A refusal of the check of the delivery target is
-        answered with `invalid_state` and the message in `detail`. Only a session
-        may call it: a call with a token is answered with `session_required`.
-      security:
-        - session: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/ApproveInitiative" }
-      responses:
-        "200":
-          description: The initiative in state `approved`.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Initiative" }
-        default: { $ref: "#/components/responses/Problem" }
-  /initiatives/{initiative_id}/request-changes:
-    parameters:
-      - { $ref: "#/components/parameters/InitiativeId" }
-    post:
-      tags: [initiatives]
-      operationId: requestInitiativeChanges
-      summary: Ask for changes to the concept
-      description: |
-        Valid in state `concept_ready`. Stores the comment on the round of the
-        concept and moves the initiative back to `asking`. `version` must be the
-        latest version, else the answer is `conflict`.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/RequestChanges" }
-      responses:
-        "200":
-          description: The initiative.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Initiative" }
-        default: { $ref: "#/components/responses/Problem" }
-  /initiatives/{initiative_id}/messages:
-    parameters:
-      - { $ref: "#/components/parameters/InitiativeId" }
-    post:
-      tags: [initiatives]
-      operationId: postInitiativeMessage
-      summary: Send a free message to an initiative
-      description: |
-        Stores a message of the person. With `initiative_turns` on, it
-        starts a turn of the conversation: a short agent session that reads
-        the stored state and the messages since the last turn. Messages that
-        arrive while a turn is pending join that turn. The message is refused
-        with `invalid_state` while the initiative is `live`, `failed` or
-        `canceled`.
-      requestBody:
-        description: The message of the person.
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/InitiativeMessageCreate" }
-      responses:
-        "201":
-          description: The initiative.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Initiative" }
-        default: { $ref: "#/components/responses/Problem" }
-  /initiatives/{initiative_id}/retry-turn:
-    parameters:
-      - { $ref: "#/components/parameters/InitiativeId" }
-    post:
-      tags: [initiatives]
-      operationId: retryInitiativeTurn
-      summary: Repeat the turn that failed
-      description: |
-        Valid when the newest turn failed and the initiative is not `live`,
-        `failed` or `canceled`: it queues a new turn that reads the input
-        again. Answers `conflict` when the newest turn did not fail or when
-        turns are off, and `invalid_state` for a final initiative.
-      responses:
-        "200":
-          description: The initiative.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Initiative" }
-        default: { $ref: "#/components/responses/Problem" }
-  /initiatives/{initiative_id}/cancel:
-    parameters:
-      - { $ref: "#/components/parameters/InitiativeId" }
-    post:
-      tags: [initiatives]
-      operationId: cancelInitiative
-      summary: Cancel an initiative
-      description: Valid in every state but `live`, `failed` and `canceled`.
-      responses:
-        "200":
-          description: The initiative.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Initiative" }
-        default: { $ref: "#/components/responses/Problem" }
-
   /inbox:
     get:
       tags: [inbox]
@@ -2847,7 +2602,7 @@ paths:
       summary: Report how many runs were live over time
       description: |
         A run is live from its creation, when it takes its slot, to its end, or until now. Every run counts,
-        also turns of a chat, turns of the orchestrator and old sortings of messages. The buckets start at `from`. A bucket in which no run
+        also old turns of chats, turns of the orchestrator and old sortings of messages. The buckets start at `from`. A bucket in which no run
         was live has no point. The range is at most 366 days with at most 1000 buckets.
       security:
         - session: []
@@ -2873,7 +2628,7 @@ paths:
           schema: { $ref: "#/components/schemas/RunGroupBy" }
         - name: project
           in: query
-          description: Only the runs of tasks of this project. Turns of a chat, turns of the orchestrator and old sortings of messages have no project.
+          description: Only the runs of tasks of this project. Old turns of chats, turns of the orchestrator and old sortings of messages have no project.
           schema: { type: string, format: uuid }
         - name: account
           in: query
@@ -2919,7 +2674,7 @@ paths:
           schema: { type: string, enum: [5m, 15m, 1h, 6h, 1d], default: 1h }
         - name: project
           in: query
-          description: Only the runs of tasks of this project. Turns of a chat, turns of the orchestrator and old sortings of messages have no project.
+          description: Only the runs of tasks of this project. Old turns of chats, turns of the orchestrator and old sortings of messages have no project.
           schema: { type: string, format: uuid }
         - name: account
           in: query
@@ -2942,7 +2697,7 @@ paths:
       operationId: getRunStatistics
       summary: Report returns, rounds, failures, repeats and findings
       description: |
-        Counts tasks and the runs of tasks. Turns of a chat, turns of the orchestrator and old sortings of messages are left out.
+        Counts tasks and the runs of tasks. Old turns of chats, turns of the orchestrator and old sortings of messages are left out.
 
         A return is a result of an agent or check step whose outcome leads to an earlier step of the revision of
         the task. A task without a revision takes the newest one of the workflow it names, or else of the workflow
@@ -3339,7 +3094,7 @@ paths:
         `run_seconds` sums the time between start and end of the runs that started. The groups are `project`,
         `account`, `model`, `task`, `step`, `provider`, which is the account of the run and its agent type,
         and `agent_type`, which is the agent program of the session. `project` and `account` narrow the
-        runs. A run of a chat, of a turn of the orchestrator or of an old sorting has no project and no task. A run without a
+        runs. A run of an old turn of a chat, of a turn of the orchestrator or of an old sorting has no project and no task. A run without a
         project, task or account has the key and label `""` in that group. `merged_pull_requests` counts the tasks whose pull request was merged in the range: see
         `UsageReport`. A range that is empty, longer than 366 days or malformed is answered with a problem.
       security:
@@ -3833,7 +3588,7 @@ paths:
       description: |
         A stream of server-sent events. The event name says what changed:
         `task`, `comment`, `session`, `run`, `runner`, `host`, `scheduler`, `inbox`,
-        `workflow`, `project`, `initiative`, `incoming`, `orchestrator`. `orchestrator` also covers its messages, turns and rules. A `host` event has the ID of the host and means that the host or one of its operations changed. The data is an `Event`. The web app then reads
+        `workflow`, `project`, `incoming`, `orchestrator`. `orchestrator` also covers its messages, turns and rules. A `host` event has the ID of the host and means that the host or one of its operations changed. The data is an `Event`. The web app then reads
         the object again. The event `resync` has an empty object as data: the
         client was too slow and lost events, so it reloads everything it shows. The stream sends a comment line every 20 seconds.
         The client reads everything again each time the stream opens, the first time included. There is no replay.
@@ -3876,8 +3631,8 @@ paths:
         want any more gets `RunnerStop`. A run the server believed running and
         the hello does not list is `lost`. For a task this is an interruption
         and no failed run: the task waits again, and the third interruption in
-        a row at one step moves it to `needs_attention`. A turn of an
-        initiative and a turn of the orchestrator repeat such a run once. The
+        a row at one step moves it to `needs_attention`. A turn of the
+        orchestrator repeats such a run once. The
         server sends no `RunnerStart` on a connection before it has compared
         the hello. When the runner finds a secret in a run it sends
         `RunnerSecretCaught` at once, before the frame that ends the run.
@@ -4554,7 +4309,7 @@ components:
     token:
       type: http
       scheme: bearer
-      description: "A personal API token that starts with `wkp_`. It has the rights of its owner. It is valid on every operation a session may call, except the three operations on `/me/tokens`, `approveInitiative`, the four on `/me/webhook` and what only a person does with the orchestrator: its settings and token, accepting, declining and taking back an entry of its log, writing its rules, answering its questions, trying a turn again and the turns of a session outside."
+      description: "A personal API token that starts with `wkp_`. It has the rights of its owner. It is valid on every operation a session may call, except the three operations on `/me/tokens`, the four on `/me/webhook` and what only a person does with the orchestrator: its settings and token, accepting, declining and taking back an entry of its log, writing its rules, answering its questions, trying a turn again and the turns of a session outside."
     runner:
       type: http
       scheme: bearer
@@ -4667,11 +4422,6 @@ components:
       schema: { type: string, format: uuid }
     SignInId:
       name: sign_in_id
-      in: path
-      required: true
-      schema: { type: string, format: uuid }
-    InitiativeId:
-      name: initiative_id
       in: path
       required: true
       schema: { type: string, format: uuid }
@@ -6768,7 +6518,7 @@ components:
     TaskSummary:
       type: object
       description: The short form of a task, for lists, the inbox and the board.
-      required: [id, number, project_id, title, priority, priority_group, state, created_by, initiative_id, target_release, released_in, updated_at, blocked_by, report_count]
+      required: [id, number, project_id, title, priority, priority_group, state, created_by, target_release, released_in, updated_at, blocked_by, report_count]
       properties:
         id: { type: string, format: uuid }
         number:
@@ -6836,11 +6586,6 @@ components:
           nullable: true
           description: The runner the task is bound to.
         created_by: { $ref: "#/components/schemas/TaskCreator" }
-        initiative_id:
-          type: string
-          format: uuid
-          nullable: true
-          description: The initiative the task belongs to, or `null`.
         target_release:
           type: string
           nullable: true
@@ -7290,280 +7035,6 @@ components:
           properties:
             groups: { $ref: "#/components/schemas/ReleaseGroups" }
 
-    InitiativeState:
-      type: string
-      description: |
-        `asking`: the idea is being clarified. `concept_ready`: a concept waits
-        for the approval of a person. `approved`: the person approved one version.
-        `building`, `waiting_for_owner`, `live` and `failed` are set by the
-        system. `canceled` is final.
-      enum: [asking, concept_ready, approved, building, waiting_for_owner, live, failed, canceled]
-    CreateInitiative:
-      type: object
-      required: [title, idea]
-      properties:
-        title: { type: string, minLength: 1, maxLength: 200 }
-        idea:
-          type: string
-          minLength: 1
-          maxLength: 20000
-          description: The idea in the words of the person. It cannot be changed.
-    CostFrame:
-      type: object
-      required: [text]
-      properties:
-        text: { type: string, maxLength: 4000 }
-        max_cost_micros:
-          type: integer
-          format: int64
-          minimum: 1
-          description: An upper limit in millionths of a US dollar. It is stored and not enforced yet.
-    ConceptInput:
-      type: object
-      description: The scope of an initiative. A change of any field is a new version.
-      required: [concept, acceptance_criteria, out_of_scope, cost_frame, project_ids]
-      properties:
-        concept: { type: string, minLength: 1, maxLength: 100000, description: Markdown. }
-        acceptance_criteria:
-          type: array
-          minItems: 1
-          maxItems: 50
-          items: { type: string, minLength: 1, maxLength: 2000 }
-        out_of_scope:
-          type: array
-          maxItems: 50
-          items: { type: string, minLength: 1, maxLength: 2000 }
-        cost_frame: { $ref: "#/components/schemas/CostFrame" }
-        project_ids:
-          type: array
-          minItems: 1
-          maxItems: 20
-          uniqueItems: true
-          description: The projects, that is the repositories, the initiative changes.
-          items: { type: string, format: uuid }
-    ConceptVersion:
-      allOf:
-        - { $ref: "#/components/schemas/ConceptInput" }
-        - type: object
-          required: [version, sha256, created_at]
-          properties:
-            version: { type: integer, minimum: 1 }
-            sha256:
-              type: string
-              pattern: "^[0-9a-f]{64}$"
-              description: |
-                Lowercase hex SHA-256 over the idea, the concept, the acceptance
-                criteria, the list of what is left out, the cost frame and the
-                project IDs sorted ascending. The server computes it. A client
-                sends it back to approve.
-            created_at: { type: string, format: date-time }
-    SaveRound:
-      type: object
-      description: Either `questions` or `concept`.
-      minProperties: 1
-      maxProperties: 1
-      example:
-        questions:
-          - { id: q1, title: Paging, body: Which kind of paging? }
-      properties:
-        questions:
-          type: array
-          minItems: 1
-          maxItems: 20
-          items: { $ref: "#/components/schemas/Question" }
-        concept: { $ref: "#/components/schemas/ConceptInput" }
-    InitiativeQuestion:
-      allOf:
-        - { $ref: "#/components/schemas/Question" }
-        - type: object
-          description: The answer fields are `null` until the round is answered.
-          properties:
-            answer: { type: string, nullable: true }
-            selected:
-              type: array
-              nullable: true
-              items: { type: string }
-            decide_yourself: { type: boolean, nullable: true }
-    Round:
-      type: object
-      required: [number, questions, concept_version, change_request, answered_at, answered_by_user_id, created_at]
-      properties:
-        number: { type: integer, minimum: 1 }
-        questions:
-          type: array
-          description: Empty for a concept round.
-          items: { $ref: "#/components/schemas/InitiativeQuestion" }
-        concept_version:
-          type: integer
-          nullable: true
-          description: Set for a concept round.
-        change_request:
-          type: string
-          nullable: true
-          description: The comment of `request-changes` on this concept round.
-        answered_at: { type: string, format: date-time, nullable: true }
-        answered_by_user_id: { type: string, format: uuid, nullable: true }
-        created_at: { type: string, format: date-time }
-    AnswerRound:
-      type: object
-      required: [round, answers]
-      properties:
-        round: { type: integer, minimum: 1 }
-        answers:
-          type: array
-          maxItems: 20
-          items: { $ref: "#/components/schemas/Answer" }
-        decide_all_open:
-          type: boolean
-          description: |
-            Answers each question of the round that has no entry in `answers`
-            with "decide yourself".
-    ApproveInitiative:
-      type: object
-      required: [version, sha256]
-      properties:
-        version: { type: integer, minimum: 1 }
-        sha256: { type: string, pattern: "^[0-9a-f]{64}$", example: "0000000000000000000000000000000000000000000000000000000000000000" }
-    RequestChanges:
-      type: object
-      required: [version, comment]
-      properties:
-        version: { type: integer, minimum: 1 }
-        comment: { type: string, minLength: 1, maxLength: 20000 }
-    InitiativeApproval:
-      type: object
-      required: [version, sha256, approved_by_user_id, approved_at]
-      properties:
-        version: { type: integer, minimum: 1 }
-        sha256: { type: string, pattern: "^[0-9a-f]{64}$", example: "0000000000000000000000000000000000000000000000000000000000000000" }
-        approved_by_user_id: { type: string, format: uuid }
-        approved_at: { type: string, format: date-time }
-    InitiativeSummary:
-      type: object
-      description: The short form of an initiative, for lists.
-      required: [id, number, title, state, current_version, approved_version, created_at, updated_at, state_changed_at]
-      properties:
-        id: { type: string, format: uuid }
-        number:
-          type: integer
-          description: Short number for people, unique in the instance.
-        title: { type: string }
-        state: { $ref: "#/components/schemas/InitiativeState" }
-        current_version: { type: integer, nullable: true, description: The latest concept version. }
-        approved_version: { type: integer, nullable: true, description: The version of the approval. }
-        created_at: { type: string, format: date-time }
-        updated_at: { type: string, format: date-time }
-        state_changed_at: { type: string, format: date-time }
-    Initiative:
-      allOf:
-        - { $ref: "#/components/schemas/InitiativeSummary" }
-        - type: object
-          required: [idea, created_by_user_id, concept, approval, rounds, working_state, messages, turns]
-          properties:
-            idea: { type: string }
-            working_state:
-              type: string
-              description: |
-                The structured state the agent rewrites in every turn: aim,
-                decisions taken with a reason, open questions, exclusions. At
-                most 6000 characters. Empty before the first turn.
-            created_by_user_id: { type: string, format: uuid }
-            concept:
-              allOf:
-                - { $ref: "#/components/schemas/ConceptVersion" }
-              type: object
-              nullable: true
-              description: The latest version.
-            approval:
-              allOf:
-                - { $ref: "#/components/schemas/InitiativeApproval" }
-              type: object
-              nullable: true
-            rounds:
-              type: array
-              description: Oldest first.
-              items: { $ref: "#/components/schemas/Round" }
-            messages:
-              type: array
-              description: The newest 200 free messages, oldest first.
-              items: { $ref: "#/components/schemas/InitiativeMessage" }
-            turns:
-              type: array
-              description: The newest 20 turns of the conversation, newest first.
-              items: { $ref: "#/components/schemas/InitiativeTurn" }
-    InitiativeMessageCreate:
-      type: object
-      required: [body]
-      properties:
-        body: { type: string, minLength: 1, maxLength: 4000 }
-    InitiativeMessage:
-      type: object
-      required: [id, body, created_by_user_id, created_at]
-      properties:
-        id: { type: string, format: uuid }
-        body: { type: string }
-        created_by_user_id: { type: string, format: uuid }
-        created_at: { type: string, format: date-time }
-    InitiativeTurnTrigger:
-      type: string
-      description: |
-        What started the turn. `created`: a new initiative. `answered`: the
-        person answered a round of questions. `changes_requested`: the person
-        asked for changes to the concept. `message`: a free message. `retry`:
-        the person repeated a failed turn.
-      example: answered
-      x-values: [created, answered, changes_requested, message, retry]
-    InitiativeTurnState:
-      type: string
-      description: One of `pending`, `running`, `succeeded` or `failed`.
-      example: running
-    InitiativeTurnOutcome:
-      type: string
-      description: One of `questions`, `concept` or `blocked`.
-      example: questions
-    InitiativeTurn:
-      type: object
-      description: |
-        One turn of the conversation: a fresh agent session with a bounded input.
-        The tokens are those of the runs of the turn and `null` until a run
-        reported them. `brief_bytes` is the size of the input of the newest run.
-      required: [id, trigger, state, run_id, brief_bytes, input_tokens, output_tokens, cache_read_tokens, cost_micros, failure_detail, comment, created_at]
-      properties:
-        id: { type: string, format: uuid }
-        trigger: { $ref: "#/components/schemas/InitiativeTurnTrigger" }
-        state: { $ref: "#/components/schemas/InitiativeTurnState" }
-        run_id: { type: string, format: uuid, nullable: true }
-        brief_bytes: { type: integer, nullable: true }
-        input_tokens: { type: integer, format: int64, nullable: true }
-        output_tokens: { type: integer, format: int64, nullable: true }
-        cache_read_tokens: { type: integer, format: int64, nullable: true }
-        cost_micros: { type: integer, format: int64, nullable: true }
-        failure_detail: { type: string, nullable: true }
-        comment: { type: string, nullable: true, description: The comment of the agent of a turn that succeeded. Markdown. }
-        created_at: { type: string, format: date-time }
-    InitiativeTurnResult:
-      type: object
-      description: |
-        What the agent of a turn writes at the end. The server validates it
-        like a `SaveRound` and stores it. The agent cannot approve, cancel or
-        answer.
-      required: [outcome, comment, working_state]
-      properties:
-        outcome: { $ref: "#/components/schemas/InitiativeTurnOutcome" }
-        comment:
-          type: string
-          maxLength: 20000
-          description: Markdown. For `blocked` it is the reason.
-        working_state:
-          type: string
-          maxLength: 6000
-          description: The whole working state of the initiative after this turn.
-        questions:
-          type: array
-          minItems: 1
-          maxItems: 20
-          items: { $ref: "#/components/schemas/Question" }
-        concept: { $ref: "#/components/schemas/ConceptInput" }
     OpinionRoundState:
       type: string
       description: |
@@ -7808,14 +7279,6 @@ components:
         comment: { type: string, maxLength: 20000 }
         recommendation: { type: string, minLength: 1, maxLength: 10000 }
         decision: { type: string, minLength: 1, maxLength: 2000 }
-    InitiativeList:
-      type: object
-      required: [items, next_cursor]
-      properties:
-        items:
-          type: array
-          items: { $ref: "#/components/schemas/InitiativeSummary" }
-        next_cursor: { type: string, nullable: true }
 
     CommentKind:
       type: string
@@ -8041,7 +7504,7 @@ components:
           type: string
           format: uuid
           nullable: true
-          description: The workflow of the run. `null` for a turn of an initiative or of the orchestrator, an old sorting and older runs.
+          description: The workflow of the run. `null` for a turn of the orchestrator, an old turn of a chat, an old sorting and older runs.
         workflow_revision:
           type: integer
           nullable: true
@@ -8118,25 +7581,25 @@ components:
       type: object
       description: |
         One agent session per task and step. Sessions end when the task is done, canceled or rebound.
-        A session of an initiative is one turn of its conversation: it has no task. A session of a message is the sorting of that message: it has neither a task nor an initiative.
+        A session of a message is the sorting of that message: it has no task. A session of a turn of a chat, from
+        before the chats became concept tasks, names the concept task of its chat. A chat without a project became
+        no task, and its sessions name none.
         A session of an opinion round is one run of the round. It names the task of the round, and the run is no step of that task.
-      required: [id, task_id, task_number, task_title, initiative_id, initiative_number, message_id, opinion_round_id, orchestrator_turn_id, projects, step_key, step_name, runner_id, runner_name, account, agent_type, model, thinking, runs, ended, created_at, updated_at]
+      required: [id, task_id, task_number, task_title, message_id, opinion_round_id, orchestrator_turn_id, projects, step_key, step_name, runner_id, runner_name, account, agent_type, model, thinking, runs, ended, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
-        task_id: { type: string, format: uuid, nullable: true, description: "The task of the session, also of a run of an opinion round. `null` for a turn of an initiative and for the sorting of a message." }
+        task_id: { type: string, format: uuid, nullable: true, description: "The task of the session, also of a run of an opinion round. `null` for a turn of the orchestrator, for the sorting of a message and for a turn of an old chat without a project." }
         task_number: { type: integer, nullable: true }
         task_title: { type: string, nullable: true }
-        initiative_id: { type: string, format: uuid, nullable: true, description: The initiative of a turn. `null` for a session of a task. }
-        initiative_number: { type: integer, nullable: true }
         orchestrator_turn_id: { type: string, format: uuid, nullable: true, description: The turn of the orchestrator. Its owner is shown as "Orchestrator". }
-        message_id: { type: string, format: uuid, nullable: true, description: The message of a sorting. `null` for a session of a task and for a turn of an initiative. }
+        message_id: { type: string, format: uuid, nullable: true, description: The message of a sorting. `null` for every other session. }
         opinion_round_id: { type: string, format: uuid, nullable: true, description: The opinion round of the run. `null` for every other session. }
         projects:
           type: array
           description: |
             The projects the session belongs to, sorted by name. Empty when there is none.
-            A session of a task has the project of the task. A turn of an initiative has all projects of the current version of the concept, and none before the first concept.
-            The sorting of a message has the projects of the task it created, or of the initiative it opened or continued, and none while it sorts or when it failed.
+            A session of a task has the project of the task, also a turn of an old chat that became a concept task.
+            The sorting of a message has the project of the task it created or of the concept task of the chat it opened or continued, and none while it sorts or when it failed.
           items: { $ref: "#/components/schemas/SessionProject" }
         step_key: { $ref: "#/components/schemas/StepKey" }
         step_name: { type: string }
@@ -8640,7 +8103,7 @@ components:
       enum: [runner, account, step]
       description: |
         `runner` splits by the runner of the session, `account` by the provider account of the run and `step`
-        by the kind of work: the key of the workflow step, `@chat` for a turn of a chat, `@sort` for an old
+        by the kind of work: the key of the workflow step, `@chat` for an old turn of a chat, `@sort` for an old
         sorting of a message, `@orchestrator` for a turn of the orchestrator and `@opinion` for a run of an opinion round.
     RunLoad:
       type: object
@@ -9041,7 +8504,7 @@ components:
           description: Tasks that wait for a free slot.
         running_tasks:
           type: integer
-          description: Active tasks with a running run or check. Runs of initiatives and messages do not count.
+          description: Active tasks with a running run or check. Runs without a task do not count.
     RunBlockerList:
       type: object
       required: [items]
@@ -9222,7 +8685,7 @@ components:
         task:
           type: object
           nullable: true
-          description: "`null` for `secret_caught` of a run without a task, such as a turn of a chat, and for `proposal` of an action without a task."
+          description: "`null` for `secret_caught` of a run without a task, such as a turn of the orchestrator, and for `proposal` of an action without a task."
           required: [id, number, project_id, title]
           properties:
             id: { type: string, format: uuid }
@@ -9656,22 +9119,6 @@ components:
           description: |
             What runs a step that has no `run` of its own. `null`: no default, so such a step takes any signed-in
             account of any provider. Replacing the settings keeps the current value when the field is missing.
-        initiative_turns:
-          type: boolean
-          description: |
-            Whether an agent of the installation runs the turns of the conversation about an initiative. When it
-            is off, the client of an agent handles initiatives. Replacing the settings keeps the value when the
-            field is missing.
-        initiative_run:
-          allOf:
-            - { $ref: "#/components/schemas/RunChoice" }
-          nullable: true
-          x-go-type: json.RawMessage
-          x-go-type-import: { path: encoding/json }
-          x-go-type-skip-optional-pointer: true
-          description: |
-            What runs the turns of the conversation. `null`: `default_run`. Replacing the settings keeps the current
-            value when the field is missing.
         opinion_runs:
           type: array
           maxItems: 5
@@ -9935,7 +9382,7 @@ components:
       description: |
         Exactly one of `task_id` and `initiative_id` is set. A run of a task
         carries `task_id`, `task_number`, `branch`, `branch_pushed`, `repository_url` and `default_branch`.
-        A turn of an initiative carries `initiative_id` and none of them: the
+        A run without a task, such as a turn of the orchestrator, carries `initiative_id` and none of them: the
         runner prepares an empty scratch directory without a repository.
       required: [type, run_id, lease, session_id, step_key, resume, push, agent_type, model, account, brief, timeout_seconds, cols, rows]
       properties:
@@ -9954,7 +9401,10 @@ components:
         branch_pushed:
           type: boolean
           description: The branch is on the remote. While it is `false`, a branch of that name on the remote belongs to somebody else and the run fails.
-        initiative_id: { type: string, format: uuid }
+        initiative_id:
+          type: string
+          format: uuid
+          description: The key of the scratch directory of a run without a task. The name is from the chats of earlier releases, and runners of those releases read it.
         step_key: { $ref: "#/components/schemas/StepKey" }
         resume:
           type: boolean

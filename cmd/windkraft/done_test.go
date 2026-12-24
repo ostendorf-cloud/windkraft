@@ -207,34 +207,3 @@ func TestTasksDoneEmpty(t *testing.T) {
 		t.Errorf("json: %q", r.out)
 	}
 }
-
-func TestInitiativesRetryTurn(t *testing.T) {
-	f, srv := initiativeFake(t, 9)
-	r := run(t, envFor(srv), "", "initiatives", "retry-turn", "#7")
-	if r.code != 0 || !strings.Contains(r.out, "Retried the turn of initiative #7") {
-		t.Fatalf("exit %d: %s%s", r.code, r.out, r.errOut)
-	}
-	if req := f.last(); req.Method != http.MethodPost || req.URL.Path != "/v1/initiatives/"+initiative7.String()+"/retry-turn" {
-		t.Errorf("request %s %s", req.Method, req.URL.Path)
-	}
-	var in gen.Initiative
-	if r := run(t, envFor(srv), "", "initiatives", "retry-turn", "7", "-o", "json"); json.Unmarshal([]byte(r.out), &in) != nil || in.Number != 7 {
-		t.Errorf("json output: %q", r.out)
-	}
-}
-
-func TestInitiativesRetryTurnShowsTheConflictUnchanged(t *testing.T) {
-	f, srv := initiativeFake(t, 9)
-	prev := f.answer
-	f.answer = func(w http.ResponseWriter, r *http.Request) bool {
-		if strings.HasSuffix(r.URL.Path, "/retry-turn") {
-			writeProblem(w, http.StatusConflict, gen.Conflict, "The newest turn did not fail")
-			return true
-		}
-		return prev(w, r)
-	}
-	r := run(t, envFor(srv), "", "initiatives", "retry-turn", "7")
-	if r.code == 0 || !strings.Contains(r.errOut, "The newest turn did not fail") {
-		t.Errorf("exit %d: %q", r.code, r.errOut)
-	}
-}

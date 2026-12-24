@@ -83,8 +83,7 @@ var builtins = sync.OnceValues(func() ([]Builtin, error) {
 func Builtins() ([]Builtin, error) { return builtins() }
 
 // ReleaseRules returns the rules of the release. A new workflow without rules
-// takes them, and a turn of an initiative and a sorting have them, which have
-// no workflow.
+// takes them.
 func ReleaseRules() (string, error) {
 	all, err := builtins()
 	if err != nil {

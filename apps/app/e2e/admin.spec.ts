@@ -1366,9 +1366,7 @@ test.describe('settings', () => {
     await expect(page.getByTestId('step-run').first()).toHaveText(/Beliebiger angemeldeter Anbieter/)
   })
 
-  test('the default of the installation is set on the Providers page and the conversation in the settings', async ({
-    page,
-  }) => {
+  test('the default of the installation is set on the Providers page', async ({ page }) => {
     await page.goto('/en-US/providers')
     const card = page.getByTestId('default-run')
     await expect(card.getByRole('switch', { name: 'No default' })).toBeChecked()
@@ -1378,12 +1376,7 @@ test.describe('settings', () => {
     await card.getByRole('button', { name: 'Save the default' }).click()
     await expect(page.getByText('Default saved')).toBeVisible()
 
-    await page.goto('/en-US/settings')
-    await page.getByRole('switch', { name: 'Answer with an agent of the installation' }).click()
-    await page.getByRole('button', { name: 'Save the conversation' }).click()
-    await expect(page.getByText('Conversation saved')).toBeVisible()
-    // Saving the conversation keeps the default of the installation.
-    await page.goto('/en-US/providers')
+    await page.reload()
     await expect(page.getByTestId('default-run').getByLabel('Model')).toHaveValue('gpt-5.5')
   })
 })
@@ -1423,7 +1416,7 @@ test.describe('accessibility of the admin views', () => {
         if (name === 'providers')
           await expect(page.getByRole('button', { name: 'Save the default' })).toBeEnabled()
         if (name === 'settings')
-          await expect(page.getByRole('button', { name: 'Save the conversation' })).toBeEnabled()
+          await expect(page.getByRole('button', { name: 'Save the models' })).toBeEnabled()
         expect(await accessibilityFindings(page)).toEqual([])
       })
     }

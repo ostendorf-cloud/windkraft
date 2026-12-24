@@ -1750,237 +1750,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/initiatives": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List initiatives
-         * @description Returns initiatives in their short form, newest first.
-         */
-        get: operations["listInitiatives"];
-        put?: never;
-        /**
-         * Create an initiative
-         * @description Creates an initiative in state `asking` with the idea in the words of
-         *     the person. The idea cannot be changed later.
-         */
-        post: operations["createInitiative"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/initiatives/{initiative_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                initiative_id: components["parameters"]["InitiativeId"];
-            };
-            cookie?: never;
-        };
-        /**
-         * Get an initiative
-         * @description Returns the initiative with its latest concept, its approval and all its rounds.
-         */
-        get: operations["getInitiative"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/initiatives/{initiative_id}/rounds": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                initiative_id: components["parameters"]["InitiativeId"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Save a round of questions or a concept
-         * @description Saves the next round: either bundled questions or a concept, never both.
-         *     Questions leave the state at `asking`, or move `concept_ready` back to
-         *     `asking`. A concept is stored as a new immutable version and moves the
-         *     initiative to `concept_ready`, also after an approval: the approval
-         *     names the old version until a new approval replaces it. A round is
-         *     refused with `invalid_state` while the initiative is `live`, `failed`
-         *     or `canceled`, and when it holds 50 rounds. A newer round
-         *     makes an open round of questions unanswerable: `answers` then gives
-         *     `conflict`.
-         *     Each project of `project_ids` must exist, else the field is
-         *     `unknown_project`.
-         */
-        post: operations["saveInitiativeRound"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/initiatives/{initiative_id}/answers": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                initiative_id: components["parameters"]["InitiativeId"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Answer the open round of questions
-         * @description Closes the round of questions `round` with the answers. It answers
-         *     `conflict` when `round` is not the latest round, when it holds no
-         *     questions or when it was answered. Every question needs an answer, as
-         *     in `respondToTask`. The state does not change: the client of the agent
-         *     saves the next round.
-         */
-        post: operations["answerInitiativeRound"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/initiatives/{initiative_id}/approve": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                initiative_id: components["parameters"]["InitiativeId"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Approve a concept version
-         * @description Approves exactly one version of the concept. `version` must be the
-         *     latest version and `sha256` the hash of that version, else the answer is
-         *     `conflict`: a stale tab or a second client cannot approve a newer text.
-         *     The initiative must be `concept_ready`, else the answer is
-         *     `invalid_state`. A refusal of the check of the delivery target is
-         *     answered with `invalid_state` and the message in `detail`. Only a session
-         *     may call it: a call with a token is answered with `session_required`.
-         */
-        post: operations["approveInitiative"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/initiatives/{initiative_id}/request-changes": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                initiative_id: components["parameters"]["InitiativeId"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Ask for changes to the concept
-         * @description Valid in state `concept_ready`. Stores the comment on the round of the
-         *     concept and moves the initiative back to `asking`. `version` must be the
-         *     latest version, else the answer is `conflict`.
-         */
-        post: operations["requestInitiativeChanges"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/initiatives/{initiative_id}/messages": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                initiative_id: components["parameters"]["InitiativeId"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Send a free message to an initiative
-         * @description Stores a message of the person. With `initiative_turns` on, it
-         *     starts a turn of the conversation: a short agent session that reads
-         *     the stored state and the messages since the last turn. Messages that
-         *     arrive while a turn is pending join that turn. The message is refused
-         *     with `invalid_state` while the initiative is `live`, `failed` or
-         *     `canceled`.
-         */
-        post: operations["postInitiativeMessage"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/initiatives/{initiative_id}/retry-turn": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                initiative_id: components["parameters"]["InitiativeId"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Repeat the turn that failed
-         * @description Valid when the newest turn failed and the initiative is not `live`,
-         *     `failed` or `canceled`: it queues a new turn that reads the input
-         *     again. Answers `conflict` when the newest turn did not fail or when
-         *     turns are off, and `invalid_state` for a final initiative.
-         */
-        post: operations["retryInitiativeTurn"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/initiatives/{initiative_id}/cancel": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                initiative_id: components["parameters"]["InitiativeId"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Cancel an initiative
-         * @description Valid in every state but `live`, `failed` and `canceled`.
-         */
-        post: operations["cancelInitiative"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/inbox": {
         parameters: {
             query?: never;
@@ -2210,7 +1979,7 @@ export interface paths {
         /**
          * Report how many runs were live over time
          * @description A run is live from its creation, when it takes its slot, to its end, or until now. Every run counts,
-         *     also turns of a chat, turns of the orchestrator and old sortings of messages. The buckets start at `from`. A bucket in which no run
+         *     also old turns of chats, turns of the orchestrator and old sortings of messages. The buckets start at `from`. A bucket in which no run
          *     was live has no point. The range is at most 366 days with at most 1000 buckets.
          */
         get: operations["getRunActivity"];
@@ -2253,7 +2022,7 @@ export interface paths {
         };
         /**
          * Report returns, rounds, failures, repeats and findings
-         * @description Counts tasks and the runs of tasks. Turns of a chat, turns of the orchestrator and old sortings of messages are left out.
+         * @description Counts tasks and the runs of tasks. Old turns of chats, turns of the orchestrator and old sortings of messages are left out.
          *
          *     A return is a result of an agent or check step whose outcome leads to an earlier step of the revision of
          *     the task. A task without a revision takes the newest one of the workflow it names, or else of the workflow
@@ -2497,7 +2266,7 @@ export interface paths {
          *     `run_seconds` sums the time between start and end of the runs that started. The groups are `project`,
          *     `account`, `model`, `task`, `step`, `provider`, which is the account of the run and its agent type,
          *     and `agent_type`, which is the agent program of the session. `project` and `account` narrow the
-         *     runs. A run of a chat, of a turn of the orchestrator or of an old sorting has no project and no task. A run without a
+         *     runs. A run of an old turn of a chat, of a turn of the orchestrator or of an old sorting has no project and no task. A run without a
          *     project, task or account has the key and label `""` in that group. `merged_pull_requests` counts the tasks whose pull request was merged in the range: see
          *     `UsageReport`. A range that is empty, longer than 366 days or malformed is answered with a problem.
          */
@@ -2905,7 +2674,7 @@ export interface paths {
          * Live updates
          * @description A stream of server-sent events. The event name says what changed:
          *     `task`, `comment`, `session`, `run`, `runner`, `host`, `scheduler`, `inbox`,
-         *     `workflow`, `project`, `initiative`, `incoming`, `orchestrator`. `orchestrator` also covers its messages, turns and rules. A `host` event has the ID of the host and means that the host or one of its operations changed. The data is an `Event`. The web app then reads
+         *     `workflow`, `project`, `incoming`, `orchestrator`. `orchestrator` also covers its messages, turns and rules. A `host` event has the ID of the host and means that the host or one of its operations changed. The data is an `Event`. The web app then reads
          *     the object again. The event `resync` has an empty object as data: the
          *     client was too slow and lost events, so it reloads everything it shows. The stream sends a comment line every 20 seconds.
          *     The client reads everything again each time the stream opens, the first time included. There is no replay.
@@ -2953,8 +2722,8 @@ export interface paths {
          *     want any more gets `RunnerStop`. A run the server believed running and
          *     the hello does not list is `lost`. For a task this is an interruption
          *     and no failed run: the task waits again, and the third interruption in
-         *     a row at one step moves it to `needs_attention`. A turn of an
-         *     initiative and a turn of the orchestrator repeat such a run once. The
+         *     a row at one step moves it to `needs_attention`. A turn of the
+         *     orchestrator repeats such a run once. The
          *     server sends no `RunnerStart` on a connection before it has compared
          *     the hello. When the runner finds a secret in a run it sends
          *     `RunnerSecretCaught` at once, before the frame that ends the run.
@@ -5222,11 +4991,6 @@ export interface components {
             runner_id?: string | null;
             created_by: components["schemas"]["TaskCreator"];
             /**
-             * Format: uuid
-             * @description The initiative the task belongs to, or `null`.
-             */
-            initiative_id: string | null;
-            /**
              * @description The release the task is planned for, or `null`.
              * @example next
              */
@@ -5547,222 +5311,6 @@ export interface components {
             groups: components["schemas"]["ReleaseGroups"];
         };
         /**
-         * @description `asking`: the idea is being clarified. `concept_ready`: a concept waits
-         *     for the approval of a person. `approved`: the person approved one version.
-         *     `building`, `waiting_for_owner`, `live` and `failed` are set by the
-         *     system. `canceled` is final.
-         * @enum {string}
-         */
-        InitiativeState: "asking" | "concept_ready" | "approved" | "building" | "waiting_for_owner" | "live" | "failed" | "canceled";
-        CreateInitiative: {
-            title: string;
-            /** @description The idea in the words of the person. It cannot be changed. */
-            idea: string;
-        };
-        CostFrame: {
-            text: string;
-            /**
-             * Format: int64
-             * @description An upper limit in millionths of a US dollar. It is stored and not enforced yet.
-             */
-            max_cost_micros?: number;
-        };
-        /** @description The scope of an initiative. A change of any field is a new version. */
-        ConceptInput: {
-            /** @description Markdown. */
-            concept: string;
-            acceptance_criteria: string[];
-            out_of_scope: string[];
-            cost_frame: components["schemas"]["CostFrame"];
-            /** @description The projects, that is the repositories, the initiative changes. */
-            project_ids: string[];
-        };
-        ConceptVersion: components["schemas"]["ConceptInput"] & {
-            version: number;
-            /**
-             * @description Lowercase hex SHA-256 over the idea, the concept, the acceptance
-             *     criteria, the list of what is left out, the cost frame and the
-             *     project IDs sorted ascending. The server computes it. A client
-             *     sends it back to approve.
-             */
-            sha256: string;
-            /** Format: date-time */
-            created_at: string;
-        };
-        /**
-         * @description Either `questions` or `concept`.
-         * @example {
-         *       "questions": [
-         *         {
-         *           "id": "q1",
-         *           "title": "Paging",
-         *           "body": "Which kind of paging?"
-         *         }
-         *       ]
-         *     }
-         */
-        SaveRound: {
-            questions?: components["schemas"]["Question"][];
-            concept?: components["schemas"]["ConceptInput"];
-        };
-        InitiativeQuestion: components["schemas"]["Question"] & {
-            answer?: string | null;
-            selected?: string[] | null;
-            decide_yourself?: boolean | null;
-        };
-        Round: {
-            number: number;
-            /** @description Empty for a concept round. */
-            questions: components["schemas"]["InitiativeQuestion"][];
-            /** @description Set for a concept round. */
-            concept_version: number | null;
-            /** @description The comment of `request-changes` on this concept round. */
-            change_request: string | null;
-            /** Format: date-time */
-            answered_at: string | null;
-            /** Format: uuid */
-            answered_by_user_id: string | null;
-            /** Format: date-time */
-            created_at: string;
-        };
-        AnswerRound: {
-            round: number;
-            answers: components["schemas"]["Answer"][];
-            /**
-             * @description Answers each question of the round that has no entry in `answers`
-             *     with "decide yourself".
-             */
-            decide_all_open?: boolean;
-        };
-        ApproveInitiative: {
-            version: number;
-            /** @example 0000000000000000000000000000000000000000000000000000000000000000 */
-            sha256: string;
-        };
-        RequestChanges: {
-            version: number;
-            comment: string;
-        };
-        InitiativeApproval: {
-            version: number;
-            /** @example 0000000000000000000000000000000000000000000000000000000000000000 */
-            sha256: string;
-            /** Format: uuid */
-            approved_by_user_id: string;
-            /** Format: date-time */
-            approved_at: string;
-        };
-        /** @description The short form of an initiative, for lists. */
-        InitiativeSummary: {
-            /** Format: uuid */
-            id: string;
-            /** @description Short number for people, unique in the instance. */
-            number: number;
-            title: string;
-            state: components["schemas"]["InitiativeState"];
-            /** @description The latest concept version. */
-            current_version: number | null;
-            /** @description The version of the approval. */
-            approved_version: number | null;
-            /** Format: date-time */
-            created_at: string;
-            /** Format: date-time */
-            updated_at: string;
-            /** Format: date-time */
-            state_changed_at: string;
-        };
-        Initiative: components["schemas"]["InitiativeSummary"] & {
-            idea: string;
-            /**
-             * @description The structured state the agent rewrites in every turn: aim,
-             *     decisions taken with a reason, open questions, exclusions. At
-             *     most 6000 characters. Empty before the first turn.
-             */
-            working_state: string;
-            /** Format: uuid */
-            created_by_user_id: string;
-            /** @description The latest version. */
-            concept: components["schemas"]["ConceptVersion"] | null;
-            approval: components["schemas"]["InitiativeApproval"] | null;
-            /** @description Oldest first. */
-            rounds: components["schemas"]["Round"][];
-            /** @description The newest 200 free messages, oldest first. */
-            messages: components["schemas"]["InitiativeMessage"][];
-            /** @description The newest 20 turns of the conversation, newest first. */
-            turns: components["schemas"]["InitiativeTurn"][];
-        };
-        InitiativeMessageCreate: {
-            body: string;
-        };
-        InitiativeMessage: {
-            /** Format: uuid */
-            id: string;
-            body: string;
-            /** Format: uuid */
-            created_by_user_id: string;
-            /** Format: date-time */
-            created_at: string;
-        };
-        /**
-         * @description What started the turn. `created`: a new initiative. `answered`: the
-         *     person answered a round of questions. `changes_requested`: the person
-         *     asked for changes to the concept. `message`: a free message. `retry`:
-         *     the person repeated a failed turn.
-         * @example answered
-         */
-        InitiativeTurnTrigger: string;
-        /**
-         * @description One of `pending`, `running`, `succeeded` or `failed`.
-         * @example running
-         */
-        InitiativeTurnState: string;
-        /**
-         * @description One of `questions`, `concept` or `blocked`.
-         * @example questions
-         */
-        InitiativeTurnOutcome: string;
-        /**
-         * @description One turn of the conversation: a fresh agent session with a bounded input.
-         *     The tokens are those of the runs of the turn and `null` until a run
-         *     reported them. `brief_bytes` is the size of the input of the newest run.
-         */
-        InitiativeTurn: {
-            /** Format: uuid */
-            id: string;
-            trigger: components["schemas"]["InitiativeTurnTrigger"];
-            state: components["schemas"]["InitiativeTurnState"];
-            /** Format: uuid */
-            run_id: string | null;
-            brief_bytes: number | null;
-            /** Format: int64 */
-            input_tokens: number | null;
-            /** Format: int64 */
-            output_tokens: number | null;
-            /** Format: int64 */
-            cache_read_tokens: number | null;
-            /** Format: int64 */
-            cost_micros: number | null;
-            failure_detail: string | null;
-            /** @description The comment of the agent of a turn that succeeded. Markdown. */
-            comment: string | null;
-            /** Format: date-time */
-            created_at: string;
-        };
-        /**
-         * @description What the agent of a turn writes at the end. The server validates it
-         *     like a `SaveRound` and stores it. The agent cannot approve, cancel or
-         *     answer.
-         */
-        InitiativeTurnResult: {
-            outcome: components["schemas"]["InitiativeTurnOutcome"];
-            /** @description Markdown. For `blocked` it is the reason. */
-            comment: string;
-            /** @description The whole working state of the initiative after this turn. */
-            working_state: string;
-            questions?: components["schemas"]["Question"][];
-            concept?: components["schemas"]["ConceptInput"];
-        };
-        /**
          * @description `running`, `done`, `failed` or `canceled`. A round fails with fewer than 2 answers or without a summary.
          *     It is canceled when a person takes back the action of the orchestrator that started it, when a new text
          *     replaces it or, for a round of an approval, when the request it was for ends.
@@ -5947,10 +5495,6 @@ export interface components {
             comment: string;
             recommendation?: string;
             decision?: string;
-        };
-        InitiativeList: {
-            items: components["schemas"]["InitiativeSummary"][];
-            next_cursor: string | null;
         };
         /**
          * @description `comment`: written by a person. `result`: the comment of an agent step
@@ -6138,7 +5682,7 @@ export interface components {
             attempt: number;
             /**
              * Format: uuid
-             * @description The workflow of the run. `null` for a turn of an initiative or of the orchestrator, an old sorting and older runs.
+             * @description The workflow of the run. `null` for a turn of the orchestrator, an old turn of a chat, an old sorting and older runs.
              */
             workflow_id?: string | null;
             /**
@@ -6246,7 +5790,9 @@ export interface components {
         };
         /**
          * @description One agent session per task and step. Sessions end when the task is done, canceled or rebound.
-         *     A session of an initiative is one turn of its conversation: it has no task. A session of a message is the sorting of that message: it has neither a task nor an initiative.
+         *     A session of a message is the sorting of that message: it has no task. A session of a turn of a chat, from
+         *     before the chats became concept tasks, names the concept task of its chat. A chat without a project became
+         *     no task, and its sessions name none.
          *     A session of an opinion round is one run of the round. It names the task of the round, and the run is no step of that task.
          */
         Session: {
@@ -6254,17 +5800,11 @@ export interface components {
             id: string;
             /**
              * Format: uuid
-             * @description The task of the session, also of a run of an opinion round. `null` for a turn of an initiative and for the sorting of a message.
+             * @description The task of the session, also of a run of an opinion round. `null` for a turn of the orchestrator, for the sorting of a message and for a turn of an old chat without a project.
              */
             task_id: string | null;
             task_number: number | null;
             task_title: string | null;
-            /**
-             * Format: uuid
-             * @description The initiative of a turn. `null` for a session of a task.
-             */
-            initiative_id: string | null;
-            initiative_number: number | null;
             /**
              * Format: uuid
              * @description The turn of the orchestrator. Its owner is shown as "Orchestrator".
@@ -6272,7 +5812,7 @@ export interface components {
             orchestrator_turn_id: string | null;
             /**
              * Format: uuid
-             * @description The message of a sorting. `null` for a session of a task and for a turn of an initiative.
+             * @description The message of a sorting. `null` for every other session.
              */
             message_id: string | null;
             /**
@@ -6282,8 +5822,8 @@ export interface components {
             opinion_round_id: string | null;
             /**
              * @description The projects the session belongs to, sorted by name. Empty when there is none.
-             *     A session of a task has the project of the task. A turn of an initiative has all projects of the current version of the concept, and none before the first concept.
-             *     The sorting of a message has the projects of the task it created, or of the initiative it opened or continued, and none while it sorts or when it failed.
+             *     A session of a task has the project of the task, also a turn of an old chat that became a concept task.
+             *     The sorting of a message has the project of the task it created or of the concept task of the chat it opened or continued, and none while it sorts or when it failed.
              */
             projects: components["schemas"]["SessionProject"][];
             step_key: components["schemas"]["StepKey"];
@@ -6908,7 +6448,7 @@ export interface components {
         };
         /**
          * @description `runner` splits by the runner of the session, `account` by the provider account of the run and `step`
-         *     by the kind of work: the key of the workflow step, `@chat` for a turn of a chat, `@sort` for an old
+         *     by the kind of work: the key of the workflow step, `@chat` for an old turn of a chat, `@sort` for an old
          *     sorting of a message, `@orchestrator` for a turn of the orchestrator and `@opinion` for a run of an opinion round.
          * @enum {string}
          */
@@ -7379,7 +6919,7 @@ export interface components {
             budget_stops: components["schemas"]["BudgetStop"][];
             /** @description Tasks that wait for a free slot. */
             waiting: number;
-            /** @description Active tasks with a running run or check. Runs of initiatives and messages do not count. */
+            /** @description Active tasks with a running run or check. Runs without a task do not count. */
             running_tasks: number;
         };
         RunBlockerList: {
@@ -7528,7 +7068,7 @@ export interface components {
             secret: components["schemas"]["NotificationSecret"] | null;
             /** @description Set for `orchestrator_not_reacting`, `null` otherwise. */
             orchestrator: components["schemas"]["NotificationOrchestrator"] | null;
-            /** @description `null` for `secret_caught` of a run without a task, such as a turn of a chat, and for `proposal` of an action without a task. */
+            /** @description `null` for `secret_caught` of a run without a task, such as a turn of the orchestrator, and for `proposal` of an action without a task. */
             task: {
                 /** Format: uuid */
                 id: string;
@@ -7940,17 +7480,6 @@ export interface components {
              */
             default_run?: components["schemas"]["RunChoice"] | null;
             /**
-             * @description Whether an agent of the installation runs the turns of the conversation about an initiative. When it
-             *     is off, the client of an agent handles initiatives. Replacing the settings keeps the value when the
-             *     field is missing.
-             */
-            initiative_turns?: boolean;
-            /**
-             * @description What runs the turns of the conversation. `null`: `default_run`. Replacing the settings keeps the current
-             *     value when the field is missing.
-             */
-            initiative_run?: components["schemas"]["RunChoice"] | null;
-            /**
              * @description The models that give their view when a person asks several models about a task. They also give it by
              *     themselves on each new text of a concept, before a person approves it: every approval that only a
              *     signed-in person gives starts such a round. Empty: none are set, so a request must name them and no
@@ -8157,7 +7686,7 @@ export interface components {
         /**
          * @description Exactly one of `task_id` and `initiative_id` is set. A run of a task
          *     carries `task_id`, `task_number`, `branch`, `branch_pushed`, `repository_url` and `default_branch`.
-         *     A turn of an initiative carries `initiative_id` and none of them: the
+         *     A run without a task, such as a turn of the orchestrator, carries `initiative_id` and none of them: the
          *     runner prepares an empty scratch directory without a repository.
          */
         RunnerStart: {
@@ -8179,7 +7708,10 @@ export interface components {
             branch?: string;
             /** @description The branch is on the remote. While it is `false`, a branch of that name on the remote belongs to somebody else and the run fails. */
             branch_pushed?: boolean;
-            /** Format: uuid */
+            /**
+             * Format: uuid
+             * @description The key of the scratch directory of a run without a task. The name is from the chats of earlier releases, and runners of those releases read it.
+             */
             initiative_id?: string;
             step_key: components["schemas"]["StepKey"];
             /** @description The session ran before on this runner. The agent continues it. The server sets it only when the setting `WINDKRAFT_RESUME_SESSIONS` is on. */
@@ -8515,7 +8047,6 @@ export interface components {
         HostId: string;
         RunnerId: string;
         SignInId: string;
-        InitiativeId: string;
         MessageId: string;
         TaskId: string;
         SessionId: string;
@@ -10188,8 +9719,6 @@ export interface operations {
                 step_status?: components["schemas"]["StepStatus"][];
                 step_key?: components["schemas"]["StepKey"];
                 priority?: components["schemas"]["Priority"];
-                /** @description Only the tasks of this initiative. */
-                initiative_id?: string;
                 /**
                  * @description Only the tasks of this release: `released_in` is the release, or it is
                  *     the `target_release` and the task has no `released_in` or the release
@@ -11073,264 +10602,6 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    listInitiatives: {
-        parameters: {
-            query?: {
-                /** @description Page size. */
-                limit?: components["parameters"]["Limit"];
-                /** @description The `next_cursor` of the page before. */
-                cursor?: components["parameters"]["Cursor"];
-                /** @description One or more states. Repeat the parameter to list more than one. */
-                state?: components["schemas"]["InitiativeState"][];
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description A page of initiatives. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["InitiativeList"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    createInitiative: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateInitiative"];
-            };
-        };
-        responses: {
-            /** @description The initiative. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Initiative"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    getInitiative: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                initiative_id: components["parameters"]["InitiativeId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The initiative. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Initiative"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    saveInitiativeRound: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                initiative_id: components["parameters"]["InitiativeId"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SaveRound"];
-            };
-        };
-        responses: {
-            /** @description The initiative. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Initiative"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    answerInitiativeRound: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                initiative_id: components["parameters"]["InitiativeId"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AnswerRound"];
-            };
-        };
-        responses: {
-            /** @description The initiative. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Initiative"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    approveInitiative: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                initiative_id: components["parameters"]["InitiativeId"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ApproveInitiative"];
-            };
-        };
-        responses: {
-            /** @description The initiative in state `approved`. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Initiative"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    requestInitiativeChanges: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                initiative_id: components["parameters"]["InitiativeId"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RequestChanges"];
-            };
-        };
-        responses: {
-            /** @description The initiative. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Initiative"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    postInitiativeMessage: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                initiative_id: components["parameters"]["InitiativeId"];
-            };
-            cookie?: never;
-        };
-        /** @description The message of the person. */
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["InitiativeMessageCreate"];
-            };
-        };
-        responses: {
-            /** @description The initiative. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Initiative"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    retryInitiativeTurn: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                initiative_id: components["parameters"]["InitiativeId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The initiative. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Initiative"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    cancelInitiative: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                initiative_id: components["parameters"]["InitiativeId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The initiative. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Initiative"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
     listInbox: {
         parameters: {
             query?: {
@@ -11585,7 +10856,7 @@ export interface operations {
                 bucket?: "5m" | "15m" | "1h" | "6h" | "1d";
                 /** @description Split each bucket by this dimension. Default is `runner`. */
                 group_by?: components["schemas"]["RunGroupBy"];
-                /** @description Only the runs of tasks of this project. Turns of a chat, turns of the orchestrator and old sortings of messages have no project. */
+                /** @description Only the runs of tasks of this project. Old turns of chats, turns of the orchestrator and old sortings of messages have no project. */
                 project?: string;
                 /** @description Only the runs of this provider account. */
                 account?: string;
@@ -11618,7 +10889,7 @@ export interface operations {
                 to: string;
                 /** @description The size of a bucket. Default is `1h`. */
                 bucket?: "5m" | "15m" | "1h" | "6h" | "1d";
-                /** @description Only the runs of tasks of this project. Turns of a chat, turns of the orchestrator and old sortings of messages have no project. */
+                /** @description Only the runs of tasks of this project. Old turns of chats, turns of the orchestrator and old sortings of messages have no project. */
                 project?: string;
                 /** @description Only the runs of this provider account. */
                 account?: string;

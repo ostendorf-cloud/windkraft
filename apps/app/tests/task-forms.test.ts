@@ -17,6 +17,7 @@ import {
   validateRespond,
   validateTaskForm,
   type TaskFormValues,
+  validateAnswers,
 } from '../app/utils/task-forms'
 
 const values: TaskFormValues = {
@@ -496,5 +497,40 @@ describe('the reason of a cancel', () => {
     const input = { request, outcome: 'reject', comment: 'No.', answers: {}, decideAll: false }
     expect(buildRespond({ ...input, cancelReason: 'duplicate' }).cancel_reason).toBe('duplicate')
     expect(buildRespond({ ...input, cancelReason: '' })).not.toHaveProperty('cancel_reason')
+  })
+})
+
+const bundled: Schemas['Question'][] = [
+  { id: 'q1', title: 'Why', body: 'Why?', recommended: 'Because' },
+  {
+    id: 'q2',
+    title: 'Paging',
+    body: 'Which?',
+    kind: 'single',
+    options: [{ label: 'Cursor' }, { label: 'Offset' }],
+  },
+  { id: 'q3', title: 'Parts', body: 'Which?', kind: 'multiple', options: [{ label: 'A' }, { label: 'B' }] },
+]
+describe('validateAnswers', () => {
+  it('needs an answer for every question', () => {
+    expect(validateAnswers(bundled, {})).toEqual({
+      q1: 'errors.field.required',
+      q2: 'respond.choose',
+      q3: 'respond.choose',
+    })
+  })
+
+  it('accepts answers and decided questions', () => {
+    expect(
+      validateAnswers(bundled, {
+        q1: { text: ' Because ', selected: [] },
+        q2: { text: '', selected: [], decide: true },
+        q3: { text: '', selected: ['B'] },
+      }),
+    ).toEqual({})
+  })
+
+  it('asks for nothing when all open questions are decided', () => {
+    expect(validateAnswers(bundled, {}, true)).toEqual({})
   })
 })

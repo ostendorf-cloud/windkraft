@@ -46,6 +46,26 @@ type CaughtSecret struct {
 	UpdatedAt      time.Time
 }
 
+type Chat struct {
+	ID              uuid.UUID
+	Number          int64
+	Title           string
+	State           string
+	LatestVersionID *uuid.UUID
+	ProjectID       interface{}
+}
+
+type ChatText struct {
+	ChatID   uuid.UUID
+	At       time.Time
+	Rank     int32
+	Round    int32
+	AuthorID *uuid.UUID
+	Kind     string
+	StepName *string
+	Body     string
+}
+
 type Check struct {
 	ID                 uuid.UUID
 	TaskID             uuid.UUID

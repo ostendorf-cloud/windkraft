@@ -193,19 +193,7 @@ func TestAcknowledgeCalls(t *testing.T) {
 	}
 }
 
-func TestRetryInitiativeTurnCallsAndReturnsTheInitiative(t *testing.T) {
-	var method, path string
-	c, _ := newClient(t, func(w http.ResponseWriter, r *http.Request) {
-		method, path = r.Method, r.URL.Path
-		_ = json.NewEncoder(w).Encode(gen.Initiative{Id: id(3), Number: 3})
-	})
-	got, err := c.RetryInitiativeTurn(t.Context(), id(3))
-	if err != nil || got.Number != 3 || method != http.MethodPost || path != "/v1/initiatives/"+id(3).String()+"/retry-turn" {
-		t.Errorf("RetryInitiativeTurn = %+v, %v, %s %s", got, err, method, path)
-	}
-}
-
-func TestAcknowledgeAndRetryReturnTheProblemText(t *testing.T) {
+func TestAcknowledgeReturnsTheProblemText(t *testing.T) {
 	c, _ := newClient(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/problem+json")
 		w.WriteHeader(http.StatusConflict)
@@ -216,8 +204,5 @@ func TestAcknowledgeAndRetryReturnTheProblemText(t *testing.T) {
 	}
 	if err := c.AcknowledgeAllInboxDone(t.Context()); err == nil || !strings.Contains(err.Error(), "Nothing to repeat") {
 		t.Errorf("AcknowledgeAllInboxDone error = %v", err)
-	}
-	if _, err := c.RetryInitiativeTurn(t.Context(), id(3)); !IsProblem(err, gen.Conflict) || !strings.Contains(err.Error(), "Nothing to repeat") {
-		t.Errorf("RetryInitiativeTurn error = %v", err)
 	}
 }

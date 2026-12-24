@@ -72,65 +72,6 @@ export interface TaskFilters {
   q?: string
 }
 
-export interface InitiativeFilters {
-  states?: Schemas['InitiativeState'][]
-}
-
-export function useInitiativesQuery(filters: MaybeRefOrGetter<InitiativeFilters>) {
-  const { $api } = useNuxtApp()
-  return useCursorList<Schemas['InitiativeSummary'], Schemas['InitiativeList']>(
-    () => ['initiatives', toValue(filters)],
-    async (cursor, signal) => {
-      const f = toValue(filters)
-      return body(
-        await $api.GET('/initiatives', {
-          params: {
-            query: {
-              limit: 50,
-              ...(cursor ? { cursor } : {}),
-              ...(f.states?.length ? { state: f.states } : {}),
-            },
-          },
-          signal,
-        }),
-      )
-    },
-  )
-}
-
-export function useInitiativeQuery(id: MaybeRefOrGetter<string | null>) {
-  const { $api } = useNuxtApp()
-  return useQuery({
-    key: () => ['initiative', toValue(id)],
-    enabled: () => toValue(id) !== null,
-    query: async ({ signal }) =>
-      body(
-        await $api.GET('/initiatives/{initiative_id}', {
-          params: { path: { initiative_id: toValue(id) ?? '' } },
-          signal,
-        }),
-      ),
-  })
-}
-
-/** The tasks of an initiative, for its progress block. Task and run events read it again. */
-export function useInitiativeTasksQuery(id: MaybeRefOrGetter<string | null>) {
-  const { $api } = useNuxtApp()
-  return useCursorList<Schemas['TaskSummary'], Schemas['TaskList']>(
-    () => ['initiative-tasks', toValue(id)],
-    async (cursor, signal) =>
-      body(
-        await $api.GET('/tasks', {
-          params: {
-            query: { limit: 50, initiative_id: toValue(id) ?? '', ...(cursor ? { cursor } : {}) },
-          },
-          signal,
-        }),
-      ),
-    { all: true },
-  )
-}
-
 export function useInboxQuery(audience: Schemas['AttentionAudience'] = 'person') {
   const { $api } = useNuxtApp()
   const list = useCursorList<Schemas['InboxItem'], Schemas['InboxList']>(

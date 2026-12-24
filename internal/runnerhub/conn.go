@@ -41,7 +41,7 @@ type outFrame struct {
 
 // owned is what a connection knows about a run of its runner.
 type owned struct {
-	// taskID is nil for a run of a turn of an initiative.
+	// taskID is nil for a run without a task.
 	taskID  *uuid.UUID
 	checked time.Time
 	// done is set when the engine took the finished frame of the run.

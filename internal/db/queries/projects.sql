@@ -80,3 +80,14 @@ LIMIT 100;
 -- The projects the list of all releases covers.
 -- name: ListUnarchivedProjectNames :many
 SELECT id, name FROM projects WHERE NOT archived;
+
+-- name: ListProjectsForLookup :many
+SELECT id, name, repository_url
+FROM projects
+WHERE NOT archived
+ORDER BY name
+LIMIT 50;
+
+-- name: AnyPublicProjectForLookup :one
+-- Whether a project the brief of a turn may list is not marked private.
+SELECT EXISTS (SELECT 1 FROM projects WHERE NOT archived AND NOT private) AS found;

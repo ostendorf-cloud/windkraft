@@ -131,7 +131,7 @@ func (r *ReportsHandler) RunnerDisconnected(ctx context.Context, runnerID uuid.U
 func (r *ReportsHandler) RunStarted(ctx context.Context, runID uuid.UUID, lease int64) error {
 	return r.s.Do(ctx, func(tx *Tx) error {
 		held, err := tx.Queries().GetRunTaskLease(ctx, runID)
-		// A turn of an initiative and the sorting of a message have no task.
+		// A turn of the orchestrator and an old run of a chat or a sorting have no task.
 		if err != nil && !db.IsNoRows(err) {
 			return fmt.Errorf("look up the lease: %w", err)
 		}
@@ -195,14 +195,11 @@ func (r *ReportsHandler) RunRefused(ctx context.Context, runnerID, runID uuid.UU
 			return fmt.Errorf("end session: %w", err)
 		}
 		tx.Publish(events.Event{Kind: events.KindRunner, ID: runnerID})
-		if run.InitiativeID != nil {
-			return s.refusedTurn(ctx, tx, run, detail)
-		}
 		if run.OrchestratorTurnID != nil {
 			return s.requeueOfRun(ctx, tx, run.ID, detail)
 		}
-		if run.MessageID != nil {
-			return tx.endOldSorting(ctx, run, "lost", detail)
+		if run.MessageID != nil || run.InitiativeID != nil {
+			return tx.endOldRun(ctx, run, "lost", detail)
 		}
 		if run.OpinionJobID != nil {
 			return s.refusedOpinion(ctx, tx, run, detail)
@@ -288,14 +285,14 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, fin R
 		if run.State != "starting" && run.State != "running" {
 			return nil // Already handled: the runner repeats the frame until it is confirmed.
 		}
-		if run.InitiativeID != nil {
-			return r.turnFinished(ctx, tx, run, fin, forced)
-		}
 		if run.OrchestratorTurnID != nil {
 			return r.orchestratorFinished(ctx, tx, run, fin, forced)
 		}
 		if run.MessageID != nil {
-			return tx.endOldSorting(ctx, run, "stopped", "Nothing sorts a message any more.")
+			return tx.endOldRun(ctx, run, "stopped", "Nothing sorts a message any more.")
+		}
+		if run.InitiativeID != nil {
+			return tx.endOldRun(ctx, run, "stopped", "The upgrade converted the chat.")
 		}
 		if run.OpinionJobID != nil {
 			return r.opinionFinished(ctx, tx, run, fin, forced)

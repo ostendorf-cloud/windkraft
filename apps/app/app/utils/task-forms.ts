@@ -125,7 +125,7 @@ export function questionKind(question: Schemas['Question']): Schemas['QuestionKi
  * Every text question needs a text, a single choice exactly one option and a multiple choice at
  * least one, unless the person leaves it to the agent, for that question or for all that are
  * open. Returns the message key per question id. Nothing else is checked: the server decides
- * the rest. Human requests and rounds of an initiative share it.
+ * the rest.
  */
 export function validateAnswers(
   questions: readonly Schemas['Question'][],
@@ -203,20 +203,6 @@ export function buildRespond(input: RespondInput): Schemas['HumanResponse'] {
     if (input.decideAll) body.decide_all_open = true
     body.answers = buildAnswers(input.request.questions ?? [], input.answers, input.decideAll)
   }
-  return body
-}
-
-/** The body of `POST /initiatives/{id}/answers`. It names the round it answers. */
-export function buildAnswerRound(
-  round: Pick<Schemas['Round'], 'number' | 'questions'>,
-  answers: Record<string, AnswerValue | undefined>,
-  decideAll = false,
-): Schemas['AnswerRound'] {
-  const body: Schemas['AnswerRound'] = {
-    round: round.number,
-    answers: buildAnswers(round.questions, answers, decideAll),
-  }
-  if (decideAll) body.decide_all_open = true
   return body
 }
 

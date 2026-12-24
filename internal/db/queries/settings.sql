@@ -17,8 +17,7 @@ SET suggestion_project_tool = @tool, suggestion_project_prompt = @prompt,
     suggestion_project_skill = @skill, task_limit_cost_micros = @limit_cost_micros,
     task_limit_runs = @limit_runs, task_limit_run_seconds = @limit_run_seconds,
     independent_family = @independent_family,
-    default_run = sqlc.narg('default_run'), initiative_run = sqlc.narg('initiative_run'),
-    initiative_turns = COALESCE(sqlc.narg('initiative_turns')::boolean, initiative_turns),
+    default_run = sqlc.narg('default_run'),
     opinion_runs = @opinion_runs,
     updated_at = now()
 WHERE singleton

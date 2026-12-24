@@ -3,7 +3,7 @@
 import type { Schemas } from '@windkraft/api-client'
 
 // The fields of bundled questions: a text, one option, several options, each with a note, a
-// recommendation and "decide yourself". Human requests of tasks and the rounds of an initiative
+// recommendation and "decide yourself". Human requests of tasks
 // use it. The parent owns the answers and the errors (a message key per question id), validates
 // and sends them.
 const props = defineProps<{ questions: readonly Schemas['Question'][] }>()

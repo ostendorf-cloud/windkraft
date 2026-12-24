@@ -117,14 +117,12 @@ func runUsage(r sqlcgen.Run) *gen.RunUsage {
 }
 
 type sessionRow struct {
-	ID               uuid.UUID
-	TaskID           *uuid.UUID
-	TaskNumber       *int64
-	TaskTitle        *string
-	InitiativeID     *uuid.UUID
-	InitiativeNumber *int64
-	MessageID        *uuid.UUID
-	OpinionRoundID   *uuid.UUID
+	ID             uuid.UUID
+	TaskID         *uuid.UUID
+	TaskNumber     *int64
+	TaskTitle      *string
+	MessageID      *uuid.UUID
+	OpinionRoundID *uuid.UUID
 	// OrchestratorTurnID is set for a turn of the orchestrator.
 	OrchestratorTurnID *uuid.UUID
 	StepKey            string
@@ -149,7 +147,7 @@ func sessionToAPI(s sessionRow, runs []gen.Run, projects []gen.SessionProject) g
 	}
 	return gen.Session{
 		Id: s.ID, TaskId: s.TaskID, TaskNumber: intOf(s.TaskNumber), TaskTitle: s.TaskTitle,
-		InitiativeId: s.InitiativeID, InitiativeNumber: intOf(s.InitiativeNumber), MessageId: s.MessageID, OpinionRoundId: s.OpinionRoundID, OrchestratorTurnId: s.OrchestratorTurnID, Projects: projects,
+		MessageId: s.MessageID, OpinionRoundId: s.OpinionRoundID, OrchestratorTurnId: s.OrchestratorTurnID, Projects: projects,
 		StepKey: s.StepKey, StepName: s.StepName, RunnerId: s.RunnerID, RunnerName: s.RunnerName, Account: s.Account,
 		AgentType: gen.AgentType(s.AgentType), Model: s.Model, Thinking: s.Thinking, Runs: runs, Ended: s.Ended,
 		CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt,

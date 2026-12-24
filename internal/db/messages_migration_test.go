@@ -11,7 +11,7 @@ import (
 )
 
 // TestSessionOwnerCheck checks that a session has exactly one owner: a task, an
-// initiative or a message.
+// chat of an older release or a message.
 func TestSessionOwnerCheck(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -25,6 +25,7 @@ func TestSessionOwnerCheck(t *testing.T) {
 		`INSERT INTO workflows (name, document) VALUES ('w', '{"shape":1,"steps":[{"key":"plan"}]}')`,
 		`INSERT INTO projects (name, repository_url, workflow_id) SELECT 'p', 'https://github.com/o/r', id FROM workflows`,
 		`INSERT INTO tasks (project_id, title, state, created_by, created_by_user_id) SELECT p.id, 't', 'new', 'user', u.id FROM projects p, users u`,
+		`ALTER TABLE initiatives DISABLE TRIGGER USER`,
 		`INSERT INTO initiatives (title, idea, state, created_by_user_id) SELECT 'i', 'idea', 'asking', id FROM users`,
 		`INSERT INTO messages (body, created_by_user_id) SELECT 'm', id FROM users`,
 		`INSERT INTO runners (name, token_hash) VALUES ('r', decode(repeat('ab', 32), 'hex'))`,
@@ -87,6 +88,7 @@ func TestMessageLinkCheck(t *testing.T) {
 		`INSERT INTO workflows (name, document) VALUES ('w', '{"shape":1,"steps":[{"key":"plan"}]}')`,
 		`INSERT INTO projects (name, repository_url, workflow_id) SELECT 'p', 'https://github.com/o/r', id FROM workflows`,
 		`INSERT INTO tasks (project_id, title, state, created_by, created_by_user_id) SELECT p.id, 't', 'new', 'user', u.id FROM projects p, users u`,
+		`ALTER TABLE initiatives DISABLE TRIGGER USER`,
 		`INSERT INTO initiatives (title, idea, state, created_by_user_id) SELECT 'i', 'idea', 'asking', id FROM users`,
 	} {
 		if _, err := conn.Exec(ctx, q); err != nil {

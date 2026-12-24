@@ -38,8 +38,7 @@ func runText(t *testing.T, raw json.RawMessage) string {
 
 // TestATokenChoosesWhatRunsAStep calls the server with an API token the way `windkraft workflows` and
 // `windkraft providers default` do: it sets a run with a thinking level and two fallbacks on an agent step,
-// reads them back, clears the run, and sets and clears default_run and initiative_run without touching
-// the other choice or initiative_turns.
+// reads them back, clears the run, and sets and clears default_run without touching the other settings.
 func TestATokenChoosesWhatRunsAStep(t *testing.T) {
 	w := newWorld(t, 1)
 	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "cli", nil)
@@ -118,43 +117,25 @@ func TestATokenChoosesWhatRunsAStep(t *testing.T) {
 		t.Fatal(err)
 	}
 	def := mustRun(t, "claude", "", "high")
-	got, err := c.SetRuns(ctx, windkraftcli.RunChange{Set: &def}, windkraftcli.RunChange{})
+	got, err := c.SetDefaultRun(ctx, windkraftcli.RunChange{Set: &def})
 	if err != nil {
-		t.Fatalf("SetRuns default: %v", err)
+		t.Fatalf("SetDefaultRun: %v", err)
 	}
-	if runText(t, got.DefaultRun) != "provider=claude,thinking=high" || runText(t, got.InitiativeRun) != runText(t, start.InitiativeRun) {
-		t.Errorf("after the default = %s, %s", got.DefaultRun, got.InitiativeRun)
+	if runText(t, got.DefaultRun) != "provider=claude,thinking=high" {
+		t.Errorf("after the default = %s", got.DefaultRun)
 	}
-	ini := mustRun(t, "codex", "", "")
-	got, err = c.SetRuns(ctx, windkraftcli.RunChange{}, windkraftcli.RunChange{Set: &ini})
+	got, err = c.SetDefaultRun(ctx, windkraftcli.RunChange{Clear: true})
 	if err != nil {
-		t.Fatalf("SetRuns initiative: %v", err)
+		t.Fatalf("SetDefaultRun clear: %v", err)
 	}
-	if runText(t, got.DefaultRun) != "provider=claude,thinking=high" || runText(t, got.InitiativeRun) != "provider=codex" {
-		t.Errorf("after the initiative run = %s, %s", got.DefaultRun, got.InitiativeRun)
-	}
-	got, err = c.SetRuns(ctx, windkraftcli.RunChange{Clear: true}, windkraftcli.RunChange{})
-	if err != nil {
-		t.Fatalf("SetRuns clear: %v", err)
-	}
-	if runText(t, got.DefaultRun) != "none" || runText(t, got.InitiativeRun) != "provider=codex" {
-		t.Errorf("after clearing the default = %s, %s", got.DefaultRun, got.InitiativeRun)
-	}
-	got, err = c.SetRuns(ctx, windkraftcli.RunChange{}, windkraftcli.RunChange{Clear: true})
-	if err != nil {
-		t.Fatalf("SetRuns clear initiative: %v", err)
-	}
-	if runText(t, got.DefaultRun) != "none" || runText(t, got.InitiativeRun) != "none" {
-		t.Errorf("after clearing both = %s, %s", got.DefaultRun, got.InitiativeRun)
+	if runText(t, got.DefaultRun) != "none" {
+		t.Errorf("after clearing the default = %s", got.DefaultRun)
 	}
 
 	// Nothing else changed.
 	end, err := c.GetSettings(ctx)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if (start.InitiativeTurns == nil) != (end.InitiativeTurns == nil) || (start.InitiativeTurns != nil && *start.InitiativeTurns != *end.InitiativeTurns) {
-		t.Errorf("initiative_turns = %v, was %v", end.InitiativeTurns, start.InitiativeTurns)
 	}
 	a, _ := json.Marshal([]any{start.SuggestionProjects, start.IndependentFamily, start.TaskLimits})
 	b, _ := json.Marshal([]any{end.SuggestionProjects, end.IndependentFamily, end.TaskLimits})

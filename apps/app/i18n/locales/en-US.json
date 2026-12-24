@@ -16,7 +16,6 @@
     "inboxCount": "{count} item waits for you | {count} items wait for you",
     "sidebar": "Sidebar",
     "usage": "Usage",
-    "initiatives": "Earlier chats",
     "hosts": "Hosts",
     "overview": "Overview",
     "providers": "Providers",
@@ -817,16 +816,6 @@
         "invalid": "Choose a time in the future."
       }
     },
-    "conversation": {
-      "title": "Conversation in chats",
-      "text": "An agent of this installation can answer the messages of an earlier chat.",
-      "turns": "Answer with an agent of the installation",
-      "turnsHint": "When it is off, the client of your own agent answers the messages.",
-      "own": "Own choice for the conversation",
-      "ownHint": "Without it the conversation runs on the default of the installation.",
-      "save": "Save the conversation",
-      "done": "Conversation saved"
-    },
     "runnerLogin": {
       "title": "GitHub login of the runner hosts",
       "text": "windkraft stores one GitHub login, encrypted, and writes it to the hosts it sets up. A runner you installed by hand keeps the logins of its machine.",
@@ -1549,6 +1538,7 @@
     "done": "I have copied it"
   },
   "session": {
+    "earlierChat": "Earlier chat",
     "openTask": "Open the task",
     "sorting": "Sorting a message",
     "runs": "Runs",
@@ -1793,100 +1783,6 @@
       "cost": "Enter an amount above zero.",
       "runs": "Enter a whole number above zero.",
       "minutes": "Enter a time above zero."
-    }
-  },
-  "initiatives": {
-    "title": "Earlier chats",
-    "number": "Chat #{number}",
-    "state": {
-      "asking": "Asking",
-      "concept_ready": "Concept ready",
-      "approved": "Approved",
-      "building": "Building",
-      "waiting_for_owner": "Waiting for you",
-      "live": "Live",
-      "failed": "Failed",
-      "canceled": "Canceled"
-    },
-    "updated": "Updated {time}",
-    "filter": "State",
-    "empty": {
-      "title": "No chats yet",
-      "text": "A chat starts with an idea. The agent asks questions and writes a concept that you approve once."
-    },
-    "create": {
-      "button": "New idea",
-      "title": "New idea",
-      "description": "Describe what you want in your own words. The agent asks questions and then writes a concept for you to approve. The idea cannot be changed afterwards.",
-      "submit": "Start chat",
-      "done": "Chat started"
-    },
-    "field": {
-      "title": "Title",
-      "idea": "Idea"
-    },
-    "back": "All chats",
-    "idea": "Idea",
-    "timeline": "Conversation",
-    "round": "Round {number}",
-    "questionsRound": "Questions",
-    "conceptVersion": "Version {version}",
-    "changeRequest": "You asked for changes",
-    "leftToAgent": "Left to the agent",
-    "noAnswer": "No answer",
-    "form": {
-      "title": "The agent asks",
-      "description": "Answer the questions below. Questions you leave to the agent are listed as assumptions in the concept.",
-      "send": "Send answers",
-      "decideAll": "Decide all open",
-      "done": "Answers sent"
-    },
-    "waiting": "The agent is working on the next round. This page updates when it saves it.",
-    "conflict": "A newer version exists, it is shown now.",
-    "concept": {
-      "title": "Concept, version {version}",
-      "criteria": "Acceptance criteria",
-      "outOfScope": "Left out",
-      "cost": "Cost frame",
-      "projects": "Projects",
-      "costLimit": "Upper limit: {amount} US dollars",
-      "none": "Nothing listed"
-    },
-    "approve": {
-      "button": "Approve version {version}",
-      "done": "Version approved"
-    },
-    "changes": {
-      "button": "Request changes",
-      "title": "Request changes to version {version}",
-      "description": "Say what the concept must change. The agent then asks or writes a new version.",
-      "comment": "What should change?",
-      "submit": "Send changes",
-      "done": "Changes requested"
-    },
-    "actions": "Decision on the concept",
-    "approved": {
-      "title": "Approved version {version}"
-    },
-    "progress": {
-      "title": "Progress",
-      "none": "No tasks yet. Tasks are created from the concept later.",
-      "done": "Done",
-      "waiting": "Waiting",
-      "running": "Running",
-      "empty": "None"
-    },
-    "cancel": {
-      "button": "Cancel chat",
-      "title": "Cancel chat #{number}?",
-      "description": "The chat ends without a result. Tasks that exist keep their state, and you cannot reopen it.",
-      "confirm": "Cancel chat",
-      "keep": "Keep chat",
-      "done": "Chat canceled"
-    },
-    "notFound": {
-      "title": "Chat not found",
-      "text": "It does not exist or you may not read it."
     }
   },
   "provider": {
@@ -2277,12 +2173,12 @@
       "ended": "No run ended in this range."
     },
     "noAccount": "No account",
-    "chat": "Chat",
+    "chat": "Earlier chat",
     "sorting": "Sorting",
     "other": "Other",
     "live": {
       "title": "Runs at the same time",
-      "text": "Each bar is the average number of runs that were live in its stretch of time. Point at a bar to see the most at one moment. Every run counts, also turns of a chat and of the orchestrator. A project filter leaves those two out.",
+      "text": "Each bar is the average number of runs that were live in its stretch of time. Point at a bar to see the most at one moment. Every run counts, also turns of earlier chats and of the orchestrator. A project filter leaves those two out.",
       "split": "Split by",
       "by": {
         "runner": "Runner",
@@ -2326,7 +2222,7 @@
       "hold-ups": "Hold-ups"
     },
     "results": {
-      "text": "How often work goes back, what fails and what the repeats cost. Only runs of tasks count, not turns of a chat or of the orchestrator. Times are in UTC. A percentage, median or slowest tenth needs at least 10 cases.",
+      "text": "How often work goes back, what fails and what the repeats cost. Only runs of tasks count, not turns of earlier chats or of the orchestrator. Times are in UTC. A percentage, median or slowest tenth needs at least 10 cases.",
       "by": {
         "step": "Step",
         "project": "Project",

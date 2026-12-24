@@ -70,7 +70,7 @@ func TestTasksListAttentionShowsCaughtSecrets(t *testing.T) {
 	}
 }
 
-// answerStatusParts answers what status asks for next to the inbox and the initiatives.
+// answerStatusParts answers what status asks for next to the inbox.
 func answerStatusParts(f *fakeServer) {
 	prev := f.answer
 	f.answer = func(w http.ResponseWriter, r *http.Request) bool {
@@ -93,7 +93,7 @@ func answerStatusParts(f *fakeServer) {
 
 func TestStatusShowsCaughtSecrets(t *testing.T) {
 	t.Parallel()
-	f, srv := initiativeFake(t, 0)
+	f, srv := statusFake(t)
 	f.inbox = caughtSecrets()
 	answerStatusParts(f)
 
@@ -131,7 +131,7 @@ func olderServerItem() gen.InboxItem {
 
 func TestAnInboxAnswerWithoutAKindIsATask(t *testing.T) {
 	t.Parallel()
-	f, srv := initiativeFake(t, 0)
+	f, srv := statusFake(t)
 	old := olderServerItem()
 	f.inbox = []gen.InboxItem{old}
 	answerStatusParts(f)

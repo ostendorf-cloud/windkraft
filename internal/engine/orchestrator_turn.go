@@ -703,9 +703,9 @@ func (t *Tx) EndTurns(ctx context.Context) error {
 	return nil
 }
 
-// endOldSorting closes the run of a sorting that was live during the upgrade.
+// endOldRun closes the run of a sorting that was live during the upgrade.
 // Nothing else happens: no code performs its result any more.
-func (t *Tx) endOldSorting(ctx context.Context, run sqlcgen.GetRunForUpdateRow, state, detail string) error {
+func (t *Tx) endOldRun(ctx context.Context, run sqlcgen.GetRunForUpdateRow, state, detail string) error {
 	d := bound(detail)
 	if err := t.endRun(ctx, sqlcgen.EndRunParams{ID: run.ID, State: state, FailureDetail: &d}); err != nil {
 		return err
@@ -715,4 +715,59 @@ func (t *Tx) endOldSorting(ctx context.Context, run sqlcgen.GetRunForUpdateRow, 
 	}
 	t.Publish(events.Event{Kind: events.KindRun, ID: run.ID})
 	return nil
+}
+
+// chatSlots is where the short runs without a task are placed: the turns of the
+// orchestrator and the runs of an opinion round.
+type chatSlots struct {
+	p       *placement
+	runners []*runnerState
+}
+
+// chatSlots returns the places for a run of a choice, else of the default of
+// the installation, else of any provider. It returns nil when the choice names
+// an account that does not exist. The brief of such a run may tell the agent to
+// read the repositories of the projects, so it counts as a run of a private
+// project only when no project is public: with one public project, an account
+// without public_projects is not eligible.
+func (t *tick) chatSlots(ctx context.Context, q *sqlcgen.Queries, choice *gen.RunChoice) (*chatSlots, error) {
+	if choice == nil {
+		choice = t.defaultRun
+	}
+	var choices []gen.RunChoice
+	if choice != nil {
+		choices = append(choices, *choice)
+	}
+	refs, missing := t.refsOfChoices(choices)
+	if len(refs) == 0 {
+		t.s.logger.WarnContext(ctx, "a run without a task names an account that does not exist", "account", missing)
+		return nil, nil
+	}
+	public, err := q.AnyPublicProjectForLookup(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("check the projects for public ones: %w", err)
+	}
+	c := &chatSlots{p: &placement{refs: refs, private: !public}}
+	for _, r := range t.runners {
+		c.runners = append(c.runners, r)
+	}
+	return c, nil
+}
+
+// take reserves a slot on the best runner, or returns nil when none is free.
+// The caller gives the slot back when the start fails.
+func (c *chatSlots) take(t *tick) *option {
+	opt := t.best(t.optionsOn(c.p, c.runners))
+	if opt != nil {
+		opt.c.busy++
+	}
+	return opt
+}
+
+// startChoiceOf is what a run records of the option the scheduler took.
+func (t *tick) startChoiceOf(opt *option) startChoice {
+	return startChoice{
+		agentType: opt.agentType, model: opt.model, thinking: opt.thinking, account: opt.account, login: opt.c.login,
+		family: t.accounts[opt.account].Family,
+	}
 }

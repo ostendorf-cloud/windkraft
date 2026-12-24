@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 // Package question holds the rules for the questions an agent asks and the
-// answers a person gives, shared by the human steps of a task and by the rounds
-// of an initiative.
+// answers a person gives, shared by the human steps of a task and by the questions
+// of the orchestrator.
 package question
 
 import (

@@ -38,10 +38,8 @@ func rawChoice(stored []byte) json.RawMessage {
 }
 
 func toAPI(s sqlcgen.Setting) (gen.Settings, error) {
-	turns := s.InitiativeTurns
-	out := gen.Settings{IndependentFamily: s.IndependentFamily, InitiativeTurns: &turns}
+	out := gen.Settings{IndependentFamily: s.IndependentFamily}
 	out.DefaultRun = rawChoice(s.DefaultRun)
-	out.InitiativeRun = rawChoice(s.InitiativeRun)
 	// The column holds a list that was checked when it was written.
 	runs, err := OpinionRuns(s.OpinionRuns)
 	if err != nil {
@@ -187,12 +185,11 @@ func (h *Handlers) ReplaceSettings(ctx context.Context, req gen.ReplaceSettingsR
 			}
 			limits = usagestore.LimitsFromAPI(*req.Body.TaskLimits)
 		}
-		// A missing choice keeps its current value and null clears it. The turns switch keeps its value when it is missing.
+		// A missing choice keeps its current value and null clears it.
 		params := sqlcgen.UpdateSettingsParams{
 			Tool: sp.Tool, Prompt: sp.Prompt, Skill: sp.Skill,
 			LimitCostMicros: limits.CostMicros, LimitRuns: limits.Runs, LimitRunSeconds: limits.RunSeconds,
 			IndependentFamily: req.Body.IndependentFamily,
-			InitiativeTurns:   req.Body.InitiativeTurns,
 		}
 		var accountErrs []gen.FieldError
 		for _, c := range []struct {
@@ -202,7 +199,6 @@ func (h *Handlers) ReplaceSettings(ctx context.Context, req gen.ReplaceSettingsR
 			dest    *[]byte
 		}{
 			{"default_run", req.Body.DefaultRun, current.DefaultRun, &params.DefaultRun},
-			{"initiative_run", req.Body.InitiativeRun, current.InitiativeRun, &params.InitiativeRun},
 		} {
 			trimmed := bytes.TrimSpace(c.body)
 			switch {

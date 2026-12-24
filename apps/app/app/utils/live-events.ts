@@ -17,7 +17,6 @@ const keysByEvent: Record<EventName, readonly string[]> = {
     'task',
     'inbox',
     'board',
-    'initiative-tasks',
     'releases',
     'scheduler',
     'activity-today',
@@ -36,7 +35,6 @@ const keysByEvent: Record<EventName, readonly string[]> = {
     'inbox',
     'board',
     'releases',
-    'initiative-tasks',
     'usage',
     'runs',
     'budgets',
@@ -55,7 +53,6 @@ const keysByEvent: Record<EventName, readonly string[]> = {
   workflow: ['workflows', 'tasks', 'task', 'board'],
   // Publishing a release changes tasks and says so with one project event.
   project: ['projects', 'board', 'releases', 'tasks', 'task', 'inbox', 'sessions', 'session'],
-  initiative: ['initiatives', 'initiative', 'sessions', 'session'],
   incoming: ['incoming'],
   orchestrator: [
     'orchestrator',

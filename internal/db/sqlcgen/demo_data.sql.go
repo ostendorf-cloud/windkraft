@@ -26,7 +26,6 @@ SELECT
   (SELECT count(*) FROM comments) AS comments,
   (SELECT count(*) FROM human_requests) AS human_requests,
   (SELECT count(*) FROM checks) AS checks,
-  (SELECT count(*) FROM initiative_turns) AS initiative_turns,
   (SELECT count(*) FROM host_operations) AS host_operations,
   (SELECT count(*) FROM orchestrator) AS orchestrator,
   (SELECT count(*) FROM orchestrator_authority) AS orchestrator_authority,
@@ -50,7 +49,6 @@ type CountDemoDataRow struct {
 	Comments              int64
 	HumanRequests         int64
 	Checks                int64
-	InitiativeTurns       int64
 	HostOperations        int64
 	Orchestrator          int64
 	OrchestratorAuthority int64
@@ -78,7 +76,6 @@ func (q *Queries) CountDemoData(ctx context.Context) (CountDemoDataRow, error) {
 		&i.Comments,
 		&i.HumanRequests,
 		&i.Checks,
-		&i.InitiativeTurns,
 		&i.HostOperations,
 		&i.Orchestrator,
 		&i.OrchestratorAuthority,

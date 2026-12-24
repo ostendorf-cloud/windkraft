@@ -11,6 +11,18 @@ import (
 	"github.com/google/uuid"
 )
 
+const anyPublicProjectForLookup = `-- name: AnyPublicProjectForLookup :one
+SELECT EXISTS (SELECT 1 FROM projects WHERE NOT archived AND NOT private) AS found
+`
+
+// Whether a project the brief of a turn may list is not marked private.
+func (q *Queries) AnyPublicProjectForLookup(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, anyPublicProjectForLookup)
+	var found bool
+	err := row.Scan(&found)
+	return found, err
+}
+
 const countOpenTasksOfProject = `-- name: CountOpenTasksOfProject :one
 SELECT count(*)
 FROM tasks
@@ -290,6 +302,40 @@ func (q *Queries) ListProjects(ctx context.Context, arg ListProjectsParams) ([]P
 			&i.PriorityGroupID,
 			&i.PushRule,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listProjectsForLookup = `-- name: ListProjectsForLookup :many
+SELECT id, name, repository_url
+FROM projects
+WHERE NOT archived
+ORDER BY name
+LIMIT 50
+`
+
+type ListProjectsForLookupRow struct {
+	ID            uuid.UUID
+	Name          string
+	RepositoryUrl string
+}
+
+func (q *Queries) ListProjectsForLookup(ctx context.Context) ([]ListProjectsForLookupRow, error) {
+	rows, err := q.db.Query(ctx, listProjectsForLookup)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListProjectsForLookupRow{}
+	for rows.Next() {
+		var i ListProjectsForLookupRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.RepositoryUrl); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

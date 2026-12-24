@@ -53,8 +53,9 @@ type RunStart struct {
 	// Branch is the branch of the task. BranchPushed tells that it is on the remote.
 	Branch       string
 	BranchPushed bool
-	// InitiativeID is set instead of TaskID for a turn of the conversation about
-	// an initiative: it has no task, no repository and no branch.
+	// InitiativeID is set instead of TaskID for a run without a task: it has no
+	// repository and no branch. It is the key of the scratch directory of the
+	// run. The name is from the chats of earlier releases.
 	InitiativeID uuid.UUID
 	// TurnID is set for a turn of the orchestrator. It has no task, no
 	// repository and no branch, and runs in a scratch directory like a turn.

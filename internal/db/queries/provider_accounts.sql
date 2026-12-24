@@ -148,8 +148,6 @@ ORDER BY w.name;
 SELECT n::text AS setting FROM (
     SELECT 'default_run' AS n FROM settings WHERE default_run ->> 'account' = @account::text
     UNION ALL
-    SELECT 'initiative_run' FROM settings WHERE initiative_run ->> 'account' = @account::text
-    UNION ALL
     SELECT 'sort_run' FROM orchestrator WHERE sort_run ->> 'account' = @account::text
     UNION ALL
     SELECT 'decide_run' FROM orchestrator WHERE decide_run ->> 'account' = @account::text
@@ -193,14 +191,12 @@ UPDATE runner_capacities SET account = @new_name::text, updated_at = now() WHERE
 UPDATE settings
 SET default_run = CASE WHEN default_run ->> 'account' = @old_name::text
         THEN jsonb_set(default_run, '{account}', to_jsonb(@new_name::text)) ELSE default_run END,
-    initiative_run = CASE WHEN initiative_run ->> 'account' = @old_name::text
-        THEN jsonb_set(initiative_run, '{account}', to_jsonb(@new_name::text)) ELSE initiative_run END,
     opinion_runs = COALESCE((
         SELECT jsonb_agg(CASE WHEN e.choice ->> 'account' = @old_name::text
             THEN jsonb_set(e.choice, '{account}', to_jsonb(@new_name::text)) ELSE e.choice END ORDER BY e.n)
         FROM jsonb_array_elements(opinion_runs) WITH ORDINALITY AS e(choice, n)), opinion_runs),
     updated_at = now()
-WHERE default_run ->> 'account' = @old_name::text OR initiative_run ->> 'account' = @old_name::text
+WHERE default_run ->> 'account' = @old_name::text
     OR EXISTS (SELECT 1 FROM jsonb_array_elements(opinion_runs) c WHERE c ->> 'account' = @old_name::text);
 
 -- name: LockOrchestratorNamingAccount :exec

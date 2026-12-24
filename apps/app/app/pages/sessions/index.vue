@@ -121,7 +121,7 @@ function runState(session: Session): string {
             <UiItemContent class="min-w-0">
               <UiItemTitle class="w-full min-w-0 items-start">
                 <span v-if="!sessionOwnerKey(session)" class="shrink-0 tabular-nums text-muted-foreground"
-                  >#{{ session.task_number ?? session.initiative_number }}</span
+                  >#{{ session.task_number }}</span
                 >
                 <span class="min-w-0 wrap-anywhere">{{
                   sessionOwnerKey(session)

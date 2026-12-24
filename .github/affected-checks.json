@@ -169,7 +169,6 @@
     "internal/dbwait/**",
     "internal/engine/**",
     "internal/events/**",
-    "internal/initiative/**",
     "internal/page/**",
     "internal/problem/**",
     "internal/provider/**",

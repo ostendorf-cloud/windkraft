@@ -186,22 +186,16 @@ export function toggleRunner(ids: readonly string[], id: string | null): string[
 }
 
 /** The parts of the settings that a form of another part passes on unchanged. */
-export type SettingsRest = Partial<
-  Pick<Schemas['Settings'], 'independent_family' | 'default_run' | 'initiative_turns' | 'initiative_run'>
->
+export type SettingsRest = Partial<Pick<Schemas['Settings'], 'independent_family' | 'default_run'>>
 
 /**
- * What runs the steps and the conversation. A replace of the settings sets the two choices as sent, so
- * every form passes the current ones on, or they would be cleared.
+ * What runs the steps. A replace of the settings sets the choice as sent, so every form passes the
+ * current one on, or it would be cleared.
  */
 export function keepRuns(
-  current: Pick<Schemas['Settings'], 'default_run' | 'initiative_turns' | 'initiative_run'>,
-): Pick<Schemas['Settings'], 'default_run' | 'initiative_turns' | 'initiative_run'> {
-  return {
-    default_run: current.default_run ?? null,
-    initiative_turns: current.initiative_turns,
-    initiative_run: current.initiative_run ?? null,
-  }
+  current: Pick<Schemas['Settings'], 'default_run'>,
+): Pick<Schemas['Settings'], 'default_run'> {
+  return { default_run: current.default_run ?? null }
 }
 
 /**
@@ -216,11 +210,7 @@ export function settingsBody(
   return {
     independent_family: rest.independent_family ?? false,
     suggestion_projects: { tool: pick(choice.tool), prompt: pick(choice.prompt), skill: pick(choice.skill) },
-    ...keepRuns({
-      default_run: rest.default_run,
-      initiative_turns: rest.initiative_turns,
-      initiative_run: rest.initiative_run,
-    }),
+    ...keepRuns({ default_run: rest.default_run }),
   }
 }
 

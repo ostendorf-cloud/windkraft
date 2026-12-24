@@ -152,7 +152,6 @@ func TestSearchTasksFilters(t *testing.T) {
 		{"&step_key=research", []string{"kite active"}},
 		{"&priority=urgent", []string{"kite planned"}},
 		{"&release=0.9.0", []string{"kite planned"}},
-		{"&initiative_id=" + uuid.NewString(), nil},
 	} {
 		list := e.search("kite", tt.filter)
 		expectTitles(t, tt.filter, list.Items, tt.want...)
