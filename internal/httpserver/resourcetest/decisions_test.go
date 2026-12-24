@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -175,6 +176,17 @@ func TestDecisionsFromARunToTheAPIAndTheNextBrief(t *testing.T) {
 		t.Errorf("index = %+v", second.IndexRepositories)
 	}
 
+	// A task of the global project has the global records in its own worktree.
+	own := e.startOne(platform.Id, "three").Brief
+	for _, want := range []string{"0001 Sign every commit (global)", "those marked global are in `decisions/` too"} {
+		if !strings.Contains(own, want) {
+			t.Errorf("the brief of the global project lacks %q:\n%s", want, own)
+		}
+	}
+	if strings.Contains(own, "no copy of its repository") {
+		t.Errorf("the brief of the global project denies its own records:\n%s", own)
+	}
+
 	// Without the field the setting stays, and null clears it.
 	kept := decode[gen.Settings](t, e.do(http.MethodPut, "/settings", settingsBody(nil, nil, nil)), http.StatusOK)
 	if string(kept.DecisionsProject) == "null" {
@@ -189,8 +201,11 @@ func TestDecisionsFromARunToTheAPIAndTheNextBrief(t *testing.T) {
 	settings["decisions_project"] = uuid.New()
 	expectField(t, expectProblem(t, e.do(http.MethodPut, "/settings", settings), http.StatusBadRequest, gen.ValidationFailed), "decisions_project", gen.UnknownProject)
 
-	// The records of an archived project are left out.
+	// The records of an archived project are left out, and it cannot be the
+	// project of the global records.
 	e.exec("UPDATE projects SET archived = true WHERE id = $1", web.Id)
+	settings["decisions_project"] = web.Id
+	expectField(t, expectProblem(t, e.do(http.MethodPut, "/settings", settings), http.StatusBadRequest, gen.ValidationFailed), "decisions_project", gen.ArchivedProject)
 	if got := decisionTitles(t, e.env, "?q=server"); len(got) != 0 {
 		t.Errorf("an archived project: %q", got)
 	}
@@ -225,5 +240,30 @@ func TestATurnNamesTheDecisionRecords(t *testing.T) {
 	_, turn = e.decide("And now?")
 	if !strings.Contains(turn.Brief, "Bill monthly") || !strings.Contains(turn.Brief, "0001") {
 		t.Errorf("a turn does not name the global record:\n%s", turn.Brief)
+	}
+}
+
+// An event of a task brings the records of its project into the turn.
+func TestATurnNamesTheRecordsOfTheProjectOfAnEvent(t *testing.T) {
+	t.Parallel()
+	e := newConversationEnv(t)
+	billing := e.env.project("billing", e.project.WorkflowId)
+	task := e.taskOfPriority(billing.Id, "One", "normal")
+	var run uuid.UUID
+	if err := e.pool.QueryRow(t.Context(), `WITH s AS (
+			INSERT INTO sessions (task_id, step_key, step_name, runner_id, account, agent_type, model)
+			VALUES ($1, 'build', 'Build', $2, 'a', 'claude', 'm') RETURNING id)
+		INSERT INTO runs (session_id, attempt, state, ended_at) SELECT id, 1, 'succeeded', now() FROM s RETURNING id`,
+		task.Id, e.runner).Scan(&run); err != nil {
+		t.Fatal(err)
+	}
+	e.index(run, "billing", recordFile(1, "accepted", "Bill monthly", "Fees."))
+
+	e.cancel(task.Id)
+	e.clock.Advance(61 * time.Second)
+	e.finish2(e.turn(), `{"outcome":"decide","comment":"Needs a look."}`)
+	all := e.starts()
+	if brief := all[len(all)-1].Brief; !strings.Contains(brief, "Bill monthly") || !strings.Contains(brief, "billing") {
+		t.Errorf("the turn does not name the record of the project of its event:\n%s", brief)
 	}
 }
