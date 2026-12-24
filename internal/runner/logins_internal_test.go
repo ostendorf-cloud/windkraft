@@ -36,7 +36,7 @@ func environment(t *testing.T, r *Runner, login string) []string {
 func TestARunSeesTheLoginOfItsAccountOnly(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
-	r := New(Options{Home: home, Adapters: []agent.Adapter{agent.Claude{Binary: "claude"}, agent.Antigravity{Binary: "agy"}}})
+	r := newWithoutBox(t, Options{Home: home, Adapters: []agent.Adapter{agent.Claude{Binary: "claude"}, agent.Antigravity{Binary: "agy"}}})
 
 	own := environment(t, r, "")
 	if !slices.Contains(own, "CLAUDE_CODE_OAUTH_TOKEN=token") || !slices.Contains(own, "ANTHROPIC_API_KEY=key") {
@@ -73,7 +73,7 @@ func TestTheRunnerAnnouncesThatItKnowsAccounts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := New(Options{Workspace: ws, Home: t.TempDir()}).buildHello(context.Background())
+	h := newWithoutBox(t, Options{Workspace: ws, Home: t.TempDir()}).buildHello(context.Background())
 	if !slices.Contains(h.Features, wire.FeatureAccounts) {
 		t.Errorf("features = %v", h.Features)
 	}
@@ -87,7 +87,7 @@ func TestTheRunnerReportsItsListOfRepositories(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, list := range [][]string{nil, {"example", "example/shop"}} {
-		h := New(Options{Workspace: ws, Home: t.TempDir(), Policy: wire.Policy{Repositories: list}}).buildHello(context.Background())
+		h := newWithoutBox(t, Options{Workspace: ws, Home: t.TempDir(), Policy: wire.Policy{Repositories: list}}).buildHello(context.Background())
 		if !slices.Contains(h.Features, wire.FeatureRepositories) || !slices.Equal(h.AllowedRepositories, list) {
 			t.Errorf("list %v: features %v, repositories %v", list, h.Features, h.AllowedRepositories)
 		}
@@ -98,7 +98,7 @@ func TestAWarningOfALoginDirectoryIsLoggedOnceUntilItChanges(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	logs := &bytes.Buffer{}
-	r := New(Options{Home: home, Adapters: []agent.Adapter{agent.Claude{Binary: "claude"}}, Logger: slog.New(slog.NewTextHandler(logs, nil))})
+	r := newWithoutBox(t, Options{Home: home, Adapters: []agent.Adapter{agent.Claude{Binary: "claude"}}, Logger: slog.New(slog.NewTextHandler(logs, nil))})
 	own := filepath.Join(home, ".claude")
 	if err := os.MkdirAll(own, 0o700); err != nil {
 		t.Fatal(err)

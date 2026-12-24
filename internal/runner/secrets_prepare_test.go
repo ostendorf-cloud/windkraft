@@ -22,7 +22,7 @@ func TestAPreparationErrorIsSentWithoutItsSecret(t *testing.T) {
 	for name, f := range map[string]failure{"failed": {}, "refused": {cause: gen.Network}} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			r := New(Options{})
+			r := newWithoutBox(t, Options{})
 			u := newRun(uuid.New(), uuid.New(), uuid.New(), 1, 1<<20, r.log)
 			u.useSecrets(secrets.NewSet([]secrets.Known{{Value: token, Source: secrets.GitHubLogin}}))
 			r.reportCatches(u)

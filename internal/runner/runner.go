@@ -45,6 +45,9 @@ var (
 	errResend = errors.New("the server asked for the output again (close code 4004)")
 )
 
+// ErrNoBoundary is returned by New for options without a box for the agents.
+var ErrNoBoundary = errors.New("the runner options name no boundary")
+
 // Options configure a Runner.
 type Options struct {
 	// ConnectURL is the websocket URL of the runner endpoint.
@@ -80,7 +83,8 @@ type Options struct {
 	// RepositoryPreflight is called after the workspace is prepared, with its worktree. A problem
 	// makes the runner refuse the run, with a cause when the error is one of the host. It may be nil.
 	RepositoryPreflight func(ctx context.Context, in host.Checkout) host.RepositoryResult
-	// Boundary builds the box every agent runs in. Nil is none, for tests.
+	// Boundary builds the box every agent runs in. It is required: a test without a box asks
+	// for boundary.None{}.
 	Boundary boundary.Boundary
 	// AllowWithoutBoundary lets runs start without a box when none can be built.
 	AllowWithoutBoundary bool
@@ -283,15 +287,15 @@ type Runner struct {
 	ghUnread atomic.Bool
 }
 
-// New creates a runner.
-func New(o Options) *Runner {
+// New creates a runner. It returns ErrNoBoundary when the options name no boundary.
+func New(o Options) (*Runner, error) {
+	if o.Boundary == nil {
+		return nil, ErrNoBoundary
+	}
 	o.defaults()
 	adapters := make(map[gen.AgentType]agent.Adapter, len(o.Adapters))
 	for _, a := range o.Adapters {
 		adapters[a.Type()] = a
-	}
-	if o.Boundary == nil {
-		o.Boundary = boundary.None{}
 	}
 	// No box shows the secrets of the runner, or the work directory beyond what
 	// the box lists.
@@ -317,7 +321,7 @@ func New(o Options) *Runner {
 		signIn:  signInState{sessions: map[signInKey]*signInSession{}},
 		ready:   newReadiness(),
 		sandbox: sandbox,
-	}
+	}, nil
 }
 
 // Probe returns the agent types found on the host and the problems of the host.

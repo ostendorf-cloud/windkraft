@@ -64,7 +64,10 @@ type SmokeResult struct {
 // removes the temporary folders below it that belong to no run of this call. When ctx ends,
 // the agent is ended.
 func Smoke(ctx context.Context, o Options, adapter agent.Adapter, limit time.Duration) SmokeResult {
-	r := New(o)
+	r, err := New(o)
+	if err != nil {
+		return SmokeResult{Problem: err.Error()}
+	}
 	// A failed start reads the sign-in state in the background, on the context of the work. That
 	// check must not write into the directory the caller removes.
 	defer func() {
@@ -156,7 +159,10 @@ func SignedOut(ctx context.Context, o Options, adapter agent.Adapter) bool {
 	if !ok {
 		return false
 	}
-	r := New(o)
+	r, err := New(o)
+	if err != nil {
+		return false // New refuses only options without a box, which Smoke names as its problem
+	}
 	defer r.cancelWork()
 	return r.signInStatus(ctx, adapter, reporter).State == agent.StateSignedOut
 }
