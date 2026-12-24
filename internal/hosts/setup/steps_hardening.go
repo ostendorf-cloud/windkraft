@@ -399,7 +399,7 @@ func (st *state) firewallApply(ctx context.Context) error {
 // sshPlan is what the step turns off. An empty root leaves the root login as it is.
 type sshPlan struct {
 	passwordsOff bool
-	// root is "no" or "prohibit-password".
+	// root is "prohibit-password", "forced-commands-only" or "no".
 	root string
 	// open says why nothing is turned off, for the message.
 	open string
@@ -723,7 +723,12 @@ func (st *state) planSSH(ctx context.Context) (sshPlan, map[string][]string, err
 	case keys.unknown != "":
 		return sshPlan{open: "windkraft cannot tell who else can log in (" + keys.unknown + ")"}, settings, nil
 	case keys.root || keys.sudoer:
-		return sshPlan{passwordsOff: true, root: "prohibit-password"}, settings, nil
+		// What the owner closed for root stays closed.
+		root := "prohibit-password"
+		if rootLogin == "no" || rootLogin == "forced-commands-only" {
+			root = rootLogin
+		}
+		return sshPlan{passwordsOff: true, root: root}, settings, nil
 	}
 	// A failure matters only here: a key that was found is a way in whatever else failed.
 	open, windkraftKey := "windkraft found no SSH key that gives you a way in", keys.windkraft
@@ -840,8 +845,11 @@ func (st *state) sshCheck(ctx context.Context) (bool, string, error) {
 		return false, "Password login is not turned off yet.", nil
 	}
 	root := "Root login is off"
-	if plan.root == "prohibit-password" {
+	switch plan.root {
+	case "prohibit-password":
 		root = "Root logs in with a key only"
+	case "forced-commands-only":
+		root = "Root logs in only to run the command of a key"
 	}
 	return true, "Password login is off. " + root + " (already done).", nil
 }

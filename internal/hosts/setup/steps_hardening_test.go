@@ -99,6 +99,21 @@ func TestHardeningTurnsOffOnlyWhatCannotLockAnyoneOut(t *testing.T) {
 			},
 		},
 		{
+			name: "a key on an account with sudo while root may not log in", root: "no", want: "Root login is off",
+			prepare: func(t *testing.T, r *rig) {
+				r.fake.Keys[adminKeys], r.fake.Keys[rootKeys] = publicKeyLine(t), publicKeyLine(t)
+				r.fake.Sshd["permitrootlogin"] = []string{"no"}
+			},
+		},
+		{
+			name: "a key on an account with sudo while root may only run forced commands",
+			root: "forced-commands-only", want: "Root logs in only to run the command of a key",
+			prepare: func(t *testing.T, r *rig) {
+				r.fake.Keys[adminKeys], r.fake.Keys[rootKeys] = publicKeyLine(t), publicKeyLine(t)
+				r.fake.Sshd["permitrootlogin"] = []string{"forced-commands-only"}
+			},
+		},
+		{
 			name: "an authorized keys command", want: "authorizedkeyscommand",
 			prepare: func(t *testing.T, r *rig) {
 				r.fake.Keys[adminKeys] = publicKeyLine(t)
