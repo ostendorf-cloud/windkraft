@@ -1821,7 +1821,7 @@ func (q *Queries) ListRunningTaskRuns(ctx context.Context, startedBefore time.Ti
 
 const listStateTasks = `-- name: ListStateTasks :many
 SELECT t.id, t.number, t.title, t.project_id, t.state, t.step_key, t.step_status, t.attention_audience,
-       t.attention_reason, t.target_release
+       t.attention_reason, t.attention_level, t.target_release
 FROM tasks t
 JOIN projects p ON p.id = t.project_id AND NOT p.archived
 WHERE t.state NOT IN ('done', 'canceled')
@@ -1840,6 +1840,7 @@ type ListStateTasksRow struct {
 	StepStatus        *string
 	AttentionAudience string
 	AttentionReason   *string
+	AttentionLevel    *string
 	TargetRelease     *string
 }
 
@@ -1863,6 +1864,7 @@ func (q *Queries) ListStateTasks(ctx context.Context, pageSize int32) ([]ListSta
 			&i.StepStatus,
 			&i.AttentionAudience,
 			&i.AttentionReason,
+			&i.AttentionLevel,
 			&i.TargetRelease,
 		); err != nil {
 			return nil, err

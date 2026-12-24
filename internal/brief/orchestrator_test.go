@@ -205,3 +205,63 @@ func TestALineThatIsNoMessageIsWholeOrSaysWhereItIs(t *testing.T) {
 		}
 	}
 }
+
+func TestTheStateShowsTheLevelOfAnItem(t *testing.T) {
+	t.Parallel()
+	in := brief.OrchestratorInput{Now: at, TaskTotal: 4}
+	for i, level := range []string{"normal", "important", "urgent", ""} {
+		in.Tasks = append(in.Tasks, brief.StateTask{Number: int64(i + 1), Status: "waiting", Level: level, Title: "Login"})
+	}
+	out, _, err := brief.BuildDecide(in, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"- #1 waiting, level normal: Login\n",
+		"- #2 waiting, level important: Login\n",
+		"- #3 waiting, level urgent: Login\n",
+		"- #4 waiting: Login\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the brief lacks %q", want)
+		}
+	}
+}
+
+func TestTheStateWithLevelsStaysInsideItsLimit(t *testing.T) {
+	t.Parallel()
+	in := full()
+	for i := range in.Tasks {
+		in.Tasks[i].Level = "important"
+	}
+	out, _, err := brief.BuildDecide(in, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, state, _ := strings.Cut(out, "Open tasks, waiting first:\n<<<\n")
+	state, _, _ = strings.Cut(state, "\n>>>")
+	if len(state) > brief.MaxTurnStateLineBytes || !strings.Contains(state, ", level important: ") {
+		t.Errorf("the state has %d bytes:\n%s", len(state), state)
+	}
+}
+
+func TestOnlyTheStrongModelHearsAboutLevels(t *testing.T) {
+	t.Parallel()
+	in := brief.OrchestratorInput{Now: at}
+	decide, _, err := brief.BuildDecide(in, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	small, _, ok, err := brief.BuildSortStage(in, true)
+	if err != nil || !ok {
+		t.Fatalf("ok = %v, err = %v", ok, err)
+	}
+	for _, want := range []string{"setTaskLevel", "pass it on with `important` and set `urgent` with a second action"} {
+		if !strings.Contains(decide, want) {
+			t.Errorf("the strong model lacks %q", want)
+		}
+		if strings.Contains(small, want) {
+			t.Errorf("the small model has %q", want)
+		}
+	}
+}
