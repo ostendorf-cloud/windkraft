@@ -1048,6 +1048,10 @@ function findTask(taskId: string): Schemas['Task'] | undefined {
   return state.tasks.find((t) => t.id === taskId)
 }
 
+function renewRequest(t: Schemas['Task']) {
+  if (t.pending_request) t.pending_request = { ...t.pending_request, id: id(state.nextId++) }
+}
+
 function respond(t: Schemas['Task'], input: Schemas['HumanResponse']): Answer {
   const request = t.pending_request
   if (!request || request.id !== input.request_id) return problem(409, 'conflict')
@@ -1542,7 +1546,12 @@ function route(
         const refused = setLinks(found, blocked_by as string[])
         if (refused) return refused
       }
+      // Like the server: an approval counts for the text that was seen.
+      const newText =
+        (changes.title !== undefined && changes.title !== found.title) ||
+        (changes.description !== undefined && changes.description !== found.description)
       Object.assign(found, changes)
+      if (newText && found.pending_request?.kind === 'approval') renewRequest(found)
       return { status: 200, body: view(found) }
     }
     if (action === 'hold' && method === 'DELETE') return act(found, 'end-hold', input)
@@ -1841,7 +1850,21 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   const rotate = /^\/__mock\/new-request\/([^/]+)$/.exec(url.pathname)
   if (rotate && method === 'POST') {
     const found = findTask(rotate[1] ?? '')
-    if (found?.pending_request) found.pending_request = { ...found.pending_request, id: id(state.nextId++) }
+    if (found) renewRequest(found)
+    response.writeHead(204).end()
+    return
+  }
+  // Somebody else changes the text of a waiting approval, or asks other questions under the same
+  // question IDs. No event: the test sends one when it wants one.
+  const replaced = /^\/__mock\/replace-(text|questions)\/([^/]+)$/.exec(url.pathname)
+  if (replaced && method === 'POST') {
+    const found = findTask(replaced[2] ?? '')
+    if (found && replaced[1] === 'text') found.description = 'Another plan.'
+    if (found?.pending_request && replaced[1] === 'questions') {
+      const questions = found.pending_request.questions?.map((q) => ({ ...q, title: `Other ${q.title}` }))
+      found.pending_request = { ...found.pending_request, questions }
+    }
+    if (found) renewRequest(found)
     response.writeHead(204).end()
     return
   }

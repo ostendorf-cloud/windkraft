@@ -1,22 +1,25 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-import { CircleAlert, Check, X } from '@lucide/vue'
+import { CircleAlert, Check, RefreshCw, X } from '@lucide/vue'
 import type { Schemas } from '@windkraft/api-client'
 
 // The answer to the human step a task waits on, built from its pending request: an approval,
 // a form with questions, or an action to confirm. The request ID goes with the answer. When
 // the task moved on in the meantime, the server answers `conflict`: the task is read again.
+// With `changed` the request shown is not the current one any more: no button answers until the
+// person loads the new version.
 const props = withDefaults(
   defineProps<{
     taskId: string
     request: Schemas['HumanRequest']
+    changed?: boolean
     level?: 'h2' | 'h3'
     /** The outcomes that cancel a task an agent filed: with one of them the person may say why. */
     cancelingOutcomes?: readonly string[]
   }>(),
-  { level: 'h3', cancelingOutcomes: () => [] },
+  { changed: false, level: 'h3', cancelingOutcomes: () => [] },
 )
-const emit = defineEmits<{ responded: [] }>()
+const emit = defineEmits<{ responded: [requestId: string]; showNew: [] }>()
 
 const { t } = useI18n()
 const notify = useNotify()
@@ -34,14 +37,14 @@ const form = ref<HTMLElement | null>(null)
 const questions = computed(() => props.request.questions ?? [])
 const can = (outcome: string) => pickOutcome(props.request, outcome) !== null
 
-// A new request starts with an empty form. After a conflict the person keeps what they typed:
-// the request changed, the words are still theirs.
+// Another request starts with empty answers, so that none lands on another question. The
+// comment stays: the words are still the person's.
 watch(
   () => props.request.id,
   () => {
     errors.value = { answers: {} }
-    if (conflict.value) return
-    comment.value = ''
+    failure.value = null
+    conflict.value = false
     answers.value = {}
     cancelReason.value = ''
   },
@@ -52,6 +55,7 @@ watch(
 async function send(outcome: string, decideAll = false) {
   failure.value = null
   conflict.value = false
+  if (props.changed) return
   const input = {
     request: props.request,
     outcome,
@@ -72,7 +76,7 @@ async function send(outcome: string, decideAll = false) {
     notify.success(t('respond.done'))
     comment.value = ''
     answers.value = {}
-    emit('responded')
+    emit('responded', input.request.id)
   } catch (error) {
     const result = describeFailure(error)
     if (result.code === 'conflict') {
@@ -102,13 +106,28 @@ async function send(outcome: string, decideAll = false) {
           <CircleAlert />
           <UiAlertDescription>{{ t('respond.conflict') }}</UiAlertDescription>
         </UiAlert>
+        <UiAlert v-if="changed" role="alert">
+          <CircleAlert />
+          <UiAlertDescription>
+            <p>{{ t('respond.changed') }}</p>
+            <UiButton type="button" variant="outline" size="sm" class="mt-3" @click="emit('showNew')">
+              <RefreshCw />
+              {{ t('respond.showNew') }}
+            </UiButton>
+          </UiAlertDescription>
+        </UiAlert>
         <UiAlert v-if="failure" variant="destructive" role="alert">
           <CircleAlert />
           <UiAlertDescription>{{ failure }}</UiAlertDescription>
         </UiAlert>
 
         <template v-if="request.kind === 'answers'">
-          <QuestionFields v-model="answers" v-model:errors="errors.answers" :questions="questions" />
+          <QuestionFields
+            :key="request.id"
+            v-model="answers"
+            v-model:errors="errors.answers"
+            :questions="questions"
+          />
         </template>
 
         <UiField v-if="request.kind !== 'action'" :data-invalid="!!errors.comment">
@@ -136,7 +155,7 @@ async function send(outcome: string, decideAll = false) {
           <UiButton
             v-if="request.kind === 'approval' && can('approve')"
             type="button"
-            :disabled="busy"
+            :disabled="busy || changed"
             @click="send('approve')"
           >
             <Check />
@@ -146,7 +165,7 @@ async function send(outcome: string, decideAll = false) {
             v-if="request.kind === 'approval' && can('reject')"
             type="button"
             variant="outline"
-            :disabled="busy"
+            :disabled="busy || changed"
             @click="send('reject')"
           >
             <X />
@@ -155,7 +174,7 @@ async function send(outcome: string, decideAll = false) {
           <UiButton
             v-if="request.kind === 'answers' && can('answered')"
             type="button"
-            :disabled="busy"
+            :disabled="busy || changed"
             @click="send('answered')"
           >
             {{ t('respond.send') }}
@@ -165,7 +184,7 @@ async function send(outcome: string, decideAll = false) {
             type="button"
             variant="outline"
             class="h-auto min-h-9 max-w-full py-1.5 whitespace-normal"
-            :disabled="busy"
+            :disabled="busy || changed"
             @click="send('answered', true)"
           >
             {{ t('respond.decideAll') }}
@@ -173,7 +192,7 @@ async function send(outcome: string, decideAll = false) {
           <UiButton
             v-if="request.kind === 'action' && can('done')"
             type="button"
-            :disabled="busy"
+            :disabled="busy || changed"
             @click="send('done')"
           >
             <Check />

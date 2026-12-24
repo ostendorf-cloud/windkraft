@@ -39,6 +39,11 @@ export function useTaskMutations() {
           body: input.changes,
         }),
       ),
+    // The page shows the saved text at once. A read that is on its way would bring back the old one.
+    onSuccess(task, input) {
+      cache.cancelQueries({ key: ['task', input.id] })
+      cache.setQueryData(['task', input.id], task)
+    },
     onSettled: refresh,
   })
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
+import type { BrowserContext, Page } from '@playwright/test'
 import { accessibilityFindings, apiOrigin, expect, expectFormFits, signIn, taskId, test } from './fixtures'
 
 test.describe('without a session', () => {
@@ -835,20 +836,128 @@ test.describe('a conflict', () => {
     await signIn(context)
   })
 
-  test('an answer to a request that changed is refused and the task loads again', async ({
+  const approve = (page: Page) => page.getByRole('button', { name: 'Approve' })
+  const comment = (page: Page) => page.getByLabel('Comment (required to reject)')
+  const changedNotice = (page: Page) =>
+    page.getByRole('alert').filter({ hasText: 'This task changed while you had it open.' })
+  const loadNewVersion = (page: Page) => page.getByRole('button', { name: 'Show the new version' }).click()
+  const sentRequest = async (page: Page) => {
+    const sent = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/respond'))
+    await approve(page).click()
+    return ((await sent).postDataJSON() as { request_id: string }).request_id
+  }
+  const pendingRequest = async (context: BrowserContext, task: string) => {
+    const read = await context.request.get(`${apiOrigin}/v1/tasks/${task}`)
+    return ((await read.json()) as { pending_request: { id: string } }).pending_request.id
+  }
+
+  test('an answer to a request that changed is refused and the new version has to be loaded', async ({
     page,
+    context,
     request,
   }) => {
+    const old = await pendingRequest(context, taskId(3))
     await page.goto(`/en-US/inbox?task=${taskId(3)}`)
-    await expect(page.getByRole('button', { name: 'Approve' })).toBeVisible()
-    await page.getByLabel('Comment (required to reject)').fill('Looks fine to me.')
-    await request.post(`${apiOrigin}/__mock/new-request/${taskId(3)}`)
-    await page.getByRole('button', { name: 'Approve' }).click()
-    await expect(page.getByText('The task changed in the meantime')).toBeVisible()
-    // The form is there again for the new request, and the comment is still there.
-    await expect(page.getByLabel('Comment (required to reject)')).toHaveValue('Looks fine to me.')
-    await page.getByRole('button', { name: 'Approve' }).click()
+    await expect(approve(page)).toBeVisible()
+    await comment(page).fill('Looks fine to me.')
+    await request.post(`${apiOrigin}/__mock/replace-text/${taskId(3)}`)
+
+    expect(await sentRequest(page)).toBe(old)
+    await expect(page.getByText('Your answer was not sent')).toBeVisible()
+    await expect(changedNotice(page)).toBeVisible()
+    await expect(page.getByText('Another plan.')).toBeHidden()
+    await expect(approve(page)).toBeDisabled()
+
+    await loadNewVersion(page)
+    await expect(page.getByText('Another plan.')).toBeVisible()
+    await expect(changedNotice(page)).toBeHidden()
+    await expect(comment(page)).toHaveValue('Looks fine to me.')
+    await expect(page.locator('h2[tabindex="-1"]')).toBeFocused()
+    await approve(page).click()
     await expect(page.getByText('Response sent')).toBeVisible()
+  })
+
+  test.describe('with live events', () => {
+    test.use({ liveEvents: true })
+
+    test('a text that changes under the open form stays until the person loads the new one', async ({
+      page,
+      context,
+      request,
+    }) => {
+      await page.goto(`/en-US/tasks/${taskId(3)}`)
+      await expect(approve(page)).toBeEnabled()
+      await expect
+        .poll(async () => (await (await request.get(`${apiOrigin}/__mock/streams`)).json()).open)
+        .toBe(1)
+      await request.post(`${apiOrigin}/__mock/replace-text/${taskId(3)}`)
+      await request.post(`${apiOrigin}/__mock/emit/task`)
+
+      await expect(changedNotice(page)).toBeVisible()
+      await expect(page.getByText('Another plan.')).toBeHidden()
+      await expect(approve(page)).toBeDisabled()
+      await expect(page.getByRole('button', { name: 'Reject' })).toBeDisabled()
+      for (const scheme of ['light', 'dark'] as const) {
+        await page.emulateMedia({ colorScheme: scheme })
+        expect(await accessibilityFindings(page)).toEqual([])
+      }
+
+      await loadNewVersion(page)
+      await expect(page.getByText('Another plan.')).toBeVisible()
+      await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
+      const current = await pendingRequest(context, taskId(3))
+      expect(await sentRequest(page)).toBe(current)
+      await expect(page.getByText('Response sent')).toBeVisible()
+    })
+
+    test('other questions under the same IDs do not get the old answers', async ({ page, request }) => {
+      await page.goto(`/en-US/tasks/${taskId(4)}`)
+      const send = page.getByRole('button', { name: 'Send answers' })
+      const decideAll = page.getByRole('button', { name: 'Decide all open questions' })
+      await expect(send).toBeEnabled()
+      const answer = page.getByRole('textbox', { name: 'Pagination' })
+      await answer.fill('Cursor.')
+      await page.getByLabel('Comment (optional)').fill('See the guide.')
+      await expect
+        .poll(async () => (await (await request.get(`${apiOrigin}/__mock/streams`)).json()).open)
+        .toBe(1)
+      await request.post(`${apiOrigin}/__mock/replace-questions/${taskId(4)}`)
+      await request.post(`${apiOrigin}/__mock/emit/task`)
+
+      await expect(changedNotice(page)).toBeVisible()
+      await expect(send).toBeDisabled()
+      await expect(decideAll).toBeDisabled()
+      await loadNewVersion(page)
+      await expect(page.getByRole('textbox', { name: 'Other Pagination' })).toHaveValue('')
+      await expect(page.getByLabel('Comment (optional)')).toHaveValue('See the guide.')
+      await expect(send).toBeEnabled()
+    })
+
+    test('the own edit of a waiting approval needs no notice', async ({ page }) => {
+      await page.goto(`/en-US/tasks/${taskId(3)}`)
+      await expect(approve(page)).toBeEnabled()
+      await page.getByRole('button', { name: 'Edit the task' }).click()
+      const dialog = page.getByRole('dialog', { name: 'Edit task' })
+      await dialog.getByLabel('Description').fill('My own plan.')
+      await dialog.getByRole('button', { name: 'Save' }).click()
+      await expect(dialog).toBeHidden()
+      await expect(page.getByText('My own plan.')).toBeVisible()
+      await expect(changedNotice(page)).toBeHidden()
+      await approve(page).click()
+      await expect(page.getByText('Response sent')).toBeVisible()
+    })
+  })
+
+  test('the notice fits a phone', async ({ page, request }) => {
+    await page.setViewportSize({ width: 360, height: 800 })
+    await page.goto(`/de-DE/tasks/${taskId(3)}`)
+    await expect(page.getByRole('button', { name: 'Freigeben' })).toBeVisible()
+    await request.post(`${apiOrigin}/__mock/replace-text/${taskId(3)}`)
+    await page.getByRole('button', { name: 'Freigeben' }).click()
+    await expect(page.getByRole('button', { name: 'Neue Fassung zeigen' })).toBeVisible()
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
+    ).toBe(0)
   })
 })
 

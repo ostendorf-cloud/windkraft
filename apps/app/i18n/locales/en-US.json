@@ -888,7 +888,9 @@
   },
   "respond": {
     "title": "Waiting for your response",
-    "conflict": "The task changed in the meantime. It is loaded again and shows the current request.",
+    "conflict": "Your answer was not sent, because the task changed in the meantime.",
+    "changed": "This task changed while you had it open. You still see the old version. Load the new one before you answer.",
+    "showNew": "Show the new version",
     "useAll": "Use all recommendations",
     "decideYourself": "Decide yourself",
     "decideYourselfHint": "The agent decides this one and lists it as an assumption.",
