@@ -13,6 +13,8 @@ output-options:
   exclude-operation-ids:
     - watchRunTerminal
     - connectRunner
+    # The files of a turn: mounted by hand, with the check of the runner token.
+    - getRunnerRunFile
     - watchEvents
     # The webhooks of GitHub and Linear need the raw body for the signature.
     - receiveGitHubHook

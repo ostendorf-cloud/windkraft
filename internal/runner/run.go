@@ -845,6 +845,9 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start, earlier [
 	var prep workspace.Prepared
 	if f.InitiativeID != uuid.Nil {
 		prep, err = r.o.Workspace.PrepareScratch(f.InitiativeID, f.RunID, f.Brief)
+		if err == nil {
+			err = r.fetchFiles(prepCtx, run.log, f, prep.Worktree)
+		}
 	} else {
 		prep, err = r.o.Workspace.Prepare(prepCtx, workspace.PrepareInput{
 			TaskID: f.TaskID, RunID: f.RunID, TaskNumber: f.TaskNumber, Branch: f.Branch, BranchPushed: f.BranchPushed,

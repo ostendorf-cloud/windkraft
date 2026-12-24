@@ -123,6 +123,8 @@ func (c *Client) send(ctx context.Context, method, path string, query url.Values
 	case nil:
 	case yamlBody:
 		reader, contentType = bytes.NewReader(b), "application/yaml"
+	case rawBody:
+		reader, contentType = bytes.NewReader(b), "application/octet-stream"
 	default:
 		raw, err := json.Marshal(body)
 		if err != nil {

@@ -708,6 +708,8 @@ func nextEntry(dir string, brief []byte) entry {
 		}
 		n++
 	}
+	// Before the brief, which tells a test that the start is recorded.
+	keepFiles(dir, n)
 	// A test counts the briefs and reads them at once: the arguments are there first, and the brief is
 	// renamed into place, so it is never half written.
 	_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("args-%d.txt", n)), []byte(strings.Join(os.Args[1:], " ")), 0o600)
@@ -716,6 +718,21 @@ func nextEntry(dir string, brief []byte) entry {
 		_ = os.Rename(tmp, filepath.Join(dir, fmt.Sprintf("brief-%d.txt", n)))
 	}
 	return e
+}
+
+// keepFiles keeps what lay in the folder files of the working directory at the
+// start as files-<n>.txt: one line with the name and one with the content.
+func keepFiles(dir string, n int) {
+	entries, err := os.ReadDir("files")
+	if err != nil {
+		return
+	}
+	var b strings.Builder
+	for _, e := range entries {
+		content, _ := os.ReadFile(filepath.Join("files", e.Name())) //nolint:gosec // A path of the test.
+		fmt.Fprintf(&b, "%s\n%s\n", e.Name(), content)
+	}
+	_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("files-%d.txt", n)), []byte(b.String()), 0o600)
 }
 
 // isRepositoryRoot reports whether dir is the root of a clone or of a worktree. Elsewhere git

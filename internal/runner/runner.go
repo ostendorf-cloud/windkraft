@@ -139,6 +139,8 @@ type Options struct {
 	QuietLimit time.Duration
 	// BackoffMin and BackoffMax bound the pause between two connection attempts. Default 1 s and 60 s.
 	BackoffMin, BackoffMax time.Duration
+	// FileRetry is the pause before a failed download of a file is tried again. Default 2 s.
+	FileRetry time.Duration
 	// DisabledRetry is the pause before a disabled runner asks the server again. Default 5 minutes.
 	DisabledRetry time.Duration
 	// OOMKills counts the processes the kernel killed for lack of memory in the control group of
@@ -214,6 +216,9 @@ func (o *Options) defaults() {
 	}
 	if o.BackoffMax < o.BackoffMin {
 		o.BackoffMax = max(60*time.Second, o.BackoffMin)
+	}
+	if o.FileRetry <= 0 {
+		o.FileRetry = 2 * time.Second
 	}
 	if o.OOMKills == nil {
 		o.OOMKills = oomKills
@@ -654,7 +659,7 @@ func (r *Runner) buildHello(ctx context.Context) wire.Hello {
 		Type: wire.TypeHello, Protocol: wire.Protocol, Version: clip(r.o.Version, 40),
 		AgentTypes: types, Problems: problems,
 		Runs: []wire.RunReport{}, Checks: []uuid.UUID{}, Workspaces: []uuid.UUID{},
-		ReadyCheck: true, Features: []string{wire.FeatureAccounts, wire.FeatureRepositories},
+		ReadyCheck: true, Features: []string{wire.FeatureAccounts, wire.FeatureRepositories, wire.FeatureFiles},
 		AllowedRepositories: r.o.Policy.Repositories,
 	}
 	// Without a box for tests there is nothing to say.

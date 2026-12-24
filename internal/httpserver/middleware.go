@@ -30,6 +30,12 @@ const (
 	runnerConnectPath = "/v1/runner/connect"
 	// eventsPath is the event stream, which lives longer than a body read.
 	eventsPath = "/v1/events"
+
+	// patternUpload is the one route that takes a larger body: a file of the
+	// conversation, which gets longer to arrive.
+	patternUpload  = "POST /v1/orchestrator/files"
+	maxUploadBytes = 10 << 20
+	uploadTimeout  = 5 * time.Minute
 )
 
 // Middleware wraps a handler.
@@ -381,21 +387,29 @@ func needsOrigin(r *http.Request, pattern string) bool {
 }
 
 // bodyLimitMiddleware limits the request body to MaxBodyBytes and gives a
-// non-streaming request with a body a deadline to send it. The deadline bounds
-// the read of the body only: the end of the body clears it, so a handler may
-// run as long as it needs afterwards.
-func bodyLimitMiddleware(readTimeout time.Duration) Middleware {
+// non-streaming request with a body a deadline to send it. The upload of a file
+// gets its own size and time. The deadline bounds the read of the body only:
+// the end of the body clears it, so a handler may run as long as it needs
+// afterwards.
+func bodyLimitMiddleware(readTimeout time.Duration, route func(*http.Request) string) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.ContentLength > MaxBodyBytes {
+			limit, timeout := int64(MaxBodyBytes), readTimeout
+			if route(r) == patternUpload {
+				limit = maxUploadBytes
+				if timeout > 0 {
+					timeout = max(timeout, uploadTimeout)
+				}
+			}
+			if r.ContentLength > limit {
 				WriteProblem(w, r, ErrPayloadTooLarge)
 				return
 			}
-			r.Body = http.MaxBytesReader(w, r.Body, MaxBodyBytes)
-			if readTimeout > 0 && r.ContentLength != 0 && !isWebsocketUpgrade(r) && r.URL.Path != eventsPath {
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
+			if timeout > 0 && r.ContentLength != 0 && !isWebsocketUpgrade(r) && r.URL.Path != eventsPath {
 				rc := http.NewResponseController(w)
 				// Not every writer supports a deadline, for example a test recorder.
-				if err := rc.SetReadDeadline(time.Now().Add(readTimeout)); err == nil {
+				if err := rc.SetReadDeadline(time.Now().Add(timeout)); err == nil {
 					r.Body = &deadlineBody{
 						ReadCloser: r.Body,
 						clear:      func() { _ = rc.SetReadDeadline(time.Time{}) },

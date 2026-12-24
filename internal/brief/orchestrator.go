@@ -12,6 +12,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 )
 
 //go:embed orchestrator_decide.tmpl
@@ -123,6 +125,7 @@ type PastMessage struct {
 	Author string
 	At     time.Time
 	Body   string
+	Files  []File
 }
 
 // NewInput is one thing that is new for this turn: a message of a person, or
@@ -136,6 +139,8 @@ type NewInput struct {
 	Corrects *uuid.UUID
 	// Text is the message, or the line that says what happened.
 	Text string
+	// Files are the files of the message.
+	Files []File
 	// Rest is where all of a long line that is no message can be read.
 	Rest string
 	// Round is set for a round of opinions that ended.
@@ -188,6 +193,10 @@ type OrchestratorInput struct {
 	// Failure says what was wrong with the run before of this turn.
 	Failure string
 	Now     time.Time
+
+	// LocalFiles says that the runner puts the files of the new messages into
+	// the directory of the agent.
+	LocalFiles bool
 }
 
 type orchestratorView struct {
@@ -195,6 +204,8 @@ type orchestratorView struct {
 	// TurnID and Interrupted are of a session outside.
 	TurnID, Interrupted string
 	ReadAccess          bool
+	// Files says how to open the files the brief names.
+	Files string
 }
 
 // cutLines joins lines while they fit, and says how many did not and how to
@@ -262,8 +273,8 @@ func excerpt(text, rest string) string {
 		tail(body, excerptEnd)
 }
 
-// inputText renders one new thing.
-func inputText(in NewInput) string {
+// inputText renders one new thing. byPath is for the files of a message.
+func inputText(in NewInput, byPath bool) string {
 	if in.Round != nil {
 		return roundText(*in.Round)
 	}
@@ -274,20 +285,25 @@ func inputText(in NewInput) string {
 	if in.Corrects != nil {
 		head1 += fmt.Sprintf(", which corrects message %s", in.Corrects)
 	}
-	return head1 + ":\n" + excerpt(in.Text, "GET /v1/orchestrator/messages/"+in.MessageID.String()) + "\n"
+	return head1 + ":\n" + excerpt(in.Text, "GET /v1/orchestrator/messages/"+in.MessageID.String()) + "\n" + fileLines(in.Files, byPath)
 }
 
 // fitInput returns the new input that fits into limit, oldest first, and the
-// events of it. What does not fit goes into the next turn: nothing is cut
-// silently.
-func fitInput(input []NewInput, limit int) (string, []uuid.UUID) {
+// events of it. What does not fit, also a message beyond the files of one turn,
+// goes into the next turn: nothing is cut silently.
+func fitInput(input []NewInput, limit int, byPath bool) (string, []uuid.UUID) {
 	var b strings.Builder
 	var taken []uuid.UUID
+	size, files := 0, 0
 	for _, in := range input {
-		s := inputText(in)
-		if b.Len()+len(s)+1 > limit {
+		s := inputText(in, byPath)
+		bare := in
+		bare.Files = nil
+		need := len(inputText(bare, byPath)) + fileRoom(in.Files) + 1
+		if size+need > limit || files+len(in.Files) > wire.MaxFiles {
 			break
 		}
+		size, files = size+need, files+len(in.Files)
 		b.WriteString(s)
 		b.WriteByte('\n')
 		taken = append(taken, in.Event)
@@ -304,7 +320,7 @@ func recentText(msgs []PastMessage, limit int) string {
 	used := len(mark)
 	cut := false
 	for _, m := range msgs {
-		s := fmt.Sprintf("%s, message %s, %s:\n%s\n", data(oneLine(m.Author)), m.ID, m.At.UTC().Format("2006-01-02 15:04"), data(m.Body))
+		s := fmt.Sprintf("%s, message %s, %s:\n%s\n%s", data(oneLine(m.Author)), m.ID, m.At.UTC().Format("2006-01-02 15:04"), data(m.Body), fileLines(m.Files, false))
 		if used+len(s) > limit {
 			cut = true
 			// The newest one is always shown, at least its start.
@@ -404,7 +420,7 @@ func execute(t *template.Template, v orchestratorView) (string, error) {
 
 // decideView fills what the strong model and a session outside are both given.
 func decideView(in OrchestratorInput) (orchestratorView, []uuid.UUID) {
-	input, taken := fitInput(in.Input, MaxTurnInputBytes)
+	input, taken := fitInput(in.Input, MaxTurnInputBytes, in.LocalFiles)
 	v := orchestratorView{
 		// A rule is never cut: saving one checks RulesBytes against the limit.
 		Rules:    ruleLines(in.Rules),
@@ -429,6 +445,7 @@ func decideView(in OrchestratorInput) (orchestratorView, []uuid.UUID) {
 func BuildDecide(in OrchestratorInput, readAccess bool) (string, []uuid.UUID, error) {
 	v, taken := decideView(in)
 	v.ReadAccess = readAccess
+	v.Files = fileHelp(in, readAccess)
 	out, err := execute(decideTmpl, v)
 	return out, taken, err
 }
@@ -447,13 +464,16 @@ type ExternalTurn struct {
 // FitExternal returns the events a turn of a session outside takes: what does
 // not fit into its brief stays for the next one.
 func FitExternal(input []NewInput) []uuid.UUID {
-	_, taken := fitInput(input, MaxTurnInputBytes)
+	_, taken := fitInput(input, MaxTurnInputBytes, false)
 	return taken
 }
 
 // BuildExternal writes the brief of a session outside.
 func BuildExternal(in OrchestratorInput, turn ExternalTurn) (string, error) {
 	v, taken := decideView(in)
+	if fileHelp(in, true) != "" {
+		v.Files = sessionFiles
+	}
 	switch {
 	case turn.ID == nil && turn.Waiting > 0:
 		v.Input = fmt.Sprintf("%d events wait. `windkraft orchestrator wait` delivers them.", turn.Waiting)
@@ -475,7 +495,7 @@ func BuildExternal(in OrchestratorInput, turn ExternalTurn) (string, error) {
 // messages or the rules do not fit into it: the strong model takes over then,
 // so that no rule and no message is left out.
 func BuildSortStage(in OrchestratorInput, readAccess bool) (out string, taken []uuid.UUID, ok bool, err error) {
-	input, taken := fitInput(in.Input, MaxSortNewBytes)
+	input, taken := fitInput(in.Input, MaxSortNewBytes, false)
 	rules := ruleLines(in.Rules)
 	if len(taken) != len(in.Input) || len(rules) > MaxSortRulesBytes {
 		return "", nil, false, nil

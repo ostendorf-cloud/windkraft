@@ -43,7 +43,7 @@ var orchestratorReadRoutes = func() map[string]bool {
 		"/inbox/done", "/runs/{run_id}/recording", "/runs/activity", "/runs/endings", "/activity/today",
 		"/activity/tasks", "/activity/resources", "/activity/reading", "/activity/orchestrator", "/orchestrator", "/orchestrator/log",
 		"/tasks/{task_id}/opinions", "/orchestrator/messages", "/orchestrator/messages/{message_id}",
-		"/orchestrator/turns", "/orchestrator/rules", "/orchestrator/brief",
+		"/orchestrator/turns", "/orchestrator/rules", "/orchestrator/brief", "/orchestrator/files/{file_id}",
 	} {
 		out["GET "+apiBasePath+path] = true
 	}

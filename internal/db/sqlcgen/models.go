@@ -510,6 +510,21 @@ type OrchestratorEvent struct {
 	OpinionRoundID *uuid.UUID
 }
 
+type OrchestratorFile struct {
+	ID            uuid.UUID
+	MessageID     *uuid.UUID
+	Position      int32
+	UserID        uuid.UUID
+	Name          string
+	MediaType     string
+	Size          int64
+	Content       []byte
+	RemovedAt     *time.Time
+	RemovedReason *string
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+}
+
 type OrchestratorLog struct {
 	ID         uuid.UUID
 	Source     string
