@@ -216,6 +216,7 @@ func newWorldOf(t *testing.T, slots int, program gen.AgentType) *world {
 	t.Setenv("FAKE_AGENT_DIR", w.agentDir)
 	w.fakeBin = testutil.BuildTool(t, "fakeagent")
 	w.workDir = t.TempDir()
+	t.Setenv("FAKE_AGENT_ROOT", w.workDir)
 	w.dataDir = t.TempDir()
 
 	w.webhook = newReceiver(t)
@@ -416,7 +417,7 @@ func (w *world) startRunner(token string) {
 		Home:       w.t.TempDir(),
 		ConnectURL: "ws://" + w.addr + "/v1/runner/connect", Token: rconfig.Secret(token), Version: "0.0.1-e2e", Workspace: ws,
 		Adapters: []agent.Adapter{fakeAdapter{bin: w.fakeBin, agentType: w.program}},
-		AgentEnv: []string{"FAKE_AGENT_DIR"},
+		AgentEnv: []string{"FAKE_AGENT_DIR", "FAKE_AGENT_ROOT"},
 		Policy:   wire.Policy{Repositories: w.repositories},
 		// The login of gh of the host never enters a test.
 		GitHubToken: func(context.Context) (string, error) { return ghLogin, nil },
@@ -534,6 +535,12 @@ func (w *world) newTask(title string) gen.Task {
 // script puts the results of the next starts of the agent into the queue.
 func (w *world) script(entries ...agentEntry) {
 	w.t.Helper()
+	// Agents of the runs before may still take their entries.
+	unlock, err := testutil.LockAgentDir(w.agentDir)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	defer unlock()
 	path := filepath.Join(w.agentDir, "queue.json")
 	var queue []agentEntry
 	if data, err := os.ReadFile(path); err == nil { //nolint:gosec // A path of the test.
