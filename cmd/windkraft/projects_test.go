@@ -299,6 +299,43 @@ func TestProjectsShowFindsAnArchivedProjectByName(t *testing.T) {
 	}
 }
 
+func TestProjectsShowPrintsThePushRule(t *testing.T) {
+	t.Parallel()
+	_, env := newProjectsFake(t)
+	tests := []struct {
+		project string
+		want    []string
+	}{
+		{"shop-api", []string{"require sign-off false", "require signature true", "blocked paths secrets/"}},
+		{"old-shop", []string{"require sign-off false", "require signature false", "blocked paths none"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.project, func(t *testing.T) {
+			t.Parallel()
+			res := run(t, env, "", "projects", "show", tc.project)
+			if res.code != 0 {
+				t.Fatalf("code %d: %s", res.code, res.errOut)
+			}
+			var rows []string
+			for line := range strings.Lines(res.out) {
+				rows = append(rows, strings.Join(strings.Fields(line), " "))
+			}
+			for _, want := range tc.want {
+				if !slices.Contains(rows, want) {
+					t.Errorf("output lacks the row %q:\n%s", want, res.out)
+				}
+			}
+		})
+	}
+	t.Run("help", func(t *testing.T) {
+		t.Parallel()
+		res := run(t, env, "", "projects", "show", "--help")
+		if res.code != 0 || !strings.Contains(res.out, "push rule") {
+			t.Errorf("code %d, the help does not name the push rule: %s%s", res.code, res.out, res.errOut)
+		}
+	})
+}
+
 func TestProjectsShowKeepsAHostileNameOnOneLine(t *testing.T) {
 	t.Parallel()
 	f, env := newProjectsFake(t)

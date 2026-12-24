@@ -469,7 +469,7 @@ type (
 func (s *Server) addTools() {
 	add(s, "status", "What blocks runs, with its kind and the account or runner, and what needs a person: waiting tasks, finished tasks not seen yet, as counts and short items, the number of tasks that run and that wait for a slot, and the label of the instance when the server has one.", readOnly, s.status)
 	add(s, "projects_list", "List the projects with ID and name.", readOnly, s.projectsList)
-	add(s, "project_show", "Show a project: repository, default branch, workflow, runners, visibility, default ask level and whether it is archived.", readOnly, s.projectShow)
+	add(s, "project_show", "Show a project: repository, default branch, workflow, runners, visibility, default ask level, push rule and whether it is archived.", readOnly, s.projectShow)
 
 	add(s, "priority_groups_list", "List the priority groups in their order, with the number of projects of each. The group of a project and the priority of a task set together where the task stands.", readOnly, s.priorityGroupsList)
 	add(s, "priority_group_create", "Create a priority group, the last one.", writes, s.priorityGroupCreate)
