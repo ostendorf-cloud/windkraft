@@ -64,6 +64,18 @@ const noWayBack = (reason: NonNullable<Schemas['OrchestratorTakeBack']['reason']
   confirm_required: false,
 })
 
+function quiet() {
+  return {
+    sort_run: null,
+    decide_run: null,
+    daily_limit_usd: null,
+    daily_limit_reached_until: null,
+    turn_running: false,
+    last_failure: null,
+    failed_events: [],
+  }
+}
+
 export function createOrchestrator(user: Schemas['User']) {
   let mode: Schemas['OrchestratorMode'] = 'external'
   let token: Schemas['OrchestratorToken'] | null = null
@@ -71,6 +83,16 @@ export function createOrchestrator(user: Schemas['User']) {
   const stored = new Map<string, Schemas['OrchestratorAuthorityMode']>()
   let notReacting: Schemas['Orchestrator']['not_reacting'] = null
   let minutes = 60
+  let turns: Pick<
+    Schemas['Orchestrator'],
+    | 'sort_run'
+    | 'decide_run'
+    | 'daily_limit_usd'
+    | 'daily_limit_reached_until'
+    | 'turn_running'
+    | 'last_failure'
+    | 'failed_events'
+  > = quiet()
 
   const view = (): Schemas['Orchestrator'] => ({
     mode,
@@ -79,6 +101,7 @@ export function createOrchestrator(user: Schemas['User']) {
     open_proposals: entries.filter((e) => e.state === 'proposed').length,
     not_reacting: notReacting,
     no_reaction_minutes: minutes,
+    ...turns,
   })
 
   const silent = (cause: string) => {
@@ -112,6 +135,26 @@ export function createOrchestrator(user: Schemas['User']) {
     stored.clear()
     notReacting = null
     minutes = 60
+    turns = quiet()
+  }
+
+  /** `built-in` or another mode, in the state `waiting`, `working`, `limit` or `failed`. */
+  function built(next: Schemas['OrchestratorMode'], state: string) {
+    mode = next
+    turns = {
+      ...turns,
+      turn_running: state === 'working',
+      daily_limit_reached_until: state === 'limit' ? '2026-12-21T00:00:00Z' : null,
+      last_failure: state === 'failed' ? { turn_id: eid(70), detail: 'The result was invalid.', at } : null,
+      failed_events: state === 'failed' ? [{ kind: 'message', detail: 'A message was not read.', at }] : [],
+    }
+  }
+
+  /** A performed action that a person can take back. */
+  function performed(task: Entry['task']): Entry {
+    const added = entry(30, { operation: 'createTask', source: 'built_in', task })
+    entries.push(added)
+    return added
   }
 
   function fill() {
@@ -176,6 +219,9 @@ export function createOrchestrator(user: Schemas['User']) {
         const update = input as Schemas['OrchestratorUpdate']
         if (update.mode) mode = update.mode
         if (update.no_reaction_minutes) minutes = update.no_reaction_minutes
+        if (update.sort_run !== undefined) turns.sort_run = update.sort_run
+        if (update.decide_run !== undefined) turns.decide_run = update.decide_run
+        if (update.daily_limit_usd !== undefined) turns.daily_limit_usd = update.daily_limit_usd
         for (const a of update.authority ?? []) stored.set(a.key, a.mode)
       }
       return { status: 200, body: view() }
@@ -203,5 +249,5 @@ export function createOrchestrator(user: Schemas['User']) {
     return null
   }
 
-  return { reset, fill, opinions, route, proposals, isOff, off, propose, silent }
+  return { reset, fill, opinions, route, proposals, isOff, off, propose, silent, built, performed }
 }

@@ -1,10 +1,20 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-import { Gauge, Inbox, Layers, ListOrdered, Lightbulb, Server, SquareTerminal } from '@lucide/vue'
+import {
+  Gauge,
+  Inbox,
+  Layers,
+  ListOrdered,
+  Lightbulb,
+  MessagesSquare,
+  Server,
+  SquareTerminal,
+} from '@lucide/vue'
 
-// The six things windkraft does. The keys are written out, so the check for unused keys sees them.
+// The seven things windkraft does. The keys are written out, so the check for unused keys sees them.
 const { t } = useI18n()
 const features = [
+  { icon: MessagesSquare, title: 'features.conversation.title', text: 'features.conversation.text' },
   { icon: ListOrdered, title: 'features.workflows.title', text: 'features.workflows.text' },
   { icon: Server, title: 'features.runners.title', text: 'features.runners.text' },
   { icon: Inbox, title: 'features.inbox.title', text: 'features.inbox.text' },
@@ -24,7 +34,7 @@ const features = [
       :intro="t('features.intro')"
     />
     <ul class="mx-auto mt-14 grid max-w-6xl gap-6 sm:grid-cols-2 lg:grid-cols-3">
-      <li v-for="feature in features" :key="feature.title">
+      <li v-for="feature in features" :key="feature.title" class="first:sm:col-span-2 first:lg:col-span-3">
         <UiCard class="h-full gap-4 shadow-none">
           <UiCardHeader class="gap-4">
             <span class="flex size-10 items-center justify-center rounded-md bg-muted text-primary">

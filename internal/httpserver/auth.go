@@ -79,10 +79,9 @@ type RunnerAuthenticator interface {
 // RunReadAuthenticator checks the read token of an agent run.
 type RunReadAuthenticator interface {
 	// AuthenticateRunRead returns the ID of the live run the bearer token of
-	// the request belongs to. It returns auth.ErrUnauthenticated for a token
-	// that is not valid, expired or switched off, a problem to be answered as
-	// it is, like the rate limit, or any other error for a fault of the server.
-	AuthenticateRunRead(r *http.Request) (uuid.UUID, error)
+	// the request belongs to, and whether it is a turn of the orchestrator,
+	// which reads more.
+	AuthenticateRunRead(r *http.Request) (uuid.UUID, bool, error)
 }
 
 // runReadRoutes lists the routes a read token of a run may use, by the pattern
@@ -245,7 +244,7 @@ func serveRunRead(w http.ResponseWriter, r *http.Request, next http.Handler, run
 		WriteProblem(w, r, ErrUnauthenticated)
 		return
 	}
-	runID, err := runRead.AuthenticateRunRead(r)
+	runID, turn, err := runRead.AuthenticateRunRead(r)
 	var pe *Error
 	switch {
 	case err == nil:
@@ -264,7 +263,11 @@ func serveRunRead(w http.ResponseWriter, r *http.Request, next http.Handler, run
 		WriteProblem(w, r, ErrSessionRequired)
 		return
 	}
-	if (r.Method != http.MethodGet && r.Method != http.MethodHead) || !runReadRoutes[pattern] {
+	routes := runReadRoutes
+	if turn {
+		routes = orchestratorTurnReadRoutes
+	}
+	if (r.Method != http.MethodGet && r.Method != http.MethodHead) || !routes[pattern] {
 		WriteProblem(w, r, ErrForbidden)
 		return
 	}

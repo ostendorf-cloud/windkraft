@@ -1976,82 +1976,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/messages": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List the messages of the signed-in person
-         * @description Returns the messages of the signed-in person, newest first, each with
-         *     what the sorting did with it.
-         */
-        get: operations["listMessages"];
-        put?: never;
-        /**
-         * Send a message to be sorted
-         * @description Stores a message of the person in state `pending`. One short agent run
-         *     sorts it: a small, clear change becomes a task that starts at once, a
-         *     new subject opens a chat, and a message that fits an open chat joins
-         *     it. The conversation settings (`initiative_turns`, `initiative_run`) run the
-         *     sorting. With `initiative_turns` off the message is refused with
-         *     `conflict`.
-         */
-        post: operations["postMessage"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/messages/{message_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                message_id: components["parameters"]["MessageId"];
-            };
-            cookie?: never;
-        };
-        /**
-         * Get a message
-         * @description Returns one message of the signed-in person. The message of another person is `not_found`.
-         */
-        get: operations["getMessage"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/messages/{message_id}/retry": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                message_id: components["parameters"]["MessageId"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Sort a message again
-         * @description Valid when the sorting of the message failed. The message waits for a
-         *     new run. Answers `conflict` when the sorting did not fail or when the
-         *     conversation is off in the settings.
-         */
-        post: operations["retryMessage"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/inbox": {
         parameters: {
             query?: never;
@@ -2281,7 +2205,7 @@ export interface paths {
         /**
          * Report how many runs were live over time
          * @description A run is live from its creation, when it takes its slot, to its end, or until now. Every run counts,
-         *     also turns of a chat and sortings of messages. The buckets start at `from`. A bucket in which no run
+         *     also turns of a chat, turns of the orchestrator and old sortings of messages. The buckets start at `from`. A bucket in which no run
          *     was live has no point. The range is at most 366 days with at most 1000 buckets.
          */
         get: operations["getRunActivity"];
@@ -2324,7 +2248,7 @@ export interface paths {
         };
         /**
          * Report returns, rounds, failures, repeats and findings
-         * @description Counts tasks and the runs of tasks. Turns of a chat and sortings of messages are left out.
+         * @description Counts tasks and the runs of tasks. Turns of a chat, turns of the orchestrator and old sortings of messages are left out.
          *
          *     A return is a result of an agent or check step whose outcome leads to an earlier step of the revision of
          *     the task. A task without a revision takes the newest one of the workflow it names, or else of the workflow
@@ -2568,7 +2492,7 @@ export interface paths {
          *     `run_seconds` sums the time between start and end of the runs that started. The groups are `project`,
          *     `account`, `model`, `task`, `step`, `provider`, which is the account of the run and its agent type,
          *     and `agent_type`, which is the agent program of the session. `project` and `account` narrow the
-         *     runs. A run of a chat or of the sorting of a message has no project and no task. A run without a
+         *     runs. A run of a chat, of a turn of the orchestrator or of an old sorting has no project and no task. A run without a
          *     project, task or account has the key and label `""` in that group. `merged_pull_requests` counts the tasks whose pull request was merged in the range: see
          *     `UsageReport`. A range that is empty, longer than 366 days or malformed is answered with a problem.
          */
@@ -2976,7 +2900,7 @@ export interface paths {
          * Live updates
          * @description A stream of server-sent events. The event name says what changed:
          *     `task`, `comment`, `session`, `run`, `runner`, `host`, `scheduler`, `inbox`,
-         *     `workflow`, `project`, `initiative`, `message`, `incoming`, `orchestrator`. A `host` event has the ID of the host and means that the host or one of its operations changed. The data is an `Event`. The web app then reads
+         *     `workflow`, `project`, `initiative`, `incoming`, `orchestrator`. `orchestrator` also covers its messages, turns and rules. A `host` event has the ID of the host and means that the host or one of its operations changed. The data is an `Event`. The web app then reads
          *     the object again. The event `resync` has an empty object as data: the
          *     client was too slow and lost events, so it reloads everything it shows. The stream sends a comment line every 20 seconds.
          *     The client reads everything again each time the stream opens, the first time included. There is no replay.
@@ -3025,7 +2949,7 @@ export interface paths {
          *     the hello does not list is `lost`. For a task this is an interruption
          *     and no failed run: the task waits again, and the third interruption in
          *     a row at one step moves it to `needs_attention`. A turn of an
-         *     initiative and the sorting of a message repeat such a run once. The
+         *     initiative and a turn of the orchestrator repeat such a run once. The
          *     server sends no `RunnerStart` on a connection before it has compared
          *     the hello. When the runner finds a secret in a run it sends
          *     `RunnerSecretCaught` at once, before the frame that ends the run.
@@ -3121,8 +3045,8 @@ export interface paths {
         /**
          * Change the mode and the authority
          * @description Only a session may call it: a call with a token is answered with `session_required`. The mode
-         *     `built-in` is refused with `invalid_state` until the server brings the turns. A fixed key
-         *     cannot change, and a key takes only one of its `allowed` modes.
+         *     `built-in` makes the server run the turns itself. A fixed key cannot change, and a key takes only
+         *     one of its `allowed` modes. A change of the mode ends the running turn.
          */
         patch: operations["updateOrchestrator"];
         trace?: never;
@@ -3243,13 +3167,178 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/orchestrator/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the conversation
+         * @description The one conversation of the installation, newest first. Each message carries what came of it,
+         *     its questions and cards, and `days` counts what the orchestrator did on each day of the page.
+         *     Only a session, a personal token and a turn of the orchestrator read it.
+         */
+        get: operations["listOrchestratorMessages"];
+        put?: never;
+        /**
+         * Write into the conversation
+         * @description Only a session and a personal token may write. With the mode `built-in` the message wakes a
+         *     turn. With `external` it is stored for the session outside. With `off` it is answered with
+         *     `conflict`.
+         */
+        post: operations["postOrchestratorMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orchestrator/messages/{message_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                message_id: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        /** Get a message with its whole text */
+        get: operations["getOrchestratorMessage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orchestrator/questions/{question_id}/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                question_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer a question or a card
+         * @description Only a session may call it. A pick of an option is applied at once as the answer of the person
+         *     to each task the option names, in one transaction. A request that was answered meanwhile is
+         *     skipped. When the server refuses one of the others, nothing is stored. Free text is applied to
+         *     no task and goes to the orchestrator. The output of a card is stored as a message and closes
+         *     the card.
+         */
+        post: operations["answerOrchestratorQuestion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orchestrator/turns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the turns of the built-in orchestrator
+         * @description Newest first, each with its notes and its cost.
+         */
+        get: operations["listOrchestratorTurns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orchestrator/turns/{turn_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                turn_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Try a failed turn again
+         * @description Only a session may call it. The events of the failed turns wake a new turn. It answers
+         *     `conflict` when the turn did not fail or nothing is left of it.
+         */
+        post: operations["retryOrchestratorTurn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orchestrator/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the rules of a person */
+        get: operations["listOrchestratorRules"];
+        put?: never;
+        /**
+         * Add a rule
+         * @description Only a session may call it. A turn of the orchestrator proposes one instead, and a person
+         *     accepts it. There are at most 100 rules, and `conflict` answers one that would make the
+         *     enabled rules exceed 8,000 bytes in the brief.
+         */
+        post: operations["createOrchestratorRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orchestrator/rules/{rule_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rule_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a rule
+         * @description Only a session may call it.
+         */
+        delete: operations["deleteOrchestratorRule"];
+        options?: never;
+        head?: never;
+        /**
+         * Change a rule
+         * @description Only a session may call it. A field that is absent stays.
+         */
+        patch: operations["updateOrchestratorRule"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
          * @description `off`: everything goes to a person. `external`: a session outside acts with the token of the
-         *     orchestrator. `built-in`: the server runs it itself. No server offers it yet.
+         *     orchestrator. `built-in`: the server runs it itself, in turns.
          * @enum {string}
          */
         OrchestratorMode: "off" | "built-in" | "external";
@@ -3260,10 +3349,10 @@ export interface components {
          *     pass an item to a person. `hold`: hold a waiting item and end a hold. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
          *     stop a run. `step_settings`: time limit and account of an agent step. `limits`: raise or remove
          *     a limit of a task or a budget. `confirm_action`: confirm a step a person has to act on. `opinions`:
-         *     ask several models for their view on a task.
+         *     ask several models for their view on a task. `rules`: add or change a rule of a person.
          * @enum {string}
          */
-        OrchestratorKey: "tasks" | "triage" | "plan" | "answers" | "pass_on" | "hold" | "cancel" | "runs" | "opinions" | "step_settings" | "limits" | "confirm_action";
+        OrchestratorKey: "tasks" | "triage" | "plan" | "answers" | "pass_on" | "hold" | "cancel" | "runs" | "opinions" | "step_settings" | "limits" | "confirm_action" | "rules";
         /**
          * @description `alone`: it acts. `ask`: it proposes and a person accepts. `never`: refused.
          * @enum {string}
@@ -3290,6 +3379,37 @@ export interface components {
         };
         Orchestrator: {
             mode: components["schemas"]["OrchestratorMode"];
+            /** @description What runs the small model that sorts messages. `null` takes `default_run`. */
+            sort_run: components["schemas"]["RunChoice"] | null;
+            /** @description What runs the strong model that decides. `null` takes `default_run`. */
+            decide_run: components["schemas"]["RunChoice"] | null;
+            /**
+             * Format: double
+             * @description The most the turns may cost per UTC day, by reported cost. `null` is no limit.
+             */
+            daily_limit_usd: number | null;
+            /**
+             * Format: date-time
+             * @description Set while the daily limit is reached. No turn starts until then.
+             */
+            daily_limit_reached_until: string | null;
+            /** @description A turn is open. */
+            turn_running: boolean;
+            /** @description The newest turn that ended, when it failed. */
+            last_failure: {
+                /** Format: uuid */
+                turn_id: string;
+                detail: string;
+                /** Format: date-time */
+                at: string;
+            } | null;
+            /** @description What woke 3 failed turns and is closed, newest first. */
+            failed_events: {
+                kind: string;
+                detail: string;
+                /** Format: date-time */
+                at: string;
+            }[];
             /** @description Set while the orchestrator does not react. Its items go to a person then. */
             not_reacting: components["schemas"]["OrchestratorNotReacting"] | null;
             /**
@@ -3317,6 +3437,15 @@ export interface components {
         OrchestratorUpdate: {
             mode?: components["schemas"]["OrchestratorMode"];
             no_reaction_minutes?: number;
+            /** @description `null` takes `default_run`. Absent keeps the current choice. */
+            sort_run?: components["schemas"]["RunChoice"] | null;
+            /** @description `null` takes `default_run`. Absent keeps the current choice. */
+            decide_run?: components["schemas"]["RunChoice"] | null;
+            /**
+             * Format: double
+             * @description US dollars. `null` removes the limit. Absent keeps it.
+             */
+            daily_limit_usd?: number | null;
             authority?: {
                 key: components["schemas"]["OrchestratorKey"];
                 mode: components["schemas"]["OrchestratorAuthorityMode"];
@@ -3326,6 +3455,301 @@ export interface components {
             /** @example wko_… */
             token: string;
             orchestrator_token: components["schemas"]["OrchestratorToken"];
+        };
+        /** @enum {string} */
+        OrchestratorMessageAuthor: "person" | "orchestrator";
+        OrchestratorMessageCreate: {
+            body: string;
+            /**
+             * Format: uuid
+             * @description The message of a person this one corrects. It goes to the strong model.
+             */
+            corrects_id?: string;
+        };
+        OrchestratorMessage: {
+            /** Format: uuid */
+            id: string;
+            author: components["schemas"]["OrchestratorMessageAuthor"];
+            /** @description The person who wrote it. */
+            user: components["schemas"]["User"] | null;
+            /**
+             * Format: uuid
+             * @description The turn that wrote it, or that took it.
+             */
+            turn_id: string | null;
+            /** @description Untrusted text. A list cuts a long one, `GET` of the message has all of it. */
+            body: string;
+            /** @description The number of characters of the whole text. */
+            length: number;
+            truncated: boolean;
+            /** Format: uuid */
+            corrects_id: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** @description What came of it. */
+            actions: components["schemas"]["OrchestratorMessageAction"][];
+            questions: components["schemas"]["OrchestratorQuestion"][];
+        };
+        OrchestratorMessageList: {
+            items: components["schemas"]["OrchestratorMessage"][];
+            next_cursor: string | null;
+            days: components["schemas"]["OrchestratorDay"][];
+        };
+        /** @description What the orchestrator did on one day, counted from the log. */
+        OrchestratorDay: {
+            /** @example 2026-12-23 */
+            date: string;
+            counts: {
+                key: components["schemas"]["OrchestratorKey"];
+                operation: string;
+                /** @description The outcome of an answer, else empty. */
+                outcome: string;
+                count: number;
+            }[];
+        };
+        /**
+         * @description `pending`: not performed yet. `done`. `proposed`: it waits for a person. `refused` or `failed`,
+         *     with the text of the refusal. `dropped`: the mode changed first. `declined` and `taken_back`:
+         *     a person decided.
+         * @enum {string}
+         */
+        OrchestratorActionState: "pending" | "done" | "proposed" | "refused" | "failed" | "dropped" | "declined" | "taken_back";
+        OrchestratorMessageAction: {
+            /** Format: uuid */
+            turn_id: string;
+            position: number;
+            operation: string;
+            state: components["schemas"]["OrchestratorActionState"];
+            /** @description Untrusted text of the orchestrator. */
+            reason: string;
+            detail: string | null;
+            task: components["schemas"]["OrchestratorTaskRef"] | null;
+            /** @description The entry of the log, which says whether a person can take it back. */
+            entry: components["schemas"]["OrchestratorLogEntry"] | null;
+        };
+        /** @enum {string} */
+        OrchestratorQuestionKind: "question" | "card";
+        /** @enum {string} */
+        OrchestratorQuestionState: "open" | "answered" | "closed";
+        /**
+         * @description A question the orchestrator asks, or a card with something only a person can do. All its text
+         *     is untrusted.
+         */
+        OrchestratorQuestion: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            message_id: string;
+            kind: components["schemas"]["OrchestratorQuestionKind"];
+            title: string;
+            body: string;
+            options: {
+                label: string;
+                description: string;
+                /** @description What picking it does, as your answer to the open request of each task. */
+                effects: {
+                    task: components["schemas"]["OrchestratorTaskRef"];
+                    outcome: string;
+                    comment: string;
+                    answers: components["schemas"]["OrchestratorEffectAnswer"][];
+                    /**
+                     * @description `skipped`: the request was answered meanwhile.
+                     * @enum {string|null}
+                     */
+                    state: "applied" | "skipped" | null;
+                }[];
+            }[];
+            /** @description The position of the recommended option. */
+            recommended: number | null;
+            tasks: components["schemas"]["OrchestratorTaskRef"][];
+            /** @description Commands to copy. Plain text. */
+            commands: string[];
+            expected: string;
+            state: components["schemas"]["OrchestratorQuestionState"];
+            answer_option: number | null;
+            /**
+             * Format: uuid
+             * @description The message with the free text or output.
+             */
+            answer_id: string | null;
+            answered_by: string | null;
+            closed_reason: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        OrchestratorEffectAnswer: components["schemas"]["Answer"] & {
+            /** @description The title of the question of the task that this answers. Empty when it has none. */
+            question_title: string;
+        };
+        /** @description One of `option` and `text`. A card takes `text`, its output. */
+        OrchestratorQuestionAnswer: {
+            option?: number;
+            text?: string;
+        };
+        /** @enum {string} */
+        OrchestratorTurnStage: "sort" | "decide";
+        /** @enum {string} */
+        OrchestratorTurnState: "waiting" | "running" | "performing" | "done" | "failed" | "dropped";
+        /**
+         * @description What the orchestrator keeps from turn to turn, at most 6,000 bytes. Every open point of the
+         *     notes before is in `open` or in `closed` with a reason.
+         */
+        OrchestratorNotes: {
+            text: string;
+            open: {
+                id: string;
+                text: string;
+            }[];
+            closed: {
+                id: string;
+                reason: string;
+            }[];
+        };
+        OrchestratorTurn: {
+            /** Format: uuid */
+            id: string;
+            stage: components["schemas"]["OrchestratorTurnStage"];
+            state: components["schemas"]["OrchestratorTurnState"];
+            /** Format: uuid */
+            run_id: string | null;
+            attempts: number;
+            comment: string | null;
+            failure_detail: string | null;
+            brief_bytes: number | null;
+            notes: components["schemas"]["OrchestratorNotes"] | null;
+            /** Format: double */
+            cost_usd: number | null;
+            /** Format: int64 */
+            input_tokens: number | null;
+            /** Format: int64 */
+            output_tokens: number | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        OrchestratorTurnList: {
+            items: components["schemas"]["OrchestratorTurn"][];
+            next_cursor: string | null;
+            /** @description The times a turn set that are not reached yet, the next first, on every page. */
+            open_times: components["schemas"]["OrchestratorTime"][];
+        };
+        OrchestratorTime: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            at: string;
+            /** @description Untrusted text of the orchestrator. */
+            note: string;
+        };
+        OrchestratorRule: {
+            /** Format: uuid */
+            id: string;
+            text: string;
+            /**
+             * Format: uuid
+             * @description `null`: for all projects.
+             */
+            project_id: string | null;
+            project_name: string | null;
+            enabled: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        OrchestratorRuleList: {
+            items: components["schemas"]["OrchestratorRule"][];
+        };
+        OrchestratorRuleCreate: {
+            text: string;
+            /** Format: uuid */
+            project_id?: string | null;
+            /** @default true */
+            enabled: boolean;
+        };
+        OrchestratorRuleUpdate: {
+            text?: string;
+            /** Format: uuid */
+            project_id?: string;
+            /** @description `true` makes the rule apply to all projects. */
+            all_projects?: boolean;
+            enabled?: boolean;
+        };
+        /**
+         * @description `done`, `decide` (only the small model: the strong one takes over) or `blocked`.
+         * @enum {string}
+         */
+        OrchestratorTurnOutcome: "done" | "decide" | "blocked";
+        OrchestratorTurnAction: {
+            /** @description The operationId of the request. */
+            operation: string;
+            /** Format: uuid */
+            task_id?: string;
+            /** Format: uuid */
+            workflow_id?: string;
+            /** Format: uuid */
+            run_id?: string;
+            /** Format: uuid */
+            rule_id?: string;
+            /** @description The body of the request of the operation. */
+            body?: unknown;
+            reason: string;
+            /**
+             * Format: uuid
+             * @description The message of a person it answers, which is part of the input.
+             */
+            message_id?: string;
+            /** @description Only of `createTask`: positions, from 0, of earlier `createTask` actions of the list. */
+            blocked_by_new?: number[];
+        };
+        /**
+         * @description What the agent of a turn writes at the end. The server checks it, stores the actions and then
+         *     performs them one by one through the gate.
+         */
+        OrchestratorTurnResult: {
+            outcome: components["schemas"]["OrchestratorTurnOutcome"];
+            comment: string;
+            message?: {
+                body: string;
+                questions?: {
+                    title: string;
+                    body: string;
+                    recommended?: number;
+                    task_ids?: string[];
+                    options: {
+                        label: string;
+                        description?: string;
+                        effects?: {
+                            /** Format: uuid */
+                            task_id: string;
+                            outcome: string;
+                            comment?: string;
+                            answers?: components["schemas"]["Answer"][];
+                        }[];
+                    }[];
+                }[];
+                cards?: {
+                    title: string;
+                    body: string;
+                    commands?: string[];
+                    expected?: string;
+                    task_ids?: string[];
+                }[];
+            };
+            actions?: components["schemas"]["OrchestratorTurnAction"][];
+            notes?: components["schemas"]["OrchestratorNotes"];
+            set_times?: {
+                /** Format: date-time */
+                at: string;
+                note: string;
+            }[];
+            drop_times?: string[];
+            close_questions?: {
+                /** Format: uuid */
+                id: string;
+                reason: string;
+            }[];
         };
         /** @enum {string} */
         OrchestratorEntryState: "proposed" | "done" | "declined" | "refused" | "failed" | "taken_back";
@@ -4760,6 +5184,12 @@ export interface components {
              *     cycle are refused.
              */
             blocked_by?: components["schemas"]["TaskDependencyIds"];
+            /**
+             * Format: uuid
+             * @description The task this one was made from, such as the concept of a build task. It does not change
+             *     where the task enters its workflow.
+             */
+            parent_task_id?: string | null;
         };
         TaskUpdate: {
             title?: string;
@@ -5091,91 +5521,6 @@ export interface components {
             working_state: string;
             questions?: components["schemas"]["Question"][];
             concept?: components["schemas"]["ConceptInput"];
-        };
-        /**
-         * @description `pending`: waits for a run of the sorting. `running`: the sorting runs.
-         *     `sorted`: the sorting did one thing with the message. `failed`: it did
-         *     nothing, and the person may try again.
-         * @enum {string}
-         */
-        MessageState: "pending" | "running" | "sorted" | "failed";
-        /**
-         * @description What the sorting did. `task`: it created a task, which starts at once.
-         *     `chat`: it opened a chat. `continue`: it added the message to an open chat.
-         * @enum {string}
-         */
-        MessageAction: "task" | "chat" | "continue";
-        CreateMessage: {
-            /** @description What should happen, in the words of the person. */
-            body: string;
-        };
-        /**
-         * @description A message of a person and what the sorting did with it. `task_id` and
-         *     `task_number` are set after `task`, `initiative_id` and
-         *     `initiative_number` after `chat` and `continue`.
-         */
-        Message: {
-            /** Format: uuid */
-            id: string;
-            body: string;
-            state: components["schemas"]["MessageState"];
-            action: components["schemas"]["MessageAction"] | null;
-            /** Format: uuid */
-            task_id: string | null;
-            /** Format: int64 */
-            task_number: number | null;
-            /** Format: uuid */
-            initiative_id: string | null;
-            /** Format: int64 */
-            initiative_number: number | null;
-            /** @description The comment of the agent of the sorting. Markdown. */
-            comment: string | null;
-            /** @description Why the sorting failed. */
-            failure_detail: string | null;
-            /** Format: date-time */
-            created_at: string;
-            /** Format: date-time */
-            updated_at: string;
-        };
-        MessageList: {
-            items: components["schemas"]["Message"][];
-            next_cursor: string | null;
-        };
-        /**
-         * @description One of `task`, `chat`, `continue` or `blocked`.
-         * @enum {string}
-         */
-        MessageSortOutcome: "task" | "chat" | "continue" | "blocked";
-        /**
-         * @description What the agent of the sorting writes at the end. The server checks it
-         *     and performs the one action. The agent cannot approve, cancel, answer
-         *     or change anything else. `task` needs `project_id`, `title` and
-         *     `description`; `chat` needs `title` and `idea`; `continue` needs
-         *     `initiative_number` and `text`. `blocked` needs the comment only.
-         */
-        MessageSortResult: {
-            outcome: components["schemas"]["MessageSortOutcome"];
-            /** @description Markdown. Why the message was sorted this way. For `blocked` it is the reason. */
-            comment: string;
-            /**
-             * Format: uuid
-             * @description The project of a `task`.
-             */
-            project_id?: string;
-            /** @description The title of a `task` or a `chat`. */
-            title?: string;
-            /** @description The description of a `task`. */
-            description?: string;
-            priority?: components["schemas"]["Priority"];
-            /** @description The idea of a `chat`, in the words of the person. */
-            idea?: string;
-            /**
-             * Format: int64
-             * @description The number of the open chat of a `continue`.
-             */
-            initiative_number?: number;
-            /** @description The text added to the chat of a `continue`. */
-            text?: string;
         };
         /**
          * @description `running`, `done`, `failed` or `canceled`. A round fails with fewer than 2 answers or without a summary.
@@ -5550,7 +5895,7 @@ export interface components {
             attempt: number;
             /**
              * Format: uuid
-             * @description The workflow of the run. `null` for a turn of an initiative, a sorting and older runs.
+             * @description The workflow of the run. `null` for a turn of an initiative or of the orchestrator, an old sorting and older runs.
              */
             workflow_id?: string | null;
             /**
@@ -5677,6 +6022,11 @@ export interface components {
              */
             initiative_id: string | null;
             initiative_number: number | null;
+            /**
+             * Format: uuid
+             * @description The turn of the orchestrator. Its owner is shown as "Orchestrator".
+             */
+            orchestrator_turn_id: string | null;
             /**
              * Format: uuid
              * @description The message of a sorting. `null` for a session of a task and for a turn of an initiative.
@@ -6315,8 +6665,8 @@ export interface components {
         };
         /**
          * @description `runner` splits by the runner of the session, `account` by the provider account of the run and `step`
-         *     by the kind of work: the key of the workflow step, `@chat` for a turn of a chat, `@sort` for the
-         *     sorting of a message and `@opinion` for a run of an opinion round.
+         *     by the kind of work: the key of the workflow step, `@chat` for a turn of a chat, `@sort` for an old
+         *     sorting of a message, `@orchestrator` for a turn of the orchestrator and `@opinion` for a run of an opinion round.
          * @enum {string}
          */
         RunGroupBy: "runner" | "account" | "step";
@@ -6342,7 +6692,7 @@ export interface components {
         };
         RunActivityPoint: components["schemas"]["RunLoad"] & {
             /**
-             * @description The ID of the runner, the name of the account, the step key, `@chat`, `@sort` or `@opinion`.
+             * @description The ID of the runner, the name of the account, the step key, `@chat`, `@sort`, `@orchestrator` or `@opinion`.
              *     Empty for a run without an account.
              */
             key: string;
@@ -10617,104 +10967,6 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    listMessages: {
-        parameters: {
-            query?: {
-                /** @description Page size. */
-                limit?: components["parameters"]["Limit"];
-                /** @description The `next_cursor` of the page before. */
-                cursor?: components["parameters"]["Cursor"];
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description A page of messages. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MessageList"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    postMessage: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** @description The message of the person. */
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateMessage"];
-            };
-        };
-        responses: {
-            /** @description The message. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Message"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    getMessage: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                message_id: components["parameters"]["MessageId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The message. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Message"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    retryMessage: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                message_id: components["parameters"]["MessageId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The message. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Message"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
     listInbox: {
         parameters: {
             query?: {
@@ -10962,7 +11214,7 @@ export interface operations {
                 bucket?: "5m" | "15m" | "1h" | "6h" | "1d";
                 /** @description Split each bucket by this dimension. Default is `runner`. */
                 group_by?: components["schemas"]["RunGroupBy"];
-                /** @description Only the runs of tasks of this project. Turns of a chat and sortings of messages have no project. */
+                /** @description Only the runs of tasks of this project. Turns of a chat, turns of the orchestrator and old sortings of messages have no project. */
                 project?: string;
                 /** @description Only the runs of this provider account. */
                 account?: string;
@@ -10995,7 +11247,7 @@ export interface operations {
                 to: string;
                 /** @description The size of a bucket. Default is `1h`. */
                 bucket?: "5m" | "15m" | "1h" | "6h" | "1d";
-                /** @description Only the runs of tasks of this project. Turns of a chat and sortings of messages have no project. */
+                /** @description Only the runs of tasks of this project. Turns of a chat, turns of the orchestrator and old sortings of messages have no project. */
                 project?: string;
                 /** @description Only the runs of this provider account. */
                 account?: string;
@@ -12193,6 +12445,285 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OrchestratorLogEntry"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listOrchestratorMessages: {
+        parameters: {
+            query?: {
+                /** @description Page size. */
+                limit?: components["parameters"]["Limit"];
+                /** @description The `next_cursor` of the page before. */
+                cursor?: components["parameters"]["Cursor"];
+                /**
+                 * @description Search words, split at white space. Every word must occur in the title or
+                 *     the description, as a part of a word and without regard to case. `%`, `_`
+                 *     and `\` are ordinary characters. When the whole text is a number, such as
+                 *     `1005` or `#1005`, the task with this number matches too. A blank text is
+                 *     no search. Tasks of every state are found unless `state` or `step_status`
+                 *     narrows them.
+                 */
+                q?: components["parameters"]["Search"];
+                /** @description Only messages written at or after this time. */
+                from?: string;
+                /** @description Only messages written before this time. */
+                to?: string;
+                /** @description The IANA name of the time zone the days are counted in. Default: UTC. */
+                time_zone?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of messages. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrchestratorMessageList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    postOrchestratorMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "body": "The login page shows a typo."
+                 *     }
+                 */
+                "application/json": components["schemas"]["OrchestratorMessageCreate"];
+            };
+        };
+        responses: {
+            /** @description The message. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrchestratorMessage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getOrchestratorMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                message_id: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The message. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrchestratorMessage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    answerOrchestratorQuestion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                question_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "option": 0
+                 *     }
+                 */
+                "application/json": components["schemas"]["OrchestratorQuestionAnswer"];
+            };
+        };
+        responses: {
+            /** @description The question. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrchestratorQuestion"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listOrchestratorTurns: {
+        parameters: {
+            query?: {
+                /** @description Page size. */
+                limit?: components["parameters"]["Limit"];
+                /** @description The `next_cursor` of the page before. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of turns. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrchestratorTurnList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    retryOrchestratorTurn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                turn_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The failed turn. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrchestratorTurn"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listOrchestratorRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The rules. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrchestratorRuleList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createOrchestratorRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "text": "Ask before you cancel a task."
+                 *     }
+                 */
+                "application/json": components["schemas"]["OrchestratorRuleCreate"];
+            };
+        };
+        responses: {
+            /** @description The rule. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrchestratorRule"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteOrchestratorRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rule_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    updateOrchestratorRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rule_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "enabled": false
+                 *     }
+                 */
+                "application/json": components["schemas"]["OrchestratorRuleUpdate"];
+            };
+        };
+        responses: {
+            /** @description The rule. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrchestratorRule"];
                 };
             };
             default: components["responses"]["Problem"];

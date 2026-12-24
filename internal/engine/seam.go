@@ -56,9 +56,9 @@ type RunStart struct {
 	// InitiativeID is set instead of TaskID for a turn of the conversation about
 	// an initiative: it has no task, no repository and no branch.
 	InitiativeID uuid.UUID
-	// MessageID is set for the sorting of a message. It has no task, no
+	// TurnID is set for a turn of the orchestrator. It has no task, no
 	// repository and no branch, and runs in a scratch directory like a turn.
-	MessageID uuid.UUID
+	TurnID uuid.UUID
 	// OpinionJobID is set for a run of an opinion round. It has no task, no
 	// repository and no branch either, and runs in a scratch directory.
 	OpinionJobID uuid.UUID

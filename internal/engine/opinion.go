@@ -997,3 +997,13 @@ func (s *Service) refusedOpinion(ctx context.Context, tx *Tx, run sqlcgen.GetRun
 	}
 	return s.requeueOpinion(ctx, tx, round, job, detail, 1)
 }
+
+// boundDetail bounds the failure detail of a run, which the database holds up
+// to 4000 characters.
+func boundDetail(s string) string {
+	r := []rune(bound(s))
+	if len(r) > 4000 {
+		r = r[:4000]
+	}
+	return string(r)
+}

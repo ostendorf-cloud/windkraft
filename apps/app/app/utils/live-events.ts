@@ -23,6 +23,7 @@ const keysByEvent: Record<EventName, readonly string[]> = {
     'activity-today',
     // Whether an action of the orchestrator can be taken back follows the state of its task.
     'orchestrator-log',
+    'orchestrator-messages',
     'runners',
   ],
   comment: ['task'],
@@ -43,6 +44,8 @@ const keysByEvent: Record<EventName, readonly string[]> = {
     'provider-accounts',
     'activity-today',
     'runners',
+    // The cost and tokens of a turn are those of its run.
+    'orchestrator-turns',
   ],
   // A pause and a resume change what a task waits for.
   runner: ['runners', 'provider-accounts', 'run-blockers', 'task'],
@@ -53,9 +56,15 @@ const keysByEvent: Record<EventName, readonly string[]> = {
   // Publishing a release changes tasks and says so with one project event.
   project: ['projects', 'board', 'releases', 'tasks', 'task', 'inbox', 'sessions', 'session'],
   initiative: ['initiatives', 'initiative', 'sessions', 'session'],
-  message: ['messages'],
   incoming: ['incoming'],
-  orchestrator: ['orchestrator', 'orchestrator-log', 'inbox'],
+  orchestrator: [
+    'orchestrator',
+    'orchestrator-log',
+    'orchestrator-messages',
+    'orchestrator-turns',
+    'orchestrator-rules',
+    'inbox',
+  ],
   // Not a family of queries: it means "everything". See `needsResync`.
   resync: [],
 }

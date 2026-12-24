@@ -80,6 +80,10 @@
     "eyebrow": "Features",
     "title": "What it does",
     "intro": "A small core. Everything else is steps in your workflow.",
+    "conversation": {
+      "title": "One conversation",
+      "text": "You write what should happen in one place. An orchestrator, off until you switch it on, starts the work and watches it within limits you set. Every action it takes in windkraft is logged with its reason. In windkraft, approving a concept and publishing a release stay with you."
+    },
     "workflows": {
       "title": "Your own steps",
       "text": "A workflow is an ordered list of agent, person, check and queue steps. The default workflow comes with every release. Customize it in the web app to make your own."

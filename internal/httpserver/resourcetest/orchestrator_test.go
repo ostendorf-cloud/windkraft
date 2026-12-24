@@ -495,7 +495,9 @@ func TestTheTokenOfTheOrchestrator(t *testing.T) {
 		expectProblem(t, post(token, "why"), http.StatusUnauthorized, gen.Unauthenticated)
 		expectProblem(t, e.asToken(token, http.MethodGet, "/tasks", "", nil), http.StatusUnauthorized, gen.Unauthenticated)
 	}
-	expectProblem(t, e.do(http.MethodPatch, "/orchestrator", map[string]any{"mode": "built-in"}), http.StatusConflict, gen.InvalidState)
+	// The token is of the session outside: it is not valid for the built-in one.
+	decode[gen.Orchestrator](t, e.do(http.MethodPatch, "/orchestrator", map[string]any{"mode": "built-in"}), http.StatusOK)
+	expectProblem(t, post(token, "why"), http.StatusUnauthorized, gen.Unauthenticated)
 
 	second := e.orchestratorToken()
 	expectProblem(t, post(token, "why"), http.StatusUnauthorized, gen.Unauthenticated)

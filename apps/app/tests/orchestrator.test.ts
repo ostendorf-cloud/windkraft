@@ -34,6 +34,17 @@ describe('changeRows', () => {
     ])
   })
 
+  it('shows the text of a rule that a proposal changes, also when the text stays', () => {
+    const before = { text: 'Never file a task on a Friday.', project_id: null, enabled: false }
+    expect(changeRows(entry('updateOrchestratorRule', { enabled: true }, before))).toEqual([
+      { field: 'other', subject: 'text', from: null, to: before.text },
+      { field: 'other', subject: 'enabled', from: 'false', to: 'true' },
+    ])
+    expect(changeRows(entry('updateOrchestratorRule', { text: 'New.' }, before))).toEqual([
+      { field: 'other', subject: 'text', from: before.text, to: 'New.' },
+    ])
+  })
+
   it('shows each field of an update with the value before', () => {
     expect(
       changeRows(

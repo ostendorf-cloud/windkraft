@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -138,6 +139,10 @@ func TestEveryKeyInEveryMode(t *testing.T) {
 	env := newEnv(t)
 	table := decode[gen.Orchestrator](t, env.do(http.MethodGet, "/orchestrator", nil), http.StatusOK).Authority
 	for _, row := range table {
+		// Only a turn proposes a rule: no route takes it from a token.
+		if row.Key == gen.KeyRules {
+			continue
+		}
 		for _, mode := range row.Allowed {
 			t.Run(string(row.Key)+"/"+string(mode), func(t *testing.T) {
 				t.Parallel()
@@ -356,14 +361,23 @@ func TestNoTokenDoesWhatAPersonDoes(t *testing.T) {
 	var routes []string
 	for path, item := range spec.Paths.Map() {
 		for method := range item.Operations() {
-			if method == http.MethodGet || !slices.Contains(item.Operations()[method].Tags, "orchestrator") {
+			// A personal token may write a message.
+			if method == http.MethodGet || !slices.Contains(item.Operations()[method].Tags, "orchestrator") ||
+				(path == "/orchestrator/messages" && method == http.MethodPost) {
 				continue
 			}
 			routes = append(routes, method+" "+path)
 			target := pathParam.ReplaceAllString(path, uuid.NewString())
 			var body any
-			if method == http.MethodPatch {
+			switch {
+			case method == http.MethodPatch && path == "/orchestrator":
 				body = map[string]any{"mode": "off"}
+			case method == http.MethodPatch:
+				body = map[string]any{"enabled": false}
+			case path == "/orchestrator/rules":
+				body = map[string]any{"text": "x"}
+			case strings.HasSuffix(path, "/answer"):
+				body = map[string]any{"option": 0}
 			}
 			for name, rec := range map[string]*httptest.ResponseRecorder{
 				"wkp": doWith(tokens, personalToken, method, target, body),
@@ -378,8 +392,8 @@ func TestNoTokenDoesWhatAPersonDoes(t *testing.T) {
 			}
 		}
 	}
-	if len(routes) != 6 {
-		t.Errorf("routes for persons = %v, want 6", routes)
+	if len(routes) != 11 {
+		t.Errorf("routes for persons = %v, want 11", routes)
 	}
 }
 

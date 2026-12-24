@@ -16,7 +16,7 @@
     "inboxCount": "{count} item waits for you | {count} items wait for you",
     "sidebar": "Sidebar",
     "usage": "Usage",
-    "initiatives": "Chat",
+    "initiatives": "Earlier chats",
     "hosts": "Hosts",
     "overview": "Overview",
     "providers": "Providers",
@@ -25,7 +25,8 @@
     "incoming": "Incoming",
     "incomingCount": "{count} issue waits for a decision | {count} issues wait for a decision",
     "orchestrator": "Orchestrator",
-    "proposalCount": "{count} proposal waits for you | {count} proposals wait for you"
+    "proposalCount": "{count} proposal waits for you | {count} proposals wait for you",
+    "chat": "Chat"
   },
   "preferences": {
     "language": "Language",
@@ -818,7 +819,7 @@
     },
     "conversation": {
       "title": "Conversation in chats",
-      "text": "An agent of this installation can answer the messages of a chat and sort the messages of the start page.",
+      "text": "An agent of this installation can answer the messages of an earlier chat.",
       "turns": "Answer with an agent of the installation",
       "turnsHint": "When it is off, the client of your own agent answers the messages.",
       "own": "Own choice for the conversation",
@@ -1794,7 +1795,7 @@
     }
   },
   "initiatives": {
-    "title": "Chats",
+    "title": "Earlier chats",
     "number": "Chat #{number}",
     "state": {
       "asking": "Asking",
@@ -1885,25 +1886,6 @@
     "notFound": {
       "title": "Chat not found",
       "text": "It does not exist or you may not read it."
-    }
-  },
-  "messages": {
-    "label": "What should happen?",
-    "hint": "Ctrl+Enter sends. windkraft sorts the message into a task or a chat.",
-    "send": "Send",
-    "sending": "Sending",
-    "off": "Turn on the conversation in the settings.",
-    "offLink": "Open the settings",
-    "results": "Your latest messages",
-    "sorting": "sorting ...",
-    "failed": "Sorting failed.",
-    "retry": "Try again",
-    "task": "Task #{number}",
-    "chat": "Chat #{number}",
-    "result": {
-      "task": "New task:",
-      "chat": "New chat:",
-      "continue": "Added to"
     }
   },
   "provider": {
@@ -2299,7 +2281,7 @@
     "other": "Other",
     "live": {
       "title": "Runs at the same time",
-      "text": "Each bar is the average number of runs that were live in its stretch of time. Point at a bar to see the most at one moment. Every run counts, also turns of a chat and the sorting of messages. A project filter leaves those two out.",
+      "text": "Each bar is the average number of runs that were live in its stretch of time. Point at a bar to see the most at one moment. Every run counts, also turns of a chat and of the orchestrator. A project filter leaves those two out.",
       "split": "Split by",
       "by": {
         "runner": "Runner",
@@ -2343,7 +2325,7 @@
       "hold-ups": "Hold-ups"
     },
     "results": {
-      "text": "How often work goes back, what fails and what the repeats cost. Only runs of tasks count, not turns of a chat or the sorting of messages. Times are in UTC. A percentage, median or slowest tenth needs at least 10 cases.",
+      "text": "How often work goes back, what fails and what the repeats cost. Only runs of tasks count, not turns of a chat or of the orchestrator. Times are in UTC. A percentage, median or slowest tenth needs at least 10 cases.",
       "by": {
         "step": "Step",
         "project": "Project",
@@ -2738,7 +2720,8 @@
       "limits": "Raise or remove limits and budgets",
       "confirm_action": "Confirm that an action of yours is done",
       "hold": "Hold a waiting item",
-      "opinions": "Ask several models for their view"
+      "opinions": "Ask several models for their view",
+      "rules": "Add or change a rule"
     },
     "authority": {
       "alone": "Alone",
@@ -2781,7 +2764,9 @@
       "holdTask": "Hold a task",
       "endTaskHold": "End a hold",
       "setTaskLevel": "Set how urgent an item is",
-      "requestTaskOpinions": "Ask several models"
+      "requestTaskOpinions": "Ask several models",
+      "createOrchestratorRule": "Add a rule",
+      "updateOrchestratorRule": "Change a rule"
     },
     "field": {
       "title": "Title",
@@ -2811,9 +2796,9 @@
       "max_runs": "Runs at most"
     },
     "settings": {
-      "text": "Choose whether a session outside of windkraft acts with its own token, and what it may do. Every action is logged with its reason.",
+      "text": "Choose who runs the orchestrator and what it may do. Every action is logged with its reason.",
       "mode": "Mode",
-      "modeHint": "Choose \"Outside session\" to let the token work. With \"Off\" every request with it is refused.",
+      "modeHint": "Choose \"Built in\" to let an agent of this installation answer the chat, or \"Outside session\" to let the token work. With \"Off\" nothing runs, and a text on the start page becomes a task.",
       "saved": "Orchestrator saved",
       "authority": "Authority",
       "authorityText": "Choose for each kind of action whether the orchestrator does it alone, proposes it for you to accept, or never does it.",
@@ -2837,7 +2822,39 @@
       },
       "noReaction": "Minutes without a reaction",
       "noReactionHint": "Choose after how many minutes an item the orchestrator does nothing with comes to you. From 5 to 10080.",
-      "noReactionSave": "Save minutes"
+      "noReactionSave": "Save minutes",
+      "limit": "Daily limit in USD",
+      "limitHint": "Set the most the turns may cost per UTC day. Without a value there is no limit. A run that reports no cost does not count.",
+      "models": {
+        "title": "Models",
+        "text": "Choose what runs the two stages of the built-in orchestrator. Without an own choice a stage takes the default of the installation.",
+        "sort_run": "Own choice for the small model",
+        "sort_runHint": "It sorts your new messages.",
+        "decide_run": "Own choice for the strong model",
+        "decide_runHint": "It takes every decision and every event.",
+        "suggestion": "Suggested: {small} as the small model, {strong} as the strong one.",
+        "useSuggestion": "Use the suggestion",
+        "save": "Save models and limit"
+      },
+      "rules": {
+        "title": "Your rules",
+        "text": "Write one sentence on how the orchestrator acts, for all projects or for one, such as \"Ask before you cancel a task.\"",
+        "empty": "There is no rule yet.",
+        "add": "Add rule",
+        "edit": "Change rule",
+        "editTitle": "Change rule",
+        "delete": "Delete rule",
+        "deleteTitle": "Delete this rule?",
+        "enabled": "Rule is on",
+        "save": "Save rule",
+        "saved": "Rule saved",
+        "deleted": "Rule deleted",
+        "rule": "Rule",
+        "ruleHint": "One sentence.",
+        "project": "Applies to",
+        "allProjects": "All projects",
+        "conflict": "The rule was not saved: there are at most 100 rules, and the rules that are on must fit into 8,000 bytes. Turn off, shorten or delete one first."
+      }
     },
     "proposals": "Waiting for you",
     "log": "Log",
@@ -2851,7 +2868,7 @@
     },
     "empty": {
       "title": "No action of the orchestrator yet",
-      "off": "The orchestrator is off. Turn it on in the settings and create its token.",
+      "off": "The orchestrator is off. Turn it on in the settings.",
       "on": "What the orchestrator does and proposes shows here.",
       "action": "Open settings"
     },
@@ -2895,6 +2912,16 @@
       "no_call": "Since {time}: the outside session makes no call. Its items come to you. Start the session again or answer them yourself.",
       "daily_limit": "Since {time}. Its items come to you until the limit is free again. Answer them yourself or wait for the next day.",
       "link": "Show the orchestrator"
+    },
+    "actionState": {
+      "pending": "Not done yet",
+      "done": "Done",
+      "proposed": "Waits for you",
+      "refused": "Refused",
+      "failed": "Failed",
+      "dropped": "Dropped",
+      "declined": "Declined",
+      "taken_back": "Taken back"
     }
   },
   "priorityGroup": {
@@ -2995,5 +3022,138 @@
     "session": "Open session",
     "fullText": "Full opinion",
     "askedByOrchestrator": "asked by the orchestrator on {time}"
+  },
+  "chat": {
+    "title": "Chat",
+    "viewLabel": "View",
+    "view": {
+      "messages": "Conversation",
+      "notes": "Notes"
+    },
+    "older": "Load older messages",
+    "empty": {
+      "title": "No message yet",
+      "text": "Write below what should happen."
+    },
+    "search": {
+      "label": "Search the messages",
+      "submit": "Search",
+      "none": "No message matches",
+      "noneText": "Change the search or clear it."
+    },
+    "field": {
+      "label": "What should happen?",
+      "hint": "Ctrl+Enter sends.",
+      "offHint": "The orchestrator is off. Your text becomes a task in the project you pick.",
+      "offLink": "Open the settings",
+      "noProject": "The orchestrator is off, so your text becomes a task. A task needs a project.",
+      "createProject": "Create a project",
+      "project": "Project",
+      "pick": "Pick a project",
+      "send": "Send",
+      "sending": "Sending",
+      "create": "Create task",
+      "created": "Task {number} created",
+      "openTask": "Open task",
+      "sent": "Message sent.",
+      "openChat": "Show the chat"
+    },
+    "state": {
+      "off": "The orchestrator is off. Old messages stay readable.",
+      "external": "A session outside of windkraft answers.",
+      "limit": "The daily cost limit is reached. No turn starts until {time}.",
+      "working": "The orchestrator works.",
+      "failed": "The last turn failed.",
+      "waiting": "The orchestrator waits.",
+      "closed": "{count} event failed 3 times and is closed | {count} events failed 3 times and are closed"
+    },
+    "message": {
+      "person": "A person",
+      "corrects": "Corrects an earlier message",
+      "cut": "Only the start shows. The message has {count} characters.",
+      "showAll": "Show the whole message",
+      "what": "What did you mean?"
+    },
+    "outcome": {
+      "label": "What came of it",
+      "decide": "Decide in the log"
+    },
+    "question": {
+      "state": {
+        "open": "Open",
+        "answered": "Answered",
+        "closed": "Closed"
+      },
+      "tasks": "Tasks concerned",
+      "recommended": "Recommended",
+      "picked": "Picked",
+      "pick": "Pick this option",
+      "effects": "What picking it does, as your answer",
+      "noEffect": "Changes no task by itself.",
+      "effect": {
+        "applied": "applied",
+        "skipped": "skipped, answered in the meantime"
+      },
+      "outcome": {
+        "approve": "Approve",
+        "reject": "Send back"
+      },
+      "own": "Or answer in your own words",
+      "ownHint": "Your text goes to the orchestrator and changes no task.",
+      "send": "Send answer",
+      "sent": "Answer saved",
+      "answeredBy": "Answered by {name}.",
+      "off": "The orchestrator is off, so it reads no answer. Only an option that changes a task can be picked."
+    },
+    "card": {
+      "copy": "Copy command",
+      "copied": "Command copied",
+      "copyFailed": "The command could not be copied. Select it and copy it yourself.",
+      "expected": "Expected result:",
+      "output": "Output",
+      "outputHint": "Paste what the commands printed. Remove secrets first.",
+      "send": "Send output",
+      "sent": "Output saved"
+    },
+    "day": {
+      "approved": "{count} plan approved | {count} plans approved",
+      "sentBack": "{count} plan sent back | {count} plans sent back",
+      "triaged": "{count} task triaged | {count} tasks triaged",
+      "answered": "{count} question answered | {count} questions answered",
+      "created": "{count} task created | {count} tasks created",
+      "commented": "{count} comment added | {count} comments added",
+      "changed": "{count} task changed | {count} tasks changed",
+      "passedOn": "{count} item passed to a person | {count} items passed to a person",
+      "canceled": "{count} task canceled | {count} tasks canceled",
+      "held": "{count} hold set or ended | {count} holds set or ended",
+      "runs": "{count} action on runs | {count} actions on runs",
+      "settings": "{count} change of steps or budgets | {count} changes of steps or budgets",
+      "other": "{count} other action | {count} other actions",
+      "log": "Show the log"
+    },
+    "notes": {
+      "empty": {
+        "title": "No turn yet",
+        "text": "The built-in orchestrator keeps notes here after its turns."
+      },
+      "stage": {
+        "sort": "Sorting",
+        "decide": "Deciding"
+      },
+      "state": {
+        "waiting": "Waiting",
+        "running": "Running",
+        "performing": "Performing actions",
+        "done": "Done",
+        "failed": "Failed",
+        "dropped": "Dropped"
+      },
+      "open": "Open points",
+      "closed": "Closed points",
+      "added": "New",
+      "changed": "Changed",
+      "diff": "Show the change to the notes before",
+      "sortHasNone": "A sorting writes no notes. The notes before stay."
+    }
   }
 }

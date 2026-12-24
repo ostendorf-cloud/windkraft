@@ -77,6 +77,7 @@ const families: Family[] = [
   { prefix: 'orchestrator.key', values: contract.orchestratorKeys },
   { prefix: 'orchestrator.authority', values: contract.orchestratorAuthorityModes },
   { prefix: 'orchestrator.state', values: contract.orchestratorEntryStates },
+  { prefix: 'orchestrator.actionState', values: contract.orchestratorActionStates },
   { prefix: 'orchestrator.noWayBack', values: contract.takeBackReasons },
 ]
 

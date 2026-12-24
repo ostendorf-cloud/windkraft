@@ -67,6 +67,10 @@ func (g *Gate) wayBack(ctx context.Context, q *sqlcgen.Queries, l sqlcgen.Orches
 		return none(gen.TakeBackNotDone), nil
 	}
 	switch l.Operation {
+	case opCreateRule:
+		return back{apply: disableRule}, nil
+	case opUpdateRule:
+		return back{apply: restoreRule}, nil
 	case opRespondToTask:
 		return g.wayBackAnswer(ctx, q, l)
 	case opCancelTask:
@@ -497,6 +501,13 @@ func (g *Gate) TakeBack(ctx context.Context, id, person uuid.UUID, comment strin
 			}
 		}
 		if err := setState(ctx, tx, p); err != nil {
+			return err
+		}
+		detail := "A person took the action " + l.Operation + " back."
+		if comment != "" {
+			detail += " Comment: " + comment
+		}
+		if err := wakeDecided(ctx, tx, id, l.TaskID, detail); err != nil {
 			return err
 		}
 		out, err = g.read(ctx, q, id)

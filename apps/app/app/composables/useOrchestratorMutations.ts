@@ -15,7 +15,7 @@ export function useOrchestratorMutations() {
   const cache = useQueryCache()
 
   function refresh(...roots: string[]) {
-    for (const root of ['orchestrator', 'orchestrator-log', ...roots])
+    for (const root of ['orchestrator', 'orchestrator-log', 'orchestrator-messages', ...roots])
       void cache.invalidateQueries({ key: [root] })
   }
   // A decision on an entry can change tasks, workflows and budgets.

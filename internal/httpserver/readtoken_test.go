@@ -22,12 +22,12 @@ type readAuth struct {
 	calls int
 }
 
-func (a *readAuth) AuthenticateRunRead(r *http.Request) (uuid.UUID, error) {
+func (a *readAuth) AuthenticateRunRead(r *http.Request) (uuid.UUID, bool, error) {
 	a.calls++
 	if r.Header.Get("Authorization") != "Bearer "+a.good {
-		return uuid.Nil, auth.ErrUnauthenticated
+		return uuid.Nil, false, auth.ErrUnauthenticated
 	}
-	return a.run, nil
+	return a.run, false, nil
 }
 
 // noSession refuses every session, so only the read token can let a request in.

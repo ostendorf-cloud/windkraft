@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	windkraftcli "github.com/ostendorf-cloud/windkraft/internal/cli"
@@ -113,5 +114,65 @@ func TestTheOrchestratorHoldsAnItemUntilAnotherTaskEnds(t *testing.T) {
 		status, data := w.do(http.MethodGet, "/tasks/"+task.Id.String(), nil)
 		var got gen.Task
 		return status == http.StatusOK && json.Unmarshal(data, &got) == nil && got.Hold == nil
+	})
+}
+
+// TestTheBuiltInOrchestratorTakesAMessageToAnApprovedPlan takes the way of the
+// conversation: a message becomes a task, the plan waits, a turn approves it, a
+// person takes the approval back and the next turn reads that.
+func TestTheBuiltInOrchestratorTakesAMessageToAnApprovedPlan(t *testing.T) {
+	w := newWorld(t, 2)
+	mode := gen.ModeBuiltIn
+	if status, data := w.do(http.MethodPatch, "/orchestrator", gen.OrchestratorUpdate{Mode: &mode}); status != http.StatusOK {
+		t.Fatalf("turn on: %d %s", status, data)
+	}
+	create := `{"outcome":"done","comment":"A small change.","actions":[{"operation":"createTask","reason":"No open task covers it.","body":{"project_id":"` +
+		w.project.Id.String() + `","title":"Add cursor pagination","description":"Please."}}]}`
+	// Research asks nothing, so no answer of a person wakes a turn in between.
+	w.script(ok(create), ok(result("no_questions", "Clear.")), ok(namedPlanResult))
+	post[gen.OrchestratorMessage](w, "/orchestrator/messages", map[string]any{"body": "Add cursor pagination"}, http.StatusCreated)
+
+	var task gen.Task
+	w.eventually("the task of the message", func() bool {
+		var list gen.TaskList
+		status, data := w.do(http.MethodGet, "/tasks", nil)
+		if status != http.StatusOK || json.Unmarshal(data, &list) != nil || len(list.Items) != 1 {
+			return false
+		}
+		task = w.task(list.Items[0].Id)
+		return true
+	})
+	got := w.waitAt(task.Id, "plan_approval", "waiting_for_person")
+
+	// The waiting plan wakes a turn after a minute.
+	approve := `{"outcome":"done","comment":"The plan is small.","notes":{"text":"Approved the plan.","open":[],"closed":[]},` +
+		`"actions":[{"operation":"respondToTask","reason":"The plan is small.","task_id":"` + task.Id.String() +
+		`","body":{"request_id":"` + got.PendingRequest.Id.String() + `","outcome":"approve"}}]}`
+	w.script(ok(approve), agentEntry{Mode: "hang"}, agentEntry{Mode: "hang"}, agentEntry{Mode: "hang"})
+	w.clock.Advance(2 * time.Minute)
+	w.waitAt(task.Id, "implement", "running")
+	w.eventually("the start of the implement agent", func() bool { return w.starts() >= 5 })
+
+	var log gen.OrchestratorLogList
+	status, data := w.do(http.MethodGet, "/orchestrator/log", nil)
+	if status != http.StatusOK || json.Unmarshal(data, &log) != nil {
+		t.Fatalf("log: %d %s", status, data)
+	}
+	var entry gen.OrchestratorLogEntry
+	for _, e := range log.Items {
+		if e.Key == gen.KeyPlan {
+			entry = e
+		}
+	}
+	comment := "The plan lacks the docs."
+	post[gen.OrchestratorLogEntry](w, "/orchestrator/log/"+entry.Id.String()+"/take-back", gen.OrchestratorTakeBackRequest{Comment: &comment}, http.StatusOK)
+	w.clock.Advance(2 * time.Minute)
+	w.eventually("the next turn to read what the person did", func() bool {
+		for n := 5; n <= w.starts(); n++ {
+			if b := w.brief(n); strings.Contains(b, "its orchestrator, for one turn") && strings.Contains(b, "took the action") {
+				return true
+			}
+		}
+		return false
 	})
 }

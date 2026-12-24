@@ -42,6 +42,8 @@ export const operationKeys: Record<string, string> = {
   replaceWorkflow: 'orchestrator.operation.replaceWorkflow',
   replaceBudgets: 'orchestrator.operation.replaceBudgets',
   requestTaskOpinions: 'orchestrator.operation.requestTaskOpinions',
+  createOrchestratorRule: 'orchestrator.operation.createOrchestratorRule',
+  updateOrchestratorRule: 'orchestrator.operation.updateOrchestratorRule',
 }
 
 /** The operations that end work: accepting one asks once more. */
@@ -186,6 +188,11 @@ export function changeRows(entry: Entry): ChangeRow[] {
       const rows = requestRows(others, before, entry.names)
       const to = record(entry.result).level ?? level
       return to ? [...rows, row('level', before.level, to)] : rows
+    }
+    case 'updateOrchestratorRule': {
+      const rows = requestRows(request, before, entry.names)
+      // A person who accepts sees which rule it is, also when its text stays.
+      return 'text' in request ? rows : [row('other', null, before.text, 'text'), ...rows]
     }
     default:
       return requestRows(request, before, entry.names)

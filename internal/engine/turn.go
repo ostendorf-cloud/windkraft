@@ -174,7 +174,18 @@ func ParseTurnResult(raw string) (gen.InitiativeTurnResult, error) {
 // with one public project, an account without public_projects is not eligible.
 // A turn is not independent and has no writer families.
 func (t *tick) placeTurns(ctx context.Context, q *sqlcgen.Queries) error {
-	c, err := t.chatSlots(ctx, q)
+	settings, err := q.GetSettings(ctx)
+	if err != nil {
+		return fmt.Errorf("read settings: %w", err)
+	}
+	if !settings.InitiativeTurns {
+		return nil
+	}
+	chats, err := workflow.ChoiceFromJSON(settings.InitiativeRun)
+	if err != nil {
+		return err
+	}
+	c, err := t.chatSlots(ctx, q, chats)
 	if err != nil || c == nil {
 		return err
 	}
@@ -196,27 +207,17 @@ func (t *tick) placeTurns(ctx context.Context, q *sqlcgen.Queries) error {
 	return errors.Join(errs...)
 }
 
-// chatSlots is where the short runs of the chats are placed: the turns and the
-// sortings of messages. They run on the choice of the chats.
+// chatSlots is where the short runs without a task are placed: the turns of the
+// chats and of the orchestrator.
 type chatSlots struct {
 	p       *placement
 	runners []*runnerState
 }
 
-// chatSlots returns the places for the runs of the chats, or nil while the
-// chats are off or the choice names an account that does not exist.
-func (t *tick) chatSlots(ctx context.Context, q *sqlcgen.Queries) (*chatSlots, error) {
-	settings, err := q.GetSettings(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("read settings: %w", err)
-	}
-	if !settings.InitiativeTurns {
-		return nil, nil
-	}
-	choice, err := workflow.ChoiceFromJSON(settings.InitiativeRun)
-	if err != nil {
-		return nil, err
-	}
+// chatSlots returns the places for a run of a choice, else of the default of
+// the installation, else of any provider. It returns nil when the choice names
+// an account that does not exist.
+func (t *tick) chatSlots(ctx context.Context, q *sqlcgen.Queries, choice *gen.RunChoice) (*chatSlots, error) {
 	if choice == nil {
 		choice = t.defaultRun
 	}
@@ -226,7 +227,7 @@ func (t *tick) chatSlots(ctx context.Context, q *sqlcgen.Queries) (*chatSlots, e
 	}
 	refs, missing := t.refsOfChoices(choices)
 	if len(refs) == 0 {
-		t.s.logger.WarnContext(ctx, "the chats name an account that does not exist", "account", missing)
+		t.s.logger.WarnContext(ctx, "a run without a task names an account that does not exist", "account", missing)
 		return nil, nil
 	}
 	public, err := q.AnyPublicProjectForLookup(ctx)

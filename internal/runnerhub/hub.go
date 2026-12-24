@@ -521,8 +521,8 @@ func (h *Hub) publish(kind events.Kind, id uuid.UUID, taskID *uuid.UUID) {
 // its message, and a run of an opinion round the ID of its job, which the runner
 // treats the same way: it holds no task, no repository and no branch.
 func scratchKey(s engine.RunStart) uuid.UUID {
-	if s.MessageID != uuid.Nil {
-		return s.MessageID
+	if s.TurnID != uuid.Nil {
+		return s.TurnID
 	}
 	if s.OpinionJobID != uuid.Nil {
 		return s.OpinionJobID

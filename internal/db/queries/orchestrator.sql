@@ -49,9 +49,9 @@ DELETE FROM orchestrator_authority WHERE key = @key;
 
 -- name: InsertOrchestratorEntry :one
 INSERT INTO orchestrator_log (source, key, operation, task_id, workflow_id, run_id, request, dedupe, before, result,
-                              reason, state, detail, decided_by, decided_at)
+                              reason, state, detail, decided_by, decided_at, rule_id)
 VALUES (@source, @key, @operation, @task_id, @workflow_id, @run_id, @request, @dedupe, @before, @result,
-        @reason, @state, @detail, @decided_by, @decided_at)
+        @reason, @state, @detail, @decided_by, @decided_at, sqlc.narg('rule_id'))
 ON CONFLICT (dedupe) WHERE state = 'proposed' DO NOTHING
 RETURNING id;
 
@@ -107,7 +107,8 @@ SET state = @state, detail = COALESCE(sqlc.narg('detail')::text, detail),
     run_id = COALESCE(sqlc.narg('run_id')::uuid, run_id), task_id = COALESCE(sqlc.narg('task_id')::uuid, task_id),
     decided_by = COALESCE(sqlc.narg('decided_by')::uuid, decided_by),
     decided_at = CASE WHEN sqlc.narg('decided_by')::uuid IS NULL THEN decided_at ELSE now() END,
-    comment = COALESCE(sqlc.narg('comment')::text, comment), updated_at = now()
+    comment = COALESCE(sqlc.narg('comment')::text, comment), rule_id = COALESCE(sqlc.narg('rule_id')::uuid, rule_id),
+    updated_at = now()
 WHERE id = @id;
 
 -- Whether a check merged the pull request of a task since a time.
@@ -160,3 +161,14 @@ SELECT * FROM orchestrator_log WHERE state = 'proposed' AND operation = @operati
 
 -- name: SetOrchestratorEntryRequest :exec
 UPDATE orchestrator_log SET request = @request, dedupe = @dedupe, updated_at = now() WHERE id = @id;
+
+-- What a person did with the orchestrator, per day of a time zone, for the
+-- folded line of a day.
+-- name: CountLogByDay :many
+SELECT (date_trunc('day', created_at AT TIME ZONE @time_zone::text))::date AS day, key, operation,
+       COALESCE(request ->> 'outcome', '')::text AS outcome, count(*) AS actions
+FROM orchestrator_log
+WHERE state IN ('done', 'taken_back')
+  AND created_at >= @from_time::timestamptz AND created_at < @to_time::timestamptz
+GROUP BY 1, 2, 3, 4
+ORDER BY 1, 2, 3, 4;

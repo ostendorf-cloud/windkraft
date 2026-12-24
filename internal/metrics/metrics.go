@@ -29,22 +29,24 @@ const scrapeTimeout = 5 * time.Second
 // Domain holds the histograms the engine feeds and the scrape-time collector.
 // It implements engine.Observer.
 type Domain struct {
-	runDuration *prometheus.HistogramVec
-	queueWait   *prometheus.HistogramVec
-	personWait  *prometheus.HistogramVec
-	turnBrief   prometheus.Histogram
-	turnTokens  *prometheus.CounterVec
-	sortStarted prometheus.Counter
-	sortEnded   *prometheus.CounterVec
+	runDuration         *prometheus.HistogramVec
+	queueWait           *prometheus.HistogramVec
+	personWait          *prometheus.HistogramVec
+	turnBrief           prometheus.Histogram
+	turnTokens          *prometheus.CounterVec
+	orchestratorStarted *prometheus.CounterVec
+	orchestratorEnded   *prometheus.CounterVec
+	orchestratorBrief   prometheus.Histogram
+	orchestratorTokens  *prometheus.CounterVec
 
 	opinionRounds *prometheus.CounterVec
 	logger        *slog.Logger
 }
 
 var (
-	_ engine.Observer     = (*Domain)(nil)
-	_ engine.TurnObserver = (*Domain)(nil)
-	_ engine.SortObserver = (*Domain)(nil)
+	_ engine.Observer             = (*Domain)(nil)
+	_ engine.TurnObserver         = (*Domain)(nil)
+	_ engine.OrchestratorObserver = (*Domain)(nil)
 )
 
 // NewDomain returns the histograms. Call Register to expose them.
@@ -78,14 +80,23 @@ func NewDomain(logger *slog.Logger) *Domain {
 			Name: "windkraft_initiative_turn_tokens_total",
 			Help: "Tokens of the runs of turns of the conversation about an initiative, by kind: input, output or cache_read. Per process.",
 		}, []string{"kind"}),
-		sortStarted: prometheus.NewCounter(prometheus.CounterOpts{
-			Name: "windkraft_message_sorts_started_total",
-			Help: "Runs that started to sort a message. A repeat of a failed run counts again. Per process.",
+		orchestratorStarted: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "windkraft_orchestrator_turn_runs_started_total",
+			Help: "Runs that started for a turn of the orchestrator, by stage: sort or decide. A repeat of a failed run counts again. Per process.",
+		}, []string{"stage"}),
+		orchestratorEnded: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "windkraft_orchestrator_turns_finished_total",
+			Help: "Turns of the orchestrator that ended, by stage and by end: done, failed or dropped. Per process.",
+		}, []string{"stage", "end"}),
+		orchestratorBrief: prometheus.NewHistogram(prometheus.HistogramOpts{
+			Name:    "windkraft_orchestrator_turn_brief_bytes",
+			Help:    "Size of the input of a turn of the orchestrator, in bytes. Per process.",
+			Buckets: []float64{4000, 8000, 12000, 16000, 24000, 32000, 40000, 48000, 60000, 72000},
 		}),
-		sortEnded: prometheus.NewCounterVec(prometheus.CounterOpts{
-			Name: "windkraft_message_sorts_finished_total",
-			Help: "Messages whose sorting ended, by action: task, chat, continue, blocked or failed. Per process.",
-		}, []string{"action"}),
+		orchestratorTokens: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "windkraft_orchestrator_turn_tokens_total",
+			Help: "Tokens of the runs of turns of the orchestrator, by kind: input, output or cache_read. Per process.",
+		}, []string{"kind"}),
 		opinionRounds: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "windkraft_opinion_rounds_finished_total",
 			Help: "Rounds of opinions that ended, by state: done, failed or canceled. Per process.",
@@ -93,11 +104,23 @@ func NewDomain(logger *slog.Logger) *Domain {
 	}
 }
 
-// SortStarted implements engine.SortObserver.
-func (d *Domain) SortStarted() { d.sortStarted.Inc() }
+// OrchestratorTurnStarted implements engine.OrchestratorObserver.
+func (d *Domain) OrchestratorTurnStarted(stage string, bytes int) {
+	d.orchestratorStarted.WithLabelValues(stage).Inc()
+	d.orchestratorBrief.Observe(float64(bytes))
+}
 
-// SortFinished implements engine.SortObserver.
-func (d *Domain) SortFinished(action string) { d.sortEnded.WithLabelValues(action).Inc() }
+// OrchestratorTurnEnded implements engine.OrchestratorObserver.
+func (d *Domain) OrchestratorTurnEnded(stage, end string) {
+	d.orchestratorEnded.WithLabelValues(stage, end).Inc()
+}
+
+// OrchestratorTokens implements engine.OrchestratorObserver.
+func (d *Domain) OrchestratorTokens(input, output, cacheRead int64) {
+	d.orchestratorTokens.WithLabelValues("input").Add(float64(max(input, 0)))
+	d.orchestratorTokens.WithLabelValues("output").Add(float64(max(output, 0)))
+	d.orchestratorTokens.WithLabelValues("cache_read").Add(float64(max(cacheRead, 0)))
+}
 
 // OpinionRoundFinished implements engine.OpinionObserver.
 func (d *Domain) OpinionRoundFinished(state string) { d.opinionRounds.WithLabelValues(state).Inc() }
@@ -135,8 +158,10 @@ func (d *Domain) DescribeHistograms(ch chan<- *prometheus.Desc) {
 	d.personWait.Describe(ch)
 	d.turnBrief.Describe(ch)
 	d.turnTokens.Describe(ch)
-	d.sortStarted.Describe(ch)
-	d.sortEnded.Describe(ch)
+	d.orchestratorStarted.Describe(ch)
+	d.orchestratorEnded.Describe(ch)
+	d.orchestratorBrief.Describe(ch)
+	d.orchestratorTokens.Describe(ch)
 	d.opinionRounds.Describe(ch)
 }
 
@@ -147,15 +172,17 @@ func (d *Domain) CollectHistograms(ch chan<- prometheus.Metric) {
 	d.personWait.Collect(ch)
 	d.turnBrief.Collect(ch)
 	d.turnTokens.Collect(ch)
-	d.sortStarted.Collect(ch)
-	d.sortEnded.Collect(ch)
+	d.orchestratorStarted.Collect(ch)
+	d.orchestratorEnded.Collect(ch)
+	d.orchestratorBrief.Collect(ch)
+	d.orchestratorTokens.Collect(ch)
 	d.opinionRounds.Collect(ch)
 }
 
 // Register adds the histograms and the scrape-time collector to the registry.
 // connected lists the runners with a live connection in this process.
 func (d *Domain) Register(reg prometheus.Registerer, pool *pgxpool.Pool, connected func() []engine.ConnectedRunner) {
-	reg.MustRegister(d.runDuration, d.queueWait, d.personWait, d.turnBrief, d.turnTokens, d.sortStarted, d.sortEnded, d.opinionRounds, newCollector(pool, connected, d.logger))
+	reg.MustRegister(d.runDuration, d.queueWait, d.personWait, d.turnBrief, d.turnTokens, d.orchestratorStarted, d.orchestratorEnded, d.orchestratorBrief, d.orchestratorTokens, d.opinionRounds, newCollector(pool, connected, d.logger))
 }
 
 var (

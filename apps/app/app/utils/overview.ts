@@ -60,10 +60,10 @@ export function seriesWindow(
 /** One run that is live on a host. */
 export interface LiveRun {
   sessionId: string
-  /** The link of the run: a task, an initiative for a turn, or the session for the sorting of a message. */
-  kind: 'task' | 'initiative' | 'sort'
+  /** The link of the run: a task, a chat for its turn, else the session. */
+  kind: 'task' | 'initiative' | 'sort' | 'orchestrator'
   targetId: string
-  /** Null for the sorting of a message: it has no number. */
+  /** Null for the sorting of a message and a turn of the orchestrator: they have no number. */
   number: number | null
   title: string
   /** The projects the run works on. The sorting of a message has none until it produced something. */
@@ -82,12 +82,14 @@ function liveRunOf(session: Schemas['Session']): LiveRun | null {
   const run = session.runs.at(-1)
   if (!run || (run.state !== 'starting' && run.state !== 'running')) return null
   const isSort = session.message_id !== null
-  const isTurn = !isSort && session.task_id === null
+  const isOrchestrator = session.orchestrator_turn_id !== null
+  const isTurn = !isSort && !isOrchestrator && session.task_id === null
+  const own = isSort || isOrchestrator
   return {
     sessionId: session.id,
-    kind: isSort ? 'sort' : isTurn ? 'initiative' : 'task',
-    targetId: (isSort ? session.id : isTurn ? session.initiative_id : session.task_id) ?? '',
-    number: isSort ? null : ((isTurn ? session.initiative_number : session.task_number) ?? 0),
+    kind: isSort ? 'sort' : isOrchestrator ? 'orchestrator' : isTurn ? 'initiative' : 'task',
+    targetId: (own ? session.id : isTurn ? session.initiative_id : session.task_id) ?? '',
+    number: own ? null : ((isTurn ? session.initiative_number : session.task_number) ?? 0),
     title: session.task_title ?? '',
     projects: session.projects,
     stepName: session.step_name,
@@ -270,4 +272,12 @@ export function statusLineLeft(
     running: runningTasks ?? null,
     working: counts.working > 0,
   }
+}
+
+/** The message key that names the owner of a session that has no task and no chat, else `null`. */
+export function sessionOwnerKey(
+  session: Pick<Schemas['Session'], 'message_id' | 'orchestrator_turn_id'>,
+): string | null {
+  if (session.orchestrator_turn_id) return 'orchestrator.name'
+  return session.message_id ? 'session.sorting' : null
 }

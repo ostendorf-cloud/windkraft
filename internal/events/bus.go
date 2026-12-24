@@ -28,7 +28,6 @@ const (
 	KindWorkflow   Kind = "workflow"
 	KindProject    Kind = "project"
 	KindInitiative Kind = "initiative"
-	KindMessage    Kind = "message"
 	KindIncoming   Kind = "incoming"
 	// KindOrchestrator: the settings or the log of the orchestrator changed.
 	KindOrchestrator Kind = "orchestrator"

@@ -153,7 +153,7 @@ func (q *Queries) GetRecording(ctx context.Context, runID uuid.UUID) (GetRecordi
 }
 
 const getRunByReadToken = `-- name: GetRunByReadToken :one
-SELECT r.id, s.runner_id, s.task_id
+SELECT r.id, s.runner_id, s.task_id, s.orchestrator_turn_id
 FROM runs r
 JOIN sessions s ON s.id = r.session_id
 JOIN runners n ON n.id = s.runner_id
@@ -163,9 +163,10 @@ WHERE r.read_token_hash = $1
 `
 
 type GetRunByReadTokenRow struct {
-	ID       uuid.UUID
-	RunnerID uuid.UUID
-	TaskID   *uuid.UUID
+	ID                 uuid.UUID
+	RunnerID           uuid.UUID
+	TaskID             *uuid.UUID
+	OrchestratorTurnID *uuid.UUID
 }
 
 // The run a read token belongs to, only while the run lives and its runner is
@@ -173,7 +174,12 @@ type GetRunByReadTokenRow struct {
 func (q *Queries) GetRunByReadToken(ctx context.Context, hash []byte) (GetRunByReadTokenRow, error) {
 	row := q.db.QueryRow(ctx, getRunByReadToken, hash)
 	var i GetRunByReadTokenRow
-	err := row.Scan(&i.ID, &i.RunnerID, &i.TaskID)
+	err := row.Scan(
+		&i.ID,
+		&i.RunnerID,
+		&i.TaskID,
+		&i.OrchestratorTurnID,
+	)
 	return i, err
 }
 

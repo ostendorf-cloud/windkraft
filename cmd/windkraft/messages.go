@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
 	"github.com/spf13/cobra"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
@@ -17,22 +19,29 @@ import (
 )
 
 // maxMessage is the most characters the API takes as a message.
-const maxMessage = 4000
+const maxMessage = 100000
 
-// sendPoll is how often send asks whether the sorting is over. A test lowers it.
+// sendPoll is how often send asks whether the turn is over. A test lowers it.
 var sendPoll = 2 * time.Second
+
+// turnResult is what `send --wait -o json` prints.
+type turnResult struct {
+	Message gen.OrchestratorMessage   `json:"message"`
+	Turn    gen.OrchestratorTurn      `json:"turn"`
+	Replies []gen.OrchestratorMessage `json:"replies"`
+}
 
 func (a *app) sendCommand() *cobra.Command {
 	var (
-		noWait  bool
+		wait    bool
 		timeout time.Duration
 	)
 	cmd := &cobra.Command{
 		Use:   "send <text>",
-		Short: "Send a message that windkraft sorts into a task or a chat",
-		Long: "Sends one message, or the standard input for -. A short agent run sorts it: a small, clear change or bug becomes a task that starts at once, a new subject opens a chat, and a message that fits an open chat is added to it.\n" +
-			"The command waits until the sorting is over and prints what happened. With --no-wait it prints the ID of the message and returns, and `windkraft messages` shows the result later.",
-		Example: "  windkraft send \"Fix the typo in the hint of the login page\"\n  windkraft send --no-wait \"Billing per project\"",
+		Short: "Write into the conversation",
+		Long: "Writes one message, or the standard input for -, into the conversation and prints its ID. The orchestrator of the installation reads it; with the orchestrator off the server refuses it.\n" +
+			"With --wait the command waits for the turn of the built-in orchestrator and prints what came of the message.",
+		Example: "  windkraft send \"Fix the typo in the hint of the login page\"\n  windkraft send --wait \"What holds the next release back?\"",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			text := args[0]
@@ -60,63 +69,177 @@ func (a *app) sendCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if !noWait {
-				if m, err = a.waitForSorting(cmd.Context(), c, m, timeout); err != nil {
-					return err
+			if !wait {
+				if a.output == "json" {
+					return a.json(m)
 				}
+				_, _ = fmt.Fprintf(a.stdout, "message %s\n", m.Id)
+				return nil
+			}
+			res, err := a.waitForTurn(cmd.Context(), c, m, timeout)
+			if err != nil {
+				return err
+			}
+			if res.Turn.State == gen.TurnFailed {
+				return fmt.Errorf("message %s: the turn failed: %s", m.Id, turnFailure(res.Turn))
 			}
 			if a.output == "json" {
-				return a.json(m)
+				return a.json(res)
 			}
-			switch {
-			case noWait:
-				_, _ = fmt.Fprintf(a.stdout, "message %s\n", m.Id)
-			case m.State == gen.MessageStateFailed:
-				return fmt.Errorf("%s", cli.WhatHappened(m))
-			default:
-				_, _ = fmt.Fprintf(a.stdout, "%s  (message %s)\n", sorted(m), m.Id)
-			}
+			a.printTurn(res)
 			return nil
 		},
 	}
 	f := cmd.Flags()
-	f.BoolVar(&noWait, "no-wait", false, "print the ID of the message and return before it is sorted")
-	f.DurationVar(&timeout, "timeout", 5*time.Minute, "how long to wait for the sorting")
+	f.BoolVar(&wait, "wait", false, "wait for the turn and print what came of the message")
+	f.DurationVar(&timeout, "timeout", 15*time.Minute, "how long --wait waits")
 	return cmd
 }
 
-// waitForSorting asks for the message until its sorting is over or the time is up.
-func (a *app) waitForSorting(ctx context.Context, c *cli.Client, m gen.Message, timeout time.Duration) (gen.Message, error) {
+func turnFailure(t gen.OrchestratorTurn) string {
+	for _, s := range []*string{t.FailureDetail, t.Comment} {
+		if s != nil && *s != "" {
+			return oneLine(printable(*s))
+		}
+	}
+	return "no reason is stored"
+}
+
+// waitForTurn asks until the turn that took the message is over.
+func (a *app) waitForTurn(ctx context.Context, c *cli.Client, m gen.OrchestratorMessage, timeout time.Duration) (turnResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	id := m.Id
-	for !cli.Sorted(m) {
+	res := turnResult{Message: m, Replies: []gen.OrchestratorMessage{}}
+	for {
+		next, turn, err := turnOf(ctx, c, id)
+		switch {
+		case err != nil && ctx.Err() == nil:
+			return res, err
+		case err == nil:
+			res.Message = next
+			if turn != nil && cli.TurnOver(*turn) {
+				res.Turn = *turn
+				res.Replies, err = repliesOf(ctx, c, turn.Id)
+				return res, err
+			}
+			if turn == nil {
+				// A call the deadline cut off says nothing: the timeout below does.
+				if err := stopped(ctx, c, next); err != nil && ctx.Err() == nil {
+					return res, err
+				}
+			}
+		}
 		select {
 		case <-ctx.Done():
 			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				return m, fmt.Errorf("the message %s is still being sorted after %s: `windkraft messages` shows the result", id, timeout)
+				return res, fmt.Errorf("no turn finished the message %s within %s: `windkraft messages` shows the result", id, timeout)
 			}
-			return m, ctx.Err()
+			return res, ctx.Err()
 		case <-time.After(sendPoll):
 		}
-		next, err := c.GetMessage(ctx, id)
-		if err != nil {
-			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				continue
-			}
-			return m, err
-		}
-		m = next
 	}
-	return m, nil
+}
+
+// turnOf returns the message and the turn that took it, or nil.
+func turnOf(ctx context.Context, c *cli.Client, id uuid.UUID) (gen.OrchestratorMessage, *gen.OrchestratorTurn, error) {
+	m, err := c.GetMessage(ctx, id)
+	if err != nil || m.TurnId == nil {
+		return m, nil, err
+	}
+	turns, err := c.ListOrchestratorTurns(ctx, 20)
+	if err != nil {
+		return m, nil, err
+	}
+	for _, t := range turns {
+		if t.Id == *m.TurnId {
+			// The message carries what came of the turn once it is over.
+			if cli.TurnOver(t) {
+				m, err = c.GetMessage(ctx, id)
+			}
+			return m, &t, err
+		}
+	}
+	return m, nil, nil
+}
+
+// stopped says why no turn will take the message for now.
+func stopped(ctx context.Context, c *cli.Client, m gen.OrchestratorMessage) error {
+	o, err := c.GetOrchestrator(ctx)
+	if err != nil {
+		return err
+	}
+	switch {
+	case o.Mode == gen.ModeExternal:
+		return fmt.Errorf("message %s is stored: the orchestrator is a session outside, which answers in its own time", m.Id)
+	case o.Mode == gen.ModeOff:
+		return fmt.Errorf("message %s: the orchestrator was turned off", m.Id)
+	case o.DailyLimitReachedUntil != nil:
+		return fmt.Errorf("message %s is stored: the daily limit is reached until %s", m.Id, o.DailyLimitReachedUntil.UTC().Format(time.RFC3339))
+	case o.LastFailure != nil && o.LastFailure.At.After(m.CreatedAt):
+		return fmt.Errorf("message %s: the turn failed: %s", m.Id, oneLine(printable(o.LastFailure.Detail)))
+	}
+	return nil
+}
+
+// repliesOf returns what a turn wrote.
+func repliesOf(ctx context.Context, c *cli.Client, turn uuid.UUID) ([]gen.OrchestratorMessage, error) {
+	list, err := c.ListMessages(ctx, 50, "")
+	if err != nil {
+		return nil, err
+	}
+	out := []gen.OrchestratorMessage{}
+	for _, m := range list {
+		if m.Author == gen.AuthorOrchestrator && m.TurnId != nil && *m.TurnId == turn {
+			out = append(out, m)
+		}
+	}
+	return out, nil
+}
+
+// printable drops control characters, so text of an agent cannot steer the
+// terminal.
+func printable(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r != '\n' && r != '\t' && (unicode.IsControl(r) || unicode.Is(unicode.Cf, r)) {
+			return -1
+		}
+		return r
+	}, s)
+}
+
+func (a *app) printTurn(res turnResult) {
+	_, _ = fmt.Fprintf(a.stdout, "message %s\n", res.Message.Id)
+	for _, act := range res.Message.Actions {
+		task := ""
+		if act.Task != nil {
+			task = fmt.Sprintf(" #%d %s", act.Task.Number, oneLine(printable(act.Task.Title)))
+		}
+		_, _ = fmt.Fprintf(a.stdout, "%s: %s%s\n", act.State, act.Operation, task)
+		if act.Detail != nil {
+			_, _ = fmt.Fprintf(a.stdout, "  %s\n", oneLine(printable(*act.Detail)))
+		}
+	}
+	for _, r := range res.Replies {
+		_, _ = fmt.Fprintf(a.stdout, "\n%s\n", printable(r.Body))
+		for _, q := range r.Questions {
+			_, _ = fmt.Fprintf(a.stdout, "\nwaits for you in the web app: %s %q\n", q.Kind, q.Title)
+		}
+	}
+	if len(res.Message.Actions) == 0 && len(res.Replies) == 0 {
+		_, _ = fmt.Fprintln(a.stdout, "The turn took no action and wrote nothing.")
+	}
 }
 
 func (a *app) messagesCommand() *cobra.Command {
-	var limit int
+	var (
+		limit  int
+		search string
+	)
 	cmd := &cobra.Command{
 		Use:     "messages",
-		Short:   "List your newest messages and what became of them",
-		Example: "  windkraft messages --limit 5",
+		Short:   "List the conversation, newest first, or search it",
+		Example: "  windkraft messages --limit 5\n  windkraft messages --search \"login page\"",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if limit < 1 {
@@ -126,25 +249,30 @@ func (a *app) messagesCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			list, err := c.ListMessages(cmd.Context(), limit)
+			list, err := c.ListMessages(cmd.Context(), limit, search)
 			if err != nil {
 				return err
 			}
 			if a.output == "json" {
 				if list == nil {
-					list = []gen.Message{}
+					list = []gen.OrchestratorMessage{}
 				}
 				return a.json(list)
 			}
 			w := a.table()
-			_, _ = fmt.Fprintln(w, "ID\tRESULT\tMESSAGE")
+			_, _ = fmt.Fprintln(w, "ID\tFROM\tRESULT\tMESSAGE")
 			for _, m := range list {
-				_, _ = fmt.Fprintf(w, "%s\t%s\t%s\n", m.Id, oneLine(cli.WhatHappened(m)), oneLine(shorten(m.Body, 60)))
+				from := string(m.Author)
+				if m.User != nil {
+					from = m.User.GithubLogin
+				}
+				_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", m.Id, from, oneLine(cli.WhatCameOf(m)), oneLine(shorten(printable(m.Body), 60)))
 			}
 			return w.Flush()
 		},
 	}
 	cmd.Flags().IntVar(&limit, "limit", 10, "most messages to list")
+	cmd.Flags().StringVar(&search, "search", "", "only messages with every one of these words")
 	return cmd
 }
 
@@ -154,18 +282,4 @@ func shorten(s string, n int) string {
 		return s
 	}
 	return string([]rune(s)[:n]) + "…"
-}
-
-// sorted says in a sentence what the sorting did with a message that is sorted.
-func sorted(m gen.Message) string {
-	switch what := cli.WhatHappened(m); {
-	case strings.HasPrefix(what, "task "):
-		return "Sorted into " + what
-	case strings.HasPrefix(what, "new chat "):
-		return "Opened " + strings.TrimPrefix(what, "new ")
-	case strings.HasPrefix(what, "added to "):
-		return "Added to " + strings.TrimPrefix(what, "added to ")
-	default:
-		return what
-	}
 }

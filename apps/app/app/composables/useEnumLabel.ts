@@ -33,6 +33,7 @@ export type LabelFamily =
   | 'orchestrator.key'
   | 'orchestrator.authority'
   | 'orchestrator.state'
+  | 'orchestrator.actionState'
   | 'orchestrator.noWayBack'
 
 /** The text of a value of a family. A value the app does not know yet shows as it is. */

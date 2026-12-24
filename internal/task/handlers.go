@@ -309,11 +309,18 @@ func Create(ctx context.Context, tx *engine.Tx, actor engine.Actor, body gen.Tas
 			return sqlcgen.Task{}, err
 		}
 	}
+	if body.ParentTaskId != nil {
+		if _, err := q.GetTask(ctx, *body.ParentTaskId); db.IsNoRows(err) {
+			return sqlcgen.Task{}, problem.Invalid(problem.Field("parent_task_id", gen.UnknownTask))
+		} else if err != nil {
+			return sqlcgen.Task{}, fmt.Errorf("load the parent task: %w", err)
+		}
+	}
 	row, err := q.InsertTask(ctx, sqlcgen.InsertTaskParams{
 		ProjectID: body.ProjectId, Title: body.Title, Description: description, Priority: priority,
 		State: engine.InitialState(actor.Creator(), requested, nil), EntryStepKey: body.EntryStepKey,
 		CreatedBy: actor.Creator(), CreatedByUserID: actor.UserID, AskLevel: askLevel, Branch: body.Branch,
-		TargetRelease: body.TargetRelease, WorkflowID: body.WorkflowId,
+		TargetRelease: body.TargetRelease, WorkflowID: body.WorkflowId, ParentTaskID: body.ParentTaskId,
 	})
 	if err != nil {
 		return sqlcgen.Task{}, fmt.Errorf("insert task: %w", err)

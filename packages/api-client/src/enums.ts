@@ -297,12 +297,24 @@ export const orchestratorKeys = listOf<Schemas['OrchestratorKey']>({
   step_settings: true,
   limits: true,
   confirm_action: true,
+  rules: true,
 })
 
 export const orchestratorAuthorityModes = listOf<Schemas['OrchestratorAuthorityMode']>({
   alone: true,
   ask: true,
   never: true,
+})
+
+export const orchestratorActionStates = listOf<Schemas['OrchestratorActionState']>({
+  pending: true,
+  done: true,
+  proposed: true,
+  refused: true,
+  failed: true,
+  dropped: true,
+  declined: true,
+  taken_back: true,
 })
 
 export const orchestratorEntryStates = listOf<Schemas['OrchestratorEntryState']>({
@@ -338,7 +350,6 @@ export const eventNames = [
   'workflow',
   'project',
   'initiative',
-  'message',
   'incoming',
   'orchestrator',
   // The server lost events for this client. Read everything again.

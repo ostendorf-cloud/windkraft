@@ -13,24 +13,30 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 )
 
-// PostMessage sends a message that windkraft sorts into a task or a chat.
-func (c *Client) PostMessage(ctx context.Context, body string) (gen.Message, error) {
-	var out gen.Message
-	err := c.do(ctx, http.MethodPost, "/messages", nil, gen.CreateMessage{Body: body}, &out)
+const messagesPath = "/orchestrator/messages"
+
+// PostMessage writes into the conversation.
+func (c *Client) PostMessage(ctx context.Context, body string) (gen.OrchestratorMessage, error) {
+	var out gen.OrchestratorMessage
+	err := c.do(ctx, http.MethodPost, messagesPath, nil, gen.OrchestratorMessageCreate{Body: body}, &out)
 	return out, err
 }
 
-// ListMessages returns at most limit messages of the signed-in person, newest first.
-func (c *Client) ListMessages(ctx context.Context, limit int) ([]gen.Message, error) {
-	var out []gen.Message
+// ListMessages returns at most limit messages of the conversation, newest
+// first. search narrows them to those with every word of it.
+func (c *Client) ListMessages(ctx context.Context, limit int, search string) ([]gen.OrchestratorMessage, error) {
+	var out []gen.OrchestratorMessage
 	cursor := ""
 	for len(out) < limit {
 		q := url.Values{"limit": {strconv.Itoa(min(limit-len(out), pageSize))}}
+		if search != "" {
+			q.Set("q", search)
+		}
 		if cursor != "" {
 			q.Set("cursor", cursor)
 		}
-		var page gen.MessageList
-		if err := c.do(ctx, http.MethodGet, "/messages", q, nil, &page); err != nil {
+		var page gen.OrchestratorMessageList
+		if err := c.do(ctx, http.MethodGet, messagesPath, q, nil, &page); err != nil {
 			return nil, err
 		}
 		out = append(out, page.Items...)
@@ -42,34 +48,74 @@ func (c *Client) ListMessages(ctx context.Context, limit int) ([]gen.Message, er
 	return out, nil
 }
 
-// GetMessage returns one message of the signed-in person by its ID.
-func (c *Client) GetMessage(ctx context.Context, id uuid.UUID) (gen.Message, error) {
-	var out gen.Message
-	err := c.do(ctx, http.MethodGet, "/messages/"+id.String(), nil, nil, &out)
+// GetMessage returns one message of the conversation with its whole text.
+func (c *Client) GetMessage(ctx context.Context, id uuid.UUID) (gen.OrchestratorMessage, error) {
+	var out gen.OrchestratorMessage
+	err := c.do(ctx, http.MethodGet, messagesPath+"/"+id.String(), nil, nil, &out)
 	return out, err
 }
 
-// Sorted reports whether the sorting of the message is over: it did something
-// with the message or it failed.
-func Sorted(m gen.Message) bool {
-	return m.State == gen.MessageStateSorted || m.State == gen.MessageStateFailed
+// ListOrchestratorRules returns the rules of the person for the orchestrator.
+func (c *Client) ListOrchestratorRules(ctx context.Context) ([]gen.OrchestratorRule, error) {
+	var out gen.OrchestratorRuleList
+	err := c.do(ctx, http.MethodGet, "/orchestrator/rules", nil, nil, &out)
+	return out.Items, err
 }
 
-// WhatHappened says in a few words what the sorting did with a message.
-func WhatHappened(m gen.Message) string {
-	switch {
-	case m.State == gen.MessageStateFailed && m.FailureDetail != nil:
-		return "sorting failed: " + *m.FailureDetail
-	case m.State == gen.MessageStateFailed:
-		return "sorting failed"
-	case m.State != gen.MessageStateSorted || m.Action == nil:
-		return "sorting"
-	case *m.Action == gen.MessageActionTask && m.TaskNumber != nil:
-		return "task #" + strconv.FormatInt(*m.TaskNumber, 10)
-	case *m.Action == gen.MessageActionChat && m.InitiativeNumber != nil:
-		return "new chat #" + strconv.FormatInt(*m.InitiativeNumber, 10)
-	case *m.Action == gen.MessageActionContinue && m.InitiativeNumber != nil:
-		return "added to chat #" + strconv.FormatInt(*m.InitiativeNumber, 10)
+// ListOrchestratorTurns returns at most limit turns, newest first.
+func (c *Client) ListOrchestratorTurns(ctx context.Context, limit int) ([]gen.OrchestratorTurn, error) {
+	var out []gen.OrchestratorTurn
+	cursor := ""
+	for len(out) < limit {
+		q := url.Values{"limit": {strconv.Itoa(min(limit-len(out), pageSize))}}
+		if cursor != "" {
+			q.Set("cursor", cursor)
+		}
+		var page gen.OrchestratorTurnList
+		if err := c.do(ctx, http.MethodGet, "/orchestrator/turns", q, nil, &page); err != nil {
+			return nil, err
+		}
+		out = append(out, page.Items...)
+		if page.NextCursor == nil || len(page.Items) == 0 {
+			break
+		}
+		cursor = *page.NextCursor
 	}
-	return string(m.State)
+	return out, nil
+}
+
+// TurnOver reports whether a turn does nothing any more.
+func TurnOver(t gen.OrchestratorTurn) bool {
+	return t.State == gen.TurnDone || t.State == gen.TurnFailed || t.State == gen.TurnDropped
+}
+
+// WhatCameOf says in a few words what came of a message.
+func WhatCameOf(m gen.OrchestratorMessage) string {
+	if len(m.Actions) == 0 && len(m.Questions) == 0 {
+		if m.Author == gen.AuthorPerson && m.TurnId == nil {
+			return "waiting"
+		}
+		return "-"
+	}
+	out := ""
+	add := func(s string) {
+		if out != "" {
+			out += ", "
+		}
+		out += s
+	}
+	for _, a := range m.Actions {
+		text := a.Operation
+		if a.Task != nil {
+			text += " #" + strconv.Itoa(a.Task.Number)
+		}
+		if a.State != gen.ActionDone {
+			text += " (" + string(a.State) + ")"
+		}
+		add(text)
+	}
+	for _, q := range m.Questions {
+		add(string(q.Kind) + " " + string(q.State))
+	}
+	return out
 }

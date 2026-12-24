@@ -6,7 +6,7 @@
 -- The ids are made by pg_temp.u(n): the same n gives the same id. The ranges are only for reading:
 --   users 1xx, projects 2xx (priority groups 25x), tasks 3xx, runners 4xx, sessions 5xx, runs 6xx, initiatives 7xx,
 --   human requests 8xx, checks 9xx, hosts 10xx, sources and incoming items 11xx,
---   messages 12xx, opinion rounds 13xx.
+--   messages 12xx, opinion rounds 13xx, turns and questions of the orchestrator 14xx.
 -- Logins have an underscore, which GitHub does not allow, so no real account can be one of them.
 -- Hosts use example.com and the documentation addresses of RFC 5737 and RFC 3849.
 -- Session recordings are files, not rows: the run pages show their empty state.
@@ -649,6 +649,48 @@ UPDATE messages m SET run_id = r.id FROM (VALUES
   (pg_temp.u(1202), pg_temp.u(630)), (pg_temp.u(1203), pg_temp.u(631)), (pg_temp.u(1204), pg_temp.u(632)),
   (pg_temp.u(1205), pg_temp.u(633)), (pg_temp.u(1206), pg_temp.u(634)), (pg_temp.u(1207), pg_temp.u(635))
 ) AS r (message_id, id) WHERE m.id = r.message_id;
+
+-- The conversation with the built-in orchestrator, which was on for a while ----------------------------------------------------
+
+INSERT INTO orchestrator_turns (id, stage, state, attempts, comment, failure_detail, brief_bytes, notes, created_at, updated_at) VALUES
+(pg_temp.u(1401), 'sort', 'done', 1, 'Filed the footer as a task and proposed a rule.', NULL, 4200,
+ '{"now": ["The footer is filed as a task."], "decided": [], "open": ["Who decides the plan of the rate limit."]}', pg_temp.ago(60*4), pg_temp.ago(60*4 - 2)),
+(pg_temp.u(1402), 'decide', 'done', 1, 'Asked how to go on with the plan.', NULL, 18400,
+ '{"now": ["Two tasks wait for a person."], "decided": ["Typos are filed without a question."], "open": ["The plan of the export waits for an answer."]}', pg_temp.ago(60*3), pg_temp.ago(60*3 - 4)),
+(pg_temp.u(1403), 'decide', 'failed', 2, NULL, 'The agent ended without a result file.', 12100, NULL, pg_temp.ago(60*2), pg_temp.ago(60*2 - 8));
+
+INSERT INTO orchestrator_messages (id, author, user_id, turn_id, body, created_at, updated_at) VALUES
+(pg_temp.u(1201), 'person', pg_temp.u(101), NULL, 'The footer shows the year 2025. Please fix it, and file small fixes like this without asking me.', pg_temp.ago(60*4 + 1), pg_temp.ago(60*4 + 1)),
+(pg_temp.u(1202), 'orchestrator', NULL, pg_temp.u(1401), 'I filed it as a task. Should small fixes always be filed without a question? I proposed that as a rule.', pg_temp.ago(60*4 - 2), pg_temp.ago(60*4 - 2)),
+(pg_temp.u(1203), 'orchestrator', NULL, pg_temp.u(1402), 'The plan of one task waits. Mach die Entscheidung: Straßennamen zuerst, oder die Öffnungszeiten?', pg_temp.ago(60*3 - 4), pg_temp.ago(60*3 - 4));
+
+INSERT INTO orchestrator_events (kind, message_id, dedupe, due_at, turn_id, state, created_at, updated_at) VALUES
+('message', pg_temp.u(1201), 'message:1201', pg_temp.ago(60*4 + 1), pg_temp.u(1401), 'done', pg_temp.ago(60*4 + 1), pg_temp.ago(60*4));
+
+INSERT INTO orchestrator_turn_actions (turn_id, position, message_id, action, state, detail, task_id, created_at, updated_at) VALUES
+(pg_temp.u(1401), 0, pg_temp.u(1201), '{"operation": "createTask", "reason": "Asked for in the message.", "body": {"title": "Fix the year in the footer"}}', 'done', NULL, pg_temp.u(304), pg_temp.ago(60*4), pg_temp.ago(60*4)),
+(pg_temp.u(1401), 1, pg_temp.u(1201), '{"operation": "createOrchestratorRule", "reason": "Asked for in the message.", "body": {"text": "File small fixes without a question."}}', 'proposed', NULL, NULL, pg_temp.ago(60*4), pg_temp.ago(60*4)),
+(pg_temp.u(1402), 0, NULL, '{"operation": "retryTask", "reason": "The run failed once."}', 'refused', 'Only a task that needs attention can be tried again.', pg_temp.u(304), pg_temp.ago(60*3), pg_temp.ago(60*3));
+
+INSERT INTO orchestrator_questions (id, message_id, kind, title, body, options, recommended, task_ids, commands, expected, state, created_at, updated_at) VALUES
+(pg_temp.u(1451), pg_temp.u(1203), 'question', 'Approve the plan of the task?', 'The plan changes one file and adds a test.',
+ '[{"label": "Approve the plan", "description": "The agent implements it."}, {"label": "Ask for a new plan", "description": "The agent plans again."}]', 0,
+ ARRAY[pg_temp.u(308)], '[]', '', 'open', pg_temp.ago(60*3 - 4), pg_temp.ago(60*3 - 4)),
+(pg_temp.u(1452), pg_temp.u(1203), 'card', 'Sign in the runner that lost its token', 'Run these on the host of the runner, then answer here.',
+ '[]', NULL, '{}', '["sudo systemctl stop windkraft-runner@example-runner-with-a-long-name-that-has-no-break.service", "claude login"]', 'The page of the runner shows it as signed in.', 'open', pg_temp.ago(60*3 - 4), pg_temp.ago(60*3 - 4));
+
+INSERT INTO orchestrator_question_effects (question_id, option_index, task_id, request_id, response) VALUES
+(pg_temp.u(1451), 0, pg_temp.u(308), pg_temp.u(801), '{"outcome": "approve"}');
+
+INSERT INTO orchestrator_rules (text, project_id, enabled, created_at, updated_at) VALUES
+('Never start a run of a public project after 22:00.', NULL, true, pg_temp.ago(60*24*3), pg_temp.ago(60*24*3)),
+('Regeln dürfen lang sein: Änderungen an der Überschrift und den Öffnungszeiten immer als eigene Aufgabe anlegen.', pg_temp.u(201), false, pg_temp.ago(60*24*2), pg_temp.ago(60*24*2));
+
+INSERT INTO orchestrator_times (at, note, turn_id) VALUES
+(pg_temp.ahead(60*20), 'Look at the release again.', pg_temp.u(1402));
+
+INSERT INTO orchestrator_release_marks (project_id, release, open_tasks, noted) VALUES
+(pg_temp.u(201), '1.2.0', '', true);
 
 -- Several models give their view on a task --------------------------------------------------------------------------------
 

@@ -175,6 +175,42 @@ test.describe('orchestrator', () => {
     await expect(page.getByText('Orchestrator saved').first()).toBeVisible()
   })
 
+  test('with the orchestrator off the start page creates a task in the picked project', async ({ page }) => {
+    const project = unique('chat-off')
+    const title = unique('Fix the export')
+    await createProject(page, project)
+
+    await page.goto('/en-US')
+    await page.getByRole('textbox', { name: 'What should happen?' }).fill(`${title}\nIt drops the last row.`)
+    await page.getByLabel('Project', { exact: true }).selectOption({ label: project })
+    await page.getByRole('button', { name: 'Create task' }).first().click()
+    await expect(page.getByText(/Task \d+ created/)).toBeVisible()
+    await page.goto('/en-US/tasks')
+    await expect(page.getByRole('link', { name: new RegExp(title) }).first()).toBeVisible()
+  })
+
+  // The stack has no runner, so no turn runs here: the answer of a turn is tested with the fake agent
+  // in `internal/e2e`.
+  test('built in, a message is kept in the conversation and the page waits', async ({ page }) => {
+    const text = unique('The login page shows a typo')
+    await page.goto('/en-US/settings')
+    await page.getByLabel('Mode', { exact: true }).selectOption('built-in')
+    await expect(page.getByText('Orchestrator saved').first()).toBeVisible()
+
+    await page.goto('/en-US/chat')
+    await page.getByRole('textbox', { name: 'What should happen?' }).fill(text)
+    await page.getByRole('button', { name: 'Send', exact: true }).click()
+    await expect(page.getByRole('article').filter({ hasText: text })).toBeVisible()
+    await page.reload()
+    await expect(page.getByRole('article').filter({ hasText: text })).toBeVisible()
+    await expect(page.getByTestId('chat-state')).toContainText('The orchestrator waits.')
+
+    // The other tests find the orchestrator as they expect it: off.
+    await page.goto('/en-US/settings')
+    await page.getByLabel('Mode', { exact: true }).selectOption('off')
+    await expect(page.getByText('Orchestrator saved').first()).toBeVisible()
+  })
+
   test('a level the session sets with its token shows in the inbox', async ({ page }) => {
     const project = unique('levels')
     const title = unique('Approve the export plan')

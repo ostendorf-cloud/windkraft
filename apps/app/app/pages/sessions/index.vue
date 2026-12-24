@@ -120,11 +120,13 @@ function runState(session: Session): string {
             </UiItemMedia>
             <UiItemContent class="min-w-0">
               <UiItemTitle class="w-full min-w-0 items-start">
-                <span v-if="!session.message_id" class="shrink-0 tabular-nums text-muted-foreground"
+                <span v-if="!sessionOwnerKey(session)" class="shrink-0 tabular-nums text-muted-foreground"
                   >#{{ session.task_number ?? session.initiative_number }}</span
                 >
                 <span class="min-w-0 wrap-anywhere">{{
-                  session.message_id ? t('session.sorting') : (session.task_title ?? session.step_name)
+                  sessionOwnerKey(session)
+                    ? t(sessionOwnerKey(session)!)
+                    : (session.task_title ?? session.step_name)
                 }}</span>
               </UiItemTitle>
               <UiItemDescription class="line-clamp-none wrap-anywhere">

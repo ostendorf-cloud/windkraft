@@ -461,22 +461,6 @@ func (unimplemented) CancelInitiative(context.Context, gen.CancelInitiativeReque
 	return nil, ErrNotImplemented
 }
 
-func (unimplemented) PostMessage(context.Context, gen.PostMessageRequestObject) (gen.PostMessageResponseObject, error) {
-	return nil, ErrNotImplemented
-}
-
-func (unimplemented) ListMessages(context.Context, gen.ListMessagesRequestObject) (gen.ListMessagesResponseObject, error) {
-	return nil, ErrNotImplemented
-}
-
-func (unimplemented) GetMessage(context.Context, gen.GetMessageRequestObject) (gen.GetMessageResponseObject, error) {
-	return nil, ErrNotImplemented
-}
-
-func (unimplemented) RetryMessage(context.Context, gen.RetryMessageRequestObject) (gen.RetryMessageResponseObject, error) {
-	return nil, ErrNotImplemented
-}
-
 func (unimplemented) GetMyNotifications(context.Context, gen.GetMyNotificationsRequestObject) (gen.GetMyNotificationsResponseObject, error) {
 	return nil, ErrNotImplemented
 }
@@ -622,5 +606,45 @@ func (unimplemented) DeleteOrchestratorToken(context.Context, gen.DeleteOrchestr
 }
 
 func (unimplemented) ListOrchestratorLog(context.Context, gen.ListOrchestratorLogRequestObject) (gen.ListOrchestratorLogResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) ListOrchestratorMessages(context.Context, gen.ListOrchestratorMessagesRequestObject) (gen.ListOrchestratorMessagesResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) PostOrchestratorMessage(context.Context, gen.PostOrchestratorMessageRequestObject) (gen.PostOrchestratorMessageResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) GetOrchestratorMessage(context.Context, gen.GetOrchestratorMessageRequestObject) (gen.GetOrchestratorMessageResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) AnswerOrchestratorQuestion(context.Context, gen.AnswerOrchestratorQuestionRequestObject) (gen.AnswerOrchestratorQuestionResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) ListOrchestratorTurns(context.Context, gen.ListOrchestratorTurnsRequestObject) (gen.ListOrchestratorTurnsResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) RetryOrchestratorTurn(context.Context, gen.RetryOrchestratorTurnRequestObject) (gen.RetryOrchestratorTurnResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) ListOrchestratorRules(context.Context, gen.ListOrchestratorRulesRequestObject) (gen.ListOrchestratorRulesResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) CreateOrchestratorRule(context.Context, gen.CreateOrchestratorRuleRequestObject) (gen.CreateOrchestratorRuleResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) UpdateOrchestratorRule(context.Context, gen.UpdateOrchestratorRuleRequestObject) (gen.UpdateOrchestratorRuleResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) DeleteOrchestratorRule(context.Context, gen.DeleteOrchestratorRuleRequestObject) (gen.DeleteOrchestratorRuleResponseObject, error) {
 	return nil, ErrNotImplemented
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/auth"
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/page"
@@ -124,17 +125,19 @@ type sessionRow struct {
 	InitiativeNumber *int64
 	MessageID        *uuid.UUID
 	OpinionRoundID   *uuid.UUID
-	StepKey          string
-	StepName         string
-	RunnerID         uuid.UUID
-	RunnerName       string
-	Account          string
-	AgentType        string
-	Model            string
-	Thinking         string
-	Ended            bool
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
+	// OrchestratorTurnID is set for a turn of the orchestrator.
+	OrchestratorTurnID *uuid.UUID
+	StepKey            string
+	StepName           string
+	RunnerID           uuid.UUID
+	RunnerName         string
+	Account            string
+	AgentType          string
+	Model              string
+	Thinking           string
+	Ended              bool
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
 }
 
 func sessionToAPI(s sessionRow, runs []gen.Run, projects []gen.SessionProject) gen.Session {
@@ -146,7 +149,7 @@ func sessionToAPI(s sessionRow, runs []gen.Run, projects []gen.SessionProject) g
 	}
 	return gen.Session{
 		Id: s.ID, TaskId: s.TaskID, TaskNumber: intOf(s.TaskNumber), TaskTitle: s.TaskTitle,
-		InitiativeId: s.InitiativeID, InitiativeNumber: intOf(s.InitiativeNumber), MessageId: s.MessageID, OpinionRoundId: s.OpinionRoundID, Projects: projects,
+		InitiativeId: s.InitiativeID, InitiativeNumber: intOf(s.InitiativeNumber), MessageId: s.MessageID, OpinionRoundId: s.OpinionRoundID, OrchestratorTurnId: s.OrchestratorTurnID, Projects: projects,
 		StepKey: s.StepKey, StepName: s.StepName, RunnerId: s.RunnerID, RunnerName: s.RunnerName, Account: s.Account,
 		AgentType: gen.AgentType(s.AgentType), Model: s.Model, Thinking: s.Thinking, Runs: runs, Ended: s.Ended,
 		CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt,
@@ -316,6 +319,16 @@ func (h *Handlers) StopRun(ctx context.Context, req gen.StopRunRequestObject) (g
 
 // GetRunRecording returns the stored terminal bytes of a run from an offset.
 func (h *Handlers) GetRunRecording(ctx context.Context, req gen.GetRunRecordingRequestObject) (gen.GetRunRecordingResponseObject, error) {
+	// What a turn read of the conversation stays between it and the people.
+	if auth.IsOrchestrator(ctx) {
+		turn, err := h.ofATurn(ctx, req.RunId)
+		if err != nil {
+			return nil, err
+		}
+		if turn {
+			return nil, problem.ErrForbidden
+		}
+	}
 	if h.store == nil {
 		return nil, problem.ErrNotImplemented
 	}
@@ -342,6 +355,19 @@ func (h *Handlers) GetRunRecording(ctx context.Context, req gen.GetRunRecordingR
 		return nil, fmt.Errorf("open recording: %w", err)
 	}
 	return recordingResponse{body: body, length: n, size: total}, nil
+}
+
+// ofATurn reports whether a run is one of a turn of the orchestrator.
+func (h *Handlers) ofATurn(ctx context.Context, id uuid.UUID) (bool, error) {
+	run, err := h.getRun(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	session, err := h.q.GetSessionWithTask(ctx, run.SessionId)
+	if err != nil {
+		return false, fmt.Errorf("read the session of the run: %w", err)
+	}
+	return session.OrchestratorTurnID != nil, nil
 }
 
 // downloadWindow is how long a client may take to read one chunk of a

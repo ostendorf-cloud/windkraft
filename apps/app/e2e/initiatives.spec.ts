@@ -18,7 +18,7 @@ async function sent(request: import('@playwright/test').APIRequestContext) {
 test.describe('initiatives', () => {
   test('the list shows the initiatives and filters by state', async ({ page }) => {
     await page.goto('/en-US/initiatives')
-    await expect(page.getByRole('heading', { name: 'Chats', level: 1 })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Earlier chats', level: 1 })).toBeVisible()
     await expect(page.getByRole('link', { name: /Pay by invoice/ })).toBeVisible()
     await expect(page.getByRole('link', { name: /Export orders/ })).toBeVisible()
     await page.getByLabel('State').selectOption('building')

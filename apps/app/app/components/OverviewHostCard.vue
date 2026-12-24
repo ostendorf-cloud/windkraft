@@ -10,11 +10,12 @@ const props = defineProps<{
   compact: boolean
 }>()
 
-// The sorting of a message has no page of its own: its link is the session.
+// The sorting of a message and a turn of the orchestrator have no page: their link is the session.
 const runPath: Record<LiveRun['kind'], string> = {
   task: 'tasks',
   initiative: 'initiatives',
   sort: 'sessions',
+  orchestrator: 'sessions',
 }
 
 const { t, locale } = useI18n()
@@ -120,7 +121,11 @@ const used = computed(() => props.runner.capacity.filter((item) => item.slots > 
                       >#{{ run.number }}</span
                     >
                     <span class="min-w-0 wrap-anywhere">{{
-                      run.kind === 'sort' ? t('overview.hosts.sorting') : run.title
+                      run.kind === 'sort'
+                        ? t('overview.hosts.sorting')
+                        : run.kind === 'orchestrator'
+                          ? t('orchestrator.name')
+                          : run.title
                     }}</span>
                   </UiItemTitle>
                   <UiItemDescription class="line-clamp-none wrap-anywhere">

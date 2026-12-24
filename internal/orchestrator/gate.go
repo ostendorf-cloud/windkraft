@@ -64,10 +64,14 @@ type Action struct {
 	TaskID     *uuid.UUID
 	WorkflowID *uuid.UUID
 	RunID      *uuid.UUID
+	RuleID     *uuid.UUID
 	Body       any
 	Reason     string
 	// Source is how the orchestrator reached the server.
 	Source gen.OrchestratorLogEntrySource
+	// StoredID is the stored action of a turn. Perform updates it in the
+	// transaction of the log and skips one that is not pending any more.
+	StoredID *uuid.UUID
 }
 
 // Result is what an action answers: the status and body of the operation when
@@ -145,6 +149,11 @@ func (g *Gate) Perform(ctx context.Context, a Action) (Result, error) {
 		if err := checkMode(ctx, q, a.Source); err != nil {
 			return err
 		}
+		// Before the plan: an action that was performed already may not fit its
+		// target any more.
+		if err := lockStored(ctx, q, a); err != nil {
+			return err
+		}
 		p, err := g.plan(ctx, tx, a)
 		if err != nil {
 			return err
@@ -168,7 +177,7 @@ func (g *Gate) Perform(ctx context.Context, a Action) (Result, error) {
 				return err
 			}
 			res = Result{Status: http.StatusAccepted, Body: got, EntryID: id}
-			return nil
+			return settleStored(ctx, tx, a, gen.ActionProposed, "", &id, p.taskID)
 		case gen.AuthorityAlone:
 		}
 		done, err := p.perform(ctx, tx, engine.Orchestrator())
@@ -185,12 +194,18 @@ func (g *Gate) Perform(ctx context.Context, a Action) (Result, error) {
 		}
 		after = done
 		res = Result{Status: done.status, Body: done.body, EntryID: id}
-		return nil
+		return settleStored(ctx, tx, a, gen.ActionDone, "", &id, e.taskID)
 	})
 	if errors.Is(err, errRefused) {
 		if err := g.svc.Do(ctx, func(tx *engine.Tx) error {
-			_, err := write(ctx, tx, *refused)
-			return err
+			if err := lockStored(ctx, tx.Queries(), a); err != nil {
+				return err
+			}
+			id, err := write(ctx, tx, *refused)
+			if err != nil {
+				return err
+			}
+			return settleStored(ctx, tx, a, gen.ActionRefused, errNever.Detail, &id, refused.taskID)
 		}); err != nil {
 			return Result{}, err
 		}
@@ -210,6 +225,39 @@ func (g *Gate) Perform(ctx context.Context, a Action) (Result, error) {
 		}
 	}
 	return res, nil
+}
+
+// errSettled says that a stored action was performed or dropped already.
+var errSettled = errors.New("the stored action is not pending")
+
+// lockStored locks the stored action of a turn, so no action happens twice.
+func lockStored(ctx context.Context, q *sqlcgen.Queries, a Action) error {
+	if a.StoredID == nil {
+		return nil
+	}
+	_, err := q.LockPendingAction(ctx, *a.StoredID)
+	if db.IsNoRows(err) {
+		return errSettled
+	}
+	if err != nil {
+		return fmt.Errorf("lock the stored action: %w", err)
+	}
+	return nil
+}
+
+// settleStored stores what came of the stored action of a turn.
+func settleStored(ctx context.Context, tx *engine.Tx, a Action, state gen.OrchestratorActionState, detail string, entry, taskID *uuid.UUID) error {
+	if a.StoredID == nil {
+		return nil
+	}
+	p := sqlcgen.SetTurnActionStateParams{ID: *a.StoredID, State: string(state), EntryID: entry, TaskID: taskID}
+	if detail != "" {
+		p.Detail = &detail
+	}
+	if err := tx.Queries().SetTurnActionState(ctx, p); err != nil {
+		return fmt.Errorf("store the outcome of the action: %w", err)
+	}
+	return nil
 }
 
 // send sends the frame of a committed action. When that fails, the entry says
@@ -280,7 +328,11 @@ func jsonOf(v any) ([]byte, error) {
 // dedupe identifies a proposal: the operation, its target and its request.
 func dedupe(a Action, request []byte) []byte {
 	h := sha256.New()
-	for _, part := range []string{a.Operation, idText(a.TaskID), idText(a.WorkflowID), idText(a.RunID), string(request)} {
+	parts := []string{a.Operation, idText(a.TaskID), idText(a.WorkflowID), idText(a.RunID), string(request)}
+	if a.RuleID != nil {
+		parts = append(parts, a.RuleID.String())
+	}
+	for _, part := range parts {
 		h.Write([]byte(part))
 		h.Write([]byte{0})
 	}
@@ -320,7 +372,7 @@ func write(ctx context.Context, tx *engine.Tx, e entry) (uuid.UUID, error) {
 		Source: string(e.action.Source), Key: string(e.plan.key), Operation: e.action.Operation,
 		TaskID: e.taskID, WorkflowID: e.action.WorkflowID, RunID: e.action.RunID,
 		Request: request, Dedupe: dedupe(e.action, request), Before: before, Result: result,
-		Reason: e.action.Reason, State: string(e.state), Detail: e.detail,
+		Reason: e.action.Reason, State: string(e.state), Detail: e.detail, RuleID: e.action.RuleID,
 	}
 	id, err := tx.Queries().InsertOrchestratorEntry(ctx, p)
 	if db.IsNoRows(err) {
@@ -403,7 +455,11 @@ func (g *Gate) Accept(ctx context.Context, id, person uuid.UUID) (gen.Orchestrat
 		publishProposals(tx, id, l.TaskID)
 		if err := setState(ctx, tx, sqlcgen.SetOrchestratorEntryStateParams{
 			ID: id, State: string(gen.EntryDone), Before: before, Result: result, TaskID: done.taskID, DecidedBy: &person,
+			RuleID: done.ruleID,
 		}); err != nil {
+			return err
+		}
+		if err := wakeDecided(ctx, tx, id, l.TaskID, "A person accepted the proposal of "+l.Operation+"."); err != nil {
 			return err
 		}
 		out, err = g.read(ctx, q, id)
@@ -451,10 +507,24 @@ func (g *Gate) Decline(ctx context.Context, id, person uuid.UUID, comment *strin
 		}); err != nil {
 			return err
 		}
+		detail := "A person declined the proposal of " + l.Operation + "."
+		if comment != nil {
+			detail += " Comment: " + *comment
+		}
+		if err := wakeDecided(ctx, tx, id, l.TaskID, detail); err != nil {
+			return err
+		}
 		out, err = g.read(ctx, tx.Queries(), id)
 		return err
 	})
 	return out, err
+}
+
+// wakeDecided wakes a turn about what a person decided on an entry.
+func wakeDecided(ctx context.Context, tx *engine.Tx, entry uuid.UUID, taskID *uuid.UUID, detail string) error {
+	return tx.WakeOrchestrator(ctx, engine.WakeEvent{
+		Kind: engine.WakePersonDecided, EntryID: &entry, TaskID: taskID, Detail: detail,
+	})
 }
 
 // lockEntry locks an entry and returns it, so two people cannot decide on it.
@@ -485,7 +555,7 @@ func lockProposal(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (sqlcge
 // stored rebuilds the action of an entry.
 func stored(l sqlcgen.OrchestratorLog) (Action, error) {
 	a := Action{
-		Operation: l.Operation, TaskID: l.TaskID, WorkflowID: l.WorkflowID, RunID: l.RunID, Reason: l.Reason,
+		Operation: l.Operation, TaskID: l.TaskID, WorkflowID: l.WorkflowID, RunID: l.RunID, RuleID: l.RuleID, Reason: l.Reason,
 		Source: gen.OrchestratorLogEntrySource(l.Source),
 	}
 	op, ok := operations[l.Operation]
