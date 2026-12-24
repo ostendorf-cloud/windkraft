@@ -1,8 +1,8 @@
 -- SPDX-License-Identifier: Elastic-2.0
 
 -- name: InsertOpinionRound :one
-INSERT INTO opinion_rounds (task_id, requested_by_user_id, subject)
-VALUES (@task_id, @requested_by_user_id, @subject)
+INSERT INTO opinion_rounds (task_id, requested_by_user_id, by_orchestrator, subject)
+VALUES (@task_id, sqlc.narg('requested_by_user_id'), @by_orchestrator, @subject)
 RETURNING id;
 
 -- name: HasRunningOpinionRound :one
@@ -18,7 +18,7 @@ SELECT * FROM opinion_rounds WHERE id = @id FOR UPDATE;
 -- name: ListOpinionRoundsOfTask :many
 SELECT sqlc.embed(o), u.github_login, u.name, u.avatar_url
 FROM opinion_rounds o
-JOIN users u ON u.id = o.requested_by_user_id
+LEFT JOIN users u ON u.id = o.requested_by_user_id
 WHERE o.task_id = @task_id AND (NOT @has_cursor::bool OR o.id < @after_id::uuid)
 ORDER BY o.id DESC
 LIMIT @page_size::int;
@@ -36,6 +36,13 @@ UPDATE opinion_rounds SET recommendation = @recommendation::text, decision = @de
 UPDATE opinion_rounds
 SET state = @state, failure_detail = @failure_detail, finished_at = now(), updated_at = now()
 WHERE id = @id;
+
+-- name: ListOpinionJobsForUpdate :many
+SELECT * FROM opinion_jobs WHERE round_id = @round_id ORDER BY kind, number FOR UPDATE;
+
+-- name: CancelOpinionJobs :exec
+UPDATE opinion_jobs SET state = 'canceled', updated_at = now()
+WHERE round_id = @round_id AND state IN ('pending', 'running');
 
 -- name: InsertOpinionJob :exec
 INSERT INTO opinion_jobs (round_id, kind, number, choice, waiting_since)

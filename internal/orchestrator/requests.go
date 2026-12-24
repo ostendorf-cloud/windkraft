@@ -69,6 +69,8 @@ func actionOf(request any) (Action, bool) {
 		return Action{Operation: opStopRun, RunID: &r.RunId}, true
 	case gen.ReplaceWorkflowRequestObject:
 		return Action{Operation: opReplaceWorkflow, WorkflowID: &r.WorkflowId, Body: deref(r.Body)}, true
+	case gen.RequestTaskOpinionsRequestObject:
+		return Action{Operation: opRequestOpinions, TaskID: &r.TaskId, Body: deref(r.Body)}, true
 	case gen.ReplaceBudgetsRequestObject:
 		return Action{Operation: opReplaceBudgets, Body: deref(r.Body)}, true
 	}

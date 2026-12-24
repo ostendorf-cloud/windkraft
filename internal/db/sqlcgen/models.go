@@ -401,7 +401,7 @@ type OpinionJob struct {
 type OpinionRound struct {
 	ID                uuid.UUID
 	TaskID            uuid.UUID
-	RequestedByUserID uuid.UUID
+	RequestedByUserID *uuid.UUID
 	State             string
 	Stage             string
 	Subject           string
@@ -413,6 +413,7 @@ type OpinionRound struct {
 	FinishedAt        *time.Time
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
+	ByOrchestrator    bool
 }
 
 type Orchestrator struct {

@@ -39,6 +39,7 @@ var orchestratorReadRoutes = func() map[string]bool {
 		"/tasks/{task_id}/usage", "/usage", "/usage/series", "/budgets", "/provider-accounts", "/run-blockers",
 		"/inbox/done", "/runs/{run_id}/recording", "/runs/activity", "/runs/endings", "/activity/today",
 		"/activity/tasks", "/activity/resources", "/activity/reading", "/orchestrator", "/orchestrator/log",
+		"/tasks/{task_id}/opinions",
 	} {
 		out["GET "+apiBasePath+path] = true
 	}
@@ -53,6 +54,7 @@ var orchestratorWriteRoutes = map[string]bool{
 	"POST " + apiBasePath + "/tasks":                        true,
 	"PATCH " + apiBasePath + "/tasks/{task_id}":             true,
 	"POST " + apiBasePath + "/tasks/{task_id}/comments":     true,
+	"POST " + apiBasePath + "/tasks/{task_id}/opinions":     true,
 	"POST " + apiBasePath + "/tasks/target-release":         true,
 	"POST " + apiBasePath + "/tasks/{task_id}/respond":      true,
 	"POST " + apiBasePath + "/tasks/{task_id}/pass-on":      true,

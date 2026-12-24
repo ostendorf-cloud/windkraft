@@ -32,6 +32,7 @@ const round = (more: Partial<Round> = {}): Round => ({
   state: 'done',
   stage: 'recommendation',
   requested_by: { id: taskId(900), github_login: 'octocat', name: 'Mona Lisa', avatar_url: '' },
+  by_orchestrator: false,
   opinions: [
     opinion(1, { reaction_run: { state: 'running', left_out: null, detail: null } }),
     opinion(2, { reaction_run: { state: 'left_out', left_out: 'stopped', detail: null } }),
@@ -155,6 +156,26 @@ test('a summary that waited for a paused runner names the pause in both language
   await expect(section).toContainText('The runner that could run it is paused.')
   await page.goto(`/de-DE/tasks/${taskId(1)}`)
   await expect(section).toContainText('Der Runner, der es ausführen könnte, ist pausiert.')
+})
+
+test('a canceled round of the orchestrator says who asked, in both languages', async ({ page }) => {
+  await answer(page, [
+    round({
+      state: 'canceled',
+      stage: 'opinions',
+      requested_by: null,
+      by_orchestrator: true,
+      opinions: [opinion(1, { state: 'canceled', text: null }), opinion(2)],
+    }),
+  ])
+  await page.goto(`/en-US/tasks/${taskId(1)}`)
+  const section = page.getByTestId('task-opinions')
+  await expect(section.getByRole('status')).toContainText('Canceled')
+  await expect(section.getByRole('status')).toContainText('asked by the orchestrator on')
+  await expect(section.getByTestId('opinion-models')).toContainText('Canceled')
+  await page.goto(`/de-DE/tasks/${taskId(1)}`)
+  await expect(section.getByRole('status')).toContainText('Abgebrochen')
+  await expect(section.getByRole('status')).toContainText('gefragt vom Orchestrator am')
 })
 
 test('long model names stay inside their rows at phone width, in German and dark', async ({ page }) => {

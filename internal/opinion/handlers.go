@@ -75,48 +75,69 @@ func (h *Handlers) RequestTaskOpinions(ctx context.Context, req gen.RequestTaskO
 		if err := q.LockProviderAccounts(ctx); err != nil {
 			return fmt.Errorf("lock provider accounts: %w", err)
 		}
-		var models []gen.RunChoice
-		if req.Body != nil && req.Body.Models != nil {
-			models = *req.Body.Models
-			fields, err := settings.ValidateModels(ctx, q, "models", models)
-			if err != nil {
-				return err
-			}
-			if len(fields) > 0 {
-				return problem.Invalid(fields...)
-			}
-		} else {
-			current, err := q.GetSettings(ctx)
-			if err != nil {
-				return fmt.Errorf("read settings: %w", err)
-			}
-			if models, err = settings.OpinionRuns(current.OpinionRuns); err != nil {
-				return err
-			}
-			if len(models) == 0 {
-				return problem.Invalid(problem.Field("models", gen.Required))
-			}
+		var named *[]gen.RunChoice
+		if req.Body != nil {
+			named = req.Body.Models
 		}
-		var err error
-		roundID, err = h.engine.StartOpinionRound(ctx, tx, req.TaskId, models, user.ID)
+		models, err := Models(ctx, q, named)
+		if err != nil {
+			return err
+		}
+		roundID, err = h.engine.StartOpinionRound(ctx, tx, req.TaskId, models, engine.Person(&user.ID))
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
-	q := sqlcgen.New(h.pool)
-	rows, err := q.ListOpinionRoundsOfTask(ctx, sqlcgen.ListOpinionRoundsOfTaskParams{TaskID: req.TaskId, PageSize: 1})
-	if err != nil {
-		return nil, fmt.Errorf("load round: %w", err)
-	}
-	items, err := convert(ctx, q, rows)
+	round, err := Newest(ctx, sqlcgen.New(h.pool), req.TaskId, roundID)
 	if err != nil {
 		return nil, err
 	}
-	if len(items) == 0 || items[0].Id != roundID {
-		return nil, fmt.Errorf("the new round %s is not the newest of the task", roundID)
+	return gen.RequestTaskOpinions201JSONResponse(round), nil
+}
+
+// Models returns the models of a new round: the named ones once they are
+// checked, else those of the setting opinion_runs. The caller holds the lock of
+// the provider accounts.
+func Models(ctx context.Context, q *sqlcgen.Queries, named *[]gen.RunChoice) ([]gen.RunChoice, error) {
+	if named != nil {
+		fields, err := settings.ValidateModels(ctx, q, "models", *named)
+		if err != nil {
+			return nil, err
+		}
+		if len(fields) > 0 {
+			return nil, problem.Invalid(fields...)
+		}
+		return *named, nil
 	}
-	return gen.RequestTaskOpinions201JSONResponse(items[0]), nil
+	current, err := q.GetSettings(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read settings: %w", err)
+	}
+	models, err := settings.OpinionRuns(current.OpinionRuns)
+	if err != nil {
+		return nil, err
+	}
+	if len(models) == 0 {
+		return nil, problem.Invalid(problem.Field("models", gen.Required))
+	}
+	return models, nil
+}
+
+// Newest returns the newest round of a task, which must be roundID.
+func Newest(ctx context.Context, q *sqlcgen.Queries, taskID, roundID uuid.UUID) (gen.OpinionRound, error) {
+	rows, err := q.ListOpinionRoundsOfTask(ctx, sqlcgen.ListOpinionRoundsOfTaskParams{TaskID: taskID, PageSize: 1})
+	if err != nil {
+		return gen.OpinionRound{}, fmt.Errorf("load round: %w", err)
+	}
+	items, err := convert(ctx, q, rows)
+	if err != nil {
+		return gen.OpinionRound{}, err
+	}
+	if len(items) == 0 || items[0].Id != roundID {
+		return gen.OpinionRound{}, fmt.Errorf("the new round %s is not the newest of the task", roundID)
+	}
+	return items[0], nil
 }
 
 // cost is what runs cost. It stays unknown until one of them reports a cost.
@@ -177,7 +198,7 @@ func convertRound(r sqlcgen.ListOpinionRoundsOfTaskRow, jobs []sqlcgen.ListOpini
 	o := r.OpinionRound
 	out := gen.OpinionRound{
 		Id: o.ID, TaskId: o.TaskID, State: gen.OpinionRoundState(o.State), Stage: gen.OpinionStage(o.Stage),
-		RequestedBy:    gen.User{Id: o.RequestedByUserID, GithubLogin: r.GithubLogin, Name: r.Name, AvatarUrl: r.AvatarUrl},
+		RequestedBy: requester(r), ByOrchestrator: o.ByOrchestrator,
 		Recommendation: o.Recommendation, Decision: o.Decision, FailureDetail: o.FailureDetail,
 		CreatedAt: o.CreatedAt, FinishedAt: o.FinishedAt,
 		Opinions: []gen.Opinion{}, SummaryRuns: []gen.OpinionStrongRun{},
@@ -231,6 +252,19 @@ func convertRound(r sqlcgen.ListOpinionRoundsOfTaskRow, jobs []sqlcgen.ListOpini
 	}
 	out.CostUsd = total.usd()
 	return out, nil
+}
+
+// requester is the person who asked for a round. Nil without one.
+func requester(r sqlcgen.ListOpinionRoundsOfTaskRow) *gen.User {
+	id := r.OpinionRound.RequestedByUserID
+	if id == nil || r.GithubLogin == nil {
+		return nil
+	}
+	u := &gen.User{Id: *id, GithubLogin: *r.GithubLogin, Name: r.Name}
+	if r.AvatarUrl != nil {
+		u.AvatarUrl = *r.AvatarUrl
+	}
+	return u
 }
 
 func convertOpinion(row sqlcgen.ListOpinionJobsOfRoundsRow, reactions map[int32]sqlcgen.ListOpinionJobsOfRoundsRow, costs map[uuid.UUID]cost) (gen.Opinion, error) {

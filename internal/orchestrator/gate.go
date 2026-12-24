@@ -297,7 +297,11 @@ func idText(id *uuid.UUID) string {
 // write stores an entry and announces it. The same open proposal again returns
 // the existing entry.
 func write(ctx context.Context, tx *engine.Tx, e entry) (uuid.UUID, error) {
-	request, err := jsonOf(e.action.Body)
+	body := e.action.Body
+	if e.plan.request != nil {
+		body = e.plan.request
+	}
+	request, err := jsonOf(body)
 	if err != nil {
 		return uuid.Nil, err
 	}
@@ -352,6 +356,9 @@ func (g *Gate) Accept(ctx context.Context, id, person uuid.UUID) (gen.Orchestrat
 	var send func(context.Context) error
 	err := g.svc.Do(ctx, func(tx *engine.Tx) error {
 		q := tx.Queries()
+		if err := lockForAccept(ctx, q, id); err != nil {
+			return err
+		}
 		l, err := lockProposal(ctx, q, id)
 		if err != nil {
 			return err
@@ -411,6 +418,23 @@ func (g *Gate) Accept(ctx context.Context, id, person uuid.UUID) (gen.Orchestrat
 		}
 	}
 	return out, nil
+}
+
+// lockForAccept takes what must be held before the entry is locked. A rename
+// of an account changes open proposals of a round: it holds the lock of the
+// accounts before their rows, so it comes first here too.
+func lockForAccept(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) error {
+	row, err := q.GetOrchestratorEntry(ctx, id)
+	if db.IsNoRows(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read the log entry: %w", err)
+	}
+	if row.OrchestratorLog.Operation != opRequestOpinions {
+		return nil
+	}
+	return lockAccounts(ctx, q)
 }
 
 // Decline closes a proposal without performing it.

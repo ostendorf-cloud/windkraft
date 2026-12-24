@@ -20,7 +20,7 @@ func TestPrintRound(t *testing.T) {
 	var out bytes.Buffer
 	a := &app{stdout: &out}
 	a.printOpinionRound(gen.OpinionRound{
-		State: gen.OpinionRoundStateDone, RequestedBy: gen.User{GithubLogin: "octocat"}, CostUsd: &cost,
+		State: gen.OpinionRoundStateDone, RequestedBy: &gen.User{GithubLogin: "octocat"}, CostUsd: &cost,
 		Disputed: []gen.OpinionDisputedPoint{{Statement: "A default.", Positions: []gen.OpinionPosition{{Number: 1, Position: "No.", Reaction: &reaction, Reason: &why}}}},
 		Agreed:   []string{"Do it."},
 		Opinions: []gen.Opinion{
@@ -54,5 +54,15 @@ func TestModelCount(t *testing.T) {
 		if err := checkModelCount(n); (err == nil) != ok {
 			t.Errorf("checkModelCount(%d) = %v", n, err)
 		}
+	}
+}
+
+// A round of the orchestrator names it in place of a person.
+func TestPrintRoundOfTheOrchestrator(t *testing.T) {
+	t.Parallel()
+	var out bytes.Buffer
+	(&app{stdout: &out}).printOpinionRound(gen.OpinionRound{State: gen.OpinionRoundStateCanceled, ByOrchestrator: true})
+	if got := out.String(); !strings.Contains(got, "by the orchestrator: canceled") {
+		t.Errorf("output:\n%s", got)
 	}
 }

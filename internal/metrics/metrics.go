@@ -88,7 +88,7 @@ func NewDomain(logger *slog.Logger) *Domain {
 		}, []string{"action"}),
 		opinionRounds: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "windkraft_opinion_rounds_finished_total",
-			Help: "Rounds of opinions that ended, by state: done or failed. Per process.",
+			Help: "Rounds of opinions that ended, by state: done, failed or canceled. Per process.",
 		}, []string{"state"}),
 	}
 }

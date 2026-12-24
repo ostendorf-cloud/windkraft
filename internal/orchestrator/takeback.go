@@ -5,6 +5,7 @@ package orchestrator
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"reflect"
@@ -80,6 +81,8 @@ func (g *Gate) wayBack(ctx context.Context, q *sqlcgen.Queries, l sqlcgen.Orches
 		return back{apply: restoreReleases}, nil
 	case opReplaceBudgets:
 		return back{apply: restoreBudgets}, nil
+	case opRequestOpinions:
+		return g.wayBackRound(ctx, q, l)
 	case opReplaceWorkflow:
 		v, err := decode[stepValues](l.Result)
 		if err != nil || len(v.Steps) == 0 {
@@ -120,6 +123,40 @@ func wayBackHold(ctx context.Context, q *sqlcgen.Queries, l sqlcgen.Orchestrator
 		}
 		return nil, tx.EndHold(ctx, hold.TaskID, engine.HoldTakenBack)
 	}}, nil
+}
+
+// wayBackRound covers a round of opinions: it is canceled while it runs.
+func (g *Gate) wayBackRound(ctx context.Context, q *sqlcgen.Queries, l sqlcgen.OrchestratorLog) (back, error) {
+	v, err := decode[roundResult](l.Result)
+	if err != nil {
+		return back{}, err
+	}
+	round, err := q.GetOpinionRound(ctx, v.RoundID)
+	if db.IsNoRows(err) {
+		return none(gen.TakeBackNoWayBack), nil
+	}
+	if err != nil {
+		return back{}, fmt.Errorf("get the round: %w", err)
+	}
+	if round.State != string(gen.OpinionRoundStateRunning) {
+		return none(gen.TakeBackRoundFinished), nil
+	}
+	return back{apply: func(ctx context.Context, tx *engine.Tx, _ sqlcgen.OrchestratorLog, _ takeBackRequest) (map[string]any, error) {
+		// The state is checked again under the lock of the round: its last run
+		// may have ended meanwhile.
+		err := g.svc.CancelOpinionRound(ctx, tx, v.RoundID)
+		if errors.Is(err, engine.ErrRoundNotRunning) {
+			return nil, refusedBack(gen.TakeBackRoundFinished)
+		}
+		return nil, err
+	}}, nil
+}
+
+// refusedBack says why an entry cannot be taken back.
+func refusedBack(reason gen.OrchestratorTakeBackReason) error {
+	e := problem.InvalidState("The action cannot be taken back")
+	e.Detail = string(reason)
+	return e
 }
 
 // wayBackAnswer covers an approved plan, answered questions and a task that a
@@ -427,9 +464,7 @@ func (g *Gate) TakeBack(ctx context.Context, id, person uuid.UUID, comment strin
 			return err
 		}
 		if b.reason != "" {
-			e := problem.InvalidState("The action cannot be taken back")
-			e.Detail = string(b.reason)
-			return e
+			return refusedBack(b.reason)
 		}
 		req := takeBackRequest{person: person, comment: comment, confirm: confirm}
 		if b.comment && req.comment == "" {

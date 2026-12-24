@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 import { accessibilityFindings, apiOrigin, expect, signIn, test } from './fixtures'
-import { longTitle } from './mock-orchestrator.ts'
+import { longModel, longTitle } from './mock-orchestrator.ts'
 
 test.beforeEach(async ({ page: _page, context }) => {
   await signIn(context)
@@ -21,7 +21,7 @@ test.describe('the settings', () => {
     expect(await accessibilityFindings(page)).toEqual([])
     await page.getByRole('link', { name: 'Open settings' }).click()
 
-    await page.getByLabel('Mode').selectOption('external')
+    await page.getByLabel('Mode', { exact: true }).selectOption('external')
     await page.getByRole('button', { name: 'Create token' }).click()
     await expect(page.getByRole('textbox', { name: 'Token' })).toHaveValue(/^wko_/)
     await page.getByRole('button', { name: 'I have copied it' }).click()
@@ -78,6 +78,38 @@ test('a long title stays inside the page on a phone, in both languages', async (
     expect(overflow).toBe(0)
     expect(await accessibilityFindings(page)).toEqual([])
   }
+})
+
+test('a person accepts a round of opinions and takes it back while it runs', async ({ page, request }) => {
+  await request.post(`${apiOrigin}/__mock/opinion-proposals`)
+  await page.setViewportSize({ width: 360, height: 740 })
+  await page.goto('/en-US/orchestrator')
+  const proposals = page.getByRole('region', { name: 'Waiting for you' })
+  await expect(proposals).toContainText(longModel)
+  await expect(proposals).toContainText('provider: codex, thinking: high')
+  await expect(proposals).toContainText('Runs at most')
+  await expect(proposals).toContainText('6')
+  const overflow = () =>
+    page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+  expect(await overflow()).toBe(0)
+  expect(await accessibilityFindings(page)).toEqual([])
+
+  const log = page.getByRole('region', { name: 'Log' })
+  await expect(log).toContainText('The round ended and its cost is spent')
+  await expect(log.getByRole('button', { name: 'Take back action' })).toHaveCount(0)
+  await proposals.getByRole('button', { name: 'Accept proposal' }).click()
+  await expect(proposals).toHaveCount(0)
+  await log.getByRole('button', { name: 'Take back action' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('The round is canceled.')
+  await dialog.getByRole('button', { name: 'Take back action' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(log).toContainText('Taken back')
+
+  await page.goto('/de-DE/orchestrator')
+  await expect(page.getByRole('region', { name: 'Protokoll' })).toContainText('Die Runde ist beendet')
+  await expect(page.getByRole('region', { name: 'Protokoll' })).toContainText('Läufe höchstens')
+  expect(await overflow()).toBe(0)
 })
 
 for (const scheme of ['light', 'dark'] as const) {

@@ -142,3 +142,30 @@ func newLogReasonFake(t *testing.T) (f *fakeServer, srv *httptest.Server, orches
 	orchestrator["WINDKRAFT_TOKEN"] = "wko_" + strings.Repeat("a", 43)
 	return f, srv, orchestrator, envFor(srv), header
 }
+
+// A round of the orchestrator sends its reason, and by default it waits for a
+// person.
+func TestAskModelsWithTheTokenOfTheOrchestrator(t *testing.T) {
+	t.Parallel()
+	reason := ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			_, _ = io.WriteString(w, `{"id":"0192f0a0-0000-7000-8000-000000000042","number":42,"title":"x"}`)
+			return
+		}
+		reason = r.Header.Get("Windkraft-Log-Reason")
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = io.WriteString(w, `{"id":"0192f0a0-0000-7000-8000-0000000000ee","state":"proposed"}`)
+	}))
+	t.Cleanup(srv.Close)
+	var out, errOut bytes.Buffer
+	lookup := func(name string) (string, bool) {
+		v, ok := map[string]string{"WINDKRAFT_SERVER": srv.URL, "WINDKRAFT_TOKEN": "wko_" + strings.Repeat("a", 43)}[name]
+		return v, ok
+	}
+	code := execute(t.Context(), []string{"tasks", "ask-models", "0192f0a0-0000-7000-8000-000000000042", "--log-reason", "Two views help."},
+		strings.NewReader(""), &out, &errOut, lookup)
+	if code != 0 || !strings.Contains(out.String(), "waits for a person: entry 0192f0a0-0000-7000-8000-0000000000ee") || reason != "Two views help." {
+		t.Errorf("proposal: %d %q %q, reason %q", code, out.String(), errOut.String(), reason)
+	}
+}

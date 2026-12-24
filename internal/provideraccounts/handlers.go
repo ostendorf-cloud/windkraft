@@ -23,6 +23,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
+	"github.com/ostendorf-cloud/windkraft/internal/orchestrator"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
 	"github.com/ostendorf-cloud/windkraft/internal/provider"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
@@ -436,6 +437,7 @@ func rename(ctx context.Context, q *sqlcgen.Queries, from, to string) error {
 		{"the models of the rounds", func() error {
 			return q.RenameOpinionJobsAccount(ctx, sqlcgen.RenameOpinionJobsAccountParams{OldName: from, NewName: to})
 		}},
+		{"the open proposals of the orchestrator", func() error { return orchestrator.RenameAccount(ctx, q, from, to) }},
 		{"the sessions", func() error {
 			return q.RenameSessionsAccount(ctx, sqlcgen.RenameSessionsAccountParams{OldName: from, NewName: to})
 		}},

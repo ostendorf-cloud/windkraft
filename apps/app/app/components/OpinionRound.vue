@@ -17,6 +17,12 @@ function name(run: Schemas['RunChoice']): string {
 const names = computed(
   () => new Map(props.round.opinions.map((opinion) => [opinion.number, name(opinion.run)])),
 )
+const askedBy = computed(() => {
+  const { requested_by: user, by_orchestrator: orchestrator, created_at: at } = props.round
+  const time = format.dateTime(at)
+  if (orchestrator) return t('opinions.askedByOrchestrator', { time })
+  return t('opinions.askedBy', { user: user?.github_login ?? 'windkraft', time })
+})
 function cost(value: number | null): string {
   return value === null ? t('opinions.costUnknown') : t('usage.approx', { cost: format.cost(value) })
 }
@@ -28,12 +34,7 @@ function cost(value: number | null): string {
       {{ t(`opinions.state.${round.state}`) }}
       <template v-if="round.state === 'running'"> · {{ t(`opinions.stage.${round.stage}`) }}</template>
       ·
-      {{
-        t('opinions.askedBy', {
-          user: round.requested_by.github_login,
-          time: format.dateTime(round.created_at),
-        })
-      }}
+      {{ askedBy }}
       · {{ t('opinions.total', { cost: cost(round.cost_usd) }) }}
     </p>
     <UiAlert v-if="round.failure_detail" variant="destructive" role="alert">

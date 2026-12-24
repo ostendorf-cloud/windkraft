@@ -17,6 +17,23 @@ function entry(
 const limits = (runs: number | null) => ({ runs, cost_usd: null, run_seconds: null })
 
 describe('changeRows', () => {
+  it('shows each model of a round of opinions and the most runs', () => {
+    const models = [
+      { provider: 'claude', account: 'a', model: 'opus', thinking: 'high' },
+      { provider: 'codex', model: null },
+    ]
+    expect(changeRows(entry('requestTaskOpinions', { models }))).toEqual([
+      {
+        field: 'model',
+        subject: '1',
+        from: null,
+        to: 'provider: claude, account: a, model: opus, thinking: high',
+      },
+      { field: 'model', subject: '2', from: null, to: 'provider: codex' },
+      { field: 'max_runs', subject: null, from: null, to: '6' },
+    ])
+  })
+
   it('shows each field of an update with the value before', () => {
     expect(
       changeRows(

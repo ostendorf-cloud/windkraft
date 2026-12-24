@@ -108,6 +108,7 @@ const description = computed(() => {
   if (current.entry.take_back.confirm_required) return t('orchestrator.takeBack.startedTask')
   if (current.entry.take_back.comment_required) return t('orchestrator.takeBack.step')
   if (operation === 'createTask') return t('orchestrator.takeBack.createdTask')
+  if (operation === 'requestTaskOpinions') return t('orchestrator.takeBack.round')
   if (operation === 'cancelTask' || operation === 'respondToTask')
     return t('orchestrator.takeBack.canceledTask')
   return t('orchestrator.takeBack.values')

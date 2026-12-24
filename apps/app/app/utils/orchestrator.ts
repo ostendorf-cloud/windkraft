@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 import type { Schemas } from '@windkraft/api-client'
+import { opinionRuns } from './opinions'
 
 /**
  * What an entry of the log of the orchestrator changes, as rows for a person. Every value is text
@@ -40,6 +41,7 @@ export const operationKeys: Record<string, string> = {
   stopRun: 'orchestrator.operation.stopRun',
   replaceWorkflow: 'orchestrator.operation.replaceWorkflow',
   replaceBudgets: 'orchestrator.operation.replaceBudgets',
+  requestTaskOpinions: 'orchestrator.operation.requestTaskOpinions',
 }
 
 /** The operations that end work: accepting one asks once more. */
@@ -139,10 +141,22 @@ function stepRows(request: Record_, before: Record_, workflow: string | null): C
   return rows
 }
 
+/** The models a round would ask, one row each, and the most runs it can take. */
+function opinionRows(request: Record_): ChangeRow[] {
+  const models = list(request.models)
+  if (models.length === 0) return []
+  return [
+    ...models.map((model, index) => row('model', null, model, String(index + 1))),
+    row('max_runs', null, opinionRuns(models.length).max),
+  ]
+}
+
 export function changeRows(entry: Entry): ChangeRow[] {
   const request = record(entry.request)
   const before = record(entry.before)
   switch (entry.operation) {
+    case 'requestTaskOpinions':
+      return opinionRows(request)
     case 'replaceBudgets':
       return budgetRows(request, before)
     case 'replaceWorkflow':

@@ -560,6 +560,51 @@ func (q *Queries) ListOrchestratorEntriesByIDs(ctx context.Context, ids []uuid.U
 	return items, nil
 }
 
+const lockOpenProposalsOf = `-- name: LockOpenProposalsOf :many
+SELECT id, source, key, operation, task_id, workflow_id, run_id, request, dedupe, before, result, reason, state, detail, decided_by, decided_at, comment, created_at, updated_at FROM orchestrator_log WHERE state = 'proposed' AND operation = $1 ORDER BY id FOR UPDATE
+`
+
+// The open proposals of one operation, locked for a change of their request.
+func (q *Queries) LockOpenProposalsOf(ctx context.Context, operation string) ([]OrchestratorLog, error) {
+	rows, err := q.db.Query(ctx, lockOpenProposalsOf, operation)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OrchestratorLog{}
+	for rows.Next() {
+		var i OrchestratorLog
+		if err := rows.Scan(
+			&i.ID,
+			&i.Source,
+			&i.Key,
+			&i.Operation,
+			&i.TaskID,
+			&i.WorkflowID,
+			&i.RunID,
+			&i.Request,
+			&i.Dedupe,
+			&i.Before,
+			&i.Result,
+			&i.Reason,
+			&i.State,
+			&i.Detail,
+			&i.DecidedBy,
+			&i.DecidedAt,
+			&i.Comment,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockOrchestratorEntry = `-- name: LockOrchestratorEntry :one
 SELECT id FROM orchestrator_log WHERE id = $1 FOR UPDATE
 `
@@ -671,6 +716,21 @@ type SetOrchestratorAuthorityParams struct {
 
 func (q *Queries) SetOrchestratorAuthority(ctx context.Context, arg SetOrchestratorAuthorityParams) error {
 	_, err := q.db.Exec(ctx, setOrchestratorAuthority, arg.Key, arg.Mode)
+	return err
+}
+
+const setOrchestratorEntryRequest = `-- name: SetOrchestratorEntryRequest :exec
+UPDATE orchestrator_log SET request = $1, dedupe = $2, updated_at = now() WHERE id = $3
+`
+
+type SetOrchestratorEntryRequestParams struct {
+	Request []byte
+	Dedupe  []byte
+	ID      uuid.UUID
+}
+
+func (q *Queries) SetOrchestratorEntryRequest(ctx context.Context, arg SetOrchestratorEntryRequestParams) error {
+	_, err := q.db.Exec(ctx, setOrchestratorEntryRequest, arg.Request, arg.Dedupe, arg.ID)
 	return err
 }
 
