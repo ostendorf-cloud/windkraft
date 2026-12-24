@@ -145,6 +145,14 @@ func TestWaitForCIRedNotes(t *testing.T) {
 			want: plainRed + "\n\ngo-test-windows (workflow ci): no completed run of ci on main.", calls: [3]int{1, 0, 1},
 		},
 		{
+			name: "runs that all skipped the job", checks: []step{red}, log: jobLog(), list: runList(6), jobs: []step{runJobs("skipped")},
+			want: plainRed + "\n\ngo-test-windows (workflow ci): this job did not run in the last 6 completed runs of ci on main.", calls: [3]int{1, 6, 1},
+		},
+		{
+			name: "one run without the job", checks: []step{red}, log: jobLog(), list: runList(1), jobs: []step{{Stdout: `{"jobs":[]}`}},
+			want: plainRed + "\n\ngo-test-windows (workflow ci): this job did not run in the last 1 completed run of ci on main.", calls: [3]int{1, 1, 1},
+		},
+		{
 			name: "many long lines", checks: []step{red}, log: jobLog(many...), list: step{Exit: 1},
 			want: plainRed + "\n\ngo-test-windows (workflow ci):\n\n" + strings.Join(capped, "\n"), calls: [3]int{1, 0, 1},
 		},

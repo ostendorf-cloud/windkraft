@@ -205,8 +205,8 @@ func (c *Checker) baseRuns(ctx context.Context, pr PullRequest, workflow, base s
 	return runs
 }
 
-// historyLine says in how many of the runs that have the job it passed. It is
-// empty when the runs are not known.
+// historyLine says in how many of the runs that have the job it passed, or that
+// none of them ran it. It is empty when the runs are not known.
 func historyLine(runs []map[string]bool, name, workflow, base string) string {
 	if runs == nil {
 		return ""
@@ -221,14 +221,21 @@ func historyLine(runs []map[string]bool, name, workflow, base string) string {
 		}
 	}
 	workflow = oneLine(workflow)
-	if total == 0 {
+	switch {
+	case len(runs) == 0:
 		return fmt.Sprintf("no completed run of %s on %s.", workflow, base)
+	case total == 0:
+		return fmt.Sprintf("this job did not run in the last %s of %s on %s.", completedRuns(len(runs)), workflow, base)
 	}
-	noun := "runs"
-	if total == 1 {
-		noun = "run"
+	return fmt.Sprintf("this job passed in %d of the last %s of %s on %s.", passed, completedRuns(total), workflow, base)
+}
+
+// completedRuns names a number of completed runs.
+func completedRuns(n int) string {
+	if n == 1 {
+		return "1 completed run"
 	}
-	return fmt.Sprintf("this job passed in %d of the last %d completed %s of %s on %s.", passed, total, noun, workflow, base)
+	return fmt.Sprintf("%d completed runs", n)
 }
 
 // lookup runs gh for a note and returns its output when it ended well. It goes
