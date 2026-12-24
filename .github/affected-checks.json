@@ -167,6 +167,7 @@
     "internal/config/**",
     "internal/db/**",
     "internal/dbwait/**",
+    "internal/decisions/**",
     "internal/engine/**",
     "internal/events/**",
     "internal/page/**",
