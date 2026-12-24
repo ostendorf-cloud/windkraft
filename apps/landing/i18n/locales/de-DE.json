@@ -107,7 +107,7 @@
     "intro": "Ein kleiner Kern. Alles andere sind Schritte in deinem Workflow.",
     "conversation": {
       "title": "Eine Unterhaltung",
-      "text": "Du schreibst an einer Stelle, was passieren soll. Ein Orchestrator, aus, bis du ihn einschaltest, startet die Arbeit und begleitet sie in den Grenzen, die du setzt. Jede seiner Handlungen in windkraft steht mit Begründung im Protokoll. Du kannst ihn bitten, eine Aufgabe mit mehreren Modellen zu besprechen, und er antwortet in der Unterhaltung. In windkraft bleiben die Freigabe eines Konzepts und das Veröffentlichen eines Releases bei dir."
+      "text": "Du schreibst an einer Stelle, was passieren soll. Ein Orchestrator, aus, bis du ihn einschaltest, startet die Arbeit und begleitet sie in den Grenzen, die du setzt. Er sagt, wann ein Release zur Freigabe bereit ist oder was es aufhält. Jede seiner Handlungen in windkraft steht mit Begründung im Protokoll. Du kannst ihn bitten, eine Aufgabe mit mehreren Modellen zu besprechen, und er antwortet in der Unterhaltung. In windkraft bleiben die Freigabe eines Konzepts und das Veröffentlichen eines Releases bei dir."
     },
     "workflows": {
       "title": "Eigene Schritte",
