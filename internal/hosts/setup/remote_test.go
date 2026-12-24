@@ -42,7 +42,7 @@ func (s *shellRemote) Sudo(ctx context.Context, command string, stdin []byte) (o
 }
 
 // The install of uutils (Ubuntu 26.04) fails on /dev/stdin when the destination exists, and no
-// user but the login user can open the pipe by that name. The command reads the input it has.
+// user but the owner of the pipe can open it by that name. The command reads the input it has.
 func TestWriteFileNeverOpensStdinByName(t *testing.T) {
 	for _, path := range []string{"/etc/windkraft-runner/token", homeDir + "/.gitconfig"} {
 		r := &shellRemote{}

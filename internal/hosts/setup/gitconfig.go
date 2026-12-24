@@ -7,8 +7,8 @@ import (
 	"strings"
 )
 
-// The contents of the login files of git and gh. A host setup writes them over
-// SSH, the pod of a runner in Kubernetes writes them when it starts.
+// The contents of the login files of git and gh. A host setup writes them, and
+// so does the pod of a runner in Kubernetes when it starts.
 
 // GitUserName is the git config section that names the author.
 func GitUserName(name string) string { return "[user]\n\tname = " + gitQuote(name) + "\n" }

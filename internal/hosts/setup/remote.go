@@ -47,7 +47,7 @@ func (h host) sudo(ctx context.Context, cmd string, stdin []byte) (ops.Result, e
 func asUser(cmd string) string { return asUserIn(runnerUser, homeDir, cmd) }
 
 // asUserIn wraps a shell command so that it runs as a user, with a home and in it. Without the
-// change of the folder it would start in the one of the login user, which the user may not read.
+// change of the folder it would start in the one of the service, which the user may not read.
 func asUserIn(user, home, cmd string) string {
 	return "runuser -u " + user + " -- env -C " + home + " HOME=" + home + " sh -c " + ops.Quote(cmd)
 }
@@ -98,10 +98,10 @@ func tail(s string) string {
 func inHome(path string) bool { return strings.HasPrefix(path, homeDir+"/") }
 
 // writeScript is the shell command that writes its standard input to a file. It reads the input
-// that is already open: the pipe belongs to the login user, so another user cannot open it again
-// by a name such as /dev/stdin. The content goes into a new file next to the destination, which
-// only its owner can read, and is moved there when all size bytes arrived: a dropped connection
-// can look like the normal end of the input. The move replaces a link at the destination and
+// that is already open: the pipe belongs to root, which the service runs as, so another user cannot
+// open it again by a name such as /dev/stdin. The content goes into a new file next to the destination, which
+// only its owner can read, and is moved there when all size bytes arrived: an input that was cut
+// off can look like its normal end. The move replaces a link at the destination and
 // never follows it. The owner and the group are set when owner is not empty, which needs root.
 func writeScript(dst, mode, owner, group string, size int) string {
 	chown := ""

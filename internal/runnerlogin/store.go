@@ -33,7 +33,7 @@ type (
 	Login = form.Login
 )
 
-// keyVersion is the version of the master key, as for the keys of the hosts.
+// keyVersion is the version of the master key that sealed the stored login.
 const keyVersion = 1
 
 func openSealed(key, place, sealed []byte) (string, error) {

@@ -3,7 +3,8 @@
 //go:build linux
 
 // The host in memory cannot show what a real shell does with another user and a real pipe. These
-// tests run the commands of the setup as nobody, the way a host gets them from a login user.
+// tests run the commands of the setup the way a host does: from root to another user, here nobody,
+// with the input on a pipe that nobody does not own.
 
 package setup_test
 
