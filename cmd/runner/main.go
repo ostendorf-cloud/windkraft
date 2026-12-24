@@ -111,7 +111,7 @@ func (a *app) command() *cobra.Command {
 
 	f.BoolVar(&a.mergeWithoutChecks, "allow-merge-without-checks", false, "let the merge check merge a pull request that has no check (env "+config.Prefix+"ALLOW_MERGE_WITHOUT_CHECKS)")
 	f.BoolVar(&a.usage, "usage", true, "collect the tokens and the estimated cost of agent runs; sets the OTEL_* variables of the agent (env "+config.Prefix+"USAGE)")
-	f.BoolVar(&a.requirePlugins, "require-enabled-plugins", false, "fail a run whose repository enables a plugin that is not loaded, instead of a warning (env "+config.Prefix+"REQUIRE_ENABLED_PLUGINS)")
+	f.BoolVar(&a.requirePlugins, "require-enabled-plugins", true, "fail a run whose repository enables a plugin that is not loaded; false logs a warning instead (env "+config.Prefix+"REQUIRE_ENABLED_PLUGINS)")
 	f.StringSliceVar(&a.flags.AllowedRepositories, "allowed-repository", nil, "owner or owner/repository this runner serves, repeatable, empty means all (env "+config.Prefix+"ALLOWED_REPOSITORIES)")
 
 	f.StringSliceVar(&a.flags.RequiredPlugins, "required-plugin", nil, "plugin the host must have loaded before a run starts, name@marketplace or name@marketplace:version, repeatable (env "+config.Prefix+"REQUIRED_PLUGINS)")
