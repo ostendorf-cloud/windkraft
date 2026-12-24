@@ -20,6 +20,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/token"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
@@ -70,6 +71,7 @@ const (
 	leftOutRunnerPaused = "runner_paused"
 	leftOutFailed       = "failed"
 	leftOutStopped      = "stopped"
+	leftOutNotListed    = "repository_not_allowed"
 )
 
 // opinionSteps are the step key and the step name of the session of each kind of
@@ -398,10 +400,10 @@ func lockOpinionOfRun(ctx context.Context, q *sqlcgen.Queries, runID uuid.UUID) 
 	return round, job, live, nil
 }
 
-// placeOpinions starts the pending jobs on a runner of the project that offers
-// the choice, has a free slot and an account that may take the run. A model that
-// no runner can run is left out. It runs after the tasks, so they get the slots
-// first.
+// placeOpinions starts the pending jobs on a runner of the project that may work
+// on its repository, offers the choice, has a free slot and an account that may
+// take the run. A model that no runner can run is left out. It runs after the
+// tasks, so they get the slots first.
 func (t *tick) placeOpinions(ctx context.Context, q *sqlcgen.Queries) error {
 	rows, err := q.ListPendingOpinionJobs(ctx, batch)
 	if err != nil {
@@ -465,10 +467,14 @@ func (t *tick) placeOpinion(ctx context.Context, q *sqlcgen.Queries, row sqlcgen
 	}
 	// Paused runners too: a run waits for one that could take it. optionsOn
 	// starts nothing on it.
-	runners, err := t.candidates(ctx, q, row.ProjectID, nil)
+	all, err := t.candidates(ctx, q, row.ProjectID, nil)
 	if err != nil {
 		return err
 	}
+	// The start frame of the run names no repository, so the runner cannot compare it with
+	// its list: the server does.
+	repo, repoErr := wire.ParseRepository(row.RepositoryUrl)
+	runners := slices.DeleteFunc(slices.Clone(all), func(r *runnerState) bool { return !r.mayReadForOpinion(repo, repoErr == nil) })
 	p := &placement{refs: refs, private: private}
 	if opt := t.best(t.optionsOn(p, runners)); opt != nil {
 		opt.c.busy++
@@ -478,7 +484,18 @@ func (t *tick) placeOpinion(ctx context.Context, q *sqlcgen.Queries, row sqlcgen
 		}
 		return nil
 	}
-	switch reason := t.leftOutReason(p, runners); {
+	reason := t.leftOutReason(p, runners)
+	// An account may run it on a runner that the list took away.
+	if reason == leftOutNoAccount && t.leftOutReason(p, all) != leftOutNoAccount {
+		reason = leftOutNotListed
+	}
+	switch {
+	case reason == leftOutNotListed:
+		name := row.RepositoryUrl
+		if repoErr == nil {
+			name = repo.Slug()
+		}
+		return t.s.leaveOut(ctx, job.ID, reason, fmt.Sprintf("No runner with an account for it may take a run about %s. The repository is not on its list, or the runner is older and does not report its list.", name))
 	case reason == leftOutNoAccount:
 		return t.s.leaveOut(ctx, job.ID, reason, "No runner of the project has an account that may run it.")
 	case reason == leftOutLimit && !strongJob(job.Kind):
@@ -492,6 +509,19 @@ func (t *tick) placeOpinion(ctx context.Context, q *sqlcgen.Queries, row sqlcgen
 		return t.s.leaveOut(ctx, job.ID, leftOutNoRunner, "No runner could take it for 2 hours.")
 	}
 	return nil
+}
+
+// mayReadForOpinion reports whether a run of an opinion round about the repository may be
+// placed on the runner. parsed is false for an address that no list can allow. A runner
+// that is away counts as possible: its list is unknown and it gets no run until it is back.
+func (r *runnerState) mayReadForOpinion(repo wire.Repository, parsed bool) bool {
+	if !r.connected {
+		return true
+	}
+	if !r.reportsRepositories {
+		return false
+	}
+	return len(r.repositories) == 0 || (parsed && wire.Policy{Repositories: r.repositories}.RepositoryAllowed(repo))
 }
 
 // leftOutReason says why no runner can run the choice: limit or no_account. It

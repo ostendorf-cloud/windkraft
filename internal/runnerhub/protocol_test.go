@@ -840,3 +840,37 @@ func TestShutdownClosesTheConnection(t *testing.T) {
 	}
 	recv(t, e.reports.disconnected, "RunnerDisconnected")
 }
+
+// A list the server cannot read counts as not reported: dropping an entry could turn it into
+// "every repository". The connection stays.
+func TestTheRepositoryListOfAHello(t *testing.T) {
+	t.Parallel()
+	listed := []string{wire.FeatureRepositories}
+	for name, tt := range map[string]struct {
+		features []string
+		list     []string
+		reports  bool
+	}{
+		"a list":           {listed, []string{"example", "example/shop"}, true},
+		"an empty list":    {listed, nil, true},
+		"no feature":       {nil, []string{"example/shop"}, false},
+		"an invalid entry": {listed, []string{"example/shop", "not an entry"}, false},
+		"only invalid":     {listed, []string{""}, false},
+		"too many entries": {listed, slices.Repeat([]string{"example"}, wire.MaxAllowedRepositories+1), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			e.connect(wire.Hello{Version: "1", Features: tt.features, AllowedRepositories: tt.list})
+			e.waitReady()
+			got := e.hub.Connected()
+			var want []string
+			if tt.reports {
+				want = tt.list
+			}
+			if len(got) != 1 || got[0].ReportsRepositories != tt.reports || !slices.Equal(got[0].Repositories, want) {
+				t.Errorf("Connected = %+v, want reports %v and %v", got, tt.reports, want)
+			}
+		})
+	}
+}

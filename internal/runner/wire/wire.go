@@ -118,6 +118,9 @@ type Hello struct {
 	ReadyCheck bool `json:"ready_check,omitempty"`
 	// Features name what the runner can do beyond the protocol version.
 	Features []string `json:"features,omitempty"`
+	// AllowedRepositories is the list of the runner, "owner" or "owner/repository". With the
+	// feature repositories and without entries the runner serves every repository.
+	AllowedRepositories []string `json:"allowed_repositories,omitempty"`
 	// Boundary says whether agents run in a box. A runner of an earlier release
 	// does not send it.
 	Boundary *Boundary `json:"boundary,omitempty"`

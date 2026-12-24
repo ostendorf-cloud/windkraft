@@ -64,6 +64,27 @@ func TestPrintRoundOfAnApproval(t *testing.T) {
 	}
 }
 
+// A reason without a text would end a line of the output in a comma.
+func TestEveryReasonForALeftOutModelHasAText(t *testing.T) {
+	t.Parallel()
+	spec, err := gen.GetSpec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	values := spec.Components.Schemas["OpinionLeftOut"].Value.Enum
+	if len(values) == 0 {
+		t.Fatal("the contract names no reason")
+	}
+	for _, v := range values {
+		if leftOutText[gen.OpinionLeftOut(v.(string))] == "" {
+			t.Errorf("%v has no text", v)
+		}
+	}
+	if got := leftOutText[gen.OpinionLeftOutRepositoryNotAllowed]; got != "no runner may work on this repository" {
+		t.Errorf("text = %q", got)
+	}
+}
+
 func TestModelCount(t *testing.T) {
 	t.Parallel()
 	for n, ok := range map[int]bool{0: false, 1: false, 2: true, 5: true, 6: false} {

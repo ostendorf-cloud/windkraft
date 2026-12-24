@@ -24,6 +24,10 @@ type fakeHub struct {
 	connected map[uuid.UUID][]string
 	// outdated holds the runners that cannot use further accounts.
 	outdated map[uuid.UUID]bool
+	// repositories holds the list of a runner. A runner without one here reports an empty list.
+	repositories map[uuid.UUID][]string
+	// unreported holds the runners that do not report a list.
+	unreported map[uuid.UUID]bool
 	// failStart makes StartRun fail with this error.
 	failStart error
 	// onStart runs first in StartRun, without the lock.
@@ -49,7 +53,10 @@ type fakeHub struct {
 }
 
 func newFakeHub() *fakeHub {
-	return &fakeHub{connected: map[uuid.UUID][]string{}, checking: map[uuid.UUID]bool{}, outdated: map[uuid.UUID]bool{}}
+	return &fakeHub{
+		connected: map[uuid.UUID][]string{}, checking: map[uuid.UUID]bool{}, outdated: map[uuid.UUID]bool{},
+		repositories: map[uuid.UUID][]string{}, unreported: map[uuid.UUID]bool{},
+	}
 }
 
 func (h *fakeHub) RequestSignInCheck(id uuid.UUID) error {
@@ -96,6 +103,20 @@ func (h *fakeHub) connectTypes(id uuid.UUID, types ...string) {
 	h.connected[id] = types
 }
 
+// allow sets the list of repositories a runner reports.
+func (h *fakeHub) allow(id uuid.UUID, repositories ...string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.repositories[id] = repositories
+}
+
+// reportsNoList makes the runner one of an earlier release.
+func (h *fakeHub) reportsNoList(id uuid.UUID) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.unreported[id] = true
+}
+
 func (h *fakeHub) disconnect(id uuid.UUID) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -111,7 +132,10 @@ func (h *fakeHub) Connected() []engine.ConnectedRunner {
 	defer h.mu.Unlock()
 	var out []engine.ConnectedRunner
 	for id, types := range h.connected {
-		out = append(out, engine.ConnectedRunner{ID: id, AgentTypes: types, Accounts: !h.outdated[id]})
+		out = append(out, engine.ConnectedRunner{
+			ID: id, AgentTypes: types, Accounts: !h.outdated[id],
+			ReportsRepositories: !h.unreported[id], Repositories: h.repositories[id],
+		})
 	}
 	return out
 }

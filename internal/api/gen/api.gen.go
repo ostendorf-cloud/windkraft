@@ -936,12 +936,13 @@ func (e NotificationWebhookPayloadReason) Valid() bool {
 
 // Defines values for OpinionLeftOut.
 const (
-	OpinionLeftOutFailed       OpinionLeftOut = "failed"
-	OpinionLeftOutLimit        OpinionLeftOut = "limit"
-	OpinionLeftOutNoAccount    OpinionLeftOut = "no_account"
-	OpinionLeftOutNoRunner     OpinionLeftOut = "no_runner"
-	OpinionLeftOutRunnerPaused OpinionLeftOut = "runner_paused"
-	OpinionLeftOutStopped      OpinionLeftOut = "stopped"
+	OpinionLeftOutFailed               OpinionLeftOut = "failed"
+	OpinionLeftOutLimit                OpinionLeftOut = "limit"
+	OpinionLeftOutNoAccount            OpinionLeftOut = "no_account"
+	OpinionLeftOutNoRunner             OpinionLeftOut = "no_runner"
+	OpinionLeftOutRepositoryNotAllowed OpinionLeftOut = "repository_not_allowed"
+	OpinionLeftOutRunnerPaused         OpinionLeftOut = "runner_paused"
+	OpinionLeftOutStopped              OpinionLeftOut = "stopped"
 )
 
 // Valid indicates whether the value is a known member of the OpinionLeftOut enum.
@@ -954,6 +955,8 @@ func (e OpinionLeftOut) Valid() bool {
 	case OpinionLeftOutNoAccount:
 		return true
 	case OpinionLeftOutNoRunner:
+		return true
+	case OpinionLeftOutRepositoryNotAllowed:
 		return true
 	case OpinionLeftOutRunnerPaused:
 		return true
@@ -4644,6 +4647,9 @@ type OpinionDisputedPoint struct {
 // reserve. `no_account`: no runner of the project has an account that may run it. `no_runner`: it
 // waited for 2 hours. `runner_paused`: it waited for 2 hours, and only a paused runner has an account
 // that could run it. `failed`: the run failed. `stopped`: a person stopped the run.
+// `repository_not_allowed`: an account may run it, and no runner that has one may take a run about the
+// repository of the project: it is not on the list of the runner, or the runner is older and does not
+// report its list.
 type OpinionLeftOut string
 
 // OpinionPosition defines model for OpinionPosition.
@@ -6823,11 +6829,17 @@ type RunnerHello struct {
 	// AgentTypes The agent programs found on the host.
 	AgentTypes []AgentType `json:"agent_types"`
 
+	// AllowedRepositories The repositories the runner serves, each `owner` or `owner/repository`. With the feature
+	// `repositories` and without entries it serves every repository. Without that feature the list has
+	// no meaning, and the runner gets no run of an opinion round.
+	AllowedRepositories *[]string `json:"allowed_repositories,omitempty"`
+
 	// Checks The checks that are alive on the runner.
 	Checks []openapi_types.UUID `json:"checks"`
 
 	// Features What the runner can do beyond the protocol version. `accounts`: it can use further accounts of one
-	// program, each with a login directory of its own.
+	// program, each with a login directory of its own. `repositories`: it reports its list of repositories
+	// in `allowed_repositories`.
 	Features *[]string `json:"features,omitempty"`
 	Problems []string  `json:"problems"`
 

@@ -78,11 +78,14 @@ type runnerState struct {
 	// capacities are the accounts of the runner, each with its slots.
 	capacities []*capacityState
 	// further tells that the runner can use accounts with a login of their own.
-	further    bool
-	readAccess bool
-	enabled    bool
-	connected  bool
-	lastSeen   *time.Time
+	further bool
+	// reportsRepositories and repositories are the list of a connected runner.
+	reportsRepositories bool
+	repositories        []string
+	readAccess          bool
+	enabled             bool
+	connected           bool
+	lastSeen            *time.Time
 	// refusedUntil is when the runner may get runs again after it refused one.
 	refusedUntil *time.Time
 	// notReady says that the host of the runner cannot prepare runs.
@@ -273,6 +276,7 @@ func (t *tick) load(ctx context.Context, q *sqlcgen.Queries) error {
 		if c, ok := connected[r.ID]; ok {
 			rs.connected = true
 			rs.further = c.Accounts
+			rs.reportsRepositories, rs.repositories = c.ReportsRepositories, c.Repositories
 			for _, ty := range c.AgentTypes {
 				rs.types[ty] = true
 			}

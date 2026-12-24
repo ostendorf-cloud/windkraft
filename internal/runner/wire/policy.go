@@ -12,6 +12,14 @@ import (
 // repositoryEntry is the form of an entry of the list of repositories.
 var repositoryEntry = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*(/[A-Za-z0-9._-]+)?$`)
 
+// FeatureRepositories is the feature of the hello of a runner that reports its list of
+// repositories. Without it the list of a hello says nothing: the server places no run of an
+// opinion round on such a runner.
+const FeatureRepositories = "repositories"
+
+// MaxAllowedRepositories is how many entries the list of a hello holds at most.
+const MaxAllowedRepositories = 1000
+
 // Policy is what this runner accepts from the server beyond the contract.
 type Policy struct {
 	// Repositories limits the repositories: entries are "owner" or "owner/repository". Empty allows all.

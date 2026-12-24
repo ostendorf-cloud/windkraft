@@ -118,6 +118,10 @@ type helloContent struct {
 	Workspaces []uuid.UUID
 	ReadyCheck bool
 	Accounts   bool
+	// ReportsRepositories tells that Repositories is the list of the runner. Empty then
+	// means every repository.
+	ReportsRepositories bool
+	Repositories        []string
 	// BoundaryState and BoundaryReason are nil when the runner says nothing.
 	BoundaryState  *string
 	BoundaryReason *string
@@ -129,6 +133,7 @@ type helloContent struct {
 func readHelloContent(h *wire.Hello) helloContent {
 	out := helloContent{Version: clean(h.Version, maxVersionLength), ReadyCheck: h.ReadyCheck, Accounts: slices.Contains(h.Features, wire.FeatureAccounts)}
 	out.BoundaryState, out.BoundaryReason = readBoundary(h.Boundary)
+	out.Repositories, out.ReportsRepositories = readRepositories(h)
 	for _, p := range h.Problems {
 		if len(out.Problems) == maxProblems {
 			break
@@ -154,6 +159,16 @@ func readHelloContent(h *wire.Hello) helloContent {
 		}
 	}
 	return out
+}
+
+// readRepositories returns the list of a hello, and false when it does not report one the
+// server can read. No entry is dropped on its own: a list without entries allows everything.
+func readRepositories(h *wire.Hello) ([]string, bool) {
+	if !slices.Contains(h.Features, wire.FeatureRepositories) || len(h.AllowedRepositories) > wire.MaxAllowedRepositories ||
+		wire.ValidatePolicy(wire.Policy{Repositories: h.AllowedRepositories}) != nil {
+		return nil, false
+	}
+	return h.AllowedRepositories, true
 }
 
 // readBoundary keeps the state of the box when it is one this server knows, and
