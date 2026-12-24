@@ -31,6 +31,11 @@ func (s *Setup) SetReconnect(settle, pause, limit time.Duration) {
 	s.reconnect = reconnectConfig{settle: settle, pause: pause, limit: limit, attempt: limit}
 }
 
+// SetRestart makes the update wait for the restarted service in small steps.
+func (s *Setup) SetRestart(poll, settle, limit time.Duration) {
+	s.restart = restartConfig{poll: poll, settle: settle, limit: limit}
+}
+
 // SetSmokeClock sets the clock that tells whether the time limit ended the smoke run.
 func (s *Setup) SetSmokeClock(now func() time.Time) { s.smoke.now = now }
 

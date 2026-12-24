@@ -704,7 +704,12 @@ func TestRemoveWithoutUnpushedWorkSaysSo(t *testing.T) {
 func newSetup(r *rig, version string) (*setup.Setup, error) {
 	opt := r.setup.Options()
 	opt.Version = version
-	return setup.New(opt)
+	s, err := setup.New(opt)
+	if err != nil {
+		return nil, err
+	}
+	s.SetRestart(time.Millisecond, time.Millisecond, 30*time.Second)
+	return s, nil
 }
 
 func TestRemoveDoesNotCallAFailedReadNoUnpushedWork(t *testing.T) {
