@@ -21,8 +21,11 @@ func InTx(ctx context.Context, pool *pgxpool.Pool, fn func(q *sqlcgen.Queries) e
 	if err != nil {
 		return fmt.Errorf("begin transaction: %w", err)
 	}
+	// Deferred, so a panic in fn gives back the connection and its locks too.
+	// After a commit it does nothing.
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+
 	if err := fn(sqlcgen.New(tx)); err != nil {
-		_ = tx.Rollback(context.WithoutCancel(ctx))
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
