@@ -11,6 +11,7 @@ import type { components } from '@windkraft/api-client'
 import { createAdmin, type HostScenario } from './mock-admin.ts'
 import { createChat } from './mock-chat.ts'
 import { createOrchestrator, longTitle } from './mock-orchestrator.ts'
+import { problem } from './mock-problem.ts'
 import {
   allReleaseList,
   inRelease,
@@ -1028,7 +1029,7 @@ function view(t: Schemas['Task']): Schemas['Task'] {
 // Replaces the links of a task, or refuses them: a canceled or unknown task, or a cycle.
 function setLinks(t: Schemas['Task'], ids: string[]): Answer | null {
   const refuse = (code: Schemas['FieldErrorCode'], detail: string) =>
-    problem(400, 'validation_failed', [{ field: 'blocked_by', code, detail }])
+    problem(400, 'validation_failed', { errors: [{ field: 'blocked_by', code, detail }] })
   const links: Schemas['TaskDependency'][] = []
   for (const other of ids) {
     const found = findTask(other)
@@ -1099,9 +1100,9 @@ function catchSecret(source: Schemas['SecretSource'], name: string, number: numb
 function closeSecret(secretId: string, resolution: unknown): Answer {
   const found = state.secrets.find((s) => s.item.id === secretId)
   if (!found) return problem(404, 'not_found')
-  if (found.closed) return problem(409, 'invalid_state')
+  if (found.closed) return problem(409, 'invalid_state', null)
   if (resolution === 'not_a_login' && found.item.secret?.source !== 'pattern')
-    return problem(400, 'validation_failed', [{ field: 'resolution', code: 'out_of_range' }])
+    return problem(400, 'validation_failed', { errors: [{ field: 'resolution', code: 'out_of_range' }] })
   found.closed = true
   return { status: 204 }
 }
@@ -1173,16 +1174,6 @@ interface Answer {
   type?: string
   headers?: Record<string, string>
 }
-const problem = (status: number, code: Schemas['ErrorCode'], errors?: Schemas['FieldError'][]): Answer => ({
-  status,
-  body: {
-    type: 'about:blank',
-    title: code,
-    status,
-    code,
-    ...(errors ? { errors } : {}),
-  } satisfies Schemas['Problem'],
-})
 
 const byNumber = (n: number) => state.tasks.find((t) => t.number === n) as Schemas['Task']
 
@@ -1196,7 +1187,8 @@ function renewRequest(t: Schemas['Task']) {
 
 function respond(t: Schemas['Task'], input: Schemas['HumanResponse']): Answer {
   const request = t.pending_request
-  if (!request || request.id !== input.request_id) return problem(409, 'conflict')
+  if (!request || request.id !== input.request_id)
+    return problem(409, 'conflict', 'The request is not the pending request of the task')
   const missing: Schemas['FieldError'][] = []
   if (input.outcome === 'reject' && !input.comment) missing.push({ field: 'comment', code: 'required' })
   if (request.kind === 'answers') {
@@ -1209,7 +1201,7 @@ function respond(t: Schemas['Task'], input: Schemas['HumanResponse']): Answer {
       }
     }
   }
-  if (missing.length > 0) return problem(422, 'validation_failed', missing)
+  if (missing.length > 0) return problem(422, 'validation_failed', { errors: missing })
   t.pending_request = null
   t.step_status = 'running'
   t.actions = ['defer', 'cancel']
@@ -1333,7 +1325,7 @@ function statisticsBody(url: URL): Schemas['RunStatistics'] {
 
 function act(t: Schemas['Task'], action: string, input: Record<string, unknown>): Answer {
   if (!t.actions.includes(action.replace('-', '_') as Schemas['TaskAction'])) {
-    return problem(409, 'invalid_state')
+    return problem(409, 'invalid_state', `The action is not valid in the state ${t.state}`)
   }
   t.updated_at = new Date().toISOString()
   switch (action) {
@@ -1583,7 +1575,9 @@ function route(
     if (publishing === '/publish' && method === 'POST') {
       const at = typeof input.published_at === 'string' ? input.published_at : new Date().toISOString()
       if (Date.parse(at) > Date.now()) {
-        return problem(400, 'validation_failed', [{ field: 'published_at', code: 'out_of_range' }])
+        return problem(400, 'validation_failed', {
+          errors: [{ field: 'published_at', code: 'out_of_range' }],
+        })
       }
       publish(state.tasks, state.published, release ?? '', at)
     }
@@ -1653,7 +1647,7 @@ function route(
     const errors: Schemas['FieldError'][] = []
     if (!input.title) errors.push({ field: 'title', code: 'required' })
     if (!input.project_id) errors.push({ field: 'project_id', code: 'required' })
-    if (errors.length > 0) return problem(422, 'validation_failed', errors)
+    if (errors.length > 0) return problem(422, 'validation_failed', { errors: errors })
     const created = task(state.nextNumber, String(input.title), {
       id: id(state.nextId++),
       description: String(input.description ?? ''),
@@ -1686,14 +1680,19 @@ function route(
     if (!action && method === 'GET') return { status: 200, body: view(found) }
     if (!action && method === 'PATCH') {
       if (input.title === 'Break the server') return problem(500, 'internal')
-      if (input.title === '') return problem(422, 'validation_failed', [{ field: 'title', code: 'required' }])
+      if (input.title === '')
+        return problem(422, 'validation_failed', { errors: [{ field: 'title', code: 'required' }] })
       const { blocked_by, ...changes } = input
       if (
         found.description_locked &&
         changes.description !== undefined &&
         changes.description !== found.description
       )
-        return problem(409, 'invalid_state')
+        return problem(
+          409,
+          'invalid_state',
+          'Reject the concept first: its description cannot change while it waits for approval',
+        )
       if (blocked_by) {
         const refused = setLinks(found, blocked_by as string[])
         if (refused) return refused
@@ -1760,7 +1759,7 @@ function route(
       return { status: 201, body: round }
     }
     if (action === 'acknowledge' && method === 'POST') {
-      if (found.state !== 'done') return problem(409, 'invalid_state')
+      if (found.state !== 'done') return problem(409, 'invalid_state', 'The task is not done')
       state.seen.add(found.id)
       return { status: 204 }
     }
@@ -1906,7 +1905,7 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   }
   // The next answer to a question, or the next rule that is turned on, is refused.
   if (url.pathname === '/__mock/chat-refuse' && method === 'POST') {
-    chat.refuse(url.searchParams.get('detail') ?? 'The task is in the backlog.')
+    chat.refuse(url.searchParams.get('detail'))
     response.writeHead(204).end()
     return
   }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 import { accessibilityFindings, apiOrigin, expect, signIn, test } from './fixtures'
+import { problem } from './mock-problem.ts'
 import { longModel, longTitle } from './mock-orchestrator.ts'
 
 test.beforeEach(async ({ page: _page, context }) => {
@@ -60,6 +61,45 @@ test('a person accepts a proposal and takes an action back', async ({ page, requ
   await page.getByLabel('State').selectOption('taken_back')
   await expect(page).toHaveURL(/state=taken_back/)
   await expect(log.getByRole('article')).toHaveCount(1)
+})
+
+test.describe('a take-back the server refuses', () => {
+  // The server answers 409 on purpose. The browser logs it.
+  test.use({ allowStatuses: [409] })
+
+  test('says why in words, not with the code', async ({ page, request }) => {
+    await request.post(`${apiOrigin}/__mock/orchestrator`)
+    await page.goto('/en-US/orchestrator')
+    await page
+      .getByRole('region', { name: 'Waiting for you' })
+      .getByRole('button', { name: 'Accept proposal' })
+      .click()
+    await page.route(`${apiOrigin}/v1/orchestrator/log/*/take-back`, (route) =>
+      route.request().method() === 'POST'
+        ? route.fulfill({
+            status: 409,
+            contentType: 'application/problem+json',
+            headers: {
+              'Access-Control-Allow-Origin': new URL(page.url()).origin,
+              'Access-Control-Allow-Credentials': 'true',
+            },
+            body: JSON.stringify({
+              ...problem(409, 'invalid_state', 'round_finished').body,
+              title: 'The action cannot be taken back',
+            }),
+          })
+        : route.fallback(),
+    )
+    const log = page.getByRole('region', { name: 'Log' })
+    await log.getByRole('button', { name: 'Take back action' }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel('What the agent should do differently').fill('Name the docs.')
+    await dialog.getByRole('button', { name: 'Take back action' }).click()
+    await expect(dialog.getByRole('alert')).toContainText(
+      'The round ended and its cost is spent, so the action stays.',
+    )
+    await expect(dialog).not.toContainText('round_finished')
+  })
 })
 
 test('a long title stays inside the page on a phone, in both languages', async ({ page, request }) => {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 import { accessibilityFindings, apiOrigin, expect, sentSettings, signIn, test } from './fixtures'
+import { problem } from './mock-problem.ts'
 import { account, green, red, useAccounts, yellow } from './provider-limits'
 
 // Putting an account of a program with one login on a runner that holds another one answers 409 first; the
@@ -64,6 +65,34 @@ test('a program with one login asks before its account is replaced', async ({ pa
   await expect(
     card.getByTestId('provider-account-agy-one').getByTestId('account-runner-workstation'),
   ).toHaveCount(0)
+})
+
+test('a runner that holds the most accounts says so, not that it is too old', async ({ page }) => {
+  const reason = 'The runner holds 100 accounts already, the most it can. Take one off first'
+  await page.goto('/en-US/providers')
+  await page.route(`${apiOrigin}/v1/provider-accounts/*/runners/*`, (route) =>
+    route.request().method() === 'PUT'
+      ? route.fulfill({
+          status: 409,
+          contentType: 'application/problem+json',
+          headers: {
+            'Access-Control-Allow-Origin': new URL(page.url()).origin,
+            'Access-Control-Allow-Credentials': 'true',
+          },
+          body: JSON.stringify(problem(409, 'invalid_state', reason).body),
+        })
+      : route.fallback(),
+  )
+  await page
+    .getByTestId('provider-claude')
+    .getByRole('button', { name: /Add account/ })
+    .click()
+  const dialog = page.getByRole('dialog', { name: 'Add an account for Claude Code' })
+  await dialog.getByLabel('Account name').fill('one-too-many')
+  await dialog.getByRole('checkbox', { name: 'workstation' }).check()
+  await dialog.getByRole('button', { name: 'Add account' }).click()
+  await expect(dialog.getByRole('alert')).toContainText(reason)
+  await expect(dialog).not.toContainText('too old')
 })
 
 test.describe('with live events', () => {

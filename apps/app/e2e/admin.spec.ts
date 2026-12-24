@@ -3,6 +3,7 @@
 import type { Page, Request, Route } from '@playwright/test'
 import type { components } from '@windkraft/api-client'
 import { accessibilityFindings, apiOrigin, expect, sentSettings, signIn, taskId, test } from './fixtures'
+import { problem } from './mock-problem.ts'
 
 type Schemas = components['schemas']
 
@@ -129,7 +130,7 @@ test.describe('projects', () => {
     const dialog = page.getByRole('alertdialog', { name: 'Archive shop-api?' })
     await expect(dialog).toContainText('disappears from the lists')
     await dialog.getByRole('button', { name: 'Archive project' }).click()
-    await expect(page.getByText('This project still has open tasks.')).toBeVisible()
+    await expect(page.getByText('The project cannot be archived while a task of it is open')).toBeVisible()
 
     // A project without tasks can go and come back.
     await page.getByRole('button', { name: 'New project' }).first().click()
@@ -277,7 +278,7 @@ test.describe('priority groups', () => {
                 'Access-Control-Allow-Origin': new URL(page.url()).origin,
                 'Access-Control-Allow-Credentials': 'true',
               },
-              body: JSON.stringify({ title: 'Conflict', status: 409, code: 'conflict' }),
+              body: JSON.stringify(problem(409, 'conflict', null).body),
             })
           : route.fallback(),
       )
@@ -902,13 +903,13 @@ test.describe('runners', () => {
           'access-control-allow-origin': new URL(page.url()).origin,
           'access-control-allow-credentials': 'true',
         },
-        body: JSON.stringify({
-          type: 'about:blank',
-          title: 'refused',
-          status: 409,
-          code: 'invalid_state',
-          detail: 'The runner is the only allowed runner of shop.',
-        }),
+        body: JSON.stringify(
+          problem(
+            409,
+            'invalid_state',
+            'The runner is the only allowed runner of these projects: shop. Change their list of runners first.',
+          ).body,
+        ),
       })
     })
     await page.goto('/en-US/runners')
@@ -916,7 +917,7 @@ test.describe('runners', () => {
     await choose(page, 'Delete')
     const dialog = page.getByRole('alertdialog')
     await dialog.getByRole('button', { name: 'Delete runner' }).click()
-    await expect(dialog.getByRole('alert')).toContainText('only allowed runner of shop')
+    await expect(dialog.getByRole('alert')).toContainText('only allowed runner of these projects: shop')
   })
 
   test('the latest metrics show and the dialog draws the charts', async ({ page }) => {
@@ -1178,7 +1179,7 @@ test.describe('runners', () => {
         response,
         status: 409,
         contentType: 'application/problem+json',
-        body: JSON.stringify({ type: 'about:blank', title: 'refused', status: 409, code: 'invalid_state' }),
+        body: JSON.stringify(problem(409, 'invalid_state', null).body),
       })
     })
     await page.goto('/en-US/runners')

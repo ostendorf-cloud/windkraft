@@ -97,7 +97,7 @@ test.describe('a refused answer', () => {
     await request.post(`${apiOrigin}/__mock/chat-refuse`)
     const pick = question.getByRole('button', { name: 'Pick this option' }).first()
     await pick.click()
-    await expect(question.getByRole('alert')).toContainText('The task is in the backlog.')
+    await expect(question.getByRole('alert')).toContainText('The question is not open any more.')
     await pick.click()
     await expect(question).toContainText('Answered by')
     await expect(question).toContainText('(applied)')

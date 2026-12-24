@@ -3,6 +3,7 @@
 // The conversation of the mock API: messages, questions, turns and rules. `/__mock/chat` fills it and
 // switches the orchestrator to `built-in`.
 import type { components } from '@windkraft/api-client'
+import { problem } from './mock-problem.ts'
 import { longTitle } from './mock-orchestrator.ts'
 
 type Schemas = components['schemas']
@@ -22,18 +23,14 @@ const task = (n: number, title: string): Schemas['OrchestratorTaskRef'] => ({
   title,
 })
 
-const problem = (status: number, code: Schemas['ErrorCode'], detail?: string): Answer => ({
-  status,
-  body: { type: 'about:blank', title: code, status, code, ...(detail ? { detail } : {}) },
-})
-
 export function createChat(user: Schemas['User']) {
   let messages: Message[] = [] // Oldest first.
   let days: Schemas['OrchestratorDay'][] = []
   let turns: Schemas['OrchestratorTurn'][] = []
   let rules: Schemas['OrchestratorRule'][] = []
   let pageSize = 30
-  let refusal: string | null = null
+  // The next write that can be refused is refused, with this sentence or the one of the server for it.
+  let refusal: { detail: string | null } | null = null
   let next = 100
 
   function message(extra: Partial<Message>): Message {
@@ -251,8 +248,8 @@ export function createChat(user: Schemas['User']) {
     messages.push(message({ body: 'A'.repeat(20) + '…', length: 5000, truncated: true, created_at: at(11) }))
   }
 
-  function refuse(detail: string) {
-    refusal = detail
+  function refuse(detail: string | null) {
+    refusal = { detail }
   }
 
   function rule(text: string, extra: Partial<Schemas['OrchestratorRule']> = {}): Schemas['OrchestratorRule'] {
@@ -318,13 +315,17 @@ export function createChat(user: Schemas['User']) {
     const answer = /^\/v1\/orchestrator\/questions\/([^/]+)\/answer$/.exec(path)
     if (answer && method === 'POST') {
       if (off && typeof input.option !== 'number')
-        return problem(409, 'conflict', 'The orchestrator is off: nobody reads this answer.')
+        return problem(
+          409,
+          'conflict',
+          'The orchestrator is off: nobody reads this answer. Pick an option that changes a task, or switch the orchestrator on.',
+        )
       const question = messages.flatMap((m) => m.questions).find((q) => q.id === answer[1])
       if (!question) return problem(404, 'not_found')
       if (refusal) {
-        const detail = refusal
+        const { detail } = refusal
         refusal = null
-        return problem(409, 'conflict', detail)
+        return problem(409, 'conflict', detail ?? 'The question is not open any more.')
       }
       question.state = 'answered'
       question.answered_by = user.github_login
@@ -341,7 +342,7 @@ export function createChat(user: Schemas['User']) {
     if (path === '/v1/orchestrator/rules') {
       if (method === 'GET') return { status: 200, body: { items: rules } }
       // The mock holds two rules at most, so that a test reaches the bound.
-      if (rules.length >= 3) return problem(409, 'conflict', 'There are 100 rules already.')
+      if (rules.length >= 3) return problem(409, 'conflict', 'There are 100 rules already. Delete one first.')
       const created = rule(String(input.text), { project_id: (input.project_id as string | null) ?? null })
       rules.push(created)
       return { status: 201, body: created }
@@ -355,9 +356,13 @@ export function createChat(user: Schemas['User']) {
         return { status: 204 }
       }
       if (input.enabled === true && refusal) {
-        const detail = refusal
+        const { detail } = refusal
         refusal = null
-        return problem(409, 'conflict', detail)
+        return problem(
+          409,
+          'conflict',
+          detail ?? 'The enabled rules would exceed 8192 bytes in the brief. Disable or shorten one first.',
+        )
       }
       if (typeof input.text === 'string') found.text = input.text
       if (typeof input.enabled === 'boolean') found.enabled = input.enabled

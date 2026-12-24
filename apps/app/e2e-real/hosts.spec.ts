@@ -3,6 +3,7 @@
 import type { Page } from '@playwright/test'
 
 import { expect, test, unique } from './fixtures'
+import { problem } from '../e2e/mock-problem.ts'
 
 /** Creates a runner through the dialog of the Runners page and returns its ID. */
 async function createRunner(page: Page, name: string, slots: Record<string, number> = {}): Promise<string> {
@@ -174,7 +175,11 @@ test.describe('hosts', () => {
         started.push(route.request().postDataJSON())
         await route.fulfill({
           status: 409,
-          json: { code: 'conflict', status: 409, title: 'Stopped by the test' },
+          json: problem(
+            409,
+            'conflict',
+            'A run is active on the runner of this host. Pause the runner on the Runners page, wait until its runs have ended, then remove it.',
+          ).body,
         })
       })
       await page.reload()
@@ -189,7 +194,9 @@ test.describe('hosts', () => {
       await expect(confirm).toContainText('was never pushed')
       await confirm.getByRole('button', { name: 'Remove runner' }).click()
       await expect.poll(() => started).toEqual([{ kind: 'remove' }])
-      await expect(page.getByText('The item changed in the meantime. Reload and try again.')).toBeVisible()
+      await expect(
+        page.getByText('This is not possible in the current state. A run is active on the runner'),
+      ).toBeVisible()
       // The list is loaded again after the 409: its handler must finish before the page closes.
       await page.unrouteAll({ behavior: 'wait' })
     })

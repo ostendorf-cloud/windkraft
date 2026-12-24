@@ -3,6 +3,7 @@
 // The part of the mock API for projects, workflows, runners, settings and the
 // scheduler. It keeps its data in memory and checks what the contract says a server checks.
 import type { components } from '@windkraft/api-client'
+import { problem } from './mock-problem.ts'
 
 type Schemas = components['schemas']
 
@@ -15,20 +16,7 @@ export interface Answer {
 
 const id = (n: number) => `0192f0a0-0000-7000-8000-${String(n).padStart(12, '0')}`
 
-function problem(status: number, code: Schemas['ErrorCode'], errors?: Schemas['FieldError'][]): Answer {
-  return {
-    status,
-    body: {
-      type: 'about:blank',
-      title: code,
-      status,
-      code,
-      ...(errors ? { errors } : {}),
-    } satisfies Schemas['Problem'],
-  }
-}
-
-const invalid = (errors: Schemas['FieldError'][]) => problem(422, 'validation_failed', errors)
+const invalid = (errors: Schemas['FieldError'][]) => problem(422, 'validation_failed', { errors })
 
 const repositoryPattern =
   /^(git@github\.com:|https:\/\/github\.com\/)[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9._-]+(\.git)?$/
@@ -697,7 +685,7 @@ export function createAdmin(seed: Seed) {
       if (!found) return problem(404, 'not_found')
       const changes = input as Schemas['ProjectUpdate']
       if (changes.archived === true && seed.openTasks() && found.id === seed.project.id)
-        return problem(409, 'invalid_state')
+        return problem(409, 'invalid_state', 'The project cannot be archived while a task of it is open')
       if (
         changes.repository_url !== undefined &&
         changes.repository_url !== found.repository_url &&
@@ -835,18 +823,19 @@ export function createAdmin(seed: Seed) {
         const used = projects.filter((project) => project.workflow_id === found.id)
         if (used.length > 0) {
           const names = used.map((project) => `the project ${project.name}`).join(', ')
-          const refused = problem(409, 'conflict')
-          return {
-            ...refused,
-            body: { ...(refused.body as object), title: `The workflow is used by ${names}.` },
-          }
+          return problem(
+            409,
+            'conflict',
+            `The workflow is used by ${names}. Choose another workflow for the projects and finish or cancel the tasks first`,
+          )
         }
         workflows = workflows.filter((w) => w.id !== found.id)
         return { status: 204, body: null }
       }
       if (method === 'PUT') {
         const body = input as unknown as Schemas['WorkflowReplace']
-        if (body.version !== found.version) return problem(409, 'conflict')
+        if (body.version !== found.version)
+          return problem(409, 'conflict', 'The workflow changed since you read it')
         const errors = checkWorkflow(input, ['name', 'version', 'rules', 'steps'])
         if (errors.length > 0) return invalid(errors)
         // A built-in workflow accepts other run settings, and no other change.
@@ -1026,12 +1015,13 @@ export function createAdmin(seed: Seed) {
       }
       if (method === 'GET') return { status: 200, body: found }
       if (method === 'DELETE') {
-        if (found.enabled) return problem(409, 'invalid_state')
+        if (found.enabled) return problem(409, 'invalid_state', 'The runner is not paused. Pause it first.')
         // One task has work that only this runner holds: the delete needs a confirmation.
         if (url.searchParams.get('discard_unpushed') !== 'true') {
-          const answer = problem(409, 'commits_may_be_lost')
           const tasks = [{ id: found.id, number: 12, title: `Work_${'x'.repeat(120)}` }]
-          return { ...answer, body: { ...(answer.body as Schemas['Problem']), tasks } }
+          const answer = problem(409, 'commits_may_be_lost', { tasks })
+          answer.body.detail = 'The last run of these tasks did not succeed. Confirm the delete to go on.'
+          return answer
         }
         runners = runners.filter((r) => r.id !== found.id)
         return { status: 204, body: undefined }
@@ -1253,7 +1243,12 @@ export function createAdmin(seed: Seed) {
         return { status: 200, body: found }
       }
       if (!runnerId && method === 'DELETE') {
-        if (found.runners.length > 0) return problem(409, 'invalid_state')
+        if (found.runners.length > 0)
+          return problem(
+            409,
+            'invalid_state',
+            `The account ${found.name} is on a runner and cannot be removed. Take it off the runners first`,
+          )
         providerAccounts = providerAccounts.filter((account) => account !== found)
         return { status: 204, body: null }
       }
@@ -1285,7 +1280,12 @@ export function createAdmin(seed: Seed) {
         // Claude Code and Codex take a further account beside the others. The other programs hold one.
         const several = found.provider === 'claude' || found.provider === 'codex'
         let further: string | null = null
-        if (holdsOther && !replace && !several) return problem(409, 'invalid_state')
+        if (holdsOther && !replace && !several)
+          return problem(
+            409,
+            'invalid_state',
+            `The runner has the account ${other?.name ?? held?.account} for ${found.provider} already. Replace it on purpose`,
+          )
         if (holdsOther && !replace) {
           further = found.name
           held = ofProgram.find((capacity) => capacity.account === found.name)
@@ -1397,7 +1397,8 @@ export function createAdmin(seed: Seed) {
     if (decision && method === 'POST') {
       const found = incoming.find((item) => item.id === decision[1])
       if (!found) return problem(404, 'not_found')
-      if (found.state !== 'waiting') return problem(409, 'invalid_state')
+      if (found.state !== 'waiting')
+        return problem(409, 'invalid_state', 'The item is not waiting for a decision')
       found.state = decision[2] === 'accept' ? 'started' : 'ignored'
       if (decision[2] === 'accept') found.task_id = id(950)
       return { status: 200, body: found }

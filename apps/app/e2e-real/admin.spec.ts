@@ -60,7 +60,7 @@ test.describe('projects', () => {
       .getByRole('button', { name: 'Archive' })
       .click()
     await page.getByRole('alertdialog').getByRole('button', { name: 'Archive project' }).click()
-    await expect(page.getByText('This project still has open tasks.')).toBeVisible()
+    await expect(page.getByText('The project cannot be archived while a task of it is open')).toBeVisible()
   })
 })
 
@@ -521,6 +521,53 @@ test.describe('renaming an account', () => {
   })
 })
 
+test.describe('removing an account', () => {
+  test('a workflow that names the account is named in the refusal', async ({ page }) => {
+    const account = unique('named')
+    const workflow = unique('flow')
+    await page.goto('/en-US')
+    const post = (path: string, body: unknown) =>
+      page.evaluate(
+        async ([url, b]) => {
+          const response = await fetch(url, {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: b,
+          })
+          return response.status
+        },
+        [`${apiUrl}/v1${path}`, JSON.stringify(body)] as const,
+      )
+    expect(
+      await post('/provider-accounts', {
+        name: account,
+        family: 'anthropic',
+        billing: 'subscription',
+        reserve_percent: 0,
+        public_projects: false,
+      }),
+    ).toBe(201)
+    const step = {
+      key: 'build',
+      name: 'Build',
+      type: 'agent',
+      agent: { run: { provider: 'claude', account }, instruction: 'Build it.' },
+      outcomes: [{ key: 'ok', to: 'next' }],
+    }
+    expect(await post('/workflows', { name: workflow, steps: [step] })).toBe(201)
+
+    await page.goto('/en-US/providers')
+    await page
+      .getByTestId(`provider-account-${account}`)
+      .getByRole('button', { name: 'Remove', exact: true })
+      .click()
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click()
+    await expect(page.getByText(`The account ${account} is named by`)).toContainText(workflow)
+    await expect(page.getByText('Reload and try again')).toHaveCount(0)
+  })
+})
+
 test.describe('settings', () => {
   test('the project for suggestions is kept by the server', async ({ page }) => {
     const name = unique('ideas')
@@ -531,6 +578,33 @@ test.describe('settings', () => {
     await expect(page.getByText('Settings saved')).toBeVisible()
     await page.reload()
     await expect(page.getByLabel('Ideas about windkraft itself').locator('option:checked')).toHaveText(name)
+  })
+
+  test('a project that the settings name is not archived, and the refusal says why', async ({ page }) => {
+    const name = unique('named')
+    await createProject(page, name)
+    const target = page.getByLabel('Ideas about windkraft itself')
+    await page.goto('/en-US/settings')
+    await target.selectOption({ label: name })
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page.getByText('Settings saved')).toBeVisible()
+
+    await page.goto('/en-US/projects')
+    await page
+      .getByRole('listitem')
+      .filter({ hasText: name })
+      .first()
+      .getByRole('button', { name: 'Archive' })
+      .click()
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Archive project' }).click()
+    await expect(page.getByText('The project cannot be archived while the settings name it')).toBeVisible()
+    await expect(page.getByText('open tasks')).toHaveCount(0)
+
+    // The database is shared with the other tests.
+    await page.goto('/en-US/settings')
+    await target.selectOption({ label: 'None' })
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page.getByText('Settings saved')).toBeVisible()
   })
 
   test('the default of the installation stays after a reload', async ({ page }) => {
