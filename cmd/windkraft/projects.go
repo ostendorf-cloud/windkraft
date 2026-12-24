@@ -67,7 +67,7 @@ func (a *app) projectsShow() *cobra.Command {
 	return &cobra.Command{
 		Use:   "show <id|name>",
 		Short: "Show a project",
-		Long: "Shows the repository, the default branch, the workflow, the runners, the visibility, the default ask level and whether the project is archived, and its priority group.\n" +
+		Long: "Shows the repository, the default branch, the workflow, the runners, the visibility, the default ask level, the push rule and whether the project is archived, and its priority group.\n" +
 			"The project is named by ID or name, also when it is archived. -o json prints the project as the API returns it.",
 		Example: "  windkraft projects show shop-api\n  windkraft projects show shop-api -o json",
 		Args:    cobra.ExactArgs(1),

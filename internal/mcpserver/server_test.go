@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -236,7 +237,7 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 	case p == "/v1/orchestrator/messages":
 		reply(201, gen.OrchestratorMessage{Id: msgID, Body: "Fix it", CreatedAt: at})
 	case p == "/v1/projects":
-		items := []gen.Project{{Id: uuid.New(), Name: "shop", RunnerIds: []uuid.UUID{}}}
+		items := []gen.Project{{Id: uuid.New(), Name: "shop", RunnerIds: []uuid.UUID{}, PushRule: shopPushRule()}}
 		if f.mergeHeld != nil {
 			items[0].DefaultBranchChecks = &gen.DefaultBranchChecks{
 				State: "red", RedChecks: []gen.RedCheck{{Name: "e2e"}}, MergeHold: &gen.MergeHold{Since: *f.mergeHeld},
@@ -259,6 +260,11 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 	default:
 		w.WriteHeader(404)
 	}
+}
+
+// shopPushRule is the push rule of the project shop, with all three parts set.
+func shopPushRule() gen.PushRule {
+	return gen.PushRule{RequireSignoff: true, RequireSignature: true, BlockedPaths: []string{"secrets/", "*.pem"}}
 }
 
 func connect(t *testing.T, f *fakeAPI) *mcp.ClientSession {
@@ -1003,6 +1009,31 @@ func TestTaskAndProjectShowCarryTheMergeHold(t *testing.T) {
 			t.Errorf("project_show lacks %s: %s", want, text(res))
 		}
 	}
+}
+
+func TestProjectShowCarriesThePushRule(t *testing.T) {
+	cs := connect(t, &fakeAPI{})
+	res := callTool(t, cs, "project_show", map[string]any{"ref": "shop"})
+	if res.IsError {
+		t.Fatal(text(res))
+	}
+	var p gen.Project
+	if err := json.Unmarshal([]byte(text(res)), &p); err != nil || !reflect.DeepEqual(p.PushRule, shopPushRule()) {
+		t.Errorf("push_rule of %s, %v", text(res), err)
+	}
+	list, err := cs.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range list.Tools {
+		if tool.Name == "project_show" {
+			if !strings.Contains(tool.Description, "push rule") {
+				t.Errorf("the description does not name the push rule: %s", tool.Description)
+			}
+			return
+		}
+	}
+	t.Error("no tool project_show")
 }
 
 func TestTaskShowCarriesTheRunner(t *testing.T) {
