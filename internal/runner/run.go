@@ -507,56 +507,64 @@ func (r *Runner) finishRecovered(ctx context.Context, run *run, ref workspace.Ru
 	}
 	meta, haveMeta := readRunMeta(run.log, ref.Dir)
 	run.lease = meta.Lease
-	var notPushed *bool // set when a push was tried and did not happen
+	fin := wire.Finished{TimedOut: meta.TimedOut, Stopped: meta.Stopped}
+	if valid {
+		redacted := run.redact(wire.PlaceResult, *result)
+		fin.Result = &redacted
+	}
 	if valid && ref.InitiativeID != uuid.Nil {
 		// A turn of an initiative has no branch to push.
 		r.log.Warn("run ended with the runner and left a result", "run_id", ref.RunID)
-		redacted := run.redact(wire.PlaceResult, *result)
-		run.finish(wire.Finished{Result: &redacted})
+		run.finish(fin)
 		return
 	}
 	var branch, base string
 	var known bool
-	// moved stays nil for a turn and without a known branch or start tip.
-	var moved *bool
 	if ref.InitiativeID == uuid.Nil {
+		// BranchMoved stays nil without a known branch or start tip.
 		if branch, base, known = r.o.Workspace.TaskBranch(ref.TaskID); known {
-			moved = r.tipMoved(ctx, run, ref.TaskID, meta.StartHead, branch, base)
+			fin.BranchMoved = r.tipMoved(ctx, run, ref.TaskID, meta.StartHead, branch, base)
+		}
+		if meta.BranchMoved {
+			// A push before the restart can hide that the tip moved.
+			moved := true
+			fin.BranchMoved = &moved
+		} else if haveMeta && fin.BranchMoved != nil && *fin.BranchMoved {
+			// The next restart may come after the push below.
+			meta.BranchMoved = true
+			if err := writeRunMeta(ref.Dir, meta); err != nil {
+				run.log.Warn("keep how the run ended", "error", err)
+			}
 		}
 	}
 	if valid {
-		redacted := run.redact(wire.PlaceResult, *result)
-		if !known {
-			msg += "; the branch of the task is unknown, it was not pushed"
-		} else {
+		problem := "the branch of the task is unknown, it was not pushed"
+		if known {
 			if !haveMeta || meta.DefaultBranch == "" {
 				// A run an older runner started: it has no lease and no rule, at most the start tip.
 				meta = runMeta{Push: true, DefaultBranch: base, StartHead: meta.StartHead}
 			}
-			pushed, err := r.pushStep(ctx, run, ref.TaskID, branch, meta)
-			if ctx.Err() != nil {
-				return // shut down: the next start recovers the run again
-			}
-			if err == nil {
-				tipPushed := r.movedTipPushed(ctx, run, ref.TaskID, moved, branch, base)
-				if ctx.Err() != nil {
-					return // as above
-				}
-				r.log.Warn("run ended with the runner and left a result", "run_id", ref.RunID)
-				run.finish(wire.Finished{Result: &redacted, Pushed: &pushed, MovedTipPushed: tipPushed})
-				return
-			}
-			msg += "; " + err.Error()
-			notPushed = &pushed
+			problem = r.deliver(ctx, run, ref.TaskID, branch, meta, fin.Result, &fin)
+		}
+		if problem != "" {
+			msg += "; " + problem
+			fin.Result = nil
 		}
 	}
-	msg = run.redact(wire.PlaceError, msg)
-	tipPushed := r.movedTipPushed(ctx, run, ref.TaskID, moved, branch, base)
+	fin.MovedTipPushed = r.movedTipPushed(ctx, run, ref.TaskID, fin.BranchMoved, branch, base)
 	if ref.InitiativeID == uuid.Nil && ctx.Err() != nil {
-		return // a git read may have ended with the shutdown: the next start recovers the run again
+		return // shut down, also in the middle of a check: the next start recovers the run again
 	}
-	// A valid result whose push failed is a failure of the run, not an interruption.
-	r.finishWithoutResult(ctx, run, wire.Finished{Error: &msg, Interrupted: !valid, Pushed: notPushed, MovedTipPushed: tipPushed})
+	if fin.Result != nil {
+		r.log.Warn("run ended with the runner and left a result", "run_id", ref.RunID)
+		run.finish(fin)
+		return
+	}
+	msg = clip(run.redact(wire.PlaceError, msg), 4000)
+	fin.Error = &msg
+	// A valid result that does not count is a failure of the run, not an interruption.
+	fin.Interrupted = !valid && !fin.TimedOut && !fin.Stopped
+	r.finishWithoutResult(ctx, run, fin)
 	r.log.Warn("run ended with the runner", "run_id", ref.RunID)
 }
 
@@ -679,7 +687,7 @@ func (r *Runner) handleStart(_ context.Context, f *wire.Start) {
 		}
 	}
 	run.lease = f.Lease
-	run.meta = runMeta{Lease: f.Lease, Push: f.Push, PushRule: f.PushRule, DefaultBranch: f.DefaultBranch}
+	run.meta = runMeta{Lease: f.Lease, Push: f.Push, PushRule: f.PushRule, DefaultBranch: f.DefaultBranch, RepositoryURL: f.RepositoryURL}
 	r.runs[f.RunID] = run
 	r.jobs.Add(1)
 	if s := r.cur; s != nil {
@@ -1511,19 +1519,13 @@ func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, ps *os.Pro
 		problems = append(problems, out.exitNote)
 	}
 	fin.BranchMoved = r.tipMoved(ctx, run, f.TaskID, run.startHead, f.Branch, f.DefaultBranch)
+	run.meta.TimedOut, run.meta.Stopped = fin.TimedOut, fin.Stopped
+	run.meta.BranchMoved = fin.BranchMoved != nil && *fin.BranchMoved
+	if err := writeRunMeta(prep.RunDir, run.meta); err != nil {
+		run.log.Warn("keep how the run ended", "error", err)
+	}
 	if valid && f.InitiativeID == uuid.Nil {
-		// Before the push, so it describes the tip that is pushed.
-		if id, err := r.o.Workspace.DiffIdentity(ctx, f.TaskID, f.Branch, f.DefaultBranch); err != nil {
-			run.log.Warn("identify the diff of the task branch, a review runs again", "error", err)
-		} else {
-			fin.DiffIdentity = &id
-		}
-		pushed, err := r.pushStep(ctx, run, f.TaskID, f.Branch, run.meta)
-		fin.Pushed = &pushed
-		if err != nil {
-			problems = append(problems, err.Error())
-			result = nil
-		} else if problem := r.pullRequestTitleProblem(ctx, f, result); problem != "" {
+		if problem := r.deliver(ctx, run, f.TaskID, f.Branch, run.meta, result, &fin); problem != "" {
 			problems = append(problems, problem)
 			result = nil
 		}
@@ -1558,11 +1560,29 @@ func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, ps *os.Pro
 	run.finish(fin)
 }
 
+// deliver identifies the diff, pushes the branch and checks the title of the
+// pull request of a run with a valid result. It fills DiffIdentity and Pushed of
+// the final frame and returns why the result does not count, or "".
+func (r *Runner) deliver(ctx context.Context, run *run, taskID uuid.UUID, branch string, meta runMeta, result *string, fin *wire.Finished) string {
+	// Before the push, so it describes the tip that is pushed.
+	if id, err := r.o.Workspace.DiffIdentity(ctx, taskID, branch, meta.DefaultBranch); err != nil {
+		run.log.Warn("identify the diff of the task branch, a review runs again", "error", err)
+	} else {
+		fin.DiffIdentity = &id
+	}
+	pushed, err := r.pushStep(ctx, run, taskID, branch, meta)
+	fin.Pushed = &pushed
+	if err != nil {
+		return err.Error()
+	}
+	return r.pullRequestTitleProblem(ctx, meta.RepositoryURL, result)
+}
+
 // pullRequestTitleProblem reads the title of the pull request a valid result
 // names and returns what is wrong with it. It returns "" when the result is
 // blocked, names no pull request or names one with a good title. A title that
 // cannot be read is a problem too: no result goes on with a title nobody checked.
-func (r *Runner) pullRequestTitleProblem(ctx context.Context, f *wire.Start, result *string) string {
+func (r *Runner) pullRequestTitleProblem(ctx context.Context, repositoryURL string, result *string) string {
 	if result == nil || r.o.Checker == nil {
 		return ""
 	}
@@ -1575,7 +1595,7 @@ func (r *Runner) pullRequestTitleProblem(ctx context.Context, f *wire.Start, res
 	}
 	titleCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	title, err := r.o.Checker.PullRequestTitle(titleCtx, head.PullRequestURL, f.RepositoryURL)
+	title, err := r.o.Checker.PullRequestTitle(titleCtx, head.PullRequestURL, repositoryURL)
 	if err != nil {
 		return fmt.Sprintf("the pull request title breaks the rule: it could not be read: %v", err)
 	}

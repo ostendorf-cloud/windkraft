@@ -470,8 +470,9 @@ type Finished struct {
 	// not send it, an older server ignores it.
 	Usage *Usage `json:"usage,omitempty"`
 	// BranchMoved tells whether the tip of the task branch in the worktree
-	// differs from the tip when the run started. An older runner does not send
-	// it, an older server ignores it, and a recovered run leaves it out.
+	// differs from the tip when the run started. A recovered run sends it too. It
+	// is left out when the tip at the start is unknown. An older runner does not
+	// send it, an older server ignores it.
 	BranchMoved *bool `json:"branch_moved,omitempty"`
 	// MovedTipPushed is true when the tip moved as BranchMoved says and the
 	// remote branch holds that tip after the run. A recovered run says it too. It

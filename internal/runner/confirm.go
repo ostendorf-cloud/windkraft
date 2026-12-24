@@ -42,6 +42,13 @@ type runMeta struct {
 	DefaultBranch string        `json:"default_branch"`
 	// StartHead is the commit of the branch when the run started.
 	StartHead string `json:"start_head,omitempty"`
+	// RepositoryURL is the repository a pull request of the result must be in.
+	RepositoryURL string `json:"repository_url,omitempty"`
+	// The rest is known when the agent ended: the push hides that the tip moved,
+	// and only the process that ran the agent saw the timeout and the stop.
+	TimedOut    bool `json:"timed_out,omitempty"`
+	Stopped     bool `json:"stopped,omitempty"`
+	BranchMoved bool `json:"branch_moved,omitempty"`
 }
 
 // readRunMeta reads what a run kept. There is none when an older runner kept
