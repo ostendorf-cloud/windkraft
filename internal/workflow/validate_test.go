@@ -753,6 +753,35 @@ func TestTheBuiltinStepsLeaveACheckTheHostCannotRunToCI(t *testing.T) {
 	}
 }
 
+func TestTheImplementStepListsEachCheckByName(t *testing.T) {
+	t.Parallel()
+
+	wants := []string{
+		"Before the first push, and before you end the step, also run the checks the repository has for its commits",
+		"A check that says it was skipped did not pass",
+		"List every check of the repository by its own name with its result",
+		"Put the names of the passed checks together in one line",
+		"Give each check that failed, was skipped or is left to CI a line of its own with the reason",
+	}
+	for _, key := range []string{workflow.BuiltinDefault, workflow.BuiltinWaitForMerge} {
+		seen := false
+		for _, s := range builtin(t, key).Steps {
+			if s.Key != "implement" {
+				continue
+			}
+			seen = true
+			for _, want := range wants {
+				if !strings.Contains(s.Agent.Instruction, want) {
+					t.Errorf("the instruction of implement in %s lacks %q", key, want)
+				}
+			}
+		}
+		if !seen {
+			t.Errorf("%s has no step implement", key)
+		}
+	}
+}
+
 func TestNoBuiltinTextNamesASkillsDirectory(t *testing.T) {
 	t.Parallel()
 
