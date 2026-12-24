@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // MaxDrainDelay is the longest drain delay the server accepts.
@@ -240,9 +241,30 @@ func (c Config) ValidateServe() error {
 	if c.Recordings.DataDir == "" {
 		errs = append(errs, fmt.Errorf("%sDATA_DIR: is required", Prefix))
 	}
+	if err := checkPool(c.DatabaseURL.Reveal()); err != nil {
+		errs = append(errs, fmt.Errorf("%sDATABASE_URL: %w", Prefix, err))
+	}
 	errs = append(errs, c.Auth.validateServe()...)
 	if err := errors.Join(errs...); err != nil {
 		return fmt.Errorf("invalid configuration: %w", err)
+	}
+	return nil
+}
+
+// minPoolConns is the smallest connection pool the server works with. A pass of
+// the scheduler holds one connection for its lock and needs another one for its
+// queries.
+const minPoolConns = 2
+
+// checkPool refuses a connection string that limits the pool too much. The error
+// of the parser is dropped: it can quote the string.
+func checkPool(dsn string) error {
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		return errors.New("is not a valid PostgreSQL connection string")
+	}
+	if cfg.MaxConns < minPoolConns {
+		return fmt.Errorf("pool_max_conns is %d, the server needs at least %d", cfg.MaxConns, minPoolConns)
 	}
 	return nil
 }
