@@ -18,6 +18,7 @@ info:
     - A request body is at most 1 MiB.
     - The server refuses a request body with a field the contract does not name,
       also inside a nested object.
+    - The server refuses a request with the NUL character in a text.
     - A client tolerates unknown fields and unknown enum values.
     - A person signs in with GitHub and holds a session cookie. A writing
       request and every websocket upgrade of the web app must carry an

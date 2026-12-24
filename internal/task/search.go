@@ -32,8 +32,8 @@ func parseSearch(q *string) (*search, error) {
 	if q == nil {
 		return nil, nil
 	}
-	// PostgreSQL refuses a NUL byte and invalid UTF-8 in text.
-	if strings.ContainsRune(*q, 0) || !utf8.ValidString(*q) {
+	// PostgreSQL refuses invalid UTF-8 in text.
+	if !utf8.ValidString(*q) {
 		return nil, problem.Invalid(problem.Field("q", gen.InvalidFormat))
 	}
 	words := strings.Fields(*q)

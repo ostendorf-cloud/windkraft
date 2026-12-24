@@ -51,7 +51,7 @@ func ruleToAPI(r sqlcgen.GetOrchestratorRuleRow) gen.OrchestratorRule {
 
 func checkRuleText(text string) error {
 	switch {
-	case strings.TrimSpace(text) == "" || strings.ContainsRune(text, 0) || !utf8.ValidString(text):
+	case strings.TrimSpace(text) == "" || !utf8.ValidString(text):
 		return problem.Invalid(problem.Field("text", gen.Required))
 	case utf8.RuneCountInString(text) > maxRuleChars:
 		return problem.Invalid(problem.Field("text", gen.TooLong))

@@ -5,6 +5,7 @@ package resourcetest
 import (
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 )
@@ -37,4 +38,38 @@ func TestATypoInANestedFieldIsRefused(t *testing.T) {
 		refusedField(t, e, http.MethodPatch, "/tasks/"+task.Id.String(),
 			map[string]any{"limits": map[string]any{"cost_usd": nil, "runs": 1, "run_seconds": nil, "cots": 1}}, "limits.cots")
 	})
+}
+
+func TestANULCharacterIsRefused(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	_, project := e.taskFlow()
+	task := e.newTask(project.Id, "Text")
+
+	refusedField(t, e, http.MethodPost, "/tasks", map[string]any{"project_id": project.Id, "title": "a\x00b"}, "title")
+	refusedField(t, e, http.MethodPost, "/tasks/"+task.Id.String()+"/comments", map[string]any{"body": "a\x00b"}, "body")
+	refusedField(t, e, http.MethodPost, "/orchestrator/rules", map[string]any{"text": "a\x00b"}, "text")
+	refusedField(t, e, http.MethodPost, "/workflows/import",
+		"name: \"a\\0b\"\nsteps:\n  - key: a\n    name: A\n    type: queue\n    outcomes:\n      - key: ok\n        to: next\n", "name")
+}
+
+func TestANULCharacterInAWriteOfATurnIsRefused(t *testing.T) {
+	t.Parallel()
+	e := newSessionEnv(t)
+	e.say("Fix it")
+	turn := e.take()
+
+	writes := []struct {
+		method, path string
+		body         map[string]any
+		field        string
+	}{
+		{http.MethodPost, "message", map[string]any{"body": "a\x00b"}, "body"},
+		{http.MethodPut, "notes", notes("a\x00b"), "text"},
+		{http.MethodPost, "times", map[string]any{"at": e.clock.Now().Add(time.Hour), "note": "a\x00b"}, "note"},
+	}
+	for _, w := range writes {
+		p := expectProblem(t, e.call(w.method, turnPath(turn.Id, w.path), w.body), http.StatusBadRequest, gen.ValidationFailed)
+		expectField(t, p, w.field, gen.InvalidFormat)
+	}
 }

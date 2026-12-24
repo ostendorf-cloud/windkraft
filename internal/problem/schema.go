@@ -3,7 +3,9 @@
 package problem
 
 import (
+	"maps"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -64,6 +66,43 @@ func SchemaErrors(err error) []*openapi3.SchemaError {
 		}
 	}
 	walk(err)
+	return out
+}
+
+// NULFields names every text of a decoded JSON value that holds a NUL
+// character, which the database cannot store. A key with one is reported at the
+// object that holds it.
+func NULFields(v any) []gen.FieldError {
+	var out []gen.FieldError
+	var walk func(path []string, v any)
+	add := func(path []string) {
+		field := jsonPath(path)
+		if field == "" {
+			field = "body"
+		}
+		out = append(out, gen.FieldError{Field: field, Code: gen.InvalidFormat})
+	}
+	walk = func(path []string, v any) {
+		switch t := v.(type) {
+		case string:
+			if strings.ContainsRune(t, 0) {
+				add(path)
+			}
+		case []any:
+			for i, e := range t {
+				walk(append(path, strconv.Itoa(i)), e)
+			}
+		case map[string]any:
+			for _, k := range slices.Sorted(maps.Keys(t)) {
+				if strings.ContainsRune(k, 0) {
+					add(path)
+					continue
+				}
+				walk(append(path, k), t[k])
+			}
+		}
+	}
+	walk(nil, v)
 	return out
 }
 

@@ -36,7 +36,7 @@ func checkMessage(field, body string) error {
 	switch {
 	case strings.TrimSpace(body) == "":
 		return problem.Invalid(problem.Field(field, gen.Required))
-	case !utf8.ValidString(body) || strings.ContainsRune(body, 0):
+	case !utf8.ValidString(body):
 		return problem.Invalid(problem.Field(field, gen.InvalidFormat))
 	case utf8.RuneCountInString(body) > MaxMessageChars:
 		return problem.Invalid(problem.Field(field, gen.TooLong))
@@ -256,7 +256,7 @@ func (h *Handlers) ListOrchestratorMessages(ctx context.Context, req gen.ListOrc
 	}
 	words := []string{}
 	if p.Q != nil {
-		if !utf8.ValidString(*p.Q) || strings.ContainsRune(*p.Q, 0) {
+		if !utf8.ValidString(*p.Q) {
 			return nil, problem.Invalid(problem.Field("q", gen.InvalidFormat))
 		}
 		for _, w := range strings.Fields(strings.ToLower(*p.Q)) {

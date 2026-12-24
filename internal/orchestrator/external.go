@@ -367,30 +367,11 @@ func refused(err error) error {
 	return err
 }
 
-// noNUL refuses a NUL character, which a result of a turn may not hold either.
-func noNUL(v any) error {
-	raw, err := json.Marshal(v)
-	if err != nil {
-		return fmt.Errorf("read the request: %w", err)
-	}
-	var generic any
-	if err := json.NewDecoder(bytes.NewReader(raw)).Decode(&generic); err != nil {
-		return fmt.Errorf("read the request: %w", err)
-	}
-	if hasNUL(generic) {
-		return refused(invalid("The request holds a NUL character, which no text may hold."))
-	}
-	return nil
-}
-
 // WriteOrchestratorMessage stores the one message of a turn.
 func (h *Handlers) WriteOrchestratorMessage(ctx context.Context, req gen.WriteOrchestratorMessageRequestObject) (gen.WriteOrchestratorMessageResponseObject, error) {
 	var out gen.OrchestratorMessage
 	err := h.inTurn(ctx, req.TurnId, func(tx *engine.Tx, turn sqlcgen.OrchestratorTurn) error {
 		if err := openOnly(turn); err != nil {
-			return err
-		}
-		if err := noNUL(req.Body); err != nil {
 			return err
 		}
 		if strings.TrimSpace(req.Body.Body) == "" {
@@ -426,9 +407,6 @@ func (h *Handlers) SaveOrchestratorNotes(ctx context.Context, req gen.SaveOrches
 	var out gen.OrchestratorTurn
 	err := h.inTurn(ctx, req.TurnId, func(tx *engine.Tx, turn sqlcgen.OrchestratorTurn) error {
 		q := tx.Queries()
-		if err := noNUL(req.Body); err != nil {
-			return err
-		}
 		next, err := json.Marshal(req.Body)
 		if err != nil {
 			return fmt.Errorf("store the notes: %w", err)
@@ -480,9 +458,6 @@ func (h *Handlers) SetOrchestratorTime(ctx context.Context, req gen.SetOrchestra
 		if err := openOnly(turn); err != nil {
 			return err
 		}
-		if err := noNUL(req.Body); err != nil {
-			return err
-		}
 		q := tx.Queries()
 		set := []gen.OrchestratorTimeSet{*req.Body}
 		if err := checkTimes(ctx, q, gen.OrchestratorTurnResult{SetTimes: &set}, h.gate.svc.Now()); err != nil {
@@ -528,9 +503,6 @@ func (h *Handlers) DropOrchestratorTime(ctx context.Context, req gen.DropOrchest
 func (h *Handlers) CloseOrchestratorQuestion(ctx context.Context, req gen.CloseOrchestratorQuestionRequestObject) (gen.CloseOrchestratorQuestionResponseObject, error) {
 	err := h.inTurn(ctx, req.TurnId, func(tx *engine.Tx, turn sqlcgen.OrchestratorTurn) error {
 		if err := openOnly(turn); err != nil {
-			return err
-		}
-		if err := noNUL(req.Body); err != nil {
 			return err
 		}
 		q := tx.Queries()

@@ -32,7 +32,8 @@ func validationMiddleware(spec *openapi3.T) (Middleware, error) {
 		return nil, err
 	}
 	opts := &openapi3filter.Options{
-		MultiError: true,
+		MultiError:         true,
+		KeepValidatedValue: true,
 		// Sign-in is not checked here. The session middleware does that.
 		AuthenticationFunc: openapi3filter.NoopAuthenticationFunc,
 		SchemaValidationOptions: []openapi3.SchemaValidationOption{
@@ -73,6 +74,10 @@ func validationMiddleware(spec *openapi3.T) (Middleware, error) {
 				WriteProblem(w, r, validationProblem(err))
 				return
 			}
+			if fields := nulFields(r, params); len(fields) > 0 {
+				WriteProblem(w, r, fieldsProblem(ErrValidation.WithCause(nil), fields))
+				return
+			}
 			next.ServeHTTP(w, r)
 		})
 	}, nil
@@ -89,18 +94,46 @@ func validationProblem(err error) *Error {
 	}
 
 	e := validationProblemFields(err)
+	if len(e.Fields) > 0 {
+		return fieldsProblem(e, e.Fields)
+	}
+	e.Err = fmt.Errorf("validation failed: the request could not be read (%T)", err)
+	return e
+}
+
+// fieldsProblem puts the fields into the answer and into the cause.
+func fieldsProblem(e *Error, fields []gen.FieldError) *Error {
+	e.Fields = fields
 	// The log gets the fields and codes. The text of the library can quote
 	// request values.
-	if len(e.Fields) > 0 {
-		parts := make([]string, 0, len(e.Fields))
-		for _, f := range e.Fields {
-			parts = append(parts, f.Field+":"+string(f.Code))
-		}
-		e.Err = errors.New("validation failed: " + strings.Join(parts, ", "))
-	} else {
-		e.Err = fmt.Errorf("validation failed: the request could not be read (%T)", err)
+	parts := make([]string, 0, len(e.Fields))
+	for _, f := range e.Fields {
+		parts = append(parts, f.Field+":"+string(f.Code))
 	}
+	e.Err = errors.New("validation failed: " + strings.Join(parts, ", "))
 	return e
+}
+
+// nulFields names the path values, query values and texts of the JSON body that
+// hold a NUL character. No schema of the contract refuses it.
+func nulFields(r *http.Request, pathParams map[string]string) []gen.FieldError {
+	values := map[string]any{}
+	for name, value := range pathParams {
+		values[name] = value
+	}
+	for name, list := range r.URL.Query() {
+		for _, value := range list {
+			if strings.ContainsRune(value, 0) {
+				values[name] = value
+			}
+		}
+	}
+	fields := problem.NULFields(values)
+	// The validation keeps the body it parsed, so it is not parsed twice.
+	if body, ok := r.Body.(interface{ ValidatedValue() any }); ok {
+		fields = append(fields, problem.NULFields(body.ValidatedValue())...)
+	}
+	return fields
 }
 
 func validationProblemFields(err error) *Error {
