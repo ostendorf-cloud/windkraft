@@ -501,6 +501,30 @@ func TestThePlanStepReadsTheSchemaRules(t *testing.T) {
 	}
 }
 
+func TestTheSecurityStepFollowsTheDependencyGate(t *testing.T) {
+	t.Parallel()
+
+	rules := []string{
+		"When the CI of the repository has a gate that fails a pull request for vulnerable dependencies",
+		"also in build or development tooling",
+		"The settings of the gate decide, not your own rating",
+		"An advisory that the change does not bring in is no finding because of the gate",
+	}
+	for _, key := range []string{workflow.BuiltinDefault, workflow.BuiltinWaitForMerge} {
+		var instruction string
+		for _, s := range builtin(t, key).Steps {
+			if s.Key == "security" && s.Type == gen.StepTypeAgent {
+				instruction = s.Agent.Instruction
+			}
+		}
+		for _, rule := range rules {
+			if !strings.Contains(instruction, rule) {
+				t.Errorf("the step security of %s lacks %q", key, rule)
+			}
+		}
+	}
+}
+
 func TestTheBuiltinStepsCiteOnlyTasksThatExist(t *testing.T) {
 	t.Parallel()
 
