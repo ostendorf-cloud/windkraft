@@ -109,6 +109,15 @@ func cacheTargets(env []string) map[string]string {
 	return out
 }
 
+// pnpmStoreEnv puts the store of pnpm into its cache. pnpm wants its store on the
+// file system of the project, and in a box every mount counts as one of its own:
+// it would make the store in the clone of the task. pnpm 11 and later read the
+// first name, older versions the second.
+func pnpmStoreEnv(cache string) []string {
+	store := filepath.Join(cache, "store")
+	return []string{"pnpm_config_store_dir=" + store, "npm_config_store_dir=" + store}
+}
+
 // newRunBox prepares the box of a run. It returns nil when the runner works
 // without a box.
 func (r *Runner) newRunBox(ctx context.Context, run *run, f *wire.Start, adapter agent.Adapter, prep workspace.Prepared) (*runBox, error) {
@@ -135,6 +144,7 @@ func (r *Runner) newRunBox(ctx context.Context, run *run, f *wire.Start, adapter
 		return nil, fmt.Errorf("create the home of the task: %w", err)
 	}
 	var shared []boundary.Mount
+	var pnpmStore []string
 	if key, ok := r.o.Workspace.TaskRepository(f.TaskID); ok && f.InitiativeID == uuid.Nil {
 		for name, target := range cacheTargets(base) {
 			source, err := workspace.SafeJoin(r.o.Workspace.Root(), "caches", key, name)
@@ -145,12 +155,16 @@ func (r *Runner) newRunBox(ctx context.Context, run *run, f *wire.Start, adapter
 				return nil, fmt.Errorf("create the caches of the project: %w", err)
 			}
 			shared = append(shared, boundary.Mount{Source: source, Target: target, Writable: true})
+			if name == "pnpm" {
+				pnpmStore = pnpmStoreEnv(target)
+			}
 		}
 	}
 	b, err := r.homeBox(adapter, getenv, realHome, taskHome, shared, run.log)
 	if err != nil {
 		return nil, err
 	}
+	b.env = pnpmStore
 	// A box that is not returned keeps no login.
 	ready := false
 	defer func() {
@@ -180,7 +194,7 @@ func (r *Runner) newRunBox(ctx context.Context, run *run, f *wire.Start, adapter
 	if err := writeInside(root, filepath.Join(".windkraft", "gitconfig"), hg.boxConfig(signingKey)); err != nil {
 		return nil, fmt.Errorf("write the git configuration of the task: %w", err)
 	}
-	b.env = []string{"GIT_CONFIG_GLOBAL=" + filepath.Join(realHome, ".windkraft", "gitconfig")}
+	b.env = append(b.env, "GIT_CONFIG_GLOBAL="+filepath.Join(realHome, ".windkraft", "gitconfig"))
 	tokenCtx, cancel := context.WithTimeout(ctx, ghTokenTimeout)
 	defer cancel()
 	if token, err := r.o.GitHubToken(tokenCtx); err != nil {
