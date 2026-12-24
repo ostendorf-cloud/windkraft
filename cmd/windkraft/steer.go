@@ -146,6 +146,8 @@ func inboxReason(i gen.InboxItem) string {
 
 // --- tasks respond ---
 
+const respondAgainHint = "hint: the step changed; run `windkraft tasks show` again"
+
 // respondFlags are the flags of tasks respond, with the files already read.
 type respondFlags struct {
 	// CancelReason is why a reject that cancels the task does so.
@@ -155,8 +157,11 @@ type respondFlags struct {
 	Reject       bool
 	Comment      string
 	CommentSet   bool // --comment or --comment-file was given
-	Answers      []string
-	Selects      []string
+	// Request is the ID of the request the person read, when --request was given.
+	Request    string
+	RequestSet bool
+	Answers    []string
+	Selects    []string
 	// FileAnswers holds the answers of --answers-file, when it was given.
 	FileAnswers []gen.Answer
 	HaveFile    bool
@@ -179,6 +184,11 @@ func (f respondFlags) check() error {
 	if f.HaveFile && (len(f.Answers) > 0 || len(f.Selects) > 0) {
 		return usagef("use --answers-file or --answer and --select, not both")
 	}
+	if f.RequestSet {
+		if _, err := uuid.Parse(f.Request); err != nil {
+			return usagef("--request is not the ID of a request: %q", oneLine(f.Request))
+		}
+	}
 	return nil
 }
 
@@ -188,6 +198,10 @@ func (f respondFlags) check() error {
 func buildResponse(f respondFlags, req gen.HumanRequest) (gen.HumanResponse, error) {
 	if err := f.check(); err != nil {
 		return gen.HumanResponse{}, err
+	}
+	// Checked before the outcome: the request that waits now may have others.
+	if f.RequestSet && uuid.MustParse(f.Request) != req.Id {
+		return gen.HumanResponse{}, fmt.Errorf("the request changed, nothing was sent; %s", respondAgainHint)
 	}
 	outcome := f.Outcome
 	switch {
@@ -290,11 +304,13 @@ func (a *app) tasksRespond() *cobra.Command {
 		Short: "Answer the human step a task waits on",
 		Long: "Answers the human step that waits now: approves or rejects a plan, or answers the questions of an agent.\n" +
 			"The command reads the task first and sends the ID of its request, so an answer to a step that has changed is refused with a conflict.\n" +
+			"With --request the answer counts only for the request you read with tasks show: when the step or the text of an approval changed since, nothing is answered.\n" +
 			"Say the outcome with --outcome, --approve or --reject. A request of the kind answers with one outcome needs none.\n" +
 			"--answer and --select build the answers; --answers-file takes a JSON array of the answers as the API has them. - reads the standard input, once only.\n" +
 			"The server checks the content of the answers, for example that a required question is answered.\n" +
 			"A concept is approved in the web app: the server refuses a token on a step only a person approves.",
 		Example: "  windkraft tasks respond 42 --approve\n" +
+			"  windkraft tasks respond 42 --approve --request 01990000-0000-7000-8000-000000000000\n" +
 			"  windkraft tasks respond 42 --reject --comment \"The plan misses the migration\"\n" +
 			"  windkraft tasks respond 42 --answer q1=\"Use a cursor\" --select q2=Cursor --comment-file note.md\n" +
 			"  windkraft tasks respond 42 --answers-file answers.json",
@@ -308,6 +324,7 @@ func (a *app) tasksRespond() *cobra.Command {
 				return usagef("--comment-file and --answers-file cannot both read the standard input")
 			}
 			f.Comment, f.CommentSet = comment, hasComment
+			f.RequestSet = cmd.Flags().Changed("request")
 			if commentFile != "" {
 				text, err := a.readText(commentFile, "comment", maxComment)
 				if err != nil {
@@ -350,7 +367,7 @@ func (a *app) tasksRespond() *cobra.Command {
 			if err != nil {
 				var p *cli.ProblemError
 				if errors.As(err, &p) && p.Code == gen.Conflict {
-					return fmt.Errorf("%w; hint: the step changed; run `windkraft tasks show` again", err)
+					return fmt.Errorf("%w; %s", err, respondAgainHint)
 				}
 				return err
 			}
@@ -363,6 +380,7 @@ func (a *app) tasksRespond() *cobra.Command {
 		},
 	}
 	fl := cmd.Flags()
+	fl.StringVar(&f.Request, "request", "", "answer only this request, as `tasks show` printed it")
 	fl.StringVar(&f.Outcome, "outcome", "", "the outcome, one of the outcomes of the request")
 	fl.BoolVar(&f.Approve, "approve", false, "short for --outcome approve")
 	fl.BoolVar(&f.Reject, "reject", false, "short for --outcome reject (the server requires a comment)")

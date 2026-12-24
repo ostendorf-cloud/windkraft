@@ -449,6 +449,31 @@ func TestTaskCreateNamesAWorkflow(t *testing.T) {
 	}
 }
 
+func TestTaskRespondWithTheRequestThatWasRead(t *testing.T) {
+	f := &fakeAPI{}
+	cs := connect(t, f)
+	args := func(id string) map[string]any {
+		return map[string]any{"ref": taskID.String(), "outcome": "approve", "request_id": id}
+	}
+	if res := callTool(t, cs, "task_respond", args(reqID.String())); res.IsError {
+		t.Fatal(text(res))
+	}
+	var body gen.HumanResponse
+	_ = json.Unmarshal([]byte(f.last().body), &body)
+	if body.RequestId != reqID {
+		t.Errorf("body = %s", f.last().body)
+	}
+	for id, want := range map[string]string{uuid.NewString(): "task_show", "abc": "not the ID of a request"} {
+		res := callTool(t, cs, "task_respond", args(id))
+		if !res.IsError || !strings.Contains(text(res), want) {
+			t.Errorf("%s: result = %s, want %q", id, text(res), want)
+		}
+		if c := f.last(); c.method != http.MethodGet {
+			t.Errorf("%s: sent %s %s", id, c.method, c.path)
+		}
+	}
+}
+
 // The server refuses a token at a step only a person approves, and the tool says so.
 func TestTaskRespondOnAConceptReturnsTheRefusal(t *testing.T) {
 	f := &fakeAPI{problem: map[string]gen.ErrorCode{"/v1/tasks/" + taskID.String() + "/respond": gen.SessionRequired}}

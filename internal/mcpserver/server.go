@@ -213,6 +213,7 @@ type (
 	taskRespondIn struct {
 		why
 		Ref          string       `json:"ref" jsonschema:"the ID or the number of the task"`
+		RequestID    string       `json:"request_id,omitempty" jsonschema:"the id of pending_request from task_show; when the text or the request changed since, the answer is refused"`
 		Outcome      string       `json:"outcome,omitempty" jsonschema:"one of the outcomes of the request, such as approve or reject; optional when the request has one outcome"`
 		Comment      string       `json:"comment,omitempty" jsonschema:"the comment; a rejection needs one"`
 		Answers      []gen.Answer `json:"answers,omitempty" jsonschema:"the answers to the questions of the request"`
@@ -965,6 +966,16 @@ func (s *Server) taskRespond(ctx context.Context, in taskRespondIn) (any, error)
 	req := t.PendingRequest
 	if req == nil {
 		return nil, fmt.Errorf("task #%d waits for no answer", t.Number)
+	}
+	// Checked before the outcome: the request that waits now may have others.
+	if in.RequestID != "" {
+		id, err := uuid.Parse(in.RequestID)
+		if err != nil {
+			return nil, fmt.Errorf("request_id %q is not the ID of a request", in.RequestID)
+		}
+		if id != req.Id {
+			return nil, errors.New("the request changed, nothing was sent: read the task again with task_show")
+		}
 	}
 	outcome := in.Outcome
 	if outcome == "" {
