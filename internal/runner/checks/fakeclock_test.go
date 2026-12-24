@@ -14,11 +14,19 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
 )
 
-// mergeOnFakeClock runs a merge check on the clock of a synctest bubble, so the
-// timeout passes only while the check sleeps and the speed of the host cannot
-// end it early. It returns the result and the arguments of every call of gh.
-func mergeOnFakeClock(t *testing.T, s script, c *checks.Checker, timeout time.Duration) (res checks.Result, calls [][]string) {
+// mergeOnFakeClock is runOnFakeClock for a merge check.
+func mergeOnFakeClock(t *testing.T, s script, c *checks.Checker, timeout time.Duration) (checks.Result, [][]string) {
 	t.Helper()
+	return runOnFakeClock(t, s, c, gen.MergePullRequest, timeout)
+}
+
+// runOnFakeClock runs a check on the clock of a synctest bubble, so the timeout
+// passes only while the check sleeps and the speed of the host cannot end it
+// early. A list the script leaves nil answers like fakeGH and the fake gh
+// program. It returns the result and the arguments of every call of gh.
+func runOnFakeClock(t *testing.T, s script, c *checks.Checker, action gen.CheckAction, timeout time.Duration) (res checks.Result, calls [][]string) {
+	t.Helper()
+	s.setDefaults()
 	// A real program would run outside of the bubble, so Exec answers here.
 	c.Exec = func(ctx context.Context, name string, args ...string) (checks.Output, error) {
 		if name == "gh" {
@@ -32,9 +40,29 @@ func mergeOnFakeClock(t *testing.T, s script, c *checks.Checker, timeout time.Du
 		return checks.Output{Stdout: answer.Stdout, Stderr: answer.Stderr, ExitCode: answer.Exit}, ctx.Err()
 	}
 	synctest.Test(t, func(t *testing.T) {
-		res = run(t, c, gen.MergePullRequest, timeout)
+		res = run(t, c, action, timeout)
 	})
 	return res, calls
+}
+
+func (s *script) setDefaults() {
+	for _, d := range []struct {
+		list  *[]step
+		steps []step
+	}{
+		{&s.Graphql, noQueue()},
+		{&s.Compare, upToDate()},
+		{&s.Rules, noRules()},
+		{&s.Branch, noProtection()},
+		{&s.Runs, []step{runsStep()}},
+		{&s.MergeState, []step{mergeStateStep("OPEN", "MERGEABLE", "CLEAN", false)}},
+		{&s.Rerun, []step{{}}},
+		{&s.Commit, []step{{}}},
+	} {
+		if *d.list == nil {
+			*d.list = d.steps
+		}
+	}
 }
 
 // answer takes the next step for a call, like the fake gh program: a step is
@@ -59,7 +87,11 @@ func (s *script) answer(name string, args []string) (step, bool) {
 	case args[0] == "pr" && args[1] == "merge":
 		list = &s.Merge
 	case args[0] == "api":
-		path, _, _ := strings.Cut(args[1], "?")
+		target := args[1]
+		if target == "-X" && len(args) > 3 {
+			target = args[3]
+		}
+		path, _, _ := strings.Cut(target, "?")
 		switch {
 		case slices.Contains(args, "PATCH"):
 			list = &s.Edit
@@ -75,6 +107,15 @@ func (s *script) answer(name string, args []string) (step, bool) {
 			list = &s.Runs
 		case strings.HasSuffix(path, "/jobs"):
 			list = &s.Jobs
+		case strings.HasSuffix(path, "/rerun-failed-jobs"):
+			list = &s.Rerun
+		case strings.Contains(path, "/compare/"):
+			list = &s.Compare
+		// The path of a commit status holds /commits/ too.
+		case strings.HasSuffix(path, "/status"):
+			list = &s.Statuses
+		case strings.Contains(path, "/commits/"):
+			list = &s.Commit
 		}
 	}
 	if list == nil || len(*list) == 0 {
