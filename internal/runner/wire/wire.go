@@ -403,6 +403,10 @@ type Refused struct {
 	// Host is set when the failure is one of the host: the runner is not ready
 	// until it sends a ready frame. An older server ignores it.
 	Host *HostFailure `json:"host,omitempty"`
+	// Repository says that the check of the repository failed, without an error
+	// of the host: the server holds the runner off for the project of the run
+	// only. An older server ignores it, an older runner does not send it.
+	Repository bool `json:"repository,omitempty"`
 }
 
 // HostFailure is an error of the host of a runner.

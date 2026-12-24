@@ -31,6 +31,10 @@ const (
 	RepositoryTimeout = 5 * time.Minute
 )
 
+// miseRetryPause is the pause before the second try of `mise install`: a tool
+// that something else installs at the same moment is complete after it.
+var miseRetryPause = 5 * time.Second
+
 // Agent is an agent program the preflight looks at.
 type Agent struct {
 	// Type is the agent type: claude, codex or opencode.
@@ -159,6 +163,8 @@ type RepositoryResult struct {
 	Cause gen.RunnerNotReadyCause
 	// Push says that the error of the host was in the push.
 	Push bool
+	// Retried says why the first `mise install` failed when it ran a second time.
+	Retried string
 }
 
 // Checkout is what the check of a repository looks at.
@@ -172,11 +178,15 @@ type Checkout struct {
 	// Install runs `mise install` in the worktree, in the box of the run when
 	// there is one. Nil means the host.
 	Install checks.Exec
+	// LockInstall waits until no other run installs into the same mise data
+	// folder. Parallel installs into one folder break each other. Nil means no lock.
+	LockInstall func(context.Context) (unlock func(), err error)
 }
 
 // RepositoryPreflight checks the repository of a run: the tools of mise are
 // installed and git can push. install runs `mise install`, which may take
-// long, so it has its own time limit (MiseTimeout). The push runs in the
+// long, so it has its own time limit (MiseTimeout). A failed one runs a second
+// time, and RepositoryTimeout covers the wait for the lock and both. The push runs in the
 // mirror: the runner never runs git in what an agent can write.
 func RepositoryPreflight(ctx context.Context, run, install checks.Exec, in Checkout) RepositoryResult {
 	ctx, cancel := context.WithTimeout(ctx, RepositoryTimeout)
@@ -190,9 +200,8 @@ func RepositoryPreflight(ctx context.Context, run, install checks.Exec, in Check
 	if hasMise(worktree) {
 		if out, err := run(ctx, "mise", "--version"); err != nil || out.ExitCode != 0 {
 			result.Problems = append(result.Problems, "the repository has a mise.toml and mise is not installed or does not run")
-		} else if out, err := install(ctx, "mise", "-C", worktree, "install"); err != nil || out.ExitCode != 0 {
-			result.Problems = append(result.Problems, "mise install failed in the repository"+failure(out, err))
-			result.Cause = workspace.HostCauseOfText(out.Stderr)
+		} else {
+			installTools(ctx, install, in, &result)
 		}
 	}
 	ref := "refs/heads/windkraft-preflight-" + in.RunID
@@ -203,6 +212,32 @@ func RepositoryPreflight(ctx context.Context, run, install checks.Exec, in Check
 		}
 	}
 	return result
+}
+
+// installTools runs `mise install` under the lock of its data folder, a second
+// time when it ends with an error code.
+func installTools(ctx context.Context, install checks.Exec, in Checkout, result *RepositoryResult) {
+	if in.LockInstall != nil {
+		unlock, err := in.LockInstall(ctx)
+		if err != nil {
+			result.Problems = append(result.Problems, "mise install did not run: the run waited for another mise install until its end: "+err.Error())
+			return
+		}
+		defer unlock()
+	}
+	out, err := install(ctx, "mise", "-C", in.Worktree, "install")
+	if err == nil && out.ExitCode != 0 {
+		select {
+		case <-ctx.Done():
+		case <-time.After(miseRetryPause):
+			result.Retried = "mise install failed in the repository" + failure(out, nil)
+			out, err = install(ctx, "mise", "-C", in.Worktree, "install")
+		}
+	}
+	if err != nil || out.ExitCode != 0 {
+		result.Problems = append(result.Problems, "mise install failed in the repository"+failure(out, err))
+		result.Cause = workspace.HostCauseOfText(out.Stderr)
+	}
 }
 
 func hasMise(worktree string) bool {
