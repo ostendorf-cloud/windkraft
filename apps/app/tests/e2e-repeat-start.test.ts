@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { stripVTControlCharacters } from 'node:util'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, type TestContext } from 'vitest'
 import { portWasTaken } from '../e2e/repeat-start'
 
 const wrapper = fileURLToPath(new URL('../e2e/repeat-start.ts', import.meta.url))
@@ -30,6 +30,7 @@ interface Run {
 }
 
 function run(
+  onTestFailed: TestContext['onTestFailed'],
   args: string[],
   env: Record<string, string>,
   onOutput?: (output: string, kill: (signal: NodeJS.Signals) => void) => void,
@@ -49,6 +50,12 @@ function run(
     let stderr = ''
     let output = ''
     let signaled: number | undefined
+    let ended = false
+    // The assertions alone do not explain a rare failure, so a failed case prints what its run did.
+    onTestFailed(({ task }) => {
+      const status = ended ? `exit code ${child.exitCode}` : 'still running'
+      console.error(`${task.name}: ${status}\n${stripVTControlCharacters(output)}`)
+    })
     const seen = (chunk: Buffer) => {
       output += chunk.toString()
       onOutput?.(output, (signal) => {
@@ -66,6 +73,7 @@ function run(
     })
     child.on('error', reject)
     child.on('close', (code) => {
+      ended = true
       const plain = stripVTControlCharacters(stderr)
       resolve({
         code,
@@ -100,6 +108,7 @@ async function holdPort(status: number): Promise<{ port: string; close: () => vo
 
 // Runs the fixture suite with the real Playwright, in a temporary folder of its own.
 async function suite(
+  onTestFailed: TestContext['onTestFailed'],
   env: Record<string, string>,
   { wrapped = true, stop }: { wrapped?: boolean; stop?: { at: string; signal: NodeJS.Signals } } = {},
 ): Promise<Run> {
@@ -108,6 +117,7 @@ async function suite(
   let sent = false
   try {
     const result = await run(
+      onTestFailed,
       wrapped
         ? [wrapper, 'playwright', ...playwright]
         : [join(bin, '../@playwright/test/cli.js'), ...playwright],
@@ -125,8 +135,8 @@ async function suite(
 }
 
 describe.concurrent('repeat-start', { timeout: 60_000 }, () => {
-  it('starts again when the port of a server was taken', async ({ expect }) => {
-    const result = await suite({ REPEAT_CASE: 'taken-once' })
+  it('starts again when the port of a server was taken', async ({ expect, onTestFailed }) => {
+    const result = await suite(onTestFailed, { REPEAT_CASE: 'taken-once' })
     expect(result.stderr).toContain('EADDRINUSE')
     // A further repeat means that the port of the second attempt was taken for real.
     expect(result.repeats[0]).toBe('2')
@@ -134,8 +144,8 @@ describe.concurrent('repeat-start', { timeout: 60_000 }, () => {
     expect(result.code).toBe(0)
   })
 
-  it('fails without the wrapper when the port of a server was taken', async ({ expect }) => {
-    const result = await suite({ REPEAT_CASE: 'taken-once' }, { wrapped: false })
+  it('fails without the wrapper when the port of a server was taken', async ({ expect, onTestFailed }) => {
+    const result = await suite(onTestFailed, { REPEAT_CASE: 'taken-once' }, { wrapped: false })
     // Either message: another process can hold the port before the server does.
     expect(portWasTaken(result.output)).toBe(true)
     expect(result.code).not.toBe(0)
@@ -143,8 +153,11 @@ describe.concurrent('repeat-start', { timeout: 60_000 }, () => {
 
   // Another process can really take the port of either case. The fixture then does not get to its
   // foreign server, and only the next attempt does.
-  it('starts again when a foreign server answered for the server of the suite', async ({ expect }) => {
-    const result = await suite({ REPEAT_CASE: 'foreign-once' })
+  it('starts again when a foreign server answered for the server of the suite', async ({
+    expect,
+    onTestFailed,
+  }) => {
+    const result = await suite(onTestFailed, { REPEAT_CASE: 'foreign-once' })
     expect(result.stdout).toContain('is not a server of this run: another process took its port')
     const at = result.stderr.indexOf('a foreign server answers')
     expect(at).toBeGreaterThanOrEqual(0)
@@ -156,18 +169,18 @@ describe.concurrent('repeat-start', { timeout: 60_000 }, () => {
     expect(result.code).toBe(0)
   })
 
-  it('runs no test against a foreign server without the wrapper', async ({ expect }) => {
-    const result = await suite({ REPEAT_CASE: 'foreign-once' }, { wrapped: false })
+  it('runs no test against a foreign server without the wrapper', async ({ expect, onTestFailed }) => {
+    const result = await suite(onTestFailed, { REPEAT_CASE: 'foreign-once' }, { wrapped: false })
     // The message of the check, or of a failed bind when the port was really taken.
     expect(portWasTaken(result.output)).toBe(true)
     expect(result.stdout).not.toMatch(/Running \d+ tests? using/)
     expect(result.code).not.toBe(0)
   })
 
-  it('gives up after 3 attempts when the port stays taken', async ({ expect }) => {
+  it('gives up after 3 attempts when the port stays taken', async ({ expect, onTestFailed }) => {
     const holder = await holdPort(200)
     try {
-      const result = await suite({ E2E_REPEAT_PORT: holder.port })
+      const result = await suite(onTestFailed, { E2E_REPEAT_PORT: holder.port })
       expect(result.stdout.match(/is already used/g)).toHaveLength(3)
       expect(result.repeats).toEqual(['2', '3'])
       expect(result.code).not.toBe(0)
@@ -176,11 +189,11 @@ describe.concurrent('repeat-start', { timeout: 60_000 }, () => {
     }
   })
 
-  it('does not repeat another failure of a start', async ({ expect }) => {
+  it('does not repeat another failure of a start', async ({ expect, onTestFailed }) => {
     // The server of this case never listens, so nothing else must answer on its port.
     const holder = await holdPort(404)
     try {
-      const result = await suite({ REPEAT_CASE: 'other-failure', E2E_REPEAT_PORT: holder.port })
+      const result = await suite(onTestFailed, { REPEAT_CASE: 'other-failure', E2E_REPEAT_PORT: holder.port })
       expect(repeatedAfter(result.output, 'the server is broken')).toBe(false)
       expect(result.code).not.toBe(0)
     } finally {
@@ -188,8 +201,8 @@ describe.concurrent('repeat-start', { timeout: 60_000 }, () => {
     }
   })
 
-  it('does not repeat a failed test that names a taken port', async ({ expect }) => {
-    const result = await suite({ REPEAT_CASE: 'failing-test' })
+  it('does not repeat a failed test that names a taken port', async ({ expect, onTestFailed }) => {
+    const result = await suite(onTestFailed, { REPEAT_CASE: 'failing-test' })
     expect(result.stdout).toContain('EADDRINUSE')
     expect(result.stdout).toContain('1 failed')
     expect(repeatedAfter(result.output, 'Running 1 test')).toBe(false)
@@ -200,12 +213,12 @@ describe.concurrent('repeat-start', { timeout: 60_000 }, () => {
     ['SIGTERM', 'while its tests run', 'slow-test', 'the test is running'],
     ['SIGHUP', 'while its tests run', 'slow-test', 'the test is running'],
     ['SIGTERM', 'while a server starts', 'slow-start', 'the server is starting'],
-  ] as const)('lets the server clean up on %s %s', async ([signal, , name, at], { expect }) => {
+  ] as const)('lets the server clean up on %s %s', async ([signal, , name, at], { expect, onTestFailed }) => {
     // The server of slow-start never listens either. The one of slow-test binds its port itself.
     const holder = name === 'slow-start' ? await holdPort(404) : undefined
     try {
       const env = { REPEAT_CASE: name, ...(holder && { E2E_REPEAT_PORT: holder.port }) }
-      const result = await suite(env, { stop: { at, signal } })
+      const result = await suite(onTestFailed, env, { stop: { at, signal } })
       expect(result.cleaned).toBe(true)
       expect(result.afterSignal?.match(repeat)).toBeNull()
       expect(result.code).toBe(130)
@@ -214,7 +227,10 @@ describe.concurrent('repeat-start', { timeout: 60_000 }, () => {
     }
   })
 
-  it('sends one SIGINT, waits for the command and does not start it again', async ({ expect }) => {
+  it('sends one SIGINT, waits for the command and does not start it again', async ({
+    expect,
+    onTestFailed,
+  }) => {
     // Takes a while to stop, as the stack does, and then fails like a taken port.
     const command = `
       let count = 0
@@ -226,12 +242,17 @@ describe.concurrent('repeat-start', { timeout: 60_000 }, () => {
       setInterval(() => {}, 1000)
     `
     let sent = false
-    const result = await run([wrapper, process.execPath, '-e', command], {}, (_output, kill) => {
-      if (sent) return
-      sent = true
-      kill('SIGTERM')
-      setTimeout(() => kill('SIGHUP'), 100)
-    })
+    const result = await run(
+      onTestFailed,
+      [wrapper, process.execPath, '-e', command],
+      {},
+      (_output, kill) => {
+        if (sent) return
+        sent = true
+        kill('SIGTERM')
+        setTimeout(() => kill('SIGHUP'), 100)
+      },
+    )
     expect(result.stdout).toContain('cleaned up after 1')
     expect(result.repeats).toEqual([])
     expect(result.code).toBe(1)
