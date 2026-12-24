@@ -141,7 +141,7 @@ func NeedsItem(i gen.InboxItem) StatusNeedsItem {
 		out.Kind = gen.InboxKindTask
 	}
 	if i.Task != nil {
-		out.Number, out.Title, out.Hold = i.Task.Number, i.Task.Title, i.Task.Hold
+		out.Number, out.Title = i.Task.Number, i.Task.Title
 		out.Priority, out.PriorityGroup = i.Task.Priority, i.Task.PriorityGroup
 	}
 	if i.ProjectName != nil {
@@ -149,6 +149,9 @@ func NeedsItem(i gen.InboxItem) StatusNeedsItem {
 	}
 	if p := i.Proposal; p != nil {
 		out.Proposal = &StatusProposal{ID: p.Id, Operation: p.Operation, Reason: p.Reason, Note: ProposalNote}
+		if i.Task != nil {
+			out.Hold = i.Task.Hold
+		}
 		return out
 	}
 	if i.Secret != nil {
@@ -162,6 +165,7 @@ func NeedsItem(i gen.InboxItem) StatusNeedsItem {
 	if i.Task == nil {
 		return out
 	}
+	out.Hold = i.Task.Hold
 	out.PersonReason, out.PassedOnReason = i.Task.PersonReason, i.Task.PassedOnReason
 	out.NoReactionSince = i.Task.NoReactionSince
 	switch {
