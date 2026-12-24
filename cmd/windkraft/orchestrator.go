@@ -22,12 +22,14 @@ const defaultEntries = 50
 func (a *app) orchestratorCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "orchestrator",
-		Short: "Look at what the orchestrator may do, what it did and what it keeps",
-		Long:  "The orchestrator acts with its own token. A person turns it on, sets what it may do, accepts its proposals and takes actions back in the web app; these commands only read.",
+		Short: "See what the orchestrator does, or work as it from a session outside",
+		Long:  "The orchestrator acts with its own token. A person turns it on, sets what it may do, accepts its proposals and takes actions back in the web app.\nshow, log, rules, notes and brief read. In the mode Outside session, a session with the token of the orchestrator runs wait, acts on the brief it prints, writes its answer with message and ends the turn with save-notes; set-time, drop-time and close-question belong to a turn too. propose-rule files a rule that waits for a person.",
 		Args:  cobra.NoArgs,
 		RunE:  helpRun,
 	}
-	cmd.AddCommand(a.orchestratorShow(), a.orchestratorLog(), a.orchestratorRules(), a.orchestratorNotes())
+	cmd.AddCommand(a.orchestratorShow(), a.orchestratorLog(), a.orchestratorRules(), a.orchestratorNotes(),
+		a.orchestratorWait(), a.orchestratorBrief(), a.orchestratorMessage(), a.orchestratorSaveNotes(),
+		a.orchestratorSetTime(), a.orchestratorDropTime(), a.orchestratorCloseQuestion(), a.orchestratorProposeRule())
 	return cmd
 }
 
@@ -117,7 +119,7 @@ func (a *app) orchestratorRules() *cobra.Command {
 	return &cobra.Command{
 		Use:     "rules",
 		Short:   "List the rules of the person for the orchestrator",
-		Long:    "Lists the rules. A person adds, changes and deletes them in the web app.",
+		Long:    "Lists the rules. A person adds, changes and deletes them in the web app; propose-rule files one that waits for a person.",
 		Example: "  windkraft orchestrator rules",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
