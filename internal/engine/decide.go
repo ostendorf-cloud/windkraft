@@ -160,6 +160,9 @@ type Task struct {
 	// OnPausedRunner says that the runner of the task is paused and got no
 	// pending check of it.
 	OnPausedRunner bool
+	// KeptOnRunner says that the task stays with a runner that did not start its
+	// run, because an automatic move never widens read access.
+	KeptOnRunner bool
 
 	// Dependencies are the links that are not waived to tasks that are not done.
 	Dependencies []Dependency
@@ -563,7 +566,7 @@ func Actions(t Task) []gen.TaskAction {
 		return []gen.TaskAction{gen.Activate, gen.Cancel}
 	case StateActive:
 		actions = []gen.TaskAction{gen.Defer, gen.Cancel}
-		if t.canLeavePausedRunner() {
+		if t.canLeaveRunner() {
 			actions = append([]gen.TaskAction{gen.Rebind}, actions...)
 		}
 		if t.StepStatus != nil && *t.StepStatus == StatusWaitingForPerson {
@@ -595,11 +598,19 @@ func Actions(t Task) []gen.TaskAction {
 	return actions
 }
 
-// canLeavePausedRunner reports whether a person may move an active task off its
-// paused runner: it waits for a run, or for a check the runner never got.
-func (t Task) canLeavePausedRunner() bool {
+// canLeaveRunner reports whether a person may move an active task off its
+// runner: the runner is paused and the task waits for a run, or for a check the
+// runner never got, or the task waits and is kept on a runner that did not start
+// its run.
+func (t Task) canLeaveRunner() bool {
+	if t.State != StateActive {
+		return false
+	}
 	status := deref(t.StepStatus)
-	return t.State == StateActive && t.OnPausedRunner && (status == StatusWaiting || status == StatusChecking)
+	if t.KeptOnRunner && status == StatusWaiting {
+		return true
+	}
+	return t.OnPausedRunner && (status == StatusWaiting || status == StatusChecking)
 }
 
 func (t Task) canPassOn() bool {
@@ -1214,12 +1225,12 @@ func (d *decision) move() error {
 }
 
 func (d *decision) rebind() error {
-	if !d.t.canLeavePausedRunner() {
+	if !d.t.canLeaveRunner() {
 		if err := d.require(StateNeedsAttention); err != nil {
 			return err
 		}
 	}
-	d.t.OnPausedRunner = false
+	d.t.OnPausedRunner, d.t.KeptOnRunner = false, false
 	idx, ok := d.currentStep()
 	if !ok {
 		return d.invalid("The step does not exist any more: move the task to another step")

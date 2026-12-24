@@ -673,6 +673,9 @@ func (a *app) printTask(t gen.Task, runner *cli.TaskRunner) {
 	for _, r := range t.RunnersNotReady {
 		row("waiting for:", fmt.Sprintf("runner %s, not ready (%s): %s", oneLine(r.Name), oneLine(string(r.Cause)), oneLine(r.Reason)))
 	}
+	if t.KeptOnRunnerReason != nil {
+		row("kept on runner:", fmt.Sprintf("%s (move it with windkraft tasks rebind %d)", oneLine(*t.KeptOnRunnerReason), t.Number))
+	}
 	handover := handoverRows(t.Handover)
 	for _, r := range handover.responsibility {
 		row(r[0], r[1])

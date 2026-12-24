@@ -26,3 +26,16 @@ func TestOnlyAWaitingOrCheckingTaskLeavesAPausedRunner(t *testing.T) {
 		}
 	}
 }
+
+func TestOnlyAWaitingTaskLeavesTheRunnerItIsKeptOn(t *testing.T) {
+	t.Parallel()
+	for status, want := range map[string]bool{
+		engine.StatusWaiting: true, engine.StatusChecking: false,
+		engine.StatusRunning: false, engine.StatusWaitingForPerson: false,
+	} {
+		task := engine.Task{State: engine.StateActive, StepStatus: &status, KeptOnRunner: true}
+		if got := slices.Contains(engine.Actions(task), gen.Rebind); got != want {
+			t.Errorf("%s: rebind offered = %v, want %v", status, got, want)
+		}
+	}
+}

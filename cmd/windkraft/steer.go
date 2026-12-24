@@ -487,6 +487,7 @@ func (a *app) tasksRebind() *cobra.Command {
 		Use:   "rebind <id|number> [--runner <id|name>]",
 		Short: "Move a task to another runner",
 		Long: "Binds a task in the state needs_attention, or one that waits for its paused runner, to another runner, as Move to another runner does in the web app. " +
+			"The same goes for a task kept on a runner without read access that did not start its run: tasks show names it in the row kept on runner. " +
 			"The runner is an ID or the exact name of a runner. Without --runner the scheduler chooses a runner when the task enters its next step. " +
 			"Commits of the last run that were not pushed are lost. The server refuses a rebind of any other task.",
 		Example: "  windkraft tasks rebind 42\n  windkraft tasks rebind 42 --runner workstation",

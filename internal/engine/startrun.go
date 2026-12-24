@@ -46,8 +46,9 @@ type startChoice struct {
 // the session of task and step, inserts the run with the next attempt, binds
 // the task to the runner, writes the brief and, after the commit, sends the
 // start frame. from is the runner the task leaves with this start, nil when it
-// does not move: the task keeps it unless the start is committed. When the runner cannot be reached the task waits again and the
-// failed start counts no failure.
+// does not move: the task keeps it unless the start is committed. When the
+// runner cannot be reached the task waits again and the failed start counts no
+// failure.
 func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, from *uuid.UUID, runnerID uuid.UUID, step gen.Step, choice startChoice, seen sqlcgen.Setting) error {
 	var start RunStart
 	var runID uuid.UUID
@@ -228,10 +229,10 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, from *uuid.UUI
 		s.logger.InfoContext(ctx, "task moved to another runner", "task_id", taskID, "from", *from, "to", runnerID, "account", choice.account)
 	}
 	if s.hub == nil {
-		return s.runNotSent(ctx, taskID, runID, madeBinding, from, "No runner hub is connected.")
+		return s.runNotSent(ctx, taskID, runnerID, runID, madeBinding, from, "No runner hub is connected.")
 	}
 	if err := s.hub.StartRun(ctx, runnerID, start); err != nil {
-		return s.runNotSent(ctx, taskID, runID, madeBinding, from, err.Error())
+		return s.runNotSent(ctx, taskID, runnerID, runID, madeBinding, from, err.Error())
 	}
 	return nil
 }
@@ -308,15 +309,21 @@ var errSkip = fmt.Errorf("skip")
 // runNotSent undoes a run whose start frame could not be sent: the run is lost
 // and the task waits again. No failure is counted, and no run against its limits.
 //
-// When the start made the binding of the task to the runner, the binding is
-// undone, and a session no run of which started is ended, so the next start may
-// choose another runner. A task that moved with the start goes back to the runner
-// it left, and stays on the new one, which reads no more, when that was deleted.
-func (s *Service) runNotSent(ctx context.Context, taskID, runID uuid.UUID, unbind bool, from *uuid.UUID, detail string) error {
+// When the task moved with this start, it goes back to from, also when the new
+// runner gives its agents no read access, and a session no run of which started
+// is ended. When from was deleted meanwhile, the task stays on the new runner.
+//
+// When the task did not move and the start made its binding to the runner, a
+// session no run of which started is ended. The binding is undone too when the
+// runner gives its agents read access, so the next start may choose another
+// runner.
+func (s *Service) runNotSent(ctx context.Context, taskID, runnerID, runID uuid.UUID, madeBinding bool, from *uuid.UUID, detail string) error {
 	s.logger.WarnContext(ctx, "start frame not sent", "task_id", taskID, "run_id", runID, "error", detail)
 	return s.Do(ctx, func(tx *Tx) error {
 		q := tx.Queries()
-		undo := unbind
+		// Whether this start's binding is taken back: a task that moved only as long
+		// as it can go back.
+		undo := madeBinding
 		if from != nil {
 			// Held, so it is not deleted until the task is back on it.
 			_, err := q.ShareRunner(ctx, *from)
@@ -333,16 +340,38 @@ func (s *Service) runNotSent(ctx context.Context, taskID, runID uuid.UUID, unbin
 				return fmt.Errorf("end session: %w", err)
 			}
 		}
+		unbind := undo
+		if undo && from == nil {
+			var err error
+			if unbind, err = unbindAllowed(ctx, q, runnerID); err != nil {
+				return err
+			}
+		}
 		row, snap, steps, err := tx.Snapshot(ctx, taskID, true)
 		if err != nil {
 			return err
 		}
-		_, err = tx.TransitionFrom(ctx, row, snap, steps, Command{Kind: CmdRunNotStarted, RunID: &runID, Unbind: undo, RunnerID: from})
+		_, err = tx.TransitionFrom(ctx, row, snap, steps, Command{Kind: CmdRunNotStarted, RunID: &runID, Unbind: unbind, RunnerID: from})
 		if isInvalidState(err) {
 			return nil
 		}
 		return err
 	})
+}
+
+// unbindAllowed reports whether a start that did not happen may unbind its task
+// from the runner: only a runner with read access, because the next runner may
+// have it. A runner that was deleted meanwhile has no row: the delete dealt with
+// its tasks already.
+func unbindAllowed(ctx context.Context, q *sqlcgen.Queries, runnerID uuid.UUID) (bool, error) {
+	access, err := q.GetRunnerReadAccess(ctx, runnerID)
+	if db.IsNoRows(err) {
+		return true, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("load read access of the runner: %w", err)
+	}
+	return access, nil
 }
 
 // TaskURL is the address of a task in the web app, empty when the server has no

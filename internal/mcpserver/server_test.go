@@ -67,6 +67,8 @@ type fakeAPI struct {
 	problem map[string]gen.ErrorCode
 	// checkLimitedUntil is when the check of the task goes on.
 	checkLimitedUntil *time.Time
+	// keptReason is why the task is kept on its runner.
+	keptReason *string
 	// mergeHeld holds the merges of the project of the task.
 	mergeHeld *time.Time
 	// taskRunner binds the task to the runner.
@@ -205,6 +207,7 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		task.CheckLimitedUntil = f.checkLimitedUntil
 		task.MergeHeldSince = f.mergeHeld
+		task.KeptOnRunnerReason = f.keptReason
 		reply(200, task)
 	case p == "/v1/workflows":
 		reply(200, gen.WorkflowList{Items: []gen.Workflow{testWorkflow()}})
@@ -1014,6 +1017,15 @@ func TestTaskShowCarriesTheWaitOfACheck(t *testing.T) {
 	cs := connect(t, &fakeAPI{checkLimitedUntil: &until})
 	res := callTool(t, cs, "task_show", map[string]any{"ref": taskID.String()})
 	if res.IsError || !strings.Contains(text(res), `"check_limited_until":"2026-12-22T11:10:00Z"`) {
+		t.Errorf("task_show: %s", text(res))
+	}
+}
+
+func TestTaskShowCarriesWhyATaskIsKeptOnItsRunner(t *testing.T) {
+	reason := "Refused by the runner: mise install failed"
+	cs := connect(t, &fakeAPI{keptReason: &reason})
+	res := callTool(t, cs, "task_show", map[string]any{"ref": taskID.String()})
+	if res.IsError || !strings.Contains(text(res), `"kept_on_runner_reason":"Refused by the runner: mise install failed"`) {
 		t.Errorf("task_show: %s", text(res))
 	}
 }

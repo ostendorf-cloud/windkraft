@@ -8471,6 +8471,9 @@ type Task struct {
 	Hold *TaskHold          `json:"hold"`
 	Id   openapi_types.UUID `json:"id"`
 
+	// KeptOnRunnerReason Why the runner did not start the last run, while the task stays with it because it gives its agents no read access. Set only while the task is `active` and `waiting`, the runner is enabled and no run of the task ever started. Such a task can be moved with `rebind`.
+	KeptOnRunnerReason *string `json:"kept_on_runner_reason"`
+
 	// LikelyDuplicate An open task of the project with a similar title. Only the
 	// answer of `createTask` sets it. The task is created either way.
 	LikelyDuplicate *SimilarTask `json:"likely_duplicate,omitempty"`

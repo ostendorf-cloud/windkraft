@@ -750,6 +750,13 @@ func TestARunnerThatIsNotReadyShowsWhyAndWhatToDo(t *testing.T) {
 	if task = run(t, env, "", "tasks", "show", "42"); !regexp.MustCompile(`(?m)^waiting for:\s+a paused runner$`).MatchString(task.out) {
 		t.Errorf("tasks show:\n%s%s", task.out, task.errOut)
 	}
+
+	reason := "Refused by the runner: mise install failed\nexit status 1"
+	f.edit = func(task *gen.Task) { task.KeptOnRunnerReason = &reason }
+	kept := regexp.MustCompile(`(?m)^kept on runner:\s+Refused by the runner: mise install failed.+exit status 1 \(move it with windkraft tasks rebind 42\)$`)
+	if task = run(t, env, "", "tasks", "show", "42"); !kept.MatchString(task.out) {
+		t.Errorf("tasks show:\n%s%s", task.out, task.errOut)
+	}
 }
 
 func TestRunnersDisableAndShowSayWhatIsLeft(t *testing.T) {
