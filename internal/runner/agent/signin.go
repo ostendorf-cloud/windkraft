@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
 )
 
 // SignInTimeout is how long a status command may run.
@@ -52,8 +54,10 @@ type SignInStatus struct {
 // SignInReporter is implemented by an adapter that can read the sign-in state
 // of its program without cost. The environment is the one of a run, so the
 // command sees the same configuration directory and the same key variables.
+// run starts the command, in the box of a sign-in check. Nil starts it on the
+// host.
 type SignInReporter interface {
-	SignInStatus(ctx context.Context, env []string) SignInStatus
+	SignInStatus(ctx context.Context, env []string, run checks.Exec) SignInStatus
 }
 
 // SignInPrompt is what the person needs to finish a sign-in at the vendor.
@@ -106,10 +110,21 @@ type statusResult struct {
 }
 
 // runStatus runs a status command with the given environment and the timeout
-// of a status. Both outputs stay in memory.
-func runStatus(ctx context.Context, env []string, path string, args ...string) statusResult {
+// of a status. Both outputs stay in memory. run starts the command when it is
+// set, with an environment of its own.
+func runStatus(ctx context.Context, env []string, run checks.Exec, path string, args ...string) statusResult {
 	cctx, cancel := context.WithTimeout(ctx, SignInTimeout)
 	defer cancel()
+	if run != nil {
+		out, err := run(cctx, path, args...)
+		switch {
+		case cctx.Err() != nil:
+			return statusResult{timedOut: true}
+		case err != nil || out.ExitCode < 0:
+			return statusResult{failed: true}
+		}
+		return statusResult{out: []byte(out.Stdout), errOut: []byte(out.Stderr), exit: out.ExitCode}
+	}
 	cmd := exec.CommandContext(cctx, path, args...) //nolint:gosec // The program is the one of the adapter and the arguments are fixed.
 	cmd.Env = env
 	cmd.WaitDelay = waitDelay
@@ -197,8 +212,8 @@ func ParseClaudeStatus(out []byte) SignInStatus {
 
 // SignInStatus runs `claude auth status`. The command exits 1 when nobody is signed in and
 // still prints its JSON, so the output decides and not the exit code.
-func (c Claude) SignInStatus(ctx context.Context, env []string) SignInStatus {
-	r := runStatus(ctx, env, c.Binary, "auth", "status")
+func (c Claude) SignInStatus(ctx context.Context, env []string, run checks.Exec) SignInStatus {
+	r := runStatus(ctx, env, run, c.Binary, "auth", "status")
 	if r.timedOut || r.failed {
 		return r.failedStatus()
 	}
@@ -213,8 +228,8 @@ const codexKey = "CODEX_API_KEY"
 // itself. It writes its answer to standard error: a stored API key shows only there. With codexKey
 // set, exit 1 counts as signed in only for `Not logged in`, because Codex also exits 1 when it
 // cannot start or cannot load its configuration.
-func (c Codex) SignInStatus(ctx context.Context, env []string) SignInStatus {
-	r := runStatus(ctx, env, c.Binary, "login", "status")
+func (c Codex) SignInStatus(ctx context.Context, env []string, run checks.Exec) SignInStatus {
+	r := runStatus(ctx, env, run, c.Binary, "login", "status")
 	keyed := presentEnv(env, codexKey)
 	if keyed && r.exit == 1 && r.errLine("Not logged in") {
 		return SignInStatus{State: StateSignedIn, Kind: KindAPIKey}
@@ -227,13 +242,13 @@ var agyKeys = []string{"GEMINI_API_KEY", "GOOGLE_API_KEY"}
 
 // SignInStatus runs `agy login --status`. The kind is api_key when a key variable
 // or AGY_ADC_AUTH=true is set.
-func (a Antigravity) SignInStatus(ctx context.Context, env []string) SignInStatus {
+func (a Antigravity) SignInStatus(ctx context.Context, env []string, run checks.Exec) SignInStatus {
 	keyed := presentEnv(env, agyKeys...) || valueEnv(env, func(v string) bool { return v == "true" }, "AGY_ADC_AUTH")
-	return runStatus(ctx, env, a.Binary, "login", "--status").exitStatus(keyed)
+	return runStatus(ctx, env, run, a.Binary, "login", "--status").exitStatus(keyed)
 }
 
 // SignInStatus is unknown: OpenCode has no sign-in of its own.
-func (OpenCode) SignInStatus(context.Context, []string) SignInStatus {
+func (OpenCode) SignInStatus(context.Context, []string, checks.Exec) SignInStatus {
 	return SignInStatus{State: StateUnknown, Reason: ReasonNoSignIn}
 }
 

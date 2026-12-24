@@ -4,7 +4,6 @@ package host
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -41,7 +40,8 @@ type Agent struct {
 	// agent that loads none.
 	PluginProgram string
 	// SignedOut answers whether the program reports to be signed out, for an
-	// agent whose adapter knows it. SignInProblems uses it for Codex.
+	// agent whose adapter knows it. SignInProblems uses it for Claude Code and
+	// Codex.
 	SignedOut func(ctx context.Context) bool
 }
 
@@ -216,8 +216,9 @@ func hasMise(worktree string) bool {
 
 // SignInProblems asks each agent whether it is signed in. It only reports: the
 // commands are not reliable on every host, so a signed out answer never
-// refuses a run. An agent whose answer cannot be read gives no problem. Codex
-// is asked through Agent.SignedOut and gives no problem without it.
+// refuses a run. An agent whose answer cannot be read gives no problem. Claude
+// Code and Codex are asked through Agent.SignedOut and give no problem without
+// it.
 func SignInProblems(ctx context.Context, run checks.Exec, agents []Agent) []string {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
@@ -226,16 +227,7 @@ func SignInProblems(ctx context.Context, run checks.Exec, agents []Agent) []stri
 	for _, a := range agents {
 		var signedOut bool
 		switch a.Type {
-		case "claude":
-			out, err := run(ctx, a.Program, "auth", "status")
-			if err != nil {
-				continue
-			}
-			var status struct {
-				LoggedIn *bool `json:"loggedIn"`
-			}
-			signedOut = json.Unmarshal([]byte(out.Stdout), &status) == nil && status.LoggedIn != nil && !*status.LoggedIn
-		case "codex":
+		case "claude", "codex":
 			signedOut = a.SignedOut != nil && a.SignedOut(ctx)
 		case "opencode":
 			out, err := run(ctx, a.Program, "auth", "list")

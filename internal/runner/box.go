@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -133,31 +134,7 @@ func (r *Runner) newRunBox(ctx context.Context, run *run, f *wire.Start, adapter
 	if err := os.MkdirAll(taskHome, 0o700); err != nil {
 		return nil, fmt.Errorf("create the home of the task: %w", err)
 	}
-	b := &runBox{sandbox: r.sandbox, realHome: realHome, taskHome: taskHome}
-
-	var files agent.BoxFiles
-	if a, ok := adapter.(agent.Boxed); ok {
-		files = a.BoxFiles(realHome, getenv)
-	}
-	mounts := []boundary.Mount{{Source: taskHome, Target: realHome, Writable: true}}
-	for _, dir := range files.State {
-		if !boundary.Below(dir, realHome) {
-			b.extState = append(b.extState, dir)
-		}
-	}
-	for _, dir := range files.State {
-		if boundary.Below(dir, realHome) {
-			if err := ensureDirBelow(taskHome, b.inTask(dir)); err != nil {
-				return nil, err
-			}
-			continue
-		}
-		source := filepath.Join(taskHome, stateName(dir))
-		if err := ensureDirBelow(taskHome, source); err != nil {
-			return nil, err
-		}
-		mounts = append(mounts, boundary.Mount{Source: source, Target: dir, Writable: true})
-	}
+	var shared []boundary.Mount
 	if key, ok := r.o.Workspace.TaskRepository(f.TaskID); ok && f.InitiativeID == uuid.Nil {
 		for name, target := range cacheTargets(base) {
 			source, err := workspace.SafeJoin(r.o.Workspace.Root(), "caches", key, name)
@@ -167,63 +144,30 @@ func (r *Runner) newRunBox(ctx context.Context, run *run, f *wire.Start, adapter
 			if err := os.MkdirAll(source, 0o700); err != nil {
 				return nil, fmt.Errorf("create the caches of the project: %w", err)
 			}
-			mounts = append(mounts, boundary.Mount{Source: source, Target: target, Writable: true})
+			shared = append(shared, boundary.Mount{Source: source, Target: target, Writable: true})
 		}
 	}
-	for _, path := range files.Read {
-		if _, err := os.Stat(path); err == nil {
-			mounts = append(mounts, boundary.Mount{Source: path, Target: path})
-		}
-	}
-	for _, path := range r.o.BoundaryReadPaths {
-		if _, err := os.Stat(path); err == nil {
-			mounts = append(mounts, boundary.Mount{Source: path, Target: path})
-		}
-	}
-
-	root, err := os.OpenRoot(taskHome)
+	b, err := r.homeBox(adapter, getenv, realHome, taskHome, shared, run.log)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = root.Close() }()
-	rel := func(path string) string {
-		in := b.inTask(path)
-		inside, err := filepath.Rel(taskHome, in)
-		if err != nil || in == "" {
-			return ""
+	// A box that is not returned keeps no login.
+	ready := false
+	defer func() {
+		if !ready {
+			r.logins.remove(b.logins)
 		}
-		return inside
-	}
-	// A crash of the runner leaves the copies of an earlier run, which may have
-	// been of another program or account.
-	removeCopies(taskHome, run.log)
-	var copied []string
-	for _, path := range slices.Concat(files.Login, files.Copy) {
-		if name := rel(path); name != "" {
-			copied = append(copied, name)
-		}
-	}
-	if err := noteCopies(taskHome, copied); err != nil {
-		return nil, fmt.Errorf("record the copies in the home of the task: %w", err)
-	}
-	for _, path := range files.Copy {
-		name := rel(path)
-		data, err := os.ReadFile(path) //nolint:gosec // a configuration file of the runner user
-		if errors.Is(err, fs.ErrNotExist) || name == "" {
-			continue
-		}
-		if err != nil {
-			return nil, fmt.Errorf("read %s: %w", path, err)
-		}
-		if err := writeInside(root, name, data); err != nil {
-			return nil, fmt.Errorf("copy %s into the home of the task: %w", path, err)
-		}
-	}
+	}()
 
 	hg, err := readHostGit(ctx, base)
 	if err != nil {
 		return nil, err
 	}
+	root, err := os.OpenRoot(taskHome)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
 	signingKey := ""
 	if key := hg.values["user.signingkey"]; hg.values["gpg.format"] == "ssh" && key != "" {
 		if b.signer, err = signing.Load(ctx, key, realHome, getenv("SSH_AUTH_SOCK")); err != nil {
@@ -244,23 +188,6 @@ func (r *Runner) newRunBox(ctx context.Context, run *run, f *wire.Start, adapter
 	} else if token != "" {
 		b.env = append(b.env, "GH_TOKEN="+token)
 	}
-
-	var logins []loginFile
-	for _, path := range files.Login {
-		if name := rel(path); name != "" {
-			logins = append(logins, loginFile{host: path, name: name})
-		}
-	}
-	if b.logins, err = r.logins.add(taskHome, logins, run.log); err != nil {
-		return nil, err
-	}
-	// A box that is not returned keeps no login.
-	ready := false
-	defer func() {
-		if !ready {
-			r.logins.remove(b.logins)
-		}
-	}()
 
 	if claude, ok := adapter.(agent.Claude); ok && claude.StatusLineFile != "" {
 		b.statusFile = filepath.Join(taskHome, ".windkraft", "status-line.json")
@@ -288,9 +215,7 @@ func (r *Runner) newRunBox(ctx context.Context, run *run, f *wire.Start, adapter
 	if file := hg.values["gpg.ssh.allowedsignersfile"]; filepath.IsAbs(file) {
 		readable = append(readable, file)
 	}
-	b.box = boundary.Box{
-		Mounts: mounts, Write: writable, Read: readable,
-	}
+	b.box.Write, b.box.Read = writable, readable
 	b.addPrograms(ctx, base, programName(adapter))
 	if r.o.BoxExtra != nil {
 		r.o.BoxExtra(&b.box)
@@ -299,6 +224,99 @@ func (r *Runner) newRunBox(ctx context.Context, run *run, f *wire.Start, adapter
 		return nil, fmt.Errorf("prepare the home of the task: %w", err)
 	}
 	ready = true
+	return b, nil
+}
+
+// homeBox prepares taskHome as the home of a box of adapter: the files of the
+// agent are mounted or copied into it. shared are further mounts, which the
+// files the agent only reads win over. The caller removes the logins of the box.
+func (r *Runner) homeBox(adapter agent.Adapter, getenv func(string) string, realHome, taskHome string, shared []boundary.Mount, log *slog.Logger) (*runBox, error) {
+	b := &runBox{sandbox: r.sandbox, realHome: realHome, taskHome: taskHome}
+
+	var files agent.BoxFiles
+	if a, ok := adapter.(agent.Boxed); ok {
+		files = a.BoxFiles(realHome, getenv)
+	}
+	mounts := []boundary.Mount{{Source: taskHome, Target: realHome, Writable: true}}
+	for _, dir := range files.State {
+		if !boundary.Below(dir, realHome) {
+			b.extState = append(b.extState, dir)
+		}
+	}
+	for _, dir := range files.State {
+		if boundary.Below(dir, realHome) {
+			if err := ensureDirBelow(taskHome, b.inTask(dir)); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		source := filepath.Join(taskHome, stateName(dir))
+		if err := ensureDirBelow(taskHome, source); err != nil {
+			return nil, err
+		}
+		mounts = append(mounts, boundary.Mount{Source: source, Target: dir, Writable: true})
+	}
+	mounts = append(mounts, shared...)
+	for _, path := range files.Read {
+		if _, err := os.Stat(path); err == nil {
+			mounts = append(mounts, boundary.Mount{Source: path, Target: path})
+		}
+	}
+	for _, path := range r.o.BoundaryReadPaths {
+		if _, err := os.Stat(path); err == nil {
+			mounts = append(mounts, boundary.Mount{Source: path, Target: path})
+		}
+	}
+
+	root, err := os.OpenRoot(taskHome)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	rel := func(path string) string {
+		in := b.inTask(path)
+		inside, err := filepath.Rel(taskHome, in)
+		if err != nil || in == "" {
+			return ""
+		}
+		return inside
+	}
+	// A crash of the runner leaves the copies of an earlier run, which may have
+	// been of another program or account.
+	removeCopies(taskHome, log)
+	var copied []string
+	for _, path := range slices.Concat(files.Login, files.Copy) {
+		if name := rel(path); name != "" {
+			copied = append(copied, name)
+		}
+	}
+	if err := noteCopies(taskHome, copied); err != nil {
+		return nil, fmt.Errorf("record the copies in the home of the task: %w", err)
+	}
+	for _, path := range files.Copy {
+		name := rel(path)
+		data, err := os.ReadFile(path) //nolint:gosec // a configuration file of the runner user
+		if errors.Is(err, fs.ErrNotExist) || name == "" {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("read %s: %w", path, err)
+		}
+		if err := writeInside(root, name, data); err != nil {
+			return nil, fmt.Errorf("copy %s into the home of the task: %w", path, err)
+		}
+	}
+
+	var logins []loginFile
+	for _, path := range files.Login {
+		if name := rel(path); name != "" {
+			logins = append(logins, loginFile{host: path, name: name})
+		}
+	}
+	if b.logins, err = r.logins.add(taskHome, logins, log); err != nil {
+		return nil, err
+	}
+	b.box.Mounts = mounts
 	return b, nil
 }
 

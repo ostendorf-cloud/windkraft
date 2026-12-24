@@ -458,6 +458,10 @@ func (r *Runner) recoverRuns(ctx context.Context) {
 			removeCopies(filepath.Join(ref.Dir, "home"), r.log)
 		}
 	}
+	// A crash leaves the homes of sign-in checks, with their copies of logins.
+	if err := os.RemoveAll(filepath.Join(r.o.Workspace.Root(), signInHomes)); err != nil {
+		r.log.Warn("remove the homes of sign-in checks", "error", err)
+	}
 	r.warnLongTempDir()
 	r.sweepTemp()
 	for _, ref := range refs {

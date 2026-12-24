@@ -271,7 +271,6 @@ func TestRepositoryPreflight(t *testing.T) {
 func TestSignInProblems(t *testing.T) {
 	t.Parallel()
 	signedIn := map[string]checks.Output{
-		"claude auth status": {Stdout: `{"loggedIn": true, "authMethod": "oauth"}`},
 		"opencode auth list": {Stdout: "1 credentials"},
 	}
 	answer := func(signedOut bool) func(context.Context) bool {
@@ -280,23 +279,15 @@ func TestSignInProblems(t *testing.T) {
 	tests := []struct {
 		name   string
 		mutate func(map[string]checks.Output)
-		// codex is Agent.SignedOut of Codex.
-		codex func(context.Context) bool
-		want  []string
+		// claude and codex are Agent.SignedOut of these programs.
+		claude, codex func(context.Context) bool
+		want          []string
 	}{
 		{name: "all signed in", codex: answer(false)},
 		{
-			name: "claude signed out",
-			mutate: func(m map[string]checks.Output) {
-				m["claude auth status"] = checks.Output{ExitCode: 1, Stdout: `{"loggedIn": false, "authMethod": "none"}`}
-			},
-			want: []string{"the agent claude reports that it is not signed in"},
-		},
-		{
-			name: "claude answer that cannot be read",
-			mutate: func(m map[string]checks.Output) {
-				m["claude auth status"] = checks.Output{ExitCode: 1, Stdout: "garbage"}
-			},
+			name:   "claude signed out",
+			claude: answer(true),
+			want:   []string{"the agent claude reports that it is not signed in"},
 		},
 		{
 			name:  "codex signed out",
@@ -326,7 +317,7 @@ func TestSignInProblems(t *testing.T) {
 			}
 			s := &script{answers: answers}
 			agents := []host.Agent{
-				{Type: "claude", Program: "claude"},
+				{Type: "claude", Program: "claude", SignedOut: tt.claude},
 				{Type: "codex", Program: "codex", SignedOut: tt.codex},
 				{Type: "opencode", Program: "opencode"},
 			}

@@ -21,6 +21,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/runner"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 )
 
@@ -31,7 +32,7 @@ type signInAdapter struct {
 }
 
 func (a signInAdapter) Probe() error { return nil }
-func (a signInAdapter) SignInStatus(context.Context, []string) agent.SignInStatus {
+func (a signInAdapter) SignInStatus(context.Context, []string, checks.Exec) agent.SignInStatus {
 	return a.status
 }
 

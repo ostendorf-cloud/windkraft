@@ -65,8 +65,12 @@ type SmokeResult struct {
 // the agent is ended.
 func Smoke(ctx context.Context, o Options, adapter agent.Adapter, limit time.Duration) SmokeResult {
 	r := New(o)
-	// A failed start reads the sign-in state in the background, on the context of the work.
-	defer r.cancelWork()
+	// A failed start reads the sign-in state in the background, on the context of the work. That
+	// check must not write into the directory the caller removes.
+	defer func() {
+		r.cancelWork()
+		r.jobs.Wait()
+	}()
 
 	run := newRun(uuid.New(), uuid.Nil, uuid.New(), 0, r.o.SpoolLimit, r.log)
 	run.initiativeID = uuid.New() // no repository, as a turn has none
@@ -144,7 +148,7 @@ func Smoke(ctx context.Context, o Options, adapter agent.Adapter, limit time.Dur
 }
 
 // SignedOut reports whether the program of an adapter says that nobody is signed in, asked with
-// the environment of a run. A program that cannot say, or whose status command fails, counts as
+// the environment of a run and, with a box, in a box with the files of a run. A program that cannot say, or whose status command fails, counts as
 // signed in: a broken program must not hide behind it.
 func SignedOut(ctx context.Context, o Options, adapter agent.Adapter) bool {
 	reporter, ok := adapter.(agent.SignInReporter)
@@ -153,7 +157,7 @@ func SignedOut(ctx context.Context, o Options, adapter agent.Adapter) bool {
 	}
 	r := New(o)
 	defer r.cancelWork()
-	return reporter.SignInStatus(ctx, r.signInEnv(adapter)).State == agent.StateSignedOut
+	return r.signInStatus(ctx, adapter, reporter).State == agent.StateSignedOut
 }
 
 // writeSmokeSkill writes the file the agent has to read, with a random token, and returns it.
