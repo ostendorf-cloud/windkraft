@@ -169,9 +169,12 @@ the name, so the setting would be lost without a message. Argument: the list.
 {{- end -}}
 {{- end }}
 
-{{/* Seconds a pod gets to stop: the drain delay, the 25 seconds of the server and a margin. */}}
+{{/*
+Seconds a pod gets to stop: the drain delay, then up to 25 seconds for requests, 10 to close the
+server and 8 to send the metrics over OTLP, and a margin.
+*/}}
 {{- define "windkraft.terminationGracePeriod" -}}
-{{- add (int .Values.api.shutdownDrainSeconds) 30 -}}
+{{- add (int .Values.api.shutdownDrainSeconds) 45 -}}
 {{- end }}
 
 {{/* Fails when nobody may sign in. */}}

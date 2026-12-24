@@ -90,7 +90,7 @@ api:
   sessionLifetime: ""
   # -- Idle time after which a session ends (`WINDKRAFT_SESSION_IDLE_TIMEOUT`). Empty uses the default of the server.
   sessionIdleTimeout: ""
-  # -- Seconds the server waits between failing `/readyz` and closing the listener (`WINDKRAFT_SHUTDOWN_DRAIN_DELAY`), 0 to 60. The pod gets this plus 30 seconds to stop.
+  # -- Seconds the server waits between failing `/readyz` and closing the listener (`WINDKRAFT_SHUTDOWN_DRAIN_DELAY`), 0 to 60. The pod gets this plus 45 seconds to stop.
   shutdownDrainSeconds: 5
   # -- Log level: `debug`, `info`, `warn` or `error` (`WINDKRAFT_LOG_LEVEL`).
   logLevel: "info"
@@ -98,7 +98,7 @@ api:
   instanceLabel: ""
   # -- Color of the label: `gray`, `blue`, `green`, `yellow`, `orange`, `red` or `purple` (`WINDKRAFT_INSTANCE_COLOR`). Empty means `gray`. It needs `instanceLabel`.
   instanceColor: ""
-  # -- More environment variables of the server, in the form of a container `env` list. An entry may use `valueFrom`.
+  # -- More environment variables of the server, in the form of a container `env` list. An entry may use `valueFrom`. It also takes the standard variables of OpenTelemetry: `OTEL_EXPORTER_OTLP_ENDPOINT`, for example `http://otel-collector:4318`, sends the metrics over OTLP.
   extraEnv: []
   # -- More volumes of the API pod, for example a Secret that holds a file for a `_FILE` setting.
   extraVolumes: []

@@ -240,7 +240,7 @@ tests:
   - it: gives the pod time for the drain delay and the shutdown of the server
     set: { api.shutdownDrainSeconds: 20 }
     asserts:
-      - equal: { path: spec.template.spec.terminationGracePeriodSeconds, value: 50 }
+      - equal: { path: spec.template.spec.terminationGracePeriodSeconds, value: 65 }
 
   - it: derives the settings from the hosts
     set:
@@ -296,6 +296,16 @@ tests:
       - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_DATA_DIR, value: /data } }
       - equal: { path: 'spec.template.spec.volumes[0].emptyDir', value: {} }
       - notExists: { path: 'spec.template.spec.volumes[0].persistentVolumeClaim' }
+
+  - it: takes the headers of the OTLP export from a Secret
+    set:
+      api.extraEnv:
+        - name: OTEL_EXPORTER_OTLP_HEADERS
+          valueFrom: { secretKeyRef: { name: otlp, key: headers } }
+    asserts:
+      - contains:
+          path: 'spec.template.spec.containers[0].env'
+          content: { name: OTEL_EXPORTER_OTLP_HEADERS, valueFrom: { secretKeyRef: { name: otlp, key: headers } } }
 
   - it: takes extra variables in the full form and extra volumes
     set:

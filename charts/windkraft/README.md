@@ -44,7 +44,7 @@ Kubernetes: `>=1.30.0-0`
 | api.clientIpHeader | string | `""` | Header a trusted proxy sets to the client address, for example `CF-Connecting-IP` (`WINDKRAFT_CLIENT_IP_HEADER`). Empty uses the address of the connection. |
 | api.databaseUrlSecretKey | string | `"url"` | Key in that Secret. |
 | api.databaseUrlSecretName | string | `""` | Name of the existing Secret that holds the PostgreSQL connection string (`WINDKRAFT_DATABASE_URL`). |
-| api.extraEnv | list | `[]` | More environment variables of the server, in the form of a container `env` list. An entry may use `valueFrom`. |
+| api.extraEnv | list | `[]` | More environment variables of the server, in the form of a container `env` list. An entry may use `valueFrom`. It also takes the standard variables of OpenTelemetry: `OTEL_EXPORTER_OTLP_ENDPOINT`, for example `http://otel-collector:4318`, sends the metrics over OTLP. |
 | api.extraVolumeMounts | list | `[]` | More volume mounts of the API container. |
 | api.extraVolumes | list | `[]` | More volumes of the API pod, for example a Secret that holds a file for a `_FILE` setting. |
 | api.githubApiUrl | string | `""` | Base URL of the GitHub API, for GitHub Enterprise Server (`WINDKRAFT_GITHUB_API_URL`). Empty means `https://api.github.com`. |
@@ -95,7 +95,7 @@ Kubernetes: `>=1.30.0-0`
 | api.serviceAccountName | string | `""` | Name of the ServiceAccount. Empty means the name of the component. |
 | api.sessionIdleTimeout | string | `""` | Idle time after which a session ends (`WINDKRAFT_SESSION_IDLE_TIMEOUT`). Empty uses the default of the server. |
 | api.sessionLifetime | string | `""` | Absolute lifetime of a session (`WINDKRAFT_SESSION_LIFETIME`). Empty uses the default of the server. |
-| api.shutdownDrainSeconds | int | `5` | Seconds the server waits between failing `/readyz` and closing the listener (`WINDKRAFT_SHUTDOWN_DRAIN_DELAY`), 0 to 60. The pod gets this plus 30 seconds to stop. |
+| api.shutdownDrainSeconds | int | `5` | Seconds the server waits between failing `/readyz` and closing the listener (`WINDKRAFT_SHUTDOWN_DRAIN_DELAY`), 0 to 60. The pod gets this plus 45 seconds to stop. |
 | api.tolerations | list | `[]` | Tolerations of the API pods. |
 | app.affinity | object | `{}` | Affinity of the app pods. |
 | app.apiUrl | string | `""` | Public origin of the API as the browser reaches it (`STATIC_SERVER_VAR_API_URL`). Empty means the public URL of the API. |

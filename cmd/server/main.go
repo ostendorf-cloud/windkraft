@@ -21,6 +21,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/dbwait"
 	"github.com/ostendorf-cloud/windkraft/internal/demodata"
 	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
+	"github.com/ostendorf-cloud/windkraft/internal/telemetry"
 	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
@@ -153,6 +154,16 @@ func serve(ctx context.Context, logger *slog.Logger, cfg config.Config) error {
 	lifecycle := httpserver.NewLifecycle()
 	metrics := httpserver.NewMetrics()
 	metrics.Registry().MustRegister(usagestore.NewCollector(pool, logger))
+	// The order of the defers matters: stopExport sends the metrics a last time
+	// after server.Close and before pool.Close, because the gauges read the database.
+	stopExport, err := telemetry.Start(ctx, cfg.OTLPMetrics, metrics.Registry(), logger)
+	if err != nil {
+		return fmt.Errorf("start the export of the metrics: %w", err)
+	}
+	defer stopExport(ctx)
+	if cfg.OTLPMetrics.Enabled {
+		logger.InfoContext(ctx, "the metrics are also sent over OTLP", "target", cfg.OTLPMetrics.Target)
+	}
 	server, err := app.New(app.Options{
 		Config: cfg, Pool: pool, Logger: logger, Auth: authService, Lifecycle: lifecycle, Metrics: metrics, Version: version,
 	})
