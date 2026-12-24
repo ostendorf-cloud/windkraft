@@ -601,4 +601,13 @@ func TestASessionThatWaitsCountsAsReacting(t *testing.T) {
 	if o.NotReacting != nil {
 		t.Errorf("a session that waits is reported: %+v", o.NotReacting)
 	}
+
+	// The session ends: it asks no more.
+	e.clock.Advance(31 * time.Minute)
+	e.exec("UPDATE orchestrator SET token_created_at = $1, token_last_used_at = $1", e.clock.Now().Add(-31*time.Minute))
+	e.tick()
+	o = decode[gen.Orchestrator](t, e.do(http.MethodGet, "/orchestrator", nil), http.StatusOK)
+	if o.NotReacting == nil {
+		t.Error("a session that ended is not reported")
+	}
 }
