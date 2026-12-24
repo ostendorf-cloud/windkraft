@@ -1593,3 +1593,24 @@ func TestTaskCreateAnswersTheWebAddress(t *testing.T) {
 		}
 	}
 }
+
+func TestRunnerSetWritesAndRemovesTheHours(t *testing.T) {
+	f := &fakeAPI{}
+	cs := connect(t, f)
+	hours := map[string]any{"time_zone": "Europe/Berlin", "windows": []any{map[string]any{"days": []any{"sat", "sun"}, "from": "00:00", "to": "00:00"}}}
+	for want, args := range map[string]map[string]any{
+		`"hours":{"time_zone":"Europe/Berlin","windows":[{"days":["sat","sun"],"from":"00:00","to":"00:00"}]}`: {"ref": "workstation", "hours": hours},
+		`"hours":null`: {"ref": "workstation", "remove_hours": true},
+	} {
+		if res := callTool(t, cs, "runner_set", args); res.IsError {
+			t.Fatal(text(res))
+		}
+		if c := f.last(); c.method != http.MethodPut || !strings.Contains(c.body, want) {
+			t.Errorf("body = %s, want %s", c.body, want)
+		}
+	}
+	before := len(f.calls)
+	if res := callTool(t, cs, "runner_set", map[string]any{"ref": "workstation", "hours": hours, "remove_hours": true}); !res.IsError || len(f.calls) != before {
+		t.Errorf("both: error %v", res.IsError)
+	}
+}

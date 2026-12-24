@@ -55,7 +55,8 @@ func (c *Client) ReplaceRunner(ctx context.Context, id uuid.UUID, in gen.RunnerW
 
 // RunnerWrite copies the fields of a read runner that a write takes: the name, whether it is
 // enabled, whether its runs read, its runner priority, and every capacity with its slots. A capacity names its account
-// only when its agent type has several, so that the server knows which one is meant.
+// only when its agent type has several, so that the server knows which one is meant. The hours are
+// left out, so the server keeps them.
 func RunnerWrite(r gen.Runner) gen.RunnerWrite {
 	w := gen.RunnerWrite{
 		Name:       r.Name,

@@ -137,6 +137,15 @@ func (r *runnersAPI) answer(w http.ResponseWriter, req *http.Request) bool {
 			if in.Priority != nil {
 				x.Priority = *in.Priority
 			}
+			// New hours are outside their window, like the server answers for a window that is not now.
+			if len(in.Hours) > 0 {
+				x.Hours, x.OutsideHoursUntil = nil, nil
+				_ = json.Unmarshal(in.Hours, &x.Hours)
+				if x.Hours != nil {
+					until := time.Date(2026, 3, 9, 18, 0, 0, 0, time.UTC)
+					x.OutsideHoursUntil = &until
+				}
+			}
 			old := x.Capacity
 			x.Capacity = nil
 			for _, c := range in.Capacity {
