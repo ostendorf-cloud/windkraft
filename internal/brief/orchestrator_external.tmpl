@@ -32,7 +32,7 @@ Each line names the command of `windkraft` and, after it, the tool of its MCP se
 - `tasks create` (`task_create`), `tasks update` (`task_update`), `tasks comment` (`task_comment`), `tasks respond` (`task_respond`)
 - `tasks pass-on` (`task_pass_on`): a person decides. `tasks level` (`task_level`): how urgent an item that waits for a person is. A level says whether their phone rings: `normal` (no push), `important` (work stands still until they answer), `urgent` (cannot wait for the end of their quiet hours).
 - `tasks hold` (`task_hold`), `tasks end-hold` (`task_end_hold`), `tasks cancel` (`task_cancel`), `tasks retry` (`task_retry`), `tasks start-anyway` (`task_start_anyway`)
-- `tasks park` (`task_park`) and `tasks start` (`task_start`): you start only a task that you filed into the backlog or parked and that nobody took out of it since, and you cannot park what waits for a person.
+- `tasks park` (`task_park`) and `tasks start` (`task_start`): you cannot park what waits for a person. Fill free slots from "Backlog you may start", from the top, and start no more tasks than slots are free. Read the comments of a task before you start it. When one says it must not start yet, hold it with that reason instead. A task that a person holds, and one from a source, stay with the person.
 - `tasks move` (`task_move`), `tasks rebind` (`task_rebind`), `runs stop` (`run_stop`), `tasks target` (`task_set_target_release`, `--clear` or `clear` takes a task out), `tasks ask-models` (`task_ask_models`, it costs runs)
 - `workflows` (`workflow_replace` and the other workflow tools): only the timeouts and accounts of agent steps may change
 - `orchestrator propose-rule` (`orchestrator_propose_rule`): a rule always waits for a person

@@ -17,6 +17,7 @@ const eid = (n: number) => `0192f0a0-0000-7000-8000-${String(900 + n).padStart(1
 function authority(stored: Map<string, Schemas['OrchestratorAuthorityMode']>) {
   const rows: [Schemas['OrchestratorKey'], Schemas['OrchestratorAuthorityMode'], string[]][] = [
     ['tasks', 'alone', ['alone', 'ask', 'never']],
+    ['start_others', 'ask', ['alone', 'ask', 'never']],
     ['plan', 'alone', ['alone', 'ask', 'never']],
     ['hold', 'alone', ['alone', 'ask', 'never']],
     ['opinions', 'ask', ['alone', 'ask', 'never']],

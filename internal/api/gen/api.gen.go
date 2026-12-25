@@ -1288,6 +1288,7 @@ const (
 	KeyPlan          OrchestratorKey = "plan"
 	KeyRules         OrchestratorKey = "rules"
 	KeyRuns          OrchestratorKey = "runs"
+	KeyStartOthers   OrchestratorKey = "start_others"
 	KeyStepSettings  OrchestratorKey = "step_settings"
 	KeyTasks         OrchestratorKey = "tasks"
 	KeyTriage        OrchestratorKey = "triage"
@@ -1315,6 +1316,8 @@ func (e OrchestratorKey) Valid() bool {
 	case KeyRules:
 		return true
 	case KeyRuns:
+		return true
+	case KeyStartOthers:
 		return true
 	case KeyStepSettings:
 		return true
@@ -5245,9 +5248,10 @@ type OrchestratorActivityDecisions struct {
 	Declined int64 `json:"declined"`
 
 	// Key One row of the authority. `tasks`: create a task, comment, change title, description, priority,
-	// dependencies, target release. `triage`: approve or reject at the approval a task of a person
+	// dependencies, target release, park a task and start one that the orchestrator put into the
+	// backlog. `start_others`: start a task that somebody else put into the backlog. `triage`: approve or reject at the approval a task of a person
 	// skips. `plan`: approve or reject at every other approval. `answers`: answer questions. `pass_on`:
-	// pass an item to a person. `hold`: hold a waiting item and end a hold. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
+	// pass an item to a person. `hold`: hold a waiting item or a task in the backlog and end its own hold. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
 	// stop a run. `step_settings`: time limit and account of an agent step. `limits`: raise or remove
 	// a limit of a task or a budget. `confirm_action`: confirm a step a person has to act on. `opinions`:
 	// ask several models for their view on a task. `rules`: add or change a rule of a person.
@@ -5298,9 +5302,10 @@ type OrchestratorAuthority struct {
 	Fixed bool `json:"fixed"`
 
 	// Key One row of the authority. `tasks`: create a task, comment, change title, description, priority,
-	// dependencies, target release. `triage`: approve or reject at the approval a task of a person
+	// dependencies, target release, park a task and start one that the orchestrator put into the
+	// backlog. `start_others`: start a task that somebody else put into the backlog. `triage`: approve or reject at the approval a task of a person
 	// skips. `plan`: approve or reject at every other approval. `answers`: answer questions. `pass_on`:
-	// pass an item to a person. `hold`: hold a waiting item and end a hold. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
+	// pass an item to a person. `hold`: hold a waiting item or a task in the backlog and end its own hold. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
 	// stop a run. `step_settings`: time limit and account of an agent step. `limits`: raise or remove
 	// a limit of a task or a budget. `confirm_action`: confirm a step a person has to act on. `opinions`:
 	// ask several models for their view on a task. `rules`: add or change a rule of a person.
@@ -5331,9 +5336,10 @@ type OrchestratorDay struct {
 		Count int `json:"count"`
 
 		// Key One row of the authority. `tasks`: create a task, comment, change title, description, priority,
-		// dependencies, target release. `triage`: approve or reject at the approval a task of a person
+		// dependencies, target release, park a task and start one that the orchestrator put into the
+		// backlog. `start_others`: start a task that somebody else put into the backlog. `triage`: approve or reject at the approval a task of a person
 		// skips. `plan`: approve or reject at every other approval. `answers`: answer questions. `pass_on`:
-		// pass an item to a person. `hold`: hold a waiting item and end a hold. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
+		// pass an item to a person. `hold`: hold a waiting item or a task in the backlog and end its own hold. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
 		// stop a run. `step_settings`: time limit and account of an agent step. `limits`: raise or remove
 		// a limit of a task or a budget. `confirm_action`: confirm a step a person has to act on. `opinions`:
 		// ask several models for their view on a task. `rules`: add or change a rule of a person.
@@ -5406,9 +5412,10 @@ type OrchestratorEffectAnswer struct {
 type OrchestratorEntryState string
 
 // OrchestratorKey One row of the authority. `tasks`: create a task, comment, change title, description, priority,
-// dependencies, target release. `triage`: approve or reject at the approval a task of a person
+// dependencies, target release, park a task and start one that the orchestrator put into the
+// backlog. `start_others`: start a task that somebody else put into the backlog. `triage`: approve or reject at the approval a task of a person
 // skips. `plan`: approve or reject at every other approval. `answers`: answer questions. `pass_on`:
-// pass an item to a person. `hold`: hold a waiting item and end a hold. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
+// pass an item to a person. `hold`: hold a waiting item or a task in the backlog and end its own hold. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
 // stop a run. `step_settings`: time limit and account of an agent step. `limits`: raise or remove
 // a limit of a task or a budget. `confirm_action`: confirm a step a person has to act on. `opinions`:
 // ask several models for their view on a task. `rules`: add or change a rule of a person.
@@ -5433,9 +5440,10 @@ type OrchestratorLogEntry struct {
 	Id     openapi_types.UUID `json:"id"`
 
 	// Key One row of the authority. `tasks`: create a task, comment, change title, description, priority,
-	// dependencies, target release. `triage`: approve or reject at the approval a task of a person
+	// dependencies, target release, park a task and start one that the orchestrator put into the
+	// backlog. `start_others`: start a task that somebody else put into the backlog. `triage`: approve or reject at the approval a task of a person
 	// skips. `plan`: approve or reject at every other approval. `answers`: answer questions. `pass_on`:
-	// pass an item to a person. `hold`: hold a waiting item and end a hold. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
+	// pass an item to a person. `hold`: hold a waiting item or a task in the backlog and end its own hold. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
 	// stop a run. `step_settings`: time limit and account of an agent step. `limits`: raise or remove
 	// a limit of a task or a budget. `confirm_action`: confirm a step a person has to act on. `opinions`:
 	// ask several models for their view on a task. `rules`: add or change a rule of a person.
@@ -5881,9 +5889,10 @@ type OrchestratorTurnState string
 type OrchestratorUpdate struct {
 	Authority *[]struct {
 		// Key One row of the authority. `tasks`: create a task, comment, change title, description, priority,
-		// dependencies, target release. `triage`: approve or reject at the approval a task of a person
+		// dependencies, target release, park a task and start one that the orchestrator put into the
+		// backlog. `start_others`: start a task that somebody else put into the backlog. `triage`: approve or reject at the approval a task of a person
 		// skips. `plan`: approve or reject at every other approval. `answers`: answer questions. `pass_on`:
-		// pass an item to a person. `hold`: hold a waiting item and end a hold. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
+		// pass an item to a person. `hold`: hold a waiting item or a task in the backlog and end its own hold. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
 		// stop a run. `step_settings`: time limit and account of an agent step. `limits`: raise or remove
 		// a limit of a task or a budget. `confirm_action`: confirm a step a person has to act on. `opinions`:
 		// ask several models for their view on a task. `rules`: add or change a rule of a person.
@@ -8542,7 +8551,7 @@ type Task struct {
 	// present, and `null` when there is nothing to say.
 	Handover TaskHandover `json:"handover"`
 
-	// Hold The open hold of a task that waits on purpose, or `null`.
+	// Hold The open hold of a task that waits on purpose or is held in the backlog, or `null`.
 	Hold *TaskHold          `json:"hold"`
 	Id   openapi_types.UUID `json:"id"`
 
@@ -8891,7 +8900,7 @@ type TaskHoldAuthor struct {
 type TaskHoldCreate struct {
 	Reason string `json:"reason"`
 
-	// UntilTaskId A task the item waits for. The hold ends when it is done or canceled.
+	// UntilTaskId A task the held task waits for. The hold ends when it is done or canceled.
 	UntilTaskId *openapi_types.UUID `json:"until_task_id"`
 }
 
@@ -9091,7 +9100,7 @@ type TaskSummary struct {
 	// CurrentRunId The live run, for the link to the terminal.
 	CurrentRunId *openapi_types.UUID `json:"current_run_id"`
 
-	// Hold The open hold of a task that waits on purpose, or `null`.
+	// Hold The open hold of a task that waits on purpose or is held in the backlog, or `null`.
 	Hold *TaskHold          `json:"hold"`
 	Id   openapi_types.UUID `json:"id"`
 
@@ -11350,7 +11359,7 @@ type ServerInterface interface {
 	// EndTaskHold End the hold of a task
 	// (DELETE /tasks/{task_id}/hold)
 	EndTaskHold(w http.ResponseWriter, r *http.Request, taskId TaskId, params EndTaskHoldParams)
-	// HoldTask Hold a waiting task, with a reason
+	// HoldTask Hold a waiting task or a task in the backlog, with a reason
 	// (POST /tasks/{task_id}/hold)
 	HoldTask(w http.ResponseWriter, r *http.Request, taskId TaskId, params HoldTaskParams)
 	// SetTaskLevel Say how urgent an item is
@@ -25656,7 +25665,7 @@ type StrictServerInterface interface {
 	// EndTaskHold End the hold of a task
 	// (DELETE /tasks/{task_id}/hold)
 	EndTaskHold(ctx context.Context, request EndTaskHoldRequestObject) (EndTaskHoldResponseObject, error)
-	// HoldTask Hold a waiting task, with a reason
+	// HoldTask Hold a waiting task or a task in the backlog, with a reason
 	// (POST /tasks/{task_id}/hold)
 	HoldTask(ctx context.Context, request HoldTaskRequestObject) (HoldTaskResponseObject, error)
 	// SetTaskLevel Say how urgent an item is

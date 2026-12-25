@@ -530,6 +530,9 @@ func (g *Gate) planEndHold(ctx context.Context, tx *engine.Tx, a Action) (plan, 
 	if err != nil {
 		return plan{}, err
 	}
+	if err := checkPersonHold(ctx, tx.Queries(), row.ID); err != nil {
+		return plan{}, err
+	}
 	return plan{key: gen.KeyHold, taskID: &row.ID, before: holdValue{Title: row.Title, HoldID: &hold}, perform: func(ctx context.Context, tx *engine.Tx, _ engine.Actor) (performed, error) {
 		out, err := task.EndHold(ctx, tx, row.ID, engine.HoldEnded)
 		if err != nil {
@@ -583,8 +586,41 @@ func checkMove(ctx context.Context, tx *engine.Tx, row sqlcgen.Task, to string) 
 // would work out anew who acts next.
 var errParkWaiting = problem.InvalidState("The item waits for a person, so the orchestrator cannot park it")
 
-// errStartOfPerson keeps what somebody else put into the backlog for a person.
-var errStartOfPerson = problem.InvalidState("Only a person starts this task: the orchestrator did not put it into the backlog")
+// errPersonHold keeps a hold of a person: ending it, or an action that would end
+// it, is not the orchestrator's.
+var errPersonHold = problem.InvalidState("A person holds this task, so the orchestrator cannot do this until the hold ends")
+
+// errStartOfSource keeps what came from outside text for a person.
+var errStartOfSource = problem.InvalidState("Only a person starts this task: it came from a source")
+
+// checkPersonHold refuses while an open hold of a person stands on the locked
+// task.
+func checkPersonHold(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) error {
+	held, err := q.HeldByPerson(ctx, id)
+	if err != nil {
+		return fmt.Errorf("read the hold: %w", err)
+	}
+	if held {
+		return errPersonHold
+	}
+	return nil
+}
+
+// startKey returns the key that decides about a start: what the orchestrator put
+// into the backlog is its own work, everything else is a task of others.
+func startKey(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Task) (gen.OrchestratorKey, error) {
+	if row.BacklogByOrchestrator {
+		return gen.KeyTasks, nil
+	}
+	fromSource, err := q.TaskFromSource(ctx, row.ID)
+	if err != nil {
+		return "", fmt.Errorf("read where the task came from: %w", err)
+	}
+	if fromSource {
+		return "", errStartOfSource
+	}
+	return gen.KeyStartOthers, nil
+}
 
 // planPark checks that the orchestrator may park the task and returns the key
 // that decides. A park that stops a run is no way around the key of the runs.
@@ -618,6 +654,12 @@ func (g *Gate) planTask(ctx context.Context, tx *engine.Tx, a Action) (plan, err
 	row, err := lockTask(ctx, tx.Queries(), a.TaskID)
 	if err != nil {
 		return plan{}, err
+	}
+	// Each of these would end the hold.
+	if a.Operation == opActivateTask || a.Operation == opDeferTask || a.Operation == opCancelTask {
+		if err := checkPersonHold(ctx, tx.Queries(), row.ID); err != nil {
+			return plan{}, err
+		}
 	}
 	key := gen.KeyRuns
 	var prepare task.Prepare
@@ -673,10 +715,10 @@ func (g *Gate) planTask(ctx context.Context, tx *engine.Tx, a Action) (plan, err
 		if row.State != engine.StateBacklog {
 			return plan{}, problem.InvalidState("The task is not in the backlog")
 		}
-		if !row.BacklogByOrchestrator {
-			return plan{}, errStartOfPerson
+		if key, err = startKey(ctx, tx.Queries(), row); err != nil {
+			return plan{}, err
 		}
-		key, prepare = gen.KeyTasks, task.PrepareActivate()
+		prepare = task.PrepareActivate()
 	}
 	// The log shows the level from before and after of the actions that set one.
 	levels := a.Operation == opPassOnTask || a.Operation == opSetTaskLevel

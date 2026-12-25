@@ -53,6 +53,13 @@ Open tasks, waiting first:
 <<<
 {{.State}}
 >>>
+{{- if .Backlog}}
+
+Backlog you may start, first first:
+<<<
+{{.Backlog}}
+>>>
+{{- end}}
 
 Open items:
 <<<

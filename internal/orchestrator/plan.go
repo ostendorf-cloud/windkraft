@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 
 	"github.com/google/uuid"
 
@@ -76,6 +77,8 @@ func eventLine(e event) string {
 		return "The time you set is reached: " + detail
 	case engine.WakeFallback:
 		return "Items wait with you for more than 30 minutes without an action. Look at GET /v1/inbox."
+	case engine.WakeFreeSlots:
+		return detail + ` See "Backlog you may start".`
 	case engine.WakeReleaseDone, engine.WakeReleaseHeld, engine.WakeReleasePublished:
 		if e.ProjectID != nil {
 			return "Project " + e.ProjectID.String() + ": " + detail
@@ -225,6 +228,28 @@ func askedLevel(a gen.OrchestratorTurnAction) string {
 	return level
 }
 
+// startableBacklog reads the backlog the orchestrator may start, for the keys
+// that are not never.
+func startableBacklog(ctx context.Context, q *sqlcgen.Queries) (brief.Backlog, error) {
+	stored, err := storedAuthority(ctx, q)
+	if err != nil {
+		return brief.Backlog{}, err
+	}
+	own, others := modeOf(gen.KeyTasks, stored), modeOf(gen.KeyStartOthers, stored)
+	out := brief.Backlog{Tasks: string(own), StartOthers: string(others)}
+	rows, err := q.ListStartableBacklog(ctx, sqlcgen.ListStartableBacklogParams{
+		Own: own != gen.AuthorityNever, Others: others != gen.AuthorityNever,
+		AfterPlace: -2, AfterID: uuid.Nil, PageSize: math.MaxInt32,
+	})
+	if err != nil {
+		return brief.Backlog{}, fmt.Errorf("list the backlog: %w", err)
+	}
+	for _, r := range rows {
+		out.List = append(out.List, brief.BacklogTask{Number: r.Number, ID: r.ID, Title: r.Title})
+	}
+	return out, nil
+}
+
 // state reads what only the strong model gets: the open tasks, the open items
 // and the notes.
 func (g *Gate) state(ctx context.Context, q *sqlcgen.Queries, turnID uuid.UUID, in *brief.OrchestratorInput) error {
@@ -277,7 +302,17 @@ func (g *Gate) state(ctx context.Context, q *sqlcgen.Queries, turnID uuid.UUID, 
 		return fmt.Errorf("list the holds: %w", err)
 	}
 	for _, h := range holds {
-		in.Holds = append(in.Holds, brief.OpenItem{Text: fmt.Sprintf("#%d %s", h.Number, h.Reason)})
+		text := fmt.Sprintf("#%d", h.Number)
+		if h.InBacklog {
+			text += " in the backlog"
+		}
+		if !h.ByOrchestrator {
+			text += ", held by a person"
+		}
+		in.Holds = append(in.Holds, brief.OpenItem{Text: text + ": " + h.Reason})
+	}
+	if in.Backlog, err = startableBacklog(ctx, q); err != nil {
+		return err
 	}
 	refused, err := q.ListRefusedActions(ctx, turnID)
 	if err != nil {

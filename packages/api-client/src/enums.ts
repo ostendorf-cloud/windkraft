@@ -290,6 +290,7 @@ export const orchestratorModes = listOf<Schemas['OrchestratorMode']>({
 
 export const orchestratorKeys = listOf<Schemas['OrchestratorKey']>({
   tasks: true,
+  start_others: true,
   triage: true,
   plan: true,
   answers: true,

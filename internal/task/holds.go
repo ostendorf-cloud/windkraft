@@ -14,8 +14,8 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
 )
 
-// Hold holds a waiting task for the actor and returns the task and the ID of
-// the hold.
+// Hold holds a waiting task or one in the backlog for the actor and returns the
+// task and the ID of the hold.
 func Hold(ctx context.Context, tx *engine.Tx, actor engine.Actor, id uuid.UUID, body gen.TaskHoldCreate) (gen.Task, uuid.UUID, error) {
 	hold, err := tx.Hold(ctx, id, actor, body.Reason, body.UntilTaskId)
 	if err != nil {
@@ -33,7 +33,7 @@ func EndHold(ctx context.Context, tx *engine.Tx, id uuid.UUID, reason string) (g
 	return load(ctx, tx.Service(), tx.Queries(), id)
 }
 
-// HoldTask holds a waiting task.
+// HoldTask holds a waiting task or one in the backlog.
 func (h *Handlers) HoldTask(ctx context.Context, req gen.HoldTaskRequestObject) (gen.HoldTaskResponseObject, error) {
 	if req.Body == nil {
 		return nil, problem.Invalid(problem.Field("reason", gen.Required))

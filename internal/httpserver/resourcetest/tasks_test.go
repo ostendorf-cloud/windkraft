@@ -102,7 +102,7 @@ func TestCreateTask(t *testing.T) {
 	}
 
 	parked := decode[gen.Task](t, e.do(http.MethodPost, "/tasks", map[string]any{"project_id": project.Id, "title": "Later", "state": "backlog"}), http.StatusCreated)
-	if parked.State != gen.TaskState("backlog") || !slices.Equal(parked.Actions, []gen.TaskAction{gen.Activate, gen.Cancel}) {
+	if parked.State != gen.TaskState("backlog") || !slices.Equal(parked.Actions, []gen.TaskAction{gen.Activate, gen.Cancel, gen.Hold}) {
 		t.Errorf("parked = %+v", parked)
 	}
 

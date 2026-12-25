@@ -139,6 +139,51 @@ test.describe('orchestrator', () => {
     await expect(page.getByText('Canceled').first()).toBeVisible()
   })
 
+  test('a person holds a task of the backlog, and the orchestrator cannot start it', async ({ page }) => {
+    const project = unique('backlog')
+    const title = unique('Not yet')
+    await createProject(page, project)
+
+    await page.goto('/en-US/settings')
+    await saveOrchestrator(page, () => page.getByLabel('Mode', { exact: true }).selectOption('external'))
+    await page.getByRole('button', { name: /^(Create|Replace) token$/ }).click()
+    const confirm = page.getByRole('alertdialog')
+    if (await confirm.isVisible()) await confirm.getByRole('button', { name: 'Replace token' }).click()
+    const token = await page.getByRole('textbox', { name: 'Token' }).inputValue()
+    await page.getByRole('button', { name: 'I have copied it' }).click()
+
+    const id = await page.evaluate(
+      async ([api, name, taskTitle]) => {
+        const projects = await (
+          await fetch(`${api}/v1/projects?limit=200`, { credentials: 'include' })
+        ).json()
+        const found = projects.items.find((item: { name: string }) => item.name === name)
+        const task = await fetch(`${api}/v1/tasks`, {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ project_id: found.id, title: taskTitle, state: 'backlog' }),
+        })
+        return (await task.json()).id as string
+      },
+      [apiUrl, project, title] as const,
+    )
+
+    await page.goto(`/en-US/tasks/${id}`)
+    await page.getByRole('button', { name: 'Hold', exact: true }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel('Reason').fill('Waits for the release.')
+    await dialog.getByRole('button', { name: 'Hold', exact: true }).click()
+    await expect(page.getByTestId('task-hold')).toContainText('Waits for the release.')
+
+    const start = await fetch(`${apiUrl}/v1/tasks/${id}/activate`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Windkraft-Log-Reason': 'A slot is free.' },
+    })
+    expect(start.status).toBe(409)
+    expect(((await start.json()) as { detail: string }).detail).toContain('A person holds this task')
+  })
+
   test('a person sets whether the orchestrator may ask several models', async ({ page }) => {
     await page.goto('/en-US/settings')
     const opinions = page.getByLabel('Ask several models for their view')

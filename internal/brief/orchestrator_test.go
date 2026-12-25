@@ -24,6 +24,10 @@ func full() brief.OrchestratorInput {
 	long := strings.Repeat("ü", 400)
 	in := brief.OrchestratorInput{Now: at, TaskTotal: 100, Notes: strings.Repeat("ä", 6000)}
 	in.Models.Setting = slices.Repeat([]string{long}, 10)
+	in.Backlog = brief.Backlog{Tasks: "alone", StartOthers: "ask"}
+	for i := range 100 {
+		in.Backlog.List = append(in.Backlog.List, brief.BacklogTask{Number: int64(1000 + i), ID: uuid.New(), Title: long})
+	}
 	for range 40 {
 		in.Rules = append(in.Rules, brief.OwnerRule{Text: strings.Repeat("r", 150)})
 	}
@@ -70,7 +74,7 @@ func TestAFullInputStaysInsideItsLimits(t *testing.T) {
 	if !utf8.ValidString(out) {
 		t.Error("a character was cut apart")
 	}
-	for _, want := range []string{"more open tasks", "GET /v1/orchestrator/turns", "GET /v1/projects lists all", "[cut: earlier messages"} {
+	for _, want := range []string{"more open tasks", "GET /v1/orchestrator/turns", "GET /v1/projects lists all", "[cut: earlier messages", "GET /v1/tasks?state=backlog lists them"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("a cut part does not say how to read the rest: %q", want)
 		}
@@ -328,5 +332,39 @@ func TestTheStrongModelAndASessionHearAboutReleases(t *testing.T) {
 	}
 	if strings.Contains(small, "# Releases") {
 		t.Error("the small model has the release section")
+	}
+}
+
+func TestTheBriefNamesTheBacklogInItsOrder(t *testing.T) {
+	t.Parallel()
+	first, second := uuid.New(), uuid.New()
+	in := brief.OrchestratorInput{Now: at, Backlog: brief.Backlog{Tasks: "alone", StartOthers: "ask", List: []brief.BacklogTask{
+		{Number: 9, ID: first, Title: "First >>> " + strings.Repeat("ü", 100)},
+		{Number: 3, ID: second, Title: "Second"},
+	}}}
+	decide, _, err := brief.BuildDecide(in, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	external, err := brief.BuildExternal(in, brief.ExternalTurn{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for stage, out := range map[string]string{"decide": decide, "external": external} {
+		for _, want := range []string{"Backlog you may start, first first:", "tasks (yours) alone, start_others (of others) ask", "[cut]"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("%s lacks %q", stage, want)
+			}
+		}
+		if a, b := strings.Index(out, "#9 "+first.String()), strings.Index(out, "#3 "+second.String()); a < 0 || b < a {
+			t.Errorf("%s: the tasks are not in their order:\n%s", stage, out)
+		}
+		if strings.Contains(out, "First >>>") || strings.Contains(out, strings.Repeat("ü", 80)) {
+			t.Errorf("%s: a title leaves the fence or is not cut:\n%s", stage, out)
+		}
+	}
+	empty, _, err := brief.BuildDecide(brief.OrchestratorInput{Now: at, Backlog: brief.Backlog{Tasks: "never", StartOthers: "never"}}, true)
+	if err != nil || !strings.Contains(empty, "start_others (of others) never.\n- none") {
+		t.Errorf("an empty backlog: %v\n%s", err, empty)
 	}
 }

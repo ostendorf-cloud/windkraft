@@ -234,7 +234,7 @@ func (s *Service) Tick(ctx context.Context) error {
 	if t.defaultRun, err = workflow.ChoiceFromJSON(settings.DefaultRun); err != nil {
 		return errors.Join(append(errs, err)...)
 	}
-	for _, step := range []func(context.Context, *sqlcgen.Queries) error{t.startNew, t.holds, t.placeWaiting, t.placeOrchestrator, t.placeOpinions, t.scheduleUsageReview, t.placeUsageReview, t.cancelHeldMerges, t.openChecks, t.sendChecks, t.alarms} {
+	for _, step := range []func(context.Context, *sqlcgen.Queries) error{t.startNew, t.holds, t.placeWaiting, t.placeOrchestrator, t.placeOpinions, t.scheduleUsageReview, t.placeUsageReview, t.wakeFreeSlots, t.cancelHeldMerges, t.openChecks, t.sendChecks, t.alarms} {
 		if err := step(ctx, q); err != nil {
 			errs = append(errs, err)
 		}

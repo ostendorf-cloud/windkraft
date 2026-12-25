@@ -557,8 +557,8 @@ func (a *app) tasksHold() *cobra.Command {
 	var reason, until string
 	cmd := &cobra.Command{
 		Use:     "hold <id|number> --reason <text> [--until <id|number>]",
-		Short:   "Hold an item that waits on purpose, with a reason",
-		Long:    "Marks a waiting task of one of the two lists as held. It keeps its place and nothing stops: a dependency does that. A held item of the orchestrator does not go to a person for a missing reaction. The hold ends by itself when the task of --until is done or canceled, and when the item ends or is passed on.",
+		Short:   "Hold an item that waits on purpose, or a task in the backlog, with a reason",
+		Long:    "Marks a waiting task of one of the two lists, or a task in the backlog, as held. A waiting task keeps its place and nothing stops: a dependency does that. A held item of the orchestrator does not go to a person for a missing reaction. While a person holds a task in the backlog, the orchestrator does not start it. The hold ends by itself when the task of --until is done or canceled, when the item ends or is passed on, and when the task leaves the backlog.",
 		Example: `  windkraft tasks hold 42 --reason "Waits for the release of the library." --until 41`,
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -596,6 +596,7 @@ func (a *app) tasksEndHold() *cobra.Command {
 	return &cobra.Command{
 		Use:     "end-hold <id|number>",
 		Short:   "End the hold of a task",
+		Long:    "Ends the hold of a task. The token of the orchestrator cannot end a hold that a person set.",
 		Example: "  windkraft tasks end-hold 42",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -645,7 +646,8 @@ func (a *app) tasksCancel() *cobra.Command {
 		Use:   "cancel <id|number>",
 		Short: "Cancel a task",
 		Long: "Cancels a task. The command asks no question, because it runs unattended: name the right task. " +
-			"--reason says why the task is not needed. `runs statistics` counts the reasons of tasks that agents filed.",
+			"--reason says why the task is not needed. `runs statistics` counts the reasons of tasks that agents filed. " +
+			"The token of the orchestrator cannot cancel a task that a person holds.",
 		Example: "  windkraft tasks cancel 42\n  windkraft tasks cancel 43 --reason duplicate",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -863,7 +865,7 @@ func (a *app) tasksPark() *cobra.Command {
 		Short: "Move tasks into the backlog",
 		Long: "Moves one or more tasks into the backlog. Parking an active task stops its run; the server remembers its state and step.\n" +
 			"The server refuses a task in the backlog and a finished one (done, canceled).\n" +
-			"The token of the orchestrator cannot park a task that waits for a person.",
+			"The token of the orchestrator cannot park a task that waits for a person or that a person holds.",
 		Example: "  windkraft tasks park 11 12",
 		Args:    cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -879,7 +881,8 @@ func (a *app) tasksStart() *cobra.Command {
 		Use:   "start <id|number>...",
 		Short: "Start tasks from the backlog",
 		Long: "Takes one or more tasks out of the backlog and puts each back in the state it was parked from (new, needs_attention, or active at its step). A task created in the backlog becomes new. The server refuses a task in any other state.\n" +
-			"The token of the orchestrator starts only a task that it filed into the backlog or parked, and that nobody took out since.",
+			"For the token of the orchestrator, a task that it filed or parked follows the authority key tasks, every other one the key start_others. " +
+			"It cannot start a task that a person holds, or one from a source.",
 		Example: "  windkraft tasks start 11 12",
 		Args:    cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

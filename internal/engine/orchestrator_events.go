@@ -35,6 +35,9 @@ const (
 	WakeRoundEnded = "round_ended"
 	// WakeReleasePublished: a version was published for the first time.
 	WakeReleasePublished = "release_published"
+	// WakeFreeSlots: runner slots are free and the backlog has a task the
+	// orchestrator may start.
+	WakeFreeSlots = "free_slots"
 )
 
 // WakeWindow is how long a change of a task waits, so that what follows it goes

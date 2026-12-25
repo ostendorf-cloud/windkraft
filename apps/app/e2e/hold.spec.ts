@@ -75,6 +75,57 @@ for (const [locale, scheme, words] of [
   })
 }
 
+for (const [locale, scheme, words] of [
+  [
+    'en-US',
+    'light',
+    {
+      hold: 'Hold',
+      end: 'End hold',
+      reason: 'Reason',
+      row: 'Held: ',
+      text: 'The orchestrator does not start it while it is held.',
+    },
+  ],
+  [
+    'de-DE',
+    'dark',
+    {
+      hold: 'Zurückstellen',
+      end: 'Zurückstellung beenden',
+      reason: 'Grund',
+      row: 'Zurückgestellt: ',
+      text: 'Solange sie zurückgestellt ist, startet der Orchestrator sie nicht.',
+    },
+  ],
+] as const) {
+  test(`a person holds a task of the backlog on a phone, ${locale} ${scheme}`, async ({ page }) => {
+    const reason = 'x'.repeat(500)
+    await page.setViewportSize({ width: 360, height: 740 })
+    await page.emulateMedia({ colorScheme: scheme })
+    await page.goto(`/${locale}/tasks/${taskId(3)}`)
+    const parked = await page.request.post(`${apiOrigin}/v1/tasks/${taskId(3)}/defer`)
+    expect(parked.status()).toBe(200)
+    await page.reload()
+    await page.getByRole('button', { name: words.hold, exact: true }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toContainText(words.text)
+    await dialog.getByLabel(words.reason).fill(reason)
+    await dialog.getByRole('button', { name: words.hold, exact: true }).click()
+    await expect(dialog).toBeHidden()
+    await expect(page.getByTestId('task-hold')).toContainText(reason)
+    expect(await overflow(page)).toBe(0)
+    expect(await accessibilityFindings(page)).toEqual([])
+    await page.goto(`/${locale}/tasks`)
+    await expect(page.getByText(words.row + reason)).toBeVisible()
+    expect(await overflow(page)).toBe(0)
+
+    await page.goto(`/${locale}/tasks/${taskId(3)}`)
+    await page.getByRole('button', { name: words.end }).click()
+    await expect(page.getByTestId('task-hold')).toBeHidden()
+  })
+}
+
 test('the pages say that the orchestrator does not react', async ({ page, request }) => {
   await request.post(`${apiOrigin}/__mock/silent`)
   const notices = page.getByTestId('orchestrator-not-reacting').filter({ visible: true })

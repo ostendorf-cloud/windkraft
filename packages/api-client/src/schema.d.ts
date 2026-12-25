@@ -1494,8 +1494,8 @@ export interface paths {
          * Move a task to the backlog
          * @description Parks the task in `backlog`. A running run is stopped. State and step are remembered. This is
          *     also how a person sends a task to the backlog from an approval. The orchestrator cannot park
-         *     an item that waits for a person: `409 invalid_state`. While a run of the task runs, its park
-         *     follows the stricter of the authority keys `tasks` and `runs`.
+         *     an item that waits for a person, nor a task that a person holds: `409 invalid_state`. While a
+         *     run of the task runs, its park follows the stricter of the authority keys `tasks` and `runs`.
          */
         post: operations["deferTask"];
         delete?: never;
@@ -1518,8 +1518,11 @@ export interface paths {
         /**
          * Take a task out of the backlog
          * @description Restores the state and the step the task had before `defer`. A step that was running starts a
-         *     new run. The orchestrator starts only a task that it filed into the backlog or parked itself,
-         *     and that nobody took out of the backlog since: every other task is `409 invalid_state`.
+         *     new run. A person can always start it, which ends a hold. For the orchestrator, a task that it
+         *     filed into the backlog or parked itself, and that nobody took out of the backlog since, follows
+         *     the authority key `tasks`. Every other task follows `start_others`. It gets `409 invalid_state`
+         *     for a task that a person holds, and for a task from a source that it did not put into the
+         *     backlog: one that came from an incoming item, or whose direct parent did.
          */
         post: operations["activateTask"];
         delete?: never;
@@ -1563,18 +1566,22 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Hold a waiting task, with a reason
-         * @description Marks a task that waits on purpose in one of the two lists. The item keeps its list, its
-         *     place and its count, and nothing stops: dependencies do that. An item with the orchestrator
-         *     does not go to a person for a missing reaction while it is held. The hold ends when the
-         *     awaited task is done or canceled, when somebody ends it, when the item ends or when it is
-         *     passed on. `409 invalid_state` for a task that does not wait, `409 conflict` for one that is
-         *     held already.
+         * Hold a waiting task or a task in the backlog, with a reason
+         * @description Marks a task that waits on purpose in one of the two lists, or a task in the backlog that is
+         *     not to be started yet. A waiting item keeps its list, its place and its count, and nothing
+         *     stops: dependencies do that. An item with the orchestrator does not go to a person for a
+         *     missing reaction while it is held. While a person holds a task in the backlog, the
+         *     orchestrator does not start it, and a person still can. The hold ends when the awaited task is
+         *     done or canceled, when somebody ends it, when the item ends, when it is passed on or when the
+         *     task leaves the backlog. The orchestrator cannot end a hold of a person. `409 invalid_state`
+         *     for a task that neither waits nor is in the backlog, `409 conflict` for one that is held
+         *     already.
          */
         post: operations["holdTask"];
         /**
          * End the hold of a task
-         * @description `409 invalid_state` for a task without a hold.
+         * @description `409 invalid_state` for a task without a hold, and for the orchestrator on a hold that a
+         *     person set.
          */
         delete: operations["endTaskHold"];
         options?: never;
@@ -1741,7 +1748,7 @@ export interface paths {
          * Cancel a task
          * @description Ends the task in `canceled`. A running run is stopped and the workspace on the runner is removed.
          *     The body is optional. Its `reason` says why the task is not needed. The statistics count the reasons of
-         *     tasks that agents filed.
+         *     tasks that agents filed. The orchestrator cannot cancel a task that a person holds: `409 invalid_state`.
          */
         post: operations["cancelTask"];
         delete?: never;
@@ -3463,15 +3470,16 @@ export interface components {
         OrchestratorMode: "off" | "built-in" | "external";
         /**
          * @description One row of the authority. `tasks`: create a task, comment, change title, description, priority,
-         *     dependencies, target release. `triage`: approve or reject at the approval a task of a person
+         *     dependencies, target release, park a task and start one that the orchestrator put into the
+         *     backlog. `start_others`: start a task that somebody else put into the backlog. `triage`: approve or reject at the approval a task of a person
          *     skips. `plan`: approve or reject at every other approval. `answers`: answer questions. `pass_on`:
-         *     pass an item to a person. `hold`: hold a waiting item and end a hold. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
+         *     pass an item to a person. `hold`: hold a waiting item or a task in the backlog and end its own hold. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
          *     stop a run. `step_settings`: time limit and account of an agent step. `limits`: raise or remove
          *     a limit of a task or a budget. `confirm_action`: confirm a step a person has to act on. `opinions`:
          *     ask several models for their view on a task. `rules`: add or change a rule of a person.
          * @enum {string}
          */
-        OrchestratorKey: "tasks" | "triage" | "plan" | "answers" | "pass_on" | "hold" | "cancel" | "runs" | "opinions" | "step_settings" | "limits" | "confirm_action" | "rules";
+        OrchestratorKey: "tasks" | "start_others" | "triage" | "plan" | "answers" | "pass_on" | "hold" | "cancel" | "runs" | "opinions" | "step_settings" | "limits" | "confirm_action" | "rules";
         /**
          * @description `alone`: it acts. `ask`: it proposes and a person accepts. `never`: refused.
          * @enum {string}
@@ -4985,7 +4993,7 @@ export interface components {
             reason: string;
             /**
              * Format: uuid
-             * @description A task the item waits for. The hold ends when it is done or canceled.
+             * @description A task the held task waits for. The hold ends when it is done or canceled.
              */
             until_task_id?: string | null;
         };
@@ -5224,7 +5232,7 @@ export interface components {
              * @description Since when the item waited for the orchestrator. Set for `no_reaction` and `orchestrator_limit`.
              */
             no_reaction_since?: string | null;
-            /** @description The open hold of a task that waits on purpose, or `null`. */
+            /** @description The open hold of a task that waits on purpose or is held in the backlog, or `null`. */
             hold?: components["schemas"]["TaskHold"] | null;
             attention_reason?: (string & components["schemas"]["AttentionReason"]) | null;
             /**

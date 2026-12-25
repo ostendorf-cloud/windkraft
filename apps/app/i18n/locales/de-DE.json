@@ -416,6 +416,7 @@
     "hold": {
       "title": "Aufgabe {number} zurückstellen",
       "description": "Schreibe, warum dieser Eintrag absichtlich wartet. Er bleibt in seiner Liste und nichts wird angehalten. Solange er zurückgestellt ist, gibt ihn ein stummer Orchestrator nicht an dich ab.",
+      "backlogDescription": "Schreibe, warum diese Aufgabe noch nicht starten soll. Solange sie zurückgestellt ist, startet der Orchestrator sie nicht. Du kannst sie weiterhin starten, das beendet die Zurückstellung.",
       "reason": "Grund",
       "until": "Bis diese Aufgabe erledigt ist",
       "untilHint": "Wähle eine Aufgabe, dann endet die Zurückstellung, wenn sie erledigt oder abgebrochen ist. Bleibt das Feld leer, gilt sie, bis jemand sie beendet.",
@@ -2721,6 +2722,7 @@
     },
     "key": {
       "tasks": "Aufgaben anlegen, ändern, ins Backlog legen und starten, kommentieren und Zielreleases setzen",
+      "start_others": "Aufgaben starten, die andere ins Backlog gelegt haben",
       "triage": "Bei der Sichtung entscheiden",
       "plan": "Pläne freigeben und zurückgeben",
       "answers": "Fragen von Agenten beantworten",
@@ -2919,7 +2921,7 @@
       "canceledTask": "Im Backlog entsteht eine neue Aufgabe mit demselben Inhalt. Die abgebrochene bleibt abgebrochen.",
       "values": "Die Werte von vor der Handlung kommen zurück, außer jemand hat sie seitdem geändert.",
       "parkedTask": "Die Aufgabe startet wieder, und ein neuer Lauf kann beginnen. Ein gestoppter Lauf wird nicht fortgesetzt.",
-      "activatedTask": "Die Aufgabe geht zurück ins Backlog, und ein laufender Lauf stoppt. Der Orchestrator kann sie dann nicht starten.",
+      "activatedTask": "Die Aufgabe geht zurück ins Backlog, und ein laufender Lauf stoppt. Die Aufgabe ist danach zurückgestellt, der Orchestrator startet sie also erst, wenn die Zurückstellung endet.",
       "round": "Die Runde wird abgebrochen. Laufende Läufe stoppen, wartende starten nicht mehr. Der bisherige Verbrauch bleibt erfasst."
     },
     "notReacting": {

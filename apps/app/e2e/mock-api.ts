@@ -338,6 +338,7 @@ function orchestratorActivityBody(from: string, to: string): Schemas['Orchestrat
   }
   const keys = [
     'tasks',
+    'start_others',
     'triage',
     'plan',
     'answers',
@@ -1381,7 +1382,7 @@ function act(t: Schemas['Task'], action: string, input: Record<string, unknown>)
       }
       t.duplicate_of = null
       t.state = 'backlog'
-      t.actions = ['activate', 'cancel']
+      t.actions = ['activate', 'cancel', 'hold']
       break
     }
     case 'cancel':
@@ -1392,9 +1393,10 @@ function act(t: Schemas['Task'], action: string, input: Record<string, unknown>)
       break
     case 'defer':
       t.state = 'backlog'
-      t.actions = ['activate', 'cancel']
+      t.actions = ['activate', 'cancel', 'hold']
       break
     case 'activate':
+      t.hold = null
       t.state = 'active'
       t.actions = ['defer', 'cancel']
       break
@@ -1671,7 +1673,7 @@ function route(
       ...(typeof input.branch === 'string' ? { branch: input.branch } : {}),
       ...(typeof input.target_release === 'string' ? { target_release: input.target_release } : {}),
       state: input.state === 'backlog' ? 'backlog' : 'new',
-      actions: input.state === 'backlog' ? ['activate', 'cancel'] : ['defer', 'cancel'],
+      actions: input.state === 'backlog' ? ['activate', 'cancel', 'hold'] : ['defer', 'cancel'],
     })
     const refused = setLinks(created, (input.blocked_by as string[] | undefined) ?? [])
     if (refused) return refused

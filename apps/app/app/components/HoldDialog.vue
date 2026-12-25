@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import type { Schemas } from '@windkraft/api-client'
 
-// Holds a waiting item: why, and optionally until which task is done.
+// Holds a waiting item or a task in the backlog: why, and optionally until which task is done.
 const props = defineProps<{ task: Schemas['Task'] }>()
 const emit = defineEmits<{ close: [] }>()
 
@@ -53,7 +53,7 @@ async function submit() {
   <FormDialog
     v-model:open="open"
     :title="t('task.hold.title', { number: task.number })"
-    :description="t('task.hold.description')"
+    :description="t(task.state === 'backlog' ? 'task.hold.backlogDescription' : 'task.hold.description')"
     :submit-label="t('task.action.hold')"
     :busy="busy"
     :failure="failure"

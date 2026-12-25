@@ -179,7 +179,7 @@ func TestOrchestratorReport(t *testing.T) {
 		gen.KeyHold:    {Declined: 1},
 		gen.KeyPassOn:  {Alone: 1, PassedOn: 4},
 	}
-	if len(got.Decisions) != 13 || got.Decisions[0].Key != gen.KeyTasks || got.Decisions[0].Mode != gen.AuthorityAsk {
+	if len(got.Decisions) != 14 || got.Decisions[0].Key != gen.KeyTasks || got.Decisions[0].Mode != gen.AuthorityAsk {
 		t.Fatalf("decisions = %+v", got.Decisions)
 	}
 	for _, d := range got.Decisions {
@@ -214,7 +214,7 @@ func TestOrchestratorReportOfNothing(t *testing.T) {
 	if diff := cmp.Diff(turns, got.Turns); diff != "" {
 		t.Errorf("turns (-want +got):\n%s", diff)
 	}
-	if len(got.Decisions) != 13 {
+	if len(got.Decisions) != 14 {
 		t.Fatalf("decisions = %+v", got.Decisions)
 	}
 	for _, d := range got.Decisions {

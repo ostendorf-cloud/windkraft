@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -192,9 +193,32 @@ func restoreBacklog(ctx context.Context, tx *engine.Tx, l sqlcgen.OrchestratorLo
 	if l.Operation == opActivateTask {
 		prepare = task.PrepareDefer()
 	}
-	_, err = task.Act(ctx, tx, engine.Person(&req.person), row.ID, prepare)
+	person := engine.Person(&req.person)
+	if _, err = task.Act(ctx, tx, person, row.ID, prepare); err != nil {
+		return nil, err
+	}
+	if l.Operation != opActivateTask {
+		return nil, nil
+	}
+	// The hold keeps a later turn from starting the task again. A park ends every
+	// hold the task had before.
+	_, err = tx.Hold(ctx, row.ID, person, takeBackHoldReason(req.comment), nil)
 	return nil, err
 }
+
+// takeBackHoldReason is the reason of that hold: the comment of the take back,
+// as much of it as a hold takes.
+func takeBackHoldReason(comment string) string {
+	reason := []rune(strings.TrimSpace(comment))
+	if len(reason) == 0 {
+		return "A person took the start back."
+	}
+	return string(reason[:min(len(reason), maxTakeBackHold)])
+}
+
+// maxTakeBackHold is how much of the comment of a take back becomes the reason
+// of the hold: the longest reason of a hold.
+const maxTakeBackHold = 500
 
 // wayBackRound covers a round of opinions: it is canceled while it runs.
 func (g *Gate) wayBackRound(ctx context.Context, q *sqlcgen.Queries, l sqlcgen.OrchestratorLog) (back, error) {
