@@ -21,7 +21,7 @@ func runReportFlags(cmd *cobra.Command, r *cli.RunReport) {
 	f.StringVar(&r.Range, "range", cli.DefaultRunRange, "how far back: "+strings.Join(cli.RunRanges(), ", "))
 	f.StringVar(&r.Project, "project", "", "only the runs of tasks of this project, by name or ID")
 	f.StringVar(&r.Account, "account", "", "only the runs of this provider account")
-	f.StringVar(&r.Runner, "runner", "", "only the runs of this runner, by ID or exact name")
+	f.StringVar(&r.Runner, "runner", "", "only the runs of this runner, by ID or name")
 }
 
 func checkRunRange(r cli.RunReport) error {
@@ -368,7 +368,7 @@ func (a *app) activityResources() *cobra.Command {
 		},
 	}
 	rangeFlag(cmd, &report)
-	cmd.Flags().StringVar(&report.Runner, "runner", "", "only the CPU, memory and slots of this runner, by ID or exact name")
+	cmd.Flags().StringVar(&report.Runner, "runner", "", "only the CPU, memory and slots of this runner, by ID or name")
 	cmd.Flags().StringVar(&report.Account, "account", "", "only the quota of this provider account")
 	return cmd
 }

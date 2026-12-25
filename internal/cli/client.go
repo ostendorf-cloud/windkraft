@@ -237,16 +237,6 @@ func (f TaskFilter) query(limit int, cursor string) url.Values {
 	return q
 }
 
-// ParseStepStatus reads one step status of a task.
-func ParseStepStatus(v string) (gen.StepStatus, error) {
-	switch s := gen.StepStatus(strings.ToLower(strings.TrimSpace(v))); s {
-	case gen.StepStatusWaiting, gen.StepStatusRunning, gen.StepStatusWaitingForPerson, gen.StepStatusChecking:
-		return s, nil
-	default:
-		return "", fmt.Errorf("%q is not a step status: use waiting, running, waiting_for_person or checking", v)
-	}
-}
-
 // ListTasks returns at most limit tasks, newest first, or with a search in its
 // order.
 func (c *Client) ListTasks(ctx context.Context, f TaskFilter, limit int) ([]gen.TaskSummary, error) {
@@ -431,34 +421,6 @@ func (e *ProblemError) TaskList() string {
 	return strings.Join(numbers, ", ")
 }
 
-// FindRunner returns the ID of the runner a person names by ID or by exact
-// name. An ID passes through without a lookup. A name must match exactly one
-// runner.
-func (c *Client) FindRunner(ctx context.Context, ref string) (uuid.UUID, error) {
-	ref = strings.TrimSpace(ref)
-	if id, err := uuid.Parse(ref); err == nil {
-		return id, nil
-	}
-	runners, err := c.ListRunners(ctx)
-	if err != nil {
-		return uuid.Nil, err
-	}
-	var found []uuid.UUID
-	for _, r := range runners {
-		if r.Name == ref {
-			found = append(found, r.Id)
-		}
-	}
-	switch len(found) {
-	case 0:
-		return uuid.Nil, fmt.Errorf("no runner with the name %q", ref)
-	case 1:
-		return found[0], nil
-	default:
-		return uuid.Nil, fmt.Errorf("%d runners have the name %q: use the ID", len(found), ref)
-	}
-}
-
 // PassOnTask passes an item of the orchestrator to a person.
 // level may be empty: only the orchestrator sends one.
 func (c *Client) PassOnTask(ctx context.Context, id uuid.UUID, reason string, level gen.NotificationLevel) (gen.Task, error) {
@@ -491,15 +453,6 @@ func (c *Client) SetTaskLevel(ctx context.Context, id uuid.UUID, level gen.Notif
 	var out gen.Task
 	err := c.do(ctx, http.MethodPut, "/tasks/"+id.String()+"/level", nil, gen.TaskLevelSet{Level: level}, &out)
 	return out, err
-}
-
-// ParseLevel reads a level of urgency.
-func ParseLevel(s string) (gen.NotificationLevel, error) {
-	level := gen.NotificationLevel(strings.TrimSpace(s))
-	if !level.Valid() {
-		return "", fmt.Errorf("%q is not a level: use normal, important or urgent", s)
-	}
-	return level, nil
 }
 
 // RetryTask runs the step of a task in needs_attention again.

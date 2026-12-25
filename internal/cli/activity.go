@@ -79,7 +79,7 @@ func (c *Client) runQuery(ctx context.Context, r RunReport, now time.Time) (url.
 		q.Set("project", p.Id.String())
 	}
 	if strings.TrimSpace(r.Runner) != "" {
-		id, err := c.FindRunner(ctx, r.Runner)
+		id, err := c.RunnerID(ctx, r.Runner)
 		if err != nil {
 			return nil, err
 		}

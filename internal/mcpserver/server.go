@@ -229,7 +229,7 @@ type (
 		By      string `json:"by,omitempty" jsonschema:"split by step (default), project, agent_type or model"`
 		Project string `json:"project,omitempty" jsonschema:"name or ID of a project"`
 		Account string `json:"account,omitempty" jsonschema:"the name of a provider account"`
-		Runner  string `json:"runner,omitempty" jsonschema:"the ID or the exact name of a runner"`
+		Runner  string `json:"runner,omitempty" jsonschema:"the ID or the name of a runner"`
 	}
 	runsStatisticsTasksIn struct {
 		Metric  string `json:"metric" jsonschema:"returned, not_first_pass, rounds, failed, repeated, check_failed, check_repeated or finding"`
@@ -240,7 +240,7 @@ type (
 		By      string `json:"by,omitempty" jsonschema:"the split that key belongs to: step (default), project, agent_type or model"`
 		Project string `json:"project,omitempty" jsonschema:"name or ID of a project"`
 		Account string `json:"account,omitempty" jsonschema:"the name of a provider account"`
-		Runner  string `json:"runner,omitempty" jsonschema:"the ID or the exact name of a runner"`
+		Runner  string `json:"runner,omitempty" jsonschema:"the ID or the name of a runner"`
 	}
 	taskOpinionsIn struct {
 		Ref string `json:"ref" jsonschema:"the ID or the number of the task"`
@@ -283,7 +283,7 @@ type (
 	taskRebindIn struct {
 		why
 		Ref    string `json:"ref" jsonschema:"the ID or the number of the task"`
-		Runner string `json:"runner,omitempty" jsonschema:"the ID or the exact name of the runner; leave it out to let the scheduler choose"`
+		Runner string `json:"runner,omitempty" jsonschema:"the ID or the name of the runner; leave it out to let the scheduler choose"`
 	}
 	doneListIn struct {
 		Limit int `json:"limit,omitempty" jsonschema:"most finished tasks to list, default 50"`
@@ -299,14 +299,14 @@ type (
 		Range   string `json:"range,omitempty" jsonschema:"24h, 7d, 30d or 90d; default 24h"`
 		Project string `json:"project,omitempty" jsonschema:"name or ID of a project"`
 		Account string `json:"account,omitempty" jsonschema:"the name of a provider account"`
-		Runner  string `json:"runner,omitempty" jsonschema:"the ID or the exact name of a runner"`
+		Runner  string `json:"runner,omitempty" jsonschema:"the ID or the name of a runner"`
 	}
 	runsActivityIn struct {
 		Range   string `json:"range,omitempty" jsonschema:"24h, 7d, 30d or 90d; default 24h"`
 		By      string `json:"by,omitempty" jsonschema:"split by runner (default), account or step"`
 		Project string `json:"project,omitempty" jsonschema:"name or ID of a project"`
 		Account string `json:"account,omitempty" jsonschema:"the name of a provider account"`
-		Runner  string `json:"runner,omitempty" jsonschema:"the ID or the exact name of a runner"`
+		Runner  string `json:"runner,omitempty" jsonschema:"the ID or the name of a runner"`
 	}
 	activityTodayIn struct {
 		Project  string `json:"project,omitempty" jsonschema:"name or ID of a project"`
@@ -319,7 +319,7 @@ type (
 	}
 	activityResourcesIn struct {
 		Range   string `json:"range,omitempty" jsonschema:"24h, 7d, 30d or 90d; default 24h"`
-		Runner  string `json:"runner,omitempty" jsonschema:"the ID or the exact name of a runner"`
+		Runner  string `json:"runner,omitempty" jsonschema:"the ID or the name of a runner"`
 		Account string `json:"account,omitempty" jsonschema:"the name of a provider account"`
 	}
 	activityLimitsIn struct {
@@ -736,6 +736,9 @@ func (s *Server) sendMessage(ctx context.Context, in sendMessageIn) (any, error)
 	if text == "" {
 		return nil, errors.New("text is required")
 	}
+	if err := cli.CheckLength("message", text, cli.MaxMessage); err != nil {
+		return nil, err
+	}
 	return s.c.PostMessage(ctx, text)
 }
 
@@ -813,9 +816,9 @@ func (s *Server) tasksList(ctx context.Context, in tasksListIn) (any, error) {
 		}
 	}
 	for _, v := range in.States {
-		st := gen.TaskState(v)
-		if !slices.Contains([]gen.TaskState{gen.TaskStateBacklog, gen.TaskStateNew, gen.TaskStateActive, gen.TaskStateNeedsAttention, gen.TaskStateDone, gen.TaskStateCanceled}, st) {
-			return nil, fmt.Errorf("%q is not a state of a task", v)
+		st, err := cli.ParseState(v)
+		if err != nil {
+			return nil, err
 		}
 		filter.States = append(filter.States, st)
 	}
@@ -916,18 +919,21 @@ func (s *Server) taskCreate(ctx context.Context, in taskCreateIn) (any, error) {
 	if strings.TrimSpace(in.Project) == "" || title == "" {
 		return nil, errors.New("project and title are required")
 	}
+	if err := cli.CheckLength("description", in.Description, cli.MaxDescription); err != nil {
+		return nil, err
+	}
 	body := gen.TaskCreate{Title: title}
 	if in.Priority != "" {
-		p, err := priority(in.Priority)
+		p, err := cli.ParsePriority(in.Priority)
 		if err != nil {
 			return nil, err
 		}
 		body.Priority = &p
 	}
 	if in.AskLevel != "" {
-		l := gen.AskLevel(in.AskLevel)
-		if l != gen.Everything && l != gen.OwnerDecisions {
-			return nil, fmt.Errorf("ask_level is %q: use everything or owner_decisions", in.AskLevel)
+		l, err := cli.ParseAskLevel(in.AskLevel)
+		if err != nil {
+			return nil, err
 		}
 		body.AskLevel = &l
 	}
@@ -953,7 +959,7 @@ func (s *Server) taskCreate(ctx context.Context, in taskCreateIn) (any, error) {
 	}
 	body.ProjectId = p.Id
 	if w := strings.TrimSpace(in.Workflow); w != "" {
-		id, err := s.c.FindWorkflow(ctx, w)
+		id, err := s.c.WorkflowID(ctx, w)
 		if err != nil {
 			return nil, err
 		}
@@ -980,15 +986,10 @@ type createdTask struct {
 	LikelyDuplicate *gen.SimilarTask `json:"likely_duplicate,omitempty"`
 }
 
-func priority(v string) (gen.Priority, error) {
-	switch p := gen.Priority(v); p {
-	case gen.PriorityUrgent, gen.PriorityHigh, gen.PriorityNormal, gen.PriorityLow:
-		return p, nil
-	}
-	return "", fmt.Errorf("priority is %q: use urgent, high, normal or low", v)
-}
-
 func (s *Server) taskRespond(ctx context.Context, in taskRespondIn) (any, error) {
+	if err := cli.CheckLength("comment", in.Comment, cli.MaxComment); err != nil {
+		return nil, err
+	}
 	t, err := s.c.FindTask(ctx, in.Ref)
 	if err != nil {
 		return nil, err
@@ -1103,6 +1104,9 @@ func (s *Server) taskComment(ctx context.Context, in taskCommentIn) (any, error)
 	if body == "" {
 		return nil, errors.New("the comment is empty")
 	}
+	if err := cli.CheckLength("comment", body, cli.MaxComment); err != nil {
+		return nil, err
+	}
 	t, err := s.c.FindTask(ctx, in.Ref)
 	if err != nil {
 		return nil, err
@@ -1141,7 +1145,7 @@ func (s *Server) taskMove(ctx context.Context, in taskMoveIn) (any, error) {
 func (s *Server) taskRebind(ctx context.Context, in taskRebindIn) (any, error) {
 	var runnerID *uuid.UUID
 	if ref := strings.TrimSpace(in.Runner); ref != "" {
-		id, err := s.c.FindRunner(ctx, ref)
+		id, err := s.c.RunnerID(ctx, ref)
 		if err != nil {
 			return nil, err
 		}
@@ -1252,9 +1256,14 @@ func (s *Server) taskUpdate(ctx context.Context, in taskUpdateIn) (any, error) {
 		}
 		body.Title = &t
 	}
+	if in.Description != nil {
+		if err := cli.CheckLength("description", *in.Description, cli.MaxDescription); err != nil {
+			return nil, err
+		}
+	}
 	body.Description = in.Description
 	if in.Priority != nil {
-		p, err := priority(*in.Priority)
+		p, err := cli.ParsePriority(*in.Priority)
 		if err != nil {
 			return nil, err
 		}
@@ -1342,7 +1351,7 @@ func (s *Server) runsList(ctx context.Context, in runsListIn) (any, error) {
 		filter.TaskID = &t.Id
 	}
 	if strings.TrimSpace(in.Runner) != "" {
-		id, err := s.c.FindRunner(ctx, in.Runner)
+		id, err := s.c.RunnerID(ctx, in.Runner)
 		if err != nil {
 			return nil, err
 		}
@@ -1625,7 +1634,7 @@ func (s *Server) runnerShow(ctx context.Context, in runnerRefIn) (any, error) {
 }
 
 func (s *Server) runnerDelete(ctx context.Context, in runnerDeleteIn) (any, error) {
-	id, err := s.c.FindRunner(ctx, in.Ref)
+	id, err := s.c.RunnerID(ctx, in.Ref)
 	if err != nil {
 		return nil, err
 	}

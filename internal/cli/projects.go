@@ -4,8 +4,6 @@ package cli
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -41,43 +39,15 @@ func (c *Client) ListProjects(ctx context.Context, archived bool) ([]gen.Project
 	}
 }
 
-// FindProject returns the project a person names by ID or by name. The name
-// is compared as it is first, then without regard to case. It is an error when
-// the name fits more than one project.
+// FindProject returns the project a person names by ID or by name, among the
+// projects that are not archived, by the rule of find.
 func (c *Client) FindProject(ctx context.Context, ref string) (gen.Project, error) {
-	ref = strings.TrimSpace(ref)
-	if ref == "" {
-		return gen.Project{}, errors.New("the project is empty")
-	}
-	projects, err := c.ListProjects(ctx, false)
-	if err != nil {
-		return gen.Project{}, err
-	}
-	if id, err := uuid.Parse(ref); err == nil {
-		for _, p := range projects {
-			if p.Id == id {
-				return p, nil
-			}
-		}
-		return gen.Project{}, fmt.Errorf("no project with the ID %s", ref)
-	}
-	for _, same := range []func(string, string) bool{func(a, b string) bool { return a == b }, strings.EqualFold} {
-		var found []gen.Project
-		for _, p := range projects {
-			if same(p.Name, ref) {
-				found = append(found, p)
-			}
-		}
-		switch len(found) {
-		case 0:
-		case 1:
-			return found[0], nil
-		default:
-			return gen.Project{}, fmt.Errorf("%d projects are named %q: use the ID", len(found), ref)
-		}
-	}
-	return gen.Project{}, fmt.Errorf("no project named %q", ref)
+	return find(ctx, "project", ref, func(ctx context.Context) ([]gen.Project, error) {
+		return c.ListProjects(ctx, false)
+	}, projectKey)
 }
+
+func projectKey(p gen.Project) (uuid.UUID, string) { return p.Id, p.Name }
 
 // GetProject returns one project by its ID, archived or not.
 func (c *Client) GetProject(ctx context.Context, id uuid.UUID) (gen.Project, error) {
@@ -112,44 +82,16 @@ func (c *Client) LiftMergeHold(ctx context.Context, id uuid.UUID) (gen.Project, 
 }
 
 // FindAnyProject returns the project a person names by ID or by name, among
-// the active and the archived projects (one list: the API adds the archived
-// projects to the active ones when asked). The name is compared as it is first,
-// then without regard to case. It is an error when the name fits more than
-// one project.
+// the active and the archived projects. An ID is read directly, a name by the
+// rule of find.
 func (c *Client) FindAnyProject(ctx context.Context, ref string) (gen.Project, error) {
-	ref = strings.TrimSpace(ref)
-	if ref == "" {
-		return gen.Project{}, errors.New("the project is empty")
-	}
-	if id, err := uuid.Parse(ref); err == nil {
+	if id, err := uuid.Parse(strings.TrimSpace(ref)); err == nil {
 		return c.GetProject(ctx, id)
 	}
 	// The API answers archived=true with the archived projects next to the active ones.
-	projects, err := c.ListProjects(ctx, true)
-	if err != nil {
-		return gen.Project{}, err
-	}
-	return projectByName(projects, ref)
-}
-
-// projectByName picks the one project a name fits.
-func projectByName(projects []gen.Project, ref string) (gen.Project, error) {
-	for _, same := range []func(string, string) bool{func(a, b string) bool { return a == b }, strings.EqualFold} {
-		var found []gen.Project
-		for _, p := range projects {
-			if same(p.Name, ref) {
-				found = append(found, p)
-			}
-		}
-		switch len(found) {
-		case 0:
-		case 1:
-			return found[0], nil
-		default:
-			return gen.Project{}, fmt.Errorf("%d projects are named %q: use the ID", len(found), ref)
-		}
-	}
-	return gen.Project{}, fmt.Errorf("no project named %q", ref)
+	return find(ctx, "project", ref, func(ctx context.Context) ([]gen.Project, error) {
+		return c.ListProjects(ctx, true)
+	}, projectKey)
 }
 
 // ListWorkflows returns all workflows, following the cursor.
@@ -170,33 +112,5 @@ func (c *Client) ListWorkflows(ctx context.Context) ([]gen.Workflow, error) {
 			return out, nil
 		}
 		cursor = *page.NextCursor
-	}
-}
-
-// FindWorkflow returns the ID of the workflow a person names by ID or by
-// exact name. An ID passes through without a lookup. A name must match
-// exactly one workflow.
-func (c *Client) FindWorkflow(ctx context.Context, ref string) (uuid.UUID, error) {
-	ref = strings.TrimSpace(ref)
-	if id, err := uuid.Parse(ref); err == nil {
-		return id, nil
-	}
-	workflows, err := c.ListWorkflows(ctx)
-	if err != nil {
-		return uuid.Nil, err
-	}
-	var found []uuid.UUID
-	for _, w := range workflows {
-		if w.Name == ref {
-			found = append(found, w.Id)
-		}
-	}
-	switch len(found) {
-	case 0:
-		return uuid.Nil, fmt.Errorf("no workflow with the name %q", ref)
-	case 1:
-		return found[0], nil
-	default:
-		return uuid.Nil, fmt.Errorf("%d workflows have the name %q: use the ID", len(found), ref)
 	}
 }

@@ -258,6 +258,14 @@ func (a *app) usageReviewsCreateTask() *cobra.Command {
 			if project == "" {
 				return usagef("give --project")
 			}
+			var prio *gen.Priority
+			if priority != "" {
+				p, err := cli.ParsePriority(priority)
+				if err != nil {
+					return usageError{err}
+				}
+				prio = &p
+			}
 			c, err := a.client()
 			if err != nil {
 				return err
@@ -266,13 +274,9 @@ func (a *app) usageReviewsCreateTask() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			in := gen.UsageReviewTaskRequest{ProjectId: p.Id}
+			in := gen.UsageReviewTaskRequest{ProjectId: p.Id, Priority: prio}
 			if title != "" {
 				in.Title = &title
-			}
-			if priority != "" {
-				v := gen.Priority(priority)
-				in.Priority = &v
 			}
 			if backlog {
 				v := gen.UsageReviewTaskRequestState("backlog")

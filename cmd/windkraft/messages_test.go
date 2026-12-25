@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/cli"
 )
 
 var (
@@ -163,7 +164,7 @@ func TestSendRefusesWrongUse(t *testing.T) {
 	_, srv := messageFake(t, conversation{})
 	for name, args := range map[string][]string{
 		"empty text":   {"send", "  "},
-		"long text":    {"send", strings.Repeat("a", maxMessage+1)},
+		"long text":    {"send", strings.Repeat("a", cli.MaxMessage+1)},
 		"zero timeout": {"send", "--timeout", "0s", "a"},
 	} {
 		if r := run(t, envFor(srv), "", args...); r.code != exitUsage {

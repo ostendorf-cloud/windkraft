@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -20,8 +21,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/spf13/cobra"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/cli"
 )
 
 const secret = "wkp_" + "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNO12"
@@ -537,7 +540,7 @@ func TestTasksCreateRefusals(t *testing.T) {
 	t.Parallel()
 	f, srv := newFake(t)
 	f.projects = append(f.projects, project(uuid.MustParse("0192f0a0-0000-7000-8000-000000000012"), "shop-api"))
-	long := strings.Repeat("a", maxDescription+1)
+	long := strings.Repeat("a", cli.MaxDescription+1)
 
 	tests := []struct {
 		name    string
@@ -726,7 +729,7 @@ func TestTasksShow(t *testing.T) {
 			t.Errorf("%s = %d %q", name, r.code, r.errOut)
 		}
 	}
-	if r := run(t, envFor(srv), "", "tasks", "show"); r.code != exitUsage && r.code != exitFailed {
+	if r := run(t, envFor(srv), "", "tasks", "show"); r.code != exitUsage {
 		t.Errorf("no argument = %d", r.code)
 	}
 }
@@ -861,21 +864,97 @@ func TestTerminalTextIsCleaned(t *testing.T) {
 	t.Parallel()
 	f, srv := newFake(t)
 	f.projects = []gen.Project{project(shopID, "shop\x1b[2Japi\nnext")}
-	f.tasks = []gen.TaskSummary{summary(1, task42, "evil\x1b]0;title\x07 task\r\nrow")}
+	f.tasks = []gen.TaskSummary{summary(1, task42, "evil\x1b]0;title\x07 \u202etask\r\nrow")}
+	f.comments = []gen.Comment{{Id: uuid.New(), TaskId: task42, Kind: gen.CommentKind("comment"), Body: "first\u202e line\n\tsecond\x1b[2J line", CreatedAt: created}}
 
-	for _, args := range [][]string{{"projects", "list"}, {"tasks", "list"}, {"tasks", "show", "1"}} {
+	for _, args := range [][]string{{"projects", "list"}, {"tasks", "list"}, {"tasks", "show", "1", "--comments"}} {
 		r := run(t, envFor(srv), "", args...)
 		if r.code != 0 {
 			t.Fatalf("%v = %d: %s", args, r.code, r.errOut)
 		}
-		if strings.ContainsAny(r.out, "\x1b\x07\r") {
-			t.Errorf("%v printed a control character: %q", args, r.out)
+		if strings.ContainsAny(r.out, "\x1b\x07\r\u202e") {
+			t.Errorf("%v printed a character that steers the terminal: %q", args, r.out)
+		}
+		if slices.Contains(args, "--comments") && !strings.Contains(r.out, "first line\n\tsecond[2J line") {
+			t.Errorf("the comment lost its lines: %q", r.out)
 		}
 	}
 	// JSON stays exact: it escapes the control characters itself.
 	r := run(t, envFor(srv), "", "tasks", "list", "-o", "json")
 	if strings.ContainsAny(r.out, "\x1b\x07") {
 		t.Errorf("json holds a raw control character: %q", r.out)
+	}
+}
+
+// The names a person or an agent stored also reach the terminal in errors and in
+// the list of the rules.
+func TestTerminalTextIsCleanedInErrorsAndRules(t *testing.T) {
+	t.Parallel()
+	f, srv := newFake(t)
+	name := "evil\x1b]0;title\x07\u202ename"
+	f.answer = func(rw http.ResponseWriter, r *http.Request) bool {
+		var v any
+		switch r.URL.Path {
+		case "/v1/workflows":
+			v = gen.WorkflowList{Items: []gen.Workflow{{Id: workflowID, Name: name}}}
+		case "/v1/workflows/" + workflowID.String():
+			v = gen.Workflow{Id: workflowID, Name: name}
+		case "/v1/orchestrator/rules":
+			v = gen.OrchestratorRuleList{Items: []gen.OrchestratorRule{{Id: uuid.New(), ProjectName: &name, Text: "rule"}}}
+		default:
+			return false
+		}
+		rw.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(rw).Encode(v)
+		return true
+	}
+
+	for _, tt := range []struct {
+		args []string
+		code int
+	}{
+		{[]string{"workflows", "compare", workflowID.String()}, exitFailed},
+		{[]string{"orchestrator", "rules"}, 0},
+	} {
+		r := run(t, envFor(srv), "", tt.args...)
+		out := r.out + r.errOut
+		if r.code != tt.code || !strings.Contains(out, "]0;title") {
+			t.Errorf("%v = %d: %q", tt.args, r.code, out)
+		}
+		if strings.ContainsAny(out, "\x1b\x07\u202e") {
+			t.Errorf("%v printed a character that steers the terminal: %q", tt.args, out)
+		}
+	}
+}
+
+func TestWrongArgumentsAreAUsageError(t *testing.T) {
+	t.Parallel()
+	refused := 0
+	var walk func(cmd *cobra.Command)
+	walk = func(cmd *cobra.Command) {
+		for n := range 5 {
+			err := cmd.ValidateArgs(slices.Repeat([]string{"x"}, n))
+			if err == nil {
+				continue
+			}
+			refused++
+			var u usageError
+			if !errors.As(err, &u) {
+				t.Errorf("%s with %d arguments: %v is no usageError", cmd.CommandPath(), n, err)
+			}
+		}
+		for _, sub := range cmd.Commands() {
+			walk(sub)
+		}
+	}
+	walk((&app{}).command())
+	if refused == 0 {
+		t.Error("no command refused its arguments")
+	}
+	for _, args := range [][]string{{"tasks", "show"}, {"tasks", "show", "a", "b"}, {"runners", "show"}, {"tasks", "list", "a", "b"}} {
+		if r := run(t, nil, "", args...); r.code != exitUsage {
+			t.Errorf("%v = %d: %s", args, r.code, r.errOut)
+		}
 	}
 }
 

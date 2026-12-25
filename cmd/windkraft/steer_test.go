@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/cli"
 )
 
 var (
@@ -368,7 +369,7 @@ func TestTasksRespondRefusals(t *testing.T) {
 		{"answers file with select", []string{"42", "--approve", "--answers-file", file, "--select", "q1=x"}, "not both"},
 		{"two stdin flags", []string{"42", "--approve", "--comment-file", "-", "--answers-file", "-"}, "standard input"},
 		{"comment and comment file", []string{"42", "--approve", "--comment", "a", "--comment-file", file}, "not both"},
-		{"too long a comment", []string{"42", "--reject", "--comment", strings.Repeat("a", maxComment+1)}, "20000"},
+		{"too long a comment", []string{"42", "--reject", "--comment", strings.Repeat("a", cli.MaxComment+1)}, "20000"},
 		{"answers file is no array", []string{"42", "--approve", "--answers-file", bad}, "JSON array"},
 	}
 	for _, tt := range usage {
@@ -469,7 +470,7 @@ func TestTasksComment(t *testing.T) {
 	for name, args := range map[string][]string{
 		"empty":     {"--body", ""},
 		"blank":     {"--body", "  \n"},
-		"too long":  {"--body", strings.Repeat("a", maxComment+1)},
+		"too long":  {"--body", strings.Repeat("a", cli.MaxComment+1)},
 		"both":      {"--body", "a", "--body-file", file},
 		"none":      {},
 		"empty std": {"--body-file", "-"},
@@ -479,7 +480,7 @@ func TestTasksComment(t *testing.T) {
 			t.Errorf("%s = %d: %s", name, r.code, r.errOut)
 		}
 	}
-	if r := run(t, envFor(srv), "", "tasks", "comment", "42", "--body", strings.Repeat("ä", maxComment)); r.code != 0 {
+	if r := run(t, envFor(srv), "", "tasks", "comment", "42", "--body", strings.Repeat("ä", cli.MaxComment)); r.code != 0 {
 		t.Errorf("the longest comment = %d: %s", r.code, r.errOut)
 	}
 }
@@ -554,7 +555,7 @@ func TestTasksRebind(t *testing.T) {
 	validJSON(t, run(t, envFor(srv), "", "tasks", "rebind", "42", "--runner", "workstation", "-o", "json"))
 
 	// An unknown or an ambiguous name is an error, and nothing is rebound.
-	for name, want := range map[string]string{"nope": `no runner with the name "nope"`, "twin": `2 runners have the name "twin"`} {
+	for name, want := range map[string]string{"nope": `no runner named "nope"`, "twin": `2 runners are named "twin"`} {
 		r = run(t, envFor(srv), "", "tasks", "rebind", "42", "--runner", name)
 		if r.code != exitFailed || !strings.Contains(r.errOut, want) {
 			t.Errorf("%s: code = %d, stderr = %q", name, r.code, r.errOut)
@@ -833,7 +834,7 @@ func TestTasksUpdateRefusals(t *testing.T) {
 		{"empty description file", []string{"42", "--description-file", ""}, "--description-file is empty"},
 		{"empty title", []string{"42", "--title", "  "}, "--title is empty"},
 		{"bad priority", []string{"42", "--priority", "bogus"}, "use urgent, high, normal or low"},
-		{"description too long", []string{"42", "--description", strings.Repeat("a", maxDescription+1)}, "more than 100000"},
+		{"description too long", []string{"42", "--description", strings.Repeat("a", cli.MaxDescription+1)}, "more than 100000"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

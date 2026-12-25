@@ -16,9 +16,6 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/cli"
 )
 
-// maxTargetTasks is the most tasks one change of the target release takes.
-const maxTargetTasks = 200
-
 // releaseNote says how publishing assigns tasks.
 const releaseNote = "Tasks are assigned by the time they were finished, which stands for the merge time. It was not checked against the tag."
 
@@ -421,8 +418,8 @@ func (a *app) tasksTarget() *cobra.Command {
 			if cmd.Flags().Changed("release") == clearIt {
 				return usagef("use --release or --clear, exactly one of them")
 			}
-			if len(args) > maxTargetTasks {
-				return usagef("name at most %d tasks", maxTargetTasks)
+			if len(args) > cli.MaxTargetTasks {
+				return usagef("name at most %d tasks", cli.MaxTargetTasks)
 			}
 			var target *string
 			if !clearIt {

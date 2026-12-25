@@ -4,7 +4,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -89,41 +88,20 @@ func (c *Client) DetachProviderAccount(ctx context.Context, name string, runnerI
 	return c.do(ctx, http.MethodDelete, accountPath(name)+"/runners/"+runnerID.String(), nil, nil, nil)
 }
 
-// FindRunnerRecord returns the runner a person names by ID or by name. The name is compared as it is first, then
-// without regard to case. It is an error when the name fits more than one runner.
+// FindRunnerRecord returns the runner a person names by ID or by name, by the rule of find.
 func (c *Client) FindRunnerRecord(ctx context.Context, ref string) (gen.Runner, error) {
-	ref = strings.TrimSpace(ref)
-	if ref == "" {
-		return gen.Runner{}, errors.New("the runner is empty")
+	return find(ctx, "runner", ref, c.ListRunners, func(r gen.Runner) (uuid.UUID, string) { return r.Id, r.Name })
+}
+
+// RunnerID returns the ID of the runner a person names, by the rule of
+// FindRunnerRecord. An ID passes through without a lookup, so it also names a
+// runner that is deleted.
+func (c *Client) RunnerID(ctx context.Context, ref string) (uuid.UUID, error) {
+	if id, err := uuid.Parse(strings.TrimSpace(ref)); err == nil {
+		return id, nil
 	}
-	runners, err := c.ListRunners(ctx)
-	if err != nil {
-		return gen.Runner{}, err
-	}
-	if id, err := uuid.Parse(ref); err == nil {
-		for _, r := range runners {
-			if r.Id == id {
-				return r, nil
-			}
-		}
-		return gen.Runner{}, fmt.Errorf("no runner with the ID %s", ref)
-	}
-	for _, same := range []func(string, string) bool{func(a, b string) bool { return a == b }, strings.EqualFold} {
-		var found []gen.Runner
-		for _, r := range runners {
-			if same(r.Name, ref) {
-				found = append(found, r)
-			}
-		}
-		switch len(found) {
-		case 0:
-		case 1:
-			return found[0], nil
-		default:
-			return gen.Runner{}, fmt.Errorf("%d runners are named %q: use the ID", len(found), ref)
-		}
-	}
-	return gen.Runner{}, fmt.Errorf("no runner named %q", ref)
+	r, err := c.FindRunnerRecord(ctx, ref)
+	return r.Id, err
 }
 
 // AddedProviderAccount is the result of adding an account: the account as the server has it

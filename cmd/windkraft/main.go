@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"text/tabwriter"
 	"time"
+	"unicode"
 
 	"github.com/google/uuid"
 	"github.com/spf13/cobra"
@@ -37,13 +38,6 @@ var (
 const (
 	exitFailed = 1
 	exitUsage  = 2
-)
-
-const (
-	// maxDescription is the most characters the API takes as a description.
-	maxDescription = 100000
-	// maxComment is the most characters the API takes as a comment.
-	maxComment = 20000
 )
 
 func main() {
@@ -72,12 +66,12 @@ func execute(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 		var proposed *cli.ProposedError
 		if errors.As(err, &proposed) {
 			if err := a.proposed(proposed.Entry); err != nil {
-				_, _ = fmt.Fprintln(stderr, "error:", err)
+				_, _ = fmt.Fprintln(stderr, "error:", safeBlock(err.Error()))
 				return exitFailed
 			}
 			return 0
 		}
-		_, _ = fmt.Fprintln(stderr, "error:", err)
+		_, _ = fmt.Fprintln(stderr, "error:", safeBlock(err.Error()))
 		var u usageError
 		if errors.As(err, &u) || errors.Is(err, cli.ErrReasonRequired) || errors.Is(err, cli.ErrReasonInvalid) || strings.HasPrefix(err.Error(), "unknown command") {
 			return exitUsage
@@ -128,7 +122,23 @@ func (a *app) command() *cobra.Command {
 			_, _ = fmt.Fprintf(a.stdout, "windkraft %s (%s)\n", version, revision)
 		},
 	})
+	usageArgs(root)
 	return root
+}
+
+// usageArgs makes the error of every argument check in the tree a usageError.
+func usageArgs(cmd *cobra.Command) {
+	if check := cmd.Args; check != nil {
+		cmd.Args = func(cmd *cobra.Command, args []string) error {
+			if err := check(cmd, args); err != nil {
+				return usageError{err}
+			}
+			return nil
+		}
+	}
+	for _, sub := range cmd.Commands() {
+		usageArgs(sub)
+	}
 }
 
 func helpRun(cmd *cobra.Command, _ []string) error { return cmd.Help() }
@@ -181,17 +191,17 @@ func (a *app) tasksCreate() *cobra.Command {
 			}
 			var prio *gen.Priority
 			if priority != "" {
-				p, err := parsePriority(priority)
+				p, err := cli.ParsePriority(priority)
 				if err != nil {
-					return err
+					return usageError{err}
 				}
 				prio = &p
 			}
 			var level *gen.AskLevel
 			if askLevel != "" {
-				l, err := parseAskLevel(askLevel)
+				l, err := cli.ParseAskLevel(askLevel)
 				if err != nil {
-					return err
+					return usageError{err}
 				}
 				level = &l
 			}
@@ -223,7 +233,7 @@ func (a *app) tasksCreate() *cobra.Command {
 				in.Description = &text
 			}
 			if w := strings.TrimSpace(workflow); w != "" {
-				id, err := c.FindWorkflow(cmd.Context(), w)
+				id, err := c.WorkflowID(cmd.Context(), w)
 				if err != nil {
 					return err
 				}
@@ -338,32 +348,14 @@ func (a *app) descriptionText(description, file string) (string, error) {
 	text := description
 	if file != "" {
 		var err error
-		if text, err = a.readText(file, "description", maxDescription); err != nil {
+		if text, err = a.readText(file, "description", cli.MaxDescription); err != nil {
 			return "", err
 		}
 	}
-	if len([]rune(text)) > maxDescription {
-		return "", usagef("the description has more than %d characters", maxDescription)
+	if err := cli.CheckLength("description", text, cli.MaxDescription); err != nil {
+		return "", usageError{err}
 	}
 	return text, nil
-}
-
-func parsePriority(v string) (gen.Priority, error) {
-	switch p := gen.Priority(strings.ToLower(strings.TrimSpace(v))); p {
-	case gen.PriorityUrgent, gen.PriorityHigh, gen.PriorityNormal, gen.PriorityLow:
-		return p, nil
-	default:
-		return "", usagef("--priority is %q: use urgent, high, normal or low", v)
-	}
-}
-
-func parseAskLevel(v string) (gen.AskLevel, error) {
-	switch l := gen.AskLevel(strings.ToLower(strings.TrimSpace(v))); l {
-	case gen.Everything, gen.OwnerDecisions:
-		return l, nil
-	default:
-		return "", usagef("--ask-level is %q: use everything or owner_decisions", v)
-	}
 }
 
 // readText reads a text of at most limit characters from a file, or from the
@@ -445,9 +437,9 @@ func (a *app) tasksList() *cobra.Command {
 			}
 			filter := cli.TaskFilter{Search: search}
 			for _, s := range states {
-				state, err := parseState(s)
+				state, err := cli.ParseState(s)
 				if err != nil {
-					return err
+					return usageError{err}
 				}
 				filter.States = append(filter.States, state)
 			}
@@ -504,15 +496,6 @@ func (a *app) tasksList() *cobra.Command {
 	f.StringVar(&attention, "attention", "", "list inbox items for person, orchestrator or all")
 	f.Lookup("attention").NoOptDefVal = "all"
 	return cmd
-}
-
-func parseState(v string) (gen.TaskState, error) {
-	switch s := gen.TaskState(strings.ToLower(strings.TrimSpace(v))); s {
-	case gen.TaskStateBacklog, gen.TaskStateNew, gen.TaskStateActive, gen.TaskStateNeedsAttention, gen.TaskStateDone, gen.TaskStateCanceled:
-		return s, nil
-	default:
-		return "", usagef("--state is %q: use backlog, new, active, needs_attention, done or canceled", v)
-	}
 }
 
 // handoverLines are the rows of the handover record that have a value, as pairs
@@ -827,28 +810,31 @@ func (a *app) printComments(list []gen.Comment) {
 	}
 }
 
-// oneLine keeps a title or a name from breaking a table or the terminal: it
-// replaces every control character, a newline and an escape sequence included.
+// steers reports whether a character could drive the terminal or change the
+// order in which a text shows: a control character or a Unicode format
+// character such as U+202E.
+func steers(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) }
+
+// oneLine keeps a title or a name from breaking a table or the terminal: a
+// control character, a newline included, becomes a space, and a format
+// character goes.
 func oneLine(s string) string {
 	return strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) {
+		switch {
+		case unicode.IsControl(r):
 			return ' '
+		case steers(r):
+			return -1
 		}
 		return r
 	}, s)
 }
 
-// safeBlock keeps a text of several lines but drops the control characters
-// that could drive the terminal, an escape sequence above all. A tab and a
-// line break stay.
+// safeBlock keeps a text of several lines but drops the characters that steer
+// the terminal. A tab and a line break stay.
 func safeBlock(s string) string {
 	return strings.Map(func(r rune) rune {
-		switch {
-		case r == '\n' || r == '\t':
-			return r
-		case r == '\r':
-			return -1
-		case r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0):
+		if r != '\n' && r != '\t' && steers(r) {
 			return -1
 		}
 		return r

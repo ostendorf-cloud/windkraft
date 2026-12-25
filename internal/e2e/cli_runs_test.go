@@ -53,9 +53,9 @@ func TestATokenReadsAndStopsARun(t *testing.T) {
 	if p := sessions[0].Projects; len(p) != 1 || p[0].Id != w.project.Id || p[0].Name != w.project.Name {
 		t.Errorf("projects of the session = %+v", p)
 	}
-	runnerID, err := c.FindRunner(t.Context(), w.runner.Name)
+	runnerID, err := c.RunnerID(t.Context(), w.runner.Name)
 	if err != nil || runnerID != w.runner.Id {
-		t.Fatalf("FindRunner = %v, %v", runnerID, err)
+		t.Fatalf("RunnerID = %v, %v", runnerID, err)
 	}
 	session, got, err := c.FindRun(t.Context(), run)
 	if err != nil || got.Id != run || session.Id != sessions[0].Id || !windkraftcli.RunActive(got) {

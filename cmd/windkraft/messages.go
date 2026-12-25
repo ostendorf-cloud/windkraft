@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -17,9 +16,6 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/cli"
 )
-
-// maxMessage is the most characters the API takes as a message.
-const maxMessage = 100000
 
 // sendPoll is how often send asks whether the turn is over. A test lowers it.
 var sendPoll = 2 * time.Second
@@ -47,7 +43,7 @@ func (a *app) sendCommand() *cobra.Command {
 			text := args[0]
 			if text == "-" {
 				var err error
-				if text, err = a.readText("-", "message", maxMessage); err != nil {
+				if text, err = a.readText("-", "message", cli.MaxMessage); err != nil {
 					return err
 				}
 			}
@@ -55,8 +51,8 @@ func (a *app) sendCommand() *cobra.Command {
 			if text == "" {
 				return usagef("the message is empty")
 			}
-			if n := utf8.RuneCountInString(text); n > maxMessage {
-				return usagef("the message has %d characters: use at most %d", n, maxMessage)
+			if err := cli.CheckLength("message", text, cli.MaxMessage); err != nil {
+				return usageError{err}
 			}
 			if timeout <= 0 {
 				return usagef("--timeout is %s: use a positive duration", timeout)
@@ -99,7 +95,7 @@ func (a *app) sendCommand() *cobra.Command {
 func turnFailure(t gen.OrchestratorTurn) string {
 	for _, s := range []*string{t.FailureDetail, t.Comment} {
 		if s != nil && *s != "" {
-			return oneLine(printable(*s))
+			return oneLine(*s)
 		}
 	}
 	return "no reason is stored"
@@ -177,7 +173,7 @@ func stopped(ctx context.Context, c *cli.Client, m gen.OrchestratorMessage) erro
 	case o.DailyLimitReachedUntil != nil:
 		return fmt.Errorf("message %s is stored: the daily limit is reached until %s", m.Id, o.DailyLimitReachedUntil.UTC().Format(time.RFC3339))
 	case o.LastFailure != nil && o.LastFailure.At.After(m.CreatedAt):
-		return fmt.Errorf("message %s: the turn failed: %s", m.Id, oneLine(printable(o.LastFailure.Detail)))
+		return fmt.Errorf("message %s: the turn failed: %s", m.Id, oneLine(o.LastFailure.Detail))
 	}
 	return nil
 }
@@ -197,31 +193,20 @@ func repliesOf(ctx context.Context, c *cli.Client, turn uuid.UUID) ([]gen.Orches
 	return out, nil
 }
 
-// printable drops control characters, so text of an agent cannot steer the
-// terminal.
-func printable(s string) string {
-	return strings.Map(func(r rune) rune {
-		if r != '\n' && r != '\t' && (unicode.IsControl(r) || unicode.Is(unicode.Cf, r)) {
-			return -1
-		}
-		return r
-	}, s)
-}
-
 func (a *app) printTurn(res turnResult) {
 	_, _ = fmt.Fprintf(a.stdout, "message %s\n", res.Message.Id)
 	for _, act := range res.Message.Actions {
 		task := ""
 		if act.Task != nil {
-			task = fmt.Sprintf(" #%d %s", act.Task.Number, oneLine(printable(act.Task.Title)))
+			task = fmt.Sprintf(" #%d %s", act.Task.Number, oneLine(act.Task.Title))
 		}
 		_, _ = fmt.Fprintf(a.stdout, "%s: %s%s\n", act.State, act.Operation, task)
 		if act.Detail != nil {
-			_, _ = fmt.Fprintf(a.stdout, "  %s\n", oneLine(printable(*act.Detail)))
+			_, _ = fmt.Fprintf(a.stdout, "  %s\n", oneLine(*act.Detail))
 		}
 	}
 	for _, r := range res.Replies {
-		_, _ = fmt.Fprintf(a.stdout, "\n%s\n", printable(r.Body))
+		_, _ = fmt.Fprintf(a.stdout, "\n%s\n", safeBlock(r.Body))
 		for _, q := range r.Questions {
 			_, _ = fmt.Fprintf(a.stdout, "\nwaits for you in the web app: %s %q\n", q.Kind, q.Title)
 		}
@@ -266,7 +251,7 @@ func (a *app) messagesCommand() *cobra.Command {
 				if m.User != nil {
 					from = m.User.GithubLogin
 				}
-				_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", m.Id, from, oneLine(cli.WhatCameOf(m)), oneLine(shorten(printable(m.Body), 60)))
+				_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", m.Id, from, oneLine(cli.WhatCameOf(m)), oneLine(shorten(safeBlock(m.Body), 60)))
 			}
 			return w.Flush()
 		},

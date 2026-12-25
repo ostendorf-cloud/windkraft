@@ -38,7 +38,7 @@ func ParseCancelReason(s string) (*gen.CancelReason, error) {
 	if s == "" {
 		return nil, nil
 	}
-	reason := gen.CancelReason(strings.ReplaceAll(s, "-", "_"))
+	reason := gen.CancelReason(strings.ReplaceAll(word(s), "-", "_"))
 	if !reason.Valid() {
 		return nil, fmt.Errorf("the reason %q is not duplicate or not-wanted", s)
 	}

@@ -49,7 +49,7 @@ func (a *app) orchestratorWait() *cobra.Command {
 				switch {
 				case err != nil && cli.Temporary(err) && cmd.Context().Err() == nil:
 					if pause == 0 {
-						_, _ = fmt.Fprintln(a.stderr, "the server does not answer, trying again:", err)
+						_, _ = fmt.Fprintln(a.stderr, "the server does not answer, trying again:", safeBlock(err.Error()))
 						pause = waitPoll
 					} else {
 						pause = min(2*pause, waitBackoff)
@@ -60,7 +60,7 @@ func (a *app) orchestratorWait() *cobra.Command {
 					if a.output == "json" {
 						return a.json(d.Turn)
 					}
-					_, err := fmt.Fprintln(a.stdout, printable(d.Turn.Brief))
+					_, err := fmt.Fprintln(a.stdout, safeBlock(d.Turn.Brief))
 					return err
 				default:
 					first := wait == nil
@@ -100,7 +100,7 @@ func (a *app) orchestratorBrief() *cobra.Command {
 			if a.output == "json" {
 				return a.json(out)
 			}
-			_, err = fmt.Fprintln(a.stdout, printable(out.Brief))
+			_, err = fmt.Fprintln(a.stdout, safeBlock(out.Brief))
 			return err
 		},
 	}
@@ -174,7 +174,7 @@ func (a *app) orchestratorMessage() *cobra.Command {
 			}
 			_, _ = fmt.Fprintf(a.stdout, "message %s\n", m.Id)
 			for _, q := range m.Questions {
-				_, _ = fmt.Fprintf(a.stdout, "%s %s: %s\n", q.Kind, q.Id, oneLine(printable(q.Title)))
+				_, _ = fmt.Fprintf(a.stdout, "%s %s: %s\n", q.Kind, q.Id, oneLine(q.Title))
 			}
 			return nil
 		},

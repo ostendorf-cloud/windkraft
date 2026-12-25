@@ -4,10 +4,7 @@ package cli
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"net/http"
-	"strings"
 
 	"github.com/google/uuid"
 
@@ -21,41 +18,9 @@ func (c *Client) ListPriorityGroups(ctx context.Context) ([]gen.PriorityGroup, e
 	return out.Items, err
 }
 
-// FindPriorityGroup returns the group a person names by ID or by name. The name
-// is compared as it is first, then without regard to case.
+// FindPriorityGroup returns the group a person names by ID or by name, by the rule of find.
 func (c *Client) FindPriorityGroup(ctx context.Context, ref string) (gen.PriorityGroup, error) {
-	ref = strings.TrimSpace(ref)
-	if ref == "" {
-		return gen.PriorityGroup{}, errors.New("the priority group is empty")
-	}
-	groups, err := c.ListPriorityGroups(ctx)
-	if err != nil {
-		return gen.PriorityGroup{}, err
-	}
-	if id, err := uuid.Parse(ref); err == nil {
-		for _, g := range groups {
-			if g.Id == id {
-				return g, nil
-			}
-		}
-		return gen.PriorityGroup{}, fmt.Errorf("no priority group with the ID %s", ref)
-	}
-	for _, same := range []func(string, string) bool{func(a, b string) bool { return a == b }, strings.EqualFold} {
-		var found []gen.PriorityGroup
-		for _, g := range groups {
-			if same(g.Name, ref) {
-				found = append(found, g)
-			}
-		}
-		switch len(found) {
-		case 0:
-		case 1:
-			return found[0], nil
-		default:
-			return gen.PriorityGroup{}, fmt.Errorf("%d priority groups are named %q: use the ID", len(found), ref)
-		}
-	}
-	return gen.PriorityGroup{}, fmt.Errorf("no priority group named %q", ref)
+	return find(ctx, "priority group", ref, c.ListPriorityGroups, func(g gen.PriorityGroup) (uuid.UUID, string) { return g.Id, g.Name })
 }
 
 // CreatePriorityGroup adds a group behind the last one.

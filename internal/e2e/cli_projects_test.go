@@ -27,13 +27,13 @@ func TestATokenCreatesAndChangesAProject(t *testing.T) {
 	c := windkraftcli.NewClient(windkraftcli.Config{Server: "http://" + w.addr, Token: windkraftcli.Secret(secret)}, "e2e")
 	ctx := t.Context()
 
-	workflowID, err := c.FindWorkflow(ctx, workflow.DefaultWorkflowName)
+	workflowID, err := c.WorkflowID(ctx, workflow.DefaultWorkflowName)
 	if err != nil {
-		t.Fatalf("FindWorkflow: %v", err)
+		t.Fatalf("WorkflowID: %v", err)
 	}
-	runnerID, err := c.FindRunner(ctx, w.runner.Name)
+	runnerID, err := c.RunnerID(ctx, w.runner.Name)
 	if err != nil || runnerID != w.runner.Id {
-		t.Fatalf("FindRunner = %v, %v", runnerID, err)
+		t.Fatalf("RunnerID = %v, %v", runnerID, err)
 	}
 	branch := "trunk"
 	created, err := c.CreateProject(ctx, gen.ProjectCreate{

@@ -55,41 +55,9 @@ func (c *Client) GetHost(ctx context.Context, id uuid.UUID) (gen.Host, error) {
 	return out, err
 }
 
-// FindHost returns the host a person names by ID or by name. The name is compared as it is first, then
-// without regard to case. It is an error when the name fits no host or more than one.
+// FindHost returns the host a person names by ID or by name, by the rule of find.
 func (c *Client) FindHost(ctx context.Context, ref string) (gen.Host, error) {
-	ref = strings.TrimSpace(ref)
-	if ref == "" {
-		return gen.Host{}, errors.New("the host is empty")
-	}
-	hosts, err := c.ListHosts(ctx)
-	if err != nil {
-		return gen.Host{}, err
-	}
-	if id, err := uuid.Parse(ref); err == nil {
-		for _, h := range hosts {
-			if h.Id == id {
-				return h, nil
-			}
-		}
-		return gen.Host{}, fmt.Errorf("no host with the ID %s", ref)
-	}
-	for _, same := range []func(string, string) bool{func(a, b string) bool { return a == b }, strings.EqualFold} {
-		var found []gen.Host
-		for _, h := range hosts {
-			if same(h.Name, ref) {
-				found = append(found, h)
-			}
-		}
-		switch len(found) {
-		case 0:
-		case 1:
-			return found[0], nil
-		default:
-			return gen.Host{}, fmt.Errorf("%d hosts are named %q: use the ID", len(found), ref)
-		}
-	}
-	return gen.Host{}, fmt.Errorf("no host named %q", ref)
+	return find(ctx, "host", ref, c.ListHosts, func(h gen.Host) (uuid.UUID, string) { return h.Id, h.Name })
 }
 
 // CreateHost adds a host. CreateHostCommand then gives the command that adds its machine.

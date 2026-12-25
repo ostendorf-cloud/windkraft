@@ -107,6 +107,26 @@ func TestUsageReviewCommands(t *testing.T) {
 	if strings.TrimSpace(got) != `{"usage_review":{"run":{"provider":"claude"},"weekly":true}}` {
 		t.Errorf("the settings sent = %s", got)
 	}
+	// --priority is read as tasks create reads it.
+	create := []string{"usage-reviews", "create-task", id.String(), "1", "--project", "shop", "--priority"}
+	task := "POST /v1/usage/reviews/" + id.String() + "/findings/1/task"
+	if r := run(t, envFor(srv), "", append(create, "High")...); r.code != 0 {
+		t.Errorf("--priority High: exit %d: %s", r.code, r.errOut)
+	}
+	if got := sent(task); !strings.Contains(got, `"priority":"high"`) {
+		t.Errorf("the task sent = %s", got)
+	}
+	mu.Lock()
+	clear(bodies)
+	mu.Unlock()
+	if r := run(t, envFor(srv), "", append(create, "asap")...); r.code != exitUsage {
+		t.Errorf("--priority asap: exit %d: %s", r.code, r.errOut)
+	}
+	mu.Lock()
+	if len(bodies) != 0 {
+		t.Errorf("--priority asap made requests: %v", bodies)
+	}
+	mu.Unlock()
 	for _, args := range [][]string{
 		{"usage-reviews", "run", "--from", "2026-01-01T00:00:00Z"},
 		{"usage-reviews", "settings", "--weekly", "maybe"},
