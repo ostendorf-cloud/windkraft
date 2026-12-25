@@ -126,6 +126,7 @@ func (s *Server) usage(ctx context.Context, in usageIn) (any, error) {
 
 const usageSeriesDescription = "Sum the tokens and the cost of the runs that ended in a range of time in buckets, the last 24 hours in buckets of 1h without from, to and bucket. " +
 	"points has one entry per bucket, or with by one per bucket and group, in the order of time. A bucket without a run has no point, unless a pull request was merged in it. " +
+	"merged_changes is as in usage: the merged tasks with line counts, their added and removed lines and their tokens. A task counts in the bucket of its last merge, and a point has it without by or by project. " +
 	"limit cuts to the newest points; more counts the points that were cut, and totals always covers everything. The range is at most 31 days and 1000 buckets. " +
 	"An absent number is zero or does not apply. cost_usd is an estimate at list price, and it is incomplete when costed_requests is below requests or absent. " +
 	estimatedDescription +
@@ -155,18 +156,21 @@ type usagePoint struct {
 	Key   *string `json:"key,omitempty"`
 	Label *string `json:"label,omitempty"`
 	usageSums
-	MergedPullRequests int64 `json:"merged_pull_requests,omitempty"`
+	MergedPullRequests int64                   `json:"merged_pull_requests,omitempty"`
+	MergedChanges      *gen.UsageMergedChanges `json:"merged_changes,omitempty"`
 }
 
 type usageSeriesOut struct {
-	From               string       `json:"from"`
-	To                 string       `json:"to"`
-	Bucket             string       `json:"bucket"`
-	By                 string       `json:"by,omitempty"`
-	Totals             usageSums    `json:"totals"`
-	MergedPullRequests int64        `json:"merged_pull_requests"`
-	Points             []usagePoint `json:"points"`
-	More               int          `json:"more,omitempty"`
+	From               string    `json:"from"`
+	To                 string    `json:"to"`
+	Bucket             string    `json:"bucket"`
+	By                 string    `json:"by,omitempty"`
+	Totals             usageSums `json:"totals"`
+	MergedPullRequests int64     `json:"merged_pull_requests"`
+	// MergedChanges is absent without a merged task with line counts.
+	MergedChanges *gen.UsageMergedChanges `json:"merged_changes,omitempty"`
+	Points        []usagePoint            `json:"points"`
+	More          int                     `json:"more,omitempty"`
 }
 
 func (s *Server) usageSeries(ctx context.Context, in usageSeriesIn) (any, error) {
@@ -185,7 +189,7 @@ func (s *Server) usageSeries(ctx context.Context, in usageSeriesIn) (any, error)
 	}
 	out := usageSeriesOut{
 		From: r.From.UTC().Format(time.RFC3339), To: r.To.UTC().Format(time.RFC3339), Bucket: string(r.Bucket), By: in.By,
-		Totals: sumsOf(r.Totals), MergedPullRequests: r.MergedPullRequests, Points: []usagePoint{},
+		Totals: sumsOf(r.Totals), MergedPullRequests: r.MergedPullRequests, MergedChanges: changesOf(&r.MergedChanges), Points: []usagePoint{},
 	}
 	points := r.Points
 	if len(points) > limit {
@@ -206,6 +210,7 @@ func (s *Server) usageSeries(ctx context.Context, in usageSeriesIn) (any, error)
 		if p.MergedPullRequests != nil {
 			point.MergedPullRequests = *p.MergedPullRequests
 		}
+		point.MergedChanges = changesOf(p.MergedChanges)
 		out.Points = append(out.Points, point)
 	}
 	return out, nil

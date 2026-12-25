@@ -123,6 +123,7 @@ func (a *app) usageSeries(ctx context.Context, query cli.UsageSeriesQuery) error
 		return err
 	}
 	a.mergedPullRequests(series.MergedPullRequests)
+	a.mergedChanges(series.MergedChanges, series.MergedPullRequests)
 	a.costNotes(series.Totals)
 	return nil
 }
