@@ -9,8 +9,10 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
@@ -39,9 +41,13 @@ func (r *Runner) fetchFiles(ctx context.Context, log *slog.Logger, f *wire.Start
 	if err := os.MkdirAll(folder, 0o700); err != nil {
 		return fmt.Errorf("create the folder of the files: %w", err)
 	}
+	base, err := downloadBase(r.o.ServerURL)
+	if err != nil {
+		return err
+	}
 	for _, file := range f.Files {
 		// The frame was validated: the name is made of the ID and a known type.
-		address := r.o.ServerURL + "/v1/runner/runs/" + f.RunID.String() + "/files/" + file.ID.String()
+		address := base + "/v1/runner/runs/" + f.RunID.String() + "/files/" + file.ID.String()
 		content, err := r.downloadFile(ctx, address, file.Size)
 		if errors.Is(err, errFileGone) {
 			log.Warn("a file of the turn is gone", "file_id", file.ID)
@@ -55,6 +61,22 @@ func (r *Runner) fetchFiles(ctx context.Context, log *slog.Logger, f *wire.Start
 		}
 	}
 	return nil
+}
+
+// downloadBase is the server URL for a download. A runner also takes the schemes
+// of its connection, ws and wss, which an HTTP client does not.
+func downloadBase(server string) (string, error) {
+	u, err := url.Parse(server)
+	if err != nil {
+		return "", fmt.Errorf("parse the server URL: %w", err)
+	}
+	switch u.Scheme {
+	case "wss":
+		u.Scheme = "https"
+	case "ws":
+		u.Scheme = "http"
+	}
+	return strings.TrimRight(u.String(), "/"), nil
 }
 
 func (r *Runner) downloadFile(ctx context.Context, address string, size int64) ([]byte, error) {

@@ -86,6 +86,28 @@ func TestFetchFiles(t *testing.T) {
 	})
 }
 
+func TestFetchFilesWithTheSchemeOfTheConnection(t *testing.T) {
+	t.Parallel()
+	id := uuid.New()
+	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("boom")) })
+	plain := httptest.NewServer(ok)
+	t.Cleanup(plain.Close)
+	for name, address := range map[string]string{
+		"ws":               "ws" + strings.TrimPrefix(plain.URL, "http"),
+		"a trailing slash": plain.URL + "/",
+	} {
+		r := &Runner{o: Options{ServerURL: address, Token: "secret", FileRetry: time.Millisecond}}
+		start := &wire.Start{RunID: uuid.New(), Files: []wire.File{{ID: id, MediaType: wire.MediaText, Size: 4}}}
+		if err := r.fetchFiles(t.Context(), slog.New(slog.DiscardHandler), start, t.TempDir()); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// No certificate of a test server is trusted, so wss is checked on the address.
+	if got, err := downloadBase("wss://api.example.com/"); err != nil || got != "https://api.example.com" {
+		t.Errorf("wss: %s, %v", got, err)
+	}
+}
+
 func TestAStartRefusesFilesItCannotPlace(t *testing.T) {
 	t.Parallel()
 	good := wire.File{ID: uuid.New(), MediaType: wire.MediaPNG, Size: 1}
