@@ -411,13 +411,14 @@ func TestRunsShowNamesAnEstimatedCost(t *testing.T) {
 			t.Parallel()
 			session := func() gen.Session {
 				s := fakeSession()
-				s.Runs[1].Usage = &gen.RunUsage{Requests: 1, CostedRequests: 1, EstimatedRequests: estimated, CostUsd: 0.5, Models: []string{"gpt-6-sol"}, Approximate: true}
+				share := 0.25
+				s.Runs[1].Usage = &gen.RunUsage{Requests: 1, CostedRequests: 1, EstimatedRequests: estimated, CostUsd: 0.5, CacheShare: &share, Models: []string{"gpt-6-sol"}, Approximate: true}
 				return s
 			}
 			f, srv := newFake(t)
 			f.answer = (&runsAPI{session: session}).answer
 			res := run(t, envFor(srv), "", "runs", "show", runID.String())
-			if res.code != 0 || !strings.Contains(res.out, "about $0.50") || strings.Contains(res.out, "about $0.50, estimated by windkraft") != (estimated > 0) {
+			if res.code != 0 || !strings.Contains(res.out, "(25.0% of the input from the cache), about $0.50") || strings.Contains(res.out, "about $0.50, estimated by windkraft") != (estimated > 0) {
 				t.Errorf("%d:\n%s%s", res.code, res.out, res.errOut)
 			}
 		})

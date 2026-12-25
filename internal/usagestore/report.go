@@ -3,6 +3,7 @@
 package usagestore
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -70,6 +71,14 @@ type Sums struct {
 	CacheReadTokens     int64
 	CacheCreationTokens int64
 	CostMicros          int64
+	// SplitRequests are the requests whose cost is split by kind of token. The
+	// five amounts after it are those of these requests.
+	SplitRequests        int64
+	InputCostMicros      int64
+	OutputCostMicros     int64
+	CacheReadCostMicros  int64
+	CacheWriteCostMicros int64
+	CacheSavedMicros     int64
 	// RunSeconds is the time between start and end of the runs that started.
 	RunSeconds float64
 }
@@ -84,7 +93,82 @@ func (s *Sums) add(o Sums) {
 	s.CacheReadTokens += o.CacheReadTokens
 	s.CacheCreationTokens += o.CacheCreationTokens
 	s.CostMicros += o.CostMicros
+	s.SplitRequests += o.SplitRequests
+	s.InputCostMicros += o.InputCostMicros
+	s.OutputCostMicros += o.OutputCostMicros
+	s.CacheReadCostMicros += o.CacheReadCostMicros
+	s.CacheWriteCostMicros += o.CacheWriteCostMicros
+	s.CacheSavedMicros += o.CacheSavedMicros
 	s.RunSeconds += o.RunSeconds
+}
+
+// CacheShare is the share of the input that came from the cache, 0 to 1. ok is
+// false without a token of input.
+func (s Sums) CacheShare() (share float64, ok bool) {
+	return CacheShare(s.InputTokens, s.CacheReadTokens, s.CacheCreationTokens)
+}
+
+// CacheShare is the tokens read from the cache / (input + read + written).
+// Output is not in it. ok is false without such tokens.
+func CacheShare(input, cacheRead, cacheWrite int64) (share float64, ok bool) {
+	all := float64(input) + float64(cacheRead) + float64(cacheWrite)
+	if all <= 0 {
+		return 0, false
+	}
+	return float64(cacheRead) / all, true
+}
+
+// HasSplit reports whether the cost of a request of the sums is split.
+func (s Sums) HasSplit() bool { return s.SplitRequests > 0 }
+
+// GroupSums are the sums of one key over the whole range of a report.
+type GroupSums struct {
+	Key, Label, Family string
+	// Merged and Changes are as at Row, added up over the range.
+	Merged  *int64
+	Changes *Changes
+	Sums
+}
+
+// tokens are all tokens of the sums, of every kind.
+func (s Sums) tokens() int64 {
+	return s.InputTokens + s.OutputTokens + s.CacheReadTokens + s.CacheCreationTokens
+}
+
+// groupsOf adds the sums of each key up over rows in the order of time, most
+// tokens first, then by key. The newest label of a key counts.
+func groupsOf(rows []GroupSums) []GroupSums {
+	out := []GroupSums{}
+	at := map[string]int{}
+	for _, r := range rows {
+		i, ok := at[r.Key]
+		if !ok {
+			i = len(out)
+			at[r.Key] = i
+			out = append(out, GroupSums{Key: r.Key})
+		}
+		g := &out[i]
+		g.Label = r.Label
+		g.Family = cmp.Or(r.Family, g.Family)
+		if r.Merged != nil {
+			n := *r.Merged
+			if g.Merged != nil {
+				n += *g.Merged
+			}
+			g.Merged = &n
+		}
+		if r.Changes != nil {
+			if g.Changes == nil {
+				g.Changes = new(Changes)
+			}
+			g.Changes.add(*r.Changes)
+		}
+		g.add(r.Sums)
+	}
+	slices.SortFunc(out, func(a, b GroupSums) int {
+		return cmp.Or(cmp.Compare(b.tokens(), a.tokens()), cmp.Compare(a.Key, b.Key))
+	})
+	return out
 }
 
 // Row is the usage of one UTC day, and of one key when the report is grouped.
@@ -167,6 +251,8 @@ type Report struct {
 	// Changes are the changes of the merged tasks of the range, after the
 	// filters. A task counts once, so the rows add up to them.
 	Changes Changes
+	// Groups are the sums of each key, empty without a group.
+	Groups []GroupSums
 }
 
 // Report sums the usage of the runs that ended in [from, to) by UTC day, alone
@@ -197,12 +283,7 @@ func (s *Store) Report(ctx context.Context, from, to time.Time, group Group, f F
 	for _, r := range rows {
 		row := Row{
 			Day: r.Day.Time.UTC(), Key: r.Key, Label: r.Label, Family: familyOf(group, r.Key, r.AccountFamily),
-			Sums: Sums{
-				Runs: r.Runs, Requests: r.Requests, CostedRequests: r.CostedRequests, EstimatedRequests: r.EstimatedRequests,
-				InputTokens: r.InputTokens, OutputTokens: r.OutputTokens,
-				CacheReadTokens: r.CacheReadTokens, CacheCreationTokens: r.CacheCreationTokens,
-				CostMicros: r.CostMicros, RunSeconds: r.RunSeconds,
-			},
+			Sums: sumsOfReportRow(r),
 		}
 		out.Rows = append(out.Rows, row)
 		out.Totals.add(row.Sums)
@@ -249,6 +330,13 @@ func (s *Store) Report(ctx context.Context, from, to time.Time, group Group, f F
 	if err != nil {
 		return Report{}, err
 	}
+	if group != GroupNone {
+		rows := make([]GroupSums, len(out.Rows))
+		for i, r := range out.Rows {
+			rows[i] = GroupSums{Key: r.Key, Label: r.Label, Family: r.Family, Merged: r.Merged, Changes: r.Changes, Sums: r.Sums}
+		}
+		out.Groups = groupsOf(rows)
+	}
 	return out, nil
 }
 
@@ -293,6 +381,53 @@ func (s *Store) mergedTotal(ctx context.Context, from, to time.Time, f Filter) (
 		return 0, fmt.Errorf("count the merged pull requests: %w", err)
 	}
 	return n, nil
+}
+
+// RangeNumbers are the numbers that only a whole range without a group has.
+type RangeNumbers struct {
+	// PreviousFrom and PreviousTo are the range of the same length directly
+	// before the range, and Previous its sums with the same filters.
+	PreviousFrom, PreviousTo time.Time
+	Previous                 Sums
+	// FailedRuns are the runs that did not succeed or are a later run of the
+	// same step of a task, each once, and FailedCostMicros their cost.
+	FailedRuns, FailedCostMicros int64
+}
+
+// RangeNumbers reads the period before [from, to) and the failed or repeated
+// runs of the range.
+func (s *Store) RangeNumbers(ctx context.Context, from, to time.Time, f Filter) (RangeNumbers, error) {
+	from, to = from.UTC(), to.UTC()
+	out := RangeNumbers{PreviousFrom: from.Add(-to.Sub(from)), PreviousTo: from}
+	rows, err := s.q.UsageReport(ctx, sqlcgen.UsageReportParams{
+		RangeStart: out.PreviousFrom, RangeEnd: out.PreviousTo, ProjectID: f.ProjectID, Account: f.Account,
+	})
+	if err != nil {
+		return RangeNumbers{}, fmt.Errorf("sum the usage of the period before: %w", err)
+	}
+	for _, r := range rows {
+		out.Previous.add(sumsOfReportRow(r))
+	}
+	failed, err := s.q.FailedOrRepeatedRuns(ctx, sqlcgen.FailedOrRepeatedRunsParams{
+		RangeStart: from, RangeEnd: to, ProjectID: f.ProjectID, Account: f.Account,
+	})
+	if err != nil {
+		return RangeNumbers{}, fmt.Errorf("sum the failed or repeated runs: %w", err)
+	}
+	out.FailedRuns, out.FailedCostMicros = failed.Runs, failed.CostMicros
+	return out, nil
+}
+
+func sumsOfReportRow(r sqlcgen.UsageReportRow) Sums {
+	return Sums{
+		Runs: r.Runs, Requests: r.Requests, CostedRequests: r.CostedRequests, EstimatedRequests: r.EstimatedRequests,
+		InputTokens: r.InputTokens, OutputTokens: r.OutputTokens,
+		CacheReadTokens: r.CacheReadTokens, CacheCreationTokens: r.CacheCreationTokens,
+		CostMicros: r.CostMicros, RunSeconds: r.RunSeconds,
+		SplitRequests: r.SplitRequests, InputCostMicros: r.InputCostMicros, OutputCostMicros: r.OutputCostMicros,
+		CacheReadCostMicros: r.CacheReadCostMicros, CacheWriteCostMicros: r.CacheWriteCostMicros,
+		CacheSavedMicros: r.CacheSavedMicros,
+	}
 }
 
 // accountPattern is the form of an account name, the same as the check at provider accounts.

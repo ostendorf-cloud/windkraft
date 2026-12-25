@@ -36,15 +36,25 @@ export function useUsageSection(
     if (kind === 'report' && report.data.value) return entriesOfReport(report.data.value)
     return []
   })
-  const totals = computed(() => {
-    const data = toValue(range)?.kind === 'report' ? report.data.value : series.data.value
-    return data
-      ? { sums: data.totals, merged: data.merged_pull_requests, changes: data.merged_changes }
-      : null
-  })
+  const data = computed(() => (toValue(range)?.kind === 'report' ? report.data.value : series.data.value))
+  const totals = computed(() =>
+    data.value
+      ? {
+          sums: data.value.totals,
+          merged: data.value.merged_pull_requests,
+          changes: data.value.merged_changes,
+        }
+      : null,
+  )
   return {
     entries,
     totals,
+    /** The sums of each key of the split, as the server adds them up. */
+    groups: computed(() => data.value?.groups ?? []),
+    /** These three come only without a split. */
+    previous: computed(() => data.value?.previous ?? null),
+    averages: computed(() => data.value?.averages ?? null),
+    failedOrRepeated: computed(() => data.value?.failed_or_repeated ?? null),
     status: computed(() => active.value.status.value),
     error: computed(() => active.value.error.value),
     hasData: computed(() => totals.value !== null),

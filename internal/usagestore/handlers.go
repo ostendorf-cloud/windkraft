@@ -41,13 +41,77 @@ func usd(micros int64) float64 { return float64(micros) / 1e6 }
 
 func toMicros(v float64) int64 { return int64(math.Round(v * 1e6)) }
 
-// ToSums converts sums to the form of the API.
+// ToSums converts sums to the form of the API. Every row, point, group and
+// total of the API is built by it.
 func ToSums(s Sums) gen.UsageSums {
-	return gen.UsageSums{
+	out := gen.UsageSums{
 		Runs: s.Runs, Requests: s.Requests, CostedRequests: s.CostedRequests, EstimatedRequests: s.EstimatedRequests,
 		InputTokens: s.InputTokens, OutputTokens: s.OutputTokens,
 		CacheReadTokens: s.CacheReadTokens, CacheCreationTokens: s.CacheCreationTokens,
-		CostUsd: usd(s.CostMicros), RunSeconds: s.RunSeconds,
+		CostUsd: usd(s.CostMicros), RunSeconds: s.RunSeconds, SplitRequests: s.SplitRequests,
+	}
+	if share, ok := s.CacheShare(); ok {
+		out.CacheShare = &share
+	}
+	if s.HasSplit() {
+		part := func(micros int64) gen.UsageCostPart {
+			return gen.UsageCostPart{CostUsd: usd(micros), Share: shareOf(micros, s.CostMicros)}
+		}
+		rest := max(s.CostMicros-s.InputCostMicros-s.OutputCostMicros-s.CacheReadCostMicros-s.CacheWriteCostMicros, 0)
+		out.CostByKind = &gen.UsageCostByKind{
+			Input: part(s.InputCostMicros), Output: part(s.OutputCostMicros),
+			CacheRead: part(s.CacheReadCostMicros), CacheWrite: part(s.CacheWriteCostMicros), NotSplit: part(rest),
+		}
+		saved := usd(s.CacheSavedMicros)
+		out.CacheSavedUsd = &saved
+	}
+	return out
+}
+
+// shareOf is part of whole, or nil when the whole is nothing.
+func shareOf(part, whole int64) *float64 {
+	if whole <= 0 {
+		return nil
+	}
+	v := float64(part) / float64(whole)
+	return &v
+}
+
+// per is sum divided by n, or nil when there is nothing to divide by.
+func per(sum float64, n int64) *float64 {
+	if n <= 0 {
+		return nil
+	}
+	v := sum / float64(n)
+	return &v
+}
+
+func toGroups(groups []GroupSums) []gen.UsageGroup {
+	out := make([]gen.UsageGroup, 0, len(groups))
+	for _, g := range groups {
+		s := ToSums(g.Sums)
+		out = append(out, gen.UsageGroup{
+			Runs: s.Runs, Requests: s.Requests, CostedRequests: s.CostedRequests, EstimatedRequests: s.EstimatedRequests,
+			InputTokens: s.InputTokens, OutputTokens: s.OutputTokens, CacheReadTokens: s.CacheReadTokens,
+			CacheCreationTokens: s.CacheCreationTokens, CostUsd: s.CostUsd, RunSeconds: s.RunSeconds,
+			CacheShare: s.CacheShare, SplitRequests: s.SplitRequests, CostByKind: s.CostByKind, CacheSavedUsd: s.CacheSavedUsd,
+			Key: g.Key, Label: g.Label, Family: familyPtr(g.Family), MergedPullRequests: g.Merged, MergedChanges: changesPtr(g.Changes),
+		})
+	}
+	return out
+}
+
+func toAverages(totals Sums, merged int64) *gen.UsageAverages {
+	tokens, cost := float64(totals.tokens()), usd(totals.CostMicros)
+	return &gen.UsageAverages{
+		TokensPerRun: per(tokens, totals.Runs), CostUsdPerRun: per(cost, totals.Runs),
+		TokensPerMergedPullRequest: per(tokens, merged), CostUsdPerMergedPullRequest: per(cost, merged),
+	}
+}
+
+func toFailed(n RangeNumbers, totals Sums) *gen.UsageFailedRuns {
+	return &gen.UsageFailedRuns{
+		Runs: n.FailedRuns, CostUsd: usd(n.FailedCostMicros), CostShare: shareOf(n.FailedCostMicros, totals.CostMicros),
 	}
 }
 
@@ -175,18 +239,31 @@ func (h *Handlers) GetUsage(ctx context.Context, req gen.GetUsageRequestObject) 
 	out := gen.UsageReport{
 		From: openapi_types.Date{Time: first}, To: openapi_types.Date{Time: last},
 		Approximate: true, Rows: make([]gen.UsageReportRow, 0, len(rep.Rows)), Totals: ToSums(rep.Totals),
-		MergedPullRequests: rep.Merged, MergedChanges: toChanges(rep.Changes),
+		MergedPullRequests: rep.Merged, MergedChanges: toChanges(rep.Changes), Groups: toGroups(rep.Groups),
+	}
+	if group == GroupNone {
+		n, err := h.store.RangeNumbers(ctx, rep.From, rep.To, f)
+		if err != nil {
+			return nil, err
+		}
+		out.Previous = &gen.UsagePreviousDays{
+			From: openapi_types.Date{Time: n.PreviousFrom}, To: openapi_types.Date{Time: n.PreviousTo.AddDate(0, 0, -1)},
+			Totals: ToSums(n.Previous),
+		}
+		out.Averages, out.FailedOrRepeated = toAverages(rep.Totals, rep.Merged), toFailed(n, rep.Totals)
 	}
 	if group != GroupNone {
 		g := gen.UsageGroupBy(group)
 		out.GroupBy = &g
 	}
 	for _, r := range rep.Rows {
+		sums := ToSums(r.Sums)
 		row := gen.UsageReportRow{
-			Day: openapi_types.Date{Time: r.Day}, Runs: r.Runs, Requests: r.Requests,
-			CostedRequests: r.CostedRequests, EstimatedRequests: r.EstimatedRequests, InputTokens: r.InputTokens, OutputTokens: r.OutputTokens,
-			CacheReadTokens: r.CacheReadTokens, CacheCreationTokens: r.CacheCreationTokens,
-			CostUsd: usd(r.CostMicros), RunSeconds: r.RunSeconds,
+			Day: openapi_types.Date{Time: r.Day}, Runs: sums.Runs, Requests: sums.Requests,
+			CostedRequests: sums.CostedRequests, EstimatedRequests: sums.EstimatedRequests, InputTokens: sums.InputTokens, OutputTokens: sums.OutputTokens,
+			CacheReadTokens: sums.CacheReadTokens, CacheCreationTokens: sums.CacheCreationTokens,
+			CostUsd: sums.CostUsd, RunSeconds: sums.RunSeconds, CacheShare: sums.CacheShare,
+			SplitRequests: sums.SplitRequests, CostByKind: sums.CostByKind, CacheSavedUsd: sums.CacheSavedUsd,
 			Family: familyPtr(r.Family), MergedPullRequests: r.Merged, MergedChanges: changesPtr(r.Changes),
 		}
 		if group != GroupNone {
@@ -234,7 +311,15 @@ func (h *Handlers) GetUsageSeries(ctx context.Context, req gen.GetUsageSeriesReq
 	out := gen.UsageSeries{
 		From: ser.From, To: ser.To, Bucket: gen.UsageSeriesBucket(bucket),
 		Points: make([]gen.UsageSeriesPoint, 0, len(ser.Points)), Totals: ToSums(ser.Totals),
-		MergedPullRequests: ser.Merged, MergedChanges: toChanges(ser.Changes),
+		MergedPullRequests: ser.Merged, MergedChanges: toChanges(ser.Changes), Groups: toGroups(ser.Groups),
+	}
+	if group == GroupNone {
+		n, err := h.store.RangeNumbers(ctx, ser.From, ser.To, f)
+		if err != nil {
+			return nil, err
+		}
+		out.Previous = &gen.UsagePreviousRange{From: n.PreviousFrom, To: n.PreviousTo, Totals: ToSums(n.Previous)}
+		out.Averages, out.FailedOrRepeated = toAverages(ser.Totals, ser.Merged), toFailed(n, ser.Totals)
 	}
 	if group != GroupNone {
 		g := gen.UsageGroupBy(group)
@@ -246,6 +331,7 @@ func (h *Handlers) GetUsageSeries(ctx context.Context, req gen.GetUsageSeriesReq
 			Start: p.Start, Runs: sums.Runs, Requests: sums.Requests, CostedRequests: sums.CostedRequests, EstimatedRequests: sums.EstimatedRequests,
 			InputTokens: sums.InputTokens, OutputTokens: sums.OutputTokens, CacheReadTokens: sums.CacheReadTokens,
 			CacheCreationTokens: sums.CacheCreationTokens, CostUsd: sums.CostUsd, RunSeconds: sums.RunSeconds,
+			CacheShare: sums.CacheShare, SplitRequests: sums.SplitRequests, CostByKind: sums.CostByKind, CacheSavedUsd: sums.CacheSavedUsd,
 			Family: familyPtr(p.Family), MergedPullRequests: p.Merged, MergedChanges: changesPtr(p.Changes),
 		}
 		if group != GroupNone {

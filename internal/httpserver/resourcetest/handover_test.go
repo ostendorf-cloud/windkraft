@@ -4,6 +4,7 @@ package resourcetest
 
 import (
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -74,7 +75,7 @@ func TestTheHandoverNamesTheLastFinishedRun(t *testing.T) {
 		t.Errorf("pushed commit = %v", h.PushedCommit)
 	}
 	usage := decode[gen.TaskUsage](t, e.do(http.MethodGet, "/tasks/"+task.Id.String()+"/usage", nil), http.StatusOK)
-	if h.Usage == nil || *h.Usage != usage.Total || h.Usage.CostUsd != 1.5 {
+	if h.Usage == nil || !reflect.DeepEqual(*h.Usage, usage.Total) || h.Usage.CostUsd != 1.5 {
 		t.Errorf("usage = %+v, want %+v", h.Usage, usage.Total)
 	}
 	if h.Rules == nil || h.Rules.WorkflowId == nil || *h.Rules.WorkflowId != got.WorkflowId || h.Rules.WorkflowRevision == nil ||
@@ -98,7 +99,7 @@ func TestTheHandoverNamesTheLastFinishedRun(t *testing.T) {
 		t.Errorf("after a failed run: step %+v, rules %+v", after.LastStep, after.Rules)
 	}
 	usage = decode[gen.TaskUsage](t, e.do(http.MethodGet, "/tasks/"+task.Id.String()+"/usage", nil), http.StatusOK)
-	if after.Usage == nil || *after.Usage != usage.Total || usage.Total.Runs != 3 {
+	if after.Usage == nil || !reflect.DeepEqual(*after.Usage, usage.Total) || usage.Total.Runs != 3 {
 		t.Errorf("usage with the opinion run = %+v, want %+v", after.Usage, usage.Total)
 	}
 }

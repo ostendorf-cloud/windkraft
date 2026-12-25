@@ -128,7 +128,7 @@
   "usage": {
     "eyebrow": "Verbrauch",
     "title": "Sieh, was deine Agenten verbrauchen und was sie aufhält",
-    "intro": "Die Seite Verbrauch summiert Tokens und geschätzte Kosten je Modell, Projekt, Konto und Schritt, für die letzten 24 Stunden, bis zu 90 Tage oder einen Zeitraum deiner Wahl.",
+    "intro": "Die Seite Verbrauch summiert Tokens und geschätzte Kosten je Modell, Projekt, Konto und Schritt, für die letzten 24 Stunden, bis zu 90 Tage oder einen Zeitraum deiner Wahl. Sie zeigt den Anteil aus dem Cache, was der Cache spart und die Kosten nach Art der Tokens.",
     "windowTitle": "Verbrauch",
     "pictureAlt": "Die Seite Verbrauch der windkraft-Web-App mit den Tokens und den geschätzten Kosten aller Sitzungen, einer Zeile je Modell und einem Diagramm der Tokens über die Zeit.",
     "costTitle": "Die Kosten sind eine Schätzung",

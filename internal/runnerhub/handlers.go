@@ -20,6 +20,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/page"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
+	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
 )
 
 // RunStopper stops a run on behalf of a person. The engine implements it:
@@ -137,11 +138,15 @@ func runUsage(r sqlcgen.Run) *gen.RunUsage {
 	if models == nil {
 		models = []string{}
 	}
+	var cacheShare *float64
+	if share, ok := usagestore.CacheShare(n(r.UsageInputTokens), n(r.UsageCacheReadTokens), n(r.UsageCacheCreationTokens)); ok {
+		cacheShare = &share
+	}
 	return &gen.RunUsage{
 		Requests: *r.UsageRequests, CostedRequests: n(r.UsageCostedRequests), EstimatedRequests: n(r.UsageEstimatedRequests),
 		InputTokens: n(r.UsageInputTokens), OutputTokens: n(r.UsageOutputTokens),
 		CacheReadTokens: n(r.UsageCacheReadTokens), CacheCreationTokens: n(r.UsageCacheCreationTokens),
-		CostUsd: float64(n(r.UsageCostMicros)) / 1e6, Models: models, Approximate: true,
+		CacheShare: cacheShare, CostUsd: float64(n(r.UsageCostMicros)) / 1e6, Models: models, Approximate: true,
 	}
 }
 

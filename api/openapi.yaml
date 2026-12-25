@@ -8522,7 +8522,7 @@ components:
         collected on the host of the runner, from the telemetry or the output of the agent, and cover a
         failed, stopped or timed out run as well. Claude Code reports a cost. For a request without one,
         windkraft estimates it from the list price of the model.
-      required: [requests, costed_requests, estimated_requests, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, cost_usd, models, approximate]
+      required: [requests, costed_requests, estimated_requests, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, cache_share, cost_usd, models, approximate]
       properties:
         requests: { type: integer, format: int64, example: 12, description: "The number of requests to the model API that the runner counted." }
         costed_requests: { type: integer, format: int64, example: 12, description: "The number of those requests that carry a cost. The cost is incomplete when this is less than `requests`." }
@@ -8531,6 +8531,14 @@ components:
         output_tokens: { type: integer, format: int64, example: 3210 }
         cache_read_tokens: { type: integer, format: int64, example: 98765 }
         cache_creation_tokens: { type: integer, format: int64, example: 4321 }
+        cache_share:
+          type: number
+          format: double
+          nullable: true
+          example: 0.89
+          description: |
+            The share of the input that came from the cache, 0 to 1: cache read / (input + cache read +
+            cache write). Output is not in it. `null` without such tokens.
         cost_usd: { type: number, format: double, example: 0.42, description: "The estimated cost in US dollars: the sum of the costs of the requests that have one." }
         models:
           type: array
@@ -8789,7 +8797,7 @@ components:
         `antigravity` or `opencode`.
     UsageSums:
       type: object
-      required: [runs, requests, costed_requests, estimated_requests, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, cost_usd, run_seconds]
+      required: [runs, requests, costed_requests, estimated_requests, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, cost_usd, run_seconds, cache_share, split_requests, cost_by_kind, cache_saved_usd]
       properties:
         runs: { type: integer, format: int64, description: "The runs that ended, with or without a usage report." }
         requests: { type: integer, format: int64 }
@@ -8801,6 +8809,110 @@ components:
         cache_creation_tokens: { type: integer, format: int64 }
         cost_usd: { type: number, format: double, description: The estimated cost in US dollars at list price. }
         run_seconds: { type: number, format: double, description: The time between start and end of the runs that started. }
+        cache_share:
+          type: number
+          format: double
+          nullable: true
+          description: |
+            The share of the input that came from the cache, 0 to 1: cache read / (input + cache read +
+            cache write). Output is not in it. `null` without such tokens.
+        split_requests:
+          type: integer
+          format: int64
+          description: |
+            The requests whose cost is split by kind of token. A request is left out when its model has no list
+            price, when it has no cost, or when it was deleted before the server could split it.
+        cost_by_kind:
+          allOf: [{ $ref: "#/components/schemas/UsageCostByKind" }]
+          nullable: true
+          description: The estimated cost by kind of token. `null` when `split_requests` is 0.
+        cache_saved_usd:
+          type: number
+          format: double
+          nullable: true
+          description: |
+            What the cache saved: what the same requests would have cost with all input at the input price,
+            less their cost. The higher price of cache writes counts against it, so it can be negative. An
+            estimate. Only the split requests count. `null` when `split_requests` is 0.
+    UsageCostByKind:
+      type: object
+      description: |
+        The estimated cost split into the kinds of tokens. The five parts add up to the cost. What cannot be
+        split is `not_split`.
+      required: [input, output, cache_read, cache_write, not_split]
+      properties:
+        input: { $ref: "#/components/schemas/UsageCostPart" }
+        output: { $ref: "#/components/schemas/UsageCostPart" }
+        cache_read: { $ref: "#/components/schemas/UsageCostPart" }
+        cache_write: { $ref: "#/components/schemas/UsageCostPart" }
+        not_split: { $ref: "#/components/schemas/UsageCostPart" }
+    UsageCostPart:
+      type: object
+      required: [cost_usd, share]
+      properties:
+        cost_usd: { type: number, format: double, description: The estimated cost in US dollars at list price. }
+        share: { type: number, format: double, nullable: true, description: "The part of the whole cost, 0 to 1. `null` when the cost is 0." }
+    UsageGroup:
+      description: The sums of one key over the whole range.
+      allOf:
+        - { $ref: "#/components/schemas/UsageSums" }
+        - type: object
+          required: [key, label, family, merged_pull_requests, merged_changes]
+          properties:
+            key: { type: string, description: "As in a row." }
+            label: { type: string, description: "The newest label of the key in the range." }
+            family:
+              allOf: [{ $ref: "#/components/schemas/ProviderFamily" }]
+              nullable: true
+              description: As in a row.
+            merged_pull_requests:
+              type: integer
+              format: int64
+              nullable: true
+              description: "The merged pull requests of the rows of the key, added up. Set for group `project`, `null` for the other groups."
+            merged_changes:
+              allOf: [{ $ref: "#/components/schemas/UsageMergedChanges" }]
+              nullable: true
+              description: "The changes of the rows of the key, added up. Set and `null` as `merged_pull_requests`."
+    UsagePreviousDays:
+      type: object
+      description: The days of the same length directly before the range, with the same filters.
+      required: [from, to, totals]
+      properties:
+        from: { type: string, format: date }
+        to: { type: string, format: date, description: "The last day, inclusive." }
+        totals: { $ref: "#/components/schemas/UsageSums" }
+    UsagePreviousRange:
+      type: object
+      description: The range of the same length directly before the range, with the same filters.
+      required: [from, to, totals]
+      properties:
+        from: { type: string, format: date-time }
+        to: { type: string, format: date-time, description: "Exclusive." }
+        totals: { $ref: "#/components/schemas/UsageSums" }
+    UsageAverages:
+      type: object
+      description: |
+        Per run: the tokens and the cost of the range / the runs that ended in the range, also those that
+        reported no usage. Per merged pull request: the tokens and the cost of the range / the pull requests
+        merged in the range. `null` when there is nothing to divide by. Tokens are those of every kind.
+      required: [tokens_per_run, cost_usd_per_run, tokens_per_merged_pull_request, cost_usd_per_merged_pull_request]
+      properties:
+        tokens_per_run: { type: number, format: double, nullable: true }
+        cost_usd_per_run: { type: number, format: double, nullable: true }
+        tokens_per_merged_pull_request: { type: number, format: double, nullable: true }
+        cost_usd_per_merged_pull_request: { type: number, format: double, nullable: true }
+    UsageFailedRuns:
+      type: object
+      description: |
+        The runs that did not succeed, or that are a later run of the same step of a task, with their cost.
+        Each run counts once, by the rule of the activity statistics. A run without a task can only count as
+        failed.
+      required: [runs, cost_usd, cost_share]
+      properties:
+        runs: { type: integer, format: int64 }
+        cost_usd: { type: number, format: double }
+        cost_share: { type: number, format: double, nullable: true, description: "The part of the whole cost, 0 to 1. `null` when the cost is 0." }
     UsageReportRow:
       allOf:
         - { $ref: "#/components/schemas/UsageSums" }
@@ -8853,7 +8965,7 @@ components:
         tokens: { type: integer, format: int64, description: The tokens of all ended runs of those tasks. }
     UsageReport:
       type: object
-      required: [from, to, approximate, rows, totals, merged_pull_requests, merged_changes]
+      required: [from, to, approximate, rows, totals, merged_pull_requests, merged_changes, groups, previous, averages, failed_or_repeated]
       properties:
         from: { type: string, format: date }
         to: { type: string, format: date, description: "The last day, inclusive." }
@@ -8863,6 +8975,22 @@ components:
           type: array
           items: { $ref: "#/components/schemas/UsageReportRow" }
         totals: { $ref: "#/components/schemas/UsageSums" }
+        groups:
+          type: array
+          description: The sums of each key over the whole range, most tokens first, then by key. Empty without `group_by`.
+          items: { $ref: "#/components/schemas/UsageGroup" }
+        previous:
+          allOf: [{ $ref: "#/components/schemas/UsagePreviousDays" }]
+          nullable: true
+          description: "The period before. `null` with `group_by`. The change of the cache share is the share of the range less the share of this period, in percentage points."
+        averages:
+          allOf: [{ $ref: "#/components/schemas/UsageAverages" }]
+          nullable: true
+          description: "`null` with `group_by`."
+        failed_or_repeated:
+          allOf: [{ $ref: "#/components/schemas/UsageFailedRuns" }]
+          nullable: true
+          description: "`null` with `group_by`."
         merged_pull_requests:
           type: integer
           format: int64
@@ -9501,7 +9629,7 @@ components:
                 last merge with line counts. Set and `null` as `merged_pull_requests`.
     UsageSeries:
       type: object
-      required: [from, to, bucket, points, totals, merged_pull_requests, merged_changes]
+      required: [from, to, bucket, points, totals, merged_pull_requests, merged_changes, groups, previous, averages, failed_or_repeated]
       properties:
         from: { type: string, format: date-time }
         to: { type: string, format: date-time }
@@ -9511,6 +9639,22 @@ components:
           type: array
           items: { $ref: "#/components/schemas/UsageSeriesPoint" }
         totals: { $ref: "#/components/schemas/UsageSums" }
+        groups:
+          type: array
+          description: The sums of each key over the whole range, most tokens first, then by key. Empty without `group_by`.
+          items: { $ref: "#/components/schemas/UsageGroup" }
+        previous:
+          allOf: [{ $ref: "#/components/schemas/UsagePreviousRange" }]
+          nullable: true
+          description: "The period before. `null` with `group_by`. The change of the cache share is the share of the range less the share of this period, in percentage points."
+        averages:
+          allOf: [{ $ref: "#/components/schemas/UsageAverages" }]
+          nullable: true
+          description: "`null` with `group_by`."
+        failed_or_repeated:
+          allOf: [{ $ref: "#/components/schemas/UsageFailedRuns" }]
+          nullable: true
+          description: "`null` with `group_by`."
         merged_pull_requests:
           type: integer
           format: int64

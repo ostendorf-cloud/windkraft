@@ -174,6 +174,7 @@ test.describe('sessions', () => {
       output_tokens: 30,
       cache_read_tokens: 0,
       cache_creation_tokens: 0,
+      cache_share: 0,
       cost_usd: 0,
       models: [],
       approximate: true,

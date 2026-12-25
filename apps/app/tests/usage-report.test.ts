@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: Elastic-2.0
 
+import type { Schemas } from '@windkraft/api-client'
 import { describe, expect, it } from 'vitest'
 import {
   accountWindows,
-  addSums,
   bucketStarts,
-  byAccount,
-  byModel,
-  byProject,
+  cacheShareBuckets,
+  defaultLineSort,
+  linesOf,
+  nextSort,
+  shareChange,
+  sortLines,
   costIsEstimated,
   costIsPartial,
   entriesOfSeries,
@@ -17,8 +20,6 @@ import {
   tokensOf,
   uncostedRequests,
   yieldPerLine,
-  yieldPerMerge,
-  type UsageEntry,
   budgetBody,
   budgetDrafts,
   isoDay,
@@ -38,6 +39,10 @@ const sums = {
   cache_creation_tokens: 1,
   cost_usd: 1,
   run_seconds: 60,
+  cache_share: null,
+  split_requests: 0,
+  cost_by_kind: null,
+  cache_saved_usd: null,
 }
 
 describe('the range of a report', () => {
@@ -126,14 +131,21 @@ describe('budgets of the form', () => {
   })
 })
 
-const entry = (key: string, tokens: number, over: Partial<UsageEntry> = {}): UsageEntry => ({
-  at: Date.parse('2026-12-01T00:00:00Z'),
+const group = (
+  key: string,
+  tokens: number,
+  over: Partial<Schemas['UsageGroup']> = {},
+): Schemas['UsageGroup'] => ({
+  ...sums,
   key,
   label: key,
   family: 'anthropic',
-  merged: null,
-  changes: null,
-  sums: { ...sums, input_tokens: tokens, output_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0 },
+  merged_pull_requests: null,
+  merged_changes: null,
+  input_tokens: tokens,
+  output_tokens: 0,
+  cache_read_tokens: 0,
+  cache_creation_tokens: 0,
   ...over,
 })
 
@@ -197,21 +209,25 @@ describe('rangeFor', () => {
   })
 })
 
-describe('byModel', () => {
-  it('sorts by share and sums to 100 percent', () => {
-    const lines = byModel([
-      entry('opus', 100),
-      entry('gpt-6.3-astra', 300, { family: 'openai' }),
-      entry('opus', 100, { at: Date.parse('2026-12-02T00:00:00Z') }),
-    ])
+describe('linesOf', () => {
+  const totals = {
+    ...sums,
+    input_tokens: 400,
+    output_tokens: 0,
+    cache_read_tokens: 0,
+    cache_creation_tokens: 0,
+  }
+
+  it('sorts the groups by tokens and takes their share of the totals', () => {
+    const lines = linesOf([group('opus', 100), group('gpt-6.3-astra', 300, { family: 'openai' })], totals)
     expect(lines.map((l) => [l.key, l.tokens, l.share, l.family])).toEqual([
-      ['gpt-6.3-astra', 300, 60, 'openai'],
-      ['opus', 200, 40, 'anthropic'],
+      ['gpt-6.3-astra', 300, 75, 'openai'],
+      ['opus', 100, 25, 'anthropic'],
     ])
   })
 
   it('keeps an empty model and a model without a family apart', () => {
-    const lines = byModel([entry('', 10, { family: null }), entry('mystery', 30, { family: null })])
+    const lines = linesOf([group('', 10, { family: null }), group('mystery', 30, { family: null })], totals)
     expect(lines.map((l) => [l.key, l.empty, l.family, l.familyUnknown])).toEqual([
       ['mystery', false, 'unknown', true],
       ['', true, 'unknown', true],
@@ -219,19 +235,49 @@ describe('byModel', () => {
   })
 
   it('has no share when nothing was used', () => {
-    expect(byModel([entry('opus', 0)])[0]?.share).toBe(0)
-    expect(byModel([])).toEqual([])
+    expect(linesOf([group('opus', 0)], null)[0]?.share).toBe(0)
+    expect(linesOf([], totals)).toEqual([])
   })
 })
 
-describe('lines by project and account', () => {
-  it('sums the merged pull requests of a project and leaves them null for an account', () => {
-    const projects = byProject([
-      entry('p', 10, { merged: 1 }),
-      entry('p', 10, { merged: 2, at: Date.parse('2026-12-02T00:00:00Z') }),
-    ])
-    expect(projects[0]).toMatchObject({ key: 'p', merged: 3, tokens: 20, runs: 2 })
-    expect(byAccount([entry('a', 5)])[0]?.merged).toBeNull()
+describe('sorting the lines', () => {
+  const lines = linesOf(
+    [
+      group('many', 30, { cache_share: 0.2, cost_usd: 1 }),
+      group('cached', 20, { cache_share: 0.9, cost_usd: 3 }),
+      group('nothing', 0, { cache_share: null, cost_usd: 2 }),
+    ],
+    null,
+  )
+  const keys = (sort: Parameters<typeof sortLines>[1]) => sortLines(lines, sort).map((l) => l.key)
+
+  it('starts with the most tokens', () => {
+    expect(keys(defaultLineSort)).toEqual(['many', 'cached', 'nothing'])
+  })
+
+  it('turns the order of the same column and starts another one with the highest', () => {
+    expect(nextSort(defaultLineSort, 'tokens')).toEqual({ column: 'tokens', descending: false })
+    expect(nextSort(defaultLineSort, 'cost')).toEqual({ column: 'cost', descending: true })
+    expect(keys({ column: 'cost', descending: true })).toEqual(['cached', 'nothing', 'many'])
+  })
+
+  it('puts a line without a share last in both directions', () => {
+    expect(keys({ column: 'cacheShare', descending: true })).toEqual(['cached', 'many', 'nothing'])
+    expect(keys({ column: 'cacheShare', descending: false })).toEqual(['many', 'cached', 'nothing'])
+  })
+})
+
+describe('the change of the cache share', () => {
+  it('is in percentage points', () => {
+    expect(shareChange(0.5, 0.375)).toBe(12.5)
+    expect(shareChange(0.25, 0.5)).toBe(-25)
+    expect(shareChange(0.5, 0.5001)).toBe(-0)
+  })
+
+  it('is missing without a share of both ranges, not zero', () => {
+    expect(shareChange(0.5, null)).toBeNull()
+    expect(shareChange(0.5, undefined)).toBeNull()
+    expect(shareChange(null, 0.5)).toBeNull()
   })
 })
 
@@ -257,13 +303,7 @@ describe('numbers of the summary', () => {
   it('marks sums that hold an estimate of windkraft, also after adding them up', () => {
     const estimated = { ...sums, estimated_requests: 1 }
     expect(costIsEstimated(sums)).toBe(false)
-    expect(addSums(sums, estimated).estimated_requests).toBe(1)
-    expect(costIsEstimated(addSums(sums, estimated))).toBe(true)
-  })
-
-  it('has no yield without a merged pull request', () => {
-    expect(yieldPerMerge(1000, 0)).toBeNull()
-    expect(yieldPerMerge(1000, 4)).toBe(250)
+    expect(costIsEstimated(estimated)).toBe(true)
   })
 
   it('gives the tokens of one changed line, and no value without a line', () => {
@@ -271,14 +311,10 @@ describe('numbers of the summary', () => {
     expect(yieldPerLine(1000, 3)).toBe(333)
   })
 
-  it('adds up the changes of a project', () => {
-    const changes = (lines: number) => ({ tasks: 1, lines_added: lines, lines_removed: 1, tokens: 100 })
-    const [project, none] = byProject([
-      entry('p', 10, { changes: changes(4) }),
-      entry('p', 10, { changes: changes(9), at: Date.parse('2026-12-02T00:00:00Z') }),
-      entry('q', 1),
-    ])
-    expect(project?.changes).toEqual({ tasks: 2, lines_added: 13, lines_removed: 2, tokens: 200 })
+  it('takes the changes of a project from its group', () => {
+    const changes = { tasks: 2, lines_added: 13, lines_removed: 2, tokens: 200 }
+    const [project, none] = linesOf([group('p', 20, { merged_changes: changes }), group('q', 1)], null)
+    expect(project?.changes).toEqual(changes)
     expect(none?.changes).toBeNull()
   })
 
@@ -346,6 +382,10 @@ describe('buckets of the chart', () => {
       merged_pull_requests: 0,
       merged_changes: { tasks: 0, lines_added: 0, lines_removed: 0, tokens: 0 },
       totals: sums,
+      groups: [],
+      previous: null,
+      averages: null,
+      failed_or_repeated: null,
       points: [
         {
           ...sums,
@@ -367,6 +407,13 @@ describe('buckets of the chart', () => {
         },
       ],
     }
+    const shares = cacheShareBuckets(
+      range,
+      entriesOfSeries({ ...series, points: [{ ...series.points[0]!, cache_share: 0.25 }] }),
+    )
+    // A bucket without input is a gap of the line, not a share of 0.
+    expect(shares.filter((s) => s !== null)).toEqual([25])
+    expect(shares).toHaveLength(24)
     const buckets = tokenBuckets(range, entriesOfSeries(series))
     expect(buckets).toHaveLength(24)
     const filled = buckets.filter((b) => b.values.input! > 0)

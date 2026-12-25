@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -51,30 +52,41 @@ func TestUsageQuery(t *testing.T) {
 	}
 }
 
-func TestUsageByGroup(t *testing.T) {
+// Every number of a row, a point and a group reaches the sums the commands
+// print. A field the API gets must be added to the three functions.
+func TestSumsCarryEveryField(t *testing.T) {
 	t.Parallel()
-	row := func(key string, input, cache int64, cost float64, merged *int64) gen.UsageReportRow {
-		label := "name " + key
-		return gen.UsageReportRow{
-			Key: &key, Label: &label, Runs: 1, RunSeconds: 2, InputTokens: input, OutputTokens: 1, CacheReadTokens: cache,
-			CacheCreationTokens: 1, CostUsd: cost, Requests: 2, CostedRequests: 1, EstimatedRequests: 1, MergedPullRequests: merged,
+	var want gen.UsageSums
+	v := reflect.ValueOf(&want).Elem()
+	for i := range v.NumField() {
+		f := v.Field(i)
+		if f.Kind() == reflect.Pointer {
+			f.Set(reflect.New(f.Type().Elem()))
+			continue
+		}
+		if f.CanInt() {
+			f.SetInt(int64(i + 1))
+		} else {
+			f.SetFloat(float64(i + 1))
 		}
 	}
-	got := UsageByGroup(gen.UsageReport{Rows: []gen.UsageReportRow{
-		row("claude", 10, 0, 3, new(int64(1))), row("codex", 5, 100, 0, nil),
-		row("claude", 20, 0, 4, new(int64(2))), row("codex", 5, 100, 0, nil),
-	}})
-	if len(got) != 2 || got[0].Key != "codex" || got[1].Key != "claude" {
-		t.Fatalf("order by tokens: %+v", got)
+	fill := func(into any) {
+		t.Helper()
+		out := reflect.ValueOf(into).Elem()
+		for i := range v.NumField() {
+			out.FieldByName(v.Type().Field(i).Name).Set(v.Field(i))
+		}
 	}
-	want := gen.UsageSums{
-		Runs: 2, RunSeconds: 4, InputTokens: 30, OutputTokens: 2, CacheCreationTokens: 2, CostUsd: 7, Requests: 4, CostedRequests: 2, EstimatedRequests: 2,
-	}
-	if got[1].Sums != want || got[1].Label != "name claude" || got[1].Merged == nil || *got[1].Merged != 3 {
-		t.Errorf("claude: %+v", got[1])
-	}
-	if got[0].Sums.CacheReadTokens != 200 || got[0].Sums.CostUsd != 0 || got[0].Merged != nil {
-		t.Errorf("codex: %+v", got[0])
+	var row gen.UsageReportRow
+	var point gen.UsageSeriesPoint
+	var group gen.UsageGroup
+	fill(&row)
+	fill(&point)
+	fill(&group)
+	for name, got := range map[string]gen.UsageSums{"row": RowSums(row), "point": PointSums(point), "group": GroupSums(group)} {
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %+v, want %+v", name, got, want)
+		}
 	}
 }
 

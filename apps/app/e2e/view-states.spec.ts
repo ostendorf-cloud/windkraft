@@ -242,6 +242,10 @@ const noUsage = {
     cache_creation_tokens: 0,
     cache_read_tokens: 0,
     cost_usd: 0,
+    cache_share: null,
+    split_requests: 0,
+    cost_by_kind: null,
+    cache_saved_usd: null,
   },
 }
 

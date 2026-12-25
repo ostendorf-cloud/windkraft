@@ -114,6 +114,32 @@ func record(ctx context.Context, q *sqlcgen.Queries, runID uuid.UUID, events []s
 	return n, nil
 }
 
+// split splits the cost of each request that has one into its kinds of tokens,
+// at the list price of its model, and adds the parts up. A request of a model
+// without a price is left out.
+func split(rows []storedEvent) (sum provider.Split, requests int64) {
+	for _, e := range rows {
+		if e.CostMicros == nil {
+			continue
+		}
+		s, ok := provider.SplitCost(e.Model, e.OccurredAt, e.InputTokens, e.CacheReadTokens, e.CacheCreationTokens, e.OutputTokens, *e.CostMicros)
+		if !ok {
+			continue
+		}
+		sum.Input = addSat(sum.Input, s.Input)
+		sum.Output = addSat(sum.Output, s.Output)
+		sum.CacheRead = addSat(sum.CacheRead, s.CacheRead)
+		sum.CacheWrite = addSat(sum.CacheWrite, s.CacheWrite)
+		if s.Saved < 0 {
+			sum.Saved = max(sum.Saved, math.MinInt64-s.Saved) + s.Saved
+		} else {
+			sum.Saved = min(sum.Saved, math.MaxInt64-s.Saved) + s.Saved
+		}
+		requests++
+	}
+	return sum, requests
+}
+
 // RecordRun stores the report of a runner for a run: the requests and the
 // sums at the run, in one transaction. A request without a cost gets one from
 // the list price of its model, and the sums count it as estimated. The sums are
@@ -132,6 +158,7 @@ func (s *Store) RecordRun(ctx context.Context, runID uuid.UUID, r usage.Report) 
 	estimated = min(estimated, r.Requests-r.CostedRequests)
 	costed := r.CostedRequests + estimated
 	cost := addSat(r.CostMicros, micros)
+	parts, splitRequests := split(rows)
 	return db.InTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
 		if _, err := record(ctx, q, runID, rows); err != nil {
 			return err
@@ -141,6 +168,8 @@ func (s *Store) RecordRun(ctx context.Context, runID uuid.UUID, r usage.Report) 
 			InputTokens: &r.InputTokens, OutputTokens: &r.OutputTokens,
 			CacheReadTokens: &r.CacheReadTokens, CacheCreationTokens: &r.CacheCreationTokens,
 			CostMicros: &cost, EstimatedRequests: &estimated, Models: models,
+			SplitRequests: &splitRequests, InputCostMicros: &parts.Input, OutputCostMicros: &parts.Output,
+			CacheReadCostMicros: &parts.CacheRead, CacheWriteCostMicros: &parts.CacheWrite, CacheSavedMicros: &parts.Saved,
 		}); err != nil {
 			return fmt.Errorf("set the usage of the run: %w", err)
 		}

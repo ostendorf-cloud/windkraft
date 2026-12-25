@@ -243,8 +243,16 @@ function cell(stream: Stream, start: number, index: number): Schemas['UsageSums'
     Math.round(n * factor * 1000),
   ) as [number, number, number, number]
   const price = prices[stream.model]!
+  const paid = [input * price[0], output * price[1], cacheRead * price[2], cacheWrite * price[3]]
+  const list = paid.reduce((sum, part) => sum + part, 0)
+  const cost = Math.round(list / 10_000) / 100
+  // Each kind has its part of the cost, and input takes what the rounding leaves.
+  const [, outputCost, readCost, writeCost] = paid.map((part) => (cost * part) / list) as number[]
+  const parts = [cost - outputCost! - readCost! - writeCost!, outputCost!, readCost!, writeCost!]
+  // What all input would have cost at the input price, less what it did cost.
+  const asInput = (input + cacheRead + cacheWrite) * price[0] + output * price[1]
   const requests = Math.max(1, Math.round(factor * 24))
-  return {
+  const counts: Counts = {
     runs: 1 + (index % 2),
     requests,
     costed_requests: requests,
@@ -254,15 +262,16 @@ function cell(stream: Stream, start: number, index: number): Schemas['UsageSums'
     output_tokens: output,
     cache_read_tokens: cacheRead,
     cache_creation_tokens: cacheWrite,
-    cost_usd:
-      Math.round(
-        (input * price[0] + output * price[1] + cacheRead * price[2] + cacheWrite * price[3]) / 10_000,
-      ) / 100,
+    cost_usd: cost,
     run_seconds: Math.round(factor * 900),
+    split_requests: requests,
   }
+  return sumsOf(counts, parts, (cost * (asInput - list)) / list)
 }
 
-const noSums: Schemas['UsageSums'] = {
+type Counts = Omit<Schemas['UsageSums'], 'cache_share' | 'cost_by_kind' | 'cache_saved_usd'>
+
+const noCounts: Counts = {
   runs: 0,
   requests: 0,
   costed_requests: 0,
@@ -273,12 +282,50 @@ const noSums: Schemas['UsageSums'] = {
   cache_creation_tokens: 0,
   cost_usd: 0,
   run_seconds: 0,
+  split_requests: 0,
 }
 
+/** The sums with the values the server derives from the counts. The parts are the four kinds of cost. */
+function sumsOf(counts: Counts, parts: number[], saved: number): Schemas['UsageSums'] {
+  const input = counts.input_tokens + counts.cache_read_tokens + counts.cache_creation_tokens
+  const part = (cost: number) => ({
+    cost_usd: cost,
+    share: counts.cost_usd > 0 ? cost / counts.cost_usd : null,
+  })
+  const [fresh, output, read, write] = parts as [number, number, number, number]
+  return {
+    ...counts,
+    cache_share: input > 0 ? counts.cache_read_tokens / input : null,
+    cost_by_kind:
+      counts.split_requests > 0
+        ? {
+            input: part(fresh),
+            output: part(output),
+            cache_read: part(read),
+            cache_write: part(write),
+            not_split: part(0),
+          }
+        : null,
+    cache_saved_usd: counts.split_requests > 0 ? saved : null,
+  }
+}
+
+const partsOf = ({ cost_by_kind: kinds }: Schemas['UsageSums']) =>
+  kinds
+    ? [kinds.input, kinds.output, kinds.cache_read, kinds.cache_write].map((part) => part.cost_usd)
+    : [0, 0, 0, 0]
+
+const noSums = sumsOf(noCounts, [0, 0, 0, 0], 0)
+
 function add(a: Schemas['UsageSums'], b: Schemas['UsageSums']): Schemas['UsageSums'] {
-  const sum = { ...a }
-  for (const key of Object.keys(noSums) as (keyof Schemas['UsageSums'])[]) sum[key] = a[key] + b[key]
-  return sum
+  const counts = { ...noCounts }
+  for (const key of Object.keys(noCounts) as (keyof Counts)[]) counts[key] = a[key] + b[key]
+  const other = partsOf(b)
+  return sumsOf(
+    counts,
+    partsOf(a).map((part, index) => part + other[index]!),
+    (a.cache_saved_usd ?? 0) + (b.cache_saved_usd ?? 0),
+  )
 }
 
 const sizes = { '1m': 60_000, '5m': 300_000, '15m': 900_000, '1h': hour, '6h': 6 * hour, '1d': day }
@@ -363,15 +410,58 @@ export function usageSeries(url: URL): Schemas['UsageSeries'] {
     }
     merged += projects.reduce((sum, _, index) => sum + mergedIn(start, index), 0)
   }
+  const totals = points.reduce<Schemas['UsageSums']>((sum, point) => add(sum, point), noSums)
+
+  // The sums of each key over the whole range, as the tables read them.
+  const groups = new Map<string, Schemas['UsageGroup']>()
+  for (const { start: _start, key, label, merged_pull_requests: found, ...point } of points) {
+    if (key === null) continue
+    const before = groups.get(key)
+    groups.set(key, {
+      ...add(before ?? noSums, point),
+      key,
+      label: label ?? key,
+      family: point.family,
+      merged_pull_requests: found === null ? null : (before?.merged_pull_requests ?? 0) + found,
+      merged_changes: found === null ? null : changesOf((before?.merged_pull_requests ?? 0) + found),
+    })
+  }
+
+  // The period before, the averages and the failed or repeated runs come only without a split. The period
+  // before read less from the cache.
+  const whole = group === ''
+  const tokens =
+    totals.input_tokens + totals.output_tokens + totals.cache_read_tokens + totals.cache_creation_tokens
+  const per = (value: number, count: number) => (count > 0 ? value / count : null)
+  const length = Date.parse(to) - Date.parse(from)
   return {
     from,
     to,
     bucket,
     group_by: group || null,
     points,
-    totals: points.reduce<Schemas['UsageSums']>((sum, point) => add(sum, point), noSums),
+    totals,
     merged_pull_requests: merged,
     merged_changes: changesOf(merged),
+    groups: [...groups.values()],
+    previous: whole
+      ? {
+          from: new Date(Date.parse(from) - length).toISOString(),
+          to: from,
+          totals: { ...totals, cache_share: (totals.cache_share ?? 0) - 0.04 },
+        }
+      : null,
+    averages: whole
+      ? {
+          tokens_per_run: per(tokens, totals.runs),
+          cost_usd_per_run: per(totals.cost_usd, totals.runs),
+          tokens_per_merged_pull_request: per(tokens, merged),
+          cost_usd_per_merged_pull_request: per(totals.cost_usd, merged),
+        }
+      : null,
+    failed_or_repeated: whole
+      ? { runs: Math.round(totals.runs / 9), cost_usd: totals.cost_usd * 0.08, cost_share: 0.08 }
+      : null,
   }
 }
 

@@ -57,6 +57,11 @@ func TestDecodeJSONKeepsOnlyTheApiRequest(t *testing.T) {
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("result mismatch (-want +got):\n%s", diff)
 	}
+	u := got.Events[0]
+	// The share of the input that came from the cache, as the reports compute it.
+	if got := float64(u.CacheReadTokens) / float64(u.InputTokens+u.CacheReadTokens+u.CacheCreationTokens); got != 3546.0/7716 {
+		t.Errorf("cache share = %v, want %v", got, 3546.0/7716)
+	}
 }
 
 func TestDecodeNeverReturnsPersonalFields(t *testing.T) {

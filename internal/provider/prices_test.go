@@ -100,3 +100,83 @@ func TestEstimateCost(t *testing.T) {
 		})
 	}
 }
+
+func TestSplitCost(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, time.December, 25, 12, 0, 0, 0, time.UTC)
+	for name, tt := range map[string]struct {
+		model  string
+		tokens [4]int64 // input, cache read, cache write, output
+		cost   int64
+		want   Split
+	}{
+		"the recorded request, a write for 1 hour": {
+			"claude-haiku-5-5",
+			[4]int64{2, 3546, 4168, 4},
+			871,
+			Split{Input: 0, CacheRead: 36, CacheWrite: 833, Output: 2, Saved: -97},
+		},
+		"a write for 5 minutes": {
+			"claude-sonnet-5-5",
+			[4]int64{0, 0, 10000, 100},
+			26000,
+			Split{CacheWrite: 25000, Output: 1000, Saved: -5000},
+		},
+		"no write": {
+			"claude-opus-5-5",
+			[4]int64{1000, 100000, 0, 500},
+			34000,
+			Split{Input: 4000, CacheRead: 20000, Output: 10000, Saved: 380000},
+		},
+		"fast mode, twice the price": {
+			"claude-opus-5-5",
+			[4]int64{1000, 100000, 0, 500},
+			68000,
+			Split{Input: 8000, CacheRead: 40000, Output: 20000, Saved: 760000},
+		},
+		"estimated": {
+			"gpt-6.3-astra",
+			[4]int64{1000, 10000, 0, 500},
+			32000,
+			Split{Input: 8000, CacheRead: 4000, Output: 20000, Saved: 76000},
+		},
+		"a cost of 0": {
+			"gpt-6.3-astra",
+			[4]int64{1000, 10000, 0, 500},
+			0,
+			Split{},
+		},
+	} {
+		got, ok := SplitCost(tt.model, at, tt.tokens[0], tt.tokens[1], tt.tokens[2], tt.tokens[3], tt.cost)
+		if !ok || got != tt.want {
+			t.Errorf("%s: SplitCost = %+v, %v; want %+v", name, got, ok, tt.want)
+		}
+	}
+	for name, ok := range map[string]bool{
+		"a model without a price": second(SplitCost("gemini-4-argon", at, 1, 1, 1, 1, 5)),
+		"no tokens":               second(SplitCost("gpt-6.3-astra", at, 0, 0, 0, 0, 5)),
+		"too many tokens":         second(SplitCost("gpt-6.3-astra", at, 1_000_000_000_001, 0, 0, 0, 5)),
+		"a negative count":        second(SplitCost("gpt-6.3-astra", at, -1, 0, 0, 0, 5)),
+		"a negative cost":         second(SplitCost("gpt-6.3-astra", at, 1, 0, 0, 0, -1)),
+		"a cost too high":         second(SplitCost("gpt-6.3-astra", at, 1, 0, 0, 0, 1_000_000_000_000_001)),
+	} {
+		if ok {
+			t.Errorf("%s has a split", name)
+		}
+	}
+}
+
+func second(_ Split, ok bool) bool { return ok }
+
+func TestSplitCostPartsAddUpToTheCost(t *testing.T) {
+	t.Parallel()
+	newYear := time.Date(2027, time.February, 1, 0, 0, 0, 0, time.UTC)
+	for name := range prices {
+		for _, cost := range []int64{1, 7, 1_000_003, maxSplitCost} {
+			s, ok := SplitCost(name, newYear, 1_000_003, 7_000_001, 13_007, 999, cost)
+			if sum := s.Input + s.CacheRead + s.CacheWrite + s.Output; !ok || sum != cost {
+				t.Errorf("%s: the parts of %d add up to %d, ok %v: %+v", name, cost, sum, ok, s)
+			}
+		}
+	}
+}

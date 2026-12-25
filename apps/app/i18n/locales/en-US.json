@@ -390,7 +390,8 @@
         "runTime": "Run time",
         "tokens": "Tokens",
         "cost": "Cost",
-        "brief": "Brief"
+        "brief": "Brief",
+        "cacheShare": "Cache share"
       },
       "tokens": "{input} in · {output} out · {cacheWrite} cache write · {cacheRead} cache read",
       "limit": {
@@ -1598,7 +1599,9 @@
       "noModels": "unknown",
       "estimate": "The cost is an estimate of the agent at list price, not an invoice. An account with a subscription pays no such amount. An agent that was ended may not have reported its last requests.",
       "incompleteDetail": "Only {costed} of {requests} requests have a cost, so the sum is too low.",
-      "estimateByWindkraft": "windkraft estimated the cost from list prices, because the agent reported none. Long requests can cost more than the estimate. An account with a subscription pays no such amount."
+      "estimateByWindkraft": "windkraft estimated the cost from list prices, because the agent reported none. Long requests can cost more than the estimate. An account with a subscription pays no such amount.",
+      "share": "{share} from the cache",
+      "shareDetail": "Share of the input from the cache: {share}."
     },
     "rules": "Rules: {repository} at {commit}",
     "workflow": "Workflow revision {version}",
@@ -1688,7 +1691,7 @@
     }
   },
   "usage": {
-    "text": "What the runs used, by agent program, model, step, project and account. The numbers are the runs that ended in the range (UTC). The filters narrow every section.",
+    "text": "What the runs used, by agent program, model, step, project, account and task. The numbers are the runs that ended in the range (UTC). The filters narrow every section.",
     "rangeLabel": "Range",
     "range": {
       "24h": "24 hours",
@@ -1732,7 +1735,10 @@
       "project": "Project",
       "merged": "Merged",
       "yield": "Tokens per merge",
-      "lineYield": "Tokens per line"
+      "lineYield": "Tokens per line",
+      "cacheShare": "Cache share",
+      "account": "Account",
+      "task": "Task"
     },
     "summary": {
       "title": "All sessions",
@@ -1742,11 +1748,24 @@
       "line": "{tokens} tokens · {cost}",
       "note": "Estimate at API list price. A subscription is not billed per token.",
       "uncosted": "{count} requests without a price are not in this sum.",
-      "estimated": "windkraft estimated the cost of {count} of {requests} requests from list prices. Long requests can cost more than the estimate."
+      "estimated": "windkraft estimated the cost of {count} of {requests} requests from list prices. Long requests can cost more than the estimate.",
+      "fromCache": "From the cache",
+      "fromCacheText": "Cache read / (input + cache read + cache write).",
+      "cacheRead": "{tokens} tokens read from the cache",
+      "change": {
+        "more": "{points} percentage points: more than in the period before",
+        "less": "{points} percentage points: less than in the period before",
+        "same": "Unchanged from the period before"
+      },
+      "saved": "Saved by the cache",
+      "savedText": "An estimate: all input at the input price, less the cost.",
+      "costMore": "Cost {cost} more than it saved",
+      "savedUnknown": "No request here has a cost by kind: its model has no list price, or it was deleted before the upgrade.",
+      "savedPartial": "{count} of {requests} requests are not in this estimate."
     },
     "models": {
       "title": "Models",
-      "text": "The share of all tokens by model, sorted by share. A run counts under the model its session started with.",
+      "text": "The share of all tokens by model. A run counts under the model its session started with.",
       "caption": "Tokens and estimated cost by model"
     },
     "tokens": {
@@ -1791,8 +1810,8 @@
     },
     "accounts": {
       "title": "Accounts",
-      "text": "The tokens and the estimated cost of each account in the range, and the last reading of its quota.",
-      "none": "No account has a run in this range.",
+      "text": "The family of each account and the last reading of its quota.",
+      "none": "No account to show.",
       "failed": "The quota of the accounts could not be loaded."
     },
     "quota": {
@@ -1811,19 +1830,6 @@
       "text": "Runs and tokens by project, with the pull requests that were merged, the tokens for one merge and the tokens for one changed line.",
       "caption": "Runs, tokens and merged pull requests by project"
     },
-    "yield": {
-      "title": "Yield",
-      "text": "The tokens of the range divided by the pull requests that were merged in it. A merge is a finished check that merged the pull request or saw it merged.",
-      "value": "{tokens} tokens per merged pull request ({merged} merged)",
-      "none": "No merged pull request in this range.",
-      "line": {
-        "value": "{tokens} tokens per changed line",
-        "counted": "Changed lines: {lines}. Merged tasks counted: {tasks} of {merged}.",
-        "text": "Counts only merged tasks whose changed lines are known, generated files included. Work without a merge is not in this number. Tokens per merged pull request covers it.",
-        "none": "No merge in this range has line counts.",
-        "noLines": "The counted merges changed no line."
-      }
-    },
     "empty": {
       "title": "No usage yet",
       "text": "The usage of a run appears here after it ended.",
@@ -1836,7 +1842,54 @@
     "noProject": "No project",
     "reviewsLink": "Usage reviews",
     "estimated": "estimated by windkraft",
-    "estimateNote": "windkraft estimates a cost that the program does not report."
+    "estimateNote": "windkraft estimates a cost that the program does not report.",
+    "costKinds": {
+      "title": "Cost by kind of token",
+      "text": "The estimated cost split by kind of token at list prices.",
+      "notSplit": "Not split",
+      "none": "No cost by kind in this range."
+    },
+    "cacheShare": {
+      "title": "Cache share over time",
+      "text": "The share of the input that came from the cache, for the runs that ended in each bucket.",
+      "series": "Cache share",
+      "chartLabel": "Line of the cache share over the range",
+      "caption": "Cache share by time"
+    },
+    "averages": {
+      "title": "Averages",
+      "text": "What a run and a merged pull request take, and what was spent without success.",
+      "perRun": "Per run",
+      "perRunText": "The range divided by the runs that ended in it, also those that reported no usage.",
+      "noRun": "No run ended in this range.",
+      "perMerge": "Per merged pull request",
+      "perMergeText": "The range divided by the pull requests merged in it.",
+      "merged": "{merged} merged",
+      "noMerge": "No merged pull request in this range.",
+      "failed": "Failed or repeated",
+      "failedText": "Runs that did not succeed or ran a step of a task again, each counted once, and their part of the cost.",
+      "runs": "Runs: {runs}",
+      "perLine": "Per changed line",
+      "line": {
+        "value": "{tokens} tokens per changed line",
+        "counted": "Changed lines: {lines}. Merged tasks counted: {tasks} of {merged}.",
+        "text": "Counts only merged tasks whose changed lines are known, generated files included. Work without a merge is not in this number. Tokens per merged pull request covers it.",
+        "none": "No merge in this range has line counts.",
+        "noLines": "The counted merges changed no line."
+      }
+    },
+    "byAccount": {
+      "title": "By account",
+      "text": "Runs, tokens, cache share and estimated cost by account.",
+      "caption": "Runs, tokens, cache share and cost by account"
+    },
+    "tasks": {
+      "title": "Tasks",
+      "text": "Runs, tokens and cache share of the tasks with the most tokens.",
+      "caption": "Runs, tokens and cache share by task",
+      "more": "{count} more task with fewer tokens is not shown. | {count} more tasks with fewer tokens are not shown."
+    },
+    "noTask": "No task"
   },
   "limits": {
     "title": "Limits",

@@ -198,6 +198,10 @@ const sums = (over: Partial<Schemas['UsageSums']> = {}): Schemas['UsageSums'] =>
   output_tokens: 50,
   cache_read_tokens: 10,
   cache_creation_tokens: 5,
+  cache_share: null,
+  split_requests: 0,
+  cost_by_kind: null,
+  cache_saved_usd: null,
   cost_usd: 1.5,
   run_seconds: 60,
   ...over,
@@ -221,6 +225,10 @@ function series(points: { key: string | null; start: string; over?: Partial<Sche
     totals: sums(),
     merged_pull_requests: 0,
     merged_changes: { tasks: 0, lines_added: 0, lines_removed: 0, tokens: 0 },
+    groups: [],
+    previous: null,
+    averages: null,
+    failed_or_repeated: null,
   } satisfies Schemas['UsageSeries']
 }
 

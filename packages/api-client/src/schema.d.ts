@@ -6646,6 +6646,13 @@ export interface components {
             cache_creation_tokens: number;
             /**
              * Format: double
+             * @description The share of the input that came from the cache, 0 to 1: cache read / (input + cache read +
+             *     cache write). Output is not in it. `null` without such tokens.
+             * @example 0.89
+             */
+            cache_share: number | null;
+            /**
+             * Format: double
              * @description The estimated cost in US dollars: the sum of the costs of the requests that have one.
              * @example 0.42
              */
@@ -7029,6 +7036,119 @@ export interface components {
              * @description The time between start and end of the runs that started.
              */
             run_seconds: number;
+            /**
+             * Format: double
+             * @description The share of the input that came from the cache, 0 to 1: cache read / (input + cache read +
+             *     cache write). Output is not in it. `null` without such tokens.
+             */
+            cache_share: number | null;
+            /**
+             * Format: int64
+             * @description The requests whose cost is split by kind of token. A request is left out when its model has no list
+             *     price, when it has no cost, or when it was deleted before the server could split it.
+             */
+            split_requests: number;
+            /** @description The estimated cost by kind of token. `null` when `split_requests` is 0. */
+            cost_by_kind: components["schemas"]["UsageCostByKind"] | null;
+            /**
+             * Format: double
+             * @description What the cache saved: what the same requests would have cost with all input at the input price,
+             *     less their cost. The higher price of cache writes counts against it, so it can be negative. An
+             *     estimate. Only the split requests count. `null` when `split_requests` is 0.
+             */
+            cache_saved_usd: number | null;
+        };
+        /**
+         * @description The estimated cost split into the kinds of tokens. The five parts add up to the cost. What cannot be
+         *     split is `not_split`.
+         */
+        UsageCostByKind: {
+            input: components["schemas"]["UsageCostPart"];
+            output: components["schemas"]["UsageCostPart"];
+            cache_read: components["schemas"]["UsageCostPart"];
+            cache_write: components["schemas"]["UsageCostPart"];
+            not_split: components["schemas"]["UsageCostPart"];
+        };
+        UsageCostPart: {
+            /**
+             * Format: double
+             * @description The estimated cost in US dollars at list price.
+             */
+            cost_usd: number;
+            /**
+             * Format: double
+             * @description The part of the whole cost, 0 to 1. `null` when the cost is 0.
+             */
+            share: number | null;
+        };
+        /** @description The sums of one key over the whole range. */
+        UsageGroup: components["schemas"]["UsageSums"] & {
+            /** @description As in a row. */
+            key: string;
+            /** @description The newest label of the key in the range. */
+            label: string;
+            /** @description As in a row. */
+            family: components["schemas"]["ProviderFamily"] | null;
+            /**
+             * Format: int64
+             * @description The merged pull requests of the rows of the key, added up. Set for group `project`, `null` for the other groups.
+             */
+            merged_pull_requests: number | null;
+            /** @description The changes of the rows of the key, added up. Set and `null` as `merged_pull_requests`. */
+            merged_changes: components["schemas"]["UsageMergedChanges"] | null;
+        };
+        /** @description The days of the same length directly before the range, with the same filters. */
+        UsagePreviousDays: {
+            /** Format: date */
+            from: string;
+            /**
+             * Format: date
+             * @description The last day, inclusive.
+             */
+            to: string;
+            totals: components["schemas"]["UsageSums"];
+        };
+        /** @description The range of the same length directly before the range, with the same filters. */
+        UsagePreviousRange: {
+            /** Format: date-time */
+            from: string;
+            /**
+             * Format: date-time
+             * @description Exclusive.
+             */
+            to: string;
+            totals: components["schemas"]["UsageSums"];
+        };
+        /**
+         * @description Per run: the tokens and the cost of the range / the runs that ended in the range, also those that
+         *     reported no usage. Per merged pull request: the tokens and the cost of the range / the pull requests
+         *     merged in the range. `null` when there is nothing to divide by. Tokens are those of every kind.
+         */
+        UsageAverages: {
+            /** Format: double */
+            tokens_per_run: number | null;
+            /** Format: double */
+            cost_usd_per_run: number | null;
+            /** Format: double */
+            tokens_per_merged_pull_request: number | null;
+            /** Format: double */
+            cost_usd_per_merged_pull_request: number | null;
+        };
+        /**
+         * @description The runs that did not succeed, or that are a later run of the same step of a task, with their cost.
+         *     Each run counts once, by the rule of the activity statistics. A run without a task can only count as
+         *     failed.
+         */
+        UsageFailedRuns: {
+            /** Format: int64 */
+            runs: number;
+            /** Format: double */
+            cost_usd: number;
+            /**
+             * Format: double
+             * @description The part of the whole cost, 0 to 1. `null` when the cost is 0.
+             */
+            cost_share: number | null;
         };
         UsageReportRow: components["schemas"]["UsageSums"] & {
             /**
@@ -7107,6 +7227,14 @@ export interface components {
             approximate: boolean;
             rows: components["schemas"]["UsageReportRow"][];
             totals: components["schemas"]["UsageSums"];
+            /** @description The sums of each key over the whole range, most tokens first, then by key. Empty without `group_by`. */
+            groups: components["schemas"]["UsageGroup"][];
+            /** @description The period before. `null` with `group_by`. The change of the cache share is the share of the range less the share of this period, in percentage points. */
+            previous: components["schemas"]["UsagePreviousDays"] | null;
+            /** @description `null` with `group_by`. */
+            averages: components["schemas"]["UsageAverages"] | null;
+            /** @description `null` with `group_by`. */
+            failed_or_repeated: components["schemas"]["UsageFailedRuns"] | null;
             /**
              * Format: int64
              * @description The tasks whose pull request was merged in the range, after the filters. A merge is a finished check
@@ -7876,6 +8004,14 @@ export interface components {
             group_by?: components["schemas"]["UsageGroupBy"] | null;
             points: components["schemas"]["UsageSeriesPoint"][];
             totals: components["schemas"]["UsageSums"];
+            /** @description The sums of each key over the whole range, most tokens first, then by key. Empty without `group_by`. */
+            groups: components["schemas"]["UsageGroup"][];
+            /** @description The period before. `null` with `group_by`. The change of the cache share is the share of the range less the share of this period, in percentage points. */
+            previous: components["schemas"]["UsagePreviousRange"] | null;
+            /** @description `null` with `group_by`. */
+            averages: components["schemas"]["UsageAverages"] | null;
+            /** @description `null` with `group_by`. */
+            failed_or_repeated: components["schemas"]["UsageFailedRuns"] | null;
             /**
              * Format: int64
              * @description The tasks whose pull request was merged in the range, after the filters. A merge is a finished check

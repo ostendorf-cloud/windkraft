@@ -158,6 +158,10 @@ const sumsOf = (row: Sums): Sums => ({
   cache_creation_tokens: row.cache_creation_tokens,
   cost_usd: row.cost_usd,
   run_seconds: row.run_seconds,
+  cache_share: row.cache_share,
+  split_requests: row.split_requests,
+  cost_by_kind: row.cost_by_kind,
+  cache_saved_usd: row.cache_saved_usd,
 })
 
 /** The entries of a daily report. */
@@ -197,21 +201,10 @@ export const emptySums: Sums = {
   cache_creation_tokens: 0,
   cost_usd: 0,
   run_seconds: 0,
-}
-
-export function addSums(a: Sums, b: Sums): Sums {
-  return {
-    runs: a.runs + b.runs,
-    requests: a.requests + b.requests,
-    costed_requests: a.costed_requests + b.costed_requests,
-    estimated_requests: a.estimated_requests + b.estimated_requests,
-    input_tokens: a.input_tokens + b.input_tokens,
-    output_tokens: a.output_tokens + b.output_tokens,
-    cache_read_tokens: a.cache_read_tokens + b.cache_read_tokens,
-    cache_creation_tokens: a.cache_creation_tokens + b.cache_creation_tokens,
-    cost_usd: a.cost_usd + b.cost_usd,
-    run_seconds: a.run_seconds + b.run_seconds,
-  }
+  cache_share: null,
+  split_requests: 0,
+  cost_by_kind: null,
+  cache_saved_usd: null,
 }
 
 /** All tokens of the sums: input, output, cache read and cache write. */
@@ -224,11 +217,6 @@ export function uncostedRequests(sums: Pick<Sums, 'requests' | 'costed_requests'
   return Math.max(0, sums.requests - sums.costed_requests)
 }
 
-/** The tokens of one merged pull request, or `null` when none was merged in the range. */
-export function yieldPerMerge(tokens: number, merged: number): number | null {
-  return merged > 0 ? Math.round(tokens / merged) : null
-}
-
 /** The lines that were added and removed. */
 export function changedLines(changes: Pick<Changes, 'lines_added' | 'lines_removed'>): number {
   return changes.lines_added + changes.lines_removed
@@ -238,13 +226,6 @@ export function changedLines(changes: Pick<Changes, 'lines_added' | 'lines_remov
 export function yieldPerLine(tokens: number, lines: number): number | null {
   return lines > 0 ? Math.round(tokens / lines) : null
 }
-
-const addChanges = (a: Changes | null, b: Changes): Changes => ({
-  tasks: (a?.tasks ?? 0) + b.tasks,
-  lines_added: (a?.lines_added ?? 0) + b.lines_added,
-  lines_removed: (a?.lines_removed ?? 0) + b.lines_removed,
-  tokens: (a?.tokens ?? 0) + b.tokens,
-})
 
 /** One line of a table by key: a model, an agent program, a step, a project or an account. */
 export interface UsageLine {
@@ -261,76 +242,70 @@ export interface UsageLine {
   runs: number
   /** The part of all tokens in percent, with one digit. */
   share: number
+  /** The share of the input that came from the cache, 0 to 1, `null` without input. */
+  cacheShare: number | null
   uncosted: number
   merged: number | null
   changes: Changes | null
 }
 
-function lines(entries: UsageEntry[]): UsageLine[] {
-  const byKey = new Map<string, UsageLine>()
-  for (const entry of entries) {
-    let line = byKey.get(entry.key)
-    if (!line) {
-      line = {
-        key: entry.key,
-        label: entry.label || entry.key,
-        empty: entry.key === '',
-        family: familyKey(entry.family),
-        familyUnknown: entry.family === null,
-        sums: emptySums,
-        tokens: 0,
-        cost: 0,
-        runs: 0,
-        share: 0,
-        uncosted: 0,
-        merged: null,
-        changes: null,
+/**
+ * One line per group of the server: a model, an agent program, a step, a project, an account or a task. The
+ * server adds the runs up, `totals` are those of the whole range. Most tokens first.
+ */
+export function linesOf(groups: readonly Schemas['UsageGroup'][], totals: Sums | null): UsageLine[] {
+  const total = totals ? tokensOf(totals) : 0
+  return groups
+    .map((group) => {
+      const tokens = tokensOf(group)
+      return {
+        key: group.key,
+        label: group.label || group.key,
+        empty: group.key === '',
+        family: familyKey(group.family),
+        familyUnknown: group.family === null,
+        sums: sumsOf(group),
+        tokens,
+        cost: group.cost_usd,
+        runs: group.runs,
+        share: total > 0 ? Math.round((tokens / total) * 1000) / 10 : 0,
+        cacheShare: group.cache_share,
+        uncosted: uncostedRequests(group),
+        merged: group.merged_pull_requests,
+        changes: group.merged_changes,
       }
-      byKey.set(entry.key, line)
-    }
-    line.sums = addSums(line.sums, entry.sums)
-    if (entry.merged !== null) line.merged = (line.merged ?? 0) + entry.merged
-    if (entry.changes !== null) line.changes = addChanges(line.changes, entry.changes)
-  }
-  const all = [...byKey.values()].map((line) => ({
-    ...line,
-    tokens: tokensOf(line.sums),
-    cost: line.sums.cost_usd,
-    runs: line.sums.runs,
-    uncosted: uncostedRequests(line.sums),
-  }))
-  const total = all.reduce((sum, line) => sum + line.tokens, 0)
-  return all.map((line) => ({
-    ...line,
-    share: total > 0 ? Math.round((line.tokens / total) * 1000) / 10 : 0,
-  }))
+    })
+    .sort((a, b) => b.tokens - a.tokens || a.label.localeCompare(b.label))
 }
 
-const byTokens = (a: UsageLine, b: UsageLine) => b.tokens - a.tokens || a.label.localeCompare(b.label)
-
-/** One line per model, sorted by share. An empty model is "Unknown model" in the view, a model with no family has the unknown color. */
-export function byModel(entries: UsageEntry[]): UsageLine[] {
-  return lines(entries).sort(byTokens)
+/** The columns a table of lines sorts by, and the order. */
+export interface LineSort {
+  column: 'tokens' | 'cacheShare' | 'cost'
+  descending: boolean
 }
 
-/** One line per agent program (`claude`, `codex`, ...), sorted by tokens. */
-export function byAgentType(entries: UsageEntry[]): UsageLine[] {
-  return lines(entries).sort(byTokens)
+export const defaultLineSort: LineSort = { column: 'tokens', descending: true }
+
+/** A click on a header: the same column turns its order, another one starts with the highest first. */
+export function nextSort(sort: LineSort, column: LineSort['column']): LineSort {
+  return { column, descending: sort.column === column ? !sort.descending : true }
 }
 
-/** One line per step, sorted by tokens. */
-export function byStep(entries: UsageEntry[]): UsageLine[] {
-  return lines(entries).sort(byTokens)
+/** The lines in the order of a column. Lines without a value come last in both directions. */
+export function sortLines(lines: readonly UsageLine[], sort: LineSort): UsageLine[] {
+  return [...lines].sort((a, b) => {
+    const left = a[sort.column]
+    const right = b[sort.column]
+    if (left === null || right === null) return Number(left === null) - Number(right === null)
+    return (sort.descending ? right - left : left - right) || b.tokens - a.tokens
+  })
 }
 
-/** One line per project with its merged pull requests, sorted by tokens. */
-export function byProject(entries: UsageEntry[]): UsageLine[] {
-  return lines(entries).sort(byTokens)
-}
-
-/** One line per account, sorted by tokens. */
-export function byAccount(entries: UsageEntry[]): UsageLine[] {
-  return lines(entries).sort(byTokens)
+/** The change of the cache share against the period before in percentage points, or `null` without both. */
+export function shareChange(now: number | null, before: number | null | undefined): number | null {
+  if (now === null || before === null || before === undefined) return null
+  // One digit, so a change below it reads as none and not as "+0.0".
+  return Math.round((now - before) * 1000) / 10
 }
 
 /** One window of the limits of an account: a share left, or the reason there is none. */
@@ -448,17 +423,35 @@ export function bucketStarts(range: UsageRange): number[] {
   return out
 }
 
-/** The tokens of each kind in each bucket of the range, from the entries without a split. */
-export function tokenBuckets(range: UsageRange, entries: UsageEntry[]): StackBucket[] {
-  const sums = new Map<number, Sums>()
+/** The bucket an entry belongs to. */
+function bucketOf(range: UsageRange): (at: number) => number {
   const size = bucketSizeMs(range)
   const origin = bucketStarts(range)[0] ?? 0
+  return (at) => origin + Math.floor((at - origin) / size) * size
+}
+
+/** The tokens of each kind in each bucket of the range, from the entries without a split. */
+export function tokenBuckets(range: UsageRange, entries: UsageEntry[]): StackBucket[] {
+  const bucket = bucketOf(range)
+  const values = new Map<number, Record<string, number>>()
   for (const entry of entries) {
-    const at = origin + Math.floor((entry.at - origin) / size) * size
-    sums.set(at, addSums(sums.get(at) ?? emptySums, entry.sums))
+    const at = bucket(entry.at)
+    const sum = values.get(at) ?? {}
+    for (const t of tokenSeries) sum[t.key] = (sum[t.key] ?? 0) + entry.sums[t.field]
+    values.set(at, sum)
   }
-  return bucketStarts(range).map((at) => {
-    const s = sums.get(at) ?? emptySums
-    return { at, values: Object.fromEntries(tokenSeries.map((t) => [t.key, s[t.field]])) }
-  })
+  return bucketStarts(range).map((at) => ({
+    at,
+    values: values.get(at) ?? Object.fromEntries(tokenSeries.map((t) => [t.key, 0])),
+  }))
+}
+
+/** The cache share of each bucket in percent, `null` where no run had input. The server computes it. */
+export function cacheShareBuckets(range: UsageRange, entries: UsageEntry[]): (number | null)[] {
+  const bucket = bucketOf(range)
+  const shares = new Map<number, number>()
+  for (const entry of entries) {
+    if (entry.sums.cache_share !== null) shares.set(bucket(entry.at), entry.sums.cache_share * 100)
+  }
+  return bucketStarts(range).map((at) => shares.get(at) ?? null)
 }

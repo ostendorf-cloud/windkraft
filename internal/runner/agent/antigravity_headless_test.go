@@ -174,6 +174,10 @@ func TestAntigravityHeadlessResumeFixtureCountsTheWholeConversation(t *testing.T
 	if u.InputTokens != 18010 || u.OutputTokens != 65 || u.CacheReadTokens != 13373 {
 		t.Fatalf("usage %+v", u)
 	}
+	// The share of the input that came from the cache, as the reports compute it.
+	if got := float64(u.CacheReadTokens) / float64(u.InputTokens+u.CacheReadTokens+u.CacheCreationTokens); got != 13373.0/31383 {
+		t.Errorf("cache share = %v, want %v", got, 13373.0/31383)
+	}
 }
 
 func TestAntigravityHeadlessDeniedToolFixture(t *testing.T) {

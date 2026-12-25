@@ -2,9 +2,12 @@
 <script setup lang="ts">
 import type { Schemas } from '@windkraft/api-client'
 
-// All sessions of the range: the total tokens, the estimated cost and one bar split by agent program.
+// All sessions of the range: the total tokens, the estimated cost, what came from the cache and what that
+// saved, and one bar split by agent program.
 const props = defineProps<{
   sums: Schemas['UsageSums']
+  /** The cache share of the period before, `null` where there is none. */
+  previousShare: number | null
   agents: UsageLine[]
   /** The state of the read of the agents. */
   status: ViewStatus
@@ -16,6 +19,15 @@ const { t, te } = useI18n()
 const format = useFormat()
 
 const tokens = computed(() => tokensOf(props.sums))
+// Without a share of both ranges there is no change to show, and no zero either.
+const change = computed(() => shareChange(props.sums.cache_share, props.previousShare))
+const changeText = computed(() => {
+  const points = change.value
+  if (points === null) return ''
+  if (points === 0) return t('usage.summary.change.same')
+  return t(`usage.summary.change.${points > 0 ? 'more' : 'less'}`, { points: format.points(points) })
+})
+const saved = computed(() => props.sums.cache_saved_usd)
 const uncosted = computed(() => uncostedRequests(props.sums))
 const parts = computed(() => segments(props.agents.map((a) => ({ key: a.key, value: a.tokens }))))
 const xOf = computed(() => new Map(parts.value.map((p) => [p.key, p])))
@@ -35,7 +47,7 @@ const agents = computed(() =>
       <UiCardDescription>{{ t('usage.summary.text') }}</UiCardDescription>
     </UiCardHeader>
     <UiCardContent class="flex flex-col gap-4">
-      <dl class="grid grid-cols-2 gap-4">
+      <dl class="grid gap-4 sm:grid-cols-2">
         <div>
           <dt class="text-sm text-muted-foreground">{{ t('usage.summary.tokens') }}</dt>
           <dd class="text-2xl font-semibold tabular-nums" data-testid="usage-total-tokens">
@@ -47,6 +59,42 @@ const agents = computed(() =>
           <dd class="text-2xl font-semibold tabular-nums" data-testid="usage-total-cost">
             {{ format.cost(sums.cost_usd) }}
           </dd>
+        </div>
+        <div data-testid="usage-cached">
+          <dt class="text-sm text-muted-foreground">{{ t('usage.summary.fromCache') }}</dt>
+          <dd class="text-2xl font-semibold tabular-nums" data-testid="usage-cache-share">
+            {{ sums.cache_share === null ? t('usage.noValue') : format.ratio(sums.cache_share) }}
+          </dd>
+          <dd class="text-sm tabular-nums">
+            {{ t('usage.summary.cacheRead', { tokens: format.number(sums.cache_read_tokens) }) }}
+          </dd>
+          <dd v-if="changeText" class="text-sm tabular-nums" data-testid="usage-cache-change">
+            {{ changeText }}
+          </dd>
+          <dd class="text-xs text-muted-foreground">{{ t('usage.summary.fromCacheText') }}</dd>
+        </div>
+        <div data-testid="usage-saved">
+          <dt class="text-sm text-muted-foreground">{{ t('usage.summary.saved') }}</dt>
+          <template v-if="saved === null">
+            <dd class="text-2xl font-semibold">{{ t('usage.noValue') }}</dd>
+            <dd class="text-xs text-muted-foreground">{{ t('usage.summary.savedUnknown') }}</dd>
+          </template>
+          <template v-else>
+            <dd class="text-2xl font-semibold tabular-nums">
+              {{
+                saved < 0 ? t('usage.summary.costMore', { cost: format.cost(-saved) }) : format.cost(saved)
+              }}
+            </dd>
+            <dd class="text-xs text-muted-foreground">{{ t('usage.summary.savedText') }}</dd>
+            <dd v-if="sums.split_requests < sums.requests" class="text-xs text-muted-foreground">
+              {{
+                t('usage.summary.savedPartial', {
+                  count: format.number(sums.requests - sums.split_requests),
+                  requests: format.number(sums.requests),
+                })
+              }}
+            </dd>
+          </template>
         </div>
       </dl>
       <ViewState :status="status" :error="error" :count="2" @retry="emit('retry')">

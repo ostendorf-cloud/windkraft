@@ -61,7 +61,8 @@ const agentTypes = useUsageSection(range, filters, 'agent_type')
 const steps = useUsageSection(range, filters, 'step')
 const projectsUsage = useUsageSection(range, filters, 'project')
 const accountsUsage = useUsageSection(range, filters, 'account')
-const sections = [total, models, agentTypes, steps, projectsUsage, accountsUsage]
+const tasksUsage = useUsageSection(range, filters, 'task')
+const sections = [total, models, agentTypes, steps, projectsUsage, accountsUsage, tasksUsage]
 
 // A range ends with the bucket that runs now, so the page moves on and reads the next one when it ends.
 let timer: ReturnType<typeof setInterval> | undefined
@@ -121,19 +122,27 @@ function retryLimit(window: LimitWindowName) {
 }
 const mainError = computed(() => total.error.value)
 
-const modelLines = computed(() => byModel(models.entries.value))
-const agentLines = computed(() => byAgentType(agentTypes.entries.value))
-const stepLines = computed(() => byStep(steps.entries.value))
-const projectLines = computed(() => byProject(projectsUsage.entries.value))
-const accountLines = computed(() => byAccount(accountsUsage.entries.value))
+const linesOfSection = (section: ReturnType<typeof useUsageSection>) =>
+  computed(() => linesOf(section.groups.value, section.totals.value?.sums ?? null))
+const modelLines = linesOfSection(models)
+const agentLines = linesOfSection(agentTypes)
+const stepLines = linesOfSection(steps)
+const projectLines = linesOfSection(projectsUsage)
+const accountLines = linesOfSection(accountsUsage)
+const taskLines = linesOfSection(tasksUsage)
+
+// The table by task holds the tasks with the most tokens and sorts inside them, so that a low share there
+// always stands next to many tokens.
+const maxTasks = 50
+const topTaskLines = computed(() => taskLines.value.slice(0, maxTasks))
+const moreTasks = computed(() => {
+  const more = taskLines.value.length - topTaskLines.value.length
+  return more > 0 ? t('usage.tasks.more', { count: format.number(more) }, more) : ''
+})
 
 const sums = computed(() => total.totals.value?.sums ?? emptySums)
 const merged = computed(() => total.totals.value?.merged ?? 0)
-const yieldTokens = computed(() => yieldPerMerge(tokensOf(sums.value), merged.value))
-const changes = computed(() => total.totals.value?.changes ?? null)
-const lineTokens = computed(() =>
-  changes.value ? yieldPerLine(changes.value.tokens, changedLines(changes.value)) : null,
-)
+const previousShare = computed(() => total.previous.value?.totals.cache_share ?? null)
 const empty = computed(() => sums.value.runs === 0 && merged.value === 0)
 
 function retry() {
@@ -178,9 +187,10 @@ function retry() {
     <template v-else>
       <p v-if="empty" class="text-sm text-muted-foreground" role="status">{{ t('usage.empty.range') }}</p>
 
-      <div class="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+      <div class="grid gap-4 2xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         <UsageSummary
           :sums="sums"
+          :previous-share="previousShare"
           :agents="agentLines"
           :status="sectionState(agentTypes)"
           :error="agentTypes.error.value"
@@ -196,43 +206,17 @@ function retry() {
 
       <UsageTokensChart :range="range" :entries="total.entries.value" />
 
-      <UiCard class="min-w-0" data-testid="usage-yield">
-        <UiCardHeader>
-          <h2 class="leading-none font-semibold">{{ t('usage.yield.title') }}</h2>
-          <UiCardDescription>{{ t('usage.yield.text') }}</UiCardDescription>
-        </UiCardHeader>
-        <UiCardContent>
-          <p v-if="yieldTokens === null" class="text-sm text-muted-foreground">{{ t('usage.yield.none') }}</p>
-          <p v-else class="text-2xl font-semibold tabular-nums">
-            {{
-              t('usage.yield.value', { tokens: format.number(yieldTokens), merged: format.number(merged) })
-            }}
-          </p>
-          <div v-if="merged > 0 && changes" class="mt-4 flex flex-col gap-1">
-            <p v-if="changes.tasks === 0" class="text-sm text-muted-foreground">
-              {{ t('usage.yield.line.none') }}
-            </p>
-            <template v-else>
-              <p v-if="lineTokens === null" class="text-sm text-muted-foreground">
-                {{ t('usage.yield.line.noLines') }}
-              </p>
-              <p v-else class="text-2xl font-semibold tabular-nums">
-                {{ t('usage.yield.line.value', { tokens: format.number(lineTokens) }) }}
-              </p>
-              <p class="text-sm tabular-nums">
-                {{
-                  t('usage.yield.line.counted', {
-                    lines: format.number(changedLines(changes)),
-                    tasks: format.number(changes.tasks),
-                    merged: format.number(merged),
-                  })
-                }}
-              </p>
-              <p class="text-sm text-muted-foreground">{{ t('usage.yield.line.text') }}</p>
-            </template>
-          </div>
-        </UiCardContent>
-      </UiCard>
+      <div class="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+        <UsageCostKinds :sums="sums" />
+        <UsageCacheShareChart :range="range" :entries="total.entries.value" />
+      </div>
+
+      <UsageAverages
+        :averages="total.averages.value"
+        :failed="total.failedOrRepeated.value"
+        :merged="merged"
+        :changes="total.totals.value?.changes ?? null"
+      />
 
       <UsageLimits
         :range="range"
@@ -264,6 +248,19 @@ function retry() {
 
       <div class="flex flex-col gap-4">
         <UsageBarTable
+          costs
+          data-testid="usage-by-account"
+          :title="t('usage.byAccount.title')"
+          :text="t('usage.byAccount.text')"
+          :caption="t('usage.byAccount.caption')"
+          :name-header="t('usage.column.account')"
+          :lines="accountLines"
+          :empty-name="t('usage.noAccount')"
+          :status="sectionState(accountsUsage)"
+          :error="accountsUsage.error.value"
+          @retry="accountsUsage.refetch()"
+        />
+        <UsageBarTable
           :title="t('usage.steps.title')"
           :text="t('usage.steps.text')"
           :caption="t('usage.steps.caption')"
@@ -285,6 +282,20 @@ function retry() {
           :status="sectionState(projectsUsage)"
           :error="projectsUsage.error.value"
           @retry="projectsUsage.refetch()"
+        />
+        <UsageBarTable
+          data-testid="usage-by-task"
+          :title="t('usage.tasks.title')"
+          :text="t('usage.tasks.text')"
+          :caption="t('usage.tasks.caption')"
+          :name-header="t('usage.column.task')"
+          :lines="topTaskLines"
+          :empty-name="t('usage.noTask')"
+          :link="(key: string) => localePath(`/tasks/${key}`)"
+          :note="moreTasks"
+          :status="sectionState(tasksUsage)"
+          :error="tasksUsage.error.value"
+          @retry="tasksUsage.refetch()"
         />
       </div>
     </template>

@@ -129,3 +129,63 @@ func TestReportMergedChanges(t *testing.T) {
 		t.Errorf("project filter = %+v, %v, want %+v", rep.Changes, err, two)
 	}
 }
+
+// The sums of a project over the range add up the merges and the changed lines
+// of its days. The other groups have neither.
+func TestGroupsAddUpTheMerges(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	store := usagestore.New(w.pool)
+	d1, d2 := at(2026, 12, 1, 10, 0), at(2026, 12, 2, 10, 0)
+	for _, m := range []struct {
+		task, url      string
+		day            time.Time
+		added, removed int
+		tokens         int64
+	}{
+		{"one", "u1", d1, 10, 1, 100},
+		{"two", "u2", d2, 200, 30, 2000},
+	} {
+		w.run(runSpec{project: "p", task: m.task, account: "acc1", model: "m", endedAt: m.day, usage: u(1, m.tokens-30, 0, 1)})
+		w.merge(m.task, "merge_pull_request", m.url, m.added, m.removed, m.day)
+	}
+
+	type sums struct {
+		Key     string
+		Merged  int64
+		Changes usagestore.Changes
+	}
+	want := []sums{{
+		Key: w.projects["p"].String(), Merged: 2,
+		Changes: usagestore.Changes{Tasks: 2, LinesAdded: 210, LinesRemoved: 31, Tokens: 2100},
+	}}
+	from, to := day(12, 1), day(12, 3)
+	for _, group := range []usagestore.Group{usagestore.GroupProject, usagestore.GroupModel} {
+		rep, err := store.Report(t.Context(), from, to, group, usagestore.Filter{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ser, err := store.Series(t.Context(), from, to, usagestore.Bucket1d, group, usagestore.Filter{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, groups := range map[string][]usagestore.GroupSums{"report": rep.Groups, "series": ser.Groups} {
+			if group == usagestore.GroupModel {
+				if len(groups) != 1 || groups[0].Merged != nil || groups[0].Changes != nil {
+					t.Errorf("%s by model = %+v, want one group without merges", name, groups)
+				}
+				continue
+			}
+			got := []sums{}
+			for _, g := range groups {
+				if g.Merged == nil || g.Changes == nil {
+					t.Fatalf("%s group without merges: %+v", name, g)
+				}
+				got = append(got, sums{g.Key, *g.Merged, *g.Changes})
+			}
+			if diff := cmp.Diff(want, got); diff != "" {
+				t.Errorf("%s by project (-want +got):\n%s", name, diff)
+			}
+		}
+	}
+}

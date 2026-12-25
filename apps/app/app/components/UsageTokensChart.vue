@@ -50,6 +50,7 @@ const total = computed(() =>
         :tick-label="tickLabel"
         :format="format.number"
         :format-tick="format.compact"
+        switchable
       />
     </UiCardContent>
   </UiCard>

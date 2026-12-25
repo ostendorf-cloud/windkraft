@@ -158,6 +158,51 @@ func (q *Queries) ExpireUsageEvents(ctx context.Context, arg ExpireUsageEventsPa
 	return result.RowsAffected(), nil
 }
 
+const failedOrRepeatedRuns = `-- name: FailedOrRepeatedRuns :one
+SELECT count(*)::bigint AS runs, COALESCE(sum(r.usage_cost_micros), 0)::bigint AS cost_micros
+FROM runs r
+JOIN sessions s ON s.id = r.session_id
+LEFT JOIN opinion_jobs oj ON oj.id = s.opinion_job_id
+LEFT JOIN opinion_rounds o ON o.id = oj.round_id
+LEFT JOIN tasks t ON t.id = COALESCE(s.task_id, o.task_id)
+WHERE r.ended_at >= $1::timestamptz AND r.ended_at < $2::timestamptz
+  AND ($3::uuid IS NULL OR t.project_id = $3)
+  AND ($4::text IS NULL OR r.account = $4)
+  AND (r.state <> 'succeeded' OR (s.task_id IS NOT NULL AND EXISTS (
+        SELECT 1 FROM runs pr JOIN sessions ps ON ps.id = pr.session_id
+        WHERE ps.task_id = s.task_id AND ps.step_key IS NOT DISTINCT FROM s.step_key
+          AND (pr.created_at, pr.id) < (r.created_at, r.id))))
+`
+
+type FailedOrRepeatedRunsParams struct {
+	RangeStart time.Time
+	RangeEnd   time.Time
+	ProjectID  *uuid.UUID
+	Account    *string
+}
+
+type FailedOrRepeatedRunsRow struct {
+	Runs       int64
+	CostMicros int64
+}
+
+// The runs that ended in a half open range and failed or are a later run of the
+// same step of a task, each once, with their cost. The joins and filters are
+// those of UsageReport. The rule is that of the statistics in
+// internal/activity/statistics.go: change one only with the other. A run
+// without a task can only count as failed.
+func (q *Queries) FailedOrRepeatedRuns(ctx context.Context, arg FailedOrRepeatedRunsParams) (FailedOrRepeatedRunsRow, error) {
+	row := q.db.QueryRow(ctx, failedOrRepeatedRuns,
+		arg.RangeStart,
+		arg.RangeEnd,
+		arg.ProjectID,
+		arg.Account,
+	)
+	var i FailedOrRepeatedRunsRow
+	err := row.Scan(&i.Runs, &i.CostMicros)
+	return i, err
+}
+
 const insertAccountBudgets = `-- name: InsertAccountBudgets :execrows
 INSERT INTO account_budgets (account, monthly_cost_micros, daily_cost_micros)
 SELECT b.account, b.monthly_cost_micros, b.daily_cost_micros
@@ -881,21 +926,30 @@ UPDATE runs
 SET usage_requests = $1, usage_costed_requests = $2,
     usage_input_tokens = $3, usage_output_tokens = $4,
     usage_cache_read_tokens = $5, usage_cache_creation_tokens = $6,
-    usage_cost_micros = $7, usage_estimated_requests = $8, usage_models = $9::text[]
-WHERE id = $10 AND usage_requests IS NULL
+    usage_cost_micros = $7, usage_estimated_requests = $8, usage_models = $9::text[],
+    usage_split_requests = $10, usage_input_cost_micros = $11,
+    usage_output_cost_micros = $12, usage_cache_read_cost_micros = $13,
+    usage_cache_write_cost_micros = $14, usage_cache_saved_micros = $15
+WHERE id = $16 AND usage_requests IS NULL
 `
 
 type SetRunUsageParams struct {
-	Requests            *int64
-	CostedRequests      *int64
-	InputTokens         *int64
-	OutputTokens        *int64
-	CacheReadTokens     *int64
-	CacheCreationTokens *int64
-	CostMicros          *int64
-	EstimatedRequests   *int64
-	Models              []string
-	ID                  uuid.UUID
+	Requests             *int64
+	CostedRequests       *int64
+	InputTokens          *int64
+	OutputTokens         *int64
+	CacheReadTokens      *int64
+	CacheCreationTokens  *int64
+	CostMicros           *int64
+	EstimatedRequests    *int64
+	Models               []string
+	SplitRequests        *int64
+	InputCostMicros      *int64
+	OutputCostMicros     *int64
+	CacheReadCostMicros  *int64
+	CacheWriteCostMicros *int64
+	CacheSavedMicros     *int64
+	ID                   uuid.UUID
 }
 
 // Sets the sums of a run once. A finished frame that arrives again changes
@@ -911,6 +965,12 @@ func (q *Queries) SetRunUsage(ctx context.Context, arg SetRunUsageParams) (int64
 		arg.CostMicros,
 		arg.EstimatedRequests,
 		arg.Models,
+		arg.SplitRequests,
+		arg.InputCostMicros,
+		arg.OutputCostMicros,
+		arg.CacheReadCostMicros,
+		arg.CacheWriteCostMicros,
+		arg.CacheSavedMicros,
 		arg.ID,
 	)
 	if err != nil {
@@ -1109,6 +1169,12 @@ SELECT
     COALESCE(sum(r.usage_cache_read_tokens), 0)::bigint AS cache_read_tokens,
     COALESCE(sum(r.usage_cache_creation_tokens), 0)::bigint AS cache_creation_tokens,
     COALESCE(sum(r.usage_cost_micros), 0)::bigint AS cost_micros,
+    COALESCE(sum(r.usage_split_requests), 0)::bigint AS split_requests,
+    COALESCE(sum(r.usage_input_cost_micros), 0)::bigint AS input_cost_micros,
+    COALESCE(sum(r.usage_output_cost_micros), 0)::bigint AS output_cost_micros,
+    COALESCE(sum(r.usage_cache_read_cost_micros), 0)::bigint AS cache_read_cost_micros,
+    COALESCE(sum(r.usage_cache_write_cost_micros), 0)::bigint AS cache_write_cost_micros,
+    COALESCE(sum(r.usage_cache_saved_micros), 0)::bigint AS cache_saved_micros,
     COALESCE(sum(EXTRACT(EPOCH FROM (r.ended_at - r.started_at))) FILTER (WHERE r.started_at IS NOT NULL AND r.ended_at IS NOT NULL), 0)::float8 AS run_seconds,
     count(r.brief_bytes) FILTER (WHERE r.ended_at IS NOT NULL)::bigint AS brief_runs,
     COALESCE(sum(r.brief_bytes) FILTER (WHERE r.ended_at IS NOT NULL), 0)::bigint AS brief_bytes,
@@ -1122,22 +1188,28 @@ ORDER BY min(r.created_at), 1
 `
 
 type TaskUsageByStepRow struct {
-	StepKey             string
-	StepName            string
-	Runs                int64
-	LiveRuns            int64
-	Requests            int64
-	CostedRequests      int64
-	EstimatedRequests   int64
-	InputTokens         int64
-	OutputTokens        int64
-	CacheReadTokens     int64
-	CacheCreationTokens int64
-	CostMicros          int64
-	RunSeconds          float64
-	BriefRuns           int64
-	BriefBytes          int64
-	LargestBriefBytes   int64
+	StepKey              string
+	StepName             string
+	Runs                 int64
+	LiveRuns             int64
+	Requests             int64
+	CostedRequests       int64
+	EstimatedRequests    int64
+	InputTokens          int64
+	OutputTokens         int64
+	CacheReadTokens      int64
+	CacheCreationTokens  int64
+	CostMicros           int64
+	SplitRequests        int64
+	InputCostMicros      int64
+	OutputCostMicros     int64
+	CacheReadCostMicros  int64
+	CacheWriteCostMicros int64
+	CacheSavedMicros     int64
+	RunSeconds           float64
+	BriefRuns            int64
+	BriefBytes           int64
+	LargestBriefBytes    int64
 }
 
 // The sums of all ended runs of one task by the step of the session, with the
@@ -1166,6 +1238,12 @@ func (q *Queries) TaskUsageByStep(ctx context.Context, taskID uuid.UUID) ([]Task
 			&i.CacheReadTokens,
 			&i.CacheCreationTokens,
 			&i.CostMicros,
+			&i.SplitRequests,
+			&i.InputCostMicros,
+			&i.OutputCostMicros,
+			&i.CacheReadCostMicros,
+			&i.CacheWriteCostMicros,
+			&i.CacheSavedMicros,
 			&i.RunSeconds,
 			&i.BriefRuns,
 			&i.BriefBytes,
@@ -1284,6 +1362,12 @@ SELECT
     COALESCE(sum(r.usage_cache_read_tokens), 0)::bigint AS cache_read_tokens,
     COALESCE(sum(r.usage_cache_creation_tokens), 0)::bigint AS cache_creation_tokens,
     COALESCE(sum(r.usage_cost_micros), 0)::bigint AS cost_micros,
+    COALESCE(sum(r.usage_split_requests), 0)::bigint AS split_requests,
+    COALESCE(sum(r.usage_input_cost_micros), 0)::bigint AS input_cost_micros,
+    COALESCE(sum(r.usage_output_cost_micros), 0)::bigint AS output_cost_micros,
+    COALESCE(sum(r.usage_cache_read_cost_micros), 0)::bigint AS cache_read_cost_micros,
+    COALESCE(sum(r.usage_cache_write_cost_micros), 0)::bigint AS cache_write_cost_micros,
+    COALESCE(sum(r.usage_cache_saved_micros), 0)::bigint AS cache_saved_micros,
     COALESCE(sum(EXTRACT(EPOCH FROM (r.ended_at - r.started_at))) FILTER (WHERE r.started_at IS NOT NULL), 0)::float8 AS run_seconds
 FROM runs r
 JOIN sessions s ON s.id = r.session_id
@@ -1308,20 +1392,26 @@ type UsageReportParams struct {
 }
 
 type UsageReportRow struct {
-	Day                 pgtype.Date
-	Key                 string
-	Label               string
-	AccountFamily       string
-	Runs                int64
-	Requests            int64
-	CostedRequests      int64
-	EstimatedRequests   int64
-	InputTokens         int64
-	OutputTokens        int64
-	CacheReadTokens     int64
-	CacheCreationTokens int64
-	CostMicros          int64
-	RunSeconds          float64
+	Day                  pgtype.Date
+	Key                  string
+	Label                string
+	AccountFamily        string
+	Runs                 int64
+	Requests             int64
+	CostedRequests       int64
+	EstimatedRequests    int64
+	InputTokens          int64
+	OutputTokens         int64
+	CacheReadTokens      int64
+	CacheCreationTokens  int64
+	CostMicros           int64
+	SplitRequests        int64
+	InputCostMicros      int64
+	OutputCostMicros     int64
+	CacheReadCostMicros  int64
+	CacheWriteCostMicros int64
+	CacheSavedMicros     int64
+	RunSeconds           float64
 }
 
 // The usage of the runs that ended in a half open range, by UTC day and one key.
@@ -1367,6 +1457,12 @@ func (q *Queries) UsageReport(ctx context.Context, arg UsageReportParams) ([]Usa
 			&i.CacheReadTokens,
 			&i.CacheCreationTokens,
 			&i.CostMicros,
+			&i.SplitRequests,
+			&i.InputCostMicros,
+			&i.OutputCostMicros,
+			&i.CacheReadCostMicros,
+			&i.CacheWriteCostMicros,
+			&i.CacheSavedMicros,
 			&i.RunSeconds,
 		); err != nil {
 			return nil, err
@@ -1412,6 +1508,12 @@ SELECT
     COALESCE(sum(r.usage_cache_read_tokens), 0)::bigint AS cache_read_tokens,
     COALESCE(sum(r.usage_cache_creation_tokens), 0)::bigint AS cache_creation_tokens,
     COALESCE(sum(r.usage_cost_micros), 0)::bigint AS cost_micros,
+    COALESCE(sum(r.usage_split_requests), 0)::bigint AS split_requests,
+    COALESCE(sum(r.usage_input_cost_micros), 0)::bigint AS input_cost_micros,
+    COALESCE(sum(r.usage_output_cost_micros), 0)::bigint AS output_cost_micros,
+    COALESCE(sum(r.usage_cache_read_cost_micros), 0)::bigint AS cache_read_cost_micros,
+    COALESCE(sum(r.usage_cache_write_cost_micros), 0)::bigint AS cache_write_cost_micros,
+    COALESCE(sum(r.usage_cache_saved_micros), 0)::bigint AS cache_saved_micros,
     COALESCE(sum(EXTRACT(EPOCH FROM (r.ended_at - r.started_at))) FILTER (WHERE r.started_at IS NOT NULL), 0)::float8 AS run_seconds
 FROM runs r
 JOIN sessions s ON s.id = r.session_id
@@ -1437,20 +1539,26 @@ type UsageSeriesParams struct {
 }
 
 type UsageSeriesRow struct {
-	BucketStart         time.Time
-	Key                 string
-	Label               string
-	AccountFamily       string
-	Runs                int64
-	Requests            int64
-	CostedRequests      int64
-	EstimatedRequests   int64
-	InputTokens         int64
-	OutputTokens        int64
-	CacheReadTokens     int64
-	CacheCreationTokens int64
-	CostMicros          int64
-	RunSeconds          float64
+	BucketStart          time.Time
+	Key                  string
+	Label                string
+	AccountFamily        string
+	Runs                 int64
+	Requests             int64
+	CostedRequests       int64
+	EstimatedRequests    int64
+	InputTokens          int64
+	OutputTokens         int64
+	CacheReadTokens      int64
+	CacheCreationTokens  int64
+	CostMicros           int64
+	SplitRequests        int64
+	InputCostMicros      int64
+	OutputCostMicros     int64
+	CacheReadCostMicros  int64
+	CacheWriteCostMicros int64
+	CacheSavedMicros     int64
+	RunSeconds           float64
 }
 
 // The usage of the runs that ended in a half open range in fixed buckets that
@@ -1486,6 +1594,12 @@ func (q *Queries) UsageSeries(ctx context.Context, arg UsageSeriesParams) ([]Usa
 			&i.CacheReadTokens,
 			&i.CacheCreationTokens,
 			&i.CostMicros,
+			&i.SplitRequests,
+			&i.InputCostMicros,
+			&i.OutputCostMicros,
+			&i.CacheReadCostMicros,
+			&i.CacheWriteCostMicros,
+			&i.CacheSavedMicros,
 			&i.RunSeconds,
 		); err != nil {
 			return nil, err
