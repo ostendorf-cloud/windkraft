@@ -82,6 +82,8 @@ func TestResolve(t *testing.T) {
 		},
 		{name: "loopback http allowed", env: map[string]string{"WINDKRAFT_RUNNER_SERVER": "http://127.0.0.1:8080", "WINDKRAFT_RUNNER_TOKEN": "x"}},
 		{name: "remote http refused", env: map[string]string{"WINDKRAFT_RUNNER_SERVER": "http://api.example.com", "WINDKRAFT_RUNNER_TOKEN": "x"}, wantErr: "https"},
+		{name: "wss refused", env: map[string]string{"WINDKRAFT_RUNNER_SERVER": "wss://api.example.com", "WINDKRAFT_RUNNER_TOKEN": "x"}, wantErr: `scheme "wss" is not https`},
+		{name: "loopback ws refused", env: map[string]string{"WINDKRAFT_RUNNER_SERVER": "ws://127.0.0.1:8080", "WINDKRAFT_RUNNER_TOKEN": "x"}, wantErr: `scheme "ws" is not https`},
 		{name: "no server", env: map[string]string{"WINDKRAFT_RUNNER_TOKEN": "x"}, wantErr: "server URL is required"},
 		{name: "no token", env: map[string]string{"WINDKRAFT_RUNNER_SERVER": "https://a.example.com"}, wantErr: "token is required"},
 		{name: "token with space", env: map[string]string{"WINDKRAFT_RUNNER_SERVER": "https://a.example.com", "WINDKRAFT_RUNNER_TOKEN": "a b"}, wantErr: "white space"},
@@ -464,5 +466,21 @@ func TestAgentEnv(t *testing.T) {
 	}
 	if _, err := config.AgentEnv(config.Sources{AgentEnv: []string{"TERM"}}, config.File{}, lookup(nil)); err == nil {
 		t.Error("TERM was not refused")
+	}
+}
+
+// The check of a host starts programs with these settings, so a refused value must not reach them.
+func TestReadLeavesRefusedValuesOut(t *testing.T) {
+	t.Parallel()
+	home, tools := t.TempDir(), t.TempDir()
+	cfg, missing, wrong := config.Read(config.Sources{}, config.File{
+		AgentEnv:          []string{"GOOD", "WINDKRAFT_RUNNER_TOKEN", "TERM"},
+		BoundaryReadPaths: []string{tools, home},
+	}, lookup(map[string]string{"HOME": home}))
+	if !slices.Equal(cfg.AgentEnv, []string{"GOOD"}) || !slices.Equal(cfg.BoundaryReadPaths, []string{tools}) {
+		t.Errorf("agent env %v, read paths %v", cfg.AgentEnv, cfg.BoundaryReadPaths)
+	}
+	if len(missing) != 2 || len(wrong) != 3 {
+		t.Errorf("missing %v, wrong %v, want the server and the token, and one error for each refused value", missing, wrong)
 	}
 }
