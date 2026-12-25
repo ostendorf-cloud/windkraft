@@ -662,6 +662,9 @@ func (a *app) printTask(t gen.Task, runner *cli.TaskRunner) {
 	if t.KeptOnRunnerReason != nil {
 		row("kept on runner:", fmt.Sprintf("%s (move it with windkraft tasks rebind %d)", oneLine(*t.KeptOnRunnerReason), t.Number))
 	}
+	if text := waitingText(t); text != "" {
+		row("waiting for:", text)
+	}
 	handover := handoverRows(t.Handover)
 	for _, r := range handover.responsibility {
 		row(r[0], r[1])
@@ -811,6 +814,27 @@ func (a *app) printComments(list []gen.Comment) {
 		}
 		_, _ = fmt.Fprintf(a.stdout, "\n%s  %s\n%s\n", c.CreatedAt.UTC().Format(time.RFC3339), oneLine(who), safeBlock(c.Body))
 	}
+}
+
+// waitingText says why the scheduler found no run for a waiting task. It is empty
+// when another row says it already, the cases the task page leaves out too.
+func waitingText(t gen.Task) string {
+	if t.WaitingReason == nil || *t.WaitingReason == "dependency" ||
+		t.WaitsForPausedRunner || t.KeptOnRunnerReason != nil || len(t.RunnersNotReady) > 0 {
+		return ""
+	}
+	on := ""
+	if t.RunnerName != nil {
+		on = " on " + oneLine(*t.RunnerName)
+	}
+	if *t.WaitingReason != "no_slot" {
+		return oneLine(*t.WaitingReason) + on
+	}
+	text := "a free slot" + on
+	if t.WaitsWithUnpushedWork {
+		text += " (stays: the last run may have left work that is not pushed)"
+	}
+	return text
 }
 
 // steers reports whether a character could drive the terminal or change the
