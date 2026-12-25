@@ -28,7 +28,7 @@ func (a *app) usageCommand() *cobra.Command {
 		Short: "Show tokens, estimated cost and budgets",
 		Long: "Sums the runs that ended in a range of UTC days, the last 30 without --from and --to: one row per day, or with --by one row per group over the whole range, the most tokens first. " +
 			"The cost is an estimate at list price. windkraft estimates it when the agent reports none. It is incomplete when requests have no cost.\n" +
-			"CACHED is the share of the input that came from the cache: cache read / (input + cache read + cache write). Below the table are that share with the one of the period of the same length before, what the cache saved (an estimate, negative when writing to it cost more), the cost by kind of token, tokens and cost per run and per merged pull request, and the cost of failed or repeated runs. With --by only the share is there.\n" +
+			"CACHED is the share of the input that came from the cache: cache read / (input + cache read + cache write). Below the table are that share with the one of the period of the same length before, what the cache saved (an estimate, negative when writing to it cost more), the cost by kind of token, tokens and cost per run and per merged pull request, and the cost of failed or repeated runs. With --by the period before, the averages and the failed or repeated runs are left out, because they are of the whole range only.\n" +
 			"Below it are the budgets of the accounts with what they spent. They are always those of today and this month for all accounts: the range and the filters do not apply to them.\n" +
 			"-o json prints {\"usage\": …, \"budgets\": […]} as the API answers both, with the rows by day also with --by.",
 		Example: "  windkraft usage\n  windkraft usage --from 2026-12-01 --to 2026-12-07 --by model\n  windkraft usage --by task --project shop-api -o json",
@@ -130,7 +130,7 @@ func (a *app) usageSeries(ctx context.Context, query cli.UsageSeriesQuery) error
 	if series.Previous != nil {
 		numbers.previous = &series.Previous.Totals
 	}
-	a.cacheNotes(numbers, query.By != "")
+	a.cacheNotes(numbers)
 	return nil
 }
 
@@ -149,8 +149,17 @@ func usageColumns(s gen.UsageSums) string {
 // shareText writes a share of 0 to 1 in percent.
 func shareText(share float64) string { return fmt.Sprintf("%.1f%%", share*100) }
 
-// rangeNumbers are what the answers have beside the rows: the numbers that only
-// a report without --by has are nil with it.
+// savingText writes what the cache saved or cost. Less than half a cent has four
+// digits, so it does not read as nothing.
+func savingText(usd float64) string {
+	if usd > 0 && usd < 0.005 {
+		return fmt.Sprintf("$%.4f", usd)
+	}
+	return fmt.Sprintf("$%.2f", usd)
+}
+
+// rangeNumbers are what the answers have beside the rows: previous, averages and
+// failed are nil with --by.
 type rangeNumbers struct {
 	totals   gen.UsageSums
 	previous *gen.UsageSums
@@ -159,9 +168,8 @@ type rangeNumbers struct {
 }
 
 // cacheNotes writes the lines about the cache, the cost by kind and the
-// averages below a usage table. grouped leaves out what a report with --by
-// does not show.
-func (a *app) cacheNotes(n rangeNumbers, grouped bool) {
+// averages below a usage table.
+func (a *app) cacheNotes(n rangeNumbers) {
 	line := func(format string, args ...any) { _, _ = fmt.Fprintf(a.stdout, format+"\n", args...) }
 	t := n.totals
 	if t.CacheShare == nil {
@@ -169,22 +177,19 @@ func (a *app) cacheNotes(n rangeNumbers, grouped bool) {
 	} else {
 		change := ""
 		// Without a share before there is no change, and no zero either.
-		if !grouped && n.previous != nil && n.previous.CacheShare != nil {
+		if n.previous != nil && n.previous.CacheShare != nil {
 			before := *n.previous.CacheShare
 			change = fmt.Sprintf(", period before %s (%+.1f percentage points)", shareText(before), (*t.CacheShare-before)*100)
 		}
 		line("From the cache: %s of the input%s.", shareText(*t.CacheShare), change)
 	}
-	if grouped {
-		return
-	}
 	switch saved := t.CacheSavedUsd; {
 	case saved == nil:
 		line("Saved by the cache: unknown, no request has a cost by kind.")
 	case *saved < 0:
-		line("The cache cost $%.2f more than it saved (an estimate).", -*saved)
+		line("The cache cost %s more than it saved (an estimate).", savingText(-*saved))
 	default:
-		line("Saved by the cache: $%.2f (an estimate).", *saved)
+		line("Saved by the cache: %s (an estimate).", savingText(*saved))
 	}
 	if t.CacheSavedUsd != nil && t.SplitRequests < t.Requests {
 		line("%d of %d requests are not in the saving and the cost by kind.", t.Requests-t.SplitRequests, t.Requests)
@@ -303,7 +308,7 @@ func (a *app) usage(ctx context.Context, query cli.UsageQuery) error {
 	if report.Previous != nil {
 		numbers.previous = &report.Previous.Totals
 	}
-	a.cacheNotes(numbers, query.By != "")
+	a.cacheNotes(numbers)
 	return a.budgets(budgets)
 }
 

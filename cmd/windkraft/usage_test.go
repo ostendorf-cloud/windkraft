@@ -109,9 +109,9 @@ func TestUsage(t *testing.T) {
 			t.Errorf("%s: %q, want %q:\n%s", first, got, want, res.out)
 		}
 	}
-	// With --by only the share is there.
-	wantNotes(t, res.out, "From the cache: 22.4% of the input.")
-	if strings.Contains(res.out, "Saved by") || strings.Contains(res.out, "Per run") {
+	// With --by the saving stays, and only the numbers of the whole range go.
+	wantNotes(t, res.out, "From the cache: 22.4% of the input.", "Saved by the cache: unknown, no request has a cost by kind.")
+	if strings.Contains(res.out, "Per run") || strings.Contains(res.out, "Failed or repeated") || strings.Contains(res.out, "period before") {
 		t.Errorf("grouped shows numbers of the whole range:\n%s", res.out)
 	}
 	if strings.ContainsRune(res.out, 0x1b) || !strings.Contains(res.out, "MODEL") {
@@ -221,7 +221,7 @@ func TestUsageSeries(t *testing.T) {
 		t.Fatal(res.errOut)
 	}
 	// The control character of a label is replaced, and an empty label is a dash.
-	wantLines(t, res.out, append([]string{title, "START MODEL " + head, "2026-12-01 05:00 opus [2J" + n, "2026-12-01 06:00 -" + n, "TOTAL" + n}, notes[:len(notes)-1]...)...)
+	wantLines(t, res.out, append([]string{title, "START MODEL " + head, "2026-12-01 05:00 opus [2J" + n, "2026-12-01 06:00 -" + n, "TOTAL" + n}, notes...)...)
 
 	res = run(t, envFor(srv), "", "usage", "series", "-o", "json")
 	var got struct {
@@ -276,7 +276,7 @@ func wantNotes(t *testing.T, out string, want ...string) {
 func TestUsageCacheNotes(t *testing.T) {
 	t.Parallel()
 	part := func(usd, share float64) gen.UsageCostPart { return gen.UsageCostPart{CostUsd: usd, Share: &share} }
-	share, saved := 0.5, -0.25
+	share, saved, small, loss := 0.5, -0.25, 0.000097, -0.000097
 	for name, tt := range map[string]struct {
 		numbers rangeNumbers
 		want    string
@@ -294,13 +294,21 @@ func TestUsageCacheNotes(t *testing.T) {
 				"2 of 5 requests are not in the saving and the cost by kind.\n" +
 				"Cost by kind: input $1.00 (25.0%), output $1.00 (25.0%), cache read $0.50 (12.5%), cache write $0.50 (12.5%), not split $1.00 (25.0%).\n",
 		},
+		"a saving of less than half a cent": {
+			rangeNumbers{totals: gen.UsageSums{CacheShare: &share, CacheSavedUsd: &small}},
+			"From the cache: 50.0% of the input.\nSaved by the cache: $0.0001 (an estimate).\n",
+		},
+		"a loss of less than half a cent": {
+			rangeNumbers{totals: gen.UsageSums{CacheShare: &share, CacheSavedUsd: &loss}},
+			"From the cache: 50.0% of the input.\nThe cache cost $0.0001 more than it saved (an estimate).\n",
+		},
 		"nothing": {
 			rangeNumbers{},
 			"From the cache: unknown, no input tokens.\nSaved by the cache: unknown, no request has a cost by kind.\n",
 		},
 	} {
 		var out strings.Builder
-		(&app{stdout: &out}).cacheNotes(tt.numbers, false)
+		(&app{stdout: &out}).cacheNotes(tt.numbers)
 		if out.String() != tt.want {
 			t.Errorf("%s:\n%s\nwant\n%s", name, out.String(), tt.want)
 		}
