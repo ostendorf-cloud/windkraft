@@ -312,6 +312,22 @@ func TestTasksRespond(t *testing.T) {
 			t.Errorf("body = %s", f.lastBody())
 		}
 	})
+	t.Run("none selected, alone and with a note", func(t *testing.T) {
+		withRequest(f, answersRequest())
+		r := run(t, envFor(srv), "", "tasks", "respond", "42",
+			"--select-none", "q3", "--select-none", "q1", "--answer", "q1=because")
+		if r.code != 0 {
+			t.Fatalf("code = %d: %s", r.code, r.errOut)
+		}
+		got := decodeBody(t, f)
+		want := []gen.Answer{
+			{QuestionId: "q1", Answer: new("because"), NoneSelected: new(true)},
+			{QuestionId: "q3", NoneSelected: new(true)},
+		}
+		if got.Answers == nil || !reflect.DeepEqual(*got.Answers, want) {
+			t.Errorf("body = %s", f.lastBody())
+		}
+	})
 	t.Run("answers file", func(t *testing.T) {
 		withRequest(f, answersRequest())
 		r := run(t, envFor(srv), "", "tasks", "respond", "42", "--answers-file", answersFile, "--comment", "note")
@@ -367,6 +383,8 @@ func TestTasksRespondRefusals(t *testing.T) {
 		{"select without =", []string{"42", "--approve", "--select", "q1"}, "<question id>=<value>"},
 		{"answers file with answer", []string{"42", "--approve", "--answers-file", file, "--answer", "q1=x"}, "not both"},
 		{"answers file with select", []string{"42", "--approve", "--answers-file", file, "--select", "q1=x"}, "not both"},
+		{"answers file with select none", []string{"42", "--approve", "--answers-file", file, "--select-none", "q1"}, "not both"},
+		{"select none without an ID", []string{"42", "--approve", "--select-none", " "}, "needs a question ID"},
 		{"two stdin flags", []string{"42", "--approve", "--comment-file", "-", "--answers-file", "-"}, "standard input"},
 		{"comment and comment file", []string{"42", "--approve", "--comment", "a", "--comment-file", file}, "not both"},
 		{"too long a comment", []string{"42", "--reject", "--comment", strings.Repeat("a", cli.MaxComment+1)}, "20000"},
@@ -418,6 +436,31 @@ func TestTasksRespondRefusals(t *testing.T) {
 		defer func() { f.answer = nil }()
 		r := run(t, envFor(srv), "", "tasks", "respond", "42", "--approve")
 		if r.code != exitFailed || !strings.Contains(r.errOut, "409 conflict") || !strings.Contains(r.errOut, "run `windkraft tasks show` again") {
+			t.Errorf("code = %d, stderr = %q", r.code, r.errOut)
+		}
+	})
+	t.Run("a refused answer names its question by the ID", func(t *testing.T) {
+		withRequest(f, answersRequest())
+		f.answer = func(w http.ResponseWriter, r *http.Request) bool {
+			if !strings.HasSuffix(r.URL.Path, "/respond") {
+				return false
+			}
+			w.Header().Set("Content-Type", "application/problem+json")
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(gen.Problem{
+				Type: "about:blank", Title: "The answers are not valid", Status: 400, Code: gen.ValidationFailed,
+				Errors: &[]gen.FieldError{
+					{Field: "answers[1].selected", Code: gen.InvalidFormat},
+					{Field: "answers[7].selected", Code: gen.Required},
+					{Field: "answers", Code: gen.Required},
+				},
+			})
+			return true
+		}
+		defer func() { f.answer = nil }()
+		r := run(t, envFor(srv), "", "tasks", "respond", "42", "--answer", "q1=x", "--select", "q3=Unknown")
+		want := "answers[q3].selected: invalid_format; answers[7].selected: required; answers: required"
+		if r.code != exitFailed || !strings.Contains(r.errOut, want) || strings.Contains(r.errOut, "answers[1]") {
 			t.Errorf("code = %d, stderr = %q", r.code, r.errOut)
 		}
 	})
