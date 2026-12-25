@@ -16,7 +16,7 @@ import (
 // TestRunnerHoursMigration migrates over an enabled and a paused runner and back.
 func TestRunnerHoursMigration(t *testing.T) {
 	t.Parallel()
-	const version = 20261225044122
+	const version = 20261225074429
 	conn, err := sql.Open("pgx", dbtest.New(t))
 	if err != nil {
 		t.Fatal(err)
