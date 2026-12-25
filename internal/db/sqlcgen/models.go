@@ -816,10 +816,10 @@ type Run struct {
 	MovedTipPushed           bool
 	WriteOrder               int64
 	NotSent                  bool
+	UsageEstimatedRequests   *int64
 	BriefBytes               *int64
 	Plugins                  []byte
 	Skills                   []string
-	UsageEstimatedRequests   *int64
 }
 
 type RunRecording struct {
