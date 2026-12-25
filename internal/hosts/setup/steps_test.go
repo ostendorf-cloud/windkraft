@@ -43,8 +43,9 @@ type fakeRegistrar struct {
 	// enabled is the flag of the runner.
 	enabled bool
 	// away keeps an enabled runner from being connected, and notReady is the reason a connected one gives.
-	away     bool
-	notReady string
+	away         bool
+	notReady     string
+	outsideHours bool
 	// comes says whether an away runner has connected by now.
 	comes func() bool
 	// live is the number of live runs. After each call of LiveRuns it takes the next of liveAfter, when there is one.
@@ -122,7 +123,7 @@ func (r *fakeRegistrar) Connection(ctx context.Context, id uuid.UUID) (ops.Runne
 	if err != nil || !on || (r.away && (r.comes == nil || !r.comes())) {
 		return ops.RunnerConnection{}, err
 	}
-	return ops.RunnerConnection{Connected: true, NotReady: r.notReady}, nil
+	return ops.RunnerConnection{Connected: true, NotReady: r.notReady, OutsideHours: r.outsideHours}, nil
 }
 
 func (r *fakeRegistrar) LiveRuns(context.Context, uuid.UUID) (int, error) {

@@ -155,6 +155,16 @@ func TestUpdateLeavesAConnectedOrPausedRunnerRunning(t *testing.T) {
 			message: "The runner is connected, but it is not ready: the disk is full",
 		},
 		{
+			name:    "outside its hours",
+			prepare: func(r *rig) { r.reg.outsideHours = true },
+			message: "The runner is connected, but it is outside its hours, so it takes no work until they begin.",
+		},
+		{
+			name:    "not ready outside its hours",
+			prepare: func(r *rig) { r.reg.notReady, r.reg.outsideHours = "the disk is full", true },
+			message: "The runner is connected, but it is not ready: the disk is full. It is also outside its hours.",
+		},
+		{
 			name:     "paused before",
 			prepare:  func(r *rig) { r.reg.enabled, r.reg.away = false, true },
 			message:  "The runner is paused, so it takes no work.",
@@ -182,6 +192,27 @@ func TestUpdateLeavesAConnectedOrPausedRunnerRunning(t *testing.T) {
 				t.Errorf("enabled = %v, set to %v", r.reg.enabled, r.reg.setEnabled)
 			}
 		})
+	}
+}
+
+func TestUpdateSaysThatARunnerWasPausedDuringTheWait(t *testing.T) {
+	r := rigBeforeUpdate(t)
+	r.reg.away = true
+	// The pause comes while the step waits: at the first look after its restart.
+	looks := 0
+	r.reg.comes = func() bool {
+		if looks++; looks == 3 {
+			r.reg.enabled = false
+		}
+		return false
+	}
+	r.setup.SetConnect(time.Millisecond, 20*time.Millisecond)
+	steps, ok := r.update(t.Context())
+	if !ok {
+		t.Fatalf("update failed: %+v", failedStep(steps))
+	}
+	if m := step(steps, "connected").Message; !strings.HasPrefix(m, "The runner is paused") {
+		t.Errorf("connected = %q", m)
 	}
 }
 

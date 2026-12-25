@@ -434,6 +434,10 @@ func TestRegistrarControlsTheRunnerOfAHost(t *testing.T) {
 	connection(hostID, hosts.RunnerConnection{Connected: true, NotReady: "the disk is full"})
 	e.exec(`UPDATE runners SET not_ready_cause = NULL, not_ready_reason = NULL, not_ready_since = NULL WHERE id = $1`, runnerID)
 
+	e.exec(`UPDATE runners SET outside_hours_until = now() + interval '1 hour' WHERE id = $1`, runnerID)
+	connection(hostID, hosts.RunnerConnection{Connected: true, OutsideHours: true})
+	e.exec(`UPDATE runners SET outside_hours_until = NULL WHERE id = $1`, runnerID)
+
 	// SetEnabled returns what the runner was.
 	if on, err := reg.Enabled(ctx, hostID); err != nil || !on {
 		t.Errorf("Enabled = %v, %v", on, err)

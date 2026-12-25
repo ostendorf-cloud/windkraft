@@ -43,6 +43,8 @@ type RunnerConnection struct {
 	Connected bool
 	// NotReady is the reason a connected runner gives for taking no work, empty when it gives none.
 	NotReady string
+	// OutsideHours is set while a connected runner takes no work because of its hours.
+	OutsideHours bool
 }
 
 // Registrar makes the runner of a host, or rotates the token of the one it has, and controls it.

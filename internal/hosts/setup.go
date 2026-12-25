@@ -139,8 +139,8 @@ func (r registrar) Enabled(ctx context.Context, hostID uuid.UUID) (bool, error) 
 	return on, nil
 }
 
-// Connection reports whether the hub holds a connection of the runner of the host, and why that
-// runner takes no work, when it says so.
+// Connection reports whether the hub holds a connection of the runner of the host, whether that
+// runner is outside its hours, and why it is not ready, when it says so.
 func (r registrar) Connection(ctx context.Context, hostID uuid.UUID) (RunnerConnection, error) {
 	q := sqlcgen.New(r.h.pool)
 	id, err := q.GetHostRunnerIDNoLock(ctx, hostID)
@@ -157,7 +157,7 @@ func (r registrar) Connection(ctx context.Context, hostID uuid.UUID) (RunnerConn
 	if err != nil {
 		return RunnerConnection{}, fmt.Errorf("get runner: %w", err)
 	}
-	out := RunnerConnection{Connected: true}
+	out := RunnerConnection{Connected: true, OutsideHours: row.OutsideHoursUntil != nil}
 	if row.NotReadyReason != nil {
 		out.NotReady = *row.NotReadyReason
 	}
