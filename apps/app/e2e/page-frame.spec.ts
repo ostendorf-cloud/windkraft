@@ -78,8 +78,8 @@ const pages: Record<string, Parts> = {
   orchestrator: { path: '/orchestrator', width: 'reading', filter: 'State' },
 }
 
-// The settings read the webhook of the person, which the mock does not have.
-test.use({ allowStatuses: [404] })
+// The settings read the webhook of the person, which the mock does not have, and the sign-in page asks who is signed in.
+test.use({ allowStatuses: [401, 404] })
 
 test.beforeEach(async ({ context, request }) => {
   await signIn(context)
@@ -193,15 +193,20 @@ test('reading pages are narrow and start at the left edge of the lists', async (
 })
 
 for (const locale of ['en-US', 'de-DE']) {
-  test(`no page scrolls sideways on a phone in ${locale}`, async ({ page }) => {
+  test(`no page scrolls sideways on a phone in ${locale}`, async ({ context, page }) => {
     await page.setViewportSize({ width: 360, height: 800 })
-    const paths = [...Object.values(pages).map((entry) => entry.path), `/tasks/${taskId(1)}`, '/login']
+    const paths = [...Object.values(pages).map((entry) => entry.path), `/tasks/${taskId(1)}`]
     for (const path of paths) {
       await page.goto(`/${locale}${path}`)
       await expect(title(page)).toBeVisible()
       await expect(page.locator('[aria-busy=true]')).toHaveCount(0)
       expect(await sideways(page), path).toBeLessThanOrEqual(0)
     }
+    // The sign-in page shows only to a person who is signed out.
+    await context.clearCookies()
+    await page.goto(`/${locale}/login`)
+    await expect(page.getByRole('button', { name: /GitHub/ })).toBeVisible()
+    expect(await sideways(page), '/login').toBeLessThanOrEqual(0)
   })
 }
 
