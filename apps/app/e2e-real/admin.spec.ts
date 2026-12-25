@@ -606,3 +606,20 @@ test.describe('opinions', () => {
     await expect(page.getByText('Models saved')).toBeVisible()
   })
 })
+
+test.describe('the usage review', () => {
+  test('the weekly review is switched on and stays on after a reload', async ({ page }) => {
+    await page.goto('/en-US/settings')
+    const card = page.getByTestId('settings-usage-review')
+    const weekly = card.getByRole('switch', { name: 'Review the usage every Monday at 06:00 UTC' })
+    await weekly.click()
+    await card.getByRole('button', { name: 'Save usage review' }).click()
+    await expect(page.getByText('The usage review setting was saved')).toBeVisible()
+    await page.reload()
+    await expect(weekly).toBeChecked()
+    // The other tests of this installation expect it off.
+    await weekly.click()
+    await card.getByRole('button', { name: 'Save usage review' }).click()
+    await expect(page.getByText('The usage review setting was saved').last()).toBeVisible()
+  })
+})

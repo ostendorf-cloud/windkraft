@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -24,10 +25,13 @@ import (
 // Handlers implements the settings operations of the contract.
 type Handlers struct {
 	pool *pgxpool.Pool
+	now  func() time.Time
 }
 
 // NewHandlers returns the handlers on a pool.
-func NewHandlers(pool *pgxpool.Pool) *Handlers { return &Handlers{pool: pool} }
+func NewHandlers(pool *pgxpool.Pool) *Handlers { return &Handlers{pool: pool, now: time.Now} }
+
+func ptr[T any](v T) *T { return &v }
 
 // rawChoice is a stored choice as the JSON of the answer: null when there is none.
 func rawChoice(stored []byte) json.RawMessage {
@@ -49,6 +53,13 @@ func toAPI(s sqlcgen.Setting) (gen.Settings, error) {
 	out.SuggestionProjects.Tool = s.SuggestionProjectTool
 	out.SuggestionProjects.Prompt = s.SuggestionProjectPrompt
 	out.SuggestionProjects.Skill = s.SuggestionProjectSkill
+	review := gen.UsageReviewSettings{Weekly: s.UsageReviewSince != nil}
+	run, err := workflow.ChoiceFromJSON(s.UsageReviewRun)
+	if err != nil {
+		return gen.Settings{}, fmt.Errorf("read the setting usage_review_run: %w", err)
+	}
+	review.Run = run
+	out.UsageReview = &review
 	limits := usagestore.LimitsToAPI(usagestore.Limits{CostMicros: s.TaskLimitCostMicros, Runs: s.TaskLimitRuns, RunSeconds: s.TaskLimitRunSeconds})
 	out.TaskLimits = &limits
 	return out, nil
@@ -251,8 +262,35 @@ func (h *Handlers) ReplaceSettings(ctx context.Context, req gen.ReplaceSettingsR
 			}
 			params.OpinionRuns = raw
 		}
+		// A missing object keeps the usage review as it is.
+		review := sqlcgen.SetUsageReviewSettingsParams{Since: current.UsageReviewSince, Run: current.UsageReviewRun}
+		if wanted := req.Body.UsageReview; wanted != nil {
+			switch {
+			case !wanted.Weekly:
+				review.Since = nil
+			case review.Since == nil:
+				// Saving again while it is on keeps the moment it was switched on.
+				review.Since = ptr(h.now())
+			}
+			review.Run = nil
+			if wanted.Run != nil {
+				fields, err := ValidateRun(ctx, q, "usage_review.run", *wanted.Run)
+				if err != nil {
+					return err
+				}
+				accountErrs = append(accountErrs, fields...)
+				if review.Run, err = workflow.ChoiceToJSON(wanted.Run); err != nil {
+					return err
+				}
+			}
+		}
 		if len(accountErrs) > 0 {
 			return problem.Invalid(accountErrs...)
+		}
+		if req.Body.UsageReview != nil {
+			if err := q.SetUsageReviewSettings(ctx, review); err != nil {
+				return fmt.Errorf("update the usage review setting: %w", err)
+			}
 		}
 		out, err = q.UpdateSettings(ctx, params)
 		if err != nil {

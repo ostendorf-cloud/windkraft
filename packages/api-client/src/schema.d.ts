@@ -2345,6 +2345,84 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/usage/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the usage reviews
+         * @description The reviews of the usage, newest first, without their `numbers`. A review is one short agent run
+         *     without a task: it reads a fixed set of numbers the server computed and names at most five wastes,
+         *     each with a likely cause and one proposal.
+         */
+        get: operations["listUsageReviews"];
+        put?: never;
+        /**
+         * Start a usage review
+         * @description Asks for a review of a range of at most 31 days. Without a range it covers the last 7 days until
+         *     now. `from` and `to` come together. While a review waits or runs, another request is answered with
+         *     `conflict`. The review starts when an account may take its run and costs tokens. A range without an
+         *     ended run finishes without an agent run.
+         */
+        post: operations["requestUsageReview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/usage/reviews/{review_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                review_id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Read a usage review
+         * @description Returns one review with the `numbers` its run read.
+         */
+        get: operations["getUsageReview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/usage/reviews/{review_id}/findings/{number}/task": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                review_id: string;
+                /** @description The number of the finding. */
+                number: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a task of a proposal
+         * @description Creates a task from a proposal, as the person who asks. The server writes the description: the waste
+         *     with its numbers, the cause, the proposal and, when the server knows its public address, a link to the
+         *     review. A finding that has a task is answered with `conflict`. Nothing else makes a task of a
+         *     proposal.
+         */
+        post: operations["createUsageReviewTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/usage/series": {
         parameters: {
             query?: never;
@@ -2746,7 +2824,7 @@ export interface paths {
          * Live updates
          * @description A stream of server-sent events. The event name says what changed:
          *     `task`, `comment`, `session`, `run`, `runner`, `host`, `scheduler`, `inbox`,
-         *     `workflow`, `project`, `incoming`, `orchestrator`. `orchestrator` also covers its messages, turns and rules. A `host` event has the ID of the host and means that the host or one of its operations changed. The data is an `Event`. The web app then reads
+         *     `workflow`, `project`, `incoming`, `orchestrator`, `usage_review`. `orchestrator` also covers its messages, turns and rules. A `host` event has the ID of the host and means that the host or one of its operations changed. The data is an `Event`. The web app then reads
          *     the object again. The event `resync` has an empty object as data: the
          *     client was too slow and lost events, so it reloads everything it shows. The stream sends a comment line every 20 seconds.
          *     With each comment line the server checks the sign-in, and it ends the stream when the session or token is gone.
@@ -5685,6 +5763,277 @@ export interface components {
             items: components["schemas"]["OpinionRound"][];
             next_cursor: string | null;
         };
+        /**
+         * @description `waiting`: no run yet, or another run follows. `running`: the run is alive. `done`: the report is
+         *     stored. `failed`: see `failure_detail`.
+         * @enum {string}
+         */
+        UsageReviewState: "waiting" | "running" | "done" | "failed";
+        /**
+         * @description What a proposal changes.
+         * @enum {string}
+         */
+        UsageReviewProposalKind: "skill_rule" | "skip_step" | "model" | "check" | "other";
+        /** @description One account or task with the most tokens of a signal. */
+        UsageReviewShare: {
+            /** @description The account or the title of the task. */
+            name?: string;
+            /** Format: uuid */
+            task_id?: string;
+            /** Format: int64 */
+            task_number?: number;
+            /** Format: int64 */
+            tokens: number;
+        };
+        UsageReviewRejected: {
+            /** Format: int64 */
+            duplicate: number;
+            /** Format: int64 */
+            not_wanted: number;
+            /** Format: int64 */
+            not_recorded: number;
+        };
+        /**
+         * @description One row of the input of a review. `id` says what it is: `totals`, `account:<name>`, `step:<key>`,
+         *     `project:<id>`, `task:<number>`, the signals `failed:<reason>`, `after_failure:<step>`,
+         *     `another_round:<step>`, `blocked:<step>`, `canceled:<reason>` and `visit_limit`, and the counts
+         *     `returns:<reason>`, `check:<name>` and `filed_by_agents`. A field that does not apply is absent.
+         *     One run can be in several signals, so signals do not add up.
+         */
+        UsageReviewRow: {
+            id: string;
+            /** @description The name of the account, step, project or check, or the title of the task. At most 80 characters. */
+            name?: string;
+            /** @description Of a task. */
+            state?: components["schemas"]["TaskState"];
+            /** Format: uuid */
+            task_id?: string;
+            /** Format: int64 */
+            task_number?: number;
+            /** Format: int64 */
+            runs?: number;
+            /**
+             * Format: int64
+             * @description Of the totals.
+             */
+            runs_without_usage?: number;
+            /** Format: int64 */
+            input_tokens?: number;
+            /** Format: int64 */
+            output_tokens?: number;
+            /** Format: int64 */
+            cache_read_tokens?: number;
+            /** Format: int64 */
+            cache_creation_tokens?: number;
+            /**
+             * Format: int64
+             * @description The sum of the four token kinds.
+             */
+            total_tokens?: number;
+            /**
+             * Format: double
+             * @description An estimate at list price, only of the requests that report a cost.
+             */
+            cost_usd?: number;
+            /**
+             * Format: int64
+             * @description Of the totals.
+             */
+            requests?: number;
+            /**
+             * Format: int64
+             * @description Of the totals: the requests that report a cost.
+             */
+            costed_requests?: number;
+            /** Format: double */
+            run_seconds?: number;
+            /**
+             * Format: int64
+             * @description Of a step: the tasks that ran on it.
+             */
+            tasks?: number;
+            /** Format: int64 */
+            tokens_per_task?: number;
+            /** @description Of a task: 1 plus its returns. */
+            rounds?: number;
+            /** Format: int64 */
+            merged_pull_requests?: number;
+            /** Format: int64 */
+            tokens_per_merged_pull_request?: number;
+            /**
+             * Format: double
+             * @description Of a signal: its tokens of all tokens, 0 to 1.
+             */
+            share?: number;
+            top_accounts?: components["schemas"]["UsageReviewShare"][];
+            top_tasks?: components["schemas"]["UsageReviewShare"][];
+            /**
+             * Format: int64
+             * @description Of returns, of red checks and of the tasks filed by agents.
+             */
+            count?: number;
+            /**
+             * Format: int64
+             * @description Of a check.
+             */
+            passed_on_repeat?: number;
+            /**
+             * Format: int64
+             * @description Of the tasks filed by agents.
+             */
+            done?: number;
+            /**
+             * Format: int64
+             * @description Of the tasks filed by agents.
+             */
+            backlog?: number;
+            rejected?: components["schemas"]["UsageReviewRejected"];
+        };
+        /**
+         * @description The input of a review, at most 60,000 bytes: aggregated numbers and names, never a transcript, a
+         *     comment or a description of a task.
+         */
+        UsageReviewNumbers: {
+            /** Format: date-time */
+            from: string;
+            /** Format: date-time */
+            to: string;
+            totals: components["schemas"]["UsageReviewRow"];
+            /** @description The 10 with the most tokens. */
+            accounts: components["schemas"]["UsageReviewRow"][];
+            /** @description The 15 with the most tokens. */
+            steps: components["schemas"]["UsageReviewRow"][];
+            /** @description The 10 with the most tokens. */
+            projects: components["schemas"]["UsageReviewRow"][];
+            /** @description The 10 with the most tokens. */
+            tasks: components["schemas"]["UsageReviewRow"][];
+            /** @description The 30 with the most tokens. */
+            signals: components["schemas"]["UsageReviewRow"][];
+            /** @description Numbers without tokens. */
+            counts: components["schemas"]["UsageReviewRow"][];
+            /** @description How many signals were left out to stay within the bounds. */
+            missing_signals: number;
+        };
+        UsageReviewProposal: {
+            kind: components["schemas"]["UsageReviewProposalKind"];
+            title: string;
+            text: string;
+        };
+        UsageReviewTaskRef: {
+            /** Format: uuid */
+            id: string;
+            /** Format: int64 */
+            number: number;
+            title: string;
+            state: components["schemas"]["TaskState"];
+        };
+        UsageReviewFinding: {
+            /** @description 1 to 5, the largest waste first. */
+            number: number;
+            /** @description The rows of the input the finding is about. The first one is the main one. */
+            refs: components["schemas"]["UsageReviewRow"][];
+            title: string;
+            cause: string;
+            proposal: components["schemas"]["UsageReviewProposal"];
+            /** @description The task a person made of the proposal. */
+            task: components["schemas"]["UsageReviewTaskRef"] | null;
+        };
+        /** @description What the runs of the review itself used, repeats included. */
+        UsageReviewUsage: {
+            /** Format: int64 */
+            runs: number;
+            /** Format: int64 */
+            runs_without_usage: number;
+            /** Format: int64 */
+            requests: number;
+            /** Format: int64 */
+            costed_requests: number;
+            /** Format: int64 */
+            input_tokens: number;
+            /** Format: int64 */
+            output_tokens: number;
+            /** Format: int64 */
+            cache_read_tokens: number;
+            /** Format: int64 */
+            cache_creation_tokens: number;
+            /** Format: double */
+            cost_usd: number;
+        };
+        UsageReview: {
+            /** Format: uuid */
+            id: string;
+            state: components["schemas"]["UsageReviewState"];
+            /** Format: date-time */
+            from: string;
+            /** Format: date-time */
+            to: string;
+            /**
+             * Format: date-time
+             * @description The due time of a weekly review, `null` for a requested one.
+             */
+            scheduled_for: string | null;
+            /** @description The login of the person who asked, `null` for a weekly review. */
+            requested_by: string | null;
+            /** @description What the agent said about its report. */
+            comment: string | null;
+            findings: components["schemas"]["UsageReviewFinding"][];
+            usage: components["schemas"]["UsageReviewUsage"];
+            /**
+             * Format: uuid
+             * @description The newest session of the review.
+             */
+            session_id: string | null;
+            /** @description Why the review failed, or why its last run did. */
+            failure_detail: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            finished_at: string | null;
+            /** @description Only of `getUsageReview`, and absent until the review got its first slot. */
+            numbers?: components["schemas"]["UsageReviewNumbers"];
+        };
+        UsageReviewList: {
+            items: components["schemas"]["UsageReview"][];
+            next_cursor: string | null;
+        };
+        UsageReviewRequest: {
+            /** Format: date-time */
+            from?: string;
+            /** Format: date-time */
+            to?: string;
+        };
+        UsageReviewTaskRequest: {
+            /** Format: uuid */
+            project_id: string;
+            /** @description Without it, the title of the proposal. */
+            title?: string;
+            priority?: components["schemas"]["Priority"];
+            /**
+             * @description `new`, the default, starts the task like one from "New task". `backlog` parks it.
+             * @enum {string}
+             */
+            state?: "backlog" | "new";
+        };
+        UsageReviewSettings: {
+            /** @description Whether windkraft reviews its usage every Monday at 06:00 UTC. */
+            weekly: boolean;
+            /** @description What a review runs on. `null`: the default run choice of the installation, else any account. */
+            run?: components["schemas"]["RunChoice"] | null;
+        };
+        /** @description What the agent of a usage review writes at the end. */
+        UsageReviewResult: {
+            /** @enum {string} */
+            outcome: "report" | "blocked";
+            /** @description About the report. For `blocked` it is the reason. */
+            comment: string;
+            findings?: components["schemas"]["UsageReviewResultFinding"][];
+        };
+        UsageReviewResultFinding: {
+            refs: string[];
+            title: string;
+            cause: string;
+            proposal: components["schemas"]["UsageReviewProposal"];
+        };
         /** @description What the agent of an opinion writes at the end. The opinion is the comment. */
         OpinionResult: {
             /** @enum {string} */
@@ -5797,9 +6146,10 @@ export interface components {
          *     `default_branch_red`: the merges of a project are held; the task is the
          *     repair task. `orchestrator_not_reacting`: the orchestrator does not react
          *     and its items went to a person; see `orchestrator`. It is about no task.
+         *     `usage_review`: a usage review has its report. It is about no task.
          * @enum {string}
          */
-        NotificationReason: "human_step" | "needs_attention" | "done" | "runner_not_ready" | "secret_caught" | "proposal" | "grouped" | "default_branch_red" | "orchestrator_not_reacting";
+        NotificationReason: "human_step" | "needs_attention" | "done" | "runner_not_ready" | "secret_caught" | "proposal" | "grouped" | "default_branch_red" | "orchestrator_not_reacting" | "usage_review";
         /**
          * @description `github_login`: the login of `gh` on the runner. `runner_token`: the token of the runner. `variable`: a variable of the runner. `pattern`: something that looks like a token, from a login windkraft does not know.
          * @enum {string}
@@ -6034,6 +6384,7 @@ export interface components {
          *     before the chats became concept tasks, names the concept task of its chat. A chat without a project became
          *     no task, and its sessions name none.
          *     A session of an opinion round is one run of the round. It names the task of the round, and the run is no step of that task.
+         *     A session of a usage review has no task.
          */
         Session: {
             /** Format: uuid */
@@ -6060,6 +6411,11 @@ export interface components {
              * @description The opinion round of the run. `null` for every other session.
              */
             opinion_round_id: string | null;
+            /**
+             * Format: uuid
+             * @description The usage review of the run. `null` for every other session.
+             */
+            usage_review_id: string | null;
             /**
              * @description The projects the session belongs to, sorted by name. Empty when there is none.
              *     A session of a task has the project of the task, also a turn of an old chat that became a concept task.
@@ -6780,7 +7136,7 @@ export interface components {
         /**
          * @description `runner` splits by the runner of the session, `account` by the provider account of the run and `step`
          *     by the kind of work: the key of the workflow step, `@chat` for an old turn of a chat, `@sort` for an old
-         *     sorting of a message, `@orchestrator` for a turn of the orchestrator and `@opinion` for a run of an opinion round.
+         *     sorting of a message, `@orchestrator` for a turn of the orchestrator, `@opinion` for a run of an opinion round and `@usage_review` for a run of a usage review.
          * @enum {string}
          */
         RunGroupBy: "runner" | "account" | "step";
@@ -6806,8 +7162,8 @@ export interface components {
         };
         RunActivityPoint: components["schemas"]["RunLoad"] & {
             /**
-             * @description The ID of the runner, the name of the account, the step key, `@chat`, `@sort`, `@orchestrator` or `@opinion`.
-             *     Empty for a run without an account.
+             * @description The ID of the runner, the name of the account, the step key, `@chat`, `@sort`, `@orchestrator`, `@opinion` or
+             *     `@usage_review`. Empty for a run without an account.
              */
             key: string;
             /** @description The name of the runner, of the account or of the step. Empty for a run without an account. */
@@ -7811,6 +8167,11 @@ export interface components {
              *     missing, and `[]` empties it.
              */
             opinion_runs?: components["schemas"]["RunChoice"][];
+            /**
+             * @description The weekly usage review, which is off until a person switches it on. Replacing the settings keeps
+             *     the current value when the field is missing.
+             */
+            usage_review?: components["schemas"]["UsageReviewSettings"];
         };
         /** @description The project that receives the suggestions of a target. `null` keeps them as comments only. */
         SuggestionProjects: {
@@ -7838,6 +8199,8 @@ export interface components {
              *     a concept. `[]` empties the list. Otherwise 2 to 5 different choices.
              */
             opinion_runs?: components["schemas"]["RunChoice"][];
+            /** @description The weekly usage review, which is off until a person switches it on. The object replaces the current one. */
+            usage_review?: components["schemas"]["UsageReviewSettings"];
         };
         NewTask: {
             title: string;
@@ -11771,6 +12134,115 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UsageReport"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listUsageReviews: {
+        parameters: {
+            query?: {
+                /** @description Page size. */
+                limit?: components["parameters"]["Limit"];
+                /** @description The `next_cursor` of the page before. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The reviews. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsageReviewList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    requestUsageReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /** @example {} */
+                "application/json": components["schemas"]["UsageReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description The review that waits for its run. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsageReview"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getUsageReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                review_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The review. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsageReview"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createUsageReviewTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                review_id: string;
+                /** @description The number of the finding. */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "project_id": "01a2a6d4-3c78-7718-8af7-000000000001"
+                 *     }
+                 */
+                "application/json": components["schemas"]["UsageReviewTaskRequest"];
+            };
+        };
+        responses: {
+            /** @description The new task. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
                 };
             };
             default: components["responses"]["Problem"];

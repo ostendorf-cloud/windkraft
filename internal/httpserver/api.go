@@ -28,6 +28,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/runners"
 	"github.com/ostendorf-cloud/windkraft/internal/settings"
 	"github.com/ostendorf-cloud/windkraft/internal/task"
+	"github.com/ostendorf-cloud/windkraft/internal/usagereview"
 	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
@@ -52,6 +53,7 @@ type (
 	incomingHandlers = incoming.Handlers
 
 	orchestratorHandlers = orchestrator.Handlers
+	usageReviewHandlers  = usagereview.Handlers
 )
 
 // API implements the operations of the contract. The handlers of the domains
@@ -76,6 +78,7 @@ type API struct {
 	*blockerHandlers
 	*incomingHandlers
 	*orchestratorHandlers
+	*usageReviewHandlers
 	Server
 	gate *orchestrator.Gate
 
@@ -115,7 +118,11 @@ func NewAPI(pool *pgxpool.Pool, authService *auth.Service, logger *slog.Logger, 
 		blockerHandlers:  blockers.NewHandlers(pool),
 		incomingHandlers: incoming.NewHandlers(pool, incoming.New(incoming.Options{Engine: svc, Logger: logger})),
 		Server:           Server{Auth: authService},
+
+		usageReviewHandlers: usagereview.NewHandlers(pool, svc, nil),
 	}
+	// The engine computes the numbers of a review through the report and the statistics.
+	svc.SetUsageInput(usagereview.NewInput(pool))
 	// The gate reads runs and budgets through the API, so it follows the options.
 	api.gate = orchestrator.NewGate(svc, workflows, api, api, logger)
 	api.orchestratorHandlers = orchestrator.NewHandlers(api.gate)

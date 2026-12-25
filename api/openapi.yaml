@@ -3223,6 +3223,96 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/UsageReport" }
         default: { $ref: "#/components/responses/Problem" }
+  /usage/reviews:
+    get:
+      tags: [usage]
+      operationId: listUsageReviews
+      summary: List the usage reviews
+      description: |
+        The reviews of the usage, newest first, without their `numbers`. A review is one short agent run
+        without a task: it reads a fixed set of numbers the server computed and names at most five wastes,
+        each with a likely cause and one proposal.
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+      responses:
+        "200":
+          description: The reviews.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UsageReviewList" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [usage]
+      operationId: requestUsageReview
+      summary: Start a usage review
+      description: |
+        Asks for a review of a range of at most 31 days. Without a range it covers the last 7 days until
+        now. `from` and `to` come together. While a review waits or runs, another request is answered with
+        `conflict`. The review starts when an account may take its run and costs tokens. A range without an
+        ended run finishes without an agent run.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UsageReviewRequest" }
+            example: {}
+      responses:
+        "201":
+          description: The review that waits for its run.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UsageReview" }
+        default: { $ref: "#/components/responses/Problem" }
+  /usage/reviews/{review_id}:
+    parameters:
+      - { name: review_id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [usage]
+      operationId: getUsageReview
+      summary: Read a usage review
+      description: Returns one review with the `numbers` its run read.
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
+      responses:
+        "200":
+          description: The review.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UsageReview" }
+        default: { $ref: "#/components/responses/Problem" }
+  /usage/reviews/{review_id}/findings/{number}/task:
+    parameters:
+      - { name: review_id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: number, in: path, required: true, description: The number of the finding., schema: { type: integer, minimum: 1, maximum: 5 } }
+    post:
+      tags: [usage]
+      operationId: createUsageReviewTask
+      summary: Make a task of a proposal
+      description: |
+        Creates a task from a proposal, as the person who asks. The server writes the description: the waste
+        with its numbers, the cause, the proposal and, when the server knows its public address, a link to the
+        review. A finding that has a task is answered with `conflict`. Nothing else makes a task of a
+        proposal.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UsageReviewTaskRequest" }
+            example: { project_id: 01a2a6d4-3c78-7718-8af7-000000000001 }
+      responses:
+        "201":
+          description: The new task.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Task" }
+        default: { $ref: "#/components/responses/Problem" }
   /usage/series:
     get:
       tags: [usage]
@@ -3694,7 +3784,7 @@ paths:
       description: |
         A stream of server-sent events. The event name says what changed:
         `task`, `comment`, `session`, `run`, `runner`, `host`, `scheduler`, `inbox`,
-        `workflow`, `project`, `incoming`, `orchestrator`. `orchestrator` also covers its messages, turns and rules. A `host` event has the ID of the host and means that the host or one of its operations changed. The data is an `Event`. The web app then reads
+        `workflow`, `project`, `incoming`, `orchestrator`, `usage_review`. `orchestrator` also covers its messages, turns and rules. A `host` event has the ID of the host and means that the host or one of its operations changed. The data is an `Event`. The web app then reads
         the object again. The event `resync` has an empty object as data: the
         client was too slow and lost events, so it reloads everything it shows. The stream sends a comment line every 20 seconds.
         With each comment line the server checks the sign-in, and it ends the stream when the session or token is gone.
@@ -7507,6 +7597,208 @@ components:
           type: array
           items: { $ref: "#/components/schemas/OpinionRound" }
         next_cursor: { type: string, nullable: true }
+    UsageReviewState:
+      type: string
+      description: |
+        `waiting`: no run yet, or another run follows. `running`: the run is alive. `done`: the report is
+        stored. `failed`: see `failure_detail`.
+      enum: [waiting, running, done, failed]
+      x-enum-varnames: [ReviewWaiting, ReviewRunning, ReviewDone, ReviewFailed]
+    UsageReviewProposalKind:
+      type: string
+      description: What a proposal changes.
+      enum: [skill_rule, skip_step, model, check, other]
+      x-enum-varnames: [ProposalSkillRule, ProposalSkipStep, ProposalModel, ProposalCheck, ProposalOther]
+    UsageReviewShare:
+      type: object
+      required: [tokens]
+      description: One account or task with the most tokens of a signal.
+      properties:
+        name: { type: string, description: The account or the title of the task. }
+        task_id: { type: string, format: uuid }
+        task_number: { type: integer, format: int64 }
+        tokens: { type: integer, format: int64 }
+    UsageReviewRejected:
+      type: object
+      required: [duplicate, not_wanted, not_recorded]
+      properties:
+        duplicate: { type: integer, format: int64 }
+        not_wanted: { type: integer, format: int64 }
+        not_recorded: { type: integer, format: int64 }
+    UsageReviewRow:
+      type: object
+      required: [id]
+      description: |
+        One row of the input of a review. `id` says what it is: `totals`, `account:<name>`, `step:<key>`,
+        `project:<id>`, `task:<number>`, the signals `failed:<reason>`, `after_failure:<step>`,
+        `another_round:<step>`, `blocked:<step>`, `canceled:<reason>` and `visit_limit`, and the counts
+        `returns:<reason>`, `check:<name>` and `filed_by_agents`. A field that does not apply is absent.
+        One run can be in several signals, so signals do not add up.
+      properties:
+        id: { type: string }
+        name: { type: string, description: "The name of the account, step, project or check, or the title of the task. At most 80 characters." }
+        state: { allOf: [{ $ref: "#/components/schemas/TaskState" }], description: Of a task. }
+        task_id: { type: string, format: uuid }
+        task_number: { type: integer, format: int64 }
+        runs: { type: integer, format: int64 }
+        runs_without_usage: { type: integer, format: int64, description: Of the totals. }
+        input_tokens: { type: integer, format: int64 }
+        output_tokens: { type: integer, format: int64 }
+        cache_read_tokens: { type: integer, format: int64 }
+        cache_creation_tokens: { type: integer, format: int64 }
+        total_tokens: { type: integer, format: int64, description: The sum of the four token kinds. }
+        cost_usd: { type: number, format: double, description: "An estimate at list price, only of the requests that report a cost." }
+        requests: { type: integer, format: int64, description: Of the totals. }
+        costed_requests: { type: integer, format: int64, description: "Of the totals: the requests that report a cost." }
+        run_seconds: { type: number, format: double }
+        tasks: { type: integer, format: int64, description: "Of a step: the tasks that ran on it." }
+        tokens_per_task: { type: integer, format: int64 }
+        rounds: { type: integer, description: "Of a task: 1 plus its returns." }
+        merged_pull_requests: { type: integer, format: int64 }
+        tokens_per_merged_pull_request: { type: integer, format: int64 }
+        share: { type: number, format: double, description: "Of a signal: its tokens of all tokens, 0 to 1." }
+        top_accounts: { type: array, items: { $ref: "#/components/schemas/UsageReviewShare" } }
+        top_tasks: { type: array, items: { $ref: "#/components/schemas/UsageReviewShare" } }
+        count: { type: integer, format: int64, description: "Of returns, of red checks and of the tasks filed by agents." }
+        passed_on_repeat: { type: integer, format: int64, description: Of a check. }
+        done: { type: integer, format: int64, description: Of the tasks filed by agents. }
+        backlog: { type: integer, format: int64, description: Of the tasks filed by agents. }
+        rejected: { $ref: "#/components/schemas/UsageReviewRejected" }
+    UsageReviewNumbers:
+      type: object
+      required: [from, to, totals, accounts, steps, projects, tasks, signals, counts, missing_signals]
+      description: |
+        The input of a review, at most 60,000 bytes: aggregated numbers and names, never a transcript, a
+        comment or a description of a task.
+      properties:
+        from: { type: string, format: date-time }
+        to: { type: string, format: date-time }
+        totals: { $ref: "#/components/schemas/UsageReviewRow" }
+        accounts: { type: array, items: { $ref: "#/components/schemas/UsageReviewRow" }, description: The 10 with the most tokens. }
+        steps: { type: array, items: { $ref: "#/components/schemas/UsageReviewRow" }, description: The 15 with the most tokens. }
+        projects: { type: array, items: { $ref: "#/components/schemas/UsageReviewRow" }, description: The 10 with the most tokens. }
+        tasks: { type: array, items: { $ref: "#/components/schemas/UsageReviewRow" }, description: The 10 with the most tokens. }
+        signals: { type: array, items: { $ref: "#/components/schemas/UsageReviewRow" }, description: The 30 with the most tokens. }
+        counts: { type: array, items: { $ref: "#/components/schemas/UsageReviewRow" }, description: Numbers without tokens. }
+        missing_signals: { type: integer, description: How many signals were left out to stay within the bounds. }
+    UsageReviewProposal:
+      type: object
+      required: [kind, title, text]
+      properties:
+        kind: { $ref: "#/components/schemas/UsageReviewProposalKind" }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        text: { type: string, minLength: 1, maxLength: 2000 }
+    UsageReviewTaskRef:
+      type: object
+      required: [id, number, title, state]
+      properties:
+        id: { type: string, format: uuid }
+        number: { type: integer, format: int64 }
+        title: { type: string }
+        state: { $ref: "#/components/schemas/TaskState" }
+    UsageReviewFinding:
+      type: object
+      required: [number, refs, title, cause, proposal, task]
+      properties:
+        number: { type: integer, description: "1 to 5, the largest waste first." }
+        refs:
+          type: array
+          items: { $ref: "#/components/schemas/UsageReviewRow" }
+          description: The rows of the input the finding is about. The first one is the main one.
+        title: { type: string }
+        cause: { type: string }
+        proposal: { $ref: "#/components/schemas/UsageReviewProposal" }
+        task:
+          allOf: [{ $ref: "#/components/schemas/UsageReviewTaskRef" }]
+          nullable: true
+          description: The task a person made of the proposal.
+    UsageReviewUsage:
+      type: object
+      required: [runs, runs_without_usage, requests, costed_requests, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, cost_usd]
+      description: What the runs of the review itself used, repeats included.
+      properties:
+        runs: { type: integer, format: int64 }
+        runs_without_usage: { type: integer, format: int64 }
+        requests: { type: integer, format: int64 }
+        costed_requests: { type: integer, format: int64 }
+        input_tokens: { type: integer, format: int64 }
+        output_tokens: { type: integer, format: int64 }
+        cache_read_tokens: { type: integer, format: int64 }
+        cache_creation_tokens: { type: integer, format: int64 }
+        cost_usd: { type: number, format: double }
+    UsageReview:
+      type: object
+      required: [id, state, from, to, scheduled_for, requested_by, comment, findings, usage, session_id, failure_detail, created_at, finished_at]
+      properties:
+        id: { type: string, format: uuid }
+        state: { $ref: "#/components/schemas/UsageReviewState" }
+        from: { type: string, format: date-time }
+        to: { type: string, format: date-time }
+        scheduled_for: { type: string, format: date-time, nullable: true, description: "The due time of a weekly review, `null` for a requested one." }
+        requested_by: { type: string, nullable: true, description: "The login of the person who asked, `null` for a weekly review." }
+        comment: { type: string, nullable: true, description: What the agent said about its report. }
+        findings: { type: array, items: { $ref: "#/components/schemas/UsageReviewFinding" } }
+        usage: { $ref: "#/components/schemas/UsageReviewUsage" }
+        session_id: { type: string, format: uuid, nullable: true, description: The newest session of the review. }
+        failure_detail: { type: string, nullable: true, description: "Why the review failed, or why its last run did." }
+        created_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time, nullable: true }
+        numbers:
+          allOf: [{ $ref: "#/components/schemas/UsageReviewNumbers" }]
+          description: Only of `getUsageReview`, and absent until the review got its first slot.
+    UsageReviewList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/UsageReview" } }
+        next_cursor: { type: string, nullable: true }
+    UsageReviewRequest:
+      type: object
+      properties:
+        from: { type: string, format: date-time }
+        to: { type: string, format: date-time }
+    UsageReviewTaskRequest:
+      type: object
+      required: [project_id]
+      properties:
+        project_id: { type: string, format: uuid }
+        title: { type: string, minLength: 1, maxLength: 200, description: "Without it, the title of the proposal." }
+        priority: { $ref: "#/components/schemas/Priority" }
+        state:
+          type: string
+          enum: [backlog, new]
+          description: "`new`, the default, starts the task like one from \"New task\". `backlog` parks it."
+    UsageReviewSettings:
+      type: object
+      required: [weekly]
+      properties:
+        weekly: { type: boolean, description: Whether windkraft reviews its usage every Monday at 06:00 UTC. }
+        run:
+          allOf: [{ $ref: "#/components/schemas/RunChoice" }]
+          nullable: true
+          description: "What a review runs on. `null`: the default run choice of the installation, else any account."
+    UsageReviewResult:
+      type: object
+      description: What the agent of a usage review writes at the end.
+      required: [outcome, comment]
+      properties:
+        outcome: { type: string, enum: [report, blocked] }
+        comment:
+          type: string
+          maxLength: 2000
+          description: About the report. For `blocked` it is the reason.
+        findings:
+          type: array
+          maxItems: 5
+          items: { $ref: "#/components/schemas/UsageReviewResultFinding" }
+    UsageReviewResultFinding:
+      type: object
+      required: [refs, title, cause, proposal]
+      properties:
+        refs: { type: array, minItems: 1, maxItems: 5, items: { type: string, maxLength: 200 } }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        cause: { type: string, minLength: 1, maxLength: 1000 }
+        proposal: { $ref: "#/components/schemas/UsageReviewProposal" }
     OpinionResult:
       type: object
       description: What the agent of an opinion writes at the end. The opinion is the comment.
@@ -7662,7 +7954,8 @@ components:
         `default_branch_red`: the merges of a project are held; the task is the
         repair task. `orchestrator_not_reacting`: the orchestrator does not react
         and its items went to a person; see `orchestrator`. It is about no task.
-      enum: [human_step, needs_attention, done, runner_not_ready, secret_caught, proposal, grouped, default_branch_red, orchestrator_not_reacting]
+        `usage_review`: a usage review has its report. It is about no task.
+      enum: [human_step, needs_attention, done, runner_not_ready, secret_caught, proposal, grouped, default_branch_red, orchestrator_not_reacting, usage_review]
     SecretSource:
       type: string
       enum: [github_login, runner_token, variable, pattern]
@@ -7892,7 +8185,8 @@ components:
         before the chats became concept tasks, names the concept task of its chat. A chat without a project became
         no task, and its sessions name none.
         A session of an opinion round is one run of the round. It names the task of the round, and the run is no step of that task.
-      required: [id, task_id, task_number, task_title, message_id, opinion_round_id, orchestrator_turn_id, projects, step_key, step_name, runner_id, runner_name, account, agent_type, model, thinking, runs, ended, created_at, updated_at]
+        A session of a usage review has no task.
+      required: [id, task_id, task_number, task_title, message_id, opinion_round_id, orchestrator_turn_id, usage_review_id, projects, step_key, step_name, runner_id, runner_name, account, agent_type, model, thinking, runs, ended, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         task_id: { type: string, format: uuid, nullable: true, description: "The task of the session, also of a run of an opinion round. `null` for a turn of the orchestrator, for the sorting of a message and for a turn of an old chat without a project." }
@@ -7901,6 +8195,7 @@ components:
         orchestrator_turn_id: { type: string, format: uuid, nullable: true, description: The turn of the orchestrator. Its owner is shown as "Orchestrator". }
         message_id: { type: string, format: uuid, nullable: true, description: The message of a sorting. `null` for every other session. }
         opinion_round_id: { type: string, format: uuid, nullable: true, description: The opinion round of the run. `null` for every other session. }
+        usage_review_id: { type: string, format: uuid, nullable: true, description: The usage review of the run. `null` for every other session. }
         projects:
           type: array
           description: |
@@ -8482,7 +8777,7 @@ components:
       description: |
         `runner` splits by the runner of the session, `account` by the provider account of the run and `step`
         by the kind of work: the key of the workflow step, `@chat` for an old turn of a chat, `@sort` for an old
-        sorting of a message, `@orchestrator` for a turn of the orchestrator and `@opinion` for a run of an opinion round.
+        sorting of a message, `@orchestrator` for a turn of the orchestrator, `@opinion` for a run of an opinion round and `@usage_review` for a run of a usage review.
     RunLoad:
       type: object
       required: [start, run_seconds, average, peak]
@@ -8505,8 +8800,8 @@ components:
             key:
               type: string
               description: |
-                The ID of the runner, the name of the account, the step key, `@chat`, `@sort`, `@orchestrator` or `@opinion`.
-                Empty for a run without an account.
+                The ID of the runner, the name of the account, the step key, `@chat`, `@sort`, `@orchestrator`, `@opinion` or
+                `@usage_review`. Empty for a run without an account.
             label: { type: string, description: "The name of the runner, of the account or of the step. Empty for a run without an account." }
     RunActivity:
       type: object
@@ -9501,6 +9796,12 @@ components:
             round starts by itself. Otherwise 2 to 5 different choices: one alone is `too_short`,
             two equal ones are `not_unique`. Replacing the settings keeps the current list when the field is
             missing, and `[]` empties it.
+        usage_review:
+          allOf:
+            - { $ref: "#/components/schemas/UsageReviewSettings" }
+          description: |
+            The weekly usage review, which is off until a person switches it on. Replacing the settings keeps
+            the current value when the field is missing.
     SuggestionProjects:
       type: object
       description: The project that receives the suggestions of a target. `null` keeps them as comments only.
@@ -9539,6 +9840,11 @@ components:
           description: |
             The models that give their view when a person asks several models about a task, and on each new text of
             a concept. `[]` empties the list. Otherwise 2 to 5 different choices.
+        usage_review:
+          allOf:
+            - { $ref: "#/components/schemas/UsageReviewSettings" }
+          description: |
+            The weekly usage review, which is off until a person switches it on. The object replaces the current one.
     NewTask:
       type: object
       required: [title]

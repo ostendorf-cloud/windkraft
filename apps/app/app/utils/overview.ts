@@ -61,7 +61,7 @@ export function seriesWindow(
 export interface LiveRun {
   sessionId: string
   /** The link of the run: a task, else the session. `chat` is a turn of an earlier chat without a task. */
-  kind: 'task' | 'chat' | 'sort' | 'orchestrator'
+  kind: 'task' | 'chat' | 'sort' | 'orchestrator' | 'review'
   targetId: string
   /** Null for a run that belongs to no task. */
   number: number | null
@@ -83,11 +83,12 @@ function liveRunOf(session: Schemas['Session']): LiveRun | null {
   if (!run || (run.state !== 'starting' && run.state !== 'running')) return null
   const isSort = session.message_id !== null
   const isOrchestrator = session.orchestrator_turn_id !== null
-  const isChat = !isSort && !isOrchestrator && session.task_id === null
-  const own = isSort || isOrchestrator || isChat
+  const isReview = !!session.usage_review_id
+  const isChat = !isSort && !isOrchestrator && !isReview && session.task_id === null
+  const own = isSort || isOrchestrator || isReview || isChat
   return {
     sessionId: session.id,
-    kind: isSort ? 'sort' : isOrchestrator ? 'orchestrator' : isChat ? 'chat' : 'task',
+    kind: isSort ? 'sort' : isOrchestrator ? 'orchestrator' : isReview ? 'review' : isChat ? 'chat' : 'task',
     targetId: (own ? session.id : session.task_id) ?? '',
     number: own ? null : (session.task_number ?? 0),
     title: session.task_title ?? '',
@@ -276,8 +277,9 @@ export function statusLineLeft(
 
 /** The message key that names the owner of a session that has no task, else `null`. */
 export function sessionOwnerKey(
-  session: Pick<Schemas['Session'], 'task_id' | 'message_id' | 'orchestrator_turn_id'>,
+  session: Pick<Schemas['Session'], 'task_id' | 'message_id' | 'orchestrator_turn_id' | 'usage_review_id'>,
 ): string | null {
+  if (session.usage_review_id) return 'session.usageReview'
   if (session.orchestrator_turn_id) return 'orchestrator.name'
   if (session.message_id) return 'session.sorting'
   return session.task_id === null ? 'session.earlierChat' : null

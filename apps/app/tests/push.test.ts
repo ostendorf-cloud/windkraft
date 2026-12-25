@@ -344,6 +344,20 @@ describe('the service worker', () => {
     )
   })
 
+  it('opens the usage reviews for a finished review', () => {
+    const texts = JSON.parse(readFileSync(new URL('../public/push-texts.json', import.meta.url), 'utf8'))
+    for (const [locale, title] of [
+      ['en-US', 'A usage review is ready'],
+      ['de-DE', 'Eine Verbrauchsprüfung ist fertig'],
+    ]) {
+      const payload = { reason: 'usage_review', title: '', level: 'important', locale }
+      const note = worker.buildNotification(payload, texts, '/app/')
+      expect(note.title).toBe(title)
+      expect(note.options.tag).toBe('usage-review')
+      expect(note.options.data.url).toBe(`/app/${locale}/usage/reviews`)
+    }
+  })
+
   it('shows a proposal, also one about no task, and opens the inbox', () => {
     const texts = JSON.parse(readFileSync(new URL('../public/push-texts.json', import.meta.url), 'utf8'))
     const proposal = { reason: 'proposal', title: '', level: 'important', locale: 'en-US' }

@@ -102,6 +102,8 @@ function targetOf(payload) {
   if (payload.reason === 'grouped') return { tag: 'grouped', path: '/inbox' }
   // What a silent orchestrator leaves waits in the inbox.
   if (payload.reason === 'orchestrator_not_reacting') return { tag: 'orchestrator', path: '/inbox' }
+  // A usage review is about no task: its report is read below the usage page.
+  if (payload.reason === 'usage_review') return { tag: 'usage-review', path: '/usage/reviews' }
   // A proposal is decided in the inbox. It may be about no task.
   if (payload.reason === 'proposal') {
     return { tag: ['proposal', payload.task_id].filter(Boolean).join('-'), path: '/inbox' }

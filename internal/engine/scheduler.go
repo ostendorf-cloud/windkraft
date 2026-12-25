@@ -211,6 +211,9 @@ func (s *Service) Tick(ctx context.Context) error {
 		if err := q.TouchPendingOpinionJobs(ctx, s.now()); err != nil {
 			errs = append(errs, fmt.Errorf("hold the waiting of the opinions: %w", err))
 		}
+		if err := q.TouchWaitingUsageReview(ctx, s.now()); err != nil {
+			errs = append(errs, fmt.Errorf("hold the waiting of the usage review: %w", err))
+		}
 		if err := s.recordPause(ctx); err != nil {
 			s.logger.ErrorContext(ctx, "record the pause", "error", err)
 		}
@@ -222,7 +225,7 @@ func (s *Service) Tick(ctx context.Context) error {
 	if t.defaultRun, err = workflow.ChoiceFromJSON(settings.DefaultRun); err != nil {
 		return errors.Join(append(errs, err)...)
 	}
-	for _, step := range []func(context.Context, *sqlcgen.Queries) error{t.startNew, t.holds, t.placeWaiting, t.placeOrchestrator, t.placeOpinions, t.cancelHeldMerges, t.openChecks, t.sendChecks, t.alarms} {
+	for _, step := range []func(context.Context, *sqlcgen.Queries) error{t.startNew, t.holds, t.placeWaiting, t.placeOrchestrator, t.placeOpinions, t.scheduleUsageReview, t.placeUsageReview, t.cancelHeldMerges, t.openChecks, t.sendChecks, t.alarms} {
 		if err := step(ctx, q); err != nil {
 			errs = append(errs, err)
 		}
@@ -599,9 +602,9 @@ const (
 // is an interruption and repeats. A task of a run of a runner that stayed away
 // moves to another runner when nothing can be lost, and else waits for it with
 // the reason runner_lost. A run that never started counts as a failed run. A
-// turn of the orchestrator and a run of an opinion round fail when the runner
-// stayed away. A run the runner does not list is an interruption for them too,
-// and a run that never started repeats once.
+// turn of the orchestrator, a run of an opinion round and a run of a usage
+// review fail when the runner stayed away. A run the runner does not list is an
+// interruption for them too, and a run that never started repeats once.
 func (s *Service) LoseRun(ctx context.Context, runID uuid.UUID, detail string, loss Loss) error {
 	return s.Do(ctx, func(tx *Tx) error {
 		q := tx.Queries()
@@ -640,6 +643,9 @@ func (s *Service) LoseRun(ctx context.Context, runID uuid.UUID, detail string, l
 		}
 		if run.OpinionJobID != nil {
 			return s.loseOpinionRun(ctx, tx, run, detail, loss)
+		}
+		if run.UsageReviewID != nil {
+			return s.loseUsageReviewRun(ctx, tx, run, detail, loss)
 		}
 		if run.TaskID == nil {
 			return nil

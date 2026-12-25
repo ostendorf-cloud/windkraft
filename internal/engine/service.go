@@ -35,6 +35,8 @@ const (
 	// NotifyRunnerNotReady: the host of a runner cannot prepare runs. It is
 	// about no task, Title is the name of the runner and Reason the cause.
 	NotifyRunnerNotReady NotificationKind = "runner_not_ready"
+	// NotifyUsageReview: a usage review has its report. It is about no task.
+	NotifyUsageReview NotificationKind = "usage_review"
 )
 
 // Reasons a task needs a person.
@@ -179,6 +181,8 @@ type Service struct {
 	standingSource StandingSource
 	// turns builds, stores and performs the turns of the built-in orchestrator.
 	turns Turns
+	// usageInput computes the numbers of a usage review.
+	usageInput UsageInput
 	// watched is when the checks of the orchestrator ran last.
 	watched time.Time
 }

@@ -152,6 +152,8 @@ SELECT n::text AS setting FROM (
     UNION ALL
     SELECT 'decide_run' FROM orchestrator WHERE decide_run ->> 'account' = @account::text
     UNION ALL
+    SELECT 'usage_review.run' FROM settings WHERE usage_review_run ->> 'account' = @account::text
+    UNION ALL
     SELECT 'opinion_runs' FROM settings
     WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(opinion_runs) c WHERE c ->> 'account' = @account::text)
 ) s;
@@ -195,8 +197,11 @@ SET default_run = CASE WHEN default_run ->> 'account' = @old_name::text
         SELECT jsonb_agg(CASE WHEN e.choice ->> 'account' = @old_name::text
             THEN jsonb_set(e.choice, '{account}', to_jsonb(@new_name::text)) ELSE e.choice END ORDER BY e.n)
         FROM jsonb_array_elements(opinion_runs) WITH ORDINALITY AS e(choice, n)), opinion_runs),
+    usage_review_run = CASE WHEN usage_review_run ->> 'account' = @old_name::text
+        THEN jsonb_set(usage_review_run, '{account}', to_jsonb(@new_name::text)) ELSE usage_review_run END,
     updated_at = now()
 WHERE default_run ->> 'account' = @old_name::text
+    OR usage_review_run ->> 'account' = @old_name::text
     OR EXISTS (SELECT 1 FROM jsonb_array_elements(opinion_runs) c WHERE c ->> 'account' = @old_name::text);
 
 -- name: LockOrchestratorNamingAccount :exec

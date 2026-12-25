@@ -75,6 +75,7 @@ function groupName(key: string, label: string): string {
   if (data.value?.group_by === 'step' && key === '@sort') return t('activity.sorting')
   if (data.value?.group_by === 'step' && key === '@orchestrator') return t('orchestrator.name')
   if (data.value?.group_by === 'step' && key === '@opinion') return t('activity.opinions')
+  if (data.value?.group_by === 'step' && key === '@usage_review') return t('activity.usageReviews')
   return label || t('activity.noAccount')
 }
 const groups = computed(() =>

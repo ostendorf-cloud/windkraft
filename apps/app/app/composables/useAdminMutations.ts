@@ -317,6 +317,23 @@ export function useAdminMutations() {
     onSettled: () => refresh('sessions', 'session', 'tasks', 'task', 'inbox'),
   })
 
+  const requestUsageReview = useMutation({
+    mutation: async (input: Schemas['UsageReviewRequest']) =>
+      body(await $api.POST('/usage/reviews', { body: input })),
+    onSettled: () => refresh('usage-reviews'),
+  })
+
+  const createUsageReviewTask = useMutation({
+    mutation: async (input: { review: string; number: number; task: Schemas['UsageReviewTaskRequest'] }) =>
+      body(
+        await $api.POST('/usage/reviews/{review_id}/findings/{number}/task', {
+          params: { path: { review_id: input.review, number: input.number } },
+          body: input.task,
+        }),
+      ),
+    onSettled: () => refresh('usage-reviews', 'tasks', 'task', 'board', 'projects', 'inbox'),
+  })
+
   const replaceSettings = useMutation({
     mutation: async (input: Schemas['SettingsWrite']) => body(await $api.PUT('/settings', { body: input })),
     onSettled: () => refresh('settings'),
@@ -420,6 +437,8 @@ export function useAdminMutations() {
     deleteSource,
     acceptIncoming,
     ignoreIncoming,
+    requestUsageReview,
+    createUsageReviewTask,
     replaceSettings,
     replaceWorkflow,
     copyWorkflow,

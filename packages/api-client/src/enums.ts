@@ -182,6 +182,7 @@ export const notificationReasons = listOf<Schemas['NotificationReason']>({
   grouped: true,
   default_branch_red: true,
   orchestrator_not_reacting: true,
+  usage_review: true,
 })
 
 export const runnerNotReadyCauses = listOf<Schemas['RunnerNotReadyCause']>({
@@ -352,6 +353,7 @@ export const eventNames = [
   'project',
   'incoming',
   'orchestrator',
+  'usage_review',
   // The server lost events for this client. Read everything again.
   'resync',
 ] as const

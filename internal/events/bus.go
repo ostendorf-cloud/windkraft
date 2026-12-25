@@ -30,7 +30,9 @@ const (
 	KindIncoming  Kind = "incoming"
 	// KindOrchestrator: the settings or the log of the orchestrator changed.
 	KindOrchestrator Kind = "orchestrator"
-	KindResync       Kind = "resync"
+	// KindUsageReview: a usage review changed.
+	KindUsageReview Kind = "usage_review"
+	KindResync      Kind = "resync"
 )
 
 // Event says that an object changed.

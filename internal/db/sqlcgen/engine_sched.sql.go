@@ -364,7 +364,7 @@ func (q *Queries) GetPushSubscription(ctx context.Context, id uuid.UUID) (GetPus
 }
 
 const getRunForUpdate = `-- name: GetRunForUpdate :one
-SELECT r.id, r.session_id, r.attempt, r.state, s.task_id, s.initiative_id, s.message_id, s.opinion_job_id, s.orchestrator_turn_id, s.runner_id, s.step_key, s.agent_type, s.ended, r.account
+SELECT r.id, r.session_id, r.attempt, r.state, s.task_id, s.initiative_id, s.message_id, s.opinion_job_id, s.orchestrator_turn_id, s.usage_review_id, s.runner_id, s.step_key, s.agent_type, s.ended, r.account
 FROM runs r
 JOIN sessions s ON s.id = r.session_id
 WHERE r.id = $1
@@ -381,6 +381,7 @@ type GetRunForUpdateRow struct {
 	MessageID          *uuid.UUID
 	OpinionJobID       *uuid.UUID
 	OrchestratorTurnID *uuid.UUID
+	UsageReviewID      *uuid.UUID
 	RunnerID           uuid.UUID
 	StepKey            string
 	AgentType          string
@@ -401,6 +402,7 @@ func (q *Queries) GetRunForUpdate(ctx context.Context, id uuid.UUID) (GetRunForU
 		&i.MessageID,
 		&i.OpinionJobID,
 		&i.OrchestratorTurnID,
+		&i.UsageReviewID,
 		&i.RunnerID,
 		&i.StepKey,
 		&i.AgentType,

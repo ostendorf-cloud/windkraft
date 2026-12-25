@@ -39,7 +39,7 @@ type Orchestrator interface {
 var orchestratorReadRoutes = func() map[string]bool {
 	out := maps.Clone(runReadRoutes)
 	for _, path := range []string{
-		"/tasks/{task_id}/usage", "/usage", "/usage/series", "/budgets", "/provider-accounts", "/run-blockers",
+		"/tasks/{task_id}/usage", "/usage", "/usage/series", "/usage/reviews", "/usage/reviews/{review_id}", "/budgets", "/provider-accounts", "/run-blockers",
 		"/inbox/done", "/runs/{run_id}/recording", "/runs/activity", "/runs/endings", "/activity/today",
 		"/activity/tasks", "/activity/resources", "/activity/reading", "/activity/orchestrator", "/orchestrator", "/orchestrator/log",
 		"/tasks/{task_id}/opinions", "/orchestrator/messages", "/orchestrator/messages/{message_id}",

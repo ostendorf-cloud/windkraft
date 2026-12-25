@@ -81,6 +81,22 @@ func (unimplemented) GetUsageSeries(context.Context, gen.GetUsageSeriesRequestOb
 	return nil, ErrNotImplemented
 }
 
+func (unimplemented) ListUsageReviews(context.Context, gen.ListUsageReviewsRequestObject) (gen.ListUsageReviewsResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) RequestUsageReview(context.Context, gen.RequestUsageReviewRequestObject) (gen.RequestUsageReviewResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) GetUsageReview(context.Context, gen.GetUsageReviewRequestObject) (gen.GetUsageReviewResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) CreateUsageReviewTask(context.Context, gen.CreateUsageReviewTaskRequestObject) (gen.CreateUsageReviewTaskResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
 func (unimplemented) GetActivityToday(context.Context, gen.GetActivityTodayRequestObject) (gen.GetActivityTodayResponseObject, error) {
 	return nil, ErrNotImplemented
 }

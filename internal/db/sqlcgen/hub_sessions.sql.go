@@ -91,7 +91,7 @@ func (q *Queries) GetRun(ctx context.Context, id uuid.UUID) (GetRunRow, error) {
 
 const getSessionWithTask = `-- name: GetSessionWithTask :one
 SELECT s.id, t.id AS task_id, t.number AS task_number, t.title AS task_title, s.message_id,
-       oj.round_id AS opinion_round_id, s.orchestrator_turn_id,
+       oj.round_id AS opinion_round_id, s.orchestrator_turn_id, s.usage_review_id,
        s.step_key, s.step_name, s.runner_id, n.name AS runner_name, s.account, s.agent_type, s.model, s.thinking, s.ended, s.created_at, s.updated_at
 FROM sessions s
 JOIN runners n ON n.id = s.runner_id
@@ -109,6 +109,7 @@ type GetSessionWithTaskRow struct {
 	MessageID          *uuid.UUID
 	OpinionRoundID     *uuid.UUID
 	OrchestratorTurnID *uuid.UUID
+	UsageReviewID      *uuid.UUID
 	StepKey            string
 	StepName           string
 	RunnerID           uuid.UUID
@@ -133,6 +134,7 @@ func (q *Queries) GetSessionWithTask(ctx context.Context, id uuid.UUID) (GetSess
 		&i.MessageID,
 		&i.OpinionRoundID,
 		&i.OrchestratorTurnID,
+		&i.UsageReviewID,
 		&i.StepKey,
 		&i.StepName,
 		&i.RunnerID,
@@ -284,7 +286,7 @@ func (q *Queries) ListRunsOfSessions(ctx context.Context, sessionIds []uuid.UUID
 const listSessions = `-- name: ListSessions :many
 
 SELECT s.id, t.id AS task_id, t.number AS task_number, t.title AS task_title, s.message_id,
-       oj.round_id AS opinion_round_id, s.orchestrator_turn_id,
+       oj.round_id AS opinion_round_id, s.orchestrator_turn_id, s.usage_review_id,
        s.step_key, s.step_name, s.runner_id, n.name AS runner_name, s.account, s.agent_type, s.model, s.thinking, s.ended, s.created_at, s.updated_at
 FROM sessions s
 JOIN runners n ON n.id = s.runner_id
@@ -327,6 +329,7 @@ type ListSessionsRow struct {
 	MessageID          *uuid.UUID
 	OpinionRoundID     *uuid.UUID
 	OrchestratorTurnID *uuid.UUID
+	UsageReviewID      *uuid.UUID
 	StepKey            string
 	StepName           string
 	RunnerID           uuid.UUID
@@ -370,6 +373,7 @@ func (q *Queries) ListSessions(ctx context.Context, arg ListSessionsParams) ([]L
 			&i.MessageID,
 			&i.OpinionRoundID,
 			&i.OrchestratorTurnID,
+			&i.UsageReviewID,
 			&i.StepKey,
 			&i.StepName,
 			&i.RunnerID,

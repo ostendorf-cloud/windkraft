@@ -66,6 +66,8 @@ type taskRef struct {
 	state       string
 	projectID   uuid.UUID
 	projectName string
+	// cancelReason is why a canceled task was canceled, empty without one.
+	cancelReason string
 }
 
 // dims are what a case can be split and filtered by. All but the project come
@@ -107,6 +109,9 @@ type statisticsCase struct {
 	seconds  float64
 	hasUsage bool
 	cost     int64
+	tokens   Tokens
+	// blocked marks a run with the outcome blocked.
+	blocked bool
 }
 
 // group returns the key and the label of a case in the split.
@@ -186,6 +191,9 @@ func (s *Store) histories(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]*
 			taskRef:   taskRef{id: f.ID, number: f.Number, title: f.Title, state: f.State, projectID: f.ProjectID, projectName: f.ProjectName},
 			createdBy: f.CreatedBy,
 		}
+		if f.CancelReason != nil {
+			t.cancelReason = *f.CancelReason
+		}
 		if f.State == engine.StateDone {
 			t.doneAt = &f.StateChangedAt
 		}
@@ -217,6 +225,7 @@ func (s *Store) histories(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]*
 				stepKey: r.StepKey, stepName: r.StepName, agentType: r.AgentType, model: r.Model, account: r.Account,
 				runnerID: r.RunnerID, runnerName: r.RunnerName, state: r.State, outcome: r.Outcome, failure: r.Failure,
 				createdAt: r.CreatedAt, startedAt: r.StartedAt, endedAt: r.EndedAt, hasUsage: r.HasUsage, costMicros: r.CostMicros,
+				tokens: Tokens{Input: r.InputTokens, Output: r.OutputTokens, CacheRead: r.CacheReadTokens, CacheCreation: r.CacheCreationTokens},
 			})
 		}
 	}
@@ -225,13 +234,19 @@ func (s *Store) histories(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]*
 
 // cases collects everything the statistics of a query count.
 func (s *Store) cases(ctx context.Context, q statisticsQuery) ([]statisticsCase, error) {
+	out, _, err := s.collect(ctx, q)
+	return out, err
+}
+
+// collect is cases with the tasks it read.
+func (s *Store) collect(ctx context.Context, q statisticsQuery) ([]statisticsCase, map[uuid.UUID]*taskHistory, error) {
 	ids, err := s.q.ListStatisticsTaskIDs(ctx, sqlcgen.ListStatisticsTaskIDsParams{ProjectID: q.filter.ProjectID, RangeStart: q.from, RangeEnd: q.to})
 	if err != nil {
-		return nil, fmt.Errorf("list the tasks of the range: %w", err)
+		return nil, nil, fmt.Errorf("list the tasks of the range: %w", err)
 	}
 	tasks, err := s.histories(ctx, ids)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var out []statisticsCase
 	for _, t := range tasks {
@@ -240,7 +255,7 @@ func (s *Store) cases(ctx context.Context, q statisticsQuery) ([]statisticsCase,
 
 	checks, err := s.q.ListStatisticsChecks(ctx, sqlcgen.ListStatisticsChecksParams{RangeStart: q.from, RangeEnd: q.to, ProjectID: q.filter.ProjectID})
 	if err != nil {
-		return nil, fmt.Errorf("list the finished checks: %w", err)
+		return nil, nil, fmt.Errorf("list the finished checks: %w", err)
 	}
 	for _, c := range checks {
 		t := tasks[c.TaskID]
@@ -267,11 +282,11 @@ func (s *Store) cases(ctx context.Context, q statisticsQuery) ([]statisticsCase,
 	}
 
 	if !q.findingsFilterable() {
-		return out, nil
+		return out, tasks, nil
 	}
 	findings, err := s.q.ListStatisticsFindings(ctx, sqlcgen.ListStatisticsFindingsParams{RangeStart: q.from, RangeEnd: q.to, ProjectID: q.filter.ProjectID})
 	if err != nil {
-		return nil, fmt.Errorf("list the filed tasks: %w", err)
+		return nil, nil, fmt.Errorf("list the filed tasks: %w", err)
 	}
 	for _, f := range findings {
 		reason := ""
@@ -286,7 +301,7 @@ func (s *Store) cases(ctx context.Context, q statisticsQuery) ([]statisticsCase,
 			task: &taskRef{id: f.ID, number: f.Number, title: f.Title, state: f.State, projectID: f.ProjectID, projectName: f.ProjectName},
 		})
 	}
-	return out, nil
+	return out, tasks, nil
 }
 
 // cases are the returns, first results, rounds and runs of one task.
@@ -323,7 +338,10 @@ func (t *taskHistory) cases(q statisticsQuery) []statisticsCase {
 		if r.endedAt == nil {
 			continue
 		}
-		c := statisticsCase{kind: caseRun, at: *r.endedAt, dims: dimsOf(&r), hasUsage: r.hasUsage, cost: r.costMicros}
+		c := statisticsCase{
+			kind: caseRun, at: *r.endedAt, dims: dimsOf(&r), hasUsage: r.hasUsage, cost: r.costMicros,
+			tokens: r.tokens, blocked: r.outcome == workflow.BlockedOutcome,
+		}
 		if r.startedAt != nil {
 			c.seconds = r.endedAt.Sub(*r.startedAt).Seconds()
 		}

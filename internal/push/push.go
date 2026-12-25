@@ -153,6 +153,8 @@ func reasonOf(n engine.Notification) gen.NotificationReason {
 		return gen.NotificationReasonRunnerNotReady
 	case n.Kind == engine.NotifyDone:
 		return gen.NotificationReasonDone
+	case n.Kind == engine.NotifyUsageReview:
+		return gen.NotificationReasonUsageReview
 	case n.Reason == engine.ReasonDefaultBranchRed:
 		return gen.NotificationReasonDefaultBranchRed
 	case n.Reason == engine.ReasonSecretCaught:

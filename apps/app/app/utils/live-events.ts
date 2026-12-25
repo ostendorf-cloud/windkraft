@@ -36,6 +36,8 @@ const keysByEvent: Record<EventName, readonly string[]> = {
     'board',
     'releases',
     'usage',
+    // A review shows what its own runs used.
+    'usage-reviews',
     'runs',
     'budgets',
     'scheduler',
@@ -54,6 +56,7 @@ const keysByEvent: Record<EventName, readonly string[]> = {
   // Publishing a release changes tasks and says so with one project event.
   project: ['projects', 'board', 'releases', 'tasks', 'task', 'inbox', 'sessions', 'session'],
   incoming: ['incoming'],
+  usage_review: ['usage-reviews'],
   orchestrator: [
     'orchestrator',
     'orchestrator-log',

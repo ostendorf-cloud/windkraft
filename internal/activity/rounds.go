@@ -38,6 +38,7 @@ type taskRun struct {
 	startedAt, endedAt      *time.Time
 	hasUsage                bool
 	costMicros              int64
+	tokens                  Tokens
 }
 
 // history is the whole past of a task: its results and runs, oldest first, and

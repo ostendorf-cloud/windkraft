@@ -6,7 +6,7 @@
 -- The ids are made by pg_temp.u(n): the same n gives the same id. The ranges are only for reading:
 --   users 1xx, projects 2xx (priority groups 25x), tasks 3xx, runners 4xx, sessions 5xx, runs 6xx,
 --   human requests 8xx, checks 9xx, hosts 10xx, sources and incoming items 11xx,
---   messages 12xx, opinion rounds 13xx, turns, questions and log entries of the orchestrator 14xx.
+--   messages 12xx, opinion rounds 13xx, turns, questions and log entries of the orchestrator 14xx, usage reviews 15xx.
 -- Logins have an underscore, which GitHub does not allow, so no real account can be one of them.
 -- Hosts use example.com and the documentation addresses of RFC 5737 and RFC 3849.
 -- Session recordings are files, not rows: the run pages show their empty state.
@@ -767,6 +767,29 @@ INSERT INTO runs (id, session_id, attempt, state, outcome, exit_code, started_at
 UPDATE opinion_jobs j SET run_id = r.id FROM (VALUES
   (pg_temp.u(1321), pg_temp.u(646)), (pg_temp.u(1322), pg_temp.u(647)), (pg_temp.u(1323), pg_temp.u(648))
 ) AS r (job_id, id) WHERE j.id = r.job_id;
+
+-- The usage review of the last week: its numbers, its run and its report. One proposal is a task.
+INSERT INTO usage_reviews (id, state, scheduled_for, range_start, range_end, numbers, comment, attempts, waiting_since, finished_at, created_at, updated_at)
+SELECT pg_temp.u(1501), 'done', d.due, d.due - interval '7 days', d.due, '{"from":"2026-01-01T06:00:00Z","to":"2026-01-08T06:00:00Z","totals":{"id":"totals","runs":214,"input_tokens":4820000,"output_tokens":482000,"cache_read_tokens":38560000,"cache_creation_tokens":4338000,"total_tokens":48200000,"cost_usd":96.4,"runs_without_usage":3,"requests":1900,"costed_requests":1900,"run_seconds":61200,"merged_pull_requests":18,"tokens_per_merged_pull_request":2677777},"accounts":[{"id":"account:team-anthropic","runs":214,"input_tokens":4820000,"output_tokens":482000,"cache_read_tokens":38560000,"cache_creation_tokens":4338000,"total_tokens":48200000,"cost_usd":96.4,"name":"team-anthropic"}],"steps":[{"id":"step:implement","runs":70,"input_tokens":2700000,"output_tokens":270000,"cache_read_tokens":21600000,"cache_creation_tokens":2430000,"total_tokens":27000000,"cost_usd":54.0,"name":"Implement","tasks":41,"tokens_per_task":658536},{"id":"step:review","runs":61,"input_tokens":1200000,"output_tokens":120000,"cache_read_tokens":9600000,"cache_creation_tokens":1080000,"total_tokens":12000000,"cost_usd":24.0,"name":"Review","tasks":38,"tokens_per_task":315789}],"projects":[],"tasks":[],"signals":[{"id":"failed:timeout","runs":9,"input_tokens":610000,"output_tokens":61000,"cache_read_tokens":4880000,"cache_creation_tokens":549000,"total_tokens":6100000,"cost_usd":12.2,"share":0.1266,"top_accounts":[{"name":"team-anthropic","tokens":6100000}],"top_tasks":[]},{"id":"after_failure:implement","runs":12,"input_tokens":540000,"output_tokens":54000,"cache_read_tokens":4320000,"cache_creation_tokens":486000,"total_tokens":5400000,"cost_usd":10.8,"name":"Implement","share":0.112,"top_accounts":[],"top_tasks":[]},{"id":"another_round:review","runs":15,"input_tokens":390000,"output_tokens":39000,"cache_read_tokens":3120000,"cache_creation_tokens":351000,"total_tokens":3900000,"cost_usd":7.8,"name":"Review","share":0.0809,"top_accounts":[],"top_tasks":[]}],"counts":[{"id":"check:e2e","name":"e2e","count":11,"passed_on_repeat":7}],"missing_signals":0}'::jsonb || jsonb_build_object('from', d.due - interval '7 days', 'to', d.due),
+  'Timeouts and repeated runs are the largest part of what did not lead to a result.', 1, d.due, d.due + interval '4 minutes', d.due, d.due + interval '4 minutes'
+FROM (SELECT date_trunc('week', now() - interval '6 hours', 'UTC') + interval '6 hours' AS due) d;
+INSERT INTO sessions (id, usage_review_id, step_key, step_name, runner_id, account, agent_type, model, ended, created_at)
+SELECT pg_temp.u(549), r.id, 'usage_review', 'Usage review', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', true, r.created_at FROM usage_reviews r;
+INSERT INTO runs (id, session_id, attempt, state, outcome, exit_code, started_at, ended_at, created_at, finished_received_at,
+  usage_requests, usage_costed_requests, usage_input_tokens, usage_output_tokens, usage_cache_read_tokens, usage_cache_creation_tokens, usage_cost_micros, usage_models, account, family)
+SELECT pg_temp.u(649), pg_temp.u(549), 1, 'succeeded', 'report', 0, r.created_at, r.finished_at, r.created_at, r.finished_at,
+  3, 3, 21000, 1800, 9000, 4000, 120000, '{claude-sonnet-5-5}', 'team-anthropic', 'anthropic' FROM usage_reviews r;
+UPDATE usage_reviews SET run_id = pg_temp.u(649) WHERE id = pg_temp.u(1501);
+INSERT INTO usage_review_findings (id, review_id, number, refs, title, cause, proposal_kind, proposal_title, proposal_text, task_id) VALUES
+(pg_temp.u(1511), pg_temp.u(1501), 1, '{failed:timeout}', 'Runs that hit the time limit',
+  'Nine runs reached the time limit of their step and started again from the beginning.', 'skill_rule', 'Commit finished work early in long runs',
+  'Add a rule to the implementation skill: commit each finished part, so that a repeated run continues from it.', NULL),
+(pg_temp.u(1512), pg_temp.u(1501), 2, '{after_failure:implement,check:e2e}', 'Implementation repeated after a flaky check',
+  'The check e2e passed on the repeat without a change in seven of eleven failures.', 'check', 'Make the check e2e independent of timing',
+  'Find the tests of e2e that wait for a fixed time and let them wait for the event instead.', pg_temp.u(325)),
+(pg_temp.u(1513), pg_temp.u(1501), 3, '{another_round:review}', 'Second rounds of the review',
+  'Fifteen reviews ran again after a change that only touched documentation.', 'skip_step', 'Skip the second review for documentation only',
+  'Let the workflow merge without another review when the change since the last one touches documentation only.', NULL);
 
 -- The history of the work ----------------------------------------------------------------------------------------
 

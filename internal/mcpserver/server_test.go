@@ -48,6 +48,7 @@ var wantTools = []string{
 	"workflows_list", "workflow_show", "workflow_set_run", "workflow_set_fallbacks", "workflow_clear_run",
 	"workflow_set_timeout", "workflow_copy", "workflow_replace", "workflow_compare", "workflow_delete",
 	"default_run_show", "default_run_set", "default_run_clear", "opinion_runs_set",
+	"usage_reviews_list", "usage_review_show", "usage_review_run", "usage_review_create_task", "usage_review_settings_set",
 	"orchestrator_show", "orchestrator_log",
 	"orchestrator_brief", "orchestrator_message", "orchestrator_save_notes", "orchestrator_set_time", "orchestrator_drop_time", "orchestrator_close_question", "orchestrator_propose_rule",
 }

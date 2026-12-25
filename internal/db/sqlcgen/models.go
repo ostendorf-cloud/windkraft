@@ -914,6 +914,7 @@ type Session struct {
 	Login              string
 	OpinionJobID       *uuid.UUID
 	OrchestratorTurnID *uuid.UUID
+	UsageReviewID      *uuid.UUID
 }
 
 type Setting struct {
@@ -932,6 +933,8 @@ type Setting struct {
 	InitiativeTurns         bool
 	InitiativeRun           []byte
 	OpinionRuns             []byte
+	UsageReviewSince        *time.Time
+	UsageReviewRun          []byte
 }
 
 type Source struct {
@@ -1110,6 +1113,40 @@ type UsageEvent struct {
 	OccurredAt          time.Time
 	CreatedAt           time.Time
 	UpdatedAt           time.Time
+}
+
+type UsageReview struct {
+	ID                uuid.UUID
+	State             string
+	RequestedByUserID *uuid.UUID
+	ScheduledFor      *time.Time
+	RangeStart        time.Time
+	RangeEnd          time.Time
+	Numbers           []byte
+	Comment           *string
+	RunID             *uuid.UUID
+	Attempts          int32
+	Interruptions     int32
+	WaitingSince      time.Time
+	FailureDetail     *string
+	FinishedAt        *time.Time
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+}
+
+type UsageReviewFinding struct {
+	ID            uuid.UUID
+	ReviewID      uuid.UUID
+	Number        int32
+	Refs          []string
+	Title         string
+	Cause         string
+	ProposalKind  string
+	ProposalTitle string
+	ProposalText  string
+	TaskID        *uuid.UUID
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
 }
 
 type User struct {

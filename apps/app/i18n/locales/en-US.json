@@ -889,6 +889,15 @@
       "save": "Save the models",
       "done": "Models saved",
       "auto": "Every new concept text starts a round by itself. With 3 models that is up to 8 runs for each text, and a rewritten text starts again."
+    },
+    "usageReview": {
+      "title": "Usage review",
+      "text": "Choose whether windkraft reviews its usage every week, and which model does it. Each review is one agent run and costs tokens.",
+      "weekly": "Review the usage every Monday at 06:00 UTC",
+      "own": "Choose the provider, account and model",
+      "ownHint": "Without a choice, a review runs on the default of the installation, else on any account.",
+      "save": "Save usage review",
+      "done": "The usage review setting was saved"
     }
   },
   "a11y": {
@@ -1581,7 +1590,8 @@
     },
     "rules": "Rules: {repository} at {commit}",
     "workflow": "Workflow revision {version}",
-    "release": "Release {release}"
+    "release": "Release {release}",
+    "usageReview": "Usage review"
   },
   "terminal": {
     "title": "Terminal of attempt {attempt}",
@@ -1638,7 +1648,8 @@
       "orchestrator_not_reacting": "The orchestrator does not react",
       "orchestrator_daily_limit": "The daily cost limit of the orchestrator is reached",
       "orchestrator_failed_turns": "The orchestrator does not react: its turns failed",
-      "orchestrator_no_call": "The orchestrator does not react: the outside session makes no call"
+      "orchestrator_no_call": "The orchestrator does not react: the outside session makes no call",
+      "usage_review": "A usage review is ready"
     },
     "cause": {
       "login": "git sign-in failed",
@@ -1791,7 +1802,8 @@
     "approx": "approx. {cost}",
     "approxPartial": "approx. {cost} (incomplete)",
     "noAccount": "No account",
-    "noProject": "No project"
+    "noProject": "No project",
+    "reviewsLink": "Usage reviews"
   },
   "limits": {
     "title": "Limits",
@@ -1912,6 +1924,11 @@
     },
     "section": {
       "failed": "This part could not be loaded."
+    },
+    "review": {
+      "title": "Usage review",
+      "link": "Open the review",
+      "all": "All reviews"
     }
   },
   "statusLine": {
@@ -2577,7 +2594,8 @@
         "count": "Number",
         "none": "No answer"
       }
-    }
+    },
+    "usageReviews": "Usage reviews"
   },
   "dependencies": {
     "title": "Dependencies",
@@ -3167,5 +3185,119 @@
       "diff": "Show the change to the notes before",
       "sortHasNone": "A sorting writes no notes. The notes before stay."
     }
+  },
+  "usageReview": {
+    "title": "Usage reviews",
+    "text": "A usage review is one short agent run over the usage of a range. It names at most five wastes, each with a likely cause and one proposal. Each review costs tokens.",
+    "back": "Usage reviews",
+    "toUsage": "Usage",
+    "rangeLabel": "Range to review",
+    "range": {
+      "24h": "Last 24 hours",
+      "7d": "Last 7 days",
+      "30d": "Last 30 days"
+    },
+    "start": "Review now",
+    "started": "The review was started",
+    "open": "A review is open. You can start the next one when it is finished.",
+    "empty": {
+      "title": "No usage review yet",
+      "text": "Start a review of the last 7 days here, or switch on the weekly review in the settings."
+    },
+    "listLabel": "Usage reviews, newest first",
+    "of": "{from} to {to}",
+    "weekly": "Weekly review",
+    "requestedBy": "Asked by {user}",
+    "findings": "No waste named | 1 waste named | {count} wastes named",
+    "largest": "Largest waste",
+    "state": {
+      "waiting": "Waiting",
+      "running": "Running",
+      "done": "Done",
+      "failed": "Failed"
+    },
+    "waiting": "The review waits for an account that can take its run.",
+    "running": "An agent reads the numbers. The report shows here when the run ends.",
+    "comment": "What the agent says",
+    "totals": {
+      "title": "Totals of the range",
+      "tokens": "Tokens",
+      "cost": "Estimated cost",
+      "runs": "Runs",
+      "accounts": "Split by account",
+      "noUsage": "Runs that reported no usage: {count}. Their tokens are missing from these numbers.",
+      "missingSignals": "Signals left out of the input, those with the fewest tokens: {count}."
+    },
+    "wastes": {
+      "title": "Wastes",
+      "none": "This review names no waste.",
+      "overlap": "One run can count in several wastes, so their numbers do not add up.",
+      "cause": "Likely cause",
+      "proposal": "Proposal",
+      "task": "Task",
+      "create": "Create task"
+    },
+    "kind": {
+      "skill_rule": "Rule for a skill",
+      "skip_step": "Skip a step",
+      "model": "Another model",
+      "check": "A check",
+      "other": "Other change"
+    },
+    "row": {
+      "totals": "All runs",
+      "account": "Account {name}",
+      "step": "Step {name}",
+      "project": "Project {name}",
+      "task": "Task {name}",
+      "failed": "Failed runs: {name}",
+      "after_failure": "Runs after a failure on step {name}",
+      "another_round": "Another round on step {name}",
+      "blocked": "Blocked runs on step {name}",
+      "canceled": "Canceled tasks: {name}",
+      "visit_limit": "Tasks stopped at the visit limit",
+      "returns": "Returned tasks: {name}",
+      "check": "Red check {name}",
+      "filed_by_agents": "Tasks filed by agents",
+      "other": "{name}"
+    },
+    "number": {
+      "tokens": "Tokens",
+      "share": "Share of all tokens",
+      "cost": "Estimated cost",
+      "runs": "Runs",
+      "tasks": "Tasks",
+      "tokensPerTask": "Tokens per task",
+      "rounds": "Rounds",
+      "merged": "Merged pull requests",
+      "tokensPerMerge": "Tokens per merged pull request",
+      "count": "Count",
+      "passedOnRepeat": "Passed on repeat",
+      "done": "Done",
+      "backlog": "In the backlog",
+      "duplicate": "Rejected as duplicate",
+      "notWanted": "Rejected as not wanted",
+      "notRecorded": "Rejected without a reason"
+    },
+    "topTasks": "Tasks with the most tokens",
+    "own": {
+      "title": "What this review used",
+      "line": "Runs: {runs}. Tokens: {tokens}. Estimated cost: {cost}.",
+      "none": "The review used no agent run.",
+      "noUsage": "Runs of the review that reported no usage: {count}.",
+      "session": "Open the session of the review"
+    },
+    "create": {
+      "title": "Create task",
+      "text": "windkraft writes the description: the waste with its numbers, the cause and the proposal. The task starts like one from \"New task\".",
+      "titleLabel": "Title",
+      "proposal": "Proposal",
+      "project": "Project",
+      "chooseProject": "Choose a project",
+      "priority": "Priority",
+      "submit": "Create task",
+      "done": "Task #{number} was created"
+    },
+    "lastAttempt": "The last attempt did not finish: {detail}"
   }
 }
