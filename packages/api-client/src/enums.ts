@@ -134,6 +134,7 @@ export const attentionReasons = listOf<Schemas['AttentionReason']>({
   agent_blocked: true,
   limit_reached: true,
   dependency_canceled: true,
+  brief_too_large: true,
 })
 
 export const commentKinds = listOf<Schemas['CommentKind']>({

@@ -155,9 +155,21 @@ func TestMarshalFinishedKeepsNulls(t *testing.T) {
 
 func TestMarshalLimit(t *testing.T) {
 	t.Parallel()
-	big := strings.Repeat("a", wire.MaxTextFrame)
-	if _, err := wire.Marshal(wire.CheckFinished{Type: wire.TypeCheckFinished, Detail: big}); err == nil {
-		t.Fatal("frame above the limit accepted")
+	frame := func(n int) wire.CheckFinished {
+		return wire.CheckFinished{Type: wire.TypeCheckFinished, Detail: strings.Repeat("a", n)}
+	}
+	empty, err := wire.Marshal(frame(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fill := wire.MaxTextFrame - len(empty) + 1
+	if b, err := wire.Marshal(frame(fill)); err != nil || len(b) != wire.MaxTextFrame {
+		t.Fatalf("frame of exactly the limit: %d bytes, %v", len(b), err)
+	}
+	_, err = wire.Marshal(frame(fill + 1))
+	var tooLarge *wire.FrameTooLargeError
+	if !errors.As(err, &tooLarge) || tooLarge.Size != wire.MaxTextFrame+1 || tooLarge.Limit != wire.MaxTextFrame {
+		t.Fatalf("frame above the limit: %v", err)
 	}
 }
 

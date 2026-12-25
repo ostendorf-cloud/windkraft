@@ -17,6 +17,21 @@ describe('systemCommentView', () => {
     expect(view).toEqual({ key: 'task.systemComment.run_interrupted', detail: 'the runner shut down' })
   })
 
+  it('says why no run could start, with the size below', () => {
+    const view = systemCommentView(
+      {
+        kind: 'system',
+        code: 'needs_attention.brief_too_large',
+        body: 'The start frame of the run has 2100378 bytes.',
+      },
+      has('task.attention.brief_too_large'),
+    )
+    expect(view).toEqual({
+      key: 'task.attention.brief_too_large',
+      detail: 'The start frame of the run has 2100378 bytes.',
+    })
+  })
+
   it('shows the count of a return for a conflict below the sentence', () => {
     const view = systemCommentView(
       { kind: 'system', code: 'conflict_return', body: '2/5' },

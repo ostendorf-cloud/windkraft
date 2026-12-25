@@ -48,6 +48,9 @@ const (
 	ReasonLimitReached = "limit_reached"
 	// ReasonDependencyCanceled stops a held task whose dependency was canceled.
 	ReasonDependencyCanceled = "dependency_canceled"
+	// ReasonBriefTooLarge stops a task whose start frame is above the limit of
+	// a frame. The answers of people are never cut, so it would stay above it.
+	ReasonBriefTooLarge = "brief_too_large"
 )
 
 // Who created a task.
@@ -221,7 +224,7 @@ const (
 	CmdRespond         CommandKind = "respond"          // the answer of a person
 	CmdOutcome         CommandKind = "outcome"          // a step ended with an outcome
 	CmdRunStarting     CommandKind = "run_starting"     // the scheduler starts a run
-	CmdRunNotStarted   CommandKind = "run_not_started"  // the runner could not be reached: wait again
+	CmdRunNotStarted   CommandKind = "run_not_started"  // the start frame was not sent: wait again, or need attention with a Reason
 	CmdRunFailed       CommandKind = "run_failed"       // a run failed
 	CmdRunStopped      CommandKind = "run_stopped"      // a person stopped a run
 	CmdRunnerReturned  CommandKind = "runner_returned"  // the lost runner of a task is back
@@ -300,7 +303,8 @@ type Command struct {
 	// may be empty.
 	Level Level
 
-	// Reason and Detail: why a task needs attention, or why a run failed.
+	// Reason and Detail: why a task needs attention, or why a run failed. For
+	// CmdRunNotStarted, a Reason says that another start would fail the same way.
 	Reason string
 	Detail string
 	// UsageLimit marks a failed run that stopped at a usage limit. It does not
@@ -1652,7 +1656,8 @@ func (d *decision) currentRun() bool {
 }
 
 // runNotStarted puts a task back to waiting when its run could not be sent. It
-// counts no failure: the run never started.
+// counts no failure: the run never started. With a Reason the task needs
+// attention instead, so that the scheduler does not try again.
 func (d *decision) runNotStarted() error {
 	if !d.currentRun() {
 		return nil
@@ -1662,6 +1667,9 @@ func (d *decision) runNotStarted() error {
 	if d.c.Unbind {
 		d.unbindRunner()
 		d.t.RunnerID = d.c.RunnerID // The one it moved from, or none.
+	}
+	if d.c.Reason != "" {
+		return d.attention(d.c.Reason, d.c.Detail)
 	}
 	return nil
 }

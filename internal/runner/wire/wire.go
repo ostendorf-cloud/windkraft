@@ -680,7 +680,18 @@ type CleanupFinished struct {
 	TaskID uuid.UUID `json:"task_id"`
 }
 
-// Marshal encodes a frame. It refuses a frame above the text limit.
+// FrameTooLargeError says that an encoded frame is above the text limit.
+type FrameTooLargeError struct {
+	// Size is the size of the encoded frame and Limit the size at most, in bytes.
+	Size, Limit int
+}
+
+func (e *FrameTooLargeError) Error() string {
+	return fmt.Sprintf("frame of %d bytes exceeds %d", e.Size, e.Limit)
+}
+
+// Marshal encodes a frame. It refuses a frame above the text limit with a
+// *FrameTooLargeError.
 func Marshal(v any) ([]byte, error) {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
@@ -690,7 +701,7 @@ func Marshal(v any) ([]byte, error) {
 	}
 	b := bytes.TrimSuffix(buf.Bytes(), []byte("\n"))
 	if len(b) > MaxTextFrame {
-		return nil, fmt.Errorf("frame of %d bytes exceeds %d", len(b), MaxTextFrame)
+		return nil, &FrameTooLargeError{Size: len(b), Limit: MaxTextFrame}
 	}
 	return b, nil
 }

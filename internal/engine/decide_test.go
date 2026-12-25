@@ -1134,3 +1134,32 @@ func TestWhoPutATaskIntoTheBacklog(t *testing.T) {
 		t.Errorf("reopened = %s, flag %v", reopened.Task.State, reopened.Task.BacklogByOrchestrator)
 	}
 }
+
+func TestARunThatCannotStartWithAReasonNeedsAttention(t *testing.T) {
+	t.Parallel()
+	tk := task("active", "plan", "running")
+	tk.CurrentRunID = &theRun
+	tk.Failures = map[string]int{"plan": 1}
+	tk.Interruptions = map[string]int{"plan": 2}
+	c := cmd(engine.CmdRunNotStarted)
+	c.Reason, c.Detail = engine.ReasonBriefTooLarge, "too large"
+
+	ch := decide(t, tk, flow(), c)
+	got := ch.Task
+	if got.State != engine.StateNeedsAttention || got.AttentionReason == nil || *got.AttentionReason != engine.ReasonBriefTooLarge ||
+		got.AttentionDetail == nil || *got.AttentionDetail != "too large" {
+		t.Errorf("task = %+v", got)
+	}
+	if !ch.Effects.Inbox || ch.Effects.StopRun != nil {
+		t.Errorf("effects = %+v, want an inbox entry and no stop frame", ch.Effects)
+	}
+	if got.Failures["plan"] != 1 || got.Interruptions["plan"] != 2 {
+		t.Errorf("counters = %v %v, want them kept", got.Failures, got.Interruptions)
+	}
+
+	other := uuid.New()
+	c.RunID = &other
+	if ch := decide(t, tk, flow(), c); ch.Changed {
+		t.Errorf("the run of another start changed the task: %+v", ch.Task)
+	}
+}

@@ -417,14 +417,13 @@ func (s *Service) turnRunNotSent(ctx context.Context, runID uuid.UUID, detail st
 	s.logger.WarnContext(ctx, "start frame of a turn of the orchestrator not sent", "run_id", runID, "error", detail)
 	return s.Do(ctx, func(tx *Tx) error {
 		q := tx.Queries()
-		d, err := tx.endUnsentRun(ctx, runID)
-		if err != nil {
+		if err := tx.endUnsentRun(ctx, runID, unsentDetail); err != nil {
 			return err
 		}
 		if err := q.EndSessionOfRunIfUnstarted(ctx, runID); err != nil {
 			return fmt.Errorf("end session: %w", err)
 		}
-		return s.requeueOfRun(ctx, tx, runID, d)
+		return s.requeueOfRun(ctx, tx, runID, unsentDetail)
 	})
 }
 

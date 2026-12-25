@@ -304,6 +304,10 @@ func TestStartFrameThatCannotBeEncodedIsNotAGoneRunner(t *testing.T) {
 	if err == nil || errors.Is(err, engine.ErrRunnerGone) {
 		t.Errorf("StartRun = %v, want an encoding error", err)
 	}
+	var tooLarge *wire.FrameTooLargeError
+	if !errors.As(err, &tooLarge) {
+		t.Errorf("StartRun = %v, want a *wire.FrameTooLargeError", err)
+	}
 	_ = c
 }
 

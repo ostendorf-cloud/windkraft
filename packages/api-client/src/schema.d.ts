@@ -5074,9 +5074,10 @@ export interface components {
          * @description Why a task is in `needs_attention`. `limit_reached`: the task used its cost, run or run time limit, see
          *     `limits_effective`. Raise the limit of the task or the default in the settings, then retry.
          *     `dependency_canceled`: a task it depends on was canceled. Remove the dependency and retry, or start anyway.
+         *     `brief_too_large`: the start of a run is above the size limit of the runner protocol, so no run starts.
          * @enum {string}
          */
-        AttentionReason: "run_failed" | "visit_limit" | "step_missing" | "stopped" | "runner_lost" | "check_timeout" | "check_error" | "agent_blocked" | "limit_reached" | "dependency_canceled";
+        AttentionReason: "run_failed" | "visit_limit" | "step_missing" | "stopped" | "runner_lost" | "check_timeout" | "check_error" | "agent_blocked" | "limit_reached" | "dependency_canceled" | "brief_too_large";
         /**
          * @description `user`: a person, also one who accepted an incoming item. `agent`: an
          *     agent step of another task, through `new_tasks` or `suggestions`.

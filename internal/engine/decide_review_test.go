@@ -113,6 +113,11 @@ func TestStaleReportsChangeNothing(t *testing.T) {
 				if ch.Changed || !cmp.Equal(ch.Task, tk.Clone(), cmpopts.EquateEmpty()) {
 					t.Errorf("a stale %s changed the task: %+v", kind, ch)
 				}
+				c.Reason = engine.ReasonBriefTooLarge
+				ch = decide(t, tk, flow(), c)
+				if ch.Changed || !cmp.Equal(ch.Task, tk.Clone(), cmpopts.EquateEmpty()) {
+					t.Errorf("a stale %s with a reason changed the task: %+v", kind, ch)
+				}
 			})
 		}
 	}

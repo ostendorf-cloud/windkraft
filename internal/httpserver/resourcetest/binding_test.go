@@ -12,6 +12,7 @@ import (
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 )
 
 // afterFirstStart runs change once, right after the first start of a run was sent: the
@@ -434,6 +435,31 @@ func TestAStartThatIsNotSentKeepsTheTaskOnItsRunner(t *testing.T) {
 			e.hub.failStart = nil
 			e.tick()
 			e.wantOn(task.Id, narrow, "with its run")
+		})
+	}
+}
+
+// A task that moves with a start whose frame is above the limit needs attention
+// on the runner it left.
+func TestAStartFrameAboveTheLimitKeepsTheTaskOnItsRunner(t *testing.T) {
+	t.Parallel()
+	for name, unable := range cannotServe {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e, old, narrow, _ := moveEnv(t)
+			task := e.boundTask(e.project("shop", e.workflow("flow", "build").Id).Id, old, "")
+			unable(e, old)
+			e.hub.failStart = &wire.FrameTooLargeError{Size: wire.MaxTextFrame + 1, Limit: wire.MaxTextFrame}
+
+			e.tick()
+			e.wantOn(task.Id, old, "after the frame was too large")
+			got := e.getTask(task.Id)
+			if got.State != gen.TaskStateNeedsAttention || got.AttentionReason == nil || *got.AttentionReason != gen.AttentionReasonBriefTooLarge {
+				t.Errorf("task = %s %v, want needs_attention brief_too_large", got.State, got.AttentionReason)
+			}
+			if n := e.count("SELECT count(*) FROM runs r JOIN sessions s ON s.id = r.session_id WHERE s.runner_id = $1 AND r.state = 'lost' AND r.not_sent", narrow); n != 1 {
+				t.Errorf("unsent runs on the other runner = %d, want 1", n)
+			}
 		})
 	}
 }
