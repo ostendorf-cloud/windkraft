@@ -355,4 +355,102 @@ test.describe('the settings of the turns', () => {
     await expect(rules.getByRole('listitem')).toHaveCount(2)
     expect(await accessibilityFindings(page)).toEqual([])
   })
+
+  test('a person adds several rules at once and exports them', async ({ page, request }) => {
+    await request.post(`${apiOrigin}/__mock/rules`)
+    await page.goto('/en-US/settings')
+    const rules = page.getByRole('region', { name: 'Your rules' })
+    await expect(rules.getByRole('listitem')).toHaveCount(2)
+    const sent: unknown[] = []
+    page.on('request', (r) => {
+      if (r.url().endsWith('/v1/orchestrator/rules/import') && r.method() === 'POST')
+        sent.push(r.postDataJSON())
+    })
+
+    await rules.getByRole('button', { name: 'Add several rules' }).click()
+    const dialog = page.getByRole('dialog')
+    const field = dialog.getByLabel('Rules', { exact: true })
+    const pasted = [
+      '- Never stop a run at night.',
+      'Ask before you cancel a task.',
+      '',
+      '## git@github.com:example/unknown.git',
+      '- Releases wait for a person.',
+    ]
+    await field.fill(pasted.join('\n'))
+    const lines = dialog.getByRole('list', { name: 'Lines of the text' }).getByRole('listitem')
+    await expect(lines).toHaveCount(4)
+    await expect(lines.nth(0)).toContainText('All projects')
+    await expect(lines.nth(0)).toContainText('26 of 500 characters')
+    await expect(lines.nth(1)).toContainText('Already there')
+    await expect(lines.nth(2)).toContainText('Unknown project')
+    await expect(dialog.getByTestId('rules-sum')).toContainText('1 new rule')
+    await dialog.getByRole('button', { name: 'Save rules' }).click()
+    await expect(dialog.getByRole('alert')).toContainText('Correct line 4: Unknown project.')
+    await expect(field).toHaveValue(pasted.join('\n'))
+    expect(sent).toEqual([])
+
+    pasted[3] = '## https://github.com/Example/shop-api'
+    await field.fill(pasted.join('\n'))
+    await expect(lines).toHaveCount(3)
+    await expect(lines.nth(2)).toContainText('shop-api')
+    await expect(dialog.getByTestId('rules-sum')).toContainText('2 new rules')
+    await expect(dialog.getByTestId('rules-sum')).toContainText('of 16,000 bytes')
+    expect(await accessibilityFindings(page)).toEqual([])
+    await dialog.getByRole('button', { name: 'Save rules' }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect(page.getByText('2 rules added')).toBeVisible()
+    await expect(rules.getByRole('listitem')).toHaveCount(4)
+    expect(sent).toHaveLength(1)
+
+    await rules.getByRole('button', { name: 'Export', exact: true }).click()
+    const text = [
+      '- Ask before you cancel a task.',
+      '- Never stop a run at night.',
+      '',
+      '## git@github.com:example/shop-api.git',
+      '- Releases wait for a person.',
+      '',
+    ].join('\n')
+    expect(await dialog.getByTestId('rules-export').textContent()).toBe(text)
+    const download = page.waitForEvent('download')
+    await dialog.getByRole('button', { name: 'Download' }).click()
+    expect((await download).suggestedFilename()).toBe('orchestrator-rules.txt')
+    expect(await accessibilityFindings(page)).toEqual([])
+    await page.keyboard.press('Escape')
+    await expect(rules.getByRole('button', { name: 'Export', exact: true })).toBeFocused()
+
+    // What was exported is all there already.
+    await rules.getByRole('button', { name: 'Add several rules' }).click()
+    await field.fill(text)
+    await expect(lines.filter({ hasText: 'Already there' })).toHaveCount(3)
+    await dialog.getByRole('button', { name: 'Save rules' }).click()
+    await expect(dialog.getByRole('alert')).toContainText('There is no new rule to save.')
+  })
+
+  for (const scheme of ['light', 'dark'] as const) {
+    for (const [locale, open, name, preview, exportName] of [
+      ['en-US', 'Add several rules', 'Rules', 'Lines of the text', 'Export'],
+      ['de-DE', 'Mehrere Regeln anlegen', 'Regeln', 'Zeilen des Textes', 'Exportieren'],
+    ] as const) {
+      test(`the rules dialogs fit a phone, ${locale} ${scheme}`, async ({ page, request }) => {
+        await request.post(`${apiOrigin}/__mock/rules`)
+        await page.emulateMedia({ colorScheme: scheme })
+        await page.setViewportSize({ width: 360, height: 740 })
+        await page.goto(`/${locale}/settings`)
+        await page.getByRole('button', { name: open }).click()
+        const dialog = page.getByRole('dialog')
+        await dialog.getByLabel(name, { exact: true }).fill(`${longTitle}\n${'x'.repeat(501)}`)
+        await expect(dialog.getByRole('list', { name: preview }).getByRole('listitem')).toHaveCount(2)
+        expect(await sideways(page)).toBe(0)
+        expect(await dialog.evaluate((d) => d.scrollWidth - d.clientWidth)).toBe(0)
+        expect(await accessibilityFindings(page)).toEqual([])
+        await page.keyboard.press('Escape')
+        await page.getByRole('button', { name: exportName, exact: true }).click()
+        await expect(dialog.getByTestId('rules-export')).toContainText('- ')
+        expect(await dialog.evaluate((d) => d.scrollWidth - d.clientWidth)).toBe(0)
+        expect(await accessibilityFindings(page)).toEqual([])
+      })
+    }
+  }
 })

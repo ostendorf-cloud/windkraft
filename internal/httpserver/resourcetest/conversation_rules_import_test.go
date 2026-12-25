@@ -87,7 +87,8 @@ func TestARefusedImportAddsNothing(t *testing.T) {
 	}{
 		"a rule that is too long": {
 			importOf(good, map[string]any{"text": strings.Repeat("x", 501)}),
-			http.StatusBadRequest, gen.ValidationFailed, []string{"rules[1].text:too_long"},
+			http.StatusBadRequest, gen.ValidationFailed,
+			[]string{"rules[1].text:too_long"},
 		},
 		"blank texts and unknown projects, all at once": {
 			importOf(good, unknown, map[string]any{"text": "   "}),

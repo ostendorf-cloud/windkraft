@@ -54,6 +54,12 @@ export function useChatMutations() {
     onSettled: rules,
   })
 
+  const importRules = useMutation({
+    mutation: async (input: Schemas['OrchestratorRuleImport']) =>
+      body(await $api.POST('/orchestrator/rules/import', { body: input })),
+    onSettled: rules,
+  })
+
   const changeRule = useMutation({
     mutation: async (input: { id: string; changes: Schemas['OrchestratorRuleUpdate'] }) =>
       body(
@@ -72,5 +78,5 @@ export function useChatMutations() {
     onSettled: rules,
   })
 
-  return { post, answer, retry, addRule, changeRule, deleteRule }
+  return { post, answer, retry, addRule, importRules, changeRule, deleteRule }
 }
