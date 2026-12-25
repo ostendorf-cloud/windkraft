@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-// One row per model: a bar, the share of all tokens, the tokens and the estimated cost, sorted by share and
+// One row per model: a bar, the share of all tokens, the tokens and the estimated cost, at first sorted by share and
 // colored by model family. A model with no name is "Unknown model", a model the server has no family for gets the
 // neutral color.
 const props = defineProps<{

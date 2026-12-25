@@ -1765,7 +1765,7 @@
     },
     "models": {
       "title": "Models",
-      "text": "The share of all tokens by model, sorted by share. A run counts under the model its session started with.",
+      "text": "The share of all tokens by model. A run counts under the model its session started with.",
       "caption": "Tokens and estimated cost by model"
     },
     "tokens": {

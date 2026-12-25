@@ -693,7 +693,7 @@
     }
   },
   "settings": {
-    "account": "Account",
+    "account": "Konto",
     "scheduler": {
       "title": "Scheduler",
       "running": "Der Scheduler läuft.",
@@ -783,7 +783,7 @@
       "title": "Budgets",
       "text": "Lege für ein Konto, das pro Token zahlt, ein Tages- oder ein Monatsbudget fest, oder beide. Erreichen die geschätzten Kosten seiner Läufe im laufenden UTC-Tag oder -Monat ein Budget, startet auf seinen Runnern kein neuer Lauf, bis der Tag oder der Monat endet. Laufende Läufe werden beendet. Ein Konto mit Abo braucht kein Budget.",
       "none": "Kein Konto hat ein Budget. Füge eins hinzu, um die Ausgaben eines Kontos zu begrenzen.",
-      "account": "Account",
+      "account": "Konto",
       "monthly": "Monatsbudget (USD)",
       "daily": "Tagesbudget (USD)",
       "add": "Budget hinzufügen",
@@ -1691,7 +1691,7 @@
     }
   },
   "usage": {
-    "text": "Was die Läufe verbraucht haben, nach Agentenprogramm, Modell, Schritt, Projekt und Account. Die Zahlen sind die Läufe, die im Zeitraum endeten (UTC). Die Filter grenzen jeden Abschnitt ein.",
+    "text": "Was die Läufe verbraucht haben, nach Agentenprogramm, Modell, Schritt, Projekt, Account und Aufgabe. Die Zahlen sind die Läufe, die im Zeitraum endeten (UTC). Die Filter grenzen jeden Abschnitt ein.",
     "rangeLabel": "Zeitraum",
     "range": {
       "24h": "24 Stunden",
@@ -1765,7 +1765,7 @@
     },
     "models": {
       "title": "Modelle",
-      "text": "Der Anteil an allen Tokens je Modell, nach Anteil sortiert. Ein Lauf zählt unter dem Modell, mit dem seine Sitzung gestartet ist.",
+      "text": "Der Anteil an allen Tokens je Modell. Ein Lauf zählt unter dem Modell, mit dem seine Sitzung gestartet ist.",
       "caption": "Tokens und geschätzte Kosten je Modell"
     },
     "tokens": {
@@ -2188,7 +2188,7 @@
   },
   "runChoice": {
     "provider": "Anbieter",
-    "account": "Account",
+    "account": "Konto",
     "anyAccount": "Beliebiges Konto dieses Anbieters",
     "model": "Modell",
     "defaultModel": "Standardmodell des Programms",
@@ -2893,7 +2893,7 @@
       "monthly_usd": "Monatsbudget in USD",
       "daily_usd": "Tagesbudget in USD",
       "timeout_seconds": "Zeitlimit in Sekunden",
-      "account": "Account",
+      "account": "Konto",
       "other": "Feld",
       "until_task_id": "Bis diese Aufgabe erledigt ist",
       "level": "Benachrichtigung",
