@@ -256,11 +256,11 @@ func (h *Handlers) ServeHost(ctx context.Context, hostID uuid.UUID, tokenHash []
 var callsOf = map[gen.HostOperationKind][]string{
 	gen.HostOperationKindCheck: {hostwire.CallSetHasLogin},
 	gen.HostOperationKindSetup: {
-		hostwire.CallHasRunner, hostwire.CallRegister, hostwire.CallSetHasLogin,
+		hostwire.CallHasRunner, hostwire.CallEnabled, hostwire.CallConnection, hostwire.CallRegister, hostwire.CallSetHasLogin,
 		hostwire.CallLoginStarting, hostwire.CallLoginSent, hostwire.CallSetLoginPlugins,
 	},
 	gen.HostOperationKindUpdate: {
-		hostwire.CallHasRunner, hostwire.CallEnabled, hostwire.CallSetEnabled, hostwire.CallLiveRuns, hostwire.CallRunnerOwnsToken,
+		hostwire.CallHasRunner, hostwire.CallEnabled, hostwire.CallSetEnabled, hostwire.CallLiveRuns, hostwire.CallConnection, hostwire.CallRunnerOwnsToken,
 		hostwire.CallSetHasLogin, hostwire.CallLoginStarting, hostwire.CallLoginSent, hostwire.CallSetLoginPlugins,
 	},
 	gen.HostOperationKindLogins: {
@@ -306,6 +306,8 @@ func (h *Handlers) call(ctx context.Context, hostID uuid.UUID, kind gen.HostOper
 		out, err = reg.Enabled(ctx, hostID)
 	case hostwire.CallSetEnabled:
 		out, err = reg.SetEnabled(ctx, hostID, p.Enabled)
+	case hostwire.CallConnection:
+		out, err = reg.Connection(ctx, hostID)
 	case hostwire.CallLiveRuns:
 		out, err = reg.LiveRuns(ctx, hostID)
 	case hostwire.CallCutOff:

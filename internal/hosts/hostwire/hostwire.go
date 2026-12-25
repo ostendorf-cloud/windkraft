@@ -122,6 +122,7 @@ const (
 	CallEnabled         = "enabled"
 	CallSetEnabled      = "set_enabled"
 	CallLiveRuns        = "live_runs"
+	CallConnection      = "connection"
 	CallCutOff          = "cut_off"
 	CallRunnerOwnsToken = "runner_owns_token"
 	CallTaskNumbers     = "task_numbers"

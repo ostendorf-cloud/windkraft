@@ -125,7 +125,15 @@ func TestHostOfACommand(t *testing.T) {
 	host.findsPinnedPrograms(t)
 	host.installsFromPyPI(t, token)
 
+	// A changed unit makes the update write it again and restart the paused runner, which the
+	// server then turns away, as when an update brings a new runner.
+	if token != "" {
+		host.shell(t, "echo '# changed by the test' >> /etc/systemd/system/windkraft-runner.service; systemctl daemon-reload")
+	}
 	expect(t, operate(t, client, created.Id, token, "update", gen.HostOperationStart{Kind: gen.HostOperationKindUpdate}))
+	if token != "" {
+		connectedNow(t, client)
+	}
 	succeeded(t, operate(t, client, created.Id, token, "remove", gen.HostOperationStart{Kind: gen.HostOperationKindRemove}))
 
 	// A deleted host stops its service for good.

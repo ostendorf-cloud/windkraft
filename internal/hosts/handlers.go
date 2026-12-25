@@ -50,7 +50,7 @@ type Handlers struct {
 	// setup builds the steps of a setup. It is nil while the setup is off.
 	setup SetupSteps
 	// hub ends the connection of a runner that was cut off. It may be nil.
-	hub Dropper
+	hub Hub
 	// deleter deletes the runner of a host that is removed.
 	deleter Deleter
 	// logins is the stored login. It may be nil.

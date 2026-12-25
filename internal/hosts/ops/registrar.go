@@ -38,6 +38,15 @@ type Registration struct {
 	Created bool
 }
 
+// RunnerConnection is what the server knows about the connection of a runner.
+type RunnerConnection struct {
+	Connected bool
+	// NotReady is the reason a connected runner gives for taking no work, empty when it gives none.
+	NotReady string
+	// OutsideHours is set while a connected runner takes no work because of its hours.
+	OutsideHours bool
+}
+
 // Registrar makes the runner of a host, or rotates the token of the one it has, and controls it.
 type Registrar interface {
 	// HasRunner reports whether the host still points to a runner. A runner deleted in the app
@@ -49,6 +58,8 @@ type Registrar interface {
 	// SetEnabled enables or disables the runner of the host and returns what it was. A host
 	// without a runner changes nothing and returns false.
 	SetEnabled(ctx context.Context, hostID uuid.UUID, enabled bool) (was bool, err error)
+	// Connection reports the connection of the runner of the host. It is empty without a runner.
+	Connection(ctx context.Context, hostID uuid.UUID) (RunnerConnection, error)
 	// LiveRuns counts the runs that are starting or running on the runner of the host.
 	LiveRuns(ctx context.Context, hostID uuid.UUID) (int, error)
 	// CutOff deletes the runner of the host, ends its connection and takes it from the host.

@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/setup/setuptest"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
@@ -376,6 +377,18 @@ func TestRemoveAndUpdateOfASetUpHost(t *testing.T) {
 type dropRecorder struct {
 	mu      sync.Mutex
 	dropped []uuid.UUID
+	// connected are the runners it lists as connected.
+	connected []uuid.UUID
+}
+
+func (d *dropRecorder) Connected() []engine.ConnectedRunner {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	var out []engine.ConnectedRunner
+	for _, id := range d.connected {
+		out = append(out, engine.ConnectedRunner{ID: id})
+	}
+	return out
 }
 
 func (d *dropRecorder) Drop(id uuid.UUID) {
@@ -388,8 +401,9 @@ func TestRegistrarControlsTheRunnerOfAHost(t *testing.T) {
 	t.Parallel()
 	e := newCommandEnv(t)
 	hub := &dropRecorder{}
-	e.api.Hosts().SetHub(hub)
 	hostID, runnerID, _ := setUpHost(t, e)
+	// After the set-up, which waits for the runner to connect.
+	e.api.Hosts().SetHub(hub)
 	reg := e.api.Hosts().Registrar()
 	ctx := t.Context()
 
@@ -404,6 +418,25 @@ func TestRegistrarControlsTheRunnerOfAHost(t *testing.T) {
 	if err := reg.CutOff(ctx, bare); err != nil || len(hub.dropped) != 0 {
 		t.Errorf("CutOff without a runner = %v, dropped %v", err, hub.dropped)
 	}
+
+	// Connection: empty without a runner and without a connection, else with the reason of the runner.
+	connection := func(of uuid.UUID, want hosts.RunnerConnection) {
+		t.Helper()
+		if got, err := reg.Connection(ctx, of); err != nil || got != want {
+			t.Errorf("Connection = %+v, %v, want %+v", got, err, want)
+		}
+	}
+	connection(bare, hosts.RunnerConnection{})
+	connection(hostID, hosts.RunnerConnection{})
+	hub.connected = []uuid.UUID{runnerID}
+	connection(hostID, hosts.RunnerConnection{Connected: true})
+	e.exec(`UPDATE runners SET not_ready_cause = 'disk', not_ready_reason = 'the disk is full', not_ready_since = now() WHERE id = $1`, runnerID)
+	connection(hostID, hosts.RunnerConnection{Connected: true, NotReady: "the disk is full"})
+	e.exec(`UPDATE runners SET not_ready_cause = NULL, not_ready_reason = NULL, not_ready_since = NULL WHERE id = $1`, runnerID)
+
+	e.exec(`UPDATE runners SET outside_hours_until = now() + interval '1 hour' WHERE id = $1`, runnerID)
+	connection(hostID, hosts.RunnerConnection{Connected: true, OutsideHours: true})
+	e.exec(`UPDATE runners SET outside_hours_until = NULL WHERE id = $1`, runnerID)
 
 	// SetEnabled returns what the runner was.
 	if on, err := reg.Enabled(ctx, hostID); err != nil || !on {

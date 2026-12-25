@@ -44,7 +44,7 @@ const (
 // which runs every time. Every other step, a new one too, has to say it. A step that applied a
 // change does not say it, so this also proves that the second setup applied nothing, except
 // runner-check: its apply runs every time. The snapshots show that the files stayed as they were.
-var unchanging = []string{"connect", "privileges", "os", "arch", "systemd", "disk", "plugins", "sign-in", "smoke-run"}
+var unchanging = []string{"connect", "privileges", "os", "arch", "systemd", "disk", "plugins", "sign-in", "connected", "smoke-run"}
 
 // startServer starts the server stack in this process and returns a client with an API token and the
 // address it listens on. publicURL is what a runner connects to.
@@ -236,6 +236,25 @@ func triedNoProgram(t *testing.T, op gen.HostOperation) {
 			t.Errorf("smoke-run does not name %s: %s", program, s.Message)
 		}
 	}
+}
+
+// connectedNow looks once, without waiting: an update that succeeded leaves the runner connected
+// and resumed.
+func connectedNow(t *testing.T, client *windkraftcli.Client) {
+	t.Helper()
+	runners, err := client.ListRunners(t.Context())
+	if err != nil {
+		t.Fatalf("ListRunners: %v", err)
+	}
+	for _, r := range runners {
+		if r.Name == runnerName {
+			if !r.Connected || !r.Enabled {
+				t.Errorf("after the update the runner is connected = %v, enabled = %v", r.Connected, r.Enabled)
+			}
+			return
+		}
+	}
+	t.Errorf("no runner %s after the update", runnerName)
 }
 
 // waitConnected waits until the runner of the host is connected with the version of the test. A

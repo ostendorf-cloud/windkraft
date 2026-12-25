@@ -69,7 +69,7 @@ func TestSecondSetupRunsNothingThatChanges(t *testing.T) {
 	}
 	for _, s := range steps {
 		switch s.Key {
-		case "connect", "privileges", "os", "arch", "systemd", "disk", "plugins", "sign-in", "smoke-run":
+		case "connect", "privileges", "os", "arch", "systemd", "disk", "plugins", "sign-in", "connected", "smoke-run":
 			continue
 		}
 		if !strings.Contains(s.Message, "already done") {
@@ -678,6 +678,7 @@ func newSetup(r *rig, version string) (*setup.Setup, error) {
 		return nil, err
 	}
 	s.SetRestart(time.Millisecond, time.Millisecond, 30*time.Second)
+	s.SetConnect(time.Millisecond, 30*time.Second)
 	return s, nil
 }
 

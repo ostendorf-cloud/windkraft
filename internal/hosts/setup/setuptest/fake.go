@@ -611,6 +611,12 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 			return hoststest.Answer{Code: 1}
 		}
 		return hoststest.Answer{Out: hash(bytes.TrimRight(fl.content, "\n")) + "  -\n"}
+	case strings.HasPrefix(cmd, "cat /etc/windkraft-runner/claude.env "):
+		var b strings.Builder
+		for _, p := range fields(strings.TrimSuffix(cmd[len("cat "):], " 2>/dev/null; true")) {
+			b.Write(f.Files[p].content)
+		}
+		return hoststest.Answer{Out: b.String()}
 	case strings.HasPrefix(cmd, "cat '/etc/windkraft-runner/config.yaml'"):
 		fl, in := f.Files["/etc/windkraft-runner/config.yaml"]
 		if !in {
@@ -700,7 +706,7 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 		return ok
 	case strings.Contains(cmd, "windkraft-runner check --run"):
 		return hoststest.Answer{Code: f.SmokeExit, Out: f.SmokeOutput, Err: f.SmokeError}
-	case strings.Contains(cmd, "windkraft-runner check"):
+	case strings.Contains(cmd, "windkraft-runner check --config "):
 		if f.CheckFails != "" {
 			return hoststest.Answer{Code: 1, Out: f.CheckFails}
 		}

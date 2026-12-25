@@ -7,14 +7,18 @@ package e2e
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	windkraftcli "github.com/ostendorf-cloud/windkraft/internal/cli"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/hoststest"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/setup/setuptest"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 )
 
 // TestTheStoredLoginReachesTheHosts stores a login, sets a host up without one, then changes, clears
@@ -38,6 +42,8 @@ func TestTheStoredLoginReachesTheHosts(t *testing.T) {
 	machine := hoststest.New(nil)
 	machine.Handle(fake.Answer)
 	w.connectHost(c, host.Id, machine)
+	// The setup ends only with a connected runner, and the machine in memory runs no program.
+	w.connectRunnerOf(fake)
 
 	read := func() gen.Host {
 		t.Helper()
@@ -174,4 +180,48 @@ func TestAChangeOfTheLoginStartsOnTheHostsThatHoldOne(t *testing.T) {
 			t.Errorf("%s: %s with %q, want %s with %q", host, got.LoginState, kind, want.state, want.kind)
 		}
 	}
+}
+
+// connectRunnerOf stands in for the runner program of a machine in memory: as soon as a setup has
+// written its token there, it connects with it and says hello, until the test ends.
+func (w *world) connectRunnerOf(machine *setuptest.Host) {
+	w.t.Helper()
+	ctx, cancel := context.WithCancel(w.t.Context())
+	done := make(chan struct{})
+	w.t.Cleanup(func() { cancel(); <-done })
+	go func() {
+		defer close(done)
+		var token string
+		for token == "" {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(20 * time.Millisecond):
+			}
+			token = strings.TrimSpace(machine.Content("/etc/windkraft-runner/token"))
+		}
+		ws, resp, err := websocket.Dial(ctx, "ws://"+w.addr+"/v1/runner/connect",
+			&websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + token}}})
+		if resp != nil && resp.Body != nil {
+			_ = resp.Body.Close()
+		}
+		if err != nil {
+			w.t.Errorf("connect the runner: %v", err)
+			return
+		}
+		defer func() { _ = ws.CloseNow() }()
+		hello, err := wire.Marshal(wire.Hello{Type: wire.TypeHello, Protocol: wire.Protocol, Version: w.version})
+		if err == nil {
+			err = ws.Write(ctx, websocket.MessageText, hello)
+		}
+		if err != nil {
+			w.t.Errorf("say hello: %v", err)
+			return
+		}
+		for {
+			if _, _, err := ws.Read(ctx); err != nil {
+				return
+			}
+		}
+	}()
 }

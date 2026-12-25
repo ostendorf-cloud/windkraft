@@ -5,6 +5,7 @@ package hosts
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -12,6 +13,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
+	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
 	"github.com/ostendorf-cloud/windkraft/internal/runners"
@@ -20,8 +22,11 @@ import (
 // setupTimeout is how long a setup may run: apt and the downloads take longer than a check.
 const setupTimeout = 60 * time.Minute
 
-// Dropper ends the live connection of a runner. The runner hub is one.
-type Dropper interface{ Drop(runnerID uuid.UUID) }
+// Hub knows the live connections of the runners and ends one. The runner hub is one.
+type Hub interface {
+	Drop(runnerID uuid.UUID)
+	Connected() []engine.ConnectedRunner
+}
 
 // Deleter deletes the runner of a host. The engine is one.
 type Deleter interface {
@@ -31,9 +36,10 @@ type Deleter interface {
 // SetDeleter sets the engine that deletes runners. Call it before the handlers serve.
 func (h *Handlers) SetDeleter(d Deleter) { h.deleter = d }
 
-// SetHub sets the hub that ends the connection of a runner that was cut off. Call it before the
-// handlers serve. Without a hub nothing is dropped.
-func (h *Handlers) SetHub(d Dropper) { h.hub = d }
+// SetHub sets the hub that knows which runners are connected and ends the connection of one that
+// was cut off. Call it before the handlers serve. Without a hub no runner is connected and nothing
+// is dropped.
+func (h *Handlers) SetHub(d Hub) { h.hub = d }
 
 // SetupSteps is what the server needs of the setup. The package setup implements it: it imports this
 // package, so the handlers get it by a setter.
@@ -131,6 +137,31 @@ func (r registrar) Enabled(ctx context.Context, hostID uuid.UUID) (bool, error) 
 		return false, fmt.Errorf("get runner: %w", err)
 	}
 	return on, nil
+}
+
+// Connection reports whether the hub holds a connection of the runner of the host, whether that
+// runner is outside its hours, and why it is not ready, when it says so.
+func (r registrar) Connection(ctx context.Context, hostID uuid.UUID) (RunnerConnection, error) {
+	q := sqlcgen.New(r.h.pool)
+	id, err := q.GetHostRunnerIDNoLock(ctx, hostID)
+	if err != nil {
+		return RunnerConnection{}, fmt.Errorf("get host runner: %w", err)
+	}
+	if id == nil || r.h.hub == nil || !slices.ContainsFunc(r.h.hub.Connected(), func(c engine.ConnectedRunner) bool { return c.ID == *id }) {
+		return RunnerConnection{}, nil
+	}
+	row, err := q.GetRunner(ctx, *id)
+	if db.IsNoRows(err) {
+		return RunnerConnection{}, nil
+	}
+	if err != nil {
+		return RunnerConnection{}, fmt.Errorf("get runner: %w", err)
+	}
+	out := RunnerConnection{Connected: true, OutsideHours: row.OutsideHoursUntil != nil}
+	if row.NotReadyReason != nil {
+		out.NotReady = *row.NotReadyReason
+	}
+	return out, nil
 }
 
 // SetEnabled sets runners.enabled of the runner of the host, in one transaction.

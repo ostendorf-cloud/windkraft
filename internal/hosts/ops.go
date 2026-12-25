@@ -24,6 +24,8 @@ type (
 	Registration = ops.Registration
 	// RegisterParams is ops.RegisterParams.
 	RegisterParams = ops.RegisterParams
+	// RunnerConnection is what the server knows about the connection of a runner.
+	RunnerConnection = ops.RunnerConnection
 	// HostLogin is ops.HostLogin.
 	HostLogin = ops.HostLogin
 	// Cosign is ops.Cosign.

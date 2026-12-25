@@ -1426,6 +1426,7 @@
       "drain": "Auf das Ende der Runs warten",
       "restart": "Runner neu starten",
       "enable": "Runner fortsetzen",
+      "connected": "Warten, bis der Runner verbunden ist",
       "update": {
         "packages": "Pakete aktualisieren",
         "uv": "uv aktualisieren",

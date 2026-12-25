@@ -118,6 +118,11 @@ func (r *registrar) SetEnabled(ctx context.Context, _ uuid.UUID, enabled bool) (
 	return was, err
 }
 
+func (r *registrar) Connection(ctx context.Context, _ uuid.UUID) (out ops.RunnerConnection, err error) {
+	err = r.call(ctx, hostwire.CallConnection, nil, &out)
+	return out, err
+}
+
 func (r *registrar) LiveRuns(ctx context.Context, _ uuid.UUID) (out int, err error) {
 	err = r.call(ctx, hostwire.CallLiveRuns, nil, &out)
 	return out, err

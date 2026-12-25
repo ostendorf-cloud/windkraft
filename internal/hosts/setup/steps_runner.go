@@ -275,8 +275,12 @@ func (st *state) runnerCheckApply(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	cmd := fmt.Sprintf("env PATH=%s MISE_TRUSTED_CONFIG_PATHS=%s %s/current/windkraft-runner check --config %s", runnerPath, miseTrusted, optDir, configPath)
-	res, err := st.h.sudo(ctx, asUser(cmd), nil)
+	if err := st.hideEnvValues(ctx); err != nil {
+		return err
+	}
+	cctx, cancel := context.WithTimeout(ctx, checkLimit+st.s.smoke.grace)
+	defer cancel()
+	res, err := st.h.sudo(cctx, serviceCommand(checkLimit, "check", "--config", configPath), nil)
 	if err != nil {
 		return err
 	}
@@ -307,6 +311,37 @@ func (st *state) runnerCheckApply(ctx context.Context) error {
 	return nil
 }
 
+// checkLimit is how long systemd lets the check of the runner run.
+const checkLimit = 10 * time.Minute
+
+// hideEnvValues reads the environment files of the service and keeps their values out of the
+// messages: the check and the smoke run see them, and an update does not get them in its request.
+func (st *state) hideEnvValues(ctx context.Context) error {
+	res, err := st.h.sudo(ctx, "cat "+claudeEnvPath+" "+miseEnvPath+" 2>/dev/null; true", nil)
+	if err != nil {
+		// Never with the output: it holds the values.
+		return fmt.Errorf("read the environment files of the runner: %w", err)
+	}
+	st.h.secrets = append(st.h.secrets, envValues(res.Stdout)...)
+	return nil
+}
+
+// serviceCommand starts the installed runner with args in a unit of its own, with the user, the
+// environment and the restrictions of the service. systemd reads the environment files itself, so
+// no login gets into a command line, and ends the command after limit, also when the connection of
+// windkraft is gone.
+func serviceCommand(limit time.Duration, args ...string) string {
+	cmd := []string{"systemd-run", "--quiet", "--collect", "--wait", "--pipe"}
+	properties := append(serviceEnvironment(), serviceRestrictions()...)
+	properties = append(properties, fmt.Sprintf("RuntimeMaxSec=%d", int(limit.Seconds())), "TimeoutStopSec=30")
+	for _, p := range properties {
+		cmd = append(cmd, "--property="+ops.Quote(p))
+	}
+	cmd = append(cmd, optDir+"/current/windkraft-runner")
+	cmd = append(cmd, args...)
+	return strings.Join(cmd, " ")
+}
+
 // --- smoke run ---
 
 // smokeConfig is how long the smoke run of the agent programs may take.
@@ -335,19 +370,9 @@ func (st *state) smokeRunCheck(context.Context) (bool, string, error) {
 	return false, "The smoke run did not run yet.", nil
 }
 
-// smokeRunCommand starts the check with the smoke run in a unit of its own, with the user, the
-// environment and the restrictions of the service. systemd reads the environment files itself, so
-// no login gets into a command line, and ends the agents after limit, also when the connection of
-// windkraft is gone.
+// smokeRunCommand starts the check with the smoke run as the service would.
 func smokeRunCommand(limit time.Duration) string {
-	cmd := []string{"systemd-run", "--quiet", "--collect", "--wait", "--pipe"}
-	properties := append(serviceEnvironment(), serviceRestrictions()...)
-	properties = append(properties, fmt.Sprintf("RuntimeMaxSec=%d", int(limit.Seconds())), "TimeoutStopSec=30")
-	for _, p := range properties {
-		cmd = append(cmd, "--property="+ops.Quote(p))
-	}
-	cmd = append(cmd, optDir+"/current/windkraft-runner", "check", "--run", "--signed-in-only", "--config", configPath)
-	return strings.Join(cmd, " ")
+	return serviceCommand(limit, "check", "--run", "--signed-in-only", "--config", configPath)
 }
 
 // smokeRunApply starts every chosen agent program once. A failure is a warning in the message:

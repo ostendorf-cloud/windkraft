@@ -36,6 +36,11 @@ func (s *Setup) SetRestart(poll, settle, limit time.Duration) {
 	s.restart = restartConfig{poll: poll, settle: settle, limit: limit}
 }
 
+// SetConnect makes an operation wait for the connection of the runner in small steps.
+func (s *Setup) SetConnect(poll, limit time.Duration) {
+	s.connect = connectConfig{poll: poll, limit: limit}
+}
+
 // SetSmokeClock sets the clock that tells whether the time limit ended the smoke run.
 func (s *Setup) SetSmokeClock(now func() time.Time) { s.smoke.now = now }
 

@@ -27,7 +27,7 @@ type drainConfig struct {
 	reserve time.Duration
 }
 
-var defaultDrain = drainConfig{poll: 15 * time.Second, max: 20 * time.Minute, reserve: 26 * time.Minute}
+var defaultDrain = drainConfig{poll: 15 * time.Second, max: 20 * time.Minute, reserve: 28 * time.Minute}
 
 // budget is how long the wait may last: the longest wait, but never so long that less than
 // reserve is left of the time limit of ctx.
@@ -47,9 +47,10 @@ const msgRunStillActive = "A run is still active on the runner. Pause the runner
 // UpdateSteps returns the steps that bring a host that was set up from here to the versions of this
 // server: the system check, the guard, the box of the agents, the wait for the runs, then the
 // packages, uv, mise, gh, the agents, the runner binary, the git access to GitHub and the unit of the runner,
-// the restart, the check of the runner, the enable and the smoke run of the agent programs. It
-// changes neither the configuration nor the other units, and no drop-in. Of the logins it rewrites
-// only the git credential file, when the setup had written one.
+// the restart, the check of the runner, the enable, the wait for the connection of the runner and
+// the smoke run of the agent programs. It changes neither the configuration nor the other units,
+// and no drop-in. Of the logins it rewrites only the git credential file, when the setup had
+// written one.
 // When the host is out of date, login holds the store and the update brings the host to it.
 func (s *Setup) UpdateSteps(t ops.Target, hostID uuid.UUID, login *ops.HostLogin) ([]ops.Step, error) {
 	st := &state{s: s, hostID: hostID, target: t, version: strings.TrimPrefix(s.opt.Version, "v")}
@@ -86,8 +87,9 @@ func (s *Setup) UpdateSteps(t ops.Target, hostID uuid.UUID, login *ops.HostLogin
 	for _, a := range after {
 		steps = append(steps, runnerStaysDisabled(a))
 	}
-	// After enable, so that no work waits for it, and without the note: the runner is enabled.
-	return append(steps, st.smokeRunStep()), nil
+	// After enable and without the note: the runner is resumed. The smoke run comes after it, so
+	// that no work waits for it.
+	return append(steps, st.connectedStep(true), st.smokeRunStep()), nil
 }
 
 // runnerStaysDisabled adds the note to every way a step can fail.
@@ -452,4 +454,102 @@ func (st *state) enableApply(ctx context.Context) error {
 	}
 	st.disabledByDrain, st.reenabled = false, true
 	return nil
+}
+
+// --- connected ---
+
+// connectConfig is how long an operation waits until the runner is connected.
+type connectConfig struct {
+	// poll is the time between two looks at the connection.
+	poll time.Duration
+	// limit is the longest wait. The first message of a runner alone may take half a minute.
+	limit time.Duration
+}
+
+var defaultConnect = connectConfig{poll: time.Second, limit: 90 * time.Second}
+
+// connectedStep ends an operation only with a runner that is connected, or says why it is not.
+// With restart, a runner that is not connected is restarted once: the server turned it away while
+// it was paused, and it would come back by itself only minutes later.
+func (st *state) connectedStep(restart bool) ops.Step {
+	return st.step("connected", st.connectedCheck, func(ctx context.Context) error {
+		return st.connectedApply(ctx, restart)
+	})
+}
+
+// connectedCheck holds for a paused runner too: what a person paused stays as it is.
+func (st *state) connectedCheck(ctx context.Context) (bool, string, error) {
+	reg := st.s.opt.Registrar
+	enabled, err := reg.Enabled(ctx, st.hostID)
+	if err != nil {
+		return false, "", fmt.Errorf("read whether the runner is paused: %w", err)
+	}
+	if !enabled {
+		return true, "The runner is paused, so it takes no work. Resume it on the Runners page. It connects within 5 minutes after that.", nil
+	}
+	c, err := reg.Connection(ctx, st.hostID)
+	switch {
+	case err != nil:
+		return false, "", fmt.Errorf("read the connection of the runner: %w", err)
+	case !c.Connected:
+		return false, "The runner is not paused and not connected.", nil
+	case c.NotReady != "":
+		msg := "The runner is connected, but it is not ready: " + c.NotReady
+		if c.OutsideHours {
+			msg += ". It is also outside its hours."
+		}
+		return true, msg, nil
+	case c.OutsideHours:
+		return true, "The runner is connected, but it is outside its hours, so it takes no work until they begin.", nil
+	}
+	return true, "The runner is connected and may take work.", nil
+}
+
+func (st *state) connectedApply(ctx context.Context, restart bool) error {
+	cfg := st.s.connect
+	if restart {
+		// Looked at again right before the restart: a runner that has connected by now may have a
+		// run, which the restart would end.
+		c, err := st.s.opt.Registrar.Connection(ctx, st.hostID)
+		if err != nil {
+			return fmt.Errorf("read the connection of the runner: %w", err)
+		}
+		if c.Connected {
+			return nil
+		}
+		if _, err := st.h.run(ctx, "restart the runner", "systemctl restart windkraft-runner.service"); err != nil {
+			return err
+		}
+	}
+	deadline := time.Now().Add(cfg.limit)
+	for {
+		c, err := st.s.opt.Registrar.Connection(ctx, st.hostID)
+		if err != nil {
+			return fmt.Errorf("read the connection of the runner: %w", err)
+		}
+		if c.Connected {
+			return nil
+		}
+		if !time.Now().Before(deadline) {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("the operation stopped while it waited for the runner to connect: %w", ctx.Err())
+		case <-time.After(cfg.poll):
+		}
+	}
+	// A person may have paused the runner during the wait. It stays paused, and the check says so.
+	enabled, err := st.s.opt.Registrar.Enabled(ctx, st.hostID)
+	if err != nil {
+		return fmt.Errorf("read whether the runner is paused: %w", err)
+	}
+	if !enabled {
+		return nil
+	}
+	p, err := st.mainProcess(ctx)
+	if err != nil {
+		return err
+	}
+	return fmt.Errorf("the runner is not paused, but it did not connect to this server within %s. State of the unit: %s. See journalctl -u windkraft-runner on the host", cfg.limit, p.state)
 }

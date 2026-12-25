@@ -42,6 +42,12 @@ type fakeRegistrar struct {
 	cut bool
 	// enabled is the flag of the runner.
 	enabled bool
+	// away keeps an enabled runner from being connected, and notReady is the reason a connected one gives.
+	away         bool
+	notReady     string
+	outsideHours bool
+	// comes says whether an away runner has connected by now.
+	comes func() bool
 	// live is the number of live runs. After each call of LiveRuns it takes the next of liveAfter, when there is one.
 	live      int
 	liveAfter []int
@@ -111,6 +117,15 @@ func (r *fakeRegistrar) SetEnabled(_ context.Context, _ uuid.UUID, on bool) (boo
 	return was, nil
 }
 
+// Connection is connected when the runner is enabled, unless the test keeps it away.
+func (r *fakeRegistrar) Connection(ctx context.Context, id uuid.UUID) (ops.RunnerConnection, error) {
+	on, err := r.Enabled(ctx, id)
+	if err != nil || !on || (r.away && (r.comes == nil || !r.comes())) {
+		return ops.RunnerConnection{}, err
+	}
+	return ops.RunnerConnection{Connected: true, NotReady: r.notReady, OutsideHours: r.outsideHours}, nil
+}
+
 func (r *fakeRegistrar) LiveRuns(context.Context, uuid.UUID) (int, error) {
 	n := r.live
 	if len(r.liveAfter) > 0 {
@@ -169,6 +184,7 @@ func newRig(t *testing.T, version string) *rig {
 	// A test that expects the failure sets a short one itself.
 	s.SetReconnect(time.Millisecond, 10*time.Millisecond, 30*time.Second)
 	s.SetRestart(time.Millisecond, time.Millisecond, 30*time.Second)
+	s.SetConnect(time.Millisecond, 30*time.Second)
 	return &rig{t: t, fake: fake, host: host, reg: reg, setup: s, hostID: uuid.New()}
 }
 

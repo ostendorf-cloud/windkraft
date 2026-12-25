@@ -39,6 +39,8 @@ type Setup struct {
 	smoke smokeConfig
 	// restart is how an update waits for the restarted service.
 	restart restartConfig
+	// connect is how an operation waits until the server sees the runner connected.
+	connect connectConfig
 }
 
 // New returns a Setup. It fails when versions.yaml is broken.
@@ -47,7 +49,7 @@ func New(opt Options) (*Setup, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Setup{opt: opt, v: v, drain: defaultDrain, reconnect: defaultReconnect, smoke: defaultSmoke, restart: defaultRestart}, nil
+	return &Setup{opt: opt, v: v, drain: defaultDrain, reconnect: defaultReconnect, smoke: defaultSmoke, restart: defaultRestart, connect: defaultConnect}, nil
 }
 
 // state is what the steps of one operation share. It lives in memory and ends with the operation.
@@ -87,7 +89,8 @@ type state struct {
 }
 
 // Steps returns the steps of a setup: the system check, then the setup itself, which ends with
-// the check of the runner, the sign-in commands and the smoke run of the agent programs.
+// the check of the runner, the sign-in commands, the wait for the connection of the runner and the
+// smoke run of the agent programs.
 // A login field and the plugins that the form does not send come from the store.
 func (s *Setup) Steps(t ops.Target, hostID uuid.UUID, body gen.HostSetup, login ops.HostLogin) ([]ops.Step, error) {
 	st := &state{s: s, body: body, hostID: hostID, target: t, version: strings.TrimPrefix(s.opt.Version, "v")}
@@ -123,6 +126,9 @@ func (s *Setup) Steps(t ops.Target, hostID uuid.UUID, body gen.HostSetup, login 
 			}
 			return true, ops.SignInMessage(SignInCommands(body)), nil
 		}},
+		// It only waits: a new runner connects by itself, and a restart could end a live run of a
+		// host that is set up again.
+		st.connectedStep(false),
 		// Last: it takes minutes, and the sign-in commands are recorded before it.
 		st.smokeRunStep(),
 	)
@@ -147,6 +153,26 @@ func SignInCommands(body gen.HostSetup) []gen.HostSignIn {
 	return out
 }
 
+// minSecret is the length from which the value of a NAME=value line is hidden in messages.
+const minSecret = 6
+
+// envValues lists the values of the NAME=value lines of a text, each also without the quotes
+// around it, which systemd takes away.
+func envValues(text string) []string {
+	var out []string
+	for line := range strings.SplitSeq(text, "\n") {
+		_, v, ok := strings.Cut(line, "=")
+		if v = strings.TrimSpace(v); !ok || len(v) < minSecret {
+			continue
+		}
+		out = append(out, v)
+		if n := len(v); (v[0] == '"' || v[0] == '\'') && v[n-1] == v[0] && n-2 >= minSecret {
+			out = append(out, v[1:n-1])
+		}
+	}
+	return out
+}
+
 // secretsOf lists the login values of a setup.
 func secretsOf(b gen.HostSetup) []string {
 	var out []string
@@ -157,11 +183,7 @@ func secretsOf(b gen.HostSetup) []string {
 			if t := strings.TrimSpace(*p); t != *p && t != "" {
 				out = append(out, t)
 			}
-			for line := range strings.SplitSeq(*p, "\n") {
-				if _, v, ok := strings.Cut(line, "="); ok && len(strings.TrimSpace(v)) >= 6 {
-					out = append(out, strings.TrimSpace(v))
-				}
-			}
+			out = append(out, envValues(*p)...)
 		}
 	}
 	// A command can print single lines of the key. The lines that frame it are no secret.
