@@ -31,6 +31,8 @@ const props = defineProps<{
   columns?: readonly { label: string; value: (bucket: number) => string }[]
   /** Whether anything is known about a bucket. The table names an unknown one, and its value is not 0. */
   known?: (bucket: number) => boolean
+  /** Makes the legend entries buttons that switch a series off and on. The last shown one stays. */
+  switchable?: boolean
 }>()
 
 const emit = defineEmits<{ mark: [at: number | null] }>()
@@ -46,14 +48,17 @@ const marker = useChartMarker(
   width,
 )
 
+// The series that are switched off. The table for screen readers keeps them.
+const off = ref(new Set<string>())
+const shown = computed(() => props.series.filter((s) => !off.value.has(s.key)).map((s) => s.key))
+function toggle(key: string) {
+  const next = new Set(off.value)
+  if (!next.delete(key) && shown.value.length > 1) next.add(key)
+  off.value = next
+}
+
 const bars = computed(() =>
-  stackedBars(
-    props.buckets,
-    props.series.map((s) => s.key),
-    props.top ?? null,
-    width.value,
-    props.line?.values ?? [],
-  ),
+  stackedBars(props.buckets, shown.value, props.top ?? null, width.value, props.line?.values ?? []),
 )
 const cell = (bucket: number, value: number | undefined) =>
   props.known && !props.known(bucket) ? t('activity.unknown') : props.format(value ?? 0)
@@ -143,13 +148,27 @@ const colors = computed(() => Object.fromEntries(props.series.map((s) => [s.key,
     />
   </svg>
   <ul class="flex flex-wrap gap-x-4 gap-y-1 text-sm" :data-testid="`${name}-legend`">
-    <li v-for="s in series" :key="s.key" class="flex min-w-0 items-center gap-2">
-      <span
-        class="inline-block size-3 shrink-0 rounded-sm"
-        :style="{ backgroundColor: s.color }"
-        aria-hidden="true"
-      />
-      <span class="min-w-0 [overflow-wrap:anywhere]">{{ s.legend ?? s.label }}</span>
+    <li v-for="s in series" :key="s.key" class="flex min-w-0 items-center">
+      <component
+        :is="switchable ? 'button' : 'span'"
+        :type="switchable ? 'button' : undefined"
+        :aria-pressed="switchable ? !off.has(s.key) : undefined"
+        :aria-disabled="switchable && shown.length === 1 && !off.has(s.key) ? true : undefined"
+        class="flex min-w-0 items-center gap-2 rounded-sm text-left"
+        :class="switchable && 'min-h-6 cursor-pointer focus-visible:outline-2 focus-visible:outline-ring'"
+        @click="switchable && toggle(s.key)"
+      >
+        <span
+          class="inline-block size-3 shrink-0 rounded-sm border-2"
+          :style="{ borderColor: s.color, backgroundColor: off.has(s.key) ? 'transparent' : s.color }"
+          aria-hidden="true"
+        />
+        <span
+          class="min-w-0 [overflow-wrap:anywhere]"
+          :class="off.has(s.key) && 'text-muted-foreground line-through'"
+          >{{ s.legend ?? s.label }}</span
+        >
+      </component>
     </li>
   </ul>
   <!-- The table sits in a box that clips it, so its wide content adds nothing to the width of the page. -->

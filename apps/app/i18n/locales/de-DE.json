@@ -390,7 +390,8 @@
         "runTime": "Laufzeit",
         "tokens": "Tokens",
         "cost": "Kosten",
-        "brief": "Brief"
+        "brief": "Brief",
+        "cacheShare": "Aus dem Cache"
       },
       "tokens": "{input} Eingabe · {output} Ausgabe · {cacheWrite} Cache geschrieben · {cacheRead} Cache gelesen",
       "limit": {
@@ -692,7 +693,7 @@
     }
   },
   "settings": {
-    "account": "Konto",
+    "account": "Account",
     "scheduler": {
       "title": "Scheduler",
       "running": "Der Scheduler läuft.",
@@ -782,7 +783,7 @@
       "title": "Budgets",
       "text": "Lege für ein Konto, das pro Token zahlt, ein Tages- oder ein Monatsbudget fest, oder beide. Erreichen die geschätzten Kosten seiner Läufe im laufenden UTC-Tag oder -Monat ein Budget, startet auf seinen Runnern kein neuer Lauf, bis der Tag oder der Monat endet. Laufende Läufe werden beendet. Ein Konto mit Abo braucht kein Budget.",
       "none": "Kein Konto hat ein Budget. Füge eins hinzu, um die Ausgaben eines Kontos zu begrenzen.",
-      "account": "Konto",
+      "account": "Account",
       "monthly": "Monatsbudget (USD)",
       "daily": "Tagesbudget (USD)",
       "add": "Budget hinzufügen",
@@ -1598,7 +1599,9 @@
       "noModels": "unbekannt",
       "estimate": "Die Kosten sind eine Schätzung des Agents zum Listenpreis, keine Abrechnung. Bei einem Konto mit Abo fällt kein solcher Betrag an. Ein beendeter Agent hat seine letzten Requests unter Umständen nicht mehr gemeldet.",
       "incompleteDetail": "Nur {costed} von {requests} Requests haben Kosten, die Summe ist daher zu niedrig.",
-      "estimateByWindkraft": "windkraft hat die Kosten aus Listenpreisen geschätzt, weil der Agent keine gemeldet hat. Lange Requests können mehr kosten als die Schätzung. Bei einem Konto mit Abo fällt kein solcher Betrag an."
+      "estimateByWindkraft": "windkraft hat die Kosten aus Listenpreisen geschätzt, weil der Agent keine gemeldet hat. Lange Requests können mehr kosten als die Schätzung. Bei einem Konto mit Abo fällt kein solcher Betrag an.",
+      "share": "{share} aus dem Cache",
+      "shareDetail": "Anteil der Eingabe aus dem Cache: {share}."
     },
     "rules": "Regeln: {repository} bei {commit}",
     "workflow": "Workflow-Revision {version}",
@@ -1732,7 +1735,10 @@
       "project": "Projekt",
       "merged": "Gemergt",
       "yield": "Tokens je Merge",
-      "lineYield": "Tokens je Zeile"
+      "lineYield": "Tokens je Zeile",
+      "cacheShare": "Aus dem Cache",
+      "account": "Account",
+      "task": "Aufgabe"
     },
     "summary": {
       "title": "Alle Sitzungen",
@@ -1742,7 +1748,20 @@
       "line": "{tokens} Tokens · {cost}",
       "note": "Schätzung zum Listenpreis der API. Ein Abonnement wird nicht pro Token abgerechnet.",
       "uncosted": "{count} Anfragen ohne Preis sind nicht in dieser Summe.",
-      "estimated": "windkraft hat die Kosten von {count} von {requests} Requests aus Listenpreisen geschätzt. Lange Requests können mehr kosten als die Schätzung."
+      "estimated": "windkraft hat die Kosten von {count} von {requests} Requests aus Listenpreisen geschätzt. Lange Requests können mehr kosten als die Schätzung.",
+      "fromCache": "Aus dem Cache",
+      "fromCacheText": "Cache gelesen / (Eingabe + Cache gelesen + Cache geschrieben).",
+      "cacheRead": "{tokens} Tokens aus dem Cache gelesen",
+      "change": {
+        "more": "{points} Prozentpunkte: mehr als im Zeitraum davor",
+        "less": "{points} Prozentpunkte: weniger als im Zeitraum davor",
+        "same": "Unverändert zum Zeitraum davor"
+      },
+      "saved": "Durch den Cache gespart",
+      "savedText": "Geschätzt: alles Eingegebene zum Eingabepreis, abzüglich der Kosten.",
+      "costMore": "{cost} mehr gekostet als gespart",
+      "savedUnknown": "Keine Anfrage hier hat Kosten nach Art: Ihr Modell hat keinen Listenpreis, oder sie wurde vor dem Upgrade gelöscht.",
+      "savedPartial": "{count} von {requests} Anfragen fehlen in dieser Schätzung."
     },
     "models": {
       "title": "Modelle",
@@ -1791,8 +1810,8 @@
     },
     "accounts": {
       "title": "Accounts",
-      "text": "Die Tokens und die geschätzten Kosten jedes Accounts im Zeitraum und die letzte Messung seines Kontingents.",
-      "none": "Kein Account hat einen Lauf in diesem Zeitraum.",
+      "text": "Die Familie jedes Accounts und der letzte Stand seines Kontingents.",
+      "none": "Kein Account anzuzeigen.",
       "failed": "Das Kontingent der Accounts ließ sich nicht laden."
     },
     "quota": {
@@ -1811,19 +1830,6 @@
       "text": "Läufe und Tokens je Projekt, mit den gemergten Pull Requests, den Tokens für einen Merge und den Tokens für eine geänderte Zeile.",
       "caption": "Läufe, Tokens und gemergte Pull Requests je Projekt"
     },
-    "yield": {
-      "title": "Ertrag",
-      "text": "Die Tokens des Zeitraums geteilt durch die Pull Requests, die darin gemergt wurden. Ein Merge ist eine beendete Prüfung, die den Pull Request gemergt hat oder seinen Merge gesehen hat.",
-      "value": "{tokens} Tokens je gemergtem Pull Request ({merged} gemergt)",
-      "none": "Kein Pull Request wurde in diesem Zeitraum gemergt.",
-      "line": {
-        "value": "{tokens} Tokens je geänderter Zeile",
-        "counted": "Geänderte Zeilen: {lines}. Berücksichtigte gemergte Aufgaben: {tasks} von {merged}.",
-        "text": "Zählt nur gemergte Aufgaben, deren geänderte Zeilen bekannt sind, generierte Dateien eingeschlossen. Arbeit ohne Merge steckt nicht in dieser Zahl. Die Tokens je gemergtem Pull Request erfassen sie.",
-        "none": "Kein Merge in diesem Zeitraum hat Zeilenzahlen.",
-        "noLines": "Die berücksichtigten Merges haben keine Zeile geändert."
-      }
-    },
     "empty": {
       "title": "Noch kein Verbrauch",
       "text": "Der Verbrauch eines Laufs erscheint hier, nachdem er endete.",
@@ -1836,7 +1842,54 @@
     "noProject": "Kein Projekt",
     "reviewsLink": "Verbrauchsprüfungen",
     "estimated": "von windkraft geschätzt",
-    "estimateNote": "windkraft schätzt Kosten, die das Programm nicht meldet."
+    "estimateNote": "windkraft schätzt Kosten, die das Programm nicht meldet.",
+    "costKinds": {
+      "title": "Kosten nach Art der Tokens",
+      "text": "Die geschätzten Kosten, nach Listenpreisen auf die Arten der Tokens verteilt.",
+      "notSplit": "Nicht aufgeteilt",
+      "none": "Für diesen Zeitraum gibt es keine Kosten nach Art."
+    },
+    "cacheShare": {
+      "title": "Cache-Anteil im Verlauf",
+      "text": "Welcher Teil der Eingabe aus dem Cache kam, für die Läufe, die in jedem Abschnitt endeten.",
+      "series": "Aus dem Cache",
+      "chartLabel": "Linie des Cache-Anteils über den Zeitraum",
+      "caption": "Cache-Anteil nach Zeit"
+    },
+    "averages": {
+      "title": "Durchschnitte",
+      "text": "Was ein Lauf und ein gemergter Pull Request brauchen, und was ohne Erfolg verbraucht wurde.",
+      "perRun": "Je Lauf",
+      "perRunText": "Der Zeitraum geteilt durch die darin beendeten Läufe, auch die ohne gemeldeten Verbrauch.",
+      "noRun": "In diesem Zeitraum endete kein Lauf.",
+      "perMerge": "Je gemergtem Pull Request",
+      "perMergeText": "Der Zeitraum geteilt durch die darin gemergten Pull Requests.",
+      "merged": "{merged} gemergt",
+      "noMerge": "In diesem Zeitraum wurde kein Pull Request gemergt.",
+      "failed": "Fehlgeschlagen oder wiederholt",
+      "failedText": "Läufe ohne Erfolg oder erneute Läufe eines Schritts einer Aufgabe, jeder einmal gezählt, und ihr Teil der Kosten.",
+      "runs": "Läufe: {runs}",
+      "perLine": "Je geänderter Zeile",
+      "line": {
+        "value": "{tokens} Tokens je geänderter Zeile",
+        "counted": "Geänderte Zeilen: {lines}. Berücksichtigte gemergte Aufgaben: {tasks} von {merged}.",
+        "text": "Zählt nur gemergte Aufgaben, deren geänderte Zeilen bekannt sind, generierte Dateien eingeschlossen. Arbeit ohne Merge steckt nicht in dieser Zahl. Die Tokens je gemergtem Pull Request erfassen sie.",
+        "none": "Kein Merge in diesem Zeitraum hat Zeilenzahlen.",
+        "noLines": "Die berücksichtigten Merges haben keine Zeile geändert."
+      }
+    },
+    "byAccount": {
+      "title": "Nach Account",
+      "text": "Läufe, Tokens, Cache-Anteil und geschätzte Kosten je Account.",
+      "caption": "Läufe, Tokens, Cache-Anteil und Kosten nach Account"
+    },
+    "tasks": {
+      "title": "Aufgaben",
+      "text": "Läufe, Tokens und Cache-Anteil der Aufgaben mit den meisten Tokens.",
+      "caption": "Läufe, Tokens und Cache-Anteil nach Aufgabe",
+      "more": "{count} weitere Aufgabe mit weniger Tokens wird nicht gezeigt. | {count} weitere Aufgaben mit weniger Tokens werden nicht gezeigt."
+    },
+    "noTask": "Ohne Aufgabe"
   },
   "limits": {
     "title": "Limits",
@@ -2135,7 +2188,7 @@
   },
   "runChoice": {
     "provider": "Anbieter",
-    "account": "Konto",
+    "account": "Account",
     "anyAccount": "Beliebiges Konto dieses Anbieters",
     "model": "Modell",
     "defaultModel": "Standardmodell des Programms",
@@ -2840,7 +2893,7 @@
       "monthly_usd": "Monatsbudget in USD",
       "daily_usd": "Tagesbudget in USD",
       "timeout_seconds": "Zeitlimit in Sekunden",
-      "account": "Konto",
+      "account": "Account",
       "other": "Feld",
       "until_task_id": "Bis diese Aufgabe erledigt ist",
       "level": "Benachrichtigung",

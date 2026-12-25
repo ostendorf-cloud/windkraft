@@ -60,7 +60,7 @@ test('usage: a range without a run says so and the charts stay out', async ({ pa
   await expect(page.getByRole('heading', { name: 'Usage', level: 1 })).toBeVisible()
   await expect(page.getByText('No run ended in this range.').first()).toBeVisible()
   await expect(page.getByTestId('usage-tokens-chart')).toHaveCount(0)
-  await expect(page.getByTestId('usage-yield')).toContainText('No merged pull request in this range.')
+  await expect(page.getByTestId('usage-per-merge')).toContainText('No merged pull request in this range.')
 })
 
 test('the same pages in German say what to do', async ({ page }) => {

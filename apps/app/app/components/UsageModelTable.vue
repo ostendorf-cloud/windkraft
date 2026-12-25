@@ -13,11 +13,17 @@ const emit = defineEmits<{ retry: [] }>()
 const { t } = useI18n()
 const format = useFormat()
 
-const bars = computed(() => shareBars(props.models.map((m) => ({ key: m.key, value: m.tokens }))).bars)
+const sort = ref(defaultLineSort)
+const widths = computed(
+  () =>
+    new Map(
+      shareBars(props.models.map((m) => ({ key: m.key, value: m.tokens }))).bars.map((b) => [b.key, b.width]),
+    ),
+)
 const rows = computed(() =>
-  props.models.map((model, i) => ({
+  sortLines(props.models, sort.value).map((model) => ({
     model,
-    width: bars.value[i]?.width ?? 0,
+    width: widths.value.get(model.key) ?? 0,
     name: model.empty ? t('usage.unknownModel') : model.label,
     familyName: model.familyUnknown ? t('usage.unknownProvider') : t(`usage.family.${model.family}`),
   })),
@@ -45,8 +51,24 @@ const rows = computed(() =>
                   ><span class="sr-only">{{ t('usage.column.bar') }}</span></UiTableHead
                 >
                 <UiTableHead class="text-right">{{ t('usage.column.share') }}</UiTableHead>
-                <UiTableHead class="text-right">{{ t('usage.column.tokens') }}</UiTableHead>
-                <UiTableHead class="text-right">{{ t('usage.column.cost') }}</UiTableHead>
+                <SortHead
+                  column="tokens"
+                  :label="t('usage.column.tokens')"
+                  :sort="sort"
+                  @sort="sort = nextSort(sort, $event)"
+                />
+                <SortHead
+                  column="cacheShare"
+                  :label="t('usage.column.cacheShare')"
+                  :sort="sort"
+                  @sort="sort = nextSort(sort, $event)"
+                />
+                <SortHead
+                  column="cost"
+                  :label="t('usage.column.cost')"
+                  :sort="sort"
+                  @sort="sort = nextSort(sort, $event)"
+                />
               </UiTableRow>
             </UiTableHeader>
             <UiTableBody>
@@ -68,6 +90,9 @@ const rows = computed(() =>
                 <UiTableCell class="text-right tabular-nums">{{ format.share(row.model.share) }}</UiTableCell>
                 <UiTableCell class="text-right tabular-nums">{{
                   format.number(row.model.tokens)
+                }}</UiTableCell>
+                <UiTableCell class="text-right tabular-nums">{{
+                  row.model.cacheShare === null ? t('usage.noValue') : format.ratio(row.model.cacheShare)
                 }}</UiTableCell>
                 <UiTableCell class="text-right tabular-nums">
                   {{ format.cost(row.model.cost) }}

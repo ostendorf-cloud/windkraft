@@ -145,7 +145,23 @@ export function useFormat() {
     }).format(value)
   }
 
+  /** A change in percentage points with its sign and one digit, without one for no change. */
+  function points(value: number): string {
+    return new Intl.NumberFormat(locale.value, {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+      signDisplay: 'exceptZero',
+    }).format(value)
+  }
+
+  /** A share of 0 to 1 as the API gives it, in percent. */
+  function ratio(value: number): string {
+    return share(value * 100)
+  }
+
   return {
+    points,
+    ratio,
     dateTime,
     time,
     weekday,

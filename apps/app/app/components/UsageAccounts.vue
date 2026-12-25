@@ -2,7 +2,8 @@
 <script setup lang="ts">
 import type { Schemas } from '@windkraft/api-client'
 
-// Each provider account with its tokens and cost in the range, its family and the last reading of its quota.
+// Each provider account with its family and the last reading of its quota. Its tokens and cost in the range
+// are in the table by account.
 // The limits block reads through `accountWindows` only, so that more windows with a reset time need no change here.
 const props = defineProps<{
   /** The accounts of the server, or `null` while they are not there (the usage still shows). */
@@ -25,21 +26,18 @@ const now = useNow()
 
 const rows = computed(() => {
   const used = new Map(props.usage.map((line) => [line.key, line]))
-  const all = new Set([...(props.accounts ?? []).map((a) => a.name), ...used.keys()])
+  // Runs without an account have no limits: only the table names them.
+  const all = new Set([...(props.accounts ?? []).map((a) => a.name), ...used.keys()].filter(Boolean))
   const names = props.only ? new Set([...all].filter((name) => name === props.only)) : all
   const byName = new Map((props.accounts ?? []).map((a) => [a.name, a]))
   return [...names]
     .sort((a, b) => (used.get(b)?.tokens ?? 0) - (used.get(a)?.tokens ?? 0) || a.localeCompare(b))
     .map((name) => {
       const account = byName.get(name) ?? null
-      const line = used.get(name) ?? null
       const family = familyKey(account?.family ?? null)
       return {
         name,
         family,
-        tokens: line?.tokens ?? 0,
-        cost: line?.cost ?? 0,
-        estimated: line !== null && costIsEstimated(line.sums),
         windows: account
           ? accountWindows(account).map((w) => {
               const outlook = limitOutlook(w, account.provider, now.value)
@@ -86,8 +84,8 @@ function windowName(window: string): string {
             data-testid="usage-account"
           >
             <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-              <span class="min-w-0 font-medium wrap-anywhere">{{ row.name || t('usage.noAccount') }}</span>
-              <span v-if="row.name" class="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <span class="min-w-0 font-medium wrap-anywhere">{{ row.name }}</span>
+              <span class="flex items-center gap-1.5 text-xs text-muted-foreground">
                 <span
                   class="inline-block size-2 rounded-full"
                   :style="{ backgroundColor: familyColor(row.family) }"
@@ -96,13 +94,7 @@ function windowName(window: string): string {
                 {{ row.known ? t(`usage.family.${row.family}`) : t('usage.unknownProvider') }}
               </span>
             </div>
-            <p class="text-sm text-muted-foreground tabular-nums">
-              {{
-                t('usage.summary.line', { tokens: format.number(row.tokens), cost: format.cost(row.cost) })
-              }}
-              <span v-if="row.estimated" class="block text-xs">{{ t('usage.estimated') }}</span>
-            </p>
-            <div v-if="row.name" class="flex flex-col gap-1" data-testid="usage-quota">
+            <div class="flex flex-col gap-1" data-testid="usage-quota">
               <template v-if="row.windows.length > 0">
                 <div v-for="w in row.windows" :key="w.window" class="flex flex-col gap-1">
                   <span class="text-sm tabular-nums">

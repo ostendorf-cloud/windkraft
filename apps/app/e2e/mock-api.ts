@@ -225,6 +225,74 @@ interface UsageFact {
   /** True when windkraft estimated the cost, because the agent reports none. */
   estimated?: boolean
   merged: number
+  /** What the cache saved, negative when it cost more. */
+  saved: number
+  /** The number of its task, 0 for a run without one. */
+  task: number
+  taskTitle: string
+}
+
+/** The counts of runs as the mock adds them up: the parts are input, output, cache read and cache write. */
+type UsageCounts = Omit<Schemas['UsageSums'], 'cache_share' | 'cost_by_kind' | 'cache_saved_usd'> & {
+  parts: number[]
+  saved: number
+}
+
+const noCounts: UsageCounts = {
+  runs: 0,
+  requests: 0,
+  costed_requests: 0,
+  estimated_requests: 0,
+  input_tokens: 0,
+  output_tokens: 0,
+  cache_read_tokens: 0,
+  cache_creation_tokens: 0,
+  cost_usd: 0,
+  run_seconds: 0,
+  split_requests: 0,
+  parts: [0, 0, 0, 0],
+  saved: 0,
+}
+
+const addCounts = (a: UsageCounts, b: UsageCounts): UsageCounts => ({
+  runs: a.runs + b.runs,
+  requests: a.requests + b.requests,
+  costed_requests: a.costed_requests + b.costed_requests,
+  estimated_requests: a.estimated_requests + b.estimated_requests,
+  input_tokens: a.input_tokens + b.input_tokens,
+  output_tokens: a.output_tokens + b.output_tokens,
+  cache_read_tokens: a.cache_read_tokens + b.cache_read_tokens,
+  cache_creation_tokens: a.cache_creation_tokens + b.cache_creation_tokens,
+  cost_usd: a.cost_usd + b.cost_usd,
+  run_seconds: a.run_seconds + b.run_seconds,
+  split_requests: a.split_requests + b.split_requests,
+  parts: a.parts.map((part, i) => part + b.parts[i]!),
+  saved: a.saved + b.saved,
+})
+
+/** The sums of an answer of the API: the shares come from the counts, as the server computes them. */
+function publicSums({ parts, saved, ...counts }: UsageCounts): Schemas['UsageSums'] {
+  const input = counts.input_tokens + counts.cache_read_tokens + counts.cache_creation_tokens
+  const part = (cost: number) => ({
+    cost_usd: cost,
+    share: counts.cost_usd > 0 ? cost / counts.cost_usd : null,
+  })
+  const [fresh, output, read, write] = parts as [number, number, number, number]
+  return {
+    ...counts,
+    cache_share: input > 0 ? counts.cache_read_tokens / input : null,
+    cost_by_kind:
+      counts.split_requests > 0
+        ? {
+            input: part(fresh),
+            output: part(output),
+            cache_read: part(read),
+            cache_write: part(write),
+            not_split: part(Math.max(0, counts.cost_usd - fresh - output - read - write)),
+          }
+        : null,
+    cache_saved_usd: counts.split_requests > 0 ? saved : null,
+  }
 }
 
 /** The answer to `/v1/instance`: no label until `/__mock/instance` sets one or a failure. */
@@ -246,6 +314,9 @@ const usageFacts: UsageFact[] = [
     cost: 3.2,
     uncosted: 0,
     merged: 1,
+    saved: 1.5,
+    task: 1,
+    taskTitle: 'Add cursor pagination',
   },
   {
     account: 'team',
@@ -259,6 +330,9 @@ const usageFacts: UsageFact[] = [
     uncosted: 0,
     estimated: true,
     merged: 0,
+    saved: -0.1,
+    task: 2,
+    taskTitle: 'Fix login redirect',
   },
   {
     account: 'personal',
@@ -271,6 +345,9 @@ const usageFacts: UsageFact[] = [
     cost: 0.2,
     uncosted: 2,
     merged: 0,
+    saved: 0,
+    task: 0,
+    taskTitle: '',
   },
 ]
 
@@ -594,42 +671,26 @@ function usageBody(url: URL, series: boolean): Schemas['UsageSeries'] | Schemas[
   const projectId = url.searchParams.get('project')
   const facts = noUsage ? [] : usageFacts.filter((f) => !account || f.account === account)
   const inProject = !projectId || projectId === project.id
-  const zero = {
-    runs: 0,
-    requests: 0,
-    costed_requests: 0,
-    estimated_requests: 0,
-    input_tokens: 0,
-    output_tokens: 0,
-    cache_read_tokens: 0,
-    cache_creation_tokens: 0,
-    cost_usd: 0,
-    run_seconds: 0,
+  const sumsOf = (f: UsageFact, scale: number): UsageCounts => {
+    // A request without a price has no cost by kind.
+    const split = f.uncosted === 0
+    const cost = f.cost * scale
+    return {
+      runs: scale,
+      requests: 4 * scale,
+      costed_requests: 4 * scale - f.uncosted,
+      estimated_requests: f.estimated ? 4 * scale - f.uncosted : 0,
+      input_tokens: f.tokens.input * scale,
+      output_tokens: f.tokens.output * scale,
+      cache_read_tokens: f.tokens.cacheRead * scale,
+      cache_creation_tokens: f.tokens.cacheWrite * scale,
+      cost_usd: cost,
+      run_seconds: 120 * scale,
+      split_requests: split ? 4 * scale : 0,
+      parts: split ? [cost * 0.3, cost * 0.5, cost * 0.1, cost * 0.1] : [0, 0, 0, 0],
+      saved: split ? f.saved * scale : 0,
+    }
   }
-  const sumsOf = (f: UsageFact, scale: number): Schemas['UsageSums'] => ({
-    runs: scale,
-    requests: 4 * scale,
-    costed_requests: 4 * scale - f.uncosted,
-    estimated_requests: f.estimated ? 4 * scale - f.uncosted : 0,
-    input_tokens: f.tokens.input * scale,
-    output_tokens: f.tokens.output * scale,
-    cache_read_tokens: f.tokens.cacheRead * scale,
-    cache_creation_tokens: f.tokens.cacheWrite * scale,
-    cost_usd: f.cost * scale,
-    run_seconds: 120 * scale,
-  })
-  const add = (a: Schemas['UsageSums'], b: Schemas['UsageSums']): Schemas['UsageSums'] => ({
-    runs: a.runs + b.runs,
-    requests: a.requests + b.requests,
-    costed_requests: a.costed_requests + b.costed_requests,
-    estimated_requests: a.estimated_requests + b.estimated_requests,
-    input_tokens: a.input_tokens + b.input_tokens,
-    output_tokens: a.output_tokens + b.output_tokens,
-    cache_read_tokens: a.cache_read_tokens + b.cache_read_tokens,
-    cache_creation_tokens: a.cache_creation_tokens + b.cache_creation_tokens,
-    cost_usd: a.cost_usd + b.cost_usd,
-    run_seconds: a.run_seconds + b.run_seconds,
-  })
   const keyOf = (f: UsageFact): { key: string; label: string; family: Schemas['ProviderFamily'] | null } => {
     switch (group) {
       case 'model':
@@ -642,6 +703,8 @@ function usageBody(url: URL, series: boolean): Schemas['UsageSeries'] | Schemas[
         return { key: f.step, label: f.stepName, family: null }
       case 'project':
         return { key: project.id, label: project.name, family: null }
+      case 'task':
+        return { key: f.task === 0 ? '' : id(100 + f.task), label: f.taskTitle, family: null }
       default:
         return { key: '', label: '', family: null }
     }
@@ -650,22 +713,19 @@ function usageBody(url: URL, series: boolean): Schemas['UsageSeries'] | Schemas[
   const slots = [3, 2, 1].map((back) => (series ? end - back * 3_600_000 : end - (back - 1) * 86_400_000))
   const merges = group === '' || group === 'project'
   const emit = (at: number, scale: number) => {
-    const groups = new Map<
-      string,
-      { sums: Schemas['UsageSums']; meta: ReturnType<typeof keyOf>; merged: number }
-    >()
+    const groups = new Map<string, { sums: UsageCounts; meta: ReturnType<typeof keyOf>; merged: number }>()
     for (const f of inProject ? facts : []) {
       const meta = keyOf(f)
       const found = groups.get(meta.key)
       groups.set(meta.key, {
         meta,
-        sums: found ? add(found.sums, sumsOf(f, scale)) : sumsOf(f, scale),
+        sums: found ? addCounts(found.sums, sumsOf(f, scale)) : sumsOf(f, scale),
         merged: (found?.merged ?? 0) + f.merged,
       })
     }
     return [...groups.values()].map((g) => ({
       at,
-      ...g.sums,
+      ...publicSums(g.sums),
       key: group === '' ? null : g.meta.key,
       label: group === '' ? null : g.meta.label,
       family: g.meta.family,
@@ -674,9 +734,54 @@ function usageBody(url: URL, series: boolean): Schemas['UsageSeries'] | Schemas[
     }))
   }
   const entries = slots.flatMap((at, i) => emit(at, i + 1))
-  const totals = entries.reduce<Schemas['UsageSums']>((sum, e) => add(sum, e), zero)
+  const all = slots.flatMap((_, i) => (inProject ? facts : []).map((f) => ({ f, sums: sumsOf(f, i + 1) })))
+  const counts = all.reduce((sum, a) => addCounts(sum, a.sums), noCounts)
+  const totals = publicSums(counts)
   const merged = inProject ? facts.reduce((sum, f) => sum + f.merged, 0) : 0
   const grouped = group === '' ? null : (group as NonNullable<Schemas['UsageReport']['group_by']>)
+
+  const keys = new Map<string, { meta: ReturnType<typeof keyOf>; sums: UsageCounts; merged: number }>()
+  for (const { f, sums } of group === '' ? [] : all) {
+    const meta = keyOf(f)
+    const found = keys.get(meta.key)
+    keys.set(meta.key, {
+      meta,
+      sums: found ? addCounts(found.sums, sums) : sums,
+      merged: 0,
+    })
+  }
+  for (const f of group === '' || !inProject ? [] : facts) keys.get(keyOf(f).key)!.merged += f.merged
+  const groups = [...keys.values()].map((g) => ({
+    ...publicSums(g.sums),
+    ...g.meta,
+    merged_pull_requests: merges ? g.merged : null,
+    merged_changes: merges ? changesOf(g.merged) : null,
+  }))
+
+  // The period before read less from the cache, so the share of the range is higher. It is only there
+  // without a split, as are the averages and the failed or repeated runs.
+  const before = publicSums({ ...counts, cache_read_tokens: Math.round(counts.cache_read_tokens / 2) })
+  const per = (value: number, count: number) => (count > 0 ? value / count : null)
+  const tokens =
+    counts.input_tokens + counts.output_tokens + counts.cache_read_tokens + counts.cache_creation_tokens
+  const averages =
+    group === ''
+      ? {
+          tokens_per_run: per(tokens, counts.runs),
+          cost_usd_per_run: per(counts.cost_usd, counts.runs),
+          tokens_per_merged_pull_request: per(tokens, merged),
+          cost_usd_per_merged_pull_request: per(counts.cost_usd, merged),
+        }
+      : null
+  const failed =
+    group === ''
+      ? {
+          runs: counts.runs > 0 ? 2 : 0,
+          cost_usd: counts.cost_usd / 10,
+          cost_share: counts.cost_usd > 0 ? 0.1 : null,
+        }
+      : null
+  const previous = (from: string, to: string) => (group === '' ? { from, to, totals: before } : null)
   if (series) {
     return {
       from: url.searchParams.get('from') ?? '',
@@ -687,6 +792,10 @@ function usageBody(url: URL, series: boolean): Schemas['UsageSeries'] | Schemas[
       totals,
       merged_pull_requests: merged,
       merged_changes: changesOf(merged),
+      groups,
+      previous: previous(new Date(end - 30 * 86_400_000).toISOString(), url.searchParams.get('from') ?? ''),
+      averages,
+      failed_or_repeated: failed,
     }
   }
   return {
@@ -698,6 +807,10 @@ function usageBody(url: URL, series: boolean): Schemas['UsageSeries'] | Schemas[
     totals,
     merged_pull_requests: merged,
     merged_changes: changesOf(merged),
+    groups,
+    previous: previous('2026-06-01', '2026-08-29'),
+    averages,
+    failed_or_repeated: failed,
   }
 }
 
@@ -787,6 +900,10 @@ function fresh(): State {
         last_step: { key: 'implement', name: 'Implement', finished_at: '2026-12-17T08:30:00Z' },
         pushed_commit: '3f2a9c1d8e7b6a5f4c3d2e1f0a9b8c7d6e5f4a3b',
         usage: {
+          cache_share: 50000 / 70000,
+          split_requests: 0,
+          cost_by_kind: null,
+          cache_saved_usd: null,
           runs: 2,
           requests: 40,
           costed_requests: 40,
@@ -1516,18 +1633,7 @@ function route(
   if (sessionAnswer) return sessionAnswer
   const taskUsage = /^\/v1\/tasks\/[^/]+\/usage$/.exec(path)
   if (taskUsage && method === 'GET') {
-    const none = {
-      runs: 0,
-      requests: 0,
-      costed_requests: 0,
-      estimated_requests: 0,
-      input_tokens: 0,
-      output_tokens: 0,
-      cache_read_tokens: 0,
-      cache_creation_tokens: 0,
-      cost_usd: 0,
-      run_seconds: 0,
-    }
+    const none = publicSums(noCounts)
     // Task 2 has runs, so its block shows the briefs, the plugins and the skills.
     if (path.includes(id(102))) {
       const sums = { ...none, runs: 6 }

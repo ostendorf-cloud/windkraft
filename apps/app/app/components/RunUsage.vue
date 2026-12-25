@@ -8,16 +8,20 @@ const { t } = useI18n()
 const format = useFormat()
 const view = computed(() => runUsageView(props.usage))
 
-const summary = computed(() =>
-  view.value
-    ? t('session.usage.summary', {
-        cost: format.cost(view.value.costUsd),
-        input: format.number(view.value.inputTokens),
-        output: format.number(view.value.outputTokens),
-        cache: format.number(view.value.cacheTokens),
-      })
-    : '',
-)
+const share = computed(() => {
+  const value = view.value?.cacheShare ?? null
+  return value === null ? '' : t('session.usage.share', { share: format.ratio(value) })
+})
+const summary = computed(() => {
+  if (!view.value) return ''
+  const text = t('session.usage.summary', {
+    cost: format.cost(view.value.costUsd),
+    input: format.number(view.value.inputTokens),
+    output: format.number(view.value.outputTokens),
+    cache: format.number(view.value.cacheTokens),
+  })
+  return share.value ? `${text} · ${share.value}` : text
+})
 
 // The tooltip holds all four numbers, the requests, the models and the note about the estimate.
 const details = computed(() => {
@@ -33,6 +37,7 @@ const details = computed(() => {
       models: v.models.length > 0 ? v.models.join(', ') : t('session.usage.noModels'),
     }),
   ]
+  if (share.value) parts.push(t('session.usage.shareDetail', { share: format.ratio(v.cacheShare!) }))
   if (v.incomplete) {
     parts.push(
       t('session.usage.incompleteDetail', {

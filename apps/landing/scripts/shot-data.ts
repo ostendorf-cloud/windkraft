@@ -423,8 +423,7 @@ export function usageSeries(url: URL): Schemas['UsageSeries'] {
       label: label ?? key,
       family: point.family,
       merged_pull_requests: found === null ? null : (before?.merged_pull_requests ?? 0) + found,
-      merged_changes:
-        found === null ? null : changesOf((before?.merged_pull_requests ?? 0) + found),
+      merged_changes: found === null ? null : changesOf((before?.merged_pull_requests ?? 0) + found),
     })
   }
 

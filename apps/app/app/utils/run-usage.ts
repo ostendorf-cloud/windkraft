@@ -14,6 +14,8 @@ export interface RunUsageView {
   cacheTokens: number
   cacheReadTokens: number
   cacheCreationTokens: number
+  /** The share of the input that came from the cache, 0 to 1, `null` without input. */
+  cacheShare: number | null
   requests: number
   costedRequests: number
   /** The costed requests whose cost windkraft estimated, because the agent reported none. */
@@ -33,6 +35,7 @@ export function runUsageView(usage: Schemas['RunUsage'] | null | undefined): Run
     cacheTokens: usage.cache_read_tokens + usage.cache_creation_tokens,
     cacheReadTokens: usage.cache_read_tokens,
     cacheCreationTokens: usage.cache_creation_tokens,
+    cacheShare: usage.cache_share,
     requests: usage.requests,
     costedRequests: usage.costed_requests,
     estimatedRequests: usage.estimated_requests,

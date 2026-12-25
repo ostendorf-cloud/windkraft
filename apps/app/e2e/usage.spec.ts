@@ -8,7 +8,7 @@ test.beforeEach(async ({ page: _page, context }) => {
   await signIn(context)
 })
 
-test('the summary, the models and the yield of the range', async ({ page }) => {
+test('the summary, the models and the averages of the range', async ({ page }) => {
   await page.goto('/en-US/usage')
   await expect(page.getByRole('heading', { name: 'Usage', level: 1 })).toBeVisible()
   await expect(page.getByTestId('usage-total-tokens')).toHaveText('65,400')
@@ -27,7 +27,7 @@ test('the summary, the models and the yield of the range', async ({ page }) => {
   await expect(agents.first()).not.toContainText('estimated by windkraft')
   await expect(agents.last()).toContainText('estimated by windkraft')
   await expect(page.getByTestId('usage-estimated')).toContainText('windkraft estimated the cost of')
-  const accounts = page.getByTestId('usage-account')
+  const accounts = page.getByTestId('usage-by-account').getByTestId('usage-line')
   await expect(accounts.filter({ hasText: 'team' })).toContainText('estimated by windkraft')
   await expect(accounts.filter({ hasText: 'personal' })).not.toContainText('estimated by windkraft')
 
@@ -45,16 +45,91 @@ test('the summary, the models and the yield of the range', async ({ page }) => {
   await expect(rows.nth(2)).toContainText('Unknown provider')
 
   await expect(page.getByTestId('usage-tokens-legend')).toContainText('Cache write')
-  await expect(page.getByTestId('usage-yield')).toContainText(
-    '65,400 tokens per merged pull request (1 merged)',
+  await expect(page.getByTestId('usage-per-run')).toContainText('3,633 tokens · $1.50')
+  await expect(page.getByTestId('usage-per-merge')).toContainText('65,400 tokens · $27.00')
+  await expect(page.getByTestId('usage-per-merge')).toContainText('1 merged')
+  await expect(page.getByTestId('usage-failed')).toContainText('$2.70 · 10%')
+})
+
+test('the cache share, its change, the saving and the cost by kind', async ({ page }) => {
+  await page.goto('/en-US/usage')
+  await expect(page.getByTestId('usage-cache-share')).toHaveText('12%')
+  await expect(page.getByTestId('usage-cache-change')).toHaveText(
+    '+5.6 percentage points: more than in the period before',
   )
-  await expect(page.getByTestId('usage-yield')).toContainText('50 tokens per changed line')
-  await expect(page.getByTestId('usage-yield')).toContainText(
+  await expect(page.getByTestId('usage-saved')).toContainText('$8.40')
+  await expect(page.getByTestId('usage-saved')).toContainText('24 of 72 requests are not in this estimate.')
+  const kinds = page.getByTestId('usage-cost-kinds').getByRole('listitem')
+  await expect(kinds).toHaveCount(5)
+  await expect(kinds.nth(1)).toContainText('Output')
+  await expect(kinds.nth(1)).toContainText('$12.90 · 48%')
+  await expect(kinds.last()).toContainText('Not split')
+  await expect(page.getByTestId('usage-share-chart')).toBeVisible()
+  await expect(page.getByTestId('usage-per-line')).toContainText('50 tokens per changed line')
+  await expect(page.getByTestId('usage-per-line')).toContainText(
     'Changed lines: 400. Merged tasks counted: 1 of 1.',
   )
   const projects = page.getByRole('table', { name: /by project/ })
   await expect(projects.getByRole('columnheader', { name: 'Tokens per line' })).toBeVisible()
   await expect(projects.getByRole('row').nth(1).getByRole('cell').last()).toHaveText('50')
+})
+
+test('a change that cannot be computed is not shown, and a loss by the cache is named', async ({ page }) => {
+  await page.route(/\/v1\/usage/, async (route) => {
+    const response = await route.fetch()
+    const body = JSON.parse(await response.text()) as {
+      previous: { totals: { cache_share: number | null } } | null
+      totals: { cache_saved_usd: number | null }
+    }
+    if (body.previous) body.previous.totals.cache_share = null
+    body.totals.cache_saved_usd = -0.5
+    await route.fulfill({ response, json: body })
+  })
+  await page.goto('/en-US/usage')
+  await expect(page.getByTestId('usage-saved')).toContainText('Cost $0.50 more than it saved')
+  await expect(page.getByTestId('usage-cache-share')).toHaveText('12%')
+  await expect(page.getByTestId('usage-cache-change')).toHaveCount(0)
+})
+
+test('the tables sort by click and by keyboard', async ({ page }) => {
+  await page.goto('/en-US/usage')
+  const table = page.getByTestId('usage-by-task')
+  const rows = table.getByTestId('usage-line')
+  await expect(rows.first()).toContainText('Add cursor pagination')
+  await expect(table.getByRole('columnheader', { name: 'Tokens' })).toHaveAttribute('aria-sort', 'descending')
+
+  const share = table.getByRole('columnheader', { name: 'Cache share' })
+  await share.getByRole('button').click()
+  await expect(share).toHaveAttribute('aria-sort', 'descending')
+  await expect(rows.last()).toContainText('No task')
+  await share.getByRole('button').press('Enter')
+  await expect(share).toHaveAttribute('aria-sort', 'ascending')
+  await expect(rows.first()).toContainText('No task')
+  await expect(table.getByRole('link', { name: 'Fix login redirect' })).toHaveAttribute(
+    'href',
+    /\/en-US\/tasks\/0192f0a0-0000-7000-8000-000000000102$/,
+  )
+})
+
+test('the legend switches a kind of token off and keeps the last one', async ({ page }) => {
+  await page.goto('/en-US/usage')
+  const legend = page.getByTestId('usage-tokens-legend')
+  const chart = page.getByTestId('usage-tokens-chart')
+  await expect(chart).toBeVisible()
+  const bars = chart.locator('rect')
+  const all = await bars.count()
+  const cacheRead = legend.getByRole('button', { name: 'Cache read' })
+  await expect(cacheRead).toHaveAttribute('aria-pressed', 'true')
+  await cacheRead.press('Enter')
+  await expect(cacheRead).toHaveAttribute('aria-pressed', 'false')
+  await expect.poll(() => bars.count()).toBeLessThan(all)
+
+  for (const name of ['Input', 'Output']) await legend.getByRole('button', { name }).click()
+  // The last shown kind says that it cannot be switched off, and a click leaves it on.
+  const last = legend.getByRole('button', { name: 'Cache write' })
+  await expect(last).toHaveAttribute('aria-disabled', 'true')
+  await last.click({ force: true })
+  await expect(legend.getByRole('button', { name: 'Cache write' })).toHaveAttribute('aria-pressed', 'true')
 })
 
 test('the estimate marker wraps inside a phone', async ({ page }) => {
@@ -191,11 +266,10 @@ test('runs without an account or a project have their own names', async ({ page 
     const response = await route.fetch()
     const body = JSON.parse(await response.text()) as {
       group_by: string | null
-      points?: { key: string | null; label: string | null }[]
-      rows?: { key: string | null; label: string | null }[]
+      groups: { key: string; label: string }[]
     }
     if (body.group_by === 'account' || body.group_by === 'project') {
-      for (const entry of [...(body.points ?? []), ...(body.rows ?? [])]) {
+      for (const entry of body.groups) {
         entry.key = ''
         entry.label = ''
       }
@@ -203,7 +277,9 @@ test('runs without an account or a project have their own names', async ({ page 
     await route.fulfill({ response, json: body })
   })
   await page.goto('/en-US/usage')
-  await expect(page.getByTestId('usage-account').filter({ hasText: 'No account' })).toHaveCount(1)
+  await expect(
+    page.getByTestId('usage-by-account').getByRole('cell', { name: 'No account' }).first(),
+  ).toBeVisible()
   await expect(page.getByRole('cell', { name: 'No project' })).toBeVisible()
 })
 
@@ -286,9 +362,10 @@ test('long unbroken names stay inside their rows at phone width', async ({ page 
       group_by: string | null
       points?: { key: string | null; label: string | null }[]
       rows?: { key: string | null; label: string | null }[]
+      groups: { key: string | null; label: string | null }[]
     }
     const name = long(body.group_by ?? 'none')
-    for (const entry of [...(body.points ?? []), ...(body.rows ?? [])]) {
+    for (const entry of [...(body.points ?? []), ...(body.rows ?? []), ...body.groups]) {
       if (entry.key !== null && entry.key !== '' && body.group_by !== 'agent_type') {
         entry.key = name
         entry.label = name
@@ -307,12 +384,11 @@ test('long unbroken names stay inside their rows at phone width', async ({ page 
   await page.setViewportSize({ width: 360, height: 800 })
   await page.goto('/en-US/usage')
   // Each section has its own request, so the page is measured only after all of them are there.
-  for (const group of ['model', 'step', 'project'])
+  for (const group of ['model', 'step', 'project', 'task'])
     await expect(page.getByText(long(group), { exact: true }).first()).toBeVisible()
   await expect(page.getByTestId('usage-agents').getByRole('listitem')).toHaveCount(2)
-  // The account card shows without its usage first, with 0 tokens.
   const account = page.getByTestId('usage-account').filter({ hasText: long('account') })
-  await expect(account).toContainText(/[1-9][\d,]* tokens/)
+  await expect(account).toBeVisible()
   // These lists need the history of the limit and the accounts.
   for (const card of ['usage-week', 'usage-five-hour'])
     await expect(page.getByTestId(`${card}-missing`)).toContainText(long('account'))
@@ -321,7 +397,7 @@ test('long unbroken names stay inside their rows at phone width', async ({ page 
   )
   expect(overflow).toBeLessThanOrEqual(0)
   // A wide table may scroll inside its card, but the row holds the name: the name wraps and stays on screen.
-  const names = page.getByText(/^(model|step|project|account)x+$/).filter({ visible: true })
+  const names = page.getByText(/^(model|step|project|account|task)x+$/).filter({ visible: true })
   expect(await names.count()).toBeGreaterThanOrEqual(4)
   for (const name of await names.all()) {
     const box = await name.boundingBox()
@@ -338,6 +414,9 @@ test('the German page has the same sections', async ({ page }) => {
   await expect(page.getByTestId('usage-model-row').nth(2)).toContainText('Unbekanntes Modell')
   await expect(page.getByRole('heading', { name: 'Wochenlimit' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Fünf-Stunden-Limit' })).toBeVisible()
+  await expect(page.getByTestId('usage-saved')).toContainText('Durch den Cache gespart')
+  await expect(page.getByTestId('usage-cache-change')).toContainText('Prozentpunkte')
+  await expect(page.getByRole('heading', { name: 'Kosten nach Art der Tokens' })).toBeVisible()
   await expect(page.getByTestId('usage-week-forecasts')).toContainText('Bei diesem Tempo reicht es')
 })
 
@@ -348,6 +427,8 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect(page.getByTestId('usage-tokens-chart')).toBeVisible()
     await expect(page.getByTestId('usage-week-chart')).toBeVisible()
     await expect(page.getByTestId('usage-five-hour-chart')).toBeVisible()
+    await expect(page.getByTestId('usage-share-chart')).toBeVisible()
+    await expect(page.getByTestId('usage-by-task').getByTestId('usage-line').first()).toBeVisible()
     expect(await accessibilityFindings(page)).toEqual([])
   })
 }
@@ -402,7 +483,7 @@ test('merges without line counts say so instead of a value', async ({ page }) =>
     await route.fulfill({ response, json: body })
   })
   await page.goto('/en-US/usage')
-  const card = page.getByTestId('usage-yield')
+  const card = page.getByTestId('usage-per-line')
   await expect(card).toContainText('No merge in this range has line counts.')
   await expect(card).not.toContainText('tokens per changed line')
 })

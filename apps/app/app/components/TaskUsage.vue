@@ -95,6 +95,10 @@ const nameLines = computed(() => {
   })
 })
 
+function cached(sums: Schemas['UsageSums']): string {
+  return sums.cache_share === null ? t('usage.noValue') : format.ratio(sums.cache_share)
+}
+
 function cost(sums: Schemas['UsageSums']): string {
   const text = format.cost(sums.cost_usd)
   return sums.costed_requests < sums.requests
@@ -133,6 +137,7 @@ function cost(sums: Schemas['UsageSums']): string {
             <UiTableHead class="text-right">{{ t('task.usage.column.runs') }}</UiTableHead>
             <UiTableHead class="text-right">{{ t('task.usage.column.runTime') }}</UiTableHead>
             <UiTableHead>{{ t('task.usage.column.tokens') }}</UiTableHead>
+            <UiTableHead class="text-right">{{ t('task.usage.column.cacheShare') }}</UiTableHead>
             <UiTableHead class="text-right">{{ t('task.usage.column.cost') }}</UiTableHead>
             <UiTableHead>{{ t('task.usage.column.brief') }}</UiTableHead>
           </UiTableRow>
@@ -145,6 +150,7 @@ function cost(sums: Schemas['UsageSums']): string {
               format.duration(step.sums.run_seconds)
             }}</UiTableCell>
             <UiTableCell class="min-w-32 whitespace-normal tabular-nums">{{ tokens(step.sums) }}</UiTableCell>
+            <UiTableCell class="text-right tabular-nums">{{ cached(step.sums) }}</UiTableCell>
             <UiTableCell class="text-right tabular-nums">
               {{ cost(step.sums) }}
               <span
@@ -164,6 +170,7 @@ function cost(sums: Schemas['UsageSums']): string {
               format.duration(total.run_seconds)
             }}</UiTableCell>
             <UiTableCell class="min-w-32 whitespace-normal tabular-nums">{{ tokens(total) }}</UiTableCell>
+            <UiTableCell class="text-right tabular-nums">{{ cached(total) }}</UiTableCell>
             <UiTableCell class="text-right tabular-nums">
               {{ cost(total) }}
               <span
