@@ -295,10 +295,13 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect(account).toContainText('75% left')
     await expect(account).not.toContainText('5 hours')
     await expect(account).not.toContainText('n/a')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false)
+    // The row with this limit is on a computer only.
+    await page.setViewportSize({ width: 1280, height: 800 })
     const item = page.getByTestId('status-line').getByTestId('status-claude')
+    await expect(item).toBeVisible()
     await expect(item).toContainText(/75\s?%/)
     await expect(item).not.toContainText('n/a')
-    expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false)
   })
 }
 

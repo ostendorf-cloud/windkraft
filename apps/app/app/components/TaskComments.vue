@@ -105,7 +105,7 @@ async function submit() {
           :id="`comment-${comment.id}`"
           :key="comment.id"
           tabindex="-1"
-          class="flex scroll-mt-4 flex-col gap-1 border-t pt-4"
+          class="flex scroll-mt-16 md:scroll-mt-12 flex-col gap-1 border-t pt-4"
         >
           <p class="text-xs text-muted-foreground">
             {{ heading(comment) }} ·

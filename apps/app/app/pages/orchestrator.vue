@@ -7,6 +7,7 @@ import { orchestratorEntryStates, orchestratorKeys } from '@windkraft/api-client
 const { t } = useI18n()
 const label = useEnumLabel()
 const localePath = useLocalePath()
+definePageMeta({ ownOrchestratorNotice: true })
 useHead({ title: () => t('orchestrator.name') })
 
 const stateParam = useQueryParam('state')

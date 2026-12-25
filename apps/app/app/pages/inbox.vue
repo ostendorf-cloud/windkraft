@@ -2,6 +2,7 @@
 <script setup lang="ts">
 const { t } = useI18n()
 const localePath = useLocalePath()
+definePageMeta({ ownOrchestratorNotice: true })
 useHead({ title: () => t('nav.inbox') })
 
 const { query, items, total } = useInboxQuery()
@@ -45,6 +46,8 @@ const { task, proposal, selected, selectNext } = useInboxSelection()
       <InboxDone :selected="task" />
     </div>
     <template #detail>
+      <!-- A phone shows the detail in place of the list and of its notice. -->
+      <OrchestratorNotice link class="mb-4 md:hidden" />
       <ProposalDetail v-if="proposal" :id="proposal" :key="proposal" @decided="selectNext(items)" />
       <TaskDetail
         v-else-if="task"

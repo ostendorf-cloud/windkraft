@@ -1906,6 +1906,7 @@
     "needYou": "{count} needs you | {count} need you",
     "working": "Work in progress",
     "paused": "paused until {time}",
+    "pausedShort": "paused",
     "limit": "{percent}, {time}",
     "unavailable": "n/a",
     "running": "{count} running | {count} running",
