@@ -43,6 +43,8 @@ type fakeHub struct {
 	checks   []engine.CheckStart
 	cancels  []uuid.UUID
 	cleanups []uuid.UUID
+	// cleanedOn is the runner and the task of each cleanup.
+	cleanedOn []cleanedWorkspace
 	// cleanupBranches is the branch each cleanup named.
 	cleanupBranches map[uuid.UUID]string
 	// oldRunners report no sign-in state, so they cannot be asked for it.
@@ -191,16 +193,20 @@ func (h *fakeHub) CancelCheck(_ context.Context, _, check uuid.UUID) error {
 	return nil
 }
 
-func (h *fakeHub) Cleanup(_ context.Context, _, task uuid.UUID, _ int64, branch string) error {
+func (h *fakeHub) Cleanup(_ context.Context, runner, task uuid.UUID, _ int64, branch string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.cleanups = append(h.cleanups, task)
+	h.cleanedOn = append(h.cleanedOn, cleanedWorkspace{runner: runner, task: task})
 	if h.cleanupBranches == nil {
 		h.cleanupBranches = map[uuid.UUID]string{}
 	}
 	h.cleanupBranches[task] = branch
 	return nil
 }
+
+// cleanedWorkspace is a cleanup the hub got.
+type cleanedWorkspace struct{ runner, task uuid.UUID }
 
 // started returns the task numbers of the runs started so far, in order.
 func (h *fakeHub) started() []int64 {

@@ -325,7 +325,7 @@
     },
     "cancel": {
       "title": "Cancel task {number}?",
-      "lost": "A running run stops and the workspace on the runner is removed. You can reopen a canceled task.",
+      "lost": "A running run stops and the workspace is removed on every runner that has one. You can reopen a canceled task.",
       "keep": "Keep the task",
       "confirm": "Cancel the task",
       "reason": "Reason (optional)"
@@ -356,6 +356,7 @@
       "dependency_ignored": "A proposed dependency was not added:",
       "started_anyway": "Started anyway, although these tasks were not done:",
       "secret_caught": "The runner found a secret in this run and kept it back.",
+      "work_kept_on_runner": "The task moved to another runner and continues from the pushed branch. Work that was not pushed stays on the old runner until the task is done or canceled. Old runner:",
       "reported_again": "Another task found this again:",
       "report_added": "The result reported this task again:",
       "report_ignored": "A report was not counted:",

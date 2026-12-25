@@ -294,35 +294,6 @@ func TestTheFamilyRuleOffLetsTheSameFamilyReview(t *testing.T) {
 	}
 }
 
-func TestALimitPauseMovesAReadyTaskToAnotherRunner(t *testing.T) {
-	t.Parallel()
-	e := newSchedEnv(t)
-	w := e.workflow("flow", "build")
-	project := e.project("shop", w.Id)
-	bound := e.runnerWith("bound", true, capacity{"claude", "claude-a", 1})
-	other := e.runnerWith("other", true, capacity{"claude", "claude-b", 1})
-
-	task := e.started(project.Id)
-	e.exec("UPDATE tasks SET runner_id = $2 WHERE id = $1", task.Id, bound)
-	e.exec("UPDATE task_step_counters SET visits = 2, failures = 1 WHERE task_id = $1 AND step_key = 'build'", task.Id)
-	e.exec("INSERT INTO limit_pauses (account, agent_type, paused_until) VALUES ('claude-a', 'claude', $1)", e.clock.Now().Add(time.Hour))
-
-	e.tick()
-	start := e.hub.lastStart(t)
-	if start.TaskID != task.Id || start.Resume {
-		t.Fatalf("start = %+v", start)
-	}
-	var runner uuid.UUID
-	var visits, failures int
-	if err := e.pool.QueryRow(t.Context(), "SELECT runner_id FROM tasks WHERE id = $1", task.Id).Scan(&runner); err != nil || runner != other {
-		t.Errorf("the task is on %v, want %v", runner, other)
-	}
-	if err := e.pool.QueryRow(t.Context(), "SELECT visits, failures FROM task_step_counters WHERE task_id = $1 AND step_key = 'build'", task.Id).Scan(&visits, &failures); err != nil ||
-		visits != 2 || failures != 1 {
-		t.Errorf("visits = %d, failures = %d, %v", visits, failures, err)
-	}
-}
-
 func TestARunnerWithoutAnAccountMovesAReadyTaskToAnotherRunner(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)

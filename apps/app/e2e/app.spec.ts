@@ -587,7 +587,7 @@ test.describe('with a session', () => {
     await page.goto(`/en-US/tasks/${taskId(2)}`)
     await page.getByRole('button', { name: 'Cancel task', exact: true }).click()
     const dialog = page.getByRole('alertdialog', { name: 'Cancel task 2?' })
-    await expect(dialog).toContainText('workspace on the runner is removed')
+    await expect(dialog).toContainText('workspace is removed on every runner that has one')
     await expect(dialog).toContainText('You can reopen a canceled task.')
 
     await dialog.getByRole('button', { name: 'Keep the task' }).click()

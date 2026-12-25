@@ -19,6 +19,7 @@ export const codesWithDetail: readonly string[] = [
   'dependency_ignored',
   'started_anyway',
   'secret_caught',
+  'work_kept_on_runner',
   'likely_duplicate',
   'reported_again',
   'report_added',

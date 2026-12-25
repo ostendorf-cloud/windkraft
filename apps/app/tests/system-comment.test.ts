@@ -112,6 +112,7 @@ describe('the system comments of repeated reports', () => {
     'reopened',
     'retried',
     'moved',
+    'work_kept_on_runner',
   ]
 
   it.each(codes)('shows the detail of %s below its sentence', (code) => {

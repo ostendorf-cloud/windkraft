@@ -47,9 +47,10 @@ type startChoice struct {
 // the session of task and step, inserts the run with the next attempt, binds
 // the task to the runner, writes the brief and, after the commit, sends the
 // start frame. from is the runner the task leaves with this start, nil when it
-// does not move: the task keeps it unless the start is committed. When the
-// runner cannot be reached the task waits again, and when the frame is above the
-// limit the task needs attention. Neither counts a failure.
+// does not move: the task keeps it unless the start is committed. The runner it
+// leaves keeps the workspace, and a comment names it. When the runner cannot be
+// reached the task waits again, and when the frame is above the limit the task
+// needs attention. Neither counts a failure.
 func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, from *uuid.UUID, runnerID uuid.UUID, step gen.Step, choice startChoice, seen sqlcgen.Setting) error {
 	var start RunStart
 	var runID uuid.UUID
@@ -59,6 +60,13 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, from *uuid.UUI
 		if err := holdRunnerForRun(ctx, q, runnerID, s.now()); err != nil {
 			return err
 		}
+		if from != nil {
+			// Held like every runner, before the task is locked: the row of the kept
+			// workspace refers to it, and a delete locks the runner before its tasks.
+			if _, err := q.ShareRunner(ctx, *from); err != nil && !db.IsNoRows(err) {
+				return fmt.Errorf("hold runner: %w", err)
+			}
+		}
 		if err := holdSettings(ctx, q, seen); err != nil {
 			return err
 		}
@@ -67,11 +75,14 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, from *uuid.UUI
 		if err := pinRevision(ctx, q, taskID); err != nil {
 			return err
 		}
+		var left string
 		if from != nil {
 			// A skip below rolls this back.
-			if err := leaveRunner(ctx, q, taskID, *from, runnerID); err != nil {
+			name, err := leaveRunner(ctx, q, taskID, *from, runnerID)
+			if err != nil {
 				return err
 			}
+			left = name
 		}
 		row, snap, _, err := tx.Snapshot(ctx, taskID, true)
 		if err != nil {
@@ -168,7 +179,7 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, from *uuid.UUI
 		if err != nil && !db.IsNoRows(err) {
 			return fmt.Errorf("read the start of the wait: %w", err)
 		}
-		change, err := tx.TransitionFrom(ctx, row, snap, steps, Command{Kind: CmdRunStarting, RunID: &runID, RunnerID: &runnerID})
+		change, err := tx.TransitionFrom(ctx, row, snap, steps, Command{Kind: CmdRunStarting, RunID: &runID, RunnerID: &runnerID, LeftRunner: left})
 		if err != nil {
 			return err
 		}
@@ -252,30 +263,36 @@ func sameChoice(a, b gen.Step) bool {
 }
 
 // leaveRunner frees a waiting task of the runner it leaves, in the transaction
-// that starts its run on another one. It answers errSkip when the task is not
-// free to leave, or when the other runner reads more than the one it leaves by now.
-func leaveRunner(ctx context.Context, q *sqlcgen.Queries, taskID, from, to uuid.UUID) error {
+// that starts its run on another one. The runner keeps the workspace, which may
+// hold work that was not pushed, and its name is returned. It answers errSkip
+// when the task is not free to leave, or when the other runner reads more than
+// the one it leaves by now.
+func leaveRunner(ctx context.Context, q *sqlcgen.Queries, taskID, from, to uuid.UUID) (string, error) {
 	wide, err := q.GetRunnerReadAccess(ctx, to)
 	if err != nil {
-		return fmt.Errorf("load read access of the runner: %w", err)
+		return "", fmt.Errorf("load read access of the runner: %w", err)
 	}
 	if wide {
 		had, err := q.GetRunnerReadAccess(ctx, from)
 		if db.IsNoRows(err) || (err == nil && !had) {
-			return errSkip
+			return "", errSkip
 		}
 		if err != nil {
-			return fmt.Errorf("load read access of the runner: %w", err)
+			return "", fmt.Errorf("load read access of the runner: %w", err)
 		}
 	}
 	moved, err := q.UnbindWaitingTask(ctx, sqlcgen.UnbindWaitingTaskParams{ID: taskID, RunnerID: &from})
 	if err != nil {
-		return fmt.Errorf("unbind task: %w", err)
+		return "", fmt.Errorf("unbind task: %w", err)
 	}
 	if moved == 0 {
-		return errSkip
+		return "", errSkip
 	}
-	return nil
+	name, err := q.KeepWorkspace(ctx, sqlcgen.KeepWorkspaceParams{TaskID: taskID, RunnerID: from})
+	if err != nil {
+		return "", fmt.Errorf("keep the workspace: %w", err)
+	}
+	return name, nil
 }
 
 // withRepository puts the repository first in the list, in place of every
@@ -320,7 +337,8 @@ var errSkip = fmt.Errorf("skip")
 //
 // When the task moved with this start, it goes back to from, also when the new
 // runner gives its agents no read access, and a session no run of which started
-// is ended. When from was deleted meanwhile, the task stays on the new runner.
+// is ended, and the note on the kept workspace is taken back. When from was
+// deleted meanwhile, the task stays on the new runner.
 //
 // When the task did not move and the start made its binding to the runner, a
 // session no run of which started is ended. The binding is undone too when the
@@ -369,12 +387,31 @@ func (s *Service) runNotSent(ctx context.Context, taskID, runnerID, runID uuid.U
 			return err
 		}
 		notStarted.Unbind = unbind
-		_, err = tx.TransitionFrom(ctx, row, snap, steps, notStarted)
+		change, err := tx.TransitionFrom(ctx, row, snap, steps, notStarted)
 		if isInvalidState(err) {
 			return nil
 		}
-		return err
+		if err != nil || from == nil || !unbind || !change.Changed {
+			return err
+		}
+		return tx.takeBackKept(ctx, row.ProjectID, taskID, *from, runID)
 	})
+}
+
+// takeBackKept undoes what a start wrote about the runner the task was to leave,
+// once the task is back on it.
+func (t *Tx) takeBackKept(ctx context.Context, projectID, taskID, runnerID, runID uuid.UUID) error {
+	if err := t.q.ForgetKeptWorkspace(ctx, sqlcgen.ForgetKeptWorkspaceParams{TaskID: taskID, RunnerID: runnerID}); err != nil {
+		return fmt.Errorf("forget the kept workspace: %w", err)
+	}
+	removed, err := t.q.DeleteKeptComment(ctx, &runID)
+	if err != nil {
+		return fmt.Errorf("delete the comment on the kept workspace: %w", err)
+	}
+	for _, id := range removed {
+		t.Publish(events.Event{Kind: events.KindComment, ID: id, TaskID: &taskID, ProjectID: &projectID})
+	}
+	return nil
 }
 
 // unbindAllowed reports whether a start that did not happen may unbind its task

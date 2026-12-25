@@ -325,7 +325,7 @@
     },
     "cancel": {
       "title": "Aufgabe {number} abbrechen?",
-      "lost": "Ein aktiver Lauf wird gestoppt und der Arbeitsbereich auf dem Runner wird entfernt. Eine abgebrochene Aufgabe kannst du wieder öffnen.",
+      "lost": "Ein aktiver Lauf wird gestoppt und der Arbeitsbereich wird auf jedem Runner entfernt, der einen hat. Eine abgebrochene Aufgabe kannst du wieder öffnen.",
       "keep": "Aufgabe behalten",
       "confirm": "Aufgabe abbrechen",
       "reason": "Grund (freiwillig)"
@@ -356,6 +356,7 @@
       "dependency_ignored": "Eine vorgeschlagene Abhängigkeit wurde nicht übernommen:",
       "started_anyway": "Trotzdem gestartet, obwohl diese Aufgaben nicht erledigt waren:",
       "secret_caught": "Der Runner hat in diesem Lauf ein Geheimnis gefunden und zurückgehalten.",
+      "work_kept_on_runner": "Die Aufgabe ist auf einen anderen Runner gewechselt und läuft vom gepushten Branch aus weiter. Nicht gepushte Arbeit bleibt auf dem alten Runner, bis die Aufgabe erledigt oder abgebrochen ist. Alter Runner:",
       "reported_again": "Eine andere Aufgabe hat das erneut gefunden:",
       "report_added": "Das Ergebnis hat diese Aufgabe erneut gemeldet:",
       "report_ignored": "Eine Meldung wurde nicht gezählt:",
