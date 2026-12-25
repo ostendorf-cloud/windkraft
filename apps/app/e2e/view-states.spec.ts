@@ -123,6 +123,15 @@ const failures: Failure[] = [
   settingsCard('Notifications', /\/v1\/me\/webhook$/, (place) => place.locator('#webhook-url')),
   settingsCard('Sources', /\/v1\/sources/, button('Add a source')),
   settingsCard('API tokens', /\/v1\/me\/tokens$/, button('New token')),
+  settingsCard('Global decisions', /\/v1\/settings$/, button('Save the global project')),
+  {
+    name: 'the concept of a project',
+    // With a search: the page hides the card of a project that was never read and has no records.
+    address: '/en-US/decisions?project=0192f0a0-0000-7000-8000-000000000010&q=memory',
+    request: /\/v1\/projects\/[^/]+\/concept/,
+    place: (page) => card(page, 'Concept'),
+    content: (page) => card(page, 'Concept').locator('[data-slot="empty"]'),
+  },
   {
     name: 'the dialog for metrics',
     address: '/en-US/runners',
