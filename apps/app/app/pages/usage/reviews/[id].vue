@@ -33,6 +33,7 @@ const chosen = ref<Schemas['UsageReviewFinding'] | null>(null)
     "
     :back="{ to: localePath('/usage/reviews'), label: t('usageReview.back') }"
     :status="status"
+    shape="detail"
     :error="query.error.value"
     :empty-title="t('usageReview.empty.title')"
     :empty-text="t('usageReview.empty.text')"

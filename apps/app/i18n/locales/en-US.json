@@ -372,7 +372,7 @@
     "usage": {
       "title": "Usage",
       "noLimits": "This task has no limit.",
-      "none": "No run of this task ended yet.",
+      "none": "No run of this task ended yet. Its runs, tokens and cost show here after the first one.",
       "caption": "Usage of the task by step",
       "column": {
         "step": "Step",
@@ -435,13 +435,15 @@
   "inbox": {
     "orchestrator": {
       "title": "With the orchestrator ({count})",
-      "empty": "Nothing is with the orchestrator."
+      "empty": "Nothing is with the orchestrator.",
+      "failed": "The tasks with the orchestrator could not be loaded"
     },
     "done": {
       "title": "Done ({count})",
       "acknowledge": "Mark as seen",
       "acknowledgeAll": "Mark all as seen",
-      "doneAt": "Done {time}"
+      "doneAt": "Done {time}",
+      "failed": "The finished tasks could not be loaded"
     },
     "reason": {
       "human_step": "Waits for your answer",
@@ -475,7 +477,7 @@
       "title": "The orchestrator proposes: {operation}",
       "label": "Proposal of the orchestrator",
       "close": "Close the proposal",
-      "gone": "This proposal is no longer open."
+      "gone": "This proposal is no longer open. Close it and choose another item."
     },
     "personReason": {
       "passed_on": "Passed on to you",
@@ -727,7 +729,7 @@
     "tokens": {
       "title": "API tokens",
       "text": "A token lets a script or a Claude session use windkraft with your rights, for example to file tasks with the command line tool. Some actions need you in the web app, for example approving a concept.",
-      "empty": "You have no API tokens.",
+      "empty": "You have no API tokens. Create one to let a tool sign in as you.",
       "new": "New token",
       "name": "Name",
       "created": "Created",
@@ -762,7 +764,7 @@
     "budgets": {
       "title": "Budgets",
       "text": "Set a daily or a monthly budget, or both, for an account that pays per token. When the estimated cost of its runs in the current UTC day or month reaches a budget, no new run starts on its runners until the day or the month ends. Runs that are running finish. An account with a subscription needs no budget.",
-      "none": "No account has a budget.",
+      "none": "No account has a budget. Add one to limit what an account spends.",
       "account": "Account",
       "monthly": "Monthly budget (USD)",
       "daily": "Daily budget (USD)",
@@ -1268,7 +1270,7 @@
       "memory": "Memory used",
       "disk": "Disk used",
       "chartLabel": "{title}, latest value {latest}",
-      "empty": "This runner has not reported metrics in this range.",
+      "empty": "This runner has not reported metrics in this range. Choose a longer range, or check that the runner is connected.",
       "failed": "The metrics could not be loaded."
     },
     "signIn": {
@@ -1672,7 +1674,6 @@
     "accountLabel": "Account",
     "allAccounts": "All accounts",
     "invalidRange": "The range must have at least one day and at most 366 days.",
-    "partial": "A part of the page could not be loaded. The other parts show what they have.",
     "unknownModel": "Unknown model",
     "unknownProvider": "Unknown provider",
     "noStep": "No step",
@@ -1898,7 +1899,8 @@
       "memory": "Memory",
       "disk": "Disk",
       "noMetrics": "No sample yet",
-      "runLine": "{step} · {agent} · started {time}"
+      "runLine": "{step} · {agent} · started {time}",
+      "runsFailed": "The running sessions could not be loaded"
     },
     "usage": {
       "title": "Accounts",
@@ -1914,13 +1916,11 @@
         "action": "Open Providers"
       }
     },
-    "section": {
-      "failed": "This part could not be loaded."
-    },
     "review": {
       "title": "Usage review",
       "link": "Open the review",
-      "all": "All reviews"
+      "all": "All reviews",
+      "failed": "The usage review could not be loaded"
     }
   },
   "statusLine": {
@@ -2226,7 +2226,6 @@
     "runnerLabel": "Runner",
     "allRunners": "All runners",
     "invalidRange": "The range must have at least one day and at most 366 days.",
-    "partial": "A part of the page could not be loaded. The other parts show what they have.",
     "empty": {
       "title": "No activity yet",
       "text": "A run appears here as soon as it starts.",
@@ -2854,7 +2853,7 @@
       "rules": {
         "title": "Your rules",
         "text": "Write one sentence on how the orchestrator acts, for all projects or for one, such as \"Ask before you cancel a task.\"",
-        "empty": "There is no rule yet.",
+        "empty": "There is no rule yet. Add one to tell the orchestrator how to act.",
         "add": "Add rule",
         "edit": "Change rule",
         "editTitle": "Change rule",
@@ -2940,7 +2939,8 @@
       "dropped": "Dropped",
       "declined": "Declined",
       "taken_back": "Taken back"
-    }
+    },
+    "clearFilters": "Clear filters"
   },
   "priorityGroup": {
     "title": "Priority groups",
@@ -2976,7 +2976,7 @@
     "askText": "Each model reads the task and gives its view without seeing the others. One run sums the views up. If they disagree, each reacts once and a last run writes the recommendation.",
     "start": "Start the round",
     "started": "Round started",
-    "none": "No model was asked about this task yet.",
+    "none": "No model was asked about this task yet. Ask several models to compare what they say.",
     "loadFailed": "The opinions could not be loaded.",
     "model": "Model {number}",
     "addModel": "Add model",

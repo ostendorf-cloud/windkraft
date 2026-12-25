@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-import { ArrowDown, ArrowUp, CircleAlert, Pencil, Plus, RefreshCw, Trash2 } from '@lucide/vue'
+import { ArrowDown, ArrowUp, Pencil, Plus, Trash2 } from '@lucide/vue'
 import type { Schemas } from '@windkraft/api-client'
 
 // The ordered priority groups of the projects, on the page Projects. The number of a group is its
@@ -10,6 +10,7 @@ const notify = useNotify()
 const mutations = useAdminMutations()
 const query = usePriorityGroupsQuery()
 const groups = computed(() => query.data.value ?? [])
+const status = useViewState(query, () => (query.data.value !== undefined ? 1 : 0))
 
 // The dialog adds a group, or renames the one in `renaming`.
 const editing = ref(false)
@@ -101,79 +102,73 @@ async function remove(group: Schemas['PriorityGroup']) {
 <template>
   <section class="flex min-w-0 flex-col gap-3" :aria-labelledby="'priority-groups-title'">
     <h2 id="priority-groups-title" class="font-semibold">{{ t('priorityGroup.title') }}</h2>
-    <UiSkeleton v-if="query.status.value === 'pending'" class="h-16" />
-    <UiAlert v-else-if="!query.data.value" variant="destructive" role="alert">
-      <CircleAlert />
-      <UiAlertDescription>
-        <p>{{ t(describeFailure(query.error.value).messageKey) }}</p>
-        <UiButton variant="outline" size="sm" class="mt-3" @click="query.refetch()">
-          <RefreshCw />
-          {{ t('states.error.retry') }}
-        </UiButton>
-      </UiAlertDescription>
-    </UiAlert>
-    <template v-else>
-      <p class="text-sm text-muted-foreground">
-        {{ groups.length === 0 ? t('priorityGroup.none') : t('priorityGroup.hint') }}
-      </p>
-      <ol v-if="groups.length > 0" class="flex flex-col gap-2">
-        <li v-for="(group, index) in groups" :key="group.id">
-          <UiItem variant="outline" size="sm">
-            <span class="tabular-nums text-muted-foreground">{{ group.position }}</span>
-            <UiItemContent class="min-w-0 basis-32">
-              <UiItemTitle class="w-full min-w-0">
-                <span class="min-w-0 wrap-anywhere">{{ group.name }}</span>
-              </UiItemTitle>
-              <UiItemDescription>
-                {{ t('priorityGroup.projects', { count: group.project_count }, group.project_count) }}
-              </UiItemDescription>
-            </UiItemContent>
-            <UiItemActions>
-              <UiButton
-                :id="`priority-group-${group.id}-up`"
-                variant="ghost"
-                size="icon"
-                :disabled="busy || index === 0"
-                :aria-label="t('priorityGroup.moveUp', { name: group.name })"
-                @click="move(group, -1)"
-              >
-                <ArrowUp />
-              </UiButton>
-              <UiButton
-                :id="`priority-group-${group.id}-down`"
-                variant="ghost"
-                size="icon"
-                :disabled="busy || index === groups.length - 1"
-                :aria-label="t('priorityGroup.moveDown', { name: group.name })"
-                @click="move(group, 1)"
-              >
-                <ArrowDown />
-              </UiButton>
-              <UiButton
-                variant="ghost"
-                size="icon"
-                :aria-label="t('priorityGroup.rename', { name: group.name })"
-                @click="openDialog(group)"
-              >
-                <Pencil />
-              </UiButton>
-              <UiButton
-                variant="ghost"
-                size="icon"
-                :aria-label="t('priorityGroup.remove', { name: group.name })"
-                @click="removing = group"
-              >
-                <Trash2 />
-              </UiButton>
-            </UiItemActions>
-          </UiItem>
-        </li>
-      </ol>
+    <ViewState
+      :status="status"
+      :error="status === 'error' ? query.error.value : undefined"
+      :count="1"
+      @retry="query.refetch()"
+    >
+      <p v-if="groups.length > 0" class="text-sm text-muted-foreground">{{ t('priorityGroup.hint') }}</p>
+      <ViewState :status="groups.length === 0 ? 'empty' : 'content'" :empty-text="t('priorityGroup.none')">
+        <ol class="flex flex-col gap-2">
+          <li v-for="(group, index) in groups" :key="group.id">
+            <UiItem variant="outline" size="sm">
+              <span class="tabular-nums text-muted-foreground">{{ group.position }}</span>
+              <UiItemContent class="min-w-0 basis-32">
+                <UiItemTitle class="w-full min-w-0">
+                  <span class="min-w-0 wrap-anywhere">{{ group.name }}</span>
+                </UiItemTitle>
+                <UiItemDescription>
+                  {{ t('priorityGroup.projects', { count: group.project_count }, group.project_count) }}
+                </UiItemDescription>
+              </UiItemContent>
+              <UiItemActions>
+                <UiButton
+                  :id="`priority-group-${group.id}-up`"
+                  variant="ghost"
+                  size="icon"
+                  :disabled="busy || index === 0"
+                  :aria-label="t('priorityGroup.moveUp', { name: group.name })"
+                  @click="move(group, -1)"
+                >
+                  <ArrowUp />
+                </UiButton>
+                <UiButton
+                  :id="`priority-group-${group.id}-down`"
+                  variant="ghost"
+                  size="icon"
+                  :disabled="busy || index === groups.length - 1"
+                  :aria-label="t('priorityGroup.moveDown', { name: group.name })"
+                  @click="move(group, 1)"
+                >
+                  <ArrowDown />
+                </UiButton>
+                <UiButton
+                  variant="ghost"
+                  size="icon"
+                  :aria-label="t('priorityGroup.rename', { name: group.name })"
+                  @click="openDialog(group)"
+                >
+                  <Pencil />
+                </UiButton>
+                <UiButton
+                  variant="ghost"
+                  size="icon"
+                  :aria-label="t('priorityGroup.remove', { name: group.name })"
+                  @click="removing = group"
+                >
+                  <Trash2 />
+                </UiButton>
+              </UiItemActions>
+            </UiItem>
+          </li>
+        </ol>
+      </ViewState>
       <UiButton variant="outline" class="self-start" @click="openDialog(null)">
         <Plus />
         {{ t('priorityGroup.add') }}
       </UiButton>
-    </template>
+    </ViewState>
 
     <FormDialog
       ref="dialog"

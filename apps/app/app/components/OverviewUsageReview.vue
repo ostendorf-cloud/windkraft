@@ -9,11 +9,18 @@ const id = useId()
 
 const reviews = useUsageReviewsQuery()
 const review = computed(() => reviews.items.value[0] ?? null)
+const failed = computed(() => !!reviews.query.error.value && !review.value)
 </script>
 
 <template>
+  <LoadError
+    v-if="failed"
+    :error="reviews.query.error.value"
+    :title="t('overview.review.failed')"
+    @retry="reviews.query.refetch()"
+  />
   <section
-    v-if="review"
+    v-else-if="review"
     class="flex min-w-0 flex-col gap-3"
     :aria-labelledby="id"
     data-testid="overview-usage-review"

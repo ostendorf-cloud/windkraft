@@ -98,6 +98,8 @@ const runsFailed = computed(() => sessions.query.error.value)
         </div>
         <OverviewSection
           :title="t('overview.stats.title')"
+          shape="cards"
+          :count="2"
           :status="statsStatus"
           :error="series.error.value"
           :empty-title="t('overview.stats.empty.title')"
@@ -113,6 +115,8 @@ const runsFailed = computed(() => sessions.query.error.value)
 
       <OverviewSection
         :title="t('overview.hosts.title')"
+        shape="cards"
+        :count="2"
         :status="hostStatus"
         :error="runners.query.error.value"
         :empty-title="t('overview.hosts.empty.title')"
@@ -124,14 +128,12 @@ const runsFailed = computed(() => sessions.query.error.value)
             <NuxtLink :to="localePath('/runners')">{{ t('overview.hosts.empty.action') }}</NuxtLink>
           </UiButton>
         </template>
-        <UiAlert v-if="runsFailed" variant="destructive" role="alert">
-          <UiAlertDescription>
-            <p>{{ t('overview.section.failed') }}</p>
-            <UiButton variant="outline" size="sm" class="mt-3" @click="sessions.query.refetch()">
-              {{ t('states.error.retry') }}
-            </UiButton>
-          </UiAlertDescription>
-        </UiAlert>
+        <LoadError
+          v-if="runsFailed"
+          :error="runsFailed"
+          :title="t('overview.hosts.runsFailed')"
+          @retry="sessions.query.refetch()"
+        />
         <div class="grid gap-4 lg:grid-cols-2">
           <OverviewHostCard
             v-for="runner in runners.items.value"
@@ -146,6 +148,8 @@ const runsFailed = computed(() => sessions.query.error.value)
 
       <OverviewSection
         :title="t('overview.usage.title')"
+        shape="cards"
+        :count="2"
         :status="usageStatus"
         :error="series.error.value"
         :empty-title="t('overview.usage.empty.title')"
@@ -157,14 +161,12 @@ const runsFailed = computed(() => sessions.query.error.value)
             <NuxtLink :to="localePath('/providers')">{{ t('overview.usage.empty.action') }}</NuxtLink>
           </UiButton>
         </template>
-        <UiAlert v-if="accountsFailed" variant="destructive" role="alert">
-          <UiAlertDescription>
-            <p>{{ t('overview.usage.failed') }}</p>
-            <UiButton variant="outline" size="sm" class="mt-3" @click="accounts.refetch()">
-              {{ t('states.error.retry') }}
-            </UiButton>
-          </UiAlertDescription>
-        </UiAlert>
+        <LoadError
+          v-if="accountsFailed"
+          :error="accounts.error.value"
+          :title="t('overview.usage.failed')"
+          @retry="accounts.refetch()"
+        />
         <div class="grid gap-4 lg:grid-cols-2">
           <OverviewUsageCard
             v-for="card in cards"

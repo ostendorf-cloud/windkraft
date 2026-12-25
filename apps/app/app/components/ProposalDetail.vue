@@ -29,21 +29,14 @@ onMounted(() => heading.value?.focus())
         <NuxtLink :to="closeTo"><X /></NuxtLink>
       </UiButton>
     </header>
-    <div v-if="status === 'loading'" role="status">
-      <span class="sr-only">{{ t('states.loading') }}</span>
-      <UiSkeleton class="h-40" />
-    </div>
-    <UiAlert v-else-if="status === 'error'" variant="destructive" role="alert">
-      <UiAlertDescription>
-        <p>{{ t(describeFailure(proposals.query.error.value).messageKey) }}</p>
-        <UiButton variant="outline" size="sm" class="mt-3" @click="proposals.query.refetch()">
-          {{ t('states.error.retry') }}
-        </UiButton>
-      </UiAlertDescription>
-    </UiAlert>
-    <p v-else-if="status === 'empty'" class="text-sm text-muted-foreground">
-      {{ t('inbox.proposal.gone') }}
-    </p>
-    <OrchestratorEntries :entries="entry ? [entry] : []" @decided="emit('decided')" />
+    <ViewState
+      :status="status"
+      :error="status === 'error' ? proposals.query.error.value : undefined"
+      :empty-text="t('inbox.proposal.gone')"
+      :count="1"
+      @retry="proposals.query.refetch()"
+    >
+      <OrchestratorEntries :entries="entry ? [entry] : []" @decided="emit('decided')" />
+    </ViewState>
   </section>
 </template>

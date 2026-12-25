@@ -8,6 +8,8 @@ const { t } = useI18n()
 const label = useEnumLabel()
 const localePath = useLocalePath()
 definePageMeta({ ownOrchestratorNotice: true })
+const route = useRoute()
+const router = useRouter()
 useHead({ title: () => t('orchestrator.name') })
 
 const stateParam = useQueryParam('state')
@@ -50,6 +52,13 @@ const status = computed<ViewStatus>(() => {
   if (log.items.value.length + proposals.items.value.length > 0 || filtered.value) return 'content'
   return queries.some((query) => query.status.value === 'error') ? 'error' : 'empty'
 })
+// Nothing to show is only the case when the log was read.
+const logStatus = computed<ViewStatus>(() =>
+  entries.value.length === 0 && log.query.status.value !== 'error' ? 'empty' : 'content',
+)
+function clearFilters() {
+  void router.replace({ query: { ...route.query, state: undefined, key: undefined } })
+}
 const error = computed(() => proposals.query.error.value ?? log.query.error.value)
 const off = computed(() => orchestrator.data.value?.mode === 'off')
 
@@ -94,10 +103,15 @@ function retry() {
       </section>
       <section class="flex flex-col gap-3" :aria-label="t('orchestrator.log')">
         <h2 class="text-sm font-semibold">{{ t('orchestrator.log') }}</h2>
-        <p v-if="entries.length === 0" class="text-sm text-muted-foreground">
-          {{ filtered ? t('orchestrator.noMatch') : t('orchestrator.noLog') }}
-        </p>
-        <OrchestratorEntries :entries="entries" />
+        <ViewState
+          :status="logStatus"
+          :empty-text="t(filtered ? 'orchestrator.noMatch' : 'orchestrator.noLog')"
+        >
+          <template v-if="filtered" #empty-action>
+            <UiButton variant="outline" @click="clearFilters">{{ t('orchestrator.clearFilters') }}</UiButton>
+          </template>
+          <OrchestratorEntries :entries="entries" />
+        </ViewState>
         <LoadMore
           :visible="log.query.hasNextPage.value"
           :loading="log.query.isLoading.value"

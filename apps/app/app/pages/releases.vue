@@ -132,6 +132,7 @@ const publishVersion = computed(() =>
     <ViewFrame
       :title="current ? title(current) : t('nav.releases')"
       :status="status"
+      shape="cards"
       :error="error"
       :empty-title="
         projectId ? t('releases.emptyProject.title', { project: projectName }) : t('releases.empty.title')
@@ -140,6 +141,9 @@ const publishVersion = computed(() =>
       :back="current ? { to: localePath('/releases'), label: t('releases.all') } : undefined"
       @retry="retry"
     >
+      <template #skeleton>
+        <LoadingSkeleton shape="cards" grid="grid-cols-1" :count="3" />
+      </template>
       <template #filters>
         <FilterSelect v-model="projectModel" :label="t('filters.project')" :options="projectOptions" />
       </template>

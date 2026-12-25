@@ -87,15 +87,19 @@ const remove = (id: string) => (picks.value = picks.value.filter((pick) => pick.
           @input="open = true"
         />
       </UiComboboxAnchor>
-      <UiComboboxList class="w-(--reka-combobox-trigger-width)">
+      <!-- After a failed search without an older result the list would be an empty box over the alert. -->
+      <UiComboboxList
+        v-if="!results.error.value || results.isLoading.value || options.length"
+        class="w-(--reka-combobox-trigger-width)"
+      >
         <UiComboboxViewport class="max-h-60 overflow-y-auto p-1">
           <p v-if="results.isLoading.value" role="status" class="px-2 py-3 text-sm text-muted-foreground">
             {{ t('states.loading') }}
           </p>
-          <p v-else-if="results.error.value" role="alert" class="px-2 py-3 text-sm text-destructive">
-            {{ t(describeFailure(results.error.value).messageKey) }}
-          </p>
-          <p v-else-if="!options.length" class="px-2 py-3 text-sm text-muted-foreground">
+          <p
+            v-else-if="!results.error.value && !options.length"
+            class="px-2 py-3 text-sm text-muted-foreground"
+          >
             {{ t('dependencies.field.none') }}
           </p>
           <UiComboboxItem v-for="task in options" :key="task.id" :value="task">
@@ -107,6 +111,7 @@ const remove = (id: string) => (picks.value = picks.value.filter((pick) => pick.
         </UiComboboxViewport>
       </UiComboboxList>
     </UiCombobox>
+    <LoadError v-if="results.error.value" :error="results.error.value" @retry="results.refetch()" />
     <UiFieldDescription :id="`${id}-hint`">{{ hint ?? t('dependencies.field.hint') }}</UiFieldDescription>
     <UiFieldError :errors="[error]" />
   </UiField>

@@ -66,14 +66,12 @@ const items = computed(() =>
 </script>
 
 <template>
-  <UiAlert v-if="failed" variant="destructive" role="alert">
-    <UiAlertDescription>
-      <p>{{ t('overview.blockers.failed') }}</p>
-      <UiButton variant="outline" size="sm" class="mt-3" @click="query.refetch()">
-        {{ t('states.error.retry') }}
-      </UiButton>
-    </UiAlertDescription>
-  </UiAlert>
+  <LoadError
+    v-if="failed"
+    :error="query.error.value"
+    :title="t('overview.blockers.failed')"
+    @retry="query.refetch()"
+  />
   <UiAlert v-else-if="items.length > 0" data-testid="overview-blockers">
     <TriangleAlert aria-hidden="true" />
     <UiAlertTitle>{{ t('overview.blockers.title') }}</UiAlertTitle>

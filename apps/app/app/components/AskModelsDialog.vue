@@ -18,7 +18,7 @@ const failure = ref<string | null>(null)
 const busy = ref(false)
 const form = ref<{ focusInvalid: () => void }>()
 const runs = computed(() => opinionRuns(models.value.length))
-const loadFailure = computed(() => (settings.error.value ? failureText(settings.error.value, t) : null))
+const status = useViewState(settings, () => (settings.data.value ? 1 : 0))
 const hasSetting = computed(() => (settings.data.value?.opinion_runs?.length ?? 0) > 0)
 
 // Every opening starts from the setting. It fills the form once it is there.
@@ -70,22 +70,29 @@ async function submit() {
     :description="t('opinions.askText')"
     :submit-label="t('opinions.start')"
     :busy="busy || !filled"
-    :failure="failure ?? loadFailure"
+    :failure="failure"
     @submit="submit"
   >
-    <p v-if="filled && !hasSetting" class="text-sm text-muted-foreground">
-      {{ t('opinions.noSetting') }}
-      <NuxtLink :to="localePath('/settings')" class="text-primary underline underline-offset-4">{{
-        t('opinions.openSettings')
-      }}</NuxtLink>
-    </p>
-    <OpinionModels v-model="models" field="models" :errors="errors" />
-    <p
-      v-if="models.length >= minOpinionModels"
-      class="text-sm text-muted-foreground"
-      data-testid="opinion-price"
+    <ViewState
+      :status="status"
+      :error="status === 'error' ? settings.error.value : undefined"
+      shape="form"
+      @retry="settings.refetch()"
     >
-      {{ t('opinions.price', { models: models.length, runs: runs.runs, max: runs.max }) }}
-    </p>
+      <p v-if="filled && !hasSetting" class="text-sm text-muted-foreground">
+        {{ t('opinions.noSetting') }}
+        <NuxtLink :to="localePath('/settings')" class="text-primary underline underline-offset-4">{{
+          t('opinions.openSettings')
+        }}</NuxtLink>
+      </p>
+      <OpinionModels v-model="models" field="models" :errors="errors" />
+      <p
+        v-if="models.length >= minOpinionModels"
+        class="text-sm text-muted-foreground"
+        data-testid="opinion-price"
+      >
+        {{ t('opinions.price', { models: models.length, runs: runs.runs, max: runs.max }) }}
+      </p>
+    </ViewState>
   </FormDialog>
 </template>

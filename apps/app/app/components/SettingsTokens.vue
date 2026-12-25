@@ -10,6 +10,7 @@ const format = useFormat()
 const notify = useNotify()
 const mutations = useAdminMutations()
 const tokens = useApiTokensQuery()
+const status = useViewState(tokens, () => (tokens.data.value ? 1 : 0))
 
 const creating = ref(false)
 const busy = ref(false)
@@ -60,64 +61,54 @@ async function revoke() {
       <UiCardDescription>{{ t('settings.tokens.text') }}</UiCardDescription>
     </UiCardHeader>
     <UiCardContent class="flex flex-col gap-4">
-      <div v-if="tokens.status.value === 'pending'" role="status" class="flex flex-col gap-2">
-        <span class="sr-only">{{ t('states.loading') }}</span>
-        <UiSkeleton class="h-16" />
-      </div>
-      <UiAlert
-        v-else-if="tokens.status.value === 'error' && !tokens.data.value"
-        variant="destructive"
-        role="alert"
-      >
-        <UiAlertDescription>
-          <p>{{ t(describeFailure(tokens.error.value).messageKey) }}</p>
-          <UiButton variant="outline" size="sm" class="mt-3" @click="tokens.refetch()">{{
-            t('states.error.retry')
-          }}</UiButton>
-        </UiAlertDescription>
-      </UiAlert>
-      <template v-else-if="tokens.data.value">
-        <p v-if="tokens.data.value.length === 0" class="text-sm text-muted-foreground">
-          {{ t('settings.tokens.empty') }}
-        </p>
-        <ul v-else :aria-label="t('settings.tokens.list')" class="flex flex-col divide-y">
-          <li
-            v-for="item in tokens.data.value"
-            :key="item.id"
-            class="flex flex-wrap items-center justify-between gap-3 py-3"
+      <ViewState :status="status" :error="tokens.error.value" shape="rows" @retry="tokens.refetch()">
+        <template v-if="tokens.data.value">
+          <ViewState
+            :status="tokens.data.value.length === 0 ? 'empty' : 'content'"
+            :empty-text="t('settings.tokens.empty')"
           >
-            <div class="min-w-0">
-              <p class="truncate font-medium">{{ item.name }}</p>
-              <dl class="mt-1 grid grid-cols-[auto_1fr] gap-x-3 text-sm text-muted-foreground">
-                <dt>{{ t('settings.tokens.created') }}</dt>
-                <dd>{{ format.dateTime(item.created_at) }}</dd>
-                <dt>{{ t('settings.tokens.expires') }}</dt>
-                <dd>{{ expires(item) }}</dd>
-                <dt>{{ t('settings.tokens.lastUsed') }}</dt>
-                <dd>
-                  {{
-                    item.last_used_at ? format.dateTime(item.last_used_at) : t('settings.tokens.neverUsed')
-                  }}
-                </dd>
-              </dl>
-            </div>
-            <UiButton
-              variant="outline"
-              size="sm"
-              :aria-label="t('settings.tokens.revokeLabel', { name: item.name })"
-              @click="revoking = item"
-            >
-              {{ t('settings.tokens.revoke') }}
+            <ul :aria-label="t('settings.tokens.list')" class="flex flex-col divide-y">
+              <li
+                v-for="item in tokens.data.value"
+                :key="item.id"
+                class="flex flex-wrap items-center justify-between gap-3 py-3"
+              >
+                <div class="min-w-0">
+                  <p class="truncate font-medium">{{ item.name }}</p>
+                  <dl class="mt-1 grid grid-cols-[auto_1fr] gap-x-3 text-sm text-muted-foreground">
+                    <dt>{{ t('settings.tokens.created') }}</dt>
+                    <dd>{{ format.dateTime(item.created_at) }}</dd>
+                    <dt>{{ t('settings.tokens.expires') }}</dt>
+                    <dd>{{ expires(item) }}</dd>
+                    <dt>{{ t('settings.tokens.lastUsed') }}</dt>
+                    <dd>
+                      {{
+                        item.last_used_at
+                          ? format.dateTime(item.last_used_at)
+                          : t('settings.tokens.neverUsed')
+                      }}
+                    </dd>
+                  </dl>
+                </div>
+                <UiButton
+                  variant="outline"
+                  size="sm"
+                  :aria-label="t('settings.tokens.revokeLabel', { name: item.name })"
+                  @click="revoking = item"
+                >
+                  {{ t('settings.tokens.revoke') }}
+                </UiButton>
+              </li>
+            </ul>
+          </ViewState>
+          <div>
+            <UiButton @click="creating = true">
+              <Plus />
+              {{ t('settings.tokens.new') }}
             </UiButton>
-          </li>
-        </ul>
-        <div>
-          <UiButton @click="creating = true">
-            <Plus />
-            {{ t('settings.tokens.new') }}
-          </UiButton>
-        </div>
-      </template>
+          </div>
+        </template>
+      </ViewState>
     </UiCardContent>
     <ApiTokenDialog v-model:open="creating" @created="token = $event" />
     <TokenDialog

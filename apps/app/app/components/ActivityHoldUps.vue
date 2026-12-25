@@ -33,8 +33,13 @@ watch(
 const marked = ref<number | null>(null)
 const mark = (at: number | null) => (marked.value = at)
 
-const failed = (q: { data: { value: unknown }; status: { value: string } }) =>
-  q.status.value === 'error' && !q.data.value
+const readingStatus = useViewState(reading, () => (reading.data.value ? 1 : 0))
+const tasksStatus = useViewState(tasks, () => (tasks.data.value ? 1 : 0))
+const liveStatus = useViewState(live, () => (live.data.value ? 1 : 0))
+const resourcesStatus = useViewState(resources, () => (resources.data.value ? 1 : 0))
+// A failed refresh keeps the graph and says nothing in the card.
+const errorOf = (q: { data: { value: unknown }; error: { value: unknown } }) =>
+  q.data.value ? undefined : q.error.value
 
 const decimal = (value: number) =>
   new Intl.NumberFormat(locale.value, { maximumFractionDigits: 2 }).format(value)
@@ -224,8 +229,8 @@ const dayTick = (at: number) => utcTickLines(locale.value, at, true)
         :title="t('activity.reading.title')"
         :text="t('activity.reading.text')"
         :follows="t('activity.follows.period')"
-        :pending="!reading.data.value"
-        :failed="failed(reading)"
+        :status="readingStatus"
+        :error="errorOf(reading)"
         data-testid="activity-reading"
         @retry="reading.refetch()"
       >
@@ -236,8 +241,8 @@ const dayTick = (at: number) => utcTickLines(locale.value, at, true)
         :title="t('activity.tasks.title')"
         :text="t('activity.tasks.text')"
         :follows="t('activity.follows.project')"
-        :pending="!taskData"
-        :failed="failed(tasks)"
+        :status="tasksStatus"
+        :error="errorOf(tasks)"
         data-testid="activity-tasks"
         @retry="tasks.refetch()"
       >
@@ -273,8 +278,8 @@ const dayTick = (at: number) => utcTickLines(locale.value, at, true)
         :title="t('activity.waits.title')"
         :text="t('activity.waits.text')"
         :follows="t('activity.follows.project')"
-        :pending="!taskData"
-        :failed="failed(tasks)"
+        :status="tasksStatus"
+        :error="errorOf(tasks)"
         data-testid="activity-waits"
         @retry="tasks.refetch()"
       >
@@ -316,8 +321,8 @@ const dayTick = (at: number) => utcTickLines(locale.value, at, true)
         :title="t('activity.live.title')"
         :text="t('activity.live.slotsText')"
         :follows="t('activity.follows.runner')"
-        :pending="!liveData"
-        :failed="failed(live)"
+        :status="liveStatus"
+        :error="errorOf(live)"
         data-testid="activity-slots"
         @retry="live.refetch()"
       >
@@ -346,8 +351,8 @@ const dayTick = (at: number) => utcTickLines(locale.value, at, true)
         :title="t(`activity.${load.key}.title`)"
         :text="t(`activity.${load.key}.text`)"
         :follows="t(load.key === 'quota' ? 'activity.follows.account' : 'activity.follows.runner')"
-        :pending="!resources.data.value"
-        :failed="failed(resources)"
+        :status="resourcesStatus"
+        :error="errorOf(resources)"
         :data-testid="`activity-${load.key}`"
         @retry="resources.refetch()"
       >
@@ -379,8 +384,8 @@ const dayTick = (at: number) => utcTickLines(locale.value, at, true)
         :title="t('activity.days.title')"
         :text="t('activity.days.text')"
         :follows="t('activity.follows.project')"
-        :pending="!taskData"
-        :failed="failed(tasks)"
+        :status="tasksStatus"
+        :error="errorOf(tasks)"
         data-testid="activity-days"
         @retry="tasks.refetch()"
       >

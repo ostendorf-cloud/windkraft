@@ -22,6 +22,7 @@ const url = computed(() => (decision.value?.url.startsWith('https://') ? decisio
     :title="decision?.title ?? t('nav.decisions')"
     :back="{ to: { path: localePath('/decisions'), query: route.query }, label: t('decisions.detail.all') }"
     width="reading"
+    shape="detail"
     :status="view"
     :error="query.error.value"
     empty-title=""

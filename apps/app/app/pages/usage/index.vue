@@ -110,12 +110,15 @@ const status = computed<ViewStatus>(() => {
   if (total.status.value === 'error' && !total.hasData.value) return 'error'
   return 'content'
 })
-// A section that failed while the rest is there shows one alert with a retry, so the page stays partial.
-const partial = computed(
-  () =>
-    sections.slice(1).some((s) => s.status.value === 'error') ||
-    limits.some((q) => q.status.value === 'error'),
-)
+// Each card has the states of its own reads.
+function sectionState(section: ReturnType<typeof useUsageSection>) {
+  return pickViewStatus(section.status.value, section.hasData.value ? 1 : 0)
+}
+const weekStatus = useViewState(weekLimits, () => (weekLimits.data.value ? 1 : 0))
+const fiveHourStatus = useViewState(fiveHourLimits, () => (fiveHourLimits.data.value ? 1 : 0))
+function retryLimit(window: LimitWindowName) {
+  void (window === 'week' ? weekLimits : fiveHourLimits).refetch()
+}
 const mainError = computed(() => total.error.value)
 
 const modelLines = computed(() => byModel(models.entries.value))
@@ -139,6 +142,7 @@ function retry() {
   <ViewFrame
     :title="t('nav.usage')"
     :status="status"
+    shape="charts"
     :error="mainError"
     :empty-title="t('usage.empty.title')"
     :empty-text="t('usage.empty.text')"
@@ -168,19 +172,22 @@ function retry() {
     </UiAlert>
 
     <template v-else>
-      <UiAlert v-if="partial" variant="destructive" role="alert">
-        <UiAlertDescription>
-          <p>{{ t('usage.partial') }}</p>
-          <UiButton variant="outline" size="sm" class="mt-3" @click="retry">{{
-            t('states.error.retry')
-          }}</UiButton>
-        </UiAlertDescription>
-      </UiAlert>
       <p v-if="empty" class="text-sm text-muted-foreground" role="status">{{ t('usage.empty.range') }}</p>
 
       <div class="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-        <UsageSummary :sums="sums" :agents="agentLines" />
-        <UsageModelTable :models="modelLines" />
+        <UsageSummary
+          :sums="sums"
+          :agents="agentLines"
+          :status="sectionState(agentTypes)"
+          :error="agentTypes.error.value"
+          @retry="agentTypes.refetch()"
+        />
+        <UsageModelTable
+          :models="modelLines"
+          :status="sectionState(models)"
+          :error="models.error.value"
+          @retry="models.refetch()"
+        />
       </div>
 
       <UsageTokensChart :range="range" :entries="total.entries.value" />
@@ -205,19 +212,27 @@ function retry() {
         :preset="preset !== 'custom'"
         :now="now.getTime()"
         :accounts="accounts.data.value?.items ?? null"
-        :accounts-failed="accounts.status.value === 'error'"
+        :accounts-error="accounts.status.value === 'error' ? accounts.error.value : undefined"
         :week="weekLimits.data.value ?? null"
         :five-hour="fiveHourLimits.data.value ?? null"
-        :week-failed="weekLimits.status.value === 'error'"
-        :five-hour-failed="fiveHourLimits.status.value === 'error'"
+        :week-status="weekStatus"
+        :five-hour-status="fiveHourStatus"
+        :week-error="weekLimits.error.value"
+        :five-hour-error="fiveHourLimits.error.value"
         :only="accountParam"
+        @retry="retryLimit"
+        @retry-accounts="accounts.refetch()"
       />
 
       <UsageAccounts
         :accounts="accounts.data.value?.items ?? null"
         :usage="accountLines"
-        :accounts-failed="accounts.status.value === 'error'"
+        :accounts-error="accounts.status.value === 'error' ? accounts.error.value : undefined"
         :only="accountParam"
+        :status="sectionState(accountsUsage)"
+        :error="accountsUsage.error.value"
+        @retry="accountsUsage.refetch()"
+        @retry-accounts="accounts.refetch()"
       />
 
       <div class="flex flex-col gap-4">
@@ -228,6 +243,9 @@ function retry() {
           :name-header="t('usage.column.step')"
           :lines="stepLines"
           :empty-name="t('usage.noStep')"
+          :status="sectionState(steps)"
+          :error="steps.error.value"
+          @retry="steps.refetch()"
         />
         <UsageBarTable
           merges
@@ -237,6 +255,9 @@ function retry() {
           :name-header="t('usage.column.project')"
           :lines="projectLines"
           :empty-name="t('usage.noProject')"
+          :status="sectionState(projectsUsage)"
+          :error="projectsUsage.error.value"
+          @retry="projectsUsage.refetch()"
         />
       </div>
     </template>

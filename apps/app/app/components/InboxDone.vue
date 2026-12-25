@@ -11,6 +11,7 @@ const notify = useNotify()
 const format = useFormat()
 const mutations = useTaskMutations()
 const { query, items, total } = useInboxDoneQuery()
+const failed = computed(() => !!query.error.value && items.value.length === 0)
 
 async function acknowledge(id: string) {
   try {
@@ -30,7 +31,13 @@ async function acknowledgeAll() {
 </script>
 
 <template>
-  <section v-if="total > 0" class="flex flex-col gap-4" aria-labelledby="inbox-done-title">
+  <LoadError
+    v-if="failed"
+    :error="query.error.value"
+    :title="t('inbox.done.failed')"
+    @retry="query.refetch()"
+  />
+  <section v-else-if="total > 0" class="flex flex-col gap-4" aria-labelledby="inbox-done-title">
     <header class="flex flex-wrap items-end justify-between gap-4">
       <h2 id="inbox-done-title" class="text-lg font-semibold">
         {{ t('inbox.done.title', { count: total }) }}

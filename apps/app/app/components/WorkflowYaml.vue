@@ -11,6 +11,7 @@ const query = useWorkflowExportQuery(
   () => true,
 )
 const yaml = computed(() => query.data.value ?? '')
+const status = useViewState(query, () => (query.data.value !== undefined ? 1 : 0))
 
 async function copy() {
   try {
@@ -39,19 +40,12 @@ function download() {
 
 <template>
   <section class="flex min-w-0 flex-col gap-3" :aria-label="t('workflow.yaml.title')">
-    <div v-if="query.status.value === 'pending'" role="status">
-      <span class="sr-only">{{ t('states.loading') }}</span>
-      <UiSkeleton class="h-40" />
-    </div>
-    <UiAlert v-else-if="query.status.value === 'error'" variant="destructive" role="alert">
-      <UiAlertTitle>{{ t('states.error.title') }}</UiAlertTitle>
-      <UiAlertDescription>
-        <UiButton variant="outline" size="sm" @click="query.refetch()">{{
-          t('states.error.retry')
-        }}</UiButton>
-      </UiAlertDescription>
-    </UiAlert>
-    <template v-else>
+    <ViewState
+      :status="status"
+      :error="status === 'error' ? query.error.value : undefined"
+      :count="1"
+      @retry="query.refetch()"
+    >
       <div class="flex flex-wrap gap-2">
         <UiButton type="button" variant="outline" size="sm" @click="copy">
           <Copy />
@@ -67,6 +61,6 @@ function download() {
         class="min-w-0 overflow-x-auto rounded-md border bg-muted p-3 font-mono text-xs"
         data-testid="workflow-yaml"
         >{{ yaml }}</pre>
-    </template>
+    </ViewState>
   </section>
 </template>

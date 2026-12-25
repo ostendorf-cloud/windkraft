@@ -170,11 +170,15 @@ const startCommand = computed(() => `runner run --server ${$settings.api_url} --
   <ViewFrame
     :title="t('nav.runners')"
     :status="status"
+    shape="cards"
     :error="query.error.value"
     :empty-title="t('runners.empty.title')"
     :empty-text="t('runners.empty.text')"
     @retry="query.refetch()"
   >
+    <template #skeleton>
+      <LoadingSkeleton shape="cards" grid="grid-cols-1" :count="3" />
+    </template>
     <template #action>
       <UiButton @click="createRunner">
         <Plus />

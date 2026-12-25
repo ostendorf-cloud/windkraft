@@ -53,8 +53,9 @@ const status = computed<ViewStatus>(() => {
   if (activity.status.value === 'pending' || endings.status.value === 'pending') return 'loading'
   return 'content'
 })
-// The frame shows the error of the live runs, so only a failure of the endings alone adds an alert.
-const partial = computed(() => endings.status.value === 'error' && activity.status.value !== 'error')
+// Each graph has its own states. The frame says why only when it has none to show.
+const liveStatus = useViewState(activity, () => (data.value ? 1 : 0))
+const endingsStatus = useViewState(endings, () => (ended.value ? 1 : 0))
 function retry() {
   void activity.refetch()
   void endings.refetch()
@@ -159,7 +160,8 @@ function endingTip(bucket: number, key: string): string {
   <ViewFrame
     :title="t('nav.activity')"
     :status="status"
-    :error="activity.error.value"
+    :error="status === 'error' ? activity.error.value : undefined"
+    shape="charts"
     :empty-title="t('activity.empty.title')"
     :empty-text="t('activity.empty.text')"
     @retry="retry"
@@ -181,21 +183,15 @@ function endingTip(bucket: number, key: string): string {
         :total="ended.totals.timeout"
         :runs="ended.timeouts"
       />
-      <UiAlert v-if="partial" variant="destructive" role="alert">
-        <UiAlertDescription>
-          <p>{{ t('activity.partial') }}</p>
-          <UiButton variant="outline" size="sm" class="mt-3" @click="retry">{{
-            t('states.error.retry')
-          }}</UiButton>
-        </UiAlertDescription>
-      </UiAlert>
-
-      <UiCard class="min-w-0" data-testid="activity-live">
-        <UiCardHeader>
-          <h2 class="leading-none font-semibold">{{ t('activity.live.title') }}</h2>
-          <UiCardDescription>{{ t('activity.live.text') }}</UiCardDescription>
-        </UiCardHeader>
-        <UiCardContent class="flex flex-col gap-3">
+      <ActivityCard
+        :title="t('activity.live.title')"
+        :text="t('activity.live.text')"
+        :status="liveStatus"
+        :error="data ? undefined : activity.error.value"
+        data-testid="activity-live"
+        @retry="activity.refetch()"
+      >
+        <template #above>
           <div role="group" :aria-label="t('activity.live.split')" class="flex flex-wrap items-center gap-2">
             <span class="text-sm text-muted-foreground" aria-hidden="true">{{
               t('activity.live.split')
@@ -210,59 +206,54 @@ function endingTip(bucket: number, key: string): string {
               >{{ t(`activity.live.by.${value}`) }}</UiButton
             >
           </div>
-          <template v-if="data">
-            <p v-if="data.points.length === 0" class="text-sm text-muted-foreground" role="status">
-              {{ t('activity.empty.live') }}
-            </p>
-            <StackedBarsChart
-              v-else
-              name="activity-live"
-              :buckets="slots"
-              :series="groups"
-              :chart-label="t('activity.live.chartLabel', { peak })"
-              :caption="t('activity.live.caption')"
-              :time-label="liveTime"
-              :tick-label="liveTick"
-              :format="decimal"
-              :format-tick="decimal"
-              :top="liveTop"
-              :line="line"
-              :tip="liveTip"
-              :columns="liveColumns"
-            />
-          </template>
-          <UiSkeleton v-else-if="activity.status.value === 'pending'" class="h-46" />
-        </UiCardContent>
-      </UiCard>
+        </template>
+        <p v-if="data?.points.length === 0" class="text-sm text-muted-foreground" role="status">
+          {{ t('activity.empty.live') }}
+        </p>
+        <StackedBarsChart
+          v-else
+          name="activity-live"
+          :buckets="slots"
+          :series="groups"
+          :chart-label="t('activity.live.chartLabel', { peak })"
+          :caption="t('activity.live.caption')"
+          :time-label="liveTime"
+          :tick-label="liveTick"
+          :format="decimal"
+          :format-tick="decimal"
+          :top="liveTop"
+          :line="line"
+          :tip="liveTip"
+          :columns="liveColumns"
+        />
+      </ActivityCard>
 
-      <UiCard class="min-w-0" data-testid="activity-endings">
-        <UiCardHeader>
-          <h2 class="leading-none font-semibold">{{ t('activity.endings.title') }}</h2>
-          <UiCardDescription>{{ t('activity.endings.text') }}</UiCardDescription>
-        </UiCardHeader>
-        <UiCardContent class="flex flex-col gap-3">
-          <template v-if="ended">
-            <p v-if="endingTotal === 0" class="text-sm text-muted-foreground" role="status">
-              {{ t('activity.empty.ended') }}
-            </p>
-            <StackedBarsChart
-              v-else
-              name="activity-endings"
-              :buckets="ends"
-              :series="endingChart"
-              :chart-label="t('activity.endings.chartLabel', { count: format.number(endingTotal) })"
-              :caption="t('activity.endings.caption')"
-              :time-label="endingTime"
-              :tick-label="endingTick"
-              :format="format.number"
-              :format-tick="format.number"
-              :top="endingsTop"
-              :tip="endingTip"
-            />
-          </template>
-          <UiSkeleton v-else-if="endings.status.value === 'pending'" class="h-46" />
-        </UiCardContent>
-      </UiCard>
+      <ActivityCard
+        :title="t('activity.endings.title')"
+        :text="t('activity.endings.text')"
+        :status="endingsStatus"
+        :error="ended ? undefined : endings.error.value"
+        data-testid="activity-endings"
+        @retry="endings.refetch()"
+      >
+        <p v-if="endingTotal === 0" class="text-sm text-muted-foreground" role="status">
+          {{ t('activity.empty.ended') }}
+        </p>
+        <StackedBarsChart
+          v-else
+          name="activity-endings"
+          :buckets="ends"
+          :series="endingChart"
+          :chart-label="t('activity.endings.chartLabel', { count: format.number(endingTotal) })"
+          :caption="t('activity.endings.caption')"
+          :time-label="endingTime"
+          :tick-label="endingTick"
+          :format="format.number"
+          :format-tick="format.number"
+          :top="endingsTop"
+          :tip="endingTip"
+        />
+      </ActivityCard>
     </template>
   </ViewFrame>
 </template>

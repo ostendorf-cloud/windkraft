@@ -26,6 +26,7 @@ function title(section: Schemas['WorkflowDiffSection']) {
     class="min-w-0"
     :title="t('workflow.compare.title', { name: workflow.data.value?.name ?? '' })"
     :status="status === 'empty' ? 'error' : status"
+    shape="detail"
     :error="query.error.value"
     :back="{ to: localePath(`/workflows/${id}`), label: t('workflow.back') }"
     @retry="query.refetch()"

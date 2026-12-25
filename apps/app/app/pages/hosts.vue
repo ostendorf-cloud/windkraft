@@ -130,11 +130,15 @@ async function remove(host: Host) {
   <ViewFrame
     :title="t('nav.hosts')"
     :status="frameStatus"
+    shape="cards"
     :error="off ? null : query.error.value"
     :empty-title="t('hosts.empty.title')"
     :empty-text="t('hosts.empty.text')"
     @retry="query.refetch()"
   >
+    <template #skeleton>
+      <LoadingSkeleton shape="cards" grid="grid-cols-1" :count="3" />
+    </template>
     <template #action>
       <UiButton :disabled="off" @click="creating = true">
         <Plus />

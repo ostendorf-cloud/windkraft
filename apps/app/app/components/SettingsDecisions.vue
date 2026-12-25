@@ -1,12 +1,11 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-import { CircleAlert } from '@lucide/vue'
-
 // The project whose decision records bind every project.
 const { t } = useI18n()
 const notify = useNotify()
 const mutations = useAdminMutations()
 const settings = useSettingsQuery()
+const status = useViewState(settings, () => (settings.data.value ? 1 : 0))
 const projects = useProjectListQuery(false)
 const archived = useProjectListQuery(true)
 
@@ -55,7 +54,7 @@ async function save() {
     notify.success(t('settings.decisions.done'))
   } catch (cause) {
     const result = describeFailure(cause)
-    failure.value = t(result.messageKey)
+    failure.value = failureText(cause, t)
     error.value = result.fields.decisions_project
   } finally {
     busy.value = false
@@ -70,48 +69,29 @@ async function save() {
       <UiCardDescription>{{ t('settings.decisions.text') }}</UiCardDescription>
     </UiCardHeader>
     <UiCardContent>
-      <div v-if="settings.status.value === 'pending'" role="status" class="flex flex-col gap-2">
-        <span class="sr-only">{{ t('states.loading') }}</span>
-        <UiSkeleton class="h-10" />
-        <UiSkeleton class="h-10" />
-      </div>
-      <UiAlert
-        v-else-if="settings.status.value === 'error' && !settings.data.value"
-        variant="destructive"
-        role="alert"
+      <ViewState
+        :status="status"
+        :error="settings.error.value"
+        shape="form"
+        :count="1"
+        @retry="settings.refetch()"
       >
-        <CircleAlert />
-        <UiAlertDescription>
-          <p>{{ t(describeFailure(settings.error.value).messageKey) }}</p>
-          <UiButton variant="outline" size="sm" class="mt-3" @click="settings.refetch()">{{
-            t('states.error.retry')
-          }}</UiButton>
-        </UiAlertDescription>
-      </UiAlert>
-      <form v-else novalidate class="flex flex-col gap-4" @submit.prevent="save">
-        <UiAlert v-if="settings.status.value === 'error'" variant="destructive" role="alert">
-          <CircleAlert />
-          <UiAlertDescription>
-            <p>{{ t(describeFailure(settings.error.value).messageKey) }}</p>
-            <UiButton type="button" variant="outline" size="sm" class="mt-3" @click="settings.refetch()">
-              {{ t('states.error.retry') }}
-            </UiButton>
-          </UiAlertDescription>
-        </UiAlert>
-        <UiAlert v-if="failure" variant="destructive" role="alert">
-          <UiAlertDescription>{{ failure }}</UiAlertDescription>
-        </UiAlert>
-        <SelectField
-          v-model="choice"
-          :label="t('settings.decisions.label')"
-          :options="options"
-          :error="error"
-          @update:model-value="touched = true"
-        />
-        <div>
-          <UiButton type="submit" :disabled="busy">{{ t('settings.decisions.save') }}</UiButton>
-        </div>
-      </form>
+        <form novalidate class="flex flex-col gap-4" @submit.prevent="save">
+          <UiAlert v-if="failure" variant="destructive" role="alert">
+            <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
+          </UiAlert>
+          <SelectField
+            v-model="choice"
+            :label="t('settings.decisions.label')"
+            :options="options"
+            :error="error"
+            @update:model-value="touched = true"
+          />
+          <div>
+            <UiButton type="submit" :disabled="busy">{{ t('settings.decisions.save') }}</UiButton>
+          </div>
+        </form>
+      </ViewState>
     </UiCardContent>
   </UiCard>
 </template>

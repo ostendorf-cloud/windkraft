@@ -174,7 +174,6 @@ test.describe('with a failing report', () => {
     await page.goto('/en-US/activity')
     await expect(page.getByTestId('activity-endings-chart')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(1)
-    await expect(page.getByText('A part of the page could not be loaded')).toHaveCount(0)
   })
 
   test('one alert, and the other graph stays', async ({ page }) => {
@@ -182,7 +181,10 @@ test.describe('with a failing report', () => {
       route.fulfill({ status: 500, contentType: 'application/problem+json', body: '{"code":"internal"}' }),
     )
     await page.goto('/en-US/activity')
-    await expect(page.getByRole('alert').first()).toContainText('A part of the page could not be loaded')
+    await expect(page.getByRole('alert')).toHaveCount(1)
+    await expect(page.getByTestId('activity-endings').getByRole('alert')).toContainText(
+      'The data could not be loaded',
+    )
     await expect(page.getByTestId('activity-live-chart')).toBeVisible()
   })
 })

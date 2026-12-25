@@ -55,6 +55,7 @@ async function stop(item: Schemas['Run']) {
   <ViewFrame
     :title="t('nav.sessions')"
     :status="status === 'empty' ? 'error' : status"
+    shape="detail"
     :error="query.error.value"
     :back="{ to: localePath('/sessions'), label: t('nav.sessions') }"
     @retry="query.refetch()"

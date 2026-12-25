@@ -20,6 +20,7 @@ async function reload() {
   <ViewFrame
     :title="workflow ? t('workflow.editTitle', { name: workflow.name }) : t('nav.workflows')"
     :status="status === 'empty' ? 'error' : status"
+    shape="detail"
     :error="query.error.value"
     :back="{ to: localePath(`/workflows/${id}`), label: t('workflow.back') }"
     @retry="query.refetch()"

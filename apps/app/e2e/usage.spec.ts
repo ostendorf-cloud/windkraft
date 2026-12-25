@@ -336,8 +336,7 @@ test.describe('with a failing section', () => {
       route.fulfill({ status: 500, contentType: 'application/problem+json', body: '{"code":"internal"}' }),
     )
     await page.goto('/en-US/usage')
-    await expect(page.getByRole('alert').first()).toContainText('A part of the page could not be loaded')
-    await expect(page.getByTestId('usage-week')).toContainText(
+    await expect(page.getByTestId('usage-week').getByRole('alert')).toContainText(
       'The history of the limit could not be loaded.',
     )
     await expect(page.getByTestId('usage-five-hour-chart')).toBeVisible()
@@ -363,7 +362,10 @@ test.describe('with a failing section', () => {
       route.fulfill({ status: 500, contentType: 'application/problem+json', body: '{"code":"internal"}' }),
     )
     await page.goto('/en-US/usage')
-    await expect(page.getByRole('alert').first()).toContainText('A part of the page could not be loaded')
+    await expect(page.getByRole('alert')).toHaveCount(1)
+    await expect(page.getByTestId('usage-models').getByRole('alert')).toContainText(
+      'The data could not be loaded',
+    )
     await expect(page.getByTestId('usage-total-tokens')).toBeVisible()
   })
 })

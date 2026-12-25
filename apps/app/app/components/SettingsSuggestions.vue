@@ -7,6 +7,7 @@ const { t } = useI18n()
 const notify = useNotify()
 const mutations = useAdminMutations()
 const settings = useSettingsQuery()
+const status = useViewState(settings, () => (settings.data.value ? 1 : 0))
 const projects = useProjectListQuery(false)
 const archived = useProjectListQuery(true)
 
@@ -74,49 +75,26 @@ async function save() {
       <UiCardDescription>{{ t('settings.suggestions.text') }}</UiCardDescription>
     </UiCardHeader>
     <UiCardContent>
-      <div v-if="settings.status.value === 'pending'" role="status" class="flex flex-col gap-2">
-        <span class="sr-only">{{ t('states.loading') }}</span>
-        <UiSkeleton class="h-10" />
-        <UiSkeleton class="h-10" />
-      </div>
-      <UiAlert
-        v-else-if="settings.status.value === 'error' && !settings.data.value"
-        variant="destructive"
-        role="alert"
-      >
-        <UiAlertDescription>
-          <p>{{ t(describeFailure(settings.error.value).messageKey) }}</p>
-          <UiButton variant="outline" size="sm" class="mt-3" @click="settings.refetch()">{{
-            t('states.error.retry')
-          }}</UiButton>
-        </UiAlertDescription>
-      </UiAlert>
-      <form v-else novalidate class="flex flex-col gap-4" @submit.prevent="save">
-        <UiAlert v-if="settings.status.value === 'error'" variant="destructive" role="alert">
-          <UiAlertDescription>
-            <p>{{ t(describeFailure(settings.error.value).messageKey) }}</p>
-            <UiButton type="button" variant="outline" size="sm" class="mt-3" @click="settings.refetch()">
-              {{ t('states.error.retry') }}
-            </UiButton>
-          </UiAlertDescription>
-        </UiAlert>
-        <UiAlert v-if="failure" variant="destructive" role="alert">
-          <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
-        </UiAlert>
-        <SelectField
-          v-for="target in suggestionTargets"
-          :key="target"
-          v-model="choice[target]"
-          :label="t(`settings.suggestions.target.${target}.label`)"
-          :hint="t(`settings.suggestions.target.${target}.hint`)"
-          :options="optionsFor(target)"
-          :error="errors[`suggestion_projects.${target}`]"
-          @update:model-value="touched = true"
-        />
-        <div>
-          <UiButton type="submit" :disabled="busy">{{ t('settings.suggestions.save') }}</UiButton>
-        </div>
-      </form>
+      <ViewState :status="status" :error="settings.error.value" shape="form" @retry="settings.refetch()">
+        <form novalidate class="flex flex-col gap-4" @submit.prevent="save">
+          <UiAlert v-if="failure" variant="destructive" role="alert">
+            <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
+          </UiAlert>
+          <SelectField
+            v-for="target in suggestionTargets"
+            :key="target"
+            v-model="choice[target]"
+            :label="t(`settings.suggestions.target.${target}.label`)"
+            :hint="t(`settings.suggestions.target.${target}.hint`)"
+            :options="optionsFor(target)"
+            :error="errors[`suggestion_projects.${target}`]"
+            @update:model-value="touched = true"
+          />
+          <div>
+            <UiButton type="submit" :disabled="busy">{{ t('settings.suggestions.save') }}</UiButton>
+          </div>
+        </form>
+      </ViewState>
     </UiCardContent>
   </UiCard>
 </template>

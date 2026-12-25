@@ -9,6 +9,7 @@ const { t } = useI18n()
 const format = useFormat()
 const notify = useNotify()
 const query = useWebhookQuery()
+const status = useViewState(query, () => (query.data.value !== undefined ? 1 : 0))
 const mutations = useWebhookMutations()
 
 const url = ref('')
@@ -96,99 +97,87 @@ async function copy() {
   <div class="flex flex-col gap-4">
     <h3 class="font-medium">{{ t('settings.notifications.webhook.title') }}</h3>
     <p class="text-sm text-muted-foreground">{{ t('settings.notifications.webhook.text') }}</p>
-    <div v-if="query.status.value === 'pending'" role="status" class="flex flex-col gap-2">
-      <span class="sr-only">{{ t('states.loading') }}</span>
-      <UiSkeleton class="h-10" />
-    </div>
-    <UiAlert
-      v-else-if="query.status.value === 'error' && query.data.value === undefined"
-      variant="destructive"
-      role="alert"
-    >
-      <UiAlertDescription>
-        <p>{{ t(describeFailure(query.error.value).messageKey) }}</p>
-        <UiButton variant="outline" size="sm" class="mt-3" @click="query.refetch()">{{
-          t('states.error.retry')
-        }}</UiButton>
-      </UiAlertDescription>
-    </UiAlert>
-    <form v-else class="flex flex-col gap-4" novalidate @submit.prevent="save">
-      <UiAlert v-if="view.secret" role="status" data-testid="webhook-secret">
-        <UiAlertDescription class="flex flex-col gap-2">
-          <p>{{ t('settings.notifications.webhook.secretOnce') }}</p>
-          <div class="flex gap-2">
-            <UiInput
-              :model-value="view.secret"
-              readonly
-              class="font-mono"
-              :aria-label="t('settings.notifications.webhook.secret')"
-              @focus="($event.target as HTMLInputElement).select()"
-            />
-            <UiButton type="button" variant="outline" @click="copy">
-              <Copy />
-              {{ t('settings.notifications.webhook.copy') }}
-            </UiButton>
-            <UiButton type="button" variant="outline" @click="secret = null">{{
-              t('settings.notifications.webhook.dismiss')
+    <ViewState :status="status" :error="query.error.value" shape="form" :count="1" @retry="query.refetch()">
+      <form class="flex flex-col gap-4" novalidate @submit.prevent="save">
+        <UiAlert v-if="view.secret" role="status" data-testid="webhook-secret">
+          <UiAlertDescription class="flex flex-col gap-2">
+            <p>{{ t('settings.notifications.webhook.secretOnce') }}</p>
+            <div class="flex gap-2">
+              <UiInput
+                :model-value="view.secret"
+                readonly
+                class="font-mono"
+                :aria-label="t('settings.notifications.webhook.secret')"
+                @focus="($event.target as HTMLInputElement).select()"
+              />
+              <UiButton type="button" variant="outline" @click="copy">
+                <Copy />
+                {{ t('settings.notifications.webhook.copy') }}
+              </UiButton>
+              <UiButton type="button" variant="outline" @click="secret = null">{{
+                t('settings.notifications.webhook.dismiss')
+              }}</UiButton>
+            </div>
+          </UiAlertDescription>
+        </UiAlert>
+        <UiField>
+          <UiFieldLabel for="webhook-url">{{ t('settings.notifications.webhook.url') }}</UiFieldLabel>
+          <UiInput
+            id="webhook-url"
+            v-model="url"
+            type="url"
+            inputmode="url"
+            autocomplete="off"
+            :aria-invalid="urlError ? true : undefined"
+          />
+          <p v-if="urlError" class="text-sm text-destructive" role="alert">{{ urlError }}</p>
+          <p v-else class="text-sm text-muted-foreground">
+            {{ t('settings.notifications.webhook.urlHint') }}
+          </p>
+        </UiField>
+        <UiField orientation="horizontal" class="w-auto">
+          <UiSwitch id="webhook-enabled" v-model="enabled" />
+          <UiFieldLabel for="webhook-enabled">{{ t('settings.notifications.webhook.enabled') }}</UiFieldLabel>
+        </UiField>
+        <p v-if="view.state === 'saved'" class="text-sm" role="status" data-testid="webhook-delivery">
+          <span class="font-medium">{{ t('settings.notifications.webhook.latest') }}</span>
+          {{ ' ' }}
+          <template v-if="view.delivery === 'none'">{{ t('settings.notifications.webhook.none') }}</template>
+          <template v-else-if="view.delivery === 'delivered'">{{
+            t('settings.notifications.webhook.delivered', {
+              time: format.dateTime(query.data.value?.last_delivery?.at ?? ''),
+            })
+          }}</template>
+          <template v-else-if="view.delivery === 'waiting'">{{
+            t('settings.notifications.webhook.waiting')
+          }}</template>
+          <template v-else>{{
+            t(`settings.notifications.webhook.${view.delivery}`, {
+              error:
+                view.error === 'gone'
+                  ? t('settings.notifications.webhook.gone')
+                  : (view.error ?? t('settings.notifications.webhook.unknown')),
+              time: format.dateTime(query.data.value?.last_delivery?.at ?? ''),
+            })
+          }}</template>
+        </p>
+        <div class="flex flex-wrap gap-2">
+          <UiButton type="submit" :disabled="busy || !dirty">{{
+            view.state === 'saved'
+              ? t('settings.notifications.webhook.save')
+              : t('settings.notifications.webhook.create')
+          }}</UiButton>
+          <template v-if="view.state === 'saved'">
+            <UiButton type="button" variant="outline" :disabled="busy" @click="rotate">{{
+              t('settings.notifications.webhook.rotate')
             }}</UiButton>
-          </div>
-        </UiAlertDescription>
-      </UiAlert>
-      <UiField>
-        <UiFieldLabel for="webhook-url">{{ t('settings.notifications.webhook.url') }}</UiFieldLabel>
-        <UiInput
-          id="webhook-url"
-          v-model="url"
-          type="url"
-          inputmode="url"
-          autocomplete="off"
-          :aria-invalid="urlError ? true : undefined"
-        />
-        <p v-if="urlError" class="text-sm text-destructive" role="alert">{{ urlError }}</p>
-        <p v-else class="text-sm text-muted-foreground">{{ t('settings.notifications.webhook.urlHint') }}</p>
-      </UiField>
-      <UiField orientation="horizontal" class="w-auto">
-        <UiSwitch id="webhook-enabled" v-model="enabled" />
-        <UiFieldLabel for="webhook-enabled">{{ t('settings.notifications.webhook.enabled') }}</UiFieldLabel>
-      </UiField>
-      <p v-if="view.state === 'saved'" class="text-sm" role="status" data-testid="webhook-delivery">
-        <span class="font-medium">{{ t('settings.notifications.webhook.latest') }}</span>
-        {{ ' ' }}
-        <template v-if="view.delivery === 'none'">{{ t('settings.notifications.webhook.none') }}</template>
-        <template v-else-if="view.delivery === 'delivered'">{{
-          t('settings.notifications.webhook.delivered', {
-            time: format.dateTime(query.data.value?.last_delivery?.at ?? ''),
-          })
-        }}</template>
-        <template v-else-if="view.delivery === 'waiting'">{{
-          t('settings.notifications.webhook.waiting')
-        }}</template>
-        <template v-else>{{
-          t(`settings.notifications.webhook.${view.delivery}`, {
-            error:
-              view.error === 'gone'
-                ? t('settings.notifications.webhook.gone')
-                : (view.error ?? t('settings.notifications.webhook.unknown')),
-            time: format.dateTime(query.data.value?.last_delivery?.at ?? ''),
-          })
-        }}</template>
-      </p>
-      <div class="flex flex-wrap gap-2">
-        <UiButton type="submit" :disabled="busy || !dirty">{{
-          view.state === 'saved'
-            ? t('settings.notifications.webhook.save')
-            : t('settings.notifications.webhook.create')
-        }}</UiButton>
-        <template v-if="view.state === 'saved'">
-          <UiButton type="button" variant="outline" :disabled="busy" @click="rotate">{{
-            t('settings.notifications.webhook.rotate')
-          }}</UiButton>
-          <UiButton type="button" variant="outline" :disabled="busy" @click="confirmingDelete = true">{{
-            t('settings.notifications.webhook.delete')
-          }}</UiButton>
-        </template>
-      </div>
-    </form>
+            <UiButton type="button" variant="outline" :disabled="busy" @click="confirmingDelete = true">{{
+              t('settings.notifications.webhook.delete')
+            }}</UiButton>
+          </template>
+        </div>
+      </form>
+    </ViewState>
     <ConfirmDialog
       v-model:open="confirmingDelete"
       :title="t('settings.notifications.webhook.deleteTitle')"

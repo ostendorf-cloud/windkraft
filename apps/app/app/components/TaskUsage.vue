@@ -19,6 +19,10 @@ const rows = computed(() =>
   (usage.data.value?.steps ?? []).filter((step) => step.sums.runs > 0 || step.live_runs > 0),
 )
 const total = computed(() => usage.data.value?.total)
+// The sums are there once read; a task without a run has no row, also when a refresh failed after that.
+const status = computed<ViewStatus>(() =>
+  pickViewStatus(usage.data.value ? 'success' : usage.status.value, rows.value.length),
+)
 
 const limitLines = computed(() => {
   const limits = props.limits
@@ -86,54 +90,47 @@ function cost(sums: Schemas['UsageSums']): string {
     </ul>
     <p v-else class="text-sm text-muted-foreground">{{ t('task.usage.noLimits') }}</p>
 
-    <div v-if="usage.status.value === 'pending'" role="status">
-      <span class="sr-only">{{ t('states.loading') }}</span>
-      <UiSkeleton class="h-16" />
-    </div>
-    <UiAlert
-      v-else-if="usage.status.value === 'error' && !usage.data.value"
-      variant="destructive"
-      role="alert"
+    <ViewState
+      :status="status"
+      :error="usage.data.value ? undefined : usage.error.value"
+      :empty-text="t('task.usage.none')"
+      :count="1"
+      @retry="usage.refetch()"
     >
-      <UiAlertDescription>
-        <p>{{ t(describeFailure(usage.error.value).messageKey) }}</p>
-        <UiButton variant="outline" size="sm" class="mt-3" @click="usage.refetch()">{{
-          t('states.error.retry')
-        }}</UiButton>
-      </UiAlertDescription>
-    </UiAlert>
-    <p v-else-if="rows.length === 0" class="text-sm text-muted-foreground">{{ t('task.usage.none') }}</p>
-    <UiTable v-else>
-      <UiTableCaption>{{ t('task.usage.caption') }}</UiTableCaption>
-      <UiTableHeader>
-        <UiTableRow>
-          <UiTableHead>{{ t('task.usage.column.step') }}</UiTableHead>
-          <UiTableHead class="text-right">{{ t('task.usage.column.runs') }}</UiTableHead>
-          <UiTableHead class="text-right">{{ t('task.usage.column.runTime') }}</UiTableHead>
-          <UiTableHead>{{ t('task.usage.column.tokens') }}</UiTableHead>
-          <UiTableHead class="text-right">{{ t('task.usage.column.cost') }}</UiTableHead>
-        </UiTableRow>
-      </UiTableHeader>
-      <UiTableBody>
-        <UiTableRow v-for="step in rows" :key="step.step_key">
-          <UiTableCell>{{ step.step_name }}</UiTableCell>
-          <UiTableCell class="text-right tabular-nums">{{ format.number(step.sums.runs) }}</UiTableCell>
-          <UiTableCell class="text-right tabular-nums">{{
-            format.duration(step.sums.run_seconds)
-          }}</UiTableCell>
-          <UiTableCell class="tabular-nums">{{ tokens(step.sums) }}</UiTableCell>
-          <UiTableCell class="text-right tabular-nums">{{ cost(step.sums) }}</UiTableCell>
-        </UiTableRow>
-      </UiTableBody>
-      <UiTableFooter v-if="total">
-        <UiTableRow>
-          <UiTableCell class="font-semibold">{{ t('usage.totals') }}</UiTableCell>
-          <UiTableCell class="text-right tabular-nums">{{ format.number(total.runs) }}</UiTableCell>
-          <UiTableCell class="text-right tabular-nums">{{ format.duration(total.run_seconds) }}</UiTableCell>
-          <UiTableCell class="tabular-nums">{{ tokens(total) }}</UiTableCell>
-          <UiTableCell class="text-right tabular-nums">{{ cost(total) }}</UiTableCell>
-        </UiTableRow>
-      </UiTableFooter>
-    </UiTable>
+      <UiTable>
+        <UiTableCaption>{{ t('task.usage.caption') }}</UiTableCaption>
+        <UiTableHeader>
+          <UiTableRow>
+            <UiTableHead>{{ t('task.usage.column.step') }}</UiTableHead>
+            <UiTableHead class="text-right">{{ t('task.usage.column.runs') }}</UiTableHead>
+            <UiTableHead class="text-right">{{ t('task.usage.column.runTime') }}</UiTableHead>
+            <UiTableHead>{{ t('task.usage.column.tokens') }}</UiTableHead>
+            <UiTableHead class="text-right">{{ t('task.usage.column.cost') }}</UiTableHead>
+          </UiTableRow>
+        </UiTableHeader>
+        <UiTableBody>
+          <UiTableRow v-for="step in rows" :key="step.step_key">
+            <UiTableCell>{{ step.step_name }}</UiTableCell>
+            <UiTableCell class="text-right tabular-nums">{{ format.number(step.sums.runs) }}</UiTableCell>
+            <UiTableCell class="text-right tabular-nums">{{
+              format.duration(step.sums.run_seconds)
+            }}</UiTableCell>
+            <UiTableCell class="tabular-nums">{{ tokens(step.sums) }}</UiTableCell>
+            <UiTableCell class="text-right tabular-nums">{{ cost(step.sums) }}</UiTableCell>
+          </UiTableRow>
+        </UiTableBody>
+        <UiTableFooter v-if="total">
+          <UiTableRow>
+            <UiTableCell class="font-semibold">{{ t('usage.totals') }}</UiTableCell>
+            <UiTableCell class="text-right tabular-nums">{{ format.number(total.runs) }}</UiTableCell>
+            <UiTableCell class="text-right tabular-nums">{{
+              format.duration(total.run_seconds)
+            }}</UiTableCell>
+            <UiTableCell class="tabular-nums">{{ tokens(total) }}</UiTableCell>
+            <UiTableCell class="text-right tabular-nums">{{ cost(total) }}</UiTableCell>
+          </UiTableRow>
+        </UiTableFooter>
+      </UiTable>
+    </ViewState>
   </section>
 </template>

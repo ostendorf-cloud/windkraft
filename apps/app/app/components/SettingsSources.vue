@@ -10,6 +10,8 @@ const notify = useNotify()
 const mutations = useAdminMutations()
 const sources = useSourceListQuery()
 const projects = useProjectListQuery(false)
+const status = useViewState(sources.query, () => (sources.query.data.value ? 1 : 0))
+const noKinds = computed(() => sources.availableKinds.value.length === 0)
 
 const dialogOpen = ref(false)
 const editing = ref<Schemas['Source'] | undefined>(undefined)
@@ -79,80 +81,72 @@ async function remove() {
       <UiCardDescription>{{ t('source.text') }}</UiCardDescription>
     </UiCardHeader>
     <UiCardContent class="flex flex-col gap-4">
-      <div v-if="sources.query.status.value === 'pending'" role="status" class="flex flex-col gap-2">
-        <span class="sr-only">{{ t('states.loading') }}</span>
-        <UiSkeleton class="h-16" />
-      </div>
-      <UiAlert v-else-if="sources.query.status.value === 'error'" variant="destructive" role="alert">
-        <UiAlertDescription>
-          <p>{{ t(describeFailure(sources.query.error.value).messageKey) }}</p>
-          <UiButton variant="outline" size="sm" class="mt-3" @click="sources.query.refetch()">{{
-            t('states.error.retry')
-          }}</UiButton>
-        </UiAlertDescription>
-      </UiAlert>
-      <template v-else>
-        <p v-if="sources.availableKinds.value.length === 0" class="text-sm text-muted-foreground">
-          {{ t('source.noKinds') }}
-        </p>
-        <p v-else-if="sources.items.value.length === 0" class="text-sm text-muted-foreground">
-          {{ t('source.empty') }}
-        </p>
-        <ul v-else :aria-label="t('source.list')" class="flex flex-col divide-y">
-          <li
-            v-for="item in sources.items.value"
-            :key="item.id"
-            class="flex flex-wrap items-center justify-between gap-3 py-3"
-          >
-            <div class="min-w-0">
-              <p class="truncate font-medium">
-                {{ item.name }}
-                <UiBadge v-if="!item.enabled" variant="outline" class="ml-2">{{ t('source.off') }}</UiBadge>
-              </p>
-              <dl class="mt-1 grid grid-cols-[auto_1fr] gap-x-3 text-sm text-muted-foreground">
-                <dt>{{ t(`source.kind.${item.kind}`) }}</dt>
-                <dd class="font-mono break-all">{{ target(item) }}</dd>
-                <dt>{{ t('source.field.project') }}</dt>
-                <dd>{{ projectNames.get(item.project_id) ?? item.project_id }}</dd>
-                <dt>{{ t('source.rule.title') }}</dt>
-                <dd class="break-words">{{ rule(item) }}</dd>
-              </dl>
-            </div>
-            <div class="flex flex-wrap gap-2">
-              <UiButton
-                variant="outline"
-                size="sm"
-                :aria-label="t('source.editLabel', { name: item.name })"
-                @click="openEdit(item)"
-              >
-                {{ t('source.edit.open') }}
-              </UiButton>
-              <UiButton
-                variant="outline"
-                size="sm"
-                :aria-label="t('source.toggleLabel', { name: item.name })"
-                @click="toggle(item)"
-              >
-                {{ item.enabled ? t('source.switchOff') : t('source.switchOn') }}
-              </UiButton>
-              <UiButton
-                variant="outline"
-                size="sm"
-                :aria-label="t('source.removeLabel', { name: item.name })"
-                @click="removing = item"
-              >
-                {{ t('source.remove') }}
-              </UiButton>
-            </div>
-          </li>
-        </ul>
+      <ViewState
+        :status="status"
+        :error="sources.query.error.value"
+        shape="rows"
+        @retry="sources.query.refetch()"
+      >
+        <ViewState
+          :status="noKinds || sources.items.value.length === 0 ? 'empty' : 'content'"
+          :empty-text="t(noKinds ? 'source.noKinds' : 'source.empty')"
+        >
+          <ul :aria-label="t('source.list')" class="flex flex-col divide-y">
+            <li
+              v-for="item in sources.items.value"
+              :key="item.id"
+              class="flex flex-wrap items-center justify-between gap-3 py-3"
+            >
+              <div class="min-w-0">
+                <p class="truncate font-medium">
+                  {{ item.name }}
+                  <UiBadge v-if="!item.enabled" variant="outline" class="ml-2">{{ t('source.off') }}</UiBadge>
+                </p>
+                <dl class="mt-1 grid grid-cols-[auto_1fr] gap-x-3 text-sm text-muted-foreground">
+                  <dt>{{ t(`source.kind.${item.kind}`) }}</dt>
+                  <dd class="font-mono break-all">{{ target(item) }}</dd>
+                  <dt>{{ t('source.field.project') }}</dt>
+                  <dd>{{ projectNames.get(item.project_id) ?? item.project_id }}</dd>
+                  <dt>{{ t('source.rule.title') }}</dt>
+                  <dd class="break-words">{{ rule(item) }}</dd>
+                </dl>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                <UiButton
+                  variant="outline"
+                  size="sm"
+                  :aria-label="t('source.editLabel', { name: item.name })"
+                  @click="openEdit(item)"
+                >
+                  {{ t('source.edit.open') }}
+                </UiButton>
+                <UiButton
+                  variant="outline"
+                  size="sm"
+                  :aria-label="t('source.toggleLabel', { name: item.name })"
+                  @click="toggle(item)"
+                >
+                  {{ item.enabled ? t('source.switchOff') : t('source.switchOn') }}
+                </UiButton>
+                <UiButton
+                  variant="outline"
+                  size="sm"
+                  :aria-label="t('source.removeLabel', { name: item.name })"
+                  @click="removing = item"
+                >
+                  {{ t('source.remove') }}
+                </UiButton>
+              </div>
+            </li>
+          </ul>
+        </ViewState>
         <div v-if="sources.availableKinds.value.length > 0">
           <UiButton @click="openCreate">
             <Plus />
             {{ t('source.new') }}
           </UiButton>
         </div>
-      </template>
+      </ViewState>
     </UiCardContent>
     <SourceDialog v-model:open="dialogOpen" :source="editing" :kinds="sources.availableKinds.value" />
     <ConfirmDialog
