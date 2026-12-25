@@ -24,8 +24,14 @@ func (h *Handlers) GetScheduler(ctx context.Context, _ gen.GetSchedulerRequestOb
 // UpdateScheduler pauses or resumes the scheduler.
 func (h *Handlers) UpdateScheduler(ctx context.Context, req gen.UpdateSchedulerRequestObject) (gen.UpdateSchedulerResponseObject, error) {
 	err := h.svc.Do(ctx, func(tx *engine.Tx) error {
-		if err := tx.Queries().SetSchedulerPaused(ctx, req.Body.Paused); err != nil {
+		changed, err := tx.Queries().SetSchedulerPaused(ctx, req.Body.Paused)
+		if err != nil {
 			return fmt.Errorf("store the pause: %w", err)
+		}
+		if changed > 0 && !req.Body.Paused {
+			if err := tx.Queries().RestartUnsentChecks(ctx); err != nil {
+				return fmt.Errorf("restart the time of the unsent checks: %w", err)
+			}
 		}
 		if !req.Body.Paused {
 			// Resuming clears the pauses that ended, and only those: a person

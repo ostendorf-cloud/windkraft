@@ -68,13 +68,14 @@ WHERE state = 'starting' AND created_at < now() - make_interval(secs => @timeout
 LIMIT @page_size::int;
 
 -- The time a check waited for the API limit of GitHub extends its deadline.
--- A check that was not sent waits while its runner is paused, and its time
--- starts again at the resume.
+-- A check that was not sent waits while its runner or the scheduler is paused, and
+-- its time starts again at the resume.
 -- name: ListOverdueChecks :many
 SELECT c.id FROM checks c
 JOIN runners r ON r.id = c.runner_id
-WHERE c.state = 'pending' AND (c.sent_at IS NOT NULL OR r.enabled OR r.deleted_at IS NOT NULL)
-  AND greatest(c.created_at, r.resumed_at) + make_interval(secs => c.timeout_seconds) + make_interval(secs => c.limit_waited_seconds) + make_interval(secs => @margin_seconds::int) < now()
+WHERE c.state = 'pending' AND (c.sent_at IS NOT NULL
+    OR ((r.enabled OR r.deleted_at IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM settings WHERE scheduler_paused)))
+  AND greatest(c.created_at, r.resumed_at, c.scheduler_resumed_at) + make_interval(secs => c.timeout_seconds) + make_interval(secs => c.limit_waited_seconds) + make_interval(secs => @margin_seconds::int) < now()
 LIMIT @page_size::int;
 
 -- name: EndSessionOfRunIfUnstarted :exec
@@ -117,6 +118,10 @@ WHERE c.state = 'pending' AND c.runner_id = @runner_id
   AND c.sent_at IS NOT NULL
 ORDER BY c.id;
 
+-- The timeout of the checks a pause of the scheduler held back starts at the resume.
+-- name: RestartUnsentChecks :exec
+UPDATE checks SET scheduler_resumed_at = now(), updated_at = now() WHERE state = 'pending' AND sent_at IS NULL;
+
 -- name: MarkCheckSent :exec
 UPDATE checks SET sent_at = now(), updated_at = now() WHERE id = @id AND state = 'pending';
 
@@ -138,8 +143,9 @@ UPDATE checks c
 SET state = 'finished', outcome = 'timeout', detail = @detail, finished_at = now(), updated_at = now()
 FROM runners r
 WHERE c.id = @id AND r.id = c.runner_id
-  AND c.state = 'pending' AND (c.sent_at IS NOT NULL OR r.enabled OR r.deleted_at IS NOT NULL)
-  AND greatest(c.created_at, r.resumed_at) + make_interval(secs => c.timeout_seconds) + make_interval(secs => c.limit_waited_seconds) + make_interval(secs => @margin_seconds::int) < now();
+  AND c.state = 'pending' AND (c.sent_at IS NOT NULL
+    OR ((r.enabled OR r.deleted_at IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM settings WHERE scheduler_paused)))
+  AND greatest(c.created_at, r.resumed_at, c.scheduler_resumed_at) + make_interval(secs => c.timeout_seconds) + make_interval(secs => c.limit_waited_seconds) + make_interval(secs => @margin_seconds::int) < now();
 
 -- name: GetAliveSession :one
 SELECT id, task_id, step_key, step_name, runner_id, account, login, agent_type, model, thinking, ended, agent_session_id

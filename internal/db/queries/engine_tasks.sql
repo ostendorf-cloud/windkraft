@@ -504,8 +504,9 @@ FROM numbered
 WHERE place <= 50
 ORDER BY state, column_step, place;
 
--- name: SetSchedulerPaused :exec
-UPDATE settings SET scheduler_paused = @paused, updated_at = now() WHERE singleton;
+-- No row changes when the scheduler already is in that state.
+-- name: SetSchedulerPaused :execrows
+UPDATE settings SET scheduler_paused = @paused, updated_at = now() WHERE singleton AND scheduler_paused <> @paused;
 
 -- name: ListRunnerSlots :many
 SELECT r.id, c.account, c.login, r.enabled, c.agent_type, c.slots, c.sign_in_state, c.sign_in_kind

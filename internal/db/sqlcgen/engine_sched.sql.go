@@ -941,8 +941,9 @@ func (q *Queries) ListNotReadyRunnersOfTask(ctx context.Context, taskID uuid.UUI
 const listOverdueChecks = `-- name: ListOverdueChecks :many
 SELECT c.id FROM checks c
 JOIN runners r ON r.id = c.runner_id
-WHERE c.state = 'pending' AND (c.sent_at IS NOT NULL OR r.enabled OR r.deleted_at IS NOT NULL)
-  AND greatest(c.created_at, r.resumed_at) + make_interval(secs => c.timeout_seconds) + make_interval(secs => c.limit_waited_seconds) + make_interval(secs => $1::int) < now()
+WHERE c.state = 'pending' AND (c.sent_at IS NOT NULL
+    OR ((r.enabled OR r.deleted_at IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM settings WHERE scheduler_paused)))
+  AND greatest(c.created_at, r.resumed_at, c.scheduler_resumed_at) + make_interval(secs => c.timeout_seconds) + make_interval(secs => c.limit_waited_seconds) + make_interval(secs => $1::int) < now()
 LIMIT $2::int
 `
 
@@ -952,8 +953,8 @@ type ListOverdueChecksParams struct {
 }
 
 // The time a check waited for the API limit of GitHub extends its deadline.
-// A check that was not sent waits while its runner is paused, and its time
-// starts again at the resume.
+// A check that was not sent waits while its runner or the scheduler is paused, and
+// its time starts again at the resume.
 func (q *Queries) ListOverdueChecks(ctx context.Context, arg ListOverdueChecksParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, listOverdueChecks, arg.MarginSeconds, arg.PageSize)
 	if err != nil {
@@ -1529,6 +1530,16 @@ func (q *Queries) NextAttempt(ctx context.Context, sessionID uuid.UUID) (NextAtt
 	return i, err
 }
 
+const restartUnsentChecks = `-- name: RestartUnsentChecks :exec
+UPDATE checks SET scheduler_resumed_at = now(), updated_at = now() WHERE state = 'pending' AND sent_at IS NULL
+`
+
+// The timeout of the checks a pause of the scheduler held back starts at the resume.
+func (q *Queries) RestartUnsentChecks(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, restartUnsentChecks)
+	return err
+}
+
 const secretCommentExists = `-- name: SecretCommentExists :one
 SELECT EXISTS (
     SELECT 1 FROM comments WHERE run_id = $1 AND code = 'secret_caught' AND body = $2
@@ -1631,8 +1642,9 @@ UPDATE checks c
 SET state = 'finished', outcome = 'timeout', detail = $1, finished_at = now(), updated_at = now()
 FROM runners r
 WHERE c.id = $2 AND r.id = c.runner_id
-  AND c.state = 'pending' AND (c.sent_at IS NOT NULL OR r.enabled OR r.deleted_at IS NOT NULL)
-  AND greatest(c.created_at, r.resumed_at) + make_interval(secs => c.timeout_seconds) + make_interval(secs => c.limit_waited_seconds) + make_interval(secs => $3::int) < now()
+  AND c.state = 'pending' AND (c.sent_at IS NOT NULL
+    OR ((r.enabled OR r.deleted_at IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM settings WHERE scheduler_paused)))
+  AND greatest(c.created_at, r.resumed_at, c.scheduler_resumed_at) + make_interval(secs => c.timeout_seconds) + make_interval(secs => c.limit_waited_seconds) + make_interval(secs => $3::int) < now()
 `
 
 type TimeOutCheckParams struct {
