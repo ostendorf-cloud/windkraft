@@ -27,23 +27,32 @@ func mergeOnFakeClock(t *testing.T, s script, c *checks.Checker, timeout time.Du
 // returns the result and the arguments of every call of gh.
 func runOnFakeClock(t *testing.T, s script, c *checks.Checker, action gen.CheckAction, timeout time.Duration) (res checks.Result, calls [][]string) {
 	t.Helper()
-	s = testutil.WithGHDefaults(s)
-	// A real program would run outside of the bubble, so Exec answers here.
+	exec := scriptExec(t, s)
 	c.Exec = func(ctx context.Context, name string, args ...string) (checks.Output, error) {
 		if name == "gh" {
 			calls = append(calls, args)
 		}
-		answer, err := answer(&s, name, args)
-		if err != nil {
-			t.Error(err)
-			answer = step{Exit: 98}
-		}
-		return checks.Output{Stdout: answer.Stdout, Stderr: answer.Stderr, ExitCode: answer.Exit}, ctx.Err()
+		return exec(ctx, name, args...)
 	}
 	synctest.Test(t, func(t *testing.T) {
 		res = run(t, c, action, timeout)
 	})
 	return res, calls
+}
+
+// scriptExec answers like the fake gh program, with the defaults of fakeGH. A
+// real program would run outside of a synctest bubble.
+func scriptExec(t *testing.T, s script) checks.Exec {
+	t.Helper()
+	s = testutil.WithGHDefaults(s)
+	return func(ctx context.Context, name string, args ...string) (checks.Output, error) {
+		next, err := answer(&s, name, args)
+		if err != nil {
+			t.Error(err)
+			next = step{Exit: 98}
+		}
+		return checks.Output{Stdout: next.Stdout, Stderr: next.Stderr, ExitCode: next.Exit}, ctx.Err()
+	}
 }
 
 // answer answers git with the identity testutil.FakeGH sets, and gh from the script.

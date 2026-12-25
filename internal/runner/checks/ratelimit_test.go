@@ -183,17 +183,21 @@ func TestTextOfThePullRequestIsNoLimit(t *testing.T) {
 }
 
 func TestLimitWaitDoesNotUseUpTheGracePeriod(t *testing.T) {
-	none := step{Stdout: "[]"}
-	limitGH(t, limitScript{
-		script:    script{View: []step{view("OPEN", "a", "")}, Checks: []step{none, limitReached, none, none, list("ci", "pass")}},
-		RateLimit: usedUp(),
+	// On the clock of the bubble only the waits take time, however slow the host is.
+	synctest.Test(t, func(t *testing.T) {
+		none, wait := step{Stdout: "[]"}, 1500*time.Millisecond
+		c := limitChecker()
+		c.Opts.NoChecksGrace, c.Opts.LimitMinWait = time.Second, wait
+		c.Exec = scriptExec(t, script{
+			View:      []step{view("OPEN", "a", "")},
+			Checks:    []step{none, limitReached, none, none, list("ci", "pass")},
+			RateLimit: usedUp(),
+		})
+		res, waits := limited(t, c, checks.Request{Confirm: confirmYes, Action: gen.WaitForCi})
+		if res.Outcome != wire.OutcomeOK || !slices.Equal(waits, []time.Duration{wait}) {
+			t.Fatalf("got %+v, waits %s", res, waits)
+		}
 	})
-	c := limitChecker()
-	c.Opts.NoChecksGrace, c.Opts.LimitMinWait = time.Second, 1500*time.Millisecond
-	res, waits := limited(t, c, checks.Request{Confirm: confirmYes, Action: gen.WaitForCi})
-	if res.Outcome != wire.OutcomeOK || len(waits) != 1 {
-		t.Fatalf("got %+v, waits %s", res, waits)
-	}
 }
 
 func TestLimitPastTheMaximumEndsWithTheTimeout(t *testing.T) {
@@ -201,20 +205,13 @@ func TestLimitPastTheMaximumEndsWithTheTimeout(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		started := time.Now()
 		timeout, most := 500*time.Millisecond, 100*time.Millisecond
-		s := script{View: []step{view("OPEN", "a", "")}, Checks: []step{limitReached}}
-		s = testutil.WithGHDefaults(s)
 		c := limitChecker()
 		c.Opts.LimitMaxWait = most
-		c.Exec = func(ctx context.Context, name string, args ...string) (checks.Output, error) {
-			next, err := rateFails, error(nil)
-			if !slices.Equal(args, []string{"api", "rate_limit"}) {
-				next, err = answer(&s, name, args)
-			}
-			if err != nil {
-				t.Error(err)
-			}
-			return checks.Output{Stdout: next.Stdout, Stderr: next.Stderr, ExitCode: next.Exit}, ctx.Err()
-		}
+		c.Exec = scriptExec(t, script{
+			View:      []step{view("OPEN", "a", "")},
+			Checks:    []step{limitReached},
+			RateLimit: []step{rateFails},
+		})
 		res, _ := limited(t, c, checks.Request{Confirm: confirmYes, Action: gen.WaitForCi, Timeout: timeout})
 		want := "no result after 500ms, not counting 100ms of waiting for the API limit of GitHub"
 		if res.Outcome != wire.OutcomeTimeout || res.Detail != want {
