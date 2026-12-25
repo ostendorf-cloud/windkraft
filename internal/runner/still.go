@@ -159,11 +159,14 @@ func (w *stillWatch) look(now time.Time, s stillSample) {
 }
 
 // stillLines are the commands as a message or a reason names them: at most three, without control
-// characters, so no command ends a paste, with secrets replaced before the cut.
+// characters, so no command ends a paste, with secrets replaced before the cut. Secrets are looked
+// for in the raw line, where one with a line break still matches, and again in the cleaned one,
+// where a removed control character can have put one together.
 func stillLines(run *run, commands []agent.OpenCommand) []string {
 	var out []string
 	for _, c := range commands[:min(len(commands), stillNamed)] {
-		line := strings.Map(func(r rune) rune {
+		line := run.redact(wire.PlaceError, c.Line)
+		line = strings.Map(func(r rune) rune {
 			switch {
 			case r == '\n' || r == '\t':
 				return ' '
@@ -171,7 +174,7 @@ func stillLines(run *run, commands []agent.OpenCommand) []string {
 				return -1
 			}
 			return r
-		}, strings.ToValidUTF8(c.Line, ""))
+		}, strings.ToValidUTF8(line, ""))
 		line = run.redact(wire.PlaceError, line)
 		if runes := []rune(line); len(runes) > stillLine {
 			line = string(runes[:stillLine]) + "…"

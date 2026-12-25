@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/secrets"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 )
 
@@ -158,5 +159,26 @@ func TestAgentEnvReplacesTheEnvironmentFileOfTheHost(t *testing.T) {
 	}
 	if len(found) != 1 || found[0] != "CLAUDE_ENV_FILE=/tmp/windkraft/env" {
 		t.Fatalf("got %q", found)
+	}
+}
+
+// A command is cleaned for a message and a reason. A secret is replaced as it stands in the raw
+// line, and also when only the cleaning puts it together.
+func TestASecretInANamedCommandIsReplaced(t *testing.T) {
+	t.Parallel()
+	const lines, word = "first-line-of-value\nsecond-line-of-value", "a-value-of-one-line"
+	u := &run{id: uuid.New()}
+	u.useSecrets(secrets.NewSet([]secrets.Known{
+		{Value: lines, Source: secrets.Variable, Name: "KEY"},
+		{Value: word, Source: secrets.Variable, Name: "TOKEN"},
+	}))
+	for name, tc := range map[string]struct{ line, want string }{
+		"with a line break":            {"cat <<E\n" + lines + "\nE", "`cat <<E [secret removed: KEY] E`"},
+		"split by a control character": {"echo a-value-of\x07-one-line", "`echo [secret removed: TOKEN]`"},
+	} {
+		got := stillLines(u, []agent.OpenCommand{{ID: "c", Line: tc.line}})
+		if len(got) != 1 || got[0] != tc.want {
+			t.Errorf("%s: got %q, want %q", name, got, tc.want)
+		}
 	}
 }

@@ -168,8 +168,8 @@ type statInfo struct {
 }
 
 // readStat reads the name, the state, the processor time and the start time of a process. They are
-// the fields 14 to 17 (utime, stime, cutime, cstime) and 22 of stat, counted after the last ")" because the name in the first fields can hold spaces
-// and brackets.
+// the fields 14 to 17 (utime, stime, cutime, cstime) and 22 of stat, counted after the last ")"
+// because the name in the first fields can hold spaces and brackets.
 func readStat(dir string) (statInfo, bool) {
 	data, err := os.ReadFile(filepath.Join(dir, "stat")) //nolint:gosec // /proc of a process id
 	if err != nil {
