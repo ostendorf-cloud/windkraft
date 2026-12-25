@@ -288,6 +288,16 @@ func TestDefaultWorkflowOfAPerson(t *testing.T) {
 		t.Errorf("implement session = %+v", implement)
 	}
 
+	// The runner read the changed lines of the merge, and the usage report has
+	// them. The fake agent reports no tokens, so the runs get some here.
+	if _, err := w.pool.Exec(t.Context(), "UPDATE runs SET usage_input_tokens = 150 WHERE ended_at IS NOT NULL"); err != nil {
+		t.Fatal(err)
+	}
+	changes := get[gen.UsageReport](w, "/usage").MergedChanges
+	if changes.Tasks != 1 || changes.LinesAdded != 12 || changes.LinesRemoved != 3 || changes.Tokens == 0 {
+		t.Errorf("merged changes = %+v", changes)
+	}
+
 	// Comments of every kind a happy run makes.
 	k := kinds(w.comments(task.Id))
 	for _, want := range []string{"comment", "result", "response"} {
