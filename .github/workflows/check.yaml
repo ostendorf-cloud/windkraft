@@ -449,6 +449,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The history, for the test that applies the migrations in the order of the merges.
+          fetch-depth: 0
           persist-credentials: false
       # Only a push to main writes the Go cache, see CONTRIBUTING.md.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
