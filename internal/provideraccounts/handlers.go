@@ -481,8 +481,11 @@ func rename(ctx context.Context, q *sqlcgen.Queries, from, to string) error {
 	return nil
 }
 
-// DeleteProviderAccount removes an account that no runner capacity uses.
+// DeleteProviderAccount removes an account that no workflow and no setting names. An account on a runner
+// is only removed with detach, which takes it off every runner in the same transaction.
 func (h *Handlers) DeleteProviderAccount(ctx context.Context, req gen.DeleteProviderAccountRequestObject) (gen.DeleteProviderAccountResponseObject, error) {
+	detach := req.Params.Detach != nil && *req.Params.Detach
+	var runners []uuid.UUID
 	err := db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
 		if err := q.LockProviderAccounts(ctx); err != nil {
 			return fmt.Errorf("lock provider accounts: %w", err)
@@ -493,12 +496,14 @@ func (h *Handlers) DeleteProviderAccount(ctx context.Context, req gen.DeleteProv
 			}
 			return fmt.Errorf("get provider account: %w", err)
 		}
-		n, err := q.CountCapacitiesOfAccount(ctx, req.Name)
-		if err != nil {
-			return fmt.Errorf("count capacities: %w", err)
-		}
-		if n > 0 {
-			return problem.InvalidState(fmt.Sprintf("The account %s is on a runner and cannot be removed. Take it off the runners first", req.Name))
+		if !detach {
+			n, err := q.CountCapacitiesOfAccount(ctx, req.Name)
+			if err != nil {
+				return fmt.Errorf("count capacities: %w", err)
+			}
+			if n > 0 {
+				return problem.InvalidState(fmt.Sprintf("The account %s is on a runner and cannot be removed. Take it off the runners first", req.Name))
+			}
 		}
 		workflows, err := q.ListWorkflowsNamingAccount(ctx, req.Name)
 		if err != nil {
@@ -511,6 +516,11 @@ func (h *Handlers) DeleteProviderAccount(ctx context.Context, req gen.DeleteProv
 		if len(workflows)+len(settings) > 0 {
 			return problem.Conflict(fmt.Sprintf("The account %s is named by %s. Choose another account there first", req.Name, strings.Join(append(settingNames(settings), workflowNames(workflows)...), ", ")))
 		}
+		if detach {
+			if runners, err = q.DeleteCapacitiesOfAccount(ctx, req.Name); err != nil {
+				return fmt.Errorf("delete capacities: %w", err)
+			}
+		}
 		if err := q.DeleteProviderAccount(ctx, req.Name); err != nil {
 			return fmt.Errorf("delete provider account: %w", err)
 		}
@@ -518,6 +528,9 @@ func (h *Handlers) DeleteProviderAccount(ctx context.Context, req gen.DeleteProv
 	})
 	if err != nil {
 		return nil, err
+	}
+	for _, id := range runners {
+		h.changed(ctx, id)
 	}
 	h.bus.Publish(events.Event{Kind: events.KindRunner})
 	return gen.DeleteProviderAccount204Response{}, nil

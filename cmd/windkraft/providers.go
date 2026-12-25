@@ -258,17 +258,19 @@ func (a *app) providersEdit() *cobra.Command {
 }
 
 func (a *app) providersRemove() *cobra.Command {
-	return &cobra.Command{
+	var detach bool
+	cmd := &cobra.Command{
 		Use:   "remove <name>",
 		Short: "Remove an account",
-		Long:  "Removes an account. The server refuses it while a runner uses it: detach it first.",
-		Args:  cobra.ExactArgs(1),
+		Long: "Removes an account. The server refuses the removal while a runner uses the account, unless --detach is given, " +
+			"and always while a workflow or a setting names it. Nothing changes then.",
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := a.client()
 			if err != nil {
 				return err
 			}
-			if err := c.DeleteProviderAccount(cmd.Context(), args[0]); err != nil {
+			if err := c.DeleteProviderAccount(cmd.Context(), args[0], detach); err != nil {
 				return err
 			}
 			if a.output == "json" {
@@ -278,6 +280,8 @@ func (a *app) providersRemove() *cobra.Command {
 			return nil
 		},
 	}
+	cmd.Flags().BoolVar(&detach, "detach", false, "take the account off every runner in the same step")
+	return cmd
 }
 
 func (a *app) providersAttach() *cobra.Command {

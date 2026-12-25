@@ -195,8 +195,11 @@ func TestProvidersEditRenames(t *testing.T) {
 func TestProvidersRemoveAttachDetach(t *testing.T) {
 	t.Parallel()
 	f, srv := providersFake(t)
-	if r := run(t, envFor(srv), "", "providers", "remove", "simon-max"); r.code != 0 || f.last().Method != http.MethodDelete || f.last().URL.Path != "/v1/provider-accounts/simon-max" {
-		t.Errorf("remove = %d %q, last %s", r.code, r.errOut, f.last().URL.Path)
+	if r := run(t, envFor(srv), "", "providers", "remove", "simon-max"); r.code != 0 || f.last().Method != http.MethodDelete || f.last().URL.Path != "/v1/provider-accounts/simon-max" || f.last().URL.RawQuery != "" {
+		t.Errorf("remove = %d %q, last %s", r.code, r.errOut, f.last().URL)
+	}
+	if r := run(t, envFor(srv), "", "providers", "remove", "simon-max", "--detach"); r.code != 0 || f.last().URL.Path != "/v1/provider-accounts/simon-max" || f.last().URL.RawQuery != "detach=true" {
+		t.Errorf("remove --detach = %d %q, last %s", r.code, r.errOut, f.last().URL)
 	}
 	if r := run(t, envFor(srv), "", "providers", "attach", "simon-max", "laptop", "--replace"); r.code != 0 || f.last().URL.RawQuery != "replace=true" {
 		t.Errorf("attach = %d %q, query %q", r.code, r.errOut, f.last().URL.RawQuery)

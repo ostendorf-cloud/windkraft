@@ -10162,6 +10162,12 @@ type ListReleasesParams struct {
 	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
+// DeleteProviderAccountParams defines parameters for DeleteProviderAccount.
+type DeleteProviderAccountParams struct {
+	// Detach Take the account off every runner in the same step.
+	Detach *bool `form:"detach,omitempty" json:"detach,omitempty"`
+}
+
 // AttachProviderAccountParams defines parameters for AttachProviderAccount.
 type AttachProviderAccountParams struct {
 	// Replace Replace the account that uses the default login of the program. When no account uses it, replace the only account of the program on the runner.
@@ -11103,7 +11109,7 @@ type ServerInterface interface {
 	CreateProviderAccount(w http.ResponseWriter, r *http.Request)
 	// DeleteProviderAccount Remove a provider account
 	// (DELETE /provider-accounts/{name})
-	DeleteProviderAccount(w http.ResponseWriter, r *http.Request, name ProviderAccountName)
+	DeleteProviderAccount(w http.ResponseWriter, r *http.Request, name ProviderAccountName, params DeleteProviderAccountParams)
 	// UpdateProviderAccount Change a provider account
 	// (PATCH /provider-accounts/{name})
 	UpdateProviderAccount(w http.ResponseWriter, r *http.Request, name ProviderAccountName)
@@ -14205,8 +14211,24 @@ func (siw *ServerInterfaceWrapper) DeleteProviderAccount(w http.ResponseWriter, 
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteProviderAccountParams
+
+	// ------------- Optional query parameter "detach" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "detach", r.URL.Query(), &params.Detach, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "detach"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "detach", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.DeleteProviderAccount(w, r, name)
+		siw.Handler.DeleteProviderAccount(w, r, name, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -21499,7 +21521,8 @@ func (response CreateProviderAccountdefaultApplicationProblemPlusJSONResponse) V
 }
 
 type DeleteProviderAccountRequestObject struct {
-	Name ProviderAccountName `json:"name"`
+	Name   ProviderAccountName `json:"name"`
+	Params DeleteProviderAccountParams
 }
 
 type DeleteProviderAccountResponseObject interface {
@@ -28021,10 +28044,11 @@ func (sh *strictHandler) CreateProviderAccount(w http.ResponseWriter, r *http.Re
 }
 
 // DeleteProviderAccount operation middleware
-func (sh *strictHandler) DeleteProviderAccount(w http.ResponseWriter, r *http.Request, name ProviderAccountName) {
+func (sh *strictHandler) DeleteProviderAccount(w http.ResponseWriter, r *http.Request, name ProviderAccountName, params DeleteProviderAccountParams) {
 	var request DeleteProviderAccountRequestObject
 
 	request.Name = name
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.DeleteProviderAccount(ctx, request.(DeleteProviderAccountRequestObject))
