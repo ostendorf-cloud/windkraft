@@ -58,6 +58,7 @@ export const fieldErrorCodes = listOf<Schemas['FieldErrorCode']>({
   unknown_task: true,
   task_canceled: true,
   dependency_cycle: true,
+  step_cycle: true,
 })
 
 export const agentTypes = listOf<Schemas['AgentType']>({

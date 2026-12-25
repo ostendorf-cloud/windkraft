@@ -96,6 +96,27 @@ func TestATaskWithoutARunnerEntersACheckStep(t *testing.T) {
 	backlog := task("backlog", "ci", "")
 	backlog.DeferredState, backlog.DeferredStepStatus = sp("active"), sp("checking")
 
+	started := task("new", "", "")
+	started.EntryStepKey = sp("ci")
+	changed := task("active", "ci", "waiting")
+
+	// The task waits on a queue step for a dependency when it loses its runner.
+	gated := []gen.Step{queue("hold", "ci"), check("ci", gen.WaitForCi, o("ok", "done"), o("failed", "done"))}
+	runner := uuid.New()
+	held := task("active", "hold", "waiting")
+	held.RunnerID, held.Dependencies = &runner, []engine.Dependency{{Number: 3}}
+	lost := cmd(engine.CmdRunnerDeleted)
+	lost.RunnerID, lost.ReadAccess = &runner, true
+	released := decide(t, held, gated, lost).Task
+	released.Dependencies, released.PullRequestURL = nil, url
+	leave := cmd(engine.CmdOutcome)
+	leave.Outcome = "go"
+	ch := decide(t, released, gated, leave)
+	at(t, ch, "ci", "checking")
+	if ch.Effects.OpenCheck != nil {
+		t.Errorf("the queue opened a check without a runner: %+v", ch.Effects)
+	}
+
 	for name, tc := range map[string]struct {
 		task engine.Task
 		cmd  engine.Command
@@ -104,6 +125,8 @@ func TestATaskWithoutARunnerEntersACheckStep(t *testing.T) {
 		"retry":      {retry, cmd(engine.CmdRetry)},
 		"move":       {move, moveTo},
 		"activation": {backlog, cmd(engine.CmdActivate)},
+		"start":      {started, cmd(engine.CmdStart)},
+		"workflow":   {changed, cmd(engine.CmdWorkflowChanged)},
 	} {
 		tc.task.PullRequestURL = url
 		got := decide(t, tc.task, steps, tc.cmd)

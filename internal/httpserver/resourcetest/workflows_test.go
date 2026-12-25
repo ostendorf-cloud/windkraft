@@ -82,6 +82,34 @@ func TestWorkflowValidationThroughTheAPI(t *testing.T) {
 	})
 }
 
+func TestWorkflowWithACircleIsRefused(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	w := e.workflow("flow", "plan")
+	steps := []map[string]any{
+		{"key": "a", "name": "A", "type": "queue", "outcomes": []map[string]any{{"key": "go", "to": "b"}}},
+		{"key": "b", "name": "B", "type": "queue", "outcomes": []map[string]any{{"key": "go", "to": "a"}}},
+	}
+	yaml := "name: x\nsteps:\n" +
+		"  - {key: a, name: A, type: queue, outcomes: [{key: go, to: b}]}\n" +
+		"  - {key: b, name: B, type: queue, outcomes: [{key: go, to: a}]}\n"
+
+	for name, rec := range map[string]func() *httptest.ResponseRecorder{
+		"create": func() *httptest.ResponseRecorder {
+			return e.do(http.MethodPost, "/workflows", map[string]any{"name": "w", "steps": steps})
+		},
+		"replace": func() *httptest.ResponseRecorder {
+			return e.do(http.MethodPut, "/workflows/"+w.Id.String(), map[string]any{"name": "flow", "version": w.Version, "steps": steps})
+		},
+		"import": func() *httptest.ResponseRecorder { return e.do(http.MethodPost, "/workflows/import", yaml) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := expectProblem(t, rec(), http.StatusBadRequest, gen.ValidationFailed)
+			expectField(t, p, "steps[0].outcomes[0].to", gen.StepCycle)
+		})
+	}
+}
+
 func TestWorkflowReplaceConflict(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)

@@ -486,9 +486,9 @@ type decision struct {
 	steps []gen.Step
 	c     Command
 	fx    Effects
-	// unboundCheck lets a check step be entered without a runner: the
-	// scheduler binds one and opens the check.
-	unboundCheck bool
+	// entered counts the steps the command entered. It ends a circle of steps
+	// in which none waits.
+	entered int
 }
 
 func (d *decision) run() error {
@@ -786,27 +786,7 @@ func skipsAsPerson(createdBy string) bool {
 // done (also past the last step) and -2 for canceled. ok is false for a step
 // key the workflow lacks.
 func EffectiveNext(steps []gen.Step, idx int, to, createdBy string) (int, bool) {
-	next := 0
-	switch to {
-	case "next":
-		next = idx + 1
-	case "done":
-		return -1, true
-	case "canceled":
-		return -2, true
-	default:
-		next = slices.IndexFunc(steps, func(s gen.Step) bool { return s.Key == to })
-		if next < 0 {
-			return 0, false
-		}
-	}
-	for next < len(steps) && skippedFor(steps[next], createdBy) {
-		next++
-	}
-	if next >= len(steps) {
-		return -1, true
-	}
-	return next, true
+	return workflow.NextStep(steps, idx, to, skipsAsPerson(createdBy))
 }
 
 // enter puts the task on the step at idx. It skips a step that a person's task
@@ -835,6 +815,15 @@ func (d *decision) enterStep(idx int, count, byOutcome bool) {
 		d.t.StepKey = str(s.Key)
 		delete(d.t.Failures, s.Key)
 		delete(d.t.Interruptions, s.Key)
+		// A step that lets the task pass has one way on during a command, so
+		// more entries than steps mean a circle. A kept approval passes too:
+		// count before it.
+		d.entered++
+		if d.entered > len(d.steps) {
+			d.setState(StateActive) // so attention accepts it
+			_ = d.attention(ReasonVisitLimit, "The steps of the workflow lead in a circle in which none waits. The workflow has to change.")
+			return
+		}
 		if byOutcome && d.keepApproval(idx) {
 			return
 		}
@@ -874,8 +863,7 @@ func (d *decision) enterStep(idx int, count, byOutcome bool) {
 			d.follow(idx, to)
 			return
 		case gen.StepTypeHuman:
-			if s.Human != nil && s.Human.Kind == gen.Answers && s.Human.SkipWithoutQuestions != nil &&
-				*s.Human.SkipWithoutQuestions && d.t.QuestionCount == 0 {
+			if workflow.SkipsWithoutQuestions(s) && d.t.QuestionCount == 0 {
 				d.t.StepStatus = nil
 				d.follow(idx, outcomeTo(s, "answered"))
 				return
@@ -948,11 +936,9 @@ func (d *decision) openCheck(s gen.Step) {
 	switch {
 	case d.t.PullRequestURL == nil || *d.t.PullRequestURL == "":
 		_ = d.attention(ReasonCheckError, "The task has no pull request.")
-	case d.t.RunnerID == nil && d.unboundCheck:
+	case d.t.RunnerID == nil:
 		// The scheduler binds a runner and opens the check.
 		d.t.StepStatus = str(StatusChecking)
-	case d.t.RunnerID == nil:
-		_ = d.attention(ReasonCheckError, "The task is bound to no runner.")
 	default:
 		d.openCheckOn(s, *d.t.RunnerID)
 	}
@@ -1034,8 +1020,6 @@ func (d *decision) activate() error {
 	from := d.t.DeferredState
 	status := d.t.DeferredStepStatus
 	d.t.DeferredState, d.t.DeferredStepStatus = nil, nil
-	// The task may have lost its deleted runner in the backlog.
-	d.unboundCheck = true
 	if from == nil {
 		d.setState(StateNew)
 		return nil
@@ -1190,7 +1174,6 @@ func (d *decision) retry() error {
 	}
 	d.leaveStep()
 	d.resetCounters(d.steps[idx].Key)
-	d.unboundCheck = true
 	d.stepNote(d.steps[idx], CodeRetried, d.actor())
 	d.enter(idx, true)
 	return nil
@@ -1214,7 +1197,6 @@ func (d *decision) move() error {
 	}
 	d.leaveStep()
 	d.resetCounters(d.c.StepKey)
-	d.unboundCheck = true
 	d.stepNote(d.steps[idx], CodeMoved, d.actor())
 	d.enter(idx, true)
 	return nil
@@ -1254,8 +1236,6 @@ func (d *decision) rebind() error {
 	// Another person decides here, so the lease rises even when the runner stays.
 	d.t.Lease++
 	d.t.RunnerID = d.c.RunnerID
-	// A check step without a named runner waits for the scheduler to bind one.
-	d.unboundCheck = true
 	d.enter(idx, false)
 	return nil
 }
@@ -1297,7 +1277,6 @@ func (d *decision) startAnyway() error {
 		d.system(CodeStartedAnyway, body)
 	}
 	d.t.Dependencies = nil
-	d.unboundCheck = true
 	if canceled {
 		d.leaveStep()
 		d.resetCounters(d.steps[idx].Key)
@@ -1337,7 +1316,6 @@ func (d *decision) releaseRunner() error {
 		// The open check ends. The scheduler binds a runner and opens it again.
 		d.leaveStep()
 		d.unbindRunner()
-		d.unboundCheck = true
 		d.enter(idx, false)
 	} else {
 		d.unbindRunner()
@@ -1421,8 +1399,6 @@ func (d *decision) respond() error {
 		d.t.Questions = nil
 	}
 	d.leaveStep()
-	// The task may have lost its deleted runner while it waited.
-	d.unboundCheck = true
 	d.follow(idx, to)
 	return nil
 }

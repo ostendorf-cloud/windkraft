@@ -470,6 +470,7 @@ const (
 	ProviderAccountMismatch FieldErrorCode = "provider_account_mismatch"
 	Required                FieldErrorCode = "required"
 	ReservedKey             FieldErrorCode = "reserved_key"
+	StepCycle               FieldErrorCode = "step_cycle"
 	TaskCanceled            FieldErrorCode = "task_canceled"
 	TooLong                 FieldErrorCode = "too_long"
 	TooShort                FieldErrorCode = "too_short"
@@ -518,6 +519,8 @@ func (e FieldErrorCode) Valid() bool {
 	case Required:
 		return true
 	case ReservedKey:
+		return true
+	case StepCycle:
 		return true
 	case TaskCanceled:
 		return true

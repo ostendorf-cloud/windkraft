@@ -125,6 +125,10 @@ info:
       stands before every group. When the next step is no agent step, the task
       leaves at once. A task may enter the workflow at a queue step.
 
+    A queue step and an `answers` step with `skip_without_questions` let a task
+    pass without waiting. A workflow in which only such steps lead in a circle
+    is refused with the field error `step_cycle`.
+
     Every agent step accepts the outcome `blocked` without listing it, and no
     agent step may define an outcome with that key. It is how an agent says
     that it cannot go on and a person must act. The task moves to
@@ -138,7 +142,9 @@ info:
 
     `max_visits` limits how often a task enters a step. One more entry moves the
     task to `needs_attention` with the reason `visit_limit`. `step_key` then
-    names the step that could not be entered.
+    names the step that could not be entered. A move that passes more steps
+    than the workflow has, because they lead in a circle in which none waits,
+    ends the same way.
 
     When a check step (`wait_for_ci` or `merge`) ends with `failed` only because
     the pull request conflicts with the default branch, and that leads to an
@@ -5380,6 +5386,7 @@ components:
         - unknown_task
         - task_canceled
         - dependency_cycle
+        - step_cycle
       example: unknown_step
 
     User:
