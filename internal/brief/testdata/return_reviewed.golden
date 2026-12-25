@@ -34,13 +34,15 @@ Description:
 The step Open PR ended with the outcome `opened` (2026-12-18 09:30). The hand-written change of the branch was then not the approved one, or could not be compared with it. A rebase is enough for that: the comparison includes the lines around each change, so a neighboring line that the default branch changed counts too. The server dropped the approvals, and the task runs again from the step Review on. No step sent the task back with findings: do this step for the branch as it is now.
 
 # Review the difference only
-This step has reviewed the change at commit `1111111111111111111111111111111111111111`: it approved it or asked only for a rebase. The branch is now at `2222222222222222222222222222222222222222`. Since then the task went back only for a conflict, a rebase or a check whose repair left the change as it was.
+This step has reviewed the change at commit `1111111111111111111111111111111111111111`: it approved it or asked only for a rebase. The branch is now at `2222222222222222222222222222222222222222`. Since then the task went back only for a conflict, a rebase or a check whose repair left the added and removed lines the same, though their place may differ.
 
 Review the difference only. This limits what the instruction says about reading the whole diff and running every check: run the checks that cover the difference.
 
 `git range-diff` leaves merge commits out. So when one of the `git rev-list --merges` commands below prints a commit, review the whole change and say so in your comment.
 
-Otherwise the difference is what `git range-diff` shows, and what landed on the default branch since then where it makes the change wrong. Read a commit that range-diff shows on one side only in full.
+Otherwise the difference is what the last command below, `git diff`, shows: it replays the reviewed change onto the new base and shows everything in the branch that differs from that. `git range-diff` helps to read it by commit, but it calls a commit equal when a changed line only moved or a binary file got other content, so it alone is no proof. Read a commit that range-diff shows on one side only in full. Also review what landed on the default branch since then where it makes the change wrong.
+
+A resolved conflict shows against the conflict markers. A binary file, or one marked `-diff`, shows only as `differ`: look at its content. `git merge-tree` prints the hash of the replayed tree and then the files that conflicted, and ends with the code 1 when there are any. Look at each of those files, also when `git diff` shows nothing for it. When the `git diff` command fails, for example with git older than 2.40, review the whole change and say so in your comment.
 
 ```sh
 git fetch origin
@@ -48,6 +50,8 @@ git cat-file -e '1111111111111111111111111111111111111111^{commit}' || git fetch
 git rev-list --merges "$(git merge-base origin/main 1111111111111111111111111111111111111111)..1111111111111111111111111111111111111111"
 git rev-list --merges "$(git merge-base origin/main HEAD)..HEAD"
 git range-diff "$(git merge-base origin/main 1111111111111111111111111111111111111111)..1111111111111111111111111111111111111111" "$(git merge-base origin/main HEAD)..HEAD"
+git merge-tree --write-tree --name-only --merge-base="$(git merge-base origin/main 1111111111111111111111111111111111111111)" "$(git merge-base origin/main HEAD)" 1111111111111111111111111111111111111111
+git diff "$(git merge-tree --write-tree --merge-base="$(git merge-base origin/main 1111111111111111111111111111111111111111)" "$(git merge-base origin/main HEAD)" 1111111111111111111111111111111111111111 | head -n 1)" HEAD
 ```
 
 A difference that is more than the rebase or the conflict needed is reviewed like new code. When the commit `1111111111111111111111111111111111111111` is not there and cannot be fetched, review the whole change and say so in your comment.
