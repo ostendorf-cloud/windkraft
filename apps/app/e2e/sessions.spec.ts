@@ -166,6 +166,34 @@ test.describe('sessions', () => {
     )
   })
 
+  test('a run whose program named no model shows its models as unknown', async ({ page }) => {
+    const usage = {
+      requests: 1,
+      costed_requests: 0,
+      input_tokens: 120,
+      output_tokens: 30,
+      cache_read_tokens: 0,
+      cache_creation_tokens: 0,
+      cost_usd: 0,
+      models: [],
+      approximate: true,
+    }
+    await page.route(`${apiOrigin}/v1/sessions/${liveSession}`, async (route) => {
+      const response = await route.fetch()
+      const body = await response.json()
+      body.runs = body.runs.map((run: object, i: number) =>
+        i === 0 ? { ...run, usage } : { ...run, usage: null },
+      )
+      await route.fulfill({ response, json: body })
+    })
+
+    await page.goto(`/en-US/sessions/${liveSession}`)
+    await expect(page.getByTestId('run-usage')).toHaveAttribute('title', /Models: unknown\./)
+
+    await page.goto(`/de-DE/sessions/${liveSession}`)
+    await expect(page.getByTestId('run-usage')).toHaveAttribute('title', /Modelle: unbekannt\./)
+  })
+
   test('a run is stopped after a question', async ({ page }) => {
     await page.goto(`/en-US/sessions/${liveSession}`)
     await page.getByRole('button', { name: 'Stop the run' }).click()
