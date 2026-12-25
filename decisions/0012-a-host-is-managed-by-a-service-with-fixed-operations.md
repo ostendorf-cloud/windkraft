@@ -1,6 +1,6 @@
 ---
 status: superseded
-superseded_by: 0019
+superseded_by: 0020
 date: 2026-12-23
 ---
 
