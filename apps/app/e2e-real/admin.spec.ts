@@ -192,7 +192,7 @@ test.describe('workflows', () => {
   test('Default is customized and a changed instruction is still there after a reload', async ({ page }) => {
     const instruction = unique('Build it with tests')
     await page.goto('/en-US/workflows')
-    await page.getByRole('link', { name: /^Default Built in/ }).click()
+    await page.getByRole('link', { name: /^Default .*Built in/ }).click()
     await page.getByRole('button', { name: 'Customize' }).click()
     await expect(page.getByRole('heading', { name: /^Edit Default \(own/, level: 1 })).toBeVisible()
     const step = page.getByRole('group', { name: /: Implement$/ })
