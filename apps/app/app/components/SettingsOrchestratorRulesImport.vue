@@ -9,9 +9,7 @@ const open = defineModel<boolean>('open', { required: true })
 const { t, locale } = useI18n()
 const notify = useNotify()
 const chat = useChatMutations()
-const rules = useOrchestratorRulesQuery()
-// With the archived projects, so that a rule of one finds its heading.
-const projects = useProjectListQuery(true)
+const { rules, projects, loaded, status, error, retry } = useRulesAndProjects()
 
 const text = ref('')
 const failure = ref<string | null>(null)
@@ -22,12 +20,9 @@ watch(open, (value) => {
   text.value = ''
   failure.value = null
 })
-watch(text, () => (failure.value = null))
+watch([text, loaded], () => (failure.value = null))
 
 const parsed = computed(() => parseRules(text.value, projects.items.value, rules.data.value?.items ?? []))
-const loaded = computed(
-  () => !!rules.data.value && projects.query.status.value === 'success' && !projects.query.hasNextPage.value,
-)
 const number = (value: number) => new Intl.NumberFormat(locale.value).format(value)
 
 /** The line below the text of a row: where it stands, for what it is and how long it is. */
@@ -108,37 +103,44 @@ async function submit() {
       :rows="8"
       mono
     />
-    <template v-if="parsed.lines.length > 0">
-      <ul
-        class="flex max-h-72 min-w-0 flex-col gap-2 overflow-y-auto"
-        :aria-label="t('orchestrator.settings.rules.import.preview')"
-        tabindex="0"
-      >
-        <li v-for="line in parsed.lines" :key="line.line" class="min-w-0">
-          <ListRow :title="line.text" :line="partsOf(line)">
-            <template v-if="line.state" #badges>
-              <UiBadge :variant="line.state === 'exists' ? 'outline' : 'destructive'">
-                {{ t(`orchestrator.settings.rules.import.state.${line.state}`) }}
-              </UiBadge>
-            </template>
-          </ListRow>
-        </li>
-      </ul>
-      <div class="text-sm tabular-nums" data-testid="rules-sum">
-        <p>
-          {{
-            t('orchestrator.settings.rules.import.count', { count: parsed.added.length }, parsed.added.length)
-          }}
-        </p>
-        <p v-if="loaded">
-          {{
-            t('orchestrator.settings.rules.import.bytes', {
-              bytes: number(parsed.bytes),
-              max: number(maxRulesBytes),
-            })
-          }}
-        </p>
-      </div>
-    </template>
+    <!-- Without the rules and every project, a right heading would read as unknown. -->
+    <ViewState :status="status" :error="error" :count="1" @retry="retry">
+      <template v-if="parsed.lines.length > 0">
+        <ul
+          class="flex max-h-72 min-w-0 flex-col gap-2 overflow-y-auto"
+          :aria-label="t('orchestrator.settings.rules.import.preview')"
+          tabindex="0"
+        >
+          <li v-for="line in parsed.lines" :key="line.line" class="min-w-0">
+            <ListRow :title="line.text" :line="partsOf(line)">
+              <template v-if="line.state" #badges>
+                <UiBadge :variant="line.state === 'exists' ? 'outline' : 'destructive'">
+                  {{ t(`orchestrator.settings.rules.import.state.${line.state}`) }}
+                </UiBadge>
+              </template>
+            </ListRow>
+          </li>
+        </ul>
+        <div class="text-sm tabular-nums" data-testid="rules-sum">
+          <p>
+            {{
+              t(
+                'orchestrator.settings.rules.import.count',
+                { count: parsed.added.length },
+                parsed.added.length,
+              )
+            }}
+          </p>
+          <p>
+            {{
+              t('orchestrator.settings.rules.import.bytes', {
+                bytes: number(parsed.bytes),
+                max: number(maxRulesBytes),
+              })
+            }}
+          </p>
+        </div>
+      </template>
+    </ViewState>
   </FormDialog>
 </template>

@@ -8,24 +8,10 @@ const open = defineModel<boolean>('open', { required: true })
 
 const { t } = useI18n()
 const notify = useNotify()
-const rules = useOrchestratorRulesQuery()
-const projects = useProjectListQuery(true)
-
-const loaded = computed(
-  () => !!rules.data.value && projects.query.status.value === 'success' && !projects.query.hasNextPage.value,
-)
-const status = computed(() => {
-  if (loaded.value) return 'content'
-  return rules.status.value === 'error' || projects.query.status.value === 'error' ? 'error' : 'loading'
-})
+const { rules, projects, loaded, status, error, retry } = useRulesAndProjects()
 const text = computed(() =>
   loaded.value ? formatRules(rules.data.value?.items ?? [], projects.items.value) : '',
 )
-
-function retry() {
-  void rules.refetch()
-  void projects.query.refetch()
-}
 
 async function copy() {
   try {
@@ -55,12 +41,7 @@ function download() {
         <UiDialogDescription>{{ t('orchestrator.settings.rules.export.description') }}</UiDialogDescription>
       </UiDialogHeader>
       <div class="flex min-w-0 flex-col gap-3">
-        <ViewState
-          :status="status"
-          :error="status === 'error' ? (rules.error.value ?? projects.query.error.value) : undefined"
-          :count="1"
-          @retry="retry"
-        >
+        <ViewState :status="status" :error="error" :count="1" @retry="retry">
           <div class="flex flex-wrap gap-2">
             <UiButton type="button" variant="outline" size="sm" @click="copy">
               <Copy />

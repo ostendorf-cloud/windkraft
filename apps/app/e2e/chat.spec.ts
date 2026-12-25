@@ -428,6 +428,29 @@ test.describe('the settings of the turns', () => {
     await expect(dialog.getByRole('alert')).toContainText('There is no new rule to save.')
   })
 
+  test('rules are not read while the projects did not load', async ({ page, request }) => {
+    await request.post(`${apiOrigin}/__mock/rules`)
+    let fails = true
+    await page.route(/\/v1\/projects\?.*archived=true/, (route) => (fails ? route.abort() : route.fallback()))
+    await page.goto('/en-US/settings')
+    await page.getByRole('button', { name: 'Add several rules' }).click()
+    const dialog = page.getByRole('dialog')
+    const pasted = '## git@github.com:example/shop-api.git\n- Releases wait for a person.'
+    await dialog.getByLabel('Rules', { exact: true }).fill(pasted)
+    const retry = dialog.getByRole('button', { name: 'Try again' })
+    await expect(retry).toBeVisible()
+    await expect(dialog.getByRole('list', { name: 'Lines of the text' })).toHaveCount(0)
+    await expect(dialog.getByText('Unknown project')).toHaveCount(0)
+    await dialog.getByRole('button', { name: 'Save rules' }).click()
+    await expect(dialog.getByText('not loaded yet')).toBeVisible()
+
+    fails = false
+    await retry.click()
+    await expect(dialog.getByRole('list', { name: 'Lines of the text' }).getByRole('listitem')).toHaveCount(1)
+    await expect(dialog.getByTestId('rules-sum')).toContainText('1 new rule')
+    await expect(dialog.getByLabel('Rules', { exact: true })).toHaveValue(pasted)
+  })
+
   for (const scheme of ['light', 'dark'] as const) {
     for (const [locale, open, name, preview, exportName] of [
       ['en-US', 'Add several rules', 'Rules', 'Lines of the text', 'Export'],
