@@ -139,6 +139,20 @@ func (a *app) mergedPullRequests(n int64) {
 	_, _ = fmt.Fprintf(a.stdout, "\nMerged pull requests: %d\n", n)
 }
 
+// mergedChanges prints the changed lines of the merged tasks and their tokens per line.
+func (a *app) mergedChanges(c gen.UsageMergedChanges, merged int64) {
+	if c.Tasks == 0 {
+		if merged > 0 {
+			_, _ = fmt.Fprintln(a.stdout, "No merge in the range has line counts.")
+		}
+		return
+	}
+	_, _ = fmt.Fprintf(a.stdout, "Merged tasks with line counts: %d, %d lines added, %d removed, %d tokens\n", c.Tasks, c.LinesAdded, c.LinesRemoved, c.Tokens)
+	if lines := c.LinesAdded + c.LinesRemoved; lines > 0 {
+		_, _ = fmt.Fprintf(a.stdout, "Tokens per changed line: %d (generated files included, work without a merge is not in it)\n", c.Tokens/lines)
+	}
+}
+
 // costNotes says how far the cost below a usage table can be trusted.
 func (a *app) costNotes(t gen.UsageSums) {
 	_, _ = fmt.Fprintln(a.stdout, "The cost is an estimate at list price.")
@@ -199,6 +213,7 @@ func (a *app) usage(ctx context.Context, query cli.UsageQuery) error {
 		return err
 	}
 	a.mergedPullRequests(report.MergedPullRequests)
+	a.mergedChanges(report.MergedChanges, report.MergedPullRequests)
 	a.costNotes(report.Totals)
 	return a.budgets(budgets)
 }

@@ -181,6 +181,8 @@ type UsageGroupSums struct {
 	Sums       gen.UsageSums
 	// Merged is set only for the group project.
 	Merged *int64
+	// Changes is set as Merged.
+	Changes *gen.UsageMergedChanges
 }
 
 // UsageByGroup sums the rows of a report with a group over all days. The group
@@ -216,6 +218,15 @@ func UsageByGroup(r gen.UsageReport) []UsageGroupSums {
 				g.Merged = new(int64)
 			}
 			*g.Merged += *row.MergedPullRequests
+		}
+		if c := row.MergedChanges; c != nil {
+			if g.Changes == nil {
+				g.Changes = new(gen.UsageMergedChanges)
+			}
+			g.Changes.Tasks += c.Tasks
+			g.Changes.LinesAdded += c.LinesAdded
+			g.Changes.LinesRemoved += c.LinesRemoved
+			g.Changes.Tokens += c.Tokens
 		}
 	}
 	out := make([]UsageGroupSums, 0, len(groups))

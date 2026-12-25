@@ -14,6 +14,7 @@ import (
 
 func TestUsageTools(t *testing.T) {
 	var calls []string
+	lines := ""
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls = append(calls, r.Method+" "+r.URL.Path+"?"+r.URL.RawQuery)
 		w.Header().Set("Content-Type", "application/json")
@@ -32,7 +33,7 @@ func TestUsageTools(t *testing.T) {
 			if r.URL.Query().Get("group_by") != "" {
 				rows = row("2026-12-01", `"a"`, "1") + "," + row("2026-12-02", `"a"`, "2") + "," + row("2026-12-02", `"b"`, "9") + "," + row("2026-12-02", `""`, "0")
 			}
-			_, _ = io.WriteString(w, `{"approximate":true,"from":"2026-12-01","to":"2026-12-02","group_by":null,"merged_pull_requests":0,
+			_, _ = io.WriteString(w, `{"approximate":true,"from":"2026-12-01","to":"2026-12-02","group_by":null,"merged_pull_requests":0,`+lines+`
 				"rows":[`+rows+`],"totals":{"runs":4,"cost_usd":0,`+zero+`}}`)
 		}
 	}))
@@ -55,6 +56,12 @@ func TestUsageTools(t *testing.T) {
 	check("usage", map[string]any{"by": "task"},
 		`{"from":"2026-12-01","to":"2026-12-02","by":"task","totals":{"runs":4,"cost_usd":0},"merged_pull_requests":0,`+
 			`"rows":[{"key":"b","label":"b","runs":1,"cost_usd":0,"input_tokens":9,"estimated_requests":9},{"key":"a","label":"a","runs":2,"cost_usd":0,"input_tokens":3,"estimated_requests":3},{"key":"","label":"","runs":1,"cost_usd":0}]}`)
+	lines = `"merged_changes":{"tasks":1,"lines_added":4,"lines_removed":1,"tokens":50},`
+	check("usage", map[string]any{},
+		`{"from":"2026-12-01","to":"2026-12-02","totals":{"runs":4,"cost_usd":0},"merged_pull_requests":0,`+
+			`"merged_changes":{"lines_added":4,"lines_removed":1,"tasks":1,"tokens":50},"rows":[{"day":"2026-12-01","runs":1,"cost_usd":0}]}`)
+	calls = calls[:len(calls)-1]
+	lines = ""
 	check("budgets", map[string]any{}, `[]`)
 	check("scheduler", map[string]any{}, `{"agent_types":[],"budget_stops":[],"limit_pauses":[],"paused":true,"running_tasks":1,"waiting":0}`)
 	want := []string{"GET /v1/usage?", "GET /v1/usage?account=team&from=2026-12-01&group_by=task", "GET /v1/usage?group_by=task", "GET /v1/budgets?", "GET /v1/scheduler?"}
