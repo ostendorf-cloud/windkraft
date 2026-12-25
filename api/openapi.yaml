@@ -7858,6 +7858,11 @@ components:
         rounds: { type: integer, description: "Of a task: 1 plus its returns." }
         merged_pull_requests: { type: integer, format: int64 }
         tokens_per_merged_pull_request: { type: integer, format: int64 }
+        merged_tasks_with_lines: { type: integer, format: int64, description: "Of the totals and a project: the merged tasks with line counts, see `UsageMergedChanges`. Absent in a review stored before the lines were counted, as the four fields after it." }
+        lines_added: { type: integer, format: int64, description: "Added lines of those tasks. Absent without such a task." }
+        lines_removed: { type: integer, format: int64, description: "Removed lines of those tasks. Absent without such a task." }
+        tokens_of_merged_tasks: { type: integer, format: int64, description: "The tokens of all runs of those tasks, also before the range. Absent without such a task." }
+        tokens_per_changed_line: { type: integer, format: int64, description: "`tokens_of_merged_tasks` divided by the added and removed lines. Absent without a changed line." }
         share: { type: number, format: double, description: "Of a signal: its tokens of all tokens, 0 to 1." }
         top_accounts: { type: array, items: { $ref: "#/components/schemas/UsageReviewShare" } }
         top_tasks: { type: array, items: { $ref: "#/components/schemas/UsageReviewShare" } }

@@ -5962,6 +5962,31 @@ export interface components {
             /** Format: int64 */
             tokens_per_merged_pull_request?: number;
             /**
+             * Format: int64
+             * @description Of the totals and a project: the merged tasks with line counts, see `UsageMergedChanges`. Absent in a review stored before the lines were counted, as the four fields after it.
+             */
+            merged_tasks_with_lines?: number;
+            /**
+             * Format: int64
+             * @description Added lines of those tasks. Absent without such a task.
+             */
+            lines_added?: number;
+            /**
+             * Format: int64
+             * @description Removed lines of those tasks. Absent without such a task.
+             */
+            lines_removed?: number;
+            /**
+             * Format: int64
+             * @description The tokens of all runs of those tasks, also before the range. Absent without such a task.
+             */
+            tokens_of_merged_tasks?: number;
+            /**
+             * Format: int64
+             * @description `tokens_of_merged_tasks` divided by the added and removed lines. Absent without a changed line.
+             */
+            tokens_per_changed_line?: number;
+            /**
              * Format: double
              * @description Of a signal: its tokens of all tokens, 0 to 1.
              */

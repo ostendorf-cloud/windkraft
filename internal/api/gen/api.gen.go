@@ -9519,10 +9519,19 @@ type UsageReviewRow struct {
 	Count *int64 `json:"count,omitempty"`
 
 	// Done Of the tasks filed by agents.
-	Done               *int64 `json:"done,omitempty"`
-	Id                 string `json:"id"`
-	InputTokens        *int64 `json:"input_tokens,omitempty"`
+	Done        *int64 `json:"done,omitempty"`
+	Id          string `json:"id"`
+	InputTokens *int64 `json:"input_tokens,omitempty"`
+
+	// LinesAdded Added lines of those tasks. Absent without such a task.
+	LinesAdded *int64 `json:"lines_added,omitempty"`
+
+	// LinesRemoved Removed lines of those tasks. Absent without such a task.
+	LinesRemoved       *int64 `json:"lines_removed,omitempty"`
 	MergedPullRequests *int64 `json:"merged_pull_requests,omitempty"`
+
+	// MergedTasksWithLines Of the totals and a project: the merged tasks with line counts, see `UsageMergedChanges`. Absent in a review stored before the lines were counted, as the four fields after it.
+	MergedTasksWithLines *int64 `json:"merged_tasks_with_lines,omitempty"`
 
 	// Name The name of the account, step, project or check, or the title of the task. At most 80 characters.
 	Name         *string `json:"name,omitempty"`
@@ -9552,7 +9561,13 @@ type UsageReviewRow struct {
 	TaskNumber *int64              `json:"task_number,omitempty"`
 
 	// Tasks Of a step: the tasks that ran on it.
-	Tasks                      *int64              `json:"tasks,omitempty"`
+	Tasks *int64 `json:"tasks,omitempty"`
+
+	// TokensOfMergedTasks The tokens of all runs of those tasks, also before the range. Absent without such a task.
+	TokensOfMergedTasks *int64 `json:"tokens_of_merged_tasks,omitempty"`
+
+	// TokensPerChangedLine `tokens_of_merged_tasks` divided by the added and removed lines. Absent without a changed line.
+	TokensPerChangedLine       *int64              `json:"tokens_per_changed_line,omitempty"`
 	TokensPerMergedPullRequest *int64              `json:"tokens_per_merged_pull_request,omitempty"`
 	TokensPerTask              *int64              `json:"tokens_per_task,omitempty"`
 	TopAccounts                *[]UsageReviewShare `json:"top_accounts,omitempty"`

@@ -60,6 +60,7 @@ type group struct {
 	key, label string
 	sums       usagestore.Sums
 	merged     int64
+	changes    usagestore.Changes
 }
 
 func total(s usagestore.Sums) int64 {
@@ -91,6 +92,12 @@ func groups(r usagestore.Report) []group {
 		g.sums.CostMicros += row.CostMicros
 		if row.Merged != nil {
 			g.merged += *row.Merged
+		}
+		if c := row.Changes; c != nil {
+			g.changes.Tasks += c.Tasks
+			g.changes.LinesAdded += c.LinesAdded
+			g.changes.LinesRemoved += c.LinesRemoved
+			g.changes.Tokens += c.Tokens
 		}
 	}
 	out := make([]group, 0, len(byKey))
@@ -138,6 +145,18 @@ func perMerge(r *gen.UsageReviewRow, merged int64) {
 	}
 }
 
+// perLine adds the yield per changed line of the merged tasks of a row.
+func perLine(r *gen.UsageReviewRow, c usagestore.Changes) {
+	r.MergedTasksWithLines = ptr(c.Tasks)
+	if c.Tasks == 0 {
+		return
+	}
+	r.LinesAdded, r.LinesRemoved, r.TokensOfMergedTasks = ptr(c.LinesAdded), ptr(c.LinesRemoved), ptr(c.Tokens)
+	if lines := c.LinesAdded + c.LinesRemoved; lines > 0 {
+		r.TokensPerChangedLine = ptr(c.Tokens / lines)
+	}
+}
+
 // Numbers computes the input of the range [from, to).
 func (in *Input) Numbers(ctx context.Context, from, to time.Time) (gen.UsageReviewNumbers, error) {
 	out := gen.UsageReviewNumbers{
@@ -163,6 +182,7 @@ func (in *Input) Numbers(ctx context.Context, from, to time.Time) (gen.UsageRevi
 	out.Totals.Requests, out.Totals.CostedRequests = ptr(all.Totals.Requests), ptr(all.Totals.CostedRequests)
 	out.Totals.RunSeconds = ptr(all.Totals.RunSeconds)
 	perMerge(&out.Totals, all.Merged)
+	perLine(&out.Totals, all.Changes)
 
 	tasks := groups(reports[usagestore.GroupTask])
 	tasks = tasks[:min(len(tasks), maxTasks)]
@@ -197,6 +217,7 @@ func (in *Input) Numbers(ctx context.Context, from, to time.Time) (gen.UsageRevi
 	for _, g := range first(groups(reports[usagestore.GroupProject]), maxProjects) {
 		r := row("project:"+g.key, g.label, g.sums)
 		perMerge(&r, g.merged)
+		perLine(&r, g.changes)
 		out.Projects = append(out.Projects, r)
 	}
 	for i, g := range tasks {
