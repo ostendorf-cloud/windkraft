@@ -44,7 +44,7 @@ type Totals struct {
 	OutputTokens        int64
 	CacheReadTokens     int64
 	CacheCreationTokens int64
-	// CostMicros sums the requests that report a cost. It is complete only
+	// CostMicros sums the requests that have a cost, reported or estimated. It is complete only
 	// when CostedRequests equals Requests.
 	CostMicros int64
 	// Models are the models that answered, sorted.

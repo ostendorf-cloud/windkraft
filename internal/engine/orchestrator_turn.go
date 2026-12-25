@@ -130,8 +130,8 @@ func (s *Service) watchOrchestrator(ctx context.Context) error {
 // turns counts anew.
 func DayStart(t time.Time) time.Time { return t.UTC().Truncate(24 * time.Hour) }
 
-// DailyLimitReached reports whether the reported cost of the turns of today
-// reached the daily limit.
+// DailyLimitReached reports whether the reported and estimated cost of the
+// turns of today reached the daily limit.
 func (s *Service) DailyLimitReached(ctx context.Context, q *sqlcgen.Queries) (bool, error) {
 	set, err := q.GetOrchestratorTurnSettings(ctx)
 	if db.IsNoRows(err) {

@@ -5150,7 +5150,7 @@ type Orchestrator struct {
 	// DailyLimitReachedUntil Set while the daily limit is reached. No turn starts until then.
 	DailyLimitReachedUntil *time.Time `json:"daily_limit_reached_until"`
 
-	// DailyLimitUsd The most the turns may cost per UTC day, by reported cost. `null` is no limit.
+	// DailyLimitUsd The most the turns may cost per UTC day, by reported or estimated cost. `null` is no limit.
 	DailyLimitUsd *float64 `json:"daily_limit_usd"`
 
 	// DecideRun What runs the strong model that decides. `null` takes `default_run`.

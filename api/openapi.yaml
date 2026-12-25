@@ -4824,7 +4824,7 @@ components:
           type: number
           format: double
           nullable: true
-          description: The most the turns may cost per UTC day, by reported cost. `null` is no limit.
+          description: The most the turns may cost per UTC day, by reported or estimated cost. `null` is no limit.
         daily_limit_reached_until:
           type: string
           format: date-time

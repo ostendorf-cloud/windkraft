@@ -389,7 +389,7 @@ type ListOpinionJobCostsRow struct {
 }
 
 // What the runs of each job cost, repeats included. A job without a run that
-// reports a cost has costed_requests 0.
+// has a cost has costed_requests 0.
 func (q *Queries) ListOpinionJobCosts(ctx context.Context, roundIds []uuid.UUID) ([]ListOpinionJobCostsRow, error) {
 	rows, err := q.db.Query(ctx, listOpinionJobCosts, roundIds)
 	if err != nil {

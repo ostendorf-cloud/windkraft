@@ -3504,7 +3504,7 @@ export interface components {
             decide_run: components["schemas"]["RunChoice"] | null;
             /**
              * Format: double
-             * @description The most the turns may cost per UTC day, by reported cost. `null` is no limit.
+             * @description The most the turns may cost per UTC day, by reported or estimated cost. `null` is no limit.
              */
             daily_limit_usd: number | null;
             /**
