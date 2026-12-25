@@ -96,6 +96,8 @@ export interface AnswerValue {
   selected: string[]
   /** The person leaves this question to the agent. The text and the options do not count then. */
   decide?: boolean
+  /** The person chose none of the options of a multiple choice. */
+  none?: boolean
 }
 
 export interface RespondInput {
@@ -121,10 +123,16 @@ export function questionKind(question: Schemas['Question']): Schemas['QuestionKi
   return question.kind ?? 'text'
 }
 
+/** A multiple choice is also answered by "none of these" and by a note alone. */
+function isChoiceAnswered(question: Schemas['Question'], value: AnswerValue | undefined): boolean {
+  if ((value?.selected.length ?? 0) > 0) return true
+  return questionKind(question) === 'multiple' && (value?.none === true || (value?.text ?? '').trim() !== '')
+}
+
 /**
  * Every text question needs a text, a single choice exactly one option and a multiple choice at
- * least one, unless the person leaves it to the agent, for that question or for all that are
- * open. Returns the message key per question id. Nothing else is checked: the server decides
+ * least one, "none of these" or a note, unless the person leaves it to the agent, for that
+ * question or for all that are open. Returns the message key per question id. Nothing else is checked: the server decides
  * the rest.
  */
 export function validateAnswers(
@@ -139,7 +147,7 @@ export function validateAnswers(
     if (value?.decide) continue
     if (questionKind(question) === 'text') {
       if ((value?.text ?? '').trim() === '') errors[question.id] = 'errors.field.required'
-    } else if ((value?.selected.length ?? 0) === 0) {
+    } else if (!isChoiceAnswered(question, value)) {
       errors[question.id] = 'respond.choose'
     }
   }
@@ -180,12 +188,16 @@ export function buildAnswers(
       if (decideAll && text === '') continue
       answer.answer = text
     } else {
-      // Keep the order of the options, not the order of the clicks.
-      const chosen = value?.selected ?? []
-      answer.selected = (question.options ?? [])
-        .map((option) => option.label)
-        .filter((label) => chosen.includes(label))
-      if (decideAll && answer.selected.length === 0) continue
+      if (decideAll && !isChoiceAnswered(question, value)) continue
+      if (value?.none) {
+        answer.none_selected = true
+      } else {
+        // Keep the order of the options, not the order of the clicks.
+        const chosen = value?.selected ?? []
+        answer.selected = (question.options ?? [])
+          .map((option) => option.label)
+          .filter((label) => chosen.includes(label))
+      }
       if (text !== '') answer.answer = text
     }
     result.push(answer)

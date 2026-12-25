@@ -307,6 +307,56 @@ describe('buildRespond', () => {
   })
 })
 
+describe('a multiple choice with nothing chosen', () => {
+  const request: Schemas['HumanRequest'] = {
+    ...choices,
+    questions: (choices.questions ?? []).filter((question) => question.id === 'c2'),
+  }
+  const cases = [
+    { name: 'none of these', value: { text: '', selected: [], none: true }, sent: { none_selected: true } },
+    {
+      name: 'none of these with a note',
+      value: { text: ' later ', selected: [], none: true },
+      sent: { none_selected: true, answer: 'later' },
+    },
+    { name: 'a note alone', value: text('None of them'), sent: { selected: [], answer: 'None of them' } },
+  ]
+
+  for (const decideAll of [false, true]) {
+    for (const { name, value, sent } of cases) {
+      it(`takes ${name}${decideAll ? ' with decide all' : ''}`, () => {
+        const input = { request, outcome: 'answered', comment: '', answers: { c2: value }, decideAll }
+        expect(validateRespond(input).answers).toEqual({})
+        expect(buildRespond(input).answers).toEqual([{ question_id: 'c2', ...sent }])
+      })
+    }
+  }
+
+  it('refuses an untouched question, also one with white space only', () => {
+    for (const value of [chosen(), text('  ')]) {
+      expect(validateAnswers(request.questions ?? [], { c2: value })).toEqual({ c2: 'respond.choose' })
+    }
+  })
+
+  it('leaves an untouched question out with decide all', () => {
+    const body = buildRespond({
+      request,
+      outcome: 'answered',
+      comment: '',
+      answers: { c2: text('  ') },
+      decideAll: true,
+    })
+    expect(body.answers).toEqual([])
+  })
+
+  it('takes neither a note alone nor none of these for a single choice', () => {
+    const single = (choices.questions ?? []).filter((question) => question.id === 'c1')
+    for (const value of [text('note'), { text: '', selected: [], none: true }]) {
+      expect(validateAnswers(single, { c1: value })).toEqual({ c1: 'respond.choose' })
+    }
+  })
+})
+
 describe('buildRespond with decide yourself', () => {
   it('sends the flag and no answer or choice for a question left to the agent', () => {
     const body = buildRespond({

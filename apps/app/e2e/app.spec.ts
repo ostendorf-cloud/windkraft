@@ -534,6 +534,48 @@ test.describe('with a session', () => {
     expect(overflow).toBeLessThanOrEqual(0)
   })
 
+  test('none of the options of a multiple question is an answer', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 })
+    await page.route(`**/tasks/${taskId(4)}`, async (route) => {
+      if (route.request().resourceType() === 'document') return route.fallback()
+      const response = await route.fetch()
+      const task = await response.json()
+      for (const question of task.pending_request.questions) {
+        if (question.id === 'q3') question.kind = 'multiple'
+      }
+      await route.fulfill({ response, json: task })
+    })
+    await page.goto(`/en-US/inbox?task=${taskId(4)}`)
+    const group = page.getByRole('group', { name: 'Export format' })
+    await page.getByLabel('Pagination').fill('Cursor pagination.')
+    await page.getByLabel('Page size').fill('50')
+    await page.getByRole('button', { name: 'Send answers' }).click()
+    await expect(page.getByText('Choose an option.')).toBeVisible()
+
+    const none = group.getByRole('checkbox', { name: 'None of these' })
+    const csv = group.getByRole('checkbox', { name: 'CSV' })
+    await csv.check()
+    await none.check()
+    await expect(csv).not.toBeChecked()
+    await csv.check()
+    await expect(none).not.toBeChecked()
+    await none.check()
+    const tile = group.locator('[data-slot="field-label"]:has([role="checkbox"])', {
+      hasText: 'None of these',
+    })
+    expect((await tile.boundingBox())?.height).toBeGreaterThanOrEqual(44)
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    )
+    expect(overflow).toBeLessThanOrEqual(0)
+
+    // The mock server still holds a single choice, so only the body is checked.
+    const request = page.waitForRequest((r) => r.url().endsWith('/respond') && r.method() === 'POST')
+    await page.getByRole('button', { name: 'Send answers' }).click()
+    const body = (await request).postDataJSON() as { answers: Record<string, unknown>[] }
+    expect(body.answers).toContainEqual({ question_id: 'q3', none_selected: true })
+  })
+
   test('the app can be added to the Home Screen: the manifest and its icons load', async ({ page }) => {
     await page.goto('/en-US/inbox')
     const address = await page.locator('link[rel="manifest"]').getAttribute('href')
