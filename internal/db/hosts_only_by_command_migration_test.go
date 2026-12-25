@@ -25,7 +25,7 @@ func TestHostsOnlyByCommandMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	const before, version = 20261224181016, 20261224205653
+	const before, version = 20261224234618, 20261225014908
 	all := os.DirFS("migrations")
 	// The migrations of the version before.
 	earlier := fstest.MapFS{}
