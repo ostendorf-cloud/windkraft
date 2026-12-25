@@ -3,7 +3,6 @@
 package cli
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"net/http"
@@ -93,12 +92,33 @@ func (c *Client) UsageSeries(ctx context.Context, u UsageSeriesQuery, now time.T
 	return out, err
 }
 
+// RowSums are the numbers of a row of a report.
+func RowSums(r gen.UsageReportRow) gen.UsageSums {
+	return gen.UsageSums{
+		Runs: r.Runs, RunSeconds: r.RunSeconds, InputTokens: r.InputTokens, OutputTokens: r.OutputTokens,
+		CacheReadTokens: r.CacheReadTokens, CacheCreationTokens: r.CacheCreationTokens, CostUsd: r.CostUsd,
+		Requests: r.Requests, CostedRequests: r.CostedRequests, EstimatedRequests: r.EstimatedRequests,
+		CacheShare: r.CacheShare, SplitRequests: r.SplitRequests, CostByKind: r.CostByKind, CacheSavedUsd: r.CacheSavedUsd,
+	}
+}
+
 // PointSums are the numbers of a point of the usage over time.
 func PointSums(p gen.UsageSeriesPoint) gen.UsageSums {
 	return gen.UsageSums{
 		Runs: p.Runs, RunSeconds: p.RunSeconds, InputTokens: p.InputTokens, OutputTokens: p.OutputTokens,
 		CacheReadTokens: p.CacheReadTokens, CacheCreationTokens: p.CacheCreationTokens, CostUsd: p.CostUsd,
 		Requests: p.Requests, CostedRequests: p.CostedRequests, EstimatedRequests: p.EstimatedRequests,
+		CacheShare: p.CacheShare, SplitRequests: p.SplitRequests, CostByKind: p.CostByKind, CacheSavedUsd: p.CacheSavedUsd,
+	}
+}
+
+// GroupSums are the numbers of a group of a report.
+func GroupSums(g gen.UsageGroup) gen.UsageSums {
+	return gen.UsageSums{
+		Runs: g.Runs, RunSeconds: g.RunSeconds, InputTokens: g.InputTokens, OutputTokens: g.OutputTokens,
+		CacheReadTokens: g.CacheReadTokens, CacheCreationTokens: g.CacheCreationTokens, CostUsd: g.CostUsd,
+		Requests: g.Requests, CostedRequests: g.CostedRequests, EstimatedRequests: g.EstimatedRequests,
+		CacheShare: g.CacheShare, SplitRequests: g.SplitRequests, CostByKind: g.CostByKind, CacheSavedUsd: g.CacheSavedUsd,
 	}
 }
 
@@ -173,71 +193,4 @@ func (c *Client) Scheduler(ctx context.Context) (gen.Scheduler, error) {
 	var out gen.Scheduler
 	err := c.do(ctx, http.MethodGet, "/scheduler", nil, nil, &out)
 	return out, err
-}
-
-// UsageGroupSums are the sums of one group over all days of a report.
-type UsageGroupSums struct {
-	Key, Label string
-	Sums       gen.UsageSums
-	// Merged is set only for the group project.
-	Merged *int64
-	// Changes is set as Merged.
-	Changes *gen.UsageMergedChanges
-}
-
-// UsageByGroup sums the rows of a report with a group over all days. The group
-// with the most tokens comes first: a model without a price has no cost.
-func UsageByGroup(r gen.UsageReport) []UsageGroupSums {
-	groups := map[string]*UsageGroupSums{}
-	for _, row := range r.Rows {
-		var key, label string
-		if row.Key != nil {
-			key = *row.Key
-		}
-		if row.Label != nil {
-			label = *row.Label
-		}
-		g := groups[key]
-		if g == nil {
-			g = &UsageGroupSums{Key: key, Label: label}
-			groups[key] = g
-		}
-		s := &g.Sums
-		s.Runs += row.Runs
-		s.RunSeconds += row.RunSeconds
-		s.InputTokens += row.InputTokens
-		s.OutputTokens += row.OutputTokens
-		s.CacheReadTokens += row.CacheReadTokens
-		s.CacheCreationTokens += row.CacheCreationTokens
-		s.CostUsd += row.CostUsd
-		s.Requests += row.Requests
-		s.CostedRequests += row.CostedRequests
-		s.EstimatedRequests += row.EstimatedRequests
-		if row.MergedPullRequests != nil {
-			if g.Merged == nil {
-				g.Merged = new(int64)
-			}
-			*g.Merged += *row.MergedPullRequests
-		}
-		if c := row.MergedChanges; c != nil {
-			if g.Changes == nil {
-				g.Changes = new(gen.UsageMergedChanges)
-			}
-			g.Changes.Tasks += c.Tasks
-			g.Changes.LinesAdded += c.LinesAdded
-			g.Changes.LinesRemoved += c.LinesRemoved
-			g.Changes.Tokens += c.Tokens
-		}
-	}
-	out := make([]UsageGroupSums, 0, len(groups))
-	for _, g := range groups {
-		out = append(out, *g)
-	}
-	tokens := func(s gen.UsageSums) int64 {
-		return s.InputTokens + s.OutputTokens + s.CacheReadTokens + s.CacheCreationTokens
-	}
-	slices.SortFunc(out, func(a, b UsageGroupSums) int {
-		return cmp.Or(cmp.Compare(tokens(b.Sums), tokens(a.Sums)), cmp.Compare(a.Key, b.Key))
-	})
-	return out
 }

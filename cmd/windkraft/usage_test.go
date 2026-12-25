@@ -11,9 +11,11 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 )
 
-const usageNumbers = `"runs":2,"run_seconds":90,"input_tokens":100,"output_tokens":20,"cache_read_tokens":30,"cache_creation_tokens":4,"cost_usd":1.5`
+const usageNumbers = `"runs":2,"run_seconds":90,"input_tokens":100,"output_tokens":20,"cache_read_tokens":30,"cache_creation_tokens":4,"cost_usd":1.5,"cache_share":0.224,"split_requests":0,"cost_by_kind":null,"cache_saved_usd":null`
 
 // usageAPI answers the usage with one day, without or with a group.
 func usageAPI(t *testing.T, costed, estimated int, budgets string) *httptest.Server {
@@ -30,13 +32,22 @@ func usageAPI(t *testing.T, costed, estimated int, budgets string) *httptest.Ser
 		}
 		sums := usageNumbers + `,"requests":10,"estimated_requests":` + strconv.Itoa(estimated) + `,"costed_requests":` + strconv.Itoa(costed)
 		row := `{"day":"2026-12-01",` + key + `,"family":null,"merged_pull_requests":null,` + sums + `}`
+		groups, rest := `[]`, `,"previous":null,"averages":null,"failed_or_repeated":null`
 		if group != "null" {
 			row += `,{"day":"2026-12-02",` + key + `,"family":null,"merged_pull_requests":null,` + sums + `},
 				{"day":"2026-12-02","key":"","label":"","family":null,"merged_pull_requests":null,` + usageNumbers + `,"requests":0,"costed_requests":0,"estimated_requests":0}`
+			// The server adds the two days of the model up.
+			groups = `[{"key":"m","label":"opus\u001b[2J","family":null,"merged_pull_requests":null,"runs":4,"run_seconds":180,"input_tokens":200,
+				"output_tokens":40,"cache_read_tokens":60,"cache_creation_tokens":8,"cost_usd":3,"cache_share":0.224,"requests":20,"costed_requests":14},
+				{"key":"","label":"","family":null,"merged_pull_requests":null,` + usageNumbers + `,"requests":0,"costed_requests":0,"estimated_requests":0}]`
+		} else {
+			rest = `,"previous":{"from":"2026-11-29","to":"2026-11-30","totals":{"cache_share":0.1}},
+				"averages":{"tokens_per_run":77,"cost_usd_per_run":0.75,"tokens_per_merged_pull_request":51.3,"cost_usd_per_merged_pull_request":0.5},
+				"failed_or_repeated":{"runs":1,"cost_usd":0.3,"cost_share":0.2}`
 		}
 		_, _ = io.WriteString(w, `{"approximate":true,"from":"2026-12-01","to":"2026-12-02","group_by":`+group+`,"merged_pull_requests":3,
 			"merged_changes":{"tasks":2,"lines_added":30,"lines_removed":10,"tokens":4000},
-			"rows":[`+row+`],"totals":{`+sums+`}}`)
+			"rows":[`+row+`],"groups":`+groups+`,"totals":{`+sums+`}`+rest+`}`)
 	}))
 	t.Cleanup(srv.Close)
 	return srv
@@ -63,9 +74,9 @@ func TestUsage(t *testing.T) {
 		t.Errorf("range:\n%s", res.out)
 	}
 	for first, want := range map[string]string{
-		"DAY":        "RUNS RUN TIME INPUT OUTPUT CACHE READ CACHE WRITE COST USD",
-		"2026-12-01": "2 1m30s 100 20 30 4 1.50",
-		"TOTAL":      "2 1m30s 100 20 30 4 1.50",
+		"DAY":        "RUNS RUN TIME INPUT OUTPUT CACHE READ CACHE WRITE CACHED COST USD",
+		"2026-12-01": "2 1m30s 100 20 30 4 22.4% 1.50",
+		"TOTAL":      "2 1m30s 100 20 30 4 22.4% 1.50",
 		"team":       "3.20 - 42.50 200.00 yes",
 	} {
 		if got := line(res.out, first); got != want {
@@ -78,18 +89,30 @@ func TestUsage(t *testing.T) {
 		}
 	}
 
+	wantNotes(t, res.out,
+		"From the cache: 22.4% of the input, period before 10.0% (+12.4 percentage points).",
+		"Saved by the cache: unknown, no request has a cost by kind.",
+		"Per run: 77 tokens, $0.75.",
+		"Per merged pull request: 51 tokens, $0.50.",
+		"Failed or repeated runs: 1, $0.30 (20.0% of the cost).")
+
 	res = run(t, envFor(srv), "", "usage", "--by", "model")
 	if res.code != 0 {
 		t.Fatal(res.errOut)
 	}
 	// The control character of the label is replaced, and the two days are one row.
 	for first, want := range map[string]string{
-		"opus": "[2J 4 3m0s 200 40 60 8 3.00",
-		"-":    "2 1m30s 100 20 30 4 1.50",
+		"opus": "[2J 4 3m0s 200 40 60 8 22.4% 3.00",
+		"-":    "2 1m30s 100 20 30 4 22.4% 1.50",
 	} {
 		if got := line(res.out, first); got != want {
 			t.Errorf("%s: %q, want %q:\n%s", first, got, want, res.out)
 		}
+	}
+	// With --by only the share is there.
+	wantNotes(t, res.out, "From the cache: 22.4% of the input.")
+	if strings.Contains(res.out, "Saved by") || strings.Contains(res.out, "Per run") {
+		t.Errorf("grouped shows numbers of the whole range:\n%s", res.out)
 	}
 	if strings.ContainsRune(res.out, 0x1b) || !strings.Contains(res.out, "MODEL") {
 		t.Errorf("grouped:\n%q", res.out)
@@ -175,14 +198,15 @@ func wantLines(t *testing.T, out string, want ...string) {
 
 func TestUsageSeries(t *testing.T) {
 	srv := seriesAPI(t)
-	const head = "RUNS RUN TIME INPUT OUTPUT CACHE READ CACHE WRITE COST USD"
-	const n = " 2 1m30s 100 20 30 4 1.50"
+	const head = "RUNS RUN TIME INPUT OUTPUT CACHE READ CACHE WRITE CACHED COST USD"
+	const n = " 2 1m30s 100 20 30 4 22.4% 1.50"
 	notes := []string{
 		"", "Merged pull requests: 3",
 		"Merged tasks with line counts: 2, 30 lines added, 10 removed, 4000 tokens",
 		"Tokens per changed line: 100 (generated files included, work without a merge is not in it)",
 		"The cost is an estimate at list price.", "The cost is incomplete: 3 of 10 requests have no cost.",
 		"windkraft estimated the cost of 4 of 10 requests, because the agent reported none.",
+		"From the cache: 22.4% of the input.", "Saved by the cache: unknown, no request has a cost by kind.",
 	}
 	title := "Usage from 2026-12-01 00:00 to 2026-12-02 00:00 in buckets of 1h (UTC)"
 
@@ -197,7 +221,7 @@ func TestUsageSeries(t *testing.T) {
 		t.Fatal(res.errOut)
 	}
 	// The control character of a label is replaced, and an empty label is a dash.
-	wantLines(t, res.out, append([]string{title, "START MODEL " + head, "2026-12-01 05:00 opus [2J" + n, "2026-12-01 06:00 -" + n, "TOTAL" + n}, notes...)...)
+	wantLines(t, res.out, append([]string{title, "START MODEL " + head, "2026-12-01 05:00 opus [2J" + n, "2026-12-01 06:00 -" + n, "TOTAL" + n}, notes[:len(notes)-1]...)...)
 
 	res = run(t, envFor(srv), "", "usage", "series", "-o", "json")
 	var got struct {
@@ -217,13 +241,13 @@ func TestUsageSeries(t *testing.T) {
 
 func TestTasksUsage(t *testing.T) {
 	srv := seriesAPI(t)
-	const n = " 2 1m30s 100 20 30 4 1.50"
+	const n = " 2 1m30s 100 20 30 4 22.4% 1.50"
 
 	res := run(t, envFor(srv), "", "tasks", "usage", "42")
 	if res.code != 0 {
 		t.Fatal(res.errOut)
 	}
-	wantLines(t, res.out, "Usage of task #42", "STEP RUNS RUN TIME INPUT OUTPUT CACHE READ CACHE WRITE COST USD RUNNING",
+	wantLines(t, res.out, "Usage of task #42", "STEP RUNS RUN TIME INPUT OUTPUT CACHE READ CACHE WRITE CACHED COST USD RUNNING",
 		"Plan"+n+" 0", "implement"+n+" 1", "TOTAL"+n+" 1", "",
 		"The cost is an estimate at list price.", "The cost is incomplete: 3 of 10 requests have no cost.",
 		"windkraft estimated the cost of 4 of 10 requests, because the agent reported none.")
@@ -235,5 +259,50 @@ func TestTasksUsage(t *testing.T) {
 	}
 	if err := json.Unmarshal([]byte(res.out), &got); err != nil || len(got.Steps) != 2 || got.Total["runs"] != 2.0 {
 		t.Errorf("json: %v\n%s", err, res.out)
+	}
+}
+
+func wantNotes(t *testing.T, out string, want ...string) {
+	t.Helper()
+	for _, w := range want {
+		if !strings.Contains(out, w+"\n") {
+			t.Errorf("output lacks the line %q:\n%s", w, out)
+		}
+	}
+}
+
+// The notes about the cache say what is unknown and what is not split, and show
+// no change without a share before.
+func TestUsageCacheNotes(t *testing.T) {
+	t.Parallel()
+	part := func(usd, share float64) gen.UsageCostPart { return gen.UsageCostPart{CostUsd: usd, Share: &share} }
+	share, saved := 0.5, -0.25
+	for name, tt := range map[string]struct {
+		numbers rangeNumbers
+		want    string
+	}{
+		"a saving below zero, some requests not split, no share before": {
+			rangeNumbers{
+				totals: gen.UsageSums{
+					CacheShare: &share, CacheSavedUsd: &saved, Requests: 5, SplitRequests: 3,
+					CostByKind: &gen.UsageCostByKind{Input: part(1, 0.25), Output: part(1, 0.25), CacheRead: part(0.5, 0.125), CacheWrite: part(0.5, 0.125), NotSplit: part(1, 0.25)},
+				},
+				previous: &gen.UsageSums{},
+			},
+			"From the cache: 50.0% of the input.\n" +
+				"The cache cost $0.25 more than it saved (an estimate).\n" +
+				"2 of 5 requests are not in the saving and the cost by kind.\n" +
+				"Cost by kind: input $1.00 (25.0%), output $1.00 (25.0%), cache read $0.50 (12.5%), cache write $0.50 (12.5%), not split $1.00 (25.0%).\n",
+		},
+		"nothing": {
+			rangeNumbers{},
+			"From the cache: unknown, no input tokens.\nSaved by the cache: unknown, no request has a cost by kind.\n",
+		},
+	} {
+		var out strings.Builder
+		(&app{stdout: &out}).cacheNotes(tt.numbers, false)
+		if out.String() != tt.want {
+			t.Errorf("%s:\n%s\nwant\n%s", name, out.String(), tt.want)
+		}
 	}
 }

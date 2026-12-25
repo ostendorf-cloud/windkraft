@@ -32,8 +32,8 @@ func TestATokenReadsUsageBudgetsAndScheduler(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Usage: %v", err)
 	}
-	groups := windkraftcli.UsageByGroup(report)
-	if report.Totals.Runs < 2 || len(groups) != 1 || groups[0].Key != task.Id.String() || groups[0].Sums.Runs != report.Totals.Runs {
+	groups := report.Groups
+	if report.Totals.Runs < 2 || len(groups) != 1 || groups[0].Key != task.Id.String() || groups[0].Runs != report.Totals.Runs {
 		t.Errorf("Usage = %+v, groups %+v", report.Totals, groups)
 	}
 	series, err := c.UsageSeries(t.Context(), windkraftcli.UsageSeriesQuery{By: "task"}, time.Now())
@@ -46,6 +46,11 @@ func TestATokenReadsUsageBudgetsAndScheduler(t *testing.T) {
 			t.Errorf("point of another task: %+v", p)
 		}
 		runs += p.Runs
+	}
+	// The numbers of the whole range come only without a group.
+	whole, err := c.Usage(t.Context(), windkraftcli.UsageQuery{})
+	if err != nil || whole.Previous == nil || whole.Averages == nil || whole.FailedOrRepeated == nil || report.Averages != nil {
+		t.Errorf("Usage = %+v, %v; grouped averages %v", whole, err, report.Averages)
 	}
 	if runs != report.Totals.Runs || series.Totals.Runs != report.Totals.Runs {
 		t.Errorf("UsageSeries counts %d runs, totals %d, the report %d", runs, series.Totals.Runs, report.Totals.Runs)

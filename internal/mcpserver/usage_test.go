@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -29,12 +30,19 @@ func TestUsageTools(t *testing.T) {
 				return `{"day":"` + day + `","key":` + key + `,"label":` + key + `,"family":null,"merged_pull_requests":null,"runs":1,"cost_usd":0,
 					"run_seconds":0,"input_tokens":` + input + `,"output_tokens":0,"cache_read_tokens":0,"cache_creation_tokens":0,"requests":0,"costed_requests":0,"estimated_requests":` + input + `}`
 			}
-			rows := row("2026-12-01", "null", "0")
+			rows, groups := row("2026-12-01", "null", "0"), ""
+			// What a report without by has beside the rows.
+			rest := `,"previous":{"from":"2026-11-29","to":"2026-11-30","totals":{"runs":1,"cache_share":0}},
+				"averages":{"tokens_per_run":2},"failed_or_repeated":{"runs":1,"cost_usd":0.5,"cost_share":0.25}`
+			group := func(key, runs, input string) string {
+				return `{"key":` + key + `,"label":` + key + `,"family":null,"merged_pull_requests":null,"runs":` + runs + `,"cost_usd":0,"input_tokens":` + input + `,"estimated_requests":` + input + `}`
+			}
 			if r.URL.Query().Get("group_by") != "" {
 				rows = row("2026-12-01", `"a"`, "1") + "," + row("2026-12-02", `"a"`, "2") + "," + row("2026-12-02", `"b"`, "9") + "," + row("2026-12-02", `""`, "0")
+				groups, rest = group(`"b"`, "1", "9")+","+group(`"a"`, "2", "3")+","+group(`""`, "1", "0"), ""
 			}
 			_, _ = io.WriteString(w, `{"approximate":true,"from":"2026-12-01","to":"2026-12-02","group_by":null,"merged_pull_requests":0,`+lines+`
-				"rows":[`+rows+`],"totals":{"runs":4,"cost_usd":0,`+zero+`}}`)
+				"rows":[`+rows+`],"groups":[`+groups+`],"totals":{"runs":4,"cost_usd":0,"cache_share":0.5,"split_requests":2,"cache_saved_usd":-0.25,`+zero+`}`+rest+`}`)
 		}
 	}))
 	t.Cleanup(srv.Close)
@@ -47,19 +55,29 @@ func TestUsageTools(t *testing.T) {
 			t.Errorf("%s %v:\n got %s\nwant %s", tool, args, got, want)
 		}
 	}
-	check("usage", map[string]any{},
-		`{"from":"2026-12-01","to":"2026-12-02","totals":{"runs":4,"cost_usd":0},"merged_pull_requests":0,"rows":[{"day":"2026-12-01","runs":1,"cost_usd":0}]}`)
+	// Without by the answer also holds the numbers of the whole range.
+	whole := callTool(t, s, "usage", map[string]any{}).Content[0].(*mcp.TextContent).Text
+	for _, want := range []string{
+		`"rows":[{"day":"2026-12-01","runs":1,"cost_usd":0}],"previous":{"from":"2026-11-29","to":"2026-11-30","totals":{`, `"cache_share":0,`,
+		`"averages":{"cost_usd_per_merged_pull_request":null,"cost_usd_per_run":null,"tokens_per_merged_pull_request":null,"tokens_per_run":2}`,
+		`"failed_or_repeated":{"cost_share":0.25,"cost_usd":0.5,"runs":1}`,
+	} {
+		if !strings.Contains(whole, want) {
+			t.Errorf("usage lacks %s:\n%s", want, whole)
+		}
+	}
 	check("usage", map[string]any{"by": "task", "limit": 2, "from": "2026-12-01", "account": "team"},
-		`{"from":"2026-12-01","to":"2026-12-02","by":"task","totals":{"runs":4,"cost_usd":0},"merged_pull_requests":0,`+
+		`{"from":"2026-12-01","to":"2026-12-02","by":"task","totals":{"runs":4,"cost_usd":0,"cache_share":0.5,"split_requests":2,"cache_saved_usd":-0.25},"merged_pull_requests":0,`+
 			`"rows":[{"key":"b","label":"b","runs":1,"cost_usd":0,"input_tokens":9,"estimated_requests":9},{"key":"a","label":"a","runs":2,"cost_usd":0,"input_tokens":3,"estimated_requests":3}],"more":1}`)
 	// The group of runs without a task keeps its empty key and label.
 	check("usage", map[string]any{"by": "task"},
-		`{"from":"2026-12-01","to":"2026-12-02","by":"task","totals":{"runs":4,"cost_usd":0},"merged_pull_requests":0,`+
+		`{"from":"2026-12-01","to":"2026-12-02","by":"task","totals":{"runs":4,"cost_usd":0,"cache_share":0.5,"split_requests":2,"cache_saved_usd":-0.25},"merged_pull_requests":0,`+
 			`"rows":[{"key":"b","label":"b","runs":1,"cost_usd":0,"input_tokens":9,"estimated_requests":9},{"key":"a","label":"a","runs":2,"cost_usd":0,"input_tokens":3,"estimated_requests":3},{"key":"","label":"","runs":1,"cost_usd":0}]}`)
 	lines = `"merged_changes":{"tasks":1,"lines_added":4,"lines_removed":1,"tokens":50},`
-	check("usage", map[string]any{},
-		`{"from":"2026-12-01","to":"2026-12-02","totals":{"runs":4,"cost_usd":0},"merged_pull_requests":0,`+
-			`"merged_changes":{"lines_added":4,"lines_removed":1,"tasks":1,"tokens":50},"rows":[{"day":"2026-12-01","runs":1,"cost_usd":0}]}`)
+	merged := callTool(t, s, "usage", map[string]any{}).Content[0].(*mcp.TextContent).Text
+	if want := `"merged_pull_requests":0,"merged_changes":{"lines_added":4,"lines_removed":1,"tasks":1,"tokens":50},"rows":[`; !strings.Contains(merged, want) {
+		t.Errorf("usage lacks %s:\n%s", want, merged)
+	}
 	calls = calls[:len(calls)-1]
 	lines = ""
 	check("budgets", map[string]any{}, `[]`)

@@ -28,6 +28,7 @@ func (a *app) usageCommand() *cobra.Command {
 		Short: "Show tokens, estimated cost and budgets",
 		Long: "Sums the runs that ended in a range of UTC days, the last 30 without --from and --to: one row per day, or with --by one row per group over the whole range, the most tokens first. " +
 			"The cost is an estimate at list price. windkraft estimates it when the agent reports none. It is incomplete when requests have no cost.\n" +
+			"CACHED is the share of the input that came from the cache: cache read / (input + cache read + cache write). Below the table are that share with the one of the period of the same length before, what the cache saved (an estimate, negative when writing to it cost more), the cost by kind of token, tokens and cost per run and per merged pull request, and the cost of failed or repeated runs. With --by only the share is there.\n" +
 			"Below it are the budgets of the accounts with what they spent. They are always those of today and this month for all accounts: the range and the filters do not apply to them.\n" +
 			"-o json prints {\"usage\": …, \"budgets\": […]} as the API answers both, with the rows by day also with --by.",
 		Example: "  windkraft usage\n  windkraft usage --from 2026-12-01 --to 2026-12-07 --by model\n  windkraft usage --by task --project shop-api -o json",
@@ -125,15 +126,101 @@ func (a *app) usageSeries(ctx context.Context, query cli.UsageSeriesQuery) error
 	a.mergedPullRequests(series.MergedPullRequests)
 	a.mergedChanges(series.MergedChanges, series.MergedPullRequests)
 	a.costNotes(series.Totals)
+	numbers := rangeNumbers{totals: series.Totals, averages: series.Averages, failed: series.FailedOrRepeated}
+	if series.Previous != nil {
+		numbers.previous = &series.Previous.Totals
+	}
+	a.cacheNotes(numbers, query.By != "")
 	return nil
 }
 
 // usageHead names the columns that usageColumns writes.
-const usageHead = "RUNS\tRUN TIME\tINPUT\tOUTPUT\tCACHE READ\tCACHE WRITE\tCOST USD"
+const usageHead = "RUNS\tRUN TIME\tINPUT\tOUTPUT\tCACHE READ\tCACHE WRITE\tCACHED\tCOST USD"
 
 func usageColumns(s gen.UsageSums) string {
-	return fmt.Sprintf("%d\t%s\t%d\t%d\t%d\t%d\t%.2f", s.Runs, seconds(s.RunSeconds),
-		s.InputTokens, s.OutputTokens, s.CacheReadTokens, s.CacheCreationTokens, s.CostUsd)
+	cached := "-"
+	if s.CacheShare != nil {
+		cached = shareText(*s.CacheShare)
+	}
+	return fmt.Sprintf("%d\t%s\t%d\t%d\t%d\t%d\t%s\t%.2f", s.Runs, seconds(s.RunSeconds),
+		s.InputTokens, s.OutputTokens, s.CacheReadTokens, s.CacheCreationTokens, cached, s.CostUsd)
+}
+
+// shareText writes a share of 0 to 1 in percent.
+func shareText(share float64) string { return fmt.Sprintf("%.1f%%", share*100) }
+
+// rangeNumbers are what the answers have beside the rows: the numbers that only
+// a report without --by has are nil with it.
+type rangeNumbers struct {
+	totals   gen.UsageSums
+	previous *gen.UsageSums
+	averages *gen.UsageAverages
+	failed   *gen.UsageFailedRuns
+}
+
+// cacheNotes writes the lines about the cache, the cost by kind and the
+// averages below a usage table. grouped leaves out what a report with --by
+// does not show.
+func (a *app) cacheNotes(n rangeNumbers, grouped bool) {
+	line := func(format string, args ...any) { _, _ = fmt.Fprintf(a.stdout, format+"\n", args...) }
+	t := n.totals
+	if t.CacheShare == nil {
+		line("From the cache: unknown, no input tokens.")
+	} else {
+		change := ""
+		// Without a share before there is no change, and no zero either.
+		if !grouped && n.previous != nil && n.previous.CacheShare != nil {
+			before := *n.previous.CacheShare
+			change = fmt.Sprintf(", period before %s (%+.1f percentage points)", shareText(before), (*t.CacheShare-before)*100)
+		}
+		line("From the cache: %s of the input%s.", shareText(*t.CacheShare), change)
+	}
+	if grouped {
+		return
+	}
+	switch saved := t.CacheSavedUsd; {
+	case saved == nil:
+		line("Saved by the cache: unknown, no request has a cost by kind.")
+	case *saved < 0:
+		line("The cache cost $%.2f more than it saved (an estimate).", -*saved)
+	default:
+		line("Saved by the cache: $%.2f (an estimate).", *saved)
+	}
+	if t.CacheSavedUsd != nil && t.SplitRequests < t.Requests {
+		line("%d of %d requests are not in the saving and the cost by kind.", t.Requests-t.SplitRequests, t.Requests)
+	}
+	if k := t.CostByKind; k != nil {
+		parts := []string{}
+		for _, p := range []struct {
+			name string
+			part gen.UsageCostPart
+		}{{"input", k.Input}, {"output", k.Output}, {"cache read", k.CacheRead}, {"cache write", k.CacheWrite}, {"not split", k.NotSplit}} {
+			if p.name == "not split" && p.part.CostUsd <= 0 {
+				continue
+			}
+			share := ""
+			if p.part.Share != nil {
+				share = " (" + shareText(*p.part.Share) + ")"
+			}
+			parts = append(parts, fmt.Sprintf("%s $%.2f%s", p.name, p.part.CostUsd, share))
+		}
+		line("Cost by kind: %s.", strings.Join(parts, ", "))
+	}
+	if v := n.averages; v != nil {
+		if v.TokensPerRun != nil && v.CostUsdPerRun != nil {
+			line("Per run: %.0f tokens, $%.2f.", *v.TokensPerRun, *v.CostUsdPerRun)
+		}
+		if v.TokensPerMergedPullRequest != nil && v.CostUsdPerMergedPullRequest != nil {
+			line("Per merged pull request: %.0f tokens, $%.2f.", *v.TokensPerMergedPullRequest, *v.CostUsdPerMergedPullRequest)
+		}
+	}
+	if f := n.failed; f != nil {
+		share := ""
+		if f.CostShare != nil {
+			share = " (" + shareText(*f.CostShare) + " of the cost)"
+		}
+		line("Failed or repeated runs: %d, $%.2f%s.", f.Runs, f.CostUsd, share)
+	}
 }
 
 func (a *app) mergedPullRequests(n int64) {
@@ -194,19 +281,15 @@ func (a *app) usage(ctx context.Context, query cli.UsageQuery) error {
 	}
 	if query.By == "" {
 		for _, r := range report.Rows {
-			line(r.Day.String(), gen.UsageSums{
-				Runs: r.Runs, RunSeconds: r.RunSeconds, InputTokens: r.InputTokens, OutputTokens: r.OutputTokens,
-				CacheReadTokens: r.CacheReadTokens, CacheCreationTokens: r.CacheCreationTokens, CostUsd: r.CostUsd,
-				Requests: r.Requests, CostedRequests: r.CostedRequests, EstimatedRequests: r.EstimatedRequests,
-			})
+			line(r.Day.String(), cli.RowSums(r))
 		}
 	} else {
-		for _, g := range cli.UsageByGroup(report) {
+		for _, g := range report.Groups {
 			name := oneLine(g.Label)
 			if name == "" {
 				name = "-"
 			}
-			line(name, g.Sums)
+			line(name, cli.GroupSums(g))
 		}
 	}
 	line("TOTAL", report.Totals)
@@ -216,6 +299,11 @@ func (a *app) usage(ctx context.Context, query cli.UsageQuery) error {
 	a.mergedPullRequests(report.MergedPullRequests)
 	a.mergedChanges(report.MergedChanges, report.MergedPullRequests)
 	a.costNotes(report.Totals)
+	numbers := rangeNumbers{totals: report.Totals, averages: report.Averages, failed: report.FailedOrRepeated}
+	if report.Previous != nil {
+		numbers.previous = &report.Previous.Totals
+	}
+	a.cacheNotes(numbers, query.By != "")
 	return a.budgets(budgets)
 }
 

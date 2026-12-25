@@ -264,7 +264,11 @@ func (a *app) printRun(s gen.Session, r gen.Run, runner string) {
 		if u.EstimatedRequests > 0 {
 			estimated = ", estimated by windkraft"
 		}
-		row("usage", fmt.Sprintf("%d requests, %d input, %d output, %d cache read, %d cache written tokens, about $%.2f%s", u.Requests, u.InputTokens, u.OutputTokens, u.CacheReadTokens, u.CacheCreationTokens, u.CostUsd, estimated))
+		cached := ""
+		if u.CacheShare != nil {
+			cached = fmt.Sprintf(" (%s of the input from the cache)", shareText(*u.CacheShare))
+		}
+		row("usage", fmt.Sprintf("%d requests, %d input, %d output, %d cache read, %d cache written tokens%s, about $%.2f%s", u.Requests, u.InputTokens, u.OutputTokens, u.CacheReadTokens, u.CacheCreationTokens, cached, u.CostUsd, estimated))
 	}
 	_ = w.Flush()
 	if r.FailureDetail != nil && *r.FailureDetail != "" {
