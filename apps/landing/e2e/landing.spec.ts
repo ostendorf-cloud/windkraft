@@ -41,7 +41,7 @@ const pages = [
       'One server, several runners and accounts',
       'See what your agents use and what holds them up',
       'What else it does',
-      'Pick a way and follow it down the page',
+      'Set up windkraft',
       'windkraft next to other tools',
       'Send it a first task',
     ],
@@ -50,18 +50,18 @@ const pages = [
   },
   {
     locale: 'de-DE',
-    heading: 'Nenne eine Idee. Gib ein Konzept frei. Bekomme gemergte Pull Requests.',
+    heading: 'Von der Idee zum gemergten Pull Request',
     sections: [
-      'Von deiner Idee zu gemergten Pull Requests',
+      'Was du entscheidest und was die Agenten übernehmen',
       'Ein Server, mehrere Runner und Konten',
-      'Sieh, was deine Agenten verbrauchen und was sie aufhält',
-      'Was es noch tut',
+      'Verbrauch und Wartezeiten deiner Agenten',
+      'Was windkraft noch kann',
       'So richtest du windkraft ein',
-      'windkraft neben anderen Tools',
-      'Schick ihm eine erste Aufgabe',
+      'windkraft und andere Tools',
+      'Die erste Aufgabe anlegen',
     ],
-    estimate: 'Die Kosten sind eine Schätzung',
-    links: ['Einen Host hinzufügen', 'Lesen, was verifiziert ist', 'Mehr über Verbrauch und Budgets'],
+    estimate: 'Die Kosten sind geschätzt',
+    links: ['Host hinzufügen', 'Was genau geprüft ist', 'Mehr zu Verbrauch und Budgets'],
   },
 ]
 
@@ -270,6 +270,23 @@ for (const { locale, heading, sections, estimate, links } of pages) {
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
       expect(overflow).toBeLessThanOrEqual(0)
+    })
+
+    test('has no horizontal scroll at 360 pixels for every way to run windkraft', async ({ page }) => {
+      await page.setViewportSize({ width: 360, height: 780 })
+      await page.goto(`/${locale}`, { waitUntil: 'networkidle' })
+      const ways = page
+        .locator('section[aria-labelledby="setup"]')
+        .getByRole('tablist')
+        .first()
+        .getByRole('tab')
+      await expect(ways).toHaveCount(4)
+      for (const way of await ways.all()) {
+        await way.click()
+        await expect(way).toHaveAttribute('aria-selected', 'true')
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+        expect(overflow, (await way.textContent()) ?? '').toBeLessThanOrEqual(0)
+      }
     })
 
     test('sets width and height on every picture, so nothing shifts', async ({ page }) => {
@@ -581,6 +598,6 @@ test('the comparison section has no table and links to the page of the documenta
   )
   await page.goto('/de-DE')
   await expect(
-    page.locator('section[aria-labelledby="compare"]').getByRole('link', { name: 'Den Vergleich lesen' }),
+    page.locator('section[aria-labelledby="compare"]').getByRole('link', { name: 'Zum Vergleich' }),
   ).toHaveAttribute('href', `${docs}/de-DE/getting-started/comparison`)
 })

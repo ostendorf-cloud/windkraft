@@ -382,7 +382,7 @@ def good_landing_fetch(path: str) -> tuple[int, dict[str, str], str]:
         "/healthz": '{"status":"ok"}',
         "/": '<script src="/choose-language.js"></script>',
         "/en-US": "State an idea. Approve one concept. Get merged pull requests.",
-        "/de-DE": "Nenne eine Idee. Gib ein Konzept frei. Bekomme gemergte Pull Requests.",
+        "/de-DE": "Von der Idee zum gemergten Pull Request",
         "/robots.txt": "Sitemap: https://windkraft.dev/sitemap.xml",
         "/sitemap.xml": "<urlset></urlset>",
         "/no-such-page": "not found",

@@ -213,7 +213,7 @@ LANDING_PAGES = (
     ("/healthz", 200, '"ok"'),
     ("/", 200, "choose-language.js"),
     ("/en-US", 200, "State an idea. Approve one concept. Get merged pull requests."),
-    ("/de-DE", 200, "Nenne eine Idee. Gib ein Konzept frei. Bekomme gemergte Pull Requests."),
+    ("/de-DE", 200, "Von der Idee zum gemergten Pull Request"),
     ("/robots.txt", 200, "Sitemap:"),
     ("/sitemap.xml", 200, "<urlset"),
     ("/no-such-page", 404, ""),

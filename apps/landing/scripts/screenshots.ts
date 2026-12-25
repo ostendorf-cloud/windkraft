@@ -51,12 +51,12 @@ const concepts: Record<string, { title: string; description: string; instruction
   'de-DE': {
     title: 'Bestellungen als CSV exportieren',
     description:
-      '**Ziel** Mitarbeitende des Shops laden ihre Bestellungen als CSV-Datei herunter.\n\n' +
+      '**Ziel** Das Team des Shops kann seine Bestellungen als CSV-Datei herunterladen.\n\n' +
       '**Akzeptanzkriterien**\n\n' +
-      '- Die Bestellliste hat einen Knopf, der die gefilterten Bestellungen exportiert\n' +
-      '- Eine Zeile je Bestellung, mit Nummer, Datum, Status und Summe\n\n' +
-      '**Nicht Teil davon** Excel-Dateien, geplante Exporte\n\n' +
-      '**Kosten** Zwei Bauaufgaben, kein neuer Dienst\n\n' +
+      '- Ein Button in der Bestellliste exportiert die gefilterten Bestellungen\n' +
+      '- Jede Bestellung steht in einer eigenen Zeile, mit Nummer, Datum, Status und Summe\n\n' +
+      '**Nicht enthalten** Excel-Dateien und Exporte nach Zeitplan\n\n' +
+      '**Kosten** Zwei Bauaufgaben, kein zusätzlicher Dienst\n\n' +
       '**Projekte** shop-api\n\n' +
       '**Annahmen** UTF-8, Komma als Trennzeichen',
     instruction: 'Gib das Konzept frei oder lehne es mit einem Kommentar ab.',

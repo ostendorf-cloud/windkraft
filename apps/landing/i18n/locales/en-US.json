@@ -185,8 +185,8 @@
   },
   "setup": {
     "eyebrow": "Set it up",
-    "title": "Pick a way and follow it down the page",
-    "intro": "The choice in the first screen holds here. The server needs PostgreSQL 18 or newer and a GitHub login for sign-in.",
+    "title": "Set up windkraft",
+    "intro": "These are the steps for the way you chose at the top of the page. The server needs PostgreSQL 18 or newer and a GitHub login for sign-in.",
     "variantLabel": "Layout of the hosts",
     "variantHosts": "One host per component",
     "variantPaths": "One host with paths",
