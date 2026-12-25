@@ -54,11 +54,15 @@ This step has reviewed the change at commit `{{.From}}`: it approved it or asked
 
 Review the difference only. This limits what the instruction says about reading the whole diff and running every check: run the checks that cover the difference.
 
-The difference is what `git range-diff` shows, and what landed on the default branch since then where it makes the change wrong. Read a commit that range-diff shows on one side only in full.
+`git range-diff` leaves merge commits out. So when one of the `git rev-list --merges` commands below prints a commit, review the whole change and say so in your comment.
+
+Otherwise the difference is what `git range-diff` shows, and what landed on the default branch since then where it makes the change wrong. Read a commit that range-diff shows on one side only in full.
 
 ```sh
 git fetch origin
 git cat-file -e '{{.From}}^{commit}' || git fetch origin {{.From}}
+git rev-list --merges "$(git merge-base origin/{{$.DefaultBranch}} {{.From}})..{{.From}}"
+git rev-list --merges "$(git merge-base origin/{{$.DefaultBranch}} HEAD)..HEAD"
 git range-diff "$(git merge-base origin/{{$.DefaultBranch}} {{.From}})..{{.From}}" "$(git merge-base origin/{{$.DefaultBranch}} HEAD)..HEAD"
 ```
 
