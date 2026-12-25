@@ -5,6 +5,7 @@ package resourcetest
 import (
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -495,6 +496,86 @@ func TestDeleteProviderAccountRefusesAnAccountOnARunner(t *testing.T) {
 	}
 	if n := len(decode[gen.ProviderAccountList](t, e.do(http.MethodGet, "/provider-accounts", nil), http.StatusOK).Items); n != 1 {
 		t.Fatalf("accounts = %d, want only the one on the runner", n)
+	}
+}
+
+func TestDeleteProviderAccountWithDetachChangesNothingWhenItIsNamed(t *testing.T) {
+	t.Parallel()
+	choice := map[string]any{"provider": "claude", "account": "claude-a"}
+	other := map[string]any{"provider": "claude"}
+	settings := func(e *schedEnv, key string, value any) {
+		e.t.Helper()
+		decode[gen.Settings](e.t, e.do(http.MethodPut, "/settings", map[string]any{
+			"independent_family": false, "suggestion_projects": map[string]any{"tool": nil, "prompt": nil, "skill": nil},
+			key: value,
+		}), http.StatusOK)
+	}
+	workflowNames := func(step map[string]any) func(e *schedEnv) func() {
+		return func(e *schedEnv) func() {
+			e.t.Helper()
+			w := decode[gen.Workflow](e.t, e.do(http.MethodPost, "/workflows", map[string]any{"name": "named", "steps": []map[string]any{step}}), http.StatusCreated)
+			return func() {
+				e.t.Helper()
+				if rec := e.do(http.MethodDelete, "/workflows/"+w.Id.String(), nil); rec.Code != http.StatusNoContent {
+					e.t.Fatalf("delete the workflow = %d %s", rec.Code, rec.Body)
+				}
+			}
+		}
+	}
+	tests := []struct {
+		name string
+		// use names the account and returns what takes the name away again.
+		use func(e *schedEnv) func()
+	}{
+		{"the run of a step", workflowNames(choiceStep("build", choice))},
+		{"a fallback of a step", workflowNames(choiceStep("build", other, choice))},
+		{"default_run", func(e *schedEnv) func() {
+			settings(e, "default_run", choice)
+			return func() { settings(e, "default_run", nil) }
+		}},
+		{"opinion_runs", func(e *schedEnv) func() {
+			settings(e, "opinion_runs", []any{other, choice})
+			return func() { settings(e, "opinion_runs", []any{}) }
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := newSignInEnv(t)
+			decode[gen.ProviderAccount](t, e.do(http.MethodPost, "/provider-accounts", providerBody("claude-a", "anthropic", "subscription", 20)), http.StatusCreated)
+			for _, name := range []string{"r1", "r2"} {
+				r := decode[gen.RunnerWithToken](t, e.do(http.MethodPost, "/runners", map[string]any{
+					"name": name, "enabled": true, "read_access": true, "capacity": []map[string]any{{"agent_type": "claude", "slots": 2}},
+				}), http.StatusCreated).Runner
+				decode[gen.ProviderAccountRunner](t, e.do(http.MethodPut, "/provider-accounts/claude-a/runners/"+r.Id.String(), nil), http.StatusOK)
+			}
+			unname := tt.use(e)
+			before := e.account("claude-a").Runners
+			e.hub.calls = nil
+
+			expectProblem(t, e.do(http.MethodDelete, "/provider-accounts/claude-a?detach=true", nil), http.StatusConflict, gen.Conflict)
+			if got := e.account("claude-a").Runners; len(got) != 2 || !reflect.DeepEqual(got, before) {
+				t.Fatalf("runners after the refusal = %+v, want %+v", got, before)
+			}
+			if len(e.hub.calls) != 0 {
+				t.Fatalf("a refused delete told the runners %v", e.hub.calls)
+			}
+
+			unname()
+			if rec := e.do(http.MethodDelete, "/provider-accounts/claude-a?detach=true", nil); rec.Code != http.StatusNoContent {
+				t.Fatalf("delete = %d %s", rec.Code, rec.Body)
+			}
+			if want := []string{"accounts", "accounts"}; !slices.Equal(e.hub.calls, want) {
+				t.Errorf("calls = %v, want %v", e.hub.calls, want)
+			}
+			for _, r := range decode[gen.RunnerList](t, e.do(http.MethodGet, "/runners", nil), http.StatusOK).Items {
+				for _, c := range r.Capacity {
+					if c.Account != nil {
+						t.Errorf("runner %s still has the account %s", r.Name, *c.Account)
+					}
+				}
+			}
+		})
 	}
 }
 

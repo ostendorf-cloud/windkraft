@@ -871,8 +871,14 @@ func TestProviderAccountTools(t *testing.T) {
 	if res := callTool(t, cs, "remove_provider_account", map[string]any{"name": "simon-max"}); res.IsError {
 		t.Fatal(text(res))
 	}
-	if c := f.last(); c.method != http.MethodDelete || c.path != "/v1/provider-accounts/simon-max" {
+	if c := f.last(); c.method != http.MethodDelete || c.path != "/v1/provider-accounts/simon-max" || c.query != "" {
 		t.Errorf("remove call = %+v", c)
+	}
+	if res := callTool(t, cs, "remove_provider_account", map[string]any{"name": "simon-max", "detach": true}); res.IsError {
+		t.Fatal(text(res))
+	}
+	if c := f.last(); c.method != http.MethodDelete || c.path != "/v1/provider-accounts/simon-max" || c.query != "detach=true" {
+		t.Errorf("remove with detach call = %+v", c)
 	}
 	if res := callTool(t, cs, "attach_provider_account", map[string]any{"name": "simon-max", "runner": "nope"}); !res.IsError {
 		t.Error("an unknown runner is refused")

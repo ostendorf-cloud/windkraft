@@ -98,6 +98,31 @@ func (q *Queries) CreateProviderAccount(ctx context.Context, arg CreateProviderA
 	return err
 }
 
+const deleteCapacitiesOfAccount = `-- name: DeleteCapacitiesOfAccount :many
+DELETE FROM runner_capacities WHERE account = $1::text RETURNING runner_id
+`
+
+// Takes the account off every runner and returns these runners.
+func (q *Queries) DeleteCapacitiesOfAccount(ctx context.Context, account string) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, deleteCapacitiesOfAccount, account)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var runner_id uuid.UUID
+		if err := rows.Scan(&runner_id); err != nil {
+			return nil, err
+		}
+		items = append(items, runner_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const deleteCapacity = `-- name: DeleteCapacity :exec
 DELETE FROM runner_capacities WHERE runner_id = $1 AND agent_type = $2 AND account = $3::text
 `

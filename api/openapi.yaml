@@ -3576,7 +3576,16 @@ paths:
       tags: [scheduler]
       operationId: deleteProviderAccount
       summary: Remove a provider account
-      description: Removes the account with its limits. It is refused with a conflict while a runner capacity uses it. Take it off the runners first.
+      description: |
+        Removes the account with its limits. While it is on a runner, the call is refused with `invalid_state`
+        unless `detach` is true. While a workflow or a setting names it, the call is refused with `conflict`,
+        also with `detach`. A refused call changes nothing. A running run finishes, and the login stays on
+        the host.
+      parameters:
+        - name: detach
+          in: query
+          description: Take the account off every runner in the same step.
+          schema: { type: boolean, default: false }
       responses:
         "204": { description: The account is removed. }
         default: { $ref: "#/components/responses/Problem" }

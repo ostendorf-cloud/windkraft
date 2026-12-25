@@ -103,6 +103,10 @@ WHERE runner_id = @runner_id AND agent_type = @agent_type AND account = @account
 -- name: DeleteCapacity :exec
 DELETE FROM runner_capacities WHERE runner_id = @runner_id AND agent_type = @agent_type AND account = @account::text;
 
+-- name: DeleteCapacitiesOfAccount :many
+-- Takes the account off every runner and returns these runners.
+DELETE FROM runner_capacities WHERE account = @account::text RETURNING runner_id;
+
 -- name: ListCapacityAccountTypes :many
 -- Which agent types use which account, to check the family of an account. A capacity
 -- with 0 slots counts too: it is listed under the account.

@@ -46,6 +46,39 @@ test('an account is added, put on a runner and shows its sign-in command', async
   await expect(page.getByTestId('provider-account-simon-max')).toHaveCount(0)
 })
 
+test('a refused removal leaves the account on its runners', async ({ page }) => {
+  const list = (await (await page.request.get(`${apiOrigin}/v1/runners`)).json()) as {
+    items: { id: string; name: string }[]
+  }
+  const workstation = list.items.find((runner) => runner.name === 'workstation')!
+  const attached = await page.request.put(
+    `${apiOrigin}/v1/provider-accounts/personal/runners/${workstation.id}`,
+  )
+  expect(attached.ok()).toBe(true)
+  // The default of the installation names the account, so the server refuses to remove it.
+  const named = await page.request.put(`${apiOrigin}/v1/settings`, {
+    data: { default_run: { provider: 'claude', account: 'personal' } },
+  })
+  expect(named.ok()).toBe(true)
+  await page.goto('/en-US/providers')
+  const account = page.getByTestId('provider-account-personal')
+  await expect(account.getByTestId('account-runner-workstation')).toBeVisible()
+
+  const sent: string[] = []
+  page.on('request', (request) => {
+    if (request.method() === 'DELETE') sent.push(new URL(request.url()).pathname)
+  })
+  await account.getByRole('button', { name: 'Remove', exact: true }).click()
+  const refused = page.waitForResponse((response) => response.request().method() === 'DELETE')
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click()
+  expect((await refused).status()).toBe(409)
+  await expect(page.getByText('The account personal is named by')).toContainText('the setting default_run')
+
+  await page.reload()
+  await expect(account.getByTestId('account-runner-workstation')).toBeVisible()
+  expect(sent).toEqual(['/v1/provider-accounts/personal'])
+})
+
 test('a program with one login asks before its account is replaced', async ({ page }) => {
   await page.goto('/en-US/providers')
   const card = page.getByTestId('provider-antigravity')

@@ -63,9 +63,14 @@ func (c *Client) UpdateProviderAccount(ctx context.Context, name string, in gen.
 	return out, err
 }
 
-// DeleteProviderAccount removes a provider account. The server refuses it while a runner uses it.
-func (c *Client) DeleteProviderAccount(ctx context.Context, name string) error {
-	return c.do(ctx, http.MethodDelete, accountPath(name), nil, nil, nil)
+// DeleteProviderAccount removes a provider account. detach takes it off every runner in the same step.
+// Without it the server refuses the removal while a runner uses the account.
+func (c *Client) DeleteProviderAccount(ctx context.Context, name string, detach bool) error {
+	var q url.Values
+	if detach {
+		q = url.Values{"detach": {"true"}}
+	}
+	return c.do(ctx, http.MethodDelete, accountPath(name), q, nil, nil)
 }
 
 // AttachProviderAccount puts an account on a runner. replace takes the place of the account the runner holds.

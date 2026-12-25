@@ -100,6 +100,22 @@ test.describe('priority groups', () => {
 // The real server of this suite, see playwright.real.config.ts.
 const apiUrl = process.env.E2E_API_URL!
 
+// Calls the API with the session of the page, which must show the app.
+const call = (page: Page, method: string, path: string, body?: unknown) =>
+  page.evaluate(
+    async ([api, m, p, b]) => {
+      const response = await fetch(`${api}/v1${p}`, {
+        method: m,
+        credentials: 'include',
+        headers: b ? { 'Content-Type': 'application/json' } : {},
+        body: b || undefined,
+      })
+      const text = await response.text()
+      return { status: response.status, body: text ? JSON.parse(text) : null }
+    },
+    [apiUrl, method, path, body ? JSON.stringify(body) : ''] as const,
+  )
+
 test.describe('workflows', () => {
   const yaml = (name: string) =>
     [
@@ -263,22 +279,6 @@ test.describe('runners', () => {
 })
 
 test.describe('what blocks runs', () => {
-  // Calls the API with the session of the page, which must show the app.
-  const call = (page: Page, method: string, path: string, body?: unknown) =>
-    page.evaluate(
-      async ([api, m, p, b]) => {
-        const response = await fetch(`${api}/v1${p}`, {
-          method: m,
-          credentials: 'include',
-          headers: b ? { 'Content-Type': 'application/json' } : {},
-          body: b || undefined,
-        })
-        const text = await response.text()
-        return { status: response.status, body: text ? JSON.parse(text) : null }
-      },
-      [apiUrl, method, path, body ? JSON.stringify(body) : ''] as const,
-    )
-
   const overviewEntry = (page: Page, account: string) =>
     page.getByTestId('overview-blockers').getByRole('listitem').filter({ hasText: account })
 
@@ -526,28 +526,14 @@ test.describe('removing an account', () => {
     const account = unique('named')
     const workflow = unique('flow')
     await page.goto('/en-US')
-    const post = (path: string, body: unknown) =>
-      page.evaluate(
-        async ([url, b]) => {
-          const response = await fetch(url, {
-            method: 'POST',
-            credentials: 'include',
-            headers: { 'Content-Type': 'application/json' },
-            body: b,
-          })
-          return response.status
-        },
-        [`${apiUrl}/v1${path}`, JSON.stringify(body)] as const,
-      )
-    expect(
-      await post('/provider-accounts', {
-        name: account,
-        family: 'anthropic',
-        billing: 'subscription',
-        reserve_percent: 0,
-        public_projects: false,
-      }),
-    ).toBe(201)
+    const created = await call(page, 'POST', '/provider-accounts', {
+      name: account,
+      family: 'anthropic',
+      billing: 'subscription',
+      reserve_percent: 0,
+      public_projects: false,
+    })
+    expect(created.status).toBe(201)
     const step = {
       key: 'build',
       name: 'Build',
@@ -555,7 +541,7 @@ test.describe('removing an account', () => {
       agent: { run: { provider: 'claude', account }, instruction: 'Build it.' },
       outcomes: [{ key: 'ok', to: 'next' }],
     }
-    expect(await post('/workflows', { name: workflow, steps: [step] })).toBe(201)
+    expect((await call(page, 'POST', '/workflows', { name: workflow, steps: [step] })).status).toBe(201)
 
     await page.goto('/en-US/providers')
     await page
@@ -565,6 +551,98 @@ test.describe('removing an account', () => {
     await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click()
     await expect(page.getByText(`The account ${account} is named by`)).toContainText(workflow)
     await expect(page.getByText('Reload and try again')).toHaveCount(0)
+  })
+
+  test('a refused removal keeps the runner and its slots, an accepted one takes both', async ({ page }) => {
+    const account = unique('kept')
+    let runner: { id: string; name: string } | undefined
+    let workflow: string | undefined
+    let added = false
+    // The slots of the account on the runner, or nothing when it is not on it.
+    const slots = async () => {
+      const read = await call(page, 'GET', `/runners/${runner!.id}`)
+      return (read.body.capacity as { account?: string; slots: number }[]).find((c) => c.account === account)
+        ?.slots
+    }
+    await page.goto('/en-US')
+    try {
+      const created = await call(page, 'POST', '/runners', {
+        name: unique('keeps'),
+        enabled: true,
+        read_access: true,
+        capacity: [{ agent_type: 'claude', slots: 2 }],
+      })
+      expect(created.status).toBe(201)
+      runner = created.body.runner as { id: string; name: string }
+      const write = {
+        family: 'anthropic',
+        billing: 'subscription',
+        reserve_percent: 0,
+        public_projects: false,
+      }
+      expect((await call(page, 'POST', '/provider-accounts', { name: account, ...write })).status).toBe(201)
+      added = true
+      const link = `/provider-accounts/${account}/runners/${runner.id}?replace=true`
+      expect((await call(page, 'PUT', link)).status).toBe(200)
+      const flow = unique('names')
+      const named = await call(page, 'POST', '/workflows', {
+        name: flow,
+        steps: [
+          {
+            key: 'build',
+            name: 'Build',
+            type: 'agent',
+            agent: { run: { provider: 'claude', account }, instruction: 'Build it.' },
+            outcomes: [{ key: 'ok', to: 'next' }],
+          },
+        ],
+      })
+      expect(named.status).toBe(201)
+      workflow = named.body.id as string
+
+      await page.goto('/en-US/providers')
+      const row = page.getByTestId(`provider-account-${account}`)
+      const onRunner = row.getByTestId(`account-runner-${runner.name}`)
+      await expect(onRunner).toBeVisible()
+      const remove = async () => {
+        await row.getByRole('button', { name: 'Remove', exact: true }).click()
+        const answer = page.waitForResponse(
+          (response) =>
+            response.request().method() === 'DELETE' && response.url().includes('/provider-accounts/'),
+        )
+        await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click()
+        return (await answer).status()
+      }
+
+      expect(await remove()).toBe(409)
+      await expect(page.getByText(`The account ${account} is named by`)).toContainText(flow)
+      await page.reload()
+      await expect(onRunner).toBeVisible()
+      expect(await slots()).toBe(2)
+
+      expect((await call(page, 'DELETE', `/workflows/${workflow}`)).status).toBe(204)
+      workflow = undefined
+      expect(await remove()).toBe(204)
+      added = false
+      await expect(row).toHaveCount(0)
+      await page.reload()
+      await expect(page.getByTestId('default-run')).toBeVisible()
+      await expect(row).toHaveCount(0)
+      expect(await slots()).toBeUndefined()
+    } finally {
+      // The other tests share the database.
+      if (workflow) await call(page, 'DELETE', `/workflows/${workflow}`)
+      if (runner) {
+        await call(page, 'PUT', `/runners/${runner.id}`, {
+          name: runner.name,
+          enabled: false,
+          read_access: true,
+          capacity: [],
+        })
+        await call(page, 'DELETE', `/runners/${runner.id}`)
+      }
+      if (added) await call(page, 'DELETE', `/provider-accounts/${account}?detach=true`)
+    }
   })
 })
 

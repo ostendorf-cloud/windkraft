@@ -2552,7 +2552,10 @@ export interface paths {
         post?: never;
         /**
          * Remove a provider account
-         * @description Removes the account with its limits. It is refused with a conflict while a runner capacity uses it. Take it off the runners first.
+         * @description Removes the account with its limits. While it is on a runner, the call is refused with `invalid_state`
+         *     unless `detach` is true. While a workflow or a setting names it, the call is refused with `conflict`,
+         *     also with `detach`. A refused call changes nothing. A running run finishes, and the login stays on
+         *     the host.
          */
         delete: operations["deleteProviderAccount"];
         options?: never;
@@ -12618,7 +12621,10 @@ export interface operations {
     };
     deleteProviderAccount: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Take the account off every runner in the same step. */
+                detach?: boolean;
+            };
             header?: never;
             path: {
                 name: components["parameters"]["ProviderAccountName"];

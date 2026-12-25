@@ -48,10 +48,6 @@ const signInOpen = computed({
 
 async function remove(account: Account) {
   try {
-    // An account on a runner cannot be removed: take it off first, so one action does what the person means.
-    for (const item of account.runners) {
-      await mutations.detachProviderAccount.mutateAsync({ name: account.name, runnerId: item.runner_id })
-    }
     await mutations.deleteProviderAccount.mutateAsync(account.name)
     notify.success(t('providers.account.removed', { name: account.name }))
   } catch (error) {

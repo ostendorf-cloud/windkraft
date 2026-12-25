@@ -3,7 +3,10 @@
 package runnerhub_test
 
 import (
+	"encoding/json"
 	"errors"
+	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -136,5 +139,66 @@ func TestAnOutdatedRunnerGetsNoFurtherAccount(t *testing.T) {
 	}
 	if _, err := e.hub.StartSignIn(e.runnerID, gen.Codex, "second", "second"); !errors.Is(err, runnerhub.ErrSignInUnsupported) {
 		t.Errorf("sign-in of a further account: %v", err)
+	}
+}
+
+// A removal that is refused leaves the account on the runner with its slots and sign-in state. An accepted
+// one takes it off and tells the connected runner.
+func TestRemovingAnAccountHappensCompletelyOrNotAtAll(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	call := func(method, path, body string, want int) []byte {
+		t.Helper()
+		status, _, data := e.do(method, "/v1"+path, body, "")
+		if status != want {
+			t.Fatalf("%s %s = %d %s, want %d", method, path, status, data, want)
+		}
+		return data
+	}
+	runner := "/runners/" + e.runnerID.String()
+	for _, name := range []string{"first", "second"} {
+		call(http.MethodPost, "/provider-accounts", `{"name":"`+name+`","family":"openai","billing":"subscription","reserve_percent":0,"public_projects":false}`, http.StatusCreated)
+		call(http.MethodPut, "/provider-accounts/"+name+"/runners/"+e.runnerID.String(), "", http.StatusOK)
+	}
+	call(http.MethodPut, runner, `{"name":"r1","enabled":true,"read_access":true,"capacity":[`+
+		`{"agent_type":"codex","slots":1,"account":"first"},{"agent_type":"codex","slots":3,"account":"second"}]}`, http.StatusOK)
+
+	c := e.connectCodex(wire.FeatureAccounts)
+	expect[*wire.Accounts](c)
+	c.reportSignIn(e,
+		wire.SignInStatusEntry{AgentType: gen.Codex, State: wire.SignedIn, Kind: wire.KindSubscription},
+		wire.SignInStatusEntry{AgentType: gen.Codex, Login: "second", State: wire.SignedIn, Kind: wire.KindSubscription},
+	)
+	capacities := func() []gen.RunnerCapacityState {
+		t.Helper()
+		var r gen.Runner
+		if err := json.Unmarshal(call(http.MethodGet, runner, "", http.StatusOK), &r); err != nil {
+			t.Fatal(err)
+		}
+		return r.Capacity
+	}
+	before := capacities()
+
+	var workflow gen.Workflow
+	if err := json.Unmarshal(call(http.MethodPost, "/workflows", `{"name":"named","steps":[{"key":"build","name":"Build","type":"agent",`+
+		`"agent":{"run":{"provider":"codex","account":"second"},"instruction":"Do it."},"outcomes":[{"key":"ok","to":"next"}]}]}`, http.StatusCreated), &workflow); err != nil {
+		t.Fatal(err)
+	}
+
+	var p gen.Problem
+	if err := json.Unmarshal(call(http.MethodDelete, "/provider-accounts/second?detach=true", "", http.StatusConflict), &p); err != nil || p.Code != gen.Conflict {
+		t.Fatalf("problem = %+v %v, want conflict", p, err)
+	}
+	if after := capacities(); !reflect.DeepEqual(after, before) {
+		t.Fatalf("capacities after the refusal = %+v, want %+v", after, before)
+	}
+
+	call(http.MethodDelete, "/workflows/"+workflow.Id.String(), "", http.StatusNoContent)
+	call(http.MethodDelete, "/provider-accounts/second?detach=true", "", http.StatusNoContent)
+	if frame := expect[*wire.Accounts](c); len(frame.Accounts) != 0 {
+		t.Errorf("accounts = %+v, want no login of the removed account", frame.Accounts)
+	}
+	if after := capacities(); len(after) != 1 || after[0].Account == nil || *after[0].Account != "first" {
+		t.Errorf("capacities = %+v, want only the first account", after)
 	}
 }

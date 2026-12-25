@@ -183,6 +183,15 @@ export function createAdmin(seed: Seed) {
     return null
   }
 
+  function takeOff(account: Schemas['ProviderAccount'], runnerId: string) {
+    const host = runners.find((item) => item.id === runnerId)
+    if (host) {
+      const several = host.capacity.filter((c) => c.agent_type === account.provider).length > 1
+      if (several) host.capacity = host.capacity.filter((c) => c.account !== account.name)
+    }
+    account.runners = account.runners.filter((r) => r.runner_id !== runnerId)
+  }
+
   function setUpHost(scenario: HostScenario) {
     checksOnAttach = true
     budgets = (scenario.budgets ?? []).map((account) => budgetOf(account, null, 50))
@@ -1252,12 +1261,30 @@ export function createAdmin(seed: Seed) {
         return { status: 200, body: found }
       }
       if (!runnerId && method === 'DELETE') {
-        if (found.runners.length > 0)
+        const detach = url.searchParams.get('detach') === 'true'
+        if (!detach && found.runners.length > 0)
           return problem(
             409,
             'invalid_state',
             `The account ${found.name} is on a runner and cannot be removed. Take it off the runners first`,
           )
+        const names = (choice?: Schemas['RunChoice'] | null) => choice?.account === found.name
+        const namedBy = [
+          ...(names(settings.default_run) ? ['the setting default_run'] : []),
+          ...((settings.opinion_runs ?? []).some(names) ? ['the setting opinion_runs'] : []),
+          ...workflows
+            .filter((workflow) =>
+              workflow.steps.some((step) => [step.agent?.run, ...(step.agent?.fallbacks ?? [])].some(names)),
+            )
+            .map((workflow) => `the workflow ${workflow.name}`),
+        ]
+        if (namedBy.length > 0)
+          return problem(
+            409,
+            'conflict',
+            `The account ${found.name} is named by ${namedBy.join(', ')}. Choose another account there first`,
+          )
+        for (const on of [...found.runners]) takeOff(found, on.runner_id)
         providerAccounts = providerAccounts.filter((account) => account !== found)
         return { status: 204, body: null }
       }
@@ -1337,12 +1364,7 @@ export function createAdmin(seed: Seed) {
         return { status: 200, body: onRunner }
       }
       if (runnerId && method === 'DELETE') {
-        const host = runners.find((item) => item.id === runnerId)
-        if (host) {
-          const several = host.capacity.filter((c) => c.agent_type === found.provider).length > 1
-          if (several) host.capacity = host.capacity.filter((c) => c.account !== found.name)
-        }
-        found.runners = found.runners.filter((r) => r.runner_id !== runnerId)
+        takeOff(found, runnerId)
         return { status: 204, body: null }
       }
     }

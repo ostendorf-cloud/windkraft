@@ -377,8 +377,9 @@ type (
 		Reserve        *int    `json:"reserve,omitempty" jsonschema:"the share of the limit that stays unused, 0 to 90"`
 		PublicProjects *bool   `json:"public_projects,omitempty"`
 	}
-	providerNameIn struct {
-		Name string `json:"name" jsonschema:"the name of the account"`
+	providerRemoveIn struct {
+		Name   string `json:"name" jsonschema:"the name of the account"`
+		Detach bool   `json:"detach,omitempty" jsonschema:"take the account off every runner in the same step"`
 	}
 	providerAttachIn struct {
 		Name    string `json:"name" jsonschema:"the name of the account"`
@@ -488,7 +489,7 @@ func (s *Server) addTools() {
 	add(s, "list_provider_accounts", "List the provider accounts with their limits, tokens used and runners. A runner that is not signed in shows the command to run on its host.", readOnly, s.providersList)
 	add(s, "add_provider_account", "Add a provider account, and put it on runners. No login passes through windkraft: a host that is not signed in needs its sign-in command, which the result names.", writes, s.providerAdd)
 	add(s, "update_provider_account", "Rename a provider account, or change its program, kind, reserve or public projects. A rename takes usage, limits, budgets, runners, workflows and settings along, and running work goes on.", writes, s.providerUpdate)
-	add(s, "remove_provider_account", "Remove a provider account that no runner uses.", destructive, s.providerRemove)
+	add(s, "remove_provider_account", "Remove a provider account. It is refused while a runner uses it, unless detach is true: that takes it off every runner in the same step. It is always refused while a workflow or a setting names it, and nothing changes then.", destructive, s.providerRemove)
 	add(s, "attach_provider_account", "Put a provider account on a runner. A runner holds several accounts of Claude Code and of Codex, each with a sign-in of its own, and one of every other program. replace puts the account on the default login in place of the one there. When no account is there, the account takes the place of the only account of the program, which is taken off the runner.", writes, s.providerAttach)
 	add(s, "detach_provider_account", "Take a provider account off a runner.", destructive, s.providerDetach)
 	add(s, "workflows_list", "List the workflows with ID, name, version, the number of steps and, for a built-in workflow, the release it comes with.", readOnly, s.workflowsList)
@@ -1544,8 +1545,8 @@ func (s *Server) providerUpdate(ctx context.Context, in providerUpdateIn) (any, 
 	return s.c.UpdateProviderAccount(ctx, in.Name, patch)
 }
 
-func (s *Server) providerRemove(ctx context.Context, in providerNameIn) (any, error) {
-	if err := s.c.DeleteProviderAccount(ctx, in.Name); err != nil {
+func (s *Server) providerRemove(ctx context.Context, in providerRemoveIn) (any, error) {
+	if err := s.c.DeleteProviderAccount(ctx, in.Name, in.Detach); err != nil {
 		return nil, err
 	}
 	return map[string]string{"removed": in.Name}, nil

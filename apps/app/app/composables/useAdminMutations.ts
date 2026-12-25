@@ -362,7 +362,10 @@ export function useAdminMutations() {
 
   const deleteProviderAccount = useMutation({
     mutation: async (name: string) => {
-      await $api.DELETE('/provider-accounts/{name}', { params: { path: { name } } })
+      // The server takes the account off its runners and removes it in one step, or changes nothing.
+      await $api.DELETE('/provider-accounts/{name}', {
+        params: { path: { name }, query: { detach: true } },
+      })
     },
     onSettled: refreshAccounts,
   })
