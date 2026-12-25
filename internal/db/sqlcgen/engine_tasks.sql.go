@@ -2608,13 +2608,17 @@ func (q *Queries) SetCheckRepeating(ctx context.Context, arg SetCheckRepeatingPa
 	return task_id, err
 }
 
-const setSchedulerPaused = `-- name: SetSchedulerPaused :exec
-UPDATE settings SET scheduler_paused = $1, updated_at = now() WHERE singleton
+const setSchedulerPaused = `-- name: SetSchedulerPaused :execrows
+UPDATE settings SET scheduler_paused = $1, updated_at = now() WHERE singleton AND scheduler_paused <> $1
 `
 
-func (q *Queries) SetSchedulerPaused(ctx context.Context, paused bool) error {
-	_, err := q.db.Exec(ctx, setSchedulerPaused, paused)
-	return err
+// No row changes when the scheduler already is in that state.
+func (q *Queries) SetSchedulerPaused(ctx context.Context, paused bool) (int64, error) {
+	result, err := q.db.Exec(ctx, setSchedulerPaused, paused)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const setTaskBranch = `-- name: SetTaskBranch :execrows

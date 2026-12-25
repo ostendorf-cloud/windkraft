@@ -83,6 +83,7 @@ type Check struct {
 	RepeatingChecks    []string
 	LimitedUntil       *time.Time
 	LimitWaitedSeconds int32
+	SchedulerResumedAt *time.Time
 }
 
 type Comment struct {

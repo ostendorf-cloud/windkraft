@@ -65,10 +65,16 @@ func pausedBeforeCheck(t *testing.T) (*schedEnv, uuid.UUID, uuid.UUID) {
 	return e, runner, task.Id
 }
 
-// age moves the checks and the resume of the runners into the past on the clock of the database.
+// switchScheduler pauses or resumes the scheduler over the API, as a person does.
+func (e *schedEnv) switchScheduler(paused bool) {
+	e.t.Helper()
+	decode[gen.Scheduler](e.t, e.do(http.MethodPatch, "/scheduler", map[string]any{"paused": paused}), http.StatusOK)
+}
+
+// age moves the checks and the resumes into the past on the clock of the database.
 func (e *schedEnv) age(d time.Duration) {
 	e.t.Helper()
-	e.exec("UPDATE checks SET created_at = created_at - make_interval(secs => $1)", d.Seconds())
+	e.exec("UPDATE checks SET created_at = created_at - make_interval(secs => $1), scheduler_resumed_at = scheduler_resumed_at - make_interval(secs => $1)", d.Seconds())
 	e.exec("UPDATE runners SET resumed_at = resumed_at - make_interval(secs => $1)", d.Seconds())
 }
 
@@ -129,6 +135,79 @@ func TestASentCheckCountsIsResentAndTimesOutDuringAPause(t *testing.T) {
 	e.tick()
 	if _, status := e.state(task.Id); status == "checking" {
 		t.Error("the sent check did not time out")
+	}
+}
+
+func TestAnUnsentCheckWaitsForTheResumeOfTheScheduler(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	project := e.project("shop", e.checkFlow().Id)
+	e.runnerOf("r1", "a", 1, true)
+	task := e.started(project.Id)
+	e.tick()
+	e.switchScheduler(true)
+	e.finishRun(e.hub.lastStart(t).RunID, prResult)
+	want := func(when, status string, sent int) {
+		t.Helper()
+		e.tick()
+		if _, got := e.state(task.Id); got != status || len(e.hub.checks) != sent {
+			t.Fatalf("%s: %s, checks sent %d, want %s, %d", when, got, len(e.hub.checks), status, sent)
+		}
+	}
+	want("paused", "checking", 0)
+	e.age(time.Hour)
+	want("paused past the timeout", "checking", 0)
+
+	e.switchScheduler(false)
+	want("resumed", "checking", 1)
+	// The timeout is 10 minutes and the margin 2.
+	e.age(11 * time.Minute)
+	want("before the timeout since the resume", "checking", 1)
+	// Neither a second resume nor a later pause gives a sent check more time.
+	e.switchScheduler(false)
+	e.switchScheduler(true)
+	e.switchScheduler(false)
+	e.age(2 * time.Minute)
+	e.tick()
+	if got := e.getTask(task.Id); got.AttentionReason == nil || *got.AttentionReason != gen.AttentionReason("check_timeout") {
+		t.Errorf("past the timeout since the resume: %s %v", got.State, got.AttentionReason)
+	}
+}
+
+func TestASentCheckTimesOutWhileTheSchedulerIsPaused(t *testing.T) {
+	t.Parallel()
+	e, task, _ := overdueCheck(t)
+	e.switchScheduler(true)
+	e.tick()
+	if got := e.getTask(task.Id); got.AttentionReason == nil || *got.AttentionReason != gen.AttentionReason("check_timeout") {
+		t.Errorf("task = %s %v, want check_timeout", got.State, got.AttentionReason)
+	}
+}
+
+func TestOnlyAResumeOfAPausedSchedulerRestartsAnUnsentCheck(t *testing.T) {
+	t.Parallel()
+	e, _, _ := pausedBeforeCheck(t) // The paused runner keeps the check unsent.
+	restarted := func() *time.Time {
+		t.Helper()
+		var at *time.Time
+		if err := e.pool.QueryRow(t.Context(), "SELECT scheduler_resumed_at FROM checks").Scan(&at); err != nil {
+			t.Fatal(err)
+		}
+		return at
+	}
+	e.switchScheduler(false)
+	e.switchScheduler(true)
+	if at := restarted(); at != nil {
+		t.Fatalf("scheduler_resumed_at = %v before a resume", at)
+	}
+	e.switchScheduler(false)
+	first := restarted()
+	if first == nil {
+		t.Fatal("no scheduler_resumed_at after the resume")
+	}
+	e.switchScheduler(false)
+	if second := restarted(); !second.Equal(*first) {
+		t.Errorf("a resume of a running scheduler moved it from %v to %v", first, second)
 	}
 }
 
