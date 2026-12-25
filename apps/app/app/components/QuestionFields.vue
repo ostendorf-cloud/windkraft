@@ -21,6 +21,11 @@ function valueOf(id: string): AnswerValue {
 
 const decided = (id: string) => answers.value[id]?.decide === true
 
+// The errors that the checkbox of an option or of "none of these" refers to.
+function describedBy(id: string, text?: string) {
+  return [text, errors.value[id] ? `answer-${id}-error` : ''].filter(Boolean).join(' ') || undefined
+}
+
 // "Decide yourself" leaves the question to the agent. The inputs of the question are cleared
 // while it is on, and the question no longer needs an answer.
 function setDecide(id: string, on: boolean | 'indeterminate') {
@@ -39,11 +44,20 @@ function setSingle(id: string, label: string) {
   answers.value = { ...answers.value, [id]: { ...valueOf(id), selected: [label] } }
 }
 
+// "None of these" and the options exclude each other. The note stays.
+function setNone(id: string, on: boolean | 'indeterminate') {
+  const { text, selected } = valueOf(id)
+  answers.value = {
+    ...answers.value,
+    [id]: on === true ? { text, selected: [], none: true } : { text, selected },
+  }
+}
+
 function toggle(id: string, label: string, on: boolean | 'indeterminate') {
   const rest = valueOf(id).selected.filter((item) => item !== label)
   answers.value = {
     ...answers.value,
-    [id]: { ...valueOf(id), selected: on === true ? [...rest, label] : rest },
+    [id]: { ...valueOf(id), selected: on === true ? [...rest, label] : rest, none: false },
   }
 }
 
@@ -171,12 +185,10 @@ function useAllRecommendations() {
                 :aria-invalid="!!errors[question.id]"
                 :aria-labelledby="`answer-${question.id}-${index}-label`"
                 :aria-describedby="
-                  [
-                    option.description ? `answer-${question.id}-${index}-text` : '',
-                    errors[question.id] ? `answer-${question.id}-error` : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' ') || undefined
+                  describedBy(
+                    question.id,
+                    option.description ? `answer-${question.id}-${index}-text` : undefined,
+                  )
                 "
                 @update:model-value="toggle(question.id, option.label, $event)"
               />
@@ -190,6 +202,24 @@ function useAllRecommendations() {
                 <UiFieldDescription v-if="option.description" :id="`answer-${question.id}-${index}-text`">{{
                   option.description
                 }}</UiFieldDescription>
+              </UiFieldContent>
+            </UiField>
+          </UiFieldLabel>
+          <UiFieldLabel :for="`answer-${question.id}-none`" class="min-h-11 min-w-0 cursor-pointer">
+            <UiField orientation="horizontal" class="min-w-0">
+              <UiCheckbox
+                :id="`answer-${question.id}-none`"
+                :model-value="valueOf(question.id).none === true"
+                :disabled="decided(question.id)"
+                :aria-invalid="!!errors[question.id]"
+                :aria-labelledby="`answer-${question.id}-none-label`"
+                :aria-describedby="describedBy(question.id)"
+                @update:model-value="setNone(question.id, $event)"
+              />
+              <UiFieldContent class="min-w-0 wrap-anywhere">
+                <UiFieldTitle :id="`answer-${question.id}-none-label`" class="w-auto flex-wrap">
+                  {{ t('respond.noneOfThese') }}
+                </UiFieldTitle>
               </UiFieldContent>
             </UiField>
           </UiFieldLabel>

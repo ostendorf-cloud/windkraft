@@ -3892,13 +3892,19 @@ type Answer struct {
 
 	// DecideYourself The person leaves this decision to the agent. Valid for every kind
 	// of question. When it is `true`, `answer` and `selected` must be
-	// absent or empty.
-	DecideYourself *bool  `json:"decide_yourself,omitempty"`
-	QuestionId     string `json:"question_id"`
+	// absent or empty, and `none_selected` must be absent or `false`.
+	DecideYourself *bool `json:"decide_yourself,omitempty"`
+
+	// NoneSelected The person chose none of the options on purpose. Only for a
+	// `multiple` question. When it is `true`, `selected` must be absent or
+	// empty, and `answer` may hold a note.
+	NoneSelected *bool  `json:"none_selected,omitempty"`
+	QuestionId   string `json:"question_id"`
 
 	// Selected The labels of the chosen options. Absent or empty for a `text`
-	// question. Exactly one for `single`, at least one for `multiple`, each
-	// an option of the question, none twice.
+	// question. Exactly one for `single`, each an option of the question,
+	// none twice. At least one for `multiple`, unless `none_selected` is
+	// `true` or `answer` holds a note.
 	Selected *[]string `json:"selected,omitempty"`
 }
 
@@ -5397,16 +5403,22 @@ type OrchestratorEffectAnswer struct {
 
 	// DecideYourself The person leaves this decision to the agent. Valid for every kind
 	// of question. When it is `true`, `answer` and `selected` must be
-	// absent or empty.
-	DecideYourself *bool  `json:"decide_yourself,omitempty"`
-	QuestionId     string `json:"question_id"`
+	// absent or empty, and `none_selected` must be absent or `false`.
+	DecideYourself *bool `json:"decide_yourself,omitempty"`
+
+	// NoneSelected The person chose none of the options on purpose. Only for a
+	// `multiple` question. When it is `true`, `selected` must be absent or
+	// empty, and `answer` may hold a note.
+	NoneSelected *bool  `json:"none_selected,omitempty"`
+	QuestionId   string `json:"question_id"`
 
 	// QuestionTitle The title of the question of the task that this answers. Empty when it has none.
 	QuestionTitle string `json:"question_title"`
 
 	// Selected The labels of the chosen options. Absent or empty for a `text`
-	// question. Exactly one for `single`, at least one for `multiple`, each
-	// an option of the question, none twice.
+	// question. Exactly one for `single`, each an option of the question,
+	// none twice. At least one for `multiple`, unless `none_selected` is
+	// `true` or `answer` holds a note.
 	Selected *[]string `json:"selected,omitempty"`
 }
 
@@ -6438,7 +6450,8 @@ type Question struct {
 	Id string `json:"id"`
 
 	// Kind How the person answers. `text`: free text. `single`: pick one option.
-	// `multiple`: pick one or more options. A question without a kind is `text`.
+	// `multiple`: pick any number of the options, also none. A question without a kind is
+	// `text`.
 	Kind *QuestionKind `json:"kind,omitempty"`
 
 	// Options The options of a `single` or `multiple` question: 2 to 10, with
@@ -6459,7 +6472,8 @@ type Question struct {
 }
 
 // QuestionKind How the person answers. `text`: free text. `single`: pick one option.
-// `multiple`: pick one or more options. A question without a kind is `text`.
+// `multiple`: pick any number of the options, also none. A question without a kind is
+// `text`.
 type QuestionKind string
 
 // QuestionOption defines model for QuestionOption.

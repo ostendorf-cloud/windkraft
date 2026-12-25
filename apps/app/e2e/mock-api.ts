@@ -1224,7 +1224,8 @@ function respond(t: Schemas['Task'], input: Schemas['HumanResponse']): Answer {
       const given = input.answers?.find((a) => a.question_id === question.id)
       if (given?.decide_yourself || (!given && input.decide_all_open)) continue
       const choice = question.kind === 'single' || question.kind === 'multiple'
-      if (!(choice ? given?.selected?.length : given?.answer)) {
+      const none = question.kind === 'multiple' && (given?.none_selected || given?.answer?.trim())
+      if (!(choice ? given?.selected?.length || none : given?.answer)) {
         missing.push({ field: `answers.${question.id}`, code: 'required' })
       }
     }

@@ -139,6 +139,8 @@ func validateAnswer(i int, qu Stored, a gen.Answer) ([]gen.FieldError, error) {
 	}
 	answerField := fmt.Sprintf("answers[%d].answer", i)
 	selectedField := fmt.Sprintf("answers[%d].selected", i)
+	noneField := fmt.Sprintf("answers[%d].none_selected", i)
+	none := a.NoneSelected != nil && *a.NoneSelected
 	if a.DecideYourself != nil && *a.DecideYourself {
 		// The person leaves the decision to the agent: nothing else may come
 		// with it, whatever the kind of the question is.
@@ -149,7 +151,13 @@ func validateAnswer(i int, qu Stored, a gen.Answer) ([]gen.FieldError, error) {
 		if len(selected) > 0 {
 			fields = append(fields, problem.Field(selectedField, gen.InvalidFormat))
 		}
+		if none {
+			fields = append(fields, problem.Field(noneField, gen.InvalidFormat))
+		}
 		return fields, nil
+	}
+	if none && (qu.Kind != string(gen.Multiple) || len(selected) > 0) {
+		return []gen.FieldError{problem.Field(noneField, gen.InvalidFormat)}, nil
 	}
 	if qu.Kind == string(gen.Text) {
 		switch {
@@ -167,6 +175,11 @@ func validateAnswer(i int, qu Stored, a gen.Answer) ([]gen.FieldError, error) {
 	labels := make(map[string]bool, len(options))
 	for _, o := range options {
 		labels[o.Label] = true
+	}
+	// A multiple choice may have nothing chosen when the person says so, with
+	// the field or with a note. An untouched question stays refused.
+	if qu.Kind == string(gen.Multiple) && len(selected) == 0 && (none || strings.TrimSpace(answer) != "") {
+		return nil, nil
 	}
 	switch {
 	case len(selected) == 0:

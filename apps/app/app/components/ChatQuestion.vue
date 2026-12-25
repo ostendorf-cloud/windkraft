@@ -120,7 +120,7 @@ function outcome(value: string): string {
             {{ outcome(effect.outcome) }}
             <span v-if="effect.comment" class="whitespace-pre-wrap">· {{ effect.comment }}</span>
             <span v-for="answer in effect.answers" :key="answer.question_id">
-              · {{ effectAnswerLine(answer, t('respond.decideYourself')) }}</span
+              · {{ effectAnswerLine(answer, t('respond.decideYourself'), t('respond.noneOfThese')) }}</span
             >
             <span v-if="effect.state" class="text-muted-foreground">
               ({{ t(`chat.question.effect.${effect.state}`) }})

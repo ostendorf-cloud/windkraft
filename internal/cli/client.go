@@ -331,7 +331,30 @@ func (c *Client) FindTask(ctx context.Context, ref string) (gen.Task, error) {
 func (c *Client) RespondToTask(ctx context.Context, id uuid.UUID, in gen.HumanResponse) (gen.Task, error) {
 	var out gen.Task
 	err := c.do(ctx, http.MethodPost, "/tasks/"+id.String()+"/respond", nil, in, &out)
+	var p *ProblemError
+	if in.Answers != nil && errors.As(err, &p) {
+		nameQuestions(p.Fields, *in.Answers)
+	}
 	return out, err
+}
+
+// nameQuestions writes the ID of the question in place of the index in each
+// field `answers[<index>]…`, because a person knows the ID and not the position
+// in the request. A field with an index outside the sent answers stays.
+func nameQuestions(fields []gen.FieldError, sent []gen.Answer) {
+	for i, f := range fields {
+		rest, ok := strings.CutPrefix(f.Field, "answers[")
+		if !ok {
+			continue
+		}
+		index, tail, ok := strings.Cut(rest, "]")
+		if !ok {
+			continue
+		}
+		if n, err := strconv.Atoi(index); err == nil && n >= 0 && n < len(sent) {
+			fields[i].Field = "answers[" + sent[n].QuestionId + "]" + tail
+		}
+	}
 }
 
 // ListComments returns all comments of a task, oldest first.

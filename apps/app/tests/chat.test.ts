@@ -161,11 +161,16 @@ describe('the conversation', () => {
 
   it('names the question each answer of an effect is for, and says decide yourself in words', () => {
     const line = (answer: object) =>
-      effectAnswerLine({ question_id: 'q1', question_title: '', ...answer }, 'Decide yourself')
+      effectAnswerLine(
+        { question_id: 'q1', question_title: '', ...answer },
+        'Decide yourself',
+        'None of these',
+      )
     expect(line({ question_title: 'Ship it?', selected: ['Yes'], answer: 'today' })).toBe(
       'Ship it?: Yes, today',
     )
     expect(line({ decide_yourself: true })).toBe('q1: Decide yourself')
+    expect(line({ none_selected: true, answer: 'later' })).toBe('q1: None of these, later')
   })
 
   it('is read again on the events that change it, and no message event is left', () => {

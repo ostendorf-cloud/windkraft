@@ -90,6 +90,9 @@ func toolError(err error) error {
 		for _, t := range p.Tasks {
 			text += fmt.Sprintf("\n#%d %s", t.Number, t.Title)
 		}
+		for _, f := range p.Fields {
+			text += fmt.Sprintf("; %s: %s", f.Field, f.Code)
+		}
 		return fmt.Errorf("%s: %s", p.Code, text)
 	}
 	return err
@@ -216,7 +219,7 @@ type (
 		RequestID    string       `json:"request_id,omitempty" jsonschema:"the id of pending_request from task_show; when the text or the request changed since, the answer is refused"`
 		Outcome      string       `json:"outcome,omitempty" jsonschema:"one of the outcomes of the request, such as approve or reject; optional when the request has one outcome"`
 		Comment      string       `json:"comment,omitempty" jsonschema:"the comment; a rejection needs one"`
-		Answers      []gen.Answer `json:"answers,omitempty" jsonschema:"the answers to the questions of the request"`
+		Answers      []gen.Answer `json:"answers,omitempty" jsonschema:"the answers to the questions of the request; none_selected chooses none of the options of a multiple question"`
 		CancelReason string       `json:"cancel_reason,omitempty" jsonschema:"duplicate or not_wanted, only for an outcome that cancels the task"`
 	}
 	taskCancelIn struct {

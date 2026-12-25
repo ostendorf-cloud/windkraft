@@ -511,6 +511,55 @@ func TestRespondToChoiceQuestions(t *testing.T) {
 	})
 }
 
+// A multiple choice takes "none", said with the field or with a note alone.
+func TestRespondWithNoneSelected(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	_, project := e.taskFlow()
+	one := map[string]any{"question_id": "q1", "selected": []string{"Cursor"}}
+	text := map[string]any{"question_id": "q3", "answer": "50"}
+	for _, tt := range []struct {
+		name string
+		many map[string]any
+		want string
+	}{
+		{"the field", map[string]any{"question_id": "q2", "none_selected": true}, "Answer: none selected"},
+		{"a note alone", map[string]any{"question_id": "q2", "selected": []string{}, "answer": "None of them"}, "Answer: none selected\nNote: None of them"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			task, pending := e.askThree(project.Id)
+			path := "/tasks/" + task.Id.String() + "/respond"
+			respond := func(answers ...map[string]any) *httptest.ResponseRecorder {
+				return e.do(http.MethodPost, path, map[string]any{"request_id": pending.Id, "outcome": "answered", "answers": answers})
+			}
+			for _, refused := range []struct {
+				answers []map[string]any
+				field   string
+			}{
+				{[]map[string]any{one, {"question_id": "q2", "none_selected": true, "selected": []string{"Page"}}, text}, "answers[1].none_selected"},
+				{[]map[string]any{{"question_id": "q1", "none_selected": true}, tt.many, text}, "answers[0].none_selected"},
+				{[]map[string]any{one, tt.many, {"question_id": "q3", "answer": "50", "none_selected": true}}, "answers[2].none_selected"},
+				{[]map[string]any{one, {"question_id": "q2", "decide_yourself": true, "none_selected": true}, text}, "answers[1].none_selected"},
+			} {
+				p := expectProblem(t, respond(refused.answers...), http.StatusBadRequest, gen.ValidationFailed)
+				expectField(t, p, refused.field, gen.InvalidFormat)
+			}
+			moved := decode[gen.Task](t, respond(one, tt.many, text), http.StatusOK)
+			if stepOf(moved) != "approve" {
+				t.Fatalf("moved = %+v", moved)
+			}
+			list := decode[gen.CommentList](t, e.do(http.MethodGet, "/tasks/"+task.Id.String()+"/comments", nil), http.StatusOK)
+			want := "**Formats**\nWhich?\n\n" + tt.want + "\n\n**Limit**"
+			for _, c := range list.Items {
+				if c.Kind == gen.CommentKind("response") && strings.Contains(c.Body, want) {
+					return
+				}
+			}
+			t.Errorf("no response comment with %q in %+v", want, list.Items)
+		})
+	}
+}
+
 // askThree makes the task wait on one question of each kind.
 func (e *env) askThree(project uuid.UUID) (gen.Task, *gen.HumanRequest) {
 	e.t.Helper()

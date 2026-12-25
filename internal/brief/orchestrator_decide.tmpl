@@ -23,7 +23,7 @@ At most 20, performed one by one. Each has `operation`, `reason` (1 to 1000 char
 - `createComment` task_id, body `{body}`
 - `updateTask` task_id, body `{title?, description?, priority?, blocked_by?, limits?}`; send limits alone
 - `setTargetRelease` body `{task_ids, target_release}`: `null` clears the target
-- `respondToTask` task_id, body `{request_id, outcome, comment?, answers?: [{question_id, answer?, selected?, decide_yourself?}]}`; `reject` needs a comment
+- `respondToTask` task_id, body `{request_id, outcome, comment?, answers?: [{question_id, answer?, selected?, decide_yourself?, none_selected?}]}`; `reject` needs a comment
 - `passOnTask` task_id, body `{reason, level?}`: a person decides. `setTaskLevel` task_id, body `{level}`: how urgent an item that waits for a person is. A level says whether their phone rings: `normal` (the default, no push), `important` (work stands still until they answer) or `urgent` (cannot wait for the end of their quiet hours). `urgent` needs 3 open tasks that wait for the task, a target release on it or on one of them, or a caught secret, and at most 3 go out in 24 hours: when refused, use `important`. You learn of a refusal only in your next turn, so to pass on an item that is `urgent`, pass it on with `important` and set `urgent` with a second action after it.
 - `holdTask` task_id, body `{reason, until_task_id?}`; `endTaskHold` task_id
 - `cancelTask` task_id, body `{reason?}`; `retryTask` task_id; `startTaskAnyway` task_id

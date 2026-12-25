@@ -162,6 +162,8 @@ type respondFlags struct {
 	RequestSet bool
 	Answers    []string
 	Selects    []string
+	// SelectNone holds the IDs of the questions of --select-none.
+	SelectNone []string
 	// FileAnswers holds the answers of --answers-file, when it was given.
 	FileAnswers []gen.Answer
 	HaveFile    bool
@@ -181,8 +183,13 @@ func (f respondFlags) check() error {
 	if err := cli.CheckLength("comment", f.Comment, cli.MaxComment); err != nil {
 		return usageError{err}
 	}
-	if f.HaveFile && (len(f.Answers) > 0 || len(f.Selects) > 0) {
-		return usagef("use --answers-file or --answer and --select, not both")
+	if f.HaveFile && (len(f.Answers) > 0 || len(f.Selects) > 0 || len(f.SelectNone) > 0) {
+		return usagef("use --answers-file or --answer, --select and --select-none, not both")
+	}
+	for _, id := range f.SelectNone {
+		if strings.TrimSpace(id) == "" {
+			return usagef("--select-none needs a question ID")
+		}
 	}
 	if f.RequestSet {
 		if _, err := uuid.Parse(f.Request); err != nil {
@@ -232,7 +239,7 @@ func buildResponse(f respondFlags, req gen.HumanRequest) (gen.HumanResponse, err
 	answers := f.FileAnswers
 	if !f.HaveFile {
 		var err error
-		if answers, err = mergeAnswers(f.Answers, f.Selects); err != nil {
+		if answers, err = mergeAnswers(f.Answers, f.Selects, f.SelectNone); err != nil {
 			return gen.HumanResponse{}, err
 		}
 	}
@@ -243,8 +250,9 @@ func buildResponse(f respondFlags, req gen.HumanRequest) (gen.HumanResponse, err
 }
 
 // mergeAnswers builds one Answer per question ID, in the order the IDs first
-// appear: --answer sets the text, --select adds a label.
-func mergeAnswers(texts, selects []string) ([]gen.Answer, error) {
+// appear: --answer sets the text, --select adds a label and --select-none chooses
+// none of the options.
+func mergeAnswers(texts, selects, none []string) ([]gen.Answer, error) {
 	var out []gen.Answer
 	index := map[string]int{}
 	slot := func(id string) *gen.Answer {
@@ -257,7 +265,7 @@ func mergeAnswers(texts, selects []string) ([]gen.Answer, error) {
 		return &out[i]
 	}
 	// Both flags are in the order given, each in its own list. The order of
-	// the questions follows the first use, --answer before --select.
+	// the questions follows the first use: --answer, --select, --select-none.
 	for _, v := range texts {
 		id, value, err := splitPair("--answer", v)
 		if err != nil {
@@ -273,6 +281,10 @@ func mergeAnswers(texts, selects []string) ([]gen.Answer, error) {
 		a := slot(id)
 		sel := append(derefStrings(a.Selected), label)
 		a.Selected = &sel
+	}
+	for _, v := range none {
+		yes := true
+		slot(strings.TrimSpace(v)).NoneSelected = &yes
 	}
 	return out, nil
 }
@@ -306,13 +318,14 @@ func (a *app) tasksRespond() *cobra.Command {
 			"The command reads the task first and sends the ID of its request, so an answer to a step that has changed is refused with a conflict.\n" +
 			"With --request the answer counts only for the request you read with tasks show: when the step or the text of an approval changed since, nothing is answered.\n" +
 			"Say the outcome with --outcome, --approve or --reject. A request of the kind answers with one outcome needs none.\n" +
-			"--answer and --select build the answers; --answers-file takes a JSON array of the answers as the API has them. - reads the standard input, once only.\n" +
+			"--answer, --select and --select-none build the answers; --select-none chooses none of the options of a multiple question. --answers-file takes a JSON array of the answers as the API has them. - reads the standard input, once only.\n" +
 			"The server checks the content of the answers, for example that a required question is answered.\n" +
 			"A concept is approved in the web app: the server refuses a token on a step only a person approves.",
 		Example: "  windkraft tasks respond 42 --approve\n" +
 			"  windkraft tasks respond 42 --approve --request 01990000-0000-7000-8000-000000000000\n" +
 			"  windkraft tasks respond 42 --reject --comment \"The plan misses the migration\"\n" +
 			"  windkraft tasks respond 42 --answer q1=\"Use a cursor\" --select q2=Cursor --comment-file note.md\n" +
+			"  windkraft tasks respond 42 --select-none q2 --answer q2=\"Keep it as it is\"\n" +
 			"  windkraft tasks respond 42 --answers-file answers.json",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -389,7 +402,8 @@ func (a *app) tasksRespond() *cobra.Command {
 	fl.StringVar(&commentFile, "comment-file", "", "file with the comment, or - for the standard input")
 	fl.StringArrayVar(&f.Answers, "answer", nil, "a text answer or a note: <question id>=<text>, repeatable")
 	fl.StringArrayVar(&f.Selects, "select", nil, "selects an option: <question id>=<label>, repeat it for a multiple question")
-	fl.StringVar(&answersFile, "answers-file", "", "file with a JSON array of answers (question_id, answer, selected), or - for the standard input")
+	fl.StringArrayVar(&f.SelectNone, "select-none", nil, "chooses none of the options of a multiple question: <question id>, repeatable")
+	fl.StringVar(&answersFile, "answers-file", "", "file with a JSON array of answers (question_id, answer, selected, none_selected), or - for the standard input")
 	return cmd
 }
 

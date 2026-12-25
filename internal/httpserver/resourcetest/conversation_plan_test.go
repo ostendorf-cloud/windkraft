@@ -502,6 +502,27 @@ func TestAnEffectNamesTheQuestionItAnswers(t *testing.T) {
 	t.Fatal("the question is gone")
 }
 
+func TestAnEffectCarriesNoneSelected(t *testing.T) {
+	t.Parallel()
+	e := newConversationEnv(t)
+	tasks := e.approvals(1)
+	q := e.ask(tasks)
+	e.exec(`UPDATE orchestrator_question_effects SET response = response || '{"answers":[{"question_id":"q1","none_selected":true}]}'`)
+	for _, m := range e.conversation() {
+		for _, got := range m.Questions {
+			if got.Id != q.Id {
+				continue
+			}
+			a := got.Options[0].Effects[0].Answers
+			if len(a) != 1 || a[0].NoneSelected == nil || !*a[0].NoneSelected {
+				t.Errorf("answers = %+v", a)
+			}
+			return
+		}
+	}
+	t.Fatal("the question is gone")
+}
+
 func TestANoteWithAnIdThatReadsLikeTextIsRefused(t *testing.T) {
 	t.Parallel()
 	e := newConversationEnv(t)

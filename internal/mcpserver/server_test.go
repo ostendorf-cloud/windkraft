@@ -65,6 +65,8 @@ type fakeAPI struct {
 	calls      []call
 	// problem answers every call of the path with a problem.
 	problem map[string]gen.ErrorCode
+	// fieldErrors are the field errors of those problems.
+	fieldErrors []gen.FieldError
 	// checkLimitedUntil is when the check of the task goes on.
 	checkLimitedUntil *time.Time
 	// keptReason is why the task is kept on its runner.
@@ -135,7 +137,11 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 	if code, ok := f.problem[r.URL.Path]; ok {
 		w.Header().Set("Content-Type", "application/problem+json")
 		w.WriteHeader(http.StatusConflict)
-		_ = json.NewEncoder(w).Encode(gen.Problem{Type: "about:blank", Title: "The step changed", Status: 409, Code: code})
+		p := gen.Problem{Type: "about:blank", Title: "The step changed", Status: 409, Code: code}
+		if f.fieldErrors != nil {
+			p.Errors = &f.fieldErrors
+		}
+		_ = json.NewEncoder(w).Encode(p)
 		return
 	}
 	task := gen.Task{
@@ -513,6 +519,26 @@ func TestTaskRespondOnAConceptReturnsTheRefusal(t *testing.T) {
 	res := callTool(t, cs, "task_respond", map[string]any{"ref": taskID.String(), "outcome": "approve"})
 	if !res.IsError || !strings.Contains(text(res), string(gen.SessionRequired)) {
 		t.Errorf("result = %s", text(res))
+	}
+}
+
+func TestTaskRespondNoneSelectedAndTheRefusedField(t *testing.T) {
+	t.Parallel()
+	path := "/v1/tasks/" + taskID.String() + "/respond"
+	f := &fakeAPI{
+		problem:     map[string]gen.ErrorCode{path: gen.ValidationFailed},
+		fieldErrors: []gen.FieldError{{Field: "answers[1].none_selected", Code: gen.InvalidFormat}},
+	}
+	cs := connect(t, f)
+	res := callTool(t, cs, "task_respond", map[string]any{"ref": taskID.String(), "outcome": "approve", "answers": []any{
+		map[string]any{"question_id": "q1", "answer": "x"},
+		map[string]any{"question_id": "q2", "none_selected": true},
+	}})
+	if !res.IsError || !strings.Contains(text(res), "; answers[q2].none_selected: invalid_format") {
+		t.Errorf("result = %s", text(res))
+	}
+	if c := f.last(); c.path != path || !strings.Contains(c.body, `"none_selected":true`) {
+		t.Errorf("sent %s %s", c.path, c.body)
 	}
 }
 

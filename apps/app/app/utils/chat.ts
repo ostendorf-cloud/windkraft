@@ -231,7 +231,13 @@ export function notesChange(before: Notes | null, after: Notes): NotesChange {
 export function effectAnswerLine(
   answer: Schemas['OrchestratorEffectAnswer'],
   decideYourself: string,
+  noneOfThese: string,
 ): string {
-  const said = [...(answer.selected ?? []), answer.answer, answer.decide_yourself ? decideYourself : '']
+  const said = [
+    ...(answer.selected ?? []),
+    answer.none_selected ? noneOfThese : '',
+    answer.answer,
+    answer.decide_yourself ? decideYourself : '',
+  ]
   return `${answer.question_title || answer.question_id}: ${said.filter(Boolean).join(', ')}`
 }
