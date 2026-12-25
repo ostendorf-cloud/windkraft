@@ -4549,7 +4549,7 @@ paths:
       description: |
         A session adds it at once. With the token of the orchestrator it is a proposal, answered with
         `202`, that a person accepts; a turn of the built-in one proposes it in its result. There are at most 100 rules, and `conflict` answers one that would make the
-        enabled rules exceed 8,000 bytes in the brief.
+        enabled rules exceed 16,000 bytes in the brief.
       security:
         - session: []
         - orchestrator: []
@@ -4569,6 +4569,33 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/OrchestratorRule" }
         "202": { $ref: "#/components/responses/OrchestratorProposed" }
+        default: { $ref: "#/components/responses/Problem" }
+  /orchestrator/rules/import:
+    post:
+      tags: [orchestrator]
+      operationId: importOrchestratorRules
+      summary: Add several rules at once
+      description: |
+        All rules are added or none, nothing is cut, and the existing rules stay. `conflict` answers
+        when there would be more than 100 rules or the enabled ones would exceed 16,000 bytes in the
+        brief. A field error names its entry, for example `rules[3].text`.
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OrchestratorRuleImport" }
+            example:
+              rules:
+                - { text: Ask before you cancel a task. }
+                - { text: Never stop a run at night. }
+      responses:
+        "201":
+          description: The rules it added, in the order of the request.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OrchestratorRuleList" }
         default: { $ref: "#/components/responses/Problem" }
   /orchestrator/rules/{rule_id}:
     parameters:
@@ -5302,6 +5329,15 @@ components:
         text: { type: string, minLength: 1, maxLength: 500 }
         project_id: { type: string, format: uuid, nullable: true }
         enabled: { type: boolean, default: true }
+    OrchestratorRuleImport:
+      type: object
+      required: [rules]
+      properties:
+        rules:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items: { $ref: "#/components/schemas/OrchestratorRuleCreate" }
     OrchestratorRuleUpdate:
       type: object
       properties:

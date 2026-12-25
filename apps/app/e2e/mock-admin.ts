@@ -648,7 +648,7 @@ export function createAdmin(seed: Seed) {
     // Projects
     if (path === '/v1/projects' && method === 'GET') {
       const archived = url.searchParams.get('archived') === 'true'
-      return { status: 200, body: page(projects.filter((p) => p.archived === archived)) }
+      return { status: 200, body: page(projects.filter((p) => archived || !p.archived)) }
     }
     if (path === '/v1/projects' && method === 'POST') {
       const body = input as unknown as Schemas['ProjectCreate']

@@ -47,7 +47,7 @@ defineExpose({ focusInvalid })
         <UiDialogTitle>{{ title }}</UiDialogTitle>
         <UiDialogDescription>{{ description ?? title }}</UiDialogDescription>
       </UiDialogHeader>
-      <form :id="formId" novalidate class="flex flex-col gap-4" @submit.prevent="emit('submit')">
+      <form :id="formId" novalidate class="flex min-w-0 flex-col gap-4" @submit.prevent="emit('submit')">
         <UiAlert v-if="failure" variant="destructive" role="alert">
           <CircleAlert />
           <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>

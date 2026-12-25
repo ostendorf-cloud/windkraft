@@ -347,6 +347,20 @@ export function createChat(user: Schemas['User']) {
       rules.push(created)
       return { status: 201, body: created }
     }
+    if (path === '/v1/orchestrator/rules/import' && method === 'POST') {
+      // All or none, as the server does it.
+      const entries = input.rules as Schemas['OrchestratorRuleCreate'][]
+      if (rules.length + entries.length > 100)
+        return problem(409, 'conflict', 'There would be more than 100 rules. Delete some first.')
+      const created = entries.map((entry) =>
+        rule(entry.text, {
+          project_id: entry.project_id ?? null,
+          project_name: entry.project_id ? 'shop-api' : null,
+        }),
+      )
+      rules.push(...created)
+      return { status: 201, body: { items: created } }
+    }
     const single = /^\/v1\/orchestrator\/rules\/([^/]+)$/.exec(path)
     if (single) {
       const found = rules.find((r) => r.id === single[1])

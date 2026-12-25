@@ -5659,6 +5659,11 @@ type OrchestratorRuleCreate struct {
 	Text      string              `json:"text"`
 }
 
+// OrchestratorRuleImport defines model for OrchestratorRuleImport.
+type OrchestratorRuleImport struct {
+	Rules []OrchestratorRuleCreate `json:"rules"`
+}
+
 // OrchestratorRuleList defines model for OrchestratorRuleList.
 type OrchestratorRuleList struct {
 	Items []OrchestratorRule `json:"items"`
@@ -10904,6 +10909,9 @@ type AnswerOrchestratorQuestionJSONRequestBody = OrchestratorQuestionAnswer
 // CreateOrchestratorRuleJSONRequestBody defines body for CreateOrchestratorRule for application/json ContentType.
 type CreateOrchestratorRuleJSONRequestBody = OrchestratorRuleCreate
 
+// ImportOrchestratorRulesJSONRequestBody defines body for ImportOrchestratorRules for application/json ContentType.
+type ImportOrchestratorRulesJSONRequestBody = OrchestratorRuleImport
+
 // UpdateOrchestratorRuleJSONRequestBody defines body for UpdateOrchestratorRule for application/json ContentType.
 type UpdateOrchestratorRuleJSONRequestBody = OrchestratorRuleUpdate
 
@@ -11188,6 +11196,9 @@ type ServerInterface interface {
 	// CreateOrchestratorRule Add a rule
 	// (POST /orchestrator/rules)
 	CreateOrchestratorRule(w http.ResponseWriter, r *http.Request, params CreateOrchestratorRuleParams)
+	// ImportOrchestratorRules Add several rules at once
+	// (POST /orchestrator/rules/import)
+	ImportOrchestratorRules(w http.ResponseWriter, r *http.Request)
 	// DeleteOrchestratorRule Delete a rule
 	// (DELETE /orchestrator/rules/{rule_id})
 	DeleteOrchestratorRule(w http.ResponseWriter, r *http.Request, ruleId openapi_types.UUID)
@@ -13328,6 +13339,20 @@ func (siw *ServerInterfaceWrapper) CreateOrchestratorRule(w http.ResponseWriter,
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateOrchestratorRule(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ImportOrchestratorRules operation middleware
+func (siw *ServerInterfaceWrapper) ImportOrchestratorRules(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ImportOrchestratorRules(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -18394,6 +18419,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/orchestrator/brief", wrapper.GetOrchestratorBrief)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/orchestrator/rules", wrapper.ListOrchestratorRules)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/orchestrator/rules", wrapper.CreateOrchestratorRule)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/orchestrator/rules/import", wrapper.ImportOrchestratorRules)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/orchestrator/rules/{rule_id}", wrapper.DeleteOrchestratorRule)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/orchestrator/rules/{rule_id}", wrapper.UpdateOrchestratorRule)
 
@@ -20505,6 +20531,45 @@ type CreateOrchestratorRuledefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response CreateOrchestratorRuledefaultApplicationProblemPlusJSONResponse) VisitCreateOrchestratorRuleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ImportOrchestratorRulesRequestObject struct {
+	Body *ImportOrchestratorRulesJSONRequestBody
+}
+
+type ImportOrchestratorRulesResponseObject interface {
+	VisitImportOrchestratorRulesResponse(w http.ResponseWriter) error
+}
+
+type ImportOrchestratorRules201JSONResponse OrchestratorRuleList
+
+func (response ImportOrchestratorRules201JSONResponse) VisitImportOrchestratorRulesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ImportOrchestratorRulesdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ImportOrchestratorRulesdefaultApplicationProblemPlusJSONResponse) VisitImportOrchestratorRulesResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -25494,6 +25559,9 @@ type StrictServerInterface interface {
 	// CreateOrchestratorRule Add a rule
 	// (POST /orchestrator/rules)
 	CreateOrchestratorRule(ctx context.Context, request CreateOrchestratorRuleRequestObject) (CreateOrchestratorRuleResponseObject, error)
+	// ImportOrchestratorRules Add several rules at once
+	// (POST /orchestrator/rules/import)
+	ImportOrchestratorRules(ctx context.Context, request ImportOrchestratorRulesRequestObject) (ImportOrchestratorRulesResponseObject, error)
 	// DeleteOrchestratorRule Delete a rule
 	// (DELETE /orchestrator/rules/{rule_id})
 	DeleteOrchestratorRule(ctx context.Context, request DeleteOrchestratorRuleRequestObject) (DeleteOrchestratorRuleResponseObject, error)
@@ -27334,6 +27402,37 @@ func (sh *strictHandler) CreateOrchestratorRule(w http.ResponseWriter, r *http.R
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CreateOrchestratorRuleResponseObject); ok {
 		if err := validResponse.VisitCreateOrchestratorRuleResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ImportOrchestratorRules operation middleware
+func (sh *strictHandler) ImportOrchestratorRules(w http.ResponseWriter, r *http.Request) {
+	var request ImportOrchestratorRulesRequestObject
+
+	var body ImportOrchestratorRulesJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ImportOrchestratorRules(ctx, request.(ImportOrchestratorRulesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ImportOrchestratorRules")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ImportOrchestratorRulesResponseObject); ok {
+		if err := validResponse.VisitImportOrchestratorRulesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

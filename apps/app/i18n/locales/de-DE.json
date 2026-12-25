@@ -2879,7 +2879,47 @@
         "ruleHint": "Ein Satz.",
         "project": "Gilt für",
         "allProjects": "Alle Projekte",
-        "conflict": "Die Regel wurde nicht gespeichert: Es gibt höchstens 100 Regeln, und die eingeschalteten müssen in 8.000 Byte passen. Schalte zuerst eine aus, kürze oder lösche sie."
+        "conflict": "Die Regel wurde nicht gespeichert: Es gibt höchstens 100 Regeln, und die eingeschalteten müssen in 16.000 Byte passen. Schalte zuerst eine aus, kürze oder lösche sie.",
+        "import": {
+          "open": "Mehrere Regeln anlegen",
+          "title": "Mehrere Regeln anlegen",
+          "description": "Füge eine Regel je Zeile ein. Gespeichert werden alle neuen Regeln oder keine.",
+          "text": "Regeln",
+          "hint": "Setze die Regeln eines Projekts unter eine Zeile wie „## git{'@'}github.com:example/shop-api.git“. Regeln über der ersten solchen Zeile gelten für alle Projekte.",
+          "preview": "Zeilen des Textes",
+          "line": "Zeile {line}",
+          "chars": "{count} von {max} Zeichen",
+          "count": "{count} neue Regel | {count} neue Regeln",
+          "bytes": "Eingeschaltete Regeln nach dem Speichern: {bytes} von {max} Byte",
+          "save": "Regeln speichern",
+          "saved": "{count} Regel angelegt | {count} Regeln angelegt",
+          "state": {
+            "exists": "Schon vorhanden",
+            "tooLong": "Zu lang",
+            "unknownProject": "Unbekanntes Projekt",
+            "ambiguousProject": "Mehrere Projekte haben diese Adresse",
+            "notHeading": "Keine Projektüberschrift"
+          },
+          "refused": {
+            "line": "Nichts wurde gespeichert. Korrigiere Zeile {line}: {problem}.",
+            "tooMany": "Nichts wurde gespeichert: Es kann höchstens {max} Regeln geben. Entferne Zeilen oder lösche Regeln.",
+            "tooBig": "Nichts wurde gespeichert: Die eingeschalteten Regeln müssen in {max} Byte passen. Kürze Zeilen oder schalte Regeln aus.",
+            "nothingNew": "Es gibt keine neue Regel zu speichern. Füge mindestens eine Regel ein, die es noch nicht gibt.",
+            "notLoaded": "Nichts wurde gespeichert: Die Projekte und Regeln sind noch nicht geladen. Versuche es gleich noch einmal.",
+            "server": "Keine Regel wurde angelegt: Der Server hat Zeile {line} nicht angenommen. Prüfe sie und speichere erneut.",
+            "conflict": "Keine Regel wurde angelegt: Es kann höchstens 100 Regeln geben, und die eingeschalteten müssen in 16.000 Byte passen. Entferne Zeilen oder schalte Regeln aus oder lösche sie."
+          }
+        },
+        "export": {
+          "open": "Exportieren",
+          "title": "Regeln exportieren",
+          "description": "Kopiere oder lade die eingeschalteten Regeln herunter, um sie in einer anderen Installation anzulegen. Ausgeschaltete Regeln fehlen darin.",
+          "text": "Exportierter Text",
+          "copy": "Kopieren",
+          "download": "Herunterladen",
+          "copied": "Regeln kopiert",
+          "copyFailed": "Die Regeln wurden nicht kopiert. Markiere den Text und kopiere ihn."
+        }
       }
     },
     "proposals": "Wartet auf dich",

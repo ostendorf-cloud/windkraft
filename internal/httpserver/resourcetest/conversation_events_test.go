@@ -175,16 +175,16 @@ func TestRulesStayInsideTheirLimits(t *testing.T) {
 	if rec := e.do(http.MethodPost, "/orchestrator/rules", map[string]any{"text": strings.Repeat("x", 501)}); rec.Code < 400 || rec.Code >= 500 {
 		t.Errorf("a rule of 501 characters: %d", rec.Code)
 	}
-	// 8 rules of 500 two-byte characters fill the part of the brief.
+	// 16 rules of 500 two-byte characters fill the part of the brief.
 	stored := 0
 	for add(strings.Repeat("ä", 500), true) != nil {
 		stored++
-		if stored > 20 {
+		if stored > 30 {
 			t.Fatal("the size of the rules has no limit")
 		}
 	}
-	if stored != 7 {
-		t.Errorf("%d rules fit, want 7", stored)
+	if stored != 15 {
+		t.Errorf("%d rules fit, want 15", stored)
 	}
 	off := add(strings.Repeat("ö", 500), false)
 	if off == nil {

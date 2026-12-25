@@ -469,7 +469,7 @@ func TestTheSizeOfTheRulesIsCheckedWhenAPersonAccepts(t *testing.T) {
 	e.finish(start, done(map[string]any{"actions": []any{map[string]any{
 		"operation": "createOrchestratorRule", "reason": "Asked for.", "body": map[string]any{"text": strings.Repeat("ü", 500)},
 	}}}))
-	for range 7 {
+	for range 15 {
 		decode[gen.OrchestratorRule](t, e.do(http.MethodPost, "/orchestrator/rules", map[string]any{"text": strings.Repeat("ä", 500)}), http.StatusCreated)
 	}
 	entry := e.entries("?state=proposed")[0]

@@ -2879,7 +2879,47 @@
         "ruleHint": "One sentence.",
         "project": "Applies to",
         "allProjects": "All projects",
-        "conflict": "The rule was not saved: there are at most 100 rules, and the rules that are on must fit into 8,000 bytes. Turn off, shorten or delete one first."
+        "conflict": "The rule was not saved: there are at most 100 rules, and the rules that are on must fit into 16,000 bytes. Turn off, shorten or delete one first.",
+        "import": {
+          "open": "Add several rules",
+          "title": "Add several rules",
+          "description": "Paste one rule per line. All new rules are saved, or none.",
+          "text": "Rules",
+          "hint": "Put the rules of a project under a line such as \"## git{'@'}github.com:example/shop-api.git\". Rules above the first such line apply to all projects.",
+          "preview": "Lines of the text",
+          "line": "Line {line}",
+          "chars": "{count} of {max} characters",
+          "count": "{count} new rule | {count} new rules",
+          "bytes": "Rules that are on after saving: {bytes} of {max} bytes",
+          "save": "Save rules",
+          "saved": "{count} rule added | {count} rules added",
+          "state": {
+            "exists": "Already there",
+            "tooLong": "Too long",
+            "unknownProject": "Unknown project",
+            "ambiguousProject": "More than one project has this address",
+            "notHeading": "Not a project heading"
+          },
+          "refused": {
+            "line": "Nothing was saved. Correct line {line}: {problem}.",
+            "tooMany": "Nothing was saved: there can be at most {max} rules. Remove lines or delete rules.",
+            "tooBig": "Nothing was saved: the rules that are on must fit into {max} bytes. Shorten lines or turn rules off.",
+            "nothingNew": "There is no new rule to save. Paste at least one rule that is not there yet.",
+            "notLoaded": "Nothing was saved: the projects and rules are not loaded yet. Try again in a moment.",
+            "server": "No rule was added: the server did not accept line {line}. Check it and save again.",
+            "conflict": "No rule was added: there can be at most 100 rules, and the rules that are on must fit into 16,000 bytes. Remove lines, or turn off or delete rules."
+          }
+        },
+        "export": {
+          "open": "Export",
+          "title": "Export rules",
+          "description": "Copy or download the rules that are on, to add them to another installation. Rules that are off are not included.",
+          "text": "Exported text",
+          "copy": "Copy",
+          "download": "Download",
+          "copied": "Rules copied",
+          "copyFailed": "The rules could not be copied. Select the text and copy it."
+        }
       }
     },
     "proposals": "Waiting for you",

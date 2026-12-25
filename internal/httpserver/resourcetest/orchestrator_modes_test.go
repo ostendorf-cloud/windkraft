@@ -385,6 +385,8 @@ func TestNoTokenDoesWhatAPersonDoes(t *testing.T) {
 				body = map[string]any{"enabled": false}
 			case path == "/orchestrator/rules":
 				body = map[string]any{"text": "x"}
+			case path == "/orchestrator/rules/import":
+				body = map[string]any{"rules": []any{map[string]any{"text": "x"}}}
 			case strings.HasSuffix(path, "/answer"):
 				body = map[string]any{"option": 0}
 			}
@@ -394,7 +396,7 @@ func TestNoTokenDoesWhatAPersonDoes(t *testing.T) {
 				"wko": e.asToken(token, method, target, "why", body),
 			} {
 				// The orchestrator proposes a rule.
-				if name == "wko" && strings.HasPrefix(path, "/orchestrator/rules") && method != http.MethodDelete {
+				if name == "wko" && strings.HasPrefix(path, "/orchestrator/rules") && method != http.MethodDelete && path != "/orchestrator/rules/import" {
 					continue
 				}
 				if rec.Code != http.StatusForbidden {
@@ -405,8 +407,8 @@ func TestNoTokenDoesWhatAPersonDoes(t *testing.T) {
 			}
 		}
 	}
-	if len(routes) != 11 {
-		t.Errorf("routes for persons = %v, want 11", routes)
+	if len(routes) != 12 {
+		t.Errorf("routes for persons = %v, want 12", routes)
 	}
 }
 

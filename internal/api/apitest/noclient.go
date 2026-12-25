@@ -50,4 +50,5 @@ var NoClient = map[string]string{
 	"answerOrchestratorQuestion":  "session only: a person answers a question or a card",
 	"retryOrchestratorTurn":       "session only: a person lets a failed turn start again",
 	"deleteOrchestratorRule":      "session only: a person writes the rules",
+	"importOrchestratorRules":     "session only: a person writes the rules",
 }

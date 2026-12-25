@@ -363,4 +363,45 @@ test.describe('orchestrator', () => {
     const asked = page.getByRole('article').filter({ hasText: text }).first()
     await expect(asked.getByRole('list', { name: 'What came of it' })).toContainText(text)
   })
+
+  test('rules pasted at once come out of the export as the same text', async ({ page }) => {
+    const project = unique('rules')
+    await createProject(page, project)
+    await page.goto('/en-US/projects')
+    const listed = await page.request.get(`${apiUrl}/v1/projects?limit=200`)
+    const { items } = (await listed.json()) as { items: { name: string; repository_url: string }[] }
+    const address = items.find((item) => item.name === project)!.repository_url
+    const text = [
+      `- ${unique('Ask before you cancel a task')}`,
+      `- ${unique('Never stop a run at night')}`,
+      '',
+      `## ${address}`,
+      `- ${unique('Releases wait for a person')}`,
+      '',
+    ].join('\n')
+
+    try {
+      await page.goto('/en-US/settings')
+      const rules = page.getByRole('region', { name: 'Your rules' })
+      await rules.getByRole('button', { name: 'Add several rules' }).click()
+      const dialog = page.getByRole('dialog')
+      await dialog.getByLabel('Rules', { exact: true }).fill(text)
+      await dialog.getByRole('button', { name: 'Save rules' }).click()
+      await expect(dialog).toHaveCount(0)
+      await page.reload()
+      await expect(rules.getByRole('listitem')).toHaveCount(3)
+      await rules.getByRole('button', { name: 'Export', exact: true }).click()
+      await expect(dialog.getByTestId('rules-export')).toContainText(address)
+      expect(await dialog.getByTestId('rules-export').textContent()).toBe(text)
+    } finally {
+      // The rules are one list for the whole server, and other files run on it.
+      const response = await page.request.get(`${apiUrl}/v1/orchestrator/rules`)
+      const all = (await response.json()) as { items: { id: string }[] }
+      for (const rule of all.items) {
+        await page.request.delete(`${apiUrl}/v1/orchestrator/rules/${rule.id}`, {
+          headers: { Origin: new URL(page.url()).origin },
+        })
+      }
+    }
+  })
 })

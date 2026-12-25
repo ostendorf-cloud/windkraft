@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
 import { ApiError, type Schemas } from '@windkraft/api-client'
-import { CircleAlert, Plus } from '@lucide/vue'
+import { CircleAlert, Download, ListPlus, Plus } from '@lucide/vue'
 
 // The rules of a person: one sentence each on how the orchestrator acts, for all projects or for one.
 type Rule = Schemas['OrchestratorRule']
@@ -16,6 +16,8 @@ const id = useId()
 
 const items = computed(() => rules.data.value?.items ?? [])
 const failure = ref<string | null>(null)
+const importOpen = ref(false)
+const exportOpen = ref(false)
 
 // A conflict is one of the two bounds of the rules.
 function refusal(error: unknown): string {
@@ -49,7 +51,12 @@ const deleteOpen = computed({
     if (!value) deleting.value = null
   },
 })
-const remember = useOpener(() => open.value || deleteOpen.value)
+const remember = useOpener(() => open.value || deleteOpen.value || importOpen.value || exportOpen.value)
+function openDialog(dialog: 'import' | 'export', button: HTMLElement) {
+  remember(button)
+  if (dialog === 'import') importOpen.value = true
+  else exportOpen.value = true
+}
 function askDelete(rule: Rule, button: HTMLElement) {
   remember(button)
   deleting.value = rule
@@ -176,12 +183,31 @@ async function remove() {
         </ul>
       </ViewState>
     </ViewState>
-    <div>
+    <div class="flex flex-wrap gap-2">
       <UiButton variant="outline" size="sm" @click="edit(null, $event.currentTarget as HTMLElement)">
         <Plus />
         {{ t('orchestrator.settings.rules.add') }}
       </UiButton>
+      <UiButton
+        variant="outline"
+        size="sm"
+        @click="openDialog('import', $event.currentTarget as HTMLElement)"
+      >
+        <ListPlus />
+        {{ t('orchestrator.settings.rules.import.open') }}
+      </UiButton>
+      <UiButton
+        v-if="items.some((rule) => rule.enabled)"
+        variant="outline"
+        size="sm"
+        @click="openDialog('export', $event.currentTarget as HTMLElement)"
+      >
+        <Download />
+        {{ t('orchestrator.settings.rules.export.open') }}
+      </UiButton>
     </div>
+    <SettingsOrchestratorRulesImport v-model:open="importOpen" />
+    <SettingsOrchestratorRulesExport v-model:open="exportOpen" />
     <FormDialog
       ref="form"
       v-model:open="open"
