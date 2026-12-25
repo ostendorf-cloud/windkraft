@@ -10,7 +10,9 @@
 # It works only on the default branch, and the tag must be on the default branch and have a
 # release. A repeat completes what is missing: an image or a chart that is in the registry is only
 # signed if it has no signature, and an asset that is on the release is not uploaded again. A
-# version in the registry is never overwritten.
+# version in the registry is never overwritten. A repeat of an older tag leaves the Homebrew
+# formulas, the image tag `latest` and the mark "Latest" of GitHub where they are: all three belong
+# to the highest stable release.
 #
 # A manual run without a tag is a main build: it builds and signs the images api, app and runner, the charts and
 # the runner archives from the head of main, under the version X.Y.(Z+1)-main.<run>.g<commit>, and
@@ -213,7 +215,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.main-build.outputs.revision || format('refs/tags/{0}', env.RELEASE_TAG) }}
+          # The tags decide about latest.
+          fetch-depth: 0
+          fetch-tags: true
           persist-credentials: false
+      # An older tag carries older scripts, which move latest back. HEAD stays on the tag.
+      - name: Take the release scripts from the commit of the run
+        run: git checkout "$GITHUB_SHA" -- Taskfile.yaml scripts/release.py scripts/upgrade_notes.py
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           install_args: python task cosign gh
@@ -406,6 +414,9 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
           persist-credentials: false
+      # An older tag carries older scripts, which move latest back. HEAD stays on the tag.
+      - name: Take the release scripts from the commit of the run
+        run: git checkout "$GITHUB_SHA" -- Taskfile.yaml scripts/release.py scripts/upgrade_notes.py
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           install_args: python task gh
@@ -420,7 +431,9 @@ jobs:
   # A failure here leaves the release published and the formula missing or old: continue-on-error
   # keeps the run green, and nothing depends on this job. A manual run with the tag repeats it,
   # and the script leaves an identical formula alone. A pre-release has a "-" in its tag and gets
-  # no formula.
+  # no formula. A tag below the highest public stable release writes none either, so a repeat of an
+  # older tag does not move the formulas back. The job asks for itself: "Re-run failed jobs" would
+  # reuse an output of publish from before a newer release.
   # Needs the release App to be installed on ostendorf-cloud/homebrew-tap.
   homebrew:
     needs: [release, publish]
@@ -436,8 +449,21 @@ jobs:
     env:
       RELEASE_TAG: ${{ inputs.tag || needs.release.outputs.tag }}
     steps:
+      # The commit of the run, not the tag: its scripts know the question.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: python task gh
+      - name: Ask whether the tag is the highest release
+        id: highest
+        run: task release:highest
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: Mint a token for the tap
         id: tap-token
+        if: steps.highest.outputs.highest == 'true'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.GH_APP_RELEASE_CLIENT_ID }}
@@ -448,6 +474,7 @@ jobs:
       # The script of the tap, at a pinned commit. Move the pin to the newest commit of the tap
       # that changed scripts/render_formula.py.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.highest.outputs.highest == 'true'
         with:
           repository: ostendorf-cloud/homebrew-tap
           ref: 812220b6bea3ac9174261f253b2ff35e6e0b936c
@@ -456,6 +483,7 @@ jobs:
       # The script reads the token from GH_TOKEN and writes the formula to the main branch of
       # the tap through the GitHub Contents API. GitHub signs that commit.
       - name: Publish the formula of the runner
+        if: steps.highest.outputs.highest == 'true'
         env:
           GH_TOKEN: ${{ steps.tap-token.outputs.token }}
         run: |
@@ -473,6 +501,7 @@ jobs:
       # The same script, a second time, for the command line tool. The globs start with the name
       # of the program, so the two sets of archives do not match each other's patterns.
       - name: Publish the formula of the command line tool
+        if: steps.highest.outputs.highest == 'true'
         env:
           GH_TOKEN: ${{ steps.tap-token.outputs.token }}
         run: |
