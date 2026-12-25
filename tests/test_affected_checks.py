@@ -328,26 +328,67 @@ class Repository(unittest.TestCase):
                 lines.append(line)
         return jobs
 
+    def go_test_parts(self) -> list[str]:
+        """The jobs that the job go-test sums up. They have no entry of their own in the map."""
+        needs = next(line for line in self.jobs()["go-test"] if line.startswith("    needs: "))
+        names = needs.removeprefix("    needs: ").strip("[]").split(", ")
+        self.assertIn("affected", names)
+        return [name for name in names if name != "affected"]
+
     def test_every_job_has_an_entry_and_every_entry_a_job(self):
-        self.assertEqual(sorted(name for name in self.jobs() if name != "affected"), self.names)
+        no_entry = {"affected", *self.go_test_parts()}
+        self.assertEqual(sorted(name for name in self.jobs() if name not in no_entry), self.names)
+
+    def test_go_test_fails_unless_every_part_passed(self):
+        self.assertEqual(
+            self.go_test_parts(),
+            ["go-test-packages", "go-test-resources-1", "go-test-resources-2"],
+        )
+        lines = self.jobs()["go-test"]
+        self.assertIn("          RESULTS: ${{ join(needs.*.result, ' ') }}", lines)
+        start = lines.index("        run: |") + 1
+        script = "\n".join(lines[start : lines.index("        env:", start)])
+        cases = {
+            "success success success success": True,
+            "success success failure success": False,
+            "success success success cancelled": False,  # spelling-ok: GitHub value
+            "success skipped success success": False,
+            "failure success success success": False,
+        }
+        for results, passes in cases.items():
+            with self.subTest(results=results):
+                # The shell of a run step.
+                result = subprocess.run(
+                    ["bash", "-e", "-c", script],
+                    env={**os.environ, "NEEDS": "", "RESULTS": results},
+                    capture_output=True,
+                )
+                self.assertEqual(result.returncode == 0, passes)
 
     def test_every_check_job_runs_when_listed_or_when_the_list_is_missing(self):
         pull_request_only = {"commit-signoff", "commit-subjects", "dependency-review"}
         events = dict.fromkeys(pull_request_only, "github.event_name == 'pull_request' && ")
         # A push has neither a pull request nor a group of the merge queue to read.
         events["upgrade-notes"] = "github.event_name != 'push' && "
+        parts = self.go_test_parts()
         for name, lines in self.jobs().items():
             if name == "affected":
                 continue
             with self.subTest(job=name):
+                needs, status, entry = "affected", "!cancelled()", name
+                if name in parts:
+                    entry = "go-test"
+                elif name == "go-test":
+                    # A skipped job counts as passed, so go-test has to run after a part failed.
+                    needs, status = f"[{', '.join(['affected', *parts])}]", "always()"
                 condition = (
-                    "    if: ${{ !cancelled() && "
+                    f"    if: ${{{{ {status} && "
                     + events.get(name, "")
                     + "(needs.affected.result != 'success' || "
-                    + f"contains(fromJSON(needs.affected.outputs.checks), '{name}')) }}}}"
+                    + f"contains(fromJSON(needs.affected.outputs.checks), '{entry}')) }}}}"
                 )
                 keys = [line for line in lines if re.match(r"    (needs|if):", line)]
-                self.assertEqual(keys, ["    needs: affected", condition])
+                self.assertEqual(keys, [f"    needs: {needs}", condition])
 
     def test_the_job_affected_passes_the_branch_of_the_pull_request(self):
         # Without it the release pull request would skip checks again, seen only at a release.

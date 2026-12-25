@@ -6,7 +6,16 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-JOBS = ("go-test", "go-e2e", "go-lint", "runner-cross")
+# Each job that saves a Go cache, with the start of its key.
+JOBS = {
+    "go-test-packages": "go-test-",
+    "go-e2e": "go-e2e-",
+    "go-lint": "go-lint-",
+    "runner-cross": "runner-cross-",
+}
+# These jobs only read the cache of go-test-packages.
+READERS = ("go-test-resources-1", "go-test-resources-2")
+GO_TESTS = ("go-test", "go-test-packages", *READERS, "go-e2e")
 
 
 def workflow() -> str:
@@ -67,15 +76,25 @@ class GoCacheTest(unittest.TestCase):
             self.assertRegex(save, r"(?m)^        if: github\.event_name == 'push' && ")
 
     def test_each_job_has_its_own_key(self) -> None:
-        for job in JOBS:
+        for job, prefix in JOBS.items():
             with self.subTest(job=job):
                 self.assertTrue(
-                    key(only(job, "uses: actions/cache/restore@")[1]).startswith(f"{job}-")
+                    key(only(job, "uses: actions/cache/restore@")[1]).startswith(f"{prefix}$")
                 )
+
+    def test_the_other_parts_of_the_go_tests_read_the_cache_of_the_first(self) -> None:
+        _, written = only("go-test-packages", "uses: actions/cache/restore@")
+        for job in READERS:
+            with self.subTest(job=job):
+                restored, restore = only(job, "uses: actions/cache/restore@")
+                self.assertLess(restored, only(job, "uses: jdx/mise-action@")[0])
+                self.assertEqual((key(restore), paths(restore)), (key(written), paths(written)))
+                only(job, f"run: task check:{job}\n")
+                self.assertFalse([s for s in steps(job) if "actions/cache/save@" in s])
 
     def test_results_of_the_go_tests_are_not_cached(self) -> None:
         taskfile = (ROOT / "Taskfile.yaml").read_text(encoding="utf-8")
-        for job in ("go-test", "go-e2e"):
+        for job in GO_TESTS:
             with self.subTest(job=job):
                 task = re.search(
                     rf"^  check:{job}:\n((?:(?:    .*)?\n)+)", taskfile, re.MULTILINE
