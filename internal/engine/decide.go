@@ -300,7 +300,8 @@ type Command struct {
 	// UsageLimit marks a failed run that stopped at a usage limit. It does not
 	// count as a failure.
 	UsageLimit bool
-	// Unbind undoes the binding of a run that was never sent (run_not_started).
+	// Unbind undoes the binding of a run that was never sent (run_not_started):
+	// the task goes back to RunnerID, the runner it moved from, or has none.
 	Unbind bool
 	// Lost marks a run lost because the runner stayed away: the task moves to
 	// another runner, or needs attention until the runner is back.
@@ -1632,6 +1633,7 @@ func (d *decision) runNotStarted() error {
 	d.t.CurrentRunID = nil
 	if d.c.Unbind {
 		d.unbindRunner()
+		d.t.RunnerID = d.c.RunnerID // The one it moved from, or none.
 	}
 	return nil
 }

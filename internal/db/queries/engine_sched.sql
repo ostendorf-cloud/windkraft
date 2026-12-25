@@ -47,7 +47,7 @@ WITH w AS (
            t.limit_cost_micros, t.limit_runs, t.limit_run_seconds,
            NOT EXISTS (SELECT 1 FROM sessions s WHERE s.task_id = t.id) AS not_ran,
            (CASE WHEN t.priority_rank = 0 THEN -1 ELSE g.group_number + t.priority_rank - 2 END)::int AS place,
-           COALESCE(t.workflow_revision_id, pw.revision_id) AS revision_id
+           COALESCE(t.workflow_revision_id, pw.revision_id) AS revision_id, p.repository_url
     FROM tasks t
     JOIN projects p ON p.id = t.project_id
     JOIN workflows pw ON pw.id = COALESCE(t.workflow_id, p.workflow_id)
@@ -55,7 +55,7 @@ WITH w AS (
     WHERE t.state = 'active' AND t.step_status = 'waiting'
 )
 SELECT id, number, project_id, runner_id, step_key, place, created_at, created_by, not_ran, revision_id,
-       limit_cost_micros, limit_runs, limit_run_seconds
+       limit_cost_micros, limit_runs, limit_run_seconds, repository_url
 FROM w
 WHERE (place, not_ran, created_at, id) > (@after_place::int, @after_not_ran::boolean, @after_created::timestamptz, @after_id::uuid)
 ORDER BY place, not_ran, created_at, id
@@ -105,7 +105,8 @@ WHERE c.state = 'pending' AND c.sent_at IS NULL
 ORDER BY c.id;
 
 -- name: ListPendingChecksOfRunner :many
--- A paused runner gets again only what it was sent before.
+-- Only what the runner was sent before: the scheduler sends a check for the first
+-- time, so that a pause of the scheduler or of the runner holds it back.
 SELECT c.id, c.task_id, c.runner_id, c.action, c.timeout_seconds, t.pull_request_url, p.repository_url, t.lease
 FROM checks c
 JOIN tasks t ON t.id = c.task_id
@@ -113,7 +114,7 @@ JOIN projects p ON p.id = t.project_id
 WHERE c.state = 'pending' AND c.runner_id = @runner_id
   -- A held merge waits for the default branch.
   AND NOT (c.action = 'merge_pull_request' AND EXISTS (SELECT 1 FROM merge_held_tasks h WHERE h.task_id = c.task_id))
-  AND (c.sent_at IS NOT NULL OR EXISTS (SELECT 1 FROM runners r WHERE r.id = c.runner_id AND r.enabled))
+  AND c.sent_at IS NOT NULL
 ORDER BY c.id;
 
 -- name: MarkCheckSent :exec
@@ -373,8 +374,9 @@ DELETE FROM push_subscriptions WHERE id = @id;
 -- name: ListCheckingTasksWithoutCheck :many
 -- A page of the tasks after the ID of the cursor.
 SELECT t.id, t.project_id, t.runner_id, t.step_key, t.workflow_revision_id, t.workflow_id,
-       EXISTS (SELECT 1 FROM merge_held_tasks h WHERE h.task_id = t.id) AS merge_held
+       EXISTS (SELECT 1 FROM merge_held_tasks h WHERE h.task_id = t.id) AS merge_held, p.repository_url
 FROM tasks t
+JOIN projects p ON p.id = t.project_id
 WHERE t.state = 'active' AND t.step_status = 'checking'
   AND NOT EXISTS (SELECT 1 FROM checks c WHERE c.task_id = t.id AND c.state = 'pending')
   AND t.id > @after_id::uuid

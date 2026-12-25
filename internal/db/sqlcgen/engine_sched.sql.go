@@ -737,8 +737,9 @@ func (q *Queries) ListBoundTasksOfRunner(ctx context.Context, runnerID *uuid.UUI
 
 const listCheckingTasksWithoutCheck = `-- name: ListCheckingTasksWithoutCheck :many
 SELECT t.id, t.project_id, t.runner_id, t.step_key, t.workflow_revision_id, t.workflow_id,
-       EXISTS (SELECT 1 FROM merge_held_tasks h WHERE h.task_id = t.id) AS merge_held
+       EXISTS (SELECT 1 FROM merge_held_tasks h WHERE h.task_id = t.id) AS merge_held, p.repository_url
 FROM tasks t
+JOIN projects p ON p.id = t.project_id
 WHERE t.state = 'active' AND t.step_status = 'checking'
   AND NOT EXISTS (SELECT 1 FROM checks c WHERE c.task_id = t.id AND c.state = 'pending')
   AND t.id > $1::uuid
@@ -759,6 +760,7 @@ type ListCheckingTasksWithoutCheckRow struct {
 	WorkflowRevisionID *uuid.UUID
 	WorkflowID         *uuid.UUID
 	MergeHeld          bool
+	RepositoryUrl      string
 }
 
 // A page of the tasks after the ID of the cursor.
@@ -779,6 +781,7 @@ func (q *Queries) ListCheckingTasksWithoutCheck(ctx context.Context, arg ListChe
 			&i.WorkflowRevisionID,
 			&i.WorkflowID,
 			&i.MergeHeld,
+			&i.RepositoryUrl,
 		); err != nil {
 			return nil, err
 		}
@@ -977,7 +980,7 @@ JOIN projects p ON p.id = t.project_id
 WHERE c.state = 'pending' AND c.runner_id = $1
   -- A held merge waits for the default branch.
   AND NOT (c.action = 'merge_pull_request' AND EXISTS (SELECT 1 FROM merge_held_tasks h WHERE h.task_id = c.task_id))
-  AND (c.sent_at IS NOT NULL OR EXISTS (SELECT 1 FROM runners r WHERE r.id = c.runner_id AND r.enabled))
+  AND c.sent_at IS NOT NULL
 ORDER BY c.id
 `
 
@@ -992,7 +995,8 @@ type ListPendingChecksOfRunnerRow struct {
 	Lease          int64
 }
 
-// A paused runner gets again only what it was sent before.
+// Only what the runner was sent before: the scheduler sends a check for the first
+// time, so that a pause of the scheduler or of the runner holds it back.
 func (q *Queries) ListPendingChecksOfRunner(ctx context.Context, runnerID uuid.UUID) ([]ListPendingChecksOfRunnerRow, error) {
 	rows, err := q.db.Query(ctx, listPendingChecksOfRunner, runnerID)
 	if err != nil {
@@ -1343,7 +1347,7 @@ WITH w AS (
            t.limit_cost_micros, t.limit_runs, t.limit_run_seconds,
            NOT EXISTS (SELECT 1 FROM sessions s WHERE s.task_id = t.id) AS not_ran,
            (CASE WHEN t.priority_rank = 0 THEN -1 ELSE g.group_number + t.priority_rank - 2 END)::int AS place,
-           COALESCE(t.workflow_revision_id, pw.revision_id) AS revision_id
+           COALESCE(t.workflow_revision_id, pw.revision_id) AS revision_id, p.repository_url
     FROM tasks t
     JOIN projects p ON p.id = t.project_id
     JOIN workflows pw ON pw.id = COALESCE(t.workflow_id, p.workflow_id)
@@ -1351,7 +1355,7 @@ WITH w AS (
     WHERE t.state = 'active' AND t.step_status = 'waiting'
 )
 SELECT id, number, project_id, runner_id, step_key, place, created_at, created_by, not_ran, revision_id,
-       limit_cost_micros, limit_runs, limit_run_seconds
+       limit_cost_micros, limit_runs, limit_run_seconds, repository_url
 FROM w
 WHERE (place, not_ran, created_at, id) > ($1::int, $2::boolean, $3::timestamptz, $4::uuid)
 ORDER BY place, not_ran, created_at, id
@@ -1380,6 +1384,7 @@ type ListWaitingTasksRow struct {
 	LimitCostMicros *int64
 	LimitRuns       *int32
 	LimitRunSeconds *int32
+	RepositoryUrl   string
 }
 
 // A page of the waiting tasks in the order of the contract, after the task the
@@ -1415,6 +1420,7 @@ func (q *Queries) ListWaitingTasks(ctx context.Context, arg ListWaitingTasksPara
 			&i.LimitCostMicros,
 			&i.LimitRuns,
 			&i.LimitRunSeconds,
+			&i.RepositoryUrl,
 		); err != nil {
 			return nil, err
 		}

@@ -480,7 +480,7 @@ func (t *tick) placeOpinion(ctx context.Context, q *sqlcgen.Queries, row sqlcgen
 	p := &placement{project: row.ProjectID, refs: refs, private: private}
 	if opt := t.best(t.optionsOn(p, runners)); opt != nil {
 		opt.c.busy++
-		if err := t.s.startOpinion(ctx, job.ID, opt.r.id, t.startChoiceOf(opt)); err != nil {
+		if err := t.s.startOpinion(ctx, job.ID, row.ProjectID, opt.r.id, t.startChoiceOf(opt), t.settings); err != nil {
 			opt.c.busy--
 			return err
 		}
@@ -829,7 +829,7 @@ func (t *Tx) wakeForRound(ctx context.Context, roundID uuid.UUID) error {
 // startOpinion starts the run of a pending job: it builds the brief, creates the
 // session and the run, marks the job running and, after the commit, sends the
 // start frame. When the frame cannot be sent the job waits again.
-func (s *Service) startOpinion(ctx context.Context, jobID, runnerID uuid.UUID, choice startChoice) error {
+func (s *Service) startOpinion(ctx context.Context, jobID, projectID, runnerID uuid.UUID, choice startChoice, seen sqlcgen.Setting) error {
 	var start RunStart
 	var runID uuid.UUID
 	// started is false when the job ended without a run: there is no frame to send.
@@ -837,6 +837,12 @@ func (s *Service) startOpinion(ctx context.Context, jobID, runnerID uuid.UUID, c
 	err := s.Do(ctx, func(tx *Tx) error {
 		q := tx.Queries()
 		if err := holdRunnerForRun(ctx, q, runnerID, s.now()); err != nil {
+			return err
+		}
+		if err := holdSettings(ctx, q, seen); err != nil {
+			return err
+		}
+		if err := holdAllowed(ctx, q, projectID, runnerID); err != nil {
 			return err
 		}
 		round, job, err := lockOpinion(ctx, q, jobID)

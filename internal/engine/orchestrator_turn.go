@@ -222,7 +222,7 @@ func (t *tick) placeOrchestrator(ctx context.Context, q *sqlcgen.Queries) error 
 	if opt == nil {
 		return nil // No runner has a free slot and an eligible account now.
 	}
-	if err := s.startOrchestratorTurn(ctx, plan.Stage, opt.r.id, t.startChoiceOf(opt)); err != nil {
+	if err := s.startOrchestratorTurn(ctx, plan.Stage, opt.r.id, t.startChoiceOf(opt), t.settings); err != nil {
 		opt.c.busy--
 		return fmt.Errorf("start a turn of the orchestrator: %w", err)
 	}
@@ -232,12 +232,15 @@ func (t *tick) placeOrchestrator(ctx context.Context, q *sqlcgen.Queries) error 
 // startOrchestratorTurn starts the run of a turn: it takes the events, builds
 // the input, creates the session and the run and, after the commit, sends the
 // start frame.
-func (s *Service) startOrchestratorTurn(ctx context.Context, stage gen.OrchestratorTurnStage, runnerID uuid.UUID, choice startChoice) error {
+func (s *Service) startOrchestratorTurn(ctx context.Context, stage gen.OrchestratorTurnStage, runnerID uuid.UUID, choice startChoice, seen sqlcgen.Setting) error {
 	var start RunStart
 	var turnID, runID uuid.UUID
 	err := s.Do(ctx, func(tx *Tx) error {
 		q := tx.Queries()
 		if err := holdRunnerForRun(ctx, q, runnerID, s.now()); err != nil {
+			return err
+		}
+		if err := holdSettings(ctx, q, seen); err != nil {
 			return err
 		}
 		// Held, so the mode cannot change while the turn starts.

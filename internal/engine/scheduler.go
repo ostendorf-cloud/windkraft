@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
@@ -137,6 +139,8 @@ type tick struct {
 	allowed map[uuid.UUID][]uuid.UUID
 	// defaultRun is the default of the installation, nil when there is none.
 	defaultRun *gen.RunChoice
+	// settings are the settings as the tick read them. A start compares them again.
+	settings sqlcgen.Setting
 	// waits is why each waiting task the tick looked at got no run.
 	waits map[uuid.UUID]wait
 }
@@ -212,6 +216,7 @@ func (s *Service) Tick(ctx context.Context) error {
 		}
 		return errors.Join(errs...)
 	}
+	t.settings = settings
 	t.limits = limitsOfSettings(settings)
 	t.independentFamily = settings.IndependentFamily
 	if t.defaultRun, err = workflow.ChoiceFromJSON(settings.DefaultRun); err != nil {
@@ -785,6 +790,8 @@ type option struct {
 	account   string
 	// quota is the quota left in percent, or -1 when unknown.
 	quota int
+	// from is the bound runner a task leaves with this option, nil when it moves from none.
+	from *uuid.UUID
 }
 
 // placement is what the choice for one task at one step needs.
@@ -1049,8 +1056,8 @@ func (t *tick) shouldMove(p *placement, bound *runnerState) bool {
 // choose picks where a task at an agent step starts: on its bound runner, or
 // on the allowed runner by the order of bestOption. A waiting task whose bound
 // runner has no eligible account moves to another allowed runner that reads no
-// more than the bound one. It returns nil when nothing can take the run now,
-// and notes why.
+// more than the bound one: the option names the runner it leaves, and startRun
+// moves the task. It returns nil when nothing can take the run now, and notes why.
 func (t *tick) choose(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWaitingTasksRow, step gen.Step, steps []gen.Step) (*option, error) {
 	p, err := t.newPlacement(ctx, q, w, step, steps)
 	if err != nil || p == nil {
@@ -1071,15 +1078,16 @@ func (t *tick) choose(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWai
 			t.noteWait(w, waitNoRunner)
 			return nil, nil
 		}
-		if opt := t.best(t.optionsOn(p, []*runnerState{bound})); opt != nil {
+		own := servingRepository([]*runnerState{bound}, w.RepositoryUrl)
+		if opt := t.best(t.optionsOn(p, own)); opt != nil {
 			return opt, nil
 		}
 		// A paused runner hands over only what goneRunners released. The task waits for the resume.
 		if !bound.enabled {
-			t.noteWait(w, t.waitReason(p, []*runnerState{bound}))
+			t.noteWait(w, t.waitReason(p, own))
 			return nil, nil
 		}
-		if bound.notReady {
+		if bound.notReady || len(own) == 0 {
 			// The task leaves only when nothing of it can be lost: the runner
 			// pushes before it reports a valid result.
 			state, err := q.LastStartedRunStateOfTask(ctx, &w.ID)
@@ -1088,12 +1096,12 @@ func (t *tick) choose(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWai
 					return nil, fmt.Errorf("last started run of task %d: %w", w.Number, err)
 				}
 				if state != "succeeded" {
-					t.noteWait(w, t.waitReason(p, []*runnerState{bound}))
+					t.noteWait(w, t.waitReason(p, own))
 					return nil, nil
 				}
 			}
 		} else if !t.shouldMove(p, bound) {
-			t.noteWait(w, t.waitReason(p, []*runnerState{bound}))
+			t.noteWait(w, t.waitReason(p, own))
 			return nil, nil
 		}
 		others, err := t.candidates(ctx, q, w.ProjectID, func(r *runnerState) bool {
@@ -1102,30 +1110,39 @@ func (t *tick) choose(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWai
 		if err != nil {
 			return nil, err
 		}
+		others = servingRepository(others, w.RepositoryUrl)
 		opt := t.best(t.optionsOn(p, others))
 		if opt == nil {
-			t.noteWait(w, t.waitReason(p, append(others, bound)))
+			t.noteWait(w, t.waitReason(p, append(others, own...)))
 			return nil, nil
 		}
-		moved, err := q.UnbindWaitingTask(ctx, sqlcgen.UnbindWaitingTaskParams{ID: w.ID, RunnerID: &bound.id})
-		if err != nil {
-			return nil, fmt.Errorf("unbind task %d: %w", w.Number, err)
-		}
-		if moved == 0 {
-			return nil, nil
-		}
-		t.s.logger.InfoContext(ctx, "task moved to another runner", "task_id", w.ID, "from", bound.id, "to", opt.r.id, "account", opt.account)
+		opt.from = &bound.id
 		return opt, nil
 	}
 	cands, err := t.candidates(ctx, q, w.ProjectID, nil)
 	if err != nil {
 		return nil, err
 	}
+	cands = servingRepository(cands, w.RepositoryUrl)
 	opt := t.best(t.optionsOn(p, cands))
 	if opt == nil {
 		t.noteWait(w, t.waitReason(p, cands))
 	}
 	return opt, nil
+}
+
+// servingRepository leaves out the runners whose list of repositories lacks the
+// repository: they would refuse the run or the check. A runner that is away, or of
+// an earlier release, reports no list and stays: it compares by itself.
+func servingRepository(runners []*runnerState, repositoryURL string) []*runnerState {
+	repo, err := wire.ParseRepository(repositoryURL)
+	var out []*runnerState
+	for _, r := range runners {
+		if len(r.repositories) == 0 || (err == nil && wire.Policy{Repositories: r.repositories}.RepositoryAllowed(repo)) {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 // noteWait keeps why a task got no run, for the history.
@@ -1187,7 +1204,7 @@ func (t *tick) place(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWait
 			return err
 		}
 		opt.c.busy++
-		if err := t.s.startRun(ctx, w.ID, opt.r.id, step, t.startChoiceOf(opt)); err != nil {
+		if err := t.s.startRun(ctx, w.ID, opt.from, opt.r.id, step, t.startChoiceOf(opt), t.settings); err != nil {
 			opt.c.busy--
 			return fmt.Errorf("start run of task %d: %w", w.Number, err)
 		}
@@ -1216,7 +1233,8 @@ func (t *tick) release(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWa
 	if err != nil || opt == nil {
 		return err
 	}
-	// The slot is reserved for the task that leaves the queue.
+	// The slot is reserved for the task that leaves the queue. A task that has to
+	// move keeps its runner until the run of the agent step starts.
 	c := opt.c
 	c.busy++
 	if _, err := t.s.Apply(ctx, w.ID, Command{Kind: CmdOutcome, Outcome: step.Outcomes[0].Key}); err != nil {
@@ -1247,17 +1265,39 @@ func (t *tick) sendChecks(ctx context.Context, q *sqlcgen.Queries) error {
 			CheckID: c.ID, TaskID: c.TaskID, Action: c.Action, RepositoryURL: c.RepositoryUrl,
 			PullRequestURL: deref(c.PullRequestUrl), TimeoutSeconds: int(c.TimeoutSeconds), Lease: c.Lease,
 		}
-		if err := t.s.hub.StartCheck(ctx, c.RunnerID, start); err != nil {
-			if !errors.Is(err, ErrRunnerGone) {
-				errs = append(errs, fmt.Errorf("send check %s: %w", c.ID, err))
-			}
-			continue
-		}
-		if err := q.MarkCheckSent(ctx, c.ID); err != nil {
-			errs = append(errs, fmt.Errorf("mark check sent: %w", err))
+		if err := t.s.sendCheck(ctx, c.RunnerID, start); err != nil && !errors.Is(err, ErrRunnerGone) {
+			errs = append(errs, fmt.Errorf("send check %s: %w", c.ID, err))
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// sendCheck sends a check for the first time. The hub only queues the frame, so the
+// locks are short: a pause of the runner or of the scheduler that answered holds.
+func (s *Service) sendCheck(ctx context.Context, runnerID uuid.UUID, start CheckStart) error {
+	err := s.Do(ctx, func(tx *Tx) error {
+		runner, err := tx.q.ShareRunner(ctx, runnerID)
+		if db.IsNoRows(err) || (err == nil && !runner.Enabled) {
+			return errSkip
+		}
+		if err != nil {
+			return fmt.Errorf("hold runner: %w", err)
+		}
+		if _, err := holdUnpaused(ctx, tx.q); err != nil {
+			return err
+		}
+		if err := s.hub.StartCheck(ctx, runnerID, start); err != nil {
+			return err
+		}
+		if err := tx.q.MarkCheckSent(ctx, start.CheckID); err != nil {
+			return fmt.Errorf("mark check sent: %w", err)
+		}
+		return nil
+	})
+	if errors.Is(err, errSkip) {
+		return nil
+	}
+	return err
 }
 
 // accountMissing moves a task whose step names a provider account that does
@@ -1308,8 +1348,12 @@ func (t *tick) openChecks(ctx context.Context, q *sqlcgen.Queries) error {
 			errs = append(errs, err)
 			continue
 		}
+		runners := slices.Collect(maps.Values(t.runners))
+		if w.RunnerID == nil {
+			runners = servingRepository(runners, w.RepositoryUrl)
+		}
 		var pick *runnerState
-		for _, r := range t.runners {
+		for _, r := range runners {
 			if !r.connected || !r.enabled || r.notReady || (len(allowed) > 0 && !slices.Contains(allowed, r.id)) {
 				continue
 			}
@@ -1323,7 +1367,7 @@ func (t *tick) openChecks(ctx context.Context, q *sqlcgen.Queries) error {
 		if pick == nil {
 			continue
 		}
-		if err := t.s.openCheck(ctx, w.ID, pick.id); err != nil && !isInvalidState(err) {
+		if err := t.s.openCheck(ctx, w.ID, w.ProjectID, pick.id); err != nil && !isInvalidState(err) {
 			errs = append(errs, fmt.Errorf("open check of task %s: %w", w.ID, err))
 		}
 	}
@@ -1331,9 +1375,12 @@ func (t *tick) openChecks(ctx context.Context, q *sqlcgen.Queries) error {
 }
 
 // openCheck binds the runner to a task on a check step and opens the check.
-func (s *Service) openCheck(ctx context.Context, taskID, runnerID uuid.UUID) error {
+func (s *Service) openCheck(ctx context.Context, taskID, projectID, runnerID uuid.UUID) error {
 	err := s.Do(ctx, func(tx *Tx) error {
 		if err := holdRunner(ctx, tx.q, runnerID); err != nil {
+			return err
+		}
+		if err := holdAllowed(ctx, tx.q, projectID, runnerID); err != nil {
 			return err
 		}
 		_, err := tx.Transition(ctx, taskID, Command{Kind: CmdOpenCheck, RunnerID: &runnerID})
