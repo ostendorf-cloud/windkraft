@@ -132,8 +132,8 @@ function isChoiceAnswered(question: Schemas['Question'], value: AnswerValue | un
 /**
  * Every text question needs a text, a single choice exactly one option and a multiple choice at
  * least one, "none of these" or a note, unless the person leaves it to the agent, for that
- * question or for all that are open. Returns the message key per question id. Nothing else is checked: the server decides
- * the rest.
+ * question or for all that are open. Returns the message key per question id. Nothing else is
+ * checked: the server decides the rest.
  */
 export function validateAnswers(
   questions: readonly Schemas['Question'][],

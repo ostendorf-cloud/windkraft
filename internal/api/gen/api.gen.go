@@ -6450,7 +6450,8 @@ type Question struct {
 	Id string `json:"id"`
 
 	// Kind How the person answers. `text`: free text. `single`: pick one option.
-	// `multiple`: pick one or more options. A question without a kind is `text`.
+	// `multiple`: pick any number of the options, also none. A question without a kind is
+	// `text`.
 	Kind *QuestionKind `json:"kind,omitempty"`
 
 	// Options The options of a `single` or `multiple` question: 2 to 10, with
@@ -6471,7 +6472,8 @@ type Question struct {
 }
 
 // QuestionKind How the person answers. `text`: free text. `single`: pick one option.
-// `multiple`: pick one or more options. A question without a kind is `text`.
+// `multiple`: pick any number of the options, also none. A question without a kind is
+// `text`.
 type QuestionKind string
 
 // QuestionOption defines model for QuestionOption.

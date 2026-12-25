@@ -5128,7 +5128,8 @@ export interface components {
         TaskCreator: "user" | "agent" | "source" | "orchestrator" | "system";
         /**
          * @description How the person answers. `text`: free text. `single`: pick one option.
-         *     `multiple`: pick one or more options. A question without a kind is `text`.
+         *     `multiple`: pick any number of the options, also none. A question without a kind is
+         *     `text`.
          * @enum {string}
          */
         QuestionKind: "text" | "single" | "multiple";
