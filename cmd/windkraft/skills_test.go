@@ -178,3 +178,16 @@ func someCommandHasFlag(cmd *cobra.Command, name string) bool {
 		return someCommandHasFlag(c, name)
 	})
 }
+
+// `tasks show` loads the comments, and with them the results of the steps, only with --comments.
+func TestSkillNamesCommentsFlagOfTasksShow(t *testing.T) {
+	for line := range strings.Lines(string(readRepositoryFile(t, "skills/windkraft/SKILL.md"))) {
+		if strings.HasPrefix(line, "- `tasks show ") {
+			if !strings.Contains(line, "`--comments`") {
+				t.Errorf("the line of tasks show does not name --comments: %s", line)
+			}
+			return
+		}
+	}
+	t.Error("the skill windkraft has no line for tasks show")
+}
