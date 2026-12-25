@@ -6850,7 +6850,9 @@ type RunUsage struct {
 	// Example: 12345
 	InputTokens int64 `json:"input_tokens"`
 
-	// Models The models that answered, sorted.
+	// Models The names of the models that answered, sorted. A request whose program named no model counts
+	// in the sums and adds no name, so the list can be empty.
+	//
 	//
 	// Example: ["claude-sonnet-5-5"]
 	Models []string `json:"models"`

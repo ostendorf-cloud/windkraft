@@ -110,6 +110,31 @@ func TestFinishedWithUsageStoresTheSumsAndTheRequests(t *testing.T) {
 	}
 }
 
+func TestFinishedWithUsageOfAnUnknownModelStoresIt(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	s := e.seedRun(e.runnerID, "running")
+	c, _ := e.connect(wire.Hello{Version: "1"})
+	recv(t, e.reports.hellos, "hello")
+
+	report := &wire.Usage{
+		Requests: 1, InputTokens: 120, OutputTokens: 30,
+		Events: []usage.Event{{RequestID: "codex-1", InputTokens: 120, OutputTokens: 30, OccurredAt: e.clock.Now()}},
+	}
+	finish(t, e, c, wire.Finished{Type: wire.TypeFinished, RunID: s.RunID, Usage: report})
+
+	got := e.sessionRun(s).Usage
+	if got == nil {
+		t.Fatal("the run has no usage")
+	}
+	if got.Requests != 1 || got.CostedRequests != 0 || got.InputTokens != 120 || got.OutputTokens != 30 || got.Models == nil || len(got.Models) != 0 {
+		t.Errorf("usage = %+v", *got)
+	}
+	if n := e.usageRows(s.RunID); n != 1 {
+		t.Errorf("stored requests = %d, want 1", n)
+	}
+}
+
 func TestFinishedWithoutUsageLeavesItNull(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)

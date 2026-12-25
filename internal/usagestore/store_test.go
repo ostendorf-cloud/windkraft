@@ -218,3 +218,22 @@ func TestExpireDeletesOldRequestsAndKeepsTheSums(t *testing.T) {
 	}
 }
 func ptr(n int64) *int64 { return &n }
+
+func TestRecordRunKeepsTheTokensOfAnUnknownModel(t *testing.T) {
+	t.Parallel()
+	pool := newPool(t)
+	run := seedRun(t, pool)
+	store := usagestore.New(pool)
+	e := event("codex-1", "", 120, 30, nil)
+	report := usage.Report{Requests: 1, InputTokens: 120, OutputTokens: 30, Events: []usage.Event{e}}
+	if err := store.RecordRun(t.Context(), run, report); err != nil {
+		t.Fatalf("RecordRun: %v", err)
+	}
+	got, err := store.Totals(t.Context(), run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Requests != 1 || got.CostedRequests != 0 || got.InputTokens != 120 || len(got.Models) != 0 {
+		t.Errorf("totals %+v", got)
+	}
+}

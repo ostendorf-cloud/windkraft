@@ -221,6 +221,12 @@ func TestCodexHeadlessRunFixture(t *testing.T) {
 		}
 		final = final || e.Final
 		usage = usage || len(e.Usage) > 0
+		// The stream names no model, so a run without a chosen one has none.
+		for _, u := range e.Usage {
+			if u.Model != "" {
+				t.Fatalf("the recording names the model %q", u.Model)
+			}
+		}
 		if e.Failure != "" {
 			t.Fatalf("the recorded run failed: %s", e.Failure)
 		}

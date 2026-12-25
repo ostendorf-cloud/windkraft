@@ -29,7 +29,8 @@ type Report struct {
 	// CostMicros sums the requests that report a cost, in millionths of a US
 	// dollar at list price.
 	CostMicros int64 `json:"cost_micros"`
-	// Models are the models that answered, sorted.
+	// Models holds the names of the models that answered, sorted. A request
+	// without a model adds none.
 	Models []string `json:"models"`
 	// Events are the single requests. It can hold fewer than Requests.
 	Events []Event `json:"events,omitempty"`
@@ -46,6 +47,9 @@ func (r *Report) Add(e Event) {
 	r.OutputTokens = addSat(r.OutputTokens, e.OutputTokens)
 	r.CacheReadTokens = addSat(r.CacheReadTokens, e.CacheReadTokens)
 	r.CacheCreationTokens = addSat(r.CacheCreationTokens, e.CacheCreationTokens)
+	if e.Model == "" {
+		return
+	}
 	i := sort.SearchStrings(r.Models, e.Model)
 	if (i == len(r.Models) || r.Models[i] != e.Model) && len(r.Models) < MaxModels {
 		r.Models = append(r.Models, "")
@@ -86,7 +90,7 @@ func (r *Report) Valid() bool {
 
 // valid checks what the table of requests demands of a row.
 func (e Event) valid() bool {
-	if e.RequestID == "" || len(e.RequestID) > MaxIDLength || e.Model == "" || len(e.Model) > MaxModelLength {
+	if e.RequestID == "" || len(e.RequestID) > MaxIDLength || len(e.Model) > MaxModelLength {
 		return false
 	}
 	if len(e.QuerySource) > MaxModelLength || len(e.Speed) > MaxModelLength {

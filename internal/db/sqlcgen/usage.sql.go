@@ -355,7 +355,7 @@ func (q *Queries) ListRunnerSampleBuckets(ctx context.Context, arg ListRunnerSam
 const listUsageModelsByRun = `-- name: ListUsageModelsByRun :many
 SELECT DISTINCT model
 FROM usage_events
-WHERE run_id = $1
+WHERE run_id = $1 AND model <> ''
 ORDER BY model
 LIMIT 50
 `

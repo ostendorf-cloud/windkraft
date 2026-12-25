@@ -6365,7 +6365,8 @@ export interface components {
              */
             cost_usd: number;
             /**
-             * @description The models that answered, sorted.
+             * @description The names of the models that answered, sorted. A request whose program named no model counts
+             *     in the sums and adds no name, so the list can be empty.
              * @example [
              *       "claude-sonnet-5-5"
              *     ]

@@ -34,7 +34,7 @@ WHERE run_id = @run_id;
 -- name: ListUsageModelsByRun :many
 SELECT DISTINCT model
 FROM usage_events
-WHERE run_id = @run_id
+WHERE run_id = @run_id AND model <> ''
 ORDER BY model
 LIMIT 50;
 

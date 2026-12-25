@@ -258,7 +258,7 @@ func readUsage(dir string) *wire.Usage {
 		data, err := rd.ReadBytes('\n')
 		if len(data) > 0 {
 			var line usageLine
-			if json.Unmarshal(data, &line) == nil && line.RequestID != "" && line.Model != "" {
+			if json.Unmarshal(data, &line) == nil && line.RequestID != "" {
 				if _, dup := seen[line.RequestID]; !dup {
 					seen[line.RequestID] = struct{}{}
 					rep.Add(line.Event)

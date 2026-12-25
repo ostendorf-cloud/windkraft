@@ -307,3 +307,15 @@ func TestHeadlessSeveralTurnsOfOneRunAddUp(t *testing.T) {
 		t.Fatalf("got %+v", fin.Usage)
 	}
 }
+
+func TestHeadlessRunWithoutAModelReportsItsTokens(t *testing.T) {
+	t.Parallel()
+	g := headlessRig(t)
+	_, fin := runOne(t, g, "mode=ok\nevents=session:thread-1,total:120:30,final\n", func(s *wire.Start) { s.Model = "" })
+	if fin.Usage == nil || fin.Usage.Requests != 1 || fin.Usage.InputTokens != 120 || fin.Usage.OutputTokens != 30 || fin.Usage.CostedRequests != 0 {
+		t.Fatalf("usage %+v", fin.Usage)
+	}
+	if len(fin.Usage.Models) != 0 || len(fin.Usage.Events) != 1 || fin.Usage.Events[0].Model != "" || !fin.Usage.Valid() {
+		t.Fatalf("usage %+v", fin.Usage)
+	}
+}

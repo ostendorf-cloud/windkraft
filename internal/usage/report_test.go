@@ -31,6 +31,20 @@ func TestReportAddSumsAndSortsTheModels(t *testing.T) {
 	}
 }
 
+func TestReportAddCountsARequestWithoutAModel(t *testing.T) {
+	t.Parallel()
+	var r usage.Report
+	r.Add(usage.Event{RequestID: "a", InputTokens: 1, OutputTokens: 2})
+	if r.Requests != 1 || r.InputTokens != 1 || r.OutputTokens != 2 || len(r.Models) != 0 {
+		t.Errorf("report %+v", r)
+	}
+	r.Add(usage.Event{RequestID: "b", Model: "m", InputTokens: 10})
+	r.Add(usage.Event{RequestID: "c", InputTokens: 100})
+	if diff := cmp.Diff([]string{"m"}, r.Models); diff != "" || r.Requests != 3 || r.InputTokens != 111 || !r.Valid() {
+		t.Errorf("report %+v, valid %v", r, r.Valid())
+	}
+}
+
 func TestReportAddStopsAtTheModelLimitAndDoesNotOverflow(t *testing.T) {
 	t.Parallel()
 	var r usage.Report
@@ -60,6 +74,7 @@ func TestReportValid(t *testing.T) {
 		"empty":               {usage.Report{}, true},
 		"a good report":       {usage.Report{Requests: 1, CostedRequests: 1, Models: []string{"m"}, Events: []usage.Event{ok}}, true},
 		"fewer events":        {usage.Report{Requests: 5, Events: []usage.Event{ok}}, true},
+		"event of no model":   {usage.Report{Requests: 1, Events: []usage.Event{{RequestID: "a"}}}, true},
 		"negative sum":        {usage.Report{CacheReadTokens: -1}, false},
 		"costed above all":    {usage.Report{Requests: 1, CostedRequests: 2}, false},
 		"events above all":    {usage.Report{Requests: 0, Events: []usage.Event{ok}}, false},
