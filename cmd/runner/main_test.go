@@ -83,7 +83,7 @@ func TestCheck(t *testing.T) {
 		{
 			name: "everything present",
 			setup: func(t *testing.T) string {
-				dir := testutil.FakeGH(t, map[string]any{}, true)
+				dir := testutil.FakeGH(t, testutil.WithGHDefaults(testutil.GHScript{}), true)
 				testutil.InstallTool(t, bin, filepath.Join(dir, "bin"), "claude")
 				return os.Getenv("PATH")
 			},
@@ -94,7 +94,7 @@ func TestCheck(t *testing.T) {
 		{
 			name: "codex and opencode set by flag",
 			setup: func(t *testing.T) string {
-				testutil.FakeGH(t, map[string]any{}, true)
+				testutil.FakeGH(t, testutil.WithGHDefaults(testutil.GHScript{}), true)
 				return os.Getenv("PATH")
 			},
 			args:     []string{"--claude-binary", bin, "--codex-binary", bin, "--opencode-binary", bin},
@@ -104,7 +104,7 @@ func TestCheck(t *testing.T) {
 		{
 			name: "codex program missing",
 			setup: func(t *testing.T) string {
-				testutil.FakeGH(t, map[string]any{}, true)
+				testutil.FakeGH(t, testutil.WithGHDefaults(testutil.GHScript{}), true)
 				return os.Getenv("PATH")
 			},
 			args:     []string{"--claude-binary", bin, "--codex-binary", "windkraft-no-such-codex"},
@@ -114,7 +114,7 @@ func TestCheck(t *testing.T) {
 		{
 			name: "agent missing",
 			setup: func(t *testing.T) string {
-				testutil.FakeGH(t, map[string]any{}, true)
+				testutil.FakeGH(t, testutil.WithGHDefaults(testutil.GHScript{}), true)
 				return os.Getenv("PATH")
 			},
 			args:     []string{"--claude-binary", "windkraft-no-such-program"},
@@ -124,7 +124,7 @@ func TestCheck(t *testing.T) {
 		{
 			name: "claude turned off by the config file",
 			setup: func(t *testing.T) string {
-				testutil.FakeGH(t, map[string]any{}, true)
+				testutil.FakeGH(t, testutil.WithGHDefaults(testutil.GHScript{}), true)
 				return os.Getenv("PATH")
 			},
 			args:     []string{"--config", writeConfig(t, "claude_binary: \"\"\n")},
@@ -135,7 +135,7 @@ func TestCheck(t *testing.T) {
 		{
 			name: "gh not logged in and no identity",
 			setup: func(t *testing.T) string {
-				dir := testutil.FakeGH(t, map[string]any{"auth": []map[string]any{{"exit": 1, "stderr": "not logged in"}}}, false)
+				dir := testutil.FakeGH(t, testutil.WithGHDefaults(testutil.GHScript{Auth: []testutil.GHStep{{Exit: 1, Stderr: "not logged in"}}}), false)
 				testutil.InstallTool(t, bin, filepath.Join(dir, "bin"), "claude")
 				return os.Getenv("PATH")
 			},
@@ -145,7 +145,7 @@ func TestCheck(t *testing.T) {
 		{
 			name: "another binary named by flag",
 			setup: func(t *testing.T) string {
-				testutil.FakeGH(t, map[string]any{}, true)
+				testutil.FakeGH(t, testutil.WithGHDefaults(testutil.GHScript{}), true)
 				return os.Getenv("PATH")
 			},
 			args:     []string{"--claude-binary", bin},
@@ -191,7 +191,7 @@ func TestCheckIgnoresARepositoryAroundTheTemporaryFolder(t *testing.T) {
 	for _, name := range []string{"TMPDIR", "TMP", "TEMP"} {
 		t.Setenv(name, tmp+string(os.PathSeparator))
 	}
-	dir := testutil.FakeGH(t, map[string]any{}, false)
+	dir := testutil.FakeGH(t, testutil.WithGHDefaults(testutil.GHScript{}), false)
 	testutil.InstallTool(t, bin, filepath.Join(dir, "bin"), "claude")
 
 	code, stdout, stderr := run(t, nil, "check")
@@ -209,7 +209,7 @@ func TestCheckIgnoresARepositoryAroundTheTemporaryFolder(t *testing.T) {
 // run, that must not touch the brief and the result file of the run.
 func TestCheckLeavesTheRunAroundItAlone(t *testing.T) {
 	bin := testutil.BuildTool(t, "fakeagent")
-	dir := testutil.FakeGH(t, map[string]any{}, true)
+	dir := testutil.FakeGH(t, testutil.WithGHDefaults(testutil.GHScript{}), true)
 	testutil.InstallTool(t, bin, filepath.Join(dir, "bin"), "claude")
 	for _, name := range []string{"WINDKRAFT_RESULT_FILE", "WINDKRAFT_BRIEF_FILE"} {
 		if v, ok := os.LookupEnv(name); ok {
@@ -233,7 +233,7 @@ func TestCheckLeavesTheRunAroundItAlone(t *testing.T) {
 
 func TestCheckWithRepositoryDirReportsMissingPlugins(t *testing.T) {
 	bin := testutil.BuildTool(t, "fakeagent")
-	dir := testutil.FakeGH(t, map[string]any{}, true)
+	dir := testutil.FakeGH(t, testutil.WithGHDefaults(testutil.GHScript{}), true)
 	testutil.InstallTool(t, bin, filepath.Join(dir, "bin"), "claude")
 	repo := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(repo, ".claude"), 0o750); err != nil {
@@ -269,7 +269,7 @@ func TestCheckWithRepositoryDirReportsMissingPlugins(t *testing.T) {
 // session in the clone, or without a clone on the host, loads.
 func TestCheckPrintsOnlyTheInstallThatIsLoaded(t *testing.T) {
 	bin := testutil.BuildTool(t, "fakeagent")
-	dir := testutil.FakeGH(t, map[string]any{}, true)
+	dir := testutil.FakeGH(t, testutil.WithGHDefaults(testutil.GHScript{}), true)
 	testutil.InstallTool(t, bin, filepath.Join(dir, "bin"), "claude")
 	repo := t.TempDir()
 	list, err := json.Marshal([]map[string]any{
@@ -294,11 +294,11 @@ func TestCheckPrintsOnlyTheInstallThatIsLoaded(t *testing.T) {
 
 func TestCheckWarnsAboutAPrivateRepositoryAndStillExitsWithZero(t *testing.T) {
 	bin := testutil.BuildTool(t, "fakeagent")
-	dir := testutil.FakeGH(t, map[string]any{
-		"repo":     []map[string]any{{"stdout": "true\tmain\n"}},
-		"runs":     []map[string]any{{"exit": 1, "stderr": "HTTP 403"}},
-		"statuses": []map[string]any{{"stdout": "{}"}},
-	}, true)
+	dir := testutil.FakeGH(t, testutil.WithGHDefaults(testutil.GHScript{
+		Repo:     []testutil.GHStep{{Stdout: "true\tmain\n"}},
+		Runs:     []testutil.GHStep{{Exit: 1, Stderr: "HTTP 403"}},
+		Statuses: []testutil.GHStep{{Stdout: "{}"}},
+	}), true)
 	testutil.InstallTool(t, bin, filepath.Join(dir, "bin"), "claude")
 	remote := filepath.Join(t.TempDir(), "hosted", "acme", "secret.git")
 	testutil.Git(t, t.TempDir(), "init", "--bare", "--quiet", remote)
@@ -340,7 +340,10 @@ func TestCheckReadsARepositoryOverBothAddresses(t *testing.T) {
 			// No address may reach github.com: SSH runs a program that fails.
 			t.Setenv("GIT_SSH_COMMAND", "false")
 			remote := testutil.GitRemote(t, "acme", "secret")
-			dir := testutil.FakeGH(t, map[string]any{"repo": []map[string]any{{"stdout": "true\tmain\n"}}}, true)
+			dir := testutil.FakeGH(t, testutil.WithGHDefaults(testutil.GHScript{
+				Repo:     []testutil.GHStep{{Stdout: "true\tmain\n"}},
+				Statuses: []testutil.GHStep{{Stdout: "{}"}},
+			}), true)
 			testutil.InstallTool(t, bin, filepath.Join(dir, "bin"), "claude")
 			testutil.RedirectGitHub(t, remote, tt.prefixes...)
 			code, stdout, stderr := run(t, map[string]string{"WINDKRAFT_RUNNER_ALLOWED_REPOSITORIES": "acme/secret"}, "check")

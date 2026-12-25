@@ -123,7 +123,7 @@ func TestARecoveredRunChecksThePullRequestTitle(t *testing.T) {
 }
 
 func titleScript(title string) ghScript {
-	return ghScript{View: []ghStep{{Stdout: mustJSON(map[string]string{"title": title})}}}
+	return testutil.WithGHDefaults(ghScript{View: []ghStep{{Stdout: mustJSON(map[string]string{"title": title})}}})
 }
 
 func TestARecoveredRunIdentifiesTheDiff(t *testing.T) {

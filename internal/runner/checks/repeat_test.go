@@ -52,7 +52,10 @@ func runMap(name string, r ghRun) map[string]any {
 // other. With rest, gh pr checks is refused and each run is one workflow whose
 // name is the name of its check.
 func scriptOf(rest bool, looks ...look) script {
-	s := script{View: []step{view("OPEN", headSHA, "")}, Merge: []step{{}}, Statuses: []step{statusesStep()}}
+	s := script{
+		View: []step{view("OPEN", headSHA, "")}, Merge: []step{{}}, Statuses: []step{statusesStep()},
+		Rerun: []step{{}}, RunLog: []step{{}}, Jobs: []step{notFound}, RateLimit: []step{rateFails},
+	}
 	if rest {
 		s.Checks = refused()
 	}

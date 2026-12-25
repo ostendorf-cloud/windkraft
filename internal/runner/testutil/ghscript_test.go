@@ -12,12 +12,12 @@ func TestMain(m *testing.M) { Main(m) }
 // Only Windows refuses to replace an open file, so only there can this test
 // fail on a script that is opened or replaced without os.Root.
 func TestGHScriptIsReplacedWhileOpen(t *testing.T) {
-	views := func(out ...string) any {
-		steps := make([]map[string]string, len(out))
+	views := func(out ...string) GHScript {
+		steps := make([]GHStep, len(out))
 		for i, s := range out {
-			steps[i] = map[string]string{"stdout": s}
+			steps[i] = GHStep{Stdout: s}
 		}
-		return map[string]any{"view": steps}
+		return GHScript{View: steps}
 	}
 	dir := FakeGH(t, views("old"), false)
 	// hold keeps the script open, as a running fake gh does. The file closes

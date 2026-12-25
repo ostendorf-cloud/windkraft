@@ -26,10 +26,10 @@ type smokeHost struct {
 }
 
 // newSmokeHost makes a host whose agent starts take the given modes from a queue, one each.
-func newSmokeHost(t *testing.T, ghScript map[string]any, modes ...string) smokeHost {
+func newSmokeHost(t *testing.T, script testutil.GHScript, modes ...string) smokeHost {
 	t.Helper()
 	bin := testutil.BuildTool(t, "fakeagent")
-	testutil.FakeGH(t, ghScript, true)
+	testutil.FakeGH(t, testutil.WithGHDefaults(script), true)
 	h := smokeHost{bin: bin, workDir: filepath.Join(t.TempDir(), "work"), agentDir: t.TempDir()}
 	var queue []map[string]string
 	for _, mode := range modes {
@@ -86,7 +86,7 @@ func wantAll(t *testing.T, out string, want, not []string) {
 }
 
 func TestCheckRunPassesForAnAgentWithAndWithoutATerminal(t *testing.T) {
-	h := newSmokeHost(t, map[string]any{}, "smoke", "smoke")
+	h := newSmokeHost(t, testutil.GHScript{}, "smoke", "smoke")
 	code, stdout, stderr := run(t, nil, h.args("--claude-binary", h.bin, "--codex-binary", h.bin)...)
 	if code != 0 {
 		t.Fatalf("code %d\n%s\n%s", code, stdout, stderr)
@@ -113,7 +113,7 @@ func TestCheckRunFails(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			h := newSmokeHost(t, map[string]any{}, tt.mode)
+			h := newSmokeHost(t, testutil.GHScript{}, tt.mode)
 			args := []string{"--claude-binary", h.bin}
 			if tt.agent == "codex" {
 				args = []string{"--codex-binary", h.bin, "--config", writeConfig(t, "claude_binary: \"\"\n")}
@@ -132,7 +132,7 @@ func TestCheckRunFails(t *testing.T) {
 }
 
 func TestCheckRunStartsTheOtherProgramsAfterAFailure(t *testing.T) {
-	h := newSmokeHost(t, map[string]any{}, "noresult", "smoke")
+	h := newSmokeHost(t, testutil.GHScript{}, "noresult", "smoke")
 	code, stdout, stderr := run(t, nil, h.args("--claude-binary", h.bin, "--codex-binary", h.bin)...)
 	if code != 1 {
 		t.Fatalf("code %d\n%s\n%s", code, stdout, stderr)
@@ -141,7 +141,7 @@ func TestCheckRunStartsTheOtherProgramsAfterAFailure(t *testing.T) {
 }
 
 func TestCheckRunIsSkippedOnAHostWithAProblem(t *testing.T) {
-	h := newSmokeHost(t, map[string]any{"auth": []map[string]any{{"exit": 1, "stderr": "not logged in"}}}, "smoke")
+	h := newSmokeHost(t, testutil.GHScript{Auth: []testutil.GHStep{{Exit: 1, Stderr: "not logged in"}}}, "smoke")
 	code, stdout, stderr := run(t, nil, h.args("--claude-binary", h.bin)...)
 	if code != 1 {
 		t.Fatalf("code %d\n%s\n%s", code, stdout, stderr)
@@ -153,7 +153,7 @@ func TestCheckRunIsSkippedOnAHostWithAProblem(t *testing.T) {
 }
 
 func TestCheckRunWithoutAnAgentProgram(t *testing.T) {
-	h := newSmokeHost(t, map[string]any{})
+	h := newSmokeHost(t, testutil.GHScript{})
 	code, stdout, stderr := run(t, nil, h.args("--config", writeConfig(t, "claude_binary: \"\"\n"))...)
 	if code != 1 {
 		t.Fatalf("code %d\n%s\n%s", code, stdout, stderr)
@@ -162,7 +162,7 @@ func TestCheckRunWithoutAnAgentProgram(t *testing.T) {
 }
 
 func TestCheckWithoutRunStartsNoAgent(t *testing.T) {
-	h := newSmokeHost(t, map[string]any{}, "smoke")
+	h := newSmokeHost(t, testutil.GHScript{}, "smoke")
 	code, stdout, stderr := run(t, nil, "check", "--work-dir", h.workDir, "--claude-binary", h.bin, "--codex-binary", h.bin)
 	if code != 0 {
 		t.Fatalf("code %d\n%s\n%s", code, stdout, stderr)
@@ -175,7 +175,7 @@ func TestCheckWithoutRunStartsNoAgent(t *testing.T) {
 
 // A start removes the temporary folders of its root. The one of the service belongs to its runs.
 func TestCheckRunLeavesARunningRunnerAlone(t *testing.T) {
-	h := newSmokeHost(t, map[string]any{}, "smoke")
+	h := newSmokeHost(t, testutil.GHScript{}, "smoke")
 	live := []string{
 		filepath.Join(h.workDir, "tmp", "0123456789ab", "file"),
 		filepath.Join(h.workDir, "tasks", "01a29a7e-146e-75bb-bcda-9c50b8379085", "runs", "01a2a25e-ee66-70cf-be52-efe940ea61ee", "output.spool"),
@@ -201,7 +201,7 @@ func TestCheckRunLeavesARunningRunnerAlone(t *testing.T) {
 }
 
 func TestCheckRunCleansUpAfterAnInterrupt(t *testing.T) {
-	h := newSmokeHost(t, map[string]any{}, "hang", "smoke")
+	h := newSmokeHost(t, testutil.GHScript{}, "hang", "smoke")
 	t.Setenv(agent.EnvAgyNoUpdate, "")
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -238,7 +238,7 @@ const (
 )
 
 func TestCheckRunLeavesOutAProgramThatIsSignedOut(t *testing.T) {
-	h := newSmokeHost(t, map[string]any{}, "smoke")
+	h := newSmokeHost(t, testutil.GHScript{}, "smoke")
 	h.signIns(t, "{"+claudeOut+", "+codexIn+"}")
 	code, stdout, stderr := run(t, nil, h.args("--signed-in-only", "--claude-binary", h.bin, "--codex-binary", h.bin)...)
 	if code != 0 {
@@ -252,7 +252,7 @@ func TestCheckRunLeavesOutAProgramThatIsSignedOut(t *testing.T) {
 }
 
 func TestCheckRunStartsNothingWhenAllAreSignedOut(t *testing.T) {
-	h := newSmokeHost(t, map[string]any{})
+	h := newSmokeHost(t, testutil.GHScript{})
 	h.signIns(t, "{"+claudeOut+", "+codexOut+", "+agyOut+"}")
 	code, stdout, stderr := run(t, nil, h.args("--signed-in-only", "--claude-binary", h.bin, "--codex-binary", h.bin, "--antigravity-binary", h.bin)...)
 	if code != 0 {
@@ -270,7 +270,7 @@ func TestCheckRunStartsNothingWhenAllAreSignedOut(t *testing.T) {
 
 func TestCheckRunTriesAProgramWithoutAClearState(t *testing.T) {
 	// The fake agent without signin.json ends a status command in a way that says nothing.
-	h := newSmokeHost(t, map[string]any{}, "smoke")
+	h := newSmokeHost(t, testutil.GHScript{}, "smoke")
 	code, stdout, stderr := run(t, nil, h.args("--signed-in-only", "--claude-binary", h.bin)...)
 	if code != 0 {
 		t.Fatalf("code %d\n%s\n%s", code, stdout, stderr)
@@ -280,7 +280,7 @@ func TestCheckRunTriesAProgramWithoutAClearState(t *testing.T) {
 
 // The key of a program can be in the environment alone, as claude.env of a host gives it.
 func TestCheckRunAsksForTheSignInWithTheEnvironmentOfARun(t *testing.T) {
-	h := newSmokeHost(t, map[string]any{}, "smoke")
+	h := newSmokeHost(t, testutil.GHScript{}, "smoke")
 	h.signIns(t, `{"auth status": {"needs": "ANTHROPIC_API_KEY", "out": "{\"loggedIn\":true}", "else": {"out": "{\"loggedIn\":false}"}}}`)
 	t.Setenv("ANTHROPIC_API_KEY", "made-up-key")
 	code, stdout, stderr := run(t, nil, h.args("--signed-in-only", "--claude-binary", h.bin)...)
@@ -291,7 +291,7 @@ func TestCheckRunAsksForTheSignInWithTheEnvironmentOfARun(t *testing.T) {
 }
 
 func TestCheckRunAloneStartsAProgramThatIsSignedOut(t *testing.T) {
-	h := newSmokeHost(t, map[string]any{}, "smoke")
+	h := newSmokeHost(t, testutil.GHScript{}, "smoke")
 	h.signIns(t, "{"+claudeOut+"}")
 	code, stdout, stderr := run(t, nil, h.args("--claude-binary", h.bin)...)
 	if code != 0 {

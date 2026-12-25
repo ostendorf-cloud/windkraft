@@ -185,13 +185,13 @@ func TestRealRunnerReportsAWaitForTheLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	testutil.FakeGH(t, map[string]any{
-		"view": []map[string]any{
-			{"stderr": "GraphQL: API rate limit already exceeded for user ID 1", "exit": 1},
-			{"stdout": `{"state":"MERGED"}`},
+	testutil.FakeGH(t, testutil.WithGHDefaults(testutil.GHScript{
+		View: []testutil.GHStep{
+			{Stderr: "GraphQL: API rate limit already exceeded for user ID 1", Exit: 1},
+			{Stdout: `{"state":"MERGED"}`},
 		},
-		"rate_limit": []map[string]any{{"stdout": `{"resources":{"graphql":{"remaining":0,"reset":1}}}`}},
-	}, false)
+		RateLimit: []testutil.GHStep{{Stdout: `{"resources":{"graphql":{"remaining":0,"reset":1}}}`}},
+	}), false)
 	// The reset above is over, so LimitMinWait alone sets the length of the wait. It must last several
 	// heartbeats and must not depend on how long the runner takes to start.
 	r, err := runner.New(runner.Options{

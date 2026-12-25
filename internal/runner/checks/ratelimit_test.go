@@ -45,13 +45,8 @@ type limitScript struct {
 
 func limitGH(t *testing.T, s limitScript) string {
 	t.Helper()
-	if s.Graphql == nil {
-		s.Graphql = noQueue()
-	}
-	if s.Compare == nil {
-		s.Compare = upToDate()
-	}
-	return testutil.FakeGH(t, s, true)
+	s.script.RateLimit = s.RateLimit
+	return testutil.FakeGH(t, testutil.WithGHDefaults(s.script), true)
 }
 
 func limitChecker() *checks.Checker {
@@ -207,18 +202,18 @@ func TestLimitPastTheMaximumEndsWithTheTimeout(t *testing.T) {
 		started := time.Now()
 		timeout, most := 500*time.Millisecond, 100*time.Millisecond
 		s := script{View: []step{view("OPEN", "a", "")}, Checks: []step{limitReached}}
-		s.setDefaults()
+		s = testutil.WithGHDefaults(s)
 		c := limitChecker()
 		c.Opts.LimitMaxWait = most
 		c.Exec = func(ctx context.Context, name string, args ...string) (checks.Output, error) {
-			answer, ok := rateFails, true
+			next, err := rateFails, error(nil)
 			if !slices.Equal(args, []string{"api", "rate_limit"}) {
-				answer, ok = s.answer(name, args)
+				next, err = answer(&s, name, args)
 			}
-			if !ok {
-				t.Errorf("no scripted answer for %s %q", name, args)
+			if err != nil {
+				t.Error(err)
 			}
-			return checks.Output{Stdout: answer.Stdout, Stderr: answer.Stderr, ExitCode: answer.Exit}, ctx.Err()
+			return checks.Output{Stdout: next.Stdout, Stderr: next.Stderr, ExitCode: next.Exit}, ctx.Err()
 		}
 		res, _ := limited(t, c, checks.Request{Confirm: confirmYes, Action: gen.WaitForCi, Timeout: timeout})
 		want := "no result after 500ms, not counting 100ms of waiting for the API limit of GitHub"
@@ -486,7 +481,7 @@ func TestTurningAutoMergeOffAtTheLimit(t *testing.T) {
 		calls   int
 	}{
 		"off after a wait in the pass": {
-			script{Checks: []step{limitReached, red}, MergeState: []step{on}},
+			script{Checks: []step{limitReached, red}, MergeState: []step{on}, DisableAuto: []step{{}}},
 			0, wire.OutcomeFailed, off, 1, 1,
 		},
 		"the read is refused": {

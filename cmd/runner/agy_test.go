@@ -19,7 +19,7 @@ import (
 // agy updates itself unless the variable is "true", so every call of it by the check needs it.
 func TestCheckStartsAgyWithoutSelfUpdate(t *testing.T) {
 	bin := testutil.BuildTool(t, "fakeagent")
-	dir := testutil.FakeGH(t, map[string]any{}, true)
+	dir := testutil.FakeGH(t, testutil.WithGHDefaults(testutil.GHScript{}), true)
 	testutil.InstallTool(t, bin, filepath.Join(dir, "bin"), "claude")
 	tmp := t.TempDir()
 	calls, agy := filepath.Join(tmp, "calls"), filepath.Join(tmp, "agy")

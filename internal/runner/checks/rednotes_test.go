@@ -168,7 +168,7 @@ func TestWaitForCIRedNotes(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := fakeGH(t, script{
-				View: []step{view("OPEN", baseSHA, "")}, Checks: tt.checks, Runs: repeated(),
+				View: []step{view("OPEN", baseSHA, "")}, Checks: tt.checks, Runs: repeated(), Jobs: []step{notFound},
 				RunLog: []step{tt.log}, RunList: []step{tt.list}, RunJobs: tt.jobs,
 			}, false)
 			res := run(t, newChecker(), gen.WaitForCi, checkTimeout)
@@ -191,7 +191,7 @@ func TestRedNotesOfManyChecks(t *testing.T) {
 	}
 	long := jobLog(strings.Split(strings.Repeat("--- FAIL: "+strings.Repeat("x", 190)+"\n", 10), "\n")...)
 	dir := fakeGH(t, script{
-		View: []step{view("OPEN", baseSHA, "")}, Checks: []step{linked(items...)}, Runs: repeated(),
+		View: []step{view("OPEN", baseSHA, "")}, Checks: []step{linked(items...)}, Runs: repeated(), Jobs: []step{notFound},
 		RunLog: []step{long}, RunList: []step{runList(1)}, RunJobs: []step{{Stdout: `{"jobs":[]}`}},
 	}, false)
 	res := run(t, newChecker(), gen.WaitForCi, checkTimeout)

@@ -85,54 +85,18 @@ func TestParsePullRequest(t *testing.T) {
 	}
 }
 
-type step struct {
-	Stdout string `json:"stdout"`
-	Stderr string `json:"stderr"`
-	Exit   int    `json:"exit"`
-}
+type (
+	step   = testutil.GHStep
+	script = testutil.GHScript
+)
 
-type script struct {
-	View      []step `json:"view"`
-	Checks    []step `json:"checks"`
-	Merge     []step `json:"merge"`
-	Runs      []step `json:"runs"`
-	CheckRuns []step `json:"check_runs"`
-	Commit    []step `json:"commit"`
-	Statuses  []step `json:"statuses"`
-	Graphql   []step `json:"graphql"`
-	Compare   []step `json:"compare"`
-	Jobs      []step `json:"jobs"`
-	Run       []step `json:"run"`
-	Rerun     []step `json:"rerun"`
-	Repo      []step `json:"repo"`
-	Edit      []step `json:"edit"`
-	Rules     []step `json:"rules,omitempty"`
-	Branch    []step `json:"branch,omitempty"`
-	Alerts    []step `json:"alerts,omitempty"`
+// notFound is a refusal that the check goes on without.
+var notFound = step{Stderr: "gh: Not Found (HTTP 404)", Exit: 1}
 
-	MergeState  []step `json:"merge_state"`
-	DisableAuto []step `json:"disable_auto"`
-
-	RunList []step `json:"run_list"`
-	RunJobs []step `json:"run_jobs"`
-	RunLog  []step `json:"run_log"`
-}
-
-// fakeGH installs the fake gh. A script without a graphql step has no merge
-// queue, one without a compare step is not behind its base, and one without a
-// repo step takes no squash message from the pull request.
+// fakeGH installs the fake gh with the defaults of testutil.WithGHDefaults.
 func fakeGH(t *testing.T, s script, identity bool) string {
 	t.Helper()
-	if s.Graphql == nil {
-		s.Graphql = noQueue()
-	}
-	if s.Compare == nil {
-		s.Compare = upToDate()
-	}
-	if s.Repo == nil {
-		s.Repo = []step{{Stdout: "COMMIT_MESSAGES\n"}}
-	}
-	return testutil.FakeGH(t, s, identity)
+	return testutil.FakeGH(t, testutil.WithGHDefaults(s), identity)
 }
 
 func calls(t *testing.T, dir string) [][]string {
@@ -1562,7 +1526,7 @@ func TestChecksThroughRESTForAFineGrainedToken(t *testing.T) {
 	})
 	t.Run("a failed workflow run fails and is named", func(t *testing.T) {
 		fakeGH(t, script{
-			View: []step{open}, Checks: refused(),
+			View: []step{open}, Checks: refused(), Jobs: []step{notFound},
 			Runs: []step{runsStep(runOf(1, "ci", 1, 1, "completed", "success"), runOf(2, "e2e", 1, 2, "completed", "failure"))}, Statuses: []step{statusesStep()},
 		}, true)
 		res := run(t, newChecker(), gen.WaitForCi, checkTimeout)
@@ -1590,7 +1554,7 @@ func TestChecksThroughRESTForAFineGrainedToken(t *testing.T) {
 	})
 	t.Run("only the newest run of a workflow counts", func(t *testing.T) {
 		fakeGH(t, script{
-			View: []step{open}, Checks: refused(),
+			View: []step{open}, Checks: refused(), Jobs: []step{notFound},
 			Runs: []step{runsStep(runOf(1, "ci", 1, 1, "completed", "failure"), runOf(1, "ci", 1, 2, "completed", "success"), runOf(2, "lint", 4, 1, "completed", "success"), runOf(2, "lint", 3, 2, "completed", "failure"))}, Statuses: []step{statusesStep()},
 		}, true)
 		res := run(t, newChecker(), gen.WaitForCi, checkTimeout)
@@ -1641,6 +1605,7 @@ func TestChecksThroughRESTForAFineGrainedToken(t *testing.T) {
 			View:     []step{viewOnMain(headSHA)},
 			Checks:   refused(),
 			Commit:   []step{commitStep(baseSHA)},
+			Jobs:     []step{notFound},
 			Runs:     []step{runsStep(runOf(1, "ci", 1, 1, "completed", "success"), runOf(2, "e2e", 1, 2, "completed", "failure")), runsStep(runOf(2, "e2e", 1, 2, "completed", "failure")), runsStep(runOf(2, "e2e", 7, 1, "completed", "failure"))},
 			Statuses: []step{statusesStep(), statusesStep()},
 		}, true)
@@ -1792,7 +1757,7 @@ func TestMergeTurnsAutoMergeOff(t *testing.T) {
 	queued := queueStep(true, "OPEN", true, 0, "")
 	green := []step{list("c", "pass")}
 	base := func() script {
-		return script{View: []step{view("OPEN", "abc", "")}, Checks: green, Merge: []step{{}}, MergeState: []step{on}}
+		return script{View: []step{view("OPEN", "abc", "")}, Checks: green, Merge: []step{{}}, MergeState: []step{on}, DisableAuto: []step{{}}}
 	}
 	tests := []struct {
 		name    string
