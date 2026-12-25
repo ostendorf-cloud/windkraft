@@ -640,7 +640,7 @@ test.describe('the workflow editor', () => {
 
 test.describe('computers that report usage', () => {
   test('a computer is added, shows its token once with the command, and is revoked', async ({ page }) => {
-    await page.goto('/en-US/settings')
+    await page.goto('/en-US/settings?tab=usage')
     const card = page.getByTestId('settings-usage-reporters')
     await expect(card).toContainText('No computer reports usage.')
     await card.getByRole('button', { name: 'Add computer' }).click()
@@ -673,7 +673,7 @@ test.describe('computers that report usage', () => {
   test('a long name stays inside its row on a phone, in German, light and dark', async ({ page }) => {
     const long = 'x'.repeat(100)
     await page.setViewportSize({ width: 390, height: 844 })
-    await page.goto('/de-DE/settings')
+    await page.goto('/de-DE/settings?tab=usage')
     const card = page.getByTestId('settings-usage-reporters')
     await card.getByRole('button', { name: 'Rechner anlegen' }).click()
     const dialog = page.getByRole('dialog', { name: 'Rechner anlegen' })
@@ -694,7 +694,7 @@ test.describe('computers that report usage', () => {
 
 test.describe('API tokens', () => {
   test('a token is created, shows once, is listed and is revoked', async ({ page }) => {
-    await page.goto('/en-US/settings')
+    await page.goto('/en-US/settings?tab=connections')
     await expect(page.getByText('You have no API tokens.')).toBeVisible()
     await page.getByRole('button', { name: 'New token' }).click()
     const dialog = page.getByRole('dialog', { name: 'New API token' })
@@ -732,7 +732,7 @@ test.describe('API tokens', () => {
   })
 
   test('a token without expiry says never', async ({ page }) => {
-    await page.goto('/en-US/settings')
+    await page.goto('/en-US/settings?tab=connections')
     await page.getByRole('button', { name: 'New token' }).click()
     const dialog = page.getByRole('dialog', { name: 'New API token' })
     await dialog.getByLabel('Name').fill('forever')
@@ -1449,7 +1449,7 @@ test.describe('settings', () => {
   })
 
   test('the scheduler is paused after a question and resumed', async ({ page }) => {
-    await page.goto('/en-US/settings')
+    await page.goto('/en-US/settings?tab=work')
     await expect(page.getByText('The scheduler is running.')).toBeVisible()
     await expect(page.getByText('1 of 2 running')).toBeVisible()
     await expect(page.getByText('personal paused claude until')).toBeVisible()
@@ -1464,14 +1464,14 @@ test.describe('settings', () => {
   })
 
   test('has no setting for a skills repository', async ({ page }) => {
-    await page.goto('/en-US/settings')
+    await page.goto('/en-US/settings?tab=work')
     await expect(page.getByLabel('Ideas about windkraft itself')).toBeVisible()
     await expect(page.getByLabel('Repository address')).toHaveCount(0)
     await expect(page.getByRole('heading', { name: 'Skills repository' })).toHaveCount(0)
   })
 
   test('the project for suggestions is chosen', async ({ page }) => {
-    await page.goto('/en-US/settings')
+    await page.goto('/en-US/settings?tab=work')
     await page.getByLabel('Ideas about windkraft itself').selectOption({ label: 'shop-api' })
     const sent = await sentSettings(page, () =>
       page.getByRole('button', { name: 'Save', exact: true }).click(),
@@ -1484,7 +1484,7 @@ test.describe('settings', () => {
   })
 
   test('the default limits of a task are saved and kept after a reload', async ({ page }) => {
-    await page.goto('/en-US/settings')
+    await page.goto('/en-US/settings?tab=work')
     await page.getByLabel('Runs').fill('12')
     await page.getByLabel('Run time (minutes)').fill('90')
     await page.getByLabel('Cost (USD)').fill('0')
@@ -1501,7 +1501,7 @@ test.describe('settings', () => {
   })
 
   test('a budget has a daily and a monthly amount, and needs one of them', async ({ page }) => {
-    await page.goto('/en-US/settings')
+    await page.goto('/en-US/settings?tab=usage')
     await page.getByRole('button', { name: 'Add a budget' }).click()
     await page.getByLabel('Account', { exact: true }).fill('team-api')
     await page.getByRole('button', { name: 'Save budgets' }).click()
@@ -1523,7 +1523,7 @@ test.describe('settings', () => {
     await create.getByRole('button', { name: 'Create project' }).click()
     await expect(page.getByText('Project created')).toBeVisible()
 
-    await page.goto('/en-US/settings')
+    await page.goto('/en-US/settings?tab=work')
     await page.getByLabel('Ideas about prompts').selectOption({ label: 'docs' })
     await page.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(page.getByText('Settings saved')).toBeVisible()
@@ -1534,7 +1534,7 @@ test.describe('settings', () => {
     await page.getByRole('alertdialog').getByRole('button', { name: 'Archive project' }).click()
     await expect(page.getByText('Project archived')).toBeVisible()
 
-    await page.goto('/en-US/settings')
+    await page.goto('/en-US/settings?tab=work')
     // On a busy host the app can need more than 5 s to start and read the settings.
     await expect(page.getByLabel('Ideas about prompts')).toBeVisible({ timeout: 15000 })
     await expect(page.getByLabel('Ideas about prompts')).toHaveValue(/0192f0a0/)
@@ -1640,7 +1640,7 @@ test.describe('accessibility of the admin views', () => {
     ['workflows', '/en-US/workflows'],
     ['workflow', `/en-US/workflows/${defaultWorkflow}`],
     ['runners', '/en-US/runners'],
-    ['settings', '/en-US/settings'],
+    ['settings', '/en-US/settings?tab=work'],
     ['providers', '/en-US/providers'],
   ] as const
 
@@ -1908,7 +1908,10 @@ test.describe('hosts', () => {
     await page.getByTestId('host-vm-managed').getByRole('button', { name: 'Set up' }).click()
     const dialog = page.getByRole('dialog', { name: 'Set up vm-managed as a runner' })
     await expect(dialog.getByTestId('setup-logins-notice')).toHaveText('No login is stored.')
-    await expect(dialog.getByTestId('setup-login-missing')).toBeVisible()
+    await expect(dialog.getByTestId('setup-login-missing').getByRole('link')).toHaveAttribute(
+      'href',
+      '/en-US/settings#runner-login',
+    )
     await expect(dialog.getByLabel('GitHub token')).toHaveCount(0)
     await expect(dialog.getByRole('button', { name: 'Start setup' })).toBeEnabled()
   })
@@ -1938,7 +1941,7 @@ test.describe('the stored GitHub login', () => {
   const plugin = `acme/skills ${'a'.repeat(80)}@skills`
 
   async function store(page: Page) {
-    await page.goto('/en-US/settings')
+    await page.goto('/en-US/settings?tab=connections')
     const card = page.getByTestId('runner-login')
     await card.getByRole('button', { name: 'Change' }).click()
     const dialog = page.getByRole('dialog', { name: 'Change the GitHub login' })
@@ -2030,7 +2033,7 @@ test.describe('the stored GitHub login', () => {
       await store(page)
       await page.emulateMedia({ colorScheme: scheme })
       await page.setViewportSize({ width: 375, height: 800 })
-      await page.goto('/de-DE/settings')
+      await page.goto('/de-DE/settings?tab=connections')
       const card = page.getByTestId('runner-login')
       await expect(card).toBeVisible()
       const overflow = await page.evaluate(

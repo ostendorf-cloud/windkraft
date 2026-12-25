@@ -10,7 +10,7 @@ const props = defineProps<{
 
 const { t } = useI18n()
 const format = useFormat()
-const localePath = useLocalePath()
+const settingsLink = useSettingsLink()
 
 const usage = useExternalUsageQuery(
   () => ({ ...daysOfRange(props.range), account: props.account }),
@@ -34,7 +34,7 @@ const rows = computed(() => usage.data.value?.rows ?? [])
         <div v-if="rows.length === 0" class="flex flex-col items-start gap-3">
           <p class="text-sm text-muted-foreground" role="status">{{ t('usage.external.empty') }}</p>
           <UiButton as-child variant="outline" size="sm">
-            <NuxtLink :to="localePath('/settings')">{{ t('usage.external.setUp') }}</NuxtLink>
+            <NuxtLink :to="settingsLink('usage-reporters')">{{ t('usage.external.setUp') }}</NuxtLink>
           </UiButton>
         </div>
         <!-- The table is wider than the card: the keyboard has to reach it to scroll. -->

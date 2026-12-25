@@ -11,7 +11,6 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
-const localePath = useLocalePath()
 const format = useFormat()
 const label = useEnumLabel()
 
@@ -115,7 +114,8 @@ const answerRows = computed<StatisticsRow[]>(() => {
   }))
 })
 
-const authorityLink = computed(() => ({ path: localePath('/settings'), hash: '#orchestrator-authority' }))
+const settingsLink = useSettingsLink()
+const authorityLink = computed(() => settingsLink('orchestrator-authority'))
 </script>
 
 <template>

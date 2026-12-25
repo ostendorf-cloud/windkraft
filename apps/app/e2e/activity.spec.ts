@@ -607,7 +607,7 @@ test.describe('the view Orchestrator', () => {
       await decisions.getByRole('link', { name: 'Change the authority' }).click()
       await expect(page).toHaveURL(/\/settings#orchestrator-authority$/)
       // Waits for the webhook, so its 404 is logged while the test still listens, on every run.
-      await expect(page.getByRole('button', { name: 'Save address' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Save address', includeHidden: true })).toBeAttached()
     })
   })
 

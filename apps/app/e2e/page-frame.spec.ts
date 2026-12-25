@@ -86,7 +86,7 @@ const pages: Record<string, Parts> = {
   },
   decisions: { path: '/decisions', width: 'full', filter: 'Project' },
   decision: { path: `/decisions/${decisionId(1)}`, width: 'reading', back: 'All decisions' },
-  settings: { path: '/settings', width: 'reading' },
+  settings: { path: '/settings?tab=work', width: 'reading' },
   chat: { path: '/chat', width: 'reading', filter: 'Conversation' },
   orchestrator: { path: '/orchestrator', width: 'reading', filter: 'State' },
 }

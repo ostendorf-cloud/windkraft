@@ -656,7 +656,7 @@ test.describe('what blocks runs', () => {
     await expect(banner).toContainText('Runs are blocked')
     const entries: [string, string, string][] = [
       ['claude-old', 'Open Providers', '/en-US/providers'],
-      ['codex-api', 'Open the settings', '/en-US/settings'],
+      ['codex-api', 'Open the settings', '/en-US/settings#budgets'],
       ['bare has no account for Codex', 'Open Providers', '/en-US/providers'],
       ['laptop is not ready', 'Open Runners', '/en-US/runners'],
       ['attic (version 0.5.0) is older than the server', 'Open Runners', '/en-US/runners'],
@@ -727,7 +727,7 @@ test.describe('what blocks runs', () => {
     await expect(banner).toContainText(/Der Runner cellar ist seit .*2026.* nicht verbunden\./)
     await expect(banner.getByRole('link', { name: 'Zu den Einstellungen' })).toHaveAttribute(
       'href',
-      '/de-DE/settings',
+      '/de-DE/settings#budgets',
     )
   })
 })

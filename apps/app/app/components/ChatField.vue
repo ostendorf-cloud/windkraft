@@ -10,6 +10,7 @@ const emit = defineEmits<{ sent: [] }>()
 
 const { t } = useI18n()
 const localePath = useLocalePath()
+const settingsLink = useSettingsLink()
 const notify = useNotify()
 const orchestrator = useOrchestratorQuery()
 const chat = useChatMutations()
@@ -108,7 +109,7 @@ function onKeydown(event: KeyboardEvent) {
         <template v-if="off">
           {{ noProjects ? t('chat.field.noProject') : t('chat.field.offHint') }}
           <NuxtLink
-            :to="localePath(noProjects ? '/projects' : '/settings')"
+            :to="noProjects ? localePath('/projects') : settingsLink('orchestrator')"
             class="underline underline-offset-4"
           >
             {{ noProjects ? t('chat.field.createProject') : t('chat.field.offLink') }}

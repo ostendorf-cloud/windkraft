@@ -6,10 +6,10 @@ import { orchestratorEntryStates, orchestratorKeys } from '@windkraft/api-client
 // in the URL.
 const { t } = useI18n()
 const label = useEnumLabel()
-const localePath = useLocalePath()
 definePageMeta({ ownOrchestratorNotice: true })
 const route = useRoute()
 const router = useRouter()
+const settingsLink = useSettingsLink()
 useHead({ title: () => t('orchestrator.name') })
 
 const stateParam = useQueryParam('state')
@@ -88,7 +88,7 @@ function retry() {
     </template>
     <template #empty-action>
       <UiButton as-child>
-        <NuxtLink :to="localePath('/settings')">{{ t('orchestrator.empty.action') }}</NuxtLink>
+        <NuxtLink :to="settingsLink('orchestrator')">{{ t('orchestrator.empty.action') }}</NuxtLink>
       </UiButton>
     </template>
 

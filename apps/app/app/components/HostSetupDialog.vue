@@ -8,7 +8,7 @@ const props = defineProps<{ host: Schemas['Host'] }>()
 const open = defineModel<boolean>('open', { required: true })
 
 const { t } = useI18n()
-const localePath = useLocalePath()
+const settingsLink = useSettingsLink()
 const login = useRunnerLoginQuery()
 const lacksLogin = computed(() => !!login.data.value && setupLacksLogin(login.data.value, props.host))
 const storedFields = computed(() => {
@@ -141,7 +141,7 @@ async function submit() {
             <UiAlertTitle>{{ t('host.setup.missingTitle') }}</UiAlertTitle>
             <UiAlertDescription>
               <p>{{ t('host.setup.missingText') }}</p>
-              <NuxtLink class="underline" :to="localePath('/settings')">{{
+              <NuxtLink class="underline" :to="settingsLink('runner-login')">{{
                 t('host.setup.settingsLink')
               }}</NuxtLink>
             </UiAlertDescription>

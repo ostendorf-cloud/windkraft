@@ -7,6 +7,7 @@ import { ExternalLink } from '@lucide/vue'
 // shown as plain text, never as HTML or Markdown.
 const { t } = useI18n()
 const localePath = useLocalePath()
+const settingsLink = useSettingsLink()
 const notify = useNotify()
 const mutations = useAdminMutations()
 useHead({ title: () => t('nav.incoming') })
@@ -61,7 +62,7 @@ async function decide(item: Schemas['IncomingItem'], action: 'accept' | 'ignore'
     </template>
     <template #empty-action>
       <UiButton as-child variant="outline">
-        <NuxtLink :to="localePath('/settings')">{{ t('incoming.empty.action') }}</NuxtLink>
+        <NuxtLink :to="settingsLink('sources')">{{ t('incoming.empty.action') }}</NuxtLink>
       </UiButton>
     </template>
     <ul class="flex flex-col gap-2">

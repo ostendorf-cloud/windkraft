@@ -81,7 +81,10 @@ test('a round is started with two models and shows as running', async ({ page })
   await section.getByRole('button', { name: 'Ask several models' }).click()
 
   const dialog = page.getByRole('dialog')
-  await expect(dialog.getByRole('link', { name: 'Open settings' })).toBeVisible()
+  await expect(dialog.getByRole('link', { name: 'Open settings' })).toHaveAttribute(
+    'href',
+    '/en-US/settings#opinions',
+  )
   await expect(dialog.getByRole('group')).toHaveCount(0)
   await dialog.getByRole('button', { name: 'Add model' }).click()
   await dialog.getByRole('button', { name: 'Start the round' }).click()
@@ -104,7 +107,7 @@ test.describe('the models of the settings', () => {
   test.use({ allowStatuses: [404] })
 
   test('are saved alone', async ({ page }) => {
-    await page.goto('/en-US/settings')
+    await page.goto('/en-US/settings?tab=work')
     const save = page.getByRole('button', { name: 'Save the models' })
     await expect(save).toBeEnabled()
     expect(await sentSettings(page, () => save.click())).toEqual(['opinion_runs'])
@@ -290,7 +293,7 @@ test.describe('the setting', () => {
   test.use({ allowStatuses: [404] })
 
   test('the models for opinions are saved in the settings', async ({ page }) => {
-    await page.goto('/en-US/settings')
+    await page.goto('/en-US/settings?tab=work')
     const card = page.locator('form', { has: page.getByRole('button', { name: 'Save the models' }) })
     await expect(card).toContainText('No models are set.')
     await expect(page.getByTestId('opinions-auto')).toContainText(

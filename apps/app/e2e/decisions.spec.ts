@@ -116,7 +116,7 @@ test.describe('load errors', () => {
     await expect(concept.getByRole('button', { name: 'Try again' })).toBeVisible()
 
     await page.route(`${apiOrigin}/v1/settings`, fail)
-    await page.goto('/en-US/settings')
+    await page.goto('/en-US/settings?tab=work')
     const card = page
       .getByRole('main')
       .getByRole('alert')
@@ -172,7 +172,7 @@ test.describe('settings', () => {
   test.use({ allowStatuses: [404] })
 
   test('the settings keep the global project, and another card does not clear it', async ({ page }) => {
-    await page.goto('/en-US/settings')
+    await page.goto('/en-US/settings?tab=work')
     const select = page.getByLabel('Project with the global decisions')
     await select.selectOption({ label: 'shop-api' })
     const saved = page.waitForRequest((request) => request.method() === 'PUT')

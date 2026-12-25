@@ -6,6 +6,7 @@ import type { Schemas } from '@windkraft/api-client'
 // What a person must change before runs start. Nothing shows while it loads or when nothing blocks.
 const { t } = useI18n()
 const localePath = useLocalePath()
+const settingsLink = useSettingsLink()
 const format = useFormat()
 const query = useRunBlockersQuery()
 const failed = computed(() => query.status.value === 'error' && !query.data.value)
@@ -41,16 +42,16 @@ function sentence(b: Blocker): string {
 }
 
 // The page where the entry is fixed. Budgets are a part of the settings.
-function target(b: Blocker): { to: string; label: string } {
+function target(b: Blocker) {
   switch (b.kind) {
     case 'api_without_budget':
-      return { to: '/settings', label: t('overview.blockers.openSettings') }
+      return { to: settingsLink('budgets'), label: t('overview.blockers.openSettings') }
     case 'runner_not_ready':
     case 'runner_disconnected':
     case 'runner_outdated':
-      return { to: '/runners', label: t('overview.blockers.openRunners') }
+      return { to: localePath('/runners'), label: t('overview.blockers.openRunners') }
     default:
-      return { to: '/providers', label: t('overview.blockers.openProviders') }
+      return { to: localePath('/providers'), label: t('overview.blockers.openProviders') }
   }
 }
 
@@ -80,7 +81,7 @@ const items = computed(() =>
         <li v-for="item in items" :key="item.key" class="min-w-0 wrap-anywhere">
           <p>
             {{ item.text }}
-            <NuxtLink :to="localePath(item.to)" class="font-medium underline underline-offset-4">{{
+            <NuxtLink :to="item.to" class="font-medium underline underline-offset-4">{{
               item.label
             }}</NuxtLink>
           </p>

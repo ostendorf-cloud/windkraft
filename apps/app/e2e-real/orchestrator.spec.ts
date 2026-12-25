@@ -86,7 +86,7 @@ test.describe('orchestrator', () => {
     const title = unique('Export invoices')
     await createProject(page, project)
 
-    await page.goto('/en-US/settings')
+    await page.goto('/en-US/settings?tab=orchestrator')
     await saveOrchestrator(page, () => page.getByLabel('Mode', { exact: true }).selectOption('external'))
     await saveOrchestrator(page, () =>
       page
@@ -144,7 +144,7 @@ test.describe('orchestrator', () => {
     const title = unique('Not yet')
     await createProject(page, project)
 
-    await page.goto('/en-US/settings')
+    await page.goto('/en-US/settings?tab=orchestrator')
     await saveOrchestrator(page, () => page.getByLabel('Mode', { exact: true }).selectOption('external'))
     await page.getByRole('button', { name: /^(Create|Replace) token$/ }).click()
     const confirm = page.getByRole('alertdialog')
@@ -186,7 +186,7 @@ test.describe('orchestrator', () => {
 
   test('the token pauses a runner once a person accepts, and the person takes it back', async ({ page }) => {
     const name = unique('steered')
-    await page.goto('/en-US/settings')
+    await page.goto('/en-US/settings?tab=orchestrator')
     await saveOrchestrator(page, () => page.getByLabel('Mode', { exact: true }).selectOption('external'))
     await page.getByRole('button', { name: /^(Create|Replace) token$/ }).click()
     const confirm = page.getByRole('alertdialog')
@@ -244,7 +244,7 @@ test.describe('orchestrator', () => {
   })
 
   test('a person sets whether the orchestrator may ask several models', async ({ page }) => {
-    await page.goto('/en-US/settings')
+    await page.goto('/en-US/settings?tab=orchestrator')
     const opinions = page.getByLabel('Ask several models for their view')
     await expect(opinions).toHaveValue('ask')
     await saveOrchestrator(page, () => opinions.selectOption('never'))
@@ -256,7 +256,7 @@ test.describe('orchestrator', () => {
     const project = unique('next-actor')
     const title = unique('Approve the import plan')
     await createProject(page, project)
-    await page.goto('/en-US/settings')
+    await page.goto('/en-US/settings?tab=orchestrator')
     await saveOrchestrator(page, () => page.getByLabel('Mode', { exact: true }).selectOption('external'))
     const plan = page.getByLabel('Approve plans and send them back')
 
@@ -280,7 +280,7 @@ test.describe('orchestrator', () => {
     await page.getByRole('button', { name: 'End hold' }).click()
     await expect(row).not.toContainText('Held:')
 
-    await page.goto('/en-US/settings')
+    await page.goto('/en-US/settings?tab=orchestrator')
     await saveOrchestrator(page, () => plan.selectOption('ask'))
     await page.goto('/en-US/inbox')
     await expect(row).toBeVisible()
@@ -305,7 +305,7 @@ test.describe('orchestrator', () => {
   // in `internal/e2e`.
   test('built in, a message is kept in the conversation and the page waits', async ({ page }) => {
     const text = unique('The login page shows a typo')
-    await page.goto('/en-US/settings')
+    await page.goto('/en-US/settings?tab=orchestrator')
     await saveOrchestrator(page, () => page.getByLabel('Mode', { exact: true }).selectOption('built-in'))
 
     await page.goto('/en-US/chat')
@@ -321,7 +321,7 @@ test.describe('orchestrator', () => {
     const project = unique('levels')
     const title = unique('Approve the export plan')
     await createProject(page, project)
-    await page.goto('/en-US/settings')
+    await page.goto('/en-US/settings?tab=orchestrator')
     await saveOrchestrator(page, () => page.getByLabel('Mode', { exact: true }).selectOption('external'))
     await page.getByRole('button', { name: /^(Create|Replace) token$/ }).click()
     const confirm = page.getByRole('alertdialog')
@@ -373,7 +373,7 @@ test.describe('orchestrator', () => {
     const text = unique('Fix the login typo')
     const reply = unique('I filed it')
     await createProject(page, project)
-    await page.goto('/en-US/settings')
+    await page.goto('/en-US/settings?tab=orchestrator')
     await saveOrchestrator(page, () => page.getByLabel('Mode', { exact: true }).selectOption('external'))
     await page.getByRole('button', { name: /^(Create|Replace) token$/ }).click()
     const confirm = page.getByRole('alertdialog')
@@ -440,7 +440,7 @@ test.describe('orchestrator', () => {
     ].join('\n')
 
     try {
-      await page.goto('/en-US/settings')
+      await page.goto('/en-US/settings?tab=orchestrator')
       const rules = page.getByRole('region', { name: 'Your rules' })
       await rules.getByRole('button', { name: 'Add several rules' }).click()
       const dialog = page.getByRole('dialog')

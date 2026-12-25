@@ -20,6 +20,10 @@ test.describe('the settings', () => {
     await page.goto('/en-US/orchestrator')
     await expect(page.getByText('The orchestrator is off.')).toBeVisible()
     expect(await accessibilityFindings(page)).toEqual([])
+    await expect(page.getByRole('link', { name: 'Open settings' })).toHaveAttribute(
+      'href',
+      '/en-US/settings#orchestrator',
+    )
     await page.getByRole('link', { name: 'Open settings' }).click()
 
     await page.getByLabel('Mode', { exact: true }).selectOption('external')
@@ -257,7 +261,7 @@ test.describe('steering projects and runners', () => {
       await expect(page.getByRole('link', { name: new RegExp(longModel) })).toBeVisible()
       expect(await overflow()).toBe(0)
 
-      await page.goto(`/${locale}/settings`)
+      await page.goto(`/${locale}/settings?tab=orchestrator`)
       for (const kind of kinds) await expect(page.getByLabel(kind)).toHaveValue(ask)
       await page.getByLabel(kinds[0]).selectOption('never')
       await expect(page.getByLabel(kinds[0])).toHaveValue('never')

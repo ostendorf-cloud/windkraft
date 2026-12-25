@@ -6,7 +6,7 @@ import { CircleAlert, CirclePause, CircleSlash, Clock, LoaderCircle, Radio } fro
 const { t } = useI18n()
 const format = useFormat()
 const notify = useNotify()
-const localePath = useLocalePath()
+const settingsLink = useSettingsLink()
 const orchestrator = useOrchestratorQuery()
 const chat = useChatMutations()
 
@@ -70,7 +70,7 @@ async function retry(turnId: string) {
       <span v-else class="min-w-0">{{ t(`chat.state.${state.kind}`) }}</span>
       <NuxtLink
         v-if="state.kind === 'off'"
-        :to="localePath('/settings')"
+        :to="settingsLink('orchestrator')"
         class="underline underline-offset-4"
       >
         {{ t('chat.field.offLink') }}

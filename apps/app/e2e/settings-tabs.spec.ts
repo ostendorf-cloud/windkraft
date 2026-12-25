@@ -1,0 +1,236 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+import type { BrowserContext, Page } from '@playwright/test'
+import { accessibilityFindings, apiOrigin, expect, signIn, test } from './fixtures'
+
+// The settings ask for the webhook of the person, which the mock does not have.
+test.use({ allowStatuses: [404] })
+
+test.beforeEach(async ({ context }) => {
+  await signIn(context)
+})
+
+interface TabCase {
+  value: string
+  names: Record<'en-US' | 'de-DE', string>
+  cards: string[]
+}
+
+const tabs: TabCase[] = [
+  {
+    value: 'general',
+    names: { 'en-US': 'General', 'de-DE': 'Allgemein' },
+    cards: ['Account', 'Appearance', 'Notifications'],
+  },
+  {
+    value: 'work',
+    names: { 'en-US': 'Work', 'de-DE': 'Arbeit' },
+    cards: ['Scheduler', 'Task limits', 'Suggestions', 'Global decisions', 'Models for opinions'],
+  },
+  {
+    value: 'orchestrator',
+    names: { 'en-US': 'Orchestrator', 'de-DE': 'Orchestrator' },
+    cards: ['Orchestrator'],
+  },
+  {
+    value: 'usage',
+    names: { 'en-US': 'Usage', 'de-DE': 'Verbrauch' },
+    cards: ['Budgets', 'Usage review', 'Computers that report usage'],
+  },
+  {
+    value: 'connections',
+    names: { 'en-US': 'Connections', 'de-DE': 'Verbindungen' },
+    cards: ['GitHub login of the runner hosts', 'Sources', 'API tokens'],
+  },
+]
+
+const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true })
+const cardHeadings = (page: Page) => page.getByRole('tabpanel').getByRole('heading', { level: 2 })
+const heading = (page: Page, name: string) => page.getByRole('heading', { name, level: 2, exact: true })
+
+/** Waits until the cards of the open tab have their data: axe skips a disabled button. */
+async function loaded(page: Page) {
+  await expect(page.getByRole('tabpanel').getByRole('heading', { level: 2 }).first()).toBeVisible()
+  await expect(page.getByRole('tabpanel').locator('[data-slot="skeleton"]')).toHaveCount(0)
+}
+
+/** Holds the answers of one path until the returned function is called. */
+async function hold(context: BrowserContext, path: string) {
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  await context.route(`${apiOrigin}${path}`, async (route) => {
+    await held
+    await route.continue()
+  })
+  return async () => {
+    const answered = context.waitForEvent('requestfinished', (r) => r.url() === `${apiOrigin}${path}`)
+    release()
+    await answered
+  }
+}
+
+const top = async (page: Page, id: string) => (await page.locator(`#${id}`).boundingBox())!.y
+
+test('each tab shows exactly its cards', async ({ page }) => {
+  await page.goto('/en-US/settings')
+  await expect(page.getByRole('tab')).toHaveText(tabs.map((t) => t.names['en-US']))
+  await expect(page.getByRole('tablist', { name: 'Settings sections' })).toBeVisible()
+  for (const { names, cards } of tabs) {
+    await tab(page, names['en-US']).click()
+    await expect(cardHeadings(page)).toHaveText(cards)
+  }
+})
+
+test('the tab is in the address', async ({ page }) => {
+  await page.goto('/en-US/settings')
+  await expect(tab(page, 'General')).toHaveAttribute('aria-selected', 'true')
+
+  await tab(page, 'Usage').click()
+  await expect(page).toHaveURL(/\/settings\?tab=usage$/)
+  await page.reload()
+  await expect(tab(page, 'Usage')).toHaveAttribute('aria-selected', 'true')
+
+  await page.getByRole('navigation').getByRole('link', { name: 'Projects' }).click()
+  await expect(page.getByRole('heading', { name: 'Projects', level: 1 })).toBeVisible()
+  await page.goBack()
+  await expect(page).toHaveURL(/\/settings\?tab=usage$/)
+  await expect(tab(page, 'Usage')).toHaveAttribute('aria-selected', 'true')
+
+  await tab(page, 'General').click()
+  await expect(page).toHaveURL(/\/en-US\/settings$/)
+
+  await page.goto('/en-US/settings?tab=nope')
+  await expect(tab(page, 'General')).toHaveAttribute('aria-selected', 'true')
+
+  await page.goto('/en-US/settings#budgets')
+  await expect(tab(page, 'Usage')).toHaveAttribute('aria-selected', 'true')
+  await tab(page, 'Work').click()
+  await expect(page).toHaveURL(/\/settings\?tab=work$/)
+  await expect(tab(page, 'Work')).toHaveAttribute('aria-selected', 'true')
+})
+
+test('a link to a card opens its tab and shows it', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 500 })
+  await page.goto('/en-US/settings#api-tokens')
+  await expect(tab(page, 'Connections')).toHaveAttribute('aria-selected', 'true')
+  await expect(heading(page, 'API tokens')).toBeInViewport()
+
+  // Only the hash changes on the open page.
+  await page.evaluate(() => (location.hash = '#opinions'))
+  await expect(tab(page, 'Work')).toHaveAttribute('aria-selected', 'true')
+  await expect(heading(page, 'Models for opinions')).toBeInViewport()
+})
+
+for (const [anchor, path, name, title] of [
+  ['orchestrator-authority', '/v1/orchestrator', 'Orchestrator', 'Authority'],
+  ['usage-review', '/v1/settings', 'Usage', 'Usage review'],
+] as const) {
+  test(`#${anchor} is shown when the answers come late`, async ({ page, context }) => {
+    await page.setViewportSize({ width: 1280, height: 400 })
+    const release = await hold(context, path)
+    await page.goto(`/en-US/settings#${anchor}`)
+    await expect(tab(page, name)).toHaveAttribute('aria-selected', 'true')
+    await release()
+    await loaded(page)
+    await expect(page.getByRole('heading', { name: title, exact: true })).toBeInViewport()
+    await expect.poll(() => top(page, anchor)).toBeLessThan(100)
+  })
+}
+
+test('a late answer does not move the page after the person scrolled', async ({ page, context }) => {
+  await page.setViewportSize({ width: 1280, height: 300 })
+  const release = await hold(context, '/v1/settings')
+  await page.goto('/en-US/settings#usage-review')
+  await expect(heading(page, 'Usage review')).toBeInViewport()
+  await page.mouse.move(600, 150)
+  await page.mouse.wheel(0, -5000)
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0)
+  await release()
+  await loaded(page)
+  // The budgets above the card are there now, and the page stayed at its top.
+  await expect(page.getByRole('button', { name: 'Save budgets' })).toBeAttached()
+  await expect.poll(() => top(page, 'usage-review')).toBeGreaterThan(300)
+  expect(await page.evaluate(() => window.scrollY)).toBe(0)
+})
+
+test('typed input stays while another tab is open', async ({ page }) => {
+  await page.goto('/en-US/settings?tab=work')
+  await page.getByLabel('Runs').fill('17')
+  await tab(page, 'Usage').click()
+  await expect(page.getByLabel('Runs')).toBeHidden()
+  await tab(page, 'Work').click()
+  await expect(page.getByLabel('Runs')).toHaveValue('17')
+  await page.getByRole('button', { name: 'Save limits' }).click()
+  await expect(page.getByText('Limits saved')).toBeVisible()
+})
+
+test('the tabs work with the keyboard', async ({ page }) => {
+  await page.goto('/en-US/settings')
+  await loaded(page)
+  await tab(page, 'General').focus()
+  for (const [key, name] of [
+    ['ArrowRight', 'Work'],
+    ['End', 'Connections'],
+    ['ArrowLeft', 'Usage'],
+    ['Home', 'General'],
+  ] as const) {
+    await page.keyboard.press(key)
+    await expect(tab(page, name)).toBeFocused()
+    await expect(tab(page, name)).toHaveAttribute('aria-selected', 'true')
+  }
+  await page.keyboard.press('Tab')
+  const panel = page.getByRole('tabpanel')
+  await expect(panel).toBeFocused()
+  await expect(panel).not.toHaveCSS('box-shadow', 'none')
+})
+
+test('the language switch keeps the tab', async ({ page }) => {
+  await page.goto('/en-US/settings?tab=connections')
+  await page.getByRole('button', { name: 'Account menu' }).click()
+  await page.getByRole('menuitem', { name: 'Language' }).click()
+  await page.getByRole('menuitemradio', { name: 'Deutsch' }).click()
+  await expect(page).toHaveURL(/\/de-DE\/settings\?tab=connections$/)
+  await expect(tab(page, 'Verbindungen')).toHaveAttribute('aria-selected', 'true')
+})
+
+for (const locale of ['en-US', 'de-DE'] as const) {
+  test(`every tab fits a phone in ${locale}`, async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 })
+    await page.goto(`/${locale}/settings`)
+    for (const { value, names } of tabs) {
+      const trigger = tab(page, names[locale])
+      const box = (await trigger.boundingBox())!
+      expect(box.x).toBeGreaterThanOrEqual(0)
+      expect(box.x + box.width).toBeLessThanOrEqual(360)
+      expect(box.height).toBeGreaterThanOrEqual(44)
+      await trigger.click()
+      await expect(trigger).toHaveAttribute('aria-selected', 'true')
+      await loaded(page)
+      const sideways = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      )
+      expect(sideways, value).toBeLessThanOrEqual(0)
+    }
+  })
+
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`no tab has a finding in ${scheme} mode in ${locale}`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme })
+      await page.goto(`/${locale}/settings`)
+      for (const { value, names } of tabs) {
+        await tab(page, names[locale]).click()
+        await loaded(page)
+        expect(await accessibilityFindings(page), value).toEqual([])
+      }
+    })
+  }
+}
+
+test('the empty list of incoming leads to the sources', async ({ page }) => {
+  await page.route(/\/v1\/incoming\?/, (route) => route.fulfill({ json: { items: [] } }))
+  await page.goto('/en-US/incoming')
+  await expect(page.locator('main').getByRole('link', { name: 'Go to the sources' })).toHaveAttribute(
+    'href',
+    '/en-US/settings#sources',
+  )
+})
