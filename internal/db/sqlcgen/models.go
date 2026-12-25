@@ -356,10 +356,11 @@ type InitiativeVersionProject struct {
 }
 
 type KeptWorkspace struct {
-	TaskID    uuid.UUID
-	RunnerID  uuid.UUID
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	TaskID      uuid.UUID
+	RunnerID    uuid.UUID
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	CheckPushed bool
 }
 
 type LimitPause struct {

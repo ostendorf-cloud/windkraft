@@ -43,6 +43,11 @@ type fakeHub struct {
 	checks   []engine.CheckStart
 	cancels  []uuid.UUID
 	cleanups []uuid.UUID
+	// checkedCleanups are the clean-ups that ask the runner to check first. They
+	// are not in cleanups and cleanedOn.
+	checkedCleanups []cleanedWorkspace
+	// cannotCheck holds the runners that cannot check a workspace.
+	cannotCheck map[uuid.UUID]bool
 	// cleanedOn is the runner and the task of each cleanup.
 	cleanedOn []cleanedWorkspace
 	// cleanupBranches is the branch each cleanup named.
@@ -137,7 +142,7 @@ func (h *fakeHub) Connected() []engine.ConnectedRunner {
 	var out []engine.ConnectedRunner
 	for id, types := range h.connected {
 		out = append(out, engine.ConnectedRunner{
-			ID: id, AgentTypes: types, Accounts: !h.outdated[id],
+			ID: id, AgentTypes: types, Accounts: !h.outdated[id], ChecksCleanup: !h.cannotCheck[id],
 			ReportsRepositories: !h.unreported[id], Repositories: h.repositories[id],
 		})
 	}
@@ -202,6 +207,13 @@ func (h *fakeHub) Cleanup(_ context.Context, runner, task uuid.UUID, _ int64, br
 		h.cleanupBranches = map[uuid.UUID]string{}
 	}
 	h.cleanupBranches[task] = branch
+	return nil
+}
+
+func (h *fakeHub) CleanupIfPushed(_ context.Context, runner, task uuid.UUID, _ int64, _ string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.checkedCleanups = append(h.checkedCleanups, cleanedWorkspace{runner: runner, task: task})
 	return nil
 }
 

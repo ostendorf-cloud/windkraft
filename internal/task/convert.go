@@ -231,6 +231,15 @@ func load(ctx context.Context, svc *engine.Service, q *sqlcgen.Queries, id uuid.
 	if out.WaitsForPausedRunner, err = q.TaskWaitsForPausedRunner(ctx, t.ID); err != nil {
 		return gen.Task{}, fmt.Errorf("read whether the task waits for a paused runner: %w", err)
 	}
+	switch wait, err := q.TaskWait(ctx, t.ID); {
+	case err == nil:
+		if wait.Reason != "" {
+			out.WaitingReason = &wait.Reason
+		}
+		out.WaitsWithUnpushedWork = wait.Unpushed
+	case !db.IsNoRows(err):
+		return gen.Task{}, fmt.Errorf("read why the task waits: %w", err)
+	}
 	waiting, err := q.ListNotReadyRunnersOfTask(ctx, t.ID)
 	if err != nil {
 		return gen.Task{}, fmt.Errorf("list runners that are not ready: %w", err)

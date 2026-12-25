@@ -343,24 +343,46 @@ ORDER BY r.name, r.id
 LIMIT 100;
 
 -- kept is true when the runner keeps the workspace of a task that moved away from it.
+-- check_pushed is true when the runner is to check such a workspace and remove it.
 -- name: ListTasksWithWorkspaceOnRunner :many
 SELECT t.id, t.number, t.branch, t.state, t.runner_id,
-       EXISTS (SELECT 1 FROM kept_workspaces k WHERE k.task_id = t.id AND k.runner_id = @runner_id)::boolean AS kept
+       (k.task_id IS NOT NULL)::boolean AS kept,
+       coalesce(k.check_pushed, false)::boolean AS check_pushed
 FROM tasks t
+LEFT JOIN kept_workspaces k ON k.task_id = t.id AND k.runner_id = @runner_id
 WHERE t.id = ANY(@ids::uuid[]);
 
 -- Remembers that the runner keeps the workspace of the task, and returns its name.
 -- name: KeepWorkspace :one
 WITH kept AS (
-    INSERT INTO kept_workspaces (task_id, runner_id)
-    VALUES (@task_id, @runner_id)
-    ON CONFLICT (task_id, runner_id) DO UPDATE SET updated_at = now()
+    INSERT INTO kept_workspaces (task_id, runner_id, check_pushed)
+    VALUES (@task_id, @runner_id, @check_pushed)
+    ON CONFLICT (task_id, runner_id) DO UPDATE SET check_pushed = EXCLUDED.check_pushed, updated_at = now()
     RETURNING runner_id
 )
 SELECT r.name FROM kept JOIN runners r ON r.id = kept.runner_id;
 
 -- name: ForgetKeptWorkspace :exec
 DELETE FROM kept_workspaces WHERE task_id = @task_id AND runner_id = @runner_id;
+
+-- Nothing is left to check: the runner removed the workspace, or the task is
+-- back on it.
+-- name: ForgetCheckedWorkspace :exec
+DELETE FROM kept_workspaces WHERE task_id = @task_id AND runner_id = @runner_id AND check_pushed;
+
+-- The runner keeps the workspace it was to check, and returns its name. No row
+-- when nothing was to check.
+-- name: KeepCheckedWorkspace :one
+WITH kept AS (
+    UPDATE kept_workspaces SET check_pushed = false, updated_at = now()
+    WHERE task_id = @task_id AND runner_id = @runner_id AND check_pushed
+    RETURNING runner_id
+)
+SELECT r.name FROM kept JOIN runners r ON r.id = kept.runner_id;
+
+-- The runners that keep a workspace of the task.
+-- name: ListRunnersKeepingTask :many
+SELECT runner_id FROM kept_workspaces WHERE task_id = @task_id;
 
 -- Forgets every runner that keeps a workspace of the task, and returns them.
 -- name: TakeKeptWorkspaces :many

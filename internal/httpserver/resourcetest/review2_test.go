@@ -295,6 +295,8 @@ func TestBlockedTasksDoNotHideTheRest(t *testing.T) {
 	project := e.project("shop", w.Id)
 	busy := e.runnerOf("busy", "a", 1, true)
 	e.runnerOf("free", "b", 1, true)
+	// The free runner reads more than the full one, so no task of the full one moves there.
+	e.exec("UPDATE runners SET read_access = false WHERE id = $1", busy)
 	// More waiting tasks than a page, all bound to a runner that is full.
 	e.exec(`INSERT INTO tasks (project_id, title, state, step_key, step_status, runner_id, created_by)
 	        SELECT $1, 'blocked ' || g, 'active', 'build', 'waiting', $2, 'agent' FROM generate_series(1, 650) g`, project.Id, busy)

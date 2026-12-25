@@ -7324,10 +7324,13 @@ type RunnerCheckRepeatType string
 // RunnerCleanup defines model for RunnerCleanup.
 type RunnerCleanup struct {
 	// Branch The branch of the task. It is deleted with the workspace.
-	Branch     string             `json:"branch"`
-	TaskId     openapi_types.UUID `json:"task_id"`
-	TaskNumber int                `json:"task_number"`
-	Type       RunnerCleanupType  `json:"type"`
+	Branch string `json:"branch"`
+
+	// KeepUnpushed The runner removes the workspace only when it holds no uncommitted or untracked file and every commit is on the remote. Otherwise it keeps it and answers with `kept`. Sent only to a runner with the feature `checked_cleanup`.
+	KeepUnpushed *bool              `json:"keep_unpushed,omitempty"`
+	TaskId       openapi_types.UUID `json:"task_id"`
+	TaskNumber   int                `json:"task_number"`
+	Type         RunnerCleanupType  `json:"type"`
 }
 
 // RunnerCleanupType defines model for RunnerCleanup.Type.
@@ -7335,6 +7338,8 @@ type RunnerCleanupType string
 
 // RunnerCleanupFinished defines model for RunnerCleanupFinished.
 type RunnerCleanupFinished struct {
+	// Kept After a `cleanup` with `keep_unpushed`: the runner keeps the workspace.
+	Kept   *bool                     `json:"kept,omitempty"`
 	TaskId openapi_types.UUID        `json:"task_id"`
 	Type   RunnerCleanupFinishedType `json:"type"`
 }
@@ -7454,7 +7459,7 @@ type RunnerHello struct {
 
 	// Features What the runner can do beyond the protocol version. `accounts`: it can use further accounts of one
 	// program, each with a login directory of its own. `repositories`: it reports its list of repositories
-	// in `allowed_repositories`.
+	// in `allowed_repositories`. `checked_cleanup`: it understands `keep_unpushed` of `RunnerCleanup`.
 	Features *[]string `json:"features,omitempty"`
 	Problems []string  `json:"problems"`
 
@@ -8733,8 +8738,14 @@ type Task struct {
 	Title     string    `json:"title"`
 	UpdatedAt time.Time `json:"updated_at"`
 
+	// WaitingReason Why the last pass of the scheduler found no run for the task, with the values of the table "What is recorded" in the scheduler documentation, such as `no_slot`. Set only while the task is `active` and `waiting` and a reason is recorded.
+	WaitingReason *string `json:"waiting_reason"`
+
 	// WaitsForPausedRunner Whether the task waits only for runners that are paused or outside their hours. It goes on when one of them is enabled again or its hours begin.
 	WaitsForPausedRunner bool `json:"waits_for_paused_runner"`
+
+	// WaitsWithUnpushedWork Whether the task waits with `no_slot` for the runner it is bound to and does not move to another one, because its last started run did not succeed.
+	WaitsWithUnpushedWork bool `json:"waits_with_unpushed_work"`
 
 	// WebUrl The address of the task in the web app. It has no language, because the app
 	// opens it in the language of the reader. Missing when the server knows no

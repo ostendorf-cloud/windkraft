@@ -38,7 +38,7 @@ FOR NO KEY UPDATE SKIP LOCKED;
 
 -- Ends the open waiting stays that name another reason and opens stays with the
 -- new one. task_ids and reasons belong together by position.
--- name: ChangeStayReasons :exec
+-- name: ChangeStayReasons :execrows
 WITH wanted AS (
     SELECT unnest(@task_ids::uuid[]) AS task_id, unnest(@reasons::text[]) AS reason
 ), closed AS (
@@ -53,7 +53,7 @@ INSERT INTO task_stays (task_id, state, step_key, step_status, audience, reason,
 SELECT task_id, state, step_key, step_status, audience, new_reason, ended_at FROM closed;
 
 -- Names the reason of the open waiting stays that have none.
--- name: FillStayReasons :exec
+-- name: FillStayReasons :execrows
 UPDATE task_stays s
 SET reason = w.reason, updated_at = now()
 FROM (SELECT unnest(@task_ids::uuid[]) AS task_id, unnest(@reasons::text[]) AS reason) w
@@ -61,7 +61,7 @@ WHERE s.task_id = w.task_id AND s.ended_at IS NULL AND s.step_status = 'waiting'
 
 -- Ends the open waiting stays that still name a reason that is over and opens
 -- stays without one.
--- name: ClearStayReason :exec
+-- name: ClearStayReason :execrows
 WITH closed AS (
     UPDATE task_stays s
     SET ended_at = GREATEST(now(), s.started_at), updated_at = now()

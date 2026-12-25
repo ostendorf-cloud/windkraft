@@ -4004,14 +4004,16 @@ paths:
         on the runner, or when the runner gives its agents no read access. A
         disabled (paused) runner and a runner outside its hours keep their
         tasks, except one that waits for a run and whose newest run succeeded or
-        that has no run.
+        that has no run. A task that waits for a slot moves at once from a full runner to another one with a
+        free slot when it has no started run or its last started run succeeded.
 
         Clean-up: the server sends `RunnerCleanup` when a task is done,
         canceled or rebound, also for a workspace of the hello that belongs to
         such a task. The runner answers `RunnerCleanupFinished`.
         One exception: a runner the scheduler moved a waiting task away from
         keeps its workspace, and gets the clean-up only when the task is done or
-        canceled.
+        canceled. After a move off a full runner it gets a clean-up with `keep_unpushed`
+        instead and removes the workspace, unless it finds work the remote lacks.
 
         Several accounts of one program: a frame names a login. Without `login` it means the default login of the
         program, any other value is the name of an account with a login directory of its own on the host. A runner
@@ -7096,7 +7098,7 @@ components:
       allOf:
         - { $ref: "#/components/schemas/TaskSummary" }
         - type: object
-          required: [attention_level, description, description_locked, ask_level, branch, branch_pushed, actions, created_at, runners_not_ready, waits_for_paused_runner, blocking, blocked_by_indirect, workflow_id, workflow_revision, reports, handover]
+          required: [attention_level, description, description_locked, ask_level, branch, branch_pushed, actions, created_at, runners_not_ready, waits_for_paused_runner, waits_with_unpushed_work, blocking, blocked_by_indirect, workflow_id, workflow_revision, reports, handover]
           properties:
             attention_level:
               allOf:
@@ -7109,6 +7111,18 @@ components:
               description: >-
                 Whether the task waits only for runners that are paused or outside their hours. It
                 goes on when one of them is enabled again or its hours begin.
+            waiting_reason:
+              type: string
+              nullable: true
+              description: >-
+                Why the last pass of the scheduler found no run for the task, with the values of the table
+                "What is recorded" in the scheduler documentation, such as `no_slot`. Set only while the
+                task is `active` and `waiting` and a reason is recorded.
+            waits_with_unpushed_work:
+              type: boolean
+              description: >-
+                Whether the task waits with `no_slot` for the runner it is bound to and does not move to
+                another one, because its last started run did not succeed.
             kept_on_runner_reason:
               type: string
               nullable: true
@@ -10421,7 +10435,7 @@ components:
           description: |
             What the runner can do beyond the protocol version. `accounts`: it can use further accounts of one
             program, each with a login directory of its own. `repositories`: it reports its list of repositories
-            in `allowed_repositories`.
+            in `allowed_repositories`. `checked_cleanup`: it understands `keep_unpushed` of `RunnerCleanup`.
           items: { type: string, maxLength: 40 }
         allowed_repositories:
           type: array
@@ -10933,6 +10947,12 @@ components:
         task_id: { type: string, format: uuid }
         task_number: { type: integer }
         branch: { type: string, description: "The branch of the task. It is deleted with the workspace." }
+        keep_unpushed:
+          type: boolean
+          description: >-
+            The runner removes the workspace only when it holds no uncommitted or untracked file and every
+            commit is on the remote. Otherwise it keeps it and answers with `kept`. Sent only to a runner
+            with the feature `checked_cleanup`.
     RunnerAccounts:
       type: object
       description: The further accounts the runner has, so it can report their sign-in state and limits.
@@ -10954,3 +10974,6 @@ components:
       properties:
         type: { type: string, enum: [cleanup_finished] }
         task_id: { type: string, format: uuid }
+        kept:
+          type: boolean
+          description: "After a `cleanup` with `keep_unpushed`: the runner keeps the workspace."

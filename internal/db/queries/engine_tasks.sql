@@ -676,6 +676,20 @@ SELECT (
 FROM tasks t
 WHERE t.id = @id;
 
+-- Why a waiting task got no run, and whether it stays on its full runner because
+-- its last started run did not succeed (see LastStartedRunStateOfTask).
+-- name: TaskWait :one
+SELECT s.reason,
+       (s.reason = 'no_slot' AND t.runner_id IS NOT NULL AND coalesce((
+            SELECT r.state FROM runs r
+            JOIN sessions se ON se.id = r.session_id
+            WHERE se.task_id = t.id AND r.started_at IS NOT NULL
+            ORDER BY r.write_order DESC, r.created_at DESC, r.id DESC
+            LIMIT 1), 'succeeded') <> 'succeeded')::boolean AS unpushed
+FROM tasks t
+JOIN task_stays s ON s.task_id = t.id AND s.ended_at IS NULL
+WHERE t.id = @id AND t.state = 'active' AND t.step_status = 'waiting';
+
 -- The server confirmed a push of the branch. The push may arrive although its
 -- report never does.
 -- name: MarkTaskPushConfirmed :exec

@@ -101,6 +101,7 @@ type server struct {
 	confirmAnswer   func(wire.Confirm) bool
 	silence         bool
 	cleanupFinished []uuid.UUID
+	cleanupKept     []uuid.UUID
 	signInStatuses  []wire.SignInStatus
 	signInPrompts   []wire.SignInPrompt
 	signInFinished  []wire.SignInFinished
@@ -303,6 +304,9 @@ func (s *server) receive(c *conn, typ websocket.MessageType, raw []byte) {
 		var f wire.CleanupFinished
 		_ = json.Unmarshal(raw, &f)
 		s.cleanupFinished = append(s.cleanupFinished, f.TaskID)
+		if f.Kept {
+			s.cleanupKept = append(s.cleanupKept, f.TaskID)
+		}
 		s.frames = append(s.frames, "cleanup_finished "+f.TaskID.String())
 	case wire.TypeSignInStatus:
 		var f wire.SignInStatus

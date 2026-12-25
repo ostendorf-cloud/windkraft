@@ -728,6 +728,7 @@ function task(n: number, title: string, extra: Partial<Schemas['Task']>): Schema
     released_in: null,
     runners_not_ready: [],
     waits_for_paused_runner: false,
+    waits_with_unpushed_work: false,
     blocked_by: [],
     blocking: [],
     blocked_by_indirect: [],

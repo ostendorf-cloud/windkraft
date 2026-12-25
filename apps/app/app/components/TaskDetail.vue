@@ -85,6 +85,30 @@ const blockedAccounts = computed(() => {
     .map((account) => `${account.name} (${label('provider.blocked', account.blocked_by ?? '')})`)
     .join(', ')
 })
+// Why the scheduler found no run for the waiting task, unless another notice of the page says it.
+const { te } = useI18n()
+const waitingReason = computed(() => {
+  const current = task.value
+  const reason = current?.waiting_reason
+  if (!current || !reason || reason === 'dependency') return ''
+  if (current.waits_for_paused_runner || current.kept_on_runner_reason || current.runners_not_ready.length)
+    return ''
+  const runner = current.runner_name
+  if (reason === 'no_slot') {
+    if (!runner) return t('task.waitingReason.slot')
+    const key = current.waits_with_unpushed_work ? 'slotWithUnpushedWork' : 'slotOn'
+    return t(`task.waitingReason.${key}`, { runner })
+  }
+  // The words of an account, of a runner and of the history, in this order. An unknown reason
+  // shows its code.
+  const known = ['provider.blocked', 'activity.runnerReason', 'activity.reason']
+    .map((family) => `${family}.${reason}`)
+    .find((key) => te(key))
+  const text = known ? t(known) : reason
+  return runner
+    ? t('task.waitingReason.otherOn', { runner, reason: text })
+    : t('task.waitingReason.other', { reason: text })
+})
 // The checks that failed and run again while the step waits for them.
 const repeatingChecks = computed(() => repeatingCheckNames(task.value))
 const stepName = computed(
@@ -351,6 +375,14 @@ const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
               >
                 {{ t('task.openTerminal') }}
               </NuxtLink>
+            </dd>
+            <dd
+              v-if="waitingReason"
+              class="col-start-2 min-w-0 text-sm wrap-anywhere text-muted-foreground"
+              role="status"
+              data-testid="task-waiting-reason"
+            >
+              {{ waitingReason }}
             </dd>
             <dd v-if="blockedAccounts" class="col-start-2 text-sm text-muted-foreground" role="status">
               {{ t('task.waitingBlocked', { accounts: blockedAccounts }) }}

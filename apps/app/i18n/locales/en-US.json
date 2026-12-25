@@ -333,6 +333,13 @@
     "openTerminal": "Open the terminal",
     "repeatingChecks": "Failed checks run again: {checks}",
     "waitingBlocked": "These accounts take no run now: {accounts}. Open Settings, Provider accounts, to change that.",
+    "waitingReason": {
+      "slot": "Waits for a free slot.",
+      "slotOn": "Waits for a free slot on {runner}. The task moves when another runner that may take it has a free slot.",
+      "slotWithUnpushedWork": "Waits for a free slot on {runner}. The task stays there, because its last run may have left work that is not pushed.",
+      "other": "Waits: {reason}.",
+      "otherOn": "Waits on {runner}: {reason}."
+    },
     "checkLimited": "GitHub's API limit is reached. The check goes on by itself at {time}.",
     "systemComment": {
       "usage_limit": "The run stopped at a usage limit. It starts again after the pause.",

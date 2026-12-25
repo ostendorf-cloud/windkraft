@@ -827,6 +827,32 @@ func TestCleanup(t *testing.T) {
 	g.srv.waitFor("second cleanup_finished", func() bool { return slices.Contains(g.srv.cleanupFinished, other) })
 }
 
+func TestACheckedCleanupRemovesOnlyAWorkspaceWithoutUnpushedWork(t *testing.T) {
+	t.Parallel()
+	for name, unpushed := range map[string]bool{"all pushed": false, "with an untracked file": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			g := newRig(t)
+			start, _ := runOne(t, g, "mode=ok\n")
+			g.srv.ack(start.RunID)
+			worktree, _ := g.ws.WorktreeDir(start.TaskID)
+			if unpushed {
+				if err := os.WriteFile(filepath.Join(worktree, "notes.txt"), []byte("x"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			g.srv.send(wire.Cleanup{Type: wire.TypeCleanup, TaskID: start.TaskID, TaskNumber: start.TaskNumber, Branch: start.Branch, KeepUnpushed: true})
+			g.srv.waitFor("cleanup_finished", func() bool { return slices.Contains(g.srv.cleanupFinished, start.TaskID) })
+			if kept := slices.Contains(g.srv.cleanupKept, start.TaskID); kept != unpushed {
+				t.Errorf("kept = %v, want %v", kept, unpushed)
+			}
+			if exists := dirExists(worktree); exists != unpushed {
+				t.Errorf("the worktree exists = %v, want %v", exists, unpushed)
+			}
+		})
+	}
+}
+
 // A release up to 0.8 kept checkouts of a skills repository in the work
 // directory, with read-only files. A cleanup removes them.
 func TestCleanupRemovesTheOldSkillsDirectory(t *testing.T) {

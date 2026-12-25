@@ -2980,14 +2980,16 @@ export interface paths {
          *     on the runner, or when the runner gives its agents no read access. A
          *     disabled (paused) runner and a runner outside its hours keep their
          *     tasks, except one that waits for a run and whose newest run succeeded or
-         *     that has no run.
+         *     that has no run. A task that waits for a slot moves at once from a full runner to another one with a
+         *     free slot when it has no started run or its last started run succeeded.
          *
          *     Clean-up: the server sends `RunnerCleanup` when a task is done,
          *     canceled or rebound, also for a workspace of the hello that belongs to
          *     such a task. The runner answers `RunnerCleanupFinished`.
          *     One exception: a runner the scheduler moved a waiting task away from
          *     keeps its workspace, and gets the clean-up only when the task is done or
-         *     canceled.
+         *     canceled. After a move off a full runner it gets a clean-up with `keep_unpushed`
+         *     instead and removes the workspace, unless it finds work the remote lacks.
          *
          *     Several accounts of one program: a frame names a login. Without `login` it means the default login of the
          *     program, any other value is the name of an account with a login directory of its own on the host. A runner
@@ -5321,6 +5323,10 @@ export interface components {
             attention_level: (string & components["schemas"]["NotificationLevel"]) | null;
             /** @description Whether the task waits only for runners that are paused or outside their hours. It goes on when one of them is enabled again or its hours begin. */
             waits_for_paused_runner: boolean;
+            /** @description Why the last pass of the scheduler found no run for the task, with the values of the table "What is recorded" in the scheduler documentation, such as `no_slot`. Set only while the task is `active` and `waiting` and a reason is recorded. */
+            waiting_reason?: string | null;
+            /** @description Whether the task waits with `no_slot` for the runner it is bound to and does not move to another one, because its last started run did not succeed. */
+            waits_with_unpushed_work: boolean;
             /** @description Why the runner did not start the last run, while the task stays with it because it gives its agents no read access. Set only while the task is `active` and `waiting`, the runner takes work and no run of the task ever started. Such a task can be moved with `rebind`. */
             kept_on_runner_reason?: string | null;
             /** @description The description cannot change, because the task stands on a step only a person approves. */
@@ -8666,7 +8672,7 @@ export interface components {
             /**
              * @description What the runner can do beyond the protocol version. `accounts`: it can use further accounts of one
              *     program, each with a login directory of its own. `repositories`: it reports its list of repositories
-             *     in `allowed_repositories`.
+             *     in `allowed_repositories`. `checked_cleanup`: it understands `keep_unpushed` of `RunnerCleanup`.
              */
             features?: string[];
             /**
@@ -9135,6 +9141,8 @@ export interface components {
             task_number: number;
             /** @description The branch of the task. It is deleted with the workspace. */
             branch: string;
+            /** @description The runner removes the workspace only when it holds no uncommitted or untracked file and every commit is on the remote. Otherwise it keeps it and answers with `kept`. Sent only to a runner with the feature `checked_cleanup`. */
+            keep_unpushed?: boolean;
         };
         /** @description The further accounts the runner has, so it can report their sign-in state and limits. */
         RunnerAccounts: {
@@ -9150,6 +9158,8 @@ export interface components {
             type: "cleanup_finished";
             /** Format: uuid */
             task_id: string;
+            /** @description After a `cleanup` with `keep_unpushed`: the runner keeps the workspace. */
+            kept?: boolean;
         };
     };
     responses: {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
+	"github.com/ostendorf-cloud/windkraft/internal/events"
 )
 
 // The reasons a waiting task got no run, besides the reasons of an account. The
@@ -101,10 +102,19 @@ func (s *Service) recordPause(ctx context.Context) error {
 // endPause takes the pause out of the stays the tick did not reach: the pause
 // is over, and why they wait now is not known.
 func (s *Service) endPause(ctx context.Context) error {
-	if err := sqlcgen.New(s.pool).ClearStayReason(ctx, string(waitPaused)); err != nil {
+	n, err := sqlcgen.New(s.pool).ClearStayReason(ctx, string(waitPaused))
+	if err != nil {
 		return fmt.Errorf("end the pause in the history: %w", err)
 	}
+	s.reasonsChanged(n)
 	return nil
+}
+
+// reasonsChanged tells open pages that the reason of a waiting task changed.
+func (s *Service) reasonsChanged(n int64) {
+	if n > 0 {
+		s.bus.Publish(events.Event{Kind: events.KindTask})
+	}
 }
 
 // recordWaits writes the reasons the tick collected.
@@ -128,7 +138,9 @@ func (s *Service) recordWaits(ctx context.Context, waits map[uuid.UUID]wait) err
 // recordReasons writes the reason of each waiting task that which selects, in
 // one short transaction. It writes only what changed.
 func (s *Service) recordReasons(ctx context.Context, which sqlcgen.LockWaitingTasksParams, reasonOf func(stepKey string, id uuid.UUID) Reason) error {
+	var changed int64
 	err := db.InTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
+		changed = 0
 		tasks, err := q.LockWaitingTasks(ctx, which)
 		if err != nil {
 			return fmt.Errorf("lock the waiting tasks: %w", err)
@@ -143,13 +155,20 @@ func (s *Service) recordReasons(ctx context.Context, which sqlcgen.LockWaitingTa
 		if len(p.TaskIds) == 0 {
 			return nil
 		}
-		if err := q.ChangeStayReasons(ctx, p); err != nil {
+		closed, err := q.ChangeStayReasons(ctx, p)
+		if err != nil {
 			return fmt.Errorf("change the reasons: %w", err)
 		}
-		return q.FillStayReasons(ctx, sqlcgen.FillStayReasonsParams(p))
+		filled, err := q.FillStayReasons(ctx, sqlcgen.FillStayReasonsParams(p))
+		if err != nil {
+			return fmt.Errorf("name the reasons: %w", err)
+		}
+		changed = closed + filled
+		return nil
 	})
 	if err != nil {
 		return fmt.Errorf("record why tasks wait: %w", err)
 	}
+	s.reasonsChanged(changed)
 	return nil
 }

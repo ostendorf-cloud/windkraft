@@ -12,7 +12,7 @@ import (
 	"github.com/google/uuid"
 )
 
-const changeStayReasons = `-- name: ChangeStayReasons :exec
+const changeStayReasons = `-- name: ChangeStayReasons :execrows
 WITH wanted AS (
     SELECT unnest($1::uuid[]) AS task_id, unnest($2::text[]) AS reason
 ), closed AS (
@@ -34,12 +34,15 @@ type ChangeStayReasonsParams struct {
 
 // Ends the open waiting stays that name another reason and opens stays with the
 // new one. task_ids and reasons belong together by position.
-func (q *Queries) ChangeStayReasons(ctx context.Context, arg ChangeStayReasonsParams) error {
-	_, err := q.db.Exec(ctx, changeStayReasons, arg.TaskIds, arg.Reasons)
-	return err
+func (q *Queries) ChangeStayReasons(ctx context.Context, arg ChangeStayReasonsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, changeStayReasons, arg.TaskIds, arg.Reasons)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
-const clearStayReason = `-- name: ClearStayReason :exec
+const clearStayReason = `-- name: ClearStayReason :execrows
 WITH closed AS (
     UPDATE task_stays s
     SET ended_at = GREATEST(now(), s.started_at), updated_at = now()
@@ -52,9 +55,12 @@ SELECT task_id, state, step_key, step_status, audience, ended_at FROM closed
 
 // Ends the open waiting stays that still name a reason that is over and opens
 // stays without one.
-func (q *Queries) ClearStayReason(ctx context.Context, reason string) error {
-	_, err := q.db.Exec(ctx, clearStayReason, reason)
-	return err
+func (q *Queries) ClearStayReason(ctx context.Context, reason string) (int64, error) {
+	result, err := q.db.Exec(ctx, clearStayReason, reason)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const closeChangedStay = `-- name: CloseChangedStay :exec
@@ -178,7 +184,7 @@ func (q *Queries) ExtendLimitReadings(ctx context.Context, arg ExtendLimitReadin
 	return err
 }
 
-const fillStayReasons = `-- name: FillStayReasons :exec
+const fillStayReasons = `-- name: FillStayReasons :execrows
 UPDATE task_stays s
 SET reason = w.reason, updated_at = now()
 FROM (SELECT unnest($1::uuid[]) AS task_id, unnest($2::text[]) AS reason) w
@@ -191,9 +197,12 @@ type FillStayReasonsParams struct {
 }
 
 // Names the reason of the open waiting stays that have none.
-func (q *Queries) FillStayReasons(ctx context.Context, arg FillStayReasonsParams) error {
-	_, err := q.db.Exec(ctx, fillStayReasons, arg.TaskIds, arg.Reasons)
-	return err
+func (q *Queries) FillStayReasons(ctx context.Context, arg FillStayReasonsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, fillStayReasons, arg.TaskIds, arg.Reasons)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const getNewestBacklogStay = `-- name: GetNewestBacklogStay :one

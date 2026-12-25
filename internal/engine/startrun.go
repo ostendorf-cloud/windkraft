@@ -46,12 +46,15 @@ type startChoice struct {
 // startRun starts a run for a waiting task on a runner: it creates or resumes
 // the session of task and step, inserts the run with the next attempt, binds
 // the task to the runner, writes the brief and, after the commit, sends the
-// start frame. from is the runner the task leaves with this start, nil when it
-// does not move: the task keeps it unless the start is committed. The runner it
-// leaves keeps the workspace, and a comment names it. When the runner cannot be
+// start frame. leave.from is the runner the task leaves with this start, nil when
+// it does not move: the task keeps it unless the start is committed. The runner
+// it leaves keeps the workspace, and a comment names it. With leave.checked it is
+// asked, once the start frame is sent, to remove the workspace unless it holds
+// work the remote lacks, and no comment is written now. When the runner cannot be
 // reached the task waits again, and when the frame is above the limit the task
 // needs attention. Neither counts a failure.
-func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, from *uuid.UUID, runnerID uuid.UUID, step gen.Step, choice startChoice, seen sqlcgen.Setting) error {
+func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, leave departure, runnerID uuid.UUID, step gen.Step, choice startChoice, seen sqlcgen.Setting) error {
+	from := leave.from
 	var start RunStart
 	var runID uuid.UUID
 	var madeBinding bool
@@ -78,7 +81,7 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, from *uuid.UUI
 		var left string
 		if from != nil {
 			// A skip below rolls this back.
-			name, err := leaveRunner(ctx, q, taskID, *from, runnerID)
+			name, err := leaveRunner(ctx, q, taskID, *from, runnerID, leave.checked)
 			if err != nil {
 				return err
 			}
@@ -253,7 +256,22 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, from *uuid.UUI
 	if err := s.hub.StartRun(ctx, runnerID, start); err != nil {
 		return s.runNotSent(ctx, taskID, runnerID, runID, madeBinding, from, err)
 	}
+	// Not before: a start that is not sent puts the task back, with its workspace.
+	if from != nil && leave.checked {
+		if err := s.hub.CleanupIfPushed(ctx, *from, taskID, start.TaskNumber, start.Branch); err != nil {
+			s.logger.WarnContext(ctx, "ask for cleanup", "task_id", taskID, "error", err)
+		}
+	}
 	return nil
+}
+
+// departure is the runner a task leaves with a start.
+type departure struct {
+	// from is nil when the task does not move.
+	from *uuid.UUID
+	// checked says that all work of the task is pushed and the runner it leaves
+	// can check that itself: it removes its workspace.
+	checked bool
 }
 
 // sameChoice reports whether the scheduler would choose from the same accounts for
@@ -265,10 +283,11 @@ func sameChoice(a, b gen.Step) bool {
 
 // leaveRunner frees a waiting task of the runner it leaves, in the transaction
 // that starts its run on another one. The runner keeps the workspace, which may
-// hold work that was not pushed, and its name is returned. It answers errSkip
+// hold work that was not pushed, and its name is returned. With checked the
+// runner is to check the workspace and no name is returned. It answers errSkip
 // when the task is not free to leave, or when the other runner reads more than
 // the one it leaves by now.
-func leaveRunner(ctx context.Context, q *sqlcgen.Queries, taskID, from, to uuid.UUID) (string, error) {
+func leaveRunner(ctx context.Context, q *sqlcgen.Queries, taskID, from, to uuid.UUID, checked bool) (string, error) {
 	wide, err := q.GetRunnerReadAccess(ctx, to)
 	if err != nil {
 		return "", fmt.Errorf("load read access of the runner: %w", err)
@@ -289,9 +308,12 @@ func leaveRunner(ctx context.Context, q *sqlcgen.Queries, taskID, from, to uuid.
 	if moved == 0 {
 		return "", errSkip
 	}
-	name, err := q.KeepWorkspace(ctx, sqlcgen.KeepWorkspaceParams{TaskID: taskID, RunnerID: from})
+	name, err := q.KeepWorkspace(ctx, sqlcgen.KeepWorkspaceParams{TaskID: taskID, RunnerID: from, CheckPushed: checked})
 	if err != nil {
 		return "", fmt.Errorf("keep the workspace: %w", err)
+	}
+	if checked {
+		return "", nil
 	}
 	return name, nil
 }

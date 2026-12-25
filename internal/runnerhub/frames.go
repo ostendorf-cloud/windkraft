@@ -120,6 +120,8 @@ type helloContent struct {
 	Workspaces []uuid.UUID
 	ReadyCheck bool
 	Accounts   bool
+	// ChecksCleanup tells that the runner checks a workspace before it removes it.
+	ChecksCleanup bool
 	// ReportsRepositories tells that Repositories is the list of the runner. Empty then
 	// means every repository.
 	ReportsRepositories bool
@@ -133,7 +135,10 @@ type helloContent struct {
 // lists are cut, entries that make no sense are left out, and agent types are
 // filtered to the ones this server knows, without duplicates.
 func readHelloContent(h *wire.Hello) helloContent {
-	out := helloContent{Version: clean(h.Version, maxVersionLength), ReadyCheck: h.ReadyCheck, Accounts: slices.Contains(h.Features, wire.FeatureAccounts)}
+	out := helloContent{
+		Version: clean(h.Version, maxVersionLength), ReadyCheck: h.ReadyCheck, Accounts: slices.Contains(h.Features, wire.FeatureAccounts),
+		ChecksCleanup: slices.Contains(h.Features, wire.FeatureCheckedCleanup),
+	}
 	out.BoundaryState, out.BoundaryReason = readBoundary(h.Boundary)
 	out.Repositories, out.ReportsRepositories = readRepositories(h)
 	for _, p := range h.Problems {

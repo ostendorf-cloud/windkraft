@@ -2793,6 +2793,33 @@ func (q *Queries) TaskKeptOnRunner(ctx context.Context, taskID uuid.UUID) (strin
 	return reason, err
 }
 
+const taskWait = `-- name: TaskWait :one
+SELECT s.reason,
+       (s.reason = 'no_slot' AND t.runner_id IS NOT NULL AND coalesce((
+            SELECT r.state FROM runs r
+            JOIN sessions se ON se.id = r.session_id
+            WHERE se.task_id = t.id AND r.started_at IS NOT NULL
+            ORDER BY r.write_order DESC, r.created_at DESC, r.id DESC
+            LIMIT 1), 'succeeded') <> 'succeeded')::boolean AS unpushed
+FROM tasks t
+JOIN task_stays s ON s.task_id = t.id AND s.ended_at IS NULL
+WHERE t.id = $1 AND t.state = 'active' AND t.step_status = 'waiting'
+`
+
+type TaskWaitRow struct {
+	Reason   string
+	Unpushed bool
+}
+
+// Why a waiting task got no run, and whether it stays on its full runner because
+// its last started run did not succeed (see LastStartedRunStateOfTask).
+func (q *Queries) TaskWait(ctx context.Context, id uuid.UUID) (TaskWaitRow, error) {
+	row := q.db.QueryRow(ctx, taskWait, id)
+	var i TaskWaitRow
+	err := row.Scan(&i.Reason, &i.Unpushed)
+	return i, err
+}
+
 const taskWaitsForPausedRunner = `-- name: TaskWaitsForPausedRunner :one
 SELECT (
     EXISTS (SELECT 1 FROM waiting_tasks w WHERE w.task_id = t.id AND w.paused)

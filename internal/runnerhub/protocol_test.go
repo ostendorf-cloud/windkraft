@@ -869,6 +869,30 @@ func TestASkippedCleanupIsNotSentAgain(t *testing.T) {
 	}
 }
 
+func TestACheckedCleanupGoesOnlyToARunnerThatCanCheck(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	task := uuid.New()
+	if err := e.hub.CleanupIfPushed(t.Context(), e.runnerID, task, 7, "feat/x"); err != nil {
+		t.Fatalf("CleanupIfPushed: %v", err)
+	}
+	// A runner of an earlier release would remove the workspace whatever it holds.
+	old, _ := e.connect(wire.Hello{Version: "1"})
+	recv(t, e.reports.hellos, "hello")
+	old.sendJSON(wire.Heartbeat{Type: wire.TypeHeartbeat})
+	if f, err := old.nextWithin(200 * time.Millisecond); err == nil {
+		t.Errorf("unexpected frame: %+v", f)
+	}
+	_ = old.ws.CloseNow()
+	recv(t, e.reports.disconnected, "disconnect")
+
+	c, _ := e.connect(wire.Hello{Version: "2", Features: []string{wire.FeatureCheckedCleanup}})
+	recv(t, e.reports.hellos, "second hello")
+	if got := expect[*wire.Cleanup](c); got.TaskID != task || !got.KeepUnpushed {
+		t.Errorf("cleanup = %+v", got)
+	}
+}
+
 func (c *client) nextWithin(d time.Duration) (any, error) {
 	ctx, cancel := context.WithTimeout(c.ctx, d)
 	defer cancel()

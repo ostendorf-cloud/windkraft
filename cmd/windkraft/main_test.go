@@ -691,6 +691,41 @@ func TestTasksShowNamesAHeldMerge(t *testing.T) {
 	}
 }
 
+func TestTasksShowSaysWhyATaskWaits(t *testing.T) {
+	t.Parallel()
+	runner := "build\nhost"
+	slot, limit, dependency := "no_slot", "limit_pause", "dependency"
+	for name, tt := range map[string]struct {
+		edit func(task *gen.Task)
+		want string
+	}{
+		"on its runner":    {func(task *gen.Task) { task.WaitingReason, task.RunnerName = &slot, &runner }, "a free slot on build host\n"},
+		"without a runner": {func(task *gen.Task) { task.WaitingReason = &slot }, "a free slot\n"},
+		"with unpushed work": {func(task *gen.Task) {
+			task.WaitingReason, task.RunnerName, task.WaitsWithUnpushedWork = &slot, &runner, true
+		}, "a free slot on build host (stays: the last run may have left work that is not pushed)\n"},
+		"another reason":  {func(task *gen.Task) { task.WaitingReason, task.RunnerName = &limit, &runner }, "limit_pause on build host\n"},
+		"a dependency":    {func(task *gen.Task) { task.WaitingReason = &dependency }, ""},
+		"a paused runner": {func(task *gen.Task) { task.WaitingReason, task.WaitsForPausedRunner = &slot, true }, "a runner that is paused or outside its hours\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f, srv := newFake(t)
+			f.edit = tt.edit
+			r := run(t, envFor(srv), "", "tasks", "show", "42")
+			var rows []string
+			for line := range strings.Lines(r.out) {
+				if rest, ok := strings.CutPrefix(line, "waiting for:"); ok {
+					rows = append(rows, strings.TrimLeft(rest, " "))
+				}
+			}
+			if got := strings.Join(rows, ""); r.code != 0 || got != tt.want {
+				t.Errorf("show = %d, waiting for %q, want %q:\n%s", r.code, got, tt.want, r.errOut)
+			}
+		})
+	}
+}
+
 func TestTasksShow(t *testing.T) {
 	t.Parallel()
 	_, srv := newFake(t)
