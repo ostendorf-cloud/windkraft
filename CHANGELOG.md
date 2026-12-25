@@ -1,5 +1,65 @@
 # Changelog
 
+## [v0.11.0](https://github.com/ostendorf-cloud/windkraft/compare/v0.10.0...v0.11.0) (2026-12-25)
+
+### Breaking Changes
+
+- **hosts:** remove the connection to a host over SSH ([#461](https://github.com/ostendorf-cloud/windkraft/pull/461))
+- **runner:** fail a run when an enabled plugin is not loaded ([#408](https://github.com/ostendorf-cloud/windkraft/pull/408))
+
+### Features
+
+- **orchestrator:** park and start tasks with its token ([#463](https://github.com/ostendorf-cloud/windkraft/pull/463))
+- **usage:** review the usage and propose what to cut ([#459](https://github.com/ostendorf-cloud/windkraft/pull/459))
+- **release:** compare published versions with the Git tags ([#435](https://github.com/ostendorf-cloud/windkraft/pull/435))
+- show the handover record of a task in the API and the web app ([#423](https://github.com/ostendorf-cloud/windkraft/pull/423))
+- **workflow:** report each check by name in the implement step ([#446](https://github.com/ostendorf-cloud/windkraft/pull/446))
+- announce a release that is ready or stuck ([#419](https://github.com/ostendorf-cloud/windkraft/pull/419))
+- **server:** export the metrics over OTLP ([#439](https://github.com/ostendorf-cloud/windkraft/pull/439))
+- read usage, budgets and scheduler state with CLI and MCP ([#427](https://github.com/ostendorf-cloud/windkraft/pull/427))
+- **runner:** install archive tools on hosts and in the image ([#418](https://github.com/ostendorf-cloud/windkraft/pull/418))
+- **activity:** show what the orchestrator does and costs ([#415](https://github.com/ostendorf-cloud/windkraft/pull/415))
+- **runner:** name failing tests and base history of red checks ([#412](https://github.com/ostendorf-cloud/windkraft/pull/412))
+- **cli:** add contexts with a config file and token files ([#403](https://github.com/ostendorf-cloud/windkraft/pull/403))
+
+### Bug Fixes
+
+- **usage:** keep the tokens of a run that names no model ([#462](https://github.com/ostendorf-cloud/windkraft/pull/462))
+- **engine:** hold unsent checks while the scheduler is paused ([#464](https://github.com/ostendorf-cloud/windkraft/pull/464))
+- **engine:** refuse changes_requested without a return reason ([#458](https://github.com/ostendorf-cloud/windkraft/pull/458))
+- **engine:** check pause, runners and provider again at each start ([#440](https://github.com/ostendorf-cloud/windkraft/pull/440))
+- **auth:** keep API tokens off approvals and push routes ([#456](https://github.com/ostendorf-cloud/windkraft/pull/456))
+- **runner:** repeat a transient GitHub error in the merge check ([#455](https://github.com/ostendorf-cloud/windkraft/pull/455))
+- **server:** treat faults of opinions and turns as those of tasks ([#454](https://github.com/ostendorf-cloud/windkraft/pull/454))
+- **runner:** keep the pnpm store out of the clone of a task ([#441](https://github.com/ostendorf-cloud/windkraft/pull/441))
+- **incoming:** recover after a reinstall and keep a source's repository ([#451](https://github.com/ostendorf-cloud/windkraft/pull/451))
+- **hosts:** let the plugin list move every plugin it names ([#449](https://github.com/ostendorf-cloud/windkraft/pull/449))
+- **engine:** stop workflows that go in a circle without waiting ([#450](https://github.com/ostendorf-cloud/windkraft/pull/450))
+- **server:** end live updates and terminals with the sign-in ([#448](https://github.com/ostendorf-cloud/windkraft/pull/448))
+- **db:** roll back a transaction when its function panics ([#443](https://github.com/ostendorf-cloud/windkraft/pull/443))
+- **runner:** show the temporary folder of a run as /tmp in its box ([#445](https://github.com/ostendorf-cloud/windkraft/pull/445))
+- **runner:** finish a task whose pull request merged during the rebase ([#444](https://github.com/ostendorf-cloud/windkraft/pull/444))
+- **runner:** check the sign-in of an agent in its box ([#438](https://github.com/ostendorf-cloud/windkraft/pull/438))
+- **runner:** keep a failed mise install from stopping the whole runner ([#437](https://github.com/ostendorf-cloud/windkraft/pull/437))
+- keep host replies and find runs after page 100 ([#433](https://github.com/ostendorf-cloud/windkraft/pull/433))
+- stop lost settings, doubled terminal output and endless sign-ins ([#432](https://github.com/ostendorf-cloud/windkraft/pull/432))
+- **engine:** skip unsent runs, read whole lists, refuse a pool of one ([#431](https://github.com/ostendorf-cloud/windkraft/pull/431))
+- **skills:** set a dependency when an approval says a task waits ([#429](https://github.com/ostendorf-cloud/windkraft/pull/429))
+- **workflow:** follow the dependency gate in the security step ([#426](https://github.com/ostendorf-cloud/windkraft/pull/426))
+- **runner:** say when the signing socket path is too long ([#424](https://github.com/ostendorf-cloud/windkraft/pull/424))
+- **engine:** decide a timeout or loss from the state under the lock ([#406](https://github.com/ostendorf-cloud/windkraft/pull/406))
+- **runner:** handle unreadable recordings and forget finished turns ([#421](https://github.com/ostendorf-cloud/windkraft/pull/421))
+- **runner:** run the git hooks of a repository in the clone of a task ([#417](https://github.com/ostendorf-cloud/windkraft/pull/417))
+- **workflow:** check for conflicts right before Implement ends ([#414](https://github.com/ostendorf-cloud/windkraft/pull/414))
+- **engine:** bind a push or merge to the run or check that asks ([#413](https://github.com/ostendorf-cloud/windkraft/pull/413))
+- **runner:** read every page of the checks before CI counts as green ([#411](https://github.com/ostendorf-cloud/windkraft/pull/411))
+- **runner:** apply every result check to a recovered run too ([#407](https://github.com/ostendorf-cloud/windkraft/pull/407))
+- **workflow:** read the schema rules before planning a table ([#405](https://github.com/ostendorf-cloud/windkraft/pull/405))
+- **hosts:** wait for the restarted runner during an update ([#404](https://github.com/ostendorf-cloud/windkraft/pull/404))
+- **runner:** copy the new Antigravity login files into the box ([#401](https://github.com/ostendorf-cloud/windkraft/pull/401))
+- **hosts:** print PowerShell commands that keep WSL running ([#402](https://github.com/ostendorf-cloud/windkraft/pull/402))
+- check a runner's repository list for opinion rounds ([#396](https://github.com/ostendorf-cloud/windkraft/pull/396))
+
 ## [v0.10.0](https://github.com/ostendorf-cloud/windkraft/compare/v0.9.0...v0.10.0) (2026-12-24)
 
 ### Breaking Changes
