@@ -1,5 +1,59 @@
 # Changelog
 
+## [v0.12.0](https://github.com/ostendorf-cloud/windkraft/compare/v0.11.0...v0.12.0) (2026-12-25)
+
+### Features
+
+- **orchestrator:** steer projects and pause runners ([#519](https://github.com/ostendorf-cloud/windkraft/pull/519))
+- **usage:** show the cache share, its saving and the cost by kind ([#515](https://github.com/ostendorf-cloud/windkraft/pull/515))
+- **engine:** move a waiting task off a full runner ([#518](https://github.com/ostendorf-cloud/windkraft/pull/518))
+- record the brief size, plugins and used skills of every run ([#505](https://github.com/ostendorf-cloud/windkraft/pull/505))
+- answer a multiple question with none of its options ([#517](https://github.com/ostendorf-cloud/windkraft/pull/517))
+- **orchestrator:** add several rules at once and export them ([#516](https://github.com/ostendorf-cloud/windkraft/pull/516))
+- record the changed lines of each merged pull request ([#496](https://github.com/ostendorf-cloud/windkraft/pull/496))
+- **landing:** show several runners, the usage and what else is new ([#502](https://github.com/ostendorf-cloud/windkraft/pull/502))
+- **orchestrator:** start tasks from the backlog that others filed ([#507](https://github.com/ostendorf-cloud/windkraft/pull/507))
+- **usage:** estimate the cost of runs whose agent reports none ([#504](https://github.com/ostendorf-cloud/windkraft/pull/504))
+- **app:** show every list item in one row ([#501](https://github.com/ostendorf-cloud/windkraft/pull/501))
+- **workflow:** compile the code after the rebase of Open PR ([#500](https://github.com/ostendorf-cloud/windkraft/pull/500))
+- **app:** show loading, empty and error states in one form ([#477](https://github.com/ostendorf-cloud/windkraft/pull/477))
+- optional hours in which a runner takes work ([#442](https://github.com/ostendorf-cloud/windkraft/pull/442))
+- **cli:** read the usage over time and the usage of a task ([#480](https://github.com/ostendorf-cloud/windkraft/pull/480))
+- **usage:** count waits for a person and add rework metrics ([#478](https://github.com/ostendorf-cloud/windkraft/pull/478))
+- **app:** make the top line a quiet row, on a phone part of the header ([#479](https://github.com/ostendorf-cloud/windkraft/pull/479))
+- **hosts:** report that closed local ports can hang in WSL ([#475](https://github.com/ostendorf-cloud/windkraft/pull/475))
+- index decision records and concept of project repositories ([#457](https://github.com/ostendorf-cloud/windkraft/pull/457))
+- **api:** name the web address of a task in web_url ([#470](https://github.com/ostendorf-cloud/windkraft/pull/470))
+- **server:** report a runner that stays disconnected ([#468](https://github.com/ostendorf-cloud/windkraft/pull/468))
+
+### Bug Fixes
+
+- **server:** count no visit for a return that changed nothing ([#511](https://github.com/ostendorf-cloud/windkraft/pull/511))
+- **runner:** end a run whose agent waits for a hanging command ([#514](https://github.com/ostendorf-cloud/windkraft/pull/514))
+- **engine:** keep the work on a runner a waiting task moves off ([#509](https://github.com/ostendorf-cloud/windkraft/pull/509))
+- stop the release and the signature check when a lookup is unclear ([#513](https://github.com/ostendorf-cloud/windkraft/pull/513))
+- **api:** log a request the client gave up as 499, not as an error ([#508](https://github.com/ostendorf-cloud/windkraft/pull/508))
+- **hosts:** connect the runner after an update, check it as the service ([#503](https://github.com/ostendorf-cloud/windkraft/pull/503))
+- **server:** keep the read token while the runner is paused ([#506](https://github.com/ostendorf-cloud/windkraft/pull/506))
+- **server:** count a waiting task from the start of its wait ([#491](https://github.com/ostendorf-cloud/windkraft/pull/491))
+- **runner:** let a start wait for the cleanup of its task ([#498](https://github.com/ostendorf-cloud/windkraft/pull/498))
+- **skills:** name --comments for tasks show in the windkraft skill ([#497](https://github.com/ostendorf-cloud/windkraft/pull/497))
+- **engine:** stop retrying a start frame that is too large ([#493](https://github.com/ostendorf-cloud/windkraft/pull/493))
+- **cli:** exit with 2 on wrong arguments, find names in any case ([#494](https://github.com/ostendorf-cloud/windkraft/pull/494))
+- **runner:** report in runner check the settings that runner run refuses ([#481](https://github.com/ostendorf-cloud/windkraft/pull/481))
+- **runner:** refuse a server address with ws or wss ([#481](https://github.com/ostendorf-cloud/windkraft/pull/481))
+- **runner:** pass no runner setting on from runner check ([#481](https://github.com/ostendorf-cloud/windkraft/pull/481))
+- **runnerhub:** keep the workspace of a task that came back ([#488](https://github.com/ostendorf-cloud/windkraft/pull/488))
+- **release:** keep latest and formulas on the highest release ([#487](https://github.com/ostendorf-cloud/windkraft/pull/487))
+- remove a provider account completely or not at all ([#483](https://github.com/ostendorf-cloud/windkraft/pull/483))
+- **engine:** keep a refused task on a runner without read access ([#453](https://github.com/ostendorf-cloud/windkraft/pull/453))
+- **api:** refuse unknown nested fields and the NUL character ([#476](https://github.com/ostendorf-cloud/windkraft/pull/476))
+- **runner:** report a broken agy and drop the unused terminal mode ([#473](https://github.com/ostendorf-cloud/windkraft/pull/473))
+- **hosts:** reconnect after silence and never leave a host blocked ([#474](https://github.com/ostendorf-cloud/windkraft/pull/474))
+- **app:** say why the server refused an action ([#471](https://github.com/ostendorf-cloud/windkraft/pull/471))
+- **runner:** send a task back for a blocking code scanning alert ([#452](https://github.com/ostendorf-cloud/windkraft/pull/452))
+- **engine:** store the push of a stopped run before the run ends ([#465](https://github.com/ostendorf-cloud/windkraft/pull/465))
+
 ## [v0.11.0](https://github.com/ostendorf-cloud/windkraft/compare/v0.10.0...v0.11.0) (2026-12-25)
 
 ### Breaking Changes
