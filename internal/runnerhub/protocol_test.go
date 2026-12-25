@@ -5,12 +5,14 @@ package runnerhub_test
 import (
 	"context"
 	"errors"
+	"math"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/google/go-cmp/cmp"
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
@@ -747,6 +749,26 @@ func TestChecks(t *testing.T) {
 	c.sendJSON(wire.CheckFinished{Type: wire.TypeCheckFinished, CheckID: check, Outcome: wire.OutcomeFailed})
 	if got := recv(t, e.reports.checksFinished, "CheckFinished"); got.Conflict {
 		t.Error("a frame without the mark gives a conflict")
+	}
+	// Changed lines pass on. Counts that cannot be stored, and counts of a check
+	// that did not end ok, are dropped, and the check still finishes.
+	for _, tt := range []struct {
+		name, outcome string
+		sent          *wire.ChangedLines
+		want          *engine.ChangedLines
+	}{
+		{"counts", wire.OutcomeOK, &wire.ChangedLines{Added: 3, Removed: 0}, &engine.ChangedLines{Added: 3}},
+		{"largest", wire.OutcomeOK, &wire.ChangedLines{Added: math.MaxInt32, Removed: 1}, &engine.ChangedLines{Added: math.MaxInt32, Removed: 1}},
+		{"negative", wire.OutcomeOK, &wire.ChangedLines{Added: -1, Removed: 1}, nil},
+		{"too large", wire.OutcomeOK, &wire.ChangedLines{Added: 1, Removed: math.MaxInt32 + 1}, nil},
+		{"not ok", wire.OutcomeFailed, &wire.ChangedLines{Added: 1, Removed: 1}, nil},
+		{"none", wire.OutcomeOK, nil, nil},
+	} {
+		c.sendJSON(wire.CheckFinished{Type: wire.TypeCheckFinished, CheckID: check, Outcome: tt.outcome, ChangedLines: tt.sent})
+		got := recv(t, e.reports.checksFinished, "CheckFinished")
+		if diff := cmp.Diff(tt.want, got.Lines); diff != "" || got.Outcome != tt.outcome {
+			t.Errorf("%s: outcome %s, lines (-want +got):\n%s", tt.name, got.Outcome, diff)
+		}
 	}
 	_ = c.ws.CloseNow()
 	// Stop and cancel without a connection are not errors.

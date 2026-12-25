@@ -139,7 +139,9 @@ WHERE id = @id;
 -- No row changes when the check has ended meanwhile.
 -- name: FinishCheck :execrows
 UPDATE checks
-SET state = 'finished', outcome = @outcome, detail = @detail, finished_at = now(), updated_at = now()
+SET state = 'finished', outcome = @outcome, detail = @detail, finished_at = now(), updated_at = now(),
+    merged_pull_request_url = sqlc.narg('merged_pull_request_url'),
+    lines_added = sqlc.narg('lines_added'), lines_removed = sqlc.narg('lines_removed')
 WHERE id = @id AND state = 'pending';
 
 -- Ends a check at its deadline. The condition is the one of ListOverdueChecks: the

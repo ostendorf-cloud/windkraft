@@ -151,6 +151,10 @@ const pushedDuringChecksDetail = "somebody else pushed to the branch of the pull
 
 const noChecksDetail = "no checks reported after the grace period. The repository has no CI for this pull request. Set allow_merge_without_checks on the runner (--allow-merge-without-checks) to accept a pull request without checks."
 
+// linesTimeout limits the read of the changed lines of a merged pull request.
+// The runner waits 30 seconds for its checks at shutdown.
+const linesTimeout = 15 * time.Second
+
 // disableTimeout limits the calls that turn auto-merge off after a merge that
 // did not end ok. The runner waits 30 seconds for its checks at shutdown.
 const disableTimeout = 15 * time.Second
@@ -215,6 +219,9 @@ type Result struct {
 	// Conflict says that the check failed only because the pull request
 	// conflicts with its base branch.
 	Conflict bool
+	// Lines are the changed lines of a pull request that is merged, nil when
+	// the check is no merge, did not end ok or could not read them.
+	Lines *wire.ChangedLines
 
 	// red are the checks a failure names and base the branch the pull request
 	// merges into. Run writes their notes from them.
@@ -280,6 +287,9 @@ func (c *Checker) Run(ctx context.Context, req Request) (Result, error) {
 		return Result{Outcome: wire.OutcomeTimeout, Detail: c.required.addTo(detail)}, nil
 	}
 	res.Detail = c.required.addTo(res.Detail)
+	if res.Outcome == wire.OutcomeOK && (req.Action == gen.MergePullRequest || req.Action == gen.WaitForMerge) {
+		res.Lines = c.changedLines(ctx, pr)
+	}
 	return res, nil
 }
 
@@ -386,6 +396,45 @@ func (c *Checker) disableAutoMerge(ctx context.Context, pr PullRequest, res Resu
 	}
 	res.Detail = strings.TrimPrefix(res.Detail+"\n"+line, "\n")
 	return res
+}
+
+// changedLines reads the lines of a merged pull request. The merge is done, so
+// the read has a time of its own, also when ctx ended meanwhile, and waits for
+// no API limit of GitHub. A failed read gives nil and changes nothing else.
+func (c *Checker) changedLines(ctx context.Context, pr PullRequest) *wire.ChangedLines {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), linesTimeout)
+	defer cancel()
+	c.limit.ended = true
+	lines, err := c.readLines(ctx, pr)
+	if err != nil {
+		if c.Logger != nil {
+			c.Logger.WarnContext(ctx, "could not read the changed lines", "pull_request", pr.URL(), "error", err.Error())
+		}
+		return nil
+	}
+	return &lines
+}
+
+func (c *Checker) readLines(ctx context.Context, pr PullRequest) (wire.ChangedLines, error) {
+	out, err := c.Exec(ctx, "gh", "pr", "view", pr.URL(), "--json", "additions,deletions")
+	if err != nil {
+		return wire.ChangedLines{}, err
+	}
+	if out.ExitCode != 0 {
+		return wire.ChangedLines{}, ghError("gh pr view", out)
+	}
+	// Pointers, so a missing field is not 0.
+	var st struct {
+		Additions *int64 `json:"additions"`
+		Deletions *int64 `json:"deletions"`
+	}
+	if err := json.Unmarshal([]byte(out.Stdout), &st); err != nil {
+		return wire.ChangedLines{}, fmt.Errorf("read gh pr view: %w", err)
+	}
+	if st.Additions == nil || st.Deletions == nil {
+		return wire.ChangedLines{}, errors.New("read gh pr view: the answer holds no line counts")
+	}
+	return wire.ChangedLines{Added: *st.Additions, Removed: *st.Deletions}, nil
 }
 
 type check struct {

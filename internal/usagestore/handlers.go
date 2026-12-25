@@ -175,7 +175,7 @@ func (h *Handlers) GetUsage(ctx context.Context, req gen.GetUsageRequestObject) 
 	out := gen.UsageReport{
 		From: openapi_types.Date{Time: first}, To: openapi_types.Date{Time: last},
 		Approximate: true, Rows: make([]gen.UsageReportRow, 0, len(rep.Rows)), Totals: ToSums(rep.Totals),
-		MergedPullRequests: rep.Merged,
+		MergedPullRequests: rep.Merged, MergedChanges: toChanges(rep.Changes),
 	}
 	if group != GroupNone {
 		g := gen.UsageGroupBy(group)
@@ -187,7 +187,7 @@ func (h *Handlers) GetUsage(ctx context.Context, req gen.GetUsageRequestObject) 
 			CostedRequests: r.CostedRequests, EstimatedRequests: r.EstimatedRequests, InputTokens: r.InputTokens, OutputTokens: r.OutputTokens,
 			CacheReadTokens: r.CacheReadTokens, CacheCreationTokens: r.CacheCreationTokens,
 			CostUsd: usd(r.CostMicros), RunSeconds: r.RunSeconds,
-			Family: familyPtr(r.Family), MergedPullRequests: r.Merged,
+			Family: familyPtr(r.Family), MergedPullRequests: r.Merged, MergedChanges: changesPtr(r.Changes),
 		}
 		if group != GroupNone {
 			key, label := r.Key, r.Label
@@ -196,6 +196,18 @@ func (h *Handlers) GetUsage(ctx context.Context, req gen.GetUsageRequestObject) 
 		out.Rows = append(out.Rows, row)
 	}
 	return gen.GetUsage200JSONResponse(out), nil
+}
+
+func toChanges(c Changes) gen.UsageMergedChanges {
+	return gen.UsageMergedChanges{Tasks: c.Tasks, LinesAdded: c.LinesAdded, LinesRemoved: c.LinesRemoved, Tokens: c.Tokens}
+}
+
+func changesPtr(c *Changes) *gen.UsageMergedChanges {
+	if c == nil {
+		return nil
+	}
+	out := toChanges(*c)
+	return &out
 }
 
 // GetUsageSeries reports the usage of the runs over time.
@@ -222,7 +234,7 @@ func (h *Handlers) GetUsageSeries(ctx context.Context, req gen.GetUsageSeriesReq
 	out := gen.UsageSeries{
 		From: ser.From, To: ser.To, Bucket: gen.UsageSeriesBucket(bucket),
 		Points: make([]gen.UsageSeriesPoint, 0, len(ser.Points)), Totals: ToSums(ser.Totals),
-		MergedPullRequests: ser.Merged,
+		MergedPullRequests: ser.Merged, MergedChanges: toChanges(ser.Changes),
 	}
 	if group != GroupNone {
 		g := gen.UsageGroupBy(group)
@@ -234,7 +246,7 @@ func (h *Handlers) GetUsageSeries(ctx context.Context, req gen.GetUsageSeriesReq
 			Start: p.Start, Runs: sums.Runs, Requests: sums.Requests, CostedRequests: sums.CostedRequests, EstimatedRequests: sums.EstimatedRequests,
 			InputTokens: sums.InputTokens, OutputTokens: sums.OutputTokens, CacheReadTokens: sums.CacheReadTokens,
 			CacheCreationTokens: sums.CacheCreationTokens, CostUsd: sums.CostUsd, RunSeconds: sums.RunSeconds,
-			Family: familyPtr(p.Family), MergedPullRequests: p.Merged,
+			Family: familyPtr(p.Family), MergedPullRequests: p.Merged, MergedChanges: changesPtr(p.Changes),
 		}
 		if group != GroupNone {
 			key, label := p.Key, p.Label

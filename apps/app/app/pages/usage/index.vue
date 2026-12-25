@@ -130,6 +130,10 @@ const accountLines = computed(() => byAccount(accountsUsage.entries.value))
 const sums = computed(() => total.totals.value?.sums ?? emptySums)
 const merged = computed(() => total.totals.value?.merged ?? 0)
 const yieldTokens = computed(() => yieldPerMerge(tokensOf(sums.value), merged.value))
+const changes = computed(() => total.totals.value?.changes ?? null)
+const lineTokens = computed(() =>
+  changes.value ? yieldPerLine(changes.value.tokens, changedLines(changes.value)) : null,
+)
 const empty = computed(() => sums.value.runs === 0 && merged.value === 0)
 
 function retry() {
@@ -204,6 +208,29 @@ function retry() {
               t('usage.yield.value', { tokens: format.number(yieldTokens), merged: format.number(merged) })
             }}
           </p>
+          <div v-if="merged > 0 && changes" class="mt-4 flex flex-col gap-1">
+            <p v-if="changes.tasks === 0" class="text-sm text-muted-foreground">
+              {{ t('usage.yield.line.none') }}
+            </p>
+            <template v-else>
+              <p v-if="lineTokens === null" class="text-sm text-muted-foreground">
+                {{ t('usage.yield.line.noLines') }}
+              </p>
+              <p v-else class="text-2xl font-semibold tabular-nums">
+                {{ t('usage.yield.line.value', { tokens: format.number(lineTokens) }) }}
+              </p>
+              <p class="text-sm tabular-nums">
+                {{
+                  t('usage.yield.line.counted', {
+                    lines: format.number(changedLines(changes)),
+                    tasks: format.number(changes.tasks),
+                    merged: format.number(merged),
+                  })
+                }}
+              </p>
+              <p class="text-sm text-muted-foreground">{{ t('usage.yield.line.text') }}</p>
+            </template>
+          </div>
         </UiCardContent>
       </UiCard>
 

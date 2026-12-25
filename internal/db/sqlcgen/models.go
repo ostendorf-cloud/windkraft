@@ -68,23 +68,26 @@ type ChatText struct {
 }
 
 type Check struct {
-	ID                 uuid.UUID
-	TaskID             uuid.UUID
-	RunnerID           uuid.UUID
-	StepKey            string
-	Action             string
-	State              string
-	TimeoutSeconds     int32
-	Outcome            *string
-	Detail             *string
-	FinishedAt         *time.Time
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
-	SentAt             *time.Time
-	RepeatingChecks    []string
-	LimitedUntil       *time.Time
-	LimitWaitedSeconds int32
-	SchedulerResumedAt *time.Time
+	ID                   uuid.UUID
+	TaskID               uuid.UUID
+	RunnerID             uuid.UUID
+	StepKey              string
+	Action               string
+	State                string
+	TimeoutSeconds       int32
+	Outcome              *string
+	Detail               *string
+	FinishedAt           *time.Time
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
+	SentAt               *time.Time
+	RepeatingChecks      []string
+	LimitedUntil         *time.Time
+	LimitWaitedSeconds   int32
+	SchedulerResumedAt   *time.Time
+	MergedPullRequestUrl *string
+	LinesAdded           *int32
+	LinesRemoved         *int32
 }
 
 type Comment struct {

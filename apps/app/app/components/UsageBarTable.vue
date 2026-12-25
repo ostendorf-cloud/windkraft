@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
 // Runs and tokens per row as horizontal bars: the steps or the projects. A project row also has the merged
-// pull requests and the tokens of one merge.
+// pull requests, the tokens of one merge and the tokens of one changed line.
 const props = defineProps<{
   title: string
   text: string
@@ -27,6 +27,7 @@ const rows = computed(() =>
     width: bars.value[i]?.width ?? 0,
     name: line.empty ? props.emptyName : line.label,
     yieldTokens: line.merged === null ? null : yieldPerMerge(line.tokens, line.merged),
+    lineTokens: line.changes === null ? null : yieldPerLine(line.changes.tokens, changedLines(line.changes)),
   })),
 )
 </script>
@@ -55,6 +56,7 @@ const rows = computed(() =>
                 <UiTableHead class="text-right">{{ t('usage.column.tokens') }}</UiTableHead>
                 <UiTableHead v-if="merges" class="text-right">{{ t('usage.column.merged') }}</UiTableHead>
                 <UiTableHead v-if="merges" class="text-right">{{ t('usage.column.yield') }}</UiTableHead>
+                <UiTableHead v-if="merges" class="text-right">{{ t('usage.column.lineYield') }}</UiTableHead>
               </UiTableRow>
             </UiTableHeader>
             <UiTableBody>
@@ -70,6 +72,9 @@ const rows = computed(() =>
                 }}</UiTableCell>
                 <UiTableCell v-if="merges" class="text-right tabular-nums">
                   {{ row.yieldTokens === null ? t('usage.noValue') : format.number(row.yieldTokens) }}
+                </UiTableCell>
+                <UiTableCell v-if="merges" class="text-right tabular-nums">
+                  {{ row.lineTokens === null ? t('usage.noValue') : format.number(row.lineTokens) }}
                 </UiTableCell>
               </UiTableRow>
             </UiTableBody>

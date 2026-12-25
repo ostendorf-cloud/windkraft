@@ -286,8 +286,15 @@ func normalizeCheckFinished(f *wire.CheckFinished) bool {
 	}
 	f.Detail = clean(f.Detail, maxDetailLength)
 	f.Conflict = f.Conflict && f.Outcome == wire.OutcomeFailed
+	// Lines that cannot be stored are dropped, not the answer of the check.
+	if l := f.ChangedLines; l != nil && (f.Outcome != wire.OutcomeOK || !storableLines(l.Added) || !storableLines(l.Removed)) {
+		f.ChangedLines = nil
+	}
 	return true
 }
+
+// storableLines tells whether a count of lines fits its column.
+func storableLines(n int64) bool { return n >= 0 && n <= math.MaxInt32 }
 
 // normalizeCheckRepeat bounds the names of a check_repeat frame and drops the
 // empty ones. It returns false for a frame that names no check.

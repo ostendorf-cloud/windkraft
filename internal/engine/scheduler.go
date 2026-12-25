@@ -592,7 +592,7 @@ func (t *tick) deadlines(ctx context.Context, q *sqlcgen.Queries) error {
 		return errors.Join(append(errs, fmt.Errorf("list overdue checks: %w", err))...)
 	}
 	for _, id := range checks {
-		if err := t.s.Reports().checkFinished(ctx, id, nil, "timeout", "The runner did not answer the check in time.", false); err != nil {
+		if err := t.s.Reports().checkFinished(ctx, id, nil, "timeout", "The runner did not answer the check in time.", false, nil); err != nil {
 			errs = append(errs, err)
 		}
 	}

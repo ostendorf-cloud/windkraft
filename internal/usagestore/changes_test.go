@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package usagestore_test
+
+import (
+	"testing"
+	"time"
+
+	"github.com/google/go-cmp/cmp"
+
+	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
+)
+
+// merge seeds a merge check of a task with its line counts.
+func (w *world) merge(task, action, url string, added, removed int, finishedAt time.Time) {
+	w.t.Helper()
+	if _, err := w.pool.Exec(w.t.Context(), `INSERT INTO checks (task_id, runner_id, step_key, action, state, timeout_seconds, outcome, finished_at,
+		merged_pull_request_url, lines_added, lines_removed)
+		VALUES ($1, $2, 'merge', $3, 'finished', 60, 'ok', $4, $5, $6, $7)`, w.tasks[task], w.runner, action, finishedAt, url, added, removed); err != nil {
+		w.t.Fatalf("seed merge: %v", err)
+	}
+}
+
+// opinionRun seeds a run of an opinion round of a task.
+func (w *world) opinionRun(task string, endedAt time.Time, tokens int64) {
+	w.t.Helper()
+	round := w.insert(`INSERT INTO opinion_rounds (task_id, by_orchestrator, subject, state) VALUES ($1, true, 's', 'done') RETURNING id`, w.tasks[task])
+	job := w.insert(`INSERT INTO opinion_jobs (round_id, kind, number, state) VALUES ($1, 'opinion', 1, 'succeeded') RETURNING id`, round)
+	session := w.insert(`INSERT INTO sessions (opinion_job_id, step_key, step_name, runner_id, account, agent_type, model)
+		VALUES ($1, 'opinion', 'Opinion', $2, 'p', 'claude', 'm') RETURNING id`, job, w.runner)
+	w.insert(`INSERT INTO runs (session_id, attempt, state, ended_at, account, usage_input_tokens)
+		VALUES ($1, 1, 'succeeded', $2, 'acc1', $3) RETURNING id`, session, endedAt, tokens)
+}
+
+func TestReportMergedChanges(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	store := usagestore.New(w.pool)
+	// Every run of u uses 30 tokens of cache next to its input and output.
+	run := func(project, task, account string, endedAt time.Time, tokens int64) {
+		w.run(runSpec{project: project, task: task, account: account, model: "m", endedAt: endedAt, usage: u(1, tokens-30, 0, 1)})
+	}
+	d1, d2 := at(2026, 12, 1, 10, 0), at(2026, 12, 2, 10, 0)
+	// One: a run before the range, one of an opinion round, one on another
+	// account. Its pull request was seen by two checks and counts once.
+	run("p", "one", "acc1", at(2026, 11, 1, 10, 0), 1000)
+	run("p", "one", "acc2", d1, 200)
+	w.opinionRun("one", d1, 50)
+	w.merge("one", "wait_for_merge", "u1", 10, 1, d1)
+	w.merge("one", "merge_pull_request", "u1", 10, 1, d1.Add(time.Hour))
+	// Two: two pull requests on two days. It counts once, on the second day.
+	run("q", "two", "acc1", d1, 500)
+	w.merge("two", "merge_pull_request", "u2", 100, 20, d1)
+	w.merge("two", "merge_pull_request", "u3", 7, 3, d2)
+	// Three merged without line counts, four reported no tokens, five never merged.
+	run("p", "three", "acc1", d1, 9000)
+	w.check("three", "merge_pull_request", "ok", d1)
+	w.run(runSpec{project: "p", task: "four", account: "acc1", model: "m", endedAt: d1})
+	w.merge("four", "merge_pull_request", "u4", 999, 999, d1)
+	run("p", "five", "acc1", d1, 7000)
+
+	one := usagestore.Changes{Tasks: 1, LinesAdded: 10, LinesRemoved: 1, Tokens: 1250}
+	two := usagestore.Changes{Tasks: 1, LinesAdded: 107, LinesRemoved: 23, Tokens: 500}
+	total := usagestore.Changes{Tasks: 2, LinesAdded: 117, LinesRemoved: 24, Tokens: 1750}
+	from, to := day(12, 1), day(12, 4)
+
+	for _, group := range []usagestore.Group{usagestore.GroupNone, usagestore.GroupProject} {
+		rep, err := store.Report(t.Context(), from, to, group, usagestore.Filter{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if diff := cmp.Diff(total, rep.Changes); diff != "" {
+			t.Errorf("total by %q (-want +got):\n%s", group, diff)
+		}
+		if rep.Merged != 4 {
+			t.Errorf("merged = %d, want 4", rep.Merged)
+		}
+		got := map[string]usagestore.Changes{}
+		for _, r := range rep.Rows {
+			if r.Changes == nil {
+				t.Fatalf("row %+v has no changes", r)
+			}
+			if r.Changes.Tasks > 0 {
+				got[r.Day.Format(time.DateOnly)+" "+r.Label] = *r.Changes
+			}
+		}
+		want := map[string]usagestore.Changes{"2026-12-01 ": one, "2026-12-02 ": two}
+		if group == usagestore.GroupProject {
+			want = map[string]usagestore.Changes{"2026-12-01 p": one, "2026-12-02 q": two}
+		}
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Errorf("rows by %q (-want +got):\n%s", group, diff)
+		}
+
+		ser, err := store.Series(t.Context(), from, to, usagestore.Bucket1d, group, usagestore.Filter{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum := usagestore.Changes{}
+		for _, p := range ser.Points {
+			sum.Tasks += p.Changes.Tasks
+			sum.LinesAdded += p.Changes.LinesAdded
+			sum.LinesRemoved += p.Changes.LinesRemoved
+			sum.Tokens += p.Changes.Tokens
+		}
+		if sum != total || ser.Changes != total {
+			t.Errorf("series by %q: points %+v, total %+v", group, sum, ser.Changes)
+		}
+	}
+
+	rep, err := store.Report(t.Context(), from, to, usagestore.GroupModel, usagestore.Filter{})
+	if err != nil || rep.Changes != total {
+		t.Errorf("by model = %+v, %v", rep.Changes, err)
+	}
+	for _, r := range rep.Rows {
+		if r.Changes != nil {
+			t.Errorf("row by model has changes: %+v", r)
+		}
+	}
+	// The account chooses the tasks. All their tokens count.
+	acc2 := "acc2"
+	rep, err = store.Report(t.Context(), from, to, usagestore.GroupNone, usagestore.Filter{Account: &acc2})
+	if err != nil || rep.Changes != one {
+		t.Errorf("account filter = %+v, %v, want %+v", rep.Changes, err, one)
+	}
+	q := w.projects["q"]
+	rep, err = store.Report(t.Context(), from, to, usagestore.GroupNone, usagestore.Filter{ProjectID: &q})
+	if err != nil || rep.Changes != two {
+		t.Errorf("project filter = %+v, %v, want %+v", rep.Changes, err, two)
+	}
+}

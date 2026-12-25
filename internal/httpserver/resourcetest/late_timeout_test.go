@@ -87,7 +87,7 @@ func TestALateTimeoutKeepsTheResultOfACheck(t *testing.T) {
 	answered, ticked := make(chan error, 1), make(chan error, 1)
 	lease := e.leaseOfCheck(check)
 	go func() {
-		answered <- e.svc.Reports().CheckFinished(t.Context(), check, lease, "failed", "lint is red", false)
+		answered <- e.svc.Reports().CheckFinished(t.Context(), check, lease, "failed", "lint is red", false, nil)
 	}()
 	e.waitForLocks(1)
 	go func() { ticked <- e.svc.Tick(t.Context()) }()

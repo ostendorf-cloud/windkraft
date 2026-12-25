@@ -132,6 +132,9 @@ export function familyKey(family: string | null | undefined): FamilyKey {
   return family === 'anthropic' || family === 'openai' || family === 'google' ? family : 'unknown'
 }
 
+/** The merged tasks with line counts, their changed lines and the tokens of all their runs. */
+export type Changes = Schemas['UsageMergedChanges']
+
 /** One row of a report or one point of a series, as the view reads both. */
 export interface UsageEntry {
   /** The start of the day or of the bucket in milliseconds. */
@@ -140,6 +143,7 @@ export interface UsageEntry {
   label: string
   family: string | null
   merged: number | null
+  changes: Changes | null
   sums: Sums
 }
 
@@ -164,6 +168,7 @@ export function entriesOfReport(report: Report): UsageEntry[] {
     label: row.label ?? '',
     family: row.family,
     merged: row.merged_pull_requests,
+    changes: row.merged_changes,
     sums: sumsOf(row),
   }))
 }
@@ -176,6 +181,7 @@ export function entriesOfSeries(series: Schemas['UsageSeries']): UsageEntry[] {
     label: point.label ?? '',
     family: point.family,
     merged: point.merged_pull_requests,
+    changes: point.merged_changes,
     sums: sumsOf(point),
   }))
 }
@@ -223,6 +229,23 @@ export function yieldPerMerge(tokens: number, merged: number): number | null {
   return merged > 0 ? Math.round(tokens / merged) : null
 }
 
+/** The lines that were added and removed. */
+export function changedLines(changes: Pick<Changes, 'lines_added' | 'lines_removed'>): number {
+  return changes.lines_added + changes.lines_removed
+}
+
+/** The tokens of one changed line, or `null` without a changed line. */
+export function yieldPerLine(tokens: number, lines: number): number | null {
+  return lines > 0 ? Math.round(tokens / lines) : null
+}
+
+const addChanges = (a: Changes | null, b: Changes): Changes => ({
+  tasks: (a?.tasks ?? 0) + b.tasks,
+  lines_added: (a?.lines_added ?? 0) + b.lines_added,
+  lines_removed: (a?.lines_removed ?? 0) + b.lines_removed,
+  tokens: (a?.tokens ?? 0) + b.tokens,
+})
+
 /** One line of a table by key: a model, an agent program, a step, a project or an account. */
 export interface UsageLine {
   key: string
@@ -240,6 +263,7 @@ export interface UsageLine {
   share: number
   uncosted: number
   merged: number | null
+  changes: Changes | null
 }
 
 function lines(entries: UsageEntry[]): UsageLine[] {
@@ -260,11 +284,13 @@ function lines(entries: UsageEntry[]): UsageLine[] {
         share: 0,
         uncosted: 0,
         merged: null,
+        changes: null,
       }
       byKey.set(entry.key, line)
     }
     line.sums = addSums(line.sums, entry.sums)
     if (entry.merged !== null) line.merged = (line.merged ?? 0) + entry.merged
+    if (entry.changes !== null) line.changes = addChanges(line.changes, entry.changes)
   }
   const all = [...byKey.values()].map((line) => ({
     ...line,

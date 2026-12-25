@@ -607,6 +607,16 @@ type CheckFinished struct {
 	// Conflict marks a failed check whose only cause is that the pull request
 	// conflicts with its base branch.
 	Conflict bool `json:"conflict,omitempty"`
+	// ChangedLines are the lines of the merged pull request. They are set only
+	// on a merge that ended ok, and only when the runner could read them.
+	ChangedLines *ChangedLines `json:"changed_lines,omitempty"`
+}
+
+// ChangedLines are the added and removed lines of a pull request, as GitHub
+// counts them.
+type ChangedLines struct {
+	Added   int64 `json:"added"`
+	Removed int64 `json:"removed"`
 }
 
 // Limits of CheckRepeat.

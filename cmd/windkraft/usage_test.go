@@ -35,6 +35,7 @@ func usageAPI(t *testing.T, costed, estimated int, budgets string) *httptest.Ser
 				{"day":"2026-12-02","key":"","label":"","family":null,"merged_pull_requests":null,` + usageNumbers + `,"requests":0,"costed_requests":0,"estimated_requests":0}`
 		}
 		_, _ = io.WriteString(w, `{"approximate":true,"from":"2026-12-01","to":"2026-12-02","group_by":`+group+`,"merged_pull_requests":3,
+			"merged_changes":{"tasks":2,"lines_added":30,"lines_removed":10,"tokens":4000},
 			"rows":[`+row+`],"totals":{`+sums+`}}`)
 	}))
 	t.Cleanup(srv.Close)
@@ -71,7 +72,7 @@ func TestUsage(t *testing.T) {
 			t.Errorf("%s: %q, want %q:\n%s", first, got, want, res.out)
 		}
 	}
-	for _, want := range []string{"Merged pull requests: 3", "estimate at list price", "3 of 10 requests have no cost", "windkraft estimated the cost of 4 of 10 requests"} {
+	for _, want := range []string{"Merged pull requests: 3", "Merged tasks with line counts: 2, 30 lines added, 10 removed, 4000 tokens", "Tokens per changed line: 100", "estimate at list price", "3 of 10 requests have no cost", "windkraft estimated the cost of 4 of 10 requests"} {
 		if !strings.Contains(res.out, want) {
 			t.Errorf("output lacks %q:\n%s", want, res.out)
 		}
@@ -142,6 +143,7 @@ func seriesAPI(t *testing.T) *httptest.Server {
 				return `{"start":"` + start + `",` + key + `,"family":null,"merged_pull_requests":null,` + sums + `}`
 			}
 			_, _ = io.WriteString(w, `{"from":"2026-12-01T00:00:00Z","to":"2026-12-02T00:00:00Z","bucket":"1h","group_by":`+group+`,"merged_pull_requests":3,
+				"merged_changes":{"tasks":2,"lines_added":30,"lines_removed":10,"tokens":4000},
 				"points":[`+point("2026-12-01T05:00:00Z", first)+`,`+point("2026-12-01T06:00:00Z", second)+`],"totals":{`+sums+`}}`)
 		case "/v1/tasks":
 			_, _ = io.WriteString(w, `{"items":[{"id":"`+id+`","number":42}]}`)
@@ -176,7 +178,10 @@ func TestUsageSeries(t *testing.T) {
 	const head = "RUNS RUN TIME INPUT OUTPUT CACHE READ CACHE WRITE COST USD"
 	const n = " 2 1m30s 100 20 30 4 1.50"
 	notes := []string{
-		"", "Merged pull requests: 3", "The cost is an estimate at list price.", "The cost is incomplete: 3 of 10 requests have no cost.",
+		"", "Merged pull requests: 3",
+		"Merged tasks with line counts: 2, 30 lines added, 10 removed, 4000 tokens",
+		"Tokens per changed line: 100 (generated files included, work without a merge is not in it)",
+		"The cost is an estimate at list price.", "The cost is incomplete: 3 of 10 requests have no cost.",
 		"windkraft estimated the cost of 4 of 10 requests, because the agent reported none.",
 	}
 	title := "Usage from 2026-12-01 00:00 to 2026-12-02 00:00 in buckets of 1h (UTC)"

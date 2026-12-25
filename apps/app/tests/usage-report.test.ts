@@ -16,6 +16,7 @@ import {
   tokenBuckets,
   tokensOf,
   uncostedRequests,
+  yieldPerLine,
   yieldPerMerge,
   type UsageEntry,
   budgetBody,
@@ -131,6 +132,7 @@ const entry = (key: string, tokens: number, over: Partial<UsageEntry> = {}): Usa
   label: key,
   family: 'anthropic',
   merged: null,
+  changes: null,
   sums: { ...sums, input_tokens: tokens, output_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0 },
   ...over,
 })
@@ -264,6 +266,22 @@ describe('numbers of the summary', () => {
     expect(yieldPerMerge(1000, 4)).toBe(250)
   })
 
+  it('gives the tokens of one changed line, and no value without a line', () => {
+    expect(yieldPerLine(1000, 0)).toBeNull()
+    expect(yieldPerLine(1000, 3)).toBe(333)
+  })
+
+  it('adds up the changes of a project', () => {
+    const changes = (lines: number) => ({ tasks: 1, lines_added: lines, lines_removed: 1, tokens: 100 })
+    const [project, none] = byProject([
+      entry('p', 10, { changes: changes(4) }),
+      entry('p', 10, { changes: changes(9), at: Date.parse('2026-12-02T00:00:00Z') }),
+      entry('q', 1),
+    ])
+    expect(project?.changes).toEqual({ tasks: 2, lines_added: 13, lines_removed: 2, tokens: 200 })
+    expect(none?.changes).toBeNull()
+  })
+
   it('colors a family the server does not know as unknown', () => {
     expect(familyKey('openai')).toBe('openai')
     expect(familyKey('other')).toBe('unknown')
@@ -326,6 +344,7 @@ describe('buckets of the chart', () => {
       bucket: '1h' as const,
       group_by: null,
       merged_pull_requests: 0,
+      merged_changes: { tasks: 0, lines_added: 0, lines_removed: 0, tokens: 0 },
       totals: sums,
       points: [
         {
@@ -335,6 +354,7 @@ describe('buckets of the chart', () => {
           label: null,
           family: null,
           merged_pull_requests: 0,
+          merged_changes: null,
         },
         {
           ...sums,
@@ -343,6 +363,7 @@ describe('buckets of the chart', () => {
           label: null,
           family: null,
           merged_pull_requests: 0,
+          merged_changes: null,
         },
       ],
     }

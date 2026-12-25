@@ -527,7 +527,7 @@ func TestCheckFinished(t *testing.T) {
 		if stepOf(e.getTask(task.Id)) != "ci" || comments() != before || len(e.hub.starts) != starts || len(e.hub.checks) != 1 {
 			t.Errorf("a repeat moved the task, wrote a comment or started something")
 		}
-		if err := e.svc.Reports().CheckFinished(t.Context(), check, e.hub.checks[0].Lease, "failed", "build is red", false); err != nil {
+		if err := e.svc.Reports().CheckFinished(t.Context(), check, e.hub.checks[0].Lease, "failed", "build is red", false, nil); err != nil {
 			t.Fatalf("CheckFinished: %v", err)
 		}
 		report("late")

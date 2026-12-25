@@ -666,9 +666,11 @@ func TestUsageReviewTotalsAreThoseOfTheUsageReport(t *testing.T) {
 	e := newReviewEnv(t)
 	task := e.work()
 	e.exec("UPDATE runs SET started_at = ended_at - interval '90 seconds'")
-	// The task has a merged pull request.
-	e.exec(`INSERT INTO checks (task_id, runner_id, step_key, action, state, timeout_seconds, outcome, finished_at)
-		VALUES ($1, $2, 'build', 'merge_pull_request', 'finished', 60, 'ok', now() - interval '1 minute')`, task.Id, e.runner)
+	// The task has a merged pull request with line counts.
+	e.exec(`INSERT INTO checks (task_id, runner_id, step_key, action, state, timeout_seconds, outcome, finished_at,
+			merged_pull_request_url, lines_added, lines_removed)
+		VALUES ($1, $2, 'build', 'merge_pull_request', 'finished', 60, 'ok', now() - interval '1 minute',
+			'https://github.com/example/shop/pull/1', 7, 3)`, task.Id, e.runner)
 
 	asked := e.request()
 	want, err := usagestore.New(e.pool).Report(t.Context(), asked.From, asked.To, usagestore.GroupNone, usagestore.Filter{})
@@ -698,6 +700,29 @@ func TestUsageReviewTotalsAreThoseOfTheUsageReport(t *testing.T) {
 	}
 	if *got.CostUsd != float64(s.CostMicros)/1e6 {
 		t.Errorf("cost = %v, the usage report has %d millionths", *got.CostUsd, s.CostMicros)
+	}
+	c := want.Changes
+	if c.Tasks != 1 || c.Tokens != tokens {
+		t.Fatalf("changes of the report = %+v", c)
+	}
+	numbers := e.review(asked.Id).Numbers
+	for _, row := range []gen.UsageReviewRow{numbers.Totals, numbers.Projects[0]} {
+		for name, v := range map[string][2]any{
+			"tasks": {row.MergedTasksWithLines, c.Tasks}, "added": {row.LinesAdded, c.LinesAdded}, "removed": {row.LinesRemoved, c.LinesRemoved},
+			"tokens of the tasks": {row.TokensOfMergedTasks, c.Tokens}, "tokens per line": {row.TokensPerChangedLine, c.Tokens / 10},
+		} {
+			if p, ok := v[0].(*int64); !ok || p == nil || *p != v[1] {
+				t.Errorf("%s of %s = %v, want %d", name, row.Id, v[0], v[1])
+			}
+		}
+	}
+
+	// A review stored before the lines were counted still opens.
+	e.exec(`UPDATE usage_reviews SET numbers = jsonb_set(numbers, '{totals}', (numbers->'totals')
+			- 'merged_tasks_with_lines' - 'lines_added' - 'lines_removed' - 'tokens_of_merged_tasks' - 'tokens_per_changed_line')
+		WHERE id = $1`, asked.Id)
+	if old := e.review(asked.Id).Numbers.Totals; old.TokensPerChangedLine != nil || old.MergedTasksWithLines != nil || old.TotalTokens == nil {
+		t.Errorf("an old review = %+v", old)
 	}
 }
 
