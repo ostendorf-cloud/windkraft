@@ -367,3 +367,70 @@ func TestASecondPlanWithoutABranchNameNeedsAttention(t *testing.T) {
 		t.Fatalf("the task is %s (%v), want needs_attention with run_failed", got.State, got.AttentionReason)
 	}
 }
+
+func TestAStoppedRunThatPushedMarksTheBranch(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		action  string // Empty for a stop of a person.
+		stopped bool
+	}{
+		"stop":                            {"", true},
+		"defer":                           {"defer", true},
+		"defer, the run ended by itself":  {"defer", false},
+		"cancel":                          {"cancel", true},
+		"cancel, the run ended by itself": {"cancel", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e, project, runner := reportsEnv(t)
+			task, start := e.running(project.Id)
+			path := "/tasks/" + task.Id.String()
+			if c.action == "" {
+				if err := e.svc.StopRunByUser(t.Context(), start.RunID); err != nil {
+					t.Fatalf("StopRunByUser: %v", err)
+				}
+			} else {
+				decode[gen.Task](t, e.do(http.MethodPost, path+"/"+c.action, nil), http.StatusOK)
+			}
+			if err := e.run(engine.RunFinished{Stopped: c.stopped, Pushed: new(true)}, start.RunID); err != nil {
+				t.Fatalf("RunFinished: %v", err)
+			}
+			if got := e.getTask(task.Id); !got.BranchPushed {
+				t.Fatal("the pushed branch is not marked")
+			}
+			if c.action == "cancel" {
+				return
+			}
+			expectProblem(t, e.do(http.MethodPatch, path, map[string]any{"branch": "feat/other"}), http.StatusConflict, gen.Conflict)
+
+			// The task goes on with another runner, which takes the branch.
+			if c.action == "defer" {
+				decode[gen.Task](t, e.do(http.MethodPost, path+"/activate", nil), http.StatusOK)
+				e.switchRunner(runner, false) // An active task moves only off a paused runner.
+			}
+			other := e.runnerOf("r2", "other", 1, true)
+			decode[gen.Task](t, e.rebind(task.Id, other), http.StatusOK)
+			e.tick()
+			next := e.hub.startOf(t, task.Id)
+			if next.RunID == start.RunID || !next.BranchPushed || next.Branch != start.Branch {
+				t.Errorf("start on the other runner: new run %v, branch %q pushed %v", next.RunID != start.RunID, next.Branch, next.BranchPushed)
+			}
+			if got := e.getTask(task.Id); got.RunnerId == nil || *got.RunnerId != other {
+				t.Errorf("runner = %v, want %v", got.RunnerId, other)
+			}
+		})
+	}
+}
+
+func TestTheBranchKeepsItsNameUntilADeferredRunHasEnded(t *testing.T) {
+	t.Parallel()
+	e, project, _ := reportsEnv(t)
+	task, start := e.running(project.Id)
+	path := "/tasks/" + task.Id.String()
+	decode[gen.Task](t, e.do(http.MethodPost, path+"/defer", nil), http.StatusOK)
+	expectProblem(t, e.do(http.MethodPatch, path, map[string]any{"branch": "feat/other"}), http.StatusConflict, gen.Conflict)
+	if err := e.run(engine.RunFinished{Stopped: true}, start.RunID); err != nil {
+		t.Fatalf("RunFinished: %v", err)
+	}
+	decode[gen.Task](t, e.do(http.MethodPatch, path, map[string]any{"branch": "feat/other"}), http.StatusOK)
+}

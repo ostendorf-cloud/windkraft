@@ -564,7 +564,9 @@ SELECT EXISTS (
 -- A person changes the name only while no run uses it.
 -- name: SetTaskBranchIdle :execrows
 UPDATE tasks SET branch = @branch, push_confirmed_run = NULL, pushed_commit = NULL, updated_at = now()
-WHERE id = @id AND NOT branch_pushed AND current_run_id IS NULL;
+WHERE tasks.id = @id AND NOT branch_pushed AND current_run_id IS NULL
+  AND NOT EXISTS (SELECT 1 FROM runs r JOIN sessions s ON s.id = r.session_id
+                  WHERE s.task_id = tasks.id AND r.state IN ('starting', 'running'));
 
 -- name: ListBoardSteps :many
 -- The names of steps that the newest revision of the workflow of the project
