@@ -766,7 +766,9 @@ func writeResult(path, content string) {
 
 // exportUsage sends the OTLP log export of Claude Code: n requests to the model
 // API, each next to a record that carries the email address of the account and
-// the prompt, which must never leave the host.
+// the prompt, which must never leave the host. It also reports the use of one
+// skill, twice, and the records about tools that come with the details of tools:
+// every attribute that must stay on the host holds LEAK-MARKER.
 func exportUsage(n int) {
 	endpoint := os.Getenv("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT")
 	if endpoint == "" {
@@ -784,6 +786,17 @@ func exportUsage(n int) {
 			1797693821594000000+int64(i), str("request_id", fmt.Sprintf("req_%d", i)), str("model", "claude-fake-1"),
 			str("user.email", "person@example.invalid"), str("user.account_uuid", "00000000-0000-4000-8000-000000000004")))
 	}
+	record := func(event string, attrs ...string) string {
+		return fmt.Sprintf(`{"timeUnixNano":"1797693822000000000","body":{"stringValue":%q},"attributes":[%s]}`, event, strings.Join(attrs, ","))
+	}
+	const leak = "LEAK-MARKER"
+	for range 2 {
+		records = append(records, record("claude_code.skill_activated", str("skill.name", "skills:go"), str("skill.source", leak),
+			str("plugin.name", leak), str("user.email", leak), str("invocation_trigger", leak)))
+	}
+	records = append(records,
+		record("claude_code.tool_result", str("tool_input", leak), str("tool_parameters", leak), str("full_command", leak), str("skill.name", leak)),
+		record("claude_code.tool_decision", str("tool_parameters", leak), str("skill.name", leak)))
 	body := `{"resourceLogs":[{"scopeLogs":[{"logRecords":[` + strings.Join(records, ",") + `]}]}]}`
 	resp, err := http.Post(endpoint, "application/json", bytes.NewReader([]byte(body))) //nolint:gosec,noctx // a test tool
 	if err != nil {

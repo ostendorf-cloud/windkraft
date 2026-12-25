@@ -150,9 +150,12 @@ func (Claude) DetectUsageLimit(tail []byte, now time.Time) UsageLimit {
 // VerifiedVersion is the Claude Code version the screens and options were observed with.
 func (Claude) VerifiedVersion() string { return "2.1.354" }
 
-// TelemetryEnv makes Claude Code send one log record per request to the model
-// API to the endpoint. Metrics and traces stay off, and so do the prompts and
-// the details of tools, which Claude Code leaves out unless asked.
+// TelemetryEnv makes Claude Code send log records to the endpoint, among them
+// one per request to the model API and one per used skill. Metrics and traces
+// stay off, and so do the prompts, which Claude Code leaves out unless asked.
+// The details of tools are on, because without them a skill of the user or of a
+// plugin is named only "custom_skill". The receiver of the runner drops the
+// commands and the tool input that come with them.
 func (Claude) TelemetryEnv(endpoint string) []string {
 	return []string{
 		"CLAUDE_CODE_ENABLE_TELEMETRY=1",
@@ -162,5 +165,6 @@ func (Claude) TelemetryEnv(endpoint string) []string {
 		"OTEL_LOGS_EXPORT_INTERVAL=1000",
 		"OTEL_METRICS_EXPORTER=none",
 		"OTEL_TRACES_EXPORTER=none",
+		"OTEL_LOG_TOOL_DETAILS=1",
 	}
 }

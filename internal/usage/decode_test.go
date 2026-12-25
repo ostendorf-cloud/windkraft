@@ -256,3 +256,55 @@ func TestDecodeLimitsTheNumberOfRequests(t *testing.T) {
 		t.Error("Decode accepted more requests than the limit")
 	}
 }
+
+// Only the requests and the names of the skills come out of an export with the
+// details of tools: every other attribute holds the marker.
+func TestDecodeKeepsTheAllowList(t *testing.T) {
+	t.Parallel()
+	const marker = "LEAK-MARKER"
+	str := func(k, v string) *commonpb.KeyValue {
+		return &commonpb.KeyValue{Key: k, Value: &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: v}}}
+	}
+	other := []string{
+		"command", "full_command", "tool_input", "tool_parameters", "tool_name", "prompt", "user.email",
+		"plugin.name", "skill.source", "invocation_trigger", "error",
+	}
+	record := func(event string, allowed ...*commonpb.KeyValue) *logsdata.LogRecord {
+		attrs := allowed
+		for _, k := range other {
+			attrs = append(attrs, str(k, marker))
+		}
+		return &logsdata.LogRecord{
+			TimeUnixNano: 1, Attributes: attrs,
+			Body: &commonpb.AnyValue{Value: &commonpb.AnyValue_StringValue{StringValue: event}},
+		}
+	}
+	body, err := proto.Marshal(&logsdata.LogsData{ResourceLogs: []*logsdata.ResourceLogs{{ScopeLogs: []*logsdata.ScopeLogs{{LogRecords: []*logsdata.LogRecord{
+		record("claude_code.user_prompt", str("skill.name", marker)),
+		record("claude_code.tool_result", str("skill.name", marker)),
+		record("claude_code.tool_decision", str("skill.name", marker)),
+		record("claude_code.api_request", str("request_id", "req_1"), str("model", "m"), str("skill.name", marker)),
+		record("claude_code.skill_activated", str("skill.name", "skills:go")),
+		record("claude_code.skill_activated"),
+	}}}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := usage.Decode("application/x-protobuf", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff([]string{"skills:go"}, got.Skills); diff != "" {
+		t.Errorf("skills (-want +got):\n%s", diff)
+	}
+	if len(got.Events) != 1 || got.Events[0].RequestID != "req_1" {
+		t.Errorf("events %+v", got.Events)
+	}
+	out, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), marker) {
+		t.Errorf("the result holds the marker: %s", out)
+	}
+}

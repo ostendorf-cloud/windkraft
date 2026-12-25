@@ -542,6 +542,10 @@ type Finished struct {
 	// Usage is what the agent used, filtered on the host. An older runner does
 	// not send it, an older server ignores it.
 	Usage *Usage `json:"usage,omitempty"`
+	// Context is the size of the brief, the loaded plugins and the used skills.
+	// It is left out when all are unknown. An older runner does not send it, an
+	// older server ignores it.
+	Context *RunContext `json:"context,omitempty"`
 	// BranchMoved tells whether the tip of the task branch in the worktree
 	// differs from the tip when the run started. A recovered run sends it too. It
 	// is left out when the tip at the start is unknown. An older runner does not

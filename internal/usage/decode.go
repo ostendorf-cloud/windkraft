@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-// Package usage reads the token usage of agent runs from the OpenTelemetry
-// export of Claude Code and stores it per run.
+// Package usage reads the token usage of agent runs and the names of the skills
+// they used from the OpenTelemetry export of Claude Code.
 //
 // The export carries more than usage: the email address and the account of the
 // person who is signed in, the organization, and, when the operator switches
-// it on in the agent, prompts, answers and file paths. The decoder keeps an
-// allow list of fields of one event type and never looks at the rest, so
-// nothing else reaches the store or a log line.
+// it on in the agent, prompts, answers and file paths. With the details of tools,
+// which the runner switches on to learn the names of skills, it also carries
+// commands and tool input. The decoder keeps an allow list of fields of two
+// event types, the requests and the skill activations, and never looks at the
+// rest, so nothing else reaches a file, the store or a log line.
 package usage
 
 import (
@@ -34,6 +36,13 @@ const MaxEvents = 10000
 // eventName is the name of the log record that reports one API request. Claude
 // Code sends it as the body, with the prefix of its own scope.
 const eventName = "claude_code.api_request"
+
+// skillEventName is the body of the record that reports a used skill. Of its
+// attributes only skillNameAttr is read.
+const (
+	skillEventName = "claude_code.skill_activated"
+	skillNameAttr  = "skill.name"
+)
 
 // Event is one request to the model API.
 type Event struct {
@@ -64,6 +73,9 @@ type Event struct {
 type Result struct {
 	// Events are the requests, in the order of the export.
 	Events []Event
+	// Skills are the names of the used skills, as the export holds them: a
+	// name can repeat and is not checked against any limit.
+	Skills []string
 	// Skipped counts the requests the decoder dropped because a required field
 	// is missing or invalid.
 	Skipped int
@@ -96,7 +108,14 @@ func Decode(contentType string, body []byte) (Result, error) {
 	for _, rl := range req.GetResourceLogs() {
 		for _, sl := range rl.GetScopeLogs() {
 			for _, rec := range sl.GetLogRecords() {
-				if rec.GetBody().GetStringValue() != eventName {
+				switch rec.GetBody().GetStringValue() {
+				case eventName:
+				case skillEventName:
+					if name := attribute(rec.GetAttributes(), skillNameAttr); name != "" {
+						res.Skills = append(res.Skills, name)
+					}
+					continue
+				default:
 					continue
 				}
 				if len(res.Events)+res.Skipped >= MaxEvents {
@@ -112,6 +131,16 @@ func Decode(contentType string, body []byte) (Result, error) {
 		}
 	}
 	return res, nil
+}
+
+// attribute returns the string value of one attribute, without reading the values of the others.
+func attribute(attrs []*commonpb.KeyValue, key string) string {
+	for _, kv := range attrs {
+		if kv.GetKey() == key {
+			return str(kv.GetValue())
+		}
+	}
+	return ""
 }
 
 // parseEvent copies the allow listed attributes of one record.

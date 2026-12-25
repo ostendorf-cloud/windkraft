@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -30,7 +31,7 @@ const (
 	// usageName is the file in the run directory that holds the requests of the run.
 	usageName = "usage.jsonl"
 	// usageBodyLimit is the largest export the receiver reads.
-	usageBodyLimit = 4 << 20
+	usageBodyLimit = 16 << 20
 	// usageLineLimit is the most lines the file holds. A request beyond it counts in no sum.
 	usageLineLimit = 200000
 	// usageSeenLimit is how many request ids the receiver remembers to skip a repeat.
@@ -42,6 +43,12 @@ const (
 type usageLine struct {
 	usage.Event
 	SumOnly bool `json:"sum_only,omitempty"`
+}
+
+// skillLine is the line of usage.jsonl for one used skill. It has no request
+// id, so a reader of requests skips it.
+type skillLine struct {
+	Skill string `json:"skill"`
 }
 
 // usageSink receives the OTLP log export of one agent on the loopback
@@ -67,6 +74,7 @@ type usageLog struct {
 	lines  int
 	events int
 	seen   map[string]struct{}
+	skills map[string]struct{}
 }
 
 // openUsageLog opens usage.jsonl in the run directory for appending.
@@ -75,7 +83,7 @@ func openUsageLog(dir string, log *slog.Logger) (*usageLog, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", usageName, err)
 	}
-	return &usageLog{log: log, file: f, seen: map[string]struct{}{}}, nil
+	return &usageLog{log: log, file: f, seen: map[string]struct{}{}, skills: map[string]struct{}{}}, nil
 }
 
 // add appends the requests. A request after close is dropped.
@@ -112,6 +120,34 @@ func (l *usageLog) add(events []usage.Event) {
 	}
 	if _, err := l.file.Write(buf.Bytes()); err != nil {
 		l.log.Warn("could not store the requests of a usage export", "error", err.Error())
+	}
+}
+
+// addSkills appends each new name of a skill once. A name outside the limits
+// is left out, and so is one beyond the most a run keeps.
+func (l *usageLog) addSkills(names []string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.closed {
+		return
+	}
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	for _, name := range names {
+		if _, dup := l.skills[name]; dup || len(l.skills) >= wire.MaxRunSkills || !wire.ValidSkillName(name) {
+			continue
+		}
+		l.skills[name] = struct{}{}
+		if err := enc.Encode(skillLine{Skill: name}); err != nil {
+			l.log.Warn("could not encode a skill", "error", err.Error())
+			return
+		}
+	}
+	if buf.Len() == 0 {
+		return
+	}
+	if _, err := l.file.Write(buf.Bytes()); err != nil {
+		l.log.Warn("could not store the skills of a usage export", "error", err.Error())
 	}
 }
 
@@ -240,23 +276,30 @@ func (s *usageSink) take(contentType string, body []byte) {
 		s.log.Warn("skipped requests of a usage export", "count", res.Skipped)
 	}
 	s.out.add(res.Events)
+	s.out.addSkills(res.Skills)
 }
 
-// readUsage sums the requests of a run directory. It returns nil when the run
-// has none. A line that does not decode is skipped, a request that repeats
-// counts once.
-func readUsage(dir string) *wire.Usage {
+// readUsage sums the requests of a run directory and returns the names of the
+// used skills, sorted. The sums are nil when the run has no request. A line
+// that does not decode is skipped, a request that repeats counts once.
+func readUsage(dir string) (*wire.Usage, []string) {
 	f, err := os.Open(filepath.Join(dir, usageName)) //nolint:gosec // the directory belongs to the run
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	defer func() { _ = f.Close() }()
 	rd := bufio.NewReader(f)
 	var rep wire.Usage
 	seen := map[string]struct{}{}
+	var skills []string
 	for {
 		data, err := rd.ReadBytes('\n')
 		if len(data) > 0 {
+			var skill skillLine
+			if json.Unmarshal(data, &skill) == nil && wire.ValidSkillName(skill.Skill) &&
+				len(skills) < wire.MaxRunSkills && !slices.Contains(skills, skill.Skill) {
+				skills = append(skills, skill.Skill)
+			}
 			var line usageLine
 			if json.Unmarshal(data, &line) == nil && line.RequestID != "" {
 				if _, dup := seen[line.RequestID]; !dup {
@@ -272,10 +315,11 @@ func readUsage(dir string) *wire.Usage {
 			break
 		}
 	}
+	slices.Sort(skills)
 	if rep.Requests == 0 {
-		return nil
+		return nil, skills
 	}
-	return &rep
+	return &rep, skills
 }
 
 // withoutEvents returns the report without its single requests.
