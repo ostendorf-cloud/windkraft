@@ -436,6 +436,23 @@ func (r *Runner) movedTipPushed(ctx context.Context, run *run, taskID uuid.UUID,
 	return &pushed
 }
 
+// pushedCommit is the commit of the task branch on the remote, or nil when the
+// branch is not there or it cannot be read. Ask after the push.
+func (r *Runner) pushedCommit(ctx context.Context, run *run, taskID uuid.UUID, branch string) *string {
+	if branch == "" {
+		return nil
+	}
+	commit, err := r.o.Workspace.RemoteCommit(ctx, taskID, branch)
+	if err != nil {
+		run.log.Warn("read the commit of the task branch on the remote", "error", err)
+		return nil
+	}
+	if commit == "" {
+		return nil
+	}
+	return &commit
+}
+
 // recoverRuns reads the run directories of earlier processes. A run without a
 // finished frame was running when the process ended. When it left a valid
 // result file, it is reported with that result and its branch is pushed.
@@ -567,6 +584,7 @@ func (r *Runner) finishRecovered(ctx context.Context, run *run, ref workspace.Ru
 		}
 	}
 	fin.MovedTipPushed = r.movedTipPushed(ctx, run, ref.TaskID, fin.BranchMoved, branch, base)
+	fin.PushedCommit = r.pushedCommit(ctx, run, ref.TaskID, branch) // a turn has no branch
 	if ref.InitiativeID == uuid.Nil && ctx.Err() != nil {
 		return // shut down, also in the middle of a check: the next start recovers the run again
 	}
@@ -1587,6 +1605,9 @@ func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, ps *os.Pro
 	// After the push, and for every ended run: the agent may have pushed the
 	// branch itself before its run failed.
 	fin.MovedTipPushed = r.movedTipPushed(ctx, run, f.TaskID, fin.BranchMoved, f.Branch, f.DefaultBranch)
+	if f.InitiativeID == uuid.Nil {
+		fin.PushedCommit = r.pushedCommit(ctx, run, f.TaskID, f.Branch)
+	}
 
 	// Only what the monitor saw while the agent ran counts. An agent that
 	// timed out, was stopped, crashed or was shut down is never read for a limit.

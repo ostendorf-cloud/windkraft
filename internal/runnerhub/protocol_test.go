@@ -367,7 +367,8 @@ func TestRunWithOutput(t *testing.T) {
 	exit := 0
 	result := `{"outcome":"done"}`
 	pushed, movedTipPushed := false, true
-	c.sendJSON(wire.Finished{Type: wire.TypeFinished, RunID: s.RunID, ExitCode: &exit, OutputSize: off, Result: &result, Pushed: &pushed, MovedTipPushed: &movedTipPushed})
+	pushedCommit := strings.Repeat("a1", 20)
+	c.sendJSON(wire.Finished{Type: wire.TypeFinished, RunID: s.RunID, ExitCode: &exit, OutputSize: off, Result: &result, Pushed: &pushed, MovedTipPushed: &movedTipPushed, PushedCommit: &pushedCommit})
 
 	call := recv(t, e.reports.finished, "RunFinished")
 	if call.Info.Pushed == nil || *call.Info.Pushed {
@@ -375,6 +376,9 @@ func TestRunWithOutput(t *testing.T) {
 	}
 	if call.Info.MovedTipPushed == nil || !*call.Info.MovedTipPushed {
 		t.Errorf("moved_tip_pushed of the finished run = %v", call.Info.MovedTipPushed)
+	}
+	if call.Info.PushedCommit == nil || *call.Info.PushedCommit != pushedCommit {
+		t.Errorf("pushed_commit of the finished run = %v", call.Info.PushedCommit)
 	}
 	if call.RunID != s.RunID || call.Info.OutputSize != 20 || call.Info.ExitCode == nil || *call.Info.ExitCode != 0 ||
 		call.Info.Result == nil || *call.Info.Result != result {

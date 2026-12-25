@@ -1538,3 +1538,11 @@ func TestTaskLevel(t *testing.T) {
 		t.Errorf("refusal = %s", text(res))
 	}
 }
+
+func TestTaskShowCarriesTheHandover(t *testing.T) {
+	cs := connect(t, &fakeAPI{})
+	res := callTool(t, cs, "task_show", map[string]any{"ref": taskID.String()})
+	if res.IsError || !strings.Contains(text(res), `"handover":{`) {
+		t.Errorf("task_show: %s", text(res))
+	}
+}

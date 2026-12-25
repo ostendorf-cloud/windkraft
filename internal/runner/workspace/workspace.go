@@ -906,6 +906,27 @@ func (w *Workspace) Head(ctx context.Context, taskID uuid.UUID) (string, error) 
 	return strings.TrimSpace(out), nil
 }
 
+// RemoteCommit returns the commit of the branch of a task on the remote, as the
+// runner last saw it: the last fetch or push. It returns "" when the clone of
+// the task has no such remote branch.
+func (w *Workspace) RemoteCommit(ctx context.Context, taskID uuid.UUID, branch string) (string, error) {
+	if !wire.ValidTaskBranch(branch) {
+		return "", errors.New("branch name is not valid")
+	}
+	if err := w.upgrade(ctx, taskID); err != nil {
+		return "", err
+	}
+	worktree, err := w.WorktreeDir(taskID)
+	if err != nil {
+		return "", err
+	}
+	remote := "refs/remotes/origin/" + branch
+	if !w.refExists(ctx, worktree, remote) {
+		return "", nil
+	}
+	return w.revParse(ctx, worktree, remote)
+}
+
 // Unpushed reports whether the worktree holds commits that are not on the
 // remote branch of the task, as the last fetch saw it. A branch the remote
 // does not have yet holds such commits when it is ahead of the default branch.

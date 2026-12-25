@@ -38,7 +38,8 @@ func usd(micros int64) float64 { return float64(micros) / 1e6 }
 
 func toMicros(v float64) int64 { return int64(math.Round(v * 1e6)) }
 
-func toSums(s Sums) gen.UsageSums {
+// ToSums converts sums to the form of the API.
+func ToSums(s Sums) gen.UsageSums {
 	return gen.UsageSums{
 		Runs: s.Runs, Requests: s.Requests, CostedRequests: s.CostedRequests,
 		InputTokens: s.InputTokens, OutputTokens: s.OutputTokens,
@@ -170,7 +171,7 @@ func (h *Handlers) GetUsage(ctx context.Context, req gen.GetUsageRequestObject) 
 	}
 	out := gen.UsageReport{
 		From: openapi_types.Date{Time: first}, To: openapi_types.Date{Time: last},
-		Approximate: true, Rows: make([]gen.UsageReportRow, 0, len(rep.Rows)), Totals: toSums(rep.Totals),
+		Approximate: true, Rows: make([]gen.UsageReportRow, 0, len(rep.Rows)), Totals: ToSums(rep.Totals),
 		MergedPullRequests: rep.Merged,
 	}
 	if group != GroupNone {
@@ -217,7 +218,7 @@ func (h *Handlers) GetUsageSeries(ctx context.Context, req gen.GetUsageSeriesReq
 	}
 	out := gen.UsageSeries{
 		From: ser.From, To: ser.To, Bucket: gen.UsageSeriesBucket(bucket),
-		Points: make([]gen.UsageSeriesPoint, 0, len(ser.Points)), Totals: toSums(ser.Totals),
+		Points: make([]gen.UsageSeriesPoint, 0, len(ser.Points)), Totals: ToSums(ser.Totals),
 		MergedPullRequests: ser.Merged,
 	}
 	if group != GroupNone {
@@ -225,7 +226,7 @@ func (h *Handlers) GetUsageSeries(ctx context.Context, req gen.GetUsageSeriesReq
 		out.GroupBy = &g
 	}
 	for _, p := range ser.Points {
-		sums := toSums(p.Sums)
+		sums := ToSums(p.Sums)
 		pt := gen.UsageSeriesPoint{
 			Start: p.Start, Runs: sums.Runs, Requests: sums.Requests, CostedRequests: sums.CostedRequests,
 			InputTokens: sums.InputTokens, OutputTokens: sums.OutputTokens, CacheReadTokens: sums.CacheReadTokens,
@@ -252,9 +253,9 @@ func (h *Handlers) GetTaskUsage(ctx context.Context, req gen.GetTaskUsageRequest
 	if err != nil {
 		return nil, err
 	}
-	out := gen.TaskUsage{Total: toSums(u.Total), Steps: make([]gen.StepUsage, 0, len(u.Steps))}
+	out := gen.TaskUsage{Total: ToSums(u.Total), Steps: make([]gen.StepUsage, 0, len(u.Steps))}
 	for _, st := range u.Steps {
-		out.Steps = append(out.Steps, gen.StepUsage{StepKey: st.StepKey, StepName: st.StepName, LiveRuns: st.LiveRuns, Sums: toSums(st.Sums)})
+		out.Steps = append(out.Steps, gen.StepUsage{StepKey: st.StepKey, StepName: st.StepName, LiveRuns: st.LiveRuns, Sums: ToSums(st.Sums)})
 	}
 	return gen.GetTaskUsage200JSONResponse(out), nil
 }

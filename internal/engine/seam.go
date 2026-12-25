@@ -219,6 +219,9 @@ type RunFinished struct {
 	// Lease is the lease of the start frame. A lower number than the lease of
 	// the task is stale.
 	Lease int64
+	// PushedCommit is the commit of the task branch on the remote, nil when the
+	// runner did not say.
+	PushedCommit *string
 }
 
 // Refusal is what a runner says about a run it will not start.

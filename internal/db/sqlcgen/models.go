@@ -991,6 +991,7 @@ type Task struct {
 	PersonReason       *string
 	NoReactionSince    *time.Time
 	AttentionLevel     *string
+	PushedCommit       *string
 }
 
 type TaskDependency struct {

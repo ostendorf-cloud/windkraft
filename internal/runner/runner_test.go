@@ -978,6 +978,9 @@ func TestRestartWithAValidResultReportsItAndPushesTheBranch(t *testing.T) {
 	if got := g.git(g.remote, "log", "--format=%s", "-1", "windkraft/11"); strings.TrimSpace(got) != "feat: before the restart" {
 		t.Fatalf("branch not pushed: %q", got)
 	}
+	if tip := strings.TrimSpace(g.git(g.remote, "rev-parse", "windkraft/11")); fin.PushedCommit == nil || *fin.PushedCommit != tip {
+		t.Errorf("pushed_commit = %v, want %s", fin.PushedCommit, tip)
+	}
 	// The runner asked the server before it pushed.
 	if got := g.srv.confirmsOf(taskID); len(got) != 1 || got[0].Lease != 3 || got[0].Effect != wire.EffectPush {
 		t.Errorf("confirm frames = %+v", got)
@@ -1509,5 +1512,50 @@ func TestARecordingThatComesBackIsSentWhole(t *testing.T) {
 	fin := g.srv.waitFinished(start.RunID, 2)
 	if got := g.srv.output(start.RunID); got != whole || fin.OutputSize != first.OutputSize {
 		t.Errorf("received %d bytes, output size %d, want %d", len(got), fin.OutputSize, first.OutputSize)
+	}
+}
+
+// The finished frame names the commit of the task branch on the remote.
+func TestFinishedCarriesThePushedCommit(t *testing.T) {
+	t.Parallel()
+	g := newRig(t)
+	wantTip := func(name string, fin wire.Finished, branch string) {
+		t.Helper()
+		tip := strings.TrimSpace(g.git(g.remote, "rev-parse", "refs/heads/"+branch))
+		if fin.PushedCommit == nil || *fin.PushedCommit != tip {
+			t.Errorf("%s: pushed_commit = %v, want %s", name, fin.PushedCommit, tip)
+		}
+	}
+	first, fin := runOne(t, g, "mode=ok\n")
+	wantTip("after a push", fin, first.Branch)
+
+	next := func(brief string, change func(*wire.Start)) wire.Finished {
+		t.Helper()
+		start := newStart(brief, func(s *wire.Start) { s.TaskID = first.TaskID }, change)
+		g.srv.send(start)
+		return g.srv.waitFinished(start.RunID, 1)
+	}
+	wantTip("a step without push", next("mode=ok_no_commit\n", func(s *wire.Start) { s.Push = false }), first.Branch)
+
+	// The agent pushed by itself and then left no result.
+	worktree, err := g.ws.WorktreeDir(first.TaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.git(worktree, "commit", "--quiet", "--allow-empty", "-m", "feat: pushed by the agent")
+	g.git(worktree, "push", "--quiet", "origin", "HEAD")
+	failed := next("mode=noresult\n", func(*wire.Start) {})
+	if failed.Result != nil {
+		t.Fatalf("got %+v, want a failed run", failed)
+	}
+	wantTip("a failed run", failed, first.Branch)
+}
+
+func TestFinishedLeavesOutTheCommitOfABranchThatIsNotOnTheRemote(t *testing.T) {
+	t.Parallel()
+	g := newRig(t)
+	_, fin := runOne(t, g, "mode=ok_no_commit\n")
+	if fin.PushedCommit != nil {
+		t.Errorf("pushed_commit = %s, want none", *fin.PushedCommit)
 	}
 }

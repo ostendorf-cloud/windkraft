@@ -367,6 +367,7 @@ INSERT INTO task_step_counters (task_id, step_key, visits, failures) VALUES
 (pg_temp.u(312), 'implement', 2, 1),
 (pg_temp.u(321), 'research', 1, 0), (pg_temp.u(321), 'plan', 1, 0), (pg_temp.u(321), 'implement', 2, 0), (pg_temp.u(321), 'review', 1, 0), (pg_temp.u(321), 'ci', 2, 1),
 (pg_temp.u(306), 'implement', 1, 0),
+(pg_temp.u(310), 'implement', 1, 0),
 (pg_temp.u(343), 'research', 1, 0), (pg_temp.u(343), 'concept', 1, 0);
 
 -- Sources of incoming issues and their items ------------------------------------------------------
@@ -384,6 +385,7 @@ INSERT INTO incoming_items (id, source_id, kind, external_id, number_label, url,
 
 INSERT INTO sessions (id, task_id, step_key, step_name, runner_id, account, agent_type, model, ended, agent_session_id, created_at) VALUES
 (pg_temp.u(536), pg_temp.u(343), 'concept', 'Concept', pg_temp.u(401), 'team-anthropic', 'claude', 'opus', true, 'demo-agent-session-536', pg_temp.ago(62)),
+(pg_temp.u(537), pg_temp.u(310), 'implement', 'Implement', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', true, 'demo-agent-session-537', pg_temp.ago(48)),
 (pg_temp.u(501), pg_temp.u(306), 'implement', 'Implement', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', false, 'demo-agent-session-501', pg_temp.ago(20)),
 (pg_temp.u(502), pg_temp.u(307), 'research', 'Research', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', false, NULL, pg_temp.ago(1)),
 (pg_temp.u(503), pg_temp.u(321), 'research', 'Research', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', true, 'demo-agent-session-503', pg_temp.ago(60*24*9)),
@@ -407,6 +409,8 @@ INSERT INTO runs (id, session_id, attempt, state, outcome, failure, failure_deta
   usage_requests, usage_costed_requests, usage_input_tokens, usage_output_tokens, usage_cache_read_tokens, usage_cache_creation_tokens, usage_cost_micros, usage_models, account, family, skills_repository_url, skills_commit) VALUES
 -- the concept that waits for its approval
 (pg_temp.u(636), pg_temp.u(536), 1, 'succeeded', 'written', NULL, NULL, 0, pg_temp.ago(62), pg_temp.ago(50), pg_temp.ago(62), pg_temp.ago(50), 18, 18, 72000, 12000, 530000, 41000, 1900000, '{claude-opus-5-5}', 'team-anthropic', 'anthropic', NULL, NULL),
+-- the change that waits for CI
+(pg_temp.u(637), pg_temp.u(537), 1, 'succeeded', 'implemented', NULL, NULL, 0, pg_temp.ago(47), pg_temp.ago(18), pg_temp.ago(48), pg_temp.ago(18), 24, 24, 96000, 18000, 900000, 60000, 1200000, '{claude-sonnet-5-5}', 'team-anthropic', 'anthropic', NULL, NULL),
 -- running and starting
 (pg_temp.u(601), pg_temp.u(501), 1, 'running', NULL, NULL, NULL, NULL, pg_temp.ago(19), NULL, pg_temp.ago(20), NULL, 14, 14, 52000, 9100, 410000, 31000, 640000, '{claude-sonnet-5-5}', 'team-anthropic', 'anthropic', NULL, NULL),
 (pg_temp.u(602), pg_temp.u(502), 1, 'starting', NULL, NULL, NULL, NULL, NULL, NULL, pg_temp.ago(1), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'team-anthropic', 'anthropic', NULL, NULL),
@@ -876,3 +880,7 @@ UPDATE tasks SET cancel_reason = 'not_wanted' WHERE id = pg_temp.u(323);
 INSERT INTO tasks (id, project_id, title, description, priority, state, entry_step_key, created_by, cancel_reason, state_changed_at, created_at, updated_at) VALUES
 (pg_temp.u(345), pg_temp.u(201), 'Name the generated files in the review skill again', 'Another task covers it.', 'low', 'canceled', 'triage', 'agent', 'duplicate', pg_temp.ago(60*24*4), pg_temp.ago(60*24*4 + 30), pg_temp.ago(60*24*4)),
 (pg_temp.u(344), pg_temp.u(201), 'Log every request body', 'Canceled without a reason.', 'low', 'canceled', 'triage', 'agent', NULL, pg_temp.ago(60*24*3), pg_temp.ago(60*24*3 + 30), pg_temp.ago(60*24*3));
+
+-- The handover record: a finished and an active task whose branch a run pushed.
+UPDATE tasks SET branch_pushed = true, lease = 1, pushed_commit = encode(substring(pg_temp.hash('demo commit ' || number) FROM 1 FOR 20), 'hex')
+WHERE id IN (pg_temp.u(310), pg_temp.u(321));

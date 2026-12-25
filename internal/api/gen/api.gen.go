@@ -6892,6 +6892,9 @@ type RunnerFinished struct {
 	// Pushed The branch of the task is on the remote after the run. Absent counts as pushed, so the server never changes a name it cannot be sure about.
 	Pushed *bool `json:"pushed,omitempty"`
 
+	// PushedCommit The commit of the task branch on the remote, as the runner saw it when the run ended. Absent when the branch is not on the remote or the runner could not read it. An older runner does not send it, an older server ignores it.
+	PushedCommit *string `json:"pushed_commit,omitempty"`
+
 	// Result The raw content of the result file.
 	Result *string            `json:"result"`
 	RunId  openapi_types.UUID `json:"run_id"`
@@ -8015,6 +8018,10 @@ type Task struct {
 	// EntryStepKey Where the task enters the workflow. `null` is the first step.
 	EntryStepKey *StepKey `json:"entry_step_key"`
 
+	// Handover Who is responsible for the task and where it stands. Every field is
+	// present, and `null` when there is nothing to say.
+	Handover TaskHandover `json:"handover"`
+
 	// Hold The open hold of a task that waits on purpose, or `null`.
 	Hold *TaskHold          `json:"hold"`
 	Id   openapi_types.UUID `json:"id"`
@@ -8264,6 +8271,74 @@ type TaskDependency struct {
 
 // TaskDependencyIds defines model for TaskDependencyIds.
 type TaskDependencyIds = []openapi_types.UUID
+
+// TaskHandover Who is responsible for the task and where it stands. Every field is
+// present, and `null` when there is nothing to say.
+type TaskHandover struct {
+	// DeploymentUrl The deployment of the task. Nothing sets it yet.
+	DeploymentUrl *string `json:"deployment_url"`
+
+	// LastStep The step of the succeeded run of the task that ended last. Failed,
+	// stopped and lost runs finished no step, opinion runs do not count,
+	// and check and person steps have no runs.
+	LastStep *TaskHandoverStep `json:"last_step"`
+
+	// Lease The number of the current responsibility for the task. It grows when the task moves to another runner.
+	Lease *int64 `json:"lease"`
+
+	// PullRequestUrl The same as `pull_request_url` of the task.
+	PullRequestUrl *string `json:"pull_request_url"`
+
+	// PushedCommit The commit of the task branch on the remote, as the runner last saw
+	// it when a run ended. `null` while `branch_pushed` is `false`, and
+	// for runs of older runners. The merge check may rebase and push the
+	// branch afterwards: the value then stays at the commit of the last
+	// run until another run ends.
+	//
+	//
+	// Example: 3f2a9c1d8e7b6a5f4c3d2e1f0a9b8c7d6e5f4a3b
+	PushedCommit *string `json:"pushed_commit"`
+
+	// ReleaseUrl The release that holds the task. Nothing sets it yet.
+	ReleaseUrl *string `json:"release_url"`
+
+	// Rules What the run of `last_step` took its rules from. `null` without such a run.
+	Rules *TaskHandoverRules `json:"rules"`
+
+	// RunnerId The responsible runner, `runner_id` of the task. Its name is `runner_name` of the task.
+	RunnerId *openapi_types.UUID `json:"runner_id"`
+
+	// Usage The total of `GET /tasks/{task_id}/usage`, opinion rounds included. `null` while no run ended.
+	Usage *UsageSums `json:"usage"`
+}
+
+// TaskHandoverRules The rules a run took, as `Run` names them.
+type TaskHandoverRules struct {
+	// Release The version of the server that wrote the brief.
+	//
+	// Example: 0.9.0
+	Release *string `json:"release"`
+
+	// RulesHash The SHA-256 of the rules and the instruction in the brief.
+	RulesHash  *string             `json:"rules_hash"`
+	WorkflowId *openapi_types.UUID `json:"workflow_id"`
+
+	// WorkflowRevision Example: 3
+	WorkflowRevision *int `json:"workflow_revision"`
+}
+
+// TaskHandoverStep defines model for TaskHandoverStep.
+type TaskHandoverStep struct {
+	FinishedAt time.Time `json:"finished_at"`
+
+	// Key Stable identity of a step inside its workflow. `next`, `done`, `canceled` and `backlog` are reserved.
+	//
+	// Example: review
+	Key StepKey `json:"key"`
+
+	// Name Example: Implement
+	Name string `json:"name"`
+}
 
 // TaskHold defines model for TaskHold.
 type TaskHold struct {

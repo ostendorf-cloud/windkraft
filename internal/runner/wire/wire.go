@@ -494,6 +494,10 @@ type Finished struct {
 	// the default branch. An older runner does not send it, an older server
 	// ignores it, and it is absent when the runner could not compute it.
 	DiffIdentity *string `json:"diff_identity,omitempty"`
+	// PushedCommit is the commit of the task branch on the remote, as the runner
+	// saw it when the run ended. It is left out when the branch is not on the
+	// remote. An older runner does not send it, an older server ignores it.
+	PushedCommit *string `json:"pushed_commit,omitempty"`
 }
 
 // Usage is the usage of one run: the sums and the single requests. It holds
