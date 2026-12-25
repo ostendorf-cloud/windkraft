@@ -428,27 +428,44 @@ test.describe('the settings of the turns', () => {
     await expect(dialog.getByRole('alert')).toContainText('There is no new rule to save.')
   })
 
-  test('rules are not read while the projects did not load', async ({ page, request }) => {
-    await request.post(`${apiOrigin}/__mock/rules`)
-    let fails = true
-    await page.route(/\/v1\/projects\?.*archived=true/, (route) => (fails ? route.abort() : route.fallback()))
-    await page.goto('/en-US/settings')
-    await page.getByRole('button', { name: 'Add several rules' }).click()
-    const dialog = page.getByRole('dialog')
-    const pasted = '## git@github.com:example/shop-api.git\n- Releases wait for a person.'
-    await dialog.getByLabel('Rules', { exact: true }).fill(pasted)
-    const retry = dialog.getByRole('button', { name: 'Try again' })
-    await expect(retry).toBeVisible()
-    await expect(dialog.getByRole('list', { name: 'Lines of the text' })).toHaveCount(0)
-    await expect(dialog.getByText('Unknown project')).toHaveCount(0)
-    await dialog.getByRole('button', { name: 'Save rules' }).click()
-    await expect(dialog.getByText('not loaded yet')).toBeVisible()
+  test.describe('when the projects do not load', () => {
+    // 404 is what the block around allows: the settings ask for things the mock does not have.
+    test.use({ allowStatuses: [404, 500] })
 
-    fails = false
-    await retry.click()
-    await expect(dialog.getByRole('list', { name: 'Lines of the text' }).getByRole('listitem')).toHaveCount(1)
-    await expect(dialog.getByTestId('rules-sum')).toContainText('1 new rule')
-    await expect(dialog.getByLabel('Rules', { exact: true })).toHaveValue(pasted)
+    test('rules are not read while the projects did not load', async ({ page, request }) => {
+      await request.post(`${apiOrigin}/__mock/rules`)
+      let fails = true
+      await page.route(/\/v1\/projects\?.*archived=true/, (route) =>
+        fails
+          ? route.fulfill({
+              status: 500,
+              headers: {
+                'access-control-allow-origin': route.request().headers().origin ?? '*',
+                'access-control-allow-credentials': 'true',
+              },
+            })
+          : route.fallback(),
+      )
+      await page.goto('/en-US/settings')
+      await page.getByRole('button', { name: 'Add several rules' }).click()
+      const dialog = page.getByRole('dialog')
+      const pasted = '## git@github.com:example/shop-api.git\n- Releases wait for a person.'
+      await dialog.getByLabel('Rules', { exact: true }).fill(pasted)
+      const retry = dialog.getByRole('button', { name: 'Try again' })
+      await expect(retry).toBeVisible()
+      await expect(dialog.getByRole('list', { name: 'Lines of the text' })).toHaveCount(0)
+      await expect(dialog.getByText('Unknown project')).toHaveCount(0)
+      await dialog.getByRole('button', { name: 'Save rules' }).click()
+      await expect(dialog.getByText('not loaded yet')).toBeVisible()
+
+      fails = false
+      await retry.click()
+      await expect(dialog.getByRole('list', { name: 'Lines of the text' }).getByRole('listitem')).toHaveCount(
+        1,
+      )
+      await expect(dialog.getByTestId('rules-sum')).toContainText('1 new rule')
+      await expect(dialog.getByLabel('Rules', { exact: true })).toHaveValue(pasted)
+    })
   })
 
   for (const scheme of ['light', 'dark'] as const) {
