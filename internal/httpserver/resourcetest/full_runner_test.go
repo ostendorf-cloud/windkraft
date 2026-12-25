@@ -19,15 +19,14 @@ type fullRunner struct {
 	*schedEnv
 	project gen.Project
 	first   uuid.UUID
-	busy    engine.RunStart
 }
 
-func newFullRunner(t *testing.T, readAccess bool) *fullRunner {
+func newFullRunner(t *testing.T) *fullRunner {
 	t.Helper()
 	e := newSchedEnv(t)
 	f := &fullRunner{schedEnv: e, project: e.project("shop", e.workflow("flow", "build").Id)}
-	f.first = e.runnerWith("first", readAccess, capacity{"claude", "claude-a", 1})
-	_, f.busy = e.running(f.project.Id)
+	f.first = e.runnerWith("first", true, capacity{"claude", "claude-a", 1})
+	e.running(f.project.Id)
 	return f
 }
 
@@ -119,7 +118,7 @@ func TestATaskLeavesAFullRunnerWhenItsWorkIsPushed(t *testing.T) {
 	for name, lastRun := range map[string]string{"after a run that succeeded": "succeeded", "without a run": ""} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			f := newFullRunner(t, true)
+			f := newFullRunner(t)
 			task := f.bound(lastRun)
 			second := f.idle("second", "claude-b")
 
@@ -174,7 +173,7 @@ func TestATaskWithWorkThatMayNotBePushedStaysOnAFullRunner(t *testing.T) {
 	for _, lastRun := range []string{"failed", "lost"} {
 		t.Run(lastRun, func(t *testing.T) {
 			t.Parallel()
-			f := newFullRunner(t, true)
+			f := newFullRunner(t)
 			task := f.bound(lastRun)
 			f.idle("second", "claude-b")
 
@@ -204,7 +203,7 @@ func TestATaskStaysWhenNoOtherRunnerMayTakeIt(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			f := newFullRunner(t, true)
+			f := newFullRunner(t)
 			task := f.bound("succeeded")
 			border(f)
 
@@ -233,7 +232,7 @@ func TestARunnerThatIsAwayOrHeldOffIsNotFull(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			f := newFullRunner(t, true)
+			f := newFullRunner(t)
 			task := f.bound("succeeded")
 			f.idle("second", "claude-b")
 			border(f)
@@ -247,7 +246,7 @@ func TestARunnerThatIsAwayOrHeldOffIsNotFull(t *testing.T) {
 
 func TestASessionStaysWhileAnotherAccountOfItsRunnerIsFree(t *testing.T) {
 	t.Parallel()
-	f := newFullRunner(t, true)
+	f := newFullRunner(t)
 	f.secondAccount(f.first)
 	task := f.bound("succeeded")
 	f.exec("UPDATE sessions SET account = 'claude-a', model = '' WHERE task_id = $1", task)
@@ -260,7 +259,7 @@ func TestASessionStaysWhileAnotherAccountOfItsRunnerIsFree(t *testing.T) {
 
 func TestATaskDoesNotReturnToARunnerThatKeepsItsOldWorkspace(t *testing.T) {
 	t.Parallel()
-	f := newFullRunner(t, true)
+	f := newFullRunner(t)
 	task := f.bound("succeeded")
 	second := f.idle("second", "claude-b")
 	f.exec("INSERT INTO kept_workspaces (task_id, runner_id) VALUES ($1, $2)", task, second)
@@ -275,7 +274,7 @@ func TestATaskDoesNotReturnToARunnerThatKeepsItsOldWorkspace(t *testing.T) {
 
 func TestAMoveOffAFullRunnerThatIsNotSentLeavesTheWorkspace(t *testing.T) {
 	t.Parallel()
-	f := newFullRunner(t, true)
+	f := newFullRunner(t)
 	task := f.bound("succeeded")
 	f.idle("second", "claude-b")
 	f.hub.failStart = engine.ErrRunnerGone
@@ -291,7 +290,7 @@ func TestAMoveOffAFullRunnerThatIsNotSentLeavesTheWorkspace(t *testing.T) {
 // moved is a task that left a full runner, which has not answered its clean-up.
 func moved(t *testing.T) (*fullRunner, uuid.UUID) {
 	t.Helper()
-	f := newFullRunner(t, true)
+	f := newFullRunner(t)
 	task := f.bound("succeeded")
 	f.idle("second", "claude-b")
 	f.tick()
@@ -352,7 +351,7 @@ func TestARunnerThatDidNotAnswerIsAskedAgainWithTheCheck(t *testing.T) {
 
 func TestARunnerThatCannotCheckKeepsTheWorkspace(t *testing.T) {
 	t.Parallel()
-	f := newFullRunner(t, true)
+	f := newFullRunner(t)
 	f.hub.cannotCheck = map[uuid.UUID]bool{f.first: true}
 	task := f.bound("succeeded")
 	second := f.idle("second", "claude-b")
@@ -370,7 +369,7 @@ func TestARunnerThatCannotCheckKeepsTheWorkspace(t *testing.T) {
 
 func TestTheReasonOfAWaitingTaskReachesOpenPages(t *testing.T) {
 	t.Parallel()
-	f := newFullRunner(t, true)
+	f := newFullRunner(t)
 	task := f.bound("failed")
 	stream := f.bus.Subscribe(t.Context())
 	// The event without an ID tells the open pages to read their tasks again.
