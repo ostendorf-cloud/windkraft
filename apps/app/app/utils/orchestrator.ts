@@ -192,9 +192,12 @@ export function changeRows(entry: Entry): ChangeRow[] {
     case 'replaceBudgets':
       return budgetRows(request, before)
     case 'updateProject': {
-      const steps = text(before.removed_person_steps)
       const rows = requestRows(request, before, entry.names)
-      return steps ? [...rows, row('removed_person_steps', null, steps)] : rows
+      for (const field of ['removed_person_steps', 'added_merge_steps']) {
+        const steps = text(before[field])
+        if (steps) rows.push(row(field, null, steps))
+      }
+      return rows
     }
     case 'setProjectPriorityGroup':
       // Both sides always show: `null` is no group.

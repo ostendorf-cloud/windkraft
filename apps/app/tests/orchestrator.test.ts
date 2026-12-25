@@ -137,10 +137,15 @@ describe('changeRows', () => {
 
   it('names the workflows of a switch and the steps of a person that go away', () => {
     const names = { a: 'Default', b: 'Short' }
-    const before = { workflow_id: 'a', removed_person_steps: ['Approve plan', 'Answers'] }
+    const before = {
+      workflow_id: 'a',
+      removed_person_steps: ['Approve plan', 'Answers'],
+      added_merge_steps: ['Merge'],
+    }
     expect(changeRows(entry('updateProject', { workflow_id: 'b' }, before, names))).toEqual([
       { field: 'workflow_id', subject: null, from: 'Default', to: 'Short' },
       { field: 'removed_person_steps', subject: null, from: null, to: 'Approve plan, Answers' },
+      { field: 'added_merge_steps', subject: null, from: null, to: 'Merge' },
     ])
     expect(
       changeRows(

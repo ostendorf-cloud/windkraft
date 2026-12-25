@@ -2854,6 +2854,7 @@
       "workflow_id": "Workflow",
       "priority_group_id": "Prioritätsgruppe",
       "removed_person_steps": "Schritte einer Person, die wegfallen",
+      "added_merge_steps": "Neue Schritte, die ohne eine Person mergen",
       "enabled": "Nimmt Arbeit an",
       "slots": "Slots"
     },

@@ -641,7 +641,11 @@ paths:
         `invalid_state`. A switch to a workflow that lacks a person step of the
         current one is always a proposal, also with `alone`: a step with `human`
         that the new workflow has no step of the same key and kind for, that
-        loses `person_only` or gains `skip_for_user_tasks`.
+        loses `person_only` or gains `skip_without_questions` or
+        `skip_for_user_tasks`, or a `wait_for_merge` step that the new workflow
+        has no step of the same key and action for, or that gains
+        `skip_for_user_tasks`. So is a switch to a workflow with a
+        `merge_pull_request` step when the current one has none.
       security:
         - session: []
         - token: []

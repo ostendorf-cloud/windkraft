@@ -39,11 +39,16 @@ type workflowValue struct {
 	WorkflowID uuid.UUID `json:"workflow_id"`
 }
 
-// workflowBefore also names the steps of a person that the switch takes away.
+// workflowBefore also names what the switch changes about the stops for a
+// person: the steps it takes away and the merge steps it brings.
 type workflowBefore struct {
 	WorkflowID         uuid.UUID `json:"workflow_id"`
 	RemovedPersonSteps []string  `json:"removed_person_steps"`
+	AddedMergeSteps    []string  `json:"added_merge_steps"`
 }
+
+// asks reports whether a person has to decide on the switch.
+func (b workflowBefore) asks() bool { return len(b.RemovedPersonSteps)+len(b.AddedMergeSteps) > 0 }
 
 // groupValue is the priority group of a project, nil without one.
 type groupValue struct {
@@ -58,27 +63,55 @@ type runnerChange struct {
 	Capacity []runners.Slots `json:"capacity,omitempty"`
 }
 
-// removedPersonSteps returns the names of the steps of a person that the steps
-// of the new workflow lack: no step with the same key and kind, one that only a
-// person may decide any more, or one that a task of a person now skips.
+// removedPersonSteps returns the names of the steps that stop for a person and
+// that the steps of the new workflow lack: no step with the same key that stops
+// in the same way, one that only a person may decide any more, one that now
+// ends without questions, or one that a task of a person now skips. A check step
+// that waits for the merge of a person is such a stop too.
 func removedPersonSteps(current, next []gen.Step) []string {
 	out := []string{}
 	for _, s := range current {
-		if s.Human == nil {
+		if s.Human == nil && !does(s, gen.WaitForMerge) {
 			continue
 		}
 		i := slices.IndexFunc(next, func(n gen.Step) bool { return n.Key == s.Key })
-		lacks := i < 0 || next[i].Human == nil || next[i].Human.Kind != s.Human.Kind
-		if !lacks {
-			lacks = isSet(s.Human.PersonOnly) && !isSet(next[i].Human.PersonOnly) ||
-				!isSet(s.SkipForUserTasks) && isSet(next[i].SkipForUserTasks)
-		}
-		if lacks {
+		if i < 0 || weakens(s, next[i]) {
 			out = append(out, s.Name)
 		}
 	}
 	return out
 }
+
+// weakens reports whether the new step stops for a person less than the old one.
+func weakens(old, next gen.Step) bool {
+	if !isSet(old.SkipForUserTasks) && isSet(next.SkipForUserTasks) {
+		return true
+	}
+	if old.Human == nil {
+		return !does(next, gen.WaitForMerge)
+	}
+	return next.Human == nil || next.Human.Kind != old.Human.Kind ||
+		isSet(old.Human.PersonOnly) && !isSet(next.Human.PersonOnly) ||
+		!isSet(old.Human.SkipWithoutQuestions) && isSet(next.Human.SkipWithoutQuestions)
+}
+
+// addedMergeSteps returns the names of the steps that merge without a person,
+// when the current workflow has none: it may leave the merge to a person.
+func addedMergeSteps(current, next []gen.Step) []string {
+	out := []string{}
+	merges := func(s gen.Step) bool { return does(s, gen.MergePullRequest) }
+	if slices.ContainsFunc(current, merges) {
+		return out
+	}
+	for _, s := range next {
+		if merges(s) {
+			out = append(out, s.Name)
+		}
+	}
+	return out
+}
+
+func does(s gen.Step, action gen.CheckAction) bool { return s.Check != nil && s.Check.Action == action }
 
 func isSet(b *bool) bool { return b != nil && *b }
 
@@ -125,7 +158,9 @@ func switchOf(ctx context.Context, q *sqlcgen.Queries, project *uuid.UUID, to uu
 	if err != nil {
 		return workflowBefore{}, err
 	}
-	return workflowBefore{WorkflowID: row.WorkflowID, RemovedPersonSteps: removedPersonSteps(current, next)}, nil
+	return workflowBefore{
+		WorkflowID: row.WorkflowID, RemovedPersonSteps: removedPersonSteps(current, next), AddedMergeSteps: addedMergeSteps(current, next),
+	}, nil
 }
 
 func (g *Gate) planProject(ctx context.Context, tx *engine.Tx, a Action) (plan, error) {
@@ -149,7 +184,7 @@ func (g *Gate) planProject(ctx context.Context, tx *engine.Tx, a Action) (plan, 
 		return plan{}, errSameWorkflow
 	}
 	return plan{
-		key: gen.KeyProjects, before: before, ask: len(before.RemovedPersonSteps) > 0,
+		key: gen.KeyProjects, before: before, ask: before.asks(),
 		perform: func(ctx context.Context, tx *engine.Tx, _ engine.Actor) (performed, error) {
 			out, err := g.updateProject(ctx, tx, *a.ProjectID, body)
 			if err != nil {

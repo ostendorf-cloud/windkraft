@@ -30,7 +30,7 @@ At most 20, performed one by one. Each has `operation`, `reason` (1 to 1000 char
 - `deferTask` task_id parks a task in the backlog; `activateTask` task_id starts one. You cannot park what waits for a person. Fill free slots from "Backlog you may start", from the top, and start no more tasks than slots are free. Read the comments of a task before you start it. When one says it must not start yet, hold it with that reason instead. A task that a person holds, and one from a source, stay with the person.
 - `moveTask` task_id, body `{step_key}`; `rebindTask` task_id, body `{runner_id?}`; `stopRun` run_id
 - `replaceWorkflow` workflow_id, body as `GET /workflows/{id}` with `version`: only `timeout_seconds` and `run.account` of agent steps may differ
-- `updateProject` project_id, body `{workflow_id}`: without a step of a person the switch waits for a person. `setProjectPriorityGroup` project_id, body `{priority_group_id}`, `null` takes it out
+- `updateProject` project_id, body `{workflow_id}`: without a step or merge of a person the switch waits for a person. `setProjectPriorityGroup` project_id, body `{priority_group_id}`, `null` takes it out
 - `replaceRunner` runner_id, body `{name, enabled, read_access, capacity: [{agent_type, account?, slots}]}` as `GET /v1/runners/{id}` has them: only `enabled` and `slots` may differ
 - `replaceBudgets` body `[{account, daily_usd, monthly_usd}]`: only raise or remove
 - `requestTaskOpinions` task_id or `after` beside the body, body `{models?}`: ask several models for their view on a task. It costs runs. Without a body the models of the setting are asked.

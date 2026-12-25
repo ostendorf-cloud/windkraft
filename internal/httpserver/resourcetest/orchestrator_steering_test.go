@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
 // signStep is a step a person answers. Its kind, person_only and
@@ -18,6 +19,7 @@ import (
 type signStep struct {
 	kind              string
 	personOnly, skips bool
+	noQuestionsEnds   bool
 }
 
 // flowOf creates a workflow that starts with the step of the person, when there
@@ -31,6 +33,10 @@ func (e *schedEnv) flowOf(step *signStep) gen.Workflow {
 		if step.kind == "action" {
 			human["instruction"] = "Do it."
 			outcomes = []map[string]any{{"key": "done", "to": "next"}}
+		}
+		if step.kind == "answers" {
+			human["skip_without_questions"] = step.noQuestionsEnds
+			outcomes = []map[string]any{{"key": "answered", "to": "next"}}
 		}
 		if step.personOnly {
 			human["person_only"] = true
@@ -81,6 +87,7 @@ func TestAWorkflowSwitchWithoutAStepOfAPersonIsAProposal(t *testing.T) {
 		{name: "a step more", to: &approval},
 		{name: "becomes person only", from: &approval, to: &signStep{kind: "approval", personOnly: true}},
 		{name: "lacks the step", from: &approval, asks: true},
+		{name: "gains skip_without_questions", from: &signStep{kind: "answers"}, to: &signStep{kind: "answers", noQuestionsEnds: true}, asks: true},
 		{name: "another kind", from: &approval, to: &signStep{kind: "action"}, asks: true},
 		{name: "loses person_only", from: &signStep{kind: "approval", personOnly: true}, to: &approval, asks: true},
 		{name: "gains skip_for_user_tasks", from: &approval, to: &signStep{kind: "approval", skips: true}, asks: true},
@@ -113,6 +120,38 @@ func TestAWorkflowSwitchWithoutAStepOfAPersonIsAProposal(t *testing.T) {
 				t.Errorf("workflow after accepting = %s", got)
 			}
 		})
+	}
+}
+
+func TestASwitchThatLetsWindkraftMergeIsAProposal(t *testing.T) {
+	t.Parallel()
+	e, _, token := actingEnv(t)
+	ids := map[string]uuid.UUID{}
+	for _, w := range decode[gen.WorkflowList](t, e.do(http.MethodGet, "/workflows", nil), http.StatusOK).Items {
+		ids[w.Name] = w.Id
+	}
+	byPerson, byItself := ids[workflow.WaitForMergeWorkflowName], ids[workflow.DefaultWorkflowName]
+	project := e.project("app", byPerson)
+	e.authorityOf(gen.KeyProjects, gen.AuthorityAlone)
+
+	entry := e.switchTo(token, project.Id, byItself)
+	if entry == nil {
+		t.Fatal("the switch was not proposed")
+	}
+	if got := removedSteps(t, *entry); len(got) != 1 || got[0] != "Wait for merge" {
+		t.Errorf("removed = %v", got)
+	}
+	if got, _ := (*entry.Before)["added_merge_steps"].([]any); len(got) != 1 || got[0] != "Merge" {
+		t.Errorf("added = %v", got)
+	}
+	if got := e.getProject(project.Id).WorkflowId; got != byPerson {
+		t.Errorf("switched before a person accepted: %s", got)
+	}
+	decode[gen.OrchestratorLogEntry](t, e.decide(entry.Id, "accept", nil), http.StatusOK)
+
+	// The way back to the merge by a person needs nobody.
+	if e.switchTo(token, project.Id, byPerson) != nil {
+		t.Error("the switch to the merge by a person was proposed")
 	}
 }
 

@@ -291,7 +291,7 @@ func (a *app) projectsUpdate() *cobra.Command {
 			"--runner repeats and replaces the list of runners. --all-runners lets every runner work on the project. --private=false makes the project public. --archive and --unarchive exclude each other. --priority-group puts the project into a group, --no-priority-group takes it out; they exclude each other.\n" +
 			"--require-signoff, --require-signature and --blocked-path change the push rule, and a part you give no flag for stays. --blocked-path repeats and replaces the list, --no-blocked-paths empties it.\n" +
 			"A new workflow applies to every task of the project that has not started. An active one on a step the new workflow lacks moves to needs_attention. A started task keeps its revision. The server refuses to archive a project and to change its repository URL while a task of it is open. The server's message is printed as it comes.\n" +
-			"With the token of the orchestrator only --workflow, or the priority group alone, can be given, each with --log-reason. By default the change waits for a person, and a workflow that takes away a step of a person always does.\n" +
+			"With the token of the orchestrator only --workflow, or the priority group alone, can be given, each with --log-reason. By default the change waits for a person, and a workflow that takes away a step or a merge of a person always does.\n" +
 			"-o json prints the changed project as the API returns it.",
 		Example: "  windkraft projects update shop-api --ask-level owner_decisions\n" +
 			"  windkraft projects update shop-api --runner workstation --runner laptop\n" +

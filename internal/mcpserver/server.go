@@ -509,7 +509,7 @@ func (s *Server) addTools() {
 	add(s, "priority_group_create", "Create a priority group, the last one.", writes, s.priorityGroupCreate)
 	add(s, "priority_group_update", "Rename a priority group or move it to another number. The other groups move up or down.", writes, s.priorityGroupUpdate)
 	add(s, "priority_group_delete", "Delete a priority group. Its projects are then without one and count as in the last group.", destructive, s.priorityGroupDelete)
-	add(s, "project_set_workflow", "Choose the workflow of a project. It applies to every task that has not started: an active one on a step the new workflow lacks moves to needs_attention. With the token of the orchestrator give a log_reason; by default this waits for a person, and a switch that takes away a step of a person always does.", writes, s.projectSetWorkflow)
+	add(s, "project_set_workflow", "Choose the workflow of a project. It applies to every task that has not started: an active one on a step the new workflow lacks moves to needs_attention. With the token of the orchestrator give a log_reason; by default this waits for a person, and a switch that takes away a step or a merge of a person always does.", writes, s.projectSetWorkflow)
 	add(s, "project_set_priority_group", "Put a project into a priority group, or take it out. With the token of the orchestrator give a log_reason; by default this waits for a person.", writes, s.projectSetPriorityGroup)
 
 	add(s, "list_provider_accounts", "List the provider accounts with their limits, tokens used and runners. A runner that is not signed in shows the command to run on its host.", readOnly, s.providersList)

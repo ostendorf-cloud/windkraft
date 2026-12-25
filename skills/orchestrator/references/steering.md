@@ -12,7 +12,7 @@
 ## With the token of the orchestrator
 
 - The authorities `projects` and `runners` ask the user by default. Nothing changed until the user accepts.
-- A workflow switch that takes away a step of a person waits for the user, also with Alone.
+- A workflow switch that takes away a step or a merge of a person waits for the user, also with Alone.
 - Change a priority group in its own command.
 
 ## Check
