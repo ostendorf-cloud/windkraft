@@ -19,11 +19,14 @@ import (
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus/testutil"
+	"github.com/prometheus/common/expfmt"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/auth"
 	"github.com/ostendorf-cloud/windkraft/internal/config"
 	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
+	"github.com/ostendorf-cloud/windkraft/internal/usagereview"
 	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
 )
 
@@ -145,6 +148,23 @@ func TestExternalUsage(t *testing.T) {
 		before[g] = e.usage(query(g, "runs"))
 	}
 	budgetsBefore := decode[[]gen.Budget](t, e.do(http.MethodGet, "/budgets", nil), http.StatusOK)
+	metricsBefore := e.metrics()
+	if !strings.Contains(metricsBefore, "windkraft_run_tokens_total{") {
+		t.Fatalf("no metrics of the runs: %s", metricsBefore)
+	}
+	limitsBefore := e.taskLimits(task)
+	// The range of the review holds every request of the batch below.
+	input := usagereview.NewInput(e.pool, 0)
+	reviewed := func() gen.UsageReviewNumbers {
+		n, err := input.Numbers(t.Context(), midnight.AddDate(0, 0, -2), midnight.AddDate(0, 0, 1))
+		if err != nil {
+			t.Fatalf("Numbers: %v", err)
+		}
+		// Waits that still go on grow with the real clock.
+		n.PersonWait = nil
+		return n
+	}
+	reviewBefore := reviewed()
 
 	first := e.computer()
 	if !strings.HasPrefix(first.Token, "wku_") || first.Reporter.LastReportAt != nil {
@@ -184,9 +204,14 @@ func TestExternalUsage(t *testing.T) {
 		if diff := cmp.Diff(budgetsBefore, decode[[]gen.Budget](t, e.do(http.MethodGet, "/budgets", nil), http.StatusOK)); diff != "" {
 			t.Errorf("budgets (-before +after):\n%s", diff)
 		}
-		var metrics int64
-		if err := e.pool.QueryRow(t.Context(), `SELECT sum(usage_input_tokens) FROM runs`).Scan(&metrics); err != nil || metrics != 100 {
-			t.Errorf("input tokens of the runs: %d %v", metrics, err)
+		if diff := cmp.Diff(metricsBefore, e.metrics()); diff != "" {
+			t.Errorf("metrics (-before +after):\n%s", diff)
+		}
+		if diff := cmp.Diff(limitsBefore, e.taskLimits(task)); diff != "" {
+			t.Errorf("task limits (-before +after):\n%s", diff)
+		}
+		if diff := cmp.Diff(reviewBefore, reviewed()); diff != "" {
+			t.Errorf("input of the usage review (-before +after):\n%s", diff)
 		}
 		over, err := usagestore.New(e.pool).OverBudget(t.Context(), now)
 		if err != nil || len(over) != 0 {
@@ -295,6 +320,32 @@ func TestExternalUsage(t *testing.T) {
 			t.Errorf("list after revoking: %+v", list.Items)
 		}
 	})
+}
+
+// metrics is what a scrape reads of the usage.
+func (e *externalEnv) metrics() string {
+	e.t.Helper()
+	raw, err := testutil.CollectAndFormat(usagestore.NewCollector(e.pool, slog.New(slog.DiscardHandler)), expfmt.TypeTextPlain,
+		"windkraft_run_tokens_total", "windkraft_run_cost_usd_total", "windkraft_run_seconds_total", "windkraft_runs_total",
+		"windkraft_runs_live", "windkraft_account_budget_spent_usd", "windkraft_account_budget_spent_today_usd",
+		"windkraft_tasks_limit_reached", "windkraft_usage_metrics_scrape_error")
+	if err != nil {
+		e.t.Fatalf("collect the metrics: %v", err)
+	}
+	return string(raw)
+}
+
+// taskLimits is what counts against the limits of a task.
+func (e *externalEnv) taskLimits(id uuid.UUID) usagestore.LimitState {
+	e.t.Helper()
+	st, err := usagestore.New(e.pool).TaskLimitState(e.t.Context(), id, usagestore.Limits{})
+	if err != nil {
+		e.t.Fatalf("TaskLimitState: %v", err)
+	}
+	if st.Used.Runs == 0 {
+		e.t.Fatal("the task has no run")
+	}
+	return st
 }
 
 // The token of a computer adds usage and nothing else, and nothing else adds
