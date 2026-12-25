@@ -21,6 +21,17 @@ func UsageGroups() []string {
 	return []string{"project", "account", "model", "task", "step", "provider", "agent_type"}
 }
 
+// UsageSessions says whose usage a report counts: the runs, the sessions
+// outside windkraft, or both, which is the default of the server.
+func UsageSessions() []string { return []string{"all", "runs", "external"} }
+
+func checkUsageSessions(v string) error {
+	if v != "" && !slices.Contains(UsageSessions(), v) {
+		return fmt.Errorf("the sessions %q are not one of %s", v, strings.Join(UsageSessions(), ", "))
+	}
+	return nil
+}
+
 // UsageQuery narrows a usage report. An empty field does not narrow.
 type UsageQuery struct {
 	// From and To are UTC days as YYYY-MM-DD, both inclusive.
@@ -31,6 +42,8 @@ type UsageQuery struct {
 	Project string
 	// Account is the name of a provider account.
 	Account string
+	// Sessions is one of UsageSessions: whose usage counts.
+	Sessions string
 }
 
 // UsageBuckets are the sizes of a bucket of the usage over time.
@@ -48,6 +61,8 @@ type UsageSeriesQuery struct {
 	Project string
 	// Account is the name of a provider account.
 	Account string
+	// Sessions is one of UsageSessions: whose usage counts.
+	Sessions string
 }
 
 // UsageSeries reports the usage of ended runs in buckets of time. The API needs
@@ -79,9 +94,15 @@ func (c *Client) UsageSeries(ctx context.Context, u UsageSeriesQuery, now time.T
 	if u.From == "" {
 		from = to.Add(-24 * time.Hour)
 	}
+	if err := checkUsageSessions(u.Sessions); err != nil {
+		return out, err
+	}
 	q, err := c.usageFilters(ctx, u.By, u.Project, u.Account)
 	if err != nil {
 		return out, err
+	}
+	if u.Sessions != "" {
+		q.Set("sessions", u.Sessions)
 	}
 	q.Set("from", from.UTC().Format(time.RFC3339Nano))
 	q.Set("to", to.UTC().Format(time.RFC3339Nano))
@@ -167,9 +188,15 @@ func (c *Client) Usage(ctx context.Context, u UsageQuery) (gen.UsageReport, erro
 			return out, fmt.Errorf("the day %q is not YYYY-MM-DD", day)
 		}
 	}
+	if err := checkUsageSessions(u.Sessions); err != nil {
+		return out, err
+	}
 	q, err := c.usageFilters(ctx, u.By, u.Project, u.Account)
 	if err != nil {
 		return out, err
+	}
+	if u.Sessions != "" {
+		q.Set("sessions", u.Sessions)
 	}
 	for name, value := range map[string]string{"from": u.From, "to": u.To} {
 		if value != "" {
