@@ -336,7 +336,7 @@ func (f *fakeReports) CheckRepeating(_ context.Context, id uuid.UUID, names []st
 	return nil
 }
 
-func (f *fakeReports) CleanupFinished(_ context.Context, runnerID, taskID uuid.UUID) error {
+func (f *fakeReports) CleanupFinished(_ context.Context, runnerID, taskID uuid.UUID, _ bool) error {
 	f.cleanupFinished <- cleanupCall{runnerID, taskID}
 	return nil
 }

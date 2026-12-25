@@ -97,6 +97,8 @@ type runnerState struct {
 	refusedProjects map[uuid.UUID]bool
 	// notReady says that the host of the runner cannot prepare runs.
 	notReady bool
+	// checksCleanup says that the runner can check a workspace before it removes it.
+	checksCleanup bool
 	// types are the agent types the runner reported.
 	types map[string]bool
 }
@@ -295,6 +297,7 @@ func (t *tick) load(ctx context.Context, q *sqlcgen.Queries) error {
 		if c, ok := connected[r.ID]; ok {
 			rs.connected = true
 			rs.further = c.Accounts
+			rs.checksCleanup = c.ChecksCleanup
 			rs.reportsRepositories, rs.repositories = c.ReportsRepositories, c.Repositories
 			for _, ty := range c.AgentTypes {
 				rs.types[ty] = true
@@ -817,6 +820,8 @@ type option struct {
 	quota int
 	// from is the bound runner a task leaves with this option, nil when it moves from none.
 	from *uuid.UUID
+	// removes says that the runner the task leaves checks its workspace and removes it.
+	removes bool
 }
 
 // placement is what the choice for one task at one step needs.
@@ -1052,7 +1057,8 @@ func (t *tick) best(opts []option) *option {
 // one: the runner has no eligible account for any choice of the step, and
 // among the reasons is that it has no account for the program or another one
 // than the choice names, or one that Reason.movesTask names, such as a
-// limit, a reserve or a spent budget.
+// limit, a reserve or a spent budget. A runner that is only full does not count
+// here: see full.
 func (t *tick) shouldMove(p *placement, bound *runnerState) bool {
 	if bound == nil {
 		return false
@@ -1078,11 +1084,49 @@ func (t *tick) shouldMove(p *placement, bound *runnerState) bool {
 	return moves
 }
 
+// full reports whether the bound runner can take the run but for a free slot: it
+// is connected, takes work, is ready, is not held off and serves the repository,
+// at least one of its accounts may run the step, and none of those has a free
+// slot. An account without slots has none. The caller checks the repository.
+func (t *tick) full(p *placement, r *runnerState) bool {
+	if r.refusedProjects[p.project] {
+		return false
+	}
+	may := false
+	for _, ref := range p.refs {
+		for _, c := range r.capacities {
+			if c.account == "" || c.agentType != ref.agentType || !ref.takes(c.account) || !t.reaches(r, c) || t.reasonFor(p, c) != "" {
+				continue
+			}
+			if c.slots-c.busy > 0 {
+				return false
+			}
+			may = true
+		}
+	}
+	return may
+}
+
+// allPushed reports whether nothing of the task lives only on its runner: it has
+// no started run, or the last one succeeded, and the runner pushes before it
+// reports a valid result.
+func allPushed(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWaitingTasksRow) (bool, error) {
+	state, err := q.LastStartedRunStateOfTask(ctx, &w.ID)
+	if db.IsNoRows(err) {
+		return true, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("last started run of task %d: %w", w.Number, err)
+	}
+	return state == "succeeded", nil
+}
+
 // choose picks where a task at an agent step starts: on its bound runner, or
-// on the allowed runner by the order of bestOption. A waiting task whose bound
-// runner has no eligible account moves to another allowed runner that reads no
-// more than the bound one: the option names the runner it leaves, and startRun
-// moves the task. It returns nil when nothing can take the run now, and notes why.
+// on the allowed runner by the order of bestOption. A waiting task moves to
+// another allowed runner that reads no more than the bound one when the bound
+// one has no eligible account (see shouldMove), and, when all its work is pushed,
+// when the bound one is not ready, lacks the repository or is full. The option
+// names the runner it leaves, and startRun moves the task. It returns nil when nothing can take the run now, and notes why.
 func (t *tick) choose(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWaitingTasksRow, step gen.Step, steps []gen.Step) (*option, error) {
 	p, err := t.newPlacement(ctx, q, w, step, steps)
 	if err != nil || p == nil {
@@ -1112,25 +1156,33 @@ func (t *tick) choose(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWai
 			t.noteWait(w, t.waitReason(p, own))
 			return nil, nil
 		}
-		if bound.notReady || len(own) == 0 {
-			// The task leaves only when nothing of it can be lost: the runner
-			// pushes before it reports a valid result.
-			state, err := q.LastStartedRunStateOfTask(ctx, &w.ID)
-			if !db.IsNoRows(err) {
-				if err != nil {
-					return nil, fmt.Errorf("last started run of task %d: %w", w.Number, err)
-				}
-				if state != "succeeded" {
-					t.noteWait(w, t.waitReason(p, own))
-					return nil, nil
-				}
-			}
-		} else if !t.shouldMove(p, bound) {
+		unusable := bound.notReady || len(own) == 0
+		full := !unusable && !t.shouldMove(p, bound)
+		if full && !t.full(p, bound) {
 			t.noteWait(w, t.waitReason(p, own))
 			return nil, nil
 		}
+		if unusable || full {
+			// The task leaves only when nothing of it can be lost.
+			pushed, err := allPushed(ctx, q, w)
+			if err != nil {
+				return nil, err
+			}
+			if !pushed {
+				t.noteWait(w, t.waitReason(p, own))
+				return nil, nil
+			}
+		}
+		// A full runner that keeps an older workspace of the task is no target: the
+		// branch may have been rebased since, and the run there would fail.
+		var keepers []uuid.UUID
+		if full {
+			if keepers, err = q.ListRunnersKeepingTask(ctx, w.ID); err != nil {
+				return nil, fmt.Errorf("list the runners that keep task %d: %w", w.Number, err)
+			}
+		}
 		others, err := t.candidates(ctx, q, w.ProjectID, func(r *runnerState) bool {
-			return r.id != bound.id && (!r.readAccess || bound.readAccess)
+			return r.id != bound.id && (!r.readAccess || bound.readAccess) && !slices.Contains(keepers, r.id)
 		})
 		if err != nil {
 			return nil, err
@@ -1142,6 +1194,7 @@ func (t *tick) choose(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWai
 			return nil, nil
 		}
 		opt.from = &bound.id
+		opt.removes = full && bound.checksCleanup
 		return opt, nil
 	}
 	cands, err := t.candidates(ctx, q, w.ProjectID, nil)
@@ -1229,7 +1282,7 @@ func (t *tick) place(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWait
 			return err
 		}
 		opt.c.busy++
-		if err := t.s.startRun(ctx, w.ID, opt.from, opt.r.id, step, t.startChoiceOf(opt), t.settings); err != nil {
+		if err := t.s.startRun(ctx, w.ID, departure{from: opt.from, checked: opt.removes}, opt.r.id, step, t.startChoiceOf(opt), t.settings); err != nil {
 			opt.c.busy--
 			return fmt.Errorf("start run of task %d: %w", w.Number, err)
 		}

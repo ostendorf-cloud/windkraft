@@ -669,7 +669,7 @@ func (r *Runner) buildHello(ctx context.Context) wire.Hello {
 		Type: wire.TypeHello, Protocol: wire.Protocol, Version: clip(r.o.Version, 40),
 		AgentTypes: types, Problems: problems,
 		Runs: []wire.RunReport{}, Checks: []uuid.UUID{}, Workspaces: []uuid.UUID{},
-		ReadyCheck: true, Features: []string{wire.FeatureAccounts, wire.FeatureRepositories},
+		ReadyCheck: true, Features: []string{wire.FeatureAccounts, wire.FeatureRepositories, wire.FeatureCheckedCleanup},
 		AllowedRepositories: r.o.Policy.Repositories,
 	}
 	// Without a box for tests there is nothing to say.
@@ -894,6 +894,22 @@ func (r *Runner) cleanup(f *wire.Cleanup, mine []*run) {
 			r.log.Error("a run of the task did not end, the task directory stays", "task_id", f.TaskID, "run_id", run.id)
 			return
 		case <-r.workCtx.Done():
+			return
+		}
+	}
+	if f.KeepUnpushed {
+		kept, err := r.o.Workspace.HoldsUnpushed(r.workCtx, f.TaskID, f.Branch)
+		if r.workCtx.Err() != nil {
+			return // The server asks again after the next hello.
+		}
+		if kept {
+			if err != nil {
+				msg, _ := r.secretSet(r.workCtx, "").Redact(err.Error())
+				r.log.Warn("the workspace cannot be checked and stays", "task_id", f.TaskID, "error", msg)
+			} else {
+				r.log.Info("the workspace holds work that is not pushed and stays", "task_id", f.TaskID)
+			}
+			r.emit(wire.CleanupFinished{Type: wire.TypeCleanupFinished, TaskID: f.TaskID, Kept: true}, uuid.Nil)
 			return
 		}
 	}

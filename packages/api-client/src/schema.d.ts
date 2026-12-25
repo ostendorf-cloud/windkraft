@@ -5313,6 +5313,10 @@ export interface components {
             attention_level: (string & components["schemas"]["NotificationLevel"]) | null;
             /** @description Whether the task waits only for runners that are paused or outside their hours. It goes on when one of them is enabled again or its hours begin. */
             waits_for_paused_runner: boolean;
+            /** @description Why the last pass of the scheduler found no run for the task, with the values of the table "What is recorded" in the scheduler documentation, such as `no_slot`. Set only while the task is `active` and `waiting` and a reason is recorded. */
+            waiting_reason?: string | null;
+            /** @description Whether the task waits with `no_slot` for the runner it is bound to and does not move to another one, because its last started run did not succeed. */
+            waits_with_unpushed_work: boolean;
             /** @description Why the runner did not start the last run, while the task stays with it because it gives its agents no read access. Set only while the task is `active` and `waiting`, the runner takes work and no run of the task ever started. Such a task can be moved with `rebind`. */
             kept_on_runner_reason?: string | null;
             /** @description The description cannot change, because the task stands on a step only a person approves. */
@@ -8543,7 +8547,7 @@ export interface components {
             /**
              * @description What the runner can do beyond the protocol version. `accounts`: it can use further accounts of one
              *     program, each with a login directory of its own. `repositories`: it reports its list of repositories
-             *     in `allowed_repositories`.
+             *     in `allowed_repositories`. `checked_cleanup`: it understands `keep_unpushed` of `RunnerCleanup`.
              */
             features?: string[];
             /**
@@ -9010,6 +9014,8 @@ export interface components {
             task_number: number;
             /** @description The branch of the task. It is deleted with the workspace. */
             branch: string;
+            /** @description The runner removes the workspace only when it holds no uncommitted or untracked file and every commit is on the remote. Otherwise it keeps it and answers with `kept`. Sent only to a runner with the feature `checked_cleanup`. */
+            keep_unpushed?: boolean;
         };
         /** @description The further accounts the runner has, so it can report their sign-in state and limits. */
         RunnerAccounts: {
@@ -9025,6 +9031,8 @@ export interface components {
             type: "cleanup_finished";
             /** Format: uuid */
             task_id: string;
+            /** @description After a `cleanup` with `keep_unpushed`: the runner keeps the workspace. */
+            kept?: boolean;
         };
     };
     responses: {

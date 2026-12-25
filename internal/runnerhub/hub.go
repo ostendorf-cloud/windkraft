@@ -222,7 +222,7 @@ func (h *Hub) Connected() []engine.ConnectedRunner {
 			continue
 		}
 		out = append(out, engine.ConnectedRunner{
-			ID: id, AgentTypes: append([]string(nil), c.agentTypes...), Accounts: c.accounts,
+			ID: id, AgentTypes: append([]string(nil), c.agentTypes...), Accounts: c.accounts, ChecksCleanup: c.checksCleanup,
 			ReportsRepositories: c.reportsRepositories, Repositories: slices.Clone(c.repositories),
 		})
 	}
@@ -352,33 +352,61 @@ func (h *Hub) CancelCheck(_ context.Context, runnerID, checkID uuid.UUID) error 
 // confirmed it. The engine has it left out while the task is open and the runner
 // has it bound or keeps its workspace.
 func (h *Hub) Cleanup(_ context.Context, runnerID, taskID uuid.UUID, taskNumber int64, branch string) error {
-	ref := cleanupRef{number: taskNumber, branch: branch}
+	return h.cleanup(runnerID, taskID, cleanupRef{number: taskNumber, branch: branch})
+}
+
+// CleanupIfPushed is Cleanup for a workspace the runner removes only when it
+// holds no work the remote lacks. A runner that cannot check gets no frame.
+func (h *Hub) CleanupIfPushed(_ context.Context, runnerID, taskID uuid.UUID, taskNumber int64, branch string) error {
+	return h.cleanup(runnerID, taskID, cleanupRef{number: taskNumber, branch: branch, keepUnpushed: true})
+}
+
+func (h *Hub) cleanup(runnerID, taskID uuid.UUID, ref cleanupRef) error {
 	h.mu.Lock()
 	if h.cleanups[runnerID] == nil {
 		h.cleanups[runnerID] = map[uuid.UUID]cleanupRef{}
 	}
 	h.cleanups[runnerID][taskID] = ref
 	h.mu.Unlock()
-	if err := h.sendJSON(runnerID, ref.frame(taskID)); err != nil && !errors.Is(err, engine.ErrRunnerGone) {
+	c := h.conn(runnerID)
+	if c == nil {
+		return nil
+	}
+	if err := c.sendCleanup(taskID, ref); err != nil && !errors.Is(err, engine.ErrRunnerGone) {
 		return err
 	}
 	return nil
 }
 
+// sendCleanup sends a clean-up. A runner that cannot check a workspace would
+// remove it whatever it holds, so it gets no clean-up that asks for the check.
+func (c *conn) sendCleanup(taskID uuid.UUID, ref cleanupRef) error {
+	if ref.keepUnpushed && !c.checksCleanup {
+		return nil
+	}
+	return c.sendJSON(ref.frame(taskID))
+}
+
 // cleanupRef is a clean-up the hub keeps until the runner confirmed it. It
 // sends it again after every reconnect on which the engine does not skip it.
 type cleanupRef struct {
-	number int64
-	branch string
+	number       int64
+	branch       string
+	keepUnpushed bool
 }
 
 func (c cleanupRef) frame(taskID uuid.UUID) wire.Cleanup {
-	return wire.Cleanup{Type: wire.TypeCleanup, TaskID: taskID, TaskNumber: c.number, Branch: c.branch}
+	return wire.Cleanup{Type: wire.TypeCleanup, TaskID: taskID, TaskNumber: c.number, Branch: c.branch, KeepUnpushed: c.keepUnpushed}
 }
 
-func (h *Hub) cleanupDone(runnerID, taskID uuid.UUID) {
+func (h *Hub) cleanupDone(runnerID, taskID uuid.UUID, kept bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	// A runner that kept the workspace answered the check. A clean-up without one,
+	// asked for meanwhile, is still open.
+	if kept && !h.cleanups[runnerID][taskID].keepUnpushed {
+		return
+	}
 	delete(h.cleanups[runnerID], taskID)
 	if len(h.cleanups[runnerID]) == 0 {
 		delete(h.cleanups, runnerID)

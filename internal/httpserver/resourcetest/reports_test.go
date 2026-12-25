@@ -704,10 +704,10 @@ func TestCleanupFinishedAndRunStarted(t *testing.T) {
 	if err := e.pool.QueryRow(t.Context(), "SELECT state, started_at FROM runs WHERE id = $1", start.RunID).Scan(&state, &started); err != nil || state != "running" || started == nil {
 		t.Errorf("run = %s %v, %v", state, started, err)
 	}
-	if err := e.svc.Reports().CleanupFinished(t.Context(), runner, task.Id); err != nil {
+	if err := e.svc.Reports().CleanupFinished(t.Context(), runner, task.Id, false); err != nil {
 		t.Errorf("CleanupFinished: %v", err)
 	}
-	if err := e.svc.Reports().CleanupFinished(t.Context(), uuid.New(), uuid.New()); err != nil {
+	if err := e.svc.Reports().CleanupFinished(t.Context(), uuid.New(), uuid.New(), false); err != nil {
 		t.Errorf("CleanupFinished of an unknown task: %v", err)
 	}
 	e.svc.Reports().RunnerDisconnected(t.Context(), runner)

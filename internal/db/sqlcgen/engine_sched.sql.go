@@ -222,6 +222,21 @@ func (q *Queries) FinishCheck(ctx context.Context, arg FinishCheckParams) (int64
 	return result.RowsAffected(), nil
 }
 
+const forgetCheckedWorkspace = `-- name: ForgetCheckedWorkspace :exec
+DELETE FROM kept_workspaces WHERE task_id = $1 AND runner_id = $2 AND check_pushed
+`
+
+type ForgetCheckedWorkspaceParams struct {
+	TaskID   uuid.UUID
+	RunnerID uuid.UUID
+}
+
+// The runner removed the workspace it was to check.
+func (q *Queries) ForgetCheckedWorkspace(ctx context.Context, arg ForgetCheckedWorkspaceParams) error {
+	_, err := q.db.Exec(ctx, forgetCheckedWorkspace, arg.TaskID, arg.RunnerID)
+	return err
+}
+
 const forgetKeptWorkspace = `-- name: ForgetKeptWorkspace :exec
 DELETE FROM kept_workspaces WHERE task_id = $1 AND runner_id = $2
 `
@@ -640,24 +655,48 @@ func (q *Queries) IsRunnerProjectRefused(ctx context.Context, arg IsRunnerProjec
 	return exists, err
 }
 
+const keepCheckedWorkspace = `-- name: KeepCheckedWorkspace :one
+WITH kept AS (
+    UPDATE kept_workspaces SET check_pushed = false, updated_at = now()
+    WHERE task_id = $1 AND runner_id = $2 AND check_pushed
+    RETURNING runner_id
+)
+SELECT r.name FROM kept JOIN runners r ON r.id = kept.runner_id
+`
+
+type KeepCheckedWorkspaceParams struct {
+	TaskID   uuid.UUID
+	RunnerID uuid.UUID
+}
+
+// The runner keeps the workspace it was to check, and returns its name. No row
+// when nothing was to check.
+func (q *Queries) KeepCheckedWorkspace(ctx context.Context, arg KeepCheckedWorkspaceParams) (string, error) {
+	row := q.db.QueryRow(ctx, keepCheckedWorkspace, arg.TaskID, arg.RunnerID)
+	var name string
+	err := row.Scan(&name)
+	return name, err
+}
+
 const keepWorkspace = `-- name: KeepWorkspace :one
 WITH kept AS (
-    INSERT INTO kept_workspaces (task_id, runner_id)
-    VALUES ($1, $2)
-    ON CONFLICT (task_id, runner_id) DO UPDATE SET updated_at = now()
+    INSERT INTO kept_workspaces (task_id, runner_id, check_pushed)
+    VALUES ($1, $2, $3)
+    ON CONFLICT (task_id, runner_id) DO UPDATE SET check_pushed = EXCLUDED.check_pushed, updated_at = now()
     RETURNING runner_id
 )
 SELECT r.name FROM kept JOIN runners r ON r.id = kept.runner_id
 `
 
 type KeepWorkspaceParams struct {
-	TaskID   uuid.UUID
-	RunnerID uuid.UUID
+	TaskID      uuid.UUID
+	RunnerID    uuid.UUID
+	CheckPushed bool
 }
 
 // Remembers that the runner keeps the workspace of the task, and returns its name.
 func (q *Queries) KeepWorkspace(ctx context.Context, arg KeepWorkspaceParams) (string, error) {
-	row := q.db.QueryRow(ctx, keepWorkspace, arg.TaskID, arg.RunnerID)
+	row := q.db.QueryRow(ctx, keepWorkspace, arg.TaskID, arg.RunnerID, arg.CheckPushed)
 	var name string
 	err := row.Scan(&name)
 	return name, err
@@ -1323,6 +1362,31 @@ func (q *Queries) ListRunnersForScheduling(ctx context.Context) ([]ListRunnersFo
 	return items, nil
 }
 
+const listRunnersKeepingTask = `-- name: ListRunnersKeepingTask :many
+SELECT runner_id FROM kept_workspaces WHERE task_id = $1
+`
+
+// The runners that keep a workspace of the task.
+func (q *Queries) ListRunnersKeepingTask(ctx context.Context, taskID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listRunnersKeepingTask, taskID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var runner_id uuid.UUID
+		if err := rows.Scan(&runner_id); err != nil {
+			return nil, err
+		}
+		items = append(items, runner_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRunnersWithHours = `-- name: ListRunnersWithHours :many
 SELECT id, hours, outside_hours_until FROM runners WHERE hours IS NOT NULL AND deleted_at IS NULL
 `
@@ -1418,8 +1482,10 @@ func (q *Queries) ListTasksOnMissingSteps(ctx context.Context, pageSize int32) (
 
 const listTasksWithWorkspaceOnRunner = `-- name: ListTasksWithWorkspaceOnRunner :many
 SELECT t.id, t.number, t.branch, t.state, t.runner_id,
-       EXISTS (SELECT 1 FROM kept_workspaces k WHERE k.task_id = t.id AND k.runner_id = $1)::boolean AS kept
+       (k.task_id IS NOT NULL)::boolean AS kept,
+       coalesce(k.check_pushed, false)::boolean AS check_pushed
 FROM tasks t
+LEFT JOIN kept_workspaces k ON k.task_id = t.id AND k.runner_id = $1
 WHERE t.id = ANY($2::uuid[])
 `
 
@@ -1429,15 +1495,17 @@ type ListTasksWithWorkspaceOnRunnerParams struct {
 }
 
 type ListTasksWithWorkspaceOnRunnerRow struct {
-	ID       uuid.UUID
-	Number   int64
-	Branch   string
-	State    string
-	RunnerID *uuid.UUID
-	Kept     bool
+	ID          uuid.UUID
+	Number      int64
+	Branch      string
+	State       string
+	RunnerID    *uuid.UUID
+	Kept        bool
+	CheckPushed bool
 }
 
 // kept is true when the runner keeps the workspace of a task that moved away from it.
+// check_pushed is true when the runner is to check such a workspace and remove it.
 func (q *Queries) ListTasksWithWorkspaceOnRunner(ctx context.Context, arg ListTasksWithWorkspaceOnRunnerParams) ([]ListTasksWithWorkspaceOnRunnerRow, error) {
 	rows, err := q.db.Query(ctx, listTasksWithWorkspaceOnRunner, arg.RunnerID, arg.Ids)
 	if err != nil {
@@ -1454,6 +1522,7 @@ func (q *Queries) ListTasksWithWorkspaceOnRunner(ctx context.Context, arg ListTa
 			&i.State,
 			&i.RunnerID,
 			&i.Kept,
+			&i.CheckPushed,
 		); err != nil {
 			return nil, err
 		}

@@ -124,8 +124,8 @@ func (r *ReportsHandler) RunnerConnected(ctx context.Context, runnerID uuid.UUID
 		for _, t := range tasks {
 			over := t.State == StateDone || t.State == StateCanceled
 			elsewhere := t.RunnerID == nil || *t.RunnerID != runnerID
-			if over || (elsewhere && !t.Kept && t.State != StateNew && t.State != StateBacklog) {
-				out.CleanupTasks = append(out.CleanupTasks, CleanupTask{TaskID: t.ID, TaskNumber: t.Number, Branch: t.Branch})
+			if over || (elsewhere && (!t.Kept || t.CheckPushed) && t.State != StateNew && t.State != StateBacklog) {
+				out.CleanupTasks = append(out.CleanupTasks, CleanupTask{TaskID: t.ID, TaskNumber: t.Number, Branch: t.Branch, KeepUnpushed: !over && t.CheckPushed})
 			}
 		}
 	}
@@ -139,7 +139,7 @@ func (r *ReportsHandler) RunnerConnected(ctx context.Context, runnerID uuid.UUID
 		}
 		for _, t := range tasks {
 			bound := t.RunnerID != nil && *t.RunnerID == runnerID
-			if t.State != StateDone && t.State != StateCanceled && (bound || t.Kept) {
+			if t.State != StateDone && t.State != StateCanceled && (bound || (t.Kept && !t.CheckPushed)) {
 				out.SkipCleanups = append(out.SkipCleanups, t.ID)
 			}
 		}
@@ -271,12 +271,19 @@ func (r *ReportsHandler) RunRefused(ctx context.Context, runnerID, runID uuid.UU
 	return accepted, err
 }
 
-// CleanupFinished is called when a runner removed a workspace. The server keeps
-// no state for it: the hello of a runner lists the workspaces it still has.
-func (r *ReportsHandler) CleanupFinished(ctx context.Context, runnerID, taskID uuid.UUID) error {
-	tasks, err := sqlcgen.New(r.s.pool).ListTasksWithWorkspaceOnRunner(ctx, sqlcgen.ListTasksWithWorkspaceOnRunnerParams{RunnerID: runnerID, Ids: []uuid.UUID{taskID}})
+// CleanupFinished is called when a runner answered a cleanup. After a move off
+// a full runner the server notes the workspace until that answer: a runner that
+// removed it keeps nothing, and one that found work the remote lacks keeps it,
+// which a comment on the task says. Every other clean-up leaves no state: the
+// hello of a runner lists the workspaces it still has.
+func (r *ReportsHandler) CleanupFinished(ctx context.Context, runnerID, taskID uuid.UUID, kept bool) error {
+	q := sqlcgen.New(r.s.pool)
+	tasks, err := q.ListTasksWithWorkspaceOnRunner(ctx, sqlcgen.ListTasksWithWorkspaceOnRunnerParams{RunnerID: runnerID, Ids: []uuid.UUID{taskID}})
 	if err != nil {
 		return fmt.Errorf("look up task: %w", err)
+	}
+	if kept {
+		return r.s.keepCheckedWorkspace(ctx, runnerID, taskID)
 	}
 	for _, t := range tasks {
 		if t.RunnerID != nil && *t.RunnerID == runnerID && t.State != StateDone && t.State != StateCanceled {
@@ -284,8 +291,36 @@ func (r *ReportsHandler) CleanupFinished(ctx context.Context, runnerID, taskID u
 			r.s.logger.WarnContext(ctx, "workspace removed of a task that is bound to the runner", "runner_id", runnerID, "task_id", taskID)
 		}
 	}
+	if err := q.ForgetCheckedWorkspace(ctx, sqlcgen.ForgetCheckedWorkspaceParams{TaskID: taskID, RunnerID: runnerID}); err != nil {
+		return fmt.Errorf("forget the removed workspace: %w", err)
+	}
 	r.s.logger.DebugContext(ctx, "workspace removed", "runner_id", runnerID, "task_id", taskID)
 	return nil
+}
+
+// keepCheckedWorkspace notes that the runner keeps a workspace it was to remove
+// and writes the comment that names it, once.
+func (s *Service) keepCheckedWorkspace(ctx context.Context, runnerID, taskID uuid.UUID) error {
+	return s.Do(ctx, func(tx *Tx) error {
+		q := tx.Queries()
+		// The task before the kept row, in the order of a change of the task.
+		row, _, _, err := tx.Snapshot(ctx, taskID, true)
+		if db.IsNoRows(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		name, err := q.KeepCheckedWorkspace(ctx, sqlcgen.KeepCheckedWorkspaceParams{TaskID: taskID, RunnerID: runnerID})
+		if db.IsNoRows(err) {
+			return nil // The task is over or back on the runner, or the note is written.
+		}
+		if err != nil {
+			return fmt.Errorf("keep the workspace: %w", err)
+		}
+		s.logger.InfoContext(ctx, "runner keeps a workspace with work that is not pushed", "runner_id", runnerID, "task_id", taskID)
+		return tx.SystemComment(ctx, taskID, row.ProjectID, CodeWorkKept, name)
+	})
 }
 
 // failure describes why a run did not produce a result.

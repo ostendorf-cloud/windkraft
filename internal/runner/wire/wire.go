@@ -679,6 +679,10 @@ func (c *Confirm) Validate() error {
 	return errors.Join(errs...)
 }
 
+// FeatureCheckedCleanup is the feature of the hello of a runner that checks a
+// workspace for work that is not pushed before a cleanup with KeepUnpushed.
+const FeatureCheckedCleanup = "checked_cleanup"
+
 // Cleanup asks the runner to remove the workspace of a task.
 type Cleanup struct {
 	Type       string    `json:"type"`
@@ -686,12 +690,16 @@ type Cleanup struct {
 	TaskNumber int64     `json:"task_number"`
 	// Branch is the branch of the task, deleted with the workspace.
 	Branch string `json:"branch"`
+	// KeepUnpushed leaves a workspace that holds work the remote lacks.
+	KeepUnpushed bool `json:"keep_unpushed,omitempty"`
 }
 
 // CleanupFinished answers a cleanup.
 type CleanupFinished struct {
 	Type   string    `json:"type"`
 	TaskID uuid.UUID `json:"task_id"`
+	// Kept says that the runner keeps the workspace, after a cleanup with KeepUnpushed.
+	Kept bool `json:"kept,omitempty"`
 }
 
 // FrameTooLargeError says that an encoded frame is above the text limit.

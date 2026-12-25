@@ -86,6 +86,9 @@ type conn struct {
 	// accounts tells that the runner can use further accounts. It is set from the hello, before
 	// the connection is visible.
 	accounts bool
+	// checksCleanup tells that the runner checks a workspace before it removes it. It is
+	// set like accounts.
+	checksCleanup bool
 	// reportsRepositories and repositories are the list of the runner, set like accounts.
 	reportsRepositories bool
 	repositories        []string
@@ -270,6 +273,7 @@ func (c *conn) serve(ctx context.Context) {
 	c.disarm()
 	c.agentTypes = hello.AgentTypes
 	c.accounts = hello.Accounts
+	c.checksCleanup = hello.ChecksCleanup
 	c.reportsRepositories, c.repositories = hello.ReportsRepositories, hello.Repositories
 
 	// Order of the first steps: store the hello, answer with the welcome, then
@@ -502,7 +506,7 @@ func (c *conn) connect(ctx context.Context, hello helloContent) bool {
 		if slices.Contains(rec.SkipCleanups, taskID) {
 			continue
 		}
-		_ = c.sendJSON(ref.frame(taskID))
+		_ = c.sendCleanup(taskID, ref)
 	}
 	for _, id := range rec.StopRuns {
 		_ = c.sendJSON(wire.Stop{Type: wire.TypeStop, RunID: id})
@@ -526,10 +530,10 @@ func (c *conn) connect(ctx context.Context, hello helloContent) bool {
 		if h.cleanups[c.runnerID] == nil {
 			h.cleanups[c.runnerID] = map[uuid.UUID]cleanupRef{}
 		}
-		ref := cleanupRef{number: t.TaskNumber, branch: t.Branch}
+		ref := cleanupRef{number: t.TaskNumber, branch: t.Branch, keepUnpushed: t.KeepUnpushed}
 		h.cleanups[c.runnerID][t.TaskID] = ref
 		h.mu.Unlock()
-		_ = c.sendJSON(ref.frame(t.TaskID))
+		_ = c.sendCleanup(t.TaskID, ref)
 	}
 	return true
 }
@@ -639,12 +643,12 @@ func (c *conn) onFrame(ctx context.Context, frame any) bool {
 		if f.TaskID == uuid.Nil {
 			return true
 		}
-		if err := h.reports.CleanupFinished(ctx, c.runnerID, f.TaskID); err != nil {
+		if err := h.reports.CleanupFinished(ctx, c.runnerID, f.TaskID, f.Kept); err != nil {
 			h.log.ErrorContext(ctx, "the engine could not take a cleanup", "runner_id", c.runnerID, "error", err)
 			c.fail(websocket.StatusInternalError, "the server failed")
 			return false
 		}
-		h.cleanupDone(c.runnerID, f.TaskID)
+		h.cleanupDone(c.runnerID, f.TaskID, f.Kept)
 	}
 	return true
 }

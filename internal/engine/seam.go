@@ -34,6 +34,9 @@ type Hub interface {
 	// repeats it after a reconnect until the runner confirmed, but not while
 	// the task is open and the runner has it bound or keeps its workspace.
 	Cleanup(ctx context.Context, runnerID, taskID uuid.UUID, taskNumber int64, branch string) error
+	// CleanupIfPushed is Cleanup for a workspace the runner removes only when it
+	// holds no work the remote lacks. A runner that cannot check gets nothing.
+	CleanupIfPushed(ctx context.Context, runnerID, taskID uuid.UUID, taskNumber int64, branch string) error
 }
 
 // ConnectedRunner is a runner with a live connection.
@@ -43,6 +46,9 @@ type ConnectedRunner struct {
 	// Accounts tells that the runner can use further accounts of one program, each with a
 	// login directory of its own.
 	Accounts bool
+	// ChecksCleanup tells that the runner can check a workspace for work that is
+	// not pushed before it removes it.
+	ChecksCleanup bool
 	// ReportsRepositories tells that the runner said which repositories it serves. A runner
 	// that did not gets no run of an opinion round. It still gets runs and checks of
 	// tasks and compares the repository by itself.
@@ -178,8 +184,9 @@ type Reports interface {
 	CheckRepeating(ctx context.Context, checkID uuid.UUID, names []string) error
 	// Wake is called when a connection became ready for runs.
 	Wake()
-	// CleanupFinished is called for a cleanup_finished frame.
-	CleanupFinished(ctx context.Context, runnerID, taskID uuid.UUID) error
+	// CleanupFinished is called for a cleanup_finished frame. kept says that the
+	// runner checked the workspace and keeps it.
+	CleanupFinished(ctx context.Context, runnerID, taskID uuid.UUID, kept bool) error
 }
 
 // SecretCatch is the report of a runner about a secret it found in a run.
@@ -217,9 +224,11 @@ type Reconcile struct {
 
 // CleanupTask names a workspace the runner must remove.
 type CleanupTask struct {
-	TaskID     uuid.UUID
-	TaskNumber int64
-	Branch     string
+	// KeepUnpushed leaves the workspace when it holds work the remote lacks.
+	KeepUnpushed bool
+	TaskID       uuid.UUID
+	TaskNumber   int64
+	Branch       string
 }
 
 // RunFinished is the finished frame of a run.

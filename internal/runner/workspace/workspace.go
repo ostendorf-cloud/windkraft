@@ -1354,6 +1354,7 @@ var gitFlags = map[string]bool{
 	"--name-only": true, "--no-renames": true, "--diff-filter=A": true, "--others": true, "--get": true, "--file": true, "--no-includes": true, "--symref": true, "-z": true,
 	"--count=1": true, "--contains": true, "--local": true, "--replace-all": true,
 	"--stdin": true, "--create-reflog": true, "-e": true, "-B": true,
+	"--porcelain": true, "--untracked-files=all": true, "--ignore-submodules=none": true, "--branches": true, "--not": true,
 	"--format=%(refname) %(objectname) %(symref)": true, "--format=%(objectname)": true,
 	"--diff-merges=combined": true, "--format=": true, "-l": true, "--batch": true, "--format=%H%x1f%(trailers:key=Signed-off-by,valueonly,separator=%x2c)%x1e": true, "--header": true,
 }
