@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/cli"
 )
 
 func (a *app) projectsCommand() *cobra.Command {
@@ -216,9 +217,9 @@ func (a *app) projectsCreate() *cobra.Command {
 				in.Private = &private
 			}
 			if f.Changed("ask-level") {
-				l, err := parseAskLevel(askLevel)
+				l, err := cli.ParseAskLevel(askLevel)
 				if err != nil {
-					return err
+					return usageError{err}
 				}
 				in.DefaultAskLevel = &l
 			}
@@ -240,7 +241,7 @@ func (a *app) projectsCreate() *cobra.Command {
 				return err
 			}
 			ctx := cmd.Context()
-			if in.WorkflowId, err = c.FindWorkflow(ctx, workflow); err != nil {
+			if in.WorkflowId, err = c.WorkflowID(ctx, workflow); err != nil {
 				return err
 			}
 			if len(runners) > 0 {
@@ -335,9 +336,9 @@ func (a *app) projectsUpdate() *cobra.Command {
 				in.Private = &private
 			}
 			if f.Changed("ask-level") {
-				l, err := parseAskLevel(askLevel)
+				l, err := cli.ParseAskLevel(askLevel)
 				if err != nil {
-					return err
+					return usageError{err}
 				}
 				in.DefaultAskLevel = &l
 			}
@@ -360,7 +361,7 @@ func (a *app) projectsUpdate() *cobra.Command {
 				return err
 			}
 			if f.Changed("workflow") {
-				id, err := c.FindWorkflow(ctx, workflow)
+				id, err := c.WorkflowID(ctx, workflow)
 				if err != nil {
 					return err
 				}
@@ -454,7 +455,7 @@ func (a *app) findRunners(ctx context.Context, refs []string) ([]uuid.UUID, erro
 	}
 	ids := make([]uuid.UUID, 0, len(refs))
 	for _, ref := range refs {
-		id, err := c.FindRunner(ctx, ref)
+		id, err := c.RunnerID(ctx, ref)
 		if err != nil {
 			return nil, err
 		}

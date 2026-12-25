@@ -133,7 +133,7 @@ func TestRunsListFiltersAndPrintsJSON(t *testing.T) {
 	if err := json.Unmarshal([]byte(res.out), &got); err != nil || len(got) != 1 || len(got[0].Runs) != 2 || got[0].Id != sessionID {
 		t.Errorf("json = %s, %v", res.out, err)
 	}
-	if res := run(t, envFor(srv), "", "runs", "list", "--runner", "nobody"); res.code == 0 || !strings.Contains(res.errOut, "no runner with the name") {
+	if res := run(t, envFor(srv), "", "runs", "list", "--runner", "nobody"); res.code == 0 || !strings.Contains(res.errOut, "no runner named") {
 		t.Errorf("an unknown runner: %d %q", res.code, res.errOut)
 	}
 }

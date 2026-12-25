@@ -14,9 +14,6 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/cli"
 )
 
-// maxTargetTasks is the most tasks one change of the target release takes.
-const maxTargetTasks = 200
-
 func (s *Server) releasesList(ctx context.Context, in releasesListIn) (any, error) {
 	if in.Project == "" {
 		return s.c.ListAllReleases(ctx)
@@ -53,8 +50,8 @@ func (s *Server) releaseCheck(ctx context.Context, in releaseCheckIn) (any, erro
 }
 
 func (s *Server) taskSetTargetRelease(ctx context.Context, in taskTargetIn) (any, error) {
-	if len(in.Refs) == 0 || len(in.Refs) > maxTargetTasks {
-		return nil, fmt.Errorf("refs needs 1 to %d tasks", maxTargetTasks)
+	if len(in.Refs) == 0 || len(in.Refs) > cli.MaxTargetTasks {
+		return nil, fmt.Errorf("refs needs 1 to %d tasks", cli.MaxTargetTasks)
 	}
 	if (strings.TrimSpace(in.Release) != "") == in.Clear {
 		return nil, errors.New("use release or clear, exactly one of them")

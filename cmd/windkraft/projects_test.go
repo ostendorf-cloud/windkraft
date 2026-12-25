@@ -275,7 +275,7 @@ func TestProjectsCreateNeedsRepositoryAndWorkflow(t *testing.T) {
 		t.Error("a project needs a name")
 	}
 	res := run(t, env, "", "projects", "create", "demo", "--repository-url", "x", "--workflow", "nope")
-	if res.code != exitFailed || !strings.Contains(res.errOut, `no workflow with the name "nope"`) {
+	if res.code != exitFailed || !strings.Contains(res.errOut, `no workflow named "nope"`) {
 		t.Errorf("code %d: %s", res.code, res.errOut)
 	}
 }

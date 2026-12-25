@@ -30,41 +30,27 @@ func (c *Client) GetWorkflow(ctx context.Context, id uuid.UUID) (gen.Workflow, e
 	return out, err
 }
 
-// ResolveWorkflow returns the workflow a person names by ID or by name, with its steps. The name is compared as
-// it is first, then without regard to case. It is an error when the name fits no workflow or more than one.
+// ResolveWorkflow returns the workflow a person names by ID or by name, with its steps, by the rule of find.
 func (c *Client) ResolveWorkflow(ctx context.Context, ref string) (gen.Workflow, error) {
-	ref = strings.TrimSpace(ref)
-	if ref == "" {
-		return gen.Workflow{}, errors.New("the workflow is empty")
-	}
-	list, err := c.ListWorkflows(ctx)
+	w, err := c.findWorkflow(ctx, ref)
 	if err != nil {
 		return gen.Workflow{}, err
 	}
-	if id, err := uuid.Parse(ref); err == nil {
-		for _, w := range list {
-			if w.Id == id {
-				return c.GetWorkflow(ctx, id)
-			}
-		}
-		return gen.Workflow{}, fmt.Errorf("no workflow with the ID %s", ref)
+	return c.GetWorkflow(ctx, w.Id)
+}
+
+// WorkflowID returns the ID of the workflow a person names, by the rule of
+// ResolveWorkflow. An ID passes through without a lookup.
+func (c *Client) WorkflowID(ctx context.Context, ref string) (uuid.UUID, error) {
+	if id, err := uuid.Parse(strings.TrimSpace(ref)); err == nil {
+		return id, nil
 	}
-	for _, same := range []func(string, string) bool{func(a, b string) bool { return a == b }, strings.EqualFold} {
-		var found []gen.Workflow
-		for _, w := range list {
-			if same(w.Name, ref) {
-				found = append(found, w)
-			}
-		}
-		switch len(found) {
-		case 0:
-		case 1:
-			return c.GetWorkflow(ctx, found[0].Id)
-		default:
-			return gen.Workflow{}, fmt.Errorf("%d workflows are named %q: use the ID", len(found), ref)
-		}
-	}
-	return gen.Workflow{}, fmt.Errorf("no workflow named %q", ref)
+	w, err := c.findWorkflow(ctx, ref)
+	return w.Id, err
+}
+
+func (c *Client) findWorkflow(ctx context.Context, ref string) (gen.Workflow, error) {
+	return find(ctx, "workflow", ref, c.ListWorkflows, func(w gen.Workflow) (uuid.UUID, string) { return w.Id, w.Name })
 }
 
 // ReplaceWorkflow writes the whole workflow. in.Version is the version that was read: the server answers

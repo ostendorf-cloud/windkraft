@@ -76,7 +76,7 @@ func (a *app) runsList() *cobra.Command {
 				filter.TaskID = &t.Id
 			}
 			if runner != "" {
-				id, err := c.FindRunner(ctx, runner)
+				id, err := c.RunnerID(ctx, runner)
 				if err != nil {
 					return err
 				}
@@ -111,7 +111,7 @@ func (a *app) runsList() *cobra.Command {
 	}
 	f := cmd.Flags()
 	f.BoolVar(&running, "running", false, "only the work that is running now")
-	f.StringVar(&runner, "runner", "", "only the runs of this runner, by ID or exact name")
+	f.StringVar(&runner, "runner", "", "only the runs of this runner, by ID or name")
 	f.StringVar(&project, "project", "", "only the runs of this project, by ID or name")
 	f.IntVar(&limit, "limit", defaultSessions, "most sessions to read")
 	return cmd

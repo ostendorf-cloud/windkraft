@@ -121,21 +121,21 @@ func TestUpdateProjectSendsOnlyTheFieldsSet(t *testing.T) {
 	}
 }
 
-func TestFindWorkflow(t *testing.T) {
+func TestWorkflowID(t *testing.T) {
 	c, seen := newClient(t, func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(gen.WorkflowList{Items: []gen.Workflow{{Id: id(1), Name: "default"}, {Id: id(2), Name: "twin"}, {Id: id(3), Name: "twin"}}})
 	})
 	ctx := t.Context()
-	if got, err := c.FindWorkflow(ctx, id(7).String()); err != nil || got != id(7) || len(seen()) != 0 {
+	if got, err := c.WorkflowID(ctx, id(7).String()); err != nil || got != id(7) || len(seen()) != 0 {
 		t.Errorf("by ID = %v, %v, calls %v", got, err, seen())
 	}
-	if got, err := c.FindWorkflow(ctx, "default"); err != nil || got != id(1) {
+	if got, err := c.WorkflowID(ctx, "default"); err != nil || got != id(1) {
 		t.Errorf("by name = %v, %v", got, err)
 	}
-	if _, err := c.FindWorkflow(ctx, "twin"); err == nil || !strings.Contains(err.Error(), "use the ID") {
+	if _, err := c.WorkflowID(ctx, "twin"); err == nil || !strings.Contains(err.Error(), "use the ID") {
 		t.Errorf("ambiguous = %v", err)
 	}
-	if _, err := c.FindWorkflow(ctx, "Default"); err == nil {
-		t.Error("a name is compared exactly")
+	if got, err := c.WorkflowID(ctx, "DEFAULT"); err != nil || got != id(1) {
+		t.Errorf("DEFAULT = %v, %v", got, err)
 	}
 }

@@ -35,7 +35,7 @@ func ParseVersion(s string) (string, error) {
 
 // ParseRelease reads a release a person typed: next or a version.
 func ParseRelease(s string) (string, error) {
-	if strings.TrimSpace(s) == NextRelease {
+	if word(s) == NextRelease {
 		return NextRelease, nil
 	}
 	v, err := ParseVersion(s)

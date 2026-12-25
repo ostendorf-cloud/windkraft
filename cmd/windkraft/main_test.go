@@ -22,6 +22,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/cli"
 )
 
 const secret = "wkp_" + "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNO12"
@@ -537,7 +538,7 @@ func TestTasksCreateRefusals(t *testing.T) {
 	t.Parallel()
 	f, srv := newFake(t)
 	f.projects = append(f.projects, project(uuid.MustParse("0192f0a0-0000-7000-8000-000000000012"), "shop-api"))
-	long := strings.Repeat("a", maxDescription+1)
+	long := strings.Repeat("a", cli.MaxDescription+1)
 
 	tests := []struct {
 		name    string

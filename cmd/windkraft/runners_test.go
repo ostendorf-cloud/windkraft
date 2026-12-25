@@ -704,7 +704,7 @@ func TestRunnersDelete(t *testing.T) {
 	if res.code == 0 || !strings.Contains(res.errOut, "#4, #9") || !strings.Contains(res.errOut, "--discard-unpushed") {
 		t.Fatalf("without the flag: %d %s", res.code, res.errOut)
 	}
-	res = run(t, env, "", "runners", "delete", "workstation", "--discard-unpushed")
+	res = run(t, env, "", "runners", "delete", "WORKSTATION", "--discard-unpushed")
 	if res.code != 0 || !strings.Contains(res.out, "Deleted runner workstation") || len(api.runners) != 1 {
 		t.Fatalf("with the flag: %d %s %s", res.code, res.out, res.errOut)
 	}

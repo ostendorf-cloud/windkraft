@@ -417,19 +417,12 @@ func (a *app) runnersDelete() *cobra.Command {
 				return err
 			}
 			ctx := cmd.Context()
-			id, err := c.FindRunner(ctx, args[0])
+			// Read the name first: a deleted runner answers 404.
+			r, err := c.FindRunnerRecord(ctx, args[0])
 			if err != nil {
 				return err
 			}
-			// Read the name first: a deleted runner answers 404.
-			name := args[0]
-			if _, parseErr := uuid.Parse(strings.TrimSpace(name)); parseErr == nil {
-				r, err := c.GetRunner(ctx, id)
-				if err != nil {
-					return err
-				}
-				name = r.Name
-			}
+			id, name := r.Id, r.Name
 			if err := c.DeleteRunner(ctx, id, discard); err != nil {
 				var p *cli.ProblemError
 				if errors.As(err, &p) && p.Code == gen.CommitsMayBeLost {

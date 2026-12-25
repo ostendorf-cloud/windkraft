@@ -178,8 +178,8 @@ func (f respondFlags) check() error {
 	if n > 1 {
 		return usagef("use only one of --outcome, --approve and --reject")
 	}
-	if len([]rune(f.Comment)) > maxComment {
-		return usagef("the comment has more than %d characters", maxComment)
+	if err := cli.CheckLength("comment", f.Comment, cli.MaxComment); err != nil {
+		return usageError{err}
 	}
 	if f.HaveFile && (len(f.Answers) > 0 || len(f.Selects) > 0) {
 		return usagef("use --answers-file or --answer and --select, not both")
@@ -326,7 +326,7 @@ func (a *app) tasksRespond() *cobra.Command {
 			f.Comment, f.CommentSet = comment, hasComment
 			f.RequestSet = cmd.Flags().Changed("request")
 			if commentFile != "" {
-				text, err := a.readText(commentFile, "comment", maxComment)
+				text, err := a.readText(commentFile, "comment", cli.MaxComment)
 				if err != nil {
 					return err
 				}
@@ -340,7 +340,7 @@ func (a *app) tasksRespond() *cobra.Command {
 				return usageError{err}
 			}
 			if f.HaveFile {
-				raw, err := a.readText(answersFile, "answers", maxDescription)
+				raw, err := a.readText(answersFile, "answers", cli.MaxDescription)
 				if err != nil {
 					return err
 				}
@@ -411,7 +411,7 @@ func (a *app) tasksComment() *cobra.Command {
 			text := body
 			if bodyFile != "" {
 				var err error
-				if text, err = a.readText(bodyFile, "comment", maxComment); err != nil {
+				if text, err = a.readText(bodyFile, "comment", cli.MaxComment); err != nil {
 					return err
 				}
 			}
@@ -419,8 +419,8 @@ func (a *app) tasksComment() *cobra.Command {
 			if text == "" {
 				return usagef("the comment is empty")
 			}
-			if len([]rune(text)) > maxComment {
-				return usagef("the comment has more than %d characters", maxComment)
+			if err := cli.CheckLength("comment", text, cli.MaxComment); err != nil {
+				return usageError{err}
 			}
 			c, err := a.client()
 			if err != nil {
@@ -488,7 +488,7 @@ func (a *app) tasksRebind() *cobra.Command {
 		Short: "Move a task to another runner",
 		Long: "Binds a task in the state needs_attention, or one that waits for its paused runner, to another runner, as Move to another runner does in the web app. " +
 			"The same goes for a task kept on a runner without read access that did not start its run: tasks show names it in the row kept on runner. " +
-			"The runner is an ID or the exact name of a runner. Without --runner the scheduler chooses a runner when the task enters its next step. " +
+			"The runner is an ID or the name of a runner. Without --runner the scheduler chooses a runner when the task enters its next step. " +
 			"Commits of the last run that were not pushed are lost. The server refuses a rebind of any other task.",
 		Example: "  windkraft tasks rebind 42\n  windkraft tasks rebind 42 --runner workstation",
 		Args:    cobra.ExactArgs(1),
@@ -503,7 +503,7 @@ func (a *app) tasksRebind() *cobra.Command {
 			}
 			var runnerID *uuid.UUID
 			if runner != "" {
-				id, err := c.FindRunner(cmd.Context(), runner)
+				id, err := c.RunnerID(cmd.Context(), runner)
 				if err != nil {
 					return err
 				}
@@ -514,7 +514,7 @@ func (a *app) tasksRebind() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&runner, "runner", "", "the ID or the exact name of the runner; without it the scheduler chooses")
+	cmd.Flags().StringVar(&runner, "runner", "", "the ID or the name of the runner; without it the scheduler chooses")
 	return cmd
 }
 
@@ -804,9 +804,9 @@ func (a *app) tasksUpdate() *cobra.Command {
 			}
 			var in gen.TaskUpdate
 			if setPriority {
-				p, err := parsePriority(priority)
+				p, err := cli.ParsePriority(priority)
 				if err != nil {
-					return err
+					return usageError{err}
 				}
 				in.Priority = &p
 			}

@@ -39,13 +39,6 @@ const (
 	exitUsage  = 2
 )
 
-const (
-	// maxDescription is the most characters the API takes as a description.
-	maxDescription = 100000
-	// maxComment is the most characters the API takes as a comment.
-	maxComment = 20000
-)
-
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	code := execute(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr, os.LookupEnv)
@@ -181,17 +174,17 @@ func (a *app) tasksCreate() *cobra.Command {
 			}
 			var prio *gen.Priority
 			if priority != "" {
-				p, err := parsePriority(priority)
+				p, err := cli.ParsePriority(priority)
 				if err != nil {
-					return err
+					return usageError{err}
 				}
 				prio = &p
 			}
 			var level *gen.AskLevel
 			if askLevel != "" {
-				l, err := parseAskLevel(askLevel)
+				l, err := cli.ParseAskLevel(askLevel)
 				if err != nil {
-					return err
+					return usageError{err}
 				}
 				level = &l
 			}
@@ -223,7 +216,7 @@ func (a *app) tasksCreate() *cobra.Command {
 				in.Description = &text
 			}
 			if w := strings.TrimSpace(workflow); w != "" {
-				id, err := c.FindWorkflow(cmd.Context(), w)
+				id, err := c.WorkflowID(cmd.Context(), w)
 				if err != nil {
 					return err
 				}
@@ -338,32 +331,14 @@ func (a *app) descriptionText(description, file string) (string, error) {
 	text := description
 	if file != "" {
 		var err error
-		if text, err = a.readText(file, "description", maxDescription); err != nil {
+		if text, err = a.readText(file, "description", cli.MaxDescription); err != nil {
 			return "", err
 		}
 	}
-	if len([]rune(text)) > maxDescription {
-		return "", usagef("the description has more than %d characters", maxDescription)
+	if err := cli.CheckLength("description", text, cli.MaxDescription); err != nil {
+		return "", usageError{err}
 	}
 	return text, nil
-}
-
-func parsePriority(v string) (gen.Priority, error) {
-	switch p := gen.Priority(strings.ToLower(strings.TrimSpace(v))); p {
-	case gen.PriorityUrgent, gen.PriorityHigh, gen.PriorityNormal, gen.PriorityLow:
-		return p, nil
-	default:
-		return "", usagef("--priority is %q: use urgent, high, normal or low", v)
-	}
-}
-
-func parseAskLevel(v string) (gen.AskLevel, error) {
-	switch l := gen.AskLevel(strings.ToLower(strings.TrimSpace(v))); l {
-	case gen.Everything, gen.OwnerDecisions:
-		return l, nil
-	default:
-		return "", usagef("--ask-level is %q: use everything or owner_decisions", v)
-	}
 }
 
 // readText reads a text of at most limit characters from a file, or from the
@@ -445,9 +420,9 @@ func (a *app) tasksList() *cobra.Command {
 			}
 			filter := cli.TaskFilter{Search: search}
 			for _, s := range states {
-				state, err := parseState(s)
+				state, err := cli.ParseState(s)
 				if err != nil {
-					return err
+					return usageError{err}
 				}
 				filter.States = append(filter.States, state)
 			}
@@ -504,15 +479,6 @@ func (a *app) tasksList() *cobra.Command {
 	f.StringVar(&attention, "attention", "", "list inbox items for person, orchestrator or all")
 	f.Lookup("attention").NoOptDefVal = "all"
 	return cmd
-}
-
-func parseState(v string) (gen.TaskState, error) {
-	switch s := gen.TaskState(strings.ToLower(strings.TrimSpace(v))); s {
-	case gen.TaskStateBacklog, gen.TaskStateNew, gen.TaskStateActive, gen.TaskStateNeedsAttention, gen.TaskStateDone, gen.TaskStateCanceled:
-		return s, nil
-	default:
-		return "", usagef("--state is %q: use backlog, new, active, needs_attention, done or canceled", v)
-	}
 }
 
 // handoverLines are the rows of the handover record that have a value, as pairs

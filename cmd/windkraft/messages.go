@@ -18,9 +18,6 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/cli"
 )
 
-// maxMessage is the most characters the API takes as a message.
-const maxMessage = 100000
-
 // sendPoll is how often send asks whether the turn is over. A test lowers it.
 var sendPoll = 2 * time.Second
 
@@ -47,7 +44,7 @@ func (a *app) sendCommand() *cobra.Command {
 			text := args[0]
 			if text == "-" {
 				var err error
-				if text, err = a.readText("-", "message", maxMessage); err != nil {
+				if text, err = a.readText("-", "message", cli.MaxMessage); err != nil {
 					return err
 				}
 			}
@@ -55,8 +52,8 @@ func (a *app) sendCommand() *cobra.Command {
 			if text == "" {
 				return usagef("the message is empty")
 			}
-			if n := utf8.RuneCountInString(text); n > maxMessage {
-				return usagef("the message has %d characters: use at most %d", n, maxMessage)
+			if err := cli.CheckLength("message", text, cli.MaxMessage); err != nil {
+				return usageError{err}
 			}
 			if timeout <= 0 {
 				return usagef("--timeout is %s: use a positive duration", timeout)
