@@ -24,7 +24,12 @@ type walker struct {
 
 func newWalker(t *testing.T, createdByAgent bool) *walker {
 	t.Helper()
-	e := newSchedEnv(t)
+	return walkerOn(t, newSchedEnv(t), createdByAgent)
+}
+
+// walkerOn is newWalker on an environment the test has made.
+func walkerOn(t *testing.T, e *schedEnv, createdByAgent bool) *walker {
+	t.Helper()
 	if err := workflow.Install(t.Context(), e.pool, nopLogger(), "dev"); err != nil {
 		t.Fatalf("Install: %v", err)
 	}

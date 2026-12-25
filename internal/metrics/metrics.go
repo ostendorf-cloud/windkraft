@@ -6,19 +6,21 @@
 // are counted in the process that saw the event: sum them over the processes.
 //
 // No label carries a project, task, run or runner ID or name. The labels are
-// state, step status, failure, attention reason, agent type and resolution,
-// which are bounded.
+// state, step status, failure, attention reason, agent type, resolution and the
+// reason of a return, which are bounded.
 package metrics
 
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus"
 
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 )
@@ -38,12 +40,14 @@ type Domain struct {
 	orchestratorTokens  *prometheus.CounterVec
 
 	opinionRounds *prometheus.CounterVec
+	reworkRounds  *prometheus.CounterVec
 	logger        *slog.Logger
 }
 
 var (
 	_ engine.Observer             = (*Domain)(nil)
 	_ engine.OrchestratorObserver = (*Domain)(nil)
+	_ engine.ReturnObserver       = (*Domain)(nil)
 )
 
 // NewDomain returns the histograms. Call Register to expose them.
@@ -51,8 +55,16 @@ func NewDomain(logger *slog.Logger) *Domain {
 	if logger == nil {
 		logger = slog.Default()
 	}
+	rework := prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "windkraft_rework_rounds_total",
+		Help: "Results that sent a task back to an earlier step, by reason: finding, red_check, conflict, other or not_recorded. Per process.",
+	}, []string{"reason"})
+	for _, reason := range returnReasons {
+		rework.WithLabelValues(string(reason))
+	}
 	return &Domain{
-		logger: logger,
+		logger:       logger,
+		reworkRounds: rework,
 		runDuration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
 			Name:    "windkraft_run_duration_seconds",
 			Help:    "Duration of runs that ended, by agent type and final state. Per process.",
@@ -65,7 +77,7 @@ func NewDomain(logger *slog.Logger) *Domain {
 		}, []string{"agent_type"}),
 		personWait: prometheus.NewHistogramVec(prometheus.HistogramOpts{
 			Name:    "windkraft_person_wait_seconds",
-			Help:    "Time a request for a person stayed open, by resolution. Per process.",
+			Help:    "Time a request waited for a person, without the time it waited for the orchestrator, by resolution. Per process.",
 			Buckets: []float64{60, 300, 900, 1800, 3600, 7200, 14400, 28800, 86400, 172800, 345600, 604800},
 		}, []string{"resolution"}),
 		orchestratorStarted: prometheus.NewCounterVec(prometheus.CounterOpts{
@@ -113,6 +125,19 @@ func (d *Domain) OrchestratorTokens(input, output, cacheRead int64) {
 // OpinionRoundFinished implements engine.OpinionObserver.
 func (d *Domain) OpinionRoundFinished(state string) { d.opinionRounds.WithLabelValues(state).Inc() }
 
+// returnReasons are the values of the label reason of the rework rounds.
+var returnReasons = []gen.ReturnReason{
+	gen.ReturnReasonFinding, gen.ReturnReasonRedCheck, gen.ReturnReasonConflict, gen.ReturnReasonOther, gen.ReturnReasonNotRecorded,
+}
+
+// TaskReturned implements engine.ReturnObserver.
+func (d *Domain) TaskReturned(reason string) {
+	if !slices.Contains(returnReasons, gen.ReturnReason(reason)) {
+		reason = string(gen.ReturnReasonOther)
+	}
+	d.reworkRounds.WithLabelValues(reason).Inc()
+}
+
 // RunEnded implements engine.Observer.
 func (d *Domain) RunEnded(agentType, state string, dur time.Duration) {
 	d.runDuration.WithLabelValues(agentType, state).Observe(dur.Seconds())
@@ -139,6 +164,7 @@ func (d *Domain) DescribeHistograms(ch chan<- *prometheus.Desc) {
 	d.orchestratorBrief.Describe(ch)
 	d.orchestratorTokens.Describe(ch)
 	d.opinionRounds.Describe(ch)
+	d.reworkRounds.Describe(ch)
 }
 
 // CollectHistograms is the other half of DescribeHistograms.
@@ -151,12 +177,13 @@ func (d *Domain) CollectHistograms(ch chan<- prometheus.Metric) {
 	d.orchestratorBrief.Collect(ch)
 	d.orchestratorTokens.Collect(ch)
 	d.opinionRounds.Collect(ch)
+	d.reworkRounds.Collect(ch)
 }
 
 // Register adds the histograms and the scrape-time collector to the registry.
 // connected lists the runners with a live connection in this process.
 func (d *Domain) Register(reg prometheus.Registerer, pool *pgxpool.Pool, connected func() []engine.ConnectedRunner) {
-	reg.MustRegister(d.runDuration, d.queueWait, d.personWait, d.orchestratorStarted, d.orchestratorEnded, d.orchestratorBrief, d.orchestratorTokens, d.opinionRounds, newCollector(pool, connected, d.logger))
+	reg.MustRegister(d.runDuration, d.queueWait, d.personWait, d.orchestratorStarted, d.orchestratorEnded, d.orchestratorBrief, d.orchestratorTokens, d.opinionRounds, d.reworkRounds, newCollector(pool, connected, d.logger))
 }
 
 var (

@@ -13,7 +13,6 @@ import (
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
-	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
@@ -93,19 +92,6 @@ func workRun(runs []taskRun, steps []string, before time.Time) *taskRun {
 	return nil
 }
 
-// reasonOf says why a return happened. A check says it in its text, an agent
-// step in the reason of its result.
-func reasonOf(steps []gen.Step, r result) (gen.ReturnReason, []string) {
-	if slices.ContainsFunc(steps, func(s gen.Step) bool { return s.Key == r.stepKey && s.Type == gen.StepTypeCheck }) {
-		detail := wire.ParseCheckDetail(r.body)
-		return gen.ReturnReason(detail.Reason), detail.Red
-	}
-	if r.reason != "" {
-		return gen.ReturnReason(r.reason), nil
-	}
-	return gen.ReturnReasonNotRecorded, nil
-}
-
 // returns are the returns of a task, oldest first.
 func (h history) returns() []sentBack {
 	var out []sentBack
@@ -114,7 +100,7 @@ func (h history) returns() []sentBack {
 		if !back {
 			continue
 		}
-		why, red := reasonOf(h.steps, r)
+		why, red := engine.ReturnReasonOf(h.steps, r.stepKey, r.reason, r.body)
 		out = append(out, sentBack{result: r, target: target, why: why, redChecks: red, work: workRun(h.runs, []string{target}, r.at)})
 	}
 	return out
