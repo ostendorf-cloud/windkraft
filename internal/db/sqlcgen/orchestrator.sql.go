@@ -160,7 +160,7 @@ func (q *Queries) GetOrchestrator(ctx context.Context) (GetOrchestratorRow, erro
 }
 
 const getOrchestratorEntry = `-- name: GetOrchestratorEntry :one
-SELECT l.id, l.source, l.key, l.operation, l.task_id, l.workflow_id, l.run_id, l.request, l.dedupe, l.before, l.result, l.reason, l.state, l.detail, l.decided_by, l.decided_at, l.comment, l.created_at, l.updated_at, l.rule_id, l.answered_at, t.number AS task_number, t.title AS task_title, t.project_id AS task_project_id, t.state AS task_state,
+SELECT l.id, l.source, l.key, l.operation, l.task_id, l.workflow_id, l.run_id, l.request, l.dedupe, l.before, l.result, l.reason, l.state, l.detail, l.decided_by, l.decided_at, l.comment, l.created_at, l.updated_at, l.rule_id, l.answered_at, l.project_id, l.runner_id, t.number AS task_number, t.title AS task_title, t.project_id AS task_project_id, t.state AS task_state,
        u.github_login AS decider_login, u.name AS decider_name, u.avatar_url AS decider_avatar_url
 FROM orchestrator_log l
 LEFT JOIN tasks t ON t.id = l.task_id
@@ -204,6 +204,8 @@ func (q *Queries) GetOrchestratorEntry(ctx context.Context, id uuid.UUID) (GetOr
 		&i.OrchestratorLog.UpdatedAt,
 		&i.OrchestratorLog.RuleID,
 		&i.OrchestratorLog.AnsweredAt,
+		&i.OrchestratorLog.ProjectID,
+		&i.OrchestratorLog.RunnerID,
 		&i.TaskNumber,
 		&i.TaskTitle,
 		&i.TaskProjectID,
@@ -356,9 +358,10 @@ func (q *Queries) GetUserLogin(ctx context.Context, id uuid.UUID) (string, error
 
 const insertOrchestratorEntry = `-- name: InsertOrchestratorEntry :one
 INSERT INTO orchestrator_log (source, key, operation, task_id, workflow_id, run_id, request, dedupe, before, result,
-                              reason, state, detail, decided_by, decided_at, rule_id)
+                              reason, state, detail, decided_by, decided_at, rule_id, project_id, runner_id)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
-        $11, $12, $13, $14, $15, $16)
+        $11, $12, $13, $14, $15, $16, $17,
+        $18)
 ON CONFLICT (dedupe) WHERE state = 'proposed' DO NOTHING
 RETURNING id
 `
@@ -380,6 +383,8 @@ type InsertOrchestratorEntryParams struct {
 	DecidedBy  *uuid.UUID
 	DecidedAt  *time.Time
 	RuleID     *uuid.UUID
+	ProjectID  *uuid.UUID
+	RunnerID   *uuid.UUID
 }
 
 func (q *Queries) InsertOrchestratorEntry(ctx context.Context, arg InsertOrchestratorEntryParams) (uuid.UUID, error) {
@@ -400,6 +405,8 @@ func (q *Queries) InsertOrchestratorEntry(ctx context.Context, arg InsertOrchest
 		arg.DecidedBy,
 		arg.DecidedAt,
 		arg.RuleID,
+		arg.ProjectID,
+		arg.RunnerID,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)
@@ -463,7 +470,7 @@ func (q *Queries) ListOrchestratorAuthority(ctx context.Context) ([]ListOrchestr
 }
 
 const listOrchestratorEntries = `-- name: ListOrchestratorEntries :many
-SELECT l.id, l.source, l.key, l.operation, l.task_id, l.workflow_id, l.run_id, l.request, l.dedupe, l.before, l.result, l.reason, l.state, l.detail, l.decided_by, l.decided_at, l.comment, l.created_at, l.updated_at, l.rule_id, l.answered_at, t.number AS task_number, t.title AS task_title, t.project_id AS task_project_id, t.state AS task_state,
+SELECT l.id, l.source, l.key, l.operation, l.task_id, l.workflow_id, l.run_id, l.request, l.dedupe, l.before, l.result, l.reason, l.state, l.detail, l.decided_by, l.decided_at, l.comment, l.created_at, l.updated_at, l.rule_id, l.answered_at, l.project_id, l.runner_id, t.number AS task_number, t.title AS task_title, t.project_id AS task_project_id, t.state AS task_state,
        u.github_login AS decider_login, u.name AS decider_name, u.avatar_url AS decider_avatar_url
 FROM orchestrator_log l
 LEFT JOIN tasks t ON t.id = l.task_id
@@ -534,6 +541,8 @@ func (q *Queries) ListOrchestratorEntries(ctx context.Context, arg ListOrchestra
 			&i.OrchestratorLog.UpdatedAt,
 			&i.OrchestratorLog.RuleID,
 			&i.OrchestratorLog.AnsweredAt,
+			&i.OrchestratorLog.ProjectID,
+			&i.OrchestratorLog.RunnerID,
 			&i.TaskNumber,
 			&i.TaskTitle,
 			&i.TaskProjectID,
@@ -553,7 +562,7 @@ func (q *Queries) ListOrchestratorEntries(ctx context.Context, arg ListOrchestra
 }
 
 const listOrchestratorEntriesByIDs = `-- name: ListOrchestratorEntriesByIDs :many
-SELECT l.id, l.source, l.key, l.operation, l.task_id, l.workflow_id, l.run_id, l.request, l.dedupe, l.before, l.result, l.reason, l.state, l.detail, l.decided_by, l.decided_at, l.comment, l.created_at, l.updated_at, l.rule_id, l.answered_at, t.number AS task_number, t.title AS task_title, t.project_id AS task_project_id, t.state AS task_state,
+SELECT l.id, l.source, l.key, l.operation, l.task_id, l.workflow_id, l.run_id, l.request, l.dedupe, l.before, l.result, l.reason, l.state, l.detail, l.decided_by, l.decided_at, l.comment, l.created_at, l.updated_at, l.rule_id, l.answered_at, l.project_id, l.runner_id, t.number AS task_number, t.title AS task_title, t.project_id AS task_project_id, t.state AS task_state,
        u.github_login AS decider_login, u.name AS decider_name, u.avatar_url AS decider_avatar_url
 FROM orchestrator_log l
 LEFT JOIN tasks t ON t.id = l.task_id
@@ -603,6 +612,8 @@ func (q *Queries) ListOrchestratorEntriesByIDs(ctx context.Context, ids []uuid.U
 			&i.OrchestratorLog.UpdatedAt,
 			&i.OrchestratorLog.RuleID,
 			&i.OrchestratorLog.AnsweredAt,
+			&i.OrchestratorLog.ProjectID,
+			&i.OrchestratorLog.RunnerID,
 			&i.TaskNumber,
 			&i.TaskTitle,
 			&i.TaskProjectID,
@@ -622,7 +633,7 @@ func (q *Queries) ListOrchestratorEntriesByIDs(ctx context.Context, ids []uuid.U
 }
 
 const lockOpenProposalsOf = `-- name: LockOpenProposalsOf :many
-SELECT id, source, key, operation, task_id, workflow_id, run_id, request, dedupe, before, result, reason, state, detail, decided_by, decided_at, comment, created_at, updated_at, rule_id, answered_at FROM orchestrator_log WHERE state = 'proposed' AND operation = $1 ORDER BY id FOR UPDATE
+SELECT id, source, key, operation, task_id, workflow_id, run_id, request, dedupe, before, result, reason, state, detail, decided_by, decided_at, comment, created_at, updated_at, rule_id, answered_at, project_id, runner_id FROM orchestrator_log WHERE state = 'proposed' AND operation = $1 ORDER BY id FOR UPDATE
 `
 
 // The open proposals of one operation, locked for a change of their request.
@@ -657,6 +668,8 @@ func (q *Queries) LockOpenProposalsOf(ctx context.Context, operation string) ([]
 			&i.UpdatedAt,
 			&i.RuleID,
 			&i.AnsweredAt,
+			&i.ProjectID,
+			&i.RunnerID,
 		); err != nil {
 			return nil, err
 		}
@@ -705,6 +718,7 @@ SELECT id, ('#' || number::text || ' ' || title)::text AS name FROM tasks WHERE 
 UNION ALL SELECT id, name::text FROM projects WHERE projects.id = ANY($1::uuid[])
 UNION ALL SELECT id, name::text FROM runners WHERE runners.id = ANY($1::uuid[])
 UNION ALL SELECT id, name::text FROM workflows WHERE workflows.id = ANY($1::uuid[])
+UNION ALL SELECT id, name::text FROM priority_groups WHERE priority_groups.id = ANY($1::uuid[])
 `
 
 type OrchestratorNamesRow struct {

@@ -13,8 +13,11 @@ import (
 )
 
 // referenceFields are the fields of a request or of the values before that hold
-// the ID of a task, project, runner or workflow.
-var referenceFields = map[string]bool{"id": true, "project_id": true, "runner_id": true, "blocked_by": true, "task_ids": true, "until_task_id": true}
+// the ID of a task, project, runner, workflow or priority group.
+var referenceFields = map[string]bool{
+	"id": true, "project_id": true, "runner_id": true, "workflow_id": true, "priority_group_id": true,
+	"blocked_by": true, "task_ids": true, "until_task_id": true,
+}
 
 // references adds the IDs a document mentions under one of those fields.
 func references(v any, referring bool, into map[uuid.UUID]bool) {
@@ -41,8 +44,10 @@ func namesOf(ctx context.Context, q *sqlcgen.Queries, e gen.OrchestratorLogEntry
 	if e.Before != nil {
 		references(*e.Before, false, found)
 	}
-	if e.WorkflowId != nil {
-		found[*e.WorkflowId] = true
+	for _, id := range []*uuid.UUID{e.WorkflowId, e.ProjectId, e.RunnerId} {
+		if id != nil {
+			found[*id] = true
+		}
 	}
 	out := map[string]string{}
 	if len(found) == 0 {

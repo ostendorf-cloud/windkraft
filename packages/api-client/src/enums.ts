@@ -300,6 +300,8 @@ export const orchestratorKeys = listOf<Schemas['OrchestratorKey']>({
   runs: true,
   opinions: true,
   step_settings: true,
+  projects: true,
+  runners: true,
   limits: true,
   confirm_action: true,
   rules: true,

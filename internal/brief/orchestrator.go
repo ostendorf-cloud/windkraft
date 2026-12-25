@@ -4,8 +4,10 @@ package brief
 
 import (
 	"bytes"
+	"cmp"
 	_ "embed" // The templates are embedded.
 	"fmt"
+	"slices"
 	"strings"
 	"text/template"
 	"time"
@@ -51,8 +53,9 @@ const (
 	MaxTurnProjectsBytes  = 4000
 	MaxTurnModelsBytes    = 2000
 	MaxTurnBacklogBytes   = 1900
-	MaxDecideBytes        = 68000
-	MaxFixedBytes         = 12000
+	MaxTurnRunnersBytes   = 2500
+	MaxDecideBytes        = 71000
+	MaxFixedBytes         = 13000
 )
 
 // The limits of the parts of the input of the small model, in bytes.
@@ -75,6 +78,8 @@ const (
 	maxStateTitle = 120
 	// maxBacklogTitle cuts the title of a task of the backlog, in characters.
 	maxBacklogTitle = 80
+	// maxRunnerName cuts the name of a runner, in characters.
+	maxRunnerName = 60
 )
 
 // OwnerRule is one rule of a person, as the brief shows it.
@@ -126,6 +131,37 @@ type Backlog struct {
 	Tasks, StartOthers string
 	// List is in the order of the scheduler, the first one to start first.
 	List []BacklogTask
+}
+
+// Runners is what the brief says about the runners.
+type Runners struct {
+	// Server is the version of the server.
+	Server string
+	// Projects and Modes are the modes of the keys projects and runners.
+	// Without them the part is left out.
+	Projects, Modes string
+	List            []RunnerState
+}
+
+// RunnerState is one runner.
+type RunnerState struct {
+	ID      uuid.UUID
+	Name    string
+	Version string
+	// Behind says that the server is of a higher release.
+	Behind  bool
+	Enabled bool
+	// Managed says that a managed host belongs to it, OperationRuns that an
+	// operation of that host runs.
+	Managed, OperationRuns bool
+	Runs, Checks           int
+	Capacity               []RunnerSlots
+}
+
+// RunnerSlots is the slots of one program and account of a runner.
+type RunnerSlots struct {
+	AgentType, Account string
+	Slots              int
 }
 
 // OpenItem is one open thing of the conversation, on one line.
@@ -188,6 +224,9 @@ type OrchestratorInput struct {
 
 	Backlog Backlog
 
+	// Runners goes to the strong model and a session outside only.
+	Runners Runners
+
 	// Done is what a session outside did in a turn it did not finish.
 	Done      []OpenItem
 	Questions []OpenItem
@@ -211,7 +250,7 @@ type OrchestratorInput struct {
 }
 
 type orchestratorView struct {
-	Rules, Records, State, Items, Notes, Recent, Input, Projects, Models, Failure, Now, Backlog string
+	Rules, Records, State, Items, Notes, Recent, Input, Projects, Models, Failure, Now, Backlog, Runners string
 	// TurnID and Interrupted are of a session outside.
 	TurnID, Interrupted string
 	ReadAccess          bool
@@ -409,6 +448,77 @@ func backlogText(b Backlog) string {
 	return head + orNone(cutLines(lines, MaxTurnBacklogBytes-len(head), "GET /v1/tasks?state=backlog lists them"), "- none")
 }
 
+// runnersText writes the version of the server, the modes and one line per
+// runner, the ones behind or paused first.
+func runnersText(r Runners) string {
+	if r.Projects == "" && r.Modes == "" {
+		return ""
+	}
+	head := fmt.Sprintf("Server %s. Authority: projects %s, runners %s.", data(oneLine(r.Server)), r.Projects, r.Modes)
+	enabled := 0
+	for _, x := range r.List {
+		if x.Enabled {
+			enabled++
+		}
+	}
+	if enabled == 1 {
+		head += " Only one runner is enabled: when it is paused, all work stops, the built-in turns included."
+	}
+	head += "\n"
+	list := slices.Clone(r.List)
+	first := func(x RunnerState) int {
+		if x.Behind || !x.Enabled {
+			return 0
+		}
+		return 1
+	}
+	slices.SortStableFunc(list, func(a, b RunnerState) int {
+		return cmp.Or(cmp.Compare(first(a), first(b)), cmp.Compare(a.Name, b.Name))
+	})
+	lines := make([]string, 0, len(list))
+	for _, x := range list {
+		lines = append(lines, data(runnerLine(x)))
+	}
+	return head + orNone(cutLines(lines, MaxTurnRunnersBytes-len(head), "GET /v1/runners lists all"), "- none")
+}
+
+func runnerLine(x RunnerState) string {
+	name := []rune(oneLine(x.Name))
+	if len(name) > maxRunnerName {
+		name = append(name[:maxRunnerName], []rune(" [cut]")...)
+	}
+	version := cutBytes(oneLine(x.Version), 40)
+	if version == "" {
+		version = "version unknown"
+	}
+	if x.Behind {
+		version += " behind"
+	}
+	state := "enabled"
+	if !x.Enabled {
+		state = "paused"
+	}
+	work := fmt.Sprintf("%d runs %d checks", x.Runs, x.Checks)
+	if !x.Enabled && x.Runs == 0 && x.Checks == 0 {
+		work = "empty"
+	}
+	parts := []string{version, state, work}
+	for _, c := range x.Capacity {
+		slot := c.AgentType
+		if c.Account != "" {
+			slot += " " + c.Account
+		}
+		parts = append(parts, fmt.Sprintf("%s slots %d", slot, c.Slots))
+	}
+	if x.Managed {
+		parts = append(parts, "managed host")
+	}
+	if x.OperationRuns {
+		parts = append(parts, "operation runs")
+	}
+	return fmt.Sprintf("- %s %s: %s", x.ID, string(name), strings.Join(parts, ", "))
+}
+
 func itemLines(in OrchestratorInput) string {
 	var lines []string
 	add := func(kind string, items []OpenItem, route string) {
@@ -453,6 +563,7 @@ func decideView(in OrchestratorInput) (orchestratorView, []uuid.UUID) {
 		Input:    orNone(input, "Nothing new."),
 		Projects: projectLines(in.Projects, MaxTurnProjectsBytes),
 		Models:   modelText(in.Models),
+		Runners:  runnersText(in.Runners),
 		Failure:  cutBytes(data(oneLine(in.Failure)), 500),
 		Now:      in.Now.UTC().Format(time.RFC3339),
 	}

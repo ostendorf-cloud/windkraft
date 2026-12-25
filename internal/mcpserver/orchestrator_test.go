@@ -84,6 +84,14 @@ func TestTheReasonAndAProposal(t *testing.T) {
 	if text, failed := call("task_ask_models", map[string]any{"ref": ref, "log_reason": "Two views help."}); failed || !strings.Contains(text, "waits_for_a_person") {
 		t.Errorf("a round: %v %s", failed, text)
 	}
+	for tool, args := range map[string]map[string]any{
+		"project_set_workflow":       {"ref": ref, "workflow": ref},
+		"project_set_priority_group": {"ref": ref},
+	} {
+		if text, failed := call(tool, args); !failed || !strings.Contains(text, "needs a log reason") {
+			t.Errorf("%s without a reason: %v %s", tool, failed, text)
+		}
+	}
 	for _, tool := range []string{"task_park", "task_start"} {
 		if text, failed := call(tool, map[string]any{"ref": ref, "log_reason": "Later."}); failed || !strings.Contains(text, "waits_for_a_person") {
 			t.Errorf("%s: %v %s", tool, failed, text)

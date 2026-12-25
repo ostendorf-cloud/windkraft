@@ -5,6 +5,7 @@ package orchestrator
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 
@@ -86,6 +87,47 @@ func unchanged(ctx context.Context, q *sqlcgen.Queries, a Action, before []byte)
 		if now, err = lockBudgets(ctx, q); err != nil {
 			return err
 		}
+	case opUpdateProject:
+		body, err := bodyOf[gen.ProjectUpdate](a)
+		if err != nil {
+			return err
+		}
+		if body.WorkflowId == nil {
+			return errStale
+		}
+		// With the steps the switch takes away: a workflow edited since cannot
+		// take away more than the person saw.
+		current, err := switchOf(ctx, q, a.ProjectID, *body.WorkflowId)
+		var refused *problem.Error
+		if errors.As(err, &refused) {
+			return errStale
+		}
+		if err != nil {
+			return err
+		}
+		now = current
+	case opSetPriorityGroup:
+		var err error
+		if now, err = groupOf(ctx, q, a.ProjectID); err != nil {
+			return err
+		}
+	case opReplaceRunner:
+		was, err := decode[runnerChange](before)
+		if err != nil {
+			return err
+		}
+		r, err := lockRunner(ctx, q, a.RunnerID)
+		if errors.Is(err, problem.ErrNotFound) {
+			return errStale
+		}
+		if err != nil {
+			return err
+		}
+		current, ok := r.now(was)
+		if !ok {
+			return errStale
+		}
+		now = current
 	default:
 		return nil
 	}

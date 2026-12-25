@@ -129,7 +129,7 @@ func NewAPI(pool *pgxpool.Pool, authService *auth.Service, logger *slog.Logger, 
 		usageReviewHandlers: usagereview.NewHandlers(pool, svc, nil),
 	}
 	// The gate reads runs and budgets through the API, so it follows the options.
-	api.gate = orchestrator.NewGate(svc, workflows, api, api, logger)
+	api.gate = orchestrator.NewGate(svc, workflows, api.projectHandlers, api.runnerHandlers, api, api, logger)
 	api.orchestratorHandlers = orchestrator.NewHandlers(api.gate)
 	// The gate knows what the turns of the built-in orchestrator read and write.
 	svc.SetTurns(api.gate)

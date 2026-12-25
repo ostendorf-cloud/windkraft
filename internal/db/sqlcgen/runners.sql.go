@@ -285,6 +285,54 @@ func (q *Queries) InsertRunnerCapacities(ctx context.Context, arg InsertRunnerCa
 	return err
 }
 
+const listBriefRunners = `-- name: ListBriefRunners :many
+SELECT r.id, r.name, r.enabled, r.version,
+       EXISTS (SELECT 1 FROM hosts h WHERE h.runner_id = r.id) AS managed,
+       EXISTS (SELECT 1 FROM hosts h JOIN host_operations o ON o.host_id = h.id AND o.state = 'running'
+               WHERE h.runner_id = r.id) AS operation_runs
+FROM runners r
+WHERE r.deleted_at IS NULL
+ORDER BY r.name, r.id
+LIMIT $1::int
+`
+
+type ListBriefRunnersRow struct {
+	ID            uuid.UUID
+	Name          string
+	Enabled       bool
+	Version       *string
+	Managed       bool
+	OperationRuns bool
+}
+
+// The runners as the brief of the orchestrator lists them.
+func (q *Queries) ListBriefRunners(ctx context.Context, pageSize int32) ([]ListBriefRunnersRow, error) {
+	rows, err := q.db.Query(ctx, listBriefRunners, pageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListBriefRunnersRow{}
+	for rows.Next() {
+		var i ListBriefRunnersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Enabled,
+			&i.Version,
+			&i.Managed,
+			&i.OperationRuns,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFurtherAccounts = `-- name: ListFurtherAccounts :many
 SELECT agent_type, login FROM runner_capacities
 WHERE runner_id = $1 AND login <> ''
@@ -696,6 +744,19 @@ func (q *Queries) ResetCapacitySignIn(ctx context.Context, arg ResetCapacitySign
 	return err
 }
 
+const runnerHostBusy = `-- name: RunnerHostBusy :one
+SELECT EXISTS (SELECT 1 FROM hosts h JOIN host_operations o ON o.host_id = h.id AND o.state = 'running'
+               WHERE h.runner_id = $1::uuid)
+`
+
+// Whether an operation of the host of the runner runs.
+func (q *Queries) RunnerHostBusy(ctx context.Context, runnerID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, runnerHostBusy, runnerID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const setCapacitySignIn = `-- name: SetCapacitySignIn :exec
 UPDATE runner_capacities
 SET sign_in_state = $1, sign_in_kind = $2, sign_in_ends_at = $3, sign_in_reason = $4, sign_in_checked_at = $5
@@ -790,6 +851,33 @@ func (q *Queries) SetRunnerHours(ctx context.Context, arg SetRunnerHoursParams) 
 		arg.Now,
 		arg.ID,
 		arg.ReadHours,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setRunnerSlots = `-- name: SetRunnerSlots :execrows
+UPDATE runner_capacities
+SET slots = $1, updated_at = now()
+WHERE runner_id = $2 AND agent_type = $3 AND account IS NOT DISTINCT FROM $4::text
+`
+
+type SetRunnerSlotsParams struct {
+	Slots     int32
+	RunnerID  uuid.UUID
+	AgentType string
+	Account   *string
+}
+
+// The slots of one capacity the runner has. It adds none and keeps the account.
+func (q *Queries) SetRunnerSlots(ctx context.Context, arg SetRunnerSlotsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setRunnerSlots,
+		arg.Slots,
+		arg.RunnerID,
+		arg.AgentType,
+		arg.Account,
 	)
 	if err != nil {
 		return 0, err

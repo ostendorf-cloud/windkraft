@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -178,5 +179,64 @@ func TestAskModelsWithTheTokenOfTheOrchestrator(t *testing.T) {
 		strings.NewReader(""), &out, &errOut, lookup)
 	if code != 0 || !strings.Contains(out.String(), "waits for a person: entry 0192f0a0-0000-7000-8000-0000000000ee") || reason != "Two views help." {
 		t.Errorf("proposal: %d %q %q, reason %q", code, out.String(), errOut.String(), reason)
+	}
+}
+
+// With the token of the orchestrator a workflow and a runner change wait for a
+// person, and a priority group goes alone: the second of two requests would be
+// lost behind the proposal of the first.
+func TestSteeringProjectsAndRunnersWithTheTokenOfTheOrchestrator(t *testing.T) {
+	t.Parallel()
+	const id = "0192f0a0-0000-7000-8000-000000000042"
+	var writes []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		if r.Method == http.MethodGet {
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/projects"):
+				_, _ = io.WriteString(w, `{"items":[{"id":"`+id+`","name":"shop"}]}`)
+			case strings.HasSuffix(r.URL.Path, "/runners"):
+				_, _ = io.WriteString(w, `{"items":[{"id":"`+id+`","name":"box","capacity":[]}]}`)
+			case strings.HasSuffix(r.URL.Path, "/runners/"+id):
+				_, _ = io.WriteString(w, `{"id":"`+id+`","name":"box","enabled":true,"capacity":[]}`)
+			default:
+				_, _ = io.WriteString(w, `{"items":[{"id":"`+id+`","name":"flow"}]}`)
+			}
+			return
+		}
+		writes = append(writes, r.Method+" "+r.URL.Path+" "+r.Header.Get("Windkraft-Log-Reason"))
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = io.WriteString(w, `{"id":"0192f0a0-0000-7000-8000-0000000000ee","state":"proposed"}`)
+	}))
+	t.Cleanup(srv.Close)
+	run := func(args ...string) (int, string, string) {
+		var out, errOut bytes.Buffer
+		lookup := func(name string) (string, bool) {
+			v, ok := map[string]string{"WINDKRAFT_SERVER": srv.URL, "WINDKRAFT_TOKEN": "wko_" + strings.Repeat("a", 43)}[name]
+			return v, ok
+		}
+		code := execute(t.Context(), args, strings.NewReader(""), &out, &errOut, lookup)
+		return code, out.String(), errOut.String()
+	}
+
+	code, _, errOut := run("projects", "update", "shop", "--workflow", id, "--priority-group", id, "--log-reason", "x")
+	if code != exitUsage || !strings.Contains(errOut, "give the priority group alone") || len(writes) != 0 {
+		t.Errorf("both: %d %q %v", code, errOut, writes)
+	}
+	for _, args := range [][]string{
+		{"projects", "update", "shop", "--workflow", id},
+		{"projects", "update", "shop", "--no-priority-group"},
+		{"runners", "disable", "box"},
+	} {
+		code, out, errOut := run(append(args, "--log-reason", "x")...)
+		if code != 0 || !strings.Contains(out, "waits for a person") {
+			t.Errorf("%v: %d %q %q", args, code, out, errOut)
+		}
+	}
+	want := []string{
+		"PATCH /v1/projects/" + id + " x", "PUT /v1/projects/" + id + "/priority-group x", "PUT /v1/runners/" + id + " x",
+	}
+	if !slices.Equal(writes, want) {
+		t.Errorf("writes = %v", writes)
 	}
 }

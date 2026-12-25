@@ -184,6 +184,65 @@ test.describe('orchestrator', () => {
     expect(((await start.json()) as { detail: string }).detail).toContain('A person holds this task')
   })
 
+  test('the token pauses a runner once a person accepts, and the person takes it back', async ({ page }) => {
+    const name = unique('steered')
+    await page.goto('/en-US/settings')
+    await saveOrchestrator(page, () => page.getByLabel('Mode', { exact: true }).selectOption('external'))
+    await page.getByRole('button', { name: /^(Create|Replace) token$/ }).click()
+    const confirm = page.getByRole('alertdialog')
+    if (await confirm.isVisible()) await confirm.getByRole('button', { name: 'Replace token' }).click()
+    const token = await page.getByRole('textbox', { name: 'Token' }).inputValue()
+    await page.getByRole('button', { name: 'I have copied it' }).click()
+
+    const origin = new URL(page.url()).origin
+    const runner = { name, enabled: true, read_access: true, capacity: [{ agent_type: 'claude', slots: 1 }] }
+    const created = await page.request.post(`${apiUrl}/v1/runners`, {
+      headers: { Origin: origin },
+      data: runner,
+    })
+    expect(created.status()).toBe(201)
+    const { id } = ((await created.json()) as { runner: { id: string } }).runner
+    const enabled = async () =>
+      ((await (await page.request.get(`${apiUrl}/v1/runners/${id}`)).json()) as { enabled: boolean }).enabled
+
+    try {
+      const answer = await fetch(`${apiUrl}/v1/runners/${id}`, {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Windkraft-Log-Reason': 'It is behind the server.',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ ...runner, enabled: false }),
+      })
+      expect(answer.status).toBe(202)
+      expect(await enabled()).toBe(true)
+
+      await page.goto('/en-US/orchestrator')
+      const proposal = page
+        .getByRole('region', { name: 'Waiting for you' })
+        .getByRole('article')
+        .filter({ hasText: name })
+      await expect(proposal).toContainText('Takes work')
+      await proposal.getByRole('button', { name: 'Accept proposal' }).click()
+      const done = page.getByRole('region', { name: 'Log' }).getByRole('article').filter({ hasText: name })
+      await expect(done.getByRole('button', { name: 'Take back action' })).toBeVisible()
+      expect(await enabled()).toBe(false)
+
+      await done.getByRole('button', { name: 'Take back action' }).click()
+      await page.getByRole('dialog').getByRole('button', { name: 'Take back action' }).click()
+      await expect(done).toContainText('Taken back')
+      expect(await enabled()).toBe(true)
+    } finally {
+      // The other tests share the server: a runner is paused before it is deleted.
+      await page.request.put(`${apiUrl}/v1/runners/${id}`, {
+        headers: { Origin: origin },
+        data: { ...runner, enabled: false },
+      })
+      await page.request.delete(`${apiUrl}/v1/runners/${id}`, { headers: { Origin: origin } })
+    }
+  })
+
   test('a person sets whether the orchestrator may ask several models', async ({ page }) => {
     await page.goto('/en-US/settings')
     const opinions = page.getByLabel('Ask several models for their view')

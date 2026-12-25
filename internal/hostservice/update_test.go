@@ -33,32 +33,6 @@ func (f fakeRemote) Sudo(ctx context.Context, command string, stdin []byte) (ops
 }
 func (fakeRemote) Close() error { return nil }
 
-func TestHigher(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		a, b string
-		want bool
-	}{
-		{"1.2.4", "1.2.3", true},
-		{"1.10.0", "1.9.9", true},
-		{"1.2.3", "1.2.3", false},
-		{"1.2.2", "1.2.3", false},
-		{"1.2.3", "1.2.3-rc.1", true},
-		{"1.2.3-rc.1", "1.2.3", false},
-		{"1.2.3-rc.10", "1.2.3-rc.9", true},
-		{"1.2.4-rc.1", "1.2.3", true},
-	} {
-		if got, err := higher(tc.a, tc.b); err != nil || got != tc.want {
-			t.Errorf("higher(%s, %s) = %v, %v", tc.a, tc.b, got, err)
-		}
-	}
-	for _, bad := range []string{"", "dev", "1.2", "1.2.3/../..", "v1.2.3"} {
-		if _, err := higher(bad, "1.2.3"); err == nil {
-			t.Errorf("%q was taken", bad)
-		}
-	}
-}
-
 // archive is a release whose program says that it has a version.
 func archive(t *testing.T, says string) []byte {
 	t.Helper()

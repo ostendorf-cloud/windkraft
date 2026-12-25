@@ -322,6 +322,7 @@ func (a *app) runnersSwitch(enable bool) *cobra.Command {
 		Use:   verb + " <id|name>",
 		Short: short,
 		Long: effect + " The command asks nothing.\n" + raceNote + "\n" +
+			"The token of the orchestrator may do this with --log-reason. By default it waits for a person, and it is refused while an operation of the host of the runner runs.\n" +
 			"-o json prints the runner as the API returns it.",
 		Example: "  windkraft runners " + verb + " workstation",
 		Args:    cobra.ExactArgs(1),
@@ -363,6 +364,7 @@ func (a *app) runnersSet() *cobra.Command {
 			priorityText + "\n" +
 			hoursText + " --hours replaces the whole list, and --no-hours removes the hours.\n" +
 			"The name, whether it is enabled, whether its runs read, and its runner priority without --priority, its hours without --hours and --no-hours and every capacity you do not name stay as they are.\n" +
+			"The token of the orchestrator changes only the slots of a type or account the runner has, with --log-reason. By default that waits for a person.\n" +
 			raceNote + "\n-o json prints the runner as the API returns it.",
 		Example: "  windkraft runners set workstation --slots claude=3\n  windkraft runners set workstation --slots claude=2,codex=1\n  windkraft runners set workstation --slots codex:work-2=1\n  windkraft runners set workstation --priority 10\n  windkraft runners set workstation --priority=-10\n  windkraft runners set workstation --hours \"mon-fri 18:00-23:00\" --hours \"sat,sun 00:00-00:00\" --time-zone Europe/Berlin\n  windkraft runners set workstation --no-hours",
 		Args:    cobra.ExactArgs(1),

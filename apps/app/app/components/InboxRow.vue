@@ -35,6 +35,14 @@ const about = computed(() => {
     :secret="item.secret"
     :selected="props.selected !== null && props.selected === item.task?.id"
   />
+  <InboxProposalRow
+    v-else-if="item.kind === 'proposal' && !item.task"
+    :item="item"
+    :to="to"
+    :selected="selected"
+    :title="t('inbox.proposal.title', { operation })"
+    :line="about"
+  />
   <ListRow
     v-else-if="item.kind === 'proposal'"
     :to="to"

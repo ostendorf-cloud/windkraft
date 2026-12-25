@@ -2819,6 +2819,8 @@
       "cancel": "Cancel tasks",
       "runs": "Stop runs, retry, move, rebind and start tasks anyway",
       "step_settings": "Change the time limit and account of a step",
+      "projects": "Choose the workflow and priority group of a project",
+      "runners": "Pause and resume runners and change their slots",
       "limits": "Raise or remove limits and budgets",
       "confirm_action": "Confirm that an action of yours is done",
       "hold": "Hold a waiting item",
@@ -2865,6 +2867,9 @@
       "activateTask": "Start a task from the backlog",
       "stopRun": "Stop a run",
       "replaceWorkflow": "Change steps of a workflow",
+      "updateProject": "Change the workflow of a project",
+      "setProjectPriorityGroup": "Change the priority group of a project",
+      "replaceRunner": "Change a runner",
       "replaceBudgets": "Change budgets",
       "holdTask": "Hold a task",
       "endTaskHold": "End a hold",
@@ -2898,7 +2903,13 @@
       "until_task_id": "Until this task is done",
       "level": "Notification",
       "model": "Model",
-      "max_runs": "Runs at most"
+      "max_runs": "Runs at most",
+      "workflow_id": "Workflow",
+      "priority_group_id": "Priority group",
+      "removed_person_steps": "Steps of a person that go away",
+      "added_merge_steps": "New steps that merge without a person",
+      "enabled": "Takes work",
+      "slots": "Slots"
     },
     "settings": {
       "text": "Choose who runs the orchestrator and what it may do. Every action is logged with its reason.",
@@ -3071,7 +3082,12 @@
       "declined": "Declined",
       "taken_back": "Taken back"
     },
-    "clearFilters": "Clear filters"
+    "clearFilters": "Clear filters",
+    "value": {
+      "true": "yes",
+      "false": "no",
+      "noGroup": "No group"
+    }
   },
   "priorityGroup": {
     "title": "Priority groups",

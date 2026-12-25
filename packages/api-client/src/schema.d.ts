@@ -305,6 +305,16 @@ export interface paths {
          *     `workflow_id` applies to every task that has not started: an active one
          *     on a step key the new workflow lacks moves to `needs_attention`. A
          *     started task keeps its revision.
+         *     With the token of the orchestrator only `workflow_id` may be set, any
+         *     other field answers `403`. The same workflow as now answers
+         *     `invalid_state`. A switch to a workflow that lacks a person step of the
+         *     current one is always a proposal, also with `alone`: a step with `human`
+         *     that the new workflow has no step of the same key and kind for, that
+         *     loses `person_only` or gains `skip_without_questions` or
+         *     `skip_for_user_tasks`, or a `wait_for_merge` step that the new workflow
+         *     has no step of the same key and action for, or that gains
+         *     `skip_for_user_tasks`. So is a switch to a workflow with a
+         *     `merge_pull_request` step when the current one has none.
          */
         patch: operations["updateProject"];
         trace?: never;
@@ -379,6 +389,7 @@ export interface paths {
          * @description Puts the project into the group, or takes it out with `null`. A project
          *     is in at most one group. An unknown group answers `validation_failed` on
          *     `priority_group_id`.
+         *     With the token of the orchestrator this needs the authority `projects`.
          */
         put: operations["setProjectPriorityGroup"];
         post?: never;
@@ -886,6 +897,11 @@ export interface paths {
         /**
          * Change a runner
          * @description Changes name, capacity and whether the runner takes new work. A disabled runner finishes its running runs. When the change adds a capacity or gives one an account, a connected runner is asked for its sign-in, and `sign_in.checking` is true until it answers.
+         *     With the token of the orchestrator only `enabled` and the slots of a
+         *     capacity the runner has may differ, and the body names the whole runner
+         *     without `hours`. Every other difference answers `403`, no difference
+         *     `invalid_state`. While an operation of the host of the runner runs,
+         *     `enabled` cannot change (`invalid_state`).
          */
         put: operations["replaceRunner"];
         post?: never;
@@ -3501,12 +3517,12 @@ export interface components {
          *     backlog. `start_others`: start a task that somebody else put into the backlog. `triage`: approve or reject at the approval a task of a person
          *     skips. `plan`: approve or reject at every other approval. `answers`: answer questions. `pass_on`:
          *     pass an item to a person. `hold`: hold a waiting item or a task in the backlog and end its own hold. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
-         *     stop a run. `step_settings`: time limit and account of an agent step. `limits`: raise or remove
+         *     stop a run. `step_settings`: time limit and account of an agent step. `projects`: the workflow and the priority group of a project. `runners`: pause, resume and slots of a runner. `limits`: raise or remove
          *     a limit of a task or a budget. `confirm_action`: confirm a step a person has to act on. `opinions`:
          *     ask several models for their view on a task. `rules`: add or change a rule of a person.
          * @enum {string}
          */
-        OrchestratorKey: "tasks" | "start_others" | "triage" | "plan" | "answers" | "pass_on" | "hold" | "cancel" | "runs" | "opinions" | "step_settings" | "limits" | "confirm_action" | "rules";
+        OrchestratorKey: "tasks" | "start_others" | "triage" | "plan" | "answers" | "pass_on" | "hold" | "cancel" | "runs" | "opinions" | "step_settings" | "projects" | "runners" | "limits" | "confirm_action" | "rules";
         /**
          * @description `alone`: it acts. `ask`: it proposes and a person accepts. `never`: refused.
          * @enum {string}
@@ -3926,6 +3942,10 @@ export interface components {
             run_id?: string;
             /** Format: uuid */
             rule_id?: string;
+            /** Format: uuid */
+            project_id?: string;
+            /** Format: uuid */
+            runner_id?: string;
             /** @description The body of the request of the operation. */
             body?: unknown;
             reason: string;
@@ -4033,6 +4053,10 @@ export interface components {
             workflow_id: string | null;
             /** Format: uuid */
             run_id: string | null;
+            /** Format: uuid */
+            project_id: string | null;
+            /** Format: uuid */
+            runner_id: string | null;
             /** @description The body of the request. Its text comes from the orchestrator and is untrusted. */
             request: {
                 [key: string]: unknown;
@@ -4045,8 +4069,8 @@ export interface components {
                 [key: string]: unknown;
             } | null;
             /**
-             * @description The name of each task, project, runner and workflow that `workflow_id`, `request` or
-             *     `before` mention by ID, by that ID. A task is `#<number> <title>`. What no longer exists
+             * @description The name of each task, project, runner, workflow and priority group that `workflow_id`,
+             *     `project_id`, `runner_id`, `request` or `before` mention by ID, by that ID. A task is `#<number> <title>`. What no longer exists
              *     is left out. Untrusted text.
              */
             names: {
@@ -9750,7 +9774,21 @@ export interface operations {
     updateProject: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+                 *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+                 * @example The plan covers every point of the task.
+                 */
+                "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
+                /**
+                 * @description The message of a person this write answers, so that it shows under that message. It was
+                 *     delivered to a session outside, in this turn or an earlier one. With the token of the
+                 *     orchestrator another value is answered with 400 and nothing is performed. Ignored otherwise.
+                 * @example 01a2a6d4-3c78-7718-8af7-000000000002
+                 */
+                "Windkraft-Message"?: components["parameters"]["OrchestratorAnsweredMessage"];
+            };
             path: {
                 project_id: components["parameters"]["ProjectId"];
             };
@@ -9771,6 +9809,7 @@ export interface operations {
                     "application/json": components["schemas"]["Project"];
                 };
             };
+            202: components["responses"]["OrchestratorProposed"];
             default: components["responses"]["Problem"];
         };
     };
@@ -9915,7 +9954,21 @@ export interface operations {
     setProjectPriorityGroup: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+                 *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+                 * @example The plan covers every point of the task.
+                 */
+                "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
+                /**
+                 * @description The message of a person this write answers, so that it shows under that message. It was
+                 *     delivered to a session outside, in this turn or an earlier one. With the token of the
+                 *     orchestrator another value is answered with 400 and nothing is performed. Ignored otherwise.
+                 * @example 01a2a6d4-3c78-7718-8af7-000000000002
+                 */
+                "Windkraft-Message"?: components["parameters"]["OrchestratorAnsweredMessage"];
+            };
             path: {
                 project_id: components["parameters"]["ProjectId"];
             };
@@ -9941,6 +9994,7 @@ export interface operations {
                     "application/json": components["schemas"]["Project"];
                 };
             };
+            202: components["responses"]["OrchestratorProposed"];
             default: components["responses"]["Problem"];
         };
     };
@@ -10606,7 +10660,21 @@ export interface operations {
     replaceRunner: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+                 *     orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+                 * @example The plan covers every point of the task.
+                 */
+                "Windkraft-Log-Reason"?: components["parameters"]["OrchestratorReason"];
+                /**
+                 * @description The message of a person this write answers, so that it shows under that message. It was
+                 *     delivered to a session outside, in this turn or an earlier one. With the token of the
+                 *     orchestrator another value is answered with 400 and nothing is performed. Ignored otherwise.
+                 * @example 01a2a6d4-3c78-7718-8af7-000000000002
+                 */
+                "Windkraft-Message"?: components["parameters"]["OrchestratorAnsweredMessage"];
+            };
             path: {
                 runner_id: components["parameters"]["RunnerId"];
             };
@@ -10627,6 +10695,7 @@ export interface operations {
                     "application/json": components["schemas"]["Runner"];
                 };
             };
+            202: components["responses"]["OrchestratorProposed"];
             default: components["responses"]["Problem"];
         };
     };

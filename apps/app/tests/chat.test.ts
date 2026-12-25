@@ -144,6 +144,16 @@ describe('the conversation', () => {
     ])
   })
 
+  it('counts the steering of projects and runners as settings', () => {
+    expect(
+      dayParts([
+        { key: 'projects', operation: 'updateProject', outcome: '', count: 1 },
+        { key: 'projects', operation: 'setProjectPriorityGroup', outcome: '', count: 2 },
+        { key: 'runners', operation: 'replaceRunner', outcome: '', count: 3 },
+      ]),
+    ).toEqual([{ phrase: 'settings', count: 6 }])
+  })
+
   it('counts a level of an item as a change of a task', () => {
     expect(dayParts([{ key: 'pass_on', operation: 'setTaskLevel', outcome: '', count: 4 }])).toEqual([
       { phrase: 'changed', count: 4 },

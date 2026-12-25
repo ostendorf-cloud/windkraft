@@ -47,6 +47,8 @@ var table = []row{
 	{gen.KeyRuns, gen.AuthorityAlone, anyMode},
 	{gen.KeyOpinions, gen.AuthorityAsk, anyMode},
 	{gen.KeyStepSettings, gen.AuthorityAlone, anyMode},
+	{gen.KeyProjects, gen.AuthorityAsk, anyMode},
+	{gen.KeyRunners, gen.AuthorityAsk, anyMode},
 	{gen.KeyLimits, gen.AuthorityAsk, notAlone},
 	{gen.KeyConfirmAction, gen.AuthorityAsk, fixedAsk},
 	{gen.KeyRules, gen.AuthorityAsk, fixedAsk},

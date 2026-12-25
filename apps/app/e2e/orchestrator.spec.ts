@@ -204,3 +204,63 @@ for (const scheme of ['light', 'dark'] as const) {
     expect(await accessibilityFindings(page)).toEqual([])
   })
 }
+
+test.describe('steering projects and runners', () => {
+  // The mock has no webhook, so the settings page logs its 404.
+  test.use({ allowStatuses: [404] })
+
+  for (const [locale, scheme, region, kinds, ask, texts] of [
+    [
+      'en-US',
+      'light',
+      'Waiting for you',
+      [
+        'Choose the workflow and priority group of a project',
+        'Pause and resume runners and change their slots',
+      ],
+      'ask',
+      ['Steps of a person that go away', 'Approve plan', 'Default', 'Takes work', 'Slots: claude · personal'],
+    ],
+    [
+      'de-DE',
+      'dark',
+      'Wartet auf dich',
+      [
+        'Workflow und Prioritätsgruppe eines Projekts wählen',
+        'Runner pausieren und fortsetzen und ihre Slots ändern',
+      ],
+      'ask',
+      ['Schritte einer Person, die wegfallen', 'Approve plan', 'Default', 'Nimmt Arbeit an', 'nein'],
+    ],
+  ] as const) {
+    test(`a switch and a runner change say what they change, ${locale} ${scheme}`, async ({
+      page,
+      request,
+    }) => {
+      await request.post(`${apiOrigin}/__mock/steering-proposals`)
+      await page.setViewportSize({ width: 360, height: 740 })
+      await page.emulateMedia({ colorScheme: scheme })
+      const overflow = () =>
+        page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+      await page.goto(`/${locale}/orchestrator`)
+      const proposals = page.getByRole('region', { name: region })
+      for (const text of texts) await expect(proposals).toContainText(text)
+      // The project and the runner have no task, so their names stand under the title.
+      await expect(proposals.getByText(longTitle, { exact: true })).toBeVisible()
+      await expect(proposals.getByText(longModel, { exact: true })).toBeVisible()
+      expect(await overflow()).toBe(0)
+      expect(await accessibilityFindings(page)).toEqual([])
+
+      // The row of the inbox names them too.
+      await page.goto(`/${locale}/inbox`)
+      await expect(page.getByRole('link', { name: new RegExp(longTitle) })).toBeVisible()
+      await expect(page.getByRole('link', { name: new RegExp(longModel) })).toBeVisible()
+      expect(await overflow()).toBe(0)
+
+      await page.goto(`/${locale}/settings`)
+      for (const kind of kinds) await expect(page.getByLabel(kind)).toHaveValue(ask)
+      await page.getByLabel(kinds[0]).selectOption('never')
+      await expect(page.getByLabel(kinds[0])).toHaveValue('never')
+    })
+  }
+})

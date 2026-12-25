@@ -135,6 +135,58 @@ describe('changeRows', () => {
     ).toBe('Releases · build')
   })
 
+  it('names the workflows of a switch and the steps of a person that go away', () => {
+    const names = { a: 'Default', b: 'Short' }
+    const before = {
+      workflow_id: 'a',
+      removed_person_steps: ['Approve plan', 'Answers'],
+      added_merge_steps: ['Merge'],
+    }
+    expect(changeRows(entry('updateProject', { workflow_id: 'b' }, before, names))).toEqual([
+      { field: 'workflow_id', subject: null, from: 'Default', to: 'Short' },
+      { field: 'removed_person_steps', subject: null, from: null, to: 'Approve plan, Answers' },
+      { field: 'added_merge_steps', subject: null, from: null, to: 'Merge' },
+    ])
+    expect(
+      changeRows(
+        entry('updateProject', { workflow_id: 'b' }, { workflow_id: 'a', removed_person_steps: [] }, names),
+      ),
+    ).toHaveLength(1)
+  })
+
+  it('shows both priority groups, also when one is none', () => {
+    expect(
+      changeRows(
+        entry(
+          'setProjectPriorityGroup',
+          { priority_group_id: null },
+          { priority_group_id: 'g' },
+          { g: 'First' },
+        ),
+      ),
+    ).toEqual([{ field: 'priority_group_id', subject: null, from: 'First', to: null }])
+  })
+
+  it('shows whether a runner takes work and each changed slot', () => {
+    const slots = (n: number, m: number) => [
+      { agent_type: 'claude', account: 'a', slots: n },
+      { agent_type: 'codex', account: null, slots: m },
+    ]
+    expect(
+      changeRows(
+        entry(
+          'replaceRunner',
+          { enabled: false, capacity: slots(0, 3) },
+          { enabled: true, capacity: slots(2, 1) },
+        ),
+      ),
+    ).toEqual([
+      { field: 'enabled', subject: null, from: 'true', to: 'false' },
+      { field: 'slots', subject: 'claude · a', from: '2', to: '0' },
+      { field: 'slots', subject: 'codex', from: '1', to: '3' },
+    ])
+  })
+
   it('names the project, the runner and what a task waits for', () => {
     const names = { p: 'Shop', r: 'Runner 1', a: '#1 First' }
     expect(changeRows(entry('createTask', { project_id: 'p' }, null, names))[0]?.to).toBe('Shop')
@@ -146,6 +198,15 @@ describe('changeRows', () => {
 })
 
 describe('operationKeys', () => {
+  it('names the steering operations in both languages, and none ends work', () => {
+    for (const operation of ['updateProject', 'setProjectPriorityGroup', 'replaceRunner'] as const) {
+      expect(operationKeys[operation]).toBe(`orchestrator.operation.${operation}`)
+      expect(en.orchestrator.operation[operation]).toBeTruthy()
+      expect(de.orchestrator.operation[operation]).toBeTruthy()
+      expect(endingOperations).not.toContain(operation)
+    }
+  })
+
   it('names a park and a start in both languages, and neither ends work', () => {
     for (const operation of ['deferTask', 'activateTask'] as const) {
       expect(operationKeys[operation]).toBe(`orchestrator.operation.${operation}`)

@@ -132,6 +132,20 @@ func actingOn(t *testing.T) map[gen.OrchestratorKey]func() acting {
 			return send(e, token, http.StatusOK, http.MethodPut, "/workflows/"+own.Id.String(),
 				gen.WorkflowReplace{Name: own.Name, Steps: own.Steps, Version: own.Version})
 		},
+		gen.KeyProjects: func() acting {
+			e, _, token := actingEnv(t)
+			project := e.project("app", e.flowOf(nil).Id)
+			return send(e, token, http.StatusOK, http.MethodPatch, "/projects/"+project.Id.String(),
+				map[string]any{"workflow_id": e.flowOf(&signStep{kind: "approval"}).Id})
+		},
+		gen.KeyRunners: func() acting {
+			e := newSchedEnv(t)
+			runner := e.runnerWith("box", true, capacity{agentType: "claude", account: "a", slots: 2})
+			token := e.orchestratorToken()
+			body := runnerBodyOf(e.getRunner(runner))
+			body.Enabled = false
+			return send(e, token, http.StatusOK, http.MethodPut, "/runners/"+runner.String(), body)
+		},
 		gen.KeyLimits: func() acting {
 			w := toPlanApproval(t)
 			w.e.exec("UPDATE settings SET task_limit_runs = 10")
@@ -252,6 +266,76 @@ func TestAStaleProposalIsNotPerformed(t *testing.T) {
 			}
 
 			person(c.restore(task, other))
+			decode[gen.OrchestratorLogEntry](t, e.decide(entry.Id, "accept", nil), http.StatusOK)
+		})
+	}
+}
+
+// The same for what the orchestrator steers: a project and a runner.
+func TestAStaleProposalOfASteeringActionIsNotPerformed(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name string
+		key  gen.OrchestratorKey
+		// steer sets up the proposal and returns what a person changes and
+		// what brings back the values the proposal shows.
+		steer func(e *schedEnv, token string) (change, restore func())
+	}{
+		{name: "workflow", key: gen.KeyProjects, steer: func(e *schedEnv, token string) (func(), func()) {
+			old, next, theirs := e.flowOf(nil), e.flowOf(nil), e.flowOf(nil)
+			project := e.project("app", old.Id)
+			e.switchTo(token, project.Id, next.Id)
+			person := func(id uuid.UUID) func() {
+				return func() {
+					decode[gen.Project](e.t, e.do(http.MethodPatch, "/projects/"+project.Id.String(), map[string]any{"workflow_id": id}), http.StatusOK)
+				}
+			}
+			return person(theirs.Id), person(old.Id)
+		}},
+		{name: "priority group", key: gen.KeyProjects, steer: func(e *schedEnv, token string) (func(), func()) {
+			project := e.project("app", e.flowOf(nil).Id)
+			group := func(name string) uuid.UUID {
+				return decode[gen.PriorityGroup](e.t, e.do(http.MethodPost, "/priority-groups", map[string]any{"name": name}), http.StatusCreated).Id
+			}
+			first, second := group("first"), group("second")
+			path := "/projects/" + project.Id.String() + "/priority-group"
+			decode[gen.OrchestratorLogEntry](e.t, e.asToken(token, http.MethodPut, path, "why", map[string]any{"priority_group_id": first}), http.StatusAccepted)
+			person := func(id any) func() {
+				return func() {
+					decode[gen.Project](e.t, e.do(http.MethodPut, path, map[string]any{"priority_group_id": id}), http.StatusOK)
+				}
+			}
+			return person(second), person(nil)
+		}},
+		{name: "runner", key: gen.KeyRunners, steer: func(e *schedEnv, token string) (func(), func()) {
+			runner := e.runnerWith("box", true, capacity{agentType: "claude", account: "a", slots: 2})
+			if code := e.orchestratorWrite(token, runner, func(w *gen.RunnerWrite) { w.Capacity[0].Slots = 5 }); code != http.StatusAccepted {
+				e.t.Fatalf("status = %d", code)
+			}
+			person := func(slots int) func() {
+				return func() {
+					body := runnerBodyOf(e.getRunner(runner))
+					body.Capacity[0].Slots = slots
+					decode[gen.Runner](e.t, e.do(http.MethodPut, "/runners/"+runner.String(), body), http.StatusOK)
+				}
+			}
+			return person(3), person(2)
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			e := newSchedEnv(t)
+			token := e.orchestratorToken()
+			e.authorityOf(c.key, gen.AuthorityAsk)
+			change, restore := c.steer(e, token)
+			entry := e.newest()
+
+			change()
+			expectProblem(t, e.decide(entry.Id, "accept", nil), http.StatusConflict, gen.Conflict)
+			if got := e.newest(); got.State != gen.EntryProposed {
+				t.Errorf("state = %s", got.State)
+			}
+			restore()
 			decode[gen.OrchestratorLogEntry](t, e.decide(entry.Id, "accept", nil), http.StatusOK)
 		})
 	}

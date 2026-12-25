@@ -163,38 +163,55 @@ func (h *Handlers) DeletePriorityGroup(ctx context.Context, req gen.DeletePriori
 
 // SetProjectPriorityGroup puts a project into a group, or takes it out.
 func (h *Handlers) SetProjectPriorityGroup(ctx context.Context, req gen.SetProjectPriorityGroupRequestObject) (gen.SetProjectPriorityGroupResponseObject, error) {
-	id, group := req.ProjectId, req.Body.PriorityGroupId
 	var out gen.Project
-	err := h.changeGroups(ctx, &events.Event{Kind: events.KindProject, ID: id, ProjectID: &id}, func(q *sqlcgen.Queries) error {
-		if _, err := q.GetProjectForUpdate(ctx, id); db.IsNoRows(err) {
-			return problem.ErrNotFound
-		} else if err != nil {
-			return fmt.Errorf("lock project: %w", err)
-		}
-		if group != nil {
-			if _, err := q.GetPriorityGroup(ctx, *group); db.IsNoRows(err) {
-				return problem.Invalid(problem.Field("priority_group_id", gen.UnknownPriorityGroup))
-			} else if err != nil {
-				return fmt.Errorf("get priority group: %w", err)
-			}
-		}
-		row, err := q.SetProjectPriorityGroup(ctx, sqlcgen.SetProjectPriorityGroupParams{ID: id, PriorityGroupID: group})
-		if err != nil {
-			return fmt.Errorf("set the priority group: %w", err)
-		}
-		runners, err := runnerIDs(ctx, q, []uuid.UUID{id})
-		if err != nil {
-			return err
-		}
-		updated := []gen.Project{toAPI(row, runners[id])}
-		if err := fillDefaultBranch(ctx, q, updated); err != nil {
-			return err
-		}
-		out = updated[0]
-		return nil
+	err := db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
+		var err error
+		out, err = SetPriorityGroupIn(ctx, q, req.ProjectId, req.Body.PriorityGroupId)
+		return err
 	})
 	if err != nil {
 		return nil, err
 	}
+	h.GroupChanged(out.Id)
 	return gen.SetProjectPriorityGroup200JSONResponse(out), nil
+}
+
+// GroupChanged publishes the change of a project after the commit.
+func (h *Handlers) GroupChanged(id uuid.UUID) {
+	h.bus.Publish(events.Event{Kind: events.KindProject, ID: id, ProjectID: &id})
+}
+
+// SetPriorityGroupIn puts a project into a group, or takes it out, inside the
+// transaction of q. It takes the lock of the groups before the row of the
+// project, as every change of the groups does.
+func SetPriorityGroupIn(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, group *uuid.UUID) (gen.Project, error) {
+	var out gen.Project
+	if err := q.LockPriorityGroups(ctx); err != nil {
+		return out, fmt.Errorf("lock priority groups: %w", err)
+	}
+	if _, err := q.GetProjectForUpdate(ctx, id); db.IsNoRows(err) {
+		return out, problem.ErrNotFound
+	} else if err != nil {
+		return out, fmt.Errorf("lock project: %w", err)
+	}
+	if group != nil {
+		if _, err := q.GetPriorityGroup(ctx, *group); db.IsNoRows(err) {
+			return out, problem.Invalid(problem.Field("priority_group_id", gen.UnknownPriorityGroup))
+		} else if err != nil {
+			return out, fmt.Errorf("get priority group: %w", err)
+		}
+	}
+	row, err := q.SetProjectPriorityGroup(ctx, sqlcgen.SetProjectPriorityGroupParams{ID: id, PriorityGroupID: group})
+	if err != nil {
+		return out, fmt.Errorf("set the priority group: %w", err)
+	}
+	runners, err := runnerIDs(ctx, q, []uuid.UUID{id})
+	if err != nil {
+		return out, err
+	}
+	updated := []gen.Project{toAPI(row, runners[id])}
+	if err := fillDefaultBranch(ctx, q, updated); err != nil {
+		return out, err
+	}
+	return updated[0], nil
 }

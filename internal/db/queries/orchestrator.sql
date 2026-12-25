@@ -49,9 +49,10 @@ DELETE FROM orchestrator_authority WHERE key = @key;
 
 -- name: InsertOrchestratorEntry :one
 INSERT INTO orchestrator_log (source, key, operation, task_id, workflow_id, run_id, request, dedupe, before, result,
-                              reason, state, detail, decided_by, decided_at, rule_id)
+                              reason, state, detail, decided_by, decided_at, rule_id, project_id, runner_id)
 VALUES (@source, @key, @operation, @task_id, @workflow_id, @run_id, @request, @dedupe, @before, @result,
-        @reason, @state, @detail, @decided_by, @decided_at, sqlc.narg('rule_id'))
+        @reason, @state, @detail, @decided_by, @decided_at, sqlc.narg('rule_id'), sqlc.narg('project_id'),
+        sqlc.narg('runner_id'))
 ON CONFLICT (dedupe) WHERE state = 'proposed' DO NOTHING
 RETURNING id;
 
@@ -143,7 +144,8 @@ WHERE id = @id;
 SELECT id, ('#' || number::text || ' ' || title)::text AS name FROM tasks WHERE tasks.id = ANY(@ids::uuid[])
 UNION ALL SELECT id, name::text FROM projects WHERE projects.id = ANY(@ids::uuid[])
 UNION ALL SELECT id, name::text FROM runners WHERE runners.id = ANY(@ids::uuid[])
-UNION ALL SELECT id, name::text FROM workflows WHERE workflows.id = ANY(@ids::uuid[]);
+UNION ALL SELECT id, name::text FROM workflows WHERE workflows.id = ANY(@ids::uuid[])
+UNION ALL SELECT id, name::text FROM priority_groups WHERE priority_groups.id = ANY(@ids::uuid[]);
 
 -- name: SetNoReactionMinutes :exec
 UPDATE orchestrator SET no_reaction_minutes = @minutes, updated_at = now() WHERE singleton;

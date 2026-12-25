@@ -2819,6 +2819,8 @@
       "cancel": "Aufgaben abbrechen",
       "runs": "Läufe stoppen, Aufgaben wiederholen, verschieben, neu binden und trotzdem starten",
       "step_settings": "Zeitlimit und Konto eines Schritts ändern",
+      "projects": "Workflow und Prioritätsgruppe eines Projekts wählen",
+      "runners": "Runner pausieren und fortsetzen und ihre Slots ändern",
       "limits": "Limits und Budgets erhöhen oder entfernen",
       "confirm_action": "Bestätigen, dass eine Handlung von dir erledigt ist",
       "hold": "Wartende Einträge zurückstellen",
@@ -2865,6 +2867,9 @@
       "activateTask": "Aufgabe aus dem Backlog starten",
       "stopRun": "Lauf stoppen",
       "replaceWorkflow": "Schritte eines Workflows ändern",
+      "updateProject": "Workflow eines Projekts ändern",
+      "setProjectPriorityGroup": "Prioritätsgruppe eines Projekts ändern",
+      "replaceRunner": "Runner ändern",
       "replaceBudgets": "Budgets ändern",
       "holdTask": "Aufgabe zurückstellen",
       "endTaskHold": "Zurückstellung beenden",
@@ -2898,7 +2903,13 @@
       "until_task_id": "Bis diese Aufgabe erledigt ist",
       "level": "Benachrichtigung",
       "model": "Modell",
-      "max_runs": "Läufe höchstens"
+      "max_runs": "Läufe höchstens",
+      "workflow_id": "Workflow",
+      "priority_group_id": "Prioritätsgruppe",
+      "removed_person_steps": "Schritte einer Person, die wegfallen",
+      "added_merge_steps": "Neue Schritte, die ohne eine Person mergen",
+      "enabled": "Nimmt Arbeit an",
+      "slots": "Slots"
     },
     "settings": {
       "text": "Wähle, wer den Orchestrator ausführt und was er darf. Jede Aktion wird mit ihrem Grund protokolliert.",
@@ -3071,7 +3082,12 @@
       "declined": "Zurückgewiesen",
       "taken_back": "Zurückgenommen"
     },
-    "clearFilters": "Filter zurücksetzen"
+    "clearFilters": "Filter zurücksetzen",
+    "value": {
+      "true": "ja",
+      "false": "nein",
+      "noGroup": "Keine Gruppe"
+    }
   },
   "priorityGroup": {
     "title": "Prioritätsgruppen",

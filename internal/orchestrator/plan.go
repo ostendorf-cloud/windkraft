@@ -15,6 +15,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
+	"github.com/ostendorf-cloud/windkraft/internal/release"
 )
 
 const (
@@ -218,6 +219,17 @@ func (g *Gate) shared(ctx context.Context, q *sqlcgen.Queries, rows []event, in 
 	return nil
 }
 
+// targetName says which project or runner an action is about, or nothing.
+func targetName(project, runner *string) string {
+	switch {
+	case project != nil:
+		return " for project " + *project
+	case runner != nil:
+		return " for runner " + *runner
+	}
+	return ""
+}
+
 // askedLevel is the level an action asked for, or empty.
 func askedLevel(a gen.OrchestratorTurnAction) string {
 	if a.Operation != opPassOnTask && a.Operation != opSetTaskLevel {
@@ -246,6 +258,63 @@ func startableBacklog(ctx context.Context, q *sqlcgen.Queries) (brief.Backlog, e
 	}
 	for _, r := range rows {
 		out.List = append(out.List, brief.BacklogTask{Number: r.Number, ID: r.ID, Title: r.Title})
+	}
+	return out, nil
+}
+
+// maxBriefRunners bounds the runners a brief reads. The part is cut far before.
+const maxBriefRunners = 200
+
+// briefRunners reads the runners as the brief lists them.
+func (g *Gate) briefRunners(ctx context.Context, q *sqlcgen.Queries) (brief.Runners, error) {
+	stored, err := storedAuthority(ctx, q)
+	if err != nil {
+		return brief.Runners{}, err
+	}
+	out := brief.Runners{
+		Server:   g.svc.Release(),
+		Projects: string(modeOf(gen.KeyProjects, stored)), Modes: string(modeOf(gen.KeyRunners, stored)),
+	}
+	rows, err := q.ListBriefRunners(ctx, maxBriefRunners)
+	if err != nil {
+		return out, fmt.Errorf("list the runners: %w", err)
+	}
+	ids := make([]uuid.UUID, len(rows))
+	for i, r := range rows {
+		ids[i] = r.ID
+	}
+	capacities, err := q.ListRunnerCapacities(ctx, ids)
+	if err != nil {
+		return out, fmt.Errorf("list runner capacities: %w", err)
+	}
+	work, err := q.CountLiveWorkByRunner(ctx, ids)
+	if err != nil {
+		return out, fmt.Errorf("count the live work of runners: %w", err)
+	}
+	for _, r := range rows {
+		state := brief.RunnerState{ID: r.ID, Name: r.Name, Enabled: r.Enabled, Managed: r.Managed, OperationRuns: r.OperationRuns}
+		if r.Version != nil {
+			state.Version = *r.Version
+			// A server or runner that is no release is not marked.
+			behind, err := release.Higher(out.Server, state.Version)
+			state.Behind = err == nil && behind
+		}
+		for _, w := range work {
+			if w.ID == r.ID {
+				state.Runs, state.Checks = int(w.LiveRuns), int(w.LiveChecks)
+			}
+		}
+		for _, c := range capacities {
+			if c.RunnerID != r.ID {
+				continue
+			}
+			slots := brief.RunnerSlots{AgentType: c.AgentType, Slots: int(c.Slots)}
+			if c.Account != nil {
+				slots.Account = *c.Account
+			}
+			state.Capacity = append(state.Capacity, slots)
+		}
+		out.List = append(out.List, state)
 	}
 	return out, nil
 }
@@ -334,6 +403,7 @@ func (g *Gate) state(ctx context.Context, q *sqlcgen.Queries, turnID uuid.UUID, 
 		if r.TaskNumber != nil {
 			text += fmt.Sprintf(" #%d", *r.TaskNumber)
 		}
+		text += targetName(r.ProjectName, r.RunnerName)
 		if level := askedLevel(a); level != "" {
 			text += " with level " + level
 		}
@@ -352,9 +422,13 @@ func (g *Gate) state(ctx context.Context, q *sqlcgen.Queries, turnID uuid.UUID, 
 		if p.TaskNumber != nil {
 			text += fmt.Sprintf(" #%d", *p.TaskNumber)
 		}
+		text += targetName(p.ProjectName, p.RunnerName)
 		in.Proposals = append(in.Proposals, brief.OpenItem{Text: text + " waits for a person: " + p.Reason})
 	}
 	if in.Models, err = opinionModels(ctx, q); err != nil {
+		return err
+	}
+	if in.Runners, err = g.briefRunners(ctx, q); err != nil {
 		return err
 	}
 	raw, err := q.GetNotesBefore(ctx)
