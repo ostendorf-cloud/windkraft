@@ -3,6 +3,7 @@
 package orchestrator
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -80,6 +81,7 @@ type performed struct {
 
 type operation struct {
 	decode func([]byte) (any, error)
+	strict func([]byte) error
 	plan   func(g *Gate, ctx context.Context, tx *engine.Tx, a Action) (plan, error)
 }
 
@@ -91,6 +93,14 @@ func decodeAs[T any](raw []byte) (any, error) {
 	return v, nil
 }
 
+// strictAs reads the body like decodeAs and refuses an unknown field. Only a new
+// result is read with it: a stored body stays readable.
+func strictAs[T any](raw []byte) error {
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	return d.Decode(new(T))
+}
+
 func noBody([]byte) (any, error) { return nil, nil }
 
 var operations map[string]operation
@@ -98,26 +108,26 @@ var operations map[string]operation
 // The map is filled here because the plan functions read it through stored.
 func init() { //nolint:gochecknoinits // Breaks an initialization cycle; no side effect outside the package.
 	operations = map[string]operation{
-		opCreateTask:       {decodeAs[gen.TaskCreate], (*Gate).planCreate},
-		opCreateComment:    {decodeAs[gen.CommentCreate], (*Gate).planComment},
-		opUpdateTask:       {decodeAs[gen.TaskUpdate], (*Gate).planUpdate},
-		opSetTargetRelease: {decodeAs[gen.SetTargetRelease], (*Gate).planRelease},
-		opRespondToTask:    {decodeAs[gen.HumanResponse], (*Gate).planRespond},
-		opPassOnTask:       {decodeAs[gen.TaskPassOn], (*Gate).planTask},
-		opHoldTask:         {decodeAs[gen.TaskHoldCreate], (*Gate).planHold},
-		opEndTaskHold:      {noBody, (*Gate).planEndHold},
-		opSetTaskLevel:     {decodeAs[gen.TaskLevelSet], (*Gate).planTask},
-		opCancelTask:       {decodeAs[gen.TaskCancel], (*Gate).planTask},
-		opRetryTask:        {noBody, (*Gate).planTask},
-		opMoveTask:         {decodeAs[gen.TaskMove], (*Gate).planTask},
-		opRebindTask:       {decodeAs[gen.TaskRebind], (*Gate).planTask},
-		opStartTaskAnyway:  {noBody, (*Gate).planTask},
-		opStopRun:          {noBody, (*Gate).planStop},
-		opRequestOpinions:  {decodeAs[gen.OpinionRoundRequest], (*Gate).planOpinions},
-		opReplaceWorkflow:  {decodeAs[gen.WorkflowReplace], (*Gate).planWorkflow},
-		opReplaceBudgets:   {decodeAs[[]gen.BudgetUpdate], (*Gate).planBudgets},
-		opCreateRule:       {decodeAs[gen.OrchestratorRuleCreate], (*Gate).planCreateRule},
-		opUpdateRule:       {decodeAs[gen.OrchestratorRuleUpdate], (*Gate).planUpdateRule},
+		opCreateTask:       {decodeAs[gen.TaskCreate], strictAs[gen.TaskCreate], (*Gate).planCreate},
+		opCreateComment:    {decodeAs[gen.CommentCreate], strictAs[gen.CommentCreate], (*Gate).planComment},
+		opUpdateTask:       {decodeAs[gen.TaskUpdate], strictAs[gen.TaskUpdate], (*Gate).planUpdate},
+		opSetTargetRelease: {decodeAs[gen.SetTargetRelease], strictAs[gen.SetTargetRelease], (*Gate).planRelease},
+		opRespondToTask:    {decodeAs[gen.HumanResponse], strictAs[gen.HumanResponse], (*Gate).planRespond},
+		opPassOnTask:       {decodeAs[gen.TaskPassOn], strictAs[gen.TaskPassOn], (*Gate).planTask},
+		opHoldTask:         {decodeAs[gen.TaskHoldCreate], strictAs[gen.TaskHoldCreate], (*Gate).planHold},
+		opEndTaskHold:      {noBody, strictAs[struct{}], (*Gate).planEndHold},
+		opSetTaskLevel:     {decodeAs[gen.TaskLevelSet], strictAs[gen.TaskLevelSet], (*Gate).planTask},
+		opCancelTask:       {decodeAs[gen.TaskCancel], strictAs[gen.TaskCancel], (*Gate).planTask},
+		opRetryTask:        {noBody, strictAs[struct{}], (*Gate).planTask},
+		opMoveTask:         {decodeAs[gen.TaskMove], strictAs[gen.TaskMove], (*Gate).planTask},
+		opRebindTask:       {decodeAs[gen.TaskRebind], strictAs[gen.TaskRebind], (*Gate).planTask},
+		opStartTaskAnyway:  {noBody, strictAs[struct{}], (*Gate).planTask},
+		opStopRun:          {noBody, strictAs[struct{}], (*Gate).planStop},
+		opRequestOpinions:  {decodeAs[gen.OpinionRoundRequest], strictAs[gen.OpinionRoundRequest], (*Gate).planOpinions},
+		opReplaceWorkflow:  {decodeAs[gen.WorkflowReplace], strictAs[gen.WorkflowReplace], (*Gate).planWorkflow},
+		opReplaceBudgets:   {decodeAs[[]gen.BudgetUpdate], strictAs[[]gen.BudgetUpdate], (*Gate).planBudgets},
+		opCreateRule:       {decodeAs[gen.OrchestratorRuleCreate], strictAs[gen.OrchestratorRuleCreate], (*Gate).planCreateRule},
+		opUpdateRule:       {decodeAs[gen.OrchestratorRuleUpdate], strictAs[gen.OrchestratorRuleUpdate], (*Gate).planUpdateRule},
 	}
 }
 

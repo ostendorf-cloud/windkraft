@@ -60,7 +60,7 @@ func NewDomain(logger *slog.Logger) *Domain {
 		}, []string{"agent_type", "state"}),
 		queueWait: prometheus.NewHistogramVec(prometheus.HistogramOpts{
 			Name:    "windkraft_queue_wait_seconds",
-			Help:    "Time a task waited for a runner before its run started, by agent type. Per process.",
+			Help:    "Time a task, an opinion run or a turn of the orchestrator waited for a runner before its run started, by agent type. Per process.",
 			Buckets: []float64{1, 5, 15, 30, 60, 120, 300, 600, 1200, 1800, 3600, 7200, 14400, 28800, 86400},
 		}, []string{"agent_type"}),
 		personWait: prometheus.NewHistogramVec(prometheus.HistogramOpts{

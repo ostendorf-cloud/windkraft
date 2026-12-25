@@ -593,10 +593,11 @@ const (
 // LoseRun marks a live run as lost. For a task, a run the runner does not list
 // is an interruption and repeats. A task of a run of a runner that stayed away
 // moves to another runner when nothing can be lost, and else waits for it with
-// the reason runner_lost. A run that never started counts as a failed run. A turn of the orchestrator and a run of an
-// opinion round fail when the runner stayed away and otherwise repeat once.
+// the reason runner_lost. A run that never started counts as a failed run. A
+// turn of the orchestrator and a run of an opinion round fail when the runner
+// stayed away. A run the runner does not list is an interruption for them too,
+// and a run that never started repeats once.
 func (s *Service) LoseRun(ctx context.Context, runID uuid.UUID, detail string, loss Loss) error {
-	noRepeat := loss == LossRunnerAway
 	return s.Do(ctx, func(tx *Tx) error {
 		q := tx.Queries()
 		run, err := q.GetRunForUpdate(ctx, runID)
@@ -627,13 +628,13 @@ func (s *Service) LoseRun(ctx context.Context, runID uuid.UUID, detail string, l
 		case LossNotReported:
 		}
 		if run.OrchestratorTurnID != nil {
-			return s.loseOrchestratorRun(ctx, tx, run, detail, noRepeat)
+			return s.loseOrchestratorRun(ctx, tx, run, detail, loss)
 		}
 		if run.MessageID != nil || run.InitiativeID != nil {
 			return tx.endOldRun(ctx, run, "lost", detail)
 		}
 		if run.OpinionJobID != nil {
-			return s.loseOpinionRun(ctx, tx, run, detail, noRepeat)
+			return s.loseOpinionRun(ctx, tx, run, detail, loss)
 		}
 		if run.TaskID == nil {
 			return nil

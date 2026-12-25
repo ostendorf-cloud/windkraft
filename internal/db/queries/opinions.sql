@@ -116,7 +116,7 @@ UPDATE opinion_jobs SET state = 'running', run_id = @run_id, attempts = attempts
 -- name: RequeueOpinionJob :exec
 UPDATE opinion_jobs
 SET state = 'pending', attempts = GREATEST(attempts - @refund::int, 0), failure_detail = @failure_detail,
-    waiting_since = @waiting_since, updated_at = now()
+    interruptions = @interruptions, waiting_since = @waiting_since, updated_at = now()
 WHERE id = @id;
 
 -- name: SucceedOpinionJob :exec

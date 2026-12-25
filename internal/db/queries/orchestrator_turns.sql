@@ -111,6 +111,13 @@ LEFT JOIN tasks t ON t.id = e.task_id
 WHERE e.turn_id = @turn_id AND e.state = 'taken'
 ORDER BY e.write_order;
 
+-- name: EventsWaitSince :one
+-- Since when the oldest of the events could have started a turn. A parked event
+-- starts none, and one that was parked waits since it woke again.
+SELECT COALESCE(min(GREATEST(due_at, updated_at)), @now::timestamptz)::timestamptz
+FROM orchestrator_events
+WHERE id = ANY(@ids::uuid[]) AND state = 'open' AND NOT parked;
+
 -- name: TakeEvents :exec
 UPDATE orchestrator_events SET state = 'taken', turn_id = @turn_id, parked = false, updated_at = now()
 WHERE id = ANY(@ids::uuid[]) AND state = 'open';
@@ -168,7 +175,7 @@ WHERE id = @id;
 -- name: RequeueOrchestratorTurn :exec
 UPDATE orchestrator_turns
 SET state = 'waiting', stage = @stage, failure_detail = @failure_detail,
-    attempts = GREATEST(attempts - @refund::int, 0), updated_at = now()
+    attempts = GREATEST(attempts - @refund::int, 0), interruptions = @interruptions, updated_at = now()
 WHERE id = @id;
 
 -- name: SetOrchestratorTurnResult :exec

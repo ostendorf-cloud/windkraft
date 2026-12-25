@@ -3,6 +3,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -260,15 +261,28 @@ type failure struct {
 //
 // It returns an error only for a fault a retry can cure, like a database that
 // is down. A result the database refuses (SQLSTATE class 22 or 23) ends the run
-// as failed with invalid_result in a new transaction.
+// as failed in a new transaction, see refusedByDatabase.
 func (r *ReportsHandler) RunFinished(ctx context.Context, runID uuid.UUID, fin RunFinished) error {
 	err := r.runFinished(ctx, runID, fin, nil)
 	var pg *pgconn.PgError
 	if errors.As(err, &pg) && (strings.HasPrefix(pg.Code, "22") || strings.HasPrefix(pg.Code, "23")) {
-		r.s.logger.WarnContext(ctx, "the result of a run could not be stored", "run_id", runID, "sqlstate", pg.Code)
-		return r.runFinished(ctx, runID, fin, &failure{kind: "invalid_result", detail: "The result could not be stored."})
+		// Without pg.Detail and pg.Message: they can quote the result.
+		r.s.logger.WarnContext(ctx, "the result of a run could not be stored", "run_id", runID, "sqlstate", pg.Code,
+			"constraint", pg.ConstraintName, "table", pg.TableName, "column", pg.ColumnName)
+		return r.runFinished(ctx, runID, fin, refusedByDatabase(pg))
 	}
 	return err
+}
+
+// refusedByDatabase says whose fault a refused result is. A value the database
+// cannot hold (class 22) or a check refuses comes from the agent. Every other
+// rule, like a missing row or a second one, is a fault of the server.
+func refusedByDatabase(pg *pgconn.PgError) *failure {
+	rule := cmp.Or(pg.ConstraintName, pg.ColumnName, "SQLSTATE "+pg.Code)
+	if strings.HasPrefix(pg.Code, "22") || pg.Code == "23514" {
+		return &failure{kind: "invalid_result", detail: "The database refused a value of the result (" + rule + ")."}
+	}
+	return &failure{kind: "runner_error", detail: "The server could not store the result (" + rule + ")."}
 }
 
 // runFinished does the work of RunFinished. A forced failure replaces what the
@@ -392,10 +406,7 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, fin R
 		// runner that lost the lease with its data, counts as an interruption:
 		// else the task would stay running for ever.
 		if stale || (forced == nil && interrupted(fin)) {
-			detail := "The runner shut down or restarted during the run."
-			if fin.Error != nil && *fin.Error != "" {
-				detail = bound(*fin.Error)
-			}
+			detail := interruptionDetail(fin)
 			if err := tx.endRun(ctx, sqlcgen.EndRunParams{ID: runID, State: "lost", ExitCode: exit, FailureDetail: &detail, MovedTipPushed: movedTipPushed}); err != nil {
 				return err
 			}
@@ -526,6 +537,19 @@ func diffIdentity(fin RunFinished) *string {
 // result the runner read counts as usual.
 func interrupted(fin RunFinished) bool {
 	return fin.Interrupted && (fin.Result == nil || strings.TrimSpace(*fin.Result) == "")
+}
+
+// interruptionDetail says how the runner ended the run.
+func interruptionDetail(fin RunFinished) string {
+	if fin.Error != nil && *fin.Error != "" {
+		return bound(*fin.Error)
+	}
+	return "The runner shut down or restarted during the run."
+}
+
+// interruptedTooOften says that a run without a task was interrupted n times.
+func interruptedTooOften(n int32, detail string) string {
+	return fmt.Sprintf("The runner interrupted the run %d times in a row. The last time: %s", n, detail)
 }
 
 // Wake makes the scheduler look at once.

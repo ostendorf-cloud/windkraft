@@ -267,15 +267,19 @@ func (s *Service) startOrchestratorTurn(ctx context.Context, stage gen.Orchestra
 		if plan.Stage != stage {
 			return errSkip
 		}
+		var since time.Time
 		if open == nil {
 			if len(plan.Take) == 0 {
 				return errSkip
+			}
+			if since, err = q.EventsWaitSince(ctx, sqlcgen.EventsWaitSinceParams{Now: s.now(), Ids: plan.Take}); err != nil {
+				return fmt.Errorf("read since when the events wait: %w", err)
 			}
 			if turnID, err = q.InsertOrchestratorTurn(ctx, string(stage)); err != nil {
 				return fmt.Errorf("insert turn: %w", err)
 			}
 		} else {
-			turnID = open.ID
+			turnID, since = open.ID, open.UpdatedAt
 		}
 		if err := q.TakeEvents(ctx, sqlcgen.TakeEventsParams{TurnID: &turnID, Ids: plan.Take}); err != nil {
 			return fmt.Errorf("take the events: %w", err)
@@ -329,8 +333,8 @@ func (s *Service) startOrchestratorTurn(ctx context.Context, stage gen.Orchestra
 			tx.After(func(context.Context) { obs.OrchestratorTurnStarted(string(stage), n) })
 		}
 		if s.observer != nil {
-			obs, agentType := s.observer, choice.agentType
-			tx.After(func(context.Context) { obs.RunStarted(agentType, 0) })
+			obs, agentType, wait := s.observer, choice.agentType, max(s.now().Sub(since), 0)
+			tx.After(func(context.Context) { obs.RunStarted(agentType, wait) })
 		}
 		timeout := decideStageTimeout
 		if stage == gen.StageSort {
@@ -442,17 +446,17 @@ func (s *Service) requeueOfRun(ctx context.Context, tx *Tx, runID uuid.UUID, det
 	if err != nil || !live {
 		return err
 	}
-	return s.requeueOrchestratorTurn(ctx, tx, turn, turn.Stage, detail, 1)
+	return s.requeueOrchestratorTurn(ctx, tx, turn, turn.Stage, detail, 1, turn.Interruptions)
 }
 
 // requeueOrchestratorTurn puts a turn back to waiting. It keeps its events.
-func (s *Service) requeueOrchestratorTurn(ctx context.Context, tx *Tx, turn sqlcgen.OrchestratorTurn, stage, detail string, refund int32) error {
+func (s *Service) requeueOrchestratorTurn(ctx context.Context, tx *Tx, turn sqlcgen.OrchestratorTurn, stage, detail string, refund, interruptions int32) error {
 	var d *string
 	if detail != "" {
 		v := boundDetail(detail)
 		d = &v
 	}
-	if err := tx.q.RequeueOrchestratorTurn(ctx, sqlcgen.RequeueOrchestratorTurnParams{ID: turn.ID, Stage: stage, FailureDetail: d, Refund: refund}); err != nil {
+	if err := tx.q.RequeueOrchestratorTurn(ctx, sqlcgen.RequeueOrchestratorTurnParams{ID: turn.ID, Stage: stage, FailureDetail: d, Refund: refund, Interruptions: interruptions}); err != nil {
 		return fmt.Errorf("requeue turn: %w", err)
 	}
 	tx.publishTurn(turn.ID)
@@ -543,9 +547,17 @@ func (r *ReportsHandler) orchestratorFinished(ctx context.Context, tx *Tx, run s
 
 	again := func(detail string) error {
 		if turn.Attempts < maxFailures {
-			return s.requeueOrchestratorTurn(ctx, tx, turn, turn.Stage, detail, 0)
+			return s.requeueOrchestratorTurn(ctx, tx, turn, turn.Stage, detail, 0, 0)
 		}
 		return s.failOrchestratorTurn(ctx, tx, turn, detail)
+	}
+	if forced == nil && interrupted(fin) {
+		detail := interruptionDetail(fin)
+		if err := end("lost", nil, &failure{detail: detail}); err != nil {
+			return err
+		}
+		s.countOrchestratorTokens(ctx, tx, runID)
+		return s.interruptedTurn(ctx, tx, turn, detail)
 	}
 	f := classify(fin)
 	if forced != nil {
@@ -562,7 +574,7 @@ func (r *ReportsHandler) orchestratorFinished(ctx context.Context, tx *Tx, run s
 			}
 			tx.Publish(events.Event{Kind: events.KindScheduler})
 			// A usage limit counts no failure: the turn starts again after the pause.
-			return s.requeueOrchestratorTurn(ctx, tx, turn, turn.Stage, f.detail, 1)
+			return s.requeueOrchestratorTurn(ctx, tx, turn, turn.Stage, f.detail, 1, 0)
 		}
 		return again(f.detail)
 	}
@@ -600,7 +612,7 @@ func (r *ReportsHandler) orchestratorFinished(ctx context.Context, tx *Tx, run s
 			return err
 		}
 		// The same input goes to the strong model at once, with its own repeat.
-		return s.requeueOrchestratorTurn(ctx, tx, turn, string(gen.StageDecide), "", turn.Attempts)
+		return s.requeueOrchestratorTurn(ctx, tx, turn, string(gen.StageDecide), "", turn.Attempts, 0)
 	case after.State == string(gen.TurnFailed):
 		return s.failOrchestratorTurn(ctx, tx, turn, "Blocked: "+deref(after.Comment))
 	}
@@ -631,9 +643,10 @@ func (s *Service) countOrchestratorTokens(ctx context.Context, tx *Tx, runID uui
 	tx.After(func(context.Context) { obs.OrchestratorTokens(in, out, cache) })
 }
 
-// loseOrchestratorRun ends the lost run of a turn. A lost runner fails the turn.
-// A run that never started repeats like a failed run.
-func (s *Service) loseOrchestratorRun(ctx context.Context, tx *Tx, run sqlcgen.GetRunForUpdateRow, detail string, noRepeat bool) error {
+// loseOrchestratorRun ends the lost run of a turn. A runner that stayed away
+// fails the turn. A run the runner does not list was interrupted, and a run that
+// never started repeats like a failed run.
+func (s *Service) loseOrchestratorRun(ctx context.Context, tx *Tx, run sqlcgen.GetRunForUpdateRow, detail string, loss Loss) error {
 	d := detail
 	if err := tx.endRun(ctx, sqlcgen.EndRunParams{ID: run.ID, State: "lost", FailureDetail: &d}); err != nil {
 		return err
@@ -646,10 +659,22 @@ func (s *Service) loseOrchestratorRun(ctx context.Context, tx *Tx, run sqlcgen.G
 	if err != nil || !live {
 		return err
 	}
-	if !noRepeat && turn.Attempts < maxFailures {
-		return s.requeueOrchestratorTurn(ctx, tx, turn, turn.Stage, detail, 0)
+	if loss == LossNotReported {
+		return s.interruptedTurn(ctx, tx, turn, detail)
+	}
+	if loss != LossRunnerAway && turn.Attempts < maxFailures {
+		return s.requeueOrchestratorTurn(ctx, tx, turn, turn.Stage, detail, 0, 0)
 	}
 	return s.failOrchestratorTurn(ctx, tx, turn, detail)
+}
+
+// interruptedTurn repeats the turn of a run that ended with its runner. It
+// counts no attempt, and the third in a row fails the turn.
+func (s *Service) interruptedTurn(ctx context.Context, tx *Tx, turn sqlcgen.OrchestratorTurn, detail string) error {
+	if n := turn.Interruptions + 1; n >= maxInterruptions {
+		return s.failOrchestratorTurn(ctx, tx, turn, interruptedTooOften(n, detail))
+	}
+	return s.requeueOrchestratorTurn(ctx, tx, turn, turn.Stage, detail, 1, turn.Interruptions+1)
 }
 
 // EndTurns ends what belongs to the orchestrator of before when the mode
