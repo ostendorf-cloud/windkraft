@@ -38,7 +38,7 @@ const rows = computed(() =>
   sortLines(props.lines, sort.value).map((line) => ({
     line,
     width: widths.value.get(line.key) ?? 0,
-    name: line.empty ? props.emptyName : line.label,
+    name: line.external ? t('usage.externalSession') : line.empty ? props.emptyName : line.label,
     perMerge: line.merged ? Math.round(line.tokens / line.merged) : null,
     lineTokens: line.changes === null ? null : yieldPerLine(line.changes.tokens, changedLines(line.changes)),
   })),
@@ -94,7 +94,7 @@ const rows = computed(() =>
               <UiTableRow v-for="row in rows" :key="row.line.key" data-testid="usage-line">
                 <UiTableCell class="min-w-32 font-medium whitespace-normal wrap-anywhere">
                   <NuxtLink
-                    v-if="link && !row.line.empty"
+                    v-if="link && !row.line.empty && !row.line.external"
                     :to="link(row.line.key)"
                     class="underline underline-offset-4"
                     >{{ row.name }}</NuxtLink

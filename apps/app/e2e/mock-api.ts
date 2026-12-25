@@ -302,6 +302,66 @@ let instance = { ...noInstance }
 /** True after `/__mock/empty`: no run ended yet. */
 let noUsage = false
 
+/** True after `/__mock/external`: a computer reported sessions outside windkraft. */
+let externalUsage = false
+
+/** What the laptop reported: one model, with a price. */
+const externalFact: UsageFact = {
+  account: 'personal',
+  agent: 'claude',
+  family: 'anthropic',
+  model: 'claude-sonnet-5-6',
+  step: '@external',
+  stepName: '@external',
+  tokens: { input: 1000, output: 400, cacheRead: 5000, cacheWrite: 200 },
+  cost: 0.4,
+  uncosted: 0,
+  merged: 0,
+  saved: 0.2,
+  task: -1,
+  taskTitle: '@external',
+}
+
+/** The body of `/v1/usage/external`. */
+function externalBody(url: URL): Schemas['ExternalUsageReport'] {
+  const account = url.searchParams.get('account')
+  const none = !externalUsage || noUsage || (!!account && account !== externalFact.account)
+  const sums = {
+    sessions: none ? 0 : 2,
+    requests: none ? 0 : 8,
+    costed_requests: none ? 0 : 8,
+    estimated_requests: none ? 0 : 8,
+    input_tokens: none ? 0 : 1000,
+    output_tokens: none ? 0 : 400,
+    cache_read_tokens: none ? 0 : 5000,
+    cache_creation_tokens: none ? 0 : 200,
+    cost_usd: none ? 0 : 0.4,
+    cache_share: none ? null : 5000 / 6200,
+    runs: 0,
+    run_seconds: 0,
+    split_requests: 0,
+    cost_by_kind: null,
+    cache_saved_usd: null,
+  }
+  return {
+    from: url.searchParams.get('from') ?? '',
+    to: url.searchParams.get('to') ?? '',
+    approximate: true,
+    rows: none
+      ? []
+      : [
+          {
+            ...sums,
+            name: 'laptop',
+            account: externalFact.account,
+            model: externalFact.model,
+            last_request_at: '2026-12-20T10:00:00Z',
+          },
+        ],
+    totals: sums,
+  }
+}
+
 const usageFacts: UsageFact[] = [
   {
     account: 'personal',
@@ -671,14 +731,17 @@ function usageBody(url: URL, series: boolean): Schemas['UsageSeries'] | Schemas[
   const group = url.searchParams.get('group_by') ?? ''
   const account = url.searchParams.get('account')
   const projectId = url.searchParams.get('project')
-  const facts = noUsage ? [] : usageFacts.filter((f) => !account || f.account === account)
+  const sessions = url.searchParams.get('sessions') ?? 'all'
+  const facts = (noUsage ? [] : [...usageFacts, ...(externalUsage ? [externalFact] : [])])
+    .filter((f) => !account || f.account === account)
+    .filter((f) => sessions === 'all' || (f === externalFact) === (sessions === 'external'))
   const inProject = !projectId || projectId === project.id
   const sumsOf = (f: UsageFact, scale: number): UsageCounts => {
     // A request without a price has no cost by kind.
     const split = f.uncosted === 0
     const cost = f.cost * scale
     return {
-      runs: scale,
+      runs: f === externalFact ? 0 : scale,
       requests: 4 * scale,
       costed_requests: 4 * scale - f.uncosted,
       estimated_requests: f.estimated ? 4 * scale - f.uncosted : 0,
@@ -687,13 +750,16 @@ function usageBody(url: URL, series: boolean): Schemas['UsageSeries'] | Schemas[
       cache_read_tokens: f.tokens.cacheRead * scale,
       cache_creation_tokens: f.tokens.cacheWrite * scale,
       cost_usd: cost,
-      run_seconds: 120 * scale,
+      run_seconds: f === externalFact ? 0 : 120 * scale,
       split_requests: split ? 4 * scale : 0,
       parts: split ? [cost * 0.3, cost * 0.5, cost * 0.1, cost * 0.1] : [0, 0, 0, 0],
       saved: split ? f.saved * scale : 0,
     }
   }
   const keyOf = (f: UsageFact): { key: string; label: string; family: Schemas['ProviderFamily'] | null } => {
+    // External sessions have no project, task or step.
+    if (f === externalFact && ['project', 'task', 'step'].includes(group))
+      return { key: '@external', label: '@external', family: null }
     switch (group) {
       case 'model':
         return { key: f.model, label: f.model, family: f.model === '' ? null : f.family }
@@ -1664,6 +1730,7 @@ function route(
   if ((path === '/v1/usage/series' || path === '/v1/usage') && method === 'GET') {
     return { status: 200, body: usageBody(url, path === '/v1/usage/series') }
   }
+  if (path === '/v1/usage/external' && method === 'GET') return { status: 200, body: externalBody(url) }
   if (
     /^\/v1\/activity\/(today|tasks|resources|reading|limits|orchestrator)$/.test(path) &&
     method === 'GET'
@@ -1969,6 +2036,7 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   }
   if (url.pathname === '/__mock/reset' && method === 'POST') {
     noUsage = false
+    externalUsage = false
     state = fresh()
     admin.reset()
     orchestrator.reset()
@@ -2132,6 +2200,11 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     if (url.searchParams.has('empty')) decisions.readEmpty()
     else decisions.fill()
     response.writeHead(204).end()
+    return
+  }
+  if (url.pathname === '/__mock/external' && method === 'POST') {
+    externalUsage = true
+    response.writeHead(200, { 'Content-Type': 'text/plain' }).end('ok')
     return
   }
   if (url.pathname === '/__mock/empty' && method === 'POST') {

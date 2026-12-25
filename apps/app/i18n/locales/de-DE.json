@@ -940,6 +940,32 @@
       "ownHint": "Ohne Auswahl läuft eine Prüfung mit dem Standard der Installation, sonst mit einem beliebigen Konto.",
       "save": "Verbrauchsprüfung speichern",
       "done": "Die Einstellung zur Verbrauchsprüfung wurde gespeichert"
+    },
+    "reporters": {
+      "title": "Rechner, die Verbrauch melden",
+      "text": "Lege einen Rechner an, damit die Tokens seiner Claude-Code-Sessions außerhalb von windkraft zählen. Er sendet das Modell, die Token-Zahlen und gehashte Anfrage- und Session-IDs, nie einen Prompt, einen Pfad oder einen Projektnamen. In keinem Budget zählt er.",
+      "empty": "Kein Rechner meldet Verbrauch. Lege einen an und führe dort den Befehl aus, den du dann siehst.",
+      "list": "Deine Rechner, die Verbrauch melden",
+      "new": "Rechner anlegen",
+      "name": "Name",
+      "account": "Account: {account}",
+      "lastReport": "Letzte Meldung: {time}",
+      "noReport": "Noch keine Meldung",
+      "revoke": "Widerrufen",
+      "revokeLabel": "Den Rechner {name} widerrufen",
+      "revokeTitle": "Den Rechner {name} widerrufen?",
+      "revokeLost": "Sein Token funktioniert sofort nicht mehr, und er meldet nichts mehr. Der gemeldete Verbrauch bleibt. Das lässt sich nicht rückgängig machen.",
+      "revoked": "Rechner widerrufen",
+      "create": {
+        "title": "Rechner anlegen",
+        "description": "Du bekommst ein Token für diesen Rechner. Es kann nur Verbrauch hinzufügen. Du siehst es einmal.",
+        "submit": "Rechner anlegen",
+        "nameHint": "Woran du den Rechner erkennst, zum Beispiel laptop.",
+        "account": "Provider-Account",
+        "accountHint": "Der Account, mit dem Claude Code auf diesem Rechner angemeldet ist. Seine Sessions zählen dort.",
+        "tokenTitle": "Das Token des Rechners",
+        "tokenHint": "Führe den Befehl auf diesem Rechner aus und füge das Token ein, wenn er danach fragt."
+      }
     }
   },
   "a11y": {
@@ -1578,7 +1604,8 @@
     "copy": "Token kopieren",
     "copied": "Token kopiert",
     "copyFailed": "Das Token ließ sich nicht kopieren. Markiere es und kopiere es von Hand.",
-    "done": "Ich habe es kopiert"
+    "done": "Ich habe es kopiert",
+    "command": "Befehl"
   },
   "session": {
     "earlierChat": "Früherer Chat",
@@ -1691,7 +1718,7 @@
     }
   },
   "usage": {
-    "text": "Was die Läufe verbraucht haben, nach Agentenprogramm, Modell, Schritt, Projekt, Account und Aufgabe. Die Zahlen sind die Läufe, die im Zeitraum endeten (UTC). Die Filter grenzen jeden Abschnitt ein.",
+    "text": "Was die Läufe verbraucht haben, zusammen mit externen Sessions, nach Agentenprogramm, Modell, Schritt, Projekt, Account und Aufgabe. Externe Sessions sind Claude-Code-Sessions außerhalb von windkraft und zählen mit. Die Zahlen sind die Läufe, die im Zeitraum endeten, und die Anfragen aus dem Zeitraum (UTC). Die Filter grenzen jeden Abschnitt ein.",
     "rangeLabel": "Zeitraum",
     "range": {
       "24h": "24 Stunden",
@@ -1833,7 +1860,7 @@
     "empty": {
       "title": "Noch kein Verbrauch",
       "text": "Der Verbrauch eines Laufs erscheint hier, nachdem er endete.",
-      "range": "In diesem Zeitraum endete kein Lauf."
+      "range": "In diesem Zeitraum endete kein Lauf und wurde keine Session gemeldet."
     },
     "totals": "Summe",
     "approx": "ca. {cost}",
@@ -1889,7 +1916,30 @@
       "caption": "Läufe, Tokens und Cache-Anteil nach Aufgabe",
       "more": "{count} weitere Aufgabe mit weniger Tokens wird nicht gezeigt. | {count} weitere Aufgaben mit weniger Tokens werden nicht gezeigt."
     },
-    "noTask": "Ohne Aufgabe"
+    "noTask": "Ohne Aufgabe",
+    "externalSession": "Externe Session",
+    "sessions": {
+      "label": "Sessions",
+      "all": "Alle Sessions",
+      "runs": "Nur Läufe",
+      "external": "Nur externe Sessions"
+    },
+    "external": {
+      "title": "Externe Sessions",
+      "text": "Claude-Code-Sessions außerhalb von windkraft, je Rechner, Account und Modell, über ganze UTC-Tage. Die Kosten sind eine Schätzung zum Listenpreis.",
+      "caption": "Verbrauch externer Sessions",
+      "noProject": "Externe Sessions haben kein Projekt. Wähle alle Projekte, um sie zu sehen.",
+      "empty": "In diesem Zeitraum wurde keine Session gemeldet. Lege deinen Rechner in den Einstellungen an, damit seine Claude-Code-Sessions zählen.",
+      "setUp": "Rechner einrichten",
+      "name": "Rechner",
+      "sessions": "Sessions",
+      "input": "Eingabe",
+      "output": "Ausgabe",
+      "cacheRead": "Aus dem Cache gelesen",
+      "cacheWrite": "In den Cache geschrieben",
+      "incomplete": "unvollständig",
+      "lastRequest": "Letzte Anfrage"
+    }
   },
   "limits": {
     "title": "Limits",
@@ -1998,8 +2048,8 @@
     "usage": {
       "title": "Konten",
       "chartLabel": "{name}: Tokens über die Zeit, letzter Block {latest}",
-      "noPoints": "In diesem Zeitraum ist kein Lauf beendet worden.",
-      "hint": "Tokens je Zeitabschnitt. Der Prozentwert eines Budgets sind die geschätzten Kosten im Verhältnis dazu. Die Limits sind der letzte Stand, den ein Runner gemeldet hat.",
+      "noPoints": "In diesem Zeitraum gibt es keinen Verbrauch.",
+      "hint": "Tokens je Zeitabschnitt, externe Sessions eingeschlossen. Der Prozentwert eines Budgets sind die geschätzten Kosten der Läufe im Verhältnis dazu: Externe Sessions zählen in keinem Budget. Die Limits sind der letzte Stand, den ein Runner gemeldet hat.",
       "show": "Verbrauch anzeigen",
       "noRunner": "Noch auf keinem Runner",
       "failed": "Die Konten konnten nicht geladen werden. Die Nutzung wird weiterhin angezeigt.",

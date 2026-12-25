@@ -149,6 +149,7 @@ export function createAdmin(seed: Seed) {
   // The last body of a workflow that the server accepted, so that a test can read what was sent.
   let lastWorkflow: unknown = null
   let apiTokens: Schemas['ApiToken'][] = []
+  let reporters: Schemas['UsageReporter'][] = []
   let webhook: Schemas['Webhook'] | null = null
   let scheduler: Schemas['Scheduler'] = {
     paused: false,
@@ -306,6 +307,7 @@ export function createAdmin(seed: Seed) {
     runners = [structuredClone(seed.runner)]
     signIns = []
     apiTokens = []
+    reporters = []
     webhook = null
     settings = {
       independent_family: false,
@@ -1113,6 +1115,34 @@ export function createAdmin(seed: Seed) {
     if (apiToken && method === 'DELETE') {
       if (!apiTokens.some((item) => item.id === apiToken[1])) return problem(404, 'not_found')
       apiTokens = apiTokens.filter((item) => item.id !== apiToken[1])
+      return { status: 204 }
+    }
+
+    // Computers that report usage
+    if (path === '/v1/usage/reporters' && method === 'GET') return { status: 200, body: { items: reporters } }
+    if (path === '/v1/usage/reporters' && method === 'POST') {
+      const body = input as unknown as Schemas['UsageReporterCreate']
+      const created = {
+        id: next(),
+        name: body.name,
+        account: body.account,
+        agent_type: 'claude',
+        last_report_at: null,
+        created_at: now(),
+      } satisfies Schemas['UsageReporter']
+      reporters.unshift(created)
+      return {
+        status: 201,
+        body: {
+          reporter: created,
+          token: `wku_mock_token_${counter}`,
+        } satisfies Schemas['UsageReporterCreated'],
+      }
+    }
+    const reporter = /^\/v1\/usage\/reporters\/([^/]+)$/.exec(path)
+    if (reporter && method === 'DELETE') {
+      if (!reporters.some((item) => item.id === reporter[1])) return problem(404, 'not_found')
+      reporters = reporters.filter((item) => item.id !== reporter[1])
       return { status: 204 }
     }
 

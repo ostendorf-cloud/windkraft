@@ -258,6 +258,22 @@ export function useAdminMutations() {
     onSettled: () => refresh('api-tokens'),
   })
 
+  // Like an API token, the new token of a computer does not stay with the query library.
+  async function createUsageReporter(
+    input: Schemas['UsageReporterCreate'],
+  ): Promise<Schemas['UsageReporterCreated']> {
+    const result = body(await $api.POST('/usage/reporters', { body: input }))
+    await cache.invalidateQueries({ key: ['usage-reporters'] })
+    return result
+  }
+
+  const revokeUsageReporter = useMutation({
+    mutation: async (id: string) => {
+      await $api.DELETE('/usage/reporters/{reporter_id}', { params: { path: { reporter_id: id } } })
+    },
+    onSettled: () => refresh('usage-reporters'),
+  })
+
   const createSource = useMutation({
     mutation: async (input: Schemas['SourceCreate']) => body(await $api.POST('/sources', { body: input })),
     onSettled: () => refresh('sources'),
@@ -417,6 +433,8 @@ export function useAdminMutations() {
     deleteRunnerLogin,
     createApiToken,
     deleteApiToken,
+    createUsageReporter,
+    revokeUsageReporter,
     createSource,
     updateSource,
     deleteSource,

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-import { accessibilityFindings, expect, signIn, test } from './fixtures'
+import { accessibilityFindings, apiOrigin, expect, signIn, test } from './fixtures'
 
 const projectId = '0192f0a0-0000-7000-8000-000000000010'
 
@@ -365,7 +365,7 @@ test('long unbroken names stay inside their rows at phone width', async ({ page 
       groups: { key: string | null; label: string | null }[]
     }
     const name = long(body.group_by ?? 'none')
-    for (const entry of [...(body.points ?? []), ...(body.rows ?? []), ...body.groups]) {
+    for (const entry of [...(body.points ?? []), ...(body.rows ?? []), ...(body.groups ?? [])]) {
       if (entry.key !== null && entry.key !== '' && body.group_by !== 'agent_type') {
         entry.key = name
         entry.label = name
@@ -486,4 +486,83 @@ test('merges without line counts say so instead of a value', async ({ page }) =>
   const card = page.getByTestId('usage-per-line')
   await expect(card).toContainText('No merge in this range has line counts.')
   await expect(card).not.toContainText('tokens per changed line')
+})
+
+test.describe('external sessions', () => {
+  test.beforeEach(async ({ request }) => {
+    await request.post(`${apiOrigin}/__mock/external`)
+  })
+
+  test('the card shows each computer, and the tables name the external sessions', async ({ page }) => {
+    await page.goto('/en-US/usage')
+    const card = page.getByTestId('usage-external')
+    const row = card.getByTestId('usage-external-row')
+    await expect(row).toHaveCount(1)
+    for (const text of ['laptop', 'personal', 'claude-sonnet-5-6', '5,000', '$0.40'])
+      await expect(row).toContainText(text)
+    const external = page.getByTestId('usage-by-task').getByRole('cell', { name: 'External session' })
+    await expect(external).toBeVisible()
+    await expect(external.getByRole('link')).toHaveCount(0)
+  })
+
+  test('the filter is in the address and hides the card for only runs', async ({ page }) => {
+    const sent: string[] = []
+    page.on('request', (r) => sent.push(r.url()))
+    await page.goto('/en-US/usage')
+    await page.getByLabel('Sessions', { exact: true }).selectOption('runs')
+    await expect(page).toHaveURL(/sessions=runs/)
+    await expect(page.getByTestId('usage-external')).toHaveCount(0)
+    await expect.poll(() => sent.some((url) => /\/v1\/usage.*sessions=runs/.test(url))).toBe(true)
+    await page.getByLabel('Sessions', { exact: true }).selectOption('external')
+    await expect(page).toHaveURL(/sessions=external/)
+    await page.reload()
+    await expect(page.getByLabel('Sessions', { exact: true })).toHaveValue('external')
+    await expect(page.getByTestId('usage-external-row')).toHaveCount(1)
+    await expect(page.getByText('No run ended and no session was reported in this range.')).toHaveCount(0)
+    await page.getByLabel('Sessions', { exact: true }).selectOption('all')
+    await expect(page).not.toHaveURL(/sessions=/)
+  })
+
+  test('a chosen project has no external sessions', async ({ page }) => {
+    await page.goto('/en-US/usage')
+    await page.getByLabel('Project', { exact: true }).selectOption({ index: 1 })
+    await expect(page.getByTestId('usage-external')).toContainText('External sessions have no project.')
+  })
+
+  test('a long unbroken computer name stays inside its row on a phone, in German', async ({ page }) => {
+    const long = 'x'.repeat(100)
+    await page.route(/\/v1\/usage\/external/, async (route) => {
+      const response = await route.fetch()
+      const body = JSON.parse(await response.text()) as { rows: { name: string }[] }
+      for (const row of body.rows) row.name = long
+      await route.fulfill({ response, json: body })
+    })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/de-DE/usage')
+    const card = page.getByTestId('usage-external')
+    await expect(card.getByRole('heading', { name: 'Externe Sessions' })).toBeVisible()
+    const box = await card.getByText(long).boundingBox()
+    expect(box!.x + box!.width).toBeLessThanOrEqual(390)
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    )
+    expect(overflow).toBeLessThanOrEqual(0)
+  })
+
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`the card has no finding in ${scheme} mode`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme })
+      await page.goto('/en-US/usage')
+      await expect(page.getByTestId('usage-external-row')).toHaveCount(1)
+      expect(await accessibilityFindings(page)).toEqual([])
+    })
+  }
+})
+
+test('without a reported session the card says how to set a computer up', async ({ page }) => {
+  await page.goto('/en-US/usage')
+  const card = page.getByTestId('usage-external')
+  await expect(card).toContainText('No session was reported in this range.')
+  await card.getByRole('link', { name: 'Set up a computer' }).click()
+  await expect(page).toHaveURL(/\/en-US\/settings/)
 })

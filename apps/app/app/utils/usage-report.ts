@@ -12,6 +12,29 @@ export const maxRangeDays = 366
 
 const dayMs = 24 * 60 * 60 * 1000
 
+/** Whose usage the page counts. `all` is what the server does without the parameter. */
+export const usageSessions = ['all', 'runs', 'external'] as const
+export type UsageSessions = (typeof usageSessions)[number]
+
+export function isUsageSessions(value: string | null | undefined): value is UsageSessions {
+  return (usageSessions as readonly string[]).includes(value ?? '')
+}
+
+/** The key of the sessions outside windkraft where a report splits by project, task or step. */
+export const externalKey = '@external'
+
+/** The UTC days a range touches, both included. */
+export function daysOfRange(range: { from: string; to: string; kind: 'series' | 'report' }) {
+  if (range.kind === 'report') return { from: range.from, to: range.to }
+  // The end of a series is not part of it.
+  return { from: isoDay(new Date(range.from)), to: isoDay(new Date(Date.parse(range.to) - 1)) }
+}
+
+/** Nothing to show: no run ended, no request was reported and no pull request was merged. */
+export function usageIsEmpty(sums: Pick<Sums, 'runs' | 'requests'>, merged: number): boolean {
+  return sums.runs === 0 && sums.requests === 0 && merged === 0
+}
+
 /** A date as `YYYY-MM-DD` in UTC, the form of the API and of the date field. */
 export function isoDay(date: Date): string {
   return date.toISOString().slice(0, 10)
@@ -233,6 +256,8 @@ export interface UsageLine {
   label: string
   /** True when the key is empty: a session without a model or a step. The view says what it is. */
   empty: boolean
+  /** True for the line of the sessions outside windkraft. The view names it and links nowhere. */
+  external: boolean
   family: FamilyKey
   /** True when the server gave no family for the line. */
   familyUnknown: boolean
@@ -262,6 +287,7 @@ export function linesOf(groups: readonly Schemas['UsageGroup'][], totals: Sums |
         key: group.key,
         label: group.label || group.key,
         empty: group.key === '',
+        external: group.key === externalKey,
         family: familyKey(group.family),
         familyUnknown: group.family === null,
         sums: sumsOf(group),

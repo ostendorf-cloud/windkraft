@@ -128,7 +128,7 @@
   "usage": {
     "eyebrow": "Verbrauch",
     "title": "Verbrauch und Wartezeiten deiner Agenten",
-    "intro": "Auf der Seite Verbrauch siehst du Tokens und geschätzte Kosten nach Modell, Projekt, Konto und Schritt. Du kannst dir die letzten 24 Stunden, bis zu 90 Tage oder einen eigenen Zeitraum ansehen. Die Seite zeigt auch, welcher Anteil der Eingabe aus dem Cache kommt, wie viel der Cache spart und wie sich die Kosten auf die Arten von Tokens verteilen.",
+    "intro": "Auf der Seite Verbrauch siehst du Tokens und geschätzte Kosten nach Modell, Projekt, Konto und Schritt. Du kannst dir die letzten 24 Stunden, bis zu 90 Tage oder einen eigenen Zeitraum ansehen. Die Seite zeigt auch, welcher Anteil der Eingabe aus dem Cache kommt, wie viel der Cache spart und wie sich die Kosten auf die Arten von Tokens verteilen. Auch Claude-Code-Sitzungen außerhalb von windkraft können ihre Tokens melden und erscheinen dort neben den Läufen.",
     "windowTitle": "Verbrauch",
     "pictureAlt": "Die Seite Verbrauch der windkraft-Web-App mit den Tokens und geschätzten Kosten aller Sitzungen, einer Zeile pro Modell und einem Diagramm der Tokens im Zeitverlauf.",
     "costTitle": "Die Kosten sind geschätzt",

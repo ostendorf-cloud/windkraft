@@ -638,6 +638,60 @@ test.describe('the workflow editor', () => {
   }
 })
 
+test.describe('computers that report usage', () => {
+  test('a computer is added, shows its token once with the command, and is revoked', async ({ page }) => {
+    await page.goto('/en-US/settings')
+    const card = page.getByTestId('settings-usage-reporters')
+    await expect(card).toContainText('No computer reports usage.')
+    await card.getByRole('button', { name: 'Add computer' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Add a computer' })
+    await dialog.getByRole('button', { name: 'Add computer' }).click()
+    await expect(dialog.getByText('This field is required.')).toBeVisible()
+    await dialog.getByLabel('Name').fill('laptop')
+    await dialog.getByRole('button', { name: 'Add computer' }).click()
+
+    const token = page.getByRole('dialog', { name: 'The token of the computer' })
+    await expect(token.getByLabel('Token')).toHaveValue(/^wku_mock_token_/)
+    await expect(token.getByLabel('Command')).toHaveValue(/^windkraft usage external enable --server http/)
+    await token.getByRole('button', { name: 'I have copied it' }).click()
+    await expect(token).toBeHidden()
+    expect(await page.content()).not.toContain('wku_mock_token_')
+    expect(await appState(page)).not.toContain('wku_mock_token_')
+
+    const list = card.getByRole('list', { name: 'Your computers that report usage' })
+    await expect(list).toContainText('laptop')
+    await expect(list).toContainText('No report yet')
+
+    await card.getByRole('button', { name: 'Revoke the computer laptop' }).click()
+    const confirm = page.getByRole('alertdialog', { name: 'Revoke the computer laptop?' })
+    await expect(confirm).toContainText('stops working at once')
+    await confirm.getByRole('button', { name: 'Revoke' }).click()
+    await expect(page.getByText('Computer revoked')).toBeVisible()
+    await expect(card).toContainText('No computer reports usage.')
+  })
+
+  test('a long name stays inside its row on a phone, in German, light and dark', async ({ page }) => {
+    const long = 'x'.repeat(100)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/de-DE/settings')
+    const card = page.getByTestId('settings-usage-reporters')
+    await card.getByRole('button', { name: 'Rechner anlegen' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Rechner anlegen' })
+    await dialog.getByLabel('Name').fill(long)
+    await dialog.getByRole('button', { name: 'Rechner anlegen' }).click()
+    await page
+      .getByRole('dialog', { name: 'Das Token des Rechners' })
+      .getByRole('button', { name: 'Ich habe es kopiert' })
+      .click()
+    const box = await card.getByText(long, { exact: true }).boundingBox()
+    expect(box!.x + box!.width).toBeLessThanOrEqual(390)
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme })
+      expect(await accessibilityFindings(page)).toEqual([])
+    }
+  })
+})
+
 test.describe('API tokens', () => {
   test('a token is created, shows once, is listed and is revoked', async ({ page }) => {
     await page.goto('/en-US/settings')

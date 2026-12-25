@@ -7,7 +7,7 @@
 --   users 1xx, projects 2xx (priority groups 25x), tasks 3xx, runners 4xx, sessions 5xx, runs 6xx,
 --   human requests 8xx, checks 9xx, hosts 10xx, sources and incoming items 11xx,
 --   messages 12xx, opinion rounds 13xx, turns, questions and log entries of the orchestrator 14xx, usage reviews 15xx,
---   decision records 16xx.
+--   decision records 16xx, computers that report usage 17xx.
 -- Logins have an underscore, which GitHub does not allow, so no real account can be one of them.
 -- Addresses use example.com.
 -- Session recordings are files, not rows: the run pages show their empty state.
@@ -990,3 +990,23 @@ FROM (
   WHERE total > 0
 ) AS w
 WHERE r.id = w.id;
+
+-- A computer that reports the usage of its sessions outside windkraft: two models over several days, one
+-- of them without a price.
+INSERT INTO usage_reporters (id, user_id, name, account, token_hash, last_report_at, created_at, updated_at) VALUES
+(pg_temp.u(1701), pg_temp.u(101), 'Laptop of Anna', 'team-anthropic', pg_temp.hash('demo usage token 1'), pg_temp.ago(35), pg_temp.ago(60*24*12), pg_temp.ago(35));
+
+INSERT INTO external_requests (reporter_id, request_hash, session_hash, model, input_tokens, output_tokens,
+  cache_read_tokens, cache_creation_tokens, cost_micros, input_cost_micros, output_cost_micros,
+  cache_read_cost_micros, cache_write_cost_micros, cache_saved_micros, occurred_at)
+SELECT pg_temp.u(1701), pg_temp.hash('demo external request ' || n), pg_temp.hash('demo external session ' || day),
+  CASE WHEN priced THEN 'claude-sonnet-5-5' ELSE 'claude-preview' END,
+  1500 + n * 40, 900 + n * 25, 40000 + n * 900, 2500 + n * 60,
+  CASE WHEN priced THEN (1500 + n * 40) * 3 + (900 + n * 25) * 15 + (40000 + n * 900) * 3 / 10 + (2500 + n * 60) * 15 / 4 END,
+  CASE WHEN priced THEN (1500 + n * 40) * 3 END,
+  CASE WHEN priced THEN (900 + n * 25) * 15 END,
+  CASE WHEN priced THEN (40000 + n * 900) * 3 / 10 END,
+  CASE WHEN priced THEN (2500 + n * 60) * 15 / 4 END,
+  CASE WHEN priced THEN (40000 + n * 900) * 27 / 10 - (2500 + n * 60) * 3 / 4 END,
+  pg_temp.ago(35 + day * 60*24 + n % 6 * 7)
+FROM (SELECT n, n / 6 AS day, n % 6 < 4 AS priced FROM generate_series(0, 41) AS n) AS r;

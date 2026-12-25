@@ -13,6 +13,11 @@ const fromParam = useQueryParam('from')
 const toParam = useQueryParam('to')
 const projectParam = useQueryParam('project')
 const accountParam = useQueryParam('account')
+const sessionsParam = useQueryParam('sessions')
+const sessions = computed({
+  get: () => (isUsageSessions(sessionsParam.value) ? sessionsParam.value : 'all') as string,
+  set: (value: string) => (sessionsParam.value = isUsageSessions(value) && value !== 'all' ? value : null),
+})
 
 const preset = computed<UsagePreset>({
   get: () => (isUsagePreset(rangeParam.value) ? rangeParam.value : defaultUsagePreset),
@@ -53,7 +58,11 @@ const range = computed<UsageRange | null>(() =>
     ? rangeFor({ from: from.value, to: to.value }, now.value)
     : rangeFor({ preset: preset.value }, now.value),
 )
-const filters = computed<UsageFilters>(() => ({ project: projectParam.value, account: accountParam.value }))
+const filters = computed<UsageFilters>(() => ({
+  project: projectParam.value,
+  account: accountParam.value,
+  sessions: sessions.value === 'all' ? null : (sessions.value as UsageSessions),
+}))
 
 const total = useUsageSection(range, filters, '')
 const models = useUsageSection(range, filters, 'model')
@@ -105,6 +114,10 @@ const accountOptions = computed(() => [
   ...(accounts.data.value?.items ?? []).map((a) => ({ value: a.name, label: a.name })),
 ])
 
+const sessionOptions = computed(() =>
+  usageSessions.map((value) => ({ value, label: t(`usage.sessions.${value}`) })),
+)
+
 const status = computed<ViewStatus>(() => {
   if (!range.value) return 'content'
   if (total.status.value === 'pending' && !total.hasData.value) return 'loading'
@@ -143,7 +156,7 @@ const moreTasks = computed(() => {
 const sums = computed(() => total.totals.value?.sums ?? emptySums)
 const merged = computed(() => total.totals.value?.merged ?? 0)
 const previousShare = computed(() => total.previous.value?.totals.cache_share ?? null)
-const empty = computed(() => sums.value.runs === 0 && merged.value === 0)
+const empty = computed(() => usageIsEmpty(sums.value, merged.value))
 
 function retry() {
   for (const section of sections) void section.refetch()
@@ -172,6 +185,7 @@ function retry() {
       </template>
       <FilterSelect v-model="projectValue" :label="t('usage.projectLabel')" :options="projectOptions" />
       <FilterSelect v-model="accountValue" :label="t('usage.accountLabel')" :options="accountOptions" />
+      <FilterSelect v-model="sessions" :label="t('usage.sessions.label')" :options="sessionOptions" />
     </template>
 
     <div>
@@ -244,6 +258,13 @@ function retry() {
         :error="accountsUsage.error.value"
         @retry="accountsUsage.refetch()"
         @retry-accounts="accounts.refetch()"
+      />
+
+      <UsageExternal
+        v-if="sessions !== 'runs'"
+        :range="range"
+        :account="accountParam"
+        :project="projectParam"
       />
 
       <div class="flex flex-col gap-4">

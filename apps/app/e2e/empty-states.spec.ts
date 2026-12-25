@@ -58,7 +58,9 @@ test('overview: an installation without runners links to the runners', async ({ 
 test('usage: a range without a run says so and the charts stay out', async ({ page }) => {
   await page.goto('/en-US/usage')
   await expect(page.getByRole('heading', { name: 'Usage', level: 1 })).toBeVisible()
-  await expect(page.getByText('No run ended in this range.').first()).toBeVisible()
+  await expect(
+    page.getByText('No run ended and no session was reported in this range.').first(),
+  ).toBeVisible()
   await expect(page.getByTestId('usage-tokens-chart')).toHaveCount(0)
   await expect(page.getByTestId('usage-per-merge')).toContainText('No merged pull request in this range.')
 })

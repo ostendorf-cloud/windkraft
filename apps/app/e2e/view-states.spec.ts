@@ -320,7 +320,7 @@ test.describe('no empty range before the answer', () => {
     await page.goto('/en-US/usage')
     const models = page.getByTestId('usage-models')
     await expect(models.locator('[data-shape="chart"]')).toBeVisible()
-    await expect(models).not.toContainText('No run ended in this range.')
+    await expect(models).not.toContainText('No run ended and no session was reported in this range.')
   })
 
   test('the models on Usage when they failed', async ({ page }) => {
@@ -328,7 +328,7 @@ test.describe('no empty range before the answer', () => {
     await page.goto('/en-US/usage')
     const models = page.getByTestId('usage-models')
     await expectLoadError(models)
-    await expect(models).not.toContainText('No run ended in this range.')
+    await expect(models).not.toContainText('No run ended and no session was reported in this range.')
   })
 })
 

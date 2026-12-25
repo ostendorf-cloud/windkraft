@@ -13,6 +13,10 @@ import {
   sortLines,
   costIsEstimated,
   costIsPartial,
+  daysOfRange,
+  emptySums,
+  externalKey,
+  usageIsEmpty,
   entriesOfSeries,
   familyKey,
   rangeFor,
@@ -422,5 +426,31 @@ describe('buckets of the chart', () => {
       at: Date.parse('2026-12-21T09:00:00Z'),
       values: { input: 20, output: 10 },
     })
+  })
+})
+
+describe('external sessions', () => {
+  it('marks the line of the external sessions', () => {
+    const group = {
+      ...emptySums,
+      key: externalKey,
+      label: externalKey,
+      family: null,
+      merged_pull_requests: null,
+      merged_changes: null,
+    }
+    expect(linesOf([group], null)[0]).toMatchObject({ external: true, empty: false })
+    expect(linesOf([{ ...group, key: 'x' }], null)[0]).toMatchObject({ external: false })
+  })
+
+  it('is not empty with requests and without a run', () => {
+    expect(usageIsEmpty({ runs: 0, requests: 0 }, 0)).toBe(true)
+    expect(usageIsEmpty({ runs: 0, requests: 3 }, 0)).toBe(false)
+  })
+
+  it('asks for the days a range touches', () => {
+    expect(
+      daysOfRange({ kind: 'series', from: '2026-12-01T06:00:00.000Z', to: '2026-12-03T00:00:00.000Z' }),
+    ).toEqual({ from: '2026-12-01', to: '2026-12-02' })
   })
 })

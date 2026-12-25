@@ -337,7 +337,7 @@ test('an account card shows its limits and its sign-in on each runner', async ({
   const weekly = cards.filter({ hasText: 'Claude Code: weekly' })
   await expect(weekly).toContainText('75% left')
   await expect(weekly).toContainText('Not on a runner yet')
-  await expect(weekly).toContainText('No run ended in this range.')
+  await expect(weekly).toContainText('No usage in this range.')
 })
 
 test.describe('with accounts that cannot be read', () => {

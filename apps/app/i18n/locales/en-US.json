@@ -940,6 +940,32 @@
       "ownHint": "Without a choice, a review runs on the default of the installation, else on any account.",
       "save": "Save usage review",
       "done": "The usage review setting was saved"
+    },
+    "reporters": {
+      "title": "Computers that report usage",
+      "text": "Add a computer to count the tokens of its Claude Code sessions outside windkraft. It sends the model, the token counts and hashed request and session IDs, never a prompt, a path or a project name. It counts in no budget.",
+      "empty": "No computer reports usage. Add one and run the command it shows there.",
+      "list": "Your computers that report usage",
+      "new": "Add computer",
+      "name": "Name",
+      "account": "Account: {account}",
+      "lastReport": "Last report: {time}",
+      "noReport": "No report yet",
+      "revoke": "Revoke",
+      "revokeLabel": "Revoke the computer {name}",
+      "revokeTitle": "Revoke the computer {name}?",
+      "revokeLost": "Its token stops working at once and it reports no more. The usage it reported stays. This cannot be undone.",
+      "revoked": "Computer revoked",
+      "create": {
+        "title": "Add a computer",
+        "description": "You get a token for this computer. It can only add usage. You see it once.",
+        "submit": "Add computer",
+        "nameHint": "How you tell this computer apart, for example laptop.",
+        "account": "Provider account",
+        "accountHint": "The account Claude Code is signed in with on this computer. Its sessions count there.",
+        "tokenTitle": "The token of the computer",
+        "tokenHint": "Run the command on that computer and paste the token when it asks."
+      }
     }
   },
   "a11y": {
@@ -1578,7 +1604,8 @@
     "copy": "Copy token",
     "copied": "Token copied",
     "copyFailed": "The token could not be copied. Select it and copy it by hand.",
-    "done": "I have copied it"
+    "done": "I have copied it",
+    "command": "Command"
   },
   "session": {
     "earlierChat": "Earlier chat",
@@ -1691,7 +1718,7 @@
     }
   },
   "usage": {
-    "text": "What the runs used, by agent program, model, step, project, account and task. The numbers are the runs that ended in the range (UTC). The filters narrow every section.",
+    "text": "What the runs used, together with external sessions, by agent program, model, step, project, account and task. External sessions are Claude Code sessions outside windkraft, and they are included. The numbers are the runs that ended and the requests made in the range (UTC). The filters narrow every section.",
     "rangeLabel": "Range",
     "range": {
       "24h": "24 hours",
@@ -1833,7 +1860,7 @@
     "empty": {
       "title": "No usage yet",
       "text": "The usage of a run appears here after it ended.",
-      "range": "No run ended in this range."
+      "range": "No run ended and no session was reported in this range."
     },
     "totals": "Total",
     "approx": "approx. {cost}",
@@ -1889,7 +1916,30 @@
       "caption": "Runs, tokens and cache share by task",
       "more": "{count} more task with fewer tokens is not shown. | {count} more tasks with fewer tokens are not shown."
     },
-    "noTask": "No task"
+    "noTask": "No task",
+    "externalSession": "External session",
+    "sessions": {
+      "label": "Sessions",
+      "all": "All sessions",
+      "runs": "Only runs",
+      "external": "Only external sessions"
+    },
+    "external": {
+      "title": "External sessions",
+      "text": "Claude Code sessions outside windkraft, by computer, account and model, over whole UTC days. The cost is an estimate at list price.",
+      "caption": "Usage of external sessions",
+      "noProject": "External sessions have no project. Choose all projects to see them.",
+      "empty": "No session was reported in this range. Add your computer in the settings to have its Claude Code sessions counted.",
+      "setUp": "Set up a computer",
+      "name": "Computer",
+      "sessions": "Sessions",
+      "input": "Input",
+      "output": "Output",
+      "cacheRead": "Cache read",
+      "cacheWrite": "Cache write",
+      "incomplete": "incomplete",
+      "lastRequest": "Last request"
+    }
   },
   "limits": {
     "title": "Limits",
@@ -1998,8 +2048,8 @@
     "usage": {
       "title": "Accounts",
       "chartLabel": "{name}: tokens over time, latest bucket {latest}",
-      "noPoints": "No run ended in this range.",
-      "hint": "Tokens per bucket. The percent of a budget is the estimated cost against it. The limits are the last reading a runner reported.",
+      "noPoints": "No usage in this range.",
+      "hint": "Tokens per bucket, external sessions included. The percent of a budget is the estimated cost of the runs against it: external sessions count in no budget. The limits are the last reading a runner reported.",
       "show": "Show usage",
       "noRunner": "Not on a runner yet",
       "failed": "The accounts could not be loaded. The usage still shows.",
