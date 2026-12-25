@@ -127,7 +127,7 @@
     },
     "usage": {
       "title": "Verbrauch und Limits",
-      "text": "Eingabe-, Ausgabe- und Cache-Tokens je Modell, Projekt und Konto und was von den Fünf-Stunden- und Wochenlimits übrig ist, die ein Programm meldet. Die Kosten sind eine Schätzung zum Listenpreis, und Codex meldet keine."
+      "text": "Eingabe-, Ausgabe- und Cache-Tokens je Modell, Projekt und Konto und was von den Fünf-Stunden- und Wochenlimits übrig ist, die ein Programm meldet. Die Kosten sind eine Schätzung zum Listenpreis. windkraft schätzt sie für Codex und Antigravity, die keine melden."
     },
     "scheduler": {
       "title": "Prioritäten und Limits",

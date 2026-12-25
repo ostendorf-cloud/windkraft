@@ -127,7 +127,7 @@
     },
     "usage": {
       "title": "Usage and limits",
-      "text": "Tokens in, out and cache for each model, project and account, and what is left of the five hour and weekly limits a program reports. The cost is an estimate at list price, and Codex reports none."
+      "text": "Tokens in, out and cache for each model, project and account, and what is left of the five hour and weekly limits a program reports. The cost is an estimate at list price. windkraft estimates it for Codex and Antigravity, which report none."
     },
     "scheduler": {
       "title": "Priorities and limits",
