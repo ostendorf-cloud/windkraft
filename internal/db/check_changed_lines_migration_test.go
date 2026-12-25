@@ -15,7 +15,7 @@ import (
 
 func TestCheckChangedLinesMigration(t *testing.T) {
 	t.Parallel()
-	const before, version = 20261224234618, 20261225033815
+	const before, version = 20261225050143, 20261225081959
 	conn, err := sql.Open("pgx", dbtest.New(t))
 	if err != nil {
 		t.Fatal(err)
