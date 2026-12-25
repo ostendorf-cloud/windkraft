@@ -89,8 +89,9 @@ export function parseRules(
     const line = index + 1
     const trimmed = raw.trim()
     if (trimmed === '') return
-    if (/^#{1,6}\s/.test(trimmed)) {
-      const key = /^##\s/.test(trimmed) ? repositoryKey(trimmed.slice(2).trim()) : null
+    // The end of the line counts like a space: trimming turns `## ` into `##`.
+    if (/^#{1,6}(?:\s|$)/.test(trimmed)) {
+      const key = /^##(?:\s|$)/.test(trimmed) ? repositoryKey(trimmed.slice(2).trim()) : null
       const found = key === null ? 'notHeading' : findProject(key, projects)
       if (typeof found === 'string') {
         projectId = undefined

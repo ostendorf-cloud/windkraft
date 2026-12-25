@@ -53,7 +53,7 @@ describe('the format', () => {
     expect(added(`## ${address}\nOne.`)).toEqual([['shop', 'One.']])
   })
 
-  it.each(['# Rules', '### git@github.com:example/shop-api.git', '## Rules of the shop'])(
+  it.each(['# Rules', '### git@github.com:example/shop-api.git', '## Rules of the shop', '## ', '#'])(
     'takes %j as no project heading and never as a rule',
     (heading) => {
       const parsed = parseRules(`${heading}\nOne.`, [shop], [])
