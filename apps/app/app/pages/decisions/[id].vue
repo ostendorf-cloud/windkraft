@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-import { ArrowLeft, ExternalLink } from '@lucide/vue'
+import { ExternalLink } from '@lucide/vue'
 
 // One decision record. Every text comes from a repository: the body shows through MarkdownText only.
 const { t, locale } = useI18n()
@@ -18,58 +18,50 @@ const url = computed(() => (decision.value?.url.startsWith('https://') ? decisio
 </script>
 
 <template>
-  <div class="flex max-w-3xl flex-col gap-6">
-    <div>
-      <UiButton as-child variant="ghost" size="sm">
-        <NuxtLink :to="{ path: localePath('/decisions'), query: route.query }">
-          <ArrowLeft />
-          {{ t('decisions.detail.all') }}
-        </NuxtLink>
+  <ViewFrame
+    :title="decision?.title ?? t('nav.decisions')"
+    :back="{ to: { path: localePath('/decisions'), query: route.query }, label: t('decisions.detail.all') }"
+    width="reading"
+    :status="view"
+    :error="query.error.value"
+    empty-title=""
+    empty-text=""
+    @retry="query.refetch()"
+  >
+    <template v-if="decision">
+      <dl class="grid grid-cols-1 gap-x-6 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
+        <dt class="text-muted-foreground">{{ t('decisions.detail.status') }}</dt>
+        <dd class="flex flex-wrap items-center gap-2">
+          <UiBadge variant="outline">
+            {{ t(`decisions.status.${decision.status}`) }}
+          </UiBadge>
+          <UiBadge v-if="decision.scope === 'global'" variant="secondary">
+            {{ t('decisions.scopeName.global') }}
+          </UiBadge>
+          <span class="text-muted-foreground tabular-nums">
+            {{ t('decisions.detail.number', { number: decisionNumber(decision.number) }) }}
+          </span>
+        </dd>
+        <dt class="text-muted-foreground">{{ t('decisions.detail.date') }}</dt>
+        <dd>{{ decision.date ? formatDay(decision.date, locale) : t('decisions.detail.noDate') }}</dd>
+        <dt class="text-muted-foreground">{{ t('decisions.detail.repository') }}</dt>
+        <dd class="min-w-0 wrap-anywhere">{{ repositoryName(decision.repository_url) }}</dd>
+        <template v-if="decision.superseded_by">
+          <dt class="text-muted-foreground">{{ t('decisions.detail.supersededBy') }}</dt>
+          <dd class="min-w-0 wrap-anywhere">{{ decision.superseded_by }}</dd>
+        </template>
+        <template v-if="decision.retired_to">
+          <dt class="text-muted-foreground">{{ t('decisions.detail.retiredTo') }}</dt>
+          <dd class="min-w-0 wrap-anywhere">{{ decision.retired_to }}</dd>
+        </template>
+      </dl>
+      <UiButton v-if="url" as-child variant="outline" size="sm" class="self-start">
+        <a :href="url" target="_blank" rel="noopener noreferrer">
+          <ExternalLink />
+          {{ t('decisions.detail.github') }}
+        </a>
       </UiButton>
-    </div>
-    <ViewFrame
-      :title="decision?.title ?? t('nav.decisions')"
-      :status="view"
-      :error="query.error.value"
-      empty-title=""
-      empty-text=""
-      @retry="query.refetch()"
-    >
-      <template v-if="decision">
-        <dl class="grid grid-cols-1 gap-x-6 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
-          <dt class="text-muted-foreground">{{ t('decisions.detail.status') }}</dt>
-          <dd class="flex flex-wrap items-center gap-2">
-            <UiBadge variant="outline">
-              {{ t(`decisions.status.${decision.status}`) }}
-            </UiBadge>
-            <UiBadge v-if="decision.scope === 'global'" variant="secondary">
-              {{ t('decisions.scopeName.global') }}
-            </UiBadge>
-            <span class="text-muted-foreground tabular-nums">
-              {{ t('decisions.detail.number', { number: decisionNumber(decision.number) }) }}
-            </span>
-          </dd>
-          <dt class="text-muted-foreground">{{ t('decisions.detail.date') }}</dt>
-          <dd>{{ decision.date ? formatDay(decision.date, locale) : t('decisions.detail.noDate') }}</dd>
-          <dt class="text-muted-foreground">{{ t('decisions.detail.repository') }}</dt>
-          <dd class="min-w-0 wrap-anywhere">{{ repositoryName(decision.repository_url) }}</dd>
-          <template v-if="decision.superseded_by">
-            <dt class="text-muted-foreground">{{ t('decisions.detail.supersededBy') }}</dt>
-            <dd class="min-w-0 wrap-anywhere">{{ decision.superseded_by }}</dd>
-          </template>
-          <template v-if="decision.retired_to">
-            <dt class="text-muted-foreground">{{ t('decisions.detail.retiredTo') }}</dt>
-            <dd class="min-w-0 wrap-anywhere">{{ decision.retired_to }}</dd>
-          </template>
-        </dl>
-        <UiButton v-if="url" as-child variant="outline" size="sm" class="self-start">
-          <a :href="url" target="_blank" rel="noopener noreferrer">
-            <ExternalLink />
-            {{ t('decisions.detail.github') }}
-          </a>
-        </UiButton>
-        <MarkdownText :source="decision.body" class="min-w-0 wrap-anywhere" />
-      </template>
-    </ViewFrame>
-  </div>
+      <MarkdownText :source="decision.body" class="min-w-0 wrap-anywhere" />
+    </template>
+  </ViewFrame>
 </template>
