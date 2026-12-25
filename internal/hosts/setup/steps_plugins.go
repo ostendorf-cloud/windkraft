@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/ops"
@@ -29,6 +30,32 @@ type installedFile struct {
 type install struct {
 	Scope string `json:"scope"`
 	Sha   string `json:"gitCommitSha"`
+	// Version and Updated are what Claude Code notes at each install and update.
+	Version string `json:"version"`
+	Updated string `json:"lastUpdated"`
+}
+
+// versions says for a message which version of the plugins the runner user has, and since when.
+func (f installedFile) versions(plugins []gen.HostSetupPlugin) string {
+	var out []string
+	for _, p := range plugins {
+		for _, raw := range f.Plugins[p.Plugin] {
+			var in install
+			if json.Unmarshal(raw, &in) != nil || in.Scope != "user" || in.Version == "" {
+				continue
+			}
+			s := p.Plugin + " " + in.Version
+			if at, err := time.Parse(time.RFC3339, in.Updated); err == nil {
+				s += " (installed or updated on " + at.UTC().Format(time.DateOnly) + ")"
+			}
+			out = append(out, s)
+			break
+		}
+	}
+	if len(out) == 0 {
+		return ""
+	}
+	return " Versions: " + strings.Join(out, ", ") + "."
 }
 
 // readInstalled reads which plugins the runner user has installed. A missing file is an empty list.
@@ -61,6 +88,14 @@ func sourceOf(p gen.HostSetupPlugin) marketSource {
 // is reports whether both name one source. GitHub ignores the case of a repository.
 func (m marketSource) is(o marketSource) bool {
 	return strings.EqualFold(m.Repo, o.Repo) && m.Ref == o.Ref
+}
+
+// String names the source for a message.
+func (m marketSource) String() string {
+	if m.Repo == "" {
+		return "another source"
+	}
+	return m.Repo + " at " + refName(m.Ref)
 }
 
 // where says for a message how m differs from other: by the ref, or by the repository too.
@@ -244,7 +279,7 @@ func (st *state) pluginsCheck(ctx context.Context) (bool, string, error) {
 	if len(problems) > 0 {
 		return false, strings.Join(problems, "; ") + ".", nil
 	}
-	return true, "Each plugin is installed once for the user windkraft, at its ref or on the default branch (already done).", nil
+	return true, "Each plugin is installed once for the user windkraft, at its ref or on the default branch (already done)." + f.versions(st.plugins()), nil
 }
 
 func (st *state) pluginsApply(ctx context.Context) error {

@@ -4165,7 +4165,7 @@ type HostSetup struct {
 	// MiseEnv Lines `KEY=value` for mise, for example `GITHUB_TOKEN`.
 	MiseEnv *string `json:"mise_env,omitempty"`
 
-	// Plugins Claude Code plugins to install. Missing or empty means none.
+	// Plugins Claude Code plugins to install instead of the stored list. Missing means the stored list, empty means none. The stored list decides again the next time the login is written to the host.
 	Plugins *[]HostSetupPlugin `json:"plugins,omitempty"`
 
 	// RunnerName Without it the runner is named like the host.

@@ -596,3 +596,118 @@ func TestTheListRefusesACommitThatPinsNothing(t *testing.T) {
 	r.toList(listOf())
 	r.wantPlugins(nil)
 }
+
+// setupFileRig is a host whose setup file named a plugin with a ref, so the list does not own it.
+func setupFileRig(t *testing.T) *rig {
+	t.Helper()
+	r := newRig(t, "0.7.1")
+	r.store = fullStore(t)
+	body := baseBody()
+	list := pinned("v1.0.0", "one@skills")
+	body.Plugins = &list
+	r.mustSetUp(body)
+	r.wantPlugins([]string{"one@skills"})
+	return r
+}
+
+func (r *rig) wantRef(want string) {
+	r.t.Helper()
+	if got := r.fake.Marketplaces["skills"]; got != want {
+		r.t.Errorf("marketplace at %q, want %q", got, want)
+	}
+}
+
+func TestTheListTakesOverAPluginOfASetupFile(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		list      []gen.HostSetupPlugin
+		ref, repo string
+		installed []string
+		noted     []string
+		moved     string
+	}{
+		"no ref":             {listOf("one@skills"), "", "acme/skills", []string{"one@skills"}, nil, "acme/skills at the default branch"},
+		"another ref":        {pinned("v2.0.0", "one@skills"), "v2.0.0", "acme/skills", []string{"one@skills"}, nil, `acme/skills at "v2.0.0"`},
+		"another repository": {from("fork", listOf("one@skills")), "", "fork/skills", []string{"one@skills"}, nil, "fork/skills at the default branch"},
+		"with a new plugin":  {listOf("two@skills", "one@skills"), "", "acme/skills", []string{"one@skills", "two@skills"}, []string{"two@skills"}, "acme/skills at the default branch"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := setupFileRig(t)
+			msg := step(r.toList(tc.list), "plugins").Message
+			r.wantRef(tc.ref)
+			r.wantRepo(tc.repo)
+			r.wantPlugins(tc.installed, tc.noted...)
+			if want := "one@skills 1.2.3 (installed or updated on 2026-01-02)"; !strings.Contains(msg, want) {
+				t.Errorf("the message lacks %q: %s", want, msg)
+			}
+			// Only the plugin that was there is moved. A new one is installed.
+			if want := ` Moved: one@skills from acme/skills at "v1.0.0" to ` + tc.moved + "."; !strings.Contains(msg, want) {
+				t.Errorf("the message lacks %q: %s", want, msg)
+			}
+			// The plugin was there without the list, so it stays when it leaves the list.
+			r.toList(listOf())
+			r.wantPlugins([]string{"one@skills"})
+		})
+	}
+}
+
+func TestAPluginThatWouldNotComeBackKeepsItsMarketplace(t *testing.T) {
+	t.Parallel()
+	r := setupFileRig(t)
+	steps := r.toList(append(pinned("v2.0.0", "two@skills"), pinned("v3.0.0", "one@skills")...))
+	r.wantPlugins([]string{"one@skills"})
+	r.wantRef("v1.0.0")
+	msg := step(steps, "plugins").Message
+	for _, want := range []string{"two@skills is not installed: another plugin uses its marketplace", `one@skills stays at "v1.0.0"`} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("the message lacks %q: %s", want, msg)
+		}
+	}
+}
+
+func TestAListedPluginThatWouldNotComeBackKeepsItsMarketplace(t *testing.T) {
+	t.Parallel()
+	r := listRig(t, pinned("v1.0.0", "one@skills"))
+	steps := r.toList(append(pinned("v2.0.0", "two@skills"), pinned("v1.0.0", "one@skills")...))
+	r.wantPlugins([]string{"one@skills"}, "one@skills")
+	r.wantRef("v1.0.0")
+	msg := step(steps, "plugins").Message
+	if want := "two@skills is not installed: another plugin uses its marketplace"; !strings.Contains(msg, want) {
+		t.Errorf("the message lacks %q: %s", want, msg)
+	}
+}
+
+func TestATakeOverRepeatsAfterAFailure(t *testing.T) {
+	t.Parallel()
+	r := setupFileRig(t)
+	r.change(func(l *runnerlogin.Login, _ int64) { l.Plugins = listOf("one@skills") })
+	r.fake.FailPlugin = "no network"
+	steps, ok := r.login()
+	if ok {
+		t.Fatal("the failed install passed")
+	}
+	if msg, want := failedStep(steps).Message, `move one@skills from acme/skills at "v1.0.0"`; !strings.Contains(msg, want) {
+		t.Errorf("the message lacks %q: %s", want, msg)
+	}
+	r.fake.FailPlugin = ""
+	r.mustLogin()
+	r.wantRef("")
+	r.wantPlugins([]string{"one@skills"}, "one@skills")
+}
+
+func TestAPluginOfASetupFileAtTheRefOfTheListIsNotMoved(t *testing.T) {
+	t.Parallel()
+	r := setupFileRig(t)
+	r.change(func(l *runnerlogin.Login, _ int64) { l.Plugins = pinned("v1.0.0", "one@skills") })
+	var steps []gen.HostStep
+	for _, cmd := range r.changedBy(func() { steps = r.mustLogin() }) {
+		if strings.Contains(cmd, "claude plugin") {
+			t.Errorf("the plugin was touched: %s", cmd)
+		}
+	}
+	if msg := step(steps, "plugins").Message; strings.Contains(msg, "Moved:") {
+		t.Errorf("message: %s", msg)
+	}
+	r.wantPlugins([]string{"one@skills"})
+}

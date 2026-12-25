@@ -29,6 +29,8 @@ type storeSync struct {
 	// installed are the plugins of the host that came from the list of the store.
 	installed []string
 	removed   bool
+	// moved says which installed plugins the operation took to another repository or ref.
+	moved []string
 }
 
 // useStore fills the fields of the form that it does not send from the store, and names the files
@@ -117,8 +119,15 @@ type listWork struct {
 	install, repin []gen.HostSetupPlugin
 	// uninstall are plugins the list brought, no longer has and the host still has.
 	uninstall []string
+	// before are plugins of the list that were on the host without it. The list moves them, but
+	// does not own them: they stay when they leave the list.
+	before []string
+	// moved says for each installed plugin in repin where it comes from and where it goes.
+	moved []string
 	// kept says which plugins cannot be brought to what the list names, and why.
 	kept []string
+	// versions names the versions of the listed plugins on the host.
+	versions string
 }
 
 func userInstalled(f installedFile, id string) bool {
@@ -131,8 +140,8 @@ func userInstalled(f installedFile, id string) bool {
 	return false
 }
 
-// listPending compares the list with the host. A plugin that the list did not bring is never
-// changed, also when the list names it.
+// listPending compares the list with the host. The list decides about the source of every plugin it
+// names, however the plugin got there. A plugin it does not name and did not bring is never changed.
 func (st *state) listPending(ctx context.Context) (listWork, error) {
 	var out listWork
 	wanted := st.listPlugins()
@@ -147,30 +156,40 @@ func (st *state) listPending(ctx context.Context) (listWork, error) {
 	if err != nil {
 		return out, err
 	}
+	out.versions = f.versions(wanted)
 	names := map[string]bool{}
 	// A marketplace has one repository and ref: the first plugin of the list that names it decides.
 	first := map[string]marketSource{}
+	// back are the plugins that apply installs again after it removed their marketplace.
+	back := map[string]bool{}
 	for _, p := range wanted {
 		names[p.Plugin] = true
 		market, want := marketplaceName(p.Plugin), sourceOf(p)
 		if _, seen := first[market]; !seen {
 			first[market] = want
 		}
+		back[p.Plugin] = first[market].is(want)
+	}
+	for _, p := range wanted {
+		market, want := marketplaceName(p.Plugin), sourceOf(p)
 		m, known := markets[market]
 		have := m.Source
 		installed := userInstalled(f, p.Plugin)
 		if installed && !slices.Contains(st.sync.installed, p.Plugin) {
-			continue
+			out.before = append(out.before, p.Plugin)
 		}
 		moves := known && !have.is(want)
 		var reason string
 		switch {
 		case !first[market].is(want):
 			reason = "the list names its marketplace from another repository or ref first"
-		case moves && st.foreignUser(f, market):
+		case moves && st.foreignUser(f, market, back):
 			reason = "another plugin uses its marketplace"
 		case moves:
 			out.repin = append(out.repin, p)
+			if installed {
+				out.moved = append(out.moved, fmt.Sprintf("%s from %s to %s", p.Plugin, have, want))
+			}
 		case !installed:
 			out.install = append(out.install, p)
 		}
@@ -191,10 +210,15 @@ func (st *state) listPending(ctx context.Context) (listWork, error) {
 	return out, nil
 }
 
-// foreignUser reports whether a plugin the list did not bring comes from the marketplace.
-func (st *state) foreignUser(f installedFile, market string) bool {
+// foreignUser reports whether the marketplace has a plugin that would be lost by a removal of the
+// marketplace: it would not come back, and the list still names it or did not bring it. A plugin
+// that left the list is uninstalled anyway.
+func (st *state) foreignUser(f installedFile, market string, back map[string]bool) bool {
 	for id, installs := range f.Plugins {
-		if len(installs) > 0 && strings.Contains(id, "@") && marketplaceName(id) == market && !slices.Contains(st.sync.installed, id) {
+		if len(installs) == 0 || !strings.Contains(id, "@") || marketplaceName(id) != market {
+			continue
+		}
+		if comesBack, listed := back[id]; !comesBack && (listed || !slices.Contains(st.sync.installed, id)) {
 			return true
 		}
 	}
@@ -239,13 +263,17 @@ func (st *state) listCheck(ctx context.Context) (bool, string, error) {
 	for _, id := range work.uninstall {
 		problems = append(problems, id+" is no longer on the list")
 	}
+	var moved string
+	if len(st.sync.moved) > 0 {
+		moved = " Moved: " + strings.Join(st.sync.moved, "; ") + "."
+	}
 	if len(problems) > 0 {
-		return false, strings.Join(problems, "; ") + ".", nil
+		return false, strings.Join(problems, "; ") + "." + moved, nil
 	}
 	if len(work.kept) > 0 {
-		return true, "The plugins of the list are on the host, except: " + strings.Join(work.kept, "; ") + ".", nil
+		return true, "The plugins of the list are on the host, except: " + strings.Join(work.kept, "; ") + "." + moved + work.versions, nil
 	}
-	return true, "The plugins of the list are on the host (already done).", nil
+	return true, "The plugins of the list are on the host (already done)." + moved + work.versions, nil
 }
 
 // claude runs a plugin command as the runner user. An answer that holds done, when done is set,
@@ -269,7 +297,7 @@ func (st *state) listApply(ctx context.Context) error {
 	add := slices.Concat(work.repin, work.install)
 	// Noted before the install: an install that stops halfway is still one of the list.
 	for _, p := range add {
-		if !slices.Contains(st.sync.installed, p.Plugin) {
+		if !slices.Contains(st.sync.installed, p.Plugin) && !slices.Contains(work.before, p.Plugin) {
 			st.sync.installed = append(st.sync.installed, p.Plugin)
 		}
 	}
@@ -297,7 +325,20 @@ func (st *state) listApply(ctx context.Context) error {
 		// A failure here is not final: the add below says what is wrong.
 		_, _ = st.h.user(ctx, "claude plugin marketplace remove "+ops.Quote(market))
 	}
-	for _, p := range add {
+	if err := st.addPlugins(ctx, add); err != nil {
+		if len(work.moved) > 0 {
+			// Their marketplace may be gone already, so the failure names them.
+			return fmt.Errorf("move %s: %w", strings.Join(work.moved, "; "), err)
+		}
+		return err
+	}
+	st.sync.moved = work.moved
+	return nil
+}
+
+// addPlugins adds the marketplace of each plugin and installs it.
+func (st *state) addPlugins(ctx context.Context, plugins []gen.HostSetupPlugin) error {
+	for _, p := range plugins {
 		source := p.Marketplace
 		if ref := str(p.Ref); ref != "" {
 			source += "#" + ref

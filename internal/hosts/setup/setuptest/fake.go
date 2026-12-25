@@ -563,7 +563,7 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 		mutate()
 		f.editInstalled(func(p map[string]json.RawMessage) {
 			if _, in := p[id]; !in {
-				p[id] = json.RawMessage(fmt.Sprintf(`[{"scope":"user","gitCommitSha":%q}]`, cmp.Or(f.InstallSha, "abc")))
+				p[id] = json.RawMessage(fmt.Sprintf(`[{"scope":"user","version":"1.2.3","lastUpdated":"2026-01-02T03:04:05.678Z","gitCommitSha":%q}]`, cmp.Or(f.InstallSha, "abc")))
 			}
 		})
 		return ok
