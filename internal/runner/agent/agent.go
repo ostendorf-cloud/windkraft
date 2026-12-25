@@ -82,6 +82,8 @@ type Spec struct {
 	// AgentSessionID is the session ID an agent chose itself, as an earlier run
 	// reported it. It is set only for an agent that picks its own ID.
 	AgentSessionID string
+	// Message is the prompt of a start in place of the usual one, when it is not empty.
+	Message string
 }
 
 // Command is a program and its arguments. Never a shell line.
@@ -147,6 +149,10 @@ type Event struct {
 	UsageTotal bool
 	// UsageLimit is set when the line shows that the agent stopped at a usage limit.
 	UsageLimit UsageLimit
+	// CommandStarted is set when the line starts a command of the agent, CommandEnded holds the
+	// ID of one that ended.
+	CommandStarted *OpenCommand
+	CommandEnded   string
 }
 
 // Headless is implemented by an adapter whose agent runs without a terminal:

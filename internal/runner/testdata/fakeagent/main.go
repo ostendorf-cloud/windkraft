@@ -402,6 +402,8 @@ func main() {
 		}
 		fmt.Println("gate open")
 		writeResult(resultPath, `{"outcome":"done","comment":"big"}`)
+	case "still", "still_headless":
+		standStill(mode, string(brief), resultPath)
 	default:
 		fmt.Println("unknown mode")
 		os.Exit(4)
