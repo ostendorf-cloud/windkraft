@@ -26,7 +26,7 @@ func TestKeptWorkspacesMigrationUpAndDown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const version = 20261225081640
+	const version = 20261225143213
 	exec := func(query string) {
 		t.Helper()
 		if _, err := conn.ExecContext(t.Context(), query); err != nil {
