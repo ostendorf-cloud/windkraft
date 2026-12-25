@@ -70,7 +70,7 @@ func TestFetchFiles(t *testing.T) {
 				t.Fatalf("fetchFiles = %v", err)
 			}
 			path := filepath.Join(dir, "files", id.String()+".txt")
-			content, err := os.ReadFile(path)
+			content, err := os.ReadFile(path) //nolint:gosec // A path of the test.
 			if (err == nil) != tc.file || tc.file && string(content) != "boom" {
 				t.Fatalf("file = %q, %v", content, err)
 			}

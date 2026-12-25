@@ -162,7 +162,6 @@ func TestAMessageTakesItsFilesOrNothing(t *testing.T) {
 func TestWhoReadsUploadsAndDeletesAFile(t *testing.T) {
 	t.Parallel()
 	e := newConversationEnv(t)
-	wko := e.orchestratorToken()
 	e.mode("built-in")
 	unsent := e.upload("error.log", "boom")
 	expectProblem(t, e.do(http.MethodGet, filePath(unsent.Id), nil), http.StatusNotFound, gen.NotFound)
@@ -177,13 +176,13 @@ func TestWhoReadsUploadsAndDeletesAFile(t *testing.T) {
 
 	tokens := e.withTokens()
 	turn := e.turn()
+	if turn.ReadToken == "" {
+		t.Fatal("the turn has no read token")
+	}
 	for name, rec := range map[string]*httptest.ResponseRecorder{
 		"personal token": doWith(tokens, personalToken, http.MethodGet, filePath(file.Id), nil),
 		"turn token":     doWith(e.tokens, turn.ReadToken, http.MethodGet, filePath(file.Id), nil),
 	} {
-		if turn.ReadToken == "" && name == "turn token" {
-			continue
-		}
 		if rec.Code != http.StatusOK || rec.Body.String() != pngHead {
 			t.Errorf("%s: %d %s", name, rec.Code, rec.Body.String())
 		}
@@ -195,10 +194,8 @@ func TestWhoReadsUploadsAndDeletesAFile(t *testing.T) {
 	if rec := send(tokens, personalToken, "a", []byte("a"), 1); rec.Code != http.StatusCreated {
 		t.Errorf("upload with a personal token = %d", rec.Code)
 	}
-	if turn.ReadToken != "" {
-		expectProblem(t, send(e.tokens, turn.ReadToken, "a", []byte("a"), 1), http.StatusForbidden, gen.Forbidden)
-		expectProblem(t, doWith(e.tokens, turn.ReadToken, http.MethodDelete, filePath(file.Id), nil), http.StatusForbidden, gen.Forbidden)
-	}
+	expectProblem(t, send(e.tokens, turn.ReadToken, "a", []byte("a"), 1), http.StatusForbidden, gen.Forbidden)
+	expectProblem(t, doWith(e.tokens, turn.ReadToken, http.MethodDelete, filePath(file.Id), nil), http.StatusForbidden, gen.Forbidden)
 
 	// A foreign page can neither upload nor delete with the cookie.
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodDelete, "/v1"+filePath(file.Id), nil)
@@ -209,7 +206,7 @@ func TestWhoReadsUploadsAndDeletesAFile(t *testing.T) {
 	expectProblem(t, rec, http.StatusForbidden, gen.OriginNotAllowed)
 
 	e.mode("external")
-	wko = e.orchestratorToken()
+	wko := e.orchestratorToken()
 	if rec := e.asToken(wko, http.MethodGet, filePath(file.Id), "", nil); rec.Code != http.StatusOK {
 		t.Errorf("download with the token of the orchestrator = %d %s", rec.Code, rec.Body.String())
 	}
