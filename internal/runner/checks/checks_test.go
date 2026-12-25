@@ -108,6 +108,7 @@ type script struct {
 	Edit      []step `json:"edit"`
 	Rules     []step `json:"rules,omitempty"`
 	Branch    []step `json:"branch,omitempty"`
+	Alerts    []step `json:"alerts,omitempty"`
 
 	MergeState  []step `json:"merge_state"`
 	DisableAuto []step `json:"disable_auto"`

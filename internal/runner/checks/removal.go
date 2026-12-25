@@ -177,15 +177,18 @@ func jobLine(pr PullRequest, class removalClass, j workflowJob) string {
 }
 
 // oneLine keeps a name from GitHub on its line and short.
-func oneLine(s string) string {
+func oneLine(s string) string { return cutLine(s, maxJobNameRunes) }
+
+// cutLine keeps a text from GitHub on its line and cuts it after limit runes.
+func cutLine(s string, limit int) string {
 	s = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' {
 			return ' '
 		}
 		return r
 	}, s)
-	if runes := []rune(s); len(runes) > maxJobNameRunes {
-		return string(runes[:maxJobNameRunes]) + "..."
+	if runes := []rune(s); len(runes) > limit {
+		return string(runes[:limit]) + "..."
 	}
 	return s
 }

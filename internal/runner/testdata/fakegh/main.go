@@ -52,6 +52,9 @@ type state struct {
 	// /branches/. Without them, a branch requires no check.
 	Rules  []step `json:"rules"`
 	Branch []step `json:"branch"`
+	// Alerts answers a gh api path that ends in /code-scanning/alerts. Without
+	// it, a pull request has no alert.
+	Alerts []step `json:"alerts"`
 	// Jobs answers a gh api path that ends in /jobs, Run one workflow run and
 	// Rerun the request to run failed jobs again. Without Runs, a commit has no
 	// workflow run.
@@ -147,6 +150,8 @@ func main() {
 			args = []string{"api", "graphql"}
 		case strings.Contains(path, "/rules/branches/"):
 			args = []string{"api", "rules"}
+		case strings.HasSuffix(path, "/code-scanning/alerts"):
+			args = []string{"api", "alerts"}
 		case strings.Contains(path, "/branches/"):
 			args = []string{"api", "branch"}
 		case strings.Contains(path, "/compare/"):
@@ -198,6 +203,12 @@ func main() {
 			return
 		}
 		list = &st.Branch
+	case "alerts":
+		if len(st.Alerts) == 0 {
+			fmt.Print(`[]`)
+			return
+		}
+		list = &st.Alerts
 	case "jobs":
 		list = &st.Jobs
 	case "run":
