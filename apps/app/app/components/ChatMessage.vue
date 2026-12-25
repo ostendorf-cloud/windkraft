@@ -67,6 +67,7 @@ function onKeydown(event: KeyboardEvent) {
     <!-- What a person pasted keeps its lines. -->
     <p v-if="person" class="whitespace-pre-wrap wrap-anywhere">{{ text }}</p>
     <MarkdownText v-else :source="text" class="min-w-0 wrap-anywhere" />
+    <ChatFiles v-if="message.files.length > 0" :files="message.files" />
     <div v-if="cut" class="flex flex-wrap items-center gap-2">
       <span class="text-muted-foreground">
         {{ t('chat.message.cut', { count: format.number(message.length) }) }}

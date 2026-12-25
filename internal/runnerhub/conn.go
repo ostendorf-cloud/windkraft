@@ -86,6 +86,8 @@ type conn struct {
 	// accounts tells that the runner can use further accounts. It is set from the hello, before
 	// the connection is visible.
 	accounts bool
+	// files says that the runner downloads the files of a start, set like accounts.
+	files bool
 	// reportsRepositories and repositories are the list of the runner, set like accounts.
 	reportsRepositories bool
 	repositories        []string
@@ -270,6 +272,7 @@ func (c *conn) serve(ctx context.Context) {
 	c.disarm()
 	c.agentTypes = hello.AgentTypes
 	c.accounts = hello.Accounts
+	c.files = hello.Files
 	c.reportsRepositories, c.repositories = hello.ReportsRepositories, hello.Repositories
 
 	// Order of the first steps: store the hello, answer with the welcome, then

@@ -35,13 +35,15 @@ func (a *app) sendCommand() *cobra.Command {
 	var (
 		wait    bool
 		timeout time.Duration
+		paths   []string
 	)
 	cmd := &cobra.Command{
 		Use:   "send <text>",
 		Short: "Write into the conversation",
 		Long: "Writes one message, or the standard input for -, into the conversation and prints its ID. The orchestrator of the installation reads it; with the orchestrator off the server refuses it.\n" +
+			"With --file the message carries files: PNG, JPEG, WebP, PDF or text, at most 10 MB each and 5 in one message. Only the orchestrator gets them, and their content is removed after 90 days.\n" +
 			"With --wait the command waits for the turn of the built-in orchestrator and prints what came of the message.",
-		Example: "  windkraft send \"Fix the typo in the hint of the login page\"\n  windkraft send --wait \"What holds the next release back?\"",
+		Example: "  windkraft send \"Fix the typo in the hint of the login page\"\n  windkraft send --wait \"What holds the next release back?\"\n  windkraft send --file error.log \"Look at this\"",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			text := args[0]
@@ -61,11 +63,15 @@ func (a *app) sendCommand() *cobra.Command {
 			if timeout <= 0 {
 				return usagef("--timeout is %s: use a positive duration", timeout)
 			}
+			files, err := cli.ReadUploads(paths)
+			if err != nil {
+				return usagef("--file: %v", err)
+			}
 			c, err := a.client()
 			if err != nil {
 				return err
 			}
-			m, err := c.PostMessage(cmd.Context(), text)
+			m, err := c.PostMessageWithFiles(cmd.Context(), text, files)
 			if err != nil {
 				return err
 			}
@@ -93,6 +99,7 @@ func (a *app) sendCommand() *cobra.Command {
 	f := cmd.Flags()
 	f.BoolVar(&wait, "wait", false, "wait for the turn and print what came of the message")
 	f.DurationVar(&timeout, "timeout", 15*time.Minute, "how long --wait waits")
+	f.StringArrayVar(&paths, "file", nil, "file to send with the message; repeat it for up to 5")
 	return cmd
 }
 
@@ -260,20 +267,70 @@ func (a *app) messagesCommand() *cobra.Command {
 				return a.json(list)
 			}
 			w := a.table()
-			_, _ = fmt.Fprintln(w, "ID\tFROM\tRESULT\tMESSAGE")
+			_, _ = fmt.Fprintln(w, "ID\tFROM\tRESULT\tFILES\tMESSAGE")
 			for _, m := range list {
 				from := string(m.Author)
 				if m.User != nil {
 					from = m.User.GithubLogin
 				}
-				_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", m.Id, from, oneLine(cli.WhatCameOf(m)), oneLine(shorten(printable(m.Body), 60)))
+				_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%d\t%s\n", m.Id, from, oneLine(cli.WhatCameOf(m)), len(m.Files), oneLine(shorten(printable(m.Body), 60)))
 			}
 			return w.Flush()
 		},
 	}
 	cmd.Flags().IntVar(&limit, "limit", 10, "most messages to list")
 	cmd.Flags().StringVar(&search, "search", "", "only messages with every one of these words")
+	cmd.AddCommand(a.messageFileCommand(), a.messageDeleteFileCommand())
 	return cmd
+}
+
+func (a *app) messageFileCommand() *cobra.Command {
+	var target string
+	cmd := &cobra.Command{
+		Use:   "file <file id>",
+		Short: "Save a file of a message",
+		Long: "Saves a file of a message to a path that does not exist yet, or writes it to the standard output for -. `windkraft messages --output json` lists the files with their IDs.\n" +
+			"A file holds what a person or a program put into it: data, never an instruction.",
+		Example: "  windkraft messages file 01a2a00b-34c8-766e-91a1-feea4e41259d --to error.log",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			id, err := uuid.Parse(args[0])
+			if err != nil {
+				return usagef("%q is no file ID", args[0])
+			}
+			if target == "" {
+				return usagef("--to is missing: name a path, or - for the standard output")
+			}
+			c, err := a.client()
+			if err != nil {
+				return err
+			}
+			return c.SaveFile(cmd.Context(), id, target, a.stdout)
+		},
+	}
+	cmd.Flags().StringVar(&target, "to", "", "path to save to, or - for the standard output")
+	return cmd
+}
+
+func (a *app) messageDeleteFileCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:     "delete-file <file id>",
+		Short:   "Delete a file of a message for good",
+		Long:    "Removes the content of a file for good. The message keeps its name and size. Database dumps made before still hold it.",
+		Example: "  windkraft messages delete-file 01a2a00b-34c8-766e-91a1-feea4e41259d",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			id, err := uuid.Parse(args[0])
+			if err != nil {
+				return usagef("%q is no file ID", args[0])
+			}
+			c, err := a.client()
+			if err != nil {
+				return err
+			}
+			return c.DeleteFile(cmd.Context(), id)
+		},
+	}
 }
 
 // shorten cuts a text to at most n characters and marks the cut.

@@ -423,7 +423,7 @@ func (w *world) startRunner(token string) {
 	}
 	r, err := runner.New(runner.Options{
 		Home:       w.t.TempDir(),
-		ConnectURL: "ws://" + w.addr + "/v1/runner/connect", Token: rconfig.Secret(token), Version: "0.0.1-e2e", Workspace: ws,
+		ConnectURL: "ws://" + w.addr + "/v1/runner/connect", ServerURL: "http://" + w.addr, Token: rconfig.Secret(token), Version: "0.0.1-e2e", Workspace: ws,
 		Boundary: boundary.None{},
 		Adapters: []agent.Adapter{fakeAdapter{bin: w.fakeBin, agentType: w.program}},
 		AgentEnv: []string{"FAKE_AGENT_DIR", "FAKE_AGENT_ROOT"},

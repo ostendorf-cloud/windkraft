@@ -362,10 +362,12 @@ func TestNoTokenDoesWhatAPersonDoes(t *testing.T) {
 	for path, item := range spec.Paths.Map() {
 		for method := range item.Operations() {
 			op := item.Operations()[method]
-			// A personal token may write a message. The writes of a turn are for
-			// the session outside only and have their own test.
+			// A personal token may write a message, with its files, and delete one.
+			// The writes of a turn are for the session outside only. Both have
+			// their own test.
 			if method == http.MethodGet || !slices.Contains(op.Tags, "orchestrator") ||
 				(path == "/orchestrator/messages" && method == http.MethodPost) ||
+				strings.HasPrefix(path, "/orchestrator/files") ||
 				(strings.HasPrefix(path, "/orchestrator/turns") && !strings.HasSuffix(path, "/retry")) {
 				continue
 			}

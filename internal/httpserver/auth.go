@@ -30,6 +30,9 @@ const (
 	// patternRunnerConnect is the pattern the websocket of the runner gets
 	// when it is mounted.
 	patternRunnerConnect = "GET " + runnerConnectPath
+	// PatternRunnerFile is where a runner downloads a file of a turn it runs. It
+	// is guarded by the runner token like the connection.
+	PatternRunnerFile = "GET " + apiBasePath + "/runner/runs/{run_id}/files/{file_id}"
 
 	// loginRateLimit is the number of requests per minute and client address
 	// the two login routes accept.
@@ -173,7 +176,7 @@ func sessionMiddleware(sessions SessionAuthenticator, tokens TokenAuthenticator,
 				return
 			}
 
-			if pattern == patternRunnerConnect || (pattern == "unmatched" && r.URL.Path == runnerConnectPath) {
+			if pattern == patternRunnerConnect || pattern == PatternRunnerFile || (pattern == "unmatched" && r.URL.Path == runnerConnectPath) {
 				switch {
 				case runner != nil:
 					next2, err := runner.AuthenticateRunner(r)
@@ -192,7 +195,7 @@ func sessionMiddleware(sessions SessionAuthenticator, tokens TokenAuthenticator,
 						WriteProblem(w, r, ErrInternal.WithCause(err))
 						return
 					}
-				case pattern == patternRunnerConnect:
+				case pattern == patternRunnerConnect || pattern == PatternRunnerFile:
 					// Mounted without a check: fail closed.
 					WriteProblem(w, r, ErrUnauthenticated)
 					return

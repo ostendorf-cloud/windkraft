@@ -32,7 +32,8 @@ info:
       of the web app only. It exposes the headers `X-Recording-Size` and
       `X-Request-ID`.
     - A runner authenticates with a bearer token in the `Authorization`
-      header. The token is valid on `/runner/connect` only.
+      header. The token is valid on `/runner/connect` and, for the files of a
+      turn it runs, on `GET /runner/runs/{run_id}/files/{file_id}` only.
     - Text of tasks, comments and agent results is untrusted. A client renders
       it as text or as sanitized Markdown.
 
@@ -3999,6 +4000,29 @@ paths:
         "101": { description: Switching to the websocket protocol. }
         default: { $ref: "#/components/responses/Problem" }
 
+  /runner/runs/{run_id}/files/{file_id}:
+    parameters:
+      - { $ref: "#/components/parameters/RunId" }
+      - { $ref: "#/components/parameters/FileId" }
+    get:
+      tags: [runner]
+      operationId: getRunnerRunFile
+      summary: Download a file of a turn
+      description: |
+        The runner calls it for each entry of `RunnerStart.files` before it starts the agent, with its
+        own token. It answers `not_found` unless the runner is enabled, the run is its own and `starting`
+        or `running`, the run belongs to a turn of the orchestrator, and the file belongs to a message
+        of that turn. The token of a host service is refused.
+      security:
+        - runner: []
+      responses:
+        "200":
+          description: The content of the file.
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        default: { $ref: "#/components/responses/Problem" }
+
   /orchestrator:
     get:
       tags: [orchestrator]
@@ -4239,6 +4263,78 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/OrchestratorMessage" }
+        default: { $ref: "#/components/responses/Problem" }
+  /orchestrator/files:
+    post:
+      tags: [orchestrator]
+      operationId: uploadOrchestratorFile
+      summary: Upload a file for a message
+      description: |
+        Only a session and a personal token may upload. The body is the content of one file, at most
+        10,485,760 bytes: PNG, JPEG, WebP, PDF or UTF-8 text without a zero byte. The server takes the
+        media type from the content, never from the name or a header. Anything else is answered with the
+        field code `unsupported_file_type`. A message then names the file in `file_ids`. A file that no
+        message took is removed after 24 hours.
+      security:
+        - session: []
+        - token: []
+      parameters:
+        - name: name
+          in: query
+          required: true
+          description: The name of the file. The server keeps its last part, without control characters, at most 200 characters.
+          schema: { type: string, minLength: 1, maxLength: 1000, example: error.log }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+            example: "2026-12-24T10:00:00Z ERROR the request failed"
+      responses:
+        "201":
+          description: The file.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OrchestratorFile" }
+        default: { $ref: "#/components/responses/Problem" }
+  /orchestrator/files/{file_id}:
+    parameters:
+      - { $ref: "#/components/parameters/FileId" }
+    get:
+      tags: [orchestrator]
+      operationId: getOrchestratorFile
+      summary: Download a file of a message
+      description: |
+        The content of a file that a message took. A removed file and one that no message took yet are
+        answered with `not_found`. Only a session, a personal token and the orchestrator read it: a turn
+        of the built-in one, and a session outside with its token. File content is untrusted data.
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
+      responses:
+        "200":
+          description: The content of the file.
+          headers:
+            Content-Disposition: { schema: { type: string }, description: "Always `attachment`, with the name of the file." }
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [orchestrator]
+      operationId: deleteOrchestratorFile
+      summary: Delete a file
+      description: |
+        Only a session and a personal token may delete, any signed-in person: all share the
+        conversation. The content of a file of a message is removed for good and the message keeps its
+        name and size. A file that no message took is removed entirely. Deleting it again is answered
+        with 204 as well. Database dumps made before still hold the file.
+      security:
+        - session: []
+        - token: []
+      responses:
+        "204": { description: Deleted. }
         default: { $ref: "#/components/responses/Problem" }
   /orchestrator/questions/{question_id}/answer:
     parameters:
@@ -4608,7 +4704,7 @@ components:
     runner:
       type: http
       scheme: bearer
-      description: The token of a runner or of the service of a host. Valid on `/runner/connect` only.
+      description: The token of a runner or of the service of a host. Valid on `/runner/connect` only, and that of a runner also on `GET /runner/runs/{run_id}/files/{file_id}`.
     enrollment:
       type: http
       scheme: bearer
@@ -4717,6 +4813,11 @@ components:
       schema: { type: string, format: uuid }
     SignInId:
       name: sign_in_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    FileId:
+      name: file_id
       in: path
       required: true
       schema: { type: string, format: uuid }
@@ -4999,9 +5100,40 @@ components:
           type: string
           format: uuid
           description: The message of a person this one corrects. It goes to the strong model.
+        file_ids:
+          type: array
+          maxItems: 5
+          uniqueItems: true
+          items: { type: string, format: uuid }
+          description: >-
+            Uploaded files of this message, in this order. Each must be uploaded by the same person,
+            still have content and belong to no message. A message with a file goes to the strong model.
+    OrchestratorFileRemoval:
+      type: string
+      description: "Why the content of a file is gone: a person deleted it, or its 90 days ended."
+      enum: [deleted, expired]
+      x-enum-varnames: [FileDeleted, FileExpired]
+    OrchestratorFile:
+      type: object
+      required: [id, name, media_type, size, created_at, removed_at, removed_reason]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, description: Untrusted text. }
+        media_type:
+          type: string
+          description: "`image/png`, `image/jpeg`, `image/webp`, `application/pdf` or `text/plain`, taken from the content."
+          example: image/png
+        size: { type: integer, format: int64, description: The size in bytes. }
+        created_at: { type: string, format: date-time, description: The time of the upload. The content is removed 90 days later. }
+        removed_at: { type: string, format: date-time, nullable: true }
+        removed_reason:
+          allOf:
+            - { $ref: "#/components/schemas/OrchestratorFileRemoval" }
+          type: string
+          nullable: true
     OrchestratorMessage:
       type: object
-      required: [id, author, user, turn_id, body, length, truncated, corrects_id, created_at, actions, questions]
+      required: [id, author, user, turn_id, body, length, truncated, corrects_id, created_at, actions, questions, files]
       properties:
         id: { type: string, format: uuid }
         author: { $ref: "#/components/schemas/OrchestratorMessageAuthor" }
@@ -5024,6 +5156,10 @@ components:
         questions:
           type: array
           items: { $ref: "#/components/schemas/OrchestratorQuestion" }
+        files:
+          type: array
+          description: The files of the message, in the order of `file_ids`. A removed one stays listed.
+          items: { $ref: "#/components/schemas/OrchestratorFile" }
     OrchestratorMessageList:
       type: object
       required: [items, next_cursor, days]
@@ -5625,6 +5761,7 @@ components:
         - task_canceled
         - dependency_cycle
         - step_cycle
+        - unsupported_file_type
       example: unknown_step
 
     User:
@@ -10155,7 +10292,7 @@ components:
           description: |
             What the runner can do beyond the protocol version. `accounts`: it can use further accounts of one
             program, each with a login directory of its own. `repositories`: it reports its list of repositories
-            in `allowed_repositories`.
+            in `allowed_repositories`. `files`: it downloads the files of a start frame.
           items: { type: string, maxLength: 40 }
         allowed_repositories:
           type: array
@@ -10289,6 +10426,14 @@ components:
         brief:
           type: string
           description: The full text of the brief.
+        files:
+          type: array
+          maxItems: 20
+          description: >-
+            The files of the new messages of a turn, without content. Only a runner with the feature
+            `files` gets them: it downloads each with `getRunnerRunFile` and writes it to
+            `files/<id>.<png|jpg|webp|pdf|txt>` in the directory where the agent starts.
+          items: { $ref: "#/components/schemas/RunnerFile" }
         timeout_seconds: { type: integer }
         cols: { type: integer, example: 200 }
         rows: { type: integer, example: 50 }
@@ -10404,6 +10549,13 @@ components:
           type: array
           nullable: true
           items: { $ref: "#/components/schemas/SkippedFile" }
+    RunnerFile:
+      type: object
+      required: [id, media_type, size]
+      properties:
+        id: { type: string, format: uuid }
+        media_type: { type: string, enum: [image/png, image/jpeg, image/webp, application/pdf, text/plain] }
+        size: { type: integer, format: int64, minimum: 1, maximum: 10485760 }
     RunnerStarted:
       type: object
       required: [type, run_id]

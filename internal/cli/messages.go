@@ -17,9 +17,7 @@ const messagesPath = "/orchestrator/messages"
 
 // PostMessage writes into the conversation.
 func (c *Client) PostMessage(ctx context.Context, body string) (gen.OrchestratorMessage, error) {
-	var out gen.OrchestratorMessage
-	err := c.do(ctx, http.MethodPost, messagesPath, nil, gen.OrchestratorMessageCreate{Body: body}, &out)
-	return out, err
+	return c.PostMessageWithFiles(ctx, body, nil)
 }
 
 // ListMessages returns at most limit messages of the conversation, newest

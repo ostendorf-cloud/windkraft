@@ -77,6 +77,16 @@ func (h *Handlers) PostOrchestratorMessage(ctx context.Context, req gen.PostOrch
 		if err != nil {
 			return fmt.Errorf("store the message: %w", err)
 		}
+		if body.FileIds != nil && len(*body.FileIds) > 0 {
+			n, err := q.AttachOrchestratorFiles(ctx, sqlcgen.AttachOrchestratorFilesParams{MessageID: &id, Ids: *body.FileIds, UserID: u.ID})
+			if err != nil {
+				return fmt.Errorf("attach the files: %w", err)
+			}
+			// A file of another person, a sent or a removed one stores nothing.
+			if n != int64(len(*body.FileIds)) {
+				return problem.Invalid(problem.Field("file_ids", gen.InvalidFormat))
+			}
+		}
 		tx.Publish(events.Event{Kind: events.KindOrchestrator, ID: id})
 		if err := tx.WakeOrchestrator(ctx, engine.WakeEvent{Kind: engine.WakeMessage, MessageID: &id}); err != nil {
 			return err
@@ -132,12 +142,20 @@ func (h *Handlers) messages(ctx context.Context, q *sqlcgen.Queries, rows []sqlc
 	if err != nil {
 		return nil, err
 	}
+	files, err := filesOfMessages(ctx, q, ids)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]gen.OrchestratorMessage, len(rows))
 	for i, r := range rows {
 		m := gen.OrchestratorMessage{
 			Id: r.ID, Author: gen.OrchestratorMessageAuthor(r.Author), TurnId: r.TurnID, Body: r.Body,
 			Length: utf8.RuneCountInString(r.Body), CorrectsId: r.CorrectsID, CreatedAt: r.CreatedAt,
 			Actions: []gen.OrchestratorMessageAction{}, Questions: []gen.OrchestratorQuestion{},
+			Files: []gen.OrchestratorFile{},
+		}
+		for _, f := range files[r.ID] {
+			m.Files = append(m.Files, fileToAPI(f))
 		}
 		if m.Length > chars {
 			m.Body, m.Truncated = string([]rune(r.Body)[:chars]), true

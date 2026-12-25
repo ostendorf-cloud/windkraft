@@ -124,7 +124,8 @@
       "task_canceled": "This task was canceled. Choose another one.",
       "dependency_cycle": "These tasks would wait for each other.",
       "step_cycle": "These steps lead in a circle in which none waits. One of them has to lead to another step.",
-      "unknown_priority_group": "The priority group does not exist."
+      "unknown_priority_group": "The priority group does not exist.",
+      "unsupported_file_type": "The file is not a PNG, JPEG, WebP, PDF or text file. Choose another one."
     }
   },
   "filters": {
@@ -3160,6 +3161,33 @@
       "changed": "Changed",
       "diff": "Show the change to the notes before",
       "sortHasNone": "A sorting writes no notes. The notes before stay."
+    },
+    "files": {
+      "label": "Files",
+      "add": "Attach files",
+      "hint": "PNG, JPEG, WebP, PDF or text, up to 10 MB each, at most 5. You can also drop or paste them.",
+      "uploading": "Uploading",
+      "ready": "Ready to send",
+      "remove": "Remove",
+      "removeName": "Remove {name}",
+      "retry": "Try again",
+      "retryName": "Try again to upload {name}",
+      "tooMany": "{name} was not added: a message holds 5 files at most.",
+      "empty": "{name} was not added: it is empty.",
+      "tooLarge": "{name} was not added: it is larger than 10 MB.",
+      "show": "Show",
+      "showName": "Show {name}",
+      "download": "Download",
+      "downloadName": "Download {name}",
+      "delete": "Delete file",
+      "deleteName": "Delete file {name}",
+      "cancel": "Keep file",
+      "confirmTitle": "Delete {name}?",
+      "confirmText": "This cannot be undone. Database dumps made earlier still hold the file.",
+      "deleted": "File deleted",
+      "deletedState": "Deleted by a person",
+      "expired": "Removed after 90 days",
+      "pictureText": "The picture as it was uploaded."
     }
   },
   "decisions": {

@@ -124,7 +124,8 @@
       "task_canceled": "Diese Aufgabe wurde abgebrochen. Wähle eine andere.",
       "dependency_cycle": "Diese Aufgaben würden aufeinander warten.",
       "step_cycle": "Diese Schritte führen im Kreis, und keiner davon wartet. Einer von ihnen muss zu einem anderen Schritt führen.",
-      "unknown_priority_group": "Die Prioritätsgruppe existiert nicht."
+      "unknown_priority_group": "Die Prioritätsgruppe existiert nicht.",
+      "unsupported_file_type": "Die Datei ist keine PNG-, JPEG-, WebP-, PDF- oder Textdatei. Wähle eine andere."
     }
   },
   "filters": {
@@ -3160,6 +3161,33 @@
       "changed": "Geändert",
       "diff": "Änderung zu den vorherigen Notizen anzeigen",
       "sortHasNone": "Beim Einsortieren entstehen keine Notizen. Die vorherigen bleiben."
+    },
+    "files": {
+      "label": "Dateien",
+      "add": "Dateien anhängen",
+      "hint": "PNG, JPEG, WebP, PDF oder Text, je bis 10 MB, höchstens 5. Du kannst sie auch hineinziehen oder einfügen.",
+      "uploading": "Wird hochgeladen",
+      "ready": "Bereit zum Senden",
+      "remove": "Entfernen",
+      "removeName": "{name} entfernen",
+      "retry": "Erneut versuchen",
+      "retryName": "{name} erneut hochladen",
+      "tooMany": "{name} wurde nicht hinzugefügt: Eine Nachricht fasst höchstens 5 Dateien.",
+      "empty": "{name} wurde nicht hinzugefügt: Die Datei ist leer.",
+      "tooLarge": "{name} wurde nicht hinzugefügt: Die Datei ist größer als 10 MB.",
+      "show": "Anzeigen",
+      "showName": "{name} anzeigen",
+      "download": "Herunterladen",
+      "downloadName": "{name} herunterladen",
+      "delete": "Datei löschen",
+      "deleteName": "Datei {name} löschen",
+      "cancel": "Datei behalten",
+      "confirmTitle": "{name} löschen?",
+      "confirmText": "Das lässt sich nicht rückgängig machen. Früher erstellte Datenbank-Dumps enthalten die Datei weiterhin.",
+      "deleted": "Datei gelöscht",
+      "deletedState": "Von einer Person gelöscht",
+      "expired": "Nach 90 Tagen entfernt",
+      "pictureText": "Das Bild, wie es hochgeladen wurde."
     }
   },
   "decisions": {

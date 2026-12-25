@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -36,8 +37,10 @@ type TurnPlan struct {
 	// stays open for the next turn.
 	Take []uuid.UUID
 	// Brief writes the text of the run. readAccess says whether the run gets a
-	// token to read windkraft.
-	Brief func(readAccess bool) (string, error)
+	// token to read windkraft, localFiles whether its runner downloads Files.
+	Brief func(readAccess, localFiles bool) (string, error)
+	// Files are the files of the new messages the turn takes.
+	Files []RunFile
 }
 
 // Turns knows the content of the turns of the built-in orchestrator. The
@@ -291,7 +294,8 @@ func (s *Service) startOrchestratorTurn(ctx context.Context, stage gen.Orchestra
 		if err != nil {
 			return fmt.Errorf("load read access of the runner: %w", err)
 		}
-		text, err := plan.Brief(access)
+		localFiles := s.downloadsFiles(runnerID)
+		text, err := plan.Brief(access, localFiles)
 		if err != nil {
 			return err
 		}
@@ -348,6 +352,9 @@ func (s *Service) startOrchestratorTurn(ctx context.Context, stage gen.Orchestra
 			AgentType: choice.agentType, Model: choice.model, Thinking: choice.thinking, Account: choice.account, Login: choice.login, Brief: full,
 			TimeoutSeconds: timeout, Cols: terminalCols, Rows: terminalRows, ReadToken: readToken,
 		}
+		if localFiles {
+			start.Files = plan.Files
+		}
 		return nil
 	})
 	if err == errSkip { //nolint:errorlint // The sentinel is returned as it is.
@@ -363,6 +370,14 @@ func (s *Service) startOrchestratorTurn(ctx context.Context, stage gen.Orchestra
 		return s.turnRunNotSent(ctx, runID, err.Error())
 	}
 	return nil
+}
+
+// downloadsFiles reports whether the runner takes the files of a start.
+func (s *Service) downloadsFiles(runnerID uuid.UUID) bool {
+	if s.hub == nil {
+		return false
+	}
+	return slices.ContainsFunc(s.hub.Connected(), func(r ConnectedRunner) bool { return r.ID == runnerID && r.Files })
 }
 
 func (t *Tx) publishTurn(turnID uuid.UUID) {
