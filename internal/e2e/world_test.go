@@ -438,7 +438,7 @@ func (w *world) startRunner(token string) {
 		Settle: w.settle, TermGrace: 600 * time.Millisecond, ShutdownGrace: 10 * time.Second,
 		ReadyInterval: 100 * time.Millisecond,
 		Usage:         true, UsageGrace: time.Second,
-		QuietLimit:    300 * time.Millisecond, BackoffMin: 20 * time.Millisecond, BackoffMax: 100 * time.Millisecond,
+		QuietLimit: 300 * time.Millisecond, BackoffMin: 20 * time.Millisecond, BackoffMax: 100 * time.Millisecond,
 	})
 	if err != nil {
 		w.t.Fatal(err)

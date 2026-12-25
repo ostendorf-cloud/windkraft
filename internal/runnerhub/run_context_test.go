@@ -26,10 +26,14 @@ func TestFinishedContextReachesTheAPI(t *testing.T) {
 		{"no context", nil, []string{`"brief_bytes":null`, `"plugins":null`, `"skills":null`}},
 		{"unknown", &wire.RunContext{BriefBytes: &n}, []string{`"brief_bytes":4096`, `"plugins":null`, `"skills":null`}},
 		{"none", &wire.RunContext{Plugins: []wire.RunPlugin{}, Skills: []string{}}, []string{`"brief_bytes":null`, `"plugins":[]`, `"skills":[]`}},
-		{"a bad value", &wire.RunContext{BriefBytes: &n, Plugins: []wire.RunPlugin{{ID: "a@m", Version: "1"}}, Skills: []string{long}},
-			[]string{`"brief_bytes":4096`, `"plugins":[{"id":"a@m","version":"1"}]`, `"skills":null`}},
-		{"a bad plugin", &wire.RunContext{Plugins: []wire.RunPlugin{{ID: "a\nb"}}, Skills: []string{"go"}},
-			[]string{`"plugins":null`, `"skills":["go"]`}},
+		{
+			"a bad value", &wire.RunContext{BriefBytes: &n, Plugins: []wire.RunPlugin{{ID: "a@m", Version: "1"}}, Skills: []string{long}},
+			[]string{`"brief_bytes":4096`, `"plugins":[{"id":"a@m","version":"1"}]`, `"skills":null`},
+		},
+		{
+			"a bad plugin", &wire.RunContext{Plugins: []wire.RunPlugin{{ID: "a\nb"}}, Skills: []string{"go"}},
+			[]string{`"plugins":null`, `"skills":["go"]`},
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

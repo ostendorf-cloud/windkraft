@@ -47,8 +47,8 @@ func TestOnlyTheNameOfASkillLeavesTheRunner(t *testing.T) {
 	}
 	dir := mustRunDir(t, g, start)
 	for _, name := range []string{"usage.jsonl", "run.json", "finished.json", "output.spool"} {
-		data, err := os.ReadFile(filepath.Join(dir, name))
-		if err != nil && name != "output.spool" { // the acknowledgment may have removed it
+		data, err := os.ReadFile(filepath.Join(dir, name)) //nolint:gosec // a file of the run of the test
+		if err != nil && name != "output.spool" {          // the acknowledgment may have removed it
 			t.Fatal(err)
 		}
 		if bytes.Contains(data, []byte(marker)) {

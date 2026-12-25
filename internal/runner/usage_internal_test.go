@@ -218,7 +218,7 @@ func TestUsageLogKeepsEachSkillOnceAndAtMostOneHundred(t *testing.T) {
 	}
 	l.addSkills(names)
 	l.close()
-	data, err := os.ReadFile(filepath.Join(dir, usageName))
+	data, err := os.ReadFile(filepath.Join(dir, usageName)) //nolint:gosec // a file of the test
 	if err != nil {
 		t.Fatal(err)
 	}
