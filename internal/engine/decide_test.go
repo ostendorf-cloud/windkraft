@@ -366,6 +366,11 @@ func TestResponseCommentOfChoiceQuestions(t *testing.T) {
 		{"multiple with a note", []gen.Answer{{QuestionId: "q2", Selected: list("A"), Answer: sp("or C")}}, "**Formats**\nWhich?\n\nAnswer:\n- A\nNote: or C"},
 		{"text stays as it was", []gen.Answer{{QuestionId: "q3", Answer: sp("50")}}, "**Limit**\nHow many?\n\nAnswer: 50"},
 		{"a question that is not kept", []gen.Answer{{QuestionId: "zz", Selected: list("A", "B"), Answer: sp("n")}}, "**zz**: n (A, B)"},
+		{"multiple with none", []gen.Answer{{QuestionId: "q2", NoneSelected: new(true)}}, "**Formats**\nWhich?\n\nAnswer: none selected"},
+		{"multiple with none and a note", []gen.Answer{{QuestionId: "q2", NoneSelected: new(true), Answer: sp(" later ")}}, "**Formats**\nWhich?\n\nAnswer: none selected\nNote: later"},
+		{"multiple with a note alone", []gen.Answer{{QuestionId: "q2", Selected: list(), Answer: sp("None of them")}}, "**Formats**\nWhich?\n\nAnswer: none selected\nNote: None of them"},
+		{"none of a question that is not kept", []gen.Answer{{QuestionId: "zz", NoneSelected: new(true)}}, "**zz**: none selected"},
+		{"none with a note of a question that is not kept", []gen.Answer{{QuestionId: "zz", NoneSelected: new(true), Answer: sp("n")}}, "**zz**: n (none selected)"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

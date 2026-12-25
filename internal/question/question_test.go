@@ -46,6 +46,22 @@ func TestValidateAnswers(t *testing.T) {
 		{"an option twice", []gen.Answer{
 			{QuestionId: "q1", Answer: ptr("x")}, {QuestionId: "q3", Selected: &[]string{"A", "A"}},
 		}, true, []string{"answers[1].selected"}, 3},
+		{"multiple with none selected", []gen.Answer{{QuestionId: "q3", NoneSelected: ptr(true)}}, true, nil, 3},
+		{"multiple with none selected, an empty list and a note", []gen.Answer{
+			{QuestionId: "q3", NoneSelected: ptr(true), Selected: &[]string{}, Answer: ptr("n")},
+		}, true, nil, 3},
+		{"multiple with a note alone", []gen.Answer{{QuestionId: "q3", Answer: ptr("None of them")}}, true, nil, 3},
+		{"multiple with a note of white space", []gen.Answer{{QuestionId: "q3", Answer: ptr(" \n\t")}}, true, []string{"answers[0].selected"}, 3},
+		{"multiple untouched", []gen.Answer{{QuestionId: "q3", Selected: &[]string{}}}, true, []string{"answers[0].selected"}, 3},
+		{"multiple with none selected false", []gen.Answer{{QuestionId: "q3", NoneSelected: ptr(false)}}, true, []string{"answers[0].selected"}, 3},
+		{"none selected with an option", []gen.Answer{
+			{QuestionId: "q3", NoneSelected: ptr(true), Selected: &[]string{"A"}},
+		}, true, []string{"answers[0].none_selected"}, 3},
+		{"none selected on a single choice", []gen.Answer{{QuestionId: "q2", NoneSelected: ptr(true)}}, true, []string{"answers[0].none_selected"}, 3},
+		{"none selected on a text", []gen.Answer{{QuestionId: "q1", Answer: ptr("x"), NoneSelected: ptr(true)}}, true, []string{"answers[0].none_selected"}, 3},
+		{"none selected with decide yourself", []gen.Answer{
+			{QuestionId: "q3", NoneSelected: ptr(true), DecideYourself: ptr(true)},
+		}, true, []string{"answers[0].none_selected"}, 3},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

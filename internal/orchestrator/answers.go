@@ -106,6 +106,7 @@ func questionsToAPI(ctx context.Context, q *sqlcgen.Queries, rows []sqlcgen.List
 						answers = append(answers, gen.OrchestratorEffectAnswer{
 							QuestionId: a.QuestionId, QuestionTitle: titles[titleKey{e.RequestID, a.QuestionId}],
 							Answer: a.Answer, Selected: a.Selected, DecideYourself: a.DecideYourself,
+							NoneSelected: a.NoneSelected,
 						})
 					}
 				}

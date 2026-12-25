@@ -5190,16 +5190,23 @@ export interface components {
             answer?: string;
             /**
              * @description The labels of the chosen options. Absent or empty for a `text`
-             *     question. Exactly one for `single`, at least one for `multiple`, each
-             *     an option of the question, none twice.
+             *     question. Exactly one for `single`, each an option of the question,
+             *     none twice. At least one for `multiple`, unless `none_selected` is
+             *     `true` or `answer` holds a note.
              */
             selected?: string[];
             /**
              * @description The person leaves this decision to the agent. Valid for every kind
              *     of question. When it is `true`, `answer` and `selected` must be
-             *     absent or empty.
+             *     absent or empty, and `none_selected` must be absent or `false`.
              */
             decide_yourself?: boolean;
+            /**
+             * @description The person chose none of the options on purpose. Only for a
+             *     `multiple` question. When it is `true`, `selected` must be absent or
+             *     empty, and `answer` may hold a note.
+             */
+            none_selected?: boolean;
         };
         HumanResponse: {
             /** Format: uuid */

@@ -1532,12 +1532,15 @@ func answerText(q gen.Question, a gen.Answer) string {
 		selected = *a.Selected
 	}
 	var b strings.Builder
-	if *q.Kind == gen.Multiple {
+	switch {
+	case *q.Kind == gen.Multiple && len(selected) == 0:
+		b.WriteString("\n\nAnswer: none selected")
+	case *q.Kind == gen.Multiple:
 		b.WriteString("\n\nAnswer:")
 		for _, label := range selected {
 			b.WriteString("\n- " + label)
 		}
-	} else {
+	default:
 		b.WriteString("\n\nAnswer: " + strings.Join(selected, ", "))
 	}
 	if note := strings.TrimSpace(deref(a.Answer)); note != "" {
@@ -1574,13 +1577,17 @@ func recommendationText(q gen.Question) string {
 // selectedList writes the chosen labels of an answer to a question that is not
 // kept any more, after its text.
 func selectedList(a gen.Answer) string {
-	if a.Selected == nil || len(*a.Selected) == 0 {
-		return ""
+	var list string
+	switch {
+	case a.NoneSelected != nil && *a.NoneSelected:
+		list = "none selected"
+	case a.Selected != nil:
+		list = strings.Join(*a.Selected, ", ")
 	}
-	if a.Answer != nil && *a.Answer != "" {
-		return " (" + strings.Join(*a.Selected, ", ") + ")"
+	if list != "" && deref(a.Answer) != "" {
+		return " (" + list + ")"
 	}
-	return strings.Join(*a.Selected, ", ")
+	return list
 }
 
 // outcome ends the step the task stands on with an outcome of the step, or
