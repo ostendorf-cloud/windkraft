@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"math/rand/v2"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -28,6 +27,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/config"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/host"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/link"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/metrics"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
@@ -454,7 +454,7 @@ func (r *Runner) flushFinished(d time.Duration) {
 }
 
 func (r *Runner) loop(ctx context.Context) error {
-	backoff := r.o.BackoffMin
+	backoff := link.Backoff{Min: r.o.BackoffMin, Max: r.o.BackoffMax}
 	saidDisabled := false
 	for {
 		welcomed, err := r.serve(ctx)
@@ -473,7 +473,7 @@ func (r *Runner) loop(ctx context.Context) error {
 			select {
 			case <-ctx.Done():
 				return nil
-			case <-time.After(jitter(r.o.DisabledRetry)):
+			case <-time.After(link.Jitter(r.o.DisabledRetry)):
 			}
 			continue
 		case errors.Is(err, ErrProtocol), errors.Is(err, ErrReplaced):
@@ -481,7 +481,7 @@ func (r *Runner) loop(ctx context.Context) error {
 			return err
 		case errors.Is(err, errResend):
 			r.log.Info("server asked for the output again, reconnecting")
-			backoff = r.o.BackoffMin
+			backoff.Reset()
 			select {
 			case <-ctx.Done():
 				return nil
@@ -490,22 +490,16 @@ func (r *Runner) loop(ctx context.Context) error {
 			continue
 		}
 		if welcomed {
-			backoff = r.o.BackoffMin
+			backoff.Reset()
 		}
-		pause := jitter(backoff)
+		pause := backoff.Next()
 		r.log.Warn("connection to the server ended", "error", err, "retry_in", pause.String())
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-time.After(pause):
 		}
-		backoff = min(backoff*2, r.o.BackoffMax)
 	}
-}
-
-// jitter returns a duration between half of d and d.
-func jitter(d time.Duration) time.Duration {
-	return d/2 + time.Duration(rand.Int64N(int64(d/2)+1)) //nolint:gosec // jitter needs no strong randomness
 }
 
 type session struct {
@@ -625,14 +619,7 @@ func heartbeatInterval(seconds int) time.Duration {
 }
 
 func (r *Runner) heartbeat(ctx context.Context, s *session, seconds int, stop context.CancelFunc) {
-	t := time.NewTicker(heartbeatInterval(seconds))
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-		}
+	beat := func(ctx context.Context) error {
 		// A failed sample never stops the heartbeat: without one it is a plain heartbeat.
 		limits, accountLimits := r.limits(ctx)
 		hb, err := wire.Marshal(wire.Heartbeat{Type: wire.TypeHeartbeat, Metrics: r.sampler.Sample(), Limits: limits, AccountLimits: accountLimits, CheckLimits: r.checkLimits()})
@@ -640,18 +627,12 @@ func (r *Runner) heartbeat(ctx context.Context, s *session, seconds int, stop co
 			hb, _ = wire.Marshal(wire.Heartbeat{Type: wire.TypeHeartbeat})
 		}
 		wctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		err = s.conn.Write(wctx, websocket.MessageText, hb)
-		if err == nil {
-			err = s.conn.Ping(wctx)
-		}
-		cancel()
-		if err != nil {
-			if ctx.Err() == nil {
-				r.log.Warn("heartbeat failed", "error", err)
-			}
-			stop()
-			return
-		}
+		defer cancel()
+		return s.conn.Write(wctx, websocket.MessageText, hb)
+	}
+	if err := link.Heartbeat(ctx, heartbeatInterval(seconds), beat, s.conn.Ping, nil); err != nil {
+		r.log.Warn("heartbeat failed", "error", err)
+		stop()
 	}
 }
 

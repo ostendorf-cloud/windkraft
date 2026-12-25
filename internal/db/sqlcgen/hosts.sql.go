@@ -71,7 +71,7 @@ func (q *Queries) CreateHostEnrollment(ctx context.Context, arg CreateHostEnroll
 const createHostOperation = `-- name: CreateHostOperation :one
 INSERT INTO host_operations (host_id, kind, steps, started_by)
 VALUES ($1, $2, $3, $4)
-RETURNING id
+RETURNING id, host_id, kind, state, steps, started_by, started_at, ended_at, created_at, updated_at, write_order
 `
 
 type CreateHostOperationParams struct {
@@ -81,16 +81,28 @@ type CreateHostOperationParams struct {
 	StartedBy *uuid.UUID
 }
 
-func (q *Queries) CreateHostOperation(ctx context.Context, arg CreateHostOperationParams) (uuid.UUID, error) {
+func (q *Queries) CreateHostOperation(ctx context.Context, arg CreateHostOperationParams) (HostOperation, error) {
 	row := q.db.QueryRow(ctx, createHostOperation,
 		arg.HostID,
 		arg.Kind,
 		arg.Steps,
 		arg.StartedBy,
 	)
-	var id uuid.UUID
-	err := row.Scan(&id)
-	return id, err
+	var i HostOperation
+	err := row.Scan(
+		&i.ID,
+		&i.HostID,
+		&i.Kind,
+		&i.State,
+		&i.Steps,
+		&i.StartedBy,
+		&i.StartedAt,
+		&i.EndedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.WriteOrder,
+	)
+	return i, err
 }
 
 const deleteHost = `-- name: DeleteHost :execrows

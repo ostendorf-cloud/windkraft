@@ -16,11 +16,13 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/hoststest"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/setup"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/setup/setuptest"
 	"github.com/ostendorf-cloud/windkraft/internal/hostservice"
+	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
 	"github.com/ostendorf-cloud/windkraft/internal/runnerhub"
 )
 
@@ -33,7 +35,13 @@ type commandEnv struct {
 
 func newCommandEnv(t *testing.T) *commandEnv {
 	t.Helper()
-	e := newHostsEnv(t)
+	return newCommandEnvOn(t, dbtest.NewMigrated(t))
+}
+
+// newCommandEnvOn is the server on a database that a test has prepared.
+func newCommandEnvOn(t *testing.T, databaseURL string) *commandEnv {
+	t.Helper()
+	e := newEnvOn(t, databaseURL, nil, nil, nil, nil, nil, httpserver.WithHostsKey(bytes.Repeat([]byte{9}, 32)))
 	store, err := runnerhub.OpenStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

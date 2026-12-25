@@ -25,7 +25,7 @@ DELETE FROM hosts WHERE id = @id;
 -- name: CreateHostOperation :one
 INSERT INTO host_operations (host_id, kind, steps, started_by)
 VALUES (@host_id, @kind, @steps, @started_by)
-RETURNING id;
+RETURNING id, host_id, kind, state, steps, started_by, started_at, ended_at, created_at, updated_at, write_order;
 
 -- name: GetHostOperation :one
 SELECT id, host_id, kind, state, steps, started_by, started_at, ended_at, created_at, updated_at, write_order

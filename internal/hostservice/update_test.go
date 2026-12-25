@@ -81,11 +81,11 @@ func archive(t *testing.T, says string) []byte {
 	return b.Bytes()
 }
 
-// updater has a cosign in place that answers with the exit code.
-func updater(t *testing.T, cosignExit string, content []byte) *Updater {
+// updater has a cosign in place that runs the line.
+func updater(t *testing.T, cosignLine string, content []byte) *Updater {
 	t.Helper()
 	dir := t.TempDir()
-	cosign := []byte("#!/bin/sh\nexit " + cosignExit + "\n")
+	cosign := []byte("#!/bin/sh\n" + cosignLine + "\n")
 	if err := os.WriteFile(filepath.Join(dir, cosignName), cosign, 0o755); err != nil { //nolint:gosec // A program of the test.
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestUpdateOnlyToAHigherSignedRelease(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the fake programs are shell scripts")
 	}
-	ok := updater(t, "0", archive(t, "1.2.4"))
+	ok := updater(t, "exit 0", archive(t, "1.2.4"))
 	if err := ok.Update(t.Context(), "1.2.3", "1.2.4"); err != nil {
 		t.Fatal(err)
 	}
@@ -121,12 +121,13 @@ func TestUpdateOnlyToAHigherSignedRelease(t *testing.T) {
 		want string
 		says string
 	}{
-		"a lower version":        {updater(t, "0", archive(t, "1.2.2")), "1.2.2", "not higher"},
-		"the same version":       {updater(t, "0", archive(t, "1.2.3")), "1.2.3", "not higher"},
-		"a wrong signature":      {updater(t, "1", archive(t, "1.2.4")), "1.2.4", "signature"},
-		"another version inside": {updater(t, "0", archive(t, "1.2.5")), "1.2.4", "does not hold"},
+		"a lower version":        {updater(t, "exit 0", archive(t, "1.2.2")), "1.2.2", "not higher"},
+		"the same version":       {updater(t, "exit 0", archive(t, "1.2.3")), "1.2.3", "not higher"},
+		"a wrong signature":      {updater(t, "echo refused; exit 1", archive(t, "1.2.4")), "1.2.4", "is not the one of the release workflow: refused"},
+		"cosign that is killed":  {updater(t, "kill -9 $$", archive(t, "1.2.4")), "1.2.4", "could not be checked: signal: killed"},
+		"another version inside": {updater(t, "exit 0", archive(t, "1.2.5")), "1.2.4", "does not hold"},
 		"cosign that is replaced": {func() *Updater {
-			u := updater(t, "0", archive(t, "1.2.4"))
+			u := updater(t, "exit 0", archive(t, "1.2.4"))
 			u.Cosign.SHA256[runtime.GOARCH] = "0"
 			return u
 		}(), "1.2.4", "cosign"},
@@ -146,7 +147,7 @@ func TestUpdateOnlyToAHigherSignedRelease(t *testing.T) {
 func TestUpdateTakesOnlyAReleaseVersion(t *testing.T) {
 	t.Parallel()
 	for _, want := range []string{"1.2.4-..", "1.2.4-a..b", "1.2.4-.", "1.2.4/../..", "../1.2.4", ""} {
-		u := updater(t, "0", archive(t, "1.2.4"))
+		u := updater(t, "exit 0", archive(t, "1.2.4"))
 		if err := u.Update(t.Context(), "1.2.3", want); err == nil || !strings.Contains(err.Error(), "release version") {
 			t.Errorf("%q: %v", want, err)
 		}

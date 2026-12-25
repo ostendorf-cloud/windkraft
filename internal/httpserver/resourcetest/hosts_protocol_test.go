@@ -252,3 +252,53 @@ func TestAConnectionWithAWithdrawnTokenIsClosed(t *testing.T) {
 		t.Error("the host counts as connected")
 	}
 }
+
+const connectionLost = "The connection to the machine was lost. Start the operation again."
+
+// The step list is what a person reads in the web app, so every break says there what happened.
+func TestALostConnectionIsSaidInTheStepList(t *testing.T) {
+	t.Parallel()
+	for name, last := range map[string]gen.HostStepState{
+		"while a step runs":   gen.HostStepStateRunning,
+		"after the last step": gen.HostStepStateSucceeded,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newCommandEnv(t)
+			created, token := e.commandHost()
+			p := e.hello(created.Id, token, "1.2.3")
+			started := e.check(created.Id)
+			op := next[*hostwire.HostOperation](p)
+			p.send(hostwire.HostSteps{Type: hostwire.TypeHostSteps, ID: op.ID, Steps: []gen.HostStep{{Key: "os", State: last}}})
+			e.until(created.Id, "at the step os", func(h gen.Host) bool {
+				return h.LastOperation != nil && len(h.LastOperation.Steps) == 3
+			})
+
+			_ = p.ws.CloseNow()
+			done := e.waitOperation(created.Id, started.Id)
+			if step := done.Steps[len(done.Steps)-1]; done.State != gen.HostOperationStateFailed || step.State != gen.HostStepStateFailed || step.Message != connectionLost {
+				logSteps(t, done)
+				t.Errorf("check = %s", done.State)
+			}
+		})
+	}
+}
+
+// The service that lost the connection during its update comes back as it was.
+func TestAConnectionLostDuringAnUpdateEndsTheOperation(t *testing.T) {
+	t.Parallel()
+	e := newCommandEnv(t)
+	created, token := e.commandHost()
+	old := e.hello(created.Id, token, "1.0.0")
+	started := e.check(created.Id)
+	next[*hostwire.HostServiceUpdate](old)
+
+	_ = old.ws.CloseNow()
+	e.hello(created.Id, token, "1.0.0")
+	done := e.waitOperation(created.Id, started.Id)
+	if done.State != gen.HostOperationStateFailed || len(done.Steps) < 2 || done.Steps[1].State != gen.HostStepStateFailed ||
+		!strings.Contains(done.Steps[1].Message, connectionLost) {
+		logSteps(t, done)
+		t.Errorf("check = %s", done.State)
+	}
+}

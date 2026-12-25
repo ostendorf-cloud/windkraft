@@ -37,8 +37,8 @@ const (
 
 // The messages of an operation on a host with a service.
 const (
-	msgNotConnected  = "The machine is not connected"
-	msgConnectionEnd = "The connection to the machine ended. Run the operation again."
+	msgNotConnected   = "The machine is not connected"
+	msgConnectionLost = "The connection to the machine was lost. Start the operation again."
 )
 
 // serviceConn is the live connection of the service of one host.
@@ -70,7 +70,7 @@ func (c *serviceConn) send(frame any) error {
 	defer cancel()
 	if err := c.ws.Write(ctx, websocket.MessageText, data); err != nil {
 		c.cancel()
-		return errors.New(msgConnectionEnd) //nolint:staticcheck // A sentence for the person, shown as the message of a step.
+		return errors.New(msgConnectionLost) //nolint:staticcheck // A sentence for the person, shown as the message of a step.
 	}
 	return nil
 }
@@ -377,7 +377,11 @@ func (h *Handlers) updateService(ctx context.Context, c *serviceConn, want strin
 	}
 	for {
 		next, changed := h.services.get(c.hostID)
-		if next != nil && next != c && next.version == want {
+		if next != nil && next != c {
+			if next.version != want {
+				// The old version is back: the connection was lost before the update ended.
+				return nil, errors.New(msgConnectionLost) //nolint:staticcheck // A sentence for the person, shown as the message of a step.
+			}
 			return next, nil
 		}
 		select {
@@ -428,14 +432,14 @@ func (h *Handlers) runOnService(ctx context.Context, op serviceOperation, save f
 		if err != nil {
 			return false
 		}
-		for i := range steps {
-			if steps[i].State == gen.HostStepStateFailed {
-				steps[i].Message = message
-				if op.kind == gen.HostOperationKindUpdate && runnerMayBeDisabled(all) {
-					steps[i].Message += " " + RunnerStaysDisabled
-				}
-				break
-			}
+		i := slices.IndexFunc(steps, func(s gen.HostStep) bool { return s.State == gen.HostStepStateFailed })
+		if i < 0 {
+			// Every step ended and only the end of the operation is missing: the last one says why.
+			i = len(steps) - 1
+		}
+		steps[i].State, steps[i].Message = gen.HostStepStateFailed, message
+		if op.kind == gen.HostOperationKindUpdate && runnerMayBeDisabled(all) {
+			steps[i].Message += " " + RunnerStaysDisabled
 		}
 		save(steps)
 		return false
@@ -451,14 +455,14 @@ func (h *Handlers) runOnService(ctx context.Context, op serviceOperation, save f
 			conn.close(websocket.StatusGoingAway, "the operation ended")
 			return fail("The operation did not end in time or the server stopped. Run the operation again.")
 		case <-conn.ctx.Done():
-			return fail(msgConnectionEnd)
+			return fail(msgConnectionLost)
 		case f := <-frames:
 			switch f := f.(type) {
 			case *hostwire.HostSteps:
 				if f.ID != op.frame.ID || !validSteps(f.Steps) {
 					continue
 				}
-				remote = f.Steps
+				remote = storable(f.Steps)
 				save(append(slices.Clone(local), remote...))
 			case *hostwire.HostCall:
 				if f.ID != op.frame.ID {
