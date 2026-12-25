@@ -6,13 +6,15 @@ Usage:
 
 The pull request comes from the environment GitHub Actions sets: GITHUB_EVENT_NAME,
 GITHUB_EVENT_PATH, GITHUB_REPOSITORY and GITHUB_TOKEN, plus GITHUB_API_URL when set. Outside
-a pull request, or without a token, the check has nothing to do: it says so and exits 0, so
-`task check` needs no token locally.
+a pull request run the check has nothing to do: it says so and exits 0, so `task check` needs
+no token locally. In a pull request run it looks at the commits of the event: their number and
+the head must match what the API lists.
 
 A request for a page is tried up to three times, with pauses of 2 and 4 seconds, when the API
 answers 5xx, the network fails, the request times out or the body is cut off. A 4xx answer,
 invalid JSON and an unverified commit are not tried again. Exits 1 when a commit is not
-verified, 2 when the API cannot be read, after the last attempt where one is tried again.
+verified, 2 when it cannot check: no token, no repository, an unreadable event, other commits
+than the event's, or an API that cannot be read, after the last attempt where one is tried again.
 """
 
 from __future__ import annotations
@@ -28,6 +30,8 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 PAGE = 100
+# The most commits of a pull request that GitHub lists.
+LIMIT = 250
 # Tries of the request for one page. The pause between them starts here and doubles: 2, 4 seconds.
 ATTEMPTS = 3
 PAUSE_SECONDS = 2.0
@@ -99,27 +103,53 @@ def unverified(commits: list[dict]) -> list[str]:
     return problems
 
 
-def pull_request_number(environment: Mapping[str, str]) -> int | None:
-    path = environment.get("GITHUB_EVENT_PATH", "")
-    if environment.get("GITHUB_EVENT_NAME") != "pull_request" or not path:
-        return None
+def mismatch(commits: list[dict], head: str, count: int) -> str:
+    """Why the listed commits are not those of the event, or an empty string."""
+    if count > LIMIT:
+        return (
+            f"the pull request has {count} commits and GitHub lists only {LIMIT}: "
+            "squash commits or split the pull request"
+        )
+    if len(commits) != count or head not in [entry.get("sha") for entry in commits]:
+        return (
+            f"GitHub lists {len(commits)} commits, the event has {count} with the head "
+            f"{head[:12]}: the pull request changed, see the run of its newest commit or "
+            "push again"
+        )
+    return ""
+
+
+def read_event(path: str) -> tuple[int, str, int] | None:
+    """The number, the head and the commit count of the pull request of the event, or None."""
     try:
         with open(path, encoding="utf-8") as handle:
-            return int(json.load(handle)["pull_request"]["number"])
+            pull_request = json.load(handle)["pull_request"]
+        return (
+            int(pull_request["number"]),
+            str(pull_request["head"]["sha"]),
+            int(pull_request["commits"]),
+        )
     except OSError, ValueError, KeyError, TypeError:
         return None
 
 
+def cannot_check(reason: str) -> int:
+    print(f"check commit signatures: {reason}", file=sys.stderr)
+    return 2
+
+
 def run(environment: Mapping[str, str], fetch: Fetch | None = None) -> int:
-    number = pull_request_number(environment)
-    if number is None:
+    if environment.get("GITHUB_EVENT_NAME") != "pull_request":
         print("check commit signatures: skipped, this is not a pull request run")
         return 0
+    event = read_event(environment.get("GITHUB_EVENT_PATH", ""))
+    if event is None:
+        return cannot_check("cannot read the pull request from the event")
+    number, head, count = event
     token = environment.get("GITHUB_TOKEN", "")
     repository = environment.get("GITHUB_REPOSITORY", "")
     if not token or not repository:
-        print("check commit signatures: skipped, GITHUB_TOKEN or GITHUB_REPOSITORY is not set")
-        return 0
+        return cannot_check("GITHUB_TOKEN or GITHUB_REPOSITORY is not set")
     api = environment.get("GITHUB_API_URL", "https://api.github.com").rstrip("/")
     if fetch is None:
 
@@ -129,11 +159,10 @@ def run(environment: Mapping[str, str], fetch: Fetch | None = None) -> int:
     try:
         commits = list_commits(api, repository, number, fetch)
     except (OSError, http.client.HTTPException, ValueError) as error:
-        print(
-            f"check commit signatures: cannot read the commits: {error}",
-            file=sys.stderr,
-        )
-        return 2
+        return cannot_check(f"cannot read the commits: {error}")
+    reason = mismatch(commits, head, count)
+    if reason:
+        return cannot_check(reason)
     problems = unverified(commits)
     for problem in problems:
         print(f"check commit signatures: {problem}", file=sys.stderr)
