@@ -451,7 +451,7 @@ INSERT INTO runs (id, session_id, attempt, state, outcome, failure, failure_deta
 (pg_temp.u(607), pg_temp.u(506), 2, 'succeeded', 'approved', NULL, NULL, 0, pg_temp.ago(60*24*5 + 300), pg_temp.ago(60*24*5 + 291), pg_temp.ago(60*24*5 + 300), pg_temp.ago(60*24*5 + 291), 9, 9, 52000, 4000, 0, 0, 290000, '{gpt-5}', 'team-openai', 'openai', NULL, NULL),
 (pg_temp.u(608), pg_temp.u(514), 1, 'succeeded', 'implemented', NULL, NULL, 0, pg_temp.ago(60*24*4), pg_temp.ago(60*24*4 - 31), pg_temp.ago(60*24*4), pg_temp.ago(60*24*4 - 31), 40, 40, 150000, 38000, 2400000, 90000, 1900000, '{claude-sonnet-5-5}', 'team-anthropic', 'anthropic', NULL, NULL),
 -- the review that asked again and again
-(pg_temp.u(609), pg_temp.u(508), 1, 'succeeded', 'changes_requested', NULL, NULL, 0, pg_temp.ago(60*24), pg_temp.ago(60*24 - 7), pg_temp.ago(60*24), pg_temp.ago(60*24 - 7), 8, 8, 30000, 5000, 0, 0, 450000, '{claude-opus-5-5}', 'team-anthropic', 'anthropic', NULL, NULL),
+(pg_temp.u(609), pg_temp.u(508), 1, 'succeeded', 'changes_requested', NULL, NULL, 0, pg_temp.ago(60*24), pg_temp.ago(60*24 - 7), pg_temp.ago(60*24), pg_temp.ago(60*24 - 7), 8, 8, 30000, 5000, 0, 90000, 450000, '{claude-opus-5-5}', 'team-anthropic', 'anthropic', NULL, NULL),
 (pg_temp.u(610), pg_temp.u(508), 2, 'succeeded', 'changes_requested', NULL, NULL, 0, pg_temp.ago(60*20), pg_temp.ago(60*20 - 8), pg_temp.ago(60*20), pg_temp.ago(60*20 - 8), 8, 8, 31000, 5200, 0, 0, 470000, '{claude-opus-5-5}', 'team-anthropic', 'anthropic', NULL, NULL),
 -- every kind of failure
 (pg_temp.u(611), pg_temp.u(507), 1, 'failed', NULL, 'exit_code', 'The agent program ended with exit code 1. The last line: error: could not resolve the module github.com/jackc/pgx/v6', 1, pg_temp.ago(60*5), pg_temp.ago(60*5 - 4), pg_temp.ago(60*5), pg_temp.ago(60*5 - 4), 5, 5, 20000, 1500, 0, 0, 90000, '{claude-sonnet-5-5}', 'team-anthropic', 'anthropic', NULL, NULL),
@@ -963,3 +963,30 @@ INSERT INTO tasks (id, project_id, title, description, priority, state, entry_st
 -- The handover record: a finished and an active task whose branch a run pushed.
 UPDATE tasks SET branch_pushed = true, lease = 1, pushed_commit = encode(substring(pg_temp.hash('demo commit ' || number) FROM 1 FOR 20), 'hex')
 WHERE id IN (pg_temp.u(310), pg_temp.u(321));
+
+-- The cost of each run by kind of token, by the relative list prices: input 100, output 500, cache read 5,
+-- cache write 200. Input takes the rest, so the parts add up to the cost. A run that wrote much to the cache
+-- and read nothing saved less than nothing. Run 608 has no split, as a run from before the split.
+UPDATE runs r SET usage_split_requests = r.usage_costed_requests,
+  usage_output_cost_micros = w.output,
+  usage_cache_read_cost_micros = w.cache_read,
+  usage_cache_write_cost_micros = w.cache_write,
+  usage_input_cost_micros = r.usage_cost_micros - w.output - w.cache_read - w.cache_write,
+  usage_cache_saved_micros = w.all_as_input - r.usage_cost_micros
+FROM (
+  SELECT id,
+    floor(usage_cost_micros::numeric * usage_output_tokens * 500 / total)::bigint AS output,
+    floor(usage_cost_micros::numeric * usage_cache_read_tokens * 5 / total)::bigint AS cache_read,
+    floor(usage_cost_micros::numeric * usage_cache_creation_tokens * 200 / total)::bigint AS cache_write,
+    floor(usage_cost_micros::numeric * ((usage_input_tokens + usage_cache_read_tokens + usage_cache_creation_tokens) * 100
+      + usage_output_tokens * 500) / total)::bigint AS all_as_input
+  FROM (
+    SELECT id, usage_cost_micros, usage_input_tokens, usage_output_tokens, usage_cache_read_tokens,
+      usage_cache_creation_tokens, usage_input_tokens * 100 + usage_output_tokens * 500
+        + usage_cache_read_tokens * 5 + usage_cache_creation_tokens * 200 AS total
+    FROM runs
+    WHERE usage_cost_micros > 0 AND id <> pg_temp.u(608)
+  ) AS priced
+  WHERE total > 0
+) AS w
+WHERE r.id = w.id;
