@@ -153,23 +153,6 @@ export function useAdminMutations() {
     onSettled: () => refresh('hosts'),
   })
 
-  const confirmHostKey = useMutation({
-    mutation: async (input: { id: string; fingerprint: string }) =>
-      body(
-        await $api.POST('/hosts/{host_id}/host-key', {
-          params: { path: { host_id: input.id } },
-          body: { fingerprint: input.fingerprint },
-        }),
-      ),
-    onSettled: () => refresh('hosts'),
-  })
-
-  const forgetHostKey = useMutation({
-    mutation: async (id: string) =>
-      body(await $api.DELETE('/hosts/{host_id}/host-key', { params: { path: { host_id: id } } })),
-    onSettled: () => refresh('hosts'),
-  })
-
   const startHostOperation = useMutation({
     mutation: async (input: { id: string; kind: Schemas['HostOperationKind'] }) =>
       body(
@@ -424,8 +407,6 @@ export function useAdminMutations() {
     replaceHost,
     deleteHost,
     createHostCommand,
-    confirmHostKey,
-    forgetHostKey,
     startHostOperation,
     startHostSetup,
     updateRunnerLogin,

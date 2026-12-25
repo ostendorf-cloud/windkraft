@@ -2,7 +2,7 @@
 
 // Package runnerlogin stores the GitHub login of the installation once, sealed
 // with the master key, together with the list of plugins the hosts get. It
-// knows nothing of hosts, so a runner that is not reached over SSH can use it.
+// knows nothing of hosts, so a runner that is not on a host can use it too.
 package runnerlogin
 
 import (
@@ -33,7 +33,7 @@ type (
 	Login = form.Login
 )
 
-// keyVersion is the version of the master key, as for the keys of the hosts.
+// keyVersion is the version of the master key that sealed the stored login.
 const keyVersion = 1
 
 func openSealed(key, place, sealed []byte) (string, error) {

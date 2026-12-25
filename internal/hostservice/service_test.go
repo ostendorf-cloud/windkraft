@@ -51,7 +51,7 @@ func TestTheServiceRefusesWhatItDoesNotKnow(t *testing.T) {
 		"a free command":        {Kind: "exec"},
 		"a set-up without form": {Kind: "setup"},
 		"a bad form":            {Kind: "setup", Setup: bad},
-		"a move without a key":  {Kind: "move"},
+		"an unknown kind":       {Kind: "move"},
 	} {
 		if _, err := service().steps(f, nil); err == nil {
 			t.Errorf("%s was taken", name)

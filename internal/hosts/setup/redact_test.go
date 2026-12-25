@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
-	"github.com/ostendorf-cloud/windkraft/internal/hosts"
+	"github.com/ostendorf-cloud/windkraft/internal/hosts/ops"
 )
 
 func TestOutputHidesAValueOfSeveralLines(t *testing.T) {
@@ -21,7 +21,7 @@ func TestOutputHidesAValueOfSeveralLines(t *testing.T) {
 		"one line of the value":     "bad line " + second,
 		"indented lines":            "  " + first + "\n  " + second,
 	} {
-		got := h.output(hosts.Result{Stdout: printed})
+		got := h.output(ops.Result{Stdout: printed})
 		if strings.Contains(got, first) || strings.Contains(got, second) {
 			t.Errorf("%s: %q", name, got)
 		}

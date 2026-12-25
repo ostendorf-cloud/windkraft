@@ -5,7 +5,6 @@ package cli
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -20,12 +19,11 @@ import (
 )
 
 func hostNamed(n int, name string) gen.Host {
-	fp := "SHA256:pinned"
-	return gen.Host{Id: id(n), Name: name, Address: new("build.example.com"), Port: new(2222), LoginUser: new("admin"), PublicKey: new("ssh-ed25519 AAAA windkraft"), HostKeyFingerprint: &fp}
+	return gen.Host{Id: id(n), Name: name}
 }
 
-// hostsServer serves the hosts two to a page and records the body of a PUT.
-func hostsServer(t *testing.T, hosts []gen.Host, put *gen.HostUpdate, putRaw *string) *Client {
+// hostsServer serves the hosts two to a page.
+func hostsServer(t *testing.T, hosts []gen.Host) *Client {
 	t.Helper()
 	c, _ := newClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/hosts" && r.Method == http.MethodGet {
@@ -50,13 +48,6 @@ func hostsServer(t *testing.T, hosts []gen.Host, put *gen.HostUpdate, putRaw *st
 			if r.URL.Path != "/v1/hosts/"+h.Id.String() {
 				continue
 			}
-			if r.Method == http.MethodPut {
-				raw, _ := io.ReadAll(r.Body)
-				*putRaw = string(raw)
-				if err := json.Unmarshal(raw, put); err != nil {
-					t.Errorf("decode the PUT body: %v", err)
-				}
-			}
 			_ = json.NewEncoder(w).Encode(h)
 			return
 		}
@@ -67,7 +58,7 @@ func hostsServer(t *testing.T, hosts []gen.Host, put *gen.HostUpdate, putRaw *st
 
 func TestFindHostAcrossPages(t *testing.T) {
 	hosts := []gen.Host{hostNamed(1, "build-01"), hostNamed(2, "Build-02"), hostNamed(3, "twin"), hostNamed(4, "twin"), hostNamed(5, "last")}
-	c := hostsServer(t, hosts, &gen.HostUpdate{}, new(string))
+	c := hostsServer(t, hosts)
 	for name, tc := range map[string]struct {
 		ref     string
 		want    uuid.UUID
@@ -95,73 +86,6 @@ func TestFindHostAcrossPages(t *testing.T) {
 	all, err := c.ListHosts(t.Context())
 	if err != nil || len(all) != 5 {
 		t.Errorf("ListHosts = %d hosts, %v", len(all), err)
-	}
-}
-
-func TestChangeHostKeepsPortAndKey(t *testing.T) {
-	var put gen.HostUpdate
-	var raw string
-	c := hostsServer(t, []gen.Host{hostNamed(1, "build-01")}, &put, &raw)
-	if _, err := c.ChangeHost(t.Context(), "build-01", func(u *gen.HostUpdate) error {
-		u.Address = new("other.example.com")
-		return nil
-	}); err != nil {
-		t.Fatalf("ChangeHost: %v", err)
-	}
-	if put.Name != "build-01" || *put.Address != "other.example.com" || *put.LoginUser != "admin" || put.Port == nil || *put.Port != 2222 {
-		t.Errorf("PUT = %+v", put)
-	}
-	if strings.Contains(raw, "key_source") || strings.Contains(raw, "private_key") {
-		t.Errorf("the body carries a key field: %s", raw)
-	}
-}
-
-func TestReadPrivateKeyFile(t *testing.T) {
-	dir := t.TempDir()
-	write := func(name, content string) string {
-		p := filepath.Join(dir, name)
-		if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return p
-	}
-	const key = "-----BEGIN OPENSSH PRIVATE KEY-----\nSECRETBODY\n-----END OPENSSH PRIVATE KEY-----\n"
-	got, err := ReadPrivateKeyFile(write("key", key))
-	if err != nil || got != key {
-		t.Errorf("ReadPrivateKeyFile = %q, %v", got, err)
-	}
-	// The key reaches the body of the request.
-	var body []byte
-	c, _ := newClient(t, func(w http.ResponseWriter, r *http.Request) {
-		body, _ = io.ReadAll(r.Body)
-		_ = json.NewEncoder(w).Encode(hostNamed(1, "h"))
-	})
-	paste := gen.Paste
-	if _, err := c.CreateHost(t.Context(), gen.HostCreate{Name: "h", Address: new("a"), LoginUser: new("u"), KeySource: &paste, PrivateKey: &got}); err != nil {
-		t.Fatal(err)
-	}
-	var sent gen.HostCreate
-	if err := json.Unmarshal(body, &sent); err != nil || sent.PrivateKey == nil || *sent.PrivateKey != key || *sent.KeySource != gen.Paste {
-		t.Errorf("body = %s", body)
-	}
-	for name, tc := range map[string]struct{ content, want string }{
-		"empty":     {"  \n", "is empty"},
-		"too large": {strings.Repeat("A", MaxPrivateKey+1), "larger than 8000 bytes"},
-	} {
-		p := write(name, tc.content)
-		_, err := ReadPrivateKeyFile(p)
-		if err == nil || !strings.Contains(err.Error(), p) || !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("%s: err = %v", name, err)
-		}
-		if err != nil && tc.content != "  \n" && strings.Contains(err.Error(), tc.content) {
-			t.Errorf("%s: the error holds the content", name)
-		}
-	}
-	if _, err := ReadPrivateKeyFile(filepath.Join(dir, "missing")); err == nil || !strings.Contains(err.Error(), "missing") {
-		t.Errorf("missing file: %v", err)
-	}
-	if _, err := ReadPrivateKeyFile(write("exact", strings.Repeat("A", MaxPrivateKey))); err != nil {
-		t.Errorf("a file of exactly the limit is refused: %v", err)
 	}
 }
 
@@ -214,21 +138,21 @@ func TestReadHostSetupFile(t *testing.T) {
 }
 
 func TestAnErrorNeverHoldsTheRequestBody(t *testing.T) {
-	const key = "PRIVATE-KEY-BODY-THAT-MUST-STAY-OUT"
+	const key = "BODY-THAT-MUST-STAY-OUT"
 	bad, _ := newClient(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/problem+json")
 		w.WriteHeader(http.StatusConflict)
 		_ = json.NewEncoder(w).Encode(gen.Problem{Type: "about:blank", Title: "Hosts are off", Status: 409, Code: gen.Conflict})
 	})
 	k := key
-	_, err := bad.CreateHost(t.Context(), gen.HostCreate{Name: "h", Address: new("a"), LoginUser: new("u"), KeySource: new(gen.Paste), PrivateKey: &k})
+	_, err := bad.CreateHost(t.Context(), gen.HostCreate{Name: k})
 	if err == nil || !strings.Contains(err.Error(), "Hosts are off") || strings.Contains(err.Error(), key) {
 		t.Errorf("409: %v", err)
 	}
 	// A connection that fails.
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, err = bad.CreateHost(ctx, gen.HostCreate{Name: "h", Address: new("a"), LoginUser: new("u"), KeySource: new(gen.Paste), PrivateKey: &k})
+	_, err = bad.CreateHost(ctx, gen.HostCreate{Name: k})
 	if err == nil || strings.Contains(err.Error(), key) {
 		t.Errorf("canceled: %v", err)
 	}
@@ -323,12 +247,5 @@ func TestWaitHostOperationKeepsTheLastOperationWhenARequestIsCanceled(t *testing
 	op, err := c.WaitHostOperation(ctx, id(1), id(2), time.Millisecond, nil)
 	if err == nil || op.Id != id(2) {
 		t.Errorf("WaitHostOperation = %v, %v: want the operation read before the cancel", op.Id, err)
-	}
-}
-
-func TestReadPrivateKeyFileSaysWhyItFails(t *testing.T) {
-	_, err := ReadPrivateKeyFile(filepath.Join(t.TempDir(), "none"))
-	if err == nil || !strings.Contains(err.Error(), "does not exist") {
-		t.Errorf("err = %v", err)
 	}
 }

@@ -12,9 +12,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"log/slog"
-	"net"
 	"os"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -47,113 +45,6 @@ const (
 // change does not say it, so this also proves that the second setup applied nothing, except
 // runner-check: its apply runs every time. The snapshots show that the files stayed as they were.
 var unchanging = []string{"connect", "privileges", "os", "arch", "systemd", "disk", "plugins", "sign-in", "smoke-run"}
-
-// TestSetupOfARealHost checks a host, sets it up, waits for its runner and sets it up again.
-func TestSetupOfARealHost(t *testing.T) {
-	token := os.Getenv("GITHUB_TOKEN")
-	if token == "" && os.Getenv("CI") != "" {
-		t.Fatal("CI is set and GITHUB_TOKEN is not: the start of the runner service would go untested")
-	}
-	if token == "" {
-		t.Logf("GITHUB_TOKEN is not set: the check of the runner has to fail with %q, and the service start is not tested", noLogin)
-	}
-
-	host := startContainer(t, "bare")
-	t.Cleanup(func() {
-		if !t.Failed() {
-			return
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-		defer cancel()
-		for _, args := range [][]string{
-			{"systemctl", "--failed", "--no-pager"},
-			{"journalctl", "--no-pager", "--lines", "200", "--unit", "windkraft-runner", "--unit", "ssh"},
-		} {
-			out, err := host.command(ctx, append([]string{"exec", host.name}, args...)...)
-			t.Logf("%s (error: %v)\n%s", strings.Join(args, " "), err, hide(out, token))
-		}
-	})
-
-	// The way back to the server: the runner takes plain HTTP on loopback only, so the container
-	// listens on its own loopback and SSH brings each connection to the server of the test.
-	testKey, _ := newKey(t)
-	host.authorize(t, string(ssh.MarshalAuthorizedKey(testKey.PublicKey())))
-	tunnel, err := host.dial(t, testKey).Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen in the container: %v", err)
-	}
-	t.Cleanup(func() { _ = tunnel.Close() })
-	_, tunnelPort, err := net.SplitHostPort(tunnel.Addr().String())
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Before the server starts, so that the address is restored after it stopped.
-	offerRunner(t, host, host.dial(t, testKey))
-	client, addr := startServer(t, "http://127.0.0.1:"+tunnelPort)
-	go forward(context.WithoutCancel(t.Context()), tunnel, addr)
-
-	address, user, source := "127.0.0.1", loginUser, gen.Generate
-	created, err := client.CreateHost(t.Context(), gen.HostCreate{Name: "host-setup", Address: &address, Port: &host.port, LoginUser: &user, KeySource: &source})
-	if err != nil {
-		t.Fatalf("CreateHost: %v", err)
-	}
-	host.authorize(t, *created.PublicKey)
-
-	// The first check stops at the unknown host key.
-	first := operate(t, client, created.Id, token, "first check", gen.HostOperationStart{Kind: gen.HostOperationKindCheck})
-	if s := step(t, first, "connect"); s.State != gen.HostStepStateFailed {
-		t.Fatalf("the first check must fail at connect, got %s: %s", s.State, s.Message)
-	}
-	offered, err := client.GetHost(t.Context(), created.Id)
-	if err != nil || offered.PendingHostKeyFingerprint == nil {
-		t.Fatalf("no host key is offered: %+v, %v", offered, err)
-	}
-	if known := host.fingerprints(t); !slices.Contains(known, *offered.PendingHostKeyFingerprint) {
-		t.Fatalf("the offered fingerprint %s is none of the host: %v", *offered.PendingHostKeyFingerprint, known)
-	}
-	if _, err := client.ConfirmHostKey(t.Context(), created.Id, *offered.PendingHostKeyFingerprint); err != nil {
-		t.Fatalf("ConfirmHostKey: %v", err)
-	}
-	succeeded(t, operate(t, client, created.Id, token, "second check", gen.HostOperationStart{Kind: gen.HostOperationKindCheck}))
-
-	form := setupForm(t, token)
-	setup := gen.HostOperationStart{Kind: gen.HostOperationKindSetup, Setup: &form}
-	expect := succeeded
-	if token == "" {
-		expect = failedAtRunnerCheck
-	}
-	first = operate(t, client, created.Id, token, "first setup", setup)
-	expect(t, first)
-	if token != "" {
-		triedNoProgram(t, first)
-		waitConnected(t, client)
-	}
-
-	before := host.snapshot(t, token != "")
-	again := operate(t, client, created.Id, token, "second setup", setup)
-	expect(t, again)
-	unchanged(t, before, host.snapshot(t, token != ""))
-	if token != "" {
-		triedNoProgram(t, again)
-	}
-	for _, s := range again.Steps {
-		// A step that failed or was skipped was judged by expect.
-		if s.State != gen.HostStepStateSucceeded || slices.Contains(unchanging, s.Key) {
-			continue
-		}
-		if !strings.Contains(s.Message, "already done") {
-			t.Errorf("the step %s of the second setup does not say already done: %s", s.Key, s.Message)
-		}
-	}
-
-	// After the snapshots: mise writes into the home of the runner user.
-	host.findsPinnedPrograms(t)
-	host.installsFromPyPI(t, token)
-
-	// Last, because the host takes no SSH operation after it.
-	host.movesToTheCommand(t, client, created.Id, *created.PublicKey)
-}
 
 // startServer starts the server stack in this process and returns a client with an API token and the
 // address it listens on. publicURL is what a runner connects to.

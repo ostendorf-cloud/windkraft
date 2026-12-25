@@ -35,7 +35,18 @@ export default defineNuxtConfig({
   // The robots module answers /robots.txt at run time only. The image has no server, so the build
   // writes the file. It names the sitemap of the site. static-server compresses nothing when a
   // request arrives, so the build also writes .gz and .br files next to its text files.
-  nitro: { compressPublicAssets: true, prerender: { routes: ['/robots.txt'] } },
+  // The last two are old addresses of a guide: no page links to them, so the build is told to make
+  // the pages that lead on to the new one.
+  nitro: {
+    compressPublicAssets: true,
+    prerender: {
+      routes: [
+        '/robots.txt',
+        '/guides/set-up-a-runner-host-over-ssh',
+        '/de-DE/guides/set-up-a-runner-host-over-ssh',
+      ],
+    },
+  },
 
   // The public settings of the page. The legal links are placeholders in the image build, and the
   // file server writes the addresses into the HTML (see app/plugins/legal-links.ts).

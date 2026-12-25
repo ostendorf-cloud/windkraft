@@ -10,7 +10,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
-	"github.com/ostendorf-cloud/windkraft/internal/hosts"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/ops"
 )
 
@@ -155,7 +154,7 @@ func TestUpdateOfAHostOfAnEarlierRelease(t *testing.T) {
 func TestUpdateWithAnOutdatedLoginKeepsTheOrderOfTheSteps(t *testing.T) {
 	r := earlierRelease(t)
 	login := r.hostLogin()
-	steps, ok := r.runOp(t.Context(), func(target ops.Target, id uuid.UUID) ([]hosts.Step, error) {
+	steps, ok := r.runOp(t.Context(), func(target ops.Target, id uuid.UUID) ([]ops.Step, error) {
 		return r.setup.UpdateSteps(target, id, &login)
 	})
 	if !ok {

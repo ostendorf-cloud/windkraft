@@ -16,7 +16,6 @@ type local struct{}
 
 var errNotLinux = errors.New("the service of a host runs on Linux only")
 
-func (local) Root() bool   { return true }
 func (local) Close() error { return nil }
 
 func (local) Run(context.Context, string, []byte) (ops.Result, error) {

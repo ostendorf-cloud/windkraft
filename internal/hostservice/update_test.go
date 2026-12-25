@@ -31,7 +31,6 @@ func (f fakeRemote) Run(_ context.Context, command string, stdin []byte) (ops.Re
 func (f fakeRemote) Sudo(ctx context.Context, command string, stdin []byte) (ops.Result, error) {
 	return f.Run(ctx, command, stdin)
 }
-func (fakeRemote) Root() bool   { return true }
 func (fakeRemote) Close() error { return nil }
 
 func TestHigher(t *testing.T) {

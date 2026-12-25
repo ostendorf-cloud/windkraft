@@ -5,7 +5,6 @@ package ops
 import (
 	"context"
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -13,7 +12,6 @@ import (
 
 // The commands of the system check. Tests answer them by name.
 const (
-	cmdSudoProbe = "sudo -n true"
 	cmdOSRelease = "cat /etc/os-release"
 	cmdArch      = "uname -m"
 	cmdInit      = "cat /proc/1/comm"
@@ -23,43 +21,28 @@ const (
 // MinFreeKiB is the free space the setup needs on /var/lib: 10 GiB.
 const MinFreeKiB = 10 * 1024 * 1024
 
-// Target is what the steps of an operation need to know about the way to the machine.
+// Target is what the steps of an operation need to know about the machine.
 type Target struct {
-	// Connect are the steps that come first: they set the remote of the session. It is empty
-	// where the steps run on the machine itself.
-	Connect []Step
-	// Prove opens a new connection to the machine, or from it, after a change of who can reach
-	// it. The change is undone when it fails.
+	// Prove opens a new connection from the machine to the server, after a change of who can reach
+	// the machine. The change is undone when it fails.
 	Prove func(ctx context.Context, timeout time.Duration) error
-	// OwnKey is the public key of windkraft on the machine in SSH wire form, nil when it has none.
-	OwnKey []byte
 	// WSL says that the machine is a distribution of the Windows Subsystem for Linux.
 	WSL bool
 }
 
 // CheckSteps are the steps of the system check.
-func CheckSteps(t Target) []Step {
-	return append(slices.Clone(t.Connect),
-		Step{Key: "privileges", Check: privileges},
-		Step{Key: "os", Check: osStep},
-		Step{Key: "arch", Check: arch},
-		Step{Key: "systemd", Check: systemd},
-		Step{Key: "disk", Check: disk},
-	)
+func CheckSteps() []Step {
+	return []Step{
+		{Key: "privileges", Check: privileges},
+		{Key: "os", Check: osStep},
+		{Key: "arch", Check: arch},
+		{Key: "systemd", Check: systemd},
+		{Key: "disk", Check: disk},
+	}
 }
 
-func privileges(ctx context.Context, s *Session) (bool, string, error) {
-	if s.Remote.Root() {
-		return true, "The login user is root.", nil
-	}
-	res, err := s.Remote.Run(ctx, cmdSudoProbe, nil)
-	if err != nil {
-		return false, "", err
-	}
-	if res.ExitCode != 0 {
-		return false, "The login user cannot use sudo without a password. Allow it with a line like `NOPASSWD: ALL` in a file below /etc/sudoers.d, or log in as root.", nil
-	}
-	return true, "The login user can use sudo without a password.", nil
+func privileges(context.Context, *Session) (bool, string, error) {
+	return true, "The service on the machine runs as root.", nil
 }
 
 func osStep(ctx context.Context, s *Session) (bool, string, error) {

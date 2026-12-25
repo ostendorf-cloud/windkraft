@@ -116,8 +116,6 @@ var commands = map[string]string{
 	"createHostCommand":         "hosts command",
 	"replaceHost":               "hosts update",
 	"deleteHost":                "hosts delete",
-	"confirmHostKey":            "hosts confirm-key",
-	"forgetHostKey":             "hosts forget-key",
 	"startHostOperation":        "hosts operation",
 	"getHostOperation":          "hosts operation show",
 	"getRunnerLogin":            "runner-login show",

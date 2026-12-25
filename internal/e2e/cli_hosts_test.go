@@ -8,22 +8,19 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
-
-	"golang.org/x/crypto/ssh"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	windkraftcli "github.com/ostendorf-cloud/windkraft/internal/cli"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/hoststest"
 )
 
-// TestATokenChecksAHostAndPinsItsKey calls the server with an API token the way the command windkraft
-// does: it creates a host with a generated key, checks it against a fake SSH host, confirms the host key
-// the first check showed and checks again.
-func TestATokenChecksAHostAndPinsItsKey(t *testing.T) {
+// TestATokenChecksAHost calls the server with an API token the way the command windkraft does: it
+// creates a host, runs its command on a machine in memory and checks it.
+func TestATokenChecksAHost(t *testing.T) {
 	w := newWorld(t, 1)
+	w.serveHosts("0.7.1")
 	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "cli", nil)
 	if err != nil {
 		t.Fatalf("CreateAPIToken: %v", err)
@@ -32,31 +29,24 @@ func TestATokenChecksAHostAndPinsItsKey(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
 
-	created, err := c.CreateHost(ctx, gen.HostCreate{Name: "build-01", Address: new("127.0.0.1"), LoginUser: new("admin"), KeySource: new(gen.Generate)})
+	created, err := c.CreateHost(ctx, gen.HostCreate{Name: "build"})
 	if err != nil {
 		t.Fatalf("CreateHost: %v", err)
 	}
-	if !strings.HasPrefix(*created.PublicKey, "ssh-ed25519 ") || *created.Port != 22 {
+	if created.Connected || created.LastSeenAt != nil {
 		t.Fatalf("host = %+v", created)
 	}
-
-	// The fake host accepts the public key of the answer, and the host entry points to it.
-	pub, _, _, _, err := ssh.ParseAuthorizedKey([]byte(*created.PublicKey))
-	if err != nil {
-		t.Fatal(err)
+	if _, err := c.ReplaceHost(ctx, created.Id, gen.HostUpdate{Name: "build-01"}); err != nil {
+		t.Fatalf("ReplaceHost: %v", err)
 	}
-	vm := hoststest.Start(t, pub, map[string]hoststest.Answer{
-		"sudo -n true":        {},
+	w.connectHost(c, created.Id, hoststest.New(map[string]hoststest.Answer{
 		"cat /etc/os-release": {Out: "PRETTY_NAME=\"Debian GNU/Linux 13\"\nID=debian\nVERSION_ID=\"13\"\n"},
 		"uname -m":            {Out: "aarch64\n"},
 		"cat /proc/1/comm":    {Out: "systemd\n"},
 		"df -Pk /var/lib":     {Out: "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda1 1 1 20971520 5% /\n"},
-	})
-	if _, err := c.ChangeHost(ctx, "build-01", func(u *gen.HostUpdate) error {
-		u.Address, u.Port = &vm.Addr, &vm.Port
-		return nil
-	}); err != nil {
-		t.Fatalf("ChangeHost: %v", err)
+	}))
+	if h, err := c.FindHost(ctx, "build-01"); err != nil || h.Id != created.Id {
+		t.Fatalf("FindHost = %+v, %v", h, err)
 	}
 
 	hosts, err := c.ListHosts(ctx)
@@ -88,25 +78,11 @@ func TestATokenChecksAHostAndPinsItsKey(t *testing.T) {
 		return done
 	}
 
-	// The first check stops at the host key and leaves its fingerprint waiting.
-	first := check()
-	if first.State != gen.HostOperationStateFailed {
-		t.Fatalf("the first check = %+v", first)
+	done := check()
+	if done.State != gen.HostOperationStateSucceeded {
+		t.Fatalf("the check = %+v", done)
 	}
-	host, err := c.FindHost(ctx, "build-01")
-	if err != nil || host.PendingHostKeyFingerprint == nil || host.HostKeyFingerprint != nil {
-		t.Fatalf("host after the first check = %+v, %v", host, err)
-	}
-	pinned, err := c.ConfirmHostKey(ctx, host.Id, *host.PendingHostKeyFingerprint)
-	if err != nil || pinned.HostKeyFingerprint == nil || *pinned.HostKeyFingerprint != *host.PendingHostKeyFingerprint {
-		t.Fatalf("ConfirmHostKey = %+v, %v", pinned, err)
-	}
-
-	second := check()
-	if second.State != gen.HostOperationStateSucceeded {
-		t.Fatalf("the second check = %+v", second)
-	}
-	read, err := c.GetHostOperation(ctx, created.Id, second.Id)
+	read, err := c.GetHostOperation(ctx, created.Id, done.Id)
 	if err != nil || read.State != gen.HostOperationStateSucceeded {
 		t.Errorf("GetHostOperation = %+v, %v", read, err)
 	}

@@ -489,14 +489,6 @@ func (unimplemented) DeleteHost(context.Context, gen.DeleteHostRequestObject) (g
 	return nil, ErrNotImplemented
 }
 
-func (unimplemented) ConfirmHostKey(context.Context, gen.ConfirmHostKeyRequestObject) (gen.ConfirmHostKeyResponseObject, error) {
-	return nil, ErrNotImplemented
-}
-
-func (unimplemented) ForgetHostKey(context.Context, gen.ForgetHostKeyRequestObject) (gen.ForgetHostKeyResponseObject, error) {
-	return nil, ErrNotImplemented
-}
-
 func (unimplemented) StartHostOperation(context.Context, gen.StartHostOperationRequestObject) (gen.StartHostOperationResponseObject, error) {
 	return nil, ErrNotImplemented
 }

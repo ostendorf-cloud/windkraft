@@ -69,7 +69,7 @@ func TestTheSetupDoesNotTrustTheTemporaryFoldersOfRuns(t *testing.T) {
 	for _, c := range r.host.Commands() {
 		if strings.Contains(c, "windkraft-runner check") {
 			// The smoke run quotes each setting, and the whole command is quoted for the shell.
-			checks = append(checks, strings.ReplaceAll(c, `'\''`, ""))
+			checks = append(checks, strings.ReplaceAll(strings.ReplaceAll(c, `'\''`, ""), "'", ""))
 		}
 	}
 	checkTrust(t, "the check of the runner", strings.Join(checks, "\n"), workDir)

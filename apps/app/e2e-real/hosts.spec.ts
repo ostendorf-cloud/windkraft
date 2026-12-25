@@ -24,46 +24,20 @@ async function createRunner(page: Page, name: string, slots: Record<string, numb
   return id
 }
 
-// Some hosts drop a connection to a closed port instead of refusing it, so the check fails only after
-// the time the server gives a connection (`DialTimeout`, 15 s).
-const connectTimeout = 25_000
+/** Adds a host through the dialog of the Hosts page and closes the dialog with its command. */
+async function addHost(page: Page, name: string): Promise<void> {
+  await page.goto('/en-US/hosts')
+  await page.getByRole('button', { name: 'Add host' }).first().click()
+  const form = page.getByRole('dialog', { name: 'Add host' })
+  await form.getByLabel('Name').fill(name)
+  await form.getByRole('button', { name: 'Add host' }).click()
+  await page
+    .getByRole('dialog', { name: `Command for ${name}` })
+    .getByRole('button', { name: 'Done' })
+    .click()
+}
 
 test.describe('hosts', () => {
-  test('a host is added, shows its public key and fails the check at the connection', async ({ page }) => {
-    const name = unique('vm')
-    await page.goto('/en-US/hosts')
-    await page.getByRole('button', { name: 'Add host' }).first().click()
-    const dialog = page.getByRole('dialog', { name: 'Add host' })
-    await dialog.getByLabel('Name').fill(name)
-    await dialog.getByLabel('How to add the machine').selectOption('ssh')
-    // Nothing listens on port 1 of the machine of the test, so the connection is refused.
-    await dialog.getByLabel('Address').fill('127.0.0.1')
-    await dialog.getByLabel('SSH port').fill('1')
-    await dialog.getByLabel('Login user').fill('admin')
-    await dialog.getByRole('button', { name: 'Add host' }).click()
-
-    // The dialog shows the public key and the line for authorized_keys. Never the private key.
-    const keyDialog = page.getByRole('dialog', { name: `Public key of ${name}` })
-    await expect(keyDialog.getByLabel('Public key', { exact: true })).toHaveValue(
-      /^ssh-ed25519 \S+ windkraft$/,
-    )
-    await expect(keyDialog.locator('code')).toContainText('authorized_keys')
-    await expect(keyDialog).not.toContainText('PRIVATE KEY')
-    await keyDialog.getByRole('button', { name: 'Done' }).click()
-
-    const card = page.getByTestId(`host-${name}`)
-    await expect(card).toContainText(`admin@127.0.0.1:1`)
-    await expect(card).toContainText('No check ran yet.')
-    await card.getByRole('button', { name: 'Run check' }).click()
-
-    // The steps change by the event of the server, without a reload.
-    const connect = card.getByTestId('host-step-connect')
-    await expect(connect).toHaveAttribute('data-state', 'failed', { timeout: connectTimeout })
-    await expect(connect).toContainText('Cannot connect to 127.0.0.1:1')
-    await expect(card.getByTestId('host-step-privileges')).toHaveAttribute('data-state', 'skipped')
-    await expect(card.getByTestId('host-operation-state')).toHaveText('Failed')
-  })
-
   test('a host that is added with a command waits for its machine', async ({ page }) => {
     const name = unique('pc')
     await page.goto('/en-US/hosts')
@@ -85,61 +59,24 @@ test.describe('hosts', () => {
     await expect(card.getByRole('button', { name: 'Run check' })).toBeDisabled()
   })
 
-  test('Set up on a new host starts with the check, and the host is changed and removed', async ({
-    page,
-  }) => {
+  test('a host is renamed and removed', async ({ page }) => {
     const name = unique('edit')
-    await page.goto('/en-US/hosts')
-    await page.getByRole('button', { name: 'Add host' }).first().click()
-    const dialog = page.getByRole('dialog', { name: 'Add host' })
-    await dialog.getByLabel('Name').fill(name)
-    await dialog.getByLabel('How to add the machine').selectOption('ssh')
-    // Nothing listens on port 1, so the connection is refused.
-    await dialog.getByLabel('Address').fill('127.0.0.1')
-    await dialog.getByLabel('SSH port').fill('1')
-    await dialog.getByRole('button', { name: 'Add host' }).click()
-    await page.getByRole('button', { name: 'Done' }).click()
+    await addHost(page, name)
 
-    const card = page.getByTestId(`host-${name}`)
-    await expect(card).toContainText('root@127.0.0.1:1')
-    // No host key is confirmed yet: Set up runs the check first and opens no form.
-    await card.getByRole('button', { name: 'Set up' }).click()
-    await expect(card.getByTestId('host-step-connect')).toHaveAttribute('data-state', 'failed', {
-      timeout: connectTimeout,
-    })
-    await expect(page.getByRole('dialog')).toHaveCount(0)
-
-    await card.getByRole('button', { name: 'Edit' }).click()
-    const edit = page.getByRole('dialog', { name: 'Edit host' })
-    await edit.getByLabel('SSH port').fill('2222')
+    await page.getByTestId(`host-${name}`).getByRole('button', { name: 'Rename' }).click()
+    const edit = page.getByRole('dialog', { name: 'Rename host' })
+    await edit.getByLabel('Name').fill(`${name}-2`)
     await edit.getByRole('button', { name: 'Save' }).click()
     await expect(page.getByText('Host saved')).toBeVisible()
-    await expect(card).toContainText('root@127.0.0.1:2222')
 
-    // A new key is shown after saving, so it can be put on the host.
-    const before = await (async () => {
-      await card.getByRole('button', { name: 'Edit' }).click()
-      return page
-        .getByRole('dialog', { name: 'Edit host' })
-        .getByLabel('Public key', { exact: true })
-        .inputValue()
-    })()
-    const again = page.getByRole('dialog', { name: 'Edit host' })
-    await again.getByLabel('SSH key').selectOption('generate')
-    await again.getByRole('button', { name: 'Save' }).click()
-    const keyDialog = page.getByRole('dialog', { name: `Public key of ${name}` })
-    const fresh = await keyDialog.getByLabel('Public key', { exact: true }).inputValue()
-    expect(fresh).toMatch(/^ssh-ed25519 \S+ windkraft$/)
-    expect(fresh).not.toBe(before)
-    await keyDialog.getByRole('button', { name: 'Done' }).click()
-
-    await card.getByRole('button', { name: 'Remove' }).click()
+    const card = page.getByTestId(`host-${name}-2`)
+    await card.getByRole('button', { name: 'Remove', exact: true }).click()
     await page
-      .getByRole('alertdialog', { name: `Remove ${name}?` })
+      .getByRole('alertdialog', { name: `Remove ${name}-2?` })
       .getByRole('button', { name: 'Remove host' })
       .click()
     await expect(page.getByText('Host removed')).toBeVisible()
-    await expect(page.getByTestId(`host-${name}`)).toHaveCount(0)
+    await expect(card).toHaveCount(0)
   })
 
   test('the card of a host with a runner adds an account, its budget and puts it on the runner', async ({
@@ -151,18 +88,8 @@ test.describe('hosts', () => {
     const runnerId = await createRunner(page, runner, { claude: 0, codex: 0, antigravity: 1 })
 
     const name = unique('set-up')
-    await page.goto('/en-US/hosts')
-    await page.getByRole('button', { name: 'Add host' }).first().click()
-    const dialog = page.getByRole('dialog', { name: 'Add host' })
-    await dialog.getByLabel('Name').fill(name)
-    await dialog.getByLabel('How to add the machine').selectOption('ssh')
-    await dialog.getByLabel('Address').fill('host.example.com')
-    await dialog.getByRole('button', { name: 'Add host' }).click()
-    await page
-      .getByRole('dialog', { name: `Public key of ${name}` })
-      .getByRole('button', { name: 'Done' })
-      .click()
-    // No host of the stack can be set up over SSH: the list answers as if this one has the runner.
+    await addHost(page, name)
+    // No host of the stack has a machine: the list answers as if this one has the runner.
     await page.route(/\/hosts(\?.*)?$/, async (route) => {
       if (route.request().resourceType() === 'document') return route.continue()
       const response = await route.fetch()
@@ -228,20 +155,10 @@ test.describe('hosts', () => {
       const name = unique('host')
       // The card of a host with a runner reads that runner, so it has to exist.
       const runnerId = await createRunner(page, unique('box'))
-      await page.goto('/en-US/hosts')
-      await page.getByRole('button', { name: 'Add host' }).first().click()
-      const dialog = page.getByRole('dialog', { name: 'Add host' })
-      await dialog.getByLabel('Name').fill(name)
-      await dialog.getByLabel('How to add the machine').selectOption('ssh')
-      await dialog.getByLabel('Address').fill('host.example.com')
-      await dialog.getByRole('button', { name: 'Add host' }).click()
-      await page
-        .getByRole('dialog', { name: `Public key of ${name}` })
-        .getByRole('button', { name: 'Done' })
-        .click()
+      await addHost(page, name)
       const card = page.getByTestId(`host-${name}`)
       await expect(card).toBeVisible()
-      // No host of the stack can be set up over SSH: the list answers as if this one was.
+      // No host of the stack has a machine: the list answers as if this one is connected and set up.
       await expect(card.getByRole('button', { name: 'Update' })).toHaveCount(0)
       const started: unknown[] = []
       await page.route(/\/hosts(\?.*)?$/, async (route) => {
@@ -249,7 +166,8 @@ test.describe('hosts', () => {
         if (route.request().resourceType() === 'document') return route.continue()
         const response = await route.fetch()
         const list = await response.json()
-        for (const item of list.items) if (item.name === name) item.runner_id = runnerId
+        for (const item of list.items)
+          if (item.name === name) Object.assign(item, { runner_id: runnerId, connected: true })
         await route.fulfill({ response, json: list })
       })
       await page.route(/\/hosts\/[^/]+\/operations$/, async (route) => {

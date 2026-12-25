@@ -15,7 +15,7 @@ import (
 
 // Session is what the steps of one operation share.
 type Session struct {
-	// Remote is set by the step that connects.
+	// Remote is the machine the steps run on.
 	Remote Remote
 }
 

@@ -10,9 +10,9 @@ import (
 // HostsSecretLen is the length of the master key of the hosts in bytes.
 const HostsSecretLen = 32
 
-// Hosts holds the settings of the hosts the server sets up over SSH.
+// Hosts holds the settings of the hosts the server sets up.
 type Hosts struct {
-	// Secret is the master key that encrypts the SSH keys of the hosts: 32
+	// Secret is the master key that encrypts the stored GitHub login: 32
 	// random bytes. The hosts feature is off without it.
 	Secret Secret
 }

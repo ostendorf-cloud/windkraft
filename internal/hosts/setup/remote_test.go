@@ -12,21 +12,21 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ostendorf-cloud/windkraft/internal/hosts"
+	"github.com/ostendorf-cloud/windkraft/internal/hosts/ops"
 )
 
 // shellRemote records the commands. With run set it gives them to a real sh, without root.
 type shellRemote struct {
-	hosts.Remote
+	ops.Remote
 	run      bool
 	env      []string
 	commands []string
 }
 
-func (s *shellRemote) Sudo(ctx context.Context, command string, stdin []byte) (hosts.Result, error) {
+func (s *shellRemote) Sudo(ctx context.Context, command string, stdin []byte) (ops.Result, error) {
 	s.commands = append(s.commands, command)
 	if !s.run {
-		return hosts.Result{}, nil
+		return ops.Result{}, nil
 	}
 	cmd := exec.CommandContext(ctx, "sh", "-c", command) //nolint:gosec // The command under test.
 	cmd.Env = append(os.Environ(), s.env...)
@@ -36,13 +36,13 @@ func (s *shellRemote) Sudo(ctx context.Context, command string, stdin []byte) (h
 	err := cmd.Run()
 	var exit *exec.ExitError
 	if err != nil && !errors.As(err, &exit) {
-		return hosts.Result{}, err
+		return ops.Result{}, err
 	}
-	return hosts.Result{ExitCode: cmd.ProcessState.ExitCode(), Stdout: stdout.String(), Stderr: stderr.String()}, nil
+	return ops.Result{ExitCode: cmd.ProcessState.ExitCode(), Stdout: stdout.String(), Stderr: stderr.String()}, nil
 }
 
 // The install of uutils (Ubuntu 26.04) fails on /dev/stdin when the destination exists, and no
-// user but the login user can open the pipe by that name. The command reads the input it has.
+// user but the owner of the pipe can open it by that name. The command reads the input it has.
 func TestWriteFileNeverOpensStdinByName(t *testing.T) {
 	for _, path := range []string{"/etc/windkraft-runner/token", homeDir + "/.gitconfig"} {
 		r := &shellRemote{}

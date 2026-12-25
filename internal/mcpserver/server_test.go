@@ -1146,15 +1146,15 @@ var (
 )
 
 func testHost() gen.Host {
-	fp, address, port, user, key := "SHA256:pinned", "build.example.com", 22, "admin", "ssh-ed25519 AAAA windkraft"
-	return gen.Host{Id: hostID, Name: "build-01", Connection: gen.HostConnectionSsh, Address: &address, Port: &port, LoginUser: &user, PublicKey: &key, HostKeyFingerprint: &fp, CreatedAt: at, UpdatedAt: at}
+	version := "1.2.3"
+	return gen.Host{Id: hostID, Name: "build-01", Connected: true, ServiceVersion: &version, CreatedAt: at, UpdatedAt: at}
 }
 
 func TestHostToolsReadAndHaveNoWriteCounterpart(t *testing.T) {
 	f := &fakeAPI{}
 	cs := connect(t, f)
 	res := callTool(t, cs, "hosts_list", map[string]any{})
-	if res.IsError || !strings.Contains(text(res), `"build-01"`) || !strings.Contains(text(res), `"public_key"`) || !strings.Contains(text(res), "SHA256:pinned") {
+	if res.IsError || !strings.Contains(text(res), `"build-01"`) || !strings.Contains(text(res), `"connected"`) || strings.Contains(text(res), `"public_key"`) {
 		t.Errorf("hosts_list: %v %s", res.IsError, text(res))
 	}
 	for _, ref := range []string{"build-01", hostID.String()} {

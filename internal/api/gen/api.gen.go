@@ -547,24 +547,6 @@ func (e FieldErrorCode) Valid() bool {
 	}
 }
 
-// Defines values for HostConnection.
-const (
-	HostConnectionCommand HostConnection = "command"
-	HostConnectionSsh     HostConnection = "ssh"
-)
-
-// Valid indicates whether the value is a known member of the HostConnection enum.
-func (e HostConnection) Valid() bool {
-	switch e {
-	case HostConnectionCommand:
-		return true
-	case HostConnectionSsh:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for HostKeySource.
 const (
 	Generate HostKeySource = "generate"
@@ -608,7 +590,6 @@ func (e HostLoginState) Valid() bool {
 const (
 	HostOperationKindCheck  HostOperationKind = "check"
 	HostOperationKindLogins HostOperationKind = "logins"
-	HostOperationKindMove   HostOperationKind = "move"
 	HostOperationKindRemove HostOperationKind = "remove"
 	HostOperationKindSetup  HostOperationKind = "setup"
 	HostOperationKindUpdate HostOperationKind = "update"
@@ -620,8 +601,6 @@ func (e HostOperationKind) Valid() bool {
 	case HostOperationKindCheck:
 		return true
 	case HostOperationKindLogins:
-		return true
-	case HostOperationKindMove:
 		return true
 	case HostOperationKindRemove:
 		return true
@@ -4160,45 +4139,23 @@ type FindingCounts struct {
 
 // Host defines model for Host.
 type Host struct {
-	// Address `null` with `connection` `command`. The same holds for `port`, `login_user` and `public_key`.
-	Address *string `json:"address"`
-
-	// Connected Whether the service of the machine is connected. Always `false` for a host that was never added with its command.
-	Connected bool `json:"connected"`
-
-	// Connection `ssh`: the server reaches the host over SSH. `command`: a service on the machine, installed with the
-	// command of the host, connects to the server.
-	Connection HostConnection `json:"connection"`
-	CreatedAt  time.Time      `json:"created_at"`
+	// Connected Whether the service of the machine is connected. Always `false` until the command of the host ran on the machine.
+	Connected bool      `json:"connected"`
+	CreatedAt time.Time `json:"created_at"`
 
 	// HasLogin Whether the runner user had a git name, an email, a signing key and a GitHub login when the last check or setup looked. `null` while nobody looked.
-	HasLogin *bool `json:"has_login"`
-
-	// HostKeyFingerprint The SHA-256 fingerprint of the pinned host key.
-	//
-	// Example: SHA256:abc
-	HostKeyFingerprint *string            `json:"host_key_fingerprint"`
-	Id                 openapi_types.UUID `json:"id"`
-	LastOperation      *HostOperation     `json:"last_operation"`
+	HasLogin      *bool              `json:"has_login"`
+	Id            openapi_types.UUID `json:"id"`
+	LastOperation *HostOperation     `json:"last_operation"`
 
 	// LastSeenAt When the service was connected last.
 	LastSeenAt *time.Time `json:"last_seen_at"`
 
 	// LoginState `none`: the server has written no login to this host. `current`: the host has the last change of the
 	// stored login and its plugins. `outdated`: it has not.
-	LoginState HostLoginState `json:"login_state"`
-	LoginUser  *string        `json:"login_user"`
-	Name       string         `json:"name"`
-
-	// PendingHostKeyFingerprint The fingerprint of a host key that waits for a confirmation.
-	PendingHostKeyFingerprint *string `json:"pending_host_key_fingerprint"`
-	Port                      *int    `json:"port"`
-
-	// PublicKey The public key, as a line for `authorized_keys`.
-	//
-	// Example: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample windkraft
-	PublicKey *string             `json:"public_key"`
-	RunnerId  *openapi_types.UUID `json:"runner_id"`
+	LoginState HostLoginState      `json:"login_state"`
+	Name       string              `json:"name"`
+	RunnerId   *openapi_types.UUID `json:"runner_id"`
 
 	// ServiceVersion The version of the service on the machine.
 	ServiceVersion *string   `json:"service_version"`
@@ -4214,36 +4171,10 @@ type HostCommand struct {
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
-// HostConnection `ssh`: the server reaches the host over SSH. `command`: a service on the machine, installed with the
-// command of the host, connects to the server.
-type HostConnection string
-
 // HostCreate defines model for HostCreate.
 type HostCreate struct {
-	// Address Required with `connection` `ssh`, refused with `command`. The same holds for the fields below.
-	//
-	// Example: build-01.example.com
-	Address *string `json:"address,omitempty"`
-
-	// Connection `ssh` when left out.
-	Connection *HostConnection `json:"connection,omitempty"`
-
-	// KeySource `generate`: the server makes an ed25519 key. `paste`: the person sends a private key.
-	KeySource *HostKeySource `json:"key_source,omitempty"`
-
-	// LoginUser `root` or an admin user with passwordless sudo.
-	//
-	// Example: admin
-	LoginUser *string `json:"login_user,omitempty"`
-
 	// Name Example: build-01
 	Name string `json:"name"`
-
-	// Port 22 when left out.
-	Port *int `json:"port,omitempty"`
-
-	// PrivateKey The private key in OpenSSH or PEM form, without a passphrase. Only with `key_source` `paste`.
-	PrivateKey *string `json:"private_key,omitempty"`
 }
 
 // HostEnrollment defines model for HostEnrollment.
@@ -4254,13 +4185,7 @@ type HostEnrollment struct {
 	Token string `json:"token"`
 }
 
-// HostKeyConfirm defines model for HostKeyConfirm.
-type HostKeyConfirm struct {
-	// Fingerprint Example: SHA256:abc
-	Fingerprint string `json:"fingerprint"`
-}
-
-// HostKeySource `generate`: the server makes an ed25519 key. `paste`: the person sends a private key.
+// HostKeySource Where the signing key comes from. `generate`: the server makes an ed25519 key. `paste`: the person sends a private key.
 type HostKeySource string
 
 // HostList defines model for HostList.
@@ -4402,18 +4327,7 @@ type HostStepState string
 
 // HostUpdate defines model for HostUpdate.
 type HostUpdate struct {
-	Address *string `json:"address,omitempty"`
-
-	// KeySource `generate`: the server makes an ed25519 key. `paste`: the person sends a private key.
-	KeySource *HostKeySource `json:"key_source,omitempty"`
-	LoginUser *string        `json:"login_user,omitempty"`
-	Name      string         `json:"name"`
-
-	// Port 22 when left out.
-	Port *int `json:"port,omitempty"`
-
-	// PrivateKey Only with `key_source` `paste`. Without `key_source` the key stays.
-	PrivateKey *string `json:"private_key,omitempty"`
+	Name string `json:"name"`
 }
 
 // HumanKind `approval`: accept or reject with a comment. `answers`: answer the
@@ -7296,7 +7210,7 @@ type RunnerLoginUpdate struct {
 	// SigningKey OpenSSH private key without a passphrase, with `signing_key_source` `paste`.
 	SigningKey *string `json:"signing_key,omitempty"`
 
-	// SigningKeySource `generate`: the server makes an ed25519 key. `paste`: the person sends a private key.
+	// SigningKeySource Where the signing key comes from. `generate`: the server makes an ed25519 key. `paste`: the person sends a private key.
 	SigningKeySource *HostKeySource `json:"signing_key_source,omitempty"`
 }
 
@@ -10460,9 +10374,6 @@ type CreateHostJSONRequestBody = HostCreate
 // ReplaceHostJSONRequestBody defines body for ReplaceHost for application/json ContentType.
 type ReplaceHostJSONRequestBody = HostUpdate
 
-// ConfirmHostKeyJSONRequestBody defines body for ConfirmHostKey for application/json ContentType.
-type ConfirmHostKeyJSONRequestBody = HostKeyConfirm
-
 // StartHostOperationJSONRequestBody defines body for StartHostOperation for application/json ContentType.
 type StartHostOperationJSONRequestBody = HostOperationStart
 
@@ -10669,18 +10580,12 @@ type ServerInterface interface {
 	// GetHost Get a host
 	// (GET /hosts/{host_id})
 	GetHost(w http.ResponseWriter, r *http.Request, hostId HostId)
-	// ReplaceHost Change a host
+	// ReplaceHost Rename a host
 	// (PUT /hosts/{host_id})
 	ReplaceHost(w http.ResponseWriter, r *http.Request, hostId HostId)
 	// CreateHostCommand Make the command that adds the machine
 	// (POST /hosts/{host_id}/command)
 	CreateHostCommand(w http.ResponseWriter, r *http.Request, hostId HostId)
-	// ForgetHostKey Forget the host key
-	// (DELETE /hosts/{host_id}/host-key)
-	ForgetHostKey(w http.ResponseWriter, r *http.Request, hostId HostId)
-	// ConfirmHostKey Confirm the host key
-	// (POST /hosts/{host_id}/host-key)
-	ConfirmHostKey(w http.ResponseWriter, r *http.Request, hostId HostId)
 	// StartHostOperation Start an operation on a host
 	// (POST /hosts/{host_id}/operations)
 	StartHostOperation(w http.ResponseWriter, r *http.Request, hostId HostId)
@@ -11867,58 +11772,6 @@ func (siw *ServerInterfaceWrapper) CreateHostCommand(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateHostCommand(w, r, hostId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ForgetHostKey operation middleware
-func (siw *ServerInterfaceWrapper) ForgetHostKey(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "host_id" -------------
-	var hostId HostId
-
-	err = runtime.BindStyledParameterWithOptions("simple", "host_id", r.PathValue("host_id"), &hostId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "host_id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ForgetHostKey(w, r, hostId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ConfirmHostKey operation middleware
-func (siw *ServerInterfaceWrapper) ConfirmHostKey(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "host_id" -------------
-	var hostId HostId
-
-	err = runtime.BindStyledParameterWithOptions("simple", "host_id", r.PathValue("host_id"), &hostId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "host_id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ConfirmHostKey(w, r, hostId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -17761,8 +17614,6 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/hosts/{host_id}", wrapper.DeleteHost)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/hosts/{host_id}", wrapper.GetHost)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/hosts/{host_id}", wrapper.ReplaceHost)
-	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/hosts/{host_id}/host-key", wrapper.ForgetHostKey)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/hosts/{host_id}/host-key", wrapper.ConfirmHostKey)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/hosts/{host_id}/command", wrapper.CreateHostCommand)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/host-install", wrapper.GetHostInstallScript)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/host-enrollments", wrapper.EnrollHost)
@@ -18632,85 +18483,6 @@ type CreateHostCommanddefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response CreateHostCommanddefaultApplicationProblemPlusJSONResponse) VisitCreateHostCommandResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ForgetHostKeyRequestObject struct {
-	HostId HostId `json:"host_id"`
-}
-
-type ForgetHostKeyResponseObject interface {
-	VisitForgetHostKeyResponse(w http.ResponseWriter) error
-}
-
-type ForgetHostKey200JSONResponse Host
-
-func (response ForgetHostKey200JSONResponse) VisitForgetHostKeyResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ForgetHostKeydefaultApplicationProblemPlusJSONResponse struct {
-	Body       Problem
-	StatusCode int
-}
-
-func (response ForgetHostKeydefaultApplicationProblemPlusJSONResponse) VisitForgetHostKeyResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ConfirmHostKeyRequestObject struct {
-	HostId HostId `json:"host_id"`
-	Body   *ConfirmHostKeyJSONRequestBody
-}
-
-type ConfirmHostKeyResponseObject interface {
-	VisitConfirmHostKeyResponse(w http.ResponseWriter) error
-}
-
-type ConfirmHostKey200JSONResponse Host
-
-func (response ConfirmHostKey200JSONResponse) VisitConfirmHostKeyResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ConfirmHostKeydefaultApplicationProblemPlusJSONResponse struct {
-	Body       Problem
-	StatusCode int
-}
-
-func (response ConfirmHostKeydefaultApplicationProblemPlusJSONResponse) VisitConfirmHostKeyResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -24818,18 +24590,12 @@ type StrictServerInterface interface {
 	// GetHost Get a host
 	// (GET /hosts/{host_id})
 	GetHost(ctx context.Context, request GetHostRequestObject) (GetHostResponseObject, error)
-	// ReplaceHost Change a host
+	// ReplaceHost Rename a host
 	// (PUT /hosts/{host_id})
 	ReplaceHost(ctx context.Context, request ReplaceHostRequestObject) (ReplaceHostResponseObject, error)
 	// CreateHostCommand Make the command that adds the machine
 	// (POST /hosts/{host_id}/command)
 	CreateHostCommand(ctx context.Context, request CreateHostCommandRequestObject) (CreateHostCommandResponseObject, error)
-	// ForgetHostKey Forget the host key
-	// (DELETE /hosts/{host_id}/host-key)
-	ForgetHostKey(ctx context.Context, request ForgetHostKeyRequestObject) (ForgetHostKeyResponseObject, error)
-	// ConfirmHostKey Confirm the host key
-	// (POST /hosts/{host_id}/host-key)
-	ConfirmHostKey(ctx context.Context, request ConfirmHostKeyRequestObject) (ConfirmHostKeyResponseObject, error)
 	// StartHostOperation Start an operation on a host
 	// (POST /hosts/{host_id}/operations)
 	StartHostOperation(ctx context.Context, request StartHostOperationRequestObject) (StartHostOperationResponseObject, error)
@@ -25804,65 +25570,6 @@ func (sh *strictHandler) CreateHostCommand(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CreateHostCommandResponseObject); ok {
 		if err := validResponse.VisitCreateHostCommandResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ForgetHostKey operation middleware
-func (sh *strictHandler) ForgetHostKey(w http.ResponseWriter, r *http.Request, hostId HostId) {
-	var request ForgetHostKeyRequestObject
-
-	request.HostId = hostId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.ForgetHostKey(ctx, request.(ForgetHostKeyRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ForgetHostKey")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ForgetHostKeyResponseObject); ok {
-		if err := validResponse.VisitForgetHostKeyResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ConfirmHostKey operation middleware
-func (sh *strictHandler) ConfirmHostKey(w http.ResponseWriter, r *http.Request, hostId HostId) {
-	var request ConfirmHostKeyRequestObject
-
-	request.HostId = hostId
-
-	var body ConfirmHostKeyJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.ConfirmHostKey(ctx, request.(ConfirmHostKeyRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ConfirmHostKey")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ConfirmHostKeyResponseObject); ok {
-		if err := validResponse.VisitConfirmHostKeyResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

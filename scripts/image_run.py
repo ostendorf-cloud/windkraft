@@ -184,12 +184,18 @@ def app_problems(fetch: Fetch, api_url: str) -> list[str]:
 
 
 # What an answer of the documentation site has to show: (path, status, a part of the body).
+OLD_GUIDE = "set-up-a-runner-host-over-ssh"
 DOCS_PAGES = (
     ("/healthz", 200, '"ok"'),
     # The root leads to the first page: the prerendered page names it in its refresh and its link.
     ("/", 200, "/getting-started/what-is-windkraft"),
     ("/de-DE", 200, "/de-DE/getting-started/what-is-windkraft"),
     ("/guides/run-a-runner", 200, "runner"),
+    # The old address of a guide leads to the one that took it over.
+    *(
+        (f"{lang}/guides/{OLD_GUIDE}", 200, f"{lang}/guides/add-a-host-with-one-command")
+        for lang in ("", "/de-DE")
+    ),
     ("/llms.txt", 200, "windkraft"),
     ("/no-such-page", 404, ""),
 )

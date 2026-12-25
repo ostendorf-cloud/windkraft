@@ -2,9 +2,7 @@
 
 import { describe, expect, it } from 'vitest'
 import {
-  authorizedKeysCommand,
-  hostCreateBody,
-  hostUpdateBody,
+  hostBody,
   hostValues,
   setupBody,
   setupFieldName,
@@ -15,80 +13,26 @@ import {
   validateHost,
 } from '../app/utils/host-forms'
 
-describe('validateHost', () => {
-  const good = {
-    ...hostValues(),
-    connection: 'ssh' as const,
-    name: 'build',
-    address: 'build.example.com',
-  }
-
-  it('asks only for a name of a host that is added with its command', () => {
-    const values = hostValues()
-    expect(values.connection).toBe('command')
-    expect(Object.keys(validateHost(values))).toEqual(['name'])
-    expect(validateHost({ ...values, name: 'pc' })).toEqual({})
-    expect(hostCreateBody({ ...values, name: ' pc ' })).toEqual({ name: 'pc', connection: 'command' })
-    expect(hostUpdateBody({ ...values, name: 'pc' })).toEqual({ name: 'pc' })
+describe('the form of a host', () => {
+  it('asks only for a name', () => {
+    expect(hostValues()).toEqual({ name: '' })
+    expect(validateHost(hostValues())).toEqual({ name: 'errors.field.required' })
+    expect(validateHost({ name: ' ' })).toEqual({ name: 'errors.field.required' })
+    expect(validateHost({ name: 'x'.repeat(61) })).toEqual({ name: 'errors.field.too_long' })
+    expect(validateHost({ name: 'pc' })).toEqual({})
+    expect(hostBody({ name: ' pc ' })).toEqual({ name: 'pc' })
   })
 
-  it('accepts a name, a host name and the defaults', () => {
-    expect(validateHost(good)).toEqual({})
-    expect(validateHost({ ...good, address: '10.0.0.7' })).toEqual({})
-    expect(validateHost({ ...good, address: 'fe80::1' })).toEqual({})
-  })
-
-  it('names each wrong field', () => {
-    const errors = validateHost({
-      ...good,
-      name: ' ',
-      address: 'not a host',
-      port: '70000',
-      login_user: 'Admin',
-      key_source: 'paste',
-    })
-    expect(Object.keys(errors).sort()).toEqual(['address', 'login_user', 'name', 'port', 'private_key'])
-    expect(errors.port).toBe('errors.field.out_of_range')
-    expect(validateHost({ ...good, address: '999.1.1.1' }).address).toBe('errors.field.invalid_format')
-    expect(validateHost({ ...good, port: '2.5' }).port).toBe('errors.field.out_of_range')
-  })
-})
-
-describe('bodies', () => {
-  it('sends a pasted key only when it is pasted', () => {
-    const values = {
-      ...hostValues(),
-      connection: 'ssh' as const,
-      name: ' a ',
-      address: 'a.example.com',
-      port: '2222',
-    }
-    expect(hostCreateBody(values)).toEqual({
-      name: 'a',
-      address: 'a.example.com',
-      port: 2222,
-      login_user: 'root',
-      key_source: 'generate',
-    })
-    expect(hostCreateBody({ ...values, key_source: 'paste', private_key: 'KEY' }).private_key).toBe('KEY')
-  })
-
-  it('keeps the key of a host unless a new one is chosen', () => {
+  it('starts a rename with the name of the host', () => {
     const host = {
       id: 'h',
       name: 'a',
-      connection: 'ssh' as const,
       connected: false,
-      address: 'a.example.com',
-      port: 22,
-      login_user: 'root',
-      public_key: 'ssh-ed25519 AAA windkraft',
       login_state: 'none' as const,
       created_at: '',
       updated_at: '',
     }
-    expect(hostUpdateBody(hostValues(host))).not.toHaveProperty('key_source')
-    expect(hostUpdateBody({ ...hostValues(host), key_source: 'generate' }).key_source).toBe('generate')
+    expect(hostValues(host)).toEqual({ name: 'a' })
   })
 })
 
@@ -99,12 +43,6 @@ describe('readings', () => {
       stepMillis({ ...base, started_at: '2026-12-21T10:00:00Z', ended_at: '2026-12-21T10:00:01.500Z' }),
     ).toBe(1500)
     expect(stepMillis({ ...base, started_at: '2026-12-21T10:00:00Z', ended_at: null })).toBeNull()
-  })
-
-  it('quotes the key for a shell', () => {
-    expect(authorizedKeysCommand("ssh-ed25519 A'B windkraft")).toBe(
-      "echo 'ssh-ed25519 A'\\''B windkraft' >> ~/.ssh/authorized_keys",
-    )
   })
 })
 

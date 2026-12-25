@@ -282,28 +282,17 @@ export function createAdmin(seed: Seed) {
   }
   let runnerLogin: Schemas['RunnerLogin'] = { gh_token_set: false, plugins: [] }
 
-  /** A host as added, and one that was set up: it has a pinned key and the seeded runner. */
+  /** A connected host as added, and one that was set up: it has the seeded runner. */
   function seedHosts(): Schemas['Host'][] {
     const base = {
-      connection: 'ssh' as const,
-      connected: false,
-      port: 22,
-      login_user: 'root',
-      public_key: 'ssh-ed25519 AAAA windkraft',
+      connected: true,
       login_state: 'none' as const,
       created_at: '2026-12-20T10:00:00Z',
       updated_at: '2026-12-20T10:00:00Z',
     }
     return [
-      { ...base, id: id(900), name: 'vm-new', address: 'new.example.com' },
-      {
-        ...base,
-        id: id(901),
-        name: 'vm-managed',
-        address: 'managed.example.com',
-        host_key_fingerprint: 'SHA256:pinned',
-        runner_id: seed.runner.id,
-      },
+      { ...base, id: id(900), name: 'vm-new' },
+      { ...base, id: id(901), name: 'vm-managed', runner_id: seed.runner.id },
     ]
   }
   let sources: Schemas['Source'][] = []
@@ -915,17 +904,12 @@ export function createAdmin(seed: Seed) {
 
     // Hosts
     if (path === '/v1/hosts' && method === 'GET') return { status: 200, body: page(hosts) }
-    // A host that is added with its command: the mock has no machine, so it stays waiting.
+    // The mock has no machine, so a new host stays waiting.
     if (path === '/v1/hosts' && method === 'POST') {
       const created: Schemas['Host'] = {
         id: next(),
         name: (input as unknown as Schemas['HostCreate']).name,
-        connection: 'command',
         connected: false,
-        address: null,
-        port: null,
-        login_user: null,
-        public_key: null,
         login_state: 'none',
         created_at: now(),
         updated_at: now(),
@@ -944,25 +928,27 @@ export function createAdmin(seed: Seed) {
         } satisfies Schemas['HostCommand'],
       }
     }
-    const hostAction = /^\/v1\/hosts\/([^/]+)\/(operations|host-key)$/.exec(path)
-    if (hostAction && method === 'POST') {
-      const host = hosts.find((h) => h.id === hostAction[1])
+    const hostItem = /^\/v1\/hosts\/([^/]+)$/.exec(path)
+    if (hostItem && (method === 'PUT' || method === 'DELETE')) {
+      const host = hosts.find((h) => h.id === hostItem[1])
       if (!host) return problem(404, 'not_found')
-      if (hostAction[2] === 'host-key') {
-        host.host_key_fingerprint = host.pending_host_key_fingerprint
-        delete host.pending_host_key_fingerprint
-        return { status: 200, body: host }
+      if (method === 'DELETE') {
+        hosts = hosts.filter((h) => h !== host)
+        return { status: 204 }
       }
-      const kind = input.kind as Schemas['HostOperationKind']
-      // A check of a host without a pinned key stops at the key it showed.
-      const stopped = !host.host_key_fingerprint
-      if (stopped) host.pending_host_key_fingerprint = 'SHA256:offered'
+      host.name = (input as unknown as Schemas['HostUpdate']).name
+      return { status: 200, body: host }
+    }
+    const hostOperations = /^\/v1\/hosts\/([^/]+)\/operations$/.exec(path)
+    if (hostOperations && method === 'POST') {
+      const host = hosts.find((h) => h.id === hostOperations[1])
+      if (!host) return problem(404, 'not_found')
       host.last_operation = {
         id: next(),
         host_id: host.id,
-        kind,
-        state: stopped ? 'failed' : 'running',
-        steps: [{ key: 'connect', state: stopped ? 'failed' : 'running', message: '' }],
+        kind: input.kind as Schemas['HostOperationKind'],
+        state: 'running',
+        steps: [{ key: 'connect', state: 'running', message: '' }],
         started_at: now(),
       }
       return { status: 202, body: host.last_operation }

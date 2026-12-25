@@ -314,7 +314,7 @@ func (s *Service) steps(f *hostwire.HostOperation, reg ops.Registrar) ([]ops.Ste
 	var host uuid.UUID
 	switch gen.HostOperationKind(f.Kind) {
 	case gen.HostOperationKindCheck:
-		steps := ops.CheckSteps(target)
+		steps := ops.CheckSteps()
 		if s.WSL {
 			steps = append(steps, setup.WSLStep())
 		}
@@ -340,8 +340,6 @@ func (s *Service) steps(f *hostwire.HostOperation, reg ops.Registrar) ([]ops.Ste
 		return built.LoginSteps(target, host, login)
 	case gen.HostOperationKindRemove:
 		return built.RemoveSteps(target, host)
-	case gen.HostOperationKindMove:
-		return built.MoveSteps(target, host, f.PublicKey)
 	}
 	return nil, fmt.Errorf("unknown operation %q", f.Kind)
 }

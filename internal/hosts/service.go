@@ -22,7 +22,6 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/hostwire"
-	"github.com/ostendorf-cloud/windkraft/internal/problem"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 )
 
@@ -198,11 +197,6 @@ func (h *Handlers) ServeHost(ctx context.Context, hostID uuid.UUID, tokenHash []
 	c.version = strings.TrimPrefix(hello.Version, "v")
 
 	q := sqlcgen.New(h.pool)
-	before, err := q.GetHostService(ctx, hostID)
-	if err != nil {
-		h.logger.Error("read a host", slog.String("host_id", hostID.String()), slog.Any("error", err))
-		return
-	}
 	if err := q.TouchHostService(ctx, sqlcgen.TouchHostServiceParams{ID: hostID, ServiceVersion: &c.version, SeenAt: h.now().UTC()}); err != nil {
 		h.logger.Error("store the hello of a host", slog.String("host_id", hostID.String()), slog.Any("error", err))
 		return
@@ -216,7 +210,7 @@ func (h *Handlers) ServeHost(ctx context.Context, hostID uuid.UUID, tokenHash []
 	}
 	// The token may have been withdrawn since the sign-in. From here on a withdrawal finds this
 	// connection, so one look now closes the gap.
-	if now, err := q.GetHostService(ctx, hostID); db.IsNoRows(err) || err == nil && !bytes.Equal(now.ServiceTokenHash, tokenHash) {
+	if now, err := q.GetHostService(ctx, hostID); db.IsNoRows(err) || err == nil && !bytes.Equal(now, tokenHash) {
 		h.services.remove(c)
 		c.close(websocket.StatusCode(hostwire.CloseDeleted), "the token no longer counts")
 		return
@@ -234,13 +228,6 @@ func (h *Handlers) ServeHost(ctx context.Context, hostID uuid.UUID, tokenHash []
 		}
 		h.bus.Publish(events.Event{Kind: events.KindHost, ID: hostID})
 	}()
-
-	// An SSH host whose service connects for the first time moves by itself.
-	if before.Connection == string(gen.HostConnectionSsh) && before.LastSeenAt == nil {
-		if _, err := h.start(context.WithoutCancel(ctx), hostID, gen.HostOperationKindMove, nil); err != nil {
-			h.logger.Warn("move a host to the command", slog.String("host_id", hostID.String()), slog.Any("error", err))
-		}
-	}
 
 	for {
 		silence := time.AfterFunc(serviceSilence, func() { _ = ws.CloseNow() })
@@ -283,7 +270,6 @@ var callsOf = map[gen.HostOperationKind][]string{
 		hostwire.CallHasRunner, hostwire.CallEnabled, hostwire.CallSetEnabled, hostwire.CallLiveRuns, hostwire.CallRunnerOwnsToken,
 		hostwire.CallTaskNumbers, hostwire.CallCutOff, hostwire.CallLoginRemoved,
 	},
-	gen.HostOperationKindMove: {hostwire.CallHasRunner, hostwire.CallRunnerOwnsToken},
 }
 
 // call answers one call of the service. The host is the one of the connection.
@@ -514,60 +500,4 @@ func validSteps(steps []gen.HostStep) bool {
 		}
 	}
 	return true
-}
-
-// finishMove ends a move after the steps of the machine. When the machine is not the one of the
-// runner, its token is withdrawn. Else the SSH data of the host is deleted.
-func (h *Handlers) finishMove(ctx context.Context, hostID uuid.UUID, ok bool, list []gen.HostStep, save func([]gen.HostStep)) bool {
-	if !ok {
-		for _, s := range list {
-			if s.Key == "guard" && s.State == gen.HostStepStateFailed {
-				if err := sqlcgen.New(h.pool).WithdrawHostServiceToken(context.WithoutCancel(ctx), hostID); err != nil {
-					h.logger.Error("withdraw the token of a host", slog.String("host_id", hostID.String()), slog.Any("error", err))
-				}
-				h.dropService(hostID, "this machine does not hold the runner of the host")
-			}
-		}
-		return false
-	}
-	start := h.now().UTC()
-	step := gen.HostStep{Key: "ssh-data", State: gen.HostStepStateSucceeded, StartedAt: &start}
-	err := db.InTx(context.WithoutCancel(ctx), h.pool, func(q *sqlcgen.Queries) error {
-		n, err := q.MoveHostToCommand(ctx, hostID)
-		if err != nil {
-			return fmt.Errorf("delete the SSH data: %w", err)
-		}
-		if n == 0 {
-			return errors.New("the host is no SSH host any more")
-		}
-		if err := q.ClearConnectMessages(ctx, hostID); err != nil {
-			return fmt.Errorf("clear the messages of the earlier operations: %w", err)
-		}
-		return nil
-	})
-	end := h.now().UTC()
-	step.EndedAt = &end
-	step.Message = "The SSH address, user, key and host key of this host are deleted. windkraft reaches it through its service now."
-	if err != nil {
-		h.logger.Error("move a host", slog.String("host_id", hostID.String()), slog.Any("error", err))
-		step.State, step.Message = gen.HostStepStateFailed, "The SSH data could not be deleted. Run the move again."
-	}
-	save(append(slices.Clone(list), step))
-	return err == nil
-}
-
-// onService reports whether an operation goes to the service of a host.
-func onService(connection string, kind gen.HostOperationKind) bool {
-	return connection == string(gen.HostConnectionCommand) || kind == gen.HostOperationKindMove
-}
-
-// checkOnService refuses an operation the service of a host cannot take.
-func (h *Handlers) checkOnService(connection string, hostID uuid.UUID, kind gen.HostOperationKind) error {
-	if kind == gen.HostOperationKindMove && connection != string(gen.HostConnectionSsh) {
-		return problem.Conflict("This host has no SSH data any more")
-	}
-	if !h.Connected(hostID) {
-		return problem.Conflict(msgNotConnected)
-	}
-	return nil
 }

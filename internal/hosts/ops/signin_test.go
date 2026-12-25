@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-package hosts
+package ops
 
 import (
 	"slices"

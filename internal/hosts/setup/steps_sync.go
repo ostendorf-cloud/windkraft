@@ -423,14 +423,14 @@ func (st *state) loginSteps() []ops.Step {
 	}
 }
 
-// LoginSteps returns the steps that write the stored login to a host: the connection, a guard, then
+// LoginSteps returns the steps that write the stored login to a host: root, a guard, then
 // the git login and the plugins of the list. They restart nothing and leave config.yaml as it is.
-func (s *Setup) LoginSteps(t ops.Target, hostID uuid.UUID, login ops.HostLogin) ([]ops.Step, error) {
+func (s *Setup) LoginSteps(_ ops.Target, hostID uuid.UUID, login ops.HostLogin) ([]ops.Step, error) {
 	st := &state{s: s, hostID: hostID}
 	st.sync.gitOnly = true
 	st.useStore(login)
-	// The system check is for a setup: a login needs the connection and root.
-	steps := ops.CheckSteps(t)[:len(t.Connect)+1]
+	// The system check is for a setup: a login needs only root.
+	steps := ops.CheckSteps()[:1]
 	// The token of the runner is not checked: a host whose runner was deleted in the app still
 	// holds a copy of the login.
 	steps = append(steps, st.step("guard", st.loginGuard, nil))

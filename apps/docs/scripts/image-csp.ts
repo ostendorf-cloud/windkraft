@@ -44,14 +44,19 @@ try {
     }
   })
 
-  // The root of each language leads to the first page of Getting started.
-  const roots: Record<string, string> = {
+  // The root of each language leads to the first page of Getting started, and the old address of a
+  // guide leads to the one that took it over.
+  const redirects: Record<string, string> = {
     '/': '/getting-started/what-is-windkraft',
     '/de-DE': '/de-DE/getting-started/what-is-windkraft',
+    '/guides/set-up-a-runner-host-over-ssh': '/guides/add-a-host-with-one-command',
+    '/de-DE/guides/set-up-a-runner-host-over-ssh': '/de-DE/guides/add-a-host-with-one-command',
   }
   for (const path of [
     '/',
     '/de-DE',
+    '/guides/set-up-a-runner-host-over-ssh',
+    '/de-DE/guides/set-up-a-runner-host-over-ssh',
     '/guides/run-a-runner',
     '/de-DE/reference/errors',
     '/api/projects/listprojects',
@@ -59,7 +64,7 @@ try {
     const response = await page.goto(at(path), { waitUntil: 'networkidle' })
     if (response?.status() !== 200) problems.push(`${path} answered ${response?.status()}`)
     const header = response?.headers()['content-security-policy'] ?? ''
-    const target = roots[path]
+    const target = redirects[path]
     // A page has hashes for its inline scripts. The redirect page has no script at all.
     const wanted = target
       ? "script-src 'self' 'wasm-unsafe-eval'"

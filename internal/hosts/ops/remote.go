@@ -16,22 +16,12 @@ type Result struct {
 
 // Remote runs commands on a host.
 type Remote interface {
-	// Run runs a command as the login user.
+	// Run runs a command.
 	Run(ctx context.Context, command string, stdin []byte) (Result, error)
-	// Sudo runs a command as root: directly when the login user is root, else through sudo -n.
+	// Sudo runs a command as root.
 	Sudo(ctx context.Context, command string, stdin []byte) (Result, error)
-	// Root reports whether the login user is root.
-	Root() bool
 	// Close ends the connection.
 	Close() error
-}
-
-// SudoCommand wraps a shell command so it runs as root.
-func SudoCommand(root bool, command string) string {
-	if root {
-		return "sh -c " + Quote(command)
-	}
-	return "sudo -n sh -c " + Quote(command)
 }
 
 // Quote quotes a string for a POSIX shell.

@@ -163,7 +163,7 @@ func WithRunnerHub(h runners.Hub) APIOption {
 }
 
 // WithHostsKey turns the hosts feature on with the master key that
-// encrypts their SSH keys and the stored login. Without it every host
+// encrypts the stored login. Without it every host
 // operation and every operation on the stored login answers 409.
 func WithHostsKey(key []byte) APIOption {
 	return func(a *API) {

@@ -13,7 +13,6 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
-	"github.com/ostendorf-cloud/windkraft/internal/hosts/ops"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
 	"github.com/ostendorf-cloud/windkraft/internal/runners"
 )
@@ -36,19 +35,9 @@ func (h *Handlers) SetDeleter(d Deleter) { h.deleter = d }
 // handlers serve. Without a hub nothing is dropped.
 func (h *Handlers) SetHub(d Dropper) { h.hub = d }
 
-// SetupSteps builds the steps of the operations on a host. The package setup implements it: it
-// imports this package, so the handlers get it by a setter.
+// SetupSteps is what the server needs of the setup. The package setup implements it: it imports this
+// package, so the handlers get it by a setter.
 type SetupSteps interface {
-	Steps(t ops.Target, hostID uuid.UUID, body gen.HostSetup, login HostLogin) ([]Step, error)
-	// UpdateSteps builds the steps that bring a host that was set up from here to the current
-	// versions. login is nil unless the host is out of date.
-	UpdateSteps(t ops.Target, hostID uuid.UUID, login *HostLogin) ([]Step, error)
-	// LoginSteps builds the steps that write the stored login to a host.
-	LoginSteps(t ops.Target, hostID uuid.UUID, login HostLogin) ([]Step, error)
-	// RemoveSteps builds the steps that take the runner from a host that was set up from here.
-	RemoveSteps(t ops.Target, hostID uuid.UUID) ([]Step, error)
-	// LoginCheckStep is the step of a check that looks whether the runner user has a login.
-	LoginCheckStep(hostID uuid.UUID) Step
 	// Release says what the script of a command installs: cosign, where a release is downloaded
 	// from and who signs it.
 	Release() (cosign Cosign, base, identity, issuer string)

@@ -4,6 +4,7 @@ package setup
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"path"
@@ -156,9 +157,8 @@ func (st *state) agentsApply(ctx context.Context) error {
 
 // --- runner binary ---
 
-// releaseBase is where the runner of a release comes from. No setting and no request changes it: only
-// SetReleaseBase does, and that exists only in a build with the tag hostsetup.
-var releaseBase = "https://github.com/ostendorf-cloud/windkraft/releases/download/"
+// releaseBase is where the archives of a release come from. No setting and no request changes it.
+const releaseBase = "https://github.com/ostendorf-cloud/windkraft/releases/download/"
 
 // Who signs the archives of a release, beside where they come from: the release workflow of the
 // project, as docs/02.guides/2.install-with-helm.md names it.
@@ -215,45 +215,17 @@ func (st *state) binaryApply(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if self := st.s.opt.SelfProgram; self != "" {
-		// The service has the version of the server, and its program was verified when it was
-		// installed: the runner comes from it, without a second download.
-		bin, current := st.binaryPaths(v)
-		_, err := st.h.run(ctx, "install the runner", fmt.Sprintf(`set -eu
+	self := st.s.opt.SelfProgram
+	if self == "" {
+		return errors.New("there is no program to install the runner from")
+	}
+	// The service has the version of the server, and its program was verified when it was
+	// installed: the runner comes from it, without a second download.
+	bin, current := st.binaryPaths(v)
+	_, err = st.h.run(ctx, "install the runner", fmt.Sprintf(`set -eu
 install -d -m 0755 -o root -g root %[1]s
 install -m 0755 -o root -g root %[2]s %[3]s
 ln -sfn %[1]s %[4]s
 ln -sfn %[4]s/windkraft-runner %[5]s`, optDir+"/"+v, ops.Quote(self), bin, current, runnerLink))
-		return err
-	}
-	if err := st.probe(ctx); err != nil {
-		return err
-	}
-	archive := fmt.Sprintf("windkraft-runner_%s_linux_%s.tar.gz", v, st.arch)
-	sums := fmt.Sprintf("windkraft-runner_%s_checksums.txt", v)
-	base := releaseBase + "v" + v + "/"
-	bin, current := st.binaryPaths(v)
-	script := fmt.Sprintf(`set -eu
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
-cd "$tmp"
-curl -fsSL --proto '=https' --retry 3 -O %[1]s -O %[2]s
-grep " %[3]s\$" %[4]s | sha256sum -c - >/dev/null 2>&1 || exit %[5]d
-tar -xzf %[3]s windkraft-runner
-install -d -m 0755 -o root -g root %[6]s
-install -m 0755 -o root -g root windkraft-runner %[7]s
-ln -sfn %[6]s %[8]s
-ln -sfn %[8]s/windkraft-runner %[9]s
-`, ops.Quote(base+archive), ops.Quote(base+sums), archive, sums, exitBadChecksum, optDir+"/"+v, bin, current, runnerLink)
-	res, err := st.h.sudo(ctx, script, nil)
-	if err != nil {
-		return err
-	}
-	switch res.ExitCode {
-	case 0:
-		return nil
-	case exitBadChecksum:
-		return fmt.Errorf("the archive %s does not match its line in %s. Nothing was installed", archive, sums)
-	}
-	return fmt.Errorf("install the runner failed (exit %d): %s", res.ExitCode, st.h.output(res))
+	return err
 }
