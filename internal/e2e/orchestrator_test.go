@@ -305,3 +305,28 @@ func TestTheBuiltInOrchestratorDiscussesASubjectWithSeveralModels(t *testing.T) 
 		t.Errorf("%d runs started, want 9", n)
 	}
 }
+
+// TestFreeSlotsWakeTheOrchestratorThatStartsFromTheBacklog: a person files a
+// task into the backlog, the free slot wakes a turn, the turn starts the task
+// and its run begins.
+func TestFreeSlotsWakeTheOrchestratorThatStartsFromTheBacklog(t *testing.T) {
+	w := newWorld(t, 1)
+	state := gen.TaskCreateStateBacklog
+	// Filed while the orchestrator is off, so the script is ready before a turn.
+	task := post[gen.Task](w, "/tasks", gen.TaskCreate{ProjectId: w.project.Id, Title: "Add cursor pagination", State: &state}, http.StatusCreated)
+	start := `{"outcome":"done","comment":"A slot is free.","notes":{"text":"Started the task.","open":[],"closed":[]},` +
+		`"actions":[{"operation":"activateTask","reason":"A slot is free.","task_id":"` + task.Id.String() + `"}]}`
+	w.script(ok(start), agentEntry{Mode: "hang"}, agentEntry{Mode: "hang"})
+	mode := gen.ModeBuiltIn
+	if status, data := w.do(http.MethodPatch, "/orchestrator", map[string]any{
+		"mode": mode, "authority": []map[string]any{{"key": "start_others", "mode": "alone"}},
+	}); status != http.StatusOK {
+		t.Fatalf("turn on: %d %s", status, data)
+	}
+
+	w.waitAt(task.Id, "research", "running")
+	w.eventually("the start of the research agent", func() bool { return w.starts() >= 2 })
+	if b := w.brief(1); !strings.Contains(b, "free and no task is ready") || !strings.Contains(b, "Add cursor pagination") {
+		t.Errorf("brief of the turn = %s", b)
+	}
+}

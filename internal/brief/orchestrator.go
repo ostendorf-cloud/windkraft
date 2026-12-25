@@ -50,6 +50,7 @@ const (
 	MaxTurnInputBytes     = 8000
 	MaxTurnProjectsBytes  = 4000
 	MaxTurnModelsBytes    = 2000
+	MaxTurnBacklogBytes   = 1900
 	MaxDecideBytes        = 60000
 	MaxFixedBytes         = 12000
 )
@@ -73,6 +74,8 @@ const (
 	maxItemLine = 300
 	// maxStateTitle cuts the title of a task in the state.
 	maxStateTitle = 120
+	// maxBacklogTitle cuts the title of a task of the backlog, in characters.
+	maxBacklogTitle = 80
 )
 
 // OwnerRule is one rule of a person, as the brief shows it.
@@ -108,6 +111,22 @@ type StateTask struct {
 	// Level is how urgent the item of a task that waits for a person is, and
 	// empty for every other task.
 	Level string
+}
+
+// BacklogTask is a task in the backlog that the orchestrator may start.
+type BacklogTask struct {
+	Number int64
+	ID     uuid.UUID
+	Title  string
+}
+
+// Backlog is what the orchestrator may start from the backlog.
+type Backlog struct {
+	// Tasks and StartOthers are the modes of the two keys that decide about a
+	// start. Without them the part is left out.
+	Tasks, StartOthers string
+	// List is in the order of the scheduler, the first one to start first.
+	List []BacklogTask
 }
 
 // OpenItem is one open thing of the conversation, on one line.
@@ -168,6 +187,8 @@ type OrchestratorInput struct {
 	// TaskTotal counts all open tasks, also those not given.
 	TaskTotal int
 
+	Backlog Backlog
+
 	// Done is what a session outside did in a turn it did not finish.
 	Done      []OpenItem
 	Questions []OpenItem
@@ -191,7 +212,7 @@ type OrchestratorInput struct {
 }
 
 type orchestratorView struct {
-	Rules, Records, State, Items, Notes, Recent, Input, Projects, Models, Failure, Now string
+	Rules, Records, State, Items, Notes, Recent, Input, Projects, Models, Failure, Now, Backlog string
 	// TurnID and Interrupted are of a session outside.
 	TurnID, Interrupted string
 	ReadAccess          bool
@@ -372,6 +393,23 @@ func stateText(ts []StateTask, total int) string {
 	return orNone(strings.TrimRight(b.String(), "\n"), "No open task.")
 }
 
+// backlogText writes the modes and one line per task, as many as fit.
+func backlogText(b Backlog) string {
+	if b.Tasks == "" && b.StartOthers == "" {
+		return ""
+	}
+	head := fmt.Sprintf("Authority: tasks (yours) %s, start_others (of others) %s.\n", b.Tasks, b.StartOthers)
+	lines := make([]string, 0, len(b.List))
+	for _, t := range b.List {
+		title := []rune(oneLine(t.Title))
+		if len(title) > maxBacklogTitle {
+			title = append(title[:maxBacklogTitle], []rune(" [cut]")...)
+		}
+		lines = append(lines, data(fmt.Sprintf("- #%d %s %s", t.Number, t.ID, string(title))))
+	}
+	return head + orNone(cutLines(lines, MaxTurnBacklogBytes-len(head), "GET /v1/tasks?state=backlog lists them"), "- none")
+}
+
 func itemLines(in OrchestratorInput) string {
 	var lines []string
 	add := func(kind string, items []OpenItem, route string) {
@@ -409,6 +447,7 @@ func decideView(in OrchestratorInput) (orchestratorView, []uuid.UUID) {
 		// A rule is never cut: saving one checks RulesBytes against the limit.
 		Rules:    ruleLines(in.Rules),
 		State:    stateText(in.Tasks, in.TaskTotal),
+		Backlog:  backlogText(in.Backlog),
 		Items:    itemLines(in),
 		Notes:    orNone(cutText(data(in.Notes), MaxTurnNotesBytes, "GET /v1/orchestrator/turns"), "Empty: there are no notes yet."),
 		Recent:   orNone(recentText(in.Recent, MaxTurnRecentBytes), "None."),

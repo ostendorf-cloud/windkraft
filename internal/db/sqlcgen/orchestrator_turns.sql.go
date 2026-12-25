@@ -257,6 +257,19 @@ func (q *Queries) FireDueTimes(ctx context.Context, now time.Time) ([]FireDueTim
 	return items, nil
 }
 
+const freeSlotsWoken = `-- name: FreeSlotsWoken :one
+SELECT EXISTS (SELECT 1 FROM orchestrator_events
+               WHERE kind = 'free_slots' AND (state = 'open' OR due_at > $1::timestamptz))
+`
+
+// Whether free slots woke the orchestrator a short while ago, or still wait to.
+func (q *Queries) FreeSlotsWoken(ctx context.Context, since time.Time) (bool, error) {
+	row := q.db.QueryRow(ctx, freeSlotsWoken, since)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const getAliveTurnSession = `-- name: GetAliveTurnSession :one
 SELECT id, runner_id, account, login, agent_type, model, thinking
 FROM sessions
@@ -1135,19 +1148,22 @@ func (q *Queries) ListActionsOfTurn(ctx context.Context, turnID uuid.UUID) ([]Li
 }
 
 const listBriefHolds = `-- name: ListBriefHolds :many
-SELECT t.number, h.reason
+SELECT t.number, h.reason, h.by_orchestrator, (t.state = 'backlog')::boolean AS in_backlog
 FROM task_holds h
 JOIN tasks t ON t.id = h.task_id
 WHERE h.ended_at IS NULL
-ORDER BY t.number
+ORDER BY (t.state = 'backlog'), t.number
 LIMIT 100
 `
 
 type ListBriefHoldsRow struct {
-	Number int64
-	Reason string
+	Number         int64
+	Reason         string
+	ByOrchestrator bool
+	InBacklog      bool
 }
 
+// The open holds, waiting items first, then tasks in the backlog.
 func (q *Queries) ListBriefHolds(ctx context.Context) ([]ListBriefHoldsRow, error) {
 	rows, err := q.db.Query(ctx, listBriefHolds)
 	if err != nil {
@@ -1157,7 +1173,12 @@ func (q *Queries) ListBriefHolds(ctx context.Context) ([]ListBriefHoldsRow, erro
 	items := []ListBriefHoldsRow{}
 	for rows.Next() {
 		var i ListBriefHoldsRow
-		if err := rows.Scan(&i.Number, &i.Reason); err != nil {
+		if err := rows.Scan(
+			&i.Number,
+			&i.Reason,
+			&i.ByOrchestrator,
+			&i.InBacklog,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -2121,6 +2142,94 @@ func (q *Queries) ListSessionMessagesSince(ctx context.Context, afterOrder int64
 	return items, nil
 }
 
+const listStartableBacklog = `-- name: ListStartableBacklog :many
+WITH b AS (
+    SELECT t.id, t.number, t.title, t.project_id, p.repository_url, t.created_at,
+           NOT EXISTS (SELECT 1 FROM sessions s WHERE s.task_id = t.id) AS not_ran,
+           (CASE WHEN t.priority_rank = 0 THEN -1 ELSE g.group_number + t.priority_rank - 2 END)::int AS place
+    FROM tasks t
+    JOIN projects p ON p.id = t.project_id AND NOT p.archived
+    JOIN project_group_numbers g ON g.project_id = t.project_id
+    WHERE t.state = 'backlog'
+      AND ((t.backlog_by_orchestrator AND $6::boolean)
+           OR (NOT t.backlog_by_orchestrator AND $7::boolean AND t.created_by <> 'source'
+               AND NOT EXISTS (SELECT 1 FROM incoming_items i WHERE i.task_id = t.id OR i.task_id = t.parent_task_id)))
+      AND NOT EXISTS (SELECT 1 FROM task_holds h WHERE h.task_id = t.id AND h.ended_at IS NULL)
+      AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks u ON u.id = d.blocked_by_id
+                      WHERE d.task_id = t.id AND d.waived_at IS NULL AND u.state <> 'done')
+      AND NOT EXISTS (SELECT 1 FROM orchestrator_log l
+                      WHERE l.task_id = t.id AND l.state = 'proposed' AND l.operation = 'activateTask')
+)
+SELECT id, number, title, project_id, repository_url, place, not_ran, created_at
+FROM b
+WHERE (place, not_ran, created_at, id) > ($1::int, $2::boolean, $3::timestamptz, $4::uuid)
+ORDER BY place, not_ran, created_at, id
+LIMIT $5::int
+`
+
+type ListStartableBacklogParams struct {
+	AfterPlace   int32
+	AfterNotRan  bool
+	AfterCreated time.Time
+	AfterID      uuid.UUID
+	PageSize     int32
+	Own          bool
+	Others       bool
+}
+
+type ListStartableBacklogRow struct {
+	ID            uuid.UUID
+	Number        int64
+	Title         string
+	ProjectID     uuid.UUID
+	RepositoryUrl string
+	Place         int32
+	NotRan        bool
+	CreatedAt     time.Time
+}
+
+// A page of the tasks in the backlog that the orchestrator may start, after the
+// task the cursor names, in the order of the scheduler. own takes the tasks it
+// put there itself, others the ones somebody else did, without the tasks from
+// sources (see TaskFromSource). A held task, one with an open dependency and one
+// with a proposed start are left out.
+func (q *Queries) ListStartableBacklog(ctx context.Context, arg ListStartableBacklogParams) ([]ListStartableBacklogRow, error) {
+	rows, err := q.db.Query(ctx, listStartableBacklog,
+		arg.AfterPlace,
+		arg.AfterNotRan,
+		arg.AfterCreated,
+		arg.AfterID,
+		arg.PageSize,
+		arg.Own,
+		arg.Others,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStartableBacklogRow{}
+	for rows.Next() {
+		var i ListStartableBacklogRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Number,
+			&i.Title,
+			&i.ProjectID,
+			&i.RepositoryUrl,
+			&i.Place,
+			&i.NotRan,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listStateTasks = `-- name: ListStateTasks :many
 SELECT t.id, t.number, t.title, t.project_id, t.state, t.step_key, t.step_status, t.attention_audience,
        t.attention_reason, t.attention_level, t.target_release
@@ -2568,6 +2677,22 @@ type TakeEventsParams struct {
 func (q *Queries) TakeEvents(ctx context.Context, arg TakeEventsParams) error {
 	_, err := q.db.Exec(ctx, takeEvents, arg.TurnID, arg.Ids)
 	return err
+}
+
+const taskFromSource = `-- name: TaskFromSource :one
+SELECT (t.created_by = 'source'
+        OR EXISTS (SELECT 1 FROM incoming_items i WHERE i.task_id = t.id OR i.task_id = t.parent_task_id))::boolean
+FROM tasks t
+WHERE t.id = $1
+`
+
+// Whether a task came from outside text: from an incoming item, or its direct
+// parent did.
+func (q *Queries) TaskFromSource(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, taskFromSource, id)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const touchOrchestratorWait = `-- name: TouchOrchestratorWait :execrows

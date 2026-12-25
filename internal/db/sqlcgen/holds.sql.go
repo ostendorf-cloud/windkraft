@@ -129,6 +129,18 @@ func (q *Queries) HasReaction(ctx context.Context, arg HasReactionParams) (bool,
 	return exists, err
 }
 
+const heldByPerson = `-- name: HeldByPerson :one
+SELECT EXISTS (SELECT 1 FROM task_holds WHERE task_id = $1 AND ended_at IS NULL AND NOT by_orchestrator)
+`
+
+// Whether an open hold that a person set stands on the task.
+func (q *Queries) HeldByPerson(ctx context.Context, taskID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, heldByPerson, taskID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const insertHold = `-- name: InsertHold :one
 
 INSERT INTO task_holds (task_id, reason, until_task_id, user_id, by_orchestrator, created_at)

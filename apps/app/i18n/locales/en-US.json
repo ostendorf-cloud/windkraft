@@ -416,6 +416,7 @@
     "hold": {
       "title": "Hold task {number}",
       "description": "Say why this item waits on purpose. It stays in its list and nothing stops. While it is held, a silent orchestrator does not pass it to you.",
+      "backlogDescription": "Say why this task is not to be started yet. The orchestrator does not start it while it is held. You still can, and that ends the hold.",
       "reason": "Reason",
       "until": "Until this task is done",
       "untilHint": "Choose a task, and the hold ends when it is done or canceled. Leave it empty and the hold stays until someone ends it.",
@@ -2721,6 +2722,7 @@
     },
     "key": {
       "tasks": "Create, change, park and start tasks, comment and set target releases",
+      "start_others": "Start tasks that others put into the backlog",
       "triage": "Decide at triage",
       "plan": "Approve plans and send them back",
       "answers": "Answer questions of agents",
@@ -2919,7 +2921,7 @@
       "canceledTask": "A new task with the same content is created in the backlog. The canceled one stays canceled.",
       "values": "The values from before the action return, unless somebody changed them since.",
       "parkedTask": "The task starts again, and a new run can begin. A stopped run does not resume.",
-      "activatedTask": "The task goes back to the backlog, and a running run stops. The orchestrator cannot start it again.",
+      "activatedTask": "The task goes back to the backlog, and a running run stops. The task is held afterwards, so the orchestrator does not start it until the hold ends.",
       "round": "The round is canceled. Running runs stop and waiting ones never start. What was spent stays in the usage."
     },
     "notReacting": {

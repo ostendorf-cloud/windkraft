@@ -37,9 +37,10 @@ const (
 // names that task.
 const CodeHoldTaskCanceled = "hold_task_canceled"
 
-// Hold marks a task that waits in one of the two lists, under the lock of the
-// task, and returns the ID of the hold. until is a task it waits for. A hold
-// stops nothing.
+// Hold marks a task that waits in one of the two lists, or one in the backlog,
+// under the lock of the task, and returns the ID of the hold. until is a task it
+// waits for. A hold stops nothing. In the backlog, the gate of the orchestrator
+// reads it: a person's hold keeps it from starting the task.
 func (t *Tx) Hold(ctx context.Context, taskID uuid.UUID, actor Actor, reason string, until *uuid.UUID) (uuid.UUID, error) {
 	row, reason, err := t.CheckHold(ctx, taskID, reason, until)
 	if err != nil {
@@ -71,8 +72,8 @@ func (t *Tx) CheckHold(ctx context.Context, taskID uuid.UUID, reason string, unt
 	if err != nil {
 		return row, "", err
 	}
-	if !inInbox(fromRow(row)) {
-		return row, "", problem.InvalidState("Only an item that waits in a list can be held")
+	if !canHold(fromRow(row)) {
+		return row, "", problem.InvalidState("Only an item that waits in a list, or a task in the backlog, can be held")
 	}
 	if _, err := t.q.GetOpenHoldID(ctx, taskID); err == nil {
 		return row, "", problem.Conflict("The item is held already: end that hold first")
@@ -170,15 +171,24 @@ func (t *Tx) publishHold(taskID, projectID uuid.UUID) {
 	t.Publish(events.Event{Kind: events.KindInbox, ID: taskID, TaskID: &taskID, ProjectID: &projectID})
 }
 
+// canHold reports whether a task can be held.
+func canHold(t Task) bool { return inInbox(t) || t.State == StateBacklog }
+
 // endHoldWithItem ends the hold of an item that a transition ends: it is passed
-// on, it does not wait any more, or it waits for something else.
+// on, it does not wait any more, or it waits for something else. The hold of a
+// task in the backlog ends when the task leaves the backlog.
 func (t *Tx) endHoldWithItem(ctx context.Context, row sqlcgen.Task, c Change) error {
 	before := fromRow(row)
-	if !inInbox(before) {
+	if !canHold(before) {
 		return nil
 	}
 	var reason string
 	switch after := c.Task; {
+	case before.State == StateBacklog:
+		if after.State == StateBacklog {
+			return nil
+		}
+		reason = HoldItemEnded
 	case before.PassedOnReason == nil && after.PassedOnReason != nil:
 		reason = HoldPassedOn
 	case !inInbox(after) || c.Effects.CloseRequest != nil || c.Effects.OpenRequest != nil || !sameTime(before.AttentionAt, after.AttentionAt):

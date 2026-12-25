@@ -98,7 +98,7 @@ func TestAHoldThatIsRefused(t *testing.T) {
 	task := e.waiting(gen.AttentionAudiencePerson)
 	done := e.task(e.project.Id, "done", "")
 	canceled := e.task(e.project.Id, "canceled", "")
-	backlog := e.task(e.project.Id, "backlog", "")
+	active := e.task(e.project.Id, "active", "build")
 	held := e.waiting(gen.AttentionAudiencePerson)
 	e.hold(held, "Once.", nil)
 
@@ -111,7 +111,7 @@ func TestAHoldThatIsRefused(t *testing.T) {
 	}{
 		{"no reason", task, holdBody("   ", nil), http.StatusBadRequest, gen.ValidationFailed},
 		{"reason too long", task, holdBody(strings.Repeat("ü", 501), nil), http.StatusBadRequest, gen.ValidationFailed},
-		{"not waiting", backlog, holdBody("x", nil), http.StatusConflict, gen.InvalidState},
+		{"not waiting", active, holdBody("x", nil), http.StatusConflict, gen.InvalidState},
 		{"held already", held, holdBody("Twice.", nil), http.StatusConflict, gen.Conflict},
 		{"waits for itself", task, holdBody("x", &task), http.StatusBadRequest, gen.ValidationFailed},
 		{"waits for a done task", task, holdBody("x", &done), http.StatusBadRequest, gen.ValidationFailed},
@@ -155,6 +155,10 @@ func TestWhatEndsAHold(t *testing.T) {
 			e.exec("UPDATE tasks SET attention_audience = 'orchestrator' WHERE id = $1", task)
 			decode[gen.Task](e.t, e.do(http.MethodPost, "/tasks/"+task.String()+"/pass-on", map[string]any{"reason": "Yours."}), http.StatusOK)
 		}, "passed_on"},
+		{"the task of the backlog is started", func(e *holdEnv, task, _ uuid.UUID) {
+			e.exec("UPDATE tasks SET state = 'backlog', attention_reason = NULL, step_key = NULL WHERE id = $1", task)
+			decode[gen.Task](e.t, e.do(http.MethodPost, "/tasks/"+task.String()+"/activate", nil), http.StatusOK)
+		}, "item_ended"},
 		{"nothing ends it by itself", func(e *holdEnv, _, _ uuid.UUID) {
 			e.tick()
 		}, ""},
@@ -256,7 +260,13 @@ func TestAcceptingAProposalToEndAHold(t *testing.T) {
 			e.authorityOf(gen.KeyHold, gen.AuthorityAsk)
 			task := e.waiting(gen.AttentionAudiencePerson)
 			path := "/tasks/" + task.String() + "/hold"
-			e.hold(task, "First.", nil)
+			own := func(reason string) {
+				e.t.Helper()
+				e.authorityOf(gen.KeyHold, gen.AuthorityAlone)
+				decode[gen.Task](e.t, e.asToken(token, http.MethodPost, path, "why", holdBody(reason, nil)), http.StatusOK)
+				e.authorityOf(gen.KeyHold, gen.AuthorityAsk)
+			}
+			own("First.")
 			proposal := decode[gen.OrchestratorLogEntry](t, e.asToken(token, http.MethodDelete, path, "why", nil), http.StatusAccepted)
 			if !newer {
 				decode[gen.OrchestratorLogEntry](t, e.decide(proposal.Id, "accept", nil), http.StatusOK)
@@ -273,4 +283,15 @@ func TestAcceptingAProposalToEndAHold(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The hold of a person is not the orchestrator's to end, so it cannot propose it.
+func TestAProposalToEndAHoldOfAPersonIsRefused(t *testing.T) {
+	t.Parallel()
+	e := newHoldEnv(t)
+	token := e.orchestratorToken()
+	e.authorityOf(gen.KeyHold, gen.AuthorityAsk)
+	task := e.waiting(gen.AttentionAudiencePerson)
+	e.hold(task, "Mine.", nil)
+	expectProblem(t, e.asToken(token, http.MethodDelete, "/tasks/"+task.String()+"/hold", "why", nil), http.StatusConflict, gen.InvalidState)
 }

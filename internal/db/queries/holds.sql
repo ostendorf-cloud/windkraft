@@ -11,6 +11,10 @@ SELECT id FROM task_holds WHERE task_id = @task_id AND ended_at IS NULL;
 -- name: GetHold :one
 SELECT task_id, until_task_id, ended_at FROM task_holds WHERE id = @id;
 
+-- Whether an open hold that a person set stands on the task.
+-- name: HeldByPerson :one
+SELECT EXISTS (SELECT 1 FROM task_holds WHERE task_id = @task_id AND ended_at IS NULL AND NOT by_orchestrator);
+
 -- No row when the task has no open hold.
 -- name: EndOpenHold :one
 UPDATE task_holds SET ended_at = @ended_at::timestamptz, end_reason = @end_reason::text, updated_at = now()

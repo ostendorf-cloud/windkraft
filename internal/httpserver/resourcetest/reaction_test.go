@@ -154,7 +154,12 @@ func TestTheClockOfAHeldItem(t *testing.T) {
 			e := newSilentEnv(t)
 			task := e.waiting(gen.AttentionAudienceOrchestrator)
 			path := "/tasks/" + task.String() + "/hold"
-			e.hold(task, "Waits.", nil)
+			// The orchestrator ends only a hold of its own.
+			if by == "a person" {
+				e.hold(task, "Waits.", nil)
+			} else {
+				decode[gen.Task](t, e.asToken(e.token, http.MethodPost, path, "why", gen.TaskHoldCreate{Reason: "Waits."}), http.StatusOK)
+			}
 			e.pass(3 * time.Hour)
 			e.stands(task, gen.AttentionAudienceOrchestrator, "")
 			if by == "a person" {

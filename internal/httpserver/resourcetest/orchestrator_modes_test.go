@@ -83,6 +83,12 @@ func actingOn(t *testing.T) map[gen.OrchestratorKey]func() acting {
 			e, project, token := actingEnv(t)
 			return send(e, token, http.StatusCreated, http.MethodPost, "/tasks", map[string]any{"project_id": project.Id, "title": "x", "state": "backlog"})
 		},
+		gen.KeyStartOthers: func() acting {
+			e, project, token := actingEnv(t)
+			id := decode[gen.Task](t, e.do(http.MethodPost, "/tasks",
+				map[string]any{"project_id": project.Id, "title": "x", "state": "backlog"}), http.StatusCreated).Id
+			return send(e, token, http.StatusOK, http.MethodPost, "/tasks/"+id.String()+"/activate", nil)
+		},
 		gen.KeyTriage: func() acting {
 			w := newWalker(t, true)
 			w.agentStep("triage", okResult("judged"))

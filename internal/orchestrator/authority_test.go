@@ -22,6 +22,7 @@ func TestTheApprovedTable(t *testing.T) {
 		allowed []gen.OrchestratorAuthorityMode
 	}{
 		{gen.KeyTasks, alone, any3},
+		{gen.KeyStartOthers, ask, any3},
 		{gen.KeyTriage, alone, any3},
 		{gen.KeyPlan, alone, any3},
 		{gen.KeyAnswers, alone, any3},

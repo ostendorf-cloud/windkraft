@@ -172,8 +172,8 @@ type Task struct {
 	// Held says that a dependency holds the task on its queue step. Only
 	// Actions reads it, the transitions work it out from the steps.
 	Held bool
-	// OnHold says that a person or the orchestrator holds the waiting item. Only
-	// Actions reads it.
+	// OnHold says that a person or the orchestrator holds the task. Only Actions
+	// reads it.
 	OnHold bool
 }
 
@@ -570,7 +570,7 @@ func Actions(t Task) []gen.TaskAction {
 	case StateNew:
 		return []gen.TaskAction{gen.Defer, gen.Cancel}
 	case StateBacklog:
-		return []gen.TaskAction{gen.Activate, gen.Cancel}
+		return []gen.TaskAction{gen.Activate, gen.Cancel, t.holdAction()}
 	case StateActive:
 		actions = []gen.TaskAction{gen.Defer, gen.Cancel}
 		if t.canLeaveRunner() {
@@ -595,14 +595,17 @@ func Actions(t Task) []gen.TaskAction {
 	if t.canPassOn() {
 		actions = append(actions, gen.PassOn)
 	}
-	switch {
-	case !inInbox(t):
-	case t.OnHold:
-		actions = append(actions, gen.EndHold)
-	default:
-		actions = append(actions, gen.Hold)
+	if inInbox(t) {
+		actions = append(actions, t.holdAction())
 	}
 	return actions
+}
+
+func (t Task) holdAction() gen.TaskAction {
+	if t.OnHold {
+		return gen.EndHold
+	}
+	return gen.Hold
 }
 
 // canLeaveRunner reports whether a person may move an active task off its

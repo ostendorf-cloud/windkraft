@@ -150,7 +150,8 @@ func TestActionsMirrorTheContract(t *testing.T) {
 		want []gen.TaskAction
 	}{
 		{"new", task("new", "", ""), []gen.TaskAction{gen.Defer, gen.Cancel}},
-		{"backlog", task("backlog", "", ""), []gen.TaskAction{gen.Activate, gen.Cancel}},
+		{"backlog", task("backlog", "", ""), []gen.TaskAction{gen.Activate, gen.Cancel, gen.Hold}},
+		{"held in the backlog", onHold(task("backlog", "", "")), []gen.TaskAction{gen.Activate, gen.Cancel, gen.EndHold}},
 		{"active running", task("active", "plan", "running"), []gen.TaskAction{gen.Defer, gen.Cancel}},
 		{"active waiting", task("active", "plan", "waiting"), []gen.TaskAction{gen.Defer, gen.Cancel}},
 		{"active checking", task("active", "ci", "checking"), []gen.TaskAction{gen.Defer, gen.Cancel}},

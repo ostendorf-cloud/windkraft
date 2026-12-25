@@ -37,6 +37,7 @@ var (
 // not in it is closed to the orchestrator.
 var table = []row{
 	{gen.KeyTasks, gen.AuthorityAlone, anyMode},
+	{gen.KeyStartOthers, gen.AuthorityAsk, anyMode},
 	{gen.KeyTriage, gen.AuthorityAlone, anyMode},
 	{gen.KeyPlan, gen.AuthorityAlone, anyMode},
 	{gen.KeyAnswers, gen.AuthorityAlone, anyMode},

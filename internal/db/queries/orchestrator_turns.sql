@@ -461,13 +461,56 @@ SELECT count(*) FROM tasks t
 JOIN projects p ON p.id = t.project_id AND NOT p.archived
 WHERE t.state NOT IN ('done', 'canceled');
 
+-- The open holds, waiting items first, then tasks in the backlog.
 -- name: ListBriefHolds :many
-SELECT t.number, h.reason
+SELECT t.number, h.reason, h.by_orchestrator, (t.state = 'backlog')::boolean AS in_backlog
 FROM task_holds h
 JOIN tasks t ON t.id = h.task_id
 WHERE h.ended_at IS NULL
-ORDER BY t.number
+ORDER BY (t.state = 'backlog'), t.number
 LIMIT 100;
+
+-- Whether a task came from outside text: from an incoming item, or its direct
+-- parent did.
+-- name: TaskFromSource :one
+SELECT (t.created_by = 'source'
+        OR EXISTS (SELECT 1 FROM incoming_items i WHERE i.task_id = t.id OR i.task_id = t.parent_task_id))::boolean
+FROM tasks t
+WHERE t.id = @id;
+
+-- A page of the tasks in the backlog that the orchestrator may start, after the
+-- task the cursor names, in the order of the scheduler. own takes the tasks it
+-- put there itself, others the ones somebody else did, without the tasks from
+-- sources (see TaskFromSource). A held task, one with an open dependency and one
+-- with a proposed start are left out.
+-- name: ListStartableBacklog :many
+WITH b AS (
+    SELECT t.id, t.number, t.title, t.project_id, p.repository_url, t.created_at,
+           NOT EXISTS (SELECT 1 FROM sessions s WHERE s.task_id = t.id) AS not_ran,
+           (CASE WHEN t.priority_rank = 0 THEN -1 ELSE g.group_number + t.priority_rank - 2 END)::int AS place
+    FROM tasks t
+    JOIN projects p ON p.id = t.project_id AND NOT p.archived
+    JOIN project_group_numbers g ON g.project_id = t.project_id
+    WHERE t.state = 'backlog'
+      AND ((t.backlog_by_orchestrator AND @own::boolean)
+           OR (NOT t.backlog_by_orchestrator AND @others::boolean AND t.created_by <> 'source'
+               AND NOT EXISTS (SELECT 1 FROM incoming_items i WHERE i.task_id = t.id OR i.task_id = t.parent_task_id)))
+      AND NOT EXISTS (SELECT 1 FROM task_holds h WHERE h.task_id = t.id AND h.ended_at IS NULL)
+      AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks u ON u.id = d.blocked_by_id
+                      WHERE d.task_id = t.id AND d.waived_at IS NULL AND u.state <> 'done')
+      AND NOT EXISTS (SELECT 1 FROM orchestrator_log l
+                      WHERE l.task_id = t.id AND l.state = 'proposed' AND l.operation = 'activateTask')
+)
+SELECT id, number, title, project_id, repository_url, place, not_ran, created_at
+FROM b
+WHERE (place, not_ran, created_at, id) > (@after_place::int, @after_not_ran::boolean, @after_created::timestamptz, @after_id::uuid)
+ORDER BY place, not_ran, created_at, id
+LIMIT @page_size::int;
+
+-- Whether free slots woke the orchestrator a short while ago, or still wait to.
+-- name: FreeSlotsWoken :one
+SELECT EXISTS (SELECT 1 FROM orchestrator_events
+               WHERE kind = 'free_slots' AND (state = 'open' OR due_at > @since::timestamptz));
 
 -- name: ListBriefProposals :many
 SELECT l.operation, l.reason, t.number AS task_number
