@@ -180,3 +180,30 @@ func TestSplitCostPartsAddUpToTheCost(t *testing.T) {
 		}
 	}
 }
+
+func TestEstimateRequestPricesTheLongCacheWrite(t *testing.T) {
+	at := time.Date(2026, time.December, 25, 12, 0, 0, 0, time.UTC)
+	const model = "claude-sonnet-5-6"
+	long, ok := EstimateRequest(model, at, 2, 104610, 0, 4733, 280)
+	if !ok || long != 32197 {
+		t.Errorf("written for 1 hour: %d %v, want 32197", long, ok)
+	}
+	short, ok := EstimateRequest(model, at, 2, 104610, 4733, 0, 280)
+	if !ok || short != 25098 {
+		t.Errorf("written for 5 minutes: %d %v, want 25098", short, ok)
+	}
+	split, ok := SplitCost(model, at, 2, 104610, 4733, 280, long)
+	want := Split{Input: 4, CacheRead: 10461, CacheWrite: 18932, Output: 2800, Saved: 189293}
+	if !ok || split != want {
+		t.Errorf("split %+v %v, want %+v", split, ok, want)
+	}
+	// A list without a price for the long lifetime counts the short one.
+	a, _ := EstimateRequest("gpt-6-sol", at, 0, 0, 1000, 0, 0)
+	b, ok := EstimateRequest("gpt-6-sol", at, 0, 0, 0, 1000, 0)
+	if !ok || a != b {
+		t.Errorf("without a long price: %d and %d", a, b)
+	}
+	if _, ok := EstimateRequest(model, at, 0, 0, 0, MaxPricedTokens+1, 0); ok {
+		t.Error("a count above the cap has a price")
+	}
+}

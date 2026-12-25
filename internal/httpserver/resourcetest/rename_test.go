@@ -29,6 +29,7 @@ const namingRows = `SELECT
 	(SELECT count(*) FROM sessions WHERE account = $1) +
 	(SELECT count(*) FROM limit_pauses WHERE account = $1) +
 	(SELECT count(*) FROM account_budgets WHERE account = $1) +
+	(SELECT count(*) FROM usage_reporters WHERE account = $1) +
 	(SELECT count(*) FROM runner_capacities WHERE account = $1) +
 	(SELECT count(*) FROM workflows WHERE run_settings::text LIKE '%"account": "' || $1 || '"%') +
 	(SELECT count(*) FROM settings WHERE default_run ->> 'account' = $1) +
@@ -123,6 +124,7 @@ func TestRenameAccountTakesEverythingAlong(t *testing.T) {
 	}), http.StatusOK)
 	decode[gen.Orchestrator](t, e.do(http.MethodPatch, "/orchestrator", orchestratorRuns("claude", "claude")), http.StatusOK)
 	e.limit("claude", "five_hour", 40)
+	e.exec("INSERT INTO usage_reporters (user_id, name, account, token_hash) VALUES ($1, 'laptop', 'claude', sha256('t'::bytea))", e.user.ID)
 	e.exec("INSERT INTO limit_pauses (account, agent_type, paused_until) VALUES ('claude', 'claude', $1), ('ultra', 'claude', $1)",
 		e.clock.Now().Add(time.Hour))
 	e.exec("UPDATE runner_capacities SET sign_in_state = 'signed_in' WHERE runner_id = $1", runner)

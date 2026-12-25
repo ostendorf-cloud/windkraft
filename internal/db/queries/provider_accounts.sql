@@ -168,7 +168,8 @@ SELECT n::text AS setting FROM (
 SELECT (EXISTS (SELECT 1 FROM runs WHERE runs.account = @name::text)
     OR EXISTS (SELECT 1 FROM sessions WHERE sessions.account = @name::text)
     OR EXISTS (SELECT 1 FROM account_budgets WHERE account_budgets.account = @name::text)
-    OR EXISTS (SELECT 1 FROM runner_capacities WHERE runner_capacities.account = @name::text))::boolean AS used;
+    OR EXISTS (SELECT 1 FROM runner_capacities WHERE runner_capacities.account = @name::text)
+    OR EXISTS (SELECT 1 FROM usage_reporters WHERE usage_reporters.account = @name::text))::boolean AS used;
 
 -- The queries of a rename. Runs and sessions keep updated_at: the lists of
 -- them are ordered by when something happened.
@@ -178,6 +179,9 @@ UPDATE runs SET account = @new_name::text WHERE account = @old_name::text;
 
 -- name: RenameSessionsAccount :exec
 UPDATE sessions SET account = @new_name::text WHERE account = @old_name::text;
+
+-- name: RenameReportersAccount :exec
+UPDATE usage_reporters SET account = @new_name::text, updated_at = now() WHERE account = @old_name::text;
 
 -- name: DeleteLimitPausesOfAccount :exec
 -- What is left of a removed account under the new name of another one.

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 // Package token makes and checks the tokens of runners, the personal API
-// tokens of people and the read tokens of runs. A token is shown once. The
+// tokens of people, the read tokens of runs and the tokens of computers that
+// report usage. A token is shown once. The
 // server stores only its SHA-256 hash.
 package token
 
@@ -28,6 +29,10 @@ const ReadPrefix = "wkt_"
 
 // OrchestratorPrefix marks the token of the orchestrator.
 const OrchestratorPrefix = "wko_"
+
+// ReporterPrefix marks the token of a computer that reports the usage of the
+// sessions outside windkraft.
+const ReporterPrefix = "wku_"
 
 // entropyBytes is the size of the random part: 256 bits.
 const entropyBytes = 32

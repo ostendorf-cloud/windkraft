@@ -228,6 +228,8 @@ type Series struct {
 	Group    Group
 	Points   []SeriesPoint
 	Totals   Sums
+	// RunTotals are as at Report.
+	RunTotals Sums
 	// Merged is the number of tasks whose pull request was merged in the range.
 	Merged int64
 	// Changes are as at Report.
@@ -278,9 +280,21 @@ func (s *Store) Series(ctx context.Context, from, to time.Time, bucket Bucket, g
 				CacheSavedMicros: r.CacheSavedMicros,
 			},
 		}
-		out.Points = append(out.Points, p)
+		out.RunTotals.add(p.Sums)
+		if f.runs() {
+			out.Points = append(out.Points, p)
+			out.Totals.add(p.Sums)
+		}
+	}
+	external, err := s.externalSeriesPoints(ctx, from, to, size, group, f)
+	if err != nil {
+		return Series{}, err
+	}
+	for _, p := range external {
 		out.Totals.add(p.Sums)
 	}
+	out.Points = merge(out.Points, external, func(p SeriesPoint) (time.Time, string) { return p.Start, p.Key },
+		func(into *SeriesPoint, from SeriesPoint) { into.add(from.Sums) })
 	// Before the merges are counted: a merge in between then has its point.
 	changes, err := s.changes(ctx, size, from, from, to, group, f)
 	if err != nil {

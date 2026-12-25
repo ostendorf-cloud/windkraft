@@ -3342,6 +3342,11 @@ paths:
         runs. A run of an old turn of a chat, of a turn of the orchestrator or of an old sorting has no project and no task. A run without a
         project, task or account has the key and label `""` in that group. `merged_pull_requests` counts the tasks whose pull request was merged in the range: see
         `UsageReport`. A range that is empty, longer than 366 days or malformed is answered with a problem.
+        With `sessions` the report also counts the requests of agent sessions outside windkraft, each on the
+        day of its own time. They have no run, so they add no run and no run time. The groups `account`,
+        `model`, `provider` and `agent_type` add them to the same key as the runs. The groups `project`, `task`
+        and `step` give them one row with the key `@external` and an empty label. With `project` there are none,
+        because they have no project. `averages` and `failed_or_repeated` always count the runs alone.
       security:
         - session: []
         - token: []
@@ -3367,12 +3372,133 @@ paths:
           in: query
           description: Only the runs of this account.
           schema: { type: string, minLength: 1, maxLength: 60, pattern: "^[a-z0-9][a-z0-9._-]*$", example: claude-a }
+        - name: sessions
+          in: query
+          description: |
+            Whose usage counts: `all` (default) the runs and the external sessions, `runs` the runs alone,
+            `external` the external sessions alone.
+          schema: { $ref: "#/components/schemas/UsageSessions" }
       responses:
         "200":
           description: The report.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/UsageReport" }
+        default: { $ref: "#/components/responses/Problem" }
+  /usage/reporters:
+    get:
+      tags: [usage]
+      operationId: listUsageReporters
+      summary: List the computers that report usage
+      description: |
+        The computers of the signed-in user that report the usage of agent sessions outside windkraft and are
+        not revoked, newest first. Only a session may call it.
+      security:
+        - session: []
+      responses:
+        "200":
+          description: The computers.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UsageReporterList" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [usage]
+      operationId: createUsageReporter
+      summary: Add a computer that reports usage
+      description: |
+        Makes a token that can only report usage, under this name and account. The answer holds the token once.
+        A person has at most 50 computers that are not revoked, else `token_limit_reached`. A provider account
+        that does not exist is an invalid field `account`. Only a session may call it.
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UsageReporterCreate" }
+            example: { name: laptop, account: claude-a }
+      responses:
+        "201":
+          description: The computer and its token.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UsageReporterCreated" }
+        default: { $ref: "#/components/responses/Problem" }
+  /usage/reporters/{reporter_id}:
+    delete:
+      tags: [usage]
+      operationId: revokeUsageReporter
+      summary: Revoke a computer that reports usage
+      description: |
+        Ends the token of a computer of the signed-in user. The usage it reported stays. Only a session may
+        call it.
+      security:
+        - session: []
+      parameters:
+        - { name: reporter_id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204":
+          description: The token is revoked.
+        default: { $ref: "#/components/responses/Problem" }
+  /usage/external-requests:
+    post:
+      tags: [usage]
+      operationId: reportExternalUsage
+      summary: Report the usage of sessions outside windkraft
+      description: |
+        Stores the token counts of requests to a model that sessions outside windkraft made. It is the one
+        route of the token of a computer that reports usage, and it takes no other credential. The name and the
+        account come from the token. The server estimates the cost from list prices and stores a request with
+        the same `request_hash` once, over all computers. A request that a run reported is not added. A
+        request more than one day ahead or more than 366 days old, or with a count above 10^12, is not stored
+        and counted in `refused`. These requests count in no budget, task limit or metric. An empty list
+        checks the token.
+      security:
+        - usage_reporter: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ExternalUsageSubmission" }
+      responses:
+        "200":
+          description: What became of the requests.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ExternalUsageReceipt" }
+        default: { $ref: "#/components/responses/Problem" }
+  /usage/external:
+    get:
+      tags: [usage]
+      operationId: getExternalUsage
+      summary: Report the usage of sessions outside windkraft
+      description: |
+        The usage of external sessions on the UTC days of the range, one row per name of the computer, account
+        and model, most tokens first, with the totals. The range covers at most 366 days.
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
+      parameters:
+        - name: from
+          in: query
+          description: The first day, UTC. Default is 29 days before `to`.
+          schema: { type: string, format: date, example: "2026-12-01" }
+        - name: to
+          in: query
+          description: The last day, UTC, inclusive. Default is today.
+          schema: { type: string, format: date, example: "2026-12-20" }
+        - name: account
+          in: query
+          description: Only the sessions of this account.
+          schema: { type: string, minLength: 1, maxLength: 60, pattern: "^[a-z0-9][a-z0-9._-]*$", example: claude-a }
+      responses:
+        "200":
+          description: The report.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ExternalUsageReport" }
         default: { $ref: "#/components/responses/Problem" }
   /usage/reviews:
     get:
@@ -3474,6 +3600,7 @@ paths:
         dimension, for a chart over time such as a burn-down line. The buckets start at `from`. A bucket
         without a run has no point, unless a pull request was merged in it. The range may be from a minute to 31
         days, with at most 1000 buckets. `project` and `account` narrow the runs as at `getUsage`.
+        External sessions count as at `getUsage`, each request in the bucket of its own time.
       security:
         - session: []
         - token: []
@@ -3504,6 +3631,12 @@ paths:
           in: query
           description: Only the runs of this account.
           schema: { type: string, minLength: 1, maxLength: 60, pattern: "^[a-z0-9][a-z0-9._-]*$", example: claude-a }
+        - name: sessions
+          in: query
+          description: |
+            Whose usage counts: `all` (default) the runs and the external sessions, `runs` the runs alone,
+            `external` the external sessions alone.
+          schema: { $ref: "#/components/schemas/UsageSessions" }
       responses:
         "200":
           description: The series.
@@ -4700,6 +4833,10 @@ components:
       type: http
       scheme: bearer
       description: "A personal API token that starts with `wkp_`. It has the rights of its owner. It is valid on every operation that lists `token` or has no `security` of its own. An operation that lists `session` but not `token` answers `session_required`. So do `respondToTask` on a step only a person approves and `moveTask` past one."
+    usage_reporter:
+      type: http
+      scheme: bearer
+      description: The token of a computer that reports usage, which starts with `wku_`. Valid on `reportExternalUsage` only.
     runner:
       type: http
       scheme: bearer
@@ -8834,6 +8971,104 @@ components:
         spent_usd: { type: number, format: double, description: What the account spent in the period. }
         budget_usd: { type: number, format: double, description: The budget of the period. }
         until: { type: string, format: date-time, description: The start of the next UTC day or month. }
+    UsageSessions:
+      type: string
+      enum: [all, runs, external]
+      default: all
+    UsageReporter:
+      type: object
+      description: A computer that reports the usage of sessions outside windkraft, without its token.
+      required: [id, name, account, agent_type, last_report_at, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, minLength: 1, maxLength: 100, example: laptop }
+        account: { type: string, example: claude-a }
+        agent_type: { $ref: "#/components/schemas/AgentType" }
+        last_report_at: { type: string, format: date-time, nullable: true, description: "`null` while it never reported." }
+        created_at: { type: string, format: date-time }
+    UsageReporterCreate:
+      type: object
+      required: [name, account]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100, example: laptop }
+        account: { type: string, minLength: 1, maxLength: 60, pattern: "^[a-z0-9][a-z0-9._-]*$", example: claude-a }
+    UsageReporterCreated:
+      type: object
+      required: [reporter, token]
+      properties:
+        reporter: { $ref: "#/components/schemas/UsageReporter" }
+        token:
+          type: string
+          description: Shown once.
+          example: wku_example_token
+    UsageReporterList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/UsageReporter" }
+    ExternalUsageSubmission:
+      type: object
+      required: [requests]
+      properties:
+        requests:
+          type: array
+          maxItems: 500
+          items: { $ref: "#/components/schemas/ExternalUsageRequest" }
+    ExternalUsageRequest:
+      type: object
+      description: One request to a model. It holds numbers, the model and two hashes, nothing of the content.
+      required: [request_hash, session_hash, model, occurred_at, input_tokens, output_tokens, cache_read_tokens, cache_write_short_tokens, cache_write_long_tokens]
+      properties:
+        request_hash: { type: string, pattern: "^[0-9a-f]{64}$", description: The SHA-256 of the request ID in hex. }
+        session_hash: { type: string, pattern: "^[0-9a-f]{64}$", description: The SHA-256 of the session ID in hex. }
+        model: { type: string, minLength: 1, maxLength: 200, example: claude-sonnet-5-6 }
+        occurred_at: { type: string, format: date-time }
+        input_tokens: { type: integer, format: int64, minimum: 0 }
+        output_tokens: { type: integer, format: int64, minimum: 0 }
+        cache_read_tokens: { type: integer, format: int64, minimum: 0 }
+        cache_write_short_tokens: { type: integer, format: int64, minimum: 0, description: The tokens written to the cache for 5 minutes. }
+        cache_write_long_tokens: { type: integer, format: int64, minimum: 0, description: The tokens written to the cache for 1 hour. }
+    ExternalUsageReceipt:
+      type: object
+      required: [name, account, added, known, refused]
+      properties:
+        name: { type: string, description: The name of the computer. }
+        account: { type: string }
+        added: { type: integer, format: int64, description: The requests that were new. }
+        known: { type: integer, format: int64, description: "The requests that were stored before, by a computer or by a run." }
+        refused: { type: integer, format: int64, description: The requests outside the limits. They are not stored. }
+    ExternalUsageTotals:
+      description: The sums of external sessions. `runs` and `run_seconds` are 0.
+      allOf:
+        - { $ref: "#/components/schemas/UsageSums" }
+        - type: object
+          required: [sessions]
+          properties:
+            sessions: { type: integer, format: int64, description: "The sessions, each once." }
+    ExternalUsageRow:
+      allOf:
+        - { $ref: "#/components/schemas/UsageSums" }
+        - type: object
+          required: [name, account, model, sessions, last_request_at]
+          properties:
+            name: { type: string, description: The name of the computer. }
+            account: { type: string }
+            model: { type: string }
+            sessions: { type: integer, format: int64 }
+            last_request_at: { type: string, format: date-time }
+    ExternalUsageReport:
+      type: object
+      required: [from, to, approximate, rows, totals]
+      properties:
+        from: { type: string, format: date }
+        to: { type: string, format: date, description: "The last day, inclusive." }
+        approximate: { type: boolean, description: The cost is an estimate at list price. Always true. }
+        rows:
+          type: array
+          items: { $ref: "#/components/schemas/ExternalUsageRow" }
+        totals: { $ref: "#/components/schemas/ExternalUsageTotals" }
     UsageGroupBy:
       type: string
       enum: [project, account, model, task, step, provider, agent_type]

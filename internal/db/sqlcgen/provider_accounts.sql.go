@@ -16,7 +16,8 @@ const accountNameInHistory = `-- name: AccountNameInHistory :one
 SELECT (EXISTS (SELECT 1 FROM runs WHERE runs.account = $1::text)
     OR EXISTS (SELECT 1 FROM sessions WHERE sessions.account = $1::text)
     OR EXISTS (SELECT 1 FROM account_budgets WHERE account_budgets.account = $1::text)
-    OR EXISTS (SELECT 1 FROM runner_capacities WHERE runner_capacities.account = $1::text))::boolean AS used
+    OR EXISTS (SELECT 1 FROM runner_capacities WHERE runner_capacities.account = $1::text)
+    OR EXISTS (SELECT 1 FROM usage_reporters WHERE usage_reporters.account = $1::text))::boolean AS used
 `
 
 // Whether a record still uses a name. A name that does is not given to another
@@ -715,6 +716,20 @@ type RenameProviderAccountParams struct {
 
 func (q *Queries) RenameProviderAccount(ctx context.Context, arg RenameProviderAccountParams) error {
 	_, err := q.db.Exec(ctx, renameProviderAccount, arg.NewName, arg.OldName)
+	return err
+}
+
+const renameReportersAccount = `-- name: RenameReportersAccount :exec
+UPDATE usage_reporters SET account = $1::text, updated_at = now() WHERE account = $2::text
+`
+
+type RenameReportersAccountParams struct {
+	NewName string
+	OldName string
+}
+
+func (q *Queries) RenameReportersAccount(ctx context.Context, arg RenameReportersAccountParams) error {
+	_, err := q.db.Exec(ctx, renameReportersAccount, arg.NewName, arg.OldName)
 	return err
 }
 
