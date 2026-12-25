@@ -68,6 +68,19 @@ func TestMergeBlockedByAnOpenAlert(t *testing.T) {
 	}
 }
 
+// One transient error at the read of the merge state does not hide the alerts.
+func TestMergeRepeatsTheReadOfTheBlockedState(t *testing.T) {
+	s := blockedScript("", []map[string]any{scanningRule("errors", "none")}, jsonStep([]any{alertOf(1, "CodeQL", "error", "")}))
+	s.MergeState = []step{{Stderr: "HTTP 502", Exit: 1}, s.MergeState[0]}
+	res, all := mergeOnFakeClock(t, s, newChecker(), checkTimeout)
+	if res.Outcome != wire.OutcomeFailed || !strings.HasPrefix(res.Detail, "Checks failed: code scanning (CodeQL)\n\n") {
+		t.Fatalf("got %+v", res)
+	}
+	if n := countCalls(all, "pr merge"); n != 2 {
+		t.Errorf("%d merges, want the 2 attempts before the reason is read", n)
+	}
+}
+
 func TestMergeWithoutABlockReadsNoAlert(t *testing.T) {
 	s := blockedScript("", []map[string]any{scanningRule("all", "all")}, jsonStep([]any{alertOf(1, "CodeQL", "error", "high")}))
 	s.View = []step{openOnMain("OPEN"), openOnMain("MERGED")}
