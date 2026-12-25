@@ -46,6 +46,27 @@ const signInOpen = computed({
   },
 })
 
+// The dialogs that a button of a card or the menu of an account starts.
+const remember = useOpener(() => dialogOpen.value || removeOpen.value || signInOpen.value)
+/** The button that has the focus, for a start that does not say which button it was. */
+const focused = () => remember(document.activeElement as HTMLElement)
+function askAdd(provider: AgentType) {
+  focused()
+  adding.value = provider
+}
+function askEdit(account: Account, button: HTMLElement) {
+  remember(button)
+  editing.value = account
+}
+function askRemove(account: Account, button: HTMLElement) {
+  remember(button)
+  removing.value = account
+}
+function askSignIn(runner: Schemas['Runner'], agentType: AgentType, account: string) {
+  focused()
+  signingIn.value = { runner, agentType, account }
+}
+
 async function remove(account: Account) {
   try {
     await mutations.deleteProviderAccount.mutateAsync(account.name)
@@ -108,10 +129,10 @@ async function setIndependent(value: boolean) {
         :provider="card.provider"
         :accounts="card.accounts"
         :runners="runners"
-        @add="adding = card.provider"
-        @edit="editing = $event"
-        @remove="removing = $event"
-        @sign-in="(runner, agentType, account) => (signingIn = { runner, agentType, account })"
+        @add="askAdd(card.provider)"
+        @edit="askEdit"
+        @remove="askRemove"
+        @sign-in="askSignIn"
       />
       <UiCard data-testid="provider-api-keys">
         <UiCardHeader>

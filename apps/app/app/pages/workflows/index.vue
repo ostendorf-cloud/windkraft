@@ -20,27 +20,20 @@ const status = useViewState(query, () => items.value.length)
   >
     <ul class="flex flex-col gap-2">
       <li v-for="workflow in items" :key="workflow.id">
-        <UiItem as-child variant="outline" size="sm">
-          <NuxtLink :to="localePath(`/workflows/${workflow.id}`)">
-            <UiItemContent class="min-w-0">
-              <UiItemTitle class="w-full flex-wrap">
-                <span class="min-w-0 wrap-anywhere">{{ workflow.name }}</span>
-                <UiBadge v-if="workflow.built_in" variant="secondary">
-                  {{ t('workflows.builtIn', { release: workflow.release }) }}
-                </UiBadge>
-              </UiItemTitle>
-              <UiItemDescription>
-                {{ t('workflows.stepCount', { count: workflow.steps.length }, workflow.steps.length) }}
-                ·
-                {{
-                  [...new Set(workflow.steps.map((step) => label('workflows.stepType', step.type)))].join(
-                    ', ',
-                  )
-                }}
-              </UiItemDescription>
-            </UiItemContent>
-          </NuxtLink>
-        </UiItem>
+        <ListRow
+          :to="localePath(`/workflows/${workflow.id}`)"
+          :title="workflow.name"
+          :line="[
+            t('workflows.stepCount', { count: workflow.steps.length }, workflow.steps.length),
+            [...new Set(workflow.steps.map((step) => label('workflows.stepType', step.type)))].join(', '),
+          ]"
+        >
+          <template v-if="workflow.built_in" #badges>
+            <UiBadge variant="secondary">
+              {{ t('workflows.builtIn', { release: workflow.release }) }}
+            </UiBadge>
+          </template>
+        </ListRow>
       </li>
     </ul>
     <LoadMore

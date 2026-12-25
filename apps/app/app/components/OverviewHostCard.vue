@@ -65,6 +65,14 @@ const cpuLabel = computed(() => {
 
 const label = useEnumLabel()
 
+function runTitle(run: LiveRun): string {
+  if (run.kind === 'sort') return t('overview.hosts.sorting')
+  if (run.kind === 'orchestrator') return t('orchestrator.name')
+  if (run.kind === 'review') return t('session.usageReview')
+  if (run.kind === 'chat') return t('session.earlierChat')
+  return run.title ?? ''
+}
+
 // A program without slots runs nothing here, so its account does not matter on this card.
 const used = computed(() => props.runner.capacity.filter((item) => item.slots > 0))
 </script>
@@ -73,7 +81,7 @@ const used = computed(() => props.runner.capacity.filter((item) => item.slots > 
   <UiCard data-testid="overview-host">
     <UiCardHeader>
       <h3 class="flex flex-wrap items-center gap-2 leading-none font-semibold">
-        {{ runner.name }}
+        <span class="min-w-0 wrap-anywhere">{{ runner.name }}</span>
         <UiBadge :variant="stateVariant">{{ stateLabel }}</UiBadge>
       </h3>
     </UiCardHeader>
@@ -128,41 +136,17 @@ const used = computed(() => props.runner.capacity.filter((item) => item.slots > 
         <p v-if="runs.length === 0" class="text-sm text-muted-foreground">{{ t('overview.hosts.noRuns') }}</p>
         <ul v-else class="flex flex-col gap-2">
           <li v-for="run in runs" :key="run.sessionId">
-            <UiItem as-child variant="outline" size="sm">
-              <NuxtLink :to="localePath(`/${runPath[run.kind]}/${run.targetId}`)">
-                <UiItemContent class="min-w-0">
-                  <UiItemTitle class="w-full min-w-0 items-start">
-                    <span v-if="run.number !== null" class="shrink-0 tabular-nums text-muted-foreground"
-                      >#{{ run.number }}</span
-                    >
-                    <span class="min-w-0 wrap-anywhere">{{
-                      run.kind === 'sort'
-                        ? t('overview.hosts.sorting')
-                        : run.kind === 'orchestrator'
-                          ? t('orchestrator.name')
-                          : run.kind === 'review'
-                            ? t('session.usageReview')
-                            : run.kind === 'chat'
-                              ? t('session.earlierChat')
-                              : run.title
-                    }}</span>
-                  </UiItemTitle>
-                  <UiItemDescription class="line-clamp-none wrap-anywhere">
-                    <template v-if="run.projects.length">{{ sessionProjects(run) }} · </template>
-                    {{
-                      t('overview.hosts.runLine', {
-                        step: run.stepName,
-                        agent: run.agentType,
-                        time: format.relative(run.startedAt),
-                      })
-                    }}
-                  </UiItemDescription>
-                </UiItemContent>
-                <UiItemActions class="shrink-0">
-                  <UiBadge variant="secondary">{{ label('run.state', run.state) }}</UiBadge>
-                </UiItemActions>
-              </NuxtLink>
-            </UiItem>
+            <ListRow
+              :to="localePath(`/${runPath[run.kind]}/${run.targetId}`)"
+              :number="run.number ?? undefined"
+              :title="runTitle(run)"
+              :line="[run.projects.length > 0 && sessionProjects(run), run.stepName, run.agentType]"
+              :time="format.relative(run.startedAt)"
+            >
+              <template #badges>
+                <UiBadge variant="secondary">{{ label('run.state', run.state) }}</UiBadge>
+              </template>
+            </ListRow>
           </li>
         </ul>
       </div>

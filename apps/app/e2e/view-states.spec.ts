@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 import type { BrowserContext, Locator, Page } from '@playwright/test'
-import { accessibilityFindings, apiOrigin, expect, signIn, taskId, test } from './fixtures'
+import { accessibilityFindings, apiOrigin, chooseFromMenu, expect, signIn, taskId, test } from './fixtures'
 import { decisionId } from './mock-decisions.ts'
 import { problem } from './mock-problem'
 
@@ -211,7 +211,7 @@ test.describe('a refused read', () => {
       route.fulfill({ status: refused.status, json: refused.body }),
     )
     await page.goto('/en-US/hosts')
-    await page.getByRole('button', { name: 'New command' }).first().click()
+    await chooseFromMenu(page.getByTestId('host-vm-managed'), 'New command')
     await expect(await expectLoadError(page.getByRole('dialog'))).toContainText(reason)
   })
 })

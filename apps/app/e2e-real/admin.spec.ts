@@ -2,7 +2,7 @@
 
 import { readFile } from 'node:fs/promises'
 import type { Page } from '@playwright/test'
-import { createProject, createTask, expect, test, unique } from './fixtures'
+import { chooseFromMenu, createProject, createTask, expect, test, unique } from './fixtures'
 
 // The server answers 400 (a field error) and 409 on purpose. The browser logs them.
 test.use({ allowStatuses: [400, 409] })
@@ -15,7 +15,7 @@ test.describe('projects', () => {
     const row = page.getByRole('listitem').filter({ hasText: name }).first()
     await expect(row).toContainText(`git@github.com:example/${name}.git`)
 
-    await row.getByRole('button', { name: 'Edit' }).click()
+    await chooseFromMenu(row, 'Edit')
     const dialog = page.getByRole('dialog', { name: 'Edit project' })
     await dialog.getByLabel('Default branch').fill('trunk')
     await dialog.getByRole('button', { name: 'Save' }).click()
@@ -23,12 +23,7 @@ test.describe('projects', () => {
     await page.reload()
     await expect(page.getByRole('listitem').filter({ hasText: name }).first()).toContainText('trunk')
 
-    await page
-      .getByRole('listitem')
-      .filter({ hasText: name })
-      .first()
-      .getByRole('button', { name: 'Archive' })
-      .click()
+    await chooseFromMenu(page.getByRole('listitem').filter({ hasText: name }).first(), 'Archive')
     const confirm = page.getByRole('alertdialog', { name: `Archive ${name}?` })
     await confirm.getByRole('button', { name: 'Archive project' }).click()
     await expect(page.getByText('Project archived')).toBeVisible()
@@ -53,12 +48,7 @@ test.describe('projects', () => {
     await createProject(page, name)
     await createTask(page, name, unique('Open task'))
     await page.goto('/en-US/projects')
-    await page
-      .getByRole('listitem')
-      .filter({ hasText: name })
-      .first()
-      .getByRole('button', { name: 'Archive' })
-      .click()
+    await chooseFromMenu(page.getByRole('listitem').filter({ hasText: name }).first(), 'Archive')
     await page.getByRole('alertdialog').getByRole('button', { name: 'Archive project' }).click()
     await expect(page.getByText('The project cannot be archived while a task of it is open')).toBeVisible()
   })
@@ -91,7 +81,7 @@ test.describe('priority groups', () => {
 
     // The other tests share the database: without groups the rows show the priority alone again.
     await page.goto('/en-US/projects')
-    await section.getByRole('button', { name: `Remove ${group}` }).click()
+    await chooseFromMenu(section.getByRole('listitem').filter({ hasText: group }), 'Remove')
     await page.getByRole('alertdialog').getByRole('button', { name: 'Remove group' }).click()
     await expect(section.getByText('Without priority groups')).toBeVisible()
   })
@@ -202,7 +192,7 @@ test.describe('workflows', () => {
   test('Default is customized and a changed instruction is still there after a reload', async ({ page }) => {
     const instruction = unique('Build it with tests')
     await page.goto('/en-US/workflows')
-    await page.getByRole('link', { name: /^Default Built in/ }).click()
+    await page.getByRole('link', { name: /^Default .*Built in/ }).click()
     await page.getByRole('button', { name: 'Customize' }).click()
     await expect(page.getByRole('heading', { name: /^Edit Default \(own/, level: 1 })).toBeVisible()
     const step = page.getByRole('group', { name: /: Implement$/ })
@@ -526,10 +516,7 @@ test.describe('renaming an account', () => {
     expect(created.status).toBe(201)
 
     await page.goto('/en-US/providers')
-    await page
-      .getByTestId(`provider-account-${account}`)
-      .getByRole('button', { name: 'Edit', exact: true })
-      .click()
+    await chooseFromMenu(page.getByTestId(`provider-account-${account}`), 'Edit')
     const dialog = page.getByRole('dialog', { name: `Change the account ${account}` })
     await dialog.getByLabel('Account name').fill(renamed)
     await dialog.getByRole('button', { name: 'Save' }).click()
@@ -568,10 +555,7 @@ test.describe('removing an account', () => {
     expect((await call(page, 'POST', '/workflows', { name: workflow, steps: [step] })).status).toBe(201)
 
     await page.goto('/en-US/providers')
-    await page
-      .getByTestId(`provider-account-${account}`)
-      .getByRole('button', { name: 'Remove', exact: true })
-      .click()
+    await chooseFromMenu(page.getByTestId(`provider-account-${account}`), 'Remove')
     await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click()
     await expect(page.getByText(`The account ${account} is named by`)).toContainText(workflow)
     await expect(page.getByText('Reload and try again')).toHaveCount(0)
@@ -629,7 +613,7 @@ test.describe('removing an account', () => {
       const onRunner = row.getByTestId(`account-runner-${runner.name}`)
       await expect(onRunner).toBeVisible()
       const remove = async () => {
-        await row.getByRole('button', { name: 'Remove', exact: true }).click()
+        await chooseFromMenu(row, 'Remove')
         const answer = page.waitForResponse(
           (response) =>
             response.request().method() === 'DELETE' && response.url().includes('/provider-accounts/'),
@@ -692,12 +676,7 @@ test.describe('settings', () => {
     await expect(page.getByText('Settings saved')).toBeVisible()
 
     await page.goto('/en-US/projects')
-    await page
-      .getByRole('listitem')
-      .filter({ hasText: name })
-      .first()
-      .getByRole('button', { name: 'Archive' })
-      .click()
+    await chooseFromMenu(page.getByRole('listitem').filter({ hasText: name }).first(), 'Archive')
     await page.getByRole('alertdialog').getByRole('button', { name: 'Archive project' }).click()
     await expect(page.getByText('The project cannot be archived while the settings name it')).toBeVisible()
     await expect(page.getByText('open tasks')).toHaveCount(0)

@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-import { accessibilityFindings, apiOrigin, expect, sentSettings, signIn, test } from './fixtures'
+import {
+  accessibilityFindings,
+  apiOrigin,
+  chooseFromMenu,
+  expect,
+  sentSettings,
+  signIn,
+  test,
+} from './fixtures'
 import { problem } from './mock-problem.ts'
 import { account, green, red, useAccounts, yellow } from './provider-limits'
 
@@ -39,7 +47,7 @@ test('an account is added, put on a runner and shows its sign-in command', async
   ).toBeVisible()
 
   // Taking it off and removing it asks first and names what is lost.
-  await account.getByRole('button', { name: 'Remove', exact: true }).click()
+  await chooseFromMenu(account, 'Remove')
   const confirm = page.getByRole('alertdialog', { name: 'Remove the account simon-max?' })
   await expect(confirm).toContainText('It leaves 1 runner and')
   await confirm.getByRole('button', { name: 'Remove' }).click()
@@ -68,7 +76,7 @@ test('a refused removal leaves the account on its runners', async ({ page }) => 
   page.on('request', (request) => {
     if (request.method() === 'DELETE') sent.push(new URL(request.url()).pathname)
   })
-  await account.getByRole('button', { name: 'Remove', exact: true }).click()
+  await chooseFromMenu(account, 'Remove')
   const refused = page.waitForResponse((response) => response.request().method() === 'DELETE')
   await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click()
   expect((await refused).status()).toBe(409)
@@ -369,7 +377,7 @@ test('an account is renamed, also with a change of its runners', async ({ page }
   await dialog.getByRole('button', { name: 'Add account' }).click()
   await expect(page.getByTestId('provider-account-second')).toBeVisible()
 
-  await page.getByTestId('provider-account-second').getByRole('button', { name: 'Edit', exact: true }).click()
+  await chooseFromMenu(page.getByTestId('provider-account-second'), 'Edit')
   dialog = page.getByRole('dialog', { name: 'Change the account second' })
   const name = dialog.getByLabel('Account name')
   // The name of another account and the name of a removed one are refused, and the input stays.
@@ -395,10 +403,7 @@ test('a long name is given in German, dark, at phone width', async ({ page }) =>
   await page.emulateMedia({ colorScheme: 'dark' })
   await page.setViewportSize({ width: 320, height: 800 })
   await page.goto('/de-DE/providers')
-  await page
-    .getByTestId('provider-account-personal')
-    .getByRole('button', { name: 'Bearbeiten', exact: true })
-    .click()
+  await chooseFromMenu(page.getByTestId('provider-account-personal'), 'Bearbeiten')
   const dialog = page.getByRole('dialog', { name: 'Konto personal ändern' })
   await expect(dialog).toContainText('Benennst du das Konto um')
   await dialog.getByLabel('Kontoname').fill(long)
@@ -422,10 +427,7 @@ for (const scheme of ['light', 'dark'] as const) {
       content:
         ':where([data-sonner-toast], [data-sonner-toast] *) { transition: opacity 60s linear !important }',
     })
-    await page
-      .getByTestId('provider-account-personal')
-      .getByRole('button', { name: 'Bearbeiten', exact: true })
-      .click()
+    await chooseFromMenu(page.getByTestId('provider-account-personal'), 'Bearbeiten')
     const dialog = page.getByRole('dialog', { name: 'Konto personal ändern' })
     await dialog.getByLabel('Kontoname').fill('ultra')
     await dialog.getByRole('button', { name: 'Speichern' }).click()

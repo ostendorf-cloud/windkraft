@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 import type { APIRequestContext, Page } from '@playwright/test'
-import { accessibilityFindings, apiOrigin, expect, signIn, test } from './fixtures'
+import { accessibilityFindings, apiOrigin, chooseFromMenu, expect, signIn, test } from './fixtures'
 
 const add = async (request: APIRequestContext, source: string, name = '', task = 0): Promise<string> => {
   const query = new URLSearchParams({ source, name, task: String(task) })
@@ -27,7 +27,8 @@ test('a caught secret leaves list, heading and badge when a person closes it', a
   await expect(secret).toContainText('Revoke the token on GitHub')
   await expect(secret).toContainText('shop-api')
   await expect(secret.getByRole('link', { name: /Add cursor pagination/ })).toHaveAttribute('href', /task=/)
-  await expect(secret.getByRole('button', { name: 'Not a real login' })).toHaveCount(0)
+  // Only a match of a pattern can be no login, so this row has no menu.
+  await expect(secret.getByRole('button', { name: /^Actions for / })).toHaveCount(0)
 
   await secret.getByRole('button', { name: 'Login replaced' }).click()
   await expect(secret).toHaveCount(0)
@@ -41,7 +42,7 @@ test('a pattern match without a task can be closed as no real login', async ({ p
   const secret = row(page, 'Possible private key on workstation')
   await expect(secret.getByRole('link')).toHaveCount(0)
   await expect(secret.getByRole('button', { name: 'Login replaced' })).toBeVisible()
-  await secret.getByRole('button', { name: 'Not a real login' }).click()
+  await chooseFromMenu(secret, 'Not a real login')
   await expect(secret).toHaveCount(0)
 })
 

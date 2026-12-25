@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-import { expect, test as base, type BrowserContext, type Page } from '@playwright/test'
+import { expect, test as base, type BrowserContext, type Locator, type Page } from '@playwright/test'
 
 let counter = 0
 
@@ -52,6 +52,12 @@ export async function createTask(page: Page, project: string, title: string): Pr
   await dialog.getByRole('button', { name: 'Create task' }).click()
   await expect(page.getByText(/Task \d+ created/)).toBeVisible()
   await expect(dialog).toBeHidden()
+}
+
+/** Opens "Actions for …" in a row or a card and picks an item. The items are outside the row in the page. */
+export async function chooseFromMenu(row: Locator, item: string | RegExp) {
+  await row.getByRole('button', { name: /^(Actions for|Aktionen für) / }).click()
+  await row.page().getByRole('menuitem', { name: item, exact: true }).click()
 }
 
 interface Options {

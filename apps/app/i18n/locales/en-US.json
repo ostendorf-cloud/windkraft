@@ -618,7 +618,6 @@
     "slotsLabel": "Slots in use of {program}",
     "programs": "Agent programs",
     "menu": {
-      "actions": "Actions for {name}",
       "check": "Check sign-in again"
     },
     "cause": {
@@ -733,9 +732,9 @@
       "empty": "You have no API tokens. Create one to let a tool sign in as you.",
       "new": "New token",
       "name": "Name",
-      "created": "Created",
-      "expires": "Expires",
-      "lastUsed": "Last used",
+      "created": "Created: {time}",
+      "expires": "Expires: {time}",
+      "lastUsed": "Last used: {time}",
       "never": "Never",
       "neverUsed": "Never used",
       "expired": "Expired",
@@ -1900,7 +1899,6 @@
       "memory": "Memory",
       "disk": "Disk",
       "noMetrics": "No sample yet",
-      "runLine": "{step} · {agent} · started {time}",
       "runsFailed": "The running sessions could not be loaded"
     },
     "usage": {
@@ -2623,7 +2621,6 @@
     "start": "Start",
     "ignore": "Ignore",
     "startLabel": "Start a task for {title}",
-    "ignoreLabel": "Ignore {title}",
     "openTask": "Open the task",
     "openIssue": "Open the issue",
     "newTab": "(opens in a new tab)",
@@ -2662,8 +2659,6 @@
     "switchOn": "Switch on",
     "remove": "Delete",
     "editLabel": "Edit {name}",
-    "toggleLabel": "Switch {name} on or off",
-    "removeLabel": "Delete {name}",
     "removeTitle": "Delete {name}?",
     "removeText": "A source with items cannot be deleted. Switch it off instead.",
     "removed": "Source deleted",
@@ -2953,13 +2948,13 @@
     "added": "Priority group added",
     "name": "Name",
     "save": "Save",
-    "rename": "Rename {name}",
+    "rename": "Rename",
     "renameTitle": "Rename priority group",
     "renameText": "The projects stay in the group.",
     "renamed": "Priority group renamed",
-    "moveUp": "Move {name} up",
-    "moveDown": "Move {name} down",
-    "remove": "Remove {name}",
+    "moveUp": "Move up",
+    "moveDown": "Move down",
+    "remove": "Remove",
     "removeTitle": "Remove {name}?",
     "removeText": "Its projects stay. They then count as in the last group.",
     "removeConfirm": "Remove group",
@@ -3372,5 +3367,8 @@
       "difference": "Counts the tasks done in this range with all their waits. Waits for you in Activity also counts tasks that need attention and tasks that are not done.",
       "holdUps": "Open Hold-ups in Activity"
     }
+  },
+  "row": {
+    "actions": "Actions for {name}"
   }
 }

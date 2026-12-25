@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-import { accessibilityFindings, expect, signIn, test } from './fixtures'
+import { chooseFromMenu, accessibilityFindings, expect, signIn, test } from './fixtures'
 import { problem } from './mock-problem'
 
 // The server answers 409 and 422 on purpose. The browser logs them.
@@ -19,11 +19,16 @@ test.describe('incoming', () => {
     await expect(page.getByText('Crash on login <b>now</b>')).toBeVisible()
     await expect(page.getByText('<script>alert(1)</script>', { exact: false })).toBeVisible()
     await expect(page.locator('main b, main script')).toHaveCount(0)
-    await expect(page.getByRole('link', { name: /Open the issue/ }).first()).toHaveAttribute(
+    expect(await accessibilityFindings(page)).toEqual([])
+    await page
+      .getByRole('main')
+      .getByRole('button', { name: /^Actions for / })
+      .first()
+      .click()
+    await expect(page.getByRole('menuitem', { name: /Open the issue/ })).toHaveAttribute(
       'href',
       'https://github.com/example/shop-api/issues/1',
     )
-    expect(await accessibilityFindings(page)).toEqual([])
   })
 
   test('start and ignore decide an item', async ({ page }) => {
@@ -31,7 +36,10 @@ test.describe('incoming', () => {
     await page.getByRole('button', { name: 'Start a task for Add a dark mode' }).click()
     await expect(page.getByText('Task created')).toBeVisible()
     await expect(page.getByText('Add a dark mode')).toBeHidden()
-    await page.getByRole('button', { name: 'Ignore Crash on login <b>now</b>' }).click()
+    await chooseFromMenu(
+      page.locator('[data-slot=item]').filter({ hasText: 'Crash on login <b>now</b>' }),
+      'Ignore',
+    )
     await expect(page.getByText('Issue ignored')).toBeVisible()
     await expect(page.getByText('Nothing waits for you')).toBeVisible()
   })
@@ -56,7 +64,7 @@ test('long unbroken issue text stays inside its card at phone width', async ({ p
   })
   await page.setViewportSize({ width: 320, height: 800 })
   await page.goto('/en-US/incoming')
-  await expect(page.getByRole('heading', { name: word }).first()).toBeVisible()
+  await expect(page.locator('[data-slot=item-title]').filter({ hasText: word }).first()).toBeVisible()
   // Nothing inside a card may reach past the right edge of the window.
   const widest = await page
     .locator('main li *')
@@ -88,13 +96,14 @@ test.describe('sources', () => {
     await expect(page.getByText('Source added')).toBeVisible()
     await expect(page.getByText('label: windkraft, bug')).toBeVisible()
 
-    await page.getByRole('button', { name: 'Switch Shop issues on or off' }).click()
+    const source = page.getByRole('listitem').filter({ hasText: 'Shop issues' })
+    await chooseFromMenu(source, 'Switch off')
     await expect(page.getByText('Source switched off')).toBeVisible()
     // The mode of the orchestrator on the same page reads "Off" too.
     const sources = page.getByRole('list', { name: 'Sources' })
     await expect(sources.getByText('Off', { exact: true })).toBeVisible()
 
-    await page.getByRole('button', { name: 'Delete Shop issues' }).click()
+    await chooseFromMenu(source, 'Delete')
     await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click()
     await expect(page.getByText('Source deleted')).toBeVisible()
     await expect(page.getByText('No source yet.')).toBeVisible()

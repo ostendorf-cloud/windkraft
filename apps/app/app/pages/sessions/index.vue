@@ -113,34 +113,29 @@ function runState(session: Session): string {
     </template>
     <ul class="flex flex-col gap-2">
       <li v-for="session in items" :key="session.id">
-        <UiItem as-child variant="outline" size="sm">
-          <NuxtLink :to="localePath(`/sessions/${session.id}`)">
-            <UiItemMedia class="w-5">
-              <RotorMark v-if="isRunning(session)" turning />
-            </UiItemMedia>
-            <UiItemContent class="min-w-0">
-              <UiItemTitle class="w-full min-w-0 items-start">
-                <span v-if="!sessionOwnerKey(session)" class="shrink-0 tabular-nums text-muted-foreground"
-                  >#{{ session.task_number }}</span
-                >
-                <span class="min-w-0 wrap-anywhere">{{
-                  sessionOwnerKey(session)
-                    ? t(sessionOwnerKey(session)!)
-                    : (session.task_title ?? session.step_name)
-                }}</span>
-              </UiItemTitle>
-              <UiItemDescription class="line-clamp-none wrap-anywhere">
-                <template v-if="session.projects.length">{{ sessionProjects(session) }} · </template>
-                {{ session.step_name }} · {{ sessionAgent(session, thinkingLine(t, session.thinking)) }} ·
-                {{ session.runner_name }}
-              </UiItemDescription>
-            </UiItemContent>
-            <UiItemActions class="shrink-0">
-              <span class="text-sm text-muted-foreground">{{ format.relative(session.updated_at) }}</span>
-              <UiBadge :variant="session.ended ? 'outline' : 'secondary'">{{ runState(session) }}</UiBadge>
-            </UiItemActions>
-          </NuxtLink>
-        </UiItem>
+        <ListRow
+          :to="localePath(`/sessions/${session.id}`)"
+          :number="sessionOwnerKey(session) ? undefined : (session.task_number ?? undefined)"
+          :title="
+            sessionOwnerKey(session)
+              ? t(sessionOwnerKey(session)!)
+              : (session.task_title ?? session.step_name)
+          "
+          :line="[
+            session.projects.length > 0 && sessionProjects(session),
+            session.step_name,
+            sessionAgent(session, thinkingLine(t, session.thinking)),
+            session.runner_name,
+          ]"
+          :time="format.relative(session.updated_at)"
+        >
+          <template #media>
+            <RotorMark v-if="isRunning(session)" turning />
+          </template>
+          <template #badges>
+            <UiBadge :variant="session.ended ? 'outline' : 'secondary'">{{ runState(session) }}</UiBadge>
+          </template>
+        </ListRow>
       </li>
     </ul>
     <LoadMore

@@ -21,7 +21,21 @@ const failure = ref<string | null>(null)
 const busy = ref(false)
 const dialog = ref<{ focusInvalid: () => void } | null>(null)
 
-function openDialog(group: Schemas['PriorityGroup'] | null) {
+const removing = ref<Schemas['PriorityGroup'] | null>(null)
+const removeOpen = computed({
+  get: () => removing.value !== null,
+  set: (value: boolean) => {
+    if (!value) removing.value = null
+  },
+})
+const remember = useOpener(() => editing.value || removeOpen.value)
+function askRemove(group: Schemas['PriorityGroup'], button: HTMLElement) {
+  remember(button)
+  removing.value = group
+}
+
+function openDialog(group: Schemas['PriorityGroup'] | null, button: HTMLElement) {
+  remember(button)
   renaming.value = group
   name.value = group?.name ?? ''
   error.value = undefined
@@ -59,6 +73,8 @@ async function submit() {
   }
 }
 
+const menuId = (group: Schemas['PriorityGroup']) => `priority-group-${group.id}-menu`
+
 async function move(group: Schemas['PriorityGroup'], direction: -1 | 1) {
   busy.value = true
   try {
@@ -72,23 +88,11 @@ async function move(group: Schemas['PriorityGroup'], direction: -1 | 1) {
   } finally {
     busy.value = false
   }
-  // The focus stays on the button of the group, so that it can move on with the keyboard.
+  // The focus stays on the menu button of the group, so that it can move on with the keyboard.
   await nextTick()
-  const button = (way: number) =>
-    document.getElementById(
-      `priority-group-${group.id}-${way < 0 ? 'up' : 'down'}`,
-    ) as HTMLButtonElement | null
-  const same = button(direction)
-  ;(same && !same.disabled ? same : button(-direction))?.focus()
+  document.getElementById(menuId(group))?.focus()
 }
 
-const removing = ref<Schemas['PriorityGroup'] | null>(null)
-const removeOpen = computed({
-  get: () => removing.value !== null,
-  set: (value: boolean) => {
-    if (!value) removing.value = null
-  },
-})
 async function remove(group: Schemas['PriorityGroup']) {
   try {
     await mutations.deletePriorityGroup.mutateAsync(group.id)
@@ -112,59 +116,48 @@ async function remove(group: Schemas['PriorityGroup']) {
       <ViewState :status="groups.length === 0 ? 'empty' : 'content'" :empty-text="t('priorityGroup.none')">
         <ol class="flex flex-col gap-2">
           <li v-for="(group, index) in groups" :key="group.id">
-            <UiItem variant="outline" size="sm">
-              <span class="tabular-nums text-muted-foreground">{{ group.position }}</span>
-              <UiItemContent class="min-w-0 basis-32">
-                <UiItemTitle class="w-full min-w-0">
-                  <span class="min-w-0 wrap-anywhere">{{ group.name }}</span>
-                </UiItemTitle>
-                <UiItemDescription>
-                  {{ t('priorityGroup.projects', { count: group.project_count }, group.project_count) }}
-                </UiItemDescription>
-              </UiItemContent>
-              <UiItemActions>
-                <UiButton
-                  :id="`priority-group-${group.id}-up`"
-                  variant="ghost"
-                  size="icon"
-                  :disabled="busy || index === 0"
-                  :aria-label="t('priorityGroup.moveUp', { name: group.name })"
-                  @click="move(group, -1)"
-                >
-                  <ArrowUp />
-                </UiButton>
-                <UiButton
-                  :id="`priority-group-${group.id}-down`"
-                  variant="ghost"
-                  size="icon"
-                  :disabled="busy || index === groups.length - 1"
-                  :aria-label="t('priorityGroup.moveDown', { name: group.name })"
-                  @click="move(group, 1)"
-                >
-                  <ArrowDown />
-                </UiButton>
-                <UiButton
-                  variant="ghost"
-                  size="icon"
-                  :aria-label="t('priorityGroup.rename', { name: group.name })"
-                  @click="openDialog(group)"
-                >
-                  <Pencil />
-                </UiButton>
-                <UiButton
-                  variant="ghost"
-                  size="icon"
-                  :aria-label="t('priorityGroup.remove', { name: group.name })"
-                  @click="removing = group"
-                >
-                  <Trash2 />
-                </UiButton>
-              </UiItemActions>
-            </UiItem>
+            <ListRow
+              :title="group.name"
+              :line="[t('priorityGroup.projects', { count: group.project_count }, group.project_count)]"
+            >
+              <template #media>
+                <span class="tabular-nums text-muted-foreground">{{ group.position }}</span>
+              </template>
+              <template #menu>
+                <RowMenu :id="menuId(group)" v-slot="{ choose }" :name="group.name">
+                  <UiDropdownMenuItem :disabled="busy || index === 0" @select="choose(() => move(group, -1))">
+                    <ArrowUp />
+                    {{ t('priorityGroup.moveUp') }}
+                  </UiDropdownMenuItem>
+                  <UiDropdownMenuItem
+                    :disabled="busy || index === groups.length - 1"
+                    @select="choose(() => move(group, 1))"
+                  >
+                    <ArrowDown />
+                    {{ t('priorityGroup.moveDown') }}
+                  </UiDropdownMenuItem>
+                  <UiDropdownMenuItem @select="choose((button) => openDialog(group, button))">
+                    <Pencil />
+                    {{ t('priorityGroup.rename') }}
+                  </UiDropdownMenuItem>
+                  <UiDropdownMenuItem
+                    variant="destructive"
+                    @select="choose((button) => askRemove(group, button))"
+                  >
+                    <Trash2 />
+                    {{ t('priorityGroup.remove') }}
+                  </UiDropdownMenuItem>
+                </RowMenu>
+              </template>
+            </ListRow>
           </li>
         </ol>
       </ViewState>
-      <UiButton variant="outline" class="self-start" @click="openDialog(null)">
+      <UiButton
+        variant="outline"
+        class="self-start"
+        @click="openDialog(null, $event.currentTarget as HTMLElement)"
+      >
         <Plus />
         {{ t('priorityGroup.add') }}
       </UiButton>

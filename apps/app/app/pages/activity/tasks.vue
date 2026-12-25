@@ -59,14 +59,9 @@ const narrowed = computed(() => {
   return parts.join(' · ')
 })
 
-function describe(task: Schemas['StatisticsTask']): string {
+function describe(task: Schemas['StatisticsTask']): string[] {
   const counted = metric.value === 'rounds' ? 'activity.behind.rounds' : 'activity.behind.times'
-  return [
-    task.project_name,
-    enumLabel('task.state', task.state),
-    t(counted, { count: task.count }, task.count),
-    format.dateTime(task.last_at),
-  ].join(' · ')
+  return [task.project_name, t(counted, { count: task.count }, task.count)]
 }
 
 const backTo = computed(() => ({ path: localePath('/activity'), query: statisticsBackQuery(route.query) }))
@@ -100,15 +95,19 @@ const backTo = computed(() => ({ path: localePath('/activity'), query: statistic
           })
         }}
       </p>
-      <ul class="flex flex-col divide-y rounded-md border" data-testid="statistics-tasks">
-        <li v-for="task in items" :key="task.id" class="flex min-w-0 flex-col gap-1 p-3 text-sm">
-          <NuxtLink
+      <ul class="flex flex-col gap-2" data-testid="statistics-tasks">
+        <li v-for="task in items" :key="task.id" class="min-w-0">
+          <ListRow
             :to="localePath(`/tasks/${task.id}`)"
-            class="font-medium wrap-anywhere text-primary underline underline-offset-4"
+            :number="task.number"
+            :title="task.title"
+            :line="describe(task)"
+            :time="format.dateTime(task.last_at)"
           >
-            #{{ task.number }} {{ task.title }}
-          </NuxtLink>
-          <p class="wrap-anywhere text-muted-foreground">{{ describe(task) }}</p>
+            <template #badges>
+              <TaskStateBadge :state="task.state" />
+            </template>
+          </ListRow>
         </li>
       </ul>
     </template>

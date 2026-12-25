@@ -41,6 +41,12 @@ const stopOpen = computed({
   },
 })
 
+const remember = useOpener(() => stopOpen.value)
+function askStop(item: Schemas['Run'], button: HTMLElement) {
+  remember(button)
+  stopping.value = item
+}
+
 async function stop(item: Schemas['Run']) {
   try {
     await mutations.stopRun.mutateAsync(item.id)
@@ -91,61 +97,58 @@ async function stop(item: Schemas['Run']) {
         </p>
         <ul v-else class="flex flex-col gap-2">
           <li v-for="item in session.runs" :key="item.id">
-            <UiItem variant="outline" size="sm" :class="item.id === run?.id ? 'bg-accent' : ''">
-              <UiItemMedia class="w-5">
+            <ListRow :title="t('session.attempt', { attempt: item.attempt })" :selected="item.id === run?.id">
+              <template #media>
                 <RotorMark v-if="running(item)" turning />
-              </UiItemMedia>
-              <UiItemContent>
-                <UiItemTitle>
-                  {{ t('session.attempt', { attempt: item.attempt }) }}
-                  <UiBadge
-                    :variant="item.state === 'failed' || item.state === 'lost' ? 'destructive' : 'outline'"
-                  >
-                    {{ label('run.state', item.state) }}
-                  </UiBadge>
-                </UiItemTitle>
-                <UiItemDescription class="line-clamp-none">
-                  <template v-if="item.outcome"
-                    >{{ t('session.outcome', { outcome: humanizeKey(item.outcome) }) }} ·
-                  </template>
-                  <template v-if="item.failure">
-                    {{ label('run.failure', item.failure) }}
-                    <template v-if="item.failure_detail"> ({{ item.failure_detail }})</template>
+              </template>
+              <template #line>
+                <template v-if="item.outcome"
+                  >{{ t('session.outcome', { outcome: humanizeKey(item.outcome) }) }} ·
+                </template>
+                <template v-if="item.failure">
+                  {{ label('run.failure', item.failure) }}
+                  <template v-if="item.failure_detail"> ({{ item.failure_detail }})</template>
+                  ·
+                </template>
+                <template v-if="item.exit_code !== null && item.exit_code !== undefined">
+                  {{ t('session.exitCode', { code: item.exit_code }) }} ·
+                </template>
+                <template v-if="item.started_at">{{
+                  t('session.started', { time: format.dateTime(item.started_at) })
+                }}</template>
+                <template v-if="item.ended_at">
+                  · {{ t('session.ended', { time: format.dateTime(item.ended_at) }) }}</template
+                >
+                · {{ format.bytes(item.recording_size) }}
+                <template v-if="item.usage"> · <RunUsage :usage="item.usage" /> </template>
+                <template v-if="item.release">
+                  ·
+                  <template v-if="item.workflow_id">
+                    <NuxtLink :to="localePath(`/workflows/${item.workflow_id}`)" class="underline">{{
+                      t('session.workflow', { version: item.workflow_revision })
+                    }}</NuxtLink>
                     ·
                   </template>
-                  <template v-if="item.exit_code !== null && item.exit_code !== undefined">
-                    {{ t('session.exitCode', { code: item.exit_code }) }} ·
-                  </template>
-                  <template v-if="item.started_at">{{
-                    t('session.started', { time: format.dateTime(item.started_at) })
-                  }}</template>
-                  <template v-if="item.ended_at">
-                    · {{ t('session.ended', { time: format.dateTime(item.ended_at) }) }}</template
-                  >
-                  · {{ format.bytes(item.recording_size) }}
-                  <template v-if="item.usage"> · <RunUsage :usage="item.usage" /> </template>
-                  <template v-if="item.release">
-                    ·
-                    <template v-if="item.workflow_id">
-                      <NuxtLink :to="localePath(`/workflows/${item.workflow_id}`)" class="underline">{{
-                        t('session.workflow', { version: item.workflow_revision })
-                      }}</NuxtLink>
-                      ·
-                    </template>
-                    {{ t('session.release', { release: item.release }) }}
-                  </template>
-                  <template v-if="item.skills_commit">
-                    ·
-                    {{
-                      t('session.rules', {
-                        repository: item.skills_repository_url,
-                        commit: item.skills_commit.slice(0, 7),
-                      })
-                    }}
-                  </template>
-                </UiItemDescription>
-              </UiItemContent>
-              <UiItemActions>
+                  {{ t('session.release', { release: item.release }) }}
+                </template>
+                <template v-if="item.skills_commit">
+                  ·
+                  {{
+                    t('session.rules', {
+                      repository: item.skills_repository_url,
+                      commit: item.skills_commit.slice(0, 7),
+                    })
+                  }}
+                </template>
+              </template>
+              <template #badges>
+                <UiBadge
+                  :variant="item.state === 'failed' || item.state === 'lost' ? 'destructive' : 'outline'"
+                >
+                  {{ label('run.state', item.state) }}
+                </UiBadge>
+              </template>
+              <template #action>
                 <UiButton
                   variant="outline"
                   size="sm"
@@ -154,12 +157,19 @@ async function stop(item: Schemas['Run']) {
                 >
                   {{ t('session.showTerminal') }}
                 </UiButton>
-                <UiButton v-if="running(item)" variant="outline" size="sm" @click="stopping = item">
-                  <Square />
-                  {{ t('run.stop.button') }}
-                </UiButton>
-              </UiItemActions>
-            </UiItem>
+              </template>
+              <template v-if="running(item)" #menu>
+                <RowMenu v-slot="{ choose }" :name="t('session.attempt', { attempt: item.attempt })">
+                  <UiDropdownMenuItem
+                    variant="destructive"
+                    @select="choose((button) => askStop(item, button))"
+                  >
+                    <Square />
+                    {{ t('run.stop.button') }}
+                  </UiDropdownMenuItem>
+                </RowMenu>
+              </template>
+            </ListRow>
           </li>
         </ul>
       </section>

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 import type { APIRequestContext, Page } from '@playwright/test'
-import { accessibilityFindings, apiOrigin, expect, signIn, test } from './fixtures'
+import { accessibilityFindings, apiOrigin, chooseFromMenu, expect, signIn, test } from './fixtures'
 import { pasted } from './mock-chat.ts'
 import { longTitle } from './mock-orchestrator.ts'
 
@@ -345,12 +345,12 @@ test.describe('the settings of the turns', () => {
     await expect(dialog.getByLabel('Rule')).toHaveValue('One too many.')
     await page.keyboard.press('Escape')
 
-    await rules.getByRole('button', { name: 'Change rule' }).first().click()
+    await chooseFromMenu(rules.getByRole('listitem').first(), 'Change rule')
     await dialog.getByLabel('Rule').fill('Ask before you cancel.')
     await dialog.getByRole('button', { name: 'Save rule' }).click()
     await expect(rules.getByText('Ask before you cancel.', { exact: true })).toBeVisible()
 
-    await rules.getByRole('button', { name: 'Delete rule' }).first().click()
+    await chooseFromMenu(rules.getByRole('listitem').first(), 'Delete rule')
     await page.getByRole('alertdialog').getByRole('button', { name: 'Delete rule' }).click()
     await expect(rules.getByRole('listitem')).toHaveCount(2)
     expect(await accessibilityFindings(page)).toEqual([])

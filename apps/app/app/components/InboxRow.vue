@@ -24,7 +24,7 @@ const operation = computed(() => {
 })
 const about = computed(() => {
   const task = props.item.task
-  return [props.item.project_name, task && `#${task.number} ${task.title}`].filter(Boolean).join(' · ')
+  return [props.item.project_name, task && `#${task.number} ${task.title}`, note.value]
 })
 </script>
 
@@ -35,29 +35,21 @@ const about = computed(() => {
     :secret="item.secret"
     :selected="props.selected !== null && props.selected === item.task?.id"
   />
-  <UiItem
+  <ListRow
     v-else-if="item.kind === 'proposal'"
-    as-child
-    variant="outline"
-    size="sm"
-    class="data-[selected=true]:bg-accent"
+    :to="to"
+    :selected="selected"
+    :title="t('inbox.proposal.title', { operation })"
+    :line="about"
+    clamp
   >
-    <NuxtLink :to="to" :data-selected="selected" :aria-current="selected ? 'true' : undefined">
-      <UiItemMedia class="w-5">
-        <Navigation class="size-4" aria-hidden="true" />
-      </UiItemMedia>
-      <UiItemContent class="min-w-0">
-        <UiItemTitle class="w-full min-w-0 wrap-anywhere">
-          {{ t('inbox.proposal.title', { operation }) }}
-        </UiItemTitle>
-        <UiItemDescription class="wrap-anywhere">{{ note }}</UiItemDescription>
-        <UiItemDescription v-if="about" class="wrap-anywhere">{{ about }}</UiItemDescription>
-      </UiItemContent>
-      <UiItemActions>
-        <ItemLevelBadge :level="item.level" />
-      </UiItemActions>
-    </NuxtLink>
-  </UiItem>
+    <template #media>
+      <Navigation class="size-4" aria-hidden="true" />
+    </template>
+    <template #badges>
+      <ItemLevelBadge :level="item.level" />
+    </template>
+  </ListRow>
   <TaskRow
     v-else-if="item.task"
     :task="item.task"

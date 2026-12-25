@@ -58,6 +58,36 @@ const liftOpen = computed({
   },
 })
 
+// The dialogs that a button or the menu of a row starts.
+const remember = useOpener(() => creating.value || editOpen.value || archiveOpen.value || liftOpen.value)
+/** The button that has the focus, for a start that does not say which button it was. */
+const focused = () => remember(document.activeElement as HTMLElement)
+function create() {
+  focused()
+  creating.value = true
+}
+function askLift(project: Schemas['Project']) {
+  focused()
+  lifting.value = project
+}
+function askEdit(project: Schemas['Project'], button: HTMLElement) {
+  remember(button)
+  editing.value = project
+}
+function askArchive(project: Schemas['Project'], button: HTMLElement) {
+  remember(button)
+  archiving.value = project
+}
+
+const boardPath = (project: Schemas['Project']) => ({
+  path: localePath('/board'),
+  query: { project: project.id },
+})
+const decisionsPath = (project: Schemas['Project']) => ({
+  path: localePath('/decisions'),
+  query: { project: project.id },
+})
+
 async function lift(project: Schemas['Project']) {
   busy.value = true
   try {
@@ -112,67 +142,54 @@ async function setArchived(project: Schemas['Project'], value: boolean) {
       <FilterSelect v-model="scopeModel" :label="t('projects.scope.label')" :options="scopeOptions" />
     </template>
     <template #action>
-      <UiButton @click="creating = true">
+      <UiButton @click="create">
         <Plus />
         {{ t('project.create.button') }}
       </UiButton>
     </template>
     <template #empty-action>
-      <UiButton v-if="!archived" @click="creating = true">
+      <UiButton v-if="!archived" @click="create">
         <Plus />
         {{ t('project.create.button') }}
       </UiButton>
     </template>
     <PriorityGroups v-if="!archived" />
     <ul class="flex flex-col gap-2">
-      <li v-for="project in items" :key="project.id">
-        <UiItem variant="outline" size="sm">
-          <UiItemContent class="min-w-0">
-            <UiItemTitle>{{ project.name }}</UiItemTitle>
-            <UiItemDescription>{{ project.repository_url }}</UiItemDescription>
-            <p class="text-sm text-muted-foreground">
-              {{ project.default_branch }} · {{ workflowNames.get(project.workflow_id) }} ·
-              {{
-                project.runner_ids.length === 0
-                  ? t('project.field.everyRunner')
-                  : t('project.runnerCount', { count: project.runner_ids.length }, project.runner_ids.length)
-              }}
-            </p>
+      <li v-for="project in items" :key="project.id" class="min-w-0">
+        <ListRow
+          :title="project.name"
+          :line="[
+            project.repository_url,
+            project.default_branch,
+            workflowNames.get(project.workflow_id),
+            project.runner_ids.length === 0
+              ? t('project.field.everyRunner')
+              : t('project.runnerCount', { count: project.runner_ids.length }, project.runner_ids.length),
+          ]"
+        >
+          <template v-if="project.default_branch_checks" #details>
             <ProjectDefaultBranch
-              v-if="project.default_branch_checks"
               :checks="project.default_branch_checks"
               :branch="project.default_branch"
               :busy="busy"
-              @lift="lifting = project"
+              @lift="askLift(project)"
             />
-          </UiItemContent>
-          <FilterSelect
-            v-if="!project.archived && groupOptions.length > 1"
-            :model-value="refused?.project === project.id ? refused.group : (project.priority_group_id ?? '')"
-            :label="t('priorityGroup.field')"
-            :options="groupOptions"
-            class="w-full min-w-0 sm:w-56"
-            @update:model-value="setGroup(project, $event)"
-          />
-          <UiItemActions class="flex-wrap">
-            <UiButton as-child variant="outline" size="sm">
-              <NuxtLink :to="{ path: localePath('/decisions'), query: { project: project.id } }">
-                {{ t('projects.openDecisions') }}
-              </NuxtLink>
+          </template>
+          <template v-if="!project.archived && groupOptions.length > 1" #control>
+            <FilterSelect
+              :model-value="
+                refused?.project === project.id ? refused.group : (project.priority_group_id ?? '')
+              "
+              :label="t('priorityGroup.field')"
+              :options="groupOptions"
+              class="w-full min-w-0 sm:w-56"
+              @update:model-value="setGroup(project, $event)"
+            />
+          </template>
+          <template #action>
+            <UiButton v-if="!project.archived" as-child variant="outline" size="sm">
+              <NuxtLink :to="boardPath(project)">{{ t('projects.openBoard') }}</NuxtLink>
             </UiButton>
-            <UiButton as-child variant="outline" size="sm">
-              <NuxtLink :to="{ path: localePath('/board'), query: { project: project.id } }">
-                {{ t('projects.openBoard') }}
-              </NuxtLink>
-            </UiButton>
-            <template v-if="!project.archived">
-              <UiButton variant="outline" size="sm" @click="editing = project">{{
-                t('project.edit.button')
-              }}</UiButton>
-              <UiButton variant="outline" size="sm" @click="archiving = project">
-                {{ t('project.archive.button') }}
-              </UiButton>
-            </template>
             <UiButton
               v-else
               variant="outline"
@@ -182,8 +199,26 @@ async function setArchived(project: Schemas['Project'], value: boolean) {
             >
               {{ t('project.restore.button') }}
             </UiButton>
-          </UiItemActions>
-        </UiItem>
+          </template>
+          <template #menu>
+            <RowMenu v-slot="{ choose }" :name="project.name">
+              <template v-if="!project.archived">
+                <UiDropdownMenuItem @select="choose((button) => askEdit(project, button))">
+                  {{ t('project.edit.button') }}
+                </UiDropdownMenuItem>
+                <UiDropdownMenuItem @select="choose((button) => askArchive(project, button))">
+                  {{ t('project.archive.button') }}
+                </UiDropdownMenuItem>
+              </template>
+              <UiDropdownMenuItem v-else as-child>
+                <NuxtLink :to="boardPath(project)">{{ t('projects.openBoard') }}</NuxtLink>
+              </UiDropdownMenuItem>
+              <UiDropdownMenuItem as-child>
+                <NuxtLink :to="decisionsPath(project)">{{ t('projects.openDecisions') }}</NuxtLink>
+              </UiDropdownMenuItem>
+            </RowMenu>
+          </template>
+        </ListRow>
       </li>
     </ul>
     <LoadMore

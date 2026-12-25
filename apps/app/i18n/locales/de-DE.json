@@ -618,7 +618,6 @@
     "slotsLabel": "Belegte Plätze von {program}",
     "programs": "Agentenprogramme",
     "menu": {
-      "actions": "Aktionen für {name}",
       "check": "Anmeldung erneut prüfen"
     },
     "cause": {
@@ -733,9 +732,9 @@
       "empty": "Du hast keine API-Tokens. Erstelle eins, damit sich ein Werkzeug als du anmelden kann.",
       "new": "Neues Token",
       "name": "Name",
-      "created": "Erstellt",
-      "expires": "Läuft ab",
-      "lastUsed": "Zuletzt benutzt",
+      "created": "Erstellt: {time}",
+      "expires": "Läuft ab: {time}",
+      "lastUsed": "Zuletzt benutzt: {time}",
       "never": "Nie",
       "neverUsed": "Nie benutzt",
       "expired": "Abgelaufen",
@@ -1900,7 +1899,6 @@
       "memory": "Speicher",
       "disk": "Festplatte",
       "noMetrics": "Noch keine Messung",
-      "runLine": "{step} · {agent} · gestartet {time}",
       "runsFailed": "Die laufenden Sitzungen ließen sich nicht laden"
     },
     "usage": {
@@ -2623,7 +2621,6 @@
     "start": "Starten",
     "ignore": "Ignorieren",
     "startLabel": "Eine Aufgabe für {title} starten",
-    "ignoreLabel": "{title} ignorieren",
     "openTask": "Aufgabe öffnen",
     "openIssue": "Issue öffnen",
     "newTab": "(öffnet in einem neuen Tab)",
@@ -2662,8 +2659,6 @@
     "switchOn": "Einschalten",
     "remove": "Löschen",
     "editLabel": "{name} bearbeiten",
-    "toggleLabel": "{name} ein- oder ausschalten",
-    "removeLabel": "{name} löschen",
     "removeTitle": "{name} löschen?",
     "removeText": "Eine Quelle mit Einträgen lässt sich nicht löschen. Schalte sie stattdessen aus.",
     "removed": "Quelle gelöscht",
@@ -2953,13 +2948,13 @@
     "added": "Prioritätsgruppe hinzugefügt",
     "name": "Name",
     "save": "Speichern",
-    "rename": "{name} umbenennen",
+    "rename": "Umbenennen",
     "renameTitle": "Prioritätsgruppe umbenennen",
     "renameText": "Die Projekte bleiben in der Gruppe.",
     "renamed": "Prioritätsgruppe umbenannt",
-    "moveUp": "{name} nach oben",
-    "moveDown": "{name} nach unten",
-    "remove": "{name} entfernen",
+    "moveUp": "Nach oben",
+    "moveDown": "Nach unten",
+    "remove": "Entfernen",
     "removeTitle": "{name} entfernen?",
     "removeText": "Ihre Projekte bleiben. Sie zählen dann wie in der letzten Gruppe.",
     "removeConfirm": "Gruppe entfernen",
@@ -3372,5 +3367,8 @@
       "difference": "Zählt die in diesem Zeitraum erledigten Aufgaben mit all ihren Wartezeiten. „Wartet auf dich“ in der Aktivität zählt auch Aufgaben, die Aufmerksamkeit brauchen, und Aufgaben, die nicht erledigt sind.",
       "holdUps": "Engpässe in der Aktivität öffnen"
     }
+  },
+  "row": {
+    "actions": "Aktionen für {name}"
   }
 }

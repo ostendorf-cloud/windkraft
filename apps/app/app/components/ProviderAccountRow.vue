@@ -8,8 +8,9 @@ import { Copy } from '@lucide/vue'
 // except Codex, which signs in from the app.
 const props = defineProps<{ account: Schemas['ProviderAccount']; runners: Schemas['Runner'][] }>()
 const emit = defineEmits<{
-  edit: []
-  remove: []
+  /** A choice of the menu, with its button for the focus after the dialog. */
+  edit: [opener: HTMLElement]
+  remove: [opener: HTMLElement]
   signIn: [runner: Schemas['Runner'], agentType: Schemas['AgentType'], account: string]
 }>()
 
@@ -116,6 +117,16 @@ const badgeKey: Record<SignInBadge, string> = {
           t('providers.account.blocked', { reason: label('provider.blocked', account.blocked_by) })
         }}</UiBadge
       >
+      <div class="ml-auto">
+        <RowMenu v-slot="{ choose }" :name="account.name">
+          <UiDropdownMenuItem @select="choose((button) => emit('edit', button))">
+            {{ t('providers.account.edit') }}
+          </UiDropdownMenuItem>
+          <UiDropdownMenuItem variant="destructive" @select="choose((button) => emit('remove', button))">
+            {{ t('providers.account.remove') }}
+          </UiDropdownMenuItem>
+        </RowMenu>
+      </div>
     </div>
 
     <div v-if="account.limits.length" class="flex flex-col gap-2">
@@ -221,8 +232,6 @@ const badgeKey: Record<SignInBadge, string> = {
           t('providers.account.put')
         }}</UiButton>
       </div>
-      <UiButton variant="outline" @click="emit('edit')">{{ t('providers.account.edit') }}</UiButton>
-      <UiButton variant="outline" @click="emit('remove')">{{ t('providers.account.remove') }}</UiButton>
     </div>
 
     <ConfirmDialog

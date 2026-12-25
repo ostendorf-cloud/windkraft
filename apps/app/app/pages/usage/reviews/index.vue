@@ -60,40 +60,24 @@ async function start() {
 
     <ul class="flex flex-col gap-2" :aria-label="t('usageReview.listLabel')">
       <li v-for="review in reviews.items.value" :key="review.id" class="min-w-0">
-        <UiItem as-child variant="outline">
-          <NuxtLink :to="localePath(`/usage/reviews/${review.id}`)">
-            <UiItemContent class="min-w-0">
-              <UiItemTitle class="w-full min-w-0 tabular-nums">
-                {{
-                  t('usageReview.of', {
-                    from: format.dateTime(review.from),
-                    to: format.dateTime(review.to),
-                  })
-                }}
-              </UiItemTitle>
-              <UiItemDescription class="line-clamp-none wrap-anywhere">
-                {{
-                  review.requested_by
-                    ? t('usageReview.requestedBy', { user: review.requested_by })
-                    : t('usageReview.weekly')
-                }}
-                <template v-if="review.state === 'done'">
-                  · {{ t('usageReview.findings', review.findings.length) }}
-                </template>
-              </UiItemDescription>
-              <p v-if="review.findings[0]" class="text-sm wrap-anywhere">
-                <span class="text-muted-foreground">{{ t('usageReview.largest') }}: </span>
-                {{ review.findings[0].title }}
-              </p>
-              <p v-else-if="review.failure_detail" class="text-sm wrap-anywhere text-muted-foreground">
-                {{ review.failure_detail }}
-              </p>
-            </UiItemContent>
-            <UiItemActions class="shrink-0">
-              <UsageReviewStateBadge :state="review.state" />
-            </UiItemActions>
-          </NuxtLink>
-        </UiItem>
+        <ListRow
+          :to="localePath(`/usage/reviews/${review.id}`)"
+          :title="t('usageReview.of', { from: format.dateTime(review.from), to: format.dateTime(review.to) })"
+          :line="[
+            review.requested_by
+              ? t('usageReview.requestedBy', { user: review.requested_by })
+              : t('usageReview.weekly'),
+            review.state === 'done' && t('usageReview.findings', review.findings.length),
+            review.findings[0]
+              ? `${t('usageReview.largest')}: ${review.findings[0].title}`
+              : review.failure_detail,
+          ]"
+          clamp
+        >
+          <template #badges>
+            <UsageReviewStateBadge :state="review.state" />
+          </template>
+        </ListRow>
       </li>
     </ul>
     <LoadMore

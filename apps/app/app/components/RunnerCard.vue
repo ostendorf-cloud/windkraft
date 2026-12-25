@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-import { Ellipsis, TriangleAlert } from '@lucide/vue'
+import { TriangleAlert } from '@lucide/vue'
 import type { Schemas } from '@windkraft/api-client'
 
 // One runner at a glance: state, short messages, its programs and how full its host is. The long texts
@@ -112,18 +112,6 @@ const hasDetails = computed(
     messages.value.length > 0,
 )
 const open = ref(false)
-
-// A choice of the menu takes effect after the menu closed: its focus trap would take the focus from a dialog.
-const menuButton = useTemplateRef<{ $el: HTMLElement }>('menuButton')
-function openDialog(kind: 'metrics' | 'edit' | 'rotate' | 'remove') {
-  chosen = () => emit('dialog', kind, menuButton.value!.$el)
-}
-let chosen: (() => void) | null = null
-function closed() {
-  const action = chosen
-  chosen = null
-  if (action) setTimeout(action)
-}
 </script>
 
 <template>
@@ -145,45 +133,35 @@ function closed() {
           <UiButton type="button" variant="outline" size="sm" @click="emit('enable', !runner.enabled)">
             {{ runner.enabled ? t('runner.pause.button') : t('runner.resume.button') }}
           </UiButton>
-          <UiDropdownMenu>
-            <UiDropdownMenuTrigger as-child>
-              <UiButton
-                ref="menuButton"
-                variant="ghost"
-                size="icon"
-                :aria-label="t('runners.menu.actions', { name: runner.name })"
-              >
-                <Ellipsis />
-              </UiButton>
-            </UiDropdownMenuTrigger>
-            <UiDropdownMenuContent align="end" class="max-w-64" @close-auto-focus="closed">
-              <UiDropdownMenuItem v-if="runner.metrics" @select="openDialog('metrics')">{{
-                t('runner.metrics.button')
-              }}</UiDropdownMenuItem>
-              <UiDropdownMenuItem :disabled="!runner.connected" @select="chosen = () => emit('check')">{{
-                t('runners.menu.check')
-              }}</UiDropdownMenuItem>
-              <UiDropdownMenuItem @select="openDialog('edit')">{{
-                t('runner.edit.button')
-              }}</UiDropdownMenuItem>
-              <UiDropdownMenuItem @select="openDialog('rotate')">{{
-                t('runner.rotate.button')
-              }}</UiDropdownMenuItem>
-              <UiDropdownMenuItem
-                variant="destructive"
-                :disabled="runner.enabled"
-                :aria-describedby="runner.enabled ? `runner-delete-hint-${runner.id}` : undefined"
-                @select="openDialog('remove')"
-                >{{ t('runner.delete.button') }}</UiDropdownMenuItem
-              >
-              <UiDropdownMenuLabel
-                v-if="runner.enabled"
-                :id="`runner-delete-hint-${runner.id}`"
-                class="text-xs font-normal text-muted-foreground"
-                >{{ t('runner.delete.hint') }}</UiDropdownMenuLabel
-              >
-            </UiDropdownMenuContent>
-          </UiDropdownMenu>
+          <RowMenu v-slot="{ choose }" :name="runner.name">
+            <UiDropdownMenuItem
+              v-if="runner.metrics"
+              @select="choose((button) => emit('dialog', 'metrics', button))"
+              >{{ t('runner.metrics.button') }}</UiDropdownMenuItem
+            >
+            <UiDropdownMenuItem :disabled="!runner.connected" @select="choose(() => emit('check'))">{{
+              t('runners.menu.check')
+            }}</UiDropdownMenuItem>
+            <UiDropdownMenuItem @select="choose((button) => emit('dialog', 'edit', button))">{{
+              t('runner.edit.button')
+            }}</UiDropdownMenuItem>
+            <UiDropdownMenuItem @select="choose((button) => emit('dialog', 'rotate', button))">{{
+              t('runner.rotate.button')
+            }}</UiDropdownMenuItem>
+            <UiDropdownMenuItem
+              variant="destructive"
+              :disabled="runner.enabled"
+              :aria-describedby="runner.enabled ? `runner-delete-hint-${runner.id}` : undefined"
+              @select="choose((button) => emit('dialog', 'remove', button))"
+              >{{ t('runner.delete.button') }}</UiDropdownMenuItem
+            >
+            <UiDropdownMenuLabel
+              v-if="runner.enabled"
+              :id="`runner-delete-hint-${runner.id}`"
+              class="text-xs font-normal text-muted-foreground"
+              >{{ t('runner.delete.hint') }}</UiDropdownMenuLabel
+            >
+          </RowMenu>
         </div>
       </div>
 

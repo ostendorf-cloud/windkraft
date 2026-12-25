@@ -67,37 +67,31 @@ async function revoke() {
             :status="tokens.data.value.length === 0 ? 'empty' : 'content'"
             :empty-text="t('settings.tokens.empty')"
           >
-            <ul :aria-label="t('settings.tokens.list')" class="flex flex-col divide-y">
-              <li
-                v-for="item in tokens.data.value"
-                :key="item.id"
-                class="flex flex-wrap items-center justify-between gap-3 py-3"
-              >
-                <div class="min-w-0">
-                  <p class="truncate font-medium">{{ item.name }}</p>
-                  <dl class="mt-1 grid grid-cols-[auto_1fr] gap-x-3 text-sm text-muted-foreground">
-                    <dt>{{ t('settings.tokens.created') }}</dt>
-                    <dd>{{ format.dateTime(item.created_at) }}</dd>
-                    <dt>{{ t('settings.tokens.expires') }}</dt>
-                    <dd>{{ expires(item) }}</dd>
-                    <dt>{{ t('settings.tokens.lastUsed') }}</dt>
-                    <dd>
-                      {{
-                        item.last_used_at
-                          ? format.dateTime(item.last_used_at)
-                          : t('settings.tokens.neverUsed')
-                      }}
-                    </dd>
-                  </dl>
-                </div>
-                <UiButton
-                  variant="outline"
-                  size="sm"
-                  :aria-label="t('settings.tokens.revokeLabel', { name: item.name })"
-                  @click="revoking = item"
+            <ul :aria-label="t('settings.tokens.list')" class="flex flex-col gap-2">
+              <li v-for="item in tokens.data.value" :key="item.id" class="min-w-0">
+                <ListRow
+                  :title="item.name"
+                  :line="[
+                    t('settings.tokens.created', { time: format.dateTime(item.created_at) }),
+                    t('settings.tokens.expires', { time: expires(item) }),
+                    t('settings.tokens.lastUsed', {
+                      time: item.last_used_at
+                        ? format.dateTime(item.last_used_at)
+                        : t('settings.tokens.neverUsed'),
+                    }),
+                  ]"
                 >
-                  {{ t('settings.tokens.revoke') }}
-                </UiButton>
+                  <template #action>
+                    <UiButton
+                      variant="outline"
+                      size="sm"
+                      :aria-label="t('settings.tokens.revokeLabel', { name: item.name })"
+                      @click="revoking = item"
+                    >
+                      {{ t('settings.tokens.revoke') }}
+                    </UiButton>
+                  </template>
+                </ListRow>
               </li>
             </ul>
           </ViewState>

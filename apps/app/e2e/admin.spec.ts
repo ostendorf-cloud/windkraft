@@ -2,7 +2,16 @@
 
 import type { Page, Request, Route } from '@playwright/test'
 import type { components } from '@windkraft/api-client'
-import { accessibilityFindings, apiOrigin, expect, sentSettings, signIn, taskId, test } from './fixtures'
+import {
+  accessibilityFindings,
+  apiOrigin,
+  chooseFromMenu,
+  expect,
+  sentSettings,
+  signIn,
+  taskId,
+  test,
+} from './fixtures'
 import { problem } from './mock-problem.ts'
 
 type Schemas = components['schemas']
@@ -103,7 +112,7 @@ test.describe('projects', () => {
 
   test('a project is edited and the runners are chosen', async ({ page }) => {
     await page.goto('/en-US/projects')
-    await page.getByRole('button', { name: 'Edit' }).click()
+    await chooseFromMenu(page.getByRole('listitem').filter({ hasText: 'shop-api' }), 'Edit')
     const dialog = page.getByRole('dialog', { name: 'Edit project' })
     await expect(dialog.getByLabel('Every runner')).toBeChecked()
     await dialog.getByLabel('workstation').check()
@@ -116,7 +125,7 @@ test.describe('projects', () => {
 
   test('the repository cannot change while tasks are open', async ({ page }) => {
     await page.goto('/en-US/projects')
-    await page.getByRole('button', { name: 'Edit' }).click()
+    await chooseFromMenu(page.getByRole('listitem').filter({ hasText: 'shop-api' }), 'Edit')
     const dialog = page.getByRole('dialog', { name: 'Edit project' })
     await dialog.getByLabel('Repository', { exact: true }).fill('git@github.com:example/other.git')
     await dialog.getByRole('button', { name: 'Save' }).click()
@@ -126,7 +135,7 @@ test.describe('projects', () => {
 
   test('archive asks first, refuses a project with open tasks and restores', async ({ page }) => {
     await page.goto('/en-US/projects')
-    await page.getByRole('button', { name: 'Archive' }).click()
+    await chooseFromMenu(page.getByRole('listitem').filter({ hasText: 'shop-api' }), 'Archive')
     const dialog = page.getByRole('alertdialog', { name: 'Archive shop-api?' })
     await expect(dialog).toContainText('disappears from the lists')
     await dialog.getByRole('button', { name: 'Archive project' }).click()
@@ -140,7 +149,7 @@ test.describe('projects', () => {
     await create.getByRole('button', { name: 'Create project' }).click()
     await expect(page.getByText('Project created')).toBeVisible()
     const row = page.getByRole('listitem').filter({ hasText: 'docs' })
-    await row.getByRole('button', { name: 'Archive' }).click()
+    await chooseFromMenu(row, 'Archive')
     await page.getByRole('alertdialog').getByRole('button', { name: 'Archive project' }).click()
     await expect(page.getByText('Project archived')).toBeVisible()
     await page.getByLabel('Show', { exact: true }).selectOption('archived')
@@ -235,11 +244,11 @@ test.describe('priority groups', () => {
     await expect(rows).toHaveCount(2)
     await expect(section.getByText('Projects without a group count as in the last group.')).toBeVisible()
 
-    await section.getByRole('button', { name: 'Move Internal tools up' }).click()
+    await chooseFromMenu(rows.filter({ hasText: 'Internal tools' }), 'Move up')
     await expect(rows.first()).toContainText('Internal tools')
-    await expect(section.getByRole('button', { name: 'Move Internal tools down' })).toBeFocused()
+    await expect(section.getByRole('button', { name: 'Actions for Internal tools' })).toBeFocused()
 
-    await section.getByRole('button', { name: 'Rename Customer work' }).click()
+    await chooseFromMenu(rows.filter({ hasText: 'Customer work' }), 'Rename')
     const rename = page.getByRole('dialog', { name: 'Rename priority group' })
     await rename.getByLabel('Name').fill('Internal tools')
     await rename.getByRole('button', { name: 'Save' }).click()
@@ -252,7 +261,7 @@ test.describe('priority groups', () => {
     await select.selectOption({ label: 'Clients' })
     await expect(rows.nth(1)).toContainText('1 project')
 
-    await section.getByRole('button', { name: 'Remove Clients' }).click()
+    await chooseFromMenu(rows.filter({ hasText: 'Clients' }), 'Remove')
     const confirm = page.getByRole('alertdialog', { name: 'Remove Clients?' })
     await expect(confirm).toContainText('count as in the last group')
     await confirm.getByRole('button', { name: 'Remove group' }).click()
@@ -327,8 +336,8 @@ test.describe('priority groups', () => {
         expect(await accessibilityFindings(page)).toEqual([])
 
         // The dialog that asks before a removal names the group in its title.
-        const remove = locale === 'de-DE' ? `${word} entfernen` : `Remove ${word}`
-        await page.getByRole('button', { name: remove }).click()
+        const group = page.locator('ol').getByRole('listitem').filter({ hasText: word })
+        await chooseFromMenu(group, locale === 'de-DE' ? 'Entfernen' : 'Remove')
         const dialog = page.getByRole('alertdialog')
         await expect(dialog).toBeVisible()
         expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0)
@@ -574,7 +583,7 @@ test.describe('the workflow editor', () => {
 
     // A project takes the copy, so the server refuses the delete and names it.
     await page.goto('/en-US/projects')
-    await page.getByRole('button', { name: /^Edit/ }).first().click()
+    await chooseFromMenu(page.getByRole('listitem').filter({ hasText: 'shop-api' }), 'Edit')
     const project = page.getByRole('dialog')
     await project.getByLabel('Workflow').selectOption({ label: 'Default (own)' })
     await project.getByRole('button', { name: 'Save' }).click()
@@ -587,7 +596,7 @@ test.describe('the workflow editor', () => {
 
     await dialog.getByRole('button', { name: 'Cancel' }).click()
     await page.goto('/en-US/projects')
-    await page.getByRole('button', { name: /^Edit/ }).first().click()
+    await chooseFromMenu(page.getByRole('listitem').filter({ hasText: 'shop-api' }), 'Edit')
     await project.getByLabel('Workflow').selectOption({ label: 'Default' })
     await project.getByRole('button', { name: 'Save' }).click()
     await expect(project).toBeHidden()
@@ -655,9 +664,9 @@ test.describe('API tokens', () => {
     await expect(list.getByText('claude')).toBeVisible()
     await expect(list).toContainText('Never used')
     // The expiry of a token of 30 days is a date, not "Never".
-    const expiry = list.locator('dt', { hasText: /^Expires$/ }).locator('+ dd')
+    const expiry = list.getByText(/^Expires: /)
     await expect(expiry).toHaveCount(1)
-    await expect(expiry).not.toHaveText('Never')
+    await expect(expiry).not.toHaveText('Expires: Never')
     await expect(expiry).toHaveText(/\d/)
 
     await page.getByRole('button', { name: 'Revoke the token claude' }).click()
@@ -679,11 +688,8 @@ test.describe('API tokens', () => {
       .getByRole('dialog', { name: 'Your new API token' })
       .getByRole('button', { name: 'I have copied it' })
       .click()
-    const expiry = page
-      .getByRole('list', { name: 'Your API tokens' })
-      .locator('dt', { hasText: /^Expires$/ })
-      .locator('+ dd')
-    await expect(expiry).toHaveText('Never')
+    const expiry = page.getByRole('list', { name: 'Your API tokens' }).getByText(/^Expires: /)
+    await expect(expiry).toHaveText('Expires: Never')
   })
 })
 
@@ -1452,7 +1458,7 @@ test.describe('settings', () => {
 
     await page.goto('/en-US/projects')
     const row = page.getByRole('listitem').filter({ hasText: 'docs' })
-    await row.getByRole('button', { name: 'Archive' }).click()
+    await chooseFromMenu(row, 'Archive')
     await page.getByRole('alertdialog').getByRole('button', { name: 'Archive project' }).click()
     await expect(page.getByText('Project archived')).toBeVisible()
 
@@ -1669,10 +1675,11 @@ test.describe('hosts', () => {
     await dialog.getByRole('button', { name: 'Done' }).click()
     const card = page.getByTestId('host-pc-at-home')
     await expect(card.getByTestId('host-summary')).toHaveText('Waits for the machine')
-    for (const name of ['Set up', 'Run check'])
-      await expect(card.getByRole('button', { name })).toBeDisabled()
-    await expect(card.getByRole('button', { name: 'New command' })).toBeEnabled()
-    await card.getByRole('button', { name: 'Remove', exact: true }).click()
+    await expect(card.getByRole('button', { name: 'Set up' })).toBeDisabled()
+    await card.getByRole('button', { name: 'Actions for pc-at-home' }).click()
+    await expect(page.getByRole('menuitem', { name: 'Run check' })).toBeDisabled()
+    await expect(page.getByRole('menuitem', { name: 'New command' })).toBeEnabled()
+    await page.getByRole('menuitem', { name: 'Remove', exact: true }).click()
     await expect(page.getByRole('alertdialog')).toContainText('host-service uninstall')
   })
 
@@ -1702,8 +1709,11 @@ test.describe('hosts', () => {
     await page.goto('/en-US/hosts')
     const connected = page.getByTestId(`host-${items[0]!.name}`)
     await expect(connected.getByTestId('host-summary')).toHaveText('Connected')
-    await expect(connected.getByRole('button', { name: 'Run check' })).toBeEnabled()
     await expect(connected.getByRole('button', { name: /Move|host key/ })).toHaveCount(0)
+    await connected.getByRole('button', { name: /^Actions for / }).click()
+    await expect(page.getByRole('menuitem', { name: 'Run check' })).toBeEnabled()
+    await expect(page.getByRole('menuitem', { name: /Move|host key/ })).toHaveCount(0)
+    await page.keyboard.press('Escape')
     await expect(page.getByTestId('host-gone').getByTestId('host-summary')).toContainText(
       'Not connected since',
     )
@@ -1751,13 +1761,13 @@ test.describe('hosts', () => {
 
   test('a host is renamed and removed', async ({ page }) => {
     await page.goto('/en-US/hosts')
-    await page.getByTestId('host-vm-new').getByRole('button', { name: 'Rename' }).click()
+    await chooseFromMenu(page.getByTestId('host-vm-new'), 'Rename')
     const dialog = page.getByRole('dialog', { name: 'Rename host' })
     await dialog.getByLabel('Name').fill('build-box')
     await dialog.getByRole('button', { name: 'Save' }).click()
     await expect(page.getByText('Host saved')).toBeVisible()
     const card = page.getByTestId('host-build-box')
-    await card.getByRole('button', { name: 'Remove', exact: true }).click()
+    await chooseFromMenu(card, 'Remove')
     await page
       .getByRole('alertdialog', { name: 'Remove build-box?' })
       .getByRole('button', { name: 'Remove host' })
@@ -1771,7 +1781,7 @@ test.describe('hosts', () => {
       await page.emulateMedia({ colorScheme: scheme })
       await page.setViewportSize({ width: 375, height: 800 })
       await page.goto('/de-DE/hosts')
-      await page.getByTestId('host-vm-new').getByRole('button', { name: 'Neuer Befehl' }).click()
+      await chooseFromMenu(page.getByTestId('host-vm-new'), 'Neuer Befehl')
       const dialog = page.getByRole('dialog', { name: 'Befehl für vm-new' })
       await expect(dialog.getByTestId('host-command')).toContainText('wke_')
       const overflow = await dialog

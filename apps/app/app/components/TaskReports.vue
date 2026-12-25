@@ -37,17 +37,17 @@ const groups = computed(() => [
     <div v-for="group in groups" :key="group.key" class="flex flex-col gap-2">
       <component :is="level" class="text-sm font-semibold">{{ group.title }}</component>
       <ul class="flex flex-col gap-2" :aria-label="group.title">
-        <li v-for="link in group.links" :key="link.task.id" class="flex min-w-0 flex-col gap-1 text-sm">
-          <NuxtLink
+        <li v-for="link in group.links" :key="link.task.id" class="min-w-0">
+          <ListRow
             :to="localePath(`/tasks/${link.task.id}`)"
-            class="min-w-0 text-primary underline underline-offset-4 wrap-anywhere"
+            :number="link.task.number"
+            :title="link.task.title"
           >
-            <span class="tabular-nums">#{{ link.task.number }}</span> {{ link.task.title }}
-          </NuxtLink>
-          <span class="flex flex-wrap items-center gap-2">
-            <TaskStateBadge :state="link.task.state" />
-            <UiBadge v-if="link.duplicate" variant="outline">{{ t('reports.closed') }}</UiBadge>
-          </span>
+            <template #badges>
+              <TaskStateBadge :state="link.task.state" />
+              <UiBadge v-if="link.duplicate" variant="outline">{{ t('reports.closed') }}</UiBadge>
+            </template>
+          </ListRow>
         </li>
       </ul>
     </div>
