@@ -360,7 +360,7 @@ func (e *schedEnv) leaseOfCheck(check uuid.UUID) int64 {
 // checkFinished sends the check_finished frame of a check with the lease it was sent with.
 func (e *schedEnv) checkFinished(check uuid.UUID, outcome, detail string) error {
 	e.t.Helper()
-	return e.svc.Reports().CheckFinished(e.t.Context(), check, e.leaseOfCheck(check), outcome, detail, false)
+	return e.svc.Reports().CheckFinished(e.t.Context(), check, e.leaseOfCheck(check), outcome, detail, false, nil)
 }
 
 // taskOfPriority creates a task of the person with a priority.

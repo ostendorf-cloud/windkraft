@@ -1176,7 +1176,12 @@ func (c *conn) onCheckFinished(f *wire.CheckFinished) bool {
 		c.fail(websocket.StatusInternalError, "the server failed")
 		return false
 	}
-	if err := h.reports.CheckFinished(c.hctx, f.CheckID, f.Lease, f.Outcome, f.Detail, f.Conflict); err != nil {
+	var lines *engine.ChangedLines
+	if l := f.ChangedLines; l != nil {
+		// normalizeCheckFinished kept only counts that fit.
+		lines = &engine.ChangedLines{Added: int32(l.Added), Removed: int32(l.Removed)} //nolint:gosec // bounded above
+	}
+	if err := h.reports.CheckFinished(c.hctx, f.CheckID, f.Lease, f.Outcome, f.Detail, f.Conflict, lines); err != nil {
 		h.log.ErrorContext(c.hctx, "the engine could not take a finished check", "check_id", f.CheckID, "error", err)
 		c.fail(websocket.StatusInternalError, "the server failed")
 		return false

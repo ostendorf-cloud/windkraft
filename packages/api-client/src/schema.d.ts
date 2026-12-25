@@ -8800,6 +8800,17 @@ export interface components {
             outcome: components["schemas"]["RunnerCheckOutcome"];
             /** @description What failed, for example the names of the red checks. Becomes a comment on the task. */
             detail?: string;
+            /**
+             * @description The lines of the merged pull request, as GitHub counts them. Sent with `ok` of a
+             *     `merge_pull_request` or `wait_for_merge` check when the runner could read them. The server drops
+             *     a negative or too large count and keeps the rest of the frame.
+             */
+            changed_lines?: {
+                /** Format: int64 */
+                added: number;
+                /** Format: int64 */
+                removed: number;
+            };
         };
         RunnerCheckRepeat: {
             /** @enum {string} */

@@ -646,13 +646,13 @@ func (r *ReportsHandler) pause(ctx context.Context, q *sqlcgen.Queries, run sqlc
 // step, timeout and error need attention. conflict marks a failure whose only
 // cause is a conflict with the default branch. A repeated call changes nothing,
 // and so does an answer with a lease lower than the lease of the task.
-func (r *ReportsHandler) CheckFinished(ctx context.Context, checkID uuid.UUID, lease int64, outcome, detail string, conflict bool) error {
-	return r.checkFinished(ctx, checkID, &lease, outcome, detail, conflict)
+func (r *ReportsHandler) CheckFinished(ctx context.Context, checkID uuid.UUID, lease int64, outcome, detail string, conflict bool, lines *ChangedLines) error {
+	return r.checkFinished(ctx, checkID, &lease, outcome, detail, conflict, lines)
 }
 
 // checkFinished is CheckFinished. Without a lease the server itself ends the
 // check, for example at its deadline, and nothing is stale.
-func (r *ReportsHandler) checkFinished(ctx context.Context, checkID uuid.UUID, lease *int64, outcome, detail string, conflict bool) error {
+func (r *ReportsHandler) checkFinished(ctx context.Context, checkID uuid.UUID, lease *int64, outcome, detail string, conflict bool, lines *ChangedLines) error {
 	return r.s.Do(ctx, func(tx *Tx) error {
 		q := tx.Queries()
 		c, err := q.GetCheck(ctx, checkID)
@@ -683,7 +683,12 @@ func (r *ReportsHandler) checkFinished(ctx context.Context, checkID uuid.UUID, l
 		if lease == nil {
 			ended, err = q.TimeOutCheck(ctx, sqlcgen.TimeOutCheckParams{ID: checkID, Detail: &detail, MarginSeconds: int32(CheckMargin / time.Second)})
 		} else {
-			ended, err = q.FinishCheck(ctx, sqlcgen.FinishCheckParams{ID: checkID, Outcome: &outcome, Detail: &detail})
+			finish := sqlcgen.FinishCheckParams{ID: checkID, Outcome: &outcome, Detail: &detail}
+			// The pull request is the one the task has now, which the check saw.
+			if lines != nil && outcome == "ok" && isMergeAction(c.Action) && row.PullRequestUrl != nil && *row.PullRequestUrl != "" {
+				finish.MergedPullRequestUrl, finish.LinesAdded, finish.LinesRemoved = row.PullRequestUrl, &lines.Added, &lines.Removed
+			}
+			ended, err = q.FinishCheck(ctx, finish)
 		}
 		if err != nil {
 			return fmt.Errorf("finish check: %w", err)

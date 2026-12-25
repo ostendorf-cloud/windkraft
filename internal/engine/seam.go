@@ -129,6 +129,11 @@ type CheckStart struct {
 	Lease int64
 }
 
+// ChangedLines are the added and removed lines of a merged pull request.
+type ChangedLines struct {
+	Added, Removed int32
+}
+
 // Reports is what the hub tells the engine. The engine implements it.
 // Every method is idempotent: the hub may call it again after a reconnect.
 // A method returns only after the database transaction committed, so the hub
@@ -159,8 +164,9 @@ type Reports interface {
 	RunFinished(ctx context.Context, runID uuid.UUID, finished RunFinished) error
 	// CheckFinished is called for a check_finished frame. A lease lower than the
 	// lease of the task makes the answer stale: it changes nothing. conflict marks
-	// a failure whose only cause is a conflict with the default branch.
-	CheckFinished(ctx context.Context, checkID uuid.UUID, lease int64, outcome, detail string, conflict bool) error
+	// a failure whose only cause is a conflict with the default branch. lines are
+	// the changed lines of the merged pull request, nil when the runner sent none.
+	CheckFinished(ctx context.Context, checkID uuid.UUID, lease int64, outcome, detail string, conflict bool, lines *ChangedLines) error
 	// Confirm answers whether the runner is still responsible for the task
 	// before it pushes or merges. ok is true only when the task is bound to the
 	// runner, its lease is the lease asked about and its live run, or for a

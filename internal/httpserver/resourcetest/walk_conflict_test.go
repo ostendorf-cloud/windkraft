@@ -18,7 +18,7 @@ func (w *walker) conflict(step string) {
 	hub.mu.Lock()
 	last := hub.checks[len(hub.checks)-1]
 	hub.mu.Unlock()
-	if err := w.e.svc.Reports().CheckFinished(w.t.Context(), last.CheckID, last.Lease, "failed", "The pull request conflicts with its base branch.", true); err != nil {
+	if err := w.e.svc.Reports().CheckFinished(w.t.Context(), last.CheckID, last.Lease, "failed", "The pull request conflicts with its base branch.", true, nil); err != nil {
 		w.t.Fatalf("CheckFinished: %v", err)
 	}
 }

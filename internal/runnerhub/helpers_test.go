@@ -143,6 +143,7 @@ type checkCall struct {
 	Lease           int64
 	Outcome, Detail string
 	Conflict        bool
+	Lines           *engine.ChangedLines
 }
 
 // startedCall is a call of Reports.RunStarted.
@@ -320,8 +321,8 @@ func (f *fakeReports) RunFinished(ctx context.Context, id uuid.UUID, r engine.Ru
 	return f.finishErr
 }
 
-func (f *fakeReports) CheckFinished(_ context.Context, id uuid.UUID, lease int64, outcome, detail string, conflict bool) error {
-	f.checksFinished <- checkCall{id, lease, outcome, detail, conflict}
+func (f *fakeReports) CheckFinished(_ context.Context, id uuid.UUID, lease int64, outcome, detail string, conflict bool, lines *engine.ChangedLines) error {
+	f.checksFinished <- checkCall{id, lease, outcome, detail, conflict, lines}
 	return nil
 }
 

@@ -7202,6 +7202,13 @@ type RunnerCheckCancelType string
 
 // RunnerCheckFinished defines model for RunnerCheckFinished.
 type RunnerCheckFinished struct {
+	// ChangedLines The lines of the merged pull request, as GitHub counts them. Sent with `ok` of a
+	// `merge_pull_request` or `wait_for_merge` check when the runner could read them. The server drops
+	// a negative or too large count and keeps the rest of the frame.
+	ChangedLines *struct {
+		Added   int64 `json:"added"`
+		Removed int64 `json:"removed"`
+	} `json:"changed_lines,omitempty"`
 	CheckId openapi_types.UUID `json:"check_id"`
 
 	// Detail What failed, for example the names of the red checks. Becomes a comment on the task.

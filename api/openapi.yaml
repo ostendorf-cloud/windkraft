@@ -10632,6 +10632,16 @@ components:
           type: string
           maxLength: 20000
           description: What failed, for example the names of the red checks. Becomes a comment on the task.
+        changed_lines:
+          type: object
+          description: |
+            The lines of the merged pull request, as GitHub counts them. Sent with `ok` of a
+            `merge_pull_request` or `wait_for_merge` check when the runner could read them. The server drops
+            a negative or too large count and keeps the rest of the frame.
+          required: [added, removed]
+          properties:
+            added: { type: integer, format: int64, minimum: 0, maximum: 2147483647 }
+            removed: { type: integer, format: int64, minimum: 0, maximum: 2147483647 }
     RunnerCheckRepeat:
       type: object
       required: [type, check_id, checks]
