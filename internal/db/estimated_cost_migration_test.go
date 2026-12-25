@@ -13,11 +13,12 @@ import (
 	"github.com/pressly/goose/v3"
 
 	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
-	"github.com/ostendorf-cloud/windkraft/internal/provider"
 )
 
-// The upgrade estimates the cost of the past requests that have none, with the
-// prices and the arithmetic of provider.EstimateCost.
+// The upgrade estimates the cost of the past requests that have none. The
+// migration holds a fixed copy of the prices, so the costs expected here are
+// fixed too: a later price or model changes neither. They are what
+// provider.EstimateCost gave for the list the migration was copied from.
 func TestEstimatedCostMigration(t *testing.T) {
 	t.Parallel()
 	conn, err := sql.Open("pgx", dbtest.New(t))
@@ -68,10 +69,8 @@ func TestEstimatedCostMigration(t *testing.T) {
 	request(4, "a", "gemini-4-argon", at, tokens, nil)
 	run(5, nil, nil, nil) // without usage
 
-	// One request for each model and each of its dates, and the name forms the
-	// rule removes, with counts that round.
-	dates := provider.PriceDates()
-	dates[" GPT-6-Sol-20261201[1m]"] = []time.Time{{}}
+	// One request for each model and each date of the copy, and the name forms
+	// the rule removes, with counts that round.
 	odd := [4]int64{1_000_003, 7_000_001, 13_007, 999}
 	type want struct {
 		model  string
@@ -79,19 +78,64 @@ func TestEstimatedCostMigration(t *testing.T) {
 		micros int64
 	}
 	wants := map[string]want{}
-	for model, froms := range dates {
-		for _, from := range froms {
-			when := from
-			if when.IsZero() {
-				when = at
-			}
-			id := fmt.Sprintf("p%d", len(wants))
-			micros, ok := provider.EstimateCost(model, when, odd[0], odd[1], odd[2], odd[3])
-			if !ok {
-				t.Fatalf("EstimateCost(%q) has no price", model)
-			}
-			wants[id] = want{model, when, micros}
-		}
+	for _, w := range []want{
+		{" GPT-6-Sol-20261201[1m]", at, 3442514},
+		{"claude-fable-5-2", at, 9570054},
+		{"claude-haiku-5-5", at, 172126},
+		{"claude-opus-5-5", at, 5485027},
+		{"claude-opus-5-5-high", at, 5485027},
+		{"claude-opus-5-5-low", at, 5485027},
+		{"claude-opus-5-5-max", at, 5485027},
+		{"claude-opus-5-5-medium", at, 5485027},
+		{"claude-opus-5-6", at, 5485027},
+		{"claude-sonnet-5-5", at, 2742514},
+		{"claude-sonnet-5-5-high", at, 2742514},
+		{"claude-sonnet-5-5-low", at, 2742514},
+		{"claude-sonnet-5-5-max", at, 2742514},
+		{"claude-sonnet-5-5-medium", at, 2742514},
+		{"claude-sonnet-5-6", at, 2742514},
+		{"gemini-3-flash-preview", at, 859502},
+		{"gemini-3.1-flash-lite", at, 429751},
+		{"gemini-3.1-pro-low", at, 3438008},
+		{"gemini-3.1-pro-preview", at, 3438008},
+		{"gemini-3.5-flash-lite", at, 516401},
+		{"gemini-3.6-flash-high", at, 1288504},
+		{"gemini-3.6-flash-high", time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), 2577008},
+		{"gemini-3.6-flash-low", at, 1288504},
+		{"gemini-3.6-flash-low", time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), 2577008},
+		{"gemini-3.8-flash-high", at, 1288504},
+		{"gemini-3.8-flash-high", time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), 2577008},
+		{"gemini-3.8-flash-low", at, 1288504},
+		{"gemini-3.8-flash-low", time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), 2577008},
+		{"gemini-4-carbon", at, 5472020},
+		{"gemini-4-carbon-high", at, 5472020},
+		{"gemini-4-carbon-low", at, 5472020},
+		{"gemini-4-carbon-medium", at, 5472020},
+		{"gemini-4-carbon-xhigh", at, 5472020},
+		{"gemini-4-hydrogen", at, 2052008},
+		{"gemini-4-hydrogen-high", at, 2052008},
+		{"gemini-4-hydrogen-low", at, 2052008},
+		{"gemini-4-hydrogen-medium", at, 2052008},
+		{"gemini-4-hydrogen-xhigh", at, 2052008},
+		{"gemini-4-neon", at, 4104015},
+		{"gemini-4-neon-high", at, 4104015},
+		{"gemini-4-neon-low", at, 4104015},
+		{"gemini-4-neon-medium", at, 4104015},
+		{"gemini-4-neon-xhigh", at, 4104015},
+		{"gpt-5.5", at, 8595021},
+		{"gpt-5.6-luna", at, 344451},
+		{"gpt-5.6-sol", at, 8611279},
+		{"gpt-5.6-terra", at, 3444512},
+		{"gpt-6-astra", at, 17212569},
+		{"gpt-6-luna", at, 172126},
+		{"gpt-6-sol", at, 3442514},
+		{"gpt-6.1-sol", at, 2742514},
+		{"gpt-6.1-terra", at, 1371257},
+		{"gpt-6.2-astra", at, 10970054},
+		{"gpt-6.2-sol", at, 2742514},
+		{"gpt-6.3-astra", at, 10970054},
+	} {
+		wants[fmt.Sprintf("p%d", len(wants))] = w
 	}
 	run(6, len(wants), 0, 0)
 	for id, w := range wants {
@@ -116,7 +160,7 @@ func TestEstimatedCostMigration(t *testing.T) {
 		}
 		seen++
 		if w := wants[id]; micros.Int64 != w.micros || !estimated {
-			t.Errorf("%s at %s: the migration gives %d, %v; EstimateCost %d", w.model, w.at, micros.Int64, estimated, w.micros)
+			t.Errorf("%s at %s: the migration gives %d, %v; want %d", w.model, w.at, micros.Int64, estimated, w.micros)
 		}
 	}
 	if err := rows.Err(); err != nil || seen != len(wants) {
